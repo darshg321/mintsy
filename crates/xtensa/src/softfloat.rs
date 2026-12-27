@@ -266,7 +266,7 @@ impl Env {
     }
 
     /// An integer divided by `2^scale`.
-    pub fn from_int(&mut self, value: i64, scale: u32) -> u32 {
+    pub fn int_to_float(&mut self, value: i64, scale: u32) -> u32 {
         if value == 0 {
             return 0;
         }
@@ -316,8 +316,8 @@ mod tests {
             check("sqrt", inputs, env.sqrt(a), x.sqrt());
             check("fma", inputs, env.mul_add(a, b, c, false), y.mul_add(z, x));
             check("fms", inputs, env.mul_add(a, b, c, true), (-y).mul_add(z, x));
-            check("from i32", inputs, env.from_int((a as i32).into(), 0), a as i32 as f32);
-            check("from u32", inputs, env.from_int(a.into(), 0), a as f32);
+            check("from i32", inputs, env.int_to_float((a as i32).into(), 0), a as i32 as f32);
+            check("from u32", inputs, env.int_to_float(a.into(), 0), a as f32);
         }
     }
 
