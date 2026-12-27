@@ -182,6 +182,8 @@ impl Fabric {
                 continue;
             }
             match self.i2c_active.iter_mut().find(|(bus, _)| *bus == scl) {
+                // the general call is meant for everybody
+                _ if address == 0 => self.i2c_active.push((scl, link.part)),
                 Some((_, other)) => {
                     let other = PartId(std::mem::replace(other, link.part));
                     self.core.i2c_clash(other, part, address);
@@ -195,30 +197,45 @@ impl Fabric {
     }
     pub fn i2c_write(&mut self, scl: Option<PinId>, value: u8) -> bool {
         self.trace_i2c(scl, I2cKind::Write, value);
-        self.with_i2c(scl, |target, ctx| target.write(ctx, value)).unwrap_or(false)
+        self.with_i2c(scl, |target, ctx| target.write(ctx, value), |a, b| a | b).unwrap_or(false)
     }
     pub fn i2c_read(&mut self, scl: Option<PinId>) -> u8 {
-        let value = self.with_i2c(scl, |target, ctx| target.read(ctx)).unwrap_or(0xFF);
+        let value = self.with_i2c(scl, |target, ctx| target.read(ctx), |a, b| a & b).unwrap_or(0xFF);
         self.trace_i2c(scl, I2cKind::Read, value);
         value
     }
     pub fn i2c_stop(&mut self, scl: Option<PinId>) {
         self.trace_i2c(scl, I2cKind::Stop, 0);
-        self.with_i2c(scl, |target, ctx| target.stop(ctx));
+        self.with_i2c(scl, |target, ctx| target.stop(ctx), |(), ()| ());
         self.i2c_active.retain(|(bus, _)| Some(*bus) != scl);
     }
     fn i2c_responder(&self, scl: Option<PinId>) -> Option<u32> {
         self.i2c_active.iter().find(|(bus, _)| Some(*bus) == scl).map(|(_, part)| *part)
     }
-    fn with_i2c<R>(&mut self, scl: Option<PinId>, action: impl FnOnce(&mut dyn crate::I2cTarget, &mut Ctx) -> R) -> Option<R> {
-        let part = self.i2c_responder(scl)?;
-        if !self.core.part_info[part as usize].powered {
-            return None;
+    /// Lets the chip that was addressed act, or all of them after a general call.
+    fn with_i2c<R>(
+        &mut self,
+        scl: Option<PinId>,
+        mut action: impl FnMut(&mut dyn crate::I2cTarget, &mut Ctx) -> R,
+        both: impl Fn(R, R) -> R,
+    ) -> Option<R> {
+        let mut result = None;
+        for index in 0..self.i2c_active.len() {
+            let (bus, part) = self.i2c_active[index];
+            if Some(bus) != scl || !self.core.part_info[part as usize].powered {
+                continue;
+            }
+            let Some(target) = self.parts[part as usize].as_mut().and_then(|p| p.i2c()) else { continue };
+            let own = action(target, &mut Ctx { core: &mut self.core, part: PartId(part) });
+            result = Some(match result {
+                Some(other) => both(other, own),
+                None => own,
+            });
         }
-        let target = self.parts[part as usize].as_mut()?.i2c()?;
-        let result = action(target, &mut Ctx { core: &mut self.core, part: PartId(part) });
-        self.settle();
-        Some(result)
+        if result.is_some() {
+            self.settle();
+        }
+        result
     }
     fn trace_i2c(&mut self, scl: Option<PinId>, kind: I2cKind, byte: u8) {
         if self.core.trace.on {
