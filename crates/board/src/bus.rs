@@ -52,7 +52,7 @@ impl I2cLink {
     }
 }
 
-fn joined(a: u32, b: u32) -> bool {
+pub(crate) fn joined(a: u32, b: u32) -> bool {
     a == b && a != NONE
 }
 
@@ -101,7 +101,9 @@ impl Fabric {
                 self.core.spi_too_fast(PartId(part as u32), hz, limit);
             }
             let listening = joined(output, link.input);
-            let talking = joined(input, link.output);
+            // with one line for both directions the chip talks on its data input
+            let three_wire = target.three_wire();
+            let talking = joined(input, if three_wire { link.input } else { link.output });
             let mut sent = if listening { value } else { self.core.idle_byte(Some(link.pins[2])) };
             if !right_mode {
                 sent >>= 1; // each side samples while the other one changes its output: everything is a bit late
@@ -114,7 +116,9 @@ impl Fabric {
                 let (ns, part) = (self.core.now, PartId(part as u32));
                 self.core.trace.push(TraceEvent::Spi { ns, part, mosi: sent, miso: received });
             }
-            if !listening || (!talking && miso.is_some()) {
+            if three_wire && !talking && miso.is_some() {
+                self.core.spi_three_wire(PartId(part as u32), link.pins[2]);
+            } else if !listening || (!talking && miso.is_some()) {
                 self.core.spi_miswired(link, [mosi, miso], [output, input]);
             }
             if !talking {
@@ -425,6 +429,13 @@ impl Core {
         }
     }
     #[cold]
+    fn spi_three_wire(&mut self, part: PartId, data: PinId) {
+        let name = self.part_info[part.0 as usize].reference.clone();
+        let label = self.label(data);
+        self.report(Severity::Warning, "spi-three-wire", &[&name], || {
+            format!("{name} answers on {label}, the line it is written to (3-wire SPI), until it is told to use two lines: nothing arrives on MISO")
+        });
+    }
     fn spi_no_clock(&mut self, part: PartId, clock: PinId, used: Option<PinId>) {
         let name = self.part_name(part);
         let (label, net) = (self.label(clock), self.net_name(self.net(clock)).to_string());

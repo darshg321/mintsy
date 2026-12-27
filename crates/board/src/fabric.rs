@@ -572,6 +572,12 @@ impl Fabric {
             Command::Wave { pin, wave } => self.carry_wave(pin, &wave),
             Command::Clock { pin, volts, clock } => self.carry_clock(pin, volts, clock),
             Command::WantEdges { pin, on } => self.want_edges(pin, on),
+            Command::UsbPacket { lines, packet } => {
+                let reply = self.usb_transaction(lines, &packet);
+                let (took, host) = (packet.duration(&reply), self.core.pins[lines[0].0 as usize].part);
+                self.call(host.0 as usize, |part, ctx| part.on_usb_reply(ctx, took, reply));
+            }
+            Command::UsbReset { lines } => self.usb_reset(lines),
             Command::Video { pin, signal } => {
                 if self.core.pin_info[pin.0 as usize].video == signal {
                     return;

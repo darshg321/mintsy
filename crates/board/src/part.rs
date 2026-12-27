@@ -3,8 +3,8 @@ use crate::paths::Join;
 use crate::solver::{Edge, NONE};
 use crate::state::{Command, Core, Rail};
 use crate::{
-    Clock, I2sFrame, I2sPins, Level, Ns, PartId, PinId, Screen, SerialByte, SerialPort, Severity, Sound, UsbFunction,
-    VideoSignal, Wave,
+    Clock, I2sFrame, I2sPins, Level, Ns, PartId, PinId, Screen, SerialByte, SerialPort, Severity, Sound, UsbDevice, UsbFunction,
+    UsbPacket, UsbReply, VideoSignal, Wave,
 };
 use serde_json::{Map, Value};
 use std::rc::Rc;
@@ -65,6 +65,12 @@ pub trait Part {
     fn serial(&mut self, _index: usize) -> Option<&mut dyn SerialPort> {
         None
     }
+    /// A USB device that a host on this board can talk to: a keyboard in its port.
+    fn usb_device(&mut self) -> Option<&mut dyn UsbDevice> {
+        None
+    }
+    /// The answer to `ctx.usb_packet`. It is known at once; on the wire the transaction takes until `took` from now.
+    fn on_usb_reply(&mut self, _ctx: &mut Ctx, _took: Ns, _reply: UsbReply) {}
     /// The picture on a display or monitor.
     fn screen(&self) -> Option<&Screen> {
         None
@@ -106,6 +112,10 @@ pub trait SpiTarget {
     /// How the next byte travels. Only chips with dual or quad modes need it.
     fn lanes(&self) -> Lanes {
         Lanes::default()
+    }
+    /// The chip has one line for both directions (3-wire SPI): its next byte goes out on its data input pin.
+    fn three_wire(&self) -> bool {
+        false
     }
     /// The third and fourth data line (WP/IO2, HOLD/IO3) of a chip with quad modes.
     fn quad_pins(&self) -> Option<[PinId; 2]> {
@@ -334,6 +344,14 @@ impl Ctx<'_> {
     }
     pub fn send_wave(&mut self, pin: PinId, wave: Wave) {
         self.core.queue.push_back(Command::Wave { pin, wave: Rc::new(wave) });
+    }
+    /// As a USB host: send a token to whatever is on these two lines, D+ and D-. `on_usb_reply` gets the answer.
+    pub fn usb_packet(&mut self, lines: [PinId; 2], packet: UsbPacket) {
+        self.core.queue.push_back(Command::UsbPacket { lines, packet });
+    }
+    /// As a USB host: the bus reset on these two lines is over.
+    pub fn usb_reset(&mut self, lines: [PinId; 2]) {
+        self.core.queue.push_back(Command::UsbReset { lines });
     }
     pub fn set_video(&mut self, pin: PinId, signal: Option<VideoSignal>) {
         self.core.queue.push_back(Command::Video { pin, signal });
