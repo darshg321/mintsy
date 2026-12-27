@@ -1,121 +1,65 @@
-//! Plain memory of the chip and the addresses it appears at (TRM 4.3).
+//! The memories of the chip and the addresses they appear at (TRM 4.3). Owner: espsoc.
 //!
-//! Stand-in for the `Memory` of the CPU crate, which decodes code next to the memory it is in. Peripherals must use only
-//! `read`, `write` and the sized versions; those stay when the real one replaces it.
+//! Peripherals reach them with `mem.read` and `mem.write` and the sized versions, at the addresses the firmware gives them.
+use xtensa::{Access, BlockId, MapError};
+pub(crate) use xtensa::{BusError, Memory};
 
-/// Nothing answers at this address.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct BusError;
+const ROM_SIZE: usize = 0x6_0000;
+const SRAM_SIZE: usize = 0x8_0000;
+const RTC_SIZE: usize = 0x2000;
 
-/// Pieces of memory. One piece can appear at several addresses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Block {
-    /// 384 KB. The last 128 KB are also on the data bus.
-    Rom,
-    /// SRAM0 (32 KB, instruction bus only), SRAM1 (416 KB, both buses), SRAM2 (64 KB, data bus only), in a row.
-    Sram,
-    /// 8 KB each.
-    RtcFast,
-    RtcSlow,
-    Flash,
-    Psram,
-}
-
-const SIZES: [usize; 4] = [0x6_0000, 0x8_0000, 0x2000, 0x2000];
-
-/// Pages of the flash cache MMU.
+/// Pages of the flash cache MMU: 64 KB, and one table of 512 for both windows (TRM 4.3.3.1).
 pub(crate) const PAGE: u32 = 0x1_0000;
 pub(crate) const PAGES: usize = 512;
+pub(crate) const WINDOW: u32 = PAGE * PAGES as u32;
+/// Where the cache shows flash and PSRAM, on the data and on the instruction bus.
+pub(crate) const DATA_WINDOW: u32 = 0x3C00_0000;
+pub(crate) const CODE_WINDOW: u32 = 0x4200_0000;
 
-#[derive(Debug, Clone)]
-pub(crate) struct Memory {
-    blocks: [Vec<u8>; 6],
-    /// What each 64 KB page of the two cache windows shows. One table serves both (TRM 4.3.3.1).
-    pages: Vec<Option<(Block, u32)>>,
+/// The boot ROM, see `rom/NOTICE`.
+static ROM: &[u8; ROM_SIZE] = include_bytes!("../rom/esp32s3_rev0.bin");
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Blocks {
+    /// SRAM0 (32 KB, instruction bus only), SRAM1 (416 KB, both buses), SRAM2 (64 KB, data bus only), in a row.
+    pub sram: BlockId,
+    pub rtc_fast: BlockId,
+    pub rtc_slow: BlockId,
+    pub flash: BlockId,
+    pub psram: BlockId,
 }
 
-impl Memory {
-    pub fn new(flash: Vec<u8>, psram: usize) -> Self {
-        let [rom, sram, fast, slow] = SIZES.map(|n| vec![0; n]);
-        Self { blocks: [rom, sram, fast, slow, flash, vec![0; psram]], pages: vec![None; PAGES] }
+/// All memories, and the mappings that never change.
+pub(crate) fn build(flash: &[u8], psram: usize) -> Result<(Memory, Blocks), MapError> {
+    let mut mem = Memory::new();
+    let rom = mem.add_block(ROM);
+    let blocks = Blocks {
+        sram: mem.add_block(&vec![0; SRAM_SIZE]),
+        rtc_fast: mem.add_block(&[0; RTC_SIZE]),
+        rtc_slow: mem.add_block(&[0; RTC_SIZE]),
+        flash: mem.add_block(flash),
+        psram: mem.add_block(&vec![0; psram]),
+    };
+    for (address, length, block, offset, access) in [
+        (0x4000_0000, ROM_SIZE, rom, 0, Access::CODE),
+        (0x3FF0_0000, 0x2_0000, rom, 0x4_0000, Access::READ),
+        (0x4037_0000, 0x7_0000, blocks.sram, 0, Access::CODE_WRITE),
+        (0x3FC8_8000, 0x7_8000, blocks.sram, 0x8000, Access::READ_WRITE),
+        (0x600F_E000, RTC_SIZE, blocks.rtc_fast, 0, Access::ALL),
+        (0x5000_0000, RTC_SIZE, blocks.rtc_slow, 0, Access::ALL),
+        (0x6002_1000, RTC_SIZE, blocks.rtc_slow, 0, Access::READ_WRITE),
+    ] {
+        mem.map(address, length as u32, block, offset, access)?;
     }
-
-    pub fn block(&self, block: Block) -> &[u8] {
-        &self.blocks[block as usize]
-    }
-    pub fn block_mut(&mut self, block: Block) -> &mut [u8] {
-        &mut self.blocks[block as usize]
-    }
-
-    /// Shows `block` from `offset` on at a page of the cache windows, or nothing.
-    pub fn map(&mut self, page: usize, what: Option<(Block, u32)>) {
-        self.pages[page % PAGES] = what;
-    }
-
-    fn locate(&self, address: u32) -> Option<(Block, usize)> {
-        let within = |base: u32| (address - base) as usize;
-        Some(match address {
-            0x3FC8_8000..0x3FD0_0000 => (Block::Sram, within(0x3FC8_8000) + 0x8000),
-            0x4037_0000..0x403E_0000 => (Block::Sram, within(0x4037_0000)),
-            0x4000_0000..0x4006_0000 => (Block::Rom, within(0x4000_0000)),
-            0x3FF0_0000..0x3FF2_0000 => (Block::Rom, within(0x3FF0_0000) + 0x4_0000),
-            0x600F_E000..0x6010_0000 => (Block::RtcFast, within(0x600F_E000)),
-            0x5000_0000..0x5000_2000 => (Block::RtcSlow, within(0x5000_0000)),
-            0x6002_1000..0x6002_3000 => (Block::RtcSlow, within(0x6002_1000)),
-            0x3C00_0000..0x3E00_0000 | 0x4200_0000..0x4400_0000 => {
-                let (block, base) = self.pages[(address >> 16) as usize % PAGES]?;
-                (block, (base + address % PAGE) as usize)
-            }
-            _ => return None,
-        })
-    }
-
-    pub fn read(&self, address: u32, out: &mut [u8]) -> Result<(), BusError> {
-        let mut done = 0;
-        while done < out.len() {
-            let (at, count) = piece(address, done, out.len());
-            let (block, offset) = self.locate(at).ok_or(BusError)?;
-            let from = self.blocks[block as usize].get(offset..offset + count).ok_or(BusError)?;
-            out[done..done + count].copy_from_slice(from);
-            done += count;
-        }
-        Ok(())
-    }
-
-    pub fn write(&mut self, address: u32, data: &[u8]) -> Result<(), BusError> {
-        let mut done = 0;
-        while done < data.len() {
-            let (at, count) = piece(address, done, data.len());
-            let (block, offset) = self.locate(at).filter(|(b, _)| !matches!(b, Block::Rom | Block::Flash)).ok_or(BusError)?;
-            let to = self.blocks[block as usize].get_mut(offset..offset + count).ok_or(BusError)?;
-            to.copy_from_slice(&data[done..done + count]);
-            done += count;
-        }
-        Ok(())
-    }
-
-    pub fn read_u32(&self, address: u32) -> Result<u32, BusError> {
-        let mut bytes = [0; 4];
-        self.read(address, &mut bytes)?;
-        Ok(u32::from_le_bytes(bytes))
-    }
-    pub fn write_u32(&mut self, address: u32, value: u32) -> Result<(), BusError> {
-        self.write(address, &value.to_le_bytes())
-    }
-    pub fn read_u8(&self, address: u32) -> Result<u8, BusError> {
-        let mut byte = [0];
-        self.read(address, &mut byte)?;
-        Ok(byte[0])
-    }
-    pub fn write_u8(&mut self, address: u32, value: u8) -> Result<(), BusError> {
-        self.write(address, &[value])
-    }
+    Ok((mem, blocks))
 }
 
-/// The next stretch of a transfer that stays in one 64 KB page.
-fn piece(address: u32, done: usize, length: usize) -> (u32, usize) {
-    let at = address.wrapping_add(done as u32);
-    (at, (length - done).min((PAGE - at % PAGE) as usize))
+/// Contents that a power cycle loses.
+pub(crate) fn clear(mem: &mut Memory, block: BlockId) {
+    let length = mem.block(block).len();
+    if let Some(bytes) = mem.block_mut(block, 0..length) {
+        bytes.fill(0);
+    }
 }
 
 #[cfg(test)]
@@ -123,29 +67,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn both_buses_show_the_same_sram() {
-        let mut mem = Memory::new(vec![0xFF; 0x2_0000], 0);
-        mem.write_u32(0x3FC8_8000, 0x1234_5678).unwrap(); // TRM table 4-2: SRAM1 starts at 0x40378000 and 0x3FC88000
+    fn memories_appear_where_the_manual_says() {
+        let (mut mem, _) = build(&vec![0xFF; 0x1_0000], 0).unwrap();
+        // TRM table 4-2: SRAM1 is at 0x40378000 on the instruction and 0x3FC88000 on the data bus
+        mem.write_u32(0x3FC8_8000, 0x1234_5678).unwrap();
         assert_eq!(mem.read_u32(0x4037_8000), Ok(0x1234_5678));
         assert_eq!(mem.read_u32(0x3FC8_7FFC), Err(BusError));
         assert_eq!(mem.read_u32(0x403E_0000), Err(BusError));
+        assert_eq!(mem.read_u32(0x3FD0_0000), Err(BusError));
+        assert_eq!(mem.read_u32(0x3FF1_EE50), mem.read_u32(0x4005_EE50)); // `.rodata.interface` of the ROM
+        mem.write_u32(0x6002_1000, 7).unwrap();
+        assert_eq!(mem.read_u32(0x5000_0000), Ok(7));
     }
 
     #[test]
-    fn cache_pages_show_flash_and_a_transfer_may_cross_them() {
-        let mut flash = vec![0; 0x3_0000];
-        flash[0x1_FFFF] = 7;
-        flash[0] = 9;
-        let mut mem = Memory::new(flash, 0x1_0000);
-        assert_eq!(mem.read_u8(0x4200_0000), Err(BusError));
-        mem.map(0, Some((Block::Flash, 0x1_0000)));
-        mem.map(1, Some((Block::Flash, 0)));
-        let mut two = [0; 2];
-        mem.read(0x3C00_FFFF, &mut two).unwrap();
-        assert_eq!(two, [7, 9]);
-        assert_eq!(mem.write_u8(0x3C00_0000, 1), Err(BusError)); // flash
-        mem.map(1, Some((Block::Psram, 0)));
-        assert_eq!(mem.write_u8(0x3C01_0000, 1), Ok(()));
-        assert_eq!(mem.read_u8(0x4201_0000), Ok(1));
+    fn the_rom_has_code_at_the_reset_vector() {
+        let (mem, _) = build(&[], 0).unwrap();
+        assert_eq!(mem.read_u8(0x4000_0400), Ok(0x06)); // a jump, `j _ResetHandler`
     }
 }

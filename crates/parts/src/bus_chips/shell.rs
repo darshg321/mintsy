@@ -260,6 +260,11 @@ impl Common {
             ctx.limit_volts(supply, -0.3, self.sheet.supply_max);
             self.supplies.push((supply, ground));
         }
+        if let (Some(select), Some((supply, _)), true) =
+            (self.select, self.supplies.get(self.io_supply).copied(), self.sheet.cs_pull_up > 0.0)
+        {
+            ctx.pull(select, supply, self.sheet.cs_pull_up);
+        }
         true
     }
 
@@ -289,9 +294,6 @@ impl Common {
             for pin in ctx.pins_named(role) {
                 ctx.limit_volts(pin, -0.5, highest);
             }
-        }
-        if let (Some(select), true) = (self.select, self.sheet.cs_pull_up > 0.0) {
-            ctx.drive(select, self.io_volts, self.sheet.cs_pull_up);
         }
     }
 

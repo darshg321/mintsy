@@ -292,6 +292,13 @@ impl Ctx<'_> {
         edges.push(Edge { a, b, siemens: 0.0, emf: 0.0, part: self.part, switched: true });
         Branch(edges.len() as u32 - 1)
     }
+    /// The pull-up (or pull-down) inside a chip: a resistor between a supply pin and a signal pin, there with and without
+    /// power. A pull-up made with `drive` is a source of its own: with the pin tied to the rail it would feed the chip
+    /// that it belongs to. Only in `start`.
+    pub fn pull(&mut self, pin: PinId, supply: PinId, ohms: f64) {
+        let branch = self.branch(supply, pin);
+        self.close_branch(branch, ohms, 0.0);
+    }
     /// Close a branch with a resistance and the voltage `volts(a) - volts(b)` it has at zero current.
     pub fn close_branch(&mut self, branch: Branch, ohms: f64, volts: f64) {
         self.core.queue.push_back(Command::Branch { edge: branch.0, state: Some((ohms, volts)) });

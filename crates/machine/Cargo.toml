@@ -10,6 +10,7 @@ workspace = true
 [dependencies]
 board.workspace = true
 stm32f4.workspace = true
+esp32s3.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
