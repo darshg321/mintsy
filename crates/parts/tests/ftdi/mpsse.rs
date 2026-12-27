@@ -275,7 +275,7 @@ fn a_flash_on_the_spi_bus() {
         bench.wait(5 * MS);
         assert_eq!(command(&mut bench, &[0x05], 1), [0]);
         assert_eq!(command(&mut bench, &[0x03, 0x01, 0x23, 0x00], 256), page);
-        assert_eq!(bench.found("spi-too-fast"), false, "{:?}", bench.fabric.findings());
+        assert!(!bench.found("spi-too-fast"), "{:?}", bench.fabric.findings());
         assert!(bench.trace().1.len() > 500, "as whole bytes");
     }
 }
@@ -285,7 +285,7 @@ fn a_flash_on_the_spi_bus() {
 fn a_bitstream_goes_through() {
     let mut bench = flash();
     bench.mpsse(1);
-    let data: Vec<u8> = (0..104_090_u32).map(|n| (n * 31 >> 3) as u8).collect();
+    let data: Vec<u8> = (0..104_090_u32).map(|n| ((n * 31) >> 3) as u8).collect();
     bench.write(1, &[0x80, 0x00, 0x0B]);
     bench.trace();
     let (start, wall) = (bench.fabric.now(), std::time::Instant::now());

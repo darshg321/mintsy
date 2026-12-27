@@ -3,6 +3,9 @@
 use board::{BoardSpec, Clock, Control, Ctx, Fabric, Level, Ns, Part, PartSpec, PinId, PinSpec, TraceEvent};
 use serde_json::{Value, json};
 
+/// Time, net, and whether it went high.
+pub type Move = (Ns, String, bool);
+
 pub const US: Ns = 1_000;
 pub const MS: Ns = 1_000_000;
 /// USB microframe: how often the computer looks after its transfers.
@@ -126,7 +129,7 @@ impl Bench {
         self.fabric.findings().iter().any(|f| f.code == code)
     }
     /// Level changes since the last call as (time, net, high), and the bytes chips exchanged.
-    pub fn trace(&mut self) -> (Vec<(Ns, String, bool)>, Vec<(u8, u8)>) {
+    pub fn trace(&mut self) -> (Vec<Move>, Vec<(u8, u8)>) {
         let mut levels = Vec::new();
         let mut bytes = Vec::new();
         for event in self.fabric.take_trace() {
@@ -212,7 +215,7 @@ impl Bench {
 
 /// What a chip reads that takes `data` at every rising (or falling) edge of `clock`, and the times of these edges. The
 /// levels before the first change are given.
-pub fn sampled(levels: &[(Ns, String, bool)], clock: &str, data: &str, mut high: bool, rising: bool) -> (Vec<bool>, Vec<Ns>) {
+pub fn sampled(levels: &[Move], clock: &str, data: &str, mut high: bool, rising: bool) -> (Vec<bool>, Vec<Ns>) {
     let mut bits = Vec::new();
     let mut times = Vec::new();
     for (time, net, level) in levels {

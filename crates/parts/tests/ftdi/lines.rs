@@ -115,7 +115,7 @@ fn flow_control() {
     bench.fabric.mcu_send_serial(wire, SerialByte::new(0x13, 3_000_000));
     bench.write(1, b"x");
     bench.wait(MS);
-    assert!(heard(&mut bench, "ADBUS0").is_empty());
+    assert_eq!(heard(&mut bench, "ADBUS0"), []);
     bench.fabric.mcu_send_serial(wire, SerialByte::new(0x11, 3_000_000));
     bench.wait(MS);
     assert_eq!(heard(&mut bench, "ADBUS0").len(), 1);

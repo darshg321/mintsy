@@ -251,7 +251,7 @@ impl Ftdi {
             front: UsbFront::new(spec),
             identity: Identity::new(&figures, buses.len().min(4) as u8),
             buses,
-            control_bus: figures.value("control_bus").map(names).unwrap_or_default(),
+            control_bus: figures.value("control_bus").map_or_else(Vec::new, names),
             fifo_sizes: figures.range("fifo_bytes").map(|bytes| bytes as usize),
             engines: figures.number("mpsse_channels") as usize,
             drive_zero: figures.value("drive_zero").and_then(Value::as_bool) == Some(true),
@@ -293,9 +293,16 @@ impl Ftdi {
         let high_speed = self.identity.is_high_speed();
         let port = match order {
             Order::Configure(on) => return self.configure(ctx, on),
-            Order::Reset(port) | Order::PurgeToChip(port) | Order::PurgeToHost(port) => port,
-            Order::Lines(port, _) | Order::Flow(port, ..) | Order::Baud(port, ..) | Order::Format(port, _) => port,
-            Order::Event(port, _) | Order::Latency(port, _) | Order::Mode(port, ..) => port,
+            Order::Reset(port)
+            | Order::PurgeToChip(port)
+            | Order::PurgeToHost(port)
+            | Order::Lines(port, _)
+            | Order::Flow(port, ..)
+            | Order::Baud(port, ..)
+            | Order::Format(port, _)
+            | Order::Event(port, _)
+            | Order::Latency(port, _)
+            | Order::Mode(port, ..) => port,
         };
         let Some(channel) = self.channels.get_mut(usize::from(port)).filter(|_| self.configured) else { return };
         match order {
