@@ -42,6 +42,7 @@ fn models(spec: &PartSpec) -> Option<Box<dyn Part>> {
         "Supply" => Box::new(Supply),
         "Eeprom" => Box::new(Eeprom::new(spec.param_f64("address", 80.0) as u8)),
         "Terminal" => Box::new(Terminal::default()),
+        "UsbHost" => Box::new(Host),
         _ => return None,
     })
 }
@@ -217,6 +218,25 @@ impl Part for Terminal {
             "send" => ctx.send_serial(tx, SerialByte::new(value.as_u64().unwrap() as u8, self.baud)),
             _ => return Err(key.into()),
         }
+        Ok(())
+    }
+}
+
+/// The end of a USB cable: pull-downs on both data lines while it is plugged in.
+struct Host;
+impl Host {
+    fn plug(ctx: &mut Ctx, on: bool) {
+        for pin in ["DP", "DM"].map(|n| ctx.pin(n).unwrap()) {
+            if on { ctx.drive(pin, 0.0, 15e3) } else { ctx.release(pin) }
+        }
+    }
+}
+impl Part for Host {
+    fn start(&mut self, ctx: &mut Ctx) {
+        Self::plug(ctx, true);
+    }
+    fn set(&mut self, ctx: &mut Ctx, _key: &str, value: &Value) -> Result<(), String> {
+        Self::plug(ctx, value.as_bool().unwrap());
         Ok(())
     }
 }

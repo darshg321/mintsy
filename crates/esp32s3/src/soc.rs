@@ -304,7 +304,7 @@ impl Soc {
             pcnt: Pcnt::default(),
             mcpwm: std::array::from_fn(|_| Mcpwm::default()),
             adc: Adc::default(),
-            usb: UsbSerialJtag::default(),
+            usb: UsbSerialJtag::new(name),
             scratch: Vec::new(),
             reported: [0; BLOCKS.div_ceil(32)],
             board_event: None,

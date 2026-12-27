@@ -474,6 +474,9 @@ impl Soc {
     pub(crate) fn gpio_level(&mut self, mem: &mut Memory, pin: PinId, level: Level) {
         if let Some(pad) = self.gpio.locate(pin) {
             self.gpio_settled(mem, pad, level);
+            if self.gpio.usb.is_some() && USB_PADS.contains(&pad) {
+                self.usb_wires();
+            }
         }
     }
 
