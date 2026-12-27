@@ -2,6 +2,7 @@
 //!
 //! What a chip measures is set from outside, with the same names everywhere: `temperature_c`, `humidity_rh`,
 //! `pressure_pa`, `light_lux`, `field_ut`, `accel_g`, `gyro_dps`... See DESIGN.md, "Settings of sensors".
+mod icm456xx;
 mod ndef;
 mod qmc6309;
 mod sensirion;
@@ -22,6 +23,7 @@ pub(crate) fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
         "QMC6309" => qmc6309::new(spec),
         "TCS34xx" => tcs34xx::new(spec),
         "ST25DVxxKC" => st25dv::new(spec),
+        "ICM456xx" => icm456xx::new(spec),
         _ => None,
     }
 }
@@ -208,6 +210,14 @@ impl Line {
         match self.0 {
             Some(pin) if active => io.drive_logic(pin, false),
             Some(pin) => io.release(pin),
+            None => {}
+        }
+    }
+    /// A level, by a driver that is push-pull or can only pull low.
+    fn show(self, io: &mut Io, high: bool, push_pull: bool) {
+        match self.0 {
+            Some(pin) if high && !push_pull => io.release(pin),
+            Some(pin) => io.drive_logic(pin, high),
             None => {}
         }
     }

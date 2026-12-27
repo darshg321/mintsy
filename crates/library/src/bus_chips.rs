@@ -102,4 +102,27 @@ pub(crate) const MODELS: &[Model] = &[
         ],
         ..I2C
     },
+    Model {
+        name: "ICM456xx",
+        roles: &["VDD", "VDDIO", "GND", "CS", "SCL", "SDA", "SDO", "INT1", "INT2", "RESV"],
+        required: &["VDD", "VDDIO", "GND", "CS", "SCL", "SDA", "SDO"],
+        supplies: &[("VDD", "GND"), ("VDDIO", "GND")],
+        shared_output: Some(("SDO", "CS")),
+        needs: &[
+            "supply",
+            "supply_vddio",
+            "supply_max",
+            "signal_headroom",
+            "input_levels",
+            "i2c_addresses",
+            "spi_max_hz",
+            "start_up_us",
+            "chip_id",
+            "gyro_start_us",
+            "accel_start_us",
+            "gyro_noise_dps",
+            "accel_noise_g",
+        ],
+        ..I2C
+    },
 ];

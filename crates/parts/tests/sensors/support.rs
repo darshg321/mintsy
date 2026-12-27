@@ -53,6 +53,20 @@ pub fn i2c_among(number: &str, pins: &[(&str, &str)], others: Vec<PartSpec>) -> 
     Bench::new(parts)
 }
 
+/// `U1` alone on SPI, 100 ms after power-up. `pins` come on top of `GND`, `CS`, clock and data.
+pub fn spi(number: &str, pins: &[(&str, &str)]) -> Bench {
+    let clock = if pins.iter().any(|(name, _)| *name == "SCK") { vec![] } else { vec![("SCL", "SCK"), ("SDA", "MOSI")] };
+    let mut all = [vec![("GND", "GND"), ("CS", "CS"), ("SDO", "MISO")], clock].concat();
+    all.extend(pins);
+    let mut parts = vec![chip("U1", number, &all)];
+    let pulled = pins.iter().map(|(_, net)| *net).filter(|net| net.starts_with('~'));
+    parts.extend(pulled.enumerate().map(|(n, net)| resistor(&format!("R{n}"), 4.7e3, net, "+3V3")));
+    let mut bench = Bench::new(parts);
+    bench.drive("+3V3", 3.3);
+    bench.wait(100 * MS);
+    bench
+}
+
 /// A coil between two nets.
 pub fn coil(reference: &str, a: &str, b: &str) -> PartSpec {
     part(reference, "Ferrite", "antenna", json!({ "ohms": 0.5 }), &[("1", a), ("2", b)])

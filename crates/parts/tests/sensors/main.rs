@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used)]
 #[path = "../chips_support.rs"]
 mod chips_support;
+mod icm456xx;
 mod qmc6309;
 mod sgp4x;
 mod sht4x;
