@@ -1,0 +1,49 @@
+name = "SHT4xI-Digital"
+description = "Humidity and temperature sensor for industry, up to 5.5 V, I2C"
+manufacturer = "Sensirion"
+parts = ["SHT40I-AD1B-R2", "SHT40I-BD1B-R3", "SHT41I-AD1B-R2", "SHT41I-AD1F-R2"]
+lcsc = ["C3664410"]
+status = "tested"
+leaves_out = "accuracy limits, response time, creep, how fast the heater warms the chip, supply current"
+model = "SHT4x"
+
+[[datasheet]]
+title = "Datasheet SHT4xI-Digital"
+revision = "4.3"
+url = "https://sensirion.com/media/documents/1D662E57/6B1A7B8D/Sensirion_Datasheet_SHT4xl-digital_EN.pdf"
+sha256 = "4832bf81e37c1db9c81c3ceb85bd9f4f0286f37e5aa88efa48bebb053acb898e"
+
+[functions]
+GND = ["VSS"]
+EP = ["5"]
+
+[rules]
+supply = { value = [2.3, 5.5], source = "table 4" }
+supply_max = { value = 6.0, source = "table 6" }
+signal_headroom = { value = 0.3, source = "table 6" }
+input_levels = { value = [0.3, 0.7], source = "table 4: VIL and VIH as shares of VDD" }
+i2c_addresses = { value = [68], source = "table 11: the A in SHT4xI-AD1B" }
+start_up_us = { value = 300, source = "table 5, power-up time, typical" }
+measure_us = { value = [6900, 3700, 1300], source = "table 5, high, medium and low repeatability, typical" }
+heater_us = { value = [1000000, 100000], source = "table 5, long and short pulse, typical" }
+heater_shares = { value = [[3.3, 0.05], [5.0, 1.0]], source = "table 8, note: 5 % of the nominal power at 3.3 V" }
+thermal_resistance = { value = 357, source = "table 10, junction to ambient, heater on, die pad not soldered" }
+temperature_repeatability = { value = [0.04, 0.07, 0.1], source = "table 2, three standard deviations" }
+humidity_repeatability = { value = [0.08, 0.15, 0.21], source = "table 1, three standard deviations" }
+
+[[package]]
+footprint = ["*DFN-4*", "*SENSOR-SMD_4P*"]
+pads = { 1 = "SDA", 2 = "SCL", 3 = "VDD", 4 = "GND" }
+
+[[match]]
+when = [{ id = ["SHT40I-BD1*", "SHT41I-BD1*"] }]
+[match.rules]
+i2c_addresses = { value = [69], source = "table 11: the B in SHT4xI-BD1B" }
+
+[[match]]
+when = [{ id = ["SHT40I-CD1*", "SHT41I-CD1*"] }]
+[match.rules]
+i2c_addresses = { value = [70], source = "table 11: the C in SHT4xI-CD1B" }
+
+[[match]]
+when = [{ id = ["SHT40I-AD1*", "SHT41I-AD1*", "SHT40I", "SHT41I"] }]

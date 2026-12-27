@@ -73,7 +73,7 @@ pub trait Part {
     fn take_sound(&mut self) -> Vec<Sound> {
         Vec::new()
     }
-    /// Contents of a memory chip or card, to be filled before power-on and saved afterwards.
+    /// Contents of a memory chip or card, as long as the memory is big, to be filled before power-on and saved afterwards.
     fn contents(&mut self) -> Option<&mut Vec<u8>> {
         None
     }
@@ -91,7 +91,7 @@ pub trait Part {
 /// The byte-level side of an SPI slave. The fabric calls `exchange` only while the chip is powered, its CS is
 /// low and its clock pin is really on the master's clock net.
 pub trait SpiTarget {
-    /// CS, SCK, data in (MOSI), data out (MISO).
+    /// CS, SCK, data in (MOSI), data out (MISO). A chip that never answers names its data input twice.
     fn pins(&self) -> [PinId; 4];
     fn max_hz(&self) -> u32;
     fn supports_mode(&self, mode: u8) -> bool;
@@ -191,6 +191,12 @@ impl Ctx<'_> {
     pub fn pins_connected(&self, pin: PinId) -> usize {
         self.core.solver.net_pins.of(self.core.net(pin)).len().saturating_sub(1)
     }
+    /// The two pins are on one wire, perhaps through a coil, a ferrite or small resistors. Not in `start`, where the
+    /// board is still being put together.
+    pub fn joined(&self, a: PinId, b: PinId) -> bool {
+        let signal = self.core.signal(a);
+        signal != NONE && signal == self.core.signal(b)
+    }
     /// This part's own reference, e.g. "U2".
     pub fn reference(&self) -> String {
         self.core.part_info[self.part.0 as usize].reference.clone()
@@ -202,6 +208,12 @@ impl Ctx<'_> {
     /// Name of the net at a pin, "unconnected" when there is none.
     pub fn net_name(&self, pin: PinId) -> String {
         self.core.net_name(self.core.net(pin)).to_string()
+    }
+
+    /// The pin `to` of a part of this model whose pin `from` is on the net of `pin`: the cathode of the rectifier at the
+    /// switch pin of a boost converter, for example. Only in `start`.
+    pub fn behind(&self, pin: PinId, model: &str, from: &str, to: &str) -> Option<PinId> {
+        self.core.behind(pin, model, from, to)
     }
 
     /// Sum of the capacitors directly between this pin's net and ground, in farads.
@@ -279,6 +291,13 @@ impl Ctx<'_> {
         let edges = &mut self.core.solver.edges;
         edges.push(Edge { a, b, siemens: 0.0, emf: 0.0, part: self.part, switched: true });
         Branch(edges.len() as u32 - 1)
+    }
+    /// The pull-up (or pull-down) inside a chip: a resistor between a supply pin and a signal pin, there with and without
+    /// power. A pull-up made with `drive` is a source of its own: with the pin tied to the rail it would feed the chip
+    /// that it belongs to. Only in `start`.
+    pub fn pull(&mut self, pin: PinId, supply: PinId, ohms: f64) {
+        let branch = self.branch(supply, pin);
+        self.close_branch(branch, ohms, 0.0);
     }
     /// Close a branch with a resistance and the voltage `volts(a) - volts(b)` it has at zero current.
     pub fn close_branch(&mut self, branch: Branch, ohms: f64, volts: f64) {

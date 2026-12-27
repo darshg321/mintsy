@@ -1,9 +1,9 @@
 //! Bytes, characters and bursts between chips, and what to tell the user when they do not arrive.
 use crate::part::Ctx;
 use crate::solver::NONE;
-use crate::state::Core;
+use crate::state::{Core, Pin};
 use crate::trace::{I2cKind, TraceEvent};
-use crate::{Fabric, Level, McuEvent, Ns, PartId, PinId, SerialByte, Severity, Wave};
+use crate::{Fabric, Level, Ns, PartId, PinEvent, PinId, SerialByte, Severity, Wave};
 use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +58,7 @@ fn joined(a: u32, b: u32) -> bool {
 
 impl Fabric {
     // ---- SPI ---------------------------------------------------------------------------------------------
-    /// One SPI byte from the MCU. A pin is `None` when the firmware has not routed that signal to a pad.
+    /// One SPI byte from a processor. A pin is `None` when the firmware has not routed that signal to a pad.
     pub fn spi_transfer(
         &mut self,
         sck: Option<PinId>,
@@ -114,7 +114,9 @@ impl Fabric {
                 let (ns, part) = (self.core.now, PartId(part as u32));
                 self.core.trace.push(TraceEvent::Spi { ns, part, mosi: sent, miso: received });
             }
-            if !listening || (!talking && miso.is_some()) {
+            // displays only listen: they have no output, see `SpiTarget::pins`
+            let silent = link.pins[3] == link.pins[2];
+            if !listening || (!talking && !silent && miso.is_some()) {
                 self.core.spi_miswired(link, [mosi, miso], [output, input]);
             }
             if !talking {
@@ -182,6 +184,8 @@ impl Fabric {
                 continue;
             }
             match self.i2c_active.iter_mut().find(|(bus, _)| *bus == scl) {
+                // the general call is meant for everybody
+                _ if address == 0 => self.i2c_active.push((scl, link.part)),
                 Some((_, other)) => {
                     let other = PartId(std::mem::replace(other, link.part));
                     self.core.i2c_clash(other, part, address);
@@ -195,30 +199,45 @@ impl Fabric {
     }
     pub fn i2c_write(&mut self, scl: Option<PinId>, value: u8) -> bool {
         self.trace_i2c(scl, I2cKind::Write, value);
-        self.with_i2c(scl, |target, ctx| target.write(ctx, value)).unwrap_or(false)
+        self.with_i2c(scl, |target, ctx| target.write(ctx, value), |a, b| a | b).unwrap_or(false)
     }
     pub fn i2c_read(&mut self, scl: Option<PinId>) -> u8 {
-        let value = self.with_i2c(scl, |target, ctx| target.read(ctx)).unwrap_or(0xFF);
+        let value = self.with_i2c(scl, |target, ctx| target.read(ctx), |a, b| a & b).unwrap_or(0xFF);
         self.trace_i2c(scl, I2cKind::Read, value);
         value
     }
     pub fn i2c_stop(&mut self, scl: Option<PinId>) {
         self.trace_i2c(scl, I2cKind::Stop, 0);
-        self.with_i2c(scl, |target, ctx| target.stop(ctx));
+        self.with_i2c(scl, |target, ctx| target.stop(ctx), |(), ()| ());
         self.i2c_active.retain(|(bus, _)| Some(*bus) != scl);
     }
     fn i2c_responder(&self, scl: Option<PinId>) -> Option<u32> {
         self.i2c_active.iter().find(|(bus, _)| Some(*bus) == scl).map(|(_, part)| *part)
     }
-    fn with_i2c<R>(&mut self, scl: Option<PinId>, action: impl FnOnce(&mut dyn crate::I2cTarget, &mut Ctx) -> R) -> Option<R> {
-        let part = self.i2c_responder(scl)?;
-        if !self.core.part_info[part as usize].powered {
-            return None;
+    /// Lets the chip that was addressed act, or all of them after a general call.
+    fn with_i2c<R>(
+        &mut self,
+        scl: Option<PinId>,
+        mut action: impl FnMut(&mut dyn crate::I2cTarget, &mut Ctx) -> R,
+        both: impl Fn(R, R) -> R,
+    ) -> Option<R> {
+        let mut result = None;
+        for index in 0..self.i2c_active.len() {
+            let (bus, part) = self.i2c_active[index];
+            if Some(bus) != scl || !self.core.part_info[part as usize].powered {
+                continue;
+            }
+            let Some(target) = self.parts[part as usize].as_mut().and_then(|p| p.i2c()) else { continue };
+            let own = action(target, &mut Ctx { core: &mut self.core, part: PartId(part) });
+            result = Some(match result {
+                Some(other) => both(other, own),
+                None => own,
+            });
         }
-        let target = self.parts[part as usize].as_mut()?.i2c()?;
-        let result = action(target, &mut Ctx { core: &mut self.core, part: PartId(part) });
-        self.settle();
-        Some(result)
+        if result.is_some() {
+            self.settle();
+        }
+        result
     }
     fn trace_i2c(&mut self, scl: Option<PinId>, kind: I2cKind, byte: u8) {
         if self.core.trace.on {
@@ -254,9 +273,9 @@ impl Fabric {
             if listener == sender || (far != net && self.core.line_held(sender, far).is_some()) {
                 continue;
             }
-            let part = self.core.pins[listener.0 as usize].part;
-            if Some(part) == self.core.mcu {
-                self.core.mcu_events.push(McuEvent::Serial { pin: listener, byte });
+            let Pin { part, processor, .. } = self.core.pins[listener.0 as usize];
+            if processor != NONE {
+                self.core.events[processor as usize].push(PinEvent::Serial { at: self.core.at, pin: listener, byte });
                 continue;
             }
             if !self.core.part_info[part.0 as usize].powered {
@@ -292,8 +311,8 @@ impl Fabric {
         }
         for index in self.core.paths.signal_pins.range(signal) {
             let listener = PinId(self.core.paths.signal_pins.at(index));
-            let part = self.core.pins[listener.0 as usize].part;
-            if listener == sender || Some(part) == self.core.mcu {
+            let Pin { part, processor, .. } = self.core.pins[listener.0 as usize];
+            if listener == sender || processor != NONE {
                 continue;
             }
             if self.core.part_info[part.0 as usize].powered {

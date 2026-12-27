@@ -62,15 +62,17 @@ fn every_built_in_entry_is_complete() {
     }
 }
 
-/// The part numbers an entry claims must be recognised by its own match, not by an earlier entry.
+/// The part numbers an entry claims must be recognised by its own match, not by an earlier entry. Entries that also ask
+/// for a pin count or footprint (a module named like its chip) do not take the number from others.
 #[test]
 fn part_numbers_lead_to_their_entry() {
     let library = Library::built_in().unwrap_or_else(|why| panic!("{why}"));
     for entry in library.entries().iter().filter(|entry| !entry.generic) {
         for part in &entry.parts {
             let fits = |rule: &&Rule| {
-                rule.when
-                    .iter()
+                let own = library.entries()[rule.entry].id == entry.id;
+                let mut by_number = rule.when.iter().filter(|c| own || (c.pins.is_none() && c.footprint.is_empty()));
+                by_number
                     .any(|c| c.id.iter().any(|p| pattern::matches(p, part).is_some()) || logic::matches(&c.logic, part).is_some())
             };
             let first = library.rules().iter().find(fits).map(|rule| &library.entries()[rule.entry].id);
