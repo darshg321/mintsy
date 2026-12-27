@@ -1,5 +1,5 @@
 //! An ESP32-S3 on a board: supply, enable pin, boot mode, the turns of the two cores, resets and sleep. Owner: espsoc.
-use crate::clock::{Ticks, ns, ticks_at};
+use crate::clock::{Ticks, ticks_at};
 use crate::efuse::Identity;
 use crate::firmware::Firmware;
 use crate::flash::Memories;
@@ -241,9 +241,9 @@ impl Esp32s3 {
     }
 
     fn lock_up(&mut self, core: usize, pc: u32, reason: &str) {
-        let why = self.cpus[core].last_exception().map_or_else(String::new, |e| {
-            format!(" (after {} at 0x{:08X}, address 0x{:08X})", e.name(), e.pc, e.address)
-        });
+        let why = self.cpus[core]
+            .last_exception()
+            .map_or_else(String::new, |e| format!(" (after {} at 0x{:08X}, address 0x{:08X})", e.name(), e.pc, e.address));
         let reason = format!("core {core} locked up at 0x{pc:08X}: {reason}{why}");
         let name = self.soc.name.clone();
         self.soc.fabric.report(Severity::Error, "mcu-lockup", &[&name], || format!("{name}: {reason}"));
@@ -309,7 +309,8 @@ impl Esp32s3 {
         self.restarts[RESTARTS - 1] = Some(now);
         if let Some(first) = self.restarts[0].filter(|first| now - first < RESTART_WINDOW) {
             let name = self.soc.name.clone();
-            let printed = self.soc.console.reason.clone().map_or_else(String::new, |line| format!(" Before that it printed: {line}"));
+            let printed =
+                self.soc.console.reason.clone().map_or_else(String::new, |line| format!(" Before that it printed: {line}"));
             self.soc.fabric.report(Severity::Error, "mcu-restart-loop", &[&name], || {
                 let (seconds, why) = ((now - first) as f64 / 1e9, cause.describe());
                 format!("{name} restarted {RESTARTS} times in {seconds:.1} s ({why}): its firmware never gets going.{printed}")
@@ -347,7 +348,9 @@ impl Esp32s3 {
         let powered = volts.filter(|v| (VDD_DEAD..=VDD_MAX).contains(v));
         if let Some(volts) = powered.filter(|v| *v < VDD_MIN - 0.005) {
             self.soc.fabric.report(Severity::Warning, "mcu-undervoltage", &[&name], || {
-                format!("{name} gets only {volts:.2} V; it needs {VDD_MIN} V, and radio, flash and brown-out detector act up below")
+                format!(
+                    "{name} gets only {volts:.2} V; it needs {VDD_MIN} V, and radio, flash and brown-out detector act up below"
+                )
             });
         }
         if powered != self.vdd {
@@ -368,7 +371,8 @@ impl Esp32s3 {
         let enable = self.enable.and_then(|pin| self.soc.fabric.volts(pin));
         match enable {
             None => {
-                let text = "EN is not connected to anything, so the chip does not start; it needs a pull-up of 10 kOhm and 1 uF to GND";
+                let text =
+                    "EN is not connected to anything, so the chip does not start; it needs a pull-up of 10 kOhm and 1 uF to GND";
                 self.hold(Held::Undefined, Severity::Error, "mcu-enable-floating", text);
             }
             Some(volts) if volts < vdd * ENABLE_LOW => {
