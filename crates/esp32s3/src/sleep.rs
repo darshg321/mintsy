@@ -3,6 +3,7 @@
 //! Asleep, both cores and every clock of the digital system stand still; the RTC timer goes on. After light sleep the
 //! firmware continues where it was, after deep sleep it starts from the reset vector.
 use crate::clock::Ticks;
+use crate::memory::Memory;
 use crate::reset::ResetCause;
 use crate::rtc::{int, reg};
 use crate::soc::Soc;
@@ -28,7 +29,7 @@ impl Soc {
     }
 
     /// `SLEEP_EN` was set.
-    pub(crate) fn start_sleep(&mut self) {
+    pub(crate) fn start_sleep(&mut self, mem: &mut Memory) {
         // DG_WRAP_PD_EN: the digital system loses its supply, which is what makes the sleep deep
         let deep = self.rtc.reg(reg::DIG_PWC) >> 31 != 0;
         let conf = self.rtc.reg(reg::REJECT_CONF);
@@ -48,6 +49,9 @@ impl Soc {
         self.stop = true;
         self.systimer_pause(true);
         self.timer_groups_pause(true);
+        if deep {
+            self.gpio_reset(mem); // the digital pads lose their drivers, those of the RTC part keep them
+        }
         self.check_wakeup();
     }
 
@@ -58,16 +62,14 @@ impl Soc {
         let is = |pad: usize, high: bool| level(pad) == if high { Level::High } else { Level::Low };
         let conf = r.reg(reg::EXT_WAKEUP_CONF);
         let mut active = 0;
-        // RTCIO_EXT_WAKEUP0_SEL
-        let pad = (self.scratch_read(0x6000_84DC) >> 27) as usize;
-        if is(pad, conf >> 30 & 1 != 0) {
+        if is(self.gpio_ext0_pad(), conf >> 30 & 1 != 0) {
             active |= EXT0;
         }
         let chosen = r.reg(reg::EXT_WAKEUP1);
         if (0..22).any(|pad| chosen >> pad & 1 != 0 && is(pad, conf >> 31 != 0)) {
             active |= EXT1;
         }
-        if gpio_wakes(self, deep) {
+        if self.gpio_wakes(deep) {
             active |= GPIO;
         }
         active
@@ -107,24 +109,6 @@ impl Soc {
             self.ask_reset(ResetCause::DeepSleep);
         }
     }
-}
-
-/// A pin with `GPIO_PINn_WAKEUP_ENABLE`, or `RTC_GPIO_PINn_WAKEUP_ENABLE` in deep sleep, is at the level its interrupt type
-/// names.
-fn gpio_wakes(soc: &Soc, deep: bool) -> bool {
-    (0..49).any(|pad| {
-        let (register, kind, enable) = if deep { (0x6000_8428 + 4 * pad, 7, 10) } else { (0x6000_4074 + 4 * pad, 7, 10) };
-        if deep && pad > 21 {
-            return false;
-        }
-        let conf = soc.scratch_read(register);
-        let wanted = match conf >> kind & 7 {
-            4 => Level::Low,
-            5 => Level::High,
-            _ => return false,
-        };
-        conf >> enable & 1 != 0 && soc.gpio.pin(pad as usize).is_some_and(|pin| soc.fabric.level(pin) == wanted)
-    })
 }
 
 #[cfg(test)]

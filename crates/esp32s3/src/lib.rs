@@ -14,6 +14,7 @@
 mod adc;
 mod bus;
 mod cache;
+mod chip;
 mod clock;
 mod console;
 mod counter;
@@ -47,7 +48,12 @@ mod uart;
 mod unit;
 mod usb_serial_jtag;
 
+pub use chip::{Esp32s3, Variant};
 pub use firmware::Firmware;
 
 #[cfg(test)]
 mod bench;
+#[cfg(test)]
+mod rig;
+#[cfg(test)]
+mod tests;

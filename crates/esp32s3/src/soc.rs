@@ -130,7 +130,8 @@ pub(crate) struct Soc {
 
 impl Soc {
     pub fn new(fabric: Box<Fabric>, part: PartId, blocks: Blocks, memories: Memories, identity: &Identity, seed: u32) -> Self {
-        let gpio = Gpio::new(|pad| fabric.pin_of(part, pad));
+        let gpio = Gpio::new(&fabric, part);
+        let usb = UsbSerialJtag::new(fabric.part_name(part));
         Self {
             name: fabric.part_name(part).to_owned(),
             fabric,
@@ -174,7 +175,7 @@ impl Soc {
             pcnt: Pcnt::default(),
             mcpwm: std::array::from_fn(|_| Mcpwm::default()),
             adc: Adc::default(),
-            usb: UsbSerialJtag::default(),
+            usb,
             scratch: Vec::new(),
             reported: [0; BLOCKS.div_ceil(32)],
             board_event: None,
@@ -222,6 +223,9 @@ impl Soc {
             self.rtc_io_reset(mem);
         }
         self.pump(mem);
+        if depth == ResetDepth::Chip {
+            self.gpio_sample_straps();
+        }
     }
 
     /// The reset bit of one peripheral. Blocks that no bit resets are not listed.
@@ -313,6 +317,14 @@ impl Soc {
             return false;
         }
         true
+    }
+
+    /// The peripheral has its clock and is out of reset. For what reaches it from outside.
+    pub fn is_clocked(&self, unit: Unit) -> bool {
+        let running = |(register, bit): (usize, u32)| {
+            self.system.clk_en[register] >> bit & 1 != 0 && self.system.rst_en[register] >> bit & 1 == 0
+        };
+        unit.clock_bit().is_none_or(running)
     }
 
     #[cold]
@@ -486,7 +498,7 @@ impl Soc {
             Unit::Interrupt => self.interrupt_write(mem, offset, value),
             Unit::Systimer => self.systimer_write(offset, value),
             Unit::TimerGroup(n) => self.timer_group_write(usize::from(n), offset, value),
-            Unit::RtcCntl => self.rtc_write(short, value),
+            Unit::RtcCntl => self.rtc_write(mem, short, value),
             Unit::Efuse => self.efuse_write(offset, value),
             Unit::Extmem => self.cache_write(mem, offset, value),
             Unit::MmuTable => self.mmu_write(mem, offset, value),

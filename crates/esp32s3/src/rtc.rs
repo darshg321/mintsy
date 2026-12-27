@@ -5,6 +5,7 @@ use crate::clock::{RC_FAST_HZ, RC_SLOW_HZ, TICK_HZ, Ticks, ticks_of};
 use crate::counter::{Bite, Watchdog};
 use crate::events::{NEVER, slot};
 use crate::interrupt::source;
+use crate::memory::Memory;
 use crate::reset::{ResetCause, ResetDepth};
 use crate::soc::Soc;
 use crate::timer_group::WATCHDOG_KEY;
@@ -71,7 +72,9 @@ pub(crate) mod reg {
     pub const EXT_WAKEUP_CONF: usize = 0x64;
     pub const REJECT_CONF: usize = 0x68;
     pub const CLK_CONF: usize = 0x74;
+    pub const PWC: usize = 0x88;
     pub const DIG_PWC: usize = 0x90;
+    pub const DIG_ISO: usize = 0x94;
     pub const WDT_CONFIG0: usize = 0x98;
     pub const WDT_FEED: usize = 0xAC;
     pub const WDT_KEY: usize = 0xB0;
@@ -79,9 +82,12 @@ pub(crate) mod reg {
     pub const SWD_KEY: usize = 0xB8;
     pub const CPU_STALL: usize = 0xBC;
     pub const LOW_POWER_ST: usize = 0xD0;
+    pub const PAD_HOLD: usize = 0xD8;
+    pub const DIG_PAD_HOLD: usize = 0xDC;
     pub const EXT_WAKEUP1: usize = 0xE0;
     pub const EXT_WAKEUP1_STATUS: usize = 0xE4;
     pub const BROWN_OUT: usize = 0xE8;
+    pub const USB_CONF: usize = 0x120;
     pub const REJECT_CAUSE: usize = 0x128;
     pub const OPTION1: usize = 0x12C;
     pub const WAKEUP_CAUSE: usize = 0x130;
@@ -312,7 +318,41 @@ impl Soc {
         }
     }
 
-    pub(crate) fn rtc_write(&mut self, offset: u32, value: u32) {
+    /// Pads that keep their state whatever the peripherals want (`gpio_hold_en`, and what deep sleep needs).
+    fn held_pads(&self) -> u64 {
+        const RTC_PADS: u64 = 0x3F_FFFF;
+        const DIGITAL_PADS: u64 = 0x7F_FFFF << 26;
+        let r = &self.rtc;
+        let mut held = u64::from(r.reg(reg::PAD_HOLD)) & RTC_PADS;
+        held |= (u64::from(r.reg(reg::DIG_PAD_HOLD)) >> 5 & 0x7F_FFFF) << 26;
+        if r.reg(reg::PWC) >> 21 & 1 != 0 {
+            held |= RTC_PADS;
+        }
+        // DG_PAD_FORCE_HOLD, unless DG_PAD_FORCE_UNHOLD
+        if r.reg(reg::DIG_ISO) >> 14 & 3 == 2 {
+            held |= DIGITAL_PADS;
+        }
+        held
+    }
+
+    /// The supply of the chip, when it changes. The detector compares it with the threshold in the analog register
+    /// `I2C_BOD_THRESHOLD`; its levels are those of ESP-IDF (`power_supply/port/esp32s3/Kconfig.power`).
+    pub(crate) fn rtc_brown_out(&mut self, volts: f64) {
+        const LEVELS: [f64; 8] = [3.30, 3.30, 3.19, 2.98, 2.84, 2.67, 2.56, 2.44];
+        let conf = self.rtc.reg(reg::BROWN_OUT);
+        let low = conf >> 30 & 1 != 0 && volts < LEVELS[usize::from(self.regi2c.value(0x61, 5) & 7)];
+        let before = conf >> 31 != 0;
+        self.rtc.set_reg(reg::BROWN_OUT, conf & !(1 << 31) | u32::from(low) << 31);
+        if !low || before {
+            return;
+        }
+        if conf >> 26 & 1 != 0 {
+            self.ask_reset(ResetCause::BrownOut);
+        }
+        self.rtc_raise(int::BROWN_OUT);
+    }
+
+    pub(crate) fn rtc_write(&mut self, mem: &mut Memory, offset: u32, value: u32) {
         let now = self.now;
         let offset = offset as usize;
         match offset {
@@ -346,7 +386,7 @@ impl Soc {
                     self.rtc.set_reg(reg::REJECT_CAUSE, 0);
                 }
                 if value >> 31 != 0 {
-                    self.start_sleep();
+                    self.start_sleep(mem);
                 }
             }
             reg::RESET_STATE => {
@@ -385,7 +425,19 @@ impl Soc {
                     self.rtc.set_reg(reg::EXT_WAKEUP1_STATUS, 0);
                 }
             }
-            reg::BROWN_OUT => self.rtc.set_reg(offset, value & !(1 << 31 | 1 << 29)),
+            reg::BROWN_OUT => self.rtc.set_reg(offset, self.rtc.reg(offset) & 1 << 31 | value & !(1 << 31 | 1 << 29)),
+            reg::PAD_HOLD | reg::DIG_PAD_HOLD | reg::PWC | reg::DIG_ISO => {
+                // in DIG_ISO bits 9 and 10 are the state of the automatic hold and its clear bit
+                let kept = if offset == reg::DIG_ISO { value & !(3 << 9) } else { value };
+                self.rtc.set_reg(offset, kept);
+                let held = self.held_pads();
+                self.gpio_hold(mem, held);
+            }
+            reg::USB_CONF => {
+                self.rtc.set_reg(offset, value);
+                // SW_HW_USB_PHY_SEL: the choice is SW_USB_PHY_SEL, 1 for USB OTG
+                self.usb_select_phy(mem, value >> 19 & 3 == 3);
+            }
             // read only, or locked
             reg::TIME_LOW0
             | 0x14
