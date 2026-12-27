@@ -99,6 +99,11 @@ impl Part for Potentiometer {
     }
 }
 
+/// A count that may come as `3` or as `3.0`.
+pub(crate) fn whole(value: &Value, most: usize) -> Option<usize> {
+    value.as_f64().filter(|n| n.fract() == 0.0 && (0.0..=most as f64).contains(n)).map(|n| n as usize)
+}
+
 const CONTACT_OHMS: f64 = 0.05;
 
 /// `Selector`: a common contact and throws `T1`, `T2`...; `position` 0 connects none.
@@ -128,14 +133,15 @@ impl Part for Selector {
         json!({ "position": self.position, "leaves_out": "contact bounce" })
     }
     fn settings(&self) -> Vec<Setting> {
-        vec![Setting::number("position", "Position", [0.0, self.throws.len() as f64], 1.0, "")]
+        let last = self.throws.iter().rposition(Option::is_some);
+        last.map(|last| Setting::number("position", "Position", [0.0, last as f64 + 1.0], 1.0, "")).into_iter().collect()
     }
     fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         if key != "position" {
             return Err(format!("no setting named {key}"));
         }
-        let position = value.as_u64().map(|n| n as usize).filter(|n| *n <= self.throws.len());
-        self.position = position.ok_or_else(|| format!("position is 0 to {}", self.throws.len()))?;
+        let most = self.throws.len();
+        self.position = whole(value, most).ok_or_else(|| format!("position is 0 to {most}"))?;
         for (index, throw) in self.throws.iter().enumerate() {
             match throw {
                 Some(throw) if index + 1 == self.position => ctx.close_branch(*throw, CONTACT_OHMS, 0.0),

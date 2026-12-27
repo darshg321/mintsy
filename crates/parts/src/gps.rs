@@ -507,7 +507,7 @@ impl Part for GpsUblox {
             "lat" => self.lat = within(value, 90.0)?,
             "lon" => self.lon = within(value, 180.0)?,
             "altitude" => self.altitude = within(value, 1e5)?,
-            "sats" | "satellites" => self.satellites = value.as_u64().filter(|n| *n <= 32).ok_or_else(bad)? as u8,
+            "sats" | "satellites" => self.satellites = crate::inputs::whole(value, 32).ok_or_else(bad)? as u8,
             "fix" => self.fix = value.as_bool().ok_or_else(bad)?,
             "velocity" => {
                 let list: Option<Vec<f64>> = value.as_array().ok_or_else(bad)?.iter().map(Value::as_f64).collect();
