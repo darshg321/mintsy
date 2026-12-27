@@ -427,6 +427,11 @@ impl Soc {
         self.pump(mem);
     }
 
+    /// Two pins on the same wire.
+    pub(crate) fn gpio_joined(&self, a: Option<PinId>, b: Option<PinId>) -> bool {
+        a.zip(b).is_some_and(|(a, b)| self.fabric.net_of(a).is_some() && self.fabric.net_of(a) == self.fabric.net_of(b))
+    }
+
     /// The registers of a pad changed. The caller must `pump` afterwards.
     fn gpio_reconfigure(&mut self, mem: &mut Memory, pad: usize) {
         self.gpio.reroute(pad);

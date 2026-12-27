@@ -2,7 +2,7 @@
 use crate::bench;
 use crate::memory::Memory;
 use crate::soc::Soc;
-use board::{Ctx, I2cTarget, Ns, Part, PartSpec, PinId, PinSpec, SerialByte};
+use board::{Ctx, I2cTarget, Ns, Part, PartSpec, PinId, PinSpec, SerialByte, SpiTarget};
 use serde_json::{Value, json};
 
 pub(crate) const RAM: u32 = 0x3FC9_0000;
@@ -43,6 +43,7 @@ fn models(spec: &PartSpec) -> Option<Box<dyn Part>> {
         "Eeprom" => Box::new(Eeprom::new(spec.param_f64("address", 80.0) as u8)),
         "Terminal" => Box::new(Terminal::default()),
         "UsbHost" => Box::new(Host),
+        "Memory" => Box::new(SpiMemory::default()),
         _ => return None,
     })
 }
@@ -238,5 +239,58 @@ impl Part for Host {
     fn set(&mut self, ctx: &mut Ctx, _key: &str, value: &Value) -> Result<(), String> {
         Self::plug(ctx, value.as_bool().unwrap());
         Ok(())
+    }
+}
+
+/// An SPI flash that knows three reading commands. Each byte of its contents is the lowest byte of its address.
+#[derive(Default)]
+struct SpiMemory {
+    pins: Vec<PinId>,
+    got: Vec<u8>,
+    log: String,
+}
+impl SpiMemory {
+    fn answer(&self) -> Option<u8> {
+        let address = self.got.get(3).copied().unwrap_or(0);
+        match (self.got.first()?, self.got.len()) {
+            (0x9F, n @ 1..=3) => Some([0xEF, 0x40, 0x18][n - 1]),
+            (0x03, n) if n >= 4 => Some(address.wrapping_add((n - 4) as u8)),
+            (0x0B, n) if n >= 5 => Some(address.wrapping_add((n - 5) as u8)),
+            _ => None,
+        }
+    }
+}
+impl Part for SpiMemory {
+    fn start(&mut self, ctx: &mut Ctx) {
+        self.pins = ["CS", "CLK", "DI", "DO"].map(|n| ctx.pin(n).unwrap()).to_vec();
+    }
+    fn spi(&mut self) -> Option<&mut dyn SpiTarget> {
+        Some(self)
+    }
+    fn describe(&self) -> Value {
+        json!({ "log": self.log.trim_start() })
+    }
+}
+impl SpiTarget for SpiMemory {
+    fn pins(&self) -> [PinId; 4] {
+        [self.pins[0], self.pins[1], self.pins[2], self.pins[3]]
+    }
+    fn max_hz(&self) -> u32 {
+        50_000_000
+    }
+    fn supports_mode(&self, mode: u8) -> bool {
+        matches!(mode, 0 | 3)
+    }
+    fn select(&mut self, _ctx: &mut Ctx, selected: bool) {
+        self.got.clear();
+        self.log += if selected { " [" } else { "]" };
+    }
+    /// The log has what the chip got, or its answer when it gives one.
+    fn exchange(&mut self, _ctx: &mut Ctx, mosi: u8) -> u8 {
+        let answer = self.answer();
+        let gap = if self.log.ends_with('[') { "" } else { " " };
+        self.log += &format!("{gap}{:02x}", answer.unwrap_or(mosi));
+        self.got.push(mosi);
+        answer.unwrap_or(0xFF)
     }
 }
