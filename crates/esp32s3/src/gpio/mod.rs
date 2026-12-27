@@ -346,6 +346,15 @@ impl Soc {
         self.gpio.regs.strap = bit(46, 2) | bit(0, 3) | bit(45, 4) | bit(3, 5);
     }
 
+    /// The USB serial port can restart the chip into download mode without GPIO0 being low. `false`: as the pins say.
+    pub(crate) fn gpio_force_straps(&mut self, download: bool) {
+        if download {
+            self.gpio.regs.strap &= !(3 << 2);
+        } else {
+            self.gpio_sample_straps();
+        }
+    }
+
     /// Supply voltage of the pads, 0 when the chip is off.
     pub(crate) fn gpio_supply(&mut self, mem: &mut Memory, volts: f64) {
         if (volts - self.gpio.vdd).abs() >= 0.01 {

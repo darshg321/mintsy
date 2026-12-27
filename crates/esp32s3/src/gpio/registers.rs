@@ -30,7 +30,7 @@ pub(super) struct Registers {
     /// Pads whose interrupt is on, and those that raise the non-maskable one.
     int_ena: u64,
     nmi_ena: u64,
-    pins: [u32; PADS],
+    pub pins: [u32; PADS],
     /// `FUNCn_IN_SEL_CFG`
     inputs: [u8; signal::GPIO],
     /// `FUNCn_OUT_SEL_CFG`

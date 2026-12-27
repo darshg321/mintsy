@@ -39,7 +39,7 @@ fn supply() -> PartSpec {
     part("PS1", "Supply", &[("OUT", "3V3"), ("GND", "GND")], &json!({}))
 }
 
-fn models(spec: &PartSpec) -> Option<Box<dyn Part>> {
+pub(crate) fn models(spec: &PartSpec) -> Option<Box<dyn Part>> {
     Some(match spec.model.as_str() {
         "Supply" => Box::new(Supply),
         "Eeprom" => Box::new(Eeprom::new(spec.param_f64("address", 80.0) as u8)),

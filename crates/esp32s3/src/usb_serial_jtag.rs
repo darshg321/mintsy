@@ -4,6 +4,7 @@
 //! keeps the port open and takes whatever the firmware sends. One packet of up to 64 bytes is one event. Start-of-frame
 //! and IN tokens come once per millisecond and cost nothing unless their interrupt is on. The JTAG half has no model.
 use crate::clock::{TICK_HZ, Ticks};
+use crate::console::Outlet;
 use crate::events::{NEVER, slot};
 use crate::gpio::{Pad, USB_PADS};
 use crate::interrupt::source;
@@ -305,6 +306,8 @@ impl Soc {
         let u = &mut self.usb;
         match offset {
             0x00 => {
+                self.print(Outlet::Usb, value as u8);
+                let u = &mut self.usb;
                 if !u.flushed {
                     u.tx.push(value as u8);
                     u.flushed = u.tx.len() == PACKET;

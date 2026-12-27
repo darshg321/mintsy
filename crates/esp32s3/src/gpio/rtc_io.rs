@@ -128,6 +128,24 @@ impl Soc {
         }
     }
 
+    /// Pad that `EXT_WAKEUP0_SEL` chose to wake the chip.
+    pub(crate) fn gpio_ext0_pad(&self) -> usize {
+        (self.gpio.rtc.others[0] >> 27) as usize
+    }
+    /// A pad is at the level that its wake-up setting waits for: `GPIO_PINn_WAKEUP_ENABLE` or, all that is left in deep
+    /// sleep, `RTC_GPIO_PINn_WAKEUP_ENABLE`. Bits and interrupt types are the same in both.
+    pub(crate) fn gpio_wakes(&self, deep: bool) -> bool {
+        let wakes = |(pad, config): (usize, &u32)| {
+            let wanted = match config >> 7 & 7 {
+                4 => 0,
+                5 => 1,
+                _ => return false,
+            };
+            config >> 10 & 1 != 0 && self.gpio.levels >> pad & 1 == wanted
+        };
+        self.gpio.rtc.pins.iter().enumerate().any(wakes) || !deep && self.gpio.regs.pins.iter().enumerate().any(wakes)
+    }
+
     /// Voltage at a pad for the converters, `None` when it floats.
     pub(crate) fn gpio_volts(&self, pad: usize) -> Option<f64> {
         if self.gpio.soldered >> pad & 1 != 0 {

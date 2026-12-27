@@ -3,6 +3,7 @@
 //! Whole characters travel over the board; one is delivered when its last stop bit ends, and that is the only event it
 //! costs. RS485, infrared, software flow control, pattern detection and DMA (UHCI) have no model.
 use crate::clock::{RC_FAST_HZ, TICK_HZ, Ticks, XTAL};
+use crate::console::Outlet;
 use crate::events::{NEVER, slot};
 use crate::gpio::{Drive, signal};
 use crate::interrupt::source;
@@ -310,6 +311,9 @@ impl Soc {
             self.uart[n].shifting = None;
             let baud = self.uart[n].baud(self.clocks.apb);
             let byte = self.uart[n].encode(value, baud);
+            if n == 0 {
+                self.print(Outlet::Uart0, value);
+            }
             self.gpio_send_serial(mem, signal::UART_DATA + n * 3, byte);
             if self.uart[n].conf0() & LOOPBACK != 0 {
                 let inverted = self.uart[n].conf0() & RXD_INV != 0;

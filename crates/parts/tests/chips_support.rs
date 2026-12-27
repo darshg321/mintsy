@@ -176,4 +176,13 @@ impl Bench {
         self.wait(25 * US * (3 + count as u64));
         Some(bytes)
     }
+    /// `count` bytes without naming a register first.
+    pub fn i2c_receive(&mut self, address: u8, count: usize) -> Option<Vec<u8>> {
+        let (scl, sda) = (Some(self.pin("SCK")), Some(self.pin("MOSI")));
+        let ok = self.fabric.i2c_start(scl, sda, address, true) == I2cResult::Ack;
+        let bytes = ok.then(|| (0..count).map(|_| self.fabric.i2c_read(scl)).collect());
+        self.fabric.i2c_stop(scl);
+        self.wait(25 * US * (1 + if ok { count as u64 } else { 0 }));
+        bytes
+    }
 }
