@@ -324,10 +324,11 @@ mod tests {
     #[test]
     fn dates_and_short_names() {
         // 2026-12-27 10:40:06 UTC
-        assert_eq!(date_time(1_798_368_006), ((46 << 9 | 12 << 5 | 27), (10 << 11 | 40 << 5 | 3)));
+        let packed = |[a, b, c]: [u16; 3], shift: u16| a << (5 + shift) | b << 5 | c;
+        assert_eq!(date_time(1_798_368_006), (packed([46, 12, 27], 4), packed([10, 40, 3], 6)));
         assert_eq!(date_time(0), (0x21, 0));
         // 29 February
-        assert_eq!(date_time(1_709_164_800), (44 << 9 | 2 << 5 | 29, 0));
+        assert_eq!(date_time(1_709_164_800), (packed([44, 2, 29], 4), 0));
         for (name, short, fits) in [
             ("README.TXT", b"README  TXT", true),
             ("boot.py", b"BOOT    PY ", true),

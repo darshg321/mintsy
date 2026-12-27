@@ -3,7 +3,7 @@
 # params: folder (its files, as FAT32) or image, size_mb, sdsc (counts in bytes, up to 2 GB), serial, start_us, read_us, write_us.
 name = "SD card"
 description = "SD, SDHC or microSD card, filled from a folder or an image file"
-status = "tested"
+status = "assumed"
 leaves_out = "the 74 clocks before CMD0, write protection, locking, CPRM, wear"
 model = "SdCard"
 

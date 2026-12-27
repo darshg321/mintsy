@@ -152,7 +152,7 @@ fn a_driver_brings_it_up_and_reads_its_registers() {
     let csd = sd.data(9, 0, 16).expect("CSD");
     assert_eq!((csd[0] >> 6, csd[15]), (1, crc7(&csd[..15])));
     let size = u32::from(csd[7] & 0x3F) << 16 | u32::from(csd[8]) << 8 | u32::from(csd[9]);
-    assert_eq!((size + 1) / 2, 8192, "MB");
+    assert_eq!(size + 1, 8192 * 2, "units of 512 kB");
     sd.short(55, 0, 0);
     assert_eq!(sd.data(51, 0, 8).expect("SCR")[..2], [0x02, 0x35]);
     sd.short(55, 0, 0);
@@ -245,7 +245,7 @@ fn part_of_a_block_on_a_small_card() {
     // capacity after version 1.0 of the register, as hwtest.py works it out
     let size = u64::from(csd[6] & 3) << 10 | u64::from(csd[7]) << 2 | u64::from(csd[8]) >> 6;
     let factor = 1u64 << ((u64::from(csd[9] & 3) << 1 | u64::from(csd[10]) >> 7) + 2);
-    assert_eq!((csd[0] >> 6, (size + 1) * factor << (csd[5] & 15)), (0, 64 << 20));
+    assert_eq!((csd[0] >> 6, ((size + 1) * factor) << (csd[5] & 15)), (0, 64 << 20));
     sd.write(3, &pattern(9));
     assert_eq!(sd.short(16, 16, 0).0, Some(0));
     assert_eq!(sd.data(17, 3 * 512 + 32, 16), Some(pattern(9)[32..48].to_vec()));

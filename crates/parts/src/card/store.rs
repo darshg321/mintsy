@@ -40,7 +40,7 @@ impl Store {
     }
 
     /// The piece with this number as the image file has it.
-    fn from_base(&mut self, number: usize) -> Option<Box<[u8]>> {
+    fn load(&mut self, number: usize) -> Option<Box<[u8]>> {
         let mut piece = vec![0; PIECE * SECTOR].into_boxed_slice();
         let start = (number * PIECE * SECTOR) as u64;
         if let Some((file, bytes)) = &mut self.base
@@ -56,7 +56,7 @@ impl Store {
     fn piece(&mut self, sector: u64) -> Option<(&mut [u8], usize)> {
         let number = usize::try_from(sector).ok()? / PIECE;
         if self.pieces.get(number)?.is_none() {
-            self.pieces[number] = Some(self.from_base(number)?);
+            self.pieces[number] = Some(self.load(number)?);
         }
         Some((self.pieces[number].as_deref_mut()?, sector as usize % PIECE * SECTOR))
     }
@@ -106,7 +106,7 @@ impl Store {
             if untouched && self.base.as_ref().is_none_or(|(_, bytes)| start >= *bytes) {
                 continue;
             }
-            let copy = if untouched { self.from_base(number) } else { None };
+            let copy = if untouched { self.load(number) } else { None };
             let piece = copy.as_deref().or(self.pieces[number].as_deref());
             let piece = piece.ok_or_else(|| "the image file the card came from cannot be read any more".to_owned())?;
             if piece.iter().any(|byte| *byte != 0) {

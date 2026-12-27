@@ -422,7 +422,7 @@ impl Card {
         }
         // 4.2.3: a high capacity card never gets ready for a host that does not say it can handle one
         let understood = !self.high_capacity || (argument >> 30 & 1 == 1 && (self.greeted || old));
-        let inquiry = !self.spi && argument & 0x00FF_FFFF == 0;
+        let inquiry = !self.spi && argument.trailing_zeros() >= 24;
         if self.state == State::Idle && understood && !inquiry && self.ready_at.is_none() {
             self.ready_at = Some(now + self.pace.start);
         }
