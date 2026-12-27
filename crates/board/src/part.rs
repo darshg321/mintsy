@@ -187,6 +187,12 @@ impl Ctx<'_> {
     pub fn pins_connected(&self, pin: PinId) -> usize {
         self.core.solver.net_pins.of(self.core.net(pin)).len().saturating_sub(1)
     }
+    /// The two pins are on one wire, perhaps through a coil, a ferrite or small resistors. Not in `start`, where the
+    /// board is still being put together.
+    pub fn joined(&self, a: PinId, b: PinId) -> bool {
+        let signal = self.core.signal(a);
+        signal != NONE && signal == self.core.signal(b)
+    }
     /// This part's own reference, e.g. "U2".
     pub fn reference(&self) -> String {
         self.core.part_info[self.part.0 as usize].reference.clone()
