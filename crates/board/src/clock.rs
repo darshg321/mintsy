@@ -1,0 +1,195 @@
+//! Clocks that run by themselves: a crystal oscillator module, a microcontroller's clock output, an FTDI chip that
+//! clocks forever. The wire carries one announcement instead of tens of millions of edges per second. A pin that needs
+//! the edges asks for them and gets them as ordinary level changes.
+use crate::part::Ctx;
+use crate::solver::NONE;
+use crate::state::{Command, Core, Pin};
+use crate::trace::TraceEvent;
+use crate::{Fabric, NetId, Ns, PartId, PinEvent, PinId};
+
+const SECOND: u128 = 1_000_000_000;
+/// Owner of the timers that move clocked wires. The fabric itself owns `u32::MAX`.
+pub(crate) const CLOCK_TIMERS: PartId = PartId(u32::MAX - 1);
+
+/// A square wave, half of the time high, that goes on until its driver does something else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Clock {
+    /// Time of the first edge.
+    pub start: Ns,
+    /// The first edge goes up.
+    pub rising: bool,
+    /// The frequency is `hertz / divider`, a fraction so that the phase is still right after millions of periods.
+    pub hertz: u32,
+    pub divider: u32,
+}
+
+impl Clock {
+    pub fn hz(&self) -> f64 {
+        f64::from(self.hertz) / f64::from(self.divider.max(1))
+    }
+    fn divider(&self) -> u128 {
+        u128::from(self.divider.max(1)) * SECOND
+    }
+    /// Time of edge `index`, counted from 0. Even ones go the way of `rising`. `Ns::MAX` for a clock that stands still.
+    pub fn edge(&self, index: u64) -> Ns {
+        if self.hertz == 0 {
+            return Ns::MAX;
+        }
+        let offset = u128::from(index) * self.divider() / (2 * u128::from(self.hertz));
+        self.start.saturating_add(Ns::try_from(offset).unwrap_or(Ns::MAX))
+    }
+    /// How many edges there were up to and including `time`.
+    pub fn edges_until(&self, time: Ns) -> u64 {
+        match time.checked_sub(self.start) {
+            Some(offset) if self.hertz > 0 => {
+                ((u128::from(offset) + 1) * 2 * u128::from(self.hertz)).div_ceil(self.divider()) as u64
+            }
+            _ => 0,
+        }
+    }
+    /// Level after `count` edges.
+    fn level_after(&self, count: u64) -> bool {
+        self.rising == (count % 2 == 1)
+    }
+    pub fn level_at(&self, time: Ns) -> bool {
+        self.level_after(self.edges_until(time))
+    }
+    /// The first edge after `time`, and the level from then on.
+    pub fn next_edge(&self, time: Ns) -> (Ns, bool) {
+        let count = self.edges_until(time);
+        (self.edge(count), self.level_after(count + 1))
+    }
+}
+
+pub(crate) struct Running {
+    sender: PinId,
+    signal: u32,
+    clock: Clock,
+    high_volts: f64,
+    /// Somebody wants its edges: they are made one by one, by the timer with this token.
+    timer: Option<u32>,
+}
+
+impl Core {
+    /// The clock that another pin sends to this one.
+    pub fn clock_at(&self, pin: PinId) -> Option<&Clock> {
+        if self.clocks.is_empty() {
+            return None;
+        }
+        let signal = self.signal(pin);
+        self.clocks.iter().find(|c| c.signal == signal && c.sender != pin).map(|c| &c.clock)
+    }
+    fn edges_wanted(&self, signal: u32, sender: PinId) -> bool {
+        self.paths.signal_pins.of(signal).iter().any(|pin| *pin != sender.0 && self.pin_info[*pin as usize].wants_edges)
+    }
+    /// Starts or stops making edges, as the listeners want it.
+    fn plan_edges(&mut self, index: usize) {
+        let Running { sender, signal, timer, .. } = self.clocks[index];
+        let wanted = self.edges_wanted(signal, sender);
+        if wanted == timer.is_some() {
+            return;
+        }
+        self.clocks[index].timer = wanted.then(|| {
+            self.clock_token = self.clock_token.wrapping_add(1);
+            self.clock_token
+        });
+        self.move_clock(index);
+    }
+    /// Makes the edge that is due and plans the next one. If nobody wants to see them the wire stays at the level from
+    /// before the first edge, so that nobody takes one lonely edge for something else.
+    fn move_clock(&mut self, index: usize) {
+        let Running { sender, high_volts, timer, clock, .. } = self.clocks[index];
+        let high = if timer.is_some() { clock.level_at(self.now) } else { !clock.rising };
+        self.drive(sender, if high { high_volts } else { 0.0 }, 30.0);
+        if let Some(token) = timer {
+            let (at, _) = clock.next_edge(self.now);
+            self.schedule(at, CLOCK_TIMERS, token);
+        }
+    }
+}
+
+impl Fabric {
+    /// `pin` of a processor sends a clock until it is driven or released, or gets another clock.
+    pub fn send_clock(&mut self, pin: PinId, volts: f64, clock: Clock) {
+        self.core.queue.push_back(Command::Clock { pin, volts, clock });
+        self.settle();
+    }
+    /// `pin` of a processor hears clocks edge by edge from now on, as level changes, or no longer.
+    pub fn want_edges(&mut self, pin: PinId, on: bool) {
+        self.set_wants_edges(pin, on);
+        self.settle();
+    }
+    /// The clock on the wire at this pin. `level` does not follow a clock unless somebody wants its edges; `sample` does.
+    pub fn clock(&self, pin: PinId) -> Option<Clock> {
+        self.core.clock_at(pin).copied()
+    }
+
+    pub(crate) fn carry_clock(&mut self, sender: PinId, high_volts: f64, clock: Clock) {
+        let net = self.core.net(sender);
+        let signal = self.core.signal(sender);
+        self.core.clocks.retain(|c| c.sender != sender);
+        if signal == NONE || self.core.solver.is_stiff(net) {
+            self.core.line_stuck(sender, "a clock");
+            return;
+        }
+        self.core.clocks.push(Running { sender, signal, clock, high_volts, timer: None });
+        let index = self.core.clocks.len() - 1;
+        self.core.plan_edges(index);
+        if self.core.clocks[index].timer.is_none() {
+            self.core.move_clock(index);
+        }
+        self.announce(sender, signal, Some(clock));
+    }
+    /// The pin does something else now.
+    pub(crate) fn end_clock(&mut self, sender: PinId) {
+        let Some(index) = self.core.clocks.iter().position(|c| c.sender == sender) else { return };
+        let signal = self.core.clocks.remove(index).signal;
+        self.announce(sender, signal, None);
+    }
+    fn announce(&mut self, sender: PinId, signal: u32, clock: Option<Clock>) {
+        if self.core.trace.on {
+            let net = NetId(self.core.net(sender));
+            self.core.trace.push(TraceEvent::Clock { ns: self.core.now, net, clock });
+        }
+        for index in self.core.paths.signal_pins.range(signal) {
+            let pin = PinId(self.core.paths.signal_pins.at(index));
+            let Pin { part, processor, .. } = self.core.pins[pin.0 as usize];
+            if pin == sender {
+                continue;
+            }
+            if processor != NONE {
+                self.core.events[processor as usize].push(PinEvent::Clock { at: self.core.at, pin, clock });
+            } else if self.core.part_info[part.0 as usize].powered {
+                self.call(part.0 as usize, |part, ctx| part.on_clock(ctx, pin, clock.as_ref()));
+            }
+        }
+    }
+    pub(crate) fn set_wants_edges(&mut self, pin: PinId, on: bool) {
+        self.core.pin_info[pin.0 as usize].wants_edges = on;
+        for index in 0..self.core.clocks.len() {
+            self.core.plan_edges(index);
+        }
+    }
+    pub(crate) fn clock_edge(&mut self, token: u32) {
+        if let Some(index) = self.core.clocks.iter().position(|c| c.timer == Some(token)) {
+            self.core.move_clock(index);
+        }
+    }
+}
+
+impl Ctx<'_> {
+    /// A clock leaves this pin until the pin is driven or released, or sends another clock.
+    pub fn send_clock(&mut self, pin: PinId, clock: Clock) {
+        let volts = self.core.part_info[self.part.0 as usize].io_volts;
+        self.core.queue.push_back(Command::Clock { pin, volts, clock });
+    }
+    /// The clock that arrives at this pin.
+    pub fn clock(&self, pin: PinId) -> Option<Clock> {
+        self.core.clock_at(pin).copied()
+    }
+    /// Hear clocks at this pin edge by edge, through `on_level`. Slow at megahertz, so only for parts that count or
+    /// pass on every edge.
+    pub fn want_edges(&mut self, pin: PinId, on: bool) {
+        self.core.queue.push_back(Command::WantEdges { pin, on });
+    }
+}

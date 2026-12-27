@@ -133,7 +133,7 @@ fn an_ft2232h_becomes_two_serial_ports() {
     bench.wait(MS);
     let events = bench.events();
     let heard = events.iter().filter_map(|event| match event {
-        PinEvent::Serial { pin, byte, .. } if pin == receive => Some(byte.value),
+        PinEvent::Serial { pin, byte, .. } if *pin == receive => Some(byte.value),
         _ => None,
     });
     assert_eq!(heard.collect::<Vec<u8>>(), b"hi");

@@ -68,14 +68,14 @@ pub const MODELS: &[Model] = &[
         name: "ESP32S3",
         // The chip and the modules built around it. The pads called TXD0 and RXD0 on a module are GPIO43 and GPIO44.
         roles: &[
-            "VDD", "GND", "EN", "GPIO0", "GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO8", "GPIO9",
+            "3V3", "GND", "EN", "GPIO0", "GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO8", "GPIO9",
             "GPIO10", "GPIO11", "GPIO12", "GPIO13", "GPIO14", "GPIO15", "GPIO16", "GPIO17", "GPIO18", "GPIO19", "GPIO20",
             "GPIO21", "GPIO26", "GPIO27", "GPIO28", "GPIO29", "GPIO30", "GPIO31", "GPIO32", "GPIO33", "GPIO34", "GPIO35",
             "GPIO36", "GPIO37", "GPIO38", "GPIO39", "GPIO40", "GPIO41", "GPIO42", "GPIO43", "GPIO44", "GPIO45", "GPIO46",
             "GPIO47", "GPIO48", "NC",
         ],
-        required: &["VDD", "GND", "EN"],
-        supplies: &[("VDD", "GND")],
+        required: &["3V3", "GND", "EN"],
+        supplies: &[("3V3", "GND")],
         processor: true,
         ..CHIP
     },

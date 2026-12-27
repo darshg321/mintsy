@@ -324,10 +324,10 @@ fn characters_and_pulses_pass_through_a_buffer() {
     set_all(&mut fabric, &["OE", "1A"], 0b10);
     let (input, output) = (pin(&fabric, "1A"), pin(&fabric, "1Y"));
     let send = |fabric: &mut Fabric| {
-        events(&mut fabric);
+        events(fabric);
         fabric.send_serial(input, SerialByte::new(0x5A, 115_200));
         fabric.advance_to(fabric.now() + 1_000_000);
-        let events = events(&mut fabric);
+        let events = events(fabric);
         events
             .iter()
             .any(|e| matches!(e, PinEvent::Serial { pin, byte, .. } if *pin == output && byte.value == 0x5A && !byte.inverted))

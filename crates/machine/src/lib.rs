@@ -56,8 +56,10 @@ impl Machine {
         }
         let mut machine = Self { board, processors, ports: Vec::new(), over_usb, now: 0 };
         for part in &spec.parts {
-            let ports = (0..).take_while(|index| machine.serial(&part.reference, *index, |_| ()).is_some()).count();
-            machine.ports.extend((0..ports).map(|index| (part.reference.clone(), index)));
+            while machine.serial(&part.reference, machine.ports_of(&part.reference), |_| ()).is_some() {
+                let index = machine.ports_of(&part.reference);
+                machine.ports.push((part.reference.clone(), index));
+            }
         }
         Ok(machine)
     }
@@ -100,6 +102,10 @@ impl Machine {
     /// `{reference: Processor::status}`.
     pub fn status(&self) -> Value {
         self.processors().map(|(reference, chip)| (reference.to_owned(), chip.status())).collect()
+    }
+
+    fn ports_of(&self, reference: &str) -> usize {
+        self.ports.iter().filter(|(part, _)| part == reference).count()
     }
 
     // ---- the computer's side -----------------------------------------------------------------------------

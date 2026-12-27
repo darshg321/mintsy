@@ -1,4 +1,5 @@
 use crate::bus::{I2cLink, SpiLink};
+use crate::clock::{CLOCK_TIMERS, Clock};
 use crate::part::{Ctx, Part};
 use crate::paths::{COUPLING_FARADS, Join, Paths, SERIES_OHMS, joins_by_itself};
 use crate::solver::{Edge, Lists, NONE};
@@ -19,14 +20,28 @@ pub type ModelFactory = fn(&PartSpec) -> Option<Box<dyn Part>>;
 /// with others and had its turn later than whoever caused this; see `Fabric::advance_to`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PinEvent {
-    Level { at: Ns, pin: PinId, level: Level },
-    Serial { at: Ns, pin: PinId, byte: SerialByte },
+    Level {
+        at: Ns,
+        pin: PinId,
+        level: Level,
+    },
+    Serial {
+        at: Ns,
+        pin: PinId,
+        byte: SerialByte,
+    },
+    /// A clock that runs by itself started, changed or ended. Ask for its edges with `want_edges`.
+    Clock {
+        at: Ns,
+        pin: PinId,
+        clock: Option<Clock>,
+    },
 }
 
 impl PinEvent {
     pub fn at(&self) -> Ns {
         match self {
-            Self::Level { at, .. } | Self::Serial { at, .. } => *at,
+            Self::Level { at, .. } | Self::Serial { at, .. } | Self::Clock { at, .. } => *at,
         }
     }
 }
@@ -161,6 +176,7 @@ impl Fabric {
                     name: pin.name.clone(),
                     video: None,
                     listens: None,
+                    wants_edges: false,
                     survives: None,
                 });
             }
@@ -296,6 +312,11 @@ impl Fabric {
                 self.judge_fight(token);
                 continue;
             }
+            if part == CLOCK_TIMERS {
+                self.clock_edge(token);
+                self.settle();
+                continue;
+            }
             self.call(part.0 as usize, |p, ctx| p.on_timer(ctx, token));
             self.settle();
         }
@@ -309,11 +330,13 @@ impl Fabric {
         &self.core.processors
     }
     pub fn drive(&mut self, pin: PinId, volts: f64, ohms: f64) {
+        self.end_clock(pin);
         if self.core.drive(pin, volts, ohms) {
             self.settle();
         }
     }
     pub fn release(&mut self, pin: PinId) {
+        self.end_clock(pin);
         if self.core.release(pin) {
             self.settle();
         }
@@ -334,7 +357,7 @@ impl Fabric {
     }
     /// What happened to the pins of a processor since it last asked, in the order it happened.
     pub fn take_events(&mut self, processor: PartId) -> Vec<PinEvent> {
-        self.core.events_of(processor).map(std::mem::take).unwrap_or_default()
+        self.core.events_of(processor).map_or_default(std::mem::take)
     }
     pub fn has_events(&self, processor: PartId) -> bool {
         self.core.queue_of(processor).is_some_and(|queue| !self.core.events[queue].is_empty())
@@ -620,9 +643,11 @@ impl Fabric {
         match command {
             Command::Drive { pin, volts, ohms } => {
                 self.core.drive(pin, volts, ohms);
+                self.end_clock(pin);
             }
             Command::Release { pin } => {
                 self.core.release(pin);
+                self.end_clock(pin);
             }
             Command::Load { pin, amps } => self.core.load(pin, amps),
             Command::Inject { pin, amps } => self.core.inject(pin, amps),
@@ -632,6 +657,8 @@ impl Fabric {
             }
             Command::Serial { pin, byte } => self.carry_serial(pin, byte),
             Command::Wave { pin, wave } => self.carry_wave(pin, &wave),
+            Command::Clock { pin, volts, clock } => self.carry_clock(pin, volts, clock),
+            Command::WantEdges { pin, on } => self.set_wants_edges(pin, on),
             Command::Video { pin, signal } => {
                 if self.core.pin_info[pin.0 as usize].video == signal {
                     return;

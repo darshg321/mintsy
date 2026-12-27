@@ -371,13 +371,17 @@ fn a_signal_tied_to_a_rail_is_reported() {
 
 #[test]
 fn battery_voltage_on_a_logic_pin_is_reported() {
-    let fabric = board(&[
+    let mut fabric = board(&[
         "U1 MCU GND=GND PA0=+BATT PA1=/WEAK VDD=+3V3",
         "P1 Supply OUT=+BATT volts:7.4",
         "P2 Supply OUT=+3V3",
         "R1 Resistor 1=+BATT 2=/WEAK ohms:100e3",
         "U2 Chip VCC=+BATT GND=GND SCL=/X SDA=/X",
     ]);
+    for name in ["PA0", "PA1"] {
+        let pin = pin(&fabric, name);
+        fabric.limit_volts(pin, -0.3, 5.5);
+    }
     let found: Vec<_> = fabric.findings().iter().map(|f| (f.code, f.refs[0].as_str())).collect();
     assert!(found.contains(&("over-voltage", "U1")) && found.contains(&("over-voltage", "U2")), "{found:?}");
     assert!(found.contains(&("over-voltage-weak", "U1")));

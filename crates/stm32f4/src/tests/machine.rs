@@ -94,7 +94,7 @@ fn build(code: &[u8], mcu: &[(&str, &str)], more: Vec<PartSpec>) -> Machine {
     let spec = BoardSpec { name: "t".into(), processors: vec!["U1".into()], nets, parts, faults: Vec::new() };
     let mut board = Box::new(Fabric::new(&spec, models as ModelFactory).expect("board builds"));
     let part = board.processors()[0];
-    let chip = Stm32f4::new(&mut board, part, Some(&firmware(code)).filter(|_| !code.is_empty())).expect("fits");
+    let chip = Stm32f4::new(&mut board, part, (!code.is_empty()).then_some(&firmware(code))).expect("fits");
     let mut machine = Machine { chip, board };
     machine.run_for(1_000_000).expect("nothing runs yet");
     assert_eq!(machine.status()["state"], "no power");
@@ -232,6 +232,24 @@ fn the_core_regulator_needs_its_capacitors() {
     bad.run_for(10_000_000).expect("stands still");
     assert_eq!(bad.status()["state"], "no core voltage");
     assert!(found(&mut bad, "mcu-vcap"));
+}
+
+/// DS8626 table 11, before the chip has run at all.
+#[test]
+fn pads_have_their_ratings_from_the_start() {
+    let mut mcu = POWER.to_vec();
+    mcu.extend([("PC5", "SENSE"), ("PB0", "WIRE")]);
+    let more = vec![
+        part("BAT", "Wire", &json!({}), &[("W", "BATT")]),
+        part("DIR", "Wire", &json!({}), &[("W", "WIRE")]),
+        part("R1", "Resistor", &json!({ "ohms": 10e3 }), &[("1", "BATT"), ("2", "SENSE")]),
+    ];
+    let mut machine = build(&[], &mcu, more);
+    machine.board().set("DIR", "volts", &json!(5.4)).expect("5 V tolerant");
+    assert!(!found(&mut machine, "over-voltage"));
+    machine.board().set("DIR", "volts", &json!(5.6)).expect("too much");
+    machine.board().set("BAT", "volts", &json!(-8.0)).expect("reversed");
+    assert!(found(&mut machine, "over-voltage") && found(&mut machine, "over-voltage-weak"));
 }
 
 #[test]

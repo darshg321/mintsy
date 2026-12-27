@@ -9,6 +9,7 @@ workspace = true
 
 # only for tests/firmware.rs
 [dev-dependencies]
+board.workspace = true
 kicad.workspace = true
 parts.workspace = true
 machine.workspace = true

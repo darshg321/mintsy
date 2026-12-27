@@ -3,7 +3,8 @@ use crate::paths::Join;
 use crate::solver::{Edge, NONE};
 use crate::state::{Command, Core, Rail};
 use crate::{
-    I2sFrame, I2sPins, Level, Ns, PartId, PinId, Screen, SerialByte, SerialPort, Severity, Sound, UsbFunction, VideoSignal, Wave,
+    Clock, I2sFrame, I2sPins, Level, Ns, PartId, PinId, Screen, SerialByte, SerialPort, Severity, Sound, UsbFunction,
+    VideoSignal, Wave,
 };
 use serde_json::{Map, Value};
 use std::rc::Rc;
@@ -23,6 +24,9 @@ pub trait Part {
     fn on_timer(&mut self, _ctx: &mut Ctx, _token: u32) {}
     fn on_serial(&mut self, _ctx: &mut Ctx, _pin: PinId, _byte: SerialByte) {}
     fn on_wave(&mut self, _ctx: &mut Ctx, _pin: PinId, _wave: &Rc<Wave>) {}
+    /// A clock that runs by itself arrived at this pin, changed, or ended (`None`). Its edges do not come through
+    /// `on_level`, unless the part asked for them with `ctx.want_edges`.
+    fn on_clock(&mut self, _ctx: &mut Ctx, _pin: PinId, _clock: Option<&Clock>) {}
     /// The video signal at this pin appeared, changed or vanished. Read it with `ctx.video(pin)`.
     fn on_video(&mut self, _ctx: &mut Ctx, _pin: PinId) {}
     fn on_sound(&mut self, _ctx: &mut Ctx, _pin: PinId, _sound: &Sound) {}

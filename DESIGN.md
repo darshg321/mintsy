@@ -38,7 +38,7 @@ One process, one thread for the simulation. Rust only, no C or Python dependenci
 | `library` | the parts library: format, checks and search of the entries in `library/`, model table |
 | `kicad` | netlist import, part identification by the library, harness, fault injection |
 | `cortexm` | CPU, NVIC, SysTick, SCB, DWT, FPU |
-| `stm32f4` | peripherals, `Soc` (implements `Bus`, owns the `Fabric`), `Machine`, firmware loader, `otg.rs` |
+| `stm32f4` | peripherals, `Soc` (implements `Bus`), `Stm32f4` (implements `Processor`), firmware loader, `otg.rs` |
 | `msp` | MSP and CLI client for Betaflight over a byte stream |
 | `app` | the `boardsim` binary |
 
@@ -70,19 +70,15 @@ Private peripherals (0xE000_0000..0xE010_0000) are handled inside the crate and 
 ## stm32f4
 
 ```rust
-impl Machine {
-    pub fn new(spec: &BoardSpec, models: ModelFactory, firmware: &Firmware) -> Result<Self, String>;
-    pub fn run_for(&mut self, ns: Ns) -> Result<(), String>;   // Err = CPU lockup, with a readable reason
-    pub fn now(&self) -> Ns;
-    pub fn board(&mut self) -> &mut Fabric;
-    pub fn usb(&mut self) -> &mut OtgFs;
+impl Stm32f4 {                                                 // implements board::Processor
+    pub fn new(board: &mut Box<Fabric>, part: PartId, firmware: Option<&Firmware>) -> Result<Self, String>;
+    pub fn otg(&mut self) -> &mut OtgFs;
     pub fn cpu(&self) -> &Cpu;
-    pub fn status(&self) -> serde_json::Value;                 // clock, resets, boot mode, pin map, MIPS inputs
 }
 impl Firmware { pub fn load(path: &Path) -> Result<Self, String>; }   // .hex, .bin, .elf
 ```
 
-- `Soc` owns the `Fabric`. GPIO is the only thing that drives MCU pins; peripherals ask GPIO which pad
+- `Soc` holds the `Fabric` while the chip has its turn. GPIO is the only thing that drives MCU pins; peripherals ask GPIO which pad
   carries e.g. SPI1_SCK right now and pass that `PinId` (or `None`) to the fabric.
 - VDD out of range or NRST low holds the CPU in reset. BOOT0 and PB2 (BOOT1) are sampled at reset and pick
   flash, system ROM or SRAM at address 0. Booting anything but flash is reported as a finding and stops the CPU.
@@ -119,6 +115,7 @@ fabric.set_trace(on: bool); fabric.take_trace() -> Vec<TraceEvent>
 enum TraceEvent {                          // names are ids; resolve with fabric.net_name / part_name
     Level { ns, net: NetId, level }, Spi { ns, part: PartId, mosi: u8, miso: u8 },
     I2c { ns, part: Option<PartId>, kind, byte }, Serial { ns, net: NetId, byte: SerialByte }, Wave { ns, net: NetId, wave: Rc<Wave> },
+    Clock { ns, net: NetId, clock: Option<Clock> },
 }
 ```
 
@@ -275,10 +272,24 @@ STM32, several of them, or none. The traits are in `crates/board/src/{processor,
 | `esp32s3` | memory map, boot ROM, flash cache, peripherals, two cores, `Processor` |
 | `usb` | what the computer does: drivers for serial chips, FTDI MPSSE programming, serving USB devices to real programs |
 
-**Processors.** `BoardSpec::processors` lists the references of the parts that have one. Every processor has its own
-event queue in the fabric (`fabric.swap_events(part, buffer)`) and drives pins with the same calls as before. With one
-processor `Machine` hands it the board for whole slices; with several they take turns in slices of 1 us, so signals
-between them are late by up to that much. A processor whose program is missing leaves its pins as an erased chip does.
+**Processors.** `BoardSpec::processors` lists the references of the parts that have one: those whose model has
+`processor: true` in the library's model table. `machine::chips::start` maps a model to its crate.
+
+```rust
+fabric.part("U2") -> Option<PartId>;  fabric.pin_of(part, "PA5") -> Option<PinId>;  fabric.pins_of(part, "VDD");  fabric.pins(part)
+fabric.limit_volts(pin, min, max)              // ratings, for every pin, before the chip first runs
+fabric.advance_to(now)                         // the chip's time, before it does anything to the board
+fabric.drive(pin, volts, ohms); release(pin); send_serial(pin, byte); send_wave(pin, wave); spi_transfer(..); i2c_start(..)
+fabric.next_event()                            // run no further without calling advance_to
+fabric.swap_events(part, &mut buffer)          // PinEvent::{Level, Serial, Clock}, each with the time `at` it happened
+```
+
+With one processor `Machine` hands it the board for whole slices; with several they take turns of 1 us. The board clock never
+goes back, so a processor may find it up to a turn ahead; what it does is still stamped with the time it gave to
+`advance_to`, which keeps the distance between edges, and `PinEvent::at` passes that on. An event from a processor that had
+its turn earlier may lie up to 1 us in the future (handle it when the chip gets there), one from a processor that has its
+turn later is up to 1 us old. A processor whose program is missing leaves its pins as an erased chip does. `Err` from
+`run_until` means the program cannot go on; the board and the other processors do, and a new supply or a reset may help.
 
 **Programs.** `firmware = "x.hex"` in `[board]` is short for a board with one processor. The long form:
 
@@ -292,9 +303,11 @@ over = "U6"                      # ... or load it through this USB chip after po
 pins = { cs = "ADBUS3", creset = "ADBUS4", cdone = "ADBUS5" }   # what that tool drives; default: iceprog's
 ```
 
-Without `into` and `over` a program goes into the chip's own flash (STM32, ESP32 modules).
+Without `into` and `over` a program goes into the chip's own flash (STM32, ESP32 modules). `kicad::Loaded::programs` holds
+them all. `Machine` fills the memories (`Part::contents`) and leaves the `over` ones to whoever plays the programming tool:
+`Machine::take_over_usb`. Faults may remove a processor or a memory; its program then becomes a finding, not an error.
 
-**Bytes and edges.** Hardware peripherals send whole bytes (`spi_transfer`, `mcu_send_serial`, `i2c_*`), FPGAs, logic chips
+**Bytes and edges.** Hardware peripherals send whole bytes (`spi_transfer`, `send_serial`, `i2c_*`), FPGAs, logic chips
 and bit-banging firmware move single pins. The fabric translates both ways, so that nobody has to care:
 
 - Edges on a chip's clock pin that no `spi_transfer` made are collected into bytes for its `SpiTarget`, and `next_out` is put
@@ -304,8 +317,19 @@ and bit-banging firmware move single pins. The fabric translates both ways, so t
   understands edges: a processor's plain input pin, an FPGA, a logic chip (`Part::on_level` of a part that is no target of
   that bus). Boards without such listeners pay nothing.
 
+**Free-running clocks** (an oscillator module, a clock output, an FTDI chip that clocks forever) are one announcement, not
+60 million edges per second: `ctx.send_clock(pin, Clock { start, rising, hertz, divider })`, or `fabric.send_clock` for a
+processor. It lasts until the pin is driven, released or gets another clock. Listeners hear `on_clock` / `McuEvent::Clock`
+(`None` when it ends), which is all a PLL needs: `Clock::edge(n)`, `edges_until(t)`, `level_at(t)` and `next_edge(t)` give the
+phase exactly, without drift. A pin that needs every edge calls `ctx.want_edges(pin, true)` or `fabric.want_edges` and gets
+level changes while the clock runs; everybody else pays nothing. `level` of a clocked wire is its resting level unless
+somebody wants edges; `sample(pin, time)` is always right.
+
 **Sound** (`send_sound`, `on_sound`) follows wires, series resistors and coupling capacitors like video. **Displays** offer
 `Part::screen`. **Voltages** that matter as such (a VGA DAC) are watched with `ctx.watch_volts`.
+
+The world outside reaches parts by reference: `fabric.set`, `usb`, `serial`, `screen`, `take_sound`, `contents`.
+`Machine::ports` lists every serial port of the board, `Machine::serial` and `usb` use those of processors and parts alike.
 
 **Computers.** `UsbHost` is the computer; a chip is attached when D+ and D- reach it through the netlist. `usb` holds the
 drivers of the computer. `boardsim exec BOARD -- program args` runs a real, unmodified program (pyftdi, pyserial, esptool)
