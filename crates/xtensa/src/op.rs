@@ -89,12 +89,13 @@ pub(crate) enum Form {
     /// `fa = [b + imm]`
     Fload,
     Fstore,
-    /// The same, and `b` becomes the address.
+    /// `fa = [b]`, then `b = b + imm`
     FloadUpdate,
     FstoreUpdate,
     /// `fa = [b + c]`
     FloadIndex,
     FstoreIndex,
+    /// `fa = [b]`, then `b = b + c`
     FloadIndexUpdate,
     FstoreIndexUpdate,
 
@@ -112,9 +113,6 @@ macro_rules! kinds {
         }
 
         impl Kind {
-            #[cfg(test)]
-            pub const ALL: &[Self] = &[$(Self::$kind,)*];
-
             /// Mnemonic, and the way operands are used.
             pub const fn describe(self) -> (&'static str, Form) {
                 match self {

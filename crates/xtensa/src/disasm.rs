@@ -3,6 +3,7 @@
 
 use std::fmt::Write;
 
+#[cfg(test)]
 use crate::decode::{decode, length};
 use crate::op::{B4CONST, B4CONSTU, Form, Kind, Op};
 use crate::{mac16, pie, sr};
@@ -78,6 +79,7 @@ pub(crate) fn text(op: Op, pc: u32, bytes: u32) -> String {
 }
 
 /// The instruction in the low bytes of `word`, for messages.
+#[cfg(test)]
 pub(crate) fn disassemble(word: u32, pc: u32) -> String {
     let bytes = length(word as u8);
     match decode(word, pc) {

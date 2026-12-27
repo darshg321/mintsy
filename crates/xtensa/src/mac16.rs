@@ -1,4 +1,10 @@
-//! MAC16: 16-bit multiply and accumulate with a 40-bit accumulator and four registers of its own.
+//! MAC16: 16-bit multiply and accumulate with a 40-bit accumulator and four registers of its own. Also the instructions on
+//! boolean registers.
+
+use crate::access::Fault;
+use crate::cpu::Cpu;
+use crate::op::{Kind, Op};
+use crate::{Bus, Cycles, Memory};
 
 /// An instruction word, taken apart. `decode` has checked it.
 #[derive(Debug, Clone, Copy)]
@@ -69,4 +75,63 @@ pub(crate) fn text(word: u32) -> String {
         load.as_deref().unwrap_or_default(),
         if load.is_some() { ", " } else { "" },
     )
+}
+
+impl Cpu {
+    /// One MAC16 instruction. A load that goes with it comes last, but its address register is changed only if it worked.
+    #[inline(never)]
+    pub(crate) fn mac16<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, word: u32, now: Cycles) -> Result<(), Fault> {
+        let fields = fields(word);
+        let loaded = if let Some((to, base, step)) = fields.load {
+            let address = self.a(base as u8).wrapping_add_signed(step);
+            Some((to as usize, base as u8, address, self.load32(mem, bus, address, now)?))
+        } else {
+            None
+        };
+        if let Some(factors) = fields.factors {
+            let half = |cpu: &Self, index: usize| {
+                let value = match factors[index] {
+                    Factor::Core(register) => cpu.a(register as u8),
+                    Factor::Mac(register) => cpu.m[register as usize & 3],
+                };
+                if fields.high[index] { value >> 16 } else { value & 0xFFFF }
+            };
+            let (x, y) = (half(self, 0), half(self, 1));
+            let product = i64::from(x as i16) * i64::from(y as i16);
+            let sum = match fields.operation {
+                0 => i64::from(x) * i64::from(y),
+                1 => product,
+                2 => self.acc + product,
+                _ => self.acc - product,
+            };
+            // 40 bits
+            self.acc = sum << 24 >> 24;
+        }
+        if let Some((to, base, address, value)) = loaded {
+            self.m[to & 3] = value;
+            self.set_a(base, address);
+        }
+        Ok(())
+    }
+
+    /// Instructions on boolean registers.
+    #[inline(never)]
+    pub(crate) fn combine_bools(&mut self, op: Op) {
+        let bit = |index: u8| self.br >> (index & 15) & 1 != 0;
+        let (b, c) = (bit(op.b), bit(op.c));
+        let group = |count: u32| self.br >> (op.b & 15) & ((1 << count) - 1);
+        let result = match op.kind {
+            Kind::Andb => b && c,
+            Kind::Andbc => b && !c,
+            Kind::Orb => b || c,
+            Kind::Orbc => b || !c,
+            Kind::Xorb => b != c,
+            Kind::Any4 => group(4) != 0,
+            Kind::All4 => group(4) == 15,
+            Kind::Any8 => group(8) != 0,
+            _ => group(8) == 255,
+        };
+        let to = op.a & 15;
+        self.br = self.br & !(1 << to) | u32::from(result) << to;
+    }
 }

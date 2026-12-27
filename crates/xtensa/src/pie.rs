@@ -160,3 +160,32 @@ pub(crate) fn text(op: Op) -> String {
         .collect();
     format!("{} {}", row.name, operands.join(", ")).trim_end().to_owned()
 }
+
+/// Whether the instruction moves floating point registers, which belong to the other coprocessor.
+pub(crate) fn touches_fpu(op: Op) -> bool {
+    TABLE.get(usize::from(op.a)).is_some_and(|row| row.operands.contains("fu") || row.operands.contains("fv"))
+}
+
+pub(crate) fn touches_memory(op: Op) -> bool {
+    transfer(op).is_some()
+}
+
+/// The register that holds the address of a load or store, the number of bytes, and whether it is a store. The address is
+/// rounded down to that many bytes.
+pub(crate) fn transfer(op: Op) -> Option<(u8, u32, bool)> {
+    let name = TABLE.get(usize::from(op.a))?.name;
+    let store = name.contains("st") && !name.contains("ld");
+    let moves = [".ld", ".st", "vld", "vst", "ld.qr", "st.qr"].iter().any(|part| name.contains(part));
+    let bytes = if name.contains(".32") && !name.contains("vadds") {
+        4
+    } else if name.contains("64") || name.contains("accx.ip") {
+        8
+    } else if name.contains("ldbc.16") || name.contains("s16.qacc.ldbc") || name.contains("u16.qacc.ldbc") {
+        2
+    } else if name.contains("ldbc") {
+        1
+    } else {
+        16
+    };
+    moves.then_some((op.b & 15, bytes, store))
+}

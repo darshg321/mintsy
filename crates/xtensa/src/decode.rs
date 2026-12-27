@@ -409,8 +409,8 @@ fn mac16(w: Word) -> Option<Op> {
     let (op1, r, s, t) = (w.op1(), w.r(), w.s(), w.t());
     // 0 to 3: UMUL, MUL, MULA, MULS
     let operation = op1 >> 2;
-    let my_ok = t & 11 == 0; // M2 or M3 in bit 6
-    let mx_ok = r & 11 == 0; // M0 or M1 in bit 14
+    let my_ok = t & 0b1011 == 0; // M2 or M3 in bit 6
+    let mx_ok = r & 0b1011 == 0; // M0 or M1 in bit 14
     let valid = match w.op2() {
         // .LDINC and .LDDEC exist for MULA only; the load goes to M0..M3 in bits 13:12
         0 | 1 => operation == 2 && my_ok && r & 8 == 0,
@@ -420,7 +420,7 @@ fn mac16(w: Word) -> Option<Op> {
         6 => operation != 0 && mx_ok && s == 0,
         7 => r == 0,
         // LDINC and LDDEC alone
-        8 | 9 => op1 == 0 && t == 0 && r & 12 == 0,
+        8 | 9 => op1 == 0 && t == 0 && r & 0b1100 == 0,
         _ => false,
     };
     valid.then_some(Op::new(Kind::Mac16, 0, s, t, w.0))
