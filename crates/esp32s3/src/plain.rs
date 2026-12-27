@@ -1,0 +1,228 @@
+//! Blocks of registers whose settings have no effect here, or almost none: permission control, world controller, assist
+//! debug, SYSCON (`APB_CTRL`); and the analog registers behind their I2C bus, and the random numbers. Owner: espsoc.
+//!
+//! Permission control is not enforced: firmware that breaks its own rules runs on where a real chip would raise an error.
+use crate::soc::Soc;
+
+/// Reset values that are not zero (`soc/sensitive_reg.h`, `assist_debug_reg.h`, `world_controller_reg.h`, `syscon_reg.h`).
+pub(crate) const SENSITIVE: &[(u32, u32)] = &[
+    (0x4, 0xFF),
+    (0xC, 0x1),
+    (0x14, 0x7FF),
+    (0x2C, 0xF),
+    (0x34, 0x3),
+    (0x3C, 0xFFF),
+    (0x44, 0xFFF),
+    (0x4C, 0xFFF),
+    (0x54, 0xFFF),
+    (0x5C, 0xFFF),
+    (0x64, 0xFFF),
+    (0x6C, 0xFFF),
+    (0x74, 0xFFF),
+    (0x7C, 0xFFF),
+    (0x84, 0xFFF),
+    (0x8C, 0xFFF),
+    (0x94, 0xFFF),
+    (0x9C, 0xFFF),
+    (0xA4, 0xFFF),
+    (0xAC, 0xFFF),
+    (0xB4, 0x3),
+    (0xDC, 0x1F_FFFF),
+    (0xE0, 0x1F_FFFF),
+    (0xE8, 0x3),
+    (0xF4, 0x3),
+    (0x100, 0xFFF_FFFF),
+    (0x108, 0x3),
+    (0x118, 0x3),
+    (0x128, 0xFF33_CFFF),
+    (0x12C, 0xFFCF_FFF3),
+    (0x130, 0x3CC3_FFFF),
+    (0x134, 0xFFFF_FFFF),
+    (0x138, 0xFF33_CFFF),
+    (0x13C, 0xFFCF_FFF3),
+    (0x140, 0x3CC3_FFFF),
+    (0x144, 0xFFFF_FFFF),
+    (0x148, 0x3F_FFFF),
+    (0x14C, 0xFFF),
+    (0x150, 0x3F_FFFF),
+    (0x154, 0xFFF),
+    (0x158, 0x3F_FFFF),
+    (0x15C, 0xFFF),
+    (0x164, 0x3F_FFFF),
+    (0x168, 0x3F_FFFF),
+    (0x1A0, 0x3),
+    (0x1AC, 0x3),
+    (0x1BC, 0x1),
+    (0x1CC, 0x1),
+    (0x1D4, 0xFF33_CFFF),
+    (0x1D8, 0xFFCF_FFF3),
+    (0x1DC, 0x3CC3_FFFF),
+    (0x1E0, 0xFFFF_FFFF),
+    (0x1E4, 0xFF33_CFFF),
+    (0x1E8, 0xFFCF_FFF3),
+    (0x1EC, 0x3CC3_FFFF),
+    (0x1F0, 0xFFFF_FFFF),
+    (0x1F4, 0x3F_FFFF),
+    (0x1F8, 0xFFF),
+    (0x1FC, 0x3F_FFFF),
+    (0x200, 0xFFF),
+    (0x204, 0x3F_FFFF),
+    (0x208, 0xFFF),
+    (0x210, 0x3F_FFFF),
+    (0x214, 0x3F_FFFF),
+    (0x24C, 0x3),
+    (0x258, 0x3),
+    (0x268, 0x1),
+    (0x278, 0x1),
+    (0x280, 0xFF33_CFFF),
+    (0x284, 0xFFCF_FFF3),
+    (0x288, 0x3CC3_FFFF),
+    (0x28C, 0xFFFF_FFFF),
+    (0x290, 0x7FF),
+    (0x294, 0x3F),
+    (0x29C, 0x3),
+    (0x2B0, 0x2000),
+    (0x2B4, 0x2000),
+    (0x2BC, 0xF),
+    (0x2C4, 0xF),
+    (0x2CC, 0xF),
+    (0x2D4, 0xF),
+    (0x2DC, 0xF),
+    (0x2E4, 0xF),
+    (0x2EC, 0xF),
+    (0x2F4, 0xF),
+    (0x2FC, 0xF),
+    (0x304, 0xF),
+    (0x308, 0x1),
+    (0xFFC, 0x210_1280),
+];
+pub(crate) const ASSIST_DEBUG: &[(u32, u32)] = &[
+    (0x10, 0xFFFF_FFFF),
+    (0x18, 0xFFFF_FFFF),
+    (0x20, 0xFFFF_FFFF),
+    (0x28, 0xFFFF_FFFF),
+    (0x30, 0xFFFF_FFFF),
+    (0x40, 0xFFFF_FFFF),
+    (0x80, 0xFFFF_FFFF),
+    (0x8C, 0xFFFF_FFFF),
+    (0xA0, 0xFFFF_FFFF),
+    (0xA8, 0xFFFF_FFFF),
+    (0xB0, 0xFFFF_FFFF),
+    (0xB8, 0xFFFF_FFFF),
+    (0xD0, 0xFFFF_FFFF),
+    (0x110, 0xFFFF_FFFF),
+    (0x11C, 0xFFFF_FFFF),
+    (0x120, 0xF_FFFF),
+    (0x124, 0xF_FFFF),
+    (0x128, 0x40),
+    (0x1FC, 0x200_3040),
+];
+pub(crate) const WORLD: &[(u32, u32)] = &[(0x7C, 0x2), (0x47C, 0x2)];
+pub(crate) const SYSCON: &[(u32, u32)] = &[
+    (0x0, 0x1),
+    (0x4, 0x1_0727),
+    (0x8, 0x7FF),
+    (0x14, 0xFFFC_E030),
+    (0x18, 0xFFFC_E030),
+    (0x28, 0xFF),
+    (0x2C, 0xFF),
+    (0x30, 0xFF),
+    (0x34, 0xFF),
+    (0x3C, 0x1000_0000),
+    (0x40, 0x2000_0000),
+    (0x44, 0x3000_0000),
+    (0x48, 0x1000),
+    (0x4C, 0x1000),
+    (0x50, 0x1000),
+    (0x54, 0x1000),
+    (0x58, 0xFF),
+    (0x5C, 0xFF),
+    (0x60, 0xFF),
+    (0x64, 0xFF),
+    (0x6C, 0x1000_0000),
+    (0x70, 0x2000_0000),
+    (0x74, 0x3000_0000),
+    (0x78, 0x1000),
+    (0x7C, 0x1000),
+    (0x80, 0x1000),
+    (0x84, 0x1000),
+    (0x9C, 0x55),
+    (0xA0, 0x20_0000),
+    (0xA8, 0x3FFF),
+    (0xB0, 0x3FFF),
+    (0xBC, 0x1F_EFF0),
+    (0xC0, 0x3F_FFF0),
+    (0xC4, 0xFFFF_FFFF),
+    (0x3FC, 0x210_1150),
+];
+
+/// Registers of the analog blocks (PLL, regulators, converters), reached through an I2C master inside the chip. The ROM and
+/// `regi2c_ctrl.h` use it: a word of block, register, data, write flag and start flag; bit 25 is busy.
+#[derive(Debug)]
+pub(crate) struct Regi2c {
+    values: Vec<u8>,
+    last: u32,
+}
+
+impl Regi2c {
+    pub fn new() -> Self {
+        Self { values: vec![0; 0x1_0000], last: 0 }
+    }
+    /// A register of a block, e.g. 0x69 for the converters.
+    pub fn value(&self, block: u8, register: u8) -> u8 {
+        self.values[usize::from(block) << 8 | usize::from(register)]
+    }
+
+    /// The masters are at 0x6000E000 + 4 * host.
+    pub fn read(&self) -> u32 {
+        let [block, register, ..] = self.last.to_le_bytes();
+        u32::from(self.value(block, register)) << 16 | self.last & 0xFFFF
+    }
+    pub fn write(&mut self, word: u32) {
+        let [block, register, data, _] = word.to_le_bytes();
+        if word >> 24 & 1 != 0 {
+            self.values[usize::from(block) << 8 | usize::from(register)] = data;
+        }
+        self.last = word;
+    }
+}
+
+/// `WDEV_RND_REG`. The same numbers in every run (`xorshift64*`).
+#[derive(Debug)]
+pub(crate) struct Random(u64);
+
+impl Random {
+    pub fn new(seed: u32) -> Self {
+        Self(u64::from(seed) << 32 | 0x9E37_79B9)
+    }
+    pub fn next(&mut self) -> u32 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        (self.0.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 32) as u32
+    }
+}
+
+impl Soc {
+    /// Puts the reset values of a block into the scratch registers.
+    pub(crate) fn plain_reset(&mut self, base: u32, table: &[(u32, u32)]) {
+        for (offset, value) in table {
+            self.scratch_write(base + offset, *value);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn analog_registers_keep_their_value_in_the_format_of_the_rom() {
+        let mut bus = Regi2c::new();
+        bus.write(0x66 | 4 << 8 | 0x6B << 16 | 1 << 24 | 1 << 26); // BBPLL, register 4
+        bus.write(0x66 | 4 << 8 | 1 << 26);
+        assert_eq!(bus.read() >> 16 & 0xFF, 0x6B);
+        assert_eq!(bus.read() >> 25 & 1, 0);
+        assert_eq!(bus.value(0x66, 4), 0x6B);
+    }
+}

@@ -17,6 +17,8 @@ struct Comparator {
     conf: u32,
     /// Count of the next alarm, once loaded.
     target: Option<u64>,
+    /// The one alarm of target mode is over until the next load.
+    struck: bool,
 }
 
 impl Comparator {
@@ -65,7 +67,7 @@ impl Systimer {
     /// When a comparator next strikes.
     fn next(&self, comparator: usize, now: Ticks) -> Ticks {
         let compare = &self.compare[comparator];
-        let Some(target) = compare.target.filter(|_| self.works(comparator)) else { return NEVER };
+        let Some(target) = compare.target.filter(|_| self.works(comparator) && !compare.struck) else { return NEVER };
         let unit = &self.units[compare.unit()];
         // Passed by less than half the range: now. More: the counter has to come round (TRM table 11.4-2).
         let ahead = target.wrapping_sub(unit.at(now)) & MASK;
@@ -87,14 +89,26 @@ impl Soc {
         self.systimer_update();
     }
 
+    /// Light sleep stops the crystal and with it both counters. The firmware makes up for it from the RTC timer.
+    pub(crate) fn systimer_pause(&mut self, on: bool) {
+        let (now, conf) = (self.now, self.systimer.conf);
+        for (n, unit) in self.systimer.units.iter_mut().enumerate() {
+            unit.run(now, !on && conf >> (30 - n) & 1 != 0);
+        }
+        self.systimer_update();
+    }
+
     pub(crate) fn systimer_event(&mut self) {
         let now = self.now;
         for index in 0..3 {
             while self.systimer.next(index, now) <= now {
                 self.systimer.raw |= 1 << index;
                 let compare = &mut self.systimer.compare[index];
-                let period = compare.period();
-                compare.target = compare.target.filter(|_| compare.periodic() && period != 0).map(|t| (t + period) & MASK);
+                let (period, again) = (compare.period(), compare.periodic() && compare.period() != 0);
+                compare.struck = !again;
+                if again {
+                    compare.target = compare.target.map(|t| (t + period) & MASK);
+                }
             }
         }
         self.systimer_update();
@@ -152,11 +166,20 @@ impl Soc {
                 let wanted = &mut timer.compare[(word - 7) / 2].wanted;
                 *wanted = put(*wanted, value, word % 2 == 1);
             }
-            0x34..=0x3C => timer.compare[word - 13].conf = value,
+            0x34..=0x3C => {
+                let compare = &mut timer.compare[word - 13];
+                let before = std::mem::replace(&mut compare.conf, value);
+                // FreeRTOS loads the period first and selects the mode afterwards
+                if compare.periodic() && before >> 30 & 1 == 0 && compare.target.is_some() {
+                    compare.target = Some(timer.units[compare.unit()].at(now).wrapping_add(compare.period()) & MASK);
+                    compare.struck = false;
+                }
+            }
             0x50..=0x58 => {
                 if value & 1 != 0 {
                     let compare = &mut timer.compare[word - 20];
                     let start = timer.units[compare.unit()].at(now);
+                    compare.struck = false;
                     compare.target =
                         Some(if compare.periodic() { start.wrapping_add(compare.period()) & MASK } else { compare.wanted });
                 }
@@ -196,7 +219,7 @@ mod tests {
     #[test]
     fn a_period_strikes_every_millisecond_until_cleared() {
         let (mut soc, mut mem) = bench::bare();
-        soc.write_word(&mut mem, BASE + 0x34, 1 << 30 | 16_000).unwrap();
+        soc.write_word(&mut mem, BASE + 0x34, 1 << 30 | 0x3E80).unwrap();
         soc.write_word(&mut mem, BASE + 0x50, 1).unwrap();
         soc.write_word(&mut mem, BASE + 0x64, 1).unwrap();
         soc.write_word(&mut mem, BASE, 0x4600_0000 | 1 << 24).unwrap();

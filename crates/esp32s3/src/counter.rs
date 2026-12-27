@@ -102,6 +102,10 @@ impl Watchdog {
         }
         self.on = on;
     }
+    /// The current stage begins again: its clock changed speed or stood still.
+    pub fn restart_stage(&mut self, now: Ticks) {
+        self.since = now;
+    }
     /// `hold` is the length of a stage in ticks.
     pub fn next(&self, hold: impl Fn(usize) -> Ticks) -> Ticks {
         if self.on { self.since.saturating_add(hold(self.stage).max(1)) } else { NEVER }
@@ -113,7 +117,9 @@ impl Watchdog {
             return None;
         }
         self.since = at;
-        Some(std::mem::replace(&mut self.stage, (self.stage + 1) % 4))
+        let expired = self.stage;
+        self.stage = (expired + 1) % 4;
+        Some(expired)
     }
 }
 

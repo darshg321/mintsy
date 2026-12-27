@@ -3,7 +3,8 @@
 use crate::clock::{Clocks, PLL_F80M, Source, TICK_HZ, XTAL};
 use crate::interrupt::source;
 use crate::memory::Memory;
-use crate::soc::{Soc, Unit};
+use crate::soc::Soc;
+use crate::unit::Unit;
 
 /// Reset values that are not zero (`soc/system_reg.h`).
 const RESET: [(usize, u32); 17] = [
@@ -31,6 +32,7 @@ const CPU_PER_CONF: u32 = 0x10;
 const CLK_EN: u32 = 0x18;
 const RST_EN: u32 = 0x20;
 const FROM_CPU: u32 = 0x30;
+const MEM_CRC_CONF: u32 = 0x50;
 const SYSCLK_CONF: u32 = 0x60;
 const DATE: u32 = 0xFFC;
 
@@ -57,7 +59,7 @@ impl System {
         self.regs[CORE_1_CONTROL_0 as usize / 4] & 7 == 2
     }
 
-    /// TRM tables 7-2 to 7-4.
+    /// TRM tables 7.2-1, 7.2-2 and 7.2-4.
     fn clocks(&self) -> Clocks {
         let (cpu, conf) = (self.regs[CPU_PER_CONF as usize / 4], self.regs[SYSCLK_CONF as usize / 4]);
         let divider = u64::from(conf & 0x3FF) + 1;
@@ -83,6 +85,19 @@ impl Soc {
     pub(crate) fn system_reset(&mut self) {
         self.system = System::new();
         self.clocks = Clocks::RESET;
+    }
+
+    /// CRC of RTC fast memory, with which the ROM checks the code it runs after deep sleep (TRM 10.6). Address and length
+    /// count words.
+    fn rtc_memory_crc(&mut self, mem: &Memory, conf: u32) {
+        let (from, words) = ((conf >> 9 & 0x7FF) as usize * 4, (conf >> 20 & 0x7FF) as usize + 1);
+        let bytes = mem.block(self.blocks.rtc_fast);
+        let bytes = bytes.iter().cycle().skip(from).take(4 * words);
+        let crc = bytes.fold(u32::MAX, |crc, byte| {
+            (0..8).fold(crc ^ u32::from(*byte), |crc, _| crc >> 1 ^ if crc & 1 != 0 { 0xEDB8_8320 } else { 0 })
+        });
+        self.system.regs[MEM_CRC_CONF as usize / 4] = conf | 1 << 31;
+        self.system.regs[MEM_CRC_CONF as usize / 4 + 1] = !crc;
     }
 
     pub(crate) fn system_read(&mut self, _mem: &mut Memory, offset: u32) -> u32 {
@@ -117,8 +132,17 @@ impl Soc {
                 if let Some(register) = self.system.regs.get_mut(offset as usize / 4) {
                     *register = value;
                 }
-                if matches!(offset, CPU_PER_CONF | SYSCLK_CONF) {
-                    self.clocks = self.system.clocks();
+                match offset {
+                    CPU_PER_CONF | SYSCLK_CONF => {
+                        let before = std::mem::replace(&mut self.clocks, self.system.clocks());
+                        self.stop |= before.cpu != self.clocks.cpu;
+                        if before.apb != self.clocks.apb {
+                            self.timer_groups_reclocked();
+                        }
+                    }
+                    CORE_1_CONTROL_0 => self.stop = true,
+                    MEM_CRC_CONF if value >> 8 & 1 != 0 => self.rtc_memory_crc(mem, value),
+                    _ => {}
                 }
             }
         }
