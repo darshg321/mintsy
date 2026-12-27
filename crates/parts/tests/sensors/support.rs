@@ -28,7 +28,8 @@ pub fn chip(reference: &str, number: &str, pins: &[(&str, &str)]) -> PartSpec {
     }
 }
 
-/// `U1` on an I2C bus with pull-ups, 100 ms after power-up. `pins` come on top of `GND`, `SCL` and `SDA`.
+/// `U1` on an I2C bus with pull-ups, 100 ms after power-up. `pins` come on top of `GND`, `SCL` and `SDA`; nets that start
+/// with `~` get a pull-up too.
 pub fn i2c(number: &str, pins: &[(&str, &str)]) -> Bench {
     let mut bench = i2c_off(number, pins);
     bench.drive("+3V3", 3.3);
@@ -40,7 +41,10 @@ pub fn i2c(number: &str, pins: &[(&str, &str)]) -> Bench {
 pub fn i2c_off(number: &str, pins: &[(&str, &str)]) -> Bench {
     let mut all = vec![("GND", "GND"), ("SCL", "SCK"), ("SDA", "MOSI")];
     all.extend(pins);
-    Bench::new(vec![chip("U1", number, &all), resistor("R1", 4.7e3, "SCK", "+3V3"), resistor("R2", 4.7e3, "MOSI", "+3V3")])
+    let mut parts = vec![chip("U1", number, &all)];
+    let pulled = ["SCK", "MOSI"].into_iter().chain(pins.iter().map(|(_, net)| *net).filter(|net| net.starts_with('~')));
+    parts.extend(pulled.enumerate().map(|(n, net)| resistor(&format!("R{n}"), 4.7e3, net, "+3V3")));
+    Bench::new(parts)
 }
 
 impl Bench {

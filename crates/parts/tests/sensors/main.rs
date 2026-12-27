@@ -7,3 +7,4 @@ mod qmc6309;
 mod sgp4x;
 mod sht4x;
 mod support;
+mod tcs34xx;

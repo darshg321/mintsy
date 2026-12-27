@@ -7,15 +7,18 @@ mod sensirion;
 mod sgp4x;
 mod shell;
 mod sht4x;
+mod tcs34xx;
 
-use board::{Ns, Part, PartSpec};
+use board::{Ns, Part, PartSpec, PinId};
 use serde_json::{Value, json};
+use shell::Io;
 
 pub(crate) fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
     match spec.model.as_str() {
         "SHT4x" => sht4x::new(spec),
         "SGP4x" => sgp4x::new(spec),
         "QMC6309" => qmc6309::new(spec),
+        "TCS34xx" => tcs34xx::new(spec),
         _ => None,
     }
 }
@@ -138,5 +141,71 @@ impl Sampler {
         }
         let total = (now - self.start) / self.period;
         total - std::mem::replace(&mut self.taken, total)
+    }
+}
+
+/// Light on a sensor: brightness and colour of the visible part, and infrared, which adds nothing to the brightness.
+#[derive(Debug, Clone, Copy)]
+struct Light {
+    lux: f64,
+    /// Shares of red (615 nm), green (525 nm) and blue (465 nm) in the irradiance.
+    color: [f64; 3],
+    /// Infrared around 850 nm, uW/cm2.
+    ir_uw_cm2: f64,
+}
+
+impl Default for Light {
+    fn default() -> Self {
+        Self { lux: 300.0, color: [1.0; 3], ir_uw_cm2: 0.0 } // a lit room
+    }
+}
+
+impl Light {
+    /// Lumen per watt at the three wavelengths: 683 times the CIE 1931 luminosity function.
+    const EFFICACY: [f64; 3] = [301.3, 541.7, 50.5];
+
+    /// uW/cm2 of red, green, blue and infrared.
+    fn irradiance(&self) -> [f64; 4] {
+        let lumens: f64 = self.color.iter().zip(Self::EFFICACY).map(|(share, lumens)| share * lumens).sum();
+        let [red, green, blue] = self.color.map(|share| if lumens > 0.0 { self.lux * share / lumens * 100.0 } else { 0.0 });
+        [red, green, blue, self.ir_uw_cm2]
+    }
+    fn set(&mut self, key: &str, value: &Value) -> Result<bool, String> {
+        match key {
+            "light_lux" => self.lux = number_in(key, value, 0.0, 200_000.0)?,
+            "light_color" => {
+                let color = vector(key, value)?;
+                if color.iter().any(|share| *share < 0.0) || color.iter().sum::<f64>() <= 0.0 {
+                    return Err("light_color is [red, green, blue], none negative and not all zero".into());
+                }
+                self.color = color;
+            }
+            "ir_uw_cm2" => self.ir_uw_cm2 = number_in(key, value, 0.0, 1e5)?,
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+    fn describe(&self, state: &mut Value) {
+        state["light_lux"] = json!(self.lux);
+        state["light_color"] = json!(self.color);
+        state["ir_uw_cm2"] = json!(self.ir_uw_cm2);
+    }
+}
+
+/// An interrupt or alert output, which a board may leave open.
+#[derive(Debug, Clone, Copy, Default)]
+struct Line(Option<PinId>);
+
+impl Line {
+    fn find(io: &Io, name: &str) -> Self {
+        Self(io.pin(name))
+    }
+    /// Open drain: pull the wire low or let go of it.
+    fn pull_low(self, io: &mut Io, active: bool) {
+        match self.0 {
+            Some(pin) if active => io.drive_logic(pin, false),
+            Some(pin) => io.release(pin),
+            None => {}
+        }
     }
 }

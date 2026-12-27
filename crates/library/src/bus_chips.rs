@@ -68,4 +68,21 @@ pub(crate) const MODELS: &[Model] = &[
         ],
         ..I2C
     },
+    Model {
+        name: "TCS34xx",
+        roles: &["VDD", "GND", "SCL", "SDA", "INT", "NC"],
+        needs: &[
+            "supply",
+            "supply_max",
+            "signal_max",
+            "i2c_addresses",
+            "chip_id",
+            "step_us",
+            "init_us",
+            "gains",
+            "responsivity",
+            "color_shares",
+        ],
+        ..I2C
+    },
 ];

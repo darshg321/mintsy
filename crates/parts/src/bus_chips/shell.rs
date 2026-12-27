@@ -50,7 +50,7 @@ pub(crate) trait Device {
 
     // ---- registers ----------------------------------------------------------------------------------------
     /// Register that an address byte means. SPI has the read flag in the highest bit.
-    fn locate(&mut self, first: u8, spi: bool) -> u16 {
+    fn locate(&mut self, _io: &mut Io, first: u8, spi: bool) -> u16 {
         u16::from(if spi { first & 0x7F } else { first })
     }
     /// A burst starts here: bring everything up to date and take a coherent copy.
@@ -345,6 +345,11 @@ impl<D: Device> Shell<D> {
         (&mut self.device, Io { ctx, common: &mut self.common })
     }
 
+    fn locate(&mut self, ctx: &mut Ctx, first: u8, spi: bool) -> u16 {
+        let (device, mut io) = self.split(ctx);
+        device.locate(&mut io, first, spi)
+    }
+
     fn read_register(&mut self, ctx: &mut Ctx) -> u8 {
         let address = self.address;
         let value = self.device.peek(address);
@@ -358,7 +363,7 @@ impl<D: Device> Shell<D> {
     fn write_register(&mut self, ctx: &mut Ctx, framing: Framing, value: u8, spi: bool) -> bool {
         if let Phase::Address(left) = self.phase {
             let one_byte = framing.address_bytes == 1 || spi;
-            self.address = if one_byte { self.device.locate(value, spi) } else { self.address << 8 | u16::from(value) };
+            self.address = if one_byte { self.locate(ctx, value, spi) } else { self.address << 8 | u16::from(value) };
             self.phase = if left > 1 { Phase::Address(left - 1) } else { Phase::Write };
             return true;
         }
@@ -557,7 +562,7 @@ impl<D: Device> SpiTarget for Shell<D> {
             Phase::Read => return self.read_register(ctx),
             Phase::Dummy(left) => self.phase = if left > 1 { Phase::Dummy(left - 1) } else { Phase::Read },
             Phase::Address(_) if mosi & 0x80 != 0 => {
-                self.address = self.device.locate(mosi, true);
+                self.address = self.locate(ctx, mosi, true);
                 self.phase = if framing.spi_dummies > 0 { Phase::Dummy(framing.spi_dummies) } else { Phase::Read };
                 let register = self.address;
                 let (device, mut io) = self.split(ctx);
