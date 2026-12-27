@@ -312,6 +312,8 @@ impl Soc {
             for event in &heard {
                 match event {
                     McuEvent::Level { pin, level } => self.gpio_level(mem, *pin, *level),
+                    // timers, EXTI and polled inputs all work on edges
+                    McuEvent::Clock { pin, .. } => self.fabric.mcu_want_edges(*pin, true),
                     McuEvent::Serial { pin, byte } => {
                         if let Some((port, pin)) = self.gpio.locate(*pin) {
                             self.usart_hear(mem, self.gpio.signal_at(port, pin), *byte);
