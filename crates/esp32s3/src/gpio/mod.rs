@@ -526,6 +526,7 @@ impl Soc {
                 let (n, wire) = ((number - signal::UART_DATA) / 3, (number - signal::UART_DATA) % 3);
                 self.uart_input(mem, n, wire, high);
             }
+            signal::RMT..=84 => self.rmt_input(mem, number - signal::RMT, high),
             _ if signal::PASS.contains(&number) => self.gpio_drive(mem, number, Some(Drive::from(high))),
             _ => {}
         }
