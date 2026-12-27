@@ -1,0 +1,41 @@
+name = "TPS61023"
+description = "3.7 A boost converter with true load disconnect, 0.5 to 5.5 V in, SOT-563"
+manufacturer = "Texas Instruments"
+parts = ["TPS61023DRLR", "TPS61023DRLT"]
+status = "tested"
+leaves_out = "ripple, soft start, light-load modes, losses beyond a fixed efficiency"
+model = "Boost"
+
+[[datasheet]]
+title = "SLVSF14"
+revision = "B"
+url = "https://www.ti.com/lit/ds/symlink/tps61023.pdf"
+sha256 = "0d8d0bb556a246477839b0c28e19b460954bcccc1c5f03ebe1ee24286598a7fb"
+
+[functions]
+VIN = ["IN"]
+VOUT = ["OUT"]
+SW = ["LX"]
+
+[rules]
+vref = { value = 0.595, source = "6.5, VREF in PWM mode" }
+vin_min = { value = 1.7, source = "6.5, VIN_UVLO rising" }
+vin_stop = { value = 0.4, source = "6.5, VIN_UVLO falling" }
+vin_max = { value = 5.5, source = "6.3, recommended operating conditions" }
+out_max = { value = 5.7, source = "6.5, VOVP" }
+switch_amps = { value = 3.7, source = "6.5, ILIM_SW" }
+short_amps = { value = 0.35, source = "6.5, ILIM_CHG below 0.4 V at the output" }
+enable_volts = { value = 1.2, source = "6.5, VEN_H" }
+pass_ohms = { value = 0.068, source = "6.5, high-side RDS(on)" }
+efficiency = { value = 0.9, source = "7.3.4, equation 2" }
+idle_amps = { value = 0.000021, source = "6.5, IQ into VIN and VOUT" }
+
+[params]
+pass_through = true
+
+[[package]]
+footprint = ["*SOT-563*", "*DRL*"]
+pads = { 1 = "FB", 2 = "EN", 3 = "VIN", 4 = "GND", 5 = "SW", 6 = "VOUT" }
+
+[[match]]
+when = [{ id = ["TPS61023*"] }]

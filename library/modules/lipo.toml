@@ -1,0 +1,6 @@
+# Plug-in modules have no match: board.toml wires them up. Settings: level (percent), capacity_mah, speed, temperature_c, connected.
+name = "LiPo cell"
+description = "One lithium polymer cell with protection circuit and leads, whose voltage follows its charge"
+status = "assumed"
+leaves_out = "ageing, self-discharge, voltage at low temperature, slow recovery after a load"
+model = "LiPo"

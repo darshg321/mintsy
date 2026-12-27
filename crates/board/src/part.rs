@@ -204,6 +204,12 @@ impl Ctx<'_> {
         self.core.net_name(self.core.net(pin)).to_string()
     }
 
+    /// The pin `to` of a part of this model whose pin `from` is on the net of `pin`: the cathode of the rectifier at the
+    /// switch pin of a boost converter, for example. Only in `start`.
+    pub fn behind(&self, pin: PinId, model: &str, from: &str, to: &str) -> Option<PinId> {
+        self.core.behind(pin, model, from, to)
+    }
+
     /// Sum of the capacitors directly between this pin's net and ground, in farads.
     pub fn capacitance_to_ground(&self, pin: PinId) -> f64 {
         self.core.capacitance_to_ground(pin)
