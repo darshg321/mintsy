@@ -114,7 +114,6 @@ struct Ssd1306 {
     /// Voltages on VCC that light the panel.
     panel_volts: [f64; 2],
     pump_volts: f64,
-    pull_ups: f64,
 
     data_command: Option<PinId>,
     reset_pin: Option<PinId>,
@@ -151,7 +150,6 @@ pub(super) fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
         oscillator: figures.number("oscillator_hz").max(1000.0),
         panel_volts: figures.range("panel_volts"),
         pump_volts: figures.number("pump_volts"),
-        pull_ups: figures.number("pull_up_ohms"),
         data_command: None,
         reset_pin: None,
         panel_supply: None,
@@ -412,6 +410,7 @@ impl Device for Ssd1306 {
     /// In I2C mode D/C# is the lowest address bit.
     const ADDRESS_PINS: &'static [&'static str] = &["DC"];
     const SPI_MODES: &'static [u8] = &[0, 3];
+    const CS_SELECTS_SPI: bool = false;
     const ANALOG_PINS: &'static [&'static str] = &["VPANEL", "VBAT", "VCOMH", "IREF", "C1P", "C1N", "C2P", "C2N", "VBREF"];
 
     fn attach(&mut self, io: &mut Io) {
@@ -431,12 +430,6 @@ impl Device for Ssd1306 {
             None => io.pin("CS").is_some_and(|pin| io.is_soldered(pin)) && io.pin("SCK").is_none(),
         };
         self.held_in_reset = self.reset_pin.is_some_and(|pin| io.level(pin) == Level::Low);
-        if self.pull_ups > 0.0 {
-            for pin in io.bus_pins().into_iter().flatten() {
-                let volts = io.io_volts();
-                io.drive(pin, volts, self.pull_ups);
-            }
-        }
         self.frame_due = false;
         self.initialize(io);
     }

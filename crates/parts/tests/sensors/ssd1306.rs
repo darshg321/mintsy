@@ -142,6 +142,7 @@ fn addressing_modes() {
     oled.bench.wait(20 * MS);
     assert_eq!(oled.seen(), Picture::new(64, &[(3, 16), (127, 17), (0, 18)]).rows());
 
+    oled.commands(&[0x20, 0x00]);
     oled.display(&Picture::new(64, &[]));
     oled.commands(&[0x20, 0x01, 0x21, 10, 11, 0x22, 1, 2]);
     oled.data(&[0x01, 0x02, 0x04, 0x08, 0x10]); // down, right, down, and round again over the first
@@ -241,6 +242,21 @@ fn mistakes() {
     assert_eq!(oled.bench.i2c_receive(0x3C, 1).unwrap(), [0], "on");
 }
 
+/// Modules bring their pull-ups, and a regulator that keeps the bus at 3.3 V when they run from 5 V.
+#[test]
+fn module_pulls_the_bus_up() {
+    for supply in [3.3, 5.0] {
+        let pins = [("VDD", "VIN"), ("GND", "GND"), ("SCL", "SCK"), ("SDA", "MOSI")];
+        let mut bench = Bench::new(vec![chip("U1", "OLED-128x64", &pins)]);
+        bench.drive("VIN", supply);
+        bench.wait(10 * MS);
+        for net in ["SCK", "MOSI"] {
+            crate::support::near(bench.fabric.volts(bench.pin(net)).unwrap(), 3.3, 0.01);
+        }
+        assert!(bench.i2c_write(0x3C, &[0x00, 0xAF]));
+    }
+}
+
 /// The bare controller: straps for I2C, its own address pin, and VCC from outside or from the pump.
 #[test]
 fn bare_chip() {
@@ -248,8 +264,8 @@ fn bare_chip() {
     let mut all = pins.to_vec();
     all.push(("VPANEL", "VCC"));
     let supply = |volts: f64| part("X1", "Battery", "", json!({ "volts": volts, "ohms": 10 }), &[("POS", "VX"), ("NEG", "GND")]);
-    for (outside, lit) in [(false, false), (true, true)] {
-        let others = vec![supply(12.0), resistor("R9", if outside { 1.0 } else { 1e9 }, "VX", "VCC")];
+    for lit in [false, true] {
+        let others = if lit { vec![supply(12.0), resistor("R9", 1.0, "VX", "VCC")] } else { vec![] };
         let mut bench = i2c_among("SSD1306", &all, others);
         bench.drive("RES", 3.3);
         bench.drive("+3V3", 3.3);
