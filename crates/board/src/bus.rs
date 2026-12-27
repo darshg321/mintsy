@@ -129,7 +129,12 @@ impl Fabric {
             self.spi_unheard_clock = sck;
         }
         self.settle();
-        answer.map_or_else(|| self.core.idle_byte(miso), |(_, byte)| byte)
+        match answer {
+            Some((_, byte)) => byte,
+            // data in and out on one wire: the master hears itself
+            None if joined(output, input) => value,
+            None => self.core.idle_byte(miso),
+        }
     }
 
     /// A chip select moved.

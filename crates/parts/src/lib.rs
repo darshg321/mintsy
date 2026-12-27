@@ -12,6 +12,7 @@ mod dshot;
 mod esc;
 mod fet;
 mod font;
+mod ftdi;
 mod gps;
 pub mod icm42688p;
 mod inputs;
@@ -21,6 +22,7 @@ mod passive;
 mod power_switch;
 mod regulator;
 mod uart;
+mod usb_front;
 mod usb_serial;
 pub mod w25q128;
 
@@ -35,7 +37,7 @@ pub fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
         "W25Q128" => w25q128::new(spec),
         "AT7456E" => at7456e::new(spec),
         "MAX3421E" => max3421e::new(spec),
-        "UsbSerial" => Box::new(usb_serial::UsbSerial::new(spec)),
+        "UsbSerial" | "Ftdi" => usb_front::new(spec),
         // passives. Resistors, ferrites, crystals and coupling capacitors are part of the fabric itself.
         "Capacitor" => match spec.param_f64("volts_max", 0.0) {
             rating if rating > 0.0 => Box::new(passive::Capacitor::new(rating)),

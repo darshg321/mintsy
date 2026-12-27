@@ -5,7 +5,7 @@ use crate::paths::{COUPLING_FARADS, Join, Paths, SERIES_OHMS, joins_by_itself};
 use crate::solver::{Edge, Lists, NONE};
 use crate::state::{Command, Core, Net, PartInfo, Pin, PinInfo, level_at};
 use crate::trace::TraceEvent;
-use crate::{BoardSpec, Finding, Level, NetId, Ns, PartId, PartSpec, PinId, SerialByte, Severity, Wave};
+use crate::{BoardSpec, Finding, Level, NetId, Ns, PartId, PartSpec, PinId, SerialByte, SerialPort, Severity, UsbFunction, Wave};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -395,6 +395,22 @@ impl Fabric {
         self.settle();
         result
     }
+    /// Uses the USB device port of a part as the computer at the other end of its cable would; the part then gets to work
+    /// on it. `None` when it has none.
+    pub fn usb<R>(&mut self, reference: &str, action: impl FnOnce(&mut dyn UsbFunction) -> R) -> Option<R> {
+        self.with_port(reference, |part| part.usb().map(action))
+    }
+    /// The same for a serial port that a computer gets from a part, counted from 0.
+    pub fn serial<R>(&mut self, reference: &str, index: usize, action: impl FnOnce(&mut dyn SerialPort) -> R) -> Option<R> {
+        self.with_port(reference, |part| part.serial(index).map(action))
+    }
+    fn with_port<R>(&mut self, reference: &str, action: impl FnOnce(&mut dyn Part) -> Option<R>) -> Option<R> {
+        let index = self.core.part_info.iter().position(|p| p.reference == reference)?;
+        let result = action(self.parts[index].as_mut()?.as_mut())?;
+        self.call(index, |part, ctx| part.on_usb(ctx));
+        self.settle();
+        Some(result)
+    }
     pub fn report(&mut self, severity: Severity, code: &'static str, refs: &[&str], message: impl FnOnce() -> String) {
         self.core.report(severity, code, refs, message);
     }
@@ -572,6 +588,10 @@ impl Fabric {
             Command::Wave { pin, wave } => self.carry_wave(pin, &wave),
             Command::Clock { pin, volts, clock } => self.carry_clock(pin, volts, clock),
             Command::WantEdges { pin, on } => self.want_edges(pin, on),
+            Command::Spi { part, wires: [sck, mosi, miso], value, hz, mode } => {
+                let answer = self.spi_transfer(sck, mosi, miso, value, hz, mode);
+                self.call(part.0 as usize, |part, ctx| part.on_spi(ctx, answer));
+            }
             Command::Video { pin, signal } => {
                 if self.core.pin_info[pin.0 as usize].video == signal {
                     return;
