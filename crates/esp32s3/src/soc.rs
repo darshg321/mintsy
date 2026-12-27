@@ -346,7 +346,8 @@ impl Soc {
     fn report_unit(&mut self, unit: Unit, code: &'static str, what: &str) {
         let Some(block) = MAP.iter().position(|u| *u == unit) else { return };
         self.ignored[block] = self.ignored[block].saturating_add(1);
-        if self.ignored[block] == IGNORED {
+        // the bootloader sets up the converters for its random numbers with their clock off, which is not the user's mistake
+        if self.ignored[block] == IGNORED && unit != Unit::ApbAdc {
             let name = unit.name();
             self.fabric.report(Severity::Warning, code, &[&self.name, &name], || format!("{name}{what}"));
         }

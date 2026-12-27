@@ -1,6 +1,7 @@
 //! An ESP32-S3 on a board: supply, enable pin, boot mode, the turns of the two cores, resets and sleep. Owner: espsoc.
 use crate::clock::{Ticks, ticks_at};
 use crate::efuse::Identity;
+use crate::events::NEVER;
 use crate::firmware::Firmware;
 use crate::flash::Memories;
 use crate::memory::{self, Memory};
@@ -18,7 +19,7 @@ const HOUSEKEEPING: Ns = 500_000;
 /// Longest turn of a core while the other one is awake too: 2.5 us at 240 MHz. Code that waits for the other core burns up
 /// to one turn, and an interrupt between them is late by as much.
 const SHARED_TURN: Ticks = 1_200;
-/// While the other core sleeps. It may set itself an alarm (CCOMPARE) that nobody else knows of.
+/// While the other core sleeps. An alarm it has set itself (CCOMPARE) is late by up to this much.
 const LONE_TURN: Ticks = 24_000;
 
 /// So many restarts in this time are a loop.
@@ -233,12 +234,13 @@ impl Esp32s3 {
         }
         let idle: [bool; 2] = std::array::from_fn(|core| !runs[core] || self.cpus[core].waiting() && !soc.matrix.rose[core]);
         let turn = match idle {
-            [false, false] => SHARED_TURN,
-            [true, true] => Ticks::MAX,
-            _ => LONE_TURN,
+            [false, false] => soc.now + SHARED_TURN,
+            // a sleeping core may have set itself an alarm (CCOMPARE)
+            [true, true] => self.cpus.iter().map(|cpu| soc.timeline.tick_or_never(cpu.next_wake())).fold(NEVER, Ticks::min),
+            _ => soc.now + LONE_TURN,
         };
         // events are met by both cores together
-        let target = until.min(soc.events.next()).min(soc.now.saturating_add(turn));
+        let target = until.min(soc.events.next()).min(turn);
         let mut goal = soc.timeline.cycle(target).max(start + 1);
         soc.stop = false;
         soc.forget_deadline();
