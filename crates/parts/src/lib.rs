@@ -1,5 +1,6 @@
 //! Component models. `model` turns a part of the netlist into its behaviour; the netlist decides the wiring.
 //! Pin roles and params are listed in DESIGN.md.
+#![cfg_attr(test, allow(clippy::unwrap_used))]
 mod analog;
 pub mod at7456e;
 mod battery;
