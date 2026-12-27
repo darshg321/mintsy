@@ -469,9 +469,9 @@ fn half_duplex() {
         answer
     };
     assert_eq!(read(&mut host, mosi), 0x13);
-    assert!(!host.bench.found("spi-three-wire"));
+    assert!(!host.bench.found("spi-half-duplex"));
     assert_ne!(read(&mut host, miso), 0x13);
-    assert!(host.bench.found("spi-three-wire"));
+    assert!(host.bench.found("spi-half-duplex"));
     host.wr(PINCTL, &[0x18]);
     assert_eq!(read(&mut host, miso), 0x13);
 }

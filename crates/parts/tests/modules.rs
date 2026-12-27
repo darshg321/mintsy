@@ -23,13 +23,13 @@ fn motor_loop(fabric: &mut Fabric, values: [u16; 4]) -> [Option<u16>; 4] {
     let start = fabric.now();
     let pins = MOTORS.map(|m| pin(fabric, m));
     for (pin, value) in pins.iter().zip(values) {
-        fabric.mcu_send_wave(*pin, bitbang_wave(start, value, 600));
+        fabric.send_wave(*pin, bitbang_wave(start, value, 600));
     }
     // the output DMA ends with the 17th symbol; its interrupt turns the port around
     let listening = start + 28_333 + 1_500;
     fabric.advance_to(listening);
     for pin in pins {
-        fabric.mcu_drive(pin, 3.3, 40e3);
+        fabric.drive(pin, 3.3, 40e3);
     }
     let answers = pins.map(|pin| {
         let sample = |n: usize| listening + (n as f64 * sample_step(600)) as Ns;
@@ -74,7 +74,7 @@ fn bidirectional_dshot_reports_the_real_speed() {
     assert!(last > 35_000.0 && last < 47_000.0 && amps > 5.0, "{last} rpm, {amps} A");
     let sense = fabric.volts(pin(&fabric, "PA2")).expect("current sense");
     assert!((sense - amps * 0.04).abs() < 0.01, "{sense} V at {amps} A");
-    assert!(fabric.volts(fabric.mcu_pin("PC6").expect("pin")).is_some());
+    assert!(fabric.volts(pin(&fabric, "PC6")).is_some());
     let battery = state(&fabric, "BAT1");
     assert!((battery["amps"].as_f64().expect("amps") - amps).abs() < 0.3, "the battery delivers it: {battery}");
     // the signal goes away: motors stop
@@ -118,11 +118,11 @@ fn a_plain_esc_signal_works_and_noise_is_counted() {
     let motor = pin(&fabric, "PC6");
     for n in 0..400_u64 {
         fabric.advance_to(n * MS);
-        fabric.mcu_send_wave(motor, frame_wave(n * MS, 0, false, 300, false));
+        fabric.send_wave(motor, frame_wave(n * MS, 0, false, 300, false));
     }
     assert_eq!(motors(&fabric)[0]["signal"], json!("DShot300"));
     assert_eq!(motors(&fabric)[0]["replies"], json!(0));
-    fabric.mcu_send_wave(motor, Wave { start: 0, length: 1_000_000, idle_high: false, edges: vec![(0, true), (500_000, false)] });
+    fabric.send_wave(motor, Wave { start: 0, length: 1_000_000, idle_high: false, edges: vec![(0, true), (500_000, false)] });
     assert_eq!(motors(&fabric)[0]["shape_errors"], json!(1));
     assert!(message(&fabric, "dshot-shape").contains("M1"));
 }

@@ -24,6 +24,8 @@ pub trait Part {
     fn on_timer(&mut self, _ctx: &mut Ctx, _token: u32) {}
     fn on_serial(&mut self, _ctx: &mut Ctx, _pin: PinId, _byte: SerialByte) {}
     fn on_wave(&mut self, _ctx: &mut Ctx, _pin: PinId, _wave: &Rc<Wave>) {}
+    /// The byte that came back for `ctx.send_spi`.
+    fn on_spi(&mut self, _ctx: &mut Ctx, _answer: u8) {}
     /// A clock that runs by itself arrived at this pin, changed, or ended (`None`). Its edges do not come through
     /// `on_level`, unless the part asked for them with `ctx.want_edges`.
     fn on_clock(&mut self, _ctx: &mut Ctx, _pin: PinId, _clock: Option<&Clock>) {}
@@ -79,7 +81,7 @@ pub trait Part {
     fn take_sound(&mut self) -> Vec<Sound> {
         Vec::new()
     }
-    /// Contents of a memory chip or card, to be filled before power-on and saved afterwards.
+    /// Contents of a memory chip or card, as long as the memory is big, to be filled before power-on and saved afterwards.
     fn contents(&mut self) -> Option<&mut Vec<u8>> {
         None
     }
@@ -97,7 +99,7 @@ pub trait Part {
 /// The byte-level side of an SPI slave. The fabric calls `exchange` only while the chip is powered, its CS is
 /// low and its clock pin is really on the master's clock net.
 pub trait SpiTarget {
-    /// CS, SCK, data in (MOSI), data out (MISO).
+    /// CS, SCK, data in (MOSI), data out (MISO). A chip that never answers names its data input twice.
     fn pins(&self) -> [PinId; 4];
     fn max_hz(&self) -> u32;
     fn supports_mode(&self, mode: u8) -> bool;
@@ -113,17 +115,14 @@ pub trait SpiTarget {
     fn lanes(&self) -> Lanes {
         Lanes::default()
     }
-    /// The chip has one line for both directions (3-wire SPI): its next byte goes out on its data input pin.
-    fn three_wire(&self) -> bool {
-        false
-    }
     /// The third and fourth data line (WP/IO2, HOLD/IO3) of a chip with quad modes.
     fn quad_pins(&self) -> Option<[PinId; 2]> {
         None
     }
 }
 
-/// Data lines in use, 1, 2 or 4. With more than one the byte goes one way only: in when `reads`, else out.
+/// Data lines in use, 1, 2 or 4. With more than one the byte goes one way only: in when `reads`, else out. One line that
+/// does not read is a half duplex chip that answers on its data input pin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Lanes {
     pub count: u8,
@@ -200,6 +199,12 @@ impl Ctx<'_> {
     /// Other pins, of any part, on the net of this pin.
     pub fn pins_connected(&self, pin: PinId) -> usize {
         self.core.solver.net_pins.of(self.core.net(pin)).len().saturating_sub(1)
+    }
+    /// The two pins are on one wire, perhaps through a coil, a ferrite or small resistors. Not in `start`, where the
+    /// board is still being put together.
+    pub fn joined(&self, a: PinId, b: PinId) -> bool {
+        let signal = self.core.signal(a);
+        signal != NONE && signal == self.core.signal(b)
     }
     /// This part's own reference, e.g. "U2".
     pub fn reference(&self) -> String {
@@ -296,6 +301,13 @@ impl Ctx<'_> {
         edges.push(Edge { a, b, siemens: 0.0, emf: 0.0, part: self.part, switched: true });
         Branch(edges.len() as u32 - 1)
     }
+    /// The pull-up (or pull-down) inside a chip: a resistor between a supply pin and a signal pin, there with and without
+    /// power. A pull-up made with `drive` is a source of its own: with the pin tied to the rail it would feed the chip
+    /// that it belongs to. Only in `start`.
+    pub fn pull(&mut self, pin: PinId, supply: PinId, ohms: f64) {
+        let branch = self.branch(supply, pin);
+        self.close_branch(branch, ohms, 0.0);
+    }
     /// Close a branch with a resistance and the voltage `volts(a) - volts(b)` it has at zero current.
     pub fn close_branch(&mut self, branch: Branch, ohms: f64, volts: f64) {
         self.core.queue.push_back(Command::Branch { edge: branch.0, state: Some((ohms, volts)) });
@@ -341,6 +353,12 @@ impl Ctx<'_> {
     }
     pub fn send_serial(&mut self, pin: PinId, byte: SerialByte) {
         self.core.queue.push_back(Command::Serial { pin, byte });
+    }
+    /// One byte as the master of an SPI bus, most significant bit first. `wires` are SCK, MOSI and MISO; the chips on
+    /// them must be selected already. It is over at once, so call this when its last clock is due. `on_spi` gets the
+    /// answer.
+    pub fn send_spi(&mut self, wires: [Option<PinId>; 3], value: u8, hz: u32, mode: u8) {
+        self.core.queue.push_back(Command::Spi { part: self.part, wires, value, hz, mode });
     }
     pub fn send_wave(&mut self, pin: PinId, wave: Wave) {
         self.core.queue.push_back(Command::Wave { pin, wave: Rc::new(wave) });

@@ -7,7 +7,7 @@ mod registers;
 mod transfer;
 
 use crate::electrical::{Consumer, MS};
-use board::{Ctx, Level, Ns, Part, PartSpec, PinId, Severity, SpiTarget, UsbReply};
+use board::{Ctx, Lanes, Level, Ns, Part, PartSpec, PinId, Severity, SpiTarget, UsbReply};
 use library::Figures;
 use registers::*;
 use serde_json::{Value, json};
@@ -620,8 +620,9 @@ impl SpiTarget for Max3421e {
         self.command = None;
     }
     /// Figure 3: until FDUPSPI is set, data come back on the MOSI pin.
-    fn three_wire(&self) -> bool {
-        self.registers[PINCTL] & FDUPSPI == 0 && matches!(self.command, Some((_, false)))
+    fn lanes(&self) -> Lanes {
+        let answering = matches!(self.command, Some((_, false)));
+        Lanes { count: 1, reads: self.registers[PINCTL] & FDUPSPI != 0 || !answering }
     }
     fn next_out(&self) -> u8 {
         let full_duplex = self.registers[PINCTL] & FDUPSPI != 0;

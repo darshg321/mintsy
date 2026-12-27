@@ -37,8 +37,10 @@ pub fn wait_for_port(sim: &mut dyn Sim, limit: Ns) -> Result<Ns, String> {
             return Ok(sim.now());
         }
     }
-    let state = sim.status()["state"].as_str().unwrap_or("unknown").to_owned();
-    Err(format!("no USB port after {:.0} s; the microcontroller is: {state}", limit as f64 / 1e9))
+    let status = sim.status();
+    let states =
+        status.as_object().into_iter().flatten().map(|(name, s)| format!("{name}: {}", s["state"].as_str().unwrap_or("?")));
+    Err(format!("no USB port after {:.0} s; {}", limit as f64 / 1e9, states.collect::<Vec<_>>().join(", ")))
 }
 
 /// Asks until the firmware answers for the first time.

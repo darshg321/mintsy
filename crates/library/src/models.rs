@@ -18,12 +18,23 @@ pub struct Model {
     pub shared_output: Option<(&'static str, &'static str)>,
     /// A plug-in module, wired by the harness.
     pub external: bool,
+    /// Runs a program: listed in `BoardSpec::processors`, and simulated by a crate of its own instead of by `parts`.
+    pub processor: bool,
     /// Figures an entry must have for this model.
     pub needs: &'static [&'static str],
 }
 
-const CHIP: Model =
-    Model { name: "", roles: &[], required: &[], supplies: &[], outputs: &[], shared_output: None, external: false, needs: &[] };
+pub(crate) const CHIP: Model = Model {
+    name: "",
+    roles: &[],
+    required: &[],
+    supplies: &[],
+    outputs: &[],
+    shared_output: None,
+    external: false,
+    processor: false,
+    needs: &[],
+};
 const PLUG: Model = Model { external: true, ..CHIP };
 
 /// Every pin name in `library/logic/`.
@@ -44,6 +55,17 @@ const LOGIC_PINS: &[&str] = &[
 const AMPLIFIER_PINS: &[&str] =
     &["V+", "V-", "1IN+", "1IN-", "1OUT", "2IN+", "2IN-", "2OUT", "3IN+", "3IN-", "3OUT", "4IN+", "4IN-", "4OUT"];
 
+/// ESP32-S3, in a module or alone. The pads called TXD0 and RXD0 on a module are GPIO43 and GPIO44, those of the flash
+/// GPIO26 to GPIO32.
+#[rustfmt::skip]
+const ESP32S3_PINS: &[&str] = &[
+    "3V3", "GND", "EN", "VDD3P3", "VDD3P3_RTC", "VDD3P3_CPU", "VDDA", "VDD_SPI", "LNA_IN", "XTAL_P", "XTAL_N", "NC",
+    "GPIO0", "GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO8", "GPIO9", "GPIO10", "GPIO11", "GPIO12",
+    "GPIO13", "GPIO14", "GPIO15", "GPIO16", "GPIO17", "GPIO18", "GPIO19", "GPIO20", "GPIO21", "GPIO26", "GPIO27", "GPIO28",
+    "GPIO29", "GPIO30", "GPIO31", "GPIO32", "GPIO33", "GPIO34", "GPIO35", "GPIO36", "GPIO37", "GPIO38", "GPIO39", "GPIO40",
+    "GPIO41", "GPIO42", "GPIO43", "GPIO44", "GPIO45", "GPIO46", "GPIO47", "GPIO48",
+];
+
 /// Figures a logic family must have.
 pub const FAMILY_FIGURES: &[&str] = &["supply", "levels", "ohms"];
 
@@ -53,6 +75,29 @@ pub const MODELS: &[Model] = &[
         roles: &["BOOT0", "NRST", "VBAT", "VDD", "VDDA", "VSS", "VSSA", "VCAP_1", "VCAP_2"], // and PA0..PI15
         required: &["VDD", "VSS", "NRST", "BOOT0", "PA0"],
         supplies: &[("VDD", "VSS"), ("VDDA", "VSSA"), ("VBAT", "VSS")],
+        processor: true,
+        ..CHIP
+    },
+    Model {
+        name: "ICE40",
+        // I/O pads are called after the pad number, as in a .pcf file
+        roles: &[
+            "VCC", "VCCIO_0", "VCCIO_1", "VCCIO_2", "VCCIO_3", "SPI_VCC", "VCCPLL0", "VCCPLL1", "VPP_2V5", "VPP_FAST", "GND",
+            "GNDPLL0", "GNDPLL1", "CDONE", "CRESET", "NC",
+        ],
+        required: &["VCC", "GND", "CDONE", "CRESET"],
+        supplies: &[("VCC", "GND"), ("SPI_VCC", "GND")],
+        processor: true,
+        ..CHIP
+    },
+    Model {
+        name: "ESP32S3",
+        roles: ESP32S3_PINS,
+        required: &["GND", "EN", "GPIO0"],
+        // a module has one supply pin, the bare chip several
+        supplies: &[("3V3", "GND"), ("VDD3P3", "GND"), ("VDD3P3_RTC", "GND"), ("VDD3P3_CPU", "GND"), ("VDDA", "GND")],
+        processor: true,
+        needs: &["supply", "flash_mb", "psram_mb", "psram_lines"],
         ..CHIP
     },
     Model {
@@ -278,13 +323,39 @@ pub const MODELS: &[Model] = &[
     Model {
         name: "UsbSerial",
         roles: &[
-            "VCCIO", "VCC", "VCORE", "VPHY", "VPLL", "VREGIN", "VREGOUT", "GND", "DP", "DM", "OSCI", "OSCO", "REF", "RESET",
-            "PWREN", "SUSPEND", "TEST", "EECS", "EECLK", "EEDATA", "TXD_A", "RXD_A", "RTS_A", "CTS_A", "DTR_A", "TXD_B", "RXD_B",
-            "RTS_B", "CTS_B", "DTR_B", "NC",
+            "VCCIO", "VCC", "VCORE", "VPHY", "VPLL", "VREGIN", "VREGOUT", "V3", "VBUS", "GND", "DP", "DM", "OSCI", "OSCO", "REF",
+            "RESET", "TXD_A", "RXD_A", "RTS_A", "CTS_A", "DTR_A", "DSR_A", "DCD_A", "RI_A", "TXD_B", "RXD_B", "RTS_B", "CTS_B",
+            "DTR_B", "DSR_B", "DCD_B", "RI_B", "NC",
         ],
-        required: &["VCCIO", "GND", "DP", "DM", "TXD_A", "RXD_A"],
+        required: &["GND", "DP", "DM", "TXD_A", "RXD_A"],
+        supplies: &[("VCCIO", "GND"), ("VCC", "GND"), ("VREGIN", "GND")],
+        needs: &["rails", "usb_id", "product"],
+        ..CHIP
+    },
+    Model {
+        name: "Ftdi",
+        roles: &[
+            "VCCIO", "VCC", "VCORE", "VPHY", "VPLL", "VREGIN", "VREGOUT", "GND", "DP", "DM", "OSCI", "OSCO", "REF", "RESET",
+            "PWREN", "SUSPEND", "TEST", "EECS", "EECLK", "EEDATA", "NC", "ADBUS0", "ADBUS1", "ADBUS2", "ADBUS3", "ADBUS4",
+            "ADBUS5", "ADBUS6", "ADBUS7", "ACBUS0", "ACBUS1", "ACBUS2", "ACBUS3", "ACBUS4", "ACBUS5", "ACBUS6", "ACBUS7",
+            "BDBUS0", "BDBUS1", "BDBUS2", "BDBUS3", "BDBUS4", "BDBUS5", "BDBUS6", "BDBUS7", "BCBUS0", "BCBUS1", "BCBUS2",
+            "BCBUS3", "BCBUS4", "BCBUS5", "BCBUS6", "BCBUS7", "CDBUS0", "CDBUS1", "CDBUS2", "CDBUS3", "CDBUS4", "CDBUS5",
+            "CDBUS6", "CDBUS7", "DDBUS0", "DDBUS1", "DDBUS2", "DDBUS3", "DDBUS4", "DDBUS5", "DDBUS6", "DDBUS7", "DBUS0", "DBUS1",
+            "DBUS2", "DBUS3", "DBUS4", "DBUS5", "DBUS6", "DBUS7", "CBUS0", "CBUS1", "CBUS2", "CBUS3", "CBUS4",
+        ],
+        required: &["VCCIO", "GND", "DP", "DM"],
         supplies: &[("VCCIO", "GND"), ("VCC", "GND"), ("VCORE", "GND"), ("VPHY", "GND"), ("VPLL", "GND"), ("VREGIN", "GND")],
-        needs: &["rails"],
+        needs: &[
+            "rails",
+            "usb_id",
+            "release",
+            "manufacturer",
+            "product",
+            "max_milliamps",
+            "packet",
+            "fifo_bytes",
+            "mpsse_channels",
+        ],
         ..CHIP
     },
     Model { name: "Battery", roles: &["POS", "NEG"], supplies: &[("POS", "NEG")], ..PLUG },
@@ -310,7 +381,7 @@ pub const MODELS: &[Model] = &[
 ];
 
 pub fn all() -> impl Iterator<Item = &'static Model> {
-    MODELS.iter().chain(power::MODELS).chain(devices::MODELS)
+    MODELS.iter().chain(crate::bus_chips::MODELS).chain(power::MODELS).chain(devices::MODELS)
 }
 
 pub fn find(name: &str) -> Option<&'static Model> {

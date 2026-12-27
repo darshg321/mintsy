@@ -1,22 +1,34 @@
 //! The Betaflight side of things: what the firmware itself says over USB.
+use board::SerialPort;
+use machine::Machine;
 use msp::messages::{
     Altitude, Analog, Attitude, BatteryState, BoardInfo, DetectedSensors, FcVariant, FcVersion, Motors, MotorsTelemetry, RawGps,
     RawImu, Rc, Status, StatusEx,
 };
 use msp::{Client, Error, Link};
-use stm32f4::Machine;
 
 /// The virtual serial port of the board. Waiting for an answer is what makes time pass.
 pub struct Port<'a>(pub &'a mut Machine);
 
+impl Port<'_> {
+    fn with<R: Default>(&mut self, action: impl FnOnce(&mut dyn SerialPort) -> R) -> R {
+        let port = self.0.ports().first().cloned();
+        port.and_then(|(part, index)| self.0.serial(&part, index, action)).unwrap_or_default()
+    }
+    /// The computer has recognised the board.
+    pub fn is_open(&mut self) -> bool {
+        self.with(|port| port.ready())
+    }
+}
+
 impl Link for Port<'_> {
     fn send(&mut self, data: &[u8]) -> Result<(), String> {
-        self.0.usb().host_send(data);
+        self.with(|port| port.send(data));
         Ok(())
     }
     fn receive(&mut self, ms: u32) -> Result<Vec<u8>, String> {
         self.0.run_for(u64::from(ms) * 1_000_000)?;
-        Ok(self.0.usb().host_take())
+        Ok(self.with(|port| port.take()))
     }
 }
 

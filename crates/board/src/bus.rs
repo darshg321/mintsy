@@ -1,9 +1,9 @@
 //! Bytes, characters and bursts between chips, and what to tell the user when they do not arrive.
 use crate::part::Ctx;
 use crate::solver::NONE;
-use crate::state::Core;
+use crate::state::{Core, Pin};
 use crate::trace::{I2cKind, TraceEvent};
-use crate::{Fabric, Level, McuEvent, Ns, PartId, PinId, SerialByte, Severity, Wave};
+use crate::{Fabric, Lanes, Level, Ns, PartId, PinEvent, PinId, SerialByte, Severity, Wave};
 use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +58,7 @@ pub(crate) fn joined(a: u32, b: u32) -> bool {
 
 impl Fabric {
     // ---- SPI ---------------------------------------------------------------------------------------------
-    /// One SPI byte from the MCU. A pin is `None` when the firmware has not routed that signal to a pad.
+    /// One SPI byte from a processor. A pin is `None` when the firmware has not routed that signal to a pad.
     pub fn spi_transfer(
         &mut self,
         sck: Option<PinId>,
@@ -100,10 +100,9 @@ impl Fabric {
             if hz > limit {
                 self.core.spi_too_fast(PartId(part as u32), hz, limit);
             }
-            let listening = joined(output, link.input);
-            // with one line for both directions the chip talks on its data input
-            let three_wire = target.three_wire();
-            let talking = joined(input, if three_wire { link.input } else { link.output });
+            let half_duplex = target.lanes() == Lanes { count: 1, reads: false };
+            let listening = joined(output, link.input) || half_duplex;
+            let talking = joined(input, if half_duplex { link.input } else { link.output });
             let mut sent = if listening { value } else { self.core.idle_byte(Some(link.pins[2])) };
             if !right_mode {
                 sent >>= 1; // each side samples while the other one changes its output: everything is a bit late
@@ -116,9 +115,11 @@ impl Fabric {
                 let (ns, part) = (self.core.now, PartId(part as u32));
                 self.core.trace.push(TraceEvent::Spi { ns, part, mosi: sent, miso: received });
             }
-            if three_wire && !talking && miso.is_some() {
-                self.core.spi_three_wire(PartId(part as u32), link.pins[2]);
-            } else if !listening || (!talking && miso.is_some()) {
+            // displays only listen: they have no output, see `SpiTarget::pins`
+            let silent = link.pins[3] == link.pins[2];
+            if half_duplex && !talking && miso.is_some() {
+                self.core.spi_half_duplex(link, miso);
+            } else if !listening || (!talking && !silent && miso.is_some()) {
                 self.core.spi_miswired(link, [mosi, miso], [output, input]);
             }
             if !talking {
@@ -133,7 +134,12 @@ impl Fabric {
             self.spi_unheard_clock = sck;
         }
         self.settle();
-        answer.map_or_else(|| self.core.idle_byte(miso), |(_, byte)| byte)
+        match answer {
+            Some((_, byte)) => byte,
+            // data in and out on one wire: the master hears itself
+            None if joined(output, input) => value,
+            None => self.core.idle_byte(miso),
+        }
     }
 
     /// A chip select moved.
@@ -186,6 +192,8 @@ impl Fabric {
                 continue;
             }
             match self.i2c_active.iter_mut().find(|(bus, _)| *bus == scl) {
+                // the general call is meant for everybody
+                _ if address == 0 => self.i2c_active.push((scl, link.part)),
                 Some((_, other)) => {
                     let other = PartId(std::mem::replace(other, link.part));
                     self.core.i2c_clash(other, part, address);
@@ -199,30 +207,45 @@ impl Fabric {
     }
     pub fn i2c_write(&mut self, scl: Option<PinId>, value: u8) -> bool {
         self.trace_i2c(scl, I2cKind::Write, value);
-        self.with_i2c(scl, |target, ctx| target.write(ctx, value)).unwrap_or(false)
+        self.with_i2c(scl, |target, ctx| target.write(ctx, value), |a, b| a | b).unwrap_or(false)
     }
     pub fn i2c_read(&mut self, scl: Option<PinId>) -> u8 {
-        let value = self.with_i2c(scl, |target, ctx| target.read(ctx)).unwrap_or(0xFF);
+        let value = self.with_i2c(scl, |target, ctx| target.read(ctx), |a, b| a & b).unwrap_or(0xFF);
         self.trace_i2c(scl, I2cKind::Read, value);
         value
     }
     pub fn i2c_stop(&mut self, scl: Option<PinId>) {
         self.trace_i2c(scl, I2cKind::Stop, 0);
-        self.with_i2c(scl, |target, ctx| target.stop(ctx));
+        self.with_i2c(scl, |target, ctx| target.stop(ctx), |(), ()| ());
         self.i2c_active.retain(|(bus, _)| Some(*bus) != scl);
     }
     fn i2c_responder(&self, scl: Option<PinId>) -> Option<u32> {
         self.i2c_active.iter().find(|(bus, _)| Some(*bus) == scl).map(|(_, part)| *part)
     }
-    fn with_i2c<R>(&mut self, scl: Option<PinId>, action: impl FnOnce(&mut dyn crate::I2cTarget, &mut Ctx) -> R) -> Option<R> {
-        let part = self.i2c_responder(scl)?;
-        if !self.core.part_info[part as usize].powered {
-            return None;
+    /// Lets the chip that was addressed act, or all of them after a general call.
+    fn with_i2c<R>(
+        &mut self,
+        scl: Option<PinId>,
+        mut action: impl FnMut(&mut dyn crate::I2cTarget, &mut Ctx) -> R,
+        both: impl Fn(R, R) -> R,
+    ) -> Option<R> {
+        let mut result = None;
+        for index in 0..self.i2c_active.len() {
+            let (bus, part) = self.i2c_active[index];
+            if Some(bus) != scl || !self.core.part_info[part as usize].powered {
+                continue;
+            }
+            let Some(target) = self.parts[part as usize].as_mut().and_then(|p| p.i2c()) else { continue };
+            let own = action(target, &mut Ctx { core: &mut self.core, part: PartId(part) });
+            result = Some(match result {
+                Some(other) => both(other, own),
+                None => own,
+            });
         }
-        let target = self.parts[part as usize].as_mut()?.i2c()?;
-        let result = action(target, &mut Ctx { core: &mut self.core, part: PartId(part) });
-        self.settle();
-        Some(result)
+        if result.is_some() {
+            self.settle();
+        }
+        result
     }
     fn trace_i2c(&mut self, scl: Option<PinId>, kind: I2cKind, byte: u8) {
         if self.core.trace.on {
@@ -258,9 +281,9 @@ impl Fabric {
             if listener == sender || (far != net && self.core.line_held(sender, far).is_some()) {
                 continue;
             }
-            let part = self.core.pins[listener.0 as usize].part;
-            if Some(part) == self.core.mcu {
-                self.core.mcu_events.push(McuEvent::Serial { pin: listener, byte });
+            let Pin { part, processor, .. } = self.core.pins[listener.0 as usize];
+            if processor != NONE {
+                self.core.events[processor as usize].push(PinEvent::Serial { at: self.core.at, pin: listener, byte });
                 continue;
             }
             if !self.core.part_info[part.0 as usize].powered {
@@ -296,8 +319,8 @@ impl Fabric {
         }
         for index in self.core.paths.signal_pins.range(signal) {
             let listener = PinId(self.core.paths.signal_pins.at(index));
-            let part = self.core.pins[listener.0 as usize].part;
-            if listener == sender || Some(part) == self.core.mcu {
+            let Pin { part, processor, .. } = self.core.pins[listener.0 as usize];
+            if listener == sender || processor != NONE {
                 continue;
             }
             if self.core.part_info[part.0 as usize].powered {
@@ -395,6 +418,18 @@ impl Core {
             format!("{} and {} are selected together and answer on the same MISO line", names[0], names[1])
         });
     }
+    #[cold]
+    pub(crate) fn spi_half_duplex(&mut self, link: &SpiLink, miso: Option<PinId>) {
+        let name = self.part_name(PartId(link.part));
+        let own = self.label(link.pins[2]);
+        let problem = miso.map_or_else(
+            || "that line is still being driven from the other side".to_string(),
+            |pin| format!("the firmware listens on {}", self.label(pin)),
+        );
+        self.report(Severity::Warning, "spi-half-duplex", &[&name], || {
+            format!("{name} is in half duplex mode and answers on {own}, but {problem}: nothing arrives")
+        });
+    }
     /// Data in or data out does not reach the bus master. `master` holds MOSI and MISO, `signals` their signals.
     #[cold]
     fn spi_miswired(&mut self, link: &SpiLink, master: [Option<PinId>; 2], signals: [u32; 2]) {
@@ -429,13 +464,6 @@ impl Core {
         }
     }
     #[cold]
-    fn spi_three_wire(&mut self, part: PartId, data: PinId) {
-        let name = self.part_info[part.0 as usize].reference.clone();
-        let label = self.label(data);
-        self.report(Severity::Warning, "spi-three-wire", &[&name], || {
-            format!("{name} answers on {label}, the line it is written to (3-wire SPI), until it is told to use two lines: nothing arrives on MISO")
-        });
-    }
     fn spi_no_clock(&mut self, part: PartId, clock: PinId, used: Option<PinId>) {
         let name = self.part_name(part);
         let (label, net) = (self.label(clock), self.net_name(self.net(clock)).to_string());

@@ -1,0 +1,9 @@
+esp32s3_rev0.bin is the boot ROM of the ESP32-S3, chip revision 0.
+
+Copyright (c) 2015-2022 Espressif Systems (Shanghai) Co. Ltd.
+Licensed under the Apache License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0
+
+It is esp32s3_rev0_rom.elf from https://github.com/espressif/esp-rom-elfs
+(sha256 c0ce0f338d1de1bdc6efbef1591779a2a42c1ab7d759d3c6ae8ae63a7dd34cfd), turned into a plain image by make.py; nothing else
+was changed. The ROM includes third-party code, listed with its licences at
+https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/COPYRIGHT.html#rom-source-code-copyrights

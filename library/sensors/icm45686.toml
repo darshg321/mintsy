@@ -1,0 +1,50 @@
+name = "ICM-45686"
+description = "6-axis gyro and accelerometer, SPI or I2C"
+manufacturer = "TDK InvenSense"
+parts = ["ICM-45686"]
+lcsc = ["C22459454"]
+status = "tested"
+leaves_out = "motion functions and self-test (eDMP), second host interface, FIFO compression, external sensors, I3C, 3-wire SPI, FSYNC, trimming tolerances, supply current"
+model = "ICM456xx"
+
+[[datasheet]]
+title = "DS-000489 ICM-45686"
+revision = "1.1"
+url = "https://datasheet.lcsc.com/datasheet/pdf/82be2696e3b990847ac9faedb9657bd1.pdf?productCode=C22459454"
+sha256 = "dbff9a161c741953bca8701a67348d85738a7904c35640ef4c8c44f0e22c3059"
+
+[functions]
+CS = ["AP_CS", "NCS"]
+SCL = ["AP_SCL", "AP_SCLK", "SCLK", "SCK"]
+SDA = ["AP_SDA", "AP_SDIO", "AP_SDI", "SDI", "MOSI"]
+SDO = ["AP_SDO", "AP_AD0", "AD0", "MISO"]
+INT1 = ["INT"]
+INT2 = ["FSYNC"]
+RESV = ["RESV*", "MAS_DA", "MAS_CLK", "NC"]
+
+[params]
+wide_ranges = true
+
+[rules]
+supply = { value = [1.71, 3.6], source = "table 3, VDD" }
+supply_vddio = { value = [1.08, 3.6], source = "table 3, VDDIO" }
+supply_max = { value = 4.0, source = "table 9" }
+signal_headroom = { value = 0.5, source = "table 9" }
+input_levels = { value = [0.3, 0.7], source = "table 4: VIL and VIH as shares of VDDIO" }
+i2c_addresses = { value = [104, 105], source = "table 4, by AP_AD0" }
+address_open = { value = true, source = "table 10: AP_AD0 has a pull-up inside" }
+cs_pull_up = { value = 100000, source = "table 10 names a weak pull-up without a figure; an assumption" }
+spi_max_hz = { value = 24000000, source = "table 7" }
+start_up_us = { value = 1000, source = "table 4, start-up time for register access" }
+chip_id = { value = 233, source = "section 16.79" }
+gyro_start_us = { value = 35000, source = "table 1, gyro start-up time, typical" }
+accel_start_us = { value = 10000, source = "table 2, from sleep to valid data" }
+gyro_noise_dps = { value = 0.0038, source = "table 1, per root hertz" }
+accel_noise_g = { value = 7e-05, source = "table 2, per root hertz, up to 8 g; 32 g has 110 ug" }
+
+[[package]]
+footprint = ["*LGA-14*"]
+pads = { 1 = "SDO", 2 = "RESV", 3 = "RESV", 4 = "INT1", 5 = "VDDIO", 6 = "GND", 7 = "RESV", 8 = "VDD", 9 = "INT2", 10 = "RESV", 11 = "RESV", 12 = "CS", 13 = "SCL", 14 = "SDA" }
+
+[[match]]
+when = [{ id = ["ICM-45686*", "ICM45686*"] }]

@@ -1,0 +1,73 @@
+name = "CH340C"
+description = "USB 2.0 full speed to serial port, SOP-16 and SOP-8, with its own oscillator"
+manufacturer = "WCH"
+parts = ["CH340C", "CH340N"]
+status = "assumed"
+leaves_out = "the USB traffic (the computer has a serial port, no USB device), the modem inputs CTS, DSR, DCD and RI, the configuration memory and the GPIO pins"
+model = "UsbSerial"
+assumed = "the datasheet at hand (1D) describes the older CH340T and CH340R with the same circuit; pads from KiCad's symbol"
+
+[[datasheet]]
+title = "CH340DS1"
+revision = "1D"
+url = "https://cdn.sparkfun.com/datasheets/Dev/Arduino/Other/CH340DS1.PDF"
+sha256 = "04c805e8242885fd1cf21f05dbfd9d16b9fa38f0439ce0d3c6d7f74ebe4cf4af"
+
+[functions]
+DP = ["USBD+", "UD+", "D+"]
+DM = ["USBD-", "UD-", "D-"]
+TXD_A = ["TXD"]
+RXD_A = ["RXD"]
+RTS_A = ["RTS"]
+CTS_A = ["CTS"]
+DTR_A = ["DTR"]
+DSR_A = ["DSR"]
+DCD_A = ["DCD"]
+RI_A = ["RI"]
+OSCI = ["XI"]
+OSCO = ["XO"]
+V3 = ["V3*"]
+VCCIO = ["VIO"]
+VCC = ["VDD5"]
+NC = ["R232", "ACT", "NOS", "TNOW*", "OUT*", "CKO"]
+GND = ["GND_EPAD", "EP"]
+
+[rules]
+rails = { value = { VCC = [3.15, 5.3] }, source = "table 6.2: 3.3 V to 3.8 V with V3 at VCC, 4.5 V to 5.3 V without; 5 percent for a 3.3 V supply at the limit" }
+usb_id = { value = [0x1A86, 0x7523], source = "Linux ch341" }
+product = { value = "USB Serial", source = "as lsusb shows it" }
+
+[[package]]
+footprint = ["*SO*-16*", "*SOP16*"]
+[package.pads]
+1 = "GND"
+2 = "TXD_A"
+3 = "RXD_A"
+4 = "V3"
+5 = "DP"
+6 = "DM"
+7 = "NC"
+8 = "NC"
+9 = "CTS_A"
+10 = "DSR_A"
+11 = "RI_A"
+12 = "DCD_A"
+13 = "DTR_A"
+14 = "RTS_A"
+15 = "NC"
+16 = "VCC"
+
+[[package]]
+footprint = ["*SO*-8*", "*SOP8*"]
+[package.pads]
+1 = "DP"
+2 = "DM"
+3 = "GND"
+4 = "RTS_A"
+5 = "VCC"
+6 = "TXD_A"
+7 = "RXD_A"
+8 = "V3"
+
+[[match]]
+when = [{ id = ["CH340C*", "CH340N*"] }]
