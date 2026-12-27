@@ -13,13 +13,13 @@ use crate::cpu::Cpu;
 use crate::{Access, Bus, BusError, Cycles, Memory, Stop, Width, sr};
 
 const VECTORS: u32 = 0x4037_8000;
-const EXIT: u32 = 0x4037_8800;
-const CODE: u32 = 0x4038_0000;
+pub(crate) const EXIT: u32 = 0x4037_8800;
+pub(crate) const CODE: u32 = 0x4038_0000;
 const DATA: u32 = 0x3FC9_4000;
 /// Offsets of the vectors, in the order of their numbers in the test vectors, which start at 1.
 const OFFSETS: [u32; 15] = [0, 0x40, 0x80, 0xC0, 0x100, 0x140, 0x180, 0x1C0, 0x200, 0x240, 0x280, 0x2C0, 0x300, 0x340, 0x3C0];
 
-struct NoBus;
+pub(crate) struct NoBus;
 
 impl Bus for NoBus {
     fn read(&mut self, _: &mut Memory, _: usize, _: u32, _: Width, _: Cycles) -> Result<u32, BusError> {
@@ -129,7 +129,7 @@ impl Random {
     }
 }
 
-fn hex(text: &str) -> Vec<u8> {
+pub(crate) fn hex(text: &str) -> Vec<u8> {
     (0..text.len()).step_by(2).map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap()).collect()
 }
 
@@ -185,12 +185,12 @@ fn state(cpu: &Cpu, mem: &Memory) -> BTreeMap<String, u128> {
 }
 
 /// `j` from one address to another.
-fn jump(from: u32, to: u32) -> [u8; 3] {
+pub(crate) fn jump(from: u32, to: u32) -> [u8; 3] {
     let [a, b, c, _] = ((to.wrapping_sub(from + 4) << 6) | 6).to_le_bytes();
     [a, b, c]
 }
 
-fn memory() -> Memory {
+pub(crate) fn memory() -> Memory {
     let mut mem = Memory::new();
     let ram = mem.add_block(&vec![0; 0x2_0000]);
     mem.map(VECTORS, 0x2_0000, ram, 0, Access::CODE_WRITE).unwrap();
@@ -289,5 +289,13 @@ fn vectors_from_a_file() {
 #[test]
 fn integer_vectors() {
     let cases = replay_all(include_str!("../testdata/integer.txt"));
+    assert!(cases >= 2500, "only {cases} vectors");
+}
+
+/// Among the first 2520 lines that the generator made, two are missing: UTRUNC.S of a negative number, where QEMU overwrites
+/// FSR instead of adding the invalid flag. The flags are sticky, and QEMU itself treats them so everywhere else.
+#[test]
+fn float_vectors() {
+    let cases = replay_all(include_str!("../testdata/float.txt"));
     assert!(cases >= 2500, "only {cases} vectors");
 }
