@@ -362,6 +362,8 @@ impl Soc {
                 match event {
                     McuEvent::Level { pin, level } => self.gpio_level(mem, *pin, *level),
                     McuEvent::Serial { pin, byte } => self.gpio_serial(mem, *pin, *byte),
+                    // counters, interrupts and polled inputs all work on edges
+                    McuEvent::Clock { pin, .. } => self.fabric.mcu_want_edges(*pin, true),
                 }
             }
             self.heard = heard;

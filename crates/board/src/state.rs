@@ -1,5 +1,6 @@
 //! State shared by the fabric and the part callbacks: everything except the part models themselves, so that a
 //! model can be called while it holds `&mut Core`.
+use crate::clock::{Clock, Running};
 use crate::paths::{Join, Paths};
 use crate::solver::{Drive, Lists, NONE, Solver};
 use crate::trace::{Trace, TraceEvent};
@@ -17,6 +18,8 @@ pub(crate) enum Command {
     Branch { edge: u32, state: Option<(f64, f64)> },
     Serial { pin: PinId, byte: SerialByte },
     Wave { pin: PinId, wave: Rc<Wave> },
+    Clock { pin: PinId, volts: f64, clock: Clock },
+    WantEdges { pin: PinId, on: bool },
     Video { pin: PinId, signal: Option<VideoSignal> },
 }
 
@@ -48,6 +51,8 @@ pub(crate) struct PinInfo {
     pub video: Option<VideoSignal>,
     /// Baud rate and polarity the receiver behind the pin is set to.
     pub listens: Option<(u32, bool)>,
+    /// Clocks arrive edge by edge.
+    pub wants_edges: bool,
     /// Absolute maximum ratings, when known.
     pub survives: Option<(f64, f64)>,
 }
@@ -100,6 +105,9 @@ pub(crate) struct Core {
     pub fights: Vec<u32>,
     pub mcu: Option<PartId>,
     pub mcu_events: Vec<McuEvent>,
+    /// Clocks that run right now, and the last timer token given to one.
+    pub clocks: Vec<Running>,
+    pub clock_token: u32,
     pub trace: Trace,
 }
 
@@ -147,6 +155,8 @@ impl Core {
             fights: Vec::new(),
             mcu: None,
             mcu_events: Vec::new(),
+            clocks: Vec::new(),
+            clock_token: 0,
             trace: Trace::default(),
         }
     }

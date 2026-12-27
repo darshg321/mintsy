@@ -1,5 +1,5 @@
 //! Logic-analyzer style recording. Costs one branch when off.
-use crate::{Level, NetId, Ns, PartId, SerialByte, Wave};
+use crate::{Clock, Level, NetId, Ns, PartId, SerialByte, Wave};
 use std::collections::VecDeque;
 use std::rc::Rc;
 
@@ -45,6 +45,12 @@ pub enum TraceEvent {
         ns: Ns,
         net: NetId,
         wave: Rc<Wave>,
+    },
+    /// A clock started, or stopped with `None`. Its edges appear as `Level` only if some pin wants them.
+    Clock {
+        ns: Ns,
+        net: NetId,
+        clock: Option<Clock>,
     },
 }
 
