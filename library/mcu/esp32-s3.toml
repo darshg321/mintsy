@@ -3,7 +3,7 @@ name = "ESP32-S3"
 description = "Wi-Fi and Bluetooth chip: two cores at 240 MHz, 512 KB of RAM, QFN56"
 manufacturer = "Espressif"
 parts = ["ESP32-S3", "ESP32-S3FN8", "ESP32-S3FH4R2", "ESP32-S3R2", "ESP32-S3R8"]
-status = "tested"
+status = "assumed"
 leaves_out = "Wi-Fi and Bluetooth, USB OTG, camera and LCD interface, SD/MMC host, TWAI, ULP coprocessors, touch sensors, flash encryption and secure boot, permission checks, cache timing, analog errors"
 model = "ESP32S3"
 
