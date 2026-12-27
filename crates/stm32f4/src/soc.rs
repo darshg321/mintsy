@@ -19,7 +19,7 @@ use crate::spi::Spi;
 use crate::timer::Timer;
 use crate::usart::Usart;
 use crate::watchdog::{Iwdg, Wwdg};
-use board::{Fabric, McuEvent, Ns, Severity};
+use board::{Fabric, Ns, PartId, PinEvent, Severity};
 use cortexm::{Bus, BusError, Cycles, Memory, Width};
 
 /// A block of registers. Numbers are zero-based: `Spi(0)` is SPI1.
@@ -167,7 +167,9 @@ impl Unit {
 }
 
 pub struct Soc {
-    pub(crate) fabric: Fabric,
+    /// The board, for as long as the chip runs. An empty one otherwise.
+    pub(crate) fabric: Box<Fabric>,
+    pub(crate) part: PartId,
     /// Reference of the microcontroller on the board, for findings.
     pub(crate) mcu_name: String,
     /// Cycle of the access or event being handled.
@@ -199,17 +201,20 @@ pub struct Soc {
     reported: [u32; 8],
     /// Board event time the `BOARD` slot was computed from.
     board_event: Option<Ns>,
-    heard: Vec<McuEvent>,
+    heard: Vec<PinEvent>,
+    /// Something happened at a pin that is no GPIO: a supply, the reset or the boot pin.
+    pub(crate) disturbed: bool,
 }
 
 impl Soc {
-    pub(crate) fn new(fabric: Fabric, mcu_name: &str) -> Self {
-        let crystal = |name: &str| fabric.mcu_pin(name).and_then(|pin| fabric.crystal_hz(pin));
+    pub(crate) fn new(fabric: Box<Fabric>, part: PartId) -> Self {
+        let crystal = |name: &str| fabric.pin_of(part, name).and_then(|pin| fabric.crystal_hz(pin));
         let rcc = Rcc::new(crystal("PH0"), crystal("PC14"));
-        let gpio = Gpio::new(|name| fabric.mcu_pin(name));
+        let gpio = Gpio::new(|name| fabric.pin_of(part, name));
         Self {
+            mcu_name: fabric.part_name(part).to_owned(),
             fabric,
-            mcu_name: mcu_name.to_owned(),
+            part,
             now: 0,
             skew: 0,
             clock: Clock::new(HSI_HZ),
@@ -235,6 +240,7 @@ impl Soc {
             reported: [0; 8],
             board_event: None,
             heard: Vec::new(),
+            disturbed: false,
         }
     }
 
@@ -306,15 +312,15 @@ impl Soc {
 
     /// Handle what the board did to our pins, then note when it next needs time. Call after touching the fabric.
     pub(crate) fn pump(&mut self, mem: &mut Memory) {
-        while self.fabric.has_mcu_events() {
+        while self.fabric.has_events(self.part) {
             let mut heard = std::mem::take(&mut self.heard); // keeps its storage from call to call
-            self.fabric.swap_mcu_events(&mut heard);
+            self.fabric.swap_events(self.part, &mut heard);
             for event in &heard {
                 match event {
-                    McuEvent::Level { pin, level } => self.gpio_level(mem, *pin, *level),
+                    PinEvent::Level { pin, level, .. } => self.gpio_level(mem, *pin, *level),
                     // timers, EXTI and polled inputs all work on edges
-                    McuEvent::Clock { pin, .. } => self.fabric.mcu_want_edges(*pin, true),
-                    McuEvent::Serial { pin, byte } => {
+                    PinEvent::Clock { pin, .. } => self.fabric.want_edges(*pin, true),
+                    PinEvent::Serial { pin, byte, .. } => {
                         if let Some((port, pin)) = self.gpio.locate(*pin) {
                             self.usart_hear(mem, self.gpio.signal_at(port, pin), *byte);
                         }

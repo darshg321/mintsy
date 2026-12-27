@@ -221,9 +221,9 @@ fn a_level_shifter_without_pull_up_only_gets_to_the_gate_voltage() {
         ]);
         let idle = volts(&fabric, "/SDA");
         let far = pin(&fabric, "PB8");
-        fabric.mcu_drive(far, 0.0, 30.0);
+        fabric.drive(far, 0.0, 30.0);
         let low = volts(&fabric, "/SDA");
-        fabric.mcu_release(far);
+        fabric.release(far);
         assert_eq!(volts(&fabric, "/SDA"), idle);
         assert!(fabric.findings().is_empty(), "{:#?}", fabric.findings());
         (idle, low, volts(&fabric, "/SDA5"))

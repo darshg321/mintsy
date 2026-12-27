@@ -191,7 +191,7 @@ impl Soc {
                 let Some(pad) = self.channel_pad(t, channel, is_inverted).filter(|_| on) else { continue };
                 let first = high_first != active_low;
                 let wave = Wave { start, length, idle_high: active_low, edges: vec![(0, first), (turn, !first)] };
-                self.fabric.mcu_send_wave(pad, wave);
+                self.fabric.send_wave(pad, wave);
             }
         }
         let pwm = &mut self.tim[t].pwm;

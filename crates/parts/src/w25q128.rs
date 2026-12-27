@@ -149,8 +149,11 @@ pub struct W25q128 {
     wp: Option<PinId>,
     hold: Option<PinId>,
 
-    /// 4 KB sectors; `None` is erased.
-    sectors: Vec<Option<Box<[u8; SECTOR]>>>,
+    data: Vec<u8>,
+    /// Sectors that are not erased, for `describe`.
+    used: Vec<bool>,
+    /// Somebody else had `data` in hand, so `used` is out of date.
+    filled: bool,
     security: [[u8; PAGE]; 3],
     /// Raw image; bytes past its end are erased.
     image: Option<File>,
@@ -202,7 +205,9 @@ pub fn new(spec: &PartSpec) -> Box<dyn Part> {
         pins: None,
         wp: None,
         hold: None,
-        sectors: vec![None; SIZE as usize / SECTOR],
+        data: vec![0xFF; SIZE as usize],
+        used: vec![false; SIZE as usize / SECTOR],
+        filled: false,
         security: [[0xFF; PAGE]; 3],
         image: None,
         trouble: None,
@@ -278,20 +283,22 @@ impl W25q128 {
         let mut file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
         let mut buffer = Vec::new();
         Read::by_ref(&mut file).take(u64::from(SIZE)).read_to_end(&mut buffer)?;
-        for (sector, bytes) in self.sectors.iter_mut().zip(buffer.chunks(SECTOR)) {
-            if bytes.iter().any(|b| *b != 0xFF) {
-                let mut data = Box::new([0xFF; SECTOR]);
-                data[..bytes.len()].copy_from_slice(bytes);
-                *sector = Some(data);
-            }
-        }
+        self.data[..buffer.len()].copy_from_slice(&buffer);
         self.image = Some(file);
+        self.count_used();
         Ok(())
     }
 
+    fn count_used(&mut self) {
+        self.filled = false;
+        self.data.resize(SIZE as usize, 0xFF);
+        for (used, sector) in self.used.iter_mut().zip(self.data.chunks(SECTOR)) {
+            *used = sector.iter().any(|b| *b != 0xFF);
+        }
+    }
+
     fn read_byte(&self, address: u32) -> u8 {
-        let address = (address % SIZE) as usize;
-        self.sectors[address / SECTOR].as_ref().map_or(0xFF, |sector| sector[address % SECTOR])
+        self.data.get((address % SIZE) as usize).copied().unwrap_or(0xFF)
     }
 
     fn save(&mut self, range: Range<u32>) {
@@ -317,16 +324,17 @@ impl W25q128 {
 
     fn program(&mut self, address: u32, data: &[u8]) {
         let address = address as usize;
-        let sector = self.sectors[address / SECTOR].get_or_insert_with(|| Box::new([0xFF; SECTOR]));
-        for (cell, new) in sector[address % SECTOR..].iter_mut().zip(data) {
+        for (cell, new) in self.data[address..].iter_mut().zip(data) {
             *cell &= new; // programming only clears bits
         }
+        self.used[address / SECTOR] = true;
         self.programs += 1;
         self.save(address as u32..(address + data.len()) as u32);
     }
 
     fn erase(&mut self, range: Range<u32>) {
-        self.sectors[range.start as usize / SECTOR..range.end as usize / SECTOR].fill(None);
+        self.data[range.start as usize..range.end as usize].fill(0xFF);
+        self.used[range.start as usize / SECTOR..range.end as usize / SECTOR].fill(false);
         self.erases += 1;
         self.save(range);
     }
@@ -691,6 +699,9 @@ impl Part for W25q128 {
                 format!("{name} runs above its {limit:.1} V limit and may be damaged")
             });
         }
+        if self.filled {
+            self.count_used();
+        }
         self.reset();
         self.status[1] &= !SRL; // 7.1.1: a power cycle ends the lock-down
         self.stored_status[1] &= !SRL;
@@ -718,6 +729,11 @@ impl Part for W25q128 {
         self.pins.is_some().then_some(self as &mut dyn SpiTarget)
     }
 
+    fn contents(&mut self) -> Option<&mut Vec<u8>> {
+        self.filled = true;
+        Some(&mut self.data)
+    }
+
     fn describe(&self) -> Value {
         json!({
             "jedec_id": format!("{MANUFACTURER:02X}{:02X}18", self.memory_type),
@@ -725,7 +741,7 @@ impl Part for W25q128 {
             "write_enabled": self.write_enabled,
             "powered_down": self.powered_down,
             "status": [self.status_byte(0), self.status_byte(1), self.status_byte(2)],
-            "used_bytes": self.sectors.iter().flatten().count() * SECTOR,
+            "used_bytes": self.used.iter().filter(|used| **used).count() * SECTOR,
             "size_bytes": SIZE,
             "programs": self.programs,
             "erases": self.erases,
@@ -748,6 +764,9 @@ impl SpiTarget for W25q128 {
         matches!(mode, 0 | 3)
     }
     fn select(&mut self, ctx: &mut Ctx, selected: bool) {
+        if self.filled {
+            self.count_used();
+        }
         if !selected && self.selected && self.count > 0 && !self.ignored {
             self.execute(ctx, self.count - 1);
         }

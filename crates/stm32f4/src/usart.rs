@@ -225,7 +225,7 @@ impl Soc {
         let echo = u.cr3 & HDSEL != 0; // TX and RX share the wire, so we hear ourselves
         if let Some(pad) = self.gpio.pad(Signal::UsartTx(n as u8)) {
             self.fabric.advance_to(self.clock.ns(self.now));
-            self.fabric.mcu_send_serial(pad, byte);
+            self.fabric.send_serial(pad, byte);
             self.pump(mem);
         }
         if echo {

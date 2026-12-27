@@ -91,7 +91,7 @@ impl Decoder {
             clocks: BTreeMap::new(),
             waves: Waves::default(),
         };
-        for (index, part) in spec.parts.iter().enumerate().filter(|(_, p)| spec.mcu.as_ref() != Some(&p.reference)) {
+        for (index, part) in spec.parts.iter().enumerate().filter(|(_, p)| !spec.processors.contains(&p.reference)) {
             let net = |names: &[&str]| {
                 let pin = part.pins.iter().find(|p| names.contains(&p.name.as_str()) && p.net.is_some())?;
                 nets.get(pin.net.as_deref()?).copied()
@@ -335,7 +335,7 @@ mod tests {
         let pin = |name: &str, net: &str| PinSpec { number: name.into(), name: name.into(), net: Some(net.into()) };
         let part = |reference: &str, pins: Vec<PinSpec>| PartSpec { reference: reference.into(), pins, ..PartSpec::default() };
         BoardSpec {
-            mcu: Some("U4".into()),
+            processors: vec!["U4".into()],
             nets: ["SCK", "MOSI", "MISO", "SCL", "SDA", "TX", "CS"].map(String::from).to_vec(),
             parts: vec![
                 part("U4", vec![]),

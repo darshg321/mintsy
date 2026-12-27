@@ -7,12 +7,45 @@
 //! only names the addresses. `trace=U6` prints the first bytes on the wire to and from one chip,
 //! `fault="cut U2.1"` (repeatable) breaks the real board first, see DESIGN.md for the syntax, and
 //! `ask="get osd_displayport_device;save;status"` replaces the questions put to Betaflight's CLI at the end.
-use board::{BoardSpec, Ctx, ModelFactory, Part, PartSpec, PinId, PinSpec, SpiTarget, TraceEvent};
+use board::{BoardSpec, Ctx, Fabric, ModelFactory, Ns, Part, PartSpec, PinId, PinSpec, Processor, SpiTarget, TraceEvent};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
-use stm32f4::{Firmware, Machine};
+use stm32f4::{Firmware, Stm32f4};
+
+/// The chip and the board it is on.
+struct Machine {
+    chip: Stm32f4,
+    board: Box<Fabric>,
+}
+
+impl Machine {
+    fn new(spec: &BoardSpec, models: ModelFactory, firmware: &Firmware) -> Result<Self, String> {
+        let mut board = Box::new(Fabric::new(spec, models)?);
+        let part = *board.processors().first().ok_or("the board has no microcontroller")?;
+        Ok(Self { chip: Stm32f4::new(&mut board, part, Some(firmware))?, board })
+    }
+    fn run_for(&mut self, ns: Ns) -> Result<(), String> {
+        let until = self.chip.now() + ns;
+        self.chip.run_until(&mut self.board, until)
+    }
+    fn board(&mut self) -> &mut Fabric {
+        &mut self.board
+    }
+}
+
+impl std::ops::Deref for Machine {
+    type Target = Stm32f4;
+    fn deref(&self) -> &Stm32f4 {
+        &self.chip
+    }
+}
+impl std::ops::DerefMut for Machine {
+    fn deref_mut(&mut self) -> &mut Stm32f4 {
+        &mut self.chip
+    }
+}
 
 fn part(reference: &str, model: &str, params: &Value, pins: &[(&str, &str)]) -> PartSpec {
     let pins = pins
@@ -70,7 +103,7 @@ fn board() -> BoardSpec {
     let mut nets: Vec<String> = parts.iter().flat_map(|p| p.pins.iter().filter_map(|p| p.net.clone())).collect();
     nets.sort();
     nets.dedup();
-    BoardSpec { name: "boot".into(), mcu: Some("U4".into()), nets, parts, faults: Vec::new() }
+    BoardSpec { name: "boot".into(), processors: vec!["U4".into()], nets, parts, faults: Vec::new() }
 }
 
 fn models(spec: &PartSpec) -> Option<Box<dyn Part>> {
@@ -209,12 +242,12 @@ impl Wiretap {
 
 /// Type one command into Betaflight's CLI over USB and print the answer.
 fn ask(machine: &mut Machine, command: &str) -> Result<(), String> {
-    machine.usb().host_take();
-    machine.usb().host_send(format!("{command}\n").as_bytes());
+    machine.otg().host_take();
+    machine.otg().host_send(format!("{command}\n").as_bytes());
     let mut answer = Vec::new();
     for _ in 0..60 {
         machine.run_for(10_000_000)?;
-        answer.extend(machine.usb().host_take());
+        answer.extend(machine.otg().host_take());
     }
     println!("--- {command}\n{}", String::from_utf8_lossy(&answer).replace('\r', ""));
     Ok(())
@@ -230,7 +263,7 @@ fn interview(machine: &mut Machine, commands: &str, wiretap: &mut Wiretap) -> Re
         if machine.resets() != resets {
             for _ in 0..60 {
                 machine.run_for(100_000_000)?;
-                if machine.usb().configured() {
+                if machine.otg().configured() {
                     break;
                 }
             }
@@ -248,7 +281,8 @@ fn main() -> Result<(), String> {
     let faults: Vec<String> = arguments.iter().filter_map(|a| a.strip_prefix("fault=")).map(str::to_owned).collect();
     let (spec, factory, image): (BoardSpec, ModelFactory, PathBuf) = if first.extension().is_some_and(|e| e == "toml") {
         let loaded = kicad::load_board(first, kicad::Source::Schematic, &faults).map_err(|e| format!("{e:#}"))?;
-        (loaded.spec, parts::model, loaded.firmware.ok_or("board.toml names no firmware")?)
+        let program = loaded.programs.into_iter().next().ok_or("board.toml names no firmware")?;
+        (loaded.spec, parts::model, program.file)
     } else {
         (board(), models, first.to_path_buf())
     };
@@ -309,11 +343,11 @@ fn main() -> Result<(), String> {
     let wall = began.elapsed().as_secs_f64();
     let samples: u32 = seen.values().sum();
     println!("simulated {total} ms in {:.0} ms of wall time: {:.2}x real time", wall * 1000.0, total as f64 / 1000.0 / wall);
-    if machine.usb().configured() {
+    if machine.otg().configured() {
         let questions = arguments.iter().find_map(|a| a.strip_prefix("ask="));
         interview(&mut machine, questions.unwrap_or("status;tasks;flash_info"), &mut wiretap)?;
     } else {
-        println!("USB is not configured, so the CLI cannot be asked: {:?}", machine.usb().identity());
+        println!("USB is not configured, so the CLI cannot be asked: {:?}", machine.otg().identity());
     }
     let mut profile: Vec<_> = seen.into_iter().collect();
     profile.sort_by_key(|(_, count)| std::cmp::Reverse(*count));

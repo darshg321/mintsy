@@ -172,7 +172,7 @@ mod tests {
         soc.write_word(&mut mem, RTC + 0x18, 1 << 31).unwrap();
         assert!(soc.sleep.is_some());
         let pin = soc.gpio.pin(4).unwrap();
-        soc.fabric.mcu_drive(pin, 3.3, 100.0);
+        soc.fabric.drive(pin, 3.3, 100.0);
         soc.pump(&mut mem);
         assert!(soc.sleep.is_none());
         assert_eq!(soc.read_word(&mut mem, RTC + 0xE4), Ok(1 << 4));
