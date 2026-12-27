@@ -2,9 +2,10 @@
 use crate::bench;
 use crate::memory::Memory;
 use crate::soc::Soc;
-use board::{Ctx, I2cTarget, Ns, Part, PartSpec, PinId, PinSpec, SerialByte, SpiTarget};
+use board::{Ctx, I2cTarget, Ns, Part, PartSpec, PinId, PinSpec, SerialByte, SpiTarget, Wave};
 use serde_json::{Value, json};
 use std::fmt::Write as _;
+use std::rc::Rc;
 
 pub(crate) const RAM: u32 = 0x3FC9_0000;
 
@@ -44,6 +45,7 @@ pub(crate) fn models(spec: &PartSpec) -> Option<Box<dyn Part>> {
         "Eeprom" => Box::new(Eeprom::new(spec.param_f64("address", 80.0) as u8)),
         "Terminal" => Box::new(Terminal::default()),
         "UsbHost" => Box::new(Host),
+        "Pixel" => Box::new(Pixel::default()),
         "Memory" => Box::new(SpiMemory::default()),
         _ => return None,
     })
@@ -293,5 +295,21 @@ impl SpiTarget for SpiMemory {
         let _ = write!(self.log, "{gap}{:02x}", answer.unwrap_or(mosi));
         self.got.push(mosi);
         answer.unwrap_or(0xFF)
+    }
+}
+
+/// An LED with a WS2812 in it: a bit is one when its pulse is longer than 0.6 us.
+#[derive(Default)]
+struct Pixel {
+    bytes: Vec<u8>,
+}
+impl Part for Pixel {
+    fn on_wave(&mut self, _ctx: &mut Ctx, _pin: PinId, wave: &Rc<Wave>) {
+        let rises = wave.edges.windows(2).filter(|pair| pair[0].1);
+        let bits: Vec<bool> = rises.map(|pair| pair[1].0 - pair[0].0 > 600).collect();
+        self.bytes.extend(bits.chunks(8).map(|bits| bits.iter().fold(0, |byte, bit| byte << 1 | u8::from(*bit))));
+    }
+    fn describe(&self) -> Value {
+        json!({ "bytes": self.bytes })
     }
 }

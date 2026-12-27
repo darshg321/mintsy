@@ -13,13 +13,31 @@
 #![allow(clippy::inline_always)] // the hot loop depends on it
 #![allow(clippy::doc_markdown)] // names from the architecture manual
 #![allow(clippy::verbose_bit_mask)] // instruction fields read better as masks
-#![deny(clippy::precedence_bits)] // `x >> 9 & 1 << 2` is not what it looks like
+#![allow(clippy::match_same_arms)] // lists of instructions
+#![allow(clippy::precedence)] // shifts bind tighter than masks, which rustfmt's spacing does not hide
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
+mod access;
 mod cpu;
-#[allow(dead_code)] // until the core can run
+mod debug;
+mod decode;
+mod disasm;
+mod exec;
+mod fpu;
+#[cfg(test)]
+mod golden;
+mod mac16;
 mod memory;
+mod op;
+mod pie;
+mod pie_table;
+#[cfg(test)]
+mod replay;
+mod runs;
 pub mod sr;
+mod system;
+mod timing;
+mod vector;
 
 pub use cpu::{Cpu, Exception, Stop};
 pub use memory::{Access, BlockId, MapError, Memory, PAGE};
@@ -47,19 +65,6 @@ impl Width {
 /// Nothing answers at this address: the core raises a load/store error exception.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BusError;
-
-/// Cache instructions. The core has no cache of its own; the ESP32-S3 has one outside, which these do not reach.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CacheOp {
-    /// DPFR, DPFW, DPFRO, DPFWO, DPFL, IPF, IPFL
-    Prefetch,
-    /// DHWB, DIWB
-    WriteBack,
-    /// DHWBI, DIWBI
-    WriteBackInvalidate,
-    /// DHI, DHU, DII, DIU, IHI, IHU, III, IIU
-    Invalidate,
-}
 
 /// Everything outside the core that is not plain memory: peripherals, the outside world, and stores to memory that
 /// is not writable.
@@ -100,9 +105,6 @@ pub trait Bus {
     fn stop(&self, _core: usize) -> bool {
         false
     }
-
-    /// A cache instruction. Only for statistics; it needs no action.
-    fn cache(&mut self, _mem: &mut Memory, _core: usize, _op: CacheOp, _address: u32) {}
 
     /// The eight "dedicated GPIO" inputs (EE.GET_GPIO_IN).
     fn gpio_in(&mut self, _core: usize, _now: Cycles) -> u8 {

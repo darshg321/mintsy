@@ -133,7 +133,8 @@ share a name.
 | `W25Q128` | `VCC` `GND` `CS` `CLK` `DI` `DO` `WP` `HOLD` | |
 | `AT7456E` | `DVDD` `AVDD` `PVDD` `DGND` `AGND` `PGND` `CS` `SCLK` `SDIN` `SDOUT` `RESET` `VIN` `VOUT` `SAG` `LOS` `VSYNC` `HSYNC` `SYNC_IN` `CLKIN` `XFB` `CLKOUT` `EP` `NC` | |
 | `MAX3421E` | `VCC` `VL` `GND` `SS` `SCLK` `MOSI` `MISO` `INT` `RES` `DP` `DM` `VBCOMP` `XI` `XO` `GPIN0`.. `GPOUT0`.. `GPX` | |
-| `UsbSerial` | `VCCIO` `VCORE` `VPHY` `VPLL` `VREGIN` `VREGOUT` `GND` `DP` `DM` `OSCI` `OSCO` `REF` `RESET` `PWREN` `TXD_A` `RXD_A` `RTS_A` `DTR_A` .. `_B` | `rails`, `regulator_input`, `regulator_volts`, `crystal_hz`, `reference_ohms` |
+| `UsbSerial` (UART bridges, CP2102, CH340..) | `VCC` `VCCIO` `VREGIN` `VREGOUT` `V3` `VBUS` `GND` `DP` `DM` `OSCI` `OSCO` `RESET` `TXD_A` `RXD_A` `RTS_A` `CTS_A` `DTR_A` .. `_B` | `rails`, `usb_id`, `product`, `regulator_input`, `regulator_volts`, `crystal_hz`, `pin_volts_max` |
+| `Ftdi` (real USB side: UART, bit-bang, MPSSE) | supplies as `UsbSerial` and `VCORE` `VPHY` `VPLL` `REF` `PWREN` `SUSPEND`; channels by bus: `ADBUS0`..`7` `ACBUS0`..`7` `BDBUS0` .. `DDBUS7`, or `DBUS0`..`7` `CBUS0`..`4` | as `UsbSerial` and `buses`, `release`, `packet`, `fifo_bytes`, `mpsse_channels`, `control_bus`, `drive_zero` |
 | `Ldo` | `IN` `OUT` `EN` `GND` `PG` `NC` | `volts`, `dropout`, `vin_min`, `vin_max` |
 | `Buck` | `VIN` `VOUT` `SW` `FB` `EN` `GND` `DNC` | `vref`, `vin_min`, `vin_max`, `ratio_min` (Vin/Vout) |
 | `Resistor` / `Capacitor` | `1` `2` | `ohms` / `farads`, `volts_max` |
@@ -356,6 +357,9 @@ processor. It lasts until the pin is driven, released or gets another clock. Lis
 phase exactly, without drift. A pin that needs every edge calls `ctx.want_edges(pin, true)` or `fabric.want_edges` and gets
 level changes while the clock runs; everybody else pays nothing. `level` of a clocked wire is its resting level unless
 somebody wants edges; `sample(pin, time)` is always right.
+
+**A part as SPI master** (an FTDI chip) sends whole bytes too: `ctx.send_spi(wires, value, hz, mode)` when the last clock of
+the byte is due; the answer comes back in `on_spi`.
 
 **Sound** (`send_sound`, `on_sound`) follows wires, series resistors and coupling capacitors like video. **Displays** offer
 `Part::screen`. **Voltages** that matter as such (a VGA DAC) are watched with `ctx.watch_volts`.
