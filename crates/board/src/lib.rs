@@ -5,6 +5,7 @@
 //! faults show up as the behaviour they would cause.
 mod bus;
 mod checks;
+mod clock;
 mod fabric;
 mod media;
 mod part;
@@ -16,6 +17,7 @@ mod state;
 mod trace;
 
 pub use bus::I2cResult;
+pub use clock::Clock;
 pub use fabric::{Fabric, McuEvent, ModelFactory};
 pub use media::{I2sFrame, I2sPins, Screen, Sound};
 pub use part::{Branch, Ctx, I2cTarget, I2sTarget, Lanes, Part, PdmTarget, SpiTarget};
