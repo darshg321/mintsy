@@ -1,5 +1,7 @@
 //! The model table of DESIGN.md: which models there are, their pin roles and the figures they need from an entry.
 
+mod power;
+
 #[derive(Debug, Clone, Copy)]
 pub struct Model {
     pub name: &'static str,
@@ -306,7 +308,7 @@ pub const MODELS: &[Model] = &[
 ];
 
 pub fn all() -> impl Iterator<Item = &'static Model> {
-    MODELS.iter().chain(crate::bus_chips::MODELS)
+    MODELS.iter().chain(crate::bus_chips::MODELS).chain(power::MODELS)
 }
 
 pub fn find(name: &str) -> Option<&'static Model> {

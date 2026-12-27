@@ -1,0 +1,32 @@
+//! ESP32-S3: two Xtensa LX7 cores, the boot ROM, the flash cache, the peripherals and the pins, as a `board::Processor`.
+//!
+//! Register behaviour follows the ESP32-S3 Technical Reference Manual ("TRM", version 1.7) and the register headers of
+//! ESP-IDF (Apache-2.0, `components/soc/esp32s3`), electrical figures the ESP32-S3 datasheet.
+//!
+//! Time inside the chip is counted in ticks of 480 MHz, the PLL: every bus and timer clock is a whole number of them. See
+//! `clock.rs`. How a peripheral is put into the crate, and who looks after which file, is at the top of `soc.rs`.
+// While the crate grows: the CPU, and with it most callers, is still to come, and some files have empty bodies.
+#![allow(dead_code, clippy::unused_self)]
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
+mod adc;
+mod clock;
+mod events;
+mod gdma;
+mod gpio;
+mod i2c;
+mod i2s;
+mod interrupt;
+mod ledc;
+mod mcpwm;
+mod memory;
+mod pcnt;
+mod rmt;
+mod soc;
+mod spi;
+mod system;
+mod uart;
+mod usb_serial_jtag;
+
+#[cfg(test)]
+mod bench;

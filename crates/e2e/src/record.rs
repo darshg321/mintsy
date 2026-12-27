@@ -44,7 +44,7 @@ impl Traffic {
                 TraceEvent::Spi { part, .. } => add(|t| &mut t.spi_bytes, board.part_name(*part)),
                 TraceEvent::I2c { part, .. } => add(|t| &mut t.i2c_bytes, part.map_or("nobody", |p| board.part_name(p))),
                 TraceEvent::Serial { net, .. } => add(|t| &mut t.serial_bytes, board.net_name(*net)),
-                TraceEvent::Wave { net, .. } => add(|t| &mut t.waves, board.net_name(*net)),
+                TraceEvent::Wave { net, .. } | TraceEvent::Clock { net, .. } => add(|t| &mut t.waves, board.net_name(*net)),
             }
             format!("{event:?}").hash(hasher);
         }

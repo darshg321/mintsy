@@ -3,7 +3,7 @@
 //! The board moves SPI, I2C and UART traffic as whole bytes. The bits are drawn here, so that `PulseView` can
 //! decode the VCD file like a real capture. When each byte is over is real. How fast its bits went is not
 //! recorded, so SPI bytes share the time the chip was selected, up to 10 MHz.
-use board::{BoardSpec, I2cKind, Level, Ns, SerialByte, TraceEvent};
+use board::{BoardSpec, Clock, I2cKind, Level, Ns, SerialByte, TraceEvent};
 use std::collections::{BTreeMap, HashMap};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +59,9 @@ struct I2cByte {
 
 /// 8 bits at 10 MHz.
 const SPI_BYTE_NS: Ns = 800;
+/// Edges drawn of a clock that runs by itself. After that its wire is drawn as undefined: a minute of 30 MHz would be
+/// a file of 30 GB.
+const CLOCK_EDGES: u64 = 200_000;
 /// 9 bits at 400 kHz.
 const I2C_BYTE_NS: Ns = 22_500;
 
@@ -71,6 +74,8 @@ pub struct Decoder {
     levels: Vec<Level>,
     /// End of the last character drawn on each net.
     serial_end: HashMap<usize, Ns>,
+    /// Running clocks by net, the number of their next edge and that of the last one to draw.
+    clocks: BTreeMap<usize, (Clock, u64, u64)>,
     pub waves: Waves,
 }
 
@@ -83,6 +88,7 @@ impl Decoder {
             i2c_buses: Vec::new(),
             levels,
             serial_end: HashMap::new(),
+            clocks: BTreeMap::new(),
             waves: Waves::default(),
         };
         for (index, part) in spec.parts.iter().enumerate().filter(|(_, p)| spec.mcu.as_ref() != Some(&p.reference)) {
@@ -159,11 +165,35 @@ impl Decoder {
                 self.waves.edges.extend(edges);
                 self.waves.edges.push(Edge { ns: wave.start + wave.length, net, level: logic(wave.idle_high) });
             }
+            TraceEvent::Clock { ns, net, clock } => {
+                let net = net.0 as usize;
+                self.draw_running(ns.saturating_sub(1));
+                self.clocks.remove(&net);
+                if let Some(clock) = clock {
+                    let text = format!("{:.3} MHz", clock.hz() / 1e6);
+                    self.waves.notes.push(Note { net, start: clock.start, end: clock.edge(16), text });
+                    self.waves.edges.push(Edge { ns: *ns, net, level: logic(clock.level_at(*ns)) });
+                    let next = clock.edges_until(*ns);
+                    self.clocks.insert(net, (*clock, next, next + CLOCK_EDGES));
+                }
+            }
+        }
+    }
+
+    fn draw_running(&mut self, until: Ns) {
+        for (net, (clock, next, last)) in &mut self.clocks {
+            while next < last && clock.edge(*next) <= until {
+                let ns = clock.edge(*next);
+                *next += 1;
+                let level = if next == last { Level::Floating } else { logic(clock.level_at(ns)) };
+                self.waves.edges.push(Edge { ns, net: *net, level });
+            }
         }
     }
 
     /// Draws what is complete when the recording has reached `now`.
     pub fn flush(&mut self, now: Ns) {
+        self.draw_running(now);
         for chip in self.spi.values_mut().filter(|c| c.block_ns < now) {
             chip.draw(&self.levels, &mut self.waves);
         }
@@ -413,5 +443,24 @@ mod tests {
         let wave = Rc::new(Wave { start: 100, length: 50, idle_high: false, edges: vec![(0, true), (20, false)] });
         decoder.feed(&TraceEvent::Wave { ns: 100, net: NetId(5), wave });
         assert_eq!(decoder.waves.edges.iter().map(|e| e.ns).collect::<Vec<_>>(), [100, 120, 150]);
+    }
+
+    #[test]
+    fn a_running_clock_is_drawn_until_it_ends_or_gets_too_long() {
+        let clock = Clock { start: 1000, rising: true, hertz: 1_000_000, divider: 1 };
+        let mut decoder = Decoder::new(&spec(), vec![Level::Low; 7]);
+        decoder.feed(&TraceEvent::Clock { ns: 1000, net: NetId(0), clock: Some(clock) });
+        decoder.flush(3200);
+        decoder.feed(&TraceEvent::Clock { ns: 4100, net: NetId(0), clock: None });
+        decoder.flush(9000);
+        let edges: Vec<_> = decoder.waves.edges.iter().map(|e| (e.ns, e.level == Level::High)).collect();
+        let half = |n: u64| (1000 + n * 500, n % 2 == 0);
+        assert_eq!(edges, (0..7).map(half).collect::<Vec<_>>());
+        assert_eq!(decoder.waves.notes[0].text, "1.000 MHz");
+        decoder.waves = Waves::default();
+        decoder.feed(&TraceEvent::Clock { ns: 10_000, net: NetId(0), clock: Some(Clock { start: 10_000, ..clock }) });
+        decoder.flush(1_000_000_000);
+        assert_eq!(decoder.waves.edges.len() as u64, CLOCK_EDGES + 1);
+        assert_eq!(decoder.waves.edges.last().map(|e| e.level), Some(Level::Floating));
     }
 }

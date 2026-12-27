@@ -119,6 +119,7 @@ fabric.set_trace(on: bool); fabric.take_trace() -> Vec<TraceEvent>
 enum TraceEvent {                          // names are ids; resolve with fabric.net_name / part_name
     Level { ns, net: NetId, level }, Spi { ns, part: PartId, mosi: u8, miso: u8 },
     I2c { ns, part: Option<PartId>, kind, byte }, Serial { ns, net: NetId, byte: SerialByte }, Wave { ns, net: NetId, wave: Rc<Wave> },
+    Clock { ns, net: NetId, clock: Option<Clock> },
 }
 ```
 
@@ -172,6 +173,34 @@ Plug-ins (`external: true`), wired by the harness file:
 | `VtxTramp` | `VCC` `GND` `VIDEO` `DATA` | |
 
 Farad, ohm and hertz params are plain numbers in base units.
+
+Supplies, sound, cards and USB devices. *Plug* marks a plug-in module, `[key]` a setting that can be changed while running:
+
+| Model | Pins | Params |
+|---|---|---|
+| `Boost` | `VIN` `SW` `VOUT` `FB` `EN` `GND` `NC`; without `VOUT` the diode at `SW` leads to the output | `vref` or `volts`, `vin_min`, `vin_stop`, `vin_max`, `out_max`, `switch_amps`, `short_amps`, `pass_through`, `pass_ohms`, `efficiency` |
+| `PowerPathCharger` | `IN` `OUT` `BAT` `GND` `TS` `CE` `EN1` `EN2` `ILIM` `ISET` `ITERM` `TMR` `TD` `SYSOFF` `PGOOD` `CHG` | figures of the BQ2407x entry |
+| `LiPo` (plug) | `POS` `NEG` `NTC` | `[level]` in percent, `[capacity_mah]`, `[speed]` (hours of battery life per hour), `[temperature_c]`, `[connected]`, `ohms`, `amps_max`, `protected` |
+
+Sensors, displays, expanders and memories on I2C and SPI (`crates/parts/src/bus_chips`, `crates/library/src/bus_chips.rs`).
+`SCL` and `SDA` are also the clock and data input of SPI on chips that have both. Their figures are those of the entries:
+
+| Model | Pins |
+|---|---|
+| `SHT4x` | `VDD` `GND` `SCL` `SDA` `EP` |
+| `SGP4x` | `VDD` `VDDH` `GND` `SCL` `SDA` `NC` |
+| `QMC6309` | `VDD` `GND` `SCL` `SDA` |
+| `TCS34xx` | `VDD` `GND` `SCL` `SDA` `INT` `NC` |
+| `ST25DVxxKC` | `VDD` `GND` `SCL` `SDA` `GPO` `V_EH` `AC0` `AC1` `EP` |
+
+A chip there is a `Device` in `shell.rs`: it says what its registers or commands do, and the shell handles supplies, levels,
+start-up time, address pins and both buses.
+
+**Settings of sensors** have the same names on every chip: `temperature_c`, `humidity_rh`, `pressure_pa`, `altitude_m`,
+`light_lux` with `light_color` (`[red, green, blue]` shares) and `ir_uw_cm2`, `field_ut` (`[x, y, z]`) or `heading` (degrees),
+`accel_g`, `gyro_dps`, `voc_ppb`, `nox_ppb`, and `noise` (`true` or a factor on the datasheet's figure; off by default). An NFC tag
+has `phone` (`true` while one lies on the antenna), `phone_writes` (a web address), `phone_sends` (bytes for the mailbox) and
+`phone_receives`; its `describe` shows the records under `ndef`, and under `phone` what that phone sees.
 
 ## Parts library
 
@@ -303,6 +332,14 @@ and bit-banging firmware move single pins. The fabric translates both ways, so t
 - A byte transfer, a character or a burst turns into edges at the right times on wires where something listens that only
   understands edges: a processor's plain input pin, an FPGA, a logic chip (`Part::on_level` of a part that is no target of
   that bus). Boards without such listeners pay nothing.
+
+**Free-running clocks** (an oscillator module, a clock output, an FTDI chip that clocks forever) are one announcement, not
+60 million edges per second: `ctx.send_clock(pin, Clock { start, rising, hertz, divider })`, or `fabric.mcu_send_clock` for a
+processor. It lasts until the pin is driven, released or gets another clock. Listeners hear `on_clock` / `McuEvent::Clock`
+(`None` when it ends), which is all a PLL needs: `Clock::edge(n)`, `edges_until(t)`, `level_at(t)` and `next_edge(t)` give the
+phase exactly, without drift. A pin that needs every edge calls `ctx.want_edges(pin, true)` or `fabric.mcu_want_edges` and gets
+level changes while the clock runs; everybody else pays nothing. `level` of a clocked wire is its resting level unless
+somebody wants edges; `sample(pin, time)` is always right.
 
 **Sound** (`send_sound`, `on_sound`) follows wires, series resistors and coupling capacitors like video. **Displays** offer
 `Part::screen`. **Voltages** that matter as such (a VGA DAC) are watched with `ctx.watch_volts`.
