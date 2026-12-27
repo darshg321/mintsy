@@ -169,6 +169,10 @@ impl Esp32s3 {
     pub fn memory(&self) -> &Memory {
         &self.mem
     }
+    /// Contents of the flash inside the module. For a chip on the board: what the cache has read of it.
+    pub fn flash(&self) -> &[u8] {
+        self.mem.block(self.soc.blocks.flash)
+    }
     pub fn set_breakpoint(&mut self, address: u32, on: bool) {
         for cpu in &mut self.cpus {
             cpu.set_breakpoint(address, on);

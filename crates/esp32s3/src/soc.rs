@@ -65,6 +65,16 @@ use crate::unit::{BLOCKS, MAP, PERIPHERALS};
 use crate::usb_serial_jtag::UsbSerialJtag;
 use board::{Fabric, Ns, PartId, PinEvent, Severity};
 
+/// Power controls of the radio blocks, which every firmware sets before it may sleep (`soc/fe_reg.h`, `bb_reg.h`, `nrx_reg.h`).
+const FE2_POWER: u32 = 0x6000_50F0;
+const FE_POWER: u32 = 0x6000_6090;
+const NRX_POWER: u32 = 0x6001_CCD4;
+const BB_POWER: u32 = 0x6001_D054;
+
+/// So many lost accesses to a block that is switched off are a mistake worth telling. Drivers of ESP-IDF themselves write to a
+/// register or two too early or too late.
+const IGNORED: u8 = 20;
+
 pub(crate) struct Soc {
     /// The board while the chip runs, an empty one otherwise (see `Processor::run_until`).
     pub fabric: Box<Fabric>,
@@ -121,8 +131,10 @@ pub(crate) struct Soc {
     pub usb: UsbSerialJtag,
     /// Registers of blocks without a model, so that they read back what was written.
     scratch: Vec<(u32, Box<[u32; 1024]>)>,
-    /// Blocks already reported as unmodelled or used without their clock.
+    /// Blocks already reported as unmodelled.
     reported: [u32; BLOCKS.div_ceil(32)],
+    /// Accesses to blocks without clock or in reset.
+    ignored: [u8; BLOCKS],
     /// Board event time the `BOARD` slot was computed from.
     board_event: Option<Ns>,
     heard: Vec<PinEvent>,
@@ -178,6 +190,7 @@ impl Soc {
             usb,
             scratch: Vec::new(),
             reported: [0; BLOCKS.div_ceil(32)],
+            ignored: [0; BLOCKS],
             board_event: None,
             heard: Vec::new(),
         }
@@ -306,13 +319,15 @@ impl Soc {
 
     /// False if the firmware forgot to switch the peripheral on or left it in reset; its registers are dead then.
     #[inline]
-    fn alive(&mut self, unit: Unit) -> bool {
+    fn alive(&mut self, unit: Unit, address: u32) -> bool {
         let Some((register, bit)) = unit.clock_bit() else { return true };
         if self.system.clk_en[register] >> bit & 1 == 0 {
             self.report_unit(unit, "mcu-clock-off", " is used while its clock is off, so nothing happens");
             return false;
         }
-        if self.system.rst_en[register] >> bit & 1 != 0 {
+        // UART_CLK_CONF holds the reset of the core of the UART, which the ROM and ESP-IDF set during the outer one
+        let own_reset = matches!(unit, Unit::Uart(_)) && address & 0xFFF == 0x78;
+        if self.system.rst_en[register] >> bit & 1 != 0 && !own_reset {
             self.report_unit(unit, "mcu-reset-held", " is used while its reset bit is still set, so nothing happens");
             return false;
         }
@@ -330,7 +345,8 @@ impl Soc {
     #[cold]
     fn report_unit(&mut self, unit: Unit, code: &'static str, what: &str) {
         let Some(block) = MAP.iter().position(|u| *u == unit) else { return };
-        if self.first_report(block) {
+        self.ignored[block] = self.ignored[block].saturating_add(1);
+        if self.ignored[block] == IGNORED {
             let name = unit.name();
             self.fabric.report(Severity::Warning, code, &[&self.name, &name], || format!("{name}{what}"));
         }
@@ -385,7 +401,7 @@ impl Soc {
         match address {
             0x6000_E000..=0x6000_E01C => self.regi2c.read(),
             0x6000_E040 => self.scratch_read(address) | 1 << 24, // BBPLL_CAL_DONE
-            0x6000_E044..=0x6000_E0FC => self.scratch_read(address),
+            0x6000_E044..=0x6000_E0FC | FE2_POWER | FE_POWER | NRX_POWER | BB_POWER => self.scratch_read(address),
             0x6003_507C => self.random.next(),
             _ => {
                 self.report_radio();
@@ -396,7 +412,7 @@ impl Soc {
     fn radio_write(&mut self, address: u32, value: u32) {
         match address {
             0x6000_E000..=0x6000_E01C => self.regi2c.write(value),
-            0x6000_E040..=0x6000_E0FC => self.scratch_write(address, value),
+            0x6000_E040..=0x6000_E0FC | FE2_POWER | FE_POWER | NRX_POWER | BB_POWER => self.scratch_write(address, value),
             _ => {
                 self.report_radio();
                 self.scratch_write(address, value);
@@ -430,7 +446,7 @@ impl Soc {
     /// One 32-bit register, at an aligned address.
     pub fn read_word(&mut self, mem: &mut Memory, address: u32) -> Result<u32, BusError> {
         let unit = Unit::at(address);
-        if !self.alive(unit) {
+        if !self.alive(unit, address) {
             return Ok(0);
         }
         let (offset, short) = (address & 0xFFC, address & 0x3FC);
@@ -475,7 +491,7 @@ impl Soc {
 
     pub fn write_word(&mut self, mem: &mut Memory, address: u32, value: u32) -> Result<(), BusError> {
         let unit = Unit::at(address);
-        if !self.alive(unit) {
+        if !self.alive(unit, address) {
             return Ok(());
         }
         let (offset, short) = (address & 0xFFC, address & 0x3FC);
@@ -525,10 +541,15 @@ impl Soc {
 mod tests {
     use crate::bench;
 
+    use super::IGNORED;
+
     #[test]
     fn a_peripheral_without_its_clock_is_dead_and_reported() {
         let (mut soc, mut mem) = bench::bare();
-        soc.write_word(&mut mem, 0x6001_3000, 0x55).unwrap(); // I2C0: gated after reset
+        for _ in 0..IGNORED {
+            assert!(soc.fabric.findings().is_empty());
+            soc.write_word(&mut mem, 0x6001_3000, 0x55).unwrap(); // I2C0: gated after reset
+        }
         assert_eq!(soc.read_word(&mut mem, 0x6001_3000), Ok(0));
         assert_eq!(soc.fabric.findings()[0].code, "mcu-clock-off");
     }

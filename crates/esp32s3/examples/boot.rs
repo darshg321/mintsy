@@ -1,5 +1,6 @@
 //! Runs a flash image on a module with nothing around it but its supply, and prints what it writes on UART0:
 //! `cargo run -p esp32s3 --profile fast --example boot -- sketch.ino.merged.bin [milliseconds] [flash MB] [PSRAM MB] [lines]`
+//! `FLASH_OUT=file` saves the flash afterwards.
 use board::{BoardSpec, Ctx, Fabric, Part, PartSpec, PinSpec, Processor};
 use esp32s3::{Esp32s3, Firmware};
 use std::io::Write as _;
@@ -58,13 +59,16 @@ fn main() -> Result<(), String> {
     let (start, end) = (Instant::now(), (number(1, 1000.0) * 1e6) as u64);
     let mut out = std::io::stdout();
     while chip.now() < end {
-        let until = chip.now() + 5_000_000;
+        let until = chip.now() + std::env::var("STEP").ok().and_then(|s| s.parse().ok()).unwrap_or(5_000_000);
         let result = chip.run_until(&mut board, until);
         out.write_all(&chip.take_console()).map_err(|error| error.to_string())?;
         if let Err(reason) = result {
             println!("\n--- stopped: {reason}");
             break;
         }
+    }
+    if let Ok(path) = std::env::var("FLASH_OUT") {
+        std::fs::write(path, chip.flash()).map_err(|error| error.to_string())?;
     }
     let (host, chip_time) = (start.elapsed().as_secs_f64(), chip.now() as f64 / 1e9);
     let mut status = chip.status();

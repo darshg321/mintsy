@@ -299,7 +299,7 @@ impl Soc {
         if misc & 1 == 0 {
             let quad = bit(user, 28) && data_lanes == 4 || bit(user, 27) && write_lanes == 4;
             let command = Command { code, address, sent: &sent[..count], lanes: command_lanes, quad, address_bytes, dummy_bytes };
-            self.flash_chip(mem, n, command, &mut bytes[..wanted]);
+            self.flash_chip(mem, n, command.with_whole_address(), &mut bytes[..wanted]);
         }
         if misc & 2 == 0
             && let Some(psram) = &mut self.memories.psram
