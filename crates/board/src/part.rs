@@ -91,7 +91,7 @@ pub trait Part {
 /// The byte-level side of an SPI slave. The fabric calls `exchange` only while the chip is powered, its CS is
 /// low and its clock pin is really on the master's clock net.
 pub trait SpiTarget {
-    /// CS, SCK, data in (MOSI), data out (MISO).
+    /// CS, SCK, data in (MOSI), data out (MISO). A chip that never answers names its data input twice.
     fn pins(&self) -> [PinId; 4];
     fn max_hz(&self) -> u32;
     fn supports_mode(&self, mode: u8) -> bool;

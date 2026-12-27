@@ -1,14 +1,15 @@
 //! A chip from the library on a bench.
 use crate::chips_support::{Bench, MS, US, part, resistor};
 use board::{I2cResult, PartSpec, PinSpec};
-use library::{Library, pattern};
+use library::{Condition, Library, pattern};
 use serde_json::{Value, json};
 
 /// The part with this number as the library describes it. Net "" means the pad is not connected.
 pub fn chip(reference: &str, number: &str, pins: &[(&str, &str)]) -> PartSpec {
     let library = Library::built_in().unwrap();
     let found = library.rules().iter().find_map(|rule| {
-        let mut patterns = rule.when.iter().flat_map(|when| &when.id);
+        let fits = |when: &&Condition| when.footprint.is_empty() && when.pins.is_none_or(|count| count == pins.len());
+        let mut patterns = rule.when.iter().filter(fits).flat_map(|when| &when.id);
         patterns.find_map(|p| pattern::matches(p, number)).map(|captures| (rule, captures))
     });
     let (rule, captures) = found.unwrap_or_else(|| panic!("the library does not know {number}"));

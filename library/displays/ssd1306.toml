@@ -1,0 +1,45 @@
+name = "SSD1306"
+description = "OLED controller with a 128 x 64 or 128 x 32 panel, I2C or SPI"
+manufacturer = "Solomon Systech"
+parts = ["SSD1306", "SSD1306Z", "UG-2864HSWEG01", "UG-2832HSWEG02"]
+status = "tested"
+leaves_out = "parallel and 3-wire interfaces, oscillator setting, pre-charge and VCOMH, power sequence, tearing, burn-in, supply current"
+model = "SSD1306"
+
+[[datasheet]]
+title = "SSD1306 with application note on the charge pump"
+revision = "1.1, note 0.4"
+url = "https://cdn-shop.adafruit.com/datasheets/SSD1306.pdf"
+sha256 = "d55f875357de96d8c0e92153a389acc57e8bab4db7a0687f2e0bd3362f0036f6"
+
+[functions]
+GND = ["VSS", "VLSS", "BGGND"]
+VPANEL = ["VCC"]
+SCL = ["D0", "SCK", "SCLK", "CLK"]
+SDA = ["D1", "SDIN", "SDI", "MOSI", "DIN"]
+CS = ["CS#", "NCS"]
+DC = ["D/C#", "D/C", "DC#", "SA0"]
+RES = ["RES#", "RST", "RESET", "NRES", "NRST"]
+RD = ["E", "RD#", "E/RD#", "E/RD"]
+WR = ["R/W#", "R/W", "WR#", "WR"]
+
+[rules]
+supply = { value = [1.65, 3.3], source = "table 12-1, VDD" }
+supply_max = { value = 4.0, source = "table 11-1" }
+signal_headroom = { value = 0.3, source = "table 11-1" }
+input_levels = { value = [0.2, 0.8], source = "table 12-1: VIL and VIH as shares of VDD" }
+i2c_addresses = { value = [60, 61], source = "section 8.1.5, by SA0 (D/C#)" }
+spi_max_hz = { value = 10000000, source = "table 13-4: clock cycle of 100 ns" }
+start_up_us = { value = 3, source = "section 8.9: 3 us after VDD and RES#" }
+height = { value = 64, source = "the panel; the controller drives up to 64 rows" }
+oscillator_hz = { value = 370000, source = "table 13-1, typical; the same for every setting of D5" }
+panel_volts = { value = [7.0, 15.0], source = "table 12-1, VCC" }
+pump_volts = { value = 7.5, source = "application note, section 2" }
+
+[[match]]
+when = [{ id = ["UG-2832*"] }]
+[match.rules]
+height = { value = 32, source = "name of the panel" }
+
+[[match]]
+when = [{ id = ["SSD1306*", "UG-2864HSWEG*"] }]

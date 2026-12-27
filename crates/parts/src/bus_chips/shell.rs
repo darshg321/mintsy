@@ -3,7 +3,7 @@
 //! A chip implements `Device` and says only what is special about it; `Shell` makes a `Part` of it. Most chips are a set
 //! of registers behind an address byte. They describe that with `FRAMING` and implement `peek`, `taken` and `poke`.
 //! Chips with commands instead leave `FRAMING` alone and get the bytes one by one.
-use board::{Ctx, I2cTarget, Level, Ns, Part, PartSpec, PinId, Screen, Severity, SpiTarget};
+use board::{Branch, Ctx, I2cTarget, Level, Ns, Part, PartSpec, PinId, Screen, Severity, SpiTarget};
 use library::{Figures, models};
 use serde_json::{Value, json};
 use std::ops::{Deref, DerefMut};
@@ -34,6 +34,8 @@ pub(crate) trait Device {
     const SPI_MODES: &'static [u8] = &[];
     /// Restarts after the general call 0x06 (I2C specification 3.1.14).
     const GENERAL_CALL: bool = false;
+    /// A low CS means SPI. Not for chips with straps for that.
+    const CS_SELECTS_SPI: bool = true;
     /// A low CS turns I2C off until the next power-up (Bosch).
     const CS_LOCKS_SPI: bool = false;
     /// Pins that are not logic and have limits of their own.
@@ -126,6 +128,10 @@ struct Sheet {
     start_up: Ns,
     spi_max_hz: u32,
     cs_pull_up: f64,
+    /// Resistors from SCL and SDA to the supply, on modules that have them.
+    bus_pull_ups: f64,
+    /// Output of a regulator between the supply and the logic, 0 without one.
+    regulated: f64,
     /// Level an open address pin reads as, for chips with a resistor inside.
     address_open: Option<bool>,
 }
@@ -144,7 +150,9 @@ pub(crate) struct Common {
     data: Option<PinId>,
     data_out: Option<PinId>,
     select: Option<PinId>,
-    address_pins: Vec<PinId>,
+    /// Lowest bit first. A chip in a package without such a pin has it at ground.
+    address_pins: Vec<Option<PinId>>,
+    bus_pulls: Vec<Branch>,
     ready: bool,
 }
 
@@ -209,6 +217,8 @@ impl Common {
             start_up: figures.micros("start_up_us"),
             spi_max_hz: figures.number("spi_max_hz") as u32,
             cs_pull_up: figures.number("cs_pull_up"),
+            bus_pull_ups: figures.number("pull_up_ohms"),
+            regulated: figures.number("regulated_volts"),
             address_open: figures.value("address_open").and_then(Value::as_bool),
         };
         Some(Self {
@@ -223,6 +233,7 @@ impl Common {
             data_out: None,
             select: None,
             address_pins: Vec::new(),
+            bus_pulls: Vec::new(),
             ready: false,
         })
     }
@@ -235,8 +246,8 @@ impl Common {
         self.data = either(ctx, ["SDA", "SDI"]);
         self.data_out = ctx.pin("SDO");
         self.select = ctx.pin("CS");
-        self.address_pins = address_pins.iter().filter_map(|name| ctx.pin(name)).collect();
-        if !complete || self.address_pins.len() != address_pins.len() {
+        self.address_pins = address_pins.iter().map(|name| ctx.pin(name)).collect();
+        if !complete {
             let name = &self.reference;
             ctx.report(Severity::Error, "part-pins-missing", &[name], || {
                 format!("{name}: supply or bus pins are not identified")
@@ -257,7 +268,18 @@ impl Common {
         {
             ctx.pull(select, supply, self.sheet.cs_pull_up);
         }
+        if let (Some((supply, _)), true) = (self.supplies.first().copied(), self.sheet.bus_pull_ups > 0.0) {
+            self.bus_pulls = [self.clock, self.data].into_iter().flatten().map(|pin| ctx.branch(supply, pin)).collect();
+            self.set_bus_pulls(ctx, 0.0);
+        }
         true
+    }
+
+    /// `drop`: what a regulator takes off the supply before the resistors.
+    fn set_bus_pulls(&self, ctx: &mut Ctx, drop: f64) {
+        for branch in &self.bus_pulls {
+            ctx.close_branch(*branch, self.sheet.bus_pull_ups, drop);
+        }
     }
 
     fn power_up(&mut self, ctx: &mut Ctx, analog: &[&str]) {
@@ -271,6 +293,11 @@ impl Common {
             }
         }
         self.io_volts = volts.get(self.io_supply).copied().unwrap_or(3.3);
+        if self.sheet.regulated > 0.0 {
+            let supply = self.io_volts;
+            self.io_volts = supply.min(self.sheet.regulated);
+            self.set_bus_pulls(ctx, supply - self.io_volts);
+        }
         let [low, high] = match self.sheet.input_volts {
             [0.0, 0.0] => self.sheet.input_levels.map(|share| share * self.io_volts),
             levels => levels,
@@ -290,12 +317,13 @@ impl Common {
     fn address(&self, ctx: &mut Ctx) -> Option<u8> {
         let mut number = 0;
         for (bit, pin) in self.address_pins.iter().enumerate() {
-            let high = match ctx.level(*pin) {
+            let Some(pin) = *pin else { continue };
+            let high = match ctx.level(pin) {
                 Level::Low => false,
                 Level::High => true,
                 Level::Floating => {
                     if self.sheet.address_open.is_none() {
-                        let (name, label) = (&self.reference, ctx.pin_label(*pin));
+                        let (name, label) = (&self.reference, ctx.pin_label(pin));
                         ctx.report(Severity::Error, "i2c-address-floating", &[name], || {
                             format!("{label} floats, so the I2C address of {name} is undefined; tie it to GND or the supply")
                         });
@@ -432,8 +460,8 @@ impl<D: Device> Part for Shell<D> {
     }
 
     fn spi(&mut self) -> Option<&mut dyn SpiTarget> {
-        let pins = self.common.select.and(self.common.data_out);
-        (self.wired && !D::SPI_MODES.is_empty() && pins.is_some()).then_some(self as &mut dyn SpiTarget)
+        let usable = self.wired && !D::SPI_MODES.is_empty() && self.common.select.is_some();
+        usable.then_some(self as &mut dyn SpiTarget)
     }
     fn i2c(&mut self) -> Option<&mut dyn I2cTarget> {
         (self.wired && !self.common.sheet.addresses.is_empty()).then_some(self as &mut dyn I2cTarget)
@@ -477,7 +505,7 @@ impl<D: Device> I2cTarget for Shell<D> {
             return false;
         }
         let deselected = self.common.select.is_none_or(|select| ctx.level(select) == Level::High);
-        if !D::SPI_MODES.is_empty() && (self.locked || !deselected) {
+        if !D::SPI_MODES.is_empty() && D::CS_SELECTS_SPI && (self.locked || !deselected) {
             let name = &self.common.reference;
             ctx.report(Severity::Error, "chip-in-spi-mode", &[name], || {
                 format!("{name} is addressed over I2C, but its CS pin is or was low and that selects SPI; tie CS to the supply")
@@ -539,7 +567,8 @@ impl<D: Device> I2cTarget for Shell<D> {
 
 impl<D: Device> SpiTarget for Shell<D> {
     fn pins(&self) -> [PinId; 4] {
-        [self.common.select, self.common.clock, self.common.data, self.common.data_out].map(|pin| pin.unwrap_or(NO_PIN))
+        let Common { select, clock, data, data_out, .. } = self.common;
+        [select, clock, data, data_out.or(data)].map(|pin| pin.unwrap_or(NO_PIN))
     }
     fn max_hz(&self) -> u32 {
         self.common.sheet.spi_max_hz

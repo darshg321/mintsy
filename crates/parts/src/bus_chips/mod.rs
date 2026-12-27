@@ -9,6 +9,7 @@ mod sensirion;
 mod sgp4x;
 mod shell;
 mod sht4x;
+mod ssd1306;
 mod st25dv;
 mod tcs34xx;
 
@@ -24,6 +25,7 @@ pub(crate) fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
         "TCS34xx" => tcs34xx::new(spec),
         "ST25DVxxKC" => st25dv::new(spec),
         "ICM456xx" => icm456xx::new(spec),
+        "SSD1306" => ssd1306::new(spec),
         _ => None,
     }
 }

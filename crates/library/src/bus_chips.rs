@@ -125,4 +125,25 @@ pub(crate) const MODELS: &[Model] = &[
         ],
         ..I2C
     },
+    Model {
+        name: "SSD1306",
+        roles: &[
+            "VDD", "GND", "SCL", "SDA", "CS", "DC", "RES", "BS0", "BS1", "BS2", "VPANEL", "VBAT", "VCOMH", "VBREF", "IREF",
+            "C1P", "C1N", "C2P", "C2N", "D2", "D3", "D4", "D5", "D6", "D7", "RD", "WR", "NC",
+        ],
+        needs: &[
+            "supply",
+            "supply_max",
+            "signal_headroom",
+            "input_levels",
+            "i2c_addresses",
+            "spi_max_hz",
+            "start_up_us",
+            "height",
+            "oscillator_hz",
+            "panel_volts",
+            "pump_volts",
+        ],
+        ..I2C
+    },
 ];
