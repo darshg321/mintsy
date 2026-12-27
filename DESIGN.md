@@ -170,6 +170,14 @@ Plug-ins (`external: true`), wired by the harness file:
 
 Farad, ohm and hertz params are plain numbers in base units.
 
+Supplies, sound, cards and USB devices. *Plug* marks a plug-in module, `[key]` a setting that can be changed while running:
+
+| Model | Pins | Params |
+|---|---|---|
+| `Boost` | `VIN` `SW` `VOUT` `FB` `EN` `GND` `NC`; without `VOUT` the diode at `SW` leads to the output | `vref` or `volts`, `vin_min`, `vin_stop`, `vin_max`, `out_max`, `switch_amps`, `short_amps`, `pass_through`, `pass_ohms`, `efficiency` |
+| `PowerPathCharger` | `IN` `OUT` `BAT` `GND` `TS` `CE` `EN1` `EN2` `ILIM` `ISET` `ITERM` `TMR` `TD` `SYSOFF` `PGOOD` `CHG` | figures of the BQ2407x entry |
+| `LiPo` (plug) | `POS` `NEG` `NTC` | `[level]` in percent, `[capacity_mah]`, `[speed]` (hours of battery life per hour), `[temperature_c]`, `[connected]`, `ohms`, `amps_max`, `protected` |
+
 ## Parts library
 
 Everything known about a part is one file, `library/<category>/<id>.toml`: how to recognise it, its pads, its
