@@ -6,12 +6,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let started = std::time::Instant::now();
         let image = Bitstream::parse(&std::fs::read(&path)?).map_err(|e| format!("{path}: {e}"))?;
         let die = image.die().map_err(|e| e.to_string())?;
-        let parsed = started.elapsed();
+        println!("{path}: {die}, {:?}, {:?}; parsed in {:?}", image.speed, image.comment, started.elapsed());
+        let started = std::time::Instant::now();
         let device = chipdb::device(die).ok_or("die not in the database")?;
-        let loaded = started.elapsed();
+        println!("  database in {:?}", started.elapsed());
+        let started = std::time::Instant::now();
         let netlist = Netlist::extract(&image, device);
-        println!("{path}: {die}, {:?}, {:?}", image.speed, image.comment);
-        println!("  parsed {parsed:?}, database {:?}, netlist {:?}", loaded - parsed, started.elapsed() - loaded);
+        println!("  netlist in {:?}", started.elapsed());
         let ffs = netlist.logic.iter().filter(|l| l.ff.is_some()).count();
         let carries = netlist.logic.iter().filter(|l| l.carry.is_some()).count();
         println!("  {} logic cells, {ffs} flip-flops, {carries} carries, {} RAMs", netlist.logic.len(), netlist.rams.len());

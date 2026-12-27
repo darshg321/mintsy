@@ -536,9 +536,9 @@ mod tests {
     #[test]
     fn rising_edges_are_found_for_both_polarities() {
         // 10 MHz: edges every 50 ns
-        for (rising, expected) in [(true, [1_234, 1_334, 1_334]), (false, [1_284, 1_284, 1_384])] {
+        for (rising, expected) in [(true, [1_234, 1_334, 1_334, 1_334]), (false, [1_284, 1_284, 1_284, 1_384])] {
             let beat = Beat { rising, ..beat(10_000_000, 1) };
-            assert_eq!([1_234, 1_284, 1_334].map(|t| beat.rising_from(t.min(1_285))), expected.map(|t| t.min(1_334)));
+            assert_eq!([1_234, 1_235, 1_284, 1_334].map(|time| beat.rising_from(time)), expected);
             assert_eq!(beat.edges_before(1_234), 0);
             assert_eq!(beat.edges_before(1_235), 1);
             assert_eq!(beat.edges_before(1_284), 1);
