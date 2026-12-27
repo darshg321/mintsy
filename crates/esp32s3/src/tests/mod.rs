@@ -1,5 +1,6 @@
 //! Peripherals of the pin half, one file each.
 mod i2c;
+mod ledc;
 mod spi;
 mod uart;
 mod usb;

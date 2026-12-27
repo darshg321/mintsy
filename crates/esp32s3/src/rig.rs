@@ -4,6 +4,7 @@ use crate::memory::Memory;
 use crate::soc::Soc;
 use board::{Ctx, I2cTarget, Ns, Part, PartSpec, PinId, PinSpec, SerialByte, SpiTarget};
 use serde_json::{Value, json};
+use std::fmt::Write as _;
 
 pub(crate) const RAM: u32 = 0x3FC9_0000;
 
@@ -289,7 +290,7 @@ impl SpiTarget for SpiMemory {
     fn exchange(&mut self, _ctx: &mut Ctx, mosi: u8) -> u8 {
         let answer = self.answer();
         let gap = if self.log.ends_with('[') { "" } else { " " };
-        self.log += &format!("{gap}{:02x}", answer.unwrap_or(mosi));
+        let _ = write!(self.log, "{gap}{:02x}", answer.unwrap_or(mosi));
         self.got.push(mosi);
         answer.unwrap_or(0xFF)
     }

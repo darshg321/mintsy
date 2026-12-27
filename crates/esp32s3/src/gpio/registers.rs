@@ -13,6 +13,7 @@ const MCU_SEL: u32 = 12;
 
 // GPIO_PINn_REG
 const PAD_DRIVER: u32 = 1 << 2;
+const INT_TYPE: u32 = 7 << 7;
 const INT_ENA: u32 = 1 << 13;
 const NMI_ENA: u32 = 1 << 14;
 
@@ -218,12 +219,17 @@ impl Soc {
                 if changed & PAD_DRIVER != 0 {
                     self.gpio_apply_some(mem, 1 << pad);
                 }
+                if changed & INT_TYPE != 0 {
+                    self.gpio_listeners_changed(mem);
+                    self.pump(mem);
+                }
             }
             0x154..0x554 => {
                 let number = index(0x154);
                 self.gpio.regs.inputs[number] = value as u8;
                 self.gpio.connect_input(number);
                 self.gpio.list_inputs();
+                self.gpio_listeners_changed(mem);
                 let level = self.gpio.input(number);
                 self.gpio_signal(mem, number, level);
                 self.pump(mem);
