@@ -1,10 +1,12 @@
 //! An ESP32-S3 on a board: supply, enable pin, boot mode, the turns of the two cores, resets and sleep. Owner: espsoc.
 use crate::clock::{Ticks, ticks_at};
 use crate::efuse::Identity;
+use crate::events::NEVER;
 use crate::firmware::Firmware;
 use crate::flash::Memories;
 use crate::memory::{self, Memory};
 use crate::nor::Nor;
+use crate::outside::Outside;
 use crate::psram::{Psram, PsramKind};
 use crate::reset::{ResetCause, ResetDepth};
 use crate::soc::Soc;
@@ -17,7 +19,7 @@ const HOUSEKEEPING: Ns = 500_000;
 /// Longest turn of a core while the other one is awake too: 2.5 us at 240 MHz. Code that waits for the other core burns up
 /// to one turn, and an interrupt between them is late by as much.
 const SHARED_TURN: Ticks = 1_200;
-/// While the other core sleeps. It may set itself an alarm (CCOMPARE) that nobody else knows of.
+/// While the other core sleeps. An alarm it has set itself (CCOMPARE) is late by up to this much.
 const LONE_TURN: Ticks = 24_000;
 
 /// So many restarts in this time are a loop.
@@ -37,6 +39,12 @@ const STABLE: Ns = 50_000;
 /// Resistor the datasheets recommend at the enable pin, with 1 uF. Only its delay is computed with it.
 const ENABLE_OHMS: f64 = 10e3;
 
+/// The cache of the chip copies flash on the board; that much of it can be shown.
+const OUTSIDE_FLASH: usize = 16 << 20;
+/// Resistance between `VDD3P3_RTC` and `VDD_SPI`, datasheet table 5-3.
+const VDD_SPI_OHMS: f64 = 14.0;
+const CRYSTAL_HZ: f64 = 40e6;
+
 /// Why the chip stands still.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Held {
@@ -50,11 +58,14 @@ enum Held {
     Starting(Ns),
     /// No firmware in the flash.
     Empty,
+    /// A bare chip without its 40 MHz crystal.
+    NoCrystal,
 }
 
 /// What distinguishes the modules: flash and PSRAM.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Variant {
+    /// 0: the flash is a chip on the board.
     pub flash_mb: usize,
     pub psram_mb: usize,
     pub octal_psram: bool,
@@ -64,8 +75,9 @@ impl Variant {
     /// From the figures of the library entry: `flash_mb`, `psram_mb`, and `psram_lines` (4 or 8).
     pub fn of(part: &PartSpec) -> Self {
         let number = |key: &str, fallback: f64| part.param_f64(key, fallback).max(0.0) as usize;
+        let flash_mb = number("flash_mb", 8.0).min(32);
         Self {
-            flash_mb: number("flash_mb", 8.0).clamp(1, 32).next_power_of_two(),
+            flash_mb: if flash_mb == 0 { 0 } else { flash_mb.next_power_of_two() },
             psram_mb: number("psram_mb", 0.0).min(32),
             octal_psram: number("psram_lines", 4.0) == 8,
         }
@@ -86,6 +98,9 @@ pub struct Esp32s3 {
     supplies: Vec<PinId>,
     grounds: Vec<PinId>,
     enable: Option<PinId>,
+    /// Pins that only the bare chip has: `VDD_SPI`, which it feeds, and `XTAL_P`.
+    flash_supply: Option<PinId>,
+    crystal: Option<PinId>,
     /// Supply when last looked at.
     vdd: Option<f64>,
     check_at: Ns,
@@ -99,7 +114,13 @@ impl Esp32s3 {
     /// The chip `part` on a board that has just got power. `spec` is the same part in the netlist.
     pub fn new(board: &mut Box<Fabric>, part: PartId, spec: &PartSpec, firmware: Option<&Firmware>) -> Result<Self, String> {
         let variant = Variant::of(spec);
-        let size = variant.flash_mb << 20;
+        let size = if variant.flash_mb == 0 { OUTSIDE_FLASH } else { variant.flash_mb << 20 };
+        if let Some(firmware) = firmware.filter(|_| variant.flash_mb == 0) {
+            let (name, file) = (&spec.reference, &firmware.name);
+            return Err(format!(
+                "{name} has no flash inside: {file} goes into its flash chip, with into = \"...\" in [program.{name}]"
+            ));
+        }
         let flash = firmware.map_or_else(|| Ok(vec![0xFF; size]), |firmware| firmware.place(size))?;
         let (mem, blocks) = memory::build(&flash, variant.psram_mb << 20).map_err(|error| format!("memory map: {error:?}"))?;
         let seed = spec.param_f64("seed", 1.0) as u32;
@@ -110,7 +131,9 @@ impl Esp32s3 {
         }
         let kind = if variant.octal_psram { PsramKind::Octal } else { PsramKind::Quad };
         let psram = (variant.psram_mb > 0).then(|| Psram::new(blocks.psram, variant.psram_mb << 20, kind));
-        let memories = Memories { flash: Nor::new(blocks.flash, size, u64::from(seed) << 32 | 0x6416_3C5A), psram };
+        let flash = Nor::new(blocks.flash, size, u64::from(seed) << 32 | 0x6416_3C5A);
+        let outside = (variant.flash_mb == 0).then(|| Outside::new(blocks.flash, size));
+        let memories = Memories { flash, psram, outside };
         let first = |roles: &[&str]| -> Vec<PinId> { roles.iter().flat_map(|role| board.pins_of(part, role)).collect() };
         let mut chip = Self {
             cpus: [Cpu::new(0), Cpu::new(1)],
@@ -122,6 +145,8 @@ impl Esp32s3 {
             supplies: first(&["3V3", "VDD3P3", "VDD3P3_RTC", "VDD3P3_CPU", "VDDA"]),
             grounds: first(&["GND"]),
             enable: board.pin_of(part, "EN"),
+            flash_supply: board.pin_of(part, "VDD_SPI"),
+            crystal: board.pin_of(part, "XTAL_P"),
             vdd: None,
             check_at: 0,
             firmware: firmware.map(|f| f.name.clone()),
@@ -144,6 +169,10 @@ impl Esp32s3 {
     /// Memory as the cores see it, e.g. a variable of the firmware.
     pub fn memory(&self) -> &Memory {
         &self.mem
+    }
+    /// Contents of the flash inside the module. For a chip on the board: what the cache has read of it.
+    pub fn flash(&self) -> &[u8] {
+        self.mem.block(self.soc.blocks.flash)
     }
     pub fn set_breakpoint(&mut self, address: u32, on: bool) {
         for cpu in &mut self.cpus {
@@ -205,12 +234,13 @@ impl Esp32s3 {
         }
         let idle: [bool; 2] = std::array::from_fn(|core| !runs[core] || self.cpus[core].waiting() && !soc.matrix.rose[core]);
         let turn = match idle {
-            [false, false] => SHARED_TURN,
-            [true, true] => Ticks::MAX,
-            _ => LONE_TURN,
+            [false, false] => soc.now + SHARED_TURN,
+            // a sleeping core may have set itself an alarm (CCOMPARE)
+            [true, true] => self.cpus.iter().map(|cpu| soc.timeline.tick_or_never(cpu.next_wake())).fold(NEVER, Ticks::min),
+            _ => soc.now + LONE_TURN,
         };
         // events are met by both cores together
-        let target = until.min(soc.events.next()).min(soc.now.saturating_add(turn));
+        let target = until.min(soc.events.next()).min(turn);
         let mut goal = soc.timeline.cycle(target).max(start + 1);
         soc.stop = false;
         soc.forget_deadline();
@@ -356,6 +386,12 @@ impl Esp32s3 {
         if powered != self.vdd {
             self.vdd = powered;
             self.soc.gpio_supply(&mut self.mem, powered.unwrap_or(0.0));
+            if let Some(pin) = self.flash_supply {
+                match powered {
+                    Some(volts) => self.soc.fabric.drive(pin, volts, VDD_SPI_OHMS),
+                    None => self.soc.fabric.release(pin),
+                }
+            }
         }
         let Some(vdd) = powered else {
             if self.held != Held::NoPower {
@@ -393,12 +429,25 @@ impl Esp32s3 {
         if let Held::Starting(at) = self.held
             && at <= self.now()
         {
-            if self.firmware.is_none() {
+            if let Some(fault) = self.crystal_fault() {
+                self.hold(Held::NoCrystal, Severity::Error, "mcu-no-crystal", &fault);
+            } else if self.firmware.is_none() && self.variant.flash_mb != 0 {
                 self.hold(Held::Empty, Severity::Warning, "mcu-empty", "it has no firmware, so it does nothing");
             } else {
                 self.held = Held::Running;
                 self.reset(ResetCause::Chip, [true; 2]);
             }
+        }
+    }
+
+    /// The modules have their crystal inside.
+    fn crystal_fault(&self) -> Option<String> {
+        match self.soc.fabric.crystal_hz(self.crystal?) {
+            None => Some("no crystal answers between XTAL_P and XTAL_N, so the chip does not start".to_owned()),
+            Some(hz) if (hz - CRYSTAL_HZ).abs() > 0.01 * CRYSTAL_HZ => {
+                Some(format!("its crystal is {:.3} MHz, but the ROM and every firmware count on 40 MHz", hz / 1e6))
+            }
+            Some(_) => None,
         }
     }
 
@@ -443,6 +492,7 @@ impl Processor for Esp32s3 {
             Held::Undefined => "enable pin floating",
             Held::Starting(_) => "starting",
             Held::Empty => "empty",
+            Held::NoCrystal => "no clock",
         };
         let resets: serde_json::Map<_, _> = self.resets.iter().map(|(cause, n)| (format!("{cause:?}"), json!(n))).collect();
         let cores: Vec<Value> = self

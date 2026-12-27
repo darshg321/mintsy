@@ -90,3 +90,49 @@ fn the_variant_comes_from_the_figures_of_the_part() {
     let variant = crate::chip::Variant::of(&spec);
     assert_eq!((variant.flash_mb, variant.psram_mb, variant.octal_psram), (16, 8, true));
 }
+
+/// A bare chip with a W25Q128 at the pads of SPI0/1, all nets named after the pads of the chip.
+fn bare_chip(flash_data: [&str; 2]) -> (crate::soc::Soc, crate::memory::Memory) {
+    let pins =
+        [("VCC", "3V3"), ("GND", "GND"), ("CS", "GPIO29"), ("CLK", "GPIO30"), ("DO", flash_data[0]), ("DI", flash_data[1])];
+    let pins: Vec<_> = pins.into_iter().chain([("WP", "GPIO28"), ("HOLD", "GPIO27")]).collect();
+    let parts = [part("PS1", "Supply", &[("OUT", "3V3"), ("GND", "GND")], &json!({})), part("U2", "W25Q128", &pins, &json!({}))];
+    let factory: board::ModelFactory = |spec| if spec.model == "W25Q128" { parts::model(spec) } else { models(spec) };
+    let (mut soc, mut mem) = crate::bench::with(&parts, factory);
+    soc.memories.outside = Some(crate::outside::Outside::new(soc.blocks.flash, 0x10_0000));
+    soc.fabric.contents("U2").unwrap()[0x2_0004] = 0x42;
+    soc.reset(&mut mem, crate::reset::ResetCause::Chip, [true; 2]);
+    let settled = soc.now + crate::clock::TICK_HZ / 100; // tPUW of the flash
+    soc.run_events(&mut mem, settled);
+    (soc, mem)
+}
+
+/// SPI1: write enable, a page of four bytes, and SPI0 with the cache: page 1 shows flash from 0x20000.
+#[test]
+fn a_flash_chip_on_the_board_is_read_by_the_cache_and_programmed_by_commands() {
+    const SPI1: u32 = 0x6000_2000;
+    let (mut soc, mut mem) = bare_chip(["GPIO31", "GPIO32"]);
+    let run = |soc: &mut crate::soc::Soc, mem: &mut crate::memory::Memory, writes: &[(u32, u32)]| {
+        for (address, value) in writes {
+            soc.write_word(mem, *address, *value).unwrap();
+        }
+        let later = soc.now + crate::clock::TICK_HZ / 1000 * 5;
+        soc.run_events(mem, later);
+    };
+    let on = [(0x600C_5004, 2), (0x600C_4000, 1)];
+    run(&mut soc, &mut mem, &on);
+    assert_eq!(mem.read_u8(0x3C01_0004), Ok(0x42));
+    run(&mut soc, &mut mem, &[(0x600C_4000, 0), (SPI1, 1 << 30)]);
+    run(&mut soc, &mut mem, &[(SPI1 + 4, 4 << 24 | 0x2_0000), (SPI1 + 0x58, 0x1234_5678), (SPI1, 1 << 25)]);
+    assert_eq!(soc.fabric.contents("U2").unwrap()[0x2_0000..0x2_0005], [0x78, 0x56, 0x34, 0x12, 0x42]);
+    run(&mut soc, &mut mem, &[(0x600C_4000, 1)]);
+    assert_eq!(mem.read_u32(0x3C01_0000), Ok(0x1234_5678));
+}
+
+#[test]
+fn crossed_data_lines_leave_the_flash_silent() {
+    let (mut soc, mut mem) = bare_chip(["GPIO32", "GPIO31"]);
+    soc.write_word(&mut mem, 0x600C_5004, 2).unwrap();
+    soc.write_word(&mut mem, 0x600C_4000, 1).unwrap();
+    assert_eq!(mem.read_u8(0x3C01_0004), Ok(0xFF));
+}
