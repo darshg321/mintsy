@@ -6,5 +6,6 @@ mod chips_support;
 mod qmc6309;
 mod sgp4x;
 mod sht4x;
+mod st25dv;
 mod support;
 mod tcs34xx;

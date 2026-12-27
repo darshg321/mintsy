@@ -1,0 +1,52 @@
+name = "ST25DVxxKC"
+description = "NFC tag with I2C, user memory, mailbox and energy harvesting"
+manufacturer = "STMicroelectronics"
+parts = ["ST25DV04KC-IE6S3", "ST25DV16KC-IE6S3", "ST25DV64KC-IE6S3", "ST25DV04KC-IE8T3"]
+lcsc = ["C3304276"]
+status = "tested"
+leaves_out = "radio waves (a phone is a setting: it reads, writes and exchanges messages without passwords), Manage GPO, I2C timeouts, collisions between radio and I2C, 10 and 12 pin packages, wear, supply current"
+model = "ST25DVxxKC"
+
+[[datasheet]]
+title = "DS13519 ST25DV04KC ST25DV16KC ST25DV64KC"
+revision = "4"
+url = "https://datasheet.lcsc.com/datasheet/pdf/f6eb1ac8e81117d086268694c54d4067.pdf?productCode=C3304276"
+sha256 = "aaa637577efb1a5dd7183d0c36026ddcce0c8d128784368e9b71fd4052863fab"
+
+[functions]
+VDD = ["VCC"]
+GND = ["VSS"]
+V_EH = ["VEH", "V-EH", "EH"]
+GPO = ["GPO*"]
+
+[rules]
+supply = { value = [1.8, 5.5], source = "table 246" }
+supply_max = { value = 6.5, source = "table 245" }
+signal_headroom = { value = 1.0, source = "table 249: VIH up to VCC + 1 V" }
+input_levels = { value = [0.3, 0.75], source = "table 249: VIL and VIH as shares of VCC at 3.3 V" }
+i2c_addresses = { value = [83, 87, 80, 84], source = "tables 89 and 91: user memory, system area, RFSwitchOn, RFSwitchOff" }
+start_up_us = { value = 600, source = "table 251, tbootDC" }
+write_us = { value = 5000, source = "table 251, tW, maximum; no typical value" }
+harvest_volts = { value = 3.0, source = "no figure in the datasheet: the output is not regulated" }
+revision = { value = 0, source = "table 88 leaves it open" }
+bytes = { value = 512, source = "table 5" }
+ic_reference = { value = 80, source = "tables 84 and 86" }
+
+[[package]]
+footprint = ["*SO-8*", "*SOIC-8*", "*SOP-8*", "*DFN-8*", "*SON-8*"]
+pads = { 1 = "V_EH", 2 = "AC0", 3 = "AC1", 4 = "GND", 5 = "SDA", 6 = "SCL", 7 = "GPO", 8 = "VDD", 9 = "EP" }
+
+[[match]]
+when = [{ id = ["ST25DV04KC-IE*", "ST25DV04KC"] }]
+
+[[match]]
+when = [{ id = ["ST25DV16KC-IE*", "ST25DV16KC"] }]
+[match.rules]
+bytes = { value = 2048, source = "table 5" }
+ic_reference = { value = 81, source = "tables 84 and 86" }
+
+[[match]]
+when = [{ id = ["ST25DV64KC-IE*", "ST25DV64KC"] }]
+[match.rules]
+bytes = { value = 8192, source = "table 5" }
+ic_reference = { value = 81, source = "tables 84 and 86" }

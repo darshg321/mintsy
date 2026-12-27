@@ -2,11 +2,13 @@
 //!
 //! What a chip measures is set from outside, with the same names everywhere: `temperature_c`, `humidity_rh`,
 //! `pressure_pa`, `light_lux`, `field_ut`, `accel_g`, `gyro_dps`... See DESIGN.md, "Settings of sensors".
+mod ndef;
 mod qmc6309;
 mod sensirion;
 mod sgp4x;
 mod shell;
 mod sht4x;
+mod st25dv;
 mod tcs34xx;
 
 use board::{Ns, Part, PartSpec, PinId};
@@ -19,6 +21,7 @@ pub(crate) fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
         "SGP4x" => sgp4x::new(spec),
         "QMC6309" => qmc6309::new(spec),
         "TCS34xx" => tcs34xx::new(spec),
+        "ST25DVxxKC" => st25dv::new(spec),
         _ => None,
     }
 }

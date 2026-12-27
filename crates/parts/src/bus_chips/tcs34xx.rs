@@ -263,7 +263,7 @@ impl Device for Tcs34xx {
         match usize::from(address) {
             ENABLE => self.enable(io, value),
             register @ (ATIME | WTIME | LOW_THRESHOLD..=0x07 | PERSISTENCE | CONFIG | CONTROL) => {
-                self.registers[register] = value
+                self.registers[register] = value;
             }
             AUX if !self.has_command => {
                 self.registers[AUX] = value;

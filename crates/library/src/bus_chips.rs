@@ -85,4 +85,21 @@ pub(crate) const MODELS: &[Model] = &[
         ],
         ..I2C
     },
+    Model {
+        name: "ST25DVxxKC",
+        roles: &["VDD", "GND", "SCL", "SDA", "GPO", "V_EH", "AC0", "AC1", "EP"],
+        needs: &[
+            "supply",
+            "supply_max",
+            "signal_headroom",
+            "input_levels",
+            "i2c_addresses",
+            "start_up_us",
+            "bytes",
+            "write_us",
+            "ic_reference",
+            "harvest_volts",
+        ],
+        ..I2C
+    },
 ];

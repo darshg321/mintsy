@@ -1,8 +1,8 @@
 //! A chip from the library on a bench.
-use crate::chips_support::{Bench, MS, resistor};
-use board::{PartSpec, PinSpec};
+use crate::chips_support::{Bench, MS, US, part, resistor};
+use board::{I2cResult, PartSpec, PinSpec};
 use library::{Library, pattern};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// The part with this number as the library describes it. Net "" means the pad is not connected.
 pub fn chip(reference: &str, number: &str, pins: &[(&str, &str)]) -> PartSpec {
@@ -39,15 +39,37 @@ pub fn i2c(number: &str, pins: &[(&str, &str)]) -> Bench {
 
 /// The same before power-up.
 pub fn i2c_off(number: &str, pins: &[(&str, &str)]) -> Bench {
+    i2c_among(number, pins, Vec::new())
+}
+
+/// The same with more parts around it.
+pub fn i2c_among(number: &str, pins: &[(&str, &str)], others: Vec<PartSpec>) -> Bench {
     let mut all = vec![("GND", "GND"), ("SCL", "SCK"), ("SDA", "MOSI")];
     all.extend(pins);
     let mut parts = vec![chip("U1", number, &all)];
     let pulled = ["SCK", "MOSI"].into_iter().chain(pins.iter().map(|(_, net)| *net).filter(|net| net.starts_with('~')));
     parts.extend(pulled.enumerate().map(|(n, net)| resistor(&format!("R{n}"), 4.7e3, net, "+3V3")));
+    parts.extend(others);
     Bench::new(parts)
 }
 
+/// A coil between two nets.
+pub fn coil(reference: &str, a: &str, b: &str) -> PartSpec {
+    part(reference, "Ferrite", "antenna", json!({ "ohms": 0.5 }), &[("1", a), ("2", b)])
+}
+
 impl Bench {
+    /// `out`, repeated start, `count` bytes: for register addresses of two bytes.
+    pub fn i2c_ask(&mut self, address: u8, out: &[u8], count: usize) -> Option<Vec<u8>> {
+        let (scl, sda) = (Some(self.pin("SCK")), Some(self.pin("MOSI")));
+        let ok = self.fabric.i2c_start(scl, sda, address, false) == I2cResult::Ack
+            && out.iter().all(|byte| self.fabric.i2c_write(scl, *byte))
+            && self.fabric.i2c_start(scl, sda, address, true) == I2cResult::Ack;
+        let bytes = ok.then(|| (0..count).map(|_| self.fabric.i2c_read(scl)).collect());
+        self.fabric.i2c_stop(scl);
+        self.wait(25 * US * (2 + (out.len() + count) as u64));
+        bytes
+    }
     /// Change what the sensor `U1` measures.
     #[track_caller]
     pub fn give(&mut self, key: &str, value: impl Into<Value>) {

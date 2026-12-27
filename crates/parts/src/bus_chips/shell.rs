@@ -71,6 +71,11 @@ pub(crate) trait Device {
     }
 
     // ---- raw bytes ----------------------------------------------------------------------------------------
+    /// For chips with several addresses or movable ones: whether they answer to this one. `None` leaves it to the
+    /// address pins and the entry's `i2c_addresses`.
+    fn selects(&mut self, _address: u8, _read: bool) -> Option<bool> {
+        None
+    }
     /// A transfer to the chip's address begins. False = NACK.
     fn begin(&mut self, _io: &mut Io, _read: bool) -> bool {
         true
@@ -463,7 +468,10 @@ impl<D: Device> I2cTarget for Shell<D> {
             self.phase = Phase::GeneralCall;
             return self.common.ready;
         }
-        if !self.common.sheet.addresses.contains(&address) || self.common.address(ctx) != Some(address) {
+        let selected = self.device.selects(address, read);
+        if !selected
+            .unwrap_or_else(|| self.common.sheet.addresses.contains(&address) && self.common.address(ctx) == Some(address))
+        {
             return false;
         }
         let deselected = self.common.select.is_none_or(|select| ctx.level(select) == Level::High);
