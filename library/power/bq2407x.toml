@@ -1,0 +1,113 @@
+# The input feeds the board first and the cell with what is left. The chips differ in the output voltage, the overvoltage limit
+# and the function of pad 15 (table 6). 8.5 is the table of electrical characteristics.
+name = "BQ2407x"
+description = "1.5 A linear Li-ion charger with power path, VQFN-16"
+manufacturer = "Texas Instruments"
+parts = ["BQ24075RGTR", "BQ24075RGTT", "BQ24072RGTR", "BQ24073RGTR", "BQ24074RGTR", "BQ24079RGTR"]
+status = "tested"
+leaves_out = "die temperature and the thermal loop, start-up at 100 mA, tolerances"
+model = "PowerPathCharger"
+
+[[datasheet]]
+title = "SLUS810"
+revision = "N"
+url = "https://www.ti.com/lit/ds/symlink/bq24075.pdf"
+sha256 = "4fe4e4f9855501f83b400c6932e3098439e51c50539e40dc45b44a8d509e8db1"
+
+[functions]
+GND = ["VSS", "EP", "PAD"]
+IN = ["VIN", "DC"]
+OUT = ["VOUT", "SYS"]
+
+[rules]
+vin_min = { value = 3.3, source = "8.5, UVLO" }
+lockout_hysteresis = { value = 0.25, source = "8.5, hysteresis on UVLO, 200 to 300 mV" }
+detect_volts = { value = 0.08, source = "8.5, VIN(DT)" }
+vin_max = { value = 6.6, source = "8.5, VOVP" }
+input_max = { value = 28.0, source = "8.1, absolute maximum ratings" }
+input_dpm_volts = { value = 4.5, source = "8.5, VIN-DPM" }
+input_ohms = { value = 0.3, source = "8.5, VDO(IN-OUT) at 1 A" }
+switch_ohms = { value = 0.05, source = "8.5, VDO(BAT-OUT) at 1 A" }
+usb_amps = { value = [0.095, 0.475], source = "8.5, IINmax with EN2 low, EN1 low and high" }
+limit_factor = { value = 1610, source = "8.5, KILIM above 500 mA" }
+charge_factor = { value = 890, source = "8.5, KISET" }
+precharge_factor = { value = 88, source = "8.5, KPRECHG" }
+done_share = { value = [0.033, 0.1], source = "8.5, ITERM in USB100 mode and in the others, share of ICHG" }
+done_factor = { value = [0.01, 0.03], source = "8.5, KITERM in USB100 mode and in the others" }
+supply_amps = { value = 0.0011, source = "8.5, ICC" }
+timer_seconds = { value = [1800, 18000], source = "8.5, tPRECHG and tMAXCHG with TMR open" }
+timer_factor = { value = 48, source = "8.5, KTMR, seconds per kiloohm" }
+volts = { value = 4.2, source = "table 6, VBAT(REG)" }
+fast_from = { value = 3.0, source = "8.5, VLOWV" }
+recharge_drop = { value = 0.1, source = "8.5, VRCH" }
+
+[[package]]
+footprint = ["*QFN-16*", "*RGT*"]
+[package.pads]
+1 = "TS"
+2 = "BAT"
+3 = "BAT"
+4 = "CE"
+5 = "EN2"
+6 = "EN1"
+7 = "PGOOD"
+8 = "GND"
+9 = "CHG"
+10 = "OUT"
+11 = "OUT"
+12 = "ILIM"
+13 = "IN"
+14 = "TMR"
+15 = "SYSOFF"
+16 = "ISET"
+17 = "GND"
+
+[[match]]
+when = [{ id = ["BQ24075*"] }]
+
+[match.rules]
+out_volts = { value = 5.5, source = "table 6, VOUT(REG)" }
+dppm_volts = { value = 4.3, source = "table 6, VDPPM" }
+
+[[match]]
+when = [{ id = ["BQ24079*"] }]
+
+[match.rules]
+out_volts = { value = 5.5, source = "table 6, VOUT(REG)" }
+dppm_volts = { value = 4.3, source = "table 6, VDPPM" }
+volts = { value = 4.1, source = "table 6, VBAT(REG)" }
+
+[[match]]
+when = [{ id = ["BQ24072*"] }]
+
+[match.rules]
+out_above_cell = { value = 0.225, source = "table 6, VOUT(REG)" }
+out_min = { value = 3.4, source = "8.5, VO(REG) below 3.2 V at BAT" }
+dppm_below = { value = 0.1, source = "table 6, VDPPM" }
+
+[[match.package]]
+footprint = ["*QFN-16*", "*RGT*"]
+pads = { 1 = "TS", 2 = "BAT", 3 = "BAT", 4 = "CE", 5 = "EN2", 6 = "EN1", 7 = "PGOOD", 8 = "GND", 9 = "CHG", 10 = "OUT", 11 = "OUT", 12 = "ILIM", 13 = "IN", 14 = "TMR", 15 = "TD", 16 = "ISET", 17 = "GND" }
+
+[[match]]
+when = [{ id = ["BQ24073*"] }]
+
+[match.rules]
+out_volts = { value = 4.4, source = "table 6, VOUT(REG)" }
+dppm_below = { value = 0.1, source = "table 6, VDPPM" }
+
+[[match.package]]
+footprint = ["*QFN-16*", "*RGT*"]
+pads = { 1 = "TS", 2 = "BAT", 3 = "BAT", 4 = "CE", 5 = "EN2", 6 = "EN1", 7 = "PGOOD", 8 = "GND", 9 = "CHG", 10 = "OUT", 11 = "OUT", 12 = "ILIM", 13 = "IN", 14 = "TMR", 15 = "TD", 16 = "ISET", 17 = "GND" }
+
+[[match]]
+when = [{ id = ["BQ24074*"] }]
+
+[match.rules]
+out_volts = { value = 4.4, source = "table 6, VOUT(REG)" }
+dppm_below = { value = 0.1, source = "table 6, VDPPM" }
+vin_max = { value = 10.5, source = "table 6, VOVP" }
+
+[[match.package]]
+footprint = ["*QFN-16*", "*RGT*"]
+pads = { 1 = "TS", 2 = "BAT", 3 = "BAT", 4 = "CE", 5 = "EN2", 6 = "EN1", 7 = "PGOOD", 8 = "GND", 9 = "CHG", 10 = "OUT", 11 = "OUT", 12 = "ILIM", 13 = "IN", 14 = "TMR", 15 = "ITERM", 16 = "ISET", 17 = "GND" }

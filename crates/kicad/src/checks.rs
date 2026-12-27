@@ -72,7 +72,11 @@ impl<'a> Board<'a> {
             for (plus, minus) in pairs {
                 let (Some(high), Some(low)) = (net_of(part, plus), net_of(part, minus)) else { continue };
                 if high == low {
-                    let effect = if part.model == "Battery" { "a dead short across the battery" } else { "it gets no power" };
+                    let effect = if matches!(part.model.as_str(), "Battery" | "LiPo") {
+                        "a dead short across the battery"
+                    } else {
+                        "it gets no power"
+                    };
                     findings.push(finding(
                         Severity::Error,
                         "supply-short",
@@ -138,7 +142,7 @@ impl<'a> Board<'a> {
         let mut volts: BTreeMap<&str, f64> = BTreeMap::new();
         let mut grounds: BTreeSet<&str> = BTreeSet::new();
         for part in &self.spec.parts {
-            grounds.extend(net_of(part, "NEG").filter(|_| part.model == "Battery"));
+            grounds.extend(net_of(part, "NEG").filter(|_| matches!(part.model.as_str(), "Battery" | "LiPo")));
             grounds.extend(net_of(part, "GND").filter(|_| matches!(part.model.as_str(), "UsbHost" | "Ldo" | "Buck" | "BuckSw")));
         }
         volts.extend(grounds.iter().map(|net| (*net, 0.0)));
@@ -168,6 +172,19 @@ impl<'a> Board<'a> {
         let both = |a, b| [through(a, b, 0.0), through(b, a, 0.0)].into_iter().flatten().collect();
         match part.model.as_str() {
             "Battery" => net("POS").map(|net| (net, part.param_f64("volts", 0.0))).into_iter().collect(),
+            "LiPo" => net("POS").map(|net| (net, 4.2)).into_iter().collect(),
+            "PowerPathCharger" => {
+                let limit = Some(part.param_f64("out_volts", 0.0)).filter(|volts| *volts > 0.0).unwrap_or(4.4);
+                let out = net("OUT").zip(at("IN").or_else(|| at("BAT")).map(|v| v.min(limit)));
+                let cell = net("BAT").zip(at("IN").map(|v| v.min(part.param_f64("volts", 4.2))));
+                [out, cell].into_iter().flatten().collect()
+            }
+            "Boost" => {
+                let target = self.divider_ratio(net("VOUT"), net("FB"), net("GND"));
+                let target = target.map_or(part.param_f64("volts", 0.0), |ratio| part.param_f64("vref", 0.0) * ratio);
+                let target = target.min(part.param_f64("out_max", f64::INFINITY));
+                net("VOUT").zip(at("SW").or_else(|| at("VIN")).map(|v| v.max(target))).into_iter().collect()
+            }
             "UsbHost" => net("VBUS").map(|net| (net, part.param_f64("volts", 5.0))).into_iter().collect(),
             "Ldo" => {
                 let volts = at("IN").map(|v| v.min(part.param_f64("volts", 0.0)));

@@ -91,6 +91,90 @@ fn buck_converters() {
     }
 }
 
+/// Each boost converter makes twice its reference, or its fixed voltage, from just above its lockout.
+#[test]
+fn boost_converters() {
+    for (entry, rule) in rules(&["Boost"]) {
+        let (min, max, out_max) = (number(rule, "vin_min"), number(rule, "vin_max"), number(rule, "out_max"));
+        let vref = rule.params.get("vref").and_then(Value::as_f64);
+        let fixed = rule.params.get("volts").and_then(Value::as_f64);
+        let wanted = fixed.unwrap_or((out_max * 0.8).max(min * 1.2).min(out_max * 0.95));
+        let output = |vin: f64| {
+            let source = format!("B1 Battery POS=/IN NEG=GND volts:{vin} ohms:0.001");
+            let upper = format!("R1 Resistor 1=/OUT 2=/FB ohms:{}", 10_000.0 * (wanted / vref.unwrap_or(1.0) - 1.0));
+            let mut pins = vec![("SW", "/SW"), ("GND", "GND")];
+            pins.extend(rule.package.iter().any(|p| p.pads.values().any(|role| role == "VIN")).then_some(("VIN", "/IN")));
+            pins.extend(rule.package.iter().any(|p| p.pads.values().any(|role| role == "EN")).then_some(("EN", "/IN")));
+            pins.extend(vref.map(|_| ("FB", "/FB")));
+            let own = rule.package.iter().any(|p| p.pads.values().any(|role| role == "VOUT"));
+            pins.extend(own.then_some(("VOUT", "/OUT")));
+            let diode = if own { "R9 Resistor 1=/OUT 2=GND ohms:10000" } else { "D1 Diode A=/SW K=/OUT vf:0.35 amps_max:5" };
+            let others = [
+                &source,
+                "U4 MCU VSS=GND",
+                "L1 Ferrite 1=/IN 2=/SW ohms:0.02",
+                diode,
+                &upper,
+                "R2 Resistor 1=/FB 2=GND ohms:10000",
+            ];
+            volts(&bench(rule, &[], &pins, &others), "/OUT")
+        };
+        let vin = (wanted * 0.6).clamp(min * 1.05, max);
+        near(entry, "output", output(vin), wanted, wanted * 0.01);
+        // below the lockout a diode still lets the input through, a switch does not
+        assert!(output(min * 0.8).unwrap_or(0.0) <= min * 0.8, "{}", entry.file);
+    }
+}
+
+/// Each charger with 500 mA set charges a half full cell with that, and stops at its own voltage.
+#[test]
+fn power_path_chargers() {
+    for (entry, rule) in rules(&["PowerPathCharger"]) {
+        let charge = format!("R1 Resistor 1=/ISET 2=GND ohms:{}", number(rule, "charge_factor") / 0.5);
+        let limit = format!("R2 Resistor 1=/ILIM 2=GND ohms:{}", number(rule, "limit_factor") / 1.0);
+        let make = |cell: &str| {
+            let pins = [
+                ("IN", "/IN"),
+                ("OUT", "/OUT"),
+                ("BAT", "/BAT"),
+                ("GND", "GND"),
+                ("TS", "/TS"),
+                ("CE", "GND"),
+                ("EN1", "GND"),
+                ("EN2", "/IN"),
+                ("ISET", "/ISET"),
+                ("ILIM", "/ILIM"),
+                ("SYSOFF", "GND"),
+                ("TD", "GND"),
+            ];
+            let others = [
+                "B1 Battery POS=/IN NEG=GND volts:6 ohms:0.01",
+                "U4 MCU VSS=GND",
+                &charge,
+                &limit,
+                cell,
+                "R3 Resistor 1=/TS 2=GND ohms:10000",
+                "R4 Resistor 1=/OUT 2=GND ohms:100",
+            ];
+            let mut fabric = bench(rule, &[], &pins, &others);
+            fabric.advance_to(5_000_000);
+            fabric
+        };
+        let fabric = make("BT1 Battery POS=/BAT NEG=GND volts:3.7 ohms:0.05");
+        let state = common::state(&fabric, "U1");
+        near(entry, "charge current", state["charge_amps"].as_f64(), 0.5, 0.005);
+        let out = match rule.params.get("out_above_cell").and_then(Value::as_f64) {
+            Some(above) if above > 0.0 => 3.7 + 0.5 * 0.05 + above,
+            _ => number(rule, "out_volts"),
+        };
+        near(entry, "output", volts(&fabric, "/OUT"), out, 0.01);
+        let wanted = number(rule, "volts");
+        let near_full = make(&format!("BT1 Battery POS=/BAT NEG=GND volts:{} ohms:0.1", wanted - 0.02));
+        near(entry, "constant voltage", volts(&near_full, "/BAT"), wanted, 0.003);
+        assert!(codes(&fabric).is_empty(), "{}: {:#?}", entry.file, fabric.findings());
+    }
+}
+
 #[test]
 fn load_switches() {
     for (entry, rule) in rules(&["LoadSwitch"]) {
