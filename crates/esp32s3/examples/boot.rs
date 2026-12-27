@@ -1,6 +1,7 @@
 //! Runs a flash image on a module with nothing around it but its supply, and prints what it writes on UART0:
 //! `cargo run -p esp32s3 --profile fast --example boot -- sketch.ino.merged.bin [milliseconds] [flash MB] [PSRAM MB] [lines]`
-//! `FLASH_OUT=file` saves the flash afterwards, `BREAK=42001234,..` tells when code gets to an address.
+//! `FLASH_OUT=file` saves the flash afterwards, `BREAK=42001234,..` tells when code gets to an address, `PEEK=60000004,..`
+//! prints registers of peripherals at the end.
 use board::{BoardSpec, Ctx, Fabric, Part, PartSpec, PinSpec, Processor};
 use esp32s3::{Esp32s3, Firmware};
 use std::io::Write as _;
@@ -39,12 +40,19 @@ fn main() -> Result<(), String> {
     let path = args.first().ok_or("usage: boot IMAGE [milliseconds] [flash MB] [PSRAM MB] [PSRAM lines]")?;
     let number = |n: usize, fallback: f64| args.get(n).and_then(|a| a.parse::<f64>().ok()).unwrap_or(fallback);
     let params = [("flash_mb", number(2, 8.0)), ("psram_mb", number(3, 0.0)), ("psram_lines", number(4, 4.0))];
+    let mut module = part("U1", "ESP32S3", &[("3V3", "+3V3"), ("GND", "GND"), ("EN", "/EN")], &params);
+    // its other pads have no wire, but they are there and hear themselves
+    module.pins.extend((0..49).filter(|n| !(22..26).contains(n)).map(|n| PinSpec {
+        number: format!("IO{n}"),
+        name: format!("GPIO{n}"),
+        net: None,
+    }));
     let spec = BoardSpec {
         name: "module".into(),
         processors: vec!["U1".into()],
         nets: ["+3V3", "GND", "/EN"].map(String::from).to_vec(),
         parts: vec![
-            part("U1", "ESP32S3", &[("3V3", "+3V3"), ("GND", "GND"), ("EN", "/EN")], &params),
+            module,
             part("PS1", "Supply", &[("3V3", "+3V3"), ("GND", "GND")], &[]),
             part("R1", "Resistor", &[("1", "+3V3"), ("2", "/EN")], &[("ohms", 10e3)]),
             part("C1", "Capacitor", &[("1", "/EN"), ("2", "GND")], &[("farads", 1e-6)]),
@@ -77,6 +85,11 @@ fn main() -> Result<(), String> {
             }
             println!("\n--- stopped: {reason}");
             break;
+        }
+    }
+    if let Ok(list) = std::env::var("PEEK") {
+        for address in list.split(",").filter_map(|a| u32::from_str_radix(a.trim_start_matches("0x"), 16).ok()) {
+            println!("0x{address:08X}: 0x{:08X}", chip.peripheral(address).unwrap_or(0));
         }
     }
     if let Ok(path) = std::env::var("FLASH_OUT") {
