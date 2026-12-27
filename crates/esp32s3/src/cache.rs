@@ -109,6 +109,9 @@ impl Soc {
         }
         // The chip ignores the address bits it does not have.
         let offset = ((entry & NUMBER) % (size / PAGE)) * PAGE;
+        if entry & PSRAM == 0 {
+            self.outside_load(mem, offset);
+        }
         let data = if entry & PSRAM != 0 { Access::READ_WRITE } else { Access::READ };
         // both are inside the block and aligned
         let _ = mem.map(DATA_WINDOW + at, PAGE, block, offset, data);
@@ -179,6 +182,12 @@ impl Soc {
         for (n, window) in [DATA_WINDOW, CODE_WINDOW].into_iter().enumerate() {
             if after[n] != shown[n] {
                 mem.show(window, WINDOW, after[n]);
+            }
+        }
+        if self.memories.outside.is_some() && after.contains(&true) && after != shown {
+            // the flash may have been written while the cache was off
+            for index in (0..PAGES).filter(|n| self.cache.table[*n] & (INVALID | PSRAM) == 0).collect::<Vec<_>>() {
+                self.cache_map(mem, index);
             }
         }
     }

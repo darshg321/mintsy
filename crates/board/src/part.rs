@@ -24,6 +24,8 @@ pub trait Part {
     fn on_timer(&mut self, _ctx: &mut Ctx, _token: u32) {}
     fn on_serial(&mut self, _ctx: &mut Ctx, _pin: PinId, _byte: SerialByte) {}
     fn on_wave(&mut self, _ctx: &mut Ctx, _pin: PinId, _wave: &Rc<Wave>) {}
+    /// The byte that came back for `ctx.send_spi`.
+    fn on_spi(&mut self, _ctx: &mut Ctx, _answer: u8) {}
     /// A clock that runs by itself arrived at this pin, changed, or ended (`None`). Its edges do not come through
     /// `on_level`, unless the part asked for them with `ctx.want_edges`.
     fn on_clock(&mut self, _ctx: &mut Ctx, _pin: PinId, _clock: Option<&Clock>) {}
@@ -95,7 +97,7 @@ pub trait Part {
 /// The byte-level side of an SPI slave. The fabric calls `exchange` only while the chip is powered, its CS is
 /// low and its clock pin is really on the master's clock net.
 pub trait SpiTarget {
-    /// CS, SCK, data in (MOSI), data out (MISO).
+    /// CS, SCK, data in (MOSI), data out (MISO). A chip that never answers names its data input twice.
     fn pins(&self) -> [PinId; 4];
     fn max_hz(&self) -> u32;
     fn supports_mode(&self, mode: u8) -> bool;
@@ -348,6 +350,12 @@ impl Ctx<'_> {
     }
     pub fn send_serial(&mut self, pin: PinId, byte: SerialByte) {
         self.core.queue.push_back(Command::Serial { pin, byte });
+    }
+    /// One byte as the master of an SPI bus, most significant bit first. `wires` are SCK, MOSI and MISO; the chips on
+    /// them must be selected already. It is over at once, so call this when its last clock is due. `on_spi` gets the
+    /// answer.
+    pub fn send_spi(&mut self, wires: [Option<PinId>; 3], value: u8, hz: u32, mode: u8) {
+        self.core.queue.push_back(Command::Spi { part: self.part, wires, value, hz, mode });
     }
     pub fn send_wave(&mut self, pin: PinId, wave: Wave) {
         self.core.queue.push_back(Command::Wave { pin, wave: Rc::new(wave) });

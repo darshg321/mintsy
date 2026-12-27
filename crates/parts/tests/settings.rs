@@ -13,7 +13,8 @@ fn parts() -> Vec<(String, PartSpec)> {
         let pins = roles.iter().enumerate().map(|(at, role)| PinSpec {
             number: (at + 1).to_string(),
             name: (*role).to_string(),
-            net: Some(format!("/{role}")),
+            // an NFC tag has its antenna between AC0 and AC1, and finds no phone without one
+            net: Some(format!("/{}", role.replace("AC1", "AC0"))),
         });
         let spec = PartSpec {
             reference: "X1".into(),

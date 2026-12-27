@@ -1,0 +1,80 @@
+# Pads by their bus names, as for the other FTDI chips: DBUS0 is TXD and so on. CBUS pads do what a new chip is set to.
+name = "FT232R"
+description = "USB 2.0 full speed to serial port or bit-bang pins, SSOP-28 and QFN-32"
+manufacturer = "FTDI"
+parts = ["FT232RL-REEL", "FT232RL", "FT232RQ"]
+status = "tested"
+leaves_out = "changes of the configuration memory (CBUS functions, inverted signals, serial number), CBUS bit-bang, the clock outputs, received breaks, suspend and wake-up"
+model = "Ftdi"
+
+[[datasheet]]
+title = "DS_FT232R"
+revision = "1.04"
+url = "https://www.sparkfun.com/datasheets/IC/FT232R_v104.pdf"
+sha256 = "206e9adc8acc34d7e694b29dadd266c29c87c102d9ac3bebe685c010a01b3b79"
+
+[functions]
+DP = ["USBD+", "UD+", "D+"]
+DM = ["USBD-", "UD-", "D-"]
+DBUS0 = ["TXD"]
+DBUS1 = ["RXD"]
+DBUS2 = ["RTS"]
+DBUS3 = ["CTS"]
+DBUS4 = ["DTR"]
+DBUS5 = ["DSR", "DCR"]
+DBUS6 = ["DCD"]
+DBUS7 = ["RI"]
+VREGIN = ["VCC"]
+VREGOUT = ["3V3OUT"]
+GND = ["AGND"]
+PWREN = ["CBUS3"]
+
+[rules]
+rails = { value = { VREGIN = [3.15, 5.25], VCCIO = [1.8, 5.25] }, source = "table 5: Vcc1 from 3.3 V, with 5 percent for a 3.3 V supply at that limit, Vcc2" }
+regulator_input = { value = [3.15, 5.25], source = "as rails" }
+regulator_volts = { value = 3.3, source = "pin description of 3V3OUT" }
+buses = { value = [["DBUS", "CBUS"]], source = "table 1, UART interface and CBUS groups" }
+usb_id = { value = [0x0403, 0x6001], source = "table 18" }
+release = { value = 0x0600, source = "not in the datasheet: bcdDevice every driver knows the chip by" }
+manufacturer = { value = "FTDI", source = "table 18" }
+product = { value = "FT232R USB UART", source = "table 18" }
+serial_number = { value = "A10BOARD", source = "made up: every chip has its own, table 18" }
+remote_wakeup = { value = true, source = "table 18" }
+max_milliamps = { value = 90, source = "table 18" }
+packet = { value = 64, source = "USB 2.0, 5.8.3: bulk endpoints at full speed" }
+fifo_bytes = { value = [128, 256], source = "features: 128 byte transmit and 256 byte receive buffer" }
+mpsse_channels = { value = 0, source = "it has none" }
+control_bus = { value = ["TXLED", "RXLED", "TXDEN", "", "", "", "", ""], source = "table 18, defaults of CBUS0 to CBUS2" }
+
+[[package]]
+footprint = ["*SSOP-28*"]
+[package.pads]
+1 = "DBUS0"
+2 = "DBUS4"
+3 = "DBUS2"
+4 = "VCCIO"
+5 = "DBUS1"
+6 = "DBUS7"
+7 = "GND"
+9 = "DBUS5"
+10 = "DBUS6"
+11 = "DBUS3"
+12 = "CBUS4"
+13 = "CBUS2"
+14 = "PWREN"
+15 = "DP"
+16 = "DM"
+17 = "VREGOUT"
+18 = "GND"
+19 = "RESET"
+20 = "VREGIN"
+21 = "GND"
+22 = "CBUS1"
+23 = "CBUS0"
+25 = "GND"
+26 = "TEST"
+27 = "NC"
+28 = "NC"
+
+[[match]]
+when = [{ id = ["FT232RL*", "FT232RQ*", "FT232RNL*"] }]

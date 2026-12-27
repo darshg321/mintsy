@@ -35,7 +35,7 @@ pub(crate) fn with(parts: &[PartSpec], models: ModelFactory) -> (Soc, Memory) {
     let part = fabric.processors()[0];
     let (mut mem, blocks) = memory::build(&vec![0xFF; 0x10_0000], 0).unwrap();
     let flash = Nor::new(blocks.flash, 0x10_0000, 1);
-    let memories = Memories { flash, psram: None };
+    let memories = Memories { flash, psram: None, outside: None };
     let mut soc = Soc::new(Box::new(fabric), part, blocks, memories, &Identity::from_seed(1), 1);
     soc.reset(&mut mem, ResetCause::Chip, [true; 2]);
     (soc, mem)
