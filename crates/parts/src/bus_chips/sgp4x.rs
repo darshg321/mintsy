@@ -181,7 +181,7 @@ impl Device for Sgp4x {
         io.cancel(DONE);
         (self.busy, self.answer, self.count, self.heater) = (None, Answer::default(), 0, Heater::Off);
     }
-    fn power_off(&mut self) {
+    fn power_off(&mut self, _io: &mut Io) {
         self.heater = Heater::Off;
     }
 

@@ -1,0 +1,55 @@
+name = "MCP23017"
+description = "16 more pins on I2C (MCP23017) or SPI (MCP23S17), with interrupts and pull-ups"
+manufacturer = "Microchip"
+parts = ["MCP23017-E/SO", "MCP23017T-E/ML", "MCP23017_SO", "MCP23S17-E/SO", "MCP23S17"]
+status = "tested"
+leaves_out = "several MCP23S17 on one chip select, propagation delays, glitch filter, slew rate, revision D of the datasheet (GPA7 and GPB7 of the MCP23017 as outputs only)"
+model = "MCP23xxx"
+
+[[datasheet]]
+title = "DS20001952 MCP23017/MCP23S17"
+revision = "C"
+url = "https://ww1.microchip.com/downloads/en/devicedoc/20001952c.pdf"
+sha256 = "14159c6f5655e943e93ed1e34947e46844f114ec893f305a889898828e4055cb"
+
+[functions]
+GND = ["VSS"]
+SCL = ["SCK", "SCL/SCK"]
+SDA = ["SI", "SDI", "MOSI"]
+SDO = ["SO", "MISO"]
+CS = ["NCS"]
+RESET = ["NRESET", "RST"]
+
+[rules]
+supply = { value = [1.8, 5.5], source = "table 1-1, D001" }
+supply_max = { value = 5.5, source = "absolute maximum ratings" }
+signal_headroom = { value = 0.6, source = "absolute maximum ratings" }
+input_levels = { value = [0.2, 0.8], source = "table 1-1, D031 and D041: VIL and VIH as shares of VDD" }
+start_up_us = { value = 0, source = "table 1-2: active right after RESET" }
+pins = { value = 16, source = "section 3" }
+output_ohms = { value = [75, 233], source = "table 1-1, D080 and D090: 0.6 V at 8 mA low, 0.7 V at 3 mA high" }
+pull_up_ohms_gpio = { value = 100000, source = "section 3.5.7" }
+
+[[package]]
+footprint = ["*QFN-28*", "*VQFN-28*"]
+pads = { 1 = "GPB4", 2 = "GPB5", 3 = "GPB6", 4 = "GPB7", 5 = "VDD", 6 = "GND", 7 = "CS", 8 = "SCL", 9 = "SDA", 10 = "SDO", 11 = "A0", 12 = "A1", 13 = "A2", 14 = "RESET", 15 = "INTB", 16 = "INTA", 17 = "GPA0", 18 = "GPA1", 19 = "GPA2", 20 = "GPA3", 21 = "GPA4", 22 = "GPA5", 23 = "GPA6", 24 = "GPA7", 25 = "GPB0", 26 = "GPB1", 27 = "GPB2", 28 = "GPB3", 29 = "EP" }
+
+[[package]]
+footprint = ["*SOIC-28*", "*SSOP-28*", "*DIP-28*", "*SOP-28*"]
+pads = { 1 = "GPB0", 2 = "GPB1", 3 = "GPB2", 4 = "GPB3", 5 = "GPB4", 6 = "GPB5", 7 = "GPB6", 8 = "GPB7", 9 = "VDD", 10 = "GND", 11 = "CS", 12 = "SCL", 13 = "SDA", 14 = "SDO", 15 = "A0", 16 = "A1", 17 = "A2", 18 = "RESET", 19 = "INTB", 20 = "INTA", 21 = "GPA0", 22 = "GPA1", 23 = "GPA2", 24 = "GPA3", 25 = "GPA4", 26 = "GPA5", 27 = "GPA6", 28 = "GPA7" }
+
+[[match]]
+when = [{ id = ["MCP23S17*"] }]
+[match.rules]
+spi_max_hz = { value = 10000000, source = "table 1-4, from 2.7 V" }
+
+[[match]]
+when = [{ id = ["MCP23017*"] }]
+[match.rules]
+i2c_addresses = { value = [32, 33, 34, 35, 36, 37, 38, 39], source = "figure 3-4, by A0 to A2" }
+[[match.package]]
+footprint = ["*QFN-28*", "*VQFN-28*"]
+pads = { 1 = "GPB4", 2 = "GPB5", 3 = "GPB6", 4 = "GPB7", 5 = "VDD", 6 = "GND", 7 = "NC", 8 = "SCL", 9 = "SDA", 10 = "NC", 11 = "A0", 12 = "A1", 13 = "A2", 14 = "RESET", 15 = "INTB", 16 = "INTA", 17 = "GPA0", 18 = "GPA1", 19 = "GPA2", 20 = "GPA3", 21 = "GPA4", 22 = "GPA5", 23 = "GPA6", 24 = "GPA7", 25 = "GPB0", 26 = "GPB1", 27 = "GPB2", 28 = "GPB3", 29 = "EP" }
+[[match.package]]
+footprint = ["*SOIC-28*", "*SSOP-28*", "*DIP-28*", "*SOP-28*"]
+pads = { 1 = "GPB0", 2 = "GPB1", 3 = "GPB2", 4 = "GPB3", 5 = "GPB4", 6 = "GPB5", 7 = "GPB6", 8 = "GPB7", 9 = "VDD", 10 = "GND", 11 = "NC", 12 = "SCL", 13 = "SDA", 14 = "NC", 15 = "A0", 16 = "A1", 17 = "A2", 18 = "RESET", 19 = "INTB", 20 = "INTA", 21 = "GPA0", 22 = "GPA1", 23 = "GPA2", 24 = "GPA3", 25 = "GPA4", 26 = "GPA5", 27 = "GPA6", 28 = "GPA7" }

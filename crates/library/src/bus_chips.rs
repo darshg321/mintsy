@@ -146,4 +146,14 @@ pub(crate) const MODELS: &[Model] = &[
         ],
         ..I2C
     },
+    Model {
+        name: "MCP23xxx",
+        roles: &[
+            "VDD", "GND", "SCL", "SDA", "CS", "SDO", "A0", "A1", "A2", "RESET", "INTA", "INTB", "GPA0", "GPA1", "GPA2", "GPA3",
+            "GPA4", "GPA5", "GPA6", "GPA7", "GPB0", "GPB1", "GPB2", "GPB3", "GPB4", "GPB5", "GPB6", "GPB7", "NC", "EP",
+        ],
+        required: &["VDD", "GND", "SCL", "SDA", "A0", "A1", "RESET"],
+        needs: &["supply", "supply_max", "signal_headroom", "input_levels", "pins", "output_ohms", "pull_up_ohms_gpio"],
+        ..I2C
+    },
 ];

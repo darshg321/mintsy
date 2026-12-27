@@ -363,7 +363,7 @@ impl Device for St25dv {
         self.show_harvest(io);
     }
     /// A write that was going on is lost.
-    fn power_off(&mut self) {
+    fn power_off(&mut self, _io: &mut Io) {
         self.programming = None;
         self.boot();
     }

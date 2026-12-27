@@ -4,6 +4,7 @@
 #[path = "../chips_support.rs"]
 mod chips_support;
 mod icm456xx;
+mod mcp23xxx;
 mod qmc6309;
 mod sgp4x;
 mod sht4x;

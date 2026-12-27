@@ -190,6 +190,7 @@ Sensors, displays, expanders and memories on I2C and SPI (`crates/parts/src/bus_
 | `TCS34xx` | `VDD` `GND` `SCL` `SDA` `INT` `NC` |
 | `ST25DVxxKC` | `VDD` `GND` `SCL` `SDA` `GPO` `V_EH` `AC0` `AC1` `EP` |
 | `ICM456xx` | `VDD` `VDDIO` `GND` `CS` `SCL` `SDA` `SDO` `INT1` `INT2` `RESV` |
+| `MCP23xxx` | `VDD` `GND` `SCL` `SDA` `SDO` `CS` `A0`..`A2` `RESET` `INTA` `INTB` `GPA0`..`GPB7`; the small ones have `GPA` and `INTA` |
 | `SSD1306` | `VDD` `GND` `SCL` `SDA` `CS` `DC` `RES` `BS0`..`BS2`, `VPANEL` (the pin VCC) `VBAT` `VCOMH` `IREF` `C1P`..; param `height` 64 or 32 |
 
 A chip there is a `Device` in `shell.rs`: it says what its registers or commands do, and the shell handles supplies, levels,
