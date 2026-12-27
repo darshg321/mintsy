@@ -79,7 +79,7 @@ fn block(area: &[u8]) -> Result<Option<Block<'_>>, String> {
         [] => return Ok(None),
         [kind @ (NULL | TERMINATOR), rest @ ..] => return Ok(Some((*kind, &[], rest))),
         [kind, 0xFF, high, low, rest @ ..] => (*kind, usize::from(u16::from_be_bytes([*high, *low])), rest),
-        [kind, length @ 0..0xFF, rest @ ..] => (*kind, usize::from(*length), rest),
+        [kind, length @ 0..=0xFE, rest @ ..] => (*kind, usize::from(*length), rest),
         _ => return Err("a TLV block has no length".into()),
     };
     let (value, rest) = rest
@@ -89,7 +89,9 @@ fn block(area: &[u8]) -> Result<Option<Block<'_>>, String> {
 }
 
 /// The first NDEF message and what follows it.
-fn first_message(memory: &[u8]) -> Result<Option<(&[u8], &[u8])>, String> {
+type Found<'a> = Option<(&'a [u8], &'a [u8])>;
+
+fn first_message(memory: &[u8]) -> Result<Found<'_>, String> {
     let mut rest = area(memory)?;
     while let Some((kind, value, after)) = block(rest)? {
         match kind {
@@ -294,22 +296,30 @@ fn strange(record: &Record, bad: &[u8], whole: Option<usize>) -> Trouble {
         bytes.push_str(" ..");
     }
     let length = record.payload.len();
-    let mut text = format!("holds {what} with bytes in it that cannot be part of one: {bytes}");
-    if bad.first() == Some(&TERMINATOR) {
-        text.push_str(&format!(". FE is the end mark of the tag, so the payload length of the record, {length}, is too large"));
-        if let Some(whole) = whole.filter(|_| !poster) {
-            let (record, message) = (length - bad.len(), whole - bad.len());
-            text.push_str(&format!(": it should be {record}, and the length of the message {message} instead of {whole}"));
+    let (right, total) = (length - bad.len(), whole.unwrap_or(0));
+    let cause = match bad {
+        [TERMINATOR, ..] => {
+            format!(". FE is the end mark of the tag, so the payload length of the record, {length}, is too large")
         }
-    }
-    text.push_str(&match (record.kind, record.payload) {
+        _ => String::new(),
+    };
+    let remedy = match (bad, whole) {
+        ([TERMINATOR, ..], Some(_)) if !poster => {
+            format!(": it should be {right}, and the length of the message {} instead of {total}", total - bad.len())
+        }
+        _ => String::new(),
+    };
+    let effect = match (record.kind, record.payload) {
         (b"U", [prefix, rest @ ..]) => {
-            let good = &rest[..rest.len() - bad.len()];
-            let address = format!("{}{}", prefix_of(*prefix), String::from_utf8_lossy(good));
-            format!(". Some phones ignore such a record, others open {address} with these bytes added, which leads nowhere")
+            let address = format!("{}{}", prefix_of(*prefix), String::from_utf8_lossy(&rest[..rest.len() - bad.len()]));
+            format!("others open {address} with these bytes added, which leads nowhere")
         }
-        _ => ". Some phones ignore such a record, others show these bytes as junk".into(),
-    });
+        _ => "others show these bytes as junk".into(),
+    };
+    let text = format!(
+        "holds {what} with bytes in it that cannot be part of one: {bytes}{cause}{remedy}. Some phones ignore such a record, \
+         {effect}"
+    );
     Trouble { severity: Severity::Warning, code: "nfc-content", text }
 }
 
@@ -435,7 +445,8 @@ mod tests {
         let short = [0xE1, 0x40, 0x01, 0x00, 0x03, 0x20, 0xD1, 0x01];
         assert_eq!(codes(&short), ["nfc-length"], "beyond the end of the memory");
         // inside a smart poster
-        let poster = |last: u8| tag(&[&[0x03, 13, 0xD1, 0x02, 8, b'S', b'p', 0xD1, 0x01, 0x04, 0x55, 0x04, b'a', b'.', last, 0xFE]]);
+        let poster =
+            |last: u8| tag(&[&[0x03, 13, 0xD1, 0x02, 8, b'S', b'p', 0xD1, 0x01, 0x04, 0x55, 0x04, b'a', b'.', last, 0xFE]]);
         assert_eq!((codes(&poster(b'b')), codes(&poster(0))), (vec![], vec!["nfc-content"]));
     }
 
@@ -445,7 +456,8 @@ mod tests {
         assert_eq!(codes(&tag(&[&message])), ["nfc-no-terminator"]);
         assert_eq!(codes(&tag(&[&message, &[0x00, 0x00, 0xFE]])), [""; 0], "null blocks may come before it");
         assert_eq!(codes(&tag(&[&message, &[0xFD, 0x01, 0x55, 0xFE]])), [""; 0], "and other blocks");
-        let full = [0xE1, 0x40, 0x02, 0x00, 0x03, 14, 0xD1, 0x01, 10, 0x55, 0x04, b'd', b'a', b'r', b's', b'h', b'.', b'a', b'p', b'p'];
+        let full =
+            [0xE1, 0x40, 0x02, 0x00, 0x03, 14, 0xD1, 0x01, 10, 0x55, 0x04, b'd', b'a', b'r', b's', b'h', b'.', b'a', b'p', b'p'];
         assert_eq!(troubles(&full), [], "no room");
         // not meant for phones, or still empty
         assert_eq!((codes(&[0; 64]), codes(&tag(&[])), codes(&tag(&[&[0x03, 0x00, 0xFE]]))), (vec![], vec![], vec![]));
