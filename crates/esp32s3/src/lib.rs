@@ -34,6 +34,7 @@ mod memory;
 mod nor;
 mod outside;
 mod pcnt;
+mod pdm;
 mod plain;
 mod psram;
 mod reset;

@@ -1,6 +1,6 @@
 //! Runs a flash image on a module with nothing around it but its supply, and prints what it writes on UART0:
 //! `cargo run -p esp32s3 --profile fast --example boot -- sketch.ino.merged.bin [milliseconds] [flash MB] [PSRAM MB] [lines]`
-//! `FLASH_OUT=file` saves the flash afterwards.
+//! `FLASH_OUT=file` saves the flash afterwards, `BREAK=42001234,..` tells when code gets to an address.
 use board::{BoardSpec, Ctx, Fabric, Part, PartSpec, PinSpec, Processor};
 use esp32s3::{Esp32s3, Firmware};
 use std::io::Write as _;
@@ -56,6 +56,11 @@ fn main() -> Result<(), String> {
     let unit = board.processors()[0];
     let mut chip = Esp32s3::new(&mut board, unit, &spec.parts[0], Some(&firmware))?;
     chip.keep_console();
+    if let Ok(list) = std::env::var("BREAK") {
+        for address in list.split(',').filter_map(|a| u32::from_str_radix(a.trim_start_matches("0x"), 16).ok()) {
+            chip.set_breakpoint(address, true);
+        }
+    }
     let (start, end) = (Instant::now(), (number(1, 1000.0) * 1e6) as u64);
     let mut out = std::io::stdout();
     while chip.now() < end {
@@ -63,6 +68,13 @@ fn main() -> Result<(), String> {
         let result = chip.run_until(&mut board, until);
         out.write_all(&chip.take_console()).map_err(|error| error.to_string())?;
         if let Err(reason) = result {
+            if reason.starts_with("breakpoint") {
+                let cores = [0, 1].map(|n| {
+                    format!("{} cycles, a2 0x{:08x}, a10 0x{:08x}", chip.cpu(n).cycles(), chip.cpu(n).reg(2), chip.cpu(n).reg(10))
+                });
+                println!("--- {} ns: {reason}; {}", chip.now(), cores.join("; "));
+                continue;
+            }
             println!("\n--- stopped: {reason}");
             break;
         }
