@@ -1,5 +1,5 @@
 //! Discrete semiconductors in one package: diode pairs, clamps, multicolour LEDs and bipolar transistors.
-use crate::passive::Junction;
+use crate::passive::{Junction, join_pads};
 use board::{Branch, Ctx, Part, PartSpec, PinId, Severity};
 use serde_json::{Value, json};
 
@@ -64,6 +64,13 @@ impl DiodeArray {
 
 impl Part for DiodeArray {
     fn start(&mut self, ctx: &mut Ctx) {
+        // protection chips have two pads per line, so that the trace may run through them
+        let mut lines: Vec<&str> = self.diodes.iter().flat_map(|diode| [&*diode.anode, &*diode.cathode]).collect();
+        lines.sort_unstable();
+        lines.dedup();
+        for line in lines {
+            join_pads(ctx, line);
+        }
         for diode in &mut self.diodes {
             if let (Some(anode), Some(cathode)) = (ctx.soldered_pin(&diode.anode), ctx.soldered_pin(&diode.cathode)) {
                 diode.junction = Some(Junction::new(ctx, anode, cathode, diode.vf, diode.ohms));
