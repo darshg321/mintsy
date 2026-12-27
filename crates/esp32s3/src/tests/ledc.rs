@@ -111,6 +111,23 @@ fn a_fade_goes_step_by_step_and_ends_with_an_interrupt() {
     assert_eq!(rig.read(LEDC + 0x0C) >> 31, 0);
 }
 
+/// `ledcFade(pin, 0, 1000, 200)` at 5 kHz: a step of 1 in every period of 200 us, many of them in each event.
+#[test]
+fn a_fade_of_a_fast_pwm_takes_as_long_as_its_periods() {
+    let mut rig = rig(5000, 10);
+    rig.write(LEDC + 0x08, 0);
+    rig.write(LEDC, OUT);
+    rig.write(LEDC + 0x0C, 1 << 31 | 1 << 30 | 1000 << 20 | 1 << 10 | 1);
+    rig.write(INT_ENA, 1 << 4);
+    rig.modify(LEDC, UPDATE, UPDATE);
+    rig.run(50_000_000);
+    let quarter = rig.read(LEDC + 0x10) >> 4;
+    assert!((244..=251).contains(&quarter), "{quarter}");
+    let took = rig.wait(source::LEDC, 1_000_000_000);
+    assert!(took.abs_diff(150_000_000) < 1_000_000, "{took}");
+    assert_eq!(rig.read(LEDC + 0x10) >> 4, 1000);
+}
+
 #[test]
 fn a_timer_counts_and_interrupts_when_it_overflows() {
     let mut rig = rig(1000, 10);
