@@ -110,7 +110,7 @@ impl Cpu {
         if self.fp_host && value != 0 {
             return ((value as f64 / f64::from(1u32 << (scale & 15))) as f32).to_bits();
         }
-        self.soft(|env| env.from_int(value, scale & 15))
+        self.soft(|env| env.int_to_float(value, scale & 15))
     }
 
     #[inline(always)]

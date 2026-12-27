@@ -1,0 +1,470 @@
+//! Runs a circuit. Only what changes costs time.
+//!
+//! No values are stored per wire. A gate keeps the index into its table, and a wire that changes flips one bit in each
+//! index that it feeds. A gate whose index changed is marked in a bit map ordered by depth, so that going through the map
+//! once evaluates every gate at most once, after all its inputs. Flip-flops lie 64 to a unit that shares clock, enable and
+//! reset; per unit there is a word with the outputs and a word with the bits where input and output differ. A clock edge
+//! looks only at units that may change ("hot") and flips just those bits. When no unit of a clock is hot, all its further
+//! edges are skipped at once.
+use crate::blocks::{Mac, Ram, Spram, WORDS};
+use std::ops::Range;
+
+/// Who listens to a wire: gates first, then everything else.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Span {
+    pub start: u32,
+    pub gates: u16,
+    pub others: u32,
+}
+
+/// A listener that is no gate: kind in the upper three bits, then what the kind needs.
+pub(crate) mod listener {
+    pub const KIND: u32 = 29;
+    /// Data input of a flip-flop: unit and bit.
+    pub const DATA: u32 = 1;
+    pub const ENABLE: u32 = 2;
+    pub const RESET: u32 = 3;
+    /// Bit of an input word of a block.
+    pub const WORD: u32 = 4;
+    pub const CLOCK: u32 = 5;
+    /// A wire that somebody outside watches.
+    pub const WATCH: u32 = 6;
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Node {
+    pub table: u64,
+    pub span: Span,
+    pub index: u8,
+    pub out: u8,
+    /// Block whose combinational part this is, plus one.
+    pub block: u16,
+}
+
+/// Bits of `Unit::control`.
+pub(crate) const ENABLED: u8 = 1;
+pub(crate) const RESETTING: u8 = 2;
+
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Unit {
+    /// Outputs.
+    pub q: u64,
+    /// Where data and output differ.
+    pub pending: u64,
+    /// What a reset leaves, and the bits in use.
+    pub reset_to: u64,
+    pub used: u64,
+    pub control: u8,
+    pub is_async: bool,
+    /// Block plus one, and which of its ports; 0 for flip-flops.
+    pub block: u16,
+    pub port: u8,
+}
+
+pub(crate) enum Model {
+    Ram(Ram),
+    Spram(Spram),
+    Mac(Mac),
+}
+
+pub(crate) struct BlockState {
+    pub model: Model,
+    pub out: u64,
+    /// First of its outputs in `Wiring::block_spans`.
+    pub spans: u32,
+    /// The node of its combinational part.
+    pub node: Option<u32>,
+    /// The unit of the read port, which has to look again after a write.
+    pub reader: u32,
+}
+
+/// The units clocked by the two edges of a wire, as words of the hot map.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ClockNet {
+    pub rising: Range<usize>,
+    pub falling: Range<usize>,
+    pub level: bool,
+}
+
+/// What does not change while running.
+#[derive(Default)]
+pub(crate) struct Wiring {
+    pub listeners: Vec<u32>,
+    /// One per bit of every unit.
+    pub ff_spans: Vec<Span>,
+    pub block_spans: Vec<Span>,
+    /// Wires driven from outside: what they feed besides clocks, and the clock they are.
+    pub inputs: Vec<(Span, Option<u32>)>,
+    /// Unit and node behind each input word of a block (`u32::MAX`: none).
+    pub word_unit: Vec<u32>,
+    pub word_node: Vec<u32>,
+}
+
+/// What a changing wire touches.
+#[derive(Default)]
+pub(crate) struct Live {
+    pub nodes: Vec<Node>,
+    pub dirty: Vec<u64>,
+    /// One bit per word of `dirty`.
+    pub summary: Vec<u64>,
+    pub units: Vec<Unit>,
+    pub hot: Vec<u64>,
+    pub words: Vec<u32>,
+    pub clocks: Vec<ClockNet>,
+    /// Clock wires that moved while the gates settled.
+    pub ticks: Vec<u32>,
+    /// Units whose asynchronous reset became active.
+    pub resets: Vec<u32>,
+    pub watched: Vec<u64>,
+    pub watched_changed: bool,
+}
+
+pub struct Engine {
+    pub(crate) wiring: Wiring,
+    pub(crate) live: Live,
+    pub(crate) blocks: Vec<BlockState>,
+    /// Units and the bits that flip, collected before anything moves.
+    flips: Vec<(u32, u64)>,
+    /// Levels of the inputs.
+    pub(crate) levels: Vec<bool>,
+    /// The gates kept changing and were stopped.
+    pub oscillates: bool,
+    pub evaluations: u64,
+}
+
+const NONE: u32 = u32::MAX;
+/// Evaluations of the average gate in one go before a loop counts as oscillating.
+const ROUNDS_MAX: usize = 64;
+
+impl Live {
+    #[inline]
+    fn mark(&mut self, node: usize) {
+        self.dirty[node >> 6] |= 1 << (node & 63);
+        self.summary[node >> 12] |= 1 << (node >> 6 & 63);
+    }
+    #[inline]
+    fn heat(&mut self, unit: usize) {
+        self.hot[unit >> 6] |= 1 << (unit & 63);
+    }
+
+    /// The wire with these listeners changed.
+    #[inline]
+    fn spread(&mut self, wiring: &Wiring, span: Span) {
+        let start = span.start as usize;
+        let middle = start + usize::from(span.gates);
+        for listener in &wiring.listeners[start..middle] {
+            let node = (listener >> 3) as usize;
+            self.nodes[node].index ^= 1 << (listener & 7);
+            self.mark(node);
+        }
+        for listener in &wiring.listeners[middle..middle + span.others as usize] {
+            self.tell(wiring, *listener);
+        }
+    }
+
+    #[inline]
+    fn tell(&mut self, wiring: &Wiring, listener: u32) {
+        let rest = (listener & ((1 << listener::KIND) - 1)) as usize;
+        match listener >> listener::KIND {
+            listener::DATA => {
+                self.units[rest >> 6].pending ^= 1 << (rest & 63);
+                self.heat(rest >> 6);
+            }
+            listener::ENABLE => {
+                self.units[rest].control ^= ENABLED;
+                self.heat(rest);
+            }
+            listener::RESET => {
+                let unit = &mut self.units[rest];
+                unit.control ^= RESETTING;
+                if unit.is_async && unit.control & RESETTING != 0 {
+                    self.resets.push(rest as u32);
+                }
+                self.heat(rest);
+            }
+            listener::WORD => {
+                self.words[rest >> 5] ^= 1 << (rest & 31);
+                let (unit, node) = (wiring.word_unit[rest >> 5], wiring.word_node[rest >> 5]);
+                self.heat(unit as usize);
+                if node != NONE {
+                    self.mark(node as usize);
+                }
+            }
+            listener::CLOCK => {
+                self.clocks[rest].level ^= true;
+                self.ticks.push(rest as u32);
+            }
+            _ => {
+                self.watched[rest >> 6] ^= 1 << (rest & 63);
+                self.watched_changed = true;
+            }
+        }
+    }
+}
+
+impl Engine {
+    pub(crate) fn new(wiring: Wiring, live: Live, blocks: Vec<BlockState>) -> Self {
+        let levels = vec![false; wiring.inputs.len()];
+        let mut engine = Self { wiring, live, blocks, flips: Vec::new(), levels, oscillates: false, evaluations: 0 };
+        // everything is low; one look at everything makes it true
+        for node in 0..engine.live.nodes.len() {
+            engine.live.mark(node);
+        }
+        for unit in 0..engine.live.units.len() {
+            let state = engine.live.units[unit];
+            engine.live.heat(unit);
+            if state.is_async && state.control & RESETTING != 0 {
+                engine.live.resets.push(unit as u32);
+            }
+        }
+        engine.settle();
+        engine.live.watched_changed = true;
+        engine
+    }
+
+    /// Level of watched wire `index`, in the order given when the circuit was compiled.
+    pub fn watched(&self, index: usize) -> bool {
+        self.live.watched[index >> 6] >> (index & 63) & 1 == 1
+    }
+    /// Watched wires as a bit map.
+    pub fn watched_words(&self) -> &[u64] {
+        &self.live.watched
+    }
+    /// Did a watched wire change since the last call?
+    pub fn take_changed(&mut self) -> bool {
+        std::mem::take(&mut self.live.watched_changed)
+    }
+
+    /// Sets an input and lets the circuit settle.
+    pub fn set(&mut self, input: usize, level: bool) {
+        if self.levels[input] == level {
+            return;
+        }
+        self.levels[input] = level;
+        let (span, clock) = self.wiring.inputs[input];
+        if let Some(clock) = clock {
+            let clock = &mut self.live.clocks[clock as usize];
+            clock.level = level;
+            let units = if level { clock.rising.clone() } else { clock.falling.clone() };
+            self.collect(units);
+        }
+        self.live.spread(&self.wiring, span);
+        self.apply();
+        self.settle();
+    }
+
+    pub fn level(&self, input: usize) -> bool {
+        self.levels[input]
+    }
+    pub fn has_multiplier_or_spram(&self) -> bool {
+        self.blocks.iter().any(|b| !matches!(b.model, Model::Ram(_)))
+    }
+    /// Nothing in the circuit reads this input.
+    pub fn is_unused(&self, input: usize) -> bool {
+        let (span, clock) = &self.wiring.inputs[input];
+        clock.is_none() && span.gates == 0 && span.others == 0
+    }
+    /// Would edges of this input change nothing?
+    pub fn is_idle(&self, input: usize) -> bool {
+        let (span, clock) = &self.wiring.inputs[input];
+        let is_cold = |units: &Range<usize>| self.live.hot[units.clone()].iter().all(|w| *w == 0);
+        let clock_is_cold = clock.is_none_or(|clock| {
+            let clock = &self.live.clocks[clock as usize];
+            is_cold(&clock.rising) && is_cold(&clock.falling)
+        });
+        clock_is_cold && span.gates == 0 && span.others == 0
+    }
+    /// Does anything listen to the falling edges of this input?
+    pub fn needs_falling(&self, input: usize) -> bool {
+        let (span, clock) = &self.wiring.inputs[input];
+        span.gates > 0 || span.others > 0 || clock.is_some_and(|c| !self.live.clocks[c as usize].falling.is_empty())
+    }
+    /// A rising edge of an input whose falling edges nobody hears.
+    #[inline]
+    pub fn pulse(&mut self, input: usize) {
+        if let Some(clock) = self.wiring.inputs[input].1 {
+            let units = self.live.clocks[clock as usize].rising.clone();
+            self.collect(units);
+            self.apply();
+            self.settle();
+        }
+    }
+
+    /// Finds what changes at a clock edge, from the values before the edge.
+    #[inline]
+    fn collect(&mut self, words: Range<usize>) {
+        for word in words {
+            let mut hot = std::mem::take(&mut self.live.hot[word]);
+            while hot != 0 {
+                let index = word << 6 | hot.trailing_zeros() as usize;
+                hot &= hot - 1;
+                let unit = &self.live.units[index];
+                if unit.block != 0 {
+                    self.clock_block(index);
+                    continue;
+                }
+                let flips = match unit.control {
+                    ENABLED => unit.pending,
+                    // the reset of a flip-flop without asynchronous reset waits for clock and enable
+                    c if c & RESETTING != 0 && !unit.is_async && c & ENABLED != 0 => (unit.q ^ unit.reset_to) & unit.used,
+                    _ => 0,
+                };
+                if flips != 0 {
+                    self.flips.push((index as u32, flips));
+                }
+            }
+        }
+    }
+
+    fn clock_block(&mut self, index: usize) {
+        let unit = self.live.units[index];
+        let number = usize::from(unit.block) - 1;
+        let block = &mut self.blocks[number];
+        let words = [0, 1, 2].map(|i| self.live.words[number * WORDS + i]);
+        let new = match &mut block.model {
+            Model::Ram(ram) if unit.port == 0 => ram.read(words[0]),
+            Model::Ram(ram) => {
+                if ram.write(words[1], words[2]) {
+                    self.live.heat(block.reader as usize);
+                }
+                None
+            }
+            Model::Spram(ram) => ram.clock(words[0], words[1]),
+            Model::Mac(mac) => {
+                if mac.clock(words) {
+                    self.live.heat(index);
+                    // its outputs follow with the gates
+                    self.flips.push((index as u32, 0));
+                }
+                None
+            }
+        };
+        let flips = new.map_or(0, |new| block.out ^ u64::from(new));
+        if flips != 0 {
+            self.flips.push((index as u32, flips));
+        }
+    }
+
+    /// Makes the collected changes.
+    #[inline]
+    fn apply(&mut self) {
+        for at in 0..self.flips.len() {
+            let (index, mut flips) = self.flips[at];
+            let unit = &mut self.live.units[index as usize];
+            let (spans, base) = if unit.block == 0 {
+                unit.q ^= flips;
+                unit.pending ^= flips;
+                (&self.wiring.ff_spans, (index as usize) << 6)
+            } else {
+                let block = &mut self.blocks[usize::from(unit.block) - 1];
+                block.out ^= flips;
+                if let Some(node) = block.node {
+                    self.live.mark(node as usize);
+                }
+                (&self.wiring.block_spans, block.spans as usize)
+            };
+            while flips != 0 {
+                let span = spans[base + flips.trailing_zeros() as usize];
+                flips &= flips - 1;
+                self.live.spread(&self.wiring, span);
+            }
+        }
+        self.flips.clear();
+    }
+
+    /// Evaluates gates, then the clocks and resets that they moved, until all is quiet.
+    #[inline]
+    fn settle(&mut self) {
+        loop {
+            self.settle_gates();
+            if !self.live.resets.is_empty() {
+                let resets = std::mem::take(&mut self.live.resets);
+                for index in &resets {
+                    let unit = &self.live.units[*index as usize];
+                    // it may have ended again
+                    let active = unit.control & RESETTING != 0;
+                    let flips = if active { (unit.q ^ unit.reset_to) & unit.used } else { 0 };
+                    if flips != 0 {
+                        self.flips.push((*index, flips));
+                    }
+                }
+                self.live.resets = resets;
+                self.live.resets.clear();
+            } else if !self.live.ticks.is_empty() {
+                let ticks = std::mem::take(&mut self.live.ticks);
+                for tick in &ticks {
+                    let clock = &self.live.clocks[*tick as usize];
+                    let units = if clock.level { clock.rising.clone() } else { clock.falling.clone() };
+                    self.collect(units);
+                }
+                self.live.ticks = ticks;
+                self.live.ticks.clear();
+            } else {
+                return;
+            }
+            self.apply();
+        }
+    }
+
+    #[inline]
+    fn settle_gates(&mut self) {
+        let mut budget = self.live.nodes.len() * ROUNDS_MAX;
+        // a loop may mark an earlier gate again, so go on until a whole pass finds nothing
+        while let Some(top) = self.live.summary.iter().position(|s| *s != 0) {
+            for group in top..self.live.summary.len() {
+                while self.live.summary[group] != 0 {
+                    let word = group << 6 | self.live.summary[group].trailing_zeros() as usize;
+                    self.live.summary[group] &= self.live.summary[group] - 1;
+                    while self.live.dirty[word] != 0 {
+                        let node = word << 6 | self.live.dirty[word].trailing_zeros() as usize;
+                        self.live.dirty[word] &= self.live.dirty[word] - 1;
+                        self.evaluate(node);
+                        budget = budget.saturating_sub(1);
+                        if budget == 0 {
+                            self.give_up();
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[inline]
+    fn evaluate(&mut self, index: usize) {
+        self.evaluations += 1;
+        let node = &mut self.live.nodes[index];
+        if node.block != 0 {
+            let block = usize::from(node.block) - 1;
+            self.evaluate_block(block);
+            return;
+        }
+        let out = (node.table >> (node.index & 63) & 1) as u8;
+        if out != node.out {
+            node.out = out;
+            let span = node.span;
+            self.live.spread(&self.wiring, span);
+        }
+    }
+
+    fn evaluate_block(&mut self, number: usize) {
+        let block = &mut self.blocks[number];
+        let words = [0, 1, 2].map(|i| self.live.words[number * WORDS + i]);
+        let Model::Mac(mac) = &mut block.model else { return };
+        let new = mac.outputs(words);
+        let mut flips = block.out ^ new;
+        block.out = new;
+        let base = block.spans as usize;
+        while flips != 0 {
+            let span = self.wiring.block_spans[base + flips.trailing_zeros() as usize];
+            flips &= flips - 1;
+            self.live.spread(&self.wiring, span);
+        }
+    }
+
+    fn give_up(&mut self) {
+        self.oscillates = true;
+        self.live.dirty.fill(0);
+        self.live.summary.fill(0);
+    }
+}

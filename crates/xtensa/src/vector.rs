@@ -39,6 +39,7 @@ impl Cpu {
         bus.gpio_out(self.core(), value, now);
     }
 
+    #[allow(clippy::unused_self)] // until then
     #[inline(never)]
     pub(crate) fn vector_op<B: Bus>(&mut self, _: &mut Memory, _: &mut B, _: Op, _: Cycles) -> Result<(), Failure> {
         Err(Failure::Unknown)

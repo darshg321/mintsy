@@ -3,7 +3,7 @@ use crate::part::Ctx;
 use crate::solver::NONE;
 use crate::state::{Core, Pin};
 use crate::trace::{I2cKind, TraceEvent};
-use crate::{Fabric, Level, Ns, PartId, PinEvent, PinId, SerialByte, Severity, Wave};
+use crate::{Fabric, Lanes, Level, Ns, PartId, PinEvent, PinId, SerialByte, Severity, Wave};
 use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,7 +52,7 @@ impl I2cLink {
     }
 }
 
-fn joined(a: u32, b: u32) -> bool {
+pub(crate) fn joined(a: u32, b: u32) -> bool {
     a == b && a != NONE
 }
 
@@ -100,8 +100,9 @@ impl Fabric {
             if hz > limit {
                 self.core.spi_too_fast(PartId(part as u32), hz, limit);
             }
-            let listening = joined(output, link.input);
-            let talking = joined(input, link.output);
+            let half_duplex = target.lanes() == Lanes { count: 1, reads: false };
+            let listening = joined(output, link.input) || half_duplex;
+            let talking = joined(input, if half_duplex { link.input } else { link.output });
             let mut sent = if listening { value } else { self.core.idle_byte(Some(link.pins[2])) };
             if !right_mode {
                 sent >>= 1; // each side samples while the other one changes its output: everything is a bit late
@@ -116,7 +117,9 @@ impl Fabric {
             }
             // displays only listen: they have no output, see `SpiTarget::pins`
             let silent = link.pins[3] == link.pins[2];
-            if !listening || (!talking && !silent && miso.is_some()) {
+            if half_duplex && !talking && miso.is_some() {
+                self.core.spi_half_duplex(link, miso);
+            } else if !listening || (!talking && !silent && miso.is_some()) {
                 self.core.spi_miswired(link, [mosi, miso], [output, input]);
             }
             if !talking {
@@ -413,6 +416,18 @@ impl Core {
         let names = [self.part_name(first), self.part_name(second)];
         self.report(Severity::Error, "spi-contention", &[&names[0], &names[1]], || {
             format!("{} and {} are selected together and answer on the same MISO line", names[0], names[1])
+        });
+    }
+    #[cold]
+    pub(crate) fn spi_half_duplex(&mut self, link: &SpiLink, miso: Option<PinId>) {
+        let name = self.part_name(PartId(link.part));
+        let own = self.label(link.pins[2]);
+        let problem = miso.map_or_else(
+            || "that line is still being driven from the other side".to_string(),
+            |pin| format!("the firmware listens on {}", self.label(pin)),
+        );
+        self.report(Severity::Warning, "spi-half-duplex", &[&name], || {
+            format!("{name} is in half duplex mode and answers on {own}, but {problem}: nothing arrives")
         });
     }
     /// Data in or data out does not reach the bus master. `master` holds MOSI and MISO, `signals` their signals.

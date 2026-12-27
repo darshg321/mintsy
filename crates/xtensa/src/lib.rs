@@ -34,6 +34,8 @@ mod pie_table;
 #[cfg(test)]
 mod replay;
 mod runs;
+#[cfg(test)]
+mod sequences;
 mod softfloat;
 pub mod sr;
 mod system;
