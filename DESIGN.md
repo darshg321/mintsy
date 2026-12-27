@@ -260,3 +260,80 @@ A wire end is `REF.PAD` or a net name. Faults, on the command line or in the UI,
 
 Stable codes, lower-case with dashes. Always name refs, and write the message for someone holding the board:
 what is wrong and what it will do.
+
+## Processors, programs and computers (second stage)
+
+The simulator started with one STM32F405 that owned the board. It now has to serve any board: with an FPGA, an ESP32-S3, an
+STM32, several of them, or none. The traits are in `crates/board/src/{processor,part,media}.rs`; this is how they fit.
+
+| Crate | Contents |
+|---|---|
+| `machine` | `Machine`: owns the `Fabric` and the `Processor`s of a board, loads their programs, runs them; what `app` and `e2e` use |
+| `stm32f4` | implements `Processor` |
+| `ice40` | iCE40 FPGAs: bitstream to netlist, evaluator, configuration logic, `Processor` |
+| `xtensa` | Xtensa LX7 CPU core of the ESP32-S3. Knows no peripherals, like `cortexm` |
+| `esp32s3` | memory map, boot ROM, flash cache, peripherals, two cores, `Processor` |
+| `usb` | what the computer does: drivers for serial chips, FTDI MPSSE programming, serving USB devices to real programs |
+
+**Processors.** `BoardSpec::processors` lists the references of the parts that have one. Every processor has its own
+event queue in the fabric (`fabric.swap_events(part, buffer)`) and drives pins with the same calls as before. With one
+processor `Machine` hands it the board for whole slices; with several they take turns in slices of 1 us, so signals
+between them are late by up to that much. A processor whose program is missing leaves its pins as an erased chip does.
+
+**Programs.** `firmware = "x.hex"` in `[board]` is short for a board with one processor. The long form:
+
+```toml
+[program.U2]                     # which processor
+file = "~/x/top.bin"
+into = "U4"                      # put it into this memory chip before power-on ...
+offset = 0
+# or
+over = "U6"                      # ... or load it through this USB chip after power-on, as a programming tool does
+pins = { cs = "ADBUS3", creset = "ADBUS4", cdone = "ADBUS5" }   # what that tool drives; default: iceprog's
+```
+
+Without `into` and `over` a program goes into the chip's own flash (STM32, ESP32 modules).
+
+**Bytes and edges.** Hardware peripherals send whole bytes (`spi_transfer`, `mcu_send_serial`, `i2c_*`), FPGAs, logic chips
+and bit-banging firmware move single pins. The fabric translates both ways, so that nobody has to care:
+
+- Edges on a chip's clock pin that no `spi_transfer` made are collected into bytes for its `SpiTarget`, and `next_out` is put
+  on its data output bit by bit at the right clock edge, for one, two or four lines. The same for `I2cTarget` (start, stop,
+  ACK, clock stretching is not needed) and for UART: a pin that `listen`s hears characters from edges.
+- A byte transfer, a character or a burst turns into edges at the right times on wires where something listens that only
+  understands edges: a processor's plain input pin, an FPGA, a logic chip (`Part::on_level` of a part that is no target of
+  that bus). Boards without such listeners pay nothing.
+
+**Sound** (`send_sound`, `on_sound`) follows wires, series resistors and coupling capacitors like video. **Displays** offer
+`Part::screen`. **Voltages** that matter as such (a VGA DAC) are watched with `ctx.watch_volts`.
+
+**Computers.** `UsbHost` is the computer; a chip is attached when D+ and D- reach it through the netlist. `usb` holds the
+drivers of the computer. `boardsim exec BOARD -- program args` runs a real, unmodified program (pyftdi, pyserial, esptool)
+against the simulated USB devices and serial ports, with time running at the speed of the simulation.
+
+## Acceptance
+
+Nothing here may be special-cased for a board: a board name, reference or net name of these boards must not appear in the
+code of any crate except in tests, and everything board-specific is in `boards/<name>/board.toml`.
+
+**Icey** (`~/coding/icey`; its `firmware/README.md` records what the real board did, which makes it the reference).
+
+- `iceyprog.py sram blink/top.bin`, unmodified, configures the FPGA; CDONE rises; LED1 blinks; the RGB LED cycles; LED2 goes off.
+- Flash boot fails as on the real board: programmed flash, CRESET released, the FPGA clocks SCK, retries, and CDONE never
+  rises, with a finding that says why (data lines crossed). With the two lines swapped back (`--fault`) it boots.
+- `iceyprog.py id` gives `ef 40 18`; `flash` writes and verifies; stock `iceprog` pin mapping never configures the FPGA.
+- `uart_flash` + `test.py`: echo, flash ID `ef 40 18`, button. `flashtest.py`: quad matches single.
+- `hwtest.py` `bus`, `sd`, `sdwrite`, `usb`, `button`, `rgb`, `led3`, `sw3`: MAX3421E revision 0x13, a card, a keyboard.
+- VGA: `vga_demo` shows the pictures in `examples/icestudio/vga_demo_preview`, 640x480 at 31.3 kHz and 59.7 Hz; RGB0 is red,
+  RGB1 blue, RGB2 green. `life.ice` is bit-exact against NumPy (`life.py`).
+
+**Ultisense** (`~/coding/ultisense`): ESP32-S3-WROOM-1, a power path, and sensors.
+
+- `firmware/firmware.ino`, built unmodified with arduino-cli, boots through the real boot ROM and second stage bootloader and
+  prints readings from SHT41, SGP40, TCS3400 and QMC6309 that match what the sensors were set to, once per second, on the
+  USB serial port. The NFC tag then holds `https://darsh.app`.
+- Test sketches do the same for the IMU, display, port expander, card, microphone and speakers.
+- USB and battery supply, charging, and both missing: the rails and the status LEDs follow.
+- Faults act as on a bench: SDA and SCL swapped, a missing pull-up, a sensor removed.
+
+**Mini-Air** keeps passing everything it passes now, at the same speed.

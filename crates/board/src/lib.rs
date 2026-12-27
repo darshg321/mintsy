@@ -6,8 +6,10 @@
 mod bus;
 mod checks;
 mod fabric;
+mod media;
 mod part;
 mod paths;
+mod processor;
 mod solver;
 mod spec;
 mod state;
@@ -15,7 +17,9 @@ mod trace;
 
 pub use bus::I2cResult;
 pub use fabric::{Fabric, McuEvent, ModelFactory};
-pub use part::{Branch, Ctx, I2cTarget, Part, SpiTarget};
+pub use media::{I2sFrame, I2sPins, Screen, Sound};
+pub use part::{Branch, Ctx, I2cTarget, I2sTarget, Lanes, Part, PdmTarget, SpiTarget};
+pub use processor::{Control, Line, Processor, SerialPort, UsbFunction};
 pub use spec::{BoardSpec, PartSpec, PinSpec};
 pub use trace::{I2cKind, TraceEvent};
 

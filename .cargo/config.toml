@@ -1,3 +1,3 @@
-# Several builds run at once on 5 cores; keep each one small.
+# Several builds run at once on 12 cores with 15 GB of memory; keep each one small.
 [build]
-jobs = 2
+jobs = 3

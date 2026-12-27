@@ -59,3 +59,10 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 3
+
+# close to release speed without the wait and the memory of fat LTO
+[profile.fast]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+incremental = true

@@ -2,7 +2,9 @@
 use crate::paths::Join;
 use crate::solver::{Edge, NONE};
 use crate::state::{Command, Core, Rail};
-use crate::{Level, Ns, PartId, PinId, SerialByte, Severity, VideoSignal, Wave};
+use crate::{
+    I2sFrame, I2sPins, Level, Ns, PartId, PinId, Screen, SerialByte, SerialPort, Severity, Sound, UsbFunction, VideoSignal, Wave,
+};
 use serde_json::{Map, Value};
 use std::rc::Rc;
 
@@ -23,6 +25,12 @@ pub trait Part {
     fn on_wave(&mut self, _ctx: &mut Ctx, _pin: PinId, _wave: &Rc<Wave>) {}
     /// The video signal at this pin appeared, changed or vanished. Read it with `ctx.video(pin)`.
     fn on_video(&mut self, _ctx: &mut Ctx, _pin: PinId) {}
+    fn on_sound(&mut self, _ctx: &mut Ctx, _pin: PinId, _sound: &Sound) {}
+    /// The voltage at a pin watched with `ctx.watch_volts` changed. Once per settled change of the board, so pins that
+    /// move together are reported after all of them have moved.
+    fn on_volts(&mut self, _ctx: &mut Ctx, _pin: PinId, _volts: Option<f64>) {}
+    /// Somebody used `usb` or `serial`: get to work on what they queued.
+    fn on_usb(&mut self, _ctx: &mut Ctx) {}
     /// Electrical parts only (regulators, diodes, switches). Called on every solver pass while unpowered or
     /// powered alike; read voltages and drive pins until nothing changes.
     fn settle(&mut self, _ctx: &mut Ctx) {}
@@ -37,6 +45,32 @@ pub trait Part {
         None
     }
     fn i2c(&mut self) -> Option<&mut dyn I2cTarget> {
+        None
+    }
+    fn i2s(&mut self) -> Option<&mut dyn I2sTarget> {
+        None
+    }
+    fn pdm(&mut self) -> Option<&mut dyn PdmTarget> {
+        None
+    }
+    /// Its USB device port. Whoever uses it calls `on_usb` afterwards (`Fabric::usb` does).
+    fn usb(&mut self) -> Option<&mut dyn UsbFunction> {
+        None
+    }
+    /// Serial ports a computer gets from this part, counted from 0 until `None`.
+    fn serial(&mut self, _index: usize) -> Option<&mut dyn SerialPort> {
+        None
+    }
+    /// The picture on a display or monitor.
+    fn screen(&self) -> Option<&Screen> {
+        None
+    }
+    /// The sound a speaker made since the last call, or the picture of what a recorder got.
+    fn take_sound(&mut self) -> Vec<Sound> {
+        Vec::new()
+    }
+    /// Contents of a memory chip or card, to be filled before power-on and saved afterwards.
+    fn contents(&mut self) -> Option<&mut Vec<u8>> {
         None
     }
 
@@ -60,6 +94,51 @@ pub trait SpiTarget {
     fn select(&mut self, ctx: &mut Ctx, selected: bool);
     /// Full duplex: returns the byte shifted out during the same eight clocks.
     fn exchange(&mut self, ctx: &mut Ctx, mosi: u8) -> u8;
+    /// The byte that the next `exchange` will return. Changes nothing. A master that wiggles its pins reads it bit by
+    /// bit before the chip has seen the whole byte that comes in, so it can only depend on earlier bytes.
+    fn next_out(&self) -> u8 {
+        0xFF
+    }
+    /// How the next byte travels. Only chips with dual or quad modes need it.
+    fn lanes(&self) -> Lanes {
+        Lanes::default()
+    }
+    /// The third and fourth data line (WP/IO2, HOLD/IO3) of a chip with quad modes.
+    fn quad_pins(&self) -> Option<[PinId; 2]> {
+        None
+    }
+}
+
+/// Data lines in use, 1, 2 or 4. With more than one the byte goes one way only: in when `reads`, else out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Lanes {
+    pub count: u8,
+    /// The chip takes the byte in.
+    pub reads: bool,
+}
+
+impl Default for Lanes {
+    fn default() -> Self {
+        Self { count: 1, reads: true }
+    }
+}
+
+/// An I2S chip. The fabric calls `frame` only while the chip is powered and its clock, select and data pins are on the
+/// wires of the bus.
+pub trait I2sTarget {
+    fn pins(&self) -> I2sPins;
+    /// One frame passes. A chip that sends returns its left and right sample (zero for the half it leaves alone).
+    fn frame(&mut self, ctx: &mut Ctx, frame: &I2sFrame) -> [i32; 2];
+}
+
+/// A chip with a one-bit pulse density output: a digital microphone.
+pub trait PdmTarget {
+    /// Clock, data.
+    fn pins(&self) -> [PinId; 2];
+    /// Sends on the rising edge of the clock (the left channel by custom) instead of the falling one.
+    fn rising(&self) -> bool;
+    /// The next `out.len() * 8` bits at this clock, most significant first.
+    fn bits(&mut self, ctx: &mut Ctx, clock_hz: u32, out: &mut [u8]);
 }
 
 pub trait I2cTarget {
