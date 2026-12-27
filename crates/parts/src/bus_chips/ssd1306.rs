@@ -433,7 +433,7 @@ impl Device for Ssd1306 {
         self.frame_due = false;
         self.initialize(io);
     }
-    fn power_off(&mut self) {
+    fn power_off(&mut self, _io: &mut Io) {
         self.settings.on = false;
         self.screen.rgb.fill(0);
         self.screen.version += 1;

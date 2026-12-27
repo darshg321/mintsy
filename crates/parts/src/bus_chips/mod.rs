@@ -3,7 +3,9 @@
 //! What a chip measures is set from outside, with the same names everywhere: `temperature_c`, `humidity_rh`,
 //! `pressure_pa`, `light_lux`, `field_ut`, `accel_g`, `gyro_dps`... See DESIGN.md, "Settings of sensors".
 mod icm456xx;
+mod mcp23xxx;
 mod ndef;
+mod port;
 mod qmc6309;
 mod sensirion;
 mod sgp4x;
@@ -13,7 +15,7 @@ mod ssd1306;
 mod st25dv;
 mod tcs34xx;
 
-use board::{Ns, Part, PartSpec, PinId};
+use board::{Branch, Ns, Part, PartSpec, PinId};
 use serde_json::{Value, json};
 use shell::Io;
 
@@ -26,6 +28,7 @@ pub(crate) fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
         "ST25DVxxKC" => st25dv::new(spec),
         "ICM456xx" => icm456xx::new(spec),
         "SSD1306" => ssd1306::new(spec),
+        "MCP23xxx" => mcp23xxx::new(spec),
         _ => None,
     }
 }
@@ -201,26 +204,36 @@ impl Light {
 
 /// An interrupt or alert output, which a board may leave open.
 #[derive(Debug, Clone, Copy, Default)]
-struct Line(Option<PinId>);
+struct Line {
+    pin: Option<PinId>,
+    high: Option<Branch>,
+}
+
+/// Resistance of an output that is high, in the absence of a better figure.
+const OUTPUT_OHMS: f64 = 30.0;
 
 impl Line {
-    fn find(io: &Io, name: &str) -> Self {
-        Self(io.pin(name))
+    /// Only in `attach`.
+    fn find(io: &mut Io, name: &str) -> Self {
+        let pin = io.pin(name);
+        Self { pin, high: pin.and_then(|pin| io.output(pin)) }
     }
     /// Open drain: pull the wire low or let go of it.
     fn pull_low(self, io: &mut Io, active: bool) {
-        match self.0 {
-            Some(pin) if active => io.drive_logic(pin, false),
-            Some(pin) => io.release(pin),
-            None => {}
-        }
+        self.show(io, !active, false);
     }
     /// A level, by a driver that is push-pull or can only pull low.
     fn show(self, io: &mut Io, high: bool, push_pull: bool) {
-        match self.0 {
-            Some(pin) if high && !push_pull => io.release(pin),
-            Some(pin) => io.drive_logic(pin, high),
-            None => {}
+        let (Some(pin), Some(branch)) = (self.pin, self.high) else { return };
+        if high {
+            io.release(pin);
+        } else {
+            io.drive_logic(pin, false);
+        }
+        if high && push_pull {
+            io.close_branch(branch, OUTPUT_OHMS, 0.0);
+        } else {
+            io.open_branch(branch);
         }
     }
 }
