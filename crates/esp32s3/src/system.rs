@@ -84,7 +84,19 @@ impl System {
 impl Soc {
     pub(crate) fn system_reset(&mut self) {
         self.system = System::new();
-        self.clocks = Clocks::RESET;
+        self.set_clocks(Clocks::RESET);
+    }
+
+    fn set_clocks(&mut self, clocks: Clocks) {
+        let before = std::mem::replace(&mut self.clocks, clocks);
+        if before.cpu != clocks.cpu {
+            self.timeline.turn(self.now, clocks.cpu);
+            self.forget_deadline();
+            self.stop = true;
+        }
+        if before.apb != clocks.apb {
+            self.timer_groups_reclocked();
+        }
     }
 
     /// CRC of RTC fast memory, with which the ROM checks the code it runs after deep sleep (TRM 10.6). Address and length
@@ -134,11 +146,8 @@ impl Soc {
                 }
                 match offset {
                     CPU_PER_CONF | SYSCLK_CONF => {
-                        let before = std::mem::replace(&mut self.clocks, self.system.clocks());
-                        self.stop |= before.cpu != self.clocks.cpu;
-                        if before.apb != self.clocks.apb {
-                            self.timer_groups_reclocked();
-                        }
+                        let clocks = self.system.clocks();
+                        self.set_clocks(clocks);
                     }
                     CORE_1_CONTROL_0 => self.stop = true,
                     MEM_CRC_CONF if value >> 8 & 1 != 0 => self.rtc_memory_crc(mem, value),

@@ -4,7 +4,7 @@
 //!
 //! | Agent | Files |
 //! |---|---|
-//! | espsoc | `lib` `soc` `unit` `bus` `machine` `system` `clock` `counter` `events` `interrupt` `memory` `cache` `flash` `nor` `psram` `rtc` `sleep` `reset` `efuse` `systimer` `timer_group` `crypto/*` `plain` (permission control and other registers without effect) `bench` |
+//! | espsoc | `lib` `soc` `unit` `bus` `chip` `firmware` `console` `system` `clock` `counter` `events` `interrupt` `memory` `cache` `flash` `nor` `psram` `rtc` `sleep` `reset` `efuse` `systimer` `timer_group` `crypto/*` `plain` (permission control and other registers without effect) `bench` |
 //! | espio | `gpio` (GPIO matrix, IO MUX, RTC IO, sigma delta) `uart` `i2c` `spi` (SPI2, SPI3) `gdma` `i2s` `ledc` `rmt` `pcnt` `mcpwm` `adc` (SENS, `APB_SARADC`, temperature sensor) `usb_serial_jtag` |
 //!
 //! In the files of the other half change only what a call across needs. Each peripheral may grow into a folder of its own.
@@ -33,8 +33,10 @@
 //!   `mem.read` and `mem.write`, which know SRAM and the mapped PSRAM.
 //! - **Findings**: `self.report_feature(unit, "what")` for a mode without a model, `self.fabric.report` for the rest.
 use crate::adc::Adc;
+use crate::bus::Timeline;
 use crate::cache::Cache;
 use crate::clock::{Clocks, Ticks, ns, ticks_at};
+use crate::console::Console;
 use crate::crypto::{Aes, Rsa, Sha};
 use crate::efuse::{Efuse, Identity};
 use crate::events::{Events, NEVER, slot};
@@ -74,6 +76,12 @@ pub(crate) struct Soc {
     /// The core that makes the access being handled.
     pub core: usize,
     pub clocks: Clocks,
+    pub timeline: Timeline,
+    /// The next event, as a tick and as the cycle at which the cores have to look after it.
+    pub deadline: (Ticks, xtensa::Cycles),
+    /// The core that does not run now sleeps, so it should learn of its interrupts soon.
+    pub other_sleeps: bool,
+    pub console: Console,
     pub events: Events,
     pub matrix: Matrix,
     pub system: System,
@@ -129,6 +137,10 @@ impl Soc {
             now: 0,
             core: 0,
             clocks: Clocks::RESET,
+            timeline: Timeline::new(Clocks::RESET.cpu),
+            deadline: (NEVER, xtensa::Cycles::MAX),
+            other_sleeps: false,
+            console: Console::default(),
             events: Events::new(),
             matrix: Matrix::new(),
             system: System::new(),

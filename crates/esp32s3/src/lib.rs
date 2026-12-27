@@ -12,12 +12,15 @@
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
 mod adc;
+mod bus;
 mod cache;
 mod clock;
+mod console;
 mod counter;
 mod crypto;
 mod efuse;
 mod events;
+mod firmware;
 mod flash;
 mod gdma;
 mod gpio;
@@ -43,6 +46,8 @@ mod timer_group;
 mod uart;
 mod unit;
 mod usb_serial_jtag;
+
+pub use firmware::Firmware;
 
 #[cfg(test)]
 mod bench;
