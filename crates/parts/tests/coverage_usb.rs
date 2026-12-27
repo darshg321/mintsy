@@ -31,7 +31,7 @@ fn read(bench: &mut Bench, register: u8) -> u8 {
 fn a_host_driver_brings_it_up() {
     let mut bench = max3421e(true, vec![resistor("R1", 1500.0, "DP", "PLUG")]);
     assert_eq!(read(&mut bench, 18), 0xFF, "half duplex: it answers on the other line");
-    assert!(bench.found("usb-half-duplex"));
+    assert!(bench.found("spi-half-duplex"));
     write(&mut bench, 17, 0x18); // FDUPSPI, INTLEVEL
     assert_eq!(read(&mut bench, 18), 0x13);
     write(&mut bench, 15, 0x20);
@@ -46,6 +46,7 @@ fn a_host_driver_brings_it_up() {
     assert_eq!(read(&mut bench, 31) & 0xC0, 0, "nothing plugged in");
     // a full-speed device appears
     bench.drive("PLUG", 3.3);
+    bench.wait(MS);
     assert_eq!(read(&mut bench, 25) & 0x20, 0x20, "CONDETIRQ");
     assert_eq!(bench.level("INT"), Level::Low);
     assert_eq!(read(&mut bench, 31) & 0xC0, 0x80, "J state");
@@ -63,7 +64,6 @@ fn a_host_driver_brings_it_up() {
     write(&mut bench, 30, 0x10);
     bench.wait(MS);
     assert_eq!((read(&mut bench, 25) & 0x80, read(&mut bench, 31) & 0x0F), (0x80, 0x0E));
-    assert!(bench.found("usb-device-not-simulated"));
 }
 
 #[test]

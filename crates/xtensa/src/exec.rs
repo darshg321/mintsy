@@ -120,7 +120,6 @@ impl Cpu {
                         self.f[usize::from(op.b & 15)]
                     };
                 }
-                #[allow(unused_macros)] // until floating point is here
                 macro_rules! fc {
                     () => {
                         self.f[usize::from(op.c & 15)]
@@ -544,39 +543,26 @@ impl Cpu {
                             fa!() = fb!();
                         }
                     }
-                    // still to come: everything that computes with floating point numbers
-                    Kind::AddS
-                    | Kind::SubS
-                    | Kind::MulS
-                    | Kind::MaddS
-                    | Kind::MsubS
-                    | Kind::MaddnS
-                    | Kind::DivnS
-                    | Kind::ConstS
-                    | Kind::Div0S
-                    | Kind::Recip0S
-                    | Kind::Sqrt0S
-                    | Kind::Rsqrt0S
-                    | Kind::Nexp01S
-                    | Kind::MksadjS
-                    | Kind::MkdadjS
-                    | Kind::AddexpS
-                    | Kind::AddexpmS
-                    | Kind::RoundS
-                    | Kind::TruncS
-                    | Kind::FloorS
-                    | Kind::CeilS
-                    | Kind::UtruncS
-                    | Kind::FloatS
-                    | Kind::UfloatS
-                    | Kind::UnS
-                    | Kind::OeqS
-                    | Kind::UeqS
-                    | Kind::OltS
-                    | Kind::UltS
-                    | Kind::OleS
-                    | Kind::UleS
-                    | Kind::Pie => match self.vector_op(mem, bus, op, now!()) {
+                    Kind::AddS => fa!() = self.fp_add(fb!(), fc!()),
+                    Kind::SubS => fa!() = self.fp_sub(fb!(), fc!()),
+                    Kind::MulS => fa!() = self.fp_mul(fb!(), fc!()),
+                    Kind::MaddS => fa!() = self.fp_mul_add(fa!(), fb!(), fc!(), false),
+                    Kind::MsubS => fa!() = self.fp_mul_add(fa!(), fb!(), fc!(), true),
+                    Kind::RoundS | Kind::TruncS | Kind::FloorS | Kind::CeilS | Kind::UtruncS => {
+                        a!() = self.fp_to_int(op.kind, fb!(), op.imm);
+                    }
+                    Kind::FloatS | Kind::UfloatS => fa!() = self.fp_from_int(op.kind, b!(), op.imm),
+                    Kind::UnS | Kind::OeqS | Kind::UeqS | Kind::OltS | Kind::UltS | Kind::OleS | Kind::UleS => {
+                        let result = self.fp_compare(op.kind, fb!(), fc!());
+                        let bit = op.a & 15;
+                        self.br = self.br & !(1 << bit) | u32::from(result) << bit;
+                    }
+                    Kind::MaddnS | Kind::DivnS | Kind::ConstS | Kind::Div0S | Kind::Recip0S | Kind::Sqrt0S | Kind::Rsqrt0S => {
+                        self.fp_step(op);
+                    }
+                    Kind::Nexp01S | Kind::MksadjS | Kind::MkdadjS | Kind::AddexpS | Kind::AddexpmS => self.fp_step(op),
+
+                    Kind::Pie => match self.vector_op(mem, bus, op, now!()) {
                         Ok(()) => after_access!(),
                         Err(crate::vector::Failure::Fault(fault)) => fault!(fault),
                         Err(crate::vector::Failure::Unknown) => {

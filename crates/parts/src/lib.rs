@@ -1,11 +1,13 @@
 //! Component models. `model` turns a part of the netlist into its behaviour; the netlist decides the wiring.
 //! Pin roles and params are listed in DESIGN.md.
+#![cfg_attr(test, allow(clippy::unwrap_used))]
 mod analog;
 pub mod at7456e;
 mod battery;
 pub mod bmp280;
 mod bus_chips;
 mod camera;
+pub mod card;
 mod compass;
 mod crsf;
 mod discrete;
@@ -25,6 +27,7 @@ mod power;
 mod power_switch;
 mod regulator;
 mod uart;
+mod usb_device;
 mod usb_front;
 mod usb_serial;
 mod vga;
@@ -78,6 +81,11 @@ pub fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
         "AnalogCamera" => Box::new(camera::AnalogCamera::new(spec)),
         "VtxTramp" => Box::new(camera::VtxTramp::new(spec)),
         "VgaMonitor" => Box::new(vga::VgaMonitor::new(spec)),
-        _ => return bus_chips::model(spec).or_else(|| power::model(spec)),
+        _ => {
+            return bus_chips::model(spec)
+                .or_else(|| power::model(spec))
+                .or_else(|| card::model(spec))
+                .or_else(|| usb_device::model(spec));
+        }
     })
 }
