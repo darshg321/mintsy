@@ -2,9 +2,10 @@
 //! clocks forever. The wire carries one announcement instead of tens of millions of edges per second. A pin that needs
 //! the edges asks for them and gets them as ordinary level changes.
 use crate::part::Ctx;
-use crate::state::{Command, Core};
+use crate::solver::NONE;
+use crate::state::{Command, Core, Pin};
 use crate::trace::TraceEvent;
-use crate::{Fabric, McuEvent, NetId, Ns, PartId, PinId};
+use crate::{Fabric, NetId, Ns, PartId, PinEvent, PinId};
 
 const SECOND: u128 = 1_000_000_000;
 /// Owner of the timers that move clocked wires. The fabric itself owns `u32::MAX`.
@@ -108,14 +109,14 @@ impl Core {
 }
 
 impl Fabric {
-    /// `pin` of the microcontroller sends a clock until it is driven or released, or gets another clock.
-    pub fn mcu_send_clock(&mut self, pin: PinId, volts: f64, clock: Clock) {
+    /// `pin` of a processor sends a clock until it is driven or released, or gets another clock.
+    pub fn send_clock(&mut self, pin: PinId, volts: f64, clock: Clock) {
         self.core.queue.push_back(Command::Clock { pin, volts, clock });
         self.settle();
     }
-    /// `pin` of the microcontroller hears clocks edge by edge from now on, as level changes, or no longer.
-    pub fn mcu_want_edges(&mut self, pin: PinId, on: bool) {
-        self.want_edges(pin, on);
+    /// `pin` of a processor hears clocks edge by edge from now on, as level changes, or no longer.
+    pub fn want_edges(&mut self, pin: PinId, on: bool) {
+        self.set_wants_edges(pin, on);
         self.settle();
     }
     /// The clock on the wire at this pin. `level` does not follow a clock unless somebody wants its edges; `sample` does.
@@ -127,7 +128,7 @@ impl Fabric {
         let net = self.core.net(sender);
         let signal = self.core.signal(sender);
         self.core.clocks.retain(|c| c.sender != sender);
-        if signal == crate::solver::NONE || self.core.solver.is_stiff(net) {
+        if signal == NONE || self.core.solver.is_stiff(net) {
             self.core.line_stuck(sender, "a clock");
             return;
         }
@@ -152,18 +153,18 @@ impl Fabric {
         }
         for index in self.core.paths.signal_pins.range(signal) {
             let pin = PinId(self.core.paths.signal_pins.at(index));
-            let part = self.core.pins[pin.0 as usize].part;
+            let Pin { part, processor, .. } = self.core.pins[pin.0 as usize];
             if pin == sender {
                 continue;
             }
-            if Some(part) == self.core.mcu {
-                self.core.mcu_events.push(McuEvent::Clock { pin, clock });
+            if processor != NONE {
+                self.core.events[processor as usize].push(PinEvent::Clock { at: self.core.at, pin, clock });
             } else if self.core.part_info[part.0 as usize].powered {
                 self.call(part.0 as usize, |part, ctx| part.on_clock(ctx, pin, clock.as_ref()));
             }
         }
     }
-    pub(crate) fn want_edges(&mut self, pin: PinId, on: bool) {
+    pub(crate) fn set_wants_edges(&mut self, pin: PinId, on: bool) {
         self.core.pin_info[pin.0 as usize].wants_edges = on;
         for index in 0..self.core.clocks.len() {
             self.core.plan_edges(index);

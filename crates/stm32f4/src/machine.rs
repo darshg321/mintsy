@@ -1,10 +1,10 @@
-//! A microcontroller running a firmware on a board: power, reset, boot mode and the run loop.
+//! The microcontroller as a whole: power, reset, boot mode and the run loop.
 use crate::OtgFs;
 use crate::adc::{VREFINT, sensor_volts};
 use crate::firmware::Firmware;
 use crate::rcc::ResetCause;
 use crate::soc::Soc;
-use board::{BoardSpec, Fabric, Level, ModelFactory, Ns, PinId, Severity};
+use board::{Fabric, Level, Ns, PartId, PinId, Processor, SerialPort, Severity};
 use cortexm::{Cpu, Cycles, Memory, Region, Stop};
 use serde_json::{Value, json};
 
@@ -55,9 +55,12 @@ enum Held {
     Bootloader,
     /// The core regulator has no capacitors.
     NoCore,
+    /// Nobody has programmed the chip.
+    Empty,
 }
 
-pub struct Machine {
+/// An STM32F405 on a board.
+pub struct Stm32f4 {
     cpu: Cpu,
     mem: Memory,
     soc: Soc,
@@ -71,7 +74,12 @@ pub struct Machine {
     grounds: Vec<PinId>,
     analog: Option<PinId>,
     reset_pin: Option<PinId>,
-    firmware: String,
+    /// Volts between VDD and VSS when last looked at.
+    vdd: Option<f64>,
+    /// When to look at supply, reset pin and cable again.
+    check_at: Ns,
+    /// Name of the file, `None` for an empty chip.
+    firmware: Option<String>,
     lockup: Option<String>,
     /// USB reaches a host and could work.
     cable: bool,
@@ -115,44 +123,41 @@ pub(crate) fn regions(flash: Vec<u8>) -> Vec<Region> {
     ]
 }
 
-impl Machine {
-    pub fn new(spec: &BoardSpec, models: ModelFactory, firmware: &Firmware) -> Result<Self, String> {
-        let name = spec.mcu.as_deref().ok_or("the board has no microcontroller")?;
-        let part = spec.parts.iter().find(|p| p.reference == name).ok_or_else(|| format!("no part {name} on the board"))?;
-        if !part.model.starts_with("STM32F405") {
-            return Err(format!("{name} is a {}; only the STM32F405 is simulated", part.model));
-        }
+impl Stm32f4 {
+    /// The chip `part` on a board that has just got power. Without a firmware its flash is empty.
+    pub fn new(board: &mut Box<Fabric>, part: PartId, firmware: Option<&Firmware>) -> Result<Self, String> {
         let mut flash = vec![0xFF; FLASH_SIZE as usize];
-        firmware.place(&mut flash)?;
-        let fabric = Fabric::new(spec, models)?;
-        // pins with the same name are found by position: PinIds count through the spec in order
-        let first: usize = spec.parts.iter().take_while(|p| p.reference != name).map(|p| p.pins.len()).sum();
-        let named = |wanted: &str| -> Vec<PinId> {
-            let matching = part.pins.iter().enumerate().filter(|(_, p)| p.name == wanted);
-            matching.map(|(n, _)| PinId((first + n) as u32)).collect()
-        };
-        let (supplies, grounds) = (named("VDD"), named("VSS"));
-        let (analog, reset_pin) = (fabric.mcu_pin("VDDA"), fabric.mcu_pin("NRST"));
-        let mut machine = Self {
+        if let Some(firmware) = firmware {
+            firmware.place(&mut flash)?;
+        }
+        for (pin, name) in board.pins(part).map(|(pin, name)| (pin, name.to_owned())).collect::<Vec<_>>() {
+            if let Some((min, max)) = ratings(&name) {
+                board.limit_volts(pin, min, max);
+            }
+        }
+        let mut chip = Self {
             cpu: Cpu::new(),
             mem: Memory::new(regions(flash)),
-            soc: Soc::new(fabric, name),
             held: Held::NoPower,
             boot: Boot::Flash,
             resets: Vec::new(),
             restarts: [None; RESTARTS],
-            supplies,
-            grounds,
-            analog,
-            reset_pin,
-            firmware: firmware.name.clone(),
+            supplies: board.pins_of(part, "VDD"),
+            grounds: board.pins_of(part, "VSS"),
+            analog: board.pin_of(part, "VDDA"),
+            reset_pin: board.pin_of(part, "NRST"),
+            vdd: None,
+            check_at: 0,
+            firmware: firmware.map(|f| f.name.clone()),
             lockup: None,
             cable: false,
             usb_clock_reported: false,
             vbus: false,
+            soc: Soc::new(std::mem::take(board), part),
         };
-        machine.check_board();
-        Ok(machine)
+        chip.check_board();
+        std::mem::swap(&mut chip.soc.fabric, board);
+        Ok(chip)
     }
 
     pub fn now(&self) -> Ns {
@@ -162,10 +167,8 @@ impl Machine {
     fn cycle(&self) -> Cycles {
         (self.cpu.cycles() + self.soc.skew).max(self.soc.now)
     }
-    pub fn board(&mut self) -> &mut Fabric {
-        &mut self.soc.fabric
-    }
-    pub fn usb(&mut self) -> &mut OtgFs {
+    /// The USB port, with the computer that is plugged into it.
+    pub fn otg(&mut self) -> &mut OtgFs {
         &mut self.soc.otg
     }
     pub fn cpu(&self) -> &Cpu {
@@ -183,21 +186,23 @@ impl Machine {
         self.resets.iter().filter(|(cause, _)| *cause != ResetCause::PowerOn).map(|(_, count)| count).sum()
     }
 
-    /// Run the board and the CPU. `Err` means the CPU locked up; the board can still be inspected.
-    pub fn run_for(&mut self, ns: Ns) -> Result<(), String> {
-        if let Some(reason) = &self.lockup {
-            return Err(reason.clone());
-        }
-        let end = self.now() + ns;
-        // whatever the outside did to the board or the USB port since the last call
+    fn run(&mut self, end: Ns) -> Result<(), String> {
+        // whatever the outside or other processors did to the board or the USB port since the last call
         self.soc.pump(&mut self.mem);
         self.soc.schedule_usb();
-        while self.now() < end {
-            self.check_board();
-            let until = end.min(self.now() + HOUSEKEEPING);
-            if self.held == Held::Running { self.run_cpu(until)? } else { self.run_board(until) }
+        if std::mem::take(&mut self.soc.disturbed) {
+            self.check_at = 0;
         }
-        Ok(())
+        while self.now() < end {
+            let now = self.now();
+            if now >= self.check_at {
+                self.check_board();
+                self.check_at = now + HOUSEKEEPING;
+            }
+            let until = end.min(self.check_at);
+            if self.held == Held::Running && self.lockup.is_none() { self.run_cpu(until)? } else { self.run_board(until) }
+        }
+        self.lockup.clone().map_or(Ok(()), Err)
     }
 
     /// The board without a running CPU.
@@ -225,8 +230,8 @@ impl Machine {
                 let reason = format!("the CPU locked up at 0x{pc:08X}: {reason}");
                 let name = soc.mcu_name.clone();
                 soc.fabric.report(Severity::Error, "mcu-lockup", &[&name], || format!("{name}: {reason}"));
-                self.lockup = Some(reason.clone());
-                return Err(reason);
+                self.lockup = Some(reason);
+                return Ok(());
             }
         }
         let cycles = self.cpu.cycles() + soc.skew;
@@ -236,12 +241,18 @@ impl Machine {
         } else if soc.wwdg_bites_at() <= cycles {
             self.reset(ResetCause::WindowWatchdog);
         } else if self.cpu.pc() == BOOTLOADER {
-            self.hold(Held::Bootloader, "mcu-bootloader", "the firmware started ST's USB bootloader, which is not simulated");
+            self.hold(
+                Held::Bootloader,
+                Severity::Error,
+                "mcu-bootloader",
+                "the firmware started ST's USB bootloader, which is not simulated",
+            );
         }
         Ok(())
     }
 
     fn reset(&mut self, cause: ResetCause) {
+        self.lockup = None;
         let now = self.cycle();
         self.soc.skew = now - self.cpu.cycles(); // the core's counter stood still while it was held
         self.soc.reset(&mut self.mem, now, cause);
@@ -256,7 +267,9 @@ impl Machine {
             Boot::System => SYSTEM_BASE,
             Boot::Sram => SRAM_BASE,
         });
-        if self.boot == Boot::Flash {
+        if self.boot == Boot::Flash && self.firmware.is_none() {
+            self.hold(Held::Empty, Severity::Warning, "mcu-empty", "it has no firmware, so it does nothing");
+        } else if self.boot == Boot::Flash {
             self.held = Held::Running;
             self.cpu.reset(&self.mem);
         } else {
@@ -265,7 +278,7 @@ impl Machine {
             } else {
                 "BOOT0 and PB2 (BOOT1) are high at reset, so the chip starts from its empty RAM instead of the firmware"
             };
-            self.hold(Held::NotFlash, "mcu-boot-mode", what);
+            self.hold(Held::NotFlash, Severity::Error, "mcu-boot-mode", what);
         }
     }
 
@@ -287,14 +300,17 @@ impl Machine {
         }
     }
 
-    fn hold(&mut self, held: Held, code: &'static str, message: &str) {
+    fn hold(&mut self, held: Held, severity: Severity, code: &'static str, message: &str) {
         self.held = held;
         let name = self.soc.mcu_name.clone();
-        self.soc.fabric.report(Severity::Error, code, &[&name], || format!("{name}: {message}"));
+        self.soc.fabric.report(severity, code, &[&name], || format!("{name}: {message}"));
     }
 
+    fn pin(&self, name: &str) -> Option<PinId> {
+        self.soc.fabric.pin_of(self.soc.part, name)
+    }
     fn level(&self, name: &str) -> Level {
-        self.soc.fabric.mcu_pin(name).map_or(Level::Floating, |pin| self.soc.fabric.level(pin))
+        self.pin(name).map_or(Level::Floating, |pin| self.soc.fabric.level(pin))
     }
 
     fn boot_mode(&mut self) -> Boot {
@@ -325,6 +341,7 @@ impl Machine {
     /// Supply, reset pin and USB cable. Decides whether the CPU may run.
     fn check_board(&mut self) {
         let volts = self.supply();
+        self.vdd = volts;
         let now = self.now();
         let name = || self.soc.mcu_name.clone();
         if let Some(volts) = volts.filter(|v| *v > VDD_MAX) {
@@ -344,7 +361,7 @@ impl Machine {
             let vdd = volts.unwrap_or(3.3);
             self.soc.gpio_set_vdd(&mut self.mem, vdd);
             if let Some(pin) = self.reset_pin {
-                self.soc.fabric.mcu_drive(pin, vdd, RESET_PULL_OHMS);
+                self.soc.fabric.drive(pin, vdd, RESET_PULL_OHMS);
             }
             self.held = if self.start_core() { Held::Starting(now + POWER_ON_DELAY) } else { Held::NoCore };
             self.soc.pump(&mut self.mem);
@@ -358,7 +375,7 @@ impl Machine {
             Held::ResetPin if !reset_low => self.reset(ResetCause::Pin),
             Held::Starting(_) | Held::ResetPin | Held::NoCore => {}
             _ if reset_low => {
-                self.hold(Held::ResetPin, "mcu-held-in-reset", "NRST is low, so the chip does not run");
+                self.hold(Held::ResetPin, Severity::Error, "mcu-held-in-reset", "NRST is low, so the chip does not run");
                 let now = self.cycle();
                 self.soc.reset(&mut self.mem, now, ResetCause::Pin); // pads float while in reset
             }
@@ -372,8 +389,8 @@ impl Machine {
     fn start_core(&mut self) -> bool {
         let mut stable = true;
         for name in ["VCAP_1", "VCAP_2"] {
-            let Some(pin) = self.soc.fabric.mcu_pin(name) else { continue };
-            self.soc.fabric.mcu_drive(pin, 1.2, 1.0);
+            let Some(pin) = self.pin(name) else { continue };
+            self.soc.fabric.drive(pin, 1.2, 1.0);
             let farads = self.soc.fabric.capacitance_to_ground(pin);
             let mcu = self.soc.mcu_name.clone();
             if farads < 0.1e-6 {
@@ -394,12 +411,12 @@ impl Machine {
     /// (USB 2.0 section 7.1.5) tell a plugged cable from an open one.
     fn check_cable(&mut self) {
         let board = &self.soc.fabric;
-        let host_pin = |pin: &str, role: &str| board.mcu_pin(pin).and_then(|p| board.linked_pin(p, "UsbHost", role));
+        let host_pin = |pin: &str, role: &str| self.pin(pin).and_then(|p| board.linked_pin(p, "UsbHost", role));
         let plugged = [("PA12", "DP"), ("PA11", "DM")]
             .iter()
             .all(|(pin, role)| host_pin(pin, role).is_some_and(|p| board.level(p) == Level::Low));
         let wired = plugged && self.soc.usb_routed();
-        let vbus = board.mcu_pin("PA9").and_then(|p| board.volts(p)).is_some_and(|v| v >= VBUS_VALID);
+        let vbus = self.pin("PA9").and_then(|p| board.volts(p)).is_some_and(|v| v >= VBUS_VALID);
         let clock_ok = self.soc.usb_clock_ok();
         if wired && !clock_ok && !std::mem::replace(&mut self.usb_clock_reported, true) {
             let (name, hz) = (self.soc.mcu_name.clone(), self.soc.rcc.usb_hz());
@@ -438,8 +455,39 @@ impl Machine {
         self.restarts = [None; RESTARTS];
         self.lockup = None;
     }
+}
 
-    pub fn status(&self) -> Value {
+/// Absolute maximum ratings, DS8626 table 11: VDD 4.0 V, 5 V tolerant pins VDD + 4 V but in practice 5.5 V, BOOT0 9 V.
+/// `Soc::gpio_limit` takes over for pads that lose their tolerance.
+fn ratings(pin: &str) -> Option<(f64, f64)> {
+    Some(match pin {
+        name if name.starts_with("VSS") => (-0.3, 0.3),
+        name if name.starts_with("VDD") || name == "VBAT" => (-0.3, 4.0),
+        name if name.starts_with("VCAP") => return None,
+        "BOOT0" => (-0.3, 9.0),
+        _ => (-0.3, 5.5),
+    })
+}
+
+impl Processor for Stm32f4 {
+    /// `Err` means the CPU locked up. The rest of the board goes on, and switching the supply off and on helps.
+    fn run_until(&mut self, board: &mut Box<Fabric>, until: Ns) -> Result<(), String> {
+        std::mem::swap(&mut self.soc.fabric, board);
+        let result = self.run(until);
+        std::mem::swap(&mut self.soc.fabric, board);
+        result
+    }
+
+    /// The virtual serial port that a computer opens on the USB port.
+    fn serial(&mut self, index: usize) -> Option<&mut dyn SerialPort> {
+        (index == 0).then_some(self as &mut dyn SerialPort)
+    }
+
+    fn status(&self) -> Value {
+        let device = self.soc.otg.identity().map(|device| {
+            let (maker, product) = (&device.manufacturer_name, &device.product_name);
+            json!({ "vendor": device.vendor, "product": device.product, "manufacturer_name": maker, "product_name": product })
+        });
         let held = match self.held {
             Held::Running => "running",
             Held::NoPower => "no power",
@@ -448,6 +496,7 @@ impl Machine {
             Held::NotFlash => "not booted from flash",
             Held::Bootloader => "in ST's bootloader",
             Held::NoCore => "no core voltage",
+            Held::Empty => "empty",
         };
         let boot = match self.boot {
             Boot::Flash => "flash",
@@ -461,17 +510,33 @@ impl Machine {
             "state": if self.lockup.is_some() { "locked up" } else { held },
             "lockup": self.lockup,
             "boot": boot,
-            "vdd": self.supply(),
+            "vdd": self.vdd,
             "time_ns": self.now(),
             "clock": self.soc.rcc.describe(),
             "hclk_hz": self.soc.clock.hz(),
             "cycles": self.cpu.cycles(),
             "instructions": self.cpu.instructions(),
             "pc": self.cpu.pc(),
+            "registers": (0..16).map(|n| self.cpu.reg(n)).collect::<Vec<_>>(),
             "resets": resets,
             "flash": self.soc.flash.describe(),
-            "usb": { "clock_ok": self.soc.usb_clock_ok(), "pads": self.soc.usb_routed(), "cable": self.cable, "configured": self.soc.otg.configured() },
+            "usb": { "clock_ok": self.soc.usb_clock_ok(), "pads": self.soc.usb_routed(), "cable": self.cable, "configured": self.soc.otg.configured(), "device": device },
             "pins": self.soc.gpio.describe(),
         })
+    }
+}
+
+impl SerialPort for Stm32f4 {
+    fn name(&self) -> String {
+        format!("{} USB", self.soc.mcu_name)
+    }
+    fn ready(&self) -> bool {
+        self.soc.otg.configured()
+    }
+    fn send(&mut self, data: &[u8]) {
+        self.soc.otg.host_send(data);
+    }
+    fn take(&mut self) -> Vec<u8> {
+        self.soc.otg.host_take()
     }
 }

@@ -26,7 +26,7 @@ impl Chip {
     }
     fn set(&mut self, name: &str, high: bool) {
         let pin = pin(&self.fabric, name);
-        self.fabric.mcu_drive(pin, if high { 3.3 } else { 0.0 }, 30.0);
+        self.fabric.drive(pin, if high { 3.3 } else { 0.0 }, 30.0);
     }
     fn set_all(&mut self, names: &[&str], bits: u32) {
         for (at, name) in names.iter().enumerate() {
@@ -279,7 +279,7 @@ fn transceivers_turn_around() {
         let (from, to) = if to_b { ("A7", "B7") } else { ("B7", "A7") };
         chip.set("OE", true); // off while the direction changes
         let release = pin(&chip.fabric, to);
-        chip.fabric.mcu_release(release);
+        chip.fabric.release(release);
         chip.set("DIR", to_b);
         chip.set(from, value);
         assert_eq!(chip.read(&[to]), "Z");

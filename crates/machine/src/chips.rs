@@ -1,0 +1,20 @@
+//! Which crate simulates which processor. The names are those of the models with `processor: true` in the library.
+use board::{Fabric, PartId, Processor};
+use std::path::Path;
+use stm32f4::{Firmware, Stm32f4};
+
+/// The processor of a part, with the program that goes into its own memory. `None` when nobody simulates it.
+pub fn start(
+    model: &str,
+    board: &mut Box<Fabric>,
+    part: PartId,
+    program: Option<&Path>,
+) -> Result<Option<Box<dyn Processor>>, String> {
+    Ok(Some(match model {
+        "STM32F405" => {
+            let firmware = program.map(Firmware::load).transpose()?;
+            Box::new(Stm32f4::new(board, part, firmware.as_ref())?)
+        }
+        _ => return Ok(None),
+    }))
+}

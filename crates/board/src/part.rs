@@ -73,7 +73,7 @@ pub trait Part {
     fn take_sound(&mut self) -> Vec<Sound> {
         Vec::new()
     }
-    /// Contents of a memory chip or card, to be filled before power-on and saved afterwards.
+    /// Contents of a memory chip or card, as long as the memory is big, to be filled before power-on and saved afterwards.
     fn contents(&mut self) -> Option<&mut Vec<u8>> {
         None
     }

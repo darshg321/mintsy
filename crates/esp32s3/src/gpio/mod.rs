@@ -12,7 +12,7 @@ mod tests;
 
 use crate::memory::Memory;
 use crate::soc::{Soc, Unit};
-use board::{Clock, Fabric, Level, PinId, SerialByte, Wave};
+use board::{Clock, Fabric, Level, PartId, PinId, SerialByte, Wave};
 use registers::Registers;
 use rtc_io::RtcIo;
 
@@ -107,8 +107,8 @@ pub(crate) struct Gpio {
 }
 
 impl Gpio {
-    pub fn new(fabric: &Fabric) -> Self {
-        let pins: [Option<PinId>; PADS] = std::array::from_fn(|n| fabric.mcu_pin(&format!("GPIO{n}")));
+    pub fn new(fabric: &Fabric, chip: PartId) -> Self {
+        let pins: [Option<PinId>; PADS] = std::array::from_fn(|n| fabric.pin_of(chip, &format!("GPIO{n}")));
         let known = || pins.iter().enumerate().filter_map(|(pad, pin)| pin.map(|p| (pad, p.0)));
         let first_pin = known().map(|(_, id)| id).min().unwrap_or(0);
         let last_pin = known().map(|(_, id)| id).max().unwrap_or(0);
@@ -401,7 +401,7 @@ impl Soc {
             }
             let byte = SerialByte { inverted: byte.inverted != self.gpio.regs.output_inverted(pad), ..byte };
             if let Some(pin) = self.gpio.pins[pad].filter(|_| self.gpio.soldered >> pad & 1 != 0) {
-                self.fabric.mcu_send_serial(pin, byte);
+                self.fabric.send_serial(pin, byte);
             }
             self.gpio_hear(mem, pad, byte); // the input buffer of the same pad
         }
@@ -421,7 +421,7 @@ impl Soc {
                 wave.edges.iter_mut().for_each(|(_, high)| *high = !*high);
             }
             if let Some(pin) = self.gpio.pins[pad].filter(|_| self.gpio.soldered >> pad & 1 != 0) {
-                self.fabric.mcu_send_wave(pin, wave);
+                self.fabric.send_wave(pin, wave);
             }
         }
         self.pump(mem);
@@ -464,9 +464,9 @@ impl Soc {
         if let Some(pin) = self.gpio.pins[pad].filter(|_| self.gpio.soldered >> pad & 1 != 0) {
             self.fabric.advance_to(self.ns());
             match state {
-                Pad::Floats => self.fabric.mcu_release(pin),
-                Pad::Drives(volts, ohms) => self.fabric.mcu_drive(pin, volts, ohms),
-                Pad::Clock(clock) => self.fabric.mcu_send_clock(pin, self.gpio.vdd, clock),
+                Pad::Floats => self.fabric.release(pin),
+                Pad::Drives(volts, ohms) => self.fabric.drive(pin, volts, ohms),
+                Pad::Clock(clock) => self.fabric.send_clock(pin, self.gpio.vdd, clock),
             }
         } else if let Pad::Drives(volts, _) = state {
             // no wire: the pad sees what it does itself

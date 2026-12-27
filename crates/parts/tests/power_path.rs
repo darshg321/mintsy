@@ -23,14 +23,14 @@ fn bench(charger: &str, extra: &[&str]) -> Fabric {
     let mut fabric = board(&[&AROUND[..], &[charger], extra].concat());
     for (name, volts) in [("PA2", 0.0), ("PA3", 3.3), ("PA4", 0.0), ("PA5", 0.0)] {
         let pin = pin(&fabric, name);
-        fabric.mcu_drive(pin, volts, 30.0); // current limit from ILIM, charging allowed
+        fabric.drive(pin, volts, 30.0); // current limit from ILIM, charging allowed
     }
     fabric.advance_to(10_000_000);
     fabric
 }
 fn mode(fabric: &mut Fabric, name: &str, high: bool) {
     let pin = pin(fabric, name);
-    fabric.mcu_drive(pin, if high { 3.3 } else { 0.0 }, 30.0);
+    fabric.drive(pin, if high { 3.3 } else { 0.0 }, 30.0);
 }
 fn figure(fabric: &Fabric, reference: &str, key: &str) -> Option<f64> {
     state(fabric, reference)[key].as_f64()
@@ -303,10 +303,10 @@ fn a_cell_runs_down_and_protects_itself() {
     assert!(volts(&fabric, "/BAT").is_none_or(|v| v < 0.01), "{:?}", volts(&fabric, "/BAT"));
     // a charger gets in through the body diode and closes it again
     let charger = pin(&fabric, "PA0");
-    fabric.mcu_drive(charger, 4.2, 0.5);
+    fabric.drive(charger, 4.2, 0.5);
     fabric.advance_to(fabric.now() + S);
     assert_eq!(state(&fabric, "BT1")["protection"], json!("closed"), "{}", state(&fabric, "BT1"));
-    fabric.mcu_release(charger);
+    fabric.release(charger);
     assert!(volts(&fabric, "/BAT").is_some_and(|v| v > 3.0));
 
     // a short: off after its delay, on again when the short is gone
@@ -346,7 +346,7 @@ fn a_boost_converter_boosts_passes_and_disconnects() {
     assert!(close(Some(amps), watts / 0.9 / (3.7 - amps * 0.04), 0.02), "{amps}");
     // true disconnect: nothing passes when it is off
     let enable = pin(&fabric, "PA0");
-    fabric.mcu_drive(enable, 0.0, 30.0);
+    fabric.drive(enable, 0.0, 30.0);
     assert!(volts(&fabric, "/OUT").is_none_or(|v| v < 0.01), "{:?}", volts(&fabric, "/OUT"));
     assert!(codes(&fabric).is_empty(), "{:#?}", fabric.findings());
     // 7.3.5: an input above the target goes straight through
@@ -402,7 +402,7 @@ fn a_boost_converter_with_a_diode_leaks_through_when_off() {
     ]);
     assert!(volts(&fabric, "/OUT").is_some_and(|v| (3.2..3.4).contains(&v)), "{:?}", volts(&fabric, "/OUT"));
     let enable = pin(&fabric, "PA0");
-    fabric.mcu_drive(enable, 3.3, 30.0);
+    fabric.drive(enable, 3.3, 30.0);
     assert!(close(volts(&fabric, "/OUT"), 12.0, 0.02), "{:?} {}", volts(&fabric, "/OUT"), state(&fabric, "U2"));
     assert!(codes(&fabric).is_empty(), "{:#?}", fabric.findings());
 }

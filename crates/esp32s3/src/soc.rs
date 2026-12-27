@@ -49,7 +49,7 @@ use crate::spi::Spi;
 use crate::system::System;
 use crate::uart::Uart;
 use crate::usb_serial_jtag::UsbSerialJtag;
-use board::{Fabric, McuEvent, Ns, Severity};
+use board::{Fabric, Ns, PartId, PinEvent, Severity};
 
 /// A block of registers. Numbers are zero-based, as in the manual.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -250,6 +250,7 @@ pub(crate) enum ResetDepth {
 pub(crate) struct Soc {
     /// The board while the chip runs, an empty one otherwise (see `Processor::run_until`).
     pub fabric: Box<Fabric>,
+    pub part: PartId,
     /// Reference of the chip on the board, for findings.
     pub name: String,
     /// Tick of the access or event being handled.
@@ -278,15 +279,17 @@ pub(crate) struct Soc {
     reported: [u32; BLOCKS.div_ceil(32)],
     /// Board event time the `BOARD` slot was computed from.
     board_event: Option<Ns>,
-    heard: Vec<McuEvent>,
+    heard: Vec<PinEvent>,
 }
 
 impl Soc {
-    pub fn new(fabric: Box<Fabric>, name: &str) -> Self {
-        let gpio = Gpio::new(&fabric);
+    pub fn new(fabric: Box<Fabric>, part: PartId) -> Self {
+        let gpio = Gpio::new(&fabric, part);
+        let usb = UsbSerialJtag::new(fabric.part_name(part));
         Self {
+            name: fabric.part_name(part).to_owned(),
             fabric,
-            name: name.to_owned(),
+            part,
             now: 0,
             core: 0,
             clocks: Clocks::RESET,
@@ -304,7 +307,7 @@ impl Soc {
             pcnt: Pcnt::default(),
             mcpwm: std::array::from_fn(|_| Mcpwm::default()),
             adc: Adc::default(),
-            usb: UsbSerialJtag::new(name),
+            usb,
             scratch: Vec::new(),
             reported: [0; BLOCKS.div_ceil(32)],
             board_event: None,
@@ -358,15 +361,15 @@ impl Soc {
 
     /// Handle what the board did to our pins, then note when it next needs time. Call after touching the fabric.
     pub fn pump(&mut self, mem: &mut Memory) {
-        while self.fabric.has_mcu_events() {
+        while self.fabric.has_events(self.part) {
             let mut heard = std::mem::take(&mut self.heard); // keeps its storage from call to call
-            self.fabric.swap_mcu_events(&mut heard);
+            self.fabric.swap_events(self.part, &mut heard);
             for event in &heard {
                 match event {
-                    McuEvent::Level { pin, level } => self.gpio_level(mem, *pin, *level),
-                    McuEvent::Serial { pin, byte } => self.gpio_serial(mem, *pin, *byte),
+                    PinEvent::Level { pin, level, .. } => self.gpio_level(mem, *pin, *level),
+                    PinEvent::Serial { pin, byte, .. } => self.gpio_serial(mem, *pin, *byte),
                     // counters, interrupts and polled inputs all work on edges
-                    McuEvent::Clock { pin, .. } => self.fabric.mcu_want_edges(*pin, true),
+                    PinEvent::Clock { pin, .. } => self.fabric.want_edges(*pin, true),
                 }
             }
             self.heard = heard;

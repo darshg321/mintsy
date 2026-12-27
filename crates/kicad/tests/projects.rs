@@ -83,7 +83,7 @@ const JOINED: &[(&str, &str)] = &[
 #[test]
 fn mini_air_schematic() {
     let Some(loaded) = mini_air(Source::Schematic, &[]) else { return };
-    assert_eq!(loaded.spec.mcu.as_deref(), Some("U4"));
+    assert_eq!(loaded.spec.processors, ["U4"]);
     for (a, b) in JOINED {
         assert_eq!(net(&loaded, a), net(&loaded, b), "{a} and {b}");
         assert_ne!(net(&loaded, a), "-", "{a}");
@@ -110,7 +110,8 @@ fn mini_air_schematic() {
     assert_eq!(loaded.coverage.iter().filter(|c| c.status == Status::Mechanical).count(), 4, "mounting holes");
     // known issue A1 in the project's ISSUES.md
     assert!(loaded.checks.iter().any(|f| f.code == "capacitor-voltage" && f.refs[0] == "C11"), "{:?}", loaded.checks);
-    assert!(loaded.firmware.is_some_and(|path| path.extension().is_some_and(|e| e == "hex")));
+    let program = loaded.programs.first().expect("its firmware");
+    assert_eq!((program.processor.as_str(), program.file.extension().and_then(|e| e.to_str())), ("U4", Some("hex")));
 }
 
 /// `KiCad`'s own DRC says 0 unconnected and 0 errors for this board.
