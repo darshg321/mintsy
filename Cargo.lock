@@ -407,6 +407,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "linux"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -745,6 +752,7 @@ version = "0.1.0"
 dependencies = [
  "board",
  "library",
+ "linux",
  "machine",
  "parts",
  "serde_json",

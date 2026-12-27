@@ -1,0 +1,431 @@
+//! The kernel's side of `/dev/bus/usb`: what libusb asks with `ioctl` is answered from here. The structs and numbers are
+//! those of `linux/usbdevice_fs.h`, on 64-bit machines.
+use super::caller::{Caller, long, word};
+use crate::transfer::{Transfer, Trouble};
+use crate::{Computer, Description, Ending};
+use board::Ns;
+use linux::error::{EAGAIN, EBUSY, EFAULT, EINVAL, ENODATA, ENODEV, ENOENT, ENOTTY, EPIPE, ESHUTDOWN, ETIMEDOUT};
+use linux::{Answer, Call, Gate};
+use std::collections::{BTreeMap, VecDeque};
+
+/// Group of the requests, `'U'`.
+pub(super) const GROUP: u8 = 0x55;
+
+/// Requests by their number within the group.
+const CONTROL: u8 = 0;
+const BULK: u8 = 2;
+const RESET_ENDPOINT: u8 = 3;
+const SET_INTERFACE: u8 = 4;
+const SET_CONFIGURATION: u8 = 5;
+const GET_DRIVER: u8 = 8;
+const SUBMIT: u8 = 10;
+const DISCARD: u8 = 11;
+const REAP: u8 = 12;
+const REAP_NOW: u8 = 13;
+const CLAIM: u8 = 15;
+const RELEASE: u8 = 16;
+const CONNECT_INFO: u8 = 17;
+const TO_DRIVER: u8 = 18;
+const RESET: u8 = 20;
+const CLEAR_HALT: u8 = 21;
+const DISCONNECT: u8 = 22;
+const CONNECT: u8 = 23;
+const CAPABILITIES: u8 = 26;
+const DISCONNECT_CLAIM: u8 = 27;
+const DROP_PRIVILEGES: u8 = 30;
+const SPEED: u8 = 31;
+
+/// Capabilities: empty packets at the end, transfers of any size, reaping after the device is gone.
+const CAN: u32 = 0x01 | 0x04 | 0x10;
+/// The largest transfer that Linux takes, `usbfs_memory_mb`.
+const MOST: usize = 16 << 20;
+
+/// `struct usbdevfs_urb`.
+const URB: usize = 56;
+const STATUS: u64 = 4;
+const ACTUAL_LENGTH: u64 = 28;
+const KIND_INTERRUPT: u8 = 1;
+const KIND_CONTROL: u8 = 2;
+const KIND_BULK: u8 = 3;
+const SHORT_NOT_OK: u32 = 0x01;
+const ZERO_PACKET: u32 = 0x40;
+/// `EREMOTEIO`: less came than was asked for.
+const SHORT: i32 = 121;
+
+/// Bytes that go to a program right after it asked.
+type Reply = Result<i64, i32>;
+
+struct Urb {
+    /// Of the transfer in `Computer`.
+    id: u64,
+    process: u32,
+    /// Where the program has its struct, and where the data goes.
+    address: u64,
+    buffer: u64,
+    length: usize,
+    flags: u32,
+    input: bool,
+    since: Ns,
+}
+
+/// A call that ends with the transfer it started.
+struct Waiting {
+    call: u64,
+    id: u64,
+    until: Ns,
+    /// Data goes there.
+    buffer: u64,
+}
+
+/// One plugged-in device, as long as it is there or a program has it open.
+pub(super) struct Node {
+    /// Number in `Computer`.
+    pub device: usize,
+    pub address: u8,
+    pub here: bool,
+    /// How often its file is open.
+    pub opened: u32,
+    /// Identity of its file: file system and number.
+    pub file: (u64, u64),
+    pub watched: i32,
+    pub gate: Gate,
+    /// Who uses which interface.
+    claims: BTreeMap<u8, u32>,
+    pending: Vec<Urb>,
+    ended: VecDeque<(Urb, Ending)>,
+    waiting: Vec<Waiting>,
+    /// Endings for `waiting`.
+    answers: Vec<(u64, Ending)>,
+}
+
+/// What a call needs besides the device.
+pub(super) struct Context<'a> {
+    pub computer: &'a mut Computer,
+    pub now: Ns,
+    /// For the next transfer.
+    pub next: &'a mut u64,
+}
+impl Context<'_> {
+    fn number(&mut self) -> u64 {
+        *self.next += 1;
+        *self.next
+    }
+}
+
+impl Node {
+    pub fn new(device: usize, address: u8, file: (u64, u64), watched: i32, gate: Gate) -> Self {
+        Self {
+            device,
+            address,
+            here: true,
+            opened: 0,
+            file,
+            watched,
+            gate,
+            claims: BTreeMap::new(),
+            pending: Vec::new(),
+            ended: VecDeque::new(),
+            waiting: Vec::new(),
+            answers: Vec::new(),
+        }
+    }
+    /// Since when a program waits for its latest transfer.
+    pub fn waits_since(&self) -> Option<Ns> {
+        self.pending.last().map(|urb| urb.since)
+    }
+
+    /// The last program closed the file: what it left is given up. A driver that was sent away stays away.
+    pub fn close(&mut self, computer: &mut Computer) {
+        for urb in self.pending.drain(..) {
+            computer.cancel(urb.id);
+        }
+        self.ended.clear();
+        self.claims.clear();
+        self.show();
+    }
+    /// Tells the programs that wait with `poll` whether there is something to reap.
+    fn show(&mut self) {
+        // a full or empty pipe cannot fail here, and a program that waits in vain has a timeout
+        let _ = self.gate.set_ready(!self.ended.is_empty());
+    }
+
+    /// A transfer ended. True when it was one of this device.
+    pub fn finish(&mut self, id: u64, ending: &Ending) -> bool {
+        if let Some(at) = self.pending.iter().position(|urb| urb.id == id) {
+            let urb = self.pending.remove(at);
+            self.ended.push_back((urb, ending.clone()));
+            self.show();
+        } else if self.waiting.iter().any(|waiting| waiting.id == id) {
+            self.answers.push((id, ending.clone()));
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// `None` when the answer has to wait: ask again after the board has run on.
+    pub fn answer(&mut self, call: &Call, context: &mut Context) -> Option<Answer> {
+        let caller = Caller(call.thread);
+        let (request, argument) = (call.args[1] as u8, call.args[2]);
+        if let Some(at) = self.waiting.iter().position(|waiting| waiting.call == call.id) {
+            return self.go_on(at, caller, context);
+        }
+        let device = context.computer.devices().find(|(number, ..)| self.here && *number == self.device);
+        let Some(device) = device.map(|(.., device)| device.clone()) else {
+            // transfers that ended with the device can still be fetched
+            return Some(match request {
+                REAP | REAP_NOW => self.reap(caller, argument).unwrap_or(Answer::Error(ENODEV)),
+                DISCARD => Answer::Error(EINVAL),
+                RELEASE => Answer::Value(0),
+                _ => Answer::Error(ENODEV),
+            });
+        };
+        let transfer = match request {
+            REAP | REAP_NOW => {
+                let nothing = (request == REAP_NOW).then_some(Answer::Error(EAGAIN));
+                return self.reap(caller, argument).or(nothing);
+            }
+            // those that send something to the device and wait for it
+            CONTROL | BULK | RESET_ENDPOINT | CLEAR_HALT | SET_INTERFACE | SET_CONFIGURATION | RESET => {
+                self.start(request, argument, caller, &device, context)
+            }
+            _ => return Some(self.at_once(request, argument, caller, &device, context).into_answer()),
+        };
+        match transfer {
+            Ok((endpoint, transfer, buffer, timeout)) => {
+                let id = context.number();
+                context.computer.submit(self.device, id, endpoint, transfer);
+                // no timeout means forever
+                let until = if timeout == 0 { Ns::MAX } else { context.now + Ns::from(timeout) * 1_000_000 };
+                self.waiting.push(Waiting { call: call.id, id, until, buffer });
+                None
+            }
+            Err(error) => Some(Answer::Error(error)),
+        }
+    }
+
+    // ---- calls that wait for a transfer ------------------------------------------------------------------------------
+    /// Endpoint, transfer, buffer for what comes in, and milliseconds.
+    fn start(
+        &mut self,
+        request: u8,
+        argument: u64,
+        caller: Caller,
+        device: &Description,
+        context: &mut Context,
+    ) -> Result<(u8, Transfer, u64, u32), i32> {
+        let order = |setup: [u8; 8]| Ok((0, Transfer::Control { setup, data: Vec::new() }, 0, 5000));
+        match request {
+            CONTROL | BULK => {
+                let fields = caller.read(argument, 24).ok_or(EFAULT)?;
+                let buffer = long(&fields, 16);
+                if request == CONTROL {
+                    let setup: [u8; 8] = std::array::from_fn(|at| fields[at]);
+                    let length = usize::from(u16::from_le_bytes([setup[6], setup[7]]));
+                    let input = setup[0] & 0x80 != 0;
+                    let data = if input { Vec::new() } else { caller.read(buffer, length).ok_or(EFAULT)? };
+                    return Ok((0, Transfer::Control { setup, data }, buffer, word(&fields, 8)));
+                }
+                let (endpoint, length) = (word(&fields, 0) as u8, word(&fields, 4) as usize);
+                let transfer = self.bulk(endpoint, buffer, length, 0, caller, device, context)?;
+                Ok((endpoint, transfer, buffer, word(&fields, 8)))
+            }
+            RESET_ENDPOINT | CLEAR_HALT => {
+                let endpoint = caller.read_word(argument).ok_or(EFAULT)? as u8;
+                order([0x02, 1, 0, 0, endpoint, 0, 0, 0])
+            }
+            SET_INTERFACE => {
+                let fields = caller.read(argument, 8).ok_or(EFAULT)?;
+                order([0x01, 11, fields[4], 0, fields[0], 0, 0, 0])
+            }
+            SET_CONFIGURATION => {
+                let configuration = caller.read_word(argument).ok_or(EFAULT)? as u8;
+                let driven = device.interfaces.iter().any(|i| context.computer.driver(self.device, i.number).is_some());
+                if driven || !self.claims.is_empty() {
+                    return Err(EBUSY);
+                }
+                order([0x00, 9, configuration, 0, 0, 0, 0, 0])
+            }
+            // a reset of the bus: afterwards the device is what it was when it was plugged in, and gets configured again
+            _ => order([0x00, 9, device.active, 0, 0, 0, 0, 0]),
+        }
+    }
+    fn go_on(&mut self, at: usize, caller: Caller, context: &mut Context) -> Option<Answer> {
+        let Waiting { id, until, buffer, .. } = self.waiting[at];
+        let (sent, result) = match self.answers.iter().position(|(ended, _)| *ended == id) {
+            Some(place) => self.answers.swap_remove(place).1,
+            None if context.now >= until => context.computer.cancel(id)?,
+            None => return None,
+        };
+        self.waiting.swap_remove(at);
+        Some(match result {
+            Ok(data) if caller.write(buffer, &data).is_none() => Answer::Error(EFAULT),
+            Ok(data) => Answer::Value(sent.max(data.len()) as i64),
+            Err(Trouble::Stall) => Answer::Error(EPIPE),
+            Err(Trouble::Timeout(_)) => Answer::Error(ETIMEDOUT),
+            Err(Trouble::Gone | Trouble::Board(_)) => Answer::Error(ENODEV),
+        })
+    }
+
+    // ---- calls that are over at once -----------------------------------------------------------------------------------
+    fn at_once(&mut self, request: u8, argument: u64, caller: Caller, device: &Description, context: &mut Context) -> Reply {
+        let interface = || caller.read_word(argument).map(|number| number as u8).ok_or(EFAULT);
+        match request {
+            SUBMIT => self.submit(argument, caller, device, context),
+            DISCARD => {
+                let process = caller.process();
+                let at = self.pending.iter().position(|urb| (urb.address, urb.process) == (argument, process)).ok_or(EINVAL)?;
+                let urb = self.pending.remove(at);
+                if let Some(ending) = context.computer.cancel(urb.id) {
+                    self.ended.push_back((urb, ending));
+                }
+                self.show();
+                Ok(0)
+            }
+            CLAIM => self.claim(interface()?, caller, device, context),
+            RELEASE => self.claims.remove(&interface()?).map(|_| 0).ok_or(EINVAL),
+            GET_DRIVER => {
+                let interface = interface()?;
+                let claimed = self.claims.contains_key(&interface).then_some("usbfs");
+                let name = claimed.or_else(|| context.computer.driver(self.device, interface)).ok_or(ENODATA)?;
+                caller.write(argument + 4, &[name.as_bytes(), &[0]].concat()).ok_or(EFAULT)?;
+                Ok(0)
+            }
+            TO_DRIVER => {
+                let fields = caller.read(argument, 16).ok_or(EFAULT)?;
+                let interface = word(&fields, 0) as u8;
+                match word(&fields, 4) as u8 {
+                    _ if self.claims.contains_key(&interface) => Err(EBUSY),
+                    DISCONNECT => context.computer.let_drive(self.device, interface, false).then_some(0).ok_or(ENODATA),
+                    CONNECT => Ok(i64::from(context.computer.let_drive(self.device, interface, true))),
+                    _ => Err(ENOTTY),
+                }
+            }
+            DISCONNECT_CLAIM => {
+                let interface = interface()?;
+                context.computer.let_drive(self.device, interface, false);
+                self.claim(interface, caller, device, context)
+            }
+            CAPABILITIES => caller.write(argument, &CAN.to_ne_bytes()).map(|()| 0).ok_or(EFAULT),
+            CONNECT_INFO => {
+                let slow = [u32::from(self.address).to_ne_bytes(), [0; 4]].concat();
+                caller.write(argument, &slow).map(|()| 0).ok_or(EFAULT)
+            }
+            // `USB_SPEED_HIGH` and `USB_SPEED_FULL`
+            SPEED => Ok(if device.is_high_speed() { 3 } else { 2 }),
+            DROP_PRIVILEGES => Ok(0),
+            _ => Err(ENOTTY),
+        }
+    }
+    fn claim(&mut self, interface: u8, caller: Caller, device: &Description, context: &Context) -> Reply {
+        if !device.interfaces.iter().any(|known| known.number == interface) {
+            return Err(ENOENT);
+        }
+        let process = caller.process();
+        let taken = self.claims.get(&interface).is_some_and(|owner| *owner != process);
+        if taken || context.computer.driver(self.device, interface).is_some() {
+            return Err(EBUSY);
+        }
+        self.claims.insert(interface, process);
+        Ok(0)
+    }
+
+    // ---- transfers -------------------------------------------------------------------------------------------------------
+    /// A transfer on an endpoint other than 0. Its interface is claimed on the way if the program forgot, as in Linux.
+    #[allow(clippy::too_many_arguments)]
+    fn bulk(
+        &mut self,
+        endpoint: u8,
+        buffer: u64,
+        length: usize,
+        flags: u32,
+        caller: Caller,
+        device: &Description,
+        context: &Context,
+    ) -> Result<Transfer, i32> {
+        let owns = |interface: &&crate::Interface| interface.endpoints.iter().any(|known| known.address == endpoint);
+        let interface = device.interfaces.iter().find(owns).ok_or(ENOENT)?.number;
+        if !self.claims.contains_key(&interface) {
+            self.claim(interface, caller, device, context)?;
+        }
+        if length > MOST {
+            return Err(EINVAL);
+        }
+        let packet = device.packet(endpoint);
+        if endpoint & 0x80 != 0 {
+            return Ok(Transfer::input(endpoint, packet, length));
+        }
+        let data = caller.read(buffer, length).ok_or(EFAULT)?;
+        Ok(if flags & ZERO_PACKET == 0 {
+            Transfer::output(endpoint, data)
+        } else {
+            Transfer::output_with_end(endpoint, data, packet)
+        })
+    }
+
+    fn submit(&mut self, address: u64, caller: Caller, device: &Description, context: &mut Context) -> Reply {
+        let fields = caller.read(address, URB).ok_or(EFAULT)?;
+        let (kind, mut endpoint, flags) = (fields[0], fields[1], word(&fields, 8));
+        let (mut buffer, mut length) = (long(&fields, 16), word(&fields, 24) as usize);
+        let transfer = match kind {
+            KIND_BULK | KIND_INTERRUPT => self.bulk(endpoint, buffer, length, flags, caller, device, context)?,
+            KIND_CONTROL => {
+                let setup: [u8; 8] = caller.read_array(buffer).ok_or(EFAULT)?;
+                // the data lies behind the request, and only that counts
+                buffer += 8;
+                length = usize::from(u16::from_le_bytes([setup[6], setup[7]]));
+                endpoint = setup[0] & 0x80;
+                let data = if endpoint == 0 { caller.read(buffer, length).ok_or(EFAULT)? } else { Vec::new() };
+                Transfer::Control { setup, data }
+            }
+            // sound and pictures at a fixed rate: no simulated device has any
+            _ => return Err(EINVAL),
+        };
+        let id = context.number();
+        if !context.computer.submit(self.device, id, endpoint, transfer) {
+            return Err(ENODEV);
+        }
+        let (process, input) = (caller.process(), endpoint & 0x80 != 0);
+        self.pending.push(Urb { id, process, address, buffer, length, flags, input, since: context.now });
+        Ok(0)
+    }
+
+    /// Gives the program its oldest transfer that is over. `None` when there is none.
+    fn reap(&mut self, caller: Caller, place: u64) -> Option<Answer> {
+        let process = caller.process();
+        let at = self.ended.iter().position(|(urb, _)| urb.process == process)?;
+        let (urb, (sent, result)) = self.ended.remove(at)?;
+        self.show();
+        let (status, data) = match result {
+            Ok(data) if urb.input && urb.flags & SHORT_NOT_OK != 0 && data.len() < urb.length => (-SHORT, data),
+            Ok(data) => (0, data),
+            // that is what a transfer says that was given up
+            Err(Trouble::Timeout(data)) => (-ENOENT, data),
+            Err(Trouble::Stall) => (-EPIPE, Vec::new()),
+            Err(Trouble::Gone | Trouble::Board(_)) => (-ESHUTDOWN, Vec::new()),
+        };
+        // the data of a control request went out as a whole or not at all
+        let count = if urb.input {
+            data.len()
+        } else if status == 0 {
+            urb.length
+        } else {
+            sent
+        };
+        let written = caller
+            .write(urb.buffer, &data)
+            .and_then(|()| caller.write(urb.address + STATUS, &status.to_ne_bytes()))
+            .and_then(|()| caller.write(urb.address + ACTUAL_LENGTH, &(count as u32).to_ne_bytes()))
+            .and_then(|()| caller.write(place, &urb.address.to_ne_bytes()));
+        Some(if written.is_some() { Answer::Value(0) } else { Answer::Error(EFAULT) })
+    }
+}
+
+trait IntoAnswer {
+    fn into_answer(self) -> Answer;
+}
+impl IntoAnswer for Reply {
+    fn into_answer(self) -> Answer {
+        self.map_or_else(Answer::Error, Answer::Value)
+    }
+}

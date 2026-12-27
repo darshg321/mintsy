@@ -19,7 +19,7 @@ One process, one thread for the simulation. Rust only, no C or Python dependenci
 
 - **Wiring is never assumed.** No code may say "the gyro is on SPI1". The firmware chooses pins through
   MODER/AFR, the netlist decides what those pins touch, and the fabric decides who hears a byte.
-- **Strict Rust.** `unsafe` is denied, clippy `all` is denied, no `unwrap` outside tests, no panics on bad
+- **Strict Rust.** `unsafe` is denied (but for the crate `linux`, see "Computers"), clippy `all` is denied, no `unwrap` outside tests, no panics on bad
   firmware behaviour or bad boards: report a `Finding` or return an error.
 - **Speed.** Target: Betaflight at 0.5x real time or better in release. No allocation, hashing or string work
   per instruction, per bus byte or per pin edge. Precompute at start, index with ids.
@@ -304,6 +304,7 @@ STM32, several of them, or none. The traits are in `crates/board/src/{processor,
 | `xtensa` | Xtensa LX7 CPU core of the ESP32-S3. Knows no peripherals, like `cortexm` |
 | `esp32s3` | memory map, boot ROM, flash cache, peripherals, two cores, `Processor` |
 | `usb` | what the computer does: drivers for serial chips, FTDI MPSSE programming, serving USB devices to real programs |
+| `linux` | the few system calls that `exec` needs; the only crate with `unsafe` |
 
 **Processors.** `BoardSpec::processors` lists the references of the parts that have one: those whose model has
 `processor: true` in the library's model table. `machine::chips::start` maps a model to its crate.
@@ -338,7 +339,7 @@ pins = { cs = "ADBUS3", creset = "ADBUS4", cdone = "ADBUS5" }   # what that tool
 
 Without `into` and `over` a program goes into the chip's own flash (STM32, ESP32 modules). `kicad::Loaded::programs` holds
 them all. `Machine` fills the memories (`Part::contents`) and leaves the `over` ones to whoever plays the programming tool:
-`Machine::take_over_usb`. Faults may remove a processor or a memory; its program then becomes a finding, not an error.
+`usb::load_programs`. Faults may remove a processor or a memory; its program then becomes a finding, not an error.
 
 **Bytes and edges.** Hardware peripherals send whole bytes (`spi_transfer`, `send_serial`, `i2c_*`), FPGAs, logic chips
 and bit-banging firmware move single pins. The fabric translates both ways, so that nobody has to care:
@@ -367,9 +368,42 @@ the byte is due; the answer comes back in `on_spi`.
 The world outside reaches parts by reference: `fabric.set`, `usb`, `serial`, `screen`, `take_sound`, `contents`.
 `Machine::ports` lists every serial port of the board, `Machine::serial` and `usb` use those of processors and parts alike.
 
-**Computers.** `UsbHost` is the computer; a chip is attached when D+ and D- reach it through the netlist. `usb` holds the
-drivers of the computer. `boardsim exec BOARD -- program args` runs a real, unmodified program (pyftdi, pyserial, esptool)
-against the simulated USB devices and serial ports, with time running at the speed of the simulation.
+**Computers.** `UsbHost` is the computer; a chip is attached when D+ and D- reach it through the netlist. `usb` holds what
+that computer does:
+
+- `Computer` notices devices, asks them what they are, and drives those that are serial ports (`ftdi_sio`, `cdc_acm`), one
+  `Port` each. Chips whose USB side is not simulated (CH340, CP2102) are ports all the same. It also carries out the
+  transfers of programs that talk to a device themselves.
+- `load_programs` plays the programming tool for the programs with `over`: an iCE40 through the MPSSE of an FTDI chip. What
+  goes wrong is the finding `program-not-loaded`.
+- `exec` is `boardsim exec BOARD -- program args`: a real, unmodified program runs on this computer and finds the simulated
+  board plugged in (pyftdi, iceprog, pyserial, esptool, a terminal program, a shell with all of them).
+
+**How `exec` works.** Three things that Linux gives every user, so there is no root, no kernel module, and nothing that
+other programs notice:
+
+1. The program gets a user and a mount namespace with a `/dev` and a `/sys` of ours (`exec/files.rs`). They are a list of what
+   is allowed (`null`, `random`, terminals, shared memory) plus the simulated devices, so real USB devices, serial ports and
+   disks do not exist for it. Without namespaces `exec` refuses to start rather than run without this.
+2. A seccomp filter hands us the system calls that files cannot answer: the USB requests of `/dev/bus/usb` (`exec/usbfs.rs`),
+   and speed, modem lines, breaks and draining of serial ports (`exec/tty.rs`). A serial port is a pseudo terminal, a USB
+   device a named pipe that polls as ready when a transfer is over. Everything else goes to the kernel as always.
+3. Sleeping comes to us as well, and lasts until that much time has passed on the board.
+
+The other way would have been a libusb of our own, loaded into the program. It would serve only programs that load libusb at
+run time; those with their own copy (esptool and other packed tools, static ones, Rust's nusb) would pass it by, and it would
+need a preloaded library for the modem lines too, `unsafe` across some sixty functions of a C interface, and a second file next to the
+binary. The interface between libusb and the kernel is smaller, and the real libusb stays part of what is tested.
+
+**Time in `exec`.** The board never runs faster than the clock on the wall, except while the program sleeps or has just asked
+for a USB transfer, when there is nothing to lose (`--speed 1x` turns that off). When the simulation is slower than the real
+board, sleeping and transfers take longer; what a program measures itself (`select` with a timeout, `time.time()`) is wall
+time, so a short timeout may run out too early on a slow board.
+
+**What `exec` leaves out:** isochronous transfers, messages about devices that come and go while a program waits for them
+(looking again finds them), 32-bit programs (they find no device that answers). It keeps programs from finding real hardware, not from breaking
+out on purpose. System calls need `unsafe`; all of it is in the crate `linux`, a few hundred lines, each call behind a safe function and
+with its reason. That crate has lints of its own; every other crate denies `unsafe` as before.
 
 ## Acceptance
 

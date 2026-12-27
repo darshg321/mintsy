@@ -39,10 +39,12 @@ pub enum Transfer {
         setup: [u8; 8],
         data: Vec<u8>,
     },
+    /// `ends` says with an empty packet that this was all, if the last one is full.
     Out {
         endpoint: u8,
         data: Vec<u8>,
         sent: usize,
+        ends: bool,
     },
     /// `packet` is the size of the endpoint.
     In {
@@ -55,7 +57,12 @@ pub enum Transfer {
 
 impl Transfer {
     pub fn output(endpoint: u8, data: Vec<u8>) -> Self {
-        Self::Out { endpoint, data, sent: 0 }
+        Self::Out { endpoint, data, sent: 0, ends: false }
+    }
+    /// The same, with an empty packet after it when nothing else tells the device that it is over.
+    pub fn output_with_end(endpoint: u8, data: Vec<u8>, packet: usize) -> Self {
+        let ends = !data.is_empty() && data.len().is_multiple_of(packet.max(1));
+        Self::Out { endpoint, data, sent: 0, ends }
     }
     pub fn input(endpoint: u8, packet: usize, limit: usize) -> Self {
         Self::In { endpoint, packet: packet.max(1), limit, data: Vec::new() }
@@ -72,9 +79,12 @@ impl Transfer {
                 Control::Stall => Some(Err(Trouble::Stall)),
                 Control::Later => None,
             },
-            Self::Out { endpoint, data, sent } => {
+            Self::Out { endpoint, data, sent, ends } => {
                 // one call at least, so that an empty packet goes out too
                 *sent += device.bulk_out(*endpoint, &data[*sent..]).min(data.len() - *sent);
+                if *sent == data.len() && std::mem::take(ends) {
+                    device.bulk_out(*endpoint, &[]);
+                }
                 (*sent == data.len()).then(|| Ok(Vec::new()))
             }
             Self::In { endpoint, packet, limit, data } => {
@@ -89,8 +99,15 @@ impl Transfer {
             }
         }
     }
-    /// What it has moved so far, for a transfer that is given up.
-    pub fn moved(self) -> Vec<u8> {
+    /// Bytes that went out so far.
+    pub fn sent(&self) -> usize {
+        match self {
+            Self::Out { sent, .. } => *sent,
+            _ => 0,
+        }
+    }
+    /// What came in so far, for a transfer that is given up.
+    pub fn received(self) -> Vec<u8> {
         match self {
             Self::In { data, .. } => data,
             _ => Vec::new(),
@@ -122,7 +139,7 @@ fn until<R>(
 fn complete(board: &mut dyn Board, reference: &str, mut transfer: Transfer, timeout: Ns) -> Result<Vec<u8>, Trouble> {
     match until(board, reference, timeout, |device, _| transfer.poll(device))? {
         Some(result) => result,
-        None => Err(Trouble::Timeout(transfer.moved())),
+        None => Err(Trouble::Timeout(transfer.received())),
     }
 }
 
