@@ -1,0 +1,38 @@
+name = "NAND gates with Schmitt trigger inputs"
+description = "74x132, CD4093"
+manufacturer = "Texas Instruments"
+status = "tested"
+leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random. SPI and I2C bytes sent by a peripheral do not pass through or clock it"
+model = "Logic"
+by_pad = true
+params = { schmitt = true }
+
+[[datasheet]]
+title = "SCLS034 (SN74HC132)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc132.pdf"
+sha256 = "e3dcb01697eb333417051aaa49cf7de4f186eb023482333c510a343137ab2387"
+
+[[datasheet]]
+title = "SCHS115 (CD4093B)"
+url = "https://www.ti.com/lit/ds/symlink/cd4093b.pdf"
+sha256 = "0a1e37bfa5f65b14dd4efd113d21fc361e635916a79375bac0d66da1ae5dbe9f"
+
+[[cell]]
+units = "1234"
+in = ["#A", "#B"]
+out = ["#Y"]
+rows = ["HD:d", "LX:H"]
+
+[[match]]
+when = [{ logic = ["132"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1A", 2 = "1B", 3 = "1Y", 4 = "2A", 5 = "2B", 6 = "2Y", 7 = "GND", 8 = "3Y", 9 = "3A", 10 = "3B", 11 = "4Y", 12 = "4A", 13 = "4B", 14 = "VCC" }
+
+[[match]]
+when = [{ logic = ["4093"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1A", 2 = "1B", 3 = "1Y", 4 = "2Y", 5 = "2A", 6 = "2B", 7 = "GND", 8 = "3A", 9 = "3B", 10 = "3Y", 11 = "4Y", 12 = "4A", 13 = "4B", 14 = "VCC" }

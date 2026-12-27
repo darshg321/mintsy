@@ -1,0 +1,151 @@
+name = "Translating bus transceivers"
+description = "1T45, 2T45, 8T245, 16T245: a supply for each side"
+manufacturer = "Texas Instruments"
+status = "tested"
+leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random. SPI and I2C bytes sent by a peripheral do not pass through or clock it"
+model = "Logic"
+by_pad = true
+params = { two_supplies = true }
+
+[[datasheet]]
+title = "SCES515 (SN74LVC1T45)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc1t45.pdf"
+sha256 = "e6fbd8400161399554fe905326e73236e74bb3af0b546ea1942deed14310536e"
+
+[[datasheet]]
+title = "SCES516 (SN74LVC2T45)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc2t45.pdf"
+sha256 = "f0dc4a7a46a5b2020117e8bec614aec33f4f15784a82ab73dc3fa5f91d5c86bc"
+
+[[datasheet]]
+title = "SCES584 (SN74LVC8T245)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc8t245.pdf"
+sha256 = "a2493b65471e5c873e3f71afbe152ac4d0f9233045c5ec289bda602a4b453cf0"
+
+[[datasheet]]
+title = "SCES875 (SN74AXC8T245)"
+url = "https://www.ti.com/lit/ds/symlink/sn74axc8t245.pdf"
+sha256 = "6cf4003c438c0546fb86f0932613896197dd19a75bdb307f385eb6e75535126e"
+
+[[datasheet]]
+title = "SCES635 (SN74LVCH16T245)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvch16t245.pdf"
+sha256 = "faaa5018b8a37d6725ec8dfb2d5b5a03f8ea16767eae391744035753781e62a1"
+
+[[cell]]
+units = "12"
+in = ["DIR", "A#", "B#"]
+out = ["A#", "B#"]
+rows = ["HDX:ZD", "LXD:DZ"]
+
+[[match]]
+when = [{ logic = ["1T45"], pins = 6 }]
+
+[[match.package]]
+footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+pads = { 1 = "VCCA", 2 = "GND", 3 = "A1", 4 = "B1", 5 = "DIR", 6 = "VCCB" }
+
+[[match]]
+when = [{ logic = ["2T45"], pins = 8 }]
+
+[[match.package]]
+footprint = ["", "*SOP-8*", "*SOP8*", "*SM8*", "*SSOP*", "*DCT*", "*DCU*"]
+pads = { 1 = "VCCA", 2 = "A1", 3 = "A2", 4 = "GND", 5 = "DIR", 6 = "B2", 7 = "B1", 8 = "VCCB" }
+
+[[match]]
+when = [{ logic = ["8T245"], id = ["*AXC8T245*"] }]
+
+[[match.package]]
+footprint = ["*QFN*", "*RJW*"]
+pads = { 1 = "DIR1", 2 = "A1", 3 = "A2", 4 = "A3", 5 = "A4", 6 = "A5", 7 = "A6", 8 = "A7", 9 = "A8", 10 = "DIR2", 11 = "GND", 12 = "GND", 13 = "B8", 14 = "B7", 15 = "B6", 16 = "B5", 17 = "B4", 18 = "B3", 19 = "B2", 20 = "B1", 21 = "OE", 22 = "VCCB", 23 = "VCCB", 24 = "VCCA" }
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "VCCA", 2 = "DIR1", 3 = "A1", 4 = "A2", 5 = "A3", 6 = "A4", 7 = "A5", 8 = "A6", 9 = "A7", 10 = "A8", 11 = "DIR2", 12 = "GND", 13 = "GND", 14 = "B8", 15 = "B7", 16 = "B6", 17 = "B5", 18 = "B4", 19 = "B3", 20 = "B2", 21 = "B1", 22 = "OE", 23 = "VCCB", 24 = "VCCB" }
+
+[[match.cell]]
+units = "1234"
+in = ["OE", "DIR1", "A#", "B#"]
+out = ["A#", "B#"]
+rows = ["HXXX:ZZ", "LHDX:ZD", "LLXD:DZ"]
+
+[[match.cell]]
+units = "5678"
+in = ["OE", "DIR1", "DIR2", "A#", "B#"]
+out = ["A#", "B#"]
+rows = ["HXXXX:ZZ", "LHLDX:ZD", "LLHDX:ZD", "LLLXD:DZ", "LHHXD:DZ"]
+
+[[match]]
+when = [{ logic = ["8T245"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "VCCA", 2 = "DIR", 3 = "A1", 4 = "A2", 5 = "A3", 6 = "A4", 7 = "A5", 8 = "A6", 9 = "A7", 10 = "A8", 11 = "GND", 12 = "GND", 13 = "GND", 14 = "B8", 15 = "B7", 16 = "B6", 17 = "B5", 18 = "B4", 19 = "B3", 20 = "B2", 21 = "B1", 22 = "OE", 23 = "VCCB", 24 = "VCCB" }
+
+[[match.cell]]
+units = "12345678"
+in = ["OE", "DIR", "A#", "B#"]
+out = ["A#", "B#"]
+rows = ["HXXX:ZZ", "LHDX:ZD", "LLXD:DZ"]
+
+[[match]]
+when = [{ logic = ["16T245"], pins = 48 }]
+
+[[match.package]]
+footprint = ["*"]
+[match.package.pads]
+1 = "1DIR"
+2 = "1B1"
+3 = "1B2"
+4 = "GND"
+5 = "1B3"
+6 = "1B4"
+7 = "VCCB"
+8 = "1B5"
+9 = "1B6"
+10 = "GND"
+11 = "1B7"
+12 = "1B8"
+13 = "2B1"
+14 = "2B2"
+15 = "GND"
+16 = "2B3"
+17 = "2B4"
+18 = "VCCB"
+19 = "2B5"
+20 = "2B6"
+21 = "GND"
+22 = "2B7"
+23 = "2B8"
+24 = "2DIR"
+25 = "2OE"
+26 = "2A8"
+27 = "2A7"
+28 = "GND"
+29 = "2A6"
+30 = "2A5"
+31 = "VCCA"
+32 = "2A4"
+33 = "2A3"
+34 = "GND"
+35 = "2A2"
+36 = "2A1"
+37 = "1A8"
+38 = "1A7"
+39 = "GND"
+40 = "1A6"
+41 = "1A5"
+42 = "VCCA"
+43 = "1A4"
+44 = "1A3"
+45 = "GND"
+46 = "1A2"
+47 = "1A1"
+48 = "1OE"
+
+[[match.cell]]
+units = "12"
+bits = "12345678"
+in = ["#OE", "#DIR", "#A*", "#B*"]
+out = ["#A*", "#B*"]
+rows = ["HXXX:ZZ", "LHDX:ZD", "LLXD:DZ"]

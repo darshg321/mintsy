@@ -1,0 +1,19 @@
+name = "MOSFETs"
+description = "MOSFETs without an entry of their own, by symbol"
+status = "assumed"
+generic = true
+rank = 60
+leaves_out = "gate charge, switching times, heat, the linear region"
+params = { rds_on = 0.1, vgs_max = 12.0 }
+
+[[match]]
+when = [{ symbol = ["*:Q_PMOS*"] }, { symbol = ["Transistor_FET:*"], description = ["*P-Channel*", "*P-MOS*"] }]
+model = "PMosfet"
+assumed = "generic P-channel figures, not taken from this part's datasheet"
+params = { vgs_th = 1.0 }
+
+[[match]]
+when = [{ symbol = ["*:Q_NMOS*"] }, { symbol = ["Transistor_FET:*"], description = ["*N-Channel*", "*N-MOS*"] }]
+model = "NMosfet"
+assumed = "generic N-channel figures, not taken from this part's datasheet"
+params = { vgs_th = 1.5 }

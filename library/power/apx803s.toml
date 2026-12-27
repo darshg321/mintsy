@@ -1,0 +1,63 @@
+name = "APX803S"
+description = "Open-drain reset supervisor, SOT-23"
+manufacturer = "Diodes Incorporated"
+parts = ["APX803S-29SA-7", "APX803S-31SA-7"]
+status = "tested"
+leaves_out = "tolerance of threshold and delay, reaction to short glitches"
+model = "Supervisor"
+params = { open_drain = true }
+
+[[datasheet]]
+title = "APX803S"
+url = "https://www.diodes.com/assets/Datasheets/APX803S.pdf"
+sha256 = "58d0867f60d9b289e70e24cbc51adb3b6e1e176832b97d3811cd2f4f751c3230"
+
+[functions]
+VDD = ["VCC", "VIN"]
+RESET = ["RST", "RESET*"]
+GND = ["VSS"]
+MR = ["MR*"]
+NC = ["CT", "NC*"]
+
+[rules]
+delay_ms = { value = 240, source = "electrical characteristics, reset timeout" }
+
+[[package]]
+footprint = ["*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*", "", "*SC-70*", "*SOT-323*"]
+pads = { 1 = "GND", 2 = "RESET", 3 = "VDD" }
+
+[[match]]
+when = [{ id = ["APX803S-46*", "APX803-46*"] }]
+
+[match.rules]
+volts = { value = 4.63, source = "electrical characteristics, reset threshold at 25 C" }
+
+[[match]]
+when = [{ id = ["APX803S-44*", "APX803-44*"] }]
+
+[match.rules]
+volts = { value = 4.38, source = "electrical characteristics, reset threshold at 25 C" }
+
+[[match]]
+when = [{ id = ["APX803S-40*", "APX803-40*"] }]
+
+[match.rules]
+volts = { value = 4.0, source = "electrical characteristics, reset threshold at 25 C" }
+
+[[match]]
+when = [{ id = ["APX803S-31*", "APX803-31*"] }]
+
+[match.rules]
+volts = { value = 3.08, source = "electrical characteristics, reset threshold at 25 C" }
+
+[[match]]
+when = [{ id = ["APX803S-29*", "APX803-29*"] }]
+
+[match.rules]
+volts = { value = 2.93, source = "electrical characteristics, reset threshold at 25 C" }
+
+[[match]]
+when = [{ id = ["APX803S-26*", "APX803-26*"] }]
+
+[match.rules]
+volts = { value = 2.63, source = "electrical characteristics, reset threshold at 25 C" }

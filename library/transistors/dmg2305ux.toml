@@ -1,0 +1,22 @@
+name = "DMG2305UX"
+description = "20 V P-channel MOSFET, SOT-23"
+manufacturer = "Diodes Incorporated"
+parts = ["DMG2305UX-7"]
+status = "tested"
+leaves_out = "gate charge, switching times, heat, the linear region"
+model = "PMosfet"
+pads = { 1 = "G", 2 = "S", 3 = "D" }
+
+[[datasheet]]
+title = "DMG2305UX"
+url = "https://www.diodes.com/assets/Datasheets/DMG2305UX.pdf"
+sha256 = "7421a75157a2e700a217d1a20d075216abed29e81192bf7609d3df6dbb08eb2d"
+
+[rules]
+vgs_th = { value = 0.7, source = "electrical characteristics, threshold" }
+rds_on = { value = 0.04, source = "electrical characteristics, on-resistance" }
+vgs_max = { value = 8.0, source = "absolute maximum ratings" }
+amps_max = { value = 4.2, source = "absolute maximum ratings, continuous drain current" }
+
+[[match]]
+when = [{ id = ["DMG2305UX*"], pins = 3 }]

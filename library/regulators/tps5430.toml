@@ -1,0 +1,35 @@
+# SW is held at its average voltage; the inductor passes it on and the loop closes through FB.
+name = "TPS5430"
+description = "3 A buck converter, 36 V, SO-8"
+manufacturer = "Texas Instruments"
+parts = ["TPS5430DDAR"]
+status = "tested"
+leaves_out = "ripple, switching noise, soft start, losses beyond a fixed efficiency"
+model = "BuckSw"
+
+[[datasheet]]
+title = "SLVS632"
+revision = "L"
+url = "https://www.ti.com/lit/ds/symlink/tps5430.pdf"
+sha256 = "7b79bdb7b425c81987920c102d2c115647e510f4c4591fd1c5f9c54b2998b434"
+
+[functions]
+SW = ["PH", "LX", "SWITCH"]
+FB = ["VFB", "VSENSE", "FEEDBACK"]
+EN = ["ENA", "ON", "CE", "SHDN"]
+VIN = ["IN", "PVIN", "AVIN"]
+GND = ["PGND", "AGND", "GNDPAD"]
+NC = ["BST", "BOOT", "VBST", "SS*", "COMP", "PG", "MODE*", "VOS", "NC*"]
+
+[rules]
+vref = { value = 1.221, source = "electrical characteristics, VFB" }
+vin_min = { value = 5.3, source = "electrical characteristics, VIN UVLO rising" }
+vin_max = { value = 36.0, source = "recommended operating conditions" }
+amps_max = { value = 5.0, source = "electrical characteristics" }
+
+[[package]]
+footprint = ["", "*SO*8*", "*SOIC-8*"]
+pads = { 1 = "NC", 2 = "NC", 3 = "NC", 4 = "FB", 5 = "EN", 6 = "GND", 7 = "VIN", 8 = "SW", 9 = "GND" }
+
+[[match]]
+when = [{ id = ["TPS5430*"] }]

@@ -1,0 +1,20 @@
+# Single pole (contact loop) on pads 1 and 2; pads 3 and 4 only hold the body.
+name = "TS24CA"
+description = "Side-operated tactile switch"
+manufacturer = "SHOU HAN"
+parts = ["TS24CA"]
+lcsc = ["C393942"]
+status = "tested"
+leaves_out = "contact bounce"
+model = "Switch"
+kind = "passive"
+params = { closed = false }
+pads = { 1 = "1", 2 = "2" }
+
+[[datasheet]]
+title = "TS24CA"
+url = "https://datasheet.lcsc.com/datasheet/pdf/18e10a18b694191d090bf9cd1261c089.pdf?productCode=C393942"
+sha256 = "0b582c32c241bbd532971681b454591230a2d4441b20a0662d5293846652dcf9"
+
+[[match]]
+when = [{ id = ["TS24CA*"] }]

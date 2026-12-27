@@ -1,0 +1,26 @@
+name = "AO3401A"
+description = "30 V P-channel MOSFET, SOT-23"
+manufacturer = "AOS"
+parts = ["AO3401A"]
+lcsc = ["C15127"]
+status = "tested"
+leaves_out = "gate charge, switching times, heat, the linear region"
+model = "PMosfet"
+
+[[datasheet]]
+title = "AO3401A"
+revision = "3.1"
+url = "https://datasheet.lcsc.com/datasheet/pdf/fee353dd1e9e0bc90b295f14f381aa4c.pdf?productCode=C15127"
+sha256 = "0d8e3261ae280e007b5837fff60c55142f2d92af71edc4d02aee6f7a760a785c"
+
+[rules]
+vgs_th = { value = 0.9, source = "electrical characteristics, threshold" }
+rds_on = { value = 0.047, source = "electrical characteristics, on-resistance" }
+vgs_max = { value = 12.0, source = "absolute maximum ratings" }
+
+[[package]]
+footprint = ["*SOT-23", "*SOT-23_*"]
+pads = { 1 = "G", 2 = "S", 3 = "D" }
+
+[[match]]
+when = [{ id = ["AO3401A*"] }]

@@ -1,0 +1,22 @@
+name = "Potentiometers"
+description = "With a position to set"
+status = "assumed"
+generic = true
+rank = 50
+leaves_out = "logarithmic tapers, wiper resistance"
+model = "Potentiometer"
+kind = "passive"
+value = "ohms"
+value_optional = "resistance unknown, 10k taken"
+by_pad = true
+note = "stands half way until its position is set"
+
+[[package]]
+footprint = ["*"]
+pads = { 1 = "1", 2 = "W", 3 = "3" }
+
+[[match]]
+when = [
+  { symbol = ["*:R_Potentiometer*", "*:R_POT*", "*:POT", "*:Potentiometer*"], pins = 3 },
+  { refs = ["RV", "VR", "POT"], pins = 3 },
+]

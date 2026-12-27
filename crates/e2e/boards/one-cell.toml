@@ -1,0 +1,7 @@
+# A 1S pack at 3.7 V where the board needs 2S.
+[board]
+extends = "../../../boards/mini-air/board.toml"
+
+[plugs.BAT1]
+value = "1S pack"
+params = { volts = 3.7, ohms = 0.03 }

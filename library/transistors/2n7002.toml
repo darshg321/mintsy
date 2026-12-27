@@ -1,0 +1,22 @@
+name = "2N7002"
+description = "60 V N-channel MOSFET, SOT-23"
+manufacturer = "onsemi"
+parts = ["2N7002", "2N7002LT1G"]
+status = "tested"
+leaves_out = "gate charge, switching times, heat, the linear region"
+model = "NMosfet"
+pads = { 1 = "G", 2 = "S", 3 = "D" }
+
+[[datasheet]]
+title = "NDS7002A-D"
+url = "https://www.onsemi.com/pdf/datasheet/nds7002a-d.pdf"
+sha256 = "55db0feddd2c26bc594ef1f10520e171f8fef8b162a4985609cbab2637f5c941"
+
+[rules]
+vgs_th = { value = 2.1, source = "electrical characteristics, threshold" }
+rds_on = { value = 1.2, source = "electrical characteristics, on-resistance" }
+vgs_max = { value = 20.0, source = "absolute maximum ratings" }
+amps_max = { value = 0.115, source = "absolute maximum ratings, continuous drain current" }
+
+[[match]]
+when = [{ id = ["2N7002", "2N7002-*", "2N7002E*", "2N7002K*", "2N7002L*", "2N7002_*", "2N7002,*"], pins = 3 }]

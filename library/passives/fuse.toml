@@ -1,0 +1,14 @@
+name = "Fuses"
+description = "As a small resistance"
+status = "assumed"
+generic = true
+rank = 84
+leaves_out = "blowing"
+model = "Resistor"
+kind = "passive"
+assumed = "fuse guessed at 0.1 Ohm; it never blows"
+params = { ohms = 0.1 }
+pads = { 1 = "1", 2 = "2" }
+
+[[match]]
+when = [{ symbol = ["*:Fuse*", "*:Polyfuse*"], pins = 2 }, { refs = ["F"], pins = 2 }]

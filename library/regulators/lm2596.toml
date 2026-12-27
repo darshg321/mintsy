@@ -1,0 +1,51 @@
+# SW is held at its average voltage; the inductor passes it on and the loop closes through FB.
+name = "LM2596"
+description = "3 A buck converter, 40 V, TO-263 and TO-220"
+manufacturer = "Texas Instruments"
+parts = ["LM2596S-ADJ/NOPB", "LM2596S-5.0/NOPB", "LM2596S-3.3/NOPB", "LM2596S-12/NOPB"]
+status = "tested"
+leaves_out = "ripple, switching noise, soft start, losses beyond a fixed efficiency"
+model = "BuckSw"
+assumed = "its active-low ON/OFF pin is ignored: always on"
+
+[[datasheet]]
+title = "SNVS124"
+revision = "G"
+url = "https://www.ti.com/lit/ds/symlink/lm2596.pdf"
+sha256 = "2eec90879908cf711b84d4f0c5d534c3cd12c576d25254b7019247435af4ab0f"
+
+[functions]
+SW = ["OUT", "OUTPUT", "VOUT"]
+VIN = ["+VIN", "IN"]
+FB = ["FEEDBACK"]
+NC = ["ON", "OFF", "EN", "ON/OFF"]
+GND = ["TAB"]
+
+[rules]
+vin_min = { value = 4.5, source = "recommended operating conditions" }
+vin_max = { value = 40.0, source = "recommended operating conditions" }
+amps_max = { value = 4.5, source = "electrical characteristics, current limit" }
+
+[[match]]
+when = [{ id = ["LM2596S-ADJ*", "LM2596T-ADJ*", "LM2596SX-ADJ*", "LM2596-ADJ*"] }]
+
+[match.rules]
+vref = { value = 1.23, source = "electrical characteristics by version" }
+
+[[match]]
+when = [{ id = ["LM2596S-3.3*", "LM2596SX-3.3*", "LM2596T-3.3*"] }]
+
+[match.rules]
+vref = { value = 3.3, source = "electrical characteristics by version" }
+
+[[match]]
+when = [{ id = ["LM2596S-5*", "LM2596S-5.0*", "LM2596SX-5*", "LM2596T-5*"] }]
+
+[match.rules]
+vref = { value = 5.0, source = "electrical characteristics by version" }
+
+[[match]]
+when = [{ id = ["LM2596S-12*", "LM2596S-12.0*", "LM2596SX-12*", "LM2596T-12*"] }]
+
+[match.rules]
+vref = { value = 12.0, source = "electrical characteristics by version" }

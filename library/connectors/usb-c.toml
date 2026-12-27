@@ -1,0 +1,27 @@
+# Contact names from the USB Type-C specification, table "USB Type-C Receptacle Interface Pin Assignments".
+name = "USB connectors"
+description = "By symbol, part number or footprint"
+status = "assumed"
+generic = true
+rank = 70
+leaves_out = "contact resistance"
+model = "UsbConnector"
+kind = "connector"
+
+[functions]
+VBUS = ["VBUS*", "VUSB*"]
+DP = ["D+*", "DP*"]
+DM = ["D-*", "DN*", "DM*"]
+GND = ["GND*"]
+SHIELD = ["SHIELD*", "SHELL*", "EH*", "SH*", "MP*"]
+
+[[package]]
+footprint = ["*TYPE-C*", "*USB-C*", "*USB_C*"]
+pads = { A1 = "GND", A12 = "GND", B1 = "GND", B12 = "GND", A4 = "VBUS", A9 = "VBUS", B4 = "VBUS", B9 = "VBUS", A5 = "CC1", B5 = "CC2", A6 = "DP", B6 = "DP", A7 = "DM", B7 = "DM", A8 = "SBU1", B8 = "SBU2" }
+
+[[match]]
+when = [
+  { symbol = ["Connector:USB_*"] },
+  { id = ["*TYPE-C*", "*USB-C*", "USB4*", "*MICRO-USB*", "U-F-M5DD*"] },
+  { footprint = ["*TYPE-C*", "*USB-C*", "*USB_C*", "*MICRO-USB*"], refs = ["J", "P", "U", "USB", "CN", "CON"] },
+]

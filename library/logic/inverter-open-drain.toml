@@ -1,0 +1,51 @@
+name = "Inverters with open-drain outputs"
+description = "74x05, 74x06, 1G06, 2G06, 3G06"
+manufacturer = "Texas Instruments"
+status = "tested"
+leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random. SPI and I2C bytes sent by a peripheral do not pass through or clock it"
+model = "Logic"
+by_pad = true
+
+[[datasheet]]
+title = "SCLS080 (SN74HC05)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc05.pdf"
+sha256 = "42fad8986986734d2fe8094a42f89ff1f01abbaa3ec5837bf63a3216fa1f8b63"
+
+[[datasheet]]
+title = "SCAS596 (SN74LVC06A)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc06a.pdf"
+sha256 = "775fde202dd26913bcd0bdddd5fab9292fd15ff6fcf5e44e71b6de570adca67d"
+
+[[cell]]
+units = "123456"
+in = ["#A"]
+out = ["#Y"]
+rows = ["H:L", "L:Z"]
+
+[[match]]
+when = [{ logic = ["05", "06"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1A", 2 = "1Y", 3 = "2A", 4 = "2Y", 5 = "3A", 6 = "3Y", 7 = "GND", 8 = "4Y", 9 = "4A", 10 = "5Y", 11 = "5A", 12 = "6Y", 13 = "6A", 14 = "VCC" }
+
+[[match]]
+when = [{ logic = ["1G06"], pins = 5 }]
+
+[[match.package]]
+footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+pads = { 1 = "NC", 2 = "1A", 3 = "GND", 4 = "1Y", 5 = "VCC" }
+
+[[match]]
+when = [{ logic = ["2G06"], pins = 6 }]
+
+[[match.package]]
+footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+pads = { 1 = "1A", 2 = "GND", 3 = "2A", 4 = "2Y", 5 = "VCC", 6 = "1Y" }
+
+[[match]]
+when = [{ logic = ["3G06"], pins = 8 }]
+
+[[match.package]]
+footprint = ["", "*SOP-8*", "*SOP8*", "*SM8*", "*SSOP*", "*DCT*", "*DCU*"]
+pads = { 1 = "1A", 2 = "3Y", 3 = "2A", 4 = "GND", 5 = "2Y", 6 = "3A", 7 = "1Y", 8 = "VCC" }

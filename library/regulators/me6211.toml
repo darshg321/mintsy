@@ -1,0 +1,33 @@
+name = "ME6211"
+description = "500 mA LDO with enable, SOT-23-5"
+manufacturer = "Microne"
+parts = ["ME6211C33M5G-N", "ME6211C18M5G-N"]
+lcsc = ["C82942"]
+status = "tested"
+leaves_out = "noise, transients, foldback of the current limit, heat"
+model = "Ldo"
+
+[[datasheet]]
+title = "ME6211"
+url = "https://datasheet.lcsc.com/lcsc/1811131510_MICRONE-Nanjing-Micro-One-Elec-ME6211C33M5G-N_C82942.pdf"
+sha256 = "7e33d6651f019782b16169a5b26b7cad43e9d462b5e25dc54815b458f88fd59b"
+
+[functions]
+IN = ["VIN", "VI"]
+OUT = ["VOUT", "VO", "TAB"]
+EN = ["CE"]
+GND = ["VSS"]
+NC = ["NC*", "BP", "BYP"]
+
+[rules]
+dropout = { value = 0.1, source = "features, at 100 mA" }
+vin_min = { value = 2.0, source = "features" }
+vin_max = { value = 6.0, source = "absolute maximum 6.5 V less a margin" }
+amps_max = { value = 0.5, source = "features" }
+
+[[package]]
+footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-353*", "*SOT-25*", "*TSOT*"]
+pads = { 1 = "IN", 2 = "GND", 3 = "EN", 4 = "NC", 5 = "OUT" }
+
+[[match]]
+when = [{ id = ["ME6211C{volts}M5*"] }]

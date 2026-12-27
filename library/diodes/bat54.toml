@@ -1,0 +1,82 @@
+# Pinning from the Nexperia BAT54 series data sheet, forward voltages from DS11005: 0.24 V at 0.1 mA, 0.4 V at 10 mA,
+# 0.5 V at 30 mA, 0.8 V at 100 mA.
+name = "BAT54 series"
+description = "30 V 200 mA Schottky diodes, single and in pairs (A common anode, C common cathode, S in series)"
+manufacturer = "Nexperia, Diodes Incorporated"
+parts = ["BAT54", "BAT54A", "BAT54C", "BAT54S"]
+status = "tested"
+leaves_out = "reverse leakage, capacitance, recovery, temperature"
+
+[[datasheet]]
+title = "DS11005"
+url = "https://www.diodes.com/assets/Datasheets/ds11005.pdf"
+sha256 = "60fc13d1c6e1086759bfbb91871c1a4648db7464461d3904a539d5c52a668bfa"
+
+[[match]]
+when = [{ id = ["BAT54*"], pins = 2 }]
+model = "Diode"
+pads = { 1 = "K", 2 = "A" }
+functions = { K = ["C", "CATHODE", "-"], A = ["ANODE", "+"] }
+
+[match.rules]
+vf = { value = 0.3, source = "forward characteristics, see ohms" }
+ohms = { value = 5.0, source = "slope of the forward voltage over current" }
+amps_max = { value = 0.2, source = "maximum ratings, average forward current" }
+
+[[match]]
+when = [{ id = ["BAT54A*"], pins = 3 }]
+model = "DiodeArray"
+by_pad = true
+
+[match.params]
+junctions = [
+  { a = "COM", k = "K1", vf = 0.3, ohms = 5.0 },
+  { a = "COM", k = "K2", vf = 0.3, ohms = 5.0 },
+]
+
+[[match.package]]
+footprint = ["", "*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*"]
+pads = { 1 = "K1", 2 = "K2", 3 = "COM" }
+
+[[match]]
+when = [{ id = ["BAT54C*"], pins = 3 }]
+model = "DiodeArray"
+by_pad = true
+
+[match.params]
+junctions = [
+  { a = "A1", k = "COM", vf = 0.3, ohms = 5.0 },
+  { a = "A2", k = "COM", vf = 0.3, ohms = 5.0 },
+]
+
+[[match.package]]
+footprint = ["", "*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*"]
+pads = { 1 = "A1", 2 = "A2", 3 = "COM" }
+
+[[match]]
+when = [{ id = ["BAT54S*"], pins = 3 }]
+model = "DiodeArray"
+by_pad = true
+
+[match.params]
+junctions = [
+  { a = "A1", k = "COM", vf = 0.3, ohms = 5.0 },
+  { a = "COM", k = "K2", vf = 0.3, ohms = 5.0 },
+]
+
+[[match.package]]
+footprint = ["", "*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*"]
+pads = { 1 = "A1", 2 = "K2", 3 = "COM" }
+
+[[match]]
+when = [{ id = ["BAT54", "BAT54L*", "BAT54W", "BAT54-*", "BAT54,*", "BAT54_*"], pins = 3 }]
+model = "Diode"
+
+[match.rules]
+vf = { value = 0.3, source = "forward characteristics, see ohms" }
+ohms = { value = 5.0, source = "slope of the forward voltage over current" }
+amps_max = { value = 0.2, source = "maximum ratings, average forward current" }
+
+[[match.package]]
+footprint = ["", "*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*"]
+pads = { 1 = "A", 3 = "K" }

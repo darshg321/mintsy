@@ -1,0 +1,500 @@
+//! Logic chips: gates, buffers, decoders, multiplexers, latches, flip-flops, shift registers and counters.
+//!
+//! There is one model for all of them. What a chip does is written in its entry in `library/logic/` the way its
+//! datasheet writes it, as function tables; what its pins need and deliver comes from the entry of its family.
+use board::{Ctx, Level, Ns, Part, PartSpec, PinId, SerialByte, Severity, Wave};
+use library::logic::{Out, Row};
+use library::{Cell as CellText, Library};
+use serde_json::{Map, Value, json};
+use std::rc::Rc;
+
+/// Time a floating or half-way input gets before it is reported: firmware has to set up its pins first.
+const PATIENCE: Ns = 1_000_000_000;
+/// SN74HC14 datasheet: 1.6 V and 2.5 V typical at 4.5 V, as shares of the supply.
+const SCHMITT: [f64; 2] = [0.36, 0.56];
+/// Steps until everything inside a chip has followed an input. A 12-stage ripple counter needs 12.
+const STEPS_MAX: usize = 64;
+
+/// What a family needs and delivers, from its entry in `library/logic/families/`.
+#[derive(Debug, Clone)]
+struct Family {
+    /// Recommended supply range.
+    supply: [f64; 2],
+    levels: Vec<Levels>,
+    /// Typical thresholds of its Schmitt trigger inputs, where they do not follow the supply.
+    schmitt: Option<[f64; 2]>,
+    /// Output resistance: how far the output gives way per ampere.
+    ohms: f64,
+    /// A TTL output stays this far below the supply when high.
+    high_drop: f64,
+    /// Inputs take this many volts whatever the supply is. Without it they take the supply plus 0.5 V.
+    input_max: Option<f64>,
+    open_input: OpenInput,
+}
+
+/// Input thresholds for supplies of `from` volts and more: highest low and lowest high.
+#[derive(Debug, Clone)]
+struct Levels {
+    from: f64,
+    range: [f64; 2],
+    /// The range is a share of the supply, not volts.
+    share: bool,
+}
+
+/// What an input does that nothing drives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OpenInput {
+    Undefined,
+    /// TTL
+    High,
+    /// Bus hold
+    Hold,
+}
+
+impl Family {
+    fn read(params: &Map<String, Value>) -> Self {
+        let number = |key: &str| params.get(key).and_then(Value::as_f64);
+        let pair = |value: Option<&Value>| {
+            let list: Vec<f64> = value?.as_array()?.iter().filter_map(Value::as_f64).collect();
+            <[f64; 2]>::try_from(list).ok()
+        };
+        let level = |entry: &Value| {
+            let share = pair(entry.get("share"));
+            let range = share.or_else(|| pair(entry.get("volts")))?;
+            Some(Levels { from: entry.get("from").and_then(Value::as_f64).unwrap_or(0.0), range, share: share.is_some() })
+        };
+        Self {
+            supply: pair(params.get("supply")).unwrap_or([2.0, 5.5]),
+            levels: params.get("levels").and_then(Value::as_array).into_iter().flatten().filter_map(level).collect(),
+            schmitt: pair(params.get("schmitt_volts")),
+            ohms: number("ohms").unwrap_or(40.0).max(1.0),
+            high_drop: number("high_drop").unwrap_or(0.0),
+            input_max: number("input_max"),
+            open_input: match params.get("open_input").and_then(Value::as_str) {
+                Some("high") => OpenInput::High,
+                Some("hold") => OpenInput::Hold,
+                _ => OpenInput::Undefined,
+            },
+        }
+    }
+}
+
+// ---- cells, compiled --------------------------------------------------------------------------------------------
+
+#[derive(Debug)]
+struct Cell {
+    inputs: Vec<usize>,
+    outputs: Vec<usize>,
+    rows: Rc<Vec<Row>>,
+    /// Inputs that act on an edge in some row.
+    clocks: u32,
+}
+
+impl Cell {
+    fn row(&self, now: u32, before: u32) -> Option<&Row> {
+        self.rows.iter().find(|row| row.fits(now, before))
+    }
+    /// What an output does while the inputs rest: low, high, open, or `Keep` when it depends on the past.
+    fn at_rest(&self, inputs: u32, output: usize) -> Out {
+        let Some(row) = self.row(inputs, inputs) else { return Out::Keep };
+        let level = |high| if high { Out::High } else { Out::Low };
+        match row.outputs[output] {
+            Out::Copy => level(inputs & row.data != 0),
+            Out::Inverse => level(inputs & row.data == 0),
+            Out::Toggle => Out::Keep,
+            fixed => fixed,
+        }
+    }
+}
+
+struct Node {
+    /// Starts with a dot inside the chip.
+    name: String,
+    /// `None` inside the chip, or when the symbol has no such pin.
+    pin: Option<PinId>,
+    /// Which of the two supplies it runs from.
+    side: usize,
+    is_input: bool,
+    is_output: bool,
+}
+
+pub(crate) struct Logic {
+    title: String,
+    family: Family,
+    text: Vec<CellText>,
+    schmitt: bool,
+    /// Pins called B... run from VCCB and all others from VCCA.
+    two_supplies: bool,
+    nodes: Vec<Node>,
+    cells: Vec<Cell>,
+    /// Pin id minus `first_pin` -> node
+    first_pin: u32,
+    node_of: Vec<Option<usize>>,
+    supplies: Vec<(PinId, PinId)>,
+    volts: [f64; 2],
+
+    now: Vec<bool>,
+    before: Vec<bool>,
+    /// What each output drives; `None` is high impedance.
+    driven: Vec<Option<bool>>,
+    next: Vec<(usize, Option<bool>)>,
+    fresh: bool,
+    on: bool,
+    waiting: bool,
+}
+
+const INSPECT: u32 = 0;
+
+/// `None` when there is no function table for it.
+pub(crate) fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
+    // a part from a schematic brings everything along; a test only says "HC" and "595"
+    let from_library = || {
+        let (family, function) = (spec.param_str("family", ""), spec.param_str("function", ""));
+        let part = if family == "4000" { format!("CD{function}") } else { format!("74{family}{function}") };
+        Library::built_in().ok()?.logic(&part)
+    };
+    let params = if spec.params.contains_key("cells") { spec.params.clone() } else { from_library()? };
+    let flag = |key: &str| params.get(key).and_then(Value::as_bool).unwrap_or(false);
+    Some(Box::new(Logic {
+        title: params.get("chip").and_then(Value::as_str).unwrap_or(&spec.value).to_string(),
+        family: Family::read(&params),
+        text: serde_json::from_value(params.get("cells")?.clone()).ok()?,
+        schmitt: flag("schmitt"),
+        two_supplies: flag("two_supplies"),
+        nodes: Vec::new(),
+        cells: Vec::new(),
+        first_pin: 0,
+        node_of: Vec::new(),
+        supplies: Vec::new(),
+        volts: [0.0; 2],
+        now: Vec::new(),
+        before: Vec::new(),
+        driven: Vec::new(),
+        next: Vec::new(),
+        fresh: true,
+        on: false,
+        waiting: false,
+    }))
+}
+
+/// Puts the unit and bit letters into a pin name.
+fn place(pattern: &str, unit: Option<char>, unit_before: char, bit: Option<char>) -> String {
+    let mut name = String::with_capacity(pattern.len());
+    for c in pattern.chars() {
+        match c {
+            '#' => name.extend(unit),
+            '<' => name.push(unit_before),
+            '*' => name.extend(bit),
+            c => name.push(c),
+        }
+    }
+    name
+}
+
+impl Logic {
+    fn node(&mut self, ctx: &Ctx, name: String) -> usize {
+        if let Some(index) = self.nodes.iter().position(|node| node.name == name) {
+            return index;
+        }
+        let pin = if name.starts_with('.') { None } else { ctx.soldered_pin(&name) };
+        let side = usize::from(self.two_supplies && name.trim_start_matches(|c: char| c.is_ascii_digit()).starts_with('B'));
+        self.nodes.push(Node { name, pin, side, is_input: false, is_output: false });
+        self.nodes.len() - 1
+    }
+
+    fn build(&mut self, ctx: &Ctx) -> Result<(), String> {
+        for text in &std::mem::take(&mut self.text) {
+            let rows: Result<Vec<Row>, String> =
+                text.rows.iter().map(|row| Row::parse(row, text.inputs.len(), text.outputs.len())).collect();
+            let rows = Rc::new(rows?);
+            let clocks = rows.iter().fold(0, |all, row| all | row.rising | row.falling);
+            let letters = |letters: &str| if letters.is_empty() { vec![None] } else { letters.chars().map(Some).collect() };
+            let mut before = '0';
+            for unit in letters(&text.units) {
+                for bit in letters(&text.bits) {
+                    let names =
+                        |patterns: &[String]| -> Vec<String> { patterns.iter().map(|p| place(p, unit, before, bit)).collect() };
+                    let (inputs, outputs) = (names(&text.inputs), names(&text.outputs));
+                    // a chip with fewer gates, or a gate that was left out of the schematic
+                    if !outputs.iter().any(|name| name.starts_with('.') || ctx.pin(name).is_some()) {
+                        continue;
+                    }
+                    let inputs: Vec<usize> = inputs.into_iter().map(|name| self.node(ctx, name)).collect();
+                    let outputs: Vec<usize> = outputs.into_iter().map(|name| self.node(ctx, name)).collect();
+                    for node in &inputs {
+                        self.nodes[*node].is_input = true;
+                    }
+                    for node in &outputs {
+                        self.nodes[*node].is_output = true;
+                    }
+                    self.cells.push(Cell { inputs, outputs, rows: rows.clone(), clocks });
+                }
+                before = unit.unwrap_or(before);
+            }
+        }
+        let pins = self.nodes.iter().filter_map(|node| node.pin).map(|pin| pin.0);
+        self.first_pin = pins.clone().min().unwrap_or(0);
+        self.node_of = vec![None; pins.max().map_or(0, |last| (last - self.first_pin) as usize + 1)];
+        for (index, node) in self.nodes.iter().enumerate() {
+            if let Some(pin) = node.pin {
+                self.node_of[(pin.0 - self.first_pin) as usize] = Some(index);
+            }
+        }
+        let count = self.nodes.len();
+        (self.now, self.before, self.driven) = (vec![false; count], vec![false; count], vec![None; count]);
+        Ok(())
+    }
+
+    fn node_at(&self, pin: PinId) -> Option<usize> {
+        self.node_of.get(pin.0.checked_sub(self.first_pin)? as usize).copied().flatten()
+    }
+
+    /// Highest low and lowest high at an input on this side.
+    fn thresholds(&self, side: usize) -> [f64; 2] {
+        let supply = self.volts[side];
+        let levels = self.family.levels.iter().rev().find(|levels| supply >= levels.from).or(self.family.levels.first());
+        match levels {
+            _ if self.schmitt => self.family.schmitt.unwrap_or(SCHMITT.map(|share| share * supply)),
+            Some(levels) if levels.share => levels.range.map(|share| share * supply),
+            Some(levels) => levels.range,
+            None => [0.3 * supply, 0.7 * supply],
+        }
+    }
+
+    /// Takes over the level at an input. An undefined one keeps the last good level, which for a Schmitt trigger is
+    /// its hysteresis, and is looked at again later.
+    fn read(&mut self, ctx: &mut Ctx, index: usize) {
+        let Some(pin) = self.nodes[index].pin else { return };
+        match ctx.level(pin) {
+            Level::Low => self.now[index] = false,
+            Level::High => self.now[index] = true,
+            Level::Floating => {
+                if self.family.open_input == OpenInput::High && ctx.volts(pin).is_none() {
+                    self.now[index] = true;
+                }
+                if !std::mem::replace(&mut self.waiting, true) {
+                    ctx.after(PATIENCE, INSPECT);
+                }
+            }
+        }
+    }
+
+    fn bits(levels: &[bool], inputs: &[usize]) -> u32 {
+        inputs.iter().enumerate().fold(0, |bits, (at, node)| bits | u32::from(levels[*node]) << at)
+    }
+
+    fn run(&mut self, ctx: &mut Ctx) {
+        for _ in 0..STEPS_MAX {
+            // every cell sees the levels from before this step, like flip-flops that share a clock
+            for cell in &self.cells {
+                let (now, before) = (Self::bits(&self.now, &cell.inputs), Self::bits(&self.before, &cell.inputs));
+                if now == before && !self.fresh {
+                    continue;
+                }
+                let Some(row) = cell.row(now, before) else { continue };
+                for (out, node) in row.outputs.iter().zip(&cell.outputs) {
+                    let is = self.driven[*node].unwrap_or(false); // flip-flops start low
+                    let level = match out {
+                        Out::Low => Some(false),
+                        Out::High => Some(true),
+                        Out::Open => None,
+                        Out::Keep => Some(is),
+                        Out::Toggle => Some(!is),
+                        Out::Copy => Some(now & row.data != 0),
+                        Out::Inverse => Some(now & row.data == 0),
+                    };
+                    self.next.push((*node, level));
+                }
+            }
+            self.fresh = false;
+            self.before.copy_from_slice(&self.now);
+            let mut changed = false;
+            let mut next = std::mem::take(&mut self.next);
+            for (index, level) in next.drain(..) {
+                if std::mem::replace(&mut self.driven[index], level) == level {
+                    continue;
+                }
+                let node = &self.nodes[index];
+                match node.pin {
+                    Some(pin) => self.drive(ctx, pin, node.side, level),
+                    None if node.name.starts_with('.') => (self.now[index], changed) = (level == Some(true), true),
+                    None => {}
+                }
+            }
+            self.next = next;
+            if !changed {
+                return;
+            }
+        }
+    }
+
+    fn drive(&self, ctx: &mut Ctx, pin: PinId, side: usize, level: Option<bool>) {
+        match level {
+            Some(true) => ctx.drive(pin, self.volts[side] - self.family.high_drop, self.family.ohms),
+            Some(false) => ctx.drive(pin, 0.0, self.family.ohms),
+            None => ctx.release(pin),
+        }
+    }
+
+    /// Outputs that follow an input right now, and whether they are its opposite.
+    fn followers(&self, index: usize) -> Vec<(PinId, bool)> {
+        let mut found = Vec::new();
+        for cell in &self.cells {
+            let Some(at) = cell.inputs.iter().position(|node| *node == index) else { continue };
+            let inputs = Self::bits(&self.now, &cell.inputs) & !(1 << at);
+            for (output, node) in cell.outputs.iter().enumerate() {
+                let opposite = match (cell.at_rest(inputs, output), cell.at_rest(inputs | 1 << at, output)) {
+                    // an open drain output counts as high: the pull-up does it
+                    (Out::Low, Out::High | Out::Open) => false,
+                    (Out::High | Out::Open, Out::Low) => true,
+                    _ => continue,
+                };
+                found.extend(self.nodes[*node].pin.map(|pin| (pin, opposite)));
+            }
+        }
+        found
+    }
+
+    /// True if the level at this input makes a difference to an output that is connected.
+    fn matters(&self, ctx: &Ctx, index: usize) -> bool {
+        self.cells.iter().any(|cell| {
+            let Some(at) = cell.inputs.iter().position(|node| *node == index) else { return false };
+            let used =
+                |node: &usize| self.nodes[*node].pin.map_or(self.nodes[*node].name.starts_with('.'), |pin| ctx.is_soldered(pin));
+            if !cell.outputs.iter().any(used) {
+                return false;
+            }
+            let inputs = Self::bits(&self.now, &cell.inputs);
+            let differs = |output| cell.at_rest(inputs, output) != cell.at_rest(inputs ^ 1 << at, output);
+            cell.clocks >> at & 1 == 1 || (0..cell.outputs.len()).any(differs)
+        })
+    }
+
+    /// Reports inputs that nothing decides.
+    fn inspect(&self, ctx: &mut Ctx) {
+        for (index, node) in self.nodes.iter().enumerate() {
+            let Some(pin) = node.pin.filter(|_| node.is_input) else { continue };
+            if ctx.level(pin) != Level::Floating || self.driven[index].is_some() || !self.matters(ctx, index) {
+                continue;
+            }
+            let (name, title, label, net) = (ctx.reference(), &self.title, ctx.pin_label(pin), ctx.net_name(pin));
+            let supply = self.volts[node.side];
+            let [low, high] = self.thresholds(node.side);
+            match ctx.volts(pin) {
+                None if self.family.open_input != OpenInput::Undefined => {}
+                None => ctx.report(Severity::Warning, "logic-input-floating", &[&name, &label], || {
+                    format!("{label} of the {title} floats ({net}): the output it decides changes at random. Tie it high or low")
+                }),
+                // between the thresholds of a Schmitt trigger the last level counts
+                Some(_) if self.schmitt => {}
+                Some(volts) => ctx.report(Severity::Warning, "logic-level", &[&name, &label], || {
+                    format!(
+                        "{net} sits at {volts:.2} V, but {name} ({title}, supply {supply:.1} V) takes only {high:.2} V and more as \
+                         high and {low:.2} V and less as low: {label} reads it at random"
+                    )
+                }),
+            }
+        }
+    }
+}
+
+impl Part for Logic {
+    fn start(&mut self, ctx: &mut Ctx) {
+        let name = ctx.reference();
+        if let Err(why) = self.build(ctx) {
+            ctx.report(Severity::Error, "part-data", &[&name], || format!("the library entry of {name} is wrong: {why}"));
+            self.cells.clear();
+            return;
+        }
+        let wanted: &[&str] = if self.two_supplies { &["VCCA", "VCCB"] } else { &["VCC"] };
+        let ground = ctx.soldered_pin("GND");
+        for supply in wanted {
+            if let (Some(supply), Some(ground)) = (ctx.soldered_pin(supply), ground) {
+                ctx.require_power(supply, ground, self.family.supply[0] * 0.95, self.family.supply[1] * 1.05);
+                self.supplies.push((supply, ground));
+            }
+        }
+        if self.supplies.len() < wanted.len() {
+            ctx.report(Severity::Error, "part-pins-missing", &[&name], || format!("{name}: supply pins are not identified"));
+            self.cells.clear();
+        }
+    }
+
+    fn on_power(&mut self, ctx: &mut Ctx, on: bool) {
+        self.on = on;
+        ctx.cancel(INSPECT);
+        self.waiting = false;
+        self.driven.fill(None);
+        if !on || self.supplies.is_empty() {
+            return;
+        }
+        for (side, (supply, ground)) in self.supplies.iter().enumerate() {
+            self.volts[side] = ctx.volts(*supply).unwrap_or(0.0) - ctx.volts(*ground).unwrap_or(0.0);
+        }
+        for node in &self.nodes {
+            if let Some(pin) = node.pin {
+                let [low, high] = self.thresholds(node.side);
+                ctx.set_thresholds(pin, low, high);
+                ctx.limit_volts(pin, -0.5, self.family.input_max.unwrap_or(self.volts[node.side] + 0.5));
+            }
+        }
+        self.now.fill(false);
+        for index in 0..self.nodes.len() {
+            if self.nodes[index].is_input {
+                self.read(ctx, index);
+            }
+        }
+        self.before.copy_from_slice(&self.now);
+        self.fresh = true;
+        self.run(ctx);
+    }
+
+    fn on_level(&mut self, ctx: &mut Ctx, pin: PinId, _level: Level) {
+        let Some(index) = self.node_at(pin).filter(|index| self.nodes[*index].is_input) else { return };
+        self.read(ctx, index);
+        self.run(ctx);
+    }
+
+    fn on_timer(&mut self, ctx: &mut Ctx, _token: u32) {
+        self.waiting = false;
+        self.inspect(ctx);
+    }
+
+    fn on_serial(&mut self, ctx: &mut Ctx, pin: PinId, byte: SerialByte) {
+        let Some(index) = self.node_at(pin) else { return };
+        for (output, opposite) in self.followers(index) {
+            ctx.send_serial(output, SerialByte { inverted: byte.inverted != opposite, ..byte });
+        }
+    }
+
+    fn on_wave(&mut self, ctx: &mut Ctx, pin: PinId, wave: &Rc<Wave>) {
+        let Some(index) = self.node_at(pin) else { return };
+        for (output, opposite) in self.followers(index) {
+            let mut wave = Wave::clone(wave);
+            wave.idle_high ^= opposite;
+            wave.edges.iter_mut().for_each(|(_, level)| *level ^= opposite);
+            ctx.send_wave(output, wave);
+        }
+    }
+
+    fn describe(&self) -> Value {
+        let word = |level: bool| if level { "high" } else { "low" };
+        let mut inputs = Map::new();
+        let mut outputs = Map::new();
+        for (index, node) in self.nodes.iter().enumerate().filter(|(_, node)| node.pin.is_some()) {
+            if node.is_input && self.driven[index].is_none() {
+                inputs.insert(node.name.clone(), word(self.now[index]).into());
+            }
+            if node.is_output {
+                let level = self.driven[index].map_or("open", word);
+                outputs.insert(node.name.clone(), if self.on { level.into() } else { "off".into() });
+            }
+        }
+        json!({
+            "chip": self.title, "inputs": inputs, "outputs": outputs,
+            "leaves_out": "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip \
+                           at random. SPI and I2C bytes sent by a peripheral do not pass through or clock it; levels, UART \
+                           characters and pulse trains do",
+        })
+    }
+}

@@ -1,0 +1,32 @@
+name = "AP2112K"
+description = "600 mA LDO with enable, SOT-23-5"
+manufacturer = "Diodes Incorporated"
+parts = ["AP2112K-3.3TRG1", "AP2112K-1.8TRG1"]
+status = "tested"
+leaves_out = "noise, transients, foldback of the current limit, heat"
+model = "Ldo"
+
+[[datasheet]]
+title = "AP2112"
+url = "https://www.diodes.com/assets/Datasheets/AP2112.pdf"
+sha256 = "ef8d376f2ec356e29172eb9e053819a0ebdcc576dba7fc9ab0505c568427920f"
+
+[functions]
+IN = ["VIN", "VI"]
+OUT = ["VOUT", "VO", "TAB"]
+EN = ["CE"]
+GND = ["VSS"]
+NC = ["NC*", "BP", "BYP"]
+
+[rules]
+dropout = { value = 0.25, source = "features, at 600 mA and 3.3 V" }
+vin_min = { value = 2.5, source = "recommended operating conditions" }
+vin_max = { value = 6.0, source = "recommended operating conditions" }
+amps_max = { value = 0.6, source = "electrical characteristics, maximum output current" }
+
+[[package]]
+footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-353*", "*SOT-25*", "*TSOT*"]
+pads = { 1 = "IN", 2 = "GND", 3 = "EN", 4 = "NC", 5 = "OUT" }
+
+[[match]]
+when = [{ id = ["AP2112K-{volts}*"], pins = 5 }]

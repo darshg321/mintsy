@@ -1,0 +1,32 @@
+# Pads from the diagram in section 3. Red 1.8 to 2.4 V, green and blue 2.8 to 3.4 V at 20 mA, 30 mA at most (sections 5 and 6);
+# slopes from the curve of current over voltage.
+name = "S4-3528RGBTA-A"
+description = "RGB LED with common anode, 3528"
+manufacturer = "TUOZHAN"
+parts = ["S4-3528RGBTA-A"]
+lcsc = ["C2827321"]
+status = "tested"
+leaves_out = "brightness, temperature"
+model = "DiodeArray"
+kind = "passive"
+by_pad = true
+
+[[datasheet]]
+title = "S35210052"
+revision = "2021-02-21"
+url = "https://datasheet.lcsc.com/datasheet/pdf/341ab1a3675a770275b38577ba3ea83d.pdf?productCode=C2827321"
+sha256 = "489bf8c96492d9980bcd0aa72f4d645d1cc5bfb1d354ece7170f863e5a10b4b2"
+
+[params]
+junctions = [
+  { a = "COM", k = "R", vf = 1.9, ohms = 9.0, amps_max = 0.03, color = "red" },
+  { a = "COM", k = "G", vf = 2.7, ohms = 18.0, amps_max = 0.03, color = "green" },
+  { a = "COM", k = "B", vf = 2.7, ohms = 18.0, amps_max = 0.03, color = "blue" },
+]
+
+[[package]]
+footprint = ["*"]
+pads = { 1 = "B", 2 = "COM", 3 = "G", 4 = "R" }
+
+[[match]]
+when = [{ id = ["S4-3528RGBTA*"] }]

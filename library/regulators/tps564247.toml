@@ -1,0 +1,30 @@
+# SW is held at its average voltage; the inductor passes it on and the loop closes through FB.
+name = "TPS564247"
+description = "4 A buck converter, 16 V, SOT-563"
+manufacturer = "Texas Instruments"
+parts = ["TPS564247DRLR"]
+status = "tested"
+leaves_out = "ripple, switching noise, soft start, losses beyond a fixed efficiency"
+model = "BuckSw"
+
+[[datasheet]]
+title = "TPS564247"
+url = "https://www.ti.com/lit/ds/symlink/tps564247.pdf"
+sha256 = "cd59523a03e670fd9f9c0a7acca795bad0f428ca97de2914365bd6f96ef92a55"
+
+[functions]
+SW = ["PH", "LX", "SWITCH"]
+FB = ["VFB", "VSENSE", "FEEDBACK"]
+EN = ["ENA", "ON", "CE", "SHDN"]
+VIN = ["IN", "PVIN", "AVIN"]
+GND = ["PGND", "AGND", "GNDPAD"]
+NC = ["BST", "BOOT", "VBST", "SS*", "COMP", "PG", "MODE*", "VOS", "NC*"]
+
+[rules]
+vref = { value = 0.6, source = "electrical characteristics, VREF" }
+vin_min = { value = 2.92, source = "electrical characteristics, UVLO wake-up" }
+vin_max = { value = 16.0, source = "recommended operating conditions" }
+amps_max = { value = 6.0, source = "electrical characteristics, IOCL_LS" }
+
+[[match]]
+when = [{ id = ["TPS564247*", "TPS564242*"] }]

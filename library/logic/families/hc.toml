@@ -1,0 +1,16 @@
+name = "74HC family"
+description = "Levels and drive of the HC family"
+family = "HC"
+manufacturer = "Texas Instruments"
+status = "tested"
+leaves_out = "delays, setup and hold times, maximum clock, supply current"
+
+[[datasheet]]
+title = "SCLS181 (SN74HC00)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc00.pdf"
+sha256 = "86802f7ad2cfa7cf6725a41111f8629f544487249dad7c761d4f6cf2549f1f85"
+
+[rules]
+supply = { value = [2.0, 6.0], source = "Recommended Operating Conditions" }
+levels = { value = [{ from = 0, share = [0.25, 0.75] }, { from = 3.0, share = [0.3, 0.7] }], source = "Recommended Operating Conditions: highest low and lowest high input from a supply of `from` volts, in volts or as a share of the supply" }
+ohms = { value = 43, source = "VOL and VOH at the rated current, as a resistance" }

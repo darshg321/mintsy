@@ -1,0 +1,28 @@
+name = "NCP718"
+description = "300 mA LDO up to 24 V, TSOT-23-5"
+manufacturer = "onsemi"
+parts = ["NCP718ASN330T1G", "NCP718BSN330T1G"]
+status = "tested"
+leaves_out = "noise, transients, foldback of the current limit, heat"
+model = "Ldo"
+
+[[datasheet]]
+title = "NCP718-D"
+url = "https://www.onsemi.com/pdf/datasheet/ncp718-d.pdf"
+sha256 = "3c67114dedfa797a10ce0bc4db42ddfeb2e85abfe07370de723a5c94853a971b"
+
+[functions]
+IN = ["VIN", "VI"]
+OUT = ["VOUT", "VO", "TAB"]
+EN = ["CE"]
+GND = ["VSS"]
+NC = ["NC*", "BP", "BYP"]
+
+[rules]
+dropout = { value = 0.275, source = "electrical characteristics, at 300 mA" }
+vin_min = { value = 2.5, source = "features" }
+vin_max = { value = 24.0, source = "features" }
+amps_max = { value = 0.5, source = "electrical characteristics, maximum output current" }
+
+[[match]]
+when = [{ id = ["NCP718ASN{volts}*", "NCP718BSN{volts}*", "NCP718CSN{volts}*"] }]

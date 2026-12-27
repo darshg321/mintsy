@@ -1,0 +1,260 @@
+//! What a chip model sees: its pins, the clock and the outside world through `Ctx`.
+use crate::paths::Join;
+use crate::solver::{Edge, NONE};
+use crate::state::{Command, Core, Rail};
+use crate::{Level, Ns, PartId, PinId, SerialByte, Severity, VideoSignal, Wave};
+use serde_json::{Map, Value};
+use std::rc::Rc;
+
+/// A chip, connector plug-in or passive. All methods have empty defaults; implement what the part does.
+///
+/// Callbacks never nest: anything a part does through `Ctx` is queued and carried out after the callback
+/// returns, so a model never sees itself re-entered.
+pub trait Part {
+    /// Pins and nets exist. Declare supply rails with `ctx.require_power` and drive always-on outputs.
+    fn start(&mut self, _ctx: &mut Ctx) {}
+    /// Supply came up (`on`: do a power-on reset) or went away (`!on`: the fabric already released the pins).
+    fn on_power(&mut self, _ctx: &mut Ctx, _on: bool) {}
+    /// A net settled at a different logic level at this pin.
+    fn on_level(&mut self, _ctx: &mut Ctx, _pin: PinId, _level: Level) {}
+    /// A timer requested with `ctx.after` expired.
+    fn on_timer(&mut self, _ctx: &mut Ctx, _token: u32) {}
+    fn on_serial(&mut self, _ctx: &mut Ctx, _pin: PinId, _byte: SerialByte) {}
+    fn on_wave(&mut self, _ctx: &mut Ctx, _pin: PinId, _wave: &Rc<Wave>) {}
+    /// The video signal at this pin appeared, changed or vanished. Read it with `ctx.video(pin)`.
+    fn on_video(&mut self, _ctx: &mut Ctx, _pin: PinId) {}
+    /// Electrical parts only (regulators, diodes, switches). Called on every solver pass while unpowered or
+    /// powered alike; read voltages and drive pins until nothing changes.
+    fn settle(&mut self, _ctx: &mut Ctx) {}
+    /// Electrical parts only: voltages are final. Look for abuse and report it, do not change anything.
+    fn check(&mut self, _ctx: &mut Ctx) {}
+    /// True if `settle` must be called. Keeps the solver from visiting every chip.
+    fn is_electrical(&self) -> bool {
+        false
+    }
+
+    fn spi(&mut self) -> Option<&mut dyn SpiTarget> {
+        None
+    }
+    fn i2c(&mut self) -> Option<&mut dyn I2cTarget> {
+        None
+    }
+
+    /// Live state for the UI and tests, e.g. `{"gyro_dps":[0,0,0]}`.
+    fn describe(&self) -> Value {
+        Value::Object(Map::new())
+    }
+    /// Change something from outside: a stick, a gyro rate, a switch position.
+    fn set(&mut self, _ctx: &mut Ctx, key: &str, _value: &Value) -> Result<(), String> {
+        Err(format!("no setting named {key}"))
+    }
+}
+
+/// The byte-level side of an SPI slave. The fabric calls `exchange` only while the chip is powered, its CS is
+/// low and its clock pin is really on the master's clock net.
+pub trait SpiTarget {
+    /// CS, SCK, data in (MOSI), data out (MISO).
+    fn pins(&self) -> [PinId; 4];
+    fn max_hz(&self) -> u32;
+    fn supports_mode(&self, mode: u8) -> bool;
+    fn select(&mut self, ctx: &mut Ctx, selected: bool);
+    /// Full duplex: returns the byte shifted out during the same eight clocks.
+    fn exchange(&mut self, ctx: &mut Ctx, mosi: u8) -> u8;
+}
+
+pub trait I2cTarget {
+    /// SCL, SDA.
+    fn pins(&self) -> [PinId; 2];
+    /// True = ACK.
+    fn start(&mut self, ctx: &mut Ctx, address: u8, read: bool) -> bool;
+    fn write(&mut self, ctx: &mut Ctx, value: u8) -> bool;
+    fn read(&mut self, ctx: &mut Ctx) -> u8;
+    fn stop(&mut self, ctx: &mut Ctx);
+}
+
+/// A switchable connection between two pins, made with `Ctx::branch`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Branch(pub(crate) u32);
+
+/// Handed to every callback. Reads are immediate, actions are queued.
+pub struct Ctx<'a> {
+    pub(crate) core: &'a mut Core,
+    pub(crate) part: PartId,
+}
+
+impl Ctx<'_> {
+    pub fn now(&self) -> Ns {
+        self.core.now
+    }
+    pub fn powered(&self) -> bool {
+        self.core.part_info[self.part.0 as usize].powered
+    }
+
+    /// First pin with this role name. Use in `start`, keep the id.
+    pub fn pin(&self, name: &str) -> Option<PinId> {
+        self.core.find_pin(self.part, name)
+    }
+    pub fn pins_named(&self, name: &str) -> Vec<PinId> {
+        self.core.pins_named(self.part, name).collect()
+    }
+    /// First pin with this role that is soldered to something, else any pin with it. For roles with several pads.
+    pub fn soldered_pin(&self, name: &str) -> Option<PinId> {
+        self.core.pins_named(self.part, name).find(|p| self.is_soldered(*p)).or_else(|| self.pin(name))
+    }
+    pub fn is_soldered(&self, pin: PinId) -> bool {
+        self.core.net(pin) != NONE
+    }
+    /// Other pins, of any part, on the net of this pin.
+    pub fn pins_connected(&self, pin: PinId) -> usize {
+        self.core.solver.net_pins.of(self.core.net(pin)).len().saturating_sub(1)
+    }
+    /// This part's own reference, e.g. "U2".
+    pub fn reference(&self) -> String {
+        self.core.part_info[self.part.0 as usize].reference.clone()
+    }
+    /// "U2 pin 13 (SCLK)", for messages.
+    pub fn pin_label(&self, pin: PinId) -> String {
+        self.core.label(pin)
+    }
+    /// Name of the net at a pin, "unconnected" when there is none.
+    pub fn net_name(&self, pin: PinId) -> String {
+        self.core.net_name(self.core.net(pin)).to_string()
+    }
+
+    /// Sum of the capacitors directly between this pin's net and ground, in farads.
+    pub fn capacitance_to_ground(&self, pin: PinId) -> f64 {
+        self.core.capacitance_to_ground(pin)
+    }
+    /// Frequency of the crystal between this pin and another pin of this part, `None` if there is none.
+    pub fn crystal_hz(&self, pin: PinId) -> Option<f64> {
+        self.core.crystal_hz(pin)
+    }
+
+    pub fn level(&self, pin: PinId) -> Level {
+        self.core.level(pin)
+    }
+    /// `None` when the net floats or the pad is unconnected.
+    pub fn volts(&self, pin: PinId) -> Option<f64> {
+        self.core.volts(pin)
+    }
+
+    /// Drive a voltage behind a resistance.
+    pub fn drive(&mut self, pin: PinId, volts: f64, ohms: f64) {
+        self.core.queue.push_back(Command::Drive { pin, volts, ohms });
+    }
+    /// Push-pull output at this part's I/O voltage (see `set_io`).
+    pub fn drive_logic(&mut self, pin: PinId, high: bool) {
+        let volts = if high { self.core.part_info[self.part.0 as usize].io_volts } else { 0.0 };
+        self.drive(pin, volts, 30.0);
+    }
+    pub fn release(&mut self, pin: PinId) {
+        self.core.queue.push_back(Command::Release { pin });
+    }
+
+    /// Output-high voltage and input thresholds. Defaults: 3.3 V, 0.8 V, 2.0 V.
+    pub fn set_io(&mut self, io_volts: f64, vil_max: f64, vih_min: f64) {
+        let info = &mut self.core.part_info[self.part.0 as usize];
+        info.io_volts = io_volts;
+        for pin in info.pins.clone() {
+            self.core.set_thresholds(pin, vil_max, vih_min);
+        }
+    }
+    /// Input thresholds of one pin, for parts whose sides run from different supplies.
+    pub fn set_thresholds(&mut self, pin: PinId, vil_max: f64, vih_min: f64) {
+        self.core.set_thresholds(pin, vil_max, vih_min);
+    }
+    /// The part is powered only while every declared rail is inside its range. A part without rails is always on.
+    /// Call it in `start`.
+    pub fn require_power(&mut self, supply: PinId, ground: PinId, min_volts: f64, max_volts: f64) {
+        let rail = Rail { supply, ground, min: min_volts, max: max_volts };
+        self.core.part_info[self.part.0 as usize].rails.push(rail);
+    }
+
+    /// Absolute maximum ratings of a pin against ground; exceeding them is reported. Call it again when they change,
+    /// e.g. in `on_power` for inputs rated for the I/O supply plus 0.3 V. Without it a chip's supply pins take ten
+    /// percent more than the rail range and its other pins 0.5 V more.
+    pub fn limit_volts(&mut self, pin: PinId, min: f64, max: f64) {
+        self.core.limit_volts(pin, min, max);
+    }
+    /// Current this pin's driver may source or sink before it counts as a conflict or short. Defaults: 20 mA,
+    /// or 5 A for a driver of an ohm or less.
+    pub fn limit_amps(&mut self, pin: PinId, amps: f64) {
+        self.core.pins[pin.0 as usize].amps_max = amps;
+    }
+
+    /// Logic passes between two pins in both directions, as in a TXS0102 or PCA9306 translator: bytes, characters
+    /// and bursts on one side are heard on the other. Levels stay up to the part. Only in `start`.
+    pub fn join(&mut self, a: PinId, b: PinId) {
+        let (a, b) = (self.core.net(a), self.core.net(b));
+        self.core.joins.push(Join { a, b, part: self.part, video_only: false });
+    }
+
+    // ---- for power parts ---------------------------------------------------------------------------------
+    /// Make an open connection between two pins. Only in `start`: the solver plans with it.
+    pub fn branch(&mut self, a: PinId, b: PinId) -> Branch {
+        let (a, b) = (self.core.net(a), self.core.net(b));
+        let edges = &mut self.core.solver.edges;
+        edges.push(Edge { a, b, siemens: 0.0, emf: 0.0, part: self.part, switched: true });
+        Branch(edges.len() as u32 - 1)
+    }
+    /// Close a branch with a resistance and the voltage `volts(a) - volts(b)` it has at zero current.
+    pub fn close_branch(&mut self, branch: Branch, ohms: f64, volts: f64) {
+        self.core.queue.push_back(Command::Branch { edge: branch.0, state: Some((ohms, volts)) });
+    }
+    pub fn open_branch(&mut self, branch: Branch) {
+        self.core.queue.push_back(Command::Branch { edge: branch.0, state: None });
+    }
+    /// Current from `a` to `b` through a branch.
+    pub fn branch_amps(&self, branch: Branch) -> f64 {
+        self.core.solver.edge_amps(branch.0 as usize)
+    }
+    /// Current this pin pushes into its net (negative: it draws).
+    pub fn amps(&self, pin: PinId) -> f64 {
+        self.core.solver.pin_amps(pin.0 as usize)
+    }
+    /// Draw a supply current at a pin, on top of whatever it drives.
+    pub fn load(&mut self, pin: PinId, amps: f64) {
+        self.core.queue.push_back(Command::Load { pin, amps });
+    }
+    /// Force a current into the net instead of driving a voltage: a regulator in current limit.
+    pub fn inject(&mut self, pin: PinId, amps: f64) {
+        self.core.queue.push_back(Command::Inject { pin, amps });
+    }
+    /// ", through R99 into GND": the biggest other consumer at a pin, to finish a sentence about a short.
+    pub fn where_current_goes(&self, pin: PinId) -> String {
+        self.core.where_current_goes(self.core.net(pin), pin)
+    }
+
+    /// Call `on_timer(token)` once, `delay` ns from now. Re-arm inside the callback for a periodic timer.
+    pub fn after(&mut self, delay: Ns, token: u32) {
+        let at = self.core.now + delay;
+        self.core.schedule(at, self.part, token);
+    }
+    /// Drop every pending timer of this part with this token.
+    pub fn cancel(&mut self, token: u32) {
+        self.core.cancel(self.part, token);
+    }
+
+    /// The UART behind this pin is set to this speed. Characters sent differently arrive garbled or not at all,
+    /// and the mismatch is reported.
+    pub fn listen(&mut self, pin: PinId, baud: u32, inverted: bool) {
+        self.core.pin_info[pin.0 as usize].listens = Some((baud, inverted));
+    }
+    pub fn send_serial(&mut self, pin: PinId, byte: SerialByte) {
+        self.core.queue.push_back(Command::Serial { pin, byte });
+    }
+    pub fn send_wave(&mut self, pin: PinId, wave: Wave) {
+        self.core.queue.push_back(Command::Wave { pin, wave: Rc::new(wave) });
+    }
+    pub fn set_video(&mut self, pin: PinId, signal: Option<VideoSignal>) {
+        self.core.queue.push_back(Command::Video { pin, signal });
+    }
+    pub fn video(&self, pin: PinId) -> Option<VideoSignal> {
+        self.core.video_at(pin)
+    }
+
+    /// Reported once per code + refs, counted afterwards. `refs` name the parts, pins or nets involved.
+    pub fn report(&mut self, severity: Severity, code: &'static str, refs: &[&str], message: impl FnOnce() -> String) {
+        self.core.report(severity, code, refs, message);
+    }
+}

@@ -1,0 +1,5 @@
+name = "Analog camera"
+description = "FPV camera with PAL or NTSC output"
+status = "assumed"
+leaves_out = "the picture's quality"
+model = "AnalogCamera"

@@ -1,0 +1,98 @@
+name = "Buffers with an enable per gate"
+description = "74x125 (active low), 74x126 (active high), 1G and 2G versions"
+manufacturer = "Texas Instruments"
+status = "tested"
+leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random. SPI and I2C bytes sent by a peripheral do not pass through or clock it"
+model = "Logic"
+by_pad = true
+
+[[datasheet]]
+title = "SCLS104 (SN74HC125)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc125.pdf"
+sha256 = "72a4d7d27b5ac32f5565fa0cf81cc387a4fe47d66a969b02cb62cd73af77fee4"
+
+[[datasheet]]
+title = "SCLS103 (SN74HC126)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc126.pdf"
+sha256 = "70f541394e9df037a0a91604eca406d8310c7132f3afd27467ece649aaa39cc3"
+
+[[datasheet]]
+title = "SCES223 (SN74LVC1G125)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc1g125.pdf"
+sha256 = "1098d46e4565695e9823a08309bc581e2c9ead26b19e99a43a011a38642b27ca"
+
+[[datasheet]]
+title = "SCES224 (SN74LVC1G126)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc1g126.pdf"
+sha256 = "c73611ec7322b956154ca042b1b96c362d2c3a9e79aeae1e545467071289cadf"
+
+[[datasheet]]
+title = "SCES204 (SN74LVC2G125)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc2g125.pdf"
+sha256 = "15dab14095892f561bc7407dde6c7fb2fb75d92c6bdafc34e949e5dca1fed340"
+
+[[cell]]
+units = "1234"
+in = ["#OE", "#A"]
+out = ["#Y"]
+rows = ["LD:D", "HX:Z"]
+
+[[match]]
+when = [{ logic = ["125"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1OE", 2 = "1A", 3 = "1Y", 4 = "2OE", 5 = "2A", 6 = "2Y", 7 = "GND", 8 = "3Y", 9 = "3A", 10 = "3OE", 11 = "4Y", 12 = "4A", 13 = "4OE", 14 = "VCC" }
+
+[[match]]
+when = [{ logic = ["1G125"], pins = 5 }]
+
+[[match.package]]
+footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+pads = { 1 = "1OE", 2 = "1A", 3 = "GND", 4 = "1Y", 5 = "VCC" }
+
+[[match]]
+when = [{ logic = ["2G125"], pins = 8 }]
+
+[[match.package]]
+footprint = ["", "*SOP-8*", "*SOP8*", "*SM8*", "*SSOP*", "*DCT*", "*DCU*"]
+pads = { 1 = "1OE", 2 = "1A", 3 = "2Y", 4 = "GND", 5 = "2A", 6 = "1Y", 7 = "2OE", 8 = "VCC" }
+
+[[match]]
+when = [{ logic = ["126"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1OE", 2 = "1A", 3 = "1Y", 4 = "2OE", 5 = "2A", 6 = "2Y", 7 = "GND", 8 = "3Y", 9 = "3A", 10 = "3OE", 11 = "4Y", 12 = "4A", 13 = "4OE", 14 = "VCC" }
+
+[[match.cell]]
+units = "1234"
+in = ["#OE", "#A"]
+out = ["#Y"]
+rows = ["HD:D", "LX:Z"]
+
+[[match]]
+when = [{ logic = ["1G126"], pins = 5 }]
+
+[[match.package]]
+footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+pads = { 1 = "1OE", 2 = "1A", 3 = "GND", 4 = "1Y", 5 = "VCC" }
+
+[[match.cell]]
+units = "1234"
+in = ["#OE", "#A"]
+out = ["#Y"]
+rows = ["HD:D", "LX:Z"]
+
+[[match]]
+when = [{ logic = ["2G126"], pins = 8 }]
+
+[[match.package]]
+footprint = ["", "*SOP-8*", "*SOP8*", "*SM8*", "*SSOP*", "*DCT*", "*DCU*"]
+pads = { 1 = "1OE", 2 = "1A", 3 = "2Y", 4 = "GND", 5 = "2A", 6 = "1Y", 7 = "2OE", 8 = "VCC" }
+
+[[match.cell]]
+units = "1234"
+in = ["#OE", "#A"]
+out = ["#Y"]
+rows = ["HD:D", "LX:Z"]

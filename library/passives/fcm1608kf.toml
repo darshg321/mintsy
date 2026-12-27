@@ -1,0 +1,21 @@
+name = "FCM1608KF-601T03"
+description = "600 Ohm ferrite bead, 0603"
+manufacturer = "TAI-TECH"
+parts = ["FCM1608KF-601T03"]
+lcsc = ["C141723"]
+status = "tested"
+leaves_out = "its impedance at 100 MHz"
+model = "Ferrite"
+kind = "passive"
+pads = { 1 = "1", 2 = "2" }
+
+[[datasheet]]
+title = "FCM1608KF series"
+url = "https://datasheet.lcsc.com/datasheet/pdf/0972d13a9901389ebb8861f7fdd708ff.pdf?productCode=C141723"
+sha256 = "6f5910269633c50b9112fadc62e88c1c7293a15ba8b951ca768a6c8ed1de4710"
+
+[rules]
+ohms = { value = 0.5, source = "series table, DC resistance at most" }
+
+[[match]]
+when = [{ id = ["FCM1608KF-601T03*"] }]

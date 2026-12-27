@@ -1,0 +1,221 @@
+name = "Counters"
+description = "74x161, 74x163, 74x393, CD4017, CD4040"
+manufacturer = "Texas Instruments"
+status = "tested"
+leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random. SPI and I2C bytes sent by a peripheral do not pass through or clock it"
+model = "Logic"
+by_pad = true
+
+[[datasheet]]
+title = "SCLS297 (SN74HC161)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc161.pdf"
+sha256 = "76edb81f10ddab25d2ef860ed6379bb7033b32151f2587eadb191500029f3e69"
+
+[[datasheet]]
+title = "SCLS298 (SN74HC163)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc163.pdf"
+sha256 = "423d26b0c39c5215c48f6c2da19dc439addee7778f23226e1ae37f4b749d0fec"
+
+[[datasheet]]
+title = "SCLS143 (SN74HC393)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc393.pdf"
+sha256 = "4e9df7a56b15657b7c0cc2a73e8ae0d80f46f9b503bf39d1bb843ce3d62b2983"
+
+[[datasheet]]
+title = "SCHS027 (CD4017B)"
+url = "https://www.ti.com/lit/ds/symlink/cd4017b.pdf"
+sha256 = "f9c259e4d7985c106ce26855ff1016c93b393b500d587559a33c9e22597a3af8"
+
+[[datasheet]]
+title = "SCHS030 (CD4040B)"
+url = "https://www.ti.com/lit/ds/symlink/cd4040b.pdf"
+sha256 = "53a3699656a7e9d85c242ef1a67e7e9d5440dc06e11665a6945d2f3b035d8e17"
+
+[[cell]]
+in = ["ENP", "ENT"]
+out = [".cA"]
+rows = ["HD:D", "LX:L"]
+
+[[cell]]
+in = [".cA", ".A"]
+out = [".cB"]
+rows = ["HD:D", "LX:L"]
+
+[[cell]]
+in = [".cB", ".B"]
+out = [".cC"]
+rows = ["HD:D", "LX:L"]
+
+[[cell]]
+in = [".cC", ".C"]
+out = [".cD"]
+rows = ["HD:D", "LX:L"]
+
+[[cell]]
+units = "ABCD"
+in = ["CLR", "LOAD", "CLK", "#", ".c#"]
+out = [".#"]
+rows = ["LXXXX:L", "HL^DX:D", "HH^XH:!", "HXXXX:="]
+
+[[cell]]
+units = "ABCD"
+in = [".#"]
+out = ["Q#"]
+rows = ["D:D"]
+
+[[cell]]
+in = ["ENT", ".A", ".B", ".C", ".D"]
+out = ["RCO"]
+rows = ["HHHHD:D", "XXXXX:L"]
+
+[[match]]
+when = [{ logic = ["161"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "CLR", 2 = "CLK", 3 = "A", 4 = "B", 5 = "C", 6 = "D", 7 = "ENP", 8 = "GND", 9 = "LOAD", 10 = "ENT", 11 = "QD", 12 = "QC", 13 = "QB", 14 = "QA", 15 = "RCO", 16 = "VCC" }
+
+[[match]]
+when = [{ logic = ["163"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "CLR", 2 = "CLK", 3 = "A", 4 = "B", 5 = "C", 6 = "D", 7 = "ENP", 8 = "GND", 9 = "LOAD", 10 = "ENT", 11 = "QD", 12 = "QC", 13 = "QB", 14 = "QA", 15 = "RCO", 16 = "VCC" }
+
+[[match.cell]]
+in = ["ENP", "ENT"]
+out = [".cA"]
+rows = ["HD:D", "LX:L"]
+
+[[match.cell]]
+in = [".cA", ".A"]
+out = [".cB"]
+rows = ["HD:D", "LX:L"]
+
+[[match.cell]]
+in = [".cB", ".B"]
+out = [".cC"]
+rows = ["HD:D", "LX:L"]
+
+[[match.cell]]
+in = [".cC", ".C"]
+out = [".cD"]
+rows = ["HD:D", "LX:L"]
+
+[[match.cell]]
+units = "ABCD"
+in = ["CLR", "LOAD", "CLK", "#", ".c#"]
+out = [".#"]
+rows = ["LX^XX:L", "HL^DX:D", "HH^XH:!", "XXXXX:="]
+
+[[match.cell]]
+units = "ABCD"
+in = [".#"]
+out = ["Q#"]
+rows = ["D:D"]
+
+[[match.cell]]
+in = ["ENT", ".A", ".B", ".C", ".D"]
+out = ["RCO"]
+rows = ["HHHHD:D", "XXXXX:L"]
+
+[[match]]
+when = [{ logic = ["393"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1CLK", 2 = "1CLR", 3 = "1QA", 4 = "1QB", 5 = "1QC", 6 = "1QD", 7 = "GND", 8 = "2QD", 9 = "2QC", 10 = "2QB", 11 = "2QA", 12 = "2CLR", 13 = "2CLK", 14 = "VCC" }
+
+[[match.cell]]
+units = "12"
+in = ["#CLR", "#CLK"]
+out = [".#A"]
+rows = ["HX:L", "Lv:!", "LX:="]
+
+[[match.cell]]
+units = "12"
+in = ["#CLR", ".#A"]
+out = [".#B"]
+rows = ["HX:L", "Lv:!", "LX:="]
+
+[[match.cell]]
+units = "12"
+in = ["#CLR", ".#B"]
+out = [".#C"]
+rows = ["HX:L", "Lv:!", "LX:="]
+
+[[match.cell]]
+units = "12"
+in = ["#CLR", ".#C"]
+out = [".#D"]
+rows = ["HX:L", "Lv:!", "LX:="]
+
+[[match.cell]]
+units = "12"
+bits = "ABCD"
+in = [".#*"]
+out = ["#Q*"]
+rows = ["D:D"]
+
+[[match]]
+when = [{ logic = ["4017"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "Q5", 2 = "Q1", 3 = "Q0", 4 = "Q2", 5 = "Q6", 6 = "Q7", 7 = "Q3", 8 = "GND", 9 = "Q8", 10 = "Q4", 11 = "Q9", 12 = "CO", 13 = "CLKINH", 14 = "CLK", 15 = "CLR", 16 = "VCC" }
+
+[[match.cell]]
+in = ["CLK", "CLKINH"]
+out = [".clk"]
+rows = ["DL:D", "XH:L"]
+
+[[match.cell]]
+in = [".0", ".1", ".2", ".3", ".4", ".5", ".6", ".7", ".8"]
+out = [".none"]
+rows = ["LLLLLLLLD:d", "XXXXXXXXX:L"]
+
+[[match.cell]]
+in = ["CLR", ".clk", ".none"]
+out = [".0"]
+rows = ["HXX:H", "L^D:D", "LXX:="]
+
+[[match.cell]]
+units = "123456789"
+in = ["CLR", ".clk", ".<"]
+out = [".#"]
+rows = ["HXX:L", "L^D:D", "LXX:="]
+
+[[match.cell]]
+units = "0123456789"
+in = [".#"]
+out = ["Q#"]
+rows = ["D:D"]
+
+[[match.cell]]
+in = [".5", ".6", ".7", ".8", ".9"]
+out = ["CO"]
+rows = ["LLLLD:d", "XXXXX:L"]
+
+[[match]]
+when = [{ logic = ["4040"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "QL", 2 = "QF", 3 = "QE", 4 = "QG", 5 = "QD", 6 = "QC", 7 = "QB", 8 = "GND", 9 = "QA", 10 = "CLK", 11 = "CLR", 12 = "QI", 13 = "QH", 14 = "QJ", 15 = "QK", 16 = "VCC" }
+
+[[match.cell]]
+in = ["CLK"]
+out = [".0"]
+rows = ["D:D"]
+
+[[match.cell]]
+units = "ABCDEFGHIJKL"
+in = ["CLR", ".<"]
+out = [".#"]
+rows = ["HX:L", "Lv:!", "LX:="]
+
+[[match.cell]]
+units = "ABCDEFGHIJKL"
+in = [".#"]
+out = ["Q#"]
+rows = ["D:D"]

@@ -1,0 +1,14 @@
+# "*:R" rather than "Device:R": projects often copy stock symbols into a library of their own.
+name = "Resistors"
+description = "By symbol or reference letter R"
+status = "assumed"
+generic = true
+rank = 80
+leaves_out = "tolerance, power rating"
+model = "Resistor"
+kind = "passive"
+value = "ohms"
+pads = { 1 = "1", 2 = "2" }
+
+[[match]]
+when = [{ symbol = ["*:R", "*:R_*"], pins = 2 }, { refs = ["R"], pins = 2 }]

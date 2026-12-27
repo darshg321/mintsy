@@ -1,0 +1,81 @@
+name = "Octal buffers"
+description = "74x240 (inverting), 74x244, 74x540 (inverting), 74x541"
+manufacturer = "Texas Instruments"
+status = "tested"
+leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random. SPI and I2C bytes sent by a peripheral do not pass through or clock it"
+model = "Logic"
+by_pad = true
+
+[[datasheet]]
+title = "SCLS128 (SN74HC240)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc240.pdf"
+sha256 = "cae4339d4d335f27959a7ae8197ae74df4a3458e4518e8e59f248bbc24751a45"
+
+[[datasheet]]
+title = "SCLS130 (SN74HC244)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc244.pdf"
+sha256 = "11ee705157f0fba2302c8be198d23eb4c98f7f62b6ec391727f82fb683408f87"
+
+[[datasheet]]
+title = "SCLS007 (SN74HC540)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc540.pdf"
+sha256 = "cd2a05ceddc2b476cf66393c66dafb715d2802df5b8cdca62b50e067d9daa012"
+
+[[datasheet]]
+title = "SCLS305 (SN74HC541)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc541.pdf"
+sha256 = "aa3d917b3426b9c1cc38108a7609b939560def54b5efc578ed1fadb6098b7229"
+
+[[cell]]
+units = "12"
+bits = "1234"
+in = ["#OE", "#A*"]
+out = ["#Y*"]
+rows = ["LD:d", "HX:Z"]
+
+[[match]]
+when = [{ logic = ["240"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1OE", 2 = "1A1", 3 = "2Y4", 4 = "1A2", 5 = "2Y3", 6 = "1A3", 7 = "2Y2", 8 = "1A4", 9 = "2Y1", 10 = "GND", 11 = "2A1", 12 = "1Y4", 13 = "2A2", 14 = "1Y3", 15 = "2A3", 16 = "1Y2", 17 = "2A4", 18 = "1Y1", 19 = "2OE", 20 = "VCC" }
+
+[[match]]
+when = [{ logic = ["244"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1OE", 2 = "1A1", 3 = "2Y4", 4 = "1A2", 5 = "2Y3", 6 = "1A3", 7 = "2Y2", 8 = "1A4", 9 = "2Y1", 10 = "GND", 11 = "2A1", 12 = "1Y4", 13 = "2A2", 14 = "1Y3", 15 = "2A3", 16 = "1Y2", 17 = "2A4", 18 = "1Y1", 19 = "2OE", 20 = "VCC" }
+
+[[match.cell]]
+units = "12"
+bits = "1234"
+in = ["#OE", "#A*"]
+out = ["#Y*"]
+rows = ["LD:D", "HX:Z"]
+
+[[match]]
+when = [{ logic = ["540"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "OE1", 2 = "A1", 3 = "A2", 4 = "A3", 5 = "A4", 6 = "A5", 7 = "A6", 8 = "A7", 9 = "A8", 10 = "GND", 11 = "Y8", 12 = "Y7", 13 = "Y6", 14 = "Y5", 15 = "Y4", 16 = "Y3", 17 = "Y2", 18 = "Y1", 19 = "OE2", 20 = "VCC" }
+
+[[match.cell]]
+units = "12345678"
+in = ["OE1", "OE2", "A#"]
+out = ["Y#"]
+rows = ["LLD:d", "HXX:Z", "XHX:Z"]
+
+[[match]]
+when = [{ logic = ["541"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "OE1", 2 = "A1", 3 = "A2", 4 = "A3", 5 = "A4", 6 = "A5", 7 = "A6", 8 = "A7", 9 = "A8", 10 = "GND", 11 = "Y8", 12 = "Y7", 13 = "Y6", 14 = "Y5", 15 = "Y4", 16 = "Y3", 17 = "Y2", 18 = "Y1", 19 = "OE2", 20 = "VCC" }
+
+[[match.cell]]
+units = "12345678"
+in = ["OE1", "OE2", "A#"]
+out = ["Y#"]
+rows = ["LLD:D", "HXX:Z", "XHX:Z"]

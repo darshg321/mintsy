@@ -1,0 +1,56 @@
+name = "OR gates"
+description = "74x32, 1G32, 2G32, CD4071"
+manufacturer = "Texas Instruments"
+status = "tested"
+leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random. SPI and I2C bytes sent by a peripheral do not pass through or clock it"
+model = "Logic"
+by_pad = true
+
+[[datasheet]]
+title = "SCLS200 (SN74HC32)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc32.pdf"
+sha256 = "83229e012c65200f79e401931ea22bcdbfba61532a40942d0401e418e1646d50"
+
+[[datasheet]]
+title = "SCES219 (SN74LVC1G32)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc1g32.pdf"
+sha256 = "58f445df950a01435493e62963d07d8d80813180c6da5b8ca5c853df364ebf93"
+
+[[datasheet]]
+title = "SCHS056 (CD4071B)"
+url = "https://www.ti.com/lit/ds/symlink/cd4071b.pdf"
+sha256 = "e6108f3d67797b70a86cefb73ddab280a0c8fdd803982ff99d7b31b9d0d077cf"
+
+[[cell]]
+units = "1234"
+in = ["#A", "#B"]
+out = ["#Y"]
+rows = ["LD:D", "HX:H"]
+
+[[match]]
+when = [{ logic = ["32"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1A", 2 = "1B", 3 = "1Y", 4 = "2A", 5 = "2B", 6 = "2Y", 7 = "GND", 8 = "3Y", 9 = "3A", 10 = "3B", 11 = "4Y", 12 = "4A", 13 = "4B", 14 = "VCC" }
+
+[[match]]
+when = [{ logic = ["1G32"], pins = 5 }]
+
+[[match.package]]
+footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+pads = { 1 = "1A", 2 = "1B", 3 = "GND", 4 = "1Y", 5 = "VCC" }
+
+[[match]]
+when = [{ logic = ["2G32"], pins = 8 }]
+
+[[match.package]]
+footprint = ["", "*SOP-8*", "*SOP8*", "*SM8*", "*SSOP*", "*DCT*", "*DCU*"]
+pads = { 1 = "1A", 2 = "1B", 3 = "2Y", 4 = "GND", 5 = "2A", 6 = "2B", 7 = "1Y", 8 = "VCC" }
+
+[[match]]
+when = [{ logic = ["4071"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1A", 2 = "1B", 3 = "1Y", 4 = "2Y", 5 = "2A", 6 = "2B", 7 = "GND", 8 = "3A", 9 = "3B", 10 = "3Y", 11 = "4Y", 12 = "4A", 13 = "4B", 14 = "VCC" }

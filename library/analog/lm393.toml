@@ -1,0 +1,27 @@
+name = "LM393"
+description = "Dual open-collector comparator"
+manufacturer = "Texas Instruments"
+parts = ["LM393DR", "LM2903DR"]
+status = "tested"
+leaves_out = "offset, bias current, bandwidth, slew rate, noise. Only DC levels: signals through capacitors and oscillators do not work"
+model = "Comparator"
+by_pad = true
+params = { open_drain = true }
+
+[[datasheet]]
+title = "LM393"
+url = "https://www.ti.com/lit/ds/symlink/lm393.pdf"
+sha256 = "2f28cd8c18e853f4cb4131ed7d635eb4d5b7705862735df353f4d76fd5c353ab"
+
+[rules]
+volts_min = { value = 2.0, source = "recommended operating conditions" }
+volts_max = { value = 36.0, source = "recommended operating conditions" }
+ohms = { value = 40.0, source = "electrical characteristics, low-level output voltage at 4 mA" }
+headroom = { value = 1.5, source = "electrical characteristics, common-mode range below the positive rail" }
+
+[[package]]
+footprint = ["*"]
+pads = { 1 = "1OUT", 2 = "1IN-", 3 = "1IN+", 4 = "V-", 5 = "2IN+", 6 = "2IN-", 7 = "2OUT", 8 = "V+" }
+
+[[match]]
+when = [{ id = ["LM393*", "LM2903*"] }]

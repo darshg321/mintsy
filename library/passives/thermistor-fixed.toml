@@ -1,0 +1,14 @@
+name = "Other thermistors"
+description = "Held at their resistance at 25 C"
+status = "assumed"
+generic = true
+rank = 81
+leaves_out = "temperature"
+model = "Resistor"
+kind = "passive"
+value = "ohms"
+assumed = "thermistor held at its 25 C resistance"
+pads = { 1 = "1", 2 = "2" }
+
+[[match]]
+when = [{ symbol = ["*:Thermistor*"], pins = 2 }, { refs = ["TH", "RT", "NTC"], pins = 2 }]

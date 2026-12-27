@@ -1,0 +1,15 @@
+name = "Connectors"
+description = "Headers and sockets, by symbol, reference letter or footprint"
+status = "assumed"
+generic = true
+rank = 73
+leaves_out = "contact resistance"
+model = "Connector"
+kind = "connector"
+
+[[match]]
+when = [
+  { symbol = ["Connector:*", "Connector_*:*", "*:Conn_*", "*:Bus_*"] },
+  { refs = ["J", "CN", "CON", "CONN", "P"] },
+  { footprint = ["*D-SUB*", "*TF-SMD*", "*microSD*", "*Connector_*:*", "*HDR-*", "*FPC*"], refs = ["CARD", "DSUB", "SD", "FPC", "U", "H", "X"] },
+]

@@ -1,0 +1,21 @@
+name = "1N5819WS"
+description = "40 V 1 A Schottky diode, SOD-323"
+manufacturer = "Guangdong Hottech"
+parts = ["1N5819WS"]
+lcsc = ["C191023"]
+status = "tested"
+leaves_out = "reverse leakage, capacitance, recovery, temperature"
+model = "Diode"
+pads = { 1 = "K", 2 = "A" }
+
+[[datasheet]]
+title = "1N5817WS-1N5819WS"
+url = "https://datasheet.lcsc.com/datasheet/pdf/c7a6590686b7be2f86b8eed4480e569c.pdf?productCode=C191023"
+sha256 = "609a5bc2fcd5bbb36f47f802b11102f1e140eae519c74b067cb615b4d52d0a4f"
+
+[rules]
+vf = { value = 0.35, source = "forward characteristics, see ohms" }
+amps_max = { value = 1.0, source = "maximum ratings, average forward current" }
+
+[[match]]
+when = [{ id = ["1N5819WS*"] }]

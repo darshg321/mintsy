@@ -1,0 +1,22 @@
+name = "IRLML6402"
+description = "20 V P-channel MOSFET, SOT-23"
+manufacturer = "Infineon"
+parts = ["IRLML6402TRPBF"]
+status = "tested"
+leaves_out = "gate charge, switching times, heat, the linear region"
+model = "PMosfet"
+pads = { 1 = "G", 2 = "S", 3 = "D" }
+
+[[datasheet]]
+title = "IRLML6402PbF"
+url = "https://www.infineon.com/dgdl/irlml6402pbf.pdf?fileId=5546d462533600a401535668d5c2263c"
+sha256 = "8265f8253be4d50f378719d9b373bbe092ed08a8712cca24c696ce3655a7dbe1"
+
+[rules]
+vgs_th = { value = 0.55, source = "electrical characteristics, threshold" }
+rds_on = { value = 0.05, source = "electrical characteristics, on-resistance" }
+vgs_max = { value = 12.0, source = "absolute maximum ratings" }
+amps_max = { value = 3.7, source = "absolute maximum ratings, continuous drain current" }
+
+[[match]]
+when = [{ id = ["IRLML6402*"], pins = 3 }]

@@ -1,0 +1,18 @@
+name = "74LVCH family"
+description = "Levels and drive of the LVCH family"
+family = "LVCH"
+manufacturer = "Texas Instruments"
+status = "tested"
+leaves_out = "delays, setup and hold times, maximum clock, supply current"
+
+[[datasheet]]
+title = "SCES635 (SN74LVCH16T245)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvch16t245.pdf"
+sha256 = "faaa5018b8a37d6725ec8dfb2d5b5a03f8ea16767eae391744035753781e62a1"
+
+[rules]
+supply = { value = [1.65, 5.5], source = "Recommended Operating Conditions" }
+levels = { value = [{ from = 0, share = [0.35, 0.65] }, { from = 2.3, volts = [0.7, 1.7] }, { from = 2.7, volts = [0.8, 2.0] }, { from = 4.5, share = [0.3, 0.7] }], source = "Recommended Operating Conditions: highest low and lowest high input from a supply of `from` volts, in volts or as a share of the supply" }
+ohms = { value = 20, source = "VOL and VOH at the rated current, as a resistance" }
+input_max = { value = 6.5, source = "absolute maximum ratings, whatever the supply is" }
+open_input = { value = "hold", source = "bus hold: an open input keeps its last level" }

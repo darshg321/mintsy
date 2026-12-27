@@ -1,0 +1,5 @@
+name = "CRSF receiver"
+description = "ExpressLRS or Crossfire radio receiver"
+status = "assumed"
+leaves_out = "radio range, telemetry display"
+model = "CrsfReceiver"

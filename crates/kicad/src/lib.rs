@@ -1,0 +1,276 @@
+//! `KiCad` project in, `BoardSpec` out: netlist import, part identification, copper check, harness and faults.
+//! See DESIGN.md.
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+mod checks;
+mod cli;
+mod copper;
+mod faults;
+mod geometry;
+mod harness;
+mod identify;
+mod layout;
+mod netlist;
+mod pcb;
+mod sexpr;
+mod values;
+mod wiring;
+
+pub use copper::CopperReport;
+pub use identify::{Coverage, Status};
+pub use layout::{Copper, CopperKind, Footprint, Layout, Pad};
+pub use library::{Entry, Kind, Library};
+
+use anyhow::{Context, Result, bail};
+use board::{BoardSpec, Finding, PartSpec, Severity};
+use harness::{Harness, Override};
+use identify::Identified;
+use library::models;
+use netlist::Netlist;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use wiring::Wiring;
+
+/// Where the connections come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Source {
+    /// What was drawn.
+    #[default]
+    Schematic,
+    /// What was routed.
+    Copper,
+}
+
+/// Everything known about a board before it is switched on.
+#[derive(Debug)]
+pub struct Loaded {
+    pub spec: BoardSpec,
+    pub firmware: Option<PathBuf>,
+    /// One entry per component of the schematic: what simulates it, or why nothing does.
+    pub coverage: Vec<Coverage>,
+    /// Copper against schematic. Independent of `Source` and of injected faults.
+    pub copper: CopperReport,
+    /// Positions of footprints and pads. Empty without a board file.
+    pub layout: Layout,
+    /// Tracks, vias and filled zones. Empty without a board file. See `copper_of`.
+    pub routing: Vec<Copper>,
+    /// Net names that vanished because a fault, a short or a cable joined them to another net: old name -> the
+    /// name in `spec.nets`.
+    pub merged_nets: BTreeMap<String, String>,
+    /// Mistakes visible without simulating, with the injected faults in place.
+    pub checks: Vec<Finding>,
+    pub schematic: PathBuf,
+    pub pcb: PathBuf,
+    /// Everything known about parts, with the user's own entries.
+    pub library: Arc<Library>,
+}
+
+/// How much of a board is simulated. Holes and unfitted parts do not count.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Summary {
+    pub parts: usize,
+    pub parts_modelled: usize,
+    /// Without resistors, capacitors, connectors and the like.
+    pub chips: usize,
+    pub chips_modelled: usize,
+}
+
+impl Loaded {
+    /// The routed copper of a net of `spec`, including that of every net merged into it.
+    pub fn copper_of(&self, net: &str) -> impl Iterator<Item = &Copper> {
+        self.routing.iter().filter(move |copper| copper.net.as_deref().is_some_and(|name| self.is_part_of(name, net)))
+    }
+
+    /// Whether the net called `drawn` in the board file belongs to `net` of `spec`.
+    fn is_part_of(&self, drawn: &str, net: &str) -> bool {
+        let merged = self.merged_nets.get(drawn).map_or(drawn, String::as_str);
+        // "/SCL~2" is a piece that a gap in the copper split off from /SCL
+        merged == net || net.rsplit_once('~').is_some_and(|(whole, piece)| merged == whole && piece.parse::<u32>().is_ok())
+    }
+
+    pub fn summary(&self) -> Summary {
+        let mut summary = Summary::default();
+        for part in &self.coverage {
+            if matches!(part.status, Status::Mechanical | Status::NotFitted) {
+                continue;
+            }
+            let modelled = usize::from(part.status != Status::Unmodelled);
+            summary.parts += 1;
+            summary.parts_modelled += modelled;
+            if part.kind == Kind::Chip {
+                summary.chips += 1;
+                summary.chips_modelled += modelled;
+            }
+        }
+        summary
+    }
+}
+
+/// Loads a harness file (`boards/x/board.toml`), its directory, or a bare `KiCad` project, and applies `faults`
+/// in order (syntax in DESIGN.md).
+pub fn load_board(path: &Path, source: Source, faults: &[String]) -> Result<Loaded> {
+    let library = open_library(path)?;
+    let harness = Harness::load(path)?;
+    let netlist = Netlist::load(&harness.schematic)?;
+
+    let (mut layout, mut routing) = (Layout::default(), Vec::new());
+    let (copper, routed) = if harness.pcb.is_file() {
+        let mut pcb = pcb::Pcb::load(&harness.pcb)?;
+        let mut islands = copper::Islands::find(&pcb);
+        let report = copper::compare(&netlist, &pcb, &mut islands);
+        let routed = (source == Source::Copper).then(|| copper::as_routed(&netlist, &pcb, &mut islands));
+        routing = pcb.routing();
+        layout = std::mem::take(&mut pcb.layout);
+        (report, routed)
+    } else if source == Source::Copper {
+        bail!("cannot simulate the copper: {} does not exist", harness.pcb.display());
+    } else {
+        (CopperReport::default(), None)
+    };
+    let (netlist, aliases) = routed.unwrap_or((netlist, BTreeMap::new()));
+
+    let mut built = build(&library, &harness, netlist, aliases, faults)?;
+    built.spec.name = harness.name;
+    Ok(Loaded {
+        spec: built.spec,
+        firmware: harness.firmware,
+        coverage: built.coverage,
+        copper,
+        layout,
+        routing,
+        merged_nets: built.merged_nets,
+        checks: built.checks,
+        schematic: harness.schematic,
+        pcb: harness.pcb,
+        library,
+    })
+}
+
+/// The part library for a board: built in, then the user's folders, then `library/` next to its harness file.
+fn open_library(board: &Path) -> Result<Arc<Library>> {
+    let beside = if board.is_dir() { board.join("library") } else { board.with_file_name("library") };
+    let mut folders = Library::user_folders();
+    folders.extend(Some(beside).filter(|folder| folder.is_dir()));
+    Library::open(&folders).map(Arc::new).map_err(|why| anyhow::anyhow!(why)).context("part library")
+}
+
+/// Pad and footprint positions of a `.kicad_pcb`, without looking at the schematic.
+pub fn load_layout(pcb: &Path) -> Result<Layout> {
+    Ok(pcb::Pcb::load(pcb)?.layout)
+}
+
+#[derive(Debug, Default)]
+struct Built {
+    spec: BoardSpec,
+    coverage: Vec<Coverage>,
+    checks: Vec<Finding>,
+    merged_nets: BTreeMap<String, String>,
+}
+
+fn build(
+    library: &Library,
+    harness: &Harness,
+    netlist: Netlist,
+    aliases: BTreeMap<String, String>,
+    faults: &[String],
+) -> Result<Built> {
+    for reference in harness.overrides.keys().chain(harness.plugs.keys()) {
+        let on_board = netlist.components.iter().any(|component| component.reference == *reference);
+        if on_board && harness.plugs.contains_key(reference) {
+            bail!("plug {reference} has the same name as a part on the board");
+        }
+        if !on_board && harness.overrides.contains_key(reference) {
+            bail!("[parts.{reference}]: there is no such part on the board");
+        }
+    }
+    let mut wiring = Wiring::new(netlist, harness.plugs.clone());
+    wiring.aliases = aliases;
+    for (reference, change) in &harness.overrides {
+        let part = wiring.components.iter_mut().find(|component| component.reference == *reference);
+        if let Some(component) = part {
+            component.fitted = change.fitted.unwrap_or(component.fitted);
+            if let Some(value) = &change.value {
+                component.value.clone_from(value);
+            }
+        }
+    }
+    for text in faults {
+        let fault = faults::Fault::parse(text)?;
+        wiring.apply(&fault).with_context(|| format!("fault '{text}'"))?;
+    }
+    let plugs = wiring.connect_plugs()?;
+
+    let mut built = Built { merged_nets: wiring.merged_nets(), ..Built::default() };
+    let mut kinds = BTreeMap::new();
+    for component in &wiring.components {
+        let mut identified = identify::identify(library, component);
+        let revalued = wiring.revalued.contains(&component.reference);
+        if revalued && identified.coverage.status == Status::Unmodelled {
+            bail!("value {} {}: {}", component.reference, component.value, identified.coverage.why);
+        }
+        if let Some(change) = harness.overrides.get(&component.reference) {
+            override_part(&mut identified, change, revalued).with_context(|| format!("[parts.{}]", component.reference))?;
+        }
+        for pin in &component.pins {
+            kinds.insert((component.reference.clone(), pin.number.clone()), pin.kind.clone());
+        }
+        built.checks.extend(identified.findings);
+        built.coverage.push(identified.coverage);
+        built.spec.parts.extend(identified.part);
+    }
+    built.spec.parts.extend(plugs);
+    built.spec.nets = wiring.nets;
+    built.spec.faults = faults.to_vec();
+    built.spec.mcu = find_mcu(&built.spec.parts, &mut built.checks);
+    built.checks.extend(checks::run(&built.spec, &kinds));
+    built.checks.sort_by_key(|finding| std::cmp::Reverse(finding.severity));
+    Ok(built)
+}
+
+fn find_mcu(parts: &[PartSpec], checks: &mut Vec<Finding>) -> Option<String> {
+    let mut mcus = parts.iter().filter(|part| part.model == "STM32F405").map(|part| part.reference.clone());
+    let mcu = mcus.next();
+    if mcu.is_none() {
+        let message = "no microcontroller BoardSim can run was found, so no firmware will run".to_owned();
+        checks.push(finding(Severity::Warning, "no-mcu", &[], message));
+    }
+    if let Some(other) = mcus.next() {
+        let message = format!("only the first microcontroller runs firmware; {other} does not");
+        checks.push(finding(Severity::Warning, "second-mcu", &[&other], message));
+    }
+    mcu
+}
+
+/// What the harness says beats the library, except for a value that a fault has just replaced.
+fn override_part(identified: &mut Identified, change: &Override, revalued: bool) -> Result<()> {
+    let Some(part) = &mut identified.part else { return Ok(()) };
+    if let Some(model) = &change.model {
+        if models::find(model).is_none_or(|model| model.external) {
+            bail!("'{model}' is not a model for a part on the board");
+        }
+        part.model.clone_from(model);
+        identified.coverage.model.clone_from(model);
+        identified.coverage.status = if model == "Unmodelled" { Status::Unmodelled } else { Status::Modelled };
+        "model set in board.toml".clone_into(&mut identified.coverage.why);
+    }
+    for (number, role) in &change.pins {
+        match part.pins.iter_mut().find(|pin| pin.number == *number) {
+            Some(pin) => pin.name.clone_from(role),
+            None => bail!("there is no pad {number}"),
+        }
+    }
+    for (key, value) in &change.params {
+        if !(revalued && identified.from_value.contains(key)) {
+            part.params.insert(key.clone(), value.clone());
+        }
+    }
+    Ok(())
+}
+
+fn finding(severity: Severity, code: &'static str, refs: &[&str], message: String) -> Finding {
+    let refs = refs.iter().map(|text| (*text).to_owned()).collect();
+    Finding { severity, code, message, refs, first_ns: 0, count: 1 }
+}
+
+#[cfg(test)]
+mod tests;

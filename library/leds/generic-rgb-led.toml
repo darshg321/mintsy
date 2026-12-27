@@ -1,0 +1,46 @@
+name = "RGB LEDs"
+description = "RGB LEDs with a common pin, by symbol"
+status = "assumed"
+generic = true
+rank = 50
+leaves_out = "brightness, temperature"
+model = "DiodeArray"
+kind = "passive"
+
+[[match]]
+when = [
+  { symbol = ["*:LED_ARGB*", "*:LED_ARBG*", "*:LED_ABGR*", "*:LED_AGRB*", "*:LED_BGRA*", "*:LED_RGBA*", "*:LED_RABG*", "*:LED_RAGB*"], pins = 4 },
+]
+assumed = "common anode RGB LED with typical voltages"
+
+[match.params]
+junctions = [
+  { a = "COM", k = "R", vf = 1.9, ohms = 9.0, amps_max = 0.03, color = "red" },
+  { a = "COM", k = "G", vf = 2.7, ohms = 18.0, amps_max = 0.03, color = "green" },
+  { a = "COM", k = "B", vf = 2.7, ohms = 18.0, amps_max = 0.03, color = "blue" },
+]
+
+[match.functions]
+COM = ["A"]
+R = ["RK"]
+G = ["GK"]
+B = ["BK"]
+
+[[match]]
+when = [
+  { symbol = ["*:LED_KRGB*", "*:LED_KRBG*", "*:LED_KBGR*", "*:LED_BGRK*", "*:LED_RGBK*", "*:LED_RKBG*", "*:LED_RKGB*"], pins = 4 },
+]
+assumed = "common cathode RGB LED with typical voltages"
+
+[match.params]
+junctions = [
+  { a = "R", k = "COM", vf = 1.9, ohms = 9.0, amps_max = 0.03, color = "red" },
+  { a = "G", k = "COM", vf = 2.7, ohms = 18.0, amps_max = 0.03, color = "green" },
+  { a = "B", k = "COM", vf = 2.7, ohms = 18.0, amps_max = 0.03, color = "blue" },
+]
+
+[match.functions]
+COM = ["K"]
+R = ["RA"]
+G = ["GA"]
+B = ["BA"]

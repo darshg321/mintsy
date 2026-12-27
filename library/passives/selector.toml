@@ -1,0 +1,27 @@
+name = "Change-over switches"
+description = "SPDT switches and three-pad solder jumpers with a position to set"
+status = "assumed"
+generic = true
+rank = 50
+leaves_out = "contact bounce"
+model = "Selector"
+kind = "passive"
+by_pad = true
+
+[[package]]
+footprint = ["*"]
+pads = { 1 = "T1", 2 = "COM", 3 = "T2" }
+
+[[match]]
+when = [{ symbol = ["*:SW_SPDT"], pins = 3 }]
+note = "connects its middle pad to pad 1 until its position is set"
+
+[[match]]
+when = [{ symbol = ["*:SolderJumper_3_Bridged12*", "*:Jumper_3_Bridged12*"], pins = 3 }]
+note = "pads 1 and 2 joined by copper"
+params = { position = 1 }
+
+[[match]]
+when = [{ symbol = ["*:SolderJumper_3_Open*", "*:Jumper_3_Open*"], pins = 3 }]
+note = "open until its position is set"
+params = { position = 0 }

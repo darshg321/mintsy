@@ -1,0 +1,41 @@
+name = "TPS3840"
+description = "Nano-power supervisor, 1.5 to 10 V, SOT-23-5"
+manufacturer = "Texas Instruments"
+parts = ["TPS3840PL30DBVR", "TPS3840DL29DBVR"]
+status = "tested"
+leaves_out = "tolerance of threshold and delay, reaction to short glitches, the delay set by a capacitor on CT"
+model = "Supervisor"
+note = "a capacitor on CT is not seen: no reset delay"
+
+[[datasheet]]
+title = "SNVSB03"
+revision = "E"
+url = "https://www.ti.com/lit/ds/symlink/tps3840.pdf"
+sha256 = "052f98de1256ff235b09499ae54008e1113a9f0bd55fe826165c6c0e628020c0"
+
+[functions]
+VDD = ["VCC", "VIN"]
+RESET = ["RST", "RESET*"]
+GND = ["VSS"]
+MR = ["MR*"]
+NC = ["CT", "NC*"]
+
+[rules]
+hysteresis = { value = 0.1, source = "electrical characteristics" }
+delay_ms = { value = 0.05, source = "electrical characteristics, reset timeout" }
+volts_max = { value = 10.0, source = "recommended operating conditions" }
+
+[[package]]
+footprint = ["", "*SOT-23*", "*SOT23*", "*SOT*"]
+pads = { 1 = "RESET", 2 = "VDD", 3 = "GND", 4 = "MR", 5 = "NC" }
+
+[[match]]
+when = [{ id = ["TPS3840PL{volts}*"] }]
+
+[[match]]
+when = [{ id = ["TPS3840DL{volts}*"] }]
+params = { open_drain = true }
+
+[[match]]
+when = [{ id = ["TPS3840PH{volts}*"] }]
+params = { active_high = true }

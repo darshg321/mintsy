@@ -1,0 +1,38 @@
+name = "STMPS2141, STMPS2151"
+description = "500 mA USB power switches, SOT23-5"
+manufacturer = "STMicroelectronics"
+parts = ["STMPS2151STR", "STMPS2141STR"]
+status = "tested"
+leaves_out = "soft start, delay of the fault output, thermal shutdown, reverse current blocking"
+model = "LoadSwitch"
+
+[[datasheet]]
+title = "DocID013793"
+revision = "7"
+url = "https://www.st.com/resource/en/datasheet/stmps2151.pdf"
+sha256 = "eceb620116d7010bb7b8a923d0f6f118b2346c405d56c83777724850d77d3a6b"
+
+[functions]
+IN = ["VIN"]
+OUT = ["VOUT"]
+EN = ["ON"]
+FAULT = ["FLT", "OC", "FLG", "FAULT*"]
+NC = ["NC*", "CT", "QOD"]
+
+[rules]
+rds_on = { value = 0.09, source = "electrical characteristics" }
+amps_max = { value = 0.8, source = "electrical characteristics, short-circuit current" }
+volts_min = { value = 2.7, source = "recommended operating conditions" }
+volts_max = { value = 5.5, source = "recommended operating conditions" }
+enable_volts = { value = 1.4, source = "between VIL and VIH" }
+
+[[package]]
+footprint = ["", "*SOT-23*", "*SOT23*"]
+pads = { 1 = "OUT", 2 = "GND", 3 = "FAULT", 4 = "EN", 5 = "IN" }
+
+[[match]]
+when = [{ id = ["STMPS2151ST*"] }]
+
+[[match]]
+when = [{ id = ["STMPS2141ST*"] }]
+params = { active_low = true }

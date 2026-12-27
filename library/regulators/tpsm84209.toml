@@ -1,0 +1,27 @@
+name = "TPSM84209"
+description = "2.5 A buck module with its inductor inside"
+manufacturer = "Texas Instruments"
+parts = ["TPSM84209RKHR"]
+lcsc = ["C2836944"]
+status = "tested"
+leaves_out = "ripple, switching noise, soft start, losses beyond a fixed efficiency"
+model = "Buck"
+
+[[datasheet]]
+title = "SLVSDL4"
+revision = "C"
+url = "https://www.ti.com/cn/lit/ds/symlink/tpsm84209.pdf"
+sha256 = "dab076df87c8dcb032b44fdc62feaa2c20ab33fffb428cae08fb90e5fa24b7df"
+
+[rules]
+vref = { value = 0.596, source = "section 6.5, feedback voltage" }
+vin_min = { value = 4.1, source = "section 6.5, undervoltage lockout, rising" }
+vin_max = { value = 28.0, source = "section 6.3" }
+ratio_min = { value = 1.3, source = "section 6.3, notes 1 and 2" }
+
+[[package]]
+footprint = ["*QFN-9*"]
+pads = { 1 = "FB", 2 = "VIN", 3 = "VOUT", 4 = "SW", 5 = "SW", 6 = "DNC", 7 = "DNC", 8 = "GND", 9 = "EN" }
+
+[[match]]
+when = [{ id = ["TPSM84209*"] }]

@@ -1,0 +1,20 @@
+# X3225 27 M ... = 3.2 x 2.5 mm, 27 MHz. Crystal on pads 1 and 3, can on 2 and 4 (Top View Crystal Connection).
+name = "YXC crystals"
+description = "Crystals whose part number carries the frequency"
+manufacturer = "YXC"
+parts = ["X322527MSB4SI", "X322512MSB4SI"]
+lcsc = ["C9008", "C9002"]
+status = "tested"
+leaves_out = "start-up time, load capacitance, drift"
+model = "Crystal"
+kind = "passive"
+pads = { 1 = "OSC1", 2 = "GND", 3 = "OSC2", 4 = "GND" }
+functions = { GND = ["NC*"] }
+
+[[datasheet]]
+title = "YSX321SL"
+url = "https://datasheet.lcsc.com/datasheet/pdf/a84bd8d530dd46e4b0f6d0ee59d8a89c.pdf?productCode=C9008"
+sha256 = "7bc18549e407d8e381075b0f5fc696e48cf0fa060aeee67971925f43cfdfbb8b"
+
+[[match]]
+when = [{ id = ["X3225{mhz}M*", "X2520{mhz}M*", "X5032{mhz}M*"] }]

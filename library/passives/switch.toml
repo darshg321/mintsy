@@ -1,0 +1,31 @@
+name = "Switches and jumpers"
+description = "Push buttons, solder jumpers and net ties, by symbol"
+status = "assumed"
+generic = true
+rank = 86
+leaves_out = "contact bounce"
+model = "Switch"
+kind = "passive"
+pads = { 1 = "1", 2 = "2" }
+
+[[match]]
+when = [
+  { symbol = ["*:SolderJumper_2_Bridged*", "*:Jumper_2_Bridged*", "*:NetTie_2*"], pins = 2 },
+  { id = ["SolderJumper_2_Bridged*", "NetTie_2*"], pins = 2 },
+]
+note = "joined by copper"
+params = { closed = true }
+
+[[match]]
+when = [
+  { symbol = ["*:SolderJumper_2_Open*", "*:Jumper_2_Open*"], pins = 2 },
+  { refs = ["JP"], footprint = ["*Open*"], pins = 2 },
+  { symbol = ["*:SW_Push", "*:SW_SPST*", "*:SW_Push_*"], pins = 2 },
+  { refs = ["SW", "S", "KEY", "BTN", "BOOT", "RST", "RESET"], pins = 2 },
+]
+params = { closed = false }
+
+[[match]]
+when = [{ symbol = ["*:JUMPER*"], pins = 2 }, { refs = ["JP"], pins = 2 }]
+assumed = "jumper taken as open: set closed = true in board.toml if it is fitted"
+params = { closed = false }

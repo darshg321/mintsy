@@ -1,0 +1,6 @@
+# Somebody holds BOOT while plugging in, to reach the USB bootloader. Known issue A2.
+[board]
+extends = "../../../boards/mini-air/board.toml"
+
+[parts.SW2]
+params = { closed = true }

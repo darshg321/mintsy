@@ -1,0 +1,99 @@
+name = "Three-input gates"
+description = "74x10 NAND, 74x11 AND, 74x27 NOR and their 1G versions"
+manufacturer = "Texas Instruments"
+status = "tested"
+leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random. SPI and I2C bytes sent by a peripheral do not pass through or clock it"
+model = "Logic"
+by_pad = true
+
+[[datasheet]]
+title = "SCLS083 (SN74HC10)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc10.pdf"
+sha256 = "23cb0a114b735982a90fe1bfa8e99a86a2cf7837e5b3ff7bc66d58f71f64dceb"
+
+[[datasheet]]
+title = "SCLS084 (SN74HC11)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc11.pdf"
+sha256 = "4320b8e52aebc0c9a0ea6b7c6c4c496ccec16bdd4ad637e35bffa0c7b9912ef2"
+
+[[datasheet]]
+title = "SCLS088 (SN74HC27)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc27.pdf"
+sha256 = "1a878867dce34094095e56806ead28e3e9793c9202e9f7eb7965d9558c992f3e"
+
+[[datasheet]]
+title = "SCES487 (SN74LVC1G11)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc1g11.pdf"
+sha256 = "05464c6cc1df6867150f87b4ce274f41f34e1f7135fc81174f5b9cef70e3d561"
+
+[[cell]]
+units = "123"
+in = ["#A", "#B", "#C"]
+out = ["#Y"]
+rows = ["HHD:d", "LXX:H", "XLX:H"]
+
+[[match]]
+when = [{ logic = ["10"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1A", 2 = "1B", 3 = "2A", 4 = "2B", 5 = "2C", 6 = "2Y", 7 = "GND", 8 = "3Y", 9 = "3A", 10 = "3B", 11 = "3C", 12 = "1Y", 13 = "1C", 14 = "VCC" }
+
+[[match]]
+when = [{ logic = ["1G10"], pins = 6 }]
+
+[[match.package]]
+footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+pads = { 1 = "1A", 2 = "GND", 3 = "1B", 4 = "1Y", 5 = "VCC", 6 = "1C" }
+
+[[match]]
+when = [{ logic = ["11"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1A", 2 = "1B", 3 = "2A", 4 = "2B", 5 = "2C", 6 = "2Y", 7 = "GND", 8 = "3Y", 9 = "3A", 10 = "3B", 11 = "3C", 12 = "1Y", 13 = "1C", 14 = "VCC" }
+
+[[match.cell]]
+units = "123"
+in = ["#A", "#B", "#C"]
+out = ["#Y"]
+rows = ["HHD:D", "LXX:L", "XLX:L"]
+
+[[match]]
+when = [{ logic = ["1G11"], pins = 6 }]
+
+[[match.package]]
+footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+pads = { 1 = "1A", 2 = "GND", 3 = "1B", 4 = "1Y", 5 = "VCC", 6 = "1C" }
+
+[[match.cell]]
+units = "123"
+in = ["#A", "#B", "#C"]
+out = ["#Y"]
+rows = ["HHD:D", "LXX:L", "XLX:L"]
+
+[[match]]
+when = [{ logic = ["27"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1A", 2 = "1B", 3 = "2A", 4 = "2B", 5 = "2C", 6 = "2Y", 7 = "GND", 8 = "3Y", 9 = "3A", 10 = "3B", 11 = "3C", 12 = "1Y", 13 = "1C", 14 = "VCC" }
+
+[[match.cell]]
+units = "123"
+in = ["#A", "#B", "#C"]
+out = ["#Y"]
+rows = ["LLD:d", "HXX:L", "XHX:L"]
+
+[[match]]
+when = [{ logic = ["1G27"], pins = 6 }]
+
+[[match.package]]
+footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+pads = { 1 = "1A", 2 = "GND", 3 = "1B", 4 = "1Y", 5 = "VCC", 6 = "1C" }
+
+[[match.cell]]
+units = "123"
+in = ["#A", "#B", "#C"]
+out = ["#Y"]
+rows = ["LLD:d", "HXX:L", "XHX:L"]

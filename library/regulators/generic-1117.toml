@@ -1,0 +1,13 @@
+name = "1117 regulators"
+description = "Any 1117-type LDO without an entry of its own"
+status = "assumed"
+generic = true
+rank = 60
+leaves_out = "noise, transients, foldback of the current limit, heat"
+model = "Ldo"
+assumed = "typical 1117 figures, not taken from this part's datasheet"
+params = { dropout = 1.1, vin_min = 1.5, vin_max = 15.0, amps_max = 1.0 }
+functions = { IN = ["VI", "VIN", "INPUT"], OUT = ["VO", "VOUT", "OUTPUT", "TAB"], GND = ["ADJ", "GND/ADJ"] }
+
+[[match]]
+when = [{ id = ["AMS1117-{volts}*", "LD1117*{volts}*", "NCP1117*{volts}*", "LM1117*{volts}*", "AZ1117*{volts}*"] }]

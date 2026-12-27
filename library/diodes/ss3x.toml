@@ -1,0 +1,22 @@
+name = "SS32 to SS34"
+description = "3 A Schottky diodes, SMC"
+manufacturer = "onsemi"
+parts = ["SS32", "SS34"]
+status = "tested"
+leaves_out = "reverse leakage, capacitance, recovery, temperature"
+model = "Diode"
+pads = { 1 = "K", 2 = "A" }
+functions = { K = ["C", "CATHODE", "-"], A = ["ANODE", "+"] }
+
+[[datasheet]]
+title = "SS39-D"
+url = "https://www.onsemi.com/pdf/datasheet/ss39-d.pdf"
+sha256 = "92a27bf2c6ab09aa4e97891eac752157f871cec6eb6ae176e642786d660b0775"
+
+[rules]
+vf = { value = 0.33, source = "forward characteristics, see ohms" }
+ohms = { value = 0.05, source = "slope of the forward voltage over current" }
+amps_max = { value = 3.0, source = "maximum ratings, average forward current" }
+
+[[match]]
+when = [{ id = ["SS32*", "SS33*", "SS34*"], pins = 2 }]

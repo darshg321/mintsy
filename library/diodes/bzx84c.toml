@@ -1,0 +1,23 @@
+name = "BZX84C"
+description = "350 mW Zener diodes, SOT-23"
+manufacturer = "Diodes Incorporated"
+parts = ["BZX84C3V3", "BZX84C5V1"]
+status = "tested"
+leaves_out = "pulses: a clamp is only seen to limit steady voltages. Leakage, capacitance"
+model = "DiodeArray"
+
+[[datasheet]]
+title = "DS18001"
+url = "https://www.diodes.com/assets/Datasheets/ds18001.pdf"
+sha256 = "d55155c654ae4a6885b6d91e2712d8f8a944d018b982040d3a2e7c920249b0c3"
+
+[rules]
+ohms = { value = 10.0, source = "electrical characteristics, dynamic resistance" }
+vf = { value = 0.8, source = "electrical characteristics, forward voltage" }
+
+[[package]]
+footprint = ["", "*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*"]
+pads = { 1 = "A", 2 = "NC", 3 = "K" }
+
+[[match]]
+when = [{ id = ["BZX84C{zener}*"], pins = 3 }]

@@ -1,0 +1,33 @@
+name = "XC6206"
+description = "200 mA LDO, SOT-23"
+manufacturer = "Torex"
+parts = ["XC6206P332MR-G", "XC6206P182MR-G"]
+lcsc = ["C5446"]
+status = "tested"
+leaves_out = "noise, transients, foldback of the current limit, heat"
+model = "Ldo"
+
+[[datasheet]]
+title = "XC6206"
+url = "https://www.torexsemi.com/file/xc6206/XC6206.pdf"
+sha256 = "32d5d82ba7aea2d6ad134ca085529092e7817fa90cba6d6f5a5fbced7ad904c3"
+
+[functions]
+IN = ["VIN", "VI"]
+OUT = ["VOUT", "VO", "TAB"]
+EN = ["CE"]
+GND = ["VSS"]
+NC = ["NC*", "BP", "BYP"]
+
+[rules]
+dropout = { value = 0.25, source = "features, at 100 mA and 3.0 V" }
+vin_min = { value = 1.8, source = "operating voltage" }
+vin_max = { value = 6.0, source = "electrical characteristics" }
+amps_max = { value = 0.2, source = "features, maximum output current" }
+
+[[package]]
+footprint = ["*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*", ""]
+pads = { 1 = "GND", 2 = "OUT", 3 = "IN" }
+
+[[match]]
+when = [{ id = ["XC6206P{volts}2MR*"] }]

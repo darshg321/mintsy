@@ -1,0 +1,70 @@
+name = "MAX3421E"
+description = "USB host and peripheral controller with SPI"
+manufacturer = "Maxim Integrated"
+parts = ["MAX3421EETJ+", "MAX3421EETJ+T"]
+lcsc = ["C1870151"]
+status = "tested"
+leaves_out = "USB devices and transfers: each one times out. Peripheral mode beyond the pull-up, suspend and resume, GPX"
+model = "MAX3421E"
+functions = { DP = ["D+"], DM = ["D-"], XO = ["X0"] }
+
+[[datasheet]]
+title = "MAX3421E"
+url = "https://datasheets.maximintegrated.com/en/ds/MAX3421E.pdf"
+sha256 = "436111bce010e99d2e772828a89d042a40c8ab043a7daae5c898b4961878a003"
+
+[[datasheet]]
+title = "AN3785, MAX3421E Programming Guide"
+url = "https://pdfserv.maximintegrated.com/en/an/AN3785.pdf"
+sha256 = "2dddf5ef4ca6a22cd9f24de3ef311a6357434d3c51e6ce1067e81328ceec9121"
+
+[rules]
+supply = { value = [3.0, 3.6], source = "electrical characteristics, VCC" }
+supply_vl = { value = [1.4, 3.6], source = "electrical characteristics, VL" }
+supply_max = { value = 4.0, source = "absolute maximum ratings" }
+input_low_volts = { value = 0.4, source = "electrical characteristics, VIL" }
+input_high_share = { value = 0.667, source = "electrical characteristics, VIH = 2/3 VL" }
+spi_max_hz = { value = 26000000, source = "features and pin description of SCLK" }
+crystal_hz = { value = 12000000, source = "pin description of XI, within 0.25 percent" }
+oscillator_start_us = { value = 1000, source = "not specified; about what a 12 MHz crystal takes" }
+vbus_threshold = { value = 2.0, source = "electrical characteristics, VBCOMP comparator threshold" }
+revision = { value = 19, source = "register map, R18" }
+
+[[package]]
+footprint = ["*QFN-32*"]
+[package.pads]
+1 = "GPIN7"
+2 = "VL"
+3 = "GND"
+4 = "GPOUT0"
+5 = "GPOUT1"
+6 = "GPOUT2"
+7 = "GPOUT3"
+8 = "GPOUT4"
+9 = "GPOUT5"
+10 = "GPOUT6"
+11 = "GPOUT7"
+12 = "RES"
+13 = "SCLK"
+14 = "SS"
+15 = "MISO"
+16 = "MOSI"
+17 = "GPX"
+18 = "INT"
+19 = "GND"
+20 = "DM"
+21 = "DP"
+22 = "VBCOMP"
+23 = "VCC"
+24 = "XI"
+25 = "XO"
+26 = "GPIN0"
+27 = "GPIN1"
+28 = "GPIN2"
+29 = "GPIN3"
+30 = "GPIN4"
+31 = "GPIN5"
+32 = "GPIN6"
+
+[[match]]
+when = [{ id = ["MAX3421E*"] }]

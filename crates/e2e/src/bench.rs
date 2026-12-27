@@ -1,0 +1,119 @@
+//! A powered board on the table.
+use crate::Port;
+use board::{BoardSpec, Finding, Ns};
+use kicad::{Loaded, Source, load_board};
+use msp::Client;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use stm32f4::{Firmware, Machine};
+
+/// What is done to the board before it gets power.
+#[derive(Debug, Clone, Default)]
+pub struct Setup {
+    /// Harness file, seen from the workspace.
+    pub file: &'static str,
+    /// Wiring faults in the language of DESIGN.md.
+    pub faults: Vec<String>,
+    /// CLI lines the pilot types and saves as soon as the USB port opens, before anything is looked at.
+    pub settings: Vec<String>,
+}
+
+/// Betaflight 2026.12 draws the OSD over MSP for digital video unless told otherwise, so without the first two lines
+/// the board's OSD chip is never spoken to. `config.h` and `miniair_setup.txt` of the Mini-Air do not say it. The third
+/// shows the battery voltage at column 2 of row 1, because by default there is nothing but warnings to see.
+pub const ANALOG_OSD: [&str; 3] =
+    ["set osd_displayport_device = MAX7456", "set vcd_video_system = AUTO", "set osd_vbat_pos = 2082"];
+
+impl Setup {
+    /// The board as designed with factory-fresh firmware.
+    pub fn untouched() -> Self {
+        Self { file: "boards/mini-air/board.toml", ..Self::default() }
+    }
+    /// The board as designed, set up for its own OSD chip.
+    pub fn healthy() -> Self {
+        Self { settings: ANALOG_OSD.map(str::to_owned).to_vec(), ..Self::untouched() }
+    }
+    pub fn with(faults: &[&str]) -> Self {
+        Self { faults: faults.iter().map(|f| (*f).to_owned()).collect(), ..Self::healthy() }
+    }
+    /// Another harness file, set up like the healthy board.
+    pub fn file(file: &'static str, faults: &[&str]) -> Self {
+        Self { file, ..Self::with(faults) }
+    }
+}
+
+/// The commands of a file meant for pasting into the CLI. `Bench::type_settings` saves by itself.
+pub fn cli_lines(text: &str) -> Vec<String> {
+    text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#') && *l != "save").map(str::to_owned).collect()
+}
+
+fn workspace() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// Whether the Mini-Air project is on this computer. Says so when it is not.
+pub fn mini_air_is_here() -> bool {
+    let project = std::env::var_os("HOME").map(|home| Path::new(&home).join("coding/mini-air/PCB/Mini-Air-FC.kicad_sch"));
+    let here = project.as_ref().is_some_and(|path| path.is_file());
+    if !here {
+        println!("skipped: {} is missing", project.unwrap_or_default().display());
+    }
+    here
+}
+
+pub struct Bench {
+    pub machine: Machine,
+    pub spec: BoardSpec,
+    /// Mistakes the importer sees without simulating.
+    pub checks: Vec<Finding>,
+}
+
+impl Bench {
+    pub fn new(setup: &Setup) -> Result<Self, String> {
+        let loaded: Loaded =
+            load_board(&workspace().join(setup.file), Source::Schematic, &setup.faults).map_err(|e| format!("{e:#}"))?;
+        let Loaded { spec, firmware, checks, .. } = loaded;
+        let firmware = Firmware::load(&firmware.ok_or("board.toml names no firmware")?)?;
+        let machine = Machine::new(&spec, parts::model, &firmware)?;
+        Ok(Self { machine, spec, checks })
+    }
+
+    pub fn run_ms(&mut self, ms: u64) -> Result<(), String> {
+        self.machine.run_for(ms * 1_000_000)
+    }
+
+    /// Types settings into Betaflight's CLI and saves them, which restarts the firmware. Returns the answers. The inner
+    /// error is the firmware's, the outer one the simulator's.
+    pub fn type_settings(&mut self, lines: &[String], limit: Ns) -> Result<Result<Vec<String>, String>, String> {
+        let resets = self.machine.resets();
+        let mut client = Client::new(Port(&mut self.machine));
+        let answers = client.cli().and_then(|mut cli| {
+            let answers = lines.iter().map(|line| cli.run(line)).collect::<Result<_, _>>()?;
+            cli.save()?;
+            Ok(answers)
+        });
+        let limit = self.machine.now() + limit;
+        let back = self.run_until(limit, 1_000_000, |m| m.resets() > resets && m.usb().configured())?;
+        Ok(match (answers, back) {
+            (Err(error), _) => Err(format!("typing settings: {error}")),
+            (_, None) => Err("the USB port did not come back after saving the settings".into()),
+            (Ok(answers), Some(_)) => Ok(answers),
+        })
+    }
+
+    /// Runs until `done` holds, looking every `step`. The time it happened, or `None` if it did not by `limit`.
+    pub fn run_until(&mut self, limit: Ns, step: Ns, mut done: impl FnMut(&mut Machine) -> bool) -> Result<Option<Ns>, String> {
+        while self.machine.now() < limit {
+            self.machine.run_for(step)?;
+            if done(&mut self.machine) {
+                return Ok(Some(self.machine.now()));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Live state of one part.
+    pub fn part(&mut self, reference: &str) -> Value {
+        self.machine.board().describe()["parts"][reference]["state"].take()
+    }
+}

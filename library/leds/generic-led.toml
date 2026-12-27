@@ -1,0 +1,18 @@
+name = "LEDs"
+description = "Indicator LEDs, by symbol or footprint"
+status = "assumed"
+generic = true
+rank = 61
+leaves_out = "brightness, temperature"
+model = "Led"
+kind = "passive"
+params = { vf = 2.0 }
+pads = { 1 = "K", 2 = "A" }
+functions = { A = ["ANODE", "+"], K = ["CATHODE", "C", "-"] }
+
+[[match]]
+when = [
+  { symbol = ["*:LED", "*:LED_Small*", "*:LED_Filled"], pins = 2 },
+  { symbol = ["LED:*"], pins = 2 },
+  { refs = ["LED", "D"], footprint = ["*LED*"], pins = 2 },
+]

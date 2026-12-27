@@ -1,0 +1,94 @@
+# Pads from the LQFP-64 pin table, in their UART roles. Every VCORE and VCCIO pad must be connected.
+name = "FT2232H"
+description = "USB 2.0 to two serial ports, LQFP-64"
+manufacturer = "FTDI"
+parts = ["FT2232HL-REEL", "FT2232HL"]
+lcsc = ["C27882"]
+status = "tested"
+leaves_out = "USB traffic, MPSSE (JTAG, SPI, I2C), FIFO and bit-bang modes, the configuration EEPROM, CTS and the other inputs"
+model = "UsbSerial"
+by_pad = true
+
+[[datasheet]]
+title = "DS_FT2232H"
+revision = "2.6"
+url = "https://ftdichip.com/wp-content/uploads/2020/07/DS_FT2232H.pdf"
+sha256 = "8bc525e4ea8e5b040948500b1c62f2ddaa1d6b9a631b639b973c7158905a485e"
+
+[rules]
+rails = { value = { VCORE = [1.62, 1.98], VCCIO = [2.97, 3.63], VPHY = [3.0, 3.6], VPLL = [3.0, 3.6] }, source = "table 5.2, operating voltages" }
+regulator_input = { value = [3.0, 3.6], source = "table 5.2, VREGIN" }
+regulator_volts = { value = 1.8, source = "table 5.2, VREGOUT" }
+crystal_hz = { value = 12000000, source = "pin descriptions of OSCI and OSCO" }
+reference_ohms = { value = 12000, source = "pin description of REF: 12k, 1 percent, to ground" }
+
+[[package]]
+footprint = ["*LQFP-64*", "*LQFP64*"]
+[package.pads]
+1 = "GND"
+2 = "OSCI"
+3 = "OSCO"
+4 = "VPHY"
+5 = "GND"
+6 = "REF"
+7 = "DM"
+8 = "DP"
+9 = "VPLL"
+10 = "GND"
+11 = "GND"
+12 = "VCORE"
+13 = "TEST"
+14 = "RESET"
+15 = "GND"
+16 = "TXD_A"
+17 = "RXD_A"
+18 = "RTS_A"
+19 = "CTS_A"
+20 = "VCCIO"
+21 = "DTR_A"
+22 = "NC"
+23 = "NC"
+24 = "NC"
+25 = "GND"
+26 = "NC"
+27 = "NC"
+28 = "NC"
+29 = "NC"
+30 = "NC"
+31 = "VCCIO"
+32 = "NC"
+33 = "NC"
+34 = "NC"
+35 = "GND"
+36 = "SUSPEND"
+37 = "VCORE"
+38 = "TXD_B"
+39 = "RXD_B"
+40 = "RTS_B"
+41 = "CTS_B"
+42 = "VCCIO"
+43 = "DTR_B"
+44 = "NC"
+45 = "NC"
+46 = "NC"
+47 = "GND"
+48 = "NC"
+49 = "VREGOUT"
+50 = "VREGIN"
+51 = "GND"
+52 = "NC"
+53 = "NC"
+54 = "NC"
+55 = "NC"
+56 = "VCCIO"
+57 = "NC"
+58 = "NC"
+59 = "NC"
+60 = "PWREN"
+61 = "EEDATA"
+62 = "EECLK"
+63 = "EECS"
+64 = "VCORE"
+
+[[match]]
+when = [{ id = ["FT2232HL*"] }]

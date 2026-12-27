@@ -1,0 +1,8 @@
+# Known issue B1: the ESC cable plugged in as supplied, pin 1 to pin 1.
+# The EM-40A connector is VBAT GND NC CURR M4 M3 M2 M1; J2 is GND VESC M1 M2 M3 M4 CESC NC.
+
+[board]
+extends = "board.toml"
+
+[plugs.ESC1]
+wires = { VBAT = "J2.1", GND = "J2.2", CURR = "J2.4", M4 = "J2.5", M3 = "J2.6", M2 = "J2.7", M1 = "J2.8" }

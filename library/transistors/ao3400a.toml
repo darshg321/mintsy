@@ -1,0 +1,22 @@
+name = "AO3400A"
+description = "30 V N-channel MOSFET, SOT-23"
+manufacturer = "AOS"
+parts = ["AO3400A"]
+status = "tested"
+leaves_out = "gate charge, switching times, heat, the linear region"
+model = "NMosfet"
+pads = { 1 = "G", 2 = "S", 3 = "D" }
+
+[[datasheet]]
+title = "AO3400A"
+url = "http://www.aosmd.com/pdfs/datasheet/AO3400A.pdf"
+sha256 = "9c60d0b6c1ddc7609a4b788a91181468d8ffe6c3e9ba425c3d8ffc5ba88c5033"
+
+[rules]
+vgs_th = { value = 1.05, source = "electrical characteristics, threshold" }
+rds_on = { value = 0.019, source = "electrical characteristics, on-resistance" }
+vgs_max = { value = 12.0, source = "absolute maximum ratings" }
+amps_max = { value = 5.7, source = "absolute maximum ratings, continuous drain current" }
+
+[[match]]
+when = [{ id = ["AO3400A*", "AO3400"], pins = 3 }]

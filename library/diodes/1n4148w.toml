@@ -1,0 +1,22 @@
+name = "1N4148"
+description = "300 mA switching diode"
+manufacturer = "Diodes Incorporated"
+parts = ["1N4148W-7-F", "1N4148", "LL4148"]
+status = "tested"
+leaves_out = "reverse leakage, capacitance, recovery, temperature"
+model = "Diode"
+pads = { 1 = "K", 2 = "A" }
+functions = { K = ["C", "CATHODE", "-"], A = ["ANODE", "+"] }
+
+[[datasheet]]
+title = "DS30086"
+url = "https://www.diodes.com/assets/Datasheets/ds30086.pdf"
+sha256 = "f3bdb7a3d28c04d0148c300ddb0307000291dfce3a1deef62b3906383371a3f1"
+
+[rules]
+vf = { value = 0.7, source = "forward characteristics, see ohms" }
+ohms = { value = 6.0, source = "slope of the forward voltage over current" }
+amps_max = { value = 0.3, source = "maximum ratings, average forward current" }
+
+[[match]]
+when = [{ id = ["1N4148W*", "1N4148", "LL4148*"], pins = 2 }]

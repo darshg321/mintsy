@@ -1,0 +1,317 @@
+//! State shared by the fabric and the part callbacks: everything except the part models themselves, so that a
+//! model can be called while it holds `&mut Core`.
+use crate::paths::{Join, Paths};
+use crate::solver::{Drive, Lists, NONE, Solver};
+use crate::trace::{Trace, TraceEvent};
+use crate::{Finding, Level, McuEvent, NetId, Ns, PartId, PinId, SerialByte, Severity, VideoSignal, Wave};
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap, VecDeque};
+use std::hash::{BuildHasherDefault, DefaultHasher, Hasher};
+use std::rc::Rc;
+
+pub(crate) enum Command {
+    Drive { pin: PinId, volts: f64, ohms: f64 },
+    Release { pin: PinId },
+    Load { pin: PinId, amps: f64 },
+    Inject { pin: PinId, amps: f64 },
+    Branch { edge: u32, state: Option<(f64, f64)> },
+    Serial { pin: PinId, byte: SerialByte },
+    Wave { pin: PinId, wave: Rc<Wave> },
+    Video { pin: PinId, signal: Option<VideoSignal> },
+}
+
+pub(crate) struct Net {
+    pub name: String,
+    /// Last level written to the trace.
+    pub traced: Level,
+    /// Voltages every pin on the net survives.
+    pub window: (f64, f64),
+}
+
+pub(crate) struct Pin {
+    /// `NONE` when nothing is soldered to the pad.
+    pub net: u32,
+    pub part: PartId,
+    pub last_level: Level,
+    pub vil_max: f64,
+    pub vih_min: f64,
+    /// More current than this through the pin's own driver is a fault.
+    pub amps_max: f64,
+    /// Index into the fabric's SPI links when this is a chip select, else `NONE`.
+    pub selects: u32,
+}
+
+/// The parts of a pin that are only read on slow paths.
+pub(crate) struct PinInfo {
+    pub number: String,
+    pub name: String,
+    pub video: Option<VideoSignal>,
+    /// Baud rate and polarity the receiver behind the pin is set to.
+    pub listens: Option<(u32, bool)>,
+    /// Absolute maximum ratings, when known.
+    pub survives: Option<(f64, f64)>,
+}
+
+pub(crate) struct PartInfo {
+    pub reference: String,
+    pub model: String,
+    pub external: bool,
+    pub pins: Vec<PinId>,
+    pub io_volts: f64,
+    pub rails: Vec<Rail>,
+    pub powered: bool,
+    pub electrical: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Rail {
+    pub supply: PinId,
+    pub ground: PinId,
+    pub min: f64,
+    pub max: f64,
+}
+
+pub(crate) struct Core {
+    pub now: Ns,
+    pub part_info: Vec<PartInfo>,
+    pub queue: VecDeque<Command>,
+    pub nets: Vec<Net>,
+    pub pins: Vec<Pin>,
+    pub pin_info: Vec<PinInfo>,
+    pub solver: Solver,
+    pub paths: Paths,
+    /// Collected until all parts have started, then built into `paths`.
+    pub joins: Vec<Join>,
+    /// Parts to call when a net moves: those with `settle`, and those supplied from it.
+    pub electrical_on: Lists,
+    pub supplied_by: Lists,
+    /// Crystals: the two electrode nets and the frequency.
+    pub crystals: Vec<(u32, u32, f64)>,
+    /// Capacitors: both nets and farads.
+    pub capacitors: Vec<(u32, u32, f64)>,
+    timers: BinaryHeap<Reverse<(Ns, u64, PartId, u32)>>,
+    timer_sequence: u64,
+    pub findings: Vec<Finding>,
+    /// Keyed by a hash of code and refs, so that counting a repeat allocates nothing.
+    finding_index: HashMap<u64, usize, BuildHasherDefault<DefaultHasher>>,
+    /// Nets to look at for electrical abuse once everything has settled.
+    pub suspects: Vec<u32>,
+    /// Nets whose fight between outputs is looked at again before it is reported.
+    pub fights: Vec<u32>,
+    pub mcu: Option<PartId>,
+    pub mcu_events: Vec<McuEvent>,
+    pub trace: Trace,
+}
+
+pub(crate) fn level_at(volts: f64, vil_max: f64, vih_min: f64) -> Level {
+    // NaN (floating) fails both comparisons
+    if volts <= vil_max {
+        Level::Low
+    } else if volts >= vih_min {
+        Level::High
+    } else {
+        Level::Floating
+    }
+}
+
+/// "3.30 V" or "floating".
+pub(crate) fn show_volts(volts: Option<f64>) -> String {
+    volts.map_or_else(|| "floating".into(), |v| format!("{v:.2} V"))
+}
+pub(crate) fn show_amps(amps: f64) -> String {
+    let amps = amps.abs();
+    if amps >= 1.0 { format!("{amps:.1} A") } else { format!("{:.0} mA", amps * 1e3) }
+}
+
+impl Core {
+    pub fn new() -> Self {
+        Self {
+            now: 0,
+            part_info: Vec::new(),
+            queue: VecDeque::new(),
+            nets: Vec::new(),
+            pins: Vec::new(),
+            pin_info: Vec::new(),
+            solver: Solver::default(),
+            paths: Paths::default(),
+            joins: Vec::new(),
+            electrical_on: Lists::default(),
+            supplied_by: Lists::default(),
+            crystals: Vec::new(),
+            capacitors: Vec::new(),
+            timers: BinaryHeap::new(),
+            timer_sequence: 0,
+            findings: Vec::new(),
+            finding_index: HashMap::default(),
+            suspects: Vec::new(),
+            fights: Vec::new(),
+            mcu: None,
+            mcu_events: Vec::new(),
+            trace: Trace::default(),
+        }
+    }
+
+    // ---- lookups -------------------------------------------------------------------------------------------
+    pub fn find_pin(&self, part: PartId, name: &str) -> Option<PinId> {
+        self.pins_named(part, name).next()
+    }
+    pub fn pins_named<'a>(&'a self, part: PartId, name: &'a str) -> impl Iterator<Item = PinId> + 'a {
+        self.part_info[part.0 as usize].pins.iter().copied().filter(move |p| self.pin_info[p.0 as usize].name == name)
+    }
+    pub fn net(&self, pin: PinId) -> u32 {
+        self.pins[pin.0 as usize].net
+    }
+    /// The signal a pin is part of: its net and those joined to it by small resistors. `NONE` if unconnected.
+    pub fn signal(&self, pin: PinId) -> u32 {
+        self.paths.signal_of(self.net(pin))
+    }
+    pub fn info(&self, pin: PinId) -> &PartInfo {
+        &self.part_info[self.pins[pin.0 as usize].part.0 as usize]
+    }
+    pub fn volts(&self, pin: PinId) -> Option<f64> {
+        self.net_volts(self.net(pin))
+    }
+    pub fn net_volts(&self, net: u32) -> Option<f64> {
+        self.solver.volts.get(net as usize).copied().filter(|v| !v.is_nan())
+    }
+    pub fn level(&self, pin: PinId) -> Level {
+        let pin = &self.pins[pin.0 as usize];
+        let volts = self.solver.volts.get(pin.net as usize).copied().unwrap_or(f64::NAN);
+        level_at(volts, pin.vil_max, pin.vih_min)
+    }
+    /// New input thresholds. What the pin reads now becomes its old level, unless a change is still on its way to
+    /// the part: that one is delivered as usual.
+    pub fn set_thresholds(&mut self, pin: PinId, vil_max: f64, vih_min: f64) {
+        let before = self.level(pin);
+        let entry = &mut self.pins[pin.0 as usize];
+        (entry.vil_max, entry.vih_min) = (vil_max, vih_min);
+        if entry.last_level == before {
+            self.pins[pin.0 as usize].last_level = self.level(pin);
+        }
+    }
+    pub fn idle_byte(&self, pin: Option<PinId>) -> u8 {
+        if pin.is_some_and(|p| self.level(p) == Level::Low) { 0x00 } else { 0xFF }
+    }
+
+    pub fn net_name(&self, net: u32) -> &str {
+        self.nets.get(net as usize).map_or("unconnected", |n| &n.name)
+    }
+    pub fn reference(&self, pin: PinId) -> &str {
+        &self.info(pin).reference
+    }
+    /// How a person would point at the pin: "U2 pin 13 (SCLK)", "J1 pin 2", "ESC1.M1" for a wire of a plug-in.
+    pub fn label(&self, pin: PinId) -> String {
+        let (part, pin) = (self.info(pin), &self.pin_info[pin.0 as usize]);
+        if part.external {
+            format!("{}.{}", part.reference, pin.name)
+        } else if pin.name == pin.number || pin.name.is_empty() {
+            format!("{} pin {}", part.reference, pin.number)
+        } else {
+            format!("{} pin {} ({})", part.reference, pin.number, pin.name)
+        }
+    }
+    /// The rail that keeps a part off, in words.
+    pub fn power_problem(&self, part: PartId) -> String {
+        let rail = self.part_info[part.0 as usize].rails.iter().find(|r| !self.rail_ok(r));
+        let Some(Rail { supply, ground, min, .. }) = rail else { return "it has no power".into() };
+        let volts = self.volts(*supply);
+        let name = self.net_name(self.net(*supply));
+        if self.net(*supply) == NONE {
+            return format!("{} is not connected to a supply", self.label(*supply));
+        }
+        if self.net(*ground) == NONE || self.volts(*ground).is_none() {
+            return format!("its ground, {}, is not connected", self.label(*ground));
+        }
+        format!("its supply {name} is at {} and it needs {min:.2} V or more", show_volts(volts)).replace("at floating", "dead")
+    }
+    pub fn rail_ok(&self, rail: &Rail) -> bool {
+        let (Some(supply), Some(ground)) = (self.volts(rail.supply), self.volts(rail.ground)) else { return false };
+        (rail.min..=rail.max).contains(&(supply - ground))
+    }
+
+    // ---- actions -------------------------------------------------------------------------------------------
+    pub fn drive(&mut self, pin: PinId, volts: f64, ohms: f64) -> bool {
+        let index = pin.0 as usize;
+        let drive = Drive { volts, siemens: 1.0 / ohms.max(1e-3), ..self.solver.drives[index] };
+        self.solver.set_drive(index, drive)
+    }
+    pub fn release(&mut self, pin: PinId) -> bool {
+        self.solver.set_drive(pin.0 as usize, Drive::default())
+    }
+    pub fn load(&mut self, pin: PinId, amps: f64) {
+        let load = self.volts(pin).map_or(0.0, |v| amps.max(0.0) / v.abs().max(0.5));
+        let drive = Drive { load, ..self.solver.drives[pin.0 as usize] };
+        self.solver.set_drive(pin.0 as usize, drive);
+    }
+    pub fn inject(&mut self, pin: PinId, amps: f64) {
+        self.solver.set_drive(pin.0 as usize, Drive { amps, ..Drive::default() });
+    }
+
+    // ---- timers --------------------------------------------------------------------------------------------
+    pub fn next_timer(&self) -> Option<Ns> {
+        self.timers.peek().map(|Reverse((at, ..))| *at)
+    }
+    pub fn pop_timer(&mut self, until: Ns) -> Option<(Ns, PartId, u32)> {
+        if self.next_timer()? > until {
+            return None;
+        }
+        self.timers.pop().map(|Reverse((at, _, part, token))| (at, part, token))
+    }
+    pub fn schedule(&mut self, at: Ns, part: PartId, token: u32) {
+        self.timer_sequence += 1;
+        self.timers.push(Reverse((at, self.timer_sequence, part, token)));
+    }
+    pub fn cancel(&mut self, part: PartId, token: u32) {
+        self.timers.retain(|Reverse((_, _, p, t))| *p != part || *t != token);
+    }
+
+    // ---- findings and trace ----------------------------------------------------------------------------------
+    pub fn report(&mut self, severity: Severity, code: &'static str, refs: &[&str], message: impl FnOnce() -> String) {
+        let mut hasher = DefaultHasher::new();
+        hasher.write(code.as_bytes());
+        for reference in refs {
+            hasher.write_u8(0xFF);
+            hasher.write(reference.as_bytes());
+        }
+        let key = hasher.finish();
+        if let Some(index) = self.finding_index.get(&key) {
+            self.findings[*index].count += 1;
+            return;
+        }
+        self.finding_index.insert(key, self.findings.len());
+        let refs = refs.iter().map(ToString::to_string).collect();
+        self.findings.push(Finding { severity, code, message: message(), refs, first_ns: self.now, count: 1 });
+    }
+    pub fn trace_net(&mut self, net: u32) {
+        let Some(entry) = self.nets.get_mut(net as usize) else { return };
+        let level = level_at(self.solver.volts[net as usize], 0.8, 2.0);
+        if std::mem::replace(&mut entry.traced, level) != level {
+            self.trace.push(TraceEvent::Level { ns: self.now, net: NetId(net), level });
+        }
+    }
+
+    pub fn capacitance_to_ground(&self, pin: PinId) -> f64 {
+        let net = self.net(pin);
+        if net == NONE || self.solver.is_ground(net) {
+            return 0.0;
+        }
+        let to_ground =
+            |(a, b, _): &&(u32, u32, f64)| (*a == net && self.solver.is_ground(*b)) || (*b == net && self.solver.is_ground(*a));
+        self.capacitors.iter().filter(to_ground).map(|(.., farads)| farads).sum()
+    }
+    pub fn crystal_hz(&self, pin: PinId) -> Option<f64> {
+        let net = self.net(pin);
+        let part = self.pins[pin.0 as usize].part;
+        self.crystals.iter().find_map(|(a, b, hz)| {
+            let far = match net {
+                NONE => return None,
+                n if n == *a => *b,
+                n if n == *b => *a,
+                _ => return None,
+            };
+            // it only oscillates if the chip's amplifier sees both electrodes
+            let returns = self.solver.net_pins.of(far).iter().any(|p| *p != pin.0 && self.pins[*p as usize].part == part);
+            (far != net && returns && *hz > 0.0).then_some(*hz)
+        })
+    }
+}

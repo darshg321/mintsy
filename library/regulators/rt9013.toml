@@ -1,0 +1,33 @@
+name = "RT9013"
+description = "500 mA LDO with enable, SOT-23-5"
+manufacturer = "Richtek"
+parts = ["RT9013-33GB", "RT9013-18GB"]
+status = "tested"
+leaves_out = "noise, transients, foldback of the current limit, heat"
+model = "Ldo"
+
+[[datasheet]]
+title = "DS9013"
+revision = "10"
+url = "https://www.richtek.com/assets/product_file/RT9013/DS9013-10.pdf"
+sha256 = "b14a1c44445d69accbaabda7f3ce442964ca52f05d6664e3d49572ff20fb4b13"
+
+[functions]
+IN = ["VIN", "VI"]
+OUT = ["VOUT", "VO", "TAB"]
+EN = ["CE"]
+GND = ["VSS"]
+NC = ["NC*", "BP", "BYP"]
+
+[rules]
+dropout = { value = 0.25, source = "features, at 500 mA" }
+vin_min = { value = 2.2, source = "recommended operating conditions" }
+vin_max = { value = 5.5, source = "recommended operating conditions" }
+amps_max = { value = 0.6, source = "electrical characteristics, current limit" }
+
+[[package]]
+footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-353*", "*SOT-25*", "*TSOT*"]
+pads = { 1 = "IN", 2 = "GND", 3 = "EN", 4 = "NC", 5 = "OUT" }
+
+[[match]]
+when = [{ id = ["RT9013-{volts}GB*"] }]

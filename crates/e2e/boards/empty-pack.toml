@@ -1,0 +1,6 @@
+# A 2S pack flown down to 3.0 V per cell, below what the 5 V regulator is specified for. Known limit D1.
+[board]
+extends = "../../../boards/mini-air/board.toml"
+
+[plugs.BAT1]
+params = { volts = 6.0, ohms = 0.03 }

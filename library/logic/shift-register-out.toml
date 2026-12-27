@@ -1,0 +1,76 @@
+name = "Shift registers with parallel outputs"
+description = "74x595 with output latch, 74x164"
+manufacturer = "Texas Instruments"
+status = "tested"
+leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random. SPI and I2C bytes sent by a peripheral do not pass through or clock it"
+model = "Logic"
+by_pad = true
+
+[[datasheet]]
+title = "SCLS041 (SN74HC595)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc595.pdf"
+sha256 = "a0eaf2e1e5ee5930c00dbd12ddd39072af529b4a62c539c470520ff3c9b4a71c"
+
+[[datasheet]]
+title = "SCLS115 (SN74HC164)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc164.pdf"
+sha256 = "09212e5d0fc061aac881c0f8579e0fce0b71526f9616b7a3b1098c6329844960"
+
+[[cell]]
+in = ["SER"]
+out = [".0"]
+rows = ["D:D"]
+
+[[cell]]
+units = "ABCDEFGH"
+in = ["SRCLR", "SRCLK", ".<"]
+out = [".#"]
+rows = ["LXX:L", "H^D:D", "HXX:="]
+
+[[cell]]
+units = "ABCDEFGH"
+in = ["RCLK", ".#"]
+out = [".q#"]
+rows = ["^D:D", "XX:="]
+
+[[cell]]
+units = "ABCDEFGH"
+in = ["OE", ".q#"]
+out = ["Q#"]
+rows = ["LD:D", "HX:Z"]
+
+[[cell]]
+in = [".H"]
+out = ["QHS"]
+rows = ["D:D"]
+
+[[match]]
+when = [{ logic = ["595"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "QB", 2 = "QC", 3 = "QD", 4 = "QE", 5 = "QF", 6 = "QG", 7 = "QH", 8 = "GND", 9 = "QHS", 10 = "SRCLR", 11 = "SRCLK", 12 = "RCLK", 13 = "OE", 14 = "SER", 15 = "QA", 16 = "VCC" }
+
+[[match]]
+when = [{ logic = ["164"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A", 2 = "B", 3 = "QA", 4 = "QB", 5 = "QC", 6 = "QD", 7 = "GND", 8 = "CLK", 9 = "CLR", 10 = "QE", 11 = "QF", 12 = "QG", 13 = "QH", 14 = "VCC" }
+
+[[match.cell]]
+in = ["A", "B"]
+out = [".0"]
+rows = ["HD:D", "LX:L"]
+
+[[match.cell]]
+units = "ABCDEFGH"
+in = ["CLR", "CLK", ".<"]
+out = [".#"]
+rows = ["LXX:L", "H^D:D", "HXX:="]
+
+[[match.cell]]
+units = "ABCDEFGH"
+in = [".#"]
+out = ["Q#"]
+rows = ["D:D"]

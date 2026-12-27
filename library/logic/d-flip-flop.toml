@@ -1,0 +1,91 @@
+name = "D flip-flops"
+description = "74x74, 1G74, 2G74, 1G79, 1G175, CD4013"
+manufacturer = "Texas Instruments"
+status = "tested"
+leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random. SPI and I2C bytes sent by a peripheral do not pass through or clock it"
+model = "Logic"
+by_pad = true
+
+[[datasheet]]
+title = "SCLS094 (SN74HC74)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc74.pdf"
+sha256 = "2969fe023cfb9a9bc56f7e23e0a0a2de0be14ba8ef301c5cb0ce7dd61d36db89"
+
+[[datasheet]]
+title = "SCES203 (SN74LVC2G74)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc2g74.pdf"
+sha256 = "19bc881b14bac1dd02c9a5c9a184d09b2482eab053fb5e7706897ab42c023bea"
+
+[[datasheet]]
+title = "SCES220 (SN74LVC1G79)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc1g79.pdf"
+sha256 = "3ce0189af4a5dbec81098200579ee509b57376b7404bc8e3e18c5fc12880060b"
+
+[[datasheet]]
+title = "SCES560 (SN74LVC1G175)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc1g175.pdf"
+sha256 = "460020f64fba5c3e69221476e8293d8ad0f279dea8e220e34ed6b1cdf5951877"
+
+[[datasheet]]
+title = "SCHS023 (CD4013B)"
+url = "https://www.ti.com/lit/ds/symlink/cd4013b.pdf"
+sha256 = "426ea8a5c9f8f4d01e34d55d389a8b9d4c6d35ff0bb6f663f3c01b3e009d44ff"
+
+[[cell]]
+units = "12"
+in = ["#PRE", "#CLR", "#CLK", "#D"]
+out = ["#Q", "#QN"]
+rows = ["LHXX : HL", "HLXX : LH", "LLXX : HH", "HH^D : Dd", "HHXX : =="]
+
+[[match]]
+when = [{ logic = ["74"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1CLR", 2 = "1D", 3 = "1CLK", 4 = "1PRE", 5 = "1Q", 6 = "1QN", 7 = "GND", 8 = "2QN", 9 = "2Q", 10 = "2PRE", 11 = "2CLK", 12 = "2D", 13 = "2CLR", 14 = "VCC" }
+
+[[match]]
+when = [{ logic = ["1G74", "2G74"], pins = 8 }]
+
+[[match.package]]
+footprint = ["", "*SOP-8*", "*SOP8*", "*SM8*", "*SSOP*", "*DCT*", "*DCU*"]
+pads = { 1 = "1CLK", 2 = "1D", 3 = "1QN", 4 = "GND", 5 = "1Q", 6 = "1CLR", 7 = "1PRE", 8 = "VCC" }
+
+[[match]]
+when = [{ logic = ["4013"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1Q", 2 = "1QN", 3 = "1CLK", 4 = "1CLR", 5 = "1D", 6 = "1PRE", 7 = "GND", 8 = "2PRE", 9 = "2D", 10 = "2CLR", 11 = "2CLK", 12 = "2QN", 13 = "2Q", 14 = "VCC" }
+
+[[match.cell]]
+units = "12"
+in = ["#PRE", "#CLR", "#CLK", "#D"]
+out = ["#Q", "#QN"]
+rows = ["HLXX : HL", "LHXX : LH", "HHXX : HH", "LL^D : Dd", "LLXX : =="]
+
+[[match]]
+when = [{ logic = ["1G79"], pins = 5 }]
+
+[[match.package]]
+footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+pads = { 1 = "1D", 2 = "1CLK", 3 = "GND", 4 = "1Q", 5 = "VCC" }
+
+[[match.cell]]
+units = "12"
+in = ["#CLK", "#D"]
+out = ["#Q"]
+rows = ["^D:D", "XX:="]
+
+[[match]]
+when = [{ logic = ["1G175"], pins = 6 }]
+
+[[match.package]]
+footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+pads = { 1 = "1CLK", 2 = "GND", 3 = "1D", 4 = "1Q", 5 = "VCC", 6 = "1CLR" }
+
+[[match.cell]]
+units = "1"
+in = ["#CLR", "#CLK", "#D"]
+out = ["#Q"]
+rows = ["LXX:L", "H^D:D", "HXX:="]

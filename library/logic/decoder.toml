@@ -1,0 +1,83 @@
+name = "Decoders"
+description = "74x138 and 74x238 (3 to 8), 74x139 (twice 2 to 4)"
+manufacturer = "Texas Instruments"
+status = "tested"
+leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random. SPI and I2C bytes sent by a peripheral do not pass through or clock it"
+model = "Logic"
+by_pad = true
+
+[[datasheet]]
+title = "SCLS107 (SN74HC138)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc138.pdf"
+sha256 = "36a66e029d2e72d08e179a34ccca60a262615fad1fd6c083515dff8eb8f7d2f7"
+
+[[datasheet]]
+title = "SCHS147 (CD74HC238)"
+url = "https://www.ti.com/lit/ds/symlink/cd74hc238.pdf"
+sha256 = "502efadebe5ddd05b044932bab7c6a2606348b71619378707c320a547c53bbf8"
+
+[[datasheet]]
+title = "SCLS108 (SN74HC139)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc139.pdf"
+sha256 = "9afdf384474e16f098556ece85436b7475d202e0e94eb798634beaf5f1b9eb66"
+
+[[cell]]
+in = ["G1", "G2A", "G2B", "C", "B", "A"]
+out = ["Y0", "Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "Y7"]
+rows = [
+  "LXX XXX : HHHHHHHH",
+  "XHX XXX : HHHHHHHH",
+  "XXH XXX : HHHHHHHH",
+  "HLL LLL : LHHHHHHH",
+  "HLL LLH : HLHHHHHH",
+  "HLL LHL : HHLHHHHH",
+  "HLL LHH : HHHLHHHH",
+  "HLL HLL : HHHHLHHH",
+  "HLL HLH : HHHHHLHH",
+  "HLL HHL : HHHHHHLH",
+  "HLL HHH : HHHHHHHL",
+]
+
+[[match]]
+when = [{ logic = ["138"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A", 2 = "B", 3 = "C", 4 = "G2A", 5 = "G2B", 6 = "G1", 7 = "Y7", 8 = "GND", 9 = "Y6", 10 = "Y5", 11 = "Y4", 12 = "Y3", 13 = "Y2", 14 = "Y1", 15 = "Y0", 16 = "VCC" }
+
+[[match]]
+when = [{ logic = ["238"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A", 2 = "B", 3 = "C", 4 = "G2A", 5 = "G2B", 6 = "G1", 7 = "Y7", 8 = "GND", 9 = "Y6", 10 = "Y5", 11 = "Y4", 12 = "Y3", 13 = "Y2", 14 = "Y1", 15 = "Y0", 16 = "VCC" }
+
+[[match.cell]]
+in = ["G1", "G2A", "G2B", "C", "B", "A"]
+out = ["Y0", "Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "Y7"]
+rows = [
+  "LXX XXX : LLLLLLLL",
+  "XHX XXX : LLLLLLLL",
+  "XXH XXX : LLLLLLLL",
+  "HLL LLL : HLLLLLLL",
+  "HLL LLH : LHLLLLLL",
+  "HLL LHL : LLHLLLLL",
+  "HLL LHH : LLLHLLLL",
+  "HLL HLL : LLLLHLLL",
+  "HLL HLH : LLLLLHLL",
+  "HLL HHL : LLLLLLHL",
+  "HLL HHH : LLLLLLLH",
+]
+
+[[match]]
+when = [{ logic = ["139"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1G", 2 = "1A", 3 = "1B", 4 = "1Y0", 5 = "1Y1", 6 = "1Y2", 7 = "1Y3", 8 = "GND", 9 = "2Y3", 10 = "2Y2", 11 = "2Y1", 12 = "2Y0", 13 = "2B", 14 = "2A", 15 = "2G", 16 = "VCC" }
+
+[[match.cell]]
+units = "12"
+in = ["#G", "#B", "#A"]
+out = ["#Y0", "#Y1", "#Y2", "#Y3"]
+rows = ["HXX : HHHH", "LLL : LHHH", "LLH : HLHH", "LHL : HHLH", "LHH : HHHL"]

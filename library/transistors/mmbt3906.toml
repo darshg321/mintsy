@@ -1,0 +1,25 @@
+name = "MMBT3906"
+description = "40 V 200 mA PNP transistor"
+manufacturer = "onsemi"
+parts = ["MMBT3906LT1G", "2N3906"]
+status = "tested"
+leaves_out = "amplification of small signals, switching times, temperature"
+model = "Pnp"
+
+[[datasheet]]
+title = "MMBT3906LT1-D"
+url = "https://www.onsemi.com/pdf/datasheet/mmbt3906lt1-d.pdf"
+sha256 = "b7236f316745d9242093b1bcf8334d973a003564240ce2f51236577a61405090"
+
+[rules]
+gain = { value = 100, source = "electrical characteristics, minimum DC current gain near the rated current" }
+vbe = { value = 0.65, source = "electrical characteristics, base-emitter voltage" }
+ohms_on = { value = 6.0, source = "electrical characteristics, saturation voltage by its current" }
+amps_max = { value = 0.2, source = "maximum ratings, continuous collector current" }
+
+[[package]]
+footprint = ["*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*", "*SOT-323*"]
+pads = { 1 = "B", 2 = "E", 3 = "C" }
+
+[[match]]
+when = [{ id = ["MMBT3906*", "2N3906*", "PMBT3906*", "KST3906*"] }]

@@ -1,0 +1,10 @@
+name = "Test points"
+description = "Landings for a probe"
+status = "assumed"
+generic = true
+rank = 71
+model = "TestPoint"
+kind = "connector"
+
+[[match]]
+when = [{ symbol = ["Connector:TestPoint*"] }, { refs = ["TP"] }]

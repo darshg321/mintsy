@@ -1,0 +1,75 @@
+name = "TPS20xxC"
+description = "USB power switches with current limit, SOT-23-5"
+manufacturer = "Texas Instruments"
+parts = ["TPS2051CDBVR", "TPS2041CDBVR", "TPS2065CDBVR", "TPS2061CDBVR", "TPS2069CDBVR", "TPS2068CDBVR"]
+status = "tested"
+leaves_out = "soft start, delay of the fault output, thermal shutdown, reverse current blocking"
+model = "LoadSwitch"
+
+[[datasheet]]
+title = "SLVSAU6"
+revision = "I"
+url = "https://www.ti.com/lit/ds/symlink/tps2051c.pdf"
+sha256 = "734f3265de6d4c489488e5c93f7d7203481c60c1892df0f835929ec97835d078"
+
+[functions]
+IN = ["VIN"]
+OUT = ["VOUT"]
+EN = ["ON"]
+FAULT = ["FLT", "OC", "FLG", "FAULT*"]
+NC = ["NC*", "CT", "QOD"]
+
+[rules]
+volts_min = { value = 4.5, source = "recommended operating conditions" }
+volts_max = { value = 5.5, source = "recommended operating conditions" }
+enable_volts = { value = 1.4, source = "between VIL and VIH" }
+discharge = { value = 470.0, source = "electrical characteristics, output pull-down" }
+
+[[package]]
+footprint = ["", "*SOT-23*", "*SOT23*"]
+pads = { 1 = "OUT", 2 = "GND", 3 = "FAULT", 4 = "EN", 5 = "IN" }
+
+[[match]]
+when = [{ id = ["TPS2051C*"] }]
+
+[match.rules]
+rds_on = { value = 0.097, source = "electrical characteristics" }
+amps_max = { value = 0.85, source = "electrical characteristics, short-circuit current" }
+
+[[match]]
+when = [{ id = ["TPS2041C*"] }]
+params = { active_low = true }
+
+[match.rules]
+rds_on = { value = 0.097, source = "electrical characteristics" }
+amps_max = { value = 0.85, source = "electrical characteristics, short-circuit current" }
+
+[[match]]
+when = [{ id = ["TPS2065C*"] }]
+
+[match.rules]
+rds_on = { value = 0.096, source = "electrical characteristics" }
+amps_max = { value = 1.55, source = "electrical characteristics, short-circuit current" }
+
+[[match]]
+when = [{ id = ["TPS2061C*"] }]
+params = { active_low = true }
+
+[match.rules]
+rds_on = { value = 0.096, source = "electrical characteristics" }
+amps_max = { value = 1.55, source = "electrical characteristics, short-circuit current" }
+
+[[match]]
+when = [{ id = ["TPS2069C*"] }]
+
+[match.rules]
+rds_on = { value = 0.076, source = "electrical characteristics" }
+amps_max = { value = 2.15, source = "electrical characteristics, short-circuit current" }
+
+[[match]]
+when = [{ id = ["TPS2068C*"] }]
+params = { active_low = true }
+
+[match.rules]
+rds_on = { value = 0.076, source = "electrical characteristics" }
+amps_max = { value = 2.15, source = "electrical characteristics, short-circuit current" }

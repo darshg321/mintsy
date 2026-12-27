@@ -1,0 +1,21 @@
+name = "SiSS05DN"
+description = "30 V P-channel MOSFET, PowerPAK 1212-8S"
+manufacturer = "Vishay"
+parts = ["SISS05DN-T1-GE3"]
+status = "tested"
+leaves_out = "gate charge, switching times, heat, the linear region"
+model = "PMosfet"
+functions = { S = ["S*"], D = ["D*"], G = ["G*"] }
+
+[[datasheet]]
+title = "77029"
+url = "https://www.vishay.com/docs/77029/siss05dn.pdf"
+sha256 = "39c56122fb670b8a958770d6fd9de7b8a6ed4fa241b87e625fdc3f5e8c347ce1"
+
+[rules]
+vgs_th = { value = 1.6, source = "electrical characteristics, threshold" }
+rds_on = { value = 0.0047, source = "electrical characteristics, on-resistance" }
+vgs_max = { value = 16.0, source = "absolute maximum ratings" }
+
+[[match]]
+when = [{ id = ["SISS05DN*"] }]

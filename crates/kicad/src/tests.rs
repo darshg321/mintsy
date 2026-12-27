@@ -1,0 +1,284 @@
+use super::*;
+use crate::harness::Plug;
+use crate::netlist::{Component, Pin};
+
+type Pads<'a> = &'a [(&'a str, &'a str, &'a str)];
+
+/// Pads are (number, symbol pin name, net); "-" is unconnected.
+fn part(reference: &str, value: &str, symbol: &str, footprint: &str, pads: Pads) -> Component {
+    let pin = |(number, function, net): &(&str, &str, &str)| Pin {
+        number: (*number).into(),
+        function: (*function).into(),
+        kind: String::new(),
+        net: (*net != "-").then(|| (*net).to_owned()),
+    };
+    Component {
+        reference: reference.into(),
+        value: value.into(),
+        symbol: symbol.into(),
+        footprint: footprint.into(),
+        fitted: true,
+        pins: pads.iter().map(pin).collect(),
+        ..Component::default()
+    }
+}
+
+fn netlist(components: Vec<Component>) -> Netlist {
+    let mut nets: Vec<String> = components.iter().flat_map(|c| &c.pins).filter_map(|pin| pin.net.clone()).collect();
+    nets.sort();
+    nets.dedup();
+    Netlist { nets, components }
+}
+
+const FLASH: Pads = &[
+    ("1", "~{CS}", "/CS"),
+    ("2", "DO/IO1", "/MISO"),
+    ("3", "IO2", "-"),
+    ("4", "GND", "GND"),
+    ("5", "DI", "/MOSI"),
+    ("6", "CLK", "/SCK"),
+    ("7", "IO3", "-"),
+    ("8", "VCC", "+3V3"),
+];
+
+fn plug(model: &str, wires: &[(&str, &[&str])]) -> Plug {
+    let wires = wires.iter().map(|(role, ends)| ((*role).into(), ends.iter().map(|end| (*end).into()).collect()));
+    Plug { model: model.into(), wires: wires.collect(), ..Plug::default() }
+}
+
+/// A supply with a divider, a flash chip, a header and an ESC cable, battery at the ESC.
+fn demo() -> (Harness, Netlist) {
+    let netlist = netlist(vec![
+        part("J1", "", "Connector_Generic:Conn_01x02", "", &[("1", "Pin_1", "GND"), ("2", "Pin_2", "+BATT")]),
+        part(
+            "J2",
+            "",
+            "Connector_Generic:Conn_01x04",
+            "",
+            &[("1", "Pin_1", "GND"), ("2", "Pin_2", "/VSENSE"), ("3", "Pin_3", "/M1"), ("4", "Pin_4", "-")],
+        ),
+        part(
+            "U1",
+            "LP5912-3.3DRVR",
+            "x:LP5912",
+            "x:WSON-6_L2.0",
+            &[("1", "OUT", "+3V3"), ("4", "EN", "+BATT"), ("5", "GND", "GND"), ("6", "IN", "+BATT"), ("7", "EP", "GND")],
+        ),
+        part("U2", "W25Q128JVSIQ", "Memory_Flash:W25Q128JVS", "Package_SO:SOIC-8_5.3x5.3mm", FLASH),
+        part("C1", "100nF 6.3V", "Device:C", "", &[("1", "", "+BATT"), ("2", "", "GND")]),
+        part("R1", "47k", "Device:R", "", &[("1", "", "/VSENSE"), ("2", "", "GND")]),
+        part("R2", "2k2", "Device:R", "", &[("1", "", "/M1"), ("2", "", "+3V3")]),
+    ]);
+    let mut battery = plug("Battery", &[("POS", &["J1.2", "ESC1.VBAT"]), ("NEG", &["J1.1", "ESC1.GND"])]);
+    battery.params.insert("volts".into(), 8.0.into());
+    let esc = plug("Esc4in1", &[("GND", &["J2.1"]), ("VBAT", &["J2.2"]), ("M1", &["J2.3"])]);
+    let plugs = [("BAT1".to_owned(), battery), ("ESC1".to_owned(), esc)].into();
+    (Harness { plugs, ..Harness::default() }, netlist)
+}
+
+fn built(faults: &[&str]) -> Result<Built> {
+    let (harness, netlist) = demo();
+    let faults: Vec<String> = faults.iter().map(|fault| (*fault).to_owned()).collect();
+    build(Library::built_in().map_err(anyhow::Error::msg)?, &harness, netlist, BTreeMap::new(), &faults)
+}
+
+fn find<'a>(spec: &'a BoardSpec, reference: &str) -> &'a PartSpec {
+    spec.parts.iter().find(|part| part.reference == reference).unwrap()
+}
+
+/// Net of the first pin with this role or pad number.
+fn net(built: &Built, reference: &str, pin: &str) -> String {
+    let part = find(&built.spec, reference);
+    let pin = part.pins.iter().find(|p| p.name == pin || p.number == pin).unwrap();
+    if let Some(net) = &pin.net {
+        assert!(built.spec.nets.contains(net), "net {net} is not listed");
+    }
+    pin.net.clone().unwrap_or_else(|| "-".to_owned())
+}
+
+fn codes(built: &Built) -> Vec<&'static str> {
+    built.checks.iter().map(|finding| finding.code).collect()
+}
+
+fn identified(component: &Component) -> Identified {
+    identify::identify(Library::built_in().unwrap(), component)
+}
+
+#[test]
+fn identifies_chips_and_names_their_pins() {
+    let built = built(&[]).unwrap();
+    let flash = find(&built.spec, "U2");
+    assert_eq!(flash.model, "W25Q128");
+    let names: Vec<_> = flash.pins.iter().map(|pin| pin.name.as_str()).collect();
+    assert_eq!(names, ["CS", "DO", "WP", "GND", "DI", "CLK", "HOLD", "VCC"]);
+    let regulator = find(&built.spec, "U1");
+    assert_eq!((regulator.model.as_str(), regulator.param_f64("volts", 0.0)), ("Ldo", 3.3));
+    assert_eq!(regulator.param_f64("vin_max", 0.0), 6.5);
+    assert_eq!(find(&built.spec, "R1").param_f64("ohms", 0.0), 47_000.0);
+    assert_eq!(find(&built.spec, "C1").param_f64("volts_max", 0.0), 6.3);
+}
+
+#[test]
+fn datasheet_beats_a_wrong_symbol() {
+    let mut pads = FLASH.to_vec();
+    pads[1].1 = "DI";
+    pads[4].1 = "DO";
+    let result = identified(&part("U2", "W25Q128JVSIQ", "x:W25Q128", "x:SOIC-8", &pads));
+    let pins = result.part.unwrap().pins;
+    assert_eq!((pins[1].name.as_str(), pins[4].name.as_str()), ("DO", "DI"));
+    assert_eq!(result.findings.iter().map(|f| f.code).collect::<Vec<_>>(), ["symbol-pinout"; 2]);
+}
+
+#[test]
+fn says_what_it_does_not_simulate() {
+    let two: Pads = &[("1", "", "A"), ("2", "", "B")];
+    let cases = [
+        (part("U1", "USB7252C", "x:USB7252C", "", two), Status::Unmodelled, "no model for USB7252C"),
+        (part("U2", "ESP32-S3-WROOM-1", "x:y", "", two), Status::Unmodelled, "microcontroller"),
+        (part("U3", "W25Q128", "x:y", "", two), Status::Unmodelled, "no pad could be matched to VCC"),
+        (part("R1", "0402WGF1002TCE", "Device:R", "", two), Status::Unmodelled, "not understood"),
+        (part("R2", "DNP", "Device:R", "", two), Status::NotFitted, "do not populate"),
+        (part("H1", "MountingHole", "Mechanical:MountingHole", "", &[]), Status::Mechanical, "no pads"),
+        (part("L1", "10uH", "Device:L", "", two), Status::Assumed, "inductance is not simulated"),
+        (part("Q1", "2N7002", "Transistor_FET:2N7002", "", two), Status::Unmodelled, "no model"),
+    ];
+    for (component, status, why) in cases {
+        let coverage = identified(&component).coverage;
+        assert_eq!(coverage.status, status, "{coverage:?}");
+        assert!(coverage.why.contains(why), "{coverage:?}");
+    }
+}
+
+#[test]
+fn reads_crystals_and_mosfets() {
+    let can: Pads = &[("1", "OSC1", "A"), ("2", "GND", "GND"), ("3", "OSC2", "B"), ("4", "GND", "GND")];
+    let from_part_number = identified(&part("X1", "X322527MSB4SI", "x:X322527MSB4SI", "", can)).part.unwrap();
+    assert_eq!((from_part_number.model.as_str(), from_part_number.param_f64("hz", 0.0)), ("Crystal", 27e6));
+    let from_value = identified(&part("Y1", "12.000MHz", "Device:Crystal_GND24", "Crystal:Crystal_SMD_3225-4Pin", can));
+    assert_eq!(from_value.part.unwrap().param_f64("hz", 0.0), 12e6);
+    let unknown = identified(&part("Y2", "Crystal", "Device:Crystal_GND24", "Crystal:Crystal_SMD_3225-4Pin", can));
+    assert_eq!(unknown.coverage.status, Status::Assumed);
+    let bare: Pads = &[("1", "", "A"), ("2", "GND", "GND"), ("3", "", "B"), ("4", "GND", "GND")];
+    let unnamed = identified(&part("Y3", "12MHz 50ppm 16-20pF", "Own:XTAL", "footprints:Crystal_4-SMD_2.5x2mm", bare));
+    assert_eq!(unnamed.part.unwrap().param_f64("hz", 0.0), 12e6);
+    // a powered oscillator is not a crystal
+    let powered: Pads = &[("1", "EN", "A"), ("2", "GND", "GND"), ("3", "OUT", "B"), ("4", "VDD", "+3V3")];
+    let oscillator = identified(&part("Y4", "8MHz", "Own:OSC", "Own:Crystal_3225", powered));
+    assert_eq!(oscillator.coverage.status, Status::Unmodelled, "{:?}", oscillator.coverage);
+    let fet: Pads = &[("1", "G", "A"), ("2", "S", "B"), ("3", "D", "C")];
+    let mut component = part("Q1", "2N7002", "Transistor_FET:2N7002", "", fet);
+    component.description = "0.115A Id, 60V Vds, N-Channel MOSFET, SOT-23".into();
+    assert_eq!(identified(&component).coverage.model, "NMosfet");
+}
+
+#[test]
+fn off_board_wires_join_nets() {
+    let built = built(&[]).unwrap();
+    // the battery feeds both the J1 pads and the ESC cable, so both board nets are one
+    assert_eq!(net(&built, "BAT1", "POS"), net(&built, "J1", "2"));
+    assert_eq!(net(&built, "ESC1", "VBAT"), net(&built, "J1", "2"));
+    assert_eq!(net(&built, "R1", "1"), net(&built, "J1", "2"));
+    assert_eq!(net(&built, "ESC1", "M1"), "/M1");
+    assert_eq!(net(&built, "ESC1", "M2"), "-");
+    assert_eq!(net(&built, "BAT1", "NEG"), "GND");
+}
+
+#[test]
+fn faults_change_the_wiring() {
+    let swapped = built(&["swap U2.2 U2.5"]).unwrap();
+    assert_eq!((net(&swapped, "U2", "DO"), net(&swapped, "U2", "DI")), ("/MOSI".into(), "/MISO".into()));
+    assert_eq!(swapped.spec.faults, ["swap U2.2 U2.5"]);
+
+    assert_eq!(net(&built(&["cut U2.8"]).unwrap(), "U2", "VCC"), "-");
+
+    // GND has more pins, so it keeps its name; later faults may still use the old one
+    let shorted = built(&["short /SCK GND", "short SCK /CS"]).unwrap();
+    assert_eq!((net(&shorted, "U2", "CLK"), net(&shorted, "U2", "CS")), ("GND".into(), "GND".into()));
+    assert!(!shorted.spec.nets.iter().any(|net| net == "/SCK"));
+    assert_eq!(shorted.merged_nets["/SCK"], "GND");
+
+    assert_eq!(find(&built(&["value R1 10k"]).unwrap().spec, "R1").param_f64("ohms", 0.0), 10_000.0);
+    assert!(!built(&["remove R1"]).unwrap().spec.parts.iter().any(|part| part.reference == "R1"));
+
+    // J2.4 had no net: the soldered wire gives it one
+    let moved = built(&["move ESC1.M1 J2.4"]).unwrap();
+    assert_eq!(net(&moved, "ESC1", "M1"), "J2.4");
+    assert_eq!(net(&moved, "J2", "4"), "J2.4");
+}
+
+#[test]
+fn a_cut_connector_pad_also_loses_the_cable() {
+    let built = built(&["cut J2.3"]).unwrap();
+    assert_eq!(net(&built, "ESC1", "M1"), "J2.3");
+    assert_eq!(net(&built, "R2", "1"), "/M1");
+}
+
+#[test]
+fn a_cut_cable_wire_leaves_the_module_on_its_battery() {
+    let built = built(&["cut ESC1.VBAT"]).unwrap();
+    assert_eq!(net(&built, "ESC1", "VBAT"), "+BATT");
+    assert_eq!(net(&built, "J2", "2"), "/VSENSE");
+}
+
+#[test]
+fn unplugging_a_module_is_fine() {
+    let built = built(&["remove ESC1"]).unwrap();
+    assert_eq!(net(&built, "BAT1", "POS"), "+BATT");
+    assert_eq!(net(&built, "J2", "2"), "/VSENSE");
+}
+
+#[test]
+fn faults_on_unknown_things_are_explained() {
+    for (fault, hint) in [
+        ("cut U7.1", "there is no part U7"),
+        ("cut U2.12", "it has pads 1, 2, 3, 4, 5, 6, 7, 8"),
+        ("short /MISSO GND", "no net or pad called '/MISSO'"),
+        ("short CK GND", "Similar: /SCK"),
+        ("value R1 ten", "not understood"),
+        ("remove U7", "no part U7"),
+        ("move U2.1 J2.4", "not a plug-in module"),
+        ("move ESC1.M9 J2.4", "it has VBAT, GND, M1"),
+        ("move ESC1.M1 J2.9", "no pad 9"),
+    ] {
+        let error = format!("{:#}", built(&[fault]).unwrap_err());
+        assert!(error.contains(hint) && error.contains(fault), "{fault}: {error}");
+    }
+}
+
+#[test]
+fn checks_find_static_mistakes() {
+    let good = built(&[]).unwrap();
+    // C1 is rated 6.3 V on an 8 V battery; the flash signals go nowhere in this little board
+    assert!(good.checks.iter().any(|f| f.code == "capacitor-voltage" && f.message.contains("8.0 V")), "{:?}", good.checks);
+    assert!(!codes(&good).contains(&"supply-unconnected"), "{:?}", good.checks);
+    assert!(codes(&good).contains(&"single-pin-net"));
+    assert!(codes(&good).contains(&"no-mcu"));
+
+    let cut = built(&["cut U2.8"]).unwrap();
+    assert!(cut.checks.iter().any(|f| f.code == "supply-unconnected" && f.refs == ["U2"]));
+
+    let fight = built(&["short +3V3 J2.4", "move ESC1.CURR J2.4"]).unwrap();
+    assert!(fight.checks.iter().any(|f| f.code == "outputs-joined" && f.message.contains("ESC1.CURR and U1.OUT")));
+}
+
+#[test]
+fn a_straight_cable_shorts_the_battery() {
+    let short = built(&["move ESC1.VBAT J2.1", "move ESC1.GND J2.2"]).unwrap();
+    let on_battery = |f: &&Finding| f.code == "supply-short" && f.refs[0] == "BAT1";
+    assert!(short.checks.iter().find(on_battery).is_some_and(|f| f.message.contains("dead short")), "{:?}", short.checks);
+}
+
+#[test]
+fn harness_overrides_win_over_the_library() {
+    let (mut harness, netlist) = demo();
+    let ten = |value: f64| Override { params: [("ohms".to_owned(), value.into())].into_iter().collect(), ..Override::default() };
+    harness.overrides.insert("R1".into(), ten(10.0));
+    harness.overrides.insert("R2".into(), ten(20.0));
+    let library = Library::built_in().unwrap();
+    let faults = ["value R2 1k".to_owned()];
+    let result = build(library, &harness, netlist.clone(), BTreeMap::new(), &faults).unwrap();
+    assert_eq!(find(&result.spec, "R1").param_f64("ohms", 0.0), 10.0);
+    assert_eq!(find(&result.spec, "R2").param_f64("ohms", 0.0), 1000.0, "a value fault beats the harness");
+    harness.overrides.insert("R9".into(), ten(1.0));
+    assert!(build(library, &harness, netlist, BTreeMap::new(), &[]).is_err());
+}

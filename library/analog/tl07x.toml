@@ -1,0 +1,35 @@
+name = "TL072, TL074"
+description = "JFET-input op-amps, dual and quad"
+manufacturer = "Texas Instruments"
+parts = ["TL072CDR", "TL074CN"]
+status = "tested"
+leaves_out = "offset, bias current, bandwidth, slew rate, noise. Only DC levels: signals through capacitors and oscillators do not work"
+model = "OpAmp"
+by_pad = true
+
+[[datasheet]]
+title = "SLOS080"
+revision = "W"
+url = "https://www.ti.com/lit/ds/symlink/tl072.pdf"
+sha256 = "e884f5ddb351d5652c811182d05e696dc57f101c3c7a40b63f23d072e3b9136a"
+
+[rules]
+volts_min = { value = 4.5, source = "recommended operating conditions" }
+volts_max = { value = 40.0, source = "recommended operating conditions" }
+drop_high = { value = 1.5, source = "electrical characteristics, output swing from the positive rail" }
+drop_low = { value = 1.5, source = "electrical characteristics, output swing from the negative rail" }
+headroom = { value = 0.0, source = "electrical characteristics, common-mode range below the positive rail" }
+
+[[match]]
+when = [{ id = ["TL072*"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1OUT", 2 = "1IN-", 3 = "1IN+", 4 = "V-", 5 = "2IN+", 6 = "2IN-", 7 = "2OUT", 8 = "V+" }
+
+[[match]]
+when = [{ id = ["TL074*"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1OUT", 2 = "1IN-", 3 = "1IN+", 4 = "V+", 5 = "2IN+", 6 = "2IN-", 7 = "2OUT", 8 = "3OUT", 9 = "3IN-", 10 = "3IN+", 11 = "V-", 12 = "4IN+", 13 = "4IN-", 14 = "4OUT" }

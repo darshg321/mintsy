@@ -1,0 +1,83 @@
+//! ARMv7E-M (Cortex-M4F) core. Knows nothing about any particular chip.
+//!
+//! The signatures here are the contract with `stm32f4`; see `DESIGN.md`.
+//!
+//! How it is fast: flash is decoded once into 8-byte [`op::Op`]s next to the memory it came from, the hot loop
+//! in `exec` dispatches on those, plain memory is found with one table lookup, and time, interrupts and
+//! breakpoints are only looked at when a cycle limit is hit. Anything that could change them lowers the limit.
+
+#![allow(clippy::inline_always)] // the hot loop depends on it
+#![allow(clippy::doc_markdown)] // names from the architecture manual
+#![allow(clippy::verbose_bit_mask)] // instruction fields read better as masks
+#![deny(clippy::precedence_bits)] // `x >> 9 & 1 << 2` is not what it looks like
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
+mod alu;
+mod cpu;
+mod decode;
+mod decode32;
+mod decode_fp;
+mod dsp;
+mod exception;
+mod exec;
+mod fp;
+#[cfg(test)]
+mod golden;
+mod memory;
+mod op;
+mod scs;
+mod slow;
+mod softfloat;
+mod systick;
+#[cfg(test)]
+mod tests;
+mod timing;
+
+pub use cpu::{Cpu, Stop};
+pub use memory::Memory;
+
+/// CPU cycles since power-on. The chip converts to nanoseconds using its current clock.
+pub type Cycles = u64;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Width {
+    Byte,
+    Half,
+    Word,
+}
+
+impl Width {
+    pub const fn bytes(self) -> u32 {
+        match self {
+            Self::Byte => 1,
+            Self::Half => 2,
+            Self::Word => 4,
+        }
+    }
+}
+
+/// Nothing answers at this address: the core raises a bus fault.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BusError;
+
+/// Everything outside the core that is not plain memory: peripherals, bit-band regions, and writes to
+/// read-only regions (flash programming).
+pub trait Bus {
+    /// `now` is the cycle count at the access, so timers and DMA can be brought up to date first.
+    fn read(&mut self, mem: &mut Memory, address: u32, width: Width, now: Cycles) -> Result<u32, BusError>;
+    fn write(&mut self, mem: &mut Memory, address: u32, width: Width, value: u32, now: Cycles) -> Result<(), BusError>;
+    /// Cycle at which the bus next needs `tick`. The core re-reads it after every bus access.
+    fn deadline(&self) -> Cycles;
+    /// Bring peripherals up to `now`. DMA goes through `mem`.
+    fn tick(&mut self, mem: &mut Memory, now: Cycles);
+    /// Interrupt lines, bit n of word n/32 = IRQn, level sensitive. Sampled after `tick` and every bus access.
+    fn irq_lines(&self) -> [u32; 3];
+}
+
+/// A block of plain memory. Writes from the CPU to a read-only region go to the `Bus` instead.
+#[derive(Debug, Clone)]
+pub struct Region {
+    pub base: u32,
+    pub data: Vec<u8>,
+    pub writable: bool,
+}

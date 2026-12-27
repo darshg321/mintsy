@@ -1,0 +1,19 @@
+name = "Small LDOs"
+description = "Small LDOs without an entry of their own"
+status = "assumed"
+generic = true
+rank = 60
+leaves_out = "noise, transients, foldback of the current limit, heat"
+model = "Ldo"
+assumed = "typical small LDO figures, not taken from this part's datasheet"
+params = { dropout = 0.25, vin_min = 2.0, vin_max = 6.0, amps_max = 0.6 }
+
+[functions]
+IN = ["VIN", "VI"]
+OUT = ["VOUT", "VO"]
+EN = ["CE"]
+GND = ["VSS"]
+NC = ["NC*"]
+
+[[match]]
+when = [{ id = ["AP2112K-{volts}*", "ME6211C{volts}*", "RT9013-{volts}*", "XC6206P{volts}2*", "TLV757{volts}*"] }]

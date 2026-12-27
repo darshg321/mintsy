@@ -1,0 +1,35 @@
+# SW is held at its average voltage; the inductor passes it on and the loop closes through FB.
+name = "TPS62125"
+description = "300 mA buck converter, 17 V"
+manufacturer = "Texas Instruments"
+parts = ["TPS62125DSGR"]
+status = "tested"
+leaves_out = "ripple, switching noise, soft start, losses beyond a fixed efficiency"
+model = "BuckSw"
+
+[[datasheet]]
+title = "SLVSAQ5"
+revision = "E"
+url = "https://www.ti.com/lit/ds/symlink/tps62125.pdf"
+sha256 = "f8b75a3819731fbda1ab8bcee9b055fc62fe0b4d47608914933bc7779de64857"
+
+[functions]
+SW = ["PH", "LX", "SWITCH"]
+FB = ["VFB", "VSENSE", "FEEDBACK"]
+EN = ["ENA", "ON", "CE", "SHDN"]
+VIN = ["IN", "PVIN", "AVIN"]
+GND = ["PGND", "AGND", "GNDPAD"]
+NC = ["BST", "BOOT", "VBST", "SS*", "COMP", "PG", "MODE*", "VOS", "NC*"]
+
+[rules]
+vref = { value = 0.808, source = "electrical characteristics, VREF_FB" }
+vin_min = { value = 3.0, source = "electrical characteristics" }
+vin_max = { value = 17.0, source = "electrical characteristics" }
+amps_max = { value = 0.75, source = "electrical characteristics, ILIMF" }
+
+[[package]]
+footprint = ["*WSON-8*", "*DSG*"]
+pads = { 1 = "GND", 2 = "VIN", 3 = "EN", 4 = "GND", 5 = "FB", 6 = "NC", 7 = "SW", 8 = "NC", 9 = "GND" }
+
+[[match]]
+when = [{ id = ["TPS62125*"] }]

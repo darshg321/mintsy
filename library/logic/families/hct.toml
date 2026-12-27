@@ -1,0 +1,17 @@
+name = "74HCT family"
+description = "Levels and drive of the HCT family"
+family = "HCT"
+manufacturer = "Texas Instruments"
+status = "tested"
+leaves_out = "delays, setup and hold times, maximum clock, supply current"
+
+[[datasheet]]
+title = "SCLS225 (SN74HCT14)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hct14.pdf"
+sha256 = "b7a949ae2b3b7dceaf0452f804eae69357cbcee863c0af63b04964bbbf494710"
+
+[rules]
+supply = { value = [4.5, 5.5], source = "Recommended Operating Conditions" }
+levels = { value = [{ from = 0, volts = [0.8, 2.0] }], source = "Recommended Operating Conditions: highest low and lowest high input from a supply of `from` volts, in volts or as a share of the supply" }
+ohms = { value = 43, source = "VOL and VOH at the rated current, as a resistance" }
+schmitt_volts = { value = [0.85, 1.55], source = "typical thresholds of Schmitt trigger inputs" }

@@ -1,0 +1,33 @@
+name = "TLV757P"
+description = "1 A LDO with enable, SOT-23-5"
+manufacturer = "Texas Instruments"
+parts = ["TLV75733PDBVR", "TLV75718PDBVR"]
+status = "tested"
+leaves_out = "noise, transients, foldback of the current limit, heat"
+model = "Ldo"
+
+[[datasheet]]
+title = "SBVS322"
+revision = "C"
+url = "https://www.ti.com/lit/ds/symlink/tlv757p.pdf"
+sha256 = "646a7b439b586ef8f87e85ea341d99de1480fde7cd9d4c13480902e45db32462"
+
+[functions]
+IN = ["VIN", "VI"]
+OUT = ["VOUT", "VO", "TAB"]
+EN = ["CE"]
+GND = ["VSS"]
+NC = ["NC*", "BP", "BYP"]
+
+[rules]
+dropout = { value = 0.3, source = "electrical characteristics, at 1 A and 3.3 V" }
+vin_min = { value = 1.45, source = "features" }
+vin_max = { value = 5.5, source = "recommended operating conditions" }
+amps_max = { value = 1.55, source = "electrical characteristics, output current limit" }
+
+[[package]]
+footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-353*", "*SOT-25*", "*TSOT*"]
+pads = { 1 = "IN", 2 = "GND", 3 = "EN", 4 = "NC", 5 = "OUT" }
+
+[[match]]
+when = [{ id = ["TLV757{volts}PDBV*"] }]

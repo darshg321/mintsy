@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>boardsim</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header id="bar">
+  <h1 id="name">boardsim</h1>
+  <a id="verdict" href="#findings"></a>
+  <output id="clock" title="Simulated time">0.00 s</output>
+  <output id="ratio" title="Simulated time per real time"></output>
+  <span class="buttons">
+    <button id="run">Pause</button>
+    <button id="speed" title="Keep to real time, or run as fast as possible"></button>
+    <button id="power" title="Take battery and USB away for a moment. Flash keeps its contents.">Power cycle</button>
+    <button id="restart" title="Build the board again from the start. Flash is reprogrammed.">Restart</button>
+  </span>
+</header>
+<p id="notice" role="alert" hidden></p>
+
+<main>
+  <div id="bench">
+    <section id="board" aria-label="Board">
+      <div class="tools">
+        <input id="find" list="everything" placeholder="Find a part, pin or net" aria-label="Find a part, pin or net" autocomplete="off" spellcheck="false">
+        <button id="side" aria-pressed="false" title="Look at the other side">Back</button>
+        <button id="fit" title="Show the whole board">Fit</button>
+      </div>
+      <svg id="pcb" role="img" aria-label="Circuit board"></svg>
+      <p class="legend" aria-label="Pad colours">
+        <span class="v-float">floating</span><span class="v-low">low</span><span class="v-mid">between</span><span class="v-high">high</span><span class="v-rail">above 3.6 V</span><span class="v-dead">no power</span>
+      </p>
+    </section>
+    <section id="selection" aria-live="polite"></section>
+  </div>
+
+  <div id="panels">
+    <section id="goggles">
+      <h2>Goggles</h2>
+      <canvas id="screen" width="720" height="576" aria-label="Picture leaving the video transmitter"></canvas>
+      <p id="path"></p>
+    </section>
+    <section id="findings">
+      <h2>Findings</h2>
+      <ul id="finding-list"></ul>
+    </section>
+    <section id="controls">
+      <h2>Controls</h2>
+      <div id="control-list"></div>
+    </section>
+    <section id="motors" hidden>
+      <h2>Motors</h2>
+      <table id="motor-table"></table>
+    </section>
+    <section id="faults">
+      <h2>Faults</h2>
+      <ul id="fault-list"></ul>
+      <form id="fault-form">
+        <select id="fault-kind" aria-label="Kind of fault">
+          <option value="cut">Cut</option>
+          <option value="swap">Swap</option>
+          <option value="short">Short</option>
+          <option value="value">Change value</option>
+          <option value="remove">Remove part</option>
+          <option value="move">Move wire</option>
+        </select>
+        <input id="fault-a" list="everything" autocomplete="off" spellcheck="false" required>
+        <input id="fault-b" list="everything" autocomplete="off" spellcheck="false">
+        <button>Add and restart</button>
+      </form>
+      <p id="fault-error" class="error" role="alert" hidden></p>
+    </section>
+  </div>
+
+  <section id="logic">
+    <h2>Logic</h2>
+    <div class="tools">
+      <select id="logic-chip" aria-label="Add the nets of a part"></select>
+      <input id="logic-net" list="net-names" placeholder="Add a net" aria-label="Add a net" autocomplete="off" spellcheck="false">
+      <select id="logic-length" aria-label="Recording length">
+        <option value="0.1">100 µs</option>
+        <option value="1">1 ms</option>
+        <option value="5" selected>5 ms</option>
+        <option value="20">20 ms</option>
+        <option value="100">100 ms</option>
+      </select>
+      <button id="logic-record" class="primary">Record</button>
+      <button id="logic-fit" hidden>Fit</button>
+      <output id="logic-time"></output>
+    </div>
+    <p id="logic-error" class="error" role="alert" hidden></p>
+    <div id="logic-view">
+      <div id="logic-names"></div>
+      <canvas id="logic-canvas" tabindex="0" aria-label="Recorded signals"></canvas>
+    </div>
+  </section>
+</main>
+<datalist id="everything"></datalist>
+<datalist id="net-names"></datalist>
+</body>
+</html>

@@ -1,0 +1,25 @@
+name = "Bipolar transistors"
+description = "NPN and PNP transistors without an entry of their own, by symbol"
+status = "assumed"
+generic = true
+rank = 60
+leaves_out = "amplification of small signals, switching times, temperature"
+params = { gain = 100, vbe = 0.65, amps_max = 0.2 }
+
+[[match]]
+when = [
+  { symbol = ["*:Q_NPN", "*:Q_NPN_BCE", "*:Q_NPN_BEC", "*:Q_NPN_CBE", "*:Q_NPN_CEB", "*:Q_NPN_EBC", "*:Q_NPN_ECB"] },
+  { symbol = ["Transistor_BJT:*"], description = ["*NPN*"], pins = 3 },
+]
+model = "Npn"
+assumed = "figures of a 2N3904, not from this part's datasheet"
+params = { ohms_on = 5.0 }
+
+[[match]]
+when = [
+  { symbol = ["*:Q_PNP", "*:Q_PNP_BCE", "*:Q_PNP_BEC", "*:Q_PNP_CBE", "*:Q_PNP_CEB", "*:Q_PNP_EBC", "*:Q_PNP_ECB"] },
+  { symbol = ["Transistor_BJT:*"], description = ["*PNP*"], pins = 3 },
+]
+model = "Pnp"
+assumed = "figures of a 2N3906, not from this part's datasheet"
+params = { ohms_on = 6.0 }

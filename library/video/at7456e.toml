@@ -1,0 +1,36 @@
+name = "AT7456E"
+description = "Monochrome on-screen display with 512 characters, MAX7456 compatible"
+manufacturer = "ZHONGKEWEI"
+parts = ["AT7456E"]
+lcsc = ["C82351"]
+status = "verified"
+leaves_out = "analog video levels, sharpness and brightness settings, the video amplifier"
+model = "AT7456E"
+functions = { NC = ["N.C.", "NC*"] }
+
+[[datasheet]]
+title = "AT7456E"
+revision = "V1.1"
+url = "https://datasheet.lcsc.com/datasheet/pdf/05e3e037fbf1dab52895a7a9e3a9c97c.pdf?productCode=C82351"
+sha256 = "bc0500dff1b12afbb80dda24d048333eabeb80d354a412cc44eb6f606230fc51"
+
+[rules]
+supply = { value = [3.15, 5.25], source = "electrical characteristics" }
+supply_max = { value = 6.0, source = "absolute maximum ratings" }
+signal_headroom = { value = 0.3, source = "absolute maximum ratings: signals up to DVDD + 0.3 V" }
+input_volts = { value = [0.8, 2.0], source = "electrical characteristics, VIL and VIH" }
+spi_max_hz = { value = 10000000, source = "timing characteristics, tCP 100 ns" }
+start_up_us = { value = 50000, source = "pin description of RESET: registers are reset after 50 ms" }
+soft_reset_us = { value = 100, source = "power-on reset section: 100 us typical" }
+clear_us = { value = 40, source = "register DMM, clear display memory" }
+nvm_write_us = { value = 4200, source = "timing characteristics, tNVW" }
+nvm_read_us = { value = 30, source = "register CMM, read from the character memory" }
+sync_us = { value = 2048, source = "pin description of LOS: 32 lines of 64 us" }
+clock_hz = { value = 27000000, source = "pin description of CLKIN" }
+
+[[package]]
+footprint = ["*TSSOP-28*"]
+pads = { 1 = "NC", 2 = "NC", 3 = "DVDD", 4 = "DGND", 5 = "CLKIN", 6 = "XFB", 7 = "CLKOUT", 8 = "CS", 9 = "SDIN", 10 = "SCLK", 11 = "SDOUT", 12 = "LOS", 13 = "SYNC_IN", 14 = "NC", 15 = "NC", 16 = "NC", 17 = "VSYNC", 18 = "HSYNC", 19 = "RESET", 20 = "AGND", 21 = "AVDD", 22 = "VIN", 23 = "PGND", 24 = "PVDD", 25 = "SAG", 26 = "VOUT", 27 = "NC", 28 = "NC", 29 = "EP" }
+
+[[match]]
+when = [{ id = ["AT7456E*"] }]

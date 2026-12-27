@@ -1,0 +1,5 @@
+name = "USB port"
+description = "Computer with a USB cable"
+status = "assumed"
+leaves_out = "USB traffic of chips other than the microcontroller, USB Power Delivery"
+model = "UsbHost"

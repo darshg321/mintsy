@@ -1,0 +1,19 @@
+name = "Thermistors"
+description = "NTC thermistors with a temperature to set"
+status = "assumed"
+generic = true
+rank = 50
+leaves_out = "self-heating, tolerance, PTC types"
+model = "Thermistor"
+kind = "passive"
+value = "ohms"
+value_optional = "resistance unknown, 10k at 25 C taken"
+assumed = "NTC with B = 3950 K, not from this part's datasheet; set its temperature_c"
+params = { beta = 3950.0 }
+pads = { 1 = "1", 2 = "2" }
+
+[[match]]
+when = [
+  { symbol = ["*:Thermistor", "*:Thermistor_NTC", "*:Thermistor_NTC_US", "*:Thermistor_US"], pins = 2 },
+  { refs = ["NTC", "TH"], pins = 2 },
+]

@@ -1,0 +1,25 @@
+name = "MMBT3904"
+description = "40 V 200 mA NPN transistor"
+manufacturer = "onsemi"
+parts = ["MMBT3904LT1G", "2N3904"]
+status = "tested"
+leaves_out = "amplification of small signals, switching times, temperature"
+model = "Npn"
+
+[[datasheet]]
+title = "MMBT3904LT1-D"
+url = "https://www.onsemi.com/pdf/datasheet/mmbt3904lt1-d.pdf"
+sha256 = "fc7c10a9137c0867a2949e59a4673e53344126a74e2228970ac3a959ea846777"
+
+[rules]
+gain = { value = 100, source = "electrical characteristics, minimum DC current gain near the rated current" }
+vbe = { value = 0.65, source = "electrical characteristics, base-emitter voltage" }
+ohms_on = { value = 5.0, source = "electrical characteristics, saturation voltage by its current" }
+amps_max = { value = 0.2, source = "maximum ratings, continuous collector current" }
+
+[[package]]
+footprint = ["*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*", "*SOT-323*"]
+pads = { 1 = "B", 2 = "E", 3 = "C" }
+
+[[match]]
+when = [{ id = ["MMBT3904*", "2N3904*", "PMBT3904*", "KST3904*"] }]

@@ -1,0 +1,62 @@
+name = "Inverters with Schmitt trigger inputs"
+description = "74x14, 1G14, 2G14, 3G14, CD40106"
+manufacturer = "Texas Instruments"
+status = "tested"
+leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random. SPI and I2C bytes sent by a peripheral do not pass through or clock it"
+model = "Logic"
+by_pad = true
+params = { schmitt = true }
+
+[[datasheet]]
+title = "SCLS085 (SN74HC14)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc14.pdf"
+sha256 = "0b71140cd1b7b794aaaf637f21dea12c6953ee2bab856999d98c60d977952ebf"
+
+[[datasheet]]
+title = "SCES218 (SN74LVC1G14)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc1g14.pdf"
+sha256 = "01c2e6b74ae75ef1de405b912a37988927ed14129d4d3183e5aa582e30ab20da"
+
+[[datasheet]]
+title = "SCES200 (SN74LVC2G14)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc2g14.pdf"
+sha256 = "63f15450c074f90f455be26a2ad59bd6fc7bce43ae65d7c802ff2889c59220b4"
+
+[[datasheet]]
+title = "SCHS097 (CD40106B)"
+url = "https://www.ti.com/lit/ds/symlink/cd40106b.pdf"
+sha256 = "353407f22e66d14bd0d5c2aefc798601b4a917e802bab7c31340ee550bf167c1"
+
+[[cell]]
+units = "123456"
+in = ["#A"]
+out = ["#Y"]
+rows = ["D:d"]
+
+[[match]]
+when = [{ logic = ["14", "40106"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1A", 2 = "1Y", 3 = "2A", 4 = "2Y", 5 = "3A", 6 = "3Y", 7 = "GND", 8 = "4Y", 9 = "4A", 10 = "5Y", 11 = "5A", 12 = "6Y", 13 = "6A", 14 = "VCC" }
+
+[[match]]
+when = [{ logic = ["1G14"], pins = 5 }]
+
+[[match.package]]
+footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+pads = { 1 = "NC", 2 = "1A", 3 = "GND", 4 = "1Y", 5 = "VCC" }
+
+[[match]]
+when = [{ logic = ["2G14"], pins = 6 }]
+
+[[match.package]]
+footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+pads = { 1 = "1A", 2 = "GND", 3 = "2A", 4 = "2Y", 5 = "VCC", 6 = "1Y" }
+
+[[match]]
+when = [{ logic = ["3G14"], pins = 8 }]
+
+[[match.package]]
+footprint = ["", "*SOP-8*", "*SOP8*", "*SM8*", "*SSOP*", "*DCT*", "*DCU*"]
+pads = { 1 = "1A", 2 = "3Y", 3 = "2A", 4 = "GND", 5 = "2Y", 6 = "3A", 7 = "1Y", 8 = "VCC" }

@@ -1,0 +1,22 @@
+# The Zener voltage is in the name.
+name = "BZT52C"
+description = "500 mW Zener diodes, SOD-123"
+manufacturer = "Diodes Incorporated"
+parts = ["BZT52C3V3", "BZT52C5V1", "BZT52C12"]
+status = "tested"
+leaves_out = "pulses: a clamp is only seen to limit steady voltages. Leakage, capacitance"
+model = "DiodeArray"
+pads = { 1 = "K", 2 = "A" }
+functions = { K = ["C", "CATHODE", "-"], A = ["ANODE", "+"] }
+
+[[datasheet]]
+title = "DS18004"
+url = "https://www.diodes.com/assets/Datasheets/ds18004.pdf"
+sha256 = "0fbd7d137524820f0160594065cbceb8c6b3188757c328416d08fceb7418202f"
+
+[rules]
+ohms = { value = 10.0, source = "electrical characteristics, dynamic resistance" }
+vf = { value = 0.8, source = "electrical characteristics, forward voltage" }
+
+[[match]]
+when = [{ id = ["BZT52C{zener}*"], pins = 2 }]

@@ -1,0 +1,22 @@
+name = "DMG1012T"
+description = "20 V N-channel MOSFET, SOT-523"
+manufacturer = "Diodes Incorporated"
+parts = ["DMG1012T-7"]
+status = "tested"
+leaves_out = "gate charge, switching times, heat, the linear region"
+model = "NMosfet"
+pads = { 1 = "G", 2 = "S", 3 = "D" }
+
+[[datasheet]]
+title = "DS31783"
+url = "https://www.diodes.com/assets/Datasheets/ds31783.pdf"
+sha256 = "2f226aaee67a900773753a79c93d565820d01a300a4b1b7409fd07072da8aa40"
+
+[rules]
+vgs_th = { value = 0.75, source = "electrical characteristics, threshold" }
+rds_on = { value = 0.4, source = "electrical characteristics, on-resistance" }
+vgs_max = { value = 6.0, source = "absolute maximum ratings" }
+amps_max = { value = 0.63, source = "absolute maximum ratings, continuous drain current" }
+
+[[match]]
+when = [{ id = ["DMG1012T*"], pins = 3 }]

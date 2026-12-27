@@ -1,0 +1,227 @@
+//! `boards/<name>/board.toml`: which project, which firmware, what is plugged in and how it is wired.
+use anyhow::{Context, Result, bail};
+use library::models;
+use serde::Deserialize;
+use serde_json::{Map, Value};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Default)]
+pub struct Harness {
+    pub name: String,
+    pub schematic: PathBuf,
+    pub pcb: PathBuf,
+    pub firmware: Option<PathBuf>,
+    pub overrides: BTreeMap<String, Override>,
+    pub plugs: BTreeMap<String, Plug>,
+}
+
+/// Replaces what the library worked out for one part.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Override {
+    pub model: Option<String>,
+    pub value: Option<String>,
+    #[serde(default)]
+    pub params: Map<String, Value>,
+    /// Pad number -> role name.
+    #[serde(default)]
+    pub pins: BTreeMap<String, String>,
+    pub fitted: Option<bool>,
+}
+
+/// A module on the end of some wires.
+#[derive(Debug, Clone, Default)]
+pub struct Plug {
+    pub model: String,
+    pub value: String,
+    pub params: Map<String, Value>,
+    /// Role -> where that wire is soldered. Several ends are one conductor, so it joins them.
+    pub wires: BTreeMap<String, Vec<String>>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct File {
+    #[serde(default)]
+    board: BoardTable,
+    /// Keys are references; several may share an entry: `[parts."C6 C7 C8"]`.
+    #[serde(default)]
+    parts: BTreeMap<String, Override>,
+    #[serde(default)]
+    plugs: BTreeMap<String, PlugTable>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BoardTable {
+    /// Another harness file to start from; what this file says wins.
+    extends: Option<String>,
+    name: Option<String>,
+    schematic: Option<String>,
+    pcb: Option<String>,
+    firmware: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlugTable {
+    model: Option<String>,
+    value: Option<String>,
+    #[serde(default)]
+    params: Map<String, Value>,
+    wires: Option<BTreeMap<String, Ends>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum Ends {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl Harness {
+    /// Loads a harness file, a directory holding `board.toml`, or a bare `KiCad` project.
+    pub fn load(path: &Path) -> Result<Self> {
+        if path.is_dir() {
+            return Self::load(&path.join("board.toml"));
+        }
+        match path.extension().and_then(|extension| extension.to_str()) {
+            Some("toml") => Self::read(path, 0),
+            Some("kicad_sch" | "kicad_pro" | "kicad_pcb" | "net") => {
+                let schematic =
+                    if path.extension().is_some_and(|e| e == "net") { path.to_owned() } else { path.with_extension("kicad_sch") };
+                let name = stem(path);
+                Ok(Self { name, pcb: path.with_extension("kicad_pcb"), schematic, ..Self::default() })
+            }
+            _ => bail!("{} is neither a board.toml nor a KiCad project", path.display()),
+        }
+    }
+
+    fn read(path: &Path, depth: u32) -> Result<Self> {
+        let text = std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+        Self::parse(&text, path, depth).with_context(|| format!("in {}", path.display()))
+    }
+
+    fn parse(text: &str, path: &Path, depth: u32) -> Result<Self> {
+        let file: File = toml::from_str(text)?;
+        let dir = path.parent().unwrap_or(Path::new("."));
+        let place = |text: &str| dir.join(expand_home(text));
+        let base = match &file.board.extends {
+            Some(_) if depth >= 8 => bail!("'extends' goes in circles"),
+            Some(other) => Some(Self::read(&place(other), depth + 1)?),
+            None => None,
+        };
+        let is_overlay = base.is_some();
+        let mut harness = base.unwrap_or_default();
+        if let Some(schematic) = &file.board.schematic {
+            harness.schematic = place(schematic);
+            harness.pcb = harness.schematic.with_extension("kicad_pcb");
+        }
+        if harness.schematic.as_os_str().is_empty() {
+            bail!("[board] needs a schematic");
+        }
+        if let Some(pcb) = &file.board.pcb {
+            harness.pcb = place(pcb);
+        }
+        if let Some(firmware) = &file.board.firmware {
+            harness.firmware = Some(place(firmware));
+        }
+        harness.name = file.board.name.unwrap_or_else(|| {
+            let is_main = path.file_name().is_some_and(|name| name == "board.toml");
+            let parent = dir.file_name().map_or_else(|| stem(path), |name| name.to_string_lossy().into_owned());
+            if is_main || !is_overlay { parent } else { format!("{} ({})", harness.name, stem(path)) }
+        });
+        for (key, change) in file.parts {
+            for reference in key.split_whitespace() {
+                merge_override(harness.overrides.entry(reference.to_owned()).or_default(), change.clone());
+            }
+        }
+        for (reference, table) in file.plugs {
+            let plug = harness.plugs.entry(reference.clone()).or_default();
+            merge_plug(plug, table).with_context(|| format!("plug {reference}"))?;
+        }
+        Ok(harness)
+    }
+}
+
+fn merge_override(into: &mut Override, change: Override) {
+    into.model = change.model.or(into.model.take());
+    into.value = change.value.or(into.value.take());
+    into.fitted = change.fitted.or(into.fitted);
+    into.params.extend(change.params);
+    into.pins.extend(change.pins);
+}
+
+fn merge_plug(plug: &mut Plug, table: PlugTable) -> Result<()> {
+    if let Some(model) = table.model {
+        plug.model = model;
+    }
+    if let Some(value) = table.value {
+        plug.value = value;
+    }
+    plug.params.extend(table.params);
+    if let Some(wires) = table.wires {
+        let ends = |ends| match ends {
+            Ends::One(end) => vec![end],
+            Ends::Many(ends) => ends,
+        };
+        plug.wires = wires.into_iter().map(|(role, places)| (role, ends(places))).collect();
+    }
+    let plugs = || models::all().filter(|m| m.external).map(|m| m.name).collect::<Vec<_>>().join(", ");
+    let Some(model) = models::find(&plug.model).filter(|model| model.external) else {
+        bail!("'{}' is not a plug-in model. There are: {}", plug.model, plugs());
+    };
+    if let Some(role) = plug.wires.keys().find(|role| !model.roles.contains(&role.as_str())) {
+        bail!("{} has no wire {role}. It has: {}", model.name, model.roles.join(", "));
+    }
+    Ok(())
+}
+
+fn stem(path: &Path) -> String {
+    path.file_stem().map_or_default(|stem| stem.to_string_lossy().into_owned())
+}
+
+fn expand_home(text: &str) -> PathBuf {
+    match (text.strip_prefix("~/"), std::env::home_dir()) {
+        (Some(rest), Some(home)) => home.join(rest),
+        _ => PathBuf::from(text),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MAIN: &str = r#"
+        [board]
+        schematic = "~/x/A.kicad_sch"
+        firmware = "fw.hex"
+        [parts."C1 C2"]
+        params = { volts_max = 6.3 }
+        [plugs.ESC1]
+        model = "Esc4in1"
+        params = { kv = 7000 }
+        wires = { GND = "J2.1", VBAT = ["J2.2", "BAT1.POS"] }
+    "#;
+
+    #[test]
+    fn reads_the_documented_format() {
+        let harness = Harness::parse(MAIN, Path::new("/boards/demo/board.toml"), 0).unwrap();
+        assert_eq!(harness.name, "demo");
+        assert_eq!(harness.schematic, std::env::home_dir().unwrap().join("x/A.kicad_sch"));
+        assert_eq!(harness.pcb.extension().unwrap(), "kicad_pcb");
+        assert_eq!(harness.firmware.as_deref(), Some(Path::new("/boards/demo/fw.hex")));
+        assert_eq!(harness.overrides["C2"].params["volts_max"], 6.3);
+        assert_eq!(harness.plugs["ESC1"].wires["VBAT"], ["J2.2", "BAT1.POS"]);
+    }
+
+    #[test]
+    fn explains_mistakes() {
+        let parse = |text: &str| format!("{:#}", Harness::parse(text, Path::new("board.toml"), 0).unwrap_err());
+        assert!(parse("[board]").contains("needs a schematic"));
+        assert!(parse("[board]\nschematic = \"a\"\n[plugs.X]\nmodel = \"Toaster\"").contains("not a plug-in model"));
+        assert!(parse(&MAIN.replace("GND = ", "GROUND = ")).contains("has no wire GROUND"));
+        assert!(parse(&MAIN.replace("wires = ", "wire = ")).contains("unknown field `wire`"));
+    }
+}

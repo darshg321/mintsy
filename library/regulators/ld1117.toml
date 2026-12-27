@@ -1,0 +1,28 @@
+name = "LD1117"
+description = "800 mA LDO, SOT-223"
+manufacturer = "STMicroelectronics"
+parts = ["LD1117S33TR", "LD1117S50TR"]
+status = "tested"
+leaves_out = "noise, transients, foldback of the current limit, heat"
+model = "Ldo"
+
+[[datasheet]]
+title = "LD1117"
+url = "https://www.st.com/resource/en/datasheet/ld1117.pdf"
+sha256 = "4fd8415a20d932fdc1de5be99e1aa5d2af1546f05c0a785a047ff93420364348"
+
+[functions]
+IN = ["VIN", "VI"]
+OUT = ["VOUT", "VO", "TAB"]
+EN = ["CE"]
+GND = ["VSS"]
+NC = ["NC*", "BP", "BYP"]
+
+[rules]
+dropout = { value = 1.05, source = "electrical characteristics, at 500 mA" }
+vin_min = { value = 1.5, source = "dropout only; no lockout" }
+vin_max = { value = 15.0, source = "absolute maximum ratings" }
+amps_max = { value = 0.95, source = "electrical characteristics, IO" }
+
+[[match]]
+when = [{ id = ["LD1117S{volts}*", "LD1117DT{volts}*"] }]

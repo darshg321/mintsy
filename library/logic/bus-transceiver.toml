@@ -1,0 +1,25 @@
+name = "Octal bus transceiver"
+description = "74x245"
+manufacturer = "Texas Instruments"
+status = "tested"
+leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random. SPI and I2C bytes sent by a peripheral do not pass through or clock it"
+model = "Logic"
+by_pad = true
+
+[[datasheet]]
+title = "SCLS131 (SN74HC245)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc245.pdf"
+sha256 = "6f4f3d56774daf593fb28abc7fe9c745d8cd0ac0438434601fafeb07068ab8c2"
+
+[[package]]
+footprint = ["*"]
+pads = { 1 = "DIR", 2 = "A1", 3 = "A2", 4 = "A3", 5 = "A4", 6 = "A5", 7 = "A6", 8 = "A7", 9 = "A8", 10 = "GND", 11 = "B8", 12 = "B7", 13 = "B6", 14 = "B5", 15 = "B4", 16 = "B3", 17 = "B2", 18 = "B1", 19 = "OE", 20 = "VCC" }
+
+[[cell]]
+units = "12345678"
+in = ["OE", "DIR", "A#", "B#"]
+out = ["A#", "B#"]
+rows = ["HXXX:ZZ", "LHDX:ZD", "LLXD:DZ"]
+
+[[match]]
+when = [{ logic = ["245"] }]

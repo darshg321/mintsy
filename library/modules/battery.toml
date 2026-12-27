@@ -1,0 +1,6 @@
+# Plug-in modules have no match: board.toml wires them up.
+name = "Battery pack"
+description = "LiPo pack with its cable"
+status = "assumed"
+leaves_out = "voltage sag over time, cell balance"
+model = "Battery"

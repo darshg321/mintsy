@@ -1,0 +1,30 @@
+# 0.7 V forward, breakdown 6 to 9 V.
+name = "PRTR5V0U2X"
+description = "ESD protection for two data lines, SOT-143B"
+manufacturer = "Nexperia"
+parts = ["PRTR5V0U2X"]
+status = "tested"
+leaves_out = "pulses: a clamp is only seen to limit steady voltages. Leakage, capacitance"
+model = "DiodeArray"
+by_pad = true
+
+[[datasheet]]
+title = "PRTR5V0U2X"
+url = "https://assets.nexperia.com/documents/data-sheet/PRTR5V0U2X.pdf"
+sha256 = "542cd66d165fd0f7875ad9d56944bc82ba3e19002f8ad48f69a3f2d40c6a2bdd"
+
+[params]
+junctions = [
+  { a = "GND", k = "IO1", vf = 0.7 },
+  { a = "GND", k = "IO2", vf = 0.7 },
+  { a = "IO1", k = "VBUS", vf = 0.7 },
+  { a = "IO2", k = "VBUS", vf = 0.7 },
+  { a = "VBUS", k = "GND", vf = 7.5, breakdown = true },
+]
+
+[[package]]
+footprint = ["*"]
+pads = { 1 = "GND", 2 = "IO1", 3 = "IO2", 4 = "VBUS" }
+
+[[match]]
+when = [{ id = ["PRTR5V0U2X*"], pins = 4 }]

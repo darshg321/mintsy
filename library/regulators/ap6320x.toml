@@ -1,0 +1,48 @@
+# SW is held at its average voltage; the inductor passes it on and the loop closes through FB.
+name = "AP63200 series"
+description = "2 A buck converters, 32 V, TSOT-23-6: AP63203 fixed 3.3 V, AP63205 fixed 5 V"
+manufacturer = "Diodes Incorporated"
+parts = ["AP63200WU-7", "AP63201WU-7", "AP63203WU-7", "AP63205WU-7"]
+status = "tested"
+leaves_out = "ripple, switching noise, soft start, losses beyond a fixed efficiency"
+model = "BuckSw"
+
+[[datasheet]]
+title = "AP63200-AP63205"
+url = "https://www.diodes.com/assets/Datasheets/AP63200-AP63201-AP63203-AP63205.pdf"
+sha256 = "ef99daa3789d835bc025dfcb4c605c5c2e6d3e7223e86d40b33e6b497ea5a722"
+
+[functions]
+SW = ["PH", "LX", "SWITCH"]
+FB = ["VFB", "VSENSE", "FEEDBACK"]
+EN = ["ENA", "ON", "CE", "SHDN"]
+VIN = ["IN", "PVIN", "AVIN"]
+GND = ["PGND", "AGND", "GNDPAD"]
+NC = ["BST", "BOOT", "VBST", "SS*", "COMP", "PG", "MODE*", "VOS", "NC*"]
+
+[rules]
+vin_min = { value = 3.8, source = "recommended operating conditions" }
+vin_max = { value = 32.0, source = "recommended operating conditions" }
+amps_max = { value = 2.8, source = "electrical characteristics, peak limit" }
+
+[[package]]
+footprint = ["", "*TSOT*", "*SOT-23*"]
+pads = { 1 = "FB", 2 = "EN", 3 = "VIN", 4 = "GND", 5 = "SW", 6 = "NC" }
+
+[[match]]
+when = [{ id = ["AP63203*"] }]
+
+[match.rules]
+vref = { value = 3.3, source = "electrical characteristics, VFB" }
+
+[[match]]
+when = [{ id = ["AP63205*"] }]
+
+[match.rules]
+vref = { value = 5.0, source = "electrical characteristics, VFB" }
+
+[[match]]
+when = [{ id = ["AP63200*", "AP63201*"] }]
+
+[match.rules]
+vref = { value = 0.8, source = "electrical characteristics, VFB" }

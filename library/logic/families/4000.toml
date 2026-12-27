@@ -1,0 +1,16 @@
+name = "CD4000B family"
+description = "Levels and drive of the CD4000B family"
+family = "4000"
+manufacturer = "Texas Instruments"
+status = "tested"
+leaves_out = "delays, setup and hold times, maximum clock, supply current"
+
+[[datasheet]]
+title = "SCHS023 (CD4013B)"
+url = "https://www.ti.com/lit/ds/symlink/cd4013b.pdf"
+sha256 = "426ea8a5c9f8f4d01e34d55d389a8b9d4c6d35ff0bb6f663f3c01b3e009d44ff"
+
+[rules]
+supply = { value = [3.0, 18.0], source = "Recommended Operating Conditions" }
+levels = { value = [{ from = 0, share = [0.3, 0.7] }], source = "Recommended Operating Conditions: highest low and lowest high input from a supply of `from` volts, in volts or as a share of the supply" }
+ohms = { value = 400, source = "VOL and VOH at the rated current, as a resistance" }

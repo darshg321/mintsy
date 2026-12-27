@@ -1,0 +1,25 @@
+name = "MMBT2222A"
+description = "40 V 600 mA NPN transistor"
+manufacturer = "onsemi"
+parts = ["MMBT2222ALT1G", "PN2222A"]
+status = "tested"
+leaves_out = "amplification of small signals, switching times, temperature"
+model = "Npn"
+
+[[datasheet]]
+title = "MMBT2222LT1-D"
+url = "https://www.onsemi.com/pdf/datasheet/mmbt2222lt1-d.pdf"
+sha256 = "127c60d0912e7bab3044da1e3bcbbd87a6f9f525df3eb3561ba4ea7cd6afefbd"
+
+[rules]
+gain = { value = 75, source = "electrical characteristics, minimum DC current gain near the rated current" }
+vbe = { value = 0.65, source = "electrical characteristics, base-emitter voltage" }
+ohms_on = { value = 2.0, source = "electrical characteristics, saturation voltage by its current" }
+amps_max = { value = 0.6, source = "maximum ratings, continuous collector current" }
+
+[[package]]
+footprint = ["*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*"]
+pads = { 1 = "B", 2 = "E", 3 = "C" }
+
+[[match]]
+when = [{ id = ["MMBT2222*", "2N2222*", "PN2222*", "PMBT2222*"] }]

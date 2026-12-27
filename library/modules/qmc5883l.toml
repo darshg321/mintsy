@@ -1,0 +1,5 @@
+name = "QMC5883L breakout"
+description = "Magnetometer next to the GPS on a mast"
+status = "assumed"
+leaves_out = "interference from the power wires"
+model = "Qmc5883l"

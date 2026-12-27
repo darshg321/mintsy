@@ -1,0 +1,35 @@
+# SW is held at its average voltage; the inductor passes it on and the loop closes through FB.
+name = "TPS563201"
+description = "3 A buck converter, 17 V, SOT-23-6"
+manufacturer = "Texas Instruments"
+parts = ["TPS563201DDCR", "TPS562201DDCR"]
+status = "tested"
+leaves_out = "ripple, switching noise, soft start, losses beyond a fixed efficiency"
+model = "BuckSw"
+
+[[datasheet]]
+title = "SLVSD90"
+revision = "B"
+url = "https://www.ti.com/lit/ds/symlink/tps563201.pdf"
+sha256 = "ec9be32a1be412ef30b92ca41356846d9d0a35a9f47a6ec4733a02c92139d4fc"
+
+[functions]
+SW = ["PH", "LX", "SWITCH"]
+FB = ["VFB", "VSENSE", "FEEDBACK"]
+EN = ["ENA", "ON", "CE", "SHDN"]
+VIN = ["IN", "PVIN", "AVIN"]
+GND = ["PGND", "AGND", "GNDPAD"]
+NC = ["BST", "BOOT", "VBST", "SS*", "COMP", "PG", "MODE*", "VOS", "NC*"]
+
+[rules]
+vref = { value = 0.768, source = "section 7.5" }
+vin_min = { value = 4.3, source = "section 7.5, UVLO" }
+vin_max = { value = 17.0, source = "recommended operating conditions" }
+amps_max = { value = 4.2, source = "section 7.5, current limit" }
+
+[[package]]
+footprint = ["", "*SOT-23*", "*SOT23*", "*TSOT*"]
+pads = { 1 = "GND", 2 = "SW", 3 = "VIN", 4 = "FB", 5 = "EN", 6 = "NC" }
+
+[[match]]
+when = [{ id = ["TPS563201*", "TPS562201*"] }]

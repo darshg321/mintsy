@@ -1,0 +1,5 @@
+name = "4-in-1 ESC"
+description = "Speed controller with four motors, DShot with telemetry"
+status = "assumed"
+leaves_out = "motor torque and propeller physics beyond a time constant, PWM and Oneshot"
+model = "Esc4in1"

@@ -1,0 +1,27 @@
+name = "LM358"
+description = "Dual op-amp, 3 to 32 V"
+manufacturer = "Texas Instruments"
+parts = ["LM358DR", "LM358N", "LM2904DR"]
+status = "tested"
+leaves_out = "offset, bias current, bandwidth, slew rate, noise. Only DC levels: signals through capacitors and oscillators do not work"
+model = "OpAmp"
+by_pad = true
+
+[[datasheet]]
+title = "LM358"
+url = "https://www.ti.com/lit/ds/symlink/lm358.pdf"
+sha256 = "a01aef67807ccdde0f6789f9578bf7282d4be11ac871ed5340ddddb14aaec912"
+
+[rules]
+volts_min = { value = 3.0, source = "recommended operating conditions" }
+volts_max = { value = 32.0, source = "recommended operating conditions" }
+drop_high = { value = 1.5, source = "electrical characteristics, output swing from the positive rail" }
+drop_low = { value = 0.02, source = "electrical characteristics, output swing from the negative rail" }
+headroom = { value = 1.5, source = "electrical characteristics, common-mode range below the positive rail" }
+
+[[package]]
+footprint = ["*"]
+pads = { 1 = "1OUT", 2 = "1IN-", 3 = "1IN+", 4 = "V-", 5 = "2IN+", 6 = "2IN-", 7 = "2OUT", 8 = "V+" }
+
+[[match]]
+when = [{ id = ["LM358*", "LM2904*"] }]

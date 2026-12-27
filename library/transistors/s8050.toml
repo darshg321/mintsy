@@ -1,0 +1,26 @@
+name = "S8050"
+description = "25 V 500 mA NPN transistor, SOT-23"
+manufacturer = "Jiangsu Changjing"
+parts = ["S8050 J3Y"]
+lcsc = ["C2146"]
+status = "tested"
+leaves_out = "amplification of small signals, switching times, temperature"
+model = "Npn"
+
+[[datasheet]]
+title = "S8050"
+url = "https://datasheet.lcsc.com/datasheet/pdf/916f796ed66ea3166350dbd91c9a46f7.pdf?productCode=C2146"
+sha256 = "02c34a6b6f6840adc94fbea81a7c6a738cc9f4c417dbf4c717df58f5a3e13271"
+
+[rules]
+gain = { value = 120, source = "electrical characteristics, minimum DC current gain near the rated current" }
+vbe = { value = 0.65, source = "electrical characteristics, base-emitter voltage" }
+ohms_on = { value = 1.0, source = "electrical characteristics, saturation voltage by its current" }
+amps_max = { value = 0.5, source = "maximum ratings, continuous collector current" }
+
+[[package]]
+footprint = ["*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*"]
+pads = { 1 = "B", 2 = "E", 3 = "C" }
+
+[[match]]
+when = [{ id = ["S8050*", "SS8050*", "MMSS8050*"], pins = 3 }]

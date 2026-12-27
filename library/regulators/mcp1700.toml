@@ -1,0 +1,37 @@
+name = "MCP1700"
+description = "250 mA LDO"
+manufacturer = "Microchip"
+parts = ["MCP1700T-3302E/TT", "MCP1700-3302E/TO"]
+status = "tested"
+leaves_out = "noise, transients, foldback of the current limit, heat"
+model = "Ldo"
+
+[[datasheet]]
+title = "DS20001826"
+revision = "E"
+url = "https://ww1.microchip.com/downloads/en/DeviceDoc/MCP1700-Low-Quiescent-Current-LDO-20001826E.pdf"
+sha256 = "808bac85cf4d3fea97938d2d4ea5f3384d26e1f0dd8e3191ad2d5dae3ed18ee4"
+
+[functions]
+IN = ["VIN", "VI"]
+OUT = ["VOUT", "VO", "TAB"]
+EN = ["CE"]
+GND = ["VSS"]
+NC = ["NC*", "BP", "BYP"]
+
+[rules]
+dropout = { value = 0.178, source = "electrical characteristics, at 250 mA" }
+vin_min = { value = 2.3, source = "features" }
+vin_max = { value = 6.0, source = "features" }
+amps_max = { value = 0.25, source = "features" }
+
+[[package]]
+footprint = ["*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*"]
+pads = { 1 = "GND", 2 = "OUT", 3 = "IN" }
+
+[[package]]
+footprint = ["*SOT-89*"]
+pads = { 1 = "GND", 2 = "IN", 3 = "OUT" }
+
+[[match]]
+when = [{ id = ["MCP1700-{volts}02*", "MCP1700T-{volts}02*"] }]

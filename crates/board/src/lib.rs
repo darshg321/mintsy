@@ -1,0 +1,144 @@
+//! The board engine: nets, pins, voltages, buses and findings. Knows nothing about any CPU.
+//!
+//! A pin either floats or drives its net as a voltage behind a resistance. Logic levels are always read back
+//! from the solved net, and bus traffic only reaches a chip if the netlist really connects it, so wiring
+//! faults show up as the behaviour they would cause.
+mod bus;
+mod checks;
+mod fabric;
+mod part;
+mod paths;
+mod solver;
+mod spec;
+mod state;
+mod trace;
+
+pub use bus::I2cResult;
+pub use fabric::{Fabric, McuEvent, ModelFactory};
+pub use part::{Branch, Ctx, I2cTarget, Part, SpiTarget};
+pub use spec::{BoardSpec, PartSpec, PinSpec};
+pub use trace::{I2cKind, TraceEvent};
+
+/// Virtual time in nanoseconds since power-on.
+pub type Ns = u64;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct PinId(pub u32);
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct NetId(pub u32);
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct PartId(pub u32);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Level {
+    Low,
+    High,
+    /// Undriven, or between the input thresholds.
+    Floating,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    Info,
+    Warning,
+    Error,
+}
+
+/// One UART character on a wire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SerialByte {
+    pub value: u8,
+    pub baud: u32,
+    pub inverted: bool,
+    pub two_stop_bits: bool,
+    pub even_parity: bool,
+    pub odd_parity: bool,
+}
+
+impl SerialByte {
+    /// 8N1, not inverted.
+    pub fn new(value: u8, baud: u32) -> Self {
+        Self { value, baud, inverted: false, two_stop_bits: false, even_parity: false, odd_parity: false }
+    }
+
+    /// Time the character occupies the wire.
+    pub fn duration(&self) -> Ns {
+        let bits = 10 + u64::from(self.two_stop_bits) + u64::from(self.even_parity || self.odd_parity);
+        bits * 1_000_000_000 / u64::from(self.baud.max(1))
+    }
+
+    /// Within the 3 percent or so that a UART tolerates.
+    pub fn matches(&self, baud: u32, inverted: bool) -> bool {
+        self.inverted == inverted && u64::from(self.baud.abs_diff(baud)) * 100 <= u64::from(baud) * 3
+    }
+
+    /// What an 8N1 receiver set to `baud` makes of this character: the byte itself when the settings match,
+    /// a garbled one when they do not, `None` when it sees no start bit or a broken stop bit.
+    pub fn heard_at(&self, baud: u32, inverted: bool) -> Option<u8> {
+        if self.baud == 0 || baud == 0 {
+            return None;
+        }
+        let mut frame = u16::from(self.value) << 1; // start bit 0, data LSB first, optional parity, stop bits 1
+        let mut bits = 9;
+        if self.even_parity || self.odd_parity {
+            let ones = self.value.count_ones() as u16 + u16::from(self.odd_parity);
+            frame |= (ones & 1) << bits;
+            bits += 1;
+        }
+        let level = |bit: u64| -> bool { (if bit < bits { frame >> bit & 1 == 1 } else { true }) != (self.inverted != inverted) };
+        // The receiver triggers on the first falling edge it sees and samples in the middle of its own bits.
+        let start = if self.inverted == inverted { 0 } else { (0..=bits).find(|b| !level(*b) && (*b == 0 || level(*b - 1)))? };
+        let sample = |bit: u64| level(start + (2 * bit + 1) * u64::from(self.baud) / (2 * u64::from(baud)));
+        if sample(0) || !sample(9) {
+            return None;
+        }
+        Some((0..8).fold(0, |value, bit| value | u8::from(sample(bit + 1)) << bit))
+    }
+}
+
+/// A fast digital burst handled as one object instead of one event per edge (`DShot`, ESC telemetry).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wave {
+    pub start: Ns,
+    pub length: Ns,
+    /// Level outside the burst.
+    pub idle_high: bool,
+    /// (offset from `start`, level from then on), sorted by offset.
+    pub edges: Vec<(u32, bool)>,
+}
+
+impl Wave {
+    pub fn level_at(&self, time: Ns) -> bool {
+        let Some(offset) = time.checked_sub(self.start).filter(|o| *o < self.length) else {
+            return self.idle_high;
+        };
+        let after = self.edges.partition_point(|(at, _)| Ns::from(*at) <= offset);
+        if after == 0 { self.idle_high } else { self.edges[after - 1].1 }
+    }
+}
+
+/// An analog video signal. Pixels are rendered by the app; the board tracks who made the picture, which OSD
+/// chips drew on it and the hops it took.
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize)]
+pub struct VideoSignal {
+    /// Part that generates the picture, e.g. "CAM1".
+    pub source: String,
+    pub pal: bool,
+    /// OSD chips that drew on it, in order.
+    pub overlays: Vec<String>,
+    /// `CAM1.VIDEO`, `/CAM_VID`, `C17`, `U6.VIN`, ...
+    pub path: Vec<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Finding {
+    pub severity: Severity,
+    /// Stable id, e.g. "i2c-bus-low".
+    pub code: &'static str,
+    pub message: String,
+    pub refs: Vec<String>,
+    pub first_ns: Ns,
+    pub count: u64,
+}

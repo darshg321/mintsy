@@ -1,0 +1,33 @@
+# Breakdown 6.4 to 8.7 V, section 6.5.
+name = "TPD4E05U06"
+description = "ESD protection for four high-speed lines, USON-10"
+manufacturer = "Texas Instruments"
+parts = ["TPD4E05U06DQAR", "TPD4E05U06QDQARQ1"]
+status = "tested"
+leaves_out = "pulses: a clamp is only seen to limit steady voltages. Leakage, capacitance"
+model = "DiodeArray"
+by_pad = true
+
+[[datasheet]]
+title = "TPD4E05U06-Q1"
+url = "https://www.ti.com/lit/ds/symlink/tpd4e05u06-q1.pdf"
+sha256 = "83cd58e946864b51f91e661d056919fb64d71c786840a5c2faa2138ae9877b34"
+
+[params]
+junctions = [
+  { a = "GND", k = "IO1", vf = 0.8 },
+  { a = "GND", k = "IO2", vf = 0.8 },
+  { a = "GND", k = "IO3", vf = 0.8 },
+  { a = "GND", k = "IO4", vf = 0.8 },
+  { a = "IO1", k = "GND", vf = 7.5, breakdown = true },
+  { a = "IO2", k = "GND", vf = 7.5, breakdown = true },
+  { a = "IO3", k = "GND", vf = 7.5, breakdown = true },
+  { a = "IO4", k = "GND", vf = 7.5, breakdown = true },
+]
+
+[[package]]
+footprint = ["*"]
+pads = { 1 = "IO1", 2 = "IO2", 3 = "GND", 4 = "IO3", 5 = "IO4", 6 = "NC", 7 = "NC", 8 = "GND", 9 = "NC", 10 = "NC" }
+
+[[match]]
+when = [{ id = ["TPD4E05U06*"], pins = 10 }]

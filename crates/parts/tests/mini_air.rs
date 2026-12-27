@@ -1,0 +1,72 @@
+//! The real board as the importer reads it, without firmware. Skipped where the project or `kicad-cli` is missing.
+mod common;
+use board::{BoardSpec, Fabric};
+use common::{close, codes, message, volts};
+use std::path::Path;
+
+fn load(file: &str) -> Option<BoardSpec> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boards/mini-air").join(file);
+    match kicad::load_board(&path, kicad::Source::Schematic, &[]) {
+        Ok(loaded) => Some(loaded.spec),
+        Err(error) => {
+            println!("skipped: {error:#}");
+            None
+        }
+    }
+}
+fn settle(spec: &BoardSpec) -> Fabric {
+    let mut fabric = Fabric::new(spec, parts::model).expect("board builds");
+    fabric.advance_to(100_000_000);
+    fabric
+}
+fn without(spec: &BoardSpec, reference: &str) -> BoardSpec {
+    let mut spec = spec.clone();
+    spec.parts.retain(|p| p.reference != reference);
+    spec
+}
+fn is_dead(fabric: &Fabric, net: &str) -> bool {
+    volts(fabric, net).is_none_or(|v| v.abs() < 0.01)
+}
+
+#[test]
+fn rails_come_up_from_every_source() {
+    let Some(spec) = load("board.toml") else { return };
+    for (fabric, five) in [(settle(&spec), 4.946), (settle(&without(&spec, "USB1")), 4.946)] {
+        assert!(close(volts(&fabric, "+BATT"), 8.0, 0.01), "{:?}", volts(&fabric, "+BATT"));
+        assert!(close(volts(&fabric, "+5V"), five, 0.005), "{:?}", volts(&fabric, "+5V"));
+        assert!(close(volts(&fabric, "+3.3V"), 3.3, 0.005) && close(volts(&fabric, "/ICM_3V3"), 3.3, 0.005));
+        assert_eq!(codes(&fabric), ["capacitor-voltage"], "only the known issue A1, C11 on the battery");
+    }
+
+    let usb = settle(&without(&spec, "BAT1"));
+    assert!(close(volts(&usb, "+5V"), 4.65, 0.03), "{:?}", volts(&usb, "+5V"));
+    assert!(close(volts(&usb, "+3.3V"), 3.3, 0.005) && close(volts(&usb, "/ICM_3V3"), 3.3, 0.005));
+    assert!(is_dead(&usb, "+BATT"));
+    assert!(usb.findings().is_empty(), "{:#?}", usb.findings());
+}
+
+#[test]
+fn a_reversed_battery_only_kills_the_esc() {
+    let Some(mut spec) = load("board.toml") else { return };
+    for pin in spec.parts.iter_mut().filter(|p| p.reference == "BAT1").flat_map(|p| &mut p.pins) {
+        pin.name = if pin.name == "POS" { "NEG".into() } else { "POS".into() };
+    }
+    let fabric = settle(&without(&spec, "USB1"));
+    for net in ["+BATT", "+5V", "+3.3V", "/ICM_3V3"] {
+        assert!(is_dead(&fabric, net), "{net}: {:?}", volts(&fabric, net));
+    }
+    let mut found = codes(&fabric);
+    found.sort_unstable();
+    assert_eq!(found, ["over-voltage", "over-voltage-weak"], "{:#?}", fabric.findings());
+    assert!(message(&fabric, "over-voltage").contains("ESC1"));
+}
+
+#[test]
+fn the_straight_esc_cable_shorts_the_battery() {
+    let Some(spec) = load("straight-esc-cable.toml") else { return };
+    let fabric = settle(&spec);
+    assert_eq!(codes(&fabric), ["supply-short"], "{:#?}", fabric.findings());
+    let text = message(&fabric, "supply-short");
+    assert!(text.contains("BAT1") && text.contains("both wired to GND"), "{text}");
+    assert!(is_dead(&fabric, "+BATT"));
+}

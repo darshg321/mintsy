@@ -1,0 +1,33 @@
+name = "TPS22918"
+description = "2 A load switch, 1 to 5.5 V, SOT-23-6"
+manufacturer = "Texas Instruments"
+parts = ["TPS22918DBVR"]
+status = "tested"
+leaves_out = "soft start, delay of the fault output, thermal shutdown, reverse current blocking, output discharge through the QOD pin"
+model = "LoadSwitch"
+
+[[datasheet]]
+title = "SLVSD76"
+revision = "C"
+url = "https://www.ti.com/lit/ds/symlink/tps22918.pdf"
+sha256 = "766d8364c068a616f89506ab8bc777162d8716edc8a6a5d939ebdf4ed2aeb046"
+
+[functions]
+IN = ["VIN"]
+OUT = ["VOUT"]
+EN = ["ON"]
+FAULT = ["FLT", "OC", "FLG", "FAULT*"]
+NC = ["NC*", "CT", "QOD"]
+
+[rules]
+rds_on = { value = 0.053, source = "electrical characteristics" }
+volts_min = { value = 1.0, source = "recommended operating conditions" }
+volts_max = { value = 5.5, source = "recommended operating conditions" }
+enable_volts = { value = 0.75, source = "between VIL and VIH" }
+
+[[package]]
+footprint = ["", "*SOT-23*", "*SOT23*"]
+pads = { 1 = "IN", 2 = "GND", 3 = "EN", 4 = "NC", 5 = "NC", 6 = "OUT" }
+
+[[match]]
+when = [{ id = ["TPS22918*"] }]

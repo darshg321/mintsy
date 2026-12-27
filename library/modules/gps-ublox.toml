@@ -1,0 +1,5 @@
+name = "u-blox GPS"
+description = "GPS module that speaks UBX and NMEA"
+status = "assumed"
+leaves_out = "satellites in detail, assistance data"
+model = "GpsUblox"

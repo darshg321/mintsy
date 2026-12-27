@@ -1,0 +1,127 @@
+name = "Octal registers and latches"
+description = "74x273, 74x377, 74x373, 74x374, 74x573, 74x574"
+manufacturer = "Texas Instruments"
+status = "tested"
+leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random. SPI and I2C bytes sent by a peripheral do not pass through or clock it"
+model = "Logic"
+by_pad = true
+
+[[datasheet]]
+title = "SCLS136 (SN74HC273)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc273.pdf"
+sha256 = "8649dfa0c70096e06d579499278e668c1ee99fb9bc6057e82b0465f253e388d9"
+
+[[datasheet]]
+title = "SCLS307 (SN74HC377)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc377.pdf"
+sha256 = "b22acd7e22c3c90494921cb7c8e98cb53570d57e0612d01ad6d3f29ad70a2d53"
+
+[[datasheet]]
+title = "SCLS140 (SN74HC373)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc373.pdf"
+sha256 = "7fa6a2aa6d7d2a2721658b7edc54fe4cbf630fb0fa1b1307e4ad47fa60435f0c"
+
+[[datasheet]]
+title = "SCLS141 (SN74HC374)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc374.pdf"
+sha256 = "60ade6582e0124e078d91bcda11672d262347480f629e4adf710ae4b7eb37bff"
+
+[[datasheet]]
+title = "SCLS147 (SN74HC573A)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc573a.pdf"
+sha256 = "1481ceb629ec47c3d9cfa64a9a727e85d6879425b1b77ca21411aa12e5521678"
+
+[[datasheet]]
+title = "SCLS148 (SN74HC574)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc574.pdf"
+sha256 = "41dc3007ca8c8f8e801784e554cd496a4e8037b92563144db608ed257fe399a8"
+
+[[cell]]
+units = "12345678"
+in = ["LE", "#D"]
+out = [".#"]
+rows = ["HD:D", "LX:="]
+
+[[cell]]
+units = "12345678"
+in = ["OE", ".#"]
+out = ["#Q"]
+rows = ["LD:D", "HX:Z"]
+
+[[match]]
+when = [{ logic = ["273"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "CLR", 2 = "1Q", 3 = "1D", 4 = "2D", 5 = "2Q", 6 = "3Q", 7 = "3D", 8 = "4D", 9 = "4Q", 10 = "GND", 11 = "CLK", 12 = "5Q", 13 = "5D", 14 = "6D", 15 = "6Q", 16 = "7Q", 17 = "7D", 18 = "8D", 19 = "8Q", 20 = "VCC" }
+
+[[match.cell]]
+units = "12345678"
+in = ["CLR", "CLK", "#D"]
+out = ["#Q"]
+rows = ["LXX:L", "H^D:D", "HXX:="]
+
+[[match]]
+when = [{ logic = ["377"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "CLKEN", 2 = "1Q", 3 = "1D", 4 = "2D", 5 = "2Q", 6 = "3Q", 7 = "3D", 8 = "4D", 9 = "4Q", 10 = "GND", 11 = "CLK", 12 = "5Q", 13 = "5D", 14 = "6D", 15 = "6Q", 16 = "7Q", 17 = "7D", 18 = "8D", 19 = "8Q", 20 = "VCC" }
+
+[[match.cell]]
+units = "12345678"
+in = ["CLKEN", "CLK", "#D"]
+out = ["#Q"]
+rows = ["L^D:D", "XXX:="]
+
+[[match]]
+when = [{ logic = ["373"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "OE", 2 = "1Q", 3 = "1D", 4 = "2D", 5 = "2Q", 6 = "3Q", 7 = "3D", 8 = "4D", 9 = "4Q", 10 = "GND", 11 = "LE", 12 = "5Q", 13 = "5D", 14 = "6D", 15 = "6Q", 16 = "7Q", 17 = "7D", 18 = "8D", 19 = "8Q", 20 = "VCC" }
+
+[[match]]
+when = [{ logic = ["374"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "OE", 2 = "1Q", 3 = "1D", 4 = "2D", 5 = "2Q", 6 = "3Q", 7 = "3D", 8 = "4D", 9 = "4Q", 10 = "GND", 11 = "CLK", 12 = "5Q", 13 = "5D", 14 = "6D", 15 = "6Q", 16 = "7Q", 17 = "7D", 18 = "8D", 19 = "8Q", 20 = "VCC" }
+
+[[match.cell]]
+units = "12345678"
+in = ["CLK", "#D"]
+out = [".#"]
+rows = ["^D:D", "XX:="]
+
+[[match.cell]]
+units = "12345678"
+in = ["OE", ".#"]
+out = ["#Q"]
+rows = ["LD:D", "HX:Z"]
+
+[[match]]
+when = [{ logic = ["573"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "OE", 2 = "1D", 3 = "2D", 4 = "3D", 5 = "4D", 6 = "5D", 7 = "6D", 8 = "7D", 9 = "8D", 10 = "GND", 11 = "LE", 12 = "8Q", 13 = "7Q", 14 = "6Q", 15 = "5Q", 16 = "4Q", 17 = "3Q", 18 = "2Q", 19 = "1Q", 20 = "VCC" }
+
+[[match]]
+when = [{ logic = ["574"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "OE", 2 = "1D", 3 = "2D", 4 = "3D", 5 = "4D", 6 = "5D", 7 = "6D", 8 = "7D", 9 = "8D", 10 = "GND", 11 = "CLK", 12 = "8Q", 13 = "7Q", 14 = "6Q", 15 = "5Q", 16 = "4Q", 17 = "3Q", 18 = "2Q", 19 = "1Q", 20 = "VCC" }
+
+[[match.cell]]
+units = "12345678"
+in = ["CLK", "#D"]
+out = [".#"]
+rows = ["^D:D", "XX:="]
+
+[[match.cell]]
+units = "12345678"
+in = ["OE", ".#"]
+out = ["#Q"]
+rows = ["LD:D", "HX:Z"]

@@ -1,0 +1,26 @@
+# Pads as in KiCad's SANYOU_SRD_Form_C footprint, the same case.
+name = "SRD relays"
+description = "Relay with one change-over contact, 0.36 W coil"
+manufacturer = "Songle"
+parts = ["SRD-05VDC-SL-C", "SRD-12VDC-SL-C"]
+status = "tested"
+leaves_out = "switching time, contact bounce and the voltage spike of the coil: check for a flyback diode yourself"
+model = "Relay"
+by_pad = true
+
+[[datasheet]]
+title = "SRD"
+url = "https://www.circuitbasics.com/wp-content/uploads/2015/11/SRD-05VDC-SL-C-Datasheet.pdf"
+sha256 = "9967e9a62db84c578fc8dc55f0d76fd95777a4c84ad1f2754477f43dac515e46"
+
+[rules]
+watts = { value = 0.36, source = "section 6, coil data" }
+pull_in = { value = 0.75, source = "section 6, pull-in voltage" }
+drop_out = { value = 0.1, source = "section 6, drop-out voltage" }
+
+[[package]]
+footprint = ["*"]
+pads = { 1 = "COM", 2 = "COIL1", 3 = "NO", 4 = "NC", 5 = "COIL2" }
+
+[[match]]
+when = [{ id = ["SRD-{coil}VDC-SL-C*", "SRD-{coil}VDC-FL-C*"] }]

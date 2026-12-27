@@ -1,0 +1,71 @@
+name = "Inverters"
+description = "74x04, 1G04, 2G04, 3G04, CD4069, CD4049"
+manufacturer = "Texas Instruments"
+status = "tested"
+leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random. SPI and I2C bytes sent by a peripheral do not pass through or clock it"
+model = "Logic"
+by_pad = true
+
+[[datasheet]]
+title = "SCLS078 (SN74HC04)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc04.pdf"
+sha256 = "908351e202804be04e405d49c45501f0da9006eb5341a9bf77b2985aa1b5e061"
+
+[[datasheet]]
+title = "SCES214 (SN74LVC1G04)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc1g04.pdf"
+sha256 = "0b191e6446a4f9f6ccf64643836b2c9eb4846920ce3b08ea4b8dedc758bfb0b0"
+
+[[datasheet]]
+title = "SCHS054 (CD4069UB)"
+url = "https://www.ti.com/lit/ds/symlink/cd4069ub.pdf"
+sha256 = "08d11b70790641460f04a2b5a7ccd40274ff83aedaa8beb63f74262330eb4944"
+
+[[datasheet]]
+title = "SCHS046 (CD4049UB, CD4050B)"
+url = "https://www.ti.com/lit/ds/symlink/cd4050b.pdf"
+sha256 = "0d1ae0a435e619f3f6272b4464b1288346ca4a5b6b81d8ecd6d4794651b81016"
+
+[[cell]]
+units = "123456"
+in = ["#A"]
+out = ["#Y"]
+rows = ["D:d"]
+
+[[match]]
+when = [{ logic = ["04", "4069"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1A", 2 = "1Y", 3 = "2A", 4 = "2Y", 5 = "3A", 6 = "3Y", 7 = "GND", 8 = "4Y", 9 = "4A", 10 = "5Y", 11 = "5A", 12 = "6Y", 13 = "6A", 14 = "VCC" }
+
+[[match]]
+when = [{ logic = ["1G04"], pins = 5 }]
+
+[[match.package]]
+footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+pads = { 1 = "NC", 2 = "1A", 3 = "GND", 4 = "1Y", 5 = "VCC" }
+
+[[match]]
+when = [{ logic = ["2G04"], pins = 6 }]
+
+[[match.package]]
+footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+pads = { 1 = "1A", 2 = "GND", 3 = "2A", 4 = "2Y", 5 = "VCC", 6 = "1Y" }
+
+[[match]]
+when = [{ logic = ["3G04"], pins = 8 }]
+
+[[match.package]]
+footprint = ["", "*SOP-8*", "*SOP8*", "*SM8*", "*SSOP*", "*DCT*", "*DCU*"]
+pads = { 1 = "1A", 2 = "3Y", 3 = "2A", 4 = "GND", 5 = "2Y", 6 = "3A", 7 = "1Y", 8 = "VCC" }
+
+[[match]]
+when = [{ logic = ["4049"] }]
+
+[match.rules]
+input_max = { value = 15.0, source = "absolute maximum ratings: inputs may be above the supply, to translate down" }
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "VCC", 2 = "1Y", 3 = "1A", 4 = "2Y", 5 = "2A", 6 = "3Y", 7 = "3A", 8 = "GND", 9 = "4A", 10 = "4Y", 11 = "5A", 12 = "5Y", 13 = "NC", 14 = "6A", 15 = "6Y", 16 = "NC" }

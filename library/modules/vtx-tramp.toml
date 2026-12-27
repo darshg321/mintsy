@@ -1,0 +1,5 @@
+name = "Video transmitter"
+description = "Analog VTX with IRC Tramp control"
+status = "assumed"
+leaves_out = "radio, heat"
+model = "VtxTramp"

@@ -1,0 +1,73 @@
+name = "Shift registers with parallel inputs"
+description = "74x165 loads at once, 74x166 on the clock"
+manufacturer = "Texas Instruments"
+status = "tested"
+leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random. SPI and I2C bytes sent by a peripheral do not pass through or clock it"
+model = "Logic"
+by_pad = true
+
+[[datasheet]]
+title = "SCLS116 (SN74HC165)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc165.pdf"
+sha256 = "6d6041ae8ad8b41af76a7276fd3381399c476a384aca48cbd394a7dde185d203"
+
+[[datasheet]]
+title = "SCLS456 (SN74LV166A)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lv166a.pdf"
+sha256 = "e1773479394e374e7a988438057e90154e98d869880c3f107dff746f68ca29dc"
+
+[[cell]]
+in = ["CLK", "CLKINH"]
+out = [".clk"]
+rows = ["LD:D", "HX:H"]
+
+[[cell]]
+in = ["SER"]
+out = [".0"]
+rows = ["D:D"]
+
+[[cell]]
+units = "ABCDEFGH"
+in = ["SHLD", ".clk", "#", ".<"]
+out = [".#"]
+rows = ["LXDX:D", "H^XD:D", "HXXX:="]
+
+[[cell]]
+in = [".H"]
+out = ["QH", "QHN"]
+rows = ["D:Dd"]
+
+[[match]]
+when = [{ logic = ["165"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "SHLD", 2 = "CLK", 3 = "E", 4 = "F", 5 = "G", 6 = "H", 7 = "QHN", 8 = "GND", 9 = "QH", 10 = "SER", 11 = "A", 12 = "B", 13 = "C", 14 = "D", 15 = "CLKINH", 16 = "VCC" }
+
+[[match]]
+when = [{ logic = ["166"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "SER", 2 = "A", 3 = "B", 4 = "C", 5 = "D", 6 = "CLKINH", 7 = "CLK", 8 = "GND", 9 = "CLR", 10 = "E", 11 = "F", 12 = "G", 13 = "QH", 14 = "H", 15 = "SHLD", 16 = "VCC" }
+
+[[match.cell]]
+in = ["CLK", "CLKINH"]
+out = [".clk"]
+rows = ["LD:D", "HX:H"]
+
+[[match.cell]]
+in = ["SER"]
+out = [".0"]
+rows = ["D:D"]
+
+[[match.cell]]
+units = "ABCDEFGH"
+in = ["CLR", "SHLD", ".clk", "#", ".<"]
+out = [".#"]
+rows = ["LXXXX:L", "HL^DX:D", "HH^XD:D", "HXXXX:="]
+
+[[match.cell]]
+in = [".H"]
+out = ["QH"]
+rows = ["D:D"]

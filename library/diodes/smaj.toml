@@ -1,0 +1,45 @@
+# The number in the name is the working voltage. A clamp that conducts at rest is reported: the voltage or the part is wrong.
+name = "SMAJ, SMBJ"
+description = "400 W and 600 W transient voltage suppressors"
+manufacturer = "Diodes Incorporated"
+parts = ["SMAJ5.0A", "SMAJ12CA", "SMBJ24A"]
+status = "tested"
+leaves_out = "pulses: a clamp is only seen to limit steady voltages. Leakage, capacitance"
+model = "DiodeArray"
+pads = { 1 = "K", 2 = "A" }
+
+[[datasheet]]
+title = "SMAJ5.0(C)A-SMAJ200(C)A"
+url = "https://www.diodes.com/assets/Datasheets/SMAJ5.0CA-SMAJ200CA.pdf"
+sha256 = "70c17cee9c231f90b8f1cea2fa982fa2d31b4ba4823cda63a11e51ba302bd04f"
+
+[rules]
+amps_max = { value = 5.0, source = "a steady current it survives for a moment; not a rating" }
+
+[[match]]
+when = [{ id = ["SMAJ5.0CA*", "SMBJ5.0CA*"], pins = 2 }]
+params = { bidirectional = true }
+
+[match.rules]
+volts = { value = 6.8, source = "electrical characteristics, middle of the breakdown range" }
+
+[[match]]
+when = [{ id = ["SMAJ5.0A*", "SMBJ5.0A*"], pins = 2 }]
+functions = { K = ["C", "CATHODE", "-"], A = ["ANODE", "+"] }
+
+[match.rules]
+volts = { value = 6.8, source = "electrical characteristics, middle of the breakdown range" }
+
+[[match]]
+when = [{ id = ["SMAJ{standoff}CA*", "SMBJ{standoff}CA*"], pins = 2 }]
+params = { bidirectional = true }
+
+[match.rules]
+margin = { value = 1.17, source = "electrical characteristics: breakdown is 11 to 23 percent above the working voltage" }
+
+[[match]]
+when = [{ id = ["SMAJ{standoff}A*", "SMBJ{standoff}A*"], pins = 2 }]
+functions = { K = ["C", "CATHODE", "-"], A = ["ANODE", "+"] }
+
+[match.rules]
+margin = { value = 1.17, source = "electrical characteristics: breakdown is 11 to 23 percent above the working voltage" }

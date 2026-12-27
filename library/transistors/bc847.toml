@@ -1,0 +1,25 @@
+name = "BC846 to BC848"
+description = "100 mA NPN transistors, SOT-23"
+manufacturer = "onsemi"
+parts = ["BC847BLT1G", "BC848CLT1G"]
+status = "tested"
+leaves_out = "amplification of small signals, switching times, temperature"
+model = "Npn"
+
+[[datasheet]]
+title = "BC846ALT1-D"
+url = "https://www.onsemi.com/pdf/datasheet/bc846alt1-d.pdf"
+sha256 = "7d9d514a42e72999595ccdaeb047295611cb0651566b8a34104b25361e770d7d"
+
+[rules]
+gain = { value = 110, source = "electrical characteristics, minimum DC current gain near the rated current" }
+vbe = { value = 0.65, source = "electrical characteristics, base-emitter voltage" }
+ohms_on = { value = 6.0, source = "electrical characteristics, saturation voltage by its current" }
+amps_max = { value = 0.1, source = "maximum ratings, continuous collector current" }
+
+[[package]]
+footprint = ["*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*", "*SOT-323*"]
+pads = { 1 = "B", 2 = "E", 3 = "C" }
+
+[[match]]
+when = [{ id = ["BC846*", "BC847*", "BC848*"], pins = 3 }]

@@ -1,0 +1,46 @@
+name = "ICM-42688-P"
+description = "6-axis gyro and accelerometer, SPI or I2C"
+manufacturer = "TDK InvenSense"
+parts = ["ICM-42688-P"]
+lcsc = ["C1850418"]
+status = "verified"
+leaves_out = "self-test values, APEX motion functions, vibration of a real frame, AUX interface"
+model = "ICM42688P"
+
+[[datasheet]]
+title = "DS-000347"
+revision = "1.2"
+url = "https://datasheet.lcsc.com/datasheet/pdf/d5f9e170444ac167b391a8574fc574ca.pdf?productCode=C1850418"
+sha256 = "4d7c04e3e86f37defe27c20a82b9fcd9d4ddbd3b9d68a525c2d49595d52cf97a"
+
+[functions]
+CS = ["AP_CS", "NCS"]
+SCLK = ["AP_SCLK", "AP_SCL", "SCL", "SCK"]
+SDI = ["AP_SDI", "AP_SDIO", "AP_SDA", "SDA", "MOSI"]
+SDO = ["AP_SDO", "AP_AD0", "AD0", "MISO"]
+INT1 = ["INT"]
+INT2 = ["FSYNC", "CLKIN"]
+RESV = ["RESV*", "NC"]
+
+[rules]
+supply = { value = [1.71, 3.6], source = "table 3" }
+supply_max = { value = 4.0, source = "table 8, absolute maximum of VDD and VDDIO" }
+signal_headroom = { value = 0.5, source = "table 8: signals up to VDDIO + 0.5 V" }
+input_levels = { value = [0.3, 0.7], source = "table 4: VIL and VIH as shares of VDDIO" }
+spi_max_hz = { value = 24000000, source = "table 6" }
+i2c_addresses = { value = [104, 105], source = "table 4, by AP_AD0" }
+reset_us = { value = 900, source = "section 14.1 and table 4 promise 1 ms at most; a little quicker, as the chip is" }
+gyro_start_us = { value = 30000, source = "table 1, gyro start-up time" }
+accel_start_us = { value = 10000, source = "table 2, from sleep" }
+mode_settle_us = { value = 200, source = "section 14.36, no register writes after switching a sensor on" }
+gyro_min_on_us = { value = 45000, source = "section 14.36, minimum time the gyro stays on" }
+gyro_noise_dps = { value = 0.0028, source = "table 1, per root hertz" }
+accel_noise_g = { value = [6.5e-05, 6.5e-05, 7e-05], source = "table 2, per root hertz, X Y Z" }
+temperature_lsb = { value = 132.48, source = "section 4.13, per degree; 0 at 25 C" }
+
+[[package]]
+footprint = ["*LGA-14*"]
+pads = { 1 = "SDO", 2 = "RESV", 3 = "RESV", 4 = "INT1", 5 = "VDDIO", 6 = "GND", 7 = "RESV", 8 = "VDD", 9 = "INT2", 10 = "RESV", 11 = "RESV", 12 = "CS", 13 = "SCLK", 14 = "SDI" }
+
+[[match]]
+when = [{ id = ["ICM-42688-P*", "ICM42688-P*", "ICM42688P*"] }]

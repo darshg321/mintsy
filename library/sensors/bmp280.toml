@@ -1,0 +1,40 @@
+name = "BMP280"
+description = "Barometric pressure and temperature sensor, SPI or I2C"
+manufacturer = "Bosch Sensortec"
+parts = ["BMP280"]
+lcsc = ["C83291"]
+status = "verified"
+leaves_out = "supply current, drift, 3-wire SPI answers"
+model = "BMP280"
+
+[[datasheet]]
+title = "BST-BMP280-DS001"
+revision = "1.19"
+url = "https://datasheet.lcsc.com/datasheet/pdf/be3497b8f3762f4087fc896cb4b82f3a.pdf?productCode=C83291"
+sha256 = "466666eefeb0a13b7ce3d9ba8fc73337407fc2e3f321c13c24ef422aebbf455e"
+
+[functions]
+CSB = ["CS", "NCS"]
+SCK = ["SCL", "SCLK"]
+SDI = ["SDA"]
+SDO = ["ADDR"]
+
+[rules]
+supply_vdd = { value = [1.71, 3.6], source = "table 2" }
+supply_vddio = { value = [1.2, 3.6], source = "table 2" }
+supply_max = { value = 4.25, source = "table 3" }
+signal_headroom = { value = 0.3, source = "table 3: signals up to VDDIO + 0.3 V" }
+input_levels = { value = [0.2, 0.8], source = "table 26: VIL and VIH as shares of VDDIO" }
+csb_pull_up = { value = 120000, source = "table 26" }
+spi_max_hz = { value = 10000000, source = "table 28" }
+i2c_addresses = { value = [118, 119], source = "section 5.2, by SDO" }
+start_up_us = { value = 1900, source = "table 2 allows 2 ms to the first communication" }
+trim_copied_us = { value = 2000, source = "table 2" }
+chip_id = { value = 88, source = "table 18" }
+
+[[package]]
+footprint = ["*LGA-8*"]
+pads = { 1 = "GND", 2 = "CSB", 3 = "SDI", 4 = "SCK", 5 = "SDO", 6 = "VDDIO", 7 = "GND", 8 = "VDD" }
+
+[[match]]
+when = [{ id = ["BMP280*"] }]

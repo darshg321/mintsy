@@ -1,0 +1,10 @@
+name = "Holes, logos and fiducials"
+description = "With a pad they are a landing and nothing more"
+status = "assumed"
+generic = true
+rank = 72
+model = "TestPoint"
+kind = "mechanical"
+
+[[match]]
+when = [{ symbol = ["Mechanical:*", "Graphic:*"] }, { refs = ["H", "MH", "FID", "LOGO", "HOLE"] }]

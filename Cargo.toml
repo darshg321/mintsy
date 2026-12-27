@@ -1,0 +1,61 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+board = { path = "crates/board" }
+kicad = { path = "crates/kicad" }
+library = { path = "crates/library" }
+cortexm = { path = "crates/cortexm" }
+stm32f4 = { path = "crates/stm32f4" }
+parts = { path = "crates/parts" }
+msp = { path = "crates/msp" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.9"
+anyhow = "1"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unused = { level = "deny", priority = -1 }
+missing_debug_implementations = "allow"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+# noise for register-level code
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+cast_possible_wrap = "allow"
+cast_precision_loss = "allow"
+cast_lossless = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+too_many_lines = "allow"
+unreadable_literal = "allow"
+similar_names = "allow"
+struct_excessive_bools = "allow"
+float_cmp = "allow"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = "line-tables-only"
+
+# fast rebuilds while developing, still quick enough to boot firmware
+[profile.dev]
+opt-level = 2
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3

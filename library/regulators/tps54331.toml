@@ -1,0 +1,35 @@
+# SW is held at its average voltage; the inductor passes it on and the loop closes through FB.
+name = "TPS54331"
+description = "3 A buck converter, 28 V, SO-8"
+manufacturer = "Texas Instruments"
+parts = ["TPS54331DR"]
+status = "tested"
+leaves_out = "ripple, switching noise, soft start, losses beyond a fixed efficiency"
+model = "BuckSw"
+
+[[datasheet]]
+title = "SLVS839"
+revision = "H"
+url = "https://www.ti.com/lit/ds/symlink/tps54331.pdf"
+sha256 = "f038dc3e6d1e6ab348fc1fe478f76510a7704f32f73bc6260b7713fbf46a0346"
+
+[functions]
+SW = ["PH", "LX", "SWITCH"]
+FB = ["VFB", "VSENSE", "FEEDBACK"]
+EN = ["ENA", "ON", "CE", "SHDN"]
+VIN = ["IN", "PVIN", "AVIN"]
+GND = ["PGND", "AGND", "GNDPAD"]
+NC = ["BST", "BOOT", "VBST", "SS*", "COMP", "PG", "MODE*", "VOS", "NC*"]
+
+[rules]
+vref = { value = 0.8, source = "section 7.3.2" }
+vin_min = { value = 3.5, source = "section 6.5, undervoltage lockout" }
+vin_max = { value = 28.0, source = "features" }
+amps_max = { value = 5.8, source = "section 6.5, current-limit threshold" }
+
+[[package]]
+footprint = ["", "*SO*8*", "*SOIC-8*"]
+pads = { 1 = "NC", 2 = "VIN", 3 = "EN", 4 = "NC", 5 = "FB", 6 = "NC", 7 = "GND", 8 = "SW", 9 = "GND" }
+
+[[match]]
+when = [{ id = ["TPS54331*"] }]

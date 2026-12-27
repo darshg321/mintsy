@@ -1,0 +1,17 @@
+name = "74ACT family"
+description = "Levels and drive of the ACT family"
+family = "ACT"
+manufacturer = "Texas Instruments"
+status = "tested"
+leaves_out = "delays, setup and hold times, maximum clock, supply current"
+
+[[datasheet]]
+title = "SCAS535 (SN74ACT08)"
+url = "https://www.ti.com/lit/ds/symlink/sn74act08.pdf"
+sha256 = "b67982e87bb83673bd9ac9a9ced2aaf71371831dab06b7017d7931fc10e69689"
+
+[rules]
+supply = { value = [4.5, 5.5], source = "Recommended Operating Conditions" }
+levels = { value = [{ from = 0, volts = [0.8, 2.0] }], source = "Recommended Operating Conditions: highest low and lowest high input from a supply of `from` volts, in volts or as a share of the supply" }
+ohms = { value = 15, source = "VOL and VOH at the rated current, as a resistance" }
+schmitt_volts = { value = [0.85, 1.55], source = "typical thresholds of Schmitt trigger inputs" }

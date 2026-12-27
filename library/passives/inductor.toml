@@ -1,0 +1,14 @@
+name = "Inductors and ferrite beads"
+description = "As a small resistance"
+status = "assumed"
+generic = true
+rank = 83
+leaves_out = "inductance, saturation"
+model = "Ferrite"
+kind = "passive"
+assumed = "DC resistance guessed at 0.1 Ohm; inductance is not simulated"
+params = { ohms = 0.1 }
+pads = { 1 = "1", 2 = "2" }
+
+[[match]]
+when = [{ symbol = ["*:L", "*:L_*", "*:FerriteBead*"], pins = 2 }, { refs = ["L", "FB"], pins = 2 }]

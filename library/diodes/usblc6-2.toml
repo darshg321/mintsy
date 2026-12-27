@@ -1,0 +1,31 @@
+# Breakdown between VBUS and GND 6 V at least; steering diodes from the data lines, figure 1.
+name = "USBLC6-2"
+description = "ESD protection for USB data lines and VBUS, SOT-23-6"
+manufacturer = "STMicroelectronics"
+parts = ["USBLC6-2SC6"]
+status = "tested"
+leaves_out = "pulses: a clamp is only seen to limit steady voltages. Leakage, capacitance"
+model = "DiodeArray"
+by_pad = true
+
+[[datasheet]]
+title = "USBLC6-2"
+url = "https://www.st.com/resource/en/datasheet/usblc6-2.pdf"
+sha256 = "bc30154f310cd631043214ed52571daefe04270587ec55072d49a23bd18b9068"
+
+[params]
+junctions = [
+  { a = "GND", k = "IO1", vf = 0.8 },
+  { a = "GND", k = "IO2", vf = 0.8 },
+  { a = "IO1", k = "VBUS", vf = 0.8 },
+  { a = "IO2", k = "VBUS", vf = 0.8 },
+  { a = "GND", k = "VBUS", vf = 0.8 },
+  { a = "VBUS", k = "GND", vf = 6.5, breakdown = true },
+]
+
+[[package]]
+footprint = ["*"]
+pads = { 1 = "IO1", 2 = "GND", 3 = "IO2", 4 = "IO2", 5 = "VBUS", 6 = "IO1" }
+
+[[match]]
+when = [{ id = ["USBLC6-2SC6*", "USBLC6-2"], pins = 6 }]

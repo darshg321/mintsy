@@ -1,0 +1,6 @@
+# A 2S pack at 2.6 V per cell: the 5 V regulator has run out of input.
+[board]
+extends = "../../../boards/mini-air/board.toml"
+
+[plugs.BAT1]
+params = { volts = 5.2, ohms = 0.03 }

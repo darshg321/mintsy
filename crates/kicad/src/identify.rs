@@ -1,0 +1,278 @@
+//! Decides which simulation model a component is, and says so honestly in the coverage report.
+use crate::finding;
+use crate::netlist::Component;
+use crate::values::{self, Unit};
+use board::{Finding, PartSpec, PinSpec, Severity};
+use library::pattern::{self, Captures};
+use library::{Condition, Kind, Library, Rule, ValueOf, logic, models};
+use serde::Serialize;
+use serde_json::{Map, Value};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Status {
+    /// Simulated from its value or datasheet.
+    Modelled,
+    /// Simulated, but with a guess named in `why`.
+    Assumed,
+    /// Its pins float: it does nothing in the simulation.
+    Unmodelled,
+    /// Nothing electrical to simulate.
+    Mechanical,
+    /// Marked "do not populate", or removed by the harness.
+    NotFitted,
+}
+
+/// One line of the coverage report.
+#[derive(Debug, Clone, Serialize)]
+pub struct Coverage {
+    #[serde(rename = "ref")]
+    pub reference: String,
+    pub value: String,
+    pub model: String,
+    pub status: Status,
+    pub kind: Kind,
+    /// Which rule or value led to this, and what is missing.
+    pub why: String,
+    /// Id of the library entry, empty when the library has none for this part.
+    pub entry: String,
+}
+
+#[derive(Debug)]
+pub struct Identified {
+    /// `None` when there is nothing to put in the simulation.
+    pub part: Option<PartSpec>,
+    /// Params read from the value string or part number.
+    pub from_value: Vec<String>,
+    pub coverage: Coverage,
+    pub findings: Vec<Finding>,
+}
+
+pub fn identify(library: &Library, component: &Component) -> Identified {
+    let not_fitted = !component.fitted || is_dnp(&component.value);
+    if not_fitted {
+        return without_part(component, Status::NotFitted, Kind::Chip, "marked do not populate");
+    }
+    let mut near_miss = None;
+    for rule in library.rules() {
+        let Some(captures) = rule.when.iter().find_map(|condition| fits(condition, component)) else { continue };
+        if component.pins.is_empty() {
+            let kind = rule.kind;
+            return without_part(component, Status::Mechanical, kind, "has no pads");
+        }
+        match apply(library, rule, &captures, component) {
+            Ok(mut identified) => {
+                identified.coverage.entry = library.entries().get(rule.entry).map_or_else(String::new, |entry| entry.id.clone());
+                return identified;
+            }
+            Err(why) => near_miss = near_miss.or(Some(why)),
+        }
+    }
+    if component.pins.is_empty() {
+        return without_part(component, Status::Mechanical, Kind::Mechanical, "has no pads");
+    }
+    let what = if component.value.is_empty() { &component.symbol } else { &component.value };
+    let why = near_miss.unwrap_or_else(|| format!("no model for {what} ({})", component.symbol));
+    unmodelled(component, why)
+}
+
+fn is_dnp(value: &str) -> bool {
+    value
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| ["DNP", "DNF", "DNI", "DNM", "NOFIT"].iter().any(|mark| word.eq_ignore_ascii_case(mark)))
+}
+
+fn without_part(component: &Component, status: Status, kind: Kind, why: &str) -> Identified {
+    let coverage = Coverage {
+        reference: component.reference.clone(),
+        value: component.value.clone(),
+        model: String::new(),
+        status,
+        kind,
+        why: why.to_owned(),
+        entry: String::new(),
+    };
+    Identified { part: None, from_value: Vec::new(), coverage, findings: Vec::new() }
+}
+
+fn unmodelled(component: &Component, why: String) -> Identified {
+    let pins = component.pins.iter().map(|pin| (pin.number.clone(), pin.net.clone()));
+    let pins = pins.map(|(number, net)| PinSpec { name: number.clone(), number, net }).collect();
+    finish(component, "Unmodelled", Kind::Chip, Status::Unmodelled, why, Map::new(), pins)
+}
+
+fn finish(
+    component: &Component,
+    model: &str,
+    kind: Kind,
+    status: Status,
+    why: String,
+    params: Map<String, Value>,
+    pins: Vec<PinSpec>,
+) -> Identified {
+    let (reference, value, model) = (component.reference.clone(), component.value.clone(), model.to_owned());
+    let coverage = Coverage {
+        reference: reference.clone(),
+        value: value.clone(),
+        model: model.clone(),
+        status,
+        kind,
+        why,
+        entry: String::new(),
+    };
+    let part = PartSpec { reference, value, model, external: false, params, pins };
+    Identified { part: Some(part), from_value: Vec::new(), coverage, findings: Vec::new() }
+}
+
+/// The strings that may hold a part number, best first.
+fn ids(component: &Component) -> impl Iterator<Item = &str> {
+    let symbol = component.symbol.split_once(':').map_or("", |(_, name)| name);
+    let skipped = |name: &str| matches!(name, "Datasheet" | "Description" | "Footprint") || name.starts_with("Sim.");
+    let fields = component.fields.iter().filter(move |(name, _)| !skipped(name)).map(|(_, value)| value.as_str());
+    [component.value.as_str(), symbol].into_iter().chain(fields)
+}
+
+fn fits(condition: &Condition, component: &Component) -> Option<Captures> {
+    let any = |patterns: &[String], text: &str| patterns.iter().any(|p| pattern::matches(p, text).is_some());
+    let letters = component.reference.trim_end_matches(|c: char| c.is_ascii_digit());
+    let holds = (condition.symbol.is_empty() || any(&condition.symbol, &component.symbol))
+        && (condition.footprint.is_empty() || any(&condition.footprint, &component.footprint))
+        && (condition.description.is_empty() || any(&condition.description, &component.description))
+        && (condition.refs.is_empty() || condition.refs.iter().any(|r| r.eq_ignore_ascii_case(letters)))
+        && condition.pins.is_none_or(|count| count == component.pins.len());
+    if !holds {
+        return None;
+    }
+    if !condition.logic.is_empty() {
+        return ids(component).find_map(|text| logic::matches(&condition.logic, text));
+    }
+    if condition.id.is_empty() {
+        return Some(Captures::new());
+    }
+    ids(component).find_map(|text| condition.id.iter().find_map(|p| pattern::matches(p, text)))
+}
+
+/// Builds the part, or says why this rule cannot be used after all.
+fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Component) -> Result<Identified, String> {
+    let model = models::find(&rule.model).ok_or_else(|| format!("unknown model {}", rule.model))?;
+    if model.name == "Unmodelled" {
+        return Ok(unmodelled(component, rule.note.clone().unwrap_or_default()));
+    }
+    let package =
+        rule.package.iter().find(|package| package.footprint.iter().any(|p| pattern::matches(p, &component.footprint).is_some()));
+    let mut pins = Vec::with_capacity(component.pins.len());
+    let mut nameless = Vec::new();
+    let mut findings = Vec::new();
+    for pin in &component.pins {
+        let by_symbol = if rule.by_pad { None } else { role_of(rule, model.roles, &pin.function) };
+        let by_datasheet = package.and_then(|package| package.pads.get(&pin.number)).cloned();
+        if let (Some(symbol), Some(datasheet)) = (&by_symbol, &by_datasheet)
+            && symbol != datasheet
+        {
+            findings.push(finding(
+                Severity::Error,
+                "symbol-pinout",
+                &[&component.reference],
+                format!(
+                    "{} pad {} is {datasheet} on the {} in this package, but the schematic symbol calls it {}. \
+                         The simulation follows the datasheet.",
+                    component.reference, pin.number, component.value, pin.function
+                ),
+            ));
+        }
+        // A pin with a name we do not know is not what its pad number suggests: pad 1 of a crystal is OSC1, but
+        // the "EN" on pad 1 of a powered oscillator is not. Two-pin parts leave no room for that mistake.
+        let unnamed = pin.function.is_empty() || pin.function == pin.number || component.pins.len() == 2;
+        let role = by_datasheet.or(by_symbol).or_else(|| rule.pads.get(&pin.number).filter(|_| unnamed).cloned());
+        let name = role.unwrap_or_else(|| {
+            let plain = clean(&pin.function);
+            let harmless = model.roles.is_empty() || matches!(plain.as_str(), "EP" | "EH" | "NC" | "PAD");
+            if !harmless {
+                nameless.push(pin.number.as_str());
+            }
+            if plain.is_empty() || model.roles.is_empty() { pin.number.clone() } else { plain }
+        });
+        pins.push(PinSpec { number: pin.number.clone(), name, net: pin.net.clone() });
+    }
+    let missing: Vec<_> = model.required.iter().copied().filter(|role| !pins.iter().any(|pin| pin.name == *role)).collect();
+    if !missing.is_empty() {
+        return Err(format!("looks like {}, but no pad could be matched to {}", model.name, missing.join(", ")));
+    }
+
+    let (params, from_value, unread) = params(library, rule, captures, component)?;
+    let mut why: Vec<String> = [&rule.note, &rule.assumed, &unread].into_iter().flatten().cloned().collect();
+    if !nameless.is_empty() && !rule.pads.is_empty() {
+        why.push(format!("pads {} have no electrical role", nameless.join(", ")));
+    } else if !nameless.is_empty() {
+        why.push(format!("pads {} are ignored: their names are unknown", nameless.join(", ")));
+    }
+    let status = match rule.kind {
+        Kind::Mechanical => Status::Mechanical,
+        _ if rule.assumed.is_some() || unread.is_some() => Status::Assumed,
+        _ => Status::Modelled,
+    };
+    let mut identified = finish(component, model.name, rule.kind, status, why.join("; "), params, pins);
+    identified.from_value = from_value;
+    identified.findings = findings;
+    Ok(identified)
+}
+
+type Params = (Map<String, Value>, Vec<String>, Option<String>);
+
+fn params(library: &Library, rule: &Rule, captures: &Captures, component: &Component) -> Result<Params, String> {
+    let mut params = library.params(rule, captures);
+    let mut from_value: Vec<String> =
+        captures.iter().map(|(name, _)| if name == "mhz" { "hz".to_owned() } else { name.clone() }).collect();
+    let mut unread = None;
+    let (key, unit) = match rule.value {
+        None => return Ok((params, from_value, None)),
+        Some(ValueOf::Ohms) => ("ohms", Unit::Ohm),
+        Some(ValueOf::Farads) => ("farads", Unit::Farad),
+        Some(ValueOf::Hz) => ("hz", Unit::Hertz),
+    };
+    let anywhere =
+        |unit| ids(component).chain([component.description.as_str()]).find_map(|text| values::parse_explicit(text, unit));
+    match values::parse(&component.value, unit).or_else(|| anywhere(unit)) {
+        Some(number) => {
+            params.insert(key.to_owned(), number.into());
+            from_value.push(key.to_owned());
+        }
+        None => match &rule.value_optional {
+            Some(text) => unread = Some(format!("cannot read '{}': {text}", component.value)),
+            None => return Err(format!("value '{}' is not understood", component.value)),
+        },
+    }
+    if unit == Unit::Farad
+        && let Some(volts) = anywhere(Unit::Volt)
+    {
+        params.insert("volts_max".to_owned(), volts.into());
+    }
+    Ok((params, from_value, unread))
+}
+
+/// "~{CS}" and "#CS" -> "CS"
+fn clean(function: &str) -> String {
+    function.chars().filter(|c| !matches!(c, '~' | '{' | '}' | '#')).collect::<String>().trim().to_ascii_uppercase()
+}
+
+/// A pin named "`AP_SDA/AP_SDIO/AP_SDI`" is any of its names.
+fn role_of(rule: &Rule, roles: &[&str], function: &str) -> Option<String> {
+    let whole = clean(function);
+    if whole.is_empty() {
+        return None;
+    }
+    if rule.gpio
+        && let Some(port) = models::gpio_name(&whole)
+    {
+        return Some(port);
+    }
+    let names: Vec<&str> =
+        std::iter::once(whole.as_str()).chain(whole.split(['/', '(', ')', ' ']).filter(|name| !name.is_empty())).collect();
+    let exact = names.iter().find(|name| roles.contains(name)).map(|name| (*name).to_owned());
+    exact.or_else(|| {
+        names.iter().find_map(|name| {
+            let known = |patterns: &Vec<String>| patterns.iter().any(|p| pattern::matches(p, name).is_some());
+            rule.functions.iter().find(|(_, patterns)| known(patterns)).map(|(role, _)| role.clone())
+        })
+    })
+}

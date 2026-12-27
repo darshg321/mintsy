@@ -1,0 +1,42 @@
+name = "LMV321, LMV358, LMV324"
+description = "Rail-to-rail output op-amps, 2.7 to 5.5 V"
+manufacturer = "Texas Instruments"
+parts = ["LMV321IDBVR", "LMV358IDR", "LMV324IDR"]
+status = "tested"
+leaves_out = "offset, bias current, bandwidth, slew rate, noise. Only DC levels: signals through capacitors and oscillators do not work"
+model = "OpAmp"
+by_pad = true
+
+[[datasheet]]
+title = "SLOS263"
+revision = "Y"
+url = "https://www.ti.com/lit/ds/symlink/lmv321.pdf"
+sha256 = "6ba1349927d9d7ba1c1e74ccab520121d942ed2ac060be1dc46cd5009d7fcc4b"
+
+[rules]
+volts_min = { value = 2.7, source = "recommended operating conditions" }
+volts_max = { value = 5.5, source = "recommended operating conditions" }
+drop_high = { value = 0.01, source = "electrical characteristics, output swing from the positive rail" }
+drop_low = { value = 0.06, source = "electrical characteristics, output swing from the negative rail" }
+headroom = { value = 1.0, source = "electrical characteristics, common-mode range below the positive rail" }
+
+[[match]]
+when = [{ id = ["LMV321*"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1IN+", 2 = "V-", 3 = "1IN-", 4 = "1OUT", 5 = "V+" }
+
+[[match]]
+when = [{ id = ["LMV358*"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1OUT", 2 = "1IN-", 3 = "1IN+", 4 = "V-", 5 = "2IN+", 6 = "2IN-", 7 = "2OUT", 8 = "V+" }
+
+[[match]]
+when = [{ id = ["LMV324*"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1OUT", 2 = "1IN-", 3 = "1IN+", 4 = "V+", 5 = "2IN+", 6 = "2IN-", 7 = "2OUT", 8 = "3OUT", 9 = "3IN-", 10 = "3IN+", 11 = "V-", 12 = "4IN+", 13 = "4IN-", 14 = "4OUT" }

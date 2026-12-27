@@ -1,0 +1,16 @@
+name = "74AC family"
+description = "Levels and drive of the AC family"
+family = "AC"
+manufacturer = "Texas Instruments"
+status = "tested"
+leaves_out = "delays, setup and hold times, maximum clock, supply current"
+
+[[datasheet]]
+title = "SCAS536 (SN74AC08)"
+url = "https://www.ti.com/lit/ds/symlink/sn74ac08.pdf"
+sha256 = "480a6ed5e24f96d2e812484d611e2cf92702083cede598a34993e4874216f787"
+
+[rules]
+supply = { value = [2.0, 6.0], source = "Recommended Operating Conditions" }
+levels = { value = [{ from = 0, share = [0.3, 0.7] }], source = "Recommended Operating Conditions: highest low and lowest high input from a supply of `from` volts, in volts or as a share of the supply" }
+ohms = { value = 15, source = "VOL and VOH at the rated current, as a resistance" }

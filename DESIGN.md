@@ -1,0 +1,262 @@
+# BoardSim design
+
+Simulates a KiCad board running its real, unmodified firmware. Signals only: DC voltages, logic levels,
+buses. No inductance, no transients, no EMI.
+
+```
+KiCad project --(kicad)--> BoardSpec --(board + parts)--> Fabric: nets, pins, voltages, buses, findings
+                                                              ^ pins
+firmware .hex --------------(stm32f4)--> Soc: F405 peripherals
+                                                              ^ Bus trait
+                                         (cortexm)--> Cpu: ARMv7E-M interpreter
+browser, Betaflight app <--(app)--> CLI, web UI, video, USB over TCP/WebSocket
+```
+
+One process, one thread for the simulation. Rust only, no C or Python dependencies at run time
+(`kicad-cli` is called once, at import).
+
+## Rules
+
+- **Wiring is never assumed.** No code may say "the gyro is on SPI1". The firmware chooses pins through
+  MODER/AFR, the netlist decides what those pins touch, and the fabric decides who hears a byte.
+- **Strict Rust.** `unsafe` is denied, clippy `all` is denied, no `unwrap` outside tests, no panics on bad
+  firmware behaviour or bad boards: report a `Finding` or return an error.
+- **Speed.** Target: Betaflight at 0.5x real time or better in release. No allocation, hashing or string work
+  per instruction, per bus byte or per pin edge. Precompute at start, index with ids.
+- **Models come from datasheets**, cross-checked against the Betaflight driver that talks to them. Do not copy
+  ArduPilot code (GPL); reading it to learn behaviour is fine. Mini-Air datasheets are in
+  `~/coding/mini-air/PCB/datasheets/`.
+- Comments say why, and cite the datasheet section for magic numbers. Keep files under ~800 lines.
+- Virtual time only. Results must be deterministic: no wall clock, no hash iteration order, seeded noise.
+
+## Crates and owners
+
+| Crate | Contents |
+|---|---|
+| `board` | `BoardSpec`, `Fabric`, `Part`/`SpiTarget`/`I2cTarget` traits, solver, signal paths, trace, findings |
+| `parts` | chip models, passives, power parts, plug-in modules; `pub fn model(&PartSpec) -> Option<Box<dyn Part>>` |
+| `library` | the parts library: format, checks and search of the entries in `library/`, model table |
+| `kicad` | netlist import, part identification by the library, harness, fault injection |
+| `cortexm` | CPU, NVIC, SysTick, SCB, DWT, FPU |
+| `stm32f4` | peripherals, `Soc` (implements `Bus`, owns the `Fabric`), `Machine`, firmware loader, `otg.rs` |
+| `msp` | MSP and CLI client for Betaflight over a byte stream |
+| `app` | the `boardsim` binary |
+
+## cortexm
+
+```rust
+impl Memory {            // regions; index lookups must be cheap (no search on the hot path)
+    pub fn new(regions: Vec<Region>) -> Self;
+    pub fn set_alias(&mut self, target: u32);              // what appears at 0x0000_0000 (boot mode)
+    pub fn read(&self, address: u32, out: &mut [u8]) -> Result<(), BusError>;
+    pub fn write(&mut self, address: u32, data: &[u8]) -> Result<(), BusError>;  // ignores `writable`; drops stale decoded code
+    pub fn read_u32 / read_u16 / read_u8 / write_u32 / write_u16 / write_u8;     // same rules, fast
+}
+pub enum Stop { Deadline, ResetRequested, Lockup { pc: u32, reason: String }, Breakpoint { pc: u32 } }
+impl Cpu {
+    pub fn new() -> Self;
+    pub fn reset(&mut self, mem: &Memory);                 // SP and PC from address 0 (through the alias); keeps cycle count
+    pub fn run<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, until: Cycles) -> Stop;
+    pub fn cycles(&self) -> Cycles;
+    pub fn pc(&self) -> u32;  pub fn reg(&self, n: usize) -> u32;
+    pub fn instructions(&self) -> u64;
+    pub fn set_breakpoint(&mut self, pc: u32, on: bool);   // debugging; free when unused
+}
+```
+
+`run` calls `bus.tick` at `bus.deadline()`, takes interrupts, and jumps time forward on WFI/WFE.
+Private peripherals (0xE000_0000..0xE010_0000) are handled inside the crate and never reach `Bus`.
+
+## stm32f4
+
+```rust
+impl Machine {
+    pub fn new(spec: &BoardSpec, models: ModelFactory, firmware: &Firmware) -> Result<Self, String>;
+    pub fn run_for(&mut self, ns: Ns) -> Result<(), String>;   // Err = CPU lockup, with a readable reason
+    pub fn now(&self) -> Ns;
+    pub fn board(&mut self) -> &mut Fabric;
+    pub fn usb(&mut self) -> &mut OtgFs;
+    pub fn cpu(&self) -> &Cpu;
+    pub fn status(&self) -> serde_json::Value;                 // clock, resets, boot mode, pin map, MIPS inputs
+}
+impl Firmware { pub fn load(path: &Path) -> Result<Self, String>; }   // .hex, .bin, .elf
+```
+
+- `Soc` owns the `Fabric`. GPIO is the only thing that drives MCU pins; peripherals ask GPIO which pad
+  carries e.g. SPI1_SCK right now and pass that `PinId` (or `None`) to the fabric.
+- VDD out of range or NRST low holds the CPU in reset. BOOT0 and PB2 (BOOT1) are sampled at reset and pick
+  flash, system ROM or SRAM at address 0. Booting anything but flash is reported as a finding and stops the CPU.
+- HSE runs only if `fabric.crystal_hz(PH0)` finds a crystal. A crystal different from what the firmware
+  assumes gives wrong clocks, as in reality.
+- Backup registers and RCC_CSR reset flags survive a software reset (Betaflight reboots forever otherwise).
+- DMA streams choose requests by CHSEL using the reference manual tables, not per-board wiring.
+- Timer-paced DMA to GPIO BSRR (bitbang DShot) is one `Wave`, not one event per edge; timer-paced DMA from
+  GPIO IDR (telemetry capture) uses `fabric.sample`.
+
+### `otg.rs` (USB owner)
+
+```rust
+impl OtgFs {
+    pub fn new() -> Self;
+    pub fn reset(&mut self);
+    pub fn read(&mut self, offset: u32, now: Ns) -> u32;       // 0x5000_0000 + offset, word access
+    pub fn write(&mut self, offset: u32, value: u32, now: Ns);
+    pub fn next_event(&self) -> Option<Ns>;
+    pub fn tick(&mut self, now: Ns);
+    pub fn irq(&self) -> bool;                                 // OTG_FS global interrupt, IRQ 67
+    pub fn set_cable(&mut self, connected: bool);              // soc: D+/D- reach a UsbHost and VBUS is up
+    pub fn host_send(&mut self, data: &[u8]);                  // bytes typed into the virtual serial port
+    pub fn host_take(&mut self) -> Vec<u8>;
+    pub fn configured(&self) -> bool;
+}
+```
+
+## board additions the other crates rely on
+
+```rust
+fabric.crystal_hz(pin) -> Option<f64>      // also ctx.crystal_hz(pin)
+fabric.set_trace(on: bool); fabric.take_trace() -> Vec<TraceEvent>
+enum TraceEvent {                          // names are ids; resolve with fabric.net_name / part_name
+    Level { ns, net: NetId, level }, Spi { ns, part: PartId, mosi: u8, miso: u8 },
+    I2c { ns, part: Option<PartId>, kind, byte }, Serial { ns, net: NetId, byte: SerialByte }, Wave { ns, net: NetId, wave: Rc<Wave> },
+}
+```
+
+## Models, pins and params
+
+Pin role names are the contract between `kicad` (assigns them) and `parts` (looks them up). Several pads may
+share a name.
+
+| Model | Pins | Params |
+|---|---|---|
+| `STM32F405` | `PA0`..`PH1`, `BOOT0`, `NRST`, `VBAT`, `VDD`, `VDDA`, `VSS`, `VSSA`, `VCAP_1`, `VCAP_2` | |
+| `ICM42688P` | `VDD` `VDDIO` `GND` `CS` `SCLK` `SDI` `SDO` `INT1` `INT2` `RESV` | |
+| `BMP280` | `VDD` `VDDIO` `GND` `CSB` `SCK` `SDI` `SDO` | |
+| `W25Q128` | `VCC` `GND` `CS` `CLK` `DI` `DO` `WP` `HOLD` | |
+| `AT7456E` | `DVDD` `AVDD` `PVDD` `DGND` `AGND` `PGND` `CS` `SCLK` `SDIN` `SDOUT` `RESET` `VIN` `VOUT` `SAG` `LOS` `VSYNC` `HSYNC` `SYNC_IN` `CLKIN` `XFB` `CLKOUT` `EP` `NC` | |
+| `MAX3421E` | `VCC` `VL` `GND` `SS` `SCLK` `MOSI` `MISO` `INT` `RES` `DP` `DM` `VBCOMP` `XI` `XO` `GPIN0`.. `GPOUT0`.. `GPX` | |
+| `UsbSerial` | `VCCIO` `VCORE` `VPHY` `VPLL` `VREGIN` `VREGOUT` `GND` `DP` `DM` `OSCI` `OSCO` `REF` `RESET` `PWREN` `TXD_A` `RXD_A` `RTS_A` `DTR_A` .. `_B` | `rails`, `regulator_input`, `regulator_volts`, `crystal_hz`, `reference_ohms` |
+| `Ldo` | `IN` `OUT` `EN` `GND` `PG` `NC` | `volts`, `dropout`, `vin_min`, `vin_max` |
+| `Buck` | `VIN` `VOUT` `SW` `FB` `EN` `GND` `DNC` | `vref`, `vin_min`, `vin_max`, `ratio_min` (Vin/Vout) |
+| `Resistor` / `Capacitor` | `1` `2` | `ohms` / `farads`, `volts_max` |
+| `Ferrite` | `1` `2` | `ohms` (treat as a small resistor) |
+| `Diode` / `Led` | `A` `K` | `vf`, `amps_max` / `vf`, `color` |
+| `PMosfet` / `NMosfet` | `G` `S` `D` | `vgs_th`, `rds_on`, `vgs_max` |
+| `Switch` | `1` `2` (pads of one pole share a name) | `closed` |
+| `Crystal` | `OSC1` `OSC2` `GND` | `hz` |
+| `UsbConnector` | `VBUS` `DP` `DM` `CC1` `CC2` `GND` `SBU1` `SBU2` `SHIELD` | |
+| `Connector` / `TestPoint` | pad numbers | |
+| `Logic` | names of its function tables: `1A`, `QH`, `SRCLK`; `VCC` or `VCCA` `VCCB`, `GND` | from entry and family: `cells`, `supply`, `levels`, `ohms` |
+| `BuckSw` (buck without an output pin) | `VIN` `SW` `FB` `EN` `GND` `NC` | as `Buck` |
+| `LoadSwitch` | `IN` `OUT` `EN` `GND` `FAULT` `NC` | `rds_on`, `amps_max`, `volts_min`, `volts_max`, `enable_volts`, `active_low`, `discharge` |
+| `Supervisor` | `VDD` `GND` `RESET` `MR` `NC` | `volts`, `hysteresis`, `delay_ms`, `active_high`, `open_drain` |
+| `OpAmp` / `Comparator` | `V+` `V-` `1IN+` `1IN-` `1OUT` .. `4OUT` | `volts_min`, `volts_max`, `drop_high`, `drop_low`, `headroom` / `open_drain`, `ohms` |
+| `Npn` / `Pnp` | `B` `C` `E` | `gain`, `vbe`, `ohms_on`, `amps_max` |
+| `DiodeArray` (pairs, clamps, RGB LEDs) | `A` `K` `COM` `A1` `K2` `R` `G` `B` `IO1` .. | `junctions`, or `volts` / `standoff` / `zener` |
+| `Thermistor` / `Potentiometer` | `1` `2` / `1` `W` `3` | `ohms`, `beta`, `temperature_c` / `ohms`, `position` |
+| `Selector` (change-over switch) | `COM` `T1` .. `T4` | `position`, 0 = none |
+| `Relay` | `COIL1` `COIL2` `COM` `NO` `NC` | `coil` (volts), `watts`, `pull_in`, `drop_out` |
+| `Unmodelled` | pad numbers | |
+
+Plug-ins (`external: true`), wired by the harness file:
+
+| Model | Pins | Params |
+|---|---|---|
+| `Battery` | `POS` `NEG` | `volts`, `ohms` |
+| `UsbHost` | `VBUS` `DP` `DM` `CC` `GND` | `volts` |
+| `Esc4in1` | `VBAT` `GND` `M1`..`M4` `CURR` | `pole_pairs`, `kv`, `amps_scale` |
+| `CrsfReceiver` | `VCC` `GND` `TX` `RX` | |
+| `GpsUblox` | `VCC` `GND` `TX` `RX` | `lat`, `lon`, `sats` |
+| `Qmc5883l` | `VCC` `GND` `SCL` `SDA` | |
+| `AnalogCamera` | `VCC` `GND` `VIDEO` `OSD` | `pal` |
+| `VtxTramp` | `VCC` `GND` `VIDEO` `DATA` | |
+
+Farad, ohm and hertz params are plain numbers in base units.
+
+## Parts library
+
+Everything known about a part is one file, `library/<category>/<id>.toml`: how to recognise it, its pads, its
+datasheet and the figures taken from it, how far to trust it, and which model simulates it. The entries are built into
+the binary and serve every board. A user's own entries go into `~/.config/boardsim/library` (or the folders in
+`$BOARDSIM_LIBRARY`) or `library/` next to a `board.toml`; they add parts, or replace the entry of the same name, without
+compiling anything. `boardsim parts` lists them, `boardsim parts show BMP280` shows one.
+
+```toml
+name = "AMS1117"
+description = "1 A LDO, SOT-223"
+manufacturer = "Advanced Monolithic Systems"
+parts = ["AMS1117-3.3", "AMS1117-5.0"]     # for people and for the tests; [[match]] decides
+lcsc = ["C6186"]
+status = "tested"                          # verified | tested | assumed
+leaves_out = "noise, transients, heat"     # what the simulation does not do
+model = "Ldo"                              # from the table above
+
+[[datasheet]]                              # one per document
+title = "DS1117"
+revision = ""
+url = "http://www.advanced-monolithic.com/pdf/ds1117.pdf"
+sha256 = "189a26..."                       # of the PDF. PDFs themselves stay out of the project
+
+[rules]                                    # figures, each with its table or page; the model reads them as params
+dropout = { value = 1.1, source = "electrical characteristics, at 0.8 A" }
+vin_min = { value = 1.5, source = "dropout only; no lockout" }
+vin_max = { value = 15.0, source = "absolute maximum ratings" }
+
+[[package]]                                # datasheet pinout; it beats the schematic symbol, and a difference is reported
+footprint = ["*SOT-223*"]
+pads = { 1 = "GND", 2 = "OUT", 3 = "IN", 4 = "OUT" }
+
+[[match]]                                  # one or more ways to recognise it
+when = [{ id = ["AMS1117-{volts}*"] }]     # value, symbol name or any field; {volts} becomes a param
+```
+
+- **status**: `verified` = tested against its datasheet and with a real driver talking to it (the Mini-Air chips under
+  Betaflight), `tested` = against its datasheet only, `assumed` = typical figures. Only entries with a datasheet may claim
+  more than `assumed`.
+- **`when`** holds any of `id`, `logic`, `symbol`, `footprint`, `description`, `refs`, `pins`; all that are given must fit,
+  and any one of the list is enough. `*` is any text.
+- **A `[[match]]` may override** every field from `model` down (`model`, `package`, `functions`, `rules`, `params`...), for
+  variants with another voltage or pinout.
+- **`functions`** gives other names symbols use for a role: `EN = ["CE", "SHDN"]`. `by_pad = true` ignores the symbol's
+  names. `params` are settings of the model that are no figures of a datasheet.
+- **`generic = true`** marks an entry that catches parts by symbol or reference letter ("*:R"). `rank` puts it after the
+  real parts, which have rank 0. User entries go first within a rank.
+- **Logic chips** need no code: `[[cell]]` holds the function table as printed, inputs `L H X ^ v D`, outputs
+  `L H Z = ! D d` (see `library::logic::Row`), and `when = [{ logic = ["595"] }]` recognises the function in every family.
+  Levels and drive of a family are entries of their own in `library/logic/families/`.
+- Mistakes are refused with file, line and field: `library/x.toml:18: package[0].pads.3: model Ldo has no pin VOUT`.
+
+How to add a part:
+
+1. Get the datasheet, and `sha256sum` it. Copy an entry of the same model and change the header.
+2. Copy the pinout table into `[[package]]` and the figures into `[rules]`, each with its table. An entry that lacks a
+   figure its model needs is refused and the message names it.
+3. Put it into `~/.config/boardsim/library/` and run `boardsim check` on a board that has the part.
+4. To keep it, move it into `library/<category>/`. `cargo test -p library -p parts` then compares it with its own figures.
+5. A chip that needs code gets a file in `crates/parts/src`, a line in `parts::model`, and a row in
+   `crates/library/src/models.rs` with its pins and the figures it `needs`. Its numbers stay in the entry; the model reads
+   them with `library::Figures`.
+
+## Harness and faults (`boards/<name>/board.toml`)
+
+```toml
+[board]
+schematic = "~/coding/mini-air/PCB/Mini-Air-FC.kicad_sch"
+firmware = "~/coding/mini-air/firmware/build/betaflight_2026.12.2_STM32F405_MINIAIR.hex"
+
+[parts.X3]               # override what the library guessed
+params = { hz = 8e6 }
+
+[plugs.ESC1]             # a plug-in module and how its wires are soldered
+model = "Esc4in1"
+wires = { GND = "J2.1", VBAT = "J2.2", M1 = "J2.3" }
+```
+
+A wire end is `REF.PAD` or a net name. Faults, on the command line or in the UI, as text:
+
+`swap U2.13 U2.14` | `cut U2.1` | `short /SCL GND` | `value R23 10k` | `remove R19` | `move ESC1.M1 J2.4`
+
+## Findings
+
+Stable codes, lower-case with dashes. Always name refs, and write the message for someone holding the board:
+what is wrong and what it will do.

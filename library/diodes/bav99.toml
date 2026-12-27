@@ -1,0 +1,27 @@
+# Forward voltage 0.715 V at 1 mA, 1 V at 50 mA at most.
+name = "BAV99"
+description = "Two switching diodes in series, SOT-23"
+manufacturer = "Nexperia"
+parts = ["BAV99"]
+status = "tested"
+leaves_out = "reverse leakage, capacitance, recovery, temperature"
+model = "DiodeArray"
+by_pad = true
+
+[[datasheet]]
+title = "BAV99_SER"
+url = "https://assets.nexperia.com/documents/data-sheet/BAV99_SER.pdf"
+sha256 = "1983d4d246f4c790ba5ba9c06d92c6d51bcfc359db212f6303d6a24c930d93c0"
+
+[params]
+junctions = [
+  { a = "A1", k = "COM", vf = 0.7, ohms = 4.0 },
+  { a = "COM", k = "K2", vf = 0.7, ohms = 4.0 },
+]
+
+[[package]]
+footprint = ["", "*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*"]
+pads = { 1 = "A1", 2 = "K2", 3 = "COM" }
+
+[[match]]
+when = [{ id = ["BAV99*"], pins = 3 }]

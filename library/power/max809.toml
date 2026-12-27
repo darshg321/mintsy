@@ -1,0 +1,104 @@
+name = "MAX809, MAX810"
+description = "Reset supervisors, SOT-23; MAX810 is active high"
+manufacturer = "onsemi"
+parts = ["MAX809SN293D3T1G", "MAX809STRG", "MAX809LTRG", "MAX810STRG"]
+status = "tested"
+leaves_out = "tolerance of threshold and delay, reaction to short glitches"
+model = "Supervisor"
+
+[[datasheet]]
+title = "MAX809S-D"
+url = "https://www.onsemi.com/pdf/datasheet/max809s-d.pdf"
+sha256 = "545b660f1beafa675b4497ee7e0dcab0ac8dce8e29a5aea3e7a79b5426adb858"
+
+[functions]
+VDD = ["VCC", "VIN"]
+RESET = ["RST", "RESET*"]
+GND = ["VSS"]
+MR = ["MR*"]
+NC = ["CT", "NC*"]
+
+[rules]
+delay_ms = { value = 240, source = "electrical characteristics, reset timeout" }
+
+[[package]]
+footprint = ["*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*", "", "*SC-70*", "*SOT-323*"]
+pads = { 1 = "GND", 2 = "RESET", 3 = "VDD" }
+
+[[match]]
+when = [{ id = ["MAX809SN463*", "MAX809SQ463*", "MAX809L*"] }]
+
+[match.rules]
+volts = { value = 4.63, source = "electrical characteristics, reset threshold at 25 C" }
+
+[[match]]
+when = [{ id = ["MAX810SN463*", "MAX810SQ463*", "MAX810L*"] }]
+params = { active_high = true }
+
+[match.rules]
+volts = { value = 4.63, source = "electrical characteristics, reset threshold at 25 C" }
+
+[[match]]
+when = [{ id = ["MAX809SN438*", "MAX809SQ438*", "MAX809M*"] }]
+
+[match.rules]
+volts = { value = 4.38, source = "electrical characteristics, reset threshold at 25 C" }
+
+[[match]]
+when = [{ id = ["MAX810SN438*", "MAX810SQ438*", "MAX810M*"] }]
+params = { active_high = true }
+
+[match.rules]
+volts = { value = 4.38, source = "electrical characteristics, reset threshold at 25 C" }
+
+[[match]]
+when = [{ id = ["MAX809SN400*", "MAX809SQ400*", "MAX809J*"] }]
+
+[match.rules]
+volts = { value = 4.0, source = "electrical characteristics, reset threshold at 25 C" }
+
+[[match]]
+when = [{ id = ["MAX810SN400*", "MAX810SQ400*", "MAX810J*"] }]
+params = { active_high = true }
+
+[match.rules]
+volts = { value = 4.0, source = "electrical characteristics, reset threshold at 25 C" }
+
+[[match]]
+when = [{ id = ["MAX809SN308*", "MAX809SQ308*", "MAX809T*"] }]
+
+[match.rules]
+volts = { value = 3.08, source = "electrical characteristics, reset threshold at 25 C" }
+
+[[match]]
+when = [{ id = ["MAX810SN308*", "MAX810SQ308*", "MAX810T*"] }]
+params = { active_high = true }
+
+[match.rules]
+volts = { value = 3.08, source = "electrical characteristics, reset threshold at 25 C" }
+
+[[match]]
+when = [{ id = ["MAX809SN293*", "MAX809SQ293*", "MAX809S*"] }]
+
+[match.rules]
+volts = { value = 2.93, source = "electrical characteristics, reset threshold at 25 C" }
+
+[[match]]
+when = [{ id = ["MAX810SN293*", "MAX810SQ293*", "MAX810S*"] }]
+params = { active_high = true }
+
+[match.rules]
+volts = { value = 2.93, source = "electrical characteristics, reset threshold at 25 C" }
+
+[[match]]
+when = [{ id = ["MAX809SN263*", "MAX809SQ263*", "MAX809R*"] }]
+
+[match.rules]
+volts = { value = 2.63, source = "electrical characteristics, reset threshold at 25 C" }
+
+[[match]]
+when = [{ id = ["MAX810SN263*", "MAX810SQ263*", "MAX810R*"] }]
+params = { active_high = true }
+
+[match.rules]
+volts = { value = 2.63, source = "electrical characteristics, reset threshold at 25 C" }

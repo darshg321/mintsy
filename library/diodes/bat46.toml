@@ -1,0 +1,22 @@
+name = "BAT46"
+description = "100 V 150 mA Schottky diode"
+manufacturer = "Vishay"
+parts = ["BAT46", "BAT46W"]
+status = "tested"
+leaves_out = "reverse leakage, capacitance, recovery, temperature"
+model = "Diode"
+pads = { 1 = "K", 2 = "A" }
+functions = { K = ["C", "CATHODE", "-"], A = ["ANODE", "+"] }
+
+[[datasheet]]
+title = "85662"
+url = "https://www.vishay.com/docs/85662/bat46.pdf"
+sha256 = "c5afe62eb229e57488ffd2ae268d894ad5ec1e9a3fd900187f4d7513f318a42b"
+
+[rules]
+vf = { value = 0.35, source = "forward characteristics, see ohms" }
+ohms = { value = 2.6, source = "slope of the forward voltage over current" }
+amps_max = { value = 0.15, source = "maximum ratings, average forward current" }
+
+[[match]]
+when = [{ id = ["BAT46*"], pins = 2 }]

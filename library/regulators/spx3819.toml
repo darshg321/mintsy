@@ -1,0 +1,33 @@
+name = "SPX3819"
+description = "500 mA LDO with enable, SOT-23-5"
+manufacturer = "MaxLinear"
+parts = ["SPX3819M5-L-3-3/TR"]
+status = "tested"
+leaves_out = "noise, transients, foldback of the current limit, heat"
+model = "Ldo"
+
+[[datasheet]]
+title = "SPX3819"
+url = "https://assets.maxlinear.com/web/documents/spx3819.pdf"
+sha256 = "43b63129331150a20339623920ea9f7be758d93e700a3459beb190d483ad35a2"
+
+[functions]
+IN = ["VIN", "VI"]
+OUT = ["VOUT", "VO", "TAB"]
+EN = ["CE"]
+GND = ["VSS"]
+NC = ["NC*", "BP", "BYP"]
+
+[rules]
+volts = { value = 3.3, source = "ordering information" }
+dropout = { value = 0.34, source = "features, at full load" }
+vin_min = { value = 2.5, source = "operating ratings" }
+vin_max = { value = 16.0, source = "operating ratings" }
+amps_max = { value = 0.8, source = "electrical characteristics, current limit" }
+
+[[package]]
+footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-353*", "*SOT-25*", "*TSOT*"]
+pads = { 1 = "IN", 2 = "GND", 3 = "EN", 4 = "NC", 5 = "OUT" }
+
+[[match]]
+when = [{ id = ["SPX3819M5-L-3-3*", "SPX3819M5-L-3.3*"] }]

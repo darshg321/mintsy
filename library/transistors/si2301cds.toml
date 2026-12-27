@@ -1,0 +1,22 @@
+name = "Si2301CDS"
+description = "20 V P-channel MOSFET, SOT-23"
+manufacturer = "Vishay"
+parts = ["SI2301CDS-T1-GE3"]
+status = "tested"
+leaves_out = "gate charge, switching times, heat, the linear region"
+model = "PMosfet"
+pads = { 1 = "G", 2 = "S", 3 = "D" }
+
+[[datasheet]]
+title = "68741"
+url = "https://www.vishay.com/docs/68741/si2301cd.pdf"
+sha256 = "45180d7dd56920c8b4746d3d234282ed1b4d977f89f85e33746a5c338a53f7bf"
+
+[rules]
+vgs_th = { value = 0.7, source = "electrical characteristics, threshold" }
+rds_on = { value = 0.09, source = "electrical characteristics, on-resistance" }
+vgs_max = { value = 8.0, source = "absolute maximum ratings" }
+amps_max = { value = 2.3, source = "absolute maximum ratings, continuous drain current" }
+
+[[match]]
+when = [{ id = ["SI2301CDS*"], pins = 3 }]

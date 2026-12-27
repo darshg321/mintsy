@@ -1,0 +1,26 @@
+name = "LP5912"
+description = "Low-noise 500 mA LDO"
+manufacturer = "Texas Instruments"
+parts = ["LP5912-3.3DRVR", "LP5912-1.8DRVR"]
+lcsc = ["C524780"]
+status = "tested"
+leaves_out = "noise, transients, foldback of the current limit, heat"
+model = "Ldo"
+
+[[datasheet]]
+title = "SNVSA77"
+revision = "D"
+url = "https://datasheet.lcsc.com/datasheet/pdf/34f3b3a5862afa9e0fc22e2580ffdb24.pdf?productCode=C524780"
+sha256 = "a34beb53ff37def27afc9432b912dde074d0299e89453db290bfc16bfbefbe2f"
+
+[rules]
+dropout = { value = 0.095, source = "section 7.5, at 500 mA for 3.3 V and up" }
+vin_min = { value = 1.6, source = "section 7.3" }
+vin_max = { value = 6.5, source = "section 7.3" }
+
+[[package]]
+footprint = ["*WSON-6*"]
+pads = { 1 = "OUT", 2 = "NC", 3 = "PG", 4 = "EN", 5 = "GND", 6 = "IN" }
+
+[[match]]
+when = [{ id = ["LP5912-{volts}*"] }]

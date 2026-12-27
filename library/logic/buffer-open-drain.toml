@@ -1,0 +1,56 @@
+name = "Buffers with open-drain outputs"
+description = "74x07, 1G07, 2G07, 3G07"
+manufacturer = "Texas Instruments"
+status = "tested"
+leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random. SPI and I2C bytes sent by a peripheral do not pass through or clock it"
+model = "Logic"
+by_pad = true
+
+[[datasheet]]
+title = "SCAS595 (SN74LVC07A)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc07a.pdf"
+sha256 = "368c19ead930d22387114b2c9409940e1aa321d6b12209fc565bde6898dc2e0f"
+
+[[datasheet]]
+title = "SCES296 (SN74LVC1G07)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc1g07.pdf"
+sha256 = "771bc49a138ebfe0adbb87aeffbfab1112cb74a742da38323331dd085cdbc4b1"
+
+[[datasheet]]
+title = "SCES308 (SN74LVC2G07)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc2g07.pdf"
+sha256 = "819514520e819bbf4cc4dfda454d9cce1387f059eb803a0524ac8be504e54f19"
+
+[[cell]]
+units = "123456"
+in = ["#A"]
+out = ["#Y"]
+rows = ["L:L", "H:Z"]
+
+[[match]]
+when = [{ logic = ["07"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1A", 2 = "1Y", 3 = "2A", 4 = "2Y", 5 = "3A", 6 = "3Y", 7 = "GND", 8 = "4Y", 9 = "4A", 10 = "5Y", 11 = "5A", 12 = "6Y", 13 = "6A", 14 = "VCC" }
+
+[[match]]
+when = [{ logic = ["1G07"], pins = 5 }]
+
+[[match.package]]
+footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+pads = { 1 = "NC", 2 = "1A", 3 = "GND", 4 = "1Y", 5 = "VCC" }
+
+[[match]]
+when = [{ logic = ["2G07"], pins = 6 }]
+
+[[match.package]]
+footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+pads = { 1 = "1A", 2 = "GND", 3 = "2A", 4 = "2Y", 5 = "VCC", 6 = "1Y" }
+
+[[match]]
+when = [{ logic = ["3G07"], pins = 8 }]
+
+[[match.package]]
+footprint = ["", "*SOP-8*", "*SOP8*", "*SM8*", "*SSOP*", "*DCT*", "*DCU*"]
+pads = { 1 = "1A", 2 = "3Y", 3 = "2A", 4 = "GND", 5 = "2Y", 6 = "3A", 7 = "1Y", 8 = "VCC" }

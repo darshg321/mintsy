@@ -1,0 +1,44 @@
+name = "XOR gates"
+description = "74x86, 1G86, 2G86"
+manufacturer = "Texas Instruments"
+status = "tested"
+leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random. SPI and I2C bytes sent by a peripheral do not pass through or clock it"
+model = "Logic"
+by_pad = true
+
+[[datasheet]]
+title = "SCLS100 (SN74HC86)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc86.pdf"
+sha256 = "56dcd61a511557742866200c2b0880747042a1b085944d6896fb87d4f74ea914"
+
+[[datasheet]]
+title = "SCES222 (SN74LVC1G86)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc1g86.pdf"
+sha256 = "2012506931c5c64be8fd27f2dc73e10b99a41ab00fd5a31fe374f75b5a5a4654"
+
+[[cell]]
+units = "1234"
+in = ["#A", "#B"]
+out = ["#Y"]
+rows = ["LD:D", "HD:d"]
+
+[[match]]
+when = [{ logic = ["86"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1A", 2 = "1B", 3 = "1Y", 4 = "2A", 5 = "2B", 6 = "2Y", 7 = "GND", 8 = "3Y", 9 = "3A", 10 = "3B", 11 = "4Y", 12 = "4A", 13 = "4B", 14 = "VCC" }
+
+[[match]]
+when = [{ logic = ["1G86"], pins = 5 }]
+
+[[match.package]]
+footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+pads = { 1 = "1A", 2 = "1B", 3 = "GND", 4 = "1Y", 5 = "VCC" }
+
+[[match]]
+when = [{ logic = ["2G86"], pins = 8 }]
+
+[[match.package]]
+footprint = ["", "*SOP-8*", "*SOP8*", "*SM8*", "*SSOP*", "*DCT*", "*DCU*"]
+pads = { 1 = "1A", 2 = "1B", 3 = "2Y", 4 = "GND", 5 = "2A", 6 = "2B", 7 = "1Y", 8 = "VCC" }

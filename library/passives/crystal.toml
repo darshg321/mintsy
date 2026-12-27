@@ -1,0 +1,28 @@
+# In a four-pad can the crystal is across the corner, pads 1 and 3, as in the YXC and KDS data sheets.
+name = "Crystals"
+description = "By symbol or footprint, frequency from the value"
+status = "assumed"
+generic = true
+rank = 85
+leaves_out = "start-up time, load capacitance, drift"
+model = "Crystal"
+kind = "passive"
+value = "hz"
+value_optional = "frequency unknown, so it does not oscillate: set hz in board.toml"
+
+[[match]]
+when = [
+  { symbol = ["*:Crystal", "*:Crystal_Small*"], pins = 2 },
+  { refs = ["X", "Y", "XTAL"], footprint = ["*Crystal*"], pins = 2 },
+  { id = ["*Crystal*"], refs = ["X", "Y", "XTAL"], pins = 2 },
+]
+pads = { 1 = "OSC1", 2 = "OSC2" }
+
+[[match]]
+when = [
+  { symbol = ["*:Crystal_GND24*"], pins = 4 },
+  { refs = ["X", "Y", "XTAL"], footprint = ["*Crystal*"], pins = 4 },
+  { id = ["*Crystal*"], refs = ["X", "Y", "XTAL"], pins = 4 },
+]
+pads = { 1 = "OSC1", 2 = "GND", 3 = "OSC2", 4 = "GND" }
+functions = { OSC1 = ["XIN", "X1", "XTAL1", "XI"], OSC2 = ["XOUT", "X2", "XTAL2", "XO"], GND = ["NC*", "CASE", "GND*"] }

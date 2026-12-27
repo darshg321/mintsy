@@ -1,0 +1,61 @@
+name = "AND gates"
+description = "74x08, 1G08, 2G08, CD4081"
+manufacturer = "Texas Instruments"
+status = "tested"
+leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random. SPI and I2C bytes sent by a peripheral do not pass through or clock it"
+model = "Logic"
+by_pad = true
+
+[[datasheet]]
+title = "SCLS081 (SN74HC08)"
+url = "https://www.ti.com/lit/ds/symlink/sn74hc08.pdf"
+sha256 = "61e3783665201164613b7f3a036738fd0d53a07b44fd9d667944ba53712072fc"
+
+[[datasheet]]
+title = "SCES217 (SN74LVC1G08)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc1g08.pdf"
+sha256 = "6539a3fc8feea1ec0f10650dc658297ad126251e2533f58abb8663956767fa36"
+
+[[datasheet]]
+title = "SCES198 (SN74LVC2G08)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc2g08.pdf"
+sha256 = "75dff6a7b9ba988865b776e0f7c5dd2855f13f64f05bfcda3b1baec886007199"
+
+[[datasheet]]
+title = "SCHS057 (CD4081B)"
+url = "https://www.ti.com/lit/ds/symlink/cd4081b.pdf"
+sha256 = "239c48fa7c2851eea234e39e603ceecf02d9af8db50e33a1ff0cc07a7866a509"
+
+[[cell]]
+units = "1234"
+in = ["#A", "#B"]
+out = ["#Y"]
+rows = ["HD:D", "LX:L"]
+
+[[match]]
+when = [{ logic = ["08"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1A", 2 = "1B", 3 = "1Y", 4 = "2A", 5 = "2B", 6 = "2Y", 7 = "GND", 8 = "3Y", 9 = "3A", 10 = "3B", 11 = "4Y", 12 = "4A", 13 = "4B", 14 = "VCC" }
+
+[[match]]
+when = [{ logic = ["1G08"], pins = 5 }]
+
+[[match.package]]
+footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+pads = { 1 = "1A", 2 = "1B", 3 = "GND", 4 = "1Y", 5 = "VCC" }
+
+[[match]]
+when = [{ logic = ["2G08"], pins = 8 }]
+
+[[match.package]]
+footprint = ["", "*SOP-8*", "*SOP8*", "*SM8*", "*SSOP*", "*DCT*", "*DCU*"]
+pads = { 1 = "1A", 2 = "1B", 3 = "2Y", 4 = "GND", 5 = "2A", 6 = "2B", 7 = "1Y", 8 = "VCC" }
+
+[[match]]
+when = [{ logic = ["4081"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1A", 2 = "1B", 3 = "1Y", 4 = "2Y", 5 = "2A", 6 = "2B", 7 = "GND", 8 = "3A", 9 = "3B", 10 = "3Y", 11 = "4Y", 12 = "4A", 13 = "4B", 14 = "VCC" }

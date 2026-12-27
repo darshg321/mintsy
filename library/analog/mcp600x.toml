@@ -1,0 +1,49 @@
+name = "MCP6001, MCP6002, MCP6004"
+description = "Rail-to-rail op-amps, 1.8 to 6 V"
+manufacturer = "Microchip"
+parts = ["MCP6001T-I/OT", "MCP6002-I/SN", "MCP6004-I/SL"]
+status = "tested"
+leaves_out = "offset, bias current, bandwidth, slew rate, noise. Only DC levels: signals through capacitors and oscillators do not work"
+model = "OpAmp"
+by_pad = true
+
+[[datasheet]]
+title = "DS20001733"
+revision = "L"
+url = "https://ww1.microchip.com/downloads/en/DeviceDoc/MCP6001-1R-1U-2-4-1-MHz-Low-Power-Op-Amp-DS20001733L.pdf"
+sha256 = "4f879ab31115ecfa149dfea62073c9efdbc4beccbdfc3a8d7e10281f3877f8fb"
+
+[rules]
+volts_min = { value = 1.8, source = "recommended operating conditions" }
+volts_max = { value = 6.0, source = "recommended operating conditions" }
+drop_high = { value = 0.025, source = "electrical characteristics, output swing from the positive rail" }
+drop_low = { value = 0.025, source = "electrical characteristics, output swing from the negative rail" }
+headroom = { value = -0.3, source = "electrical characteristics, common-mode range below the positive rail" }
+
+[[match]]
+when = [{ id = ["MCP6002*"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1OUT", 2 = "1IN-", 3 = "1IN+", 4 = "V-", 5 = "2IN+", 6 = "2IN-", 7 = "2OUT", 8 = "V+" }
+
+[[match]]
+when = [{ id = ["MCP6004*"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1OUT", 2 = "1IN-", 3 = "1IN+", 4 = "V+", 5 = "2IN+", 6 = "2IN-", 7 = "2OUT", 8 = "3OUT", 9 = "3IN-", 10 = "3IN+", 11 = "V-", 12 = "4IN+", 13 = "4IN-", 14 = "4OUT" }
+
+[[match]]
+when = [{ id = ["MCP6001U*"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1IN+", 2 = "V-", 3 = "1IN-", 4 = "1OUT", 5 = "V+" }
+
+[[match]]
+when = [{ id = ["MCP6001T-*", "MCP6001-*"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "1OUT", 2 = "V-", 3 = "1IN+", 4 = "1IN-", 5 = "V+" }

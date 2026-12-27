@@ -1,0 +1,40 @@
+# boardsim
+
+Runs a KiCad board with its real, unmodified firmware, before the board exists. The firmware picks its pins, the
+netlist decides what those pins touch, and a chip only hears a signal that really reaches it. Miswire something and
+the firmware sees what it would see on the bench.
+
+First board: Mini-Air, an STM32F405 flight controller running Betaflight.
+
+## Use
+
+Needs `kicad-cli` on PATH (on this machine: `export PATH=$HOME/.local/bin:$PATH`).
+
+    cargo build --release -p boardsim          # cargo is in ~/.cargo/bin
+    B=target/release/boardsim
+
+    $B run   boards/mini-air/board.toml        # web page on http://127.0.0.1:8420
+    $B test  boards/mini-air/board.toml        # what the firmware finds, as a table
+    $B check boards/mini-air/board.toml        # netlist, copper and parts, without running firmware
+    $B trace boards/mini-air/board.toml --seconds 2 -o out.vcd     # for PulseView or GTKWave
+    $B video boards/mini-air/board.toml --png out.png              # what leaves the video transmitter
+    $B parts show bmp280                       # a chip, its rules and its datasheet
+
+`--fault` breaks something first and may be repeated: `"swap U2.13 U2.14"`, `"cut U2.1"`, `"short /SCL GND"`,
+`"value R23 10k"`, `"remove R19"`, `"move ESC1.M1 J2.4"`. `--cli FILE` applies Betaflight CLI settings after the first
+boot. While `run` is active the firmware's USB port is at tcp and ws `localhost:5761`.
+
+## What it does not tell you
+
+- Signals only: no noise, heat, soldering, signal integrity or regulator stability. Chips draw almost no supply
+  current, so voltage sag under load looks better than it is.
+- Firmware runs on the STM32F405 only. Boards with another microcontroller are checked for wiring and power.
+- Nothing has been compared with a real board yet.
+- `boardsim check` lists the parts that are simulated with typical figures only, or not at all.
+
+## Work on it
+
+`DESIGN.md` has the structure, the board file format and how to add a part. Tests:
+
+    cargo test --release --workspace --exclude e2e
+    cargo test --release -p e2e -- --test-threads=3      # whole Mini-Air with faults, about 2 minutes

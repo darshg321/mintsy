@@ -1,0 +1,82 @@
+# Mini-Air flight controller with the modules from ~/coding/mini-air/BOM.csv, wired the way
+# ~/coding/mini-air/firmware/README.md ("Wiring") says to solder them.
+
+[board]
+name = "mini-air"
+schematic = "~/coding/mini-air/PCB/Mini-Air-FC.kicad_sch"
+firmware = "~/coding/mini-air/firmware/build/betaflight_2026.12.2_STM32F405_MINIAIR.hex"
+
+# Voltage ratings are not in the schematic. These follow the part numbers in production/jlcpcb-bom.csv.
+
+# Samsung CL03A104KQ3NNNC (Q = 6.3 V). C11 is among them, across the battery: issue A1 in ISSUES.md.
+[parts."C6 C7 C8 C9 C10 C11 C12 C13 C14 C17 C21 C24 C25 C27 C28 C29 C36 C37 C38 C39 C40 C41 C42"]
+params = { volts_max = 6.3 }
+
+# Samsung CL05A225MQ5NSNC (Q = 6.3 V)
+[parts."C22 C34 C35"]
+params = { volts_max = 6.3 }
+
+# Murata GRM21BR61A476ME15L (1A = 10 V)
+[parts."C2 C18"]
+params = { volts_max = 10.0 }
+
+# Samsung CL21A226MAQNNNE, CL05A105KA5NQNC, CL21A106KAYNNNE (A = 25 V)
+[parts."C3 C15 C16 C4 C5 C20 C26 C45 C46 C47 C49 C48"]
+params = { volts_max = 25.0 }
+
+# Samsung CL10A105KB8NNNC (B = 50 V), Murata GRM0335C1H180JA01D (1H = 50 V)
+[parts."C19 C30 C31"]
+params = { volts_max = 50.0 }
+
+# Lite-On LTST-C281KRKT
+[parts."D1 D2 D3"]
+params = { vf = 2.0, color = "red" }
+
+# CNHL MiniStar HV 450 mAh 2S. Nominal 7.6 V, 8.7 V fresh off a LiHV charger. The pack plugs into the ESC;
+# two wires from the ESC's battery pads feed J1.
+[plugs.BAT1]
+model = "Battery"
+value = "CNHL MiniStar HV 2S 450 mAh"
+params = { volts = 8.0, ohms = 0.03 }
+wires = { POS = ["J1.2", "ESC1.VBAT"], NEG = ["J1.1", "ESC1.GND"] }
+
+# JHEMCU EM-40A, cable re-pinned to match J2. Its current sensor scale is unpublished (issue C5).
+# Motors: HappyModel EX1103 7000KV.
+[plugs.ESC1]
+model = "Esc4in1"
+value = "JHEMCU EM-40A, EX1103 7000KV"
+params = { pole_pairs = 6, kv = 7000 }
+wires = { GND = "J2.1", VBAT = "J2.2", M1 = "J2.3", M2 = "J2.4", M3 = "J2.5", M4 = "J2.6", CURR = "J2.7" }
+
+[plugs.RX1]
+model = "CrsfReceiver"
+value = "SpeedyBee Nano 2.4 GHz ELRS"
+wires = { RX = "J7.1", TX = "J7.2", VCC = "J7.3", GND = "J7.4" }
+
+# One plug, two chips: GPS on the UART pins, compass on the I2C pins.
+[plugs.GPS1]
+model = "GpsUblox"
+value = "SoloGood M10-180C"
+wires = { TX = "J5.1", RX = "J5.2", GND = "J5.3", VCC = "J5.4" }
+
+[plugs.MAG1]
+model = "Qmc5883l"
+value = "SoloGood M10-180C compass"
+wires = { GND = "J5.3", VCC = "J5.4", SCL = "J5.5", SDA = "J5.6" }
+
+[plugs.CAM1]
+model = "AnalogCamera"
+value = "Caddx Ant Lite"
+wires = { VIDEO = "J8.1", GND = ["J8.2", "J9.1"], VCC = "J8.3", OSD = "J9.2" }
+
+[plugs.VTX1]
+model = "VtxTramp"
+value = "Sub250 Send T400"
+wires = { VCC = "J11.1", GND = "J11.2", VIDEO = "J11.3", DATA = "J11.4" }
+
+# A USB-C plug has four power and four ground contacts, but only one pair of data contacts (row A here).
+[plugs.USB1]
+model = "UsbHost"
+value = "USB-C cable to a computer"
+params = { volts = 5.0 }
+wires = { VBUS = ["U9.A4", "U9.A9", "U9.B4", "U9.B9"], GND = ["U9.A1", "U9.A12", "U9.B1", "U9.B12"], DP = "U9.A6", DM = "U9.A7", CC = "U9.A5" }
