@@ -53,6 +53,9 @@ pub(crate) struct Port {
     signals: [Signal; 16],
     /// Pads that were last declared as not 5 V tolerant.
     fragile: u32,
+    /// Pads on a wire with another processor, and those of them that are plain inputs and want its bytes as edges.
+    shared: u32,
+    edges: u32,
 }
 
 impl Port {
@@ -92,7 +95,8 @@ pub(crate) struct Gpio {
 }
 
 impl Gpio {
-    pub fn new(find: impl Fn(&str) -> Option<PinId>) -> Self {
+    /// `find` looks up a pad by name, `shared` tells whether another processor is on its wire.
+    pub fn new(find: impl Fn(&str) -> Option<PinId>, shared: impl Fn(PinId) -> bool) -> Self {
         let port = Port {
             moder: 0,
             otyper: 0,
@@ -106,14 +110,19 @@ impl Gpio {
             pads: [None; 16],
             signals: [Signal::None; 16],
             fragile: 0,
+            shared: 0,
+            edges: 0,
         };
         let mut ports = std::array::from_fn(|_| port.clone());
         let mut known = Vec::new();
         for (index, port) in ports.iter_mut().enumerate() {
+            let mut meets = 0;
             for (pin, pad) in port.pads.iter_mut().enumerate() {
                 *pad = find(&format!("P{}{pin}", char::from(b'A' + index as u8)));
                 known.extend(pad.map(|id| (id.0, (index * 16 + pin) as u8)));
+                meets |= u32::from(pad.is_some_and(&shared)) << pin;
             }
+            port.shared = meets;
         }
         let first_pin = known.iter().map(|(id, _)| *id).min().unwrap_or(0);
         let last_pin = known.iter().map(|(id, _)| *id).max().unwrap_or(0);
@@ -328,6 +337,9 @@ impl Soc {
         for pin in (0..16).filter(|p| pins >> p & 1 != 0) {
             if let Some((old, new)) = self.gpio.reroute(port, pin) {
                 for signal in [old, new] {
+                    if let Signal::UsartRx(n) | Signal::UsartTx(n) = signal {
+                        self.usart_listen(usize::from(n));
+                    }
                     if let Signal::Channel(timer, _) | Signal::Inverted(timer, _) = signal {
                         self.pwm_routed(mem, usize::from(timer));
                     }
@@ -335,6 +347,7 @@ impl Soc {
             }
             self.gpio_apply(port, pin);
             self.gpio_limit(port, pin);
+            self.gpio_listen(port, pin);
         }
         self.pump(mem);
     }
@@ -347,6 +360,17 @@ impl Soc {
         if let Some(pad) = p.pads[pin].filter(|_| (p.fragile >> pin & 1 != 0) != fragile) {
             p.fragile ^= 1 << pin;
             self.fabric.limit_volts(pad, -0.3, if fragile { 4.0 } else { 5.5 });
+        }
+    }
+
+    /// A plain input sees what another processor's peripherals send as the edges it is made of. Between chips that take
+    /// whole bytes nobody needs those.
+    fn gpio_listen(&mut self, port: usize, pin: usize) {
+        let p = &mut self.gpio.ports[port];
+        let wanted = p.shared >> pin & 1 != 0 && p.mode(pin) == MODE_INPUT;
+        if let Some(pad) = p.pads[pin].filter(|_| (p.edges >> pin & 1 != 0) != wanted) {
+            p.edges ^= 1 << pin;
+            self.fabric.want_edges(pad, wanted);
         }
     }
 

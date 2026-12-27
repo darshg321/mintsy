@@ -129,12 +129,17 @@ impl Fifo {
         }
     }
     /// The next byte; 0xFF is a header with the "empty" bit set (6.2).
+    pub fn peek(&self) -> u8 {
+        self.packets.front().map_or(0xFF, |(bytes, _)| bytes[self.taken])
+    }
+    /// Takes the next byte out.
     pub fn read(&mut self) -> u8 {
-        let Some((bytes, size)) = self.packets.front() else { return 0xFF };
-        let (value, size) = (bytes[self.taken], *size);
-        self.taken += 1;
-        if self.taken == size {
-            self.drop_first();
+        let value = self.peek();
+        if let Some((_, size)) = self.packets.front() {
+            self.taken += 1;
+            if self.taken == *size {
+                self.drop_first();
+            }
         }
         value
     }

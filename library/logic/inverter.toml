@@ -2,7 +2,7 @@ name = "Inverters"
 description = "74x04, 1G04, 2G04, 3G04, CD4069, CD4049"
 manufacturer = "Texas Instruments"
 status = "tested"
-leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random. SPI and I2C bytes sent by a peripheral do not pass through or clock it"
+leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random"
 model = "Logic"
 by_pad = true
 

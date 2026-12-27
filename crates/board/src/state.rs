@@ -1,7 +1,9 @@
 //! State shared by the fabric and the part callbacks: everything except the part models themselves, so that a
 //! model can be called while it holds `&mut Core`.
 use crate::clock::{Clock, Running};
+use crate::ears::Ear;
 use crate::paths::{Join, Paths};
+use crate::play::Play;
 use crate::solver::{Drive, Lists, NONE, Solver};
 use crate::trace::{Trace, TraceEvent};
 use crate::{Finding, Level, NetId, Ns, PartId, PinEvent, PinId, SerialByte, Severity, VideoSignal, Wave};
@@ -20,6 +22,7 @@ pub(crate) enum Command {
     Wave { pin: PinId, wave: Rc<Wave> },
     Clock { pin: PinId, volts: f64, clock: Clock },
     WantEdges { pin: PinId, on: bool },
+    WantBits { pin: PinId, on: bool },
     Video { pin: PinId, signal: Option<VideoSignal> },
 }
 
@@ -29,6 +32,8 @@ pub(crate) struct Net {
     pub traced: Level,
     /// Voltages every pin on the net survives.
     pub window: (f64, f64),
+    /// An SPI or I2C chip has its clock here.
+    pub clocks: bool,
 }
 
 pub(crate) struct Pin {
@@ -42,6 +47,11 @@ pub(crate) struct Pin {
     pub amps_max: f64,
     /// Index into the fabric's SPI links when this is a chip select, else `NONE`.
     pub selects: u32,
+    /// Index into the fabric's SPI or I2C links when this is a clock or data pin of one, else `NONE`.
+    pub spi_clock: u32,
+    pub i2c: u32,
+    /// Index into `Core::ears` when a UART receives at this pin, else `NONE`.
+    pub ear: u32,
     /// Index of the processor this pin belongs to, `NONE` for all other parts.
     pub processor: u32,
 }
@@ -53,8 +63,10 @@ pub(crate) struct PinInfo {
     pub video: Option<VideoSignal>,
     /// Baud rate and polarity the receiver behind the pin is set to.
     pub listens: Option<(u32, bool)>,
-    /// Clocks arrive edge by edge.
+    /// Everything on the wire arrives edge by edge: clocks, characters, bursts, SPI and I2C bytes.
     pub wants_edges: bool,
+    /// SPI and I2C bytes do.
+    pub wants_bits: bool,
     /// Absolute maximum ratings, when known.
     pub survives: Option<(f64, f64)>,
 }
@@ -115,6 +127,10 @@ pub(crate) struct Core {
     /// Clocks that run right now, and the last timer token given to one.
     pub clocks: Vec<Running>,
     pub clock_token: u32,
+    /// Pins that want edges or bits.
+    pub edge_pins: u32,
+    pub ears: Vec<Ear>,
+    pub plays: Vec<Play>,
     pub trace: Trace,
 }
 
@@ -165,6 +181,9 @@ impl Core {
             events: Vec::new(),
             clocks: Vec::new(),
             clock_token: 0,
+            edge_pins: 0,
+            ears: Vec::new(),
+            plays: Vec::new(),
             trace: Trace::default(),
         }
     }
@@ -182,6 +201,10 @@ impl Core {
     }
     pub fn events_of(&mut self, processor: PartId) -> Option<&mut Vec<PinEvent>> {
         self.queue_of(processor).map(|queue| &mut self.events[queue])
+    }
+    /// The pin is part of a bus or has a UART behind it, so its edges mean something to the fabric.
+    pub fn on_bus(pin: &Pin) -> bool {
+        pin.selects & pin.spi_clock & pin.i2c & pin.ear != NONE
     }
     pub fn net(&self, pin: PinId) -> u32 {
         self.pins[pin.0 as usize].net
@@ -257,8 +280,11 @@ impl Core {
     // ---- actions -------------------------------------------------------------------------------------------
     pub fn drive(&mut self, pin: PinId, volts: f64, ohms: f64) -> bool {
         let index = pin.0 as usize;
-        let drive = Drive { volts, siemens: 1.0 / ohms.max(1e-3), ..self.solver.drives[index] };
-        self.solver.set_drive(index, drive)
+        let Drive { volts, siemens, .. } = Self::source(volts, ohms);
+        self.solver.set_drive(index, Drive { volts, siemens, ..self.solver.drives[index] })
+    }
+    pub fn source(volts: f64, ohms: f64) -> Drive {
+        Drive { volts, siemens: 1.0 / ohms.max(1e-3), ..Drive::default() }
     }
     pub fn release(&mut self, pin: PinId) -> bool {
         self.solver.set_drive(pin.0 as usize, Drive::default())

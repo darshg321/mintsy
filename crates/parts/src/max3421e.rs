@@ -3,7 +3,7 @@
 //!
 //! No USB device can be simulated behind it. It sees one plugged in by the pull-up on D+ or D-, and every transfer then
 //! ends like one to a device that does not answer.
-use board::{Ctx, Level, Ns, Part, PartSpec, PinId, Severity, SpiTarget};
+use board::{Ctx, Lanes, Level, Ns, Part, PartSpec, PinId, Severity, SpiTarget};
 use library::Figures;
 use serde_json::{Value, json};
 
@@ -460,31 +460,33 @@ impl SpiTarget for Max3421e {
     fn select(&mut self, _ctx: &mut Ctx, _selected: bool) {
         self.command = None;
     }
-    fn exchange(&mut self, ctx: &mut Ctx, mosi: u8) -> u8 {
+    fn next_out(&self, ctx: &Ctx) -> u8 {
         let full_duplex = self.registers[PINCTL] & FDUPSPI != 0;
+        match self.command {
+            Some((register, false)) => self.read_register(ctx, register),
+            _ if !full_duplex => 0xFF,
+            // figure 2: with separate data lines the host's interrupt flags come back with the command byte
+            None if self.is_host() => self.registers[HIRQ],
+            _ => 0,
+        }
+    }
+    /// Before FDUPSPI is set it answers on MOSI.
+    fn lanes(&self) -> Lanes {
+        let answers = matches!(self.command, Some((_, false)));
+        Lanes { count: 1, reads: self.registers[PINCTL] & FDUPSPI != 0 || !answers }
+    }
+    fn exchange(&mut self, ctx: &mut Ctx, mosi: u8) -> u8 {
+        let out = self.next_out(ctx);
         let Some((register, write)) = self.command else {
             self.command = Some((usize::from(mosi >> 3), mosi & 2 != 0));
-            // figure 2: with separate data lines the host's interrupt flags come back with the command byte
-            return match (full_duplex, self.is_host()) {
-                (true, true) => self.registers[HIRQ],
-                (true, false) => 0,
-                (false, _) => 0xFF,
-            };
+            return out;
         };
         // "Accessing the MAX3421E Registers": the address stays at a FIFO, at R20 and at R31, and counts up elsewhere
         let next = if register < USBIRQ || register == IOPINS1 || register == HRSL { register } else { register + 1 };
         self.command = Some((next, write));
         if write {
             self.write_register(ctx, register, mosi);
-            return if full_duplex { 0 } else { 0xFF };
         }
-        if full_duplex {
-            return self.read_register(ctx, register);
-        }
-        let name = &self.reference;
-        ctx.report(Severity::Warning, "usb-half-duplex", &[name], || {
-            format!("{name} is read before FDUPSPI is set: it answers on its MOSI pin, and nothing arrives on MISO")
-        });
-        0xFF
+        out
     }
 }

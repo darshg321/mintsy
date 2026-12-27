@@ -1,7 +1,7 @@
 //! W25Q128JV driven like Betaflight's `flash.c` and `flash_m25p16.c`.
 #![allow(clippy::unwrap_used)]
 mod chips_support;
-use chips_support::{Bench, MS, US, part};
+use chips_support::{BY_EDGES, Bench, MS, US, part};
 use serde_json::{Value, json};
 
 const PINS: [(&str, &str); 8] = [
@@ -142,10 +142,13 @@ fn other_reads_and_ids() {
     let mut b = bench();
     program(&mut b, 0x40, &[1, 2, 3, 4]);
     assert_eq!(b.transfer(&command(0x0B, 0x40, &[0; 5]))[5..], [1, 2, 3, 4]); // one dummy byte
-    assert_eq!(b.transfer(&command(0x6B, 0x40, &[0; 5]))[5..], [1, 2, 3, 4]);
-    assert_eq!(b.transfer(&command(0xEB, 0x41, &[0; 6]))[7..], [2, 3, 4]); // mode byte and two dummies
-    b.transfer(&[0x77, 0, 0, 0, 0x00]); // wrap at 8 bytes
-    assert_eq!(b.transfer(&command(0xEB, 0x43, &[0; 10]))[7..], [4, 0xFF, 0xFF, 0xFF, 0xFF, 1, 2]);
+    if !BY_EDGES {
+        // these need more data lines, see `chips_by_edges::four_lines`
+        assert_eq!(b.transfer(&command(0x6B, 0x40, &[0; 5]))[5..], [1, 2, 3, 4]);
+        assert_eq!(b.transfer(&command(0xEB, 0x41, &[0; 6]))[7..], [2, 3, 4]); // mode byte and two dummies
+        b.transfer(&[0x77, 0, 0, 0, 0x00]); // wrap at 8 bytes
+        assert_eq!(b.transfer(&command(0xEB, 0x43, &[0; 10]))[7..], [4, 0xFF, 0xFF, 0xFF, 0xFF, 1, 2]);
+    }
     assert_eq!(b.transfer(&command(0x90, 0, &[0, 0]))[4..], [0xEF, 0x17]);
     assert_eq!(b.transfer(&[0xAB, 0, 0, 0, 0])[4], 0x17);
     let id = b.transfer(&[0x4B; 13])[5..].to_vec();

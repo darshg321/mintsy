@@ -79,9 +79,6 @@ impl Core {
         let signal = self.signal(pin);
         self.clocks.iter().find(|c| c.signal == signal && c.sender != pin).map(|c| &c.clock)
     }
-    fn edges_wanted(&self, signal: u32, sender: PinId) -> bool {
-        self.paths.signal_pins.of(signal).iter().any(|pin| *pin != sender.0 && self.pin_info[*pin as usize].wants_edges)
-    }
     /// Starts or stops making edges, as the listeners want it.
     fn plan_edges(&mut self, index: usize) {
         let Running { sender, signal, timer, .. } = self.clocks[index];
@@ -114,7 +111,8 @@ impl Fabric {
         self.core.queue.push_back(Command::Clock { pin, volts, clock });
         self.settle();
     }
-    /// `pin` of a processor hears clocks edge by edge from now on, as level changes, or no longer.
+    /// `pin` of a processor hears everything edge by edge from now on, as level changes, or no longer: clocks, characters,
+    /// bursts, and the bytes of SPI and I2C masters. The edges of an SPI byte come at once, stamped with their times.
     pub fn want_edges(&mut self, pin: PinId, on: bool) {
         self.set_wants_edges(pin, on);
         self.settle();
@@ -165,7 +163,7 @@ impl Fabric {
         }
     }
     pub(crate) fn set_wants_edges(&mut self, pin: PinId, on: bool) {
-        self.core.pin_info[pin.0 as usize].wants_edges = on;
+        self.core.set_wants(pin, |info| info.wants_edges = on);
         for index in 0..self.core.clocks.len() {
             self.core.plan_edges(index);
         }
@@ -187,8 +185,9 @@ impl Ctx<'_> {
     pub fn clock(&self, pin: PinId) -> Option<Clock> {
         self.core.clock_at(pin).copied()
     }
-    /// Hear clocks at this pin edge by edge, through `on_level`. Slow at megahertz, so only for parts that count or
-    /// pass on every edge.
+    /// Hear everything at this pin edge by edge, through `on_level`: clocks, characters, bursts, and SPI and I2C bytes. The
+    /// callbacks for those still come, so ignore them for this pin. Slow at megahertz, so only for parts that count or pass
+    /// on every edge.
     pub fn want_edges(&mut self, pin: PinId, on: bool) {
         self.core.queue.push_back(Command::WantEdges { pin, on });
     }

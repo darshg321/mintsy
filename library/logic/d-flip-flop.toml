@@ -2,7 +2,7 @@ name = "D flip-flops"
 description = "74x74, 1G74, 2G74, 1G79, 1G175, CD4013"
 manufacturer = "Texas Instruments"
 status = "tested"
-leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random. SPI and I2C bytes sent by a peripheral do not pass through or clock it"
+leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random"
 model = "Logic"
 by_pad = true
 

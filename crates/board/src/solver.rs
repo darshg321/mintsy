@@ -7,6 +7,9 @@
 //! on a signal net solves that net and what hangs on it with the rails as fixed voltages; the rails are only
 //! solved again when the current drawn from them moved enough to matter. The two halves repeat until both
 //! agree to within `TOLERANCE`, which takes an extra round or two because their coupling is weak.
+//!
+//! Most wires between chips have nothing on them but pins. They need no equations: their voltage follows at once when a
+//! pin changes.
 use crate::PartId;
 
 pub(crate) const NONE: u32 = u32::MAX;
@@ -101,6 +104,8 @@ pub(crate) struct Solver {
     ground: u32,
     leaky: Vec<bool>,
     stiff: Vec<bool>,
+    /// Nets without edges, except ground.
+    plain: Vec<bool>,
     /// Rail voltage the signal nets were last solved with.
     published: Vec<f64>,
     /// Change of current drawn from a rail since it was last solved.
@@ -143,6 +148,7 @@ impl Solver {
                 }
             }
         }
+        self.plain = (0..nets as u32).map(|net| Some(net) != ground && self.net_edges.range(net).is_empty()).collect();
         self.stiff = vec![false; nets];
         self.published = vec![f64::NAN; nets];
         self.pending = vec![0.0; nets];
@@ -171,7 +177,14 @@ impl Solver {
         }
     }
     pub fn needs_solving(&self) -> bool {
-        !self.dirty.is_empty()
+        !(self.dirty.is_empty() && self.changed.is_empty())
+    }
+    /// The net that has moved, if it is the only one and nothing else can move because of it.
+    pub fn take_single(&mut self) -> Option<u32> {
+        match self.changed[..] {
+            [net] if self.dirty.is_empty() && self.plain[net as usize] => self.next_changed(),
+            _ => None,
+        }
     }
     /// Give up on a board that never settles.
     pub fn abandon(&mut self) {
@@ -198,11 +211,20 @@ impl Solver {
         if old == drive {
             return false;
         }
-        if old.siemens != drive.siemens && old.siemens.max(drive.siemens) >= STIFF {
-            self.stiffness_changed = true;
-        }
         let net = self.pin_net.get(pin).copied().unwrap_or(NONE);
-        self.touch(net);
+        let strong = old.siemens.max(drive.siemens) >= STIFF;
+        if !strong && self.plain.get(net as usize) == Some(&true) && !self.is_dirty[net as usize] {
+            let (mut total, mut current) = (0.0, 0.0);
+            for index in self.net_pins.range(net) {
+                let drive = &self.drives[self.net_pins.at(index) as usize];
+                total += drive.siemens + drive.load;
+                current += drive.siemens * drive.volts + drive.amps;
+            }
+            self.volts[net as usize] = if total > 0.0 { current / total } else { f64::NAN };
+        } else {
+            self.stiffness_changed |= strong && old.siemens != drive.siemens;
+            self.touch(net);
+        }
         self.mark_changed(net);
         true
     }
