@@ -35,6 +35,10 @@ pub struct Port {
     pub cell: Special,
     pub inputs: Vec<(&'static str, usize)>,
     pub outputs: Vec<(&'static str, usize)>,
+    /// PLL: the pad that is its reference in the types with a pad, and the evaluator's input on REFERENCECLK if that is a
+    /// pad or a clock and not a wire of the design.
+    pub reference_pad: Option<usize>,
+    pub reference_clock: Option<usize>,
 }
 
 impl Port {
@@ -102,13 +106,15 @@ impl Design {
             .iter()
             .map(|c| Clock { oscillator: c.oscillator.clone(), input: inputs.of(c.signal), on: c.on.map(|s| watched.of(s)) })
             .collect();
-        let specials = circuit
+        let mut specials: Vec<Port> = circuit
             .specials
             .iter()
             .map(|s| Port {
                 cell: s.cell.clone(),
                 inputs: s.inputs.iter().map(|(name, signal)| (*name, watched.of(*signal))).collect(),
                 outputs: s.outputs.iter().map(|(name, signal)| (*name, inputs.of(*signal))).collect(),
+                reference_pad: None,
+                reference_clock: None,
             })
             .collect();
         let probes = circuit.cells.iter().filter(|c| wanted(c.0)).map(|(place, signal)| (*place, watched.of(*signal))).collect();
@@ -119,6 +125,11 @@ impl Design {
             pad.is_output = watched[pad.enable] != LOW;
             pad.is_input = !engine.is_unused(pad.input) || watched.contains(&inputs.0[pad.input]);
         }
+        for port in specials.iter_mut().filter(|s| s.cell.kind == "PLL") {
+            port.reference_pad = pll_pad(device, &port.cell).and_then(|pio| pads.iter().position(|p| p.pio == pio));
+            let wire = port.input("REFERENCECLK").map(|w| watched[w]).filter(|s| *s != LOW);
+            port.reference_clock = wire.and_then(|wire| inputs.0.iter().position(|s| *s == wire));
+        }
         let size = [circuit.gates.len(), circuit.ffs.len(), circuit.blocks.len()];
         Self { device, engine, pads, clocks, specials, probes, troubles: circuit.troubles, size }
     }
@@ -126,4 +137,10 @@ impl Design {
     pub fn pad(&self, pio: Pio) -> Option<&Pad> {
         self.pads.iter().find(|p| p.pio == pio)
     }
+}
+
+/// The pad of output A, which is the reference input in the PLL types with a pad.
+fn pll_pad(device: &Device, cell: &Special) -> Option<Pio> {
+    let port = device.cells.iter().find(|c| c.kind == cell.kind && (c.x, c.y) == (cell.x, cell.y))?.port("PLLOUT_A")?;
+    Some(Pio { x: port.x, y: port.y, z: port.at.parse().ok()? })
 }

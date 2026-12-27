@@ -141,7 +141,9 @@ fn compare(path: &Path) {
     let reference = run("vvp", &folder, &["-n", "bench"]);
     // every logic cell first, then the pads of the circuit as it normally runs
     for engine in [&mut probed.engine, &mut design.engine] {
-        lock.into_iter().for_each(|lock| engine.set(lock, true));
+        if let Some(lock) = lock {
+            engine.set(lock, true);
+        }
     }
     let inside = follow(&mut probed, &inputs, &outputs, &clocks, &steps, &reference);
     let changes = follow(&mut design, &inputs, &outputs, &clocks, &steps, &reference);

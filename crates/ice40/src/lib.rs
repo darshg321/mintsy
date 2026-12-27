@@ -7,6 +7,7 @@ pub mod bitstream;
 pub mod blocks;
 pub mod chipdb;
 pub mod circuit;
+pub mod clockwork;
 pub mod compile;
 pub mod cram;
 pub mod design;

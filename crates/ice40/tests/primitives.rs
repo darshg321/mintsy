@@ -49,7 +49,9 @@ fn build(folder: &Path, test: &Test, pins: &[u8]) -> PathBuf {
         writeln!(constraints, "set_io {name} {pin}").unwrap();
     }
     std::fs::write(folder.join("top.pcf"), constraints).unwrap();
-    let parameters: String = test.parameters.iter().map(|(name, value)| format!("chparam -set {name} {value} top; ")).collect();
+    let parameters: Vec<String> =
+        test.parameters.iter().map(|(name, value)| format!("chparam -set {name} {value} top; ")).collect();
+    let parameters = parameters.concat();
     let script = format!("read_verilog top.v; {parameters}synth_ice40 -top top -json top.json");
     run("yosys", folder, &["-q", "-p", &script]);
     let options = ["--up5k", "--package", "sg48", "--json", "top.json", "--pcf", "top.pcf", "--asc", "top.asc", "-q"];
@@ -87,7 +89,8 @@ fn check(test: &Test) {
         eprintln!("SKIPPED {}: needs yosys, nextpnr-ice40, icepack and iverilog", test.design);
         return;
     }
-    let suffix: String = test.parameters.iter().map(|(name, value)| format!("_{name}{value}")).collect();
+    let suffix: Vec<String> = test.parameters.iter().map(|(name, value)| format!("_{name}{value}")).collect();
+    let suffix = suffix.concat();
     let folder = scratch(&format!("{}{suffix}", test.design));
     let bin = build(&folder, test, &PINS);
     let mut design = load(&bin);
