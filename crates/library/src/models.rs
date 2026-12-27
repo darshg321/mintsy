@@ -19,7 +19,7 @@ pub struct Model {
     pub needs: &'static [&'static str],
 }
 
-const CHIP: Model =
+pub(crate) const CHIP: Model =
     Model { name: "", roles: &[], required: &[], supplies: &[], outputs: &[], shared_output: None, external: false, needs: &[] };
 const PLUG: Model = Model { external: true, ..CHIP };
 
@@ -306,7 +306,7 @@ pub const MODELS: &[Model] = &[
 ];
 
 pub fn all() -> impl Iterator<Item = &'static Model> {
-    MODELS.iter()
+    MODELS.iter().chain(crate::bus_chips::MODELS)
 }
 
 pub fn find(name: &str) -> Option<&'static Model> {
