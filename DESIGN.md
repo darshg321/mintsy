@@ -127,6 +127,7 @@ share a name.
 | Model | Pins | Params |
 |---|---|---|
 | `STM32F405` | `PA0`..`PH1`, `BOOT0`, `NRST`, `VBAT`, `VDD`, `VDDA`, `VSS`, `VSSA`, `VCAP_1`, `VCAP_2` | |
+| `ESP32S3` | module: `3V3` `GND` `EN` `GPIO0`..`GPIO48` (`TXD0` is `GPIO43`, `RXD0` `GPIO44`); bare chip: `VDD3P3` `VDD3P3_RTC` `VDD3P3_CPU` `VDDA` `VDD_SPI` `XTAL_P` `XTAL_N` `LNA_IN` too | `flash_mb`, `psram_mb`, `psram_lines` (4 or 8), `mac`, `seed` |
 | `ICM42688P` | `VDD` `VDDIO` `GND` `CS` `SCLK` `SDI` `SDO` `INT1` `INT2` `RESV` | |
 | `BMP280` | `VDD` `VDDIO` `GND` `CSB` `SCK` `SDI` `SDO` | |
 | `W25Q128` | `VCC` `GND` `CS` `CLK` `DI` `DO` `WP` `HOLD` | |
@@ -178,6 +179,26 @@ Supplies, sound, cards and USB devices. *Plug* marks a plug-in module, `[key]` a
 | `Boost` | `VIN` `SW` `VOUT` `FB` `EN` `GND` `NC`; without `VOUT` the diode at `SW` leads to the output | `vref` or `volts`, `vin_min`, `vin_stop`, `vin_max`, `out_max`, `switch_amps`, `short_amps`, `pass_through`, `pass_ohms`, `efficiency` |
 | `PowerPathCharger` | `IN` `OUT` `BAT` `GND` `TS` `CE` `EN1` `EN2` `ILIM` `ISET` `ITERM` `TMR` `TD` `SYSOFF` `PGOOD` `CHG` | figures of the BQ2407x entry |
 | `LiPo` (plug) | `POS` `NEG` `NTC` | `[level]` in percent, `[capacity_mah]`, `[speed]` (hours of battery life per hour), `[temperature_c]`, `[connected]`, `ohms`, `amps_max`, `protected` |
+
+Sensors, displays, expanders and memories on I2C and SPI (`crates/parts/src/bus_chips`, `crates/library/src/bus_chips.rs`).
+`SCL` and `SDA` are also the clock and data input of SPI on chips that have both. Their figures are those of the entries:
+
+| Model | Pins |
+|---|---|
+| `SHT4x` | `VDD` `GND` `SCL` `SDA` `EP` |
+| `SGP4x` | `VDD` `VDDH` `GND` `SCL` `SDA` `NC` |
+| `QMC6309` | `VDD` `GND` `SCL` `SDA` |
+| `TCS34xx` | `VDD` `GND` `SCL` `SDA` `INT` `NC` |
+| `ST25DVxxKC` | `VDD` `GND` `SCL` `SDA` `GPO` `V_EH` `AC0` `AC1` `EP` |
+
+A chip there is a `Device` in `shell.rs`: it says what its registers or commands do, and the shell handles supplies, levels,
+start-up time, address pins and both buses.
+
+**Settings of sensors** have the same names on every chip: `temperature_c`, `humidity_rh`, `pressure_pa`, `altitude_m`,
+`light_lux` with `light_color` (`[red, green, blue]` shares) and `ir_uw_cm2`, `field_ut` (`[x, y, z]`) or `heading` (degrees),
+`accel_g`, `gyro_dps`, `voc_ppb`, `nox_ppb`, and `noise` (`true` or a factor on the datasheet's figure; off by default). An NFC tag
+has `phone` (`true` while one lies on the antenna), `phone_writes` (a web address), `phone_sends` (bytes for the mailbox) and
+`phone_receives`; its `describe` shows the records under `ndef`, and under `phone` what that phone sees.
 
 ## Parts library
 

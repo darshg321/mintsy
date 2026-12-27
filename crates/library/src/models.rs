@@ -23,7 +23,7 @@ pub struct Model {
     pub needs: &'static [&'static str],
 }
 
-const CHIP: Model = Model {
+pub(crate) const CHIP: Model = Model {
     name: "",
     roles: &[],
     required: &[],
@@ -54,6 +54,17 @@ const LOGIC_PINS: &[&str] = &[
 const AMPLIFIER_PINS: &[&str] =
     &["V+", "V-", "1IN+", "1IN-", "1OUT", "2IN+", "2IN-", "2OUT", "3IN+", "3IN-", "3OUT", "4IN+", "4IN-", "4OUT"];
 
+/// ESP32-S3, in a module or alone. The pads called TXD0 and RXD0 on a module are GPIO43 and GPIO44, those of the flash
+/// GPIO26 to GPIO32.
+#[rustfmt::skip]
+const ESP32S3_PINS: &[&str] = &[
+    "3V3", "GND", "EN", "VDD3P3", "VDD3P3_RTC", "VDD3P3_CPU", "VDDA", "VDD_SPI", "LNA_IN", "XTAL_P", "XTAL_N", "NC",
+    "GPIO0", "GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO8", "GPIO9", "GPIO10", "GPIO11", "GPIO12",
+    "GPIO13", "GPIO14", "GPIO15", "GPIO16", "GPIO17", "GPIO18", "GPIO19", "GPIO20", "GPIO21", "GPIO26", "GPIO27", "GPIO28",
+    "GPIO29", "GPIO30", "GPIO31", "GPIO32", "GPIO33", "GPIO34", "GPIO35", "GPIO36", "GPIO37", "GPIO38", "GPIO39", "GPIO40",
+    "GPIO41", "GPIO42", "GPIO43", "GPIO44", "GPIO45", "GPIO46", "GPIO47", "GPIO48",
+];
+
 /// Figures a logic family must have.
 pub const FAMILY_FIGURES: &[&str] = &["supply", "levels", "ohms"];
 
@@ -67,21 +78,6 @@ pub const MODELS: &[Model] = &[
         ..CHIP
     },
     Model {
-        name: "ESP32S3",
-        // The chip and the modules built around it. The pads called TXD0 and RXD0 on a module are GPIO43 and GPIO44.
-        roles: &[
-            "3V3", "GND", "EN", "GPIO0", "GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO8", "GPIO9",
-            "GPIO10", "GPIO11", "GPIO12", "GPIO13", "GPIO14", "GPIO15", "GPIO16", "GPIO17", "GPIO18", "GPIO19", "GPIO20",
-            "GPIO21", "GPIO26", "GPIO27", "GPIO28", "GPIO29", "GPIO30", "GPIO31", "GPIO32", "GPIO33", "GPIO34", "GPIO35",
-            "GPIO36", "GPIO37", "GPIO38", "GPIO39", "GPIO40", "GPIO41", "GPIO42", "GPIO43", "GPIO44", "GPIO45", "GPIO46",
-            "GPIO47", "GPIO48", "NC",
-        ],
-        required: &["3V3", "GND", "EN"],
-        supplies: &[("3V3", "GND")],
-        processor: true,
-        ..CHIP
-    },
-    Model {
         name: "ICE40",
         // I/O pads are called after the pad number, as in a .pcf file
         roles: &[
@@ -91,6 +87,16 @@ pub const MODELS: &[Model] = &[
         required: &["VCC", "GND", "CDONE", "CRESET"],
         supplies: &[("VCC", "GND"), ("SPI_VCC", "GND")],
         processor: true,
+        ..CHIP
+    },
+    Model {
+        name: "ESP32S3",
+        roles: ESP32S3_PINS,
+        required: &["GND", "EN", "GPIO0"],
+        // a module has one supply pin, the bare chip several
+        supplies: &[("3V3", "GND"), ("VDD3P3", "GND"), ("VDD3P3_RTC", "GND"), ("VDD3P3_CPU", "GND"), ("VDDA", "GND")],
+        processor: true,
+        needs: &["supply", "flash_mb", "psram_mb", "psram_lines"],
         ..CHIP
     },
     Model {
@@ -373,7 +379,7 @@ pub const MODELS: &[Model] = &[
 ];
 
 pub fn all() -> impl Iterator<Item = &'static Model> {
-    MODELS.iter().chain(power::MODELS)
+    MODELS.iter().chain(crate::bus_chips::MODELS).chain(power::MODELS)
 }
 
 pub fn find(name: &str) -> Option<&'static Model> {

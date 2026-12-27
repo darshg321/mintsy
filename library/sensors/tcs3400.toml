@@ -1,0 +1,56 @@
+name = "TCS3400"
+description = "Colour and ambient light sensor with infrared channel, I2C"
+manufacturer = "ams"
+parts = ["TCS34001FN", "TCS34001FNM", "TCS34003FNM", "TCS34005FNM", "TCS34007FN", "TCS3400"]
+lcsc = ["C2153593"]
+status = "tested"
+leaves_out = "spectra other than three LED colours and 850 nm, angle, temperature, spread of the gain, revision number, supply current"
+model = "TCS34xx"
+
+[[datasheet]]
+title = "TCS3400 Color Light-to-Digital Converter"
+revision = "v1-06"
+url = "https://datasheet.lcsc.com/datasheet/pdf/67529cb1e2487d4ec5155afeb6dcf909.pdf?productCode=C2153593"
+sha256 = "6d92a8693f21479ab8b031d3df7d5d2f9e9d1369495f793edbd5e19ac7105ad9"
+
+[functions]
+NC = ["I/C", "IC"]
+
+[rules]
+supply = { value = [2.7, 3.6], source = "figure 6" }
+supply_max = { value = 3.8, source = "figure 5" }
+signal_max = { value = 3.8, source = "figure 5" }
+input_levels = { value = [0.3, 0.7], source = "figure 7, TCS34001 and TCS34005: VIL and VIH as shares of VDD" }
+i2c_addresses = { value = [57], source = "figure 40, TCS34001 and TCS34003" }
+start_up_us = { value = 0, source = "no figure in the datasheet" }
+chip_id = { value = 144, source = "figure 29, TCS34001 and TCS34005" }
+step_us = { value = 2780, source = "figure 11, integration time step size" }
+init_us = { value = 2780, source = "not in the datasheet; one step, as table 9 of the TCS3472 shows" }
+gains = { value = [0.985, 3.85, 16.0, 62.7], source = "figure 11, relative to the 16x setting" }
+responsivity = { value = [17.0, 14.5, 11.8, 13.3], source = "figures 8 and 9, red, green, blue and infrared LED, typical" }
+color_shares = { value = [0.95, 0.075, 0.145, 0.125, 0.725, 0.25, 0.065, 0.24, 0.805], source = "figure 10, middle of the limits: red, green, blue channel for red, then green, then blue light" }
+
+[[package]]
+footprint = ["*DFN-6*", "*FN-6*"]
+pads = { 1 = "VDD", 2 = "SCL", 3 = "GND", 4 = "NC", 5 = "INT", 6 = "SDA" }
+
+[[match]]
+when = [{ id = ["TCS34003*"] }]
+[match.rules]
+input_volts = { value = [0.54, 1.26], source = "figure 7, TCS34003 and TCS34007" }
+chip_id = { value = 147, source = "figure 29, TCS34003 and TCS34007" }
+
+[[match]]
+when = [{ id = ["TCS34005*"] }]
+[match.rules]
+i2c_addresses = { value = [41], source = "figure 40, TCS34005 and TCS34007" }
+
+[[match]]
+when = [{ id = ["TCS34007*"] }]
+[match.rules]
+i2c_addresses = { value = [41], source = "figure 40, TCS34005 and TCS34007" }
+input_volts = { value = [0.54, 1.26], source = "figure 7, TCS34003 and TCS34007" }
+chip_id = { value = 147, source = "figure 29, TCS34003 and TCS34007" }
+
+[[match]]
+when = [{ id = ["TCS34001*", "TCS3400"] }]

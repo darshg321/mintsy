@@ -193,6 +193,12 @@ impl Ctx<'_> {
     pub fn pins_connected(&self, pin: PinId) -> usize {
         self.core.solver.net_pins.of(self.core.net(pin)).len().saturating_sub(1)
     }
+    /// The two pins are on one wire, perhaps through a coil, a ferrite or small resistors. Not in `start`, where the
+    /// board is still being put together.
+    pub fn joined(&self, a: PinId, b: PinId) -> bool {
+        let signal = self.core.signal(a);
+        signal != NONE && signal == self.core.signal(b)
+    }
     /// This part's own reference, e.g. "U2".
     pub fn reference(&self) -> String {
         self.core.part_info[self.part.0 as usize].reference.clone()
@@ -287,6 +293,13 @@ impl Ctx<'_> {
         let edges = &mut self.core.solver.edges;
         edges.push(Edge { a, b, siemens: 0.0, emf: 0.0, part: self.part, switched: true });
         Branch(edges.len() as u32 - 1)
+    }
+    /// The pull-up (or pull-down) inside a chip: a resistor between a supply pin and a signal pin, there with and without
+    /// power. A pull-up made with `drive` is a source of its own: with the pin tied to the rail it would feed the chip
+    /// that it belongs to. Only in `start`.
+    pub fn pull(&mut self, pin: PinId, supply: PinId, ohms: f64) {
+        let branch = self.branch(supply, pin);
+        self.close_branch(branch, ohms, 0.0);
     }
     /// Close a branch with a resistance and the voltage `volts(a) - volts(b)` it has at zero current.
     pub fn close_branch(&mut self, branch: Branch, ohms: f64, volts: f64) {
