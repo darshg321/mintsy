@@ -1,5 +1,6 @@
 //! `boards/<name>/board.toml`: which project, which firmware, what is plugged in and how it is wired.
 use anyhow::{Context, Result, bail};
+use board::Program;
 use library::models;
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -11,7 +12,10 @@ pub struct Harness {
     pub name: String,
     pub schematic: PathBuf,
     pub pcb: PathBuf,
+    /// The program of a board with one processor, whichever that is.
     pub firmware: Option<PathBuf>,
+    /// By processor.
+    pub programs: BTreeMap<String, Program>,
     pub overrides: BTreeMap<String, Override>,
     pub plugs: BTreeMap<String, Plug>,
 }
@@ -50,6 +54,20 @@ struct File {
     parts: BTreeMap<String, Override>,
     #[serde(default)]
     plugs: BTreeMap<String, PlugTable>,
+    #[serde(default)]
+    program: BTreeMap<String, ProgramTable>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProgramTable {
+    file: String,
+    into: Option<String>,
+    #[serde(default)]
+    offset: usize,
+    over: Option<String>,
+    #[serde(default)]
+    pins: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -141,6 +159,17 @@ impl Harness {
             let plug = harness.plugs.entry(reference.clone()).or_default();
             merge_plug(plug, table).with_context(|| format!("plug {reference}"))?;
         }
+        for (processor, table) in file.program {
+            if table.into.is_some() && table.over.is_some() {
+                bail!("[program.{processor}]: 'into' and 'over' are two ways to the same end; choose one");
+            }
+            if table.offset != 0 && table.into.is_none() {
+                bail!("[program.{processor}]: 'offset' is a place in the memory that 'into' names");
+            }
+            let ProgramTable { file, into, offset, over, pins } = table;
+            let program = Program { processor: processor.clone(), file: place(&file), into, offset, over, pins };
+            harness.programs.insert(processor, program);
+        }
         Ok(harness)
     }
 }
@@ -217,11 +246,25 @@ mod tests {
     }
 
     #[test]
+    fn reads_programs() {
+        let text = "[board]\nschematic = \"a.kicad_sch\"\n[program.U2]\nfile = \"top.bin\"\ninto = \"U4\"\noffset = 0x10000\n\
+                    [program.U3]\nfile = \"/x/y.bin\"\nover = \"U6\"\npins = { cs = \"ADBUS3\" }";
+        let harness = Harness::parse(text, Path::new("/boards/demo/board.toml"), 0).unwrap();
+        let (first, second) = (&harness.programs["U2"], &harness.programs["U3"]);
+        assert_eq!((first.file.as_path(), first.offset), (Path::new("/boards/demo/top.bin"), 0x10000));
+        assert_eq!((first.processor.as_str(), first.into.as_deref(), &first.over), ("U2", Some("U4"), &None));
+        assert_eq!((second.over.as_deref(), second.pins["cs"].as_str()), (Some("U6"), "ADBUS3"));
+    }
+
+    #[test]
     fn explains_mistakes() {
         let parse = |text: &str| format!("{:#}", Harness::parse(text, Path::new("board.toml"), 0).unwrap_err());
         assert!(parse("[board]").contains("needs a schematic"));
         assert!(parse("[board]\nschematic = \"a\"\n[plugs.X]\nmodel = \"Toaster\"").contains("not a plug-in model"));
         assert!(parse(&MAIN.replace("GND = ", "GROUND = ")).contains("has no wire GROUND"));
         assert!(parse(&MAIN.replace("wires = ", "wire = ")).contains("unknown field `wire`"));
+        let program = |text: &str| parse(&format!("{MAIN}\n[program.U2]\nfile = \"top.bin\"\n{text}"));
+        assert!(program("into = \"U4\"\nover = \"U6\"").contains("choose one"));
+        assert!(program("offset = 16").contains("'into'"));
     }
 }

@@ -9,4 +9,8 @@ workspace = true
 
 [dependencies]
 board.workspace = true
+xtensa.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+parts.workspace = true

@@ -1,0 +1,45 @@
+name = "SGP41"
+description = "VOC and NOx gas sensor, I2C"
+manufacturer = "Sensirion"
+parts = ["SGP41-D-R4", "SGP41"]
+status = "tested"
+leaves_out = "level of the raw signals in clean air (typical values), size of the humidity effect, warm-up, response time, ageing, supply current"
+model = "SGP4x"
+
+[[datasheet]]
+title = "Datasheet SGP41"
+revision = "1.0"
+url = "https://sensirion.com/media/documents/5FE8673C/61E96F50/Sensirion_Gas_Sensors_Datasheet_SGP41.pdf"
+sha256 = "331f35ed1f027a74ec79b302763f7adb920759bc055b3d2ada17822bb0005bec"
+
+[functions]
+GND = ["VSS"]
+NC = ["N/A", "R"]
+
+[params]
+nox = true
+
+[rules]
+supply = { value = [1.7, 3.6], source = "table 2" }
+supply_max = { value = 3.9, source = "table 5 says 3.6 V, the end of the operating range; plus 0.3 V" }
+signal_headroom = { value = 0.5, source = "section 4.3 refers to the I2C specification, table 10: VDD + 0.5 V" }
+input_levels = { value = [0.3, 0.7], source = "section 4.3 refers to the I2C specification, table 10" }
+i2c_addresses = { value = [89], source = "section 4.2" }
+start_up_us = { value = 400, source = "table 3, power-up and soft reset, typical" }
+measure_us = { value = 45000, source = "table 8, typical" }
+self_test_us = { value = 300000, source = "table 8, typical" }
+command_us = { value = 100, source = "table 8, heater off and serial number, typical" }
+feature_set = { value = 64, source = "command 0x202F is not in the datasheet; value from the sgp4x driver of ESPHome" }
+voc_clean = { value = 30000, source = "not in the datasheet; middle of what Sensirion's gas index algorithm takes for clean air" }
+voc_per_doubling = { value = -870, source = "table 1, sensitivity to ethanol" }
+nox_clean = { value = 15000, source = "not in the datasheet; a typical reading" }
+nox_per_doubling = { value = 1480, source = "table 1, sensitivity to nitrogen dioxide" }
+humidity_per_doubling = { value = -500, source = "not in the datasheet, which only says that humidity needs compensation; an assumption" }
+voc_noise = { value = 40, source = "table 1, footnote 5: a third of the change at the limit of detection" }
+
+[[package]]
+footprint = ["*DFN-6*"]
+pads = { 1 = "VDD", 2 = "GND", 3 = "SDA", 4 = "NC", 5 = "VDDH", 6 = "SCL", 7 = "GND" }
+
+[[match]]
+when = [{ id = ["SGP41*"] }]

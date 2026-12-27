@@ -55,9 +55,8 @@ fn a_reversed_battery_only_kills_the_esc() {
     for net in ["+BATT", "+5V", "+3.3V", "/ICM_3V3"] {
         assert!(is_dead(&fabric, net), "{net}: {:?}", volts(&fabric, net));
     }
-    let mut found = codes(&fabric);
-    found.sort_unstable();
-    assert_eq!(found, ["over-voltage", "over-voltage-weak"], "{:#?}", fabric.findings());
+    // the pin of the microcontroller that measures the battery gets -8 V through its divider; that chip is not here
+    assert_eq!(codes(&fabric), ["over-voltage"], "{:#?}", fabric.findings());
     assert!(message(&fabric, "over-voltage").contains("ESC1"));
 }
 

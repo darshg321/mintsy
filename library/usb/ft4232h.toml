@@ -1,0 +1,136 @@
+# Pads from table 3.1. The same names on every channel, whatever its mode.
+name = "FT4232H"
+description = "USB 2.0 high speed to four serial ports, two of them with MPSSE (SPI, JTAG, I2C), LQFP-64 and QFN-64"
+manufacturer = "FTDI"
+parts = ["FT4232HL-REEL", "FT4232HL", "FT4232HQ-REEL", "FT4232HQ"]
+status = "tested"
+leaves_out = "the configuration EEPROM, the strobes of the bit-bang modes, received breaks, suspend and wake-up"
+model = "Ftdi"
+
+[[datasheet]]
+title = "DS_FT4232H"
+revision = "2.6"
+url = "https://store.comet.bg/download-file.php?id=19470"
+sha256 = "19462d37a9d1e484548d09172facc361513ce4569f2a63b7b1519ebbf717bca1"
+
+[functions]
+ADBUS0 = ["TXD_A", "TXDA", "ATXD"]
+ADBUS1 = ["RXD_A", "RXDA", "ARXD"]
+ADBUS2 = ["RTS_A", "RTSA", "ARTS"]
+ADBUS3 = ["CTS_A", "CTSA", "ACTS"]
+ADBUS4 = ["DTR_A", "DTRA", "ADTR"]
+ADBUS5 = ["DSR_A", "DSRA", "ADSR"]
+ADBUS6 = ["DCD_A", "DCDA", "ADCD"]
+ADBUS7 = ["RI_A", "RIA", "ARI"]
+BDBUS0 = ["TXD_B", "TXDB", "BTXD"]
+BDBUS1 = ["RXD_B", "RXDB", "BRXD"]
+BDBUS2 = ["RTS_B", "RTSB", "BRTS"]
+BDBUS3 = ["CTS_B", "CTSB", "BCTS"]
+BDBUS4 = ["DTR_B", "DTRB", "BDTR"]
+BDBUS5 = ["DSR_B", "DSRB", "BDSR"]
+BDBUS6 = ["DCD_B", "DCDB", "BDCD"]
+BDBUS7 = ["RI_B", "RIB", "BRI"]
+CDBUS0 = ["TXD_C", "TXDC", "CTXD"]
+CDBUS1 = ["RXD_C", "RXDC", "CRXD"]
+CDBUS2 = ["RTS_C", "RTSC", "CRTS"]
+CDBUS3 = ["CTS_C", "CTSC", "CCTS"]
+CDBUS4 = ["DTR_C", "DTRC", "CDTR"]
+CDBUS5 = ["DSR_C", "DSRC", "CDSR"]
+CDBUS6 = ["DCD_C", "DCDC", "CDCD"]
+CDBUS7 = ["RI_C", "RIC", "CRI"]
+DDBUS0 = ["TXD_D", "TXDD", "DTXD"]
+DDBUS1 = ["RXD_D", "RXDD", "DRXD"]
+DDBUS2 = ["RTS_D", "RTSD", "DRTS"]
+DDBUS3 = ["CTS_D", "CTSD", "DCTS"]
+DDBUS4 = ["DTR_D", "DTRD", "DDTR"]
+DDBUS5 = ["DSR_D", "DSRD", "DDSR"]
+DDBUS6 = ["DCD_D", "DCDD", "DDCD"]
+DDBUS7 = ["RI_D", "RID", "DRI"]
+
+[rules]
+rails = { value = { VCORE = [1.62, 1.98], VCCIO = [2.97, 3.63], VPHY = [3.0, 3.6], VPLL = [3.0, 3.6] }, source = "table 5.2, operating voltages" }
+regulator_input = { value = [3.0, 3.6], source = "table 5.2, operating voltages" }
+regulator_volts = { value = 1.8, source = "table 5.2, operating voltages" }
+crystal_hz = { value = 12000000, source = "section 4.2, UTMI PHY" }
+reference_ohms = { value = 12000, source = "pin description of REF" }
+buses = { value = [["ADBUS", ""], ["BDBUS", ""], ["CDBUS", ""], ["DDBUS", ""]], source = "table 3.1" }
+usb_id = { value = [0x0403, 0x6011], source = "table 7.1" }
+release = { value = 0x0800, source = "table 7.1" }
+manufacturer = { value = "FTDI", source = "table 7.1" }
+product = { value = "Quad RS232-HS", source = "table 7.1" }
+max_milliamps = { value = 500, source = "table 7.1" }
+packet = { value = 512, source = "USB 2.0, 5.8.3: bulk endpoints at high speed" }
+fifo_bytes = { value = [2048, 2048], source = "section 4.2, 2 Kbytes per channel each way" }
+mpsse_channels = { value = 2, source = "features: channel A and channel B" }
+pin_volts_max = { value = 5.8, source = "table 5.1, bidirectional pins" }
+
+[[package]]
+footprint = ["*LQFP-64*", "*LQFP64*", "*QFN-64*", "*QFN64*"]
+[package.pads]
+1 = "GND"
+2 = "OSCI"
+3 = "OSCO"
+4 = "VPHY"
+5 = "GND"
+6 = "REF"
+7 = "DM"
+8 = "DP"
+9 = "VPLL"
+10 = "GND"
+11 = "GND"
+12 = "VCORE"
+13 = "TEST"
+14 = "RESET"
+15 = "GND"
+16 = "ADBUS0"
+17 = "ADBUS1"
+18 = "ADBUS2"
+19 = "ADBUS3"
+20 = "VCCIO"
+21 = "ADBUS4"
+22 = "ADBUS5"
+23 = "ADBUS6"
+24 = "ADBUS7"
+25 = "GND"
+26 = "BDBUS0"
+27 = "BDBUS1"
+28 = "BDBUS2"
+29 = "BDBUS3"
+30 = "BDBUS4"
+31 = "VCCIO"
+32 = "BDBUS5"
+33 = "BDBUS6"
+34 = "BDBUS7"
+35 = "GND"
+36 = "SUSPEND"
+37 = "VCORE"
+38 = "CDBUS0"
+39 = "CDBUS1"
+40 = "CDBUS2"
+41 = "CDBUS3"
+42 = "VCCIO"
+43 = "CDBUS4"
+44 = "CDBUS5"
+45 = "CDBUS6"
+46 = "CDBUS7"
+47 = "GND"
+48 = "DDBUS0"
+49 = "VREGOUT"
+50 = "VREGIN"
+51 = "GND"
+52 = "DDBUS1"
+53 = "DDBUS2"
+54 = "DDBUS3"
+55 = "DDBUS4"
+56 = "VCCIO"
+57 = "DDBUS5"
+58 = "DDBUS6"
+59 = "DDBUS7"
+60 = "PWREN"
+61 = "EEDATA"
+62 = "EECLK"
+63 = "EECS"
+64 = "VCORE"
+
+[[match]]
+when = [{ id = ["FT4232HL*", "FT4232HQ*"] }]

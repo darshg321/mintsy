@@ -12,10 +12,10 @@ fn main() -> anyhow::Result<()> {
     let loaded = load_board(Path::new(&path), if copper { Source::Copper } else { Source::Schematic }, &args)?;
     let sum = loaded.summary();
     println!(
-        "{} in {:.1} s, mcu {:?}, {} nets",
+        "{} in {:.1} s, processors {:?}, {} nets",
         loaded.spec.name,
         start.elapsed().as_secs_f64(),
-        loaded.spec.mcu,
+        loaded.spec.processors,
         loaded.spec.nets.len()
     );
     println!("parts {}/{}, chips {}/{}", sum.parts_modelled, sum.parts, sum.chips_modelled, sum.chips);

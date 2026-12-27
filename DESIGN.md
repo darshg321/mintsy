@@ -38,7 +38,7 @@ One process, one thread for the simulation. Rust only, no C or Python dependenci
 | `library` | the parts library: format, checks and search of the entries in `library/`, model table |
 | `kicad` | netlist import, part identification by the library, harness, fault injection |
 | `cortexm` | CPU, NVIC, SysTick, SCB, DWT, FPU |
-| `stm32f4` | peripherals, `Soc` (implements `Bus`, owns the `Fabric`), `Machine`, firmware loader, `otg.rs` |
+| `stm32f4` | peripherals, `Soc` (implements `Bus`), `Stm32f4` (implements `Processor`), firmware loader, `otg.rs` |
 | `msp` | MSP and CLI client for Betaflight over a byte stream |
 | `app` | the `boardsim` binary |
 
@@ -70,19 +70,15 @@ Private peripherals (0xE000_0000..0xE010_0000) are handled inside the crate and 
 ## stm32f4
 
 ```rust
-impl Machine {
-    pub fn new(spec: &BoardSpec, models: ModelFactory, firmware: &Firmware) -> Result<Self, String>;
-    pub fn run_for(&mut self, ns: Ns) -> Result<(), String>;   // Err = CPU lockup, with a readable reason
-    pub fn now(&self) -> Ns;
-    pub fn board(&mut self) -> &mut Fabric;
-    pub fn usb(&mut self) -> &mut OtgFs;
+impl Stm32f4 {                                                 // implements board::Processor
+    pub fn new(board: &mut Box<Fabric>, part: PartId, firmware: Option<&Firmware>) -> Result<Self, String>;
+    pub fn otg(&mut self) -> &mut OtgFs;
     pub fn cpu(&self) -> &Cpu;
-    pub fn status(&self) -> serde_json::Value;                 // clock, resets, boot mode, pin map, MIPS inputs
 }
 impl Firmware { pub fn load(path: &Path) -> Result<Self, String>; }   // .hex, .bin, .elf
 ```
 
-- `Soc` owns the `Fabric`. GPIO is the only thing that drives MCU pins; peripherals ask GPIO which pad
+- `Soc` holds the `Fabric` while the chip has its turn. GPIO is the only thing that drives MCU pins; peripherals ask GPIO which pad
   carries e.g. SPI1_SCK right now and pass that `PinId` (or `None`) to the fabric.
 - VDD out of range or NRST low holds the CPU in reset. BOOT0 and PB2 (BOOT1) are sampled at reset and pick
   flash, system ROM or SRAM at address 0. Booting anything but flash is reported as a finding and stops the CPU.
@@ -131,12 +127,14 @@ share a name.
 | Model | Pins | Params |
 |---|---|---|
 | `STM32F405` | `PA0`..`PH1`, `BOOT0`, `NRST`, `VBAT`, `VDD`, `VDDA`, `VSS`, `VSSA`, `VCAP_1`, `VCAP_2` | |
+| `ESP32S3` | module: `3V3` `GND` `EN` `GPIO0`..`GPIO48` (`TXD0` is `GPIO43`, `RXD0` `GPIO44`); bare chip: `VDD3P3` `VDD3P3_RTC` `VDD3P3_CPU` `VDDA` `VDD_SPI` `XTAL_P` `XTAL_N` `LNA_IN` too | `flash_mb`, `psram_mb`, `psram_lines` (4 or 8), `mac`, `seed` |
 | `ICM42688P` | `VDD` `VDDIO` `GND` `CS` `SCLK` `SDI` `SDO` `INT1` `INT2` `RESV` | |
 | `BMP280` | `VDD` `VDDIO` `GND` `CSB` `SCK` `SDI` `SDO` | |
 | `W25Q128` | `VCC` `GND` `CS` `CLK` `DI` `DO` `WP` `HOLD` | |
 | `AT7456E` | `DVDD` `AVDD` `PVDD` `DGND` `AGND` `PGND` `CS` `SCLK` `SDIN` `SDOUT` `RESET` `VIN` `VOUT` `SAG` `LOS` `VSYNC` `HSYNC` `SYNC_IN` `CLKIN` `XFB` `CLKOUT` `EP` `NC` | |
 | `MAX3421E` | `VCC` `VL` `GND` `SS` `SCLK` `MOSI` `MISO` `INT` `RES` `DP` `DM` `VBCOMP` `XI` `XO` `GPIN0`.. `GPOUT0`.. `GPX` | |
-| `UsbSerial` | `VCCIO` `VCORE` `VPHY` `VPLL` `VREGIN` `VREGOUT` `GND` `DP` `DM` `OSCI` `OSCO` `REF` `RESET` `PWREN` `TXD_A` `RXD_A` `RTS_A` `DTR_A` .. `_B` | `rails`, `regulator_input`, `regulator_volts`, `crystal_hz`, `reference_ohms` |
+| `UsbSerial` (UART bridges, CP2102, CH340..) | `VCC` `VCCIO` `VREGIN` `VREGOUT` `V3` `VBUS` `GND` `DP` `DM` `OSCI` `OSCO` `RESET` `TXD_A` `RXD_A` `RTS_A` `CTS_A` `DTR_A` .. `_B` | `rails`, `usb_id`, `product`, `regulator_input`, `regulator_volts`, `crystal_hz`, `pin_volts_max` |
+| `Ftdi` (real USB side: UART, bit-bang, MPSSE) | supplies as `UsbSerial` and `VCORE` `VPHY` `VPLL` `REF` `PWREN` `SUSPEND`; channels by bus: `ADBUS0`..`7` `ACBUS0`..`7` `BDBUS0` .. `DDBUS7`, or `DBUS0`..`7` `CBUS0`..`4` | as `UsbSerial` and `buses`, `release`, `packet`, `fifo_bytes`, `mpsse_channels`, `control_bus`, `drive_zero` |
 | `Ldo` | `IN` `OUT` `EN` `GND` `PG` `NC` | `volts`, `dropout`, `vin_min`, `vin_max` |
 | `Buck` | `VIN` `VOUT` `SW` `FB` `EN` `GND` `DNC` | `vref`, `vin_min`, `vin_max`, `ratio_min` (Vin/Vout) |
 | `Resistor` / `Capacitor` | `1` `2` | `ohms` / `farads`, `volts_max` |
@@ -173,6 +171,37 @@ Plug-ins (`external: true`), wired by the harness file:
 | `VtxTramp` | `VCC` `GND` `VIDEO` `DATA` | |
 
 Farad, ohm and hertz params are plain numbers in base units.
+
+Supplies, sound, cards and USB devices. *Plug* marks a plug-in module, `[key]` a setting that can be changed while running:
+
+| Model | Pins | Params |
+|---|---|---|
+| `Boost` | `VIN` `SW` `VOUT` `FB` `EN` `GND` `NC`; without `VOUT` the diode at `SW` leads to the output | `vref` or `volts`, `vin_min`, `vin_stop`, `vin_max`, `out_max`, `switch_amps`, `short_amps`, `pass_through`, `pass_ohms`, `efficiency` |
+| `PowerPathCharger` | `IN` `OUT` `BAT` `GND` `TS` `CE` `EN1` `EN2` `ILIM` `ISET` `ITERM` `TMR` `TD` `SYSOFF` `PGOOD` `CHG` | figures of the BQ2407x entry |
+| `LiPo` (plug) | `POS` `NEG` `NTC` | `[level]` in percent, `[capacity_mah]`, `[speed]` (hours of battery life per hour), `[temperature_c]`, `[connected]`, `ohms`, `amps_max`, `protected` |
+
+Sensors, displays, expanders and memories on I2C and SPI (`crates/parts/src/bus_chips`, `crates/library/src/bus_chips.rs`).
+`SCL` and `SDA` are also the clock and data input of SPI on chips that have both. Their figures are those of the entries:
+
+| Model | Pins |
+|---|---|
+| `SHT4x` | `VDD` `GND` `SCL` `SDA` `EP` |
+| `SGP4x` | `VDD` `VDDH` `GND` `SCL` `SDA` `NC` |
+| `QMC6309` | `VDD` `GND` `SCL` `SDA` |
+| `TCS34xx` | `VDD` `GND` `SCL` `SDA` `INT` `NC` |
+| `ST25DVxxKC` | `VDD` `GND` `SCL` `SDA` `GPO` `V_EH` `AC0` `AC1` `EP` |
+| `ICM456xx` | `VDD` `VDDIO` `GND` `CS` `SCL` `SDA` `SDO` `INT1` `INT2` `RESV` |
+| `MCP23xxx` | `VDD` `GND` `SCL` `SDA` `SDO` `CS` `A0`..`A2` `RESET` `INTA` `INTB` `GPA0`..`GPB7`; the small ones have `GPA` and `INTA` |
+| `SSD1306` | `VDD` `GND` `SCL` `SDA` `CS` `DC` `RES` `BS0`..`BS2`, `VPANEL` (the pin VCC) `VBAT` `VCOMH` `IREF` `C1P`..; param `height` 64 or 32 |
+
+A chip there is a `Device` in `shell.rs`: it says what its registers or commands do, and the shell handles supplies, levels,
+start-up time, address pins and both buses.
+
+**Settings of sensors** have the same names on every chip: `temperature_c`, `humidity_rh`, `pressure_pa`, `altitude_m`,
+`light_lux` with `light_color` (`[red, green, blue]` shares) and `ir_uw_cm2`, `field_ut` (`[x, y, z]`) or `heading` (degrees),
+`accel_g`, `gyro_dps`, `voc_ppb`, `nox_ppb`, and `noise` (`true` or a factor on the datasheet's figure; off by default). An NFC tag
+has `phone` (`true` while one lies on the antenna), `phone_writes` (a web address), `phone_sends` (bytes for the mailbox) and
+`phone_receives`; its `describe` shows the records under `ndef`, and under `phone` what that phone sees.
 
 ## Parts library
 
@@ -276,10 +305,24 @@ STM32, several of them, or none. The traits are in `crates/board/src/{processor,
 | `esp32s3` | memory map, boot ROM, flash cache, peripherals, two cores, `Processor` |
 | `usb` | what the computer does: drivers for serial chips, FTDI MPSSE programming, serving USB devices to real programs |
 
-**Processors.** `BoardSpec::processors` lists the references of the parts that have one. Every processor has its own
-event queue in the fabric (`fabric.swap_events(part, buffer)`) and drives pins with the same calls as before. With one
-processor `Machine` hands it the board for whole slices; with several they take turns in slices of 1 us, so signals
-between them are late by up to that much. A processor whose program is missing leaves its pins as an erased chip does.
+**Processors.** `BoardSpec::processors` lists the references of the parts that have one: those whose model has
+`processor: true` in the library's model table. `machine::chips::start` maps a model to its crate.
+
+```rust
+fabric.part("U2") -> Option<PartId>;  fabric.pin_of(part, "PA5") -> Option<PinId>;  fabric.pins_of(part, "VDD");  fabric.pins(part)
+fabric.limit_volts(pin, min, max)              // ratings, for every pin, before the chip first runs
+fabric.advance_to(now)                         // the chip's time, before it does anything to the board
+fabric.drive(pin, volts, ohms); release(pin); send_serial(pin, byte); send_wave(pin, wave); spi_transfer(..); i2c_start(..)
+fabric.next_event()                            // run no further without calling advance_to
+fabric.swap_events(part, &mut buffer)          // PinEvent::{Level, Serial, Clock}, each with the time `at` it happened
+```
+
+With one processor `Machine` hands it the board for whole slices; with several they take turns of 1 us. The board clock never
+goes back, so a processor may find it up to a turn ahead; what it does is still stamped with the time it gave to
+`advance_to`, which keeps the distance between edges, and `PinEvent::at` passes that on. An event from a processor that had
+its turn earlier may lie up to 1 us in the future (handle it when the chip gets there), one from a processor that has its
+turn later is up to 1 us old. A processor whose program is missing leaves its pins as an erased chip does. `Err` from
+`run_until` means the program cannot go on; the board and the other processors do, and a new supply or a reset may help.
 
 **Programs.** `firmware = "x.hex"` in `[board]` is short for a board with one processor. The long form:
 
@@ -293,9 +336,11 @@ over = "U6"                      # ... or load it through this USB chip after po
 pins = { cs = "ADBUS3", creset = "ADBUS4", cdone = "ADBUS5" }   # what that tool drives; default: iceprog's
 ```
 
-Without `into` and `over` a program goes into the chip's own flash (STM32, ESP32 modules).
+Without `into` and `over` a program goes into the chip's own flash (STM32, ESP32 modules). `kicad::Loaded::programs` holds
+them all. `Machine` fills the memories (`Part::contents`) and leaves the `over` ones to whoever plays the programming tool:
+`Machine::take_over_usb`. Faults may remove a processor or a memory; its program then becomes a finding, not an error.
 
-**Bytes and edges.** Hardware peripherals send whole bytes (`spi_transfer`, `mcu_send_serial`, `i2c_*`), FPGAs, logic chips
+**Bytes and edges.** Hardware peripherals send whole bytes (`spi_transfer`, `send_serial`, `i2c_*`), FPGAs, logic chips
 and bit-banging firmware move single pins. The fabric translates both ways, so that nobody has to care:
 
 - Edges on a chip's clock pin that no `spi_transfer` made are collected into bytes for its `SpiTarget`, and `next_out` is put
@@ -306,15 +351,21 @@ and bit-banging firmware move single pins. The fabric translates both ways, so t
   that bus). Boards without such listeners pay nothing.
 
 **Free-running clocks** (an oscillator module, a clock output, an FTDI chip that clocks forever) are one announcement, not
-60 million edges per second: `ctx.send_clock(pin, Clock { start, rising, hertz, divider })`, or `fabric.mcu_send_clock` for a
+60 million edges per second: `ctx.send_clock(pin, Clock { start, rising, hertz, divider })`, or `fabric.send_clock` for a
 processor. It lasts until the pin is driven, released or gets another clock. Listeners hear `on_clock` / `McuEvent::Clock`
 (`None` when it ends), which is all a PLL needs: `Clock::edge(n)`, `edges_until(t)`, `level_at(t)` and `next_edge(t)` give the
-phase exactly, without drift. A pin that needs every edge calls `ctx.want_edges(pin, true)` or `fabric.mcu_want_edges` and gets
+phase exactly, without drift. A pin that needs every edge calls `ctx.want_edges(pin, true)` or `fabric.want_edges` and gets
 level changes while the clock runs; everybody else pays nothing. `level` of a clocked wire is its resting level unless
 somebody wants edges; `sample(pin, time)` is always right.
 
+**A part as SPI master** (an FTDI chip) sends whole bytes too: `ctx.send_spi(wires, value, hz, mode)` when the last clock of
+the byte is due; the answer comes back in `on_spi`.
+
 **Sound** (`send_sound`, `on_sound`) follows wires, series resistors and coupling capacitors like video. **Displays** offer
 `Part::screen`. **Voltages** that matter as such (a VGA DAC) are watched with `ctx.watch_volts`.
+
+The world outside reaches parts by reference: `fabric.set`, `usb`, `serial`, `screen`, `take_sound`, `contents`.
+`Machine::ports` lists every serial port of the board, `Machine::serial` and `usb` use those of processors and parts alike.
 
 **Computers.** `UsbHost` is the computer; a chip is attached when D+ and D- reach it through the netlist. `usb` holds the
 drivers of the computer. `boardsim exec BOARD -- program args` runs a real, unmodified program (pyftdi, pyserial, esptool)

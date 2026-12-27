@@ -4,7 +4,7 @@
 //!
 //! | Agent | Files |
 //! |---|---|
-//! | espsoc | `lib` `soc` `system` `clock` `events` `interrupt` `memory` `bench`, and to come: `machine` `cache` `flash` `rtc` `efuse` `systimer` `timer_group` `crypto/*` `guard` (permission control, world controller, assist debug) |
+//! | espsoc | `lib` `soc` `unit` `bus` `chip` `firmware` `console` `system` `clock` `counter` `events` `interrupt` `memory` `cache` `flash` `nor` `psram` `rtc` `sleep` `reset` `efuse` `systimer` `timer_group` `crypto/*` `plain` (permission control and other registers without effect) `bench` |
 //! | espio | `gpio` (GPIO matrix, IO MUX, RTC IO, sigma delta) `uart` `i2c` `spi` (SPI2, SPI3) `gdma` `i2s` `ledc` `rmt` `pcnt` `mcpwm` `adc` (SENS, `APB_SARADC`, temperature sensor) `usb_serial_jtag` |
 //!
 //! In the files of the other half change only what a call across needs. Each peripheral may grow into a folder of its own.
@@ -33,8 +33,14 @@
 //!   `mem.read` and `mem.write`, which know SRAM and the mapped PSRAM.
 //! - **Findings**: `self.report_feature(unit, "what")` for a mode without a model, `self.fabric.report` for the rest.
 use crate::adc::Adc;
+use crate::bus::Timeline;
+use crate::cache::Cache;
 use crate::clock::{Clocks, Ticks, ns, ticks_at};
+use crate::console::Console;
+use crate::crypto::{Aes, Rsa, Sha};
+use crate::efuse::{Efuse, Identity};
 use crate::events::{Events, NEVER, slot};
+use crate::flash::{FlashSpi, Memories};
 use crate::gdma::Gdma;
 use crate::gpio::Gpio;
 use crate::i2c::I2c;
@@ -42,224 +48,75 @@ use crate::i2s::I2s;
 use crate::interrupt::Matrix;
 use crate::ledc::Ledc;
 use crate::mcpwm::Mcpwm;
-use crate::memory::{BusError, Memory};
+use crate::memory::{Blocks, BusError, Memory};
 use crate::pcnt::Pcnt;
+use crate::plain::{self, Random, Regi2c};
+use crate::reset::{Request, ResetCause, ResetDepth};
 use crate::rmt::Rmt;
+use crate::rtc::Rtc;
+use crate::sleep::Sleep;
 use crate::spi::Spi;
 use crate::system::System;
+use crate::systimer::Systimer;
+use crate::timer_group::TimerGroup;
 use crate::uart::Uart;
+pub(crate) use crate::unit::Unit;
+use crate::unit::{BLOCKS, MAP, PERIPHERALS};
 use crate::usb_serial_jtag::UsbSerialJtag;
-use board::{Fabric, McuEvent, Ns, Severity};
+use board::{Fabric, Ns, PartId, PinEvent, Severity};
 
-/// A block of registers. Numbers are zero-based, as in the manual.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Unit {
-    /// Nothing there.
-    None,
-    /// Exists in the chip but not here: reads back what was written, and is reported once.
-    Unmodelled,
-    /// Wi-Fi and Bluetooth: registers of the radio, its baseband and its MAC.
-    Radio,
-    // system half
-    /// SPI0 (the cache) and SPI1 (commands), both to the flash and the PSRAM.
-    FlashSpi(u8),
-    Efuse,
-    RtcCntl,
-    RtcI2c,
-    TimerGroup(u8),
-    Systimer,
-    Syscon,
-    Aes,
-    Sha,
-    Rsa,
-    DigitalSignature,
-    Hmac,
-    System,
-    Sensitive,
-    Interrupt,
-    Extmem,
-    MmuTable,
-    AssistDebug,
-    World,
-    PeriBackup,
-    // pin half
-    Uart(u8),
-    Gpio,
-    RtcIo,
-    Sens,
-    IoMux,
-    I2s(u8),
-    I2c(u8),
-    Rmt,
-    Pcnt,
-    Ledc,
-    Mcpwm(u8),
-    Spi(u8),
-    UsbSerialJtag,
-    Gdma,
-    ApbAdc,
-}
+/// Power controls of the radio blocks, which every firmware sets before it may sleep (`soc/fe_reg.h`, `bb_reg.h`, `nrx_reg.h`).
+const FE2_POWER: u32 = 0x6000_50F0;
+const FE_POWER: u32 = 0x6000_6090;
+const NRX_POWER: u32 = 0x6001_CCD4;
+const BB_POWER: u32 = 0x6001_D054;
 
-pub(crate) const PERIPHERALS: u32 = 0x6000_0000;
-const BLOCKS: usize = 0xD1;
-
-/// The peripheral in each 4 KB block from `0x6000_0000` (TRM table 4-3, `soc/reg_base.h`).
-static MAP: [Unit; BLOCKS] = map();
-
-const fn map() -> [Unit; BLOCKS] {
-    use Unit::{
-        Aes, ApbAdc, AssistDebug, DigitalSignature, Efuse, Extmem, FlashSpi, Gdma, Gpio, Hmac, I2c, I2s, Interrupt, IoMux, Ledc,
-        Mcpwm, MmuTable, None, Pcnt, PeriBackup, Radio, Rmt, Rsa, RtcCntl, Sensitive, Sha, Spi, Syscon, System, Systimer,
-        TimerGroup, Uart, Unmodelled, UsbSerialJtag, World,
-    };
-    let mut map = [None; BLOCKS];
-    map[0x00] = Uart(0);
-    map[0x02] = FlashSpi(1);
-    map[0x03] = FlashSpi(0);
-    map[0x04] = Gpio; // sigma delta at + 0xF00
-    map[0x05] = Radio; // FE2
-    map[0x06] = Radio; // FE
-    map[0x07] = Efuse;
-    map[0x08] = RtcCntl; // with RTC IO, SENS and RTC I2C, see `unit_at`
-    map[0x09] = IoMux;
-    map[0x0B] = Unmodelled; // HINF, SDIO slave
-    map[0x0C] = Unmodelled; // UHCI1
-    map[0x0E] = Radio; // analog master that the radio and the PLL calibration share (`regi2c`)
-    map[0x0F] = I2s(0);
-    map[0x10] = Uart(1);
-    map[0x11] = Radio; // BT
-    map[0x13] = I2c(0);
-    map[0x14] = Unmodelled; // UHCI0
-    map[0x15] = Unmodelled; // SLCHOST
-    map[0x16] = Rmt;
-    map[0x17] = Pcnt;
-    map[0x18] = Unmodelled; // SLC
-    map[0x19] = Ledc;
-    map[0x1C] = Radio; // NRX
-    map[0x1D] = Radio; // BB
-    map[0x1E] = Mcpwm(0);
-    map[0x1F] = TimerGroup(0);
-    map[0x20] = TimerGroup(1);
-    // 0x21 and 0x22 are RTC slow memory
-    map[0x23] = Systimer;
-    map[0x24] = Spi(0);
-    map[0x25] = Spi(1);
-    map[0x26] = Syscon;
-    map[0x27] = I2c(1);
-    map[0x28] = Unmodelled; // SD/MMC host
-    map[0x2A] = PeriBackup;
-    map[0x2B] = Unmodelled; // TWAI
-    map[0x2C] = Mcpwm(1);
-    map[0x2D] = I2s(1);
-    map[0x2E] = Uart(2);
-    map[0x31] = Radio; // Bluetooth controller
-    map[0x33] = Radio; // Wi-Fi MAC
-    map[0x34] = Radio;
-    map[0x35] = Radio; // WDEV
-    map[0x38] = UsbSerialJtag;
-    map[0x39] = Unmodelled; // USB_WRAP, the pads of USB OTG
-    map[0x3A] = Aes;
-    map[0x3B] = Sha;
-    map[0x3C] = Rsa;
-    map[0x3D] = DigitalSignature;
-    map[0x3E] = Hmac;
-    map[0x3F] = Gdma;
-    map[0x40] = ApbAdc;
-    map[0x41] = Unmodelled; // LCD and camera
-    let mut n = 0x80;
-    while n < 0xC0 {
-        map[n] = Unmodelled; // USB OTG
-        n += 1;
-    }
-    map[0xC0] = System;
-    map[0xC1] = Sensitive;
-    map[0xC2] = Interrupt;
-    map[0xC4] = Extmem;
-    map[0xC5] = MmuTable;
-    map[0xCE] = AssistDebug;
-    map[0xD0] = World;
-    map
-}
-
-impl Unit {
-    /// Register (0 or 1) and bit in `SYSTEM_PERIP_CLK_EN` and `SYSTEM_PERIP_RST_EN`. `None`: always clocked.
-    pub const fn clock_bit(self) -> Option<(usize, u32)> {
-        Some(match self {
-            Self::FlashSpi(_) => (0, 1),
-            Self::Uart(0) => (0, 2),
-            Self::I2s(0) => (0, 4),
-            Self::Uart(1) => (0, 5),
-            Self::Spi(0) => (0, 6),
-            Self::I2c(0) => (0, 7),
-            Self::Rmt => (0, 9),
-            Self::Pcnt => (0, 10),
-            Self::Ledc => (0, 11),
-            Self::TimerGroup(0) => (0, 13),
-            Self::Efuse => (0, 14),
-            Self::TimerGroup(_) => (0, 15),
-            Self::Spi(_) => (0, 16),
-            Self::Mcpwm(0) => (0, 17),
-            Self::I2c(_) => (0, 18),
-            Self::Mcpwm(_) => (0, 20),
-            Self::I2s(_) => (0, 21),
-            Self::ApbAdc => (0, 28),
-            Self::Systimer => (0, 29),
-            Self::PeriBackup => (1, 0),
-            Self::Aes => (1, 1),
-            Self::Sha => (1, 2),
-            Self::Rsa => (1, 3),
-            Self::DigitalSignature => (1, 4),
-            Self::Hmac => (1, 5),
-            Self::Gdma => (1, 6),
-            Self::Uart(_) => (1, 9),
-            Self::UsbSerialJtag => (1, 10),
-            _ => return None,
-        })
-    }
-
-    pub fn with_clock_bit(register: usize, bit: u32) -> impl Iterator<Item = Self> {
-        MAP.iter().copied().filter(move |u| u.clock_bit() == Some((register, bit)))
-    }
-
-    pub fn name(self) -> String {
-        match self {
-            Self::Uart(n) => format!("UART{n}"),
-            Self::FlashSpi(n) => format!("SPI{n}"),
-            Self::Spi(n) => format!("SPI{}", n + 2),
-            Self::I2c(n) => format!("I2C{n}"),
-            Self::I2s(n) => format!("I2S{n}"),
-            Self::Mcpwm(n) => format!("MCPWM{n}"),
-            Self::TimerGroup(n) => format!("timer group {n}"),
-            Self::UsbSerialJtag => "USB serial/JTAG".to_owned(),
-            other => format!("{other:?}").to_uppercase(),
-        }
-    }
-}
-
-/// How much of the chip a reset takes with it (TRM 7.1.3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum ResetDepth {
-    /// CPUs, peripherals and the digital system. The RTC part keeps its registers and memory.
-    Core,
-    /// The digital system and the RTC part, but not the power management unit.
-    System,
-    /// Everything: power-on, brown-out, EN.
-    Chip,
-}
+/// So many lost accesses to a block that is switched off are a mistake worth telling. Drivers of ESP-IDF themselves write to a
+/// register or two too early or too late.
+const IGNORED: u8 = 20;
 
 pub(crate) struct Soc {
     /// The board while the chip runs, an empty one otherwise (see `Processor::run_until`).
     pub fabric: Box<Fabric>,
+    pub part: PartId,
     /// Reference of the chip on the board, for findings.
     pub name: String,
+    pub blocks: Blocks,
     /// Tick of the access or event being handled.
     pub now: Ticks,
     /// The core that makes the access being handled.
     pub core: usize,
     pub clocks: Clocks,
+    pub timeline: Timeline,
+    /// The next event, as a tick and as the cycle at which the cores have to look after it.
+    pub deadline: (Ticks, xtensa::Cycles),
+    /// The core that does not run now sleeps, so it should learn of its interrupts soon.
+    pub other_sleeps: bool,
+    pub console: Console,
     pub events: Events,
     pub matrix: Matrix,
     pub system: System,
+    pub systimer: Systimer,
+    pub timer_group: [TimerGroup; 2],
+    pub rtc: Rtc,
+    pub efuse: Efuse,
+    pub cache: Cache,
+    pub flash_spi: [FlashSpi; 2],
+    /// Flash and PSRAM inside the module.
+    pub memories: Memories,
+    pub sha: Sha,
+    pub aes: Aes,
+    pub rsa: Rsa,
+    pub regi2c: Regi2c,
+    random: Random,
+    /// The running core has to stop before its next instruction: clock, stall or reset have changed.
+    pub stop: bool,
+    pub reset_request: Option<Request>,
+    pub sleep: Option<Sleep>,
+    /// The strapping pins chose to boot from flash, which the watchdogs guard.
+    pub flash_boot: bool,
+    /// The radio was touched, and that has been said.
+    radio_reported: bool,
     pub gpio: Gpio,
     pub uart: [Uart; 3],
     pub i2c: [I2c; 2],
@@ -274,25 +131,51 @@ pub(crate) struct Soc {
     pub usb: UsbSerialJtag,
     /// Registers of blocks without a model, so that they read back what was written.
     scratch: Vec<(u32, Box<[u32; 1024]>)>,
-    /// Blocks already reported as unmodelled or used without their clock.
+    /// Blocks already reported as unmodelled.
     reported: [u32; BLOCKS.div_ceil(32)],
+    /// Accesses to blocks without clock or in reset.
+    ignored: [u8; BLOCKS],
     /// Board event time the `BOARD` slot was computed from.
     board_event: Option<Ns>,
-    heard: Vec<McuEvent>,
+    heard: Vec<PinEvent>,
 }
 
 impl Soc {
-    pub fn new(fabric: Box<Fabric>, name: &str) -> Self {
-        let gpio = Gpio::new(|pad| fabric.mcu_pin(pad));
+    pub fn new(fabric: Box<Fabric>, part: PartId, blocks: Blocks, memories: Memories, identity: &Identity, seed: u32) -> Self {
+        let gpio = Gpio::new(&fabric, part);
+        let usb = UsbSerialJtag::new(fabric.part_name(part));
         Self {
+            name: fabric.part_name(part).to_owned(),
             fabric,
-            name: name.to_owned(),
+            blocks,
+            part,
             now: 0,
             core: 0,
             clocks: Clocks::RESET,
+            timeline: Timeline::new(Clocks::RESET.cpu),
+            deadline: (NEVER, xtensa::Cycles::MAX),
+            other_sleeps: false,
+            console: Console::default(),
             events: Events::new(),
             matrix: Matrix::new(),
             system: System::new(),
+            systimer: Systimer::new(),
+            timer_group: [TimerGroup::new(), TimerGroup::new()],
+            rtc: Rtc::new(),
+            efuse: Efuse::new(identity),
+            cache: Cache::new(),
+            flash_spi: [FlashSpi::new(), FlashSpi::new()],
+            memories,
+            sha: Sha::new(),
+            aes: Aes::new(),
+            rsa: Rsa::new(),
+            regi2c: Regi2c::new(),
+            random: Random::new(seed),
+            stop: false,
+            reset_request: None,
+            sleep: None,
+            flash_boot: true,
+            radio_reported: false,
             gpio,
             uart: std::array::from_fn(|_| Uart::default()),
             i2c: std::array::from_fn(|_| I2c::default()),
@@ -304,9 +187,10 @@ impl Soc {
             pcnt: Pcnt::default(),
             mcpwm: std::array::from_fn(|_| Mcpwm::default()),
             adc: Adc::default(),
-            usb: UsbSerialJtag::default(),
+            usb,
             scratch: Vec::new(),
             reported: [0; BLOCKS.div_ceil(32)],
+            ignored: [0; BLOCKS],
             board_event: None,
             heard: Vec::new(),
         }
@@ -318,23 +202,43 @@ impl Soc {
         ns(self.now)
     }
 
-    /// Reset the peripherals. Flash and PSRAM keep their contents.
-    pub fn reset(&mut self, mem: &mut Memory, depth: ResetDepth) {
+    /// Reset as much of the chip as the cause takes with it (TRM 7.1.3). The memories are up to the caller.
+    pub fn reset(&mut self, mem: &mut Memory, cause: ResetCause, cores: [bool; 2]) {
+        for (recorded, _) in self.rtc.causes.iter_mut().zip(cores).filter(|(_, concerned)| *concerned) {
+            *recorded = cause;
+        }
+        self.stop = true;
+        let depth = cause.depth();
+        if depth == ResetDepth::Cpu {
+            return;
+        }
+        let causes = self.rtc.causes;
+        self.sleep = None;
         self.events = Events::new();
         self.board_event = None;
         self.interrupt_reset();
         self.system_reset();
         self.scratch.clear();
+        self.plain_reset(0x600C_1000, plain::SENSITIVE);
+        self.plain_reset(0x600C_E000, plain::ASSIST_DEBUG);
+        self.plain_reset(0x600D_0000, plain::WORLD);
+        self.plain_reset(0x6002_6000, plain::SYSCON);
         for unit in MAP {
             self.reset_unit(mem, unit);
         }
+        self.cache_reset(mem);
         self.gpio_reset(mem);
         self.adc_reset(mem);
         self.usb_reset(mem);
+        self.rtc_reset(depth);
+        self.rtc.causes = causes;
         if depth > ResetDepth::Core {
             self.rtc_io_reset(mem);
         }
         self.pump(mem);
+        if depth == ResetDepth::Chip {
+            self.gpio_sample_straps();
+        }
     }
 
     /// The reset bit of one peripheral. Blocks that no bit resets are not listed.
@@ -349,24 +253,31 @@ impl Soc {
             Unit::Ledc => self.ledc_reset(mem),
             Unit::Rmt => self.rmt_reset(mem),
             Unit::Pcnt => self.pcnt_reset(mem),
+            Unit::Systimer => self.systimer_reset(),
+            Unit::TimerGroup(n) => self.timer_group_reset(usize::from(n)),
+            Unit::FlashSpi(_) => self.flash_reset(mem),
+            Unit::Sha => self.sha_reset(),
+            Unit::Aes => self.aes_reset(),
+            Unit::Rsa => self.rsa_reset(),
             _ => {}
         }
     }
 
     /// Handle what the board did to our pins, then note when it next needs time. Call after touching the fabric.
     pub fn pump(&mut self, mem: &mut Memory) {
-        while self.fabric.has_mcu_events() {
+        while self.fabric.has_events(self.part) {
             let mut heard = std::mem::take(&mut self.heard); // keeps its storage from call to call
-            self.fabric.swap_mcu_events(&mut heard);
+            self.fabric.swap_events(self.part, &mut heard);
             for event in &heard {
                 match event {
-                    McuEvent::Level { pin, level } => self.gpio_level(mem, *pin, *level),
-                    McuEvent::Serial { pin, byte } => self.gpio_serial(mem, *pin, *byte),
+                    PinEvent::Level { pin, level, .. } => self.gpio_level(mem, *pin, *level),
+                    PinEvent::Serial { pin, byte, .. } => self.gpio_serial(mem, *pin, *byte),
                     // counters, interrupts and polled inputs all work on edges
-                    McuEvent::Clock { pin, .. } => self.fabric.mcu_want_edges(*pin, true),
+                    PinEvent::Clock { pin, .. } => self.fabric.want_edges(*pin, true),
                 }
             }
             self.heard = heard;
+            self.check_wakeup();
         }
         let next = self.fabric.next_event();
         if next != self.board_event {
@@ -385,6 +296,9 @@ impl Soc {
                     self.fabric.advance_to(ns(self.now));
                     self.pump(mem);
                 }
+                slot::RTC => self.rtc_event(),
+                slot::SYSTIMER => self.systimer_event(),
+                slot::TIMER_GROUP..slot::FLASH => self.timer_group_event(index - slot::TIMER_GROUP),
                 slot::GPIO => self.gpio_event(mem),
                 slot::UART..slot::I2C => self.uart_event(mem, index - slot::UART),
                 slot::I2C..slot::SPI => self.i2c_event(mem, index - slot::I2C),
@@ -403,33 +317,37 @@ impl Soc {
         self.now = self.now.max(now);
     }
 
-    pub fn unit_at(address: u32) -> Unit {
-        let unit = MAP.get((address.wrapping_sub(PERIPHERALS) >> 12) as usize).copied().unwrap_or(Unit::None);
-        if unit != Unit::RtcCntl {
-            return unit;
-        }
-        [Unit::RtcCntl, Unit::RtcIo, Unit::Sens, Unit::RtcI2c][(address >> 10 & 3) as usize]
-    }
-
     /// False if the firmware forgot to switch the peripheral on or left it in reset; its registers are dead then.
     #[inline]
-    fn alive(&mut self, unit: Unit) -> bool {
+    fn alive(&mut self, unit: Unit, address: u32) -> bool {
         let Some((register, bit)) = unit.clock_bit() else { return true };
         if self.system.clk_en[register] >> bit & 1 == 0 {
             self.report_unit(unit, "mcu-clock-off", " is used while its clock is off, so nothing happens");
             return false;
         }
-        if self.system.rst_en[register] >> bit & 1 != 0 {
+        // UART_CLK_CONF holds the reset of the core of the UART, which the ROM and ESP-IDF set during the outer one
+        let own_reset = matches!(unit, Unit::Uart(_)) && address & 0xFFF == 0x78;
+        if self.system.rst_en[register] >> bit & 1 != 0 && !own_reset {
             self.report_unit(unit, "mcu-reset-held", " is used while its reset bit is still set, so nothing happens");
             return false;
         }
         true
     }
 
+    /// The peripheral has its clock and is out of reset. For what reaches it from outside.
+    pub fn is_clocked(&self, unit: Unit) -> bool {
+        let running = |(register, bit): (usize, u32)| {
+            self.system.clk_en[register] >> bit & 1 != 0 && self.system.rst_en[register] >> bit & 1 == 0
+        };
+        unit.clock_bit().is_none_or(running)
+    }
+
     #[cold]
     fn report_unit(&mut self, unit: Unit, code: &'static str, what: &str) {
         let Some(block) = MAP.iter().position(|u| *u == unit) else { return };
-        if self.first_report(block) {
+        self.ignored[block] = self.ignored[block].saturating_add(1);
+        // the bootloader sets up the converters for its random numbers with their clock off, which is not the user's mistake
+        if self.ignored[block] == IGNORED && unit != Unit::ApbAdc {
             let name = unit.name();
             self.fabric.report(Severity::Warning, code, &[&self.name, &name], || format!("{name}{what}"));
         }
@@ -478,6 +396,39 @@ impl Soc {
         }
     }
 
+    /// Radio, baseband and MAC have no model. In their address range are also the masters of the analog registers and the
+    /// random numbers, which every firmware uses.
+    fn radio_read(&mut self, address: u32) -> u32 {
+        match address {
+            0x6000_E000..=0x6000_E01C => self.regi2c.read(),
+            0x6000_E040 => self.scratch_read(address) | 1 << 24, // BBPLL_CAL_DONE
+            0x6000_E044..=0x6000_E0FC | FE2_POWER | FE_POWER | NRX_POWER | BB_POWER => self.scratch_read(address),
+            0x6003_507C => self.random.next(),
+            _ => {
+                self.report_radio();
+                self.scratch_read(address)
+            }
+        }
+    }
+    fn radio_write(&mut self, address: u32, value: u32) {
+        match address {
+            0x6000_E000..=0x6000_E01C => self.regi2c.write(value),
+            0x6000_E040..=0x6000_E0FC | FE2_POWER | FE_POWER | NRX_POWER | BB_POWER => self.scratch_write(address, value),
+            _ => {
+                self.report_radio();
+                self.scratch_write(address, value);
+            }
+        }
+    }
+    fn report_radio(&mut self) {
+        if !std::mem::replace(&mut self.radio_reported, true) {
+            let name = self.name.clone();
+            self.fabric.report(Severity::Warning, "mcu-radio", &[&name], || {
+                format!("the firmware of {name} starts Wi-Fi or Bluetooth, which are not simulated: it will wait for the radio or give up")
+            });
+        }
+    }
+
     /// For blocks that have a file but no model yet.
     pub fn stub_read(&mut self, unit: Unit, offset: u32) -> u32 {
         let address = Self::address_of(unit) + offset;
@@ -495,8 +446,8 @@ impl Soc {
 
     /// One 32-bit register, at an aligned address.
     pub fn read_word(&mut self, mem: &mut Memory, address: u32) -> Result<u32, BusError> {
-        let unit = Self::unit_at(address);
-        if !self.alive(unit) {
+        let unit = Unit::at(address);
+        if !self.alive(unit, address) {
             return Ok(0);
         }
         let (offset, short) = (address & 0xFFC, address & 0x3FC);
@@ -518,6 +469,19 @@ impl Soc {
             Unit::UsbSerialJtag => self.usb_read(mem, offset),
             Unit::System => self.system_read(mem, offset),
             Unit::Interrupt => self.interrupt_read(mem, offset),
+            Unit::Systimer => self.systimer_read(offset),
+            Unit::TimerGroup(n) => self.timer_group_read(usize::from(n), offset),
+            Unit::RtcCntl => self.rtc_read(short),
+            Unit::Efuse => self.efuse_read(offset),
+            Unit::Extmem => self.cache_read(offset),
+            Unit::MmuTable => self.mmu_read(offset),
+            Unit::FlashSpi(n) => self.flash_read(usize::from(n), offset),
+            Unit::Sha => self.sha_read(offset),
+            Unit::Aes => self.aes_read(offset),
+            Unit::Rsa => self.rsa_read(offset),
+            Unit::Sensitive | Unit::AssistDebug | Unit::World | Unit::Syscon => self.scratch_read(address),
+            Unit::Radio => self.radio_read(address),
+            Unit::Hmac | Unit::DigitalSignature => 0,
             Unit::None => return Err(BusError),
             _ => {
                 self.report_unmodelled(address);
@@ -527,8 +491,8 @@ impl Soc {
     }
 
     pub fn write_word(&mut self, mem: &mut Memory, address: u32, value: u32) -> Result<(), BusError> {
-        let unit = Self::unit_at(address);
-        if !self.alive(unit) {
+        let unit = Unit::at(address);
+        if !self.alive(unit, address) {
             return Ok(());
         }
         let (offset, short) = (address & 0xFFC, address & 0x3FC);
@@ -550,6 +514,20 @@ impl Soc {
             Unit::UsbSerialJtag => self.usb_write(mem, offset, value),
             Unit::System => self.system_write(mem, offset, value),
             Unit::Interrupt => self.interrupt_write(mem, offset, value),
+            Unit::Systimer => self.systimer_write(offset, value),
+            Unit::TimerGroup(n) => self.timer_group_write(usize::from(n), offset, value),
+            Unit::RtcCntl => self.rtc_write(mem, short, value),
+            Unit::Efuse => self.efuse_write(offset, value),
+            Unit::Extmem => self.cache_write(mem, offset, value),
+            Unit::MmuTable => self.mmu_write(mem, offset, value),
+            Unit::FlashSpi(n) => self.flash_write(mem, usize::from(n), offset, value),
+            Unit::Sha => self.sha_write(mem, offset, value),
+            Unit::Aes => self.aes_write(mem, offset, value),
+            Unit::Rsa => self.rsa_write(offset, value),
+            Unit::Sensitive | Unit::AssistDebug | Unit::World | Unit::Syscon => self.scratch_write(address, value),
+            Unit::Radio => self.radio_write(address, value),
+            // They work with keys burnt into eFuse, of which there are none: never busy, and the result is all zeros.
+            Unit::Hmac | Unit::DigitalSignature => self.report_feature(unit, "keys in eFuse and what is computed with them"),
             Unit::None => return Err(BusError),
             _ => {
                 self.report_unmodelled(address);
@@ -562,49 +540,17 @@ impl Soc {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::bench;
 
-    /// `soc/reg_base.h` of ESP-IDF, which is where the firmware gets its addresses from.
-    #[test]
-    fn addresses_find_their_peripheral() {
-        for (address, unit) in [
-            (0x6000_0000, Unit::Uart(0)),
-            (0x6000_2000, Unit::FlashSpi(1)),
-            (0x6000_3000, Unit::FlashSpi(0)),
-            (0x6000_4F00, Unit::Gpio),
-            (0x6000_7000, Unit::Efuse),
-            (0x6000_80BC, Unit::RtcCntl),
-            (0x6000_8400, Unit::RtcIo),
-            (0x6000_8800, Unit::Sens),
-            (0x6000_8C00, Unit::RtcI2c),
-            (0x6000_9000, Unit::IoMux),
-            (0x6000_F000, Unit::I2s(0)),
-            (0x6001_3000, Unit::I2c(0)),
-            (0x6001_F000, Unit::TimerGroup(0)),
-            (0x6002_0000, Unit::TimerGroup(1)),
-            (0x6002_1000, Unit::None), // memory, not registers
-            (0x6002_3000, Unit::Systimer),
-            (0x6002_4000, Unit::Spi(0)),
-            (0x6002_6000, Unit::Syscon),
-            (0x6002_7000, Unit::I2c(1)),
-            (0x6002_D000, Unit::I2s(1)),
-            (0x6003_8000, Unit::UsbSerialJtag),
-            (0x6003_F000, Unit::Gdma),
-            (0x600C_2800, Unit::Interrupt),
-            (0x600C_5000, Unit::MmuTable),
-            (0x600D_0000, Unit::World),
-            (0x600D_1000, Unit::None),
-            (0x5FFF_FFFC, Unit::None),
-        ] {
-            assert_eq!(Soc::unit_at(address), unit, "{address:#x}");
-        }
-    }
+    use super::IGNORED;
 
     #[test]
     fn a_peripheral_without_its_clock_is_dead_and_reported() {
         let (mut soc, mut mem) = bench::bare();
-        soc.write_word(&mut mem, 0x6001_3000, 0x55).unwrap(); // I2C0: gated after reset
+        for _ in 0..IGNORED {
+            assert!(soc.fabric.findings().is_empty());
+            soc.write_word(&mut mem, 0x6001_3000, 0x55).unwrap(); // I2C0: gated after reset
+        }
         assert_eq!(soc.read_word(&mut mem, 0x6001_3000), Ok(0));
         assert_eq!(soc.fabric.findings()[0].code, "mcu-clock-off");
     }

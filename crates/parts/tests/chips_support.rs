@@ -1,7 +1,7 @@
 //! A bench for one chip: a fake microcontroller with one pin per net, named like the net, wired through a real
 //! `Fabric`. Included by the other `chips_*` tests.
 #![allow(dead_code, clippy::needless_pass_by_value)]
-use board::{BoardSpec, Ctx, Fabric, I2cResult, Level, McuEvent, Ns, Part, PartSpec, PinId, PinSpec, VideoSignal};
+use board::{BoardSpec, Ctx, Fabric, I2cResult, Level, Ns, Part, PartSpec, PinEvent, PinId, PinSpec, VideoSignal};
 use serde_json::{Value, json};
 
 pub const US: Ns = 1_000;
@@ -86,7 +86,7 @@ impl Bench {
         nets.dedup();
         let pins: Vec<(&str, &str)> = nets.iter().map(|n| (n.as_str(), n.as_str())).collect();
         parts.push(part("MCU", "Mcu", "", json!({}), &pins));
-        let spec = BoardSpec { name: "bench".into(), mcu: Some("MCU".into()), nets, parts, faults: vec![] };
+        let spec = BoardSpec { name: "bench".into(), processors: vec!["MCU".into()], nets, parts, faults: vec![] };
         let mut bench = Self { fabric: Fabric::new(&spec, models).expect("board builds"), hz: 10_000_000, mode: 3 };
         bench.drive("GND", 0.0);
         bench.drive("CS", 3.3);
@@ -94,15 +94,15 @@ impl Bench {
     }
 
     pub fn pin(&self, net: &str) -> PinId {
-        self.fabric.mcu_pin(net).unwrap_or_else(|| panic!("no net {net}"))
+        self.fabric.pin_of(self.fabric.processors()[0], net).unwrap_or_else(|| panic!("no net {net}"))
     }
     pub fn drive(&mut self, net: &str, volts: f64) {
         let pin = self.pin(net);
-        self.fabric.mcu_drive(pin, volts, 1.0);
+        self.fabric.drive(pin, volts, 1.0);
     }
     pub fn release(&mut self, net: &str) {
         let pin = self.pin(net);
-        self.fabric.mcu_release(pin);
+        self.fabric.release(pin);
     }
     pub fn level(&self, net: &str) -> Level {
         self.fabric.level(self.pin(net))
@@ -116,11 +116,15 @@ impl Bench {
     pub fn state(&self, reference: &str) -> Value {
         self.fabric.describe()["parts"][reference]["state"].clone()
     }
+    /// What the pins of the bench heard since the last call.
+    pub fn events(&mut self) -> Vec<PinEvent> {
+        self.fabric.take_events(self.fabric.processors()[0])
+    }
     /// Times at which `net` went to `level` since the last call.
     pub fn edges(&mut self, net: &str, level: Level) -> usize {
         let pin = self.pin(net);
-        let wanted = |e: &McuEvent| matches!(e, McuEvent::Level { pin: p, level: l } if *p == pin && *l == level);
-        self.fabric.take_mcu_events().iter().filter(|e| wanted(e)).count()
+        let wanted = |e: &PinEvent| matches!(e, PinEvent::Level { pin: p, level: l, .. } if *p == pin && *l == level);
+        self.events().iter().filter(|e| wanted(e)).count()
     }
 
     // ---- SPI --------------------------------------------------------------------------------------------
@@ -171,5 +175,14 @@ impl Bench {
         self.fabric.i2c_stop(scl);
         self.wait(25 * US * (3 + count as u64));
         Some(bytes)
+    }
+    /// `count` bytes without naming a register first.
+    pub fn i2c_receive(&mut self, address: u8, count: usize) -> Option<Vec<u8>> {
+        let (scl, sda) = (Some(self.pin("SCK")), Some(self.pin("MOSI")));
+        let ok = self.fabric.i2c_start(scl, sda, address, true) == I2cResult::Ack;
+        let bytes = ok.then(|| (0..count).map(|_| self.fabric.i2c_read(scl)).collect());
+        self.fabric.i2c_stop(scl);
+        self.wait(25 * US * (1 + if ok { count as u64 } else { 0 }));
+        bytes
     }
 }

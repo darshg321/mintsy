@@ -12,7 +12,10 @@ board = { path = "crates/board" }
 kicad = { path = "crates/kicad" }
 library = { path = "crates/library" }
 cortexm = { path = "crates/cortexm" }
+xtensa = { path = "crates/xtensa" }
 stm32f4 = { path = "crates/stm32f4" }
+esp32s3 = { path = "crates/esp32s3" }
+machine = { path = "crates/machine" }
 parts = { path = "crates/parts" }
 msp = { path = "crates/msp" }
 serde = { version = "1", features = ["derive"] }

@@ -1,5 +1,5 @@
 //! Clocks that run by themselves, through the public API.
-use board::{BoardSpec, Clock, Ctx, Fabric, Level, McuEvent, Part, PartSpec, PinId, PinSpec};
+use board::{BoardSpec, Clock, Ctx, Fabric, Level, Part, PartSpec, PinEvent, PinId, PinSpec};
 use serde_json::{Value, json};
 
 const MEGA: Clock = Clock { start: 0, rising: true, hertz: 1_000_000, divider: 1 };
@@ -56,13 +56,19 @@ fn bench() -> Fabric {
         part("U3", "Probe", &json!({}), &[("OUT", "B"), ("VCC", "VCC"), ("GND", "GND")]),
     ];
     let nets = ["A", "B", "GND", "RAIL", "VCC"].map(String::from).to_vec();
-    let spec = BoardSpec { name: "test".into(), mcu: Some("U1".into()), nets, parts, faults: Vec::new() };
+    let spec = BoardSpec { name: "test".into(), processors: vec!["U1".into()], nets, parts, faults: Vec::new() };
     let models = |spec: &PartSpec| (spec.model == "Probe").then(|| Box::<Probe>::default() as Box<dyn Part>);
     let mut fabric = Fabric::new(&spec, models).expect("board builds");
-    let pins = ["GND", "VCC"].map(|name| fabric.mcu_pin(name).expect("pin"));
-    fabric.mcu_drive(pins[0], 0.0, 0.05);
-    fabric.mcu_drive(pins[1], 3.3, 0.05);
+    let pins = ["GND", "VCC"].map(|name| pin(&fabric, name));
+    fabric.drive(pins[0], 0.0, 0.05);
+    fabric.drive(pins[1], 3.3, 0.05);
     fabric
+}
+fn pin(fabric: &Fabric, name: &str) -> PinId {
+    fabric.pin_of(fabric.processors()[0], name).expect("pin")
+}
+fn events(fabric: &mut Fabric) -> Vec<PinEvent> {
+    fabric.take_events(fabric.processors()[0])
 }
 fn state(fabric: &Fabric, part: &str) -> Value {
     fabric.describe()["parts"][part]["state"].clone()
@@ -96,25 +102,25 @@ fn edges_do_not_drift() {
 #[test]
 fn a_clock_is_announced_once_and_ends_when_the_pin_is_driven() {
     let mut fabric = bench();
-    let pin = fabric.mcu_pin("CK").expect("pin");
-    fabric.mcu_drive(pin, 0.0, 30.0);
+    let pin = pin(&fabric, "CK");
+    fabric.drive(pin, 0.0, 30.0);
     let before = state(&fabric, "U2")["levels"].clone();
-    fabric.mcu_send_clock(pin, 3.3, MEGA);
+    fabric.send_clock(pin, 3.3, MEGA);
     fabric.advance_to(1_000_000);
     assert_eq!(state(&fabric, "U2"), json!({ "levels": before, "clocks": [1e6] }), "through the resistor, without edges");
-    fabric.mcu_send_clock(pin, 3.3, Clock { divider: 4, ..MEGA });
-    fabric.mcu_drive(pin, 0.0, 30.0);
+    fabric.send_clock(pin, 3.3, Clock { divider: 4, ..MEGA });
+    fabric.drive(pin, 0.0, 30.0);
     assert_eq!(state(&fabric, "U2")["clocks"], json!([1e6, 250e3, 0.0]));
-    fabric.mcu_drive(pin, 3.3, 30.0);
+    fabric.drive(pin, 3.3, 30.0);
     assert_eq!(state(&fabric, "U2")["clocks"].as_array().map(Vec::len), Some(3), "it ends once");
 }
 
 #[test]
 fn a_part_that_counts_gets_every_edge() {
     let mut fabric = bench();
-    let pin = fabric.mcu_pin("CK").expect("pin");
-    fabric.mcu_drive(pin, 0.0, 30.0);
-    fabric.mcu_send_clock(pin, 3.3, Clock { start: 500, ..MEGA });
+    let pin = pin(&fabric, "CK");
+    fabric.drive(pin, 0.0, 30.0);
+    fabric.send_clock(pin, 3.3, Clock { start: 500, ..MEGA });
     fabric.advance_to(10_000);
     let count = |fabric: &Fabric| state(fabric, "U2")["levels"].as_u64().unwrap_or(0);
     let before = count(&fabric);
@@ -128,7 +134,7 @@ fn a_part_that_counts_gets_every_edge() {
     assert_eq!(count(&fabric) - before, 200);
     // once more, then the end of the clock leaves nothing behind
     fabric.set("U2", "edges", &json!(true)).expect("setting");
-    fabric.mcu_drive(pin, 0.0, 30.0);
+    fabric.drive(pin, 0.0, 30.0);
     let end = count(&fabric);
     fabric.advance_to(300_000);
     assert_eq!((count(&fabric), fabric.next_event()), (end, None));
@@ -137,28 +143,28 @@ fn a_part_that_counts_gets_every_edge() {
 #[test]
 fn a_part_clocks_the_processor() {
     let mut fabric = bench();
-    let pin = fabric.mcu_pin("CK").expect("pin");
-    fabric.take_mcu_events();
+    let pin = pin(&fabric, "CK");
+    events(&mut fabric);
     fabric.advance_to(700);
     fabric.set("U3", "clock", &Value::Null).expect("setting");
     let clock = Clock { start: 700, ..MEGA };
     assert_eq!(fabric.clock(pin), Some(clock));
-    assert!(fabric.take_mcu_events().iter().any(|e| matches!(e, McuEvent::Clock { clock: Some(c), .. } if *c == clock)));
+    assert!(events(&mut fabric).iter().any(|e| matches!(e, PinEvent::Clock { clock: Some(c), .. } if *c == clock)));
     assert_eq!([699, 700, 1199, 1200, 1700].map(|at| fabric.sample(pin, at)), {
         use Level::{High, Low};
         [Low, High, High, Low, High]
     });
     // its supply goes away
-    let vcc = fabric.mcu_pin("VCC").expect("pin");
-    fabric.mcu_drive(vcc, 0.0, 0.05);
+    let vcc = self::pin(&fabric, "VCC");
+    fabric.drive(vcc, 0.0, 0.05);
     assert_eq!(fabric.clock(pin), None);
-    assert!(fabric.take_mcu_events().iter().any(|e| matches!(e, McuEvent::Clock { clock: None, .. })));
+    assert!(events(&mut fabric).iter().any(|e| matches!(e, PinEvent::Clock { clock: None, .. })));
 }
 
 #[test]
 fn a_shorted_wire_carries_no_clock() {
     let mut fabric = bench();
-    let vcc = fabric.mcu_pin("VCC").expect("pin");
-    fabric.mcu_send_clock(vcc, 3.3, MEGA);
+    let vcc = self::pin(&fabric, "VCC");
+    fabric.send_clock(vcc, 3.3, MEGA);
     assert!(fabric.findings().iter().any(|f| f.code == "signal-stuck") && fabric.clock(vcc).is_none());
 }

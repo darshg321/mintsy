@@ -1,0 +1,138 @@
+//! Supply, enable pin, strapping pins and the image loader: what decides whether an ESP32-S3 starts at all.
+use crate::chip::Esp32s3;
+use crate::firmware::Firmware;
+use crate::rig::{models, part, resistors};
+use board::{BoardSpec, Fabric, PartSpec, Processor};
+use serde_json::json;
+
+struct Bench {
+    board: Box<Fabric>,
+    chip: Esp32s3,
+}
+
+const PULL_UP: (&str, &str, f64) = ("3V3", "EN", 10e3);
+
+/// A module with a supply, resistors, and 1 uF at EN.
+fn module(resistor: &[(&str, &str, f64)], firmware: Option<&Firmware>) -> Bench {
+    let nets = ["3V3", "GND", "EN", "GPIO0", "GPIO3", "GPIO45", "GPIO46"];
+    let pins: Vec<(&str, &str)> = nets.iter().map(|n| (*n, *n)).collect();
+    let mut parts = vec![
+        part("U1", "ESP32S3", &pins, &json!({ "flash_mb": 4 })),
+        part("PS1", "Supply", &[("OUT", "3V3"), ("GND", "GND")], &json!({})),
+        part("C1", "Capacitor", &[("1", "EN"), ("2", "GND")], &json!({ "farads": 1e-6 })),
+    ];
+    parts.extend(resistors(resistor));
+    let spec = BoardSpec {
+        name: "module".into(),
+        processors: vec!["U1".into()],
+        nets: nets.map(String::from).to_vec(),
+        parts,
+        faults: Vec::new(),
+    };
+    let mut board = Box::new(Fabric::new(&spec, models).unwrap());
+    let id = board.processors()[0];
+    let chip = Esp32s3::new(&mut board, id, &spec.parts[0], firmware).unwrap();
+    Bench { board, chip }
+}
+
+impl Bench {
+    /// The state after some time, and the codes of what was found.
+    fn after(&mut self, ms: u64) -> (String, Vec<&'static str>) {
+        let until = self.chip.now() + ms * 1_000_000;
+        let _ = self.chip.run_until(&mut self.board, until);
+        let codes = self.board.findings().iter().map(|f| f.code).collect();
+        (self.chip.status()["state"].as_str().unwrap().to_owned(), codes)
+    }
+}
+
+#[test]
+fn an_enable_pin_without_a_pull_up_keeps_the_chip_off() {
+    let (state, codes) = module(&[], None).after(50);
+    assert_eq!((state.as_str(), &codes[..]), ("enable pin floating", &["mcu-enable-floating"][..]));
+}
+
+#[test]
+fn a_low_enable_pin_keeps_the_chip_off() {
+    let (state, codes) = module(&[PULL_UP, ("EN", "GND", 100.0)], None).after(50);
+    assert_eq!((state.as_str(), &codes[..]), ("held in reset", &["mcu-disabled"][..]));
+}
+
+/// 10 kOhm and 1 uF get to 0.75 of the supply after 13.9 ms.
+#[test]
+fn the_capacitor_at_the_enable_pin_delays_the_start() {
+    let mut bench = module(&[PULL_UP], None);
+    assert_eq!(bench.after(13).0, "starting");
+    assert_eq!(bench.after(3), ("empty".to_owned(), vec!["mcu-empty"]));
+}
+
+#[test]
+fn a_low_gpio0_is_reported_as_download_mode() {
+    let firmware = Firmware::default();
+    let (_, codes) = module(&[PULL_UP, ("GPIO0", "GND", 1e3)], Some(&firmware)).after(20);
+    assert!(codes.contains(&"mcu-download-mode"), "{codes:?}");
+    let (_, codes) = module(&[PULL_UP], Some(&firmware)).after(20); // its own pull-up is enough
+    assert!(!codes.contains(&"mcu-download-mode"), "{codes:?}");
+}
+
+#[test]
+fn a_high_gpio45_starves_the_flash() {
+    let firmware = Firmware::default();
+    let (_, codes) = module(&[PULL_UP, ("GPIO45", "3V3", 1e3)], Some(&firmware)).after(20);
+    assert!(codes.contains(&"mcu-vdd-spi"), "{codes:?}");
+}
+
+#[test]
+fn the_variant_comes_from_the_figures_of_the_part() {
+    let mut spec = PartSpec::default();
+    for (key, value) in [("flash_mb", 16.0), ("psram_mb", 8.0), ("psram_lines", 8.0)] {
+        spec.params.insert(key.to_owned(), value.into());
+    }
+    let variant = crate::chip::Variant::of(&spec);
+    assert_eq!((variant.flash_mb, variant.psram_mb, variant.octal_psram), (16, 8, true));
+}
+
+/// A bare chip with a W25Q128 at the pads of SPI0/1, all nets named after the pads of the chip.
+fn bare_chip(flash_data: [&str; 2]) -> (crate::soc::Soc, crate::memory::Memory) {
+    let pins =
+        [("VCC", "3V3"), ("GND", "GND"), ("CS", "GPIO29"), ("CLK", "GPIO30"), ("DO", flash_data[0]), ("DI", flash_data[1])];
+    let pins: Vec<_> = pins.into_iter().chain([("WP", "GPIO28"), ("HOLD", "GPIO27")]).collect();
+    let parts = [part("PS1", "Supply", &[("OUT", "3V3"), ("GND", "GND")], &json!({})), part("U2", "W25Q128", &pins, &json!({}))];
+    let factory: board::ModelFactory = |spec| if spec.model == "W25Q128" { parts::model(spec) } else { models(spec) };
+    let (mut soc, mut mem) = crate::bench::with(&parts, factory);
+    soc.memories.outside = Some(crate::outside::Outside::new(soc.blocks.flash, 0x10_0000));
+    soc.fabric.contents("U2").unwrap()[0x2_0004] = 0x42;
+    soc.reset(&mut mem, crate::reset::ResetCause::Chip, [true; 2]);
+    let settled = soc.now + crate::clock::TICK_HZ / 100; // tPUW of the flash
+    soc.run_events(&mut mem, settled);
+    (soc, mem)
+}
+
+/// SPI1: write enable, a page of four bytes, and SPI0 with the cache: page 1 shows flash from 0x20000.
+#[test]
+fn a_flash_chip_on_the_board_is_read_by_the_cache_and_programmed_by_commands() {
+    const SPI1: u32 = 0x6000_2000;
+    let (mut soc, mut mem) = bare_chip(["GPIO31", "GPIO32"]);
+    let run = |soc: &mut crate::soc::Soc, mem: &mut crate::memory::Memory, writes: &[(u32, u32)]| {
+        for (address, value) in writes {
+            soc.write_word(mem, *address, *value).unwrap();
+        }
+        let later = soc.now + crate::clock::TICK_HZ / 1000 * 5;
+        soc.run_events(mem, later);
+    };
+    let on = [(0x600C_5004, 2), (0x600C_4000, 1)];
+    run(&mut soc, &mut mem, &on);
+    assert_eq!(mem.read_u8(0x3C01_0004), Ok(0x42));
+    run(&mut soc, &mut mem, &[(0x600C_4000, 0), (SPI1, 1 << 30)]);
+    run(&mut soc, &mut mem, &[(SPI1 + 4, 4 << 24 | 0x2_0000), (SPI1 + 0x58, 0x1234_5678), (SPI1, 1 << 25)]);
+    assert_eq!(soc.fabric.contents("U2").unwrap()[0x2_0000..0x2_0005], [0x78, 0x56, 0x34, 0x12, 0x42]);
+    run(&mut soc, &mut mem, &[(0x600C_4000, 1)]);
+    assert_eq!(mem.read_u32(0x3C01_0000), Ok(0x1234_5678));
+}
+
+#[test]
+fn crossed_data_lines_leave_the_flash_silent() {
+    let (mut soc, mut mem) = bare_chip(["GPIO32", "GPIO31"]);
+    soc.write_word(&mut mem, 0x600C_5004, 2).unwrap();
+    soc.write_word(&mut mem, 0x600C_4000, 1).unwrap();
+    assert_eq!(mem.read_u8(0x3C01_0004), Ok(0xFF));
+}

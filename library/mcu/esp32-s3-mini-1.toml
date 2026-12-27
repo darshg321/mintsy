@@ -1,0 +1,148 @@
+# Pins from table 3-1. The flash is in the package of the chip: N8, or N4R2 with 2 MB of quad PSRAM.
+name = "ESP32-S3-MINI-1"
+description = "Small Wi-Fi and Bluetooth module with ESP32-S3: two cores at 240 MHz, 512 KB of RAM, flash inside"
+manufacturer = "Espressif"
+parts = ["ESP32-S3-MINI-1-N8", "ESP32-S3-MINI-1-N4R2", "ESP32-S3-MINI-1U-N8", "ESP32-S3-MINI-1U-N4R2"]
+status = "assumed"
+leaves_out = "Wi-Fi and Bluetooth, USB OTG, camera and LCD interface, SD/MMC host, TWAI, ULP coprocessors, touch sensors, flash encryption and secure boot, permission checks, cache timing, analog errors"
+model = "ESP32S3"
+
+[[datasheet]]
+title = "ESP32-S3-MINI-1 & MINI-1U"
+revision = "v1.7"
+url = "https://www.espressif.com/sites/default/files/documentation/esp32-s3-mini-1_mini-1u_datasheet_en.pdf"
+sha256 = "1ec72efff77670f5c7d61eece89550d543c50602871f460a27fbab4889a23159"
+
+[functions]
+EN = ["CHIP_PU", "CHIP_EN"]
+GND = ["EP", "EPAD", "VSS"]
+3V3 = ["VDD", "VCC", "VDD33"]
+GPIO0 = ["IO0", "IO0/*", "GPIO0/*"]
+GPIO1 = ["IO1", "IO1/*", "GPIO1/*"]
+GPIO2 = ["IO2", "IO2/*", "GPIO2/*"]
+GPIO3 = ["IO3", "IO3/*", "GPIO3/*"]
+GPIO4 = ["IO4", "IO4/*", "GPIO4/*"]
+GPIO5 = ["IO5", "IO5/*", "GPIO5/*"]
+GPIO6 = ["IO6", "IO6/*", "GPIO6/*"]
+GPIO7 = ["IO7", "IO7/*", "GPIO7/*"]
+GPIO8 = ["IO8", "IO8/*", "GPIO8/*"]
+GPIO9 = ["IO9", "IO9/*", "GPIO9/*"]
+GPIO10 = ["IO10", "IO10/*", "GPIO10/*"]
+GPIO11 = ["IO11", "IO11/*", "GPIO11/*"]
+GPIO12 = ["IO12", "IO12/*", "GPIO12/*"]
+GPIO13 = ["IO13", "IO13/*", "GPIO13/*"]
+GPIO14 = ["IO14", "IO14/*", "GPIO14/*"]
+GPIO15 = ["IO15", "IO15/*", "GPIO15/*", "XTAL_32K_P"]
+GPIO16 = ["IO16", "IO16/*", "GPIO16/*", "XTAL_32K_N"]
+GPIO17 = ["IO17", "IO17/*", "GPIO17/*"]
+GPIO18 = ["IO18", "IO18/*", "GPIO18/*"]
+GPIO19 = ["IO19", "IO19/*", "GPIO19/*", "USB_D-", "USB_DM"]
+GPIO20 = ["IO20", "IO20/*", "GPIO20/*", "USB_D+", "USB_DP"]
+GPIO21 = ["IO21", "IO21/*", "GPIO21/*"]
+GPIO26 = ["IO26", "IO26/*", "GPIO26/*", "SPICS1"]
+GPIO27 = ["IO27", "IO27/*", "GPIO27/*", "SPIHD"]
+GPIO28 = ["IO28", "IO28/*", "GPIO28/*", "SPIWP"]
+GPIO29 = ["IO29", "IO29/*", "GPIO29/*", "SPICS0"]
+GPIO30 = ["IO30", "IO30/*", "GPIO30/*", "SPICLK"]
+GPIO31 = ["IO31", "IO31/*", "GPIO31/*", "SPIQ"]
+GPIO32 = ["IO32", "IO32/*", "GPIO32/*", "SPID"]
+GPIO33 = ["IO33", "IO33/*", "GPIO33/*"]
+GPIO34 = ["IO34", "IO34/*", "GPIO34/*"]
+GPIO35 = ["IO35", "IO35/*", "GPIO35/*"]
+GPIO36 = ["IO36", "IO36/*", "GPIO36/*"]
+GPIO37 = ["IO37", "IO37/*", "GPIO37/*"]
+GPIO38 = ["IO38", "IO38/*", "GPIO38/*"]
+GPIO39 = ["IO39", "IO39/*", "GPIO39/*", "MTCK"]
+GPIO40 = ["IO40", "IO40/*", "GPIO40/*", "MTDO"]
+GPIO41 = ["IO41", "IO41/*", "GPIO41/*", "MTDI"]
+GPIO42 = ["IO42", "IO42/*", "GPIO42/*", "MTMS"]
+GPIO43 = ["IO43", "IO43/*", "GPIO43/*", "TXD0", "U0TXD"]
+GPIO44 = ["IO44", "IO44/*", "GPIO44/*", "RXD0", "U0RXD"]
+GPIO45 = ["IO45", "IO45/*", "GPIO45/*"]
+GPIO46 = ["IO46", "IO46/*", "GPIO46/*"]
+GPIO47 = ["IO47", "IO47/*", "GPIO47/*", "SPICLK_P"]
+GPIO48 = ["IO48", "IO48/*", "GPIO48/*", "SPICLK_N"]
+
+[rules]
+supply = { value = [3.0, 3.6], source = "table 6-2" }
+flash_mb = { value = 8, source = "table 1-1, variant N8, when the part number names none" }
+psram_mb = { value = 0, source = "table 1-1, variant N8, when the part number names none" }
+psram_lines = { value = 4, source = "table 1-1: quad SPI for R2" }
+
+[[package]]
+footprint = ["*ESP32-S3-MINI-1*"]
+[package.pads]
+1 = "GND"
+2 = "GND"
+3 = "3V3"
+4 = "GPIO0"
+5 = "GPIO1"
+6 = "GPIO2"
+7 = "GPIO3"
+8 = "GPIO4"
+9 = "GPIO5"
+10 = "GPIO6"
+11 = "GPIO7"
+12 = "GPIO8"
+13 = "GPIO9"
+14 = "GPIO10"
+15 = "GPIO11"
+16 = "GPIO12"
+17 = "GPIO13"
+18 = "GPIO14"
+19 = "GPIO15"
+20 = "GPIO16"
+21 = "GPIO17"
+22 = "GPIO18"
+23 = "GPIO19"
+24 = "GPIO20"
+25 = "GPIO21"
+26 = "GPIO26"
+27 = "GPIO47"
+28 = "GPIO33"
+29 = "GPIO34"
+30 = "GPIO48"
+31 = "GPIO35"
+32 = "GPIO36"
+33 = "GPIO37"
+34 = "GPIO38"
+35 = "GPIO39"
+36 = "GPIO40"
+37 = "GPIO41"
+38 = "GPIO42"
+39 = "GPIO43"
+40 = "GPIO44"
+41 = "GPIO45"
+42 = "GND"
+43 = "GND"
+44 = "GPIO46"
+45 = "EN"
+46 = "GND"
+47 = "GND"
+48 = "GND"
+49 = "GND"
+50 = "GND"
+51 = "GND"
+52 = "GND"
+53 = "GND"
+54 = "GND"
+55 = "GND"
+56 = "GND"
+57 = "GND"
+58 = "GND"
+59 = "GND"
+60 = "GND"
+61 = "GND"
+62 = "GND"
+63 = "GND"
+64 = "GND"
+65 = "GND"
+
+[[match]]
+when = [{ id = ["ESP32-S3-MINI-1-N{flash_mb}R{psram_mb}*", "ESP32-S3-MINI-1U-N{flash_mb}R{psram_mb}*"] }]
+
+[[match]]
+when = [{ id = ["ESP32-S3-MINI-1-N{flash_mb}*", "ESP32-S3-MINI-1U-N{flash_mb}*"] }]
+
+[[match]]
+when = [{ id = ["ESP32-S3-MINI-1", "ESP32-S3-MINI-1U"] }]

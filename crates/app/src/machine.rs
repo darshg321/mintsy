@@ -1,16 +1,25 @@
-//! The real board: Betaflight on a simulated STM32F405, wired up as the netlist says.
+//! The real board: its programs on its processors, wired up as the netlist says.
 use crate::console::Script;
 use crate::sim::{Builder, Built, Sim};
-use board::{Finding, Ns, TraceEvent};
+use board::{Finding, Ns, SerialPort, TraceEvent};
 use kicad::{Loaded, Source, load_board};
+use machine::Machine;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use stm32f4::{Firmware, Machine};
 
 struct RealSim {
     machine: Machine,
+    /// The serial port that `usb_*` is about: part, and number at that part.
+    port: Option<(String, usize)>,
     /// Mistakes visible without simulating.
     checks: Vec<Finding>,
+}
+
+impl RealSim {
+    fn with_port<R: Default>(&mut self, action: impl FnOnce(&mut dyn SerialPort) -> R) -> R {
+        let port = self.port.as_ref();
+        port.and_then(|(part, index)| self.machine.serial(part, *index, action)).unwrap_or_default()
+    }
 }
 
 impl Sim for RealSim {
@@ -37,13 +46,13 @@ impl Sim for RealSim {
         self.machine.board().set(part, key, value)
     }
     fn usb_send(&mut self, data: &[u8]) {
-        self.machine.usb().host_send(data);
+        self.with_port(|port| port.send(data));
     }
     fn usb_take(&mut self) -> Vec<u8> {
-        self.machine.usb().host_take()
+        self.with_port(|port| port.take())
     }
     fn usb_ready(&mut self) -> bool {
-        self.machine.usb().configured()
+        self.with_port(|port| port.ready())
     }
     fn set_trace(&mut self, on: bool) {
         self.machine.board().set_trace(on);
@@ -59,11 +68,10 @@ pub fn load(path: &Path, faults: &[String]) -> Result<Loaded, String> {
 }
 
 fn start(loaded: &Loaded) -> Result<Box<dyn Sim>, String> {
-    let firmware = loaded.firmware.as_ref().ok_or("board.toml names no firmware")?;
-    let firmware = Firmware::load(firmware)?;
-    let machine = Machine::new(&loaded.spec, parts::model, &firmware)?;
+    let machine = Machine::new(&loaded.spec, parts::model, &loaded.programs)?;
+    let port = machine.ports().first().cloned();
     let checks = loaded.checks.iter().chain(&loaded.copper.findings).cloned().collect();
-    Ok(Box::new(RealSim { machine, checks }))
+    Ok(Box::new(RealSim { machine, port, checks }))
 }
 
 /// What the command line asked for.

@@ -54,11 +54,13 @@ pub(crate) struct Matrix {
     raw: [u32; 4],
     /// Levels of the 32 inputs of each core.
     pub lines: [u32; 2],
+    /// An input has risen since the run loop last cleared this.
+    pub rose: [bool; 2],
 }
 
 impl Matrix {
     pub fn new() -> Self {
-        Self { map: [[16; source::COUNT]; 2], raw: [0; 4], lines: [0; 2] }
+        Self { map: [[16; source::COUNT]; 2], raw: [0; 4], lines: [0; 2], rose: [false; 2] }
     }
 
     fn route(&mut self) {
@@ -72,7 +74,11 @@ impl Matrix {
                 lines[1] |= 1 << self.map[1][source];
             }
         }
-        self.lines = lines.map(|l| l & !INTERNAL);
+        for (core, line) in lines.iter().enumerate() {
+            let line = line & !INTERNAL;
+            self.rose[core] |= line & !self.lines[core] != 0;
+            self.lines[core] = line;
+        }
     }
 
     pub fn level(&self, source: usize) -> bool {

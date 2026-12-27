@@ -1,0 +1,51 @@
+name = "OLED module with SSD1306"
+description = "Small OLED board with 4 pins (I2C) or 7 pins (SPI)"
+manufacturer = "various"
+parts = ["OLED-128x64", "OLED-128x32"]
+status = "assumed"
+leaves_out = "what differs between makers: regulator, pull-ups, colour; and what the entry SSD1306 leaves out"
+model = "SSD1306"
+note = "panel height taken from the name, else 64 rows; the long 0.91 inch module needs params = { height = 32 }"
+
+[[datasheet]]
+title = "SSD1306 with application note on the charge pump"
+revision = "1.1, note 0.4"
+url = "https://cdn-shop.adafruit.com/datasheets/SSD1306.pdf"
+sha256 = "d55f875357de96d8c0e92153a389acc57e8bab4db7a0687f2e0bd3362f0036f6"
+
+[functions]
+VDD = ["VCC", "VIN", "3V3", "+3V3", "5V", "PWR", "V+", "+"]
+GND = ["VSS", "G", "-"]
+SCL = ["SCK", "D0", "SCLK", "CLK"]
+SDA = ["D1", "SDIN", "SDI", "MOSI", "DIN"]
+CS = ["CS#", "NCS"]
+DC = ["D/C#", "D/C", "DC#"]
+RES = ["RES#", "RST", "RESET", "NRES", "NRST"]
+
+[rules]
+supply = { value = [2.8, 5.5], source = "typical module with a 3.3 V regulator" }
+supply_max = { value = 6.0, source = "typical module" }
+regulated_volts = { value = 3.3, source = "typical module" }
+pull_up_ohms = { value = 4700, source = "typical module: resistors on SCL and SDA" }
+signal_max = { value = 5.5, source = "typical module; many are used with 5 V boards" }
+input_levels = { value = [0.2, 0.8], source = "table 12-1: VIL and VIH as shares of VDD" }
+signal_headroom = { value = 0.3, source = "table 11-1" }
+i2c_addresses = { value = [60, 61], source = "section 8.1.5; SA0 is tied low on nearly all modules" }
+spi_max_hz = { value = 10000000, source = "table 13-4: clock cycle of 100 ns" }
+start_up_us = { value = 1000, source = "typical module: resistor and capacitor at RES#" }
+height = { value = 64, source = "most modules" }
+oscillator_hz = { value = 370000, source = "table 13-1, typical" }
+panel_volts = { value = [7.0, 15.0], source = "table 12-1, VCC" }
+pump_volts = { value = 7.5, source = "application note, section 2" }
+
+[[match]]
+when = [
+    { id = ["*OLED*128*32*", "*OLED*0.91*", "*0.91*OLED*", "*128x32*OLED*"], pins = 4 },
+    { id = ["*SSD1306*"], footprint = ["*128x32*", "*0.91*"], pins = 4 },
+]
+[match.rules]
+height = { value = 32, source = "name of the module" }
+[[match]]
+when = [{ id = ["*SSD1306*", "*OLED*128*64*", "*OLED*0.96*", "*0.96*OLED*", "*128x64*OLED*"], pins = 4 }]
+[[match]]
+when = [{ id = ["*SSD1306*", "*OLED*128*64*", "*OLED*0.96*", "*0.96*OLED*", "*128x64*OLED*"], pins = 7 }]

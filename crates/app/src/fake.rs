@@ -182,7 +182,8 @@ impl Sim for FakeSim {
         json!({ "name": self.spec.name, "time_ns": self.now, "nets": nets, "parts": parts, "findings": findings })
     }
     fn status(&self) -> Value {
-        json!({ "state": "running", "hclk_hz": 168_000_000, "vdd": 3.3, "boot": "flash", "resets": { "PowerOn": 1 }, "firmware": "none, made-up values" })
+        let status = json!({ "state": "running", "hclk_hz": 168_000_000, "vdd": 3.3, "boot": "flash", "resets": { "PowerOn": 1 }, "firmware": "none, made-up values" });
+        self.spec.processors.iter().map(|name| (name.clone(), status.clone())).collect()
     }
     fn set(&mut self, part: &str, key: &str, value: &Value) -> Result<(), String> {
         if !self.spec.parts.iter().any(|p| p.reference == part) {

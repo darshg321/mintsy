@@ -1,0 +1,56 @@
+name = "TCS3472"
+description = "Colour and ambient light sensor, I2C"
+manufacturer = "ams"
+parts = ["TCS34725FN", "TCS34725", "TCS34721FN", "TCS34723FN", "TCS34727FN"]
+lcsc = []
+status = "tested"
+leaves_out = "spectra other than three LED colours, angle, temperature, spread of the gain, supply current"
+model = "TCS34xx"
+
+[[datasheet]]
+title = "TAOS135 TCS3472 Color Light-to-Digital Converter"
+revision = "August 2012"
+url = "https://cdn-shop.adafruit.com/datasheets/TCS34725.pdf"
+sha256 = "acf2584428f14e925436c0038c863041fd73a6a10efc87049fdd3da60e466295"
+
+[params]
+command_byte = true
+
+[rules]
+supply = { value = [2.7, 3.6], source = "recommended operating conditions" }
+supply_max = { value = 3.8, source = "absolute maximum ratings" }
+signal_max = { value = 3.8, source = "absolute maximum ratings" }
+input_levels = { value = [0.3, 0.7], source = "operating characteristics, TCS34721 and TCS34725: VIL and VIH as shares of VDD" }
+i2c_addresses = { value = [41], source = "available options, TCS34725 and TCS34727" }
+start_up_us = { value = 0, source = "no figure in the datasheet" }
+chip_id = { value = 68, source = "ID register, TCS34721 and TCS34725" }
+step_us = { value = 2400, source = "RGBC characteristics, integration time step size" }
+init_us = { value = 2400, source = "figure 9, RGBC init and warm-up" }
+gains = { value = [1.0, 4.0, 16.0, 60.0], source = "RGBC characteristics, gain scaling, typical" }
+responsivity = { value = [19.5, 16.6, 13.8, 0.0], source = "optical characteristics, clear channel, red, green and blue LED, typical" }
+color_shares = { value = [0.95, 0.07, 0.145, 0.145, 0.725, 0.275, 0.075, 0.26, 0.765], source = "optical characteristics, middle of the limits: red, green, blue channel for red, then green, then blue light" }
+
+[[package]]
+footprint = ["*DFN-6*", "*FN-6*", "*TCS34725*"]
+pads = { 1 = "VDD", 2 = "SCL", 3 = "GND", 4 = "NC", 5 = "INT", 6 = "SDA" }
+
+[[match]]
+when = [{ id = ["TCS34721*"] }]
+[match.rules]
+i2c_addresses = { value = [57], source = "available options, TCS34721 and TCS34723" }
+
+[[match]]
+when = [{ id = ["TCS34723*"] }]
+[match.rules]
+i2c_addresses = { value = [57], source = "available options, TCS34721 and TCS34723" }
+input_volts = { value = [0.54, 1.25], source = "operating characteristics, TCS34723 and TCS34727" }
+chip_id = { value = 77, source = "ID register, TCS34723 and TCS34727" }
+
+[[match]]
+when = [{ id = ["TCS34727*"] }]
+[match.rules]
+input_volts = { value = [0.54, 1.25], source = "operating characteristics, TCS34723 and TCS34727" }
+chip_id = { value = 77, source = "ID register, TCS34723 and TCS34727" }
+
+[[match]]
+when = [{ id = ["TCS34725*", "TCS3472"] }]
