@@ -15,9 +15,12 @@ pub(crate) struct UsbFront {
     rails: Vec<(String, [f64; 2])>,
     /// Lowest input and the output voltage of the regulator inside, 0 without one.
     regulator: [f64; 2],
+    regulator_max: f64,
     /// 0 for chips that make their own clock.
     crystal_hz: f64,
     reference_ohms: f64,
+    /// What signal pins and the VBUS pin survive, 0 when the entry does not say.
+    pin_volts_max: [f64; 2],
 
     regulator_pins: Option<(PinId, PinId)>,
     regulating: bool,
@@ -43,8 +46,10 @@ impl UsbFront {
             reference: spec.reference.clone(),
             rails: rails.collect(),
             regulator: [figures.range("regulator_input")[0], figures.number("regulator_volts")],
+            regulator_max: figures.range("regulator_input")[1],
             crystal_hz: figures.number("crystal_hz"),
             reference_ohms: figures.number("reference_ohms"),
+            pin_volts_max: ["pin_volts_max", "vbus_volts_max"].map(|key| figures.number(key)),
             regulator_pins: None,
             regulating: false,
             data: None,
@@ -61,6 +66,9 @@ impl UsbFront {
         self.data = wired(ctx, "DP").zip(wired(ctx, "DM"));
         self.regulator_pins = wired(ctx, "VREGIN").zip(wired(ctx, "VREGOUT"));
         [self.clock, self.current_reference, self.reset] = ["OSCI", "REF", "RESET"].map(|name| wired(ctx, name));
+        if let Some(pin) = wired(ctx, "VBUS").filter(|_| self.pin_volts_max[1] > 0.0) {
+            ctx.limit_volts(pin, -0.3, self.pin_volts_max[1]);
+        }
         let Some(ground) = wired(ctx, "GND") else { return };
         for (rail, [min, max]) in &self.rails {
             // a rail has several pads, and each must be connected
@@ -68,8 +76,17 @@ impl UsbFront {
                 ctx.require_power(pin, ground, *min, *max);
             }
         }
-        if let Some((_, output)) = self.regulator_pins {
+        if let Some((input, output)) = self.regulator_pins {
+            // the usual ten percent more than it is specified for, as for every supply pin
+            ctx.limit_volts(input, -0.3, self.regulator_max * 1.1);
             ctx.limit_amps(output, 1.0);
+        }
+    }
+
+    /// Many of these chips run from 3.3 V but have signal pins that take 5 V.
+    pub fn rate_pins(&self, ctx: &mut Ctx, pins: impl IntoIterator<Item = PinId>) {
+        for pin in pins.into_iter().filter(|_| self.pin_volts_max[0] > 0.0) {
+            ctx.limit_volts(pin, -0.3, self.pin_volts_max[0]);
         }
     }
 

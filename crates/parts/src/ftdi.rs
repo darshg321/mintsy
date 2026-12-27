@@ -358,10 +358,11 @@ impl Part for Ftdi {
         self.front.start(ctx);
         self.pins = ["PWREN", "SUSPEND"].map(|name| wired(ctx, name));
         for (index, [data, control]) in self.buses.iter().enumerate() {
-            let pins = std::array::from_fn(|bit| {
+            let pins: [Option<PinId>; 16] = std::array::from_fn(|bit| {
                 let bus = if bit < 8 { data } else { control };
                 if bus.is_empty() { None } else { wired(ctx, &format!("{bus}{}", bit % 8)) }
             });
+            self.front.rate_pins(ctx, pins.into_iter().flatten());
             let job = |job: &str| {
                 let place = self.control_bus.iter().position(|name| name == job)?;
                 Some(8 + place).filter(|pad| *pad < 16 && pins[*pad].is_some())

@@ -119,6 +119,7 @@ impl Part for UsbSerial {
             if transmit.is_none() && receive.is_none() {
                 continue;
             }
+            self.front.rate_pins(ctx, [transmit, receive, rts, dtr].into_iter().flatten());
             let mut sender = Transmitter::new(115_200, index as u32);
             sender.attach(transmit);
             self.channels.push(Channel {

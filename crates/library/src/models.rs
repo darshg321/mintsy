@@ -315,13 +315,13 @@ pub const MODELS: &[Model] = &[
     Model {
         name: "UsbSerial",
         roles: &[
-            "VCCIO", "VCC", "VCORE", "VPHY", "VPLL", "VREGIN", "VREGOUT", "GND", "DP", "DM", "OSCI", "OSCO", "REF", "RESET",
-            "PWREN", "SUSPEND", "TEST", "EECS", "EECLK", "EEDATA", "TXD_A", "RXD_A", "RTS_A", "CTS_A", "DTR_A", "TXD_B", "RXD_B",
-            "RTS_B", "CTS_B", "DTR_B", "NC",
+            "VCCIO", "VCC", "VCORE", "VPHY", "VPLL", "VREGIN", "VREGOUT", "V3", "VBUS", "GND", "DP", "DM", "OSCI", "OSCO", "REF",
+            "RESET", "PWREN", "TXD_A", "RXD_A", "RTS_A", "CTS_A", "DTR_A", "DSR_A", "DCD_A", "RI_A", "TXD_B", "RXD_B", "RTS_B",
+            "CTS_B", "DTR_B", "DSR_B", "DCD_B", "RI_B", "NC",
         ],
-        required: &["VCCIO", "GND", "DP", "DM", "TXD_A", "RXD_A"],
-        supplies: &[("VCCIO", "GND"), ("VCC", "GND"), ("VCORE", "GND"), ("VPHY", "GND"), ("VPLL", "GND"), ("VREGIN", "GND")],
-        needs: &["rails"],
+        required: &["GND", "DP", "DM", "TXD_A", "RXD_A"],
+        supplies: &[("VCCIO", "GND"), ("VCC", "GND"), ("VREGIN", "GND")],
+        needs: &["rails", "usb_id", "product"],
         ..CHIP
     },
     Model {

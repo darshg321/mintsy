@@ -24,6 +24,7 @@ pub(super) struct Identity {
     /// Manufacturer, product, serial number. An empty one does not exist.
     strings: [String; 3],
     max_milliamps: u16,
+    remote_wakeup: bool,
     /// Of a bulk endpoint; 512 means high speed.
     pub packet: usize,
     interfaces: u8,
@@ -75,6 +76,7 @@ impl Identity {
             release: figures.number("release") as u16,
             strings: ["manufacturer", "product", "serial_number"].map(text),
             max_milliamps: figures.number("max_milliamps") as u16,
+            remote_wakeup: figures.value("remote_wakeup").and_then(Value::as_bool) == Some(true),
             packet: figures.number("packet") as usize,
             interfaces,
         }
@@ -102,8 +104,9 @@ impl Identity {
     fn configuration(&self) -> Vec<u8> {
         let total = 9 + 23 * u16::from(self.interfaces);
         let [low, high] = total.to_le_bytes();
-        // bus powered, no remote wake-up: FT2232H datasheet, table 7.1
-        let mut out = vec![9, 2, low, high, self.interfaces, 1, 0, 0x80, (self.max_milliamps / 2) as u8];
+        // always powered from the bus, as a new chip says it is
+        let attributes = 0x80 | u8::from(self.remote_wakeup) << 5;
+        let mut out = vec![9, 2, low, high, self.interfaces, 1, 0, attributes, (self.max_milliamps / 2) as u8];
         let [low, high] = (self.packet as u16).to_le_bytes();
         for interface in 0..self.interfaces {
             out.extend([9, 4, interface, 0, 2, 0xFF, 0xFF, 0xFF, self.index(1)]);

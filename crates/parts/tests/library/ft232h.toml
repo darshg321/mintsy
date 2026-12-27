@@ -1,0 +1,97 @@
+# Not built in, because its datasheet was not at hand: the entry of a user who wrote it from KiCad's symbol and from what
+# pyftdi and Linux know about the chip. VCCA and VCCCORE are outputs of its own regulators. Copy it to
+# ~/.config/boardsim/library to use it.
+name = "FT232H"
+description = "USB 2.0 high speed to one serial port, bit-bang pins or MPSSE (SPI, JTAG, I2C), LQFP-48 and QFN-48"
+manufacturer = "FTDI"
+parts = ["FT232HL-REEL", "FT232HL", "FT232HQ-REEL", "FT232HQ"]
+status = "assumed"
+leaves_out = "the FIFO modes, the configuration EEPROM, ACBUS8 and ACBUS9, the strobes of the bit-bang modes, received breaks, suspend and wake-up"
+model = "Ftdi"
+assumed = "not from the datasheet, which was not at hand: figures as commonly given"
+
+[functions]
+OSCI = ["XCSI"]
+OSCO = ["XCSO"]
+VREGOUT = ["VCCD"]
+NC = ["VCCA", "VCCCORE", "ACBUS8", "ACBUS9"]
+ADBUS0 = ["TXD_A", "TXDA", "ATXD"]
+ADBUS1 = ["RXD_A", "RXDA", "ARXD"]
+ADBUS2 = ["RTS_A", "RTSA", "ARTS"]
+ADBUS3 = ["CTS_A", "CTSA", "ACTS"]
+ADBUS4 = ["DTR_A", "DTRA", "ADTR"]
+ADBUS5 = ["DSR_A", "DSRA", "ADSR"]
+ADBUS6 = ["DCD_A", "DCDA", "ADCD"]
+ADBUS7 = ["RI_A", "RIA", "ARI"]
+
+[rules]
+rails = { value = { VREGIN = [3.0, 5.5], VCCIO = [2.97, 3.63], VPHY = [3.0, 3.6], VPLL = [3.0, 3.6] }, source = "usual figures; as the FT2232H, DS_FT2232H, table 5.2, for the last three" }
+regulator_input = { value = [4.0, 5.5], source = "usual figures" }
+regulator_volts = { value = 3.3, source = "VCCD is a 3.3 V output when VREGIN has 5 V" }
+crystal_hz = { value = 12000000, source = "as the FT2232H, DS_FT2232H" }
+reference_ohms = { value = 12000, source = "as the FT2232H, DS_FT2232H" }
+buses = { value = [["ADBUS", "ACBUS"]], source = "KiCad symbol FT232H" }
+usb_id = { value = [0x0403, 0x6014], source = "Linux ftdi_sio, pyftdi" }
+release = { value = 0x0900, source = "Linux ftdi_sio, pyftdi" }
+manufacturer = { value = "FTDI", source = "as the FT2232H, DS_FT2232H, table 7.1" }
+product = { value = "Single RS232-HS", source = "as lsusb shows a blank chip" }
+max_milliamps = { value = 500, source = "as the FT2232H, DS_FT2232H, table 7.1" }
+packet = { value = 512, source = "USB 2.0, 5.8.3: bulk endpoints at high speed" }
+fifo_bytes = { value = [1024, 1024], source = "pyftdi, FIFO_SIZES" }
+mpsse_channels = { value = 1, source = "pyftdi" }
+drive_zero = { value = true, source = "pyftdi, DRIVE_ZERO: command 0x9E" }
+
+[[package]]
+footprint = ["*QFP-48*", "*QFP48*", "*QFN-48*", "*QFN48*"]
+[package.pads]
+1 = "OSCI"
+2 = "OSCO"
+3 = "VPHY"
+4 = "GND"
+5 = "REF"
+6 = "DM"
+7 = "DP"
+8 = "VPLL"
+9 = "GND"
+10 = "GND"
+11 = "GND"
+12 = "VCCIO"
+13 = "ADBUS0"
+14 = "ADBUS1"
+15 = "ADBUS2"
+16 = "ADBUS3"
+17 = "ADBUS4"
+18 = "ADBUS5"
+19 = "ADBUS6"
+20 = "ADBUS7"
+21 = "ACBUS0"
+22 = "GND"
+23 = "GND"
+24 = "VCCIO"
+25 = "ACBUS1"
+26 = "ACBUS2"
+27 = "ACBUS3"
+28 = "ACBUS4"
+29 = "ACBUS5"
+30 = "ACBUS6"
+31 = "ACBUS7"
+32 = "NC"
+33 = "NC"
+34 = "RESET"
+35 = "GND"
+36 = "GND"
+37 = "NC"
+38 = "NC"
+39 = "VREGOUT"
+40 = "VREGIN"
+41 = "GND"
+42 = "TEST"
+43 = "EEDATA"
+44 = "EECLK"
+45 = "EECS"
+46 = "VCCIO"
+47 = "GND"
+48 = "GND"
+
+[[match]]
+when = [{ id = ["FT232HL*", "FT232HQ*"] }]

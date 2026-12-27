@@ -1,0 +1,76 @@
+name = "CP2102"
+description = "USB 2.0 full speed to serial port, QFN-28"
+manufacturer = "Silicon Labs"
+parts = ["CP2102-GMR", "CP2102-GM"]
+status = "tested"
+leaves_out = "the USB traffic (the computer has a serial port, no USB device), the modem inputs CTS, DSR, DCD and RI, the configuration memory and the GPIO pins"
+model = "UsbSerial"
+
+[[datasheet]]
+title = "CP2102"
+revision = "1.0"
+url = "https://www.sparkfun.com/datasheets/IC/cp2102.pdf"
+sha256 = "936902b91839c997f3425c94241f00aa0cf26cc1ccefd6c501d0fe4864d8ac32"
+
+[functions]
+DP = ["USBD+", "UD+", "D+"]
+DM = ["USBD-", "UD-", "D-"]
+TXD_A = ["TXD"]
+RXD_A = ["RXD"]
+RTS_A = ["RTS"]
+CTS_A = ["CTS"]
+DTR_A = ["DTR"]
+DSR_A = ["DSR"]
+DCD_A = ["DCD"]
+RI_A = ["RI"]
+VREGIN = ["REGIN"]
+VREGOUT = ["VDD"]
+RESET = ["RST"]
+VCCIO = ["VIO"]
+GND = ["GND_EPAD"]
+NC = ["CLK*", "GPIO*", "RS485*", "RXT*", "TXT*", "WAKEUP*", "SUSPEND*", "CHR*", "VPP", "EP"]
+
+[rules]
+rails = { value = { VREGOUT = [3.0, 3.6] }, source = "table 2, supply voltage; VDD is also the output of the regulator" }
+regulator_input = { value = [4.0, 5.25], source = "table 8, input voltage range" }
+regulator_volts = { value = 3.3, source = "table 8, output voltage" }
+usb_id = { value = [0x10C4, 0xEA60], source = "Linux cp210x" }
+product = { value = "CP2102 USB to UART Bridge Controller", source = "as lsusb shows a new chip" }
+pin_volts_max = { value = 5.8, source = "table 1, any I/O pin" }
+vbus_volts_max = { value = 5.8, source = "table 1, any I/O pin" }
+
+[[package]]
+footprint = ["*QFN-28*", "*MLP-28*", "*QFN28*"]
+[package.pads]
+1 = "DCD_A"
+2 = "RI_A"
+3 = "GND"
+4 = "DP"
+5 = "DM"
+6 = "VREGOUT"
+7 = "VREGIN"
+8 = "VBUS"
+9 = "RESET"
+10 = "NC"
+11 = "NC"
+12 = "NC"
+13 = "NC"
+14 = "NC"
+15 = "NC"
+16 = "NC"
+17 = "NC"
+18 = "NC"
+19 = "NC"
+20 = "NC"
+21 = "NC"
+22 = "NC"
+23 = "CTS_A"
+24 = "RTS_A"
+25 = "RXD_A"
+26 = "TXD_A"
+27 = "DSR_A"
+28 = "DTR_A"
+29 = "GND"
+
+[[match]]
+when = [{ id = ["CP2102", "CP2102-G*"] }]

@@ -1,0 +1,83 @@
+# Pads from section 4. V3 is the output of its regulator, or tied to VDD5 in a 3.3 V design.
+name = "CH343"
+description = "USB 2.0 full speed to fast serial port, SOP-16 and QFN-16"
+manufacturer = "WCH"
+parts = ["CH343G", "CH343P"]
+status = "tested"
+leaves_out = "the USB traffic (the computer has a serial port, no USB device), the modem inputs CTS, DSR, DCD and RI, the configuration memory and the GPIO pins"
+model = "UsbSerial"
+
+[[datasheet]]
+title = "CH343DS1"
+revision = "1E"
+url = "https://static.chipdip.ru/lib/163/DOC045163990.pdf"
+sha256 = "44f7e8de3da27d0cf5c9a842e727a58c627380d13f33563c94e3a137ec7b5d4b"
+
+[functions]
+DP = ["USBD+", "UD+", "D+"]
+DM = ["USBD-", "UD-", "D-"]
+TXD_A = ["TXD"]
+RXD_A = ["RXD"]
+RTS_A = ["RTS"]
+CTS_A = ["CTS"]
+DTR_A = ["DTR"]
+DSR_A = ["DSR"]
+DCD_A = ["DCD"]
+RI_A = ["RI"]
+OSCI = ["XI"]
+OSCO = ["XO"]
+V3 = ["V3*"]
+VCCIO = ["VIO"]
+VCC = ["VDD5"]
+NC = ["R232", "ACT", "NOS", "TNOW*", "OUT*", "CKO"]
+GND = ["GND_EPAD", "EP"]
+
+[rules]
+rails = { value = { VCC = [3.0, 5.5], VCCIO = [1.7, 5.5] }, source = "section 7.2: VDD5 from 3.0 V with V3 tied to it, VIO" }
+usb_id = { value = [0x1A86, 0x55D3], source = "Linux ch343, which it uses unless the standard cdc_acm driver takes it" }
+product = { value = "USB Single Serial", source = "as lsusb shows it" }
+vbus_volts_max = { value = 6.5, source = "section 7.1, VBUS voltage" }
+
+[[package]]
+footprint = ["*SO*-16*", "*SOP16*"]
+[package.pads]
+1 = "GND"
+2 = "TXD_A"
+3 = "RXD_A"
+4 = "V3"
+5 = "DP"
+6 = "DM"
+7 = "VBUS"
+8 = "NC"
+9 = "DCD_A"
+10 = "DTR_A"
+11 = "RTS_A"
+12 = "DSR_A"
+13 = "CTS_A"
+14 = "RI_A"
+15 = "VCCIO"
+16 = "VCC"
+
+[[package]]
+footprint = ["*QFN-16*", "*QFN16*"]
+[package.pads]
+1 = "VCCIO"
+2 = "GND"
+3 = "VCC"
+4 = "TXD_A"
+5 = "RXD_A"
+6 = "V3"
+7 = "DP"
+8 = "DM"
+9 = "VBUS"
+10 = "NC"
+11 = "DCD_A"
+12 = "DTR_A"
+13 = "RTS_A"
+14 = "DSR_A"
+15 = "CTS_A"
+16 = "RI_A"
+17 = "GND"
+
+[[match]]
+when = [{ id = ["CH343G*", "CH343P*"] }]

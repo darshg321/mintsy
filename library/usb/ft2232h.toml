@@ -52,6 +52,7 @@ buses = { value = [["ADBUS", "ACBUS"], ["BDBUS", "BCBUS"]], source = "table 3.1,
 mpsse_channels = { value = 2, source = "section 4.2" }
 control_bus = { value = ["TXDEN", "", "", "RXLED", "TXLED", "", "", ""], source = "table 3.1, ASYNC serial" }
 reference_ohms = { value = 12000, source = "pin description of REF: 12k, 1 percent, to ground" }
+pin_volts_max = { value = 5.8, source = "table 5.1, bidirectional pins" }
 
 [[package]]
 footprint = ["*LQFP-64*", "*LQFP64*", "*QFN-64*", "*QFN64*"]
