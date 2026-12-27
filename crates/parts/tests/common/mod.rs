@@ -9,10 +9,7 @@ pub fn part(line: &str) -> PartSpec {
     let reference = words.next().expect("reference").to_string();
     let model = words.next().expect("model").to_string();
     // plug-in modules hang on wires, not on pads
-    let external = matches!(
-        model.as_str(),
-        "Battery" | "UsbHost" | "Esc4in1" | "CrsfReceiver" | "GpsUblox" | "Qmc5883l" | "AnalogCamera" | "VtxTramp"
-    );
+    let external = library::models::find(&model).is_some_and(|model| model.external);
     let mut spec = PartSpec { reference, model, external, ..PartSpec::default() };
     for (index, word) in words.enumerate() {
         if let Some((name, net)) = word.split_once('=') {

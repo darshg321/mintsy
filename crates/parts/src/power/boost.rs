@@ -1,0 +1,205 @@
+//! `Boost`: step-up converters, with their rectifier inside (a VOUT pin) or as a diode at SW.
+use crate::electrical::{Consumer, rounded, wired};
+use crate::regulator::{Mode, Output, regulated};
+use board::{Ctx, Part, PartSpec, PinId, Severity};
+use library::Figures;
+use serde_json::{Value, json};
+
+struct Pins {
+    input: PinId,
+    switch: PinId,
+    ground: PinId,
+    feedback: Option<PinId>,
+    enable: Option<PinId>,
+    /// Where the output voltage appears: its own pin, or the far side of the rectifier.
+    out: PinId,
+    /// The rectifier is a diode on the board.
+    diode: bool,
+}
+
+pub(crate) struct Boost {
+    /// Reference at FB, or 0 for a fixed output of `volts`.
+    vref: f64,
+    volts: f64,
+    start_volts: f64,
+    stop_volts: f64,
+    input_max: f64,
+    out_max: f64,
+    enable_volts: f64,
+    floating_on: bool,
+    /// Current limit of the switch, and into an output that is shorted.
+    switch_amps: f64,
+    short_amps: f64,
+    /// Switches itself on fully when the input is higher than the output should be.
+    pass_through: bool,
+    pass_ohms: f64,
+    efficiency: f64,
+    idle_amps: f64,
+    pins: Option<Pins>,
+    output: Option<Output>,
+    path: Option<board::Branch>,
+    supply: Consumer,
+    coil: Consumer,
+    running: bool,
+    passing: bool,
+    vin: Option<f64>,
+    target: Option<f64>,
+    amps: f64,
+}
+
+/// While it regulates, a converter that can pass its input through starts to do so when the output is 1 percent too high,
+/// and goes back to switching 3 percent below its target (TPS61023 data sheet 7.3.5).
+const PASS_FROM: f64 = 1.01;
+const PASS_UNTIL: f64 = 0.97;
+
+impl Boost {
+    pub fn new(spec: &PartSpec) -> Self {
+        let figures = Figures::of(&spec.model, &spec.params);
+        let or = |key: &str, fallback: f64| spec.param_f64(key, fallback);
+        let start_volts = figures.number("vin_min");
+        Self {
+            vref: or("vref", 0.0),
+            volts: or("volts", 0.0),
+            start_volts,
+            stop_volts: or("vin_stop", start_volts - 0.1),
+            input_max: figures.number("vin_max"),
+            out_max: figures.number("out_max"),
+            enable_volts: or("enable_volts", 1.2),
+            floating_on: spec.params.get("en_float").and_then(Value::as_bool).unwrap_or(false),
+            switch_amps: figures.number("switch_amps"),
+            short_amps: or("short_amps", 0.0),
+            pass_through: spec.params.get("pass_through").and_then(Value::as_bool).unwrap_or(false),
+            pass_ohms: or("pass_ohms", 0.1).max(1e-3),
+            efficiency: or("efficiency", 0.9).clamp(0.1, 1.0),
+            idle_amps: or("idle_amps", 0.0),
+            pins: None,
+            output: None,
+            path: None,
+            supply: Consumer::default(),
+            coil: Consumer::default(),
+            running: false,
+            passing: false,
+            vin: None,
+            target: None,
+            amps: 0.0,
+        }
+    }
+}
+
+impl Part for Boost {
+    fn start(&mut self, ctx: &mut Ctx) {
+        let [Some(switch), Some(ground)] = ["SW", "GND"].map(|name| wired(ctx, name)) else { return };
+        let [input, own, feedback, enable] = ["VIN", "VOUT", "FB", "EN"].map(|name| wired(ctx, name));
+        // chips with three pins take their own supply from the coil
+        let input = input.unwrap_or(switch);
+        let Some(out) = own.or_else(|| ctx.behind(switch, "Diode", "A", "K")) else { return };
+        for pin in [Some(input), enable, feedback].into_iter().flatten() {
+            ctx.limit_volts(pin, -0.3, self.input_max * 1.1 + 0.5);
+        }
+        if let Some(own) = own {
+            ctx.limit_volts(own, -0.3, self.out_max * 1.1 + 0.5);
+            ctx.limit_amps(own, f64::INFINITY); // `Output` has its own limit
+            if self.pass_through {
+                self.path = Some(ctx.branch(switch, own));
+            }
+        }
+        self.output = Some(Output::new(out, 0.01, self.switch_amps, false));
+        self.supply = Consumer::new(Some(input));
+        self.coil = Consumer::new(Some(switch));
+        self.pins = Some(Pins { input, switch, ground, feedback, enable, out, diode: own.is_none() });
+    }
+    fn is_electrical(&self) -> bool {
+        true
+    }
+    fn settle(&mut self, ctx: &mut Ctx) {
+        let (Some(pins), Some(output)) = (&self.pins, &mut self.output) else { return };
+        self.vin = ctx.volts(pins.input).zip(ctx.volts(pins.ground)).map(|(input, ground)| input - ground);
+        let enabled = pins.enable.is_none_or(|pin| ctx.volts(pin).map_or(self.floating_on, |volts| volts >= self.enable_volts));
+        let least = if self.running { self.stop_volts } else { self.start_volts };
+        self.running = enabled && self.vin.is_some_and(|volts| volts >= least);
+        // the coil brings the current; without it nothing is there to switch
+        let coil = ctx.volts(pins.switch).filter(|volts| *volts > 0.0 && self.running);
+        let out = ctx.volts(pins.out).unwrap_or(0.0);
+        let wanted = coil.map(|_| {
+            let sensed = pins.feedback.and_then(|pin| ctx.volts(pin)).unwrap_or(0.0);
+            let held = self.target.filter(|_| output.mode == Mode::Holding && !self.passing);
+            let volts = if self.vref > 0.0 { regulated(self.vref, out, sensed, held) } else { self.volts };
+            volts.min(self.out_max)
+        });
+        self.target = wanted;
+        let (coil, wanted) = (coil.unwrap_or(0.0), wanted.unwrap_or(0.0));
+        // a converter does not step down: its rectifier conducts as soon as the input is above the output
+        let drop = if pins.diode { 0.35 } else { 0.0 };
+        self.passing = match self.passing {
+            _ if wanted == 0.0 => false,
+            true => coil - drop > wanted * PASS_UNTIL,
+            false => coil - drop > wanted * PASS_FROM,
+        };
+        if let Some(path) = self.path {
+            if self.passing {
+                ctx.close_branch(path, self.pass_ohms, 0.0);
+            } else {
+                ctx.open_branch(path);
+            }
+        }
+        // the switch current times the share of the time in which it reaches the output, equations 1 and 2 there
+        let limit = self.switch_amps * (coil * self.efficiency / out.max(0.5)).clamp(0.0, 1.0);
+        output.trip_amps = match output.mode {
+            Mode::Limiting if out < 0.4 && self.short_amps > 0.0 => self.short_amps,
+            // the limit goes up as the output goes down, and the other way round: meet in the middle
+            Mode::Limiting => (output.trip_amps * limit).sqrt(),
+            _ => limit,
+        };
+        output.settle(ctx, self.target.filter(|_| !self.passing));
+        self.amps = output.amps(ctx);
+        let watts = self.amps * out / self.efficiency;
+        self.coil.set(ctx, if self.running && !self.passing { watts / coil.max(0.3) } else { 0.0 });
+        self.supply.set(ctx, if self.running { self.idle_amps } else { 0.0 });
+    }
+    fn on_timer(&mut self, ctx: &mut Ctx, _token: u32) {
+        if self.output.as_mut().is_some_and(Output::retry) {
+            self.settle(ctx);
+        }
+    }
+    fn check(&mut self, ctx: &mut Ctx) {
+        let (Some(pins), Some(output)) = (&self.pins, &self.output) else { return };
+        let name = ctx.reference();
+        let (input, net) = (ctx.net_name(pins.input), ctx.net_name(pins.out));
+        output.check(ctx, self.target.unwrap_or(0.0), pins.input);
+        if let Some(vin) = self.vin.filter(|volts| !self.running && *volts > 0.5 && *volts < self.start_volts) {
+            let needed = self.start_volts;
+            ctx.report(Severity::Error, "undervoltage-lockout", &[&name], || {
+                format!("{name} stays off: {input} is {vin:.2} V and it starts at {needed:.2} V")
+            });
+        }
+        let sensed = pins.feedback.and_then(|pin| ctx.volts(pin)).unwrap_or(0.0);
+        let runaway = self.vref > 0.0 && self.target.is_some_and(|volts| volts >= self.out_max) && output.mode == Mode::Holding;
+        if runaway && sensed < self.vref * 0.99 {
+            let volts = self.out_max;
+            ctx.report(Severity::Error, "boost-feedback", &[&name, &net], || {
+                format!(
+                    "the divider at FB asks {name} for more than it can give: {net} goes up to its limit of {volts:.1} V. Look for a \
+                     missing or wrong resistor"
+                )
+            });
+        }
+        if self.passing && self.target.is_some_and(|wanted| ctx.volts(pins.out).is_some_and(|out| out > wanted * 1.05)) {
+            let (out, wanted) = (ctx.volts(pins.out).unwrap_or(0.0), self.target.unwrap_or(0.0));
+            ctx.report(Severity::Warning, "boost-input-high", &[&name, &net], || {
+                format!("{input} is higher than the {wanted:.2} V that {name} is set to, and a boost converter cannot step down: {net} is at {out:.2} V")
+            });
+        }
+    }
+    fn describe(&self) -> Value {
+        let mode = match &self.output {
+            None => "unwired".to_owned(),
+            Some(_) if self.passing => "pass-through".to_owned(),
+            Some(output) => format!("{:?}", output.mode).to_lowercase(),
+        };
+        json!({
+            "mode": mode, "volts_in": self.vin.map(rounded), "target": self.target.map(rounded), "amps": rounded(self.amps),
+            "coil_amps": rounded(self.coil.amps()),
+            "leaves_out": "ripple, soft start, light-load modes, losses beyond a fixed efficiency",
+        })
+    }
+}

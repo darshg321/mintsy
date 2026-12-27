@@ -21,7 +21,7 @@ impl Knobs {
         let named = |models: &[&str]| -> Vec<String> {
             spec.parts.iter().filter(|p| models.contains(&p.model.as_str())).map(|p| p.reference.clone()).collect()
         };
-        Self { supplies: named(&["Battery", "UsbHost"]), motion_chips: named(&["ICM42688P"]), felt: None }
+        Self { supplies: named(&["Battery", "LiPo", "UsbHost"]), motion_chips: named(&["ICM42688P"]), felt: None }
     }
 
     /// Off: unplugs every supply. On: plugs in again what the user had plugged in.
