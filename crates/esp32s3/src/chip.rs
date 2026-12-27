@@ -206,7 +206,7 @@ impl Esp32s3 {
             }
             let until = ticks_at(end.min(self.check_at));
             if self.held == Held::Running && self.soc.sleep.is_none() && self.lockup.is_none() {
-                self.run_cores(until);
+                self.run_cores(until)?;
             } else {
                 self.soc.stop = false;
                 self.soc.run_events(&mut self.mem, until);
@@ -225,7 +225,7 @@ impl Esp32s3 {
     }
 
     /// Both cores take their turns, up to the same cycle. Ends early when something happened that concerns both.
-    fn run_cores(&mut self, until: Ticks) {
+    fn run_cores(&mut self, until: Ticks) -> Result<(), String> {
         let soc = &mut self.soc;
         let runs = [!soc.rtc.stalls(0), !soc.rtc.stalls(1) && soc.system.core_1_runs()];
         let start = soc.timeline.cycle(soc.now);
@@ -257,17 +257,17 @@ impl Esp32s3 {
                 Stop::Deadline => {}
                 Stop::Requested => goal = goal.min(self.cpus[core].cycles()),
                 Stop::Breakpoint { pc } => {
-                    self.lockup = Some(format!("breakpoint at 0x{pc:08X} on core {core}"));
-                    return;
+                    return Err(format!("breakpoint at 0x{pc:08X} on core {core}")); // the next call goes on
                 }
                 Stop::Lockup { pc, reason } => {
                     self.lock_up(core, pc, &reason);
-                    return;
+                    return Ok(());
                 }
             }
         }
         let reached = soc.timeline.tick(goal);
         soc.run_events(&mut self.mem, reached);
+        Ok(())
     }
 
     fn lock_up(&mut self, core: usize, pc: u32, reason: &str) {
