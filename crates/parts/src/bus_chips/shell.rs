@@ -3,7 +3,7 @@
 //! A chip implements `Device` and says only what is special about it; `Shell` makes a `Part` of it. Most chips are a set
 //! of registers behind an address byte. They describe that with `FRAMING` and implement `peek`, `taken` and `poke`.
 //! Chips with commands instead leave `FRAMING` alone and get the bytes one by one.
-use board::{Ctx, I2cTarget, Level, Ns, Part, PartSpec, PinId, Screen, Severity, SpiTarget};
+use board::{Ctx, I2cTarget, Level, Ns, Part, PartSpec, PinId, Screen, Setting, Severity, SpiTarget};
 use library::{Figures, models};
 use serde_json::{Value, json};
 use std::ops::{Deref, DerefMut};
@@ -100,6 +100,9 @@ pub(crate) trait Device {
     fn level(&mut self, _io: &mut Io, _pin: PinId, _level: Level) {}
     fn volts(&mut self, _io: &mut Io, _pin: PinId) {}
     fn describe(&self) -> Value;
+    fn settings(&self) -> Vec<Setting> {
+        Vec::new()
+    }
     fn set(&mut self, io: &mut Io, key: &str, value: &Value) -> Result<(), String>;
     fn screen(&self) -> Option<&Screen> {
         None
@@ -451,6 +454,9 @@ impl<D: Device> Part for Shell<D> {
             state.insert("ready".to_owned(), json!(self.common.ready));
         }
         state
+    }
+    fn settings(&self) -> Vec<Setting> {
+        self.device.settings()
     }
     fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         let (device, mut io) = self.split(ctx);

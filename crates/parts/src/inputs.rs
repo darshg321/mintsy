@@ -1,5 +1,5 @@
 //! Things that people, weather and coils move: thermistors, potentiometers, change-over switches and relays.
-use board::{Branch, Ctx, Part, PartSpec, PinId, Severity};
+use board::{Branch, Ctx, Part, PartSpec, PinId, Setting, Severity};
 use serde_json::{Value, json};
 
 fn number(key: &str, value: &Value) -> Result<f64, String> {
@@ -39,6 +39,9 @@ impl Part for Thermistor {
     }
     fn describe(&self) -> Value {
         json!({ "temperature_c": self.celsius, "ohms": self.ohms().round(), "leaves_out": "self-heating, tolerance" })
+    }
+    fn settings(&self) -> Vec<Setting> {
+        vec![Setting::number("temperature_c", "Temperature", [-40.0, 125.0], 1.0, "°C")]
     }
     fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         if key != "temperature_c" {
@@ -83,6 +86,9 @@ impl Part for Potentiometer {
     fn describe(&self) -> Value {
         json!({ "position": self.position, "ohms": self.ohms, "leaves_out": "logarithmic tapers, wiper resistance" })
     }
+    fn settings(&self) -> Vec<Setting> {
+        vec![Setting::number("position", "Position", [0.0, 1.0], 0.01, "")]
+    }
     fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         if key != "position" {
             return Err(format!("no setting named {key}"));
@@ -120,6 +126,9 @@ impl Part for Selector {
     }
     fn describe(&self) -> Value {
         json!({ "position": self.position, "leaves_out": "contact bounce" })
+    }
+    fn settings(&self) -> Vec<Setting> {
+        vec![Setting::number("position", "Position", [0.0, self.throws.len() as f64], 1.0, "")]
     }
     fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         if key != "position" {

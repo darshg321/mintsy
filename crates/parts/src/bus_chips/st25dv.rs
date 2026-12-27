@@ -7,7 +7,7 @@ mod radio;
 use super::sensirion::serial;
 use super::shell::{self, Device, Io, MS};
 use super::{Line, ndef, unknown};
-use board::{Ns, Part, PartSpec, PinId};
+use board::{Ns, Part, PartSpec, PinId, Setting};
 use library::Figures;
 use radio::{Mailbox, Phone};
 use serde_json::{Value, json};
@@ -459,6 +459,9 @@ impl Device for St25dv {
         })
     }
 
+    fn settings(&self) -> Vec<Setting> {
+        vec![Setting::switch("phone", "Phone on the antenna"), Setting::text("phone_writes", "Phone writes a web address")]
+    }
     fn set(&mut self, io: &mut Io, key: &str, value: &Value) -> Result<(), String> {
         match key {
             "phone" => self.bring_phone(io, value.as_bool().ok_or("phone is true while a phone lies on the antenna")?),

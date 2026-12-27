@@ -11,6 +11,7 @@ mod media;
 mod part;
 mod paths;
 mod processor;
+mod setting;
 mod solver;
 mod spec;
 mod state;
@@ -22,6 +23,7 @@ pub use fabric::{Fabric, ModelFactory, PinEvent};
 pub use media::{I2sFrame, I2sPins, Screen, Sound};
 pub use part::{Branch, Ctx, I2cTarget, I2sTarget, Lanes, Part, PdmTarget, SpiTarget};
 pub use processor::{Control, Line, Processor, SerialPort, UsbFunction};
+pub use setting::{Setting, SettingKind};
 pub use spec::{BoardSpec, PartSpec, PinSpec, Program};
 pub use trace::{I2cKind, TraceEvent};
 

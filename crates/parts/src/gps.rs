@@ -2,7 +2,7 @@
 //!
 //! Message layouts from the u-blox M10 SPG 5.10 interface description; exercised by Betaflight's `io/gps.c`.
 use crate::uart::{Transmitter, supply_range};
-use board::{Ctx, Ns, Part, PartSpec, PinId, SerialByte};
+use board::{Ctx, Ns, Part, PartSpec, PinId, SerialByte, Setting};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -489,6 +489,14 @@ impl Part for GpsUblox {
             "nav_pvt": self.config(key::NAV_PVT) > 0, "settings_accepted": self.configured, "settings_refused": self.refused,
             "garbled": self.garbled,
         })
+    }
+    fn settings(&self) -> Vec<Setting> {
+        vec![
+            Setting::number("satellites", "Satellites", [0.0, 32.0], 1.0, ""),
+            Setting::number("lat", "Latitude", [-90.0, 90.0], 1e-5, "°"),
+            Setting::number("lon", "Longitude", [-180.0, 180.0], 1e-5, "°"),
+            Setting::number("altitude", "Altitude", [0.0, 5000.0], 1.0, "m"),
+        ]
     }
     /// `lat`, `lon`, `altitude`, `satellites` (or `sats`): numbers. `velocity`: north, east, down in m/s. `fix`: true/false.
     /// `position`: `{"lat": .., "lon": .., "altitude": ..}`, every field optional.

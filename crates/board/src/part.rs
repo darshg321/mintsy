@@ -3,7 +3,7 @@ use crate::paths::Join;
 use crate::solver::{Edge, NONE};
 use crate::state::{Command, Core, Rail};
 use crate::{
-    Clock, I2sFrame, I2sPins, Level, Ns, PartId, PinId, Screen, SerialByte, SerialPort, Severity, Sound, UsbFunction,
+    Clock, I2sFrame, I2sPins, Level, Ns, PartId, PinId, Screen, SerialByte, SerialPort, Setting, Severity, Sound, UsbFunction,
     VideoSignal, Wave,
 };
 use serde_json::{Map, Value};
@@ -81,6 +81,10 @@ pub trait Part {
     /// Live state for the UI and tests, e.g. `{"gyro_dps":[0,0,0]}`.
     fn describe(&self) -> Value {
         Value::Object(Map::new())
+    }
+    /// The settings worth a control on a page. `describe` shows their present values under the same keys.
+    fn settings(&self) -> Vec<Setting> {
+        Vec::new()
     }
     /// Change something from outside: a stick, a gyro rate, a switch position.
     fn set(&mut self, _ctx: &mut Ctx, key: &str, _value: &Value) -> Result<(), String> {

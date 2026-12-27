@@ -1,6 +1,6 @@
 //! QMC5883L magnetometer on a breakout board, as found next to the GPS on a mast.
 use crate::uart::supply_range;
-use board::{Ctx, I2cTarget, Ns, Part, PartSpec, PinId};
+use board::{Ctx, I2cTarget, Ns, Part, PartSpec, PinId, Setting};
 use serde_json::{Value, json};
 
 const ADDRESS: u8 = 0x0D;
@@ -100,6 +100,9 @@ impl Part for Qmc5883l {
         json!({
             "heading": self.heading, "field_ut": self.field, "measuring": self.registers[CONTROL_1] & 3 == 1, "reads": self.reads,
         })
+    }
+    fn settings(&self) -> Vec<Setting> {
+        vec![Setting::number("heading", "Heading", [0.0, 360.0], 1.0, "°")]
     }
     /// `heading`: degrees clockwise from north, level. `field`: three microtesla values in the sensor's axes.
     fn set(&mut self, _ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
