@@ -1,7 +1,7 @@
 //! The two USB chips of the Icey board.
 #[path = "chips_support.rs"]
 mod support;
-use board::{Level, McuEvent, SerialByte};
+use board::{Level, PinEvent, SerialByte};
 use serde_json::json;
 use support::{Bench, MS, part, resistor};
 
@@ -129,16 +129,16 @@ fn an_ft2232h_becomes_two_serial_ports() {
     // both directions, on port B
     let (transmit, receive) = (bench.pin("RXD_B"), bench.pin("TXD_B"));
     bench.fabric.set("U6", "send_b", &json!("hi")).expect("sends");
-    bench.fabric.take_mcu_events();
+    bench.events();
     bench.wait(MS);
-    let events = bench.fabric.take_mcu_events();
+    let events = bench.events();
     let heard = events.iter().filter_map(|event| match event {
-        McuEvent::Serial { pin, byte } if *pin == receive => Some(byte.value),
+        PinEvent::Serial { pin, byte, .. } if *pin == receive => Some(byte.value),
         _ => None,
     });
     assert_eq!(heard.collect::<Vec<u8>>(), b"hi");
-    bench.fabric.mcu_drive(transmit, 3.3, 30.0);
-    bench.fabric.mcu_send_serial(transmit, SerialByte::new(b'!', 115_200));
+    bench.fabric.drive(transmit, 3.3, 30.0);
+    bench.fabric.send_serial(transmit, SerialByte::new(b'!', 115_200));
     bench.wait(MS);
     assert_eq!(bench.state("U6")["ports"]["b"]["received"], json!("!"));
     bench.fabric.set("U6", "dtr_b", &json!(true)).expect("setting");

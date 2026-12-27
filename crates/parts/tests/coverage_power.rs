@@ -16,22 +16,22 @@ fn a_load_switch_switches_and_limits() {
     fabric.advance_to(1_100_000_000);
     assert!(message(&fabric, "enable-floating").contains("U1"));
     assert!(close(volts(&fabric, "/OUT"), 0.0, 0.01));
-    fabric.mcu_drive(enable, 3.3, 30.0);
+    fabric.drive(enable, 3.3, 30.0);
     assert!(close(volts(&fabric, "/OUT"), 4.99, 0.01), "{:?}", volts(&fabric, "/OUT"));
     assert_eq!(fabric.level(fault), Level::High);
-    fabric.mcu_drive(enable, 0.0, 30.0);
+    fabric.drive(enable, 0.0, 30.0);
     assert!(close(volts(&fabric, "/OUT"), 0.0, 0.01));
 
     // 2 ohms want 2.5 A
     let mut fabric = board(&[B5, MCU, switch, "R1 Resistor 1=/OUT 2=GND ohms:2", "R2 Resistor 1=/B 2=+5V ohms:10000"]);
-    fabric.mcu_drive(enable, 3.3, 30.0);
+    fabric.drive(enable, 3.3, 30.0);
     assert!(close(volts(&fabric, "/OUT"), 1.6, 0.05), "{:?}", volts(&fabric, "/OUT"));
     assert!(message(&fabric, "supply-short").contains("0.80 A"));
     assert_eq!(fabric.level(fault), Level::Low);
 
     // an active-low part wired like an active-high one
     let mut fabric = board(&[B5, MCU, &format!("{switch} active_low:true"), "R1 Resistor 1=/OUT 2=GND ohms:50"]);
-    fabric.mcu_drive(enable, 3.3, 30.0);
+    fabric.drive(enable, 3.3, 30.0);
     assert!(close(volts(&fabric, "/OUT"), 0.0, 0.01));
 }
 
@@ -58,9 +58,9 @@ fn a_supervisor_waits_and_watches() {
     fabric.set("B1", "volts", &json!(3.3)).expect("setting");
     fabric.advance_to(500_000_000);
     assert_eq!(fabric.level(reset), Level::High);
-    fabric.mcu_drive(manual, 0.0, 30.0);
+    fabric.drive(manual, 0.0, 30.0);
     assert_eq!(fabric.level(reset), Level::Low);
-    fabric.mcu_release(manual);
+    fabric.release(manual);
     fabric.advance_to(1_000_000_000);
     assert_eq!(fabric.level(reset), Level::High);
 
@@ -77,10 +77,10 @@ fn amplifiers_find_their_working_point() {
     let mut follower = board(&[B5, MCU, &format!("{AMP} 1IN+=/A 1IN-=/B 1OUT=/B")]);
     let input = pin(&follower, "PA0");
     for wanted in [1.0, 3.3, 0.5, 2.0] {
-        follower.mcu_drive(input, wanted, 30.0);
+        follower.drive(input, wanted, 30.0);
         assert!(close(volts(&follower, "/B"), wanted, 1e-3), "{wanted}: {:?}", volts(&follower, "/B"));
     }
-    follower.mcu_drive(input, 5.0, 30.0);
+    follower.drive(input, 5.0, 30.0);
     assert!(close(volts(&follower, "/B"), 4.975, 1e-3), "stops at the rail");
     assert!(codes(&follower).is_empty(), "{:#?}", follower.findings());
 
@@ -95,7 +95,7 @@ fn amplifiers_find_their_working_point() {
     ];
     let mut fabric = board(&gain);
     for (at, out) in [(0.1, 1.1), (0.3, 3.3), (0.05, 0.55), (1.0, 4.83), (0.2, 2.2)] {
-        fabric.mcu_drive(input, at, 30.0);
+        fabric.drive(input, at, 30.0);
         assert!(close(volts(&fabric, "/B"), out, 0.01), "{at}: {:?}", volts(&fabric, "/B"));
     }
     // inverting around half the supply
@@ -108,9 +108,9 @@ fn amplifiers_find_their_working_point() {
         "R3 Resistor 1=+5V 2=/REF ohms:10000",
         "R4 Resistor 1=/REF 2=GND ohms:10000",
     ]);
-    fabric.mcu_drive(input, 2.0, 1.0);
+    fabric.drive(input, 2.0, 1.0);
     assert!(close(volts(&fabric, "/B"), 3.5, 0.01), "{:?}", volts(&fabric, "/B"));
-    fabric.mcu_drive(input, 3.0, 1.0);
+    fabric.drive(input, 3.0, 1.0);
     assert!(close(volts(&fabric, "/B"), 1.5, 0.01), "{:?}", volts(&fabric, "/B"));
     assert!(!codes(&fabric).contains(&"unstable"));
 }
@@ -120,11 +120,11 @@ fn amplifier_mistakes_show() {
     // inputs swapped: positive feedback drives it into a rail
     let mut fabric = board(&[B5, MCU, &format!("{AMP} 1IN-=/A 1IN+=/B 1OUT=/B")]);
     let input = pin(&fabric, "PA0");
-    fabric.mcu_drive(input, 2.0, 30.0);
+    fabric.drive(input, 2.0, 30.0);
     assert!(volts(&fabric, "/B").is_some_and(|v| !(0.1..4.9).contains(&v)), "{:?}", volts(&fabric, "/B"));
     // no power
     let mut fabric = board(&[B5, MCU, "U1 OpAmp V+=- V-=GND 1IN+=/A 1IN-=/B 1OUT=/B"]);
-    fabric.mcu_drive(input, 2.0, 30.0);
+    fabric.drive(input, 2.0, 30.0);
     assert_eq!(volts(&fabric, "/B"), None);
     // an LM358 on 3.3 V does not see 3 V
     let mut fabric = board(&[
@@ -132,7 +132,7 @@ fn amplifier_mistakes_show() {
         MCU,
         "U1 OpAmp V+=+3V3 V-=GND 1IN+=/A 1IN-=/B 1OUT=/B volts_min:3 volts_max:32 drop_high:1.5 headroom:1.5",
     ]);
-    fabric.mcu_drive(input, 3.0, 30.0);
+    fabric.drive(input, 3.0, 30.0);
     assert!(close(volts(&fabric, "/B"), 1.8, 0.01), "{:?}", volts(&fabric, "/B"));
     // an input left open
     let mut fabric = board(&[B5, MCU, &format!("{AMP} 1IN+=/X 1IN-=/B 1OUT=/B")]);
@@ -151,13 +151,13 @@ fn comparators_compare() {
     ];
     let mut fabric = board(&[&parts[..], &["R3 Resistor 1=/B 2=+5V ohms:10000"]].concat());
     let input = pin(&fabric, "PA0");
-    fabric.mcu_drive(input, 2.4, 30.0);
+    fabric.drive(input, 2.4, 30.0);
     assert!(close(volts(&fabric, "/B"), 0.02, 0.01), "{:?}", volts(&fabric, "/B"));
-    fabric.mcu_drive(input, 2.6, 30.0);
+    fabric.drive(input, 2.6, 30.0);
     assert!(close(volts(&fabric, "/B"), 5.0, 0.01), "{:?}", volts(&fabric, "/B"));
     // the forgotten pull-up
     let mut fabric = board(&parts);
-    fabric.mcu_drive(input, 2.6, 30.0);
+    fabric.drive(input, 2.6, 30.0);
     assert_eq!(volts(&fabric, "/B"), None);
 }
 
@@ -195,15 +195,15 @@ fn a_relay_needs_its_transistor() {
     let mut fabric = board(&[&[B5, MCU, relay], &loads[..], &driver[..]].concat());
     let input = pin(&fabric, "PA0");
     assert!(close(volts(&fabric, "/NC"), 5.0, 0.01) && close(volts(&fabric, "/NO"), 0.0, 0.01));
-    fabric.mcu_drive(input, 3.3, 30.0);
+    fabric.drive(input, 3.3, 30.0);
     assert!(close(volts(&fabric, "/NO"), 5.0, 0.01), "{} {:?}", state(&fabric, "K1"), fabric.findings());
     assert!(close(volts(&fabric, "/NC"), 0.0, 0.01));
-    fabric.mcu_drive(input, 0.0, 30.0);
+    fabric.drive(input, 0.0, 30.0);
     assert!(close(volts(&fabric, "/NO"), 0.0, 0.01));
 
     // the coil straight on a GPIO pin
     let mut fabric = board(&[B5, MCU, &relay.replace("/COIL", "/A").replace("COIL1=+5V", "COIL1=GND")]);
-    fabric.mcu_drive(input, 3.3, 30.0);
+    fabric.drive(input, 3.3, 30.0);
     fabric.advance_to(1_000_000);
     assert!(message(&fabric, "output-overload").contains("U4"), "{:#?}", fabric.findings());
     assert!(message(&fabric, "relay-coil").contains("K1"));

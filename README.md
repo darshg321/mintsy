@@ -28,7 +28,8 @@ boot. While `run` is active the firmware's USB port is at tcp and ws `localhost:
 
 - Signals only: no noise, heat, soldering, signal integrity or regulator stability. Chips draw almost no supply
   current, so voltage sag under load looks better than it is.
-- Firmware runs on the STM32F405 only. Boards with another microcontroller are checked for wiring and power.
+- Firmware runs on the STM32F405 only so far. On boards with another microcontroller the other parts still run, and wiring
+  and power are checked.
 - Nothing has been compared with a real board yet.
 - `boardsim check` lists the parts that are simulated with typical figures only, or not at all.
 

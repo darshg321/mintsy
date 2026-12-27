@@ -346,7 +346,7 @@ impl Soc {
         let fragile = p.mode(pin) == MODE_ANALOG || port == 0 && matches!(pin, 4 | 5);
         if let Some(pad) = p.pads[pin].filter(|_| (p.fragile >> pin & 1 != 0) != fragile) {
             p.fragile ^= 1 << pin;
-            self.fabric.mcu_limit_volts(pad, -0.3, if fragile { 4.0 } else { 5.5 });
+            self.fabric.limit_volts(pad, -0.3, if fragile { 4.0 } else { 5.5 });
         }
     }
 
@@ -365,8 +365,8 @@ impl Soc {
         let drive = self.gpio.drive(port, pin, alternate);
         self.fabric.advance_to(self.clock.ns(self.now));
         match drive {
-            Some((volts, ohms)) => self.fabric.mcu_drive(pad, volts, ohms),
-            None => self.fabric.mcu_release(pad),
+            Some((volts, ohms)) => self.fabric.drive(pad, volts, ohms),
+            None => self.fabric.release(pad),
         }
     }
 
@@ -396,7 +396,10 @@ impl Soc {
 
     /// A net changed level at one of our pads.
     pub(crate) fn gpio_level(&mut self, mem: &mut Memory, id: PinId, level: Level) {
-        let Some((port, pin)) = self.gpio.locate(id) else { return };
+        let Some((port, pin)) = self.gpio.locate(id) else {
+            self.disturbed = true;
+            return;
+        };
         let high = match level {
             Level::High => true,
             Level::Low => false,

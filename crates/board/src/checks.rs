@@ -94,16 +94,6 @@ impl Core {
             return info.survives;
         }
         let part = self.info(pin);
-        if Some(self.pins[pin.0 as usize].part) == self.mcu {
-            // STM32F405 datasheet table 11: VDD 4.0 V, 5 V tolerant pins VDD + 4 V but in practice 5.5 V, BOOT0 9 V
-            return Some(match info.name.as_str() {
-                name if name.starts_with("VSS") => GROUND_LIMITS,
-                name if name.starts_with("VDD") || name == "VBAT" => (-0.3, 4.0),
-                name if name.starts_with("VCAP") => return None,
-                "BOOT0" => (-0.3, 9.0),
-                _ => (-0.3, 5.5),
-            });
-        }
         if part.rails.iter().any(|r| r.ground == pin) {
             return Some(GROUND_LIMITS);
         }

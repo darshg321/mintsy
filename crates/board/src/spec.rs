@@ -1,18 +1,36 @@
 //! `BoardSpec`: the netlist handed from the `KiCad` importer to the simulator (also `board.json` on disk).
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct BoardSpec {
     pub name: String,
-    /// Reference of the microcontroller, e.g. "U4".
-    pub mcu: Option<String>,
+    /// References of the chips that run a program: microcontrollers and FPGAs, e.g. `["U4"]`.
+    #[serde(default)]
+    pub processors: Vec<String>,
     /// Every net name. `PinSpec::net` must be one of these.
     pub nets: Vec<String>,
     pub parts: Vec<PartSpec>,
     /// Faults that were injected into this spec, for display only.
     #[serde(default)]
     pub faults: Vec<String>,
+}
+
+/// A program for one of the processors and the way it gets there: `[program.U2]` in `board.toml`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Program {
+    /// Reference of the processor that runs it.
+    pub processor: String,
+    pub file: PathBuf,
+    /// Put it into this memory chip before power-on, `offset` bytes from its start.
+    pub into: Option<String>,
+    pub offset: usize,
+    /// Load it through this USB chip after power-on, as a programming tool on the computer does.
+    pub over: Option<String>,
+    /// What that tool drives: its name for a line -> pin of the USB chip.
+    pub pins: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -35,7 +53,7 @@ pub struct PartSpec {
 pub struct PinSpec {
     /// Pad number, e.g. "12" or "A6".
     pub number: String,
-    /// Role name from the DESIGN.md pin table, e.g. "CS". For the MCU: "PA5", "VDD", "BOOT0", "NRST"...
+    /// Role name from the DESIGN.md pin table, e.g. "CS". For a processor: "PA5", "VDD", "BOOT0", "NRST"...
     pub name: String,
     /// `None` when the pad is not connected.
     pub net: Option<String>,

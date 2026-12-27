@@ -153,7 +153,7 @@ fn dshot_by_pwm_and_dma() {
 fn slow_pwm_pulses_and_fast_pwm_averages() {
     let mut rig = motors();
     rig.alternate(&[("PC6", 3)]);
-    let volts = |rig: &Rig| rig.soc.fabric.volts(rig.soc.fabric.mcu_pin("PC6").expect("pad"));
+    let volts = |rig: &Rig| rig.soc.fabric.volts(rig.pad("PC6"));
     rig.write(TIM8 + 0x28, 167); // 1 MHz
     rig.write(TIM8 + 0x2C, 19_999); // 50 Hz
     rig.write(TIM8 + 0x18, 6 << 4 | 1 << 3);

@@ -26,7 +26,7 @@ fn waves(rig: &Rig, wire: &str) -> Vec<Value> {
     rig.state(wire)["waves"].as_array().cloned().unwrap_or_default()
 }
 fn volts(rig: &Rig, pad: &str) -> Option<f64> {
-    rig.soc.fabric.volts(rig.soc.fabric.mcu_pin(pad).expect("pad"))
+    rig.soc.fabric.volts(rig.pad(pad))
 }
 
 #[test]

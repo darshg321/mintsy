@@ -1,6 +1,6 @@
 //! Cost of the hot paths on a board the size of a small flight controller.
 //! `cargo run --release -p board --example bench`
-use board::{BoardSpec, Ctx, Fabric, McuEvent, Part, PartSpec, PinId, PinSpec, SerialByte, SpiTarget, Wave};
+use board::{BoardSpec, Ctx, Fabric, Part, PartSpec, PinEvent, PinId, PinSpec, SerialByte, SpiTarget, Wave};
 use serde_json::json;
 use std::hint::black_box;
 use std::time::Instant;
@@ -122,14 +122,15 @@ fn main() -> Result<(), String> {
     let mut all: Vec<String> = parts.iter().flat_map(|p| &p.pins).filter_map(|p| p.net.clone()).collect();
     all.sort();
     all.dedup();
-    let spec = BoardSpec { name: "bench".into(), mcu: Some("U100".into()), nets: all, parts, faults: Vec::new() };
+    let spec = BoardSpec { name: "bench".into(), processors: vec!["U100".into()], nets: all, parts, faults: Vec::new() };
     let mut fabric = Fabric::new(&spec, models)?;
-    let pin = |fabric: &Fabric, name: &str| fabric.mcu_pin(name).ok_or_else(|| format!("no pin {name}"));
+    let cpu = fabric.part("U100").ok_or("no processor")?;
+    let pin = |fabric: &Fabric, name: &str| fabric.pin_of(cpu, name).ok_or_else(|| format!("no pin {name}"));
     let [cs, sck, mosi, miso] = ["CS0", "SCK0", "MOSI0", "MISO0"].map(|n| pin(&fabric, n));
     let (cs, sck, mosi, miso) = (cs?, sck?, mosi?, miso?);
     let plain = pin(&fabric, "CS1")?;
-    let mut events: Vec<McuEvent> = Vec::new();
-    fabric.mcu_drive(cs, 0.0, 30.0);
+    let mut events: Vec<PinEvent> = Vec::new();
+    fabric.drive(cs, 0.0, 30.0);
 
     for round in 0..2 {
         if round == 1 {
@@ -140,20 +141,20 @@ fn main() -> Result<(), String> {
             black_box(fabric.spi_transfer(Some(sck), Some(mosi), Some(miso), n as u8, 10_000_000, 0));
         });
         time("chip select edge, 10k pull-up, events read", 5_000_000, |n| {
-            fabric.mcu_drive(cs, if n & 1 == 0 { 3.3 } else { 0.0 }, 30.0);
-            fabric.swap_mcu_events(&mut events);
+            fabric.drive(cs, if n & 1 == 0 { 3.3 } else { 0.0 }, 30.0);
+            fabric.swap_events(cpu, &mut events);
             black_box(events.len());
         });
         time("chip select edge, no pull-up, events read", 5_000_000, |n| {
-            fabric.mcu_drive(plain, if n & 1 == 0 { 3.3 } else { 0.0 }, 30.0);
-            fabric.swap_mcu_events(&mut events);
+            fabric.drive(plain, if n & 1 == 0 { 3.3 } else { 0.0 }, 30.0);
+            fabric.swap_events(cpu, &mut events);
             black_box(events.len());
         });
-        time("pin write that changes nothing", 20_000_000, |_| fabric.mcu_drive(plain, 0.0, 30.0));
+        time("pin write that changes nothing", 20_000_000, |_| fabric.drive(plain, 0.0, 30.0));
         let base = fabric.now();
         time("timer that moves an interrupt pin", 5_000_000, |n| {
             fabric.advance_to(base + 62_500 * (n + 1));
-            fabric.swap_mcu_events(&mut events);
+            fabric.swap_events(cpu, &mut events);
         });
         time("clock advance with nothing due", 20_000_000, |_| fabric.advance_to(black_box(0)));
         let now = fabric.now();
@@ -161,11 +162,11 @@ fn main() -> Result<(), String> {
             black_box(fabric.sample(plain, now + n));
         });
         time("UART character", 5_000_000, |n| {
-            fabric.mcu_send_serial(plain, SerialByte::new(n as u8, 420_000));
+            fabric.send_serial(plain, SerialByte::new(n as u8, 420_000));
         });
         time("DShot burst", 500_000, |n| {
             let edges = (0..32).map(|e| (e * 800, e % 2 == 0)).collect();
-            fabric.mcu_send_wave(plain, Wave { start: now + n, length: 26_000, idle_high: false, edges });
+            fabric.send_wave(plain, Wave { start: now + n, length: 26_000, idle_high: false, edges });
         });
         fabric.take_trace();
     }
