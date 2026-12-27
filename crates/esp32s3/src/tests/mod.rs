@@ -1,4 +1,5 @@
 //! Peripherals of the pin half, one file each.
+mod adc;
 mod chip;
 mod i2c;
 mod ledc;
