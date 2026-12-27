@@ -429,6 +429,14 @@ impl Soc {
         true
     }
 
+    /// The peripheral has its clock and is out of reset. For what reaches it from outside.
+    pub fn is_clocked(&self, unit: Unit) -> bool {
+        let running = |(register, bit): (usize, u32)| {
+            self.system.clk_en[register] >> bit & 1 != 0 && self.system.rst_en[register] >> bit & 1 == 0
+        };
+        unit.clock_bit().is_none_or(running)
+    }
+
     #[cold]
     fn report_unit(&mut self, unit: Unit, code: &'static str, what: &str) {
         let Some(block) = MAP.iter().position(|u| *u == unit) else { return };

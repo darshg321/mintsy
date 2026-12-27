@@ -124,7 +124,7 @@ impl Gpio {
             pad_of,
             regs: Registers::new(),
             rtc: RtcIo::new(),
-            lines: [Line { drive: Drive::Low, enabled: true }; signal::GPIO],
+            lines: std::array::from_fn(|n| Line { drive: Drive::Low, enabled: !signal::has_enable(n) }),
             carries: [signal::NONE as u16; PADS],
             routes: [PADS as u8; signal::NONE + 1],
             sources: [CONSTANT_LOW; signal::GPIO],
@@ -144,9 +144,6 @@ impl Gpio {
         let strap = self.regs.strap; // latched until the next reset of the whole chip
         self.regs = Registers::new();
         self.regs.strap = strap;
-        for (number, line) in self.lines.iter_mut().enumerate() {
-            *line = Line { drive: Drive::Low, enabled: !signal::has_enable(number) };
-        }
         for pad in 0..PADS {
             self.reroute(pad);
         }
@@ -510,8 +507,13 @@ impl Soc {
 
     /// An input signal moved.
     fn gpio_signal(&mut self, mem: &mut Memory, number: usize, high: bool) {
-        if signal::PASS.contains(&number) {
-            self.gpio_drive(mem, number, Some(Drive::from(high)));
+        match number {
+            signal::UART_DATA..=20 => {
+                let (n, wire) = ((number - signal::UART_DATA) / 3, (number - signal::UART_DATA) % 3);
+                self.uart_input(mem, n, wire, high);
+            }
+            _ if signal::PASS.contains(&number) => self.gpio_drive(mem, number, Some(Drive::from(high))),
+            _ => {}
         }
     }
 
@@ -522,8 +524,17 @@ impl Soc {
         }
     }
 
-    fn gpio_hear(&mut self, _mem: &mut Memory, pad: usize, _byte: SerialByte) {
-        let _heard = self.gpio.listens(pad); // the UARTs are still to come
+    fn gpio_hear(&mut self, mem: &mut Memory, pad: usize, byte: SerialByte) {
+        if !self.gpio.listens(pad) {
+            return;
+        }
+        for index in 0..self.gpio.fed.len() {
+            let (from, number) = (usize::from(self.gpio.fed[index].0), usize::from(self.gpio.fed[index].1));
+            if from == pad && matches!(number, 12 | 15 | 18) {
+                let inverted = byte.inverted != self.gpio.regs.input_inverted(number);
+                self.uart_hear(mem, (number - signal::UART_DATA) / 3, SerialByte { inverted, ..byte });
+            }
+        }
     }
 
     pub(crate) fn gpio_event(&mut self, _mem: &mut Memory) {}
