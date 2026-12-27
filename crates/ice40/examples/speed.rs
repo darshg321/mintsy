@@ -1,8 +1,16 @@
 //! How fast the evaluator runs: `cargo run --profile fast -p ice40 --example speed -- [--cycles N] file.bin ...`.
+//! Time is processor time of this thread, so that other programs disturb less.
 //! All inputs stay high, as idle serial lines and released buttons do; every internal clock gets N cycles.
 use ice40::bitstream::Bitstream;
 use ice40::design::Design;
 use std::time::Instant;
+
+/// Seconds that this thread has run, or wall-clock time where Linux does not tell.
+fn worked(since: Instant) -> f64 {
+    let text = std::fs::read_to_string("/proc/thread-self/schedstat").unwrap_or_default();
+    let ns = text.split(' ').next().and_then(|t| t.parse::<f64>().ok());
+    ns.map_or_else(|| since.elapsed().as_secs_f64(), |ns| ns / 1e9)
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut cycles = 2_000_000;
@@ -35,7 +43,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             let falling = engine.needs_falling(clock);
             engine.evaluations = 0;
-            let started = Instant::now();
+            let from = worked(started);
             for _ in 0..cycles {
                 if falling {
                     engine.set(clock, true);
@@ -44,7 +52,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     engine.pulse(clock);
                 }
             }
-            let seconds = started.elapsed().as_secs_f64();
+            let seconds = worked(started) - from;
             println!(
                 "  clock {clock}: {:.1} million cycles/s, {:.1} gates per cycle, {:.0} million gates/s{}",
                 f64::from(cycles) / seconds / 1e6,
