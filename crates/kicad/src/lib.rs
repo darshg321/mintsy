@@ -15,6 +15,7 @@ mod sexpr;
 mod values;
 mod wiring;
 
+pub use cli::run_kicad;
 pub use copper::CopperReport;
 pub use identify::{Coverage, Status};
 pub use layout::{Copper, CopperKind, Footprint, Layout, Pad};

@@ -5,8 +5,9 @@
 use crate::sexpr;
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 struct TempDir(PathBuf);
@@ -39,29 +40,35 @@ fn program() -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
+/// Runs `kicad-cli` with these arguments. `folder` is a temporary one, for what it prints.
+pub fn run_kicad(arguments: &[&OsStr], folder: &Path) -> Result<()> {
+    let program = program().context("kicad-cli not found: install KiCad 8 or later, or set KICAD_CLI to its path")?;
+    run(Command::new(&program).args(arguments), folder).with_context(|| format!("{} failed", program.display()))
+}
+
+/// What the program prints goes to a file and not through a pipe. The AppImage of `KiCad` leaves the server of its file
+/// system running for as long as anybody uses it, and that holds on to the pipe: waiting for its end could take forever.
+fn run(command: &mut Command, folder: &Path) -> Result<()> {
+    let path = folder.join("printed.txt");
+    let printed = std::fs::File::create(&path).with_context(|| format!("cannot write {}", path.display()))?;
+    let status = command.stdin(Stdio::null()).stdout(printed.try_clone()?).stderr(printed).status()?;
+    if !status.success() {
+        bail!("{status}: {}", String::from_utf8_lossy(&std::fs::read(&path)?).trim());
+    }
+    Ok(())
+}
+
 /// The netlist of a schematic, in `KiCad`'s s-expression format.
 pub fn export_netlist(schematic: &Path) -> Result<String> {
     if !schematic.is_file() {
         bail!("schematic {} does not exist", schematic.display());
     }
-    let program = program().context("kicad-cli not found: install KiCad 8 or later, or set KICAD_CLI to its path")?;
     let dir = TempDir::new()?;
     let copy = copy_project(schematic, &dir.0.join("project"))?;
     let output = dir.0.join("board.net");
-    let run = Command::new(&program)
-        .args(["sch", "export", "netlist", "--format", "kicadsexpr", "-o"])
-        .arg(&output)
-        .arg(&copy)
-        .output()
-        .with_context(|| format!("cannot run {}", program.display()))?;
-    if !run.status.success() || !output.is_file() {
-        bail!(
-            "kicad-cli could not export {}: {}{}",
-            schematic.display(),
-            String::from_utf8_lossy(&run.stderr).trim(),
-            String::from_utf8_lossy(&run.stdout).trim()
-        );
-    }
+    let arguments = ["sch", "export", "netlist", "--format", "kicadsexpr", "-o"].map(OsStr::new);
+    run_kicad(&[&arguments[..], &[output.as_os_str(), copy.as_os_str()]].concat(), &dir.0)
+        .with_context(|| format!("cannot export the netlist of {}", schematic.display()))?;
     std::fs::read_to_string(&output).with_context(|| format!("cannot read the netlist of {}", schematic.display()))
 }
 
@@ -127,6 +134,18 @@ fn plain(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Like the AppImage: something stays behind and holds on to the output.
+    #[test]
+    fn does_not_wait_for_what_a_program_leaves_running() {
+        let dir = TempDir::new().unwrap();
+        let started = std::time::Instant::now();
+        let shell = |script: &str| run(Command::new("sh").args(["-c", script]), &dir.0);
+        shell("sleep 4 & exit 0").unwrap();
+        let error = shell("sleep 4 & echo no such sheet >&2; exit 3").unwrap_err().to_string();
+        assert!(started.elapsed().as_secs() < 3, "waited {:?}", started.elapsed());
+        assert!(error.contains("3") && error.contains("no such sheet"), "{error}");
+    }
 
     #[test]
     fn copies_sheets_in_and_beside_the_project() {
