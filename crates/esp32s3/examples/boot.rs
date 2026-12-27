@@ -1,7 +1,7 @@
 //! Runs a flash image on a module with nothing around it but its supply, and prints what it writes on UART0:
 //! `cargo run -p esp32s3 --profile fast --example boot -- sketch.ino.merged.bin [milliseconds] [flash MB] [PSRAM MB] [lines]`
 //! `FLASH_OUT=file` saves the flash afterwards, `BREAK=42001234,..` tells when code gets to an address, `PEEK=60000004,..`
-//! prints registers of peripherals at the end.
+//! prints registers of peripherals there and at the end.
 use board::{BoardSpec, Ctx, Fabric, Part, PartSpec, PinSpec, Processor};
 use esp32s3::{Esp32s3, Firmware};
 use std::io::Write as _;
@@ -32,6 +32,14 @@ fn part(reference: &str, model: &str, pins: &[(&str, &str)], params: &[(&str, f6
         params,
         pins: pins.iter().map(pin).collect(),
         ..PartSpec::default()
+    }
+}
+
+/// Prints the registers that `PEEK` names.
+fn peek(chip: &mut Esp32s3) {
+    let list = std::env::var("PEEK").unwrap_or_default();
+    for address in list.split(',').filter_map(|a| u32::from_str_radix(a.trim_start_matches("0x"), 16).ok()) {
+        println!("0x{address:08X}: 0x{:08X}", chip.peripheral(address).unwrap_or(0));
     }
 }
 
@@ -81,17 +89,14 @@ fn main() -> Result<(), String> {
                     format!("{} cycles, a2 0x{:08x}, a10 0x{:08x}", chip.cpu(n).cycles(), chip.cpu(n).reg(2), chip.cpu(n).reg(10))
                 });
                 println!("--- {} ns: {reason}; {}", chip.now(), cores.join("; "));
+                peek(&mut chip);
                 continue;
             }
             println!("\n--- stopped: {reason}");
             break;
         }
     }
-    if let Ok(list) = std::env::var("PEEK") {
-        for address in list.split(",").filter_map(|a| u32::from_str_radix(a.trim_start_matches("0x"), 16).ok()) {
-            println!("0x{address:08X}: 0x{:08X}", chip.peripheral(address).unwrap_or(0));
-        }
-    }
+    peek(&mut chip);
     if let Ok(path) = std::env::var("FLASH_OUT") {
         std::fs::write(path, chip.flash()).map_err(|error| error.to_string())?;
     }

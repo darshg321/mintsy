@@ -1,4 +1,4 @@
-//! Runs any board and prints what its serial ports send to the computer, then the state of its parts and what BoardSim found:
+//! Runs any board and prints what its serial ports send to the computer, then the state of its parts and the findings:
 //! `cargo run -p e2e --profile fast --example ports -- board.toml [seconds=5] [firmware=x.bin] [set=U3.temperature_c=31.5]
 //! [set=SW1.closed=true@2.5] [show=U3] [times] [status] [fault]...`
 //! A `firmware` replaces the program of the only processor, a setting may wait for its time in seconds, `show` prints the state
@@ -68,7 +68,9 @@ fn main() -> Result<(), String> {
             }
         }
     }
-    lines.iter().for_each(|line| print!("{}", String::from_utf8_lossy(line)));
+    for line in &lines {
+        print!("{}", String::from_utf8_lossy(line));
+    }
     let (simulated, real) = (machine.now() as f64 / 1e9, start.elapsed().as_secs_f64());
     println!("\n--- {simulated:.2} s in {real:.2} s: {:.2} x real time", simulated / real);
     if let Some(reason) = trouble {
