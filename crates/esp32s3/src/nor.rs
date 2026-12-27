@@ -37,6 +37,9 @@ pub(crate) struct Command<'a> {
     pub lanes: u32,
     /// Data travels on four lines.
     pub quad: bool,
+    /// Length of the address and of the pause behind it, for a chip that hears bytes one by one.
+    pub address_bytes: u32,
+    pub dummy_bytes: u32,
 }
 
 impl Command<'_> {
@@ -90,7 +93,7 @@ impl Nor {
     /// One command. `out` is what the controller clocks in.
     pub fn command(&mut self, mem: &mut Memory, now: Ticks, command: Command, out: &mut [u8]) {
         out.fill(0xFF);
-        let Command { code, address, sent, lanes, quad } = command;
+        let Command { code, address, sent, lanes, quad, .. } = command;
         if lanes != 1 {
             return; // the firmware speaks to the PSRAM, or in a mode this chip does not have
         }

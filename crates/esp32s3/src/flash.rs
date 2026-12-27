@@ -3,10 +3,11 @@
 //!
 //! SPI0 serves the cache, which reads memory directly here (`cache.rs`), so its registers only keep their values. SPI1 sends
 //! the commands of the firmware: single bits of `SPI_MEM_CMD` for the usual ones, `USR` for any.
-use crate::clock::Ticks;
+use crate::clock::{TICK_HZ, Ticks};
 use crate::interrupt::source;
 use crate::memory::Memory;
 use crate::nor::{Command, Nor};
+use crate::outside::Outside;
 use crate::psram::Psram;
 use crate::soc::Soc;
 
@@ -111,18 +112,37 @@ impl FlashSpi {
     }
 }
 
-/// The chips behind the controllers, inside the module.
+/// The chips behind the controllers.
 #[derive(Debug)]
 pub(crate) struct Memories {
+    /// Inside the module or the package.
     pub flash: Nor,
     pub psram: Option<Psram>,
+    /// Set when the flash is a chip on the board. `flash` is not used then.
+    pub outside: Option<Outside>,
 }
 
 impl Soc {
     /// Both controllers. The chips behind them keep their state, as they have no reset line.
-    pub(crate) fn flash_reset(&mut self) {
+    pub(crate) fn flash_reset(&mut self, mem: &mut Memory) {
         self.flash_spi = [FlashSpi::new(), FlashSpi::new()];
         self.set_source(source::SPI1, false);
+        if self.memories.outside.is_some() {
+            self.outside_idle(mem);
+        }
+    }
+
+    /// One command to the flash, wherever it is.
+    fn flash_chip(&mut self, mem: &mut Memory, n: usize, command: Command, out: &mut [u8]) {
+        if self.memories.outside.is_none() {
+            self.memories.flash.command(mem, self.now, command, out);
+        } else {
+            let hz = TICK_HZ / self.flash_clock(n);
+            self.outside_command(mem, command, out, hz as u32);
+        }
+    }
+    fn flash_clock(&self, n: usize) -> Ticks {
+        self.flash_spi[n].clock(self.clocks.apb, self.clocks.source == crate::clock::Source::Pll)
     }
 
     pub(crate) fn flash_read(&mut self, n: usize, offset: u32) -> u32 {
@@ -151,11 +171,11 @@ impl Soc {
                 if value & 2 != 0 {
                     spi.regs[SUS_STATUS / 4] |= 1;
                     spi.regs[INT_RAW / 4] |= 2;
-                    self.memories.flash.command(mem, self.now, Command::plain((codes >> 9) as u8), &mut []);
+                    self.flash_chip(mem, n, Command::plain((codes >> 9) as u8), &mut []);
                 } else if value & 1 != 0 {
                     spi.regs[SUS_STATUS / 4] &= !1;
                     spi.regs[INT_RAW / 4] |= 1;
-                    self.memories.flash.command(mem, self.now, Command::plain((codes >> 1) as u8), &mut []);
+                    self.flash_chip(mem, n, Command::plain((codes >> 1) as u8), &mut []);
                 }
             }
             _ => self.flash_spi[n].regs[offset / 4] = value,
@@ -169,7 +189,7 @@ impl Soc {
             return;
         }
         let clocks = if bits & USR != 0 { self.flash_user(mem, n) } else { self.flash_fixed(mem, n, bits) };
-        let clock = self.flash_spi[n].clock(self.clocks.apb, self.clocks.source == crate::clock::Source::Pll);
+        let clock = self.flash_clock(n);
         let spi = &mut self.flash_spi[n];
         spi.done_at = self.now + clock * Ticks::from(clocks);
         spi.regs[INT_RAW / 4] |= 1 << 2; // TOTAL_TRANS_END
@@ -177,61 +197,64 @@ impl Soc {
 
     /// Commands with a bit of their own. Returns the clocks they take.
     fn flash_fixed(&mut self, mem: &mut Memory, n: usize, bits: u32) -> u32 {
-        let (now, spi) = (self.now, &mut self.flash_spi[n]);
-        let flash = &mut self.memories.flash;
+        let spi = &self.flash_spi[n];
         // for these the top byte of the address register is the length
         let (address, length) = (spi.reg(ADDR) & 0xFF_FFFF, (spi.reg(ADDR) >> 24) as usize);
-        match bits.leading_zeros() {
+        let at = |code: u8| Command { address, address_bytes: 3, ..Command::plain(code) };
+        let simple = match bits.leading_zeros() {
             0 => {
                 let count = if length == 0 { 64 } else { length.min(64) };
                 let mut bytes = [0; 64];
-                flash.command(mem, now, Command { address, ..Command::plain(0x03) }, &mut bytes[..count]);
-                spi.received(0, &bytes[..count]);
+                self.flash_chip(mem, n, at(0x03), &mut bytes[..count]);
+                self.flash_spi[n].received(0, &bytes[..count]);
                 return 32 + 8 * count as u32;
             }
-            1 => flash.command(mem, now, Command::plain(0x06), &mut []),
-            2 => flash.command(mem, now, Command::plain(0x04), &mut []),
             3 => {
                 let mut id = [0; 3];
-                flash.command(mem, now, Command::plain(0x9F), &mut id);
-                spi.received(0, &id);
+                self.flash_chip(mem, n, Command::plain(0x9F), &mut id);
+                self.flash_spi[n].received(0, &id);
                 return 32;
             }
             4 => {
                 let mut status = [0];
-                flash.command(mem, now, Command::plain(0x05), &mut status);
-                spi.regs[RD_STATUS / 4] = spi.reg(RD_STATUS) & !0xFF | u32::from(status[0]);
+                self.flash_chip(mem, n, Command::plain(0x05), &mut status);
+                let register = &mut self.flash_spi[n].regs[RD_STATUS / 4];
+                *register = *register & !0xFF | u32::from(status[0]);
                 return 16;
             }
             5 => {
                 let status = (spi.reg(RD_STATUS) as u16).to_le_bytes();
                 let count = if spi.on(CTRL, 22) { 2 } else { 1 };
-                flash.command(mem, now, Command { sent: &status[..count], ..Command::plain(0x01) }, &mut []);
+                self.flash_chip(mem, n, Command { sent: &status[..count], ..Command::plain(0x01) }, &mut []);
                 return 24;
             }
             6 => {
+                let length = length.min(64);
                 let bytes = spi.sent(0, length);
-                flash.command(mem, now, Command { address, sent: &bytes[..length.min(64)], ..Command::plain(0x02) }, &mut []);
+                self.flash_chip(mem, n, Command { sent: &bytes[..length], ..at(0x02) }, &mut []);
                 return 32 + 8 * length as u32;
             }
-            7 => flash.command(mem, now, Command { address, ..Command::plain(0x20) }, &mut []),
-            8 => flash.command(mem, now, Command { address, ..Command::plain(0xD8) }, &mut []),
-            9 => flash.command(mem, now, Command::plain(0x60), &mut []),
-            10 => flash.command(mem, now, Command::plain(0xB9), &mut []),
             11 => {
                 let mut id = [0];
-                flash.command(mem, now, Command::plain(0xAB), &mut id);
-                spi.regs[RD_STATUS / 4] = u32::from(id[0]);
+                self.flash_chip(mem, n, Command { dummy_bytes: 3, ..Command::plain(0xAB) }, &mut id);
+                self.flash_spi[n].regs[RD_STATUS / 4] = u32::from(id[0]);
                 return 40;
             }
-            _ => {}
-        }
-        if matches!(bits.leading_zeros(), 7 | 8) { 32 } else { 8 }
+            7 => at(0x20),
+            8 => at(0xD8),
+            1 => Command::plain(0x06),
+            2 => Command::plain(0x04),
+            9 => Command::plain(0x60),
+            10 => Command::plain(0xB9),
+            _ => return 8,
+        };
+        self.flash_chip(mem, n, simple, &mut []);
+        8 + 8 * simple.address_bytes
     }
 
     /// A command the firmware put together itself. Returns the clocks it takes.
     fn flash_user(&mut self, mem: &mut Memory, n: usize) -> u32 {
-        let (now, spi) = (self.now, &mut self.flash_spi[n]);
+        let spi = &self.flash_spi[n];
         let (user, ctrl) = (spi.reg(USER), spi.reg(CTRL));
         let bit = |register: u32, bit: u32| register >> bit & 1 != 0;
         let lanes = |register: u32, oct: u32, quad: u32, dual: u32| match register {
@@ -253,14 +276,17 @@ impl Soc {
         } else {
             0
         };
-        let mut address = 0;
+        let (mut address, mut address_bytes, mut dummy_bytes) = (0, 0, 0);
         if bit(user, 30) {
             let length = (spi.reg(USER1) >> 26) + 1;
             clocks += length / address_lanes;
+            address_bytes = length / 8;
             address = if length < 32 { spi.reg(ADDR) & ((1 << length) - 1) } else { spi.reg(ADDR) };
         }
         if bit(user, 29) {
-            clocks += (spi.reg(USER1) & 0x3F) + 1;
+            let pause = (spi.reg(USER1) & 0x3F) + 1;
+            clocks += pause;
+            dummy_bytes = pause * address_lanes / 8;
         }
         let sent_bits = if bit(user, 27) { (spi.reg(MOSI_DLEN) & 0x3FF) + 1 } else { 0 };
         let read_bits = if bit(user, 28) { (spi.reg(MISO_DLEN) & 0x3FF) + 1 } else { 0 };
@@ -272,17 +298,17 @@ impl Soc {
         let misc = spi.reg(MISC);
         if misc & 1 == 0 {
             let quad = bit(user, 28) && data_lanes == 4 || bit(user, 27) && write_lanes == 4;
-            let command = Command { code, address, sent: &sent[..count], lanes: command_lanes, quad };
-            self.memories.flash.command(mem, now, command, &mut bytes[..wanted]);
+            let command = Command { code, address, sent: &sent[..count], lanes: command_lanes, quad, address_bytes, dummy_bytes };
+            self.flash_chip(mem, n, command, &mut bytes[..wanted]);
         }
         if misc & 2 == 0
             && let Some(psram) = &mut self.memories.psram
         {
-            let command = Command { code, address, sent: &sent[..count], lanes: command_lanes, quad: false };
+            let command = Command { code, address, sent: &sent[..count], lanes: command_lanes, ..Command::default() };
             psram.command(mem, command, &mut bytes[..wanted]);
         }
         if wanted > 0 {
-            spi.received(if bit(user, 24) { 32 } else { 0 }, &bytes[..wanted]);
+            self.flash_spi[n].received(if bit(user, 24) { 32 } else { 0 }, &bytes[..wanted]);
         }
         clocks.max(1)
     }

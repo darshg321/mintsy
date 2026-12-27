@@ -242,7 +242,7 @@ impl Soc {
             Unit::Pcnt => self.pcnt_reset(mem),
             Unit::Systimer => self.systimer_reset(),
             Unit::TimerGroup(n) => self.timer_group_reset(usize::from(n)),
-            Unit::FlashSpi(_) => self.flash_reset(),
+            Unit::FlashSpi(_) => self.flash_reset(mem),
             Unit::Sha => self.sha_reset(),
             Unit::Aes => self.aes_reset(),
             Unit::Rsa => self.rsa_reset(),
@@ -464,6 +464,7 @@ impl Soc {
             Unit::Rsa => self.rsa_read(offset),
             Unit::Sensitive | Unit::AssistDebug | Unit::World | Unit::Syscon => self.scratch_read(address),
             Unit::Radio => self.radio_read(address),
+            Unit::Hmac | Unit::DigitalSignature => 0,
             Unit::None => return Err(BusError),
             _ => {
                 self.report_unmodelled(address);
@@ -508,6 +509,8 @@ impl Soc {
             Unit::Rsa => self.rsa_write(offset, value),
             Unit::Sensitive | Unit::AssistDebug | Unit::World | Unit::Syscon => self.scratch_write(address, value),
             Unit::Radio => self.radio_write(address, value),
+            // They work with keys burnt into eFuse, of which there are none: never busy, and the result is all zeros.
+            Unit::Hmac | Unit::DigitalSignature => self.report_feature(unit, "keys in eFuse and what is computed with them"),
             Unit::None => return Err(BusError),
             _ => {
                 self.report_unmodelled(address);
