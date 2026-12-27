@@ -114,7 +114,9 @@ impl Fabric {
                 let (ns, part) = (self.core.now, PartId(part as u32));
                 self.core.trace.push(TraceEvent::Spi { ns, part, mosi: sent, miso: received });
             }
-            if !listening || (!talking && miso.is_some()) {
+            // displays only listen: they have no output, see `SpiTarget::pins`
+            let silent = link.pins[3] == link.pins[2];
+            if !listening || (!talking && !silent && miso.is_some()) {
                 self.core.spi_miswired(link, [mosi, miso], [output, input]);
             }
             if !talking {
