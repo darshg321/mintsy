@@ -30,3 +30,7 @@ mod usb_serial_jtag;
 
 #[cfg(test)]
 mod bench;
+#[cfg(test)]
+mod rig;
+#[cfg(test)]
+mod tests;

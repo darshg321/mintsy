@@ -283,7 +283,7 @@ pub(crate) struct Soc {
 
 impl Soc {
     pub fn new(fabric: Box<Fabric>, name: &str) -> Self {
-        let gpio = Gpio::new(|pad| fabric.mcu_pin(pad));
+        let gpio = Gpio::new(&fabric);
         Self {
             fabric,
             name: name.to_owned(),
@@ -335,6 +335,9 @@ impl Soc {
             self.rtc_io_reset(mem);
         }
         self.pump(mem);
+        if depth == ResetDepth::Chip {
+            self.gpio_sample_straps();
+        }
     }
 
     /// The reset bit of one peripheral. Blocks that no bit resets are not listed.
