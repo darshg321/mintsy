@@ -143,7 +143,12 @@ impl Fabric {
         core.nets = spec
             .nets
             .iter()
-            .map(|name| Net { name: name.clone(), traced: Level::Floating, window: (f64::NEG_INFINITY, f64::INFINITY) })
+            .map(|name| Net {
+                name: name.clone(),
+                traced: Level::Floating,
+                window: (f64::NEG_INFINITY, f64::INFINITY),
+                watched: false,
+            })
             .collect();
         let mut parts = Vec::new();
         for (index, part) in spec.parts.iter().enumerate() {
@@ -170,6 +175,7 @@ impl Fabric {
                     amps_max: f64::NAN,
                     selects: NONE,
                     processor,
+                    watched: false,
                 });
                 core.pin_info.push(PinInfo {
                     number: pin.number.clone(),
@@ -639,8 +645,23 @@ impl Fabric {
                 self.call(part.0 as usize, |part, ctx| part.on_level(ctx, pin, level));
             }
         }
+        if self.core.nets[net as usize].watched {
+            self.raise_volts(net);
+        }
         if suspect {
             self.core.suspect(net);
+        }
+    }
+
+    /// The voltage of a net with watched pins moved. Those of the other nets are final too, whether told already or not.
+    fn raise_volts(&mut self, net: u32) {
+        let volts = self.core.net_volts(net);
+        for index in self.core.solver.net_pins.range(net) {
+            let id = self.core.solver.net_pins.at(index);
+            let Pin { watched, part, .. } = self.core.pins[id as usize];
+            if watched && self.core.part_info[part.0 as usize].powered {
+                self.call(part.0 as usize, |part, ctx| part.on_volts(ctx, PinId(id), volts));
+            }
         }
     }
 

@@ -32,8 +32,8 @@ pub trait Part {
     /// The video signal at this pin appeared, changed or vanished. Read it with `ctx.video(pin)`.
     fn on_video(&mut self, _ctx: &mut Ctx, _pin: PinId) {}
     fn on_sound(&mut self, _ctx: &mut Ctx, _pin: PinId, _sound: &Sound) {}
-    /// The voltage at a pin watched with `ctx.watch_volts` changed. Once per settled change of the board, so pins that
-    /// move together are reported after all of them have moved.
+    /// The voltage at a pin watched with `ctx.watch_volts` changed. Once per settled change of the board, so when pins move
+    /// together `ctx.volts` gives the new voltage of all of them. Not while the part has no power.
     fn on_volts(&mut self, _ctx: &mut Ctx, _pin: PinId, _volts: Option<f64>) {}
     /// Somebody used `usb` or `serial`: get to work on what they queued.
     fn on_usb(&mut self, _ctx: &mut Ctx) {}
@@ -175,6 +175,11 @@ impl Ctx<'_> {
     pub fn now(&self) -> Ns {
         self.core.now
     }
+    /// When what is being told now really happened. Earlier than `now` when a processor did it that is catching up with
+    /// another one: use it to measure the distance between edges.
+    pub fn at(&self) -> Ns {
+        self.core.at
+    }
     pub fn powered(&self) -> bool {
         self.core.part_info[self.part.0 as usize].powered
     }
@@ -237,6 +242,16 @@ impl Ctx<'_> {
     /// `None` when the net floats or the pad is unconnected.
     pub fn volts(&self, pin: PinId) -> Option<f64> {
         self.core.volts(pin)
+    }
+
+    /// Hear about every change of the voltage at this pin, through `on_volts`. Only for parts that need more than the level,
+    /// such as the input of a monitor or of an ADC: a wire that is not watched costs nothing. Call it in `start`.
+    pub fn watch_volts(&mut self, pin: PinId) {
+        self.core.pins[pin.0 as usize].watched = true;
+        let net = self.core.net(pin);
+        if let Some(net) = self.core.nets.get_mut(net as usize) {
+            net.watched = true;
+        }
     }
 
     /// Drive a voltage behind a resistance.
