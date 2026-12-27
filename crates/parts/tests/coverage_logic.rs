@@ -1,7 +1,7 @@
 //! Logic chips on a real board: function tables, thresholds, supplies and wiring mistakes.
 mod common;
-use board::{Fabric, Level, McuEvent, SerialByte, Wave};
-use common::{board, close, codes, message, pin, powered, state, volts};
+use board::{Fabric, Level, PinEvent, SerialByte, Wave};
+use common::{board, close, codes, events, message, pin, powered, state, volts};
 use serde_json::json;
 
 const RAILS: [&str; 2] = ["B1 Battery POS=+3V3 NEG=GND volts:3.3 ohms:0.01", "B2 Battery POS=+5V NEG=GND volts:5 ohms:0.01"];
@@ -16,7 +16,7 @@ fn bench(chip: &str, more: &[&str]) -> Fabric {
 }
 fn set(fabric: &mut Fabric, net: &str, high: bool) {
     let pin = pin(fabric, net);
-    fabric.mcu_drive(pin, if high { 3.3 } else { 0.0 }, 30.0);
+    fabric.drive(pin, if high { 3.3 } else { 0.0 }, 30.0);
 }
 fn set_all(fabric: &mut Fabric, nets: &[&str], bits: u32) {
     for (at, net) in nets.iter().enumerate() {
@@ -58,9 +58,9 @@ fn unpowered_and_half_wired_gates_do_nothing() {
     assert_eq!(level(&fabric, "1Y"), Level::Floating);
     // the supply arrives: a NAND of two lows is high
     let vcc = pin(&fabric, "VCC");
-    fabric.mcu_drive(vcc, 3.3, 0.1);
+    fabric.drive(vcc, 3.3, 0.1);
     assert_eq!(level(&fabric, "1Y"), Level::High);
-    fabric.mcu_drive(vcc, 0.0, 0.1);
+    fabric.drive(vcc, 0.0, 0.1);
     assert_eq!(level(&fabric, "1Y"), Level::Floating);
 
     // the second input was never connected
@@ -285,21 +285,21 @@ fn a_translator_has_levels_of_its_own_on_each_side() {
     let mcu = "U4 MCU VSS=GND DIR=DIR A=/A B=/B V=+1V8";
     let mut fabric = board(&[RAILS[0], RAILS[1], mcu, chip]);
     let (supply, dir, a, b) = (pin(&fabric, "V"), pin(&fabric, "DIR"), pin(&fabric, "A"), pin(&fabric, "B"));
-    fabric.mcu_drive(dir, 1.8, 30.0);
-    fabric.mcu_drive(a, 1.8, 30.0);
+    fabric.drive(dir, 1.8, 30.0);
+    fabric.drive(a, 1.8, 30.0);
     assert_eq!(fabric.volts(b), None, "off without the A supply");
-    fabric.mcu_drive(supply, 1.8, 0.01);
+    fabric.drive(supply, 1.8, 0.01);
     assert!(close(fabric.volts(b), 5.0, 0.01), "{:?}", fabric.volts(b));
-    fabric.mcu_drive(a, 0.0, 30.0);
+    fabric.drive(a, 0.0, 30.0);
     assert!(close(fabric.volts(b), 0.0, 0.01));
     // the other way round
-    fabric.mcu_release(a);
-    fabric.mcu_drive(dir, 0.0, 30.0);
-    fabric.mcu_drive(b, 5.0, 30.0);
+    fabric.release(a);
+    fabric.drive(dir, 0.0, 30.0);
+    fabric.drive(b, 5.0, 30.0);
     assert!(close(fabric.volts(a), 1.8, 0.01), "{:?}", fabric.volts(a));
     // 3.3 V is not a high for a 5 V input
-    fabric.mcu_drive(b, 0.0, 30.0);
-    fabric.mcu_drive(b, 3.3, 30.0);
+    fabric.drive(b, 0.0, 30.0);
+    fabric.drive(b, 3.3, 30.0);
     assert!(close(fabric.volts(a), 0.0, 0.01), "{:?}", fabric.volts(a));
     fabric.advance_to(2_000_000_000);
     assert!(message(&fabric, "logic-level").contains("3.50 V"));
@@ -324,17 +324,17 @@ fn characters_and_pulses_pass_through_a_buffer() {
     set_all(&mut fabric, &["OE", "1A"], 0b10);
     let (input, output) = (pin(&fabric, "1A"), pin(&fabric, "1Y"));
     let send = |fabric: &mut Fabric| {
-        fabric.take_mcu_events();
-        fabric.mcu_send_serial(input, SerialByte::new(0x5A, 115_200));
+        events(&mut fabric);
+        fabric.send_serial(input, SerialByte::new(0x5A, 115_200));
         fabric.advance_to(fabric.now() + 1_000_000);
-        let events = fabric.take_mcu_events();
+        let events = events(&mut fabric);
         events
             .iter()
-            .any(|e| matches!(e, McuEvent::Serial { pin, byte } if *pin == output && byte.value == 0x5A && !byte.inverted))
+            .any(|e| matches!(e, PinEvent::Serial { pin, byte, .. } if *pin == output && byte.value == 0x5A && !byte.inverted))
     };
     assert!(send(&mut fabric));
     let wave = Wave { start: fabric.now(), length: 2000, idle_high: false, edges: vec![(0, true), (600, false)] };
-    fabric.mcu_send_wave(input, wave);
+    fabric.send_wave(input, wave);
     assert_eq!(fabric.sample(output, fabric.now() + 300), Level::High);
     assert_eq!(fabric.sample(output, fabric.now() + 900), Level::Low);
     set(&mut fabric, "OE", true);

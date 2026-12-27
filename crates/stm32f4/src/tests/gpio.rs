@@ -8,7 +8,7 @@ const EXTI: u32 = 0x4001_3C00;
 const SYSCFG: u32 = 0x4001_3800;
 
 fn level(rig: &Rig, pad: &str) -> Level {
-    rig.soc.fabric.level(rig.soc.fabric.mcu_pin(pad).expect("pad exists"))
+    rig.soc.fabric.level(rig.pad(pad))
 }
 
 #[test]

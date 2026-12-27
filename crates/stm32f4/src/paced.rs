@@ -245,7 +245,7 @@ impl Soc {
                     edges.push(((self.clock.ns(*at) - start) as u32, level));
                 }
             }
-            self.fabric.mcu_send_wave(pad, Wave { start, length, idle_high, edges });
+            self.fabric.send_wave(pad, Wave { start, length, idle_high, edges });
         }
         self.gpio_write(mem, port, ODR, after);
     }
@@ -287,7 +287,7 @@ impl Soc {
                 }
                 if !edges.is_empty() {
                     self.fabric.advance_to(self.clock.ns(self.now));
-                    self.fabric.mcu_send_wave(pad, Wave { start, length, idle_high: active_low, edges });
+                    self.fabric.send_wave(pad, Wave { start, length, idle_high: active_low, edges });
                 }
             }
             let last = values.last().copied().unwrap_or(0);

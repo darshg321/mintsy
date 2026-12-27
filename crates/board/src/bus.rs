@@ -1,9 +1,9 @@
 //! Bytes, characters and bursts between chips, and what to tell the user when they do not arrive.
 use crate::part::Ctx;
 use crate::solver::NONE;
-use crate::state::Core;
+use crate::state::{Core, Pin};
 use crate::trace::{I2cKind, TraceEvent};
-use crate::{Fabric, Level, McuEvent, Ns, PartId, PinId, SerialByte, Severity, Wave};
+use crate::{Fabric, Level, Ns, PartId, PinEvent, PinId, SerialByte, Severity, Wave};
 use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +58,7 @@ fn joined(a: u32, b: u32) -> bool {
 
 impl Fabric {
     // ---- SPI ---------------------------------------------------------------------------------------------
-    /// One SPI byte from the MCU. A pin is `None` when the firmware has not routed that signal to a pad.
+    /// One SPI byte from a processor. A pin is `None` when the firmware has not routed that signal to a pad.
     pub fn spi_transfer(
         &mut self,
         sck: Option<PinId>,
@@ -254,9 +254,9 @@ impl Fabric {
             if listener == sender || (far != net && self.core.line_held(sender, far).is_some()) {
                 continue;
             }
-            let part = self.core.pins[listener.0 as usize].part;
-            if Some(part) == self.core.mcu {
-                self.core.mcu_events.push(McuEvent::Serial { pin: listener, byte });
+            let Pin { part, processor, .. } = self.core.pins[listener.0 as usize];
+            if processor != NONE {
+                self.core.events[processor as usize].push(PinEvent::Serial { at: self.core.at, pin: listener, byte });
                 continue;
             }
             if !self.core.part_info[part.0 as usize].powered {
@@ -292,8 +292,8 @@ impl Fabric {
         }
         for index in self.core.paths.signal_pins.range(signal) {
             let listener = PinId(self.core.paths.signal_pins.at(index));
-            let part = self.core.pins[listener.0 as usize].part;
-            if listener == sender || Some(part) == self.core.mcu {
+            let Pin { part, processor, .. } = self.core.pins[listener.0 as usize];
+            if listener == sender || processor != NONE {
                 continue;
             }
             if self.core.part_info[part.0 as usize].powered {

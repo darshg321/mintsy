@@ -13,6 +13,7 @@ kicad = { path = "crates/kicad" }
 library = { path = "crates/library" }
 cortexm = { path = "crates/cortexm" }
 stm32f4 = { path = "crates/stm32f4" }
+machine = { path = "crates/machine" }
 parts = { path = "crates/parts" }
 msp = { path = "crates/msp" }
 serde = { version = "1", features = ["derive"] }

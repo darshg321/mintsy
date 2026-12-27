@@ -3,7 +3,7 @@
 use crate::paths::{Join, Paths};
 use crate::solver::{Drive, Lists, NONE, Solver};
 use crate::trace::{Trace, TraceEvent};
-use crate::{Finding, Level, McuEvent, NetId, Ns, PartId, PinId, SerialByte, Severity, VideoSignal, Wave};
+use crate::{Finding, Level, NetId, Ns, PartId, PinEvent, PinId, SerialByte, Severity, VideoSignal, Wave};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, VecDeque};
 use std::hash::{BuildHasherDefault, DefaultHasher, Hasher};
@@ -39,6 +39,8 @@ pub(crate) struct Pin {
     pub amps_max: f64,
     /// Index into the fabric's SPI links when this is a chip select, else `NONE`.
     pub selects: u32,
+    /// Index of the processor this pin belongs to, `NONE` for all other parts.
+    pub processor: u32,
 }
 
 /// The parts of a pin that are only read on slow paths.
@@ -72,7 +74,11 @@ pub(crate) struct Rail {
 }
 
 pub(crate) struct Core {
+    /// The board clock. Never goes back.
     pub now: Ns,
+    /// Time of what is being done to the board. Earlier than `now` while a processor catches up with another one that
+    /// had its turn first.
+    pub at: Ns,
     pub part_info: Vec<PartInfo>,
     pub queue: VecDeque<Command>,
     pub nets: Vec<Net>,
@@ -98,8 +104,9 @@ pub(crate) struct Core {
     pub suspects: Vec<u32>,
     /// Nets whose fight between outputs is looked at again before it is reported.
     pub fights: Vec<u32>,
-    pub mcu: Option<PartId>,
-    pub mcu_events: Vec<McuEvent>,
+    /// The chips that run programs, and what their pins have heard.
+    pub processors: Vec<PartId>,
+    pub events: Vec<Vec<PinEvent>>,
     pub trace: Trace,
 }
 
@@ -127,6 +134,7 @@ impl Core {
     pub fn new() -> Self {
         Self {
             now: 0,
+            at: 0,
             part_info: Vec::new(),
             queue: VecDeque::new(),
             nets: Vec::new(),
@@ -145,8 +153,8 @@ impl Core {
             finding_index: HashMap::default(),
             suspects: Vec::new(),
             fights: Vec::new(),
-            mcu: None,
-            mcu_events: Vec::new(),
+            processors: Vec::new(),
+            events: Vec::new(),
             trace: Trace::default(),
         }
     }
@@ -157,6 +165,13 @@ impl Core {
     }
     pub fn pins_named<'a>(&'a self, part: PartId, name: &'a str) -> impl Iterator<Item = PinId> + 'a {
         self.part_info[part.0 as usize].pins.iter().copied().filter(move |p| self.pin_info[p.0 as usize].name == name)
+    }
+    /// Index of the event queue of a processor.
+    pub fn queue_of(&self, processor: PartId) -> Option<usize> {
+        self.processors.iter().position(|p| *p == processor)
+    }
+    pub fn events_of(&mut self, processor: PartId) -> Option<&mut Vec<PinEvent>> {
+        self.queue_of(processor).map(|queue| &mut self.events[queue])
     }
     pub fn net(&self, pin: PinId) -> u32 {
         self.pins[pin.0 as usize].net

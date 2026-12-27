@@ -44,7 +44,7 @@ pub(crate) fn board_with(parts: Vec<PartSpec>, crystal: Option<f64>) -> BoardSpe
     let mut nets: Vec<String> = all.iter().flat_map(|p| p.pins.iter().filter_map(|p| p.net.clone())).collect();
     nets.sort();
     nets.dedup();
-    BoardSpec { name: "test".into(), mcu: Some("U1".into()), nets, parts: all, faults: Vec::new() }
+    BoardSpec { name: "test".into(), processors: vec!["U1".into()], nets, parts: all, faults: Vec::new() }
 }
 
 impl Rig {
@@ -61,13 +61,18 @@ impl Rig {
     }
 
     fn build(spec: &BoardSpec) -> Self {
-        let fabric = Fabric::new(spec, models as ModelFactory).expect("board builds");
-        let mut rig = Self { soc: Soc::new(fabric, "U1"), mem: Memory::new(regions(vec![0xFF; FLASH_SIZE as usize])), now: 0 };
+        let fabric = Box::new(Fabric::new(spec, models as ModelFactory).expect("board builds"));
+        let part = fabric.processors()[0];
+        let mut rig = Self { soc: Soc::new(fabric, part), mem: Memory::new(regions(vec![0xFF; FLASH_SIZE as usize])), now: 0 };
         rig.soc.reset(&mut rig.mem, 0, ResetCause::PowerOn);
         for enable in [0x30, 0x34, 0x40, 0x44] {
             rig.write(RCC + enable, u32::MAX);
         }
         rig
+    }
+
+    pub fn pad(&self, name: &str) -> PinId {
+        self.soc.fabric.pin_of(self.soc.part, name).expect("pad exists")
     }
 
     pub fn read(&mut self, address: u32) -> u32 {

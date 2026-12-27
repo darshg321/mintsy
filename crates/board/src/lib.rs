@@ -16,11 +16,11 @@ mod state;
 mod trace;
 
 pub use bus::I2cResult;
-pub use fabric::{Fabric, McuEvent, ModelFactory};
+pub use fabric::{Fabric, ModelFactory, PinEvent};
 pub use media::{I2sFrame, I2sPins, Screen, Sound};
 pub use part::{Branch, Ctx, I2cTarget, I2sTarget, Lanes, Part, PdmTarget, SpiTarget};
 pub use processor::{Control, Line, Processor, SerialPort, UsbFunction};
-pub use spec::{BoardSpec, PartSpec, PinSpec};
+pub use spec::{BoardSpec, PartSpec, PinSpec, Program};
 pub use trace::{I2cKind, TraceEvent};
 
 /// Virtual time in nanoseconds since power-on.

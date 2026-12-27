@@ -11,4 +11,4 @@ workspace = true
 [dev-dependencies]
 kicad.workspace = true
 parts.workspace = true
-stm32f4.workspace = true
+machine.workspace = true

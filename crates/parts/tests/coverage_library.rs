@@ -32,7 +32,7 @@ fn bench(rule: &Rule, extra: &[(&str, f64)], pins: &[(&str, &str)], others: &[&s
     let mut nets: Vec<String> = parts.iter().flat_map(|p| &p.pins).filter_map(|p| p.net.clone()).collect();
     nets.sort();
     nets.dedup();
-    let spec = BoardSpec { name: "test".into(), mcu: Some("U4".into()), nets, parts, faults: Vec::new() };
+    let spec = BoardSpec { name: "test".into(), processors: vec!["U4".into()], nets, parts, faults: Vec::new() };
     Fabric::new(&spec, parts::model).unwrap()
 }
 

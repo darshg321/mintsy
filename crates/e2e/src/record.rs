@@ -1,5 +1,5 @@
 //! The script every board goes through and the record of it.
-use crate::{Bench, FirmwareView, Port, Setup};
+use crate::{Bench, FirmwareView, Port, Setup, status};
 use board::{Fabric, Finding, Ns, Severity, TraceEvent};
 use msp::Client;
 use msp::messages::ApiVersion;
@@ -91,7 +91,7 @@ pub struct Outcome {
     /// `Fabric::describe` when `firmware` was asked, and at the end.
     pub board: Value,
     pub board_after: Value,
-    /// `Machine::status` when `firmware` was asked.
+    /// Status of the processor when `firmware` was asked.
     pub mcu: Value,
     pub traffic: Traffic,
     /// The ESC's view of the motors while the app's motor sliders are up, one different value per motor.
@@ -100,7 +100,7 @@ pub struct Outcome {
     pub driven: Option<FirmwareView>,
     /// CLI answers: `status` and `flash_info`.
     pub cli: BTreeMap<&'static str, String>,
-    pub registers: Vec<u32>,
+    pub registers: Vec<u64>,
     pub instructions: u64,
     pub simulated: Ns,
     pub wall_seconds: f64,
@@ -121,19 +121,20 @@ pub fn run(setup: &Setup) -> Result<Outcome, String> {
     let machine = &mut bench.machine;
     if outcome.board.is_null() {
         outcome.board = machine.board().describe();
-        outcome.mcu = machine.status();
+        outcome.mcu = status(machine);
     }
     outcome.board_after = machine.board().describe();
     outcome.findings = machine.board().findings().to_vec();
-    outcome.registers = (0..16).map(|n| machine.cpu().reg(n)).collect();
-    outcome.instructions = machine.cpu().instructions();
+    let last = status(machine);
+    outcome.registers = last["registers"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect();
+    outcome.instructions = last["instructions"].as_u64().unwrap_or(0);
     outcome.simulated = machine.now();
     outcome.wall_seconds = began.elapsed().as_secs_f64();
     Ok(outcome)
 }
 
 fn play(bench: &mut Bench, outcome: &mut Outcome) -> Result<(), String> {
-    outcome.usb_at = bench.run_until(USB_LIMIT, 1_000_000, |m| m.usb().configured())?;
+    outcome.usb_at = bench.run_until(USB_LIMIT, 1_000_000, |m| Port(m).is_open())?;
     if outcome.usb_at.is_some() && !outcome.setup.settings.is_empty() {
         match bench.type_settings(&outcome.setup.settings, USB_LIMIT)? {
             Ok(answers) => outcome.typed = answers,
@@ -145,7 +146,7 @@ fn play(bench: &mut Bench, outcome: &mut Outcome) -> Result<(), String> {
     }
     bench.run_ms(WARM_MS)?;
     outcome.board = bench.machine.board().describe();
-    outcome.mcu = bench.machine.status();
+    outcome.mcu = status(&bench.machine);
     outcome.traffic = Traffic::listen(bench, 100)?;
     if outcome.usb_at.is_none() {
         outcome.silence = Some("the USB port never opened".into());

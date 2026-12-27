@@ -8,7 +8,7 @@ pub trait Sim {
     fn now(&self) -> Ns;
     /// Same shape as `Fabric::describe`.
     fn describe(&mut self) -> Value;
-    /// Clock, resets, boot mode and CPU load, as `Machine::status`.
+    /// `{reference: {clock, resets, boot mode, ...}}` for every processor, as `Machine::status`.
     fn status(&self) -> Value;
     fn set(&mut self, part: &str, key: &str, value: &Value) -> Result<(), String>;
     fn usb_send(&mut self, data: &[u8]);
@@ -27,6 +27,13 @@ pub struct Built {
     pub merged_nets: BTreeMap<String, String>,
     /// Something the user should know although the board runs.
     pub notice: Option<String>,
+}
+
+impl Built {
+    /// `Sim::status` of the first processor, null on a board without one.
+    pub fn first_status(&self) -> Value {
+        self.spec.processors.first().map_or(Value::Null, |name| self.sim.status()[name].take())
+    }
 }
 
 /// Builds the board with these faults. Called on the simulation thread, because a `Sim` cannot move between
