@@ -38,6 +38,10 @@ pub(crate) trait Device {
     const CS_SELECTS_SPI: bool = true;
     /// A low CS turns I2C off until the next power-up (Bosch).
     const CS_LOCKS_SPI: bool = false;
+    /// Name of an active-low reset input. The chip is in its reset state and deaf while it is low.
+    const RESET_PIN: Option<&'static str> = None;
+    /// SPI transfers begin with an opcode that holds an address and the direction, see `opcode`.
+    const SPI_OPCODE: bool = false;
     /// Pins that are not logic and have limits of their own.
     const ANALOG_PINS: &'static [&'static str] = &[];
     const FRAMING: Option<Framing> = None;
@@ -48,12 +52,16 @@ pub(crate) trait Device {
     fn reset(&mut self, io: &mut Io);
     /// The start-up time, or one begun with `io.restart`, is over.
     fn ready(&mut self, _io: &mut Io) {}
-    fn power_off(&mut self) {}
+    fn power_off(&mut self, _io: &mut Io) {}
 
     // ---- registers ----------------------------------------------------------------------------------------
     /// Register that an address byte means. SPI has the read flag in the highest bit.
     fn locate(&mut self, _io: &mut Io, first: u8, spi: bool) -> u16 {
         u16::from(if spi { first & 0x7F } else { first })
+    }
+    /// Whether an SPI opcode is meant for this chip, and if so whether it reads.
+    fn opcode(&mut self, _io: &mut Io, _first: u8) -> Option<bool> {
+        None
     }
     /// A burst starts here: bring everything up to date and take a coherent copy.
     fn latch(&mut self, _io: &mut Io, _address: u16) {}
@@ -153,6 +161,9 @@ pub(crate) struct Common {
     /// Lowest bit first. A chip in a package without such a pin has it at ground.
     address_pins: Vec<Option<PinId>>,
     bus_pulls: Vec<Branch>,
+    /// Transistors between the supply and output pins. Open while the chip is off.
+    outputs: Vec<Branch>,
+    reset_pin: Option<PinId>,
     ready: bool,
 }
 
@@ -184,6 +195,14 @@ impl Io<'_, '_> {
     /// Time from power-up to the first answer.
     pub fn start_up(&self) -> Ns {
         self.common.sheet.start_up
+    }
+    /// The way from the supply to a pin, closed for a high output or a pull-up inside the chip. Only in `attach`. The
+    /// current then comes from the supply, and a chip cannot feed the rail that it runs from.
+    pub fn output(&mut self, pin: PinId) -> Option<Branch> {
+        let (supply, _) = *self.common.supplies.get(self.common.io_supply)?;
+        let branch = self.ctx.branch(supply, pin);
+        self.common.outputs.push(branch);
+        Some(branch)
     }
     /// Voltage of the logic side.
     pub fn io_volts(&self) -> f64 {
@@ -234,18 +253,21 @@ impl Common {
             select: None,
             address_pins: Vec::new(),
             bus_pulls: Vec::new(),
+            outputs: Vec::new(),
+            reset_pin: None,
             ready: false,
         })
     }
 
     /// Find the pins and declare the supplies. False when something essential is missing.
-    fn wire(&mut self, ctx: &mut Ctx, address_pins: &[&str]) -> bool {
+    fn wire(&mut self, ctx: &mut Ctx, address_pins: &[&str], reset_pin: Option<&str>) -> bool {
         let complete = self.model.required.iter().all(|role| ctx.pin(role).is_some());
         let either = |ctx: &Ctx, names: [&str; 2]| names.iter().find_map(|name| ctx.pin(name));
         self.clock = either(ctx, ["SCL", "SCK"]);
         self.data = either(ctx, ["SDA", "SDI"]);
         self.data_out = ctx.pin("SDO");
         self.select = ctx.pin("CS");
+        self.reset_pin = reset_pin.and_then(|name| ctx.pin(name));
         self.address_pins = address_pins.iter().map(|name| ctx.pin(name)).collect();
         if !complete {
             let name = &self.reference;
@@ -339,6 +361,13 @@ impl Common {
     /// Somebody talks to a chip that is still starting.
     #[cold]
     fn too_early(&self, ctx: &mut Ctx) {
+        if let Some(pin) = self.reset_pin.filter(|pin| ctx.level(*pin) == Level::Low) {
+            let (name, label) = (&self.reference, ctx.pin_label(pin));
+            ctx.report(Severity::Warning, "chip-held-in-reset", &[name], || {
+                format!("{name} was addressed while {label} is low, which holds it in reset")
+            });
+            return;
+        }
         let (name, time) = (&self.reference, self.sheet.start_up as f64 / 1e6);
         ctx.report(Severity::Warning, "chip-not-started", &[name], || {
             format!("{name} was addressed too soon after power-up or a reset, when it does not answer yet (it needs {time} ms)")
@@ -356,6 +385,9 @@ enum Phase {
     Write,
     /// The general call address was heard.
     GeneralCall,
+    /// SPI, before the opcode, and after one for another chip.
+    Opcode,
+    Ignored,
 }
 
 pub(crate) struct Shell<D> {
@@ -364,6 +396,8 @@ pub(crate) struct Shell<D> {
     wired: bool,
     phase: Phase,
     address: u16,
+    /// Direction that the SPI opcode asked for.
+    reads: bool,
     /// See `Device::CS_LOCKS_SPI`.
     locked: bool,
 }
@@ -371,13 +405,29 @@ pub(crate) struct Shell<D> {
 /// The part for a device, or `None` if the library has no such model.
 pub(crate) fn part<D: Device + 'static>(spec: &PartSpec, device: D) -> Option<Box<dyn Part>> {
     let common = Common::new(spec)?;
-    Some(Box::new(Shell { common, device, wired: false, phase: Phase::Write, address: 0, locked: false }))
+    Some(Box::new(Shell { common, device, wired: false, phase: Phase::Write, address: 0, reads: false, locked: false }))
 }
 
 impl<D: Device> Shell<D> {
     /// The device, and what it needs to act.
     fn split<'a, 'c>(&'a mut self, ctx: &'a mut Ctx<'c>) -> (&'a mut D, Io<'a, 'c>) {
         (&mut self.device, Io { ctx, common: &mut self.common })
+    }
+
+    /// Reset state, and deaf for the start-up time or for as long as the reset pin is low.
+    fn restart(&mut self, ctx: &mut Ctx) {
+        let held = self.common.reset_pin.is_some_and(|pin| ctx.level(pin) == Level::Low);
+        let time = self.common.sheet.start_up;
+        let (device, mut io) = self.split(ctx);
+        device.reset(&mut io);
+        io.restart(time);
+        if held || time == 0 {
+            io.cancel(READY);
+            io.common.ready = !held;
+        }
+        if io.common.ready {
+            device.ready(&mut io);
+        }
     }
 
     fn locate(&mut self, ctx: &mut Ctx, first: u8, spi: bool) -> u16 {
@@ -415,7 +465,7 @@ impl<D: Device> Shell<D> {
 
 impl<D: Device> Part for Shell<D> {
     fn start(&mut self, ctx: &mut Ctx) {
-        self.wired = self.common.wire(ctx, D::ADDRESS_PINS);
+        self.wired = self.common.wire(ctx, D::ADDRESS_PINS, D::RESET_PIN);
         if self.wired {
             let (device, mut io) = self.split(ctx);
             device.attach(&mut io);
@@ -429,16 +479,15 @@ impl<D: Device> Part for Shell<D> {
         if !on {
             self.common.ready = false;
             ctx.cancel(READY);
-            self.device.power_off();
+            self.common.outputs.iter().for_each(|branch| ctx.open_branch(*branch));
+            let (device, mut io) = self.split(ctx);
+            device.power_off(&mut io);
             return;
         }
         self.common.power_up(ctx, D::ANALOG_PINS);
         self.address = 0;
         self.locked = D::CS_LOCKS_SPI && self.common.select.is_some_and(|select| ctx.level(select) == Level::Low);
-        let time = self.common.sheet.start_up;
-        let (device, mut io) = self.split(ctx);
-        io.restart(time);
-        device.reset(&mut io);
+        self.restart(ctx);
     }
 
     fn on_timer(&mut self, ctx: &mut Ctx, token: u32) {
@@ -451,6 +500,9 @@ impl<D: Device> Part for Shell<D> {
         }
     }
     fn on_level(&mut self, ctx: &mut Ctx, pin: PinId, level: Level) {
+        if self.common.reset_pin == Some(pin) {
+            return self.restart(ctx);
+        }
         let (device, mut io) = self.split(ctx);
         device.level(&mut io, pin, level);
     }
@@ -535,10 +587,7 @@ impl<D: Device> I2cTarget for Shell<D> {
     fn write(&mut self, ctx: &mut Ctx, value: u8) -> bool {
         if self.phase == Phase::GeneralCall {
             if value == 0x06 {
-                let time = self.common.sheet.start_up;
-                let (device, mut io) = self.split(ctx);
-                io.restart(time);
-                device.reset(&mut io);
+                self.restart(ctx);
             }
             return value == 0x06;
         }
@@ -579,7 +628,7 @@ impl<D: Device> SpiTarget for Shell<D> {
 
     fn select(&mut self, ctx: &mut Ctx, selected: bool) {
         self.locked |= D::CS_LOCKS_SPI && selected;
-        self.phase = Phase::Address(1);
+        self.phase = if D::SPI_OPCODE { Phase::Opcode } else { Phase::Address(1) };
         let (device, mut io) = self.split(ctx);
         if selected {
             device.begin(&mut io, false);
@@ -599,6 +648,24 @@ impl<D: Device> SpiTarget for Shell<D> {
         };
         match self.phase {
             Phase::Read => return self.read_register(ctx),
+            Phase::Opcode => {
+                let (device, mut io) = self.split(ctx);
+                let meant = device.opcode(&mut io, mosi);
+                self.reads = meant == Some(true);
+                self.phase = if meant.is_some() { Phase::Address(1) } else { Phase::Ignored };
+            }
+            Phase::Ignored => {}
+            Phase::Address(_) if D::SPI_OPCODE && self.reads => {
+                self.address = u16::from(mosi);
+                self.phase = Phase::Read;
+                let register = self.address;
+                let (device, mut io) = self.split(ctx);
+                device.latch(&mut io, register);
+            }
+            Phase::Address(_) if D::SPI_OPCODE => {
+                self.address = u16::from(mosi);
+                self.phase = Phase::Write;
+            }
             Phase::Dummy(left) => self.phase = if left > 1 { Phase::Dummy(left - 1) } else { Phase::Read },
             Phase::Address(_) if mosi & 0x80 != 0 => {
                 self.address = self.locate(ctx, mosi, true);

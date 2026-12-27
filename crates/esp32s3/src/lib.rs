@@ -32,6 +32,7 @@ mod ledc;
 mod mcpwm;
 mod memory;
 mod nor;
+mod outside;
 mod pcnt;
 mod plain;
 mod psram;

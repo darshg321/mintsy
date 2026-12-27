@@ -37,11 +37,24 @@ pub(crate) struct Command<'a> {
     pub lanes: u32,
     /// Data travels on four lines.
     pub quad: bool,
+    /// Length of the address and of the pause behind it, for a chip that hears bytes one by one.
+    pub address_bytes: u32,
+    pub dummy_bytes: u32,
 }
 
 impl Command<'_> {
     pub fn plain(code: u8) -> Self {
         Self { code: u16::from(code), lanes: 1, ..Self::default() }
+    }
+    /// The chip only sees bytes. ESP-IDF erases with 16 address bits from the address register and the last 8 from the data
+    /// buffer, which is the same to the chip.
+    pub fn with_whole_address(mut self) -> Self {
+        while let (1..=2, [first, rest @ ..]) = (self.address_bytes, self.sent) {
+            self.address = self.address << 8 | u32::from(*first);
+            self.address_bytes += 1;
+            self.sent = rest;
+        }
+        self
     }
 }
 
@@ -90,7 +103,7 @@ impl Nor {
     /// One command. `out` is what the controller clocks in.
     pub fn command(&mut self, mem: &mut Memory, now: Ticks, command: Command, out: &mut [u8]) {
         out.fill(0xFF);
-        let Command { code, address, sent, lanes, quad } = command;
+        let Command { code, address, sent, lanes, quad, .. } = command;
         if lanes != 1 {
             return; // the firmware speaks to the PSRAM, or in a mode this chip does not have
         }
@@ -215,6 +228,15 @@ mod tests {
         nor.command(&mut mem, us(1000), Command::plain(0x06), &mut []);
         nor.command(&mut mem, us(1000), Command { address: 0x1234, ..Command::plain(0x20) }, &mut []);
         assert_eq!(mem.block(nor.block)[0x1000], 0xFF);
+    }
+
+    #[test]
+    fn an_address_may_be_split_between_two_registers() {
+        let command = Command { address: 0x2910, address_bytes: 2, sent: &[0x07, 0xAA], ..Command::plain(0x20) };
+        let whole = command.with_whole_address();
+        assert_eq!((whole.address, whole.address_bytes, whole.sent), (0x29_1007, 3, &[0xAA][..]));
+        let plain = Command { sent: &[2], ..Command::plain(0x31) }; // no address at all
+        assert_eq!(plain.with_whole_address().sent, [2]);
     }
 
     #[test]
