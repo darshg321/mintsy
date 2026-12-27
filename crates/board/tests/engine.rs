@@ -128,8 +128,8 @@ impl I2cTarget for Chip {
     fn pins(&self) -> [PinId; 2] {
         self.i2c.expect("I2C pins")
     }
-    fn start(&mut self, _ctx: &mut Ctx, address: u8, _read: bool) -> bool {
-        address == 0x42
+    fn start(&mut self, _ctx: &mut Ctx, address: u8, read: bool) -> bool {
+        address == 0x42 || (address == 0 && !read)
     }
     fn write(&mut self, _ctx: &mut Ctx, value: u8) -> bool {
         self.last = value;
@@ -585,6 +585,17 @@ fn i2c_works_and_its_mistakes_are_explained() {
     let mut fabric = board(&[base[0], base[1], pulls[0], pulls[1], chip, "U3 Chip VCC=+3V3 GND=GND SCL=/SCL SDA=/SDA"]);
     assert_eq!(start(&mut fabric, 0x42).1, I2cResult::Ack);
     assert_eq!(codes(&fabric), ["i2c-address-clash"]);
+
+    // the general call is for all of them
+    let mut fabric = board(&[base[0], base[1], pulls[0], pulls[1], chip, "U3 Chip VCC=+3V3 GND=GND SCL=/SCL SDA=/SDA"]);
+    let (scl, result) = start(&mut fabric, 0);
+    assert_eq!(result, I2cResult::Ack);
+    assert!(fabric.i2c_write(scl, 0x06));
+    fabric.i2c_stop(scl);
+    for part in ["U2", "U3"] {
+        assert_eq!(fabric.describe()["parts"][part]["state"]["last"], json!(6), "{part}");
+    }
+    assert!(codes(&fabric).is_empty(), "{:?}", fabric.findings());
 }
 
 #[test]

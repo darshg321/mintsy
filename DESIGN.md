@@ -178,6 +178,26 @@ Supplies, sound, cards and USB devices. *Plug* marks a plug-in module, `[key]` a
 | `PowerPathCharger` | `IN` `OUT` `BAT` `GND` `TS` `CE` `EN1` `EN2` `ILIM` `ISET` `ITERM` `TMR` `TD` `SYSOFF` `PGOOD` `CHG` | figures of the BQ2407x entry |
 | `LiPo` (plug) | `POS` `NEG` `NTC` | `[level]` in percent, `[capacity_mah]`, `[speed]` (hours of battery life per hour), `[temperature_c]`, `[connected]`, `ohms`, `amps_max`, `protected` |
 
+Sensors, displays, expanders and memories on I2C and SPI (`crates/parts/src/bus_chips`, `crates/library/src/bus_chips.rs`).
+`SCL` and `SDA` are also the clock and data input of SPI on chips that have both. Their figures are those of the entries:
+
+| Model | Pins |
+|---|---|
+| `SHT4x` | `VDD` `GND` `SCL` `SDA` `EP` |
+| `SGP4x` | `VDD` `VDDH` `GND` `SCL` `SDA` `NC` |
+| `QMC6309` | `VDD` `GND` `SCL` `SDA` |
+| `TCS34xx` | `VDD` `GND` `SCL` `SDA` `INT` `NC` |
+| `ST25DVxxKC` | `VDD` `GND` `SCL` `SDA` `GPO` `V_EH` `AC0` `AC1` `EP` |
+
+A chip there is a `Device` in `shell.rs`: it says what its registers or commands do, and the shell handles supplies, levels,
+start-up time, address pins and both buses.
+
+**Settings of sensors** have the same names on every chip: `temperature_c`, `humidity_rh`, `pressure_pa`, `altitude_m`,
+`light_lux` with `light_color` (`[red, green, blue]` shares) and `ir_uw_cm2`, `field_ut` (`[x, y, z]`) or `heading` (degrees),
+`accel_g`, `gyro_dps`, `voc_ppb`, `nox_ppb`, and `noise` (`true` or a factor on the datasheet's figure; off by default). An NFC tag
+has `phone` (`true` while one lies on the antenna), `phone_writes` (a web address), `phone_sends` (bytes for the mailbox) and
+`phone_receives`; its `describe` shows the records under `ndef`, and under `phone` what that phone sees.
+
 ## Parts library
 
 Everything known about a part is one file, `library/<category>/<id>.toml`: how to recognise it, its pads, its

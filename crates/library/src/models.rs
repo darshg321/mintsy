@@ -23,7 +23,7 @@ pub struct Model {
     pub needs: &'static [&'static str],
 }
 
-const CHIP: Model = Model {
+pub(crate) const CHIP: Model = Model {
     name: "",
     roles: &[],
     required: &[],
@@ -347,7 +347,7 @@ pub const MODELS: &[Model] = &[
 ];
 
 pub fn all() -> impl Iterator<Item = &'static Model> {
-    MODELS.iter().chain(power::MODELS)
+    MODELS.iter().chain(crate::bus_chips::MODELS).chain(power::MODELS)
 }
 
 pub fn find(name: &str) -> Option<&'static Model> {

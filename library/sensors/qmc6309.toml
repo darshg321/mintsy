@@ -1,0 +1,37 @@
+name = "QMC6309"
+description = "3-axis magnetometer, I2C"
+manufacturer = "QST"
+parts = ["QMC6309"]
+lcsc = ["C5439871"]
+status = "tested"
+leaves_out = "offset and drift, settling of the low-pass filter, lower speed of the continuous mode with oversampling, supply current"
+model = "QMC6309"
+
+[[datasheet]]
+title = "13-52-22 QMC6309 Preliminary Datasheet"
+revision = "A"
+url = "https://datasheet.lcsc.com/datasheet/pdf/205911d993bf6331650635faa1d02faa.pdf?productCode=C5439871"
+sha256 = "f1e40b257a34ad4ee46a35575c8fbca7a59abeaef9e1d8375a1c48998d703e6b"
+
+[functions]
+GND = ["VSS"]
+
+[rules]
+supply = { value = [2.5, 3.6], source = "table 2" }
+supply_max = { value = 5.0, source = "table 3" }
+signal_headroom = { value = 0.5, source = "no figure in the datasheet; the I2C specification, table 10, says VDD + 0.5 V" }
+input_levels = { value = [0.3, 0.7], source = "table 4: VIL and VIH as shares of VDDIO" }
+i2c_addresses = { value = [124], source = "section 5.4" }
+start_up_us = { value = 3000, source = "table 7, POR completion time, maximum; no typical value" }
+chip_id = { value = 144, source = "table 12" }
+sensitivity = { value = [1000, 2000, 4000], source = "table 2, LSB per gauss at 32, 16 and 8 G" }
+continuous_hz = { value = 1500, source = "table 2, continuous mode with OSR1 = 1" }
+self_test_us = { value = 150000, source = "section 7.3" }
+noise_gauss = { value = 0.007, source = "table 2, field resolution with OSR1 = 8 and OSR2 = 1" }
+
+[[package]]
+footprint = ["*WLB*-4*", "*WLCSP-4*"]
+pads = { A1 = "GND", A2 = "SCL", B1 = "VDD", B2 = "SDA" }
+
+[[match]]
+when = [{ id = ["QMC6309*"] }]

@@ -4,6 +4,7 @@ mod analog;
 pub mod at7456e;
 mod battery;
 pub mod bmp280;
+mod bus_chips;
 mod camera;
 mod compass;
 mod crsf;
@@ -73,6 +74,6 @@ pub fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
         "Qmc5883l" => Box::new(compass::Qmc5883l::new(spec)),
         "AnalogCamera" => Box::new(camera::AnalogCamera::new(spec)),
         "VtxTramp" => Box::new(camera::VtxTramp::new(spec)),
-        _ => return power::model(spec),
+        _ => return bus_chips::model(spec).or_else(|| power::model(spec)),
     })
 }
