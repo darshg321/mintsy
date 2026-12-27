@@ -14,6 +14,6 @@ doctest = false
 board.workspace = true
 kicad.workspace = true
 msp.workspace = true
-stm32f4.workspace = true
+machine.workspace = true
 parts.workspace = true
 serde_json.workspace = true

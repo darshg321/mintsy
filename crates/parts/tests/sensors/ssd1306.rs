@@ -20,7 +20,8 @@ struct Oled {
 
 impl Oled {
     fn module(height: u32) -> Self {
-        let mut oled = Self { bench: i2c(if height == 32 { "OLED-128x32" } else { "OLED-128x64" }, &MODULE), link: Link::I2c(0x3C) };
+        let mut oled =
+            Self { bench: i2c(if height == 32 { "OLED-128x32" } else { "OLED-128x64" }, &MODULE), link: Link::I2c(0x3C) };
         oled.begin(height);
         oled
     }

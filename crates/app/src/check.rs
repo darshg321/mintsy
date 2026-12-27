@@ -15,12 +15,13 @@ pub fn run(path: &Path, faults: &[String]) -> Result<ExitCode, String> {
 
 fn report(loaded: &Loaded) -> String {
     let sum = loaded.summary();
+    let programs: Vec<String> = loaded.programs.iter().map(|p| format!("{} on {}", p.file.display(), p.processor)).collect();
     let mut out = format!(
         "{}\n  schematic  {}\n  board      {}\n  firmware   {}\n\n",
         loaded.spec.name,
         loaded.schematic.display(),
         loaded.pcb.display(),
-        loaded.firmware.as_ref().map_or_else(|| "none".to_owned(), |f| f.display().to_string()),
+        if programs.is_empty() { "none".to_owned() } else { programs.join(", ") },
     );
     out += &format!("Simulated: {} of {} chips, {} of {} parts\n", sum.chips_modelled, sum.chips, sum.parts_modelled, sum.parts);
     let with = |status: Status| loaded.coverage.iter().filter(move |c| c.status == status);

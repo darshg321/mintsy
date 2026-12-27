@@ -2,10 +2,10 @@
 use crate::Port;
 use board::{BoardSpec, Finding, Ns};
 use kicad::{Loaded, Source, load_board};
+use machine::Machine;
 use msp::Client;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use stm32f4::{Firmware, Machine};
 
 /// What is done to the board before it gets power.
 #[derive(Debug, Clone, Default)]
@@ -61,6 +61,17 @@ pub fn mini_air_is_here() -> bool {
     here
 }
 
+/// How the only processor is doing.
+pub fn status(machine: &Machine) -> Value {
+    machine.processors().next().map_or(Value::Null, |(_, chip)| chip.status())
+}
+/// Restarts since power-on that the firmware or a watchdog caused.
+fn restarts(machine: &Machine) -> u64 {
+    let status = status(machine);
+    let causes = status["resets"].as_object().into_iter().flatten().filter(|(cause, _)| *cause != "PowerOn");
+    causes.filter_map(|(_, count)| count.as_u64()).sum()
+}
+
 pub struct Bench {
     pub machine: Machine,
     pub spec: BoardSpec,
@@ -72,9 +83,8 @@ impl Bench {
     pub fn new(setup: &Setup) -> Result<Self, String> {
         let loaded: Loaded =
             load_board(&workspace().join(setup.file), Source::Schematic, &setup.faults).map_err(|e| format!("{e:#}"))?;
-        let Loaded { spec, firmware, checks, .. } = loaded;
-        let firmware = Firmware::load(&firmware.ok_or("board.toml names no firmware")?)?;
-        let machine = Machine::new(&spec, parts::model, &firmware)?;
+        let Loaded { spec, programs, checks, .. } = loaded;
+        let machine = Machine::new(&spec, parts::model, &programs)?;
         Ok(Self { machine, spec, checks })
     }
 
@@ -85,7 +95,7 @@ impl Bench {
     /// Types settings into Betaflight's CLI and saves them, which restarts the firmware. Returns the answers. The inner
     /// error is the firmware's, the outer one the simulator's.
     pub fn type_settings(&mut self, lines: &[String], limit: Ns) -> Result<Result<Vec<String>, String>, String> {
-        let resets = self.machine.resets();
+        let resets = restarts(&self.machine);
         let mut client = Client::new(Port(&mut self.machine));
         let answers = client.cli().and_then(|mut cli| {
             let answers = lines.iter().map(|line| cli.run(line)).collect::<Result<_, _>>()?;
@@ -93,7 +103,7 @@ impl Bench {
             Ok(answers)
         });
         let limit = self.machine.now() + limit;
-        let back = self.run_until(limit, 1_000_000, |m| m.resets() > resets && m.usb().configured())?;
+        let back = self.run_until(limit, 1_000_000, |m| restarts(m) > resets && Port(m).is_open())?;
         Ok(match (answers, back) {
             (Err(error), _) => Err(format!("typing settings: {error}")),
             (_, None) => Err("the USB port did not come back after saving the settings".into()),

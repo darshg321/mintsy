@@ -1,7 +1,30 @@
 use super::rig::{models, part};
-use crate::{Firmware, Machine};
-use board::{BoardSpec, ModelFactory, PartSpec};
+use crate::{Firmware, Stm32f4};
+use board::{BoardSpec, Fabric, ModelFactory, Ns, PartSpec, Processor};
 use serde_json::json;
+
+/// The chip and the board it is on.
+struct Machine {
+    chip: Stm32f4,
+    board: Box<Fabric>,
+}
+
+impl Machine {
+    fn run_for(&mut self, ns: Ns) -> Result<(), String> {
+        let until = self.chip.now() + ns;
+        self.chip.run_until(&mut self.board, until)
+    }
+    fn board(&mut self) -> &mut Fabric {
+        &mut self.board
+    }
+}
+
+impl std::ops::Deref for Machine {
+    type Target = Stm32f4;
+    fn deref(&self) -> &Stm32f4 {
+        &self.chip
+    }
+}
 
 /// Registers r0 = `address`, r1 = `value`; store; wait forever.
 fn store_once(address: u32, value: u32) -> Vec<u8> {
@@ -68,8 +91,11 @@ fn build(code: &[u8], mcu: &[(&str, &str)], more: Vec<PartSpec>) -> Machine {
     let mut nets: Vec<String> = parts.iter().flat_map(|p| p.pins.iter().filter_map(|p| p.net.clone())).collect();
     nets.sort();
     nets.dedup();
-    let spec = BoardSpec { name: "t".into(), mcu: Some("U1".into()), nets, parts, faults: Vec::new() };
-    let mut machine = Machine::new(&spec, models as ModelFactory, &firmware(code)).expect("board builds");
+    let spec = BoardSpec { name: "t".into(), processors: vec!["U1".into()], nets, parts, faults: Vec::new() };
+    let mut board = Box::new(Fabric::new(&spec, models as ModelFactory).expect("board builds"));
+    let part = board.processors()[0];
+    let chip = Stm32f4::new(&mut board, part, (!code.is_empty()).then_some(&firmware(code))).expect("fits");
+    let mut machine = Machine { chip, board };
     machine.run_for(1_000_000).expect("nothing runs yet");
     assert_eq!(machine.status()["state"], "no power");
     machine.board().set("PWR", "volts", &json!(3.3)).expect("supply");
@@ -138,12 +164,25 @@ fn software_reset_and_watchdog_restart_the_firmware() {
 
 #[test]
 fn a_lockup_is_reported_in_words() {
-    let mut machine = machine(&[], "GND"); // the reset vector leads into blank flash
+    let mut machine = machine(&[0xFF; 4], "GND"); // the reset vector leads into blank flash
     let result = machine.run_for(10_000_000);
     let reason = result.expect_err("locks up");
     assert!(reason.contains("locked up at 0x"), "{reason}");
     assert!(found(&mut machine, "mcu-lockup"));
     assert_eq!(machine.run_for(1_000), Err(reason));
+    machine.board().set("PWR", "volts", &json!(0.0)).expect("supply");
+    assert_eq!(machine.run_for(1_000_000), Ok(()), "switched off");
+    machine.board().set("PWR", "volts", &json!(3.3)).expect("supply");
+    assert_eq!(machine.run_for(1_000_000), Ok(()), "still starting");
+    machine.run_for(10_000_000).expect_err("locks up again");
+}
+
+#[test]
+fn an_empty_chip_does_nothing_and_says_so() {
+    let mut machine = machine(&[], "GND");
+    machine.run_for(10_000_000).expect("the board runs");
+    assert_eq!((&machine.status()["state"], machine.cpu().instructions()), (&json!("empty"), 0));
+    assert!(found(&mut machine, "mcu-empty") && !found(&mut machine, "mcu-lockup"));
 }
 
 const POWER: [(&str, &str); 6] =
@@ -193,6 +232,24 @@ fn the_core_regulator_needs_its_capacitors() {
     bad.run_for(10_000_000).expect("stands still");
     assert_eq!(bad.status()["state"], "no core voltage");
     assert!(found(&mut bad, "mcu-vcap"));
+}
+
+/// DS8626 table 11, before the chip has run at all.
+#[test]
+fn pads_have_their_ratings_from_the_start() {
+    let mut mcu = POWER.to_vec();
+    mcu.extend([("PC5", "SENSE"), ("PB0", "WIRE")]);
+    let more = vec![
+        part("BAT", "Wire", &json!({}), &[("W", "BATT")]),
+        part("DIR", "Wire", &json!({}), &[("W", "WIRE")]),
+        part("R1", "Resistor", &json!({ "ohms": 10e3 }), &[("1", "BATT"), ("2", "SENSE")]),
+    ];
+    let mut machine = build(&[], &mcu, more);
+    machine.board().set("DIR", "volts", &json!(5.4)).expect("5 V tolerant");
+    assert!(!found(&mut machine, "over-voltage"));
+    machine.board().set("DIR", "volts", &json!(5.6)).expect("too much");
+    machine.board().set("BAT", "volts", &json!(-8.0)).expect("reversed");
+    assert!(found(&mut machine, "over-voltage") && found(&mut machine, "over-voltage-weak"));
 }
 
 #[test]

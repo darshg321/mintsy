@@ -383,7 +383,7 @@ impl Ssd1306 {
         let brightness = 255.0 * ((f64::from(self.settings.contrast) + 1.0) / 256.0).powf(1.0 / 2.2);
         let color = self.color.map(|share| (share * brightness).round() as u8);
         let mut rgb = std::mem::take(&mut self.screen.rgb);
-        for (y, line) in rgb.chunks_exact_mut(3 * COLUMNS).enumerate() {
+        for (y, line) in rgb.as_chunks_mut::<{ 3 * COLUMNS }>().0.iter_mut().enumerate() {
             let row = self.memory_row(self.height - 1 - y).filter(|_| lit);
             for (x, pixel) in line.as_chunks_mut::<3>().0.iter_mut().enumerate() {
                 let on = row.is_some_and(|row| {

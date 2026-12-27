@@ -21,7 +21,7 @@ pub use layout::{Copper, CopperKind, Footprint, Layout, Pad};
 pub use library::{Entry, Kind, Library};
 
 use anyhow::{Context, Result, bail};
-use board::{BoardSpec, Finding, PartSpec, Severity};
+use board::{BoardSpec, Finding, Program, Severity};
 use harness::{Harness, Override};
 use identify::Identified;
 use library::models;
@@ -45,7 +45,8 @@ pub enum Source {
 #[derive(Debug)]
 pub struct Loaded {
     pub spec: BoardSpec,
-    pub firmware: Option<PathBuf>,
+    /// What the processors of `spec` run, and how it gets there.
+    pub programs: Vec<Program>,
     /// One entry per component of the schematic: what simulates it, or why nothing does.
     pub coverage: Vec<Coverage>,
     /// Copper against schematic. Independent of `Source` and of injected faults.
@@ -133,7 +134,7 @@ pub fn load_board(path: &Path, source: Source, faults: &[String]) -> Result<Load
     built.spec.name = harness.name;
     Ok(Loaded {
         spec: built.spec,
-        firmware: harness.firmware,
+        programs: built.programs,
         coverage: built.coverage,
         copper,
         layout,
@@ -162,6 +163,7 @@ pub fn load_layout(pcb: &Path) -> Result<Layout> {
 #[derive(Debug, Default)]
 struct Built {
     spec: BoardSpec,
+    programs: Vec<Program>,
     coverage: Vec<Coverage>,
     checks: Vec<Finding>,
     merged_nets: BTreeMap<String, String>,
@@ -181,6 +183,13 @@ fn build(
         }
         if !on_board && harness.overrides.contains_key(reference) {
             bail!("[parts.{reference}]: there is no such part on the board");
+        }
+    }
+    for program in harness.programs.values() {
+        for part in [Some(&program.processor), program.into.as_ref(), program.over.as_ref()].into_iter().flatten() {
+            if !netlist.components.iter().any(|component| component.reference == *part) && !harness.plugs.contains_key(part) {
+                bail!("[program.{}]: there is no part {part} on the board", program.processor);
+            }
         }
     }
     let mut wiring = Wiring::new(netlist, harness.plugs.clone());
@@ -221,24 +230,48 @@ fn build(
     built.spec.parts.extend(plugs);
     built.spec.nets = wiring.nets;
     built.spec.faults = faults.to_vec();
-    built.spec.mcu = find_mcu(&built.spec.parts, &mut built.checks);
+    let runs = |model: &str| models::find(model).is_some_and(|model| model.processor);
+    built.spec.processors = built.spec.parts.iter().filter(|part| runs(&part.model)).map(|part| part.reference.clone()).collect();
+    built.programs = programs(harness, &built.spec, &mut built.checks)?;
     built.checks.extend(checks::run(&built.spec, &kinds));
     built.checks.sort_by_key(|finding| std::cmp::Reverse(finding.severity));
     Ok(built)
 }
 
-fn find_mcu(parts: &[PartSpec], checks: &mut Vec<Finding>) -> Option<String> {
-    let mut mcus = parts.iter().filter(|part| part.model == "STM32F405").map(|part| part.reference.clone());
-    let mcu = mcus.next();
-    if mcu.is_none() {
-        let message = "no microcontroller BoardSim can run was found, so no firmware will run".to_owned();
-        checks.push(finding(Severity::Warning, "no-mcu", &[], message));
+/// Who runs what. A program without its processor is no reason to give up: a fault may have removed the chip.
+fn programs(harness: &Harness, spec: &BoardSpec, checks: &mut Vec<Finding>) -> Result<Vec<Program>> {
+    let processors = &spec.processors;
+    if processors.is_empty() {
+        let message = "no chip that runs a program was found that BoardSim has a CPU for; only the other parts are simulated";
+        checks.push(finding(Severity::Warning, "no-processor", &[], message.to_owned()));
     }
-    if let Some(other) = mcus.next() {
-        let message = format!("only the first microcontroller runs firmware; {other} does not");
-        checks.push(finding(Severity::Warning, "second-mcu", &[&other], message));
+    let mut programs: Vec<Program> = harness.programs.values().cloned().collect();
+    if let Some(file) = &harness.firmware {
+        match &processors[..] {
+            [] => {}
+            [only] if harness.programs.contains_key(only) => {}
+            [only] => programs.push(Program { processor: only.clone(), file: file.clone(), ..Program::default() }),
+            several => bail!(
+                "'firmware' is for a board with one processor, and this one has {}: write [program.{}] and so on",
+                several.join(", "),
+                several[0]
+            ),
+        }
     }
-    mcu
+    programs.retain(|program| {
+        let known = processors.contains(&program.processor);
+        if !known {
+            let name = &program.processor;
+            let why = match spec.parts.iter().find(|part| part.reference == *name) {
+                Some(part) => format!("BoardSim cannot run programs on {name} ({})", part.value),
+                None => format!("{name} is not on the board"),
+            };
+            let message = format!("{} does not run: {why}", program.file.display());
+            checks.push(finding(Severity::Error, "program-unused", &[name], message));
+        }
+        known
+    });
+    Ok(programs)
 }
 
 /// What the harness says beats the library, except for a value that a fault has just replaced.

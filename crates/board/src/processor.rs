@@ -8,13 +8,19 @@ use serde_json::Value;
 /// A processor looks after its own supply, reset and boot pins, as the real chip does. It never reads the board file:
 /// what it is wired to comes from the fabric.
 pub trait Processor {
-    /// Runs the chip, and the board with it, until the board clock reads `until`. `Err` means the program cannot go on
-    /// (a CPU lockup); the board can still be inspected.
+    /// Runs the chip, and the board with it, until the chip's own time is `until`. `Err` means the program cannot go on
+    /// (a CPU lockup). It is called again nevertheless: the rest of the board lives on, and a reset or a new supply may help.
+    ///
+    /// Call `Fabric::advance_to` with the chip's time before doing anything to the board, and run no further than
+    /// `Fabric::next_event` without calling it. Pick up `Fabric::swap_events` after every call that may have moved pins.
+    /// With several processors on a board the calls are 1 us long and the clock of the board may already read `until`;
+    /// events then carry the time they really happened at.
     ///
     /// The box is there to be swapped into the processor for the length of the call, so that peripherals reach the
     /// fabric without a detour. It must be swapped back on every way out.
     fn run_until(&mut self, board: &mut Box<Fabric>, until: Ns) -> Result<(), String>;
-    /// Clock, resets, boot mode, load, pin map: `{"name","state","lockup","firmware",...}`.
+    /// Clock, resets, boot mode, load, pin map: `{"name","state","lockup","firmware",...}`. The board is not at hand here, so
+    /// keep what is needed from it.
     fn status(&self) -> Value;
     /// Its USB device port, when the chip has one.
     fn usb(&mut self) -> Option<&mut dyn UsbFunction> {

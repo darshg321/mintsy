@@ -22,7 +22,7 @@ pub(crate) struct Join {
 pub(crate) struct Paths {
     joins: Vec<Join>,
     signal: Vec<u32>,
-    /// Pins of parts with a model, and of the MCU, per signal.
+    /// Pins of processors and of parts with a model, per signal.
     pub signal_pins: Lists,
     video: Vec<u32>,
     pub video_pins: Lists,

@@ -26,9 +26,10 @@ pub(crate) fn with(parts: &[PartSpec], models: ModelFactory) -> (Soc, Memory) {
         }
     }
     let parts = std::iter::once(chip).chain(parts.iter().cloned()).collect();
-    let spec = BoardSpec { name: "bench".to_owned(), mcu: Some("U1".to_owned()), nets, parts, faults: Vec::new() };
+    let spec = BoardSpec { name: "bench".to_owned(), processors: vec!["U1".to_owned()], nets, parts, faults: Vec::new() };
     let fabric = Fabric::new(&spec, models).unwrap();
-    let mut soc = Soc::new(Box::new(fabric), "U1");
+    let part = fabric.processors()[0];
+    let mut soc = Soc::new(Box::new(fabric), part);
     let mut mem = Memory::new(vec![0xFF; 0x10_0000], 0);
     soc.reset(&mut mem, crate::soc::ResetDepth::Chip);
     (soc, mem)
