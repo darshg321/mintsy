@@ -20,6 +20,7 @@ pub(crate) enum Command {
     Wave { pin: PinId, wave: Rc<Wave> },
     Clock { pin: PinId, volts: f64, clock: Clock },
     WantEdges { pin: PinId, on: bool },
+    Spi { part: PartId, wires: [Option<PinId>; 3], value: u8, hz: u32, mode: u8 },
     Video { pin: PinId, signal: Option<VideoSignal> },
 }
 

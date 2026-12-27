@@ -659,6 +659,10 @@ impl Fabric {
             Command::Wave { pin, wave } => self.carry_wave(pin, &wave),
             Command::Clock { pin, volts, clock } => self.carry_clock(pin, volts, clock),
             Command::WantEdges { pin, on } => self.set_wants_edges(pin, on),
+            Command::Spi { part, wires: [sck, mosi, miso], value, hz, mode } => {
+                let answer = self.spi_transfer(sck, mosi, miso, value, hz, mode);
+                self.call(part.0 as usize, |part, ctx| part.on_spi(ctx, answer));
+            }
             Command::Video { pin, signal } => {
                 if self.core.pin_info[pin.0 as usize].video == signal {
                     return;

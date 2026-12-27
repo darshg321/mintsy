@@ -1,12 +1,15 @@
-# Pads from the LQFP-64 pin table, in their UART roles. Every VCORE and VCCIO pad must be connected.
+# Pads from table 3.1. A pad is named by its bus, because what it does depends on the mode of its channel; the names it
+# has as a UART and in the MPSSE are listed as functions. Every VCORE and VCCIO pad must be connected.
 name = "FT2232H"
-description = "USB 2.0 to two serial ports, LQFP-64"
+description = "USB 2.0 high speed to two serial ports, bit-bang pins or MPSSE (SPI, JTAG, I2C)"
 manufacturer = "FTDI"
-parts = ["FT2232HL-REEL", "FT2232HL"]
+parts = ["FT2232HL-REEL", "FT2232HL", "FT2232HQ-REEL", "FT2232HQ"]
 lcsc = ["C27882"]
 status = "tested"
-leaves_out = "USB traffic, MPSSE (JTAG, SPI, I2C), FIFO and bit-bang modes, the configuration EEPROM, CTS and the other inputs"
-model = "UsbSerial"
+leaves_out = """
+the modes that need a configuration EEPROM (FIFO, CPU-style FIFO, fast serial) and the EEPROM itself, MCU host bus \
+emulation, the strobes of the bit-bang modes, received breaks, suspend and wake-up"""
+model = "Ftdi"
 by_pad = true
 
 [[datasheet]]
@@ -15,15 +18,44 @@ revision = "2.6"
 url = "https://ftdichip.com/wp-content/uploads/2020/07/DS_FT2232H.pdf"
 sha256 = "8bc525e4ea8e5b040948500b1c62f2ddaa1d6b9a631b639b973c7158905a485e"
 
+[functions]
+ADBUS0 = ["TXD_A", "TXDA", "ATXD", "TCK_A"]
+ADBUS1 = ["RXD_A", "RXDA", "ARXD", "TDI_A"]
+ADBUS2 = ["RTS_A", "RTSA", "ARTS", "TDO_A"]
+ADBUS3 = ["CTS_A", "CTSA", "ACTS", "TMS_A"]
+ADBUS4 = ["DTR_A", "DTRA", "ADTR", "GPIOL0_A"]
+ADBUS5 = ["DSR_A", "DSRA", "ADSR", "GPIOL1_A"]
+ADBUS6 = ["DCD_A", "DCDA", "ADCD", "GPIOL2_A"]
+ADBUS7 = ["RI_A", "RIA", "ARI", "GPIOL3_A"]
+BDBUS0 = ["TXD_B", "TXDB", "BTXD", "TCK_B"]
+BDBUS1 = ["RXD_B", "RXDB", "BRXD", "TDI_B"]
+BDBUS2 = ["RTS_B", "RTSB", "BRTS", "TDO_B"]
+BDBUS3 = ["CTS_B", "CTSB", "BCTS", "TMS_B"]
+BDBUS4 = ["DTR_B", "DTRB", "BDTR", "GPIOL0_B"]
+BDBUS5 = ["DSR_B", "DSRB", "BDSR", "GPIOL1_B"]
+BDBUS6 = ["DCD_B", "DCDB", "BDCD", "GPIOL2_B"]
+BDBUS7 = ["RI_B", "RIB", "BRI", "GPIOL3_B"]
+
 [rules]
 rails = { value = { VCORE = [1.62, 1.98], VCCIO = [2.97, 3.63], VPHY = [3.0, 3.6], VPLL = [3.0, 3.6] }, source = "table 5.2, operating voltages" }
 regulator_input = { value = [3.0, 3.6], source = "table 5.2, VREGIN" }
 regulator_volts = { value = 1.8, source = "table 5.2, VREGOUT" }
 crystal_hz = { value = 12000000, source = "pin descriptions of OSCI and OSCO" }
+usb_id = { value = [0x0403, 0x6010], source = "table 7.1, default without EEPROM" }
+release = { value = 0x0700, source = "table 7.1, bcd Device" }
+manufacturer = { value = "FTDI", source = "table 7.1" }
+product = { value = "Dual RS232-HS", source = "table 7.1" }
+max_milliamps = { value = 500, source = "table 7.1" }
+packet = { value = 512, source = "USB 2.0, 5.8.3: bulk endpoints at high speed" }
+fifo_bytes = { value = [4096, 4096], source = "section 4.2, TX and RX buffer per interface" }
+buses = { value = [["ADBUS", "ACBUS"], ["BDBUS", "BCBUS"]], source = "table 3.1, pin names of channel A and B" }
+mpsse_channels = { value = 2, source = "section 4.2" }
+control_bus = { value = ["TXDEN", "", "", "RXLED", "TXLED", "", "", ""], source = "table 3.1, ASYNC serial" }
 reference_ohms = { value = 12000, source = "pin description of REF: 12k, 1 percent, to ground" }
+pin_volts_max = { value = 5.8, source = "table 5.1, bidirectional pins" }
 
 [[package]]
-footprint = ["*LQFP-64*", "*LQFP64*"]
+footprint = ["*LQFP-64*", "*LQFP64*", "*QFN-64*", "*QFN64*"]
 [package.pads]
 1 = "GND"
 2 = "OSCI"
@@ -40,50 +72,50 @@ footprint = ["*LQFP-64*", "*LQFP64*"]
 13 = "TEST"
 14 = "RESET"
 15 = "GND"
-16 = "TXD_A"
-17 = "RXD_A"
-18 = "RTS_A"
-19 = "CTS_A"
+16 = "ADBUS0"
+17 = "ADBUS1"
+18 = "ADBUS2"
+19 = "ADBUS3"
 20 = "VCCIO"
-21 = "DTR_A"
-22 = "NC"
-23 = "NC"
-24 = "NC"
+21 = "ADBUS4"
+22 = "ADBUS5"
+23 = "ADBUS6"
+24 = "ADBUS7"
 25 = "GND"
-26 = "NC"
-27 = "NC"
-28 = "NC"
-29 = "NC"
-30 = "NC"
+26 = "ACBUS0"
+27 = "ACBUS1"
+28 = "ACBUS2"
+29 = "ACBUS3"
+30 = "ACBUS4"
 31 = "VCCIO"
-32 = "NC"
-33 = "NC"
-34 = "NC"
+32 = "ACBUS5"
+33 = "ACBUS6"
+34 = "ACBUS7"
 35 = "GND"
 36 = "SUSPEND"
 37 = "VCORE"
-38 = "TXD_B"
-39 = "RXD_B"
-40 = "RTS_B"
-41 = "CTS_B"
+38 = "BDBUS0"
+39 = "BDBUS1"
+40 = "BDBUS2"
+41 = "BDBUS3"
 42 = "VCCIO"
-43 = "DTR_B"
-44 = "NC"
-45 = "NC"
-46 = "NC"
+43 = "BDBUS4"
+44 = "BDBUS5"
+45 = "BDBUS6"
+46 = "BDBUS7"
 47 = "GND"
-48 = "NC"
+48 = "BCBUS0"
 49 = "VREGOUT"
 50 = "VREGIN"
 51 = "GND"
-52 = "NC"
-53 = "NC"
-54 = "NC"
-55 = "NC"
+52 = "BCBUS1"
+53 = "BCBUS2"
+54 = "BCBUS3"
+55 = "BCBUS4"
 56 = "VCCIO"
-57 = "NC"
-58 = "NC"
-59 = "NC"
+57 = "BCBUS5"
+58 = "BCBUS6"
+59 = "BCBUS7"
 60 = "PWREN"
 61 = "EEDATA"
 62 = "EECLK"
@@ -91,4 +123,4 @@ footprint = ["*LQFP-64*", "*LQFP64*"]
 64 = "VCORE"
 
 [[match]]
-when = [{ id = ["FT2232HL*"] }]
+when = [{ id = ["FT2232HL*", "FT2232HQ*"] }]
