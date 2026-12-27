@@ -222,3 +222,19 @@ fn an_ft232h_from_a_users_folder() {
     });
     assert!(count > 3 && library.entry("ft232h").is_some());
 }
+
+/// Signal pins at 1.8 V, for a processor that needs that, do not keep the chip from showing itself to the computer.
+#[test]
+fn a_low_io_supply() {
+    let library = Library::built_in().expect("library");
+    let entry = library.entry("ch343").expect("entry");
+    let rule = library.rules().iter().find(|rule| library.entries()[rule.entry].id == "ch343").expect("rule");
+    let mut bench = Bench::new(entry, rule, &rule.package[0]);
+    bench.drive("VCC", 0.0, 0.05);
+    bench.drive("VCCIO", 1.8, 0.05);
+    bench.drive("VCC", 3.3, 0.05);
+    bench.wait(200 * MS);
+    assert_eq!(bench.fabric.serial("U1", 0, |port| port.ready()), Some(true));
+    let high = bench.pin("TXD_A").and_then(|pin| bench.fabric.volts(pin));
+    assert!(high.is_some_and(|volts| (1.7..1.81).contains(&volts)), "{high:?}");
+}

@@ -1,11 +1,13 @@
 //! What every USB converter chip has in front of its logic: supply rails, the regulator inside, crystal, current
 //! reference, reset pin, and the pull-up that tells the computer it is there.
-use board::{Ctx, Level, Part, PartSpec, PinId, Severity};
+use board::{Branch, Ctx, Level, Part, PartSpec, PinId, Severity};
 use library::Figures;
 use serde_json::Value;
 
 /// USB 2.0, 7.1.5: pull-up of a full-speed device; a high-speed one starts like that too.
 const PULL_UP: f64 = 1.5e3;
+/// Pull-up of a signal pin that is an input. FT2232H datasheet, table 5.3: 40k to 190k, typically 75k. Others are alike.
+const PIN_PULL_UP: f64 = 75e3;
 /// Voltage of the current reference at REF. Only the resistor on it is of interest.
 const REFERENCE_VOLTS: f64 = 1.2;
 
@@ -23,7 +25,12 @@ pub(crate) struct UsbFront {
     pin_volts_max: [f64; 2],
 
     regulator_pins: Option<(PinId, PinId)>,
-    regulating: bool,
+    /// What it puts out, `None` when off.
+    regulating: Option<f64>,
+    /// Of the signal pins.
+    supply: Option<PinId>,
+    /// To D+, from the supply that the USB side runs from; that is not always the I/O supply.
+    pull_up: Option<(PinId, Branch)>,
     /// D+, D-
     data: Option<(PinId, PinId)>,
     clock: Option<PinId>,
@@ -51,7 +58,9 @@ impl UsbFront {
             reference_ohms: figures.number("reference_ohms"),
             pin_volts_max: ["pin_volts_max", "vbus_volts_max"].map(|key| figures.number(key)),
             regulator_pins: None,
-            regulating: false,
+            regulating: None,
+            supply: None,
+            pull_up: None,
             data: None,
             clock: None,
             current_reference: None,
@@ -69,6 +78,9 @@ impl UsbFront {
         if let Some(pin) = wired(ctx, "VBUS").filter(|_| self.pin_volts_max[1] > 0.0) {
             ctx.limit_volts(pin, -0.3, self.pin_volts_max[1]);
         }
+        self.supply = ["VCCIO", "VCC", "VREGOUT"].into_iter().find_map(|name| wired(ctx, name));
+        let usb_supply = ["VPHY", "VCC", "VREGOUT", "VCCIO"].into_iter().find_map(|name| wired(ctx, name));
+        self.pull_up = usb_supply.zip(self.data).map(|(supply, (plus, _))| (supply, ctx.branch(supply, plus)));
         let Some(ground) = wired(ctx, "GND") else { return };
         for (rail, [min, max]) in &self.rails {
             // a rail has several pads, and each must be connected
@@ -83,20 +95,30 @@ impl UsbFront {
         }
     }
 
-    /// Many of these chips run from 3.3 V but have signal pins that take 5 V.
-    pub fn rate_pins(&self, ctx: &mut Ctx, pins: impl IntoIterator<Item = PinId>) {
-        for pin in pins.into_iter().filter(|_| self.pin_volts_max[0] > 0.0) {
-            ctx.limit_volts(pin, -0.3, self.pin_volts_max[0]);
+    /// Signal pins, in `start`: each has a pull-up to the I/O supply, and many take 5 V although the chip runs from 3.3 V.
+    pub fn start_pins(&self, ctx: &mut Ctx, pins: impl IntoIterator<Item = PinId>) {
+        for pin in pins {
+            if let Some(supply) = self.supply {
+                ctx.pull(pin, supply, PIN_PULL_UP);
+            }
+            if self.pin_volts_max[0] > 0.0 {
+                ctx.limit_volts(pin, -0.3, self.pin_volts_max[0]);
+            }
         }
     }
 
     pub fn settle(&mut self, ctx: &mut Ctx) {
         let (Some((input, output)), [min, volts]) = (self.regulator_pins, self.regulator) else { return };
-        let on = volts > 0.0 && ctx.volts(input).is_some_and(|supply| supply >= min);
-        if on != self.regulating {
-            self.regulating = on;
-            if on { ctx.drive(output, volts, 0.2) } else { ctx.release(output) }
+        // near the lower end of its input it can only pass on what it gets
+        let output_volts = ctx.volts(input).filter(|supply| volts > 0.0 && *supply >= min).map(|supply| volts.min(supply));
+        let moved = |old: f64, new: f64| (old - new).abs() > 0.001;
+        match (self.regulating, output_volts) {
+            (None, None) => return,
+            (Some(old), Some(new)) if !moved(old, new) => return,
+            (_, Some(new)) => ctx.drive(output, new, 0.2),
+            (_, None) => ctx.release(output),
         }
+        self.regulating = output_volts;
     }
 
     /// Call `update` once the rest of the chip is set up.
@@ -104,7 +126,10 @@ impl UsbFront {
         self.powered = on;
         if !on {
             // the fabric released every pin, also the regulator's
-            (self.regulating, self.attached) = (false, false);
+            (self.regulating, self.attached) = (None, false);
+            if let Some((_, branch)) = self.pull_up {
+                ctx.open_branch(branch);
+            }
             self.settle(ctx);
             return;
         }
@@ -132,9 +157,13 @@ impl UsbFront {
         let attached = self.powered && released && clocked;
         if attached != self.attached {
             self.attached = attached;
-            match self.data {
-                Some((plus, _)) if attached => ctx.drive(plus, 3.3, PULL_UP),
-                Some((plus, _)) => ctx.release(plus),
+            match self.pull_up {
+                Some((supply, branch)) if attached => {
+                    // whatever makes 3.3 V of the supply keeps the rest
+                    let above = ctx.volts(supply).map_or(0.0, |volts| (volts - 3.3).max(0.0));
+                    ctx.close_branch(branch, PULL_UP, above);
+                }
+                Some((_, branch)) => ctx.open_branch(branch),
                 None => {}
             }
         }
@@ -152,7 +181,7 @@ impl UsbFront {
         self.data.is_some_and(|(plus, minus)| pin == plus || pin == minus)
     }
     pub fn regulates(&self) -> bool {
-        self.regulating
+        self.regulating.is_some()
     }
 
     pub fn check(&self, ctx: &mut Ctx) {

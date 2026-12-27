@@ -2,15 +2,13 @@
 //! 8-15 of a word. What a pad is for depends on the mode of the channel; here it only has a direction and a level.
 use board::{Ctx, Level, PinId};
 
-/// FT2232H datasheet, table 5.3: an input has a pull-up of 75k.
-const PULL_UP: f64 = 75e3;
-/// Table 5.3: 3.14 V at 2 mA from 3.3 V with the 4 mA drivers a chip without EEPROM uses.
+/// FT2232H datasheet, table 5.3: 3.14 V at 2 mA from 3.3 V with the 4 mA drivers a chip without EEPROM uses.
 const OUTPUT_OHMS: f64 = 80.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Driven {
+    /// An input. Its pull-up is always there.
     Nothing,
-    PulledUp,
     Low,
     High,
 }
@@ -22,7 +20,8 @@ pub(super) struct Pads {
     pub dir: u16,
     /// Outputs that only pull low.
     pub open: u16,
-    driven: [Driven; 16],
+    /// What is on the pin, if that is known.
+    driven: [Option<Driven>; 16],
     volts: f64,
     /// Levels as last reported by the board, for requests that are answered at once.
     pub seen: u16,
@@ -30,7 +29,7 @@ pub(super) struct Pads {
 
 impl Pads {
     pub fn new(pins: [Option<PinId>; 16]) -> Self {
-        Self { pins, out: 0, dir: 0, open: 0, driven: [Driven::Nothing; 16], volts: 3.3, seen: 0xFFFF }
+        Self { pins, out: 0, dir: 0, open: 0, driven: [Some(Driven::Nothing); 16], volts: 3.3, seen: 0xFFFF }
     }
     pub fn pin(&self, bit: usize) -> Option<PinId> {
         self.pins[bit]
@@ -46,7 +45,7 @@ impl Pads {
     pub fn reset(&mut self, ctx: &Ctx, volts: f64) {
         (self.out, self.dir, self.open) = (0, 0, 0);
         self.seen = self.read(ctx); // a pin that was low all along does not move now
-        (self.driven, self.volts) = ([Driven::Nothing; 16], volts);
+        (self.driven, self.volts) = ([Some(Driven::Nothing); 16], volts);
     }
 
     /// Puts `out` and `dir` on the pins, those that changed.
@@ -57,15 +56,13 @@ impl Pads {
             let want = match (on(self.dir), on(self.out), on(self.open)) {
                 (true, false, _) => Driven::Low,
                 (true, true, false) => Driven::High,
-                (true, true, true) => Driven::Nothing,
-                (false, ..) => Driven::PulledUp,
+                (true, true, true) | (false, ..) => Driven::Nothing,
             };
-            if std::mem::replace(&mut self.driven[bit], want) == want {
+            if self.driven[bit].replace(want) == Some(want) {
                 continue;
             }
             match want {
                 Driven::Nothing => ctx.release(pin),
-                Driven::PulledUp => ctx.drive(pin, self.volts, PULL_UP),
                 Driven::Low => ctx.drive(pin, 0.0, OUTPUT_OHMS),
                 Driven::High => ctx.drive(pin, self.volts, OUTPUT_OHMS),
             }
@@ -79,9 +76,9 @@ impl Pads {
         self.set(bit, high);
         self.apply(ctx);
     }
-    /// Something else, a clock, was on this pin: the next `apply` drives it again.
+    /// Something else, a clock, is on this pin: the next `apply` drives it again.
     pub fn forget(&mut self, bit: usize) {
-        self.driven[bit] = Driven::Nothing;
+        self.driven[bit] = None;
     }
 
     /// What an input buffer sees. A pad without a wire follows its own driver or pull-up.

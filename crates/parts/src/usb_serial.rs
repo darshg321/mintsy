@@ -11,8 +11,6 @@ use serde_json::{Map, Value, json};
 /// From the pull-up on D+ to a working serial port. A computer takes a moment to enumerate a device.
 const ENUMERATION: Ns = 100_000_000;
 const ENUMERATED: u32 = 100;
-/// Pins that the computer has not set up yet are inputs with this pull-up.
-const WEAK: f64 = 75e3;
 const KEPT_CHARACTERS: usize = 1 << 16;
 
 struct Channel {
@@ -35,14 +33,13 @@ struct Channel {
 
 pub(crate) struct UsbSerial {
     front: UsbFront,
-    enabled: Option<PinId>,
     channels: Vec<Channel>,
     ready: bool,
 }
 
 impl UsbSerial {
     pub fn new(spec: &PartSpec) -> Self {
-        Self { front: UsbFront::new(spec), enabled: None, channels: Vec::new(), ready: false }
+        Self { front: UsbFront::new(spec), channels: Vec::new(), ready: false }
     }
 
     fn set_ready(&mut self, ctx: &mut Ctx, ready: bool) {
@@ -65,15 +62,13 @@ impl UsbSerial {
         if !self.front.powered {
             return;
         }
-        if let Some(pin) = self.enabled {
-            ctx.drive_logic(pin, !self.ready); // PWREN#
-        }
         for channel in &self.channels {
             let [rts, dtr] = channel.handshake;
             for (pin, high) in [(channel.transmit, true), (rts, !channel.set[0]), (dtr, !channel.set[1])] {
                 match pin {
                     Some(pin) if self.ready => ctx.drive_logic(pin, high),
-                    Some(pin) => ctx.drive(pin, self.front.io_volts, WEAK),
+                    // pins that the computer has not set up yet are inputs
+                    Some(pin) => ctx.release(pin),
                     None => {}
                 }
             }
@@ -113,13 +108,12 @@ impl SerialPort for Channel {
 impl Part for UsbSerial {
     fn start(&mut self, ctx: &mut Ctx) {
         self.front.start(ctx);
-        self.enabled = wired(ctx, "PWREN");
         for (index, letter) in ['A', 'B'].into_iter().enumerate() {
             let [transmit, receive, rts, dtr] = ["TXD", "RXD", "RTS", "DTR"].map(|role| wired(ctx, &format!("{role}_{letter}")));
             if transmit.is_none() && receive.is_none() {
                 continue;
             }
-            self.front.rate_pins(ctx, [transmit, receive, rts, dtr].into_iter().flatten());
+            self.front.start_pins(ctx, [transmit, receive, rts, dtr].into_iter().flatten());
             let mut sender = Transmitter::new(115_200, index as u32);
             sender.attach(transmit);
             self.channels.push(Channel {
@@ -163,7 +157,6 @@ impl Part for UsbSerial {
         for channel in &self.channels {
             if let Some(pin) = channel.receive {
                 ctx.listen(pin, channel.sender.baud, false);
-                ctx.drive(pin, self.front.io_volts, WEAK);
             }
         }
         self.drive_all(ctx);

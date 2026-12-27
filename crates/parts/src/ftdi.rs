@@ -362,7 +362,7 @@ impl Part for Ftdi {
                 let bus = if bit < 8 { data } else { control };
                 if bus.is_empty() { None } else { wired(ctx, &format!("{bus}{}", bit % 8)) }
             });
-            self.front.rate_pins(ctx, pins.into_iter().flatten());
+            self.front.start_pins(ctx, pins.into_iter().flatten());
             let job = |job: &str| {
                 let place = self.control_bus.iter().position(|name| name == job)?;
                 Some(8 + place).filter(|pad| *pad < 16 && pins[*pad].is_some())

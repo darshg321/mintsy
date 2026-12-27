@@ -322,8 +322,8 @@ pub const MODELS: &[Model] = &[
         name: "UsbSerial",
         roles: &[
             "VCCIO", "VCC", "VCORE", "VPHY", "VPLL", "VREGIN", "VREGOUT", "V3", "VBUS", "GND", "DP", "DM", "OSCI", "OSCO", "REF",
-            "RESET", "PWREN", "TXD_A", "RXD_A", "RTS_A", "CTS_A", "DTR_A", "DSR_A", "DCD_A", "RI_A", "TXD_B", "RXD_B", "RTS_B",
-            "CTS_B", "DTR_B", "DSR_B", "DCD_B", "RI_B", "NC",
+            "RESET", "TXD_A", "RXD_A", "RTS_A", "CTS_A", "DTR_A", "DSR_A", "DCD_A", "RI_A", "TXD_B", "RXD_B", "RTS_B", "CTS_B",
+            "DTR_B", "DSR_B", "DCD_B", "RI_B", "NC",
         ],
         required: &["GND", "DP", "DM", "TXD_A", "RXD_A"],
         supplies: &[("VCCIO", "GND"), ("VCC", "GND"), ("VREGIN", "GND")],
