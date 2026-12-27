@@ -1,0 +1,12 @@
+# Plug-in modules have no match: board.toml wires them up. Settings: connected, save (writes it to an image file). params: folder or image, size_mb.
+name = "USB memory stick"
+description = "USB memory stick, bulk-only mass storage, filled from a folder or an image file"
+status = "assumed"
+leaves_out = "access times, suspend"
+model = "UsbStick"
+
+[[datasheet]]
+title = "USB Mass Storage Class, Bulk-Only Transport"
+revision = "1.0"
+url = "https://www.usb.org/sites/default/files/usbmassbulk_10.pdf"
+sha256 = "9137e8eefaf366ba32c7f081719a75a403c48004d47f4252ec36d711dda84a23"

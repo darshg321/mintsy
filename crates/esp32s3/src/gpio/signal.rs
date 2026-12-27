@@ -14,6 +14,11 @@ pub(crate) const I2C_SCL: usize = 89; // 2
 pub(crate) const I2C_SDA: usize = 90; // 2
 pub(crate) const SIGMA_DELTA: usize = 93;
 pub(crate) const TWAI: usize = 116;
+/// I2S0 and I2S1: master clock; BCK, WS and data of the transmitter; BCK and WS, then data, of the receiver.
+pub(crate) const I2S_MCLK: [usize; 2] = [23, 21];
+pub(crate) const I2S_TX: [[usize; 3]; 2] = [[22, 24, 25], [28, 29, 30]];
+pub(crate) const I2S_RX: [[usize; 2]; 2] = [[26, 27], [31, 32]];
+pub(crate) const I2S_RX_SD: [usize; 2] = [25, 30];
 /// Five signals that only pass through the chip from one pad to another.
 pub(crate) const PASS: std::ops::Range<usize> = 208..213;
 
