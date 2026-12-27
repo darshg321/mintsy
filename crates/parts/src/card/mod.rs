@@ -13,6 +13,20 @@ pub use protocol::Card;
 pub use store::Store;
 
 use board::{Part, PartSpec};
+use std::path::{Path, PathBuf};
+
+/// The files of a folder as a FAT32 file system on an empty store. Returns how many there are.
+pub(crate) fn fill_from_folder(store: &mut Store, folder: &Path) -> Result<usize, String> {
+    fat::from_folder(store, folder)
+}
+
+/// `~` in a path from a board file.
+pub(crate) fn home(path: &Path) -> PathBuf {
+    match (path.strip_prefix("~"), std::env::home_dir()) {
+        (Ok(rest), Some(home)) => home.join(rest),
+        _ => path.to_owned(),
+    }
+}
 
 pub(crate) fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
     (spec.model == "SdCard").then(|| Box::new(spi::SdCard::new(spec)) as Box<dyn Part>)

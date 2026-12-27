@@ -24,6 +24,7 @@ mod power;
 mod power_switch;
 mod regulator;
 mod uart;
+mod usb_device;
 mod usb_serial;
 pub mod w25q128;
 
@@ -74,6 +75,6 @@ pub fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
         "Qmc5883l" => Box::new(compass::Qmc5883l::new(spec)),
         "AnalogCamera" => Box::new(camera::AnalogCamera::new(spec)),
         "VtxTramp" => Box::new(camera::VtxTramp::new(spec)),
-        _ => return power::model(spec).or_else(|| card::model(spec)),
+        _ => return power::model(spec).or_else(|| card::model(spec)).or_else(|| usb_device::model(spec)),
     })
 }

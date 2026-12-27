@@ -2,12 +2,12 @@
 use super::crc::{crc7, crc16};
 use super::protocol::{Card, Pace, Reply, STANDARD_SECTORS, status};
 use super::store::{SECTOR, Store};
-use super::{fat, protocol::Answer};
+use super::{fat, home, protocol::Answer};
 use crate::electrical::{Consumer, flag, wired};
 use board::{Ctx, Ns, Part, PartSpec, PinId, Severity, SpiTarget};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// 6.6: 2.7 to 3.6 V.
 const SUPPLY: [f64; 2] = [2.7, 3.6];
@@ -52,7 +52,7 @@ pub(super) struct SdCard {
 
 impl SdCard {
     pub fn new(spec: &PartSpec) -> Self {
-        let path = |key: &str| Some(PathBuf::from(spec.param_str(key, ""))).filter(|path| !path.as_os_str().is_empty()).map(home);
+        let path = |key: &str| Some(spec.param_str(key, "")).filter(|path| !path.is_empty()).map(|path| home(Path::new(path)));
         let standard = spec.params.get("sdsc").and_then(Value::as_bool).unwrap_or(false);
         let sectors = (spec.param_f64("size_mb", if standard { 1024.0 } else { 8192.0 }).max(1.0) * 2048.0) as u64;
         let sectors = if standard { sectors.min(STANDARD_SECTORS) } else { sectors };
@@ -285,14 +285,6 @@ impl SdCard {
     }
 }
 
-/// `~` in a path from a board file.
-fn home(path: PathBuf) -> PathBuf {
-    match (path.strip_prefix("~"), std::env::home_dir()) {
-        (Ok(rest), Some(home)) => home.join(rest),
-        _ => path,
-    }
-}
-
 impl Part for SdCard {
     fn start(&mut self, ctx: &mut Ctx) {
         let name = &self.reference;
@@ -357,7 +349,7 @@ impl Part for SdCard {
             }
             "save" => {
                 let path = value.as_str().filter(|path| !path.is_empty()).ok_or("save needs the name of a file")?;
-                self.card.store.save(&home(Path::new(path).to_owned()))
+                self.card.store.save(&home(Path::new(path)))
             }
             _ => Err(format!("no setting named {key}")),
         }

@@ -271,6 +271,7 @@ pub const MODELS: &[Model] = &[
             "oscillator_start_us",
             "vbus_threshold",
             "revision",
+            "supply_amps",
         ],
         ..CHIP
     },
