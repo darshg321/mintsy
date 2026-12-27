@@ -290,6 +290,14 @@ impl Core {
         }
     }
 
+    /// Goes through all pins, because `start` runs before the lists per net are made.
+    pub fn behind(&self, pin: PinId, model: &str, from: &str, to: &str) -> Option<PinId> {
+        let net = self.net(pin);
+        let near = self.pins.iter().zip(&self.pin_info).filter(|(p, info)| p.net == net && net != NONE && info.name == from);
+        let mut parts = near.map(|(p, _)| p.part).filter(|part| self.part_info[part.0 as usize].model == model);
+        parts.find_map(|part| self.find_pin(part, to)).filter(|pin| self.net(*pin) != NONE)
+    }
+
     pub fn capacitance_to_ground(&self, pin: PinId) -> f64 {
         let net = self.net(pin);
         if net == NONE || self.solver.is_ground(net) {
