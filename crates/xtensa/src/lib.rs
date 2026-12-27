@@ -15,10 +15,18 @@
 #![allow(clippy::verbose_bit_mask)] // instruction fields read better as masks
 #![deny(clippy::precedence_bits)] // `x >> 9 & 1 << 2` is not what it looks like
 #![cfg_attr(test, allow(clippy::unwrap_used))]
+#![allow(dead_code)] // until the core can run
 
 mod cpu;
-#[allow(dead_code)] // until the core can run
+mod decode;
+mod disasm;
+#[cfg(test)]
+mod golden;
+mod mac16;
 mod memory;
+mod op;
+mod pie;
+mod pie_table;
 pub mod sr;
 
 pub use cpu::{Cpu, Exception, Stop};
