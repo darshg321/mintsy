@@ -6,6 +6,7 @@
 //! wire: "a new net", or "the same net as wire w of the tile at this offset", which comes earlier in the row by row order.
 //! These lists repeat all over the chip, so only a few dozen are stored. `tests/chipdb.rs` compares the result with the
 //! text files wire by wire and switch by switch.
+#![allow(clippy::needless_for_each)] // shorter for lists of bytes
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Debug;
 

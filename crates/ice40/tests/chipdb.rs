@@ -1,5 +1,6 @@
 //! The packed chip database against the text files of Project `IceStorm` it was made from: every wire of every tile, every
 //! option of every switch, and the sections about pads and special cells.
+#![allow(clippy::unwrap_used)]
 use ice40::chipdb::{self, Device};
 use std::collections::HashMap;
 

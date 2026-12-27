@@ -1,5 +1,6 @@
 //! The parser and the order of the configuration bits against `iceunpack`, on the example bitstreams of a real board.
 //! `ICE40_BITSTREAMS` names a folder with `.bin` files; without it and `iceunpack` the comparison is skipped.
+#![allow(clippy::unwrap_used)]
 use ice40::bitstream::{Bitstream, Fault, Jump, Loader, Speed, Step, vector};
 use ice40::{chipdb, cram};
 use std::path::Path;
@@ -19,7 +20,7 @@ fn image(speed: u8, flags: u8) -> Vec<u8> {
     // bit by bit, unlike the table-free loop in the crate
     let mut crc: u32 = 0xFFFF;
     for bit in body[from..].iter().flat_map(|b| (0..8).rev().map(move |i| u32::from(b >> i & 1))) {
-        crc = crc << 1 ^ if (crc >> 15 & 1) != bit { 0x1021 } else { 0 };
+        crc = crc << 1 ^ if (crc >> 15 & 1) == bit { 0 } else { 0x1021 };
         crc &= 0xFFFF;
     }
     body.extend([(crc >> 8) as u8, crc as u8, 0x01, 0x06, 0x00]);
@@ -96,6 +97,7 @@ fn follows_the_header_of_a_multi_image_file() {
 
 /// Our bits written as an `.asc` file, compared with what `iceunpack` writes.
 fn compare(path: &Path) {
+    let name = path.display();
     let data = std::fs::read(path).unwrap();
     let image = Bitstream::parse(&data).unwrap();
     let device = chipdb::device(image.die().unwrap()).unwrap();
@@ -112,21 +114,21 @@ fn compare(path: &Path) {
         if f[0] == ".ram_data" {
             let words = cram::ram_words(&image, device, x, y);
             for row in 0..16 {
-                let expected: String = (0..16).rev().map(|i| format!("{:04x}", words[row * 16 + i])).collect();
-                assert_eq!(lines.next().unwrap(), expected, "{path:?} RAM {x} {y} row {row}");
+                let expected: Vec<_> = (0..16).rev().map(|i| format!("{:04x}", words[row * 16 + i])).collect();
+                assert_eq!(lines.next().unwrap(), expected.concat(), "{name} RAM {x} {y} row {row}");
             }
             rams += 1;
         } else if f[0].ends_with("_tile") {
             for (row, bits) in cram::tile(&image, device, x, y).iter().enumerate() {
                 let theirs = lines.next().unwrap();
                 let ours: String = (0..theirs.len()).map(|c| if bits >> c & 1 == 1 { '1' } else { '0' }).collect();
-                assert_eq!(theirs, ours, "{path:?} {line} row {row}");
+                assert_eq!(theirs, ours, "{name} {line} row {row}");
             }
             tiles += 1;
         }
     }
-    assert_eq!(tiles, device.coordinates().count(), "{path:?}");
-    eprintln!("{}: {tiles} tiles and {rams} RAMs equal", path.display());
+    assert_eq!(tiles, device.coordinates().count(), "{name}");
+    eprintln!("{name}: {tiles} tiles and {rams} RAMs equal");
 }
 
 #[test]
