@@ -126,6 +126,8 @@ struct Sheet {
     start_up: Ns,
     spi_max_hz: u32,
     cs_pull_up: f64,
+    /// Output of a regulator between the supply and the logic, 0 without one.
+    regulated: f64,
     /// Level an open address pin reads as, for chips with a resistor inside.
     address_open: Option<bool>,
 }
@@ -144,7 +146,8 @@ pub(crate) struct Common {
     data: Option<PinId>,
     data_out: Option<PinId>,
     select: Option<PinId>,
-    address_pins: Vec<PinId>,
+    /// Lowest bit first. A chip in a package without such a pin has it at ground.
+    address_pins: Vec<Option<PinId>>,
     ready: bool,
 }
 
@@ -181,6 +184,10 @@ impl Io<'_, '_> {
     pub fn io_volts(&self) -> f64 {
         self.common.io_volts
     }
+    /// SCL and SDA.
+    pub fn bus_pins(&self) -> [Option<PinId>; 2] {
+        [self.common.clock, self.common.data]
+    }
     pub fn warn(&mut self, code: &'static str, message: impl FnOnce(&str) -> String) {
         self.tell(Severity::Warning, code, message);
     }
@@ -209,6 +216,7 @@ impl Common {
             start_up: figures.micros("start_up_us"),
             spi_max_hz: figures.number("spi_max_hz") as u32,
             cs_pull_up: figures.number("cs_pull_up"),
+            regulated: figures.number("regulated_volts"),
             address_open: figures.value("address_open").and_then(Value::as_bool),
         };
         Some(Self {
@@ -235,8 +243,8 @@ impl Common {
         self.data = either(ctx, ["SDA", "SDI"]);
         self.data_out = ctx.pin("SDO");
         self.select = ctx.pin("CS");
-        self.address_pins = address_pins.iter().filter_map(|name| ctx.pin(name)).collect();
-        if !complete || self.address_pins.len() != address_pins.len() {
+        self.address_pins = address_pins.iter().map(|name| ctx.pin(name)).collect();
+        if !complete {
             let name = &self.reference;
             ctx.report(Severity::Error, "part-pins-missing", &[name], || {
                 format!("{name}: supply or bus pins are not identified")
@@ -266,6 +274,9 @@ impl Common {
             }
         }
         self.io_volts = volts.get(self.io_supply).copied().unwrap_or(3.3);
+        if self.sheet.regulated > 0.0 {
+            self.io_volts = self.io_volts.min(self.sheet.regulated);
+        }
         let [low, high] = match self.sheet.input_volts {
             [0.0, 0.0] => self.sheet.input_levels.map(|share| share * self.io_volts),
             levels => levels,
@@ -288,12 +299,13 @@ impl Common {
     fn address(&self, ctx: &mut Ctx) -> Option<u8> {
         let mut number = 0;
         for (bit, pin) in self.address_pins.iter().enumerate() {
-            let high = match ctx.level(*pin) {
+            let Some(pin) = *pin else { continue };
+            let high = match ctx.level(pin) {
                 Level::Low => false,
                 Level::High => true,
                 Level::Floating => {
                     if self.sheet.address_open.is_none() {
-                        let (name, label) = (&self.reference, ctx.pin_label(*pin));
+                        let (name, label) = (&self.reference, ctx.pin_label(pin));
                         ctx.report(Severity::Error, "i2c-address-floating", &[name], || {
                             format!("{label} floats, so the I2C address of {name} is undefined; tie it to GND or the supply")
                         });
@@ -430,8 +442,8 @@ impl<D: Device> Part for Shell<D> {
     }
 
     fn spi(&mut self) -> Option<&mut dyn SpiTarget> {
-        let pins = self.common.select.and(self.common.data_out);
-        (self.wired && !D::SPI_MODES.is_empty() && pins.is_some()).then_some(self as &mut dyn SpiTarget)
+        let usable = self.wired && !D::SPI_MODES.is_empty() && self.common.select.is_some();
+        usable.then_some(self as &mut dyn SpiTarget)
     }
     fn i2c(&mut self) -> Option<&mut dyn I2cTarget> {
         (self.wired && !self.common.sheet.addresses.is_empty()).then_some(self as &mut dyn I2cTarget)
@@ -537,7 +549,8 @@ impl<D: Device> I2cTarget for Shell<D> {
 
 impl<D: Device> SpiTarget for Shell<D> {
     fn pins(&self) -> [PinId; 4] {
-        [self.common.select, self.common.clock, self.common.data, self.common.data_out].map(|pin| pin.unwrap_or(NO_PIN))
+        let Common { select, clock, data, data_out, .. } = self.common;
+        [select, clock, data, data_out.or(data)].map(|pin| pin.unwrap_or(NO_PIN))
     }
     fn max_hz(&self) -> u32 {
         self.common.sheet.spi_max_hz
