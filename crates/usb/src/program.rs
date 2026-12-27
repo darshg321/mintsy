@@ -4,7 +4,8 @@
 //! the reset, wait, send the bitstream.
 use crate::transfer::{self, Trouble};
 use crate::{Board, Description};
-use board::Ns;
+use board::{Ns, Program, Severity};
+use machine::Machine;
 use std::collections::BTreeMap;
 
 const MS: Ns = 1_000_000;
@@ -43,6 +44,30 @@ const FLASH_PROGRAM: u8 = 0x02;
 const FLASH_READ: u8 = 0x03;
 const FLASH_PAGE: usize = 256;
 const FLASH_BLOCK: usize = 0x1_0000;
+
+/// The SPI clock of the tools.
+const HERTZ: u32 = 6_000_000;
+
+/// Loads the programs that the board file wants loaded through a USB chip (`over`), as a tool on the computer does right
+/// after the board got its supply. Takes the board time it really takes. What goes wrong is a finding.
+pub fn load_programs(machine: &mut Machine) {
+    for program in machine.take_over_usb() {
+        if let Err(why) = load(machine, &program) {
+            let (processor, chip) = (program.processor.as_str(), program.over.as_deref().unwrap_or_default());
+            machine.board().report(Severity::Error, "program-not-loaded", &[processor, chip], || {
+                format!("{} was not loaded into {processor}: {why}", program.file.display())
+            });
+        }
+    }
+}
+
+fn load(machine: &mut Machine, program: &Program) -> Result<(), String> {
+    let data = std::fs::read(&program.file).map_err(|error| format!("it cannot be read: {error}"))?;
+    let pins = Pins::from_names(&program.pins)?;
+    let mut tool = Programmer::open(machine, program.over.as_deref().unwrap_or_default(), pins, HERTZ)?;
+    let result = tool.load(&data);
+    tool.close().and(result)
+}
 
 /// Which pads of the data bus the lines are on besides clock and data, and on which channel, 0 for A.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

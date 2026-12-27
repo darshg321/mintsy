@@ -327,7 +327,7 @@ pub const MODELS: &[Model] = &[
         ],
         required: &["GND", "DP", "DM", "TXD_A", "RXD_A"],
         supplies: &[("VCCIO", "GND"), ("VCC", "GND"), ("VREGIN", "GND")],
-        needs: &["rails", "usb_id", "product"],
+        needs: &["rails", "usb_id", "product", "crystal_hz"],
         ..CHIP
     },
     Model {
@@ -353,6 +353,7 @@ pub const MODELS: &[Model] = &[
             "packet",
             "fifo_bytes",
             "mpsse_channels",
+            "crystal_hz",
         ],
         ..CHIP
     },

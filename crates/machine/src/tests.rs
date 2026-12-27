@@ -134,7 +134,6 @@ fn a_program_for_a_usb_chip_waits_there() {
     let image = Image::new("over", &[0]);
     let over = Program { over: Some("U6".into()), ..image.program("U1") };
     let mut machine = Machine::new(&spec(&[POWER, &format!("U1 {CHIP}")]), models, std::slice::from_ref(&over)).unwrap();
-    assert!(codes(&mut machine).contains(&"program-not-loaded"));
     assert_eq!((machine.take_over_usb(), machine.take_over_usb()), (vec![over], vec![]));
 }
 

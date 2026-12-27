@@ -178,7 +178,7 @@ impl UsbFunction for VirtualPort {
     }
 }
 
-fn models(spec: &PartSpec) -> Option<Box<dyn Part>> {
+pub fn models(spec: &PartSpec) -> Option<Box<dyn Part>> {
     match spec.model.as_str() {
         "Fpga" => Some(Box::new(Fpga { size: spec.param_f64("size", 0.0) as usize, ..Fpga::default() })),
         "VirtualPort" => Some(Box::<VirtualPort>::default()),
@@ -192,7 +192,7 @@ pub const OTHER: [&str; 3] = ["ADBUS3", "ADBUS4", "ADBUS5"];
 
 /// `U6` is an FT2232H with an FPGA `U2` and its flash `U4` on channel A, the data lines of channel B are tied together.
 /// Every net has a pin of the same name at the microcontroller `MCU`.
-pub fn board(lines: [&str; 3], size: usize, extra: Vec<PartSpec>) -> Fabric {
+pub fn spec(lines: [&str; 3], size: usize, extra: Vec<PartSpec>) -> BoardSpec {
     let [select, reset, done] = lines;
     let mut pins: Vec<(String, String)> = Vec::new();
     for bit in 0..8 {
@@ -226,11 +226,16 @@ pub fn board(lines: [&str; 3], size: usize, extra: Vec<PartSpec>) -> Fabric {
     nets.dedup();
     let probes: Vec<(&str, &str)> = nets.iter().map(|net| (net.as_str(), net.as_str())).collect();
     parts.push(part("MCU", "Mcu", &json!({}), &probes));
-    let spec = BoardSpec { name: "bench".into(), processors: vec!["MCU".into()], nets, parts, faults: vec![] };
-    let mut fabric = Fabric::new(&spec, models).expect("board builds");
-    drive(&mut fabric, "GND", 0.0);
-    drive(&mut fabric, "VCC", 3.3);
+    BoardSpec { name: "bench".into(), processors: vec!["MCU".into()], nets, parts, faults: vec![] }
+}
+pub fn board(lines: [&str; 3], size: usize, extra: Vec<PartSpec>) -> Fabric {
+    let mut fabric = Fabric::new(&spec(lines, size, extra), models).expect("board builds");
+    power(&mut fabric);
     fabric
+}
+pub fn power(fabric: &mut Fabric) {
+    drive(fabric, "GND", 0.0);
+    drive(fabric, "VCC", 3.3);
 }
 pub fn drive(fabric: &mut Fabric, net: &str, volts: f64) {
     let pin = fabric.pin_of(fabric.processors()[0], net).expect("net");

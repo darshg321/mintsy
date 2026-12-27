@@ -14,7 +14,7 @@ mod transfer;
 pub use computer::Computer;
 pub use descriptors::{Description, Endpoint, Interface};
 pub use port::{Flow, Modem, Parity, Port, Settings};
-pub use program::{Pins, Programmer};
+pub use program::{Pins, Programmer, load_programs};
 pub use transfer::{Transfer, Trouble, control, find, read, write};
 
 use board::{Fabric, Ns, SerialPort, UsbFunction};

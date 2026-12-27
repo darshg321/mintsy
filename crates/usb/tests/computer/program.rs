@@ -1,13 +1,16 @@
-use crate::bench::{ICEPROG, OTHER, bitstream, board, part, state};
-use board::Level;
+use crate::bench::{ICEPROG, OTHER, bitstream, board, models, part, power, spec, state};
+use board::{Level, Program};
+use machine::Machine;
 use serde_json::json;
 use std::collections::BTreeMap;
 use usb::{Pins, Programmer};
 
-fn pins(lines: [&str; 3]) -> Pins {
+fn names(lines: [&str; 3]) -> BTreeMap<String, String> {
     let names = ["cs", "creset", "cdone"].into_iter().zip(lines);
-    let names: BTreeMap<String, String> = names.map(|(line, pad)| (line.to_owned(), pad.to_owned())).collect();
-    Pins::from_names(&names).expect("pins")
+    names.map(|(line, pad)| (line.to_owned(), pad.to_owned())).collect()
+}
+fn pins(lines: [&str; 3]) -> Pins {
+    Pins::from_names(&names(lines)).expect("pins")
 }
 
 #[test]
@@ -85,4 +88,31 @@ fn a_chip_without_the_engine() {
     assert!(error.contains("channel A of U9 has no MPSSE"), "{error}");
     let error = Programmer::open(&mut fabric, "U4", Pins::default(), 6_000_000).err().unwrap_or_default();
     assert!(error.contains("not on the bus"), "{error}");
+}
+
+/// `[program.U2]` with `over = "U6"`: the board file alone gets a bitstream into the FPGA.
+#[test]
+fn a_board_file_loads_a_bitstream_through_a_usb_chip() {
+    let data = bitstream(104_090);
+    let file = std::env::temp_dir().join(format!("boardsim-over-{}.bin", std::process::id()));
+    std::fs::write(&file, &data).expect("writes");
+    let program =
+        |pins| Program { processor: "U2".into(), file: file.clone(), over: Some("U6".into()), pins, ..Program::default() };
+    // with the pins of the board, and with those of iceprog, which are not connected to the FPGA here
+    let mut results = Vec::new();
+    for pins in [names(OTHER), BTreeMap::new()] {
+        let mut machine = Machine::new(&spec(OTHER, data.len(), vec![]), models, &[program(pins)]).expect("machine");
+        power(machine.board());
+        usb::load_programs(&mut machine);
+        let missing = machine.board().findings().iter().find(|f| f.code == "program-not-loaded").map(|f| f.message.clone());
+        let done = machine.board().processors()[0];
+        let done = machine.board().pin_of(done, OTHER[2]).expect("pin");
+        results.push((
+            machine.board().level(done),
+            missing.is_some_and(|text| text.contains("CDONE is high while the FPGA is in reset")),
+        ));
+        assert!(machine.now() < 1_000_000_000, "{}", machine.now());
+    }
+    std::fs::remove_file(&file).expect("removes");
+    assert_eq!(results, [(Level::High, false), (Level::Low, true)]);
 }
