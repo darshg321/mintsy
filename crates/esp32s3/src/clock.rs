@@ -13,9 +13,9 @@ pub(crate) const XTAL: Ticks = 12;
 pub(crate) const PLL_F80M: Ticks = 6;
 /// Ticks per cycle of `PLL_F160M_CLK` (`CRYPTO_CLK`, I2S, MCPWM, LCD).
 pub(crate) const PLL_F160M: Ticks = 3;
-/// `RC_FAST_CLK`, typical (TRM 7.2.2). No whole number of ticks, so users compute from the frequency.
+/// `RC_FAST_CLK`, typical (TRM 7.2.3). No whole number of ticks, so users compute from the frequency.
 pub(crate) const RC_FAST_HZ: u64 = 17_500_000;
-/// `RC_SLOW_CLK`, typical (TRM 7.2.2).
+/// `RC_SLOW_CLK`, typical (TRM 7.2.3).
 pub(crate) const RC_SLOW_HZ: u64 = 136_000;
 
 /// Board time of a tick, rounded down.
@@ -36,7 +36,7 @@ pub(crate) const fn ticks_of(cycles: u64, hz: u64) -> Ticks {
     (cycles as u128 * TICK_HZ as u128).div_ceil(hz as u128) as Ticks
 }
 
-/// Where `SYSCLK` comes from (TRM table 7-2).
+/// Where `SYSCLK` comes from (TRM table 7.2-1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Source {
     Crystal,
@@ -50,7 +50,7 @@ pub(crate) struct Clocks {
     pub source: Source,
     /// Ticks per CPU cycle.
     pub cpu: Ticks,
-    /// Ticks per `APB_CLK` cycle. 80 MHz from the PLL, else the same as the CPU (TRM table 7-4).
+    /// Ticks per `APB_CLK` cycle. 80 MHz from the PLL, else the same as the CPU (TRM table 7.2-4).
     pub apb: Ticks,
 }
 
