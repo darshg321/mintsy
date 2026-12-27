@@ -303,13 +303,16 @@ impl Fabric {
             }
         }
     }
-    /// Level at an absolute time, including bursts other pins on this net have sent.
+    /// Level at an absolute time, including bursts and clocks other pins on this net send.
     pub fn sample(&self, pin: PinId, time: Ns) -> Level {
         let waves = self.waves.get(self.core.signal(pin) as usize).map_or(&[][..], |w| w);
         for (sender, wave) in waves {
             if *sender != pin && time >= wave.start && time < wave.start + wave.length {
                 return if wave.level_at(time) { Level::High } else { Level::Low };
             }
+        }
+        if let Some(clock) = self.core.clock_at(pin) {
+            return if clock.level_at(time) { Level::High } else { Level::Low };
         }
         self.core.level(pin)
     }
@@ -518,7 +521,7 @@ impl Core {
     }
     /// `pin` sends on a wire that is tied to a supply or ground.
     #[cold]
-    fn line_stuck(&mut self, pin: PinId, what: &str) {
+    pub(crate) fn line_stuck(&mut self, pin: PinId, what: &str) {
         let net = self.net(pin);
         if net == NONE {
             return;

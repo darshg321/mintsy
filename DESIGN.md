@@ -119,6 +119,7 @@ fabric.set_trace(on: bool); fabric.take_trace() -> Vec<TraceEvent>
 enum TraceEvent {                          // names are ids; resolve with fabric.net_name / part_name
     Level { ns, net: NetId, level }, Spi { ns, part: PartId, mosi: u8, miso: u8 },
     I2c { ns, part: Option<PartId>, kind, byte }, Serial { ns, net: NetId, byte: SerialByte }, Wave { ns, net: NetId, wave: Rc<Wave> },
+    Clock { ns, net: NetId, clock: Option<Clock> },
 }
 ```
 
@@ -303,6 +304,14 @@ and bit-banging firmware move single pins. The fabric translates both ways, so t
 - A byte transfer, a character or a burst turns into edges at the right times on wires where something listens that only
   understands edges: a processor's plain input pin, an FPGA, a logic chip (`Part::on_level` of a part that is no target of
   that bus). Boards without such listeners pay nothing.
+
+**Free-running clocks** (an oscillator module, a clock output, an FTDI chip that clocks forever) are one announcement, not
+60 million edges per second: `ctx.send_clock(pin, Clock { start, rising, hertz, divider })`, or `fabric.mcu_send_clock` for a
+processor. It lasts until the pin is driven, released or gets another clock. Listeners hear `on_clock` / `McuEvent::Clock`
+(`None` when it ends), which is all a PLL needs: `Clock::edge(n)`, `edges_until(t)`, `level_at(t)` and `next_edge(t)` give the
+phase exactly, without drift. A pin that needs every edge calls `ctx.want_edges(pin, true)` or `fabric.mcu_want_edges` and gets
+level changes while the clock runs; everybody else pays nothing. `level` of a clocked wire is its resting level unless
+somebody wants edges; `sample(pin, time)` is always right.
 
 **Sound** (`send_sound`, `on_sound`) follows wires, series resistors and coupling capacitors like video. **Displays** offer
 `Part::screen`. **Voltages** that matter as such (a VGA DAC) are watched with `ctx.watch_volts`.
