@@ -1,0 +1,133 @@
+# Pins from table 3-1. The variant is part of the order number: N8R2 is 8 MB of flash and 2 MB of quad PSRAM, R8 and R16 are octal.
+# A symbol that does not name it gets the figures of [rules]; `[parts.U1] params = { flash_mb = 16, psram_mb = 8, psram_lines = 8 }`
+# in board.toml sets others, and `mac = "34:85:18:.."` the address.
+name = "ESP32-S3-WROOM-1"
+description = "Wi-Fi and Bluetooth module with ESP32-S3: two cores at 240 MHz, 512 KB of RAM, flash inside"
+manufacturer = "Espressif"
+parts = ["ESP32-S3-WROOM-1-N4", "ESP32-S3-WROOM-1-N8", "ESP32-S3-WROOM-1-N16", "ESP32-S3-WROOM-1-H4", "ESP32-S3-WROOM-1-N4R2", "ESP32-S3-WROOM-1-N8R2", "ESP32-S3-WROOM-1-N16R2", "ESP32-S3-WROOM-1-N4R8", "ESP32-S3-WROOM-1-N8R8", "ESP32-S3-WROOM-1-N16R8", "ESP32-S3-WROOM-1-N16R16VA", "ESP32-S3-WROOM-1U-N8", "ESP32-S3-WROOM-1U-N16R8"]
+status = "tested"
+leaves_out = "Wi-Fi and Bluetooth, USB OTG, camera and LCD interface, SD/MMC host, TWAI, ULP coprocessors, touch sensors, flash encryption and secure boot, permission checks, cache timing, analog errors"
+model = "ESP32S3"
+
+[[datasheet]]
+title = "ESP32-S3-WROOM-1 & WROOM-1U"
+revision = "v1.8"
+url = "https://www.espressif.com/sites/default/files/documentation/esp32-s3-wroom-1_wroom-1u_datasheet_en.pdf"
+sha256 = "27d71971da07c280c6068d08c74720d1a25b8f20cf8494dc1765bdd28d40d435"
+
+[functions]
+EN = ["CHIP_PU", "CHIP_EN"]
+GND = ["EP", "EPAD", "VSS"]
+3V3 = ["VDD", "VCC", "VDD33"]
+GPIO0 = ["IO0", "IO0/*", "GPIO0/*"]
+GPIO1 = ["IO1", "IO1/*", "GPIO1/*"]
+GPIO2 = ["IO2", "IO2/*", "GPIO2/*"]
+GPIO3 = ["IO3", "IO3/*", "GPIO3/*"]
+GPIO4 = ["IO4", "IO4/*", "GPIO4/*"]
+GPIO5 = ["IO5", "IO5/*", "GPIO5/*"]
+GPIO6 = ["IO6", "IO6/*", "GPIO6/*"]
+GPIO7 = ["IO7", "IO7/*", "GPIO7/*"]
+GPIO8 = ["IO8", "IO8/*", "GPIO8/*"]
+GPIO9 = ["IO9", "IO9/*", "GPIO9/*"]
+GPIO10 = ["IO10", "IO10/*", "GPIO10/*"]
+GPIO11 = ["IO11", "IO11/*", "GPIO11/*"]
+GPIO12 = ["IO12", "IO12/*", "GPIO12/*"]
+GPIO13 = ["IO13", "IO13/*", "GPIO13/*"]
+GPIO14 = ["IO14", "IO14/*", "GPIO14/*"]
+GPIO15 = ["IO15", "IO15/*", "GPIO15/*", "XTAL_32K_P"]
+GPIO16 = ["IO16", "IO16/*", "GPIO16/*", "XTAL_32K_N"]
+GPIO17 = ["IO17", "IO17/*", "GPIO17/*"]
+GPIO18 = ["IO18", "IO18/*", "GPIO18/*"]
+GPIO19 = ["IO19", "IO19/*", "GPIO19/*", "USB_D-", "USB_DM"]
+GPIO20 = ["IO20", "IO20/*", "GPIO20/*", "USB_D+", "USB_DP"]
+GPIO21 = ["IO21", "IO21/*", "GPIO21/*"]
+GPIO26 = ["IO26", "IO26/*", "GPIO26/*", "SPICS1"]
+GPIO27 = ["IO27", "IO27/*", "GPIO27/*", "SPIHD"]
+GPIO28 = ["IO28", "IO28/*", "GPIO28/*", "SPIWP"]
+GPIO29 = ["IO29", "IO29/*", "GPIO29/*", "SPICS0"]
+GPIO30 = ["IO30", "IO30/*", "GPIO30/*", "SPICLK"]
+GPIO31 = ["IO31", "IO31/*", "GPIO31/*", "SPIQ"]
+GPIO32 = ["IO32", "IO32/*", "GPIO32/*", "SPID"]
+GPIO33 = ["IO33", "IO33/*", "GPIO33/*"]
+GPIO34 = ["IO34", "IO34/*", "GPIO34/*"]
+GPIO35 = ["IO35", "IO35/*", "GPIO35/*"]
+GPIO36 = ["IO36", "IO36/*", "GPIO36/*"]
+GPIO37 = ["IO37", "IO37/*", "GPIO37/*"]
+GPIO38 = ["IO38", "IO38/*", "GPIO38/*"]
+GPIO39 = ["IO39", "IO39/*", "GPIO39/*", "MTCK"]
+GPIO40 = ["IO40", "IO40/*", "GPIO40/*", "MTDO"]
+GPIO41 = ["IO41", "IO41/*", "GPIO41/*", "MTDI"]
+GPIO42 = ["IO42", "IO42/*", "GPIO42/*", "MTMS"]
+GPIO43 = ["IO43", "IO43/*", "GPIO43/*", "TXD0", "U0TXD"]
+GPIO44 = ["IO44", "IO44/*", "GPIO44/*", "RXD0", "U0RXD"]
+GPIO45 = ["IO45", "IO45/*", "GPIO45/*"]
+GPIO46 = ["IO46", "IO46/*", "GPIO46/*"]
+GPIO47 = ["IO47", "IO47/*", "GPIO47/*", "SPICLK_P"]
+GPIO48 = ["IO48", "IO48/*", "GPIO48/*", "SPICLK_N"]
+
+[rules]
+supply = { value = [3.0, 3.6], source = "table 6-2" }
+flash_mb = { value = 8, source = "table 1-1, variant N8, when the part number names none" }
+psram_mb = { value = 0, source = "table 1-1, variant N8, when the part number names none" }
+psram_lines = { value = 4, source = "table 1-1: quad SPI for R2" }
+
+[[package]]
+footprint = ["*ESP32-S3-WROOM-1*"]
+[package.pads]
+1 = "GND"
+2 = "3V3"
+3 = "EN"
+4 = "GPIO4"
+5 = "GPIO5"
+6 = "GPIO6"
+7 = "GPIO7"
+8 = "GPIO15"
+9 = "GPIO16"
+10 = "GPIO17"
+11 = "GPIO18"
+12 = "GPIO8"
+13 = "GPIO19"
+14 = "GPIO20"
+15 = "GPIO3"
+16 = "GPIO46"
+17 = "GPIO9"
+18 = "GPIO10"
+19 = "GPIO11"
+20 = "GPIO12"
+21 = "GPIO13"
+22 = "GPIO14"
+23 = "GPIO21"
+24 = "GPIO47"
+25 = "GPIO48"
+26 = "GPIO45"
+27 = "GPIO0"
+28 = "GPIO35"
+29 = "GPIO36"
+30 = "GPIO37"
+31 = "GPIO38"
+32 = "GPIO39"
+33 = "GPIO40"
+34 = "GPIO41"
+35 = "GPIO42"
+36 = "GPIO44"
+37 = "GPIO43"
+38 = "GPIO2"
+39 = "GPIO1"
+40 = "GND"
+41 = "GND"
+
+# quad PSRAM
+[[match]]
+when = [{ id = ["ESP32-S3-WROOM-1-N{flash_mb}R2*", "ESP32-S3-WROOM-1U-N{flash_mb}R2*"] }]
+params = { psram_mb = 2 }
+
+# octal PSRAM
+[[match]]
+when = [{ id = ["ESP32-S3-WROOM-1-N{flash_mb}R{psram_mb}*", "ESP32-S3-WROOM-1U-N{flash_mb}R{psram_mb}*"] }]
+params = { psram_lines = 8 }
+
+[[match]]
+when = [{ id = ["ESP32-S3-WROOM-1-N{flash_mb}*", "ESP32-S3-WROOM-1U-N{flash_mb}*"] }, { id = ["ESP32-S3-WROOM-1-H{flash_mb}*", "ESP32-S3-WROOM-1U-H{flash_mb}*"] }]
+
+[[match]]
+when = [{ id = ["ESP32-S3-WROOM-1", "ESP32-S3-WROOM-1U"] }]
