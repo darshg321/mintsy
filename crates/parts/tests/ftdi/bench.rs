@@ -1,6 +1,6 @@
 //! An FT2232H on a bench: supplied, clocked, plugged into a computer that makes raw USB transfers, with one probe
 //! (a pin of the fake microcontroller) on every net.
-use board::{BoardSpec, Clock, Control, Ctx, Fabric, Level, Ns, Part, PartSpec, PinId, PinSpec, TraceEvent};
+use board::{BoardSpec, Clock, Control, Ctx, Fabric, Level, Ns, Part, PartSpec, PinEvent, PinId, PinSpec, TraceEvent};
 use serde_json::{Value, json};
 
 /// Time, net, and whether it went high.
@@ -90,7 +90,7 @@ impl Bench {
         nets.dedup();
         let probes: Vec<(&str, &str)> = nets.iter().map(|n| (n.as_str(), n.as_str())).collect();
         parts.push(part("MCU", "Mcu", &json!({}), &probes));
-        let spec = BoardSpec { name: "bench".into(), mcu: Some("MCU".into()), nets, parts, faults: vec![] };
+        let spec = BoardSpec { name: "bench".into(), processors: vec!["MCU".into()], nets, parts, faults: vec![] };
         let mut bench = Self { fabric: Fabric::new(&spec, models).expect("board builds") };
         bench.drive("GND", 0.0);
         bench.drive("RESET", 3.3);
@@ -107,11 +107,14 @@ impl Bench {
 
     // ---- the board -----------------------------------------------------------------------------------------
     pub fn pin(&self, net: &str) -> PinId {
-        self.fabric.mcu_pin(net).unwrap_or_else(|| panic!("no net {net}"))
+        self.fabric.pin_of(self.fabric.processors()[0], net).unwrap_or_else(|| panic!("no net {net}"))
     }
     pub fn drive(&mut self, net: &str, volts: f64) {
         let pin = self.pin(net);
-        self.fabric.mcu_drive(pin, volts, 30.0);
+        self.fabric.drive(pin, volts, 30.0);
+    }
+    pub fn events(&mut self) -> Vec<PinEvent> {
+        self.fabric.take_events(self.fabric.processors()[0])
     }
     pub fn high(&self, net: &str) -> bool {
         self.fabric.level(self.pin(net)) == Level::High

@@ -1,28 +1,34 @@
 //! The unmodified Betaflight image on the Mini-Air board, questioned over its USB port. Skipped when the project, its
 //! firmware or `kicad-cli` is absent. It simulates about four seconds.
+use board::SerialPort;
+use machine::Machine;
 use msp::messages::{ApiVersion, BoardInfo, DetectedSensors, FcVariant, Motors, RawImu, Status};
 use msp::{Client, Error, Link, RebootMode};
-use std::path::{Path, PathBuf};
-use stm32f4::{Firmware, Machine};
+use std::path::PathBuf;
 
 struct Usb(Machine);
 
 impl Link for Usb {
     fn send(&mut self, data: &[u8]) -> Result<(), String> {
-        self.0.usb().host_send(data);
+        self.with(|port| port.send(data));
         Ok(())
     }
     fn receive(&mut self, ms: u32) -> Result<Vec<u8>, String> {
         self.0.run_for(u64::from(ms) * 1_000_000)?;
-        Ok(self.0.usb().host_take())
+        Ok(self.with(|port| port.take()))
     }
 }
 
 impl Usb {
+    /// Uses the only serial port of the board.
+    fn with<R>(&mut self, action: impl FnOnce(&mut dyn SerialPort) -> R) -> R {
+        let (part, index) = self.0.ports()[0].clone();
+        self.0.serial(&part, index, action).expect("a port")
+    }
     /// Milliseconds until the PC has opened or lost the port.
     fn wait(&mut self, open: bool) -> u32 {
         for ms in 0..3000 {
-            if self.0.usb().configured() == open {
+            if self.with(|port| port.ready()) == open {
                 return ms;
             }
             self.0.run_for(1_000_000).expect("the CPU keeps running");
@@ -34,28 +40,28 @@ impl Usb {
 fn mini_air() -> Option<Usb> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../boards/mini-air");
     let loaded = kicad::load_board(&path, kicad::Source::Schematic, &[]);
-    let (loaded, image) = match loaded {
-        Ok(loaded) => (loaded.spec, loaded.firmware),
+    let loaded = match loaded {
+        Ok(loaded) => loaded,
         Err(error) => {
             eprintln!("skipped: {error:#}");
             return None;
         }
     };
-    let Some(image) = image.filter(|image| Path::is_file(image)) else {
+    if !loaded.programs.iter().any(|program| program.file.is_file()) {
         eprintln!("skipped: no firmware image");
         return None;
-    };
-    let firmware = Firmware::load(&image).expect("a readable image");
-    Some(Usb(Machine::new(&loaded, parts::model, &firmware).expect("a board that can run it")))
+    }
+    Some(Usb(Machine::new(&loaded.spec, parts::model, &loaded.programs).expect("a board that can run it")))
 }
 
 #[test]
 fn betaflight_answers_over_usb() {
     let Some(mut usb) = mini_air() else { return };
     usb.wait(true);
-    let identity = usb.0.usb().identity().expect("descriptors").clone();
-    assert_eq!((identity.vendor, identity.product), (0x0483, 0x5740));
-    assert_eq!(identity.manufacturer_name, "Betaflight");
+    let (_, chip) = usb.0.processors().next().expect("a processor");
+    let device = chip.status()["usb"]["device"].clone();
+    assert_eq!((&device["vendor"], &device["product"]), (&0x0483.into(), &0x5740.into()));
+    assert_eq!(device["manufacturer_name"], "Betaflight");
 
     let mut fc = Client::new(usb);
     assert_eq!(fc.get::<ApiVersion>().expect("version").major, 1);

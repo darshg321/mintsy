@@ -49,11 +49,11 @@ fn an_rgb_led_lights_one_colour_at_a_time() {
     };
     assert_eq!(lit(&fabric), [false, false], "nobody drives the cathodes");
     let red = pin(&fabric, "PA0");
-    fabric.mcu_drive(red, 0.0, 30.0);
+    fabric.drive(red, 0.0, 30.0);
     assert_eq!(lit(&fabric), [true, false]);
     // without a series resistor
     let mut fabric = board(&[B5, mcu, led, "R1 Resistor 1=/R 2=/PR ohms:0.01"]);
-    fabric.mcu_drive(red, 0.0, 1.0);
+    fabric.drive(red, 0.0, 1.0);
     fabric.advance_to(1_000_000);
     assert!(message(&fabric, "overcurrent").contains("LED1"));
 }
@@ -64,16 +64,16 @@ fn a_transistor_switches_a_load() {
     let mut fabric = board(&[&parts[..], &["R1 Resistor 1=/IN 2=/B ohms:4700"]].concat());
     let input = pin(&fabric, "PA0");
     assert!(close(volts(&fabric, "/OUT"), 5.0, 0.001), "off without base drive: {:?}", volts(&fabric, "/OUT"));
-    fabric.mcu_drive(input, 3.3, 30.0);
+    fabric.drive(input, 3.3, 30.0);
     assert!(close(volts(&fabric, "/OUT"), 0.025, 0.01), "{:?}", volts(&fabric, "/OUT"));
     assert_eq!(state(&fabric, "Q1")["mode"], json!("saturated"));
-    fabric.mcu_drive(input, 0.0, 30.0);
+    fabric.drive(input, 0.0, 30.0);
     assert!(close(volts(&fabric, "/OUT"), 5.0, 0.001), "{:?}", volts(&fabric, "/OUT"));
     assert!(codes(&fabric).is_empty(), "{:#?}", fabric.findings());
 
     // a base resistor a hundred times too big: 5.6 uA times 100
     let mut fabric = board(&[&parts[..], &["R1 Resistor 1=/IN 2=/B ohms:470000"]].concat());
-    fabric.mcu_drive(input, 3.3, 30.0);
+    fabric.drive(input, 3.3, 30.0);
     assert!(close(volts(&fabric, "/OUT"), 5.0 - 0.564, 0.03), "{:?}", volts(&fabric, "/OUT"));
     assert!(message(&fabric, "transistor-half-on").contains("Q1"));
 
@@ -89,17 +89,17 @@ fn pnp_high_side_switch_and_emitter_follower() {
     let mut fabric = board(&parts);
     let input = pin(&fabric, "PA0");
     assert!(close(volts(&fabric, "/OUT"), 0.0, 0.001));
-    fabric.mcu_drive(input, 0.0, 30.0);
+    fabric.drive(input, 0.0, 30.0);
     assert!(close(volts(&fabric, "/OUT"), 4.97, 0.02), "{:?}", volts(&fabric, "/OUT"));
     // the classic mistake: a 3.3 V output cannot switch off a PNP on 5 V
-    fabric.mcu_drive(input, 3.3, 30.0);
+    fabric.drive(input, 3.3, 30.0);
     assert!(volts(&fabric, "/OUT").is_some_and(|v| v > 4.0), "{:?}", volts(&fabric, "/OUT"));
 
     let mut fabric = board(&[B5, MCU, "Q1 Npn B=/IN C=+5V E=/OUT", "R2 Resistor 1=/OUT 2=GND ohms:1000"]);
-    fabric.mcu_drive(input, 3.3, 30.0);
+    fabric.drive(input, 3.3, 30.0);
     assert!(close(volts(&fabric, "/OUT"), 2.65, 0.05), "{:?}", volts(&fabric, "/OUT"));
     assert_eq!(state(&fabric, "Q1")["mode"], json!("follower"));
-    fabric.mcu_drive(input, 0.0, 30.0);
+    fabric.drive(input, 0.0, 30.0);
     assert!(close(volts(&fabric, "/OUT"), 0.0, 0.01), "{:?}", volts(&fabric, "/OUT"));
     assert!(!codes(&fabric).contains(&"unstable"), "{:#?}", fabric.findings());
 }
@@ -121,8 +121,8 @@ fn the_auto_reset_circuit_works() {
     for (dtr, rts, en, io0) in
         [(true, true, true, true), (true, false, false, true), (false, true, true, false), (false, false, true, true)]
     {
-        fabric.mcu_drive(pins[0], if dtr { 3.3 } else { 0.0 }, 30.0);
-        fabric.mcu_drive(pins[1], if rts { 3.3 } else { 0.0 }, 30.0);
+        fabric.drive(pins[0], if dtr { 3.3 } else { 0.0 }, 30.0);
+        fabric.drive(pins[1], if rts { 3.3 } else { 0.0 }, 30.0);
         let got = [2, 3].map(|n| fabric.level(pins[n]) == Level::High);
         assert_eq!(got, [en, io0], "DTR {dtr}, RTS {rts}");
     }
@@ -142,13 +142,13 @@ fn the_bss138_level_shifter_works_both_ways() {
     ]);
     let (low, high) = (pin(&fabric, "PA0"), pin(&fabric, "PA1"));
     assert!(close(fabric.volts(low), 3.3, 0.01) && close(fabric.volts(high), 5.0, 0.01));
-    fabric.mcu_drive(low, 0.0, 30.0);
+    fabric.drive(low, 0.0, 30.0);
     assert_eq!(fabric.level(high), Level::Low);
-    fabric.mcu_release(low);
+    fabric.release(low);
     assert!(close(fabric.volts(high), 5.0, 0.01));
-    fabric.mcu_drive(high, 0.0, 30.0);
+    fabric.drive(high, 0.0, 30.0);
     assert_eq!(fabric.level(low), Level::Low);
-    fabric.mcu_release(high);
+    fabric.release(high);
     assert!(close(fabric.volts(low), 3.3, 0.01) && close(fabric.volts(high), 5.0, 0.01));
     assert!(codes(&fabric).is_empty(), "{:#?}", fabric.findings());
 }

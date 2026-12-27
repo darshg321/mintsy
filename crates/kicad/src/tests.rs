@@ -82,7 +82,7 @@ fn built(faults: &[&str]) -> Result<Built> {
     build(Library::built_in().map_err(anyhow::Error::msg)?, &harness, netlist, BTreeMap::new(), &faults)
 }
 
-fn find<'a>(spec: &'a BoardSpec, reference: &str) -> &'a PartSpec {
+fn find<'a>(spec: &'a BoardSpec, reference: &str) -> &'a board::PartSpec {
     spec.parts.iter().find(|part| part.reference == reference).unwrap()
 }
 
@@ -252,7 +252,7 @@ fn checks_find_static_mistakes() {
     assert!(good.checks.iter().any(|f| f.code == "capacitor-voltage" && f.message.contains("8.0 V")), "{:?}", good.checks);
     assert!(!codes(&good).contains(&"supply-unconnected"), "{:?}", good.checks);
     assert!(codes(&good).contains(&"single-pin-net"));
-    assert!(codes(&good).contains(&"no-mcu"));
+    assert!(codes(&good).contains(&"no-processor"));
 
     let cut = built(&["cut U2.8"]).unwrap();
     assert!(cut.checks.iter().any(|f| f.code == "supply-unconnected" && f.refs == ["U2"]));
@@ -281,4 +281,33 @@ fn harness_overrides_win_over_the_library() {
     assert_eq!(find(&result.spec, "R2").param_f64("ohms", 0.0), 1000.0, "a value fault beats the harness");
     harness.overrides.insert("R9".into(), ten(1.0));
     assert!(build(library, &harness, netlist, BTreeMap::new(), &[]).is_err());
+}
+
+/// The little board with these programs.
+fn with_programs(chips: &[&str], firmware: Option<&str>, programs: &[&str]) -> Result<Built> {
+    let (mut harness, netlist) = demo();
+    let model = |model: &str| Override { model: Some(model.to_owned()), ..Override::default() };
+    harness.overrides.extend(chips.iter().map(|chip| ((*chip).to_owned(), model("STM32F405"))));
+    harness.firmware = firmware.map(PathBuf::from);
+    let program =
+        |chip: &&str| ((*chip).to_owned(), Program { processor: (*chip).into(), file: "own.bin".into(), ..Program::default() });
+    harness.programs = programs.iter().map(program).collect();
+    build(Library::built_in().unwrap(), &harness, netlist, BTreeMap::new(), &[])
+}
+
+#[test]
+fn programs_find_their_processors() {
+    let runs = |built: &Built| -> Vec<(String, PathBuf)> {
+        built.programs.iter().map(|p| (p.processor.clone(), p.file.clone())).collect()
+    };
+    let one = with_programs(&["U2"], Some("fw.hex"), &[]).unwrap();
+    assert_eq!((&one.spec.processors[..], runs(&one)), (&["U2".to_owned()][..], vec![("U2".into(), "fw.hex".into())]));
+    let two = with_programs(&["U1", "U2"], None, &["U1"]).unwrap();
+    assert_eq!((two.spec.processors.len(), runs(&two)), (2, vec![("U1".into(), "own.bin".into())]));
+    let error = with_programs(&["U1", "U2"], Some("fw.hex"), &[]).unwrap_err().to_string();
+    assert!(error.contains("U1, U2") && error.contains("[program.U1]"), "{error}");
+    assert!(with_programs(&["U2"], None, &["U9"]).unwrap_err().to_string().contains("no part U9"));
+
+    let none = with_programs(&[], None, &["U2"]).unwrap();
+    assert!(none.programs.is_empty() && codes(&none).contains(&"program-unused"), "{:?}", none.checks);
 }

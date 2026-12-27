@@ -1,7 +1,7 @@
 //! The two USB chips of the Icey board.
 #[path = "chips_support.rs"]
 mod support;
-use board::{Level, McuEvent, SerialByte};
+use board::Level;
 use serde_json::json;
 use support::{Bench, MS, part, resistor};
 
@@ -96,16 +96,15 @@ fn a_max3421e_without_crystal_or_power() {
     assert!(bench.found("chip-unpowered"));
 }
 
-/// As on the Icey: 3.3 V, the 1.8 V core from its own regulator, a 12 MHz crystal, 12k at REF, a computer on the cable.
+/// An FT2232H as on the Icey: 3.3 V, the 1.8 V core from its own regulator, a 12 MHz crystal, 12k at REF, a computer on the cable.
 fn ft2232h(reference: f64, second_core_pad: &str, hz: f64) -> Bench {
     let mut pins = vec![("VREGIN", "VCC"), ("VREGOUT", "VCORE"), ("VCORE", "VCORE"), ("VCORE", second_core_pad)];
     pins.extend(["VCCIO", "VPHY", "VPLL"].map(|name| (name, "VCC")));
     pins.extend(["GND", "DP", "DM", "OSCI", "OSCO", "REF", "RESET", "PWREN"].map(|name| (name, name)));
-    pins.extend(["TXD_A", "RXD_A", "TXD_B", "RXD_B", "DTR_B"].map(|name| (name, name)));
     let mut host = part("PC1", "UsbHost", "", json!({}), &[("VBUS", "VBUS"), ("DP", "DP"), ("DM", "DM"), ("GND", "GND")]);
     host.external = true;
     let mut bench = Bench::new(vec![
-        part("U6", "UsbSerial", "FT2232HL", json!({}), &pins),
+        part("U6", "Ftdi", "FT2232HL", json!({}), &pins),
         part("X2", "Crystal", "", json!({ "hz": hz }), &[("OSC1", "OSCI"), ("OSC2", "OSCO")]),
         resistor("R16", reference, "REF", "GND"),
         host,
@@ -115,37 +114,15 @@ fn ft2232h(reference: f64, second_core_pad: &str, hz: f64) -> Bench {
     bench
 }
 fn ready(bench: &Bench) -> bool {
-    bench.state("U6")["ready"] == json!(true)
+    bench.state("U6")["attached"] == json!(true)
 }
 
 #[test]
-fn an_ft2232h_becomes_two_serial_ports() {
-    let mut bench = ft2232h(12e3, "VCORE", 12e6);
+fn an_ft2232h_makes_its_core_supply() {
+    let bench = ft2232h(12e3, "VCORE", 12e6);
     let core = bench.fabric.volts(bench.pin("VCORE"));
     assert!(core.is_some_and(|v| (v - 1.8).abs() < 0.01), "{core:?}");
-    assert!(!ready(&bench) && bench.level("PWREN") == Level::High);
-    bench.wait(200 * MS);
-    assert!(ready(&bench) && bench.level("PWREN") == Level::Low, "{}", bench.state("U6"));
-    // both directions, on port B
-    let (transmit, receive) = (bench.pin("RXD_B"), bench.pin("TXD_B"));
-    bench.fabric.set("U6", "send_b", &json!("hi")).expect("sends");
-    bench.fabric.take_mcu_events();
-    bench.wait(MS);
-    let events = bench.fabric.take_mcu_events();
-    let heard = events.iter().filter_map(|event| match event {
-        McuEvent::Serial { pin, byte } if *pin == receive => Some(byte.value),
-        _ => None,
-    });
-    assert_eq!(heard.collect::<Vec<u8>>(), b"hi");
-    bench.fabric.mcu_drive(transmit, 3.3, 30.0);
-    bench.fabric.mcu_send_serial(transmit, SerialByte::new(b'!', 115_200));
-    bench.wait(MS);
-    assert_eq!(bench.state("U6")["ports"]["b"]["received"], json!("!"));
-    bench.fabric.set("U6", "dtr_b", &json!(true)).expect("setting");
-    assert_eq!(bench.level("DTR_B"), Level::Low);
-    // the cable is pulled
-    bench.fabric.set("PC1", "connected", &json!(false)).expect("setting");
-    assert!(!ready(&bench) && bench.fabric.set("U6", "send_b", &json!("x")).is_err());
+    assert!(ready(&bench) && bench.level("PWREN") == Level::High);
     assert!(!["usb-reference", "usb-no-clock", "over-voltage", "unstable"].iter().any(|code| bench.found(code)));
 }
 

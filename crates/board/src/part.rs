@@ -75,7 +75,7 @@ pub trait Part {
     fn take_sound(&mut self) -> Vec<Sound> {
         Vec::new()
     }
-    /// Contents of a memory chip or card, to be filled before power-on and saved afterwards.
+    /// Contents of a memory chip or card, as long as the memory is big, to be filled before power-on and saved afterwards.
     fn contents(&mut self) -> Option<&mut Vec<u8>> {
         None
     }
@@ -204,6 +204,12 @@ impl Ctx<'_> {
     /// Name of the net at a pin, "unconnected" when there is none.
     pub fn net_name(&self, pin: PinId) -> String {
         self.core.net_name(self.core.net(pin)).to_string()
+    }
+
+    /// The pin `to` of a part of this model whose pin `from` is on the net of `pin`: the cathode of the rectifier at the
+    /// switch pin of a boost converter, for example. Only in `start`.
+    pub fn behind(&self, pin: PinId, model: &str, from: &str, to: &str) -> Option<PinId> {
+        self.core.behind(pin, model, from, to)
     }
 
     /// Sum of the capacitors directly between this pin's net and ground, in farads.

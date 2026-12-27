@@ -5,7 +5,10 @@ use crate::paths::{COUPLING_FARADS, Join, Paths, SERIES_OHMS, joins_by_itself};
 use crate::solver::{Edge, Lists, NONE};
 use crate::state::{Command, Core, Net, PartInfo, Pin, PinInfo, level_at};
 use crate::trace::TraceEvent;
-use crate::{BoardSpec, Finding, Level, NetId, Ns, PartId, PartSpec, PinId, SerialByte, SerialPort, Severity, UsbFunction, Wave};
+use crate::{
+    BoardSpec, Finding, Level, NetId, Ns, PartId, PartSpec, PinId, Screen, SerialByte, SerialPort, Severity, Sound, UsbFunction,
+    Wave,
+};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -13,25 +16,37 @@ use std::rc::Rc;
 /// Builds the model for a part, or `None` when there is no such model. Supplied by the `parts` crate.
 pub type ModelFactory = fn(&PartSpec) -> Option<Box<dyn Part>>;
 
-/// What the board did to the microcontroller's pins since the last `take_mcu_events`.
-#[derive(Debug, Clone)]
-pub enum McuEvent {
+/// What the board did to a pin of a processor. `at` may lie a little in the future of a processor that shares the board
+/// with others and had its turn later than whoever caused this; see `Fabric::advance_to`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PinEvent {
     Level {
+        at: Ns,
         pin: PinId,
         level: Level,
     },
     Serial {
+        at: Ns,
         pin: PinId,
         byte: SerialByte,
     },
-    /// A clock that runs by itself started, changed or ended. Ask for its edges with `mcu_want_edges`.
+    /// A clock that runs by itself started, changed or ended. Ask for its edges with `want_edges`.
     Clock {
+        at: Ns,
         pin: PinId,
         clock: Option<Clock>,
     },
 }
 
-/// The board. The CPU side calls the `mcu_*`, `spi_*` and `i2c_*` methods; everything else is driven by time.
+impl PinEvent {
+    pub fn at(&self) -> Ns {
+        match self {
+            Self::Level { at, .. } | Self::Serial { at, .. } | Self::Clock { at, .. } => *at,
+        }
+    }
+}
+
+/// The board. Processors call `drive`, `release`, `spi_*`, `i2c_*` and `send_*`; everything else is driven by time.
 pub struct Fabric {
     pub(crate) core: Core,
     pub(crate) parts: Vec<Option<Box<dyn Part>>>,
@@ -94,7 +109,34 @@ const LOGIC_AMPS: f64 = 0.020;
 /// Current through a supply that never says what it can deliver.
 const SUPPLY_AMPS: f64 = 5.0;
 
+impl Default for Fabric {
+    fn default() -> Self {
+        Self::bare(Core::new(), Vec::new(), String::new())
+    }
+}
+
 impl Fabric {
+    /// Parts that have yet to start. The default one, without any, holds the place of a board that is lent out: see
+    /// `Processor::run_until`.
+    fn bare(core: Core, parts: Vec<Option<Box<dyn Part>>>, name: String) -> Self {
+        let nets = core.nets.len();
+        Self {
+            waiting: Waiting { flags: vec![false; parts.len()], ..Waiting::default() },
+            core,
+            parts,
+            name,
+            spi: Vec::new(),
+            spi_on: Lists::default(),
+            spi_unheard: 0,
+            spi_unheard_clock: None,
+            i2c: Vec::new(),
+            i2c_active: Vec::new(),
+            waves: vec![Vec::new(); nets],
+            talking: vec![(PinId(NONE), 0); nets],
+            moved: Vec::new(),
+        }
+    }
+
     pub fn new(spec: &BoardSpec, models: ModelFactory) -> Result<Self, String> {
         let net_ids: HashMap<&str, u32> = spec.nets.iter().enumerate().map(|(i, n)| (n.as_str(), i as u32)).collect();
         let mut core = Core::new();
@@ -107,6 +149,12 @@ impl Fabric {
         for (index, part) in spec.parts.iter().enumerate() {
             let id = PartId(index as u32);
             let mut pins = Vec::new();
+            let mut processor = NONE;
+            if spec.processors.contains(&part.reference) {
+                processor = core.processors.len() as u32;
+                core.processors.push(id);
+                core.events.push(Vec::new());
+            }
             for pin in &part.pins {
                 let net = match &pin.net {
                     Some(name) => *net_ids.get(name.as_str()).ok_or_else(|| format!("{}: unknown net {name}", part.reference))?,
@@ -121,6 +169,7 @@ impl Fabric {
                     vih_min: 2.0,
                     amps_max: f64::NAN,
                     selects: NONE,
+                    processor,
                 });
                 core.pin_info.push(PinInfo {
                     number: pin.number.clone(),
@@ -160,12 +209,8 @@ impl Fabric {
             if part.model == "Crystal" {
                 core.crystals.push((net_of("OSC1"), net_of("OSC2"), part.param_f64("hz", 0.0)));
             }
-            let is_mcu = spec.mcu.as_deref() == Some(part.reference.as_str());
-            if is_mcu {
-                core.mcu = Some(id);
-            }
             let model = models(part);
-            if model.is_none() && !is_mcu && !NEED_NO_MODEL.contains(&part.model.as_str()) {
+            if model.is_none() && processor == NONE && !NEED_NO_MODEL.contains(&part.model.as_str()) {
                 core.report(Severity::Info, "no-model", &[&part.reference], || {
                     format!("{} ({}) has no simulation model; its pins float", part.reference, part.value)
                 });
@@ -182,21 +227,7 @@ impl Fabric {
             });
             parts.push(model);
         }
-        let mut fabric = Self {
-            core,
-            parts,
-            name: spec.name.clone(),
-            spi: Vec::new(),
-            spi_on: Lists::default(),
-            spi_unheard: 0,
-            spi_unheard_clock: None,
-            i2c: Vec::new(),
-            i2c_active: Vec::new(),
-            waves: vec![Vec::new(); spec.nets.len()],
-            talking: vec![(PinId(NONE), 0); spec.nets.len()],
-            moved: Vec::new(),
-            waiting: Waiting { flags: vec![false; spec.parts.len()], ..Waiting::default() },
-        };
+        let mut fabric = Self::bare(core, parts, spec.name.clone());
         for index in 0..fabric.parts.len() {
             fabric.call(index, |part, ctx| part.start(ctx));
         }
@@ -231,7 +262,7 @@ impl Fabric {
             }
         }
         let listening: Vec<bool> =
-            core.pins.iter().map(|p| Some(p.part) == core.mcu || self.parts[p.part.0 as usize].is_some()).collect();
+            core.pins.iter().map(|p| p.processor != NONE || self.parts[p.part.0 as usize].is_some()).collect();
         core.paths = Paths::new(std::mem::take(&mut core.joins), &pin_net, &listening, &supply);
 
         let electrical = core.pins.iter().filter(|p| p.net != NONE && core.part_info[p.part.0 as usize].electrical);
@@ -264,14 +295,19 @@ impl Fabric {
     pub fn now(&self) -> Ns {
         self.core.now
     }
-    /// When the board next needs attention. The CPU may run freely until then.
+    /// When the board next needs attention. A processor may run freely until then.
     pub fn next_event(&self) -> Option<Ns> {
         self.core.next_timer()
     }
-    /// Move the board clock forward, firing part timers in order.
+    /// Move the board clock forward, firing part timers in order. A processor calls this with its own time before it does
+    /// anything to the board.
+    ///
+    /// Processors that share a board take turns, so the clock may already be further on. It stays there, but what the
+    /// processor does next is stamped with `time`: bits it sends keep their distance, and `PinEvent::at` tells the others.
     pub fn advance_to(&mut self, time: Ns) {
         while let Some((at, part, token)) = self.core.pop_timer(time) {
             self.core.now = self.core.now.max(at);
+            self.core.at = self.core.now;
             if part.0 == NONE {
                 self.judge_fight(token);
                 continue;
@@ -285,48 +321,53 @@ impl Fabric {
             self.settle();
         }
         self.core.now = self.core.now.max(time);
+        self.core.at = time;
     }
 
-    // ---- microcontroller side ----------------------------------------------------------------------------
-    /// First MCU pin with this name ("PA5", "BOOT0", "NRST").
-    pub fn mcu_pin(&self, name: &str) -> Option<PinId> {
-        self.core.find_pin(self.core.mcu?, name)
+    // ---- for processors ----------------------------------------------------------------------------------
+    /// The parts named in `BoardSpec::processors`, in the order of the board.
+    pub fn processors(&self) -> &[PartId] {
+        &self.core.processors
     }
-    pub fn mcu_drive(&mut self, pin: PinId, volts: f64, ohms: f64) {
+    pub fn drive(&mut self, pin: PinId, volts: f64, ohms: f64) {
         self.end_clock(pin);
         if self.core.drive(pin, volts, ohms) {
             self.settle();
         }
     }
-    pub fn mcu_release(&mut self, pin: PinId) {
+    pub fn release(&mut self, pin: PinId) {
         self.end_clock(pin);
         if self.core.release(pin) {
             self.settle();
         }
     }
-    pub fn mcu_send_serial(&mut self, pin: PinId, byte: SerialByte) {
+    pub fn send_serial(&mut self, pin: PinId, byte: SerialByte) {
         self.core.queue.push_back(Command::Serial { pin, byte });
         self.settle();
     }
-    pub fn mcu_send_wave(&mut self, pin: PinId, wave: Wave) {
+    pub fn send_wave(&mut self, pin: PinId, wave: Wave) {
         self.core.queue.push_back(Command::Wave { pin, wave: Rc::new(wave) });
         self.settle();
     }
-    /// Absolute maximum ratings of an MCU pin. Without this, supply pins take 4 V and the rest 5.5 V.
-    pub fn mcu_limit_volts(&mut self, pin: PinId, min: f64, max: f64) {
+    /// Absolute maximum ratings of a pin against ground; exceeding them is reported. Processors declare them for every pin
+    /// before they first run.
+    pub fn limit_volts(&mut self, pin: PinId, min: f64, max: f64) {
         self.core.limit_volts(pin, min, max);
         self.settle();
     }
-    pub fn take_mcu_events(&mut self) -> Vec<McuEvent> {
-        std::mem::take(&mut self.core.mcu_events)
+    /// What happened to the pins of a processor since it last asked, in the order it happened.
+    pub fn take_events(&mut self, processor: PartId) -> Vec<PinEvent> {
+        self.core.events_of(processor).map_or_default(std::mem::take)
     }
-    pub fn has_mcu_events(&self) -> bool {
-        !self.core.mcu_events.is_empty()
+    pub fn has_events(&self, processor: PartId) -> bool {
+        self.core.queue_of(processor).is_some_and(|queue| !self.core.events[queue].is_empty())
     }
-    /// `take_mcu_events` without allocating: clears `buffer`, fills it and keeps its old storage for next time.
-    pub fn swap_mcu_events(&mut self, buffer: &mut Vec<McuEvent>) {
+    /// `take_events` without allocating: clears `buffer`, fills it and keeps its old storage for next time.
+    pub fn swap_events(&mut self, processor: PartId, buffer: &mut Vec<PinEvent>) {
         buffer.clear();
-        std::mem::swap(buffer, &mut self.core.mcu_events);
+        if let Some(events) = self.core.events_of(processor) {
+            std::mem::swap(buffer, events);
+        }
     }
     pub fn level(&self, pin: PinId) -> Level {
         self.core.level(pin)
@@ -341,6 +382,23 @@ impl Fabric {
     }
     pub fn part_name(&self, part: PartId) -> &str {
         self.core.part_info.get(part.0 as usize).map_or("?", |p| &p.reference)
+    }
+    /// The part with this reference.
+    pub fn part(&self, reference: &str) -> Option<PartId> {
+        self.core.part_info.iter().position(|p| p.reference == reference).map(|index| PartId(index as u32))
+    }
+    /// First pin of a part with this role ("PA5", "BOOT0", "CS").
+    pub fn pin_of(&self, part: PartId, role: &str) -> Option<PinId> {
+        self.core.find_pin(part, role)
+    }
+    /// All pins of a part with this role, for supplies with several pads.
+    pub fn pins_of(&self, part: PartId, role: &str) -> Vec<PinId> {
+        self.core.pins_named(part, role).collect()
+    }
+    /// Every pin of a part, in the order of the board, with its role.
+    pub fn pins(&self, part: PartId) -> impl Iterator<Item = (PinId, &str)> {
+        let pins = self.core.part_info.get(part.0 as usize).map_or(&[][..], |info| &info.pins);
+        pins.iter().map(|pin| (*pin, self.core.pin_info[pin.0 as usize].name.as_str()))
     }
     /// The net a pin is soldered to.
     pub fn net_of(&self, pin: PinId) -> Option<NetId> {
@@ -388,8 +446,7 @@ impl Fabric {
 
     // ---- outside world -----------------------------------------------------------------------------------
     pub fn set(&mut self, reference: &str, key: &str, value: &Value) -> Result<(), String> {
-        let index =
-            self.core.part_info.iter().position(|p| p.reference == reference).ok_or_else(|| format!("no part {reference}"))?;
+        let index = self.part(reference).ok_or_else(|| format!("no part {reference}"))?.0 as usize;
         let part = self.parts[index].as_mut().ok_or_else(|| format!("{reference} has no model"))?;
         let result = part.set(&mut Ctx { core: &mut self.core, part: PartId(index as u32) }, key, value);
         self.settle();
@@ -405,11 +462,25 @@ impl Fabric {
         self.with_port(reference, |part| part.serial(index).map(action))
     }
     fn with_port<R>(&mut self, reference: &str, action: impl FnOnce(&mut dyn Part) -> Option<R>) -> Option<R> {
-        let index = self.core.part_info.iter().position(|p| p.reference == reference)?;
+        let index = self.part(reference)?.0 as usize;
         let result = action(self.parts[index].as_mut()?.as_mut())?;
         self.call(index, |part, ctx| part.on_usb(ctx));
         self.settle();
         Some(result)
+    }
+    /// What a display or monitor shows.
+    pub fn screen(&self, reference: &str) -> Option<&Screen> {
+        self.parts[self.part(reference)?.0 as usize].as_ref()?.screen()
+    }
+    /// The sound a part made since the last call.
+    pub fn take_sound(&mut self, reference: &str) -> Vec<Sound> {
+        let part = self.part(reference).and_then(|part| self.parts[part.0 as usize].as_mut());
+        part.map_or_else(Vec::new, |part| part.take_sound())
+    }
+    /// Contents of a memory chip or card. `None` when the part has no memory, or is not there.
+    pub fn contents(&mut self, reference: &str) -> Option<&mut Vec<u8>> {
+        let part = self.part(reference)?.0 as usize;
+        self.parts[part].as_mut()?.contents()
     }
     pub fn report(&mut self, severity: Severity, code: &'static str, refs: &[&str], message: impl FnOnce() -> String) {
         self.core.report(severity, code, refs, message);
@@ -553,9 +624,9 @@ impl Fabric {
                 continue;
             }
             pin.last_level = level;
-            let (part, selects, pin) = (pin.part, pin.selects, PinId(id));
-            if Some(part) == self.core.mcu {
-                self.core.mcu_events.push(McuEvent::Level { pin, level });
+            let (part, selects, processor, pin) = (pin.part, pin.selects, pin.processor, PinId(id));
+            if processor != NONE {
+                self.core.events[processor as usize].push(PinEvent::Level { at: self.core.at, pin, level });
             } else if self.core.part_info[part.0 as usize].powered {
                 if selects != NONE {
                     self.select_spi(selects as usize, level);
@@ -587,7 +658,7 @@ impl Fabric {
             Command::Serial { pin, byte } => self.carry_serial(pin, byte),
             Command::Wave { pin, wave } => self.carry_wave(pin, &wave),
             Command::Clock { pin, volts, clock } => self.carry_clock(pin, volts, clock),
-            Command::WantEdges { pin, on } => self.want_edges(pin, on),
+            Command::WantEdges { pin, on } => self.set_wants_edges(pin, on),
             Command::Spi { part, wires: [sck, mosi, miso], value, hz, mode } => {
                 let answer = self.spi_transfer(sck, mosi, miso, value, hz, mode);
                 self.call(part.0 as usize, |part, ctx| part.on_spi(ctx, answer));

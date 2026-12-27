@@ -92,8 +92,8 @@ function partPanel(item) {
   const state = live.parts[item.ref];
   const dead = state?.powered === false;
   // What the firmware uses each pin for, e.g. "SPI1_SCK".
-  const functions = (item.ref === live.spec.mcu && live.update?.status?.pins) || {};
-  const facts = item.ref === live.spec.mcu ? cpuFacts() : Object.entries(state?.state ?? {}).flatMap(([key, value]) => flatten(words(key), value));
+  const functions = live.update?.status?.[item.ref]?.pins ?? {};
+  const facts = live.spec.processors.includes(item.ref) ? cpuFacts(item.ref) : Object.entries(state?.state ?? {}).flatMap(([key, value]) => flatten(words(key), value));
   return [
     h("header", {}, h("h2", {}, `${item.ref}  ${item.value}`),
       h("span", { class: dead ? "error" : "dim" }, dead ? "no power" : item.model === "Unmodelled" ? "not simulated" : item.external ? "plugged in" : "")),
@@ -132,15 +132,18 @@ function libraryPanel(ref) {
 const factList = (facts) =>
   h("dl", {}, ...facts.map(([key, value]) => h("div", { class: value.length > 18 ? "wide" : false }, h("dt", {}, key), h("dd", {}, value))));
 
-/** Nothing selected: how the microcontroller is doing. */
+/** Nothing selected: how the processors are doing. */
 function boardPanel() {
-  const facts = cpuFacts();
   const hint = h("p", { class: "dim" }, "Select a part, a pad or a net.");
-  return facts.length ? [h("header", {}, h("h2", {}, live.spec.mcu ?? "Board"), h("span", { class: "dim" }, part(live.spec.mcu)?.value ?? "")), factList(facts), hint] : [hint];
+  const panels = (live.spec?.processors ?? []).flatMap((ref) => {
+    const facts = cpuFacts(ref);
+    return facts.length ? [h("header", {}, h("h2", {}, ref), h("span", { class: "dim" }, part(ref)?.value ?? "")), factList(facts)] : [];
+  });
+  return [...panels, hint];
 }
-function cpuFacts() {
-  const status = live.update?.status;
-  if (!status || !live.spec) return [];
+function cpuFacts(ref) {
+  const status = live.update?.status?.[ref];
+  if (!status) return [];
   const resets = Object.entries(status.resets ?? {}).map(([cause, count]) => `${cause.replace(/\B[A-Z]/g, " $&").toLowerCase()} ${count}`).join(", ");
   return Object.entries({
     state: status.state,

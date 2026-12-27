@@ -283,7 +283,7 @@ fn firmware(fc: &mut Fc) -> Outcome {
 
 fn control_loop(fc: &mut Fc) -> Outcome {
     let StatusEx(status) = fc.get()?;
-    let hz = fc.link().built.sim.status()["hclk_hz"].as_f64().unwrap_or(0.0);
+    let hz = fc.link().built.first_status()["hclk_hz"].as_f64().unwrap_or(0.0);
     let detail = format!("every {} us, load {} % at {:.0} MHz", status.cycle_us, status.load_percent, hz / 1e6);
     Ok(judge(status.cycle_us > 0, detail))
 }

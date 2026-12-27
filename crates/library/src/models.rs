@@ -1,5 +1,7 @@
 //! The model table of DESIGN.md: which models there are, their pin roles and the figures they need from an entry.
 
+mod power;
+
 #[derive(Debug, Clone, Copy)]
 pub struct Model {
     pub name: &'static str,
@@ -15,12 +17,23 @@ pub struct Model {
     pub shared_output: Option<(&'static str, &'static str)>,
     /// A plug-in module, wired by the harness.
     pub external: bool,
+    /// Runs a program: listed in `BoardSpec::processors`, and simulated by a crate of its own instead of by `parts`.
+    pub processor: bool,
     /// Figures an entry must have for this model.
     pub needs: &'static [&'static str],
 }
 
-const CHIP: Model =
-    Model { name: "", roles: &[], required: &[], supplies: &[], outputs: &[], shared_output: None, external: false, needs: &[] };
+const CHIP: Model = Model {
+    name: "",
+    roles: &[],
+    required: &[],
+    supplies: &[],
+    outputs: &[],
+    shared_output: None,
+    external: false,
+    processor: false,
+    needs: &[],
+};
 const PLUG: Model = Model { external: true, ..CHIP };
 
 /// Every pin name in `library/logic/`.
@@ -50,6 +63,34 @@ pub const MODELS: &[Model] = &[
         roles: &["BOOT0", "NRST", "VBAT", "VDD", "VDDA", "VSS", "VSSA", "VCAP_1", "VCAP_2"], // and PA0..PI15
         required: &["VDD", "VSS", "NRST", "BOOT0", "PA0"],
         supplies: &[("VDD", "VSS"), ("VDDA", "VSSA"), ("VBAT", "VSS")],
+        processor: true,
+        ..CHIP
+    },
+    Model {
+        name: "ESP32S3",
+        // The chip and the modules built around it. The pads called TXD0 and RXD0 on a module are GPIO43 and GPIO44.
+        roles: &[
+            "3V3", "GND", "EN", "GPIO0", "GPIO1", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO8", "GPIO9",
+            "GPIO10", "GPIO11", "GPIO12", "GPIO13", "GPIO14", "GPIO15", "GPIO16", "GPIO17", "GPIO18", "GPIO19", "GPIO20",
+            "GPIO21", "GPIO26", "GPIO27", "GPIO28", "GPIO29", "GPIO30", "GPIO31", "GPIO32", "GPIO33", "GPIO34", "GPIO35",
+            "GPIO36", "GPIO37", "GPIO38", "GPIO39", "GPIO40", "GPIO41", "GPIO42", "GPIO43", "GPIO44", "GPIO45", "GPIO46",
+            "GPIO47", "GPIO48", "NC",
+        ],
+        required: &["3V3", "GND", "EN"],
+        supplies: &[("3V3", "GND")],
+        processor: true,
+        ..CHIP
+    },
+    Model {
+        name: "ICE40",
+        // I/O pads are called after the pad number, as in a .pcf file
+        roles: &[
+            "VCC", "VCCIO_0", "VCCIO_1", "VCCIO_2", "VCCIO_3", "SPI_VCC", "VCCPLL0", "VCCPLL1", "VPP_2V5", "VPP_FAST", "GND",
+            "GNDPLL0", "GNDPLL1", "CDONE", "CRESET", "NC",
+        ],
+        required: &["VCC", "GND", "CDONE", "CRESET"],
+        supplies: &[("VCC", "GND"), ("SPI_VCC", "GND")],
+        processor: true,
         ..CHIP
     },
     Model {
@@ -332,7 +373,7 @@ pub const MODELS: &[Model] = &[
 ];
 
 pub fn all() -> impl Iterator<Item = &'static Model> {
-    MODELS.iter()
+    MODELS.iter().chain(power::MODELS)
 }
 
 pub fn find(name: &str) -> Option<&'static Model> {

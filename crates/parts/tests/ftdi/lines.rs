@@ -1,6 +1,6 @@
 //! UART and bit-bang modes.
 use crate::bench::{Bench, MS, US};
-use board::{McuEvent, SerialByte};
+use board::{PinEvent, SerialByte};
 
 /// Divisor and index as the drivers send them, for port 1.
 fn set_baud(bench: &mut Bench, value: u16, high: u16) {
@@ -8,11 +8,11 @@ fn set_baud(bench: &mut Bench, value: u16, high: u16) {
 }
 fn heard(bench: &mut Bench, net: &str) -> Vec<SerialByte> {
     let wire = bench.pin(net);
-    let byte = |event: &McuEvent| match event {
-        McuEvent::Serial { pin, byte } if *pin == wire => Some(*byte),
+    let byte = |event: &PinEvent| match event {
+        PinEvent::Serial { pin, byte, .. } if *pin == wire => Some(*byte),
         _ => None,
     };
-    bench.fabric.take_mcu_events().iter().filter_map(byte).collect()
+    bench.events().iter().filter_map(byte).collect()
 }
 
 /// FT232R datasheet: 3 MHz / (n + x), x in eighths. The divisors are those that pyftdi and libftdi send, also for the H
@@ -43,7 +43,7 @@ fn baud_rates() {
 fn characters_both_ways() {
     let mut bench = Bench::configured(&[], vec![]);
     set_baud(&mut bench, 0xC068, 2);
-    bench.fabric.take_mcu_events();
+    bench.events();
     let start = bench.fabric.now();
     bench.write(1, b"Hi");
     assert!(bench.high("ACBUS0"), "TXDEN");
@@ -55,16 +55,16 @@ fn characters_both_ways() {
     assert!(!bench.high("ACBUS0") && bench.fabric.now() - start == MS);
     // from the board
     let wire = bench.pin("ADBUS1");
-    bench.fabric.mcu_drive(wire, 3.3, 30.0);
+    bench.fabric.drive(wire, 3.3, 30.0);
     for byte in *b"ok\r" {
-        bench.fabric.mcu_send_serial(wire, SerialByte::new(byte, 115_200));
+        bench.fabric.send_serial(wire, SerialByte::new(byte, 115_200));
         bench.wait(87 * US);
     }
     assert_eq!(bench.read(1, 3), b"ok\r");
     // the event character sends a packet at once
     bench.order(0x06, 0x100 | u16::from(b'\n'), 1);
     bench.transfer(1, 512);
-    bench.fabric.mcu_send_serial(wire, SerialByte::new(b'\n', 115_200));
+    bench.fabric.send_serial(wire, SerialByte::new(b'\n', 115_200));
     assert_eq!(bench.transfer(1, 512), (vec![0x02, 0x60, b'\n'], 0));
 }
 
@@ -99,10 +99,10 @@ fn flow_control() {
     assert_eq!(heard(&mut bench, "ADBUS0").len(), 3);
     // RTS# goes high before the buffer runs over
     let wire = bench.pin("ADBUS1");
-    bench.fabric.mcu_drive(wire, 3.3, 30.0);
+    bench.fabric.drive(wire, 3.3, 30.0);
     let mut sent = 0;
     while !bench.high("ADBUS2") {
-        bench.fabric.mcu_send_serial(wire, SerialByte::new(sent as u8, 3_000_000));
+        bench.fabric.send_serial(wire, SerialByte::new(sent as u8, 3_000_000));
         bench.wait(3400);
         sent += 1;
         assert!(sent < 5000);
@@ -112,11 +112,11 @@ fn flow_control() {
     assert_eq!((packets.len(), bench.high("ADBUS2")), (3584, false), "room again");
     // XON/XOFF
     bench.order(0x02, 0x1311, 0x0400 | 1);
-    bench.fabric.mcu_send_serial(wire, SerialByte::new(0x13, 3_000_000));
+    bench.fabric.send_serial(wire, SerialByte::new(0x13, 3_000_000));
     bench.write(1, b"x");
     bench.wait(MS);
     assert_eq!(heard(&mut bench, "ADBUS0"), []);
-    bench.fabric.mcu_send_serial(wire, SerialByte::new(0x11, 3_000_000));
+    bench.fabric.send_serial(wire, SerialByte::new(0x11, 3_000_000));
     bench.wait(MS);
     assert_eq!(heard(&mut bench, "ADBUS0").len(), 1);
 }
@@ -127,7 +127,7 @@ fn data_formats_and_errors() {
     set_baud(&mut bench, 0x0004, 2);
     let mut send = |format: u16, value: u8| {
         bench.order(0x04, format, 1);
-        bench.fabric.take_mcu_events();
+        bench.events();
         bench.write(1, &[value]);
         bench.wait(MS);
         heard(&mut bench, "ADBUS0")[0]
@@ -141,11 +141,11 @@ fn data_formats_and_errors() {
     assert_eq!((byte.value, byte.even_parity), (0x87, false));
     bench.order(0x04, 7 | 2 << 8, 1);
     let wire = bench.pin("ADBUS1");
-    bench.fabric.mcu_drive(wire, 3.3, 30.0);
+    bench.fabric.drive(wire, 3.3, 30.0);
     bench.transfer(1, 512);
-    bench.fabric.mcu_send_serial(wire, SerialByte::new(0x87, 3_000_000));
+    bench.fabric.send_serial(wire, SerialByte::new(0x87, 3_000_000));
     assert_eq!(bench.transfer(1, 512).0, [0x02, 0x60, 0x07]);
-    bench.fabric.mcu_send_serial(wire, SerialByte::new(0x07, 3_000_000));
+    bench.fabric.send_serial(wire, SerialByte::new(0x07, 3_000_000));
     assert_eq!(bench.transfer(1, 512).0, [0x02, 0x64, 0x07], "parity error");
     // a break holds the line
     bench.order(0x04, 8 | 1 << 14, 1);

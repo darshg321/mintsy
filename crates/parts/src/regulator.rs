@@ -3,7 +3,7 @@ use board::{Ctx, Ns, Part, PartSpec, PinId, Severity};
 use serde_json::{Value, json};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Mode {
+pub(crate) enum Mode {
     Off,
     /// Holding the output at its target.
     Holding,
@@ -16,16 +16,16 @@ enum Mode {
 }
 
 /// The pass element: holds a voltage, limits its current, never sinks.
-struct Output {
+pub(crate) struct Output {
     pin: PinId,
     ohms: f64,
     /// Current at which it stops regulating.
-    trip_amps: f64,
+    pub trip_amps: f64,
     /// Switches off and retries (hiccup) instead of delivering a constant current into the short.
     hiccup: bool,
     /// Resistance to ground when switched off, if the chip discharges its output.
     discharge: Option<f64>,
-    mode: Mode,
+    pub mode: Mode,
     /// Starts at one moment in time. A regulator that pulls down its own supply would start and stop forever.
     starts: (Ns, u32),
 }
@@ -34,10 +34,10 @@ struct Output {
 const STARTS_MAX: u32 = 8;
 
 impl Output {
-    fn new(pin: PinId, ohms: f64, trip_amps: f64, hiccup: bool) -> Self {
+    pub fn new(pin: PinId, ohms: f64, trip_amps: f64, hiccup: bool) -> Self {
         Self { pin, ohms, trip_amps, hiccup, discharge: None, mode: Mode::Off, starts: (0, 0) }
     }
-    fn settle(&mut self, ctx: &mut Ctx, target: Option<f64>) {
+    pub fn settle(&mut self, ctx: &mut Ctx, target: Option<f64>) {
         let volts = ctx.volts(self.pin);
         let amps = ctx.amps(self.pin);
         let mode = match (target, self.mode) {
@@ -72,20 +72,20 @@ impl Output {
             _ => ctx.release(self.pin),
         }
     }
-    fn amps(&self, ctx: &Ctx) -> f64 {
+    pub fn amps(&self, ctx: &Ctx) -> f64 {
         // the first pass into a short computes a huge current that never flows
         let flows = matches!(self.mode, Mode::Holding | Mode::Limiting);
         if flows { ctx.amps(self.pin).clamp(0.0, self.trip_amps) } else { 0.0 }
     }
     /// The pause after a trip is over: true if there is something to retry.
-    fn retry(&mut self) -> bool {
+    pub fn retry(&mut self) -> bool {
         let tripped = self.mode == Mode::Tripped;
         if tripped {
             (self.mode, self.starts) = (Mode::Off, (0, 0));
         }
         tripped
     }
-    fn check(&self, ctx: &mut Ctx, target: f64, input: PinId) {
+    pub fn check(&self, ctx: &mut Ctx, target: f64, input: PinId) {
         if self.mode == Mode::Tripped && self.starts.1 > STARTS_MAX {
             let (name, input) = (ctx.reference(), ctx.net_name(input));
             ctx.report(Severity::Error, "supply-too-weak", &[&name, &input], || {
@@ -272,6 +272,22 @@ const DROPOUT_RATIO: f64 = 1.08;
 /// loop chases a feedback voltage that is not updated any more.
 const SETTLED_VOLTS: f64 = 5e-4;
 
+/// Where a converter puts its output next so that its feedback pin sees `vref`. `held` is what it drives now, if it does.
+/// Infinite when nothing comes back from the output: then the loop pushes as hard as it can.
+pub(crate) fn regulated(vref: f64, out: f64, sensed: f64, held: Option<f64>) -> f64 {
+    if out < 0.01 && held.is_none() {
+        // not running yet: any voltage will do to measure the divider
+        return vref;
+    }
+    if sensed <= out * 1e-3 {
+        return f64::INFINITY;
+    }
+    // step by what the divider says is missing: exact for a plain divider, converging for any other
+    let missing = (vref - sensed) * out / sensed;
+    let from = held.unwrap_or(out);
+    if missing.abs() < SETTLED_VOLTS { from } else { (from + missing).max(0.0) }
+}
+
 impl Buck {
     pub fn new(spec: &PartSpec) -> Self {
         // Defaults from the TPSM84209 datasheet; 4.8 A is its overcurrent threshold. Ranges that differ from chip to
@@ -339,19 +355,10 @@ impl Part for Buck {
             let limit = vin / DROPOUT_RATIO;
             let out = ctx.volts(output.pin).unwrap_or(0.0);
             let sensed = pins.feedback.and_then(|pin| ctx.volts(pin)).unwrap_or(0.0);
-            let from = if output.mode == Mode::Holding { self.target.unwrap_or(out) } else { out };
             if output.mode == Mode::Tripped {
                 self.target.unwrap_or(limit).min(limit)
-            } else if out < 0.01 && output.mode != Mode::Holding {
-                // not running yet: any voltage will do to measure the divider
-                self.vref.min(limit)
-            } else if sensed > out * 1e-3 {
-                // step by what the divider says is missing: exact for a plain divider, converging for any other
-                let missing = (self.vref - sensed) * out / sensed;
-                if missing.abs() < SETTLED_VOLTS { from.min(limit) } else { (from + missing).clamp(0.0, limit) }
             } else {
-                // the output is up but nothing comes back: the loop pushes as hard as it can
-                limit
+                regulated(self.vref, out, sensed, self.target.filter(|_| output.mode == Mode::Holding)).min(limit)
             }
         });
         output.settle(ctx, self.target);
