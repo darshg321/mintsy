@@ -446,10 +446,16 @@ impl Soc {
         self.gpio.reroute(pad);
         self.gpio_apply(mem, pad);
         self.gpio_see(mem, pad);
+        self.gpio_listeners_changed(mem);
         let number = usize::from(self.gpio.carries[pad]);
         if number != signal::NONE && !signal::is_simulated(number) {
             self.report_feature(Unit::Gpio, &format!("the output {} at GPIO{pad}", signal::output_name(number)));
         }
+    }
+
+    /// Somebody inside the chip may have begun to look at a pad, or stopped: see `is_watched`.
+    fn gpio_listeners_changed(&mut self, mem: &mut Memory) {
+        self.ledc_refresh(mem);
     }
 
     fn gpio_apply_all(&mut self, mem: &mut Memory) {
@@ -529,6 +535,7 @@ impl Soc {
                 let (n, wire) = ((number - signal::UART_DATA) / 3, (number - signal::UART_DATA) % 3);
                 self.uart_input(mem, n, wire, high);
             }
+            signal::RMT..=84 => self.rmt_input(mem, number - signal::RMT, high),
             _ if signal::PASS.contains(&number) => self.gpio_drive(mem, number, Some(Drive::from(high))),
             _ => {}
         }
