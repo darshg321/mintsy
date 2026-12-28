@@ -413,14 +413,23 @@ colour or a text, each a `key` of `Part::set` whose present value `describe` sho
 A buffer or gate in one data line of an SPI chip makes that chip hear the bytes bit by bit, a gate passes a clock on while it is
 open, and where two clocks meet in a gate every edge counts. Nobody has to declare any of this.
 
-**Measurements.** `fabric.measure("U3")` gives volts and amps at every pin of a part, its power and an estimate of its
-temperature (`crates/board/src/measure.rs`), worked out when asked. `fabric.inspect()`, called by `Machine` every 100 ms of board
-time, reports supplies that leave parts without power for half a second and parts that get far too hot. Supply currents are
-as good as the models: a part that never calls `ctx.load` shows none.
+**Measurements.** `fabric.meter()` is the board at one moment, and `meter.read("U3")` gives volts and amps at every pin of a part, its power and
+an estimate of its temperature with the range it can be in (`crates/board/src/measure.rs`), worked out when asked; `fabric.measure("U3")` is
+the short form for one part. The currents of every net add up to within a few microamperes, at any moment. While the board runs, changes below
+about 0.4 mA wait: they come with every edge of a signal, and would make each cost as much as solving the power supply. The meter works them
+in on a copy, and every 10 ms the board does so too; until then a regulator can take up to 1 mA more or less than it gives.
+`fabric.inspect()`, called by `Machine` every 100 ms of board time, reports supplies that leave parts without power for half a second and parts
+that get far too hot. `fabric.probe(net, true)` and `take_samples()` are an oscilloscope: every voltage with its time, in steps.
+
+**Supply currents** are figures of an entry, in microamperes. A chip that always takes about the same needs no code: `supply_ua` is taken at its
+first rail, `supply_dvdd_ua` at its pin `DVDD`. A model that has modes names them, and `kit::electrical::Appetite` looks up the figure: `sleep_ua`,
+`measure_ua`. Regulators have `quiescent_ua`. What a mode without a figure takes counts as nothing.
 
 **Outputs.** A logic output is a resistor, up to the point where it fights another one: then both follow the square law of a MOS
 transistor, so the stronger one wins as it does on a bench. The figures for that are an estimate, see `SATURATES` in `solver.rs`.
-What a pin declared with `ctx.feed` drives high comes out of its supply.
+What a chip drives high comes out of its supply, so a dead chip holds nothing up and the current of an LED at an output is part of the current of
+its rail (`feeds.rs`). A chip whose rails are on several nets says which of them feeds its pins (`ctx.feed_rest`, `ctx.feed`), and processors
+call `fabric.feed`. A PWM too fast to be made of edges is on the wire as its average; LEDs account for that.
 
 **Sound.** A processor hands its I2S controller's frames to `fabric.i2s_frames` in runs of a few milliseconds when they are
 over, and gets what the chips on the bus sent meanwhile; `fabric.pdm_bits` does the same for one-bit microphones. Behind a
