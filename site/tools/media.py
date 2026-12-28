@@ -39,10 +39,10 @@ SHOTS = {
     "measure": {
         "board": ICE, "size": WIDE,
         "steps": ["wait:1", "do:pause", "bottom:330", "record:/iCE_SCK,/FLASH_CS,/FLASH_MOSI|IO0,/FLASH_MISO|IO1", "wait:0.3", "do:reset", "do:pause", "go:Record,0", "click",
-                  "wait:2", "go:480.9,600,0", "zoom:40", "wait:0.2", "zoom:12", "wait:0.5", "away", "wait:0.3"],
+                  "wait:2", "go:1131.5,600,0", "zoom:40", "wait:0.2", "zoom:12", "wait:0.5", "away", "wait:0.3"],
         "phone": {"size": "560x640", "steps": [
             "wait:1", "do:pause", "bottom:330", "record:/iCE_SCK,/FLASH_CS,/FLASH_MOSI|IO0,/FLASH_MISO|IO1", "wait:0.3", "do:reset", "do:pause", "go:Record,0", "click",
-            "wait:2", "go:284.9,490,0", "zoom:40", "wait:0.2", "zoom:18", "wait:0.4", "away", "wait:0.3"]},
+            "wait:2", "go:513.8,490,0", "zoom:40", "wait:0.2", "zoom:18", "wait:0.4", "away", "wait:0.3"]},
     },
     "both": {
         "board": DEMO, "size": "920x620",
