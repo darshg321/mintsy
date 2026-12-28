@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used)]
 use board::Level;
 use serde_json::json;
-use testbench::{Bench, MS, chip, resistor};
+use testbench::{Bench, MS, chip, register, resistor};
 
 const RED: [u8; 3] = [255, 0, 0];
 const GREEN: [u8; 3] = [0, 255, 0];
@@ -15,6 +15,7 @@ struct Display(Bench);
 impl Display {
     /// A bare display with its 12 contacts; its light hangs on a 5 V supply through a resistor.
     fn new() -> Self {
+        register(&tft::MODULE);
         let pins = [
             ("GND", "GND"),
             ("LEDK", "LIGHT"),
@@ -180,6 +181,7 @@ fn scrolling() {
 /// 9.1.3: the identity is 85h 85h 52h, one clock late.
 #[test]
 fn it_says_who_it_is() {
+    register(&tft::MODULE);
     let pins = [("GND", "GND"), ("VDD", "+3V3"), ("DC", "DC"), ("CS", "CS"), ("SCK", "SCK"), ("SDI", "MOSI"), ("SDO", "MISO")];
     let mut bench = Bench::new(vec![chip("U1", "ST7789", &pins)]);
     bench.drive("+3V3", 3.3);

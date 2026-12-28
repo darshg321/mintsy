@@ -302,7 +302,8 @@ impl Device for SpiNand {
 
     fn reset(&mut self, io: &mut Io) {
         (self.status, self.lock, self.config, self.count) = (0, ALL_LOCKED, CORRECTS, 0);
-        self.begin_work(io, Work::Reset, 1);
+        // the shell keeps it deaf for as long as it takes to get ready
+        self.finish(io, Work::Reset);
         if let Some(why) = self.trouble.take() {
             io.warn(Kind::Program, |name| format!("{name} starts erased: {why}"));
         }

@@ -1,11 +1,12 @@
 //! An MT29F1G01 as the driver of the Dhara library uses it, against the numbers of its data sheet.
 #![allow(clippy::unwrap_used)]
-use testbench::{Bench, MS, spi};
+use testbench::{Bench, MS, register, spi};
 
 struct Nand(Bench);
 
 impl Nand {
     fn new() -> Self {
+        register(&spi_nand::MODULE);
         Self(spi("MT29F1G01ABAFDWB", &[("VDD", "+3V3"), ("SCK", "SCK"), ("SDI", "MOSI"), ("WP", "+3V3"), ("HOLD", "+3V3")]))
     }
     fn send(&mut self, bytes: &[u8]) -> Vec<u8> {

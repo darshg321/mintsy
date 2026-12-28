@@ -1,8 +1,9 @@
 #![allow(clippy::unwrap_used)]
-use testbench::{Bench, MS, chip, near, resistor};
+use testbench::{Bench, MS, chip, near, register, resistor};
 
 /// A CD74HC4067 with a voltage at two of its channels and a load at the common pin.
 fn bench(supply: f64) -> Bench {
+    register(&analog_switch::MODULE);
     let pins = [
         ("COM", "OUT"),
         ("Y0", "A"),
