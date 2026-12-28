@@ -183,7 +183,7 @@ fn shortcuts_change_nothing() {
     let mut random = 0x1234_5678_u32;
     let mut next = move || {
         random = random.wrapping_mul(0x915F_77F5).wrapping_add(0x6C07_8965);
-        random ^ random >> 15
+        random ^ (random >> 15)
     };
     let mut skipped = 0;
     for _ in 0..3_000 {
@@ -192,11 +192,11 @@ fn shortcuts_change_nothing() {
             .map(|_| {
                 let (delay, target) = ((next() % 4) << 8, next() % length);
                 (match next() % 8 {
-                    0..=3 => (next() % 8) << 5 | target,
+                    0..=3 => ((next() % 8) << 5) | target,
                     4 => 0xA042,
-                    5 => 0xE020 | (next() % 2) << 6 | next() % 32,
-                    6 => 0xE000 | next() % 2,
-                    _ => 0xA020 | next() % 3,
+                    5 => 0xE020 | ((next() % 2) << 6) | (next() % 32),
+                    6 => 0xE000 | (next() % 2),
+                    _ => 0xA020 | (next() % 3),
                 } | delay) as u16
             })
             .collect();

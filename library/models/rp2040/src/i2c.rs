@@ -166,9 +166,9 @@ impl Soc {
                     let value = self.fabric.i2c_read(scl);
                     let i2c = &mut self.i2c[index];
                     if i2c.rx.len() < DEPTH {
-                        i2c.rx.push_back(value)
+                        i2c.rx.push_back(value);
                     } else {
-                        i2c.raised |= RX_OVER
+                        i2c.raised |= RX_OVER;
                     }
                     true
                 } else {
@@ -227,13 +227,13 @@ impl Soc {
             0x00 => i2c.con,
             0x04 => i2c.target,
             0x08 => i2c.own,
-            0x10 => match i2c.rx.pop_front() {
-                Some(value) => value.into(),
-                None => {
+            0x10 => i2c.rx.pop_front().map_or_else(
+                || {
                     i2c.raised |= RX_UNDER;
                     0
-                }
-            },
+                },
+                u32::from,
+            ),
             0x14..=0x20 => i2c.counts[(offset as usize - 0x14) / 4],
             0x2C => i2c.raw() & i2c.mask,
             0x30 => i2c.mask,
@@ -256,7 +256,8 @@ impl Soc {
             0x60 => clear(STOP_DET),
             0x64 => clear(START_DET),
             0xA8 => clear(RESTART_DET),
-            0x6C => i2c.enabled.into(),
+            // IC_ENABLE and IC_ENABLE_STATUS
+            0x6C | 0x9C => i2c.enabled.into(),
             // ACTIVITY, TFNF, TFE, RFNE, RFF, MST_ACTIVITY
             0x70 => {
                 let active = u32::from(i2c.step != Step::Idle);
@@ -273,7 +274,6 @@ impl Soc {
             0x80 => i2c.abort,
             0x88..=0x90 => i2c.dma[(offset as usize - 0x88) / 4],
             0x94 => i2c.hold[1],
-            0x9C => i2c.enabled.into(),
             0xA0 => i2c.spike,
             0xF8 => 0x3230_312A,
             0xFC => 0x4457_0140,

@@ -187,8 +187,6 @@ impl Soc {
     pub(crate) fn xip_register(&mut self, offset: u32) -> u32 {
         match offset {
             0x00 => self.xip.ctrl,
-            // FLUSH: a read waits until the flush is over
-            0x04 => 0,
             0x08 => {
                 u32::from(self.now >= self.xip.flushed_at)
                     | u32::from(self.xip.stream.is_empty()) << 1

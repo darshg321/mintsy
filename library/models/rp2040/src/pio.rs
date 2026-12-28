@@ -308,7 +308,7 @@ impl Machine {
     }
 
     /// Flag number of an instruction, relative to the machine if it says so (3.4.9).
-    fn flag(&self, number: u32, index: usize) -> u8 {
+    fn flag(number: u32, index: usize) -> u8 {
         let bit = if number & 0x10 != 0 { number & 4 | (number + index as u32) & 3 } else { number & 7 };
         1 << bit
     }
@@ -397,7 +397,7 @@ impl Machine {
                     0 => (cycle.inputs >> number) & 1 != 0,
                     1 => (cycle.inputs >> ((number + ((self.pinctrl >> 15) & 31)) & 31)) & 1 != 0,
                     2 => {
-                        let flag = self.flag(number, cycle.index);
+                        let flag = Self::flag(number, cycle.index);
                         let set = cycle.flags & flag != 0;
                         if set && polarity {
                             cycle.change.lower |= flag;
@@ -477,7 +477,7 @@ impl Machine {
                 Done::Next
             }
             6 => {
-                let flag = self.flag(word & 31, cycle.index);
+                let flag = Self::flag(word & 31, cycle.index);
                 if word & 0x40 != 0 {
                     cycle.change.lower |= flag;
                     return Done::Next;
@@ -731,10 +731,11 @@ impl Pio {
         if self.bypass == 0 { late } else { late & !self.bypass | past.at(at.saturating_sub(BYPASSED)) as u32 & self.bypass }
     }
 
-    #[inline(always)]
+    #[inline]
     fn step(&mut self, index: usize, at: Cycles, horizon: Cycles, inputs: u32, change: &mut Change) {
         let machine = &mut self.machines[index];
-        let mut cycle = Cycle { at, index, inputs, flags: self.flags, change, out: &mut self.out, oe: &mut self.oe, debug: &mut self.debug };
+        let mut cycle =
+            Cycle { at, index, inputs, flags: self.flags, change, out: &mut self.out, oe: &mut self.oe, debug: &mut self.debug };
         let place = machine.pc;
         machine.step(&self.memory, &mut cycle);
         match machine.stall {

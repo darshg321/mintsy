@@ -232,7 +232,6 @@ impl Rp2040 {
             }
             let Some(stop) = self.cores[core].as_mut().and_then(|core| core.stop.take()) else { continue };
             match stop {
-                Stop::Deadline => {}
                 // SYSRESETREQ resets the core that asked, nothing else (2.4.2.9)
                 Stop::ResetRequested => {
                     self.reset_core(core);
@@ -240,7 +239,7 @@ impl Rp2040 {
                         self.count_restart("its program asked for it");
                     }
                 }
-                Stop::Breakpoint { .. } => {}
+                Stop::Deadline | Stop::Breakpoint { .. } => {}
                 Stop::Lockup { pc, reason } => self.lock_up(core, pc, &reason),
             }
         }
@@ -351,7 +350,7 @@ impl Rp2040 {
         volts.into_iter().reduce(pick)
     }
 
-    fn report(&mut self, severity: Severity, kind: Kind, pin: &str, text: String) {
+    fn report(&mut self, severity: Severity, kind: Kind, pin: &str, text: &str) {
         let name = self.soc.name.clone();
         self.soc.fabric.report(severity, kind, &[&name, pin], || format!("{name}: {text}"));
     }
@@ -364,7 +363,7 @@ impl Rp2040 {
                 Severity::Error,
                 Kind::Limits,
                 "IOVDD",
-                format!("IOVDD has {volts:.2} V; more than {IO_MAX} V destroys the chip"),
+                &format!("IOVDD has {volts:.2} V; more than {IO_MAX} V destroys the chip"),
             );
         }
         let powered = io.filter(|volts| (IO_MIN..=IO_MAX).contains(volts));
@@ -388,7 +387,7 @@ impl Rp2040 {
                 Severity::Error,
                 Kind::Limits,
                 "DVDD",
-                format!("DVDD has {volts:.2} V; the core works with 1.1 V and stands no more than {CORE_MAX} V"),
+                &format!("DVDD has {volts:.2} V; the core works with 1.1 V and stands no more than {CORE_MAX} V"),
             );
         }
         let core_works = core.is_some_and(|volts| volts >= if self.held == Held::NoPower { CORE_START } else { CORE_STOP });
@@ -398,7 +397,7 @@ impl Rp2040 {
                 Severity::Error,
                 Kind::Power,
                 "DVDD",
-                format!("DVDD has {volts:.2} V instead of 1.1 V, so the core does not run"),
+                &format!("DVDD has {volts:.2} V instead of 1.1 V, so the core does not run"),
             );
         }
         if powered != self.vdd {

@@ -109,7 +109,6 @@ impl Soc {
             // revision 2 (B2), part 2, Raspberry Pi
             (0, 0x00) => 0x2000_2927,
             (0, 0x04) => 2, // PLATFORM: ASIC
-            (0, 0x40) => 0,
             (1, 0x00..=0x18) => system.syscfg[(offset / 4) as usize],
             (3, 0x00) => system.resets,
             (3, 0x04) => system.resets_watchdog,
@@ -119,14 +118,13 @@ impl Soc {
             (4, 0x08) => system.psm_watchdog,
             (4, 0x0C) => PSM_ALL & !(system.psm_off & !system.psm_on),
             (12, 0x00) => system.priority,
-            (12, 0x04) => 1,
             (12, 0x08..=0x24) if offset & 4 != 0 => system.perf[(offset as usize - 0x0C) / 8],
-            (12, _) => 0,
             // ROK: the output is there
             (25, 0x00) => system.vreg | 1 << 12,
             (25, 0x04) => system.brown_out,
             (25, 0x08) => system.chip_reset,
-            (27, 0x00) => 1,
+            // the bus follows its priorities at once; the test bench is an ASIC
+            (12, 0x04) | (27, 0x00) => 1,
             _ => 0,
         }
     }

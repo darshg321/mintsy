@@ -1,4 +1,4 @@
-//! Winbond's W25QxxJV SPI flash from 2 to 16 MB. Section numbers refer to the W25Q128JV data sheet, revision F; the smaller ones differ in
+//! Winbond's `W25QxxJV` SPI flash from 2 to 16 MB. Section numbers refer to the W25Q128JV data sheet, revision F; the smaller ones differ in
 //! size, identity and times, which are in their entries.
 //!
 //! A master that sends whole bytes gets the bytes of dual and quad instructions like any others: on how many lines they

@@ -138,7 +138,6 @@ impl Clocks {
         // DIV: 0xAA0 + divider, 0 for 32; anything else is 32 (2.17.6); the reset value is 16
         let div = match self.rosc[4] {
             0 => 16.0,
-            0xAA0 => 32.0,
             value @ 0xAA1..=0xABF => f64::from(value - 0xAA0),
             _ => 32.0,
         };
@@ -232,7 +231,8 @@ impl Clocks {
                 },
             },
             0x78 => self.resus,
-            0x7C => self.resurrected.into(),
+            // RESUS_STATUS, and INTR
+            0x7C | 0xB8 => self.resurrected.into(),
             0x80..=0x97 => self.fc0[(offset as usize - 0x80) / 4],
             // STATUS: DONE, and FAIL or PASS by the limits; the result is there at once
             0x98 => {
@@ -246,7 +246,6 @@ impl Clocks {
             0xB4 => 0x7FFF,
             0xBC => self.enable,
             0xC0 => self.force,
-            0xB8 => self.resurrected.into(),
             0xC4 => self.irq().into(),
             _ => 0,
         }
