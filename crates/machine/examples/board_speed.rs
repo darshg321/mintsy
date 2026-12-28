@@ -1,5 +1,5 @@
 //! How fast whole boards run, with models from files as in the program itself, or linked in:
-//! `cargo run --profile fast -p machine --example speed -- [--linked] [--ms N] [--program PART FILE] board.toml`.
+//! `cargo run --profile fast -p machine --example board_speed -- [--linked] [--ms N] [--program PART FILE] board.toml`.
 //! Prints processor time, which other programs disturb less than time on the wall, and a number that is the same whenever
 //! the board has done the same.
 use board::Program;

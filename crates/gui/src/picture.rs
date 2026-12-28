@@ -1,4 +1,5 @@
 //! The drawing of a board, made ready once: triangles for every sheet of it, and shapes to find what is under the mouse.
+use crate::layers::Picks;
 use crate::shape::{Loop, NOWHERE, Patch, Point, around, distance, is_inside, is_within, joined, pieces};
 use kicad::{Drawing, NetCopper, PartDrawing};
 
@@ -80,6 +81,8 @@ impl Part {
 pub struct Picture {
     pub width: f32,
     pub height: f32,
+    /// Its top left corner in the coordinates of `KiCad`.
+    pub origin: [f64; 2],
     /// The board with everything that stands out over its edge.
     pub extent: [f32; 4],
     /// As written in the board file.
@@ -106,6 +109,7 @@ impl Picture {
         let mut picture = Self {
             width: drawing.width as f32,
             height: drawing.height as f32,
+            origin: drawing.origin,
             outline: outline(&pieces(&drawing.outline)),
             parts: drawing.parts.iter().map(part).collect(),
             ..Self::default()
@@ -185,22 +189,25 @@ impl Picture {
     }
 
     /// What is drawn topmost there. `slack` is how far a hand may miss a pad or a track, in millimetres.
-    pub fn at(&self, point: Point, back: bool, slack: f32) -> Option<Under> {
+    pub fn at(&self, point: Point, back: bool, slack: f32, picks: Picks) -> Option<Under> {
         let pads = |slack: f32| {
             let parts = self.parts.iter().enumerate();
             let on_side = |pad: &Pad| if back { pad.back } else { pad.front };
             let mut pads = parts.flat_map(|(i, part)| part.pads.iter().enumerate().map(move |(k, pad)| (i, k, pad)));
-            pads.find(|(_, _, pad)| on_side(pad) && pad.is_near(point, slack)).map(|(i, k, _)| Under::Pad(i, k))
+            pads.find(|(_, _, pad)| picks.pads && on_side(pad) && pad.is_near(point, slack)).map(|(i, k, _)| Under::Pad(i, k))
         };
         if let Some(pad) = pads(0.0) {
             return Some(pad);
         }
         // the smallest part, if one stands on another
         let area = |part: &Part| part.size()[0] * part.size()[1];
-        let parts = self.parts.iter().enumerate().filter(|(_, part)| part.back == back);
+        let parts = self.parts.iter().enumerate().filter(|(_, part)| picks.parts && part.back == back);
         let over = parts.filter(|(_, part)| is_within(part.bounds, point, 0.0) && is_inside(&part.body, point));
         if let Some((part, _)) = over.min_by(|(_, a), (_, b)| area(a).total_cmp(&area(b))) {
             return Some(Under::Part(part));
+        }
+        if !picks.nets {
+            return pads(slack);
         }
         let side = self.side(back);
         let near = side.lines.iter().filter(|line| is_within(line.bounds, point, slack));
@@ -300,12 +307,15 @@ mod tests {
     #[test]
     fn what_is_drawn_on_top_is_found_first() {
         let picture = Picture::new(&drawing());
-        let at = |x, y| picture.at([x, y], false, 0.05);
+        let at = |x, y| picture.at([x, y], false, 0.05, Picks::default());
         assert_eq!((at(4.5, 5.0), at(6.0, 5.0)), (Some(Under::Pad(0, 0)), Some(Under::Part(0))));
         let net = |name: &str| picture.nets.iter().position(|net| net == name).map(Under::Net);
         assert_eq!((at(2.0, 1.12), at(2.0, 2.0), at(2.0, 8.0)), (net("A"), net("GND"), None));
+        let only = |picks| picture.at([4.5, 5.0], false, 0.05, picks);
+        assert_eq!(only(Picks { pads: false, ..Picks::default() }), Some(Under::Part(0)));
+        assert_eq!(only(Picks { pads: false, parts: false, nets: true }), None, "no copper there but the pad");
         // from the other side none of it can be touched
-        assert_eq!(picture.at([4.5, 5.0], true, 0.05), None);
+        assert_eq!(picture.at([4.5, 5.0], true, 0.05, Picks::default()), None);
     }
 
     #[test]
