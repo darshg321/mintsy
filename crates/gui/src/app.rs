@@ -6,6 +6,11 @@ use crate::live::{Board, Now};
 use crate::palette::Palette;
 use crate::shelf::Shelf;
 use crate::stage::{Done, Scene, Stage, Thing};
+use crate::controls::Sliders;
+use crate::tools::console::Console;
+use crate::tools::faults::Faults;
+use crate::tools::programs::Programs;
+use crate::tools::signals::Signals;
 use crate::tools::{self, Tool};
 use crate::{chosen, list, sound, start, status, theme, title};
 use eframe::egui;
@@ -53,6 +58,13 @@ pub struct App {
     pub detail: chosen::Detail,
     pub start: start::Start,
     pub sound: sound::Sound,
+    // the tools
+    pub console: Console,
+    pub signals: Signals,
+    pub power: Meter,
+    pub sliders: Sliders,
+    pub programs: Programs,
+    pub faults: Faults,
     /// The part of the `consumption` that the status bar shows.
     pub supplied: Meter,
     /// Shown for a while, until something else happens or somebody closes it.
@@ -137,6 +149,12 @@ impl App {
             detail: chosen::Detail::default(),
             start: start::Start::new(&shelf),
             sound: sound::Sound::default(),
+            console: Console::default(),
+            signals: Signals::default(),
+            power: Meter::default(),
+            sliders: Sliders::default(),
+            programs: Programs::default(),
+            faults: Faults::default(),
             supplied: Meter::default(),
             notice: None,
             errands: Vec::new(),
@@ -170,11 +188,19 @@ impl App {
         }
         self.chosen = thing;
     }
-    /// Puts nets into the recorder.
-    pub fn record(&mut self, _nets: &[String]) {
+    /// Puts nets into the recorder and opens it.
+    pub fn record(&mut self, nets: &[String]) {
+        let Some(board) = self.board.clone() else { return };
+        tools::signals::prepare(self, &board);
+        for net in nets {
+            if !self.signals.nets.contains(net) {
+                self.signals.nets.push(net.clone());
+            }
+        }
+        let nets = json!(self.signals.nets);
+        self.keep("nets", nets);
         self.open(Some(Tool::Signals));
     }
-    pub fn ask_for_a_file(&mut self) {}
     pub fn open(&mut self, tool: Option<Tool>) {
         self.docks.tool = tool;
         self.docks.last_tool = tool.unwrap_or(self.docks.last_tool);
@@ -233,6 +259,11 @@ impl App {
                 for plug in board.main_plugs() {
                     self.hands.plug(&self.link, &plug.name, !self.now.is_in(&plug.name));
                 }
+            }
+            Action::Record => {
+                tools::signals::prepare(self, &board);
+                self.open(Some(Tool::Signals));
+                self.signals.record(&self.link);
             }
             Action::NextProblem => self.go_to_problem(1),
             Action::LastProblem => self.go_to_problem(-1),
@@ -294,6 +325,7 @@ impl App {
             self.meet(seen.board.clone());
         }
         self.board = seen.board;
+        self.console.update(&self.now);
         if let Some(trouble) = seen.trouble {
             self.say(trouble);
         }
@@ -330,9 +362,11 @@ impl App {
             self.chosen = None;
             self.problem = None;
             self.hands = Hands::default();
+            self.console = Console::default();
         }
         self.detail = chosen::Detail::default();
         self.supplied.forget();
+        self.power.forget();
         if let Some(board) = &board {
             self.start.is_open = false;
             let is_there = |thing: &Thing| match thing {

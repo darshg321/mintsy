@@ -17,8 +17,8 @@ use egui::{
 use std::collections::BTreeMap;
 
 const HEIGHT: f32 = 27.0;
-/// Of a picture that has no place on its part.
-const PICTURE: Vec2 = vec2(168.0, 126.0);
+/// Height of a picture that has no place on its part, as a share of the window: the board is worth more.
+const PICTURE: f32 = 0.2;
 /// A window narrower than this has no room for the names of products.
 const NARROW: f32 = 1000.0;
 /// Letters of a product's name.
@@ -53,8 +53,8 @@ pub struct Signs {
 }
 
 impl Signs {
-    /// Brings the list of signs in line with the board. `wide`: the room for everything.
-    pub fn update(&mut self, ui: &Ui, scene: &Scene, wide: f32) {
+    /// Brings the list of signs in line with the board. `room`: for board and signs together.
+    pub fn update(&mut self, ui: &Ui, scene: &Scene, room: Vec2) {
         let board = scene.board;
         self.load_pictures(ui, scene);
         let connector = |at: &[String]| at.iter().find_map(|part| board.picture.find(part));
@@ -64,7 +64,7 @@ impl Signs {
             let is_in = scene.now.is_in(&plug.name);
             let feeds = kind == "Battery" || kind == "Power supply";
             let value = if feeds && is_in { feed(scene, &plug.name).unwrap_or_default() } else { String::new() };
-            let product = if wide < NARROW || product.chars().count() > LONGEST { String::new() } else { product };
+            let product = if room.x < NARROW || product.chars().count() > LONGEST { String::new() } else { product };
             labels.push(Label { name: plug.name.clone(), is: plug.is.clone(), kind, value, product, is_plug: true, ..self.blank(connector(&plug.at), board) });
         }
         for name in scene.now.screens.keys().filter(|name| board.plug(name).is_none() && own_place(scene, name).is_none()) {
@@ -78,7 +78,8 @@ impl Signs {
             let words = long(&label.kind, theme::text()) + long(&label.value, theme::mono()) + long(&label.product, theme::text());
             // in steps, or everything would move with every digit
             let wide = ((words + if label.is_plug { 36.0 } else { 12.0 }) / 6.0).ceil() * 6.0;
-            label.size = if label.has_picture { vec2(wide.max(PICTURE.x), HEIGHT + PICTURE.y) } else { vec2(wide, HEIGHT) };
+            let high = (PICTURE * room.y).clamp(60.0, 220.0).round();
+            label.size = if label.has_picture { vec2(wide.max(high * 4.0 / 3.0), HEIGHT + high) } else { vec2(wide, HEIGHT) };
         }
         let same = labels.len() == self.labels.len() && labels.iter().zip(&self.labels).all(|(a, b)| (a.size, a.bounds) == (b.size, b.bounds));
         self.changed |= !same;

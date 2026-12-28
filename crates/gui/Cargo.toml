@@ -21,6 +21,8 @@ serde_json.workspace = true
 # OpenGL instead of wgpu: a third of the size, and it starts faster
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "glow", "links", "wayland", "x11"] }
 earcut = "0.4"
+# the file dialog of the system, asked for over D-Bus: no GTK
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 
 [dev-dependencies]
 linked.workspace = true

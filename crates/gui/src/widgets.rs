@@ -52,12 +52,10 @@ pub fn line(ui: &mut Ui, name: &str, value: &str) {
         let name = capital.next().map_or_else(String::new, |first| first.to_uppercase().chain(capital).collect());
         let name = dim(ui, name);
         ui.label(name);
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| cut_label(ui, mono(value)).on_hover_text(value));
+        let is_number = value.contains(|c: char| c.is_ascii_digit());
+        let text = if is_number { mono(value) } else { RichText::new(value) };
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| cut_label(ui, text).on_hover_text(value));
     });
-}
-pub fn title(ui: &mut Ui, text: &str) {
-    ui.add_space(6.0);
-    ui.label(RichText::new(text).font(theme::strong()));
 }
 /// A line of one pixel from edge to edge.
 pub fn rule(ui: &mut Ui) {

@@ -1,5 +1,5 @@
 //! The app: a board in a window, driven by the same commands as the command line and AI agents.
-#![allow(dead_code)] // until all tools are there
+
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 pub mod app;
 mod chosen;

@@ -1,5 +1,12 @@
 //! What opens at the bottom, one at a time, and only if the board has something for it.
+mod around;
+pub mod console;
+pub mod faults;
+mod power;
 pub mod problems;
+pub mod programs;
+pub mod signals;
+mod trace;
 
 use crate::app::App;
 use crate::icons::{self, Icon};
@@ -38,8 +45,17 @@ impl Tool {
     pub fn named(title: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|tool| tool.title() == title)
     }
-    pub fn is_offered(self, _board: &Board, _now: &Now) -> bool {
-        matches!(self, Self::Problems)
+    /// Whether the board has something for it.
+    pub fn is_offered(self, board: &Board, now: &Now) -> bool {
+        match self {
+            Self::Problems => true,
+            Self::Console => !now.ports.is_empty(),
+            Self::Signals => !board.spec.nets.is_empty(),
+            Self::Power => !board.supplies.is_empty(),
+            Self::Around => !crate::controls::groups(board).is_empty(),
+            Self::Programs => !board.spec.processors.is_empty(),
+            Self::Faults => !board.spec.parts.is_empty(),
+        }
     }
 }
 
@@ -76,9 +92,17 @@ pub fn dock(app: &mut App, ui: &mut Ui, tool: Tool, board: &Board, now: &Now) {
             app.open(None);
         }
     });
-    Frame::NONE.inner_margin(Margin::symmetric(10, 6)).show(ui, |ui| {
-        if tool == Tool::Problems {
-            ScrollArea::vertical().auto_shrink(false).show(ui, |ui| problems::show(app, ui, board, now));
+    Frame::NONE.inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+        // it keeps its height, however little there is in it
+        ui.set_min_size(ui.available_size());
+        match tool {
+            Tool::Problems => _ = ScrollArea::vertical().auto_shrink(false).show(ui, |ui| problems::show(app, ui, board, now)),
+            Tool::Console => console::show(app, ui, now),
+            Tool::Signals => signals::show(app, ui, board, now),
+            Tool::Power => power::show(app, ui, board, now),
+            Tool::Around => around::show(app, ui, board, now),
+            Tool::Programs => programs::show(app, ui, board, now),
+            Tool::Faults => faults::show(app, ui, board),
         }
     });
 }

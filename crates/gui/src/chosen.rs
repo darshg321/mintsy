@@ -168,6 +168,10 @@ fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: O
             }
         }
     }
+    if state.get("mode").is_some_and(|mode| mode == "holding") {
+        state.remove("mode"); // the sentence above says so
+        state.remove("target");
+    }
     let facts = facts(&state.into());
     let (clear, rest) = facts.split_at(facts.iter().position(|fact| !fact.is_clear).unwrap_or(facts.len()));
     let clear_lines = clear.iter().map(|fact| (fact.name.clone(), fact.value.clone()));
@@ -198,25 +202,20 @@ fn sentence(board: &Board, now: &Now, name: &str) -> (String, bool) {
     let (state, status) = (now.state(name), now.status(name));
     let trouble = ["lockup", "crash", "trouble"].iter().find_map(|key| status[*key].as_str());
     let is_wrong = now.problems_at(name).next().is_some();
-    let powered = now.is_powered(name);
     let says = match () {
         () if spec.external && !now.is_in(name) => return ("Not plugged in.".into(), false),
         () if now.is_dead(name) => return ("It has no supply.".into(), true),
         () if trouble.is_some() => return (trouble.unwrap_or_default().to_owned(), true),
-        () if is_wrong && powered => "It has its supply, but something is wrong with it.",
-        () if is_wrong => "Something is wrong with it.",
-        () => "",
+        () if is_wrong => return ("Something is wrong with it.".into(), true),
+        () => "Nothing is wrong with it.",
     };
-    if !says.is_empty() {
-        return (says.to_owned(), true);
-    }
     if let Some(program) = status["firmware"].as_str().filter(|_| status["state"] == "running") {
         return (format!("Runs {program}."), false);
     }
     if let Some(target) = state["target"].as_f64().filter(|_| state["mode"] == "holding") {
         return (format!("Works, and holds {}.", volts(Some(target as f32))), false);
     }
-    (if powered { "Has its supply, and nothing is wrong with it." } else { "Nothing is wrong with it." }.to_owned(), false)
+    (says.to_owned(), false)
 }
 
 fn pins(ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: Option<&str>, reads: &Value) -> Option<Thing> {

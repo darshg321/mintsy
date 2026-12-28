@@ -95,7 +95,7 @@ impl Stage {
             }
             self.board = Some(key.clone());
         }
-        self.signs.update(ui, scene, area.width());
+        self.signs.update(ui, scene, area.size());
         if self.place.is_none() || self.area != Some(area) || self.signs.changed() {
             self.area = Some(area);
             if self.place.is_none() || self.home {
@@ -270,7 +270,7 @@ impl Stage {
         for part in scene.board.picture.parts.iter().filter(|part| part.back == self.back) {
             let own = place.rect(part.bounds);
             // a rough look first: laying out text takes longer
-            if own.width() < 24.0 || own.height() < 16.0 || !own.intersects(painter.clip_rect()) || scene.board.control(&part.name).is_some() {
+            if own.width() < 24.0 || own.height() < 16.0 || !own.intersects(painter.clip_rect()) || scene.board.control(&part.name).is_some() || part.pads.is_empty() {
                 continue;
             }
             if part.mark.is_some_and(|height| height * place.scale >= LEGIBLE) {

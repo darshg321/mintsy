@@ -114,6 +114,18 @@ impl Link {
         asked
     }
 
+    /// Lets somebody choose a file with the dialog of the system. The answer is its path, or nothing.
+    pub fn pick(&self, what: &'static str, endings: &'static [&'static str]) -> Asked {
+        let asked = Asked::default();
+        let (wake, answer) = (self.wake.clone(), asked.clone());
+        spawn("dialog", move || {
+            let file = rfd::FileDialog::new().add_filter(what, endings).pick_file();
+            *lock(&answer.0) = Some(Ok(file.map_or(Value::Null, |file| json!(file))));
+            wake();
+        });
+        asked
+    }
+
     /// Switches the boards of this program off, and waits until their USB devices have left the computer.
     pub fn end(&self) {
         self.end.store(true, Ordering::Relaxed);

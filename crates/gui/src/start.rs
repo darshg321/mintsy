@@ -20,6 +20,8 @@ pub struct Start {
     path: String,
     loading: Option<(Asked, String, Instant)>,
     failed: Option<String>,
+    /// The file dialog of the system is open.
+    asked: Option<Asked>,
 }
 
 impl Start {
@@ -52,7 +54,14 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             Err(error) => app.start.failed = Some(error),
         }
     }
-    let wide = 520.0_f32.min(area.width() - 40.0);
+    if let Some(answer) = app.start.asked.as_ref().and_then(Asked::take) {
+        app.start.asked = None;
+        match answer {
+            Ok(path) => path.as_str().into_iter().for_each(|path| app.load(path)),
+            Err(error) => app.start.failed = Some(error),
+        }
+    }
+    let wide = 600.0_f32.min(area.width() - 40.0);
     let column = egui::Rect::from_min_size(egui::pos2(area.center().x - wide / 2.0, area.top() + (area.height() * 0.18).min(150.0)), vec2(wide, area.height()));
     let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(column).layout(Layout::top_down(Align::Min)));
     let ui = &mut ui;
@@ -78,7 +87,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             wanted = Some(app.start.path.clone());
         }
         if ui.add(Button::new("Choose")).on_hover_text("With the file dialog of the system").clicked() {
-            app.ask_for_a_file();
+            app.start.asked = Some(app.link.pick("KiCad project", &["kicad_pro", "kicad_sch", "kicad_pcb", "toml"]));
         }
     });
     if let Some(failed) = &app.start.failed {
