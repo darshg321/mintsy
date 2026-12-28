@@ -9,7 +9,7 @@ about: A review of a PCB layout in which every point has a number, checked again
 <article class="tell wide">
 <section><h2>Can it be made?</h2><div>
 <p>The limits of JLCPCB and PCBWay are part of the library, each number with the page it was read from, the day, and the words that stood there: tracks and gaps, holes and rings, bridges of mask, print, distances to the edge, stackups, and for assembly the smallest parts, their spacing and the sides.</p>
-<p>A board is checked against the maker you choose. The answer is one of four: it cannot be made, it costs extra, it is near the limit, or it is fine. Another maker is a short file.</p>
+<p>A board is checked against the maker you choose. Where something is beyond a limit, the answer says what this maker does then: he refuses it, asks first, takes extra for it, or makes it less well. Another maker is a short file.</p>
 <x-part name="makers"/>
 </div></section>
 
@@ -21,6 +21,7 @@ about: A review of a PCB layout in which every point has a number, checked again
 <section><h2>What it looks at</h2><div>
 <p>Supplies and decoupling, currents and heat, fast signals and pairs, radiation and return paths, radio and antennas, crystals, analog and references, protection, distances for high voltages, connectors and mechanics, test and repair, assembly, manufacturing.</p>
 <p>The numbers come from the <a href="@/physics.html">physics of the copper</a> and from the board as it runs. What could not be judged is listed at the end, so that a short review is not taken for a good one.</p>
+<p>Often that is a current. Many datasheets do not say what a chip draws. The review names these parts, says what the copper to them can carry, and gives no verdict on the board until you tell it: <code>--amps U2=4</code>.</p>
 <pre class="said" tabindex="0"><i>$</i> <b>boardsim review my-board --maker pcbway --report review.html</b></pre>
 <p>That writes the whole review as one page, to keep or to send.</p>
 </div></section>

@@ -1,4 +1,28 @@
 {
+ "board-bitaxe-gamma": [
+  860,
+  560
+ ],
+ "board-bitaxe-gamma-light": [
+  860,
+  560
+ ],
+ "board-buspirate5": [
+  860,
+  560
+ ],
+ "board-buspirate5-light": [
+  860,
+  560
+ ],
+ "board-corne": [
+  860,
+  560
+ ],
+ "board-corne-light": [
+  860,
+  560
+ ],
  "board-icebreaker": [
   860,
   560
@@ -7,11 +31,51 @@
   860,
   560
  ],
+ "board-icepi-zero": [
+  860,
+  560
+ ],
+ "board-icepi-zero-light": [
+  860,
+  560
+ ],
  "board-long-clock": [
   860,
   560
  ],
  "board-long-clock-light": [
+  860,
+  560
+ ],
+ "board-nano": [
+  860,
+  560
+ ],
+ "board-nano-light": [
+  860,
+  560
+ ],
+ "board-olimex-esp32-c3": [
+  860,
+  560
+ ],
+ "board-olimex-esp32-c3-light": [
+  860,
+  560
+ ],
+ "board-picorom": [
+  860,
+  560
+ ],
+ "board-picorom-light": [
+  860,
+  560
+ ],
+ "board-ramps": [
+  860,
+  560
+ ],
+ "board-ramps-light": [
   860,
   560
  ],

@@ -32,7 +32,7 @@ boardsim project delete my-board
 
 Deleted ones go to the trash. A project folder is complete: copied to another computer or put into git, it works there.
 
-Parts of your own that the board uses are copied into its `library/`. While you go on working on them in your library, the copies follow. A copy that you change in the project stays as it is.
+Parts of your own that the board uses are copied into its `library/`, those with a model in Rust too; the other computer needs Rust to compile these. While you go on working on them in your library, the copies follow. A copy that you change in the project stays as it is.
 
 The KiCad project stays where it is and is read again when it changes. If it is gone, boardsim opens the copy of its last netlist and drawing, and says so.
 

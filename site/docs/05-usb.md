@@ -37,4 +37,11 @@ switches a board on just for this one program and off afterwards. That is how a 
 
 ## What works
 
-The device is made by the board and its firmware, or by the USB chip on it, down to the descriptors. So the tools of the makers work: flashers, serial terminals, configurators in a browser. If a tool does not work, the reason may be the firmware, as on a real board. The findings are the place to look first.
+The device is made by the board and its firmware, or by the USB chip on it, down to the descriptors. These have been used with it as their makers publish them: esptool, avrdude, iceprog, openFPGALoader, picocom, and the tool of the PicoROM. If another one does not work, the reason may be the firmware, as on a real board. The findings are the place to look first.
+
+## What does not
+
+- **A tool in a hurry with a slow board.** Other programs go by the clock on the wall. If a board runs ten times slower than real, a tool that waits a tenth of a second for an answer gives up. `exec` helps a little: there, sleeping and USB transfers last as long as the board needs, and only what the program measures by itself can run out. The app shows how fast time passes.
+- **Sound and cameras over USB**, and devices of low speed.
+- **The boot loader in the ROM of an STM32**, so programs that look for a DFU device wait in vain. Give the firmware to boardsim with `program` instead.
+- In `exec`: programs of 32 bits, and messages about devices that come and go. Looking again finds them.

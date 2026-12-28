@@ -40,4 +40,4 @@ With a board file, only what it names is plugged in.
 
 ## Parts and settings
 
-`[parts.X3]` corrects what the library assumes about one part. `[set.U11]` is what the command `set` does, right after the board was switched on: the temperature at a sensor, the position of a switch.
+`[parts.X3]` corrects what the library assumes about one part; the command `value` writes it. `[set.U11]` is what the command `set` does, right after the board was switched on: the temperature at a sensor, the position of a switch.

@@ -8,7 +8,100 @@
   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
   "alt": "The iCEBreaker from above, green, with an FPGA standing on its corner in the middle and three buttons at the right.",
   "about": "An FPGA board for learning: iCE40UP5K, FT2232H, flash memory.",
-  "runs": "Two example designs of its makers, loaded by the FPGA from the flash on the board. The stock iceprog writes and verifies them over USB, and a serial terminal gets its text back."
+  "runs": "Two example designs of its makers, loaded by the FPGA from the flash on the board. The stock iceprog writes and verifies them over USB, and a serial terminal gets its text back.",
+  "lacks": "The small memory for the settings of its USB chip is not in the library, so the chip keeps those of the factory.",
+  "pace": "icebreaker"
+ },
+ {
+  "folder": "nano",
+  "picture": "board-nano",
+  "name": "Arduino Nano V3.3",
+  "by": "Arduino, drawn anew in KiCad by botbotty",
+  "licence": "CC BY-SA 4.0",
+  "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "alt": "The Arduino Nano from above, a narrow board with a row of pins on each long side and the processor standing on its corner in the middle.",
+  "about": "The small Arduino: ATmega328P and FT232R.",
+  "runs": "avrdude resets it over the USB cable, the boot loader takes a sketch and gives it back for comparison, and then the sketch talks over the same cable.",
+  "lacks": "Its four small lights stay dark: the drawing does not name their pins, and boardsim takes them the wrong way round.",
+  "pace": "nano"
+ },
+ {
+  "folder": "olimex-esp32-c3",
+  "picture": "board-olimex-esp32-c3",
+  "name": "ESP32-C3-DevKit-Lipo",
+  "by": "Olimex",
+  "licence": "CERN-OHL-S 2.0",
+  "licence_url": "https://ohwr.org/cern_ohl_s_v2.txt",
+  "alt": "The ESP32-C3-DevKit-Lipo from above: a radio module at one end, a USB-C socket and the socket of a battery at the other.",
+  "about": "ESP32-C3 with a charger and a socket for a battery.",
+  "runs": "MicroPython answers at its prompt over USB and moves the pins. esptool finds the chip while that runs, writes an Arduino sketch over it, and starts that. A cell is charged, and carries the board on when the cable comes out.",
+  "lacks": "Wi-Fi and Bluetooth start and find nobody.",
+  "pace": "olimex-esp32-c3"
+ },
+ {
+  "folder": "bitaxe-gamma",
+  "picture": "board-bitaxe-gamma",
+  "name": "Bitaxe Gamma 601",
+  "by": "bitaxeorg",
+  "licence": "CERN-OHL-S 2.0",
+  "licence_url": "https://ohwr.org/cern_ohl_s_v2.txt",
+  "alt": "The Bitaxe Gamma from above, with a radio module at one edge and a large chip in the middle that is not simulated.",
+  "about": "A miner for bitcoin: ESP32-S3 and the mining chip BM1370.",
+  "runs": "Two releases of the maker's program start and write on the small display, and esptool writes to the running board.",
+  "lacks": "It does not mine. The mining chip, its supply and the controller of the fan are not in the library, and there is no Wi-Fi to reach a pool.",
+  "pace": "bitaxe-gamma"
+ },
+ {
+  "folder": "picorom",
+  "picture": "board-picorom",
+  "name": "PicoROM-28",
+  "by": "Martin Donlon",
+  "licence": "MIT",
+  "licence_url": "https://github.com/wickerwaka/PicoROM/blob/main/LICENSE",
+  "alt": "The PicoROM from above, a narrow board with the pins of a memory chip along both sides and an RP2040 in the middle.",
+  "about": "An RP2040 that stands in for a memory chip in the socket of an old computer.",
+  "runs": "Its program goes in by copying a file onto its boot disk. The maker's own tool finds it over USB and gives it another name. Something that reads it gets every byte within the 100 ns that its name promises.",
+  "lacks": "There is no old computer around it. At rest it keeps real time; while something reads it without a pause, it is about {{slower_picorom_read}} slower than the real one.",
+  "pace": "none"
+ },
+ {
+  "folder": "corne",
+  "picture": "board-corne",
+  "name": "Corne Cherry V4.1",
+  "by": "foostan",
+  "licence": "MIT and CC BY 4.0",
+  "licence_url": "https://github.com/foostan/crkbd",
+  "alt": "Both halves of the Corne keyboard from above, each with its rows of key switches and three keys for the thumb.",
+  "about": "A keyboard in two halves, each with an RP2040.",
+  "runs": "Both halves run QMK. The one with the USB cable finds out that it speaks for both, asks the other over a single wire, and types what is pressed on either.",
+  "lacks": "The two knobs that one can add are not in the library. boardsim says that two of its lights drive the same wire, which is how the board is drawn.",
+  "pace": "corne"
+ },
+ {
+  "folder": "buspirate5",
+  "picture": "board-buspirate5",
+  "name": "Bus Pirate 5 REV10A",
+  "by": "Ian Lesnet, Where Labs",
+  "licence": "MIT",
+  "licence_url": "https://github.com/DangerousPrototypes/BusPirate5-hardware/blob/main/LICENSE.TXT",
+  "alt": "The Bus Pirate 5 from above, a square board with a display, a ring of lights along its edge and a row of pins.",
+  "about": "A tool that talks to chips: RP2040, a display, 18 lights, 128 MB of flash as a disk.",
+  "runs": "The maker's program answers at its prompt over USB and draws its display. It formats its flash, feeds a compass from its own supply, finds it on the I²C bus and reads it.",
+  "lacks": "Nothing is missing. Some transistors are known only roughly.",
+  "pace": "buspirate5"
+ },
+ {
+  "folder": "ramps",
+  "picture": "board-ramps",
+  "name": "RAMPS 1.4",
+  "by": "the RepRap project, drawn anew in KiCad by Matthieu Masson",
+  "licence": "GPL 3 or later",
+  "licence_url": "https://www.gnu.org/licenses/gpl-3.0.html",
+  "alt": "The RAMPS shield from above, with sockets for five stepper drivers and screw terminals for the supply and the heaters.",
+  "about": "The electronics of many printers, on an Arduino Mega with five stepper drivers.",
+  "runs": "Marlin heats the hot end and holds its temperature, homes three axes and drives them where it is told. If the heater comes loose, Marlin notices and stops.",
+  "lacks": "What the axes weigh and how the bed keeps its heat are guesses. No plastic melts.",
+  "pace": "ramps"
  },
  {
   "folder": "icepi-zero",
@@ -17,10 +110,11 @@
   "by": "Cheng Yao",
   "licence": "Solderpad Hardware License v2.1",
   "licence_url": "https://solderpad.org/licenses/SHL-2.1/",
-  "when": "icepi",
   "alt": "The Icepi Zero from above, a long narrow board with an FPGA, a memory chip and sockets along its lower edge.",
   "about": "An FPGA board of the size of a Raspberry Pi Zero: ECP5, SDRAM, mini HDMI, microSD.",
-  "runs": "The maker's example design draws its picture on an HDMI monitor."
+  "runs": "The maker's examples count on the lights, answer on the serial port, test all of the memory and draw a picture on an HDMI monitor. openFPGALoader loads them over USB.",
+  "lacks": "Nothing is missing, but patience is needed. With the picture it is about {{slower_icepi_zero}} slower than the real one.",
+  "pace": "none"
  },
  {
   "folder": "lumenpnp",
@@ -32,7 +126,9 @@
   "licence_url": "https://ohwr.org/cern_ohl_w_v2.txt",
   "alt": "The motherboard of a pick-and-place machine from above, with six motor drivers in two columns at the right.",
   "about": "The controller of an open pick-and-place machine: STM32F407, six stepper drivers, 24 V.",
-  "runs": "It comes up on its 24 V supply."
+  "runs": "Marlin sets up its six drivers over their wires, homes the axes, and drives them where it is told. Something in the way costs steps, and the bench shows it.",
+  "lacks": "What the axes weigh is a guess.",
+  "pace": "lumenpnp"
  },
  {
   "folder": "icey",

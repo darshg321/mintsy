@@ -2,11 +2,15 @@
  "The world around the board": [
   [
    "Radio.",
-   "Wi-Fi and Bluetooth are not simulated, and neither is the current that a transmitter takes."
+   "Wi-Fi and Bluetooth find nobody, and nobody finds the board. What a transmitter takes from the supply does not appear while the board runs; the review counts it."
   ],
   [
    "What a sensor feels",
    "is what you set: temperature, light, pressure, movement. A motor that shakes the board does not shake the gyroscope."
+  ],
+  [
+   "Motors and heaters",
+   "turn and get warm, with weights, friction and heat that you state or that are assumed. Flows of air, belts that stretch and molten plastic are not in it."
   ],
   [
    "Mechanics.",
@@ -33,12 +37,58 @@
   [
    "Radiated fields",
    "are right within ten decibels at best. They say what is worth looking at in the laboratory, not whether it will pass."
+  ],
+  [
+   "Switching on.",
+   "The rush of current into empty capacitors is not simulated, only what the parts take afterwards."
+  ],
+  [
+   "The copper",
+   "has a list of its own, at the end of the page about its physics."
   ]
  ],
  "Speed": [
   [
    "Not everything runs as fast as real.",
-   "The boards that are shown here do, on a laptop. An FPGA in which very much happens at once, like one that sends a picture over HDMI, is far slower. The app always shows how fast time passes."
+   "The app always shows how fast time passes. These figures are from a laptop (Core i5-13420H) with nothing else to do. Faster than 1 means that the board keeps real time with room to spare."
+  ],
+  [
+   "Small boards",
+   "keep up: the Arduino Nano would reach {{pace_nano}} times real time, the iCEBreaker {{pace_icebreaker}}, the ESP32-C3 board {{pace_olimex_esp32_c3}}, the printer on an Arduino Mega {{pace_ramps}}."
+  ],
+  [
+   "Two busy processors at once",
+   "do not: the two halves of the Corne keyboard run about {{slower_corne}} slower than real, the Bus Pirate 5 about {{slower_buspirate5}}."
+  ],
+  [
+   "Many motors",
+   "cost time as well. A machine with six of them ran at {{pace_lumenpnp}} times real time at rest, and at {{pace_lumenpnp_moving}} while it moved."
+  ],
+  [
+   "A processor that watches pins without a pause",
+   "is the slowest case: the PicoROM is about {{slower_picorom_read}} slower than real while something reads it."
+  ],
+  [
+   "FPGAs",
+   "depend on how much happens inside. One whose whole design works at once was about {{slower_icey}} slower than real, and the Icepi Zero, which sends a picture over HDMI, about {{slower_icepi_zero}}."
+  ],
+  [
+   "Other programs do not wait.",
+   "A flasher or a tool of a maker that allows a tenth of a second gives up if the board needs a whole one."
+  ]
+ ],
+ "In the browser": [
+  [
+   "Not there:",
+   "USB for other programs, running your tools with exec, AI agents over MCP, and models that you wrote yourself in Rust."
+  ],
+  [
+   "Slower,",
+   "because one thread does what several do in the installed app."
+  ],
+  [
+   "A model that fails",
+   "ends the whole simulation there. In the installed app it costs one part."
   ]
  ],
  "Making the board": [

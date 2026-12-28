@@ -7,7 +7,7 @@ wire for data. By foostan.
 - Commit: 1747b2623b018a7b5acc6d1f7e316debad96a727
 - Folder: crkbd
 - Files: /pcbs /README.md /LICENSE
-- Licence: see LICENSE of the repository
+- Licence: MIT (LICENSE_MIT) and CC BY 4.0 (LICENSE_CC); the repository does not say which is for what
 
 `tools/fetch-board.sh corne` fetches it into `.ref/boards`; nothing of it is kept in this repository. The firmware is QMK
 (https://github.com/qmk/qmk_firmware, GPL), unchanged; `tools/build-corne.sh` builds it.

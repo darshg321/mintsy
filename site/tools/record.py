@@ -204,6 +204,28 @@ def verdicts():
     return out
 
 
+# Designs of other people, each in its newest version: what tools/fetch-board.sh and the tests of the reader of KiCad files have brought into .ref/boards.
+OTHERS = (
+    "bitaxe-gamma/bitaxeGamma.kicad_pro", "buddy-mini/rev.1.0.0/BUDDY_v1.0.0.kicad_pcb", "buspirate5/bus_pirate_pcb/5-REV10A/REV10a.kicad_pro", "cheetah/PCB/board.kicad_pro",
+    "crkbd/pcbs/corne-cherry/hotswap/corne-cherry.kicad_pro", "cynthion/cynthion.kicad_pro", "glasgow/hardware/boards/glasgow/revD1/glasgow.kicad_pro",
+    "icebreaker/hardware/v1.0e/icebreaker.kicad_pro", "icebreaker/hardware/bitsy-v1.1c/icebreaker-bitsy.kicad_pro", "icepi-zero/hardware/v1.4/icepi-zero.kicad_pro",
+    "lumen-feeder/src/PCB/feeder-mobo-ott/feeder-mobo-ott.kicad_pro", "lumenpnp/src/PCB/mobo/mobo.kicad_pro", "mch2022/mch2022.kicad_pro", "nano/NanoV3.3.kicad_pro",
+    "olimex-c3/HARDWARE/ESP32-C3-DevKit-Lipo_Rev_D/ESP32-C3-DevKit-Lipo_Rev_D.kicad_pro", "olimex-s3/HARDWARE/ESP32-S3-DevKit-LiPo_Rev_B/ESP32-S3-DevKit-LiPo_Rev_B.kicad_pro",
+    "orangecrab/hardware/orangecrab_r0.2.1/OrangeCrab.kicad_pcb", "pico-ice/Board/Rev3/pico-ice.kicad_pro", "picorom/hardware/PicoROM-28/PicoROM-28.kicad_pro",
+    "picorom/hardware/PicoROM-32/PicoROM-32.kicad_pro", "ramps/RAMPS_1-41.kicad_pcb", "sprig/hardware/mainboard_PCB/kicad/sprig_console.kicad_pro",
+    "stormduino/stormduino Rev2.kicad_pcb", "tildagon/tildagon-base/tildagon-base.kicad_pro", "ulx3s/ulx3s.kicad_pcb", "upduino/Board/v3.01/UPduino_v3.01.kicad_pro",
+)
+
+
+def others():
+    """Which of them come out without an error, as they are drawn and without a program."""
+    found = {}
+    for file in OTHERS:
+        done = subprocess.run([PROGRAM, "check", str(ROOT / ".ref/boards" / file), "--json"], cwd=ROOT, env=ENVIRONMENT, capture_output=True, text=True, timeout=300)
+        found[file] = json.loads(done.stdout)["good"]
+    return found
+
+
 def words():
     """The help of every command, taken apart: what it is, how it is written, its arguments."""
     names = re.findall(r"^  (\w+(?: \w+)?)  +\S", plain("help").split("Commands\n", 1)[1], re.M)
@@ -231,8 +253,8 @@ if __name__ == "__main__":
     # What runs here is nobody else's business: no board of it is plugged into this computer.
     if "simulation.usb" in plain("config"):
         plain("config", "simulation.usb", "false")
-    wanted = sys.argv[2:] or ["signals", "said", "table", "words", "guide", "verdicts", "physics"]
+    wanted = sys.argv[2:] or ["signals", "said", "table", "words", "guide", "verdicts", "physics", "others"]
     for name in wanted:
-        found = {"signals": signals, "said": said, "table": table, "words": words, "guide": guide, "verdicts": verdicts, "physics": physics}[name]()
+        found = {"signals": signals, "said": said, "table": table, "words": words, "guide": guide, "verdicts": verdicts, "physics": physics, "others": others}[name]()
         (HERE / f"data/{name}.json").write_text(json.dumps(found, indent=1) + "\n")
         print(name, len(found), flush=True)

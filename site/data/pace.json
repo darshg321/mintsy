@@ -1,0 +1,15 @@
+{
+ "bitaxe-gamma": 14.0,
+ "buspirate5": 0.34,
+ "corne": 0.21,
+ "icebreaker": 4.1,
+ "icepi-zero": 0.095,
+ "icey": 0.12,
+ "lumenpnp": 2.0,
+ "lumenpnp-moving": 0.69,
+ "nano": 2.9,
+ "olimex-esp32-c3": 34.0,
+ "picorom": 2.6,
+ "picorom-read": 0.018,
+ "ramps": 10.0
+}

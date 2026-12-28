@@ -24,11 +24,12 @@ about: How boardsim gets from a KiCad project and a firmware file to a board tha
 </div></section>
 
 <section><h2>Supplies are solved, not assumed</h2><div>
-<p>Every net has a voltage that follows from what is connected: regulators with their dropout and limits, batteries that run down, resistors, diodes, switches, and what every chip draws in the state it is in. If a rail is missing, the parts behind it are dead, and the finding names the rail and not the forty parts.</p>
+<p>Every net has a voltage that follows from what is connected: regulators with their dropout and limits, batteries that run down, resistors, diodes, switches, and what every chip draws in the state it is in, where its datasheet says so. If a rail is missing, the parts behind it are dead, and the finding names the rail and not the forty parts.</p>
 </div></section>
 
 <section><h2>Time is simulated</h2><div>
 <p>The board has a clock of its own. It can stop, go in steps, run slower than real, and faster if your computer allows. The same board with the same inputs gives the same result to the last bit, so a fault that appears once in an hour appears again when you look for it.</p>
+<p>Whether it keeps up with real time depends on the board. <a href="@/limits.html">What is slow</a></p>
 </div></section>
 
 <section><h2>It says that something is wrong, and shows the evidence</h2><div>

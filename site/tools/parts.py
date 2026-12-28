@@ -194,7 +194,10 @@ def limits(facts):
     # What is missing in each processor stands in its entry, and is copied from there.
     chips = [one for file, one in zip(sorted((facts["root"] / "library").glob("*/*/part.toml")), facts["entries"])
              if file.parent.parent.name == "mcu" and one.get("leaves_out") and one.get("model")]
-    items = "".join(f'<li><b>{html.escape(one["name"])}</b> {html.escape(one["leaves_out"])}</li>' for one in chips)
+    alike = {}
+    for one in chips:
+        alike.setdefault(one["leaves_out"], []).append(one["name"])
+    items = "".join(f'<li><b>{html.escape(", ".join(names))}</b> {html.escape(left)}</li>' for left, names in alike.items())
     out.append(f'<section><h2>Processor by processor</h2><div><p>As it stands in the library, not simulated in:</p><ul class="points">{items}</ul></div></section>')
     return "".join(out)
 
@@ -203,7 +206,7 @@ GROUPS = {
     "Boards and projects": ("load", "sessions", "use", "stop", "projects", "project", "runs", "recordings", "recording", "check", "test", "exec"),
     "What is there and how it does": ("board", "state", "findings", "part", "nets", "net", "measure", "consumption"),
     "Time and power": ("run", "pause", "step", "speed", "reset", "power"),
-    "Hands on the board": ("settings", "set", "controls", "press", "hold", "release", "switch", "plug", "unplug", "plugs"),
+    "Hands on the board": ("settings", "set", "controls", "press", "hold", "release", "switch", "plug", "unplug", "plugs", "value"),
     "Faults": ("fault", "faults", "repair"),
     "Programs and other programs": ("program", "memory", "usb", "setup", "serial"),
     "Recording": ("capture", "scope", "screen", "sound"),
@@ -271,20 +274,27 @@ def source(facts, board):
     return f' <a href="{address}">Source</a>, <a href="{board["licence_url"]}">{html.escape(board["licence"])}</a>.'
 
 
+def lacks(facts, board):
+    """What is missing on a board, and whether it keeps real time."""
+    pace = facts.get(f"pace_{board.get('pace', '').replace('-', '_')}")
+    slow = "" if pace is None else " It keeps real time." if float(pace) >= 1.1 else f" It runs about {facts['slower_' + board['pace'].replace('-', '_')]} slower than the real one."
+    return f'<p class="quiet">{html.escape(board["lacks"])}{slow}</p>' if "lacks" in board else ""
+
+
 def boards(facts, ours=False):
     out, head = [], "h3" if ours else "h2"
     for board in shown(facts):
         if board.get("ours", False) != ours:
             continue
         out.append(f'<section><x-shot name="{board["picture"]}" alt="{html.escape(board["alt"])}"></x-shot><div><{head}>{html.escape(board["name"])}</{head}>'
-                   f'<p>{html.escape(board["about"])} {html.escape(board["runs"])}</p>{"" if ours else f"""<p class="small quiet">Designed by {html.escape(board["by"])}.{source(facts, board)}</p>"""}</div></section>')
+                   f'<p>{html.escape(board["about"])} {html.escape(board["runs"])}</p>{lacks(facts, board)}{"" if ours else f"""<p class="small quiet">Designed by {html.escape(board["by"])}.{source(facts, board)}</p>"""}</div></section>')
     return "".join(out)
 
 
 def credits(facts):
     rows = "".join(f'<li><b>{html.escape(board["name"])}</b> by {html.escape(board["by"])}.{source(facts, board)}</li>' for board in shown(facts) if not board.get("ours"))
     return (f'<ul class="points">{rows}</ul><p>The pictures show these designs as boardsim draws them: its own colours, its labels and marks, no parts in three dimensions. '
-            "The design itself was not changed. Pictures and clips of a board under CC BY-SA 4.0 are under the same licence.</p>")
+            "The design itself was not changed. Where the licence of a board asks for it (CC BY-SA, CERN-OHL-S, GPL), the pictures and clips of it are under the same one.</p>")
 
 
 def theme_credits(facts):

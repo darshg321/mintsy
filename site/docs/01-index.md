@@ -13,7 +13,7 @@ boardsim open ~/my-board
 
 The first time it asks for a folder. Everything about the simulation of this board is kept there: programs, contents of its memories, what is plugged in, recordings. The KiCad files are only read. If you just want to look, choose to save nothing.
 
-A USB socket has a cable in it from the start, and a battery connector has a battery. Everything else that fits can be plugged in with a click on the connector.
+A USB socket has a cable in it from the start, and a battery connector has a battery. Everything else that fits can be plugged in with a click on the connector, a supply at the jack of the board as well. If nothing feeds a board, a line over it says so.
 
 ## See what it says
 
@@ -25,7 +25,7 @@ Then see which parts are simulated, which only roughly, and which are not in the
 boardsim parts missing ~/my-board
 ```
 
-The board runs without them, but what they would do does not happen.
+The board runs without them, but what they would do does not happen. [Describe one yourself](parts.html), or go on without it.
 
 ## Give it a program
 
