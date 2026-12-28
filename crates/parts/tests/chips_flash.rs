@@ -389,3 +389,24 @@ fn the_wrong_spi_mode_reads_garbage() {
     assert_eq!([id(0), id(3)], [[0xEF, 0x40, 0x18]; 2]);
     assert!(id(1) != [0xEF, 0x40, 0x18] && id(2) != [0xEF, 0x40, 0x18]);
 }
+
+/// Section 9.4, typical: 10 uA in standby, 20 mA while it writes or erases, 1 uA powered down.
+#[test]
+fn supply_current_follows_what_it_does() {
+    let mut b = bench();
+    let takes = |b: &Bench, microamperes: f64| {
+        let is = b.fabric.measure("U3").unwrap().pins[0].amps * 1e6;
+        assert!((is - microamperes).abs() < 0.02 * microamperes, "{is} uA instead of {microamperes} uA");
+    };
+    takes(&b, 10.0);
+    b.transfer(&[0x06]);
+    b.transfer(&command(0x20, 0, &[]));
+    takes(&b, 20_000.0);
+    wait_ready(&mut b);
+    takes(&b, 10.0);
+    b.transfer(&[0xB9]);
+    takes(&b, 1.0);
+    b.wait(MS);
+    b.transfer(&[0xAB]);
+    takes(&b, 10.0);
+}

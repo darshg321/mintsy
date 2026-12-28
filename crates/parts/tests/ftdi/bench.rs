@@ -111,7 +111,7 @@ impl Bench {
     }
     pub fn drive(&mut self, net: &str, volts: f64) {
         let pin = self.pin(net);
-        self.fabric.drive(pin, volts, 30.0);
+        self.fabric.drive(pin, volts, if net == "VCC" { 0.05 } else { 30.0 }); // the supply is no logic output
     }
     pub fn events(&mut self) -> Vec<PinEvent> {
         self.fabric.take_events(self.fabric.processors()[0])
