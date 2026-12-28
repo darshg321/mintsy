@@ -49,6 +49,15 @@ pub fn mono(text: impl Into<String>) -> RichText {
     RichText::new(text).font(theme::mono())
 }
 
+/// What a field is called, before it.
+pub fn caption(ui: &mut Ui, wide: f32, text: RichText) -> Response {
+    ui.allocate_ui_with_layout(vec2(wide, theme::ROW), Layout::left_to_right(Align::Center), |ui| {
+        ui.set_min_width(wide);
+        ui.label(text)
+    })
+    .inner
+}
+
 /// A name at the left and a value at the right.
 pub fn line(ui: &mut Ui, name: &str, value: &str) {
     ui.horizontal(|ui| {

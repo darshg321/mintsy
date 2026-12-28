@@ -1,0 +1,52 @@
+name = "W25Q16JV"
+description = "2 MB SPI NOR flash"
+manufacturer = "Winbond"
+parts = ["W25Q16JVSIQ", "W25Q16JVPIQ"]
+status = "assumed"
+leaves_out = "wear, read errors, quad transfers on the wires (their timing only), deep detail of the SFDP table"
+model = "W25Q128"
+
+[[datasheet]]
+title = "W25Q16JV"
+revision = "Revision H"
+url = "https://www.winbond.com/resource-files/w25q16jv%20spi%20revh%2004082019%20plus.pdf"
+sha256 = "81af3f69b0bff95fd1097949a1005431dc5b3a6ecb5f1947e695a17298e7cf1b"
+
+[functions]
+VCC = ["VDD"]
+GND = ["VSS"]
+CS = ["NCS"]
+CLK = ["SCK", "SCLK"]
+DI = ["IO0", "SI", "MOSI"]
+DO = ["IO1", "SO", "MISO"]
+WP = ["IO2"]
+HOLD = ["IO3", "HOLD*", "RESET"]
+
+[rules]
+supply = { value = [2.7, 3.6], source = "section 9.2" }
+supply_max = { value = 4.6, source = "section 9.1" }
+signal_headroom = { value = 0.4, source = "section 9.1: signals up to VCC + 0.4 V" }
+input_levels = { value = [0.3, 0.7], source = "section 9.4: VIL and VIH as shares of VCC" }
+max_hz = { value = 133000000, source = "section 9.6, 3.0 to 3.6 V" }
+max_hz_low_supply = { value = 104000000, source = "section 9.6, 2.7 to 3.0 V" }
+max_hz_read = { value = 50000000, source = "section 9.6, instruction 03h" }
+first_select_us = { value = 20, source = "section 9.3, tVSL" }
+first_write_us = { value = 5000, source = "section 9.3, tPUW" }
+power_down_us = { value = 3, source = "section 9.6, tDP" }
+wake_us = { value = 3, source = "section 9.6, tRES1" }
+suspend_us = { value = 20, source = "section 9.6, tSUS" }
+reset_us = { value = 30, source = "section 9.6, tRST" }
+write_status_us = { value = 10000, source = "section 9.6, tW" }
+page_program_us = { value = 400, source = "section 9.6, tPP typical" }
+erase_4k_us = { value = 45000, source = "section 9.6, tSE typical" }
+erase_32k_us = { value = 120000, source = "section 9.6, tBE1 typical" }
+erase_64k_us = { value = 150000, source = "section 9.6, tBE2 typical" }
+erase_chip_us = { value = 5000000, source = "section 9.6, tCE typical" }
+capacity_kb = { value = 2048, source = "section 1: 16M-bit" }
+
+[[package]]
+footprint = ["*SOIC-8*", "*SOP-8*", "*WSON-8*"]
+pads = { 1 = "CS", 2 = "DO", 3 = "WP", 4 = "GND", 5 = "DI", 6 = "CLK", 7 = "HOLD", 8 = "VCC" }
+
+[[match]]
+when = [{ id = ["W25Q16*"] }]

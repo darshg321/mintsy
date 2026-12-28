@@ -44,6 +44,7 @@ impl Bridge {
     /// On, with `offset` volts between the ends as far as the supply allows.
     pub fn rest(&mut self, ctx: &mut Ctx, supply: f64, offset: f64) {
         self.pushed = offset;
+        let supply = supply.max(0.0); // the wrong way round it is none
         let offset = offset.clamp(-supply, supply);
         if self.applied.is_some_and(|[was, before]| (was - supply).abs() < 1e-3 && (before - offset).abs() < 1e-3) {
             return;

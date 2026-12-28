@@ -302,6 +302,54 @@ fn an_ldo_in_dropout_says_so() {
     assert!(message(&fabric, "power").contains("+5V"));
 }
 
+/// Output of a regulator from the library behind `vin` that has to give `amps`.
+fn behind(chip: &str, vin: f64, volts_out: f64, amps: f64) -> Fabric {
+    let mut fabric = board(&[
+        &format!("P1 Battery POS=/IN NEG=GND volts:{vin} ohms:0.0001"),
+        &format!("U1 Ldo IN=/IN EN=/IN OUT=/OUT GND=GND {chip}"),
+        &format!("R1 Resistor 1=/OUT 2=GND ohms:{}", volts_out / amps),
+    ]);
+    fabric.advance_to(20_000_000);
+    fabric
+}
+
+/// Two documents that give the dropout at several currents: LD1117 page 12, a Darlington, 1.00, 1.05 and 1.10 V at 100, 500 and
+/// 800 mA; SPX3819 page 2, a PNP transistor, 10, 125, 180 and 340 mV at 0.1, 50, 150 and 500 mA. With a limit of a hundredth of a
+/// volt more at the input there is nothing to say, and with as much less the output follows the input.
+#[test]
+fn the_dropout_follows_the_current_as_in_the_datasheet() {
+    linked::register();
+    let library = library::Library::built_in().unwrap();
+    let curves: [(&str, &[[f64; 2]]); 2] = [
+        ("ld1117", &[[0.1, 1.0], [0.5, 1.05], [0.8, 1.1]]),
+        ("spx3819", &[[1e-4, 0.01], [0.05, 0.125], [0.15, 0.18], [0.5, 0.34]]),
+    ];
+    for (id, curve) in curves {
+        let entry = library.entry(id).unwrap();
+        let points = &entry.rules["dropout_points"].value;
+        let chip = format!("volts:3.3 vin_min:2 vin_max:15 amps_max:1.2 dropout_points:{}", points.to_string().replace(' ', ""));
+        for [amps, dropout] in curve {
+            let enough = behind(&chip, 3.3 + dropout + 0.03, 3.3, *amps);
+            assert!(close(volts(&enough, "/OUT"), 3.3, 0.02), "{id} at {amps} A: {:?}", volts(&enough, "/OUT"));
+            assert!(enough.findings().is_empty(), "{id} at {amps} A: {:?}", enough.findings());
+            let low = behind(&chip, 3.0 + dropout, 3.0, *amps);
+            assert!(close(volts(&low, "/OUT"), 3.0, 0.003), "{id} at {amps} A: {:?} instead of 3 V", volts(&low, "/OUT"));
+            assert!(message(&low, "power").contains("cannot hold 3.30 V"));
+        }
+    }
+}
+
+/// An ME6211C33 needs 260 mV at 200 mA (page 8). From 3.5 V it holds 3.3 V at a few milliamperes, and not at 200.
+#[test]
+fn a_small_load_needs_little_dropout() {
+    let chip = "volts:3.3 vin_min:2 vin_max:6 dropout:0.26 dropout_amps:0.2";
+    let light = behind(chip, 3.5, 3.3, 0.005);
+    assert!(close(volts(&light, "/OUT"), 3.3, 0.001) && light.findings().is_empty(), "{:?}", light.findings());
+    let full = behind(chip, 3.5, 3.24, 0.2);
+    assert!(close(volts(&full, "/OUT"), 3.24, 0.002), "{:?}", volts(&full, "/OUT"));
+    assert!(message(&full, "power").contains("3.24 V"));
+}
+
 #[test]
 fn a_switch_and_a_jumper_connect() {
     let mut fabric = board(&[

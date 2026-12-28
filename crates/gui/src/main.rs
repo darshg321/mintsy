@@ -46,6 +46,9 @@ fn main() -> ExitCode {
     let options = eframe::NativeOptions { viewport: window, ..eframe::NativeOptions::default() };
     let start =
         move |context: &eframe::CreationContext| -> Result<Box<dyn eframe::App>, Box<dyn std::error::Error + Send + Sync>> {
+            if let Some(file) = control::config::usual_file() {
+                control::config::use_file(file); // what is set there counts for the boards as well
+            }
             let mut app = App::new(&context.egui_ctx, Shelf::usual());
             // Ctrl-C closes the window like its own button, so that the board's USB devices leave the computer
             let window = context.egui_ctx.clone();

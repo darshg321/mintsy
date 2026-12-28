@@ -3,7 +3,7 @@ use super::{
     CopperLayer, Drawn, Hole, Keepout, Layout, NetId, Pad, Part, Sheet, Stack, StackLayer, Text, TextKind, Track, Via, ViaKind,
     Zone, ZoneJoint,
 };
-use crate::drawing::{chained, edges, is_hidden, text_strokes};
+use crate::drawing::{chained, chained_within, edges, is_hidden, text_strokes};
 use crate::geometry::{Point, Shape};
 use crate::netlist::{function_name, without_pad};
 use crate::pcb::{Place, Reader, outline, pad_shapes, placed, point, points, width};
@@ -13,6 +13,9 @@ use std::collections::HashMap;
 
 /// `KiCad` 6. Before it, filled areas were drawn with a round pen of the zone's smallest width.
 const SHARP_FILLS: u32 = 20_211_014;
+
+/// Ends of the board's edge that are this near to each other are meant to meet, although `KiCad` complains.
+const MISSES: f64 = 0.25;
 
 struct Reading<'a> {
     reader: Reader,
@@ -321,7 +324,7 @@ impl<'a> Reading<'a> {
         if !part.is_smd && !part.is_through_hole && pads > 0 {
             (part.is_smd, part.is_through_hole) = (!is_drilled, is_drilled);
         }
-        part.courtyard = courtyard.map(|lines| chained(lines).into_iter().filter(|line| closes(line)).collect());
+        part.courtyard = courtyard.map(|lines| chained(lines).into_iter().filter(|line| closes(line, 0.02)).collect());
     }
 
     fn pad(&mut self, node: Node, part_place: &Place, part_margin: Option<f64>, part_joint: Option<ZoneJoint>) {
@@ -447,17 +450,21 @@ impl<'a> Reading<'a> {
     }
 
     fn edges(&mut self, root: Node) {
-        let (mut closed, loose): (Vec<_>, Vec<_>) = chained(edges(root)).into_iter().partition(|line| closes(line));
+        let (mut closed, loose): (Vec<_>, Vec<_>) = chained(edges(root)).into_iter().partition(|line| closes(line, 0.02));
+        // what misses by a little is meant to meet
+        let (nearly, loose): (Vec<_>, Vec<_>) = chained_within(loose, MISSES).into_iter().partition(|line| closes(line, MISSES));
+        self.layout.nearly_closed = nearly.len();
+        closed.extend(nearly);
         closed.sort_by(|a, b| area(b).total_cmp(&area(a)));
         self.layout.outline = closed;
         self.layout.loose_edges = loose;
     }
 }
 
-/// Whether a chained line comes back to its start, within what `KiCad` allows.
-fn closes(line: &[Point]) -> bool {
+/// Whether a chained line comes back to its start, within this gap.
+fn closes(line: &[Point], gap: f64) -> bool {
     let [first, .., last] = line else { return false };
-    line.len() > 3 && first.distance(*last) < 0.02
+    line.len() > 3 && first.distance(*last) < gap
 }
 
 fn area(line: &[Point]) -> f64 {

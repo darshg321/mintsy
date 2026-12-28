@@ -98,7 +98,9 @@ impl Amplifier {
             } else {
                 low
             };
-            channel.set(ctx, Some(wanted.clamp(low, high)), self.ohms);
+            // with too little supply nothing is left between the two limits
+            let wanted = if low < high { wanted.clamp(low, high) } else { f64::midpoint(low, high) };
+            channel.set(ctx, Some(wanted), self.ohms);
         }
     }
 }
