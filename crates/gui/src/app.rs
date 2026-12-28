@@ -199,6 +199,10 @@ impl App {
     pub fn load(&mut self, path: &str) {
         self.start.load(&self.link, path, json!({}));
     }
+    /// Makes the project of a board in this folder and opens it.
+    pub fn load_into(&mut self, path: &str, folder: &std::path::Path) {
+        self.start.load(&self.link, path, json!({ "project": folder }));
+    }
     /// Loads a board without keeping anything of it.
     pub fn look(&mut self, path: &str) {
         self.start.load(&self.link, path, json!({ "temporary": true }));

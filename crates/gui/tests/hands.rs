@@ -675,6 +675,30 @@ fn a_new_board_is_asked_for_its_folder_and_comes_back_as_it_was_left() {
     let _ = (std::fs::remove_dir_all(source), std::fs::remove_dir_all(place));
 }
 #[test]
+fn a_recording_is_kept_with_the_project_and_can_be_opened_again() {
+    let (source, place) = (folder(), folder());
+    let mut bench = Bench::empty(Shelf::none());
+    let board = demo(&source);
+    bench.app_mut().load_into(&board, &place.join("lamp"));
+    bench.wait("the board", |app| app.board.is_some());
+    bench.app_mut().record(&["/BUTTON".to_owned()]);
+    bench.app_mut().signals.nets = vec!["/BUTTON".into()];
+    bench.pass(20);
+    bench.click_on("Record");
+    let is_kept = |_: &App| files(&place.join("lamp/recordings")) > 1;
+    bench.wait("the recording", is_kept);
+    // meanwhile somebody looks at something else
+    bench.app_mut().signals.nets = vec!["/BOOT0".into()];
+    bench.pass(50);
+    bench.click_on("Earlier recordings");
+    bench.wait_for("   BUTTON");
+    let entry = bench.harness.query_all_by_label_contains("   BUTTON").next().unwrap().rect().center();
+    bench.click(entry);
+    bench.wait("the nets of the recording", |app| app.signals.nets == ["/BUTTON"]);
+    drop(bench);
+    let _ = (std::fs::remove_dir_all(source), std::fs::remove_dir_all(place));
+}
+#[test]
 fn a_board_can_be_looked_at_without_keeping_anything() {
     let source = folder();
     let board = demo(&source);
