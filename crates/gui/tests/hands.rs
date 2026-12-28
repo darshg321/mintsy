@@ -1,0 +1,446 @@
+//! What a person does with the app, on a small running board: no window, but real pointer and key events.
+#![allow(clippy::unwrap_used)]
+use control::commands::all;
+use eframe::egui;
+use egui::accesskit::Role;
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, vec2};
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
+use gui::app::App;
+use gui::shelf::Shelf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// The app with a board: USB socket, regulator, processor, an LED, and two buttons, on its reset and its boot pin.
+struct Bench {
+    harness: Harness<'static, Option<App>>,
+    folder: PathBuf,
+}
+impl Drop for Bench {
+    fn drop(&mut self) {
+        if let Some(app) = self.harness.state() {
+            app.link.end();
+        }
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
+fn folder() -> PathBuf {
+    static NUMBER: AtomicUsize = AtomicUsize::new(0);
+    let folder =
+        std::env::temp_dir().join(format!("boardsim-gui-{}-{}", std::process::id(), NUMBER.fetch_add(1, Ordering::Relaxed)));
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+/// The board of the tests of `boardsim`, with a second button from the supply to the boot pin.
+fn demo(folder: &Path) -> String {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/tests/demo/demo.net");
+    let part = "(comp (ref \"SW2\") (value \"SW_Push\") (footprint \"Button_Switch_SMD:SW_SPST_B3U-1000P\") (libsource (lib \"Switch\") (part \"SW_Push\") (description \"\")))";
+    let demo = std::fs::read_to_string(file).unwrap();
+    let demo = demo.replace("(components", &format!("(components {part}"));
+    let demo = demo.replace("(name \"+3V3\")", "(name \"+3V3\") (node (ref \"SW2\") (pin \"1\") (pintype \"passive\"))");
+    let demo = demo.replace("(name \"/BOOT0\")", "(name \"/BOOT0\") (node (ref \"SW2\") (pin \"2\") (pintype \"passive\"))");
+    let path = folder.join("demo.net");
+    std::fs::write(&path, demo).unwrap();
+    path.to_string_lossy().into_owned()
+}
+/// In the whole window: the harness leaves an edge free.
+fn draw(ui: &mut egui::Ui, app: &mut Option<App>) {
+    let mut whole = ui.new_child(egui::UiBuilder::new().max_rect(ui.content_rect()));
+    whole.set_clip_rect(ui.content_rect());
+    if let Some(app) = app {
+        app.show(&mut whole);
+    }
+}
+
+impl Bench {
+    /// Without a board.
+    fn empty(shelf: Shelf) -> Self {
+        linked::register();
+        let mut harness = Harness::builder()
+            .with_size(vec2(1366.0, 768.0))
+            .with_step_dt(1.0 / 60.0)
+            .with_context_setup(gui::theme::set_up)
+            .build_ui_state(draw, None);
+        *harness.state_mut() = Some(App::new(&harness.ctx, shelf));
+        harness.step();
+        Self { harness, folder: folder() }
+    }
+    fn new() -> Self {
+        let mut bench = Self::empty(Shelf::none());
+        let board = demo(&bench.folder);
+        bench.app_mut().load(&board);
+        bench.wait("the board", |app| app.board.is_some());
+        // its supplies come up
+        bench.wait("3.3 V", |app| volts(app, "+3V3").is_some_and(|volts| volts > 3.2));
+        bench
+    }
+    fn app(&self) -> &App {
+        self.harness.state().as_ref().unwrap()
+    }
+    fn app_mut(&mut self) -> &mut App {
+        self.harness.state_mut().as_mut().unwrap()
+    }
+    fn wait(&mut self, what: &str, is_so: impl Fn(&App) -> bool) {
+        let start = Instant::now();
+        while !is_so(self.app()) {
+            assert!(
+                start.elapsed() < PATIENCE,
+                "waited in vain for {what}; the app says: {:?}; down: {:?}; at {:?}",
+                self.app().notice,
+                ["SW1", "SW2"].map(|part| self.app().now.is_closed(part)),
+                ["/BOOT0", "/BUTTON", "+3V3"].map(|net| volts(self.app(), net))
+            );
+            self.harness.step();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        self.harness.step();
+    }
+    /// Some real time passes, and nothing should happen in it.
+    fn pass(&mut self, milliseconds: u64) {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_millis(milliseconds) {
+            self.harness.step();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn place(&self, label: &str) -> Rect {
+        self.harness.get_by_label(label).rect()
+    }
+    fn is_there(&self, label: &str) -> bool {
+        self.harness.query_all_by_label_contains(label).next().is_some()
+    }
+    fn pointer(&mut self, at: Pos2, pressed: bool, held: Modifiers) {
+        self.harness.event(Event::PointerMoved(at));
+        self.harness.step();
+        self.harness
+            .event_modifiers(Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: held }, held);
+        self.harness.step();
+    }
+    fn click(&mut self, at: Pos2) {
+        self.pointer(at, true, Modifiers::NONE);
+        self.pointer(at, false, Modifiers::NONE);
+        self.harness.step();
+    }
+    fn click_on(&mut self, label: &str) {
+        let at = self.place(label).center();
+        self.click(at);
+    }
+    fn key(&mut self, held: Modifiers, key: Key) {
+        self.harness.key_press_modifiers(held, key);
+        self.harness.step();
+        self.harness.step();
+    }
+    fn write(&mut self, text: &str) {
+        self.harness.event(Event::Text(text.to_owned()));
+        self.harness.step();
+        self.harness.step();
+    }
+    /// Opens the list of commands and takes the first that fits.
+    fn command(&mut self, name: &str) {
+        self.key(CTRL_SHIFT, Key::P);
+        self.write(name);
+        self.key(Modifiers::NONE, Key::Enter);
+    }
+}
+const CTRL: Modifiers = Modifiers { ctrl: true, command: true, ..Modifiers::NONE };
+const CTRL_SHIFT: Modifiers = Modifiers { shift: true, ..CTRL };
+
+fn volts(app: &App, net: &str) -> Option<f32> {
+    app.now.volts(app.board.as_ref()?.net(net)?)
+}
+
+#[test]
+fn a_button_is_down_for_as_long_as_it_is_pressed() {
+    let mut bench = Bench::new();
+    let (other, boot) = (bench.place("Button SW1 BUTTON").center(), bench.place("Button SW2 BOOT0").center());
+    bench.pointer(other, true, Modifiers::NONE);
+    bench.wait("SW1 to close", |app| app.now.is_closed("SW1"));
+    bench.wait("its line to fall", |app| volts(app, "/BUTTON").is_some_and(|volts| volts < 0.5));
+    bench.pass(150);
+    assert!(bench.app().now.is_closed("SW1"), "it stays down with the finger on it");
+    bench.pointer(other, false, Modifiers::NONE);
+    bench.wait("SW1 to open", |app| !app.now.is_closed("SW1"));
+
+    // hold BOOT while the other one is pressed and let go, as for a boot loader
+    bench.pointer(boot, true, Modifiers::SHIFT);
+    bench.pointer(boot, false, Modifiers::SHIFT);
+    bench.wait("BOOT to stay down", |app| app.now.is_closed("SW2") && volts(app, "/BOOT0").is_some_and(|volts| volts > 3.0));
+    bench.pointer(other, true, Modifiers::NONE);
+    bench.wait("both to be down", |app| app.now.is_closed("SW1") && app.now.is_closed("SW2"));
+    bench.pointer(other, false, Modifiers::NONE);
+    bench.wait("the other one to open again", |app| !app.now.is_closed("SW1"));
+    assert!(bench.app().now.is_closed("SW2"), "BOOT is still held");
+    bench.click_on("Keep SW2 BOOT0 down");
+    bench.wait("BOOT to open", |app| !app.now.is_closed("SW2"));
+}
+
+#[test]
+fn the_keyboard_presses_buttons_too() {
+    let mut bench = Bench::new();
+    bench.harness.get_by_label("Button SW1 BUTTON").focus();
+    bench.harness.step();
+    bench.harness.key_down(Key::Space);
+    bench.wait("SW1 to close", |app| app.now.is_closed("SW1"));
+    bench.harness.key_up(Key::Space);
+    bench.wait("SW1 to open", |app| !app.now.is_closed("SW1"));
+    // the chosen button has keys of its own
+    bench.key(CTRL, Key::P);
+    bench.write("sw2");
+    bench.key(Modifiers::NONE, Key::Enter);
+    bench.key(Modifiers::NONE, Key::H);
+    bench.wait("SW2 to stay down", |app| app.now.is_closed("SW2"));
+    bench.key(Modifiers::NONE, Key::H);
+    bench.wait("SW2 to open", |app| !app.now.is_closed("SW2"));
+    bench.harness.key_down(Key::B);
+    bench.wait("SW2 to close", |app| app.now.is_closed("SW2"));
+    // a window that loses the keyboard leaves no finger on a button
+    bench.harness.input_mut().focused = false;
+    bench.wait("SW2 to open", |app| !app.now.is_closed("SW2"));
+}
+
+#[test]
+fn without_its_plug_the_board_is_off() {
+    let mut bench = Bench::new();
+    assert!(bench.is_there("Running"));
+    bench.click_on("USB in");
+    bench.wait("the supply to fall", |app| volts(app, "+3V3").unwrap_or(0.0) < 0.5);
+    assert!(bench.is_there("USB out") && bench.is_there("No power"));
+    bench.key(CTRL, Key::U);
+    bench.wait("the supply to come back", |app| volts(app, "+3V3").is_some_and(|volts| volts > 3.2));
+    assert!(bench.is_there("USB in"));
+}
+
+#[test]
+fn a_click_measures_and_a_second_one_opens_the_part() {
+    let mut bench = Bench::new();
+    let board = bench.app().board.clone().unwrap();
+    let part = board.picture.find("D1").unwrap();
+    let pad = board.picture.parts[part].pads[0].at;
+    let net = board.net_name(board.net_of_pad(part, 0).unwrap()).to_owned();
+    let at = bench.app().stage.on_screen(pad).unwrap();
+    bench.harness.event(Event::PointerMoved(at));
+    bench.harness.step();
+    bench.click(at);
+    assert_eq!(bench.app().chosen.as_ref().map(|thing| thing.name().to_owned()), Some(net), "a pad stands for its net");
+    // the dock has made the board move, and the hand has not
+    bench.click(at);
+    assert_eq!(bench.app().chosen.as_ref().map(|thing| thing.name().to_owned()), Some("D1".to_owned()));
+    assert!(bench.app().docks.right && bench.is_there("Nothing is wrong with it."));
+    bench.key(Modifiers::NONE, Key::Escape);
+    assert!(bench.app().chosen.is_none() && !bench.app().docks.right);
+}
+
+#[test]
+fn run_and_pause() {
+    let mut bench = Bench::new();
+    bench.click_on("Pause");
+    bench.wait("it to stand still", |app| !app.now.running);
+    let at = bench.app().now.ns;
+    bench.pass(200);
+    assert_eq!(bench.app().now.ns, at);
+    // with nothing to show there is nothing to draw
+    assert!(!bench.harness.ctx.has_requested_repaint(), "{:?}", bench.harness.ctx.repaint_causes());
+    bench.key(Modifiers::NONE, Key::F10);
+    bench.wait("a millisecond to pass", |app| app.now.ns == at + 1_000_000);
+    bench.key(Modifiers::NONE, Key::F5);
+    bench.wait("it to run", |app| app.now.running && app.now.ns > at + 2_000_000);
+}
+
+#[test]
+fn every_command_is_found_and_has_a_form() {
+    let mut bench = Bench::new();
+    for command in all() {
+        bench.command(command.name);
+        let form = |label: &str| bench.harness.query_all_by_label(label).next().is_some();
+        // the app's own words come before the same ones of the table, and do the same
+        if !form("Do it") && !form("Working") {
+            let own = [
+                "run",
+                "pause",
+                "step",
+                "reset",
+                "power",
+                "stop",
+                "load",
+                "faults",
+                "use",
+                "speed",
+                "net",
+                "set",
+                "switch",
+                "screen",
+                "setup usb",
+            ];
+            assert!(own.contains(&command.name), "{} is not found by its name", command.name);
+            bench.app_mut().show_form(command.name);
+            bench.harness.step();
+            bench.harness.step();
+        }
+        for arg in command.args {
+            let name = arg.name.replace('_', " ");
+            assert!(
+                bench.harness.query_all_by_label_contains(&name).next().is_some(),
+                "{} has no field for {name}",
+                command.name
+            );
+        }
+        bench.key(Modifiers::NONE, Key::Escape);
+        if bench.app().palette.is_some() {
+            bench.key(Modifiers::NONE, Key::Escape);
+        }
+        assert!(bench.app().board.is_some(), "{} has switched the board off without a click", command.name);
+    }
+}
+
+#[test]
+fn a_form_carries_out_its_command() {
+    let mut bench = Bench::new();
+    bench.app_mut().show_form("measure");
+    bench.harness.step();
+    bench.harness.step();
+    bench.write("+3V3");
+    bench.click_on("Do it");
+    let start = Instant::now();
+    while !bench.is_there("3.3") && start.elapsed() < PATIENCE {
+        bench.pass(20);
+    }
+    assert!(bench.is_there("volts") && bench.is_there("3.3"));
+}
+
+#[test]
+fn problems_are_marked_listed_and_visited() {
+    let mut bench = Bench::new();
+    bench.app_mut().tell("fault", serde_json::json!({ "fault": "short +3V3 GND" }));
+    bench.wait("a problem", |app| app.now.serious().next().is_some());
+    bench.pass(300);
+    bench.key(CTRL_SHIFT, Key::M);
+    let message = bench.app().now.serious().next().unwrap().message.clone();
+    assert!(bench.is_there(&message), "{message}");
+    bench.key(Modifiers::NONE, Key::F8);
+    let app = bench.app();
+    let is_first = |problem: &&gui::live::Problem| app.problem.as_ref().is_some_and(|last| problem.is_still(last));
+    let first = app.now.serious().find(is_first).unwrap_or_else(|| panic!("{:?} is none of {:?}", app.problem, app.now.problems));
+    assert_eq!(app.chosen.as_ref().map(gui::stage::Thing::name), first.parts.first().or(first.nets.first()).map(String::as_str));
+    // a part that the library does not have is said to be missing
+    assert!(bench.is_there("not in the library yet"));
+}
+
+#[test]
+fn faults_are_made_and_mended() {
+    let mut bench = Bench::new();
+    bench.key(CTRL_SHIFT, Key::F);
+    bench.click_on("Pin, like U1.5");
+    bench.write("D1.1");
+    bench.click_on("Break it");
+    bench.wait("the fault", |app| app.board.as_ref().is_some_and(|board| board.spec.faults.len() == 1));
+    assert!(bench.is_there("cut D1.1"));
+    bench.click_on("Mend");
+    bench.wait("the board as it was", |app| app.board.as_ref().is_some_and(|board| board.spec.faults.is_empty()));
+}
+
+#[test]
+fn every_tool_opens() {
+    let mut bench = Bench::new();
+    let tabs = ["Problems", "Signals", "Power", "Programs", "Faults"];
+    bench.key(CTRL_SHIFT, Key::M);
+    for tab in tabs {
+        let at = bench
+            .harness
+            .get_all_by_label(tab)
+            .find(|node| node.accesskit_node().role() == Role::Button)
+            .unwrap()
+            .rect()
+            .center();
+        bench.click(at);
+        bench.pass(50);
+        assert_eq!(bench.app().docks.tool.map(gui::tools::Tool::title), Some(tab));
+    }
+    bench.key(CTRL_SHIFT, Key::W);
+    let start = Instant::now();
+    while !bench.is_there("µW") && !bench.is_there("mW") && start.elapsed() < PATIENCE {
+        bench.pass(50);
+    }
+    assert!(bench.is_there("Fed by") && bench.is_there("3.30 V"));
+    // the recorder draws what moves, and says so if nothing does
+    bench.key(CTRL, Key::R);
+    let start = Instant::now();
+    while !bench.is_there("Nothing moved") && start.elapsed() < PATIENCE {
+        bench.pass(50);
+    }
+    assert!(bench.is_there("Nothing moved"));
+}
+
+#[test]
+fn the_window_is_as_it_was_left() {
+    let kept = folder();
+    let mut bench = Bench::empty(Shelf::at(&kept));
+    let board = demo(&kept);
+    bench.app_mut().load(&board);
+    bench.wait("the board", |app| app.board.is_some());
+    bench.key(CTRL, Key::B);
+    bench.key(CTRL, Key::Plus);
+    bench.key(CTRL_SHIFT, Key::W);
+    let (docks, size) = (bench.app().docks.clone(), bench.app().size);
+    assert!(docks.left && size > 1.0);
+    bench.pass(30);
+    drop(bench);
+    let bench = Bench::empty(Shelf::at(&kept));
+    let now = bench.app();
+    assert_eq!((now.docks.left, now.docks.tool, now.size), (docks.left, docks.tool, size));
+    // with a number if other boards of that name are running
+    assert!(now.start.recent.first().is_some_and(|(name, _)| name.starts_with("demo")), "{:?}", now.start.recent);
+    let _ = std::fs::remove_dir_all(kept);
+}
+
+#[test]
+fn another_board_takes_the_place_of_the_first() {
+    let mut bench = Bench::new();
+    let (first, more) = (bench.app().board.as_ref().unwrap().name.clone(), folder());
+    let board = demo(&more);
+    bench.app_mut().load(&board);
+    bench.wait("the other one", |app| app.board.as_ref().is_some_and(|board| board.name != first));
+    // what nobody sees does not go on running
+    bench.wait("the first to end", |app| app.link.count() == 1);
+    let _ = std::fs::remove_dir_all(more);
+}
+
+#[test]
+fn a_board_that_cannot_be_loaded_is_explained() {
+    let mut bench = Bench::empty(Shelf::none());
+    bench.click_on("Folder or file");
+    bench.write("/no/such/board");
+    bench.key(Modifiers::NONE, Key::Enter);
+    let start = Instant::now();
+    while !bench.is_there("/no/such/board") || bench.is_there("Loading") {
+        assert!(start.elapsed() < PATIENCE);
+        bench.pass(20);
+    }
+    assert!(bench.is_there("Load a board"));
+}
+
+/// Ultisense prints what its sensors feel. Skipped where the project is not at hand.
+#[test]
+fn the_console_shows_what_a_real_board_prints() {
+    let board = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boards/ultisense/board.toml");
+    let mut bench = Bench::empty(Shelf::none());
+    bench.app_mut().load(&board.to_string_lossy());
+    let start = Instant::now();
+    while bench.app().board.is_none() {
+        if bench.is_there("cannot read") || bench.is_there("no such") || start.elapsed() > PATIENCE {
+            eprintln!("skipped: Ultisense is not on this computer");
+            return;
+        }
+        bench.pass(20);
+    }
+    bench.harness.key_press_modifiers(CTRL, Key::Backtick);
+    let start = Instant::now();
+    while !bench.is_there("SHT41") && !bench.is_there("Temp") {
+        assert!(start.elapsed() < PATIENCE * 2, "nothing printed");
+        bench.pass(100);
+    }
+}
