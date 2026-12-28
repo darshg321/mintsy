@@ -79,6 +79,21 @@ impl Core {
         };
         self.findings.iter().enumerate().map(explain).collect()
     }
+    /// For a supply that is missing, without another reason: the unknown part with an output on it. It may be one of several in a row, of
+    /// which none is known.
+    pub(crate) fn maker_of(&self, index: usize) -> Option<usize> {
+        let finding = &self.findings[index];
+        if finding.kind != Kind::Power || finding.severity > crate::Severity::Warning {
+            return None;
+        }
+        let nets: Vec<u32> = finding.nets.iter().filter_map(|name| self.net_named(name)).collect();
+        let is_dead = |net: &u32| self.net_volts(*net).is_none_or(|volts| volts.abs() < ALIVE_VOLTS);
+        let makes = |unknown: &&Unknown| {
+            unknown.gives.iter().any(|(_, given)| nets.iter().filter(|net| is_dead(net)).any(|net| net == given))
+        };
+        let maker = &self.part_info[self.unknown.iter().find(makes)?.part.0 as usize].reference;
+        self.findings.iter().position(|finding| finding.kind == Kind::Library && finding.parts == [maker.as_str()])
+    }
     /// Nets of the single pins among the things that a report is about, as in "U2 pin 13 (SCLK)".
     pub(crate) fn nets_at_pins(&self, refs: &[&str]) -> Vec<u32> {
         let labels = refs.iter().filter_map(|text| text.split_once(" pin "));

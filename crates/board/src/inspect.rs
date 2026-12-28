@@ -211,8 +211,11 @@ impl Core {
         }
         self.measure_depths();
         let unknown = self.blamed_on_unknown();
-        let causes: Vec<Option<usize>> =
-            unknown.into_iter().enumerate().map(|(index, part)| part.or_else(|| self.cause_of(index))).collect();
+        let causes: Vec<Option<usize>> = unknown
+            .into_iter()
+            .enumerate()
+            .map(|(index, part)| part.or_else(|| self.cause_of(index)).or_else(|| self.maker_of(index)))
+            .collect();
         for (finding, cause) in self.findings.iter_mut().zip(causes) {
             finding.cause = cause;
         }

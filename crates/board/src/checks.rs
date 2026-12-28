@@ -12,6 +12,9 @@ pub(crate) const STRAY_TIMERS: PartId = PartId(u32::MAX - 6);
 /// What only a resistor feeds has to stay beyond a rating for so long. A supply that has not started yet, for example, gets a little through
 /// the pull-ups of others, and its capacitors would need longer than it takes to start to rise by that.
 const STRAY_NS: Ns = 20_000_000;
+/// What an output of a logic chip bears for long: 20 to 25 mA are the usual absolute maximum rating (74HC: 25 mA, STM32F405 and
+/// `ATmega328P`: 25 and 40 mA).
+const SURVIVED_AMPS: f64 = 0.02;
 /// Ground pins sit at 0 V, give or take a diode drop.
 const GROUND_LIMITS: (f64, f64) = (-0.3, 0.3);
 
@@ -174,8 +177,17 @@ impl Core {
                 let names = [first, second].map(|p| self.reference(p).to_string());
                 let labels = [first, second].map(|p| self.label(p));
                 let place = self.net_name(self.net(first)).to_string(); // the same from both ends
-                self.report(Severity::Error, Kind::Conflict, &[&names[0], &names[1], &place], || {
-                    fight(Story::new(format!("{} and {} drive {net_name} in opposite directions", labels[0], labels[1])))
+                let high = [first, second].map(|p| self.solver.drives[p.0 as usize].volts).into_iter().fold(0.0, f64::max);
+                let is_level = volts.is_some_and(|volts| volts < 0.3 * high || volts > 0.7 * high);
+                // some programs hold a shared wire high with their weakest output while they listen, and the sender wins
+                let (severity, effect) = if is_level && amps.abs() <= SURVIVED_AMPS {
+                    (Severity::Warning, "; the stronger one wins")
+                } else {
+                    (Severity::Error, "")
+                };
+                self.report(severity, Kind::Conflict, &[&names[0], &names[1], &place], || {
+                    let sentence = format!("{} and {} drive {net_name} in opposite directions{effect}", labels[0], labels[1]);
+                    fight(Story::new(sentence))
                 });
             }
             _ if self.solver.is_stiff(net) => {

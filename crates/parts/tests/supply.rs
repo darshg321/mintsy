@@ -169,3 +169,46 @@ fn a_module_that_is_not_plugged_in_is_not_talked_to() {
     run(&mut fabric, 0.1);
     assert!(asked(&mut fabric), "{:?}", fabric.findings());
 }
+
+/// Two converters in a row that the library does not have: that the second supply is dead says nothing about the board.
+#[test]
+fn a_supply_that_an_unknown_part_makes_is_a_gap_in_the_library() {
+    let unknown = |line: &str| {
+        let mut converter = part(line);
+        converter.takes = vec!["1".into()];
+        converter.gives = [("2".to_owned(), Gives::Signal)].into();
+        converter
+    };
+    let mut parts = vec![part("S1 Supply POS=/5V NEG=GND volts:5")];
+    parts.extend(["U1 Unmodelled VIN=/5V OUT=/2V GND=GND", "U5 Unmodelled VIN=/2V OUT=/1V2 GND=GND"].map(unknown));
+    parts.push(part("U3 Logic A=/IN Y=- VCC=/1V2 GND=GND family:LVC1G function:1G34"));
+    let mut fabric = board_of(parts);
+    run(&mut fabric, 1.5);
+    let finding = power(&fabric).into_iter().find(|finding| finding.nets == ["/1V2"]).expect("the supply is dead").clone();
+    let cause = &fabric.findings()[finding.cause.expect("a cause")];
+    assert!(cause.kind == Kind::Library && cause.parts == ["U5"], "{cause:?}");
+}
+
+/// QMK holds the wire between two halves of a keyboard high with its weakest output while it listens: the other half still sends a clear
+/// low. Two outputs of the same strength leave it in the middle.
+#[test]
+fn outputs_against_each_other_are_judged_by_who_wins() {
+    let conflict = |weak: f64| {
+        let mut fabric = board(&[
+            "S1 Supply POS=+3V3 NEG=GND volts:3.3",
+            "U4 MCU VDD=+3V3 VSS=GND PA0=/WIRE",
+            "U5 MCU VDD=+3V3 VSS=GND PA0=/WIRE",
+        ]);
+        let [one, other] = ["U4", "U5"].map(|part| {
+            let part = fabric.part(part).expect("a part");
+            fabric.pin_of(part, "PA0").expect("a pin")
+        });
+        fabric.drive(one, 0.0, 20.0);
+        fabric.drive(other, 3.3, weak);
+        run(&mut fabric, 0.1);
+        fabric.findings().iter().find(|finding| finding.kind == Kind::Conflict).cloned().expect("they fight")
+    };
+    let clear = conflict(250.0);
+    assert!(clear.severity == Severity::Warning && clear.message.contains("the stronger one wins"), "{clear:?}");
+    assert_eq!(conflict(20.0).severity, Severity::Error);
+}
