@@ -555,6 +555,38 @@ fn a_part_can_declare_that_signals_pass_through_it() {
     assert_eq!(fabric.i2c_read(scl), 0x77);
 }
 
+/// A program that counts on a chip that is not there is told so. Scans and drivers that look for a chip are none of that.
+#[test]
+fn an_address_without_a_chip_is_reported_when_a_program_insists() {
+    let mut fabric = board(&[
+        "U1 MCU GND=GND PB6=/SCL PB7=/SDA",
+        "P1 Supply OUT=+3V3",
+        "R1 Resistor 1=/SCL 2=+3V3 ohms:2.2e3",
+        "R2 Resistor 1=/SDA 2=+3V3 ohms:2.2e3",
+        "U2 Chip VCC=+3V3 GND=GND SCL=/SCL SDA=/SDA", // at 42h
+    ]);
+    let ask = |fabric: &mut Fabric, addresses: &[u8]| {
+        let [scl, sda] = ["PB6", "PB7"].map(|n| Some(pin(fabric, n)));
+        for address in addresses {
+            fabric.i2c_start(scl, sda, *address, false);
+            fabric.i2c_stop(scl);
+        }
+    };
+    let scan: Vec<u8> = (8..120).collect();
+    ask(&mut fabric, &[0x70, 0x42, 0x70]);
+    fabric.advance_to(1_500_000_000);
+    ask(&mut fabric, &scan);
+    ask(&mut fabric, &scan);
+    fabric.advance_to(3_000_000_000);
+    assert!(codes(&fabric).is_empty(), "two questions and two scans: {:?}", fabric.findings());
+    ask(&mut fabric, &[0x70]);
+    assert!(codes(&fabric).is_empty(), "the chip may still start");
+    fabric.advance_to(4_500_000_000);
+    assert_eq!(codes(&fabric), ["i2c-no-answer"]);
+    let text = message(&fabric, "i2c-no-answer");
+    assert!(text.contains("0x70") && text.contains("/SCL") && text.contains("U1"), "{text}");
+}
+
 #[test]
 fn i2c_works_and_its_mistakes_are_explained() {
     let base = ["U1 MCU GND=GND PB6=/SCL PB7=/SDA", "P1 Supply OUT=+3V3"];

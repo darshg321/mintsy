@@ -1,4 +1,7 @@
-//! What the Sensirion sensors share: words with a checksum, and answers that can be read once.
+//! What the Sensirion sensors share: words with a checksum, answers that can be read once, and what is said to programs in a
+//! hurry.
+use super::shell::Io;
+use board::Ns;
 
 /// CRC-8, polynomial 0x31, start 0xFF (SHT40 datasheet, table 7).
 pub(super) fn crc(bytes: &[u8]) -> u8 {
@@ -41,6 +44,54 @@ impl Answer {
         self.at += 1;
         value
     }
+}
+
+/// How a program waits for a result. The models take the typical time, a real chip up to the longest one of the datasheet. A
+/// program may ask until it gets an answer, or wait for the longest time; less, without asking again, fails on some chips.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Wait {
+    since: Ns,
+    /// 0 after commands that nobody has to wait for.
+    longest: Ns,
+    /// The first time it asked in vain.
+    refused: Option<Ns>,
+    served: bool,
+}
+
+impl Wait {
+    /// A measurement begins. Says so if nobody got the result of the last one, because it was asked for too early.
+    pub fn begin(&mut self, io: &mut Io, longest: Ns) {
+        if let (Some(at), false) = (self.refused, self.served) {
+            let (waited, needed) = (ms(at - self.since), ms(self.longest));
+            io.warn("sensor-read-early", |name| {
+                format!("{name} is asked for its result after {waited} ms and not again, but it measures for up to {needed} ms: it gives none")
+            });
+        }
+        *self = Self { since: io.now(), longest, refused: None, served: false };
+    }
+
+    /// Somebody asks for the result.
+    pub fn asked(&mut self, io: &mut Io, ready: bool) {
+        if self.longest == 0 || self.served {
+            return;
+        }
+        let waited = io.now() - self.since;
+        if !ready {
+            self.refused.get_or_insert(io.now());
+            return;
+        }
+        self.served = true;
+        if self.refused.is_none() && waited < self.longest {
+            let (waited, needed) = (ms(waited), ms(self.longest));
+            io.warn("sensor-read-early", |name| {
+                format!("{name} is read after {waited} ms, but may measure for up to {needed} ms: not every chip is ready then")
+            });
+        }
+    }
+}
+
+fn ms(time: Ns) -> f64 {
+    (time as f64 / 1e5).round() / 10.0
 }
 
 /// A serial number for the part called `reference`, the same in every run.

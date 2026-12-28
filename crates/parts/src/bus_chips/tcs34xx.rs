@@ -69,6 +69,8 @@ struct Tcs34xx {
     noise: Noise,
     noise_factor: f64,
     cycles: u64,
+    /// The last result went beyond the end of the range.
+    saturated: bool,
 }
 
 pub(super) fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
@@ -92,6 +94,7 @@ pub(super) fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
         noise: Noise::new(&spec.reference),
         noise_factor: noise_factor(spec.params.get("noise")),
         cycles: 0,
+        saturated: false,
     };
     shell::part(spec, device)
 }
@@ -146,6 +149,7 @@ impl Tcs34xx {
             self.registers[DATA + 2 * channel..DATA + 2 * channel + 2].copy_from_slice(&value.to_le_bytes());
         }
         self.cycles += 1;
+        self.saturated = saturated;
         self.registers[STATUS] |= VALID;
         if saturated && !self.has_command {
             self.registers[STATUS] |= SATURATED;
@@ -252,10 +256,16 @@ impl Device for Tcs34xx {
             _ => 0,
         }
     }
-    fn taken(&mut self, _io: &mut Io, address: u16) {
+    fn taken(&mut self, io: &mut Io, address: u16) {
         let address = usize::from(address);
         if (DATA..LAST).contains(&address) && address % 2 == 0 {
             self.shadow = self.registers[address + 1];
+            if self.saturated {
+                let limit = (self.steps(ATIME) * 1024).min(65535);
+                io.warn("sensor-out-of-range", |name| {
+                    format!("{name} is read at the end of its range, {limit} counts: there is more light than its settings allow")
+                });
+            }
         }
     }
 

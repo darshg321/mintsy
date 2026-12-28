@@ -2,6 +2,7 @@ use crate::bus::{I2cLink, SpiLink};
 use crate::clock::{CLOCK_TIMERS, Clock};
 use crate::part::{Ctx, Part};
 use crate::paths::{COUPLING_FARADS, Join, Paths, SERIES_OHMS, joins_by_itself};
+use crate::silence::SILENCE_TIMERS;
 use crate::solver::{Edge, Lists, NONE};
 use crate::state::{Command, Core, Net, PartInfo, Pin, PinInfo, level_at};
 use crate::trace::TraceEvent;
@@ -316,6 +317,10 @@ impl Fabric {
             self.core.at = self.core.now;
             if part.0 == NONE {
                 self.judge_fight(token);
+                continue;
+            }
+            if part == SILENCE_TIMERS {
+                self.core.judge_silence(token);
                 continue;
             }
             if part == CLOCK_TIMERS {

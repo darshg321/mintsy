@@ -50,6 +50,8 @@ struct Qmc6309 {
     noise: Noise,
     noise_factor: f64,
     samples: u64,
+    /// The last sample went beyond the end of the range.
+    beyond: bool,
 }
 
 pub(super) fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
@@ -66,6 +68,7 @@ pub(super) fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
         noise: Noise::new(&spec.reference),
         noise_factor: noise_factor(spec.params.get("noise")),
         samples: 0,
+        beyond: false,
     };
     shell::part(spec, device)
 }
@@ -113,11 +116,13 @@ impl Qmc6309 {
         let readings = f64::from(8 >> (self.registers[CONTROL_1] >> 3 & 3)) / 8.0;
         let depth = f64::from(1 << (self.registers[CONTROL_1] >> 5).min(4));
         let sigma = self.noise_gauss / (readings * depth).sqrt() * self.noise_factor;
+        self.beyond = false;
         for (axis, field) in self.field.ut.into_iter().enumerate() {
             let noise = if sigma > 0.0 { self.noise.gauss() * sigma } else { 0.0 };
             let counts = ((field / MICROTESLA_PER_GAUSS + noise) * scale).round();
             if counts.abs() > 32000.0 {
                 self.registers[STATUS] |= OVERFLOW;
+                self.beyond = true;
             }
             let bytes = (counts.clamp(-32768.0, 32767.0) as i16).to_le_bytes();
             self.registers[DATA + 2 * axis..DATA + 2 * axis + 2].copy_from_slice(&bytes);
@@ -140,7 +145,12 @@ impl Device for Qmc6309 {
     fn peek(&self, address: u16) -> u8 {
         self.registers.get(usize::from(address)).copied().unwrap_or(0)
     }
-    fn taken(&mut self, _io: &mut Io, address: u16) {
+    fn taken(&mut self, io: &mut Io, address: u16) {
+        if usize::from(address) == DATA && self.beyond {
+            io.warn("sensor-out-of-range", |name| {
+                format!("{name} is read at the end of its range: the magnetic field is stronger than its settings allow")
+            });
+        }
         if usize::from(address) == STATUS {
             self.registers[STATUS] &= !(DATA_READY | OVERFLOW); // 9.2.2
         }

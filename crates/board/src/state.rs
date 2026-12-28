@@ -116,6 +116,8 @@ pub(crate) struct Core {
     pub suspects: Vec<u32>,
     /// Nets whose fight between outputs is looked at again before it is reported.
     pub fights: Vec<u32>,
+    /// Which addresses have answered on each I2C bus.
+    pub i2c_buses: Vec<crate::silence::Bus>,
     /// The chips that run programs, and what their pins have heard.
     pub processors: Vec<PartId>,
     pub events: Vec<Vec<PinEvent>>,
@@ -168,6 +170,7 @@ impl Core {
             finding_index: HashMap::default(),
             suspects: Vec::new(),
             fights: Vec::new(),
+            i2c_buses: Vec::new(),
             processors: Vec::new(),
             events: Vec::new(),
             clocks: Vec::new(),
