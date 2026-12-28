@@ -387,14 +387,12 @@ fn one(ui: &mut Ui, board: &Board, index: usize, remark: &Remark, is_open: bool)
 fn more(ui: &mut Ui, board: &Board, remark: &Remark) -> Option<Way> {
     let mut way = None;
     // what was found, and the number that decides, one below the other so that they can be compared
-    for number in [&remark.found, &remark.counts] {
-        if let Some((what, value)) = number {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(mono(value));
-                let what = dim(ui, what);
-                ui.label(what);
-            });
-        }
+    for (what, value) in [&remark.found, &remark.counts].into_iter().flatten() {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(mono(value));
+            let what = dim(ui, what);
+            ui.label(what);
+        });
     }
     if !remark.improve.is_empty() {
         ui.add(Label::new(&remark.improve).wrap());
