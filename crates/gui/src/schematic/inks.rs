@@ -5,14 +5,13 @@ use eframe::egui::Color32;
 use kicad::sheets::Role;
 
 /// What a theme may say about sheets: the name in its file, and the hue without it, on a light and on a dark ground.
-const HUES: [(&str, u32, u32); 13] = [
+const HUES: [(&str, u32, u32); 12] = [
     ("wire", 0x008a00, 0x62c070),
     ("bus", 0x00009a, 0x7c9cf2),
     ("symbol", 0x840000, 0xd4907a),
     ("fill", 0xffffc2, 0x2c302d),
     ("name", 0x006464, 0x80c8c8),
     ("number", 0xa90000, 0xd88282),
-    ("label", 0x0f0f0f, 0xe4e4e4),
     ("global", 0x840000, 0xe09a80),
     ("sheet", 0x725600, 0xd8b45c),
     ("field", 0x840084, 0xc898d4),
@@ -62,6 +61,12 @@ fn against(colour: Color32, grounds: &[Color32], least: f32) -> Color32 {
     colours.find(|colour| grounds.iter().all(|ground| contrast(*colour, *ground) >= least)).unwrap_or(away)
 }
 
+/// A ground with some of this hue that is hardly lighter than the paper.
+fn tinted(paper: Color32, hue: Color32) -> Color32 {
+    let shares = (0..=10).rev().map(|step| mix(paper, hue, step as f32 * 0.03));
+    shares.into_iter().find(|colour| contrast(*colour, paper) <= 1.35).unwrap_or(paper)
+}
+
 impl Inks {
     /// Before there is a theme, in the first moment.
     pub const NONE: Self = Self {
@@ -103,7 +108,15 @@ impl Inks {
         let fill = hue("fill")?;
         let fill = if contrast(fill, paper) > 1.35 { mix(paper, fill, 0.35) } else { fill };
         let grounds = [paper, fill];
-        let find = |name: &str, least: f32| hue(name).map(|colour| against(colour, &grounds, least));
+        // on a dark ground pale colours are easier to read than strong ones, so they get some of the theme's own ink
+        let find = |name: &str, least: f32| {
+            let own = hue(name)?;
+            Ok::<_, String>(against(
+                if dark { mix(own, ink, 0.18) } else { own },
+                &grounds,
+                if dark { least * 1.25 } else { least },
+            ))
+        };
         Ok(Self {
             desk: if dark { mix(paper, Color32::BLACK, 0.25) } else { mix(paper, panel, 0.6) },
             paper,
@@ -113,14 +126,14 @@ impl Inks {
             fill,
             name: find("name", READABLE)?,
             number: find("number", READABLE)?,
-            label: find("label", READABLE)?,
+            label: against(own("label")?.unwrap_or(ink), &grounds, READABLE),
             global: find("global", READABLE)?,
             sheet: find("sheet", READABLE)?,
             field: find("field", READABLE)?,
             note: find("note", READABLE)?,
             not_fitted: find("not_fitted", SEEN)?,
             pick: find("pick", READABLE)?,
-            frame: mix(paper, dim, 0.6),
+            frame: mix(paper, dim, 0.35),
             value: against(mix(dim, ink, 0.5), &grounds, READABLE),
             wrong: against(warning, &grounds, READABLE),
         })
@@ -133,10 +146,13 @@ impl Inks {
     /// The colour of something, or the one its file gives it, made to stand out if it is a line on another ground than it was made for.
     pub fn of(&self, role: Role, own: Option<Color32>) -> Color32 {
         if let Some(own) = own {
-            // what is filled or written with colours of its own was chosen together with its ground
-            let is_line =
-                matches!(role, Role::Wire | Role::Bus | Role::Junction | Role::Note | Role::Box | Role::Area | Role::Label);
-            return if is_line { against(own, &[self.paper], SEEN) } else { own };
+            if !self.is_dark() {
+                // files are drawn on white. Lines that would vanish there are made darker, but white letters stand on something dark
+                let is_line = matches!(role, Role::Wire | Role::Bus | Role::Junction | Role::Note | Role::Box | Role::Area);
+                return if is_line { against(own, &[self.paper], SEEN) } else { own };
+            }
+            // on a dark sheet a colour is a hue: grounds stay near the paper, so that every ink can be read on them
+            return if role.is_ground() { tinted(self.paper, own) } else { against(own, &[self.paper], READABLE) };
         }
         match role {
             Role::Ground => self.fill,
@@ -152,10 +168,21 @@ impl Inks {
             Role::PinNumber => self.number,
             Role::Field | Role::Box | Role::BoxField => self.field,
             Role::Note => self.note,
-            Role::Area => self.not_fitted,
             Role::Frame => self.frame,
-            Role::NotFitted => self.not_fitted,
+            Role::Area | Role::NotFitted => self.not_fitted,
         }
+    }
+
+    /// Grounds with colours of their own, for the same test.
+    #[cfg(test)]
+    pub fn on_coloured_grounds(&self) -> Vec<(Color32, Color32)> {
+        let hues =
+            [Color32::WHITE, Color32::YELLOW, Color32::from_rgb(255, 170, 20), Color32::from_rgb(60, 60, 250), Color32::BLACK];
+        let grounds = hues.map(|hue| self.of(Role::Ground, Some(hue)));
+        let inks = [self.name, self.number, self.label, self.symbol, self.note, self.value];
+        let own = hues.map(|hue| self.of(Role::Body, Some(hue)));
+        let all = inks.into_iter().chain(own);
+        all.flat_map(|ink| grounds.map(|ground| (ink, ground))).filter(|_| self.is_dark()).collect()
     }
 
     /// Everything that is written on a sheet, for the test of the themes: what, its colour, and the grounds it stands on.
