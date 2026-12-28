@@ -276,8 +276,6 @@ impl Fabric {
                 fabric.waiting.add(index as u32);
             }
         }
-        // The supplies come first. Until a regulator had its turn, leaks may hold its output at any voltage, and no chip must see that.
-        fabric.settle_down();
         for index in 0..fabric.parts.len() {
             fabric.update_power(index);
         }
