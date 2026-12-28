@@ -130,11 +130,11 @@ fn an_agents_journey() {
     let wires = json!({ "VBUS": "J1.A4", "GND": "J1.A1", "DP": "J1.A6", "DM": "J1.A7", "CC": "J1.A5" });
     assert!(
         agent
-            .tool("plug", &json!({ "name": "PC1", "model": "UsbHost", "wires": { "PLUS": "J1.A4" } }))
+            .tool("plug", &json!({ "part": "PC1", "model": "UsbHost", "wires": { "PLUS": "J1.A4" } }))
             .unwrap_err()
             .contains("VBUS")
     );
-    agent.must("plug", &json!({ "name": "PC1", "model": "UsbHost", "wires": wires }));
+    agent.must("plug", &json!({ "part": "PC1", "model": "UsbHost", "wires": wires }));
     assert!(agent.tool("program", &json!({ "processor": "U2", "file": demo.file("blink.bin") })).unwrap_err().contains("U1 can"));
     agent.must("program", &json!({ "processor": "U1", "file": demo.file("blink.bin") }));
 

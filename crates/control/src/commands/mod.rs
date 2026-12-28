@@ -2,7 +2,9 @@
 // Commands have one signature, whether they can fail or not.
 #![allow(clippy::unnecessary_wraps)]
 mod act;
+mod change;
 pub mod exec;
+mod hands;
 mod library;
 mod look;
 mod record;
@@ -43,7 +45,7 @@ pub enum Answer {
 }
 
 type Early = Box<dyn FnMut(&mut World) -> bool>;
-type Then = Box<dyn FnOnce(&mut World) -> Result<Value, String>>;
+type Then = Box<dyn FnOnce(&mut World) -> Result<Answer, String>>;
 
 pub struct Wait {
     pub until: Ns,
@@ -54,7 +56,7 @@ pub struct Wait {
 
 impl Wait {
     fn until(until: Ns, then: impl FnOnce(&mut World) -> Result<Value, String> + 'static) -> Answer {
-        Answer::Later(Self { until, early: None, then: Box::new(then) })
+        Answer::Later(Self { until, early: None, then: Box::new(|world| then(world).map(Answer::Now)) })
     }
 }
 
@@ -156,15 +158,25 @@ static COMMANDS: &[Command] = &[
     command("set", "Change a setting of a part", &[
         PART, need("key", Kind::Text, "name from `settings`"), need("value", Kind::Any, "new value: a number, true, a text, [x, y, z]"),
     ], Does::Board(act::set)),
-    command("press", "Press a button and let it go again", &[PART, may("seconds", Kind::Number, "how long, 0.1 otherwise")], Does::Board(act::press)),
-    command("plug", "Plug a module into the board, which is switched on again for it", &[
-        need("name", Kind::Text, "reference for it, like USB1"),
-        need("model", Kind::Text, "what it is; `plugs` lists the models"),
-        need("wires", Kind::Table, "its contacts and where they go: {\"VBUS\": \"J1.A4\", \"GND\": [\"J1.A1\", \"J1.A12\"]}"),
+    command("controls", "What a hand can do on the board: buttons, switches, knobs and plugs, with their state", &[], Does::Board(hands::controls)),
+    command("press", "Press a push button and let it go; says what changed meanwhile and afterwards", &[
+        PART, may("ms", Kind::Number, "how long, in milliseconds; 100 otherwise"),
+    ], Does::Board(hands::press)),
+    command("hold", "Press a push button and keep it down until `release`, for example to press another one meanwhile", &[PART], Does::Board(hands::hold)),
+    command("release", "Let a held button go", &[PART], Does::Board(hands::release)),
+    command("switch", "Move a switch, jumper or knob, which stays there", &[
+        PART, may("position", Kind::Any, "on or off, a number from `controls`, or 0 to 1 for a knob; the other position otherwise"),
+    ], Does::Board(hands::switch)),
+    command("plug", "Put a cable, battery, card or module into its connector while the board runs; with `model`, something new", &[
+        need("part", Kind::Text, "the connector or the plug, from `controls`; for something new a name of its own, like CARD1"),
+        may("model", Kind::Text, "something new: what it is; `plugs` lists the models. The board starts again with it"),
+        may("wires", Kind::Table, "its contacts and where they go: {\"VBUS\": \"J1.A4\", \"GND\": [\"J1.A1\", \"J1.A12\"]}"),
         may("params", Kind::Table, "its figures, like {\"volts\": 5}"),
-    ], Does::Board(act::plug)),
-    command("unplug", "Take a plug-in module away, which switches the board on again without it", &[need("name", Kind::Text, "its reference")], Does::Board(act::unplug)),
-    command("plugs", "What is plugged in, and what can be", &[], Does::Board(act::plugs)),
+    ], Does::Board(hands::plug)),
+    command("unplug", "Pull a cable, battery, card or module out of its connector while the board runs", &[
+        need("part", Kind::Text, "the connector or the plug, from `controls`"),
+    ], Does::Board(hands::unplug)),
+    command("plugs", "What is plugged in or fits, and what else there is to plug in", &[], Does::Board(hands::plugs)),
     command("fault", "Break something, and switch the board on again with it", &[need("fault", Kind::Text, "like \"cut U2.1\" or \"short /SCL GND\"")], Does::Board(act::fault)),
     command("faults", "What has been broken", &[], Does::Board(act::faults)),
     command("repair", "Undo a fault and switch the board on again", &[may("fault", Kind::Text, "which one; all otherwise")], Does::Board(act::repair)),

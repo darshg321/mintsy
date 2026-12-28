@@ -44,7 +44,7 @@ fn a_board_in_the_background() {
     );
     assert_eq!(alive(&name), 1, "one program keeps the board");
     // each of these is a program of its own, and all see the same board
-    ask(&["plug", "PC1", "UsbHost", "VBUS=J1.A4", "GND=J1.A1"]);
+    ask(&["plug", "PC1", "--model", "UsbHost", "--wires", "VBUS=J1.A4", "--wires", "GND=J1.A1"]);
     ask(&["run", "0.02"]);
     assert!(ask(&["measure", "+3V3"])["volts"].as_f64().unwrap() > 3.2);
     let page = loaded["page"].as_str().unwrap();

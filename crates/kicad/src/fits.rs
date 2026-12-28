@@ -1,0 +1,215 @@
+//! What goes into the connectors of a board: a USB socket takes the cable of a computer, a battery connector a battery, a card
+//! socket a card. So a board without a `board.toml` can be plugged in, and every other one has all its plugs.
+use crate::faults::PadRef;
+use crate::harness::Plug;
+use crate::identify::identify;
+use crate::netlist::{Component, Pin};
+use library::Library;
+use serde_json::{Map, Value};
+use std::collections::BTreeMap;
+
+/// Something that fits into a connector.
+#[derive(Debug, Clone)]
+pub struct Fit {
+    /// "CABLE-J1"
+    pub name: String,
+    pub plug: Plug,
+    /// Without it the board has no supply, so it is in from the start.
+    pub supplies: bool,
+}
+
+/// Contact names of card sockets, and the contact of the card that each touches: "Physical Layer Simplified Specification"
+/// table 3-1, with the names of the SPI mode.
+const CARD: [(&str, &[&str]); 8] = [
+    ("DAT2", &["DAT2", "D2"]),
+    ("DAT3", &["DAT3", "D3", "CS", "CD/DAT3", "DAT3/CD"]),
+    ("CMD", &["CMD", "DI", "MOSI"]),
+    ("VDD", &["VDD", "VCC"]),
+    ("CLK", &["CLK", "SCLK", "SCK"]),
+    ("GND", &["VSS", "GND", "VSS1"]),
+    ("DAT0", &["DAT0", "D0", "DO", "MISO"]),
+    ("DAT1", &["DAT1", "D1"]),
+];
+
+/// One thing for each connector that has nothing yet.
+pub fn fits(library: &Library, components: &[Component], taken: &BTreeMap<String, Plug>) -> Vec<Fit> {
+    let is_taken = |component: &Component| {
+        let ends = taken.values().flat_map(|plug| plug.wires.values().flatten());
+        ends.filter_map(|end| PadRef::parse(end)).any(|pad| pad.part == component.reference)
+    };
+    let free = components.iter().filter(|component| component.fitted && !is_taken(component));
+    free.filter_map(|component| {
+        let found = usb(library, component, components).or_else(|| card(component)).or_else(|| battery(component))?;
+        let (kind, plug, supplies) = found;
+        let name = format!("{kind}-{}", component.reference);
+        (!taken.contains_key(&name)).then_some(Fit { name, plug, supplies })
+    })
+    .collect()
+}
+
+/// The parts on the board that a plug sits at, the one with most of its contacts first.
+pub fn sits_at(plug: &Plug, components: &[Component]) -> Vec<String> {
+    let mut at: Vec<(usize, String)> = Vec::new();
+    for pad in plug.wires.values().flatten().filter_map(|end| PadRef::parse(end)) {
+        match at.iter_mut().find(|(_, part)| *part == pad.part) {
+            Some((contacts, _)) => *contacts += 1,
+            None if components.iter().any(|component| component.reference == pad.part) => at.push((1, pad.part)),
+            None => {}
+        }
+    }
+    at.sort_by_key(|(contacts, _)| std::cmp::Reverse(*contacts));
+    at.into_iter().map(|(_, part)| part).collect()
+}
+
+type Found = (&'static str, Plug, bool);
+
+fn plug(model: &str, value: &str, wires: impl IntoIterator<Item = (&'static str, Vec<String>)>) -> Plug {
+    let wires = wires.into_iter().filter(|(_, ends)| !ends.is_empty()).map(|(role, ends)| (role.to_owned(), ends)).collect();
+    Plug { model: model.into(), value: value.into(), params: Map::new(), wires }
+}
+
+fn usb(library: &Library, component: &Component, all: &[Component]) -> Option<Found> {
+    let part = identify(library, component).part.filter(|part| part.model == "UsbConnector")?;
+    let pads = |role: &str| -> Vec<String> {
+        let pads = part.pins.iter().filter(|pin| pin.name == role && pin.net.is_some());
+        pads.map(|pin| format!("{}.{}", part.reference, pin.number)).collect()
+    };
+    // a plug has one pair of data contacts, on the side called A
+    let first = |role: &str| pads(role).into_iter().take(1).collect();
+    let wires = [("VBUS", pads("VBUS")), ("GND", pads("GND")), ("DP", first("DP")), ("DM", first("DM")), ("CC", first("CC1"))];
+    let net = |role: &str| part.pins.iter().find(|pin| pin.name == role).and_then(|pin| pin.net.as_deref());
+    if is_host(component, all, ["CC1", "CC2"].map(net), net("GND")) {
+        return Some(("KEYBOARD", plug("UsbKeyboard", "USB keyboard", wires), false));
+    }
+    Some(("CABLE", plug("UsbHost", "USB cable to a computer", wires), true))
+}
+
+/// Whether devices go into a USB socket instead of a cable to a computer. Type-C specification 4.5.1.2.1: a port that takes power
+/// pulls CC down, one that gives it pulls CC up. Older sockets for devices have a shape of their own, type A.
+fn is_host(component: &Component, all: &[Component], cc: [Option<&str>; 2], ground: Option<&str>) -> bool {
+    let (mut up, mut down) = (false, false);
+    for part in all.iter().filter(|part| part.fitted && part.reference.starts_with('R')) {
+        let [Pin { net: Some(a), .. }, Pin { net: Some(b), .. }] = &part.pins[..] else { continue };
+        let is_cc = |net: &str| cc.contains(&Some(net));
+        let far = if is_cc(a) {
+            b
+        } else if is_cc(b) {
+            a
+        } else {
+            continue;
+        };
+        if Some(far.as_str()) == ground { down = true } else { up = true }
+    }
+    let shape =
+        [&component.symbol, &component.footprint, &component.value].map(|text| text.to_uppercase().replace(['-', '_'], ""));
+    let is_type_a = shape.iter().any(|text| text.contains("USBA") || text.contains("USB3A"));
+    if up || down { up && !down } else { is_type_a }
+}
+
+fn card(component: &Component) -> Option<Found> {
+    let contact = |names: &[&str]| -> Vec<String> {
+        let is_it = |pin: &&Pin| pin.net.is_some() && names.contains(&pin.function.to_uppercase().as_str());
+        component.pins.iter().filter(is_it).take(1).map(|pin| format!("{}.{}", component.reference, pin.number)).collect()
+    };
+    let wires = CARD.map(|(role, names)| (role, contact(names)));
+    let has = |wanted: &str| wires.iter().any(|(role, ends)| *role == wanted && !ends.is_empty());
+    // a memory chip has the same names, but no contact is called CMD or DAT there
+    let is_socket = component.pins.iter().any(|pin| pin.function.to_uppercase().contains("DAT")) && component.pins.len() <= 16;
+    let is_connector = ["J", "CN", "CARD", "SD", "TF", "P", "X", "U"].iter().any(|start| component.reference.starts_with(start));
+    let whole = ["CMD", "CLK", "VDD", "GND", "DAT0"].into_iter().all(has);
+    (is_socket && is_connector && whole).then(|| ("CARD", plug("SdCard", "SD card", wires), false))
+}
+
+/// Two contacts, one on ground and one on something that is called after a battery; or the drawing of a battery itself.
+fn battery(component: &Component) -> Option<Found> {
+    let symbol = component.symbol.to_lowercase();
+    let is_holder = symbol.contains(":battery") || component.reference.starts_with("BT");
+    let is_connector =
+        symbol.contains("conn") || ["J", "CN", "P", "BAT"].iter().any(|start| component.reference.starts_with(start));
+    let pins: Vec<&Pin> = component.pins.iter().filter(|pin| pin.net.is_some()).collect();
+    if !(is_holder || is_connector) || !(2..=4).contains(&pins.len()) {
+        return None;
+    }
+    let net = |pin: &Pin| pin.net.clone().unwrap_or_default();
+    let is_ground = |pin: &&&Pin| ["GND", "VSS"].iter().any(|word| net(pin).to_uppercase().contains(word)) || pin.function == "-";
+    let says = |text: &str| {
+        let text = text.to_lowercase();
+        ["bat", "lipo", "li-ion", "liion"].iter().any(|word| text.contains(word))
+    };
+    let named = is_holder || says(&component.value) || says(&component.footprint);
+    let negative = pins.iter().find(is_ground)?;
+    let is_plus = |pin: &&&Pin| net(pin) != net(negative) && (named || says(&net(pin)) || says(&pin.function));
+    let positive = pins.iter().find(is_plus)?;
+    let pad = |pin: &Pin| vec![format!("{}.{}", component.reference, pin.number)];
+    let mut plug = plug("LiPo", "LiPo cell", [("POS", pad(positive)), ("NEG", pad(negative))]);
+    plug.params.insert("capacity_mah".into(), Value::from(1000));
+    Some(("BATTERY", plug, true))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// "J1 Connector:Conn_01x02 1:+=VBAT 2:-=GND"
+    fn component(line: &str) -> Component {
+        let mut words = line.split_whitespace();
+        let (reference, symbol) = (words.next().unwrap().to_owned(), words.next().unwrap().to_owned());
+        let pin = |word: &str| {
+            let (pad, net) = word.split_once('=').unwrap();
+            let (number, function) = pad.split_once(':').unwrap_or((pad, ""));
+            Pin { number: number.into(), function: function.into(), net: (net != "-").then(|| net.into()), ..Pin::default() }
+        };
+        let pins = words.map(pin).collect();
+        let value = symbol.rsplit(':').next().unwrap().to_owned();
+        Component { reference, value, symbol, fitted: true, pins, ..Component::default() }
+    }
+    fn found(lines: &[&str]) -> Vec<(String, String, bool)> {
+        let components: Vec<Component> = lines.iter().map(|line| component(line)).collect();
+        let library = Library::open(&[]).unwrap();
+        let found = fits(&library, &components, &BTreeMap::new());
+        found.into_iter().map(|fit| (fit.name, fit.plug.model, fit.supplies)).collect()
+    }
+    fn one(name: &str, model: &str, supplies: bool) -> Vec<(String, String, bool)> {
+        vec![(name.into(), model.into(), supplies)]
+    }
+
+    const TYPE_C: &str =
+        "J1 Connector:USB_C_Receptacle_USB2.0 A1:GND=GND A4:VBUS=VBUS A5:CC1=CC1 A6:D+=DP A7:D-=DM B5:CC2=CC2 B6:D+=DP";
+
+    #[test]
+    fn a_usb_socket_gets_what_its_resistors_ask_for() {
+        assert_eq!(found(&[TYPE_C, "R1 Device:R 1=CC1 2=GND"]), one("CABLE-J1", "UsbHost", true));
+        assert_eq!(found(&[TYPE_C, "R1 Device:R 1=VBUS 2=CC1"]), one("KEYBOARD-J1", "UsbKeyboard", false));
+        // forgotten resistors are a mistake for the simulation to find, not a reason to have no cable
+        assert_eq!(found(&[TYPE_C]), one("CABLE-J1", "UsbHost", true));
+        let old = "VBUS:VBUS=V D+:D+=P D-:D-=M GND:GND=GND";
+        assert_eq!(found(&[&format!("J2 Connector:USB_A {old}")]), one("KEYBOARD-J2", "UsbKeyboard", false));
+        assert_eq!(found(&[&format!("J2 Connector:USB_B_Micro {old}")]), one("CABLE-J2", "UsbHost", true));
+    }
+
+    #[test]
+    fn only_battery_connectors_get_a_battery() {
+        assert_eq!(found(&["J3 Connector:Conn_01x02 1=+BATT 2=GND"]), one("BATTERY-J3", "LiPo", true));
+        assert_eq!(found(&["BT1 Device:Battery_Cell 1:+=/V 2:-=GND"]), one("BATTERY-BT1", "LiPo", true));
+        assert_eq!(found(&["J3 Connector:Conn_01x02 1=+3V3 2=GND"]), []);
+        assert_eq!(found(&["J3 Connector:Conn_01x02 1=/VBAT 2=/OUT"]), [], "no return for the current");
+        assert_eq!(found(&["U3 Power:TP4056 1:BAT=/VBAT 2:GND=GND"]), [], "a charger is no connector");
+    }
+
+    #[test]
+    fn a_card_goes_into_its_socket() {
+        let socket =
+            "J5 Connector:Micro_SD_Card 1:DAT2=- 2:DAT3/CD=/CS 3:CMD=/DI 4:VDD=+3V3 5:CLK=/CK 6:VSS=GND 7:DAT0=/DO 8:DAT1=-";
+        assert_eq!(found(&[socket]), one("CARD-J5", "SdCard", false));
+        assert_eq!(found(&["U5 Memory:FLASH 1:CS=/CS 2:DO=/DO 4:VSS=GND 5:DI=/DI 6:CLK=/CK 8:VCC=+3V3"]), []);
+    }
+
+    #[test]
+    fn what_is_taken_gets_nothing_more() {
+        let components = [component(TYPE_C)];
+        let own = plug("UsbHost", "", [("VBUS", vec!["J1.A4".to_owned()]), ("GND", vec!["GND".to_owned()])]);
+        let taken = BTreeMap::from([("USB1".to_owned(), own.clone())]);
+        assert!(fits(&Library::open(&[]).unwrap(), &components, &taken).is_empty());
+        assert_eq!(sits_at(&own, &components), ["J1"]);
+    }
+}

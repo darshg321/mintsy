@@ -38,7 +38,9 @@ pub struct World {
     pub terminals: Terminals,
     /// What the user changed on parts, to be done again after a restart.
     pub settings: BTreeMap<(String, String), Value>,
-    /// What is due at a time: a button is let go, supplies come back.
+    /// Plugs that the user put in or pulled out.
+    plugged: BTreeMap<String, bool>,
+    /// What is due at a time: supplies come back.
     due: Vec<(Ns, String, String, Value)>,
     pub probes: BTreeMap<u64, Probe>,
     next_probe: u64,
@@ -66,6 +68,7 @@ impl World {
             cables: None,
             terminals: Terminals::default(),
             settings: BTreeMap::new(),
+            plugged: BTreeMap::new(),
             due: Vec::new(),
             probes: BTreeMap::new(),
             next_probe: 0,
@@ -89,6 +92,9 @@ impl World {
         for ((part, key), value) in &self.settings {
             // a fault may have removed the part; the setting waits for it to come back
             let _ = self.machine.board().set(part, key, value);
+        }
+        for (part, plugged) in &self.plugged {
+            let _ = self.machine.board().plug(part, *plugged);
         }
         Ok(())
     }
@@ -143,6 +149,9 @@ impl World {
 
     /// Changes something about a part, and remembers it.
     pub fn set(&mut self, part: &str, key: &str, value: Value) -> Result<(), String> {
+        if let ("connected", Some(plugged), true) = (key, value.as_bool(), self.is_plug(part)) {
+            return self.plug(part, plugged);
+        }
         self.machine.board().set(part, key, &value)?;
         self.settings.insert((part.to_owned(), key.to_owned()), value);
         Ok(())
@@ -152,18 +161,40 @@ impl World {
         self.due.push((at, part.to_owned(), key.to_owned(), value));
     }
 
+    fn is_plug(&self, part: &str) -> bool {
+        self.loaded.spec.parts.iter().any(|known| known.external && known.reference == part)
+    }
+    /// Puts a plug in or pulls it out, and remembers it.
+    pub fn plug(&mut self, part: &str, into: bool) -> Result<(), String> {
+        self.machine.board().plug(part, into)?;
+        self.plugged.insert(part.to_owned(), into);
+        Ok(())
+    }
+    /// What a part says about itself.
+    pub fn state_of(&mut self, part: &str) -> Value {
+        self.machine.board().state(part)
+    }
+    /// The USB devices that a computer sees now, in words.
+    pub fn usb_devices(&self) -> Vec<String> {
+        match &self.cables {
+            Some(cables) => cables.connections().into_iter().filter(|c| c.plugged).map(|c| c.reference).collect(),
+            None => self.computer.devices().map(|(_, part, device)| format!("{part} {}", device.name)).collect(),
+        }
+    }
+
     pub fn supplies(&self) -> Vec<String> {
         let supplies = self.loaded.spec.parts.iter().filter(|part| SUPPLIES.contains(&part.model.as_str()));
         supplies.map(|part| part.reference.clone()).collect()
     }
     fn is_wanted(&self, supply: &str) -> bool {
-        self.settings.get(&(supply.to_owned(), "connected".into())).and_then(Value::as_bool).unwrap_or(true)
+        let from_start = || !self.loaded.spec.parts.iter().any(|part| part.pulled_out && part.reference == supply);
+        self.plugged.get(supply).copied().unwrap_or_else(from_start)
     }
     /// Takes all supplies away, or gives those back that the user had not unplugged.
     pub fn power(&mut self, on: bool) -> Result<(), String> {
         for part in self.supplies() {
             let connected = on && self.is_wanted(&part);
-            self.machine.board().set(&part, "connected", &json!(connected))?;
+            self.machine.board().plug(&part, connected)?;
         }
         Ok(())
     }

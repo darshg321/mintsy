@@ -49,7 +49,7 @@ pub fn connect(world: &mut World, _args: &Args) -> Result {
         connections.iter().any(|c| c.plugged)
             && connections.iter().all(|c| !c.plugged || !c.files.is_empty() || c.trouble.is_some())
     };
-    let then = |world: &mut World| Ok(world.cables.as_ref().map_or(Value::Null, connected));
+    let then = |world: &mut World| Ok(Answer::Now(world.cables.as_ref().map_or(Value::Null, connected)));
     Ok(Answer::Later(Wait { until: world.now() + APPEAR, early: Some(Box::new(ready)), then: Box::new(then) }))
 }
 pub fn disconnect(world: &mut World, args: &Args) -> Result {
@@ -114,7 +114,7 @@ pub fn read(world: &mut World, args: &Args) -> Result {
         let unread = world.terminals.unread(port);
         text.as_ref().is_some_and(|text| unread.windows(text.len()).any(|part| part == text.as_bytes()))
     };
-    let then = move |world: &mut World| take(world, wanted.as_deref(), until.as_deref());
+    let then = move |world: &mut World| take(world, wanted.as_deref(), until.as_deref()).map(Answer::Now);
     Ok(Answer::Later(Wait { until: world.now() + patience, early: Some(Box::new(early)), then: Box::new(then) }))
 }
 

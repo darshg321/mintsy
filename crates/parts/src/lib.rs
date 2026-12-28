@@ -26,6 +26,7 @@ mod passive;
 mod power;
 mod power_switch;
 mod regulator;
+mod switch;
 mod uart;
 mod usb_device;
 mod usb_front;
@@ -53,7 +54,7 @@ pub fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
         "Diode" | "Led" => Box::new(passive::Diode::new(spec)),
         "PMosfet" => Box::new(fet::Mosfet::new(spec, true)),
         "NMosfet" => Box::new(fet::Mosfet::new(spec, false)),
-        "Switch" => Box::new(passive::Switch::new(spec)),
+        "Switch" => Box::new(switch::Switch::new(spec)),
         "UsbConnector" => Box::new(passive::UsbConnector::default()),
         // power
         "Ldo" => Box::new(regulator::Ldo::new(spec)),
@@ -71,7 +72,7 @@ pub fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
         "Supervisor" => Box::new(power_switch::Supervisor::new(spec)),
         "Thermistor" => Box::new(inputs::Thermistor::new(spec)),
         "Potentiometer" => Box::new(inputs::Potentiometer::new(spec)),
-        "Selector" => Box::new(inputs::Selector::new(spec)),
+        "Selector" => Box::new(switch::Selector::new(spec)),
         "Relay" => Box::new(inputs::Relay::new(spec)),
         // plug-in modules
         "Esc4in1" => Box::new(esc::Esc4in1::new(spec)),

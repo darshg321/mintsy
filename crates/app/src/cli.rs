@@ -168,10 +168,10 @@ mod tests {
                 json!({ "board": "a.toml", "faults": ["cut U1.1", "remove R1"] }),
             ),
             (
-                "plug USB1 UsbHost VBUS=J1.1,J1.2 GND=J1.4 --params volts=5",
+                "plug USB1 --model UsbHost --wires VBUS=J1.1,J1.2 --wires GND=J1.4 --params volts=5",
                 "plug",
                 json!({
-                    "name": "USB1", "model": "UsbHost", "wires": { "VBUS": ["J1.1", "J1.2"], "GND": "J1.4" }, "params": { "volts": 5 },
+                    "part": "USB1", "model": "UsbHost", "wires": { "VBUS": ["J1.1", "J1.2"], "GND": "J1.4" }, "params": { "volts": 5 },
                 }),
             ),
             ("parts show bmp280", "parts show", json!({ "entry": "bmp280" })),
@@ -186,7 +186,7 @@ mod tests {
             ("measure A B C", "does not know what to do with C"),
             ("measure --att A", "no option --att; it has --at, --against"),
             ("serial read --until", "--until needs a value"),
-            ("plug USB1 UsbHost VBUS", "VBUS is not NAME=VALUE"),
+            ("plug USB1 --model UsbHost --wires VBUS", "VBUS is not NAME=VALUE"),
         ] {
             assert!(parse(line).unwrap_err().contains(hint), "{line}: {:?}", parse(line));
         }

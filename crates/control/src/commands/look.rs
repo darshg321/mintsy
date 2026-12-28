@@ -100,7 +100,7 @@ fn simulated(world: &World) -> Value {
 }
 
 /// State and program of each processor; the rest is in `part`.
-fn processors(status: &Value) -> Value {
+pub(super) fn processors(status: &Value) -> Value {
     let short = |(name, status): (&String, &Value)| {
         let mut short = json!({ "state": status["state"], "program": status["firmware"] });
         if let Some(trouble) = [&status["lockup"], &status["crash"]].into_iter().find(|trouble| trouble.is_string()) {
@@ -111,7 +111,7 @@ fn processors(status: &Value) -> Value {
     status.as_object().into_iter().flatten().map(short).collect()
 }
 
-fn without_supply(describe: &Value) -> Vec<String> {
+pub(super) fn without_supply(describe: &Value) -> Vec<String> {
     let parts = describe["parts"].as_object().into_iter().flatten();
     parts.filter(|(_, part)| part["powered"] == false).map(|(name, _)| name.clone()).collect()
 }
@@ -129,7 +129,7 @@ pub fn rails(spec: &board::BoardSpec) -> Vec<String> {
     spec.nets.iter().filter(|net| plus.contains(net.as_str()) && !minus.contains(net.as_str())).cloned().collect()
 }
 
-fn volts(value: Option<f64>) -> Value {
+pub(super) fn volts(value: Option<f64>) -> Value {
     value.map_or(Value::Null, |volts| json!((volts * 1000.0).round() / 1000.0 + 0.0))
 }
 
@@ -148,7 +148,7 @@ fn lit(state: &Value) -> Option<Vec<String>> {
     (!known.is_empty()).then(|| known.concat())
 }
 
-fn lamps(describe: &Value) -> Value {
+pub(super) fn lamps(describe: &Value) -> Value {
     let parts = describe["parts"].as_object().into_iter().flatten();
     let shown = |(name, part): (&String, &Value)| {
         let lit = lit(&part["state"])?;

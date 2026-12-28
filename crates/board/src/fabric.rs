@@ -256,6 +256,9 @@ impl Fabric {
             fabric.call(index, |part, ctx| part.start(ctx));
         }
         fabric.connect();
+        for (index, _) in spec.parts.iter().enumerate().filter(|(_, part)| part.external && part.pulled_out) {
+            fabric.move_plug(PartId(index as u32), false)?;
+        }
         // everything gets one look at the board, also parts whose nets never move
         for index in 0..fabric.parts.len() {
             if fabric.core.part_info[index].electrical {
@@ -520,8 +523,14 @@ impl Fabric {
         if !self.core.part_info[index].external {
             return Err(format!("{reference} is soldered on"));
         }
-        if self.settings(reference).iter().any(|setting| setting.key == "connected") {
-            return self.set(reference, "connected", &json!(plugged));
+        self.move_plug(part, plugged)?;
+        self.settle();
+        Ok(())
+    }
+    fn move_plug(&mut self, part: PartId, plugged: bool) -> Result<(), String> {
+        let index = part.0 as usize;
+        if let Some(model) = self.parts[index].as_mut().filter(|model| model.settings().iter().any(|s| s.key == "connected")) {
+            return model.set(&mut Ctx { core: &mut self.core, part }, "connected", &json!(plugged));
         }
         if self.core.part_info[index].loose != plugged {
             return Ok(());
@@ -546,15 +555,12 @@ impl Fabric {
                 }
             }
         }
-        self.settle();
         Ok(())
     }
     /// Whether a plug-in is in. Parts that are soldered on always are.
     pub fn is_plugged(&self, reference: &str) -> bool {
         let Some(part) = self.part(reference) else { return false };
-        let state = self.parts[part.0 as usize].as_ref().map(|part| part.describe());
-        let connected = state.as_ref().and_then(|state| state["connected"].as_bool()).unwrap_or(true);
-        connected && !self.core.part_info[part.0 as usize].loose
+        self.state(reference)["connected"].as_bool().unwrap_or(true) && !self.core.part_info[part.0 as usize].loose
     }
     /// What `set` offers for a part, in a form a page can make controls of.
     pub fn settings(&self, reference: &str) -> Vec<Setting> {
@@ -623,6 +629,12 @@ impl Fabric {
             })
             .collect();
         json!({ "name": self.name, "time_ns": core.now, "nets": nets, "parts": parts, "findings": core.findings })
+    }
+
+    /// What one part says about itself: `describe` without the rest.
+    pub fn state(&self, reference: &str) -> Value {
+        let part = self.part(reference).and_then(|part| self.parts[part.0 as usize].as_ref());
+        part.map_or(Value::Null, |part| part.describe())
     }
 
     // ---- internals -----------------------------------------------------------------------------------------

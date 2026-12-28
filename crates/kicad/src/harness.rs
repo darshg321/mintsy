@@ -19,6 +19,8 @@ pub struct Harness {
     pub programs: BTreeMap<String, Program>,
     pub overrides: BTreeMap<String, Override>,
     pub plugs: BTreeMap<String, Plug>,
+    /// It comes from a file that says what is plugged in, not from a bare project.
+    pub is_written: bool,
 }
 
 /// Replaces what the library worked out for one part.
@@ -149,6 +151,7 @@ impl Harness {
         };
         let is_overlay = base.is_some();
         let mut harness = base.unwrap_or_default();
+        harness.is_written = true;
         if let Some(schematic) = &file.board.schematic {
             harness.schematic = place(schematic);
             harness.pcb = harness.schematic.with_extension("kicad_pcb");

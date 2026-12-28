@@ -96,15 +96,18 @@ impl I2cTarget for Sensor {
 }
 
 fn bench() -> Fabric {
+    board(parts())
+}
+fn parts() -> Vec<PartSpec> {
     let none = json!({});
-    board(vec![
+    vec![
         part("U1", "MCU", false, &none, &["VDD=+3V3", "GND=GND", "SCL=SCL", "SDA=SDA", "IN=READY"]),
         part("R1", "Resistor", false, &json!({ "ohms": 4700 }), &["1=+3V3", "2=SCL"]),
         part("R2", "Resistor", false, &json!({ "ohms": 4700 }), &["1=+3V3", "2=SDA"]),
         part("R3", "Resistor", false, &json!({ "ohms": 1000 }), &["1=+3V3", "2=GND"]),
         part("BAT1", "Cell", true, &none, &["P=+3V3", "N=GND"]),
         part("M1", "Sensor", true, &none, &["VCC=+3V3", "GND=GND", "SCL=SCL", "SDA=SDA", "READY=READY"]),
-    ])
+    ]
 }
 
 #[test]
@@ -146,4 +149,14 @@ fn what_is_soldered_on_stays() {
     let mut fabric = bench();
     assert!(fabric.plug("R1", false).unwrap_err().contains("soldered"));
     assert!(fabric.plug("X9", false).unwrap_err().contains("no part"));
+}
+
+#[test]
+fn a_plug_can_be_out_from_the_start() {
+    let parts = parts().into_iter().map(|part| PartSpec { pulled_out: part.reference == "M1", ..part }).collect();
+    let mut fabric = board(parts);
+    assert!(!fabric.is_plugged("M1") && fabric.is_plugged("BAT1"));
+    assert_eq!(fabric.describe()["parts"]["M1"]["state"], json!([]), "it never had a supply");
+    fabric.plug("M1", true).unwrap();
+    assert_eq!(fabric.describe()["parts"]["M1"]["state"], json!([true]));
 }

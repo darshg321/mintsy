@@ -3,7 +3,7 @@ description = "Push buttons, solder jumpers and net ties, by symbol"
 status = "assumed"
 generic = true
 rank = 86
-leaves_out = "contact bounce"
+leaves_out = "wear, voltage and current ratings"
 model = "Switch"
 kind = "passive"
 pads = { 1 = "1", 2 = "2" }
@@ -14,13 +14,19 @@ when = [
   { id = ["SolderJumper_2_Bridged*", "NetTie_2*"], pins = 2 },
 ]
 note = "joined by copper"
-params = { closed = true }
+params = { closed = true, latching = true }
 
 [[match]]
 when = [
   { symbol = ["*:SolderJumper_2_Open*", "*:Jumper_2_Open*"], pins = 2 },
   { refs = ["JP"], footprint = ["*Open*"], pins = 2 },
-  { symbol = ["*:SW_Push", "*:SW_SPST*", "*:SW_Push_*"], pins = 2 },
+  { symbol = ["*:SW_SPST*", "*:SW_Slide*", "*:SW_DIP_x01*"], pins = 2 },
+]
+params = { closed = false, latching = true }
+
+[[match]]
+when = [
+  { symbol = ["*:SW_Push", "*:SW_Push_*"], pins = 2 },
   { refs = ["SW", "S", "KEY", "BTN", "BOOT", "RST", "RESET"], pins = 2 },
 ]
 params = { closed = false }
@@ -28,4 +34,4 @@ params = { closed = false }
 [[match]]
 when = [{ symbol = ["*:JUMPER*"], pins = 2 }, { refs = ["JP"], pins = 2 }]
 assumed = "jumper taken as open: set closed = true in board.toml if it is fitted"
-params = { closed = false }
+params = { closed = false, latching = true }

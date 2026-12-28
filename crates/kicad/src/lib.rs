@@ -5,6 +5,7 @@ mod checks;
 mod cli;
 mod copper;
 mod faults;
+mod fits;
 mod geometry;
 mod harness;
 mod identify;
@@ -23,7 +24,7 @@ pub use layout::{Copper, CopperKind, Footprint, Layout, Pad};
 pub use library::{Entry, Kind, Library};
 
 use anyhow::{Context, Result, bail};
-use board::{BoardSpec, Finding, Program, Severity};
+use board::{BoardSpec, Finding, PartSpec, Program, Severity};
 use harness::{Harness, Override};
 use identify::Identified;
 use library::models;
@@ -64,6 +65,8 @@ pub struct Loaded {
     pub checks: Vec<Finding>,
     pub schematic: PathBuf,
     pub pcb: PathBuf,
+    /// Where each plug-in sits: the connectors on the board, the one with most of its contacts first.
+    pub sits_at: BTreeMap<String, Vec<String>>,
     /// Everything known about parts, with the user's own entries.
     pub library: Arc<Library>,
 }
@@ -159,6 +162,7 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
         layout,
         routing,
         merged_nets: built.merged_nets,
+        sits_at: built.sits_at,
         checks: built.checks,
         schematic: harness.schematic,
         pcb: harness.pcb,
@@ -199,6 +203,7 @@ struct Built {
     coverage: Vec<Coverage>,
     checks: Vec<Finding>,
     merged_nets: BTreeMap<String, String>,
+    sits_at: BTreeMap<String, Vec<String>>,
 }
 
 fn build(
@@ -224,7 +229,17 @@ fn build(
             }
         }
     }
-    let mut wiring = Wiring::new(netlist, harness.plugs.clone());
+    let mut plugs = harness.plugs.clone();
+    let mut pulled_out = Vec::new();
+    for fit in fits::fits(library, &netlist.components, &plugs) {
+        // a board file says what is plugged in; without one it is what the board needs to run
+        if harness.is_written || !fit.supplies {
+            pulled_out.push(fit.name.clone());
+        }
+        plugs.insert(fit.name, fit.plug);
+    }
+    let sits_at = plugs.iter().map(|(name, plug)| (name.clone(), fits::sits_at(plug, &netlist.components))).collect();
+    let mut wiring = Wiring::new(netlist, plugs);
     wiring.aliases = aliases;
     for (reference, change) in &harness.overrides {
         let part = wiring.components.iter_mut().find(|component| component.reference == *reference);
@@ -241,7 +256,7 @@ fn build(
     }
     let plugs = wiring.connect_plugs()?;
 
-    let mut built = Built { merged_nets: wiring.merged_nets(), ..Built::default() };
+    let mut built = Built { merged_nets: wiring.merged_nets(), sits_at, ..Built::default() };
     let mut kinds = BTreeMap::new();
     for component in &wiring.components {
         let mut identified = identify::identify(library, component);
@@ -259,7 +274,7 @@ fn build(
         built.coverage.push(identified.coverage);
         built.spec.parts.extend(identified.part);
     }
-    built.spec.parts.extend(plugs);
+    built.spec.parts.extend(plugs.into_iter().map(|part| PartSpec { pulled_out: pulled_out.contains(&part.reference), ..part }));
     built.spec.nets = wiring.nets;
     built.spec.faults = faults.to_vec();
     let runs = |model: &str| models::find(model).is_some_and(|model| model.processor);

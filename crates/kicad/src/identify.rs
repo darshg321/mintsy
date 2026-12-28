@@ -120,7 +120,7 @@ fn finish(
         why,
         entry: String::new(),
     };
-    let part = PartSpec { reference, value, model, external: false, params, pins };
+    let part = PartSpec { reference, value, model, params, pins, ..PartSpec::default() };
     Identified { part: Some(part), from_value: Vec::new(), coverage, findings: Vec::new() }
 }
 
