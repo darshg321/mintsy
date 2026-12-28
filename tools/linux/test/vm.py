@@ -81,6 +81,7 @@ def until(name, command, seconds):
         if ssh(name, command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
             return
         time.sleep(1)
+    stop(name)
     sys.exit(f"{name}: waited {seconds} s in vain for: {command}")
 
 
