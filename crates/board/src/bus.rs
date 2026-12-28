@@ -451,12 +451,12 @@ impl Fabric {
         }
     }
     pub(crate) fn carry_stream(&mut self, sender: PinId, bits: &Rc<Stream>) {
-        let signal = self.core.signal(sender);
-        if signal == NONE {
+        let beyond = self.core.paths.video_of(self.core.net(sender));
+        if beyond == NONE {
             return;
         }
-        for index in self.core.paths.signal_pins.range(signal) {
-            let listener = PinId(self.core.paths.signal_pins.at(index));
+        for index in self.core.paths.video_pins.range(beyond) {
+            let listener = PinId(self.core.paths.video_pins.at(index));
             let part = self.core.pins[listener.0 as usize].part;
             let hears = listener != sender && self.core.pin_info[listener.0 as usize].takes_stream;
             if hears && self.core.part_info[part.0 as usize].powered {

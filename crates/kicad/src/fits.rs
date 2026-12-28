@@ -1,5 +1,5 @@
 //! What goes into the connectors of a board: a USB socket takes the cable of a computer, a battery connector a battery, a card
-//! socket a card, a VGA socket a monitor. So a board without a `board.toml` can be plugged in, and every other one has all its plugs.
+//! socket a card, a VGA or HDMI socket a monitor. So a board without a `board.toml` can be plugged in, and every other one has all its plugs.
 use crate::faults::PadRef;
 use crate::harness::Plug;
 use crate::identify::identify;
@@ -42,6 +42,7 @@ pub fn fits(library: &Library, components: &[Component], taken: &BTreeMap<String
         let found = usb(library, component, components)
             .or_else(|| card(component))
             .or_else(|| monitor(component))
+            .or_else(|| digital_monitor(component))
             .or_else(|| battery(component))?;
         let (kind, plug, supplies) = found;
         let name = format!("{kind}-{}", component.reference);
@@ -146,6 +147,37 @@ fn monitor(component: &Component) -> Option<Found> {
     (is_socket && whole).then(|| ("MONITOR", plug("VgaMonitor", "VGA monitor", wires), false))
 }
 
+/// The contacts of an HDMI socket by the names that drawings give them, and what the monitor calls them: HDMI 1.3a, table 4-1.
+const HDMI: [(&str, &[&str]); 14] = [
+    ("D2+", &["D2+", "D2P", "TMDS_D2+", "DATA2+"]),
+    ("D2-", &["D2-", "D2N", "TMDS_D2-", "DATA2-"]),
+    ("D1+", &["D1+", "D1P", "TMDS_D1+", "DATA1+"]),
+    ("D1-", &["D1-", "D1N", "TMDS_D1-", "DATA1-"]),
+    ("D0+", &["D0+", "D0P", "TMDS_D0+", "DATA0+"]),
+    ("D0-", &["D0-", "D0N", "TMDS_D0-", "DATA0-"]),
+    ("CK+", &["CK+", "CKP", "CLK+", "TMDS_CK+", "CLOCK+"]),
+    ("CK-", &["CK-", "CKN", "CLK-", "TMDS_CK-", "CLOCK-"]),
+    ("SDA", &["SDA"]),
+    ("SCL", &["SCL"]),
+    ("CEC", &["CEC"]),
+    ("HPD", &["HPD", "HOTPLUG", "HOT_PLUG"]),
+    ("+5V", &["+5V", "5V"]),
+    ("GND", &["GND"]),
+];
+
+fn digital_monitor(component: &Component) -> Option<Found> {
+    let contact = |names: &[&str]| -> Vec<String> {
+        let pins = component.pins.iter().filter(|pin| pin.net.is_some());
+        let pins = pins.filter(|pin| names.contains(&pin.function.to_uppercase().as_str()));
+        pins.map(|pin| format!("{}.{}", component.reference, pin.number)).collect()
+    };
+    let wires = HDMI.map(|(role, names)| (role, contact(names)));
+    // "19 contacts"; a chip with the same names has more, and supplies
+    let is_socket = (19..=25).contains(&component.pins.len()) && !component.reference.to_uppercase().starts_with('U');
+    let whole = wires[..8].iter().all(|(_, ends)| !ends.is_empty());
+    (is_socket && whole).then(|| ("MONITOR", plug("HdmiMonitor", "HDMI monitor", wires), false))
+}
+
 /// Two contacts, one on ground and one on something that is called after a battery; or the drawing of a battery itself.
 fn battery(component: &Component) -> Option<Found> {
     let symbol = component.symbol.to_lowercase();
@@ -239,6 +271,15 @@ mod tests {
         assert_eq!(found(&[&socket]), one("MONITOR-X1", "VgaMonitor", false));
         assert_eq!(found(&[&socket.replace("VGA-002", "Conn_01x15")]), []);
         assert_eq!(found(&["U1 lib:VGA-DAC 1=/A 2=/B 3=/C 13=/D 5=GND"]), []);
+    }
+
+    #[test]
+    fn a_monitor_goes_into_an_hdmi_socket() {
+        let names = "D2+ D2S D2- D1+ D1S D1- D0+ D0S D0- CK+ CKS CK- CEC UTILITY SCL SDA GND +5V HPD SH".split(' ');
+        let pins: Vec<String> = names.enumerate().map(|(n, name)| format!("{}:{name}=/N{n}", n + 1)).collect();
+        let socket = format!("J2 Connector:HDMI_A {}", pins.join(" "));
+        assert_eq!(found(&[&socket]), one("MONITOR-J2", "HdmiMonitor", false));
+        assert_eq!(found(&[&socket.replace("J2 ", "U2 ")]), [], "a chip");
     }
 
     #[test]

@@ -381,7 +381,9 @@ STM32, several of them, or none. The traits are in `crates/board/src/{processor,
 | `machine` | `Machine`: owns the `Fabric` and the `Processor`s of a board, loads their programs, runs them; what `app` and `e2e` use |
 | `stm32f4` | module `library/models/stm32f4`; implements `Processor` |
 | `otg` | in `library/cores`: the USB controller of the STM32F405 and the ESP32-S3 as a device |
-| `ice40` | module `library/models/ice40`: iCE40 FPGAs: bitstream to netlist, evaluator, configuration logic, `Processor` |
+| `fpga` | in `library/cores`: runs the circuit in any FPGA: optimiser, two evaluators, clock edges, clocks and PLLs. Memories and multipliers are a trait (`fpga::model::Model`) that the crate of a chip implements |
+| `ice40` | module `library/models/ice40`: iCE40 FPGAs: bitstream to netlist, configuration logic, `Processor` |
+| `ecp5` | module `library/models/ecp5`: Lattice ECP5 FPGAs, the same: bit database of Project Trellis, routing, cells, configuration from a flash, over JTAG and as SPI slave |
 | `xtensa` | in `library/cores`: Xtensa LX7 CPU core of the ESP32-S3. Knows no peripherals, like `cortexm` |
 | `esp32s3` | module `library/models/esp32s3`: memory map, boot ROM, flash cache, peripherals, two cores, `Processor` |
 | `usb` | what the computer does: drivers for serial chips, FTDI MPSSE programming, serving USB devices to real programs |
@@ -449,6 +451,12 @@ processor. It lasts until the pin is driven, released or gets another clock. Lis
 phase exactly, without drift. A pin that needs every edge calls `ctx.want_edges(pin, true)` or `fabric.want_edges` and gets
 level changes while the clock runs; everybody else pays nothing. `level` of a clocked wire is its resting level unless
 somebody wants edges; `sample(pin, time)` is always right.
+
+**Bits of a fast link** (the lanes of HDMI or DVI) come in pieces of a few hundred: `fabric.send_stream(pin, Stream { clock, first, count, words })`
+to pins that asked for them with `ctx.take_stream`, which hear `on_stream`. Bit `n` lasts from edge `n` of the clock to the next, so lanes with
+the same clock fit together. `fabric.takes_stream(pin)` tells the sender whether anybody does, and nobody else on the wire wants edges;
+otherwise it sends them. Streams, and clocks for such pins, cross coupling capacitors. An FPGA finds out by itself which of its pads
+are such lanes, and announces a pad that does what a clock does as a clock (`ecp5::user`, `fpga::streams`).
 
 **A part as SPI master** (an FTDI chip) sends whole bytes too: `ctx.send_spi(wires, value, hz, mode)` when the last clock of
 the byte is due; the answer comes back in `on_spi`.

@@ -54,6 +54,8 @@ pub struct HdmiMonitor {
     wires: [Wire; LANES],
     /// The clock lane, when it is announced as a clock.
     clock: Option<Clock>,
+    /// Both halves of the clock lane carry an announced clock.
+    clocked: [bool; 2],
     /// The last rising edge of the clock, and a running average of its period in ns.
     rose: Option<Ns>,
     period: f64,
@@ -256,8 +258,11 @@ impl Part for HdmiMonitor {
     }
 
     fn on_clock(&mut self, ctx: &mut Ctx, pin: PinId, clock: Option<&Clock>) {
-        if Self::lane(&self.minus, pin) == Some(CLOCK) {
-            self.moves[CLOCK][1] += 2;
+        for (half, pins) in [&self.plus, &self.minus].into_iter().enumerate() {
+            if pins[CLOCK] == Some(pin) {
+                self.clocked[half] = clock.is_some();
+                self.moves[CLOCK][half] += 2;
+            }
         }
         if self.plus[CLOCK] != Some(pin) {
             return;
@@ -307,10 +312,7 @@ impl Part for HdmiMonitor {
         self.frames = self.link.frames;
         self.moves = [[0; 2]; LANES];
         // an announced clock runs until it ends
-        for (half, pins) in [&self.plus, &self.minus].into_iter().enumerate() {
-            let is_clocked = pins[CLOCK].is_some_and(|pin| ctx.clock(pin).is_some());
-            self.moves[CLOCK][half] = if is_clocked { 2 } else { 0 };
-        }
+        self.moves[CLOCK] = self.clocked.map(|is_clocked| if is_clocked { 2 } else { 0 });
     }
 
     fn describe(&self) -> Value {

@@ -41,3 +41,6 @@ vga_monitor.workspace = true
 stm32f4.workspace = true
 esp32s3.workspace = true
 ice40.workspace = true
+ecp5.workspace = true
+hdmi_monitor.workspace = true
+sdram.workspace = true
