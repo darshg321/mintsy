@@ -94,7 +94,7 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
         let own = worst(numbers, &supply);
         let Some(deepest) = own.iter().map(|dip| dip.volts).reduce(f64::max) else { continue };
         // a dip that the known currents make is one; that there is none says nothing while others are not known
-        if !numbers.demand(id).unknown.is_empty() {
+        if numbers.demand(id).is_open() {
             open.push(id);
             dips.extend(own.into_iter().filter(|dip| dip.share > ALLOWED));
             continue;

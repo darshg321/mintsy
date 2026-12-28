@@ -537,7 +537,7 @@ fn headline(remarks: &[Remark], open: &[Open], wish: &Wish) -> String {
         return format!("Only looked at {}: {found}", areas.join(", "));
     }
     if decision == Decision::Unsure {
-        let parts = few(open.iter().filter(|own| !own.is_plug).map(|own| own.part.clone()).collect());
+        let parts = few(open.iter().filter(|own| !own.is_plug && !own.passes_on).map(|own| own.part.clone()).collect());
         return format!("{}: what {parts} take is not known", decision.title());
     }
     if points.is_empty() { decision.title().to_owned() } else { format!("{}: {}", decision.title(), points.join("; ")) }
@@ -572,6 +572,8 @@ fn few(mut names: Vec<String>) -> String {
 fn open_currents(open: &[Open]) -> Vec<String> {
     let nets = |own: &[&Open]| few(own.iter().map(|one| one.net.clone()).collect());
     let (plugs, chips): (Vec<&Open>, Vec<&Open>) = open.iter().partition(|own| own.is_plug);
+    // what a regulator passes on is known as soon as they are
+    let roots: Vec<&Open> = chips.iter().copied().filter(|own| !own.passes_on).collect();
     let mut lines = Vec::new();
     if !chips.is_empty() {
         let name = |one: &&Open| if one.value.is_empty() { one.part.clone() } else { format!("{} ({})", one.part, one.value) };
@@ -579,8 +581,8 @@ fn open_currents(open: &[Open]) -> Vec<String> {
             "whether the copper of {} stays cool and keeps the voltage, and which capacitors there are needed, because nobody knows what these parts take: {}. State \
              it (--amps \"{}=1.5\"), or add the parts to the library",
             nets(&chips),
-            few(chips.iter().map(name).collect()),
-            chips[0].part
+            few(roots.iter().map(name).collect()),
+            roots.first().or(chips.first()).map_or("U1", |own| own.part.as_str())
         ));
     }
     if !plugs.is_empty() {

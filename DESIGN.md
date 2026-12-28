@@ -992,6 +992,7 @@ What a pin is like is asked from the entry first; usual values with their source
 
 | Figure | Meaning | Without it |
 |---|---|---|
+| `peak_ma` | what a processor takes from its supply at full work, its radio included; the review asks for it | the current counts as not known |
 | `pin_pf` | capacitance of an input | 5 pF, plug-ins 12 pF with their wire |
 | `rise_ns` | an output's edge from 0 to 100 % without load | processors 3 ns, chips with a clock limit 0.15 of its period, at most 10 ns, logic 0.6 ns |
 | `setup_ns`, `valid_ns` | data before the clock, clock to output of a bus | 0.2 and 0.35 of the shortest period |

@@ -31,7 +31,7 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
             let measured = net.pads.iter().map(|pad| (*pad, numbers.amps(*pad))).filter(|(_, amps)| *amps > 1e-4);
             let mut loads: BTreeMap<usize, f64> = measured.collect();
             let demand = numbers.demand(id);
-            open += usize::from(!demand.unknown.is_empty());
+            open += usize::from(demand.is_open());
             for (pad, amps) in demand.loads.iter().copied() {
                 loads.entry(pad).and_modify(|own| *own = own.max(amps)).or_insert(amps);
             }

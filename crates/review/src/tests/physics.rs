@@ -286,11 +286,23 @@ fn a_current_goes_on_through_a_converter() {
     let mut unknown = open(&with(&[("U1", 0.001)]));
     unknown.sort();
     assert_eq!(unknown, ["U1 +5V", "U2 +3V3"], "what U2 takes comes through U1");
+    let said = judge(&with(&[("U1", 0.001)])).not_judged.join("\n");
+    assert!(said.contains("take: U2") && !said.contains("U1,"), "only the one that takes it is named: {said}");
     let known = with(&[("U1", 0.001), ("U2", 2.0)]);
     assert_eq!(open(&known), [""; 0]);
     // 2 A at 3.3 V are 1.55 A at 5 V: 25 mm of 0.5 mm take 0.0246 ohm times that
     let (_, _, share, _) = of(&judge(&known), "supply-drop").unwrap();
     assert!((share - 1.2).abs() < 0.25, "{share} %");
+}
+
+#[test]
+fn a_supply_without_any_capacitor_is_a_fault_whatever_flows() {
+    let none = see(&unknown());
+    assert_eq!(verdict(&none, "capacitor-none"), Some(Verdict::Worth));
+    let one = see(&(unknown() + &part("C1", "C:C_0402_1005Metric", (55.0, 10.0), &["+5V", "GND"])));
+    assert_eq!((verdict(&one, "capacitor-none"), verdict(&one, "capacitor-missing")), (None, None));
+    let far = see(&(unknown() + &part("C1", "C:C_0402_1005Metric", (10.0, 10.0), &["+5V", "GND"])));
+    assert_eq!(verdict(&far, "capacitor-missing"), Some(Verdict::Minor), "50 mm away");
 }
 
 #[test]

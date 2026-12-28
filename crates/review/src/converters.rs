@@ -68,7 +68,7 @@ fn remark(numbers: &Numbers, chip: usize, net: NetId, volts: f64, henry: f64, ca
     let drawn = || {
         let pads = board.layout.parts[chip].pad_range();
         let own: f64 = demand.loads.iter().filter(|(pad, _)| pads.contains(pad)).map(|(_, amps)| amps).sum();
-        (own > 0.0 && !demand.unknown.contains(&chip)).then_some(own)
+        (own > 0.0 && !(demand.unknown.contains(&chip) || demand.through.contains(&chip))).then_some(own)
     };
     // what flows in the coil, which jumps in the loop, is no less than what the input gives
     let Some(amps) = most.or_else(drawn) else {

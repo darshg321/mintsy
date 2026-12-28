@@ -214,7 +214,9 @@ impl Review {
                     let remarks = answer["remarks"].as_array().into_iter().flatten();
                     let remarks = remarks.map(|remark| Remark::read(remark, board.picture.origin)).collect();
                     let (assumed, not_judged) = (texts(&answer["assumed"]), texts(&answer["not_judged"]));
-                    let open = answer["open"].as_array().into_iter().flatten().map(Open::read).collect();
+                    let open = answer["open"].as_array().into_iter().flatten();
+                    // what a regulator passes on is known as soon as the others are
+                    let open = open.filter(|own| own["passes_on"] != true).map(Open::read).collect();
                     let stated = answer["stated"].as_object().into_iter().flatten();
                     let stated = stated.filter_map(|(name, amps)| Some((name.clone(), amps.as_f64()?))).collect();
                     (Some(Reads { decision: text(&answer["decision"]), remarks, assumed, not_judged, open, stated }), None)

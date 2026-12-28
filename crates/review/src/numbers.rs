@@ -58,7 +58,7 @@ impl<'a> Numbers<'a> {
     pub fn currents(&self) -> &'static str {
         match &self.board.run {
             Some(run) if run.with_programs => {
-                "measured while its programs ran, or those of the datasheets at full work if they are higher"
+                "measured while its programs ran, or those of the datasheets at full work if they are higher, and 5 mA for small chips without a figure"
             }
             _ => "those of the datasheets at full work, and 5 mA for small chips without a figure",
         }

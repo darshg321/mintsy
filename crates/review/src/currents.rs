@@ -30,6 +30,8 @@ pub struct Open {
     pub net: String,
     /// It is a plug: what it takes is not on this board.
     pub is_plug: bool,
+    /// A regulator, coil or bead: what flows is what the unknown parts behind it take.
+    pub passes_on: bool,
     /// Amperes that the drawn copper takes to it before `until` happens. `None` if no way to it was found.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub carries: Option<f64>,
@@ -41,11 +43,17 @@ pub struct Open {
 pub struct Demand {
     /// Pads with their amperes, of all whose current is known.
     pub loads: Vec<(usize, f64)>,
-    /// Parts whose current nobody knows, and those that pass on such a current.
+    /// Parts whose current nobody knows.
     pub unknown: Vec<usize>,
+    /// Regulators, coils and beads that pass on what such parts take.
+    pub through: Vec<usize>,
 }
 
 impl Demand {
+    pub fn is_open(&self) -> bool {
+        !(self.unknown.is_empty() && self.through.is_empty())
+    }
+
     pub fn amps(&self) -> f64 {
         self.loads.iter().map(|(_, amps)| amps).sum()
     }
@@ -78,10 +86,10 @@ impl Numbers<'_> {
                 let share = if way.converts { volts.unwrap_or(1.0) / EFFICIENCY } else { 1.0 };
                 let amps = behind.amps() * share;
                 let part = self.board.layout.pads[way.pads[0]].part;
-                if behind.unknown.is_empty() {
-                    demand.unknown.retain(|own| *own != part);
-                } else if !demand.unknown.contains(&part) && self.stated(part, net).is_none() {
-                    demand.unknown.push(part);
+                // a part that feeds others takes little for itself: what flows is what they take
+                demand.unknown.retain(|own| *own != part);
+                if behind.is_open() && !demand.through.contains(&part) && self.stated(part, net).is_none() {
+                    demand.through.push(part);
                 }
                 // what was measured there already has the part of it that the simulation knows
                 let there: f64 = demand.loads.iter().filter(|(pad, _)| way.pads.contains(pad)).map(|(_, amps)| amps).sum();
@@ -95,13 +103,15 @@ impl Numbers<'_> {
         let name = &self.board.layout.nets[net];
         if let Some(total) = self.board.stated.get(name).copied() {
             let rest = (total - demand.amps()).max(0.0);
-            let pads: Vec<usize> = demand.unknown.iter().flat_map(|part| self.supply_pads(*part, net)).collect();
+            let pads: Vec<usize> =
+                demand.unknown.iter().chain(&demand.through).flat_map(|part| self.supply_pads(*part, net)).collect();
             if pads.is_empty() {
                 let scale = total / demand.amps().max(NOTHING);
                 demand.loads.iter_mut().for_each(|(_, amps)| *amps *= scale.max(1.0));
             }
             demand.loads.extend(pads.iter().map(|pad| (*pad, rest / pads.len() as f64)));
             demand.unknown.clear();
+            demand.through.clear();
         }
         let demand = Rc::new(demand);
         self.demands.borrow_mut().insert(net, demand.clone());
@@ -109,7 +119,7 @@ impl Numbers<'_> {
     }
 
     /// The pads with which a part takes its supply from this net. A pin that is only tied to it, like an enable, takes nothing.
-    fn supply_pads(&self, part: usize, net: NetId) -> Vec<usize> {
+    pub fn supply_pads(&self, part: usize, net: NetId) -> Vec<usize> {
         let layout = &self.board.layout;
         let mut pads: Vec<usize> = layout.parts[part].pad_range().filter(|pad| layout.pads[*pad].net == Some(net)).collect();
         if pads.iter().any(|pad| layout.pads[*pad].pin_type == "power_in") {
@@ -180,21 +190,25 @@ impl Numbers<'_> {
 
     /// What a chip takes at full work.
     fn takes(&self, part: usize, net: NetId, measured: f64) -> Takes {
-        /// Kinds of chips that take some milliamperes at most by themselves, taken for one without a figure.
+        /// Kinds of entries whose chips take some milliamperes at most by themselves, taken for one without a figure.
         const SMALL: [&str; 9] = ["analog", "logic", "memory", "sensors", "expanders", "usb", "regulators", "power", "displays"];
         const GUESS: f64 = 0.005;
         if let Some(amps) = self.stated(part, net) {
             return Takes::Amps(amps);
         }
-        let Some(known) = self.board.circuit.known.get(&self.board.layout.parts[part].reference) else { return Takes::Unknown };
+        let own = &self.board.layout.parts[part];
+        let is_small = is_small(&own.value, &own.description);
+        let Some(known) = self.board.circuit.known.get(&own.reference) else {
+            return if is_small { Takes::Amps(GUESS.max(measured)) } else { Takes::Unknown };
+        };
         // rows of megahertz and the milliamperes at them
         let rows = known.params.get("run_ma").and_then(|rows| rows.as_array());
         let most = rows.into_iter().flatten().filter_map(|row| row.as_array()?.last()?.as_f64()).fold(0.0, f64::max) * 1e-3;
-        let own = known.params.get("supply_amps").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
-        let figure = most.max(own).max(measured);
+        let number = |name: &str| known.params.get(name).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+        let figure = most.max(number("peak_ma") * 1e-3).max(number("supply_amps")).max(measured);
         if figure > NOTHING {
             Takes::Amps(figure)
-        } else if SMALL.contains(&known.category.as_str()) {
+        } else if SMALL.contains(&known.category.as_str()) || is_small {
             Takes::Amps(GUESS)
         } else {
             Takes::Unknown
@@ -244,7 +258,7 @@ impl Numbers<'_> {
             let demand = self.demand(id);
             let source = self.source(id);
             let mut sinks: Vec<(usize, bool, Vec<usize>)> =
-                demand.unknown.iter().map(|part| (*part, false, self.supply_pads(*part, id))).collect();
+                demand.unknown.iter().chain(&demand.through).map(|part| (*part, false, self.supply_pads(*part, id))).collect();
             // what is plugged in takes its current here too, unless it is where the current comes from
             let mut plugs: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
             for pad in net.pads.iter().filter(|pad| self.class(**pad) == Class::Connector) {
@@ -269,6 +283,7 @@ impl Numbers<'_> {
                     value: own.value.clone(),
                     net: layout.nets[id].clone(),
                     is_plug,
+                    passes_on: demand.through.contains(&part),
                     carries,
                     until: until.unwrap_or_default(),
                 });
@@ -302,6 +317,53 @@ impl Numbers<'_> {
         }
         Some(if warm < drop { (warm, "it gets 20 °C warmer") } else { (drop, "it takes 2 % of the voltage") })
     }
+}
+
+/// Whether the number or the description of a part that the library does not have says that it is of a kind that takes milliamperes: logic of
+/// the 74 series, memories of the 24, 25 and 93 series, expanders, sensors, converters of signals.
+fn is_small(value: &str, description: &str) -> bool {
+    const KINDS: [&str; 27] = [
+        "EEPROM",
+        "FLASH MEMORY",
+        "SERIAL FLASH",
+        "SRAM",
+        "TRANSLAT",
+        "LEVEL SHIFT",
+        " GATE",
+        "INVERTER",
+        "SCHMITT",
+        "FLIP-FLOP",
+        "LATCH",
+        "SHIFT REGISTER",
+        "MULTIPLEXER",
+        "EXPANDER",
+        "SENSOR",
+        "THERMOMETER",
+        "ACCELEROMETER",
+        "GYROSCOPE",
+        "MAGNETOMETER",
+        "ADC",
+        "ANALOG TO DIGITAL",
+        "ANALOG-TO-DIGITAL",
+        "COMPARATOR",
+        "SUPERVISOR",
+        "VOLTAGE REFERENCE",
+        "REAL TIME CLOCK",
+        "REAL-TIME CLOCK",
+    ];
+    /// A driver of motors with a gate in its name takes what its motor takes.
+    const LARGE: [&str; 9] = ["DRIVER", "REGULATOR", "DC/DC", "DC-DC", "BUCK", "BOOST", "CHARGER", "AMPLIFIER", "SWITCHING"];
+    let (value, description) = (value.to_uppercase(), description.to_uppercase());
+    // behind the letters of the maker: SN74LVC1G04, AT24C02, W25Q64, 93LC56
+    let number = value.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+    let follows = |digits: &str, letters: &[&str]| {
+        number.strip_prefix(digits).is_some_and(|rest| letters.iter().any(|own| rest.starts_with(own)))
+    };
+    let is_series = follows("74", &["A", "H", "L", "V", "C", "F"])
+        || follows("24", &["C", "L", "A", "F"])
+        || follows("25", &["Q", "L", "A", "C", "X"])
+        || follows("93", &["C", "L", "A"]);
+    is_series || KINDS.iter().any(|kind| description.contains(kind)) && !LARGE.iter().any(|kind| description.contains(kind))
 }
 
 /// Where a supply comes from.
