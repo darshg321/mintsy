@@ -1,12 +1,9 @@
-//! Files on this computer for the page: boards of last time, completing a path, and boards that were dropped on the page.
-use serde_json::{Value, json};
+//! Files on this computer for the page: completing a path, and boards that were dropped on the page.
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-/// Boards that the start page remembers.
-const RECENT: usize = 12;
 /// Entries of a folder that are offered.
 const MOST: usize = 200;
 /// Copies of dropped boards are removed after this time.
@@ -33,24 +30,6 @@ impl Shelf {
         let set = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).filter(|path| path.is_absolute());
         let folder = set.or_else(|| Some(std::env::home_dir()?.join(".local/state"))).unwrap_or_else(std::env::temp_dir);
         Self::new(folder.join("boardsim"))
-    }
-
-    /// The last boards, newest first, that are still there.
-    pub fn recent(&self) -> Vec<Value> {
-        let text = fs::read_to_string(self.0.join("recent.json")).unwrap_or_default();
-        let known: Vec<Value> = serde_json::from_str(&text).unwrap_or_default();
-        known.into_iter().filter(|board| board["path"].as_str().is_some_and(|path| Path::new(path).exists())).collect()
-    }
-
-    /// Puts a board on top of the list. That it cannot be written is no reason to disturb anybody.
-    pub fn remember(&self, name: &str, board: &str) {
-        let Ok(path) = std::path::absolute(expand(board)) else { return };
-        let mut boards = self.recent();
-        boards.retain(|board| board["path"].as_str().map(Path::new) != Some(&path));
-        boards.insert(0, json!({ "name": name, "path": path }));
-        boards.truncate(RECENT);
-        let write = || fs::write(self.0.join("recent.json"), Value::from(boards).to_string());
-        let _ = fs::create_dir_all(&self.0).and_then(|()| write());
     }
 
     /// Keeps one file of a board that is dropped on the page. `drop` names the board, `path` the file in it. Returns what to

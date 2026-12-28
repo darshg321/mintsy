@@ -21,6 +21,7 @@ mod sha256;
 mod sheets;
 mod store;
 mod verify;
+mod words;
 
 pub use crates::{Example, write as new_crate};
 pub use draft::Draft;
@@ -235,11 +236,10 @@ impl Library {
                         || logic::matches(&condition.logic, text).is_some()
                 })
         };
-        let lower = text.to_ascii_lowercase();
+        let asked = words::asked(text);
         let mentions = |entry: &&Head| {
-            [&entry.id, &entry.name, &entry.description, &entry.manufacturer]
-                .iter()
-                .any(|t| t.to_ascii_lowercase().contains(&lower))
+            let texts = [&entry.id, &entry.name, &entry.description, &entry.manufacturer, &entry.category, &entry.model];
+            words::fit(&asked, &texts.map(|text| text.to_lowercase()).join(" "))
         };
         for found in [&exact as &dyn Fn(&&Head) -> bool, &covers, &mentions] {
             let entries: Vec<&Head> = self.heads().filter(|entry| found(entry)).collect();
