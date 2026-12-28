@@ -47,5 +47,12 @@ find library crates boards/demo boards/long-clock -not -path '*/datasheets/*' -n
     printf '\n%s\n%s\n%s\n\n' "$rule" "${file%/*}" "$rule"
     cat "$file"
 done
+# the text that a program linked with the Arduino core has to come with; every Debian and Ubuntu has it, also tools/build-root.sh
+text=/usr/share/common-licenses/LGPL-2.1
+if grep -qs LGPL-2.1 boards/*/NOTICE; then
+    [ -f "$text" ] || { echo "no $text here, which the program of an example asks for" >&2; exit 1; }
+    printf '\n%s\nGNU Lesser General Public License 2.1\n%s\n\n' "$rule" "$rule"
+    cat "$text"
+fi
 printf '\n%s\nThemes: the colours of these palettes\n%s\n\n' "$rule" "$rule"
 grep -h '^# .*[Cc]opyright' crates/gui/themes/*.toml | sed 's/^# //' | sort -u
