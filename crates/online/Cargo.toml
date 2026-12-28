@@ -21,6 +21,7 @@ control.workspace = true
 machine.workspace = true
 parts.workspace = true
 serde_json.workspace = true
+usb.workspace = true
 # zip files: a project goes to the visitor as one and comes back as one
 miniz_oxide = "0.8"
 

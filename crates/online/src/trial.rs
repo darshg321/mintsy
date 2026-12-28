@@ -25,6 +25,8 @@ pub fn run(path: &str, ms: u64) -> Result<Trial, String> {
     if let Some(copper) = circuit::lay(&loaded, machine.board()) {
         copper.wait();
     }
+    // as a session does it: some boards get their program through a USB chip, and would otherwise run without it
+    usb::load_programs(&mut machine);
     let ready = start.elapsed().as_secs_f64();
     let start = Instant::now();
     let end = machine.run_for(ms * 1_000_000);
