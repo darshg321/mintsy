@@ -1,5 +1,5 @@
 // Without a board: where to get one from.
-import { $, call, h } from "/dom.js";
+import { $, call, get, h } from "/dom.js";
 import { live } from "/live.js";
 import { pathField } from "/paths.js";
 
@@ -64,7 +64,7 @@ export async function startView(show, alone = false) {
     h("h2", {}, "Load a board"), form, h("p", { class: "dim" }, "Or drop its folder here. KiCad 7 or later, nothing else is needed."), trouble);
   $("start").replaceChildren(place, recent, alone ? "" : h("button", { onclick: () => startView(false) }, `Back to ${live.name}`));
   field.input.focus();
-  const { boards = [], running = [] } = await fetch("/start.json").then((response) => response.json(), () => ({}));
+  const { boards = [], running = [] } = await get("/start.json").catch(() => ({}));
   const others = running.filter((other) => alone || other.name !== live.name);
   recent.replaceChildren(
     ...others.map((other) => h("li", {}, h("button", { class: "link", onclick: () => (other.here ? call("use", { name: other.name }) : (location.href = other.page)) }, other.name), h("span", { class: "dim" }, "running"))),

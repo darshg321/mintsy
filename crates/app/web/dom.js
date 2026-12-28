@@ -16,6 +16,12 @@ export const h = (tag, attributes = {}, ...children) => fill(document.createElem
 /** The same for drawings. */
 export const s = (tag, attributes = {}, ...children) => fill(document.createElementNS(SVG, tag), attributes, children);
 
+/** Data for the page. Throws what boardsim says instead. */
+export async function get(path) {
+  const response = await fetch(path);
+  if (!response.ok) throw new Error(await response.text());
+  return response.json();
+}
 /** Carries out a command. Resolves to its result, or throws what it says. */
 export async function call(command, given = {}) {
   let response;

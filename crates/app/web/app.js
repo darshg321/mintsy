@@ -1,6 +1,6 @@
 // The page: the board, a bar above it, what is chosen beside it, and one tool below it.
 import { Board } from "/board.js";
-import { $, act, h, notice } from "/dom.js";
+import { $, act, get, h, notice } from "/dom.js";
 import { setupFind } from "/find.js";
 import { makeForm } from "/forms.js";
 import { problems, plain, probed, shortName, verdict } from "/glance.js";
@@ -201,13 +201,13 @@ addEventListener("keydown", (event) => {
 
 // ---- live data ----
 async function load() {
-  const about = await (await fetch("/board.json")).json();
+  const about = await get("/board.json");
   if (about.none) return false;
   // a drawing made of the schematic is as good as new while it has all the parts
   const has = new Set(live.drawing?.parts.map((part) => part.ref));
   const known = live.drawing && live.drawn === about.drawn && live.spec.name === about.spec.name && (!live.drawing.isSketch || about.spec.parts.every((part) => part.external || !part.pins.length || has.has(part.ref)));
   const another = live.spec.name !== about.spec.name;
-  const drawing = known ? live.drawing : await fetch("/drawing.json").then((response) => (response.ok ? response.json() : null), () => null);
+  const drawing = known ? live.drawing : await get("/drawing.json").catch(() => null);
   built({ ...about, drawing: drawing?.parts?.length ? drawing : sketch(about.spec) });
   if (another) recall();
   $("name").textContent = live.spec.name;
@@ -280,6 +280,6 @@ const leave = () => letGo((ref) => navigator.sendBeacon?.("/api/release", JSON.s
 addEventListener("pagehide", leave);
 addEventListener("blur", () => letGo());
 
-commands = await (await fetch("/commands.json")).json();
+commands = await get("/commands.json");
 setupFind({ commands, tools: offered, go });
 listen();
