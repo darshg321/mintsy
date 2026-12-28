@@ -50,3 +50,6 @@ ecp5.workspace = true
 hdmi_monitor.workspace = true
 sdram.workspace = true
 avr8.workspace = true
+stepper_driver.workspace = true
+stepper_motor.workspace = true
+heaters.workspace = true

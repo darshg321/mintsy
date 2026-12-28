@@ -39,6 +39,9 @@ const MODULES: &[&Module] = &[
     &hdmi_monitor::MODULE,
     &sdram::MODULE,
     &avr8::MODULE,
+    &stepper_driver::MODULE,
+    &stepper_motor::MODULE,
+    &heaters::MODULE,
 ];
 
 /// From here on models come from this program and not from files. Call it before a board is loaded.

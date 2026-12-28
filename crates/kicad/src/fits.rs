@@ -1,5 +1,5 @@
 //! What goes into the connectors of a board: a USB socket takes the cable of a computer, a battery connector a battery, a card
-//! socket a card, a VGA or HDMI socket a monitor. So a board without a `board.toml` can be plugged in, and every other one has all its plugs.
+//! socket a card, a VGA or HDMI socket a monitor, a connector behind a stepper driver a motor. So a board without a `board.toml` can be plugged in, and every other one has all its plugs.
 use crate::faults::PadRef;
 use crate::harness::Plug;
 use crate::identify::identify;
@@ -37,12 +37,14 @@ pub fn fits(library: &Library, components: &[Component], taken: &BTreeMap<String
         let ends = taken.values().flat_map(|plug| plug.wires.values().flatten());
         ends.filter_map(|end| PadRef::parse(end)).any(|pad| pad.part == component.reference)
     };
+    let coils = coils(library, components);
     let free = components.iter().filter(|component| component.fitted && !is_taken(component));
     free.filter_map(|component| {
         let found = usb(library, component, components)
             .or_else(|| card(component))
             .or_else(|| monitor(component))
             .or_else(|| digital_monitor(component))
+            .or_else(|| motor(component, &coils))
             .or_else(|| battery(component))?;
         let (kind, plug, supplies) = found;
         let name = format!("{kind}-{}", component.reference);
@@ -180,6 +182,47 @@ fn digital_monitor(component: &Component) -> Option<Found> {
     (is_socket && whole).then(|| ("MONITOR", plug("HdmiMonitor", "HDMI monitor", wires), false))
 }
 
+/// Outputs of stepper drivers, and the ends of the coils that belong there.
+const COILS: [(&str, &str); 4] = [("OA1", "A1"), ("OA2", "A2"), ("OB1", "B1"), ("OB2", "B2")];
+
+/// The nets that lead to motors, also behind a bead or a filter coil: with the driver and the end of the coil.
+fn coils<'a>(library: &Library, all: &'a [Component]) -> BTreeMap<&'a str, (&'a str, &'static str)> {
+    let mut coils = BTreeMap::new();
+    for driver in all.iter().filter(|part| part.fitted && part.pins.len() >= 16) {
+        let Some(part) = identify(library, driver).part else { continue };
+        for (output, end) in COILS {
+            let pads = part.pins.iter().filter(|pin| pin.name == output).map(|pin| &pin.number);
+            let nets = pads.filter_map(|pad| driver.pins.iter().find(|pin| pin.number == *pad)?.net.as_deref());
+            coils.extend(nets.map(|net| (net, (driver.reference.as_str(), end))));
+        }
+    }
+    let in_line = |part: &&Component| part.fitted && ["L", "FB"].iter().any(|start| part.reference.starts_with(start));
+    for part in all.iter().filter(in_line).filter(|_| !coils.is_empty()) {
+        let [Pin { net: Some(a), .. }, Pin { net: Some(b), .. }] = &part.pins[..] else { continue };
+        match (coils.get(a.as_str()).copied(), coils.get(b.as_str()).copied()) {
+            (Some(known), None) => _ = coils.insert(b, known),
+            (None, Some(known)) => _ = coils.insert(a, known),
+            _ => {}
+        }
+    }
+    coils
+}
+
+fn motor(component: &Component, coils: &BTreeMap<&str, (&str, &'static str)>) -> Option<Found> {
+    if component.pins.len() > 12 {
+        return None;
+    }
+    let on = |pin: &Pin| coils.get(pin.net.as_deref()?).map(|(driver, end)| (*driver, *end, pin.number.clone()));
+    let ends: Vec<_> = component.pins.iter().filter_map(on).collect();
+    let driver = ends.first()?.0;
+    let wires = COILS.map(|(_, end)| {
+        let pads = ends.iter().filter(|(of, at, _)| *of == driver && *at == end);
+        (end, pads.map(|(.., pad)| format!("{}.{pad}", component.reference)).take(1).collect::<Vec<_>>())
+    });
+    let whole = wires.iter().all(|(_, pads)| !pads.is_empty());
+    whole.then(|| ("MOTOR", plug("StepperMotor", "Stepper motor", wires), false))
+}
+
 /// Two contacts, one on ground and one on something that is called after a battery; or the drawing of a battery itself.
 fn battery(component: &Component) -> Option<Found> {
     let symbol = component.symbol.to_lowercase();
@@ -285,6 +328,18 @@ mod tests {
         let socket = format!("J2 Connector:HDMI_A {}", pins.join(" "));
         assert_eq!(found(&[&socket]), one("MONITOR-J2", "HdmiMonitor", false));
         assert_eq!(found(&[&socket.replace("J2 ", "U2 ")]), [], "a chip");
+    }
+
+    #[test]
+    fn a_motor_goes_where_a_stepper_driver_leads() {
+        let pins = "1:OB2=/B2 21:OA2=/A2 24:OA1=/A1 26:OB1=/B1 28:VS=VM 3:GND=GND 15:VCC_IO=+3V3 16:STEP=/S 19:DIR=/D 2:ENN=/E \
+                    4:CPO=- 5:CPI=- 6:VCP=- 23:BRA=GND 27:BRB=GND 14:PDN_UART=/U";
+        let driver = format!("U4 Driver_Motor:TMC2209-LA {pins}");
+        let beads = ["L1 Device:L_Ferrite 1=/A1 2=/X1", "R7 Device:R 1=/A2 2=GND"];
+        let connector = "J4 Connector:Conn_01x04 1=/B2 2=/B1 3=/X1 4=/A2";
+        assert_eq!(found(&[&driver, beads[0], beads[1], connector]), one("MOTOR-J4", "StepperMotor", false));
+        assert_eq!(found(&[&driver, connector]), [], "one coil leads nowhere");
+        assert_eq!(found(&[connector]), []);
     }
 
     #[test]

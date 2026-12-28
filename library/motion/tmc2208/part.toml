@@ -1,0 +1,55 @@
+name = "TMC2208"
+description = "Stepper driver, STEP/DIR and one-wire UART, 1.4 A RMS, 4.75 to 36 V, QFN-28"
+manufacturer = "Trinamic (Analog Devices)"
+parts = ["TMC2208-LA", "TMC2208-LA-T"]
+status = "tested"
+leaves_out = "the single pulses of the chopper with their noise, ripple and tuning registers (what is simulated is the average current), CoolStep, programming of the OTP memory, an external clock, interpolation to 256 microsteps, freewheeling and braking at standstill. The time in which the chip warms up is an estimate"
+model = "TMC22xx"
+
+[[datasheet]]
+title = "TMC2202 TMC2208 TMC2224 datasheet"
+revision = "1.14"
+url = "https://www.analog.com/media/en/technical-documentation/data-sheets/TMC2202_TMC2208_TMC2224_datasheet_rev1.14.pdf"
+sha256 = "7b775bfd248de8b76991956c664c211d7e0c20ce098b2ebd1dd5e6a75f2ee1fd"
+
+[functions]
+MS1 = ["MS1_AD0", "MS1_ADDR0", "MS1/AD0", "AD0"]
+MS2 = ["MS2_AD1", "MS2_ADDR1", "MS2/AD1", "AD1"]
+PDN_UART = ["PDN/UART", "PDN", "UART", "PDN_{UART}"]
+ENN = ["EN", "~{EN}", "EN_N", "nEN"]
+VS = ["VM", "VMOT"]
+VCC_IO = ["VIO", "VCCIO"]
+STDBY = ["STANDBY"]
+"5VOUT" = ["5VO", "V5OUT"]
+VREF = ["AIN_IREF"]
+
+[rules]
+motor_volts = { value = [4.7, 36.0], page = 68, source = "operational range: from the lowest with 5VOUT bridged to the highest", quote = ["Supply voltage (using internal +5V regulator) VVS 5.5 36 V", "VVS 4.7 5.4 V"] }
+motor_volts_abs = { value = 40.0, page = 68, source = "absolute maximum ratings", quote = "Supply and bridge voltage max. *) VVMAX 40 V" }
+amps_peak = { value = 2.0, page = 68, source = "operational range, sine wave peak", quote = "Peak output current per motor coil output (sine wave peak) IOx 2.0 A" }
+rds_on_low = { value = 0.28, page = 69, source = "motor driver section, typical", quote = "RDSON lowside MOSFET RONL measure at 100mA, 0.28 0.38" }
+rds_on_high = { value = 0.29, page = 69, source = "motor driver section, typical", quote = "RDSON highside MOSFET RONH measure at 100mA, 0.29 0.39" }
+idle_ma = { value = 7.5, page = 69, source = "power supply current, typical", quote = "Total supply current, operating, IS fCLK=12MHz, 35kHz 7.5 mA" }
+clock_hz = { value = 12e6, page = 70, source = "clock oscillator, typical at 25 °C", quote = "fCLKOSC tJ= 25°C 11.5 12.0 12.5 MHz" }
+sense_volts = { value = 0.325, page = 71, source = "sense resistor voltage levels, vsense=0", quote = "VSRTL vsense=0 325 mV" }
+sense_volts_high = { value = 0.18, page = 71, source = "sense resistor voltage levels, vsense=1", quote = "VSRTH vsense=1 180 mV" }
+sense_extra_ohms = { value = 0.03, page = 71, source = "sense resistor voltage levels", quote = "RBRxy 30 mΩ" }
+loss_ohms = { value = 1.25, page = 73, source = "thermal characteristics", quote = "Typical power dissipation PD StealthChop or SpreadCycle, 1A RMS 2.5 W", derived = "2.5 W / (1 A * 1.414)^2" }
+kelvin_per_watt = { value = 30, page = 73, source = "thermal characteristics, board with four layers", quote = "A thermal resistance of 30K/W for a typical board" }
+microsteps = { value = [8, 2, 4, 16], page = 16, source = "section 3.4, TMC220x, by MS2 and MS1", quote = ["GND GND 8 microsteps", "GND VCC_IO 2 microsteps", "VCC_IO GND 4 microsteps", "VCC_IO VCC_IO 16 microsteps"] }
+version = { value = 0x20, page = 25, source = "table 5.1, IOIN", quote = "VERSION: 0x20=first version of the IC" }
+
+[params]
+stallguard = false
+addressed = false # MS1 and MS2 choose microsteps only
+ioin = ["ENN", "", "MS1", "MS2", "DIAG", "", "PDN_UART", "STEP", "1", "DIR"] # table 5.1, by bit; bit 8 says TMC220x
+
+[[package]]
+footprint = ["*QFN-28*", "*TQFN-28*"]
+page = 9
+source = "section 2.2; the pad under the chip is ground"
+quote = ["OB2 1 Motor coil B output 2", "GND 3, 18", "DIAG 11", "INDEX 12"]
+pads = { 1 = "OB2", 2 = "ENN", 3 = "GND", 4 = "CPO", 5 = "CPI", 6 = "VCP", 7 = "NC", 8 = "5VOUT", 9 = "MS1", 10 = "MS2", 11 = "DIAG", 12 = "INDEX", 13 = "CLK", 14 = "PDN_UART", 15 = "VCC_IO", 16 = "STEP", 17 = "VREF", 18 = "GND", 19 = "DIR", 20 = "NC", 21 = "OA2", 22 = "VS", 23 = "BRA", 24 = "OA1", 25 = "NC", 26 = "OB1", 27 = "BRB", 28 = "VS", 29 = "GND", "EP" = "GND" }
+
+[[match]]
+when = [{ id = ["TMC2208*"] }]

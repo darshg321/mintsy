@@ -1,0 +1,23 @@
+[package]
+name = "stepper_driver"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[package.metadata.boardsim]
+models = ["TMC22xx"]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+board.workspace = true
+kit.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+stepper_motor.workspace = true
+testbench.workspace = true

@@ -1,0 +1,29 @@
+# A plug-in: board.toml or `plug` wires it up. HEAT1 and HEAT2 are the heating resistor, SENSE1 and SENSE2 the thermistor,
+# FAN+ and FAN- a fan that blows at it. The thermistor is the one of the table, or sensor_ohms at 25 °C with sensor_beta. Settings:
+# temperature_c, air_c, heater_connected, sensor_connected.
+name = "Hot end"
+description = "Hot end of a 3D printer: heating cartridge of 24 V and 40 W, thermistor of 100 kOhm, and a fan"
+status = "assumed"
+leaves_out = "filament, which takes heat with it; the nozzle and the thermistor have one temperature each; heat capacity and losses are estimates for a small block of aluminium"
+model = "HotEnd"
+
+[[datasheet]]
+title = "EPCOS G560 100k"
+revision = "25.09.2001"
+url = "https://www.stockholmviews.com/wp/wp-content/uploads/EPCOS-100K-B57560G104F.pdf"
+sha256 = "8b08c61633a8a77c58caa30eb64543b28e9696047e6625bf9efda1f7c9e50066"
+
+[rules]
+sensor_table = { value = [[-25, 1371886], [0, 333964], [10, 201659], [25, 100000], [40, 52589], [50, 35272], [60, 24161], [75, 14198], [85, 10181], [100, 6369], [110, 4744], [125, 3126], [130, 2737], [140, 2117], [150, 1655], [160, 1307], [175, 934.5], [180, 839.3], [190, 681.3], [200, 557.6], [210, 459.9], [220, 382], [225, 349.1], [240, 269], [250, 227.8], [260, 194.1], [275, 154.2], [280, 143.2], [300, 107.8]], page = 3, source = "resistance by temperature, pages 3 and 4: the thermistor of type 1 in Marlin", quote = ["0 333964", "25 100000", "100 6369"] }
+
+[params]
+volts = 24
+watts = 40
+joules_per_k = 13
+watts_per_k = 0.06
+fan_watts_per_k = 0.04
+fan_volts = 24
+fan_amps = 0.1
+fan_rpm = 6000
+lag_s = 1.5
+celsius_max = 320
