@@ -53,6 +53,15 @@ impl Verified {
     }
 }
 
+/// "~CS" for CS. Signs count: V+ is not V-.
+fn is_name(role: &str, word: &str) -> bool {
+    let letters = |text: &str| {
+        let kept = |c: &char| c.is_ascii_alphanumeric() || matches!(c, '+' | '-');
+        text.chars().map(|c| if matches!(c, '\u{2013}' | '\u{2212}') { '-' } else { c }).filter(kept).collect::<String>()
+    };
+    letters(role).eq_ignore_ascii_case(&letters(word)) || (role == "GND" && word.eq_ignore_ascii_case("ground"))
+}
+
 /// Reads each page of each document once.
 #[derive(Default)]
 pub struct Verifier {
@@ -86,17 +95,12 @@ impl Verifier {
                     facts.push(self.fact(entry, roots, format!("{at}rules.{name}"), &figure.cite(), &judge));
                 }
                 for (number, package) in packages.iter().enumerate() {
-                    let same = |a: &str, b: &str| {
-                        let letters = |text: &str| {
-                            text.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_uppercase()
-                        };
-                        letters(a) == letters(b)
-                    };
+                    // a chip with one gate calls its pins A, B and Y, and the model calls them 1A, 1B and 1Y
+                    let one_gate = !package.pads.values().any(|role| role.starts_with('2'));
                     let names = |role: &str, word: &str| {
-                        same(role, word)
-                            || functions
-                                .get(role)
-                                .is_some_and(|names| names.iter().any(|name| pattern::matches(name, word).is_some()))
+                        is_name(role, word)
+                            || (one_gate && role.strip_prefix('1').is_some_and(|gate| is_name(gate, word)))
+                            || functions.get(role).into_iter().flatten().any(|name| pattern::matches(name, word).is_some())
                     };
                     let judge = |quotes: &[String]| compare_pads(&package.pads, &names, quotes);
                     facts.push(self.fact(entry, roots, format!("{at}package[{number}]"), &package.cite(), &judge));
@@ -155,6 +159,21 @@ impl Verifier {
             Says::TheSame => fact(Verdict::Agrees, String::new()),
             Says::Unclear(why) => fact(Verdict::ByEye, why),
             Says::SomethingElse(why) => fact(Verdict::Wrong, format!("{why}. If it follows from it, say how in `derived`")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_name;
+
+    #[test]
+    fn names_of_pins() {
+        for (role, word) in [("CS", "~CS"), ("V+", "V+"), ("V-", "V\u{2013}"), ("GND", "Ground"), ("SDA", "sda")] {
+            assert!(is_name(role, word), "{role} {word}");
+        }
+        for (role, word) in [("V+", "V-"), ("V+", "V"), ("1IN+", "1IN-"), ("SDA", "SDAT"), ("GND", "Grounded")] {
+            assert!(!is_name(role, word), "{role} {word}");
         }
     }
 }

@@ -228,7 +228,13 @@ pub(crate) fn compare(name: &str, value: &Value, quotes: &[String]) -> Says {
 pub(crate) fn compare_pads(pads: &BTreeMap<String, String>, names: &dyn Fn(&str, &str) -> bool, quotes: &[String]) -> Says {
     let cut = |c: char| c.is_whitespace() || matches!(c, ',' | ';' | '(' | ')' | '/' | '=' | ':' | '|');
     let read = |text: &str| Line {
-        pads: text.split(cut).filter(|word| pads.contains_key(*word)).map(str::to_owned).collect(),
+        pads: text
+            .split(cut)
+            // "1- Ground", "1. Ground"
+            .map(|word| word.trim_end_matches(['-', '.']))
+            .filter(|word| pads.contains_key(*word))
+            .map(str::to_owned)
+            .collect(),
         roles: pads.values().filter(|role| text.split(cut).any(|word| names(role, word))).cloned().collect(),
     };
     let mut lines = Vec::new();
