@@ -270,3 +270,14 @@ fn the_enable_pin_of_a_converter_has_a_rating_of_its_own() {
     assert!(!complains(7.7));
     assert!(complains(9.0));
 }
+
+/// A keyboard in two halves has two sockets and two grounds on one board file. The other half hangs on the same computer.
+#[test]
+fn every_usb_cable_brings_the_ground_of_the_computer() {
+    let cable = "P2 UsbHost VBUS=/right/VBUS GND=GNDR";
+    let load = "R1 Resistor 1=/right/VBUS 2=GNDR ohms:100";
+    let mut fabric = board(&["U4 MCU VSS=GND", "R2 Resistor 1=/left 2=GND ohms:1000", cable, load]);
+    fabric.advance_to(10_000_000);
+    assert!(close(volts(&fabric, "GNDR"), 0.0, 0.05), "{:?}", volts(&fabric, "GNDR"));
+    assert!(close(volts(&fabric, "/right/VBUS"), 5.0, 0.05), "{:?}", volts(&fabric, "/right/VBUS"));
+}
