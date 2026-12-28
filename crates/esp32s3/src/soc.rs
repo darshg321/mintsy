@@ -71,10 +71,10 @@ use board::{Fabric, Ns, PartId, PinEvent, Severity};
 /// register or two too early or too late.
 const IGNORED: u8 = 20;
 
-/// A register without a model that is read again and again.
+/// Registers without a model that are read again and again, one or two in turn.
 #[derive(Debug, Clone, Copy)]
 struct Poll {
-    address: u32,
+    addresses: [u32; 2],
     since: Ticks,
     reads: u32,
 }
@@ -200,7 +200,7 @@ impl Soc {
             usb,
             scratch: Vec::new(),
             reported: [0; BLOCKS.div_ceil(32)],
-            poll: Poll { address: 0, since: 0, reads: 0 },
+            poll: Poll { addresses: [0; 2], since: 0, reads: 0 },
             ignored: [0; BLOCKS],
             board_event: None,
             heard: Vec::new(),
@@ -397,8 +397,8 @@ impl Soc {
     /// tell why.
     pub fn note_poll(&mut self, address: u32) {
         let poll = &mut self.poll;
-        if poll.address != address {
-            *poll = Poll { address, since: self.now, reads: 0 };
+        if !poll.addresses.contains(&address) {
+            *poll = Poll { addresses: [address, poll.addresses[0]], since: self.now, reads: 0 };
             return;
         }
         poll.reads = poll.reads.saturating_add(1);
