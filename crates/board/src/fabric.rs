@@ -245,6 +245,7 @@ impl Fabric {
                 io_volts: 3.3,
                 rails: Vec::new(),
                 powered: false,
+                ran: false,
                 electrical: model.as_ref().is_some_and(|m| m.is_electrical()),
             });
             parts.push(model);
@@ -264,6 +265,7 @@ impl Fabric {
             fabric.update_power(index);
         }
         fabric.settle();
+        fabric.measure_depths();
         Ok(fabric)
     }
 
@@ -679,6 +681,7 @@ impl Fabric {
             return;
         }
         self.core.part_info[index].powered = on;
+        self.core.part_info[index].ran |= on;
         self.reset_bits(index);
         if !on {
             for at in 0..self.core.part_info[index].pins.len() {
