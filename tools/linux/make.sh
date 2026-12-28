@@ -16,7 +16,7 @@ put() { # MODE FILE PLACE
     mkdir -p "$(dirname "$share/$3")"
     install -m "$1" "$2" "$share/$3"
 }
-put 644 $linux/boardsim.desktop applications/boardsim.desktop
+for entry in boardsim run-in-boardsim; do put 644 $linux/$entry.desktop applications/$entry.desktop; done
 put 644 $linux/boardsim.xml mime/packages/boardsim.xml
 for icon in "$linux"/icons/*.png; do
     size=$(basename "$icon" .png)

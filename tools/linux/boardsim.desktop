@@ -8,6 +8,6 @@ Icon=boardsim
 Terminal=false
 Categories=Development;Electronics;Engineering;
 Keywords=KiCad;PCB;simulator;firmware;electronics;
-MimeType=application/x-boardsim-project;application/x-kicad-project;
+MimeType=application/x-boardsim-project;
 StartupWMClass=boardsim
 StartupNotify=true

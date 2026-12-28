@@ -84,7 +84,8 @@ rm -rf -- "${home:?}.old"
 (cd "$here" && find share -type f) | while IFS= read -r file; do cp -f "$here/$file" "$prefix/$file"; done
 for program in $programs; do ln -sf "../lib/boardsim/$program" "$prefix/bin/$program"; done
 # a desktop does not always look for programs in ~/.local/bin
-sed -i "s|^Exec=boardsim-gui|Exec=\"$prefix/bin/boardsim-gui\"|" "$prefix/share/applications/boardsim.desktop"
+sed -i "s|^Exec=boardsim-gui|Exec=\"$prefix/bin/boardsim-gui\"|" \
+    "$prefix/share/applications/boardsim.desktop" "$prefix/share/applications/run-in-boardsim.desktop"
 refresh "$prefix/share"
 say "Done. \"boardsim\" opens the app; it is in the menu too."
 case :$PATH: in
