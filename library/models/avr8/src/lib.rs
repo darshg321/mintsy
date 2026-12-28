@@ -25,8 +25,10 @@ mod supply;
 #[cfg(test)]
 mod tests;
 mod timer;
+mod timer_registers;
 mod twi;
 mod usart;
+mod usi;
 
 use board::{Fabric, Model, PartId, PartSpec, Processor};
 use std::path::Path;

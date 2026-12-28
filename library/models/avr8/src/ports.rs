@@ -20,6 +20,8 @@ pub(crate) enum Output {
     Average(f64),
     /// An input for the unit, whatever DDR says. The pull-up is up to PORT.
     Input,
+    /// Open drain and not low: nothing, not even the pull-up.
+    Released,
 }
 
 impl From<bool> for Output {
@@ -33,6 +35,8 @@ impl From<bool> for Output {
 pub(crate) enum Signal {
     /// Timer and channel.
     Compare(u8, u8),
+    /// The same with the opposite signal.
+    Inverted(u8, u8),
     /// Counter input and capture input of a timer.
     Count(u8),
     Capture(u8),
@@ -46,6 +50,10 @@ pub(crate) enum Signal {
     SpiSelect,
     TwiClock,
     TwiData,
+    /// Of the USI: DI or SDA, DO, USCK or SCL.
+    UsiData,
+    UsiOut,
+    UsiClock,
     /// Number of the interrupt pin.
     External(u8),
 }
@@ -114,7 +122,10 @@ fn signal(text: &str) -> Option<Signal> {
         return match what {
             "OCA" => Some(Signal::Compare(n, 0)),
             "OCB" => Some(Signal::Compare(n, 1)),
-            "OCC" => Some(Signal::Compare(n, 2)),
+            "OCC" | "OCD" => Some(Signal::Compare(n, 2)),
+            "_OCA" => Some(Signal::Inverted(n, 0)),
+            "_OCB" => Some(Signal::Inverted(n, 1)),
+            "_OCD" => Some(Signal::Inverted(n, 2)),
             "T" => Some(Signal::Count(n)),
             "ICP" => Some(Signal::Capture(n)),
             _ => None,
@@ -138,6 +149,9 @@ fn signal(text: &str) -> Option<Signal> {
         "SPI.SS" => Some(Signal::SpiSelect),
         "TWI.SCL" => Some(Signal::TwiClock),
         "TWI.SDA" => Some(Signal::TwiData),
+        "USI.DI" => Some(Signal::UsiData),
+        "USI.DO" => Some(Signal::UsiOut),
+        "USI.USCK" => Some(Signal::UsiClock),
         _ => None,
     }
 }
@@ -283,7 +297,7 @@ impl Soc {
         let mut output = if self.is_output(port, bit) { Output::from(high) } else { Output::Input };
         if p.shared >> bit & 1 != 0 {
             for signal in &p.pads[usize::from(bit)].signals {
-                if let Some(wanted) = self.signal_output(*signal, output != Output::Input) {
+                if let Some(wanted) = self.signal_output(*signal, self.is_output(port, bit), high) {
                     output = wanted;
                     break;
                 }
@@ -294,20 +308,24 @@ impl Soc {
             Output::Low => Some((0.0, ohms)),
             Output::High => Some((self.ports.vcc, ohms)),
             Output::Average(share) => Some((self.ports.vcc * share, ohms)),
+            Output::Released => None,
             Output::Input => {
                 let allowed = self.ports.pull_off.is_none_or(|(address, mask)| self.reg(address) & mask == 0);
                 (high && allowed).then_some((self.ports.vcc, self.ports.pull_ohms))
             }
         }
     }
-    /// What a unit wants with its pad right now, `None` if it is not using it. `output`: DDR makes it one.
-    fn signal_output(&self, signal: Signal, output: bool) -> Option<Output> {
+    /// What a unit wants with its pad right now, `None` if it is not using it. `output`: DDR makes it one, and
+    /// `high` is its bit in PORT.
+    fn signal_output(&self, signal: Signal, output: bool, high: bool) -> Option<Output> {
         match signal {
-            Signal::Compare(timer, channel) => self.timer_output(timer, channel).filter(|_| output),
+            Signal::Compare(timer, channel) => self.timer_output(timer, channel, false).filter(|_| output),
+            Signal::Inverted(timer, channel) => self.timer_output(timer, channel, true).filter(|_| output),
             Signal::Transmit(n) => self.usart_output(n),
             Signal::Receive(n) => self.usart_receives(n).then_some(Output::Input),
             Signal::UsartClock(_) | Signal::Count(_) | Signal::Capture(_) | Signal::External(_) => None,
             Signal::SpiClock | Signal::SpiOut | Signal::SpiIn | Signal::SpiSelect => self.spi_output(signal, output),
+            Signal::UsiData | Signal::UsiOut | Signal::UsiClock => self.usi_output(signal, output, high),
             Signal::TwiClock | Signal::TwiData => self.twi_is_on().then_some(Output::Input),
         }
     }
@@ -432,6 +450,8 @@ impl Soc {
                 Signal::Capture(timer) => self.timer_capture(timer, high),
                 Signal::SpiSelect => self.spi_selected(high),
                 Signal::SpiClock => self.spi_clocked(high),
+                Signal::UsiClock => self.usi_clocked(high),
+                Signal::UsiData => self.usi_data_edge(high),
                 _ => {}
             }
         }
@@ -470,7 +490,7 @@ impl Soc {
             for bit in 0..8_u8 {
                 let pad = &port.pads[usize::from(bit)];
                 let output = self.reg(port.direction) >> bit & 1 != 0;
-                let unit = pad.signals.iter().find(|signal| self.signal_output(**signal, output).is_some());
+                let unit = pad.signals.iter().find(|signal| self.signal_output(**signal, output, true).is_some());
                 let text = match unit {
                     Some(signal) => format!("{signal:?}"),
                     None if output => "output".to_owned(),

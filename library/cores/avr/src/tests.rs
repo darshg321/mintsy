@@ -2,24 +2,10 @@
 use crate::flag::I;
 use crate::{Bus, Cpu, Cycles, Flash, Shape, Stop};
 
-pub(crate) const MEGA328: Shape = Shape {
-    flash_words: 0x4000,
-    ram_start: 0x100,
-    ram_bytes: 0x800,
-    sp_mask: 0xFFF,
-    rampz_mask: 0,
-    eind_mask: 0,
-    mul: true,
-};
-pub(crate) const MEGA2560: Shape = Shape {
-    flash_words: 0x2_0000,
-    ram_start: 0x200,
-    ram_bytes: 0x2000,
-    sp_mask: 0xFFFF,
-    rampz_mask: 3,
-    eind_mask: 1,
-    mul: true,
-};
+pub(crate) const MEGA328: Shape =
+    Shape { flash_words: 0x4000, ram_start: 0x100, ram_bytes: 0x800, sp_mask: 0xFFF, rampz_mask: 0, eind_mask: 0, mul: true };
+pub(crate) const MEGA2560: Shape =
+    Shape { flash_words: 0x2_0000, ram_start: 0x200, ram_bytes: 0x2000, sp_mask: 0xFFFF, rampz_mask: 3, eind_mask: 1, mul: true };
 
 /// Plain registers, and interrupt 5 at `alarm`.
 #[derive(Default)]

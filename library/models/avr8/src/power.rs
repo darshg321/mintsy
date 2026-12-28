@@ -11,6 +11,9 @@ pub(crate) const WATCHDOG_HZ: u64 = 128_000;
 const RC_HZ: u64 = 8_000_000;
 /// "Within four clock cycles": what a timed sequence allows.
 const SEQUENCE: Cycles = 4;
+/// The two delays that SUT can add to a reset.
+const SHORT: Ns = 4_100_000;
+const LONG: Ns = 65_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ClockSource {
@@ -50,8 +53,6 @@ impl Clocking {
             8.. => ClockSource::Crystal,
             _ => ClockSource::Reserved,
         };
-        const SHORT: Ns = 4_100_000;
-        const LONG: Ns = 65_000_000;
         let slow = matches!(cksel, 4..=6) && matches!(source, ClockSource::Crystal) && (cksel != 6 || tiny);
         let (cycles, delay) = match source {
             // crystals of 32 kHz: 1K or 32K cycles
@@ -208,6 +209,48 @@ impl Soc {
     }
     pub fn power_write(&mut self, address: u16, value: u8) {
         self.set_reg(address, value);
+    }
+
+    // ---- PLL ---------------------------------------------------------------------------------------------
+    /// PLLCSR and PLLFRQ. The PLL counts as locked at once; a real one needs up to 100 us.
+    pub fn pll_write(&mut self, address: u16, value: u8) {
+        const PLOCK: u8 = 1;
+        const PLLE: u8 = 2;
+        let is_control = self.chip.address("PLLCSR") == address;
+        self.set_reg(address, if is_control { value & !PLOCK | u8::from(value & PLLE != 0) * PLOCK } else { value });
+        self.timers_reclock_pll();
+    }
+    /// What the PLL gives in hertz. The ATtiny multiplies its RC oscillator by eight; the ATmega32U4 makes a multiple of 8 MHz of the crystal,
+    /// divided by two with PINDIV (tables "PLL Input" and "PDIV", Atmel-7766 section 6.11).
+    pub fn pll_hz(&self) -> Option<u32> {
+        let control = self.reg(self.chip.address("PLLCSR"));
+        if control & 2 == 0 {
+            return None;
+        }
+        if self.chip.address("PLLFRQ") == 0 {
+            return Some(64_000_000);
+        }
+        let input = self.power.oscillator / if control & 0x10 != 0 { 2 } else { 1 };
+        let megahertz = match self.reg(self.chip.address("PLLFRQ")) & 15 {
+            n @ 3..=5 => 40 + u64::from(n - 3) * 8,
+            n @ 7..=10 => 72 + u64::from(n - 7) * 8,
+            _ => return None,
+        };
+        Some((input * megahertz / 8) as u32)
+    }
+    /// The clock that Timer/Counter 1 of the ATtiny or 4 of the ATmega32U4 gets from the PLL (PCKE, PLLTM).
+    pub fn pll_for_timers(&self) -> Option<u32> {
+        let frequency = self.chip.address("PLLFRQ");
+        if frequency == 0 {
+            return self.pll_hz().filter(|_| self.reg(self.chip.address("PLLCSR")) & 4 != 0);
+        }
+        // divided by 1, 1.5 or 2
+        match self.reg(frequency) >> 4 & 3 {
+            0 => None,
+            1 => self.pll_hz(),
+            2 => self.pll_hz().map(|hz| hz / 3 * 2),
+            _ => self.pll_hz().map(|hz| hz / 2),
+        }
     }
 
     // ---- MCUCR -------------------------------------------------------------------------------------------

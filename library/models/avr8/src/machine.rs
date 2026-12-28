@@ -304,6 +304,7 @@ impl Avr8 {
         soc.stalled = 0;
         soc.twi_reset();
         soc.spi_reset();
+        soc.usi_reset();
         soc.usarts_reset();
         soc.timers_reset();
         soc.adc_reset();
@@ -498,9 +499,8 @@ impl Avr8 {
                 }
             }
             Held::Starting(at) if at <= now => self.begin(),
-            Held::Starting(_) => {}
             Held::NoClock => self.start(),
-            Held::Running | Held::Empty => {}
+            Held::Starting(_) | Held::Running | Held::Empty => {}
         }
         if let Held::Starting(at) = self.held {
             self.check_at = self.check_at.min(at);

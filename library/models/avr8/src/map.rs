@@ -7,7 +7,7 @@ pub(crate) const REGISTERS: usize = 0x200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TimerReg {
-    /// TCCRnA, B, C.
+    /// TCCRnA to E.
     Control(u8),
     CountLow,
     CountHigh,
@@ -50,8 +50,6 @@ pub(crate) enum Kind {
     TimerSync,
     Asynchronous,
     Timer(u8, TimerReg),
-    /// Timer/Counter 1 of the ATtiny25/45/85.
-    Small(u8),
     Usart(u8, UsartReg),
     SpiControl,
     SpiStatus,
@@ -97,14 +95,16 @@ fn numbered<'a>(name: &'a str, prefix: &str) -> Option<(u8, &'a str)> {
 }
 
 fn timer(name: &str) -> Option<Kind> {
-    let letter = |text: &str| text.bytes().next().filter(|b| (b'A'..=b'C').contains(b)).map(|b| b - b'A');
+    let letter = |text: &str| text.bytes().next().filter(|b| (b'A'..=b'E').contains(b)).map(|b| b - b'A');
     let (n, register) = if let Some((n, rest)) = numbered(name, "TCCR") {
-        (n, TimerReg::Control(letter(rest)?))
+        (n, TimerReg::Control(if rest.is_empty() { 0 } else { letter(rest)? }))
     } else if let Some((n, rest)) = numbered(name, "TCNT") {
         (n, if rest == "H" { TimerReg::CountHigh } else { TimerReg::CountLow })
     } else if let Some((n, rest)) = numbered(name, "OCR") {
         let channel = letter(rest)?;
         (n, if rest.ends_with('H') { TimerReg::CompareHigh(channel) } else { TimerReg::CompareLow(channel) })
+    } else if let Some((n, "H")) = numbered(name, "TC") {
+        (n, TimerReg::CountHigh)
     } else {
         let (n, rest) = numbered(name, "ICR")?;
         (n, if rest == "H" { TimerReg::TopHigh } else { TimerReg::TopLow })
@@ -119,11 +119,6 @@ fn kind(chip: &Chip, name: &str, ports: &[char]) -> Kind {
         let letter = rest.next().filter(|_| rest.as_str().is_empty())?;
         ports.iter().position(|p| *p == letter).map(|n| n as u8)
     };
-    let tiny = chip.register("TCCR1").is_some();
-    if tiny && matches!(name, "TCCR1" | "TCNT1" | "OCR1A" | "OCR1B" | "OCR1C" | "DTPS" | "DT1A" | "DT1B") {
-        let index = ["TCCR1", "TCNT1", "OCR1A", "OCR1B", "OCR1C", "DTPS", "DT1A", "DT1B"].iter().position(|n| *n == name);
-        return Kind::Small(index.unwrap_or(0) as u8);
-    }
     if let Some(n) = port(name, "PIN") {
         return Kind::Pin(n);
     }
@@ -133,9 +128,15 @@ fn kind(chip: &Chip, name: &str, ports: &[char]) -> Kind {
     if let Some(n) = port(name, "PORT") {
         return Kind::Port(n);
     }
-    if let Some(kind @ Kind::Timer(n, _)) = timer(name) {
-        // Timer/Counter 4 of the ATmega32U4 is one of a kind
-        return if chip.register(&format!("TC{n}H")).is_some() { Kind::Plain } else { kind };
+    if let Some(kind) = timer(name) {
+        let Kind::Timer(n, TimerReg::CompareLow(channel)) = kind else { return kind };
+        // the two timers with a clock of up to 64 MHz have their top in OCRnC, and the third channel of one is called D
+        let fast = chip.register(&format!("TC{n}H")).is_some();
+        return match channel {
+            2 if fast || chip.register(&format!("TCCR{n}")).is_some() => Kind::Timer(n, TimerReg::TopLow),
+            3 if fast => Kind::Timer(n, TimerReg::CompareLow(2)),
+            _ => kind,
+        };
     }
     if let Some((n, "")) = numbered(name, "UDR") {
         return Kind::Usart(n, UsartReg::Data);

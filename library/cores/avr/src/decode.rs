@@ -240,8 +240,9 @@ fn counts_down(word: impl Fn(i32) -> u16, start: i32) -> bool {
         // DEC, SBIW with 1, SUBI with 1
         return first & 0xFE0F == 0x940A || first & 0xFFCF == 0x9701 || first & 0xFF0F == 0x5001;
     }
-    first & 0xFF0F == 0x5001 && (start + 1..0).all(|n| {
-        let register = |n| word(n) >> 4 & 15;
-        word(n) & 0xFF0F == 0x4000 && (start..n).all(|m| register(m) != register(n))
-    })
+    first & 0xFF0F == 0x5001
+        && (start + 1..0).all(|n| {
+            let register = |n| word(n) >> 4 & 15;
+            word(n) & 0xFF0F == 0x4000 && (start..n).all(|m| register(m) != register(n))
+        })
 }

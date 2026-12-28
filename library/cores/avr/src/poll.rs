@@ -49,7 +49,8 @@ impl Cpu {
         if limit - self.cycles < 2 * PATIENCE.0 {
             return false;
         }
-        let (start, end) = (usize::from(self.shape.ram_start), usize::from(self.shape.ram_start) + usize::from(self.shape.ram_bytes));
+        let (start, end) =
+            (usize::from(self.shape.ram_start), usize::from(self.shape.ram_start) + usize::from(self.shape.ram_bytes));
         let mut before = std::mem::take(&mut self.poll.before);
         before.clear();
         before.extend_from_slice(&self.data[..32]);
@@ -65,7 +66,11 @@ impl Cpu {
             if self.cycles >= self.poll.until || bus.deadline() < limit {
                 break;
             }
-            if self.pc == pc && (self.sp, self.sreg) == (sp, sreg) && self.data[..32] == before[..32] && self.data[start..end] == before[32..] {
+            if self.pc == pc
+                && (self.sp, self.sreg) == (sp, sreg)
+                && self.data[..32] == before[..32]
+                && self.data[start..end] == before[32..]
+            {
                 let round = self.cycles - since;
                 self.cycles += (self.poll.until - self.cycles) / round * round;
                 found = true;

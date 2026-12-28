@@ -3,6 +3,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 mod analog;
 mod battery;
+mod coupling;
 mod discrete;
 mod fet;
 mod inputs;
@@ -24,10 +25,7 @@ pub fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
     Some(match spec.model.as_str() {
         // chips
         // passives. Resistors, ferrites, crystals and coupling capacitors are part of the fabric itself.
-        "Capacitor" => match spec.param_f64("volts_max", 0.0) {
-            rating if rating > 0.0 => Box::new(passive::Capacitor::new(rating)),
-            _ => return None,
-        },
+        "Capacitor" if passive::Capacitor::matters(spec) => Box::new(passive::Capacitor::new(spec)),
         "Diode" | "Led" => Box::new(passive::Diode::new(spec)),
         "PMosfet" => Box::new(fet::Mosfet::new(spec, true)),
         "NMosfet" => Box::new(fet::Mosfet::new(spec, false)),

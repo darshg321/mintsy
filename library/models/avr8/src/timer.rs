@@ -4,11 +4,12 @@
 //! A counter is not moved tick by tick. It is known where it was at some tick of its clock, and everything until now is worked out when
 //! somebody asks. An event is only scheduled for what somebody waits for: an enabled interrupt, an edge at a pad, a start of the ADC.
 //!
+//! The registers are in `timer_registers`.
+//!
 //! What happens at a match happens at the end of the count that matches, when the counter goes on (figure "Timer/Counter Timing
 //! Diagram, Setting of OCF0x"), and the same goes for the edges at the pads.
 use crate::chip::Chip;
 use crate::events::{NEVER, slot};
-use crate::map::TimerReg;
 use crate::ports::{Output, Signal};
 use crate::soc::Soc;
 use avr::Cycles;
@@ -17,7 +18,7 @@ use avr::Cycles;
 const FAST_NS: u64 = 50_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Shape {
+pub(crate) enum Shape {
     Normal,
     /// Clear timer on compare match.
     Ctc,
@@ -27,7 +28,7 @@ enum Shape {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Top {
+pub(crate) enum Top {
     Fixed(u16),
     /// OCRnA.
     Compare,
@@ -36,41 +37,57 @@ enum Top {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Source {
+pub(crate) enum Source {
     Stopped,
     /// The clock of the I/O units divided by this.
     Clock(u32),
     /// Edges at the pin Tn, rising ones or falling ones.
     Pin(bool),
-    /// The 32 kHz crystal at TOSC1 divided by this, `ASSR`.
-    Crystal(u32),
+    /// A clock of its own in hertz, divided: the 32 kHz crystal at TOSC1 (`ASSR`) or the PLL.
+    Own(u32, u32),
+}
+
+/// How the registers are laid out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Layout {
+    Plain,
+    /// Timer/Counter 1 of the ATtiny25, 45 and 85.
+    Small,
+    /// Timer/Counter 4 of the ATmega16U4 and 32U4: ten bits, channels A, B and D.
+    Fast,
 }
 
 #[derive(Debug)]
 pub(crate) struct Timer {
     pub n: u8,
-    wide: bool,
-    /// TCCRnA, TCCRnB, ASSR (0 for none).
-    control: [u16; 2],
-    asynchronous: u16,
+    pub(crate) wide: bool,
+    /// TCCRnA to TCCRnE, ASSR (0 for none).
+    pub(crate) control: [u16; 5],
+    pub(crate) asynchronous: u16,
+    pub(crate) layout: Layout,
     pub channels: usize,
-    shape: Shape,
-    top: Top,
-    source: Source,
-    count: u16,
-    down: bool,
+    /// COMnx of the channels with the meaning of the plain timers (1 toggles, 2 clears at a match on the way up, 3 sets), which of them
+    /// make PWM, and which have the inverted signal on a second pad.
+    pub(crate) action: [u8; 3],
+    pub(crate) pwm: [bool; 3],
+    pub(crate) paired: [bool; 3],
+    pub(crate) shape: Shape,
+    pub(crate) top: Top,
+    pub(crate) source: Source,
+    pub(crate) count: u16,
+    pub(crate) down: bool,
     /// Tick at which the counter came to `count`.
-    at: u64,
+    pub(crate) at: u64,
     /// Compare values in use, and those that were written and wait for the end of the period.
-    compare: [u16; 3],
-    waiting: [u16; 3],
-    icr: u16,
+    pub(crate) compare: [u16; 3],
+    pub(crate) waiting: [u16; 3],
+    pub(crate) icr: u16,
     /// The one register through which the high bytes go.
-    temp: u8,
+    pub(crate) temp: u8,
     /// TCNTn was written: "blocks any compare match in the next timer clock cycle".
-    blocked: bool,
+    pub(crate) blocked: bool,
     /// Compare outputs.
-    out: [bool; 3],
+    pub(crate) out: [bool; 3],
     /// Edges counted at Tn.
     edges: u64,
     overflow: Option<usize>,
@@ -87,31 +104,45 @@ pub(crate) struct Timers {
     lost: Cycles,
     frozen: Option<Cycles>,
     /// When the shared prescaler was reset last, in cycles of the I/O clock, and the one of Timer/Counter 2.
-    base: [Cycles; 2],
+    pub base: [Cycles; 2],
     /// TSM keeps prescalers in reset.
-    held: [bool; 2],
-    crystal: u64,
+    pub held: [bool; 2],
+    pub crystal: u64,
 }
 
 impl Timers {
     pub fn new(chip: &Chip) -> Self {
         let sources = crate::map::sources(chip);
         let list = (0..6)
-            .filter(|n| chip.register(&format!("TC{n}H")).is_none())
             .filter_map(|n| {
                 let address = |name: &str| chip.address(&name.replace('n', &n.to_string()));
-                let control = [address("TCCRnA"), address("TCCRnB")];
                 let source = |name: &str| {
                     let number = chip.interrupt(&[format!("TIMER{n}_{name}").as_str()])?;
                     sources.iter().position(|source| source.number == number)
                 };
+                let layout = if address("TCCRn") != 0 {
+                    Layout::Small
+                } else if address("TCnH") != 0 {
+                    Layout::Fast
+                } else {
+                    Layout::Plain
+                };
                 let wide = address("TCNTnH") != 0;
+                let control = match layout {
+                    // COM1B and PWM1B are in GTCCR
+                    Layout::Small => [address("TCCRn"), chip.address("GTCCR"), 0, 0, 0],
+                    _ => ["TCCRnA", "TCCRnB", "TCCRnC", "TCCRnD", "TCCRnE"].map(address),
+                };
                 (control[0] != 0 && control[1] != 0).then(|| Timer {
                     n: n as u8,
                     wide,
                     control,
                     asynchronous: if n == 2 { chip.address("ASSR") } else { 0 },
-                    channels: if wide && address("OCRnCL") != 0 { 3 } else { 2 },
+                    layout,
+                    channels: if wide && address("OCRnCL") != 0 || layout == Layout::Fast { 3 } else { 2 },
+                    action: [0; 3],
+                    pwm: [false; 3],
+                    paired: [false; 3],
                     shape: Shape::Normal,
                     top: Top::Fixed(if wide { 0xFFFF } else { 0xFF }),
                     source: Source::Stopped,
@@ -120,13 +151,13 @@ impl Timers {
                     at: 0,
                     compare: [0; 3],
                     waiting: [0; 3],
-                    icr: 0,
+                    icr: if layout == Layout::Plain { 0 } else { 0xFF },
                     temp: 0,
                     blocked: false,
                     out: [false; 3],
                     edges: 0,
                     overflow: source("OVF"),
-                    matches: [source("COMPA"), source("COMPB"), source("COMPC")],
+                    matches: [source("COMPA"), source("COMPB"), source("COMPC").or_else(|| source("COMPD"))],
                     capture: source("CAPT"),
                     triggers: None,
                 })
@@ -134,20 +165,24 @@ impl Timers {
             .collect();
         Self { list, lost: 0, frozen: None, base: [0; 2], held: [false; 2], crystal: 0 }
     }
-    fn index(&self, n: u8) -> usize {
+    pub fn index(&self, n: u8) -> usize {
         self.list.iter().position(|timer| timer.n == n).unwrap_or(0)
     }
     /// Cycles of the I/O clock until now.
-    fn io(&self, now: Cycles) -> Cycles {
+    pub fn io(&self, now: Cycles) -> Cycles {
         self.frozen.unwrap_or(now) - self.lost
     }
 }
 
 impl Timer {
     fn max(&self) -> u16 {
-        if self.wide { 0xFFFF } else { 0xFF }
+        match self.layout {
+            Layout::Fast => 0x3FF,
+            _ if self.wide => 0xFFFF,
+            _ => 0xFF,
+        }
     }
-    fn top(&self) -> u16 {
+    pub fn top(&self) -> u16 {
         match self.top {
             Top::Fixed(top) => top,
             Top::Compare => self.compare[0],
@@ -158,7 +193,7 @@ impl Timer {
     fn end(&self) -> u16 {
         if self.count > self.top() { self.max() } else { self.top() }
     }
-    fn is_phase(&self) -> bool {
+    pub fn is_phase(&self) -> bool {
         matches!(self.shape, Shape::Phase(_))
     }
     /// Ticks of a whole period.
@@ -220,46 +255,16 @@ impl Timer {
         }
         self.at += steps;
     }
-    /// COMnx for a channel.
-    fn action(&self, control: u8, channel: usize) -> u8 {
-        control >> (6 - 2 * channel) & 3
-    }
-}
-
-/// Modes by WGM: tables "Waveform Generation Mode Bit Description".
-fn mode(wide: bool, wgm: u8) -> (Shape, Top) {
-    if !wide {
-        return match wgm {
-            1 => (Shape::Phase(false), Top::Fixed(0xFF)),
-            2 => (Shape::Ctc, Top::Compare),
-            3 => (Shape::Fast, Top::Fixed(0xFF)),
-            5 => (Shape::Phase(false), Top::Compare),
-            7 => (Shape::Fast, Top::Compare),
-            _ => (Shape::Normal, Top::Fixed(0xFF)),
-        };
-    }
-    match wgm {
-        1..=3 => (Shape::Phase(false), Top::Fixed((0x100 << (wgm - 1)) - 1)),
-        4 => (Shape::Ctc, Top::Compare),
-        5..=7 => (Shape::Fast, Top::Fixed((0x100 << (wgm - 5)) - 1)),
-        8 => (Shape::Phase(true), Top::Capture),
-        9 => (Shape::Phase(true), Top::Compare),
-        10 => (Shape::Phase(false), Top::Capture),
-        11 => (Shape::Phase(false), Top::Compare),
-        12 => (Shape::Ctc, Top::Capture),
-        14 => (Shape::Fast, Top::Capture),
-        15 => (Shape::Fast, Top::Compare),
-        _ => (Shape::Normal, Top::Fixed(0xFFFF)),
-    }
 }
 
 impl Soc {
     // ---- time --------------------------------------------------------------------------------------------
-    /// The prescaler of a timer: 1 for the one with a clock of its own.
-    fn prescaler(&self, t: usize) -> usize {
-        usize::from(self.timers.list[t].asynchronous != 0)
+    /// The prescaler of a timer: 1 for those that have one of their own.
+    pub fn prescaler(&self, t: usize) -> usize {
+        let timer = &self.timers.list[t];
+        usize::from(timer.asynchronous != 0 || timer.layout == Layout::Small)
     }
-    fn timer_ticks(&self, t: usize, now: Cycles) -> u64 {
+    pub fn timer_ticks(&self, t: usize, now: Cycles) -> u64 {
         let timer = &self.timers.list[t];
         match timer.source {
             Source::Stopped => timer.at,
@@ -268,8 +273,8 @@ impl Soc {
                 let p = self.prescaler(t);
                 if self.timers.held[p] { timer.at } else { (self.timers.io(now) - self.timers.base[p]) / u64::from(divider) }
             }
-            Source::Crystal(divider) => {
-                (u128::from(self.clock.ns(now)) * u128::from(self.timers.crystal) / 1_000_000_000 / u128::from(divider)) as u64
+            Source::Own(hz, divider) => {
+                (u128::from(self.clock.ns(now)) * u128::from(hz) / 1_000_000_000 / u128::from(divider)) as u64
             }
         }
     }
@@ -284,9 +289,8 @@ impl Soc {
                 }
                 self.timers.base[p] + tick * u64::from(divider) + self.timers.lost
             }
-            Source::Crystal(divider) => {
-                let ns =
-                    (u128::from(tick) * u128::from(divider) * 1_000_000_000).div_ceil(u128::from(self.timers.crystal.max(1)));
+            Source::Own(hz, divider) => {
+                let ns = (u128::from(tick) * u128::from(divider) * 1_000_000_000).div_ceil(u128::from(hz.max(1)));
                 self.clock.cycles_at(ns as u64)
             }
         }
@@ -348,7 +352,7 @@ impl Soc {
             let down = phase && if turns { !was_down } else { was_down };
             let source = timer.matches[channel];
             // fast PWM starts over at this very moment, and a compare value at the top leaves the output as it is
-            if !(turns && timer.shape == Shape::Fast && timer.action(self.reg(timer.control[0]), channel) != 1) {
+            if !(turns && timer.shape == Shape::Fast && timer.pwm[channel] && timer.action[channel] != 1) {
                 self.timer_match(t, channel, down);
             }
             self.raise(source);
@@ -387,10 +391,10 @@ impl Soc {
 
     // ---- compare outputs ---------------------------------------------------------------------------------
     /// A match does to the output what COMnx says (tables "Compare Output Mode").
-    fn timer_match(&mut self, t: usize, channel: usize, down: bool) {
+    pub fn timer_match(&mut self, t: usize, channel: usize, down: bool) {
         let timer = &self.timers.list[t];
-        let pwm = !matches!(timer.shape, Shape::Normal | Shape::Ctc);
-        let level = match timer.action(self.reg(timer.control[0]), channel) {
+        let pwm = timer.pwm[channel];
+        let level = match timer.action[channel] {
             0 => return,
             1 if !pwm || self.timer_toggles(t, channel) => !timer.out[channel],
             1 => return,
@@ -402,9 +406,9 @@ impl Soc {
     fn timer_bottom(&mut self, t: usize) {
         for channel in 0..self.timers.list[t].channels {
             let timer = &self.timers.list[t];
-            match timer.action(self.reg(timer.control[0]), channel) {
-                2 => self.timer_drive(t, channel, true),
-                3 => self.timer_drive(t, channel, false),
+            match timer.action[channel] {
+                2 if timer.pwm[channel] => self.timer_drive(t, channel, true),
+                3 if timer.pwm[channel] => self.timer_drive(t, channel, false),
                 _ => {}
             }
         }
@@ -415,26 +419,32 @@ impl Soc {
             let n = timer.n;
             // the edge belongs to the tick, which `now` is at whenever somebody can see it
             self.signal_apply(Signal::Compare(n, channel as u8));
+            if self.timers.list[t].paired[channel] {
+                self.signal_apply(Signal::Inverted(n, channel as u8));
+            }
         }
     }
     /// In the PWM modes COMnA = 1 toggles OCnA if OCRnA is the top, and does nothing elsewhere.
     fn timer_toggles(&self, t: usize, channel: usize) -> bool {
         let timer = &self.timers.list[t];
-        channel == 0 && (timer.top == Top::Compare || timer.wide && timer.shape == Shape::Fast && timer.top == Top::Capture)
+        channel == 0
+            && timer.layout == Layout::Plain
+            && (timer.top == Top::Compare || timer.wide && timer.shape == Shape::Fast && timer.top == Top::Capture)
     }
     /// Too fast for edges: high for this share of the time.
     fn timer_average(&self, t: usize, channel: usize) -> Option<f64> {
         let timer = &self.timers.list[t];
-        let ticks = match timer.source {
-            Source::Clock(divider) => u64::from(divider) * timer.period(),
+        let ns = match timer.source {
+            Source::Clock(divider) => u64::from(divider) * timer.period() * 1_000_000_000 / self.clock.hz(),
+            Source::Own(hz, divider) => u64::from(divider) * timer.period() * 1_000_000_000 / u64::from(hz.max(1)),
             _ => return None,
         };
-        if timer.shape == Shape::Normal || ticks * 1_000_000_000 / self.clock.hz() >= FAST_NS {
+        if timer.shape == Shape::Normal || ns >= FAST_NS {
             return None;
         }
         let (value, top) = (timer.compare[channel], timer.top());
-        let action = timer.action(self.reg(timer.control[0]), channel);
-        if timer.shape == Shape::Ctc || action == 1 {
+        let action = timer.action[channel];
+        if !timer.pwm[channel] || action == 1 {
             return (value <= top && action == 1).then_some(0.5);
         }
         let share = if timer.is_phase() {
@@ -445,24 +455,25 @@ impl Soc {
         Some(if action == 3 { 1.0 - share } else { share })
     }
     /// What a compare output puts on its pad, `None` while the timer has not got it.
-    pub fn timer_output(&self, n: u8, channel: u8) -> Option<Output> {
+    /// `inverted`: the second pad, which some timers have for the opposite signal.
+    pub fn timer_output(&self, n: u8, channel: u8, inverted: bool) -> Option<Output> {
         let t = self.timers.list.iter().position(|timer| timer.n == n)?;
         let channel = usize::from(channel);
         let timer = &self.timers.list[t];
-        if channel >= timer.channels {
+        if channel >= timer.channels || inverted && !timer.paired[channel] {
             return None;
         }
-        let pwm = !matches!(timer.shape, Shape::Normal | Shape::Ctc);
-        match timer.action(self.reg(timer.control[0]), channel) {
+        let pwm = timer.pwm[channel];
+        match timer.action[channel] {
             0 => return None,
             1 if pwm && !self.timer_toggles(t, channel) => return None,
             _ => {}
         }
-        match self.timer_average(t, channel) {
+        match self.timer_average(t, channel).map(|share| if inverted { 1.0 - share } else { share }) {
             Some(share) if share <= 0.0 => Some(Output::Low),
             Some(share) if share >= 1.0 => Some(Output::High),
             Some(share) => Some(Output::Average(share)),
-            None => Some(Output::from(timer.out[channel])),
+            None => Some(Output::from(timer.out[channel] != inverted)),
         }
     }
 
@@ -470,15 +481,16 @@ impl Soc {
     /// Ticks until something that somebody waits for, or with `all` until anything that a register shows.
     fn timer_next(&self, t: usize, all: bool) -> Option<u64> {
         let timer = &self.timers.list[t];
-        let control = self.reg(timer.control[0]);
         let mut next: Option<u64> = None;
         let mut take = |steps: Option<u64>| next = [next, steps].into_iter().flatten().min();
         let triggers =
             |source: Option<usize>| timer.triggers.is_some() && source.is_some_and(|s| Some(self.flag_of(s)) == timer.triggers);
         let mut edges = false;
         for channel in 0..timer.channels {
-            let driven = timer.action(control, channel) != 0
-                && self.signal_is_output(Signal::Compare(timer.n, channel as u8))
+            let driven = timer.action[channel] != 0
+                && [Signal::Compare(timer.n, channel as u8), Signal::Inverted(timer.n, channel as u8)]
+                    .into_iter()
+                    .any(|signal| self.signal_is_output(signal))
                 && self.timer_average(t, channel).is_none();
             edges |= driven;
             if all || driven || self.is_awaited(timer.matches[channel]) || triggers(timer.matches[channel]) {
@@ -488,13 +500,13 @@ impl Soc {
         let pwm = matches!(timer.shape, Shape::Fast | Shape::Phase(_));
         let captures = timer.top == Top::Capture && self.is_awaited(timer.capture);
         // new compare values start at the end of a round
-        let changes = pwm && timer.compare != timer.waiting && control & 0xFC != 0;
+        let changes = pwm && timer.compare != timer.waiting && timer.action != [0; 3];
         if all || edges && pwm || captures || changes || self.is_awaited(timer.overflow) || triggers(timer.overflow) {
             take(Some(timer.turning()));
         }
         next
     }
-    fn timer_schedule(&mut self, t: usize) {
+    pub fn timer_schedule(&mut self, t: usize) {
         let at = self.timer_next(t, false).map_or(NEVER, |steps| self.timer_cycle(t, self.timers.list[t].at + steps));
         self.events.set(slot::TIMER + t, at);
     }
@@ -509,9 +521,14 @@ impl Soc {
         self.timer_schedule(t);
     }
     /// The outputs again, after the mode or a compare value has changed.
-    fn timer_apply(&mut self, t: usize) {
+    pub fn timer_apply(&mut self, t: usize) {
         let (n, channels) = (self.timers.list[t].n, self.timers.list[t].channels);
-        (0..channels).for_each(|channel| self.signal_apply(Signal::Compare(n, channel as u8)));
+        for channel in 0..channels as u8 {
+            self.signal_apply(Signal::Compare(n, channel));
+            if self.timers.list[t].layout != Layout::Plain {
+                self.signal_apply(Signal::Inverted(n, channel));
+            }
+        }
     }
     /// The CPU has another clock.
     pub fn timer_reclocked(&mut self, t: usize) {
@@ -543,122 +560,6 @@ impl Soc {
             until = until.min(if next == 0 { 0 } else { self.timer_cycle(t, ticks + next) });
         }
         until
-    }
-
-    // ---- registers ---------------------------------------------------------------------------------------
-    pub fn timer_count(&mut self, n: u8) -> u8 {
-        let t = self.timers.index(n);
-        self.timer_sync(t);
-        let timer = &mut self.timers.list[t];
-        let [low, high] = timer.count.to_le_bytes();
-        timer.temp = high;
-        low
-    }
-    pub fn timer_read(&mut self, n: u8, register: TimerReg, address: u16) -> u8 {
-        let t = self.timers.index(n);
-        let timer = &mut self.timers.list[t];
-        match register {
-            TimerReg::Control(_) => self.reg(address),
-            TimerReg::CountLow => self.timer_count(n),
-            TimerReg::CountHigh | TimerReg::TopHigh => timer.temp,
-            // the compare registers are read without TEMP
-            TimerReg::CompareLow(c) => timer.waiting[usize::from(c)].to_le_bytes()[0],
-            TimerReg::CompareHigh(c) => timer.waiting[usize::from(c)].to_le_bytes()[1],
-            TimerReg::TopLow => {
-                let [low, high] = timer.icr.to_le_bytes();
-                timer.temp = high;
-                low
-            }
-        }
-    }
-    pub fn timer_write(&mut self, n: u8, register: TimerReg, address: u16, value: u8) {
-        let t = self.timers.index(n);
-        self.timer_sync(t);
-        let timer = &mut self.timers.list[t];
-        let word = u16::from_le_bytes([value, if timer.wide { timer.temp } else { 0 }]);
-        match register {
-            TimerReg::CountHigh | TimerReg::CompareHigh(_) | TimerReg::TopHigh => {
-                timer.temp = value;
-                return;
-            }
-            TimerReg::CountLow => {
-                (timer.count, timer.blocked) = (word, true);
-                // the way down starts at the top
-                timer.down &= timer.is_phase() && word < timer.top();
-            }
-            TimerReg::CompareLow(c) => {
-                let c = usize::from(c);
-                timer.waiting[c] = word;
-                if matches!(timer.shape, Shape::Normal | Shape::Ctc) {
-                    timer.compare[c] = word;
-                }
-            }
-            // ICRn is only a register of the program where it is the top
-            TimerReg::TopLow if timer.top == Top::Capture => timer.icr = word,
-            TimerReg::TopLow => {}
-            TimerReg::Control(which) => self.timer_control(t, which, address, value),
-        }
-        self.timer_apply(t);
-        self.timer_schedule(t);
-    }
-
-    fn timer_control(&mut self, t: usize, which: u8, address: u16, value: u8) {
-        let wide = self.timers.list[t].wide;
-        // FOCnx: TCCRnB of the narrow ones, TCCRnC of the wide ones; they read as 0 and do nothing in the PWM modes
-        let force = if which == if wide { 2 } else { 1 } { value & 0xE0 } else { 0 };
-        self.set_reg(address, value & !force);
-        if force != 0 && matches!(self.timers.list[t].shape, Shape::Normal | Shape::Ctc) {
-            let channels = self.timers.list[t].channels;
-            (0..channels).filter(|c| force >> (7 - c) & 1 != 0).for_each(|c| self.timer_match(t, c, false));
-        }
-        if which < 2 {
-            self.timer_setup(t);
-        }
-    }
-    /// Mode and clock from TCCRnA, TCCRnB and ASSR.
-    pub fn timer_setup(&mut self, t: usize) {
-        let timer = &self.timers.list[t];
-        let (a, b) = (self.reg(timer.control[0]), self.reg(timer.control[1]));
-        let asynchronous = timer.asynchronous != 0 && self.reg(timer.asynchronous) & 0x20 != 0 && self.timers.crystal != 0;
-        let shift: [u32; 8] = if timer.asynchronous != 0 { [0, 0, 3, 5, 6, 7, 8, 10] } else { [0, 0, 3, 6, 8, 10, 0, 0] };
-        let source = match b & 7 {
-            0 => Source::Stopped,
-            6 if timer.asynchronous == 0 => Source::Pin(false),
-            7 if timer.asynchronous == 0 => Source::Pin(true),
-            select if asynchronous => Source::Crystal(1 << shift[usize::from(select)]),
-            select => Source::Clock(1 << shift[usize::from(select)]),
-        };
-        let wgm = a & 3 | if timer.wide { b >> 1 & 0xC } else { b >> 1 & 4 };
-        let (shape, top) = mode(timer.wide, wgm);
-        self.timers.list[t].source = source;
-        let ticks = self.timer_ticks(t, self.now);
-        let timer = &mut self.timers.list[t];
-        (timer.shape, timer.top, timer.at) = (shape, top, if source == Source::Stopped { 0 } else { ticks });
-        timer.down &= timer.is_phase();
-        if matches!(shape, Shape::Normal | Shape::Ctc) {
-            timer.compare = timer.waiting;
-        }
-    }
-    /// GTCCR: resets prescalers, and holds them there with TSM.
-    pub fn timer_sync_write(&mut self, address: u16, value: u8) {
-        (0..self.timers.list.len()).for_each(|t| self.timer_sync(t));
-        let hold = value & 0x80 != 0;
-        for (p, bit) in [(0, 1), (1, 2)] {
-            let reset = value & bit != 0;
-            if !reset && !self.timers.held[p] {
-                continue;
-            }
-            self.timers.base[p] = self.timers.io(self.now);
-            self.timers.held[p] = hold && reset;
-            for t in (0..self.timers.list.len()).filter(|t| self.prescaler(*t) == p).collect::<Vec<_>>() {
-                if matches!(self.timers.list[t].source, Source::Clock(_)) {
-                    self.timers.list[t].at = 0;
-                }
-            }
-        }
-        // without TSM the hardware clears the bits at once
-        self.set_reg(address, if hold { value } else { 0 });
-        self.timers_schedule();
     }
 
     // ---- pins --------------------------------------------------------------------------------------------

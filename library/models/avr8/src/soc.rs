@@ -11,6 +11,7 @@ use crate::spi::Spi;
 use crate::timer::Timers;
 use crate::twi::Twi;
 use crate::usart::Usart;
+use crate::usi::Usi;
 use avr::{Bus, Cycles, Flash};
 use board::{Ahead, Fabric, Kind as Finding, Ns, PartId, PinEvent, Severity};
 
@@ -41,6 +42,7 @@ pub(crate) struct Soc {
     pub usarts: Vec<Usart>,
     pub spi: Spi,
     pub twi: Twi,
+    pub usi: Usi,
     pub adc: Adc,
     pub nonvolatile: Nonvolatile,
     pub power: Power,
@@ -74,6 +76,7 @@ impl Soc {
             usarts: Usart::all(&chip),
             spi: Spi::new(&chip),
             twi: Twi::new(&chip),
+            usi: Usi::new(&chip),
             adc: Adc::new(&chip, fabric, part),
             nonvolatile: Nonvolatile::new(&chip),
             power: Power::new(&chip),
@@ -272,8 +275,11 @@ impl Soc {
         let value = value & self.masks[index];
         match self.kinds[index] {
             Kind::Nothing => self.unknown(address),
-            Kind::Plain | Kind::TwiStatus | Kind::Asynchronous | Kind::Pll | Kind::Small(_) => self.store_plain(address, value),
-            Kind::UsiControl | Kind::UsiStatus | Kind::UsiData | Kind::UsiBuffer => self.store_plain(address, value),
+            Kind::Plain | Kind::TwiStatus | Kind::Asynchronous => self.store_plain(address, value),
+            Kind::Pll => self.pll_write(address, value),
+            Kind::UsiControl => self.usi_control(address, value),
+            Kind::UsiStatus => self.usi_status(address, value),
+            Kind::UsiData => self.usi_data(address, value),
             Kind::Enable => {
                 self.timers_sync(address);
                 self.regs[index] = value;
@@ -316,7 +322,7 @@ impl Soc {
             Kind::TwiData => self.twi_data(address, value),
             Kind::AdcControl => self.adc_control(address, value),
             Kind::AdcSelect => self.adc_select(address, value),
-            Kind::AdcLow | Kind::AdcHigh => {}
+            Kind::AdcLow | Kind::AdcHigh | Kind::UsiBuffer => {}
             Kind::Comparator => self.comparator_write(address, value),
             Kind::EepromControl => self.eeprom_control(address, value),
             Kind::ProgramControl => self.program_control(address, value),
@@ -430,9 +436,18 @@ impl Bus for Soc {
     fn steady_until(&self, address: u16, now: Cycles) -> Cycles {
         match self.kinds.get(usize::from(address)) {
             Some(
-                Kind::Plain | Kind::Port(_) | Kind::Ddr(_) | Kind::Enable | Kind::TwiControl | Kind::TwiStatus | Kind::AdcControl,
+                Kind::Plain
+                | Kind::Port(_)
+                | Kind::Ddr(_)
+                | Kind::Enable
+                | Kind::TwiControl
+                | Kind::TwiStatus
+                | Kind::AdcControl
+                | Kind::EepromControl
+                | Kind::ProgramControl
+                | Kind::UsiStatus
+                | Kind::Usart(_, UsartReg::Status),
             ) => NEVER,
-            Some(Kind::EepromControl | Kind::ProgramControl | Kind::Usart(_, UsartReg::Status)) => NEVER,
             Some(Kind::Pin(port)) if self.port_is_settled(usize::from(*port), now) => NEVER,
             Some(Kind::SpiStatus) if !self.spi_is_done() => NEVER,
             Some(Kind::Flags | Kind::Timer(..)) => self.timer_steady(address, now),

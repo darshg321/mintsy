@@ -78,7 +78,7 @@ impl Chip {
             let value: Value = serde_json::from_str(text).ok()?;
             value["name"].as_str().is_some_and(|known| known.eq_ignore_ascii_case(name)).then_some(value)
         };
-        let value = CHIPS.iter().find_map(|text| known(text)).ok_or_else(|| {
+        let value = CHIPS.iter().find_map(known).ok_or_else(|| {
             let names: Vec<String> = CHIPS
                 .iter()
                 .filter_map(|text| serde_json::from_str::<Value>(text).ok()?["name"].as_str().map(str::to_owned))

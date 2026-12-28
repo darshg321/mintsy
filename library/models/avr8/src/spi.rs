@@ -183,18 +183,18 @@ impl Soc {
         let control = self.reg(self.spi.control);
         let (cpol, cpha, reversed) = (control & 8 != 0, control & 4 != 0, control & DORD != 0);
         let leading = high != cpol;
-        if leading != cpha {
-            let bit = self.ports.find(Signal::SpiOut).is_some_and(|place| self.ports.level_of(place));
-            let spi = &mut self.spi;
-            // the shift register moves when the bit is taken; the bit that goes out next shows at the other edge
-            spi.shift = if reversed { spi.shift >> 1 | u8::from(bit) << 7 } else { spi.shift << 1 | u8::from(bit) };
-            spi.bits += 1;
-            if spi.bits == 8 {
-                (spi.bits, spi.received) = (0, spi.shift);
-                self.raise(self.spi.source);
-            }
-        } else {
+        if leading == cpha {
+            // the edge between the samples: the next bit goes out
             self.signal_apply(Signal::SpiIn);
+            return;
+        }
+        let bit = self.ports.find(Signal::SpiOut).is_some_and(|place| self.ports.level_of(place));
+        let spi = &mut self.spi;
+        spi.shift = if reversed { spi.shift >> 1 | u8::from(bit) << 7 } else { spi.shift << 1 | u8::from(bit) };
+        spi.bits += 1;
+        if spi.bits == 8 {
+            (spi.bits, spi.received) = (0, spi.shift);
+            self.raise(self.spi.source);
         }
     }
     pub fn spi_reset(&mut self) {

@@ -231,7 +231,7 @@ impl Adc {
             self.noise ^= self.noise << 17;
             (self.noise >> 40) as f64 / f64::from(1 << 24)
         };
-        (next() + next()) / 2.0 - 0.5
+        f64::midpoint(next(), next()) - 0.5
     }
 }
 
