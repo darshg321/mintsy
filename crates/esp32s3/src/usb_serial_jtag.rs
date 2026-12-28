@@ -65,7 +65,7 @@ pub(crate) struct UsbSerialJtag {
     /// Frames seen when the firmware last cleared `SOF` and `IN_TOKEN_REC_IN_EP1`.
     seen: [u64; 2],
     /// RTC control gives the transceiver to USB OTG (`RTC_CNTL_SW_USB_PHY_SEL`).
-    otg_has_phy: bool,
+    pub(crate) otg_has_phy: bool,
 
     // the computer
     name: String,
@@ -194,12 +194,20 @@ impl Soc {
     }
 
     /// What the transceiver does to the two pads. Its pull-up tells the computer that there is a device.
-    fn usb_pads(&mut self, mem: &mut Memory) {
+    pub(crate) fn usb_pads(&mut self, mem: &mut Memory) {
         let u = &self.usb;
+        if u.otg_has_phy {
+            let (is_on, pull_up, is_swapped) = self.otg.pads();
+            let plus = pull_up.map_or(Pad::Floats, |ohms| Pad::Drives(3.3, ohms));
+            let pads = if is_swapped { [plus, Pad::Floats] } else { [Pad::Floats, plus] };
+            self.gpio_usb(mem, is_on.then_some(pads));
+            self.usb_wires();
+            return;
+        }
         if u.conf0 & USB_PAD_ENABLE == 0 {
             self.gpio_usb(mem, None);
         } else {
-            let ours = u.conf0 & PHY_SEL == 0 && !u.otg_has_phy;
+            let ours = u.conf0 & PHY_SEL == 0;
             let pull_up = ours && u.conf0 & (PAD_PULL_OVERRIDE | DP_PULLUP) != PAD_PULL_OVERRIDE;
             let ohms = if u.conf0 & PULLUP_VALUE != 0 { 1.1e3 } else { 2.2e3 };
             let plus = if pull_up { Pad::Drives(3.3, ohms) } else { Pad::Floats };
@@ -212,7 +220,8 @@ impl Soc {
     /// Is there a computer? Its 15 k pull-downs (USB 2.0, 7.1.5) tell a plugged cable from an open one.
     pub(crate) fn usb_wires(&mut self) {
         let [minus, plus] = USB_PADS.map(|pad| self.gpio.pin(pad));
-        let ours = self.usb.conf0 & (USB_PAD_ENABLE | PHY_SEL) == USB_PAD_ENABLE && !self.usb.otg_has_phy;
+        let otg = self.usb.otg_has_phy;
+        let ours = if otg { self.otg.pads().0 } else { self.usb.conf0 & (USB_PAD_ENABLE | PHY_SEL) == USB_PAD_ENABLE };
         let mut attached = false;
         if let (true, Some(minus), Some(plus)) = (ours, minus, plus) {
             let board = &self.fabric;
@@ -228,6 +237,9 @@ impl Soc {
                 });
             }
         }
+        self.otg.core.set_cable(attached && otg);
+        self.otg_schedule();
+        let attached = attached && !otg;
         if attached == (self.usb.frames_from != NEVER) {
             return;
         }

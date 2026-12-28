@@ -165,6 +165,7 @@ name = "esp32s3"
 version = "0.1.0"
 dependencies = [
  "board",
+ "otg",
  "parts",
  "serde_json",
  "xtensa",

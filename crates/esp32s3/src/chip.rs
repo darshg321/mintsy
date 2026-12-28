@@ -205,6 +205,7 @@ impl Esp32s3 {
         if self.soc.usb.is_waiting() {
             self.soc.usb_poke();
         }
+        self.soc.otg_schedule();
         while self.now() < end {
             let now = self.now();
             if now >= self.check_at {
@@ -552,7 +553,8 @@ impl Processor for Esp32s3 {
     }
 
     fn usb(&mut self) -> Option<&mut dyn UsbFunction> {
-        Some(&mut self.soc.usb)
+        let now = self.now();
+        Some(if self.soc.usb.otg_has_phy { self.soc.otg.core.at(now) } else { &mut self.soc.usb })
     }
     fn serial(&mut self, index: usize) -> Option<&mut dyn SerialPort> {
         (index == 0).then_some(&mut self.soc.usb)

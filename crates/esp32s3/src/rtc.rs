@@ -152,6 +152,10 @@ pub(crate) struct Rtc {
 }
 
 impl Rtc {
+    /// `SW_HW_USB_PHY_SEL`: the choice is `SW_USB_PHY_SEL`, 1 for USB OTG.
+    pub fn gives_usb_to_otg(&self) -> bool {
+        self.reg(reg::USB_CONF) >> 19 & 3 == 3
+    }
     pub fn new() -> Self {
         let mut rtc = Self {
             regs: [0; 0x80],
@@ -439,8 +443,7 @@ impl Soc {
             }
             reg::USB_CONF => {
                 self.rtc.set_reg(offset, value);
-                // SW_HW_USB_PHY_SEL: the choice is SW_USB_PHY_SEL, 1 for USB OTG
-                self.usb_select_phy(mem, value >> 19 & 3 == 3);
+                self.usb_select_phy(mem, self.rtc.gives_usb_to_otg());
             }
             // read only, or locked
             reg::TIME_LOW0
