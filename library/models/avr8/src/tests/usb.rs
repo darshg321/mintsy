@@ -1,6 +1,6 @@
 //! The USB controller with firmware of Arduino, if it is there (see `crates/e2e/tests/arduino.rs`): the questions of a computer.
 use super::rig::Rig;
-use board::{Control, Processor};
+use board::{Control, PinEvent, Processor, SerialByte};
 use serde_json::json;
 use std::path::PathBuf;
 use testbench::part;
@@ -70,17 +70,17 @@ fn a_computer_gets_to_know_the_chips() {
 /// The serial port of a Leonardo: the sketch waits until somebody opens it, says hello, and answers.
 #[test]
 fn a_sketch_talks_through_its_own_port() {
-    let Some(sketch) = file("leonardo/avr_serial.ino.with_bootloader.hex") else { return };
-    let mut rig = with_cable("ATmega32U4", "FF D8 CB", &sketch);
+    let Some(sketch) = file("leonardo/avr_serial.ino.hex") else { return };
+    let mut rig = with_cable("ATmega32U4", "FF D9 CB", &sketch);
     rig.run(100 * MS);
     ask(&mut rig, [0x80, 6, 0, 1, 0, 0, 18, 0]).unwrap();
     ask(&mut rig, [0x80, 6, 0, 2, 0, 0, 100, 0]).unwrap();
     for text in 1..4 {
-        println!("text {text}: {:?}", ask(&mut rig, [0x80, 6, text, 3, 9, 4, 255, 0]));
+        // there may be none
+        let _ = ask(&mut rig, [0x80, 6, text, 3, 9, 4, 255, 0]);
     }
     ask(&mut rig, [0, 9, 1, 0, 0, 0, 0, 0]).unwrap();
     rig.run(1000 * MS);
-    println!("{}", rig.chip.soc.usb.as_ref().unwrap().describe());
     // 115200 baud, 8N1; then DTR and RTS
     order(&mut rig, [0x21, 0x20, 0, 0, 0, 0, 7, 0], &[0, 0xC2, 1, 0, 0, 0, 8]).unwrap();
     ask(&mut rig, [0x21, 0x22, 3, 0, 0, 0, 0, 0]).unwrap();
@@ -109,4 +109,46 @@ fn a_sketch_talks_through_its_own_port() {
         rig.run(MS / 2);
     }
     hear(&mut rig, &format!("got {}", line.trim()));
+}
+
+/// Arduino's USB to serial firmware for the ATmega16U2: characters go both ways, and DTR is the pin PD7.
+#[test]
+fn a_chip_with_usb_is_a_serial_converter() {
+    let Some(firmware) = file("Arduino-COMBINED-dfu-usbserial-atmega16u2-Uno-Rev3.hex") else { return };
+    let mut rig = with_cable("ATmega16U2", "EF D9 F4", &firmware);
+    rig.run(100 * MS);
+    ask(&mut rig, [0x80, 6, 0, 1, 0, 0, 18, 0]).unwrap();
+    ask(&mut rig, [0, 9, 1, 0, 0, 0, 0, 0]).unwrap();
+    order(&mut rig, [0x21, 0x20, 0, 0, 0, 0, 7, 0], &[0, 0xC2, 1, 0, 0, 0, 8]).unwrap();
+    rig.run(MS);
+    assert!(rig.high("PD7"));
+    ask(&mut rig, [0x21, 0x22, 3, 0, 0, 0, 0, 0]).unwrap();
+    rig.run(MS);
+    assert!(!rig.high("PD7"), "DTR is active low");
+    let wire = rig.pin("PD2");
+    rig.events();
+    for value in *b"to the computer" {
+        let byte =
+            SerialByte { value, baud: 115_200, inverted: false, two_stop_bits: false, even_parity: false, odd_parity: false };
+        rig.board.send_serial(wire, byte);
+        rig.run(MS / 10);
+    }
+    let mut said = Vec::new();
+    for _ in 0..200 {
+        said.extend(rig.chip.usb().unwrap().bulk_in(0x83, 64).unwrap_or_default());
+        rig.run(MS / 2);
+    }
+    let state = format!("{} {}", rig.status(), rig.chip.soc.usb.as_ref().unwrap().describe());
+    assert_eq!(String::from_utf8_lossy(&said), "to the computer", "{state} {:?}", rig.board.findings());
+    assert_eq!(rig.chip.usb().unwrap().bulk_out(4, b"to the board"), 12);
+    rig.run(20 * MS);
+    let transmit = rig.pin("PD3");
+    let heard: Vec<u8> = rig
+        .events()
+        .iter()
+        .filter_map(
+            |event| if let PinEvent::Serial { pin, byte, .. } = event { (*pin == transmit).then_some(byte.value) } else { None },
+        )
+        .collect();
+    assert_eq!(String::from_utf8_lossy(&heard), "to the board");
 }

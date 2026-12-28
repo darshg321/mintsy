@@ -41,7 +41,7 @@ pub const AVR8: Model = Model {
         "VCC", "GND", "AVCC", "AREF", "RESET", "XTAL1", "XTAL2", "ADC6", "ADC7", "UVCC", "UGND", "UCAP", "VBUS", "D+", "D-",
         "PEN",
     ],
-    required: &["VCC", "GND", "PB0"],
+    required: &["VCC", "GND"],
     supplies: &[("VCC", "GND"), ("AVCC", "GND")],
     processor: true,
     needs: &["chip"],

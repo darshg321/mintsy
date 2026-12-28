@@ -256,6 +256,16 @@ fn image(hex: &Path) -> Vec<u8> {
     image
 }
 
+/// A sketch and the boot loader above it in one file. The one of Arduino's tools has another sketch in it, which came with the boot loader.
+fn with_boot_loader(sketch: &Path, boot: &Path, start: usize) -> PathBuf {
+    let (mut whole, boot) = (image(sketch), image(boot));
+    whole.resize(start, 0xFF);
+    whole.extend(&boot[start..]);
+    let file = e2e::scratch().join("sketch-and-boot-loader.bin");
+    std::fs::write(&file, whole).unwrap();
+    file
+}
+
 /// STK500 version 1 as avrdude speaks it with an Uno: opening the port resets the chip, the boot loader answers, takes the sketch and
 /// starts it.
 #[test]
@@ -389,8 +399,8 @@ fn a_mega_runs_its_sketch() {
 /// and writes the flash (AVR109).
 #[test]
 fn a_leonardo_is_a_serial_port_and_goes_into_its_boot_loader() {
-    let Some(sketch) = file("leonardo/avr_serial.ino.with_bootloader.hex") else { return };
-    let mut board = Bench::leonardo(sketch);
+    let (Some(sketch), Some(boot)) = (file("leonardo/avr_serial.ino.hex"), file("Caterina-Leonardo.hex")) else { return };
+    let mut board = Bench::leonardo(with_boot_loader(&sketch, &boot, 0x7000));
     let named =
         |board: &Bench, name: &str| board.computer.devices().any(|(_, _, device)| device.name == name && device.vendor == 0x2341);
     for _ in 0..1500 {
