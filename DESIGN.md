@@ -150,6 +150,8 @@ share a name.
 | `PMosfet` / `NMosfet` | `G` `S` `D` | `vgs_th`, `rds_on`, `vgs_max` |
 | `Switch` | `1` `2` (pads of one pole share a name) | `closed` |
 | `Crystal` | `OSC1` `OSC2` `GND` | `hz` |
+| `Oscillator` (clock module) | `VDD` `GND` `OUT` `OE` `NC` | `hz`, `start_ms`, `vin_min`, `vin_max` |
+| `ResistorPack` | `1.1` `1.2` `2.1` `2.2` ..: the ends of each resistor; `COM` for a common end | `ohms` |
 | `UsbConnector` | `VBUS` `DP` `DM` `CC1` `CC2` `GND` `SBU1` `SBU2` `SHIELD` | |
 | `Connector` / `TestPoint` | pad numbers | |
 | `Logic` | names of its function tables: `1A`, `QH`, `SRCLK`; `VCC` or `VCCA` `VCCB`, `GND` | from entry and family: `cells`, `supply`, `levels`, `ohms` |
@@ -285,7 +287,8 @@ when = [{ id = ["AMS1117-{volts}*"] }]     # value, symbol name or any field; {v
 - **status**: `verified` = tested against its datasheet and with a real driver talking to it (the Mini-Air chips under
   Betaflight), `tested` = against its datasheet only, `assumed` = typical figures. Only entries with a datasheet may claim
   more than `assumed`.
-- **`when`** holds any of `id`, `logic`, `symbol`, `footprint`, `description`, `refs`, `pins`; all that are given must fit,
+- **`when`** holds any of `id`, `logic`, `symbol`, `footprint`, `description`, `refs`, `pins`, `named` (pins the symbol must have, one pattern
+  each), `bridged` (pads that the copper of the footprint joins); all that are given must fit,
   and any one of the list is enough. `*` is any text.
 - **A `[[match]]` may override** every field from `model` down (`model`, `package`, `functions`, `rules`, `params`...), for
   variants with another voltage or pinout.
@@ -371,6 +374,11 @@ ctx.report(Severity::Warning, Kind::Limits, &[&name, &net], || {
 - A supply that leaves parts without power is reported by the board itself (`supplies.rs`), once per net, and every finding about
   parts behind it gets it as its `cause`.
 - Tests ask for the kind at the right part or net: `finding.brief() == "silent U3"`.
+- What an unknown part might do is no mistake of the board. A finding about a supply that such a part may make, or a pin that it may hold,
+  gets the note "not in the library" as its `cause`, and only that note is shown (`board/src/unknown.rs`). It goes by the pin types of the
+  symbol (`PartSpec::gives`), and only if the part has an input that is alive.
+- Copper of a footprint that joins its own pads (closed solder jumpers, net ties, shunts) belongs to the part. It is a short where the part
+  is something else, like a resistor (`kicad/src/bridges.rs`).
 
 ## Processors, programs and computers (second stage)
 
