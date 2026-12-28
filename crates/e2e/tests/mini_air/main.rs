@@ -15,3 +15,4 @@ mod healthy;
 mod known_issues;
 mod power;
 mod repeatable;
+mod storage;
