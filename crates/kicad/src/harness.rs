@@ -179,6 +179,7 @@ impl Harness {
                 merge_override(harness.overrides.entry(reference.to_owned()).or_default(), change.clone());
             }
         }
+        loader::prepare(file.plugs.values().filter_map(|table| table.model.as_deref()));
         for (reference, table) in file.plugs {
             let plug = harness.plugs.entry(reference.clone()).or_default();
             merge_plug(plug, table).with_context(|| format!("plug {reference}"))?;

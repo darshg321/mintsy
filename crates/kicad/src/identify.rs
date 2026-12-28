@@ -48,6 +48,14 @@ pub struct Identified {
     pub findings: Vec<Finding>,
 }
 
+/// Models that may be needed for these parts, to have them ready before the parts are looked at one by one.
+pub fn wanted<'a>(library: &'a Library, components: &[Component]) -> Vec<&'a str> {
+    let is_there = |component: &&Component| component.fitted && !is_dnp(&component.value) && !component.pins.is_empty();
+    let first =
+        |component: &Component| library.rules().iter().find(|rule| rule.when.iter().any(|when| fits(when, component).is_some()));
+    components.iter().filter(is_there).filter_map(first).map(|rule| rule.model.as_str()).collect()
+}
+
 pub fn identify(library: &Library, component: &Component) -> Identified {
     let not_fitted = !component.fitted || is_dnp(&component.value);
     if not_fitted {

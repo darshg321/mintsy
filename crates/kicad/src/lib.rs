@@ -261,6 +261,7 @@ fn build(
 
     let mut built = Built { merged_nets: wiring.merged_nets(), sits_at, ..Built::default() };
     let mut kinds = BTreeMap::new();
+    loader::prepare(identify::wanted(library, &wiring.components));
     for component in &wiring.components {
         let mut identified = identify::identify(library, component);
         let revalued = wiring.revalued.contains(&component.reference);
