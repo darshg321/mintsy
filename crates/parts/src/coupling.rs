@@ -3,7 +3,8 @@
 //!
 //! At rest it carries no current and is an open connection. After a jump it is a source of the voltage that it is charged to, which is moved
 //! on in steps of a tenth of the time constant. Nobody has to say what that is: two steps tell how the current changes with
-//! the voltage. Slow changes and ripple below `JUMP` go unnoticed.
+//! the voltage. Slow changes and ripple below `JUMP` go unnoticed, and so does all that does not come from an output on one side while the
+//! other side is held weakly: when a pull-up or the bias of an amplifier comes on, it counts as charged at once.
 use board::{Branch, Ctx, Ns, PartSpec, PinId};
 
 /// Volts within one change of the board that make it work.
@@ -56,7 +57,8 @@ impl Coupling {
         Some(Self { farads, pins, branch, volts: 0.0, since: None, before: None, jumps: (0, 0) })
     }
 
-    pub fn on_volts(&mut self, ctx: &mut Ctx) {
+    /// The voltage at one of the pins has changed.
+    pub fn on_volts(&mut self, ctx: &mut Ctx, moved: PinId) {
         // the names of nets do not always tell that one of them is ground
         if self.pins.iter().any(|pin| ctx.is_ground(*pin)) {
             return;
@@ -72,7 +74,9 @@ impl Coupling {
             }
             None => {
                 let [Some(a), Some(b)] = self.pins.map(|pin| ctx.volts(pin)) else { return };
-                if (a - b - self.volts).abs() < JUMP || self.is_restless(now) {
+                let other = self.pins[usize::from(self.pins[0] == moved)];
+                let is_edge = ctx.is_driven(moved) && !ctx.is_driven(other);
+                if !is_edge || (a - b - self.volts).abs() < JUMP || self.is_restless(now) {
                     self.volts = a - b;
                     return;
                 }

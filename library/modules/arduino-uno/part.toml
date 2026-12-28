@@ -55,5 +55,5 @@ footprint = ["*Arduino_UNO_R*"]
 32 = "PC5"
 
 [[match]]
-when = [{ symbol = ["*:Arduino_UNO_R3", "*:Arduino_UNO_R2"] }, { id = ["Arduino Uno", "Arduino_UNO", "Arduino_UNO_R3", "Arduino_UNO_R2", "A000066"] }]
+when = [{ symbol = ["*:Arduino_UNO_R3", "*:Arduino_UNO_R2"] }, { id = ["Arduino Uno", "Arduino Uno R3", "Arduino_UNO", "Arduino_UNO_R3", "Arduino_UNO_R2", "A000066"] }]
 params = { chip = "ATmega328P" }

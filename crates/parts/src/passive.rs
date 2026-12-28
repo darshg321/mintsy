@@ -232,9 +232,9 @@ impl Part for Capacitor {
             self.coupling = Coupling::new(ctx, self.farads, [a, b]);
         }
     }
-    fn on_volts(&mut self, ctx: &mut Ctx, _pin: PinId, _volts: Option<f64>) {
+    fn on_volts(&mut self, ctx: &mut Ctx, pin: PinId, _volts: Option<f64>) {
         if let Some(coupling) = &mut self.coupling {
-            coupling.on_volts(ctx);
+            coupling.on_volts(ctx, pin);
         }
     }
     fn on_timer(&mut self, ctx: &mut Ctx, _token: u32) {

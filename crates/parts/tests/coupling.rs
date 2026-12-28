@@ -83,10 +83,15 @@ fn a_button_can_be_pressed_in_the_middle_of_a_pulse() {
     assert!(rig.volts("RESET").abs() < 0.1, "{}", rig.volts("RESET"));
     let pin = rig.fabric.pin_of(rig.fabric.part("U1").unwrap(), "RESET").unwrap();
     rig.fabric.release(pin);
+    // the pull-up alone moves the wire: that is no edge, and it is back at once
     rig.wait(1000);
-    assert!(rig.volts("RESET") < 0.3, "it is charged to 0 V and has to charge again: {}", rig.volts("RESET"));
-    rig.wait(10 * MS);
     assert!((rig.volts("RESET") - 5.0).abs() < 0.06, "{}", rig.volts("RESET"));
+    // and the next edge passes as before
+    rig.drive("DTR", 5.0);
+    rig.wait(20 * MS);
+    rig.drive("DTR", 0.0);
+    rig.wait(1000);
+    assert!(rig.volts("RESET") < 0.1, "{}", rig.volts("RESET"));
 }
 
 #[test]

@@ -20,7 +20,7 @@ pub struct Firmware {
 impl Firmware {
     pub fn load(path: &Path) -> Result<Self, String> {
         let name = path.file_name().map_or_default(|name| name.to_string_lossy().into_owned());
-        let bytes = std::fs::read(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+        let bytes = board::host::fs::read(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
         let segments = if bytes.starts_with(b"\x7FELF") {
             elf(&bytes)
         } else if bytes.first() == Some(&b':') {
