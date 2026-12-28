@@ -5,6 +5,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 mod advice;
 mod board;
+mod buses;
 mod circuit;
 mod coils;
 mod converters;
@@ -32,6 +33,7 @@ mod tests;
 mod ties;
 
 pub use board::Board;
+pub use buses::PULL_UPS;
 pub use currents::Open;
 pub use maker::Maker;
 pub use report::{html, markdown, text};
@@ -438,12 +440,13 @@ pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
     let lines = physics::line::Lines::new(&copper);
     let numbers = numbers::Numbers::new(board, &lines, &copper);
     // each of these solves the copper for its question, which takes a while on large boards
-    let rules: [(&[Area], Look); 11] = [
+    let rules: [(&[Area], Look); 12] = [
         (&[Area::Heat], heat::look),
         (&[Area::Supplies], decoupling::look),
         (&[Area::Supplies], advice::supplies),
         (&[Area::Supplies], converters::look),
         (&[Area::Signals], signals::look),
+        (&[Area::Signals], buses::look),
         (&[Area::Signals], advice::signals),
         (&[Area::Signals, Area::Analog], coupling::look),
         (&[Area::Radiation], returns::look),

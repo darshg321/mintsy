@@ -119,7 +119,12 @@ pub fn on_board(world: &mut World, args: &Args) -> Result<Answer> {
     let run = readings(world);
     let project = world.keeper.as_ref().map(|keeper| &keeper.project);
     let kept = project.map_or_else(BTreeMap::new, project::Project::currents);
-    let task = Task::new(&world.loaded, Some(run), chosen(world).as_deref(), &kept, args)?;
+    let mut task = Task::new(&world.loaded, Some(run), chosen(world).as_deref(), &kept, args)?;
+    // what the running board has found itself stands among its findings
+    let is_found = world.board().findings().iter().any(|own| {
+        own.message.contains("pull-up") && own.nets.iter().any(|net| net.to_uppercase().contains("SDA") || net.to_uppercase().contains("SCL"))
+    });
+    task.is_told = is_found && task.report.is_none();
     if let Some(project) = project.filter(|_| task.amps != kept) {
         project.write_currents(&task.amps)?;
     }
@@ -136,6 +141,8 @@ struct Task {
     wish: Wish,
     full: bool,
     report: Option<PathBuf>,
+    /// The running board has said that a bus has no pull-up resistors.
+    is_told: bool,
 }
 
 impl Task {
@@ -181,14 +188,17 @@ impl Task {
             }
         }
         let board = board.stating(amps.clone())?;
-        Ok(Self { board, amps, makers, wish, full: args.flag("full"), report })
+        Ok(Self { board, amps, makers, wish, full: args.flag("full"), report, is_told: false })
     }
 
     fn done(self) -> Result {
         let [maker] = &self.makers[..] else {
             return Ok(json!({ "board": self.board.name, "makers": review::offers(&self.board, &self.makers) }));
         };
-        let review = review::review(&self.board, maker, &self.wish);
+        let mut review = review::review(&self.board, maker, &self.wish);
+        if self.is_told {
+            review.remarks.retain(|remark| remark.rule != review::PULL_UPS);
+        }
         let mut result = if self.full { json!(review) } else { short(&review) };
         if let Some(file) = self.report {
             let page =

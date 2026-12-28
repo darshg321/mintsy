@@ -308,6 +308,38 @@ fn a_supply_dips_without_a_capacitor_near() {
 }
 
 #[test]
+fn a_bus_without_pull_ups() {
+    let bus = |rest: &str| {
+        let on = |text: String| text.replace("\"A\"", "\"/I2C_SDA\"").replace("\"SCK\"", "\"SCL\"");
+        let items = ground()
+            + &part("U1", "Package:Q", (10.0, 10.0), &["A", "SCK", "GND", "+5V"])
+            + &part("U2", "Package:Q", (60.0, 10.0), &["A", "SCK", "GND", "+5V"])
+            + &line("A", (10.0, 10.0), (60.0, 10.0), 0.2)
+            + &line("SCK", (10.0, 11.0), (60.0, 11.0), 0.2)
+            + rest;
+        let nets = NETS.iter().enumerate().map(|(id, name)| format!("(net {id} \"{name}\")")).collect::<Vec<_>>().join(" ");
+        let text = format!(
+            r#"(kicad_pcb (version 20241229) (general (thickness 1.6)) (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+            {nets} (gr_rect (start 0 0) (end 80 40) (stroke (width 0.1) (type solid)) (layer "Edge.Cuts")) {items})"#
+        );
+        judge(&Board::new("test", Layout::parse(&on(text)).unwrap()))
+    };
+    let review = bus("");
+    let own = review.remarks.iter().find(|remark| remark.rule == crate::PULL_UPS).unwrap();
+    assert_eq!((own.verdict, own.count), (Verdict::Worth, 2));
+    assert_eq!(own.title, "The I2C bus I2C_SDA, SCL has no pull-up resistors on the board");
+    // 50 mm have about 3 pF and two pins 20 pF: 0.85 times 45 kiloohms times that
+    assert!((700.0..1300.0).contains(&own.found.as_ref().unwrap().value), "{:?}", own.found);
+    let resistor = |name: &str, net: &str, y: f64| part(name, "R:R_0402", (30.0, y), &[net, "+5V"]);
+    let one = bus(&resistor("R1", "A", 10.0));
+    assert_eq!(one.remarks.iter().find(|remark| remark.rule == crate::PULL_UPS).unwrap().count, 1, "SCL has none");
+    let both = bus(&(resistor("R1", "A", 10.0) + &resistor("R2", "SCK", 20.0)));
+    assert_eq!(verdict(&both, crate::PULL_UPS), None);
+    let plug = bus(&part("J1", "Connector:X", (70.0, 10.0), &["A", "SCK", "GND", "+5V"]));
+    assert_eq!(verdict(&plug, crate::PULL_UPS), Some(Verdict::Minor), "a module may bring its own");
+}
+
+#[test]
 fn grounds_that_are_apart() {
     let halves = area("GND", &[(0.5, 0.5), (39.8, 0.5), (39.8, 39.5), (0.5, 39.5)])
         + &area("GND", &[(40.2, 0.5), (79.5, 0.5), (79.5, 39.5), (40.2, 39.5)])
