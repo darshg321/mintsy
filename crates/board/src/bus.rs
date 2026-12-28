@@ -152,6 +152,7 @@ impl Fabric {
         }
         self.settle();
         let wanted = self.core.edge_pins > 0 && (by_bits || self.core.bits_wanted([sck, mosi]));
+        let wanted = wanted && (by_bits || !self.pass_bits([sck, mosi], value, mode));
         let played = if wanted { self.play_spi([sck, mosi, miso], value, hz, mode) } else { None };
         match answer {
             Some((_, byte)) => byte,
@@ -159,6 +160,70 @@ impl Fabric {
             None if joined(output, input) => value,
             None => played.unwrap_or_else(|| self.core.idle_byte(miso)),
         }
+    }
+
+    /// Gives a byte in one piece to the shift registers that hang on these wires, also to those behind each other. `false` when somebody
+    /// has to hear the edges. Nothing has been given to anybody then.
+    fn pass_bits(&mut self, [sck, mosi]: [Option<PinId>; 2], value: u8, mode: u8) -> bool {
+        let Some(sck) = sck else { return false };
+        let core = &self.core;
+        let (clock, data) = (core.signal(sck), mosi.map_or(NONE, |pin| core.signal(pin)));
+        let on = |signal: u32, sender: Option<PinId>| {
+            let pins = core.paths.signal_pins.of(signal).iter().map(|pin| PinId(*pin));
+            pins.filter(move |pin| Some(*pin) != sender && core.pin_info[pin.0 as usize].hears_bits())
+        };
+        let mut waiting = std::mem::take(&mut self.shifting);
+        waiting.clear();
+        waiting.extend(on(clock, Some(sck)));
+        let part_of = |pin: PinId| core.pins[pin.0 as usize].part;
+        let mut listeners = waiting.iter().copied().chain(on(data, mosi));
+        let all_shift = listeners.all(|pin| {
+            let part = part_of(pin);
+            core.pins[pin.0 as usize].processor == NONE
+                && core.part_info[part.0 as usize].powered
+                && waiting.iter().any(|clocked| part_of(*clocked) == part)
+        });
+        if !all_shift {
+            self.shifting = waiting;
+            return false;
+        }
+        let (mut known, mut given) = (std::mem::take(&mut self.bits_known), std::mem::take(&mut self.bits_given));
+        known.clear();
+        known.extend(mosi.map(|pin| (pin, value)));
+        let mut shifted = true;
+        while !waiting.is_empty() && shifted {
+            // one whose data come from another one has to wait for that one
+            let core = &self.core;
+            let part_of = |pin: PinId| core.pins[pin.0 as usize].part;
+            let feeds = |giver: PinId, taker: PinId| {
+                let pins = &core.part_info[part_of(taker).0 as usize].pins;
+                let hears = |signal: u32| {
+                    pins.iter().any(|pin| core.signal(*pin) == signal && core.pin_info[pin.0 as usize].hears_bits())
+                };
+                let gives = core.part_info[part_of(giver).0 as usize].pins.iter();
+                gives.filter(|pin| core.solver.drives[pin.0 as usize].siemens > 0.0).any(|pin| hears(core.signal(*pin)))
+            };
+            let first = |taker: &PinId| !waiting.iter().any(|giver| giver != taker && feeds(*giver, *taker));
+            let next = waiting.iter().position(first).unwrap_or(0); // a ring: anywhere
+            let taker = waiting.swap_remove(next);
+            let part = part_of(taker);
+            given.clear();
+            for pin in &core.part_info[part.0 as usize].pins {
+                if *pin != taker && core.pin_info[pin.0 as usize].hears_bits() {
+                    let from = known.iter().find(|(source, _)| core.signal(*source) == core.signal(*pin));
+                    given.extend(from.map(|(_, bits)| (*pin, *bits)));
+                }
+            }
+            let mut ctx = Ctx { core: &mut self.core, part };
+            // the first one may refuse; what others have shifted already cannot be taken back
+            let is_first = known.len() <= 1;
+            let model = self.parts[part.0 as usize].as_mut();
+            let took = model.is_some_and(|part| part.on_bits(&mut ctx, taker, &given, mode, &mut known));
+            shifted = took || !is_first;
+        }
+        (self.shifting, self.bits_known, self.bits_given) = (waiting, known, given);
+        self.settle();
+        shifted
     }
 
     /// One SPI byte on `lanes` data lines (1, 2 or 4) in one direction: `reads` when the master listens. `data` holds IO0

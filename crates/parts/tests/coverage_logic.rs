@@ -174,6 +174,53 @@ fn chained_595s_and_a_swapped_clock() {
     assert_ne!(run(true), (0x34, 0x12), "SRCLK and RCLK swapped at the MCU");
 }
 
+/// Bytes from an SPI port reach a chain of shift registers in one piece. That has to be the same as sixteen edges, which are played as
+/// soon as a processor listens to the clock as well.
+#[test]
+fn a_byte_is_as_good_as_its_edges() {
+    let nets = SHIFTER.replace("SER=SER", "SER=QHS").replace("QHS=QHS", "QHS=END");
+    let second = "ABCDEFGH".chars().fold(nets, |line, bit| line.replace(&format!("Q{bit}=Q{bit}"), &format!("Q{bit}=/N{bit}")));
+    let far: Vec<String> = "ABCDEFGH".chars().map(|bit| format!("/N{bit}")).collect();
+    let mut words: Vec<String> =
+        ["SRCLK", "RCLK", "SER", "OE", "SRCLR", "END"].iter().chain(&OUTPUTS).map(|n| format!("{n}={n}")).collect();
+    words.extend(far.iter().map(|net| format!("{net}={net}")));
+    words.push("EAR=SRCLK".into());
+    let far: Vec<&str> = far.iter().map(String::as_str).collect();
+    let mcu = format!("U4 MCU VSS=GND {}", words.join(" "));
+    // the second chip comes first in the list, but its data come from the other one
+    let (first, second) = (format!("U1 Logic {second}"), format!("U2 Logic {SHIFTER}"));
+    for mode in 0..4 {
+        let run = |by_edges: bool| {
+            let mut fabric = board(&[RAILS[0], RAILS[1], &mcu, &first, &second]);
+            set_all(&mut fabric, &["SRCLR", "OE", "SRCLK", "RCLK", "SER"], if mode < 2 { 0b00001 } else { 0b00101 });
+            if by_edges {
+                let ear = pin(&fabric, "EAR");
+                fabric.want_edges(ear, true);
+            }
+            let (clock, data) = (pin(&fabric, "SRCLK"), pin(&fabric, "SER"));
+            let mut seen = Vec::new();
+            let mut byte = 0x5A_u32;
+            for number in 0..200 {
+                byte = byte.wrapping_mul(0x41C6_4E6D).wrapping_add(0x3039);
+                fabric.advance_to(fabric.now() + 1_000);
+                fabric.spi_transfer(Some(clock), Some(data), None, (byte >> 16) as u8, 10_000_000, mode);
+                if byte >> 24 & 3 == 0 {
+                    pulse(&mut fabric, "RCLK");
+                }
+                if number == 150 {
+                    set(&mut fabric, "SRCLR", false);
+                    set(&mut fabric, "SRCLR", true);
+                }
+                seen.push((read(&fabric, &OUTPUTS), read(&fabric, &far), level(&fabric, "QHS"), level(&fabric, "END")));
+            }
+            seen
+        };
+        let whole = run(false);
+        assert!(whole.iter().any(|(near, far, ..)| *near != 0 && *far != 0), "mode {mode}: nothing came out");
+        assert_eq!(whole, run(true), "mode {mode}");
+    }
+}
+
 #[test]
 fn a_165_loads_and_shifts_in() {
     let inputs = ["A", "B", "C", "D", "E", "F", "G", "H"];

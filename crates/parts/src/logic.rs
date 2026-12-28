@@ -154,6 +154,11 @@ pub(crate) struct Logic {
     /// Clocks that run by themselves at inputs, and what is passed on of them at outputs.
     clocks_in: Vec<(usize, Clock)>,
     clocks_out: Vec<(usize, Clock)>,
+    /// Which cells look at a node, one bit for each. Only as long as there are no more than 64.
+    users: Vec<u64>,
+    /// Nodes that have moved within a step, and what the outputs drove before a byte.
+    moved: Vec<usize>,
+    was_driven: Vec<Option<bool>>,
     fresh: bool,
     on: bool,
     waiting: bool,
@@ -192,6 +197,9 @@ pub(crate) fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
         next: Vec::new(),
         clocks_in: Vec::new(),
         clocks_out: Vec::new(),
+        users: Vec::new(),
+        moved: Vec::new(),
+        was_driven: Vec::new(),
         fresh: true,
         on: false,
         waiting: false,
@@ -264,6 +272,12 @@ impl Logic {
         }
         let count = self.nodes.len();
         (self.now, self.before, self.driven) = (vec![false; count], vec![false; count], vec![None; count]);
+        if self.cells.len() <= 64 {
+            self.users = vec![0; count];
+            for (at, cell) in self.cells.iter().enumerate() {
+                cell.inputs.iter().for_each(|node| self.users[*node] |= 1 << at);
+            }
+        }
         Ok(())
     }
 
@@ -315,16 +329,7 @@ impl Logic {
                 }
                 let Some(row) = cell.row(now, before) else { continue };
                 for (out, node) in row.outputs.iter().zip(&cell.outputs) {
-                    let is = self.driven[*node].unwrap_or(false); // flip-flops start low
-                    let level = match out {
-                        Out::Low => Some(false),
-                        Out::High => Some(true),
-                        Out::Open => None,
-                        Out::Keep => Some(is),
-                        Out::Toggle => Some(!is),
-                        Out::Copy => Some(now & row.data != 0),
-                        Out::Inverse => Some(now & row.data == 0),
-                    };
+                    let level = Self::level(*out, self.driven[*node], now & row.data != 0);
                     self.next.push((*node, level));
                 }
             }
@@ -348,6 +353,60 @@ impl Logic {
             if !changed {
                 return;
             }
+        }
+    }
+
+    /// The same for a change of one input within a byte: only the cells that it reaches, and the pins stay as they are until the end.
+    /// `false` when it does not come to rest.
+    fn step(&mut self, input: usize, level: bool) -> bool {
+        if self.now[input] == level {
+            return true;
+        }
+        self.now[input] = level;
+        self.moved.clear();
+        self.moved.push(input);
+        for _ in 0..STEPS_MAX {
+            let mut look = self.moved.iter().fold(0, |all, node| all | self.users[*node]);
+            while look != 0 {
+                let cell = &self.cells[look.trailing_zeros() as usize];
+                look &= look - 1;
+                let (now, before) = (Self::bits(&self.now, &cell.inputs), Self::bits(&self.before, &cell.inputs));
+                let Some(row) = cell.row(now, before) else { continue };
+                for (out, node) in row.outputs.iter().zip(&cell.outputs) {
+                    let level = Self::level(*out, self.driven[*node], now & row.data != 0);
+                    if level != self.driven[*node] {
+                        self.next.push((*node, level));
+                    }
+                }
+            }
+            for node in self.moved.drain(..) {
+                self.before[node] = self.now[node];
+            }
+            for (node, level) in self.next.drain(..) {
+                self.driven[node] = level;
+                if self.nodes[node].pin.is_none() && self.now[node] != (level == Some(true)) {
+                    self.now[node] = level == Some(true);
+                    self.moved.push(node);
+                }
+            }
+            if self.moved.is_empty() {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// What a row makes of an output that drives this now.
+    fn level(out: Out, is: Option<bool>, data: bool) -> Option<bool> {
+        let is = is.unwrap_or(false); // flip-flops start low
+        match out {
+            Out::Low => Some(false),
+            Out::High => Some(true),
+            Out::Open => None,
+            Out::Keep => Some(is),
+            Out::Toggle => Some(!is),
+            Out::Copy => Some(data),
+            Out::Inverse => Some(!data),
         }
     }
 
@@ -580,6 +639,57 @@ impl Part for Logic {
         if !self.clocks_in.is_empty() {
             self.pass_clocks(ctx);
         }
+    }
+
+    fn on_bits(&mut self, ctx: &mut Ctx, clock: PinId, data: &[(PinId, u8)], mode: u8, out: &mut Vec<(PinId, u8)>) -> bool {
+        let Some(clock) = self.node_at(clock) else { return false };
+        if self.users.is_empty() || self.now != self.before || !self.clocks_in.is_empty() {
+            return false;
+        }
+        let (idle, late) = (mode & 2 != 0, mode & 1 != 0);
+        if self.now[clock] != idle {
+            return false; // the first byte after a change of the mode goes edge by edge
+        }
+        self.was_driven.clone_from(&self.driven);
+        let outputs = self.nodes.iter().enumerate().filter(|(_, node)| node.is_output);
+        let first = out.len();
+        out.extend(outputs.filter_map(|(_, node)| Some((node.pin?, 0))));
+        let mut is_quiet = true;
+        for bit in 0..8 {
+            if late {
+                is_quiet &= self.step(clock, !idle);
+            }
+            for (pin, bits) in data {
+                if let Some(node) = self.node_at(*pin) {
+                    is_quiet &= self.step(node, bits << bit & 0x80 != 0);
+                }
+            }
+            for (pin, bits) in &mut out[first..] {
+                let level = self.node_at(*pin).and_then(|node| self.driven[node]);
+                *bits = *bits << 1 | u8::from(level != Some(false));
+            }
+            is_quiet &= self.step(clock, late == idle);
+            if !late {
+                is_quiet &= self.step(clock, idle);
+            }
+        }
+        // the wires are at rest between the bytes
+        for (pin, _) in data {
+            if let Some(node) = self.node_at(*pin) {
+                is_quiet &= self.step(node, ctx.level(*pin) == Level::High);
+            }
+        }
+        if !is_quiet {
+            self.fresh = true;
+            self.run(ctx);
+        }
+        for index in 0..self.nodes.len() {
+            let (node, level) = (&self.nodes[index], self.driven[index]);
+            if let (Some(pin), true) = (node.pin, level != self.was_driven[index]) {
+                self.drive(ctx, pin, node.side, level);
+            }
+        }
+        true
     }
 
     fn on_timer(&mut self, ctx: &mut Ctx, token: u32) {

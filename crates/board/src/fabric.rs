@@ -78,6 +78,10 @@ pub struct Fabric {
     pub(crate) i2c_rates: Vec<(PinId, u32)>,
     /// Clock signal of the SPI byte that is being played as edges, `NONE` otherwise. The chips on it have heard the byte.
     pub(crate) expanding: u32,
+    /// Storage of `pass_bits`: clock pins, and pins with the bits at them.
+    pub(crate) shifting: Vec<PinId>,
+    pub(crate) bits_known: Vec<(PinId, u8)>,
+    pub(crate) bits_given: Vec<(PinId, u8)>,
     /// Chips that sent SPI bytes which were played as edges, and when the last edge is due. See `after_spi`.
     pub(crate) spi_free: Vec<(PartId, Ns)>,
     /// Bursts on the wires, per signal, one per sending pin.
@@ -128,6 +132,9 @@ impl Fabric {
             i2c_data: Vec::new(),
             i2c_rates: Vec::new(),
             expanding: NONE,
+            shifting: Vec::new(),
+            bits_known: Vec::new(),
+            bits_given: Vec::new(),
             spi_free: Vec::new(),
             waves: vec![Vec::new(); nets],
             talking: vec![(PinId(NONE), 0); nets],
