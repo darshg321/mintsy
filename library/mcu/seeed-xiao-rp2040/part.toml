@@ -1,0 +1,224 @@
+# From the KiCad project of version 1.3 that Seeed gives away; the pads as they are counted in its footprint.
+name = "Seeed XIAO RP2040"
+description = "Small RP2040 board with 2 MB of flash, USB-C, an RGB LED and a colour LED with a controller"
+manufacturer = "Seeed Studio"
+parts = ["102010428"]
+status = "tested"
+leaves_out = "the identity of the flash chip (a P25Q16SH stands there, a W25Q16JV with the same commands is simulated), surge protection, most decoupling capacitors"
+model = "Module"
+
+[[datasheet]]
+title = "Seeed-Studio-XIAO-RP2040"
+revision = "v1.3"
+url = "https://files.seeedstudio.com/wiki/XIAO-RP2040/res/Seeed-Studio-XIAO-RP2040-v1.3.pdf"
+sha256 = "0da8a6c0cf1464c82ac3964b6a933b634761621a884ab1f498f61f777b42aeef"
+
+[functions]
+GP26 = ["D0*", "A0*", "PA02*", "GPIO26*", "P26*"]
+GP27 = ["D1*", "A1*", "GPIO27*", "P27*"]
+GP28 = ["D2*", "A2*", "GPIO28*", "P28*"]
+GP29 = ["D3*", "A3*", "GPIO29*", "P29*"]
+GP6 = ["D4*", "SDA*", "GPIO6*", "P6*"]
+GP7 = ["D5*", "SCL*", "GPIO7*", "P7*"]
+GP0 = ["D6*", "TX*", "GPIO0*", "P0*"]
+GP1 = ["D7*", "RX*", "GPIO1*", "P1*"]
+GP2 = ["D8*", "SCK*", "GPIO2*", "P2*"]
+GP4 = ["D9*", "MISO*", "GPIO4*", "P4*"]
+GP3 = ["D10*", "MOSI*", "GPIO3*", "P3*"]
+3V3 = ["3V3*"]
+VBUS = ["5V*", "VCC*", "VUSB*"]
+
+[[package]]
+footprint = ["*"]
+page = 1
+source = "the schematic is drawn, with little text"
+quote = "RS3236-3.3YUTDN4"
+[package.pads]
+1 = "GP26"
+2 = "GP27"
+3 = "GP28"
+4 = "GP29"
+5 = "GP6"
+6 = "GP7"
+7 = "GP0"
+8 = "GP1"
+9 = "GP2"
+10 = "GP4"
+11 = "GP3"
+12 = "3V3"
+13 = "GND"
+14 = "VBUS"
+
+[[inside]]
+ref = "USB1"
+value = "USB-C"
+symbol = "Connector:USB_C_Receptacle_USB2.0"
+wires = { VBUS = "VBUS", DM = "USB_DM", DP = "USB_DP", CC1 = "CC1", CC2 = "CC2", GND = "GND" }
+
+[[inside]]
+ref = "R1"
+value = "5.1k"
+wires = { 1 = "CC1", 2 = "GND" }
+
+[[inside]]
+ref = "R2"
+value = "5.1k"
+wires = { 1 = "CC2", 2 = "GND" }
+
+[[inside]]
+ref = "D2"
+value = "NRS0320MW2T1G"
+symbol = "Device:D_Schottky"
+wires = { A = "VBUS", K = "VIN" }
+
+[[inside]]
+ref = "U4"
+value = "RS3236-3.3YUTDN4"
+wires = { VIN = "VIN", EN = "VIN", GND = "GND", VOUT = "3V3" }
+
+[[inside]]
+ref = "U6"
+value = "RP2040"
+[inside.wires]
+IOVDD = "3V3"
+USB_VDD = "3V3"
+VREG_VIN = "3V3"
+ADC_AVDD = "3V3"
+VREG_VOUT = "1V1"
+DVDD = "1V1"
+GND = "GND"
+TESTEN = "GND"
+RUN = "RUN"
+XIN = "XIN"
+XOUT = "XOUT"
+SWCLK = ""
+SWDIO = ""
+USB_DP = "USB_DPX"
+USB_DM = "USB_DMX"
+QSPI_SS = "QSPI_SS"
+QSPI_SCLK = "QSPI_SCLK"
+QSPI_SD0 = "QSPI_SD0"
+QSPI_SD1 = "QSPI_SD1"
+QSPI_SD2 = "QSPI_SD2"
+QSPI_SD3 = "QSPI_SD3"
+GPIO0 = "GP0"
+GPIO1 = "GP1"
+GPIO2 = "GP2"
+GPIO3 = "GP3"
+GPIO4 = "GP4"
+GPIO6 = "GP6"
+GPIO7 = "GP7"
+GPIO26 = "GP26"
+GPIO27 = "GP27"
+GPIO28 = "GP28"
+GPIO29 = "GP29"
+GPIO11 = "NEO_PWR"
+GPIO12 = "NEOPIX"
+GPIO16 = "LED_G"
+GPIO17 = "LED_R"
+GPIO25 = "LED_B"
+
+[[inside]]
+ref = "U3"
+value = "W25Q16JV"
+wires = { VCC = "3V3", GND = "GND", CS = "QSPI_SS", CLK = "QSPI_SCLK", DI = "QSPI_SD0", DO = "QSPI_SD1", WP = "QSPI_SD2", HOLD = "QSPI_SD3" }
+
+[[inside]]
+ref = "X3"
+value = "12MHz"
+symbol = "Device:Crystal"
+wires = { 1 = "XIN", 2 = "XR" }
+
+[[inside]]
+ref = "R24"
+value = "1k"
+wires = { 1 = "XR", 2 = "XOUT" }
+
+[[inside]]
+ref = "R23"
+value = "27"
+wires = { 1 = "USB_DP", 2 = "USB_DPX" }
+
+[[inside]]
+ref = "R22"
+value = "27"
+wires = { 1 = "USB_DM", 2 = "USB_DMX" }
+
+[[inside]]
+ref = "BOOT0"
+value = "Boot"
+symbol = "Switch:SW_Push"
+wires = { 1 = "BOOT", 2 = "GND" }
+
+[[inside]]
+ref = "R14"
+value = "1k"
+wires = { 1 = "BOOT", 2 = "QSPI_SS" }
+
+[[inside]]
+ref = "RESET0"
+value = "Reset"
+symbol = "Switch:SW_Push"
+wires = { 1 = "RUN", 2 = "GND" }
+
+[[inside]]
+ref = "R5"
+value = "10k"
+wires = { 1 = "3V3", 2 = "RUN" }
+
+# its supply is GPIO11
+[[inside]]
+ref = "RGB1"
+value = "WS2812B"
+symbol = "LED:WS2812B"
+wires = { VDD = "NEO_PWR", GND = "GND", DIN = "NEOPIX" }
+
+[[inside]]
+ref = "RGB2"
+value = "RGB"
+symbol = "Device:LED_ARGB"
+wires = { A = "3V3", RK = "RGB_R", GK = "RGB_G", BK = "RGB_B" }
+
+[[inside]]
+ref = "R4"
+value = "4.7k"
+wires = { 1 = "RGB_R", 2 = "LED_R" }
+
+[[inside]]
+ref = "R7"
+value = "11k"
+wires = { 1 = "RGB_G", 2 = "LED_G" }
+
+[[inside]]
+ref = "R3"
+value = "2.2k"
+wires = { 1 = "RGB_B", 2 = "LED_B" }
+
+[[inside]]
+ref = "PWR0"
+value = "Red"
+symbol = "Device:LED"
+wires = { A = "PWR_A", K = "GND" }
+
+[[inside]]
+ref = "R6"
+value = "1k"
+wires = { 1 = "3V3", 2 = "PWR_A" }
+
+[[inside]]
+ref = "C5"
+value = "10uF"
+wires = { 1 = "VIN", 2 = "GND" }
+
+[[inside]]
+ref = "C6"
+value = "10uF"
+wires = { 1 = "3V3", 2 = "GND" }
+
+[[inside]]
+ref = "C16"
+value = "1uF"
+wires = { 1 = "1V1", 2 = "GND" }
+
+[[match]]
+when = [{ id = ["XIAO*RP2040*", "Seeed*XIAO*RP2040*", "Seeeduino*XIAO*RP2040*", "102010428"] }]

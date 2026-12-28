@@ -3,6 +3,7 @@
 //! At high frequency the current of a supply spreads in its copper so that its loop with the ground is smallest. Over a plane that is the
 //! same problem as direct current in a sheet, with the inductance of a square, µ₀ times the distance of the planes, in the place of the
 //! resistance of a square. So the network of the net is solved twice, with resistances and with inductances.
+use crate::complex::Complex;
 use crate::copper::{Copper, Stretch};
 use crate::direct::{Edge, Made, Network};
 use crate::line::Lines;
@@ -32,6 +33,9 @@ struct Both<'a> {
     /// With one node at zero; any two others are found from that.
     slow: Factor,
     fast: Factor,
+    /// Of each edge: its inductance, and the distance of the current that returns, in millimetres.
+    henry: Vec<f64>,
+    height: Vec<f64>,
 }
 
 /// The supplies of a board that share a ground. Nets that were solved once are kept.
@@ -64,14 +68,19 @@ impl<'a> Both<'a> {
         lines.prepare(&[net]);
         let network = Network::new(copper, net);
         let start = copper.nets[net].pads.iter().find_map(|pad| network.node(*pad))?;
-        let mut around: Vec<Option<Vec<Stretch>>> = vec![None; copper.layout.tracks.len()];
         let mut henry: Vec<f64> = Vec::with_capacity(network.edges.len());
+        let mut height: Vec<f64> = Vec::with_capacity(network.edges.len());
         for edge in &network.edges {
-            henry.push(match edge.made {
-                Made::Track { track, from_mm, to_mm } => {
-                    let stretches = around[track].get_or_insert_with(|| copper.around(track));
-                    track_henry(lines, track, stretches, from_mm, to_mm)
+            height.push(match edge.made {
+                Made::Track { track, from_mm, .. } => {
+                    let stretch = lines.around(track).iter().find(|stretch| stretch.to_mm > from_mm);
+                    stretch.and_then(Stretch::plane).map_or(NO_PLANE_MM, |plane| plane.distance_mm)
                 }
+                Made::Sheet { layer, .. } if !is_ground => back_distance(copper, layer, network.place(edge.a), back),
+                _ => 0.0,
+            });
+            henry.push(match edge.made {
+                Made::Track { track, from_mm, to_mm } => track_henry(lines, track, lines.around(track), from_mm, to_mm),
                 Made::Via { via, height_mm } => {
                     barrel_henry(copper, copper.layout.vias[via].at, copper.layout.vias[via].drill, height_mm, back)
                 }
@@ -89,7 +98,7 @@ impl<'a> Both<'a> {
             link.2 = index.next().map_or(0.0, |henry| 1.0 / henry);
         }
         let fast = fast.factor(start);
-        Some(Self { network, slow, fast })
+        Some(Self { network, slow, fast, henry, height })
     }
 
     /// Resistance and inductance from a pad to the copper areas in a ring around it.
@@ -111,6 +120,18 @@ impl<'a> Both<'a> {
             volts[node] - ring.iter().map(|node| volts[*node]).sum::<f64>() * share
         };
         Some((drop(&self.slow), drop(&self.fast)))
+    }
+
+    /// Sum of current, length and height over all edges, for the potentials of the fast solution: along x and y, A·m².
+    fn moment(&self, volts: &[f64]) -> [f64; 2] {
+        let mut sum = [0.0; 2];
+        for ((edge, henry), height) in self.network.edges.iter().zip(&self.henry).zip(&self.height) {
+            let amps = (volts[edge.a] - volts[edge.b]) / henry;
+            let (a, b) = (self.network.place(edge.a), self.network.place(edge.b));
+            sum[0] += amps * (b.y - a.y) * height * MM * MM;
+            sum[1] -= amps * (b.x - a.x) * height * MM * MM;
+        }
+        sum
     }
 
     /// Voltages at some nodes, against the first one, for an ampere from the first one into each of them.
@@ -212,6 +233,46 @@ impl<'a> Supplies<'a> {
         Some((found.iter().map(|(at, ..)| *at).collect(), ohms, henry))
     }
 
+    /// From one pad of a net to another one, there and back in the ground; and the magnetic moment of that loop for an ampere.
+    pub(crate) fn between(&self, net: NetId, from: usize, to: usize) -> Option<(Loop, f64)> {
+        let both = self.supply(net)?;
+        let node = |pad: usize| both.network.node(pad).filter(|node| both.slow.reaches(*node));
+        let (a, b) = (node(from)?, node(to)?);
+        let currents = [(a, 1.0), (b, -1.0)];
+        let (slow, fast) = (both.slow.solve(&currents), both.fast.solve(&currents));
+        let found = Loop {
+            inductance: Value::new(fast[a] - fast[b], Unit::Henry, Method::LoopInductance),
+            resistance: Value::new(slow[a] - slow[b], Unit::Ohm, Method::SheetMesh),
+        };
+        let [x, y] = both.moment(&fast);
+        Some((found, x.hypot(y)))
+    }
+
+    /// Magnetic moment of the loops between the first of these places and the others, for these currents into them.
+    pub(crate) fn moment(&self, net: NetId, placed: &[Placed], there: &[usize], amps: &[Complex]) -> f64 {
+        /// Height that the body of a part adds.
+        const BODY_MM: f64 = 0.4;
+        let Some(both) = self.supply(net) else { return 0.0 };
+        let layout = self.lines.copper.layout;
+        let mut currents: Vec<(usize, f64)> = Vec::new();
+        let mut sum = [0.0; 2];
+        for (at, amps) in there.iter().zip(amps).skip(1) {
+            let (supply, ground) = (layout.pads[placed[*at].supply].at, layout.pads[placed[*at].ground].at);
+            if let Some(node) = both.network.node(placed[*at].supply) {
+                currents.push((node, -amps.re));
+            }
+            // through the part, above the ground that is under it
+            let height = (BODY_MM + self.lines.copper.stack.thickness_mm().min(0.3)) * MM;
+            sum[0] += amps.re * (ground.y - supply.y) * MM * height;
+            sum[1] -= amps.re * (ground.x - supply.x) * MM * height;
+        }
+        if let Some(node) = both.network.node(placed[0].supply) {
+            currents.push((node, amps.iter().skip(1).map(|amps| amps.re).sum()));
+        }
+        let [x, y] = both.moment(&both.fast.solve(&currents));
+        (sum[0] + x).hypot(sum[1] + y)
+    }
+
     /// The supply as a network. The first member is the source. Also gives the numbers of the members that are connected at all; the rail counts
     /// only these.
     pub fn rail(&self, net: NetId, placed: &[Placed]) -> Option<(Rail, Vec<usize>)> {
@@ -276,6 +337,38 @@ mod tests {
     }
 
     const SOURCE: Member = Member::Source { ohms: 0.01, henry: 1e-9 };
+
+    #[test]
+    fn a_switched_loop_is_what_lies_between_chip_and_capacitor() {
+        use crate::converter::{Switched, Working};
+        // the capacitor 20 mm from the chip, its 0.5 nH and that of the planes; another one 60 mm away takes a small share
+        let layout = board(&[("U1", 0.0), ("C1", 20.0), ("C2", 60.0)], "");
+        let copper = Copper::new(&layout);
+        let lines = Lines::new(&copper);
+        let supplies = Supplies::new(&lines, copper.net("G").unwrap()).unwrap();
+        let (net, pad) = (copper.net("V").unwrap(), |name: &str, number: &str| copper.pad(name, number).unwrap());
+        let capacitor = |name: &str| placed(&copper, name, Member::Capacitor { farad: 10e-6, ohms: 0.005, henry: 0.5e-9 });
+        let switched =
+            |capacitors: Vec<Placed>| Switched { supply: net, pads: (pad("U1", "1"), pad("U1", "2")), capacitors, between: None };
+        let alone = supplies.fast_loop(&switched(vec![capacitor("C1")])).unwrap();
+        let expected = MU_0 * 0.2e-3 / PI * 10.0_f64.acosh() + 0.5e-9;
+        assert!((alone.inductance.value / expected - 1.0).abs() < 0.05, "{:?} instead of {expected:.3e}", alone.inductance);
+        // the current goes 20 mm there and 0.2 mm below it back, however it spreads
+        assert!((alone.moment / 4.0e-6 - 1.0).abs() < 0.03, "{:.3e}", alone.moment);
+        let both = supplies.fast_loop(&switched(vec![capacitor("C1"), capacitor("C2")])).unwrap();
+        let shares: Vec<f64> = both.shares.iter().map(|share| share.unwrap()).collect();
+        assert!((shares.iter().sum::<f64>() - 1.0).abs() < 0.01 && shares[0] > 0.5 && shares[0] < 0.75, "{shares:?}");
+        assert!(both.inductance.value < alone.inductance.value && both.moment > alone.moment);
+        // the ripple at a place without a capacitor lies between that at the coil and that at the capacitor
+        let working = Working { hertz: 1e6, duty: 0.5, volts: 5.0, amps: 1.0, rise: 5e-9, henry: 2.2e-6 };
+        let looks = Member::Load { farad: 0.0, ohms: 0.0, henry: 0.0 };
+        let places = [placed(&copper, "U1", SOURCE), capacitor("C1"), placed(&copper, "C2", looks)];
+        let ripple = supplies.ripple(net, &places, &working).unwrap();
+        let volts: Vec<f64> = ripple.iter().map(|ripple| ripple.unwrap().volts.value).collect();
+        // at 1 MHz the capacitor is still one, and the inductance before it takes some of the swing away again
+        let (least, most) = (volts[0].min(volts[1]), volts[0].max(volts[1]));
+        assert!((least..=most).contains(&volts[2]) && least > 0.005 * ripple[1].unwrap().coil_amps, "{volts:?}");
+    }
 
     #[test]
     fn planes_spread_as_between_two_cylinders() {

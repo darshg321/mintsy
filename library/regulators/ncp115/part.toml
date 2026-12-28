@@ -1,0 +1,50 @@
+name = "NCP115"
+description = "300 mA LDO with enable, XDFN-4 and TSOP-5"
+manufacturer = "onsemi"
+parts = ["NCP115AMX330TCG", "NCP115AMX120TCG", "NCP115ASN330T2G"]
+status = "tested"
+leaves_out = "noise, transients, foldback of the current limit, heat"
+model = "Ldo"
+
+[[datasheet]]
+title = "NCP115/D"
+revision = "6"
+url = "https://www.onsemi.com/pdf/datasheet/ncp115-d.pdf"
+sha256 = "7347acc2e5b2862ff36891a215a709b6cf365b073d5eedb6d42497714f5ad11d"
+
+[functions]
+IN = ["VIN", "VI"]
+OUT = ["VOUT", "VO"]
+EN = ["CE", "SHUTDOWN", "SHDN"]
+GND = ["VSS", "EP", "EPAD", "PAD"]
+NC = ["NC*", "N/C", "DNC", "BP", "BYP"]
+
+[rules]
+dropout = { value = 0.215, page = 3, source = "electrical characteristics, 3.3 V at 300 mA in XDFN-4, typical", quote = "VOUT = 3.3 V 215 260" }
+dropout_amps = { value = 0.3, page = 3, source = "electrical characteristics, current of the dropout figures", quote = "IOUT = 300 mA" }
+vin_min = { value = 1.7, page = 3, source = "electrical characteristics", quote = "Operating Input Voltage VIN 1.7 5.5 V" }
+vin_max = { value = 5.5, page = 3, source = "electrical characteristics", quote = "Operating Input Voltage VIN 1.7 5.5 V" }
+vin_abs = { value = 6.0, page = 2, source = "absolute maximum ratings", quote = "VIN −0.3 V to 6 V" }
+amps_max = { value = 0.6, page = 3, source = "electrical characteristics, output current limit, typical", quote = "Output Current Limit VOUT = 90% VOUT(nom) ICL 300 600 mA" }
+quiescent_ua = { value = 50, page = 3, source = "electrical characteristics, typical", quote = "Quiescent Current IOUT = 0 mA IQ 50 95 mA" }
+
+[[package]]
+footprint = ["*XDFN*", "*X2SON*", "*DFN-4*"]
+pads = { 1 = "OUT", 2 = "GND", 3 = "EN", 4 = "IN", 5 = "GND" }
+
+[[package]]
+footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-25*", "*TSOP-5*", "*TSOT*"]
+pads = { 1 = "IN", 2 = "GND", 3 = "EN", 4 = "NC", 5 = "OUT" }
+
+[[match]]
+when = [{ id = ["NCP115AMX120*", "NCP115ASN120*"] }]
+params = { volts = 1.2 }
+rules = { dropout = { value = 0.5, page = 3, source = "electrical characteristics", quote = "Operating Input Voltage VIN 1.7 5.5 V", derived = "it works from 1.7 V on, 0.5 V above this output" } }
+
+[[match]]
+when = [{ id = ["NCP115AMX330*", "NCP115ASN330*"] }]
+params = { volts = 3.3 }
+
+[[match]]
+when = [{ id = ["NCP115AMX180*", "NCP115ASN180*"] }]
+params = { volts = 1.8 }

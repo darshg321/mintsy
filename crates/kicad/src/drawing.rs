@@ -67,6 +67,9 @@ pub struct PartDrawing {
     pub back: bool,
     pub x: f64,
     pub y: f64,
+    /// How far its footprint is turned.
+    #[serde(skip)]
+    pub degrees: f64,
     /// A box as the part is turned, around its body on the fabrication layer and its pads. Without that drawing it is the
     /// courtyard, which may be much larger: it keeps the space at an antenna free. Fill it.
     pub body: String,
@@ -403,7 +406,7 @@ fn line(lines: &mut Lines, origin: [f64; 2], width: f64, points: impl IntoIterat
 }
 
 /// Left, top, right and bottom.
-fn extent(points: impl Iterator<Item = Point>) -> Option<[f64; 4]> {
+pub(crate) fn extent(points: impl Iterator<Item = Point>) -> Option<[f64; 4]> {
     points.fold(None, |sum: Option<[f64; 4]>, p| {
         let [left, top, right, bottom] = sum.unwrap_or([p.x, p.y, p.x, p.y]);
         Some([left.min(p.x), top.min(p.y), right.max(p.x), bottom.max(p.y)])
@@ -434,7 +437,7 @@ pub fn chained_within(mut lines: Vec<Vec<Point>>, gap: f64) -> Vec<Vec<Point>> {
     chains
 }
 
-fn rounded(value: f64) -> f64 {
+pub(crate) fn rounded(value: f64) -> f64 {
     (value * 1000.0).round() / 1000.0
 }
 
@@ -726,6 +729,7 @@ impl<'a> Painter<'a> {
             back,
             x: rounded(place.at.x - self.origin[0]),
             y: rounded(place.at.y - self.origin[1]),
+            degrees: place.degrees,
             ..PartDrawing::default()
         };
         let mut around = Vec::new();

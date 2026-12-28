@@ -62,3 +62,35 @@ quiescent_ua = { value = 40, page = 7, source = "ME6211C25, supply current", quo
 
 [[match]]
 when = [{ id = ["ME6211C{volts}M5*"] }]
+
+# The three-pin versions of the A series have no enable pin. The letter behind the voltage is the package: two of them are SOT-89, with
+# different pins.
+[[match]]
+when = [{ id = ["ME6211A{volts}PG*"] }]
+
+[[match.package]]
+footprint = ["*SOT-89*", "*SOT89*", ""]
+page = 4
+source = "pin assignment of the ME6211AXXG, column P SOT89-3"
+quote = ["1 1 2 VSS", "2 3 1 VOUT", "3 2 3 VIN"]
+pads = { 1 = "GND", 2 = "IN", 3 = "OUT" }
+
+[[match]]
+when = [{ id = ["ME6211A{volts}P1G*"] }]
+
+[[match.package]]
+footprint = ["*SOT-89*", "*SOT89*", ""]
+page = 4
+source = "pin assignment of the ME6211AXXG, column P1 SOT89-3"
+quote = ["1 1 2 VSS", "2 3 1 VOUT", "3 2 3 VIN"]
+pads = { 1 = "OUT", 2 = "GND", 3 = "IN" }
+
+[[match]]
+when = [{ id = ["ME6211A{volts}M3G*"] }]
+
+[[match.package]]
+footprint = ["*SOT-23*", "*SOT23*", ""]
+page = 4
+source = "pin assignment of the ME6211AXXG, column M3 SOT23-3"
+quote = ["1 1 2 VSS", "2 3 1 VOUT", "3 2 3 VIN"]
+pads = { 1 = "GND", 2 = "OUT", 3 = "IN" }

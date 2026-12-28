@@ -70,7 +70,7 @@ impl Core {
         nets
     }
     /// Nets on the other side of the parts that carry power at this one.
-    fn neighbours(&self, net: u32) -> Vec<u32> {
+    pub(crate) fn neighbours(&self, net: u32) -> Vec<u32> {
         let through = self.solver.net_edges.of(net).iter().map(|edge| {
             let edge = &self.solver.edges[*edge as usize];
             if edge.a == net { edge.b } else { edge.a }
@@ -133,12 +133,14 @@ impl Core {
             return; // the board is still being put together
         }
         self.measure_depths();
-        let causes: Vec<Option<usize>> = (0..self.findings.len()).map(|index| self.cause_of(index)).collect();
+        let unknown = self.blamed_on_unknown();
+        let causes: Vec<Option<usize>> =
+            unknown.into_iter().enumerate().map(|(index, part)| part.or_else(|| self.cause_of(index))).collect();
         for (finding, cause) in self.findings.iter_mut().zip(causes) {
             finding.cause = cause;
         }
     }
-    fn net_named(&self, name: &str) -> Option<u32> {
+    pub(crate) fn net_named(&self, name: &str) -> Option<u32> {
         self.nets.iter().position(|net| net.name == name).map(|net| net as u32)
     }
     /// This net and those that feed it, as far as the outside world.

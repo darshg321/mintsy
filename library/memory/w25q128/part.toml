@@ -47,6 +47,7 @@ erase_chip_us = { value = 40000000, page = 66, source = "section 9.6, typical; 2
 standby_ua = { value = 10, page = 63, source = "section 9.4, ICC1, typical", quote = "Standby Current ICC1 10 60 µA" }
 power_down_ua = { value = 1, page = 63, source = "section 9.4, ICC2, typical", quote = "Power-down Current ICC2 1 20 µA" }
 write_ua = { value = 20000, page = 63, source = "section 9.4, ICC4 to ICC7, typical: status write, page program and all erases", quote = "Current Page Program ICC5 /CS = VCC 20 25 mA" }
+pin_pf = { value = 6, page = 63, source = "section 9.4, at most", quote = "Input Capacitance CIN(1) VIN = 0V(1) 6 pF" }
 
 [[package]]
 footprint = ["*SOIC-8*", "*SOP-8*", "*WSON-8*"]

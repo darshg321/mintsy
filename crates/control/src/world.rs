@@ -532,6 +532,7 @@ impl World {
                 finding.severity = Severity::Info;
             }
         }
+        blame_the_library(&mut all);
         sorted(&all)
     }
     pub fn has_supply(&mut self) -> bool {
@@ -542,6 +543,18 @@ impl World {
     }
     pub fn ports(&self) -> Vec<Terminal> {
         self.terminals.all()
+    }
+}
+
+/// Trouble behind a part that the library does not have may be no trouble at all. That the part is missing is what to look at.
+fn blame_the_library(all: &mut [Finding]) {
+    let is_gap = |finding: &Finding| finding.kind == Kind::Library;
+    let gaps: Vec<usize> = all.iter().filter_map(|finding| finding.cause).filter(|cause| is_gap(&all[*cause])).collect();
+    for finding in all.iter_mut().filter(|finding| finding.cause.is_some_and(|cause| gaps.contains(&cause))) {
+        finding.severity = Severity::Info;
+    }
+    for gap in gaps {
+        all[gap].severity = all[gap].severity.max(Severity::Warning);
     }
 }
 

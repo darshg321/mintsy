@@ -148,7 +148,10 @@ impl Fabric {
         let proven = (ear.odd == PROOF).then_some(ear.shortest);
         ear.next();
         self.core.plan_ear(index);
-        if let Some(shortest) = proven {
+        // the data of an SPI chip on this wire are no characters, so they have no wrong speed either
+        let signal = self.core.signal(pin);
+        let is_spi = self.spi.iter().any(|link| link.input == signal || link.output == signal);
+        if let Some(shortest) = proven.filter(|_| !is_spi) {
             self.core.edge_mismatch(pin, baud, shortest);
         }
         let Some(value) = value else { return };

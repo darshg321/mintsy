@@ -17,3 +17,5 @@ levels = { value = [{ from = 0, volts = [0.8, 2.0] }], page = 3, source = "Recom
 ohms = { value = 9, page = 4, source = "VOL at most at 64 mA, as a resistance", quote = "IOL = 64 mA 0.55", derived = "0.55 V / 64 mA = 8.6 ohms" }
 input_max = { value = 7.0, page = 3, source = "absolute maximum ratings, whatever the supply is", quote = "Input voltage range, VI (see Note 1) ... −0.5 V to 7 V" }
 open_input = { value = "hold", page = 4, source = "II(hold): an open data input keeps its last level", quote = "II(hold) Data inputs VI = 2 V −75 −75 µA", derived = "bus hold" }
+pin_pf = { value = 4, page = 4, source = "electrical characteristics, typical", quote = "Ci VI = 3 V or 0 4 4 pF" }
+rise_ns = { value = 0.51, source = "TI's IBIS model SCAM007 of the SN74LVTH244A, LVTH244A_OUT_33, typical at 3.3 V, https://www.ti.com/lit/zip/scam007", quote = "dV/dt_r 1.90/3.05E-10", derived = "the faster edge from 20 to 80 %, over 0.6 for 0 to 100 %" }
