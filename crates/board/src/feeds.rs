@@ -6,7 +6,7 @@
 //! - The supply is held by something strong (it is stiff). Then the pin is a source at the level that this supply gives it, a
 //!   wire between chips stays as cheap as ever, and the supply is told about the current afterwards, if there is any.
 //! - Nothing strong holds the supply: it is dead, or fed through many ohms. Then pin and supply are solved together.
-use crate::solver::{Drive, EXACT_AMPS, Lists, NONE, RAIL_SHARE, STIFF, Solver};
+use crate::solver::{Drive, EXACT_AMPS, FED_TOLERANCE, Lists, NONE, RAIL_SHARE, STIFF, Solver, TOLERANCE};
 use crate::state::Core;
 use crate::{PartId, PinId};
 use serde_json::{Map, Value};
@@ -133,7 +133,7 @@ impl Solver {
                 let drawn = &mut self.drawn[supply as usize];
                 *drawn = (drawn.0 + siemens, drawn.1 + amps);
                 let volts = self.volts[supply as usize];
-                self.ask_for(supply, if volts.is_nan() { 0.0 } else { amps - siemens * volts });
+                self.ask_for_fed(supply, if volts.is_nan() { 0.0 } else { amps - siemens * volts });
             }
         }
         self.draws[net as usize] = draws;
@@ -142,7 +142,16 @@ impl Solver {
     pub(crate) fn ask_for(&mut self, net: u32, amps: f64) {
         let pending = self.pending[net as usize] + amps;
         self.pending[net as usize] = pending;
-        let limit = if self.exact { EXACT_AMPS } else { self.tolerance * RAIL_SHARE / self.source_ohms[net as usize] };
+        self.judge(net, pending, self.tolerance * RAIL_SHARE);
+    }
+    /// The same for what outputs take from the supply that feeds them.
+    fn ask_for_fed(&mut self, net: u32, amps: f64) {
+        let pending = self.pending_fed[net as usize] + amps;
+        self.pending_fed[net as usize] = pending;
+        self.judge(net, pending, self.tolerance * (FED_TOLERANCE / TOLERANCE));
+    }
+    fn judge(&mut self, net: u32, pending: f64, volts: f64) {
+        let limit = if self.exact { EXACT_AMPS } else { volts / self.source_ohms[net as usize] };
         if pending.abs() > limit {
             self.touch(net);
         } else {

@@ -29,9 +29,12 @@ const STRONG: f64 = 0.1;
 const LEAK: f64 = 1e-9;
 /// Everything hanging on a rail is solved again when the rail moved by this much. Dozens of pull-ups hang on a
 /// rail, so this must not happen on every edge of a signal: 3.3 V / 10k into 50 mOhm is 16 uV.
-const TOLERANCE: f64 = 200e-6;
+pub(crate) const TOLERANCE: f64 = 200e-6;
 /// The rail alone is cheap: solve it again when the current drawn from it moves it by this share of the above.
 pub(crate) const RAIL_SHARE: f64 = 0.1;
+/// Outputs that fight each other take milliamperes from their supplies and stop again with every edge. Their supplies hear of it at
+/// once when it moves them by this much, and otherwise when small changes are caught up with.
+pub(crate) const FED_TOLERANCE: f64 = 2e-3;
 /// Conductance of logic outputs: transistors, unlike pull-ups and supplies.
 const LOGIC: std::ops::Range<f64> = 1.0 / 250.0..STIFF;
 /// Up to this many volts across it an output is as good as a resistor. Data sheets give its resistance at 0.4 to 0.5 V.
@@ -155,8 +158,9 @@ pub(crate) struct Solver {
     pub(crate) signal_only: Vec<bool>,
     /// Rail voltage the signal nets were last solved with.
     pub(crate) published: Vec<f64>,
-    /// Change of current drawn from a rail since it was last solved.
+    /// Change of current drawn from a rail since it was last solved: by parts between nets, and by the outputs that it feeds.
     pub(crate) pending: Vec<f64>,
+    pub(crate) pending_fed: Vec<f64>,
     /// Resistance between a stiff net and what holds it, along one path: at least the true source resistance.
     pub(crate) source_ohms: Vec<f64>,
     dirty: Vec<u32>,
@@ -209,6 +213,7 @@ impl Solver {
         self.stiff = vec![false; nets];
         self.published = vec![f64::NAN; nets];
         self.pending = vec![0.0; nets];
+        self.pending_fed = vec![0.0; nets];
         self.source_ohms = vec![0.0; nets];
         self.is_dirty = vec![true; nets];
         self.dirty = (0..nets as u32).rev().collect();
@@ -254,16 +259,16 @@ impl Solver {
     }
     /// Bends the outputs on a net to what they carry at this voltage while they fight; into resistors alone the figures of
     /// the data sheets hold as they are. True if that changed anything.
-    fn saturate(&mut self, net: u32, volts: f64, fight: bool) -> bool {
+    fn saturate(&mut self, net: u32, volts: f64, fight: bool, high: f64) -> bool {
         let pins = self.net_pins.range(net);
-        let high = self.logic_range(net).1.max(0.0);
+        let all_live = self.plain[net as usize];
         let full = (SATURATES * if high > 0.0 { high } else { USUAL } - KNEE).max(0.1);
         let (mut changed, mut bent) = (false, false);
         for index in pins {
             let pin = self.net_pins.at(index) as usize;
             let drive = &self.drives[pin];
             let drop = (drive.volts - volts).abs();
-            let wanted = if fight && self.is_logic(pin) && drop > KNEE {
+            let wanted = if fight && drop > KNEE && LOGIC.contains(&drive.siemens) && (all_live || !self.passes_on(pin)) {
                 let over = (drop - KNEE).min(full);
                 (KNEE + over - over * over / (2.0 * full)) / drop
             } else {
@@ -286,9 +291,10 @@ impl Solver {
     fn plain_volts(&self, net: u32) -> f64 {
         let (mut total, mut current) = (0.0, 0.0);
         for index in self.net_pins.range(net) {
-            let (siemens, amps) = self.own(self.net_pins.at(index) as usize);
-            total += siemens;
-            current += amps;
+            let pin = self.net_pins.at(index) as usize;
+            let (drive, siemens) = (&self.drives[pin], self.drives[pin].siemens * self.bends[pin]);
+            total += siemens + drive.load;
+            current += siemens * drive.volts + drive.amps;
         }
         if total > 0.0 { current / total } else { f64::NAN }
     }
@@ -373,7 +379,7 @@ impl Solver {
             let fight = high - low > KNEE;
             if fight || self.bent[net as usize] {
                 for _ in 0..FIGHT_ROUNDS {
-                    if !self.saturate(net, volts, fight) {
+                    if !self.saturate(net, volts, fight, high) {
                         break;
                     }
                     volts = self.plain_volts(net);
@@ -487,7 +493,9 @@ impl Solver {
         }
     }
     fn lags(&self, net: usize) -> bool {
-        self.stiff[net] && (self.pending[net].abs() > EXACT_AMPS || (self.volts[net] - self.published[net]).abs() > NOTICE)
+        self.stiff[net]
+            && (self.pending[net].abs().max(self.pending_fed[net].abs()) > EXACT_AMPS
+                || (self.volts[net] - self.published[net]).abs() > NOTICE)
     }
     /// Nothing is left for `catch_up`.
     pub fn is_exact(&self) -> bool {
@@ -521,7 +529,7 @@ impl Solver {
             if stiff != self.stiff[net] {
                 self.stiff[net] = stiff;
                 self.published[net] = f64::NAN;
-                self.pending[net] = 0.0;
+                (self.pending[net], self.pending_fed[net]) = (0.0, 0.0);
                 self.touch(net as u32);
                 self.change_sides(net as u32);
             }
@@ -573,7 +581,9 @@ impl Solver {
         for _ in 0..FIGHT_ROUNDS {
             self.solve_equations();
             let bend = |s: &mut Self| {
-                (0..s.block.len()).fold(false, |changed, row| changed | s.saturate(s.block[row], s.rhs[row], fight))
+                (0..s.block.len()).fold(false, |changed, row| {
+                    changed | s.saturate(s.block[row], s.rhs[row], fight, s.logic_range(s.block[row]).1.max(0.0))
+                })
             };
             if !(fight || bent) || !bend(self) {
                 break;
@@ -664,7 +674,7 @@ impl Solver {
         let stiff = self.stiff[net as usize];
         let mut seen = old;
         if stiff {
-            self.pending[net as usize] = 0.0;
+            (self.pending[net as usize], self.pending_fed[net as usize]) = (0.0, 0.0);
             seen = self.published[net as usize];
             let limit = if self.exact { NOTICE_EXACT } else { self.tolerance };
             if seen.is_nan() == new.is_nan() && (new.is_nan() || (new - seen).abs() <= limit) {

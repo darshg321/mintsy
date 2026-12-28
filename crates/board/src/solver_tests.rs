@@ -111,7 +111,7 @@ fn many_small_changes_agree_with_solving_everything_at_once() {
     // the method is exact; the tolerance that keeps signals from waking the rails costs a few of its own size in
     // these circuits, whose rails are fed through many ohms
     check_random_circuits(1e-9, 1e-5);
-    check_random_circuits(TOLERANCE, 10.0 * TOLERANCE);
+    check_random_circuits(TOLERANCE, 10.0 * TOLERANCE + 2.0 * FED_TOLERANCE);
 }
 
 fn check_random_circuits(tolerance: f64, error_max: f64) {
