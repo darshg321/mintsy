@@ -21,22 +21,9 @@ const CRATES: &[&str] = &[
     "crates/usb",
     "library/models",
 ];
-/// Not in the page, or only behind a check: compiling models, other programs, the cables of this computer, the start of the app.
-const APART: &[&str] = &[
-    "crates/loader/src/build.rs",
-    "crates/loader/src/workshop.rs",
-    "crates/control/src/guest.rs",
-    "crates/control/src/wire.rs",
-    "crates/control/src/commands/exec.rs",
-    "crates/control/src/line.rs",
-    "crates/usb/src/exec",
-    "crates/usb/src/vhci.rs",
-    "crates/usb/src/sleep.rs",
-    "crates/usb/src/pace.rs",
-    "crates/gui/src/link.rs",
-    "crates/gui/src/main.rs",
-    "crates/gui/src/report.rs",
-];
+/// Only used behind a check: compiling models, real serial ports, the measurements of `--report`.
+const APART: &[&str] =
+    &["crates/loader/src/build.rs", "crates/loader/src/workshop.rs", "crates/control/src/line.rs", "crates/gui/src/report.rs"];
 /// With what to write instead.
 const WRONG: &[(&str, &str)] = &[
     ("std::fs::read", "host::fs"),
@@ -60,16 +47,35 @@ const WRONG: &[(&str, &str)] = &[
     ("std::thread::sleep", "host::thread::sleep"),
 ];
 
-fn collect(folder: &Path, found: &mut Vec<PathBuf>) {
-    for item in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-        let path = item.path();
-        let name = item.file_name().to_string_lossy().into_owned();
-        if path.is_dir() && !["tests", "examples", "target", "browser"].contains(&name.as_str()) {
-            collect(&path, found);
-        } else if name.ends_with(".rs") && !name.ends_with("tests.rs") && name != "build.rs"
-            || name == "build.rs" && folder.ends_with("src")
-        {
-            found.push(path);
+/// The files of a crate that a browser gets: those that its modules name, without the ones that only tests or Linux have.
+fn collect(file: &Path, folder: &Path, found: &mut Vec<PathBuf>) {
+    let Ok(text) = std::fs::read_to_string(file) else { return };
+    found.push(file.to_owned());
+    let mut condition = String::new();
+    let mut path = None;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with("#[path = ") {
+            path = line.split('"').nth(1).map(str::to_owned);
+        } else if line.starts_with("#[") {
+            condition.push_str(line);
+        } else {
+            let words = line.trim_start_matches("pub(crate) ").trim_start_matches("pub ");
+            let name = words.strip_prefix("mod ").and_then(|rest| rest.strip_suffix(';'));
+            let is_apart = ["test", "target_os = \"linux\"", "not(target_arch = \"wasm32\")"]
+                .iter()
+                .any(|word| condition.contains(&format!("cfg({word})")) || condition.contains(&format!("cfg(all({word},")));
+            if let Some(name) = name.filter(|_| !is_apart) {
+                let own = file.parent().unwrap();
+                match path.take() {
+                    Some(path) => collect(&own.join(&path), &own.join(name), found),
+                    None if folder.join(format!("{name}.rs")).is_file() => {
+                        collect(&folder.join(format!("{name}.rs")), &folder.join(name), found);
+                    }
+                    None => collect(&folder.join(name).join("mod.rs"), &folder.join(name), found),
+                }
+            }
+            condition.clear();
+            path = None;
         }
     }
 }
@@ -78,7 +84,14 @@ fn collect(folder: &Path, found: &mut Vec<PathBuf>) {
 fn what_runs_in_a_browser_asks_host_and_not_std() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
     let mut files = Vec::new();
-    CRATES.iter().for_each(|name| collect(&root.join(name), &mut files));
+    for name in CRATES {
+        // the models are several crates in one folder
+        let one = root.join(name).join("src");
+        let all = std::fs::read_dir(root.join(name)).into_iter().flatten().flatten().map(|item| item.path().join("src"));
+        for src in std::iter::once(one).chain(all).filter(|src| src.join("lib.rs").is_file()) {
+            collect(&src.join("lib.rs"), &src, &mut files);
+        }
+    }
     assert!(files.len() > 200, "{}", files.len());
     let mut wrong = Vec::new();
     for file in files {

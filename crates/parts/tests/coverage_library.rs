@@ -62,8 +62,11 @@ fn linear_regulators() {
             let points = rule.params.get("dropout_points").and_then(Value::as_array);
             points.and_then(|points| points.last()?.get(0)?.as_f64()).unwrap_or(1e-3)
         });
-        let load = format!("R1 Resistor 1=/OUT 2=GND ohms:{}", (wanted - dropout) / amps);
-        near(entry, "output in dropout", volts(&output(wanted, &load), "/OUT"), wanted - dropout, 0.02);
+        // fed with no more than it is to give: less by the dropout, or nothing where it does not even work
+        let works = wanted >= number(rule, "vin_min");
+        let load = if works { format!("R1 Resistor 1=/OUT 2=GND ohms:{}", (wanted - dropout) / amps) } else { light.to_owned() };
+        let left = if works { wanted - dropout } else { 0.0 };
+        near(entry, "output in dropout", volts(&output(wanted, &load), "/OUT"), left, 0.02);
         assert!(codes(&output(max, light)).is_empty(), "{}", entry.file);
         // a dead short: the current limit holds
         let short = output(max, "R1 Resistor 1=/OUT 2=GND ohms:0.01");

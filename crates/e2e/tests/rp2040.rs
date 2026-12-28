@@ -13,15 +13,6 @@ use usb::{Computer, Trouble, control, find, read, write};
 const MS: Ns = 1_000_000;
 const SECOND: Ns = 1_000 * MS;
 
-/// Blinks GPIO25, small enough to be the first 256 bytes of the flash, which the ROM loads and starts by itself (2.8.1.3):
-/// takes IO_BANK0 and PADS_BANK0 out of reset, sets GPIO25_CTRL to SIO, then writes to GPIO_OUT_XOR after every 100000 rounds of
-/// a loop of three cycles. Assembled with GNU as.
-const BLINK: [u16; 32] = [
-    0x4809, 0x490A, 0x6001, 0x480A, 0x6802, 0x400A, 0x428A, 0xD1FB, 0x4808, 0x2105, 0x6001, 0x4808, 0x2101, 0x0649, 0x6241,
-    0x61C1, 0x4A06, 0x3A01, 0xD1FD, 0xE7FA, 0xF000, 0x4000, 0x0120, 0x0000, 0xC008, 0x4000, 0x40CC, 0x4001, 0x0000, 0xD000,
-    0x86A0, 0x0001,
-];
-
 fn part(reference: &str, model: &str, params: &Value, pins: &[(&str, &str)]) -> PartSpec {
     let pin = |(name, net): &(&str, &str)| PinSpec { number: (*name).into(), name: (*name).into(), net: Some((*net).into()) };
     let (reference, model) = (reference.into(), model.into());
@@ -69,7 +60,8 @@ fn board(flash_select: &str) -> BoardSpec {
         part("U1", "RP2040", &json!({ "run_ma": 9.0, "sleep_ma": 0.39, "dormant_ma": 0.18 }), &chip),
         part("U2", "W25Q128", &json!({ "capacity_kb": 2048 }), &flash),
         part("U3", "Ldo", &json!({ "volts": 3.3, "vin_max": 6.0 }), &[("IN", "VBUS"), ("OUT", "3V3"), ("GND", "GND")]),
-        part("Y1", "Crystal", &json!({ "hz": 12e6 }), &[("OSC1", "XIN"), ("OSC2", "XOUT")]),
+        part("Y1", "Crystal", &json!({ "hz": 12e6 }), &[("OSC1", "XIN"), ("OSC2", "XTAL")]),
+        part("R3", "Resistor", &json!({ "ohms": 1000 }), &[("1", "XTAL"), ("2", "XOUT")]),
         part("D1", "Led", &json!({ "vf": 1.9 }), &[("A", "LED"), ("K", "CATHODE")]),
         part("R1", "Resistor", &json!({ "ohms": 470 }), &[("1", "CATHODE"), ("2", "GND")]),
         // the button BOOTSEL and the one at RUN
@@ -87,9 +79,9 @@ fn board(flash_select: &str) -> BoardSpec {
     BoardSpec { name: "rp2040".into(), processors: vec!["U1".into()], nets, parts, faults: Vec::new() }
 }
 
+/// The program goes into the flash chip by itself, because the chip has no memory of its own.
 fn start(program: Option<&Path>) -> Machine {
-    let program =
-        program.map(|file| Program { processor: "U1".into(), file: file.into(), into: Some("U2".into()), ..Program::default() });
+    let program = program.map(|file| Program { processor: "U1".into(), file: file.into(), ..Program::default() });
     Machine::new(&board("SS"), linked::model, program.as_slice()).unwrap()
 }
 
@@ -123,21 +115,6 @@ fn blinks(machine: &mut Machine, ms: u64) -> u32 {
 fn problems(machine: &mut Machine) -> Vec<String> {
     let findings = machine.board().findings().iter();
     findings.filter(|finding| finding.severity == board::Severity::Error).map(|finding| finding.message.clone()).collect()
-}
-
-/// The checksum that the ROM wants behind the first 252 bytes: CRC-32 with the polynomial 04C11DB7, not reflected (2.8.1.3.1).
-fn first_page(code: &[u16]) -> Vec<u8> {
-    let mut page: Vec<u8> = code.iter().flat_map(|half| half.to_le_bytes()).collect();
-    page.resize(252, 0);
-    let mut crc = u32::MAX;
-    for byte in &page {
-        crc ^= u32::from(*byte) << 24;
-        for _ in 0..8 {
-            crc = crc << 1 ^ if crc >> 31 != 0 { 0x04C1_1DB7 } else { 0 };
-        }
-    }
-    page.extend(crc.to_le_bytes());
-    page
 }
 
 /// USB mass storage, bulk-only transport 1.0: a SCSI command, its data in one of the two directions, and the state.
@@ -205,11 +182,11 @@ fn an_empty_chip_is_a_disk_that_takes_a_program() {
 
     // two blocks, anywhere on the disk and in any order
     write_block(&mut machine, 1_001, &uf2(0x1000_0100, 1, 2, &[0x5A; 256]));
-    write_block(&mut machine, 1_000, &uf2(0x1000_0000, 0, 2, &first_page(&BLINK)));
+    write_block(&mut machine, 1_000, &uf2(0x1000_0000, 0, 2, &e2e::blink()));
     // the ROM restarts the chip a moment after the last block
     machine.run_for(1_500 * MS).unwrap();
     let flash = machine.board().contents("U2").unwrap();
-    assert_eq!((&flash[..256], &flash[256..512], flash[512]), (&first_page(&BLINK)[..], &[0x5A; 256][..], 0xFF));
+    assert_eq!((&flash[..256], &flash[256..512], flash[512]), (&e2e::blink()[..], &[0x5A; 256][..], 0xFF));
     // the ring oscillator is the clock of a program that sets none: 300000 cycles of 6.5 MHz are 46 ms
     let count = blinks(&mut machine, 920);
     assert!((19..=21).contains(&count), "{count} changes");
@@ -228,7 +205,7 @@ fn an_empty_chip_is_a_disk_that_takes_a_program() {
 #[test]
 fn the_program_starts_only_from_a_flash_that_is_reached() {
     let file = std::env::temp_dir().join(format!("boardsim-rp2040-{}.bin", std::process::id()));
-    std::fs::write(&file, first_page(&BLINK)).unwrap();
+    std::fs::write(&file, e2e::blink()).unwrap();
     let mut machine = start(Some(&file));
     assert!(blinks(&mut machine, 460) >= 8);
     let mut spec = board("ELSEWHERE");
@@ -287,36 +264,38 @@ fn micropython_answers() {
 }
 
 /// Programs of the pico-examples, by what they print on UART0 (GPIO0) when everything they check is right.
-const EXAMPLES: &[(&str, u64, &str)] = &[
-    ("hello_world/serial/hello_serial.elf", 200, "Hello, world!\r\n"),
-    ("divider/hello_divider.elf", 200, "123456/-321 = -384 remainder 192"),
+const EXAMPLES: &[(&str, &str)] = &[
+    ("hello_world/serial/hello_serial.elf", "Hello, world!\r\n"),
+    ("divider/hello_divider.elf", "123456/-321 = -384 remainder 192"),
     (
         "interp/hello_interp/hello_interp.elf",
-        300,
         "Affine Texture mapping (with texture wrap):\r\n0x00\r\n0x00\r\n0x01\r\n0x01\r\n0x12\r\n0x12\r\n0x13\r\n0x23",
     ),
-    ("dma/hello_dma/hello_dma.elf", 200, "Hello, world! (from DMA)"),
-    ("dma/control_blocks/dma_control_blocks.elf", 200, "DMA finished."),
-    ("dma/sniff_crc/sniff_crc.elf", 200, "CRC32 check is good"),
-    ("multicore/multicore_runner_queue/multicore_runner_queue.elf", 300, "Factorial 10 is 3628800\r\nFibonacci 10 is 55"),
-    ("multicore/multicore_fifo_irqs/multicore_fifo_irqs.elf", 200, "core 0 got 123, core 1 got 321!"),
-    ("pio/spi/pio_spi_loopback.elf", 300, "CPHA = 1, CPOL = 1"),
-    ("pio/addition/pio_addition.elf", 200, " = "),
-    ("pio/uart_rx/pio_uart_rx.elf", 300, "Starting PIO UART RX example"),
-    ("system/narrow_io_write/narrow_io_write.elf", 200, "Should be 0xf00df00d: 0xf00df00d"),
-    ("clocks/hello_resus/hello_resus.elf", 300, "Resus event fired"),
-    ("watchdog/hello_watchdog/hello_watchdog.elf", 1000, "Rebooted by Watchdog!"),
-    ("flash/program/flash_program.elf", 700, "Programming successful!"),
-    ("flash/ssi_dma/flash_ssi_dma.elf", 200, "Data check ok"),
-    ("flash/xip_stream/flash_xip_stream.elf", 200, "Data check OK"),
-    ("rtc/hello_rtc/hello_rtc.elf", 200, "Hello RTC!"),
-    ("timer/hello_timer/hello_timer.elf", 200, "Hello Timer!"),
+    ("dma/hello_dma/hello_dma.elf", "Hello, world! (from DMA)"),
+    ("dma/control_blocks/dma_control_blocks.elf", "DMA finished."),
+    ("dma/sniff_crc/sniff_crc.elf", "CRC32 check is good"),
+    ("multicore/multicore_runner_queue/multicore_runner_queue.elf", "Factorial 10 is 3628800\r\nFibonacci 10 is 55"),
+    ("multicore/multicore_fifo_irqs/multicore_fifo_irqs.elf", "core 0 got 123, core 1 got 321!"),
+    ("pio/spi/pio_spi_loopback.elf", "CPHA = 1, CPOL = 1"),
+    ("pio/addition/pio_addition.elf", " = "),
+    ("pio/uart_rx/pio_uart_rx.elf", "Starting PIO UART RX example"),
+    ("system/narrow_io_write/narrow_io_write.elf", "Should be 0xf00df00d: 0xf00df00d"),
+    ("clocks/hello_resus/hello_resus.elf", "Resus event fired"),
+    ("watchdog/hello_watchdog/hello_watchdog.elf", "Rebooted by Watchdog!"),
+    ("flash/program/flash_program.elf", "Programming successful!"),
+    ("flash/ssi_dma/flash_ssi_dma.elf", "Data check ok"),
+    ("flash/xip_stream/flash_xip_stream.elf", "Data check OK"),
+    ("rtc/hello_rtc/hello_rtc.elf", "Hello RTC!"),
+    ("timer/hello_timer/hello_timer.elf", "Hello Timer!"),
 ];
+
+/// All of them are done long before. How long each takes is a matter of its serial port: `flash_xip_stream` prints 9 kB at 115200 baud.
+const PATIENCE: Ns = 10 * SECOND;
 
 #[test]
 fn official_examples_say_what_they_should() {
     let mut wrong = Vec::new();
-    for (name, ms, expected) in EXAMPLES {
+    for (name, expected) in EXAMPLES {
         let Some(file) = program(&format!("examples/{name}")) else { return };
         let mut spec = board("SS");
         // somebody listens at the UART
@@ -331,13 +310,44 @@ fn official_examples_say_what_they_should() {
         machine.board().set("SW2", "closed", &json!(true)).unwrap();
         machine.run_for(500 * MS).unwrap();
         machine.board().set("SW2", "closed", &json!(false)).unwrap();
-        machine.run_for(ms * MS).unwrap_or_default(); // some end in a breakpoint
-        let heard = machine.serial("U9", 0, |port| String::from_utf8_lossy(&port.take()).into_owned()).unwrap();
+        let mut heard = String::new();
+        let start = machine.now();
+        while !heard.contains(expected) && machine.now() - start < PATIENCE {
+            let goes_on = machine.run_for(10 * MS).is_ok(); // some end in a breakpoint
+            heard += &machine.serial("U9", 0, |port| String::from_utf8_lossy(&port.take()).into_owned()).unwrap();
+            if !goes_on {
+                break;
+            }
+        }
         if !heard.contains(expected) {
-            wrong.push(format!("{name} said: {}", &heard[..heard.len().min(300)]));
+            let end = heard.len().saturating_sub(300);
+            wrong.push(format!("{name} said at last: {}", heard.get(end..).unwrap_or(&heard)));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A real PIO program and the LED that it is for: `pio_ws2812` of the examples, 800000 bits a second at GPIO2.
+#[test]
+fn a_pio_program_colours_leds() {
+    let Some(file) = program("examples/pio/ws2812/pio_ws2812.elf") else { return };
+    let mut spec = board("SS");
+    spec.parts.iter_mut().find(|part| part.reference == "U1").unwrap().pins.push(PinSpec {
+        number: "GPIO2".into(),
+        name: "GPIO2".into(),
+        net: Some("PIXELS".into()),
+    });
+    spec.parts.push(part("D9", "Ws2812", &json!({ "count": 150 }), &[("VDD", "VBUS"), ("GND", "GND"), ("DIN", "PIXELS")]));
+    spec.nets.push("PIXELS".into());
+    let program = Program { processor: "U1".into(), file, ..Program::default() };
+    let mut machine = Machine::new(&spec, linked::model, &[program]).unwrap();
+    machine.run_for(1_000 * MS).unwrap();
+    let state = machine.board().state("D9");
+    // it begins with "random data" for 150 LEDs, new ones with every eighth pause of 10 ms: every 84.5 ms
+    let frames = state["frames"].as_u64().unwrap();
+    assert!((9..=12).contains(&frames), "{frames}");
+    let colors: std::collections::BTreeSet<_> = state["colors"].as_array().unwrap().iter().map(ToString::to_string).collect();
+    assert!(colors.len() > 2, "{colors:?}");
 }
 
 /// Control requests that a chip has to refuse do not upset it.

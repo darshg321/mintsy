@@ -38,7 +38,17 @@ pub fn check(args: &Args) -> Result<Value> {
     }
     // the processors have no programs on purpose here
     let processors = world.loaded.spec.processors.clone();
-    let on_purpose = |f: &Finding| f.kind == Kind::Program && f.parts.iter().any(|part| processors.contains(part));
+    // an FPGA without its design looks for one again and again, on wires that others drive meanwhile
+    let status = world.machine.status();
+    let waits = |part: &String| !matches!(status[part]["state"].as_str(), None | Some("held in reset" | "no power"));
+    let on_purpose = |f: &Finding| {
+        let is_about = |of: &dyn Fn(&String) -> bool| f.parts.iter().any(|part| processors.contains(part) && of(part));
+        match f.kind {
+            Kind::Program => is_about(&|_| true),
+            Kind::Silent | Kind::Conflict => is_about(&waits),
+            _ => false,
+        }
+    };
     let findings: Vec<Finding> = world.findings().into_iter().filter(|f| !on_purpose(f)).collect();
     let copper = &world.loaded.copper;
     let compared = json!({ "opens": copper.opens, "shorts": copper.shorts, "notes": copper.notes });
@@ -347,6 +357,11 @@ pub fn part(world: &mut World, args: &Args) -> Result {
     }
     if status.is_object() {
         result["processor"] = status;
+    }
+    let parts = world.loaded.spec.parts.iter().map(|part| part.reference.as_str());
+    let inside: Vec<&str> = parts.filter(|part| kicad::inside::split(part).is_some_and(|(module, _)| module == name)).collect();
+    if !inside.is_empty() {
+        result["made_of"] = json!(inside);
     }
     if let Some(why) = coverage.map(|part| &part.why).filter(|why| !why.is_empty()) {
         result["note"] = json!(why);

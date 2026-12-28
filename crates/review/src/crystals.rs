@@ -18,7 +18,10 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
             let is_signal = board.circuit.role(pad.net) == Some(Role::Signal);
             nets.extend(pad.net.filter(|net| is_signal && !nets.contains(net)));
         }
-        // an oscillator with a supply has one output, which is a clock like others
+        // an oscillator with a supply of its own sends a clock like others
+        if board.layout.pads_of(index).iter().any(|pad| board.circuit.role(pad.net) == Some(Role::Supply)) {
+            continue;
+        }
         let [one, other] = nets[..] else { continue };
         let Some((sides, length)) = side(numbers, one).zip(side(numbers, other)).map(|(a, b)| ([a.0, b.0], a.1.max(b.1))) else {
             continue;

@@ -1,0 +1,21 @@
+# Opulo LumenPnP motherboard: STM32F407 with Marlin, six TMC2226. Fetch it with `tools/fetch-board.sh lumenpnp`; SOURCE.md says whose
+# it is.
+
+[board]
+name = "lumenpnp"
+schematic = "../../.ref/boards/lumenpnp/src/PCB/mobo/mobo.kicad_sch"
+
+[plugs.PSU]
+model = "Battery"
+value = "24 V power supply"
+params = { volts = 24.0, ohms = 0.05 }
+wires = { POS = ["J7.1", "J7.4"], NEG = ["J7.2", "J7.3"] }
+
+[plugs.USB]
+model = "UsbHost"
+value = "USB cable to a computer"
+wires = { VBUS = "J10.1", DM = "J10.2", DP = "J10.3", GND = "J10.4" }
+
+# The makers' own build of Marlin, from the release v4.1.0 of their repository. SOURCE.md says where it goes.
+[program.U5]
+file = "../../.ref/firmware/lumenpnp/v4-lumenpnp-firmware-00.bin"

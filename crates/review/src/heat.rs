@@ -64,7 +64,11 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
             for (pad, drop) in flow.pads.iter().filter(|(pad, _)| currents.iter().any(|(own, amps)| own == pad && -amps > 0.005))
             {
                 let own = &board.layout.pads[*pad];
-                let spot = Place { parts: vec![board.pad_name(own)], value: Some(drop.value.abs()), ..place(own.at) };
+                let spot = Place {
+                    parts: vec![board.pad_name(own)],
+                    value: Some((drop.value.abs() * 1e4).round() / 1e4),
+                    ..place(own.at)
+                };
                 drops.push((drop.value.abs() / volts.abs(), drop.value.abs(), spot));
             }
         }
@@ -86,12 +90,16 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
         };
         let (title, why) = if count > 0 {
             (
-                format!("Copper that gets warm: {rise:.0} K at the worst place"),
+                format!("Copper that gets warm: {rise:.0} °C above the air at the worst place"),
                 format!("There {amps:.2} A flow through a narrow place; the currents are {how}."),
             )
         } else {
             (
-                format!("The copper stays cool: at most {rise:.1} K warmer"),
+                if *rise < 0.1 {
+                    "The copper stays cool: less than 0.1 °C warmer".to_owned()
+                } else {
+                    format!("The copper stays cool: at most {rise:.1} °C warmer")
+                },
                 format!(
                     "The most loaded place carries {amps:.2} A; the currents are {how}. Every trace that is wider than it needs to be is only wide."
                 ),

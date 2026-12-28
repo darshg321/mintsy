@@ -1,8 +1,8 @@
 [
   ["Not a circuit simulator", "Supplies, levels and currents are solved, but no transistor is simulated from the inside. For that there is SPICE."],
-  ["Radio stops at the antenna pin", "Wi-Fi and Bluetooth firmware runs, and hears nobody."],
+  ["There is no radio", "Wi-Fi and Bluetooth are not simulated, nor what other transmitters send."],
   ["Temperatures are estimates", "Good to a factor of two."],
-  ["Not every processor", "STM32F4, ESP32-S3, RP2040, AVR, iCE40 and ECP5. On other boards everything else is still simulated and checked."],
+  ["Not every processor", "FAMILIES run their programs. On other boards everything else is still simulated and checked."],
   ["Supply currents of many chips are unknown", "Where the datasheet has no figure, the program names the part instead of making one up."],
   ["The board counts as made well", "Cold joints and swapped reels are not in the design, so they are only there if you ask for them as a fault."]
 ]

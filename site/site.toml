@@ -12,3 +12,6 @@ about = "Runs KiCad boards with their real firmware, without the hardware."
 # Counted in what the agent of the trial made (.spike/library/tmp117-by-the-trial-agent).
 trial_figures = 17
 trial_lines = 428
+# Systems on which tools/test-release.sh has installed, used and removed the packages completely. Only those that have passed.
+tested = "Ubuntu 24.04 and Arch Linux"
+installed = "51 MB"

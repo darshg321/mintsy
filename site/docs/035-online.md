@@ -1,0 +1,22 @@
+title: In the browser
+about: The online version of boardsim: the same app, computed in your browser. How to bring a board, keep its project and take it home.
+---
+The [online version](@/{{try}}) is the same app, computed by your browser. Nothing has to be installed, and nothing that you open is sent anywhere: it asks no server for anything but itself.
+
+## Bring a board
+
+Drop the folder of a KiCad project on the page, or open the example. Add `#example=demo` to the address to go straight to the demo board.
+
+Programs come from a file on your computer, as in the installed app.
+
+## Where projects are
+
+In the storage of your browser, on this computer. If you clear the data of the site, they are gone. Download a project from the menu to keep it: you get a zip file. Unpacked, the installed app opens it as it is, and dropped on the page it is a project there again.
+
+## What it cannot do
+
+- plug the board into your computer, so that other programs find it
+- run your tools with `exec`, or serve AI agents over MCP
+- simulate parts whose models you have written yourself
+
+It is slower than the installed app. If a model fails, the whole simulation ends and not only that part. The page says so, and the projects are kept.

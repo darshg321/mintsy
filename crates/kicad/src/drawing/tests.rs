@@ -193,3 +193,49 @@ fn a_board_says_its_colours_and_how_far_its_parts_stand_out() {
     // the board ends at 20 mm, the display goes on to 30
     assert_eq!((board.parts[0].bounds, board.parts[0].reach), ([17.38, 4.38, 18.62, 5.62], [17.0, 2.0, 30.0, 8.0]));
 }
+
+/// A module with a pad at each corner, counted down the left side and up the right one, on which an LED sits near pad 1 and a button
+/// near pad 4. Wherever and however it lies, they are near these pads.
+#[test]
+fn parts_of_a_module_lie_with_it() {
+    let board = |side: &str, degrees: f64, pads: [(f64, f64); 4]| {
+        let pad = |(at, (x, y)): (usize, &(f64, f64))| {
+            format!("(pad \"{}\" thru_hole circle (at {x} {y} {degrees}) (size 1.5 1.5) (drill 1) (layers \"*.Cu\"))", at + 1)
+        };
+        let pads: String = pads.iter().enumerate().map(pad).collect();
+        format!(
+            "(kicad_pcb (version 20240108) (layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal)) (footprint \"a:module\" (layer \"{side}\") \
+             (at 100 50 {degrees}) (property \"Reference\" \"U5\" (at 0 0) (layer \"F.SilkS\")) {pads}))"
+        )
+    };
+    let inner = |name: &str, at: [f64; 2]| crate::Placed { reference: name.into(), at, size: [1.6, 0.8], ..Default::default() };
+    let inner = [inner("U5/D2", [-4.0, -9.0]), inner("U5/SW1", [4.0, -9.0]), inner("U7/D2", [0.0, 0.0])];
+    let upright = [(-5.0, -10.0), (-5.0, 10.0), (5.0, 10.0), (5.0, -10.0)];
+    let lying = upright.map(|(x, y): (f64, f64)| (-y, x));
+    let from_the_edge = upright.map(|(x, y)| (x + 5.0, y + 10.0));
+    let behind = upright.map(|(x, y)| (x, -y));
+    for (side, pads) in [("F.Cu", upright), ("F.Cu", lying), ("F.Cu", from_the_edge), ("B.Cu", behind)] {
+        for degrees in [0.0, 90.0, 180.0, 30.0] {
+            let mut drawing = Drawing::parse(&board(side, degrees, pads)).unwrap();
+            drawing.add_inner(&inner);
+            assert_eq!(drawing.parts.len(), 3, "the module and two of its parts");
+            let pad = |number: &str| drawing.parts[0].pads.iter().find(|pad| pad.number == number).unwrap();
+            for (part, near) in [(&drawing.parts[1], "1"), (&drawing.parts[2], "4")] {
+                let (dx, dy) = (part.x - pad(near).x, part.y - pad(near).y);
+                assert!(
+                    (dx.hypot(dy) - 2.0_f64.sqrt()).abs() < 0.01,
+                    "{side} {degrees}: {} at {dx} {dy} of {near}",
+                    part.reference
+                );
+                assert_eq!(part.back, side == "B.Cu");
+            }
+            let [left, top, right, bottom] = drawing.parts[1].bounds;
+            let is_lying = (pads == lying) != (degrees == 90.0);
+            let size = [right - left, bottom - top];
+            assert!(
+                degrees == 30.0 || size.map(rounded) == if is_lying { [0.8, 1.6] } else { [1.6, 0.8] },
+                "{side} {degrees}: {size:?}"
+            );
+        }
+    }
+}
