@@ -15,8 +15,11 @@ const PATIENCE: board::Ns = 10_000_000_000;
 
 pub fn shown(port: &Terminal) -> Value {
     let mut shown = json!({
-        "name": port.name, "path": port.path, "ready": port.ready, "open_at_baud": port.baud, "received_bytes": port.received,
+        "name": port.name, "ready": port.ready, "open_at_baud": port.baud, "received_bytes": port.received,
     });
+    if let Some(path) = &port.path {
+        shown["path"] = json!(path);
+    }
     if let Some(trouble) = &port.trouble {
         shown["trouble"] = json!(trouble);
     }
@@ -26,11 +29,11 @@ pub fn shown(port: &Terminal) -> Value {
 pub fn usb(world: &mut World, _args: &Args) -> Result {
     let ports = world.ports();
     let device = |(_, part, device): (usize, &str, &usb::Description)| {
-        let own = ports.iter().filter(|port| port.name.split(' ').next() == Some(part)).map(|port| port.path.as_str());
+        let own = ports.iter().filter(|port| port.name.split(' ').next() == Some(part)).map(|port| port.name.as_str());
         let id = format!("{:04x}:{:04x}", device.vendor, device.product);
         json!({ "part": part, "id": id, "name": device.name, "serial_ports": own.collect::<Vec<_>>() })
     };
-    let own = |port: &usb::Port| json!({ "part": port.part, "name": port.name, "serial_ports": [port.path] });
+    let own = |port: &usb::Port| json!({ "part": port.part, "name": port.name, "serial_ports": [port.name] });
     let here = world.computer.devices().map(device).chain(world.own_ports().map(own)).collect::<Vec<_>>();
     let real = world.cables.as_ref().map_or_else(Vec::new, connected);
     let devices = [real, here].concat();

@@ -29,6 +29,7 @@ pub mod call {
 
 use std::io;
 use std::os::fd::AsRawFd;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// The result of a system call that returns -1 for an error.
@@ -52,6 +53,28 @@ pub fn wait_for_data<'a, F: AsRawFd + 'a>(files: impl Iterator<Item = &'a F>, ti
     let time = time.as_micros().div_ceil(1000).min(60_000) as libc::c_int;
     // SAFETY: as many `pollfd`s as the call is told, valid for reading and writing.
     unsafe { libc::poll(polls.as_mut_ptr(), polls.len() as libc::nfds_t, time) };
+}
+
+static ASKED_TO_END: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn note_end(_signal: libc::c_int) {
+    // nothing else is allowed in a signal handler
+    ASKED_TO_END.store(true, Ordering::Relaxed);
+}
+
+/// From now on Ctrl-C, `kill` and a closed terminal only set this flag, so that the program can end in order. The second time
+/// they end it at once.
+pub fn catch_end() -> &'static AtomicBool {
+    for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+        // SAFETY: a struct of integers and a null pointer, for which zeros are values.
+        let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
+        action.sa_sigaction = note_end as *const () as libc::sighandler_t;
+        // the kernel forgets the handler after its first use
+        action.sa_flags = libc::SA_RESETHAND | libc::SA_RESTART;
+        // SAFETY: the call reads a `sigaction`, and `action` is one. The handler only stores to an atomic.
+        unsafe { libc::sigaction(signal, &raw const action, std::ptr::null_mut()) };
+    }
+    &ASKED_TO_END
 }
 
 /// While this lives, Ctrl-C and Ctrl-\ are left to the program that runs in the same terminal.

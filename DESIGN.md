@@ -302,6 +302,11 @@ A wire end is `REF.PAD` or a net name. Faults, on the command line or in the UI,
 
 `swap U2.13 U2.14` | `cut U2.1` | `short /SCL GND` | `value R23 10k` | `remove R19` | `move ESC1.M1 J2.4`
 
+`[program.U1]` may have `build = "..."`, the command that makes its file. When the file is missing the board runs without that program, and a
+finding says so with this command. Without a `board.toml` every connector has what fits it (`crates/kicad/src/fits.rs`): the cable of a computer
+and a battery are in from the start; a card, a monitor or a keyboard is offered and has to be plugged in. With a `board.toml` only what it names
+is in.
+
 ## Findings
 
 The kinds and what they mean are in "Third stage". In code (`crates/board/src/finding.rs`):

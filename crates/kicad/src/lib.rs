@@ -151,6 +151,7 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
 
     let mut built = build(&library, &harness, netlist, aliases, faults)?;
     find_test_points(&mut built, board.as_ref().map_or(&[], |(pcb, _)| &pcb.pads));
+    drop_missing_programs(&mut built, &harness.builds);
     built.spec.name = harness.name;
     Ok(Loaded {
         spec: built.spec,
@@ -287,6 +288,18 @@ fn build(
     Ok(built)
 }
 
+/// Takes out programs whose file is not there: the board is worth a look without them.
+fn drop_missing_programs(built: &mut Built, builds: &BTreeMap<String, String>) {
+    let (there, missing) = std::mem::take(&mut built.programs).into_iter().partition(|program: &Program| program.file.is_file());
+    built.programs = there;
+    for program in missing {
+        let (name, file) = (&program.processor, program.file.display());
+        let build = builds.get(name).map_or_else(String::new, |build| format!(". Make it with: {build}"));
+        let message = format!("{name} runs without its program: there is no {file}{build}");
+        built.checks.push(finding(Severity::Error, board::Kind::Program, &[name], &[], message));
+    }
+}
+
 /// Who runs what. A program without its processor is no reason to give up: a fault may have removed the chip.
 fn programs(harness: &Harness, spec: &BoardSpec, checks: &mut Vec<Finding>) -> Result<Vec<Program>> {
     let processors = &spec.processors;
@@ -317,8 +330,9 @@ fn programs(harness: &Harness, spec: &BoardSpec, checks: &mut Vec<Finding>) -> R
             };
             let message = format!("{} does not run: {why}", program.file.display());
             checks.push(finding(Severity::Error, board::Kind::Program, &[name], &[], message));
+            return false;
         }
-        known
+        true
     });
     Ok(programs)
 }

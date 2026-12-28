@@ -60,7 +60,7 @@ fn ultisense() {
     // the button at the enable pin holds the chip in reset, and it boots again afterwards
     let pressed = hands.part("press", "SW3");
     assert_eq!(pressed["while_pressed"]["processors"]["U1"]["is"]["state"], "held in reset", "{pressed}");
-    assert!(pressed["changed"]["printed"].to_string().contains("entry 0x"), "the ROM speaks: {pressed}");
+    assert!(pressed["after_release"]["printed"].to_string().contains("entry 0x"), "the ROM speaks: {pressed}");
     assert_eq!(hands.state("U1"), "running");
     // that was a finger, not a mistake of the board
     let about = hands.ask("findings", &json!({ "about": "U1" }));
@@ -120,7 +120,7 @@ fn mini_air() {
     let pressed = hands.part("press", "SW2");
     let (was, is) = moved(&pressed["while_pressed"]["volts"]["/BOOT0"]);
     assert!(was.as_f64().unwrap() < 0.3 && is.as_f64().unwrap() > 3.0, "{pressed}");
-    assert_eq!(pressed["changed"], "nothing");
+    assert_eq!(pressed["after_release"], "as before");
 
     // it flies on when the cable is pulled, and is dark without the battery too
     hands.part("unplug", "U9");
