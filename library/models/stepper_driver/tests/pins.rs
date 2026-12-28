@@ -20,9 +20,24 @@ impl Machine {
             "rds_on_high": 0.32, "loss_ohms": 0.64, "kelvin_per_watt": 32, "microsteps": [1, 2, 4, 8, 1, 1, 1, 16], "reference_gain": 8,
         });
         let pins = [
-            ("VM", "12V"), ("VDD", "5V"), ("GND", "GND"), ("STEP", "STEP"), ("DIR", "DIR"), ("ENABLE", "EN"), ("MS1", "MS1"), ("MS2", "MS2"),
-            ("MS3", "MS3"), ("RESET", "RESET"), ("SLEEP", "5V"), ("VREF", "VREF"), ("SENSE1", "S1"), ("SENSE2", "S2"), ("OUT1A", "A1"),
-            ("OUT1B", "A2"), ("OUT2A", "B1"), ("OUT2B", "B2"),
+            ("VM", "12V"),
+            ("VDD", "5V"),
+            ("GND", "GND"),
+            ("STEP", "STEP"),
+            ("DIR", "DIR"),
+            ("ENABLE", "EN"),
+            ("MS1", "MS1"),
+            ("MS2", "MS2"),
+            ("MS3", "MS3"),
+            ("RESET", "RESET"),
+            ("SLEEP", "5V"),
+            ("VREF", "VREF"),
+            ("SENSE1", "S1"),
+            ("SENSE2", "S2"),
+            ("OUT1A", "A1"),
+            ("OUT1B", "A2"),
+            ("OUT2A", "B1"),
+            ("OUT2B", "B2"),
         ];
         let coils = [("A1", "A1"), ("A2", "A2"), ("B1", "B1"), ("B2", "B2")];
         let motor = json!({ "ohms": 2.0, "henry": 0.003, "amps": 1.5, "holding_nm": 0.4 });
@@ -61,9 +76,11 @@ impl Machine {
 #[test]
 fn vref_and_the_sense_resistors_set_the_current() {
     let mut machine = Machine::new();
-    let amps = |machine: &Machine| -> Vec<f64> { machine.driver("coil_amps").as_array().unwrap().iter().filter_map(Value::as_f64).collect() };
+    let amps = |machine: &Machine| -> Vec<f64> {
+        machine.driver("coil_amps").as_array().unwrap().iter().filter_map(Value::as_f64).collect()
+    };
     for coil in amps(&machine) {
-        near(coil, 0.7071, 0.01);
+        near(coil, std::f64::consts::FRAC_1_SQRT_2, 0.01);
     }
     machine.0.drive("VREF", 0.4);
     machine.0.wait(10 * MS);
