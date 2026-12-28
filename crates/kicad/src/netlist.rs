@@ -1,5 +1,5 @@
 //! The schematic as `KiCad` exports it: components, their pins and the nets joining them.
-use crate::{cli, sexpr};
+use crate::{sch, sexpr};
 use anyhow::{Context, Result, bail};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -32,61 +32,81 @@ pub struct Pin {
 pub struct Netlist {
     pub nets: Vec<String>,
     pub components: Vec<Component>,
+    /// What is missing in the files, or was not understood.
+    pub notes: Vec<String>,
 }
 
 impl Netlist {
-    /// From a `.kicad_sch` (through `kicad-cli`) or an exported `.net` file.
+    /// From a `.kicad_sch` with its sheets, or from a `.net` file that `KiCad` has exported.
     pub fn load(path: &Path) -> Result<Self> {
-        let text = if path.extension().is_some_and(|extension| extension == "net") {
-            std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?
-        } else {
-            cli::export_netlist(path)?
-        };
+        if path.extension().is_none_or(|extension| extension != "net") {
+            return sch::read(path, None);
+        }
+        let text = std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
         Self::parse(&text).with_context(|| format!("cannot understand the netlist of {}", path.display()))
     }
 
     pub fn parse(text: &str) -> Result<Self> {
-        let root = sexpr::parse(text)?;
+        let tree = sexpr::parse(text)?;
+        let root = tree.root();
         if root.name() != "export" {
             bail!("not a KiCad netlist (starts with '{}')", root.name());
         }
-        let mut components: Vec<Component> =
+        let components: Vec<Component> =
             root.child("components").into_iter().flat_map(|list| list.children("comp")).map(component).collect();
-        let index: BTreeMap<String, usize> =
-            components.iter().enumerate().map(|(at, component)| (component.reference.clone(), at)).collect();
-
+        let index: BTreeMap<&str, usize> =
+            components.iter().enumerate().map(|(at, component)| (component.reference.as_str(), at)).collect();
         let mut nets = Vec::new();
         for net in root.child("nets").into_iter().flat_map(|list| list.children("net")) {
-            let name = net.text("name").unwrap_or_default();
-            let nodes: BTreeSet<_> = net.children("node").map(|node| (node.text("ref"), node.text("pin"))).collect();
+            let pins = net.children("node").filter_map(|node| {
+                let (reference, number) = (node.text("ref")?, node.text("pin")?);
+                let exported = node.text("pinfunction").unwrap_or_default();
+                // KiCad 9 and later export "PA5" on pad 21 as "PA5_21"
+                let function = exported.strip_suffix(number).and_then(|name| name.strip_suffix('_')).unwrap_or(exported);
+                let kind = node.text("pintype").unwrap_or_default().trim_end_matches("+no_connect").to_owned();
+                let pin = Pin { number: number.to_owned(), function: function_name(function), kind, net: None };
+                Some((*index.get(reference)?, pin))
+            });
+            nets.push((net.text("name").unwrap_or_default().to_owned(), pins.collect()));
+        }
+        Ok(Self::assemble(components, nets))
+    }
+
+    /// Gives the components their pins. `nets` has the component and pin of each end, in the order of `KiCad`.
+    pub fn assemble(mut components: Vec<Component>, nets: Vec<(String, Vec<(usize, Pin)>)>) -> Self {
+        let mut names = Vec::new();
+        for (name, pins) in nets {
             // KiCad names the net of a lone pin with a no-connect flag "unconnected-(...)"
-            let connected = !(name.starts_with("unconnected-") && nodes.len() < 2);
-            if connected {
-                nets.push(name.to_owned());
-            }
-            for node in net.children("node") {
-                let (Some(reference), Some(number)) = (node.text("ref"), node.text("pin")) else { continue };
-                let Some(component) = index.get(reference).and_then(|at| components.get_mut(*at)) else { continue };
-                if component.pins.iter().any(|pin| pin.number == number) {
-                    continue; // the same pad drawn on several units
+            let ends: BTreeSet<(usize, &str)> = pins.iter().map(|(part, pin)| (*part, pin.number.as_str())).collect();
+            let connected = !(name.starts_with("unconnected-") && ends.len() < 2);
+            for (part, mut pin) in pins {
+                let Some(component) = components.get_mut(part) else { continue };
+                pin.net = connected.then(|| name.clone());
+                match component.pins.iter_mut().find(|other| other.number == pin.number) {
+                    None => component.pins.push(pin),
+                    // the same pad drawn on several units, and only one of them is wired up
+                    Some(other) if !is_named(other.net.as_deref()) && is_named(pin.net.as_deref()) => *other = pin,
+                    Some(_) => {}
                 }
-                component.pins.push(Pin {
-                    number: number.to_owned(),
-                    function: function_name(node.text("pinfunction").unwrap_or_default(), number),
-                    kind: node.text("pintype").unwrap_or_default().trim_end_matches("+no_connect").to_owned(),
-                    net: connected.then(|| name.to_owned()),
-                });
+            }
+            if connected {
+                names.push(name);
             }
         }
         for component in &mut components {
             component.pins.sort_by_cached_key(|pin| natural_key(&pin.number));
         }
         components.sort_by_cached_key(|component| natural_key(&component.reference));
-        Ok(Self { nets, components })
+        Self { nets: names, components, notes: Vec::new() }
     }
 }
 
-fn component(node: &sexpr::Node) -> Component {
+/// Whether somebody gave the net its name. `KiCad` makes up names like "Net-(R1-Pad2)" for the others.
+fn is_named(net: Option<&str>) -> bool {
+    net.is_some_and(|net| !net.starts_with("unconnected-(") && !net.starts_with("Net-("))
+}
+
+fn component(node: sexpr::Node) -> Component {
     let text = |name| node.text(name).unwrap_or_default().to_owned();
     let source = node.child("libsource");
     let from_library = |name| source.and_then(|source| source.text(name)).unwrap_or_default();
@@ -108,9 +128,8 @@ fn component(node: &sexpr::Node) -> Component {
     }
 }
 
-/// `KiCad` 9 and later export "PA5" on pad 21 as "`PA5_21`".
-fn function_name(exported: &str, number: &str) -> String {
-    let name = exported.strip_suffix(number).and_then(|name| name.strip_suffix('_')).unwrap_or(exported);
+/// Name of a pin as people read it.
+pub fn function_name(name: &str) -> String {
     let name = name.replace("{slash}", "/");
     if name == "~" { String::new() } else { name }
 }
@@ -165,10 +184,22 @@ pub(crate) mod tests {
 
     #[test]
     fn strips_only_the_pad_suffix() {
-        assert_eq!(function_name("VCAP_1_31", "31"), "VCAP_1");
-        assert_eq!(function_name("VCAP_1", "31"), "VCAP_1");
-        assert_eq!(function_name("PC1", "1"), "PC1");
-        assert_eq!(function_name("CS{slash}DAT3_2", "2"), "CS/DAT3");
+        for (exported, pad, name) in
+            [("VCAP_1_31", "31", "VCAP_1"), ("VCAP_1", "31", "VCAP_1"), ("PC1", "1", "PC1"), ("CS{slash}DAT3_2", "2", "CS/DAT3")]
+        {
+            let text = SAMPLE.replace("SDI_3", exported).replace("(pin \"3\")", &format!("(pin \"{pad}\")"));
+            let netlist = Netlist::parse(&text).unwrap();
+            assert!(netlist.components[3].pins.iter().any(|pin| pin.number == pad && pin.function == name), "{exported}");
+        }
+    }
+
+    #[test]
+    fn a_pad_on_several_units_takes_the_net_somebody_named() {
+        let part = Component { reference: "U1".into(), ..Component::default() };
+        let pin = || (0, Pin { number: "8".into(), ..Pin::default() });
+        let nets = ["unconnected-(U1B-V+-Pad8)", "vcc", "zero"].map(|name| (name.to_owned(), vec![pin()]));
+        let netlist = Netlist::assemble(vec![part], nets.into());
+        assert_eq!(netlist.components[0].pins[0].net.as_deref(), Some("vcc"));
     }
 
     #[test]

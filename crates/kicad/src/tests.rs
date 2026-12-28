@@ -27,7 +27,7 @@ fn netlist(components: Vec<Component>) -> Netlist {
     let mut nets: Vec<String> = components.iter().flat_map(|c| &c.pins).filter_map(|pin| pin.net.clone()).collect();
     nets.sort();
     nets.dedup();
-    Netlist { nets, components }
+    Netlist { nets, components, notes: vec![] }
 }
 
 const FLASH: Pads = &[

@@ -57,11 +57,12 @@ impl Pcb {
     }
 
     pub fn parse(text: &str) -> Result<Self> {
-        let root = sexpr::parse(text)?;
+        let tree = sexpr::parse(text)?;
+        let root = tree.root();
         if root.name() != "kicad_pcb" {
             bail!("not a KiCad board (starts with '{}')", root.name());
         }
-        let reader = Reader::new(&root)?;
+        let reader = Reader::new(root)?;
         let mut pcb = Self { layer_names: reader.layers.clone(), ..Self::default() };
         let mut unfilled = 0;
         for node in root.args() {
@@ -130,7 +131,7 @@ impl Default for Place {
 }
 
 impl Place {
-    fn of(node: &Node) -> Self {
+    fn of(node: Node) -> Self {
         let number = |index| node.child("at").and_then(|at| at.number(index)).unwrap_or(0.0);
         Self { at: Point::new(number(0), number(1)), degrees: number(2) }
     }
@@ -148,11 +149,11 @@ struct Reader {
 }
 
 impl Reader {
-    fn new(root: &Node) -> Result<Self> {
+    fn new(root: Node) -> Result<Self> {
         let mut layers: Vec<String> = root
             .child("layers")
             .into_iter()
-            .flat_map(super::sexpr::Node::args)
+            .flat_map(Node::args)
             .filter_map(|layer| layer.arg(0))
             .filter(|name| name.ends_with(".Cu"))
             .map(str::to_owned)
@@ -170,7 +171,7 @@ impl Reader {
         Ok(Self { layers, nets: nets.collect() })
     }
 
-    fn net(&self, node: &Node) -> String {
+    fn net(&self, node: Node) -> String {
         let named = node.text("net").unwrap_or_default();
         self.nets.get(named).cloned().unwrap_or_else(|| named.to_owned())
     }
@@ -184,7 +185,7 @@ impl Reader {
     }
 
     /// Copper layers named by `(layer ..)` or `(layers ..)`.
-    fn layers_of(&self, node: &Node) -> Layers {
+    fn layers_of(&self, node: Node) -> Layers {
         let mut set = 0;
         for name in ["layer", "layers"].into_iter().flat_map(|list| node.children(list)).flat_map(Node::args) {
             let name = name.as_atom().unwrap_or_default();
@@ -197,7 +198,7 @@ impl Reader {
         set
     }
 
-    fn track(&self, node: &Node, pcb: &mut Pcb) {
+    fn track(&self, node: Node, pcb: &mut Pcb) {
         let (Some(start), Some(end)) = (point(node, "start"), point(node, "end")) else { return };
         let points = match point(node, "mid") {
             Some(mid) => arc(start, mid, end),
@@ -208,7 +209,7 @@ impl Reader {
         pcb.items.push(Item { what: What::Track, layers, shapes, net, pad: None, net_tie: None });
     }
 
-    fn via(&self, node: &Node, pcb: &mut Pcb) {
+    fn via(&self, node: Node, pcb: &mut Pcb) {
         let Some(at) = point(node, "at") else { return };
         let radius = node.child("size").and_then(|size| size.number(0)).unwrap_or(0.0) / 2.0;
         let ends: Vec<usize> =
@@ -223,7 +224,7 @@ impl Reader {
     }
 
     /// Adds the filled areas. False if the zone should have copper but was never filled.
-    fn zone(&self, node: &Node, pcb: &mut Pcb) -> bool {
+    fn zone(&self, node: Node, pcb: &mut Pcb) -> bool {
         // KiCad 10 calls it "net", earlier versions repeat the name in "net_name"
         let net = node.text("net_name").map_or_else(|| self.net(node), str::to_owned);
         let mut filled = false;
@@ -238,7 +239,7 @@ impl Reader {
     }
 
     /// Returns how many of its zones are unfilled.
-    fn footprint(&self, node: &Node, pcb: &mut Pcb) -> usize {
+    fn footprint(&self, node: Node, pcb: &mut Pcb) -> usize {
         let place = Place::of(node);
         let old_style = || node.children("fp_text").find(|text| text.arg(0) == Some("reference"))?.arg(1);
         let property = |name: &str| node.children("property").find(|p| p.arg(0) == Some(name)).and_then(|p| p.arg(1));
@@ -265,7 +266,7 @@ impl Reader {
         unfilled
     }
 
-    fn pad(&self, node: &Node, place: &Place, reference: &str, net_tie: Option<usize>, pcb: &mut Pcb) {
+    fn pad(&self, node: Node, place: &Place, reference: &str, net_tie: Option<usize>, pcb: &mut Pcb) {
         let layers = self.layers_of(node);
         if layers == 0 || node.arg(1) == Some("np_thru_hole") {
             return;
@@ -308,7 +309,7 @@ impl Reader {
         pcb.items.push(item);
     }
 
-    fn drawing(&self, node: &Node, place: &Place, net_tie: Option<usize>, pcb: &mut Pcb) {
+    fn drawing(&self, node: Node, place: &Place, net_tie: Option<usize>, pcb: &mut Pcb) {
         if node.children("layer").any(|layer| layer.arg(0) == Some("Edge.Cuts")) {
             let edge = outline(node).map(|(points, ..)| points.into_iter().map(|p| place.apply(p)).map(|p| [p.x, p.y]).collect());
             pcb.layout.outline.extend(edge);
@@ -335,20 +336,20 @@ fn placed((points, filled, radius): Outline, place: &Place) -> Shape {
     if filled { Shape::polygon(points, radius) } else { Shape::stroke(points, radius) }
 }
 
-fn point(node: &Node, name: &str) -> Option<Point> {
+fn point(node: Node, name: &str) -> Option<Point> {
     let child = node.child(name)?;
     Some(Point::new(child.number(0)?, child.number(1)?))
 }
 
-fn width(node: &Node) -> f64 {
+fn width(node: Node) -> f64 {
     let stroke = node.child("stroke").and_then(|stroke| stroke.child("width"));
     stroke.or_else(|| node.child("width")).and_then(|width| width.number(0)).unwrap_or(0.0)
 }
 
 /// The corner list of a polygon, with any arcs in it flattened.
-fn points(node: &Node) -> Vec<Point> {
+fn points(node: Node) -> Vec<Point> {
     let mut points = Vec::new();
-    for corner in node.child("pts").into_iter().flat_map(super::sexpr::Node::args) {
+    for corner in node.child("pts").into_iter().flat_map(Node::args) {
         if corner.name() == "arc" {
             if let (Some(a), Some(b), Some(c)) = (point(corner, "start"), point(corner, "mid"), point(corner, "end")) {
                 points.extend(arc(a, b, c));
@@ -361,7 +362,7 @@ fn points(node: &Node) -> Vec<Point> {
 }
 
 /// Shape of a `gr_*`, `fp_*` or custom pad primitive, in its own coordinates.
-fn outline(node: &Node) -> Option<Outline> {
+fn outline(node: Node) -> Option<Outline> {
     let kind = node.name().split_once('_')?.1;
     let filled = node.text("fill").is_some_and(|fill| !matches!(fill, "no" | "none" | "false"));
     let radius = width(node) / 2.0;
@@ -396,7 +397,7 @@ fn outline(node: &Node) -> Option<Outline> {
 }
 
 /// Shapes of a pad around its centre, before rotation.
-fn pad_shapes(node: &Node) -> Vec<Outline> {
+fn pad_shapes(node: Node) -> Vec<Outline> {
     let size = |index| node.child("size").and_then(|size| size.number(index)).unwrap_or(0.0);
     let (w, h) = (size(0), size(1));
     let rect = |w: f64, h: f64| {
@@ -416,14 +417,14 @@ fn pad_shapes(node: &Node) -> Vec<Outline> {
             let anchor = node.child("options").and_then(|options| options.text("anchor"));
             let anchor =
                 if anchor == Some("rect") { (rect(w, h), true, 0.0) } else { (vec![Point::new(0.0, 0.0)], false, w / 2.0) };
-            let primitives = node.child("primitives").into_iter().flat_map(super::sexpr::Node::args);
+            let primitives = node.child("primitives").into_iter().flat_map(Node::args);
             std::iter::once(anchor).chain(primitives.filter_map(outline)).collect()
         }
         _ => vec![(rect(w, h), true, 0.0)],
     }
 }
 
-fn round_rect(node: &Node, w: f64, h: f64) -> Outline {
+fn round_rect(node: Node, w: f64, h: f64) -> Outline {
     let ratio = |name| node.child(name).and_then(|ratio| ratio.number(0)).unwrap_or(0.0);
     let short = w.min(h);
     let radius = ratio("roundrect_rratio") * short;
@@ -458,8 +459,8 @@ mod tests {
     use super::*;
 
     fn pad(text: &str) -> Shape {
-        let node = sexpr::parse(text).unwrap();
-        let (points, filled, radius) = pad_shapes(&node).remove(0);
+        let tree = sexpr::parse(text).unwrap();
+        let (points, filled, radius) = pad_shapes(tree.root()).remove(0);
         if filled { Shape::polygon(points, radius) } else { Shape::stroke(points, radius) }
     }
 
