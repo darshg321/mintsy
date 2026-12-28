@@ -262,15 +262,17 @@ model = "Ldo"                              # from the table above
 title = "DS1117"
 revision = ""
 url = "http://www.advanced-monolithic.com/pdf/ds1117.pdf"
-sha256 = "189a26..."                       # of the PDF. PDFs themselves stay out of the project
+sha256 = "189a26..."                       # of the PDF, which is library/datasheets/<title>.pdf and stays out of git
 
-[rules]                                    # figures, each with its table or page; the model reads them as params
-dropout = { value = 1.1, source = "electrical characteristics, at 0.8 A" }
-vin_min = { value = 1.5, source = "dropout only; no lockout" }
-vin_max = { value = 15.0, source = "absolute maximum ratings" }
+[rules]                                    # figures, each with the place where it stands; the model reads them as params
+dropout = { value = 1.1, page = 3, source = "electrical characteristics, at 0.8 A", quote = "1%, IOUT = 0.8A (Note 4) 1.1 1.3" }
+vin_max = { value = 15.0, page = 2, source = "absolute maximum ratings", quote = "Input Voltage 15V" }
 
 [[package]]                                # datasheet pinout; it beats the schematic symbol, and a difference is reported
 footprint = ["*SOT-223*"]
+page = 1
+source = "pin connections"
+quote = ["1- Ground/Adjust", "2- VOUT", "3- VIN"]
 pads = { 1 = "GND", 2 = "OUT", 3 = "IN", 4 = "OUT" }
 
 [[match]]                                  # one or more ways to recognise it
@@ -293,16 +295,27 @@ when = [{ id = ["AMS1117-{volts}*"] }]     # value, symbol name or any field; {v
   Levels and drive of a family are entries of their own in `library/logic/families/`.
 - Mistakes are refused with file, line and field: `library/x/part.toml:18: package[0].pads.3: model Ldo has no pin VOUT`.
 
-How to add a part:
+- **Where something stands**: `page` counts from the first page of the PDF file, `source` is the table or section, `quote` the few words and
+  numbers as printed there; `...` leaves something out. `datasheet = "title"` names another document than the first, and
+  `derived = "0.17 V / 4 mA"` says how a value follows from its quote. `checked = "2026-12-28, by ..."` says who has compared the entry with
+  its documents, other than its author.
 
-1. Get the datasheet, and `sha256sum` it. Copy an entry of the same model and change the header.
-2. Copy the pinout table into `[[package]]` and the figures into `[rules]`, each with its table. An entry that lacks a
-   figure its model needs is refused and the message names it.
-3. Put it into `~/.config/boardsim/library/<id>/part.toml` and run `boardsim check` on a board that has the part.
-4. To keep it, move its folder into `library/<category>/`. `cargo test -p library -p parts` then compares it with its own figures.
-5. A chip that needs code gets a file in `crates/parts/src`, a line in `parts::model`, and a row in
-   `crates/library/src/models.rs` with its pins and the figures it `needs`. Its numbers stay in the entry; the model reads
-   them with `library::Figures`.
+How to add a part, by hand or by an agent. Every step is a command, on the command line, in MCP and in the app:
+
+1. `parts new U3 BOARD` makes the entry from the symbol of U3: pads, names, maker's number, link of the datasheet. What only the datasheet knows
+   is a `?`. `--model Ldo` names what simulates it (`parts models` lists them) and with it the figures that are needed. A name that nobody
+   has makes a crate in `models/<name>/`: a small example that works, with a test. It goes into `~/.config/boardsim/library`, or `--into FOLDER`.
+2. `parts fetch NAME` gets the datasheet and writes down its hash. If the maker no longer gives the document of an entry, the Internet Archive is
+   asked for it; another hash is refused.
+3. Fill in the figures and the pinout, each with page and quote, and turn the example into the chip. A model reads all its numbers from the entry.
+4. `parts check NAME` says what is wrong and what is missing: every open place with its line, whether the crate compiles, its tests, whether the
+   part runs and answers alone on a bench (`parts::trial`), and what `parts verify` finds. Repeat until it is good.
+5. `load` the board: entries and models are found by themselves, also by a program that has been running all the time.
+6. To keep it for everybody, move the folders into `library/<category>/` and `library/models/`. Nothing in them has to change for that.
+
+`crates/testbench` is what tests of a model stand on: a board around one chip, with a master on its SPI and I2C pins.
+`crates/e2e/tests/new_part.rs` goes this way with a TMP117 and an ESP32-S3 whose program reads it.
+
 
 ## Harness and faults (`boards/<name>/board.toml`)
 
@@ -628,7 +641,7 @@ Every part must be checkable against its datasheet, by a person, an agent and a 
 
 - The library holds the document itself, in `library/datasheets/`, once even if several parts use it, under a readable name. The entry has its
   title, revision, link and sha256. The files are part of the library on disk but not of the git history (size, and they are the makers' own).
-  `parts fetch` gets missing ones from their links and refuses a file with another hash.
+  `parts fetch` gets missing ones from their links, or by the same hash from the Internet Archive, and refuses a file with another hash.
 - Every figure in `[rules]`, every pinout and every other fact taken from a document says where: `page` (of the PDF file), `source` (table
   or section) and `quote` (the few words or numbers as printed there). Models with code cite the same way at their constants.
 - `parts verify [PART]` checks this without judgement: document there, hash right, quote found on that page, value in agreement with the quote.

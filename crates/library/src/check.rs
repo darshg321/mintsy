@@ -85,7 +85,7 @@ pub(crate) fn problems(entry: &Entry, text: &str) -> Vec<Problem> {
     if text.contains("\"?\"")
         && let Ok(table) = text.parse::<Table>()
     {
-        table.iter().for_each(|(key, value)| open_places(value, &at![key], &mut found));
+        table.iter().for_each(|(key, value)| open_places(value, &[Step::from(key)], &mut found));
     }
     let open = found.len();
     let mut note = |checked: Checked| {

@@ -13,22 +13,22 @@ const K: [u32; 64] = [
 /// 64 hexadecimal digits.
 pub fn hex(data: &[u8]) -> String {
     let mut state = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19_u32];
-    let mut blocks = data.chunks_exact(64);
-    blocks.by_ref().for_each(|block| mix(&mut state, block));
+    let (blocks, rest) = data.as_chunks::<64>();
+    blocks.iter().for_each(|block| mix(&mut state, block));
     // the end: a one, zeros, and the length in bits
-    let mut end = blocks.remainder().to_vec();
+    let mut end = rest.to_vec();
     end.push(0x80);
     end.resize(if end.len() > 56 { 120 } else { 56 }, 0);
     end.extend((data.len() as u64 * 8).to_be_bytes());
-    end.chunks_exact(64).for_each(|block| mix(&mut state, block));
+    end.as_chunks::<64>().0.iter().for_each(|block| mix(&mut state, block));
     state.iter().map(|word| format!("{word:08x}")).collect()
 }
 
 #[allow(clippy::many_single_char_names)] // the names of the standard
-fn mix(state: &mut [u32; 8], block: &[u8]) {
+fn mix(state: &mut [u32; 8], block: &[u8; 64]) {
     let mut w = [0_u32; 64];
-    for (word, bytes) in w.iter_mut().zip(block.chunks_exact(4)) {
-        *word = bytes.iter().fold(0, |word, byte| word << 8 | u32::from(*byte));
+    for (word, bytes) in w.iter_mut().zip(block.as_chunks::<4>().0) {
+        *word = u32::from_be_bytes(*bytes);
     }
     for t in 16..64 {
         let s0 = w[t - 15].rotate_right(7) ^ w[t - 15].rotate_right(18) ^ w[t - 15] >> 3;

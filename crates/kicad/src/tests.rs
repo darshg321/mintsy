@@ -136,7 +136,7 @@ fn says_what_it_does_not_simulate() {
     let two: Pads = &[("1", "", "A"), ("2", "", "B")];
     let cases = [
         (part("U1", "USB7252C", "x:USB7252C", "", two), Status::Unmodelled, "no model for USB7252C"),
-        (part("U2", "ESP32-S3-WROOM-1", "x:y", "", two), Status::Unmodelled, "microcontroller"),
+        (part("U2", "ESP32-S3-WROOM-1", "x:y", "", two), Status::Unmodelled, "no pad could be matched to GND"),
         (part("U3", "W25Q128", "x:y", "", two), Status::Unmodelled, "no pad could be matched to VCC"),
         (part("R1", "0402WGF1002TCE", "Device:R", "", two), Status::Unmodelled, "not understood"),
         (part("R2", "DNP", "Device:R", "", two), Status::NotFitted, "do not populate"),
