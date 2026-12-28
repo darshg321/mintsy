@@ -204,6 +204,38 @@ fn sleeping_is_board_time() {
     assert!(wall < Duration::from_secs(4), "{wall:?} for {board_time} ns");
 }
 
+/// A board that takes much longer to simulate than it lives.
+struct Slow(Fabric);
+impl Board for Slow {
+    fn now(&self) -> Ns {
+        self.0.now()
+    }
+    fn run_for(&mut self, ns: Ns) -> Result<(), String> {
+        std::thread::sleep(Duration::from_nanos(ns * 20));
+        self.0.run_for(ns)
+    }
+    fn usb(&mut self, reference: &str, action: &mut dyn FnMut(&mut dyn UsbFunction)) -> bool {
+        self.0.usb(reference, action).is_some()
+    }
+    fn serial(&mut self, reference: &str, index: usize, action: &mut dyn FnMut(&mut dyn SerialPort)) -> bool {
+        self.0.serial(reference, index, action).is_some()
+    }
+}
+
+/// Python says until when it wants to sleep, not how long, and the clock on the wall goes on until somebody hears of it.
+#[test]
+fn a_nap_on_a_slow_board_is_not_shorter() {
+    let mut slow = Slow(board(ICEPROG, 0, vec![]));
+    let naps = |board: &mut Slow, count: u32| {
+        let before = board.now();
+        assert_eq!(python(board, &format!("import time\nfor i in range({count}): time.sleep(0.02)")).0, Some(0));
+        board.now() - before
+    };
+    let start = naps(&mut slow, 0);
+    let took = naps(&mut slow, 10);
+    assert!(took >= start + 195 * MS, "{took} ns with ten naps of 20 ms, {start} without");
+}
+
 #[test]
 fn a_program_that_does_not_exist() {
     let command = Command::new("/nowhere/tool");

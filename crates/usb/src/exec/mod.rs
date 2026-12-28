@@ -67,13 +67,18 @@ pub fn run<'a>(
     }
 }
 
+/// A call, and for how long a program wants to sleep if that is what it asks for.
+type Request = (Call, Option<Ns>);
+
 /// Calls arrive on a thread of their own, because nothing else can wait for them.
-fn listen(listener: &Arc<Listener>) -> Result<Receiver<Call>, String> {
+fn listen(listener: &Arc<Listener>) -> Result<Receiver<Request>, String> {
     let (sender, calls) = mpsc::channel();
     let listener = listener.clone();
     let body = move || {
         while let Some(call) = listener.receive() {
-            if sender.send(call).is_err() {
+            // at once: the program may say until when, and the clock on the wall goes on while the board is simulated
+            let sleep = sleep_time(&call);
+            if sender.send((call, sleep)).is_err() {
                 return;
             }
         }
@@ -245,7 +250,7 @@ impl Drop for Running {
 pub struct Guest {
     desk: Desk,
     listener: Arc<Listener>,
-    calls: Receiver<Call>,
+    calls: Receiver<Request>,
     /// Calls that have no answer yet, and since when.
     waiting: Vec<(Call, Wait)>,
     child: Running,
@@ -372,7 +377,7 @@ impl Guest {
     }
 
     /// A new call.
-    fn take(&mut self, call: Call, now: Ns) {
+    fn take(&mut self, (call, sleep): Request, now: Ns) {
         self.desk.look(); // a file is opened before it is used
         let wait = if call.number == linux::call::IOCTL {
             match self.desk.answer(&call, now, &self.listener) {
@@ -380,7 +385,7 @@ impl Guest {
                 None => Wait::Since(now),
             }
         } else {
-            match sleep_time(&call) {
+            match sleep {
                 Some(time) => Wait::Until(now.saturating_add(time)),
                 None => return self.listener.answer(call.id, Answer::Error(EFAULT)),
             }
@@ -415,6 +420,9 @@ impl Desk {
 
 /// How long a program wants to sleep: `nanosleep(time, rest)` or `clock_nanosleep(clock, flags, time, rest)`.
 fn sleep_time(call: &Call) -> Option<Ns> {
+    if call.number == linux::call::IOCTL {
+        return None;
+    }
     const ABSOLUTE: u64 = 1;
     let of_a_clock = call.number == linux::call::CLOCK_NANOSLEEP;
     let time = Caller(call.thread).read(call.args[if of_a_clock { 2 } else { 0 }], 16)?;
