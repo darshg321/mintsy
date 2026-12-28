@@ -26,7 +26,8 @@ sed -i "s/<html lang=\"en\">/<html lang=\"en\" data-program=\"$(wc -c < $out/pro
 cp crates/gui/fonts/LICENSE.txt $out/fonts-license.txt
 [ -f boards/demo/build/demo.elf ] || boards/demo/firmware/build.sh || echo "without the program of the demo there is no example"
 [ -f boards/pico/build/micropython.uf2 ] || boards/pico/get-micropython.sh || echo "without MicroPython there is one example less"
-cargo run -q -p online --example pack -- $out/examples
+# in a folder of its own it keeps what it works out about the copper, which goes along with the examples
+XDG_CACHE_HOME="$PWD/target/online-cache" cargo run -q -p online --example pack -- $out/examples
 for file in $(cd $out && find . -type f | sort); do
   printf '%8d kB %8d kB gzip  %s\n' $(($(wc -c < $out/$file) / 1024)) $(($(gzip -9c $out/$file | wc -c) / 1024)) "$file"
 done

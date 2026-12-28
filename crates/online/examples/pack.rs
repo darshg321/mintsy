@@ -26,18 +26,23 @@ struct Example {
     first: Option<String>,
 }
 
-/// Switches a project on, carries out these commands, and switches it off: its memories are then as after a run.
-fn run(project: &Project, commands: &Path) -> Result<(), String> {
+/// Switches a project on, carries out these commands, and switches it off: its memories are then as after a run. What was worked out
+/// about its copper goes into the project, if this program has a place of its own for that.
+fn run(project: &Project, commands: Option<&Path>) -> Result<(), String> {
+    let kept = std::env::var_os("XDG_CACHE_HOME").and_then(|_| circuit::kept_in());
+    let _ = kept.as_ref().map(std::fs::remove_dir_all);
+
     let desk = Desk::new(Keep::Here, None);
     let call = |command: &str, given: Value| {
         let given = given.as_object().cloned().unwrap_or_default();
         desk.call(command, given).map_err(|error| format!("{}: {command}: {error}", project.name()))
     };
     let read = |file: &Path| std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()));
-    let folder = commands.parent().unwrap_or(Path::new("."));
     call("load", json!({ "board": project.folder() }))?;
     call("speed", json!({ "to": "max" }))?;
-    for line in read(commands)?.lines().filter(|line| !line.is_empty() && !line.starts_with('#')) {
+    let folder = commands.and_then(Path::parent).unwrap_or(Path::new("."));
+    let commands = commands.map(&read).transpose()?.unwrap_or_default();
+    for line in commands.lines().filter(|line| !line.is_empty() && !line.starts_with('#')) {
         let (command, given) = line.split_at(line.find('{').unwrap_or(line.len()));
         let mut given: Value =
             serde_json::from_str(if given.is_empty() { "{}" } else { given }).map_err(|error| format!("{line}: {error}"))?;
@@ -49,6 +54,9 @@ fn run(project: &Project, commands: &Path) -> Result<(), String> {
     call("speed", json!({ "to": 1 }))?;
     call("stop", json!({}))?;
     desk.end();
+    if let Some(kept) = kept.filter(|kept| kept.is_dir()) {
+        project::disk::copy_folder(&kept, &project.folder().join(bring::COPPER))?;
+    }
     // it was not the visitor who ran it
     let _ = std::fs::remove_dir_all(project.folder().join("runs"));
     Ok(())
@@ -86,12 +94,11 @@ fn main() -> Result<(), String> {
             program.file = project.keep_program(processor, &program.file)?;
         }
         project.write_harness(&own)?;
-        if let Some(first) = &example.first {
-            // one example that does not run is no reason to have no page
-            if let Err(why) = run(&project, &sources.join(&example.folder).join(first)) {
-                println!("{} is left out: {why}", example.name);
-                continue;
-            }
+        // one example that does not run is no reason to have no page
+        let first = example.first.as_ref().map(|first| sources.join(&example.folder).join(first));
+        if let Err(why) = run(&project, first.as_deref()) {
+            println!("{} is left out: {why}", example.name);
+            continue;
         }
         if let Some(notice) = &example.notice {
             let file = project.folder().join("NOTICE.txt");

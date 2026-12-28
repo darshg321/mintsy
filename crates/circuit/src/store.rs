@@ -32,7 +32,8 @@ pub(crate) fn key(parts: &[&[u8]]) -> u64 {
     hasher.finish()
 }
 
-fn folder() -> Option<PathBuf> {
+/// Where it is kept.
+pub fn folder() -> Option<PathBuf> {
     let cache = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|folder| folder.is_absolute());
     let cache = cache.or_else(|| host::home_dir().map(|home| home.join(".cache")))?;
     Some(cache.join("boardsim").join("copper"))

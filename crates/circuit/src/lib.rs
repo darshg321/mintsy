@@ -8,6 +8,7 @@ mod store;
 mod supply;
 
 pub use signals::{Places, Signals};
+pub use store::folder as kept_in;
 pub use supply::{Holder, RailData};
 
 use board::{Air, BoardSpec, Copper, Fabric, Feeder, Field, NetId, PartId, PartSpec, PinId, Rate, Reply, Source, Supply};
