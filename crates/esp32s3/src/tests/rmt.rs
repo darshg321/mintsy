@@ -165,3 +165,26 @@ fn a_receiver_measures_pulses() {
     assert_eq!(words, [1 << 15 | 20 | 50 << 16, 1 << 15 | 70]);
     assert_eq!(rig.read(RMT + 0x60) & 0x3FF, RX + 2);
 }
+
+/// One pad for both, as `onewire_bus_rmt.c` has it: the receiver gets back what the transmitter sends.
+#[test]
+fn a_receiver_hears_the_transmitter_on_its_own_pad() {
+    let mut rig = rig();
+    rig.pad(18, 0);
+    rig.route_out(18, signal::RMT);
+    rig.route_in(18, signal::RMT);
+    let words: Vec<u32> = (0..24).map(|n| bit(0xA5_C3_F0 >> (23 - n) & 1 != 0)).chain([0]).collect();
+    for (at, word) in words.iter().enumerate() {
+        rig.put(at, *word);
+    }
+    rig.write(TX_LIM, 48);
+    rig.write(RMT + 0x30, 1 << 24 | 1000 << 8 | 8); // 10 MHz, idle after 100 us
+    rig.write(INT_ENA, 1 << 16);
+    rig.write(RMT + 0x34, 1 << 15 | 7);
+    rig.start();
+    let took = rig.wait(source::RMT, 1_000_000);
+    assert!(took.abs_diff(23 * 1200 + 400 + 100_000) < 1000, "{took}"); // the last bit is a 0, high for 0.4 us
+    let heard: Vec<u32> = (0..24).map(|n| rig.read(MEM + (RX + n) * 4)).collect();
+    assert_eq!(heard[..23], words[..23]);
+    assert_eq!(heard[23], words[23] & 0xFFFF, "nothing ends the last low pulse");
+}

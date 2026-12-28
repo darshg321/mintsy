@@ -131,8 +131,24 @@ impl St25dv {
         }
         if near && self.radio_mode == 0 {
             self.radio_event(io, ACTIVITY);
+            self.proofread(io);
         }
         Ok(())
+    }
+
+    /// Reports what phones stumble over, whether or not one is there now.
+    pub(super) fn proofread(&self, io: &mut Io) {
+        if self.radio_refusal().is_none() {
+            for ndef::Trouble { severity, code, text } in ndef::troubles(self.readable()) {
+                io.tell(severity, code, |name| format!("{name} {text}"));
+            }
+        }
+    }
+
+    /// The memory up to the first area that a phone may not read.
+    fn readable(&self) -> &[u8] {
+        let end = (0..self.memory.len()).step_by(32).find(|at| !self.radio_rights(*at).0);
+        &self.memory[..end.unwrap_or(self.memory.len())]
     }
 
     /// Why a request gets no answer (table 27).
@@ -158,8 +174,7 @@ impl St25dv {
         if let Some(why) = self.radio_refusal() {
             return error(why);
         }
-        let readable = (0..self.memory.len()).step_by(32).find(|at| !self.radio_rights(*at).0).unwrap_or(self.memory.len());
-        let mut seen = match ndef::read_tag(&self.memory[..readable]) {
+        let mut seen = match ndef::read_tag(self.readable()) {
             Ok(records) => json!({ "records": records }),
             Err(why) => error(&why),
         };

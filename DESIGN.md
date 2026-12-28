@@ -398,7 +398,9 @@ code of any crate except in tests, and everything board-specific is in `boards/<
 
 - `firmware/firmware.ino`, built unmodified with arduino-cli, boots through the real boot ROM and second stage bootloader and
   prints readings from SHT41, SGP40, TCS3400 and QMC6309 that match what the sensors were set to, once per second, on the
-  USB serial port. The NFC tag then holds `https://darsh.app`.
+  USB serial port. The NFC tag then holds what the firmware really writes: a record that a phone reads as `http://darsh.app`
+  followed by the bytes FE 00 00, because it announces 13 bytes of payload for 10 and uses prefix code 03 (`https://` is 04).
+  The simulator says so (`nfc-content`).
 - Test sketches do the same for the IMU, display, port expander, card, microphone and speakers.
 - USB and battery supply, charging, and both missing: the rails and the status LEDs follow.
 - Faults act as on a bench: SDA and SCL swapped, a missing pull-up, a sensor removed.

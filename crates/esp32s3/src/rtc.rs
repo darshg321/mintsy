@@ -87,6 +87,7 @@ pub(crate) mod reg {
     pub const EXT_WAKEUP1: usize = 0xE0;
     pub const EXT_WAKEUP1_STATUS: usize = 0xE4;
     pub const BROWN_OUT: usize = 0xE8;
+    pub const TOUCH_CTRL1: usize = 0x108;
     pub const USB_CONF: usize = 0x120;
     pub const REJECT_CAUSE: usize = 0x128;
     pub const OPTION1: usize = 0x12C;
