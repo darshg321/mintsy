@@ -8,35 +8,38 @@ use crate::{Kind, Level, Ns, PinEvent, PinId, Severity};
 /// Small changes of current are at most this old. A multimeter shows a few values in a second.
 const CATCH_UP_NS: Ns = 10_000_000;
 
-/// Electrical parts that have yet to react to a voltage change, served in turn.
+/// Electrical parts that have yet to react to a voltage change, served in turn. One bit for each part: a board has hundreds, and few of
+/// them wait.
 #[derive(Default)]
 pub(crate) struct Waiting {
-    flags: Vec<bool>,
+    words: Vec<u64>,
     count: usize,
     last: usize,
 }
 
 impl Waiting {
     pub fn new(parts: usize) -> Self {
-        Self { flags: vec![false; parts], ..Self::default() }
+        Self { words: vec![0; parts.div_ceil(64)], ..Self::default() }
     }
     pub fn add(&mut self, part: u32) {
-        if !std::mem::replace(&mut self.flags[part as usize], true) {
-            self.count += 1;
-        }
+        let (word, bit) = (&mut self.words[part as usize / 64], 1 << (part % 64));
+        self.count += usize::from(*word & bit == 0);
+        *word |= bit;
     }
     /// The next one after the last served, so that nobody starves.
     fn next(&mut self) -> Option<usize> {
         if self.count == 0 {
             return None;
         }
-        loop {
-            self.last = (self.last + 1) % self.flags.len();
-            if self.flags[self.last] {
-                break;
-            }
+        // those of this word that come after the last one, then word by word around to its beginning
+        let mut at = self.last / 64;
+        let mut ready = self.words[at] & (!1 << (self.last % 64));
+        while ready == 0 {
+            at = if at + 1 == self.words.len() { 0 } else { at + 1 };
+            ready = self.words[at];
         }
-        self.flags[self.last] = false;
+        self.last = at * 64 + ready.trailing_zeros() as usize;
+        self.words[at] &= !(1 << (self.last % 64));
         self.count -= 1;
         Some(self.last)
     }
@@ -290,5 +293,25 @@ impl Fabric {
         if suspect {
             self.core.suspect(net);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Waiting;
+
+    #[test]
+    fn everybody_who_waits_is_served_once_and_in_turn() {
+        let mut waiting = Waiting::new(130);
+        for part in [3, 64, 129, 3, 0] {
+            waiting.add(part);
+        }
+        assert_eq!([(); 2].map(|()| waiting.next()), [Some(3), Some(64)]);
+        waiting.add(3);
+        waiting.add(65);
+        let rest: Vec<usize> = std::iter::from_fn(|| waiting.next()).collect();
+        assert_eq!(rest, [65, 129, 0, 3]);
+        waiting.add(3);
+        assert_eq!((waiting.next(), waiting.next()), (Some(3), None));
     }
 }

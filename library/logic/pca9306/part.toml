@@ -1,0 +1,40 @@
+# Three equal transistors with a common gate. The one between VREF1 and VREF2 makes the gate voltage: a threshold above VREF1, if EN and VREF2 are
+# joined and pulled up through 200 kOhm. So the two wires are pulled no higher than VREF1 on side 1.
+name = "PCA9306"
+description = "Level translator for I2C, two wires in both directions, VSSOP-8 and SM8"
+manufacturer = "Texas Instruments"
+parts = ["PCA9306DCUR", "PCA9306DCTR", "PCA9306DC1"]
+status = "tested"
+leaves_out = "capacitance and delay"
+model = "Module"
+
+[[datasheet]]
+title = "SCPS113 PCA9306"
+revision = ""
+url = "https://www.ti.com/lit/ds/symlink/pca9306.pdf"
+sha256 = "1cd97c734729f2bfca26ccaa93521c04c373568e4ebe6d892267dba2571e21e6"
+
+[[package]]
+footprint = ["*VSSOP-8*", "*SM8*", "*SSOP-8*", "*TSSOP-8*"]
+page = 4
+source = "pin functions, column of DCT, DCU"
+quote = ["EN 8", "VREF1 2", "VREF2 7"]
+pads = { 1 = "GND", 2 = "VREF1", 3 = "SCL1", 4 = "SDA1", 5 = "SDA2", 6 = "SCL2", 7 = "VREF2", 8 = "EN" }
+
+[[inside]]
+ref = "Q1"
+value = "transistor of a level translator"
+wires = { G = "EN", S = "VREF1", D = "VREF2" }
+
+[[inside]]
+ref = "Q2"
+value = "transistor of a level translator"
+wires = { G = "EN", S = "SCL1", D = "SCL2" }
+
+[[inside]]
+ref = "Q3"
+value = "transistor of a level translator"
+wires = { G = "EN", S = "SDA1", D = "SDA2" }
+
+[[match]]
+when = [{ id = ["PCA9306*"] }]

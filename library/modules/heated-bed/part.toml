@@ -1,0 +1,24 @@
+# A plug-in: board.toml or `plug` wires it up. HEAT1 and HEAT2 are the heating resistor, SENSE1 and SENSE2 the thermistor.
+# Settings: temperature_c, air_c, heater_connected, sensor_connected.
+name = "Heated bed"
+description = "Heated bed of a 3D printer: 24 V and 220 W on a plate of 220 x 220 x 3 mm, with a thermistor of 100 kOhm"
+status = "assumed"
+leaves_out = "the plate has one temperature all over; heat capacity and losses are estimates for aluminium with a sheet on it"
+model = "HeatedBed"
+
+[[datasheet]]
+title = "EPCOS G560 100k"
+revision = "25.09.2001"
+url = "https://www.stockholmviews.com/wp/wp-content/uploads/EPCOS-100K-B57560G104F.pdf"
+sha256 = "8b08c61633a8a77c58caa30eb64543b28e9696047e6625bf9efda1f7c9e50066"
+
+[rules]
+sensor_table = { value = [[-25, 1371886], [0, 333964], [10, 201659], [25, 100000], [40, 52589], [50, 35272], [60, 24161], [75, 14198], [85, 10181], [100, 6369], [110, 4744], [125, 3126], [130, 2737], [140, 2117], [150, 1655], [160, 1307], [175, 934.5], [180, 839.3], [190, 681.3], [200, 557.6], [210, 459.9], [220, 382], [225, 349.1], [240, 269], [250, 227.8], [260, 194.1], [275, 154.2], [280, 143.2], [300, 107.8]], page = 3, source = "resistance by temperature, pages 3 and 4: the thermistor of type 1 in Marlin", quote = ["0 333964", "25 100000", "100 6369", "125 3126"], derived = "row by row from the table on pages 3 and 4" }
+
+[params]
+volts = 24
+watts = 220
+joules_per_k = 420
+watts_per_k = 1.0
+lag_s = 4
+celsius_max = 130

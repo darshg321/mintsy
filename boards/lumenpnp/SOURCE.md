@@ -17,3 +17,18 @@ https://github.com/opulo-inc/lumenpnp/releases/download/v4.1.0/v4-lumenpnp-firmw
 SHA-256 9413435912d5adb37c7f6086d1d48afadfb8ad9587c89ea8ae33fd3ea53d1e99
 
 The Opulo logo is not free, and "Opulo" and "LumenPnP" are trademarks: LICENSE, points 4 and 5. Mind that before showing this board in public.
+
+## What moves on it
+
+`board.toml` hangs the motors of the machine on the board. Where their figures come from:
+
+- Motors of X, Y and Z: LDO-42STH40-1704AC, 1.8 degrees, 1.7 A, 4.2 kg cm (0.41 N m), https://www.opulo.io/products/nema-17-stepper-motor-4-pack,
+  which `bom.json` of the repository names as the source of the part `NEMA17-stepper`. Its resistance and inductance are not given there; they are those
+  of the usual motor in our library.
+- 40 mm for each turn: the firmware reports 320 steps per mm for X and Y (M92) with 64 microsteps (M122), and 40 for Z with 8. With 200 steps for a turn that is
+  40 mm on all three, which is a GT2 pulley of 20 teeth, as in the kit that `bom.json` names.
+- Lengths 433, 487 and 63 mm, homing towards the start: `X_BED_SIZE`, `Y_BED_SIZE`, `Z_MAX_POS`, `HOME_DIR` in
+  https://github.com/MarlinFirmware/Configurations, `config/examples/Opulo/Lumen_REV4/Configuration.h` (branch bugfix-2.1.x).
+- Which level of a switch means that it is pressed: what the firmware itself says to M119, "open" for X and Y and "TRIGGERED" for Z, while all three inputs are high.
+- Which way round each motor is mounted: homing has to reach the switch, and the two motors of Y face each other.
+- Estimates: what the axes weigh, where they stand at first, and all figures of the two small motors of the nozzles (`NEMA11-hollow-shaft-stepper`).

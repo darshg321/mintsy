@@ -370,10 +370,10 @@ fn junction_arrays() {
     for (entry, rule) in rules(&["DiodeArray"]) {
         for junction in rule.params.get("junctions").and_then(Value::as_array).into_iter().flatten() {
             let role = |key: &str| junction[key].as_str().unwrap_or_else(|| panic!("{}: {key}", entry.file));
-            let supply = "B1 Battery POS=/V NEG=GND volts:12 ohms:0.001";
-            let others = [supply, "U4 MCU VSS=GND", "R1 Resistor 1=/V 2=/A ohms:10000"];
-            let fabric = bench(rule, &[], &[(role("a"), "/A"), (role("k"), "GND")], &others);
             let vf = junction["vf"].as_f64().unwrap();
+            let supply = format!("B1 Battery POS=/V NEG=GND volts:{} ohms:0.001", (vf + 6.0).max(12.0));
+            let others = [supply.as_str(), "U4 MCU VSS=GND", "R1 Resistor 1=/V 2=/A ohms:10000"];
+            let fabric = bench(rule, &[], &[(role("a"), "/A"), (role("k"), "GND")], &others);
             near(entry, &format!("{junction}"), volts(&fabric, "/A"), vf + 0.01, 0.02);
         }
     }

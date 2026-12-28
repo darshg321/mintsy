@@ -77,6 +77,8 @@ pub(crate) struct Pin {
     pub processor: u32,
     /// The part wants to hear about the voltage, not only about the level.
     pub watched: bool,
+    /// The voltage here is nothing for `settle`, though the part is an electrical one.
+    pub logic_only: bool,
     /// The last edge has not arrived yet: it still sees `last_level`.
     pub late: bool,
 }
@@ -188,6 +190,8 @@ pub(crate) struct Core {
     pub reactions: Vec<u32>,
     /// Nets whose fight between outputs is looked at again before it is reported.
     pub fights: Vec<u32>,
+    /// Nets that something weak has taken beyond a rating, and whether that has been looked at a second time.
+    pub strays: Vec<(u32, bool)>,
     /// Which addresses have answered on each I2C bus.
     pub i2c_buses: Vec<crate::silence::Bus>,
     /// The chips that run programs, and what their pins have heard.
@@ -267,6 +271,7 @@ impl Core {
             later: Vec::new(),
             reactions: Vec::new(),
             fights: Vec::new(),
+            strays: Vec::new(),
             i2c_buses: Vec::new(),
             processors: Vec::new(),
             events: Vec::new(),

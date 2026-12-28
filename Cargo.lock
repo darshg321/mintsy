@@ -551,6 +551,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
+name = "buzzer"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+ "testbench",
+]
+
+[[package]]
 name = "bytemuck"
 version = "1.25.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1707,6 +1717,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "heaters"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+ "testbench",
+]
+
+[[package]]
 name = "hermit-abi"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1749,6 +1769,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bddab54b28b8a2c2c8b5c976a5a325b3f166910cf5b0f64f0a415e9317072a89"
 dependencies = [
  "typenum",
+]
+
+[[package]]
+name = "i2c_switch"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+ "testbench",
+ "tmp117",
 ]
 
 [[package]]
@@ -2128,6 +2159,7 @@ dependencies = [
  "avr8",
  "bmp280",
  "board",
+ "buzzer",
  "chargers",
  "crsf",
  "ecp5",
@@ -2136,6 +2168,8 @@ dependencies = [
  "esp32s3",
  "gps_ublox",
  "hdmi_monitor",
+ "heaters",
+ "i2c_switch",
  "ice40",
  "icm42688p",
  "icm456xx",
@@ -2147,6 +2181,7 @@ dependencies = [
  "qmc5883l",
  "qmc6309",
  "rp2040",
+ "rs485",
  "sd_card",
  "sdram",
  "sgp4x",
@@ -2154,6 +2189,8 @@ dependencies = [
  "spi_nand",
  "ssd1306",
  "st25dvxxkc",
+ "stepper_driver",
+ "stepper_motor",
  "stm32",
  "tcs34xx",
  "tft",
@@ -3325,6 +3362,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rs485"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+ "testbench",
+]
+
+[[package]]
 name = "rustc-hash"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3719,6 +3766,27 @@ name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
+
+[[package]]
+name = "stepper_driver"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+ "stepper_motor",
+ "testbench",
+]
+
+[[package]]
+name = "stepper_motor"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+ "testbench",
+]
 
 [[package]]
 name = "stm32"

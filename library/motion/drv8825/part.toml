@@ -1,0 +1,59 @@
+name = "DRV8825"
+description = "Stepper driver, STEP/DIR, up to 1/32 step, 2.5 A, 8.2 to 45 V, HTSSOP-28"
+manufacturer = "Texas Instruments"
+parts = ["DRV8825PWP", "DRV8825PWPR"]
+status = "tested"
+leaves_out = "the single pulses of the chopper with their noise, ripple and decay modes (what is simulated is the average current), minimum pulse widths. The time in which the chip warms up is an estimate"
+model = "StepDriver"
+
+[[datasheet]]
+title = "SLVSA73F DRV8825"
+revision = "F, July 2014"
+url = "https://www.ti.com/lit/ds/symlink/drv8825.pdf"
+sha256 = "89082db6394fb0bc8115bfc7f2842c6cea83b2cd92fa297cfcefbda5da8d4179"
+
+[functions]
+VM = ["VMA", "VMB", "VMOT"]
+ENABLE = ["nENBL", "~{ENBL}", "~{ENABLE}", "EN"]
+RESET = ["nRESET", "~{RESET}", "RST"]
+SLEEP = ["nSLEEP", "~{SLEEP}", "SLP"]
+FAULT = ["nFAULT", "~{FAULT}", "FLT"]
+HOME = ["nHOME", "~{HOME}"]
+VREF = ["AVREF"]
+VREF2 = ["BVREF"]
+MS1 = ["MODE0", "M0"]
+MS2 = ["MODE1", "M1"]
+MS3 = ["MODE2", "M2"]
+SENSE1 = ["ISENA"]
+SENSE2 = ["ISENB"]
+OUT1A = ["AOUT1"]
+OUT1B = ["AOUT2"]
+OUT2A = ["BOUT1"]
+OUT2B = ["BOUT2"]
+VREG = ["V3P3OUT"]
+
+[rules]
+supply_vm = { value = [8.2, 45.0], page = 4, source = "recommended operating conditions", quote = "V(VMx) Motor power supply voltage range (1) 8.2 45 V" }
+motor_volts_abs = { value = 47.0, page = 4, source = "absolute maximum ratings", quote = "Power supply voltage –0.3 47 V" }
+input_levels = { value = [0.7, 2.2], page = 6, source = "logic-level inputs, volts", quote = ["VIL Input low voltage 0 0.7 V", "VIH Input high voltage 2.2 5.25 V"] }
+amps_peak = { value = 2.5, page = 1, source = "features, at 24 V and 25 °C", quote = "2.5-A" }
+rds_on_low = { value = 0.2, page = 6, source = "motor drivers, typical at 25 °C", quote = "TJ = 25°C 0.2" }
+rds_on_high = { value = 0.2, page = 6, source = "motor drivers, typical at 25 °C", quote = "TJ = 25°C 0.2" }
+loss_ohms = { value = 0.5, page = 6, source = "motor drivers, typical at 85 °C", quote = "TJ = 85°C 0.25 0.32", derived = "two transistors in line in each coil: 0.25 + 0.25" }
+idle_ma = { value = 5, page = 6, source = "power supplies, typical", quote = "IVM VM operating supply current V(VMx) = 24 V 5 8 mA" }
+reference_gain = { value = 5, page = 12, source = "current regulation: I = V(xVREF) / (5 x RISENSE)", quote = "If a 0.25-Ω sense resistor is used and the VREFx pin is 2.5 V", derived = "2.5 V / (5 x 0.25 Ω) = 2 A" }
+vref_max = { value = 3.5, page = 4, source = "recommended operating conditions", quote = "V(VREF) VREF input voltage (2) 1 3.5 V" }
+kelvin_per_watt = { value = 31.6, page = 5, source = "thermal information", quote = "RθJA Junction-to-ambient thermal resistance (2) 31.6" }
+shutdown_c = { value = 160, page = 6, source = "protection circuits, typical", quote = "tTSD Thermal shutdown temperature Die temperature 150 160 180 °C" }
+pull_down_ohms = { value = 100000, page = 14, source = "indexer", quote = "MODEx have internal pulldown resistors of 100 k" }
+microsteps = { value = [1, 2, 4, 8, 16, 32, 32, 32], page = 13, source = "table 1, by MODE2, MODE1 and MODE0", quote = ["0 0 0 Full step", "0 0 1 1/2 step", "0 1 0 1/4 step", "0 1 1 8 microsteps/step", "1 0 0 16 microsteps/step", "1 0 1 32 microsteps/step"] }
+
+[[package]]
+footprint = ["*HTSSOP-28*", "*TSSOP-28*"]
+page = 3
+source = "pin functions"
+quote = ["CP1 1", "CP2 2", "GND 14, 28", "VCP 3", "VMA 4", "VMB 11", "V3P3OUT 15", "AVREF 12", "BVREF 13", "nENBL 21", "nRESET 16"]
+pads = { 1 = "CP1", 2 = "CP2", 3 = "VCP", 4 = "VM", 5 = "OUT1A", 6 = "SENSE1", 7 = "OUT1B", 8 = "OUT2B", 9 = "SENSE2", 10 = "OUT2A", 11 = "VM", 12 = "VREF", 13 = "VREF2", 14 = "GND", 15 = "VREG", 16 = "RESET", 17 = "SLEEP", 18 = "FAULT", 19 = "DECAY", 20 = "DIR", 21 = "ENABLE", 22 = "STEP", 23 = "NC", 24 = "MS1", 25 = "MS2", 26 = "MS3", 27 = "HOME", 28 = "GND", 29 = "GND", EP = "GND" }
+
+[[match]]
+when = [{ id = ["DRV8825", "DRV8825PWP*"] }]

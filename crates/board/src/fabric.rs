@@ -1,5 +1,6 @@
 use crate::bus::{I2cLink, SpiLink};
 use crate::charge::Charge;
+use crate::checks::STRAY_TIMERS;
 use crate::clock::{CLOCK_TIMERS, Clock};
 use crate::ears::EAR_TIMERS;
 use crate::part::{Ctx, Part};
@@ -82,6 +83,8 @@ pub struct Fabric {
     pub(crate) i2c_rates: Vec<(PinId, u32)>,
     /// Buses whose lines rise too slowly for their speed, by the master's SCL pin.
     pub(crate) i2c_slow: Vec<PinId>,
+    /// Clock and data of the bus that was last asked for, and of those behind switches on it.
+    pub(crate) i2c_buses: Vec<[u32; 2]>,
     /// Clock signal of the SPI byte that is being played as edges, `NONE` otherwise. The chips on it have heard the byte.
     pub(crate) expanding: u32,
     /// Storage of `pass_bits`: clock pins, and pins with the bits at them.
@@ -143,6 +146,7 @@ impl Fabric {
             i2c_data: Vec::new(),
             i2c_rates: Vec::new(),
             i2c_slow: Vec::new(),
+            i2c_buses: Vec::new(),
             expanding: NONE,
             shifting: Vec::new(),
             bits_known: Vec::new(),
@@ -204,6 +208,7 @@ impl Fabric {
                     ear: NONE,
                     processor,
                     watched: false,
+                    logic_only: false,
                     late: false,
                 });
                 core.pin_info.push(PinInfo {
@@ -336,7 +341,8 @@ impl Fabric {
             core.pins.iter().map(|p| p.processor != NONE || is_listener(core, &self.parts, p.part)).collect();
         core.paths = Paths::new(std::mem::take(&mut core.joins), &pin_net, &listening, &supply);
 
-        let electrical = core.pins.iter().filter(|p| p.net != NONE && core.part_info[p.part.0 as usize].electrical);
+        let electrical =
+            core.pins.iter().filter(|p| p.net != NONE && !p.logic_only && core.part_info[p.part.0 as usize].electrical);
         core.electrical_on = Lists::new(count, electrical.map(|p| (p.net, p.part.0)));
         let rails = core
             .part_info
@@ -425,6 +431,7 @@ impl Fabric {
                 PLAY_TIMERS => self.play_due(PinId(token)),
                 WIRE_TIMERS => self.late_due(PinId(token)),
                 RAIL_TIMERS => self.rail_due(token),
+                STRAY_TIMERS => self.core.judge_stray(token),
                 _ => self.call(part.0 as usize, |p, ctx| p.on_timer(ctx, token)),
             }
             self.settle();

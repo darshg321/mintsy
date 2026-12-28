@@ -1,0 +1,32 @@
+name = "SM712"
+description = "Protection for the two wires of an RS-485 bus, -7 V to 12 V, SOT-23"
+manufacturer = "Littelfuse and others"
+parts = ["SM712-02HTG", "SM712.TCT", "SM712"]
+status = "tested"
+leaves_out = "pulses: a clamp is only seen to limit steady voltages. Leakage, capacitance"
+model = "DiodeArray"
+by_pad = true
+
+[[datasheet]]
+title = "SM712 Series"
+revision = ""
+url = "https://www.littelfuse.com/~/media/electronics/datasheets/tvs_diode_arrays/littelfuse_tvs_diode_array_sm712_datasheet.pdf.pdf"
+sha256 = "58740de6ec6dbd73cbe73bacfccdbb80e50140351292aebcedbd4ae5aff756db"
+
+[rules]
+junctions = { page = 2, source = "electrical characteristics, reverse breakdown voltage, the least", quote = ["IR=1mA, Pin 3 to Pin 1 or Pin 2 7.5 V", "IR=1mA, Pin 1 or Pin 2 to Pin 3 13.3 V"], value = [
+  { a = "GND", k = "IO1", vf = 7.5, breakdown = true },
+  { a = "GND", k = "IO2", vf = 7.5, breakdown = true },
+  { a = "IO1", k = "GND", vf = 13.3, breakdown = true },
+  { a = "IO2", k = "GND", vf = 13.3, breakdown = true },
+] }
+
+[[package]]
+footprint = ["*"]
+page = 2
+source = "the table names the pins: 1 and 2 are the lines"
+quote = "Pin 1 or Pin 2 to Pin 3"
+pads = { 1 = "IO1", 2 = "IO2", 3 = "GND" }
+
+[[match]]
+when = [{ id = ["SM712*"], pins = 3 }]

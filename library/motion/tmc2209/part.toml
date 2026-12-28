@@ -1,0 +1,54 @@
+name = "TMC2209"
+description = "Stepper driver, STEP/DIR and one-wire UART, 2 A RMS, 4.75 to 29 V, QFN-28"
+manufacturer = "Trinamic (Analog Devices)"
+parts = ["TMC2209-LA", "TMC2209-LA-T"]
+status = "tested"
+leaves_out = "the single pulses of the chopper with their noise, ripple and tuning registers (what is simulated is the average current), CoolStep, programming of the OTP memory, an external clock, interpolation to 256 microsteps, freewheeling and braking at standstill. StallGuard follows the load as figure 11.1 shows it, but its numbers are an estimate, as is the time in which the chip warms up"
+model = "TMC22xx"
+
+[[datasheet]]
+title = "TMC2209 datasheet"
+revision = "1.09, February 2023"
+url = "https://www.analog.com/media/en/technical-documentation/data-sheets/TMC2209_datasheet_rev1.09.pdf"
+sha256 = "1d9e8eed9ad2edc17b112c1d54e3c468c34102a629bc3dbf729828919a7b0893"
+
+[functions]
+MS1 = ["MS1_AD0", "MS1_ADDR0", "MS1/AD0", "AD0"]
+MS2 = ["MS2_AD1", "MS2_ADDR1", "MS2/AD1", "AD1"]
+PDN_UART = ["PDN/UART", "PDN", "UART", "PDN_{UART}"]
+ENN = ["EN", "~{EN}", "EN_N", "nEN"]
+VS = ["VM", "VMOT"]
+VCC_IO = ["VIO", "VCCIO"]
+STDBY = ["STANDBY"]
+"5VOUT" = ["5VO", "V5OUT"]
+VREF = ["AIN_IREF"]
+
+[rules]
+supply_vs = { value = [4.7, 29.0], page = 75, source = "operational range: from the lowest with 5VOUT bridged to the highest", quote = ["Supply voltage (using internal +5V regulator) VVS 5.5 29 V", "(internal +5V regulator bridged: V5VOUT=VVS) VVS 4.7 5.4 V"] }
+supply_vcc_io = { value = [3.0, 5.25], page = 75, source = "operational range", quote = "I/O supply voltage VVIO 3.00 5.25 V" }
+motor_volts_abs = { value = 33.0, page = 75, source = "absolute maximum ratings", quote = "Supply and bridge voltage max. *) VVMAX 33 V" }
+amps_peak = { value = 2.8, page = 75, source = "operational range, sine wave peak", quote = "Peak output current per motor coil output (sine wave peak) IOx 2.8 A" }
+rds_on_low = { value = 0.17, page = 76, source = "motor driver section, typical", quote = "RDSON lowside MOSFET RONL measure at 200mA, 0.170 0.21" }
+rds_on_high = { value = 0.17, page = 76, source = "motor driver section, typical", quote = "RDSON highside MOSFET RONH measure at 200mA, 0.170 0.21" }
+idle_ma = { value = 7.5, page = 76, source = "power supply current, typical", quote = "Total supply current, operating, IS fCLK=12MHz, 35kHz 7.5 mA" }
+clock_hz = { value = 12e6, page = 77, source = "clock oscillator, typical at 25 °C", quote = "fCLKOSC tJ= 25°C 11.5 12.0 12.5 MHz" }
+sense_volts = { value = 0.325, page = 78, source = "sense resistor voltage levels, vsense=0", quote = "VSRTL vsense=0 325 mV" }
+sense_volts_high = { value = 0.18, page = 78, source = "sense resistor voltage levels, vsense=1", quote = "VSRTH vsense=1 180 mV" }
+sense_extra_ohms = { value = 0.02, page = 78, source = "sense resistor voltage levels", quote = "RBRxy 20 mΩ" }
+loss_ohms = { value = 0.7, page = 80, source = "thermal characteristics", quote = "Typical power dissipation PD StealthChop or SpreadCycle, 1.0A RMS 1.4 W", derived = "1.4 W / (1.0 A * 1.414)^2; the 2.8 W at 1.4 A of the same table give the same" }
+kelvin_per_watt = { value = 30, page = 80, source = "thermal characteristics, board with four layers", quote = "A thermal resistance of 30K/W for a typical board" }
+microsteps = { value = [8, 32, 64, 16], page = 14, source = "section 3.4, by MS2 and MS1", quote = ["GND GND 8 microsteps", "GND VCC_IO 32 microsteps", "VCC_IO GND 64 microsteps", "VCC_IO VCC_IO 16 microsteps"] }
+version = { value = 0x21, page = 25, source = "table 5.1, IOIN", quote = "VERSION: 0x21=first version of the IC" }
+
+[params]
+ioin = ["ENN", "", "MS1", "MS2", "DIAG", "", "PDN_UART", "STEP", "SPREAD", "DIR"] # table 5.1, by bit
+
+[[package]]
+footprint = ["*QFN-28*", "*TQFN-28*"]
+page = 9
+source = "section 2.2; the pad under the chip is ground"
+quote = ["ENN 2", "GND 3, 18", "5VOUT 8", "DIAG 11", "INDEX 12"]
+pads = { 1 = "OB2", 2 = "ENN", 3 = "GND", 4 = "CPO", 5 = "CPI", 6 = "VCP", 7 = "SPREAD", 8 = "5VOUT", 9 = "MS1", 10 = "MS2", 11 = "DIAG", 12 = "INDEX", 13 = "CLK", 14 = "PDN_UART", 15 = "VCC_IO", 16 = "STEP", 17 = "VREF", 18 = "GND", 19 = "DIR", 20 = "STDBY", 21 = "OA2", 22 = "VS", 23 = "BRA", 24 = "OA1", 25 = "NC", 26 = "OB1", 27 = "BRB", 28 = "VS", 29 = "GND", "EP" = "GND" }
+
+[[match]]
+when = [{ id = ["TMC2209*"] }]

@@ -1,0 +1,384 @@
+# A board on a board, or under one: a shield has the same contacts. What is on it is under [[inside]]; the pins are called after the ports of
+# the processor, and under [functions] are Arduino's names for them, from pins_arduino.h of the core 1.8.8 (variants/mega).
+name = "Arduino Mega 2560"
+description = "Board with an ATmega2560, 5 V regulator and serial bridge, as the shields for printers have under them"
+manufacturer = "Arduino"
+parts = ["A000067", "Arduino Mega 2560 R3"]
+status = "assumed"
+leaves_out = "the bridge of the original, an ATmega16U2 with a program of its own: what is simulated is the CH340G that most copies have. The regulator is an AMS1117 instead of an NCP1117, the transistor of the USB supply an IRLML6402 instead of an FDN340P, the fuse is missing"
+model = "Module"
+
+[[datasheet]]
+title = "A000067 Arduino Mega 2560 Rev3"
+revision = "23/12/2026"
+url = "https://docs.arduino.cc/resources/datasheets/A000067-datasheet.pdf"
+sha256 = "09ec44981680bbf1d773e9b7269b2061d3ca1ac3922e0d3a637b655eef05f28c"
+
+[functions]
+VIN = ["Vin"]
+5V = ["+5V", "5V0"]
+3V3 = ["+3V3", "3.3V", "3V3_OUT"]
+RESET = ["RST", "RES", "~{RESET}"]
+PE0 = ["D0", "IO0", "0", "RX", "RX0", "D0_RX0", "D0/RX0"]
+PE1 = ["D1", "IO1", "1", "TX", "TX0", "D1_TX0", "D1/TX0"]
+PE4 = ["D2", "IO2", "2"]
+PE5 = ["D3", "IO3", "3"]
+PG5 = ["D4", "IO4", "4"]
+PE3 = ["D5", "IO5", "5"]
+PH3 = ["D6", "IO6", "6"]
+PH4 = ["D7", "IO7", "7"]
+PH5 = ["D8", "IO8", "8"]
+PH6 = ["D9", "IO9", "9"]
+PB4 = ["D10", "IO10", "10"]
+PB5 = ["D11", "IO11", "11"]
+PB6 = ["D12", "IO12", "12"]
+PB7 = ["D13", "IO13", "13"]
+PJ1 = ["D14", "IO14", "14", "TX3", "D14_TX3"]
+PJ0 = ["D15", "IO15", "15", "RX3", "D15_RX3"]
+PH1 = ["D16", "IO16", "16", "TX2", "D16_TX2"]
+PH0 = ["D17", "IO17", "17", "RX2", "D17_RX2"]
+PD3 = ["D18", "IO18", "18", "TX1", "D18_TX1"]
+PD2 = ["D19", "IO19", "19", "RX1", "D19_RX1"]
+PD1 = ["D20", "IO20", "20", "SDA", "D20_SDA"]
+PD0 = ["D21", "IO21", "21", "SCL", "D21_SCL"]
+PA0 = ["D22", "IO22", "22"]
+PA1 = ["D23", "IO23", "23"]
+PA2 = ["D24", "IO24", "24"]
+PA3 = ["D25", "IO25", "25"]
+PA4 = ["D26", "IO26", "26"]
+PA5 = ["D27", "IO27", "27"]
+PA6 = ["D28", "IO28", "28"]
+PA7 = ["D29", "IO29", "29"]
+PC7 = ["D30", "IO30", "30"]
+PC6 = ["D31", "IO31", "31"]
+PC5 = ["D32", "IO32", "32"]
+PC4 = ["D33", "IO33", "33"]
+PC3 = ["D34", "IO34", "34"]
+PC2 = ["D35", "IO35", "35"]
+PC1 = ["D36", "IO36", "36"]
+PC0 = ["D37", "IO37", "37"]
+PD7 = ["D38", "IO38", "38"]
+PG2 = ["D39", "IO39", "39"]
+PG1 = ["D40", "IO40", "40"]
+PG0 = ["D41", "IO41", "41"]
+PL7 = ["D42", "IO42", "42"]
+PL6 = ["D43", "IO43", "43"]
+PL5 = ["D44", "IO44", "44"]
+PL4 = ["D45", "IO45", "45"]
+PL3 = ["D46", "IO46", "46"]
+PL2 = ["D47", "IO47", "47"]
+PL1 = ["D48", "IO48", "48"]
+PL0 = ["D49", "IO49", "49"]
+PB3 = ["D50", "IO50", "50", "D50_MISO"]
+PB2 = ["D51", "IO51", "51", "D51_MOSI"]
+PB1 = ["D52", "IO52", "52", "D52_SCK"]
+PB0 = ["D53", "IO53", "53", "D53_CS", "D53_SS"]
+PF0 = ["A0", "D54"]
+PF1 = ["A1", "D55"]
+PF2 = ["A2", "D56"]
+PF3 = ["A3", "D57"]
+PF4 = ["A4", "D58"]
+PF5 = ["A5", "D59"]
+PF6 = ["A6", "D60"]
+PF7 = ["A7", "D61"]
+PK0 = ["A8", "D62"]
+PK1 = ["A9", "D63"]
+PK2 = ["A10", "D64"]
+PK3 = ["A11", "D65"]
+PK4 = ["A12", "D66"]
+PK5 = ["A13", "D67"]
+PK6 = ["A14", "D68"]
+PK7 = ["A15", "D69"]
+
+# names of the pads on the shields of the RepRap project, first drawn in Eagle
+[[package]]
+footprint = ["*ARDUINO_MEGA_SHIELD*", "*ARDUINO-MEGA-SHIELD*"]
+source = "pins_arduino.h of the core 1.8.8, variants/mega"
+[package.pads]
+D0 = "PE0"
+D1 = "PE1"
+D2 = "PE4"
+D3 = "PE5"
+D4 = "PG5"
+D5 = "PE3"
+D6 = "PH3"
+D7 = "PH4"
+D8 = "PH5"
+D9 = "PH6"
+D10 = "PB4"
+D11 = "PB5"
+D12 = "PB6"
+D13 = "PB7"
+D14 = "PJ1"
+D15 = "PJ0"
+D16 = "PH1"
+D17 = "PH0"
+D18 = "PD3"
+D19 = "PD2"
+D20 = "PD1"
+D21 = "PD0"
+D22 = "PA0"
+D23 = "PA1"
+D24 = "PA2"
+D25 = "PA3"
+D26 = "PA4"
+D27 = "PA5"
+D28 = "PA6"
+D29 = "PA7"
+D30 = "PC7"
+D31 = "PC6"
+D32 = "PC5"
+D33 = "PC4"
+D34 = "PC3"
+D35 = "PC2"
+D36 = "PC1"
+D37 = "PC0"
+D38 = "PD7"
+D39 = "PG2"
+D40 = "PG1"
+D41 = "PG0"
+D42 = "PL7"
+D43 = "PL6"
+D44 = "PL5"
+D45 = "PL4"
+D46 = "PL3"
+D47 = "PL2"
+D48 = "PL1"
+D49 = "PL0"
+D50 = "PB3"
+D51 = "PB2"
+D52 = "PB1"
+D53 = "PB0"
+A0 = "PF0"
+A1 = "PF1"
+A2 = "PF2"
+A3 = "PF3"
+A4 = "PF4"
+A5 = "PF5"
+A6 = "PF6"
+A7 = "PF7"
+A8 = "PK0"
+A9 = "PK1"
+A10 = "PK2"
+A11 = "PK3"
+A12 = "PK4"
+A13 = "PK5"
+A14 = "PK6"
+A15 = "PK7"
+RX = "PE0"
+TX = "PE1"
+"3.3V" = "3V3"
+RES = "RESET"
+VIN = "VIN"
+AREF = "AREF"
+"5V@0" = "5V"
+"5V@1" = "5V"
+"5V@2" = "5V"
+"GND@0" = "GND"
+"GND@1" = "GND"
+"GND@2" = "GND"
+"GND@3" = "GND"
+"GND@4" = "GND"
+
+[[inside]]
+ref = "U3"
+value = "ATmega2560-16AU"
+at = [6.0, 4.0]
+size = [16.0, 16.0]
+[inside.wires]
+PE0 = "PE0"
+PE1 = "PE1"
+PE4 = "PE4"
+PE5 = "PE5"
+PG5 = "PG5"
+PE3 = "PE3"
+PH3 = "PH3"
+PH4 = "PH4"
+PH5 = "PH5"
+PH6 = "PH6"
+PB4 = "PB4"
+PB5 = "PB5"
+PB6 = "PB6"
+PB7 = "PB7"
+PJ1 = "PJ1"
+PJ0 = "PJ0"
+PH1 = "PH1"
+PH0 = "PH0"
+PD3 = "PD3"
+PD2 = "PD2"
+PD1 = "PD1"
+PD0 = "PD0"
+PA0 = "PA0"
+PA1 = "PA1"
+PA2 = "PA2"
+PA3 = "PA3"
+PA4 = "PA4"
+PA5 = "PA5"
+PA6 = "PA6"
+PA7 = "PA7"
+PC7 = "PC7"
+PC6 = "PC6"
+PC5 = "PC5"
+PC4 = "PC4"
+PC3 = "PC3"
+PC2 = "PC2"
+PC1 = "PC1"
+PC0 = "PC0"
+PD7 = "PD7"
+PG2 = "PG2"
+PG1 = "PG1"
+PG0 = "PG0"
+PL7 = "PL7"
+PL6 = "PL6"
+PL5 = "PL5"
+PL4 = "PL4"
+PL3 = "PL3"
+PL2 = "PL2"
+PL1 = "PL1"
+PL0 = "PL0"
+PB3 = "PB3"
+PB2 = "PB2"
+PB1 = "PB1"
+PB0 = "PB0"
+PF0 = "PF0"
+PF1 = "PF1"
+PF2 = "PF2"
+PF3 = "PF3"
+PF4 = "PF4"
+PF5 = "PF5"
+PF6 = "PF6"
+PF7 = "PF7"
+PK0 = "PK0"
+PK1 = "PK1"
+PK2 = "PK2"
+PK3 = "PK3"
+PK4 = "PK4"
+PK5 = "PK5"
+PK6 = "PK6"
+PK7 = "PK7"
+VCC = "5V"
+AVCC = "5V"
+GND = "GND"
+AREF = "AREF"
+RESET = "RESET"
+XTAL1 = "XTAL1"
+XTAL2 = "XTAL2"
+
+[[inside]]
+ref = "Y1"
+value = "16MHz"
+symbol = "Device:Crystal"
+wires = { 1 = "XTAL1", 2 = "XTAL2" }
+
+[[inside]]
+ref = "R1"
+value = "10k"
+symbol = "Device:R"
+wires = { 1 = "RESET", 2 = "5V" }
+
+[[inside]]
+ref = "S1"
+value = "RESET"
+symbol = "Switch:SW_Push"
+wires = { 1 = "RESET", 2 = "GND" }
+
+[[inside]]
+ref = "D3"
+value = "LED"
+symbol = "Device:LED"
+wires = { A = "PB7", K = "LED_L" }
+
+[[inside]]
+ref = "R2"
+value = "1k"
+symbol = "Device:R"
+wires = { 1 = "LED_L", 2 = "GND" }
+
+# the socket for the computer and its bridge. Its line DTR restarts the processor when a program opens the port.
+[[inside]]
+ref = "J1"
+value = "USB-B"
+symbol = "Connector:USB_B"
+at = [-45.0, -12.0]
+size = [16.0, 12.0]
+wires = { VBUS = "VBUS", DM = "USB_DM", DP = "USB_DP", GND = "GND" }
+
+[[inside]]
+ref = "U1"
+value = "CH340G"
+at = [-30.0, -12.0]
+size = [10.0, 6.0]
+wires = { VCC = "5V", GND = "GND", V3 = "BRIDGE_3V3", "UD+" = "USB_DP", "UD-" = "USB_DM", TXD = "BRIDGE_TX", RXD = "BRIDGE_RX", DTR = "DTR", XI = "BRIDGE_X1", XO = "BRIDGE_X2" }
+
+[[inside]]
+ref = "Y2"
+value = "12MHz"
+symbol = "Device:Crystal"
+wires = { 1 = "BRIDGE_X1", 2 = "BRIDGE_X2" }
+
+[[inside]]
+ref = "C1"
+value = "100n"
+symbol = "Device:C"
+wires = { 1 = "BRIDGE_3V3", 2 = "GND" }
+
+[[inside]]
+ref = "C2"
+value = "100n"
+symbol = "Device:C"
+wires = { 1 = "DTR", 2 = "RESET" }
+
+[[inside]]
+ref = "R3"
+value = "1k"
+symbol = "Device:R"
+wires = { 1 = "BRIDGE_TX", 2 = "PE0" }
+
+[[inside]]
+ref = "R4"
+value = "1k"
+symbol = "Device:R"
+wires = { 1 = "BRIDGE_RX", 2 = "PE1" }
+
+# 5 V from VIN, or from the computer as long as VIN is below 6.6 V: half of it is compared with 3.3 V
+[[inside]]
+ref = "U2"
+value = "AMS1117-5.0"
+symbol = "Regulator_Linear:AMS1117-5.0"
+wires = { VI = "VIN", VO = "5V", GND = "GND" }
+
+[[inside]]
+ref = "U4"
+value = "AMS1117-3.3"
+symbol = "Regulator_Linear:AMS1117-3.3"
+wires = { VI = "5V", VO = "3V3", GND = "GND" }
+
+[[inside]]
+ref = "R5"
+value = "10k"
+symbol = "Device:R"
+wires = { 1 = "VIN", 2 = "HALF" }
+
+[[inside]]
+ref = "R6"
+value = "10k"
+symbol = "Device:R"
+wires = { 1 = "HALF", 2 = "GND" }
+
+[[inside]]
+ref = "U5"
+value = "LM358"
+symbol = "Amplifier_Operational:LM358"
+wires = { "V+" = "5V", "V-" = "GND", "1IN+" = "HALF", "1IN-" = "3V3", "1OUT" = "GATE", "2IN+" = "GND", "2IN-" = "UNUSED", "2OUT" = "UNUSED" }
+
+[[inside]]
+ref = "Q1"
+value = "IRLML6402"
+symbol = "Transistor_FET:IRLML6402"
+wires = { G = "GATE", S = "5V", D = "VBUS" }
+
+[[match]]
+when = [
+  { id = ["ARDUINO_MEGA_SHIELD", "Arduino_Mega2560*", "Arduino Mega*", "A000067"] },
+  { symbol = ["*:Arduino_Mega2560*", "*:Arduino_MEGA*", "*:Arduino_Mega*"] },
+]

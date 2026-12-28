@@ -244,6 +244,9 @@ impl I2cTarget for Guard {
     fn stop(&mut self, ctx: &mut Ctx) {
         self.call(ctx, |part, ctx| part.i2c().map(|i2c| i2c.stop(ctx)));
     }
+    fn passes(&self, to: &mut Vec<[PinId; 2]>) {
+        self.ask(|part| part.i2c().map(|i2c| i2c.passes(to)));
+    }
 }
 impl I2sTarget for Guard {
     fn pins(&self) -> I2sPins {

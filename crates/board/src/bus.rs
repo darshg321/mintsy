@@ -424,9 +424,11 @@ impl Fabric {
         } else {
             (address, read)
         };
+        self.find_i2c_buses([clock, data]);
         for link in &self.i2c {
             let part = PartId(link.part);
-            if !joined(link.clock, clock) || !joined(link.data, data) {
+            let is_here = |bus: &[u32; 2]| joined(link.clock, bus[0]) && joined(link.data, bus[1]);
+            if !self.i2c_buses.iter().any(is_here) {
                 if joined(link.clock, data) && joined(link.data, clock) {
                     self.core.unreachable(part, "I2C", &link.pins, &[Some(scl), Some(sda)]);
                     explained = true;
@@ -474,6 +476,30 @@ impl Fabric {
             self.core.i2c_asked(scl, address, taken);
         }
         if taken { I2cResult::Ack } else { I2cResult::Nack }
+    }
+    /// The bus of this clock and data, and all that switches connect with it now, into `i2c_buses`.
+    fn find_i2c_buses(&mut self, first: [u32; 2]) {
+        let mut buses = std::mem::take(&mut self.i2c_buses);
+        buses.clear();
+        buses.push(first);
+        let (mut at, mut pins) = (0, Vec::new());
+        while let Some(bus) = buses.get(at).copied() {
+            at += 1;
+            for link in self.i2c.iter().filter(|link| joined(link.clock, bus[0]) && joined(link.data, bus[1])) {
+                if self.core.part_info[link.part as usize].powered
+                    && let Some(target) = self.parts[link.part as usize].as_mut().and_then(|part| part.i2c())
+                {
+                    target.passes(&mut pins);
+                }
+            }
+            for wires in pins.drain(..) {
+                let next = wires.map(|pin| self.core.signal(pin));
+                if !buses.contains(&next) {
+                    buses.push(next);
+                }
+            }
+        }
+        self.i2c_buses = buses;
     }
     /// Speed of the bus whose master has its clock at this pin.
     pub(crate) fn i2c_hz(&self, scl: PinId) -> u32 {
