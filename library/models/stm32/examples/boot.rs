@@ -249,8 +249,8 @@ impl Wiretap {
         let board = machine.board();
         for event in board.take_trace() {
             let (ns, part, text) = match event {
-                TraceEvent::Spi { ns, part, mosi, miso } => (ns, Some(part), format!("{mosi:02x}/{miso:02x}")),
-                TraceEvent::I2c { ns, part, kind, byte } => (ns, part, format!("{kind:?} {byte:02x}")),
+                TraceEvent::Spi { ns, part, mosi, miso, .. } => (ns, Some(part), format!("{mosi:02x}/{miso:02x}")),
+                TraceEvent::I2c { ns, part, kind, byte, .. } => (ns, part, format!("{kind:?} {byte:02x}")),
                 _ => continue,
             };
             if self.left > 0 && part.is_some_and(|p| board.part_name(p) == self.chip) {

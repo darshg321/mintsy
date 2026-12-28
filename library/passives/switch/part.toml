@@ -17,18 +17,19 @@ params = { closed = true, latching = true }
 when = [
   { symbol = ["*:SolderJumper_2_Bridged*", "*:Jumper_2_Bridged*", "*:NetTie_2*"], pins = 2 },
   { id = ["SolderJumper_2_Bridged*", "NetTie_2*"], pins = 2 },
+  { symbol = ["*:SJ", "*:SJ_*"], id = ["Closed*"], pins = 2 },
 ]
 note = "joined by copper"
 params = { closed = true, latching = true }
 
 # A symbol of a switch on the footprint of a push button.
 [[match]]
-when = [{ footprint = ["*SW_SPST_B3*", "*SW_SPST_CK_*", "*SW_SPST_EV*", "*SW_SPST_FSM*", "*SW_SPST_Omron_B3*", "*SW_SPST_Panasonic_EV*", "*SW_SPST_PTS*", "*SW_SPST_SK*", "*SW_SPST_TL3*", "*SW_SPST_TS-*", "*SW_PUSH*"], refs = ["SW", "S", "KEY", "BTN", "BOOT", "RST", "RESET"], pins = 2 }]
+when = [{ footprint = ["*SW_SPST_B3*", "*SW_SPST_CK_*", "*SW_SPST_EV*", "*SW_SPST_FSM*", "*SW_SPST_Omron_B3*", "*SW_SPST_Panasonic_EV*", "*SW_SPST_PTS*", "*SW_SPST_SK*", "*SW_SPST_TL3*", "*SW_SPST_TS-*", "*SW_PUSH*"], refs = ["SW", "S", "KEY", "BTN", "BUT", "BUTTON", "PB", "BOOT", "RST", "RESET"], pins = 2 }]
 params = { closed = false }
 
 [[match]]
 when = [
-  { symbol = ["*:SolderJumper_2_Open*", "*:Jumper_2_Open*"], pins = 2 },
+  { symbol = ["*:SolderJumper_2_Open*", "*:Jumper_2_Open*", "*:SJ", "*:SJ_*"], pins = 2 },
   { refs = ["JP"], footprint = ["*Open*"], pins = 2 },
   { symbol = ["*:SW_SPST*", "*:SW_Slide*", "*:SW_DIP_x01*"], pins = 2 },
 ]
@@ -38,12 +39,12 @@ params = { closed = false, latching = true }
 when = [
   { symbol = ["*:SW_Push", "*:SW_Push_*"], pins = 2 },
   { symbol = ["*:TACT*"], pins = 2 },
-  { refs = ["SW", "S", "KEY", "BTN", "BOOT", "RST", "RESET"], pins = 2 },
+  { refs = ["SW", "S", "KEY", "BTN", "BUT", "BUTTON", "PB", "BOOT", "RST", "RESET"], pins = 2 },
 ]
 params = { closed = false }
 
 [[match]]
-when = [{ id = ["*button*", "*tact*", "TS-1187*", "B3F-*", "PTS645*", "GT-TC*"], refs = ["SW", "S", "KEY", "BTN", "BOOT", "RST", "RESET", "K"], pins = 4 }]
+when = [{ id = ["*button*", "*tact*", "TS-1187*", "B3F-*", "PTS645*", "GT-TC*"], refs = ["SW", "S", "KEY", "BTN", "BUT", "BUTTON", "PB", "BOOT", "RST", "RESET", "K"], pins = 4 }]
 assumed = "legs 1 and 2 are taken as one contact and 3 and 4 as the other, as on nearly all buttons with four legs"
 pads = { 1 = "1", 2 = "1", 3 = "2", 4 = "2" }
 params = { closed = false }
