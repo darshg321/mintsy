@@ -6,14 +6,26 @@ board counts as fabricated correctly.
 
 It reads projects of KiCad 7 and later by itself; KiCad does not have to be installed.
 
+## Install
+
+On Pop!_OS, Ubuntu 22.04 and later, Mint and Debian 12 and later, for x86_64: double-click the `.deb`, or
+
+    sudo apt install ./boardsim_0.1.0_amd64.deb      # sudo apt remove boardsim
+
+On every other distribution of that age, without root, into `~/.local`:
+
+    tar xf boardsim-0.1.0-linux-x86_64.tar.xz
+    boardsim-0.1.0-linux-x86_64/install.sh           # ~/.local/lib/boardsim/install.sh --uninstall
+
+Nothing else is needed: no KiCad, no compiler, no network. The app is in the menu, `board.toml` files open with it, `.kicad_pro` files can
+be opened with it, and `boardsim` works on the command line, with completions and `man boardsim`. A new version is installed over the old
+one; projects, settings and parts of your own stay. Removing leaves only those: projects where you put them, the rest in
+`~/.config/boardsim`, with notes in `~/.local/state/boardsim` and `~/.cache/boardsim` that can be deleted. The program asks nobody for updates and sends nothing anywhere.
+
+From the sources it is `cargo build --release -p boardsim -p gui`, then `target/release/boardsim parts build`, which compiles the models
+of parts.
+
 ## Start
-
-    cargo build --release -p boardsim -p gui   # cargo is in ~/.cargo/bin
-    alias boardsim=$PWD/target/release/boardsim
-    boardsim parts build                       # compiles the models of parts, a minute the first time
-
-`tools/package.sh FOLDER` puts the program, its library and the compiled models into a folder that can be moved anywhere and needs no
-compiler.
 
     boardsim open ~/coding/ultisense           # the app with this board; `boardsim` alone offers the last ones
     boardsim run ~/coding/ultisense --project ~/sim/ultisense   # the same without a window, with a page for the browser
@@ -49,8 +61,7 @@ The board fills the window and is what you use. Everything else is closed until 
 - `Ctrl+B`, `Ctrl+J` and `Ctrl+Alt+B` open the docks at the left, below and at the right. `F1` opens the menu with all of this.
 - `Ctrl+,` opens the settings: theme, sizes, mouse, keys, speed, folders. `boardsim config` has the same.
 
-Closing the window switches the board off. While it is open, the commands below and AI agents use the same board. For the menu of the
-desktop: `boardsim-gui --desktop > ~/.local/share/applications/boardsim.desktop`.
+Closing the window switches the board off. While it is open, the commands below and AI agents use the same board.
 
 ## On a command line
 
@@ -79,8 +90,8 @@ desktop: `boardsim-gui --desktop > ~/.local/share/applications/boardsim.desktop`
 A tool of your own, like a flasher, sees the board and no real device: `boardsim exec -- esptool ...` with the running board, which can be
 used meanwhile, or `boardsim exec BOARD -- esptool ...` with one that is switched on just for this.
 
-Every program on the computer sees the board's USB devices after `boardsim usb connect`. That needs a setup by an administrator once,
-which `boardsim setup usb` prints. While they are connected the computer does not go to sleep; `boardsim usb disconnect` ends that.
+Every program on the computer sees the board's USB devices after `boardsim usb connect`. With the `.deb` whoever sits at the computer may do
+that. For the archive, and over ssh, an administrator allows it once: `boardsim setup usb` prints the commands. While they are connected the computer does not go to sleep; `boardsim usb disconnect` ends that.
 
 ## The page
 
@@ -123,7 +134,13 @@ what to do. A finding says that something is wrong with a part or net and shows 
 
 ## Work on it
 
-DESIGN.md has the structure, the board file format and how to add a part. Tests:
+DESIGN.md has the structure, the board file format and how to add a part.
+
+    tools/package.sh FOLDER                    # the program with its library in a folder that can be moved anywhere
+    tools/release.sh FOLDER                    # the .deb and the archive, built in a closed-off Ubuntu 22.04 (bwrap, no root)
+    tools/test-release.sh FOLDER BOARD WORD    # installs, uses and removes them on five clean systems in virtual machines
+
+The version stands in `Cargo.toml`, what is new in `tools/linux/changelog`. Tests:
 
     cargo test --workspace --exclude e2e
     cargo test -p e2e --profile fast --test smoke             # one look at every board, a few seconds

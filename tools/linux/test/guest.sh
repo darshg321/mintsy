@@ -1,0 +1,133 @@
+#!/bin/sh
+# Runs in a clean system made by vm.py, as the user who sits at it. Each step ends with "ok" or says what failed.
+#
+# guest.sh before                    notes which files there are
+# guest.sh install FILE              a .deb with the package manager, an archive with its install.sh
+# guest.sh check NETLIST             what needs no program
+# guest.sh board FOLDER WORD         a board with its program: the serial port has to say WORD, a project keeps what happened
+# guest.sh app BOARD [x11]           opens the app on the screen, with Wayland or X11
+# guest.sh setup                     does what `setup usb` tells an administrator to do, where no .deb has done it; `unset` undoes it
+# guest.sh usb BOARD WORD            the board as a USB device of this system, with a serial terminal that knows nothing of boardsim
+# guest.sh asleep BOARD             plugs the board in and puts this system to sleep; `awake`, after waking it, looks whether it is back
+# guest.sh upgrade FILE NETLIST WORD  a newer version over this one: the project, settings and a part of the user's own stay as they were
+# guest.sh remove FILE               and `after` says what is left
+set -eu
+PATH=$HOME/.local/bin:$PATH
+fail() { echo "FAILED: $*" >&2; exit 1; }
+ok() { echo "ok      $*"; }
+# as if started from the menu: within the session of the person at the screen, not that of ssh
+session() { systemd-run --user --quiet --collect "$@"; }
+within() { systemd-run --user --quiet --collect --scope "$@"; } # and wait for it
+files() {
+    sudo find / /home/person -xdev \( -path /proc -o -path /sys -o -path /dev -o -path /run -o -path /tmp -o -path /var/tmp -o -path /var/log -o -path /var/lib/apt \
+        -o -path /home/person/.cache/mesa_shader_cache -o -path /var/lib/systemd -o -path /var/cache -o -path /home/person/boards -o -path /home/person/given \) -prune -o -print | sort -u
+}
+
+case $1 in
+before) files > /tmp/before; ok "$(wc -l < /tmp/before) files" ;;
+install)
+    case $2 in
+    *.deb)
+        sudo DEBIAN_FRONTEND=noninteractive apt-get -qy install "./$2" > /tmp/install.log 2>&1 || { tail -5 /tmp/install.log; fail "apt"; }
+        grep '^ *boardsim\|^Need to get\|^After this' /tmp/install.log || true ;;
+    *)
+        rm -rf /tmp/unpacked && mkdir /tmp/unpacked && tar xf "$2" -C /tmp/unpacked
+        /tmp/unpacked/*/install.sh || fail "install.sh"
+        rm -rf /tmp/unpacked ;;
+    esac
+    ok "$(boardsim --version), $(boardsim-gui --version)" ;;
+check)
+    code=0; boardsim check "$2" > /tmp/check || code=$?
+    [ $code -le 1 ] || fail "check: $(cat /tmp/check)"
+    ! grep -qi "compil" /tmp/check || fail "models are missing: $(cat /tmp/check)"
+    [ -s /tmp/check ] || fail "check says nothing"
+    [ ! -e ~/.cache/boardsim ] || fail "the index of the library does not fit and was made again"
+    ok "check $2: $(head -n 1 /tmp/check)" ;;
+board)
+    rm -rf ~/boards/kept && mkdir -p ~/boards
+    boardsim load "$2" --project ~/boards/kept > /tmp/load 2>&1 || fail "load: $(tail -3 /tmp/load)"
+    boardsim serial read --until "$3" --seconds 8 > /tmp/serial 2>&1 || fail "serial: $(tail -3 /tmp/serial)"
+    grep -q "$3" /tmp/serial || fail "the port does not say $3: $(tail -3 /tmp/serial)"
+    boardsim findings > /tmp/findings
+    boardsim stop > /dev/null
+    [ -f ~/boards/kept/board.toml ] || fail "there is no project"
+    ok "board $2: the program says $3, $(wc -l < /tmp/findings) lines of findings, the project has $(ls ~/boards/kept | tr '\n' ' ')" ;;
+app)
+    display="-E WAYLAND_DISPLAY=wayland-1"
+    pkill -x boardsim-gui || true
+    while pgrep -x boardsim-gui > /dev/null; do sleep 0.1; done
+    if [ "${3:-}" = x11 ]; then
+        # an X server in a window, with nothing but the app in it
+        pgrep -x Xwayland > /dev/null || session $display Xwayland :5 -shm -geometry 1280x740
+        display="-E DISPLAY=:5 -E WAYLAND_DISPLAY="
+        for _ in $(seq 40); do [ -S /tmp/.X11-unix/X5 ] && break; sleep 0.1; done
+    fi
+    # as the menu starts it
+    entry=/usr/share/applications/boardsim.desktop
+    [ -e "$entry" ] || entry=$HOME/.local/share/applications/boardsim.desktop
+    # shellcheck disable=SC2086
+    session $display -E LIBGL_ALWAYS_SOFTWARE=1 --unit=app-$$ sh -c "exec $(sed -n "s|^Exec=\(.*\) %f$|\1|p" "$entry") '$2' > /tmp/app.log 2>&1"
+    for _ in $(seq 40); do boardsim sessions 2> /dev/null | grep -q . && break; sleep 0.25; done
+    sleep 2
+    pgrep -x boardsim-gui > /dev/null || fail "the app has ended: $(tail -3 /tmp/app.log)"
+    ok "app with ${3:-wayland}: $(boardsim sessions | head -n 2 | tr '\n' ' ')" ;;
+usb)
+    boardsim stop > /dev/null 2>&1 || true
+    [ -e /etc/udev/rules.d/70-boardsim.rules ] || lsmod | grep -q vhci || echo "        vhci-hcd is not loaded yet"
+    within boardsim load "$2" --temporary > /tmp/load 2>&1 || fail "load: $(tail -3 /tmp/load)"
+    boardsim usb connect > /tmp/usb 2>&1 || fail "usb connect: $(tail -3 /tmp/usb)"
+    port=$(ls /dev/ttyACM* /dev/ttyUSB* 2> /dev/null | head -n 1)
+    [ -n "$port" ] || fail "no serial port: $(cat /tmp/usb)"
+    # a program of the person at the screen, not of an administrator
+    within timeout 12 picocom -q -b 115200 -x 8000 "$port" > /tmp/terminal 2>&1 < /dev/null || true
+    tr -d '\r' < /tmp/terminal | grep -q "$3" || fail "picocom at $port does not show $3: $(tail -3 /tmp/terminal)"
+    ok "usb: $port, $(ls -l "$port" | cut -c 1-11), $(getfacl -cp "$port" 2> /dev/null | grep "user:$(id -un)" || echo "no entry for $(id -un)"); picocom shows $3"
+    boardsim usb disconnect > /dev/null
+    sleep 1
+    ! [ -e "$port" ] || fail "$port is still there"
+    boardsim stop > /dev/null; ok "usb: unplugged, the port is gone" ;;
+setup | unset)
+    [ "$1" = unset ] || boardsim --json setup usb > /tmp/setup.json
+    python3 -c 'import json, sys
+told = json.load(open("/tmp/setup.json"))
+print("\n".join([step["command"] for step in told["steps"]] if sys.argv[1] == "setup" else told["undo"]))' "$1" > /tmp/setup.sh
+    sh -e /tmp/setup.sh || fail "$(cat /tmp/setup.sh)"
+    boardsim --json setup usb | grep -q "\"ready\": $([ "$1" = setup ] && echo true || echo false)" || fail "$(boardsim setup usb | head -3)"
+    ok "$1: $(grep -c sudo /tmp/setup.sh) commands of an administrator" ;;
+asleep)
+    within boardsim load "$2" --temporary > /tmp/load 2>&1 && boardsim usb connect > /tmp/usb 2>&1 || fail "$(tail -3 /tmp/load /tmp/usb)"
+    ls /dev/ttyACM* /dev/ttyUSB* > /tmp/ports 2> /dev/null || [ -s /tmp/ports ] || fail "no serial port"
+    sudo systemctl suspend
+    ok "goes to sleep with $(cat /tmp/ports) plugged in" ;;
+awake)
+    sudo journalctl -b --no-pager | grep -q 'PM: suspend exit' || fail "it has not slept"
+    for _ in $(seq 40); do [ ! -e "$(cat /tmp/ports)" ] || break; sleep 0.25; done
+    [ -e "$(cat /tmp/ports)" ] || fail "the board has not come back: $(boardsim usb)"
+    boardsim stop > /dev/null
+    ok "awake, and $(cat /tmp/ports) is there again" ;;
+upgrade)
+    boardsim --json parts new U3 "$3" --model Resistor > /tmp/new || fail "parts new: $(cat /tmp/new)"
+    boardsim config appearance.theme dark > /dev/null 2>&1 || true
+    sums() { find ~/boards/kept ~/.config/boardsim -type f -exec sha256sum {} + | sort -k 2; }
+    sums > /tmp/sums; old=$(boardsim --version)
+    sh "$0" install "$2"
+    sums | diff /tmp/sums - || fail "files of the user have changed"
+    [ "$(boardsim --version)" != "$old" ] || fail "it is still $old"
+    boardsim parts show xy1234 > /dev/null || fail "the part of his own is gone"
+    boardsim load kept > /tmp/load 2>&1 || fail "the project does not open: $(tail -3 /tmp/load)"
+    boardsim serial read --until "$4" --seconds 8 | grep -q "$4" || fail "the port does not say $4"
+    boardsim stop > /dev/null
+    ok "from $old: $(wc -l < /tmp/sums) files of the user as before, the project runs" ;;
+remove)
+    pkill -x boardsim-gui || true
+    boardsim stop > /dev/null 2>&1 || true
+    case $2 in
+    *.deb) sudo apt-get -qy purge boardsim > /tmp/remove.log 2>&1 && sudo apt-get -qy autoremove --purge >> /tmp/remove.log 2>&1 || { tail -5 /tmp/remove.log; fail "apt"; } ;;
+    *) ~/.local/lib/boardsim/install.sh --uninstall ;;
+    esac
+    hash -r
+    ! command -v boardsim || fail "boardsim is still there"
+    ok "removed" ;;
+after) files > /tmp/after; echo "left:"; comm -13 /tmp/before /tmp/after > /tmp/left; grep boardsim /tmp/left || true; echo "and $(grep -vc boardsim /tmp/left) others: $(grep -v boardsim /tmp/left | head -n 5 | tr '\n' ' ')"; echo "gone:"; comm -23 /tmp/before /tmp/after | head; ok "compared" ;;
+*) sed -n 's/^# //p' "$0"; exit 2 ;;
+esac

@@ -1,0 +1,15 @@
+#!/bin/sh
+# Plugs a simulated USB device into the virtual USB port of the kernel (vhci-hcd). BoardSim starts this through pkexec, because only
+# the administrator may use that port; app.darsh.boardsim.policy lets whoever sits at this computer do it. It can do nothing else.
+#
+# plug-in                      makes the port ready
+# plug-in PORT DEVICE SPEED    the device is at the other end of the socket that is the standard input
+set -u
+port=/sys/devices/platform/vhci_hcd.0
+[ $# = 0 ] || [ $# = 3 ] || exit 2
+for word in "$@"; do
+    case $word in '' | *[!0-9]* | ?????*) exit 2 ;; esac
+done
+[ -d "$port" ] || /sbin/modprobe vhci-hcd || exit 3
+[ -w "$port/attach" ] || exit 4
+[ $# = 0 ] || echo "$1 0 $2 $3" > "$port/attach"
