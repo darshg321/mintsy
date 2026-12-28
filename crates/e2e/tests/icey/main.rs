@@ -42,7 +42,9 @@ fn switch_on(program: Program, faults: &[&str]) -> Option<Machine> {
         Ok(loaded) => loaded,
         Err(error) => panic!("{error:#}"),
     };
-    Some(Machine::new(&loaded.spec, linked::model, &[program]).unwrap())
+    let mut machine = Machine::new(&loaded.spec, linked::model, &[program]).unwrap();
+    circuit::lay(&loaded, machine.board());
+    Some(machine)
 }
 
 /// Loaded into the FPGA through the USB chip, at the pins that the tool of the board uses.

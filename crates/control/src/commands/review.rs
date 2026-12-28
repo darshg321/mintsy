@@ -123,7 +123,11 @@ impl Task {
         let wish = Wish { areas: areas.iter().map(area).collect::<Result<_>>()? };
         let makers = if args.text("maker") == Some(ALL) {
             let known = review::maker::known(&folders());
-            known.iter().map(|(_, path)| Maker::load(path)).collect::<std::result::Result<_, _>>().map_err(|error| format!("{error:#}"))?
+            known
+                .iter()
+                .map(|(_, path)| Maker::load(path))
+                .collect::<std::result::Result<_, _>>()
+                .map_err(|error| format!("{error:#}"))?
         } else {
             vec![maker(args, chosen)?]
         };

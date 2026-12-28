@@ -17,6 +17,9 @@ use std::time::Duration;
 /// Between two looks at what the supplies deliver.
 const EVERY: Duration = Duration::from_secs(2);
 
+/// Points in which all of the bar has room.
+const NARROW: f32 = 560.0;
+
 pub fn show(app: &mut App, ui: &mut Ui) {
     let c = theme::of(ui);
     let bar = ui.max_rect().expand2(vec2(8.0, 0.0));
@@ -24,6 +27,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let Some(board) = app.board.clone() else { return };
     let now = app.now.clone();
     ui.spacing_mut().item_spacing.x = 6.0;
+    // on a phone there is only room for the buttons; the rest is said where it belongs as well
+    let is_narrow = bar.width() < NARROW;
     ui.horizontal_centered(|ui| {
         let toggle = |app: &mut App, ui: &mut Ui, icon: Icon, action: Action, is_on: bool| {
             let key = app.keys.words(action);
@@ -35,13 +40,24 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         toggle(app, ui, Icon::Eye, Action::Layers, app.docks.left && app.docks.layers);
         toggle(app, ui, Icon::Bottom, Action::BottomDock, app.docks.tool.is_some());
         problems(app, ui, &now);
-        let says = state(&board, &now);
-        let colour = if matches!(says, "Running" | "Paused") { c.dim } else { c.warning };
-        ui.label(RichText::new(says).color(colour)).on_hover_text(now.trouble.as_deref().unwrap_or("How the board is"));
-        place(app, ui, &board);
+        if let Some((says, _)) = crate::link::work() {
+            // it is being switched on again, and something about it takes long
+            let text = dim(ui, says);
+            ui.label(text);
+        } else {
+            let says = state(&board, &now);
+            let colour = if matches!(says, "Running" | "Paused") { c.dim } else { c.warning };
+            ui.label(RichText::new(says).color(colour)).on_hover_text(now.trouble.as_deref().unwrap_or("How the board is"));
+        }
+        if !is_narrow {
+            place(app, ui, &board);
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             toggle(app, ui, Icon::Right, Action::RightDock, app.docks.right);
             toggle(app, ui, Icon::Whole, Action::Whole, false);
+            if is_narrow {
+                return;
+            }
             // a schematic has no back, and nothing to measure
             if app.middle() != Middle::Schematic {
                 toggle(app, ui, Icon::Ruler, Action::Ruler, app.stage.ruler.is_some());

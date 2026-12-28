@@ -106,7 +106,8 @@ export class Browser {
     await this.mouse("mouseReleased", x, y);
   }
   async key(key, { code = key, modifiers = 0, text, number = 0 } = {}) {
-    const about = { key, code, modifiers, windowsVirtualKeyCode: number || key.toUpperCase().charCodeAt(0) };
+    const about = { key, code, modifiers, // signs have other numbers than letters: that of "(" would be the arrow down
+      windowsVirtualKeyCode: number || (/^[a-z0-9]$/i.test(key) ? key.toUpperCase().charCodeAt(0) : 0) };
     await this.send("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", text, ...about });
     await this.send("Input.dispatchKeyEvent", { type: "keyUp", ...about });
   }

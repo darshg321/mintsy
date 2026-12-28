@@ -62,7 +62,7 @@ pub fn running() -> Vec<String> {
         };
         match UnixStream::connect(&path) {
             Ok(_) => names.push(name),
-            Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => _ = host::fs::remove_file(&path),
+            Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => _ = std::fs::remove_file(&path),
             Err(_) => {}
         }
     }
@@ -70,9 +70,35 @@ pub fn running() -> Vec<String> {
     names
 }
 
+/// The file of a socket. Whoever finds one that nobody listens to any more takes its place. So it has to go while somebody still
+/// listens, and only once: afterwards the file of that name may be that of the next board, which nobody could reach without it.
+struct Door {
+    path: PathBuf,
+    is_open: Mutex<bool>,
+}
+impl Door {
+    fn open(path: PathBuf) -> std::io::Result<(Self, UnixListener)> {
+        let _ = std::fs::remove_file(&path); // left by a program that died
+        let listener = UnixListener::bind(&path)?;
+        Ok((Self { path, is_open: Mutex::new(true) }, listener))
+    }
+    fn is_open(&self) -> bool {
+        *self.is_open.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+    /// Before the listener goes. Wakes it, if it waits for somebody.
+    fn close(&self) {
+        let mut is_open = self.is_open.lock().unwrap_or_else(PoisonError::into_inner);
+        let aside = self.path.with_extension(format!("{}.closing", host::process_id()));
+        if std::mem::take(&mut *is_open) && std::fs::rename(&self.path, &aside).is_ok() {
+            let _ = UnixStream::connect(&aside);
+            let _ = std::fs::remove_file(&aside);
+        }
+    }
+}
+
 /// A board of this program that others can reach. The socket goes when this is dropped or the session ends.
 pub struct Served {
-    path: PathBuf,
+    door: Arc<Door>,
     /// Seconds since `started` at the last command.
     used: Arc<AtomicU64>,
     started: Instant,
@@ -85,13 +111,14 @@ impl Served {
         if UnixStream::connect(&path).is_ok() {
             return Err(format!("a board called {name} is running already"));
         }
-        let _ = host::fs::remove_file(&path); // left by a program that died
-        let listener = UnixListener::bind(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        let (door, listener) = Door::open(path.clone()).map_err(|error| format!("{}: {error}", path.display()))?;
+        let door = Arc::new(door);
         let (used, started) = (Arc::new(AtomicU64::new(0)), Instant::now());
-        let (own_session, own_used) = (session.clone(), used.clone());
+        let (own_session, own_used, own_door) = (session.clone(), used.clone(), door.clone());
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                if own_session.live().ended {
+                if own_session.live().ended || !own_door.is_open() {
+                    own_door.close();
                     return;
                 }
                 let (session, used, page) = (own_session.clone(), own_used.clone(), page.clone());
@@ -100,7 +127,7 @@ impl Served {
                 });
             }
         });
-        Ok(Self { path, used, started })
+        Ok(Self { door, used, started })
     }
     /// How long nobody has asked anything through the socket.
     pub fn idle(&self) -> Duration {
@@ -110,8 +137,7 @@ impl Served {
 
 impl Drop for Served {
     fn drop(&mut self) {
-        let _ = UnixStream::connect(&self.path); // wakes the thread that waits for clients
-        let _ = host::fs::remove_file(&self.path);
+        self.door.close();
     }
 }
 
@@ -211,6 +237,23 @@ impl Remote {
 mod tests {
     use super::*;
     use std::time::Instant;
+
+    /// "stop" and at once "load": the old program still clears up when the new one is there already.
+    #[test]
+    fn a_board_that_ends_leaves_the_socket_of_the_next_one() {
+        let path = folder().unwrap().join("same.sock");
+        let (old, listener) = Door::open(path.clone()).unwrap();
+        assert_eq!(running(), ["same"]);
+        old.close();
+        assert!(running().is_empty() && !path.exists(), "it goes while somebody still listens");
+        drop(listener);
+        let (new, _listener) = Door::open(path.clone()).unwrap();
+        old.close();
+        assert_eq!(running(), ["same"], "the new one can be reached");
+        new.close();
+        assert!(std::fs::read_dir(folder().unwrap()).unwrap().next().is_none(), "nothing stays");
+        std::fs::remove_dir_all(folder().unwrap()).unwrap();
+    }
 
     #[test]
     fn nobody_waits_for_a_program_that_hangs() {

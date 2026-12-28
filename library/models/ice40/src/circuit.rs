@@ -2,52 +2,13 @@
 //!
 //! IO blocks become flip-flops and gates around a bare pad, latches become gates with a loop, and the carry becomes a gate
 //! of its own. What the evaluator then runs knows nothing about iCE40 cells except the big blocks.
+use crate::blocks::{Cell, MacSettings, Ram};
 use crate::chipdb::Pio;
 use crate::netlist::{Net, Netlist, Pad, Sig, Special, Trouble};
 use board::Kind;
+use fpga::circuit::{Ff, Gate, HIGH, LOW, Signal};
 
-/// Index of a wire. 0 is always low and 1 always high.
-pub type Signal = u32;
-pub const LOW: Signal = 0;
-pub const HIGH: Signal = 1;
 const NONE: u32 = u32::MAX;
-
-/// A truth table of up to six inputs: bit `i` is the output when the inputs, first one lowest, read as `i`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Gate {
-    pub inputs: Vec<Signal>,
-    pub table: u64,
-    pub out: Signal,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Ff {
-    pub d: Signal,
-    pub q: Signal,
-    pub clock: Signal,
-    pub falling: bool,
-    pub enable: Signal,
-    pub reset: Signal,
-    pub set: bool,
-    pub is_async: bool,
-}
-
-/// A memory or multiplier. Inputs are in the order that its model in `blocks` expects.
-#[derive(Debug, Clone)]
-pub struct Block {
-    pub kind: BlockKind,
-    pub inputs: Vec<Signal>,
-    pub outputs: Vec<Signal>,
-    /// Clock and whether it counts on the falling edge, one per port.
-    pub clocks: Vec<(Signal, bool)>,
-}
-
-#[derive(Debug, Clone)]
-pub enum BlockKind {
-    Ram { read_mode: u8, write_mode: u8, words: Box<[u16; 256]> },
-    Spram,
-    Mac(crate::blocks::MacSettings),
-}
 
 /// A pad as the board sees it.
 #[derive(Debug, Clone)]
@@ -78,13 +39,10 @@ pub struct ClockSource {
     pub on: [Signal; 2],
 }
 
-/// Signals that leave the fabric other than through pads.
+/// The circuit, and what connects it to the world outside of the fabric.
 #[derive(Debug, Clone, Default)]
 pub struct Circuit {
-    pub signals: u32,
-    pub gates: Vec<Gate>,
-    pub ffs: Vec<Ff>,
-    pub blocks: Vec<Block>,
+    pub logic: fpga::circuit::Circuit<Cell>,
     pub pads: Vec<PadPort>,
     pub clocks: Vec<ClockSource>,
     /// Cells that are simulated outside the evaluator, with the signals at their ports.
@@ -120,7 +78,6 @@ const NOT: u64 = 0b01;
 impl Circuit {
     pub fn new(netlist: &Netlist) -> Self {
         let mut builder = Builder { signal: vec![NONE; netlist.device.net_count as usize], circuit: Self::default() };
-        builder.circuit.signals = 2;
         builder.circuit.troubles.clone_from(&netlist.troubles);
         builder.name_outputs(netlist);
         builder.logic(netlist);
@@ -132,21 +89,6 @@ impl Circuit {
             builder.special(special, netlist);
         }
         builder.circuit
-    }
-
-    pub fn new_signal(&mut self) -> Signal {
-        self.signals += 1;
-        self.signals - 1
-    }
-    fn gate(&mut self, inputs: &[Signal], table: u64) -> Signal {
-        let out = self.new_signal();
-        self.gates.push(Gate { inputs: inputs.to_vec(), table, out });
-        out
-    }
-    fn ff(&mut self, d: Signal, clock: Signal, falling: bool, enable: Signal) -> Signal {
-        let q = self.new_signal();
-        self.ffs.push(Ff { d, q, clock, falling, enable, reset: LOW, set: false, is_async: false });
-        q
     }
 }
 
@@ -160,7 +102,7 @@ impl Builder {
     fn define(&mut self, net: Net) -> Signal {
         let Some(slot) = self.signal.get_mut(net as usize) else { return LOW };
         if *slot == NONE {
-            *slot = self.circuit.new_signal();
+            *slot = self.circuit.logic.new_signal();
         }
         *slot
     }
@@ -229,14 +171,14 @@ impl Builder {
                     table: MAJORITY,
                     out: self.read(Sig::Net(carry_out)),
                 };
-                self.circuit.gates.push(gate);
+                self.circuit.logic.gates.push(gate);
             }
             let table_out = if let Some(ff) = cell.ff {
                 let d = match cell.table_out {
                     Some(net) => self.read(Sig::Net(net)),
-                    None => self.circuit.new_signal(),
+                    None => self.circuit.logic.new_signal(),
                 };
-                self.circuit.ffs.push(Ff {
+                self.circuit.logic.ffs.push(Ff {
                     d,
                     q: out,
                     clock: self.read(ff.clock),
@@ -245,12 +187,13 @@ impl Builder {
                     reset: self.read(ff.reset),
                     set: ff.set,
                     is_async: ff.is_async,
+                    starts_high: false,
                 });
                 d
             } else {
                 out
             };
-            self.circuit.gates.push(Gate { inputs: inputs.to_vec(), table: u64::from(cell.table), out: table_out });
+            self.circuit.logic.gates.push(Gate { inputs: inputs.to_vec(), table: u64::from(cell.table), out: table_out });
         }
     }
 
@@ -267,13 +210,13 @@ impl Builder {
         if pad.differential {
             self.trouble(Kind::Library, format!("the differential input at IO block {},{} is read as a plain input", at.x, at.y));
         }
-        let input = self.circuit.new_signal();
+        let input = self.circuit.logic.new_signal();
         let [enable, input_clock, output_clock, latch] =
             [pad.clock_enable, pad.input_clock, pad.output_clock, pad.latch].map(|s| self.read(s));
         let [out0, out1] = pad.outputs.map(|s| self.read(s));
         let output_enable = self.read(pad.output_enable);
         let falling = pad.falling;
-        let circuit = &mut self.circuit;
+        let circuit = &mut self.circuit.logic;
 
         let arriving = if pad.input_on { input } else { LOW };
         if let Some(net) = direct {
@@ -319,23 +262,19 @@ impl Builder {
             0b10 => output_enable,
             _ => circuit.ff(output_enable, output_clock, falling, enable),
         };
-        circuit.pads.push(PadPort { pio: at, input, output, enable, pull_up: pad.pull_up });
+        self.circuit.pads.push(PadPort { pio: at, input, output, enable, pull_up: pad.pull_up });
     }
 
     fn rams(&mut self, netlist: &Netlist) {
         for ram in &netlist.rams {
-            let mut inputs: Vec<Sig> = ram.read_address.to_vec();
-            inputs.extend(&ram.read[..2]);
-            inputs.extend(ram.write_address);
-            inputs.extend(&ram.write[..2]);
-            inputs.extend(ram.write_data);
-            inputs.extend(ram.mask);
-            self.circuit.blocks.push(Block {
-                kind: BlockKind::Ram { read_mode: ram.read_mode, write_mode: ram.write_mode, words: ram.words.clone() },
-                inputs: inputs.into_iter().map(|s| self.read(s)).collect(),
-                outputs: ram.read_data.iter().map(|net| self.read(Sig::Net(*net))).collect(),
-                clocks: vec![(self.read(ram.read[2]), ram.read_falling), (self.read(ram.write[2]), ram.write_falling)],
-            });
+            let read: Vec<Signal> = ram.read_address.iter().chain(&ram.read[..2]).map(|s| self.read(*s)).collect();
+            let write = ram.write_address.iter().chain(&ram.write[..2]).chain(&ram.write_data).chain(&ram.mask);
+            let write = write.map(|s| self.read(*s)).collect();
+            let outputs = ram.read_data.iter().map(|net| self.read(Sig::Net(*net))).collect();
+            let clocks = [(self.read(ram.read[2]), ram.read_falling), (self.read(ram.write[2]), ram.write_falling)];
+            let read = std::array::from_fn(|i| read.get(i).copied().unwrap_or(LOW));
+            let model = Ram::new(ram.read_mode, ram.write_mode, ram.words.clone());
+            self.circuit.logic.blocks.push(Cell::ram(model, read, write, outputs, clocks));
         }
     }
 
@@ -363,12 +302,10 @@ impl Builder {
                 inputs.extend(bus("MASKWREN", 4));
                 inputs.extend(["WREN", "CHIPSELECT", "STANDBY", "SLEEP", "POWEROFF"].map(|name| cell.input(name)));
                 inputs.extend(bus("DATAIN", 16));
-                self.circuit.blocks.push(Block {
-                    kind: BlockKind::Spram,
-                    inputs: inputs.into_iter().map(|s| self.read(s)).collect(),
-                    outputs: (0..16).map(|i| output(self, &format!("DATAOUT_{i}"))).collect(),
-                    clocks: vec![(self.read(cell.input("CLOCK")), false)],
-                });
+                let inputs = inputs.into_iter().map(|s| self.read(s)).collect();
+                let outputs = (0..16).map(|i| output(self, &format!("DATAOUT_{i}"))).collect();
+                let clock = (self.read(cell.input("CLOCK")), false);
+                self.circuit.logic.blocks.push(Cell::spram(inputs, outputs, clock));
             }
             "MAC16" => self.mac(cell, netlist),
             "SPRAM" => {}
@@ -381,7 +318,7 @@ impl Builder {
     }
 
     fn mac(&mut self, cell: &Special, netlist: &Netlist) {
-        let settings = crate::blocks::MacSettings::new(cell);
+        let settings = MacSettings::new(cell);
         if (cell.output("CO").is_none() && !(0..32).any(|i| cell.output(&format!("O_{i}")).is_some()))
             && !netlist.specials.iter().any(|s| s.kind == "MAC16" && s.x == cell.x && s.y == cell.y + 5)
         {
@@ -399,16 +336,16 @@ impl Builder {
         let mut inputs: Vec<Signal> = inputs.into_iter().map(|s| self.read(s)).collect();
         // The cascade goes up from multiplier to multiplier without a switch. The lowest gets nothing, nor does the one at
         // 23, because the SPRAM side of the chip lies between (`last_dsp_y` in `nextpnr/ice40/chipdb.py`).
-        let below = self.circuit.blocks.iter().find(|b| matches!(&b.kind, BlockKind::Mac(m) if m.feeds(&settings)));
-        let cascade = below.map_or([LOW, LOW], |b| [b.outputs[33], b.outputs[34]]);
+        let below = self.circuit.logic.blocks.iter().find(|b| matches!(&b.model, Cell::Mac(m) if m.settings.feeds(&settings)));
+        let cascade = below.map_or([LOW, LOW], |b| [b.ports[0].outputs[33], b.ports[0].outputs[34]]);
         inputs.extend(cascade);
         let mut outputs: Vec<Signal> = (0..32)
             .map(|i| cell.output(&format!("O_{i}")))
             .chain([cell.output("CO")])
             .map(|net| net.map_or(LOW, |net| self.read(Sig::Net(net))))
             .collect();
-        outputs.extend([self.circuit.new_signal(), self.circuit.new_signal()]);
-        let clocks = vec![(self.read(cell.input("CLK")), false)];
-        self.circuit.blocks.push(Block { kind: BlockKind::Mac(settings), inputs, outputs, clocks });
+        outputs.extend([self.circuit.logic.new_signal(), self.circuit.logic.new_signal()]);
+        let clock = (self.read(cell.input("CLK")), false);
+        self.circuit.logic.blocks.push(Cell::mac(settings, inputs, outputs, clock));
     }
 }

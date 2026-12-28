@@ -12,11 +12,37 @@ pub fn catch_up(app: &mut App) {
     if let Some(note) = app.link.note() {
         app.say(note);
     }
+    if app.start.is_loading() {
+        return; // it is taken when the board that is being loaded is there
+    }
     match app.link.brought() {
-        Some(Ok(path)) if !app.start.is_loading() && !app.offer_program(&path) => app.load(&path.to_string_lossy()),
+        Some(Ok(path)) if !app.offer_program(&path) => app.load(&path.to_string_lossy()),
         Some(Err(error)) => app.start.fail(error),
         _ => {}
     }
+}
+
+/// One line under an example that is new to somebody, until he touches anything.
+pub fn hint(app: &mut App, ui: &Ui) {
+    let Some(hint) = app.link.hint().filter(|_| app.board.is_some() && !app.start.is_open) else { return };
+    let touches = |event: &egui::Event| {
+        matches!(event, egui::Event::PointerButton { .. } | egui::Event::Key { .. } | egui::Event::Touch { .. })
+    };
+    if ui.input(|input| input.events.iter().any(touches)) {
+        app.link.forget_hint();
+        return;
+    }
+    // with room for the line that says what the board needs
+    let below = vec2(0.0, theme::TITLE_HEIGHT + 46.0);
+    let area = egui::Area::new(egui::Id::unique("hint")).anchor(egui::Align2::CENTER_TOP, below).interactable(false);
+    area.show(ui.ctx(), |ui| {
+        let c = theme::of(ui);
+        egui::Frame::new()
+            .fill(c.panel)
+            .corner_radius(5.0)
+            .inner_margin(egui::Margin::symmetric(12, 6))
+            .show(ui, |ui| ui.label(hint));
+    });
 }
 
 /// The folder for the project of a board: nobody has to choose one here.

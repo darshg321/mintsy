@@ -38,13 +38,13 @@ pub fn usb(world: &mut World, _args: &Args) -> Result {
     let real = world.cables.as_ref().map_or_else(Vec::new, connected);
     let devices = [real, here].concat();
     let mut result = json!({
-        "connected_to_this_computer": world.cables.is_some(), "devices": devices,
+        "connected_to_this_computer": world.is_in_this_computer(), "devices": devices,
         "still_starting": world.computer_now().is_busy(),
     });
     if world.has_program() {
         result["used_by"] = json!(world.program_name());
     }
-    if let Some(why) = &world.unconnected {
+    if let Some(why) = world.not_in_this_computer() {
         result["why_not_connected"] = json!(why);
     }
     Ok(Answer::Now(result))
@@ -52,7 +52,7 @@ pub fn usb(world: &mut World, _args: &Args) -> Result {
 
 fn connected(cables: &Cables) -> Vec<Value> {
     let device = |c: Connection| json!({ "part": c.reference, "plugged_in": c.plugged, "files": c.files, "trouble": c.trouble });
-    cables.connections().into_iter().map(device).collect()
+    cables.connections().into_iter().filter(|c| c.acts.is_none()).map(device).collect()
 }
 
 /// Time for the kernel to find the devices and to make their files.
@@ -133,7 +133,11 @@ pub fn write(world: &mut World, args: &Args) -> Result {
     }
     let mut text = args.must("text").to_owned();
     if !args.flag("raw") {
-        text.push('\n');
+        text.push_str(match args.text("end") {
+            Some("cr") => "\r",
+            Some("crlf") => "\r\n",
+            _ => "\n",
+        });
     }
     world.terminals.send(&mut world.computer, port, text.as_bytes())?;
     Ok(Answer::Now(json!({ "port": world.ports()[port].name, "sent_bytes": text.len() })))

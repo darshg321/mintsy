@@ -26,7 +26,7 @@ mod wiring;
 
 pub use copper::CopperReport;
 pub use drawing::{Drawing, Mark, NetCopper, PadDrawing, PartDrawing, Side, draw};
-pub use harness::{Harness, Override, Plug, SOURCE, State, expand_home};
+pub use harness::{Harness, Override, Physics, Plug, SOURCE, State, expand_home};
 pub use identify::{Coverage, Status};
 pub use inside::Placed;
 pub use library::{Entry, Head, Kind, Library};
@@ -74,6 +74,8 @@ pub struct Loaded {
     /// The design variant of the schematic, if not the design as drawn.
     pub variant: Option<String>,
     pub pcb: PathBuf,
+    /// Whether the copper is a part of the circuit that runs.
+    pub physics: Physics,
     /// Where each plug-in sits: the connectors on the board, the one with most of its contacts first.
     pub sits_at: BTreeMap<String, Vec<String>>,
     /// Parts of modules and where they sit there, for `Drawing::add_inner`.
@@ -120,6 +122,8 @@ pub struct Changes {
     pub programs: Vec<Program>,
     /// Modules by reference: plugged in, or `None` for one that is taken out.
     pub plugs: BTreeMap<String, Option<Plug>>,
+    /// With the copper of the layout or without it.
+    pub physics: Option<Physics>,
 }
 
 /// Loads a harness file (`boards/x/board.toml`), any file of a `KiCad` project, or the folder either is in, and applies `faults`.
@@ -196,6 +200,7 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
         schematic: harness.schematic,
         variant: harness.variant,
         pcb: harness.pcb,
+        physics: harness.physics,
         library,
     })
 }

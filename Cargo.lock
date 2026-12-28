@@ -686,6 +686,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "circuit"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "host",
+ "kicad",
+ "linked",
+ "physics",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "clipboard-win"
 version = "5.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -734,6 +747,7 @@ name = "control"
 version = "0.1.0"
 dependencies = [
  "board",
+ "circuit",
  "host",
  "kicad",
  "library",
@@ -741,6 +755,7 @@ dependencies = [
  "loader",
  "machine",
  "parts",
+ "physics",
  "png",
  "project",
  "review",
@@ -929,6 +944,7 @@ name = "e2e"
 version = "0.1.0"
 dependencies = [
  "board",
+ "circuit",
  "control",
  "kicad",
  "library",
@@ -956,6 +972,15 @@ checksum = "ad0cd7b06ea90f9f9dc0170e86e3965fbef8361954f934dd1eefb0d966e75da5"
 dependencies = [
  "bytemuck",
  "emath",
+]
+
+[[package]]
+name = "ecp5"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "fpga",
+ "serde_json",
 ]
 
 [[package]]
@@ -1349,6 +1374,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fpga"
+version = "0.1.0"
+dependencies = [
+ "board",
+]
+
+[[package]]
 name = "futures-core"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1642,6 +1674,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hdmi_monitor"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+]
+
+[[package]]
 name = "hermit-abi"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1691,6 +1732,7 @@ name = "ice40"
 version = "0.1.0"
 dependencies = [
  "board",
+ "fpga",
  "serde_json",
 ]
 
@@ -2064,9 +2106,11 @@ dependencies = [
  "board",
  "chargers",
  "crsf",
+ "ecp5",
  "esc",
  "esp32s3",
  "gps_ublox",
+ "hdmi_monitor",
  "ice40",
  "icm42688p",
  "icm456xx",
@@ -2079,6 +2123,7 @@ dependencies = [
  "qmc6309",
  "rp2040",
  "sd_card",
+ "sdram",
  "sgp4x",
  "sht4x",
  "spi_nand",
@@ -2702,6 +2747,7 @@ name = "online"
 version = "0.1.0"
 dependencies = [
  "board",
+ "circuit",
  "control",
  "eframe",
  "gui",
@@ -2716,6 +2762,7 @@ dependencies = [
  "serde",
  "serde_json",
  "toml 0.9.12+spec-1.1.0",
+ "usb",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -3318,6 +3365,15 @@ dependencies = [
  "kit",
  "serde_json",
  "testbench",
+]
+
+[[package]]
+name = "sdram"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
 ]
 
 [[package]]

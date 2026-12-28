@@ -31,7 +31,7 @@ channel_ma = 12
 idle_ma = 0.6
 
 [[package]]
-footprint = ["*WS2812B*", "*5050*", "*PLCC4*"]
+footprint = ["*WS2812B*", "*5050*"]
 page = 2
 source = "pin function"
 quote = ["1 VDD", "2 DOUT", "3 VSS", "4 DIN"]

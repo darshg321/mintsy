@@ -30,7 +30,11 @@ fn main() -> ExitCode {
     if let Some(file) = control::config::usual_file() {
         control::config::use_file(file);
     }
-    control::progress::listen(|text| eprintln!("{text}"));
+    control::progress::listen(|text| {
+        if !text.is_empty() {
+            eprintln!("{text}");
+        }
+    });
     match run(std::env::args().skip(1).collect()) {
         Ok(code) => code,
         Err(error) => {

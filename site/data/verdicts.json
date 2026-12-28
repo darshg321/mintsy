@@ -16,7 +16,7 @@
  "fine": [
   {
    "what": "The chips keep their supply when their current jumps",
-   "why": "When half of its current (25.0 mA) comes on within 2.00 ns, the deepest dip is 11.9 mV; it follows from the capacitors, their value at this voltage, and the copper between."
+   "why": "When half of its current (43.5 mA) comes on within 2.00 ns, the deepest dip is 44.4 mV; it follows from the capacitors, their value at this voltage, and the copper between."
   },
   {
    "what": "The lines from sockets are protected",
@@ -29,7 +29,7 @@
  ],
  "not here": [
   {
-   "what": "Capacitors at the supplies that change nothing by themselves: 9 of 11 tried",
+   "what": "Capacitors at the supplies that change nothing by themselves: 8 of 11 tried",
    "why": "A capacitor for every supply pin, and a large one for every chip, is a rule of thumb from boards without planes. Here each of these can be missing without a supply dipping visibly deeper."
   },
   {

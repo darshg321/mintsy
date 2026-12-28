@@ -24,6 +24,8 @@ INT2 = ["FSYNC", "CLKIN"]
 RESV = ["RESV*", "NC"]
 
 [rules]
+setup_ns = { value = 13, page = 16, source = "section 3.5, SPI timing", quote = "SDI Setup Time 13 ns" }
+valid_ns = { value = 21.5, page = 16, source = "section 3.5, SPI timing, into 20 pF", quote = "SDO Valid Time Cload = 20 pF 21.5 ns" }
 supply = { value = [1.71, 3.6], page = 13, source = "table 3", quote = ["VDD 1.71 1.8 3.6 V", "VDDIO 1.71 1.8 3.6 V"] }
 supply_max = { value = 4.0, page = 18, source = "table 8, absolute maximum of VDD and VDDIO", quote = ["Supply Voltage, VDD -0.5 V to +4 V", "Supply Voltage, VDDIO -0.5 V to +4 V"] }
 signal_headroom = { value = 0.5, page = 18, source = "table 8: FSYNC, SCL and SDA are named, taken for all signals", quote = "Input Voltage Level (FSYNC, SCL, SDA) -0.5 V to VDDIO + 0.5 V" }

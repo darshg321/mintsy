@@ -102,15 +102,19 @@ impl Tty {
             }
         }
     }
-    /// Moves data both ways.
-    pub fn exchange(&mut self, port: &mut Port) {
+    /// Moves data both ways. True when the program got something.
+    pub fn exchange(&mut self, port: &mut Port) -> bool {
         if !port.open {
-            return;
+            return false;
         }
+        let mut gave = false;
         self.take(port, BUFFER);
         while !port.from_board.is_empty() {
             match self.terminal.ours.write(port.from_board.make_contiguous()) {
-                Ok(count @ 1..) => drop(port.from_board.drain(..count)),
+                Ok(count @ 1..) => {
+                    gave = true;
+                    drop(port.from_board.drain(..count));
+                }
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
                 // the program does not read; `Port` keeps some of it
                 _ => break,
@@ -120,6 +124,7 @@ impl Tty {
         if self.opened == 0 && port.to_board.is_empty() {
             port.open = false;
         }
+        gave
     }
 
     /// `None` when the answer has to wait: ask again after the board has run on.

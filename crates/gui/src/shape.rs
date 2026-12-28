@@ -160,10 +160,12 @@ pub struct Patch {
     pub triangles: Vec<u32>,
     /// Half the width of a line; 0 for an area.
     pub half: f32,
+    /// Lines thinner than a pixel: one corner for every point, in their middle, which is three on the screen.
+    pub is_hair: bool,
     /// Left, top, right, bottom.
     pub bounds: [f32; 4],
-    /// The same with fewer corners, for far away.
-    far: Option<Box<Self>>,
+    /// The same with fewer and fewer corners, each good for less than so many pixels per millimetre.
+    far: Vec<(f32, Self)>,
 }
 
 pub const NOWHERE: [f32; 4] = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
@@ -184,18 +186,28 @@ impl Patch {
             }
             patch
         };
-        let coarse: Vec<Loop> = loops.iter().map(|area| without_small_corners(area, COARSE, 8)).collect();
-        make(loops).or_far(make(&coarse))
+        let mut patch = make(loops);
+        for nothing in COARSE {
+            let seen = loops.iter().filter(|area| !is_smaller(area, nothing));
+            let coarse: Vec<Loop> = seen.map(|area| without_small_corners(area, nothing, 5)).collect();
+            patch.or_far(UNSEEN / nothing, make(&coarse));
+        }
+        patch
     }
-    /// `far` is seen from far away, if that saves something.
-    fn or_far(self, far: Self) -> Self {
-        let is_less = far.corners.len() * 4 < self.corners.len() * 3;
-        Self { far: is_less.then(|| Box::new(far)), ..self }
+    /// Another version for less than so many pixels per millimetre, if that saves something.
+    fn or_far(&mut self, scale: f32, far: Self) {
+        let last = self.far.last().map_or(self.weight(), |(_, last)| last.weight());
+        if far.weight() * 4 < last * 3 {
+            self.far.push((scale, far));
+        }
+    }
+    /// Bytes on their way to the graphics card.
+    fn weight(&self) -> usize {
+        self.corners.len() * if self.is_hair { 60 } else { 20 } + self.triangles.len() * 4
     }
     /// The version to draw at so many pixels per millimetre.
     pub fn at(&self, scale: f32) -> &Self {
-        let is_far = if self.half > 0.0 { self.half * scale < BLUNT } else { COARSE * scale < UNSEEN };
-        self.far.as_deref().filter(|_| is_far).unwrap_or(self)
+        self.far.iter().take_while(|(most, _)| scale < *most).last().map_or(self, |(_, far)| far)
     }
     /// One area with holes in it: the first loop is its edge.
     pub fn with_holes(loops: &[&Loop]) -> Self {
@@ -209,13 +221,35 @@ impl Patch {
         for line in lines {
             patch.line(line);
         }
-        patch.or_far(Self::thin_lines(lines, width))
+        // square ends as soon as nobody sees round ones, then fewer corners, and at last no width of its own
+        let (square, hair) = (BLUNT / patch.half, HAIR / patch.half);
+        let coarse = |nothing: f32| -> Vec<Loop> {
+            let coarse = |line: &Loop| {
+                if is_smaller(line, nothing) { line[..1].to_vec() } else { without_small_corners(line, nothing, 3) }
+            };
+            lines.iter().map(coarse).collect()
+        };
+        let mut steps: Vec<(f32, f32)> = vec![(square, NOTHING), (hair, NOTHING)];
+        steps.extend(COARSE.map(|nothing| (square.min(UNSEEN / nothing), nothing)));
+        steps.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.total_cmp(&b.1)));
+        for (index, (scale, own)) in steps.iter().enumerate() {
+            if steps.get(index + 1).is_some_and(|next| next.0 == *scale) {
+                continue; // the next one is good from there as well, and has fewer
+            }
+            // what was good enough from nearer is good enough here
+            let nothing = steps[..=index].iter().map(|step| step.1).fold(*own, f32::max);
+            patch.or_far(*scale, Self::strokes(&coarse(nothing), width, *scale <= hair));
+        }
+        patch
     }
 
     /// Thin lines with square ends and pointed corners: letters, wires. They take a third of the corners of round ones, and nobody
     /// sees the difference.
     pub fn thin_lines(lines: &[Loop], width: f32) -> Self {
-        let mut patch = Self { half: width / 2.0, bounds: NOWHERE, ..Self::default() };
+        Self::strokes(lines, width, false)
+    }
+    fn strokes(lines: &[Loop], width: f32, is_hair: bool) -> Self {
+        let mut patch = Self { half: width / 2.0, is_hair, bounds: NOWHERE, ..Self::default() };
         for line in lines {
             patch.strips(line);
         }
@@ -313,7 +347,7 @@ impl Patch {
         let mut line = points.to_vec();
         line.dedup();
         if let [only] = line[..] {
-            return self.capsule(only, only, true);
+            return self.dot(only);
         }
         // where a line nearly turns back, as in an N, its edges cannot follow: there it is two lines
         let mut start = 0;
@@ -338,6 +372,9 @@ impl Patch {
             let length = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
             [(b[0] - a[0]) / length, (b[1] - a[1]) / length]
         };
+        if self.is_hair {
+            return self.hair(line, along);
+        }
         let base = self.corners.len() as u32;
         let last = line.len() - 1;
         for (index, at) in line.iter().enumerate() {
@@ -364,6 +401,41 @@ impl Patch {
         }
         for a in [base, base + 4 * last as u32] {
             self.triangles.extend([a, a + 1, a + 2, a + 2, a + 1, a + 3]);
+        }
+    }
+    /// The middle of a line and a way out to the left of it: the other side is the same way back.
+    fn hair(&mut self, line: &[Point], along: impl Fn(Point, Point) -> Point) {
+        let (base, last) = (3 * self.corners.len() as u32, line.len() - 1);
+        for (index, at) in line.iter().enumerate() {
+            let before = along(line[index.max(1) - 1], line[index.max(1)]);
+            let after = along(line[index.min(last - 1)], line[index.min(last - 1) + 1]);
+            let on = self.half * (f32::from(u8::from(index == last)) - f32::from(u8::from(index == 0)));
+            self.corners.push(Corner {
+                at: [at[0] + after[0] * on, at[1] + after[1] * on],
+                out: between([before[1], -before[0]], [after[1], -after[0]]),
+            });
+        }
+        // of each point: the middle, left outside, right outside
+        for a in (0..last as u32).map(|index| base + 3 * index) {
+            let b = a + 3;
+            self.triangles.extend([a, a + 1, b, b, a + 1, b + 1, a, a + 2, b, b, a + 2, b + 2]);
+        }
+    }
+    /// A square as large as the line is wide.
+    fn dot(&mut self, at: Point) {
+        if self.is_hair {
+            let (left, right) = ([at[0] - NOTHING, at[1]], [at[0] + NOTHING, at[1]]);
+            return self.strip(&[left, right]);
+        }
+        let (base, half) = (self.corners.len() as u32, self.half);
+        self.bounds = joined(self.bounds, [at[0] - half, at[1] - half, at[0] + half, at[1] + half]);
+        for out in [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]] {
+            self.corners.extend([Corner { at, out }; 2]);
+        }
+        self.triangles.extend([0, 2, 4, 0, 4, 6].map(|corner| base + corner));
+        for i in 0..4 {
+            let (a, b) = (base + 2 * i, base + 2 * ((i + 1) % 4));
+            self.triangles.extend([a, a + 1, b, b, a + 1, b + 1]);
         }
     }
     /// A straight line with a round end, and a round start if wanted.
@@ -393,12 +465,20 @@ impl Patch {
     }
 }
 
-/// In millimetres: what is nothing however near one looks, and what is nothing from far away.
+/// In millimetres: what is nothing however near one looks, and what is nothing from farther and farther away.
 const NOTHING: f32 = 0.003;
-const COARSE: f32 = 0.03;
+const COARSE: [f32; 4] = [0.03, 0.06, 0.12, 0.24];
 /// In pixels: how large that may get, and a radius that nobody sees as round.
 const UNSEEN: f32 = 0.3;
 const BLUNT: f32 = 1.0;
+/// Half the width of a line, below which it is all edge.
+const HAIR: f32 = 0.5;
+
+/// Not larger than that in any direction.
+fn is_smaller(corners: &[Point], than: f32) -> bool {
+    let [left, top, right, bottom] = around(corners.iter().copied());
+    right - left < than && bottom - top < than
+}
 
 /// Leaves out corners that nobody can see: `KiCad` writes a round edge of a plane with many more than it takes. Areas with fewer than
 /// `least` stay as they are.
@@ -488,7 +568,7 @@ mod tests {
             let coarse = patch.at(far);
             assert!(coarse.corners.len() * 4 < patch.corners.len() * 3, "{} of {}", coarse.corners.len(), patch.corners.len());
             for (a, b) in patch.bounds.iter().zip(coarse.bounds) {
-                assert!((a - b).abs() <= COARSE, "{:?} {:?}", patch.bounds, coarse.bounds);
+                assert!((a - b).abs() <= COARSE[1], "{:?} {:?}", patch.bounds, coarse.bounds);
             }
         }
         // a pad with four corners is as simple as it gets
@@ -513,6 +593,19 @@ mod tests {
             }
         }
         assert!(!Patch::thin_lines(&[vec![[1.0, 1.0], [1.0, 1.0]]], 0.2).corners.is_empty(), "a dot");
+    }
+
+    #[test]
+    fn a_line_thinner_than_a_pixel_has_one_corner_for_each_point() {
+        let line = Patch::lines(&[vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]]], 0.2);
+        let far = line.at(3.0);
+        assert!(far.is_hair && far.corners.len() == 3, "{} corners", far.corners.len());
+        assert_eq!(far.bounds, line.bounds);
+        // half the width farther than its ends, and the way out is across it
+        assert_eq!((far.corners[0].at, far.corners[2].at), ([-0.1, 0.0], [10.0, 10.1]));
+        assert_eq!((far.corners[0].out[0].abs(), far.corners[0].out[1].abs()), (0.0, 1.0));
+        assert!(far.triangles.iter().all(|corner| *corner < 9), "three on the screen for each");
+        assert!(!line.at(20.0).is_hair);
     }
 
     fn size(patch: &Patch) -> f32 {

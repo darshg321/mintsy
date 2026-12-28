@@ -86,7 +86,7 @@ impl Rig {
         }
         self.soc.ns() - from
     }
-    pub fn volts(&self, pad: usize) -> f64 {
+    pub fn volts(&mut self, pad: usize) -> f64 {
         self.soc.gpio_volts(pad).unwrap_or(f64::NAN)
     }
     /// Turns the clock of a peripheral on and its reset off (`PERIP_CLK_EN0`).

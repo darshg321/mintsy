@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 /// Whatever is linked into the page.
 const CRATES: &[&str] = &[
     "crates/board",
+    "crates/circuit",
     "crates/control",
     "crates/gui",
     "crates/kicad",

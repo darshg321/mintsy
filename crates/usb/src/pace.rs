@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 /// The board may be this much ahead before it waits.
 pub(crate) const AHEAD: Duration = Duration::from_millis(1);
 /// When it is further behind than this, the lost time is given up.
-const BEHIND: Duration = Duration::from_millis(20);
+pub(crate) const BEHIND: Duration = Duration::from_millis(20);
 
 #[derive(Debug)]
 pub(crate) struct Pace {

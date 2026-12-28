@@ -2,6 +2,7 @@
 //! controller and hands over its transfers one by one. The messages are described in the kernel's
 //! `Documentation/usb/usbip_protocol.rst`; the exchange about which devices there are is not needed here.
 use crate::FRAME;
+use crate::acts::Acts;
 use crate::descriptors::interfaces;
 use crate::jobs::{Ending, Jobs, place};
 use crate::transfer::{Transfer, Trouble};
@@ -59,6 +60,9 @@ pub struct Device<S> {
     finished: Vec<(u64, Ending)>,
     /// Unit of the time between two packets of an interrupt endpoint.
     unit: Ns,
+    /// The other end must not get to know a device that would do something by itself.
+    only_quiet: bool,
+    acts: Option<Acts>,
 }
 
 fn word(header: &[u8], at: usize) -> u32 {
@@ -81,7 +85,18 @@ impl<S: Read + Write> Device<S> {
             packets: [0; 32],
             finished: Vec::new(),
             unit: 0,
+            only_quiet: false,
+            acts: None,
         }
+    }
+    /// Ends the line instead of saying that the device is one that would do something by itself. The other end reads every
+    /// configuration before it uses one, and all of them again after each reset, so nothing gets past this.
+    pub const fn keep_quiet(&mut self, on: bool) {
+        self.only_quiet = on;
+    }
+    /// What it is, if that ended the line.
+    pub const fn acts(&self) -> Option<Acts> {
+        self.acts
     }
     pub fn line(&self) -> &S {
         &self.line
@@ -99,6 +114,9 @@ impl<S: Read + Write> Device<S> {
             self.answer(id as u32, ending);
         }
         self.finished = finished; // keep the storage
+        if self.acts.is_some() {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
         self.speak()?;
         Ok(busy)
     }
@@ -196,6 +214,7 @@ impl<S: Read + Write> Device<S> {
         };
         data.truncate(if input { length } else { 0 });
         if is_configuration {
+            self.acts = self.acts.or_else(|| Acts::of(&data).filter(|_| self.only_quiet));
             for endpoint in interfaces(&data).iter().flat_map(|interface| &interface.endpoints) {
                 self.packets[place(endpoint.address)] = endpoint.packet as u16;
             }

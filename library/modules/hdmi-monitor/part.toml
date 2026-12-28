@@ -1,0 +1,6 @@
+# Plug-in modules have no match: board.toml wires them up.
+name = "HDMI or DVI monitor"
+description = "Monitor or television with a digital input: three data pairs and a clock pair, HPD"
+status = "assumed"
+leaves_out = "voltages, jitter and skew of the lanes, sound and data packets, EDID, encryption"
+model = "HdmiMonitor"

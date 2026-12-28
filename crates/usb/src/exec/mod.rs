@@ -9,7 +9,7 @@ mod files;
 mod tty;
 mod usbfs;
 
-use crate::pace::{AHEAD, Pace};
+use crate::pace::{AHEAD, BEHIND, Pace};
 use crate::{Board, Computer, FRAME};
 use board::{Ns, SerialPort};
 use caller::{Caller, long};
@@ -21,6 +21,7 @@ use std::os::unix::fs::MetadataExt;
 use std::process::{Child, Command, ExitStatus};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
 use tty::Tty;
 use usbfs::{Context, Handle};
 
@@ -68,7 +69,14 @@ pub fn run<'a>(
 }
 
 /// A call, and for how long a program wants to sleep if that is what it asks for.
-type Request = (Call, Option<Ns>);
+type Request = (Call, Option<Sleep>);
+
+#[derive(Debug, Clone, Copy)]
+struct Sleep {
+    time: Ns,
+    /// For one that says until when, by a clock on the wall: when `time` was left.
+    left_at: Option<Instant>,
+}
 
 /// Calls arrive on a thread of their own, because nothing else can wait for them.
 fn listen(listener: &Arc<Listener>) -> Result<Receiver<Request>, String> {
@@ -221,17 +229,20 @@ impl Desk {
     }
 
     /// Lets the drivers and the programs have what came, and the board what they sent.
-    fn exchange(&mut self, board: &mut dyn Board) {
+    /// Moves data between the programs and the board. True when a program got something.
+    fn exchange(&mut self, board: &mut dyn Board) -> bool {
+        let mut gave = false;
         for tty in &mut self.ttys {
             if let Some(port) = tty.port.and_then(|port| self.computer.port(port)) {
-                tty.exchange(port);
+                gave |= tty.exchange(port);
             }
         }
         self.computer.poll(board);
         for (id, ending) in self.computer.take_finished() {
             // nobody waits any more for the transfers of a program that is gone
-            let _ = self.handles.iter_mut().any(|handle| handle.finish(id, &ending));
+            gave |= self.handles.iter_mut().any(|handle| handle.finish(id, &ending));
         }
+        gave
     }
 }
 
@@ -253,6 +264,8 @@ pub struct Guest {
     calls: Receiver<Request>,
     /// Calls that have no answer yet, and since when.
     waiting: Vec<(Call, Wait)>,
+    /// When the program last got something from the board, by the clock on the wall and by that of the board.
+    met: (Instant, Ns),
     child: Running,
     pace: Pace,
     /// How it ended, and until when what it wrote last may still go out.
@@ -298,7 +311,16 @@ impl Guest {
         let (child, listener) = jail.start(command)?;
         let listener = Arc::new(listener);
         let calls = listen(&listener)?;
-        Ok(Self { desk, listener, calls, waiting: Vec::new(), child: Running(child), pace: Pace::new(now), ended: None })
+        Ok(Self {
+            desk,
+            listener,
+            calls,
+            waiting: Vec::new(),
+            met: (Instant::now(), now),
+            child: Running(child),
+            pace: Pace::new(now),
+            ended: None,
+        })
     }
 
     /// Serves the program and lets the board run for a moment, `most` nanoseconds at most, or waits a moment while the board
@@ -308,8 +330,11 @@ impl Guest {
             self.take(call, board.now());
         }
         self.desk.look();
-        self.desk.exchange(board);
+        let gave = self.desk.exchange(board);
         let now = board.now();
+        if gave {
+            self.met = (Instant::now(), now);
+        }
         if let Some((status, end)) = self.ended {
             // the program is gone; what it wrote last still goes out
             if !self.is_sending() || now >= end {
@@ -381,19 +406,25 @@ impl Guest {
         self.desk.look(); // a file is opened before it is used
         let wait = if call.number == linux::call::IOCTL {
             match self.desk.answer(&call, now, &self.listener) {
-                Some(answer) => return self.listener.answer(call.id, answer),
+                Some(answer) => {
+                    self.met = (Instant::now(), now);
+                    return self.listener.answer(call.id, answer);
+                }
                 None => Wait::Since(now),
             }
         } else {
             match sleep {
-                Some(time) => Wait::Until(now.saturating_add(time)),
+                Some(Sleep { time, left_at }) => {
+                    let lost = left_at.map_or(0, |left_at| lost(self.met, left_at, now));
+                    Wait::Until(now.saturating_add(time).saturating_add(lost))
+                }
                 None => return self.listener.answer(call.id, Answer::Error(EFAULT)),
             }
         };
         self.waiting.push((call, wait));
     }
     fn answer_waiting(&mut self, now: Ns) {
-        let Self { desk, listener, .. } = self;
+        let Self { desk, listener, met, .. } = self;
         self.waiting.retain(|(call, wait)| {
             let answer = match wait {
                 Wait::Until(time) => (now >= *time).then_some(Answer::Value(0)),
@@ -404,6 +435,7 @@ impl Guest {
                 },
             };
             if let Some(answer) = answer {
+                *met = (Instant::now(), now);
                 listener.answer(call.id, answer);
             }
             answer.is_none()
@@ -418,8 +450,16 @@ impl Desk {
     }
 }
 
+/// What a program that sleeps until some time misses of its sleep. It worked that time out by the clock on the wall, before the
+/// call got here, and on a busy computer the board did not run as long as that took. More than the board would make up for is let go.
+fn lost(met: (Instant, Ns), left_at: Instant, now: Ns) -> Ns {
+    let wall = left_at.saturating_duration_since(met.0);
+    let board = Duration::from_nanos(now.saturating_sub(met.1));
+    wall.saturating_sub(board).min(BEHIND).as_nanos() as Ns
+}
+
 /// How long a program wants to sleep: `nanosleep(time, rest)` or `clock_nanosleep(clock, flags, time, rest)`.
-fn sleep_time(call: &Call) -> Option<Ns> {
+fn sleep_time(call: &Call) -> Option<Sleep> {
     if call.number == linux::call::IOCTL {
         return None;
     }
@@ -428,7 +468,26 @@ fn sleep_time(call: &Call) -> Option<Ns> {
     let time = Caller(call.thread).read(call.args[if of_a_clock { 2 } else { 0 }], 16)?;
     let time = long(&time, 0).saturating_mul(1_000_000_000).saturating_add(long(&time, 8));
     if of_a_clock && call.args[1] & ABSOLUTE != 0 {
-        return Some(time.saturating_sub(linux::clock(call.args[0] as i32)?));
+        let time = time.saturating_sub(linux::clock(call.args[0] as i32)?);
+        return Some(Sleep { time, left_at: Some(Instant::now()) });
     }
-    Some(time)
+    Some(Sleep { time, left_at: None })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sleep_until_some_time_is_not_shorter_on_a_busy_computer() {
+        let start = Instant::now();
+        let after = |ms: u64| start + Duration::from_millis(ms);
+        // the board kept up with the wall, or was further on
+        assert_eq!(lost((start, 5_000_000), after(3), 8_000_000), 0);
+        assert_eq!(lost((start, 5_000_000), after(3), 9_000_000), 0);
+        // it ran only 1 ms of the 3 ms
+        assert_eq!(lost((start, 5_000_000), after(3), 6_000_000), 2_000_000);
+        // the program computed for a second
+        assert_eq!(lost((start, 5_000_000), after(1_000), 6_000_000), 20_000_000);
+    }
 }

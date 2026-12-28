@@ -2,7 +2,7 @@
  {
   "name": "load",
   "about": "Switch a board on, with its project; says what is simulated, what the library lacks and what is wrong",
-  "usage": "boardsim load BOARD [--project PROJECT] [--temporary] [--faults FAULTS]... [--blank] [--name NAME] [--paused]",
+  "usage": "boardsim load BOARD [--project PROJECT] [--temporary] [--faults FAULTS]... [--physics PHYSICS] [--blank] [--name NAME] [--paused] [--no_usb]",
   "arguments": [
    [
     "board",
@@ -21,6 +21,10 @@
     "break something first: \"cut U2.1\", \"swap U2.13 U2.14\", \"short /SCL GND\", \"value R23 10k\", \"remove R19\", \"move ESC1.M1 J2.4\""
    ],
    [
+    "physics",
+    "\"ideal\" leaves the copper of the layout out this time: working it out takes some seconds when a board is new (real, ideal)"
+   ],
+   [
     "blank",
     "leave the processors without their programs"
    ],
@@ -31,6 +35,10 @@
    [
     "paused",
     "let no time pass until `run`"
+   ],
+   [
+    "no_usb",
+    "keep its USB devices out of this computer, for the commands here only"
    ]
   ]
  },
@@ -243,7 +251,7 @@
  {
   "name": "test",
   "about": "Run a board with its programs for a while and judge it: supplies, processors, what they print, findings",
-  "usage": "boardsim test BOARD [--faults FAULTS]... [--seconds SECONDS]",
+  "usage": "boardsim test BOARD [--faults FAULTS]... [--physics PHYSICS] [--seconds SECONDS]",
   "arguments": [
    [
     "board",
@@ -254,6 +262,10 @@
     "break something first: \"cut U2.1\", \"swap U2.13 U2.14\", \"short /SCL GND\", \"value R23 10k\", \"remove R19\", \"move ESC1.M1 J2.4\""
    ],
    [
+    "physics",
+    "\"ideal\" leaves the copper of the layout out this time: working it out takes some seconds when a board is new (real, ideal)"
+   ],
+   [
     "seconds",
     "simulated time, 5 otherwise"
    ]
@@ -262,7 +274,7 @@
  {
   "name": "review",
   "about": "Judge the layout: can a maker make it and at what extra cost, what matters on this board and what of the usual advice does not, each with the number that decides",
-  "usage": "boardsim review [--board BOARD] [--maker MAKER] [--area AREA]... [--report REPORT] [--full]",
+  "usage": "boardsim review [--board BOARD] [--maker MAKER] [--faults FAULTS]... [--area AREA]... [--report REPORT] [--full]",
   "arguments": [
    [
     "board",
@@ -270,7 +282,11 @@
    ],
    [
     "maker",
-    "a name from `makers`, or a .toml file in the same form; jlcpcb otherwise"
+    "a name from `makers`, `all` to compare them, or a .toml file in the same form; the one of the project or jlcpcb otherwise"
+   ],
+   [
+    "faults",
+    "break something first: \"cut U2.1\", \"swap U2.13 U2.14\", \"short /SCL GND\", \"value R23 10k\", \"remove R19\", \"move ESC1.M1 J2.4\""
    ],
    [
     "area",
@@ -295,7 +311,7 @@
  {
   "name": "exec",
   "about": "Run a program on this computer, like a flasher or a script, with a board plugged in: the running one, or one of its own; it finds no real devices",
-  "usage": "boardsim exec [--board BOARD] PROGRAM... [--background] [--after AFTER] [--blank] [--real_time] [--faults FAULTS]... [--from FROM]...",
+  "usage": "boardsim exec [--board BOARD] PROGRAM... [--background] [--after AFTER] [--blank] [--real_time] [--faults FAULTS]... [--physics PHYSICS] [--from FROM]...",
   "arguments": [
    [
     "board",
@@ -324,6 +340,10 @@
    [
     "faults",
     "break something first: \"cut U2.1\", \"swap U2.13 U2.14\", \"short /SCL GND\", \"value R23 10k\", \"remove R19\", \"move ESC1.M1 J2.4\""
+   ],
+   [
+    "physics",
+    "\"ideal\" leaves the copper of the layout out this time: working it out takes some seconds when a board is new (real, ideal)"
    ],
    [
     "from",
@@ -620,7 +640,7 @@
  {
   "name": "plug",
   "about": "Put a cable, battery, card or module into its connector while the board runs; with `model`, something new",
-  "usage": "boardsim plug PART [--model MODEL] [--wires WIRES]... [--params PARAMS]... [--react REACT]",
+  "usage": "boardsim plug PART [--model MODEL] [--wires WIRES]... [--params PARAMS]... [--called CALLED] [--react REACT]",
   "arguments": [
    [
     "part",
@@ -637,6 +657,10 @@
    [
     "params",
     "its figures, like {\"volts\": 5}"
+   ],
+   [
+    "called",
+    "something new: what it is called, like Bench supply"
    ],
    [
     "react",
@@ -841,13 +865,13 @@
  },
  {
   "name": "usb connect",
-  "about": "Plug the USB devices of the board into this computer, where every program finds them; the computer does not go to sleep meanwhile",
+  "about": "Plug all USB devices of the board into this computer, also keyboards, mice, disks and network adapters, which do not come by themselves like the others",
   "usage": "boardsim usb connect",
   "arguments": []
  },
  {
   "name": "usb disconnect",
-  "about": "Take them out again; the serial ports are then for the commands here",
+  "about": "Take them out again, for as long as this board runs; the serial ports are then for the commands here",
   "usage": "boardsim usb disconnect",
   "arguments": []
  },

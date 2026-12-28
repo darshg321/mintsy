@@ -1,15 +1,16 @@
 // The page: fetches the program once, runs it here as the window and in a worker as the simulation, and carries messages
 // between the two. Files of the visitor go from here into the worker and nowhere else.
 //
-// After # in the address: example=NAME opens one of examples/, and embed leaves out what is only for a page of its own.
-import init, { about, board, crashed, hear, note, open_board, open_window, picked, project } from "./program.js";
+// After # in the address: NAME or example=NAME opens one of examples/. With embed nothing is kept, as inside another page.
+import init, { about, board, crashed, hear, note, open_board, open_window, picked, progress, project } from "./program.js";
+import { pack, unpack } from "./parcel.js";
 
 const asked = new URLSearchParams(location.hash.slice(1));
 /** Shown small on another page: nothing is kept, and an example starts as new every time. */
 const embedded = window.parent !== window || asked.has("embed");
 const $ = id => document.getElementById(id);
 const canvas = $("window");
-let has_window = false;
+let program, examples = [], has_window = false;
 
 function say(text, more, share) {
   $("says").textContent = text;
@@ -54,11 +55,32 @@ worker.onmessage = ({ data }) => {
   else if (data.ready) is_ready();
   else if (data.crashed) give_up(data.crashed);
   else if (data.unsaved) unsaved(data.unsaved);
+  else if (data.progress !== undefined) has_window && progress(data.progress);
   else if (data.brought) {
     brought.get(data.brought)(data);
     brought.delete(data.brought);
   } else if (data.gift) give(data.gift);
+  else if (data.aside) do_aside(data.aside);
 };
+
+/** What takes seconds has a worker of its own, which ends with it. Files that it writes go to the first one. */
+function do_aside(messages) {
+  const { ask } = unpack(messages.at(-1)).head;
+  const helper = new Worker(new URL("worker.js", import.meta.url), { type: "module" });
+  const end = why => {
+    helper.terminate();
+    if (why) hear(pack({ is: "answer", number: ask, error: why }));
+  };
+  helper.onerror = event => end(event.message ?? "it could not be started");
+  helper.onmessage = ({ data }) => {
+    if (data.crashed) end(`a mistake in BoardSim: ${data.crashed}`);
+    else if (data.done) end();
+    else if (data.progress !== undefined) return;
+    else if (unpack(data).head.file) worker.postMessage(data, [data.buffer]);
+    else hear(data);
+  };
+  helper.postMessage({ program, aside: messages }, messages.map(bytes => bytes.buffer));
+}
 
 /** Said once: what somebody does here is gone when he closes the page. */
 let is_said = false;
@@ -78,9 +100,9 @@ function bring(name, files) {
     worker.postMessage({ bring: number, name, names, contents, keep: !embedded }, contents.map(bytes => bytes.buffer));
   });
 }
-async function open(name, files) {
+async function open(name, files, hint = "") {
   const { path, error } = await bring(name, files);
-  open_board(path ?? "", error ?? "");
+  open_board(path ?? "", error ?? "", hint);
 }
 
 // ---- files of the visitor ---------------------------------------------------------------------------------------------------
@@ -131,7 +153,7 @@ function pick(number, folder, endings) {
     const files = (await Promise.all(wanted.map(file => read(file, file.webkitRelativePath || file.name)))).flat();
     const { path, error } = await bring(files[0]?.name.split("/")[0] ?? "", files);
     picked(number, path);
-    if (error) open_board("", error);
+    if (error) open_board("", error, "");
   };
   field.click();
 }
@@ -167,10 +189,11 @@ addEventListener("keydown", event => {
 async function open_example(name) {
   // one that was opened before is as the visitor has left it
   const own = embedded ? undefined : project(name);
-  if (own) return open_board(own, "");
+  if (own) return open_board(own, "", "");
   const answer = await fetch(new URL(`examples/${encodeURIComponent(name)}.zip`, import.meta.url));
-  if (!answer.ok) return open_board("", `there is no example called ${name}`);
-  await open(`${name}.zip`, [{ name: `${name}.zip`, bytes: new Uint8Array(await answer.arrayBuffer()) }]);
+  if (!answer.ok) return open_board("", `there is no example called ${name}`, "");
+  const hint = examples.find(example => example.name === name)?.hint;
+  await open(`${name}.zip`, [{ name: `${name}.zip`, bytes: new Uint8Array(await answer.arrayBuffer()) }], hint);
 }
 
 document.addEventListener("visibilitychange", () => document.hidden && worker.postMessage("keep"));
@@ -179,12 +202,12 @@ try {
   if (!document.createElement("canvas").getContext("webgl2")) {
     throw new Error("This browser has no WebGL 2, which boardsim draws with");
   }
-  const program = await fetch_program();
+  program = await fetch_program();
   say("Starting boardsim");
   worker.postMessage({ program, keep: !embedded });
   await Promise.all([init({ module_or_path: program }), ready]);
-  const examples = await (await fetch(new URL("examples/index.json", import.meta.url))).json();
-  const words = examples.flatMap(({ name, title, about }) => [name, title, about]);
+  examples = await (await fetch(new URL("examples/index.json", import.meta.url))).json();
+  const words = examples.flatMap(({ name, title, about, hint }) => [name, title, about, hint ?? ""]);
   await open_window(canvas, message => worker.postMessage(message, [message.buffer]), pick, name => open_example(name), words);
   has_window = true;
   has_started();
@@ -193,7 +216,8 @@ try {
   globalThis.boardsim = { about: () => JSON.parse(about()) };
   $("start").hidden = true;
   if (!embedded) canvas.focus();
-  const example = asked.get("example");
+  const [first] = asked.keys();
+  const example = asked.get("example") ?? (first && first !== "embed" && !asked.get(first) ? first : undefined);
   if (example) await open_example(example);
 } catch (error) {
   give_up(error.message ?? String(error));

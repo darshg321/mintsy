@@ -3,10 +3,12 @@
 //! A pin either floats or drives its net as a voltage behind a resistance. Logic levels are always read back
 //! from the solved net, and bus traffic only reaches a chip if the netlist really connects it, so wiring
 //! faults show up as the behaviour they would cause.
+mod bounce;
 mod bus;
 mod checks;
 mod chip_guard;
 mod clock;
+mod copper;
 mod ears;
 mod edges;
 mod fabric;
@@ -19,23 +21,29 @@ mod measure;
 mod media;
 mod model;
 mod module;
+mod noise;
 mod part;
 mod paths;
 mod play;
 mod probe;
 mod processor;
+mod rails;
 mod setting;
 mod settle;
+mod shock;
 mod silence;
 mod solver;
 mod sound;
 mod spec;
 mod state;
+mod summary;
 mod trace;
+mod transfer;
 mod trouble;
 mod unknown;
 mod unrest;
 mod usb;
+mod wires;
 
 /// Where a model gets files and the time of day from, so that it also works in a browser.
 pub use host;
@@ -43,6 +51,7 @@ pub use host;
 pub use bus::I2cResult;
 pub use chip_guard::{lend, processor as guarded_processor};
 pub use clock::Clock;
+pub use copper::{Arrival, Copper, Curve, Reply, Source};
 pub use fabric::{Fabric, ModelFactory, PinEvent};
 pub use figures::Figures;
 pub use finding::{Evidence, Finding, Kind, Story};
@@ -51,13 +60,18 @@ pub use measure::{Meter, PartReading, PinReading};
 pub use media::{I2sFrame, I2sPins, Screen, Sound};
 pub use model::Model;
 pub use module::{FINGERPRINT, Module, NewPart, NewProcessor};
+pub use noise::{Field, Radiator, Rate, Spectrum, Traffic};
 pub use part::{Branch, Ctx, I2cTarget, I2sTarget, Lanes, Part, PdmTarget, SpiTarget};
 pub use probe::VoltSample;
 pub use processor::{Ahead, Control, Line, Processor, SerialPort, UsbFunction};
+pub use rails::Supply;
 pub use setting::{Setting, SettingKind};
+pub use shock::{Air, Struck};
 pub use spec::{BoardSpec, Gives, PartSpec, PinSpec, Program};
+pub use summary::{CopperRun, Disturbed, Sag};
 pub use trace::{I2cKind, TraceEvent};
 pub use usb::{UsbDevice, UsbPacket, UsbReply, UsbToken};
+pub use wires::{EdgeAt, EdgeLook, Feeder};
 
 /// Virtual time in nanoseconds since power-on.
 pub type Ns = u64;
@@ -168,6 +182,25 @@ impl Wave {
         };
         let after = self.edges.partition_point(|(at, _)| Ns::from(*at) <= offset);
         if after == 0 { self.idle_high } else { self.edges[after - 1].1 }
+    }
+}
+
+/// Bits that a chip sends one after the other and far faster than anybody wants single edges, such as the lanes of a digital
+/// video link: a few hundred at a time, when they are over. Bit `first + k` is on the wire from edge `first + k` of the
+/// clock to the next one, so lanes with the same clock fit together, and nothing is lost between two pieces.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stream {
+    pub clock: Clock,
+    pub first: u64,
+    pub count: u32,
+    /// 64 each, the first one lowest.
+    pub words: Vec<u64>,
+}
+
+impl Stream {
+    /// Bit `index`, counted from `first`.
+    pub fn bit(&self, index: u32) -> bool {
+        self.words.get((index / 64) as usize).is_some_and(|word| word >> (index % 64) & 1 == 1)
     }
 }
 

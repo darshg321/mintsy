@@ -55,6 +55,15 @@ impl Drop for Scratch {
     }
 }
 
+/// Whether a device belongs to a simulated board that another program has plugged into this computer. Those come and go.
+fn is_simulated(file: &Path) -> bool {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+    let Ok(about) = fs::metadata(file) else { return false };
+    let number = about.rdev();
+    let (major, minor) = ((number >> 8) & 0xfff | (number >> 32) & !0xfff, number & 0xff | (number >> 12) & !0xff);
+    let kind = if about.file_type().is_block_device() { "block" } else { "char" };
+    fs::canonicalize(format!("/sys/dev/{kind}/{major}:{minor}")).is_ok_and(|path| path.to_string_lossy().contains("vhci_hcd"))
+}
 /// Files of this computer that lead to hardware.
 fn real_devices() -> Vec<PathBuf> {
     fn collect(folder: &Path, found: &mut Vec<PathBuf>) {
@@ -66,7 +75,7 @@ fn real_devices() -> Vec<PathBuf> {
             }
             match entry.file_type() {
                 Ok(kind) if kind.is_dir() => collect(&path, found),
-                Ok(kind) if !kind.is_file() => found.push(path),
+                Ok(kind) if !kind.is_file() && !is_simulated(&path) => found.push(path),
                 _ => {}
             }
         }

@@ -48,10 +48,8 @@ impl App {
         // what is chosen is looked for in the view that has just been opened
         if was == Middle::Board {
             self.sheets.reveal.clone_from(&self.chosen);
-        } else if was == Middle::Schematic
-            && let Some(crate::stage::Thing::Part { name, .. }) = &self.chosen
-        {
-            self.stage.reveal = Some(name.clone());
+        } else if was == Middle::Schematic {
+            self.stage.reveal.clone_from(&self.chosen);
         }
     }
     /// Opens a sheet, and the schematic with it if it is not seen.

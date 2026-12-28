@@ -10,6 +10,7 @@ use crate::theme;
 use crate::tools::Tool;
 use crate::widgets::{cut_label, dim, line, link, mono, net_link, part_link, rule};
 use crate::words::{facts, number, ranges};
+use board::PartSpec;
 use eframe::egui;
 use egui::{Align, Button, Grid, Layout, RichText, ScrollArea, Ui};
 use serde_json::{Value, json};
@@ -120,6 +121,10 @@ fn net(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str) -> Opti
                 if ui.add(Button::new("Record")).on_hover_text("Add it to the recorder").clicked() {
                     app.record(&[name.to_owned()]);
                 }
+                let about = "What every pin on it sees when it moves, with the copper between them";
+                if board.laid && !is_supply(board, net) && ui.add(Button::new("Edges")).on_hover_text(about).clicked() {
+                    app.show_edge(name);
+                }
                 crate::layers::net_colour(app, ui, name);
             });
         }
@@ -147,9 +152,14 @@ fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: O
         let lack = board.missing.iter().find(|lack| lack.parts.iter().any(|part| part == name));
         let says = lack.map_or_else(
             || "Only drawn: nothing to simulate.".to_owned(),
-            |lack| format!("{} is not in the library yet, so it is not simulated. {}", lack.value, lack.why),
+            |lack| format!("It is not in the library yet, so it does nothing here: {}.", lack.says().trim_end_matches('.')),
         );
-        ui.label(says);
+        ui.add(egui::Label::new(says).wrap());
+        if lack.is_some()
+            && link(ui, "Describe it").on_hover_text("Makes an entry for it in your own library, from its symbol").clicked()
+        {
+            app.answer(Some(crate::tools::problems::Reply::Describe(name.to_owned())));
+        }
         return None;
     };
     let (says, is_bad) = sentence(board, now, name);
@@ -157,7 +167,7 @@ fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: O
     ui.add(egui::Label::new(RichText::new(says).color(if is_bad { c.warning } else { c.dim })).wrap());
     handles(app, ui, board, now, name);
     problems(app, ui, board, now, name);
-    let mut to = None;
+    let mut to = inside(ui, board, name);
     if spec.model == "UsbHost" {
         usb(app, ui);
     }
@@ -243,6 +253,47 @@ fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: O
     to
 }
 
+/// The parts of a module like a Raspberry Pi Pico, which are parts of the board like all others, or the module that a part sits on.
+fn inside(ui: &mut Ui, board: &Board, name: &str) -> Option<Thing> {
+    const SMALL: [&str; 7] = ["Resistor", "Capacitor", "Ferrite", "Inductor", "Diode", "Crystal", "Connector"];
+    let mut to = None;
+    if let Some((module, _)) = name.split_once('/').filter(|(module, _)| board.part(module).is_some()) {
+        ui.horizontal(|ui| {
+            let text = dim(ui, "On");
+            ui.label(text);
+            to = part_link(ui, module);
+        });
+    }
+    let own = board.spec.parts.iter().filter(|part| part.reference.split_once('/').is_some_and(|(module, _)| module == name));
+    // chips, buttons and lights first, and what only stands beside them behind a word
+    let (small, own): (Vec<&PartSpec>, Vec<&PartSpec>) = own.partition(|part| SMALL.contains(&part.model.as_str()));
+    if small.is_empty() && own.is_empty() {
+        return to;
+    }
+    rule(ui);
+    let mut line = |ui: &mut Ui, part: &PartSpec| {
+        ui.horizontal(|ui| {
+            let text = part.reference.split_once('/').map_or(part.reference.as_str(), |(_, own)| own);
+            if link(ui, text).clicked() {
+                to = Some(Thing::part(&part.reference));
+            }
+            let text = dim(ui, &part.value);
+            cut_label(ui, text);
+        });
+    };
+    let title = dim(ui, "On this module");
+    ui.label(title);
+    for part in own {
+        line(ui, part);
+    }
+    if !small.is_empty() {
+        egui::CollapsingHeader::new(count(small.len(), "small part"))
+            .id_salt("small")
+            .show(ui, |ui| small.iter().for_each(|part| line(ui, part)));
+    }
+    to
+}
+
 /// How the part is, in one sentence, and whether that is bad.
 fn sentence(board: &Board, now: &Now, name: &str) -> (String, bool) {
     let Some(spec) = board.part(name) else { return (String::new(), false) };
@@ -251,6 +302,7 @@ fn sentence(board: &Board, now: &Now, name: &str) -> (String, bool) {
     let is_wrong = now.problems_at(name).next().is_some();
     let says = match () {
         () if spec.external && !now.is_in(name) => return ("Not plugged in.".into(), false),
+        () if board.lacks.contains(name) => return ("It is not simulated, so it does nothing here.".into(), true),
         () if now.is_dead(name) => return ("It has no supply.".into(), true),
         () if trouble.is_some() => return (trouble.unwrap_or_default().to_owned(), true),
         () if is_wrong => return ("Something is wrong with it.".into(), true),
@@ -402,6 +454,10 @@ fn usb(app: &mut App, ui: &mut Ui) {
         let text = dim(ui, format!("Used by {program}."));
         ui.label(text);
     }
+    if let Some(why) = reads["why_not_connected"].as_str() {
+        let text = dim(ui, format!("{why}."));
+        ui.add(egui::Label::new(text).wrap());
+    }
     let connected = reads["connected_to_this_computer"] == true;
     let (says, command) = if connected {
         ("Take them away from this computer", "usb disconnect")
@@ -423,7 +479,7 @@ fn library(ui: &mut Ui, reads: &Value) {
     let c = theme::of(ui);
     let mut shown = Vec::new();
     if let Some(note) = reads["note"].as_str() {
-        shown.push(note.to_owned());
+        shown.push(crate::glance::sentence(note));
     }
     if let Some(leaves) = library["not_simulated"].as_str().or_else(|| reads["state"]["leaves_out"].as_str()) {
         shown.push(format!("Not simulated: {leaves}"));
