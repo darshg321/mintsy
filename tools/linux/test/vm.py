@@ -81,13 +81,13 @@ def scp(name, *files):
 
 
 def boot(name, disk, seed=None):
-    words = ["qemu-system-x86_64", "-name", f"boardsim-{name}", "-accel", "kvm", "-cpu", "host", "-global", "PIIX4_PM.disable_s3=0", "-smp", "4", "-m", "2560",
+    words = ["qemu-system-x86_64", "-name", f"boardsim-{name}", "-accel", "kvm", "-cpu", "host", "-global", "PIIX4_PM.disable_s3=0", "-smp", "2", "-m", "2560",
              "-drive", f"file={disk},if=virtio,discard=unmap", "-nic", f"user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:{SYSTEMS[name][1]}-:22",
              "-vga", "none", "-device", f"virtio-vga,xres={WIDTH},yres={HEIGHT}", "-display", "none", "-device", "virtio-tablet-pci", "-device", "virtio-keyboard-pci",
              "-qmp", f"unix:{PLACE}/{name}.qmp,server=on,wait=off", "-serial", f"file:{PLACE}/{name}.log", "-daemonize", "-pidfile", f"{PLACE}/{name}.pid"]
     if seed:
         words += ["-smbios", f"type=1,serial=ds=nocloud{'-net' if name == 'debian' else ''};s=http://10.0.2.2:{seed}/"]
-    subprocess.run(["nice", "-n", "10", *words], check=True)
+    subprocess.run(["nice", "-n", "15", *words], check=True)
 
 
 def until(name, command, seconds):
