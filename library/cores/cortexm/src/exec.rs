@@ -75,7 +75,12 @@ impl<A: Arch> Cpu<A> {
                             continue 'region;
                         }
                     }
-                    other => break 'region other,
+                    other => {
+                        if matches!((other, self.fault), (Flow::Fault, Fault::Held(_))) {
+                            local.left += 1; // as if it had not begun
+                        }
+                        break 'region other;
+                    }
                 }
             }
         };
@@ -219,7 +224,13 @@ impl<A: Arch> Cpu<A> {
                             relimit!();
                             value
                         }
-                        Err(fault) => fault!(fault),
+                        Err(fault) => {
+                            if matches!(fault, Fault::Held(_)) {
+                                local.left += timing::LOAD as i64;
+                                self.extra_cycles -= timing::LOAD;
+                            }
+                            fault!(fault)
+                        }
                     },
                     None => match self.read_slow(mem, bus, address, Width::$width, self.now(*local)) {
                         Ok(value) => {
@@ -389,6 +400,9 @@ impl<A: Arch> Cpu<A> {
             Undecoded => {
                 if A::V6M {
                     while let Some(line) = mem.missing_code(pc) {
+                        if let Some(held) = self.held(bus, self.now(*local)) {
+                            fault!(held);
+                        }
                         let cycles = bus.fetch(mem, line, self.now(*local));
                         spend!(cycles);
                     }
@@ -782,6 +796,11 @@ impl<A: Arch> Cpu<A> {
                 relimit!();
             }
             Sev => {
+                if A::V6M
+                    && let Some(held) = self.held(bus, self.now(*local))
+                {
+                    fault!(held);
+                }
                 self.event = true;
                 if A::V6M {
                     bus.send_event();

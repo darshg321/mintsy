@@ -76,6 +76,11 @@ pub trait Bus {
     fn is_stalled(&self) -> bool {
         false
     }
+    /// From this cycle on the core has to leave the bus alone, because somebody else goes first. `run` ends with `Stop::Held` before an
+    /// instruction that would touch it. What only needs memory goes on.
+    fn held_from(&self) -> Cycles {
+        Cycles::MAX
+    }
     /// Bring peripherals up to `now`. DMA goes through `mem`.
     fn tick(&mut self, mem: &mut Memory, now: Cycles);
     /// ARMv6-M: cycles that the access just made took beyond the first one. 0 at the single-cycle I/O port, 1 at a bus without

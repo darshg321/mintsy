@@ -249,7 +249,7 @@ impl Rp2040 {
                         self.count_restart("its program asked for it");
                     }
                 }
-                Stop::Deadline | Stop::Breakpoint { .. } => {}
+                Stop::Deadline | Stop::Held { .. } | Stop::Breakpoint { .. } => {}
                 Stop::Lockup { pc, reason } => self.lock_up(core, pc, &reason),
             }
         }
@@ -283,14 +283,14 @@ impl Rp2040 {
         let first = usize::from(asleep[0] && !asleep[1]);
         let second = first ^ 1;
         let Some(mut runner) = self.cores[first].take() else { return };
-        soc.other = if off[second] { None } else { self.cores[second].take() };
+        soc.seat(if off[second] { None } else { self.cores[second].take() });
         soc.core = first;
         if !off[first] {
             runner.go(&mut self.mem, soc, target);
         }
         // a reset or a sleep ended the turn early
         let reached = if soc.wants_reset || soc.wants_sleep { soc.now.max(start + 1) } else { target };
-        if let Some(mut other) = soc.other.take() {
+        if let Some(mut other) = soc.unseat() {
             if other.stop.is_none() && other.cpu.cycles() < reached {
                 soc.core = second;
                 other.go(&mut self.mem, soc, reached);

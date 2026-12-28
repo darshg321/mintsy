@@ -198,8 +198,7 @@ except PermissionError:
     print("a plain file is refused as ever")
 "#;
     let (code, text) = python(&mut board(ICEPROG, 0, vec![]), script);
-    let expected =
-        "descriptors 03041060\nbefore []\nioctl 0\nready True\nioctl 0\nmine True 0 18 03041060\nafter []\na plain file is refused as ever\n";
+    let expected = "descriptors 03041060\nbefore []\nioctl 0\nready True\nioctl 0\nmine True 0 18 03041060\nafter []\na plain file is refused as ever\n";
     assert_eq!((code, text.as_str()), (Some(0), expected));
 }
 

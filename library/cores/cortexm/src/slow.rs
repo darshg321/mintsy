@@ -287,6 +287,11 @@ impl<A: Arch> Cpu<A> {
         if address % 4 != 0 {
             return Err(Fault::Unaligned(address));
         }
+        if A::V6M
+            && let Some(held) = self.held(bus, now)
+        {
+            return Err(held);
+        }
         for (index, word) in (0..).zip(words) {
             let address = address.wrapping_add(index * 4);
             *word = self.read_slow(mem, bus, address, Width::Word, now + u64::from(index))?;
@@ -310,6 +315,11 @@ impl<A: Arch> Cpu<A> {
         }
         if address % 4 != 0 {
             return Err(Fault::Unaligned(address));
+        }
+        if A::V6M
+            && let Some(held) = self.held(bus, now)
+        {
+            return Err(held);
         }
         for (index, &word) in (0..).zip(words) {
             let address = address.wrapping_add(index * 4);
@@ -407,6 +417,11 @@ impl<A: Arch> Cpu<A> {
 
 /// ARMv6-M, where the length of an access depends on what answers.
 impl<A: Arch> Cpu<A> {
+    /// Whether the bus is somebody else's in this cycle, as the "fault" that ends the instruction before it did anything.
+    #[inline]
+    pub(crate) fn held<B: Bus>(&self, bus: &B, now: Cycles) -> Option<Fault> {
+        (now >= bus.held_from()).then_some(Fault::Held(now))
+    }
     /// A read that plain memory did not answer: the value and the cycles beyond the first.
     #[inline(never)]
     pub(crate) fn read_v6m<B: Bus, const WATCH: bool>(
@@ -419,6 +434,9 @@ impl<A: Arch> Cpu<A> {
     ) -> Result<(u32, Cycles), Fault> {
         if let Some(value) = mem.lines.load(address, width.bytes() as usize) {
             return Ok((value, 1));
+        }
+        if let Some(held) = self.held(bus, now).filter(|_| !is_private(address)) {
+            return Err(held);
         }
         let value = self.read_slow(mem, bus, address, width, now)?;
         if is_private(address) {
@@ -443,6 +461,9 @@ impl<A: Arch> Cpu<A> {
         value: u32,
         now: Cycles,
     ) -> Result<Cycles, Fault> {
+        if let Some(held) = self.held(bus, now).filter(|_| !is_private(address)) {
+            return Err(held);
+        }
         self.idle.spoil();
         self.write_slow(mem, bus, address, width, value, now)?;
         Ok(if is_private(address) { 1 } else { bus.extra_cycles() })

@@ -11,8 +11,11 @@ impl Soc {
     /// The machines of a block are due. They run until something happens that the rest of the chip has to know, or until
     /// somebody else is due.
     pub(crate) fn pio_event(&mut self, block: usize, limit: Cycles) {
-        let horizon = limit.min(self.due_without(slot::PIO + block));
-        let next = match self.pio[block].run(horizon, &self.gpio.inputs) {
+        // its own place in the calendar is empty now
+        let horizon = limit.min(self.earliest());
+        let heard =
+            Effects { pins: true, fifos: self.pio_is_heard(block) || self.dma.is_busy(), flags: self.pio_is_heard(block) };
+        let next = match self.pio[block].run(horizon, heard, &self.gpio.inputs) {
             Ok((at, effects)) => {
                 self.now = self.now.max(at);
                 self.pio_effects(block, effects);
@@ -33,9 +36,13 @@ impl Soc {
         if effects.fifos {
             self.dma_poke();
         }
-        if effects.fifos || effects.flags {
+        if (effects.fifos || effects.flags) && self.pio_is_heard(block) {
             self.irq_changed();
         }
+    }
+    /// Whether what happens in the block can be seen at its interrupt lines.
+    fn pio_is_heard(&self, block: usize) -> bool {
+        self.pio_may_interrupt(block) || self.pio[block].force != [0; 2]
     }
 
     fn pio_schedule(&mut self, block: usize) {
@@ -45,7 +52,7 @@ impl Soc {
     /// Inputs of bank 0 changed.
     pub(crate) fn pio_inputs(&mut self, changed: u32) {
         for block in 0..2 {
-            self.pio[block].inputs_changed(changed, self.now);
+            self.pio[block].inputs_changed(changed, self.now, &self.gpio.inputs);
             self.pio_schedule(block);
         }
     }
@@ -63,6 +70,9 @@ impl Soc {
     pub(crate) fn pio_read(&mut self, block: usize, offset: u32) -> u32 {
         let now = self.now;
         let pio = &mut self.pio[block];
+        if matches!(offset, 0xC8..=0x124) {
+            pio.rouse_all(now, &self.gpio.inputs); // where each machine is
+        }
         let each = |value: &dyn Fn(&crate::pio::Machine) -> u32| {
             pio.machines.iter().enumerate().fold(0, |all, (index, machine)| all | value(machine) << index)
         };
@@ -77,10 +87,9 @@ impl Soc {
             0x08 => pio.debug,
             0x0C => pio.machines.iter().rev().fold(0, |all, m| all << 8 | m.tx.len() as u32 | (m.rx.len() as u32) << 4),
             0x20..=0x2C => {
-                let value = pio.receive((offset as usize - 0x20) / 4, now);
+                let value = pio.receive((offset as usize - 0x20) / 4, now, &self.gpio.inputs);
                 self.pio_schedule(block);
-                self.dma_poke();
-                self.irq_changed();
+                self.pio_effects(block, Effects { fifos: true, ..Effects::default() });
                 value
             }
             0x30 => pio.flags.into(),
@@ -114,6 +123,9 @@ impl Soc {
         let now = self.now;
         let pio = &mut self.pio[block];
         let mut effects = Effects::default();
+        if !matches!(offset, 0x10..=0x1C) {
+            pio.rouse_all(now, &self.gpio.inputs);
+        }
         match offset {
             0x00 => {
                 for (index, machine) in pio.machines.iter_mut().enumerate() {
@@ -134,12 +146,12 @@ impl Soc {
             }
             0x08 => pio.debug &= !value,
             0x10..=0x1C => {
-                pio.send((offset as usize - 0x10) / 4, value, now);
+                pio.send((offset as usize - 0x10) / 4, value, now, &self.gpio.inputs);
                 effects.fifos = true;
             }
             0x30 | 0x34 => {
-                pio.flags = if offset == 0x30 { pio.flags & !(value as u8) } else { pio.flags | value as u8 };
-                pio.flags_changed(now + 1);
+                let flags = if offset == 0x30 { pio.flags & !(value as u8) } else { pio.flags | value as u8 };
+                pio.set_flags(flags, now, &self.gpio.inputs);
                 effects.flags = true;
             }
             0x38 => pio.bypass = value,
@@ -165,11 +177,11 @@ impl Soc {
             }
             0x12C | 0x138 => {
                 pio.enable[usize::from(offset > 0x130)] = value & 0xFFF;
-                effects.flags = true;
+                self.irq_changed();
             }
             0x130 | 0x13C => {
                 pio.force[usize::from(offset > 0x130)] = value & 0xFFF;
-                effects.flags = true;
+                self.irq_changed();
             }
             _ => {}
         }
@@ -181,11 +193,12 @@ impl Soc {
         self.pio[block] = crate::pio::Pio::new();
         self.pio_schedule(block);
         self.pio_effects(block, Effects { pins: true, fifos: true, flags: true });
+        self.irq_changed();
     }
 
     /// See `Bus::steady`.
     pub(crate) fn pio_steady(&self, block: usize, offset: u32) -> Cycles {
         // reading a FIFO takes something out; the rest only changes when a machine does something
-        if matches!(offset, 0x20..=0x2C) { 0 } else { self.pio[block].next() }
+        if matches!(offset, 0x20..=0x2C | 0xC8..=0x124) { 0 } else { self.pio[block].next() }
     }
 }

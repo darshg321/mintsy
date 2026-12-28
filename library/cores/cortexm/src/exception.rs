@@ -390,7 +390,7 @@ impl<A: Arch> Cpu<A> {
             Fault::Unstacking => (BUS_FAULT, 1 << 11),
             Fault::Stacking => (BUS_FAULT, 1 << 12),
             Fault::ExecuteNever => (MEM_FAULT, 1),
-            Fault::VectorTable | Fault::Breakpoint => (HARD_FAULT, 0),
+            Fault::VectorTable | Fault::Breakpoint | Fault::Held(_) => (HARD_FAULT, 0),
         };
         scs.cfsr |= status;
         exception
@@ -467,6 +467,7 @@ fn describe(fault: Fault, instruction: Option<u16>) -> String {
         Fault::Unstacking => "no memory at SP on exception return".to_owned(),
         Fault::VectorTable => "vector table cannot be read".to_owned(),
         Fault::Breakpoint => "BKPT without a debugger".to_owned(),
+        Fault::Held(_) => "no fault".to_owned(),
     }
 }
 
