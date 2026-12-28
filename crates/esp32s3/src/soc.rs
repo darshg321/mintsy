@@ -623,7 +623,7 @@ mod tests {
     fn a_peripheral_without_its_clock_is_dead_and_reported() {
         let (mut soc, mut mem) = bench::bare();
         for _ in 0..IGNORED {
-            assert!(soc.fabric.findings().is_empty());
+            assert_eq!(soc.fabric.findings().len(), 0);
             soc.write_word(&mut mem, 0x6001_3000, 0x55).unwrap(); // I2C0: gated after reset
         }
         assert_eq!(soc.read_word(&mut mem, 0x6001_3000), Ok(0));

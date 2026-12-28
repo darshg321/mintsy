@@ -146,7 +146,7 @@ mod tests {
             (Mode::Active([1.0, 0.0]), 240.0, false, 51.2),
             (Mode::Active([1.0, 1.0]), 240.0, false, 66.2),
             (Mode::Active([0.0, 1.0]), 80.0, false, 28.4),
-            (Mode::Active([0.5, 0.0]), 160.0, false, (27.6 + 39.9) / 2.0),
+            (Mode::Active([0.5, 0.0]), 160.0, false, f64::midpoint(27.6, 39.9)),
             (Mode::Active([0.0; 2]), 20.0, false, 13.2),
             (Mode::Active([0.0; 2]), 240.0, true, 88.0),
             (Mode::LightSleep, 240.0, false, 0.24),
