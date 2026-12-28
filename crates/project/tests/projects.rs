@@ -116,6 +116,7 @@ fn it_moves_and_goes() {
         let _open = project.lock("a session").unwrap();
         assert_eq!(found().folder(), project.folder());
     }
+    assert_eq!(found().folder(), own.at("elsewhere"), "the last on the list");
 
     // while it runs it stays where it is
     let lock = copy.lock("a session").unwrap();
