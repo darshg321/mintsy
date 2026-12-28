@@ -84,8 +84,16 @@ fn words(of: Of) -> Words {
         Of::Track => mm("track-width", "tracks", "narrowest track", "narrower than", "make them wider"),
         Of::Gap => mm("copper-gap", "gaps between nets", "narrowest gap between nets", "narrower than", "move the copper apart"),
         Of::SmdGap => mm("pad-gap", "gaps between pads", "narrowest gap between pads", "narrower than", "move the pads apart"),
-        Of::Edge => mm("copper-edge", "pieces of copper", "copper nearest to the edge", "nearer than", "move the copper inwards"),
-        Of::EdgeScored => mm("copper-edge-scored", "pieces of copper", "copper nearest to the edge", "nearer than", ""),
+        Of::Edge => mm(
+            "copper-edge",
+            "pieces of copper",
+            "copper nearest to the edge",
+            "nearer to the edge than",
+            "move the copper inwards",
+        ),
+        Of::EdgeScored => {
+            mm("copper-edge-scored", "pieces of copper", "copper nearest to the edge", "nearer to the edge than", "")
+        }
         Of::Drill => mm("drill", "plated holes", "narrowest plated hole", "narrower than", "use a wider drill"),
         Of::DrillBare => mm("drill-bare", "bare holes", "narrowest bare hole", "narrower than", "use a wider drill"),
         Of::Via => mm("via-size", "vias", "smallest via", "smaller than", "use larger vias, or a drill of 0.3 mm"),
@@ -126,17 +134,23 @@ fn words(of: Of) -> Words {
             unit: "/m²",
             ..mm("hole-count", "holes", "holes per square metre", "more than", "use fewer vias, if they are not needed")
         },
-        Of::HoleCopperVia => {
-            mm("via-hole-copper", "holes of vias", "hole of a via to copper of another net", "nearer than", "move the via")
-        }
+        Of::HoleCopperVia => mm(
+            "via-hole-copper",
+            "holes of vias",
+            "hole of a via to copper of another net",
+            "nearer to other copper than",
+            "move the via",
+        ),
         Of::HoleCopperPad => mm(
             "pad-hole-copper",
             "holes of pads",
             "hole of a pad to copper of another net",
-            "nearer than",
+            "nearer to other copper than",
             "move the copper away",
         ),
-        Of::HoleCopperBare => mm("bare-hole-copper", "bare holes", "bare hole to copper", "nearer than", "move the copper away"),
+        Of::HoleCopperBare => {
+            mm("bare-hole-copper", "bare holes", "bare hole to copper", "nearer to copper than", "move the copper away")
+        }
         Of::CastellatedDrill => {
             mm("half-hole", "half holes", "narrowest half hole", "narrower than", "use a wider drill at the edge")
         }
@@ -152,12 +166,12 @@ fn words(of: Of) -> Words {
             "mask-copper",
             "openings in the mask",
             "opening in the mask to copper of another net",
-            "nearer than",
+            "nearer to other copper than",
             "make the openings smaller or move the copper away",
         ),
         Of::SilkLine => mm("silk-line", "lines of print", "thinnest line of print", "thinner than", "use thicker lines"),
         Of::SilkHeight => mm("silk-height", "texts", "smallest text", "smaller than", "use larger letters"),
-        Of::SilkPad => mm("silk-pad", "texts", "text to a soldered pad", "nearer than", "move the print off the pads"),
+        Of::SilkPad => mm("silk-pad", "texts", "text to a soldered pad", "nearer to a pad than", "move the print off the pads"),
         Of::BgaPad => mm("ball-pad", "pads of ball grids", "smallest pad of a ball grid", "smaller than", "use larger pads"),
     }
 }
@@ -211,28 +225,30 @@ impl Check<'_> {
         let maker = &self.maker.name;
         let (many, short) = (words.many, words.beyond);
         let note = if limit.note.is_empty() { String::new() } else { format!(" {}", limit.note) };
+        let number_shown = shown(*number);
         let reason = match standing {
-            Standing::Refused => format!("{maker} does not make {many} {short} {}; {same} on this board.{note}", shown(*number)),
+            Standing::Refused => {
+                format!("{maker} does not make {many} {short} {number_shown}. Places on this board: {same}.{note}")
+            }
             Standing::Risky => format!(
-                "{maker} states {} as the limit. {same} {many} are a little {short} that: often made all the same, but at your risk.{note}",
-                shown(*number)
+                "{maker} states {number_shown} as the limit for {many}. Places a little beyond it: {same}; often made all the same, but at \
+                 your risk.{note}"
             ),
             Standing::Poor => {
-                format!("{maker} makes {many} {short} {}, but not well; {same} on this board.{note}", shown(*number))
+                format!("{maker} makes {many} {short} {number_shown}, but not well. Places on this board: {same}.{note}")
             }
-            Standing::Extra => {
+            Standing::Extra => format!(
+                "{many} {short} {number_shown} cost extra at {maker} or need a look first. Places on this board: {same}.{note}"
+            ),
+            Standing::Near if number.is_some_and(|number| worst.value >= number) => {
                 format!(
-                    "{many} {short} {} cost extra at {maker} or need a look first; {same} on this board.{note}",
-                    shown(*number)
+                    "At the limit of {maker} for {many}, {number_shown}: made, but with no margin. Places on this board: {same}."
                 )
             }
-            Standing::Near if number.is_some_and(|number| worst.value >= number) => {
-                format!("{same} {many} are at the limit of {maker}, {}: made, but with no margin.", shown(*number))
-            }
             Standing::Near => {
-                format!("{maker} makes them, but advises at least {}; {same} are {short} that.{note}", shown(*number))
+                format!("{maker} makes them, but advises at least {number_shown}. Places on this board: {same}.{note}")
             }
-            Standing::Fine => format!("{maker} asks for {}.", shown(*number)),
+            Standing::Fine => format!("{maker} asks for {number_shown}."),
         };
         // advice without a limit behind it: every board with a usual USB socket goes against some of it
         let is_advice = *standing == Standing::Near && limit.least.is_none() && limit.normal.is_none();

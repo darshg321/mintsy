@@ -42,7 +42,7 @@ fn capacitors_at_the_edge(board: &Board, out: &mut Vec<Remark>) {
         "Large ceramic chips crack when the board bends, most of all at its edge."
     };
     let verdict = if is_supply { Verdict::Worth } else { Verdict::Minor };
-    let title = format!("{} large ceramic capacitors stand at the edge", found.len());
+    let title = format!("Large ceramic capacitors at the edge: {}", found.len());
     out.push(
         Remark::new("capacitor-edge", Area::Mechanics, verdict, title, why)
             .found("pad to the edge, the nearest", (gap * 100.0).round() / 100.0, "mm")
@@ -96,7 +96,7 @@ fn screws(board: &Board, out: &mut Vec<Remark>) {
     if under.is_empty() {
         return;
     }
-    let title = format!("{} pads lie under the head of a screw", under.len());
+    let title = format!("Pads under the head of a screw: {}", under.len());
     let why = "The screw or its washer presses on the part, or joins its pad to the housing.";
     out.push(
         Remark::new("screw-head", Area::Mechanics, Verdict::Worth, title, why)
@@ -191,7 +191,7 @@ fn probes(board: &Board, out: &mut Vec<Remark>) {
     }
     let has_points = board.layout.pads.iter().any(|pad| pad.is_test_point || board.circuit.classes[pad.part] == Class::TestPoint);
     if !without.is_empty() {
-        let title = format!("{} supplies have no place for a probe", without.len());
+        let title = format!("Supplies without a place for a probe: {}", without.len());
         let why = "All their pads are narrower than the tip of a meter, so measuring them means risking a short.";
         out.push(
             Remark::new("supply-probe", Area::Test, Verdict::Minor, title, why)

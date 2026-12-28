@@ -59,7 +59,5 @@ pub fn look(check: &mut Check) {
         let remark = Remark::new("kicad-rules", Area::Making, verdict, title, why);
         remark.improve("Set the numbers of the maker in Board Setup, so that KiCad warns while you draw.")
     };
-    let mut remark = remark.source(source);
-    remark.count = looser.len();
-    check.out.push(remark);
+    check.out.push(remark.source(source));
 }

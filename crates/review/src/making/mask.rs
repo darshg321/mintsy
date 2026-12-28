@@ -109,7 +109,7 @@ fn next_to_copper(check: &mut Check, sides: &[Vec<Opening>; 2]) {
         }
     }
     if !bared.is_empty() {
-        let title = format!("{} openings in the mask lay copper of another net bare", bared.len());
+        let title = format!("Openings in the mask that lay copper of another net bare: {}", bared.len());
         let why = "Solder can run from the pad onto it; what is bare beside a soldered pad is a short waiting to happen.";
         let remark = Remark::new("mask-bares-copper", Area::Making, Verdict::Worth, title, why);
         check.out.push(remark.improve("Make the openings smaller, or move the copper away.").places(bared));

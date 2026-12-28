@@ -87,7 +87,7 @@ fn corners(board: &Board, out: &mut Vec<Remark>) {
         let mut places: Vec<_> = square.iter().map(|(track, at, _)| (board.tracks()[*track].width, place(*track, *at))).collect();
         places.sort_by(|a, b| b.0.total_cmp(&a.0));
         out.push(
-            Remark::new("right-angles", Area::Signals, verdict, format!("{} corners of 90 degrees", square.len()), why)
+            Remark::new("right-angles", Area::Signals, verdict, format!("Corners of 90 degrees: {}", square.len()), why)
                 .found("reflected by the corners of one net", share * 100.0, "%")
                 .counts("noticed from", NOTICED * 100.0, "%")
                 .sure(Sure::Likely, Basis::Computed)
@@ -106,7 +106,7 @@ fn corners(board: &Board, out: &mut Vec<Remark>) {
                 "acid-traps",
                 Area::Making,
                 Verdict::NotHere,
-                format!("{} sharp corners (\"acid traps\")", acute.len()),
+                format!("Sharp corners (\"acid traps\"): {}", acute.len()),
                 why,
             )
             .found("sharpest angle", acute[0].2.round(), "degrees")
@@ -204,7 +204,7 @@ fn thermals(board: &Board, out: &mut Vec<Remark>) {
         let most = drilled[0].value.unwrap_or(1.0);
         let verdict = if most >= 2.0 { Verdict::Minor } else { Verdict::NotHere };
         let mut remark =
-            Remark::new("pins-in-copper", Area::Test, verdict, format!("{} pins sit in solid copper", drilled.len()), why)
+            Remark::new("pins-in-copper", Area::Test, verdict, format!("Pins in solid copper: {}", drilled.len()), why)
                 .found("layers of solid copper at the worst pin", most, "")
                 .counts("hard by hand from", 2.0, "")
                 .source("IPC-2221, 9.1.3 (thermal relief in conductor planes)")
@@ -216,7 +216,7 @@ fn thermals(board: &Board, out: &mut Vec<Remark>) {
     }
     if small.len() + other > 0 {
         // the paste on both pads must melt together, or the chip stands up; the lighter the chip, the easier
-        let title = format!("{} soldered pads without spokes (thermal reliefs)", small.len() + other);
+        let title = format!("Soldered pads without spokes (thermal reliefs): {}", small.len() + other);
         let why = if small.is_empty() {
             "In an oven the whole board is hot, and these parts are heavy enough not to be pulled up by one side.".to_owned()
         } else {

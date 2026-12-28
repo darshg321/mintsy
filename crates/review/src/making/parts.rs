@@ -84,10 +84,10 @@ fn courtyards(check: &mut Check) {
         let (verdict, title, why) = if deep > 0 {
             let why = "Their courtyards overlap by more than the air that is in them: hard to solder or to remove one without the other, or \
                        no room for its plug.";
-            (Verdict::Minor, format!("{deep} pairs of parts stand in each other's way"), why)
+            (Verdict::Minor, format!("Pairs of parts in each other's way: {deep}"), why)
         } else {
             let why = "Their courtyards overlap, but by less than the air that is in them.";
-            (Verdict::NotHere, format!("{all} pairs of courtyards overlap a little"), why)
+            (Verdict::NotHere, format!("Courtyards that overlap a little: {all}"), why)
         };
         let kept = if deep > 0 { deep } else { all };
         let remark = Remark::new("parts-overlap", Area::Assembly, verdict, title, why)
@@ -100,7 +100,7 @@ fn courtyards(check: &mut Check) {
         check.out.push(remark.places(overlaps.into_iter().take(kept).map(|(_, place)| place).collect()));
     }
     if !missing.is_empty() {
-        let title = format!("{} parts have no courtyard", missing.len());
+        let title = format!("Parts without a courtyard: {}", missing.len());
         let why = "Neither KiCad nor this review can tell whether something stands in their way.";
         let remark = Remark::new("courtyard-missing", Area::Assembly, Verdict::Minor, title, why);
         check.out.push(remark.source("IPC-7351B, courtyards").places(missing));
@@ -134,7 +134,7 @@ fn bodies(check: &mut Check, overlaps: &[(f64, [usize; 2], Place)]) {
         return;
     }
     hits.sort_by(|a, b| b.value.unwrap_or(0.0).total_cmp(&a.value.unwrap_or(0.0)));
-    let title = format!("The bodies of {} pairs of parts overlap", hits.len());
+    let title = format!("Pairs of parts whose bodies overlap: {}", hits.len());
     let why = "As their footprints draw them, both cannot be there, unless one is lower and fits below the other.";
     let remark = Remark::new("bodies-overlap", Area::Assembly, Verdict::Worth, title, why)
         .found("deepest overlap", hits[0].value.unwrap_or(0.0), "mm")
@@ -228,7 +228,7 @@ fn distances(check: &mut Check) {
     let Some((_, asked, worst)) = near.first() else { return };
     let (asked, found) = (*asked, worst.value.unwrap_or(0.0));
     let maker = &check.maker.name;
-    let title = format!("{} pairs of parts stand closer than advised", near.len());
+    let title = format!("Pairs of parts closer than advised: {}", near.len());
     let why = format!("{maker} advises distances so that a machine or an iron gets between; closer ones are soldered too.");
     let mut remark = Remark::new("parts-near", Area::Assembly, Verdict::Minor, title, why)
         .found("pad to pad, the worst pair", found, "mm")
@@ -258,7 +258,7 @@ fn marks(check: &mut Check) {
     if without.is_empty() {
         return;
     }
-    let title = format!("{} parts have no printed mark for their direction", without.len());
+    let title = format!("Parts without a printed mark for their direction: {}", without.len());
     let why = "Turned by half a turn they fit as well. The machine takes the angle from the file, but whoever checks or repairs \
                the board cannot see it.";
     let remark = Remark::new("no-orientation-mark", Area::Assembly, Verdict::Minor, title, why);

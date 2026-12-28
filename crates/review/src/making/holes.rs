@@ -162,7 +162,7 @@ fn rings(check: &mut Check) {
     check.judge(Of::RingPad, plated);
     check.judge(Of::RingBare, bare);
     if !careless.is_empty() {
-        let title = format!("{} holes are marked as plated, but have no copper around them", careless.len());
+        let title = format!("Holes marked as plated, but without copper around them: {}", careless.len());
         let why = "They are in the drill file for plated holes. Makers make them bare, or ask what is meant.";
         let remark = Remark::new("hole-without-copper", Area::Making, Verdict::Minor, title, why);
         check.out.push(remark.improve("Set these pads to \"NPTH, mechanical\" in the footprint.").places(careless));
@@ -213,7 +213,7 @@ fn next_to_each_other(check: &mut Check, holes: &[Drilled]) {
         ),
     ] {
         if !places.is_empty() {
-            let title = format!("{} pairs of holes run into each other", places.len());
+            let title = format!("Holes that run into each other: {}", places.len());
             let remark = Remark::new("holes-overlap", Area::Making, verdict, title, why);
             check.out.push(remark.improve("Remove one of each pair.").places(places));
         }
@@ -286,7 +286,7 @@ fn next_to_copper(check: &mut Check, holes: &[Drilled]) {
     check.judge(Of::HoleCopperBare, bare);
     in_areas.dedup();
     if !in_areas.is_empty() {
-        let title = format!("Copper areas come close to {} bare holes", in_areas.len());
+        let title = format!("Bare holes with a copper area close to them: {}", in_areas.len());
         let why = "A bare hole must stay free of copper while the others are plated. Makers take the copper back themselves, by about 0.2 mm.";
         let remark = Remark::new("bare-hole-area", Area::Making, Verdict::Minor, title, why);
         check

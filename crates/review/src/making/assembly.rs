@@ -215,7 +215,7 @@ fn vias_in_pads(check: &mut Check) {
     let mut places: Vec<Place> = pads.into_iter().map(|(_, place)| place).collect();
     let cost = check.maker.process(Special::ViaInPad, &check.case(0)).map(|process| process.cost);
     if short > 0 && cost == Some(Cost::None) {
-        let title = format!("{} soldered pads have vias in them", places.len());
+        let title = format!("Soldered pads with vias in them: {}", places.len());
         whole::work(check, Special::ViaInPad, "via-in-pad", &title, places);
         return;
     }
@@ -223,7 +223,7 @@ fn vias_in_pads(check: &mut Check) {
         places.truncate(short);
         let why = "Unless the vias are ordered filled and capped, they can take so much of the solder printed on the pad that joints come \
                    out thin or open.";
-        (Verdict::Worth, format!("{short} soldered pads have open vias in them"), why)
+        (Verdict::Worth, format!("Soldered pads with open vias in them: {short}"), why)
     } else {
         (Verdict::NotHere, "Vias in soldered pads".to_owned(), "The holes are small against the solder on these pads.")
     };

@@ -19,11 +19,13 @@ fn across(board: &Board, pads: &[Pad]) -> Option<f64> {
 
 /// What the capacitors stand, against what is across them.
 fn ratings(board: &Board, out: &mut Vec<Remark>) {
-    /// Small ceramic capacitors are sold from 4 V up; at this voltage and below nearly every part will do.
-    const LOW: f64 = 4.0;
+    /// The smallest usual rating is 6.3 V, which is enough up to here.
+    const LOW: f64 = 5.1;
     /// Part of the rating that a supply may use: spikes and plugging in take the rest.
     const SHARE: f64 = 0.8;
-    let (mut silent, mut tight): (Vec<(f64, Place)>, Vec<(f64, f64, Place)>) = (Vec::new(), Vec::new());
+    // voltage and place; voltage over the rating, the rating, and place
+    let mut silent: Vec<(f64, Place)> = Vec::new();
+    let mut tight: Vec<(f64, f64, Place)> = Vec::new();
     for (index, part) in board.fitted().filter(|(index, _)| board.circuit.classes[*index] == Class::Capacitor) {
         let pads = board.layout.pads_of(index);
         let Some(volts) = across(board, pads).filter(|volts| *volts > LOW) else { continue };
@@ -40,7 +42,7 @@ fn ratings(board: &Board, out: &mut Vec<Remark>) {
         let (share, rating, _) = tight[0];
         let volts = tight[0].2.value.unwrap_or(0.0);
         let verdict = if share > 1.0 { Verdict::Serious } else { Verdict::Worth };
-        let title = format!("{} capacitors are rated close to or below their voltage", tight.len());
+        let title = format!("Capacitors rated close to or below their voltage: {}", tight.len());
         let why = format!(
             "One for {rating} V has {volts} V across it. Plugging in and load steps go above that, and a ceramic capacitor that breaks down \
              is a short; near its rating it also has lost most of its capacitance."
@@ -61,7 +63,7 @@ fn ratings(board: &Board, out: &mut Vec<Remark>) {
     if !silent.is_empty() {
         silent.sort_by(|a, b| b.0.total_cmp(&a.0));
         let highest = silent[0].0;
-        let title = format!("{} capacitors do not say what voltage they stand", silent.len());
+        let title = format!("Capacitors that do not say what voltage they stand: {}", silent.len());
         let why = format!(
             "They have up to {highest} V across them, and the schematic does not say what they must stand. Whoever orders the parts can pick \
              one for 6.3 V, which is usual for small sizes."

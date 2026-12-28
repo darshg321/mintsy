@@ -42,7 +42,7 @@ fn discharge(board: &Board, out: &mut Vec<Remark>) {
     let count: usize = open.values().map(Vec::len).sum();
     if count > 0 {
         let places = open.into_iter().map(|(index, nets)| Place { nets, ..crate::making::place(board, index) }).collect();
-        let title = format!("{count} lines from sockets go to chips without protection against static discharge");
+        let title = format!("Lines from sockets to chips without protection against static discharge: {count}");
         let why = "A hand can bring 8 kV to a socket. Pins of chips are made to survive 1 to 2 kV of a weaker kind, while they are \
                    handled. Many boards live without protection; the ones that get plugged often fail here first.";
         let mut remark = Remark::new("static-discharge", Area::Protection, Verdict::Minor, title, why)
@@ -104,7 +104,7 @@ fn distances(board: &Board, out: &mut Vec<Remark>) {
     }
     near.sort_by(|a, b| (a.0 / a.1).total_cmp(&(b.0 / b.1)));
     let remark = if let Some((gap, asked, between, _)) = near.first() {
-        let title = format!("{} gaps are narrow for the voltage across them", near.len());
+        let title = format!("Gaps too narrow for the voltage across them: {}", near.len());
         let why = format!("At {between:.0} V the standard asks for {asked} mm; dirt and moisture make a path over less in time.");
         Remark::new("voltage-gap", Area::Voltage, if *between > 60.0 { Verdict::Serious } else { Verdict::Worth }, title, why)
             .found("the narrowest against what is asked", (gap * 1000.0).round() / 1000.0, "mm")

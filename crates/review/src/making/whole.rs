@@ -63,13 +63,13 @@ fn special(check: &mut Check) {
     };
     let blind: Vec<Place> = board.vias().iter().filter(|via| via.kind != ViaKind::Through).map(place).collect();
     if !blind.is_empty() {
-        let title = format!("{} vias do not go through the whole board", blind.len());
+        let title = format!("Vias that do not go through the whole board: {}", blind.len());
         work(check, Special::BlindVias, "blind-vias", &title, blind);
     }
     let half = holes::half(board).into_iter();
     let half: Vec<Place> = half.map(|(pad, hole)| Place { parts: vec![board.pad_name(pad)], ..Place::at(hole.at) }).collect();
     if !half.is_empty() {
-        let title = format!("{} plated holes are cut by the edge", half.len());
+        let title = format!("Plated holes cut by the edge: {}", half.len());
         work(check, Special::Castellated, "half-holes", &title, half);
     }
     if board.layout.plated_edge {
