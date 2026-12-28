@@ -20,6 +20,16 @@ model       what simulates it; `parts models NAME` shows its pins and the figure
 [functions] VDD = ["V+", "VS"]: other names that symbols use for a pin of the model
 [[match]]   when = [{ id = ["TMP117*"] }]; may have [match.rules], [[match.package]], params of its own for a variant
 
+Logic chips (model = "Logic") need no code, only their function table:
+[[cell]]    in = ["OE", "DIR", "A#", "B#"], out = ["A#", "B#"]: names of pins; units = "1234" makes a copy for each, put in place of `#`
+            rows = ["HXXX:ZZ", "LHDX:ZD", "LLXD:DZ"]: a letter for each input, a colon, a letter for each output
+            inputs: L, H, X either, ^ rising, v falling, D data    outputs: L, H, Z off, = stays, ! toggles, D the data, d its opposite
+            page, source and quote as above
+  supply = [low, high]; input_max: volts that destroy an input; ohms: of an output, VOL / IOL
+  levels = [{ from = 0, share = [0.3, 0.7] }, { from = 2.7, volts = [0.8, 2.0] }]: highest low and lowest high input from that supply on
+  Two supplies are called VCCA and VCCB; pins A1.. follow the one, B1.. the other. Examples: the files of `parts show translating-transceiver`
+  and `parts show axc`.
+
 Figures of chips on I2C and SPI (kit::bus::shell):
   supply = [low, high], or supply_vdd and supply_vddio for each supply pin; supply_max: the voltage that destroys it
   signal_headroom: signals may be this much above the supply; or signal_max: up to this voltage, whatever the supply
