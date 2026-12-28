@@ -139,7 +139,7 @@ share a name.
 | `W25Q128` | `VCC` `GND` `CS` `CLK` `DI` `DO` `WP` `HOLD` | |
 | `AT7456E` | `DVDD` `AVDD` `PVDD` `DGND` `AGND` `PGND` `CS` `SCLK` `SDIN` `SDOUT` `RESET` `VIN` `VOUT` `SAG` `LOS` `VSYNC` `HSYNC` `SYNC_IN` `CLKIN` `XFB` `CLKOUT` `EP` `NC` | |
 | `MAX3421E` | `VCC` `VL` `GND` `SS` `SCLK` `MOSI` `MISO` `INT` `RES` `DP` `DM` `VBCOMP` `XI` `XO` `GPIN0`.. `GPOUT0`.. `GPX` | |
-| `UsbSerial` (UART bridges, CP2102, CH340..) | `VCC` `VCCIO` `VREGIN` `VREGOUT` `V3` `VBUS` `GND` `DP` `DM` `OSCI` `OSCO` `RESET` `TXD_A` `RXD_A` `RTS_A` `CTS_A` `DTR_A` .. `_B` | `rails`, `usb_id`, `product`, `regulator_input`, `regulator_volts`, `crystal_hz`, `pin_volts_max` |
+| `UsbSerial` (UART bridges, CP2102, CH340..) | `VCC` `VCCIO` `VREGIN` `VREGOUT` `V3` `VBUS` `GND` `DP` `DM` `OSCI` `OSCO` `RESET` `TXD_A` `RXD_A` `RTS_A` `CTS_A` `DTR_A` .. `_B` | `rails`, `usb_id`, `product`, `regulator_input`, `regulator_volts`, `crystal_hz`, `pin_volts_max`, `pull_up_ohms`, `buffers`, `vbus_volts` (at `VBUS`, from which it takes itself for plugged in) |
 | `Ftdi` (real USB side: UART, bit-bang, MPSSE) | supplies as `UsbSerial` and `VCORE` `VPHY` `VPLL` `REF` `PWREN` `SUSPEND`; channels by bus: `ADBUS0`..`7` `ACBUS0`..`7` `BDBUS0` .. `DDBUS7`, or `DBUS0`..`7` `CBUS0`..`4` | as `UsbSerial` and `buses`, `release`, `packet`, `fifo_bytes`, `mpsse_channels`, `control_bus`, `drive_zero` |
 | `Ldo` | `IN` `OUT` `EN` `GND` `PG` `NC` | `volts`, `dropout`, `vin_min`, `vin_max`, `vin_abs` and `en_abs` (volts that destroy the pin), `amps_max`, `enable_volts` / `disable_volts` (on for sure from, off for sure up to), `en_float` (state of an open enable pin), `discharge_ohms`, `quiescent_ua` |
 | `Buck` | `VIN` `VOUT` `SW` `FB` `EN` `GND` `DNC` | `vref`, `vin_min` (starts there), `uvlo_hysteresis`, `vin_rated` (asked for), `vin_max`, `vin_abs`, `en_abs`, `fb_abs`, `ratio_min` (Vin/Vout), `duty_max`, `efficiency`, `quiescent_ua`, enable as the `Ldo`, `en_low` |
@@ -153,8 +153,8 @@ share a name.
 | `Connector` / `TestPoint` | pad numbers | |
 | `Logic` | names of its function tables: `1A`, `QH`, `SRCLK`; `VCC` or `VCCA` `VCCB`, `GND` | from entry and family: `cells`, `supply`, `levels`, `ohms` |
 | `BuckSw` (buck without an output pin) | `VIN` `SW` `FB` `EN` `GND` `NC` | as `Buck` |
-| `LoadSwitch` | `IN` `OUT` `EN` `GND` `FAULT` `NC` | `rds_on`, `amps_max`, `volts_min`, `volts_max`, `enable_volts`, `active_low`, `discharge` |
-| `Supervisor` | `VDD` `GND` `RESET` `MR` `NC` | `volts`, `hysteresis`, `delay_ms`, `active_high`, `open_drain` |
+| `LoadSwitch` | `IN` `OUT` `EN` `GND` `FAULT` `NC` | `rds_on`, `amps_max`, `volts_min` (lockout), `volts_max`, `volts_abs` (destroys it), `enable_volts`, `active_low`, `discharge` |
+| `Supervisor` | `VDD` `GND` `RESET` `MR` `NC` | `volts`, `hysteresis`, `delay_ms`, `volts_abs`, `active_high`, `open_drain` |
 | `OpAmp` / `Comparator` | `V+` `V-` `1IN+` `1IN-` `1OUT` .. `4OUT` | `volts_min`, `volts_max`, `drop_high`, `drop_low`, `headroom` / `open_drain`, `ohms` |
 | `Npn` / `Pnp` | `B` `C` `E` | `gain`, `vbe`, `ohms_on`, `amps_max` |
 | `DiodeArray` (pairs, clamps, RGB LEDs) | `A` `K` `COM` `A1` `K2` `R` `G` `B` `IO1` .. | `junctions`, or `volts` / `standoff` / `zener` |
