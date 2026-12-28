@@ -3,7 +3,7 @@ use super::sensirion::{Answer, Wait, serial, ticks};
 use super::shell::{self, Device, Io};
 use super::{Air, unknown};
 use crate::bmp280::{Noise, noise_factor};
-use board::{Ns, Part, PartSpec, Setting};
+use board::{Kind, Ns, Part, PartSpec, Setting};
 use library::Figures;
 use serde_json::{Value, json};
 
@@ -155,7 +155,7 @@ impl Device for Sht4x {
             return true;
         }
         let Some(job) = job(command) else {
-            io.warn("sensor-command-unknown", |name| format!("{name} does not know the command 0x{command:02X}"));
+            io.warn(Kind::Signal, |name| format!("{name} does not know the command 0x{command:02X}"));
             return false;
         };
         let heating = job.heater.map_or(0, |heater| self.heater_times[usize::from(!heater.long)]);

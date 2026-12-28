@@ -130,7 +130,7 @@ fn all_ranges() {
     // the ICM-45605 has no 32 g and 4000 dps
     let mut imu = Imu::new("ICM-45605", true);
     imu.change(0x10, 0x03, 3);
-    assert!(imu.bench.found("imu-range-reserved"));
+    assert!(imu.bench.found("signal"));
 }
 
 #[test]
@@ -170,7 +170,7 @@ fn indirect_registers() {
     imu.bench.hz = 24_000_000;
     imu.write(0x7C, &[0x01, 0x00, 9]);
     imu.write(0x7C, &[0x01, 0x01, 9]);
-    assert!(imu.bench.found("imu-ireg-too-fast"));
+    assert!(imu.bench.found("signal"));
 }
 
 /// `inv_imu_set_fifo_config` and `inv_imu_get_fifo_frame`
@@ -257,7 +257,7 @@ fn latched_data_ready_and_wake_on_motion() {
 fn honest_about_what_it_leaves_out() {
     let mut imu = Imu::new("ICM-45605", true);
     imu.write(0x29, &[0x08]);
-    assert!(imu.bench.found("imu-not-simulated"));
+    assert!(imu.bench.found("library"));
     // AD0 has a pull-up, table 10
     let mut b = i2c("ICM-45605", &[("VDD", "+3V3"), ("VDDIO", "+3V3"), ("CS", "+3V3"), ("SDO", "")]);
     assert!(b.i2c_read(0x68, 0x72, 1).is_none());

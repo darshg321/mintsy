@@ -4,7 +4,7 @@ mod chips;
 #[cfg(test)]
 mod tests;
 
-use board::{BoardSpec, Fabric, ModelFactory, Ns, Processor, Program, SerialPort, Severity, UsbFunction};
+use board::{BoardSpec, Fabric, Kind, ModelFactory, Ns, Processor, Program, SerialPort, Severity, UsbFunction};
 use serde_json::Value;
 use std::path::Path;
 
@@ -43,7 +43,7 @@ impl Machine {
             let model = &entry.model;
             match chips::start(entry, &mut board, part, own.map(|program| program.file.as_path()))? {
                 Some(chip) => processors.push(Slot { reference, chip }),
-                None => board.report(Severity::Error, "processor-missing", &[&reference], || {
+                None => board.report(Severity::Error, Kind::Library, &[&reference], || {
                     format!("BoardSim has no CPU for {reference} ({model}): its program does not run and its pins float")
                 }),
             }
@@ -139,7 +139,7 @@ fn fill_memory(board: &mut Fabric, program: &Program) -> Result<(), String> {
             Some(place) => place.copy_from_slice(&data),
             None => return Err(format!("{} ends at byte {end}, but {chip} has only {}", file.display(), memory.len())),
         },
-        None => board.report(Severity::Error, "program-not-stored", &[chip], || {
+        None => board.report(Severity::Error, Kind::Program, &[chip], || {
             format!("{} is meant for {chip}, which is not a memory chip that is on the board", file.display())
         }),
     }

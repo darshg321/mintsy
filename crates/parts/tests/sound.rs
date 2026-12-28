@@ -137,8 +137,8 @@ fn an_input_without_a_coupling_capacitor_puts_direct_current_on_the_speaker() {
     rig.play(60, [(-30.0, 1000.0); 2]);
     let state = |part| state(&rig.fabric, part);
     assert!(close(state("LS1")["dc_volts"].as_f64().map(f64::abs), 4.8, 0.05), "{}", state("LS1"));
-    assert!(message(&rig.fabric, "amplifier-input-dc").contains("coupling"));
-    assert!(message(&rig.fabric, "dc-through-speaker").contains("0.60 A"), "{}", message(&rig.fabric, "dc-through-speaker"));
+    assert!(message(&rig.fabric, "level").contains("coupling"));
+    assert!(message(&rig.fabric, "limits").contains("0.60 A"), "{}", message(&rig.fabric, "limits"));
     // the current comes out of the 5 V supply
     let amps = state("P2")["amps"].as_f64();
     assert!(close(amps, 1.2, 0.05), "{amps:?}");
@@ -156,7 +156,7 @@ fn an_overdriven_amplifier_clips_and_enable_pins_silence_it() {
     let most = left[0].volts.iter().fold(0.0_f32, |most, v| most.max(v.abs()));
     assert!((4.7..4.82).contains(&most), "not more than the supply: {most}");
     // -6 dB of 2.1 V rms, and the gain of the first test: 22.9 V
-    let text = message(&rig.fabric, "amplifier-clips");
+    let text = message(&rig.fabric, "limits");
     assert!(text.contains("22.9 V") && text.contains("22%"), "{text}");
     for wire in ["SHDN=/5V", "MUTE=/5V"] {
         let off = AMP.replace(wire, &wire.replace("/5V", "GND"));
@@ -191,19 +191,19 @@ fn the_converter_needs_the_right_clocks_and_straps() {
         [(16_000, 32, true), (16_000, 16, false), (8_000, 32, false), (32_000, 16, true), (44_100, 16, true), (48_000, 24, false)]
     {
         let (loud, codes) = run(DAC, rate, slot, None);
-        assert_eq!((loud, codes.contains(&"i2s-clock")), (works, !works), "{rate} {slot}: {codes:?}");
+        assert_eq!((loud, codes.contains(&"silent")), (works, !works), "{rate} {slot}: {codes:?}");
     }
     // with a system clock of 256 fS all of them work; 100 fS is no multiple that it knows
     let clocked = DAC.replace("SCK=GND", "SCK=/AUX");
     assert_eq!(run(&clocked, 8_000, 16, Some(2_048_000)), (true, vec![]));
     assert_eq!(run(&clocked, 48_000, 24, Some(12_288_000)), (true, vec![]));
-    assert_eq!(run(&clocked, 48_000, 32, Some(4_800_000)), (false, vec!["i2s-clock"]));
-    assert_eq!(run(&DAC.replace("SCK=GND", "SCK=/OPEN"), 48_000, 32, None), (false, vec!["i2s-clock"]));
-    assert_eq!(run(&DAC.replace("XSMT=/3V3", "XSMT=/OPEN"), 48_000, 32, None), (false, vec!["dac-muted"]));
+    assert_eq!(run(&clocked, 48_000, 32, Some(4_800_000)), (false, vec!["silent"]));
+    assert_eq!(run(&DAC.replace("SCK=GND", "SCK=/OPEN"), 48_000, 32, None), (false, vec!["silent"]));
+    assert_eq!(run(&DAC.replace("XSMT=/3V3", "XSMT=/OPEN"), 48_000, 32, None), (false, vec!["silent"]));
     assert_eq!(run(&DAC.replace("XSMT=/3V3", "XSMT=GND"), 48_000, 32, None), (false, vec![]));
     // left-justified while standard I2S comes
     let (_, codes) = run(&DAC.replace("FMT=GND", "FMT=/3V3"), 48_000, 32, None);
-    assert!(codes.contains(&"i2s-format"), "{codes:?}");
+    assert!(codes.contains(&"signal"), "{codes:?}");
 }
 
 #[test]
@@ -241,7 +241,7 @@ fn an_i2s_amplifier_takes_channel_and_gain_from_its_straps() {
     assert!(run(&["R1 Resistor 1=/SD 2=/X ohms:1"], 48_000, [left, right]).0.is_empty());
     // "LRCLK clocks at 11.025kHz, 12kHz, 22.05kHz and 24kHz are NOT supported"
     let (sound, codes) = run(&[LEFT], 22_050, [left, right]);
-    assert!(sound.is_empty() && codes == ["i2s-rate"], "{codes:?}");
+    assert!(sound.is_empty() && codes == ["silent"], "{codes:?}");
 }
 
 /// Bits of a microphone at one clock edge, as +1 and -1.
@@ -284,7 +284,7 @@ fn a_pdm_microphone_sends_its_sensitivity() {
     assert!(codes(&rig.fabric).is_empty(), "{:#?}", rig.fabric.findings());
     // sleep mode, and a clock between two modes
     assert!(listen(&mut rig.fabric, 32_000, 10, false).iter().all(|bit| *bit < 0.0));
-    assert!(message(&rig.fabric, "pdm-clock").contains("sleeps"));
+    assert!(message(&rig.fabric, "silent").contains("sleeps"));
 }
 
 #[test]
@@ -326,7 +326,7 @@ fn i2s_microphones_send_24_bits_in_their_half_of_the_frame() {
     assert!((level + 26.0 + 65.0).abs() < 0.3, "{level}");
     assert!(codes(&rig.fabric).is_empty(), "{:#?}", rig.fabric.findings());
     // it needs 64 clocks per frame, and one of the two sample rate ranges
-    for (rate, slot, code) in [(48_000, 16, "i2s-clock"), (20_000, 32, "i2s-rate")] {
+    for (rate, slot, code) in [(48_000, 16, "silent"), (20_000, 32, "silent")] {
         let mut rig = Rig::new(&[&[LEFT]]);
         (rig.rate, rig.slot) = (rate, slot);
         rig.play(10, [SILENT; 2]);

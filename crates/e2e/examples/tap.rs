@@ -39,7 +39,7 @@ fn main() -> Result<(), String> {
         }
     }
     for finding in bench.machine.board().findings() {
-        println!("{:?} {} {}", finding.severity, finding.code, finding.message);
+        println!("{:?} {} {}", finding.severity, finding.brief(), finding.text());
     }
     Ok(())
 }

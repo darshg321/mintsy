@@ -31,7 +31,7 @@ fn read(bench: &mut Bench, register: u8) -> u8 {
 fn a_host_driver_brings_it_up() {
     let mut bench = max3421e(true, vec![resistor("R1", 1500.0, "DP", "PLUG")]);
     assert_eq!(read(&mut bench, 18), 0xFF, "half duplex: it answers on the other line");
-    assert!(bench.found("spi-half-duplex"));
+    assert!(bench.found("silent"));
     write(&mut bench, 17, 0x18); // FDUPSPI, INTLEVEL
     assert_eq!(read(&mut bench, 18), 0x13);
     write(&mut bench, 15, 0x20);
@@ -90,10 +90,10 @@ fn a_max3421e_without_crystal_or_power() {
     write(&mut bench, 17, 0x10);
     bench.wait(100 * MS);
     assert_eq!((read(&mut bench, 18), read(&mut bench, 13) & 1), (0x13, 0), "registers work, the oscillator does not");
-    assert!(bench.found("usb-no-clock"));
+    assert!(bench.found("silent"));
     bench.drive("VCC", 0.0);
     read(&mut bench, 18);
-    assert!(bench.found("chip-unpowered"));
+    assert!(bench.found("silent"));
 }
 
 /// An FT2232H as on the Icey: 3.3 V, the 1.8 V core from its own regulator, a 12 MHz crystal, 12k at REF, a computer on the cable.
@@ -123,7 +123,7 @@ fn an_ft2232h_makes_its_core_supply() {
     let core = bench.fabric.volts(bench.pin("VCORE"));
     assert!(core.is_some_and(|v| (v - 1.8).abs() < 0.01), "{core:?}");
     assert!(ready(&bench) && bench.level("PWREN") == Level::High);
-    assert!(!["usb-reference", "usb-no-clock", "over-voltage", "unstable"].iter().any(|code| bench.found(code)));
+    assert!(!["signal", "silent", "limits"].iter().any(|code| bench.found(code)));
 }
 
 #[test]
@@ -133,7 +133,7 @@ fn an_ft2232h_with_mistakes() {
     assert!(!ready(&bench), "one VCORE pad is not connected");
     let mut bench = ft2232h(12e3, "VCORE", 8e6);
     bench.wait(300 * MS);
-    assert!(!ready(&bench) && bench.found("usb-no-clock"));
+    assert!(!ready(&bench) && bench.found("silent"));
     let bench = ft2232h(1.2e3, "VCORE", 12e6);
-    assert!(bench.found("usb-reference"));
+    assert!(bench.found("signal"));
 }

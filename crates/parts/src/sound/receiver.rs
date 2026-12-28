@@ -1,6 +1,6 @@
 //! The receiving end of an I2S bus: checks clocks and format, and turns frames into volts.
 use super::stretch::{Done, Stretch};
-use board::{Ctx, I2sFrame, Ns, Severity};
+use board::{Ctx, I2sFrame, Kind, Ns, Severity};
 use library::Figures;
 
 /// Collected samples are handed on after this time even if their stretch is not full: the sound has stopped.
@@ -125,14 +125,14 @@ impl Receiver {
         if !known {
             let list = wanted.iter().map(|rate| (rate / 1e3).to_string()).collect::<Vec<_>>();
             let list = list.join(if self.sheet.exact_rates { ", " } else { " to " });
-            ctx.report(Severity::Error, "i2s-rate", &[&name], || {
+            ctx.report(Severity::Error, Kind::Silent, &[&name], || {
                 format!("{name} gets {} kHz sound, but it only takes {list} kHz: no sound", rate / 1e3)
             });
             return false;
         }
         if !self.sheet.slots.contains(&f64::from(frame.slot)) {
             let frames = self.sheet.slots.iter().map(|slot| (slot * 2.0).to_string()).collect::<Vec<_>>().join(", ");
-            ctx.report(Severity::Error, "i2s-clock", &[&name], || {
+            ctx.report(Severity::Error, Kind::Silent, &[&name], || {
                 let clocks = u32::from(frame.slot) * 2;
                 format!("{name} gets {clocks} bit clocks per frame, but it only takes {frames}: no sound")
             });
@@ -141,7 +141,7 @@ impl Receiver {
         if frame.delayed != self.philips {
             let formats = ["left-justified", "Philips (standard I2S)"];
             let (sent, expected) = (formats[usize::from(frame.delayed)], formats[usize::from(self.philips)]);
-            ctx.report(Severity::Warning, "i2s-format", &[&name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[&name], || {
                 format!("the firmware sends sound in {sent} format, but {name} is set to {expected}: every sample is one bit off, which sounds like loud noise")
             });
         }

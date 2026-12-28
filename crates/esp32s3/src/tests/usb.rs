@@ -147,7 +147,7 @@ fn an_open_port_asks_for_data_every_millisecond() {
 fn swapped_data_lines_are_reported() {
     let mut rig = rig("GPIO19", "GPIO20");
     rig.run(200_000_000);
-    assert!(!rig.soc.usb.ready() && rig.found("usb-swapped"));
+    assert!(!rig.soc.usb.ready() && rig.found("silent"));
 }
 
 /// `HWCDC::deinit` and `pinMode(20, OUTPUT)`: the pads become ordinary ones.

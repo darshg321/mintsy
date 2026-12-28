@@ -124,7 +124,7 @@ fn a_plain_esc_signal_works_and_noise_is_counted() {
     assert_eq!(motors(&fabric)[0]["replies"], json!(0));
     fabric.send_wave(motor, Wave { start: 0, length: 1_000_000, idle_high: false, edges: vec![(0, true), (500_000, false)] });
     assert_eq!(motors(&fabric)[0]["shape_errors"], json!(1));
-    assert!(message(&fabric, "dshot-shape").contains("M1"));
+    assert!(message(&fabric, "signal").contains("M1"));
 }
 
 #[test]
@@ -136,7 +136,7 @@ fn a_module_on_the_wrong_supply_stays_off() {
     assert!(powered(&camera(""), "CAM1"));
     let five_volts_only = camera("volts_min:4.5 volts_max:5.5");
     assert!(!powered(&five_volts_only, "CAM1"));
-    assert!(message(&five_volts_only, "over-voltage").contains("CAM1.VCC"));
+    assert!(message(&five_volts_only, "limits").contains("CAM1.VCC"));
 }
 
 #[test]
@@ -144,7 +144,7 @@ fn an_esc_without_battery_stays_silent() {
     let mut fabric = board(&QUAD);
     fabric.set("BAT1", "connected", &json!(false)).expect("setting");
     assert_eq!(motor_loop(&mut fabric, [0; 4]), [None; 4]);
-    assert_eq!(codes(&fabric), ["module-unpowered"]);
+    assert_eq!(codes(&fabric), ["silent"]);
 }
 
 // ---- receiver ----------------------------------------------------------------------------------------------
@@ -205,13 +205,13 @@ fn receiver_wiring_mistakes_are_explained() {
     let mut fabric = board(&[RECEIVER[0], RECEIVER[1], swapped]);
     let uart = Uart::new(&mut fabric, "PC12", "PD2", 420_000);
     assert_eq!(uart.listen(&mut fabric, 300 * MS), [0_u8; 0]);
-    let text = message(&fabric, "uart-two-transmitters");
+    let text = message(&fabric, "conflict");
     assert!(text.contains("RX1.TX") && text.contains("PC12"), "{text}");
 
     let mut fabric = board(&RECEIVER);
     let uart = Uart::new(&mut fabric, "PC12", "PD2", 115_200);
     uart.send(&mut fabric, &crsf_frame(0x21, b"ACRO\0"));
-    assert!(message(&fabric, "uart-baud-mismatch").contains("420000"));
+    assert!(message(&fabric, "signal").contains("420000"));
     assert_eq!(state(&fabric, "RX1")["telemetry"], json!({}));
 }
 
@@ -434,7 +434,7 @@ fn the_video_transmitter_speaks_tramp_on_one_wire() {
     broken[14] ^= 1;
     wire.send(&mut fabric, &broken);
     assert_eq!(state(&fabric, "VTX1")["frequency_mhz"], json!(5740));
-    assert_eq!(codes(&fabric), ["tramp-checksum"]);
+    assert_eq!(codes(&fabric), ["signal"]);
     assert!(powered(&fabric, "VTX1"));
 }
 fn tramp_sum(frame: &[u8]) -> u8 {

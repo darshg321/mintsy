@@ -127,6 +127,16 @@ impl Finding {
             refs: [list(parts), list(nets)].concat(),
         }
     }
+    /// What is wrong where, in the fewest words: "conflict U1 U3 /SDA".
+    pub fn brief(&self) -> String {
+        let names = self.parts.iter().chain(&self.nets).map(String::as_str);
+        std::iter::once(self.kind.name()).chain(names).collect::<Vec<_>>().join(" ")
+    }
+    /// The sentence and what was measured.
+    pub fn text(&self) -> String {
+        let shown: Vec<String> = self.evidence.iter().map(|e| format!("{}: {}", e.what, e.shows)).collect();
+        if shown.is_empty() { self.message.clone() } else { format!("{} ({})", self.message, shown.join(", ")) }
+    }
     pub fn is_about(&self, name: &str) -> bool {
         self.parts.iter().chain(&self.nets).any(|own| own == name)
     }

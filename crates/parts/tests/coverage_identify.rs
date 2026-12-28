@@ -35,11 +35,7 @@ fn check(name: &str, rows: &[(&str, &str, usize, &str)]) {
         assert!(parts::model(spec).is_some(), "{value}: no model called {model} for {:?}", spec.params);
     }
     let fabric = Fabric::new(&loaded.spec, parts::model).unwrap();
-    let wrong: Vec<_> = fabric
-        .findings()
-        .iter()
-        .filter(|f| matches!(f.code, "no-model" | "part-pins-missing" | "part-data" | "unstable"))
-        .collect();
+    let wrong: Vec<_> = fabric.findings().iter().filter(|f| f.kind == board::Kind::Library).collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 

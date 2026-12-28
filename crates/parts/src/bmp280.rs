@@ -2,7 +2,7 @@
 //!
 //! The model is given a pressure and a temperature and looks for the raw ADC words that Bosch's own compensation
 //! formula turns back into them, so the firmware's maths is exercised for real.
-use board::{Ctx, I2cTarget, Lanes, Level, Ns, Part, PartSpec, PinId, Setting, Severity, SpiTarget};
+use board::{Ctx, I2cTarget, Kind, Lanes, Level, Ns, Part, PartSpec, PinId, Setting, Severity, SpiTarget};
 use library::Figures;
 use serde_json::{Value, json};
 
@@ -337,7 +337,7 @@ impl Bmp280 {
     #[cold]
     fn too_early(&self, ctx: &mut Ctx) {
         let name = &self.reference;
-        ctx.report(Severity::Warning, "baro-not-started", &[name], || {
+        ctx.report(Severity::Warning, Kind::Silent, &[name], || {
             format!("{name} was addressed within 2 ms of power-up or a reset, when it does not answer yet")
         });
     }
@@ -381,8 +381,8 @@ impl Bmp280 {
             0xF4 => self.command(ctx, value),
             0xF5 if self.ctrl_meas & 3 == 3 => {
                 let name = &self.reference;
-                ctx.report(Severity::Warning, "baro-config-ignored", &[name], || {
-                    format!("{name}: config was written in normal mode, where the BMP280 may ignore it; go to sleep mode first")
+                ctx.report(Severity::Warning, Kind::Signal, &[name], || {
+                    format!("{name} may ignore settings that are written while it measures")
                 });
             }
             0xF5 => {
@@ -399,9 +399,7 @@ impl Part for Bmp280 {
     fn start(&mut self, ctx: &mut Ctx) {
         let Some(pins) = Pins::find(ctx) else {
             let name = &self.reference;
-            ctx.report(Severity::Error, "part-pins-missing", &[name], || {
-                format!("{name}: supply or bus pins are not identified")
-            });
+            ctx.report(Severity::Error, Kind::Library, &[name], || format!("{name}: supply or bus pins are not identified"));
             return;
         };
         // Lowest operating voltage (table 2) up to the absolute maximum (table 3).
@@ -431,7 +429,7 @@ impl Part for Bmp280 {
         pins.limit_signals(ctx, volts + self.sheet.signal_headroom);
         if volts.max(ctx.volts(pins.vdd).unwrap_or(0.0)) > self.sheet.supply_vdd[1] + 0.05 {
             let (name, limit) = (&self.reference, self.sheet.supply_vdd[1]);
-            ctx.report(Severity::Error, "supply-too-high", &[name], || {
+            ctx.report(Severity::Error, Kind::Limits, &[name], || {
                 format!("{name} runs above its {limit:.1} V limit and may be damaged")
             });
         }
@@ -545,8 +543,8 @@ impl I2cTarget for Bmp280 {
         }
         let name = &self.reference;
         if self.spi_only {
-            ctx.report(Severity::Error, "baro-locked-to-spi", &[name], || {
-                format!("{name}: CSB was low once, so I2C is off until the next power cycle; tie CSB to VDDIO for I2C")
+            ctx.report(Severity::Error, Kind::Silent, &[name], || {
+                format!("{name} is addressed over I2C, but CSB is or was low, so it listens to SPI")
             });
             return false;
         }
@@ -554,8 +552,8 @@ impl I2cTarget for Bmp280 {
             Level::Low => self.sheet.addresses[0],
             Level::High => self.sheet.addresses[1],
             Level::Floating => {
-                ctx.report(Severity::Error, "baro-address-floating", &[name], || {
-                    format!("{name}: SDO floats, so its I2C address is undefined; tie it to GND (0x76) or VDDIO (0x77)")
+                ctx.report(Severity::Error, Kind::Level, &[name], || {
+                    format!("{name}: SDO floats, so its I2C address is undefined")
                 });
                 return false;
             }

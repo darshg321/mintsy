@@ -112,12 +112,12 @@ fn a_quad_port_reads_a_flash() {
     assert_eq!(read(&mut b, lines, 4), data);
     assert!(b.fabric.findings().is_empty(), "{:?}", b.fabric.findings());
     assert_ne!(read(&mut b, lines, 2), data, "the chip sends on four");
-    let finding = b.fabric.findings().iter().find(|f| f.code == "spi-lanes").unwrap();
-    assert!(finding.message.contains("on 2 data line") && finding.message.contains("uses 4"), "{}", finding.message);
+    let finding = b.fabric.findings().iter().find(|f| f.code == "signal").unwrap().text();
+    assert!(finding.contains("2 data lines") && finding.contains("4 data lines"), "{finding}");
     let mut b = flash(&data);
     let [d, q, wp, hold] = lines;
     assert_ne!(read(&mut b, [d, q, hold, wp], 4), data);
-    assert!(b.fabric.findings()[0].message.contains("do not reach the same"), "{:?}", b.fabric.findings());
+    assert!(b.fabric.findings()[0].text().contains("other lines"), "{:?}", b.fabric.findings());
 }
 
 #[test]
@@ -341,8 +341,8 @@ fn a_wrong_speed_is_garbage_and_explained() {
     }
     let values: Vec<u8> = heard(&mut b, "RX").iter().map(|(_, value)| *value).collect();
     assert_ne!(values, b"Hello, world");
-    let finding = b.fabric.findings().iter().find(|f| f.code == "uart-baud-mismatch").unwrap();
-    assert!(finding.message.contains("230") && finding.message.contains("115200"), "{}", finding.message);
+    let finding = b.fabric.findings().iter().find(|f| f.code == "signal").unwrap().text();
+    assert!(finding.contains("230") && finding.contains("115200"), "{finding}");
     // nobody listens any more
     b.fabric.listen(receiver, None);
     say(&mut b, "TX", b'x', 115_200, false);
@@ -483,18 +483,18 @@ fn a_wiggling_master_gets_its_wiring_mistakes_explained() {
     };
     assert_eq!(with(|_| {}), [""; 0]);
     let swapped = with(|pins| (pins[4].1, pins[5].1) = ("MISO", "MOSI"));
-    assert!(swapped.contains(&"spi-swapped"), "{swapped:?}");
-    assert_eq!(with(|pins| pins[4].1 = "OPEN"), ["spi-no-mosi"]);
-    assert_eq!(with(|pins| pins[2].1 = ""), ["spi-select-floating"]);
+    assert!(swapped.contains(&"silent"), "{swapped:?}");
+    assert_eq!(with(|pins| pins[4].1 = "OPEN"), ["silent"]);
+    assert_eq!(with(|pins| pins[2].1 = ""), ["level"]);
     let unpowered = with(|pins| pins[0].1 = "");
-    assert!(unpowered.contains(&"chip-unpowered"), "{unpowered:?}");
+    assert!(unpowered.contains(&"silent"), "{unpowered:?}");
     // far above its 133 MHz
     let mut b = flash(&[]);
     b.hz = 200_000_000;
     b.mode = 0;
     b.drive("CS", 0.0);
     b.byte_by_edges(0x9F);
-    assert_eq!(found(&b), ["spi-too-fast"]);
+    assert_eq!(found(&b), ["limits"]);
 }
 
 /// Pulls a line low or lets it go, 2.5 us each.
@@ -538,7 +538,26 @@ fn a_wiggling_i2c_master_gets_its_wiring_mistakes_explained() {
     };
     let pulls = [("R1", "SCK"), ("R2", "MOSI")];
     assert_eq!(with(false, &pulls), [""; 0]);
-    assert_eq!(with(true, &pulls), ["i2c-swapped"]);
-    assert_eq!(with(false, &pulls[..1]), ["i2c-bus-low"], "no pull-up on SDA");
-    assert_eq!(with(false, &pulls[1..]), ["i2c-bus-low"], "no pull-up on SCL");
+    assert_eq!(with(true, &pulls), ["silent"]);
+    assert_eq!(with(false, &pulls[..1]), ["level"], "no pull-up on SDA");
+    assert_eq!(with(false, &pulls[1..]), ["level"], "no pull-up on SCL");
+}
+
+/// A program that goes on asking an address at which nobody answers, second after second. Asking a few times is a search.
+#[test]
+fn a_wiggling_i2c_master_that_insists_on_a_missing_chip_is_reported() {
+    let pins =
+        [("VDD", "+3V3"), ("VDDIO", "+3V3"), ("GND", "GND"), ("CSB", "+3V3"), ("SCK", "SCK"), ("SDI", "MOSI"), ("SDO", "GND")];
+    for (address, seconds, wanted) in [(0x76, 8, false), (0x1E, 2, false), (0x1E, 8, true)] {
+        let mut parts = vec![part("U2", "BMP280", "BMP280", json!({}), &pins)];
+        parts.extend(["SCK", "MOSI"].map(|net| resistor(&format!("R_{net}"), 4.7e3, net, "+3V3")));
+        let mut b = Bench::new(parts);
+        b.drive("+3V3", 3.3);
+        b.wait(20 * MS);
+        for _ in 0..seconds {
+            address_a_chip(&mut b, address << 1);
+            b.wait(1000 * MS);
+        }
+        assert_eq!(found(&b), if wanted { vec!["silent"] } else { vec![] }, "0x{address:02X} for {seconds} s");
+    }
 }

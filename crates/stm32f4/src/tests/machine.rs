@@ -120,7 +120,7 @@ fn runs_from_flash_once_the_supply_is_good() {
     assert_eq!(machine.status()["state"], "no power");
     machine.board().set("PWR", "volts", &json!(5.0)).expect("supply");
     machine.run_for(2_000_000).expect("off");
-    assert!(found(&mut machine, "mcu-overvoltage"));
+    assert!(found(&mut machine, "limits"));
 }
 
 #[test]
@@ -129,7 +129,7 @@ fn boot0_high_does_not_start_the_firmware() {
     machine.run_for(10_000_000).expect("stands still");
     assert_eq!(machine.status()["boot"], "system");
     assert_eq!(machine.cpu().instructions(), 0);
-    assert!(found(&mut machine, "mcu-boot-mode"));
+    assert!(found(&mut machine, "program"));
 }
 
 #[test]
@@ -168,7 +168,7 @@ fn a_lockup_is_reported_in_words() {
     let result = machine.run_for(10_000_000);
     let reason = result.expect_err("locks up");
     assert!(reason.contains("locked up at 0x"), "{reason}");
-    assert!(found(&mut machine, "mcu-lockup"));
+    assert!(found(&mut machine, "program"));
     assert_eq!(machine.run_for(1_000), Err(reason));
     machine.board().set("PWR", "volts", &json!(0.0)).expect("supply");
     assert_eq!(machine.run_for(1_000_000), Ok(()), "switched off");
@@ -182,7 +182,7 @@ fn an_empty_chip_does_nothing_and_says_so() {
     let mut machine = machine(&[], "GND");
     machine.run_for(10_000_000).expect("the board runs");
     assert_eq!((&machine.status()["state"], machine.cpu().instructions()), (&json!("empty"), 0));
-    assert!(found(&mut machine, "mcu-empty") && !found(&mut machine, "mcu-lockup"));
+    assert!(found(&mut machine, "program"));
 }
 
 const POWER: [(&str, &str); 6] =
@@ -227,11 +227,11 @@ fn the_core_regulator_needs_its_capacitors() {
     let mut good = build(&routine(&[]), &mcu, vec![capacitor("C1", 2.2e-6, "VCAP1"), capacitor("C2", 2.2e-6, "VCAP2")]);
     good.run_for(10_000_000).expect("runs");
     assert_eq!(good.status()["state"], "running");
-    assert!(!found(&mut good, "mcu-vcap"));
+    assert!(!found(&mut good, "power"));
     let mut bad = build(&routine(&[]), &mcu, vec![capacitor("C1", 2.2e-6, "VCAP1")]);
     bad.run_for(10_000_000).expect("stands still");
     assert_eq!(bad.status()["state"], "no core voltage");
-    assert!(found(&mut bad, "mcu-vcap"));
+    assert!(found(&mut bad, "power"));
 }
 
 /// DS8626 table 11, before the chip has run at all.
@@ -246,15 +246,15 @@ fn pads_have_their_ratings_from_the_start() {
     ];
     let mut machine = build(&[], &mcu, more);
     machine.board().set("DIR", "volts", &json!(5.4)).expect("5 V tolerant");
-    assert!(!found(&mut machine, "over-voltage"));
+    assert!(!found(&mut machine, "limits"));
     machine.board().set("DIR", "volts", &json!(5.6)).expect("too much");
     machine.board().set("BAT", "volts", &json!(-8.0)).expect("reversed");
-    assert!(found(&mut machine, "over-voltage") && found(&mut machine, "over-voltage-weak"));
+    assert!(found(&mut machine, "limits") && found(&mut machine, "limits"));
 }
 
 #[test]
 fn a_restart_loop_is_reported() {
     let mut machine = machine(&store_once(0xE000_ED0C, 0x05FA_0004), "GND");
     machine.run_for(5_000_000).expect("runs");
-    assert!(found(&mut machine, "mcu-restart-loop"));
+    assert!(found(&mut machine, "program"));
 }

@@ -201,5 +201,5 @@ fn asynchronous_bit_bang() {
 fn a_mode_that_is_not_simulated_says_so() {
     let mut bench = Bench::configured(&[], vec![]);
     bench.order(0x0B, 0x40FF, 1);
-    assert!(bench.found("usb-mode-not-simulated"));
+    assert!(bench.found("library"));
 }

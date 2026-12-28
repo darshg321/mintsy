@@ -7,7 +7,7 @@ mod interrupts;
 mod registers;
 
 use crate::bmp280::{Noise, noise_factor};
-use board::{Ctx, I2cTarget, Lanes, Level, Ns, Part, PartSpec, PinId, Setting, Severity, SpiTarget};
+use board::{Ctx, I2cTarget, Kind, Lanes, Level, Ns, Part, PartSpec, PinId, Setting, Severity, SpiTarget};
 use fifo::{Fifo, Layout, Packet, Stored};
 use interrupts::IntLine;
 use library::Figures;
@@ -265,7 +265,7 @@ impl Icm42688p {
         self.sdo_drives = self.banks[1][INTF_CONFIG4] & 2 != 0; // 15.17
         if let Some(problem) = unsupported_rate(power, self.register(GYRO_CONFIG0), self.register(ACCEL_CONFIG0)) {
             let name = &self.reference;
-            ctx.report(Severity::Warning, "imu-rate-unsupported", &[name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[name], || {
                 format!("{name}: {problem}, which the datasheet does not support")
             });
         }
@@ -296,7 +296,7 @@ impl Icm42688p {
                 && now < sensor.valid_from - self.sheet.gyro_start + self.sheet.gyro_min_on
             {
                 let name = &self.reference;
-                ctx.report(Severity::Warning, "imu-gyro-off-too-soon", &[name], || {
+                ctx.report(Severity::Warning, Kind::Signal, &[name], || {
                     format!("{name}: the gyro was switched off within 45 ms of switching it on; the datasheet forbids it")
                 });
             }
@@ -479,13 +479,13 @@ impl Icm42688p {
         }
         if ctx.now() < self.writes_allowed_from {
             let name = &self.reference;
-            ctx.report(Severity::Warning, "imu-write-too-early", &[name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[name], || {
                 format!("{name}: a register was written within 200 us of switching a sensor on; the datasheet forbids it")
             });
         }
         if let Some(feature) = not_simulated(self.bank, address, value) {
             let name = &self.reference;
-            ctx.report(Severity::Info, "imu-not-simulated", &[name, feature], || {
+            ctx.report(Severity::Info, Kind::Library, &[name, feature], || {
                 format!("the firmware uses {feature} of {name}, which this simulator leaves out")
             });
         }
@@ -523,7 +523,7 @@ impl Icm42688p {
     #[cold]
     fn too_early(&self, ctx: &mut Ctx) {
         let name = &self.reference;
-        ctx.report(Severity::Warning, "imu-not-started", &[name], || {
+        ctx.report(Severity::Warning, Kind::Silent, &[name], || {
             format!("{name} was addressed within 1 ms of power-up or a reset, when it does not answer yet")
         });
     }
@@ -534,8 +534,8 @@ impl Icm42688p {
             Level::High => Some(self.sheet.addresses[1]),
             Level::Floating => {
                 let name = &self.reference;
-                ctx.report(Severity::Error, "imu-address-floating", &[name], || {
-                    format!("{name}: AP_AD0 (SDO) floats, so its I2C address is undefined; tie it to GND or VDDIO")
+                ctx.report(Severity::Error, Kind::Level, &[name], || {
+                    format!("{name}: AP_AD0 (SDO) floats, so its I2C address is undefined")
                 });
                 None
             }
@@ -547,9 +547,7 @@ impl Part for Icm42688p {
     fn start(&mut self, ctx: &mut Ctx) {
         let Some(pins) = Pins::find(ctx) else {
             let name = &self.reference;
-            ctx.report(Severity::Error, "part-pins-missing", &[name], || {
-                format!("{name}: supply or bus pins are not identified")
-            });
+            ctx.report(Severity::Error, Kind::Library, &[name], || format!("{name}: supply or bus pins are not identified"));
             return;
         };
         // Runs from the lowest operating voltage up to the absolute maximum (tables 3 and 8).
@@ -577,7 +575,7 @@ impl Part for Icm42688p {
         ctx.set_io(volts, low * volts, high * volts);
         if volts.max(ctx.volts(pins.vdd).unwrap_or(0.0)) > self.sheet.supply[1] + 0.05 {
             let (name, limit) = (&self.reference, self.sheet.supply[1]);
-            ctx.report(Severity::Error, "supply-too-high", &[name], || {
+            ctx.report(Severity::Error, Kind::Limits, &[name], || {
                 format!("{name} runs above its {limit:.1} V limit and may be damaged")
             });
         }
@@ -586,7 +584,7 @@ impl Part for Icm42688p {
             // Table 9: "Connect to GND" or "No Connect"
             if ctx.volts(pin).is_some_and(|v| v.abs() > 0.3) {
                 let (name, label, net) = (&self.reference, ctx.pin_label(pin), ctx.net_name(pin));
-                ctx.report(Severity::Error, "imu-reserved-pin", &[name, &label], || {
+                ctx.report(Severity::Error, Kind::Conflict, &[name, &label], || {
                     format!("{label} is reserved and may only go to GND or nowhere, but it is on {net}")
                 });
             }

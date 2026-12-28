@@ -171,8 +171,9 @@ fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Compon
         {
             findings.push(finding(
                 Severity::Error,
-                "symbol-pinout",
+                board::Kind::Library,
                 &[&component.reference],
+                &[],
                 format!(
                     "{} pad {} is {datasheet} on the {} in this package, but the schematic symbol calls it {}. \
                          The simulation follows the datasheet.",
