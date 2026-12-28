@@ -87,10 +87,13 @@ impl Bench {
     fn wait(&mut self, what: &str, is_so: impl Fn(&App) -> bool) {
         let start = Instant::now();
         while !is_so(self.app()) {
-            assert!(start.elapsed() < PATIENCE, "waited in vain for {what}; the app says: {:?}; down: {:?}; at {:?}",
+            assert!(
+                start.elapsed() < PATIENCE,
+                "waited in vain for {what}; the app says: {:?}; down: {:?}; at {:?}",
                 self.app().notice,
                 ["SW1", "SW2"].map(|part| self.app().now.is_closed(part)),
-                ["/BOOT0", "/BUTTON", "+3V3"].map(|net| volts(self.app(), net)));
+                ["/BOOT0", "/BUTTON", "+3V3"].map(|net| volts(self.app(), net))
+            );
             self.harness.step();
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -359,7 +362,7 @@ fn every_tool_opens() {
     }
     bench.key(CTRL_SHIFT, Key::W);
     let start = Instant::now();
-    while !bench.is_there("mW") && start.elapsed() < PATIENCE {
+    while !bench.is_there("µW") && !bench.is_there("mW") && start.elapsed() < PATIENCE {
         bench.pass(50);
     }
     assert!(bench.is_there("Fed by") && bench.is_there("3.30 V"));

@@ -80,8 +80,8 @@ impl Signs {
             let at = board.picture.find(name);
             labels.push(Label {
                 name: name.clone(),
-                is: format!("Display {name} {value}"),
-                kind: format!("Display {name}"),
+                is: format!("Picture from {name} {value}"),
+                kind: format!("Picture from {name}"),
                 ..Self::blank(at, board)
             });
         }
