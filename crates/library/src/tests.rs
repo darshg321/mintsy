@@ -222,9 +222,13 @@ fn a_mistake_is_kept_with_its_entry() {
 fn a_library_that_is_not_there_is_an_error() {
     let folder = Folder::new("empty");
     std::fs::create_dir_all(folder.0.folder.join("models")).unwrap();
+    let old = Folder::new("old");
+    // as entries were once: none of them is read
+    old.write("regulators/xy1.toml", GOOD, 10);
     for (own, wanted) in [
         (None, "is not there"),
-        (Some(folder.0.folder.clone()), "has no entries"),
+        (Some(folder.0.folder.clone()), "has no entry"),
+        (Some(old.0.folder.clone()), "Move the file to regulators/xy1/part.toml"),
         (Some(folder.0.folder.join("nowhere")), "cannot read the library folder"),
     ] {
         let why = Library::open_from(own, &[]).err().unwrap();

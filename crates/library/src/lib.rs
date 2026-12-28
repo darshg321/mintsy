@@ -77,8 +77,10 @@ impl Library {
                     here.insert(head.id.clone(), head);
                 }
             }
-            if !shelf.user && here.is_empty() {
-                return Err(format!("the parts library {} has no entries. {hint}", shelf.folder.display()));
+            if !shelf.user && here.values().all(|head| head.problem.is_some()) {
+                let first = here.values().find_map(|head| head.problem.as_ref()).map(|problem| format!(", {problem}"));
+                let first = first.unwrap_or_default();
+                return Err(format!("the parts library {} has no entry that can be used{first}. {hint}", shelf.folder.display()));
             }
             all.extend(here);
         }
