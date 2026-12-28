@@ -108,6 +108,11 @@ fn an_agents_journey() {
         (&missing[0]["parts"], &missing[0]["value"], missing.as_array().unwrap().len()),
         (&json!(["U3"]), &json!("XY1234"), 1)
     );
+    let next = board["next"].as_array().unwrap();
+    assert!(
+        next[0].as_str().unwrap().contains("does not have U3") && next[1].as_str().unwrap().contains("`program`"),
+        "{next:?}"
+    );
     // its USB socket has a cable without anybody saying so; pulled out, nothing supplies the board
     assert_eq!(board["processors"]["U1"]["state"], "starting");
     let controls = agent.must("controls", &json!({}));
@@ -171,6 +176,26 @@ fn an_agents_journey() {
     assert!(agent.tool("switch", &json!({ "part": "SW1" })).unwrap_err().contains("push button"));
     assert_eq!(agent.must("scope", &scope)["nets"][0]["volts"].as_array().unwrap().len(), 20);
     assert!(agent.tool("set", &json!({ "part": "SW1", "key": "open", "value": 1 })).unwrap_err().contains("closed"));
+
+    // where the power goes: what the cable delivers is what the parts take, here 33 mA through the button
+    agent.must("fault", &json!({ "fault": "value R2 100" }));
+    agent.must("hold", &json!({ "part": "SW1" }));
+    let power = agent.must("consumption", &json!({ "full": true }));
+    let (supply, taken) = (&power["supplies"][0], power["watts_in_all_parts"].as_f64().unwrap());
+    assert_eq!(supply["part"], "PC1");
+    let wanted = 5.0 * 0.033; // from 5 V, whatever the regulator turns into heat
+    assert!((supply["watts"].as_f64().unwrap() / wanted - 1.0).abs() < 0.1, "{power}");
+    assert!((supply["watts"].as_f64().unwrap() - taken).abs() < 0.02 * taken + 1e-4, "{power}");
+    let regulator = agent.must("measure", &json!({ "at": "U2" }));
+    assert!(regulator["watts"].as_f64().unwrap() > 0.0 && regulator["celsius"].as_f64().unwrap() >= 25.0, "{regulator}");
+    let pin = agent.must("measure", &json!({ "at": "U2.OUT" }));
+    assert!(pin["amps"].as_f64().unwrap() < 0.0 && pin["volts"].as_f64().unwrap() > 3.2, "current comes out of it: {pin}");
+    assert!(agent.tool("measure", &json!({ "at": "U2", "against": "GND" })).unwrap_err().contains("U2.1"));
+    // nobody knows what the processor takes, and that is said instead of shown as nothing
+    assert!(power["not_counted"].as_str().unwrap().contains("U1"), "{power}");
+    assert!(agent.must("measure", &json!({ "at": "U1" }))["note"].as_str().unwrap().contains("no figure"));
+    agent.must("release", &json!({ "part": "SW1" }));
+    agent.must("repair", &json!({}));
 
     // it breaks something, reads what is wrong with which net, and repairs it
     let broken = agent.must("fault", &json!({ "fault": "short +3V3 GND" }));

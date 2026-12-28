@@ -1,6 +1,7 @@
 //! What is there, how it is doing, and what is wrong with it.
 use super::Answer;
 use super::library::{brief, missing_in};
+use super::meter::rounded;
 use crate::args::Args;
 use crate::session::seconds;
 use crate::world::{Plan, World};
@@ -286,14 +287,18 @@ pub fn part(world: &mut World, args: &Args) -> Result {
     let state = world.board().describe()["parts"][name].take();
     let mut status = world.machine.status()[name].take();
     let functions = status.as_object_mut().and_then(|status| status.remove("pins")).unwrap_or_default();
+    let reading = world.board().measure(name);
     let mut pins = Vec::new();
-    for pin in &spec.pins {
+    for (at, pin) in spec.pins.iter().enumerate() {
         let mut entry = json!({ "pin": pin.number, "net": pin.net });
         if pin.name != pin.number {
             entry["name"] = json!(pin.name);
         }
         if let Some(net) = &pin.net {
             entry["volts"] = volts(world.volts(net));
+            if let Some(reading) = reading.as_ref().and_then(|reading| reading.pins.get(at)) {
+                entry["amps"] = json!(rounded(reading.amps));
+            }
         }
         if let Some(function) = functions[&pin.name].as_str() {
             entry["used_as"] = json!(function);
@@ -314,6 +319,10 @@ pub fn part(world: &mut World, args: &Args) -> Result {
         "part": name, "value": spec.value, "model": spec.model, "has_supply": state["powered"], "state": state["state"],
         "settings": settings, "findings": listed(&findings, true), "pins": pins, "library": entry,
     });
+    if let Some(reading) = reading {
+        result["watts"] = json!(rounded(reading.watts));
+        result["celsius"] = json!(reading.celsius.round());
+    }
     if status.is_object() {
         result["processor"] = status;
     }
@@ -343,20 +352,4 @@ pub fn net(world: &mut World, args: &Args) -> Result {
     };
     let pins: Vec<Value> = world.loaded.spec.parts.iter().flat_map(on_net).collect();
     Ok(Answer::Now(json!({ "net": net, "volts": value, "pins": pins })))
-}
-
-pub fn measure(world: &mut World, args: &Args) -> Result {
-    let at = world.net(args.must("at"))?;
-    let against = args.text("against").map(|net| world.net(net)).transpose()?;
-    let here = world.volts(&at);
-    let mut result = json!({ "at": at, "volts": volts(here), "time": seconds(world.now()) });
-    if let Some(against) = against {
-        let there = world.volts(&against);
-        result["volts"] = volts(here.zip(there).map(|(here, there)| here - there));
-        result["against"] = json!(against);
-    }
-    if result["volts"].is_null() {
-        result["note"] = json!("floating: nothing drives it");
-    }
-    Ok(Answer::Now(result))
 }
