@@ -1,11 +1,14 @@
 //! A board that is switched on, with everything around it: the computer at its USB plugs, hands on its buttons, probes.
+use crate::config::Usual;
 use crate::guest::Program;
+use crate::keeper::{Keeper, Memories};
 use crate::record::Probe;
 use crate::serial::{Terminal, Terminals};
 use board::{Fabric, Finding, Kind, Ns, PinId, SettingKind, Severity};
-use kicad::{Changes, Loaded, Source, State, load_with};
+use kicad::{Changes, Harness, Loaded, Source, State, load_with};
 use machine::Machine;
-use serde_json::{Map, Value, json};
+use project::{Lock, Project};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -57,7 +60,7 @@ pub struct World {
     /// What the user changed on parts, to be done again after a restart.
     pub settings: BTreeMap<(String, String), Value>,
     /// Plugs that the user put in or pulled out.
-    plugged: BTreeMap<String, bool>,
+    pub plugged: BTreeMap<String, bool>,
     /// What is due at a time: supplies come back.
     due: Vec<(Ns, String, String, Value)>,
     pub probes: BTreeMap<u64, Probe>,
@@ -72,7 +75,17 @@ pub struct World {
     pub trouble: Option<String>,
     /// Counts up when the board was built again.
     pub generation: u64,
+    /// Simulated per real time that is aimed at. `None` is as fast as possible.
+    pub speed: Option<f64>,
+    /// Somebody has chosen it for this board.
+    pub speed_is_chosen: bool,
+    usual: Usual,
+    /// The project it is kept in. A board that was only loaded to look at it has none.
+    pub keeper: Option<Keeper>,
 }
+
+/// The setting of buttons and switches whether they do.
+const BOUNCE: &str = "bounce";
 
 impl World {
     pub fn new(plan: Plan) -> Result<Self, String> {
@@ -82,10 +95,37 @@ impl World {
     pub fn unloaded(plan: Plan) -> Result<Self, String> {
         Self::with(plan, false)
     }
-    fn with(mut plan: Plan, loads: bool) -> Result<Self, String> {
-        let state = kicad::state(&plan.path).map_err(|error| format!("{error:#}"))?;
+    fn with(plan: Plan, loads: bool) -> Result<Self, String> {
+        let state = Harness::load(&plan.path).map_err(|error| format!("{error:#}"))?.state;
+        Self::start(plan, state, &Memories::default(), loads)
+    }
+
+    /// A board with its project, which nobody else has. `faults` come on top of those it had.
+    pub fn open(project: Project, lock: Lock, faults: Vec<String>, blank: bool) -> Result<Self, String> {
+        let mut keeper = Keeper::new(project, lock);
+        let harness = keeper.project.harness()?;
+        if let Err(why) = keeper.project.keep_source(&harness) {
+            keeper.notes.push(format!("the drawings could not be copied into the project: {why}"));
+        }
+        let (mut state, broken) = keeper.project.state();
+        keeper.notes.extend(broken);
+        for fault in faults {
+            if !state.faults.contains(&fault) {
+                state.faults.push(fault);
+            }
+        }
+        let plan = Plan { path: keeper.project.board_file(), changes: Changes::default(), blank };
+        let mut world = Self::start(plan, state, &Memories(keeper.project.memories()), true)?;
+        keeper.adopt(&Changes::default(), &world.ways)?;
+        keeper.notes.extend(Keeper::outdated(&keeper.project.harness()?));
+        world.loaded.notes.append(&mut keeper.notes);
+        world.keeper = Some(keeper);
+        Ok(world)
+    }
+
+    fn start(mut plan: Plan, state: State, memories: &Memories, loads: bool) -> Result<Self, String> {
         plan.changes.faults.splice(0..0, state.faults);
-        let Built { loaded, ways, machine, computer } = build(&plan, loads)?;
+        let Built { loaded, ways, machine, computer } = build(&plan, memories, loads)?;
         let mut world = Self {
             plan,
             ways,
@@ -109,6 +149,10 @@ impl World {
             had_supply: false,
             trouble: None,
             generation: 1,
+            speed: state.speed.map_or(Some(1.0), |speed| (speed > 0.0).then_some(speed)),
+            speed_is_chosen: state.speed.is_some(),
+            usual: Usual::default(),
+            keeper: None,
         };
         for (part, own) in state.settings {
             for (key, value) in own {
@@ -121,28 +165,64 @@ impl World {
         Ok(world)
     }
 
-    /// Writes a board file with which this board can be loaded again as it is now.
-    pub fn save(&mut self, file: &std::path::Path) -> Result<PathBuf, String> {
-        let mut settings: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
-        for ((part, key), value) in &self.settings {
-            // a text that was typed or a file that was written is something that happened, not a state
-            let known = self.machine.board().settings(part);
-            if known.iter().any(|setting| setting.key == key && !matches!(setting.kind, SettingKind::Text)) {
-                settings.entry(part.clone()).or_default().insert(key.clone(), value.clone());
+    /// Switches the board on again from the start, with another plan. When that plan does not work, everything stays as it was.
+    /// In a project the memories keep what they hold, but for those that get a program with the new plan.
+    pub fn rebuild(&mut self, plan: Plan) -> Result<(), String> {
+        self.keep_now();
+        let filled: Vec<String> = plan
+            .changes
+            .programs
+            .iter()
+            .map(|program| program.into.clone().unwrap_or_else(|| program.processor.clone()))
+            .collect();
+        self.build_again(plan, &filled)
+    }
+    /// The settings of the program. They count as far as nobody has chosen something else for this board, and they are not
+    /// written into its project.
+    pub fn suppose(&mut self, usual: Usual) {
+        let before = std::mem::replace(&mut self.usual, usual);
+        if !self.speed_is_chosen {
+            self.speed = usual.speed;
+        }
+        if usual.bounces != before.bounces {
+            self.wear_usual();
+        }
+        if usual.connects && !before.connects && self.cables.is_none() {
+            self.connect_if_possible();
+        }
+    }
+    fn wear_usual(&mut self) {
+        let board = self.machine.board();
+        let parts: Vec<String> = self.loaded.spec.parts.iter().map(|part| part.reference.clone()).collect();
+        for part in parts {
+            let bounces = |setting: &board::Setting| setting.key == BOUNCE;
+            if !self.settings.contains_key(&(part.clone(), BOUNCE.into())) && board.settings(&part).iter().any(bounces) {
+                let _ = board.set(&part, BOUNCE, &json!(self.usual.bounces));
             }
         }
-        // what somebody pulled out has gone for good when something else took its place
-        let is_there = |plug: &String| self.is_plug(plug);
-        let plugged = self.plugged.iter().filter(|(plug, _)| is_there(plug)).map(|(plug, into)| (plug.clone(), *into)).collect();
-        let state = State { faults: self.plan.changes.faults.clone(), settings, plugged };
-        let name = &self.loaded.spec.name;
-        let saved = kicad::save(file, &self.plan.path, name, &self.plan.changes, &state);
-        saved.map_err(|error| format!("{error:#}"))
     }
-
-    /// Switches the board on again from the start, with another plan. When that plan does not work, everything stays as it was.
-    pub fn rebuild(&mut self, plan: Plan) -> Result<(), String> {
-        let Built { loaded, ways, machine, computer } = build(&plan, true)?;
+    /// The board as it came from the factory, with its programs.
+    pub fn renew(&mut self) -> Result<(), String> {
+        self.keep_now();
+        (self.settings, self.plugged) = (BTreeMap::new(), BTreeMap::new());
+        let mut plan = self.plan.clone();
+        plan.changes.faults.clear();
+        let all: Vec<String> = self.loaded.spec.parts.iter().map(|part| part.reference.clone()).collect();
+        self.build_again(plan, &all)
+    }
+    /// `filled`: parts whose memory starts anew.
+    fn build_again(&mut self, mut plan: Plan, filled: &[String]) -> Result<(), String> {
+        let mut memories = Memories(self.keeper.as_ref().map(|keeper| keeper.project.memories()).unwrap_or_default());
+        memories.0.retain(|part, _| !filled.contains(part));
+        let Built { loaded, ways, machine, computer } = build(&plan, &memories, true)?;
+        if let Some(keeper) = &mut self.keeper {
+            for part in filled {
+                keeper.forget(part)?;
+            }
+            keeper.adopt(&plan.changes, &[])?;
+            // from now on they are in the board file
+            (plan.changes.programs, plan.changes.plugs) = (Vec::new(), BTreeMap::new());
+        }
         self.end_program("the board was switched on again from the start");
         (self.plan, self.loaded, self.ways, self.machine, self.computer) = (plan, loaded, ways, machine, computer);
         self.last_use = 0;
@@ -155,6 +235,9 @@ impl World {
         self.terminals.restart();
         (self.trouble, self.had_supply) = (None, false);
         self.generation += 1;
+        if !self.usual.bounces {
+            self.wear_usual();
+        }
         for ((part, key), value) in &self.settings {
             // a fault may have removed the part; the setting waits for it to come back
             let _ = self.machine.board().set(part, key, value);
@@ -170,6 +253,19 @@ impl World {
     }
     pub fn board(&mut self) -> &mut Fabric {
         self.machine.board()
+    }
+
+    /// How the processors are doing. One that starts with the contents of its memory still has the program that was put into it.
+    pub fn status(&self) -> Value {
+        let mut status = self.machine.status();
+        for way in &self.ways {
+            let name = way.file.file_name().unwrap_or_default().to_string_lossy();
+            let name = name.strip_prefix(&format!("{}-", way.processor)).filter(|_| self.keeper.is_some()).unwrap_or(&name);
+            if let Some(chip) = status.get_mut(&way.processor).filter(|chip| chip["firmware"].is_string()) {
+                chip["firmware"] = name.into();
+            }
+        }
+        status
     }
 
     /// Lets this much time pass at most, and returns how much it was.
@@ -292,8 +388,13 @@ impl World {
         if let ("connected", Some(plugged), true) = (key, value.as_bool(), self.is_plug(part)) {
             return self.plug(part, plugged);
         }
+        // a text that was typed is something that happened, not a state
+        let known = self.machine.board().settings(part);
+        let happens = known.iter().any(|setting| setting.key == key && matches!(setting.kind, SettingKind::Text));
         self.machine.board().set(part, key, &value)?;
-        self.settings.insert((part.to_owned(), key.to_owned()), value);
+        if !happens {
+            self.settings.insert((part.to_owned(), key.to_owned()), value);
+        }
         Ok(())
     }
     /// The same later, and only this once.
@@ -301,7 +402,7 @@ impl World {
         self.due.push((at, part.to_owned(), key.to_owned(), value));
     }
 
-    fn is_plug(&self, part: &str) -> bool {
+    pub fn is_plug(&self, part: &str) -> bool {
         self.loaded.spec.parts.iter().any(|known| known.external && known.reference == part)
     }
     /// Puts a plug in or pulls it out, and remembers it.
@@ -469,13 +570,15 @@ struct Built {
     computer: Computer,
 }
 
-fn build(plan: &Plan, loads: bool) -> Result<Built, String> {
+fn build(plan: &Plan, memories: &Memories, loads: bool) -> Result<Built, String> {
     let mut loaded = load_with(&plan.path, Source::Schematic, &plan.changes).map_err(|error| format!("{error:#}"))?;
     let ways = loaded.programs.clone();
     if plan.blank && loads {
         loaded.programs.clear();
     }
+    memories.prepare(&mut loaded.spec, &mut loaded.programs, plan.blank);
     let mut machine = Machine::new(&loaded.spec, parts::model, &loaded.programs)?;
+    memories.fill(machine.board());
     if loads {
         usb::load_programs(&mut machine);
     }
@@ -495,6 +598,37 @@ mod tests {
         let sorted = sorted(&all);
         assert!(sorted[0].message.contains("nothing powers this board"));
         assert_eq!(sorted.iter().map(|f| f.cause).collect::<Vec<_>>(), [None, Some(0), Some(0), None]);
+    }
+
+    #[test]
+    fn settings_of_the_program_fill_in_what_nobody_has_chosen() {
+        let part = |name: &str| {
+            format!(
+                "(comp (ref \"{name}\") (value \"SW_Push\") (footprint \"Button_Switch_SMD:SW_SPST_B3U-1000P\") (libsource (lib \"Switch\") \
+                 (part \"SW_Push\") (description \"\")))"
+            )
+        };
+        let node = |part: &str, pin: u8| format!("(node (ref \"{part}\") (pin \"{pin}\") (pintype \"passive\"))");
+        let net =
+            |name: &str, pin: u8| format!("(net (code \"{pin}\") (name \"{name}\") {} {})", node("SW1", pin), node("SW2", pin));
+        let file = std::env::temp_dir().join(format!("boardsim-usual-{}.net", std::process::id()));
+        let parts = [part("SW1"), part("SW2")].concat();
+        std::fs::write(&file, format!("(export (version \"E\") (components {parts}) (nets {} {}))", net("/A", 1), net("GND", 2)))
+            .unwrap();
+        let mut world = World::new(Plan { path: file.clone(), changes: Changes::default(), blank: false }).unwrap();
+        let bounces = |world: &mut World| ["SW1", "SW2"].map(|part| world.board().state(part)["bounce"] == true);
+        assert_eq!((bounces(&mut world), world.speed), ([true, true], Some(1.0)));
+        world.set("SW2", "bounce", json!(true)).unwrap(); // chosen for this board
+        world.suppose(Usual { speed: None, bounces: false, connects: false });
+        assert_eq!((bounces(&mut world), world.speed), ([false, true], None));
+        assert!(!world.settings.contains_key(&("SW1".to_owned(), "bounce".to_owned())), "it is not kept with the board");
+        // the board is built again, as with another program
+        world.rebuild(world.plan.clone()).unwrap();
+        assert_eq!(bounces(&mut world), [false, true]);
+        (world.speed, world.speed_is_chosen) = (Some(0.5), true);
+        world.suppose(Usual::default());
+        assert_eq!((bounces(&mut world), world.speed), ([true, true], Some(0.5)));
+        std::fs::remove_file(&file).unwrap();
     }
 
     #[test]

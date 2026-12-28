@@ -10,6 +10,8 @@ publish = false
 [workspace.dependencies]
 board = { path = "crates/board" }
 kicad = { path = "crates/kicad" }
+project = { path = "crates/project" }
+physics = { path = "crates/physics" }
 library = { path = "crates/library" }
 cortexm = { path = "library/cores/cortexm" }
 xtensa = { path = "library/cores/xtensa" }
@@ -18,6 +20,7 @@ stm32f4 = { path = "library/models/stm32f4" }
 esp32s3 = { path = "library/models/esp32s3" }
 ice40 = { path = "library/models/ice40" }
 machine = { path = "crates/machine" }
+review = { path = "crates/review" }
 control = { path = "crates/control" }
 parts = { path = "crates/parts" }
 kit = { path = "crates/kit" }

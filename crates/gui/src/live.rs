@@ -5,6 +5,7 @@ use board::{BoardSpec, Ns, PartSpec, PinSpec, Screen};
 use control::{Live, Terminal};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// Everything that stays the same until the board is built again.
@@ -28,6 +29,10 @@ pub struct Board {
     pub roughly: Vec<Lack>,
     /// "97 of 97"
     pub simulated: String,
+    /// The folder of its project. A board that is only looked at has none.
+    pub project: Option<PathBuf>,
+    /// How it was looked at the last time, from its `view.toml`.
+    pub view: Map<String, Value>,
     /// The file that each processor runs.
     pub programs: BTreeMap<String, String>,
     parts: HashMap<String, usize>,
@@ -144,6 +149,8 @@ impl Board {
             controls: controls["controls"].as_array().into_iter().flatten().filter_map(read_control).collect(),
             plugs: controls["plugs"].as_array().into_iter().flatten().map(read_plug).collect(),
             supplies: texts(&about["supplies"]).iter().filter_map(|net| nets.get(net)).copied().collect(),
+            project: about["project"]["folder"].as_str().map(PathBuf::from),
+            view: about["view"].as_object().cloned().unwrap_or_default(),
             missing: lacks("missing"),
             roughly: lacks("roughly"),
             simulated: text(&about["simulated"]["parts"]),

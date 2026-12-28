@@ -136,11 +136,6 @@ pub fn program(world: &mut World, args: &Args) -> Result {
     })
 }
 
-pub fn save(world: &mut World, args: &Args) -> Result {
-    let file = world.save(&PathBuf::from(args.must("file")))?;
-    Ok(Answer::Now(json!({ "file": file, "next": format!("load {}", file.display()) })))
-}
-
 pub fn memory(world: &mut World, args: &Args) -> Result {
     let part = reference(world, args.must("part"))?;
     let (offset, length) = (args.whole("offset").unwrap_or(0), args.whole("length").unwrap_or(256).min(1 << 16));
