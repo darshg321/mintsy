@@ -96,7 +96,7 @@ impl Far {
         let session = self.desk.session().filter(|(_, session)| !session.live().ended);
         session
             .and_then(|_| self.desk.call("board", Map::new()).ok())
-            .map(|mut board| board["project"].take())
+            .map(|mut board| board["project"]["folder"].take())
             .filter(Value::is_string)
     }
     fn answer(&mut self, number: u64, result: Result<Value, String>) {

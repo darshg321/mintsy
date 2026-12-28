@@ -1,8 +1,10 @@
 //! Makes the zip files of the examples: `pack OUT [LIST]`, by `examples.toml` of this crate unless another list is named. Each is a project as the installed program makes it, so that everything a
 //! board needs is in it, wherever its files lie on this computer.
+use control::{Desk, Keep};
 use online::{bring, zip};
-use project::Known;
+use project::{Known, Project};
 use serde::Deserialize;
+use serde_json::{Value, json};
 use std::path::Path;
 
 #[derive(Deserialize)]
@@ -19,9 +21,42 @@ struct Example {
     #[serde(default)]
     hint: String,
     notice: Option<String>,
+    /// Commands that the board gets before it is packed, so that it arrives in that state: a file beside `board.toml` with a command and
+    /// its arguments as JSON in each line. A text "@FILE" is what is in that file.
+    first: Option<String>,
+}
+
+/// Switches a project on, carries out these commands, and switches it off: its memories are then as after a run.
+fn run(project: &Project, commands: &Path) -> Result<(), String> {
+    let desk = Desk::new(Keep::Here, None);
+    let call = |command: &str, given: Value| {
+        let given = given.as_object().cloned().unwrap_or_default();
+        desk.call(command, given).map_err(|error| format!("{}: {command}: {error}", project.name()))
+    };
+    let read = |file: &Path| std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()));
+    let folder = commands.parent().unwrap_or(Path::new("."));
+    call("load", json!({ "board": project.folder() }))?;
+    call("speed", json!({ "to": "max" }))?;
+    for line in read(commands)?.lines().filter(|line| !line.is_empty() && !line.starts_with('#')) {
+        let (command, given) = line.split_at(line.find('{').unwrap_or(line.len()));
+        let mut given: Value =
+            serde_json::from_str(if given.is_empty() { "{}" } else { given }).map_err(|error| format!("{line}: {error}"))?;
+        if let Some(file) = given["text"].as_str().and_then(|text| text.strip_prefix('@')) {
+            given["text"] = json!(read(&folder.join(file))?);
+        }
+        call(command.trim(), given)?;
+    }
+    call("speed", json!({ "to": 1 }))?;
+    call("stop", json!({}))?;
+    desk.end();
+    // it was not the visitor who ran it
+    let _ = std::fs::remove_dir_all(project.folder().join("runs"));
+    Ok(())
 }
 
 fn main() -> Result<(), String> {
+    control::keep_apart();
+    online::library::unpack();
     let mut words = std::env::args().skip(1);
     let out = words.next().ok_or("pack OUT [LIST]")?;
     let out = Path::new(&out);
@@ -51,6 +86,9 @@ fn main() -> Result<(), String> {
             program.file = project.keep_program(processor, &program.file)?;
         }
         project.write_harness(&own)?;
+        if let Some(first) = &example.first {
+            run(&project, &sources.join(&example.folder).join(first))?;
+        }
         if let Some(notice) = &example.notice {
             let file = project.folder().join("NOTICE.txt");
             std::fs::write(&file, notice).map_err(failed(&file))?;
@@ -59,12 +97,10 @@ fn main() -> Result<(), String> {
         let file = out.join(format!("{}.zip", example.name));
         std::fs::write(&file, &packed.bytes).map_err(failed(&file))?;
         println!("{}: {} kB", example.name, packed.bytes.len() / 1024);
-        index.push(
-            serde_json::json!({ "name": example.name, "title": example.title, "about": example.about, "hint": example.hint }),
-        );
+        index.push(json!({ "name": example.name, "title": example.title, "about": example.about, "hint": example.hint }));
     }
     let file = out.join("index.json");
-    std::fs::write(&file, serde_json::Value::from(index).to_string()).map_err(failed(&file))?;
+    std::fs::write(&file, Value::from(index).to_string()).map_err(failed(&file))?;
     let _ = std::fs::remove_dir_all(&work);
     Ok(())
 }

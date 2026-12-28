@@ -116,6 +116,29 @@ fn the_demo_board_runs_and_answers_to_hands() {
 }
 
 #[test]
+fn a_review_of_a_project_is_for_another_worker() {
+    let Some(demo) = demo() else { return };
+    let mut page = Page::new();
+    let folder = std::env::temp_dir().join(format!("boardsim-far-{}", std::process::id()));
+    page.ask("load", json!({ "board": demo, "project": folder })).unwrap();
+    page.far.order(Parcel::new(json!({ "ask": 77, "command": "review", "arguments": { "full": true } })));
+    let aside = page.far.aside(&[]);
+    assert_eq!(aside.len(), 1);
+    let head = &aside[0].head;
+    assert_eq!((&head["ask"], &head["arguments"]["full"]), (&json!(77), &json!(true)));
+    assert_eq!(head["arguments"]["board"].as_str().map(Path::new), Some(folder.as_path()));
+    page.ask("stop", json!({})).unwrap();
+    // the other one has the files and only this order
+    let mut other = Page::new();
+    other.far.order(aside.into_iter().next().unwrap());
+    let answers = other.far.take();
+    let answer = answers.iter().find(|answer| answer.head["is"] == "answer").unwrap();
+    assert_eq!(answer.head["number"], 77);
+    assert!(answer.head["result"]["decision"].is_string(), "{}", answer.head["error"]);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
 fn an_order_that_cannot_be_carried_out_is_answered() {
     let mut page = Page::new();
     assert!(page.ask("measure", json!({ "at": "GND" })).unwrap_err().contains("load"));

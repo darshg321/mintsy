@@ -32,8 +32,8 @@ pub fn hint(app: &mut App, ui: &Ui) {
         app.link.forget_hint();
         return;
     }
-    let above = vec2(0.0, -theme::STATUS_HEIGHT - 14.0);
-    let area = egui::Area::new(egui::Id::unique("hint")).anchor(egui::Align2::CENTER_BOTTOM, above).interactable(false);
+    let below = vec2(0.0, theme::TITLE_HEIGHT + 14.0);
+    let area = egui::Area::new(egui::Id::unique("hint")).anchor(egui::Align2::CENTER_TOP, below).interactable(false);
     area.show(ui.ctx(), |ui| {
         let c = theme::of(ui);
         egui::Frame::new()
