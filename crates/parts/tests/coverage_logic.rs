@@ -1,6 +1,6 @@
 //! Logic chips on a real board: function tables, thresholds, supplies and wiring mistakes.
 mod common;
-use board::{Fabric, Level, PinEvent, SerialByte, Wave};
+use board::{Fabric, Kind, Level, PinEvent, SerialByte, Wave};
 use common::{board, close, codes, events, message, pin, powered, state, volts};
 use serde_json::json;
 
@@ -340,4 +340,31 @@ fn characters_and_pulses_pass_through_a_buffer() {
     set(&mut fabric, "OE", true);
     assert!(!send(&mut fabric), "a disabled buffer blocks");
     assert_eq!(state(&fabric, "U1")["outputs"]["1Y"], json!("open"));
+}
+
+/// SN74HC00 has diodes from its pins to VCC (input clamp current for VI > VCC), SN74LVC00A has none.
+#[test]
+fn a_signal_feeds_a_dead_supply_through_the_protection_diodes() {
+    let with = |family: &str, supply: Option<f64>| {
+        let chip = format!("U1 Logic {} function:\"00\"", QUAD.replace("+3V3", "VCC").replace("HC", family));
+        let mut fabric = board(&["U4 MCU VSS=GND 1A=1A 1B=1B VCC=VCC", &chip, "R1 Resistor 1=VCC 2=GND ohms:10000"]);
+        let [ground, vcc, a, b] = ["VSS", "VCC", "1A", "1B"].map(|net| pin(&fabric, net));
+        fabric.drive(ground, 0.0, 0.05);
+        fabric.drive(b, 0.0, 30.0);
+        if let Some(supply) = supply {
+            fabric.drive(vcc, supply, 0.05);
+        }
+        fabric.drive(a, 3.3, 30.0);
+        fabric.advance_to(100_000_000);
+        let found: Vec<(Kind, Vec<String>)> = fabric.findings().iter().map(|f| (f.kind, f.nets.clone())).collect();
+        (volts(&fabric, "VCC").unwrap_or(0.0), found)
+    };
+    let (rail, found) = with("HC", None);
+    assert!((2.7..2.9).contains(&rail), "a diode drop below the signal: {rail}");
+    assert_eq!(found, [(Kind::Power, vec!["VCC".to_owned()])]);
+    let (rail, found) = with("LVC", None);
+    assert!(rail < 0.01 && found.is_empty(), "{rail} {found:?}");
+    for family in ["HC", "LVC"] {
+        assert_eq!(with(family, Some(3.3)).1, []);
+    }
 }
