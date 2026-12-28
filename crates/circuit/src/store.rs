@@ -8,7 +8,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 /// Counts up when the same input would give something else.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 /// Files that stay; the oldest go.
 const MOST: usize = 60;
 

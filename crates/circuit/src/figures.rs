@@ -111,3 +111,42 @@ pub fn cable_metres(part: &PartSpec) -> f64 {
 pub fn is_supply_pin(name: &str) -> bool {
     name.contains('V') || name.contains("IN") || matches!(name, "POS" | "BAT" | "OUT")
 }
+
+/// Frequency of a switching converter and the inductance of its coil, where nobody says it: 1 MHz and 2.2 µH for a module with its coil
+/// inside, which are usual for a few volts and amperes. `None` for everything that does not switch.
+pub fn converter(part: &PartSpec) -> Option<(f64, f64)> {
+    let switches = matches!(part.model.as_str(), "Buck" | "BuckSw" | "Boost");
+    switches.then(|| (part.param_f64("switching_hz", 1e6), part.param_f64("coil_uh", 2.2) * 1e-6))
+}
+
+/// The inductance in the value of a coil: "4.7uH", "10 µH", "2u2".
+pub fn henry(value: &str) -> Option<f64> {
+    let value = value.trim();
+    let end = value.find(|c: char| !(c.is_ascii_digit() || c == '.')).unwrap_or(value.len());
+    let (number, rest) = value.split_at(end);
+    let number: f64 = number.parse().ok()?;
+    let mut rest = rest.trim_start().chars();
+    let factor = match rest.next()? {
+        'n' => 1e-9,
+        'u' | 'µ' | 'μ' => 1e-6,
+        'm' => 1e-3,
+        _ => return None,
+    };
+    // "2u2" has its decimals behind the unit
+    let decimals: String = rest.take_while(char::is_ascii_digit).collect();
+    let decimals = format!("0.{decimals}0").parse::<f64>().unwrap_or(0.0);
+    Some((number + decimals) * factor)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn coils_are_read() {
+        for (text, expected) in [("4.7uH", 4.7e-6), ("10 µH", 10e-6), ("2u2", 2.2e-6), ("470nH/3A", 470e-9)] {
+            assert!((henry(text).unwrap() / expected - 1.0).abs() < 1e-9, "{text}");
+        }
+        assert_eq!(henry("600R@100MHz"), None);
+    }
+}

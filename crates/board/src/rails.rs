@@ -32,6 +32,12 @@ pub trait Supply {
     fn dip(&self, chip: usize) -> f64;
     /// The deepest dip from here on, and after how many seconds. `None` if it is less than `worth`, which is found out quickly.
     fn deepest(&self, chip: usize, worth: f64) -> Option<(f64, f64)>;
+    /// What a switching converter leaves on it at a chip: its frequency, and volts from peak to peak.
+    fn ripple(&self, _chip: usize) -> Option<(f64, f64)> {
+        None
+    }
+    /// After so many seconds without a change it is at rest.
+    fn calms_after(&self) -> f64;
     /// The dip over time, a value for each step.
     fn course(&self, chip: usize, step: f64, count: usize) -> Vec<f64>;
 }
@@ -41,11 +47,15 @@ struct Rail {
     /// Up to when it has been advanced.
     at: Ns,
     amps: Vec<f64>,
+    /// When it is at rest again.
+    calm_at: Ns,
     /// When the present dip began, and when it is looked at next.
     since: Ns,
     next: Ns,
     /// A dip is being shown.
     low: bool,
+    /// The deepest dip that each chip will have until then: whoever looks at a moment would miss it.
+    worst: Vec<f64>,
 }
 
 #[derive(Default)]
@@ -79,7 +89,16 @@ impl Core {
             // what flows already has flown for long
             amps.iter().enumerate().for_each(|(chip, amps)| supply.load(chip, *amps));
             supply.advance(10.0);
-            rails.list.push(Rail { supply, at: self.at, amps, since: 0, next: Ns::MAX, low: false });
+            rails.list.push(Rail {
+                supply,
+                at: self.at,
+                amps,
+                calm_at: 0,
+                since: 0,
+                next: Ns::MAX,
+                low: false,
+                worst: Vec::new(),
+            });
         }
         self.wires.rails = rails;
     }
@@ -93,7 +112,7 @@ impl Core {
             return;
         };
         let (at, chip) = (self.at, chip as usize);
-        let Rail { supply, at: last, amps: told, .. } = &mut self.wires.rails.list[rail as usize];
+        let Rail { supply, at: last, amps: told, calm_at, .. } = &mut self.wires.rails.list[rail as usize];
         let change = (amps - told[chip]).abs();
         if change < STEP_AMPS || change < STEP_SHARE * told[chip].max(amps) {
             return;
@@ -101,6 +120,7 @@ impl Core {
         supply.advance(at.saturating_sub(*last) as f64 * 1e-9);
         supply.load(chip, amps);
         *last = at.max(*last);
+        *calm_at = *last + (supply.calms_after() * 1e9) as Ns;
         told[chip] = amps;
         self.look_ahead(rail);
     }
@@ -117,10 +137,13 @@ impl Core {
     }
     fn look_ahead(&mut self, rail: u32) {
         let mut next: Option<(f64, usize, f64)> = None;
+        let mut worst = Vec::new();
         let entry = &self.wires.rails.list[rail as usize];
         for (chip, pins) in entry.supply.chips().iter().enumerate() {
-            let Some((worth, _)) = self.margin(pins) else { continue };
-            if let Some((dip, after)) = entry.supply.deepest(chip, worth.max(SHOWN)).filter(|(dip, _)| -dip >= worth)
+            let margin = self.margin(pins);
+            let deepest = margin.and_then(|(worth, _)| entry.supply.deepest(chip, worth.max(SHOWN)));
+            worst.push(deepest.map_or(0.0, |(dip, _)| dip));
+            if let Some((dip, after)) = deepest
                 && next.is_none_or(|(first, ..)| after < first)
             {
                 next = Some((after, chip, dip));
@@ -128,9 +151,10 @@ impl Core {
         }
         let Some((after, chip, dip)) = next else { return };
         let now = self.at;
-        let due = now + (after * 1e9) as Ns;
+        let due = now + (after * 1e9).ceil() as Ns;
         self.tell_of_dip(rail, chip, dip, after);
         let entry = &mut self.wires.rails.list[rail as usize];
+        entry.worst = worst;
         if !entry.low {
             entry.since = now;
         }
@@ -160,7 +184,31 @@ impl Core {
     }
 }
 
+/// Between -1 and 1, up and down with the frequency.
+fn triangle(now: Ns, hertz: f64) -> f64 {
+    let phase = (now as f64 * 1e-9 * hertz).fract();
+    if phase < 0.5 { 4.0 * phase - 1.0 } else { 3.0 - 4.0 * phase }
+}
+
 impl Fabric {
+    /// The voltage at a pin at this very moment, as a converter samples it: with what the supply does between two changes of current, however
+    /// little, and with the ripple of a switching regulator. `volts` leaves out what no chip would mind.
+    pub fn volts_now(&mut self, pin: PinId) -> Option<f64> {
+        let volts = self.core.volts(pin)?;
+        let of = self.core.wires.rails.of.get(pin.0 as usize).copied();
+        let Some((rail, chip)) = of.filter(|(rail, _)| *rail != NONE) else { return Some(volts) };
+        let now = self.core.at;
+        let entry = &mut self.core.wires.rails.list[rail as usize];
+        let dip = if now < entry.calm_at {
+            entry.supply.advance(now.saturating_sub(entry.at) as f64 * 1e-9);
+            entry.at = entry.at.max(now);
+            entry.supply.dip(chip as usize)
+        } else {
+            0.0
+        };
+        let ripple = entry.supply.ripple(chip as usize).map_or(0.0, |(hertz, volts)| volts / 2.0 * triangle(now, hertz));
+        Some(volts + dip + ripple)
+    }
     /// A dip has got to where it matters, or is looked at again.
     pub(crate) fn rail_due(&mut self, rail: u32) {
         let now = self.core.now;
@@ -169,7 +217,9 @@ impl Fabric {
         (entry.at, entry.next) = (now, Ns::MAX);
         let was_low = entry.low;
         entry.low = false;
-        let dips: Vec<f64> = (0..entry.supply.chips().len()).map(|chip| entry.supply.dip(chip)).collect();
+        let worst = std::mem::take(&mut entry.worst);
+        let deepest = |chip: usize| worst.get(chip).copied().unwrap_or(0.0);
+        let dips: Vec<f64> = (0..entry.supply.chips().len()).map(|chip| entry.supply.dip(chip).min(deepest(chip))).collect();
         for (chip, dip) in dips.into_iter().enumerate() {
             let dip = if dip < -SHOWN { dip } else { 0.0 };
             let entry = &mut self.core.wires.rails.list[rail as usize];
