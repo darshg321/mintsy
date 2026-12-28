@@ -41,6 +41,12 @@ fn main() -> Result<(), String> {
             continue;
         }
         let project = Known::at(&work.join("known")).make(&board, &work.join(&example.name), Some(&example.name))?;
+        // a project that somebody opens elsewhere has its programs with it
+        let mut own = project.harness()?;
+        for (processor, program) in &mut own.programs {
+            program.file = project.keep_program(processor, &program.file)?;
+        }
+        project.write_harness(&own)?;
         if let Some(notice) = &example.notice {
             let file = project.folder().join("NOTICE.txt");
             std::fs::write(&file, notice).map_err(failed(&file))?;

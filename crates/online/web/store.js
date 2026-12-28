@@ -50,7 +50,7 @@ export class Store {
     for (const message of messages) {
       const { head, blobs } = unpack(message);
       const { file: path, is, length, saved } = head;
-      if (is === "gone") files.delete(path);
+      if (is === "removed") files.delete(path);
       else files.put({ is, length, saved }, path);
       if (is !== "file" || head.new) pieces.delete(pieces_of(path));
       // a copy, or the whole message would be kept with each piece of it

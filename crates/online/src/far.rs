@@ -51,7 +51,10 @@ impl Far {
         if let Some(number) = head["ask"].as_u64() {
             let given = head["arguments"].as_object().cloned().unwrap_or_default();
             match self.desk.ask(head["command"].as_str().unwrap_or_default(), given) {
-                Asked::Now(result) => self.answer(number, result),
+                Asked::Now(result) => {
+                    self.follow(); // what it has changed is known before the answer
+                    self.answer(number, result);
+                }
                 Asked::Later(answer) => self.waiting.push((number, answer)),
             }
         } else if let Some(number) = head["draw"].as_u64() {

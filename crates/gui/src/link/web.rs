@@ -213,12 +213,13 @@ impl State {
                     self.wake();
                 }
             }
-            Some("live") => {
-                if let Ok(live) = self.listener.hear(parcel) {
+            Some("live") => match self.listener.hear(parcel) {
+                Ok(live) => {
                     self.live = Some(live);
                     self.follow();
                 }
-            }
+                Err(why) => self.seen.trouble = Some(why),
+            },
             Some("board") => self.meet(&mut parcel),
             Some("gone") => {
                 self.seen = Seen::default();

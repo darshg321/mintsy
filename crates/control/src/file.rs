@@ -1,4 +1,4 @@
-//! What happened to a file, as a parcel: `{"file": path, "is": "folder"}`, `"gone"`, or `"file"` with "new", "length", "saved" (seconds
+//! What happened to a file, as a parcel: `{"file": path, "is": "folder"}`, `"removed"`, or `"file"` with "new", "length", "saved" (seconds
 //! since 1970) and "pieces" (their numbers; the pieces themselves are the blobs in the same order). The scripts of the page read
 //! and write the same, to keep files in the browser's storage (`web/store.js`).
 use crate::parcel::Parcel;
@@ -11,7 +11,7 @@ pub fn pack(path: &Path, change: Change) -> Parcel {
     let mut parcel = Parcel::new(json!({ "file": path }));
     match change {
         Change::Folder => parcel.head["is"] = json!("folder"),
-        Change::Gone => parcel.head["is"] = json!("gone"),
+        Change::Gone => parcel.head["is"] = json!("removed"),
         Change::File { new, length, saved, pieces } => {
             let (numbers, blobs) = pieces.into_iter().unzip::<u32, Vec<u8>, Vec<_>, _>();
             let about = json!({
@@ -29,7 +29,7 @@ pub fn unpack(parcel: Parcel) -> Option<(PathBuf, Change)> {
     let path = PathBuf::from(head["file"].as_str()?);
     let change = match head["is"].as_str()? {
         "folder" => Change::Folder,
-        "gone" => Change::Gone,
+        "removed" => Change::Gone,
         "file" => {
             let numbers = head["pieces"].as_array()?.iter().filter_map(Value::as_u64).map(|number| number as u32);
             Change::File {
