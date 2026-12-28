@@ -25,7 +25,7 @@ impl Firmware {
     /// - `flasher_args.json` of an ESP-IDF build folder, or the folder itself.
     pub fn load(path: &Path) -> Result<Self, String> {
         let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        let read = |path: &Path| std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()));
+        let read = |path: &Path| board::host::fs::read(path).map_err(|error| format!("{}: {error}", path.display()));
         if path.is_dir() {
             return Self::load(&path.join("flasher_args.json"));
         }

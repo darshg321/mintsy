@@ -76,6 +76,29 @@ macro_rules! orders {
         fs::File::open(at("a/piece")).unwrap().read_to_string(&mut text).unwrap();
         say("open", text);
         say("open nothing", said(fs::File::open(at("none")).map(|_| ())));
+        let mut both = fs::OpenOptions::new();
+        both.read(true).write(true).truncate(false);
+        say("open to write nothing", said(both.open(at("a/image")).map(|_| ())));
+        let mut image = both.create(true).open(at("a/image")).unwrap();
+        image.set_len(300_000).unwrap();
+        for (at, byte) in [(65_530, 1_u8), (199_990, 2), (299_995, 3)] {
+            image.seek(SeekFrom::Start(at)).unwrap();
+            image.write_all(&[byte; 10]).unwrap();
+        }
+        say("image", said(image.metadata().map(|meta| meta.len())));
+        say("from the end", said(image.seek(SeekFrom::End(-12))));
+        let mut end = Vec::new();
+        image.read_to_end(&mut end).unwrap();
+        say("the end", format!("{end:?} {:?}", image.stream_position().unwrap()));
+        say("before the start", said(image.seek(SeekFrom::Current(-1_000_000))));
+        image.set_len(199_995).unwrap();
+        image.set_len(200_005).unwrap();
+        let whole = fs::read(at("a/image")).unwrap();
+        let places: Vec<_> = (0..).zip(&whole).filter(|(_, byte)| **byte != 0).collect();
+        say("image as a file", format!("{} {places:?}", whole.len()));
+        fs::remove_file(at("a/image")).unwrap();
+        say("write what is deleted", said(image.write_all(b"x")));
+        say("still gone", format!("{}", fs::metadata(at("a/image")).is_ok()));
         say("exists", format!("{} {}", fs::metadata(at("a")).is_ok(), fs::metadata(at("b")).is_ok()));
     }};
 }
@@ -97,19 +120,61 @@ fn it_behaves_like_the_file_system_of_a_computer() {
     }
 }
 
+/// Carries the changes below a folder to another one, as the page does with the storage of the browser.
+fn carry(from: &Path, to: &Path) -> Vec<(PathBuf, Change)> {
+    let changes = changes(&[from]);
+    for (path, change) in &changes {
+        apply(to.join(path.strip_prefix(from).unwrap()), change.clone());
+    }
+    changes
+}
+
 #[test]
 fn what_was_written_can_be_carried_away_once() {
-    let folder = Path::new("/carried");
-    place("/carried/there.bin", &b"packed"[..], Some(Duration::from_secs(7)));
-    assert_eq!(read("/carried/there.bin").unwrap(), b"packed");
-    assert_eq!(metadata("/carried/there.bin").unwrap().modified().unwrap(), SystemTime::UNIX_EPOCH + Duration::from_secs(7));
-    assert_eq!(changes(&[folder]), [], "what comes from the storage is no news for it");
-    write("/carried/new", "x").unwrap();
-    remove_file("/carried/there.bin").unwrap();
-    let changed = changes(&[folder]);
-    assert!(matches!(&changed[0], (path, Change::File { bytes, .. }) if path.ends_with("new") && bytes == b"x"), "{changed:?}");
-    assert_eq!(changed[1], (folder.join("there.bin"), Change::Gone));
-    assert_eq!(changes(&[folder]), []);
+    let (here, there) = (Path::new("/carried"), Path::new("/carried-to"));
+    place("/carried/with-the-program", &b"packed"[..]);
+    assert_eq!(read("/carried/with-the-program").unwrap(), b"packed");
+    assert_eq!(carry(here, there), [], "what comes with the program is no news");
+
+    create_dir_all("/carried/empty").unwrap();
+    write("/carried/image", vec![1; 3 * PIECE + 5]).unwrap();
+    write("/carried/short", "x").unwrap();
+    assert_eq!(carry(here, there).len(), 3);
+    assert!(is_dir("/carried-to/empty"));
+    assert_eq!(read("/carried-to/image").unwrap(), vec![1; 3 * PIECE + 5]);
+    let saved = |path: &str| metadata(path).unwrap().modified().unwrap();
+    assert_eq!(saved("/carried-to/image"), saved("/carried/image"));
+    assert_eq!(changes(&[there]), [], "what was carried is no news where it arrives");
+
+    // one sector of a flash chip: one piece
+    let mut image = OpenOptions::new().write(true).open("/carried/image").unwrap();
+    image.seek(SeekFrom::Start(2 * PIECE as u64 + 100)).unwrap();
+    image.write_all(&[7; 256]).unwrap();
+    remove_file("/carried/short").unwrap();
+    let news = carry(here, there);
+    assert!(matches!(&news[0].1, Change::File { new: false, pieces, .. } if pieces.len() == 1 && pieces[0].0 == 2), "{news:?}");
+    assert_eq!(news[1], (here.join("short"), Change::Gone));
+    assert_eq!(read("/carried-to/image").unwrap(), read("/carried/image").unwrap());
+    assert!(!exists("/carried-to/short"));
+
+    image.set_len(10).unwrap();
+    rename("/carried/image", "/carried/other").unwrap();
+    carry(here, there);
+    assert_eq!((read("/carried-to/other").unwrap(), exists("/carried-to/image")), (vec![1; 10], false));
+    assert_eq!(carry(here, there), []);
+}
+
+#[test]
+fn a_card_of_gigabytes_takes_only_what_is_on_it() {
+    let mut card = File::create("/card.img").unwrap();
+    card.set_len(32 << 30).unwrap();
+    card.seek(SeekFrom::Start(31 << 30)).unwrap();
+    card.write_all(b"far away").unwrap();
+    let mut text = [0; 10];
+    card.seek(SeekFrom::Current(-8)).unwrap();
+    card.read_exact(&mut text).unwrap();
+    assert_eq!(&text, b"far away\0\0");
+    assert_eq!(metadata("/card.img").unwrap().len(), 32 << 30);
 }
 
 #[test]

@@ -3,8 +3,8 @@ use std::path::PathBuf;
 
 pub mod fs {
     pub use std::fs::{
-        DirEntry, File, Metadata, ReadDir, copy, create_dir_all, metadata, read, read_dir, read_to_string, remove_dir_all,
-        remove_file, rename, write,
+        DirEntry, File, Metadata, OpenOptions, ReadDir, copy, create_dir_all, metadata, read, read_dir, read_to_string,
+        remove_dir_all, remove_file, rename, write,
     };
     pub use std::path::absolute;
     use std::path::{Path, PathBuf};

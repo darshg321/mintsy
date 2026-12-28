@@ -22,7 +22,7 @@ pub fn fill_from_folder(store: &mut Store, folder: &Path) -> Result<usize, Strin
 
 /// `~` in a path from a board file.
 pub fn home(path: &Path) -> PathBuf {
-    match (path.strip_prefix("~"), std::env::home_dir()) {
+    match (path.strip_prefix("~"), board::host::home_dir()) {
         (Ok(rest), Some(home)) => home.join(rest),
         _ => path.to_owned(),
     }

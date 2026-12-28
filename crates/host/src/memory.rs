@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
-use std::io::{Error, ErrorKind, Read, Result, Write};
+use std::io::{Error, ErrorKind, Read, Result, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -13,30 +13,104 @@ use std::time::SystemTime;
 #[cfg(target_arch = "wasm32")]
 use web_time::SystemTime;
 
-type Bytes = Arc<Cow<'static, [u8]>>;
+/// Files are kept in pieces: the image of a memory card has gigabytes of nothing, and when a program writes one sector of a
+/// flash chip only that piece has to be saved again.
+pub const PIECE: usize = 1 << 16;
+
+type Bytes = Cow<'static, [u8]>;
+
+/// What a file holds. An open file has it too, also when its name goes to another one.
+struct Contents {
+    length: u64,
+    /// By number. What is missing, or missing at the end of one, is zero.
+    pieces: BTreeMap<u32, Bytes>,
+    saved: SystemTime,
+}
+type Shared = Arc<Mutex<Contents>>;
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Contents {
+    fn new(bytes: Bytes, saved: SystemTime) -> Self {
+        let length = bytes.len() as u64;
+        let pieces = match bytes {
+            Cow::Borrowed(bytes) => bytes.chunks(PIECE).map(Cow::Borrowed).collect::<Vec<Bytes>>(),
+            Cow::Owned(bytes) if bytes.len() <= PIECE => vec![Cow::Owned(bytes)],
+            Cow::Owned(bytes) => bytes.chunks(PIECE).map(|piece| Cow::Owned(piece.to_vec())).collect(),
+        };
+        Self { length, pieces: (0..).zip(pieces).collect(), saved }
+    }
+    /// Up to the end of the file; the number of bytes that were there.
+    fn read(&self, at: u64, into: &mut [u8]) -> usize {
+        let count = self.length.saturating_sub(at).min(into.len() as u64) as usize;
+        let mut done = 0;
+        while done < count {
+            let here = at + done as u64;
+            let (number, inside) = ((here / PIECE as u64) as u32, (here % PIECE as u64) as usize);
+            let part = &mut into[done..count.min(done + PIECE - inside)];
+            part.fill(0);
+            if let Some(there) = self.pieces.get(&number).and_then(|piece| piece.get(inside..)) {
+                let common = there.len().min(part.len());
+                part[..common].copy_from_slice(&there[..common]);
+            }
+            done += part.len();
+        }
+        count
+    }
+    /// Which pieces are others now.
+    fn write(&mut self, at: u64, bytes: &[u8]) -> std::ops::Range<u32> {
+        let mut done = 0;
+        while done < bytes.len() {
+            let here = at + done as u64;
+            let (number, inside) = ((here / PIECE as u64) as u32, (here % PIECE as u64) as usize);
+            let part = &bytes[done..bytes.len().min(done + PIECE - inside)];
+            let piece = self.pieces.entry(number).or_default().to_mut();
+            if piece.len() < inside + part.len() {
+                piece.resize(inside + part.len(), 0);
+            }
+            piece[inside..inside + part.len()].copy_from_slice(part);
+            done += part.len();
+        }
+        self.length = self.length.max(at + bytes.len() as u64);
+        self.saved = SystemTime::now();
+        (at / PIECE as u64) as u32..(at + bytes.len() as u64).div_ceil(PIECE as u64) as u32
+    }
+    fn set_length(&mut self, length: u64) {
+        let (last, rest) = ((length / PIECE as u64) as u32, (length % PIECE as u64) as usize);
+        self.pieces.retain(|number, _| *number < last || (*number == last && rest > 0));
+        if let Some(piece) = self.pieces.get_mut(&last).filter(|piece| piece.len() > rest) {
+            piece.to_mut().truncate(rest);
+        }
+        (self.length, self.saved) = (length, SystemTime::now());
+    }
+}
 
 #[derive(Clone)]
 enum Node {
-    Folder,
-    File(Bytes),
+    Folder(SystemTime),
+    File(Shared),
 }
-#[derive(Clone)]
-struct Entry {
-    node: Node,
-    saved: SystemTime,
+
+/// Which parts of a file are others than the storage has.
+#[derive(Default)]
+struct News {
+    all: bool,
+    pieces: BTreeSet<u32>,
 }
 
 struct Tree {
     /// By absolute path. A path sorts right before everything that lies in it.
-    entries: BTreeMap<PathBuf, Entry>,
+    entries: BTreeMap<PathBuf, Node>,
     /// Written, moved or deleted since somebody asked.
-    changed: BTreeSet<PathBuf>,
+    changed: BTreeMap<PathBuf, News>,
 }
 
-static TREE: Mutex<Tree> = Mutex::new(Tree { entries: BTreeMap::new(), changed: BTreeSet::new() });
+static TREE: Mutex<Tree> = Mutex::new(Tree { entries: BTreeMap::new(), changed: BTreeMap::new() });
 
 fn tree() -> MutexGuard<'static, Tree> {
-    TREE.lock().unwrap_or_else(PoisonError::into_inner)
+    lock(&TREE)
 }
 
 /// Without `.` and `..`, from the root: there is no current folder in a browser.
@@ -53,41 +127,56 @@ fn plain(path: &Path) -> PathBuf {
 }
 
 impl Tree {
-    fn find(&self, path: &Path) -> Result<&Entry> {
+    fn find(&self, path: &Path) -> Result<&Node> {
         let found = self.entries.get(path);
         found.ok_or_else(|| match path.ancestors().skip(1).find_map(|above| self.entries.get(above)) {
-            Some(Entry { node: Node::File(_), .. }) => Error::from(ErrorKind::NotADirectory),
+            Some(Node::File(_)) => Error::from(ErrorKind::NotADirectory),
             _ => Error::from(ErrorKind::NotFound),
         })
     }
+    fn file(&self, path: &Path) -> Result<&Shared> {
+        match self.find(path)? {
+            Node::File(contents) => Ok(contents),
+            Node::Folder(_) => Err(ErrorKind::IsADirectory.into()),
+        }
+    }
     fn put(&mut self, path: PathBuf, node: Node) {
-        self.changed.insert(path.clone());
-        self.entries.insert(path, Entry { node, saved: SystemTime::now() });
+        self.changed.entry(path.clone()).or_default().all = true;
+        self.entries.insert(path, node);
     }
     fn folder(&mut self, path: &Path) -> Result<()> {
-        let above: Vec<&Path> = path.ancestors().collect();
+        let above: Vec<&Path> = path.ancestors().filter(|folder| folder.parent().is_some()).collect();
         for folder in above.into_iter().rev() {
-            match self.entries.get(folder).map(|entry| &entry.node) {
-                Some(Node::Folder) => {}
+            match self.entries.get(folder) {
+                Some(Node::Folder(_)) => {}
                 Some(Node::File(_)) if folder == path => return Err(ErrorKind::AlreadyExists.into()),
                 Some(Node::File(_)) => return Err(ErrorKind::NotADirectory.into()),
-                None => self.put(folder.to_owned(), Node::Folder),
+                None => self.put(folder.to_owned(), Node::Folder(SystemTime::now())),
             }
         }
         Ok(())
     }
-    fn write(&mut self, path: &Path, bytes: Bytes) -> Result<()> {
-        if let Some(folder) = path.parent().filter(|folder| folder.parent().is_some()) {
-            match self.find(folder)?.node {
-                Node::Folder => {}
-                Node::File(_) => return Err(ErrorKind::NotADirectory.into()),
-            }
+    /// Whether a file can be made here.
+    fn has_place(&self, path: &Path) -> Result<()> {
+        let folder = path.parent().ok_or(ErrorKind::IsADirectory)?;
+        if folder.parent().is_some() && matches!(self.find(folder)?, Node::File(_)) {
+            return Err(ErrorKind::NotADirectory.into());
         }
-        if path.parent().is_none() || matches!(self.entries.get(path), Some(Entry { node: Node::Folder, .. })) {
-            return Err(ErrorKind::IsADirectory.into());
-        }
-        self.put(path.to_owned(), Node::File(bytes));
         Ok(())
+    }
+    /// The file at this path, empty, a new one if there is none.
+    fn create(&mut self, path: &Path) -> Result<Shared> {
+        self.has_place(path)?;
+        let contents = match self.entries.get(path) {
+            Some(Node::Folder(_)) => return Err(ErrorKind::IsADirectory.into()),
+            Some(Node::File(contents)) => {
+                lock(contents).set_length(0);
+                contents.clone()
+            }
+            None => Arc::new(Mutex::new(Contents::new(Bytes::default(), SystemTime::now()))),
+        };
+        self.put(path.to_owned(), Node::File(contents.clone()));
+        Ok(contents)
     }
     /// This path and everything in it.
     fn below(&self, path: &Path) -> Vec<PathBuf> {
@@ -97,22 +186,28 @@ impl Tree {
     fn remove(&mut self, path: &Path) {
         for gone in self.below(path) {
             self.entries.remove(&gone);
-            self.changed.insert(gone);
+            self.changed.entry(gone).or_default().all = true;
         }
     }
 }
 
 pub fn read(path: impl AsRef<Path>) -> Result<Vec<u8>> {
-    match &tree().find(&plain(path.as_ref()))?.node {
-        Node::File(bytes) => Ok(bytes.to_vec()),
-        Node::Folder => Err(ErrorKind::IsADirectory.into()),
-    }
+    let contents = tree().file(&plain(path.as_ref()))?.clone();
+    let contents = lock(&contents);
+    let length = usize::try_from(contents.length).map_err(|_| ErrorKind::OutOfMemory)?;
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(length).map_err(|_| ErrorKind::OutOfMemory)?;
+    bytes.resize(length, 0);
+    contents.read(0, &mut bytes);
+    Ok(bytes)
 }
 pub fn read_to_string(path: impl AsRef<Path>) -> Result<String> {
     String::from_utf8(read(path)?).map_err(|_| Error::new(ErrorKind::InvalidData, "stream did not contain valid UTF-8"))
 }
 pub fn write(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> Result<()> {
-    tree().write(&plain(path.as_ref()), Arc::new(Cow::Owned(contents.as_ref().to_vec())))
+    let file = tree().create(&plain(path.as_ref()))?;
+    lock(&file).write(0, contents.as_ref());
+    Ok(())
 }
 pub fn create_dir_all(path: impl AsRef<Path>) -> Result<()> {
     tree().folder(&plain(path.as_ref()))
@@ -125,7 +220,7 @@ pub fn copy(from: impl AsRef<Path>, to: impl AsRef<Path>) -> Result<u64> {
 pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> Result<()> {
     let (from, to) = (plain(from.as_ref()), plain(to.as_ref()));
     let mut tree = tree();
-    let is_folder = matches!(tree.find(&from)?.node, Node::Folder);
+    let is_folder = matches!(tree.find(&from)?, Node::Folder(_));
     if from == to {
         return Ok(());
     }
@@ -135,9 +230,9 @@ pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> Result<()> {
     if let Some(folder) = to.parent().filter(|folder| folder.parent().is_some()) {
         tree.find(folder)?;
     }
-    match tree.entries.get(&to).map(|entry| &entry.node) {
-        Some(Node::Folder) if !is_folder => return Err(ErrorKind::IsADirectory.into()),
-        Some(Node::Folder) if tree.below(&to).len() > 1 => return Err(ErrorKind::DirectoryNotEmpty.into()),
+    match tree.entries.get(&to) {
+        Some(Node::Folder(_)) if !is_folder => return Err(ErrorKind::IsADirectory.into()),
+        Some(Node::Folder(_)) if tree.below(&to).len() > 1 => return Err(ErrorKind::DirectoryNotEmpty.into()),
         Some(Node::File(_)) if is_folder => return Err(ErrorKind::NotADirectory.into()),
         _ => {}
     }
@@ -145,25 +240,25 @@ pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> Result<()> {
         let Some(entry) = tree.entries.remove(&path) else { continue };
         let inside = path.strip_prefix(&from).unwrap_or(Path::new("")).to_owned();
         let new = if inside.as_os_str().is_empty() { to.clone() } else { to.join(inside) };
-        tree.changed.extend([path, new.clone()]);
-        tree.entries.insert(new, entry);
+        tree.changed.entry(path).or_default().all = true;
+        tree.put(new, entry);
     }
     Ok(())
 }
 pub fn remove_file(path: impl AsRef<Path>) -> Result<()> {
     let path = plain(path.as_ref());
     let mut tree = tree();
-    match tree.find(&path)?.node {
+    match tree.find(&path)? {
         Node::File(_) => tree.remove(&path),
-        Node::Folder => return Err(ErrorKind::IsADirectory.into()),
+        Node::Folder(_) => return Err(ErrorKind::IsADirectory.into()),
     }
     Ok(())
 }
 pub fn remove_dir_all(path: impl AsRef<Path>) -> Result<()> {
     let path = plain(path.as_ref());
     let mut tree = tree();
-    match tree.find(&path)?.node {
-        Node::Folder => tree.remove(&path),
+    match tree.find(&path)? {
+        Node::Folder(_) => tree.remove(&path),
         Node::File(_) => return Err(ErrorKind::NotADirectory.into()),
     }
     Ok(())
@@ -192,7 +287,7 @@ pub fn absolute(path: impl AsRef<Path>) -> Result<PathBuf> {
 
 #[derive(Debug, Clone)]
 pub struct Metadata {
-    size: Option<usize>,
+    size: Option<u64>,
     saved: SystemTime,
 }
 #[derive(Debug, Clone, Copy)]
@@ -208,7 +303,7 @@ impl FileType {
 }
 impl Metadata {
     pub fn len(&self) -> u64 {
-        self.size.unwrap_or(0) as u64
+        self.size.unwrap_or(0)
     }
     pub fn is_empty(&self) -> bool {
         self.len() == 0
@@ -224,15 +319,20 @@ impl Metadata {
     }
 }
 
+fn about(contents: &Contents) -> Metadata {
+    Metadata { size: Some(contents.length), saved: contents.saved }
+}
+
 pub fn metadata(path: impl AsRef<Path>) -> Result<Metadata> {
     let path = plain(path.as_ref());
     if path.parent().is_none() {
         return Ok(Metadata { size: None, saved: SystemTime::UNIX_EPOCH });
     }
     let tree = tree();
-    let entry = tree.find(&path)?;
-    let size = if let Node::File(bytes) = &entry.node { Some(bytes.len()) } else { None };
-    Ok(Metadata { size, saved: entry.saved })
+    Ok(match tree.find(&path)? {
+        Node::File(contents) => about(&lock(contents)),
+        Node::Folder(saved) => Metadata { size: None, saved: *saved },
+    })
 }
 
 #[derive(Debug)]
@@ -261,82 +361,150 @@ impl DirEntry {
 pub fn read_dir(path: impl AsRef<Path>) -> Result<ReadDir> {
     let folder = plain(path.as_ref());
     let tree = tree();
-    if folder.parent().is_some() && matches!(tree.find(&folder)?.node, Node::File(_)) {
+    if folder.parent().is_some() && matches!(tree.find(&folder)?, Node::File(_)) {
         return Err(ErrorKind::NotADirectory.into());
     }
     let mut inside = Vec::new();
-    for (path, entry) in tree.entries.range(folder.clone()..).take_while(|(path, _)| path.starts_with(&folder)) {
+    for (path, node) in tree.entries.range(folder.clone()..).take_while(|(path, _)| path.starts_with(&folder)) {
         if path.parent() == Some(&folder) {
-            inside.push(Ok(DirEntry { path: path.clone(), is_folder: matches!(entry.node, Node::Folder) }));
+            inside.push(Ok(DirEntry { path: path.clone(), is_folder: matches!(node, Node::Folder(_)) }));
         }
     }
     Ok(inside.into_iter())
 }
 
-/// A file that is written piece by piece, or read. What was written is there for others after `flush`, or at the end.
-#[derive(Debug)]
+/// An open file.
 pub struct File {
     path: PathBuf,
-    bytes: Vec<u8>,
-    at: usize,
-    dirty: bool,
+    contents: Shared,
+    at: u64,
 }
 impl File {
     pub fn create(path: impl AsRef<Path>) -> Result<Self> {
         let path = plain(path.as_ref());
-        write(&path, [])?;
-        Ok(Self { path, bytes: Vec::new(), at: 0, dirty: false })
+        Ok(Self { contents: tree().create(&path)?, path, at: 0 })
     }
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let path = plain(path.as_ref());
-        Ok(Self { bytes: read(&path)?, path, at: 0, dirty: false })
+        Ok(Self { contents: tree().file(&path)?.clone(), path, at: 0 })
     }
     pub fn metadata(&self) -> Result<Metadata> {
-        Ok(Metadata { size: Some(self.bytes.len()), saved: metadata(&self.path)?.saved })
+        Ok(about(&lock(&self.contents)))
+    }
+    pub fn set_len(&self, length: u64) -> Result<()> {
+        lock(&self.contents).set_length(length);
+        self.note(|news| news.all = true);
+        Ok(())
+    }
+    /// It is in memory; whoever carries it to the storage does that by himself.
+    pub fn sync_all(&self) -> Result<()> {
+        Ok(())
+    }
+    fn note(&self, does: impl FnOnce(&mut News)) {
+        let mut tree = tree();
+        // it may have been deleted or replaced while it was open
+        if matches!(tree.entries.get(&self.path), Some(Node::File(there)) if Arc::ptr_eq(there, &self.contents)) {
+            does(tree.changed.entry(self.path.clone()).or_default());
+        }
+    }
+}
+impl std::fmt::Debug for File {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "File({}, at {})", self.path.display(), self.at)
     }
 }
 impl Write for File {
     fn write(&mut self, bytes: &[u8]) -> Result<usize> {
-        self.bytes.truncate(self.at);
-        self.bytes.extend_from_slice(bytes);
-        (self.at, self.dirty) = (self.bytes.len(), true);
+        let pieces = lock(&self.contents).write(self.at, bytes);
+        self.at += bytes.len() as u64;
+        self.note(|news| news.pieces.extend(pieces));
         Ok(bytes.len())
     }
     fn flush(&mut self) -> Result<()> {
-        if std::mem::take(&mut self.dirty) { write(&self.path, &self.bytes) } else { Ok(()) }
+        Ok(())
     }
 }
 impl Read for File {
     fn read(&mut self, into: &mut [u8]) -> Result<usize> {
-        let rest = self.bytes.get(self.at..).unwrap_or_default();
-        let count = rest.len().min(into.len());
-        into[..count].copy_from_slice(&rest[..count]);
-        self.at += count;
+        let count = lock(&self.contents).read(self.at, into);
+        self.at += count as u64;
         Ok(count)
     }
 }
-impl Drop for File {
-    fn drop(&mut self) {
-        let _ = self.flush();
+impl Seek for File {
+    fn seek(&mut self, to: SeekFrom) -> Result<u64> {
+        let at = match to {
+            SeekFrom::Start(at) => Some(at),
+            SeekFrom::Current(by) => self.at.checked_add_signed(by),
+            SeekFrom::End(by) => lock(&self.contents).length.checked_add_signed(by),
+        };
+        self.at = at.ok_or(ErrorKind::InvalidInput)?;
+        Ok(self.at)
     }
 }
 
-/// Puts a file there that comes from the storage or from the program itself, with the folders above it. It is not a change.
-pub fn place(path: impl AsRef<Path>, bytes: impl Into<Cow<'static, [u8]>>, saved: Option<Duration>) {
+/// How to open a file, as far as this program needs it.
+#[derive(Debug, Clone, Default)]
+pub struct OpenOptions {
+    create: bool,
+    truncate: bool,
+}
+impl OpenOptions {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn read(&mut self, _: bool) -> &mut Self {
+        self
+    }
+    pub fn write(&mut self, _: bool) -> &mut Self {
+        self
+    }
+    pub fn create(&mut self, create: bool) -> &mut Self {
+        self.create = create;
+        self
+    }
+    pub fn truncate(&mut self, truncate: bool) -> &mut Self {
+        self.truncate = truncate;
+        self
+    }
+    pub fn open(&self, path: impl AsRef<Path>) -> Result<File> {
+        match File::open(&path) {
+            Ok(file) if self.truncate => file.set_len(0).map(|()| file),
+            Err(error) if self.create && error.kind() == ErrorKind::NotFound => File::create(path),
+            opened => opened,
+        }
+    }
+}
+
+fn since_1970(time: SystemTime) -> Duration {
+    time.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default()
+}
+
+/// Puts a file there that comes with the program, with the folders above it. It is not a change.
+pub fn place(path: impl AsRef<Path>, bytes: impl Into<Bytes>) {
+    let contents = Contents::new(bytes.into(), SystemTime::UNIX_EPOCH);
+    put_back(path, Node::File(Arc::new(Mutex::new(contents))));
+}
+fn put_back(path: impl AsRef<Path>, node: Node) {
     let path = plain(path.as_ref());
-    let saved = saved.map_or(SystemTime::UNIX_EPOCH, |after| SystemTime::UNIX_EPOCH + after);
     let mut tree = tree();
     for folder in path.ancestors().skip(1).filter(|folder| folder.parent().is_some()) {
-        tree.entries.entry(folder.to_owned()).or_insert(Entry { node: Node::Folder, saved });
+        tree.entries.entry(folder.to_owned()).or_insert(Node::Folder(SystemTime::UNIX_EPOCH));
     }
-    tree.entries.insert(path, Entry { node: Node::File(Arc::new(bytes.into())), saved });
+    tree.entries.insert(path, node);
 }
 
 /// What happened to a path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
     Folder,
-    File { bytes: Vec<u8>, saved: Duration },
+    /// Pieces that are not named are as before, or zero if this is `new`. `saved`: since 1970.
+    File {
+        new: bool,
+        length: u64,
+        saved: Duration,
+        pieces: Vec<(u32, Vec<u8>)>,
+    },
     Gone,
 }
 
@@ -344,18 +512,51 @@ pub enum Change {
 pub fn changes(folders: &[&Path]) -> Vec<(PathBuf, Change)> {
     let mut tree = tree();
     let changed = std::mem::take(&mut tree.changed);
-    let kept = changed.into_iter().filter(|path| folders.iter().any(|folder| path.starts_with(folder)));
-    let now = |path: PathBuf| {
+    let kept = changed.into_iter().filter(|(path, _)| folders.iter().any(|folder| path.starts_with(folder)));
+    let now = |(path, news): (PathBuf, News)| {
         let change = match tree.entries.get(&path) {
             None => Change::Gone,
-            Some(Entry { node: Node::Folder, .. }) => Change::Folder,
-            Some(Entry { node: Node::File(bytes), saved }) => {
-                Change::File { bytes: bytes.to_vec(), saved: saved.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default() }
+            Some(Node::Folder(_)) => Change::Folder,
+            Some(Node::File(contents)) => {
+                let contents = lock(contents);
+                let wanted = contents.pieces.iter().filter(|(number, _)| news.all || news.pieces.contains(number));
+                Change::File {
+                    new: news.all,
+                    length: contents.length,
+                    saved: since_1970(contents.saved),
+                    pieces: wanted.map(|(number, piece)| (*number, piece.to_vec())).collect(),
+                }
             }
         };
         (path, change)
     };
     kept.map(now).collect()
+}
+
+/// Does what `changes` of another program, or of this one before the page was opened again, has told. It is not a change.
+pub fn apply(path: impl AsRef<Path>, change: Change) {
+    let path = plain(path.as_ref());
+    match change {
+        Change::Folder => put_back(path, Node::Folder(SystemTime::now())),
+        Change::Gone => {
+            let mut tree = tree();
+            for gone in tree.below(&path) {
+                tree.entries.remove(&gone);
+            }
+        }
+        Change::File { new, length, saved, pieces } => {
+            let old = if new { None } else { tree().file(&path).ok().cloned() };
+            let contents = old.unwrap_or_else(|| {
+                let contents = Arc::new(Mutex::new(Contents::new(Bytes::default(), SystemTime::UNIX_EPOCH)));
+                put_back(&path, Node::File(contents.clone()));
+                contents
+            });
+            let mut contents = lock(&contents);
+            contents.pieces.extend(pieces.into_iter().map(|(number, piece)| (number, Cow::Owned(piece))));
+            contents.set_length(length);
+            contents.saved = SystemTime::UNIX_EPOCH + saved;
+        }
+    }
 }
 
 #[cfg(test)]

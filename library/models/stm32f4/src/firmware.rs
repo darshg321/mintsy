@@ -15,7 +15,7 @@ pub struct Firmware {
 impl Firmware {
     pub fn load(path: &Path) -> Result<Self, String> {
         let name = path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
-        let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        let bytes = board::host::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
         let extension = path.extension().map_or_default(|e| e.to_string_lossy().to_ascii_lowercase());
         let mut firmware = match extension.as_str() {
             _ if bytes.starts_with(b"\x7FELF") => Self::from_elf(&bytes),

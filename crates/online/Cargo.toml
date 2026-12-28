@@ -1,0 +1,23 @@
+[package]
+name = "online"
+description = "BoardSim in a browser: the library and all models in one program, the simulation in a worker of the page"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+board.workspace = true
+host.workspace = true
+kicad.workspace = true
+linked.workspace = true
+machine.workspace = true
+parts.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"

@@ -4,8 +4,8 @@ use std::path::PathBuf;
 /// The names of `std::fs`, on the tree in memory.
 pub mod fs {
     pub use crate::memory::{
-        DirEntry, File, Metadata, ReadDir, absolute, canonicalize, copy, create_dir_all, exists, is_dir, is_file, metadata, read,
-        read_dir, read_to_string, remove_dir_all, remove_file, rename, write,
+        DirEntry, File, Metadata, OpenOptions, ReadDir, absolute, canonicalize, copy, create_dir_all, exists, is_dir, is_file,
+        metadata, read, read_dir, read_to_string, remove_dir_all, remove_file, rename, write,
     };
 }
 

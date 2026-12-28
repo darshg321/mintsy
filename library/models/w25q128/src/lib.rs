@@ -5,7 +5,7 @@
 use board::{Ctx, Figures, Kind, Lanes, Level, Model, Ns, Part, PartSpec, PinId, Severity, SpiTarget};
 use kit::electrical::Appetite;
 use serde_json::{Value, json};
-use std::fs::{File, OpenOptions};
+use board::host::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 

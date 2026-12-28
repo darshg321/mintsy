@@ -163,5 +163,5 @@ fn fill_memory(board: &mut Fabric, program: &Program) -> Result<(), String> {
 }
 
 fn read(file: &Path) -> Result<Vec<u8>, String> {
-    std::fs::read(file).map_err(|error| format!("cannot read {}: {error}", file.display()))
+    host::fs::read(file).map_err(|error| format!("cannot read {}: {error}", file.display()))
 }

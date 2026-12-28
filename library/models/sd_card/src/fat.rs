@@ -2,9 +2,9 @@
 //! Section names are those of Microsoft's "FAT File System Specification", version 1.03.
 use super::store::{SECTOR, Store};
 use std::collections::BTreeSet;
-use std::fs;
+use board::host::fs;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use board::host::time::UNIX_EPOCH;
 
 /// Cards leave some room before the partition so that clusters fall on erase blocks.
 const PARTITION: u64 = 8192;
