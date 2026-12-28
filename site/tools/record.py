@@ -4,6 +4,7 @@ its models compiled (`boardsim parts build`).
 
 It writes into data/: signals, what terminals said, all tools as `boardsim mcp` lists them, the help of every command, the guides for new parts. Settings and sessions of the user are not touched.
 """
+import atexit
 import json
 import os
 import re
@@ -37,6 +38,15 @@ def plain(*words):
     return (done.stdout + done.stderr).replace("\r", "\n")
 
 
+@atexit.register
+def leave():
+    """No board of ours goes on running, also after a mistake."""
+    if sessions := re.findall(r"^\s*(site\S*|icebreaker\S*)\s", plain("sessions"), re.M):
+        for name in sessions:
+            plain("stop", name)
+    PLACE.cleanup()
+
+
 def load(program=None):
     answer = boardsim("load", ICE, "--name", "site", "--temporary")
     if "have not been compiled" in json.dumps(answer):
@@ -44,10 +54,6 @@ def load(program=None):
     if program:
         boardsim("program", "U6", EXAMPLES / program)
     boardsim("pause")
-
-
-def net_of(pin):
-    return boardsim("measure", pin)
 
 
 def edges(pin, seconds, before=()):
@@ -220,9 +226,11 @@ def table():
 
 
 if __name__ == "__main__":
+    # What runs here is nobody else's business: no board of it is plugged into this computer.
+    if "simulation.usb" in plain("config"):
+        plain("config", "simulation.usb", "false")
     wanted = sys.argv[2:] or ["signals", "said", "table", "words", "guide", "verdicts", "physics"]
     for name in wanted:
         found = {"signals": signals, "said": said, "table": table, "words": words, "guide": guide, "verdicts": verdicts, "physics": physics}[name]()
         (HERE / f"data/{name}.json").write_text(json.dumps(found, indent=1) + "\n")
         print(name, len(found), flush=True)
-    PLACE.cleanup()

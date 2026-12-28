@@ -43,8 +43,8 @@ def follow(file):
     found = json.loads(file.read_text()).get("follow")
     if not found:
         return ""
-    names = [("The button", "SW1, goes down and bounces"), ("The light", "D4, on while its pin is low")]
-    wide, left, high, room = 1200, 300, 34, 78
+    names = [("The button, SW1", "goes down and bounces"), ("The light, D4", "on while its pin is low")]
+    wide, left, high, room = 760, 214, 34, 74
     drawn = []
 
     def x(time):
