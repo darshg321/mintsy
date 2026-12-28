@@ -711,6 +711,30 @@ same app code runs there, with the library linked in. It cannot offer USB device
 keep the way open: crates of the simulation core (`board`, `kicad`, `machine`, `library`, models, processors) and `gui` use the operating system only through a few
 replaceable places (reading files, time on the wall, threads), and need no `unsafe` or C code.
 
+## Fourth stage: any board, anywhere
+
+The owner, Dec 28: "go as far as you can ... i'd like it to fully work. as a last step add to the plan to also create the online version, multiple themes, and a site explaining
+this app (in the same style as zed's site, with graphics etc from the gui). and also add a few more boards like the icepi-zero and a 3d printer motherboard and a few more online, to
+see if it simulates those properly and if it cant add the functionality. test everything end to end finally from the site and the online version to install to a new board it hasnt seen yet to
+all the things to a differnet program that would detect that board plugged in". It holds for all of it: general parts and models, never a case for one board.
+
+1. **Boards of other people** (`boards/<name>/`, open hardware in KiCad, source and licence noted, files fetched and not committed). They are the test whether the simulator is general: Icepi Zero (ECP5 FPGA),
+   iCEBreaker (iCE40, FT2232H), a 3D printer motherboard with its real firmware (STM32F4, TMC drivers, heaters, thermistors), an RP2040 board, an AVR board. For each: loads without a
+   word from us, what the library lacks is added in the general way, real public firmware runs, its USB device is there for other programs, faults act as they should.
+2. **What they need**: processors ECP5, RP2040 and other Cortex-M chips (more STM32 families from one common base), AVR; HDMI/DVI pictures, SDRAM, stepper drivers with motors, heaters and
+   thermistors that belong together, SD over SDIO, common sensors and supplies.
+3. **Themes**: several, all from one table of colours that a user can copy and change (`~/.config/boardsim/themes/*.toml`): two of our own, dark and light, some known free palettes with
+   their licence, high contrast. The board follows its own colours or the theme's.
+4. **Installing** as described above.
+5. **Online version**: the app compiled to WebAssembly, the library linked in, everything computed in the visitor's browser, nothing sent anywhere. Drop a KiCad project or open an example; programs from a
+   file; projects live in the browser's storage and can be downloaded as a folder that the installed app opens. Left out and said so: USB for other programs, `exec`, MCP.
+6. **The site** (`site/`, static, small, no tracking, nothing from other servers): what it is, shown rather than told, in the manner of zed.dev, that is large calm type, much room, one idea at a time, real pictures and short
+   clips of the app instead of drawings of it; our own words, colours, type and pictures, nothing copied. Try it online, download, how it works, the boards that run, for AI agents, the honest list of what is not simulated, documentation. It is served locally for
+   the owner to look at; it goes on the internet only by his word.
+7. **End to end, last of all**, by somebody who has built none of it, on a clean system without our sources: from the site, by the online version and by the installer, with a board nobody here has seen; add what the library
+   lacks as a user or an agent would, run real firmware, press, plug, measure, record; then other programs that know nothing of boardsim (flasher, serial terminal, the maker's own tool) must find the
+   board as they find a real one; close, open again, everything is there; remove it without a trace. What fails is repaired and the whole run is repeated.
+
 ## Acceptance
 
 Nothing here may be special-cased for a board: a board name, reference or net name of these boards must not appear in the
