@@ -248,13 +248,14 @@ impl Soc {
             // raw, smoothed and benchmark are the same: SENS_TOUCH_PADn_DATA after RTC_CNTL_TOUCH_MEAS_NUM cycles
             0xA4..=0xD8 => (self.rtc.reg(crate::rtc::reg::TOUCH_CTRL1) >> 16) * TOUCH_COUNTS,
             0x1FC => 0x210_1180,
-            _ => self.adc.sens[offset as usize / 4],
+            _ => self.adc.sens.get(offset as usize / 4).copied().unwrap_or(0),
         }
     }
 
     pub(crate) fn sens_write(&mut self, _mem: &mut Memory, offset: u32, value: u32) {
         let index = offset as usize / 4;
-        let before = std::mem::replace(&mut self.adc.sens[index], value);
+        let Some(register) = self.adc.sens.get_mut(index) else { return };
+        let before = std::mem::replace(register, value);
         if let Some(unit) = [0x0C, 0x30].iter().position(|o| *o == offset) {
             // the result and its flag are read only
             self.adc.sens[index] = value & 0xFFFE_0000 | before & 0x1_FFFF;

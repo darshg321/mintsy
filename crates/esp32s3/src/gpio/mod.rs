@@ -185,6 +185,7 @@ impl Gpio {
         if pad < PADS && self.listens(pad) { self.pins[pad] } else { None }
     }
     /// Level of an input signal, inversion in the matrix included.
+    #[inline]
     pub fn input(&self, number: usize) -> bool {
         let level = match self.sources[number] {
             CONSTANT_HIGH => true,
@@ -460,7 +461,7 @@ impl Soc {
         self.gpio_listeners_changed(mem);
         let number = usize::from(self.gpio.carries[pad]);
         // the display and camera interface speaks for its many pins itself
-        if number != signal::NONE && !signal::is_simulated(number) && !matches!(number, 132..=154) {
+        if self.flash_boot && number != signal::NONE && !signal::is_simulated(number) && !matches!(number, 132..=154) {
             self.report_feature(Unit::Gpio, &format!("the output {} at GPIO{pad}", signal::output_name(number)));
         }
     }

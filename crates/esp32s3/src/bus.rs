@@ -30,10 +30,12 @@ impl Timeline {
             self.tick.saturating_sub((self.cycle - cycle) * self.step) // a core that lags behind the change
         }
     }
+    #[inline]
     pub fn tick_or_never(&self, cycle: Cycles) -> Ticks {
         if cycle == Cycles::MAX { NEVER } else { self.tick(cycle) }
     }
     /// The first cycle at or after a tick.
+    #[inline]
     pub fn cycle(&self, tick: Ticks) -> Cycles {
         if tick == NEVER { Cycles::MAX } else { self.cycle + tick.saturating_sub(self.tick).div_ceil(self.step) }
     }
@@ -133,6 +135,10 @@ impl Bus for Soc {
         self.note_deadline();
     }
 
+    fn steady(&self, _core: usize, address: u32) -> bool {
+        self.is_steady(address)
+    }
+
     #[inline]
     fn irq_lines(&self, core: usize) -> u32 {
         self.matrix.lines[core]
@@ -178,6 +184,15 @@ mod tests {
         assert_eq!(soc.read(&mut mem, 0, scratch, Width::Word, 0), Ok(0xBBCC_AA44));
         assert_eq!(soc.read(&mut mem, 0, scratch + 3, Width::Byte, 0), Ok(0xBB));
         assert_eq!(soc.read(&mut mem, 0, 0x1000, Width::Word, 0), Err(BusError));
+    }
+
+    /// Without this the cores run every round of a loop that waits, and nothing but the speed would tell.
+    #[test]
+    fn the_cores_hear_which_registers_are_steady() {
+        let (mut soc, mut mem) = bench::bare();
+        soc.write(&mut mem, 0, 0x600C_0018, Width::Word, u32::MAX, 0).unwrap(); // SYSTEM_PERIP_CLK_EN0: all clocks on
+        let (status, fifo) = (0x6000_001C, 0x6000_0000); // UART0
+        assert!(Bus::steady(&soc, 0, status) && !Bus::steady(&soc, 0, fifo));
     }
 
     #[test]
