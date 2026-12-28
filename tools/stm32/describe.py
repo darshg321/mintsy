@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """Writes the description of an STM32 die for its entry in library/mcu from published tables.
 
-    tools/stm32/describe.py SOURCES HEADER PART... > description.toml
+    tools/stm32/describe.py [--into ENTRY/part.toml] SOURCES HEADER PART...
 
 SOURCES is a folder with the chip files of https://github.com/embassy-rs/stm32-data-generated (data/chips/*.json, MIT or
 Apache-2.0, made from ST's own files), HEADER the CMSIS header of the die (Apache-2.0), PART the part numbers without package
 suffix that share it, the one with the most memory first: "STM32F407VG STM32F405RG". What the tables cannot know (limits, clocks)
 stands above the line that this program writes, by hand, with its page in the datasheet.
+
+With --into everything below that line of an entry is written anew; a pinout keeps the page and quote that somebody has given it.
 """
 import json
 import re
 import sys
+import tomllib
 from collections import OrderedDict
 from pathlib import Path
 
@@ -77,8 +80,25 @@ def inline(items):
     return "{ " + ", ".join(f"{key} = {value}" for key, value in items) + " }"
 
 
+LINE = "# --- written by tools/stm32/describe.py ---\n"
+
+
+def written_into(entry, text):
+    """The entry with this description. What people have said about a pinout stays."""
+    old = entry.read_text()
+    if LINE not in old:
+        sys.exit(f"{entry} lacks the line '{LINE.strip()}'")
+    for package in tomllib.loads(old).get("package", []):
+        said = [f"{key} = {json.dumps(package[key], ensure_ascii=False)}\n" for key in ("page", "source", "quote") if key in package]
+        footprint = f"footprint = {json.dumps(package['footprint'])}\n"
+        text = text.replace(footprint, footprint + "".join(said))
+    return old.partition(LINE)[0] + LINE + "\n" + text + "\n"
+
+
 def main():
-    source, header, *parts = sys.argv[1:]
+    arguments = sys.argv[1:]
+    entry = Path(arguments.pop(1)) if arguments[:1] == ["--into"] else None
+    source, header, *parts = arguments if entry is None else arguments[1:]
     header = Path(header).read_text(errors="replace")
     bits = gate_bits(header)
     chips = [json.loads((Path(source) / f"{part}.json").read_text()) for part in parts]
@@ -184,7 +204,10 @@ def main():
             role = re.sub(r"^VCAP(\d)$", r"VCAP_\1", role.removesuffix("/VREF-"))
             position = pad["position"] if pad["position"].isalnum() else f'"{pad["position"]}"'
             out.append(f'{position} = "{role}"')
-    print("\n".join(out))
+    if entry:
+        entry.write_text(written_into(entry, "\n".join(out)))
+    else:
+        print("\n".join(out))
 
 
 main()
