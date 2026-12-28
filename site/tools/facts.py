@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -62,6 +63,10 @@ def all(root, here):
     facts["packages"], facts["packed"] = packages, len(packages) == 2
     for kind, package in packages.items():
         facts[f"{kind}_name"], facts[f"{kind}_size"], facts[f"{kind}_sum"] = package["file"].name, package["size"], package["sum"]
+    if "deb" in packages and shutil.which("dpkg-deb"):
+        # in units of 1024 bytes, as Debian counts
+        room = subprocess.run(["dpkg-deb", "-f", packages["deb"]["file"], "Installed-Size"], capture_output=True, text=True, check=True).stdout
+        facts["installed"] = size(int(room) * 1024)
     facts["online"] = (root / "target/online/index.html").exists()
     facts["offline"] = not facts["online"]
     facts["live"] = "try/index.html#example=demo"
