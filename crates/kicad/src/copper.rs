@@ -505,7 +505,7 @@ mod tests {
     #[test]
     fn reports_parts_missing_from_the_board() {
         let (report, routed, _) = run(&board("").replace("\"R2\"", "\"R9\""));
-        assert!(report.findings.iter().any(|f| f.code == "signal" && f.refs == ["R2"]));
+        assert!(report.findings.iter().any(|f| f.kind.name() == "signal" && f.is_about("R2")));
         assert!(report.notes.iter().any(|note| note.contains("R9")));
         assert_eq!(net(&routed, 1, 0), "-");
     }

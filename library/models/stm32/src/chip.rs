@@ -215,6 +215,8 @@ pub struct Chip {
     pub(crate) ram: Vec<Ram>,
     pub(crate) system: System,
     pub(crate) limits: Limits,
+    /// All bits of the enable registers that belong to a peripheral. Ethernet, whose current the datasheets count apart, is not in it.
+    pub(crate) gates: [u32; 5],
     /// Bits of `PWR_CR` that exist: the later F4 have scales, an over-drive and an under-drive.
     pub(crate) pwr_bits: u32,
     pub(crate) core: Core,
@@ -310,6 +312,7 @@ impl Chip {
             ram: d.ram,
             system: d.system,
             limits,
+            gates: [0; 5],
             pwr_bits: if d.units.get("PWR").is_some_and(|row| row.kind == "pwr_f405") { 0x43F3 } else { 0xF_FFF3 },
             core,
             identity: Identity { interrupts: d.interrupts, device_id: 0x100F_6000 | d.id },
@@ -331,6 +334,9 @@ impl Chip {
         let index = self.places.len();
         let unit = unit(name, &row.kind).unwrap_or(Unit::Unmodelled(index as u8));
         let gate = row.gate.as_deref().map_or(Ok(Gate::NONE), gate)?;
+        if gate != Gate::NONE && name != "ETH" {
+            self.gates[usize::from(gate.register)] |= 1 << gate.bit;
+        }
         self.places.push(Place { name: name.to_owned(), unit, at: row.at, gate });
         // the ADCs share a block and have a gate each, which `adc` looks at
         let block = Block { unit, gate: if unit == Unit::Adc { Gate::NONE } else { gate } };

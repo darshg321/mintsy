@@ -109,7 +109,7 @@ fn build(code: &[u8], mcu: &[(&str, &str)], more: Vec<PartSpec>) -> Machine {
 }
 
 fn found(machine: &mut Machine, code: &str) -> bool {
-    machine.board().findings().iter().any(|f| f.code == code)
+    machine.board().findings().iter().any(|f| f.kind.name() == code)
 }
 
 #[test]

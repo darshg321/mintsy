@@ -205,6 +205,15 @@ impl Device for Qmc6309 {
         self.sampler.stop();
     }
 
+    fn drawing(&self) -> [(&'static str, f64); 2] {
+        // its table gives five rates for normal mode, all on one line through zero; in continuous mode there is one figure
+        let rate = [1.0, 10.0, 50.0, 100.0, 200.0, 200.0, 200.0, 200.0][usize::from(self.registers[CONTROL_2] >> 4 & 7)];
+        match self.mode() {
+            _ if !self.sampler.is_running() => [("suspend", 1.0), ("", 0.0)],
+            Mode::Normal => [("suspend", 1.0), ("normal_100hz", rate / 100.0)],
+            _ => [("continuous", 1.0), ("", 0.0)],
+        }
+    }
     fn describe(&self) -> Value {
         let mut state = json!({
             "mode": match self.mode() {

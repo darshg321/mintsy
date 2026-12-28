@@ -4,7 +4,7 @@ manufacturer = "Sensirion"
 parts = ["SGP40-D-R4", "SGP40"]
 lcsc = ["C2874215"]
 status = "tested"
-leaves_out = "level of the raw signal in clean air (typical value), size of the humidity effect, warm-up, response time, ageing, supply current"
+leaves_out = "level of the raw signal in clean air (typical value), size of the humidity effect, warm-up, response time, ageing"
 model = "SGP4x"
 
 [[datasheet]]
@@ -33,6 +33,8 @@ voc_clean = { value = 30000, source = "not in the datasheet; middle of what Sens
 voc_per_doubling = { value = -870, source = "table 1, sensitivity to ethanol" }
 humidity_per_doubling = { value = -500, source = "not in the datasheet, which only says that humidity needs compensation; an assumption" }
 voc_noise = { value = 40, source = "table 1, footnote 5: a third of the change at the limit of detection" }
+idle_ua = { value = 34, page = 5, source = "table 4, typical", quote = "Idle current IDD – 34 105" }
+measure_ua = { value = 2600, page = 5, source = "table 4, 3.3 V, typical", quote = "2.6 3.0 mA" }
 
 [[package]]
 footprint = ["*DFN-6*"]

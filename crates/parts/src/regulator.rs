@@ -18,6 +18,8 @@ pub(crate) struct Ldo {
     /// State of an enable pin that is not connected.
     floating_on: bool,
     trip_amps: f64,
+    /// What it takes for itself.
+    own_amps: f64,
     wiring: Option<(LdoPins, Output)>,
     vin: Option<f64>,
     enabled: bool,
@@ -40,6 +42,7 @@ impl Ldo {
             vin_max: spec.param_f64("vin_max", 6.5),
             floating_on: spec.params.get("en_float").and_then(Value::as_bool).unwrap_or(false),
             trip_amps: spec.param_f64("amps_max", 0.9),
+            own_amps: spec.param_f64("quiescent_ua", 0.0) / 1e6,
             wiring: None,
             vin: None,
             enabled: false,
@@ -76,11 +79,8 @@ impl Part for Ldo {
         self.target = supplied.filter(|_| self.enabled).map(|v| self.volts.min(v - self.dropout)).filter(|v| *v > 0.0);
         output.discharge = supplied.map(|_| 100.0);
         output.settle(ctx, self.target);
-        let amps = output.amps(ctx);
-        if (amps - self.amps).abs() > 1e-3 {
-            self.amps = amps;
-            ctx.load(pins.input, amps);
-        }
+        self.amps = output.amps(ctx);
+        ctx.pass_on(pins.input, if self.target.is_some() { self.amps + self.own_amps } else { 0.0 });
         if let Some(good) = pins.good {
             // open drain, released above 94 percent of the nominal voltage
             if self.target.is_some() && ctx.volts(output.pin).is_some_and(|v| v > self.volts * 0.94) {
@@ -235,11 +235,8 @@ impl Part for Buck {
         self.amps = output.amps(ctx);
         // 91.7 percent efficient at 12 V in, 5 V out, 1 A
         let watts = self.amps * ctx.volts(output.pin).unwrap_or(0.0);
-        let input_amps = self.vin.map_or(0.0, |vin| watts / vin.max(1.0) / 0.9);
-        if (input_amps - self.input_amps).abs() > 1e-3 {
-            self.input_amps = input_amps;
-            ctx.load(pins.input, input_amps);
-        }
+        self.input_amps = self.vin.map_or(0.0, |vin| watts / vin.max(1.0) / 0.9);
+        ctx.pass_on(pins.input, self.input_amps);
     }
     fn on_timer(&mut self, ctx: &mut Ctx, _token: u32) {
         if self.wiring.as_mut().is_some_and(|(_, output)| output.retry()) {

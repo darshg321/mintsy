@@ -30,6 +30,7 @@ oscillator_start_us = { value = 1000, source = "not specified; about what a 12 M
 vbus_threshold = { value = 2.0, source = "electrical characteristics, VBCOMP comparator threshold" }
 supply_amps = { value = 0.0087, source = "electrical characteristics, VCC supply current during idle" }
 revision = { value = 19, source = "register map, R18" }
+supply_vl_ua = { value = 2350, page = 11, source = "electrical characteristics, VL supply current, typical", quote = "VL Supply Current IL 2.35 10 mA" }
 
 [[package]]
 footprint = ["*QFN-32*"]

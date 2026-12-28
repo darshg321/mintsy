@@ -50,7 +50,7 @@ pub fn powered(fabric: &Fabric, reference: &str) -> bool {
     fabric.describe()["parts"][reference]["powered"] == json!(true)
 }
 pub fn codes(fabric: &Fabric) -> Vec<&'static str> {
-    fabric.findings().iter().map(|f| f.code).collect()
+    fabric.findings().iter().map(|f| f.kind.name()).collect()
 }
 pub fn message(fabric: &Fabric, kind: &str) -> String {
     let all: Vec<String> =

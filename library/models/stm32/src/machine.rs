@@ -4,7 +4,8 @@ use crate::chip::Chip;
 use crate::firmware::Firmware;
 use crate::rcc::ResetCause;
 use crate::soc::Soc;
-use board::{Fabric, Kind, Level, Ns, PartId, PinId, Processor, Severity, UsbFunction};
+use crate::supply::Meter;
+use board::{Fabric, Kind, Level, Ns, PartId, PartSpec, PinId, Processor, Severity, UsbFunction};
 use cortexm::{Arch, Cpu, Cycles, Memory, Region, Stop, V7em};
 use serde_json::{Value, json};
 
@@ -13,6 +14,8 @@ pub(crate) const SRAM_BASE: u32 = 0x2000_0000;
 
 /// How often the supply, the USB cable and the reset pin are looked at while the CPU runs.
 const HOUSEKEEPING: Ns = 500_000;
+/// The supply current is averaged over this long: firmware with an operating system sleeps and wakes a thousand times a second.
+const METER_WINDOW: Ns = 10_000_000;
 /// How far the core may run on after a watchdog bit, once one is running. One that is started bites up to
 /// `HOUSEKEEPING` late the first time.
 const WATCHED_SLICE: Ns = 50_000;
@@ -73,6 +76,10 @@ pub struct Stm32<A: Arch = V7em> {
     reset_pin: Option<PinId>,
     /// Volts between VDD and VSS when last looked at.
     vdd: Option<f64>,
+    meter: Meter,
+    meter_at: Ns,
+    /// Cycles of the core, and those it slept, at the last look.
+    metered: [u64; 2],
     /// When to look at supply, reset pin and cable again.
     check_at: Ns,
     /// Vector table of an application whose bootloader is not in the file.
@@ -141,6 +148,11 @@ impl<A: Arch> Stm32<A> {
                 board.limit_volts(pin, min, max);
             }
         }
+        let supplies = board.pins_of(part, "VDD");
+        if let Some(supply) = supplies.iter().copied().find(|pin| board.net_of(*pin).is_some()) {
+            let pins: Vec<PinId> = board.pins(part).map(|(pin, _)| pin).collect();
+            board.feed(&pins, supply);
+        }
         let mut chip = Self {
             cpu: Cpu::of(chip.identity),
             mem: Memory::new(regions(&chip, flash)),
@@ -148,11 +160,14 @@ impl<A: Arch> Stm32<A> {
             boot: Boot::Flash,
             resets: Vec::new(),
             restarts: [None; RESTARTS],
-            supplies: board.pins_of(part, "VDD"),
+            supplies,
             grounds: board.pins_of(part, "VSS"),
             analog: board.pin_of(part, "VDDA"),
             reset_pin: board.pin_of(part, "NRST"),
             vdd: None,
+            meter: Meter::default(),
+            meter_at: 0,
+            metered: [0; 2],
             check_at: 0,
             table: firmware.and_then(|f| f.table),
             firmware: firmware.map(|f| f.name.clone()),
@@ -400,6 +415,7 @@ impl<A: Arch> Stm32<A> {
             }
             _ => {}
         }
+        self.meter_supply();
         self.check_cable();
     }
 
@@ -461,8 +477,37 @@ impl<A: Arch> Stm32<A> {
         }
     }
 
+    /// The supply currents of its library entry. Without them it takes nothing.
+    pub fn set_figures(&mut self, spec: &PartSpec) {
+        self.meter = Meter::new(spec, self.soc.chip.gates);
+    }
+    /// Passes the supply current on to the board: an average over the time since the last look, as an ammeter shows it.
+    fn meter_supply(&mut self) {
+        let now = self.now();
+        if now < self.meter_at {
+            return;
+        }
+        self.meter_at = now + METER_WINDOW;
+        let before = std::mem::replace(&mut self.metered, [self.cpu.cycles(), self.cpu.slept()]);
+        let [ran, slept] = [0, 1].map(|n| self.metered[n].saturating_sub(before[n]) as f64);
+        let asleep = if ran > 0.0 { (slept / ran).min(1.0) } else { 0.0 };
+        let supply = self.supplies.iter().copied().find(|pin| self.soc.fabric.net_of(*pin).is_some());
+        if let (Some(amps), Some(pin)) = (self.meter.change(self.soc.clock.hz(), &self.soc.rcc.enr, asleep), supply) {
+            self.soc.fabric.load(pin, amps);
+        }
+    }
+
     fn power_lost(&mut self) {
         self.held = Held::NoPower;
+        self.meter.amps = 0.0;
+        for pin in self.supplies.clone() {
+            self.soc.fabric.load(pin, 0.0);
+        }
+        for name in ["VCAP_1", "VCAP_2"] {
+            if let Some(pin) = self.pin(name) {
+                self.soc.fabric.release(pin);
+            }
+        }
         let now = self.cycle();
         self.soc.reset(&mut self.mem, now, ResetCause::PowerOn);
         for ram in &self.soc.chip.ram {

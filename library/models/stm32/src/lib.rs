@@ -23,6 +23,7 @@ mod rtc;
 mod signal;
 mod soc;
 mod spi;
+mod supply;
 #[cfg(test)]
 mod tests;
 mod timer;
@@ -37,7 +38,7 @@ pub use rcc::ResetCause;
 pub use soc::Soc;
 
 use chip::Core;
-use cortexm::{V6m, V6mM0, V7em, V7m};
+use cortexm::{Arch, V6m, V6mM0, V7em, V7m};
 
 use board::{Fabric, Model, PartId, PartSpec, Processor};
 use std::path::Path;
@@ -73,13 +74,24 @@ pub const STM32: Model = Model {
 fn new(spec: &PartSpec, board: &mut Box<Fabric>, part: PartId, program: Option<&Path>) -> Result<Box<dyn Processor>, String> {
     let firmware = program.map(Firmware::load).transpose()?;
     let chip = Chip::new(&spec.params)?;
-    let firmware = firmware.as_ref();
     Ok(match chip.core {
-        Core::M4F => Box::new(Stm32::<V7em>::new(chip, board, part, firmware)?),
-        Core::M3 => Box::new(Stm32::<V7m>::new(chip, board, part, firmware)?),
-        Core::M0Plus => Box::new(Stm32::<V6m>::new(chip, board, part, firmware)?),
-        Core::M0 => Box::new(Stm32::<V6mM0>::new(chip, board, part, firmware)?),
+        Core::M4F => boxed::<V7em>(chip, spec, board, part, firmware.as_ref())?,
+        Core::M3 => boxed::<V7m>(chip, spec, board, part, firmware.as_ref())?,
+        Core::M0Plus => boxed::<V6m>(chip, spec, board, part, firmware.as_ref())?,
+        Core::M0 => boxed::<V6mM0>(chip, spec, board, part, firmware.as_ref())?,
     })
+}
+
+fn boxed<A: Arch>(
+    chip: Chip,
+    spec: &PartSpec,
+    board: &mut Box<Fabric>,
+    part: PartId,
+    firmware: Option<&Firmware>,
+) -> Result<Box<dyn Processor>, String> {
+    let mut chip = Stm32::<A>::new(chip, board, part, firmware)?;
+    chip.set_figures(spec);
+    Ok(Box::new(chip))
 }
 
 board::module! { processors: { &STM32 => new } }

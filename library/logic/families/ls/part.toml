@@ -6,7 +6,7 @@ status = "tested"
 leaves_out = "delays, setup and hold times, maximum clock, supply current"
 
 [[datasheet]]
-title = "SDLS025 (SN74LS00)"
+title = "SDLS025 (SN7400, SN74LS00, SN74S00)"
 url = "https://www.ti.com/lit/ds/symlink/sn74ls00.pdf"
 sha256 = "3a73e8a98e30ad51d1bb79a2f32d9aa946a9adb452585b8b15ebb0b4418bac43"
 

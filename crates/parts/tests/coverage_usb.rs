@@ -1,9 +1,7 @@
 //! The two USB chips of the Icey board.
-#[path = "chips_support.rs"]
-mod support;
 use board::Level;
 use serde_json::json;
-use support::{Bench, MS, part, resistor};
+use testbench::{Bench, MS, part, resistor};
 
 fn max3421e(crystal: bool, extra: Vec<board::PartSpec>) -> Bench {
     let mut pins = vec![("VCC", "VCC"), ("VL", "VCC"), ("GND", "GND"), ("SS", "CS"), ("SCLK", "SCK"), ("VBCOMP", "VBUS")];

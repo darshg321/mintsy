@@ -29,6 +29,7 @@ start_up_us = { value = 0, source = "table 1-2: active right after RESET" }
 pins = { value = 16, source = "section 3" }
 output_ohms = { value = [75, 233], source = "table 1-1, D080 and D090: 0.6 V at 8 mA low, 0.7 V at 3 mA high" }
 pull_up_ohms_gpio = { value = 100000, source = "section 3.5.7" }
+supply_ua = { value = 1, page = 4, source = "D005, standby, maximum", quote = "Standby current IDDS8 — — 1 µA" }
 
 [[package]]
 footprint = ["*QFN-28*", "*VQFN-28*"]
