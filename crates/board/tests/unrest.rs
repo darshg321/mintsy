@@ -62,8 +62,11 @@ fn models(spec: &PartSpec) -> Option<Box<dyn Part>> {
     })
 }
 
-fn board(parts: &[(&str, &str, u32, &[(&str, &str)])]) -> Fabric {
-    let part = |(reference, model, number, pins): &(&str, &str, u32, &[(&str, &str)])| PartSpec {
+/// Reference, model, its number, pins with their nets.
+type Line<'a> = (&'a str, &'a str, u32, &'a [(&'a str, &'a str)]);
+
+fn board(parts: &[Line]) -> Fabric {
+    let part = |(reference, model, number, pins): &Line| PartSpec {
         reference: (*reference).into(),
         model: (*model).into(),
         params: json!({ "number": number }).as_object().unwrap().clone(),
@@ -93,7 +96,7 @@ fn run(mut board: Fabric, about: &str, kind: Kind) {
     assert!(found.len() == 1 && found[0].is_about(about), "{:#?}", board.findings());
 }
 
-const OTHER: (&str, &str, u32, &[(&str, &str)]) = ("U9", "Ticker", 10_000, &[]);
+const OTHER: Line = ("U9", "Ticker", 10_000, &[]);
 
 #[test]
 fn a_timer_that_expires_at_once_again_and_again() {
