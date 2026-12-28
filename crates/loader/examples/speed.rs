@@ -65,6 +65,16 @@ fn main() {
     let library = library::Library::built_in().expect("library").heads().count();
     println!("{library} entries read in {:?}", start.elapsed());
     loader::build(&loader::all_sources(), &mut |_| {});
+    loader::refresh(None);
+    let start = Instant::now();
+    let sources = loader::all_sources();
+    println!("{} crates with models found in {:?}", sources.len(), start.elapsed());
+    let start = Instant::now();
+    let files = sources.iter().filter(|source| source.file().is_file()).count();
+    println!("files that belong to their sources: {files}, found in {:?}", start.elapsed());
+    let start = Instant::now();
+    let loaded = sources.iter().flat_map(|source| &source.models).filter(|model| loader::find(model).is_ok()).count();
+    println!("{loaded} models loaded in {:?}", start.elapsed());
     let start = Instant::now();
     let found = loader::find("BMP280");
     println!("found and loaded in {:?}", start.elapsed());

@@ -1,6 +1,6 @@
 //! Compiles the crates of models, all that are wanted in one go, because most of the time goes into what they share. The
 //! library's own come ready built with the program; this is for people and agents who write one, and for whoever packs a program.
-use crate::sources::{Source, program_folder};
+use crate::sources::{Source, Sums, program_folder};
 use crate::workshop;
 use serde_json::Value;
 use std::fmt;
@@ -55,8 +55,9 @@ pub fn build(sources: &[Source], watch: Watch) -> Vec<Built> {
     let mut built: Vec<Built> = Vec::new();
     // the name of the file is that of the sources as they are now: they may change while the compiler works
     let mut waiting: Vec<Job> = Vec::new();
+    let mut sums = Sums::default();
     for source in sources {
-        match source.file() {
+        match source.file_by(&mut sums) {
             file if file.is_file() => built.push(Built { name: source.name.clone(), result: Ok(file), new: false }),
             file => waiting.push(Job { source, file }),
         }
@@ -92,19 +93,19 @@ pub fn build(sources: &[Source], watch: Watch) -> Vec<Built> {
         });
         built.extend(call.iter().zip(results).map(|(job, result)| Built { name: job.source.name.clone(), result, new: true }));
     }
-    sources.iter().for_each(tidy);
+    let mut sums = Sums::default();
+    sources.iter().for_each(|source| tidy(source, &source.file_by(&mut sums)));
     built
 }
 
 /// Modules of this program that no longer belong to the sources of their crate, and those of versions long gone.
-fn tidy(source: &Source) {
-    let file = source.file();
+fn tidy(source: &Source, file: &Path) {
     let (Some(folder), Some(store)) = (file.parent().filter(|_| file.is_file()), file.ancestors().nth(2)) else { return };
     let items = |folder: &Path| std::fs::read_dir(folder).into_iter().flatten().flatten().map(|item| item.path());
     let name = |path: &Path| path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     // "bmp280-0123456789abcdef.so"
     let is_own = |path: &PathBuf| name(path).rsplit_once('-').is_some_and(|(own, _)| own == source.name);
-    for old in items(folder).filter(|path| *path != file && is_own(path)) {
+    for old in items(folder).filter(|path| path != file && is_own(path)) {
         let _ = std::fs::remove_file(old);
     }
     let is_version = |path: &PathBuf| path.is_dir() && name(path).len() == board::FINGERPRINT.len();
@@ -150,13 +151,12 @@ impl Toolchain {
     fn find() -> Result<Self, BuildError> {
         let Some(cargo) = tool("cargo") else {
             return Err(error(
-                "it has to be compiled, and this computer has no Rust compiler: install one from https://rustup.rs. Parts without \
-                 code of their own need none",
+                "this computer has no Rust compiler to do that: install one from https://rustup.rs. Parts without code of their own \
+                 need none",
             ));
         };
-        let program = program_folder().ok_or_else(|| {
-            error("it has to be compiled, and the sources of BoardSim that it needs are not beside the library")
-        })?;
+        let program =
+            program_folder().ok_or_else(|| error("the sources of BoardSim that this takes are not beside the library"))?;
         // "rustc 1.101.0 (4fe83d837 2026-12-22)"
         let there = tool("rustc").and_then(|rustc| Command::new(rustc).arg("--version").current_dir(&program).output().ok());
         let there = there.map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned()).unwrap_or_default();
@@ -167,7 +167,7 @@ impl Toolchain {
         {
             let there = release(&there).unwrap_or_else(|| "none".to_owned());
             return Err(error(format!(
-                "it has to be compiled with Rust {wanted}, like this BoardSim, and this computer has {there}: install {wanted} with \
+                "that takes Rust {wanted}, with which this BoardSim is made, and this computer has {there}: install {wanted} with \
                  rustup, https://rustup.rs"
             )));
         }

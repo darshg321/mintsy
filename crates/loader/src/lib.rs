@@ -14,7 +14,7 @@ use board::{Model, Module, NewPart, NewProcessor, Part, PartSpec};
 use libloading::{Library, Symbol};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 /// What makes a part of this model, or a chip that runs programs.
 #[derive(Clone, Copy)]
@@ -40,20 +40,13 @@ struct Registry {
     modules: Vec<Loaded>,
     /// The file that belongs to a crate as it is now, once somebody has asked.
     files: BTreeMap<PathBuf, PathBuf>,
+    sums: sources::Sums,
     /// Crates that could not be loaded, and why.
     failed: BTreeMap<PathBuf, String>,
     unbuilt: Vec<Source>,
 }
 
-static REGISTRY: Mutex<Registry> = Mutex::new(Registry {
-    folders: None,
-    beside: None,
-    sources: None,
-    modules: Vec::new(),
-    files: BTreeMap::new(),
-    failed: BTreeMap::new(),
-    unbuilt: Vec::new(),
-});
+static REGISTRY: LazyLock<Mutex<Registry>> = LazyLock::new(Mutex::default);
 
 fn registry() -> MutexGuard<'static, Registry> {
     REGISTRY.lock().unwrap_or_else(PoisonError::into_inner)
@@ -100,7 +93,8 @@ pub fn find(name: &str) -> Result<Option<(&'static Model, Make)>, String> {
     if let Some(why) = registry.failed.get(&source.folder) {
         return Err(why.clone());
     }
-    let file = registry.files.entry(source.folder.clone()).or_insert_with(|| source.file()).clone();
+    let Registry { files, sums, .. } = &mut *registry;
+    let file = files.entry(source.folder.clone()).or_insert_with(|| source.file_by(sums)).clone();
     if let Some(loaded) = registry.modules.iter().find(|loaded| loaded.file.as_ref() == Some(&file)) {
         return Ok(loaded.has(name));
     }
@@ -156,6 +150,7 @@ impl Registry {
     fn forget(&mut self) {
         self.sources = None;
         self.files.clear();
+        self.sums = sources::Sums::default();
         self.failed.clear();
         self.unbuilt.clear();
     }

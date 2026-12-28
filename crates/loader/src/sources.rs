@@ -1,6 +1,7 @@
 //! The crates in `library/models` and the files that were built from them.
 use crate::build::can_build;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use toml::{Table, Value};
 
@@ -19,7 +20,7 @@ pub struct Source {
 /// The library that belongs to this program: `$BOARDSIM_HOME/library`, one next to the program or above it (that is where it
 /// is while developing), or the one in `share/boardsim`.
 pub fn library_folder() -> Option<PathBuf> {
-    let home = std::env::var_os("BOARDSIM_HOME").map(|home| PathBuf::from(home).join("library"));
+    let home = std::env::var_os("BOARDSIM_HOME").filter(|home| !home.is_empty()).map(|home| PathBuf::from(home).join("library"));
     let program = std::env::current_exe().ok();
     let above = program.iter().flat_map(|program| program.ancestors().skip(1));
     let near = above.flat_map(|folder| [folder.join("library"), folder.join("share/boardsim/library")]);
@@ -81,37 +82,17 @@ fn read(folder: &Path) -> Option<Source> {
 impl Source {
     /// Where the module built from the present sources lies, whether it has been built or not.
     pub fn file(&self) -> PathBuf {
-        let name = format!("{}-{:016x}.so", self.name, self.hash());
+        self.file_by(&mut Sums::default())
+    }
+    /// The same for whoever asks for several.
+    pub(crate) fn file_by(&self, sums: &mut Sums) -> PathBuf {
+        let name = format!("{}-{:016x}.so", self.name, sums.with_what_it_uses(&self.folder));
         self.store().join(board::FINGERPRINT).join(name)
     }
     /// The folder for everything that is built: beside `models`, not in it, because every folder in there is a crate of the
     /// workspace, and cargo refuses to work when one is not.
     pub(crate) fn store(&self) -> PathBuf {
         self.folder.ancestors().nth(2).unwrap_or(&self.folder).join(".built")
-    }
-    /// Changes with every file of the crate and of the crates next to it that it uses, and with the way it is compiled.
-    /// `board` is covered by the fingerprint.
-    fn hash(&self) -> u64 {
-        let program = program_folder().and_then(|folder| Workspace::read(&folder));
-        let mut crates = BTreeSet::new();
-        uses(&self.folder, program.as_ref(), &mut crates);
-        let mut hash = 0xCBF2_9CE4_8422_2325_u64;
-        let mut add = |bytes: &[u8]| {
-            for byte in bytes.iter().chain(&[0xFF]) {
-                hash = (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01B3);
-            }
-        };
-        add(program.map(|program| program.profile).unwrap_or_default().as_bytes());
-        for folder in crates {
-            let mut files = Vec::new();
-            files_in(&folder, &mut files);
-            files.sort();
-            for file in files {
-                add(file.strip_prefix(&folder).unwrap_or(&file).to_string_lossy().as_bytes());
-                add(&std::fs::read(&file).unwrap_or_default());
-            }
-        }
-        hash
     }
     /// One sentence for somebody who has a board with this part in front of him.
     pub(crate) fn why_not_built(&self, file: &Path) -> String {
@@ -127,24 +108,75 @@ impl Source {
     }
 }
 
-/// The crates that a crate uses and that lie on this computer, itself among them.
-fn uses(folder: &Path, program: Option<&Workspace>, crates: &mut BTreeSet<PathBuf>) {
-    let folder = folder.canonicalize().unwrap_or(folder.to_owned());
-    let Some(cargo) = table(&folder.join("Cargo.toml")) else { return };
-    if !crates.insert(folder.clone()) {
-        return;
-    }
-    for (name, wish) in cargo.get("dependencies").and_then(Value::as_table).into_iter().flatten() {
-        // a crate of a user is compiled as if it were a member of BoardSim's workspace
-        let (base, wish) = match program {
-            Some(program) if wish.get("workspace").is_some() => (program.folder.as_path(), program.wishes.get(name)),
-            _ => (folder.as_path(), Some(wish)),
-        };
-        let path = wish.and_then(|wish| wish.get("path")).and_then(Value::as_str);
-        if let Some(path) = path.filter(|_| name != "board") {
-            uses(&base.join(path), program, crates);
+/// Numbers that change with every file of a crate. The modules of a board share most of what they use, so each crate is read
+/// once. They are only compared with those of the same program: the standard library's way to make them may change.
+#[derive(Default)]
+pub(crate) struct Sums {
+    program: Option<Option<Workspace>>,
+    crates: BTreeMap<PathBuf, Summed>,
+}
+struct Summed {
+    sum: u64,
+    /// Folders of the crates that it names itself.
+    uses: Vec<PathBuf>,
+}
+
+impl Sums {
+    /// Changes with the crate, with those next to it that it uses, and with the way it is compiled. `board` is covered by the
+    /// fingerprint.
+    fn with_what_it_uses(&mut self, folder: &Path) -> u64 {
+        let mut waiting = vec![folder.to_owned()];
+        let mut all = BTreeSet::new();
+        while let Some(folder) = waiting.pop() {
+            if all.insert(folder.clone()) {
+                waiting.extend(self.of(&folder).uses.iter().cloned());
+            }
         }
+        let mut hasher = DefaultHasher::new();
+        self.program().map_or("", |program| &program.profile).hash(&mut hasher);
+        all.iter().for_each(|folder| self.of(folder).sum.hash(&mut hasher));
+        hasher.finish()
     }
+    fn program(&mut self) -> Option<&Workspace> {
+        self.program.get_or_insert_with(|| program_folder().and_then(|folder| Workspace::read(&folder))).as_ref()
+    }
+    fn of(&mut self, folder: &Path) -> &Summed {
+        if !self.crates.contains_key(folder) {
+            let summed = Summed { sum: sum_of(folder), uses: used_by(folder, self.program()) };
+            self.crates.insert(folder.to_owned(), summed);
+        }
+        &self.crates[folder]
+    }
+}
+
+fn sum_of(folder: &Path) -> u64 {
+    let mut files = Vec::new();
+    files_in(folder, &mut files);
+    files.sort();
+    let mut hasher = DefaultHasher::new();
+    for file in files {
+        file.strip_prefix(folder).unwrap_or(&file).hash(&mut hasher);
+        std::fs::read(&file).unwrap_or_default().hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+/// The crates that a crate uses and that lie on this computer.
+fn used_by(folder: &Path, program: Option<&Workspace>) -> Vec<PathBuf> {
+    let cargo = table(&folder.join("Cargo.toml")).unwrap_or_default();
+    let wishes = cargo.get("dependencies").and_then(Value::as_table).into_iter().flatten().filter(|(name, _)| *name != "board");
+    let place = |(name, wish): (&String, &Value)| {
+        // a crate of a user is compiled as if it were a member of BoardSim's workspace
+        let (base, path) = match program {
+            Some(program) if wish.get("workspace").is_some() => {
+                (program.folder.as_path(), program.wishes.get(name)?.get("path")?)
+            }
+            _ => (folder, wish.get("path")?),
+        };
+        let place = base.join(path.as_str()?);
+        Some(place.canonicalize().unwrap_or(place))
+    };
+    wishes.filter_map(place).collect()
 }
 
 /// What the `Cargo.toml` of `BoardSim` says for all crates in it.

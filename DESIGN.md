@@ -236,6 +236,18 @@ a mistake does not keep the board from loading: its part does nothing, and a fin
 not there at all is an error. `library/models/` has the models with code, `library/datasheets/` the documents.
 `boardsim parts list` lists the entries, `boardsim parts show BMP280` shows one.
 
+**Compiled models.** `library/models/<crate>` compiles to `library/.built/<fingerprint>/<crate>-<number>.so`. The fingerprint stands for the
+compiler and the `board` crate, the number for all sources of the crate and of the path crates it uses, so a file that does not fit is
+never loaded. Loading a board never compiles: a model without its file does nothing there, and one finding names all such parts.
+`boardsim parts build [MODEL..]` compiles what is missing or changed, all in one call of cargo; `boardsim run` and the app do that by
+themselves and show how far they are. A program that runs for long, like the app and the MCP server, sees new entries and models with
+the next `load`. A crate asks for link-time optimisation with `lto = "fat"` in `[package.metadata.boardsim]`; that pays for processors
+only, and cargo leaves it out silently for a crate that is built as a Rust library at the same time, so `loader::build` compiles these alone.
+A crate in a user's `models/` is written exactly like those of the library (`board.workspace = true`) and needs no workspace of its own.
+
+`tools/package.sh FOLDER` packs an installed program: `boardsim`, `library/` with its compiled models and index, and the sources that
+somebody needs who writes a model. It starts without a compiler and never writes outside the caches in `library/`.
+
 ```toml
 name = "AMS1117"
 description = "1 A LDO, SOT-223"
