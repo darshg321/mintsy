@@ -9,15 +9,10 @@ struct Bench(Arc<Desk>);
 
 impl Bench {
     fn new(faults: &[&str]) -> Option<Self> {
-        let project = Path::new(&std::env::var_os("HOME")?).join("coding/ultisense/Ultisense.kicad_sch");
-        let board = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boards/ultisense");
-        // boards/ultisense/board.toml says how the firmware is built
-        for needed in [&project, &board.join("build/firmware.ino.merged.bin")] {
-            if !needed.is_file() {
-                println!("skipped: {} is missing", needed.display());
-                return None;
-            }
+        if !e2e::is_here("ultisense") {
+            return None;
         }
+        let board = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boards/ultisense");
         control::keep_apart();
         let bench = Self(Desk::new(Keep::Here, None));
         let name = format!("ultisense-{:?}-{}", std::thread::current().id(), std::process::id());
