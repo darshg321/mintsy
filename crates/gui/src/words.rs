@@ -101,7 +101,14 @@ fn hertz(value: f64) -> String {
     };
     format!("{} {unit}", number((value * factor * 1000.0).round() / 1000.0))
 }
+/// "usb clock" is "USB clock".
 fn capital(text: &str) -> String {
+    const SHORT: [&str; 22] = [
+        "usb", "hse", "hsi", "pll", "sysclk", "hclk", "pclk", "spi", "i2c", "i2s", "uart", "adc", "dac", "dma", "rx", "tx",
+        "dtr", "rts", "cts", "nfc", "gps", "id",
+    ];
+    let words = text.split(' ').map(|word| if SHORT.contains(&word) { word.to_uppercase() } else { word.to_owned() });
+    let text = words.collect::<Vec<_>>().join(" ");
     let mut letters = text.chars();
     letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
 }
@@ -176,10 +183,10 @@ fn short(value: &Value) -> String {
     match value {
         Value::Bool(yes) => if *yes { "yes" } else { "no" }.into(),
         Value::Number(n) => number(n.as_f64().unwrap_or(0.0)),
-        Value::String(text) => STATES
-            .iter()
-            .find(|(state, _)| state == text)
-            .map_or_else(|| text.replace('_', " "), |(_, words)| (*words).to_owned()),
+        Value::String(text) => STATES.iter().find(|(state, _)| state == text).map_or_else(
+            || if text.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') { text.replace('_', " ") } else { text.clone() },
+            |(_, words)| (*words).to_owned(),
+        ),
         other => other.to_string(),
     }
 }
@@ -257,7 +264,7 @@ mod tests {
         let state = json!({
             "volts_in": 5.0, "input_amps": 0.012, "mode": "holding", "target": 4.946_36, "ok": true, "nothing": null, "hz": 48_000.0,
             "accel_g": [0.0, 0.5, 1.0], "channels": { "a": { "levels": 3 } }, "raw": { "temperature": 7 }, "humidity_rh": 50, "charge_set": 0.4944,
-            "temperature_c": 25.0, "rail_volts": 3.3, "long": (0..100).collect::<Vec<_>>(),
+            "temperature_c": 25.0, "rail_volts": 3.3, "usb_clock_ok": true, "file": "a_b.HEX", "long": (0..100).collect::<Vec<_>>(),
         });
         let lines = |clear: bool| {
             let mut lines: Vec<String> = facts(&state)
@@ -273,6 +280,7 @@ mod tests {
             [
                 "Accel: 0  0.5  1 g",
                 "Charging current allowed: 494 mA",
+                "File: a_b.HEX",
                 "Frequency: 48 kHz",
                 "Humidity: 50 %",
                 "Input current: 12 mA",
@@ -282,6 +290,7 @@ mod tests {
                 "Rail voltage: 3.30 V",
                 "Set to: 4.95 V",
                 "Temperature: 25 °C",
+                "USB clock ok: yes",
             ]
         );
         // a number without a unit is for those who know the model

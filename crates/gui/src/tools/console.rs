@@ -5,7 +5,7 @@ use crate::theme;
 use crate::widgets::{dim, mono};
 use control::Terminal;
 use eframe::egui;
-use egui::{Button, ComboBox, Key, Label, RichText, ScrollArea, TextEdit, Ui};
+use egui::{Align, Button, ComboBox, Key, Label, Layout, RichText, ScrollArea, TextEdit, Ui, vec2};
 use serde_json::json;
 use std::collections::VecDeque;
 
@@ -233,10 +233,11 @@ pub fn show(app: &mut App, ui: &mut Ui, now: &Now) {
             }
             for line in printed.into_iter().flat_map(|printed| printed.lines.range(range.start.min(count)..range.end.min(count)))
             {
-                ui.add_sized(
-                    [0.0, height],
-                    Label::new(mono(if line.is_empty() { " " } else { line }).color(c.ink)).selectable(true).extend(),
-                );
+                let text = mono(if line.is_empty() { " " } else { line }).color(c.ink);
+                ui.allocate_ui_with_layout(vec2(ui.available_width(), height), Layout::left_to_right(Align::Center), |ui| {
+                    ui.set_height(height);
+                    ui.add(Label::new(text).selectable(true).extend());
+                });
             }
         });
     });

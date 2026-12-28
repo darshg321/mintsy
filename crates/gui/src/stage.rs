@@ -321,7 +321,7 @@ impl Stage {
             if let Some(pad) = pads.find(|pad| pad.intersects(plate)) {
                 if pad.contains_rect(plate) {
                     ink = coat.body; // written on the metal
-                } else if own.width() > 3.0 * plate.width() && own.height() > 2.0 * plate.height() {
+                } else if own.width() > 3.0 * plate.width() && own.height() > 3.0 * plate.height() {
                     painter.rect_filled(plate, 3.0, coat.body);
                 } else {
                     continue;

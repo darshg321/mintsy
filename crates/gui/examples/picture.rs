@@ -66,6 +66,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 harness.step();
                 harness.remove_cursor();
             }
+            ("bright", _) => bright(&mut harness)?,
             ("wait", _) => pass(&mut harness, numbers.first().copied().unwrap_or(0.0).into()),
             ("save", file) => save(&mut harness, file)?,
             ("time", _) => time(&mut harness, numbers.first().copied().unwrap_or(20.0) as usize),
@@ -156,4 +157,23 @@ fn time(harness: &mut Harness<State>, count: usize) {
         corners.iter().max()
     );
     println!("a picture takes {:.2?} standing still, {:.2?} while zooming", clock(harness, false), clock(harness, true));
+}
+/// Single pixels that are much lighter than all around them: faults of triangles that are thinner than a pixel.
+fn bright(harness: &mut Harness<State>) -> Result<(), Box<dyn std::error::Error>> {
+    let image = harness.render()?;
+    let light = |x: u32, y: u32| image.get_pixel(x, y).0[..3].iter().map(|part| i32::from(*part)).sum::<i32>();
+    let mut found = 0;
+    for y in 1..image.height() - 1 {
+        for x in 1..image.width() - 1 {
+            let around = [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1), (x - 1, y - 1), (x + 1, y + 1)];
+            if around.iter().all(|(a, b)| light(x, y) > light(*a, *b) + 250) {
+                found += 1;
+                if found < 8 {
+                    println!("{x},{y}: {:?}, beside it {:?}", image.get_pixel(x, y).0, image.get_pixel(x - 1, y).0);
+                }
+            }
+        }
+    }
+    println!("{found} single bright pixels");
+    Ok(())
 }

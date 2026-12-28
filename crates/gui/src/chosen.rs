@@ -179,7 +179,8 @@ fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: O
         app.detail.part.look(&app.link, if now.running { EVERY } else { EVERY * 5 }, "part", || json!({ "part": name })).cloned();
     let reads = reads.unwrap_or_default();
     let mut lines = Vec::new();
-    if let Some(power) = reads["watts"].as_f64() {
+    // a chip whose own need is not known seems to give what its pins do
+    if let Some(power) = reads["watts"].as_f64().filter(|power| *power >= 0.0) {
         lines.push(("power".to_owned(), watts(power)));
     }
     if let Some(warm) = reads["celsius"].as_f64() {
@@ -208,6 +209,10 @@ fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: O
     if state.get("mode").is_some_and(|mode| mode == "holding") {
         state.remove("mode"); // the sentence above says so
         state.remove("target");
+    }
+    if state.get("state").is_some_and(|state| state == "running") {
+        state.remove("state");
+        state.remove("firmware");
     }
     let facts = facts(&state.into());
     let (clear, rest) = facts.split_at(facts.iter().position(|fact| !fact.is_clear).unwrap_or(facts.len()));

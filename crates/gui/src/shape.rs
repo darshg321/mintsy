@@ -300,6 +300,10 @@ impl Patch {
         let count = (self.corners.len() as u32 - base) / 2;
         self.triangles.extend((1..count - 1).flat_map(|i| [base, base + 2 * i, base + 2 * i + 2]));
         for i in 0..count {
+            // a flat start lies inside the piece before it, and has all its corners on one line: nothing fades there
+            if !round_start && i == count - 2 {
+                continue;
+            }
             let (a, b) = (base + 2 * i, base + 2 * ((i + 1) % count));
             self.triangles.extend([a, a + 1, b, b, a + 1, b + 1]);
         }
@@ -432,6 +436,22 @@ mod tests {
         // nothing fades along the cut: 11 edges, 2 of them the cut
         assert_eq!(patch.triangles.chunks(3).filter(|t| t.iter().any(|i| i % 2 == 1)).count(), 2 * 9);
         assert!(!is_inside(&cut, [3.0, 3.0]) && is_inside(&cut, [1.0, 1.0]) && is_inside(&cut, [1.0, 2.5]));
+    }
+
+    #[test]
+    fn no_triangle_of_a_line_is_only_a_line() {
+        // a graphics card makes single bright pixels of those
+        let patch = Patch::lines(&[vec![[0.0, 0.0], [5.0, 0.0], [8.0, 3.0], [8.0, 9.0]]], 0.4);
+        let (scale, half) = (20.0, 0.2 * 20.0);
+        let on_screen = |i: u32| {
+            let Corner { at, out } = patch.corners[i as usize];
+            let away = if i % 2 == 0 { half - 0.5 } else { half + 0.5 };
+            [at[0] * scale + out[0] * away, at[1] * scale + out[1] * away]
+        };
+        for t in patch.triangles.as_chunks::<3>().0 {
+            let area = doubled_area(&t.map(on_screen)).abs();
+            assert!(area > 0.05, "{t:?} has {area}");
+        }
     }
 
     #[test]
