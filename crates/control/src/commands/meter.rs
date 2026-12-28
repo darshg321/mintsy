@@ -35,10 +35,14 @@ fn pin(reading: &PinReading) -> Value {
 /// Chips that run, and whose own supply current no figure of the library gives: they seem to take nothing.
 fn without_figures(world: &World, takes_nothing: impl Fn(&str) -> bool) -> Vec<String> {
     let chips = world.loaded.coverage.iter().filter(|part| part.kind == kicad::Kind::Chip);
-    chips.filter(|part| takes_nothing(&part.reference)).map(|part| part.reference.clone()).collect()
+    let known = |reference: &str| world.loaded.spec.parts.iter().find(|part| part.reference == reference).is_some_and(has_figure);
+    let unknown = chips.filter(|part| !known(&part.reference) && takes_nothing(&part.reference));
+    unknown.map(|part| part.reference.clone()).collect()
 }
-/// A chip that is on and takes less than this has no figure.
-const NOTHING_WATTS: f64 = 1e-6;
+/// Whether its entry says what it takes from its supply: "supply_ua", "active_ma", "supply_amps".
+fn has_figure(part: &board::PartSpec) -> bool {
+    part.params.keys().any(|key| key.ends_with("_ua") || key.ends_with("_ma") || key == "supply_amps")
+}
 
 /// The estimate of a temperature is for chips that a board cools, not for batteries and motors.
 fn is_plug(world: &World, part: &str) -> bool {
@@ -62,7 +66,11 @@ pub fn measure(world: &mut World, args: &Args) -> Result {
         if is_plug(world, &part) {
             result["celsius"] = Value::Null;
         }
-        let is_unknown = |own: &str| own == part && reading.powered && reading.watts.abs() < NOTHING_WATTS;
+        result["celsius_range"] = json!(reading.celsius_range.map(f64::round));
+        if is_plug(world, &part) {
+            result["celsius_range"] = Value::Null;
+        }
+        let is_unknown = |own: &str| own == part && reading.powered;
         if !without_figures(world, is_unknown).is_empty() {
             result["note"] = json!("the library has no figure for what this chip itself takes from its supply");
         }
@@ -128,8 +136,9 @@ pub fn consumption(world: &mut World, args: &Args) -> Result {
     let own = sums.clone();
     let look = move |world: &mut World| {
         let parts = world.loaded.spec.parts.iter().map(|part| part.reference.clone()).collect::<Vec<_>>();
+        let meter = world.board().meter();
         for part in parts {
-            if let Some(reading) = world.board().measure(&part) {
+            if let Some(reading) = meter.read(&part) {
                 own.borrow_mut().entry(part).or_default().add(&reading);
             }
         }
@@ -180,9 +189,7 @@ fn account(world: &mut World, sums: &BTreeMap<String, Sum>, time: Ns, full: bool
         "supplies": sources.iter().map(|(_, line)| line).collect::<Vec<_>>(), "parts": shown.map(|(_, line)| line).collect::<Vec<_>>(),
         "watts_in_all_parts": rounded(total), "averaged_over_seconds": seconds(time), "time": seconds(world.now()),
     });
-    let unknown = without_figures(world, |part| {
-        sums.get(part).is_some_and(|sum| sum.powered && (sum.watts / sum.count).abs() < NOTHING_WATTS)
-    });
+    let unknown = without_figures(world, |part| sums.get(part).is_some_and(|sum| sum.powered));
     if !unknown.is_empty() {
         let names = unknown.join(", ");
         result["not_counted"] =
