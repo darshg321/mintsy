@@ -6,9 +6,9 @@ buses. No inductance, no transients, no EMI.
 ```
 KiCad project --(kicad)--> BoardSpec --(board + parts)--> Fabric: nets, pins, voltages, buses, findings
                                                               ^ pins
-firmware .hex --------------(stm32f4)--> Soc: F405 peripherals
+firmware .hex --------------(stm32)----> Soc: peripherals
                                                               ^ Bus trait
-                                         (cortexm)--> Cpu: ARMv7E-M interpreter
+                                         (cortexm)--> Cpu: ARMv7-M or ARMv6-M interpreter
 browser, Betaflight app <--(app)--> CLI, web UI, video, USB over TCP/WebSocket
 ```
 
@@ -37,7 +37,7 @@ One process, one thread for the simulation. Rust only, no C or Python dependenci
 | `library` | the parts library: format, checks and search of the entries in `library/`, model table |
 | `kicad` | netlist import, part identification by the library, harness, fault injection |
 | `cortexm` | CPU, NVIC, SysTick, SCB, DWT, FPU; in `library/cores`, for every chip with such a core |
-| `stm32f4` | a module, `library/models/stm32f4`: peripherals, `Soc` (implements `Bus`), `Stm32f4` (implements `Processor`), firmware loader |
+| `stm32` | a module, `library/models/stm32`: peripherals of all STM32 families, `Chip` (the description in the library entry), `Soc` (implements `Bus`), `Stm32` (implements `Processor`), firmware loader |
 | `msp` | MSP and CLI client for Betaflight over a byte stream |
 | `app` | the `boardsim` binary |
 | `gui` | the desktop app `boardsim-gui` |
@@ -67,15 +67,30 @@ impl Cpu {
 `run` calls `bus.tick` at `bus.deadline()`, takes interrupts, and jumps time forward on WFI/WFE.
 Private peripherals (0xE000_0000..0xE010_0000) are handled inside the crate and never reach `Bus`.
 
-## stm32f4
+## stm32
 
 ```rust
-impl Stm32f4 {                                                 // implements board::Processor
-    pub fn new(board: &mut Box<Fabric>, part: PartId, firmware: Option<&Firmware>) -> Result<Self, String>;
-    pub fn cpu(&self) -> &Cpu;
+impl Chip { pub fn new(params: &Map<String, Value>) -> Result<Self, String>; }        // [params.chip] of the library entry
+impl<A: Arch> Stm32<A> {                                                              // implements board::Processor
+    pub fn new(chip: Chip, board: &mut Box<Fabric>, part: PartId, firmware: Option<&Firmware>) -> Result<Self, String>;
+    pub fn cpu(&self) -> &Cpu<A>;
 }
-impl Firmware { pub fn load(path: &Path) -> Result<Self, String>; }   // .hex, .bin, .elf
+impl Firmware { pub fn load(path: &Path) -> Result<Self, String>; }                   // .hex, .bin, .elf, .bbf
 ```
+
+**A chip is data.** Its entry, `library/mcu/stm32*/part.toml`, one for each die, says which unit lies at which address with which clock gate,
+interrupts and DMA requests, what every pad can carry, the memories, the pads of every package, and the limits of the datasheet. The code
+holds what a family has in common. A unit whose kind of registers has no model is named in a finding when the firmware uses it.
+
+- `tools/stm32/describe.py` writes `[params.chip]` and the packages from the chip files of `stm32-data-generated` (Embassy, MIT or Apache-2.0) and
+  ST's CMSIS header. Above the line it writes stands what a person has looked up. `tests/description.rs` and `tests/f1.rs` compare the result with tables
+  typed from the manuals.
+- **A new chip of a known family** needs no code: run the program, write the head of the entry, run a real firmware (`cargo run --profile fast -p e2e
+  --example chip -- ENTRY FIRMWARE [LINE...]` puts it on a bare chip and talks to it over USB).
+- **A new family** needs its clock tree (`rcc`), its flash, and whatever register layouts no other family has; the kinds in `chip::unit` lead there.
+  F4 is the plain case. The F1 has other pads (`pads_f1`: no function numbers, `AFIO_MAPR` instead), DMA channels (`channels`, on top of the engine of the
+  streams), flash pages, a seconds counter, and a USB controller with packet memory (`usb_device`).
+- An image linked behind a bootloader that is not there starts at its own vector table, with a note. Raw images say where they belong by their handlers.
 
 - `Soc` holds the `Fabric` while the chip has its turn. GPIO is the only thing that drives MCU pins; peripherals ask GPIO which pad
   carries e.g. SPI1_SCK right now and pass that `PinId` (or `None`) to the fabric.
@@ -131,7 +146,7 @@ share a name.
 
 | Model | Pins | Params |
 |---|---|---|
-| `STM32F405` | `PA0`..`PH1`, `BOOT0`, `NRST`, `VBAT`, `VDD`, `VDDA`, `VSS`, `VSSA`, `VCAP_1`, `VCAP_2` | |
+| `STM32` | `PA0`..`PK15`, `VREF+`, `BOOT0`, `NRST`, `VBAT`, `VDD`, `VDDA`, `VSS`, `VSSA`, `VCAP_1`, `VCAP_2` | |
 | `ESP32S3` | module: `3V3` `GND` `EN` `GPIO0`..`GPIO48` (`TXD0` is `GPIO43`, `RXD0` `GPIO44`); bare chip: `VDD3P3` `VDD3P3_RTC` `VDD3P3_CPU` `VDDA` `VDD_SPI` `XTAL_P` `XTAL_N` `LNA_IN` too | `flash_mb`, `psram_mb`, `psram_lines` (4 or 8), `mac`, `seed` |
 | `ICE40` | `VCC` `VCCIO_0`..`VCCIO_3` `SPI_VCC` `VCCPLL0` `VCCPLL1` `VPP_2V5` `VPP_FAST` `GND` `GNDPLL0` `GNDPLL1` `CDONE` `CRESET` `NC`; I/O pads are called after the pad number, as in a `.pcf` file | `die` and `package` as in the chip database, `hfosc_hz`, `lfosc_hz`, figures of the entry |
 | `ICM42688P` | `VDD` `VDDIO` `GND` `CS` `SCLK` `SDI` `SDO` `INT1` `INT2` `RESV` | |
@@ -379,7 +394,7 @@ STM32, several of them, or none. The traits are in `crates/board/src/{processor,
 | Crate | Contents |
 |---|---|
 | `machine` | `Machine`: owns the `Fabric` and the `Processor`s of a board, loads their programs, runs them; what `app` and `e2e` use |
-| `stm32f4` | module `library/models/stm32f4`; implements `Processor` |
+| `stm32` | module `library/models/stm32`; implements `Processor` |
 | `otg` | in `library/cores`: the USB controller of the STM32F405 and the ESP32-S3 as a device |
 | `ice40` | module `library/models/ice40`: iCE40 FPGAs: bitstream to netlist, evaluator, configuration logic, `Processor` |
 | `xtensa` | in `library/cores`: Xtensa LX7 CPU core of the ESP32-S3. Knows no peripherals, like `cortexm` |

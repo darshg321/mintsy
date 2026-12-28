@@ -24,6 +24,7 @@ wait_state_mhz = { value = 30, source = "table 15, fFlashmax at 2.7 to 3.6 V (pa
 vdd_min = { value = 1.7, source = "table 14, VDD (page 59)" }
 vdd_max = { value = 3.6, source = "table 14, VDD (page 59)" }
 
+
 [functions]
 VCAP_1 = ["VCAP1", "VCAP_1*"]
 VCAP_2 = ["VCAP2", "VCAP_2*"]
@@ -36,11 +37,11 @@ VSSA = ["VSSA*"]
 NRST = ["RST", "RESET"]
 
 [[match]]
-when = [{ id = ["*STM32F401?B*"] }]
+when = [{ id = ["*STM32F401CB*", "*STM32F401RB*", "*STM32F401VB*"] }]
 params = { flash_kib = 128 }
 
 [[match]]
-when = [{ id = ["*STM32F401?B*", "*STM32F401?C*"] }]
+when = [{ id = ["*STM32F401CB*", "*STM32F401RB*", "*STM32F401VB*", "*STM32F401CC*", "*STM32F401RC*", "*STM32F401VC*"] }]
 
 # --- written by tools/stm32/describe.py ---
 

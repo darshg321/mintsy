@@ -65,7 +65,7 @@ fn run(spec: &BoardSpec, programs: &[Program], ms: u64, lines: Vec<String>) -> R
             }
         }
         let findings: Vec<String> =
-            machine.board().findings().iter().skip(told).map(|f| format!("{:?} {}: {}", f.severity, f.code, f.message)).collect();
+            machine.board().findings().iter().skip(told).map(|f| format!("{:?} {}: {}", f.severity, f.kind.name(), f.message)).collect();
         told += findings.len();
         findings.iter().for_each(|text| println!("[{:>6} ms] {text}", tick * 10));
         if let Err(why) = outcome {

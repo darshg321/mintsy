@@ -1,6 +1,6 @@
 //! A chip on a small board, driven register by register without a CPU.
 use crate::Soc;
-use crate::chip::Chip;
+use crate::chip::{Chip, Family, Unit};
 use crate::machine::regions;
 use crate::rcc::ResetCause;
 use board::{
@@ -19,9 +19,9 @@ pub(crate) struct Rig {
 }
 
 /// Pads the test microcontroller has, each on a net of its own name.
-const PADS: [&str; 26] = [
+const PADS: [&str; 27] = [
     "PA0", "PA1", "PA2", "PA3", "PA4", "PA5", "PA6", "PA7", "PA8", "PA9", "PA10", "PB0", "PB1", "PB3", "PB6", "PB7", "PB10",
-    "PB11", "PC0", "PC4", "PC6", "PC7", "PC8", "PC9", "PC10", "PC11",
+    "PB4", "PB11", "PC0", "PC4", "PC6", "PC7", "PC8", "PC9", "PC10", "PC11",
 ];
 
 /// The chip of an entry in the library.
@@ -71,16 +71,27 @@ impl Rig {
         Self::build(&board_with(Vec::new(), hz))
     }
 
+    /// Another chip of the library.
+    pub fn of(entry: &str, parts: Vec<PartSpec>) -> Self {
+        Self::build_with(entry, &board_with(parts, Some(8e6)))
+    }
+
     fn build(spec: &BoardSpec) -> Self {
+        Self::build_with("stm32f40x", spec)
+    }
+
+    fn build_with(entry: &str, spec: &BoardSpec) -> Self {
         let fabric = Box::new(Fabric::new(spec, models as ModelFactory).expect("board builds"));
         let part = fabric.processors()[0];
-        let chip = self::chip("stm32f40x");
+        let chip = self::chip(entry);
         let mem = Memory::new(regions(&chip, vec![0xFF; chip.flash_bytes as usize]));
         let mut rig = Self { soc: Soc::new(&fabric, part, chip), mem, now: 0 };
         rig.soc.fabric = fabric;
         rig.soc.reset(&mut rig.mem, 0, ResetCause::PowerOn);
-        for enable in [0x30, 0x34, 0x40, 0x44] {
-            rig.write(RCC + enable, u32::MAX);
+        let rcc = rig.soc.chip.at(Unit::Rcc);
+        let enables: &[u32] = if rig.soc.chip.family == Family::F1 { &[0x14, 0x18, 0x1C] } else { &[0x30, 0x34, 0x40, 0x44] };
+        for enable in enables {
+            rig.write(rcc + enable, u32::MAX);
         }
         rig
     }
