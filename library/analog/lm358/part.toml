@@ -3,6 +3,7 @@ description = "Dual op-amp, 3 to 32 V"
 manufacturer = "Texas Instruments"
 parts = ["LM358DR", "LM358N", "LM2904DR"]
 status = "tested"
+checked = "2026-12-28, by agent facts-a"
 leaves_out = "offset, bias current, bandwidth, slew rate, noise. Only DC levels: signals through capacitors and oscillators do not work"
 model = "OpAmp"
 by_pad = true
@@ -13,15 +14,33 @@ url = "https://www.ti.com/lit/ds/symlink/lm358.pdf"
 sha256 = "a01aef67807ccdde0f6789f9578bf7282d4be11ac871ed5340ddddb14aaec912"
 
 [rules]
-volts_min = { value = 3.0, source = "recommended operating conditions" }
-volts_max = { value = 32.0, source = "recommended operating conditions" }
-drop_high = { value = 1.5, source = "electrical characteristics, output swing from the positive rail" }
-drop_low = { value = 0.02, source = "electrical characteristics, output swing from the negative rail" }
-headroom = { value = 1.5, source = "electrical characteristics, common-mode range below the positive rail" }
+volts_min = { value = 3.0, page = 5, source = "section 5.3, all versions", quote = ["3 30", "LM2904 3 26"], derived = "3 V for all versions" }
+volts_max = { value = 30.0, page = 5, source = "section 5.3, LM358 and LM358A; the absolute maximum is 32 V", quote = "3 30 LM258A, LM358A, LM2904V" }
+drop_high = { value = 1.5, page = 10, source = "section 5.7, LM358, typical, positive rail", quote = "VS = 5 V; RL ≥ 2 kΩ 1.5" }
+drop_low = { value = 0.02, page = 10, source = "section 5.7, LM358, maximum; 5 mV typical", quote = "VS = 5 V; RL ≤ 10 kΩ TA = 0°C to 70°C 5 20 mV" }
+headroom = { value = 1.5, page = 10, source = "section 5.7, LM358 at 25 C; 2 V over the whole temperature range", quote = "(V–) (V+) – 1.5", derived = "1.5 V below the positive rail" }
 
 [[package]]
 footprint = ["*"]
+page = 3
+source = "table 4-1, second column of numbers"
+quote = ["OUT1 ... 1", "IN1– ... 2", "IN1+ ... 3", "V– 10 4", "IN2+ ... 5", "IN2– ... 6", "OUT2 ... 7", "V+ 20 8"]
 pads = { 1 = "1OUT", 2 = "1IN-", 3 = "1IN+", 4 = "V-", 5 = "2IN+", 6 = "2IN-", 7 = "2OUT", 8 = "V+" }
 
 [[match]]
-when = [{ id = ["LM358*", "LM2904*"] }]
+when = [{ id = ["LM358B*", "LM2904B*"] }]
+[match.rules]
+volts_max = { value = 36.0, page = 5, source = "section 5.3, B versions", quote = "LM358B, LM358BA, LM2904B, 3 36" }
+
+[[match]]
+when = [{ id = ["LM2904V*", "LM2904AV*"] }]
+[match.rules]
+volts_max = { value = 30.0, page = 5, source = "section 5.3", quote = "3 30 LM258A, LM358A, LM2904V" }
+
+[[match]]
+when = [{ id = ["LM2904*"] }]
+[match.rules]
+volts_max = { value = 26.0, page = 5, source = "section 5.3", quote = "LM2904 3 26" }
+
+[[match]]
+when = [{ id = ["LM358*"] }]

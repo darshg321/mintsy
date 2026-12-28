@@ -134,6 +134,14 @@ fn amplifier_mistakes_show() {
     ]);
     fabric.drive(input, 3.0, 30.0);
     assert!(close(volts(&fabric, "/B"), 1.8, 0.01), "{:?}", volts(&fabric, "/B"));
+    // a TL072 on 5 V does not see 1 V: its inputs need 4 V above the negative rail (SLOS080W, page 11)
+    let mut fabric = board(&[
+        B5,
+        MCU,
+        "U1 OpAmp V+=+5V V-=GND 1IN+=/A 1IN-=/B 1OUT=/B volts_min:4.5 volts_max:40 drop_high:1.5 drop_low:0.5 headroom:0 headroom_low:4",
+    ]);
+    fabric.drive(input, 1.0, 30.0);
+    assert!(message(&fabric, "limits").contains("from 4.00 V"), "{}", message(&fabric, "limits"));
     // an input left open
     let mut fabric = board(&[B5, MCU, &format!("{AMP} 1IN+=/X 1IN-=/B 1OUT=/B")]);
     fabric.advance_to(1_100_000_000);
@@ -253,7 +261,7 @@ fn a_usb_c_port_is_judged_by_its_resistors_not_by_a_dead_supply() {
 #[test]
 fn the_enable_pin_of_a_converter_has_a_rating_of_its_own() {
     let complains = |volts: f64| {
-        let chip = "U1 BuckSw VIN=/IN SW=/SW FB=/FB EN=/EN GND=GND vref:0.8 vin_min:4.3 vin_max:60 en_max:8.4";
+        let chip = "U1 BuckSw VIN=/IN SW=/SW FB=/FB EN=/EN GND=GND vref:0.8 vin_min:4.3 vin_max:60 en_abs:8.4";
         let enable = format!("B2 Battery POS=/EN NEG=GND volts:{volts} ohms:1");
         let mut fabric = board(&["U4 MCU VSS=GND", "B1 Battery POS=/IN NEG=GND volts:24 ohms:0.05", &enable, chip]);
         fabric.advance_to(10_000_000);

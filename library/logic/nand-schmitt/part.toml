@@ -2,6 +2,7 @@ name = "NAND gates with Schmitt trigger inputs"
 description = "74x132, CD4093"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random"
 model = "Logic"
 by_pad = true
@@ -18,6 +19,9 @@ url = "https://www.ti.com/lit/ds/symlink/cd4093b.pdf"
 sha256 = "0a1e37bfa5f65b14dd4efd113d21fc361e635916a79375bac0d66da1ae5dbe9f"
 
 [[cell]]
+page = 10
+source = "function table"
+quote = ["H H L", "L X H", "X L H"]
 units = "1234"
 in = ["#A", "#B"]
 out = ["#Y"]
@@ -28,6 +32,9 @@ when = [{ logic = ["132"] }]
 
 [[match.package]]
 footprint = ["*"]
+page = 3
+source = "pin functions"
+quote = ["1A 1", "1B 2", "1Y 3", "2A 4", "2B 5", "2Y 6", "GND 7", "8 3Y", "9 3A", "10 3B", "11 4Y", "12 4A", "13 4B", "14 VCC"]
 pads = { 1 = "1A", 2 = "1B", 3 = "1Y", 4 = "2A", 5 = "2B", 6 = "2Y", 7 = "GND", 8 = "3Y", 9 = "3A", 10 = "3B", 11 = "4Y", 12 = "4A", 13 = "4B", 14 = "VCC" }
 
 [[match]]
@@ -35,4 +42,8 @@ when = [{ logic = ["4093"] }]
 
 [[match.package]]
 footprint = ["*"]
+datasheet = "SCHS115 (CD4093B)"
+page = 1
+source = "functional diagram, a picture without text"
+quote = "CD4093B"
 pads = { 1 = "1A", 2 = "1B", 3 = "1Y", 4 = "2Y", 5 = "2A", 6 = "2B", 7 = "GND", 8 = "3A", 9 = "3B", 10 = "3Y", 11 = "4Y", 12 = "4A", 13 = "4B", 14 = "VCC" }

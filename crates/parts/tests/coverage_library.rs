@@ -96,6 +96,91 @@ fn buck_converters() {
     }
 }
 
+/// What a data sheet allows is no finding, whatever other chips stand: the highest input, on the enable pin too where that
+/// takes it, and the output voltage at FB of a version with a fixed output. A volt more than it survives is one.
+#[test]
+fn converters_are_judged_by_their_own_limits() {
+    for (entry, rule) in rules(&["Buck", "BuckSw"]) {
+        let (vref, max, most) = (number(rule, "vref"), number(rule, "vin_max"), number(rule, "vin_abs"));
+        let fixed = vref > 2.0;
+        let limits = |vin: f64| {
+            let source = format!("B1 Battery POS=/IN NEG=GND volts:{vin} ohms:0.001");
+            let low = rule.params.get("en_low").and_then(Value::as_bool) == Some(true);
+            let enable = if low { "GND" } else { ["/3V3", "/IN"][usize::from(number(rule, "en_abs") >= most)] };
+            let (switch, coil) = if rule.model == "Buck" { ("VOUT", "/OUT") } else { ("SW", "/SW") };
+            let feedback = if fixed { "/OUT" } else { "/FB" };
+            let pins = [("VIN", "/IN"), (switch, coil), ("FB", feedback), ("EN", enable), ("GND", "GND")];
+            let top = format!("R1 Resistor 1=/OUT 2=/FB ohms:{}", 10_000.0 * (3.3 / vref - 1.0).max(0.1));
+            let others = [
+                source.as_str(),
+                "B2 Battery POS=/3V3 NEG=GND volts:3.3",
+                "U4 MCU VSS=GND",
+                "L1 Ferrite 1=/SW 2=/OUT ohms:0.05",
+                &top,
+                "R2 Resistor 1=/FB 2=GND ohms:10000",
+            ];
+            let fabric = bench(rule, &[], &pins, &others);
+            let wanted = if fixed { vref } else { 3.3 };
+            if vin == max && max > 1.3 * wanted {
+                near(entry, "output", volts(&fabric, "/OUT"), wanted, wanted * 0.01);
+            }
+            fabric.findings().iter().filter(|f| f.kind.name() == "limits").map(|f| f.message.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(limits(max), [""; 0], "{} at {max} V", entry.file);
+        assert!(!limits(most + 1.0).is_empty(), "{} at {most} V and one more", entry.file);
+    }
+}
+
+/// An enable pin that is left open switches on what its data sheet says so of, and is reported on the others.
+#[test]
+fn an_open_enable_pin_does_what_the_datasheet_says() {
+    for (entry, rule) in rules(&["Buck", "BuckSw", "Ldo"]) {
+        let Some(on) = rule.params.get("en_float").and_then(Value::as_bool) else { continue };
+        let vin = number(rule, "vin_max") * 0.9;
+        let source = format!("B1 Battery POS=/IN NEG=GND volts:{vin} ohms:0.001");
+        let output = ["VOUT", "SW", "OUT"][["Buck", "BuckSw", "Ldo"].iter().position(|m| *m == rule.model).unwrap()];
+        let input = if rule.model == "Ldo" { "IN" } else { "VIN" };
+        let pins = [(input, "/IN"), (output, "/OUT"), ("FB", "/OUT"), ("EN", "/EN"), ("GND", "GND")];
+        let volts_param = [("volts", rule.params.get("volts").and_then(Value::as_f64).unwrap_or(3.3))];
+        let extra: &[(&str, f64)] = if rule.model == "Ldo" { &volts_param } else { &[] };
+        let fabric = bench(rule, extra, &pins, &[&source, "U4 MCU VSS=GND", "R1 Resistor 1=/OUT 2=GND ohms:10000"]);
+        assert_eq!(volts(&fabric, "/OUT").is_some_and(|v| v > 0.3), on, "{}: {:?}", entry.file, volts(&fabric, "/OUT"));
+        let told = fabric.findings().iter().any(|f| f.message.contains("enable pin is not connected"));
+        assert_eq!(told, !on, "{}: {:#?}", entry.file, fabric.findings());
+    }
+}
+
+/// The versions of one part with different figures, by part number. SPX, XC6206 page 5, LP5912 7.5, NCP718 page 7, MAX809 page 10.
+#[test]
+fn versions_have_the_figures_of_their_own() {
+    let library = Library::built_in().unwrap();
+    let figure = |part: &str, key: &str| {
+        let ways = library.rules().filter(|(entry, _)| !entry.generic);
+        let mut captured = ways.filter_map(|(_, rule)| {
+            let ids = rule.when.iter().flat_map(|condition| &condition.id);
+            ids.filter_map(|id| library::pattern::matches(id, part)).next().map(|captures| library.params(rule, &captures))
+        });
+        captured.next().unwrap_or_else(|| panic!("{part}"))[key].as_f64()
+    };
+    for (part, key, wanted) in [
+        ("XC6206P332MR-G", "amps_max", 0.2),
+        ("XC6206P182MR-G", "amps_max", 0.08),
+        ("LP5912-3.3DRVR", "dropout", 0.095),
+        ("LP5912-1.8DRVR", "dropout", 0.17),
+        ("NCP718ASN330T1G", "volts", 3.3),
+        ("NCP718BSN180T1G", "volts", 1.8),
+        ("TPS562201DDCR", "amps_max", 3.2),
+        ("TPS2065CDBVR-2", "amps_max", 1.53),
+        ("MAX809STRG", "volts", 2.93),
+        ("MAX809SN232T1G", "volts", 2.32),
+        ("MAX809SN293D1T1G", "delay_ms", 2.15),
+        ("TPS3840PL42DBVR", "hysteresis", 0.2),
+        ("TPS3840PL30DBVR", "hysteresis", 0.1),
+    ] {
+        assert_eq!(figure(part, key), Some(wanted), "{key} of {part}");
+    }
+}
+
 /// Each boost converter makes twice its reference, or its fixed voltage, from just above its lockout.
 #[test]
 fn boost_converters() {

@@ -45,6 +45,7 @@ struct Sheet {
     lockout_hysteresis: f64,
     detect: f64,
     over_volts: f64,
+    over_hysteresis: f64,
     input_max: f64,
     /// Regulated output, or how far it follows above the battery and its lowest value.
     out_volts: f64,
@@ -57,7 +58,9 @@ struct Sheet {
     drop_ohms: f64,
     switch_ohms: f64,
     usb_amps: [f64; 2],
+    /// Input limit times the resistor at `ILIM`, from 500 mA on and below.
     limit_factor: f64,
+    limit_factor_low: f64,
     charge_factor: f64,
     precharge_factor: f64,
     done_share: [f64; 2],
@@ -76,6 +79,7 @@ impl Sheet {
             lockout_hysteresis: number("lockout_hysteresis"),
             detect: number("detect_volts"),
             over_volts: number("vin_max"),
+            over_hysteresis: number("over_hysteresis"),
             input_max: number("input_max"),
             out_volts: number("out_volts"),
             out_above_cell: number("out_above_cell"),
@@ -87,6 +91,7 @@ impl Sheet {
             switch_ohms: number("switch_ohms").max(1e-3),
             usb_amps: figures.range("usb_amps"),
             limit_factor: number("limit_factor"),
+            limit_factor_low: number("limit_factor_low"),
             charge_factor: number("charge_factor"),
             precharge_factor: number("precharge_factor"),
             done_share: figures.range("done_share"),
@@ -236,7 +241,7 @@ impl PowerPathCharger {
         let least = if on { sheet.lockout - sheet.lockout_hysteresis } else { sheet.lockout };
         // the hysteresis of the comparator against the battery is 20 mV
         let above = if on { sheet.detect - 0.02 } else { sheet.detect };
-        let most = if on { sheet.over_volts } else { sheet.over_volts - 0.11 };
+        let most = if on { sheet.over_volts } else { sheet.over_volts - sheet.over_hysteresis };
         let good = ctx.is_soldered(pins.ground) && input > least && input > battery + above && input < most;
         // in the USB modes the current gives way before the input collapses, and `hold_input` has not had its turn yet
         let drawing = self.input == Input::Good && self.input_amps > 1e-3;
@@ -313,7 +318,11 @@ impl PowerPathCharger {
             (false, false) => Some(self.sheet.usb_amps[0]),
             (false, true) => Some(self.sheet.usb_amps[1]),
             // an open pin sets no current at all
-            (true, false) => Some(self.sheet.limit_factor / self.resistors.limit),
+            (true, false) => {
+                let [amps, low] =
+                    [self.sheet.limit_factor, self.sheet.limit_factor_low].map(|factor| factor / self.resistors.limit);
+                Some(if amps < 0.5 && low > 0.0 { low } else { amps })
+            }
             (true, true) => None,
         }
     }

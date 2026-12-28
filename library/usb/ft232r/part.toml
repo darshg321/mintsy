@@ -4,6 +4,7 @@ description = "USB 2.0 full speed to serial port or bit-bang pins, SSOP-28 and Q
 manufacturer = "FTDI"
 parts = ["FT232RL-REEL", "FT232RL", "FT232RQ"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "changes of the configuration memory (CBUS functions, inverted signals, serial number), CBUS bit-bang, the clock outputs, received breaks, suspend and wake-up"
 model = "Ftdi"
 
@@ -32,52 +33,40 @@ PWREN = ["CBUS3"]
 NC = ["NC*", "OSCI", "OSCO"]
 
 [rules]
-rails = { value = { VREGIN = [3.15, 5.25], VCCIO = [1.8, 5.25] }, source = "table 5: Vcc1 from 3.3 V, with 5 percent for a 3.3 V supply at that limit, Vcc2" }
-regulator_input = { value = [3.15, 5.25], source = "as rails" }
-regulator_volts = { value = 3.3, source = "pin description of 3V3OUT" }
-crystal_hz = { value = 0, source = "features: fully integrated clock, a crystal is optional and left out here" }
-buses = { value = [["DBUS", "CBUS"]], source = "table 1, UART interface and CBUS groups" }
-usb_id = { value = [0x0403, 0x6001], source = "table 18" }
-release = { value = 0x0600, source = "not in the datasheet: bcdDevice every driver knows the chip by" }
-manufacturer = { value = "FTDI", source = "table 18" }
-product = { value = "FT232R USB UART", source = "table 18" }
-serial_number = { value = "A10BOARD", source = "made up: every chip has its own, table 18" }
-remote_wakeup = { value = true, source = "table 18" }
-max_milliamps = { value = 90, source = "table 18" }
-packet = { value = 64, source = "USB 2.0, 5.8.3: bulk endpoints at full speed" }
-fifo_bytes = { value = [128, 256], source = "features: 128 byte transmit and 256 byte receive buffer" }
-mpsse_channels = { value = 0, source = "it has none" }
-control_bus = { value = ["TXLED", "RXLED", "TXDEN", "", "", "", "", ""], source = "table 18, defaults of CBUS0 to CBUS2" }
+rails = { value = { VREGIN = [3.15, 5.25], VCCIO = [1.8, 5.25] }, page = 16, source = "table 6", quote = ["VCC Operating Supply Voltage 3.3 - 5.25 V", "VCCIO Operating Supply Voltage 1.8 - 5.25 V"], derived = "3.15 V: 5 percent for a 3.3 V supply, which is right at the limit" }
+regulator_input = { value = [3.15, 5.25], page = 16, source = "table 6, Vcc1", quote = "VCC Operating Supply Voltage 3.3 - 5.25 V", derived = "as VREGIN in rails" }
+regulator_volts = { value = 3.3, page = 8, source = "table 1, 3V3OUT", quote = "3.3V output from integrated L.D.O. regulator" }
+crystal_hz = { value = 0, page = 8, source = "table 1, OSCI", quote = "Input to 12MHz Oscillator Cell. Optional - Can be left unconnected for normal operation", derived = "it has a clock of its own; a crystal is left out here" }
+buses = { value = [["DBUS", "CBUS"]], page = 8, source = "table 1, UART Interface and CBUS Group; DBUS is what the bit-bang mode calls the UART pins, page 13", quote = "UART Interface and CBUS Group" }
+usb_id = { value = [0x0403, 0x6001], page = 28, source = "table 18", quote = ["USB Vendor ID (VID) 0403h", "USB Product ID (PID) 6001h"] }
+release = { value = 0x0600, source = "not in the datasheet: bcdDevice, by which every driver knows the chip" }
+manufacturer = { value = "FTDI", page = 28, source = "table 18", quote = "Manufacturer Name FTDI" }
+product = { value = "FT232R USB UART", page = 28, source = "table 18", quote = "Product Description FT232R USB UART" }
+serial_number = { value = "A10BOARD", page = 28, source = "table 18", quote = "A unique serial number is generated and programmed into the EEPROM", derived = "made up: every chip has its own" }
+remote_wakeup = { value = true, page = 28, source = "table 18", quote = "Remote Wake up Enabled", derived = "enabled" }
+max_milliamps = { value = 90, page = 28, source = "table 18", quote = "Max Bus Power Current 90mA" }
+packet = { value = 64, source = "not in the datasheet: USB 2.0, 5.8.3, bulk endpoints at full speed" }
+fifo_bytes = { value = [128, 256], page = 2, source = "features, to the board and to the computer", quote = "256 byte receive buffer and 128 byte transmit" }
+mpsse_channels = { value = 0, source = "not in the datasheet: it has none" }
+control_bus = { value = ["TXLED", "RXLED", "TXDEN", "", "", "", "", ""], page = 28, source = "table 18, defaults of CBUS0 to CBUS2", quote = ["CBUS0 TXLED#", "CBUS1 RXLED#", "CBUS2 TXDEN"] }
+pull_up_ohms = { value = 200000, page = 8, source = "table 1, note", quote = "these pins are pulled to VCCIO via internal 200kΩ resistors" }
+supply_vregin_ua = { value = 15000, page = 16, source = "table 6, Icc1, normal operation, typical", quote = "Icc1 Operating Supply Current - 15 - mA Normal Operation" }
 
 [[package]]
 footprint = ["*SSOP-28*"]
-[package.pads]
-1 = "DBUS0"
-2 = "DBUS4"
-3 = "DBUS2"
-4 = "VCCIO"
-5 = "DBUS1"
-6 = "DBUS7"
-7 = "GND"
-9 = "DBUS5"
-10 = "DBUS6"
-11 = "DBUS3"
-12 = "CBUS4"
-13 = "CBUS2"
-14 = "PWREN"
-15 = "DP"
-16 = "DM"
-17 = "VREGOUT"
-18 = "GND"
-19 = "RESET"
-20 = "VREGIN"
-21 = "GND"
-22 = "CBUS1"
-23 = "CBUS0"
-25 = "GND"
-26 = "TEST"
-27 = "NC"
-28 = "NC"
+page = 8
+source = "table 1"
+quote = ["1 TXD", "2 DTR#", "3 RTS#", "4 VCCIO", "5 RXD", "6 RI#", "7, 18, 21 GND", "8, 24 NC", "9 DSR#", "10 DCD#", "11 CTS#", "12 CBUS4", "13 CBUS2", "14 CBUS3", "15 USBDP", "16 USBDM", "17 3V3OUT", "19 RESET#", "20 VCC", "22 CBUS1", "23 CBUS0", "25 AGND", "26 TEST", "27 OSCI", "28 OSCO"]
+pads = { 1 = "DBUS0", 2 = "DBUS4", 3 = "DBUS2", 4 = "VCCIO", 5 = "DBUS1", 6 = "DBUS7", 7 = "GND", 8 = "NC", 9 = "DBUS5", 10 = "DBUS6", 11 = "DBUS3", 12 = "CBUS4", 13 = "CBUS2", 14 = "PWREN", 15 = "DP", 16 = "DM", 17 = "VREGOUT", 18 = "GND", 19 = "RESET", 20 = "VREGIN", 21 = "GND", 22 = "CBUS1", 23 = "CBUS0", 24 = "NC", 25 = "GND", 26 = "TEST", 27 = "NC", 28 = "NC" }
 
+[[package]]
+footprint = ["*QFN-32*", "*QFN32*"]
+page = 10
+source = "table 2; the pad under the chip is connected to nothing inside, page 13"
+quote = ["1 VCCIO", "2 RXD", "3 RI#", "4, 17, 20 GND", "5, 12, 13, NC", "6 DSR#", "7 DCD#", "8 CTS#", "9 CBUS4", "10 CBUS2", "11 CBUS3", "14 USBDP", "15 USBDM", "16 3V3OUT", "18 RESET#", "19 VCC", "21 CBUS1", "22 CBUS0", "24 AGND", "26 TEST", "27 OSCI", "28 OSCO", "30 TXD", "31 DTR#", "32 RTS#"]
+derived = "NC also 23, 25, 29"
+pads = { 1 = "VCCIO", 2 = "DBUS1", 3 = "DBUS7", 4 = "GND", 5 = "NC", 6 = "DBUS5", 7 = "DBUS6", 8 = "DBUS3", 9 = "CBUS4", 10 = "CBUS2", 11 = "PWREN", 12 = "NC", 13 = "NC", 14 = "DP", 15 = "DM", 16 = "VREGOUT", 17 = "GND", 18 = "RESET", 19 = "VREGIN", 20 = "GND", 21 = "CBUS1", 22 = "CBUS0", 23 = "NC", 24 = "GND", 25 = "NC", 26 = "TEST", 27 = "NC", 28 = "NC", 29 = "NC", 30 = "DBUS0", 31 = "DBUS4", 32 = "DBUS2", 33 = "NC" }
+
+# The FT232RNL is a later version with the same pads and figures; it is not in this document.
 [[match]]
 when = [{ id = ["FT232RL*", "FT232RQ*", "FT232RNL*"] }]

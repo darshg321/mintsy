@@ -233,6 +233,7 @@ impl GpsUblox {
         put(68, &200_u32.to_le_bytes());
         put(72, &500_000_u32.to_le_bytes());
         put(76, &self.dop().to_le_bytes());
+        put(78, &[u8::from(!fix)]); // invalidLlh
         out
     }
 

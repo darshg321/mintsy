@@ -20,10 +20,11 @@ GND = ["VSS", "EP", "EPAD", "PAD"]
 NC = ["NC*", "N/C", "DNC", "BP", "BYP"]
 
 [rules]
-dropout = { value = 0.15, source = "section 5.5, typical at 500 mA and 3.3 V" }
-vin_min = { value = 1.45, source = "section 5.3" }
-vin_max = { value = 5.5, source = "section 5.3" }
-amps_max = { value = 0.72, source = "section 5.5, output current limit, typical" }
+dropout = { value = 0.15, page = 6, source = "section 5.5, 3.3 V to 5 V, at 500 mA up to 85 °C, typical", quote = "3.3V ≤ VOUT < 5.0V 150 215" }
+vin_min = { value = 1.45, page = 4, source = "section 5.3", quote = "VIN Input voltage 1.45 5.5 V" }
+vin_max = { value = 5.5, page = 4, source = "section 5.3", quote = "VIN Input voltage 1.45 5.5 V" }
+amps_max = { value = 0.72, page = 5, source = "section 5.5, output current limit, typical", quote = "0.25V VOUT = 0.9 x VOUT, 1.5V < VOUT ≤ 4.5V 560 720 865" }
+enable_volts = { value = 1.0, page = 6, source = "section 5.5, VHI", quote = "VHI EN pin high voltage (enabled) 1 V" }
 
 # table 4-1
 [[package]]

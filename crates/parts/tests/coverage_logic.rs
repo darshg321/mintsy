@@ -84,7 +84,8 @@ fn a_3v3_signal_is_too_low_for_hc_at_5v_but_enough_for_hct() {
     let mut fabric = bench(&chip("AHCT"), &["R1 Resistor 1=1Y 2=GND ohms:1000"]);
     set(&mut fabric, "1A", true);
     fabric.advance_to(2_000_000_000);
-    assert!(close(volts(&fabric, "1Y"), 5.0 * 1000.0 / 1040.0, 0.01), "{:?}", volts(&fabric, "1Y"));
+    // SN74AHCT125, page 6: 0.36 V at 8 mA are 45 ohms
+    assert!(close(volts(&fabric, "1Y"), 5.0 * 1000.0 / 1045.0, 0.01), "{:?}", volts(&fabric, "1Y"));
     assert!(codes(&fabric).is_empty(), "{:#?}", fabric.findings());
 }
 

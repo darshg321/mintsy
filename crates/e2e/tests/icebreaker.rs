@@ -49,7 +49,8 @@ fn iceprog_writes_the_flash() {
     }
     let icebreaker = board("icebreaker");
     let iceprog = |words: &[&str]| {
-        let result = exec(&icebreaker, true, &[&["iceprog"], words].concat().iter().map(|word| (*word).to_owned()).collect::<Vec<_>>());
+        let result =
+            exec(&icebreaker, true, &[&["iceprog"], words].concat().iter().map(|word| (*word).to_owned()).collect::<Vec<_>>());
         assert_eq!(result["exit_code"], 0, "{result}");
         result
     };

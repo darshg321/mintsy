@@ -3,6 +3,7 @@ description = "16 more pins on I2C (MCP23017) or SPI (MCP23S17), with interrupts
 manufacturer = "Microchip"
 parts = ["MCP23017-E/SO", "MCP23017T-E/ML", "MCP23017_SO", "MCP23S17-E/SO", "MCP23S17"]
 status = "tested"
+checked = "2026-12-28, by agent facts-a"
 leaves_out = "several MCP23S17 on one chip select, propagation delays, glitch filter, slew rate, revision D of the datasheet (GPA7 and GPB7 of the MCP23017 as outputs only)"
 model = "MCP23xxx"
 
@@ -21,36 +22,48 @@ CS = ["NCS"]
 RESET = ["NRESET", "RST"]
 
 [rules]
-supply = { value = [1.8, 5.5], source = "table 1-1, D001" }
-supply_max = { value = 5.5, source = "absolute maximum ratings" }
-signal_headroom = { value = 0.6, source = "absolute maximum ratings" }
-input_levels = { value = [0.2, 0.8], source = "table 1-1, D031 and D041: VIL and VIH as shares of VDD" }
-start_up_us = { value = 0, source = "table 1-2: active right after RESET" }
-pins = { value = 16, source = "section 3" }
-output_ohms = { value = [75, 233], source = "table 1-1, D080 and D090: 0.6 V at 8 mA low, 0.7 V at 3 mA high" }
-pull_up_ohms_gpio = { value = 100000, source = "section 3.5.7" }
+supply = { value = [1.8, 5.5], page = 4, source = "table 1-1, D001", quote = "D001 Supply Voltage VDD 1.8 — 5.5 V" }
+supply_max = { value = 5.5, page = 3, source = "absolute maximum ratings", quote = "Voltage on VDD with respect to VSS ... -0.3V to +5.5V" }
+signal_headroom = { value = 0.6, page = 3, source = "absolute maximum ratings", quote = "Voltage on all other pins with respect to VSS (except VDD) ... -0.6V to (VDD + 0.6V)" }
+input_levels = { value = [0.2, 0.8], page = 4, source = "table 1-1, D031 and D041: VIL and VIH as shares of VDD; the address pins differ (D030, D040)", quote = ["D031 CS, GPIO, SCL/SCK, VIL VSS — 0.2 VDD V", "D041 CS, GPIO, SCL/SCK, VIH 0.8 VDD — VDD V"] }
+start_up_us = { value = 0, page = 5, source = "table 1-2, no. 32", quote = "32 Device Active After Reset THLD — 0 — ns" }
+pins = { value = 16, page = 1, source = "features", quote = "16-Bit Remote Bidirectional I/O Port" }
+output_ohms = { value = [75, 233], page = 4, source = "table 1-1, D080 and D090", quote = ["D080 GPIO VOL — — 0.6 V IOL = 8.0 mA", "D090 GPIO, INT, SO VOH VDD – 0.7 — — V IOH = -3.0 mA"], derived = "0.6 V / 8 mA = 75 ohms low, 0.7 V / 3 mA = 233 ohms high" }
+pull_up_ohms_gpio = { value = 100000, page = 22, source = "section 3.5.7", quote = "internally pulled up with a 100 k ... resistor" }
 supply_ua = { value = 1, page = 4, source = "D005, standby, maximum", quote = "Standby current IDDS8 — — 1 µA" }
 
 [[package]]
 footprint = ["*QFN-28*", "*VQFN-28*"]
+page = 11
+source = "table 2-1, column of the package"
+quote = ["GPB4 1", "GPB5 2", "GPB6 3", "GPB7 4", "VDD 5", "VSS 6", "NC/CS 7", "SCK 8", "SDA/SI 9", "NC/SO 10", "A0 11", "A1 12", "A2 13", "RESET 14", "INTB 15", "INTA 16", "GPA0 17", "GPA1 18", "GPA2 19", "GPA3 20", "GPA4 21", "GPA5 22", "GPA6 23", "GPA7 24", "GPB0 25", "GPB1 26", "GPB2 27", "GPB3 28", "EP 29"]
 pads = { 1 = "GPB4", 2 = "GPB5", 3 = "GPB6", 4 = "GPB7", 5 = "VDD", 6 = "GND", 7 = "CS", 8 = "SCL", 9 = "SDA", 10 = "SDO", 11 = "A0", 12 = "A1", 13 = "A2", 14 = "RESET", 15 = "INTB", 16 = "INTA", 17 = "GPA0", 18 = "GPA1", 19 = "GPA2", 20 = "GPA3", 21 = "GPA4", 22 = "GPA5", 23 = "GPA6", 24 = "GPA7", 25 = "GPB0", 26 = "GPB1", 27 = "GPB2", 28 = "GPB3", 29 = "EP" }
 
 [[package]]
 footprint = ["*SOIC-28*", "*SSOP-28*", "*DIP-28*", "*SOP-28*"]
+page = 11
+source = "table 2-1, column of the package"
+quote = ["GPB0 ... 1", "GPB1 ... 2", "GPB2 ... 3", "GPB3 ... 4", "GPB4 ... 5", "GPB5 ... 6", "GPB6 ... 7", "GPB7 ... 8", "VDD ... 9", "VSS ... 10", "NC/CS ... 11", "SCK ... 12", "SDA/SI ... 13", "NC/SO ... 14", "A0 ... 15", "A1 ... 16", "A2 ... 17", "RESET ... 18", "INTB ... 19", "INTA ... 20", "GPA0 ... 21", "GPA1 ... 22", "GPA2 ... 23", "GPA3 ... 24", "GPA4 ... 25", "GPA5 ... 26", "GPA6 ... 27", "GPA7 ... 28"]
 pads = { 1 = "GPB0", 2 = "GPB1", 3 = "GPB2", 4 = "GPB3", 5 = "GPB4", 6 = "GPB5", 7 = "GPB6", 8 = "GPB7", 9 = "VDD", 10 = "GND", 11 = "CS", 12 = "SCL", 13 = "SDA", 14 = "SDO", 15 = "A0", 16 = "A1", 17 = "A2", 18 = "RESET", 19 = "INTB", 20 = "INTA", 21 = "GPA0", 22 = "GPA1", 23 = "GPA2", 24 = "GPA3", 25 = "GPA4", 26 = "GPA5", 27 = "GPA6", 28 = "GPA7" }
 
 [[match]]
 when = [{ id = ["MCP23S17*"] }]
 [match.rules]
-spi_max_hz = { value = 10000000, source = "table 1-4, from 2.7 V" }
+spi_max_hz = { value = 10000000, page = 8, source = "table 1-4, from 2.7 V; 5 MHz below", quote = "— — 10 MHz 2.7V – 5.5V" }
 
 [[match]]
 when = [{ id = ["MCP23017*"] }]
 [match.rules]
-i2c_addresses = { value = [32, 33, 34, 35, 36, 37, 38, 39], source = "figure 3-4, by A0 to A2" }
+i2c_addresses = { value = [32, 33, 34, 35, 36, 37, 38, 39], page = 15, source = "figure 3-4, by A2 to A0", quote = "S 0 1 0 0 A2 A1 A0 R/W ACK", derived = "binary 0100000 to 0100111 = 32 to 39" }
 [[match.package]]
 footprint = ["*QFN-28*", "*VQFN-28*"]
+page = 11
+source = "table 2-1, column of the package"
+quote = ["GPB4 1", "GPB5 2", "GPB6 3", "GPB7 4", "VDD 5", "VSS 6", "NC/CS 7", "SCK 8", "SDA/SI 9", "NC/SO 10", "A0 11", "A1 12", "A2 13", "RESET 14", "INTB 15", "INTA 16", "GPA0 17", "GPA1 18", "GPA2 19", "GPA3 20", "GPA4 21", "GPA5 22", "GPA6 23", "GPA7 24", "GPB0 25", "GPB1 26", "GPB2 27", "GPB3 28", "EP 29"]
 pads = { 1 = "GPB4", 2 = "GPB5", 3 = "GPB6", 4 = "GPB7", 5 = "VDD", 6 = "GND", 7 = "NC", 8 = "SCL", 9 = "SDA", 10 = "NC", 11 = "A0", 12 = "A1", 13 = "A2", 14 = "RESET", 15 = "INTB", 16 = "INTA", 17 = "GPA0", 18 = "GPA1", 19 = "GPA2", 20 = "GPA3", 21 = "GPA4", 22 = "GPA5", 23 = "GPA6", 24 = "GPA7", 25 = "GPB0", 26 = "GPB1", 27 = "GPB2", 28 = "GPB3", 29 = "EP" }
 [[match.package]]
 footprint = ["*SOIC-28*", "*SSOP-28*", "*DIP-28*", "*SOP-28*"]
+page = 11
+source = "table 2-1, column of the package"
+quote = ["GPB0 ... 1", "GPB1 ... 2", "GPB2 ... 3", "GPB3 ... 4", "GPB4 ... 5", "GPB5 ... 6", "GPB6 ... 7", "GPB7 ... 8", "VDD ... 9", "VSS ... 10", "NC/CS ... 11", "SCK ... 12", "SDA/SI ... 13", "NC/SO ... 14", "A0 ... 15", "A1 ... 16", "A2 ... 17", "RESET ... 18", "INTB ... 19", "INTA ... 20", "GPA0 ... 21", "GPA1 ... 22", "GPA2 ... 23", "GPA3 ... 24", "GPA4 ... 25", "GPA5 ... 26", "GPA6 ... 27", "GPA7 ... 28"]
 pads = { 1 = "GPB0", 2 = "GPB1", 3 = "GPB2", 4 = "GPB3", 5 = "GPB4", 6 = "GPB5", 7 = "GPB6", 8 = "GPB7", 9 = "VDD", 10 = "GND", 11 = "NC", 12 = "SCL", 13 = "SDA", 14 = "NC", 15 = "A0", 16 = "A1", 17 = "A2", 18 = "RESET", 19 = "INTB", 20 = "INTA", 21 = "GPA0", 22 = "GPA1", 23 = "GPA2", 24 = "GPA3", 25 = "GPA4", 26 = "GPA5", 27 = "GPA6", 28 = "GPA7" }

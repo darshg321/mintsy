@@ -28,11 +28,17 @@ GND = ["PGND", "AGND", "GNDPAD", "EP", "PAD"]
 NC = ["BOOT", "COMP", "RT/CLK", "RT", "CLK"]
 
 [rules]
-vref = { value = 0.8, source = "section 6.5, voltage reference" }
-vin_min = { value = 4.3, source = "section 6.5, internal undervoltage lockout, rising" }
-vin_max = { value = 60.0, source = "section 6.3, supply input voltage" }
-en_max = { value = 8.4, source = "section 6.1, absolute maximum ratings" }
-amps_max = { value = 7.9, source = "section 6.5, current limit threshold" }
+vref = { value = 0.8, page = 5, source = "section 6.5, typical", quote = "Voltage reference 0.792 0.8 0.808 V" }
+vin_min = { value = 4.48, page = 5, source = "section 6.5, undervoltage lockout, highest", quote = "Internal undervoltage lockout threshold Rising 4.1 4.3 4.48 V" }
+vin_max = { value = 60.0, page = 4, source = "section 6.3", quote = "VIN Supply input voltage VOUT + VDO (1) 60 V" }
+vin_abs = { value = 65.0, page = 4, source = "section 6.1", quote = "VIN –0.3 65" }
+en_abs = { value = 8.4, page = 4, source = "section 6.1", quote = "EN –0.3 8.4" }
+fb_abs = { value = 3.0, page = 4, source = "section 6.1", quote = "FB –0.3 3" }
+enable_volts = { value = 1.3, page = 5, source = "section 6.5, highest", quote = "Enable threshold voltage No voltage hysteresis, rising and falling 1.1 1.2 1.3 V" }
+disable_volts = { value = 1.2, page = 3, source = "pin functions", quote = "Pull below 1.2 V to disable" }
+en_float = { value = true, page = 3, source = "pin functions", quote = "Float to enable", derived = "on when it is open" }
+amps_max = { value = 7.9, page = 5, source = "section 6.5, current limit threshold, typical", quote = "All VIN and temperatures, Open Loop (1) 6.3 7.9 9.5" }
+quiescent_ua = { value = 146, page = 5, source = "section 6.5, not switching, typical", quote = "Operating: nonswitching supply current FB = 0.9 V, TA = 25°C 146 175" }
 
 [[package]]
 footprint = ["", "*SO*8*", "*PDSO*8*", "*SOIC-8*"]

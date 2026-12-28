@@ -23,8 +23,10 @@ pub(crate) struct Boost {
     volts: f64,
     start_volts: f64,
     stop_volts: f64,
-    input_max: f64,
     out_max: f64,
+    /// Voltages that destroy the pins at the input and the output.
+    vin_abs: f64,
+    out_abs: f64,
     enable_volts: f64,
     floating_on: bool,
     /// Current limit of the switch, and into an output that is shorted.
@@ -72,8 +74,9 @@ impl Boost {
             volts: or("volts", 0.0),
             start_volts,
             stop_volts: or("vin_stop", start_volts - 0.1),
-            input_max: figures.number("vin_max"),
             out_max: figures.number("out_max"),
+            vin_abs: or("vin_abs", figures.number("vin_max") * 1.1 + 0.5),
+            out_abs: or("out_abs", figures.number("out_max") * 1.1 + 0.5),
             enable_volts: or("enable_volts", 1.2),
             floating_on: spec.params.get("en_float").and_then(Value::as_bool).unwrap_or(false),
             switch_amps: figures.number("switch_amps"),
@@ -119,10 +122,10 @@ impl Part for Boost {
         let input = input.unwrap_or(switch);
         let Some(out) = own.or_else(|| ctx.behind(switch, "Diode", "A", "K")) else { return };
         for pin in [Some(input), enable, feedback].into_iter().flatten() {
-            ctx.limit_volts(pin, -0.3, self.input_max * 1.1 + 0.5);
+            ctx.limit_volts(pin, -0.3, self.vin_abs);
         }
         if let Some(own) = own {
-            ctx.limit_volts(own, -0.3, self.out_max * 1.1 + 0.5);
+            ctx.limit_volts(own, -0.3, self.out_abs);
             ctx.limit_amps(own, f64::INFINITY); // `Output` has its own limit
             if self.pass_through {
                 self.path = Some(ctx.branch(switch, own));

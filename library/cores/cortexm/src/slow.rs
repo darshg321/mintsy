@@ -5,7 +5,7 @@ use crate::memory::Memory;
 use crate::op::{FLAG0, FLAG1, Kind, Op};
 use crate::scs::CCR_UNALIGN_TRP;
 use crate::softfloat::{AHP, DN, FZ};
-use crate::{Bus, BusError, Cycles, Width};
+use crate::{Arch, Bus, BusError, Cycles, Width};
 
 /// The private peripheral bus, 0xE000_0000 to 0xE00F_FFFF.
 const fn is_private(address: u32) -> bool {
@@ -17,7 +17,7 @@ const fn is_device(address: u32) -> bool {
     matches!(address >> 28, 4 | 5 | 0xA..=0xF)
 }
 
-impl Cpu {
+impl<A: Arch> Cpu<A> {
     /// Any read by the CPU. `self.limit` is up to date afterwards.
     #[inline(never)]
     pub(crate) fn read_slow<B: Bus>(
@@ -346,9 +346,9 @@ impl Cpu {
             0..=3 => {
                 if operand & 0x800 != 0 {
                     self.set_nzcv(value);
-                    self.q = (value >> 27) & 1 != 0;
+                    self.q = !A::V6M && (value >> 27) & 1 != 0;
                 }
-                if operand & 0x400 != 0 {
+                if operand & 0x400 != 0 && !A::V6M {
                     self.ge = ((value >> 16) & 15) as u8;
                 }
             }
@@ -368,6 +368,7 @@ impl Cpu {
                 }
             }
             16 => self.primask = value & 1 != 0,
+            17..=19 if A::V6M => {}
             17 => self.basepri = value as u8 & 0xF0,
             18 => {
                 let value = value as u8 & 0xF0;
@@ -401,5 +402,49 @@ impl Cpu {
         self.fpscr = value & (AHP | DN | FZ | (3 << 22) | FLAGS);
         self.fp_flags = value & 0xF000_0000;
         self.update_fp_host();
+    }
+}
+
+/// ARMv6-M, where the length of an access depends on what answers.
+impl<A: Arch> Cpu<A> {
+    /// A read that plain memory did not answer: the value and the cycles beyond the first.
+    #[inline(never)]
+    pub(crate) fn read_v6m<B: Bus, const WATCH: bool>(
+        &mut self,
+        mem: &mut Memory,
+        bus: &mut B,
+        address: u32,
+        width: Width,
+        now: Cycles,
+    ) -> Result<(u32, Cycles), Fault> {
+        if let Some(value) = mem.lines.load(address, width.bytes() as usize) {
+            return Ok((value, 1));
+        }
+        let value = self.read_slow(mem, bus, address, width, now)?;
+        if is_private(address) {
+            self.idle.spoil();
+            return Ok((value, 1));
+        }
+        if WATCH {
+            let steady = bus.steady(address, now);
+            self.watch_load(steady);
+        }
+        Ok((value, bus.extra_cycles()))
+    }
+
+    /// A write that plain memory did not take: the cycles beyond the first.
+    #[inline(never)]
+    pub(crate) fn write_v6m<B: Bus, const WATCH: bool>(
+        &mut self,
+        mem: &mut Memory,
+        bus: &mut B,
+        address: u32,
+        width: Width,
+        value: u32,
+        now: Cycles,
+    ) -> Result<Cycles, Fault> {
+        self.idle.spoil();
+        self.write_slow(mem, bus, address, width, value, now)?;
+        Ok(if is_private(address) { 1 } else { bus.extra_cycles() })
     }
 }

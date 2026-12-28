@@ -4,14 +4,15 @@
 //! that across sheets and buses and names it. The names have to be `KiCad`'s, because people know their nets by them.
 //! What the rules are was learned from its documentation, its source and its own netlists (`tests/against_kicad.rs`).
 mod bus;
-mod design;
+pub mod design;
 mod islands;
 mod names;
-mod page;
-mod project;
+pub mod page;
+pub mod project;
 mod text;
 
-pub use text::expand;
+pub use islands::Places;
+pub use text::{expand, pads, unescape};
 
 use crate::netlist::{Component, Netlist, Pin, function_name, natural_key};
 use anyhow::Result;
@@ -20,13 +21,38 @@ use islands::Island;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
+/// All sheets, and what is connected on them.
+pub struct Connected {
+    pub design: Design,
+    /// Of all sheets, one sheet after the other.
+    pub islands: Vec<Island>,
+    /// Of each island. One with nothing on it that gives a name has none.
+    pub names: Vec<Option<String>>,
+    /// For every sheet its first island, and what belongs to which, counted from there.
+    pub places: Vec<(usize, Places)>,
+    /// The sheet that a box stands for: by the sheet it is drawn on, and its number there.
+    pub below: HashMap<(usize, usize), usize>,
+}
+
+impl Connected {
+    pub fn load(schematic: &Path, variant: Option<&str>) -> Result<Self> {
+        let design = Design::load(schematic, variant)?;
+        let sheets = 0..design.sheets.len();
+        let below = sheets.clone().filter_map(|index| Some((design.box_of(index)?, index))).collect();
+        let (mut islands, mut places) = (Vec::new(), Vec::new());
+        for sheet in sheets {
+            let (own, on) = islands::of_sheet(&design, sheet, &below);
+            places.push((islands.len(), on));
+            islands.extend(own);
+        }
+        let names = names::of(&design, &islands);
+        Ok(Self { design, islands, names, places, below })
+    }
+}
+
 /// The netlist of a schematic, as drawn or in one of its design variants.
 pub fn read(schematic: &Path, variant: Option<&str>) -> Result<Netlist> {
-    let design = Design::load(schematic, variant)?;
-    let sheets = 0..design.sheets.len();
-    let below = sheets.clone().filter_map(|index| Some((design.box_of(index)?, index))).collect();
-    let islands: Vec<Island> = sheets.flat_map(|sheet| islands::of_sheet(&design, sheet, &below)).collect();
-    let names = names::of(&design, &islands);
+    let Connected { design, islands, names, .. } = Connected::load(schematic, variant)?;
     let mut parts = Parts::of(&design);
 
     let mut nets: BTreeMap<&str, Vec<(usize, Pin)>> = BTreeMap::new();

@@ -3,6 +3,7 @@ description = "USB 2.0 full speed to serial port, QFN-28"
 manufacturer = "Silicon Labs"
 parts = ["CP2102-GMR", "CP2102-GM"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "parity, the configuration memory and the GPIO pins"
 model = "UsbSerial"
 
@@ -11,6 +12,12 @@ title = "CP2102"
 revision = "1.0"
 url = "https://www.sparkfun.com/datasheets/IC/cp2102.pdf"
 sha256 = "936902b91839c997f3425c94241f00aa0cf26cc1ccefd6c501d0fe4864d8ac32"
+
+[[datasheet]]
+title = "AN571"
+revision = "0.3"
+url = "https://www.silabs.com/documents/public/application-notes/AN571.pdf"
+sha256 = "1fc28e43f5c23398c6daa6bc0fbf83cb6623f9ceefa0c349f5f7d099ba45c60b"
 
 [functions]
 DP = ["USBD+", "UD+", "D+"]
@@ -31,52 +38,29 @@ GND = ["GND_EPAD"]
 NC = ["CLK*", "GPIO*", "RS485*", "RXT*", "TXT*", "WAKEUP*", "SUSPEND*", "CHR*", "VPP", "EP"]
 
 [rules]
-rails = { value = { VREGOUT = [3.0, 3.6] }, source = "table 2, supply voltage; VDD is also the output of the regulator" }
-regulator_input = { value = [4.0, 5.25], source = "table 8, input voltage range" }
-regulator_volts = { value = 3.3, source = "table 8, output voltage" }
-usb_id = { value = [0x10C4, 0xEA60], source = "Linux cp210x" }
-protocol = { value = "cp210x", source = "AN571" }
-manufacturer = { value = "Silicon Labs", source = "as lsusb shows a new chip" }
-serial_number = { value = "0001", source = "as lsusb shows a new chip" }
-release = { value = 256, source = "as lsusb shows it: 1.00" }
-part_number = { value = 2, source = "AN571, vendor request 0x370B" }
-crystal_hz = { value = 0, source = "features: integrated clock, no external crystal" }
-product = { value = "CP2102 USB to UART Bridge Controller", source = "as lsusb shows a new chip" }
-pin_volts_max = { value = 5.8, source = "table 1, any I/O pin" }
-vbus_volts_max = { value = 5.8, source = "table 1, any I/O pin" }
+rails = { value = { VREGOUT = [3.0, 3.6] }, page = 5, source = "table 2; VDD is also the output of the regulator", quote = "Supply Voltage 3.0 3.3 3.6 V" }
+regulator_input = { value = [4.0, 5.25], page = 13, source = "table 8", quote = "Input Voltage Range 4.0 — 5.25 V" }
+regulator_volts = { value = 3.3, page = 13, source = "table 8, typical", quote = "Output Voltage Output Current = 1 to 100 mA* 3.0 3.3 3.6 V" }
+usb_id = { value = [0x10C4, 0xEA60], page = 12, source = "table 7", quote = ["Vendor ID 10C4h", "Product ID EA60h"] }
+protocol = { value = "cp210x", datasheet = "AN571", page = 7, source = "section 5, table 6", quote = "The CP210x commands in Table 6" }
+manufacturer = { value = "Silicon Labs", source = "not in the datasheet: as lsusb shows a new chip" }
+serial_number = { value = "0001", page = 12, source = "table 7", quote = "Serial Number 0001" }
+release = { value = 256, page = 12, source = "table 7", quote = "Release Number 0100h" }
+part_number = { value = 2, source = "not in the datasheet: Linux cp210x, vendor request 0x370B" }
+crystal_hz = { value = 0, page = 1, source = "features", quote = "Integrated clock; no external crystal required", derived = "it has no pins for one" }
+product = { value = "CP2102 USB to UART Bridge Controller", page = 12, source = "table 7", quote = "Product Description String “CP2102 USB to UART Bridge Controller”" }
+buffers = { value = [640, 576], page = 1, source = "features, to the board and to the computer", quote = "576 Byte receive buffer; 640 byte transmit buffer" }
+pin_volts_max = { value = 5.8, page = 5, source = "table 1", quote = "Voltage on any I/O Pin or RST with respect to GND –0.3 — 5.8 V" }
+vbus_volts_max = { value = 5.8, page = 5, source = "table 1, any I/O pin", quote = "Voltage on any I/O Pin or RST with respect to GND –0.3 — 5.8 V" }
+vbus_volts = { value = 1.8, page = 13, source = "table 8, typical; from 1.0 V to 4.0 V", quote = "VBUS Detection Input Threshold 1.0 1.8 4.0 V" }
+pull_up_ohms = { value = 130000, page = 5, source = "table 3, input leakage current, typical, at 3.3 V", quote = "Input Leakage Current — 25 50 µA", derived = "3.3 V / 25 µA" }
 
 [[package]]
 footprint = ["*QFN-28*", "*MLP-28*", "*QFN28*"]
-[package.pads]
-1 = "DCD_A"
-2 = "RI_A"
-3 = "GND"
-4 = "DP"
-5 = "DM"
-6 = "VREGOUT"
-7 = "VREGIN"
-8 = "VBUS"
-9 = "RESET"
-10 = "NC"
-11 = "NC"
-12 = "NC"
-13 = "NC"
-14 = "NC"
-15 = "NC"
-16 = "NC"
-17 = "NC"
-18 = "NC"
-19 = "NC"
-20 = "NC"
-21 = "NC"
-22 = "NC"
-23 = "CTS_A"
-24 = "RTS_A"
-25 = "RXD_A"
-26 = "TXD_A"
-27 = "DSR_A"
-28 = "DTR_A"
-29 = "GND"
+page = 6
+source = "table 4; pad 29 is the pad under the chip"
+quote = ["VDD 6", "GND 3", "RST 9", "REGIN 7", "VBUS 8", "D+ 4", "D– 5", "TXD 26", "RXD 25", "CTS 23", "RTS 24", "DSR 27", "DTR 28", "DCD 1", "RI 2", "SUSPEND 12", "SUSPEND 11", "NC 10, 13–22"]
+pads = { 1 = "DCD_A", 2 = "RI_A", 3 = "GND", 4 = "DP", 5 = "DM", 6 = "VREGOUT", 7 = "VREGIN", 8 = "VBUS", 9 = "RESET", 10 = "NC", 11 = "NC", 12 = "NC", 13 = "NC", 14 = "NC", 15 = "NC", 16 = "NC", 17 = "NC", 18 = "NC", 19 = "NC", 20 = "NC", 21 = "NC", 22 = "NC", 23 = "CTS_A", 24 = "RTS_A", 25 = "RXD_A", 26 = "TXD_A", 27 = "DSR_A", 28 = "DTR_A", 29 = "GND" }
 
 [[match]]
 when = [{ id = ["CP2102", "CP2102-G*"] }]

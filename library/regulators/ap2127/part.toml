@@ -20,10 +20,13 @@ GND = ["VSS", "EP", "EPAD", "PAD"]
 NC = ["NC*", "N/C", "DNC", "BP", "BYP"]
 
 [rules]
-dropout = { value = 0.17, source = "electrical characteristics, typical at 300 mA, 2.5 V to 4.2 V" }
-vin_min = { value = 2.5, source = "recommended operating conditions" }
-vin_max = { value = 6.0, source = "recommended operating conditions" }
-amps_max = { value = 0.4, source = "electrical characteristics, maximum output current, typical" }
+dropout = { value = 0.17, page = 5, source = "electrical characteristics, 2.5 V to 4.2 V at 300 mA, typical", quote = "— 170 300" }
+vin_min = { value = 2.5, page = 4, source = "recommended operating conditions", quote = "VIN Input Voltage 2.5 6 V" }
+vin_max = { value = 6.0, page = 4, source = "recommended operating conditions", quote = "VIN Input Voltage 2.5 6 V" }
+vin_abs = { value = 6.5, page = 4, source = "absolute maximum ratings", quote = "VIN Input Voltage 6.5 V" }
+amps_max = { value = 0.4, page = 5, source = "electrical characteristics, maximum output current, typical", quote = "IOUT(MAX) Maximum Output Current 300 400 — mA" }
+enable_volts = { value = 1.5, page = 5, source = "electrical characteristics", quote = "Shutdown High Voltage Shutdown Input Voltage High 1.5 — — V" }
+quiescent_ua = { value = 60, page = 5, source = "electrical characteristics, typical", quote = "Quiescent Current VIN = VOUT +1V, IOUT = 0mA — 60 90 µA" }
 
 [[package]]
 footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-25*", "*TSOP-5*", "*TSOT*"]
@@ -36,7 +39,7 @@ pads = { 1 = "GND", 2 = "IN", 3 = "OUT" }
 [[match]]
 when = [{ id = ["AP2127K-1.2*", "AP2127R-1.2*", "AP2127N-1.2*"] }]
 params = { volts = 1.2 }
-rules = { dropout = { value = 1.2, source = "electrical characteristics, typical at 300 mA and 1.2 V" } }
+rules = { dropout = { value = 1.2, page = 5, source = "electrical characteristics, 1.2 V at 300 mA, typical", quote = "VOUT = 1.2V, IOUT = 300mA — 1200 1300" } }
 
 [[match]]
 when = [{ id = ["AP2127K-{volts}*", "AP2127R-{volts}*", "AP2127N-{volts}*", "AP2127-{volts}*"] }]
