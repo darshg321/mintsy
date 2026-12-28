@@ -28,7 +28,8 @@ pub fn usb(world: &mut World, _args: &Args) -> Result {
         let id = format!("{:04x}:{:04x}", device.vendor, device.product);
         json!({ "part": part, "id": id, "name": device.name, "serial_ports": own.collect::<Vec<_>>() })
     };
-    let devices: Vec<Value> = world.computer.devices().map(device).collect();
+    let own = |port: &usb::Port| json!({ "part": port.part, "name": port.name, "serial_ports": [port.path] });
+    let devices: Vec<Value> = world.computer.devices().map(device).chain(world.own_ports().map(own)).collect();
     Ok(Answer::Now(
         json!({ "connected_to_this_computer": false, "devices": devices, "still_starting": world.computer.is_busy() }),
     ))

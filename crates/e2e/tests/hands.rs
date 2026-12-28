@@ -117,7 +117,7 @@ fn mini_air() {
 fn icey() {
     let Some(hands) = Hands::on("icey", "icey/PCB/Icey.kicad_sch") else { return };
     hands.run(0.5);
-    assert_eq!(hands.state("U2"), "running");
+    assert_eq!(hands.state("U2"), "configured");
     assert!(hands.usb_devices() >= 1);
 
     let pressed = hands.part("press", "SW2");
@@ -126,7 +126,7 @@ fn icey() {
     // what the real board did, says firmware/README.md of the project: CDONE falls, LED2 lights up, and the FPGA stays blank
     assert_eq!(hands.led("LED2"), "off");
     hands.part("press", "SW3");
-    assert_ne!(hands.state("U2"), "running");
+    assert_ne!(hands.state("U2"), "configured");
     assert!(hands.led("LED2") != "off" && hands.volts("U2.CDONE") < 0.5);
 
     // USB is its only supply
@@ -135,5 +135,5 @@ fn icey() {
     hands.part("plug", "USB2");
     hands.run(0.5);
     assert!(hands.volts("+3V3") > 3.2 && hands.usb_devices() >= 1);
-    assert_ne!(hands.state("U2"), "running", "its design was in the FPGA only, and is gone");
+    assert_ne!(hands.state("U2"), "configured", "its design was in the FPGA only, and is gone");
 }
