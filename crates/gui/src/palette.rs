@@ -7,7 +7,7 @@ use crate::link::Asked;
 use crate::live::{Board, Now, Weight};
 use crate::stage::Thing;
 use crate::theme;
-use crate::widgets::{cut_label, dim, mono, row};
+use crate::widgets::{caption, cut_label, dim, mono, row};
 use control::commands::{all, find};
 use control::{Command, Kind, text};
 use eframe::egui;
@@ -390,8 +390,7 @@ impl Form {
                 }
                 ui.horizontal(|ui| {
                     let name = RichText::new(arg.name.replace('_', " ")).color(if arg.needed { c.ink } else { c.dim });
-                    let (field, _) = ui.allocate_exact_size(vec2(100.0, theme::ROW), egui::Sense::hover());
-                    ui.put(field, egui::Label::new(name).halign(Align::Min)).on_hover_text(arg.about);
+                    caption(ui, 100.0, name).on_hover_text(arg.about);
                     let typed = self.texts.entry(arg.name).or_default();
                     if let Kind::One(choices) = arg.kind {
                         ComboBox::from_id_salt(arg.name)

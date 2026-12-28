@@ -58,6 +58,10 @@ fn name(app: &mut App, ui: &mut Ui) {
     let button = ui.add(Button::new(RichText::new(&name).font(theme::strong())));
     button.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{name}: other boards, switch off")));
     icons::focus_ring(ui, &button);
+    if app.board.as_ref().is_some_and(|board| board.project.is_none()) {
+        let text = dim(ui, "not saved");
+        ui.label(text).on_hover_text("This board is only looked at. Its menu can make it a project, which keeps everything about it.");
+    }
     let mut wanted = None;
     let mut to_load = None;
     egui::Popup::menu(&button).gap(4.0).show(|ui| {

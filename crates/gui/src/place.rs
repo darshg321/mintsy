@@ -6,7 +6,7 @@ use crate::link::{Asked, Link};
 use crate::shelf::expand;
 use crate::theme;
 use crate::title::short_path;
-use crate::widgets::dim;
+use crate::widgets::{caption, dim};
 use eframe::egui;
 use egui::{Button, RichText, Sense, TextEdit, Ui, vec2};
 use serde_json::{Value, json};
@@ -102,9 +102,8 @@ pub fn show(app: &mut App, ui: &mut Ui) -> Option<(String, Decision)> {
     ui.add(egui::Label::new(text).wrap());
     ui.add_space(12.0);
     let name = |ui: &mut Ui, name: &str| {
-        let (field, _) = ui.allocate_exact_size(vec2(64.0, theme::ROW), Sense::hover());
         let text = dim(ui, name);
-        ui.put(field, egui::Label::new(text).halign(egui::Align::Min));
+        caption(ui, 56.0, text);
     };
     ui.horizontal(|ui| {
         name(ui, "Board");
@@ -117,6 +116,7 @@ pub fn show(app: &mut App, ui: &mut Ui) -> Option<(String, Decision)> {
             TextEdit::singleline(&mut question.folder)
                 .hint_text("None chosen yet")
                 .desired_width(ui.available_width() - 96.0)
+                .background_color(c.panel)
                 .margin(vec2(6.0, 4.0)),
         );
         field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Folder for this project"));
@@ -154,6 +154,7 @@ pub fn show(app: &mut App, ui: &mut Ui) -> Option<(String, Decision)> {
             None => {}
         }
     });
+    ui.add_space(8.0);
     ui.horizontal(|ui| {
         let plan = question.plan().and_then(|plan| plan.as_ref().ok());
         let says = if plan.is_some_and(|plan| !plan.is_new) { "Open" } else { "Create" };

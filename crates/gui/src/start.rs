@@ -280,6 +280,7 @@ fn page(app: &mut App, ui: &mut Ui) -> Option<Wish> {
             TextEdit::singleline(&mut app.start.path)
                 .hint_text("Folder or file")
                 .desired_width(ui.available_width() - 156.0)
+                .background_color(c.panel)
                 .margin(vec2(6.0, 4.0)),
         );
         field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Folder or file"));

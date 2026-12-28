@@ -274,6 +274,11 @@ fn setting(app: &mut App, ui: &mut Ui, entry: &'static Entry) {
             ui.label(entry.name);
             let about = RichText::new(entry.about).font(theme::small()).color(theme::of(ui).dim);
             ui.add(egui::Label::new(about).wrap());
+            if let Kind::Folder(_) = entry.kind {
+                let folder = now.as_str().unwrap_or_default();
+                let text = mono(crate::title::short_path(folder)).color(theme::of(ui).dim);
+                cut_label(ui, text).on_hover_text(folder);
+            }
         });
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             // at the right edge of its row, where it takes no room from anything
@@ -339,8 +344,6 @@ fn control(app: &mut App, ui: &mut Ui, entry: &Entry, now: &Value) -> Option<Val
             if ui.add_enabled(folder.is_dir(), Button::new("Show")).on_hover_text("In the program for files").clicked() {
                 app.link.show_in_files(&folder);
             }
-            let text = mono(crate::title::short_path(&folder.to_string_lossy()));
-            cut_label(ui, text).on_hover_text(folder.to_string_lossy());
         }
         Kind::Number { min, max, step, unit, .. } => {
             let mut value = now.as_f64().unwrap_or(min);
