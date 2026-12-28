@@ -81,7 +81,7 @@ try {
     await browser.drop([`${boards}hardware`]);
     await browser.until("boardsim.about().board === 'Demo'", 20);
     assert.equal((await about()).parts.DS1.state.on, false, "there is no program yet");
-    await browser.drop([`${boards}firmware/demo.elf`]);
+    await browser.drop([`${boards}build/demo.elf`]);
     await browser.pause(700);
     await picture("5-program");
     await browser.key("Enter", { number: 13 });

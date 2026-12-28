@@ -4,7 +4,7 @@ name = "Demo"
 schematic = "hardware/Demo.kicad_sch"
 
 [program.U1]
-file = "firmware/demo.elf"
+file = "build/demo.elf"
 build = "boards/demo/firmware/build.sh"
 
 [plugs.USB1]

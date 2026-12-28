@@ -24,6 +24,7 @@ cp crates/online/web/* $out/
 # so that the page can say how far the download is
 sed -i "s/<html lang=\"en\">/<html lang=\"en\" data-program=\"$(wc -c < $out/program_bg.wasm)\">/" $out/index.html
 cp crates/gui/fonts/LICENSE.txt $out/fonts-license.txt
+[ -f boards/demo/build/demo.elf ] || boards/demo/firmware/build.sh || echo "without the program of the demo there is no example"
 cargo run -q -p online --example pack -- $out/examples
 for file in $(cd $out && find . -type f | sort); do
   printf '%8d kB %8d kB gzip  %s\n' $(($(wc -c < $out/$file) / 1024)) $(($(gzip -9c $out/$file | wc -c) / 1024)) "$file"

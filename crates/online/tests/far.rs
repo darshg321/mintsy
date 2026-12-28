@@ -71,7 +71,7 @@ impl Page {
 /// The program of the demo is built by `boards/demo/firmware/build.sh`, which needs a compiler for Arm.
 fn demo() -> Option<PathBuf> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boards/demo");
-    folder.join("firmware/demo.elf").is_file().then_some(folder)
+    folder.join("build/demo.elf").is_file().then_some(folder)
 }
 
 #[test]
