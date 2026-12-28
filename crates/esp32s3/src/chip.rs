@@ -305,8 +305,13 @@ impl Esp32s3 {
 
     fn reset(&mut self, cause: ResetCause, cores: [bool; 2]) {
         self.lockup = None;
-        self.soc.reset(&mut self.mem, cause, cores);
         let depth = cause.depth();
+        if depth < ResetDepth::System && cores[0] && self.soc.rtc.forces_download() {
+            self.soc.gpio_force_straps(true);
+            self.set_download(true);
+            self.soc.rtc_guard();
+        }
+        self.soc.reset(&mut self.mem, cause, cores);
         if depth == ResetDepth::Chip {
             for block in [self.soc.blocks.sram, self.soc.blocks.psram, self.soc.blocks.rtc_fast, self.soc.blocks.rtc_slow] {
                 memory::clear(&mut self.mem, block);
