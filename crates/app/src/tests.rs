@@ -166,7 +166,7 @@ fn an_agents_journey() {
     let scope = json!({ "nets": ["/BUTTON"], "seconds": 0.02, "samples": 20, "full": true });
     let pressed = agent.must("press", &json!({ "part": "SW1", "ms": 20 }));
     assert!(pressed["while_pressed"]["volts"]["/BUTTON"]["is"].as_f64().unwrap() < 0.01, "{pressed}");
-    assert_eq!(pressed["changed"], "nothing");
+    assert_eq!(pressed["after_release"], "as before");
     agent.must("hold", &json!({ "part": "SW1" }));
     assert!(agent.must("scope", &scope)["nets"][0]["highest"].as_f64().unwrap() < 0.01);
     // no time passes for somebody who does not want to wait, so there is nothing to tell either

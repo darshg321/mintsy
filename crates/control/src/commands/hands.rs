@@ -119,7 +119,11 @@ impl Before {
             return Answer::Now(result.into());
         };
         Wait::until(world.now() + self.react, move |world| {
-            result.insert("changed".into(), moment.changes(world, &self.near));
+            let changes = moment.changes(world, &self.near);
+            // after a press the question is whether everything is as it was
+            let (key, nothing) =
+                if result.contains_key("while_pressed") { ("after_release", "as before") } else { ("changed", "nothing") };
+            result.insert(key.into(), if changes == "nothing" { json!(nothing) } else { changes });
             result.insert("time".into(), seconds(world.now()).into());
             Ok(result.into())
         })

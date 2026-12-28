@@ -43,6 +43,8 @@ pub struct Desk {
     page: Option<Page>,
 }
 
+/// A board in the middle of something gets this long to end.
+const END_LIMIT: Duration = Duration::from_secs(3);
 /// The time a background program gets to load its board.
 const START_LIMIT: Duration = Duration::from_secs(120);
 
@@ -58,6 +60,15 @@ impl Desk {
     pub fn choose(&self, name: &str) {
         let mut boards = self.boards();
         (boards.current, boards.gone) = (Some(plain(name)), None);
+    }
+    /// Switches all boards of this program off and waits until they are: their USB devices have left, their sockets are gone.
+    pub fn end(&self) {
+        let own = std::mem::take(&mut self.boards().own);
+        own.values().for_each(|own| own.session.end());
+        let start = Instant::now();
+        while own.values().any(|own| !own.session.live().ended) && start.elapsed() < END_LIMIT {
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
     /// The chosen board, if this program runs it.
     pub fn session(&self) -> Option<(String, Session)> {
