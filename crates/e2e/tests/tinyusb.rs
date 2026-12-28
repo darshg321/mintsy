@@ -53,7 +53,7 @@ impl Bench {
             faults: Vec::new(),
         };
         let program = Program { processor: "U1".into(), file, ..Program::default() };
-        let mut machine = Machine::new(&spec, parts::model, &[program]).unwrap();
+        let mut machine = Machine::new(&spec, linked::model, &[program]).unwrap();
         let computer = Computer::new(&mut machine, ["U1"]);
         Some(Self { machine, computer })
     }

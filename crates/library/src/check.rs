@@ -102,8 +102,11 @@ fn check(entry: &Entry) -> Checked {
     if !entry.family.is_empty() {
         return family(entry);
     }
-    let external = models::find(&entry.model).is_some_and(|model| model.external);
-    if entry.matches.is_empty() && !external {
+    // Opening the library must not load every model there is. Entries are held against models that are at hand; `parts check`
+    // and the tests load the others first.
+    let external = models::known(&entry.model).is_some_and(|model| model.external);
+    let unknown = models::known(&entry.model).is_none() && loader::promised(&entry.model);
+    if entry.matches.is_empty() && !external && !unknown {
         return fail(at!["match"], "is missing: nothing says how to recognise the part");
     }
     if external {
@@ -149,7 +152,10 @@ fn family(entry: &Entry) -> Checked {
 /// Every figure the model cannot do without, from the entry, the match or the part number.
 fn needs(entry: &Entry, own: Option<&Match>, path: Vec<Step>) -> Checked {
     let name = own.map(|own| &own.model).filter(|model| !model.is_empty()).unwrap_or(&entry.model);
-    let Some(model) = models::find(name) else {
+    let Some(model) = models::known(name) else {
+        if loader::promised(name) {
+            return Ok(());
+        }
         let known: Vec<&str> = models::all().map(|model| model.name).collect();
         let message = if name.is_empty() { "no model is named".to_owned() } else { format!("there is no model {name}") };
         return fail(path, format!("{message}. There are: {}", known.join(", ")));
@@ -194,7 +200,7 @@ fn one_match(entry: &Entry, own: &Match, index: usize) -> Checked {
     let path = if own.model.is_empty() { at!["model"] } else { at!["match", index, "model"] };
     needs(entry, Some(own), path)?;
     let rule = entry.resolve(own, 0);
-    let Some(model) = models::find(&rule.model) else { return Ok(()) }; // reported by `needs`
+    let Some(model) = models::known(&rule.model) else { return Ok(()) }; // see `needs`
 
     let outer = || at!["match", index];
     let place = |field: &str, own_has_it: bool| {

@@ -244,9 +244,10 @@ fn main() -> Result<(), String> {
     let first = Path::new(arguments.first().ok_or("usage: boot <firmware.hex | board.toml> [firmware.elf] [milliseconds]")?);
     let faults: Vec<String> = arguments.iter().filter_map(|a| a.strip_prefix("fault=")).map(str::to_owned).collect();
     let (spec, factory, image): (BoardSpec, ModelFactory, PathBuf) = if first.extension().is_some_and(|e| e == "toml") {
+        linked::register();
         let loaded = kicad::load_board(first, kicad::Source::Schematic, &faults).map_err(|e| format!("{e:#}"))?;
         let program = loaded.programs.into_iter().next().ok_or("board.toml names no firmware")?;
-        (loaded.spec, parts::model, program.file)
+        (loaded.spec, linked::model, program.file)
     } else {
         (board(), models, first.to_path_buf())
     };

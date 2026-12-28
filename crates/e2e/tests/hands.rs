@@ -16,6 +16,7 @@ impl Hands {
         }
         let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boards").join(board);
         control::keep_apart();
+        linked::register();
         let hands = Self(Desk::new(Keep::Here, None));
         hands.ask("load", &json!({ "board": file, "paused": true, "name": format!("hands-{board}-{}", std::process::id()) }));
         Some(hands)

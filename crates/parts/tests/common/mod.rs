@@ -8,6 +8,7 @@ pub fn part(line: &str) -> PartSpec {
     let mut words = line.split_whitespace();
     let reference = words.next().expect("reference").to_string();
     let model = words.next().expect("model").to_string();
+    linked::register();
     // plug-in modules hang on wires, not on pads
     let external = library::models::find(&model).is_some_and(|model| model.external);
     let mut spec = PartSpec { reference, model, external, ..PartSpec::default() };
@@ -29,7 +30,7 @@ pub fn board(lines: &[&str]) -> Fabric {
     nets.sort();
     nets.dedup();
     let spec = BoardSpec { name: "test".into(), processors: vec!["U4".into()], nets, parts, faults: Vec::new() };
-    Fabric::new(&spec, parts::model).expect("board builds")
+    Fabric::new(&spec, linked::model).expect("board builds")
 }
 
 pub fn pin(fabric: &Fabric, name: &str) -> PinId {

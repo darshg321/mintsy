@@ -1,6 +1,7 @@
 //! Discrete semiconductors in one package: diode pairs, clamps, multicolour LEDs and bipolar transistors.
-use crate::passive::{Junction, Lamp, join_pads};
+use crate::passive::{Junction, Lamp};
 use board::{Branch, Ctx, Kind, Part, PartSpec, PinId, Severity};
+use kit::passive::join_pads;
 use serde_json::{Value, json};
 
 /// One junction of a `DiodeArray`, from its `junctions` param.

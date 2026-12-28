@@ -16,4 +16,4 @@ serde_json.workspace = true
 [dev-dependencies]
 # the boot example can run a whole KiCad board
 kicad.workspace = true
-parts.workspace = true
+linked.workspace = true

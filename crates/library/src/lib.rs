@@ -4,7 +4,6 @@
 //! and the figures taken from it, how far to trust it, and which model simulates it. The files are built into the
 //! binary; a user's own folder adds entries or replaces built-in ones when the program starts.
 //! DESIGN.md, "Parts library", describes the format.
-mod bus_chips;
 mod check;
 mod entry;
 mod figures;

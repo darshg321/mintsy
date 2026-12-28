@@ -74,7 +74,7 @@ impl Bench {
         nets.sort();
         nets.dedup();
         let spec = BoardSpec { name: "vga".into(), processors: vec!["U1".into()], nets, parts, faults: Vec::new() };
-        let mut fabric = Fabric::new(&spec, parts::model).unwrap();
+        let mut fabric = Fabric::new(&spec, linked::model).unwrap();
         let chip = fabric.part("U1").unwrap();
         let find = |name: &str| fabric.pin_of(chip, name).unwrap();
         let bits = |(name, dac): (&&str, &[f64])| (0..dac.len()).map(|bit| find(&format!("{name}{bit}"))).collect();
@@ -134,8 +134,8 @@ fn volts(resistors: &[f64], bits: u8) -> f64 {
 }
 
 /// Every pixel, against the picture that was sent.
-fn assert_shows(bench: &Bench, source: &Source, picture: impl Fn(u64, u64) -> [u8; 3]) {
-    let screen = bench.fabric.screen("MON1").unwrap();
+fn assert_shows(bench: &mut Bench, source: &Source, picture: impl Fn(u64, u64) -> [u8; 3]) {
+    let screen = bench.fabric.screen("MON1").unwrap().clone();
     let [width, height] = [source.line[0], source.frame[0]];
     assert_eq!((u64::from(screen.width), u64::from(screen.height)), (width, height), "{}", bench.state());
     for (index, seen) in screen.rgb.chunks(3).enumerate() {
@@ -163,7 +163,7 @@ fn busy(x: u64, y: u64) -> [u8; 3] {
 fn a_picture_arrives_pixel_by_pixel_with_its_timing() {
     let mut bench = Bench::started(&VGA, &json!({}));
     bench.send(&VGA, 4, busy);
-    assert_shows(&bench, &VGA, busy);
+    assert_shows(&mut bench, &VGA, busy);
     let state = bench.state();
     close(&state["line_khz"], 25125.0 / 800.0);
     close(&state["frame_hz"], 25.125e6 / 800.0 / 525.0);
@@ -181,7 +181,7 @@ fn an_odd_number_of_clocks_per_line_is_found() {
     let source = Source { line: [640, 656, 752, 804], hertz: 25.3125e6, ..VGA };
     let mut bench = Bench::started(&source, &json!({}));
     bench.send(&source, 4, busy);
-    assert_shows(&bench, &source, busy);
+    assert_shows(&mut bench, &source, busy);
     let state = bench.state();
     assert_eq!(state["clocks_per_line"], 804);
     close(&state["line_khz"], 25312.5 / 804.0);
@@ -194,7 +194,7 @@ fn other_timings_and_polarities() {
     let source = Source { line, frame: [600, 601, 605, 628], hertz: 40e6, positive: [true; 2], together: true };
     let mut bench = Bench::started(&source, &json!({}));
     bench.send(&source, 4, busy);
-    assert_shows(&bench, &source, busy);
+    assert_shows(&mut bench, &source, busy);
     let state = bench.state();
     assert_eq!((&state["hsync"], &state["vsync"]), (&json!("positive"), &json!("positive")));
     assert_eq!(state["signal"], "800x600 at 60 Hz");
@@ -218,7 +218,7 @@ fn a_timing_of_its_own_is_shown_too() {
     bench.send(&source, 4, picture);
     let state = bench.state();
     assert_eq!((&state["signal"], &state["lines"]), (&json!("560 lines at 58 Hz, no usual timing"), &json!(560)));
-    assert_shows(&bench, &source, picture);
+    assert_shows(&mut bench, &source, picture);
 }
 
 /// A dark picture says nothing about its pixels. What is found when it lights up must be as good as from the start.
@@ -228,7 +228,7 @@ fn a_picture_may_start_dark() {
     let mut bench = Bench::started(&source, &json!({}));
     bench.send(&source, 40, |_, _| [0; 3]);
     bench.send(&source, 17, busy);
-    assert_shows(&bench, &source, busy);
+    assert_shows(&mut bench, &source, busy);
 }
 
 #[test]
@@ -262,16 +262,16 @@ fn trouble_with_the_sync_wires_is_reported() {
 #[test]
 fn a_lost_signal_turns_the_screen_black() {
     let light = |_, _| [7, 7, 3];
-    let lit = |bench: &Bench| bench.fabric.screen("MON1").unwrap().rgb.iter().any(|value| *value > 200);
+    let lit = |bench: &mut Bench| bench.fabric.screen("MON1").unwrap().rgb.iter().any(|value| *value > 200);
     let mut bench = Bench::started(&VGA, &json!({}));
     bench.send(&VGA, 4, light);
-    assert!(lit(&bench));
+    assert!(lit(&mut bench));
     bench.now += 250e6;
     bench.fabric.advance_to(bench.now as u64);
-    assert!(!lit(&bench));
+    assert!(!lit(&mut bench));
     assert_eq!(bench.state()["signal"], "none");
     bench.send(&VGA, 4, light);
-    assert!(lit(&bench));
+    assert!(lit(&mut bench));
 }
 
 #[test]
@@ -282,7 +282,7 @@ fn outputs_without_resistors_are_reported() {
     let monitor = PartSpec { reference: "MON1".into(), model: "VgaMonitor".into(), external: true, pins, ..PartSpec::default() };
     let nets = vec!["GND".into(), "/RED".into()];
     let spec = BoardSpec { nets, processors: vec!["U1".into()], parts: vec![source, monitor], ..BoardSpec::default() };
-    let mut fabric = Fabric::new(&spec, parts::model).unwrap();
+    let mut fabric = Fabric::new(&spec, linked::model).unwrap();
     let out = fabric.pin_of(fabric.part("U1").unwrap(), "OUT").unwrap();
     fabric.drive(out, 3.3, OUTPUT_OHMS);
     // 3.3 V behind 30 Ohm into 75 Ohm

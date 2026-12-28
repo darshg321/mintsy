@@ -277,7 +277,8 @@ fn build(
         built.coverage.push(identified.coverage);
         built.spec.parts.extend(identified.part);
     }
-    built.spec.parts.extend(plugs.into_iter().map(|part| PartSpec { pulled_out: pulled_out.contains(&part.reference), ..part }));
+    let pulled = |part: PartSpec| PartSpec { pulled_out: pulled_out.contains(&part.reference), ..part };
+    built.spec.parts.extend(plugs.into_iter().map(|plug| with_figures(library, pulled(plug))));
     built.spec.nets = wiring.nets;
     built.spec.faults = faults.to_vec();
     let runs = |model: &str| models::find(model).is_some_and(|model| model.processor);
@@ -298,6 +299,17 @@ fn drop_missing_programs(built: &mut Built, builds: &BTreeMap<String, String>) {
         let message = format!("{name} runs without its program: there is no {file}{build}");
         built.checks.push(finding(Severity::Error, board::Kind::Program, &[name], &[], message));
     }
+}
+
+/// A plug-in module is named by its model alone. If that is one with an entry, it gets the figures of the entry.
+fn with_figures(library: &Library, mut plug: PartSpec) -> PartSpec {
+    let entry = library.entries().iter().find(|entry| entry.model == plug.model && !entry.generic);
+    if loader::find(&plug.model).is_ok_and(|found| found.is_some()) {
+        for (name, value) in entry.map(library::Entry::defaults).into_iter().flatten() {
+            plug.params.entry(name).or_insert(value);
+        }
+    }
+    plug
 }
 
 /// Who runs what. A program without its processor is no reason to give up: a fault may have removed the chip.
