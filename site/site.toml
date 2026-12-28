@@ -13,5 +13,5 @@ about = "Runs KiCad boards with their real firmware, without the hardware."
 trial_figures = 17
 trial_lines = 428
 # Systems on which tools/test-release.sh has installed, used and removed the packages completely. Only those that have passed.
-tested = "Ubuntu 24.04 and Arch Linux"
-installed = "51 MB"
+tested = "Ubuntu 22.04 and 24.04, Debian 12, Fedora 45 and Arch Linux"
+installed = "65 MB"

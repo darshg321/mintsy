@@ -27,7 +27,7 @@ When the computer goes to sleep the devices leave, as if somebody pulled the cab
 boardsim exec -- iceprog my-design.bin
 ```
 
-The program sees the board and none of your real devices. This needs no setup, and no program can touch your real hardware by mistake.
+The program sees the board and none of your real devices. This needs no setup, and no program can touch your real hardware by mistake. One exception: installed from the archive, `exec` does not work on a stock Ubuntu 24.04, because AppArmor forbids it there. With the `.deb` it does.
 
 ```
 boardsim exec my-board -- ./test.py
