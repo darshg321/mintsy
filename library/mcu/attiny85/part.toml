@@ -1,0 +1,52 @@
+# Pins from the pin configurations of the datasheet and Microchip's ATDF files. The core is the crate avr, the units around it are avr8.
+name = "ATtiny85"
+description = "8-bit AVR microcontroller with 8 pins, 20 MHz, 8 KB flash, 512 bytes of RAM and EEPROM"
+manufacturer = "Microchip"
+parts = ["ATTINY85-20PU", "ATTINY85-20SU", "ATTINY85-20SUR", "ATTINY85-20SH", "ATTINY85-20MU", "ATTINY85V-10PU", "ATTINY85V-10SU", "ATTINY85V-10MU"]
+status = "verified"
+leaves_out = "debugWIRE and JTAG, programming through SPI and in parallel, the synchronous mode and other than 8 data bits of the USART, TWI as a slave, the errors of the ADC but for noise, start-up of the voltage reference, calibration of the RC oscillator, currents of single units, Timer/Counter 1, the USI"
+model = "AVR8"
+gpio = true
+
+[[datasheet]]
+title = "Atmel-2586"
+revision = "Q"
+url = "https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-2586-AVR-8-bit-Microcontroller-ATtiny25-ATtiny45-ATtiny85_Datasheet.pdf"
+sha256 = "0e3fa6a7d608de9b4403cf9fc12867a529cc891ab6a83f9be9ed0db595480837"
+
+[functions]
+VCC = ["VDD", "VCC_*"]
+GND = ["EP", "EPAD", "VSS", "GND_*", "AGND"]
+AVCC = ["AVDD", "AVCC_*"]
+PB5 = ["RESET", "RESET/*", "*/RESET", "~{RESET}*", "*~{RESET}"]
+
+[rules]
+chip = { value = "ATtiny85", source = "description of the chip in the model AVR8" }
+run_ma = { value = [[1, 2, 0.3, 0.1], [4, 3, 1.5, 0.35], [8, 5, 5, 1.2]], page = 162, source = "table 21-1: MHz, volts, typical mA active and idle", quote = "Active 8 MHz, VCC = 5V 5 8 mA", derived = "the rows of the table for active and idle mode" }
+down_ua = { value = 0.1, page = 1, source = "power-down with the watchdog off", quote = "0.1 µA at 1.8V" }
+speed = { value = [[2.7, 10], [4.5, 20]], page = 1, source = "speed grade: volts, then the highest clock in MHz", quote = "ATtiny25/45/85: 0 – 10 MHz @ 2.7 - 5.5V, 0 - 20 MHz @ 4.5 - 5.5V", derived = "corners of the safe operating area" }
+
+[[package]]
+footprint = ["*DIP-8*", "*DIP8*", "*SOIC-8*", "*SOIC8*", "*SOIJ-8*", "*SO-8*", "*SOP-8*"]
+[package.pads]
+1 = "PB5"
+2 = "PB3"
+3 = "PB4"
+4 = "GND"
+5 = "PB0"
+6 = "PB1"
+7 = "PB2"
+8 = "VCC"
+
+[[package]]
+footprint = ["*QFN-20*", "*WQFN-20*", "*VQFN-20*"]
+[package.pads]
+1 = "PB5"
+2 = "PB3"
+5 = "PB4"
+8 = "GND"
+11 = "PB0"
+12 = "PB1"
+14 = "PB2"
+15 = "VCC"
+21 = "GND"

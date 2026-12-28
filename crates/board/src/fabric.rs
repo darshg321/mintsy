@@ -461,6 +461,10 @@ impl Fabric {
         self.settle();
     }
     /// What happened to the pins of a processor since it last asked, in the order it happened.
+    /// Highest voltage that an input reads as low, and lowest that it reads as high. Without it they are those of 3.3 V logic.
+    pub fn set_thresholds(&mut self, pin: PinId, vil_max: f64, vih_min: f64) {
+        self.core.set_thresholds(pin, vil_max, vih_min);
+    }
     pub fn take_events(&mut self, processor: PartId) -> Vec<PinEvent> {
         self.core.events_of(processor).map_or_default(std::mem::take)
     }

@@ -1,0 +1,167 @@
+# Pins from the pin configurations of the datasheet and Microchip's ATDF files. The core is the crate avr, the units around it are avr8.
+name = "ATmega328P"
+description = "8-bit AVR microcontroller, 20 MHz, 32 KB flash, 2 KB RAM, 1 KB EEPROM; the chip of the Arduino Uno and Nano"
+manufacturer = "Microchip"
+parts = ["ATMEGA328P-AU", "ATMEGA328P-AUR", "ATMEGA328P-MU", "ATMEGA328P-MUR", "ATMEGA328P-MMH", "ATMEGA328P-MMHR", "ATMEGA328P-PU", "ATMEGA328P-AN", "ATMEGA328P-MN", "ATMEGA328P-PN"]
+status = "verified"
+leaves_out = "debugWIRE and JTAG, programming through SPI and in parallel, the synchronous mode and other than 8 data bits of the USART, TWI as a slave, the errors of the ADC but for noise, start-up of the voltage reference, calibration of the RC oscillator, currents of single units, serial number in the signature row"
+model = "AVR8"
+gpio = true
+
+[[datasheet]]
+title = "DS40002061"
+revision = "B"
+url = "https://ww1.microchip.com/downloads/en/DeviceDoc/ATmega48A-PA-88A-PA-168A-PA-328-P-DS-DS40002061B.pdf"
+sha256 = "b9b9d83cda56a95d999ea8d54fe5a540748ae9020e5e7ae19b913d384ba9320e"
+
+[functions]
+VCC = ["VDD", "VCC_*"]
+GND = ["EP", "EPAD", "VSS", "GND_*", "AGND"]
+AVCC = ["AVDD", "AVCC_*"]
+PC6 = ["RESET", "RESET/*", "*/RESET", "~{RESET}*", "*~{RESET}"]
+PB6 = ["XTAL1", "XTAL1/*", "*/XTAL1"]
+PB7 = ["XTAL2", "XTAL2/*", "*/XTAL2"]
+
+[rules]
+chip = { value = "ATmega328P", source = "description of the chip in the model AVR8" }
+run_ma = { value = [[1, 2, 0.3, 0.04], [4, 3, 1.7, 0.3], [8, 5, 5.2, 1.2]], page = 312, source = "table 29-9: MHz, volts, typical mA active and idle", quote = "Active 8MHz, VCC = 5V 5.2 9", derived = "the rows of the table for active and idle mode" }
+down_ua = { value = 0.1, page = 312, source = "power-down with the watchdog off", quote = "WDT disabled, VCC = 3V 0.1 2" }
+speed = { value = [[1.8, 4], [2.7, 10], [4.5, 20]], page = 312, source = "figure 29-1: volts, then the highest clock in MHz", quote = "The maximum frequency is dependent on VCC.", derived = "corners of the safe operating area" }
+
+[[package]]
+footprint = ["*TQFP-32*", "*TQFP32*", "*LQFP-32*", "*LQFP32*", "*QFP*32*"]
+[package.pads]
+1 = "PD3"
+2 = "PD4"
+3 = "GND"
+4 = "VCC"
+5 = "GND"
+6 = "VCC"
+7 = "PB6"
+8 = "PB7"
+9 = "PD5"
+10 = "PD6"
+11 = "PD7"
+12 = "PB0"
+13 = "PB1"
+14 = "PB2"
+15 = "PB3"
+16 = "PB4"
+17 = "PB5"
+18 = "AVCC"
+19 = "ADC6"
+20 = "AREF"
+21 = "GND"
+22 = "ADC7"
+23 = "PC0"
+24 = "PC1"
+25 = "PC2"
+26 = "PC3"
+27 = "PC4"
+28 = "PC5"
+29 = "PC6"
+30 = "PD0"
+31 = "PD1"
+32 = "PD2"
+
+[[package]]
+footprint = ["*QFN-32*", "*QFN32*", "*VQFN-32*", "*MLF-32*", "*VQFN*32*"]
+[package.pads]
+1 = "PD3"
+2 = "PD4"
+3 = "GND"
+4 = "VCC"
+5 = "GND"
+6 = "VCC"
+7 = "PB6"
+8 = "PB7"
+9 = "PD5"
+10 = "PD6"
+11 = "PD7"
+12 = "PB0"
+13 = "PB1"
+14 = "PB2"
+15 = "PB3"
+16 = "PB4"
+17 = "PB5"
+18 = "AVCC"
+19 = "ADC6"
+20 = "AREF"
+21 = "GND"
+22 = "ADC7"
+23 = "PC0"
+24 = "PC1"
+25 = "PC2"
+26 = "PC3"
+27 = "PC4"
+28 = "PC5"
+29 = "PC6"
+30 = "PD0"
+31 = "PD1"
+32 = "PD2"
+33 = "GND"
+
+[[package]]
+footprint = ["*QFN-28*", "*QFN28*", "*VQFN-28*"]
+[package.pads]
+1 = "PD3"
+2 = "PD4"
+3 = "VCC"
+4 = "GND"
+5 = "PB6"
+6 = "PB7"
+7 = "PD5"
+8 = "PD6"
+9 = "PD7"
+10 = "PB0"
+11 = "PB1"
+12 = "PB2"
+13 = "PB3"
+14 = "PB4"
+15 = "PB5"
+16 = "AVCC"
+17 = "AREF"
+18 = "GND"
+19 = "PC0"
+20 = "PC1"
+21 = "PC2"
+22 = "PC3"
+23 = "PC4"
+24 = "PC5"
+25 = "PC6"
+26 = "PD0"
+27 = "PD1"
+28 = "PD2"
+29 = "GND"
+
+[[package]]
+footprint = ["*DIP-28*", "*DIP28*"]
+[package.pads]
+1 = "PC6"
+2 = "PD0"
+3 = "PD1"
+4 = "PD2"
+5 = "PD3"
+6 = "PD4"
+7 = "VCC"
+8 = "GND"
+9 = "PB6"
+10 = "PB7"
+11 = "PD5"
+12 = "PD6"
+13 = "PD7"
+14 = "PB0"
+15 = "PB1"
+16 = "PB2"
+17 = "PB3"
+18 = "PB4"
+19 = "PB5"
+20 = "AVCC"
+21 = "AREF"
+22 = "GND"
+23 = "PC0"
+24 = "PC1"
+25 = "PC2"
+26 = "PC3"
+27 = "PC4"
+28 = "PC5"
