@@ -38,8 +38,20 @@ made=$CARGO_TARGET_DIR/$profile
 [ "$profile" != dev ] || made=$CARGO_TARGET_DIR/debug
 for program in boardsim ${gui:+boardsim-gui}; do cp "$made/$program" "$folder/"; done
 
-# the programs themselves and their tests are of no use to a model
-own=$(for name in app control e2e gui msp physics; do echo "--exclude=./crates/$name"; done)
+# Of our crates only those that models are made with, and what these need for their own tests: cargo wants all of that to be there.
+wanted=$(sed -n 's/^name = "\(.*\)"/\1/p' library/models/*/Cargo.toml library/cores/*/Cargo.toml | sort -u) before=''
+while [ "$wanted" != "$before" ]; do
+    before=$wanted
+    # shellcheck disable=SC2046
+    wanted=$(cargo tree --locked --quiet --edges normal,build,dev --prefix none --format '{p}' $(printf -- ' --package %s' $before) > "$folder/tree" &&
+        sed -n "s:^\([^ ]*\) .*(\(proc-macro) (\)*$home/.*:\1:p" "$folder/tree" | sort -u)
+done
+rm "$folder/tree"
+own=''
+for crate in crates/*; do
+    name=$(sed -n 's/^name = "\(.*\)"/\1/p' "$crate/Cargo.toml" | head -n 1)
+    echo "$wanted" | grep -qx "$name" || own="$own --exclude=./$crate"
+done
 # shellcheck disable=SC2086
 tar cf - --exclude=target --exclude=./library/.built --exclude=./library/.index.json --exclude=./library/.datasheets $sheets \
     --exclude=build --exclude=.gitattributes --exclude=./library/cores/*/testdata $own ./library ./crates ./Cargo.toml ./Cargo.lock | tar xpf - -C "$folder"
