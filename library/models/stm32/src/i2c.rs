@@ -111,6 +111,10 @@ impl I2c {
             _ => ccr * 25,
         }
     }
+    /// PE
+    pub fn is_on(&self) -> bool {
+        self.cr1 & 1 != 0
+    }
     fn transmitting(&self) -> bool {
         self.sr2 & TRA != 0
     }
@@ -369,7 +373,12 @@ impl Soc {
                     self.i2c[n].cr1 = SWRST;
                     return;
                 }
+                let switched = i.is_on() != (value & 1 != 0);
                 i.cr1 = value;
+                if switched {
+                    self.signals_moved_by(mem);
+                }
+                let i = &mut self.i2c[n];
                 if value & PE == 0 {
                     // disabling drops the bus and every flag, START and STOP included
                     let (scl, _) = self.i2c_pads(n);

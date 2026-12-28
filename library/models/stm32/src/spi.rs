@@ -95,6 +95,15 @@ impl Spi {
     fn master(&self) -> bool {
         self.cr1 & MSTR != 0
     }
+    pub fn is_master(&self) -> bool {
+        self.master()
+    }
+    pub fn is_on(&self) -> bool {
+        self.cr1 & SPE != 0
+    }
+    pub fn drives_select(&self) -> bool {
+        self.cr2 & SSOE != 0
+    }
     fn running(&self) -> bool {
         self.cr1 & (SPE | MSTR) == SPE | MSTR
     }
@@ -383,6 +392,7 @@ impl Soc {
                     spi.burst = None;
                 }
                 if before != (spi.clock_level(), spi.data_level(), spi.select_level()) {
+                    self.signals_moved_by(mem);
                     self.spi_pads(mem, n);
                 }
                 if reclocked {

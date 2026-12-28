@@ -22,6 +22,13 @@ pub(crate) struct Exti {
     compensation: u32,
 }
 
+impl Exti {
+    /// The firmware wants to hear of rising edges on this line.
+    pub fn waits_for(&self, line: u32) -> bool {
+        ((self.imr | self.emr) & self.rtsr) >> line & 1 != 0
+    }
+}
+
 impl Soc {
     pub(crate) fn exti_edge(&mut self, port: usize, line: usize, rising: bool) {
         if usize::from(self.exti.sources[line]) == port {

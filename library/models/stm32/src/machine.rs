@@ -447,9 +447,11 @@ impl<A: Arch> Stm32<A> {
     fn check_cable(&mut self) {
         let board = &self.soc.fabric;
         let host_pin = |pin: &str, role: &str| self.pin(pin).and_then(|p| board.linked_pin(p, "UsbHost", role));
-        let plugged = [("PA12", "DP"), ("PA11", "DM")]
-            .iter()
-            .all(|(pin, role)| host_pin(pin, role).and_then(|p| board.volts(p)).is_some_and(|volts| volts < LINE_LOW));
+        let volts = |pin: &str, role: &str| host_pin(pin, role).and_then(|p| board.volts(p));
+        let (plus, minus) = (volts("PA12", "DP"), volts("PA11", "DM"));
+        // a chip without a pull-up of its own at D+ has one on the board, and that is how a computer notices it
+        let has_own_pull_up = !self.soc.chip.has_usb_device;
+        let plugged = plus.is_some_and(|volts| (volts < LINE_LOW) == has_own_pull_up) && minus.is_some_and(|volts| volts < LINE_LOW);
         let wired = plugged && self.soc.usb_routed();
         let vbus = self.pin("PA9").and_then(|p| board.volts(p)).is_some_and(|v| v >= VBUS_VALID);
         let clock_ok = self.soc.usb_clock_ok();
@@ -463,7 +465,11 @@ impl<A: Arch> Stm32<A> {
         let connected = wired && clock_ok;
         if connected != self.cable {
             self.cable = connected;
-            self.soc.otg.set_cable(connected);
+            if self.soc.chip.has_usb_device {
+                self.soc.usb_device.set_cable(connected);
+            } else {
+                self.soc.otg.set_cable(connected);
+            }
             self.soc.schedule_usb();
         }
         if vbus != self.vbus {
@@ -541,7 +547,7 @@ impl<A: Arch> Processor for Stm32<A> {
 
     fn usb(&mut self) -> Option<&mut dyn UsbFunction> {
         let now = self.now();
-        Some(self.soc.otg.at(now))
+        Some(if self.soc.chip.has_usb_device { self.soc.usb_device.at(now) } else { self.soc.otg.at(now) })
     }
 
     fn status(&self) -> Value {
@@ -561,6 +567,15 @@ impl<A: Arch> Processor for Stm32<A> {
             Boot::Sram => "sram",
         };
         let resets: serde_json::Map<_, _> = self.resets.iter().map(|(cause, n)| (format!("{cause:?}"), json!(n))).collect();
+        let (pulls_up, is_configured) = if self.soc.chip.has_usb_device {
+            (self.soc.usb_device.is_pulled(), self.soc.usb_device.is_configured())
+        } else {
+            (self.soc.otg.pulls_up(), self.soc.otg.is_configured())
+        };
+        let usb = json!({
+            "clock_ok": self.soc.usb_clock_ok(), "pads": self.soc.usb_routed(), "cable": self.cable, "pull_up": pulls_up,
+            "configured": is_configured,
+        });
         json!({
             "name": self.soc.mcu_name,
             "firmware": self.firmware,
@@ -577,7 +592,7 @@ impl<A: Arch> Processor for Stm32<A> {
             "registers": (0..16).map(|n| self.cpu.reg(n)).collect::<Vec<_>>(),
             "resets": resets,
             "flash": self.soc.flash.describe(),
-            "usb": { "clock_ok": self.soc.usb_clock_ok(), "pads": self.soc.usb_routed(), "cable": self.cable, "pull_up": self.soc.otg.pulls_up(), "configured": self.soc.otg.is_configured() },
+            "usb": usb,
             "pins": self.soc.gpio.describe(),
         })
     }

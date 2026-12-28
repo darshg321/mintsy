@@ -3,7 +3,7 @@
 //! A stream is only a cursor over memory plus flags. The peripheral that owns the request decides when items
 //! move: it reads the `Cursor`, copies as many items as fit into one event, then calls `dma_advance`, which
 //! counts them and raises the flags. A 14-byte SPI burst is therefore one event.
-use crate::chip::{Request, Unit, line};
+use crate::chip::{Family, Request, Unit, line};
 use crate::events::{NEVER, slot};
 use crate::soc::Soc;
 use board::{Kind, Severity};
@@ -50,7 +50,7 @@ pub(crate) struct Stream {
     /// Items left at which the half-transfer flag is raised.
     half: u32,
     pub par: u32,
-    m0ar: u32,
+    pub m0ar: u32,
     m1ar: u32,
     fcr: u32,
     private: u32,
@@ -140,19 +140,51 @@ pub(crate) struct Dma {
     pub streams: [Stream; 16],
     /// DMA1 LISR, HISR, DMA2 LISR, HISR.
     flags: [u32; 4],
-    /// When each DMA2 stream that copies memory to memory will be done.
-    copies: [Cycles; 8],
+    /// When each stream that copies memory to memory will be done.
+    copies: [Cycles; 16],
+    /// Control registers of the channels of the older DMA, see `channels`.
+    pub channels: [u32; 16],
 }
 
 impl Dma {
     pub fn new() -> Self {
-        Self { streams: Default::default(), flags: [0; 4], copies: [NEVER; 8] }
+        Self { streams: Default::default(), flags: [0; 4], copies: [NEVER; 16], channels: [0; 16] }
     }
 }
 
 impl Soc {
-    fn dma_request(&self, s: usize) -> Request {
-        self.chip.requests[s][(self.dma.streams[s].cr >> 25 & 7) as usize]
+    /// Who asks this stream for data now: the one that CHSEL picks, or on the F1 all who are wired to the channel. Of the
+    /// peripherals with a data register only the one the stream points at can work with it.
+    fn dma_requests(&self, s: usize) -> impl Iterator<Item = Request> + use<> {
+        let stream = &self.dma.streams[s];
+        let mut all = self.chip.requests[s];
+        if self.chip.family == Family::F1 {
+            for request in &mut all {
+                if self.data_register(*request).is_some_and(|(register, _)| register != stream.par) {
+                    *request = Request::None;
+                }
+            }
+        } else {
+            all = [Request::None; 8];
+            all[0] = self.chip.requests[s][(stream.cr >> 25 & 7) as usize];
+        }
+        all.into_iter().filter(|request| *request != Request::None)
+    }
+
+    /// Where a stream has to point for this request, and whether data goes out.
+    fn data_register(&self, request: Request) -> Option<(u32, bool)> {
+        let (spi, i2c) = (|n| self.chip.at(Unit::Spi(n)) + 0x0C, |n| self.chip.at(Unit::I2c(n)) + 0x10);
+        let usart = |n| self.chip.at(Unit::Usart(n)) + 0x04;
+        Some(match request {
+            Request::SpiRx(n) => (spi(n), false),
+            Request::SpiTx(n) => (spi(n), true),
+            Request::I2cRx(n) => (i2c(n), false),
+            Request::I2cTx(n) => (i2c(n), true),
+            Request::UsartRx(n) => (usart(n), false),
+            Request::UsartTx(n) => (usart(n), true),
+            Request::Adc(n) => (self.chip.adc_at[usize::from(n)] + 0x4C, false),
+            Request::None | Request::Timer(..) => return None,
+        })
     }
 
     pub(crate) fn dma_reset(&mut self, controller: usize) {
@@ -160,6 +192,7 @@ impl Soc {
             if self.dma.streams[s].enabled() {
                 self.dma_attach(s, false);
             }
+            self.dma.channels[s] = 0;
             self.dma.streams[s] = Stream { fcr: 0x21, private: self.chip.private_ram(), ..Stream::default() };
             self.dma_end_copy(s);
             self.set_irq(line::DMA + s, false);
@@ -187,20 +220,13 @@ impl Soc {
         if self.dma_unreachable(s) {
             return Some("points at an address outside APB1, which only DMA2 can reach");
         }
-        let (spi, i2c) = (|n| self.chip.at(Unit::Spi(n)) + 0x0C, |n| self.chip.at(Unit::I2c(n)) + 0x10);
-        let usart = |n| self.chip.at(Unit::Usart(n)) + 0x04;
-        let (register, outgoing) = match self.dma_request(s) {
-            Request::SpiRx(n) => (spi(n), false),
-            Request::SpiTx(n) => (spi(n), true),
-            Request::I2cRx(n) => (i2c(n), false),
-            Request::I2cTx(n) => (i2c(n), true),
-            Request::UsartRx(n) => (usart(n), false),
-            Request::UsartTx(n) => (usart(n), true),
-            Request::Adc(n) => (self.chip.at(Unit::Adc) + 0x100 * u32::from(n) + 0x4C, false),
-            Request::None | Request::Timer(..) => return None,
+        let wrong = "does not point at the data register of the peripheral that requests it";
+        let Some(request) = self.dma_requests(s).next() else {
+            return (self.chip.family == Family::F1).then_some(wrong);
         };
+        let (register, outgoing) = self.data_register(request)?;
         if stream.par != register {
-            Some("does not point at the data register of the peripheral that requests it")
+            Some(wrong)
         } else if stream.outgoing() != outgoing {
             Some("is set up for the wrong direction")
         } else {
@@ -210,7 +236,7 @@ impl Soc {
 
     /// DMA1's peripheral port is wired to APB1 only (RM0090 10.3.2, figure 33).
     fn dma_unreachable(&self, s: usize) -> bool {
-        s < 8 && !(0x4000_0000..0x4000_8000).contains(&self.dma.streams[s].par)
+        self.chip.family == Family::F4 && s < 8 && !(0x4000_0000..0x4000_8000).contains(&self.dma.streams[s].par)
     }
 
     #[cold]
@@ -220,41 +246,59 @@ impl Soc {
             .report(severity, Kind::Program, &[&name, &stream], || format!("the firmware starts {stream}, but it {mistake}"));
     }
 
-    /// Tell the peripheral behind a stream that it came or went.
+    /// Tell the peripherals behind a stream that it came or went.
     fn dma_attach(&mut self, s: usize, on: bool) {
         let mark = if on { s as u8 } else { NO_STREAM };
-        let place = match self.dma_request(s) {
-            Request::None => return,
-            Request::SpiRx(n) => &mut self.spi[usize::from(n)].rx_stream,
-            Request::SpiTx(n) => &mut self.spi[usize::from(n)].tx_stream,
-            Request::I2cRx(n) => &mut self.i2c[usize::from(n)].rx_stream,
-            Request::I2cTx(n) => &mut self.i2c[usize::from(n)].tx_stream,
-            Request::UsartRx(n) => &mut self.usart[usize::from(n)].rx_stream,
-            Request::UsartTx(n) => &mut self.usart[usize::from(n)].tx_stream,
-            Request::Adc(n) => &mut self.adc.units[usize::from(n)].stream,
-            Request::Timer(n, sources) => {
-                for (bit, place) in self.tim[usize::from(n)].streams.iter_mut().enumerate() {
-                    if sources >> bit & 1 != 0 && (on || *place == s as u8) {
-                        *place = mark;
+        for request in self.dma_requests(s) {
+            let place = match request {
+                Request::None => continue,
+                Request::SpiRx(n) => &mut self.spi[usize::from(n)].rx_stream,
+                Request::SpiTx(n) => &mut self.spi[usize::from(n)].tx_stream,
+                Request::I2cRx(n) => &mut self.i2c[usize::from(n)].rx_stream,
+                Request::I2cTx(n) => &mut self.i2c[usize::from(n)].tx_stream,
+                Request::UsartRx(n) => &mut self.usart[usize::from(n)].rx_stream,
+                Request::UsartTx(n) => &mut self.usart[usize::from(n)].tx_stream,
+                Request::Adc(n) => &mut self.adc.units[usize::from(n)].stream,
+                Request::Timer(n, sources) => {
+                    for (bit, place) in self.tim[usize::from(n)].streams.iter_mut().enumerate() {
+                        if sources >> bit & 1 != 0 && (on || *place == s as u8) {
+                            *place = mark;
+                        }
                     }
+                    continue;
                 }
-                return;
+            };
+            if on || *place == s as u8 {
+                *place = mark;
             }
-        };
-        if on || *place == s as u8 {
-            *place = mark;
         }
     }
 
-    /// Bring a stream's progress up to `now`, or let its peripheral act on a change.
-    fn dma_kick(&mut self, mem: &mut Memory, s: usize) {
-        match self.dma_request(s) {
-            Request::SpiRx(n) | Request::SpiTx(n) => self.spi_kick(mem, usize::from(n)),
-            Request::I2cRx(n) | Request::I2cTx(n) => self.i2c_kick(mem, usize::from(n)),
-            Request::UsartRx(n) | Request::UsartTx(n) => self.usart_kick(mem, usize::from(n)),
-            Request::Timer(n, _) => self.timer_kick(mem, usize::from(n)),
-            Request::None | Request::Adc(_) => {} // conversions move items on their own events
+    /// Bring a stream's progress up to `now`, or let its peripherals act on a change.
+    pub(crate) fn dma_kick(&mut self, mem: &mut Memory, s: usize) {
+        for request in self.dma_requests(s) {
+            match request {
+                Request::SpiRx(n) | Request::SpiTx(n) => self.spi_kick(mem, usize::from(n)),
+                Request::I2cRx(n) | Request::I2cTx(n) => self.i2c_kick(mem, usize::from(n)),
+                Request::UsartRx(n) | Request::UsartTx(n) => self.usart_kick(mem, usize::from(n)),
+                Request::Timer(n, _) => self.timer_kick(mem, usize::from(n)),
+                Request::None | Request::Adc(_) => {} // conversions move items on their own events
+            }
         }
+    }
+
+    pub(crate) fn dma_flags(&self, s: usize) -> u32 {
+        self.dma.flags[s >> 2] >> FLAG_SHIFT[s & 3] & 0x3D
+    }
+    pub(crate) fn dma_clear_flags(&mut self, s: usize, mask: u32) {
+        self.dma.flags[s >> 2] &= !((mask & 0x3D) << FLAG_SHIFT[s & 3]);
+        self.dma_update_irq(s);
+    }
+    /// Which flags of a stream that has ended may still interrupt.
+    pub(crate) fn dma_interrupts(&mut self, s: usize, enables: u32) {
+        const ENABLES: u32 = DMEIE | TEIE | HTIE | TCIE;
+        self.dma.streams[s].cr = self.dma.streams[s].cr & !ENABLES | enables & ENABLES;
+        self.dma_update_irq(s);
     }
 
     /// Count `items` as transferred and raise the flags that go with it.
@@ -381,7 +425,7 @@ impl Soc {
         }
     }
 
-    fn dma_control(&mut self, mem: &mut Memory, s: usize, value: u32) {
+    pub(crate) fn dma_control(&mut self, mem: &mut Memory, s: usize, value: u32) {
         let value = value & 0x0FEF_FFFF;
         let stream = &mut self.dma.streams[s];
         if stream.enabled() {
@@ -430,18 +474,18 @@ impl Soc {
         self.dma_update_irq(s);
     }
 
-    /// Memory to memory, DMA2 only: about four cycles per item.
+    /// Memory to memory, on the F4 for DMA2 only: about four cycles per item.
     fn dma_start_copy(&mut self, s: usize) {
-        if s < 8 {
+        if self.chip.family == Family::F4 && s < 8 {
             self.dma_fail(s);
             return;
         }
-        self.dma.copies[s - 8] = self.now + Cycles::from(self.dma.streams[s].ndtr) * 4;
+        self.dma.copies[s] = self.now + Cycles::from(self.dma.streams[s].ndtr) * 4;
         self.dma_schedule_copies();
     }
 
     fn dma_end_copy(&mut self, s: usize) {
-        if s >= 8 && std::mem::replace(&mut self.dma.copies[s - 8], NEVER) != NEVER {
+        if std::mem::replace(&mut self.dma.copies[s], NEVER) != NEVER {
             self.dma_schedule_copies();
         }
     }
@@ -452,9 +496,9 @@ impl Soc {
     }
 
     pub(crate) fn dma_copy(&mut self, mem: &mut Memory) {
-        for s in 8..16 {
-            if self.dma.copies[s - 8] <= self.now {
-                self.dma.copies[s - 8] = NEVER;
+        for s in 0..16 {
+            if self.dma.copies[s] <= self.now {
+                self.dma.copies[s] = NEVER;
                 self.dma_finish_copy(mem, s);
             }
         }

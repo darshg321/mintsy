@@ -80,8 +80,8 @@ impl Signal {
             })
         } else {
             match name {
-                "USB_OTG_FS_DM" => Some(Self::UsbDm),
-                "USB_OTG_FS_DP" => Some(Self::UsbDp),
+                "USB_OTG_FS_DM" | "USB_DM" => Some(Self::UsbDm),
+                "USB_OTG_FS_DP" | "USB_DP" => Some(Self::UsbDp),
                 _ => None,
             }
         };

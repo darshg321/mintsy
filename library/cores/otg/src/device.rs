@@ -3,6 +3,7 @@
 //! Commands that take a few PHY clocks on silicon (core reset, FIFO flush, endpoint disable) finish at once, so
 //! firmware polling for their end always gets it. Host mode is not modelled: its registers read as zero and forcing
 //! it takes the device off the bus.
+use super::wire::Controller;
 use super::Chip;
 use super::fifo::FifoRam;
 use board::Ns;
@@ -124,7 +125,7 @@ const SETUP_DATA: u32 = 6;
 
 /// How the device answers a token from the host.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Token {
+pub enum Token {
     /// No such endpoint: no answer at all.
     Silent,
     Nak,
@@ -792,3 +793,46 @@ fn write_control(ctl: &mut u32, int: &mut u32, n: usize, value: u32, writable: u
         *ctl |= value & EPENA;
     }
 }
+/// What the wire needs, by the names it has here.
+impl Controller for Device {
+    fn pulled_up(&self) -> bool {
+        self.pulled_up()
+    }
+    fn take_blink(&mut self) -> bool {
+        self.take_blink()
+    }
+    fn address(&self) -> u8 {
+        self.address()
+    }
+    fn bus_reset(&mut self) {
+        self.bus_reset();
+    }
+    fn enumerated(&mut self, now: Ns) {
+        self.enumerated(now);
+    }
+    fn setup_fits(&self) -> bool {
+        self.setup_fits()
+    }
+    fn give_setup(&mut self, packet: [u8; 8]) {
+        self.give_setup(packet);
+    }
+    fn in_token(&self, n: usize) -> Token {
+        self.in_token(n)
+    }
+    fn out_token(&self, n: usize, len: usize) -> Token {
+        self.out_token(n, len)
+    }
+    fn take_in(&mut self, n: usize, into: &mut Vec<u8>) -> (usize, bool) {
+        self.take_in(n, into)
+    }
+    fn give_out(&mut self, n: usize, packet: &[u8], odd: bool) {
+        self.give_out(n, packet, odd);
+    }
+    fn out_size(&self, n: usize) -> usize {
+        self.out_size(n)
+    }
+    fn expects_odd(&self, n: usize) -> bool {
+        self.expects_odd(n)
+    }
+}
+

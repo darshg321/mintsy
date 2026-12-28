@@ -2,7 +2,7 @@
 //!
 //! Every pad knows which peripheral signal is routed to it, and every signal knows its pad, so a peripheral can
 //! find "the pad that is `SPI1_SCK` right now" with one array access.
-use crate::chip::{Chip, PORTS};
+use crate::chip::{Chip, Family, PORTS};
 use crate::signal::Signal;
 use crate::soc::Soc;
 use board::{Level, PinId};
@@ -15,9 +15,9 @@ const PULL_OHMS: f64 = 40e3;
 const DRIVE_OHMS: f64 = 30.0;
 
 pub(crate) const MODE_INPUT: u32 = 0;
-const MODE_OUTPUT: u32 = 1;
-const MODE_ALTERNATE: u32 = 2;
-const MODE_ANALOG: u32 = 3;
+pub(crate) const MODE_OUTPUT: u32 = 1;
+pub(crate) const MODE_ALTERNATE: u32 = 2;
+pub(crate) const MODE_ANALOG: u32 = 3;
 
 /// What a peripheral wants a push-pull pad to do.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -46,6 +46,8 @@ pub(crate) struct Port {
     lckr: u32,
     lock_step: u8,
     afr: [u32; 2],
+    /// CRL and CRH of the F1, see `pads_f1`.
+    pub config: [u32; 2],
     /// Last logic level seen at each pad. A level between the thresholds leaves it alone, as a Schmitt trigger
     /// does.
     pub levels: u32,
@@ -64,6 +66,11 @@ impl Port {
     }
     pub fn mode(&self, pin: usize) -> u32 {
         self.moder >> (pin * 2) & 3
+    }
+    pub fn configure(&mut self, pin: usize, mode: u32, pull: u32, open_drain: bool) {
+        let pair = |old: u32, new: u32| old & !(3 << (pin * 2)) | new << (pin * 2);
+        (self.moder, self.pupdr) = (pair(self.moder, mode), pair(self.pupdr, pull));
+        self.otyper = self.otyper & !(1 << pin) | u32::from(open_drain) << pin;
     }
     fn analog_pins(&self) -> u32 {
         (0..16).filter(|p| self.mode(*p) == MODE_ANALOG).fold(0, |mask, p| mask | 1 << p)
@@ -106,6 +113,7 @@ impl Gpio {
             lckr: 0,
             lock_step: 0,
             afr: [0; 2],
+            config: [0; 2],
             levels: 0,
             pads: [None; 16],
             signals: [Signal::None; 16],
@@ -160,8 +168,7 @@ impl Gpio {
     }
 
     /// Returns the signals that moved: the one that left the pad and the one that arrived.
-    fn reroute(&mut self, chip: &Chip, port: usize, pin: usize) -> Option<(Signal, Signal)> {
-        let new = self.wanted_signal(chip, port, pin);
+    fn reroute(&mut self, port: usize, pin: usize, new: Signal) -> Option<(Signal, Signal)> {
         let old = std::mem::replace(&mut self.ports[port].signals[pin], new);
         if old == new {
             return None;
@@ -251,6 +258,10 @@ impl Soc {
 
     pub(crate) fn gpio_reset_port(&mut self, mem: &mut Memory, port: usize) {
         self.gpio.ports[port].reset(port);
+        if self.chip.family == Family::F1 {
+            self.pads_reset(mem, port);
+            return;
+        }
         self.gpio_reconfigure(mem, port, 0xFFFF);
     }
 
@@ -333,9 +344,13 @@ impl Soc {
         self.pump(mem);
     }
 
-    fn gpio_reconfigure(&mut self, mem: &mut Memory, port: usize, pins: u32) {
+    pub(crate) fn gpio_reconfigure(&mut self, mem: &mut Memory, port: usize, pins: u32) {
         for pin in (0..16).filter(|p| pins >> p & 1 != 0) {
-            if let Some((old, new)) = self.gpio.reroute(&self.chip, port, pin) {
+            let wanted = match self.chip.family {
+                Family::F1 => self.pad_signal(port, pin),
+                Family::F4 => self.gpio.wanted_signal(&self.chip, port, pin),
+            };
+            if let Some((old, new)) = self.gpio.reroute(port, pin, wanted) {
                 for signal in [old, new] {
                     if let Signal::UsartRx(n) | Signal::UsartTx(n) = signal {
                         self.usart_listen(usize::from(n));
@@ -353,10 +368,14 @@ impl Soc {
     }
 
     /// Absolute maximum voltage of a pad (DS8626 tables 7 and 11): PA4 and PA5 are `TTa` pads, and the others lose
-    /// their 5 V tolerance in analog mode.
+    /// their 5 V tolerance in analog mode. The F1 has more pads that never have it (DS5319 table 5, column I/O level).
     fn gpio_limit(&mut self, port: usize, pin: usize) {
+        let never = match self.chip.family {
+            Family::F1 => matches!((port, pin), (0, 0..=7) | (1, 0 | 1 | 5) | (2, 0..=5 | 13..=15) | (3, 0 | 1)),
+            Family::F4 => port == 0 && matches!(pin, 4 | 5),
+        };
         let p = &mut self.gpio.ports[port];
-        let fragile = p.mode(pin) == MODE_ANALOG || port == 0 && matches!(pin, 4 | 5);
+        let fragile = p.mode(pin) == MODE_ANALOG || never;
         if let Some(pad) = p.pads[pin].filter(|_| (p.fragile >> pin & 1 != 0) != fragile) {
             p.fragile ^= 1 << pin;
             self.fabric.limit_volts(pad, -0.3, if fragile { 4.0 } else { 5.5 });
@@ -367,7 +386,7 @@ impl Soc {
     /// whole bytes nobody needs those.
     fn gpio_listen(&mut self, port: usize, pin: usize) {
         let p = &mut self.gpio.ports[port];
-        let wanted = p.shared >> pin & 1 != 0 && p.mode(pin) == MODE_INPUT;
+        let wanted = p.shared >> pin & 1 != 0 && p.mode(pin) == MODE_INPUT && p.signals[pin] == Signal::None;
         if let Some(pad) = p.pads[pin].filter(|_| (p.edges >> pin & 1 != 0) != wanted) {
             p.edges ^= 1 << pin;
             self.fabric.want_edges(pad, wanted);

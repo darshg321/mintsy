@@ -3,21 +3,25 @@
 //! The peripherals are plain structs in their own modules. Work that crosses them (a DMA stream feeding an SPI
 //! that talks to a chip on the board) is written as `impl Soc` blocks next to the peripheral it belongs to.
 use crate::adc::Adcs;
-use crate::chip::{Block, Chip, Gate, I2CS, SPIS, TIMS, USARTS, Unit, Vector, line};
+use crate::chip::{Block, Chip, Family, Gate, I2CS, SPIS, TIMS, USARTS, Unit, Vector, line};
 use crate::clock::Clock;
 use crate::dma::Dma;
 use crate::events::{Events, NEVER, slot};
 use crate::exti::Exti;
 use crate::flash::Flash;
+use crate::flash_pages::Pages;
 use crate::gpio::Gpio;
 use crate::i2c::I2c;
 use crate::misc::{Crc, Rng};
-use crate::rcc::{HSI_HZ, Rcc, ResetCause};
+use crate::pads_f1::Afio;
+use crate::rcc::{Rcc, ResetCause};
 use crate::rtc::Rtc;
+use crate::rtc_f1::Counter;
 use crate::signal::Signal;
 use crate::spi::Spi;
 use crate::timer::Timer;
 use crate::usart::Usart;
+use crate::usb_device::UsbDevice;
 use crate::watchdog::{Iwdg, Wwdg};
 use board::{Ahead, Fabric, Kind, Ns, PartId, PinEvent, PinId, Severity};
 use cortexm::{Bus, BusError, Cycles, Memory, Width};
@@ -49,6 +53,10 @@ pub struct Soc {
     pub(crate) exti: Exti,
     pub(crate) rcc: Rcc,
     pub(crate) flash: Flash,
+    /// What the F1 has in place of `flash`, `rtc` and SYSCFG.
+    pub(crate) pages: Pages,
+    pub(crate) counter: Counter,
+    pub(crate) afio: Afio,
     pub(crate) dma: Dma,
     pub(crate) spi: [Spi; SPIS],
     pub(crate) i2c: [I2c; I2CS],
@@ -64,6 +72,8 @@ pub struct Soc {
     pub(crate) crc: Crc,
     pub(crate) rng: Rng,
     pub(crate) otg: Otg,
+    /// The other USB controller, in the chips that have it: `Chip::has_usb_device`.
+    pub(crate) usb_device: UsbDevice,
     /// Units already reported as not simulated or used without their clock.
     reported: Vec<Unit>,
     /// Board event time the `BOARD` slot was computed from.
@@ -77,7 +87,9 @@ pub struct Soc {
 impl Soc {
     pub(crate) fn new(fabric: &Fabric, part: PartId, chip: Chip) -> Self {
         let crystal = |name: &str| fabric.pin_of(part, name).and_then(|pin| fabric.crystal_hz(pin));
-        let rcc = Rcc::new(crystal("PH0"), crystal("PC14"));
+        // the oscillator pads go by the name of their port, which is another one from family to family
+        let hse = ["PH0", "PF0", "OSC_IN", "PD0"].into_iter().find_map(crystal);
+        let rcc = Rcc::new(chip.family, hse, crystal("PC14"));
         let gpio = Gpio::new(|name| fabric.pin_of(part, name), |pin| fabric.meets_processor(pin));
         Self {
             mcu_name: fabric.part_name(part).to_owned(),
@@ -86,7 +98,7 @@ impl Soc {
             now: 0,
             skew: 0,
             is_stalled: false,
-            clock: Clock::new(HSI_HZ),
+            clock: Clock::new(chip.family.hsi_hz()),
             events: Events::new(),
             irq: [0; _],
             pending: [0; _],
@@ -94,12 +106,15 @@ impl Soc {
             exti: Exti::default(),
             rcc,
             flash: Flash::new(),
+            pages: Pages::new(),
+            counter: Counter::new(),
+            afio: Afio::default(),
             dma: Dma::new(),
             spi: std::array::from_fn(|_| Spi::new()),
             i2c: std::array::from_fn(|_| I2c::new()),
             usart: std::array::from_fn(|_| Usart::new()),
             tim: std::array::from_fn(|t| Timer::new(chip.shapes[t])),
-            adc: Adcs::new(),
+            adc: Adcs::new(chip.family),
             reference: fabric.pin_of(part, "VREF+").or_else(|| fabric.pin_of(part, "VDDA")),
             rtc: Rtc::new(),
             backup: vec![0; 1024],
@@ -108,6 +123,7 @@ impl Soc {
             crc: Crc::new(),
             rng: Rng::new(),
             otg: Otg::new(&otg::STM32F405),
+            usb_device: UsbDevice::new(),
             reported: Vec::new(),
             chip,
             board_event: None,
@@ -142,10 +158,14 @@ impl Soc {
         self.rng = Rng::new();
         self.iwdg = Iwdg::new();
         self.otg.reset();
+        self.usb_device.reset();
         self.flash_reset();
+        self.pages = Pages::new();
+        self.afio = Afio::default();
         self.rcc_reset(cause);
         if cause == ResetCause::PowerOn {
             self.rtc_backup_reset();
+            self.counter = Counter::new();
             self.backup.fill(0);
         }
         self.rtc_clock_changed();
@@ -170,6 +190,10 @@ impl Soc {
                 self.set_irq(line::WWDG, false);
             }
             Unit::Crc => self.crc = Crc::new(),
+            Unit::UsbDevice => {
+                self.usb_device.reset();
+                self.schedule_usb();
+            }
             Unit::Otg => {
                 self.otg.reset();
                 self.schedule_usb();
@@ -255,6 +279,10 @@ impl Soc {
     }
 
     pub(crate) fn schedule_usb(&mut self) {
+        if self.chip.has_usb_device {
+            self.usb_device_schedule();
+            return;
+        }
         let at = self.otg.next_event().map_or(NEVER, |ns| self.clock.cycles_at(ns));
         self.events.set(slot::USB, at);
         let irq = self.otg.irq();
@@ -272,11 +300,16 @@ impl Soc {
                     self.pump(mem);
                 }
                 slot::USB => {
-                    self.otg.tick(self.clock.ns(self.now));
+                    if self.chip.has_usb_device {
+                        self.usb_device_event();
+                    } else {
+                        self.otg.tick(self.clock.ns(self.now));
+                    }
                     self.schedule_usb();
                 }
                 slot::RCC => self.rcc_update(),
                 slot::FLASH => self.flash_event(),
+                slot::RTC if self.chip.family == Family::F1 => self.counter_update(),
                 slot::RTC => self.rtc_event(),
                 slot::WWDG => self.wwdg_event(),
                 slot::COPY => self.dma_copy(mem),
@@ -350,18 +383,27 @@ impl Soc {
             return Ok(0);
         }
         Ok(match block.unit {
+            Unit::Gpio(n) if self.chip.family == Family::F1 => self.pads_read(usize::from(n), offset),
             Unit::Gpio(n) => self.gpio.read(usize::from(n), offset),
             Unit::Tim(n) => self.timer_read(mem, usize::from(n), offset),
+            Unit::Dma(n) if self.chip.family == Family::F1 => self.channels_read(mem, usize::from(n), offset),
             Unit::Dma(n) => self.dma_read(mem, usize::from(n), offset),
             Unit::Spi(n) => self.spi_read(mem, usize::from(n), offset),
             Unit::Usart(n) => self.usart_read(usize::from(n), offset),
             Unit::I2c(n) => self.i2c_read(mem, usize::from(n), offset),
+            Unit::Adc if self.chip.family == Family::F1 => self.older_adc_read(address),
             Unit::Adc => self.adc_read(offset),
             Unit::Exti => self.exti_read(offset),
             Unit::Syscfg => self.syscfg_read(offset),
             Unit::Rcc => self.rcc_read(offset),
+            Unit::Flash if self.chip.family == Family::F1 => self.pages_read(offset),
             Unit::Flash => self.flash_read(offset),
+            Unit::Afio => self.afio_read(offset),
+            Unit::Bkp => self.backup[(offset / 4) as usize],
+            Unit::UsbDevice => self.usb_device_read(offset),
+            Unit::UsbMemory => self.usb_device.memory_read(address),
             Unit::Pwr => self.pwr_read(offset),
+            Unit::Rtc if self.chip.family == Family::F1 => self.counter_read(offset),
             Unit::Rtc => self.rtc_read(offset),
             Unit::Iwdg => self.iwdg.read(offset, self.clock.ns(self.now)),
             Unit::Wwdg => self.wwdg_read(offset),
@@ -388,18 +430,31 @@ impl Soc {
             return Ok(());
         }
         match block.unit {
+            Unit::Gpio(n) if self.chip.family == Family::F1 => self.pads_write(mem, usize::from(n), offset, value),
             Unit::Gpio(n) => self.gpio_write(mem, usize::from(n), offset, value),
             Unit::Tim(n) => self.timer_write(mem, usize::from(n), offset, value),
+            Unit::Dma(n) if self.chip.family == Family::F1 => self.channels_write(mem, usize::from(n), offset, value),
             Unit::Dma(n) => self.dma_write(mem, usize::from(n), offset, value),
             Unit::Spi(n) => self.spi_write(mem, usize::from(n), offset, value),
             Unit::Usart(n) => self.usart_write(mem, usize::from(n), offset, value),
             Unit::I2c(n) => self.i2c_write(mem, usize::from(n), offset, value),
+            Unit::Adc if self.chip.family == Family::F1 => self.older_adc_write(address, value),
             Unit::Adc => self.adc_write(offset, value),
             Unit::Exti => self.exti_write(offset, value),
             Unit::Syscfg => self.syscfg_write(mem, offset, value),
             Unit::Rcc => self.rcc_write(mem, offset, value),
+            Unit::Flash if self.chip.family == Family::F1 => self.pages_write(mem, offset, value),
             Unit::Flash => self.flash_write_register(mem, offset, value),
+            Unit::Afio => self.afio_write(mem, offset, value),
+            Unit::Bkp => {
+                if self.rcc.pwr_cr >> 8 & 1 != 0 {
+                    self.backup[(offset / 4) as usize] = value & 0xFFFF;
+                }
+            }
+            Unit::UsbDevice => self.usb_device_write(offset, value),
+            Unit::UsbMemory => self.usb_device.memory_write(address, value),
             Unit::Pwr => self.pwr_write(offset, value),
+            Unit::Rtc if self.chip.family == Family::F1 => self.counter_write(offset, value),
             Unit::Rtc => self.rtc_write(offset, value),
             Unit::Iwdg => {
                 let now = self.ns();
@@ -440,7 +495,7 @@ impl Soc {
         let value = value & mask;
         let word = match self.chip.block(address).unit {
             // BSRR takes the halves it gets; the missing one does nothing
-            Unit::Gpio(_) if address & 0x3FC == 0x18 => value << shift,
+            Unit::Gpio(_) if address & 0x3FC == if self.chip.family == Family::F1 { 0x10 } else { 0x18 } => value << shift,
             Unit::Gpio(_) | Unit::Rcc | Unit::Flash | Unit::Dma(_) | Unit::Crc | Unit::Backup | Unit::Rng => {
                 self.read_word(mem, aligned)? & !(mask << shift) | value << shift
             }
@@ -514,7 +569,15 @@ impl Bus for Soc {
             return self.write_word(mem, byte & !3, old & !(1 << shift) | (value & 1) << shift);
         }
         if address.wrapping_sub(self.chip.flash_at) < self.chip.flash_bytes {
-            self.flash_program(mem, address, width, value);
+            if self.chip.family == Family::F1 {
+                self.pages_program(mem, address, width, value);
+            } else {
+                self.flash_program(mem, address, width, value);
+            }
+            return Ok(());
+        }
+        if self.chip.family == Family::F1 && address & !15 == self.chip.system.option {
+            self.pages_program(mem, address, width, value);
             return Ok(());
         }
         self.write_sized(mem, address, width, value)

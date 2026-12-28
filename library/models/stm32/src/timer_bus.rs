@@ -222,6 +222,7 @@ impl Soc {
             }
             0x20 => {
                 timer.ccer = half;
+                self.signals_moved_by(mem);
                 outputs = true;
             }
             0x24 => timer.set_count(value),

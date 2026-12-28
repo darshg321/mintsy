@@ -14,7 +14,9 @@ mod wire;
 
 use board::{Control, Ns, UsbFunction};
 use device::Device;
-use wire::Wire;
+
+pub use device::Token;
+pub use wire::{Controller, Wire};
 
 /// How the controller was built into a chip.
 #[derive(Debug)]

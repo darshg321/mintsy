@@ -141,7 +141,7 @@ impl Soc {
     /// The flash works for this long. The core runs from flash, so its next fetch waits until then while the rest of
     /// the chip goes on (RM0090 3.6): no interrupt is served and no watchdog fed. Code that waits in RAM would run on
     /// in reality; here it only finds the work already done.
-    fn flash_busy(&mut self, mem: &mut Memory, time: Ns) {
+    pub(crate) fn flash_busy(&mut self, mem: &mut Memory, time: Ns) {
         self.flash.sr |= BSY;
         let at = self.clock.cycles_at(self.ns() + time);
         self.events.set(slot::FLASH, at);

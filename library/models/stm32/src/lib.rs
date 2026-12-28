@@ -5,6 +5,7 @@
 //! Time inside the chip is counted in HCLK cycles, because every bus and timer clock is a whole fraction of
 //! HCLK. Only the board, USB and the watchdog clocks live in nanoseconds.
 mod adc;
+mod channels;
 mod chip;
 mod clock;
 mod dma;
@@ -12,14 +13,17 @@ mod events;
 mod exti;
 mod firmware;
 mod flash;
+mod flash_pages;
 mod gpio;
 mod i2c;
 mod machine;
 mod misc;
+mod pads_f1;
 mod paced;
 mod pwm;
 mod rcc;
 mod rtc;
+mod rtc_f1;
 mod signal;
 mod soc;
 mod spi;
@@ -28,6 +32,7 @@ mod supply;
 mod tests;
 mod timer;
 mod timer_bus;
+mod usb_device;
 mod usart;
 mod watchdog;
 
@@ -63,6 +68,8 @@ pub const STM32: Model = Model {
         "VDDUSB",
         "VDDIO2",
         "VLCD",
+        "OSC_IN",
+        "OSC_OUT",
         "NC",
     ],
     required: &["VDD", "VSS", "NRST", "BOOT0", "PA0"],

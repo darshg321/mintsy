@@ -143,6 +143,12 @@ impl Usart {
         format!("{bits}{letter}{}", if self.cr2 >> 12 & 3 >= 2 { 2 } else { 1 })
     }
 
+    pub fn sends(&self) -> bool {
+        self.on(TE)
+    }
+    pub fn listens_on_rx(&self) -> bool {
+        self.on(RE) && self.cr3 & HDSEL == 0
+    }
     /// The line rests high while the transmitter is on. In half-duplex mode it lets go between characters.
     pub fn idle_level(&self) -> Output {
         if self.on(TE) && self.cr3 & HDSEL == 0 { Output::High } else { Output::Off }
@@ -379,9 +385,13 @@ impl Soc {
                     (u.shifting, u.waiting, u.idle_at) = (None, None, None);
                     u.sr |= TXE | TC;
                 }
+                self.signals_moved_by(mem);
             }
             0x10 => u.cr2 = value,
-            0x14 => u.cr3 = value,
+            0x14 => {
+                u.cr3 = value;
+                self.signals_moved_by(mem);
+            }
             0x18 => u.gtpr = value,
             _ => {}
         }

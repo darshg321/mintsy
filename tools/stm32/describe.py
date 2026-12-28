@@ -17,7 +17,7 @@ from pathlib import Path
 # KiB of address space of units that take more than one block of 1 KiB
 LARGE = {"USB_OTG_FS": 256, "USB_OTG_HS": 256, "ETH": 5, "BKPSRAM": 4, "DMA2D": 3, "FMC": 4, "FSMC": 4, "QUADSPI": 5}
 # not units of their own: parts of the core, areas that repeat what another entry says
-SKIP = re.compile(r"^(NVIC|SCB|STK|SYSTICK|UID|VREFINTCAL|TS_CAL\d|USBRAM|FDCANRAM\d|DBGMCU|SCB_.*|OPAMP\d|COMP\d|ADC\d*_COMMON|AFIO_.*)$")
+SKIP = re.compile(r"^(NVIC|SCB|STK|SYSTICK|UID|VREFINTCAL|TS_CAL\d|FDCANRAM\d|DBGMCU|SCB_.*|OPAMP\d|COMP\d|ADC\d*_COMMON|AFIO_.*)$")
 # start and KiB of the memory with ST's bootloader and the option bytes behind it, from the memory maps of the reference manuals
 SYSTEM = {"STM32F1": (0x1FFFF000, 2, 0x1FFFF800), "STM32F0": (0x1FFFC800, 14, 0x1FFFF800), "STM32F4": (0x1FFF0000, 32, 0x1FFFC000),
           "STM32G0": (0x1FFF0000, 30, 0x1FFF7800), "STM32G4": (0x1FFF0000, 30, 0x1FFF7800), "STM32L4": (0x1FFF0000, 30, 0x1FFF7800)}
@@ -45,13 +45,23 @@ def gate_bits(header):
 
 def gate_of(unit, bits):
     enable = (unit.get("rcc") or {}).get("enable")
-    if not enable:
+    if not enable or unit["name"] == "FLASH":  # the flash interface has a clock of its own only while the core sleeps
         return None
     register, field = enable["register"], enable["field"].removesuffix("EN")
-    for name in (field, field.replace("USB_", ""), field.replace("USB_OTG_", "OTG"), field.replace("GPIO", "IOP"), field + "MAC", field.replace("QUADSPI", "QSPI"), unit["name"]):
+    for name in (field, field.replace("USB_", ""), field.replace("USB_OTG_", "OTG"), field.replace("GPIO", "IOP"), field + "MAC", field + "1", field.replace("QUADSPI", "QSPI"), unit["name"]):
         if (register, name) in bits:
             return f"{register}.{bits[register, name]}"
     sys.exit(f"no bit for {register} {field} of {unit['name']}")
+
+
+def remap_of(afio, header):
+    """Register, lowest bit and number of bits of a remap field: "MAPR.8.2"."""
+    register, field = afio["register"], afio["field"].replace("CAN1_", "CAN_")
+    at = re.search(rf"#define\s+AFIO_{register}_{field}_Pos\s+\((\d+)U\)", header)
+    mask = re.search(rf"#define\s+AFIO_{register}_{field}_Msk\s+\((0x[0-9A-Fa-f]+)UL", header)
+    if not at or not mask:
+        return None  # only another line of the family can move it
+    return f"{register}.{at[1]}.{int(mask[1], 16).bit_length()}"
 
 
 def kind_of(unit):
@@ -73,6 +83,7 @@ def main():
     bits = gate_bits(header)
     chips = [json.loads((Path(source) / f"{part}.json").read_text()) for part in parts]
     core = chips[0]["cores"][0]
+    remaps = any(unit["name"] == "AFIO" for unit in core["peripherals"])
 
     units, pins, packages = OrderedDict(), {}, OrderedDict()
     for chip in chips:
@@ -86,9 +97,10 @@ def main():
                 if QUIET.match(signal) or "I2S" in pin["signal"]:
                     continue
                 row = pins.setdefault(pin["pin"], {})
-                if "afio" in pin and pin["afio"]:
-                    way = pin["afio"]
-                    row[signal] = f"{way['field']}={'/'.join(str(v) for v in way['values'])}" if way.get("field") else ""
+                if remaps and not re.match(r"ADC\d|DAC|SYS", name):
+                    # the F1 has no function numbers: these are the values of the remap field that bring the signal here
+                    ways = (unit.get("afio") or {}).get("values", [{"value": 0, "pins": [pin["pin"]]}])
+                    row[signal] = "/".join(str(way["value"]) for way in ways if pin["pin"] in way["pins"])
                 else:
                     row[signal] = pin.get("af", "")
             if name in units:
@@ -101,6 +113,9 @@ def main():
             gate = gate_of(unit, bits)
             if gate:
                 row.append(("gate", f'"{gate}"'))
+            remap = remap_of(unit["afio"], header) if unit.get("afio") else None
+            if remap:
+                row.append(("remap", f'"{remap}"'))
             lines = OrderedDict()
             for line in unit.get("interrupts", []):
                 lines[line["signal"]] = names[line["interrupt"]]

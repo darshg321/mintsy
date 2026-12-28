@@ -108,6 +108,10 @@ impl Soc {
 
     /// RTCEN, RTCSEL or an oscillator changed.
     pub(crate) fn rtc_clock_changed(&mut self) {
+        if self.chip.family == crate::chip::Family::F1 {
+            self.counter_clocked();
+            return;
+        }
         let prescaler = u64::from((self.rtc.prer >> 16 & 0x7F) + 1) * u64::from((self.rtc.prer & 0x7FFF) + 1);
         // The calendar counts real seconds only when the prescalers match the clock; anything else is a
         // firmware bug that shows up as a stopped clock here.

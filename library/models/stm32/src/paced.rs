@@ -3,7 +3,7 @@
 //! Betaflight bit-bangs `DShot` this way: 51 words from memory to a port's BSRR, one per compare match, then a
 //! few hundred reads of IDR to record the ESC's answer. The whole transfer is worked out at its end: outgoing
 //! words become one `Wave` per pad, and incoming samples are read out of the waves other parts sent.
-use crate::chip::Unit;
+use crate::chip::{Family, Unit};
 use crate::dma::{Cursor, NO_STREAM, source};
 use crate::events::NEVER;
 use crate::gpio::MODE_INPUT;
@@ -41,6 +41,11 @@ pub(crate) struct Feed {
     step: Cycles,
 }
 
+/// The F1 has the data registers of its ports elsewhere.
+fn older_pads(unit: Unit, family: Family) -> bool {
+    family == Family::F1 && matches!(unit, Unit::Gpio(_))
+}
+
 impl Soc {
     /// The stream serving `event` of timer `t`, if the timer requests it.
     fn paced_stream(&self, t: usize, event: usize) -> Option<usize> {
@@ -55,8 +60,15 @@ impl Soc {
 
     fn paced_target(&self, t: usize, stream: usize) -> Target {
         let address = self.dma.streams[stream].par;
-        let offset = address & 0x3FF;
-        match self.chip.block(address).unit {
+        let unit = self.chip.block(address).unit;
+        let offset = match address & 0x3FF {
+            0x0C if older_pads(unit, self.chip.family) => ODR,
+            0x10 if older_pads(unit, self.chip.family) => BSRR,
+            0x08 if older_pads(unit, self.chip.family) => IDR,
+            offset if older_pads(unit, self.chip.family) => offset | 0x400, // none of the data registers
+            offset => offset,
+        };
+        match unit {
             Unit::Gpio(port) if matches!(offset, ODR | BSRR) => Target::Port(usize::from(port), offset),
             Unit::Tim(n) if usize::from(n) == t && offset == DMAR => {
                 let dcr = self.tim[t].dcr;

@@ -4,7 +4,7 @@
 //! What the computer asks for goes over the bus while it asks: the device takes or gives a packet when it is ready for it,
 //! as long as the bus had the time to carry it. A real computer asks a silent device again and again; here it only asks
 //! as often as it looks, so an idle port costs nothing.
-use super::device::{Device, ENDPOINTS, FRAME_NS, MAX_PACKET, Token};
+use super::device::{ENDPOINTS, FRAME_NS, MAX_PACKET, Token};
 use board::{Control, Ns};
 
 const MS: Ns = 1_000_000;
@@ -76,7 +76,33 @@ struct Pipe {
     end_due: bool,
 }
 
-pub(super) struct Wire {
+/// A device controller as the wire sees it. `n` is the number of an endpoint.
+pub trait Controller {
+    /// The device shows itself on the bus by pulling D+ up.
+    fn pulled_up(&self) -> bool;
+    /// True once after the pull-up dropped for less than the host's next look.
+    fn take_blink(&mut self) -> bool;
+    fn address(&self) -> u8;
+    /// The host started a bus reset.
+    fn bus_reset(&mut self);
+    /// The host ended the bus reset and starts sending frames.
+    fn enumerated(&mut self, now: Ns);
+    /// There is room for a SETUP packet.
+    fn setup_fits(&self) -> bool;
+    fn give_setup(&mut self, packet: [u8; 8]);
+    /// How the device answers when it is asked for data, and when it is offered some.
+    fn in_token(&self, n: usize) -> Token;
+    fn out_token(&self, n: usize, len: usize) -> Token;
+    /// Collects the packet `in_token` announced. Returns its length and data toggle.
+    fn take_in(&mut self, n: usize, into: &mut Vec<u8>) -> (usize, bool);
+    /// Delivers a packet `out_token` agreed to.
+    fn give_out(&mut self, n: usize, packet: &[u8], odd: bool);
+    /// The size of the packets of an OUT endpoint, and the data toggle that it expects.
+    fn out_size(&self, n: usize) -> usize;
+    fn expects_odd(&self, n: usize) -> bool;
+}
+
+pub struct Wire {
     cable: bool,
     phase: Phase,
     /// End of the phase.
@@ -149,7 +175,7 @@ impl Wire {
     }
 
     /// Runs after every change of the device: notices it coming and going, and sends an empty packet that waits.
-    pub fn follow(&mut self, now: Ns, device: &mut Device) {
+    pub fn follow(&mut self, now: Ns, device: &mut impl Controller) {
         let blinked = device.take_blink();
         let is_there = self.cable && device.pulled_up();
         if self.phase != Phase::Gone && (blinked || !is_there) {
@@ -165,7 +191,7 @@ impl Wire {
         }
     }
 
-    pub fn tick(&mut self, now: Ns, device: &mut Device) {
+    pub fn tick(&mut self, now: Ns, device: &mut impl Controller) {
         if self.timer.is_none_or(|at| at > now) {
             return;
         }
@@ -190,7 +216,7 @@ impl Wire {
         (self.phase, self.timer) = (phase, Some(until));
     }
 
-    fn reset_bus(&mut self, now: Ns, device: &mut Device) {
+    fn reset_bus(&mut self, now: Ns, device: &mut impl Controller) {
         self.enter(Phase::Reset, now + RESET_NS);
         (self.address, self.is_configured, self.request) = (0, false, None);
         (self.outs, self.ins) = Default::default();
@@ -210,7 +236,7 @@ impl Wire {
 
     // ---- control transfers -------------------------------------------------------------------------------------------
 
-    pub fn control(&mut self, now: Ns, device: &mut Device, setup: [u8; 8], data: &[u8]) -> Control {
+    pub fn control(&mut self, now: Ns, device: &mut impl Controller, setup: [u8; 8], data: &[u8]) -> Control {
         match self.phase {
             Phase::Idle => self.reset_bus(now, device),
             Phase::Probe => match self.request(now, device, GET_DEVICE, &[]) {
@@ -233,7 +259,7 @@ impl Wire {
     }
 
     /// Starts a request or goes on with it.
-    fn request(&mut self, now: Ns, device: &mut Device, setup: [u8; 8], data: &[u8]) -> Control {
+    fn request(&mut self, now: Ns, device: &mut impl Controller, setup: [u8; 8], data: &[u8]) -> Control {
         let is_same = |request: &Request| {
             request.setup == setup && (request.is_input() || request.data == data) && now <= request.asked + FORGOTTEN_NS
         };
@@ -251,7 +277,7 @@ impl Wire {
         answer
     }
 
-    fn go_on(&mut self, now: Ns, device: &mut Device, request: &mut Request) -> Control {
+    fn go_on(&mut self, now: Ns, device: &mut impl Controller, request: &mut Request) -> Control {
         // a device that uses another address stays silent; it may switch before SET_ADDRESS is over
         if device.address() != self.address && request.setup[..2] != SET_ADDRESS[..2] {
             return Control::Later;
@@ -332,21 +358,21 @@ impl Wire {
 
     // ---- data ---------------------------------------------------------------------------------------------------------
 
-    fn is_open(&self, device: &Device) -> bool {
+    fn is_open(&self, device: &impl Controller) -> bool {
         self.phase == Phase::Open && device.address() == self.address
     }
     fn pipe(endpoint: u8) -> Option<usize> {
         Some(usize::from(endpoint & 0x0F)).filter(|n| (1..ENDPOINTS).contains(n))
     }
 
-    pub fn is_halted(&self, device: &Device, endpoint: u8) -> bool {
+    pub fn is_halted(&self, device: &impl Controller, endpoint: u8) -> bool {
         let Some(n) = Self::pipe(endpoint).filter(|_| self.is_open(device)) else { return false };
         let token = if endpoint & 0x80 != 0 { device.in_token(n) } else { device.out_token(n, 0) };
         token == Token::Stall
     }
 
     /// One packet, if the device takes it now.
-    fn send(&mut self, now: Ns, device: &mut Device, n: usize, packet: &[u8]) -> bool {
+    fn send(&mut self, now: Ns, device: &mut impl Controller, n: usize, packet: &[u8]) -> bool {
         if !self.is_open(device)
             || !matches!(device.out_token(n, packet.len()), Token::Data(_))
             || !self.take_time(now, packet.len())
@@ -359,7 +385,7 @@ impl Wire {
         true
     }
 
-    pub fn bulk_out(&mut self, now: Ns, device: &mut Device, endpoint: u8, data: &[u8]) -> usize {
+    pub fn bulk_out(&mut self, now: Ns, device: &mut impl Controller, endpoint: u8, data: &[u8]) -> usize {
         let Some(n) = Self::pipe(endpoint) else { return 0 };
         if self.outs[n].end_due {
             return 0;
@@ -372,7 +398,7 @@ impl Wire {
         data.chunks(size).take_while(|packet| self.send(now, device, n, packet)).map(<[u8]>::len).sum()
     }
 
-    pub fn bulk_in(&mut self, now: Ns, device: &mut Device, endpoint: u8) -> Option<Vec<u8>> {
+    pub fn bulk_in(&mut self, now: Ns, device: &mut impl Controller, endpoint: u8) -> Option<Vec<u8>> {
         let n = Self::pipe(endpoint).filter(|_| self.is_open(device))?;
         while let Token::Data(len) = device.in_token(n) {
             if !self.take_time(now, len) {

@@ -1,11 +1,12 @@
 //! RCC (RM0090 chapter 7): clock tree, peripheral clock gates and resets, reset flags. Also PWR (chapter 5).
-use crate::chip::{Gate, line};
+//!
+//! The F1 (RM0008 chapter 7) has the same registers under other addresses, `f1_offset`, and another PLL.
+use crate::chip::{Family, Gate, line};
 use crate::events::{NEVER, slot};
 use crate::soc::Soc;
 use board::{Kind, Ns, Severity};
 use cortexm::{Cycles, Memory};
 
-pub(crate) const HSI_HZ: u64 = 16_000_000;
 pub(crate) const LSI_HZ: u64 = 32_000;
 /// DS8626 table 38: 2 ms typical. Kept shorter because start-up loops count iterations, and the core model
 /// does not charge flash wait states for them.
@@ -52,6 +53,7 @@ struct Source {
 
 #[derive(Debug)]
 pub(crate) struct Rcc {
+    family: Family,
     cr: u32,
     pllcfgr: u32,
     cfgr: u32,
@@ -88,15 +90,17 @@ pub(crate) struct Rcc {
 const LPENR_RESET: [u32; 5] = [0x7E67_91FF, 0x0000_00F1, 0x0000_0001, 0x36FE_C9FF, 0x0007_5F33];
 
 impl Rcc {
-    pub fn new(hse_hz: Option<f64>, lse_hz: Option<f64>) -> Self {
+    pub fn new(family: Family, hse_hz: Option<f64>, lse_hz: Option<f64>) -> Self {
         let whole = |hz: Option<f64>| hz.filter(|h| *h >= 1.0).map(|h| h.round() as u64);
         let on = Source { on: true, ready_at: Some(0), ready: true };
         Self {
+            family,
             cr: 0x81,
             pllcfgr: 0x2400_3010,
             cfgr: 0,
             cir: 0,
-            enr: [0x0010_0000, 0, 0, 0, 0],
+            // the core-coupled memory of the F4, SRAM and flash interface of the F1
+            enr: [if family == Family::F1 { 0x14 } else { 0x0010_0000 }, 0, 0, 0, 0],
             rstr: [0; 5],
             lpenr: LPENR_RESET,
             bdcr: 0,
@@ -123,7 +127,7 @@ impl Rcc {
 
     /// Everything but the backup domain and the reset flags goes back to its reset value.
     fn restart(&mut self, cause: ResetCause) {
-        let fresh = Self::new(None, None);
+        let fresh = Self::new(self.family, None, None);
         *self = Self {
             hse_hz: self.hse_hz,
             lse_hz: self.lse_hz,
@@ -138,19 +142,31 @@ impl Rcc {
         }
     }
 
+    fn hsi_hz(&self) -> u64 {
+        self.family.hsi_hz()
+    }
     fn pll_input_hz(&self) -> Option<u64> {
-        if self.pllcfgr >> 22 & 1 != 0 { self.hse_hz.filter(|_| self.hse.ready) } else { self.hsi.ready.then_some(HSI_HZ) }
+        if self.family == Family::F1 {
+            // PLLSRC and PLLXTPRE, RM0008 7.3.2
+            let crystal = self.hse_hz.filter(|_| self.hse.ready).map(|hz| hz >> (self.cfgr >> 17 & 1));
+            return if self.cfgr >> 16 & 1 != 0 { crystal } else { self.hsi.ready.then_some(self.hsi_hz() / 2) };
+        }
+        if self.pllcfgr >> 22 & 1 != 0 { self.hse_hz.filter(|_| self.hse.ready) } else { self.hsi.ready.then_some(self.hsi_hz()) }
     }
     fn vco_hz(&self) -> Option<u64> {
+        if self.family == Family::F1 {
+            return Some(self.pll_input_hz()? * u64::from((self.cfgr >> 18 & 15) + 2).min(16)); // PLLMUL
+        }
         let (m, n) = (u64::from(self.pllcfgr & 0x3F), u64::from(self.pllcfgr >> 6 & 0x1FF));
         (m >= 2).then_some(())?;
         Some(self.pll_input_hz()? * n / m)
     }
     fn sysclk_hz(&self) -> u64 {
         match self.active {
-            1 => self.hse_hz.unwrap_or(HSI_HZ),
-            2 => self.vco_hz().map_or(HSI_HZ, |vco| vco / u64::from(((self.pllcfgr >> 16 & 3) + 1) * 2)),
-            _ => HSI_HZ,
+            1 => self.hse_hz.unwrap_or(self.hsi_hz()),
+            2 if self.family == Family::F1 => self.vco_hz().unwrap_or(self.hsi_hz()),
+            2 => self.vco_hz().map_or(self.hsi_hz(), |vco| vco / u64::from(((self.pllcfgr >> 16 & 3) + 1) * 2)),
+            _ => self.hsi_hz(),
         }
     }
     fn ahb_div(&self) -> u64 {
@@ -162,6 +178,11 @@ impl Rcc {
     }
     /// The 48 MHz clock for USB and the random number generator, `None` while the PLL is off.
     pub fn usb_hz(&self) -> Option<u64> {
+        if self.family == Family::F1 {
+            // USBPRE: divided by 1.5, or not at all
+            let pll = self.vco_hz().filter(|_| self.pll.ready)?;
+            return Some(if self.cfgr >> 22 & 1 != 0 { pll } else { pll * 2 / 3 });
+        }
         let sai = self.more[0];
         if self.more[3] >> 27 & 1 != 0 {
             // F446: the third PLL can make it, RM0390 6.3.23 and 6.3.25
@@ -176,6 +197,7 @@ impl Rcc {
         match self.bdcr >> 8 & 3 {
             1 => self.lse_hz.filter(|_| self.lse.ready),
             2 => self.lsi.ready.then_some(LSI_HZ),
+            3 if self.family == Family::F1 => self.hse_hz.filter(|_| self.hse.ready).map(|hz| hz / 128),
             3 => match self.cfgr >> 16 & 31 {
                 n @ 2.. => self.hse_hz.filter(|_| self.hse.ready).map(|hz| hz / u64::from(n)),
                 _ => None,
@@ -194,6 +216,16 @@ impl Rcc {
         gate != Gate::NONE && self.rstr[usize::from(gate.register)] >> gate.bit & 1 != 0
     }
 
+    /// HCLK cycles per clock of APB1 and APB2.
+    fn apb_dividers(&self) -> [u32; 2] {
+        let first = if self.family == Family::F1 { 8 } else { 10 };
+        [apb_divider(self.cfgr >> first & 7), apb_divider(self.cfgr >> (first + 3) & 7)]
+    }
+    /// Clocks of APB2 per clock of the converters of the F1.
+    pub fn adc_divider(&self) -> u64 {
+        u64::from((self.cfgr >> 14 & 3) + 1) * 2
+    }
+
     pub fn start_lsi(&mut self, now: Ns) {
         if !self.lsi.on {
             self.lsi = Source { on: true, ready_at: Some(now + LSI_START), ready: false };
@@ -210,10 +242,27 @@ fn apb_divider(bits: u32) -> u32 {
     if bits & 4 == 0 { 1 } else { 2 << (bits & 3) }
 }
 
+/// Where the F4 has the register that the F1 has here (RM0008 7.3.11).
+fn f1_offset(offset: u32) -> u32 {
+    match offset {
+        0x00 => 0x00, // CR
+        0x04 => 0x08, // CFGR
+        0x08 => 0x0C, // CIR
+        0x0C => 0x24, // APB2RSTR
+        0x10 => 0x20, // APB1RSTR
+        0x14 => 0x30, // AHBENR
+        0x18 => 0x44, // APB2ENR
+        0x1C => 0x40, // APB1ENR
+        0x20 => 0x70, // BDCR
+        0x24 => 0x74, // CSR
+        _ => 0xFFC,
+    }
+}
+
 impl Soc {
     pub(crate) fn rcc_reset(&mut self, cause: ResetCause) {
         self.rcc.restart(cause);
-        self.clock.set_hz(self.now, HSI_HZ);
+        self.clock.set_hz(self.now, self.chip.family.hsi_hz());
         self.rcc_update();
     }
 
@@ -263,7 +312,7 @@ impl Soc {
         if usable {
             r.active = wanted;
         }
-        let (apb, hz) = ([apb_divider(r.cfgr >> 10 & 7), apb_divider(r.cfgr >> 13 & 7)], r.sysclk_hz() / r.ahb_div());
+        let (apb, hz) = (r.apb_dividers(), r.sysclk_hz() / r.ahb_div());
         let irq = r.cir & r.cir >> 8 & 0x7F != 0;
         self.set_irq(line::RCC, irq);
         let at = next.map_or(NEVER, |ns| self.clock.cycles_at(ns));
@@ -300,7 +349,7 @@ impl Soc {
                 format!("but is rated for {:.0} MHz; the crystal may not be the one the firmware expects", mhz(limits.hclk));
             mistakes.push((severity, Kind::Limits, format!("it runs at {:.1} MHz {text}{end}", mhz(hz))));
         } else {
-            let (needed, set) = ((hz - 1) / limits.wait_state, u64::from(self.flash.wait_states()));
+            let (needed, set) = ((hz - 1) / limits.wait_state, u64::from(if r.family == Family::F1 { self.pages.wait_states() } else { self.flash.wait_states() }));
             if set < needed {
                 let text =
                     format!("it runs at {:.0} MHz with {set} flash wait states but needs {needed}; it will crash", mhz(hz));
@@ -315,7 +364,8 @@ impl Soc {
                 }
             }
         }
-        if r.active == 2
+        if r.family == Family::F4
+            && r.active == 2
             && let Some(input) = r.pll_input_hz()
         {
             let input = input / u64::from(r.pllcfgr & 0x3F).max(1);
@@ -339,6 +389,7 @@ impl Soc {
     }
 
     pub(crate) fn rcc_read(&mut self, offset: u32) -> u32 {
+        let offset = if self.chip.family == Family::F1 { f1_offset(offset) } else { offset };
         self.rcc_update();
         let r = &self.rcc;
         match offset {
@@ -366,13 +417,14 @@ impl Soc {
         let name = self.mcu_name.clone();
         self.fabric.report(Severity::Error, Kind::Silent, &[&name], || {
             format!(
-                "the firmware switches on the external oscillator of {name}, but no crystal answers between PH0 and PH1; \
+                "the firmware switches on the external oscillator of {name}, but no crystal answers at its oscillator pins; \
                  it stays on its slow internal clock, and USB cannot work"
             )
         });
     }
 
     pub(crate) fn rcc_write(&mut self, mem: &mut Memory, offset: u32, value: u32) {
+        let offset = if self.chip.family == Family::F1 { f1_offset(offset) } else { offset };
         if offset == 0x00 && value >> 16 & 1 != 0 && self.rcc.hse_hz.is_none() && !self.rcc.hse.on {
             self.report_no_crystal();
         }
@@ -410,6 +462,7 @@ impl Soc {
             0x40 | 0x44 => {
                 r.enr[3 + (offset as usize - 0x40) / 4] = value;
                 self.timers_gated();
+                self.signals_moved_by(mem);
             }
             0x50 | 0x54 | 0x58 => r.lpenr[(offset as usize - 0x50) / 4] = value,
             0x60 | 0x64 => r.lpenr[3 + (offset as usize - 0x60) / 4] = value,

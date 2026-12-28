@@ -43,6 +43,52 @@ pub(crate) enum Unit {
     Backup,
     Otg,
     Rng,
+    /// The pin remapping and the pad selection of the F1.
+    Afio,
+    /// Backup registers of the F1.
+    Bkp,
+    /// The full-speed device controller with a packet memory of its own, and that memory.
+    UsbDevice,
+    UsbMemory,
+}
+
+/// What differs from family to family: the registers of the clock tree, the flash, the DMA, the pads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Family {
+    F1,
+    F4,
+}
+
+impl Family {
+    /// Frequency of the internal oscillator the chip starts with.
+    pub fn hsi_hz(self) -> u64 {
+        match self {
+            Self::F1 => 8_000_000,
+            Self::F4 => 16_000_000,
+        }
+    }
+    /// The enable registers in the order of `Rcc::enr`: those of the AHBs, then APB1 and APB2.
+    fn gates(self) -> [&'static str; 5] {
+        match self {
+            Self::F1 => ["AHBENR", "", "", "APB1ENR", "APB2ENR"],
+            Self::F4 => ["AHB1ENR", "AHB2ENR", "AHB3ENR", "APB1ENR", "APB2ENR"],
+        }
+    }
+}
+
+/// The field of `AFIO_MAPR` that moves the signals of a unit of the F1 to other pads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Remap {
+    pub second: bool,
+    pub shift: u8,
+    pub mask: u32,
+}
+/// A signal that a pad of the F1 can carry, and the values of the remap field (as a bit mask) with which it does.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Candidate {
+    pub signal: Signal,
+    pub remap: Option<Remap>,
+    pub values: u16,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,9 +104,10 @@ pub(crate) mod line {
     pub const WWDG: usize = 0;
     pub const FLASH: usize = 1;
     pub const RCC: usize = 2;
+    /// One for each converter.
     pub const ADC: usize = 3;
-    pub const USB: usize = 4;
-    pub const RNG: usize = 5;
+    pub const USB: usize = 6;
+    pub const RNG: usize = 7;
     pub const EXTI: usize = 8;
     pub const DMA: usize = 48;
     pub const USART: usize = DMA + 16;
@@ -190,6 +237,7 @@ const BLOCKS: usize = 2048;
 
 /// Everything the rest of the program has to know about this chip.
 pub struct Chip {
+    pub(crate) family: Family,
     places: Vec<Place>,
     map: Box<[Block; BLOCKS]>,
     /// Beyond `0x6000_0000`: first address, last address, place.
@@ -200,6 +248,10 @@ pub struct Chip {
     pub(crate) requests: [[Request; 8]; 16],
     /// Signal by pad (port * 16 + pin) and function number.
     alternates: Vec<[Signal; 16]>,
+    /// The F1 has no function numbers: what each pad can carry there.
+    pub(crate) candidates: Vec<Vec<Candidate>>,
+    /// Address of each converter.
+    pub(crate) adc_at: [u32; ADCS],
     /// Pad (port * 16 + pin) behind each input channel.
     pub(crate) inputs: [[Option<u8>; 16]; ADCS],
     pub(crate) shapes: [Shape; TIMS],
@@ -208,6 +260,7 @@ pub struct Chip {
     pub(crate) tim_gates: [Gate; TIMS],
     pub(crate) usart_bus: [u8; USARTS],
     pub(crate) spi_bus: [u8; SPIS],
+    pub(crate) has_usb_device: bool,
     pub(crate) flash_at: u32,
     pub(crate) flash_bytes: u32,
     /// Start and size of each flash sector, as offsets.
@@ -252,6 +305,7 @@ struct UnitRow {
     #[serde(default = "one")]
     kib: u32,
     gate: Option<String>,
+    remap: Option<String>,
     irq: Option<Irq>,
     #[serde(default)]
     dma: BTreeMap<String, String>,
@@ -265,9 +319,6 @@ enum Irq {
     One(u8),
     Many(BTreeMap<String, u8>),
 }
-
-/// The enable registers in the order of `Rcc::enr`: those of the AHBs, then APB1 and APB2.
-const F4_GATES: [&str; 5] = ["AHB1ENR", "AHB2ENR", "AHB3ENR", "APB1ENR", "APB2ENR"];
 
 impl Chip {
     /// From the params of the part.
@@ -292,7 +343,13 @@ impl Chip {
             vdd: [number("vdd_min")?, number("vdd_max")?],
         };
         let flash_bytes = params.get("flash_kib").and_then(Value::as_u64).map_or(d.flash.kib, |kib| kib as u32) * 1024;
+        let family = match d.units.get("RCC").map(|row| row.kind.as_str()) {
+            Some(kind) if kind.starts_with("rcc_f4") => Family::F4,
+            Some("rcc_f1") => Family::F1,
+            _ => return Err("[params.chip.units]: no RCC of a kind that is known".to_owned()),
+        };
         let mut chip = Self {
+            family,
             places: Vec::new(),
             map: Box::new([Block::EMPTY; BLOCKS]),
             far: Vec::new(),
@@ -300,12 +357,15 @@ impl Chip {
             shared: Vec::new(),
             requests: [[Request::None; 8]; 16],
             alternates: vec![[Signal::None; 16]; PORTS * 16],
+            candidates: vec![Vec::new(); PORTS * 16],
+            adc_at: [0; ADCS],
             inputs: [[None; 16]; ADCS],
             shapes: [Shape::default(); TIMS],
             tim_bus: [0; TIMS],
             tim_gates: [Gate::NONE; TIMS],
             usart_bus: [0; USARTS],
             spi_bus: [0; SPIS],
+            has_usb_device: false,
             flash_at: d.flash.at,
             flash_bytes,
             sectors: sectors(&d.sectors, flash_bytes)?,
@@ -325,24 +385,24 @@ impl Chip {
         }
         chip.share_vectors();
         for (pad, signals) in &d.pins {
-            chip.add_pad(pad, signals).map_err(|e| format!("[params.chip.pins] {pad}: {e}"))?;
+            chip.add_pad(pad, signals, &d.units).map_err(|e| format!("[params.chip.pins] {pad}: {e}"))?;
         }
         Ok(chip)
     }
 
     fn add_unit(&mut self, name: &str, row: &UnitRow) -> Result<(), String> {
-        let index = self.places.len();
-        let unit = unit(name, &row.kind).unwrap_or(Unit::Unmodelled(index as u8));
-        let gate = row.gate.as_deref().map_or(Ok(Gate::NONE), gate)?;
+        let place = self.places.len();
+        let unit = unit(name, &row.kind).unwrap_or(Unit::Unmodelled(place as u8));
+        let gate = row.gate.as_deref().map_or(Ok(Gate::NONE), |text| gate(self.family, text))?;
         if gate != Gate::NONE && name != "ETH" {
             self.gates[usize::from(gate.register)] |= 1 << gate.bit;
         }
         self.places.push(Place { name: name.to_owned(), unit, at: row.at, gate });
         // the ADCs share a block and have a gate each, which `adc` looks at
-        let block = Block { unit, gate: if unit == Unit::Adc { Gate::NONE } else { gate } };
+        let block = Block { unit, gate: if self.family == Family::F4 && unit == Unit::Adc { Gate::NONE } else { gate } };
         for kib in 0..row.kib {
             let Some(number) = block_of(row.at + kib * 1024) else {
-                self.far.push((row.at, row.at + row.kib * 1024 - 1, index));
+                self.far.push((row.at, row.at + row.kib * 1024 - 1, place));
                 break;
             };
             self.map[number] = block;
@@ -354,19 +414,24 @@ impl Chip {
                 self.tim_gates[usize::from(n)] = gate;
                 self.shapes[usize::from(n)] = shape(&row.kind).ok_or("unknown kind of timer")?;
             }
+            Unit::Adc => {
+                let n = index(name, "ADC", ADCS).ok_or("too many converters")?;
+                self.adc_at[usize::from(n)] = row.at;
+            }
             Unit::Usart(n) => self.usart_bus[usize::from(n)] = bus,
             Unit::Spi(n) => self.spi_bus[usize::from(n)] = bus,
+            Unit::UsbDevice => self.has_usb_device = true,
             _ => {}
         }
         match &row.irq {
             Some(Irq::One(number)) => {
-                for line in lines(unit, name, "") {
+                for line in lines(self.family, unit, name, "") {
                     self.vectors[line].number = *number;
                 }
             }
             Some(Irq::Many(numbers)) => {
                 for (signal, number) in numbers {
-                    for line in lines(unit, name, signal) {
+                    for line in lines(self.family, unit, name, signal) {
                         self.vectors[line].number = *number;
                     }
                 }
@@ -375,12 +440,23 @@ impl Chip {
         }
         for (signal, ways) in &row.dma {
             for way in ways.split(' ') {
-                let place: Vec<usize> = way.split('.').filter_map(|n| n.parse().ok()).collect();
-                let [controller @ 1..=2, stream @ 0..=7, channel @ 0..=7] = place[..] else {
-                    return Err(format!("'{way}' is no controller, stream and channel"));
+                let numbers: Vec<usize> = way.split('.').filter_map(|n| n.parse().ok()).collect();
+                let new = request(unit, name, signal);
+                let (stream, channel) = match numbers[..] {
+                    [controller @ 1..=2, stream @ 0..=7, channel @ 0..=7] => ((controller - 1) * 8 + stream, channel),
+                    // a channel of the older DMA hears everyone who is wired to it
+                    [controller @ 1..=2, channel @ 1..=7] => {
+                        let stream = (controller - 1) * 8 + channel - 1;
+                        let is_same = |known: &Request| {
+                            *known == Request::None || matches!((known, new), (Request::Timer(a, _), Request::Timer(b, _)) if *a == b)
+                        };
+                        let free = self.requests[stream].iter().position(is_same).ok_or("too many requests at one channel")?;
+                        (stream, free)
+                    }
+                    _ => return Err(format!("'{way}' is no controller, stream and channel")),
                 };
-                let slot = &mut self.requests[(controller - 1) * 8 + stream][channel];
-                match (request(unit, name, signal), &mut *slot) {
+                let slot = &mut self.requests[stream][channel];
+                match (new, &mut *slot) {
                     (Request::Timer(t, new), Request::Timer(there, events)) if *there == t => *events |= new,
                     (Request::None, _) => {}
                     (new, _) => *slot = new,
@@ -407,7 +483,7 @@ impl Chip {
         }
     }
 
-    fn add_pad(&mut self, pad: &str, signals: &str) -> Result<(), String> {
+    fn add_pad(&mut self, pad: &str, signals: &str, units: &BTreeMap<String, UnitRow>) -> Result<(), String> {
         let place = pad_index(pad).ok_or("is no pad like PA0")?;
         for entry in signals.split(' ') {
             let (name, function) = entry.split_once(':').map_or((entry, None), |(name, function)| (name, Some(function)));
@@ -419,6 +495,16 @@ impl Chip {
                 continue;
             }
             let Some(function) = function else { continue };
+            if self.family == Family::F1 {
+                let signal = Signal::named(name);
+                let values = function.split('/').filter_map(|value| value.parse::<u32>().ok()).fold(0, |set, value| set | 1 << value.min(15));
+                let unit = name.rsplit_once('_').and_then(|(unit, _)| units.get(unit));
+                let remap = unit.and_then(|unit| unit.remap.as_deref()).map(remap).transpose()?;
+                if signal != Signal::None {
+                    self.candidates[usize::from(place)].push(Candidate { signal, remap, values });
+                }
+                continue;
+            }
             let function: usize = function.parse().map_err(|_| format!("'{entry}' has no function number"))?;
             let signal = Signal::named(name);
             if signal != Signal::None {
@@ -448,6 +534,10 @@ impl Chip {
     /// As ST calls it, "UART4".
     pub(crate) fn name(&self, unit: Unit) -> &str {
         if unit == Unit::Adc { "ADC" } else { self.place(unit).map_or("?", |place| &place.name) }
+    }
+    /// Its clock gate, `Gate::NONE` for what always has a clock.
+    pub(crate) fn gate(&self, unit: Unit) -> Gate {
+        self.place(unit).map_or(Gate::NONE, |place| place.gate)
     }
     /// Address of its first register, 0 if there is none.
     pub(crate) fn at(&self, unit: Unit) -> u32 {
@@ -481,13 +571,13 @@ impl Chip {
 }
 
 /// Which lines of a unit a name from the vector table stands for. "" means all of them.
-fn lines(unit: Unit, name: &str, signal: &str) -> Vec<usize> {
+fn lines(family: Family, unit: Unit, name: &str, signal: &str) -> Vec<usize> {
     let at = |base: usize, n: u8| vec![base + usize::from(n)];
     match (unit, signal) {
         (Unit::Wwdg, _) => vec![line::WWDG],
         (Unit::Flash, "" | "GLOBAL") => vec![line::FLASH],
         (Unit::Rcc, "" | "GLOBAL" | "RCC") => vec![line::RCC],
-        (Unit::Adc, _) => vec![line::ADC],
+        (Unit::Adc, _) => index(name, "ADC", ADCS).map(|n| line::ADC + usize::from(n)).into_iter().collect(),
         (Unit::Rng, _) => vec![line::RNG],
         (Unit::Usart(n), "" | "GLOBAL") => at(line::USART, n),
         (Unit::Spi(n), "" | "GLOBAL") => at(line::SPI, n),
@@ -496,6 +586,8 @@ fn lines(unit: Unit, name: &str, signal: &str) -> Vec<usize> {
         (Unit::I2c(n), _) => vec![line::I2C_EVENT + usize::from(n), line::I2C_ERROR + usize::from(n)],
         (Unit::Dma(n), _) => {
             let stream = signal.strip_prefix("CH").and_then(|n| n.parse::<usize>().ok());
+            // streams count from 0, the channels of the older DMA from 1
+            let stream = if family == Family::F1 { stream.and_then(|s| s.checked_sub(1)) } else { stream };
             stream.filter(|s| *s < 8).map(|s| line::DMA + usize::from(n) * 8 + s).into_iter().collect()
         }
         (Unit::Tim(n), _) => {
@@ -516,7 +608,7 @@ fn lines(unit: Unit, name: &str, signal: &str) -> Vec<usize> {
         (Unit::Rtc, "ALARM") => vec![line::EXTI + 17],
         (Unit::Rtc, "TAMP" | "STAMP") => vec![line::EXTI + 21],
         (Unit::Rtc, "WKUP") => vec![line::EXTI + 22],
-        (Unit::Otg, "GLOBAL") => vec![line::USB],
+        (Unit::Otg, "GLOBAL") | (Unit::UsbDevice, "LP") => vec![line::USB],
         (Unit::Otg, "WKUP") => vec![line::EXTI + 18],
         (Unit::Unmodelled(_), "WKUP") if name == "ETH" => vec![line::EXTI + 19],
         (Unit::Unmodelled(_), "WKUP") if name == "USB_OTG_HS" => vec![line::EXTI + 20],
@@ -569,17 +661,22 @@ pub(crate) fn i2c_index(name: &str) -> Option<u8> {
 /// The model behind a kind of registers, `None` for what is not simulated.
 fn unit(name: &str, kind: &str) -> Option<Unit> {
     Some(match kind {
-        "gpio_v2" => {
+        "gpio_v1" | "gpio_v2" => {
             let letter = name.strip_prefix("GPIO")?.bytes().next()?;
             Unit::Gpio(letter.checked_sub(b'A').filter(|port| usize::from(*port) < PORTS)?)
         }
-        "usart_v2" => Unit::Usart(usart_index(name)?),
-        "spi_v2_i2s" => Unit::Spi(spi_index(name)?),
+        "usart_v1" | "usart_v2" => Unit::Usart(usart_index(name)?),
+        "spi_v1" | "spi_v1_i2s" | "spi_v2_i2s" => Unit::Spi(spi_index(name)?),
         "i2c_v1" => Unit::I2c(i2c_index(name)?),
         "adc_v1_f4" => Unit::Adc,
-        "dma_v2" => Unit::Dma(index(name, "DMA", 2)?),
+        "dma_v2" | "bdma_v1" => Unit::Dma(index(name, "DMA", 2)?),
         "otg_v1" if name == "USB_OTG_FS" => Unit::Otg,
-        "rtc_v2_f4" => Unit::Rtc,
+        "rtc_v2_f4" | "rtc_v1" => Unit::Rtc,
+        "afio_f1" => Unit::Afio,
+        "bkp_v1" => Unit::Bkp,
+        "usb_v1" => Unit::UsbDevice,
+        "usbram_16x1_512" => Unit::UsbMemory,
+        "adc_v1_f1" => Unit::Adc,
         "wwdg_v1" => Unit::Wwdg,
         "iwdg_v1" => Unit::Iwdg,
         "exti_v1" => Unit::Exti,
@@ -587,9 +684,9 @@ fn unit(name: &str, kind: &str) -> Option<Unit> {
         "crc_v1" => Unit::Crc,
         "rng_v1" => Unit::Rng,
         "sram" => Unit::Backup,
-        _ if kind.starts_with("pwr_f4") => Unit::Pwr,
-        _ if kind.starts_with("rcc_f4") => Unit::Rcc,
-        _ if kind.starts_with("flash_v2_f4") => Unit::Flash,
+        _ if kind.starts_with("pwr_f4") || kind == "pwr_f1" => Unit::Pwr,
+        _ if kind.starts_with("rcc_") => Unit::Rcc,
+        _ if kind.starts_with("flash_v2_f4") || kind == "flash_v1_f1" => Unit::Flash,
         _ if kind.starts_with("tim_") => Unit::Tim(tim_index(name)?),
         _ => return None,
     })
@@ -611,12 +708,24 @@ fn shape(kind: &str) -> Option<Shape> {
 }
 
 /// "APB1ENR.17"
-fn gate(text: &str) -> Result<Gate, String> {
+fn gate(family: Family, text: &str) -> Result<Gate, String> {
     let wrong = || format!("unknown clock gate '{text}'");
     let (register, bit) = text.split_once('.').ok_or_else(wrong)?;
-    let register = F4_GATES.iter().position(|name| *name == register).ok_or_else(wrong)?;
+    let register = family.gates().iter().position(|name| *name == register).ok_or_else(wrong)?;
     let bit = bit.parse().ok().filter(|bit| *bit < 32).ok_or_else(wrong)?;
     Ok(Gate { register: register as u8, bit })
+}
+
+/// "MAPR.8.2": register, lowest bit, number of bits.
+fn remap(text: &str) -> Result<Remap, String> {
+    let parts: Vec<&str> = text.split('.').collect();
+    let number = |n: usize| parts.get(n).and_then(|text| text.parse::<u8>().ok()).filter(|n| *n < 32);
+    match (parts.first(), number(1), number(2)) {
+        (Some(name @ (&"MAPR" | &"MAPR2")), Some(shift), Some(bits)) => {
+            Ok(Remap { second: *name == "MAPR2", shift, mask: (1 << bits) - 1 })
+        }
+        _ => Err(format!("unknown remap field '{text}'")),
+    }
 }
 
 /// "PA5" -> 5, "PB0" -> 16

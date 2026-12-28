@@ -913,6 +913,8 @@ fn the_computer_pauses_between_two_requests() {
         matches!(ask(&mut desk), Control::Done(_) | Control::Stall)
     });
     assert!(answered);
+    desk.driver.run_for(20_000); // works off the end of that transfer
+    assert_eq!(desk.rd(GINTSTS) & RXFLVL, 0);
     assert!(matches!(ask(&mut desk), Control::Later));
     assert_eq!(desk.rd(GINTSTS) & RXFLVL, 0, "no SETUP so soon");
     let now = desk.now + 300_000;
