@@ -1,5 +1,5 @@
 //! Linear and buck regulators.
-use board::{Ctx, Kind, Part, PartSpec, PinId, Severity};
+use board::{Ctx, Kind, Ns, Part, PartSpec, PinId, Severity};
 use kit::output::{Mode, Output, regulated};
 use serde_json::{Value, json};
 
@@ -11,11 +11,24 @@ struct LdoPins {
     feedback: Option<PinId>,
 }
 
+/// With a capacitor at its enable pin a regulator starts late: the voltage may take this long on its way from low to high.
+const PATIENCE: Ns = 500_000_000;
+/// Timer of the enable pin. The output uses 0.
+const LOOK_AGAIN: u32 = 1;
+/// Between switching on and off there is at least this much, also where a datasheet gives one threshold for both. Otherwise a chip
+/// whose start pulls its supply down a little, and with it the divider at this pin, would switch for ever.
+const GAP: f64 = 0.05;
+
 /// The pin that switches a regulator on.
 struct Enable {
-    /// On for sure from here, off for sure up to there. What is in between counts as off.
+    /// On for sure from here, off for sure up to there. In between it stays as it is, and is off at first.
     on_volts: f64,
     off_volts: f64,
+    /// The pin counts as high.
+    high: bool,
+    /// The pin is in between, and this was looked at again after `PATIENCE`.
+    between: bool,
+    waited: bool,
     /// State when the pin is not connected.
     floating_on: bool,
     /// On while the pin is low, as the ON/OFF of the LM2596.
@@ -31,13 +44,36 @@ impl Enable {
         Self {
             on_volts,
             off_volts: spec.param_f64("disable_volts", off_volts.min(on_volts)),
+            high: false,
+            between: false,
+            waited: false,
             floating_on: flag("en_float").unwrap_or(floating_on),
             low: flag("en_low").unwrap_or(false),
             most: spec.param_f64("en_abs", most),
         }
     }
-    fn is_on(&self, ctx: &Ctx, pin: Option<PinId>) -> bool {
-        pin.is_none_or(|pin| ctx.volts(pin).map_or(self.floating_on, |volts| (volts >= self.on_volts) != self.low))
+    /// Whether the regulator is switched on now. Without a supply it forgets what it was.
+    fn is_on(&mut self, ctx: &mut Ctx, pin: Option<PinId>, supplied: bool) -> bool {
+        let Some(pin) = pin else { return true };
+        let volts = ctx.volts(pin);
+        self.high = match volts {
+            None => self.floating_on != self.low,
+            Some(volts) if volts >= self.on_volts => true,
+            Some(volts) if volts <= self.off_volts.min(self.on_volts - GAP) => false,
+            Some(_) => self.high && supplied,
+        };
+        let between = supplied && volts.is_some_and(|volts| self.is_between(volts));
+        if between && !self.between {
+            ctx.after(PATIENCE, LOOK_AGAIN);
+        } else if self.between && !between {
+            ctx.cancel(LOOK_AGAIN);
+            self.waited = false;
+        }
+        self.between = between;
+        self.high != self.low
+    }
+    fn is_between(&self, volts: f64) -> bool {
+        volts > self.off_volts && volts < self.on_volts
     }
     /// With power at the input: what keeps the regulator off without anybody having meant it.
     fn check(&self, ctx: &mut Ctx, pin: Option<PinId>) {
@@ -49,7 +85,9 @@ impl Enable {
                     format!("{name} stays off: its enable pin is not connected, and nothing inside pulls it up")
                 });
             }
-            Some(volts) if volts > self.off_volts && volts < self.on_volts => {
+            // on its way, if there is a capacitor that takes its time
+            Some(volts) if self.is_between(volts) && !self.waited && ctx.capacitance_to_ground(pin) > 0.0 => {}
+            Some(volts) if self.is_between(volts) => {
                 let (high, low) = (self.on_volts, self.off_volts);
                 let (above, below) = if self.low { ("off", "on") } else { ("on", "off") };
                 ctx.report(Severity::Warning, Kind::Level, &[&name], || {
@@ -186,8 +224,8 @@ impl Part for Ldo {
     fn settle(&mut self, ctx: &mut Ctx) {
         let Some((pins, output)) = &mut self.wiring else { return };
         self.vin = ctx.volts(pins.input).zip(ctx.volts(pins.ground)).map(|(i, g)| i - g);
-        self.enabled = self.enable.is_on(ctx, pins.enable);
         let supplied = self.vin.filter(|v| *v >= self.vin_min);
+        self.enabled = self.enable.is_on(ctx, pins.enable, supplied.is_some());
         self.wanted = match pins.feedback {
             Some(_) if output.mode == Mode::Tripped => self.wanted,
             Some(feedback) => {
@@ -224,8 +262,11 @@ impl Part for Ldo {
             }
         }
     }
-    fn on_timer(&mut self, ctx: &mut Ctx, _token: u32) {
-        if self.wiring.as_mut().is_some_and(|(_, output)| output.retry()) {
+    fn on_timer(&mut self, ctx: &mut Ctx, token: u32) {
+        if token == LOOK_AGAIN {
+            self.enable.waited = true;
+            self.enable.check(ctx, self.wiring.as_ref().and_then(|(pins, _)| pins.enable));
+        } else if self.wiring.as_mut().is_some_and(|(_, output)| output.retry()) {
             self.settle(ctx);
         }
     }
@@ -369,7 +410,7 @@ impl Part for Buck {
         let Some((pins, output)) = &mut self.wiring else { return };
         self.vin = ctx.volts(pins.input).zip(ctx.volts(pins.ground)).map(|(i, g)| i - g);
         let lockout = if self.running { self.vin_min - self.uvlo_hysteresis } else { self.vin_min };
-        let enabled = self.enable.is_on(ctx, pins.enable);
+        let enabled = self.enable.is_on(ctx, pins.enable, self.vin.is_some_and(|v| v >= lockout));
         self.running = enabled && self.vin.is_some_and(|v| v >= lockout);
         self.target = self.vin.filter(|_| self.running).map(|vin| {
             let limit = vin * self.duty_max;
@@ -388,8 +429,11 @@ impl Part for Buck {
         self.input_amps = self.vin.map_or(0.0, |vin| watts / vin.max(1.0) / self.efficiency) + own;
         ctx.pass_on(pins.input, self.input_amps);
     }
-    fn on_timer(&mut self, ctx: &mut Ctx, _token: u32) {
-        if self.wiring.as_mut().is_some_and(|(_, output)| output.retry()) {
+    fn on_timer(&mut self, ctx: &mut Ctx, token: u32) {
+        if token == LOOK_AGAIN {
+            self.enable.waited = true;
+            self.enable.check(ctx, self.wiring.as_ref().and_then(|(pins, _)| pins.enable));
+        } else if self.wiring.as_mut().is_some_and(|(_, output)| output.retry()) {
             self.settle(ctx);
         }
     }
