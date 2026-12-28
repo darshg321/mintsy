@@ -584,6 +584,22 @@ Every board is a project: one folder that holds all that belongs to its simulati
 - A project folder is complete: copied to another computer or put into git (with a `.gitignore` for the large files) it works there.
 - Tests and examples of this repository (`boards/`) are read-only templates: running one of them makes no files in the repository.
 
+### Installing on Linux
+
+The owner, Dec 28: "once its done also make it easy to install on linux". The last step, when the rest stands; until then nothing may be built that stands in its way.
+
+- **One download, one step, no compiler, no Rust, no KiCad.** A `.deb` for Pop!_OS, Ubuntu and Debian (double click or `apt install ./boardsim.deb`), and for every
+  other distribution one archive with an install script that needs no root and puts everything under `~/.local`. Both can be removed without a trace, apart from
+  the projects in `~/boardsim`.
+- **What is in it:** `boardsim`, `boardsim-gui`, the library with all modules ready built, the menu entry with icon and file type, shell completions, licences of
+  everything used. The datasheets are not in it (size, copyright): `parts fetch` gets the one that is asked for.
+- **Virtual USB** is set up by the `.deb` (udev rule and module loading, the same text as `setup usb`); the archive prints it, as today. The installer says in one line what it allows.
+- **Own parts with code** need Rust; the sources of the interface come along, and `parts build` says what is missing.
+- **Old systems:** built against an old enough glibc (the one of Ubuntu 22.04), graphics through what the system has, X11 and Wayland.
+- **Updates:** a new version keeps projects and own parts; formats carry a version and are converted, with the old file kept.
+- Checked in clean containers or virtual machines of at least three distributions: install, open the example, run a board, remove.
+- Nothing is uploaded or published without the owner's word.
+
 ### Datasheets
 
 Every part must be checkable against its datasheet, by a person, an agent and a machine.
