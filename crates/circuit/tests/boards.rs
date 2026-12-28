@@ -1,7 +1,7 @@
 //! Small boards that are drawn here, with real chips of the library on them: what their copper does has to reach the chips. Each
 //! demonstration comes with the change that makes the real board work, and with ideal wires, where nothing of it may happen.
 #![allow(clippy::unwrap_used, clippy::format_push_string, clippy::needless_pass_by_value)]
-use board::{BoardSpec, Fabric, Kind, Level, PartSpec, PinEvent, PinId, PinSpec, SerialByte};
+use board::{BoardSpec, Clock, Fabric, Kind, Level, PartSpec, PinEvent, PinId, PinSpec, SerialByte};
 use circuit::Circuit;
 use kicad::layout::Layout;
 use serde_json::{Value, json};
@@ -305,4 +305,129 @@ fn a_chip_without_a_capacitor_loses_its_supply_when_it_takes_more() {
     let (held, lowest) = burst(None, true);
     assert!(!held && lowest < 2.3, "{lowest}");
     assert!(burst(Some(10e-6), true).0);
+}
+
+/// Ten outputs of a chip with a single, long ground pin; nine of them go up at once, the tenth rests low.
+fn many(pin_nh: f64) -> usize {
+    let mut board = Drawing::new(0.2);
+    let names: Vec<String> = (0..9).map(|n| format!("D{n}")).collect();
+    let mut pins = vec![("GND", "GND", 0.0, -10.0), ("VCC", "VCC", 0.0, -5.0), ("Q", "Q", 0.0, 40.0), ("QIN", "Q", 20.0, 40.0)];
+    pins.extend(names.iter().enumerate().map(|(n, name)| (name.as_str(), name.as_str(), 0.0, 3.0 * n as f64)));
+    board.part("U1", "MCU", json!({ "pin_nh": pin_nh }), &pins);
+    board.track("Q", &[(0.0, 40.0), (20.0, 40.0)]);
+    let mut fabric = board.on(true);
+    let outputs: Vec<PinId> = names.iter().map(|name| pin(&fabric, "U1", name)).collect();
+    let (quiet, listener) = (pin(&fabric, "U1", "Q"), pin(&fabric, "U1", "QIN"));
+    for output in outputs.iter().chain([&quiet]) {
+        fabric.drive(*output, 0.0, 30.0);
+    }
+    fabric.advance_to(fabric.now() + 1_000_000);
+    fabric.take_events(fabric.part("U1").unwrap());
+    for output in &outputs {
+        fabric.drive(*output, 3.3, 30.0);
+    }
+    let events = fabric.take_events(fabric.part("U1").unwrap());
+    let count = events.iter().filter(|event| matches!(event, PinEvent::Level { pin, .. } if *pin == listener)).count();
+    assert_eq!(count > 0, is_told(&fabric, Kind::Signal, "Q"));
+    assert_eq!(fabric.level(listener), Level::Low);
+    count
+}
+
+#[test]
+fn many_outputs_at_once_lift_the_ground_of_a_chip() {
+    // a DIP: 15.5 nH · 9 · 3.3 V/90 Ω in 1.8 ns are 2.8 V; a package without leads has a tenth of that
+    assert_eq!(many(15.0), 2);
+    assert_eq!(many(1.0), 0);
+}
+
+/// A clock on a trace of 60 mm at this height over its plane; the field at its strongest frequency, and which one that is.
+fn clocked(height: f64, hertz: u32) -> (f64, f64) {
+    let mut board = Drawing::new(height);
+    let pins = [("GND", "GND", 0.0, -10.0), ("VCC", "VCC", 0.0, -5.0), ("CK", "CK", 0.0, 0.0), ("END", "CK", 60.0, 0.0)];
+    board.part("U1", "MCU", json!({}), &pins);
+    board.track("CK", &[(0.0, 0.0), (60.0, 0.0)]);
+    let mut fabric = board.on(true);
+    let clock = pin(&fabric, "U1", "CK");
+    fabric.traffic();
+    fabric.advance_to(fabric.now() + 1_000_000);
+    let quiet = fabric.spectrum().unwrap();
+    assert!(quiet.wires.is_empty() && quiet.total.iter().all(|field| field[1] <= -99.0));
+    fabric.send_clock(clock, 3.3, Clock { start: fabric.now(), rising: true, hertz, divider: 1 });
+    fabric.advance_to(fabric.now() + 1_000_000);
+    let loud = fabric.spectrum().unwrap();
+    assert_eq!(loud.wires.len(), 1);
+    assert_eq!(fabric.net_name(loud.wires[0].traffic.net), "CK");
+    assert!(loud.total.iter().all(|[low, middle, high]| low < middle && middle < high));
+    loud.hertz.iter().zip(&loud.total).map(|(hertz, field)| (field[1], *hertz)).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap()
+}
+
+#[test]
+fn a_clock_radiates_by_its_loop() {
+    let (low, _) = clocked(0.2, 25_000_000);
+    let (high, _) = clocked(1.5, 25_000_000);
+    // seven times the height is seven times the loop, 17 dB, while the higher trace takes less current for its edges
+    assert!((8.0..20.0).contains(&(high - low)), "{low:.1} and {high:.1} dBµV/m");
+    // four times as many edges are up to 12 dB more
+    let (fast, _) = clocked(0.2, 100_000_000);
+    assert!((9.0..14.0).contains(&(fast - low)), "{low:.1} and {fast:.1} dBµV/m");
+}
+
+/// A contact with a wire to a chip, maybe with a protection diode, and another wire beside it with a weak pull-up.
+fn struck(protected: bool) -> (Vec<board::Struck>, Fabric) {
+    let mut board = Drawing::new(1.5);
+    let pins = [
+        ("GND", "GND", 0.0, -10.0),
+        ("VCC", "VCC", 0.0, -5.0),
+        ("IN", "TOUCH", 80.0, 0.0),
+        ("OUT", "TOUCH", 0.0, 0.0),
+        ("NRST", "RESET", 80.0, 0.4),
+    ];
+    board.part("U1", "MCU", json!({}), &pins);
+    board.part("R1", "Resistor", json!({ "ohms": 10_000.0 }), &[("1", "RESET", 0.0, 0.4), ("2", "VCC", 0.0, 3.4)]);
+    if protected {
+        let steering = json!({ "junctions": [{ "a": "GND", "k": "IO1", "vf": 0.8 }] });
+        board.part("D1", "DiodeArray", steering, &[("IO1", "TOUCH", 5.0, 0.0), ("GND", "GND", 5.0, -2.0)]);
+    }
+    board.track("TOUCH", &[(0.0, 0.0), (5.0, 0.0), (80.0, 0.0)]);
+    board.track("RESET", &[(0.0, 0.4), (80.0, 0.4)]);
+    let mut fabric = board.on(true);
+    fabric.advance_to(fabric.now() + 1_000_000);
+    fabric.take_events(fabric.part("U1").unwrap());
+    let touched = pin(&fabric, "U1", "OUT");
+    // a negative one pulls down what rests high
+    let struck = fabric.strike(touched, -4.0).unwrap();
+    (struck, fabric)
+}
+
+#[test]
+fn a_discharge_breaks_what_is_not_protected_and_disturbs_what_lies_beside() {
+    let (seen, fabric) = struck(false);
+    let reset = pin(&fabric, "U1", "NRST");
+    assert!(seen.iter().any(|at| at.breaks && at.volts > 1000.0));
+    assert!(is_told(&fabric, Kind::Limits, "TOUCH"));
+    assert!(seen.iter().any(|at| at.pin == reset && at.changes >= 2 && !at.breaks));
+    assert!(is_told(&fabric, Kind::Signal, "RESET"));
+    let (seen, fabric) = struck(true);
+    assert!(seen.iter().all(|at| !at.breaks && at.volts < 20.0) && !is_told(&fabric, Kind::Limits, "TOUCH"));
+}
+
+#[test]
+fn wires_pick_up_a_field_by_their_loop() {
+    let picked = |height: f64, air: Option<board::Air>| {
+        let mut board = Drawing::new(height);
+        let pins = [("GND", "GND", 0.0, -10.0), ("VCC", "VCC", 0.0, -5.0), ("A", "A", 0.0, 0.0), ("B", "A", 100.0, 0.0)];
+        board.part("U1", "MCU", json!({}), &pins);
+        board.track("A", &[(0.0, 0.0), (100.0, 0.0)]);
+        let mut fabric = board.on(true);
+        fabric.surround(air);
+        let net = fabric.net_of(pin(&fabric, "U1", "A")).unwrap();
+        fabric.picked_up(net)
+    };
+    assert_eq!(picked(1.0, None), 0.0);
+    let air = |volts_per_metre| Some(board::Air { hertz: 100e6, volts_per_metre });
+    // Faraday: 2πf·E·A/c with 100 mm times 1 mm, effective value to peak
+    let expected = 2.0 * std::f64::consts::PI * 100e6 * 10.0 * 1e-4 / 3e8 * std::f64::consts::SQRT_2;
+    let volts = picked(1.0, air(10.0));
+    assert!((volts / expected - 1.0).abs() < 0.15, "{volts} instead of {expected}");
+    assert!((picked(1.0, air(20.0)) / volts - 2.0).abs() < 1e-6);
 }

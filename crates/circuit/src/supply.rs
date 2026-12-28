@@ -230,7 +230,7 @@ impl Supply for Running {
         for load in self.data.loads[chip].clone() {
             let before = self.pending.iter().rev().find(|step| step.load == load).map_or(self.amps[load], |step| step.amps);
             let step = |n: usize| Step {
-                after: RAMP * n as f64 / STEPS as f64,
+                after: RAMP * (n as f64 - 0.5) / STEPS as f64,
                 load,
                 amps: before + (share - before) * n as f64 / STEPS as f64,
             };
@@ -295,5 +295,91 @@ impl Supply for Running {
             dip
         };
         (0..count).map(next).collect()
+    }
+}
+
+/// Ground bounce: when outputs switch, their currents come back through the ground pins of the chip, and the inductance of those lifts the
+/// chip's own ground: L·di/dt, for each output swing/(R + Z) within the middle of the edge (Johnson and Graham, High-Speed Digital Design,
+/// 2.4.1). Chips where all outputs together cannot lift it by half a volt are left out.
+pub(crate) fn bounces(circuit: &Circuit, layout: &Layout, places: &Places) -> Vec<(u32, f64)> {
+    const LINE_OHMS: f64 = 60.0;
+    const OUTPUT_OHMS: f64 = 30.0;
+    const WORTH: f64 = 0.5;
+    let mut found = Vec::new();
+    for (part, pins) in circuit.spec.parts.iter().zip(&circuit.pins).filter(|(part, _)| figures::is_chip(part) && !part.external)
+    {
+        let grounds = part.pins.iter().filter(|pin| pin.net.is_some() && pin.net == circuit.ground).count();
+        let signals: Vec<PinId> = pins.iter().filter(|(_, signal)| signal.is_some()).map(|(pin, _)| *pin).collect();
+        let (Some(first), true) = (signals.first(), grounds > 0) else { continue };
+        let pad = places.pads(*first).first();
+        let footprint = pad.map_or("", |pad| layout.part_of(&layout.pads[*pad]).footprint.as_str());
+        let henry = figures::ground_henry(part, footprint) / grounds as f64;
+        let rise = figures::output_rise(part, circuit.spec.processors.contains(&part.reference));
+        let each = henry * 3.3 / (LINE_OHMS + OUTPUT_OHMS) / (0.6 * rise);
+        if each * signals.len() as f64 > WORTH {
+            found.push((first.0, each));
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A regulator (50 mΩ, 60 nH), a trace (30 mΩ, 80 nH), a chip with 10 nF behind 0.1 Ω and 1 nH, and maybe 4.7 µF beside it.
+    fn drawn(with_capacitor: bool) -> Running {
+        let mut members =
+            vec![Member::Source { ohms: 0.05, henry: 60e-9 }, Member::Load { farad: 10e-9, ohms: 0.1, henry: 1e-9 }];
+        let (mut ohms, mut henry) = (vec![vec![0.0, 0.0], vec![0.0, 0.03]], vec![vec![0.0, 0.0], vec![0.0, 80e-9]]);
+        if with_capacitor {
+            members.push(Member::Capacitor { farad: 4.7e-6, ohms: 5e-3, henry: 0.5e-9 });
+            ohms = vec![vec![0.0; 3], vec![0.0, 0.03, 0.03], vec![0.0, 0.03, 0.032]];
+            henry = vec![vec![0.0; 3], vec![0.0, 80e-9, 80e-9], vec![0.0, 80e-9, 81e-9]];
+        }
+        let rail = Rail::new(&members, &ohms, &henry).unwrap();
+        Running::new(Arc::new(RailData { rail, pins: vec![vec![1]], loads: vec![vec![0]], ripple: None }))
+    }
+
+    /// The chip takes 0.5 A more within 100 ns. The voltages at its die are those of ngspice 42 for the same circuit and a straight ramp.
+    #[test]
+    fn a_chip_that_takes_more_sags_as_in_ngspice() {
+        for (with_capacitor, expected) in [
+            (false, [(50e-9, 2.761), (110.5e-9, 1.891), (200e-9, 4.093), (1000e-9, 3.139)]),
+            (true, [(50e-9, 3.256), (200e-9, 3.230), (1000e-9, 3.169), (1532.7e-9, 3.157)]),
+        ] {
+            let mut rail = drawn(with_capacitor);
+            rail.load(0, 0.5);
+            let rest = rail.data.rail.rest(&rail.goal, 0);
+            let mut now = 0.0;
+            for (at, volts) in expected {
+                rail.advance(at - now);
+                now = at;
+                let own = 3.3 + rest + rail.dip(0);
+                // the ramp is a stair of eight steps here, each in the middle of its part
+                assert!(
+                    (own - volts).abs() < 0.06 * (3.36 - volts).abs().max(0.3),
+                    "{with_capacitor} {at:.1e}: {own:.3} instead of {volts}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_deepest_dip_is_found_ahead() {
+        let mut rail = drawn(false);
+        assert_eq!(rail.deepest(0, 0.05), None);
+        rail.load(0, 0.5);
+        let rest = 3.3 + rail.data.rail.rest(&rail.goal, 0);
+        let (dip, after) = rail.deepest(0, 0.5).unwrap();
+        assert!((rest + dip - 1.891).abs() < 0.08 && (after - 110e-9).abs() < 15e-9, "{} {after:.1e}", rest + dip);
+        assert_eq!(rail.deepest(0, 3.0), None);
+        // in small steps it comes to the same
+        let mut walk = rail.walk();
+        let lowest = (0..400).map(|_| (walk.advance(1e-9), walk.dip(0)).1).fold(0.0, f64::min);
+        assert!((lowest - dip).abs() < 0.03, "{lowest} {dip}");
+        // and it ends
+        rail.advance(rail.calms_after());
+        assert!(rail.dip(0).abs() < 1e-3);
     }
 }

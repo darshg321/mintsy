@@ -138,6 +138,23 @@ pub fn henry(value: &str) -> Option<f64> {
     Some((number + decimals) * factor)
 }
 
+/// From the ground of the die through one pin to the plane, with half a nanohenry for the via. Usual values of packages (JEDEC, makers'
+/// application notes such as TI SCBA004): 15 nH for DIP, 5 for SO, 3 for TSSOP and QFP, 1 for packages without leads. An entry: `pin_nh`.
+pub fn ground_henry(part: &PartSpec, footprint: &str) -> f64 {
+    let name = footprint.to_ascii_uppercase();
+    let is = |kinds: &[&str]| kinds.iter().any(|kind| name.contains(kind));
+    let usual = if is(&["DIP-", "PDIP"]) {
+        15.0
+    } else if is(&["TSSOP", "SSOP", "QFP", "MSOP", "VSSOP", "SOT"]) {
+        3.0
+    } else if is(&["SOIC", "SOP", "SO-"]) {
+        5.0
+    } else {
+        1.0
+    };
+    (part.param_f64("pin_nh", usual) + 0.5) * 1e-9
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

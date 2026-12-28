@@ -213,6 +213,10 @@ impl Fabric {
             self.core.trace_net(net);
         }
         let way = self.core.way_of(net);
+        if self.core.wires.grounds.is_none() {
+            self.open_grounds();
+        }
+        let weak = self.core.wires.grounds.as_ref().is_some_and(|grounds| !grounds.is_empty());
         let mut edge = None;
         let volts = self.core.solver.volts[net as usize];
         let (low, high) = self.core.nets[net as usize].window;
@@ -233,9 +237,9 @@ impl Fabric {
                 }
                 continue;
             }
-            if way != NONE && level != Level::Floating && pin.last_level != Level::Floating {
+            if (way != NONE || weak) && level != Level::Floating && pin.last_level != Level::Floating {
                 edge = Some(level == Level::High);
-                if self.raise_bent(way, PinId(id), level) {
+                if way != NONE && self.raise_bent(way, PinId(id), level) {
                     continue;
                 }
             }
@@ -253,7 +257,12 @@ impl Fabric {
             }
         }
         if let Some(up) = edge {
-            self.raise_neighbours(way, up);
+            if way != NONE {
+                self.raise_neighbours(way, up);
+            }
+            if weak {
+                self.count_bounce(net);
+            }
         }
         if self.core.nets[net as usize].probed {
             self.core.sample(net);

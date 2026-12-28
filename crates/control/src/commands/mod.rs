@@ -248,6 +248,16 @@ static COMMANDS: &[Command] = &[
     command("spectrum", "What the board radiates while it runs, wire by wire, against the limits for homes at 3 m", &[
         may("ms", Kind::Number, "how long to count edges, 200 otherwise"), may("all", Kind::Flag, "all wires and the whole spectrum"),
     ], Does::Board(copper::spectrum)),
+    command("strike", "A discharge of static electricity into a wire that leads to a contact, and where it gets to", &[
+        need("net", Kind::Text, "a net like /USB_DP, or a pin like J1.A6"), may("kv", Kind::Number, "kilovolts, 4 otherwise; may be negative"),
+    ], Does::Board(copper::strike)),
+    command("field", "Puts the board into the field of a transmitter, like a phone beside it, and shows what its wires pick up", &[
+        may("volts_per_metre", Kind::Number, "3 is what homes have to stand, 0 takes the field away; without it the present one is shown"),
+        may("mhz", Kind::Number, "its frequency, 900 otherwise"),
+    ], Does::Board(copper::field)),
+    command("compare", "Runs the board afresh with ideal wires and with the copper of its layout, and shows what only one of them finds", &[
+        may("ms", Kind::Number, "how long, 500 otherwise"),
+    ], Does::Board(copper::compare)),
     command("edge", "How an edge on a net arrives at each pin and at the wires beside it", &[
         need("net", Kind::Text, "a net like /SCK, or a pin like U2.6"),
         may("way", Kind::One(&["up", "down"]), "which edge, up otherwise"),

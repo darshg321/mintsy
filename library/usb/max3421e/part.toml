@@ -20,6 +20,8 @@ url = "https://pdfserv.maximintegrated.com/en/an/AN3785.pdf"
 sha256 = "2dddf5ef4ca6a22cd9f24de3ef311a6357434d3c51e6ce1067e81328ceec9121"
 
 [rules]
+setup_ns = { value = 5, page = 13, source = "timing characteristics, tDS", quote = "Data-In Setup Time tDS 5 ns" }
+valid_ns = { value = 14.2, page = 13, source = "timing characteristics, tDO", quote = "tDO 14.2 ns" }
 supply = { value = [3.0, 3.6], page = 11, source = "electrical characteristics, VCC", quote = "Supply Voltage VCC VCC 3.0 3.3 3.6 V" }
 supply_vl = { value = [1.4, 3.6], page = 11, source = "electrical characteristics, VL", quote = "Logic-Interface Voltage VL VL 1.4 3.6 V" }
 supply_max = { value = 4.0, page = 11, source = "absolute maximum ratings, VCC and VL", quote = "VCC ... -0.3V to +4V" }

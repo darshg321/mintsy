@@ -63,8 +63,9 @@ pub(crate) struct Rails {
     list: Vec<Rail>,
     /// Rail and chip of each pin, `NONE` for the others. Empty until the first current changes.
     of: Vec<(u32, u32)>,
-    /// What is missing at each pin right now.
+    /// What is missing at each pin right now, and the most since a processor looked.
     dips: Vec<f64>,
+    lowest: Vec<f64>,
     low: u32,
 }
 
@@ -77,7 +78,12 @@ impl Core {
         self.solver.drives[pin.0 as usize].load * self.volts(pin).unwrap_or(0.0)
     }
     fn open_rails(&mut self, supplies: Vec<Box<dyn Supply>>) {
-        let mut rails = Rails { of: vec![(NONE, NONE); self.pins.len()], dips: vec![0.0; self.pins.len()], ..Rails::default() };
+        let mut rails = Rails {
+            of: vec![(NONE, NONE); self.pins.len()],
+            dips: vec![0.0; self.pins.len()],
+            lowest: vec![0.0; self.pins.len()],
+            ..Rails::default()
+        };
         for mut supply in supplies {
             let mut amps = Vec::new();
             for (chip, pins) in supply.chips().iter().enumerate() {
@@ -191,10 +197,21 @@ fn triangle(now: Ns, hertz: f64) -> f64 {
 }
 
 impl Fabric {
+    /// The lowest voltage at a supply pin since the last call. For processors, which look at their supply now and then: a brown-out detector
+    /// does not miss what happened in between.
+    pub fn lowest_volts(&mut self, pin: PinId) -> Option<f64> {
+        let volts = self.core.volts(pin)?;
+        let lowest = self.core.wires.rails.lowest.get_mut(pin.0 as usize).map_or(0.0, std::mem::take);
+        Some(volts + lowest.min(self.core.dip(pin)))
+    }
     /// The voltage at a pin at this very moment, as a converter samples it: with what the supply does between two changes of current, however
     /// little, and with the ripple of a switching regulator. `volts` leaves out what no chip would mind.
     pub fn volts_now(&mut self, pin: PinId) -> Option<f64> {
-        let volts = self.core.volts(pin)?;
+        let mut volts = self.core.volts(pin)?;
+        if let Some(air) = self.core.wires.air {
+            let net = crate::NetId(self.core.net(pin));
+            volts += self.picked_up(net) * triangle(self.core.at, air.hertz);
+        }
         let of = self.core.wires.rails.of.get(pin.0 as usize).copied();
         let Some((rail, chip)) = of.filter(|(rail, _)| *rail != NONE) else { return Some(volts) };
         let now = self.core.at;
@@ -227,6 +244,8 @@ impl Fabric {
             let pins = entry.supply.chips()[chip].clone();
             for pin in &pins {
                 self.core.wires.rails.dips[pin.0 as usize] = dip;
+                let lowest = &mut self.core.wires.rails.lowest[pin.0 as usize];
+                *lowest = lowest.min(dip);
             }
         }
         let entry = &mut self.core.wires.rails.list[rail as usize];

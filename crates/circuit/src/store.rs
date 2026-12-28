@@ -8,7 +8,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 /// Counts up when the same input would give something else.
-const VERSION: u32 = 3;
+const VERSION: u32 = 5;
 /// Files that stay; the oldest go.
 const MOST: usize = 60;
 
@@ -17,6 +17,8 @@ pub(crate) struct Kept {
     pub wiring: Wiring,
     pub rails: Vec<RailData>,
     pub emitter: Emitter,
+    /// See `board::Copper::bounces`: pin and volts.
+    pub bounces: Vec<(u32, f64)>,
 }
 
 pub(crate) fn key(parts: &[&[u8]]) -> u64 {

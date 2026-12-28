@@ -2,7 +2,7 @@
 use crate::emission::Emitter;
 use crate::supply::{RailData, Running};
 use crate::{Circuit, figures};
-use board::{Arrival, Copper, Field, PinId, Rate, Reply, Source, Supply};
+use board::{Air, Arrival, Copper, Field, PinId, Rate, Reply, Source, Supply};
 use kicad::layout::{Layout, NetId};
 use physics::line::Lines;
 use physics::transient::Element;
@@ -116,6 +116,7 @@ pub struct Signals {
     pub(crate) rise: Vec<f64>,
     pub rails: Vec<Arc<RailData>>,
     pub(crate) emitter: Emitter,
+    pub(crate) bounces: Vec<(u32, f64)>,
 }
 
 impl Signals {
@@ -144,6 +145,12 @@ impl Copper for Signals {
     }
     fn radiates(&self, source: &Source, swing: f64, rate: Rate, hertz: &[f64]) -> Option<Vec<Field>> {
         self.field(source, swing, rate, hertz)
+    }
+    fn picks_up(&self, pin: PinId, air: Air) -> Option<f64> {
+        self.pick_up(pin, air)
+    }
+    fn bounces(&self) -> Vec<(PinId, f64)> {
+        self.bounces.iter().map(|(pin, volts)| (PinId(*pin), *volts)).collect()
     }
     fn supplies(&self) -> Vec<Box<dyn Supply>> {
         self.rails.iter().map(|data| Box::new(Running::new(data.clone())) as Box<dyn Supply>).collect()

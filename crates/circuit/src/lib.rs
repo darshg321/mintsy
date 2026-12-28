@@ -10,7 +10,7 @@ mod supply;
 pub use signals::{Places, Signals};
 pub use supply::{Holder, RailData};
 
-use board::{BoardSpec, Copper, Fabric, Feeder, Field, NetId, PartId, PartSpec, PinId, Rate, Reply, Source, Supply};
+use board::{Air, BoardSpec, Copper, Fabric, Feeder, Field, NetId, PartId, PartSpec, PinId, Rate, Reply, Source, Supply};
 use emission::Emitter;
 use kicad::layout::Layout;
 use kicad::{Loaded, Physics};
@@ -88,6 +88,7 @@ impl Circuit {
                 wiring: plan.build(&lines),
                 rails: rails.join().unwrap_or_default(),
                 emitter: emitter.join().unwrap_or_default(),
+                bounces: supply::bounces(self, layout, places),
             }
         })
     }
@@ -103,6 +104,7 @@ impl Circuit {
             rise,
             rails: kept.rails.into_iter().map(Arc::new).collect(),
             emitter: kept.emitter,
+            bounces: kept.bounces,
         }
     }
 }
@@ -123,6 +125,12 @@ impl Later {
 impl Copper for Later {
     fn answer(&self, source: &Source) -> Option<Reply> {
         self.signals()?.answer(source)
+    }
+    fn picks_up(&self, pin: PinId, air: Air) -> Option<f64> {
+        self.signals()?.picks_up(pin, air)
+    }
+    fn bounces(&self) -> Vec<(PinId, f64)> {
+        self.signals().map_or_else(Vec::new, Copper::bounces)
     }
     fn supplies(&self) -> Vec<Box<dyn Supply>> {
         self.signals().map_or_else(Vec::new, Copper::supplies)

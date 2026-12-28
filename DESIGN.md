@@ -837,6 +837,43 @@ their 3D simulations (6 %), resistor networks and discs on sheets with known ans
 Not in it: coupling between traces on different layers, coupling of more than about a third (the victim does not act back), dispersion, resonances of plane pairs, bond wires and packages beyond one inductance, shields and cases, heat of several
 parts at once. Radiation is right within ten decibels at best.
 
+### The copper in the running circuit
+
+`board` runs the circuit and knows no layout, `physics` knows copper and no circuit; `crates/circuit` makes the one for the other. `circuit::lay(&loaded, fabric)` gives the
+fabric a `board::Copper`, worked out on a thread of its own and kept in `~/.cache/boardsim/copper` (by a hash of the board file, the parts and what feeds the supplies). Without a layout, or with
+`physics = "ideal"` under `[board]`, wires are ideal and none of this costs anything.
+
+- **Edges** (`wires.rs`). Who drives a wire, how strongly, and whether it was driven or let go decides what arrives. That is asked once and kept (`Way`): for each listening pin the delay and the further changes, for each
+  neighbour what it sees while its wire rests low or high, held by an output or by a resistor only. A wire where nobody could tell the difference costs one comparison per edge (`Net::calm`). Up to 5 ns
+  an edge is told at once with its own time stamp; later ones come by a timer, and are forgotten if the wire goes back before.
+- **An input** switches in the middle between its two limits with 0.2 V of hysteresis and does not see pulses under 1 ns (`copper::Input`). That is a usual chip, not the worst one of the data sheet.
+- **Transfers in one piece** (`transfer.rs`). For each kind (pins, clock, mode, data lines) the clock is played through the wires once. The result says which bit is on the wire at each clock that the chip sees, and which of the
+  chip's bits the master takes. If that is not one for one, bytes are put together from it: a clock that rings gives the chip a byte for every eight clocks it sees. UART characters and I2C bytes: ones (or zeros)
+  that come later than the middle of a bit are lost. Clocks that run by themselves arrive with the number of periods that a listener sees.
+- **Supplies** (`rails.rs`). A supply net is a linear network of regulator, capacitors as mounted, copper, and chips with their die. It is on top of the solver, which has the voltages at rest. When a chip takes another current
+  it is advanced, and if no chip can come near its limit that was all. Otherwise the dip is shown to `rail_ok` (power on or off), `Fabric::volts` and `Fabric::lowest_volts` (for processors, which look at their supply every half millisecond), at the
+  moment it is deepest and until it is over; never to the solver. A chip's current changes within 0.1 µs. `Fabric::volts_now` is what a converter samples: with every dip and the ripple of switching regulators.
+- **Ground bounce** (`bounce.rs`): counted only for chips whose outputs together could lift their ground by half a volt.
+- **Radiation** (`noise.rs`). Edges are counted per wire and kind of transfer. `Fabric::spectrum` makes a spectrum of them when somebody asks: waveform of the edge, loop of the wire, and the cables that are plugged in, in dBµV/m at 3 m with its range.
+- **From outside** (`shock.rs`). A field that wires and cables pick up, and discharges into contacts, which reach the chips on the wire and, by coupling, its neighbours.
+
+Commands: `physics [real|ideal]`, `edge NET`, `spectrum`, `strike NET`, `field`. Findings of it are of the kinds `signal`, `power` and `limits`, with the waveform as evidence (`Evidence::curve`). `cargo run -p e2e --example compare -- boards/x`
+runs a board with and without copper and shows what only one of them finds.
+
+What a pin is like is asked from the entry first; usual values with their source are in `circuit::figures`. All are optional figures under `[rules]`:
+
+| Figure | Meaning | Without it |
+|---|---|---|
+| `pin_pf` | capacitance of an input | 5 pF, plug-ins 12 pF with their wire |
+| `rise_ns` | an output's edge from 0 to 100 % without load | processors 3 ns, chips with a clock limit 0.15 of its period, at most 10 ns, logic 2 ns |
+| `setup_ns`, `valid_ns` | data before the clock, clock to output of a bus | 0.2 and 0.35 of the shortest period |
+| `die_nf`, `pin_nh` | capacitance behind the supply pins, inductance of a ground pin | 10 nF processors, 1 nF others; by package |
+| `source_nh` | output of a regulator as an inductance above its bandwidth | 60 nH |
+| `switching_hz`, `coil_uh` | converter | 1 MHz, 2.2 µH or the value of the coil |
+| `cable_m` | cable of a plug-in | 1 m for USB and monitors, else 0.1 m |
+
+Not in it: traces on different layers do not couple; where more than about a third couples, the neighbour gets some tenths too much; USB data, I2S and PDM are not checked and not in the spectrum; inrush when the board is switched on; heat.
+
 ## Fourth stage: any board, anywhere
 
 The owner, Dec 28: "go as far as you can ... i'd like it to fully work. as a last step add to the plan to also create the online version, multiple themes, and a site explaining

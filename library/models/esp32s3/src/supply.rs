@@ -2,7 +2,8 @@
 //! datasheet: typical values at 3.3 V and 25 C with the clocks of the peripherals off. Owner: espio.
 //!
 //! Not in them, and so not here: single peripherals (up to 15 mA together), the flash while it is read (about 10 mA), PSRAM, and
-//! the transmitter of the radio, which takes up to 340 mA in short bursts. What pins deliver comes on top, from the pins.
+//! what single packets look like. While the radio is in use its transmitter takes its peak current for one look at the supply in every
+//! tenth of a second, as the search for networks does: that is what a supply has to stand. What pins deliver comes on top, from the pins.
 use crate::clock::Ticks;
 use crate::rtc::reg;
 use crate::soc::Soc;
@@ -24,6 +25,8 @@ pub(crate) struct Figures {
     active: Vec<Row>,
     /// With the receiver on and idle cores.
     radio: f64,
+    /// With the transmitter on.
+    transmit: f64,
     /// Microamperes in light sleep, in deep sleep and switched off by `CHIP_PU`.
     asleep: [f64; 3],
 }
@@ -46,6 +49,9 @@ pub(crate) struct Meter {
     from: Ticks,
     /// What was last said to the board.
     pub amps: f64,
+    /// When the transmitter was last on, and whether it is.
+    sent: Ticks,
+    sends: bool,
 }
 
 impl Figures {
@@ -54,7 +60,12 @@ impl Figures {
         let numbers = |value: &Value| value.as_array().map(|row| row.iter().filter_map(Value::as_f64).collect::<Vec<_>>());
         let active = list("current_ma").filter_map(|row| numbers(row)?.try_into().ok()).collect();
         let asleep: Vec<f64> = list("sleep_ua").filter_map(Value::as_f64).collect();
-        Self { active, radio: part.param_f64("radio_ma", 0.0), asleep: asleep.try_into().unwrap_or_default() }
+        Self {
+            active,
+            radio: part.param_f64("radio_ma", 0.0),
+            transmit: part.param_f64("transmit_ma", 0.0),
+            asleep: asleep.try_into().unwrap_or_default(),
+        }
     }
 
     /// Milliamperes at a clock, on a straight line between the rows. Below the lowest one the chip draws no less than there.
@@ -102,6 +113,7 @@ impl Soc {
 
     /// Passes the supply current on to the board when it has changed. `mode` without shares of time: they are filled in here.
     pub(crate) fn meter_update(&mut self, mode: Mode) {
+        self.meter_radio(mode);
         let window = self.now - self.meter.from;
         let mode = match mode {
             Mode::Active(_) if window < crate::clock::ticks_at(WINDOW) => return,
@@ -117,6 +129,22 @@ impl Soc {
             if let Some(pin) = self.supply_pin {
                 self.fabric.load(pin, amps);
             }
+        }
+    }
+    /// A packet now and then, from one look at the board to the next.
+    fn meter_radio(&mut self, mode: Mode) {
+        /// Between two packets while an ESP32 looks for networks: it stays about this long on each channel.
+        const EVERY: Ns = 100_000_000;
+        let transmit = self.meter.figures.transmit / 1e3;
+        let is_on = self.radio.reported && self.rtc.reg(reg::DIG_PWC) & RADIO_OFF == 0 && matches!(mode, Mode::Active(_));
+        let sends = is_on && transmit > 0.0 && self.now - self.meter.sent >= crate::clock::ticks_at(EVERY);
+        if sends {
+            self.meter.sent = self.now;
+        }
+        if std::mem::replace(&mut self.meter.sends, sends) != sends
+            && let Some(pin) = self.supply_pin
+        {
+            self.fabric.load(pin, if sends { transmit } else { self.meter.amps });
         }
     }
 }

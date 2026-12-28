@@ -3,6 +3,7 @@
 //! A pin either floats or drives its net as a voltage behind a resistance. Logic levels are always read back
 //! from the solved net, and bus traffic only reaches a chip if the netlist really connects it, so wiring
 //! faults show up as the behaviour they would cause.
+mod bounce;
 mod bus;
 mod checks;
 mod chip_guard;
@@ -29,6 +30,7 @@ mod processor;
 mod rails;
 mod setting;
 mod settle;
+mod shock;
 mod silence;
 mod solver;
 mod sound;
@@ -59,6 +61,7 @@ pub use probe::VoltSample;
 pub use processor::{Ahead, Control, Line, Processor, SerialPort, UsbFunction};
 pub use rails::Supply;
 pub use setting::{Setting, SettingKind};
+pub use shock::{Air, Struck};
 pub use spec::{BoardSpec, PartSpec, PinSpec, Program};
 pub use trace::{I2cKind, TraceEvent};
 pub use usb::{UsbDevice, UsbPacket, UsbReply, UsbToken};

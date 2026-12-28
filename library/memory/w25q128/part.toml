@@ -25,6 +25,8 @@ WP = ["IO2"]
 HOLD = ["IO3", "HOLD*", "RESET"]
 
 [rules]
+setup_ns = { value = 1, page = 65, source = "section 9.6, tDVCH", quote = "Data In Setup Time tDVCH tDSU 1 ns" }
+valid_ns = { value = 6, page = 65, source = "section 9.6, tCLQV into 30 pF", quote = "tCLQV tV 6 ns" }
 supply = { value = [2.7, 3.6], page = 61, source = "section 9.2, over both clock ranges", quote = ["FR = 104MHz, fR = 50MHz 2.7 3.0 V", "FR = 133MHz, fR = 50MHz 3.0 3.6 V"] }
 supply_max = { value = 4.6, page = 61, source = "section 9.1", quote = "Supply Voltage VCC –0.6 to 4.6 V" }
 signal_headroom = { value = 0.4, page = 61, source = "section 9.1", quote = "Voltage Applied to Any Pin VIO Relative to Ground –0.6 to VCC+0.4 V" }

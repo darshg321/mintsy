@@ -1,6 +1,6 @@
 //! What the copper between the pins does to an edge. The fabric does not know the layout: somebody who does gives it a `Copper`
 //! after it is made (`Fabric::lay`), and is asked once for every pin that ever sends an edge. The answers are kept in `wires.rs`.
-use crate::{Field, PinId, Rate, Supply};
+use crate::{Air, Field, PinId, Rate, Supply};
 
 /// A pin changes its net by one volt.
 #[derive(Debug, Clone, Copy)]
@@ -42,6 +42,14 @@ pub trait Copper {
     /// least that is likely, the estimate, and the most.
     fn radiates(&self, _source: &Source, _swing: f64, _rate: Rate, _hertz: &[f64]) -> Option<Vec<Field>> {
         None
+    }
+    /// Volts at the peak that the wire of this pin picks up from a field.
+    fn picks_up(&self, _pin: PinId, _air: Air) -> Option<f64> {
+        None
+    }
+    /// How far the ground of each chip jumps for every output that switches at the same moment: a pin of the chip, and volts.
+    fn bounces(&self) -> Vec<(PinId, f64)> {
+        Vec::new()
     }
     /// The supply nets that are known. Asked for once.
     fn supplies(&self) -> Vec<Box<dyn Supply>> {

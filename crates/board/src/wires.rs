@@ -1,13 +1,14 @@
 //! Edges as they arrive: late, more than once, or on a wire where nobody sent them. What a pin does to the pins around it is the same
 //! for every edge, so it is worked out once from the copper and kept. A net where nothing of it can be seen costs one comparison for
 //! each edge.
+use crate::bounce::WeakGround;
 use crate::copper::{Copper, Curve, Input, Reply, Source};
 use crate::finding::Story;
 use crate::rails::Rails;
 use crate::solver::{Mover, NONE};
 use crate::state::Core;
 use crate::transfer::Transfers;
-use crate::{Fabric, Field, Kind, Level, NetId, Ns, PartId, PinEvent, PinId, Rate, Severity, Supply};
+use crate::{Air, Fabric, Field, Kind, Level, NetId, Ns, PartId, PinEvent, PinId, Rate, Severity, Supply};
 use std::rc::Rc;
 
 /// Owner of the timers that deliver late edges; the token is the pin.
@@ -40,6 +41,12 @@ pub(crate) struct Wires {
     pub rails: Rails,
     /// Since when edges are counted.
     pub counted_from: Ns,
+    /// The field around the board, and what wires are known to pick up from it.
+    pub air: Option<Air>,
+    pub picked_up: Vec<(NetId, f64)>,
+    /// Chips whose ground gives way when many of their outputs switch.
+    /// `None` until somebody has asked the copper for them.
+    pub grounds: Option<Vec<WeakGround>>,
 }
 
 /// What the edges of one pin do, driven with a certain strength or let go.
@@ -94,6 +101,15 @@ impl Wires {
     }
     pub fn radiates(&self, source: &Source, swing: f64, rate: Rate, hertz: &[f64]) -> Option<Vec<Field>> {
         self.copper.as_ref()?.radiates(source, swing, rate, hertz)
+    }
+    pub fn bounces(&self) -> Vec<(PinId, f64)> {
+        self.copper.as_ref().map_or_else(Vec::new, |copper| copper.bounces())
+    }
+    pub fn ask(&self, source: &Source) -> Option<Reply> {
+        self.copper.as_ref()?.answer(source)
+    }
+    pub fn picks_up(&self, pin: PinId, air: Air) -> Option<f64> {
+        self.copper.as_ref()?.picks_up(pin, air)
     }
     pub fn supplies(&self) -> Vec<Box<dyn Supply>> {
         self.copper.as_ref().map_or_else(Vec::new, |copper| copper.supplies())
@@ -155,6 +171,15 @@ impl Core {
     fn holds(&self, signal: u32) -> Vec<(PinId, f64)> {
         let nets = (0..self.nets.len() as u32).filter(|net| self.paths.signal_of(*net) == signal);
         nets.flat_map(|net| self.holds_net(net, |far| self.paths.signal_of(far) != signal)).collect()
+    }
+    /// What holds all the other signals.
+    pub fn holds_beside(&self, signal: u32) -> Vec<(PinId, f64)> {
+        let others = (0..self.nets.len() as u32).filter(|net| *net != signal && self.paths.signal_of(*net) == *net);
+        others.flat_map(|other| self.holds(other)).collect()
+    }
+    /// What holds the wire that this net is a part of.
+    pub fn holds_of(&self, net: u32) -> Vec<(PinId, f64)> {
+        self.holds(self.paths.signal_of(net))
     }
     /// The same for one net, with the parts that lead to certain others.
     fn holds_net(&self, net: u32, leads: impl Fn(u32) -> bool) -> Vec<(PinId, f64)> {
@@ -457,7 +482,7 @@ impl Fabric {
         true
     }
     /// Changes at a pin, by their time after now.
-    fn hear_all(&mut self, pin: PinId, changes: impl Iterator<Item = (Ns, bool)>) {
+    pub(crate) fn hear_all(&mut self, pin: PinId, changes: impl Iterator<Item = (Ns, bool)>) {
         let stamp = self.core.at;
         for (after, high) in changes {
             self.core.at = stamp + after;
