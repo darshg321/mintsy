@@ -156,9 +156,10 @@ fn a_download_over_usb_may_take_its_time() {
         }
     };
     reset(&mut bench, &[(false, false), (true, false), (true, true), (false, true)]);
-    assert_eq!(bench.after(3_000).0, "waiting for a download");
+    // The super watchdog runs in this mode too, until esptool turns it off; it needs a second.
+    assert_eq!(bench.after(800).0, "waiting for a download");
     let resets = bench.chip.status()["resets"].clone();
-    assert!(resets["UsbUart"] == 1 && resets.get("Mwdt0Core").is_none(), "{resets}");
+    assert_eq!(resets, json!({ "Chip": 1, "UsbUart": 1 }));
     // and without DTR it starts from flash again
     reset(&mut bench, &[(false, false), (false, true)]);
     assert_eq!(bench.after(5).0, "running");
