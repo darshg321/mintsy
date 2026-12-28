@@ -22,6 +22,7 @@ pub mod figures;
 pub mod netlist;
 pub mod optimise;
 pub mod pins;
+mod reports;
 pub mod user;
 pub mod waves;
 

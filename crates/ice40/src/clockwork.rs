@@ -5,7 +5,7 @@ use crate::circuit::Oscillator;
 use crate::design::{Design, Runner};
 use crate::edges::{Beat, Rate, Sources};
 use crate::netlist::Special;
-use board::Ns;
+use board::{Kind, Ns};
 
 const SECOND: u64 = 1_000_000_000;
 /// "After power up, output will be stable after 100 us" (Lattice FPGA-TN-02008, table 2.1).
@@ -105,8 +105,8 @@ impl Settings {
     }
 }
 
-/// Something to tell the user: finding code and text.
-pub type Remark = (&'static str, String);
+/// Something to tell the user.
+pub type Remark = (Kind, String);
 
 pub struct Clockwork {
     /// All inputs of the evaluator that may be clocked.
@@ -130,13 +130,13 @@ impl Clockwork {
             let settings = plls.last().map(|p: &Pll| p.settings);
             if settings.is_some_and(|s| s.external) {
                 let text = "the PLL takes its feedback from outside; it is simulated as if that path did not divide".to_string();
-                remarks.push(("fpga-pll-external", text));
+                remarks.push((Kind::Library, text));
             }
             let moves = port.cell.is_set("DELAY_ADJMODE_FB") || port.cell.is_set("DELAY_ADJMODE_REL");
             if moves {
                 let text =
                     "the PLL shifts its output by a delay that the design changes; that shift is not simulated".to_string();
-                remarks.push(("fpga-pll-delay", text));
+                remarks.push((Kind::Program, text));
             }
         }
         let pads = design.pads.iter().map(|p| p.input);
@@ -188,6 +188,11 @@ impl Clockwork {
         outputs.filter_map(|o| self.beat(o.input)).map(|b| b.rate.hz()).collect()
     }
 
+    /// A PLL that is switched on has no clock at its reference input.
+    pub fn lacks_reference(&self, design: &Design) -> bool {
+        let is_on = |wire: Option<usize>| wire.is_some_and(|wire| design.engine.watched(wire));
+        self.plls.iter().any(|pll| is_on(pll.controls[0]) && !pll.is_locked && pll.locked_to.is_none())
+    }
     pub fn has_pll(&self) -> bool {
         !self.plls.is_empty()
     }
@@ -351,7 +356,7 @@ impl Pll {
             return None;
         };
         let text = format!("the PLL is outside its limits: {what} has {} MHz, allowed are {low} to {high} MHz", mega(value));
-        Some(("fpga-pll-range", text))
+        Some((Kind::Limits, text))
     }
 }
 
