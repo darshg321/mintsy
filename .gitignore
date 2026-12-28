@@ -3,6 +3,8 @@
 /.ref
 /.spike
 /library/.datasheets
+# documents of the makers; `boardsim parts fetch` gets them
+/library/datasheets
 /library/.index.json
 /boards/*/build
 /crates/e2e/sketches/*/build

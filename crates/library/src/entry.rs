@@ -48,21 +48,70 @@ pub struct Datasheet {
     /// Of the PDF, so that a changed document is noticed.
     #[serde(default)]
     pub sha256: String,
+    /// Its name in `library/datasheets/`; made from the title if none is given.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub file: String,
 }
 
-/// A number, list or table of the datasheet, and where it stands there.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Figure {
-    pub value: Value,
-    /// Table or section.
-    #[serde(default)]
-    pub source: String,
-    /// Page of the PDF file, and the words or numbers as printed there.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+/// Where something stands in a document, so that anybody can look it up and a program can compare it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Cite<'a> {
+    /// Title of the document if the entry has several and it is not the first.
+    pub datasheet: &'a str,
+    /// Counted from the first page of the file, whatever is printed on it.
     pub page: Option<u32>,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub quote: String,
+    /// Table or section.
+    pub source: &'a str,
+    /// The few words or numbers as printed there; `...` leaves something out.
+    pub quote: &'a [String],
+    /// How the value follows from the quote if it is not the same.
+    pub derived: &'a str,
+}
+
+macro_rules! cited {
+    ($($(#[$note:meta])* $name:ident { $($(#[$meta:meta])* $field:ident: $type:ty),* $(,)? })*) => {$(
+        $(#[$note])*
+        #[serde(deny_unknown_fields)]
+        pub struct $name {
+            $($(#[$meta])* pub $field: $type,)*
+            // see `Cite`. They are for people and for `verify`: no model gets them
+            #[serde(default, skip_serializing)]
+            pub datasheet: String,
+            #[serde(default, skip_serializing)]
+            pub page: Option<u32>,
+            #[serde(default, skip_serializing)]
+            pub source: String,
+            #[serde(default, skip_serializing, deserialize_with = "one_or_many")]
+            pub quote: Vec<String>,
+            #[serde(default, skip_serializing)]
+            pub derived: String,
+        }
+        impl $name {
+            pub fn cite(&self) -> Cite<'_> {
+                Cite {
+                    datasheet: &self.datasheet,
+                    page: self.page,
+                    source: &self.source,
+                    quote: &self.quote,
+                    derived: &self.derived,
+                }
+            }
+        }
+    )*};
+}
+
+/// A pinout often takes a quote for each line of a table.
+fn one_or_many<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Quote {
+        One(String),
+        Many(Vec<String>),
+    }
+    Ok(match Quote::deserialize(deserializer)? {
+        Quote::One(text) => vec![text],
+        Quote::Many(texts) => texts,
+    })
 }
 
 /// What the component's value string holds.
@@ -99,29 +148,35 @@ pub struct Condition {
     pub pins: Option<usize>,
 }
 
-/// Pad number -> role for a package, recognised by its footprint name.
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Package {
-    pub footprint: Vec<String>,
-    pub pads: BTreeMap<String, String>,
-}
+cited! {
+    /// A number, list or table of the datasheet, and where it stands there.
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    Figure {
+        value: Value,
+    }
 
-/// A function table of a logic chip, see `logic`.
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Cell {
-    /// One copy of the cell per letter, put in place of `#`; `<` stands for the letter before, `0` before the first.
-    #[serde(default)]
-    pub units: String,
-    /// The same for `*`, within each unit.
-    #[serde(default)]
-    pub bits: String,
-    #[serde(rename = "in")]
-    pub inputs: Vec<String>,
-    #[serde(rename = "out")]
-    pub outputs: Vec<String>,
-    pub rows: Vec<String>,
+    /// Pad number -> role for a package, recognised by its footprint name.
+    #[derive(Debug, Clone, Deserialize, Serialize)]
+    Package {
+        footprint: Vec<String>,
+        pads: BTreeMap<String, String>,
+    }
+
+    /// A function table of a logic chip, see `logic`.
+    #[derive(Debug, Clone, Deserialize, Serialize)]
+    Cell {
+        /// One copy of the cell per letter, put in place of `#`; `<` stands for the letter before, `0` before the first.
+        #[serde(default)]
+        units: String,
+        /// The same for `*`, within each unit.
+        #[serde(default)]
+        bits: String,
+        #[serde(rename = "in")]
+        inputs: Vec<String>,
+        #[serde(rename = "out")]
+        outputs: Vec<String>,
+        rows: Vec<String>,
+    }
 }
 
 macro_rules! entry_structs {
@@ -164,6 +219,9 @@ macro_rules! entry_structs {
             pub leaves_out: String,
             #[serde(default)]
             pub datasheet: Vec<Datasheet>,
+            /// Who compared the entry with its documents, other than its author: "2026-12-28, by agent verify".
+            #[serde(default, skip_serializing_if = "String::is_empty")]
+            pub checked: String,
             /// This entry describes a logic family, "HC", and not a part.
             #[serde(default)]
             pub family: String,

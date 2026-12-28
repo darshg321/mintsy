@@ -7,11 +7,12 @@ status = "verified"
 leaves_out = "supply current, drift, 3-wire SPI answers"
 model = "BMP280"
 
+# the maker's own file: the copy at LCSC (revision 1.19) is a scan that no program can read
 [[datasheet]]
-title = "BST-BMP280-DS001"
-revision = "1.19"
-url = "https://datasheet.lcsc.com/datasheet/pdf/be3497b8f3762f4087fc896cb4b82f3a.pdf?productCode=C83291"
-sha256 = "466666eefeb0a13b7ce3d9ba8fc73337407fc2e3f321c13c24ef422aebbf455e"
+title = "BST-BMP280-DS001-26"
+revision = "1.26"
+url = "https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bmp280-ds001.pdf"
+sha256 = "473ff27d9df698b4757e36b36209f83b9f637b592c999d5fabe2a9453a488da6"
 
 [functions]
 CSB = ["CS", "NCS"]
@@ -20,23 +21,26 @@ SDI = ["SDA"]
 SDO = ["ADDR"]
 
 [rules]
-supply_vdd = { value = [1.71, 3.6], source = "table 2" }
-supply_vddio = { value = [1.2, 3.6], source = "table 2" }
-supply_max = { value = 4.25, source = "table 3" }
-signal_headroom = { value = 0.3, source = "table 3: signals up to VDDIO + 0.3 V" }
-input_levels = { value = [0.2, 0.8], source = "table 26: VIL and VIH as shares of VDDIO" }
-csb_pull_up = { value = 120000, source = "table 26" }
-spi_max_hz = { value = 10000000, source = "table 28" }
-i2c_addresses = { value = [118, 119], source = "section 5.2, by SDO" }
-start_up_us = { value = 1900, source = "table 2 allows 2 ms to the first communication" }
-trim_copied_us = { value = 2000, source = "table 2" }
-chip_id = { value = 88, source = "table 18" }
-measure_ua = { value = 720, page = 7, source = "table 2, Ipeak, typical. The page has no text to search", quote = "Peak current during pressure measurement 720" }
-standby_ua = { value = 0.2, page = 7, source = "table 2, IDDSB, typical. The page has no text to search", quote = "Standby current (inactive period of normal mode) 0.2" }
-sleep_ua = { value = 0.1, page = 7, source = "table 2, IDDSL, typical. The page has no text to search", quote = "Sleep current 25 °C 0.1" }
+supply_vdd = { value = [1.71, 3.6], page = 7, source = "table 2", quote = "Sensor supply voltage VDD ripple max. 50mVpp 1.71 1.8 3.6 V" }
+supply_vddio = { value = [1.2, 3.6], page = 7, source = "table 2", quote = "Interface supply voltage VDDIO 1.2 1.8 3.6 V" }
+supply_max = { value = 4.25, page = 9, source = "table 3", quote = "Voltage at any supply pin VDD and VDDIO Pin -0.3 4.25 V" }
+signal_headroom = { value = 0.3, page = 9, source = "table 3", quote = "Voltage at any interface pin -0.3 VDDIO + 0.3 V" }
+input_levels = { value = [0.2, 0.8], page = 31, source = "table 26: VIL and VIH as shares of VDDIO", quote = ["Input - low level Vil_si VDDIO=1.2V to 3.6V 0.2 *", "Input - high level Vih_si VDDIO=1.2V to 3.6V 0.8 *"] }
+csb_pull_up = { value = 120000, page = 31, source = "table 26, typical", quote = "Rpull Internal pull-up 70 120 190 kΩ" }
+spi_max_hz = { value = 10000000, page = 34, source = "table 28", quote = "SPI clock input frequency F_spi 0 10 MHz" }
+i2c_addresses = { value = [118, 119], page = 28, source = "section 5.2, by SDO", quote = ["1110110 (0x76)", "1110111 (0x77)"] }
+start_up_us = { value = 1900, page = 8, source = "table 2", quote = "Start-up time tstartup Time to first 2 ms", derived = "just below the 2 ms after which a master may ask" }
+trim_copied_us = { value = 2000, page = 8, source = "table 2", quote = "Start-up time tstartup Time to first 2 ms" }
+chip_id = { value = 88, page = 24, source = "table 18", quote = "chip_id[7:0], which is 0x58" }
+measure_ua = { value = 720, page = 7, source = "table 2, Ipeak, typical", quote = "Peak current Ipeak during pressure 720 1120 µA" }
+standby_ua = { value = 0.2, page = 7, source = "table 2, IDDSB, typical", quote = "Standby current IDDSB 25 °C 0.2 0.5 µA" }
+sleep_ua = { value = 0.1, page = 7, source = "table 2, IDDSL, typical", quote = "Sleep current 1 IDDSL 25 °C 0.1 0.3 µA" }
 
 [[package]]
 footprint = ["*LGA-8*"]
+page = 34
+source = "table 29"
+quote = ["1 GND", "2 CSB", "3 SDI", "4 SCK", "5 SDO", "6 VDDIO", "7 GND", "8 VDD"]
 pads = { 1 = "GND", 2 = "CSB", 3 = "SDI", 4 = "SCK", 5 = "SDO", 6 = "VDDIO", 7 = "GND", 8 = "VDD" }
 
 [[match]]

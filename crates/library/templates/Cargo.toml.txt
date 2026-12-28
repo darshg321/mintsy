@@ -1,0 +1,21 @@
+[package]
+name = "@CRATE@"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+
+[package.metadata.boardsim]
+# what entries say at `model`; one crate can have several
+models = ["@MODEL@"]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# `workspace = true`: the versions that BoardSim uses, wherever this folder lies
+[dependencies]
+board.workspace = true
+kit.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+testbench.workspace = true

@@ -23,7 +23,7 @@ dropout = { value = 0.25, source = "features, at 600 mA and 3.3 V" }
 vin_min = { value = 2.5, source = "recommended operating conditions" }
 vin_max = { value = 6.0, source = "recommended operating conditions" }
 amps_max = { value = 0.6, source = "electrical characteristics, maximum output current" }
-quiescent_ua = { value = 55, page = 7, source = "electrical characteristics, 3.3 V version, typical", quote = "IQ Quiescent Current IOUT = 0mA — 55 80 µA" }
+quiescent_ua = { value = 55, page = 7, source = "electrical characteristics, 3.3 V version, typical", quote = "IQ Quiescent Current VIN = 3.6V, IOUT = 0mA — 55 80 µA" }
 
 [[package]]
 footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-353*", "*SOT-25*", "*TSOT*"]

@@ -1,12 +1,10 @@
 //! Bytes as edges and edges as bytes where the two worlds meet: several data lines, shift registers and buffers on the
 //! bus of a hardware SPI port, characters made of edges and the other way round, and wiring mistakes.
 #![allow(clippy::unwrap_used)]
-#[path = "chips_support.rs"]
-mod chips_support;
 use board::{Level, Ns, PinEvent, PinId, SerialByte};
-use chips_support::{Bench, MS, part, resistor};
 use serde_json::json;
 use std::fmt::Write;
+use testbench::{Bench, MS, part, resistor};
 
 const FLASH: [(&str, &str); 8] = [
     ("VCC", "+3V3"),

@@ -20,14 +20,17 @@ GND = ["VSS"]
 NC = ["NC*", "BP", "BYP"]
 
 [rules]
-dropout = { value = 1.1, source = "electrical characteristics, at 0.8 A" }
-vin_min = { value = 1.5, source = "dropout only; no lockout" }
-vin_max = { value = 15.0, source = "absolute maximum ratings" }
-amps_max = { value = 1.1, source = "electrical characteristics, current limit" }
-quiescent_ua = { value = 5000, page = 3, source = "electrical characteristics, typical", quote = "5 11 mA" }
+dropout = { value = 1.1, page = 3, source = "electrical characteristics, at 0.8 A", quote = "1%, IOUT = 0.8A (Note 4) 1.1 1.3" }
+vin_min = { value = 1.5, page = 1, source = "features", quote = "1.5V, 1.8V, 2.5V, 2.85V, 3.3V and 5.0V", derived = "there is no lockout: below the lowest of the output voltages the dropout alone decides" }
+vin_max = { value = 15.0, page = 2, source = "absolute maximum ratings", quote = "Input Voltage 15V" }
+amps_max = { value = 1.1, page = 3, source = "electrical characteristics, current limit, typical", quote = "Current Limit ... (VIN - VOUT) = 1.5V 900 1,100 1,500 mA" }
+quiescent_ua = { value = 5000, page = 3, source = "electrical characteristics, typical", quote = "Quiescent Current AMS1117-1.5/-1.8/-2.5/- 5 11 mA" }
 
 [[package]]
 footprint = ["*SOT-223*", "*SOT223*"]
+page = 1
+source = "pin connections, and \"TAB IS OUTPUT\" for pad 4"
+quote = ["1- Ground/Adjust", "2- VOUT", "3- VIN"]
 pads = { 1 = "GND", 2 = "OUT", 3 = "IN", 4 = "OUT" }
 
 [[match]]
