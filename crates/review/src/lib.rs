@@ -3,12 +3,14 @@
 //! A review is a list of `Remark`s. Each has the number that was found and the number that counts, or it is not made. What is
 //! often advised and does not matter on this board is said as plainly as what does. See "Review" in DESIGN.md.
 #![cfg_attr(test, allow(clippy::unwrap_used))]
+mod advice;
 mod board;
 mod circuit;
 mod converters;
 mod coupling;
 mod crystals;
 mod decoupling;
+mod evidence;
 mod folklore;
 mod heat;
 pub mod maker;
@@ -29,7 +31,7 @@ mod tests;
 pub use board::Board;
 pub use maker::Maker;
 pub use report::{html, markdown, text};
-pub use run::Run;
+pub use run::{Disturbed, Field, Run, Sag, Seen};
 
 use kicad::layout::Point;
 use serde::Serialize;
@@ -315,6 +317,19 @@ impl Remark {
         self
     }
 
+    /// The point in a few words, with where it is worst.
+    fn short(&self) -> String {
+        let mut letters = self.title.chars();
+        let title = letters.next().map_or_else(String::new, |first| first.to_lowercase().chain(letters).collect());
+        // names of layers and parts keep their capitals
+        let title = if self.title.chars().nth(1).is_some_and(char::is_uppercase) { self.title.clone() } else { title };
+        let names = self.places.first().map(|place| if place.parts.is_empty() { &place.nets } else { &place.parts });
+        match names.filter(|names| !names.is_empty() && !names.iter().any(|name| self.title.contains(name.as_str()))) {
+            Some(names) => format!("{title} at {}", names.join(" and ")),
+            None => title,
+        }
+    }
+
     /// `places` with the worst first.
     #[must_use]
     pub fn places(mut self, mut places: Vec<Place>) -> Self {
@@ -348,6 +363,8 @@ pub struct Review {
     pub board: String,
     pub maker: String,
     pub decision: Decision,
+    /// The decision with what it rests on, in one line.
+    pub headline: String,
     pub facts: Facts,
     /// Worst first, then in the order of the areas.
     pub remarks: Vec<Remark>,
@@ -395,24 +412,29 @@ pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
     let lines = physics::line::Lines::new(&copper);
     let numbers = numbers::Numbers::new(board, &lines, &copper);
     // each of these solves the copper for its question, which takes a while on large boards
-    let rules: [(&[Area], Look); 7] = [
+    let rules: [(&[Area], Look); 10] = [
         (&[Area::Heat], heat::look),
         (&[Area::Supplies], decoupling::look),
+        (&[Area::Supplies], advice::supplies),
         (&[Area::Supplies], converters::look),
         (&[Area::Signals], signals::look),
+        (&[Area::Signals], advice::signals),
         (&[Area::Signals, Area::Analog], coupling::look),
         (&[Area::Radiation], returns::look),
+        (&[Area::Radiation, Area::Crystals], advice::radiation),
         (&[Area::Crystals], crystals::look),
     ];
     for (_, look) in rules.iter().filter(|(areas, _)| any(areas)) {
         look(&numbers, &mut remarks);
     }
+    evidence::apply(board, &mut remarks);
     remarks.retain(|remark| wants(remark.area));
     remarks.sort_by_key(|remark| (remark.verdict, remark.area));
     Review {
         board: board.name.clone(),
         maker: maker.name.clone(),
         decision: decide(&remarks),
+        headline: headline(&remarks),
         facts: board.facts(),
         remarks,
         assumed: board
@@ -423,6 +445,53 @@ pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
             .collect(),
         not_judged: not_judged(board, wish).into_iter().chain(numbers.silent.take()).collect(),
     }
+}
+
+/// What one maker says to a board, for a table of all of them.
+#[derive(Debug, Clone, Serialize)]
+pub struct Offer {
+    pub maker: String,
+    pub says: &'static str,
+    pub cannot: Vec<String>,
+    pub at_your_risk: Vec<String>,
+    pub costs_extra: Vec<String>,
+}
+
+/// Who can make this board, those with the fewest obstacles first.
+pub fn offers(board: &Board, makers: &[Maker]) -> Vec<Offer> {
+    let of = |maker: &Maker| {
+        let mut remarks = Vec::new();
+        making::look(board, maker, &mut remarks);
+        let titles = |standing: maker::Standing| -> Vec<String> {
+            remarks.iter().filter(|remark| remark.standing == Some(standing)).map(Remark::short).collect()
+        };
+        let [cannot, at_your_risk, costs_extra] =
+            [maker::Standing::Refused, maker::Standing::Risky, maker::Standing::Extra].map(titles);
+        let says = match (cannot.is_empty(), at_your_risk.is_empty(), costs_extra.is_empty()) {
+            (false, ..) => "does not make it like this",
+            (_, false, _) => "makes it at your risk",
+            (.., false) => "makes it, with extra cost",
+            _ => "makes it",
+        };
+        Offer { maker: maker.name.clone(), says, cannot, at_your_risk, costs_extra }
+    };
+    let mut offers: Vec<Offer> = makers.iter().map(of).collect();
+    offers.sort_by_key(|offer| (offer.cannot.len(), offer.at_your_risk.len(), offer.costs_extra.len()));
+    offers
+}
+
+/// "Do not order it like this: narrowest gap between nets: 0.01 mm at U11.1 (SCL, SDA)".
+fn headline(remarks: &[Remark]) -> String {
+    /// More are read below.
+    const NAMED: usize = 3;
+    let decision = decide(remarks);
+    let wanted = if decision == Decision::DoNotOrder { Verdict::Serious } else { Verdict::Worth };
+    let own: Vec<&Remark> = remarks.iter().filter(|remark| remark.verdict == wanted).collect();
+    let mut points: Vec<String> = own.iter().take(NAMED).map(|remark| remark.short()).collect();
+    if own.len() > NAMED {
+        points.push(format!("{} more", own.len() - NAMED));
+    }
+    if points.is_empty() { decision.title().to_owned() } else { format!("{}: {}", decision.title(), points.join("; ")) }
 }
 
 fn decide(remarks: &[Remark]) -> Decision {
@@ -439,7 +508,8 @@ fn decide(remarks: &[Remark]) -> Decision {
 /// What the rules leave out is named, so that silence is not taken for praise.
 fn not_judged(board: &Board, wish: &Wish) -> Vec<String> {
     let mut open = Vec::new();
-    if wish.areas.is_empty() || wish.areas.contains(&Area::Radiation) {
+    let has_field = board.run.as_ref().is_some_and(|run| run.with_programs && run.seen.is_some());
+    if !has_field && (wish.areas.is_empty() || wish.areas.contains(&Area::Radiation)) {
         open.push(
             "how much the board and its cables radiate: that depends on what it does; the running simulation shows it".to_owned(),
         );

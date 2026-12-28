@@ -9,7 +9,7 @@ mod rules;
 mod tests;
 
 pub use crate::geometry::{Bounds, Point, Shape};
-pub use rules::{NetClass, Rules};
+pub use rules::{CustomRule, NetClass, Rules};
 
 use crate::sexpr;
 use anyhow::{Context, Result, bail};

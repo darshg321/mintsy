@@ -272,5 +272,5 @@ fn the_reports_hold_every_remark() {
         assert_eq!(page.matches("<details").count(), own.remarks.len());
     }
     let short = crate::text(&own, false);
-    assert!(short.starts_with("a <b> & \"c\" for JLCPCB: Do not order it like this"), "{short}");
+    assert!(short.starts_with("a <b> & \"c\" for JLCPCB\nDo not order it like this: narrowest track: 0.07 mm at A"), "{short}");
 }

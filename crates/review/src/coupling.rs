@@ -13,6 +13,8 @@ const HELD: f64 = 50.0;
 const PULLED: f64 = 4700.0;
 /// Room of a 3.3 V input between what is sent and what it takes for the other level (JESD8C: 0.4 V).
 const DIGITAL: f64 = 0.4;
+/// Voltage at which a usual input takes a low level for a high one: between 0.8 and 2.0 V, typically here.
+const SEEN: f64 = 1.4;
 /// An analog input shows this much: about one step of 10 bits.
 const ANALOG: f64 = 3e-3;
 
@@ -126,9 +128,9 @@ fn remark(numbers: &Numbers, hits: &[&Hit], worst: &Hit, is_analog: bool, room: 
         let nets = [Some(hit.from), pad.net].into_iter().filter_map(|net| board.net(net)).collect();
         Place { parts: vec![board.pad_name(pad)], nets, value: Some((hit.volts * 1e3).round() / 1e3), ..Place::at(pad.at) }
     };
-    // what is too much only matters at once where an edge does something
+    // it matters at once where an edge does something and the input takes it for one
     let strong = hits.iter().filter(|hit| hit.volts > room);
-    let triggers = strong.clone().filter(|hit| hit.is_trigger).count();
+    let triggers = strong.clone().filter(|hit| hit.is_trigger && hit.volts > SEEN).count();
     let over = strong.count();
     let from = &board.layout.nets[worst.from];
     let area = if is_analog { Area::Analog } else { Area::Signals };
@@ -151,11 +153,14 @@ fn remark(numbers: &Numbers, hits: &[&Hit], worst: &Hit, is_analog: bool, room: 
             )
         } else if triggers > 0 {
             format!(
-                "An edge on {from} puts {shown} on an input. Inputs that act on every edge (clocks, resets, selects) are among them, {triggers} in \
-                 all: with a little noise beside it that is an edge nobody has sent."
+                "An edge on {from} puts {shown} on an input. Inputs take {SEEN} V for a high level, and {triggers} that act on every edge \
+                 (clocks, resets, selects) get more than that: an edge nobody has sent."
             )
         } else {
-            format!("An edge on {from} puts {shown} on an input. All of them are data lines, which settle before they are read.")
+            format!(
+                "An edge on {from} puts up to {shown} on an input. That eats up its room for noise, but no input that acts on edges gets \
+                 the {SEEN} V it takes for a high level, and data lines settle before they are read."
+            )
         };
         // an analog input is read rarely and mostly has a capacitor; whether it matters is for the owner to say
         Remark::new(rule, area, if is_analog || triggers == 0 { Verdict::Minor } else { Verdict::Worth }, title, why).improve(

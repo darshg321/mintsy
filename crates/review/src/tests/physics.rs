@@ -145,7 +145,7 @@ fn a_clock_over_a_slit() {
     assert_eq!(verdict(&crossing("A", &slit), "return-gap"), Some(Verdict::NotHere), "single edges");
     assert_eq!(verdict(&at(32.0, "SCK", &slit), "return-gap"), Some(Verdict::NotHere), "3 mm round the end of the slit");
     assert_eq!(verdict(&crossing("SCK", &ground()), "return-gap"), Some(Verdict::Fine));
-    assert_eq!(verdict(&crossing("SCK", ""), "no-plane"), Some(Verdict::Worth));
+    assert_eq!(verdict(&crossing("SCK", ""), "no-plane"), Some(Verdict::Minor));
 }
 
 #[test]
@@ -161,7 +161,8 @@ fn neighbours_that_couple() {
             + &line("SCK", (10.0, 20.0), (70.0, 20.0), 0.2)
             + &line("B", (10.0, 20.0 + distance), (70.0, 20.0 + distance), 0.2)))
     };
-    assert_eq!(verdict(&beside(0.35), "crosstalk"), Some(Verdict::Worth), "0.15 mm apart for 60 mm, 1.5 mm above the ground");
+    let near = of(&beside(0.35), "crosstalk").unwrap();
+    assert!(near.0 <= Verdict::Minor && near.2 > 0.4, "0.15 mm apart for 60 mm, 1.5 mm above the ground: {near:?}");
     let far = beside(8.0);
     assert!(matches!(verdict(&far, "crosstalk"), None | Some(Verdict::NotHere)), "{:?}", of(&far, "crosstalk"));
 }
@@ -233,4 +234,25 @@ fn the_way_to_a_crystal() {
         verdict(&see(&items), "crystal-way")
     };
     assert_eq!([away(3.0), away(8.0), away(40.0)], [Some(Verdict::Fine), Some(Verdict::NotHere), Some(Verdict::Worth)]);
+}
+
+#[test]
+fn a_run_beats_the_estimate() {
+    let items =
+        ground() + &line("SCK", (10.0, 20.0), (70.0, 20.0), 0.2) + &part("U1", "Package:Q", (10.0, 20.0), &["SCK", "+5V", "GND"]);
+    let seen = |volts: f64, crossed: bool, dip: f64, level: f64| {
+        let own = crate::Disturbed { pin: "U1.1".into(), net: "SCK".into(), by: "A".into(), coupled: true, volts, crossed };
+        let sag = crate::Sag { pin: "U1.2".into(), net: "+5V".into(), volts: dip };
+        let field = crate::Field { hertz: 48e6, low: level - 6.0, level, high: level + 6.0, limit: 40.0, net: "SCK".into() };
+        let seen = crate::Seen { disturbed: vec![own], sags: vec![sag], field: Some(field) };
+        judge(&board(&items).after(Run { seconds: 1.0, with_programs: true, seen: Some(seen), ..Run::default() }))
+    };
+    let quiet = seen(0.3, false, 0.05, 20.0);
+    let all = |review: &Review| ["crosstalk", "supply-dip", "radiated"].map(|rule| verdict(review, rule).unwrap());
+    assert_eq!(all(&quiet), [Verdict::NotHere, Verdict::Fine, Verdict::Fine]);
+    let loud = seen(1.8, true, 0.6, 45.0);
+    assert_eq!(all(&loud), [Verdict::Serious, Verdict::Worth, Verdict::Worth]);
+    let crosstalk = loud.remarks.iter().find(|remark| remark.rule == "crosstalk").unwrap();
+    assert_eq!((crosstalk.basis, crosstalk.places[0].parts[0].as_str()), (crate::Basis::Run, "U1.1"));
+    assert_eq!(verdict(&seen(0.3, false, 0.05, 36.0), "radiated"), Some(Verdict::Minor), "within what is not known");
 }

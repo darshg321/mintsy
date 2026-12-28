@@ -1,4 +1,5 @@
 //! Design rules and net classes of a project, as `KiCad` checks them.
+use crate::sexpr::{self, Node};
 use anyhow::{Context, Result};
 use serde_json::Value;
 use std::path::Path;
@@ -26,8 +27,46 @@ pub struct Rules {
     pub patterns: Vec<(String, String)>,
     /// Checks the designer has switched off, by their names in `KiCad`.
     pub ignored: Vec<String>,
-    /// There are rules of its own beside the project (`.kicad_dru`). They are not read.
-    pub has_custom_rules: bool,
+    /// Rules of its own beside the project (`.kicad_dru`).
+    pub custom: Vec<CustomRule>,
+}
+
+/// A rule of a `.kicad_dru`: smallest values for some things on the board.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CustomRule {
+    pub name: String,
+    /// For what it holds, in `KiCad`'s words. Empty for everything.
+    pub condition: String,
+    /// Kind of constraint (`clearance`, `track_width`...) and its smallest value in millimetres.
+    pub least: Vec<(String, f64)>,
+}
+
+/// "0.127mm", "5mil", "0.01in".
+fn length(text: &str) -> Option<f64> {
+    let digits = text.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let factor = match &text[digits.len()..] {
+        "" | "mm" => 1.0,
+        "mil" => 0.0254,
+        "in" => 25.4,
+        "um" => 1e-3,
+        _ => return None,
+    };
+    Some(digits.trim().parse::<f64>().ok()? * factor)
+}
+
+/// The rules of a `.kicad_dru`. What cannot be read is left out: `KiCad` itself refuses such a file.
+fn custom(text: &str) -> Vec<CustomRule> {
+    let lines = text.lines().filter(|line| !line.trim_start().starts_with('#'));
+    // several brackets side by side; the reader wants one
+    let whole = format!("(rules {})", lines.collect::<Vec<_>>().join("\n"));
+    let Ok(tree) = sexpr::parse(&whole) else { return Vec::new() };
+    let read = |rule: Node| {
+        let least = rule.children("constraint").filter_map(|own| Some((own.arg(0)?.to_owned(), length(own.text("min")?)?)));
+        let layer = rule.text("layer").map(|layer| format!("on layer {layer}"));
+        let condition = [layer.as_deref(), rule.text("condition")].into_iter().flatten().collect::<Vec<_>>().join(", ");
+        CustomRule { name: rule.arg(0).unwrap_or_default().to_owned(), condition, least: least.collect() }
+    };
+    tree.root().children("rule").map(read).collect()
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -45,8 +84,7 @@ impl Rules {
     pub fn load(project: &Path) -> Result<Self> {
         let text = std::fs::read_to_string(project).with_context(|| format!("cannot read {}", project.display()))?;
         let custom = std::fs::read_to_string(project.with_extension("kicad_dru")).unwrap_or_default();
-        let has_custom_rules = custom.lines().any(|line| line.trim_start().starts_with("(rule"));
-        Ok(Self { has_custom_rules, ..Self::parse(&text)? })
+        Ok(Self { custom: self::custom(&custom), ..Self::parse(&text)? })
     }
 
     pub fn parse(text: &str) -> Result<Self> {
@@ -89,7 +127,7 @@ impl Rules {
             classes: classes.collect(),
             patterns,
             ignored: severities.filter(|(_, how)| *how == "ignore").map(|(name, _)| name.clone()).collect(),
-            has_custom_rules: false,
+            custom: Vec::new(),
         })
     }
 
