@@ -193,7 +193,9 @@ impl Rp2040 {
     fn go(&mut self, end: Ns) -> Result<(), String> {
         // whatever the outside or other processors did to the board or the USB port since the last call
         self.soc.pump();
-        self.soc.usb_changed();
+        if std::mem::take(&mut self.soc.usb.touched) {
+            self.soc.usb_changed();
+        }
         while self.now() < end {
             if self.now() >= self.check_at {
                 self.check_board();
@@ -220,12 +222,11 @@ impl Rp2040 {
             soc.pump();
             if self.dormant && soc.gpio.irq(2, false) {
                 self.dormant = false;
+                // the calendar was made for a clock that ran
+                soc.wake_up();
                 break;
             }
         }
-        // the calendar was made for a clock that ran
-        soc.clocks_changed(clocks::Change::Rates);
-        soc.pump();
     }
 
     /// Requests that end a turn.
@@ -449,6 +450,7 @@ impl Rp2040 {
                 self.held = Held::Running;
                 self.reset_core(0);
                 self.reset_core(1);
+                self.soc.wake_up();
             }
             Held::Starting(_) | Held::Running => {}
         }

@@ -435,6 +435,12 @@ impl Soc {
             }
         }
     }
+    /// The clocks run again after they stood still.
+    pub fn wake_up(&mut self) {
+        self.clocks_changed(Change::Rates);
+        self.board_event = None;
+        self.pump();
+    }
     /// clk_sys has another frequency: what lies ahead in time stays there, in new cycles. What runs on clk_sys itself keeps its count.
     fn change_speed(&mut self, hz: u64) {
         let old = self.line;
