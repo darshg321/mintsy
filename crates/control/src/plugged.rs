@@ -23,12 +23,14 @@ impl World {
     pub fn connect(&mut self) -> Result<(), String> {
         if let Some(cables) = &mut self.cables {
             cables.let_all_in();
+            if cables.take_change() {
+                self.share();
+            }
         } else {
             self.unconnected = None;
             self.plug_in(false)?;
         }
         self.wish = Wish::In;
-        self.share();
         Ok(())
     }
     /// After the start, and whenever the devices are there again: plugs them in as far as that is wanted. When nobody has asked for
@@ -62,8 +64,7 @@ impl World {
     }
     /// The simulated computer gets what is not for this one: chips that are only simulated as a serial port, and what is kept out.
     fn share(&mut self) {
-        let taken: Vec<String> = self.cables.as_mut().map_or_else(Vec::new, |cables| {
-            cables.take_change();
+        let taken: Vec<String> = self.cables.as_ref().map_or_else(Vec::new, |cables| {
             cables.connections().into_iter().filter(|c| c.acts.is_none()).map(|c| c.reference).collect()
         });
         let all = self.loaded.spec.parts.iter().map(|part| part.reference.as_str());
