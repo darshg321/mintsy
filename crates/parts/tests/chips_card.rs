@@ -162,7 +162,8 @@ fn a_driver_brings_it_up_and_reads_its_registers() {
     assert_eq!((status[13] & 2, status[16] & 0xF), (2, 1));
     assert!(sd.data(6, 0x80FF_FFF1, 64).is_some());
     sd.bench.hz = 50_000_000;
-    assert_eq!(sd.sector(0), vec![0; 512]);
+    // it has a file system, as cards from the shop have
+    assert_eq!(sd.sector(0)[510..], [0x55, 0xAA]);
     for code in ["silent", "signal", "signal", "signal", "limits"] {
         assert!(!sd.bench.found(code), "{code}: {:?}", sd.bench.fabric.findings());
     }

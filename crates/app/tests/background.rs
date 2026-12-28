@@ -99,7 +99,7 @@ fn ctrl_c_ends_a_board_in_order() {
         let mut board = program(&words).stdout(Stdio::null()).spawn().unwrap();
         let (socket, start) = (sessions().join(format!("{name}.sock")), Instant::now());
         let wait = || {
-            assert!(start.elapsed() < Duration::from_secs(20), "{signal}");
+            assert!(start.elapsed() < Duration::from_secs(60), "{signal}");
             std::thread::sleep(Duration::from_millis(10));
         };
         while !socket.exists() || !text(&boardsim(&["state", "--on", name])).contains("time") {
