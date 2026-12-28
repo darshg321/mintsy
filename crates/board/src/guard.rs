@@ -12,16 +12,9 @@ use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
-fn words(panic: &(dyn Any + Send)) -> String {
+pub(crate) fn words(panic: &(dyn Any + Send)) -> String {
     let text = panic.downcast_ref::<&str>().map(ToString::to_string).or_else(|| panic.downcast_ref::<String>().cloned());
     text.unwrap_or_else(|| "it gave no reason".into())
-}
-
-/// Runs a piece of a processor's work and turns a panic into the reason why its program cannot go on. A processor that
-/// swaps the board into itself calls this between the two swaps, or the board is lost with it. It must not run again
-/// afterwards: its state is undefined.
-pub fn guarded(work: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
-    catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|panic| Err(format!("its model has a bug: {}", words(panic.as_ref()))))
 }
 
 struct Guard {

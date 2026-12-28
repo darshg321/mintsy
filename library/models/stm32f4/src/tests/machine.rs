@@ -1,6 +1,6 @@
 use super::rig::{models, part};
 use crate::{Firmware, Stm32f4};
-use board::{BoardSpec, Fabric, ModelFactory, Ns, PartSpec, Processor};
+use board::{BoardSpec, Fabric, Kind, ModelFactory, Ns, PartSpec, PinId, Processor};
 use serde_json::json;
 
 /// The chip and the board it is on.
@@ -257,4 +257,23 @@ fn a_restart_loop_is_reported() {
     let mut machine = machine(&store_once(0xE000_ED0C, 0x05FA_0004), "GND");
     machine.run_for(5_000_000).expect("runs");
     assert!(found(&mut machine, "program"));
+}
+
+/// Whatever is wrong in here, the board comes back from the chip.
+#[test]
+fn a_bug_in_the_chip_leaves_the_board_alone() {
+    let Machine { mut board, .. } = machine(&store_once(0x2000_0010, 1), "GND");
+    let part = board.processors()[0];
+    let spec = PartSpec { reference: "U1".into(), ..PartSpec::default() };
+    let mut chip = board::guarded_processor(&spec, &mut board, part, None, |_, board, part, _| {
+        let mut chip = Stm32f4::new(board, part, None)?;
+        chip.supplies = vec![PinId(u32::MAX)];
+        Ok(Box::new(chip))
+    })
+    .expect("the bug comes later");
+    let until = board.now() + 5_000_000;
+    assert!(chip.run_until(&mut board, until).is_err_and(|why| why.contains("index out of bounds")));
+    assert_eq!(chip.status()["state"], "broken");
+    assert_eq!(board.part_name(part), "U1", "the real board");
+    assert!(board.findings().iter().any(|finding| finding.kind == Kind::Program && finding.text().contains("out of bounds")));
 }

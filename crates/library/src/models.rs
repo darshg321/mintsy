@@ -42,14 +42,6 @@ pub const FAMILY_FIGURES: &[&str] = &["supply", "levels", "ohms"];
 
 pub const MODELS: &[Model] = &[
     Model {
-        name: "STM32F405",
-        roles: &["BOOT0", "NRST", "VBAT", "VDD", "VDDA", "VSS", "VSSA", "VCAP_1", "VCAP_2"], // and PA0..PI15
-        required: &["VDD", "VSS", "NRST", "BOOT0", "PA0"],
-        supplies: &[("VDD", "VSS"), ("VDDA", "VSSA"), ("VBAT", "VSS")],
-        processor: true,
-        ..CHIP
-    },
-    Model {
         name: "ICE40",
         // I/O pads are called after the pad number, as in a .pcf file
         roles: &[
