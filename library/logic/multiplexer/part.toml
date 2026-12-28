@@ -2,6 +2,7 @@ name = "Multiplexers"
 description = "74x151 (8 to 1), 74x153 (twice 4 to 1), 74x157 and 74x257 (four times 2 to 1)"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random"
 model = "Logic"
 by_pad = true
@@ -27,6 +28,9 @@ url = "https://www.ti.com/lit/ds/symlink/sn74hc257.pdf"
 sha256 = "ced05ba7535a10fbaf38d4c1dc8b85ad21e025de9f24fb8532ef06d0e0dd6480"
 
 [[cell]]
+page = 9
+source = "function table"
+quote = ["X X X H L H", "L L L L D0", "L L H L D1", "L H L L D2", "L H H L D3", "H L L L D4", "H L H L D5", "H H L L D6", "H H H L D7"]
 in = ["G", "C", "B", "A", "D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7"]
 out = ["Y", "W"]
 rows = [
@@ -46,6 +50,9 @@ when = [{ logic = ["151"] }]
 
 [[match.package]]
 footprint = ["*"]
+page = 3
+source = "pin functions"
+quote = ["D3 1", "D2 2", "D1 3", "D0 4", "Y 5", "W 6", "G 7", "GND 8", "C 9", "10 B", "11 A", "12 D7", "13 D6", "14 D5", "15 D4", "16 VCC"]
 pads = { 1 = "D3", 2 = "D2", 3 = "D1", 4 = "D0", 5 = "Y", 6 = "W", 7 = "G", 8 = "GND", 9 = "C", 10 = "B", 11 = "A", 12 = "D7", 13 = "D6", 14 = "D5", 15 = "D4", 16 = "VCC" }
 
 [[match]]
@@ -53,9 +60,17 @@ when = [{ logic = ["153"] }]
 
 [[match.package]]
 footprint = ["*"]
+datasheet = "SCLS112 (SN74HC153)"
+page = 3
+source = "pin configuration, a drawing from above, a picture without text"
+quote = "16-Pin CDIP, CFP, SOIC, PDIP, SO, or TSSOP"
 pads = { 1 = "1G", 2 = "B", 3 = "1C3", 4 = "1C2", 5 = "1C1", 6 = "1C0", 7 = "1Y", 8 = "GND", 9 = "2Y", 10 = "2C0", 11 = "2C1", 12 = "2C2", 13 = "2C3", 14 = "A", 15 = "2G", 16 = "VCC" }
 
 [[match.cell]]
+datasheet = "SCLS112 (SN74HC153)"
+page = 9
+source = "functional modes: strobe G, then select B and A"
+quote = ["X X X X X X H L", "L L L X X X L L", "L H X L X X L L", "H L X X L X L L", "H H X X X L L L", "H H X X X H L H"]
 units = "12"
 in = ["#G", "B", "A", "#C0", "#C1", "#C2", "#C3"]
 out = ["#Y"]
@@ -66,9 +81,17 @@ when = [{ logic = ["157"] }]
 
 [[match.package]]
 footprint = ["*"]
+datasheet = "SCLS113 (SN74HC157)"
+page = 3
+source = "pin functions; S here is A/B"
+quote = ["1 A/B", "2 1A", "3 1B", "4 1Y", "5 2A", "6 2B", "7 2Y", "8 GND", "9 3Y", "10 3B", "11 3A", "12 4Y", "13 4B", "14 4A", "15 G", "16 VCC"]
 pads = { 1 = "S", 2 = "1A", 3 = "1B", 4 = "1Y", 5 = "2A", 6 = "2B", 7 = "2Y", 8 = "GND", 9 = "3Y", 10 = "3B", 11 = "3A", 12 = "4Y", 13 = "4B", 14 = "4A", 15 = "G", 16 = "VCC" }
 
 [[match.cell]]
+datasheet = "SCLS113 (SN74HC157)"
+page = 9
+source = "function table"
+quote = ["H X X X L", "L L L X L", "L L H X H", "L H X L L", "L H X H H"]
 units = "1234"
 in = ["G", "S", "#A", "#B"]
 out = ["#Y"]
@@ -79,9 +102,17 @@ when = [{ logic = ["257"] }]
 
 [[match.package]]
 footprint = ["*"]
+datasheet = "SCLS224 (SN74HC257)"
+page = 3
+source = "pin configuration, a drawing from above, a picture without text; S here is A/B, OE is G"
+quote = "16-Pin CDIP, SOIC, PDIP, SO, TSSOP"
 pads = { 1 = "S", 2 = "1A", 3 = "1B", 4 = "1Y", 5 = "2A", 6 = "2B", 7 = "2Y", 8 = "GND", 9 = "3Y", 10 = "3B", 11 = "3A", 12 = "4Y", 13 = "4B", 14 = "4A", 15 = "OE", 16 = "VCC" }
 
 [[match.cell]]
+datasheet = "SCLS224 (SN74HC257)"
+page = 10
+source = "function table, column 'HC257"
+quote = ["H X X X Z Z", "L L L X L H", "L L H X H L", "L H X L L H", "L H X H H L"]
 units = "1234"
 in = ["OE", "S", "#A", "#B"]
 out = ["#Y"]

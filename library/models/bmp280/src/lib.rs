@@ -1,4 +1,4 @@
-//! BMP280 barometer. Section and table numbers refer to Bosch BST-BMP280-DS001 rev 1.19.
+//! BMP280 barometer. Section, table and page numbers refer to Bosch BST-BMP280-DS001 rev 1.26 (tables 2 to 23: pages 7 to 26).
 //!
 //! The model is given a pressure and a temperature and looks for the raw ADC words that Bosch's own compensation
 //! formula turns back into them, so the firmware's maths is exercised for real.

@@ -1,9 +1,10 @@
-# Pads as in KiCad's SANYOU_SRD_Form_C footprint, the same case.
+# The datasheet gives the pins no numbers: those are of KiCad's SANYOU_SRD_Form_C footprint, the same case.
 name = "SRD relays"
 description = "Relay with one change-over contact, 0.36 W coil"
 manufacturer = "Songle"
 parts = ["SRD-05VDC-SL-C", "SRD-12VDC-SL-C"]
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "switching time, contact bounce and the voltage spike of the coil: check for a flyback diode yourself"
 model = "Relay"
 by_pad = true
@@ -14,12 +15,15 @@ url = "https://www.circuitbasics.com/wp-content/uploads/2015/11/SRD-05VDC-SL-C-D
 sha256 = "9967e9a62db84c578fc8dc55f0d76fd95777a4c84ad1f2754477f43dac515e46"
 
 [rules]
-watts = { value = 0.36, source = "section 6, coil data" }
-pull_in = { value = 0.75, source = "section 6, pull-in voltage" }
-drop_out = { value = 0.1, source = "section 6, drop-out voltage" }
+watts = { value = 0.36, page = 2, source = "section 6, coil data, high sensitivity (L)", quote = "abt. 0.36W 75%Max. 10% Min." }
+pull_in = { value = 0.75, page = 2, source = "section 6, pull-in voltage, share of the nominal one", quote = "abt. 0.36W 75%Max. 10% Min." }
+drop_out = { value = 0.1, page = 2, source = "section 6, drop-out voltage, share of the nominal one", quote = "abt. 0.36W 75%Max. 10% Min." }
 
 [[package]]
 footprint = ["*"]
+page = 1
+source = "section 5, wiring diagram, a drawing without numbers, from below: the coil next to the common contact, the resting contact on the right below, so on the right above seen from the board"
+quote = "WIRING DIAGRAM"
 pads = { 1 = "COM", 2 = "COIL1", 3 = "NO", 4 = "NC", 5 = "COIL2" }
 
 [[match]]

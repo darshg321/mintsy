@@ -4,6 +4,7 @@ description = "3 A buck converter, 28 V, SO-8"
 manufacturer = "Texas Instruments"
 parts = ["TPS54331DR"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "ripple, switching noise, soft start, losses beyond a fixed efficiency"
 model = "BuckSw"
 
@@ -22,13 +23,25 @@ GND = ["PGND", "AGND", "GNDPAD"]
 NC = ["BST", "BOOT", "VBST", "SS*", "COMP", "PG", "MODE*", "VOS", "NC*"]
 
 [rules]
-vref = { value = 0.8, source = "section 7.3.2" }
-vin_min = { value = 3.5, source = "section 6.5, undervoltage lockout" }
-vin_max = { value = 28.0, source = "features" }
-amps_max = { value = 5.8, source = "section 6.5, current-limit threshold" }
+vref = { value = 0.8, page = 5, source = "section 6.5, typical", quote = "Voltage reference 0.772 0.8 0.828 V" }
+vin_min = { value = 3.5, page = 5, source = "section 6.5, undervoltage lockout, highest", quote = "Internal undervoltage lockout threshold Rising and falling 3.5 V" }
+uvlo_hysteresis = { value = 0, page = 5, source = "section 6.5", quote = "Internal undervoltage lockout threshold Rising and falling 3.5 V", derived = "one threshold for both ways" }
+vin_max = { value = 28.0, page = 4, source = "section 6.3", quote = "Operating input voltage on (VIN pin) 3.5 28 V" }
+vin_abs = { value = 30.0, page = 4, source = "section 6.1", quote = "VIN –0.3 30" }
+en_abs = { value = 6.0, page = 4, source = "section 6.1", quote = "EN –0.3 6" }
+fb_abs = { value = 3.0, page = 4, source = "section 6.1", quote = "VSENSE –0.3 3" }
+enable_volts = { value = 1.35, page = 5, source = "section 6.5, highest", quote = "Enable threshold Rising and falling 1.25 1.35 V" }
+disable_volts = { value = 1.25, page = 3, source = "table 5-1", quote = "To disable, pull below 1.25 V" }
+en_float = { value = true, page = 3, source = "table 5-1", quote = "Float this pin to enable", derived = "on when it is open" }
+duty_max = { value = 0.93, page = 6, source = "section 6.6, typical", quote = "Maximum controllable duty ratio(1) BOOT-PH = 6 V 90% 93%" }
+amps_max = { value = 5.8, page = 5, source = "section 6.5, typical", quote = "Current-limit threshold VIN = 12 V 3.5 5.8 A" }
+quiescent_ua = { value = 110, page = 5, source = "section 6.5, not switching, typical", quote = "Operating – non-switching supply current VSENSE = 0.85 V 110 190 μA" }
 
 [[package]]
 footprint = ["", "*SO*8*", "*SOIC-8*"]
+page = 3
+source = "table 5-1; pad 9 only on the DDA package"
+quote = ["1 BOOT", "2 VIN", "3 EN", "4 SS", "5 VSENSE", "6 COMP", "7 GND", "8 PH", "The PowerPAD is only available on the DDA package. For proper operation, the GND pin must 9"]
 pads = { 1 = "NC", 2 = "VIN", 3 = "EN", 4 = "NC", 5 = "FB", 6 = "NC", 7 = "GND", 8 = "SW", 9 = "GND" }
 
 [[match]]

@@ -1,6 +1,9 @@
-//! Part number patterns: `*` is any text, `{name}` captures a number ("AMS1117-{volts}*"). Case is ignored.
+//! Part number patterns: `*` is any text, `{name}` captures a number ("AMS1117-{volts}*"), `{name<limit}` only one below the
+//! limit, for data sheets with other figures for the versions with a low output ("LP5912-{volts<3.3}*"). Case is ignored.
 
 pub type Captures = Vec<(String, serde_json::Value)>;
+
+const LESS: char = '<';
 
 pub fn matches(pattern: &str, text: &str) -> Option<Captures> {
     let mut captures = Vec::new();
@@ -13,16 +16,23 @@ fn walk(pattern: &[u8], text: &[u8], captures: &mut Captures) -> bool {
         Some(b'*') => (0..=text.len()).any(|skip| walk(&pattern[1..], &text[skip..], captures)),
         Some(b'{') => {
             let Some(end) = pattern.iter().position(|b| *b == b'}') else { return false };
-            let name = String::from_utf8_lossy(&pattern[1..end]).into_owned();
+            let inside = String::from_utf8_lossy(&pattern[1..end]).into_owned();
+            let (name, limit) = inside.split_once(LESS).unwrap_or((&inside, ""));
+            let limit = limit.trim().parse().unwrap_or(f64::INFINITY);
             let longest = text.iter().take_while(|b| b.is_ascii_digit() || matches!(b, b'.' | b'V' | b'v')).count();
             // longest first, so "33" is not read as "3"
             for length in (1..=longest).rev() {
-                let Some(number) = number(&name, &text[..length]) else { continue };
-                captures.push((name.clone(), number.into()));
-                if walk(&pattern[end + 1..], &text[length..], captures) {
+                let Some(number) = number(name, &text[..length]) else { continue };
+                let before = captures.len();
+                captures.push((name.to_owned(), number.into()));
+                let fits = walk(&pattern[end + 1..], &text[length..], captures);
+                if fits && number < limit {
                     return true;
                 }
-                captures.pop();
+                captures.truncate(before);
+                if fits {
+                    break; // "3.3" is not read as "3" to get below a limit
+                }
             }
             false
         }
@@ -58,6 +68,10 @@ mod tests {
     fn captures_numbers() {
         let volts = |pattern, text| matches(pattern, text).and_then(|captures| captures.first().and_then(|c| c.1.as_f64()));
         assert_eq!(volts("AMS1117-{volts}*", "AMS1117-3.3_C347218"), Some(3.3));
+        assert_eq!(volts("LP5912-{volts<3.3}*", "LP5912-1.8DRVR"), Some(1.8));
+        assert_eq!(volts("LP5912-{volts<3.3}*", "LP5912-3.3DRVR"), None);
+        assert_eq!(volts("MCP1700T-{volts<2.5}02*", "MCP1700T-1802E/TT"), Some(1.8));
+        assert_eq!(volts("NCP718ASN{volts}0T*", "NCP718ASN330T1G"), Some(3.3));
         assert_eq!(volts("AMS1117-{volts}", "AMS1117-33"), Some(3.3));
         assert_eq!(volts("ME6211C{volts}*", "ME6211C33M5G"), Some(3.3));
         assert_eq!(volts("LP5912-{volts}*", "LP5912-1V8"), Some(1.8));

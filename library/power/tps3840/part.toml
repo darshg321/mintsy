@@ -3,6 +3,7 @@ description = "Nano-power supervisor, 1.5 to 10 V, SOT-23-5"
 manufacturer = "Texas Instruments"
 parts = ["TPS3840PL30DBVR", "TPS3840DL29DBVR"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "tolerance of threshold and delay, reaction to short glitches, the delay set by a capacitor on CT"
 model = "Supervisor"
 note = "a capacitor on CT is not seen: no reset delay"
@@ -21,20 +22,41 @@ MR = ["MR*"]
 NC = ["CT", "NC*"]
 
 [rules]
-hysteresis = { value = 0.1, source = "electrical characteristics" }
-delay_ms = { value = 0.05, source = "electrical characteristics, reset timeout" }
-volts_max = { value = 10.0, source = "recommended operating conditions" }
+hysteresis = { value = 0.2, page = 6, source = "section 6.5, thresholds of 3.1 V to 4.9 V, typical", quote = "Hysteresis on VIT- pin VIT- = 3.1V to 4.9V 175 200 225 mV" }
+delay_ms = { value = 0.05, page = 7, source = "section 6.6, reset time delay with CT open", quote = "CT pin = open 50 µs" }
+volts_max = { value = 10.0, page = 5, source = "section 6.3", quote = "Input supply voltage 1.5 10 V" }
+volts_abs = { value = 12.0, page = 5, source = "section 6.1", quote = "VDD –0.3 12" }
 
 [[package]]
 footprint = ["", "*SOT-23*", "*SOT23*", "*SOT*"]
+page = 4
+source = "table 5-1, the same for all versions"
+quote = ["RESET 1 N/A O Active-Low", "VDD 2", "GND 3", "MR / NC 4", "CT 5"]
 pads = { 1 = "RESET", 2 = "VDD", 3 = "GND", 4 = "MR", 5 = "NC" }
+
+[[match]]
+when = [{ id = ["TPS3840PL{volts<3.1}*"] }]
+[match.rules]
+hysteresis = { value = 0.1, page = 6, source = "section 6.5, thresholds of 1.6 V to 3.0 V, typical", quote = "Hysteresis on VIT- pin VIT- = 1.6V to 3.0V 75 100 125 mV" }
 
 [[match]]
 when = [{ id = ["TPS3840PL{volts}*"] }]
 
 [[match]]
+when = [{ id = ["TPS3840DL{volts<3.1}*"] }]
+params = { open_drain = true }
+[match.rules]
+hysteresis = { value = 0.1, page = 6, source = "section 6.5, thresholds of 1.6 V to 3.0 V, typical", quote = "Hysteresis on VIT- pin VIT- = 1.6V to 3.0V 75 100 125 mV" }
+
+[[match]]
 when = [{ id = ["TPS3840DL{volts}*"] }]
 params = { open_drain = true }
+
+[[match]]
+when = [{ id = ["TPS3840PH{volts<3.1}*"] }]
+params = { active_high = true }
+[match.rules]
+hysteresis = { value = 0.1, page = 6, source = "section 6.5, thresholds of 1.6 V to 3.0 V, typical", quote = "Hysteresis on VIT- pin VIT- = 1.6V to 3.0V 75 100 125 mV" }
 
 [[match]]
 when = [{ id = ["TPS3840PH{volts}*"] }]

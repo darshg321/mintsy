@@ -5,6 +5,7 @@ manufacturer = "ST"
 parts = ["STM32F405RGT6", "STM32F415RGT6"]
 lcsc = ["C2054141"]
 status = "verified"
+checked = "2026-12-28, by agent facts-a"
 leaves_out = "Ethernet, SDIO, CAN, camera interface, DAC, USB high speed, analog errors, the bootloader in system ROM"
 model = "STM32F405"
 gpio = true
@@ -30,6 +31,9 @@ sleep_ma = { value = [[168, 12, 59], [144, 9, 46], [120, 8, 38], [90, 7, 30], [6
 
 [[package]]
 footprint = ["*LQFP-64*", "*LQFP64*"]
+page = 41
+source = "figure 12, a drawing; compared pad by pad, and with the column LQFP64 of table 7 on pages 47 to 58"
+quote = "Figure 12. STM32F40xxx LQFP64 pinout"
 [package.pads]
 1 = "VBAT"
 2 = "PC13"
