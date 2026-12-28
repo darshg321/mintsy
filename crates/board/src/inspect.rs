@@ -2,7 +2,7 @@
 //! what follows from a bad supply: it explains the silent chips behind it.
 use crate::finding::{Kind, Story};
 use crate::solver::NONE;
-use crate::state::Core;
+use crate::state::{Core, PartInfo};
 use crate::{Fabric, Finding, Ns, PartId, Severity};
 use std::collections::VecDeque;
 
@@ -174,6 +174,11 @@ impl Core {
             (depth, std::cmp::Reverse(finding.severity), index)
         };
         let is_power = effect.kind == Kind::Power;
+        let behind = |part: &&PartInfo| effect.parts.contains(&part.reference) && !part.rails.is_empty();
+        let mut parts = self.part_info.iter().filter(behind).peekable();
+        if !is_power && parts.peek().is_some() && parts.all(|part| part.ran && !part.lost) {
+            return None; // they have had their supply all the time
+        }
         let supplies = if is_power {
             self.nets_of(effect)
         } else {
@@ -186,12 +191,22 @@ impl Core {
         let is_plug =
             |finding: &Finding| self.part_info.iter().any(|part| part.external && finding.parts.contains(&part.reference));
         let lost = !fed && effect.severity < Severity::Error;
+        // Something can be wrong with a charger or regulator that supplies its board all the same. It explains something only if a
+        // supply at one of its pins is bad.
+        let is_named = |net: u32| {
+            let name = self.net_name(net);
+            self.findings.iter().any(|finding| finding.kind == Kind::Power && finding.nets.iter().any(|other| other == name))
+        };
+        let is_bad = |net: &u32| self.lacking.get(*net as usize).is_some_and(Option::is_some) || is_named(*net);
+        let hurts = |finding: &Finding| !finding.nets.is_empty() || self.nets_of(finding).iter().any(is_bad);
         let explains = |other: &usize| {
             let finding = &self.findings[*other];
             *other != index
                 && finding.kind == Kind::Power
                 && (lost && is_plug(finding) && finding.severity == Severity::Error
-                    || self.nets_of(finding).iter().any(|net| feeds.contains(net)) && (!is_power || rank(*other) < rank(index)))
+                    || hurts(finding)
+                        && self.nets_of(finding).iter().any(|net| feeds.contains(net))
+                        && (!is_power || rank(*other) < rank(index)))
         };
         (0..self.findings.len()).filter(explains).min_by_key(|other| rank(*other))
     }

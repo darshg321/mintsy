@@ -229,6 +229,7 @@ impl Fabric {
                 draws: Vec::new(),
                 powered: false,
                 ran: false,
+                lost: false,
                 electrical: model.as_ref().is_some_and(|m| m.is_electrical()),
             });
             if model.is_none() && processor == NONE && !NEED_NO_MODEL.contains(&part.model.as_str()) {

@@ -186,6 +186,7 @@ impl Fabric {
             return;
         }
         self.core.part_info[index].powered = on;
+        self.core.part_info[index].lost |= !on;
         self.core.part_info[index].ran |= on;
         self.reset_bits(index);
         if !on {

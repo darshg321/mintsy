@@ -109,6 +109,8 @@ pub(crate) struct PartInfo {
     pub powered: bool,
     /// It has had its supply at some time, so somebody may have switched it off on purpose.
     pub ran: bool,
+    /// And it has lost it again.
+    pub lost: bool,
     pub electrical: bool,
 }
 
