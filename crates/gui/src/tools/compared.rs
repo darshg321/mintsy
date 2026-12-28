@@ -32,7 +32,7 @@ impl Verdict {
                 .into_iter()
                 .flatten()
                 .filter_map(|line| line["says"].as_str().or_else(|| line["finding"].as_str()))
-                .map(str::to_owned)
+                .map(crate::glance::sentence)
                 .collect();
             // a board that stops says so apart from its findings
             let world = if key == "only_with_copper" { "real" } else { "ideal" };

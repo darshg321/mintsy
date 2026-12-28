@@ -130,9 +130,10 @@ const KINDS: [(&str, &str); 19] = [
 ];
 /// What a plug is, then which product: ("Battery", "CNHL `MiniStar` HV 2S 450 mAh").
 pub fn plug_name(plug: &Plug) -> (String, String) {
-    let both = format!("{} {}", plug.is, plug.model).to_lowercase();
+    let kind_in = |text: &str| KINDS.iter().find(|(word, _)| text.to_lowercase().contains(word));
     let start = short_name(&plug.is, 60);
-    let Some((word, kind)) = KINDS.iter().find(|(word, _)| both.contains(word)) else { return (start, String::new()) };
+    // what somebody called it says more than its model: a supply on the bench is simulated like a battery
+    let Some((word, kind)) = kind_in(&plug.is).or_else(|| kind_in(&plug.model)) else { return (start, String::new()) };
     // "USB-C cable to a computer" is no product, and "compass" is said already
     let is_general = plug.is.to_lowercase().split([' ', '-']).any(|own| own == "cable") || start.eq_ignore_ascii_case(kind);
     let words = start.split_whitespace().filter(|own| !own.eq_ignore_ascii_case(word) && !own.eq_ignore_ascii_case(kind));
