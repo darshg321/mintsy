@@ -19,7 +19,6 @@ const CONTROLLER_EN: u32 = 1;
 const HOST_NDEVICE: u32 = 1 << 1;
 // SIE_CTRL
 const PULLUP_EN: u32 = 1 << 16;
-const EP0_INT_1BUF: u32 = 1 << 29;
 // SIE_STATUS
 const VBUS_DETECTED: u32 = 1;
 const SUSPENDED: u32 = 1 << 4;
@@ -41,6 +40,7 @@ const FULL: u32 = 1 << 15;
 const EP_ENABLE: u32 = 1 << 31;
 const EP_DOUBLE: u32 = 1 << 30;
 const EP_INT_1BUF: u32 = 1 << 29;
+const EP_INT_2BUF: u32 = 1 << 28;
 
 pub(crate) struct Device {
     pub ram: Box<[u8; 4096]>,
@@ -122,12 +122,8 @@ impl Device {
         n * 2 + out as usize
     }
     fn control(&self, n: usize, out: bool) -> u32 {
-        // endpoint 0 has no control word; its interrupt is in SIE_CTRL
-        if n == 0 {
-            EP_ENABLE | if self.sie & EP0_INT_1BUF != 0 { EP_INT_1BUF } else { 0 }
-        } else {
-            self.word(Self::line(n, out) * 4)
-        }
+        // endpoint 0 has no control word; its interrupts and the number of its buffers are at the same places in SIE_CTRL
+        if n == 0 { EP_ENABLE | self.sie & (EP_DOUBLE | EP_INT_1BUF | EP_INT_2BUF) } else { self.word(Self::line(n, out) * 4) }
     }
     /// The half of the buffer control word that comes next, and the shift of that half.
     fn buffer(&self, n: usize, out: bool) -> (u32, u32) {
@@ -137,21 +133,22 @@ impl Device {
         (self.word(0x80 + line * 4) >> shift & 0xFFFF, shift)
     }
     fn data_at(&self, n: usize, out: bool, shift: u32) -> usize {
-        if n == 0 {
-            return 0x100;
-        }
+        let first = if n == 0 { 0x100 } else { (self.control(n, out) & 0xFC0) as usize };
         // the second buffer lies 64 bytes behind the first, more for isochronous endpoints, which are not simulated
-        (self.control(n, out) & 0xFC0) as usize + if shift == 0 { 0 } else { 64 }
+        first + if shift == 0 { 0 } else { 64 }
     }
     /// A buffer is done: back to the firmware.
     fn finish(&mut self, n: usize, out: bool, half: u32, shift: u32) {
         let line = Self::line(n, out);
         let word = self.word(0x80 + line * 4);
         self.set_word(0x80 + line * 4, word & !(0xFFFF << shift) | half << shift);
-        if self.control(n, out) & EP_DOUBLE != 0 {
+        let control = self.control(n, out);
+        if control & EP_DOUBLE != 0 {
             self.next ^= 1 << line;
         }
-        if self.control(n, out) & (EP_INT_1BUF | 1 << 28) != 0 {
+        // "for every 2 transferred buffers (valid for double buffered only)"
+        let both = control & EP_INT_2BUF != 0 && (control & EP_DOUBLE == 0 || shift != 0);
+        if control & EP_INT_1BUF != 0 || both {
             if self.buffers >> line & 1 != 0 {
                 self.both |= 1 << line;
             } else {
