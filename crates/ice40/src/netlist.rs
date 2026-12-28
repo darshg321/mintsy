@@ -6,6 +6,7 @@
 use crate::bitstream::Bitstream;
 use crate::chipdb::{Cell, Class, Device, Pio};
 use crate::cram::{self, Rows, is_set};
+use board::Kind;
 
 pub type Net = u32;
 const NONE: u32 = u32::MAX;
@@ -21,7 +22,7 @@ pub enum Sig {
 /// Something about the design that the user should know.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Trouble {
-    pub code: &'static str,
+    pub kind: Kind,
     pub message: String,
 }
 
@@ -204,8 +205,8 @@ impl Router<'_> {
         let bits = self.device.kind(x, y).and_then(|k| k.function(name));
         bits.is_some_and(|f| f.bits.iter().all(|b| is_set(self.rows(x, y), *b)))
     }
-    fn trouble(&mut self, code: &'static str, message: String) {
-        self.troubles.push(Trouble { code, message });
+    fn trouble(&mut self, kind: Kind, message: String) {
+        self.troubles.push(Trouble { kind, message });
     }
 
     fn close_switches(&mut self) {
@@ -235,11 +236,11 @@ impl Router<'_> {
         }
         // `icepack` leaves the multiplexers of unused inputs open, so these are rare
         if unknown > 0 {
-            self.trouble("fpga-unknown-switch", format!("{unknown} routing switches are set in a way that means nothing"));
+            self.trouble(Kind::Program, format!("{unknown} routing switches are set in a way that means nothing"));
         }
         if buffers_off > 0 {
             let message = format!("{buffers_off} clock or reset inputs hang on a column buffer that is switched off");
-            self.trouble("fpga-column-buffer", message);
+            self.trouble(Kind::Program, message);
         }
     }
 
@@ -247,7 +248,7 @@ impl Router<'_> {
         self.read[src as usize] = true;
         let driver = &mut self.driver[dst as usize];
         if *driver != NONE && *driver != src {
-            self.trouble("fpga-contention", format!("two routing switches drive the same wire (net {dst} of the chip)"));
+            self.trouble(Kind::Program, format!("two routing switches drive the same wire (net {dst} of the chip)"));
         } else {
             *driver = src;
         }
@@ -395,7 +396,7 @@ impl Router<'_> {
         }
         if (4..8).any(|i| self.function(x, y + 1, &format!("RamCascade.CBIT_{i}"))) {
             let message = format!("the block RAM at {x},{y} takes its address from its neighbour, which is not simulated");
-            self.trouble("fpga-unsupported", message);
+            self.trouble(Kind::Library, message);
         }
         // which half has which wire differs between the dies
         let half = |wire: &str| if self.net(x, y, wire).is_some() { y } else { y + 1 };

@@ -26,7 +26,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
         }
         for t in &netlist.troubles {
-            println!("  {}: {}", t.code, t.message);
+            println!("  {}: {}", t.kind.name(), t.message);
         }
     }
     Ok(())

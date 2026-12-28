@@ -4,6 +4,7 @@
 //! of its own. What the evaluator then runs knows nothing about iCE40 cells except the big blocks.
 use crate::chipdb::Pio;
 use crate::netlist::{Net, Netlist, Pad, Sig, Special, Trouble};
+use board::Kind;
 
 /// Index of a wire. 0 is always low and 1 always high.
 pub type Signal = u32;
@@ -264,10 +265,7 @@ impl Builder {
         }
         let at = pad.pio;
         if pad.differential {
-            self.trouble(
-                "fpga-unsupported",
-                format!("the differential input at IO block {},{} is read as a plain input", at.x, at.y),
-            );
+            self.trouble(Kind::Library, format!("the differential input at IO block {},{} is read as a plain input", at.x, at.y));
         }
         let input = self.circuit.new_signal();
         let [enable, input_clock, output_clock, latch] =
@@ -341,8 +339,8 @@ impl Builder {
         }
     }
 
-    fn trouble(&mut self, code: &'static str, message: String) {
-        self.circuit.troubles.push(Trouble { code, message });
+    fn trouble(&mut self, kind: Kind, message: String) {
+        self.circuit.troubles.push(Trouble { kind, message });
     }
 
     fn special(&mut self, cell: &Special, netlist: &Netlist) {

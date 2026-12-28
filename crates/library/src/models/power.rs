@@ -41,5 +41,34 @@ pub(super) const MODELS: &[Model] = &[
         needs: &["vin_min", "vin_max", "out_max", "switch_amps"],
         ..CHIP
     },
+    Model {
+        name: "LinearCharger",
+        roles: &["VCC", "BAT", "GND", "PROG", "CE", "TEMP", "CHRG", "STDBY", "NC"],
+        required: &["VCC", "BAT", "GND", "PROG"],
+        supplies: &[("VCC", "GND")],
+        needs: &[
+            "vin_min",
+            "lockout_hysteresis",
+            "detect_volts",
+            "input_max",
+            "battery_max",
+            "volts",
+            "fast_from",
+            "charge_factor",
+            "amps_max",
+            "precharge_share",
+            "done_share",
+            "recharge_drop",
+            "switch_ohms",
+        ],
+        ..CHIP
+    },
+    Model {
+        name: "PtcFuse",
+        roles: &["1", "2"],
+        required: &["1", "2"],
+        needs: &["hold_amps", "trip_amps", "ohms_range", "test_amps", "test_seconds", "volts_max", "tripped_watts"],
+        ..CHIP
+    },
     Model { name: "LiPo", roles: &["POS", "NEG", "NTC"], supplies: &[("POS", "NEG")], ..PLUG },
 ];
