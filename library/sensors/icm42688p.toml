@@ -37,6 +37,10 @@ gyro_min_on_us = { value = 45000, source = "section 14.36, minimum time the gyro
 gyro_noise_dps = { value = 0.0028, source = "table 1, per root hertz" }
 accel_noise_g = { value = [6.5e-05, 6.5e-05, 7e-05], source = "table 2, per root hertz, X Y Z" }
 temperature_lsb = { value = 132.48, source = "section 4.13, per degree; 0 at 25 C" }
+six_axes_ua = { value = 880, page = 13, source = "table 3, low-noise mode, typical", quote = "6-Axis Gyroscope + Accelerometer 0.88 mA" }
+accel_ua = { value = 280, page = 13, source = "table 3, low-noise mode, typical", quote = "3-Axis Accelerometer 0.28 mA" }
+gyro_ua = { value = 730, page = 13, source = "table 3, low-noise mode, typical", quote = "3-Axis Gyroscope 0.73 mA" }
+sleep_ua = { value = 7.5, page = 13, source = "table 3, typical", quote = "Full-Chip Sleep Mode At 25ºC 7.5 µA" }
 
 [[package]]
 footprint = ["*LGA-14*"]

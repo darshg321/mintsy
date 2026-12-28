@@ -55,8 +55,14 @@ pub struct Datasheet {
 #[serde(deny_unknown_fields)]
 pub struct Figure {
     pub value: Value,
+    /// Table or section.
     #[serde(default)]
     pub source: String,
+    /// Page of the PDF file, and the words or numbers as printed there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub quote: String,
 }
 
 /// What the component's value string holds.

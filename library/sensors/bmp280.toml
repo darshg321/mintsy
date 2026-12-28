@@ -31,6 +31,9 @@ i2c_addresses = { value = [118, 119], source = "section 5.2, by SDO" }
 start_up_us = { value = 1900, source = "table 2 allows 2 ms to the first communication" }
 trim_copied_us = { value = 2000, source = "table 2" }
 chip_id = { value = 88, source = "table 18" }
+measure_ua = { value = 720, page = 7, source = "table 2, Ipeak, typical. The page has no text to search", quote = "Peak current during pressure measurement 720" }
+standby_ua = { value = 0.2, page = 7, source = "table 2, IDDSB, typical. The page has no text to search", quote = "Standby current (inactive period of normal mode) 0.2" }
+sleep_ua = { value = 0.1, page = 7, source = "table 2, IDDSL, typical. The page has no text to search", quote = "Sleep current 25 °C 0.1" }
 
 [[package]]
 footprint = ["*LGA-8*"]

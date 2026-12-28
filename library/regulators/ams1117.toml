@@ -24,6 +24,7 @@ dropout = { value = 1.1, source = "electrical characteristics, at 0.8 A" }
 vin_min = { value = 1.5, source = "dropout only; no lockout" }
 vin_max = { value = 15.0, source = "absolute maximum ratings" }
 amps_max = { value = 1.1, source = "electrical characteristics, current limit" }
+quiescent_ua = { value = 5000, page = 3, source = "electrical characteristics, typical", quote = "5 11 mA" }
 
 [[package]]
 footprint = ["*SOT-223*", "*SOT223*"]

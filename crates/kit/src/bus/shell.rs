@@ -3,6 +3,7 @@
 //! A chip implements `Device` and says only what is special about it; `Shell` makes a `Part` of it. Most chips are a set
 //! of registers behind an address byte. They describe that with `FRAMING` and implement `peek`, `taken` and `poke`.
 //! Chips with commands instead leave `FRAMING` alone and get the bytes one by one.
+use crate::electrical::Appetite;
 use board::{
     Branch, Ctx, Figures, I2cTarget, Kind, Level, Model, Ns, Part, PartSpec, PinId, Screen, Setting, Severity, SpiTarget, Story,
     Topic,
@@ -55,6 +56,10 @@ pub trait Device {
     /// The start-up time, or one begun with `io.restart`, is over.
     fn ready(&mut self, _io: &mut Io) {}
     fn power_off(&mut self, _io: &mut Io) {}
+    /// What it takes from its first supply now: modes with a figure in the entry (`sleep_ua` for "sleep"), each with a factor.
+    fn drawing(&self) -> [(&'static str, f64); 2] {
+        [("", 0.0); 2]
+    }
 
     // ---- registers ----------------------------------------------------------------------------------------
     /// Register that an address byte means. SPI has the read flag in the highest bit.
@@ -170,6 +175,7 @@ pub struct Common {
     outputs: Vec<Branch>,
     reset_pin: Option<PinId>,
     ready: bool,
+    appetite: Appetite,
 }
 
 /// `Ctx` and what the shell knows about the chip.
@@ -259,6 +265,7 @@ impl Common {
             bus_pulls: Vec::new(),
             outputs: Vec::new(),
             reset_pin: None,
+            appetite: Appetite::new(&spec.params),
             ready: false,
         }
     }
@@ -287,6 +294,7 @@ impl Common {
             ctx.limit_volts(supply, -0.3, self.sheet.supply_max);
             self.supplies.push((supply, ground));
         }
+        self.appetite.at(self.supplies.first().map(|(supply, _)| *supply));
         if let Some((supply, _)) = self.supplies.get(self.io_supply) {
             ctx.feed_rest(*supply);
         }
@@ -433,6 +441,11 @@ impl<D: Device> Shell<D> {
         if io.common.ready {
             device.ready(&mut io);
         }
+        self.feed(ctx);
+    }
+    /// The chip may do something else now, and take another current.
+    fn feed(&mut self, ctx: &mut Ctx) {
+        self.common.appetite.set(ctx, &self.device.drawing());
     }
 
     fn locate(&mut self, ctx: &mut Ctx, first: u8, spi: bool) -> u16 {
@@ -487,6 +500,7 @@ impl<D: Device> Part for Shell<D> {
             self.common.outputs.iter().for_each(|branch| ctx.open_branch(*branch));
             let (device, mut io) = self.split(ctx);
             device.power_off(&mut io);
+            self.common.appetite.forget();
             return;
         }
         self.common.power_up(ctx, D::ANALOG_PINS);
@@ -503,6 +517,7 @@ impl<D: Device> Part for Shell<D> {
         } else {
             device.timer(&mut io, token);
         }
+        self.feed(ctx);
     }
     fn on_level(&mut self, ctx: &mut Ctx, pin: PinId, level: Level) {
         if self.common.reset_pin == Some(pin) {
@@ -619,6 +634,7 @@ impl<D: Device> I2cTarget for Shell<D> {
             let (device, mut io) = self.split(ctx);
             device.end(&mut io);
         }
+        self.feed(ctx);
     }
 }
 
@@ -642,6 +658,7 @@ impl<D: Device> SpiTarget for Shell<D> {
             device.begin(&mut io, false);
         } else {
             device.end(&mut io);
+            self.feed(ctx);
         }
     }
 

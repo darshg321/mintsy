@@ -3,6 +3,7 @@
 //! The model is given a pressure and a temperature and looks for the raw ADC words that Bosch's own compensation
 //! formula turns back into them, so the firmware's maths is exercised for real.
 use board::{Ctx, Figures, I2cTarget, Kind, Lanes, Level, Model, Ns, Part, PartSpec, PinId, Setting, Severity, SpiTarget};
+use kit::electrical::Appetite;
 use kit::noise::{Noise, noise_factor};
 use serde_json::{Value, json};
 
@@ -184,6 +185,7 @@ pub struct Bmp280 {
     /// Copy taken at the start of a burst, so it stays coherent (3.10).
     shadow: [u8; 6],
     measuring: Option<Ns>,
+    appetite: Appetite,
     /// 3.6.4: one command waits for the running measurement, later ones are dropped.
     queued: Option<u8>,
     temperature: Channel,
@@ -211,6 +213,7 @@ pub fn new(spec: &PartSpec) -> Box<dyn Part> {
         data: [0; 6],
         shadow: [0; 6],
         measuring: None,
+        appetite: Appetite::new(&spec.params),
         queued: None,
         temperature: Channel::default(),
         pressure: Channel::default(),
@@ -260,6 +263,7 @@ impl Bmp280 {
         let pressure = Ns::from(oversampling(self.ctrl_meas >> 2));
         let switching = if pressure > 0 { 500 * US } else { 0 };
         self.measuring = Some(ctx.now());
+        self.appetite.set(ctx, &[("measure", 1.0)]);
         ctx.after(MS + 2 * MS * (temperature + pressure) + switching, MEASURED);
     }
 
@@ -381,6 +385,7 @@ impl Part for Bmp280 {
         }
         self.pins = Some(pins);
         ctx.feed_rest(pins.vddio);
+        self.appetite.at(Some(pins.vdd));
         ctx.pull(pins.csb, pins.vddio, self.sheet.csb_pull_up);
         pins.limit_signals(ctx, supply_vddio[1] + self.sheet.signal_headroom);
     }
@@ -393,6 +398,7 @@ impl Part for Bmp280 {
             for token in [READY, MEASURED, STANDBY_OVER] {
                 ctx.cancel(token);
             }
+            self.appetite.forget();
             return;
         }
         let volts = ctx.volts(pins.vddio).unwrap_or(3.3);
@@ -407,12 +413,17 @@ impl Part for Bmp280 {
         }
         self.spi_only = ctx.level(pins.csb) == Level::Low;
         self.reset(ctx);
+        self.appetite.set(ctx, &[("sleep", 1.0)]);
     }
 
     fn on_timer(&mut self, ctx: &mut Ctx, token: u32) {
         match token {
             READY => self.ready = true,
-            MEASURED => self.finish(ctx),
+            MEASURED => {
+                self.finish(ctx);
+                let mode = if self.ctrl_meas & 3 == 3 { "standby" } else { "sleep" };
+                self.appetite.set(ctx, &[(mode, 1.0)]);
+            }
             _ => self.measure(ctx),
         }
     }

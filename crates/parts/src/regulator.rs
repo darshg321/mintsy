@@ -18,6 +18,8 @@ pub(crate) struct Ldo {
     /// State of an enable pin that is not connected.
     floating_on: bool,
     trip_amps: f64,
+    /// What it takes for itself.
+    own_amps: f64,
     wiring: Option<(LdoPins, Output)>,
     vin: Option<f64>,
     enabled: bool,
@@ -40,6 +42,7 @@ impl Ldo {
             vin_max: spec.param_f64("vin_max", 6.5),
             floating_on: spec.params.get("en_float").and_then(Value::as_bool).unwrap_or(false),
             trip_amps: spec.param_f64("amps_max", 0.9),
+            own_amps: spec.param_f64("quiescent_ua", 0.0) / 1e6,
             wiring: None,
             vin: None,
             enabled: false,
@@ -77,7 +80,7 @@ impl Part for Ldo {
         output.discharge = supplied.map(|_| 100.0);
         output.settle(ctx, self.target);
         self.amps = output.amps(ctx);
-        ctx.pass_on(pins.input, self.amps);
+        ctx.pass_on(pins.input, if self.target.is_some() { self.amps + self.own_amps } else { 0.0 });
         if let Some(good) = pins.good {
             // open drain, released above 94 percent of the nominal voltage
             if self.target.is_some() && ctx.volts(output.pin).is_some_and(|v| v > self.volts * 0.94) {

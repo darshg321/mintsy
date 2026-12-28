@@ -4,7 +4,7 @@ manufacturer = "Sensirion"
 parts = ["SHT40-AD1B-R2", "SHT40-BD1B-R2", "SHT40-CD1B-R3", "SHT41-AD1B-R2", "SHT43-AD1B-R2", "SHT45-AD1B-R2", "SHT40", "SHT41", "SHT45"]
 lcsc = ["C2848306", "C2909890", "C7461861", "C5221601"]
 status = "tested"
-leaves_out = "accuracy limits, response time, creep, how fast the heater warms the chip, supply current"
+leaves_out = "accuracy limits, response time, creep, how fast the heater warms the chip"
 model = "SHT4x"
 
 [[datasheet]]
@@ -31,6 +31,9 @@ heater_shares = { value = [[3.3, 1.0]], source = "table 8: power values hold for
 thermal_resistance = { value = 357, source = "table 10, junction to ambient, heater on, die pad not soldered" }
 temperature_repeatability = { value = [0.04, 0.07, 0.1], source = "table 2, three standard deviations" }
 humidity_repeatability = { value = [0.08, 0.15, 0.25], source = "table 1, three standard deviations" }
+idle_ua = { value = 0.08, page = 1, source = "features", quote = "Idle current: 80 nA" }
+measure_ua = { value = 320, page = 9, source = "table 4, while measuring, typical", quote = "Measurement - 320 500 µA" }
+heater_ua = { value = 60000, page = 9, source = "table 4, heater at 200 mW, typical; 110 mW take 33 mA and 20 mW 6 mA", quote = "60 100 mA" }
 
 [[package]]
 footprint = ["*DFN-4*", "*SENSOR-SMD_4P*"]

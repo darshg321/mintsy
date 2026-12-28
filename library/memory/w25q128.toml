@@ -43,6 +43,9 @@ erase_4k_us = { value = 45000, source = "section 9.6, tSE typical" }
 erase_32k_us = { value = 120000, source = "section 9.6, tBE1 typical" }
 erase_64k_us = { value = 150000, source = "section 9.6, tBE2 typical" }
 erase_chip_us = { value = 40000000, source = "section 9.6, tCE typical" }
+standby_ua = { value = 10, page = 63, source = "section 9.4, ICC1, typical", quote = "Standby Current ICC1 /CS = VCC 10 60 µA" }
+power_down_ua = { value = 1, page = 63, source = "section 9.4, ICC2, typical", quote = "Power-down Current ICC2 /CS = VCC 1 20 µA" }
+write_ua = { value = 20000, page = 63, source = "section 9.4, ICC4 to ICC7, typical: status write, page program and all erases", quote = "Current Page Program ICC5 /CS = VCC 20 25 mA" }
 
 [[package]]
 footprint = ["*SOIC-8*", "*SOP-8*", "*WSON-8*"]
