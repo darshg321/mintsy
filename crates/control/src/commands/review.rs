@@ -7,7 +7,7 @@ use kicad::layout::Layout;
 use kicad::{Changes, Loaded, Source};
 use review::{Area, Board, Maker, Review, Run, Verdict, Wish};
 use serde_json::{Map, Value, json};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 type Result<T = Value> = std::result::Result<T, String>;
 
@@ -22,8 +22,14 @@ fn folders() -> Vec<PathBuf> {
     all.map(|folder| folder.join("makers")).collect()
 }
 
-fn maker(args: &Args) -> Result<Maker> {
-    review::maker::find(args.text("maker").unwrap_or(USUAL), &folders()).map_err(|error| format!("{error:#}"))
+fn maker(args: &Args, chosen: Option<&str>) -> Result<Maker> {
+    let name = args.text("maker").or(chosen).unwrap_or(USUAL);
+    review::maker::find(name, &folders()).map_err(|error| format!("{error:#}"))
+}
+
+/// The maker that the user has chosen for this project.
+fn chosen(world: &World) -> Option<String> {
+    Some(world.keeper.as_ref()?.project.view().get("maker")?.as_str()?.to_owned())
 }
 
 pub fn makers(_: &Args) -> Result {
@@ -53,12 +59,12 @@ pub fn alone(args: &Args) -> Result {
     });
     if let Some(mut world) = ran {
         let run = readings(&mut world);
-        return answer(&world.loaded, Some(run), args);
+        return answer(&world.loaded, Some(run), chosen(&world).as_deref(), args);
     }
     // a board that cannot be switched on can still be looked at
     let given = super::look::plan(args).path;
     let loaded = kicad::load_with(&given, Source::Schematic, &Changes::default()).map_err(|error| format!("{error:#}"))?;
-    answer(&loaded, None, args)
+    answer(&loaded, None, None, args)
 }
 
 /// Time for supplies to come up and programs to start their work.
@@ -87,10 +93,10 @@ fn readings(world: &mut World) -> Run {
 
 pub fn on_board(world: &mut World, args: &Args) -> Result<Answer> {
     let run = readings(world);
-    answer(&world.loaded, Some(run), args).map(Answer::Now)
+    answer(&world.loaded, Some(run), chosen(world).as_deref(), args).map(Answer::Now)
 }
 
-fn answer(loaded: &Loaded, run: Option<Run>, args: &Args) -> Result {
+fn answer(loaded: &Loaded, run: Option<Run>, chosen: Option<&str>, args: &Args) -> Result {
     let pcb = &loaded.pcb;
     if !pcb.is_file() {
         return Err("this project has no board file (.kicad_pcb), so there is no layout to judge".into());
@@ -101,7 +107,7 @@ fn answer(loaded: &Loaded, run: Option<Run>, args: &Args) -> Result {
         Area::from_word(word).ok_or_else(|| format!("there is no area '{word}'. There are: {}", known()))
     };
     let wish = Wish { areas: areas.iter().map(area).collect::<Result<_>>()? };
-    let maker = maker(args)?;
+    let maker = maker(args, chosen)?;
     let layout = Layout::load(pcb).map_err(|error| format!("{error:#}"))?;
     let name = pcb.file_stem().and_then(|name| name.to_str()).unwrap_or("board");
     let mut board = Board::with(name, layout, loaded);

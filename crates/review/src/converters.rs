@@ -84,5 +84,9 @@ fn remark(numbers: &Numbers, chip: usize, volts: f64, henry: f64, capacitor: usi
         .sure(Sure::Rough, Basis::Computed)
         .source("inductance of the drawn copper; TI SLYT614, Five steps to a great PCB layout for a step-down converter: the input capacitor comes first")
         .places(vec![place]);
-    if matters { remark.improve("Put a ceramic capacitor right across its input and ground pins, on the same side of the board.") } else { remark }
+    if matters {
+        remark.improve("Put a ceramic capacitor right across its input and ground pins, on the same side of the board.")
+    } else {
+        remark
+    }
 }

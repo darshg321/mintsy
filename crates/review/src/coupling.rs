@@ -31,7 +31,7 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
     let board = numbers.board;
     let is_active = |pad: &usize| matches!(numbers.class(*pad), Class::Chip | Class::Processor);
     let nets: Vec<NetId> = (0..board.circuit.nets.len())
-        .filter(|net| board.circuit.nets[*net].role == Role::Signal && board.circuit.nets[*net].tracks.len() > 1)
+        .filter(|net| board.circuit.nets[*net].role == Role::Signal && !board.circuit.nets[*net].tracks.is_empty())
         .collect();
     let pins = nets.iter().flat_map(|net| &board.circuit.nets[*net].pads).map(|pad| Pin { pad: *pad, farad: INPUT, ohms: None });
     let pins: Vec<Pin> = pins.collect();
@@ -86,13 +86,16 @@ fn remark(numbers: &Numbers, hits: &[&Hit], worst: &Hit, is_analog: bool, room: 
     } else {
         let title = format!("Neighbours that couple too much into {kind}: {over}");
         let why = if is_analog {
-            format!("An edge on {from} puts {shown} on the input for some nanoseconds; a reading taken just then is wrong by that much.")
+            format!(
+                "An edge on {from} puts {shown} on the input for some nanoseconds; a reading taken just then is wrong by that much."
+            )
         } else {
             format!("An edge on {from} puts {shown} on the input; with a little noise beside it that is an edge nobody has sent.")
         };
         // an analog input is read rarely and mostly has a capacitor; whether it matters is for the owner to say
-        Remark::new(rule, area, if is_analog { Verdict::Minor } else { Verdict::Worth }, title, why)
-            .improve("Move the lines apart where they run side by side, put ground between or right below, or make the edges slower.")
+        Remark::new(rule, area, if is_analog { Verdict::Minor } else { Verdict::Worth }, title, why).improve(
+            "Move the lines apart where they run side by side, put ground between or right below, or make the edges slower.",
+        )
     };
     remark
         .found("reaches the worst input", (worst.volts * 1e3).round() / 1e3, "V")

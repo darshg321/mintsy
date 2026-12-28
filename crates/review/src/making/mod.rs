@@ -226,27 +226,26 @@ impl Check<'_> {
         let (many, short) = (words.many, words.beyond);
         let note = if limit.note.is_empty() { String::new() } else { format!(" {}", limit.note) };
         let number_shown = shown(*number);
+        // a remark about the whole board has one place, which is none
+        let is_whole = worst.place.to_string().is_empty();
+        let places = if is_whole { String::new() } else { format!(" Places on this board: {same}.") };
         let reason = match standing {
             Standing::Refused => {
-                format!("{maker} does not make {many} {short} {number_shown}. Places on this board: {same}.{note}")
+                format!("{maker} does not make {many} {short} {number_shown}.{places}{note}")
             }
             Standing::Risky => format!(
-                "{maker} states {number_shown} as the limit for {many}. Places a little beyond it: {same}; often made all the same, but at \
-                 your risk.{note}"
+                "{maker} states {number_shown} as the limit for {many}. What is a little beyond it is often made all the same, but at your \
+                 risk.{places}{note}"
             ),
             Standing::Poor => {
-                format!("{maker} makes {many} {short} {number_shown}, but not well. Places on this board: {same}.{note}")
+                format!("{maker} makes {many} {short} {number_shown}, but not well.{places}{note}")
             }
-            Standing::Extra => format!(
-                "{many} {short} {number_shown} cost extra at {maker} or need a look first. Places on this board: {same}.{note}"
-            ),
+            Standing::Extra => format!("{many} {short} {number_shown} cost extra at {maker} or need a look first.{places}{note}"),
             Standing::Near if number.is_some_and(|number| worst.value >= number) => {
-                format!(
-                    "At the limit of {maker} for {many}, {number_shown}: made, but with no margin. Places on this board: {same}."
-                )
+                format!("At the limit of {maker} for {many}, {number_shown}: made, but with no margin.{places}")
             }
             Standing::Near => {
-                format!("{maker} makes them, but advises at least {number_shown}. Places on this board: {same}.{note}")
+                format!("{maker} makes them, but advises at least {number_shown}.{places}{note}")
             }
             Standing::Fine => format!("{maker} asks for {number_shown}."),
         };

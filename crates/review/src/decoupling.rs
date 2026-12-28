@@ -50,9 +50,9 @@ impl Supply {
         let less = |matrix: &Vec<Vec<f64>>| {
             let mut matrix = matrix.clone();
             matrix.remove(row);
-            matrix.iter_mut().for_each(|line| {
+            for line in &mut matrix {
                 line.remove(row);
-            });
+            }
             matrix
         };
         let mut there = self.there.clone();

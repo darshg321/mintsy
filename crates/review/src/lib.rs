@@ -361,6 +361,9 @@ pub struct Facts {
     pub vias: usize,
 }
 
+/// A set of rules that asks the physics.
+type Look = fn(&numbers::Numbers, &mut Vec<Remark>);
+
 /// What to look at.
 #[derive(Debug, Clone, Default)]
 pub struct Wish {
@@ -385,7 +388,7 @@ pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
     let lines = physics::line::Lines::new(&copper);
     let numbers = numbers::Numbers::new(board, &lines, &copper);
     // each of these solves the copper for its question, which takes a while on large boards
-    let rules: [(Area, fn(&numbers::Numbers, &mut Vec<Remark>)); 7] = [
+    let rules: [(Area, Look); 7] = [
         (Area::Heat, heat::look),
         (Area::Supplies, decoupling::look),
         (Area::Supplies, converters::look),
@@ -430,13 +433,20 @@ fn decide(remarks: &[Remark]) -> Decision {
 fn not_judged(board: &Board, wish: &Wish) -> Vec<String> {
     let mut open = Vec::new();
     if wish.areas.is_empty() || wish.areas.contains(&Area::Radiation) {
-        open.push("how much the board and its cables radiate: that depends on what it does; the running simulation shows it".to_owned());
+        open.push(
+            "how much the board and its cables radiate: that depends on what it does; the running simulation shows it".to_owned(),
+        );
     }
     if wish.areas.is_empty() {
-        open.push("what the board is for: loads and cables that are not plugged in, the case around it, laws it has to meet".to_owned());
+        open.push(
+            "what the board is for: loads and cables that are not plugged in, the case around it, laws it has to meet".to_owned(),
+        );
     }
     if board.run.as_ref().is_none_or(|run| !run.with_programs) {
-        open.push("what its programs do: without them the currents are figures and guesses, and the clocks are taken from names".to_owned());
+        open.push(
+            "what its programs do: without them the currents are figures and guesses, and the clocks are taken from names"
+                .to_owned(),
+        );
     }
     open
 }
