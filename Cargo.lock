@@ -1621,6 +1621,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
+name = "host"
+version = "0.1.0"
+dependencies = [
+ "web-time",
+]
+
+[[package]]
 name = "http"
 version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1918,6 +1925,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "board",
+ "host",
  "library",
  "linked",
  "loader",
@@ -1983,6 +1991,7 @@ name = "library"
 version = "0.1.0"
 dependencies = [
  "board",
+ "host",
  "linked",
  "loader",
  "serde",
@@ -2083,6 +2092,7 @@ version = "0.1.0"
 dependencies = [
  "bmp280",
  "board",
+ "host",
  "libloading",
  "library",
  "serde_json",
@@ -2109,6 +2119,7 @@ name = "machine"
 version = "0.1.0"
 dependencies = [
  "board",
+ "host",
  "kicad",
  "library",
  "linked",

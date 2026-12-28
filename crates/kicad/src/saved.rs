@@ -18,19 +18,21 @@ pub fn state(path: &Path) -> Result<State> {
 /// Writes `file` for a board that was loaded from `from`. The new file starts from the old one and holds the differences.
 /// `state` is all of what the user has set, `changes` what is different from the old file. Returns the full path.
 pub fn save(file: &Path, from: &Path, name: &str, changes: &Changes, state: &State) -> Result<PathBuf> {
-    let file = std::path::absolute(if file.is_dir() { file.join("board.toml") } else { file.to_owned() })?;
+    let file = host::fs::absolute(if host::fs::is_dir(file) { file.join("board.toml") } else { file.to_owned() })?;
     if file.extension().is_none_or(|extension| extension != "toml") {
         bail!("{} has to end in .toml, or be a folder", file.display());
     }
     let from = match find(from)? {
         Found::Harness(path) => path,
-        Found::Project { schematic, pcb, .. } => [schematic, pcb].into_iter().find(|path| path.is_file()).unwrap_or_default(),
+        Found::Project { schematic, pcb, .. } => {
+            [schematic, pcb].into_iter().find(|path| host::fs::is_file(path)).unwrap_or_default()
+        }
     };
-    let old = std::fs::read_to_string(&file).ok();
+    let old = host::fs::read_to_string(&file).ok();
     if old.as_ref().is_some_and(|text| !text.starts_with(MARK)) {
         bail!("{} was written by somebody: save under another name", file.display());
     }
-    let is_same = file.canonicalize().ok().is_some_and(|file| from.canonicalize().is_ok_and(|from| from == file));
+    let is_same = host::fs::canonicalize(&file).is_ok_and(|file| host::fs::canonicalize(&from).is_ok_and(|from| from == file));
     let mut table: Table = match old.filter(|_| is_same) {
         Some(text) => toml::from_str(&text)?,
         None => as_table(&json!({ "board": { "extends": short(&from) } }))?,
@@ -77,9 +79,9 @@ pub fn save(file: &Path, from: &Path, name: &str, changes: &Changes, state: &Sta
         bail!("this board cannot be written as a file: {error}");
     }
     if let Some(folder) = file.parent() {
-        std::fs::create_dir_all(folder)?;
+        host::fs::create_dir_all(folder)?;
     }
-    std::fs::write(&file, text)?;
+    host::fs::write(&file, text)?;
     Ok(file)
 }
 
@@ -100,9 +102,8 @@ fn replace(table: &mut Table, name: &str, entries: impl Iterator<Item = (String,
 
 /// With "~" for the home folder, as people write it, so that the file also works for somebody with another name.
 fn short(path: &Path) -> String {
-    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
-    let below_home =
-        std::env::home_dir().and_then(|home| path.strip_prefix(home).ok().map(|rest| format!("~/{}", rest.display())));
+    let path = host::fs::absolute(path).unwrap_or_else(|_| path.to_owned());
+    let below_home = host::home_dir().and_then(|home| path.strip_prefix(home).ok().map(|rest| format!("~/{}", rest.display())));
     below_home.unwrap_or_else(|| path.display().to_string())
 }
 

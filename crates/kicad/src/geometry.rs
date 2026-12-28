@@ -272,7 +272,7 @@ fn point_segment_distance(p: Point, a: Point, b: Point) -> f64 {
 
 /// Distance of two lines and the middle between their nearest points.
 fn nearest(a: Point, b: Point, c: Point, d: Point) -> (f64, Point) {
-    let middle = |p: Point, q: Point| Point::new((p.x + q.x) / 2.0, (p.y + q.y) / 2.0);
+    let middle = |p: Point, q: Point| Point::new(f64::midpoint(p.x, q.x), f64::midpoint(p.y, q.y));
     let on = |p: Point, a: Point, b: Point| {
         let (dx, dy) = (b.x - a.x, b.y - a.y);
         let length = dx * dx + dy * dy;

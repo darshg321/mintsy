@@ -176,7 +176,7 @@ fn battery(component: &Component) -> Option<Found> {
 mod tests {
     use super::*;
 
-    /// "J1 Connector:Conn_01x02 1:+=VBAT 2:-=GND"
+    /// "J1 `Connector:Conn_01x02` 1:+=VBAT 2:-=GND"
     fn component(line: &str) -> Component {
         let mut words = line.split_whitespace();
         let (reference, symbol) = (words.next().unwrap().to_owned(), words.next().unwrap().to_owned());

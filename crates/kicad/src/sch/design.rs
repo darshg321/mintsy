@@ -76,7 +76,7 @@ fn plain(path: &Path) -> PathBuf {
 }
 
 fn read(path: &Path) -> Result<(Page, File)> {
-    let bytes = std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
+    let bytes = host::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
     let text = String::from_utf8(bytes).unwrap_or_else(|bytes| String::from_utf8_lossy(bytes.as_bytes()).into_owned());
     let page = Page::parse(&text).with_context(|| format!("cannot understand {}", path.display()))?;
     Ok((page, File { path: path.to_owned(), text }))
@@ -138,7 +138,7 @@ impl Loader {
             let mut place = self.place(parent, drawn, root);
             let missing = if trail.contains(&file) {
                 Some(format!("sheet '{}' shows the page it is drawn on, or one above it; it is left out", sheet.name))
-            } else if !file.is_file() && !self.files.contains_key(&file) {
+            } else if !host::fs::is_file(&file) && !self.files.contains_key(&file) {
                 Some(format!("sheet '{}' is empty: there is no {}", sheet.name, file.display()))
             } else {
                 None
@@ -187,10 +187,10 @@ impl Loader {
 
 impl Design {
     pub fn load(schematic: &Path, variant: Option<&str>) -> Result<Self> {
-        if !schematic.is_file() {
+        if !host::fs::is_file(schematic) {
             bail!("schematic {} does not exist", schematic.display());
         }
-        let file = plain(&std::path::absolute(schematic)?);
+        let file = plain(&host::fs::absolute(schematic)?);
         let project = Project::of(&file)?;
         let folder = file.parent().unwrap_or(Path::new("/")).to_owned();
         let mut tops = vec![(file.clone(), None)];
@@ -199,7 +199,7 @@ impl Design {
             tops = declared
                 .into_iter()
                 .enumerate()
-                .filter(|(_, file)| file.is_file())
+                .filter(|(_, file)| host::fs::is_file(file))
                 .map(|(top, file)| (file, Some(top)))
                 .collect();
         }

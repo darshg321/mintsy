@@ -166,7 +166,7 @@ impl Harness {
     }
 
     fn read(path: &Path, depth: u32) -> Result<Self> {
-        let text = std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+        let text = host::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
         Self::parse(&text, path, depth).with_context(|| format!("in {}", path.display()))
     }
 
@@ -279,7 +279,7 @@ fn stem(path: &Path) -> String {
 }
 
 fn expand_home(text: &str) -> PathBuf {
-    match (text.strip_prefix("~/"), std::env::home_dir()) {
+    match (text.strip_prefix("~/"), host::home_dir()) {
         (Some(rest), Some(home)) => home.join(rest),
         _ => PathBuf::from(text),
     }

@@ -106,7 +106,7 @@ pub struct PadDrawing {
 
 /// Reads and draws a `.kicad_pcb`.
 pub fn draw(pcb: &Path) -> Result<Drawing> {
-    let bytes = std::fs::read(pcb).with_context(|| format!("cannot read {}", pcb.display()))?;
+    let bytes = host::fs::read(pcb).with_context(|| format!("cannot read {}", pcb.display()))?;
     Drawing::parse(&String::from_utf8_lossy(&bytes)).with_context(|| format!("cannot understand {}", pcb.display()))
 }
 

@@ -50,6 +50,7 @@ gps_ublox = { path = "library/models/gps_ublox" }
 qmc5883l = { path = "library/models/qmc5883l" }
 analog_video = { path = "library/models/analog_video" }
 vga_monitor = { path = "library/models/vga_monitor" }
+host = { path = "crates/host" }
 usb = { path = "crates/usb" }
 linux = { path = "crates/linux" }
 msp = { path = "crates/msp" }

@@ -197,7 +197,7 @@ fn a_symbol_with_other_pins_than_the_datasheet_is_found() {
         assert_eq!((findings(right).len(), findings(reversed).len()), (0, 2), "{value}: {:?}", findings(reversed));
     }
     let gsd: Pads = &[("1", "G", "A"), ("2", "S", "B"), ("3", "D", "C")];
-    assert!(identified(&part("Q1", "2N7002", "Device:Q_NMOS_GSD", sot, gsd)).findings.is_empty());
+    assert_eq!(identified(&part("Q1", "2N7002", "Device:Q_NMOS_GSD", sot, gsd)).findings, [] as [board::Finding; 0]);
 }
 
 #[test]
