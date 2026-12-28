@@ -35,6 +35,7 @@ pub(crate) struct Xip {
     /// wires. One bit per line.
     copy: Vec<u8>,
     fresh: Vec<u64>,
+    any_fresh: bool,
     stream_address: u32,
     stream_left: u32,
     stream: VecDeque<u32>,
@@ -54,6 +55,7 @@ impl Xip {
             misses: 0,
             copy: Vec::new(),
             fresh: Vec::new(),
+            any_fresh: false,
             stream_address: 0,
             stream_left: 0,
             stream: VecDeque::new(),
@@ -70,7 +72,9 @@ impl Xip {
     }
     /// The flash may hold something else now, or would answer differently.
     pub fn forget(&mut self) {
-        self.fresh.fill(0);
+        if std::mem::take(&mut self.any_fresh) {
+            self.fresh.fill(0);
+        }
     }
     fn is_on(&self) -> bool {
         self.ctrl & 1 != 0
@@ -132,6 +136,7 @@ impl Soc {
             }
             if let Some(fresh) = self.xip.fresh.get_mut(word) {
                 *fresh |= bit;
+                self.xip.any_fresh = true;
                 self.xip.copy[at..at + 8].copy_from_slice(&bytes);
             }
         }

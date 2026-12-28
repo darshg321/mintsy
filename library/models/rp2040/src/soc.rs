@@ -795,8 +795,8 @@ impl Bus for Soc {
         }
     }
     #[inline]
-    fn irq_lines(&self) -> [u32; 3] {
-        [self.lines[self.core], 0, 0]
+    fn irq_lines(&self) -> [u32; 4] {
+        [self.lines[self.core], 0, 0, 0]
     }
     #[inline]
     fn extra_cycles(&self) -> Cycles {

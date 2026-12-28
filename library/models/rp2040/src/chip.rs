@@ -7,7 +7,7 @@ use crate::system::{RESTART, System};
 use crate::time::NEVER;
 use crate::xip;
 use board::{Fabric, Kind, Level, Ns, PartId, PartSpec, PinId, Processor, Severity, UsbFunction};
-use cortexm::{Cpu, Cycles, Memory, Region, Stop, V6m};
+use cortexm::{Cpu, Cycles, Identity, Memory, Region, Stop, V6m};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -38,6 +38,9 @@ const RESTART_WINDOW: Ns = 10_000_000_000;
 /// The mask ROM, version 2, from https://github.com/raspberrypi/pico-bootrom-rp2040 (BSD 3-Clause, Raspberry Pi (Trading) Ltd.;
 /// the licence is in `rom/LICENSE.TXT`).
 const ROM: &[u8] = include_bytes!("../rom/b2.bin");
+
+/// Of 32 interrupts the chip uses 26; the SDK raises the rest from software (2.3.2).
+const CORE: Identity = Identity { interrupts: 32, device_id: 0 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Held {
@@ -120,7 +123,7 @@ impl Rp2040 {
         }
         soc.xip.set_size(&mut mem, if inside > 0 { inside } else { 16 << 20 });
         let all = |role: &str| board.pins_of(part, role);
-        let core = |index| Some(Box::new(Other { cpu: Cpu::new(), index, stop: None }));
+        let core = |index| Some(Box::new(Other { cpu: Cpu::of(CORE), index, stop: None }));
         let mut chip = Self {
             cores: [core(0), core(1)],
             mem,

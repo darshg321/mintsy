@@ -238,6 +238,9 @@ impl Gpio {
     }
     /// Which of processor 0, processor 1 and the wake-up from DORMANT are called by bank 0 (word 0 to 3) or QSPI (4).
     pub fn irq(&self, who: usize, qspi: bool) -> bool {
+        if self.watched == 0 {
+            return false;
+        }
         let words = if qspi { 4..5 } else { 0..4 };
         words.into_iter().any(|word| self.events(word) & self.enable[who][word] | self.force[who][word] != 0)
     }

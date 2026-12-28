@@ -65,6 +65,42 @@ pub(crate) struct Machine {
     /// A cycle in which the divided clock ticked, and the 1/256 that were left over.
     tick: Cycles,
     fraction: u32,
+    /// Ticks since it was switched on, for the length of loops.
+    ticks: u64,
+}
+
+/// A machine that has just jumped back. If it comes there again and nothing but its counters has moved, it goes on like
+/// that until one of them runs out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Round {
+    pc: u32,
+    isr: (u32, u32),
+    osr: (u32, u32),
+    x: u32,
+    y: u32,
+    ticks: u64,
+}
+
+impl Round {
+    fn of(machine: &Machine) -> Self {
+        let Machine { pc, x, y, ticks, .. } = *machine;
+        Self { pc, isr: (machine.isr, machine.isr_count), osr: (machine.osr, machine.osr_count), x, y, ticks }
+    }
+    /// How many rounds in a row do the same as the one from `self` to `now`: every jump goes the same way.
+    fn repeats(&self, now: &Self) -> u64 {
+        let (dx, dy) = (self.x.wrapping_sub(now.x), self.y.wrapping_sub(now.y));
+        if (self.pc, self.isr, self.osr) != (now.pc, now.isr, now.osr) || dx > 1 || dy > 1 {
+            return 0;
+        }
+        // a counter must not reach zero, and the two must not meet, before a round of its own
+        let left = |counts: u32, value: u32| if counts == 1 { u64::from(value).saturating_sub(2) } else { u64::MAX };
+        let apart = match (dx, dy) {
+            (0, 1) if now.y >= now.x => u64::from(now.y - now.x).saturating_sub(2),
+            (1, 0) if now.x >= now.y => u64::from(now.x - now.y).saturating_sub(2),
+            _ => u64::MAX,
+        };
+        left(dx, now.x).min(left(dy, now.y)).min(apart)
+    }
 }
 
 impl Machine {
@@ -90,6 +126,7 @@ impl Machine {
             next: NEVER,
             tick: 0,
             fraction: 0,
+            ticks: 0,
         }
     }
 
@@ -125,6 +162,7 @@ impl Machine {
         let total = u64::from(self.fraction) + ticks * self.divisor();
         self.tick += total >> 8;
         self.fraction = (total & 0xFF) as u32;
+        self.ticks += ticks;
     }
     /// Ticks from the last one to the first in this cycle or later.
     fn ticks_to(&self, cycle: Cycles) -> u64 {
@@ -531,6 +569,22 @@ impl Machine {
         Done::Next
     }
 
+    /// The machine came round since `before`. Go through all rounds that are like this one and end before `limit`.
+    fn repeat(&mut self, before: &Round, limit: Cycles) {
+        let now = Round::of(self);
+        let rounds = before.repeats(&now);
+        if rounds == 0 {
+            return;
+        }
+        let ticks = now.ticks - before.ticks;
+        let room = (limit.saturating_sub(self.next) << 8) / (ticks * self.divisor()).max(1);
+        let rounds = rounds.min(room.saturating_sub(1));
+        self.x = self.x.wrapping_sub(before.x.wrapping_sub(now.x).wrapping_mul(rounds as u32));
+        self.y = self.y.wrapping_sub(before.y.wrapping_sub(now.y).wrapping_mul(rounds as u32));
+        self.advance(rounds * ticks);
+        self.next = self.tick;
+    }
+
     /// In a loop of one instruction, `label: jmp x-- label`, as delays are written: go through all rounds before `horizon` in one
     /// step. Called after the first.
     fn spin(&mut self, memory: &[u16; 32], horizon: Cycles) {
@@ -635,12 +689,21 @@ impl Pio {
         let settled = past.changed().saturating_add(SYNC);
         let mut at = self.machines[index].next;
         let mut inputs = self.inputs(at, past);
+        let mut round: Option<Round> = None;
         loop {
+            let place = self.machines[index].pc;
             self.step(index, at, limit, inputs, change);
-            let next = self.machines[index].next;
-            if next > limit || *change != Change::default() {
+            let machine = &mut self.machines[index];
+            if machine.next > limit || *change != Change::default() {
                 return at;
             }
+            if machine.pc < place && machine.forced.is_none() && at >= settled {
+                if let Some(before) = round {
+                    machine.repeat(&before, limit);
+                }
+                round = Some(Round::of(machine));
+            }
+            let next = machine.next;
             if at < settled {
                 inputs = self.inputs(next, past);
             }
