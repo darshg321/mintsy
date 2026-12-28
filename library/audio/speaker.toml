@@ -1,0 +1,15 @@
+name = "Speakers"
+description = "Loudspeakers, by symbol or reference letter"
+status = "assumed"
+generic = true
+rank = 62
+leaves_out = "frequency response, inductance, loudness. 8 Ohm unless the parameter ohms says something else; watts sets what it stands"
+model = "Speaker"
+kind = "passive"
+params = { ohms = 8.0 }
+
+[[match]]
+when = [
+  { symbol = ["Device:Speaker*", "*:Speaker", "*:Speaker_*"], pins = 2 },
+  { refs = ["LS", "SPK"], pins = 2 },
+]

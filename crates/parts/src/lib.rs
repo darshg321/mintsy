@@ -26,6 +26,7 @@ mod passive;
 mod power;
 mod power_switch;
 mod regulator;
+pub mod sound;
 mod uart;
 mod usb_device;
 mod usb_front;
@@ -83,7 +84,8 @@ pub fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
             return bus_chips::model(spec)
                 .or_else(|| power::model(spec))
                 .or_else(|| card::model(spec))
-                .or_else(|| usb_device::model(spec));
+                .or_else(|| usb_device::model(spec))
+                .or_else(|| sound::model(spec));
         }
     })
 }

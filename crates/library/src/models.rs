@@ -2,6 +2,7 @@
 
 mod devices;
 mod power;
+mod sound;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Model {
@@ -381,7 +382,7 @@ pub const MODELS: &[Model] = &[
 ];
 
 pub fn all() -> impl Iterator<Item = &'static Model> {
-    MODELS.iter().chain(crate::bus_chips::MODELS).chain(power::MODELS).chain(devices::MODELS)
+    MODELS.iter().chain(crate::bus_chips::MODELS).chain(power::MODELS).chain(devices::MODELS).chain(sound::MODELS)
 }
 
 pub fn find(name: &str) -> Option<&'static Model> {
