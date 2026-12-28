@@ -1,7 +1,7 @@
 //! A board that is switched on, with everything around it: the computer at its USB plugs, hands on its buttons, probes.
 use crate::record::Probe;
 use crate::serial::{Terminal, Terminals};
-use board::{Fabric, Finding, Ns, PinId, Severity};
+use board::{Fabric, Finding, Kind, Ns, PinId, Program, Severity};
 use kicad::{Changes, Loaded, Source, load_with};
 use machine::Machine;
 use serde_json::{Value, json};
@@ -38,10 +38,16 @@ pub struct World {
     pub terminals: Terminals,
     /// What the user changed on parts, to be done again after a restart.
     pub settings: BTreeMap<(String, String), Value>,
-    /// What is due at a time: a button is let go, supplies come back.
+    /// Plugs that the user put in or pulled out.
+    plugged: BTreeMap<String, bool>,
+    /// What is due at a time: supplies come back.
     due: Vec<(Ns, String, String, Value)>,
     pub probes: BTreeMap<u64, Probe>,
     next_probe: u64,
+    /// How each processor got its program at last, also when it has none now.
+    pub ways: Vec<Program>,
+    /// Something that supplies the board was in at some time since it was switched on.
+    had_supply: bool,
     /// Why no program runs any more.
     pub trouble: Option<String>,
     /// Counts up when the board was built again.
@@ -57,18 +63,21 @@ impl World {
         Self::with(plan, false)
     }
     fn with(plan: Plan, loads: bool) -> Result<Self, String> {
-        let (loaded, machine, computer) = build(&plan, loads)?;
+        let Built { loaded, ways, machine, computer } = build(&plan, loads)?;
         Ok(Self {
             plan,
+            ways,
             loaded,
             machine,
             computer,
             cables: None,
             terminals: Terminals::default(),
             settings: BTreeMap::new(),
+            plugged: BTreeMap::new(),
             due: Vec::new(),
             probes: BTreeMap::new(),
             next_probe: 0,
+            had_supply: false,
             trouble: None,
             generation: 1,
         })
@@ -76,19 +85,22 @@ impl World {
 
     /// Switches the board on again from the start, with another plan. When that plan does not work, everything stays as it was.
     pub fn rebuild(&mut self, plan: Plan) -> Result<(), String> {
-        let (loaded, machine, computer) = build(&plan, true)?;
-        (self.plan, self.loaded, self.machine, self.computer) = (plan, loaded, machine, computer);
+        let Built { loaded, ways, machine, computer } = build(&plan, true)?;
+        (self.plan, self.loaded, self.ways, self.machine, self.computer) = (plan, loaded, ways, machine, computer);
         if self.cables.take().is_some() {
             self.connect()?; // to the devices of the new board
         }
         self.due.clear();
         self.probes.clear();
         self.terminals.restart();
-        self.trouble = None;
+        (self.trouble, self.had_supply) = (None, false);
         self.generation += 1;
         for ((part, key), value) in &self.settings {
             // a fault may have removed the part; the setting waits for it to come back
             let _ = self.machine.board().set(part, key, value);
+        }
+        for (part, plugged) in &self.plugged {
+            let _ = self.machine.board().plug(part, *plugged);
         }
         Ok(())
     }
@@ -103,6 +115,7 @@ impl World {
     /// Lets this much time pass at most, and returns how much it was.
     pub fn advance(&mut self, most: Ns) -> Ns {
         let start = self.now();
+        self.had_supply = self.had_supply || self.has_supply();
         let mut end = start + most.min(SLICE);
         end = self.due.iter().map(|(at, ..)| (*at).max(start + 1)).fold(end, Ns::min);
         end = self.probes.values().filter_map(|probe| probe.next_look(start)).fold(end, Ns::min);
@@ -143,6 +156,9 @@ impl World {
 
     /// Changes something about a part, and remembers it.
     pub fn set(&mut self, part: &str, key: &str, value: Value) -> Result<(), String> {
+        if let ("connected", Some(plugged), true) = (key, value.as_bool(), self.is_plug(part)) {
+            return self.plug(part, plugged);
+        }
         self.machine.board().set(part, key, &value)?;
         self.settings.insert((part.to_owned(), key.to_owned()), value);
         Ok(())
@@ -152,18 +168,45 @@ impl World {
         self.due.push((at, part.to_owned(), key.to_owned(), value));
     }
 
+    fn is_plug(&self, part: &str) -> bool {
+        self.loaded.spec.parts.iter().any(|known| known.external && known.reference == part)
+    }
+    /// Puts a plug in or pulls it out, and remembers it.
+    pub fn plug(&mut self, part: &str, into: bool) -> Result<(), String> {
+        self.machine.board().plug(part, into)?;
+        self.plugged.insert(part.to_owned(), into);
+        Ok(())
+    }
+    /// What a part says about itself.
+    pub fn state_of(&mut self, part: &str) -> Value {
+        self.machine.board().state(part)
+    }
+    /// The USB devices that a computer sees now, in words.
+    pub fn usb_devices(&self) -> Vec<String> {
+        if let Some(cables) = &self.cables {
+            return cables.connections().into_iter().filter(|c| c.plugged).map(|c| c.reference).collect();
+        }
+        let known = self.computer.devices().map(|(_, part, device)| format!("{part} {}", device.name));
+        known.chain(self.own_ports().map(|port| port.name.clone())).collect()
+    }
+    /// Ports of chips that are a USB device themselves and are only simulated as a serial port.
+    pub fn own_ports(&self) -> impl Iterator<Item = &usb::Port> {
+        self.computer.ports().iter().filter(|port| port.device.is_none() && port.ready)
+    }
+
     pub fn supplies(&self) -> Vec<String> {
         let supplies = self.loaded.spec.parts.iter().filter(|part| SUPPLIES.contains(&part.model.as_str()));
         supplies.map(|part| part.reference.clone()).collect()
     }
     fn is_wanted(&self, supply: &str) -> bool {
-        self.settings.get(&(supply.to_owned(), "connected".into())).and_then(Value::as_bool).unwrap_or(true)
+        let from_start = || !self.loaded.spec.parts.iter().any(|part| part.pulled_out && part.reference == supply);
+        self.plugged.get(supply).copied().unwrap_or_else(from_start)
     }
     /// Takes all supplies away, or gives those back that the user had not unplugged.
     pub fn power(&mut self, on: bool) -> Result<(), String> {
         for part in self.supplies() {
             let connected = on && self.is_wanted(&part);
-            self.machine.board().set(&part, "connected", &json!(connected))?;
+            self.machine.board().plug(&part, connected)?;
         }
         Ok(())
     }
@@ -244,7 +287,13 @@ impl World {
                 all.push(Finding { cause: None, ..check.clone() });
             }
         }
+        if !self.had_supply && !self.has_supply() {
+            blame_missing_supply(&mut all);
+        }
         sorted(&all)
+    }
+    fn has_supply(&mut self) -> bool {
+        self.supplies().iter().any(|supply| self.machine.board().is_plugged(supply))
     }
     pub fn count(&mut self, severity: Severity) -> usize {
         self.findings().iter().filter(|finding| finding.severity == severity).count()
@@ -252,6 +301,16 @@ impl World {
     pub fn ports(&self) -> Vec<Terminal> {
         self.terminals.all()
     }
+}
+
+/// On a board that never had a supply every chip is without one. That is one finding, and explains the others.
+fn blame_missing_supply(all: &mut Vec<Finding>) {
+    let cause = all.len();
+    let follows =
+        |f: &&mut Finding| f.cause.is_none() && matches!(f.kind, Kind::Power | Kind::Silent | Kind::Level | Kind::Program);
+    all.iter_mut().filter(follows).for_each(|finding| finding.cause = Some(cause));
+    let message = "nothing powers this board: plug something in that supplies it";
+    all.push(Finding::new(Severity::Error, Kind::Power, &[], &[], message));
 }
 
 /// Worst first. What a finding is caused by is its place in the list, so that moves along.
@@ -262,8 +321,16 @@ fn sorted(all: &[Finding]) -> Vec<Finding> {
     order.iter().map(|at| Finding { cause: all[*at].cause.and_then(place), ..all[*at].clone() }).collect()
 }
 
-fn build(plan: &Plan, loads: bool) -> Result<(Loaded, Machine, Computer), String> {
+struct Built {
+    loaded: Loaded,
+    ways: Vec<Program>,
+    machine: Machine,
+    computer: Computer,
+}
+
+fn build(plan: &Plan, loads: bool) -> Result<Built, String> {
     let mut loaded = load_with(&plan.path, Source::Schematic, &plan.changes).map_err(|error| format!("{error:#}"))?;
+    let ways = loaded.programs.clone();
     if plan.blank && loads {
         loaded.programs.clear();
     }
@@ -272,13 +339,22 @@ fn build(plan: &Plan, loads: bool) -> Result<(Loaded, Machine, Computer), String
         usb::load_programs(&mut machine);
     }
     let computer = Computer::new(&mut machine, loaded.spec.parts.iter().map(|part| part.reference.as_str()));
-    Ok((loaded, machine, computer))
+    Ok(Built { loaded, ways, machine, computer })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use board::Kind;
+
+    #[test]
+    fn a_board_without_supply_says_so_once() {
+        let finding = |kind, part: &str| Finding::new(Severity::Warning, kind, &[part], &[], "x");
+        let mut all = vec![finding(Kind::Power, "U1"), finding(Kind::Silent, "U2"), finding(Kind::Library, "U3")];
+        blame_missing_supply(&mut all);
+        let sorted = sorted(&all);
+        assert!(sorted[0].message.contains("nothing powers this board"));
+        assert_eq!(sorted.iter().map(|f| f.cause).collect::<Vec<_>>(), [None, Some(0), Some(0), None]);
+    }
 
     #[test]
     fn causes_stay_with_their_findings() {

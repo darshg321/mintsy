@@ -80,6 +80,8 @@ pub(crate) struct PinInfo {
     pub wants_bits: bool,
     /// Absolute maximum ratings, when known.
     pub survives: Option<(f64, f64)>,
+    /// The net it belongs to, while the plug-in it is a contact of is pulled out.
+    pub home: u32,
 }
 
 impl PinInfo {
@@ -92,6 +94,8 @@ pub(crate) struct PartInfo {
     pub reference: String,
     pub model: String,
     pub external: bool,
+    /// A plug-in that is pulled out. Its pins are on no net then.
+    pub loose: bool,
     pub pins: Vec<PinId>,
     pub io_volts: f64,
     pub rails: Vec<Rail>,

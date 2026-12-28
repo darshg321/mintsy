@@ -12,6 +12,7 @@ doctest = false
 
 [dependencies]
 board.workspace = true
+control.workspace = true
 kicad.workspace = true
 msp.workspace = true
 machine.workspace = true

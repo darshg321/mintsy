@@ -20,7 +20,8 @@ impl Microphone {
         }
     }
 
-    pub fn finish(self, file: Option<&Path>) -> Result<Value, String> {
+    /// What was heard in figures, and the recording as a WAV file.
+    pub fn finish(self, file: Option<&Path>) -> Result<(Value, Vec<u8>), String> {
         let count = self.samples.len().max(1) as f32;
         let mean = self.samples.iter().sum::<f32>() / count;
         let peak = self.samples.iter().map(|v| (v - mean).abs()).fold(0.0, f32::max);
@@ -33,12 +34,12 @@ impl Microphone {
             "part": self.part, "samples_per_second": self.rate, "samples": self.samples.len(), "peak_volts": peak,
             "effective_volts": effective, "rises_per_second": hertz,
         });
+        let recording = wav(self.rate.max(1), &self.samples, mean, peak);
         if let Some(path) = file {
-            std::fs::write(path, wav(self.rate.max(1), &self.samples, mean, peak))
-                .map_err(|e| format!("{}: {e}", path.display()))?;
+            std::fs::write(path, &recording).map_err(|e| format!("{}: {e}", path.display()))?;
             result["file"] = json!(path);
         }
-        Ok(result)
+        Ok((result, recording))
     }
 }
 
@@ -73,9 +74,10 @@ mod tests {
     fn a_tone_is_measured_and_written() {
         let samples = (0..8000).map(|n| 1.5 + 0.2 * (std::f32::consts::TAU * 440.0 * n as f32 / 8000.0).sin()).collect();
         let path = std::env::temp_dir().join(format!("boardsim-tone-{}.wav", std::process::id()));
-        let result = Microphone { part: "LS1".into(), rate: 8000, samples }.finish(Some(&path)).unwrap();
+        let (result, recording) = Microphone { part: "LS1".into(), rate: 8000, samples }.finish(Some(&path)).unwrap();
         let file = std::fs::read(&path).unwrap();
         std::fs::remove_file(path).unwrap();
+        assert_eq!(recording, file);
         assert!((439.0..=441.0).contains(&result["rises_per_second"].as_f64().unwrap()), "{result}");
         assert!((result["effective_volts"].as_f64().unwrap() - 0.2 / 2_f64.sqrt()).abs() < 1e-3, "{result}");
         assert_eq!((&file[..4], file.len()), (&b"RIFF"[..], 44 + 16_000));

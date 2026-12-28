@@ -1,5 +1,5 @@
 //! A real program on this computer, with a simulated board plugged in: a flasher, a terminal program, a test script.
-use super::look::{listed, plan};
+use super::look::{brief_state, listed, plan};
 use crate::args::Args;
 use crate::session::seconds;
 use crate::world::World;
@@ -57,8 +57,10 @@ pub fn run(args: &Args) -> Result {
     file.seek(SeekFrom::Start(length.saturating_sub(OUTPUT))).map_err(failed)?;
     let mut text = Vec::new();
     file.read_to_end(&mut text).map_err(failed)?;
+    let describe = world.board().describe();
     Ok(json!({
         "exit_code": code(status), "output": String::from_utf8_lossy(&text), "seconds": seconds(world.now()),
+        "state": brief_state(&mut world, &describe),
         "findings": listed(&world.findings(), false),
     }))
 }

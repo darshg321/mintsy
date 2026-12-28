@@ -244,6 +244,7 @@ impl Wiring {
                 value: if plug.value.is_empty() { plug.model.clone() } else { plug.value.clone() },
                 model: plug.model.clone(),
                 external: true,
+                pulled_out: false,
                 params: plug.params.clone(),
                 pins: pins.collect(),
             });

@@ -237,7 +237,11 @@ impl Runner {
             let early = wait.early.as_mut().is_some_and(|early| early(&mut self.world));
             if early || self.world.now() >= wait.until {
                 let (wait, reply) = self.waiting.remove(at);
-                self.answers.push((reply, (wait.then)(&mut self.world)));
+                match (wait.then)(&mut self.world) {
+                    Ok(Answer::Now(value)) => self.answers.push((reply, Ok(value))),
+                    Ok(Answer::Later(more)) => self.waiting.push((more, reply)),
+                    Err(error) => self.answers.push((reply, Err(error))),
+                }
             } else {
                 at += 1;
             }

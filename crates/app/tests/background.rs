@@ -1,11 +1,15 @@
 //! The program as a person uses it: a board in the background, and commands from calls of their own.
 #![allow(clippy::unwrap_used)]
 use serde_json::Value;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::Path;
 use std::process::{Command, Output};
 
 fn boardsim(words: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_boardsim")).args(words).output().unwrap()
+    // boards that somebody runs on this computer are none of our business
+    let sessions = std::env::temp_dir().join(format!("boardsim-background-{}", std::process::id()));
+    let _ = std::fs::DirBuilder::new().mode(0o700).create(&sessions);
+    Command::new(env!("CARGO_BIN_EXE_boardsim")).args(words).env("BOARDSIM_SESSIONS", sessions).output().unwrap()
 }
 fn text(output: &Output) -> String {
     [String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr)].concat()
@@ -44,7 +48,7 @@ fn a_board_in_the_background() {
     );
     assert_eq!(alive(&name), 1, "one program keeps the board");
     // each of these is a program of its own, and all see the same board
-    ask(&["plug", "PC1", "UsbHost", "VBUS=J1.A4", "GND=J1.A1"]);
+    ask(&["plug", "PC1", "--model", "UsbHost", "--wires", "VBUS=J1.A4", "--wires", "GND=J1.A1"]);
     ask(&["run", "0.02"]);
     assert!(ask(&["measure", "+3V3"])["volts"].as_f64().unwrap() > 3.2);
     let page = loaded["page"].as_str().unwrap();

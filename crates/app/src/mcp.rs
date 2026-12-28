@@ -71,9 +71,11 @@ fn called(result: Result<Value, String>) -> Value {
     let text = |text: String| json!({ "type": "text", "text": text });
     match result {
         Ok(mut value) => {
-            let picture = value.as_object_mut().and_then(|map| map.remove("png_base64"));
+            let mut take = |key: &str| value.as_object_mut().and_then(|map| map.remove(key));
+            let (picture, recording) = (take("png_base64"), take("wav_base64"));
             let mut content = vec![text(value.to_string())];
             content.extend(picture.map(|data| json!({ "type": "image", "data": data, "mimeType": "image/png" })));
+            content.extend(recording.map(|data| json!({ "type": "audio", "data": data, "mimeType": "audio/wav" })));
             json!({ "content": content, "isError": false })
         }
         Err(error) => json!({ "content": [text(error)], "isError": true }),

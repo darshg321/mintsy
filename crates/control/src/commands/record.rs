@@ -122,8 +122,15 @@ pub fn sound(world: &mut World, args: &Args) -> Result {
     let end = world.now() + args.nanoseconds("seconds")?.unwrap_or(1_000_000_000).max(1);
     let probe = world.add_probe(Probe::Sound(Microphone::new(&part)));
     let file = args.text("file").map(PathBuf::from);
+    let wants_data = args.flag("data");
     Ok(Wait::until(end, move |world| match world.take_probe(probe) {
-        Some(Probe::Sound(microphone)) => microphone.finish(file.as_deref()),
+        Some(Probe::Sound(microphone)) => {
+            let (mut result, recording) = microphone.finish(file.as_deref())?;
+            if wants_data {
+                result["wav_base64"] = base64(&recording).into();
+            }
+            Ok(result)
+        }
         _ => Err(GONE.into()),
     }))
 }
