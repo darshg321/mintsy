@@ -159,6 +159,8 @@ pub(crate) struct Logic {
     /// Nodes that have moved within a step, and what the outputs drove before a byte.
     moved: Vec<usize>,
     was_driven: Vec<Option<bool>>,
+    /// The pins that this clock moves.
+    moves_with: Option<(usize, Vec<PinId>)>,
     fresh: bool,
     on: bool,
     waiting: bool,
@@ -200,6 +202,7 @@ pub(crate) fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
         users: Vec::new(),
         moved: Vec::new(),
         was_driven: Vec::new(),
+        moves_with: None,
         fresh: true,
         on: false,
         waiting: false,
@@ -394,6 +397,24 @@ impl Logic {
             }
         }
         false
+    }
+
+    /// Outputs that a clock can change: through flip-flops that it clocks itself and through everything without a clock.
+    fn moved_by(&self, clock: usize) -> Vec<PinId> {
+        let mut reached = vec![clock];
+        let mut at = 0;
+        while let Some(node) = reached.get(at).copied() {
+            at += 1;
+            for cell in &self.cells {
+                let Some(place) = cell.inputs.iter().position(|input| *input == node) else { continue };
+                if cell.clocks == 0 || cell.clocks & (1 << place) != 0 {
+                    let new = cell.outputs.iter().filter(|output| !reached.contains(output));
+                    let new: Vec<usize> = new.copied().collect();
+                    reached.extend(new);
+                }
+            }
+        }
+        reached[1..].iter().filter_map(|node| self.nodes[*node].pin).collect()
     }
 
     /// What a row makes of an output that drives this now.
@@ -641,23 +662,23 @@ impl Part for Logic {
         }
     }
 
-    fn takes_bits(&mut self, _ctx: &mut Ctx, clock: PinId, mode: u8) -> bool {
-        // the first byte after a change of the mode goes edge by edge, and so does everything that a gate passes on within the bit
-        let passes_on = |node: usize| self.followers(node).iter().any(|(output, _)| self.nodes[*output].pin.is_some());
-        let inputs = self.nodes.iter().enumerate().filter(|(_, node)| node.is_input && node.pin.is_some());
+    fn takes_bits(&mut self, _ctx: &mut Ctx, clock: PinId, mode: u8, moving: &mut Vec<PinId>) -> bool {
+        // the first byte after a change of the mode goes edge by edge
         let rests = self.now == self.before && self.clocks_in.is_empty() && !self.users.is_empty();
         let clock = self.node_at(clock).filter(|node| self.nodes[*node].by_edge && self.now[*node] == (mode & 2 != 0));
-        rests
-            && clock.is_some()
-            && !inputs.into_iter().any(|(index, node)| (node.by_edge || Some(index) == clock) && passes_on(index))
+        let Some(clock) = clock.filter(|_| rests) else { return false };
+        if self.moves_with.as_ref().is_none_or(|(known, _)| *known != clock) {
+            self.moves_with = Some((clock, self.moved_by(clock)));
+        }
+        moving.extend(self.moves_with.iter().flat_map(|(_, pins)| pins));
+        true
     }
     fn on_bits(&mut self, ctx: &mut Ctx, clock: PinId, data: &[(PinId, u8)], mode: u8, out: &mut Vec<(PinId, u8)>) {
         let Some(clock) = self.node_at(clock) else { return };
         let (idle, late) = (mode & 2 != 0, mode & 1 != 0);
         self.was_driven.clone_from(&self.driven);
-        let outputs = self.nodes.iter().enumerate().filter(|(_, node)| node.is_output);
         let first = out.len();
-        out.extend(outputs.filter_map(|(_, node)| Some((node.pin?, 0))));
+        out.extend(self.moves_with.iter().flat_map(|(_, pins)| pins).map(|pin| (*pin, 0)));
         let mut is_quiet = true;
         for bit in 0..8 {
             if late {

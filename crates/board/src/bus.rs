@@ -70,19 +70,11 @@ impl Core {
         let pins = self.paths.signal_pins.of(signal).iter().map(|pin| PinId(*pin));
         pins.filter(move |pin| Some(*pin) != sender && self.pin_info[pin.0 as usize].hears_bits())
     }
-    /// Whether everybody who wants the bits of a byte is one of the parts with these clock pins, also those who want what comes out of
-    /// these parts meanwhile.
-    fn all_shift(&self, clocks: &[PinId], mosi: Option<PinId>) -> bool {
+    /// Whether everybody who wants the bits at these pins is one of the parts with these clock pins.
+    fn all_shift(&self, clocks: &[PinId], moving: &[PinId]) -> bool {
         let part_of = |pin: PinId| self.pins[pin.0 as usize].part;
-        let shifts = |pin: PinId| {
-            let part = part_of(pin);
-            self.pins[pin.0 as usize].processor == NONE
-                && self.part_info[part.0 as usize].powered
-                && clocks.iter().any(|clock| part_of(*clock) == part)
-        };
-        let outputs = clocks.iter().flat_map(|clock| self.outputs_of(part_of(*clock)));
-        let mut heard = outputs.chain(mosi).flat_map(|pin| self.bit_listeners(self.signal(pin), Some(pin)));
-        clocks.iter().all(|clock| shifts(*clock)) && heard.all(shifts)
+        let mut heard = moving.iter().flat_map(|pin| self.bit_listeners(self.signal(*pin), Some(*pin)));
+        heard.all(|pin| clocks.iter().any(|clock| part_of(*clock) == part_of(pin)))
     }
     /// Pins of a part that drive their wire now.
     fn outputs_of(&self, part: PartId) -> impl Iterator<Item = PinId> {
@@ -208,13 +200,21 @@ impl Fabric {
         let mut clocks = std::mem::take(&mut self.shifting);
         clocks.clear();
         clocks.extend(self.core.bit_listeners(self.core.signal(sck), Some(sck)));
+        let mut moving = std::mem::take(&mut self.bits_moving);
+        moving.clear();
+        moving.extend(mosi);
         let takes = !clocks.is_empty()
-            && self.core.all_shift(&clocks, mosi)
             && clocks.iter().all(|clock| {
-                let part = self.core.pins[clock.0 as usize].part;
+                let pin = &self.core.pins[clock.0 as usize];
+                let part = pin.part;
+                if pin.processor != NONE || !self.core.part_info[part.0 as usize].powered {
+                    return false;
+                }
                 let mut ctx = Ctx { core: &mut self.core, part };
-                self.parts[part.0 as usize].as_mut().is_some_and(|model| model.takes_bits(&mut ctx, *clock, mode))
-            });
+                self.parts[part.0 as usize].as_mut().is_some_and(|model| model.takes_bits(&mut ctx, *clock, mode, &mut moving))
+            })
+            && self.core.all_shift(&clocks, &moving);
+        self.bits_moving = moving;
         let (mut known, mut given) = (std::mem::take(&mut self.bits_known), std::mem::take(&mut self.bits_given));
         known.clear();
         known.extend(mosi.map(|pin| (pin, value)));

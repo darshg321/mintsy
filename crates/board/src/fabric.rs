@@ -82,6 +82,7 @@ pub struct Fabric {
     pub(crate) shifting: Vec<PinId>,
     pub(crate) bits_known: Vec<(PinId, u8)>,
     pub(crate) bits_given: Vec<(PinId, u8)>,
+    pub(crate) bits_moving: Vec<PinId>,
     /// Chips that sent SPI bytes which were played as edges, and when the last edge is due. See `after_spi`.
     pub(crate) spi_free: Vec<(PartId, Ns)>,
     /// Bursts on the wires, per signal, one per sending pin.
@@ -135,6 +136,7 @@ impl Fabric {
             shifting: Vec::new(),
             bits_known: Vec::new(),
             bits_given: Vec::new(),
+            bits_moving: Vec::new(),
             spi_free: Vec::new(),
             waves: vec![Vec::new(); nets],
             talking: vec![(PinId(NONE), 0); nets],

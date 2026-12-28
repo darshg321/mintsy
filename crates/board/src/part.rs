@@ -34,8 +34,8 @@ pub trait Part {
     fn on_video(&mut self, _ctx: &mut Ctx, _pin: PinId) {}
     fn on_sound(&mut self, _ctx: &mut Ctx, _pin: PinId, _sound: &Sound) {}
     /// Whether the next byte that an SPI master clocks into this pin may come through `on_bits`. Only for parts that would otherwise hear
-    /// its sixteen edges (`want_edges`), and only if nothing at their pins follows within a bit.
-    fn takes_bits(&mut self, _ctx: &mut Ctx, _clock: PinId, _mode: u8) -> bool {
+    /// its sixteen edges (`want_edges`). Adds its own pins that may change with every bit.
+    fn takes_bits(&mut self, _ctx: &mut Ctx, _clock: PinId, _mode: u8, _moving: &mut Vec<PinId>) -> bool {
         false
     }
     /// A byte that an SPI master clocks over the wires of this part, all at once. `data` has the bits, highest first, at every pin of the
