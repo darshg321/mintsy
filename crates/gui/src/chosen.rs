@@ -427,7 +427,7 @@ fn handles(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str) {
         board.plugs.iter().filter(|plug| plug.name == name || plug.at.first().is_some_and(|at| at == name)).collect();
     let is_processor = board.spec.processors.iter().any(|processor| processor == name) && Tool::Programs.is_offered(board, now);
     let speaks = board.part(name).is_some_and(|part| part.model.contains("Speaker"));
-    let is_free = crate::connect::fits(board, name);
+    let is_free = crate::connect::fits(board, now, name);
     if !is_button && plugs.is_empty() && !is_processor && !speaks && !is_free {
         return;
     }
