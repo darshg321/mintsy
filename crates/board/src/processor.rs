@@ -18,7 +18,7 @@ pub trait Processor {
     /// events then carry the time they really happened at.
     ///
     /// The box is there to be swapped into the processor for the length of the call, so that peripherals reach the
-    /// fabric without a detour. It must be swapped back on every way out.
+    /// fabric without a detour. `board::lend` does that, and swaps it back on every way out.
     fn run_until(&mut self, board: &mut Box<Fabric>, until: Ns) -> Result<(), String>;
     /// Clock, resets, boot mode, load, pin map: `{"name","state","lockup","firmware",...}`. The board is not at hand here, so
     /// keep what is needed from it.

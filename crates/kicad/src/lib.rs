@@ -21,10 +21,10 @@ mod values;
 mod wiring;
 
 pub use copper::CopperReport;
-pub use drawing::{Drawing, NetCopper, PadDrawing, PartDrawing, Side, draw};
+pub use drawing::{Drawing, Mark, NetCopper, PadDrawing, PartDrawing, Side, draw};
 pub use harness::{Plug, State};
 pub use identify::{Coverage, Status};
-pub use library::{Entry, Kind, Library};
+pub use library::{Entry, Head, Kind, Library};
 pub use netlist::{Component, Netlist, Pin};
 pub use saved::{save, state};
 pub use sheets::{Schematic, draw_schematic};
@@ -140,7 +140,8 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
         (None, Some((pcb, _))) => pcb.netlist(),
         (None, None) => bail!("{} does not exist", harness.schematic.display()),
     };
-    let notes = netlist.notes.clone();
+    let mut notes = netlist.notes.clone();
+    notes.extend(library.problems().map(|problem| format!("an entry of the parts library cannot be used: {problem}")));
 
     let (copper, routed) = if let Some((pcb, islands)) = &mut board {
         let report = copper::compare(&netlist, pcb, islands);
@@ -195,12 +196,9 @@ fn find_test_points(built: &mut Built, pads: &[pcb::Pad]) {
     }
 }
 
-/// The part library for a board: built in, then the user's folders, then `library/` next to its harness file.
+/// The part library for a board: that of the program, then the user's folders, then `library/` next to its harness file.
 fn open_library(beside: &Path) -> Result<Arc<Library>> {
-    let beside = beside.join("library");
-    let mut folders = Library::user_folders();
-    folders.extend(Some(beside).filter(|folder| folder.is_dir()));
-    Library::open(&folders).map(Arc::new).map_err(|why| anyhow::anyhow!(why)).context("part library")
+    Library::open(&Library::users(Some(beside))).map(Arc::new).map_err(|why| anyhow::anyhow!(why)).context("part library")
 }
 
 #[derive(Debug, Default)]
@@ -265,6 +263,8 @@ fn build(
 
     let mut built = Built { merged_nets: wiring.merged_nets(), sits_at, ..Built::default() };
     let mut kinds = BTreeMap::new();
+    let mut uncompiled: Vec<String> = Vec::new();
+    let is_uncompiled = |model: &String| loader::unbuilt().iter().any(|source| source.models.contains(model));
     for component in &wiring.components {
         let mut identified = identify::identify(library, component);
         let revalued = wiring.revalued.contains(&component.reference);
@@ -277,9 +277,34 @@ fn build(
         for pin in &component.pins {
             kinds.insert((component.reference.clone(), pin.number.clone()), pin.kind.clone());
         }
-        built.checks.extend(identified.findings);
+        if identified.useless.as_ref().is_some_and(is_uncompiled) {
+            uncompiled.push(component.reference.clone());
+        } else {
+            built.checks.extend(identified.findings);
+        }
         built.coverage.push(identified.coverage);
         built.spec.parts.extend(identified.part);
+    }
+    let mut plugs = plugs;
+    for plug in &mut plugs {
+        let Err(why) = models::need(&plug.model) else { continue };
+        if is_uncompiled(&plug.model) {
+            uncompiled.push(plug.reference.clone());
+        } else {
+            let name = &plug.reference;
+            let story = format!("{name} does nothing here: {why}");
+            built.checks.push(finding(Severity::Error, board::Kind::Library, &[name], &[], story));
+        }
+        "Unmodelled".clone_into(&mut plug.model);
+    }
+    if !uncompiled.is_empty() {
+        let names: Vec<&str> = uncompiled.iter().map(String::as_str).collect();
+        let story = format!(
+            "{} parts do nothing here, because their models have not been compiled for this version of BoardSim: \
+             `boardsim parts build` does that",
+            uncompiled.len()
+        );
+        built.checks.push(finding(Severity::Error, board::Kind::Library, &names, &[], story));
     }
     let pulled = |part: PartSpec| PartSpec { pulled_out: pulled_out.contains(&part.reference), ..part };
     built.spec.parts.extend(plugs.into_iter().map(|plug| with_figures(library, pulled(plug))));
@@ -307,7 +332,7 @@ fn drop_missing_programs(built: &mut Built, builds: &BTreeMap<String, String>) {
 
 /// A plug-in module is named by its model alone. If that is one with an entry, it gets the figures of the entry.
 fn with_figures(library: &Library, mut plug: PartSpec) -> PartSpec {
-    let entry = library.entries().iter().find(|entry| entry.model == plug.model && !entry.generic);
+    let entry = library.of_model(&plug.model);
     if loader::find(&plug.model).is_ok_and(|found| found.is_some()) {
         for (name, value) in entry.map(library::Entry::defaults).into_iter().flatten() {
             plug.params.entry(name).or_insert(value);

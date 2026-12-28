@@ -14,9 +14,7 @@ pub struct Figures<'a> {
 
 impl<'a> Figures<'a> {
     pub fn of(model: &str, params: &'a Map<String, Value>) -> Self {
-        let library = Library::built_in().ok();
-        let entry = library.and_then(|library| library.entries().iter().find(|entry| entry.model == model && !entry.generic));
-        Self { params, entry }
+        Self { params, entry: Library::built_in().ok().and_then(|library| library.of_model(model)) }
     }
 
     pub fn value(&self, key: &str) -> Option<&'a Value> {

@@ -69,6 +69,7 @@ struct Agent {
 impl Agent {
     fn new() -> Self {
         control::keep_apart();
+        linked::register();
         Self { desk: Desk::new(Keep::Here, None), id: 0 }
     }
     fn ask(&mut self, method: &str, params: &Value) -> Value {
@@ -126,9 +127,9 @@ fn an_agents_journey() {
     assert!(dead["volts"].is_null() && dead["note"].as_str().unwrap().contains("floating"), "{dead}");
 
     // the part that the library lacks: an entry next to the board is enough
-    std::fs::create_dir_all(demo.0.join("library/sensors")).unwrap();
+    std::fs::create_dir_all(demo.0.join("library/sensors/xy1234")).unwrap();
     std::fs::write(
-        demo.0.join("library/sensors/xy1234.toml"),
+        demo.0.join("library/sensors/xy1234/part.toml"),
         "name = \"XY1234\"\ndescription = \"A thermometer nobody knows\"\nstatus = \"assumed\"\nmodel = \"Resistor\"\n\
          params = { ohms = 1000 }\n\n[[package]]\nfootprint = [\"*SOIC-8*\"]\npads = { 1 = \"1\", 4 = \"2\" }\n\n\
          [[match]]\nwhen = [{ id = [\"XY1234*\"] }]\n",
@@ -258,6 +259,7 @@ struct Bench {
 impl Bench {
     fn new(name: &str) -> Self {
         control::keep_apart();
+        linked::register();
         let demo = Demo::new(name);
         let file = "[board]\nname = \"demo\"\nschematic = \"demo.net\"\n[program.U1]\nfile = \"blink.bin\"\n\
                     [plugs.PC1]\nmodel = \"UsbHost\"\n\

@@ -37,3 +37,6 @@ gps_ublox.workspace = true
 qmc5883l.workspace = true
 analog_video.workspace = true
 vga_monitor.workspace = true
+stm32f4.workspace = true
+esp32s3.workspace = true
+ice40.workspace = true

@@ -6,6 +6,7 @@ mod events;
 mod files;
 mod http;
 mod mcp;
+mod open;
 mod page;
 mod serial_socket;
 #[cfg(test)]
@@ -25,8 +26,10 @@ const FORGOTTEN: Duration = Duration::from_hours(4);
 const LOOK: Duration = Duration::from_millis(200);
 
 fn main() -> ExitCode {
-    // a model that is missing or has been changed is compiled when a board needs it
-    loader::allow_building(true);
+    if let Some(file) = control::config::usual_file() {
+        control::config::use_file(file);
+    }
+    control::progress::listen(|text| eprintln!("{text}"));
     match run(std::env::args().skip(1).collect()) {
         Ok(code) => code,
         Err(error) => {
@@ -39,10 +42,12 @@ fn main() -> ExitCode {
 fn run(words: Vec<String>) -> Result<ExitCode, String> {
     let first = words.first().map_or("", String::as_str);
     match first {
+        "" if open::is_possible() => return open::app(&[]),
         "" | "help" | "--help" | "-h" if words.len() < 2 => {
             print!("{}", cli::overview());
             return Ok(ExitCode::SUCCESS);
         }
+        "open" => return open::app(&words[1..]),
         "--version" => {
             println!("boardsim {}", env!("CARGO_PKG_VERSION"));
             return Ok(ExitCode::SUCCESS);
@@ -206,6 +211,9 @@ fn keep(
     let command = find("load").ok_or("no command load")?;
     let args = Args::new(command.name, command.args, given.clone())?;
     let own = args.text("name").map(str::to_owned);
+    if patience.is_none() {
+        desk.compile_models(); // somebody is watching
+    }
     let name = desk.load_here(&args, name.or(own))?;
     loaded(&name);
     let sessions = desk.call("sessions", Map::new())?;

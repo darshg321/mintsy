@@ -8,9 +8,11 @@
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 mod args;
 pub mod commands;
+pub mod config;
 mod desk;
 mod guest;
 mod line;
+pub mod progress;
 mod record;
 mod serial;
 mod session;

@@ -21,7 +21,7 @@ impl Point {
         Self::new(self.x + by.x, self.y + by.y)
     }
 
-    fn distance(self, other: Self) -> f64 {
+    pub fn distance(self, other: Self) -> f64 {
         (self.x - other.x).hypot(self.y - other.y)
     }
 }

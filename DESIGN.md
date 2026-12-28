@@ -36,10 +36,11 @@ One process, one thread for the simulation. Rust only, no C or Python dependenci
 | `parts` | chip models, passives, power parts, plug-in modules; `pub fn model(&PartSpec) -> Option<Box<dyn Part>>` |
 | `library` | the parts library: format, checks and search of the entries in `library/`, model table |
 | `kicad` | netlist import, part identification by the library, harness, fault injection |
-| `cortexm` | CPU, NVIC, SysTick, SCB, DWT, FPU |
-| `stm32f4` | peripherals, `Soc` (implements `Bus`), `Stm32f4` (implements `Processor`), firmware loader, `otg.rs` |
+| `cortexm` | CPU, NVIC, SysTick, SCB, DWT, FPU; in `library/cores`, for every chip with such a core |
+| `stm32f4` | a module, `library/models/stm32f4`: peripherals, `Soc` (implements `Bus`), `Stm32f4` (implements `Processor`), firmware loader |
 | `msp` | MSP and CLI client for Betaflight over a byte stream |
 | `app` | the `boardsim` binary |
+| `gui` | the desktop app `boardsim-gui` |
 
 ## cortexm
 
@@ -220,11 +221,33 @@ has `phone` (`true` while one lies on the antenna), `phone_writes` (a web addres
 
 ## Parts library
 
-Everything known about a part is one file, `library/<category>/<id>.toml`: how to recognise it, its pads, its
-datasheet and the figures taken from it, how far to trust it, and which model simulates it. The entries are built into
-the binary and serve every board. A user's own entries go into `~/.config/boardsim/library` (or the folders in
-`$BOARDSIM_LIBRARY`) or `library/` next to a `board.toml`; they add parts, or replace the entry of the same name, without
-compiling anything. `boardsim parts` lists them, `boardsim parts show BMP280` shows one.
+Everything known about a part is one folder, `library/<category>/<id>/`, with a `part.toml`: how to recognise it, its pads, its
+datasheet and the figures taken from it, how far to trust it, and which model simulates it. Tests and notes lie beside it. Entries
+are read from disk when a board is loaded, from these folders, where a later one adds parts or replaces the entry of the same name:
+
+1. `library/` of the program: beside the program or above it, in `share/boardsim/`, or in `$BOARDSIM_HOME`,
+2. `~/.config/boardsim/library`, for a user's own parts,
+3. every folder in `$BOARDSIM_LIBRARY`,
+4. `library/` next to the `board.toml` or the project.
+
+All entries together would take most of the time that loading takes. So what is needed to list them and to recognise a part (`Head`)
+is kept in an index, `.index.json` in the library folder, and only the entries that a board needs are read in full. The index is
+made anew for every file whose size, time or content has changed; it is never needed, and never written beside a board. An entry with
+a mistake does not keep the board from loading: its part does nothing, and a finding names file, line and field. A library that is
+not there at all is an error. `library/models/` has the models with code, `library/datasheets/` the documents.
+`boardsim parts list` lists the entries, `boardsim parts show BMP280` shows one.
+
+**Compiled models.** `library/models/<crate>` compiles to `library/.built/<fingerprint>/<crate>-<number>.so`. The fingerprint stands for the
+compiler and the `board` crate, the number for all sources of the crate and of the path crates it uses, so a file that does not fit is
+never loaded. Loading a board never compiles: a model without its file does nothing there, and one finding names all such parts.
+`boardsim parts build [MODEL..]` compiles what is missing or changed, all in one call of cargo; `boardsim run` and the app do that by
+themselves and show how far they are. A program that runs for long, like the app and the MCP server, sees new entries and models with
+the next `load`. A crate asks for link-time optimisation with `lto = "fat"` in `[package.metadata.boardsim]`; that pays for processors
+only, and cargo leaves it out silently for a crate that is built as a Rust library at the same time, so `loader::build` compiles these alone.
+A crate in a user's `models/` is written exactly like those of the library (`board.workspace = true`) and needs no workspace of its own.
+
+`tools/package.sh FOLDER` packs an installed program: `boardsim`, `library/` with its compiled models and index, and the sources that
+somebody needs who writes a model. It starts without a compiler and never writes outside the caches in `library/`.
 
 ```toml
 name = "AMS1117"
@@ -269,15 +292,15 @@ when = [{ id = ["AMS1117-{volts}*"] }]     # value, symbol name or any field; {v
 - **Logic chips** need no code: `[[cell]]` holds the function table as printed, inputs `L H X ^ v D`, outputs
   `L H Z = ! D d` (see `library::logic::Row`), and `when = [{ logic = ["595"] }]` recognises the function in every family.
   Levels and drive of a family are entries of their own in `library/logic/families/`.
-- Mistakes are refused with file, line and field: `library/x.toml:18: package[0].pads.3: model Ldo has no pin VOUT`.
+- Mistakes are refused with file, line and field: `library/x/part.toml:18: package[0].pads.3: model Ldo has no pin VOUT`.
 
 How to add a part:
 
 1. Get the datasheet, and `sha256sum` it. Copy an entry of the same model and change the header.
 2. Copy the pinout table into `[[package]]` and the figures into `[rules]`, each with its table. An entry that lacks a
    figure its model needs is refused and the message names it.
-3. Put it into `~/.config/boardsim/library/` and run `boardsim check` on a board that has the part.
-4. To keep it, move it into `library/<category>/`. `cargo test -p library -p parts` then compares it with its own figures.
+3. Put it into `~/.config/boardsim/library/<id>/part.toml` and run `boardsim check` on a board that has the part.
+4. To keep it, move its folder into `library/<category>/`. `cargo test -p library -p parts` then compares it with its own figures.
 5. A chip that needs code gets a file in `crates/parts/src`, a line in `parts::model`, and a row in
    `crates/library/src/models.rs` with its pins and the figures it `needs`. Its numbers stay in the entry; the model reads
    them with `library::Figures`.
@@ -342,7 +365,7 @@ STM32, several of them, or none. The traits are in `crates/board/src/{processor,
 | Crate | Contents |
 |---|---|
 | `machine` | `Machine`: owns the `Fabric` and the `Processor`s of a board, loads their programs, runs them; what `app` and `e2e` use |
-| `stm32f4` | implements `Processor` |
+| `stm32f4` | a module; implements `Processor` |
 | `otg` | the USB controller of the STM32F405 and the ESP32-S3 as a device |
 | `ice40` | iCE40 FPGAs: bitstream to netlist, evaluator, configuration logic, `Processor` |
 | `xtensa` | Xtensa LX7 CPU core of the ESP32-S3. Knows no peripherals, like `cortexm` |
@@ -549,6 +572,10 @@ needs is loaded from the library when the board is loaded, nothing else.
   entries may share one model.
 - A module only sees the `board` crate. Its interface is a list of constructors and a fingerprint of compiler and `board` version; a
   module with another fingerprint is rebuilt or refused, never loaded. The loader is the one more place where `unsafe` is allowed.
+- Processors are modules like any other: `machine` asks the loader for the model of each part that runs a program, and the base has no list of
+  them and none of their data. What several of them share (CPU cores, a USB controller) is a crate in `library/cores/`, linked into each.
+- A bug in a model costs that part and nothing else: a panic ends in a finding of kind `program`, the part lets go of its pins, and the board
+  goes on (`board::guard`, `board::chip_guard`). A processor borrows the board through `board::lend`, which brings it back in that case too.
 - After loading, the first thing shown is: which parts are simulated, which only roughly, and which are not in the library yet.
   The board still runs with the others.
 - Adding a part takes no change and no build of the base: `parts new` makes the folder from the schematic symbol, `parts check`
@@ -559,10 +586,11 @@ needs is loaded from the library when the board is loaded, nothing else.
 
 The owner, Dec 28: "each board should be a project and have its own dir with its files for the simulation and everything saved".
 
-Every board is a project: one folder that holds all that belongs to its simulation. The default place is `~/boardsim/<name>/`; it can be anywhere.
+Every board is a project: one folder that holds all that belongs to its simulation. Where it is, the user decides ("dont pick a home directory by default, when
+dragging in kicad files or opening them also prompt for a dir the user picks"). There is no default place and none is made up.
 
 ```
-~/boardsim/ultisense/
+<the folder the user chose>/
   board.toml        what it is: the KiCad project it comes from, programs, plugs, parts with other values. Made by the program, readable, may be edited
   programs/         firmware and bitstreams loaded into it, with where each came from and when
   library/          parts made for this board (they can be moved into the user's library later)
@@ -573,8 +601,13 @@ Every board is a project: one folder that holds all that belongs to its simulati
   view.toml         what was open in the app, chosen nets, zoom
 ```
 
-- Opening a KiCad folder or file for the first time makes the project; opening it again, from the app, the command line or MCP, finds the same one by the
-  path of the KiCad project. `projects` lists them, `project new/rename/move/copy/delete` handle them; a deleted one goes to the trash.
+- Opening or dropping a KiCad folder or file for the first time asks for the folder of the project, before anything is written. The dialog starts where the user
+  last chose one, the first time beside the KiCad project; it shows the exact path that will be made. An empty or new folder becomes the project; in a folder with other things
+  a new one named after the board is made in it, and that is said. Cancel leaves nothing behind.
+- The command line and MCP have nobody to ask in a window: `load` of a KiCad project without a project ends with what is missing and how to say it
+  (`--project DIR`); an agent then asks its user or uses what it was told. `--temporary` runs a board without saving anything, and says so. `check` needs no project.
+- Opening the same KiCad project again, from anywhere, finds its project: the program keeps a list of the known project folders in `~/.config/boardsim`, paths only. A
+  project that was moved is asked for once; opening a project folder itself always works. `projects` lists them, `project new/rename/move/copy/delete` handle them; a deleted one goes to the trash.
 - Saving happens by itself, there is no save button. What a real board would remember after losing power is remembered, no more and no less: memories and the
   positions of switches, not the RAM. `reset --as-new` gives a board as it comes from the factory.
 - The KiCad project itself is only read, never written, and stays where it is. It is read again when it changes. If it is gone, the project says so and
@@ -590,7 +623,7 @@ The owner, Dec 28: "once its done also make it easy to install on linux". The la
 
 - **One download, one step, no compiler, no Rust, no KiCad.** A `.deb` for Pop!_OS, Ubuntu and Debian (double click or `apt install ./boardsim.deb`), and for every
   other distribution one archive with an install script that needs no root and puts everything under `~/.local`. Both can be removed without a trace, apart from
-  the projects in `~/boardsim`.
+  the projects, which the user has put where they are.
 - **What is in it:** `boardsim`, `boardsim-gui`, the library with all modules ready built, the menu entry with icon and file type, shell completions, licences of
   everything used. The datasheets are not in it (size, copyright): `parts fetch` gets the one that is asked for.
 - **Virtual USB** is set up by the `.deb` (udev rule and module loading, the same text as `setup usb`); the archive prints it, as today. The installer says in one line what it allows.
@@ -619,7 +652,9 @@ Every part must be checkable against its datasheet, by a person, an agent and a 
 
 boardsim reads the files themselves: `.kicad_pro`, `.kicad_sch` with its sheets, `.kicad_pcb`, of KiCad 7 and every later version. KiCad does not
 have to be installed, and nothing of the program or its normal tests calls it. The `crates/kicad` reader builds the nets from the drawing
-as KiCad does, and draws the board for the page. A file newer than the versions known is read as far as possible, with a note, never
+as KiCad does, and draws the board for the page. `kicad::draw_schematic` draws the sheets: paths and texts with
+what each of them is, for its colour, and what it belongs to (part and pad, net, sheet), with free places for voltages and currents. Letters are our own, as wide as
+KiCad's (`font.rs`). `tests/files/look` has one of everything beside what KiCad plots of it. A file newer than the versions known is read as far as possible, with a note, never
 refused for its number alone. A project may lack the schematic or the board file; what is there is used. `kicad-cli` is only a reference
 while developing: its netlist of the same project must equal ours.
 
@@ -667,13 +702,43 @@ and for machines without the setup.
 The owner, Dec 27: "get the existing work done as a rust gui app but keep online version in the plan for the future". So the main interface is a
 desktop app, all in Rust (`crates/gui`, egui/eframe), in a window of its own, with no browser and no web view.
 
-- Few things at a time: the board fills the window and is the interface; around it only its name, how it is in one line, the USB plug button, run/pause
-  and search. Everything else is one obvious step away: click a part or net to measure or change it, search to find anything. Tools open one at a time
-  and only if the board has something for them. Nothing is special to flight controllers.
+- **Its character is that of the Zed editor**, which the owner named (its character, none of its files): quiet, dense and fast. The board has the
+  place that the text has there. Flat surfaces in close shades, separators of one pixel, no boxes, cards or large buttons, type of 13 points, one
+  sans and one mono (IBM Plex, embedded), one accent colour. Red and amber mean a problem and nothing else. Hardly any motion.
+- A thin title bar of its own: the board's name (opens the last boards), run or pause, time and speed, the USB plug. A thin status bar: at the
+  left the docks and the number of problems, at the right the chosen net with its voltage and what the supplies deliver.
+- Docks, all closed at first, their sizes remembered: left a list of what is on the board, right what is chosen, below the tools as tabs, only
+  those that the board has something for. A click on the board opens the right one and moves nothing, because the next click may follow.
+- **Ctrl+Shift+P finds everything that can be done, Ctrl+P every part, net and pin.** A command without a place of its own gets a form there, made
+  from the table. Every action has a key, tooltips show it, and `Ctrl+K` changes it (`~/.config/boardsim/keys.json`).
+- Problems are shown as an editor shows them: a mark at the part, the sentence under the mouse, F8 to the next.
+- Two themes, dark and light, as the system has it. All colours are in one table (`theme.rs`), and a test measures their contrast.
 - The app is a program of its own, `boardsim-gui`, so that `boardsim` (command line, MCP) stays small. `boardsim` without arguments opens it. The simulation
   runs in the app's process on its own thread; the board is a session like any other, so command line and agents see and use the same one.
 - Everything it does goes through the table of commands. The test that compares command line and MCP includes the app.
-- It draws only when something changes, never slows the board, starts in well under a second and works in light and dark.
+- It draws only when something changes, never slows the board, starts in well under a second.
+
+How it is made (`crates/gui`): `link.rs` has all threads and calls to `control`; the window reads what it left there and never waits. `live.rs` is the
+board as built (`Board`) and as it is (`Now`), `picture.rs` and `shape.rs` turn `kicad::draw` into triangles once, `paint.rs` moves them to the
+screen, `stage.rs` is the board with the mouse on it, `hands.rs` and `signs.rs` what can be touched. Files are touched in `shelf.rs`, `link.rs` and
+`sound.rs` only. `cargo run -p gui --example picture -- BOARD out.png 1366x768 key:F8` draws any state of it without a window.
+
+**Zed's looks, KiCad's ways** (the owner, Dec 28: "kind of like zed combined with kicad ... the aesthetic and intuitiveness of zed with the similar functionality
+style of kicad; stuff like settings menu for the app etc should also exist where things like zoom and theme etc would be changable"). Who knows KiCad finds his way without learning:
+
+- The same habits: wheel zooms to the pointer, middle or right button drags, `Home` fits, `F` flips the board, a key highlights the whole net and dims the rest, `Ctrl+F`
+  finds, `M`-like tools only where they make sense here. KiCad's keys are the default where both programs have the function; all can be changed.
+- The same views: the board, and the schematic with its sheets, side by side or as tabs. What is chosen in one is chosen in the other (cross-probing), and both are
+  live: voltages at the nets, currents at the parts, dead supplies visible.
+- An appearance panel as in KiCad: layers and kinds of things (copper front and back, silkscreen, labels, cables, marks, LEDs) shown, dimmed or hidden; nets by name with a
+  colour; a choice of what a click selects.
+- Properties of the chosen thing at the right; the ruler; coordinates and distance under the pointer, zoom and units in the status bar (mm or mil).
+- Problems as in ERC and DRC: a list with severity, click to jump there, right click to ignore one for this project (kept in the project, always shown as ignored).
+- One menu button at the top left holds everything in the usual order (File, Edit, View, Board, Tools, Help) with its keys, beside the command palette; right click
+  gives what fits the thing under the pointer.
+- **Settings** (`Ctrl+,`, and in the menu): a window with a search field and few groups. Appearance: theme (system, dark, light), size of the interface, colours of the board (from KiCad
+  or ours), what labels show. Mouse and keys: zoom and drag as in KiCad or as on a touchpad, all keys. Simulation: speed, contact bounce, plugging USB into this computer
+  by itself. Library and projects: folders. Everything acts at once, has a "back to default", is kept in `~/.config/boardsim/settings.toml` and can be reached by command (`config`).
 
 **The page** (`crates/app/web`) stays as it is for looking at a board from a phone or another computer. It gets repairs, no new features.
 How it is made: plain modules in `crates/app/web`, no framework, nothing from elsewhere, under 160 kB in all. `live.js` holds the board as
@@ -687,6 +752,30 @@ made from the table reach it.
 same app code runs there, with the library linked in. It cannot offer USB devices to other programs, `exec`, sessions or MCP, and it will be slower. To
 keep the way open: crates of the simulation core (`board`, `kicad`, `machine`, `library`, models, processors) and `gui` use the operating system only through a few
 replaceable places (reading files, time on the wall, threads), and need no `unsafe` or C code.
+
+## Fourth stage: any board, anywhere
+
+The owner, Dec 28: "go as far as you can ... i'd like it to fully work. as a last step add to the plan to also create the online version, multiple themes, and a site explaining
+this app (in the same style as zed's site, with graphics etc from the gui). and also add a few more boards like the icepi-zero and a 3d printer motherboard and a few more online, to
+see if it simulates those properly and if it cant add the functionality. test everything end to end finally from the site and the online version to install to a new board it hasnt seen yet to
+all the things to a differnet program that would detect that board plugged in". It holds for all of it: general parts and models, never a case for one board.
+
+1. **Boards of other people** (`boards/<name>/`, open hardware in KiCad, source and licence noted, files fetched and not committed). They are the test whether the simulator is general: Icepi Zero (ECP5 FPGA),
+   iCEBreaker (iCE40, FT2232H), a 3D printer motherboard with its real firmware (STM32F4, TMC drivers, heaters, thermistors), an RP2040 board, an AVR board. For each: loads without a
+   word from us, what the library lacks is added in the general way, real public firmware runs, its USB device is there for other programs, faults act as they should.
+2. **What they need**: processors ECP5, RP2040 and other Cortex-M chips (more STM32 families from one common base), AVR; HDMI/DVI pictures, SDRAM, stepper drivers with motors, heaters and
+   thermistors that belong together, SD over SDIO, common sensors and supplies.
+3. **Themes**: several, all from one table of colours that a user can copy and change (`~/.config/boardsim/themes/*.toml`): two of our own, dark and light, some known free palettes with
+   their licence, high contrast. The board follows its own colours or the theme's.
+4. **Installing** as described above.
+5. **Online version**: the app compiled to WebAssembly, the library linked in, everything computed in the visitor's browser, nothing sent anywhere. Drop a KiCad project or open an example; programs from a
+   file; projects live in the browser's storage and can be downloaded as a folder that the installed app opens. Left out and said so: USB for other programs, `exec`, MCP.
+6. **The site** (`site/`, static, small, no tracking, nothing from other servers): what it is, shown rather than told, in the manner of zed.dev, that is large calm type, much room, one idea at a time, real pictures and short
+   clips of the app instead of drawings of it; our own words, colours, type and pictures, nothing copied. Try it online, download, how it works, the boards that run, for AI agents, the honest list of what is not simulated, documentation. It is served locally for
+   the owner to look at; it goes on the internet only by his word.
+7. **End to end, last of all**, by somebody who has built none of it, on a clean system without our sources: from the site, by the online version and by the installer, with a board nobody here has seen; add what the library
+   lacks as a user or an agent would, run real firmware, press, plug, measure, record; then other programs that know nothing of boardsim (flasher, serial terminal, the maker's own tool) must find the
+   board as they find a real one; close, open again, everything is there; remove it without a trace. What fails is repaired and the whole run is repeated.
 
 ## Acceptance
 

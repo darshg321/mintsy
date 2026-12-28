@@ -1,10 +1,10 @@
 //! A board with everything that runs on it: the `Fabric`, its processors and their programs.
 #![cfg_attr(test, allow(clippy::unwrap_used))]
-mod chips;
 #[cfg(test)]
 mod tests;
 
-use board::{BoardSpec, Fabric, Kind, ModelFactory, Ns, Processor, Program, SerialPort, Severity, UsbFunction};
+use board::{BoardSpec, Fabric, Kind, ModelFactory, NewProcessor, Ns, Processor, Program, SerialPort, Severity, UsbFunction};
+use loader::Make;
 use serde_json::Value;
 use std::path::Path;
 
@@ -42,11 +42,13 @@ impl Machine {
             let reference = board.part_name(part).to_owned();
             let own = programs.iter().find(|p| p.processor == reference && p.into.is_none() && p.over.is_none());
             let Some(entry) = spec.parts.get(part.0 as usize) else { continue };
-            let model = &entry.model;
-            match chips::start(entry, &mut board, part, own.map(|program| program.file.as_path()))? {
-                Some(chip) => processors.push(Slot { reference, chip }),
-                None => board.report(Severity::Error, Kind::Library, &[&reference], || {
-                    format!("BoardSim has no CPU for {reference} ({model}): its program does not run and its pins float")
+            match maker(&entry.model) {
+                Ok(new) => {
+                    let chip = new(entry, &mut board, part, own.map(|program| program.file.as_path()))?;
+                    processors.push(Slot { reference, chip });
+                }
+                Err(why) => board.report(Severity::Error, Kind::Library, &[&reference], || {
+                    format!("{reference} runs no program and its pins float: {why}")
                 }),
             }
         }
@@ -132,6 +134,14 @@ impl Machine {
     /// plays that tool takes them from here: `usb::load_programs`.
     pub fn take_over_usb(&mut self) -> Vec<Program> {
         std::mem::take(&mut self.over_usb)
+    }
+}
+
+/// What makes a processor of this model: a module of the library, or why there is none.
+fn maker(model: &str) -> Result<NewProcessor, String> {
+    match loader::find(model)? {
+        Some((_, Make::Processor(new))) => Ok(new),
+        _ => Err(format!("BoardSim has no CPU for {model}")),
     }
 }
 
