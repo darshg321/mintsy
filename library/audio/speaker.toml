@@ -3,10 +3,12 @@ description = "Loudspeakers, by symbol or reference letter"
 status = "assumed"
 generic = true
 rank = 62
-leaves_out = "frequency response, inductance, loudness. 8 Ohm unless the parameter ohms says something else; watts sets what it stands"
+leaves_out = "frequency response, inductance, loudness. 8 Ohm unless the parameter ohms says something else; watts sets what it stands, connected = false leaves it off"
 model = "Speaker"
 kind = "passive"
 params = { ohms = 8.0 }
+pads = { 1 = "1", 2 = "2" }
+functions = { 1 = ["+"], 2 = ["-"] }
 
 [[match]]
 when = [

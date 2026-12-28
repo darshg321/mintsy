@@ -16,6 +16,8 @@ pub(super) struct Bridge {
     ohms: f64,
     /// Supply and offset between the ends as they are applied, `None` while it is off.
     applied: Option<[f64; 2]>,
+    /// The offset it would have with a higher supply. A sound has to overcome that before it moves the output.
+    pushed: f64,
     /// Loudest voltage of the last stretch.
     peak: f64,
 }
@@ -27,7 +29,7 @@ impl Bridge {
             let pin = pin.filter(|pin| ctx.is_soldered(*pin))?;
             Some(End { pin, up: ctx.branch(supply, pin), down: ctx.branch(pin, ground) })
         });
-        Self { ends, ohms: ohms.max(0.01), applied: None, peak: 0.0 }
+        Self { ends, ohms: ohms.max(0.01), applied: None, pushed: 0.0, peak: 0.0 }
     }
     /// The fabric has let go of the pins, or is about to.
     pub fn off(&mut self, ctx: &mut Ctx) {
@@ -41,6 +43,7 @@ impl Bridge {
     }
     /// On, with `offset` volts between the ends as far as the supply allows.
     pub fn rest(&mut self, ctx: &mut Ctx, supply: f64, offset: f64) {
+        self.pushed = offset;
         let offset = offset.clamp(-supply, supply);
         if self.applied.is_some_and(|[was, before]| (was - supply).abs() < 1e-3 && (before - offset).abs() < 1e-3) {
             return;
@@ -71,11 +74,11 @@ impl Bridge {
     /// Plays `volts` between the ends, on top of the offset and cut off where the supply ends.
     pub fn play(&mut self, ctx: &mut Ctx, start: u64, rate: u32, volts: &[f32]) {
         let Some([supply, offset]) = self.applied else { return };
-        let (supply, offset) = (supply as f32, offset as f32);
-        let wanted = volts.iter().fold(0.0_f32, |most, v| (v + offset).abs().max(most));
-        let clipped = volts.iter().filter(|v| (**v + offset).abs() > supply).count();
+        let (supply, offset, pushed) = (supply as f32, offset as f32, self.pushed as f32);
+        let wanted = volts.iter().fold(0.0_f32, |most, v| (v + pushed).abs().max(most));
+        let clipped = volts.iter().filter(|v| (**v + pushed).abs() > supply).count();
         // a drum may touch the limit, but a tenth of all samples there sounds broken
-        if clipped * 10 > volts.len() && offset.abs() < supply {
+        if clipped * 10 > volts.len() && pushed.abs() < supply {
             let name = ctx.reference();
             ctx.report(Severity::Warning, "amplifier-clips", &[&name], || {
                 format!(
@@ -85,7 +88,7 @@ impl Bridge {
                 )
             });
         }
-        let played: Vec<f32> = volts.iter().map(|v| ((v + offset).clamp(-supply, supply) - offset) / 2.0).collect();
+        let played: Vec<f32> = volts.iter().map(|v| ((v + pushed).clamp(-supply, supply) - offset) / 2.0).collect();
         self.peak = f64::from(played.iter().fold(0.0_f32, |peak, v| v.abs().max(peak))) * 2.0;
         let mirrored: Rc<[f32]> = played.iter().map(|v| -v).collect();
         for (end, volts) in self.ends.iter().zip([played.into(), mirrored]) {

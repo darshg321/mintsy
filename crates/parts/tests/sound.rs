@@ -155,8 +155,9 @@ fn an_overdriven_amplifier_clips_and_enable_pins_silence_it() {
     let left = rig.heard("LS1");
     let most = left[0].volts.iter().fold(0.0_f32, |most, v| most.max(v.abs()));
     assert!((4.7..4.82).contains(&most), "not more than the supply: {most}");
+    // -6 dB of 2.1 V rms, and the gain of the first test: 22.9 V
     let text = message(&rig.fabric, "amplifier-clips");
-    assert!(text.contains("23.0 V") && text.contains("22%"), "{text}");
+    assert!(text.contains("22.9 V") && text.contains("22%"), "{text}");
     for wire in ["SHDN=/5V", "MUTE=/5V"] {
         let off = AMP.replace(wire, &wire.replace("/5V", "GND"));
         let mut rig = Rig::new(&[&[DAC, &off], &SPEAKERS, &COUPLED]);
@@ -294,8 +295,8 @@ fn two_pdm_microphones_share_a_line() {
         rig.fabric.set(part, "tone_hz", &json!(hz)).expect("setting");
     }
     let rate = 2_048_000;
-    listen(&mut rig.fabric, rate, 10, false);
     for (rising, own, other) in [(false, 1000.0, 700.0), (true, 700.0, 1000.0)] {
+        listen(&mut rig.fabric, rate, 10, rising); // it wakes up
         let bits = listen(&mut rig.fabric, rate, 50, rising);
         let at = |hz| tone(bits.iter().copied(), f64::from(rate), hz);
         assert!(close(Some(at(own)), 0.0501 * 1.995, 0.002) && at(other) < 0.002, "{rising}: {} {}", at(own), at(other));

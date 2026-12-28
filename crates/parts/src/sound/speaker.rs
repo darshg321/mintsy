@@ -33,7 +33,8 @@ impl Speaker {
         Self {
             ohms: spec.param_f64("ohms", 8.0).max(0.1),
             watts: spec.param_f64("watts", 0.0),
-            connected: true,
+            // it hangs on wires, and a board works without it
+            connected: spec.params.get("connected").and_then(Value::as_bool).unwrap_or(true),
             pins: None,
             coil: None,
             tracks: Vec::new(),
