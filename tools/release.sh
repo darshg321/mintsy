@@ -36,10 +36,13 @@ trap 'rm -rf "${work:?}"' EXIT
 mkdir "$work/boardsim" "$work/out"
 # with the time of now, or cargo would take an older commit for what it has compiled already
 git archive "$commit" | tar xmf - -C "$work/boardsim"
-# programs of the examples that are not in git; tools/package.sh says so if one is missing
-for program in boards/*/build/*.merged.bin; do
-    board=${program%/build/*}
-    [ ! -f "$program" ] || [ ! -f "$work/boardsim/$board/board.toml" ] || { mkdir -p "$work/boardsim/$board/build" && cp "$program" "$work/boardsim/$board/build/"; }
+# Programs of the boards that are not in git, as their board.toml names them. tools/package.sh says so if an example has none.
+[ -f boards/demo/build/demo.elf ] || sh boards/demo/firmware/build.sh || true
+for board in boards/*/; do
+    [ -f "$work/boardsim/$board/board.toml" ] || continue
+    sed -n 's/^file = "\(build\/.*\)"$/\1/p' "$board/board.toml" | while read -r program; do
+        [ ! -f "$board/$program" ] || { mkdir -p "$(dirname "$work/boardsim/$board/$program")" && cp "$board/$program" "$work/boardsim/$board/$program"; }
+    done
 done
 [ -z "$version" ] || sed -i "/^\[workspace.package\]/,/^$/s/^version = .*/version = \"$version\"/" "$work/boardsim/Cargo.toml"
 [ -z "$version" ] || version_changed=--offline
