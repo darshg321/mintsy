@@ -1,5 +1,6 @@
 //! Puts a circuit into the order in which the wave evaluator goes through it.
-use super::{BlockState, ClockInput, Derived, Domain, Gate, Input, Node, Run, STEPS, Unit, Waves, blocks::Log, splat};
+use super::wave::Wave;
+use super::{BlockState, ClockInput, Derived, Domain, Gate, Input, Loop, Node, Run, STEPS, Unit, Waves, blocks::Log};
 use crate::blocks::{Mac, Model, Ram, Spram};
 use crate::circuit::{BlockKind, Circuit, HIGH, LOW, Signal};
 use std::collections::BTreeMap;
@@ -41,7 +42,7 @@ pub fn compile(circuit: &Circuit, inputs: &[Signal], watched: &[Signal]) -> Opti
     for ((clock, falling, enable, reset, is_async), members) in groups {
         let domain = domains.of(clock, falling);
         for members in members.chunks(64) {
-            let mut unit = Unit { domain, enable, reset, is_async, made_of: [u64::MAX; 3], ..Unit::default() };
+            let mut unit = Unit { domain, enable, reset, is_async, made_of: [Wave::HIGH; 3], ..Unit::default() };
             for (at, member) in members.iter().enumerate() {
                 ff_place[*member] = units.len() << 6 | at;
                 unit.used |= 1 << at;
@@ -120,7 +121,18 @@ pub fn compile(circuit: &Circuit, inputs: &[Signal], watched: &[Signal]) -> Opti
     }
 
     let (gates, tables, order) = gates(circuit, order);
-    let runs = runs(&order, &loops);
+    let runs = runs(&order, &loops, &gates);
+    let mut solved = Vec::new();
+    let mut loop_of = vec![NONE; order.len()];
+    let mut loop_start: Vec<u32> = (0..order.len() as u32).collect();
+    for run in &runs {
+        let Run::Loop(start, end) = *run else { continue };
+        loop_start[start as usize..end as usize].fill(start);
+        if let Some(own) = Loop::new(&order[start as usize..end as usize], &gates, &units, &ff_data, &ff_out) {
+            loop_of[start as usize] = solved.len() as u32;
+            solved.push(own);
+        }
+    }
     let clock_of = |signal: Signal| ClockInput {
         rising: domains.numbers.get(&(signal, false)).copied(),
         falling: domains.numbers.get(&(signal, true)).copied(),
@@ -139,8 +151,8 @@ pub fn compile(circuit: &Circuit, inputs: &[Signal], watched: &[Signal]) -> Opti
             is_read: !listeners_of[*signal as usize].is_empty() || watched.contains(signal),
         })
         .collect();
-    let mut wave = vec![0; count];
-    wave[HIGH as usize] = splat(true);
+    let mut wave = vec![Wave::LOW; count];
+    wave[HIGH as usize] = Wave::HIGH;
     let words = order.len().div_ceil(64);
     let mut in_loop = vec![0; words];
     for rank in (0..order.len()).filter(|rank| loops.has(*rank)) {
@@ -172,7 +184,7 @@ pub fn compile(circuit: &Circuit, inputs: &[Signal], watched: &[Signal]) -> Opti
         here: 0,
         limit: 0,
         length: 4,
-        changes: 0,
+        changes: Wave::LOW,
         changing: Vec::new(),
         ticked: Vec::new(),
         started: Vec::new(),
@@ -184,6 +196,10 @@ pub fn compile(circuit: &Circuit, inputs: &[Signal], watched: &[Signal]) -> Opti
         evaluations: 0,
         order,
         loop_end: loops.end,
+        loop_start,
+        loops: solved,
+        loop_of,
+        locals: Vec::new(),
         runs,
         in_loop,
         is_dense: false,
@@ -249,40 +265,46 @@ fn gates(circuit: &Circuit, mut order: Vec<Node>) -> (Vec<Gate>, Vec<[u64; 16]>,
     }
     (gates, tables, order)
 }
-fn runs(order: &[Node], loops: &Loops) -> Vec<Run> {
+fn runs(order: &[Node], loops: &Loops, gates: &[Gate]) -> Vec<Run> {
     let mut runs = Vec::new();
     let mut rank = 0;
     while rank < order.len() {
-        let end = loops.end[rank] as usize;
-        let run = match (order[rank], runs.last_mut()) {
-            _ if loops.has(rank) => Run::Loop(rank as u32, end as u32),
-            (Node::Gate(index), Some(Run::Gates(_, last))) if *last == index => {
-                *last += 1;
-                rank = end;
-                continue;
-            }
-            (Node::Gate(index), _) => Run::Gates(index, index + 1),
-            (_, Some(Run::Others(_, last))) if *last == rank as u32 => {
-                *last += 1;
-                rank = end;
-                continue;
-            }
-            _ => Run::Others(rank as u32, rank as u32 + 1),
+        let (start, end) = (rank as u32, loops.end[rank]);
+        let gate = |index: u32| match gates[index as usize].inputs {
+            [_, _, LOW, LOW] => Run::Gates2(index, index + 1),
+            [_, _, _, LOW] => Run::Gates3(index, index + 1),
+            _ => Run::Gates4(index, index + 1),
         };
-        runs.push(run);
-        rank = end;
+        let run = match order[rank] {
+            _ if loops.has(rank) => Run::Loop(start, end),
+            Node::Gate(index) => gate(index),
+            _ => Run::Others(start, end),
+        };
+        match (runs.last_mut(), run) {
+            (Some(Run::Gates2(_, last)), Run::Gates2(from, to))
+            | (Some(Run::Gates3(_, last)), Run::Gates3(from, to))
+            | (Some(Run::Gates4(_, last)), Run::Gates4(from, to))
+            | (Some(Run::Others(_, last)), Run::Others(from, to))
+                if *last == from =>
+            {
+                *last = to;
+            }
+            _ => runs.push(run),
+        }
+        rank = end as usize;
     }
     runs
 }
 /// See `look_up`: for each of the four values of the inputs 2 and 3 the factors of 1, a, b and a&b.
 fn split(table: u16) -> [u64; 16] {
+    let word = |level: bool| if level { u64::MAX } else { 0 };
     let mut parts = [0; 16];
     for i in 0..4 {
         let [none, a, b, both] = [0, 1, 2, 3].map(|at| table >> (4 * i + at) & 1 == 1);
-        parts[i] = splat(none);
-        parts[4 + i] = splat(none ^ a);
-        parts[8 + i] = splat(none ^ b);
-        parts[12 + i] = splat(none ^ a ^ b ^ both);
+        parts[i] = word(none);
+        parts[4 + i] = word(none ^ a);
+        parts[8 + i] = word(none ^ b);
+        parts[12 + i] = word(none ^ a ^ b ^ both);
     }
     parts
 }
@@ -358,7 +380,7 @@ impl Graph {
         let depth = depths(&at_once)?;
         let mut order = Vec::with_capacity(self.nodes.len());
         let mut loops = Loops::default();
-        for mut group in self.by_level(groups(&self.after)) {
+        for mut group in self.by_level(circuit, groups(&self.after)) {
             group.sort_by_key(|index| {
                 let class = match self.nodes[*index as usize] {
                     Node::Gate(_) | Node::Block(_) => 0,
@@ -379,7 +401,7 @@ impl Graph {
 
 impl Graph {
     /// Groups that do not depend on each other side by side, alike next to alike. They come in a possible order already.
-    fn by_level(&self, groups: Vec<Vec<u32>>) -> Vec<Vec<u32>> {
+    fn by_level(&self, circuit: &Circuit, groups: Vec<Vec<u32>>) -> Vec<Vec<u32>> {
         let mut level = vec![0_u32; self.nodes.len()];
         let mut keyed: Vec<((u32, u32), Vec<u32>)> = Vec::with_capacity(groups.len());
         for group in groups {
@@ -389,10 +411,10 @@ impl Graph {
             }
             let class = match self.nodes[group[0] as usize] {
                 _ if group.len() > 1 || self.after[group[0] as usize].contains(&group[0]) => 0,
-                Node::Gate(_) => 1,
-                Node::Control(_) => 2,
-                Node::Ff(_) => 3,
-                Node::Read(_) | Node::Write(_) | Node::Block(_) => 4,
+                Node::Gate(index) => circuit.gates[index as usize].inputs.len().clamp(2, 4) as u32,
+                Node::Control(_) => 5,
+                Node::Ff(_) => 6,
+                Node::Read(_) | Node::Write(_) | Node::Block(_) => 7,
             };
             keyed.push(((own, class), group));
         }
