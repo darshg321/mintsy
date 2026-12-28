@@ -214,15 +214,24 @@ fn interrupts_and_timers_come_in_time() {
 /// A chip that lets the core wait with whatever it does outside of plain memory, until `open`.
 struct Gate {
     open: bool,
+    waits: bool,
     written: u32,
+}
+
+impl Gate {
+    fn pass(&mut self) -> Result<(), BusError> {
+        self.waits = !self.open;
+        if self.open { Ok(()) } else { Err(BusError) }
+    }
 }
 
 impl Bus for Gate {
     fn read(&mut self, _: &mut Memory, _: usize, _: u32, _: Width, _: Cycles) -> Result<u32, BusError> {
-        if self.open { Ok(5) } else { Err(BusError) }
+        self.pass().map(|()| 5)
     }
     fn write(&mut self, _: &mut Memory, _: usize, _: u32, _: Width, value: u32, _: Cycles) -> Result<(), BusError> {
-        self.written = if self.open { value } else { return Err(BusError) };
+        self.pass()?;
+        self.written = value;
         Ok(())
     }
     fn deadline(&self, _: usize) -> Cycles {
@@ -233,38 +242,38 @@ impl Bus for Gate {
         0
     }
     fn stop(&self, _: usize) -> bool {
-        !self.open
+        self.waits
     }
     fn waits(&self, _: usize) -> bool {
-        !self.open
+        self.waits
     }
 }
 
 /// `Bus::waits`: the load, the store and the fetch are not executed and not refused, but tried again.
 #[test]
 fn an_access_waits_until_the_chip_lets_it_go_on() {
-    const FLASH: u32 = 0x4200_0000;
+    const FLASH: u32 = 0x403A_0000; // as far as a jump gets
     let mut mem = memory();
     let start = [l32i(8, 5, 0), s32i(8, 5, 8), addi(8, 8, 1), jump(CODE + 9, FLASH)].concat();
     mem.write(CODE, &start).unwrap();
     let flash = mem.add_block(&vec![0; 0x1_0000]);
     mem.map(FLASH, 0x1_0000, flash, 0, Access::CODE_WRITE).unwrap();
-    mem.write(FLASH, &[addi(8, 8, 1), jump(FLASH + 3, EXIT)].concat()).unwrap();
+    mem.write(FLASH, &[addi(8, 8, 1), jump(FLASH + 3, FLASH + 3)].concat()).unwrap();
     let mut cpu = Cpu::new(0);
     cpu.write_special(sr::PS, 0x4_0020, 0);
     cpu.write_special(sr::VECBASE, VECTORS, 0);
     cpu.set_reg(5, STATUS);
     cpu.set_pc(CODE);
-    let mut gate = Gate { open: false, written: 0 };
+    let mut gate = Gate { open: false, waits: false, written: 0 };
     let waits = |cpu: &mut Cpu, mem: &mut Memory, gate: &mut Gate, at: u32, count: u64| {
         for _ in 0..3 {
-            gate.open = false;
+            (gate.open, gate.waits) = (false, false);
             let until = cpu.cycles() + 100;
             assert_eq!(cpu.run(mem, gate, until), Stop::Requested);
             assert_eq!((cpu.pc(), cpu.instructions(), cpu.special(sr::EPC1)), (at, count, 0));
             cpu.stall(until);
         }
-        gate.open = true;
+        (gate.open, gate.waits) = (true, false);
     };
     waits(&mut cpu, &mut mem, &mut gate, CODE, 0);
     cpu.set_breakpoint(CODE + 3, true);
@@ -280,5 +289,5 @@ fn an_access_waits_until_the_chip_lets_it_go_on() {
     waits(&mut cpu, &mut mem, &mut gate, FLASH, 4);
     mem.show(FLASH, 0x1_0000, true);
     assert_eq!(cpu.run(&mut mem, &mut gate, 10_000), Stop::Deadline);
-    assert_eq!((cpu.pc(), cpu.reg(8), cpu.special(sr::EPC1)), (EXIT, 7, 0));
+    assert_eq!((cpu.pc(), cpu.reg(8), cpu.special(sr::EPC1)), (FLASH + 3, 7, 0));
 }

@@ -14,7 +14,7 @@ use std::time::Instant;
 /// The I2C transfers since the last call, one per line: start in milliseconds, chip, and address with the bytes.
 fn print_i2c(board: &mut Fabric, open: &mut Option<(Ns, String)>) {
     for event in board.take_trace() {
-        let TraceEvent::I2c { ns, part, kind, byte } = event else { continue };
+        let TraceEvent::I2c { ns, part, kind, byte, .. } = event else { continue };
         match kind {
             I2cKind::Start => {
                 let line = open.get_or_insert_with(|| (ns, String::new()));
