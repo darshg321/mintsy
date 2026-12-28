@@ -273,6 +273,9 @@ pub(super) fn brief_state(world: &mut World, describe: &Value) -> Value {
     if let Some(why) = unsaved {
         state["unsaved"] = json!(why);
     }
+    if let Some(why) = world.not_in_this_computer() {
+        state["why_not_in_this_computer"] = json!(why);
+    }
     state
 }
 

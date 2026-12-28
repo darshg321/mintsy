@@ -61,6 +61,8 @@ mv "$deb/usr/share/zsh/site-functions/_boardsim" "$deb/usr/share/zsh/vendor-comp
 rmdir "$deb/usr/share/zsh/site-functions"
 for program in boardsim boardsim-gui; do ln -s "../lib/boardsim/$program" "$deb/usr/bin/$program"; done
 install -m 755 $linux/plug-in "$deb/usr/lib/boardsim/plug-in"
+install -m 644 $linux/apparmor "$deb/usr/lib/boardsim/apparmor"
+for step in postinst prerm; do install -m 755 $linux/$step "$deb/DEBIAN/$step"; done
 install -m 644 $linux/70-boardsim.rules "$deb/usr/lib/udev/rules.d/"
 install -m 644 $linux/app.darsh.boardsim.policy "$deb/usr/share/polkit-1/actions/"
 install -m 644 $linux/lintian-overrides "$deb/usr/share/lintian/overrides/boardsim"
