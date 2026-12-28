@@ -60,11 +60,13 @@ export async function startView(show, alone = false) {
       busy("");
     }
   }
+  const hint = h("p", { class: "dim" }, "KiCad 7 or later, nothing else is needed.");
   const place = h("div", { class: "drop", ondragover: (event) => { event.preventDefault(); place.classList.add("over"); }, ondragleave: () => place.classList.remove("over"), ondrop: drop },
-    h("h2", {}, "Load a board"), form, h("p", { class: "dim" }, "Or drop its folder here. KiCad 7 or later, nothing else is needed."), trouble);
+    h("h2", {}, "Load a board"), form, hint, trouble);
   $("start").replaceChildren(place, recent, alone ? "" : h("button", { onclick: () => startView(false) }, `Back to ${live.name}`));
   field.input.focus();
-  const { boards = [], running = [] } = await get("/start.json").catch(() => ({}));
+  const { boards = [], running = [], can_drop: canDrop } = await get("/start.json").catch(() => ({}));
+  if (canDrop) hint.textContent = `Or drop its folder here. ${hint.textContent}`;
   const others = running.filter((other) => alone || other.name !== live.name);
   recent.replaceChildren(
     ...others.map((other) => h("li", {}, h("button", { class: "link", onclick: () => (other.here ? call("use", { name: other.name }) : (location.href = other.page)) }, other.name), h("span", { class: "dim" }, "running"))),

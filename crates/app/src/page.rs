@@ -2,7 +2,7 @@
 //! stream of events.
 use crate::files::{self, Shelf};
 use crate::http::{Request, Response, reader};
-use crate::{events, serial_socket};
+use crate::{callers, events, serial_socket};
 use control::commands::{all, png};
 use control::{Desk, Kind, Live};
 use serde_json::{Map, Value, json};
@@ -165,7 +165,7 @@ fn talk(stream: TcpStream, site: &Site) -> io::Result<()> {
             "/events" => return events::stream(&mut output, &site.desk, touch),
             _ => {}
         }
-        let response = site.answer(&request);
+        let response = site.answer(&request, callers::is_here(&output, &request));
         let keep_alive = request.keeps_alive();
         response.write(&mut output, keep_alive, request.method != "HEAD")?;
         if !keep_alive {
@@ -175,15 +175,20 @@ fn talk(stream: TcpStream, site: &Site) -> io::Result<()> {
 }
 
 impl Site {
-    fn answer(&self, request: &Request) -> Response {
+    /// `is_here`: the caller sits at this computer.
+    fn answer(&self, request: &Request, is_here: bool) -> Response {
         match (request.method.as_str(), request.path.as_str()) {
-            ("GET" | "HEAD", path) => self.get(path, request),
+            ("GET" | "HEAD", path) => self.get(path, request, is_here),
             // Another site's page must not press buttons here.
             ("POST", path) if request.is_same_host() => match path.strip_prefix("/api/") {
-                Some(command) => match self.command(command, &request.body) {
+                Some(command) => match self.command(command, &request.body, is_here) {
                     Ok(result) => Response::ok(JSON, result.to_string()),
                     Err(error) => Response::error(400, &error),
                 },
+                // a board file names other files, which could be read out of the board then
+                None if path == "/drop" && !is_here => {
+                    Response::error(403, "a board can only be dropped on the computer that runs boardsim; load it by its path")
+                }
                 None if path == "/drop" => {
                     let given = |name: &str| request.param(name).unwrap_or_default();
                     match self.shelf.keep(given("name"), given("path"), &request.body) {
@@ -198,8 +203,11 @@ impl Site {
         }
     }
 
-    fn command(&self, name: &str, body: &[u8]) -> Result<Value, String> {
+    fn command(&self, name: &str, body: &[u8], is_here: bool) -> Result<Value, String> {
         let mut given = serde_json::from_slice::<Map<String, Value>>(body).map_err(|error| format!("not understood: {error}"))?;
+        if !is_here {
+            callers::check(name, &given)?;
+        }
         if name != "load" {
             return self.desk.call(name, given);
         }
@@ -215,13 +223,13 @@ impl Site {
         Ok(result)
     }
 
-    fn get(&self, path: &str, request: &Request) -> Response {
+    fn get(&self, path: &str, request: &Request, is_here: bool) -> Response {
         if let Some((_, kind, text)) = FILES.iter().find(|(name, ..)| *name == path) {
             return Response::ok(kind, *text);
         }
         match path {
-            "/commands.json" => return Response::ok(JSON, commands().to_string()),
-            "/start.json" => return Response::ok(JSON, self.start().to_string()),
+            "/commands.json" => return Response::ok(JSON, commands(is_here).to_string()),
+            "/start.json" => return Response::ok(JSON, self.start(is_here).to_string()),
             "/files.json" => {
                 let folder = request.param("in").unwrap_or_default();
                 return Response::ok(JSON, json!(files::inside(folder, request.param("boards").is_some())).to_string());
@@ -284,13 +292,13 @@ impl Site {
     }
 
     /// Boards to go on with.
-    fn start(&self) -> Value {
+    fn start(&self, is_here: bool) -> Value {
         let here = |name: &Value| self.desk.session().is_some_and(|(own, _)| *name == own.as_str());
         let mut running = self.desk.call("sessions", Map::new()).unwrap_or_default()["sessions"].take();
         for session in running.as_array_mut().into_iter().flatten() {
             session["here"] = json!(here(&session["name"]));
         }
-        json!({ "boards": self.shelf.recent(), "running": running })
+        json!({ "boards": self.shelf.recent(), "running": running, "can_drop": is_here })
     }
 }
 
@@ -301,8 +309,8 @@ fn version(pcb: &Path) -> String {
     format!("{} {}", pcb.display(), changed.as_millis())
 }
 
-/// The table of commands, for the page to make forms of.
-fn commands() -> Value {
+/// The table of commands, for the page to make forms of. A caller from elsewhere gets those that he may give.
+fn commands(is_here: bool) -> Value {
     let command = |command: &control::Command| {
         let arg = |arg: &control::Arg| {
             let choices = if let Kind::One(choices) = arg.kind { json!(choices) } else { Value::Null };
@@ -310,7 +318,7 @@ fn commands() -> Value {
             let kind = kind.split('(').next().unwrap_or_default().to_lowercase();
             json!({ "name": arg.name, "about": arg.about, "needed": arg.needed, "kind": kind, "choices": choices })
         };
-        json!({ "name": command.name, "word": command.word(), "about": command.about, "args": command.args.iter().map(arg).collect::<Vec<_>>() })
+        json!({ "name": command.name, "word": command.word(), "about": command.about, "args": command.args.iter().filter(|arg| is_here || callers::takes(arg.name)).map(arg).collect::<Vec<_>>() })
     };
-    all().iter().map(command).collect()
+    all().iter().filter(|command| is_here || callers::offers(command)).map(command).collect()
 }

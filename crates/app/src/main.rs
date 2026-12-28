@@ -1,5 +1,6 @@
 //! `boardsim`: the commands of crate `control` on a command line, as tools for AI agents, and as a page.
 #![cfg_attr(test, allow(clippy::unwrap_used))]
+mod callers;
 mod cli;
 mod events;
 mod files;

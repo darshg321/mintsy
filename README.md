@@ -47,6 +47,10 @@ which `boardsim setup usb` prints. While they are connected the computer does no
 `boardsim run BOARD` prints its address; `boardsim page` opens it without a board, to load one there by its path, from the last ones, or
 by dropping its folder. It also answers in the Tailscale network, on a phone as well.
 
+There is no password: whoever is in your Tailscale network can use the page. From another computer or a phone a board can be loaded by
+its path, used and measured, but not `exec`, `program`, dropping a board, or writing files (`crates/app/src/callers.rs`).
+`--listen 127.0.0.1` keeps the page to this computer.
+
 - Point at a pad or a trace: net, voltage, level. Click it: everything on that net, and recording it. Click a part: its state,
   currents, settings, problems and datasheet.
 - Press the buttons of the board with the mouse, a finger, or space and enter; "Hold" beside a button keeps it down while you press
