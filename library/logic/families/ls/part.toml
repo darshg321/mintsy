@@ -24,3 +24,4 @@ high_drop = { value = 1.6, page = 5, source = "VOH: a high TTL output stays this
 input_max = { value = 7.0, page = 4, source = "absolute maximum ratings, whatever the supply is", quote = "SNx4LS00 7" }
 schmitt_volts = { value = [0.8, 1.6], page = 5, source = "typical thresholds of Schmitt trigger inputs, lower and upper", quote = ["SNx4LS14 1.4 1.6 1.9", "SNx4LS14 0.5 0.8 1"], datasheet = "SDLS049 (SN7414, SN74LS14)" }
 open_input = { value = "high", page = 6, source = "IIL: a low input has to take current, so an open one goes high", quote = "IIL VCC = MAX and VI = 0.4 V –0.4 mA", derived = "the sign of the current" }
+rise_ns = { value = 3.21, source = "TI's IBIS model SDLM009 of the SN74LS245, ls245_IO, typical at 5 V, https://www.ti.com/lit/zip/sdlm009", quote = "dV/dt_f 2.976E+00/1.924E-09", derived = "the faster edge from 20 to 80 %, over 0.6 for 0 to 100 %" }

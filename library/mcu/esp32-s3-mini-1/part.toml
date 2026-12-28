@@ -73,6 +73,7 @@ supply = { value = [3.0, 3.6], page = 27, source = "table 6-2", quote = "VDD33 P
 flash_mb = { value = 8, page = 3, source = "table 1-1, variant N8, when the part number names none", quote = "ESP32-S3-MINI-1-N8 8 MB (Quad SPI) -" }
 psram_mb = { value = 0, page = 3, source = "table 1-1, variant N8, when the part number names none", quote = "ESP32-S3-MINI-1-N8 8 MB (Quad SPI) -", derived = "no PSRAM" }
 psram_lines = { value = 4, page = 3, source = "table 1-1", quote = "ESP32-S3-MINI-1-N4R2 4 MB (Quad SPI) 2 MB (Quad SPI)", derived = "quad SPI: 4 lines" }
+pin_pf = { value = 2, page = 27, source = "DC characteristics, typical; the pads of the module come on top", quote = "CIN Pin capacitance — 2 — pF" }
 
 [[package]]
 footprint = ["*ESP32-S3-MINI-1*"]

@@ -230,7 +230,11 @@ fn the_quick_way_is_good_enough_for_a_whole_board() {
         fineness: 1,
         ..Section::default()
     };
-    let (good, quick) = (section.solve().unwrap(), Section { fineness: -1, ..section }.solve().unwrap());
+    let (good, quick) = (section.solve().unwrap(), Section { fineness: -1, ..section.clone() }.solve().unwrap());
+    // for crosstalk between many traces
+    let rough = Section { fineness: -2, ..section }.solve().unwrap();
+    near(rough.capacitance[0][1], good.capacitance[0][1], 0.06);
+    near(rough.inductance[0][1], good.inductance[0][1], 0.06);
     near(quick.odd().z0, good.odd().z0, 0.02);
     near(quick.even().z0, good.even().z0, 0.02);
     near(quick.odd().delay, good.odd().delay, 0.015);

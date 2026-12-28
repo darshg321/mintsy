@@ -36,6 +36,7 @@ temperature_range = { value = [-55, 150], page = 5, source = "section 6.3", quot
 active_ua = { value = 135, page = 6, source = "section 6.5, typical", quote = "Active Conversion, serial bus inactive 135 220 μA" }
 standby_ua = { value = 1.25, page = 6, source = "section 6.5, typical", quote = "Serial bus inactive. SCL, SDA, and ADD0 = V+. TA ISB Standby current(4) 1.25 3.1 μA" }
 shutdown_ua = { value = 0.15, page = 6, source = "section 6.5, at 25 C, typical", quote = "Shutdown current 0.15 0.5 μA" }
+pin_pf = { value = 4, page = 6, source = "electrical characteristics, typical", quote = "Input capacitance 4 pF" }
 
 [[package]]
 footprint = ["*WSON-6*"]
