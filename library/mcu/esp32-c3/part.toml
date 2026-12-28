@@ -52,7 +52,7 @@ pin_pf = { value = 2, page = 56, source = "DC characteristics, typical, without 
 footprint = ["*QFN-32*", "*QFN32*"]
 page = 16
 source = "table 2-1, pages 16 and 17: all 33 pads compared with it"
-quote = ["1 LNA_IN Analog", "6 GPIO2 IO VDD3P3_RTC", "15 GPIO9 IO VDD3P3_CPU", "28 U0TXD IO VDD3P3_CPU"]
+quote = ["1 LNA_IN Analog", "6 GPIO2 IO VDD3P3_RTC", "15 GPIO9 IO VDD3P3_CPU", "16 GPIO10 IO VDD3P3_CPU"]
 [package.pads]
 1 = "LNA_IN"
 2 = "VDD3P3"

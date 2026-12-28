@@ -44,9 +44,9 @@ pin_pf = { value = 2, page = 21, source = "DC characteristics, typical; the pads
 
 [[package]]
 footprint = ["*ESP32-C3-WROOM-02*"]
-page = 10
+page = 11
 source = "table 3-1, pages 10 and 11: all 19 pads compared with it"
-quote = ["3V3 1 P Power supply", "IO4 3 I/O/T GPIO4", "GND 9,19 P Ground", "IO0 18 I/O/T GPIO0"]
+quote = ["IO4 3 I/O/T GPIO4", "GND 9,19 P Ground", "IO0 18 I/O/T GPIO0"]
 [package.pads]
 1 = "3V3"
 2 = "EN"
