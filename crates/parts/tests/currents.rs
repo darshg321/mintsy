@@ -59,6 +59,8 @@ fn qmc6309() {
     let mut b = i2c("QMC6309", &PINS);
     takes(&b, 1.8);
     b.i2c_write(0x7C, &[0x0B, 0x10]); // 10 Hz
-    b.i2c_write(0x7C, &[0x0A, 0x01]); // normal mode
+    b.i2c_write(0x7C, &[0x0A, 0x01]); // normal mode, eight readings each: "high power" in table 2 (page 5), 30/100 uA at 10 Hz
+    takes(&b, 100.0 + 1.8);
+    b.i2c_write(0x7C, &[0x0A, 0x19]); // one reading each: "low power"
     takes(&b, 30.0 + 1.8);
 }

@@ -3,6 +3,7 @@ description = "Levels and drive of the HC family"
 family = "HC"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current"
 
 [[datasheet]]

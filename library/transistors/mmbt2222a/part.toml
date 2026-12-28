@@ -3,8 +3,10 @@ description = "40 V 600 mA NPN transistor"
 manufacturer = "onsemi"
 parts = ["MMBT2222ALT1G", "PN2222A"]
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "amplification of small signals, switching times, temperature"
 model = "Npn"
+functions = { B = ["BASE"], C = ["COLLECTOR"], E = ["EMITTER"] }
 
 [[datasheet]]
 title = "MMBT2222LT1-D"
@@ -12,13 +14,16 @@ url = "https://www.onsemi.com/pdf/datasheet/mmbt2222lt1-d.pdf"
 sha256 = "127c60d0912e7bab3044da1e3bcbbd87a6f9f525df3eb3561ba4ea7cd6afefbd"
 
 [rules]
-gain = { value = 75, source = "electrical characteristics, minimum DC current gain near the rated current" }
-vbe = { value = 0.65, source = "electrical characteristics, base-emitter voltage" }
-ohms_on = { value = 2.0, source = "electrical characteristics, saturation voltage by its current" }
-amps_max = { value = 0.6, source = "maximum ratings, continuous collector current" }
+gain = { value = 75, page = 2, source = "on characteristics, minimum at 10 mA; 100 at 150 mA, 40 at 500 mA", quote = "(IC = 10 mAdc, VCE = 10 Vdc) 75 -" }
+vbe = { value = 0.65, page = 2, source = "on characteristics, MMBT2222A; no typical value is given", quote = "MMBT2222A, SMMBT2222A 0.6 1.2", derived = "just above the minimum of 0.6 V at 150 mA; the model adds 5 ohms in the base" }
+ohms_on = { value = 2.0, page = 2, source = "on characteristics, saturation voltage of the MMBT2222A", quote = ["(IC = 150 mAdc, IB = 15 mAdc) MMBT2222 - 0.4 MMBT2222A, SMMBT2222A - 0.3", "(IC = 500 mAdc, IB = 50 mAdc) MMBT2222 - 1.6 MMBT2222A, SMMBT2222A - 1.0"], derived = "1.0 V / 500 mA = 0.3 V / 150 mA = 2 ohms" }
+amps_max = { value = 0.6, page = 1, source = "maximum ratings", quote = "Collector Current - Continuous IC 600 mAdc" }
 
 [[package]]
-footprint = ["*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*"]
+footprint = ["*SOT-23", "*SOT-23_*", "*SOT-23-3*", "*SOT23", "*SOT23-3*"]
+page = 1
+source = "SOT-23, case 318, style 6"
+quote = ["COLLECTOR 3", "1 BASE", "2 EMITTER"]
 pads = { 1 = "B", 2 = "E", 3 = "C" }
 
 [[match]]

@@ -134,6 +134,14 @@ fn amplifier_mistakes_show() {
     ]);
     fabric.drive(input, 3.0, 30.0);
     assert!(close(volts(&fabric, "/B"), 1.8, 0.01), "{:?}", volts(&fabric, "/B"));
+    // a TL072 on 5 V does not see 1 V: its inputs need 4 V above the negative rail (SLOS080W, page 11)
+    let mut fabric = board(&[
+        B5,
+        MCU,
+        "U1 OpAmp V+=+5V V-=GND 1IN+=/A 1IN-=/B 1OUT=/B volts_min:4.5 volts_max:40 drop_high:1.5 drop_low:0.5 headroom:0 headroom_low:4",
+    ]);
+    fabric.drive(input, 1.0, 30.0);
+    assert!(message(&fabric, "limits").contains("from 4.00 V"), "{}", message(&fabric, "limits"));
     // an input left open
     let mut fabric = board(&[B5, MCU, &format!("{AMP} 1IN+=/X 1IN-=/B 1OUT=/B")]);
     fabric.advance_to(1_100_000_000);

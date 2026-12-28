@@ -3,6 +3,7 @@ description = "500 mA USB power switches, SOT23-5"
 manufacturer = "STMicroelectronics"
 parts = ["STMPS2151STR", "STMPS2141STR"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "soft start, delay of the fault output, thermal shutdown, reverse current blocking"
 model = "LoadSwitch"
 
@@ -20,16 +21,22 @@ FAULT = ["FLT", "OC", "FLG", "FAULT*"]
 NC = ["NC*", "CT", "QOD"]
 
 [rules]
-rds_on = { value = 0.09, source = "electrical characteristics" }
-amps_max = { value = 0.8, source = "electrical characteristics, short-circuit current" }
-volts_min = { value = 2.7, source = "recommended operating conditions" }
-volts_max = { value = 5.5, source = "recommended operating conditions" }
-enable_volts = { value = 1.4, source = "between VIL and VIH" }
+rds_on = { value = 0.09, page = 13, source = "table 9, 5 V, typical", quote = "VIN = 5.0 V; TJ = 25 °C; - 90 110 mΩ" }
+amps_max = { value = 0.8, page = 14, source = "table 11, overcurrent limiting threshold, typical", quote = "(STMPS2141 0.60 0.80 1.00 A" }
+volts_min = { value = 2.5, page = 15, source = "table 14, undervoltage lockout, highest", quote = "VUVLO 2.0 - 2.5 V" }
+volts_max = { value = 5.5, page = 12, source = "table 8", quote = "Input voltage 2.7 5.0 5.5 V" }
+volts_abs = { value = 6.0, page = 12, source = "table 7, IN and EN", quote = "Input voltage range –0.3 – 6.0 V" }
+enable_volts = { value = 1.4, page = 15, source = "table 16", quote = ["High level input voltage VIN = 2.7 to 5.5 V 2.0", "VIN = 4.5 to 5.5 V - - 0.8 V"], derived = "between VIL, 0.8 V, and VIH, 2.0 V" }
 
 [[package]]
 footprint = ["", "*SOT-23*", "*SOT23*"]
+page = 8
+source = "table 2, column SOT23-5L"
+quote = ["6 6 1 OUT", "1 1 2 GND", "5 5 3 FAULT", "4 4 4 EN", "2 2 5 IN"]
+derived = "the columns are SO-8, MSOP8, SOT23-5L"
 pads = { 1 = "OUT", 2 = "GND", 3 = "FAULT", 4 = "EN", 5 = "IN" }
 
+# Page 1: the STMPS2141 is active low, the STMPS2151 active high.
 [[match]]
 when = [{ id = ["STMPS2151ST*"] }]
 

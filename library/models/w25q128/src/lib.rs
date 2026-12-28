@@ -14,8 +14,6 @@ const SECTOR: usize = 4096;
 const PAGE: usize = 256;
 const BLOCK: u32 = 64 << 10;
 
-// 9.3 and 9.6, typical times
-
 const MANUFACTURER: u8 = 0xEF;
 const DEVICE: u8 = 0x17;
 

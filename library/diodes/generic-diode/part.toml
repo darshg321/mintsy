@@ -1,4 +1,5 @@
-# KiCad draws every two-pin diode with pad 1 as the cathode.
+# KiCad draws every two-pin diode with pad 1 as the cathode, and in all its footprints with two pads the band is at pad 1. A symbol that sees it the
+# other way round is a diode the wrong way round.
 name = "Diodes"
 description = "Diodes without an entry of their own, by symbol. Clamps among them are left out"
 status = "assumed"
@@ -18,9 +19,17 @@ assumed = "generic Schottky figures, not taken from this part's datasheet"
 params = { vf = 0.35, amps_max = 1.0 }
 pads = { 1 = "K", 2 = "A", A = "A", K = "K", C = "K" }
 
+[[match.package]]
+footprint = ["Diode_SMD:D_SOD*", "Diode_SMD:D_SM*", "Diode_SMD:D_M*", "Diode_SMD:D_0*", "Diode_SMD:D_1*", "Diode_SMD:D_2*", "Diode_THT:D_*"]
+pads = { 1 = "K", 2 = "A" }
+
 [[match]]
 when = [{ symbol = ["*:D", "*:D_Small*", "*:D_Filled", "*:*Diode*"], pins = 2 }, { symbol = ["Diode:*"], pins = 2 }]
 model = "Diode"
 assumed = "generic silicon diode figures, not taken from this part's datasheet"
 params = { vf = 0.7, amps_max = 0.15 }
 pads = { 1 = "K", 2 = "A", A = "A", K = "K", C = "K" }
+
+[[match.package]]
+footprint = ["Diode_SMD:D_SOD*", "Diode_SMD:D_SM*", "Diode_SMD:D_M*", "Diode_SMD:D_0*", "Diode_SMD:D_1*", "Diode_SMD:D_2*", "Diode_THT:D_*"]
+pads = { 1 = "K", 2 = "A" }

@@ -4,8 +4,10 @@ manufacturer = "AOS"
 parts = ["AO3401A"]
 lcsc = ["C15127"]
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "gate charge, switching times, heat, the linear region"
 model = "PMosfet"
+functions = { G = ["GATE"], S = ["SOURCE"], D = ["DRAIN"] }
 
 [[datasheet]]
 title = "AO3401A"
@@ -14,12 +16,16 @@ url = "https://datasheet.lcsc.com/datasheet/pdf/fee353dd1e9e0bc90b295f14f381aa4c
 sha256 = "0d8e3261ae280e007b5837fff60c55142f2d92af71edc4d02aee6f7a760a785c"
 
 [rules]
-vgs_th = { value = 0.9, source = "electrical characteristics, threshold" }
-rds_on = { value = 0.047, source = "electrical characteristics, on-resistance" }
-vgs_max = { value = 12.0, source = "absolute maximum ratings" }
+vgs_th = { value = 0.9, page = 2, source = "electrical characteristics, typical", quote = "Gate Threshold Voltage VDS=VGS ID=-250mA -0.5 -0.9 -1.3 V" }
+rds_on = { value = 0.047, page = 2, source = "electrical characteristics, typical at VGS = -4.5 V", quote = "VGS=-4.5V, ID=-3.5A 47 60 mW" }
+amps_max = { value = 4.0, page = 1, source = "absolute maximum ratings, at 25 degrees", quote = "Continuous Drain TA=25°C -4" }
+vgs_max = { value = 12.0, page = 1, source = "absolute maximum ratings", quote = "Gate-Source Voltage VGS ±12 V" }
 
 [[package]]
-footprint = ["*SOT-23", "*SOT-23_*"]
+footprint = ["*"]
+page = 1
+source = "top view, a drawing without numbers: gate and source on the side with two pads, as pads 1 and 2 of every SOT-23, drain alone"
+quote = "SOT23 Top View Bottom View"
 pads = { 1 = "G", 2 = "S", 3 = "D" }
 
 [[match]]

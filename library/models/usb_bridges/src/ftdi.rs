@@ -420,7 +420,7 @@ impl Part for Ftdi {
             self.follow_host(ctx);
             return;
         }
-        if self.front.is_reset(pin) {
+        if self.front.is_switch(pin) {
             self.front.update(ctx);
             self.follow_host(ctx);
             return;

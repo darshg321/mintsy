@@ -3,6 +3,7 @@ description = "Levels and drive of the LVTH family"
 family = "LVTH"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current"
 
 [[datasheet]]
@@ -11,8 +12,8 @@ url = "https://www.ti.com/lit/ds/symlink/sn74lvth125.pdf"
 sha256 = "32bd7c05a2a1390502bba018142fe2c291ab5de5d3b3847bfffad24eea0f16c7"
 
 [rules]
-supply = { value = [2.7, 3.6], source = "Recommended Operating Conditions" }
-levels = { value = [{ from = 0, volts = [0.8, 2.0] }], source = "Recommended Operating Conditions: highest low and lowest high input from a supply of `from` volts, in volts or as a share of the supply" }
-ohms = { value = 12, source = "VOL and VOH at the rated current, as a resistance" }
-input_max = { value = 7.0, source = "absolute maximum ratings, whatever the supply is" }
-open_input = { value = "hold", source = "bus hold: an open input keeps its last level" }
+supply = { value = [2.7, 3.6], page = 3, source = "Recommended Operating Conditions", quote = "VCC Supply voltage 2.7 3.6 2.7 3.6 V" }
+levels = { value = [{ from = 0, volts = [0.8, 2.0] }], page = 3, source = "Recommended Operating Conditions: highest low and lowest high input from a supply of `from` volts, in volts or as a share of the supply", quote = ["VIH High-level input voltage 2 2 V", "VIL Low-level input voltage 0.8 0.8 V"] }
+ohms = { value = 9, page = 4, source = "VOL at most at 64 mA, as a resistance", quote = "IOL = 64 mA 0.55", derived = "0.55 V / 64 mA = 8.6 ohms" }
+input_max = { value = 7.0, page = 3, source = "absolute maximum ratings, whatever the supply is", quote = "Input voltage range, VI (see Note 1) ... −0.5 V to 7 V" }
+open_input = { value = "hold", page = 4, source = "II(hold): an open data input keeps its last level", quote = "II(hold) Data inputs VI = 2 V −75 −75 µA", derived = "bus hold" }

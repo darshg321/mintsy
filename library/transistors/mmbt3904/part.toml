@@ -3,22 +3,40 @@ description = "40 V 200 mA NPN transistor"
 manufacturer = "onsemi"
 parts = ["MMBT3904LT1G", "2N3904"]
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "amplification of small signals, switching times, temperature"
 model = "Npn"
+functions = { B = ["BASE"], C = ["COLLECTOR"], E = ["EMITTER"] }
 
 [[datasheet]]
 title = "MMBT3904LT1-D"
 url = "https://www.onsemi.com/pdf/datasheet/mmbt3904lt1-d.pdf"
 sha256 = "fc7c10a9137c0867a2949e59a4673e53344126a74e2228970ac3a959ea846777"
 
+[[datasheet]]
+title = "MMBT3904WT1-D"
+url = "https://www.onsemi.com/pdf/datasheet/mmbt3904wt1-d.pdf"
+sha256 = "234e738e96e914a603c42d243f03bc9cfcfc14a8fe8ccc23c28bc15be410c2fe"
+
 [rules]
-gain = { value = 100, source = "electrical characteristics, minimum DC current gain near the rated current" }
-vbe = { value = 0.65, source = "electrical characteristics, base-emitter voltage" }
-ohms_on = { value = 5.0, source = "electrical characteristics, saturation voltage by its current" }
-amps_max = { value = 0.2, source = "maximum ratings, continuous collector current" }
+gain = { value = 100, page = 2, source = "on characteristics, minimum at 10 mA", quote = "(IC = 10 mAdc, VCE = 1.0 Vdc) 100 300" }
+vbe = { value = 0.65, page = 2, source = "on characteristics, VBE(sat), minimum at 10 mA; the model adds 5 ohms in the base", quote = "(IC = 10 mAdc, IB = 1.0 mAdc) 0.65 0.85" }
+ohms_on = { value = 6.0, page = 2, source = "on characteristics, saturation voltage", quote = "(IC = 50 mAdc, IB = 5.0 mAdc) - 0.3", derived = "0.3 V / 50 mA = 6 ohms" }
+amps_max = { value = 0.2, page = 1, source = "maximum ratings", quote = "Collector Current - Continuous IC 200 mAdc" }
 
 [[package]]
-footprint = ["*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*", "*SOT-323*"]
+footprint = ["*SOT-23", "*SOT-23_*", "*SOT-23-3*", "*SOT23", "*SOT23-3*"]
+page = 1
+source = "SOT-23, case 318, style 6"
+quote = ["COLLECTOR 3", "1 BASE", "2 EMITTER"]
+pads = { 1 = "B", 2 = "E", 3 = "C" }
+
+[[package]]
+footprint = ["*SOT-323*", "*SC-70*"]
+datasheet = "MMBT3904WT1-D"
+page = 1
+source = "SC-70/SOT-323"
+quote = ["COLLECTOR 3", "BASE", "EMITTER"]
 pads = { 1 = "B", 2 = "E", 3 = "C" }
 
 [[match]]

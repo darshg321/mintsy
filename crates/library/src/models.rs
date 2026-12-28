@@ -70,7 +70,7 @@ pub const MODELS: &[Model] = &[
     Model {
         name: "UsbConnector",
         roles: &["VBUS", "DP", "DM", "ID", "CC1", "CC2", "GND", "SBU1", "SBU2", "SHIELD"],
-        required: &["VBUS", "DP", "DM", "GND"],
+        required: &["VBUS", "GND"], // some sockets are only there for the supply
         ..CHIP
     },
     Model { name: "Connector", ..CHIP },

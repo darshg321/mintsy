@@ -85,7 +85,9 @@ fn usb(library: &Library, component: &Component, all: &[Component]) -> Option<Fo
     if is_host(component, all, ["CC1", "CC2"].map(net), net("GND")) {
         return Some(("KEYBOARD", plug("UsbKeyboard", "USB keyboard", wires), false));
     }
-    Some(("CABLE", plug("UsbHost", "USB cable to a computer", wires), true))
+    let has_data = !pads("DP").is_empty() && !pads("DM").is_empty();
+    let name = if has_data { "USB cable to a computer" } else { "USB cable, only its supply" };
+    Some(("CABLE", plug("UsbHost", name, wires), true))
 }
 
 /// Whether devices go into a USB socket instead of a cable to a computer. Type-C specification 4.5.1.2.1: a port that takes power
@@ -238,6 +240,9 @@ mod tests {
     fn a_usb_socket_gets_what_its_resistors_ask_for() {
         assert_eq!(found(&[TYPE_C, "R1 Device:R 1=CC1 2=GND"]), one("CABLE-J1", "UsbHost", true));
         assert_eq!(found(&[TYPE_C, "R1 Device:R 1=VBUS 2=CC1"]), one("KEYBOARD-J1", "UsbKeyboard", false));
+        // a socket without data contacts still brings the supply
+        let supply = "J1 Connector:USB_C_Receptacle_PowerOnly_6P A9:VBUS=VBUS A12:GND=GND A5:CC1=CC1 B5:CC2=CC2 B9:VBUS=VBUS";
+        assert_eq!(found(&[supply, "R1 Device:R 1=CC1 2=GND"]), one("CABLE-J1", "UsbHost", true));
         // forgotten resistors are a mistake for the simulation to find, not a reason to have no cable
         assert_eq!(found(&[TYPE_C]), one("CABLE-J1", "UsbHost", true));
         let old = "VBUS:VBUS=V D+:D+=P D-:D-=M GND:GND=GND";

@@ -4,6 +4,7 @@ manufacturer = "Advanced Monolithic Systems"
 parts = ["AMS1117-3.3", "AMS1117-5.0", "AMS1117-1.2", "AMS1117-1.8"]
 lcsc = ["C6186", "C347218"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "noise, transients, foldback of the current limit, heat"
 model = "Ldo"
 
@@ -23,6 +24,7 @@ NC = ["NC*", "BP", "BYP"]
 dropout = { value = 1.1, page = 3, source = "electrical characteristics, at 0.8 A", quote = "1%, IOUT = 0.8A (Note 4) 1.1 1.3" }
 vin_min = { value = 1.5, page = 1, source = "features", quote = "1.5V, 1.8V, 2.5V, 2.85V, 3.3V and 5.0V", derived = "there is no lockout: below the lowest of the output voltages the dropout alone decides" }
 vin_max = { value = 15.0, page = 2, source = "absolute maximum ratings", quote = "Input Voltage 15V" }
+vin_abs = { value = 15.0, page = 2, source = "absolute maximum ratings", quote = "Input Voltage 15V" }
 amps_max = { value = 1.1, page = 3, source = "electrical characteristics, current limit, typical", quote = "Current Limit ... (VIN - VOUT) = 1.5V 900 1,100 1,500 mA" }
 quiescent_ua = { value = 5000, page = 3, source = "electrical characteristics, typical", quote = "Quiescent Current AMS1117-1.5/-1.8/-2.5/- 5 11 mA" }
 

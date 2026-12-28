@@ -3,6 +3,7 @@ description = "Small OLED board with 4 pins (I2C) or 7 pins (SPI)"
 manufacturer = "various"
 parts = ["OLED-128x64", "OLED-128x32"]
 status = "assumed"
+checked = "2026-12-28, by agent facts-a"
 leaves_out = "what differs between makers: regulator, pull-ups, colour; and what the entry SSD1306 leaves out"
 model = "SSD1306"
 note = "panel height taken from the name, else 64 rows; the long 0.91 inch module needs params = { height = 32 }"
@@ -28,15 +29,15 @@ supply_max = { value = 6.0, source = "typical module" }
 regulated_volts = { value = 3.3, source = "typical module" }
 pull_up_ohms = { value = 4700, source = "typical module: resistors on SCL and SDA" }
 signal_max = { value = 5.5, source = "typical module; many are used with 5 V boards" }
-input_levels = { value = [0.2, 0.8], source = "table 12-1: VIL and VIH as shares of VDD" }
-signal_headroom = { value = 0.3, source = "table 11-1" }
-i2c_addresses = { value = [60, 61], source = "section 8.1.5; SA0 is tied low on nearly all modules" }
-spi_max_hz = { value = 10000000, source = "table 13-4: clock cycle of 100 ns" }
+input_levels = { value = [0.2, 0.8], page = 48, source = "table 12-1: VIL and VIH as shares of VDD", quote = ["VIL Low Logic Input Level - - - 0.2 x VDD V", "VIH High Logic Input Level - 0.8 x VDD - - V"] }
+signal_headroom = { value = 0.3, page = 47, source = "table 11-1", quote = "Vin Input voltage VSS-0.3 to VDD+0.3 V" }
+i2c_addresses = { value = [60, 61], page = 19, source = "section 8.1.5, by SA0, which is the pin D/C#", quote = "Either “0111100” or “0111101”, can be selected as the slave address", derived = "binary 0111100 = 60, 0111101 = 61" }
+spi_max_hz = { value = 10000000, page = 52, source = "table 13-4, 4-wire interface: clock cycle of 100 ns", quote = "tcycle Clock Cycle Time 100 - - ns", derived = "1 / 100 ns" }
 start_up_us = { value = 1000, source = "typical module: resistor and capacitor at RES#" }
 height = { value = 64, source = "most modules" }
-oscillator_hz = { value = 370000, source = "table 13-1, typical" }
-panel_volts = { value = [7.0, 15.0], source = "table 12-1, VCC" }
-pump_volts = { value = 7.5, source = "application note, section 2" }
+oscillator_hz = { value = 370000, page = 49, source = "table 13-1, typical, at the default of D5; taken for all of its settings", quote = "333 370 407 kHz" }
+panel_volts = { value = [7.0, 15.0], page = 48, source = "table 12-1, VCC", quote = "VCC Operating Voltage - 7 - 15 V" }
+pump_volts = { value = 7.5, page = 62, source = "application note, section 2", quote = "7.5V voltage supply, VCC, from a low voltage supply input, VBAT" }
 
 [[match]]
 when = [

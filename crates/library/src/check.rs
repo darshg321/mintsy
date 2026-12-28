@@ -232,8 +232,9 @@ fn needs(entry: &Entry, own: Option<&Match>, path: Vec<Step>) -> Checked {
     };
     let has = |params: &serde_json::Map<String, serde_json::Value>, figure: &str| params.contains_key(figure);
     let captured = |figure: &str| {
-        let pattern = format!("{{{figure}}}");
-        own.is_some_and(|own| own.when.iter().all(|c| !c.id.is_empty() && c.id.iter().all(|id| id.contains(&pattern))))
+        let patterns = [format!("{{{figure}}}"), format!("{{{figure}<")];
+        let has = |id: &String| patterns.iter().any(|pattern| id.contains(pattern));
+        own.is_some_and(|own| own.when.iter().all(|c| !c.id.is_empty() && c.id.iter().all(has)))
     };
     let known = |figure: &&&str| {
         has(&entry.defaults(), figure)

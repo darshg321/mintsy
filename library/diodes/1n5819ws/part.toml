@@ -4,6 +4,7 @@ manufacturer = "Guangdong Hottech"
 parts = ["1N5819WS"]
 lcsc = ["C191023"]
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "reverse leakage, capacitance, recovery, temperature"
 model = "Diode"
 pads = { 1 = "K", 2 = "A" }
@@ -14,8 +15,17 @@ url = "https://datasheet.lcsc.com/datasheet/pdf/c7a6590686b7be2f86b8eed4480e569c
 sha256 = "609a5bc2fcd5bbb36f47f802b11102f1e140eae519c74b067cb615b4d52d0a4f"
 
 [rules]
-vf = { value = 0.35, source = "forward characteristics, see ohms" }
-amps_max = { value = 1.0, source = "maximum ratings, average forward current" }
+vf = { value = 0.3, page = 2, source = "diagram of the forward characteristics at 25 degrees", quote = "Forward Characteristics", derived = "0.30 V at 100 mA in the diagram" }
+ohms = { value = 0.135, page = 2, source = "diagram of the forward characteristics at 25 degrees", quote = "Forward Characteristics", derived = "0.30 V at 100 mA and 0.435 V at 1 A: 0.135 ohms; the table on page 1 allows 0.60 V at 1 A" }
+amps_max = { value = 1.0, page = 1, source = "maximum ratings", quote = "Maximum Average Forward Rectified Current 1.0 A" }
+
+# In every footprint of KiCad's own library with two pads the band is at pad 1. A symbol that sees it the other way round is a diode the wrong way round.
+[[package]]
+footprint = ["Diode_SMD:D_SOD*", "Diode_SMD:D_SM*", "Diode_SMD:D_M*", "Diode_SMD:D_0*", "Diode_SMD:D_1*", "Diode_SMD:D_2*", "Diode_THT:D_*"]
+page = 1
+source = "the band marks the cathode; which pad it is at comes from the footprint"
+quote = "SOD-323"
+pads = { 1 = "K", 2 = "A" }
 
 [[match]]
 when = [{ id = ["1N5819WS*"] }]
