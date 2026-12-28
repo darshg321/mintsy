@@ -151,6 +151,12 @@ impl Remote {
         })?;
         Ok(Self { connection: Arc::new(Mutex::new(BufReader::new(stream))) })
     }
+    /// Its program closes the connection when it ends.
+    pub fn wait_for_the_end(&self) {
+        let mut connection = self.connection.lock().unwrap_or_else(PoisonError::into_inner);
+        let _ = connection.get_ref().set_read_timeout(Some(Duration::from_secs(10)));
+        let _ = connection.read_line(&mut String::new());
+    }
     pub fn call(&self, name: &str, given: &Map<String, Value>) -> Result<Value, String> {
         const LOST: &str = "the running board has gone";
         let mut connection = self.connection.lock().unwrap_or_else(PoisonError::into_inner);

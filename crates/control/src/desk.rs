@@ -95,7 +95,11 @@ impl Desk {
                 let own = self.boards().own.remove(&name);
                 match own {
                     Some(own) => own.session.end(),
-                    None => _ = Remote::connect(&name)?.call("stop", &Map::new())?,
+                    None => {
+                        let remote = Remote::connect(&name)?;
+                        remote.call("stop", &Map::new())?;
+                        remote.wait_for_the_end();
+                    }
                 }
                 self.boards().current.take_if(|current| *current == name);
                 Ok(json!({ "stopped": name }))
