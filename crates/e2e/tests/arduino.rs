@@ -202,10 +202,13 @@ impl Bench {
     fn take(&mut self) -> Vec<u8> {
         self.port().map(|port| self.computer.port(port).unwrap().take()).unwrap_or_default()
     }
-    /// Sends and waits until so many bytes have come back.
-    fn ask(&mut self, message: &[u8], bytes: usize) -> Vec<u8> {
+    fn say(&mut self, message: &[u8]) {
         let port = self.port().expect("a port");
         self.computer.port(port).unwrap().send(message);
+    }
+    /// Sends and waits until so many bytes have come back.
+    fn ask(&mut self, message: &[u8], bytes: usize) -> Vec<u8> {
+        self.say(message);
         let mut answer = Vec::new();
         for _ in 0..500 {
             self.run(1);
@@ -227,7 +230,7 @@ impl Bench {
                 return said;
             }
         }
-        panic!("no {text:?} in {:?}: {:#}", String::from_utf8_lossy(&heard), self.machine.status());
+        panic!("no {text:?} in {:?}: {:?} {:#}", String::from_utf8_lossy(&heard), self.computer.ports(), self.machine.status());
     }
     fn findings(&mut self) -> Vec<String> {
         self.machine
@@ -286,7 +289,7 @@ fn a_sketch_goes_into_an_uno_through_its_boot_loader() {
     // the watchdog of the boot loader starts the sketch, which says something and answers
     let said = uno.hear("hello", 2000);
     assert!(said.contains("hello from pin 13"), "{said}");
-    uno.ask(b"abc\n", 1);
+    uno.say(b"abc\n");
     uno.hear("got abc", 500);
 
     // closing and opening the port resets it: after the boot loader has waited in vain it says hello again
@@ -334,7 +337,7 @@ fn an_uno_r3_talks_through_its_second_chip() {
     assert_eq!(device, [(0x2341, 0x0043)]);
     uno.open(port, 115_200);
     uno.hear("hello from pin 13", 5000);
-    uno.ask(b"two chips\n", 1);
+    uno.say(b"two chips\n");
     uno.hear("got two chips", 500);
     let resets = |uno: &Bench| uno.machine.status()["U1"]["resets"]["Pin"].as_u64().unwrap_or(0);
     let before = resets(&uno);
@@ -377,7 +380,7 @@ fn a_mega_runs_its_sketch() {
     let port = mega.wait_for_port(3000);
     mega.open(port, 115_200);
     mega.hear("hello from pin 13", 5000);
-    mega.ask(b"xyz\n", 1);
+    mega.say(b"xyz\n");
     mega.hear("got xyz", 500);
     assert_eq!(mega.findings(), Vec::<String>::new());
 }
@@ -400,7 +403,7 @@ fn a_leonardo_is_a_serial_port_and_goes_into_its_boot_loader() {
     let port = board.wait_for_port(1000);
     board.open(port, 115_200);
     board.hear("hello from pin 13", 5000);
-    board.ask(b"leo\n", 1);
+    board.say(b"leo\n");
     board.hear("got leo", 500);
 
     board.open(port, 1200);

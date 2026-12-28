@@ -1,6 +1,6 @@
 //! The USB controller with firmware of Arduino, if it is there (see `crates/e2e/tests/arduino.rs`): the questions of a computer.
 use super::rig::Rig;
-use board::{Control, Processor, UsbFunction};
+use board::{Control, Processor};
 use serde_json::json;
 use std::path::PathBuf;
 use testbench::part;
@@ -19,12 +19,15 @@ fn with_cable(chip: &str, fuses: &str, program: &PathBuf) -> Rig {
 
 /// Asks until there is an answer.
 fn ask(rig: &mut Rig, setup: [u8; 8]) -> Result<Vec<u8>, String> {
+    order(rig, setup, &[])
+}
+fn order(rig: &mut Rig, setup: [u8; 8], data: &[u8]) -> Result<Vec<u8>, String> {
     for _ in 0..2000 {
         let usb = rig.chip.usb().ok_or("no USB")?;
-        match usb.control(setup, &[]) {
+        match usb.control(setup, data) {
             Control::Done(data) => return Ok(data),
             Control::Stall => return Err("stall".into()),
-            Control::Later => rig.run(MS / 10),
+            Control::Later => rig.run(MS / 8),
         }
     }
     Err(format!("no answer: {} {}", rig.status(), rig.chip.soc.usb.as_ref().map_or(String::new(), |usb| usb.describe())))
@@ -53,7 +56,8 @@ fn device_descriptor(chip: &str, fuses: &str, program: &str) -> Option<[u16; 2]>
 #[test]
 fn a_computer_gets_to_know_the_chips() {
     for (chip, fuses, program, id) in [
-        ("ATmega32U4", "FF D8 CB", "Caterina-Leonardo.hex", [0x2341, 0x0036]),
+        // after power-on the boot loader starts the sketch that comes with it at once
+        ("ATmega32U4", "FF D8 CB", "Caterina-Leonardo.hex", [0x2341, 0x8036]),
         ("ATmega32U4", "FF D9 CB", "leonardo/avr_serial.ino.hex", [0x2341, 0x8036]),
         ("ATmega16U2", "EF D9 F4", "Arduino-COMBINED-dfu-usbserial-atmega16u2-Uno-Rev3.hex", [0x2341, 0x0043]),
     ] {
@@ -61,4 +65,48 @@ fn a_computer_gets_to_know_the_chips() {
             assert_eq!(found, id, "{chip} {program}");
         }
     }
+}
+
+/// The serial port of a Leonardo: the sketch waits until somebody opens it, says hello, and answers.
+#[test]
+fn a_sketch_talks_through_its_own_port() {
+    let Some(sketch) = file("leonardo/avr_serial.ino.with_bootloader.hex") else { return };
+    let mut rig = with_cable("ATmega32U4", "FF D8 CB", &sketch);
+    rig.run(100 * MS);
+    ask(&mut rig, [0x80, 6, 0, 1, 0, 0, 18, 0]).unwrap();
+    ask(&mut rig, [0x80, 6, 0, 2, 0, 0, 100, 0]).unwrap();
+    for text in 1..4 {
+        println!("text {text}: {:?}", ask(&mut rig, [0x80, 6, text, 3, 9, 4, 255, 0]));
+    }
+    ask(&mut rig, [0, 9, 1, 0, 0, 0, 0, 0]).unwrap();
+    rig.run(1000 * MS);
+    println!("{}", rig.chip.soc.usb.as_ref().unwrap().describe());
+    // 115200 baud, 8N1; then DTR and RTS
+    order(&mut rig, [0x21, 0x20, 0, 0, 0, 0, 7, 0], &[0, 0xC2, 1, 0, 0, 0, 8]).unwrap();
+    ask(&mut rig, [0x21, 0x22, 3, 0, 0, 0, 0, 0]).unwrap();
+    let hear = |rig: &mut Rig, text: &str| {
+        let mut said = Vec::new();
+        for _ in 0..2000 {
+            said.extend(rig.chip.usb().unwrap().bulk_in(0x83, 64).unwrap_or_default());
+            if String::from_utf8_lossy(&said).contains(text) {
+                return;
+            }
+            rig.run(MS / 2);
+        }
+        panic!(
+            "no {text:?} in {:?}: {} {}",
+            String::from_utf8_lossy(&said),
+            rig.status(),
+            rig.chip.soc.usb.as_ref().unwrap().describe()
+        );
+    };
+    hear(&mut rig, "hello from pin 13");
+    // more than a packet of 64 bytes, and more than the two banks hold
+    let line = format!("{}\n", "abcdefghij".repeat(25));
+    let mut sent = 0;
+    while sent < line.len() {
+        sent += rig.chip.usb().unwrap().bulk_out(2, &line.as_bytes()[sent..]);
+        rig.run(MS / 2);
+    }
+    hear(&mut rig, &format!("got {}", line.trim()));
 }

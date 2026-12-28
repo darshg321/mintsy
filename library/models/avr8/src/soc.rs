@@ -98,8 +98,11 @@ impl Soc {
     pub fn reg(&self, address: u16) -> u8 {
         self.regs[usize::from(address)]
     }
+    /// Address 0 stands for registers that the chip does not have: they read as 0, whatever is written.
     pub fn set_reg(&mut self, address: u16, value: u8) {
-        self.regs[usize::from(address)] = value;
+        if address != 0 {
+            self.regs[usize::from(address)] = value;
+        }
     }
 
     // ---- interrupts --------------------------------------------------------------------------------------

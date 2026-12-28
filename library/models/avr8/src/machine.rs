@@ -552,6 +552,22 @@ impl Avr8 {
         // chips without that pin take it for granted
         let vbus = board.pin_of(part, "VBUS").is_none_or(|pin| board.volts(pin).is_some_and(|volts| volts > VBUS_VOLTS));
         self.soc.usb_connect(plugged, vbus);
+        self.check_regulator();
+    }
+    /// UCAP is the output of the regulator for the USB pads and needs 1 uF (Atmel-7766 section 2.2.12), unless it is tied to the supply on
+    /// boards with 3.3 V.
+    fn check_regulator(&mut self) {
+        let (board, part) = (&self.soc.fabric, self.soc.part);
+        let (Some(pin), Some(supply)) = (board.pin_of(part, "UCAP"), board.pin_of(part, "UVCC")) else { return };
+        let is_tied = board.net_of(pin).is_some() && board.net_of(pin) == board.net_of(supply);
+        if is_tied || !self.soc.usb.as_ref().is_some_and(crate::usb::Usb::wants_bus) || board.capacitance_to_ground(pin) > 0.4e-6
+        {
+            return;
+        }
+        let name = self.soc.name.clone();
+        self.soc.fabric.report(Severity::Warning, Kind::Power, &[&name, "UCAP"], || {
+            format!("UCAP of {name} has no capacitor of 1 uF to ground, which the regulator of its USB port needs")
+        });
     }
 
     fn meter_supply(&mut self) {

@@ -435,7 +435,7 @@ impl Gadget for Device {
     }
     fn give_out(&mut self, n: usize, packet: &[u8], odd: bool) {
         let endpoint = &mut self.endpoints[n];
-        if endpoint.odd[1] != odd {
+        if endpoint.odd[1] != odd && !endpoint.is_control() {
             return; // it has this one already
         }
         endpoint.odd[1] = !odd;

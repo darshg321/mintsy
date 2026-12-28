@@ -155,7 +155,7 @@ pub fn known(name: &str) -> Option<&'static Model> {
 pub fn gpio_name(function: &str) -> Option<String> {
     let bytes = function.as_bytes();
     let digits = bytes.get(2..)?.iter().take_while(|b| b.is_ascii_digit()).count();
-    let is_port = bytes[0].eq_ignore_ascii_case(&b'P') && matches!(bytes[1].to_ascii_uppercase(), b'A'..=b'K');
+    let is_port = bytes[0].eq_ignore_ascii_case(&b'P') && matches!(bytes[1].to_ascii_uppercase(), b'A'..=b'L');
     let ends = bytes.get(2 + digits).is_none_or(|b| !b.is_ascii_alphanumeric());
     (is_port && matches!(digits, 1 | 2) && ends).then(|| function[..2 + digits].to_ascii_uppercase())
 }
@@ -169,6 +169,7 @@ mod tests {
         assert_eq!(gpio_name("PA0_WKUP").as_deref(), Some("PA0"));
         assert_eq!(gpio_name("PC14-OSC32_IN").as_deref(), Some("PC14"));
         assert_eq!(gpio_name("PH0").as_deref(), Some("PH0"));
+        assert_eq!(gpio_name("PL7").as_deref(), Some("PL7"));
         for other in ["PG", "P1", "PAD", "VDD", "PB1X", ""] {
             assert_eq!(gpio_name(other), None, "{other}");
         }
