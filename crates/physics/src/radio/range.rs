@@ -110,6 +110,7 @@ pub fn reach(sent_dbm: f64, sender: &End, receiver: &End, needs_dbm: f64, hertz:
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

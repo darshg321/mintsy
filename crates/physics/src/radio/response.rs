@@ -20,7 +20,10 @@ pub struct Response {
     pub plates: usize,
 }
 
-/// The resonance is found this well, as a part of the frequency: nine of ten measured designs of makers, see the tests.
+/// The solver finds the resonance of the measured designs of makers (Texas Instruments DN023 and DN024, Cypress AN91445) 1 to 6 % too low, 3 % in the
+/// mean. That much is taken out.
+const TOO_LOW: f64 = 0.97;
+/// What remains, as a part of the frequency.
 const SHIFT: f64 = 0.04;
 
 /// Cells of the raster for the antenna.
@@ -267,7 +270,9 @@ impl Copper<'_> {
 
 impl Response {
     pub(super) fn of(sheets: &Sheets, hertz: &[f64]) -> Option<Self> {
-        let points: Vec<Driven> = sheets.sweep(hertz).into_iter().collect::<Option<_>>()?;
+        let lower: Vec<f64> = hertz.iter().map(|hertz| hertz * TOO_LOW).collect();
+        let points: Vec<Driven> = sheets.sweep(&lower).into_iter().collect::<Option<_>>()?;
+        let points: Vec<Driven> = points.into_iter().zip(hertz).map(|(point, hertz)| Driven { hertz: *hertz, ..point }).collect();
         (!points.is_empty()).then_some(Self { points, plates: sheets.plates.len() })
     }
 
@@ -294,9 +299,13 @@ impl Response {
         }
     }
 
-    /// The same at the frequencies between which the truth may lie.
+    /// The same between which the truth may lie: at a shifted frequency, and with more or less resistance. Boards that are small against the wave were
+    /// measured with up to half as much again (DN024), because the cable of the measurement sends too.
     fn around(&self, hertz: f64) -> impl Iterator<Item = Driven> + '_ {
-        (-4..=4).map(move |i| self.at(hertz * (1.0 + SHIFT * f64::from(i) / 4.0)))
+        let shifted = (-4..=4).map(move |i| self.at(hertz * (1.0 + SHIFT * f64::from(i) / 4.0)));
+        shifted.flat_map(|driven| {
+            [0.75, 1.0, 1.5].map(|more| Driven { impedance: Complex::new(driven.impedance.re * more, driven.impedance.im), ..driven })
+        })
     }
 
     pub fn impedance(&self, hertz: f64) -> Complex {
@@ -321,9 +330,9 @@ impl Response {
     /// Share of the power taken in that leaves as waves.
     pub fn efficiency(&self, hertz: f64) -> Value {
         let share = self.at(hertz).efficiency();
-        // the lost part is known within a factor of two
+        // the losses in the board are found up to four times too high, as compared with DN024
         let lost = 1.0 - share;
-        Value::between(share, (1.0 - 2.0 * lost).max(share * 0.5), 1.0 - lost / 2.0, Unit::Ratio, Method::AntennaWaves)
+        Value::between(share, (1.0 - 2.0 * lost).max(share * 0.5), 1.0 - lost / 4.0, Unit::Ratio, Method::AntennaWaves)
     }
 
     /// In the strongest direction, with the losses in copper and board but without reflection, dBi.

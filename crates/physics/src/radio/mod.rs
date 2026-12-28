@@ -1,6 +1,7 @@
 //! Radio: antennas as they are drawn, what feeds them, and how far they reach.
 pub mod around;
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod boards;
 pub mod coil;
 mod course;

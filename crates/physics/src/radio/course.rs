@@ -168,7 +168,7 @@ impl Drawn<'_> {
             let width_mm = f64::from(ground.depth[layer][cell]).mul_add(2.0, -1.0).max(1.0) * ground.raster.pitch;
             self.exact(Spot { at, layer, width_mm })
         });
-        Some(thinned(spots.collect(), ground.raster.pitch))
+        Some(thinned(&spots.collect::<Vec<Spot>>(), ground.raster.pitch))
     }
 
     /// On the middle of the line that was drawn there, if it was a line.
@@ -198,7 +198,7 @@ fn foot(p: Point, a: Point, b: Point) -> Point {
 }
 
 /// Without the small steps of the raster: each point is the mean of those near it, and only every few are kept.
-fn thinned(spots: Vec<Spot>, pitch: f64) -> Vec<Spot> {
+fn thinned(spots: &[Spot], pitch: f64) -> Vec<Spot> {
     let mut result: Vec<Spot> = Vec::new();
     let mut start = 0;
     while start < spots.len() {
@@ -222,6 +222,29 @@ fn thinned(spots: Vec<Spot>, pitch: f64) -> Vec<Spot> {
         start = end;
     }
     result
+}
+
+/// The same way with as few points as keep it within this distance (Ramer 1972, Douglas and Peucker 1973).
+pub fn straightened(way: &[Spot], within_mm: f64) -> Vec<Spot> {
+    let mut kept = vec![false; way.len()];
+    let mut open = Vec::new();
+    let mut start = 0;
+    for index in 0..way.len() {
+        if index + 1 == way.len() || way[index + 1].layer != way[index].layer {
+            (kept[start], kept[index]) = (true, true);
+            open.push((start, index));
+            start = index + 1;
+        }
+    }
+    while let Some((from, to)) = open.pop() {
+        let off = |index: usize| foot(way[index].at, way[from].at, way[to].at).distance(way[index].at);
+        let farthest = (from + 1..to).map(|index| (off(index), index)).max_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, index)) = farthest.filter(|(off, _)| *off > within_mm) {
+            kept[index] = true;
+            open.extend([(from, index), (index, to)]);
+        }
+    }
+    way.iter().zip(kept).filter(|(_, kept)| *kept).map(|(spot, _)| *spot).collect()
 }
 
 /// Times that a way goes around the middle of itself, positive or negative with its direction.

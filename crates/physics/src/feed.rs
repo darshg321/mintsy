@@ -80,8 +80,8 @@ impl Lines<'_> {
         let nothing = Value::new(0.0, Unit::Farad, Method::FieldSolver);
         let mut sum = nothing;
         for track in &copper.nets[net].tracks {
-            for stretch in self.around(*track).iter().copied() {
-                if let Some(line) = self.of(*track, &stretch) {
+            for stretch in self.around(*track) {
+                if let Some(line) = self.of(*track, stretch) {
                     sum = sum.plus(line.capacitance.times(stretch.length_mm() * MM, Unit::Farad));
                 }
             }

@@ -79,6 +79,7 @@ pub fn wires_inverse(one: f64, other: f64, shift: f64, apart: f64) -> f64 {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

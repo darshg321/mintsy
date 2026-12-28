@@ -1,6 +1,6 @@
 //! Coils drawn in copper, as the antennas of near-field chips are: inductance, resistance, own capacitance, what metal beside them does, and to which
 //! frequency they are tuned with the capacitance of the chip.
-use super::course::{Drawn, Spot, turns};
+use super::course::{Drawn, Spot, straightened, turns};
 use super::mesh;
 use super::sheets::{Link, Way};
 use super::turns::{Piece, crowding, inductance};
@@ -150,7 +150,10 @@ impl Lines<'_> {
         let thickness = |layer: usize| copper.stack.foils[layer].thickness_mm;
         let space = |spot: &Spot| [spot.at.x * MM, spot.at.y * MM, depth(spot.layer) * MM];
         let pairs = || winding.way.windows(2).filter(|pair| space(&pair[0]) != space(&pair[1]));
-        let pieces: Vec<Piece> = pairs()
+        let few = straightened(&winding.way, 0.02);
+        let pieces: Vec<Piece> = few
+            .windows(2)
+            .filter(|pair| space(&pair[0]) != space(&pair[1]))
             .map(|pair| {
                 let thick = 0.2235 * (pair[1].width_mm + thickness(pair[1].layer)) * MM;
                 Piece { from: space(&pair[0]), to: space(&pair[1]), thick }

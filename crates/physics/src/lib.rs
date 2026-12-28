@@ -1,4 +1,3 @@
-#![allow(unused, dead_code)] // TEMP
 //! What the copper of a board does: quantities with their unit, their range, their source and the limits of the method.
 //! No diagnosis and no advice; that is the business of the crates that ask.
 //!
@@ -9,7 +8,9 @@ pub mod converter;
 pub mod copper;
 mod dense;
 pub mod direct;
+pub mod eye;
 pub mod feed;
+pub mod ferrite;
 pub mod field;
 pub mod gap;
 pub mod heat;

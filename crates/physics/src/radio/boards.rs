@@ -87,22 +87,19 @@ fn a_drawn_antenna_is_found_and_solved_at_any_angle() {
         let found = copper.antennas();
         assert_eq!(found.len(), 1, "{found:?}");
         let Kind::Printed(printed) = &found[0].kind else { panic!("{:?}", found[0].kind) };
-        println!("{degrees}: port {:?} length {} grounded {}", printed.port, printed.length_mm, printed.is_grounded);
         // from the feed along the middle of the meanders to the tip
         assert!((95.0..125.0).contains(&printed.length_mm) && printed.is_grounded, "{}", printed.length_mm);
         let around = copper.surroundings(&found[0]);
-        println!("{around:?}");
         let response = copper.response(&found[0], &hertz).expect("few enough plates");
         let best = response.resonance(50.0).unwrap();
-        println!(
-            "{} plates, best at {best} with {} dB, efficiency {}, gain {}",
-            response.plates,
-            response.return_loss(best.value, 50.0),
-            response.efficiency(best.value),
-            response.gain(best.value)
-        );
         // figure 10 of the design note
         assert!(best.holds(862e6), "{best:?}");
+        // the ground reaches 31 mm below, nothing else lies near; the boxes lie along the axes and say nothing for a board that is turned
+        assert!(
+            degrees > 0.0 || 
+            around.beyond_edge < 0.05 && around.nearest.is_none() && (44.0..56.0).contains(&around.ground_mm[0]),
+            "{around:?}"
+        );
     }
 }
 
@@ -152,13 +149,13 @@ fn a_coil_has_the_inductance_of_the_formulas() {
         let inside = 2.0 * (inner + pitch / 4.0) - width;
         let (mean, fill) = (f64::midpoint(outer, inside) * 1e-3, (outer - inside) / (outer + inside));
         let known = 1.256_637e-6 * (turns * turns) as f64 * mean / 2.0 * ((2.46 / fill).ln() + 0.2 * fill * fill);
-        println!(
-            "{turns} turns: {} (formula {known:.3e}), {} mm, {}, own {}, Q {}, area {:.2e}",
-            coil.inductance, coil.length_mm, coil.resistance, coil.capacitance, coil.quality, coil.area
-        );
         assert!((coil.inductance.value / known - 1.0).abs() < 0.04, "{} {known}", coil.inductance);
         let chip = Value::between(28.5e-12, 26e-12, 31e-12, Unit::Farad, Method::Network);
-        println!("tuned to {} ({:?})", coil.resonance(chip), coil.resonance(chip));
+        // 1 / (2π √(L C)) with the little that the turns add
+        let tuned = coil.resonance(chip);
+        let bare = 1.0 / (std::f64::consts::TAU * (coil.inductance.value * 28.5e-12).sqrt());
+        assert!(tuned.value < bare && tuned.value > 0.97 * bare && tuned.holds(bare), "{tuned:?} {bare}");
+        assert!((60.0..180.0).contains(&coil.quality.value), "{:?}", coil.quality);
     }
 }
 
@@ -172,7 +169,6 @@ fn copper_under_a_coil_takes_inductance_away() {
         Lines::new(&copper).coil(&winding, 13.56e6)
     };
     let (alone, above) = (solve(&alone), solve(&above));
-    println!("{} over a plane {} of {}, {}", alone.inductance, above.inductance, above.alone, above.resistance);
     // a wide plane is a mirror: a coil turned over at twice the distance
     let mirror = {
         let depth = 2.0 * 1.565e-3f64;
@@ -181,9 +177,117 @@ fn copper_under_a_coil_takes_inductance_away() {
         1.256_637e-6 * a * n * n * ((8.0 * a / depth.hypot(1.0e-3)).ln() - 2.0)
     };
     let taken = above.alone.value - above.inductance.value;
-    println!("taken {taken:.3e}, mirror {mirror:.3e}");
     assert!((taken / mirror - 1.0).abs() < 0.15, "{taken} {mirror}");
     assert!(above.resistance.value > alone.resistance.value);
+}
+
+#[test]
+fn a_radio_reaches_its_socket_through_a_network() {
+    use super::network::{Real, Step};
+    use crate::capacitor::Case;
+    // a chip, 8 mm of trace, a coil in the way, a capacitor to ground, 4 mm of trace, a socket
+    let nets = r#"(net 1 "GND") (net 2 "RF_OUT") (net 3 "ANT")"#;
+    let pad = |number: &str, x: f64, y: f64, net: &str| {
+        format!(r#"(pad "{number}" smd rect (at {x} {y}) (size 0.5 0.5) (layers "F.Cu") (net {net}))"#)
+    };
+    let part = |name: &str, reference: &str, x: f64, pads: &str| {
+        format!(r#"(footprint "{name}" (layer "F.Cu") (at {x} 0) (property "Reference" "{reference}") {pads})"#)
+    };
+    let (gnd, rf, ant) = ("1 \"GND\"", "2 \"RF_OUT\"", "3 \"ANT\"");
+    let chip = (2..8).map(|i| pad(&i.to_string(), -2.0, f64::from(i), gnd)).collect::<String>() + &pad("1", 0.0, 0.0, rf);
+    let track = |from: f64, to: f64, net: u8| {
+        format!(r#"(segment (start {from} 0) (end {to} 0) (width 0.35) (layer "F.Cu") (net {net}))"#)
+    };
+    let board = [
+        head(0.27, nets),
+        zone(1, "GND", "B.Cu", -10.0, -10.0, 30.0, 10.0),
+        part("Chip", "U1", 0.0, &chip),
+        track(0.0, 8.0, 2),
+        part("L_0402", "L1", 8.5, &(pad("1", -0.5, 0.0, rf) + &pad("2", 0.5, 0.0, ant))),
+        part("C_0402", "C1", 10.0, &(pad("1", 0.0, 0.0, ant) + &pad("2", 0.0, 1.0, gnd))),
+        track(9.0, 14.0, 3),
+        part("Connector_Coaxial:U.FL", "J1", 14.0, &(pad("1", 0.0, 0.0, ant) + &pad("2", 0.0, 2.0, gnd))),
+        ")".into(),
+    ]
+    .concat();
+    let layout = Layout::parse(&board).unwrap();
+    let copper = Copper::new(&layout);
+    let lines = Lines::new(&copper);
+    let real = |part: usize| match layout.parts[part].reference.as_str() {
+        "L1" => Some(Real::inductor(1.0e-9, 0.05)),
+        "C1" => Some(Real::capacitor(0.3e-12, 0.1, Case::imperial("0402")?)),
+        _ => None,
+    };
+    let radios = lines.radios(2.44e9, &real);
+    assert_eq!(radios.len(), 1, "{radios:?}");
+    let radio = &radios[0];
+    assert!(matches!(radio.antenna.kind, Kind::Connector));
+    assert_eq!(layout.parts[layout.pads[radio.pin.unwrap()].part].reference, "U1");
+    let path = radio.path.as_ref().unwrap();
+    let kinds: Vec<char> = path
+        .steps
+        .iter()
+        .map(|step| match step {
+            Step::Line { .. } => '-',
+            Step::Series(_) => 'L',
+            Step::Shunt(_) => 'C',
+        })
+        .collect();
+    let order: String = kinds.into_iter().collect::<String>().replace("--", "-").replace("--", "-");
+    assert_eq!(order, "-L-C-", "{:?}", path.steps);
+    // 13 mm from middle to middle, without what lies on the pads
+    assert!((11.0..13.1).contains(&path.length_mm), "{}", path.length_mm);
+    // 50 Ω lines and a network that does little: most of it arrives at the socket
+    let arrival = radio.air.arrival.unwrap();
+    assert!(arrival.loss.value < 1.0 && arrival.return_loss.value > 10.0, "{arrival:?}");
+    assert!(radio.air.loss.value > arrival.loss.value && radio.air.loss.high < 6.0, "{:?}", radio.air);
+}
+
+/// A module of 18 mm by 25.5 mm whose antenna takes the upper 6 mm, on a board with ground on both sides that begins at this height.
+fn with_module(top: f64) -> String {
+    let nets = r#"(net 1 "GND")"#;
+    let fab = r#"(fp_rect (start -9 -12.75) (end 9 12.75) (stroke (width 0.1) (type solid)) (fill no) (layer "F.Fab"))"#;
+    let pads: String = (0..14)
+        .flat_map(|i| [-8.75, 8.75].map(|x| (x, -5.26 + 1.27 * f64::from(i), i)))
+        .map(|(x, y, i)| {
+            format!(
+                r#"(pad "{}" smd rect (at {x} {y}) (size 1.5 0.9) (layers "F.Cu") (net 1 "GND"))"#,
+                2 * i + i32::from(x > 0.0)
+            )
+        })
+        .collect();
+    let free = r#"(zone (net 0) (net_name "") (layers "F.Cu" "B.Cu") (keepout (tracks not_allowed) (vias not_allowed) (pads not_allowed)
+        (copperpour not_allowed) (footprints not_allowed)) (polygon (pts (xy -24 -6.75) (xy 24 -6.75) (xy 24 -27.75) (xy -24 -27.75))))"#;
+    let module =
+        format!(r#"(footprint "RF_Module:ESP32-WROOM" (layer "F.Cu") (at 0 0) (property "Reference" "U1") {fab}{pads}{free})"#);
+    let grounds = [zone(1, "GND", "F.Cu", -20.0, top, 20.0, 50.0), zone(1, "GND", "B.Cu", -20.0, top, 20.0, 50.0)].concat();
+    let vias: String = (0..40)
+        .map(|i| {
+            format!(
+                r#"(via (at {} {}) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 1))"#,
+                -18 + 4 * (i % 10),
+                f64::from(i / 10).mul_add(12.0, top + 1.0)
+            )
+        })
+        .collect();
+    format!("{}{}{grounds}{vias}{module})", head(1.6, nets), edge(-20.0, top - 0.3, 20.0, 50.3))
+}
+
+#[test]
+fn ground_under_the_antenna_of_a_module_costs_power() {
+    let standing = |top: f64| {
+        let layout = Layout::parse(&with_module(top)).unwrap();
+        let copper = Copper::new(&layout);
+        let found = copper.antennas();
+        assert!(matches!(found[0].kind, Kind::Module), "{found:?}");
+        copper.standing(&found[0], (2.4e9, 2.48e9)).unwrap()
+    };
+    // over the edge of the board, as its maker wants it
+    let free = standing(-6.7);
+    assert!(free.loss.value.abs() < 0.01 && (free.height_mm - 6.0).abs() < 0.6, "{free:?}");
+    // in the middle of the ground
+    let covered = standing(-30.0);
+    assert!(covered.loss.value > 3.0 && covered.shift.value.abs() > 0.02, "{covered:?}");
 }
 
 #[test]

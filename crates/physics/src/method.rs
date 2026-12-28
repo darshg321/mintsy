@@ -182,6 +182,12 @@ methods! {
         limits: "one floor, 0.9 to 5 GHz, distances of 3 to 100 m; walls of reinforced concrete take more",
         error: (0.3, 3.0)
     }
+    FerriteBead {
+        title: "ferrite bead under current",
+        source: "inductance, loss and capacitance side by side, inductance falling with the current (Eco and Limjoco, Ferrite Beads Demystified, Analog Dialogue 50, 2016)",
+        limits: "beads of 0402 to 0805; the makers' curves under current differ by a factor of two and more",
+        error: (0.6, 1.6)
+    }
     ConverterRipple {
         title: "ripple of a switching converter",
         source: "harmonics of the coil's current through the capacitors and the copper (Erickson and Maksimović, Fundamentals of Power Electronics, 2.2 and 2.5)",

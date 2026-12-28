@@ -160,17 +160,11 @@ impl Matrix {
             }
         }
         for row in 0..size {
-            let mut sum = side[row];
-            for column in 0..row {
-                sum = sum - self.get(row, column) * side[column];
-            }
-            side[row] = sum;
+            side[row] = (0..row).zip(&*side).fold(side[row], |sum, (column, known)| sum - self.get(row, column) * *known);
         }
         for row in (0..size).rev() {
-            let mut sum = side[row];
-            for column in row + 1..size {
-                sum = sum - self.get(row, column) * side[column];
-            }
+            let known = (row + 1..size).zip(&side[row + 1..]);
+            let sum = known.fold(side[row], |sum, (column, known)| sum - self.get(row, column) * *known);
             side[row] = sum / self.get(row, row);
         }
         Some(())
@@ -178,6 +172,7 @@ impl Matrix {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

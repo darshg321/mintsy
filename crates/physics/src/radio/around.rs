@@ -88,10 +88,8 @@ impl Copper<'_> {
         for (layer, shape) in &near {
             for area in &areas {
                 let within = nearest.map_or(REACH_MM, |near| near.gap_mm);
-                if let Some((gap, at)) = area.gap(shape, within) {
-                    if gap > 0.0 && gap < within {
-                        nearest = Some(Near { gap_mm: gap, x_mm: at.x, y_mm: at.y, layer: *layer });
-                    }
+                if let Some((gap, at)) = area.gap(shape, within).filter(|(gap, _)| *gap > 0.0 && *gap < within) {
+                    nearest = Some(Near { gap_mm: gap, x_mm: at.x, y_mm: at.y, layer: *layer });
                 }
             }
         }

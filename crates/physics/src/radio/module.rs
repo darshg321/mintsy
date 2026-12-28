@@ -229,18 +229,28 @@ impl Copper<'_> {
         let site =
             Site { copper: self, frame, clear: &antenna.clear, on_back: self.layout.parts[part].back, is_over_board, board };
         let goal = f64::midpoint(band.0, band.1);
-        let sweep: Vec<f64> = (0..13).map(|i| goal * (0.76 + 0.04 * f64::from(i))).collect();
         // the arm that puts the resonance on the band
         let mut arm = 0.2 * crate::matter::LIGHT / goal / MM;
+        let none = |value: f64, doubt: f64, unit| Value::between(value, value - doubt, value + doubt, unit, Method::StandIn);
+        if site.sheets(arm, true)?.plates.len() == site.sheets(arm, false)?.plates.len() {
+            // nothing lies in the area that should be free
+            return Some(Standing {
+                width_mm,
+                height_mm,
+                shift: none(0.0, 0.01, Unit::Ratio),
+                loss: none(0.0, 0.5, Unit::Decibel),
+            });
+        }
+        let sweep = |middle: f64| -> Vec<f64> { (0..8).map(|i| middle * (0.79 + 0.06 * f64::from(i))).collect() };
         let mut tuned = None;
         for _ in 0..TUNINGS {
-            let points = swept(&site.sheets(arm, true)?, &sweep)?;
+            let points = swept(&site.sheets(arm, true)?, &sweep(goal))?;
             let Some(found) = resonance(&points) else {
                 arm *= 0.9;
                 continue;
             };
             tuned = Some((arm, found));
-            if (found / goal - 1.0).abs() < 0.004 {
+            if (found / goal - 1.0).abs() < 0.006 {
                 break;
             }
             // the feed and the bar before it count too
@@ -251,7 +261,7 @@ impl Copper<'_> {
         let free = swept(&site.sheets(arm, true)?, &shares)?;
         let real = site.sheets(arm, false)?;
         let here = swept(&real, &shares)?;
-        let after = resonance(&swept(&real, &sweep)?);
+        let after = resonance(&swept(&real, &sweep(0.95 * goal))?);
         // the module matches its antenna as it is on a board as wanted
         let own = free[1].impedance;
         let sent = |driven: &Driven| {

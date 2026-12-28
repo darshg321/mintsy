@@ -3,7 +3,7 @@
 //! A buck switches the current of its input: the loop runs from the input capacitors through the switch and the low side (or the diode) back. A
 //! boost switches that of its output. The caller says which pads these are; everything else comes from the copper.
 use crate::complex::{Complex, Matrix, ONE, ZERO};
-use crate::matter::{MM, MU_0};
+use crate::matter::MU_0;
 use crate::method::Method;
 use crate::radiate::loop_field;
 use crate::rail::Member;
@@ -226,7 +226,7 @@ impl FastLoop {
             Unit::Hertz,
             Method::Ringing,
         );
-        let damping = (ohms + self.resistance.value) / 2.0 * (farad / total(self.inductance.value)).sqrt();
+        let damping = f64::midpoint(ohms, self.resistance.value) * (farad / total(self.inductance.value)).sqrt();
         let overshoot = |hertz: f64| {
             // an edge that is long against a period starts less of a swing
             let turn = PI * hertz * working.rise;
@@ -270,10 +270,8 @@ impl FastLoop {
     }
 }
 
-/// Height in metres that a part adds to a loop that runs through it.
-pub(crate) const BODY: f64 = 0.4 * MM;
-
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

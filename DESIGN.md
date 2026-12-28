@@ -832,12 +832,24 @@ number, range (about nine cases of ten), unit, `Method` with `title`, `source`, 
 | `transient`, `wiring` | nets as circuits of lines, over series parts; `answer`: what an edge of a volt does at every pad, on the neighbours, in the driver, and its magnetic moment |
 | `supply`, `rail`, `capacitor` | loops and mounting of capacitors; a supply as a network taken apart into modes: any time step exact in under a microsecond, impedance, resonances, sag; capacitance under voltage, inductance of bodies |
 | `gap`, `radiate` | the way around a gap in a plane; spectrum of an edge, field of traces, gaps and cables at 3 m, limits of CISPR 32 and FCC class B, voltage from an outside field |
+| `radio` | `Copper::antennas` finds modules, ceramic antennas, antennas drawn as copper, sockets and coils; `surroundings`: free area, nearest copper, edge, size of the ground; `response`: a drawn antenna solved over frequency (impedance, efficiency, gain); `standing`: what the board does to the antenna of a module; `coil`: inductance, resistance, own capacitance, metal beside it, tuning; `network`: matching networks with real parts; `path`, `radios`, `to_air`: from the pin to the air in dB; `range`: power at a distance and reach |
+| `converter` | the switched loop of a converter from its pads (inductance, how the capacitors share it, moment), ringing, spike, ripple at every place of the output, field near and far |
+| `ferrite` | a bead from its name, with what is left of it under current |
 
 Proof is in the tests: Cohn's exact striplines, conformal mapping for coplanar lines (0.5 to 1 %), Hammerstad and Jensen, Kirschning and Jansen, a result of JLCPCB's calculator, the fits of Brooks and Adam to IPC-2152 with
 their 3D simulations (6 %), resistor networks and discs on sheets with known answers, ngspice 42 for a branched net and for crosstalk (`.tools/ngspice`), Maxim's measurements of capacitors under voltage.
 
-Not in it: coupling between traces on different layers, coupling of more than about a third (the victim does not act back), dispersion, resonances of plane pairs, bond wires and packages beyond one inductance, shields and cases, heat of several
-parts at once. Radiation is right within ten decibels at best.
+**Antennas** are cut into plates along their edges and solved with the full field (partial elements, up to 480 plates, 0.1 to 0.5 s of processor time for a frequency). The board is a wide sheet by image charges; what
+is missing beyond its edge is taken away in first order, with a factor from a boundary element solution. Against designs of makers with measurements (TI DN023 and DN024, Cypress AN91445) the resonance comes out 1 to 6 % too low, 3 % in
+the mean; that is corrected, and 4 % are given as the doubt. DN024 has 19 + j1 Ω at 868 MHz where 30 + j11 Ω was measured, and 92 % efficiency where 98 % were. How deep a match is cannot be compared for boards that are small against the
+wave: the cable of the measurement sends too. **The antenna of a module is not drawn anywhere**, so a stand-in of the same size says what the board adds; that was not compared with measurements. **Coils**: 1 % against sums
+over rings, 2 % against Mohan's formulas; a plane under the coil 1 % against its mirror image.
+
+**Figures of parts** stand in the entries under `[rules]`: `pin_pf` from data sheets, `rise_ns` of the logic families from TI's IBIS models (0.4 to 1.7 ns, faster than the 2 to 3 ns that are often assumed), `source_nh` of regulators from the load
+steps in their data sheets: 80 nH for a TLV757P, 160 µH for an XC6206, whose voltage falls by half a volt for 39 mA.
+
+Not in it: coupling between traces on different layers, coupling of more than about a third (the victim does not act back), dispersion, resonances of plane pairs, bond wires and packages beyond one inductance, shields and cases, antennas that are curved or drawn at several angles at once, chips with two
+radio pins and a balun, heat of several parts at once. Radiation is right within ten decibels at best.
 
 ## Fourth stage: any board, anywhere
 

@@ -170,6 +170,26 @@ fn a_line_that_is_let_go_rises_by_its_resistor() {
 }
 
 #[test]
+fn a_pair_with_its_termination_has_an_open_eye() {
+    // two traces of 100 mm side by side; 100 ps edges and bits of 2 ns, first with 50 Ω at the ends and then without anything
+    let layout = board(&two(0.2));
+    let copper = Copper::new(&layout);
+    let lines = Lines::new(&copper);
+    let nets = [copper.net("A").unwrap(), copper.net("B").unwrap()];
+    let pad = |reference: &str| copper.pad(reference, "1").unwrap();
+    let pins: Vec<Pin> = ["A1", "A2", "B1", "B2"].map(|name| Pin { pad: pad(name), farad: 0.5e-12, ohms: None }).to_vec();
+    let wiring = Wiring::new(&lines, &nets, &pins, &[]);
+    let look = |held: &[(usize, f64)]| {
+        wiring.pair_eye((pad("A1"), pad("B1")), (pad("A2"), pad("B2")), 50.0, 100e-12, held, 2e-9).unwrap()
+    };
+    let ended = look(&[(pad("A2"), 50.0), (pad("B2"), 50.0)]);
+    assert!(ended.height > 0.9 && ended.width > 0.85, "{ended:?}");
+    // drivers of 10 Ω into an open end: the echoes stand against the bits
+    let bare = wiring.pair_eye((pad("A1"), pad("B1")), (pad("A2"), pad("B2")), 10.0, 100e-12, &[], 0.7e-9).unwrap();
+    assert!(bare.height < 0.5, "{bare:?}");
+}
+
+#[test]
 #[ignore = "times the board file named by BOARD"]
 fn how_long_a_board_takes() {
     let start = std::time::Instant::now();
@@ -182,7 +202,9 @@ fn how_long_a_board_takes() {
     let nets: Vec<usize> =
         (1..layout.nets.len()).filter(|net| copper.nets[*net].areas.is_empty() && !copper.nets[*net].tracks.is_empty()).collect();
     for net in &nets {
-        copper.nets[*net].tracks.iter().for_each(|track| drop(lines.around(*track)));
+        for track in &copper.nets[*net].tracks {
+            lines.around(*track);
+        }
     }
     println!("around, on one processor {:?}", start.elapsed());
     lines.prepare(&nets);

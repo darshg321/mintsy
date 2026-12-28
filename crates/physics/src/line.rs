@@ -251,11 +251,11 @@ impl<'a> Lines<'a> {
         self.solved.lock().map_or(0, |solved| solved.len())
     }
 
-    fn solve(&self, cut: &Cut) -> Option<Arc<Solved>> {
-        let key = key(cut);
+    fn solve(&self, cut: &Cut, rough: bool) -> Option<Arc<Solved>> {
+        let key = key(cut, rough);
         let known = self.solved.lock().ok().and_then(|solved| solved.get(&key).cloned());
         known.unwrap_or_else(|| {
-            let found = self.solve_quickly(cut);
+            let found = self.solve_quickly(cut, rough);
             if let Ok(mut solved) = self.solved.lock() {
                 solved.insert(key, found.clone());
             }
@@ -263,9 +263,10 @@ impl<'a> Lines<'a> {
         })
     }
 
-    fn solve_quickly(&self, cut: &Cut) -> Option<Arc<Solved>> {
+    fn solve_quickly(&self, cut: &Cut, rough: bool) -> Option<Arc<Solved>> {
         let section = self.copper.stack.section(cut)?;
-        Section { fineness: -1, ..section }.solve().map(Arc::new)
+        let fineness = if rough { -2 } else { -1 };
+        Section { fineness, ..section }.solve().map(Arc::new)
     }
 
     /// Solves the sections of these nets at once, on several processors if there are any. Without it they are solved one by one when they are asked
@@ -293,7 +294,7 @@ impl<'a> Lines<'a> {
                 cuts.extend(sides.filter_map(|side| self.pair_cut(track, stretch, side)).map(|(cut, _)| cut));
             }
             if let Ok(mut found) = found.lock() {
-                found.extend(cuts.into_iter().map(|cut| (key(&cut), cut)));
+                found.extend(cuts.into_iter().map(|cut| (key(&cut, cut.widths.len() > 1), cut)));
             }
             if index % 64 == 0 {
                 progress(LOOKING * index as f64 / tracks.len() as f64);
@@ -306,7 +307,7 @@ impl<'a> Lines<'a> {
         let cuts: Vec<(Vec<i64>, Cut)> = cuts.into_iter().collect();
         shared(cuts.len(), &|index| {
             let (key, cut) = &cuts[index];
-            let found = self.solve_quickly(cut);
+            let found = self.solve_quickly(cut, cut.widths.len() > 1);
             if let Ok(mut solved) = self.solved.lock() {
                 solved.insert(key.clone(), found);
             }
@@ -333,7 +334,7 @@ impl<'a> Lines<'a> {
     pub fn of(&self, track: usize, around: &Stretch) -> Option<Line> {
         let track = &self.copper.layout.tracks[track];
         let cut = self.cut(track.layer, track.width, around);
-        let solved = self.solve(&cut)?;
+        let solved = self.solve(&cut, false)?;
         let line = self.copper.stack.dressed(&solved, 0, &cut);
         // a plane that catches only a part of the return current makes the line less certain
         let open = around.plane().map_or(0.0, |plane| 0.5 * (1.0 - plane.cover));
@@ -348,8 +349,15 @@ impl<'a> Lines<'a> {
     /// A track with the one that runs beside it, where the first has these surroundings. `None` if the net is not its neighbour there.
     pub fn pair(&self, track: usize, around: &Stretch, other: NetId) -> Option<Pair> {
         let (cut, mirrored) = self.pair_cut(track, around, other)?;
-        let solved = self.solve(&cut)?;
+        let solved = self.solve(&cut, false)?;
         Some(self.copper.stack.paired(&solved, &cut, mirrored))
+    }
+
+    /// Mutual capacitance and inductance per metre of a track and the one beside it, within some percent: for crosstalk between many of them.
+    pub fn mutual(&self, track: usize, around: &Stretch, other: NetId) -> Option<(f64, f64)> {
+        let (cut, _) = self.pair_cut(track, around, other)?;
+        let solved = self.solve(&cut, true)?;
+        Some((solved.capacitance[0][1].abs(), solved.inductance[0][1].abs()))
     }
 
     /// The section of both, and whether it is seen in a mirror: a pair and its mirror image are solved once.
@@ -358,7 +366,10 @@ impl<'a> Lines<'a> {
         let own = &copper.layout.tracks[track];
         let (neighbour, left, beside) = self.neighbour(track, around, other)?;
         let width = copper.layout.tracks[beside].width;
+        // what lies on the far sides changes the coupling little: coarser steps, so that more sections are the same
         let single = self.cut(own.layer, own.width, around);
+        let coarse = |gap: Option<f64>| gap.map(|gap| in_steps(gap, 0.4));
+        let single = Cut { left_ground: coarse(single.left_ground), right_ground: coarse(single.right_ground), ..single };
         let (widths, left_ground, right_ground) = if left {
             (vec![width, own.width], None, single.right_ground)
         } else {
@@ -371,7 +382,7 @@ impl<'a> Lines<'a> {
             right_ground: cut.left_ground,
             ..cut.clone()
         };
-        Some(if key(&mirrored) < key(&cut) { (mirrored, true) } else { (cut, false) })
+        Some(if key(&mirrored, false) < key(&cut, false) { (mirrored, true) } else { (cut, false) })
     }
 
     /// The track of a net that runs beside this one: how it was seen, whether it is on the left, and which it is.
@@ -407,18 +418,28 @@ fn shared(count: usize, work: &(dyn Fn(usize) + Sync)) {
 }
 
 /// Sections with the same key are the same to a micrometre.
-fn key(cut: &Cut) -> Vec<i64> {
+fn key(cut: &Cut, rough: bool) -> Vec<i64> {
     let micro = |mm: Option<f64>| mm.map_or(-1, |mm| (mm * 1000.0).round() as i64);
     let layer = |layer: Option<usize>| layer.map_or(-1, |layer| layer as i64);
-    let mut key = vec![cut.layer as i64, layer(cut.above), layer(cut.below), micro(cut.left_ground), micro(cut.right_ground)];
+    let mut key = vec![
+        i64::from(rough),
+        cut.layer as i64,
+        layer(cut.above),
+        layer(cut.below),
+        micro(cut.left_ground),
+        micro(cut.right_ground),
+    ];
     key.extend(cut.widths.iter().chain(&cut.gaps).map(|mm| micro(Some(*mm))));
     key
 }
 
-/// Gaps change along a trace all the time; steps of 12 % change an impedance by about one percent.
+/// Gaps change along a trace all the time; steps of 15 % change an impedance by about one percent.
 fn rounded(gap_mm: f64) -> f64 {
-    const STEP: f64 = 0.12;
-    ((gap_mm.max(0.02).ln() / STEP).round() * STEP).exp()
+    in_steps(gap_mm, 0.15)
+}
+
+fn in_steps(gap_mm: f64, step: f64) -> f64 {
+    ((gap_mm.max(0.02).ln() / step).round() * step).exp()
 }
 
 /// Only areas carry a return current, and only near ones matter.

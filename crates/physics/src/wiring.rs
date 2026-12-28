@@ -255,7 +255,7 @@ impl Wiring {
                 if other.group == one.group {
                     continue;
                 }
-                let Some(pair) = lines.pair(one.track, &one.around, net) else { continue };
+                let Some((farad, henry)) = lines.mutual(one.track, &one.around, net) else { continue };
                 let beside = &layout.tracks[track];
                 let along = (to.x - from.x) * (beside.end.x - beside.start.x) + (to.y - from.y) * (beside.end.y - beside.start.y);
                 let length = (one.to_mm - one.from_mm) * MM;
@@ -263,8 +263,8 @@ impl Wiring {
                     one: (one.group, one.wire),
                     other: (other.group, other.wire),
                     turned: along < 0.0,
-                    farad: pair.mutual_farad * length,
-                    henry: pair.mutual_henry * length,
+                    farad: farad * length,
+                    henry: henry * length,
                     delay: self.groups[one.group].circuit.wires[one.wire].delay,
                 });
             }

@@ -36,6 +36,19 @@ pub struct ToAir {
     pub gain: Value,
 }
 
+/// An antenna with everything before it.
+#[derive(Debug, Clone)]
+pub struct Radio {
+    pub antenna: Antenna,
+    /// Index into `Layout::pads`; `None` for a module, and if no chip was found.
+    pub pin: Option<usize>,
+    /// `None` if a part in the way is not known.
+    pub path: Option<Path>,
+    /// Of a drawn antenna.
+    pub response: Option<Response>,
+    pub air: ToAir,
+}
+
 impl Lines<'_> {
     /// Follows the copper and the parts with two pads from one pad to another one. `real` knows the parts by their index; a part that it does not
     /// know ends the way, as do parts with more pads.
@@ -50,7 +63,8 @@ impl Lines<'_> {
             (range.len() == 2 && part != layout.pads[to].part && part != layout.pads[from].part).then_some((part, other))
         };
         // net, pad where it is entered, and the step before it
-        let mut seen: Vec<(NetId, usize, Option<(usize, usize, usize)>)> = vec![(first, from, None)];
+        type Before = Option<(usize, usize, usize)>;
+        let mut seen: Vec<(NetId, usize, Before)> = vec![(first, from, None)];
         let mut open = VecDeque::from([0]);
         let end = loop {
             let at = open.pop_front()?;
@@ -135,6 +149,46 @@ impl Lines<'_> {
             if layout.tracks[track].length() > 0.0 { self.copper.along(track, mm).distance(at) } else { f64::INFINITY }
         };
         (0..=way.parts.len()).min_by(|a, b| far(*a).total_cmp(&far(*b))).unwrap_or(0)
+    }
+
+    /// The pin of a chip that a feed is joined to, over parts with two pads if need be.
+    pub fn radio_pin(&self, feed: usize, real: &dyn Fn(usize) -> Option<Real>) -> Option<usize> {
+        /// A chip has more pads than a part of a matching network or a connector for an antenna.
+        const CHIP_PADS: usize = 5;
+        let layout = self.copper.layout;
+        let mut seen: Vec<NetId> = vec![layout.pads[feed].net?];
+        let mut at = 0;
+        while let Some(net) = seen.get(at).copied() {
+            at += 1;
+            for pad in self.copper.nets[net].pads.iter().copied().filter(|pad| *pad != feed) {
+                let part = layout.pads[pad].part;
+                let range = layout.parts[part].pad_range();
+                if range.len() >= CHIP_PADS && !layout.parts[part].reference.starts_with('J') {
+                    return Some(pad);
+                }
+                if range.len() != 2 || real(part).is_none() {
+                    continue;
+                }
+                let next = range.filter(|other| *other != pad).find_map(|other| layout.pads[other].net);
+                seen.extend(next.filter(|next| !self.copper.is_ground(*next) && !seen.contains(next)));
+            }
+        }
+        None
+    }
+
+    /// Every antenna for radio waves with the pin that feeds it and the power that gets from there into the air at a frequency. `real` knows
+    /// the parts of matching networks by their index into `Layout::parts`. A drawn antenna takes some seconds. Coils are left out.
+    pub fn radios(&self, hertz: f64, real: &dyn Fn(usize) -> Option<Real>) -> Vec<Radio> {
+        let antennas = self.copper.antennas().into_iter().filter(|antenna| !matches!(antenna.kind, Kind::Coil(_)));
+        let look = |antenna: Antenna| {
+            let pin = antenna.feed.and_then(|feed| self.radio_pin(feed, real));
+            let path = pin.zip(antenna.feed).and_then(|(pin, feed)| self.path(pin, feed, real));
+            let around: Vec<f64> = (0..9).map(|i| hertz * (0.92 + 0.02 * f64::from(i))).collect();
+            let response = self.copper.response(&antenna, &around);
+            let air = self.to_air(&antenna, path.as_ref(), Complex::from(50.0), response.as_ref(), hertz);
+            Radio { antenna, pin, path, response, air }
+        };
+        antennas.map(look).collect()
     }
 
     /// Power from a pin of a radio through a path to an antenna and into the air. For a printed antenna its response must be given; other
