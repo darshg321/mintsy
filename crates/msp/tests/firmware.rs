@@ -1,5 +1,5 @@
-//! The unmodified Betaflight image on the Mini-Air board, questioned over its USB port. Skipped when the project, its
-//! firmware or `kicad-cli` is absent. It simulates about four seconds.
+//! The unmodified Betaflight image on the Mini-Air board, questioned over its USB port. Skipped when the project or its
+//! firmware is absent. It simulates about four seconds.
 use board::SerialPort;
 use machine::Machine;
 use msp::messages::{ApiVersion, BoardInfo, DetectedSensors, FcVariant, Motors, RawImu, Status};

@@ -12,9 +12,9 @@ fn main() -> anyhow::Result<()> {
     let loaded = load_board(Path::new(&path), if copper { Source::Copper } else { Source::Schematic }, &args)?;
     let sum = loaded.summary();
     println!(
-        "{} in {:.1} s, processors {:?}, {} nets",
+        "{} in {:.1} ms, processors {:?}, {} nets",
         loaded.spec.name,
-        start.elapsed().as_secs_f64(),
+        start.elapsed().as_secs_f64() * 1000.0,
         loaded.spec.processors,
         loaded.spec.nets.len()
     );
