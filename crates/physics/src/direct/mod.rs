@@ -32,6 +32,8 @@ pub enum Made {
     Sheet {
         layer: usize,
         width_per_length: f64,
+        /// Middle of the square of the mesh that this is a part of.
+        at: Point,
     },
 }
 
@@ -71,7 +73,7 @@ impl<'a> Network<'a> {
             End::Point(point) => joints + point as usize,
         };
         let sheets = mesh.links.iter().map(|link| {
-            let made = Made::Sheet { layer: link.layer, width_per_length: link.width_per_length };
+            let made = Made::Sheet { layer: link.layer, width_per_length: link.width_per_length, at: link.at };
             Edge { a: node(link.ends.0), b: node(link.ends.1), made }
         });
         let edges = pieces.chain(sheets).filter(|edge| edge.a != edge.b).collect();
@@ -111,7 +113,7 @@ impl<'a> Network<'a> {
                 self.thickness(track.layer) * track.width / (COPPER * (to_mm - from_mm))
             }
             Made::Via { via, height_mm } => barrel_area(self.copper.layout.vias[via].drill) / (COPPER * height_mm.max(1e-3) * MM),
-            Made::Sheet { layer, width_per_length } => self.thickness(layer) * width_per_length / COPPER,
+            Made::Sheet { layer, width_per_length, .. } => self.thickness(layer) * width_per_length / COPPER,
         }
     }
 
