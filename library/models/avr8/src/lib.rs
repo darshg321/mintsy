@@ -8,7 +8,7 @@
 //! writing of flash and EEPROM live in nanoseconds.
 #![allow(clippy::doc_markdown)] // names from the datasheets
 #![allow(clippy::precedence)] // shifts bind tighter than masks, which rustfmt's spacing does not hide
-#![cfg_attr(test, allow(clippy::unwrap_used, unused))] // TODO unused
+#![cfg_attr(test, allow(clippy::unwrap_used))]
 mod adc;
 mod chip;
 mod clock;

@@ -383,7 +383,11 @@ impl Gadget for Device {
         let value = self.registers[UDADDR];
         if value & ADDEN != 0 { value & !ADDEN } else { 0 }
     }
-    fn bus_reset(&mut self) {
+    /// Nothing yet: the reset has its effect when it ends. The program may still be busy with the end of the last transfer, and a real
+    /// computer leaves it more time for that than the wire does.
+    fn bus_reset(&mut self) {}
+    /// "All the endpoints are disabled, the default control endpoint remains configured."
+    fn enumerated(&mut self, _now: Ns) {
         self.registers[UDADDR] &= !ADDEN;
         for (n, endpoint) in self.endpoints.iter_mut().enumerate() {
             endpoint.on &= n == 0;
@@ -391,8 +395,6 @@ impl Gadget for Device {
             endpoint.clear();
         }
         self.resets_cpu |= self.registers[UDCON] & self.reset_cpu != 0;
-    }
-    fn enumerated(&mut self, _now: Ns) {
         self.registers[UDINT] |= EORSTI;
     }
     fn setup_fits(&self) -> bool {

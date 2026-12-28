@@ -139,7 +139,13 @@ fn a_chip_with_usb_is_a_serial_converter() {
         rig.run(MS / 2);
     }
     let state = format!("{} {}", rig.status(), rig.chip.soc.usb.as_ref().unwrap().describe());
-    assert_eq!(String::from_utf8_lossy(&said), "to the computer", "{state} {:?}", rig.board.findings());
+    assert_eq!(
+        String::from_utf8_lossy(&said),
+        "to the computer",
+        "{state} {:?} {:02X?}",
+        rig.board.findings(),
+        &rig.chip.data()[0x100..0x1A0]
+    );
     assert_eq!(rig.chip.usb().unwrap().bulk_out(4, b"to the board"), 12);
     rig.run(20 * MS);
     let transmit = rig.pin("PD3");
