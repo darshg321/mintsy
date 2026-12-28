@@ -1,4 +1,5 @@
-# Compared with the specification so far: card status (pages 72 to 74), OCR (85), CID (86), CSD (89, 97), SCR (100, 101). Not yet: SPI mode, timing, FAT32.
+# Compared with the specification so far: card status (pages 72 to 74), OCR (85), CID (86), CSD (89, 97), SCR (100, 101), answers and tokens of SPI mode
+# (120 to 125). Not yet: timing, FAT32.
 # Plug-in modules have no match: board.toml wires them to the contacts of the socket. CMD is DI, DAT0 is DO and DAT3 is CS in SPI
 # mode. Settings: connected (in the socket), save (writes the card to an image file).
 # params: folder (its files, as FAT32) or image, or blank = true for one without a file system, size_mb, sdsc (counts in bytes, up to 2 GB), serial, start_us, read_us, write_us.
