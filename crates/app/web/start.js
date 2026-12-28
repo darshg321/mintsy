@@ -25,15 +25,34 @@ export async function startView(show, alone = false) {
     trouble.hidden = !message;
   };
   /** When it has worked, the board comes with the next event. */
-  async function load(board) {
+  async function load(board, more = {}) {
     fail("");
+    ask.hidden = true;
     busy("Loading");
     try {
-      await call("load", { board });
+      await call("load", { board, ...more });
     } catch (error) {
-      fail(error.message);
+      if (/^no project yet/.test(error.message)) askFor(board);
+      else fail(error.message);
     }
     busy("");
+  }
+  /** Where everything about a board is kept is for the user to say, before anything is written. */
+  const ask = h("form", { class: "line", id: "project", hidden: true });
+  function askFor(board) {
+    const folder = pathField({ label: "Folder for this board", placeholder: "New or empty; in another one a new folder is made" });
+    const known = async () => {
+      const { folder: exact, is_new: isNew } = await call("project plan", { board, folder: folder.value() });
+      if (!isNew || confirm(`Everything about this board will be kept in ${exact}`)) await load(board, { project: folder.value() });
+    };
+    ask.onsubmit = (event) => {
+      event.preventDefault();
+      known().catch((error) => fail(error.message));
+    };
+    ask.replaceChildren(folder.node, h("button", { class: "primary" }, "Keep it there"),
+      h("button", { type: "button", onclick: () => load(board, { temporary: true }) }, "Only look, keep nothing"));
+    ask.hidden = false;
+    folder.input.focus();
   }
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -62,7 +81,7 @@ export async function startView(show, alone = false) {
   }
   const hint = h("p", { class: "dim" }, "KiCad 7 or later, nothing else is needed.");
   const place = h("div", { class: "drop", ondragover: (event) => { event.preventDefault(); place.classList.add("over"); }, ondragleave: () => place.classList.remove("over"), ondrop: drop },
-    h("h2", {}, "Load a board"), form, hint, trouble);
+    h("h2", {}, "Load a board"), form, ask, hint, trouble);
   $("start").replaceChildren(place, recent, alone ? "" : h("button", { onclick: () => startView(false) }, `Back to ${live.name}`));
   field.input.focus();
   const { boards = [], running = [], can_drop: canDrop } = await get("/start.json").catch(() => ({}));

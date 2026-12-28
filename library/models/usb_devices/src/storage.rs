@@ -263,7 +263,7 @@ impl Part for Stick {
         })
     }
     fn settings(&self) -> Vec<Setting> {
-        vec![Setting::switch("connected", "Plugged in")]
+        vec![Setting::switch("connected", "Plugged in"), Setting::text("save", "Save its contents to a file")]
     }
     fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         match key {

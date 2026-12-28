@@ -56,8 +56,8 @@ pub fn alone(args: &Args) -> Result {
         return answer(&world.loaded, Some(run), args);
     }
     // a board that cannot be switched on can still be looked at
-    let given = Path::new(args.must("board"));
-    let loaded = kicad::load_with(given, Source::Schematic, &Changes::default()).map_err(|error| format!("{error:#}"))?;
+    let given = super::look::plan(args).path;
+    let loaded = kicad::load_with(&given, Source::Schematic, &Changes::default()).map_err(|error| format!("{error:#}"))?;
     answer(&loaded, None, args)
 }
 
