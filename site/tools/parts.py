@@ -195,8 +195,16 @@ def limits(facts):
     chips = [one for file, one in zip(sorted((facts["root"] / "library").glob("*/*/part.toml")), facts["entries"])
              if file.parent.parent.name == "mcu" and one.get("leaves_out") and one.get("model")]
     alike = {}
-    for one in chips:
-        alike.setdefault(one["leaves_out"], []).append(one["name"])
+    for model in dict.fromkeys(one["model"] for one in chips):
+        # What a whole family lacks is said once.
+        mine = [(one["name"], one["leaves_out"].split(", ")) for one in chips if one["model"] == model]
+        common = [point for point in mine[0][1] if all(point in points for _, points in mine)]
+        if len(mine) > 3 and len(common) > 3:
+            alike[", ".join(common)] = [f"All {'AVR' if model == 'AVR8' else model}"]
+            mine = [(name, [point for point in points if point not in common]) for name, points in mine]
+        for name, points in mine:
+            if points:
+                alike.setdefault(", ".join(points), []).append(name)
     items = "".join(f'<li><b>{html.escape(", ".join(names))}</b> {html.escape(left)}</li>' for left, names in alike.items())
     out.append(f'<section><h2>Processor by processor</h2><div><p>As it stands in the library, not simulated in:</p><ul class="points">{items}</ul></div></section>')
     return "".join(out)
@@ -277,7 +285,7 @@ def source(facts, board):
 def lacks(facts, board):
     """What is missing on a board, and whether it keeps real time."""
     pace = facts.get(f"pace_{board.get('pace', '').replace('-', '_')}")
-    slow = "" if pace is None else " It keeps real time." if float(pace) >= 1.1 else f" It runs about {facts['slower_' + board['pace'].replace('-', '_')]} slower than the real one."
+    slow = "" if pace is None else " It keeps real time." if float(pace) >= 1.1 else f" It runs {facts['slower_' + board['pace'].replace('-', '_')]} than the real one."
     return f'<p class="quiet">{html.escape(board["lacks"])}{slow}</p>' if "lacks" in board else ""
 
 

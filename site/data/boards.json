@@ -61,7 +61,7 @@
   "alt": "The PicoROM from above, a narrow board with the pins of a memory chip along both sides and an RP2040 in the middle.",
   "about": "An RP2040 that stands in for a memory chip in the socket of an old computer.",
   "runs": "Its program goes in by copying a file onto its boot disk. The maker's own tool finds it over USB and gives it another name. Something that reads it gets every byte within the 100 ns that its name promises.",
-  "lacks": "There is no old computer around it. At rest it keeps real time; while something reads it without a pause, it is about {{slower_picorom_read}} slower than the real one.",
+  "lacks": "There is no old computer around it. At rest it keeps real time; while something reads it without a pause, it is {{slower_picorom_read}} than the real one.",
   "pace": "none"
  },
  {
@@ -113,7 +113,7 @@
   "alt": "The Icepi Zero from above, a long narrow board with an FPGA, a memory chip and sockets along its lower edge.",
   "about": "An FPGA board of the size of a Raspberry Pi Zero: ECP5, SDRAM, mini HDMI, microSD.",
   "runs": "The maker's examples count on the lights, answer on the serial port, test all of the memory and draw a picture on an HDMI monitor. openFPGALoader loads them over USB.",
-  "lacks": "Nothing is missing, but patience is needed. With the picture it is about {{slower_icepi_zero}} slower than the real one.",
+  "lacks": "Nothing is missing, but patience is needed. With the picture it is {{slower_icepi_zero}} than the real one.",
   "pace": "none"
  },
  {

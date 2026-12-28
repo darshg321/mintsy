@@ -1,11 +1,11 @@
 {
- "bitaxe-gamma/bitaxeGamma.kicad_pro": false,
+ "bitaxe-gamma/bitaxeGamma.kicad_pro": true,
  "buddy-mini/rev.1.0.0/BUDDY_v1.0.0.kicad_pcb": true,
  "buspirate5/bus_pirate_pcb/5-REV10A/REV10a.kicad_pro": true,
  "cheetah/PCB/board.kicad_pro": true,
  "crkbd/pcbs/corne-cherry/hotswap/corne-cherry.kicad_pro": true,
  "cynthion/cynthion.kicad_pro": true,
- "glasgow/hardware/boards/glasgow/revD1/glasgow.kicad_pro": false,
+ "glasgow/hardware/boards/glasgow/revD1/glasgow.kicad_pro": true,
  "icebreaker/hardware/v1.0e/icebreaker.kicad_pro": true,
  "icebreaker/hardware/bitsy-v1.1c/icebreaker-bitsy.kicad_pro": true,
  "icepi-zero/hardware/v1.4/icepi-zero.kicad_pro": true,
@@ -23,6 +23,6 @@
  "sprig/hardware/mainboard_PCB/kicad/sprig_console.kicad_pro": true,
  "stormduino/stormduino Rev2.kicad_pcb": true,
  "tildagon/tildagon-base/tildagon-base.kicad_pro": true,
- "ulx3s/ulx3s.kicad_pcb": false,
+ "ulx3s/ulx3s.kicad_pcb": true,
  "upduino/Board/v3.01/UPduino_v3.01.kicad_pro": true
 }

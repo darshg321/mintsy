@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """How fast boards run on this computer: `site/tools/pace.py PROGRAM [NAME ...]`, into data/pace.json, simulated seconds for each real one.
 
-Each board runs alone, with its copper, as fast as it can, best of three. The computer should have nothing else to do. Boards of others have to be there
+Each board runs alone, with its copper, as fast as it can, three times, and the one in the middle counts. The computer should have nothing else to do. Boards of others have to be there
 (tools/fetch-board.sh), with their programs. Settings and sessions of the user are not touched, and no board is plugged into this computer.
 """
 import json
@@ -23,7 +23,7 @@ CASES = {
     "olimex-esp32-c3": ("olimex-esp32-c3", 5, []),
     "bitaxe-gamma": ("bitaxe-gamma", 5, [("run", 3)]),
     "ramps": ("ramps", 5, []),
-    "corne": ("corne", 1, []),
+    "corne": ("corne", 1, [("run", 2)]),
     "buspirate5": ("buspirate5", 1, [("run", 2)]),
     "picorom": ("picorom", 0.2, []),
     "lumenpnp": ("lumenpnp", 2, [("run", 2)]),
@@ -61,7 +61,7 @@ def main():
                 boardsim("run", seconds)
                 took.append(time.monotonic() - begin)
             boardsim("stop", "pace")
-            paces[name] = float(f"{seconds / min(took):.2g}")
+            paces[name] = float(f"{seconds / sorted(took)[1]:.2g}")
             print(f"{name}: {paces[name]}, in {', '.join(f'{one:.2f}' for one in took)} s, load {os.getloadavg()[0]:.1f}", flush=True)
             file.write_text(json.dumps(dict(sorted(paces.items())), indent=1) + "\n")
 

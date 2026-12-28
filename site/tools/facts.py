@@ -25,9 +25,9 @@ def words(number):
 def slower(times):
     """How many times slower, no finer than it can be measured."""
     if times < 1.4:
-        return "a little"
+        return "hardly slower" if times < 1.15 else "a little slower"
     step = 1 if times < 12 else 5 if times < 100 else 10 ** (len(str(int(times))) - 1)
-    return f"{words(round(times / step) * step)} times"
+    return f"about {words(round(times / step) * step)} times slower"
 
 
 def all(root, here):

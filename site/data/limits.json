@@ -58,7 +58,7 @@
   ],
   [
    "Two busy processors at once",
-   "do not: the two halves of the Corne keyboard run about {{slower_corne}} slower than real, the Bus Pirate 5 about {{slower_buspirate5}}."
+   "can be too much: the two halves of the Corne keyboard run {{slower_corne}} than real, the Bus Pirate 5 {{slower_buspirate5}}."
   ],
   [
    "Many motors",
@@ -66,11 +66,11 @@
   ],
   [
    "A processor that watches pins without a pause",
-   "is the slowest case: the PicoROM is about {{slower_picorom_read}} slower than real while something reads it."
+   "is the slowest case: the PicoROM is {{slower_picorom_read}} than real while something reads it."
   ],
   [
    "FPGAs",
-   "depend on how much happens inside. One whose whole design works at once was about {{slower_icey}} slower than real, and the Icepi Zero, which sends a picture over HDMI, about {{slower_icepi_zero}}."
+   "depend on how much happens inside. One whose whole design works at once was {{slower_icey}} than real, and the Icepi Zero, which sends a picture over HDMI, {{slower_icepi_zero}}."
   ],
   [
    "Other programs do not wait.",
