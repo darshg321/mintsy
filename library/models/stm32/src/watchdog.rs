@@ -4,7 +4,6 @@
 //! `Machine` ends its run slices there.
 use crate::chip::line;
 use crate::events::{NEVER, slot};
-use crate::rcc::LSI_HZ;
 use crate::soc::Soc;
 use board::Ns;
 use cortexm::Cycles;
@@ -16,11 +15,12 @@ pub(crate) struct Iwdg {
     reload: u32,
     /// When it bites, `None` before the first start.
     bites_at: Option<Ns>,
+    lsi_hz: u64,
 }
 
 impl Iwdg {
-    pub fn new() -> Self {
-        Self { unlocked: false, prescaler: 0, reload: 0xFFF, bites_at: None }
+    pub fn new(lsi_hz: u64) -> Self {
+        Self { unlocked: false, prescaler: 0, reload: 0xFFF, bites_at: None, lsi_hz }
     }
 
     pub fn bites_at(&self) -> Option<Ns> {
@@ -29,7 +29,7 @@ impl Iwdg {
 
     fn feed(&mut self, now: Ns) {
         let ticks = u64::from(self.reload + 1) * (4 << self.prescaler.min(6));
-        self.bites_at = Some(now + ticks * 1_000_000_000 / LSI_HZ);
+        self.bites_at = Some(now + ticks * 1_000_000_000 / self.lsi_hz);
     }
 
     pub fn read(&self, offset: u32, _now: Ns) -> u32 {

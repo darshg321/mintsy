@@ -67,6 +67,13 @@ impl Family {
             Self::F4 => 16_000_000,
         }
     }
+    /// The slow one behind the watchdog: DS5319 table 25, DS8626 table 42, typical.
+    pub fn lsi_hz(self) -> u64 {
+        match self {
+            Self::F1 => 40_000,
+            Self::F4 => 32_000,
+        }
+    }
     /// The enable registers in the order of `Rcc::enr`: those of the AHBs, then APB1 and APB2.
     fn gates(self) -> [&'static str; 5] {
         match self {
@@ -448,7 +455,8 @@ impl Chip {
                     [controller @ 1..=2, channel @ 1..=7] => {
                         let stream = (controller - 1) * 8 + channel - 1;
                         let is_same = |known: &Request| {
-                            *known == Request::None || matches!((known, new), (Request::Timer(a, _), Request::Timer(b, _)) if *a == b)
+                            *known == Request::None
+                                || matches!((known, new), (Request::Timer(a, _), Request::Timer(b, _)) if *a == b)
                         };
                         let free = self.requests[stream].iter().position(is_same).ok_or("too many requests at one channel")?;
                         (stream, free)
@@ -497,7 +505,10 @@ impl Chip {
             let Some(function) = function else { continue };
             if self.family == Family::F1 {
                 let signal = Signal::named(name);
-                let values = function.split('/').filter_map(|value| value.parse::<u32>().ok()).fold(0, |set, value| set | 1 << value.min(15));
+                let values = function
+                    .split('/')
+                    .filter_map(|value| value.parse::<u32>().ok())
+                    .fold(0, |set, value| set | 1 << value.min(15));
                 let unit = name.rsplit_once('_').and_then(|(unit, _)| units.get(unit));
                 let remap = unit.and_then(|unit| unit.remap.as_deref()).map(remap).transpose()?;
                 if signal != Signal::None {
@@ -547,6 +558,13 @@ impl Chip {
         let gate = Gate { register: register as u8, bit: bit as u8 };
         let known = |place: &&Place| place.gate == gate && !matches!(place.unit, Unit::Unmodelled(_));
         self.places.iter().find(known).map(|place| place.unit)
+    }
+
+    /// Which converter this gate or reset bit belongs to.
+    pub(crate) fn adc_behind(&self, register: usize, bit: u32) -> usize {
+        let gate = Gate { register: register as u8, bit: bit as u8 };
+        let place = self.places.iter().find(|place| place.unit == Unit::Adc && place.gate == gate);
+        place.and_then(|place| self.adc_at.iter().position(|at| *at == place.at)).unwrap_or(0)
     }
 
     #[inline]

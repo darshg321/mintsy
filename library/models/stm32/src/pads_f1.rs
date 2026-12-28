@@ -88,7 +88,9 @@ impl Soc {
                 }
                 // for an input with pull resistor the output bit says which one
                 let moved = before ^ self.gpio.ports[port].odr;
-                let pulls = (0..16).filter(|pin| moved >> pin & 1 != 0 && self.pad_config(port, *pin) & 15 == 8).fold(0, |p, pin| p | 1 << pin);
+                let pulls = (0..16)
+                    .filter(|pin| moved >> pin & 1 != 0 && self.pad_config(port, *pin) & 15 == 8)
+                    .fold(0, |p, pin| p | 1 << pin);
                 if pulls != 0 {
                     self.pads_apply(mem, port, pulls);
                 }
@@ -125,7 +127,9 @@ impl Soc {
                 if mode == MODE_OUTPUT || mode == MODE_ALTERNATE {
                     let (mcu, pad) = (self.mcu_name.clone(), format!("P{}{pin}", char::from(b'A' + port as u8)));
                     self.fabric.report(Severity::Warning, Kind::Program, &[&mcu, &pad], || {
-                        format!("the firmware uses {pad} of {mcu} as an output, but the pad still belongs to the debug port (JTAG)")
+                        format!(
+                            "the firmware uses {pad} of {mcu} as an output, but the pad still belongs to the debug port (JTAG)"
+                        )
                     });
                 }
                 (mode, pupd) = (MODE_INPUT, held);
@@ -141,7 +145,9 @@ impl Soc {
             return;
         }
         for port in 0..crate::chip::PORTS {
-            let moved = (0..16).filter(|pin| self.pad_signal(port, *pin) != self.gpio.signal_at(port, *pin)).fold(0, |p, pin| p | 1 << pin);
+            let moved = (0..16)
+                .filter(|pin| self.pad_signal(port, *pin) != self.gpio.signal_at(port, *pin))
+                .fold(0, |p, pin| p | 1 << pin);
             if moved != 0 {
                 self.gpio_reconfigure(mem, port, moved);
             }
@@ -157,9 +163,9 @@ impl Soc {
             _ => return Signal::None,
         };
         let wired = |candidate: &&Candidate| {
-            let value = candidate.remap.map_or(0, |field| {
-                (if field.second { self.afio.mapr2 } else { self.afio.mapr }) >> field.shift & field.mask
-            });
+            let value = candidate
+                .remap
+                .map_or(0, |field| (if field.second { self.afio.mapr2 } else { self.afio.mapr }) >> field.shift & field.mask);
             candidate.values >> value & 1 != 0 && self.signal_goes(candidate.signal, is_output)
         };
         let all = &self.chip.candidates[port * 16 + pin];

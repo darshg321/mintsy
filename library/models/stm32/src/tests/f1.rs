@@ -232,7 +232,7 @@ fn flash_pages_are_erased_and_programmed() {
     assert_eq!((rig.mem.read_u16(PAGE), rig.read(FLASH + 0x0C) & 1), (Ok(0xFFFF), 0));
 }
 
-/// 18.3: seconds from the internal 40 kHz oscillator, here 32 kHz as on the F4, with the prescaler set to match.
+/// 18.3: seconds from the internal 40 kHz oscillator.
 #[test]
 fn the_clock_counts_seconds() {
     const RTC: u32 = 0x4000_2800;
@@ -241,7 +241,9 @@ fn the_clock_counts_seconds() {
     rig.write(RCC + 0x24, 1);
     rig.advance_ns(1_000_000);
     rig.write(RCC + 0x20, 2 << 8 | 1 << 15);
-    for (offset, value) in [(0x04, 1 << 4 | 1 << 5), (0x0C, 31_999), (0x18, 0), (0x1C, 100), (0x20, 0), (0x24, 103), (0x00, 3), (0x04, 0)] {
+    for (offset, value) in
+        [(0x04, 1 << 4 | 1 << 5), (0x0C, 39_999), (0x18, 0), (0x1C, 100), (0x20, 0), (0x24, 103), (0x00, 3), (0x04, 0)]
+    {
         rig.write(RTC + offset, value);
     }
     rig.advance_ns(2_500_000_000);
@@ -249,4 +251,44 @@ fn the_clock_counts_seconds() {
     assert_eq!((rig.read(RTC + 0x04) & 3, rig.irq(3)), (1, true), "SECF, no alarm yet");
     rig.advance_ns(1_000_000_000);
     assert_eq!((rig.read(RTC + 0x1C), rig.read(RTC + 0x04) & 3), (103, 3));
+}
+
+/// 7.3.3: every converter has a reset bit of its own.
+#[test]
+fn resetting_one_converter_leaves_the_others_alone() {
+    let mut rig = Rig::of("stm32f103xe", Vec::new());
+    for adc in [ADC1, 0x4001_2800, 0x4001_3C00] {
+        rig.write(adc + 0x08, 1 | 7 << 17 | 1 << 20);
+    }
+    for (bit, left) in [(10, [true, false, true]), (15, [true, false, false]), (9, [false; 3])] {
+        rig.write(RCC + 0x0C, 1 << bit);
+        rig.write(RCC + 0x0C, 0);
+        let on = [ADC1, 0x4001_2800, 0x4001_3C00].map(|adc| rig.read(adc + 0x08) & 1 != 0);
+        assert_eq!(on, left, "after bit {bit}");
+    }
+}
+
+/// Marlin on the F1: two pads over and over, read as words and stored as halfwords.
+#[test]
+fn a_channel_collects_a_continuous_scan() {
+    let mut rig = rig();
+    configure(&mut rig, PA, 0, 0);
+    configure(&mut rig, 0x4001_1000, 4, 0);
+    for (pad, volts) in [("PA0", 3.0), ("PC4", 0.5)] {
+        let pad = rig.pad(pad);
+        rig.soc.fabric.drive(pad, volts, 10.0);
+    }
+    rig.write(RCC + 4, 2 << 14);
+    for (offset, value) in [(0x04, 1 << 8), (0x2C, 1 << 20), (0x34, 14 << 5), (0x08, 1 | 7 << 17 | 1 << 20)] {
+        rig.write(ADC1 + offset, value);
+    }
+    let ccr = 1 << 5 | 1 << 7 | 2 << 8 | 1 << 10; // CIRC, MINC, words from the converter, halfwords in memory
+    for (offset, value) in [(8, ADC1 + 0x4C), (12, 0x2000_0200), (4, 2), (0, ccr), (0, ccr | 1)] {
+        rig.write(DMA1 + 0x08 + offset, value);
+    }
+    rig.modify(ADC1 + 0x08, 0, 1 << 8);
+    rig.modify(ADC1 + 0x08, 0, 1 << 1);
+    rig.modify(ADC1 + 0x08, 0, 1 << 22);
+    rig.advance_ns(1_000_000);
+    assert_eq!([0, 2].map(|offset| rig.mem.read_u16(0x2000_0200 + offset).unwrap()), [3723, 620]);
 }

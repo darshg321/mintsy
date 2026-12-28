@@ -115,8 +115,7 @@ impl Device {
     }
     fn status(&self) -> u32 {
         let done = (0..ENDPOINTS).find(|i| self.endpoints[*i] & (CTR_RX | CTR_TX) != 0);
-        self.istr
-            | done.map_or(0, |index| CTR | index as u32 | if self.endpoints[index] & CTR_RX != 0 { DIR } else { 0 })
+        self.istr | done.map_or(0, |index| CTR | index as u32 | if self.endpoints[index] & CTR_RX != 0 { DIR } else { 0 })
     }
     fn frame(&self, now: Ns) -> u64 {
         self.frames_from.map_or(0, |from| now.saturating_sub(from) / FRAME_NS)

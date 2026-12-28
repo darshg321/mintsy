@@ -42,7 +42,8 @@ pub fn board(entry: &str, hse: f64, has_lse: bool, pulls: &[&str]) -> Result<Boa
         figure(part("BAT1", "Battery", &[("POS", "+3V3"), ("NEG", "GND")]), "volts", 3.3),
         PartSpec { external: true, ..part("PC1", "UsbHost", &host) },
     ];
-    let oscillator = [("PH0", "PH1"), ("PF0", "PF1"), ("OSC_IN", "OSC_OUT"), ("PD0", "PD1")].into_iter().find(|(pad, _)| roles.contains(pad));
+    let oscillator =
+        [("PH0", "PH1"), ("PF0", "PF1"), ("OSC_IN", "OSC_OUT"), ("PD0", "PD1")].into_iter().find(|(pad, _)| roles.contains(pad));
     let watch = has_lse.then_some(("PC14", "PC15"));
     for (reference, hertz, pads) in [("X1", hse * 1e6, oscillator.filter(|_| hse > 0.0)), ("X2", 32_768.0, watch)] {
         let Some((input, output)) = pads else { continue };
@@ -61,6 +62,14 @@ pub fn board(entry: &str, hse: f64, has_lse: bool, pulls: &[&str]) -> Result<Boa
     let nets: BTreeSet<String> = parts.iter().flat_map(|p| p.pins.iter().filter_map(|p| p.net.clone())).collect();
     let nets = nets.into_iter().collect();
     Ok(BoardSpec { name: "chip".into(), processors: vec!["U1".into()], nets, parts, faults: Vec::new() })
+}
+
+/// A thermistor at room temperature at each of these pads, as on printer boards: 100 k to ground, 4.7 k to the supply.
+pub fn warm(spec: &mut BoardSpec, pads: &[&str]) {
+    for pad in pads {
+        spec.parts.push(figure(part(&format!("R-{pad}"), "Resistor", &[("1", "+3V3"), ("2", pad)]), "ohms", 4700.0));
+        spec.parts.push(figure(part(&format!("NTC-{pad}"), "Resistor", &[("1", pad), ("2", "GND")]), "ohms", 100_000.0));
+    }
 }
 
 /// A board with one processor and the computer at the other end of its USB cable.

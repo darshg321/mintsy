@@ -161,9 +161,18 @@ impl Soc {
         }
     }
 
+    pub(crate) fn adc_reset_one(&mut self, n: usize) {
+        let stream = self.adc.units[n].stream;
+        let fresh = Adcs::new(self.chip.family);
+        self.adc.units[n] = Unit { stream, ..fresh.units[n].clone() };
+        self.events.set(slot::ADC + n, NEVER);
+        self.set_irq(line::ADC + n, false);
+    }
+
     /// HCLK cycles per ADC clock.
     fn adc_clock(&self) -> Cycles {
-        let divider = if self.chip.family == Family::F1 { self.rcc.adc_divider() } else { u64::from((self.adc.ccr >> 16 & 3) * 2 + 2) };
+        let divider =
+            if self.chip.family == Family::F1 { self.rcc.adc_divider() } else { u64::from((self.adc.ccr >> 16 & 3) * 2 + 2) };
         self.apb2() * divider
     }
 
@@ -220,7 +229,11 @@ impl Soc {
         if hz > rated {
             let (mcu, name) = (self.mcu_name.clone(), format!("ADC{}", n + 1));
             self.fabric.report(Severity::Warning, Kind::Limits, &[&mcu, &name], || {
-                format!("{name} of {mcu} is clocked at {:.0} MHz but rated for {} MHz: its readings are off", hz as f64 / 1e6, rated / 1_000_000)
+                format!(
+                    "{name} of {mcu} is clocked at {:.0} MHz but rated for {} MHz: its readings are off",
+                    hz as f64 / 1e6,
+                    rated / 1_000_000
+                )
             });
         }
     }

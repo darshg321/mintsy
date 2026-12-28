@@ -1,5 +1,5 @@
 //! Runs a firmware on a chip of the library that has nothing but its supply, a crystal and a USB cable, to see how far it gets and
-//! what it does not find. `cargo run --profile fast -p e2e --example chip -- stm32f40x firmware.bin [hse=8] [lse] [ms=3000] [pull=PB6,PB7] [LINE...]`
+//! what it does not find. `cargo run --profile fast -p e2e --example chip -- stm32f40x firmware.bin [hse=8] [lse] [ms=3000] [pull=PB6,PB7] [warm=PA0] [LINE...]`
 //!
 //! In place of the entry stands a `board.toml` for a whole board, which may name another firmware than its own.
 //!
@@ -17,11 +17,13 @@ fn main() -> Result<(), String> {
     let (Some(entry), Some(firmware)) = (words.next(), words.next()) else {
         return Err("usage: chip ENTRY FIRMWARE [LINE...]".into());
     };
+    let mut warm: Vec<String> = Vec::new();
     let (mut hse, mut lse, mut ms, mut pulls, mut lines) = (8.0, false, 3000, Vec::new(), Vec::new());
     for word in words {
         match word.split_once('=') {
             Some(("hse", mhz)) => hse = mhz.parse::<f64>().map_err(|e| e.to_string())?,
             Some(("ms", time)) => ms = time.parse::<u64>().map_err(|e| e.to_string())?,
+            Some(("warm", pads)) => warm = pads.split(',').map(str::to_owned).collect(),
             Some(("pull", pads)) => pulls = pads.split(',').map(str::to_owned).collect(),
             _ if word == "lse" => lse = true,
             _ => lines.push(word),
@@ -39,7 +41,9 @@ fn main() -> Result<(), String> {
         return run(&loaded.spec, &programs, ms, lines);
     }
     let pulls: Vec<&str> = pulls.iter().map(String::as_str).collect();
-    let spec = e2e::chip::board(&entry, hse, lse, &pulls)?;
+    let mut spec = e2e::chip::board(&entry, hse, lse, &pulls)?;
+    let warm: Vec<&str> = warm.iter().map(String::as_str).collect();
+    e2e::chip::warm(&mut spec, &warm);
     let program = Program { processor: "U1".into(), file: firmware.into(), ..Program::default() };
     run(&spec, &[program], ms, lines)
 }
@@ -64,8 +68,13 @@ fn run(spec: &BoardSpec, programs: &[Program], ms: u64, lines: Vec<String>) -> R
                 uarts.entry(name).or_default().push(byte.value);
             }
         }
-        let findings: Vec<String> =
-            machine.board().findings().iter().skip(told).map(|f| format!("{:?} {}: {}", f.severity, f.kind.name(), f.message)).collect();
+        let findings: Vec<String> = machine
+            .board()
+            .findings()
+            .iter()
+            .skip(told)
+            .map(|f| format!("{:?} {}: {}", f.severity, f.kind.name(), f.message))
+            .collect();
         told += findings.len();
         findings.iter().for_each(|text| println!("[{:>6} ms] {text}", tick * 10));
         if let Err(why) = outcome {
@@ -111,6 +120,11 @@ fn run(spec: &BoardSpec, programs: &[Program], ms: u64, lines: Vec<String>) -> R
         ms as f64 / 1e3 / began.elapsed().as_secs_f64()
     );
     println!("pads {}", status["pins"]);
+    for part in spec.parts.iter().filter(|part| part.reference.starts_with("NTC")) {
+        let board = machine.board();
+        let id = board.part(&part.reference).and_then(|part| board.pin_of(part, "1"));
+        println!("{}: {:.2?} V", part.reference, id.and_then(|id| board.volts(id)));
+    }
     for part in spec.parts.iter().filter(|part| part.model == "UsbHost") {
         for pin in part.pins.iter().filter_map(|pin| Some((pin.name.as_str(), pin.net.as_deref()?))) {
             let board = machine.board();

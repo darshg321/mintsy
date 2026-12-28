@@ -1,13 +1,12 @@
 //! RCC (RM0090 chapter 7): clock tree, peripheral clock gates and resets, reset flags. Also PWR (chapter 5).
 //!
 //! The F1 (RM0008 chapter 7) has the same registers under other addresses, `f1_offset`, and another PLL.
-use crate::chip::{Family, Gate, line};
+use crate::chip::{Family, Gate, Unit, line};
 use crate::events::{NEVER, slot};
 use crate::soc::Soc;
 use board::{Kind, Ns, Severity};
 use cortexm::{Cycles, Memory};
 
-pub(crate) const LSI_HZ: u64 = 32_000;
 /// DS8626 table 38: 2 ms typical. Kept shorter because start-up loops count iterations, and the core model
 /// does not charge flash wait states for them.
 const HSE_START: Ns = 500_000;
@@ -196,7 +195,7 @@ impl Rcc {
     pub fn rtc_hz(&self) -> Option<u64> {
         match self.bdcr >> 8 & 3 {
             1 => self.lse_hz.filter(|_| self.lse.ready),
-            2 => self.lsi.ready.then_some(LSI_HZ),
+            2 => self.lsi.ready.then_some(self.family.lsi_hz()),
             3 if self.family == Family::F1 => self.hse_hz.filter(|_| self.hse.ready).map(|hz| hz / 128),
             3 => match self.cfgr >> 16 & 31 {
                 n @ 2.. => self.hse_hz.filter(|_| self.hse.ready).map(|hz| hz / u64::from(n)),
@@ -349,7 +348,10 @@ impl Soc {
                 format!("but is rated for {:.0} MHz; the crystal may not be the one the firmware expects", mhz(limits.hclk));
             mistakes.push((severity, Kind::Limits, format!("it runs at {:.1} MHz {text}{end}", mhz(hz))));
         } else {
-            let (needed, set) = ((hz - 1) / limits.wait_state, u64::from(if r.family == Family::F1 { self.pages.wait_states() } else { self.flash.wait_states() }));
+            let (needed, set) = (
+                (hz - 1) / limits.wait_state,
+                u64::from(if r.family == Family::F1 { self.pages.wait_states() } else { self.flash.wait_states() }),
+            );
             if set < needed {
                 let text =
                     format!("it runs at {:.0} MHz with {set} flash wait states but needs {needed}; it will crash", mhz(hz));
@@ -500,8 +502,11 @@ impl Soc {
     /// Peripherals whose reset bit is set go back to their reset state.
     fn reset_units(&mut self, mem: &mut Memory, bus: usize, bits: u32) {
         for bit in (0..32).filter(|b| bits >> b & 1 != 0) {
-            if let Some(unit) = self.chip.behind_gate(bus, bit) {
-                self.reset_unit(mem, unit);
+            match self.chip.behind_gate(bus, bit) {
+                // the F4 has one reset bit for all three converters, the F1 one for each
+                Some(Unit::Adc) if self.chip.family == Family::F1 => self.adc_reset_one(self.chip.adc_behind(bus, bit)),
+                Some(unit) => self.reset_unit(mem, unit),
+                None => {}
             }
         }
     }

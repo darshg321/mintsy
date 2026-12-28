@@ -134,6 +134,12 @@ impl Request {
     }
 }
 
+impl Default for Wire {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Wire {
     pub fn new() -> Self {
         Self {

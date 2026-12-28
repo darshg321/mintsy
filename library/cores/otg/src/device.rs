@@ -3,9 +3,9 @@
 //! Commands that take a few PHY clocks on silicon (core reset, FIFO flush, endpoint disable) finish at once, so
 //! firmware polling for their end always gets it. Host mode is not modelled: its registers read as zero and forcing
 //! it takes the device off the bus.
-use super::wire::Controller;
 use super::Chip;
 use super::fifo::FifoRam;
+use super::wire::Controller;
 use board::Ns;
 use std::collections::VecDeque;
 
@@ -835,4 +835,3 @@ impl Controller for Device {
         self.expects_odd(n)
     }
 }
-

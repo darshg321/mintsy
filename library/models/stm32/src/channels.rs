@@ -64,7 +64,8 @@ impl Soc {
             0x04 => {
                 for n in 0..7 {
                     let bits = value >> (n * 4) & 15;
-                    let mask = if bits & 1 != 0 { 0x38 } else { (bits >> 1 & 1) << 5 | (bits >> 2 & 1) << 4 | (bits >> 3 & 1) << 3 };
+                    let mask =
+                        if bits & 1 != 0 { 0x38 } else { (bits >> 1 & 1) << 5 | (bits >> 2 & 1) << 4 | (bits >> 3 & 1) << 3 };
                     self.dma_clear_flags(first + n, mask);
                 }
             }
@@ -107,7 +108,8 @@ impl Soc {
     }
 
     fn channels_sync(&mut self, mem: &mut Memory, first: usize, offset: u32) {
-        let channels = if offset < 8 { 0..7 } else { ((offset as usize - 8) / 20).min(6)..((offset as usize - 8) / 20).min(6) + 1 };
+        let channels =
+            if offset < 8 { 0..7 } else { ((offset as usize - 8) / 20).min(6)..((offset as usize - 8) / 20).min(6) + 1 };
         for s in channels.map(|n| first + n) {
             if self.dma.streams[s].enabled() {
                 self.dma_kick(mem, s);

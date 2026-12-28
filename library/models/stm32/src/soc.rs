@@ -118,7 +118,7 @@ impl Soc {
             reference: fabric.pin_of(part, "VREF+").or_else(|| fabric.pin_of(part, "VDDA")),
             rtc: Rtc::new(),
             backup: vec![0; 1024],
-            iwdg: Iwdg::new(),
+            iwdg: Iwdg::new(chip.family.lsi_hz()),
             wwdg: Wwdg::new(),
             crc: Crc::new(),
             rng: Rng::new(),
@@ -156,7 +156,7 @@ impl Soc {
             self.reset_unit(mem, unit);
         }
         self.rng = Rng::new();
-        self.iwdg = Iwdg::new();
+        self.iwdg = Iwdg::new(self.chip.family.lsi_hz());
         self.otg.reset();
         self.usb_device.reset();
         self.flash_reset();

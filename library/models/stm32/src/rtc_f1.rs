@@ -109,7 +109,8 @@ impl Soc {
             _ if !is_open => {} // the backup domain is write-protected (RM0008 5.4.1)
             0x08 | 0x0C => {
                 c.rebase(now);
-                c.prescaler = if offset == 0x08 { (half & 15) << 16 | c.prescaler & 0xFFFF } else { c.prescaler & 0xF_0000 | half };
+                c.prescaler =
+                    if offset == 0x08 { (half & 15) << 16 | c.prescaler & 0xFFFF } else { c.prescaler & 0xF_0000 | half };
             }
             0x18 | 0x1C => {
                 c.rebase(now);

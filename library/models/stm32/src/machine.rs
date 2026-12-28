@@ -451,7 +451,8 @@ impl<A: Arch> Stm32<A> {
         let (plus, minus) = (volts("PA12", "DP"), volts("PA11", "DM"));
         // a chip without a pull-up of its own at D+ has one on the board, and that is how a computer notices it
         let has_own_pull_up = !self.soc.chip.has_usb_device;
-        let plugged = plus.is_some_and(|volts| (volts < LINE_LOW) == has_own_pull_up) && minus.is_some_and(|volts| volts < LINE_LOW);
+        let plugged =
+            plus.is_some_and(|volts| (volts < LINE_LOW) == has_own_pull_up) && minus.is_some_and(|volts| volts < LINE_LOW);
         let wired = plugged && self.soc.usb_routed();
         let vbus = self.pin("PA9").and_then(|p| board.volts(p)).is_some_and(|v| v >= VBUS_VALID);
         let clock_ok = self.soc.usb_clock_ok();
