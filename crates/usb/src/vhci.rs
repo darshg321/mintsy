@@ -69,10 +69,10 @@ impl Helper {
         let end =
             Command::new(program).args(words).args(order).stdin(line).stdout(Stdio::null()).stderr(Stdio::piped()).output()?;
         let said = String::from_utf8_lossy(&end.stderr);
-        match end.status.success() {
-            true => Ok(()),
-            false => Err(io::Error::other(said.lines().next_back().unwrap_or("not allowed").to_owned())),
+        if end.status.success() {
+            return Ok(());
         }
+        Err(io::Error::other(said.lines().next_back().unwrap_or("not allowed").to_owned()))
     }
 }
 

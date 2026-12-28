@@ -268,7 +268,7 @@ static COMMANDS: &[Command] = &[
     ], Does::Board(act::memory)),
     // ---- serial ports and USB
     command("usb", "USB devices of the board that a computer sees, with their serial ports", &[], Does::Board(serial::usb)),
-    command("usb connect", "Plug the USB devices of the board into this computer, where every program finds them, also keyboards, mice, disks and network adapters; the others come by themselves when the computer is set up for it. They leave while the computer sleeps", &[], Does::Board(serial::connect)),
+    command("usb connect", "Plug all USB devices of the board into this computer, also keyboards, mice, disks and network adapters, which do not come by themselves like the others", &[], Does::Board(serial::connect)),
     command("usb disconnect", "Take them out again, for as long as this board runs; the serial ports are then for the commands here", &[], Does::Board(serial::disconnect)),
     command("setup usb", "What an administrator has to allow once for `usb connect`, as commands to run; nothing is run", &[], Does::Alone(serial::setup)),
     command("serial list", "Serial ports of the board", &[], Does::Board(serial::list)),
