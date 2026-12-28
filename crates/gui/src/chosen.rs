@@ -85,7 +85,7 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
                 ui.label(RichText::new(&title).font(theme::strong()));
                 match &thing {
                     Thing::Part { name, .. } if board.part(name).is_some_and(|part| !part.external) => {
-                        value(app, ui, name, about)
+                        value(app, ui, name, about);
                     }
                     _ => {
                         let text = dim(ui, about);

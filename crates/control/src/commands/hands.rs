@@ -277,7 +277,9 @@ fn plug_new(world: &mut World, args: &Args) -> Result {
     }
     if let Some(at) = args.text("at") {
         let own = super::connect::wires(world, at, &model)?;
-        own.into_iter().for_each(|(role, ends)| _ = wires.entry(role).or_insert(ends));
+        for (role, ends) in own {
+            wires.entry(role).or_insert(ends);
+        }
     }
     if wires.is_empty() {
         let hint = match models::need(&model) {

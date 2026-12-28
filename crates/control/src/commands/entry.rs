@@ -199,7 +199,7 @@ pub fn edit(args: &Args) -> Result {
     }
     let head = library.head(&id).ok_or_else(gone)?;
     let text = host::fs::read_to_string(&head.path).map_err(|error| format!("{}: {error}", head.path.display()))?;
-    let mut result = judged(head, &mut Verifier::default(), Vec::new(), Vec::new());
+    let mut result = judged(head, &mut Verifier::default(), &[], Vec::new());
     result["file"] = json!(head.path);
     result["is_your_own"] = json!(head.user);
     if !head.user {
@@ -296,11 +296,11 @@ fn check_one(head: &Head, verifier: &mut Verifier) -> Value {
         .filter(|source| is_wanted(source))
         .map(|source| check_crate(head, source, &mut wrong))
         .collect();
-    judged(head, verifier, crates, wrong)
+    judged(head, verifier, &crates, wrong)
 }
 
 /// What is wrong in an entry besides `wrong`, and what is missing. `crates`: what is known about its models by now.
-fn judged(head: &Head, verifier: &mut Verifier, crates: Vec<Value>, mut wrong: Vec<Value>) -> Value {
+fn judged(head: &Head, verifier: &mut Verifier, crates: &[Value], mut wrong: Vec<Value>) -> Value {
     let mut result = json!({ "entry": head.id, "file": head.file, "good": false, "model": crates });
     let draft = match head.draft() {
         Ok(draft) => draft,

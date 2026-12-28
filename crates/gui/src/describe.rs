@@ -39,7 +39,7 @@ enum Step {
     },
     /// The entry is being made.
     Making(Asked),
-    Text(Box<Text>),
+    Entry(Box<Draft>),
 }
 
 struct Model {
@@ -51,7 +51,7 @@ struct Model {
     fits: bool,
 }
 
-struct Text {
+struct Draft {
     entry: String,
     /// The library that it is in, if that is not the user's own.
     into: Option<String>,
@@ -76,7 +76,7 @@ fn text(value: &Value) -> String {
     value.as_str().unwrap_or_default().to_owned()
 }
 
-impl Text {
+impl Draft {
     fn new(link: &Link, entry: String, into: Option<String>) -> Self {
         let mut given = json!({ "entry": entry });
         if let Some(into) = &into {
@@ -190,23 +190,23 @@ impl App {
     }
     /// Opens an entry that is there. `library`: where it is.
     pub fn edit_entry(&mut self, entry: &str, library: Option<&str>, part: Option<&str>) {
-        if self.describe.as_ref().is_some_and(|open| matches!(&open.step, Step::Text(text) if text.entry == entry)) {
+        if self.describe.as_ref().is_some_and(|open| matches!(&open.step, Step::Entry(text) if text.entry == entry)) {
             self.writes = true;
             return;
         }
         self.close_entry();
         self.writes = true;
-        let text = Text::new(&self.link, entry.to_owned(), library.map(str::to_owned));
+        let text = Draft::new(&self.link, entry.to_owned(), library.map(str::to_owned));
         self.describe = Some(Describe {
             part: part.map(str::to_owned),
             board: self.start.from.clone(),
             title: entry.to_owned(),
-            step: Step::Text(Box::new(text)),
+            step: Step::Entry(Box::new(text)),
             failed: None,
         });
     }
     pub fn close_entry(&mut self) {
-        if let Some(Describe { step: Step::Text(text), .. }) = &mut self.describe {
+        if let Some(Describe { step: Step::Entry(text), .. }) = &mut self.describe {
             text.finish(&self.link);
         }
         (self.describe, self.writes) = (None, false);
@@ -231,12 +231,12 @@ pub fn catch_up(app: &mut App) {
                 Ok(answer) => {
                     let entry = text(&answer["entry"]);
                     open.title.clone_from(&entry);
-                    open.step = Step::Text(Box::new(Text::new(&app.link, entry, None)));
+                    open.step = Step::Entry(Box::new(Draft::new(&app.link, entry, None)));
                 }
                 Err(why) => open.failed = Some(why),
             }
         }
-        Step::Text(text) => open.failed = text.catch_up(&app.link, &app.ctx).or(open.failed.take()),
+        Step::Entry(text) => open.failed = text.catch_up(&app.link, &app.ctx).or(open.failed.take()),
     }
 }
 
@@ -269,7 +269,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 Frame::NONE.inner_margin(Margin::same(14)).show(ui, |ui| ui.label("Making the entry"));
             }
             Step::Models { .. } => stays = models(app, ui, &mut open),
-            Step::Text(_) => stays = entry(app, ui, &mut open),
+            Step::Entry(_) => stays = entry(app, ui, &mut open),
         }
     });
     if app.describe.is_none() {
@@ -375,7 +375,7 @@ impl Wrong {
 /// Returns whether the page stays.
 fn entry(app: &mut App, ui: &mut Ui, open: &mut Describe) -> bool {
     let Describe { part, step, .. } = open;
-    let Step::Text(own) = step else { return true };
+    let Step::Entry(own) = step else { return true };
     let c = theme::of(ui);
     let mut stays = true;
     let mut wrong: Vec<Wrong> = own.reads["wrong"].as_array().into_iter().flatten().map(Wrong::read).collect();
@@ -472,7 +472,7 @@ fn entry(app: &mut App, ui: &mut Ui, open: &mut Describe) -> bool {
                 own.guide = Some(app.link.ask("parts guide", json!({ "about": "entry" })));
             }
             ui.add_space(4.0);
-            let file = own.reads["file"].as_str().map(crate::title::short_path).unwrap_or_default();
+            let file = own.reads["file"].as_str().map_or_default(crate::title::short_path);
             let place = if host::IN_BROWSER {
                 "It is kept while you type, and goes along when you download the project.".to_owned()
             } else {
@@ -489,7 +489,7 @@ fn entry(app: &mut App, ui: &mut Ui, open: &mut Describe) -> bool {
 }
 
 /// The documents that the entry names.
-fn sheets(app: &App, ui: &mut Ui, own: &mut Text) {
+fn sheets(app: &App, ui: &mut Ui, own: &mut Draft) {
     ui.label(RichText::new("Data sheet").font(theme::strong()));
     let list = own.reads["datasheets"].as_array().cloned().unwrap_or_default();
     let mut is_missing = false;
@@ -533,7 +533,7 @@ fn sheets(app: &App, ui: &mut Ui, own: &mut Text) {
     }
 }
 
-fn editor(ui: &mut Ui, own: &mut Text, wrong: &[Wrong]) {
+fn editor(ui: &mut Ui, own: &mut Draft, wrong: &[Wrong]) {
     const NUMBERS: f32 = 44.0;
     let c = theme::of(ui);
     let inks = [c.ink, c.dim, c.accent, c.warning];

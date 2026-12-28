@@ -52,11 +52,9 @@ try {
     await browser.pause(400);
     const before = await lights();
     // where SW1 is in a window of 1280 x 800, once its details are open at the right
-    for (let press = 0; press < 3 && (await lights()) === before; press++) {
-      // a computer that is busy can take a press and its end for one moment
-      await browser.click(528, 609, 400);
-      await browser.pause(1500);
-    }
+    // press and release come at once: it is a click all the same, however long the picture takes
+    await browser.click(528, 609, 0);
+    await browser.pause(1500);
     assert.notEqual(await lights(), before, "the display shows the same as before");
     await picture("3-chosen");
   });

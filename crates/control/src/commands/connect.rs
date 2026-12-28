@@ -20,7 +20,7 @@ const ALIKE: &[&[&str]] = &[
 
 /// One contact of a connector.
 struct Pin {
-    pin: String,
+    place: String,
     name: String,
     net: String,
 }
@@ -30,7 +30,7 @@ fn pins_of(world: &World, part: &str) -> Result<(String, Vec<Pin>), String> {
     let spec = spec.ok_or_else(|| format!("no connector {part} on the board; `board` with full lists its parts"))?;
     let pin = |pin: &board::PinSpec| {
         let name = if pin.name == pin.number { String::new() } else { pin.name.clone() };
-        Some(Pin { pin: format!("{}.{}", spec.reference, pin.number), name, net: pin.net.clone()? })
+        Some(Pin { place: format!("{}.{}", spec.reference, pin.number), name, net: pin.net.clone()? })
     };
     Ok((spec.reference.clone(), spec.pins.iter().filter_map(pin).collect()))
 }
@@ -70,7 +70,7 @@ pub fn wires(world: &World, part: &str, model: &str) -> Result<BTreeMap<String, 
     let contacts = models::need(model)?.roles;
     let found = meet(contacts, &pins);
     let wires: BTreeMap<String, Vec<String>> =
-        contacts.iter().zip(found).filter_map(|(contact, pin)| Some(((*contact).to_owned(), vec![pin?.pin.clone()]))).collect();
+        contacts.iter().zip(found).filter_map(|(contact, pin)| Some(((*contact).to_owned(), vec![pin?.place.clone()]))).collect();
     if wires.is_empty() {
         return Err(format!(
             "no pin of {part} is called like a contact of {model}, which are {}: say `wires`",
@@ -91,7 +91,7 @@ pub fn at(world: &World, part: &str, model: Option<&str>) -> Result<Value, Strin
         .map(|entry| (!SUPPLIES.contains(&entry.model.as_str()), entry.name.as_str(), entry.model.as_str()))
         .collect();
     things.sort_unstable();
-    let shown: Vec<Value> = pins.iter().map(|pin| json!({ "pin": pin.pin, "name": pin.name, "net": pin.net })).collect();
+    let shown: Vec<Value> = pins.iter().map(|pin| json!({ "pin": pin.place, "name": pin.name, "net": pin.net })).collect();
     let mut result = json!({
         "at": part, "pins": shown, "things": things.iter().map(|(_, is, model)| json!({ "model": model, "is": is })).collect::<Vec<_>>(),
     });
@@ -99,7 +99,7 @@ pub fn at(world: &World, part: &str, model: Option<&str>) -> Result<Value, Strin
         let row = models::need(model)?;
         let found = meet(row.roles, &pins);
         let contacts =
-            row.roles.iter().zip(found).map(|(contact, pin)| json!({ "contact": contact, "pin": pin.map(|pin| &pin.pin) }));
+            row.roles.iter().zip(found).map(|(contact, pin)| json!({ "contact": contact, "pin": pin.map(|pin| &pin.place) }));
         result["model"] = json!(model);
         result["contacts"] = contacts.collect();
         result["gives_power"] = json!(!row.supplies.is_empty() && SUPPLIES.contains(&model));
@@ -113,10 +113,10 @@ mod tests {
 
     #[test]
     fn contacts_that_are_called_alike_meet() {
-        let pin = |number: u8, name: &str, net: &str| Pin { pin: format!("J1.{number}"), name: name.into(), net: net.into() };
+        let pin = |number: u8, name: &str, net: &str| Pin { place: format!("J1.{number}"), name: name.into(), net: net.into() };
         let pins = [pin(1, "", "GND"), pin(2, "", "+3V3"), pin(3, "Pin_3", "/I2C_SCL"), pin(4, "Pin_4", "/I2C_SDA")];
         let met = |contacts: &[&str]| -> Vec<Option<String>> {
-            meet(contacts, &pins).into_iter().map(|pin| pin.map(|pin| pin.pin.clone())).collect()
+            meet(contacts, &pins).into_iter().map(|pin| pin.map(|pin| pin.place.clone())).collect()
         };
         let some = |pin: &str| Some(pin.to_owned());
         assert_eq!(met(&["VCC", "GND", "SCL", "SDA", "INT"]), [some("J1.2"), some("J1.1"), some("J1.3"), some("J1.4"), None]);

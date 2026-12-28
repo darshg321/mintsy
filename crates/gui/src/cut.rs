@@ -150,7 +150,7 @@ mod tests {
         assert_eq!(one(vec![[1.0, 3.0], [6.0, 3.0]]), [[[1.0, 3.0], [2.0, 3.0]], [[4.0, 3.0], [6.0, 3.0]]], "not over a cut-out");
         let bent = vec![[6.0, 1.0], [6.0, 6.0], [12.0, 6.0]];
         assert_eq!(one(bent.clone()), [bent], "nothing changes inside");
-        assert!(one(vec![[12.0, 1.0], [13.0, 2.0]]).is_empty());
+        assert_eq!(one(vec![[12.0, 1.0], [13.0, 2.0]]), [] as [Loop; 0]);
         let no_edge = Edge::new(Vec::new());
         assert_eq!(no_edge.lines(vec![vec![[9.0, 9.0], [99.0, 9.0]]]).len(), 1, "a board without an edge keeps everything");
     }
