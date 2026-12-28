@@ -51,6 +51,14 @@ fn run(project: &Project, commands: Option<&Path>) -> Result<(), String> {
         }
         call(command.trim(), given)?;
     }
+    // a board that does not come up is nothing to show, whatever the reason
+    call("run", json!({ "seconds": 0.5 }))?;
+    let findings = call("findings", json!({}))?;
+    let stands = |finding: &&Value| {
+        finding["severity"] == "error" && ["power", "silent", "program"].iter().any(|kind| finding["kind"] == *kind)
+    };
+    let wrong =
+        findings["findings"].as_array().and_then(|all| all.iter().find(stands)).map(|finding| finding["message"].to_string());
     call("speed", json!({ "to": 1 }))?;
     call("stop", json!({}))?;
     desk.end();
@@ -61,7 +69,7 @@ fn run(project: &Project, commands: Option<&Path>) -> Result<(), String> {
     for folder in ["runs", "recordings"] {
         let _ = std::fs::remove_dir_all(project.folder().join(folder));
     }
-    Ok(())
+    wrong.map_or(Ok(()), Err)
 }
 
 fn main() -> Result<(), String> {
