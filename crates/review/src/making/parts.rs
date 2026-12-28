@@ -110,7 +110,19 @@ fn courtyards(check: &mut Check) {
 /// The outline of a part's body as its footprint draws it for assembly.
 fn body(board: &Board, index: usize) -> Option<Shape> {
     let on = Sheet::Fab(usize::from(board.layout.parts[index].back));
-    let drawn = board.drawn_on(on).filter(|(_, drawn)| drawn.part == Some(index)).map(|(_, drawn)| drawn.shape.bounds);
+    // a mark for the machines is copper, not a part
+    if board.layout.parts[index].footprint.to_uppercase().contains("FIDUCIAL") {
+        return None;
+    }
+    let drawn = board.drawn_on(on).filter(|(_, drawn)| drawn.part == Some(index));
+    // the middle of the line is the edge of the part, not the outside of the pen
+    let drawn = drawn.map(|(_, drawn)| {
+        let (bounds, pen) = (drawn.shape.bounds, drawn.width / 2.0);
+        Bounds {
+            min: Point::new(bounds.min.x + pen, bounds.min.y + pen),
+            max: Point::new(bounds.max.x - pen, bounds.max.y - pen),
+        }
+    });
     let bounds = drawn.reduce(Bounds::joined)?;
     let (a, b) = (bounds.min, bounds.max);
     Some(Shape::polygon(vec![a, Point::new(b.x, a.y), b, Point::new(a.x, b.y)], 0.0))
@@ -134,9 +146,17 @@ fn bodies(check: &mut Check, overlaps: &[(f64, [usize; 2], Place)]) {
         return;
     }
     hits.sort_by(|a, b| b.value.unwrap_or(0.0).total_cmp(&a.value.unwrap_or(0.0)));
+    /// Parts and their placement vary by about this much.
+    const VARIES: f64 = 0.2;
     let title = format!("Pairs of parts whose bodies overlap: {}", hits.len());
-    let why = "As their footprints draw them, both cannot be there, unless one is lower and fits below the other.";
-    let remark = Remark::new("bodies-overlap", Area::Assembly, Verdict::Worth, title, why)
+    let is_clear = hits[0].value.unwrap_or(0.0) > VARIES;
+    let why = if is_clear {
+        "As their footprints draw them, both cannot be there, unless one is lower and fits below the other."
+    } else {
+        "As their footprints draw them they touch. Parts vary by about as much, so they may still fit side by side."
+    };
+    let verdict = if is_clear { Verdict::Worth } else { Verdict::Minor };
+    let remark = Remark::new("bodies-overlap", Area::Assembly, verdict, title, why)
         .found("deepest overlap", hits[0].value.unwrap_or(0.0), "mm")
         .sure(Sure::Likely, Basis::Drawing)
         .source("the outlines on the Fab layers of the footprints")

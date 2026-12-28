@@ -49,9 +49,17 @@ impl<'a> Numbers<'a> {
         let pads = || self.board.circuit.nets[net].pads.iter().copied();
         let measured = pads().filter(|pad| self.amps(*pad) < -1e-4).min_by(|a, b| self.amps(*a).total_cmp(&self.amps(*b)));
         let told = || pads().find(|pad| layout.pads[*pad].pin_type == "power_out");
+        // a regulator whose symbol calls all its pins passive still names them
+        let named = || {
+            let is_out = |pad: &usize| {
+                let name = layout.pads[*pad].function.to_uppercase();
+                name.starts_with("VOUT") || matches!(name.as_str(), "OUT" | "VO" | "OUTPUT")
+            };
+            pads().find(|pad| self.class(*pad) == Class::Chip && is_out(pad))
+        };
         let coil = || pads().find(|pad| matches!(self.class(*pad), Class::Inductor | Class::Ferrite));
         let plug = || pads().find(|pad| self.class(*pad) == Class::Connector);
-        measured.or_else(told).or_else(coil).or_else(plug)
+        measured.or_else(told).or_else(named).or_else(coil).or_else(plug)
     }
 
     /// How to name the currents in a report.

@@ -2,9 +2,10 @@
 use crate::circuit::Role;
 use crate::numbers::Numbers;
 use crate::{Area, Place, Remark, Verdict};
+use kicad::layout::NetId;
 use physics::Unit;
-use physics::direct::Network;
-use physics::heat::Conductor;
+use physics::direct::{Flow, Network};
+use physics::heat::{Conductor, Trace};
 use std::collections::BTreeMap;
 
 /// Currents below this warm nothing on any board.
@@ -15,6 +16,33 @@ pub const WARM: f64 = 20.0;
 const HOT: f64 = 70.0;
 /// Part of a supply that its copper may take; chips allow 5 to 10 % for everything together.
 pub const DROP: f64 = 0.02;
+
+/// Tracks and vias are judged one by one. Of an area only its narrowest place is known, as amperes for each millimetre; what that heats
+/// depends on how long the narrow place is.
+fn areas(numbers: &Numbers, net: NetId, flow: &Flow, total: f64) {
+    /// The strip that is taken instead.
+    const STRIP: f64 = 5.0;
+    let board = numbers.board;
+    let Some(most) = flow.areas.iter().copied().max_by(|a, b| a.amps_per_mm.total_cmp(&b.amps_per_mm)) else { return };
+    let strip = Trace {
+        width_mm: STRIP,
+        thickness_mm: board.layout.copper_thickness(most.layer).filter(|mm| *mm > 0.0).unwrap_or(0.035),
+        length_mm: 20.0,
+        outer: board.is_outer(most.layer),
+        board_mm: board.thickness(),
+        sheets: [None; 4],
+    };
+    if strip.rise((most.amps_per_mm * STRIP).min(total)).value > WARM {
+        numbers.silent.borrow_mut().push(format!(
+            "how warm the copper area of {} gets where it is narrowest: {:.1} A for each millimetre at {:.1}, {:.1} on {}",
+            board.layout.nets[net],
+            most.amps_per_mm,
+            most.x_mm,
+            most.y_mm,
+            board.layer_name(most.layer)
+        ));
+    }
+}
 
 pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
     let board = numbers.board;
@@ -47,9 +75,17 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
         }
         let network = Network::new(numbers.copper, id);
         let Some(direct) = network.from_pad(source) else { continue };
+        if net.role == Role::Supply && net.volts.is_none() {
+            numbers.silent.borrow_mut().push(format!(
+                "what the copper of {} takes from its voltage, which nobody knows: {} flow there",
+                board.layout.nets[id],
+                physics::readable(total, Unit::Ampere)
+            ));
+        }
         let currents: Vec<(usize, f64)> = currents.into_iter().filter(|(pad, _)| direct.is_connected(*pad)).collect();
         let flow = direct.flow(&currents);
         looked += 1;
+        areas(numbers, id, &flow, total);
         let place = |at| Place { nets: vec![board.layout.nets[id].clone()], ..Place::at(at) };
         for own in flow.tracks.iter().filter(|own| own.amps.abs() > SMALL) {
             let track = &board.layout.tracks[own.track];

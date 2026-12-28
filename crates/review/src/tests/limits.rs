@@ -90,6 +90,26 @@ fn a_peg_of_a_socket_does_not_stop_an_order() {
     assert!(remark(&pcbway, "slot-bare").source.contains("contact your sales"), "{}", remark(&pcbway, "slot-bare").source);
 }
 
+/// Two resistors in one place, of which one is left out.
+#[test]
+fn a_part_that_is_left_out_is_in_nobodys_way() {
+    let part = |reference: &str, value: &str, x: f64| {
+        format!(
+            r#"(footprint "R:R_1206" (layer "F.Cu") (at {x} 15) (property "Reference" "{reference}" (at 0 0 0) (layer "F.Fab"))
+            (property "Value" "{value}" (at 0 0 0) (layer "F.Fab")) (attr smd)
+            (fp_rect (start -1.6 -0.8) (end 1.6 0.8) (stroke (width 0.1) (type solid)) (layer "F.Fab"))
+            (fp_rect (start -1.8 -1) (end 1.8 1) (stroke (width 0.05) (type solid)) (layer "F.CrtYd"))
+            (pad "1" smd rect (at -1.4 0) (size 1 1.6) (layers "F.Cu" "F.Mask" "F.Paste") (net 2 "A"))
+            (pad "2" smd rect (at 1.4 0) (size 1 1.6) (layers "F.Cu" "F.Mask" "F.Paste") (net 3 "B")))"#
+        )
+    };
+    let pair = |value: &str, apart: f64| {
+        of(&judged(&(part("R1", "0", 10.0) + &part("R2", value, 10.0 + apart)), "jlcpcb"), "bodies-overlap").map(|own| own.0)
+    };
+    assert_eq!((pair("0", 1.0), pair("DNI", 1.0)), (Some(Verdict::Worth), None));
+    assert_eq!((pair("0", 3.05), pair("0", 3.15)), (Some(Verdict::Minor), None), "0.15 mm, and what the pen draws alone");
+}
+
 #[test]
 fn a_hair_below_a_limit_is_at_the_limit() {
     // the ring of the pads on many headers: 0.175 mm, where 0.18 are stated
@@ -103,4 +123,21 @@ fn a_hair_below_a_limit_is_at_the_limit() {
         |size: f64| of(&judged(&pad(size), "jlcpcb"), "pad-ring").map(|(verdict, standing, ..)| (verdict, standing.unwrap()));
     assert_eq!(ring(0.85), Some((Verdict::Minor, Standing::Near)));
     assert_eq!(ring(0.75), Some((Verdict::Worth, Standing::Asks)));
+    let width = |mm: f64| of(&judged(&track(5.0, mm, 2), "jlcpcb"), "track-width").unwrap().1.unwrap();
+    assert_eq!([width(0.096), width(0.09)], [Standing::Near, Standing::Risky], "copper is held to less than holes");
+}
+
+#[test]
+fn copper_that_the_maker_takes_back() {
+    // a bare hole of 1 mm at (10, 10), and a track of this width whose edge is 0.12 mm from its wall
+    let beside = |width: f64| {
+        let x = 10.0 + 0.5 + 0.12 + width / 2.0;
+        let hole = r#"(footprint "L:H" (layer "F.Cu") (at 10 10) (property "Reference" "H1" (at 0 0 0) (layer "F.Fab"))
+            (pad "" np_thru_hole circle (at 0 0) (size 1 1) (drill 1) (layers "*.Cu" "*.Mask")))"#;
+        let track = format!(r#"(segment (start {x} 5) (end {x} 15) (width {width}) (layer "F.Cu") (net 2))"#);
+        let review = judged(&(hole.to_owned() + &track), "pcbway");
+        of(&review, "bare-hole-copper").map(|(verdict, standing, ..)| (verdict, standing.unwrap()))
+    };
+    assert_eq!(beside(0.4), Some((Verdict::Minor, Standing::Passes)), "0.08 mm of it go");
+    assert_eq!(beside(0.12), Some((Verdict::Worth, Standing::Risky)), "0.04 mm would be left");
 }

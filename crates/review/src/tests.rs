@@ -90,6 +90,23 @@ fn ranges() {
     assert!(Range::parse("a few").is_none());
 }
 
+/// A real board of the tests of the crate `kicad`, one track of which is missing.
+#[test]
+fn a_net_in_pieces_cannot_be_ordered() {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kicad/tests/files/kicad9/board.kicad_pcb");
+    let loaded = kicad::load_with(&file, kicad::Source::Schematic, &kicad::Changes::default()).unwrap();
+    let mut whole = Board::with("board", Layout::load(&file).unwrap(), &loaded);
+    assert_eq!(whole.in_pieces.len(), loaded.copper.opens);
+    whole.in_pieces.truncate(0);
+    assert_eq!(of(&review(&whole, &maker("jlcpcb"), &Wish::default()), "not-connected"), None);
+    whole
+        .in_pieces
+        .push(("/A".into(), "/A is one net in the schematic, but the copper leaves it in 2 pieces: U1.1 | U2.1".into()));
+    let review = review(&whole, &maker("jlcpcb"), &Wish::default());
+    let own = review.remarks.iter().find(|remark| remark.rule == "not-connected").unwrap();
+    assert!(own.verdict <= Verdict::Worth && own.reason.contains("in 2 pieces"));
+}
+
 #[test]
 fn a_plain_board_can_be_ordered() {
     let review = judged(&(track(5.0, 0.25, 2) + &track(6.0, 0.25, 3) + &via(10.0, 10.0, 0.6, 0.3, 1)), "jlcpcb");
@@ -201,7 +218,7 @@ fn copper_at_the_edge_but_not_half_holes() {
         let track = format!(r#"(segment (start {x} 5) (end {x} 20) (width 0.3) (layer "F.Cu") (net {net}))"#);
         of(&judged(&track, "jlcpcb"), "copper-edge").map(|(verdict, _, gap, _)| (verdict, (gap * 1e3).round()))
     };
-    assert_eq!(near(0.3, 2), Some((Verdict::Worth, 150.0)), "the mill misses it if it holds its tolerance");
+    assert_eq!(near(0.3, 2), Some((Verdict::Minor, 150.0)), "more than half of it stays wherever the mill goes");
     assert_eq!(near(0.2, 2), Some((Verdict::Worth, 50.0)), "half of the track stays when 0.15 mm are cut from its side");
     assert_eq!(near(0.16, 2), Some((Verdict::Serious, 10.0)));
     assert_eq!(near(0.2, 1), None, "ground at the edge joins nothing");

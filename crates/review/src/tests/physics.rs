@@ -174,7 +174,7 @@ fn a_clock_over_a_slit() {
     // 1 mm wide, from the top down to 5 mm before the other edge
     let slit =
         area("GND", &[(0.5, 0.5), (39.5, 0.5), (39.5, 35.0), (40.5, 35.0), (40.5, 0.5), (79.5, 0.5), (79.5, 39.5), (0.5, 39.5)]);
-    assert_eq!(verdict(&crossing("SCK", &slit), "return-gap"), Some(Verdict::Worth));
+    assert_eq!(verdict(&crossing("SCK", &slit), "return-gap"), Some(Verdict::Minor), "an estimate stops nobody");
     assert_eq!(verdict(&crossing("A", &slit), "return-gap"), Some(Verdict::NotHere), "single edges");
     assert_eq!(verdict(&at(32.0, "SCK", &slit), "return-gap"), Some(Verdict::NotHere), "3 mm round the end of the slit");
     assert_eq!(verdict(&crossing("SCK", &ground()), "return-gap"), Some(Verdict::Fine));

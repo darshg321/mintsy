@@ -1,5 +1,5 @@
 //! Holes: their size, the copper around them, and what is next to them.
-use super::{Check, GIVEN, ONE_NET, Sample, copper};
+use super::{CUT, Check, GIVEN, ONE_NET, Sample, copper};
 use crate::maker::{Case, Of, Standing};
 use crate::pieces::{Grid, Piece, What};
 use crate::{Area, Board, Place, Remark, Verdict};
@@ -285,7 +285,7 @@ fn next_to_copper(check: &mut Check, holes: &[Drilled]) {
                 // he takes the copper back from a bare hole, which only a narrow track does not survive
                 let can_be_cut = !hole.hole.plated && copper::stays(check, piece, back - gap);
                 list.push(Sample {
-                    eased,
+                    eased: eased.or(can_be_cut.then_some(CUT)),
                     can_be_cut,
                     ..Sample::new(gap, Place { layer: place.layer, parts, nets, ..Place::at(at) }, case)
                 });

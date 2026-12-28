@@ -221,7 +221,7 @@ fn nearest(layout: &kicad::layout::Layout, mut placed: Vec<Placed>) -> Vec<Place
 }
 
 fn solve(numbers: &Numbers, supplies: &Supplies, net: NetId, volts: f64, placed: Vec<Placed>) -> Option<Supply> {
-    let loads: BTreeMap<usize, f64> = numbers.demand(net).loads.iter().copied().collect();
+    let loads = numbers.demand(net).loads.iter().map(|(pad, amps)| (*pad, numbers.jumping(*pad, *amps))).collect();
     let (there, ohms, henry) = supplies.matrices(net, &placed)?;
     Supply::new(volts, loads, there, placed, ohms, henry)
 }

@@ -231,9 +231,9 @@ const RESERVE: f64 = 0.2;
 /// Rounding in the file must not decide.
 const SLACK: f64 = 0.0005;
 
-/// Part of a limit by which a drawing may miss it. Drills wander by 0.075 mm and etching by a fifth of the width, so 0.194 mm come out as
-/// 0.2 mm do.
-const WITHIN: f64 = 0.05;
+/// Part of a limit by which a drawing may miss it: of copper, and of holes, edges and rings. Etching varies by a fifth of the width, and a drill
+/// or a mill wanders by 0.075 mm and more, so 0.194 mm come out as 0.2 mm do.
+const WITHIN: (f64, f64) = (0.05, 0.1);
 
 impl Limit {
     /// How a measured number stands, and the number of the limit that decides it.
@@ -258,7 +258,12 @@ impl Limit {
         let under = |limit: Option<f64>| limit.filter(|limit| value < limit - SLACK);
         let over = |limit: Option<f64>| limit.filter(|limit| value > limit + SLACK);
         if let Some(limit) = under(self.least).or(over(self.most)) {
-            if value < limit && last != Standing::Poor && limit - value <= WITHIN * limit {
+            if value < limit
+                && last != Standing::Poor
+                && limit - value
+                    <= limit * if matches!(self.of, Of::Track | Of::Gap | Of::Drill | Of::Via) { WITHIN.0 } else { WITHIN.1 }
+                        + SLACK
+            {
                 return (Standing::Near, Some(limit));
             }
             let floor = self.risky.filter(|_| value < limit);

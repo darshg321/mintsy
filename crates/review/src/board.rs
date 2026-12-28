@@ -19,6 +19,8 @@ pub struct Board {
     ties: Vec<Tie>,
     /// What happened while it ran, if it did.
     pub run: Option<Run>,
+    /// Nets that the copper leaves in pieces, with the words of the comparison with the schematic.
+    pub(crate) in_pieces: Vec<(String, String)>,
     /// Amperes that somebody has stated, by part or net.
     pub(crate) stated: BTreeMap<String, f64>,
     /// What the files do not say, and what was taken instead.
@@ -63,7 +65,15 @@ impl Board {
         Ok(self)
     }
 
-    fn build(name: &str, layout: Layout, loaded: Option<&Loaded>) -> Self {
+    fn build(name: &str, mut layout: Layout, loaded: Option<&Loaded>) -> Self {
+        // many leave a part out by its value, and draw it over the one that is there
+        for part in &mut layout.parts {
+            let value = part.value.to_uppercase();
+            if matches!(value.trim(), "DNI" | "DNP" | "DNF" | "DO NOT INSTALL" | "DO NOT POPULATE" | "DO NOT FIT" | "NOT FITTED")
+            {
+                part.is_fitted = false;
+            }
+        }
         let mut assumed = layout.notes.clone();
         let unfilled = layout.zones.iter().filter(|zone| zone.keepout.is_none() && zone.layers != 0 && zone.filled.is_empty());
         let unfilled = unfilled.count();
@@ -76,7 +86,12 @@ impl Board {
         }
         let (pieces, circuit) = (Pieces::new(&layout), Circuit::new(&layout, loaded));
         let ties = ties::find(&layout, &circuit);
-        Self { name: name.to_owned(), pieces, circuit, ties, layout, run: None, stated: BTreeMap::new(), assumed }
+        let compared = loaded.into_iter().flat_map(|loaded| &loaded.copper.findings);
+        let in_pieces = compared
+            .filter(|own| own.nets.len() == 1 && own.message.contains(" is one net in the schematic"))
+            .map(|own| (own.nets[0].clone(), own.message.clone()))
+            .collect();
+        Self { name: name.to_owned(), pieces, circuit, ties, in_pieces, layout, run: None, stated: BTreeMap::new(), assumed }
     }
 
     pub fn layers(&self) -> usize {

@@ -45,6 +45,9 @@ struct Sample {
 
 /// Both sides belong to one part, or the part is made to sit there.
 const GIVEN: &str = "It lies within one footprint: whoever made the part chose it, and boards with that part are made.";
+/// What he does about copper that is too near, where enough of it is left.
+const CUT: &str = "The maker takes the copper back from a bare hole himself, and enough of this one stays.";
+const STAYS: &str = "If the mill runs into this copper, more than half of it stays.";
 const ONE_NET: &str = "Both are on one net, so a wall that breaks joins nothing.";
 
 impl Sample {

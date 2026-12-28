@@ -84,13 +84,15 @@ impl Numbers<'_> {
                 let behind = self.demand_within(fed, depth + 1);
                 let volts = own.volts.zip(self.board.circuit.nets[net].volts).map(|(out, from)| (out / from).abs());
                 let share = if way.converts { volts.unwrap_or(1.0) / EFFICIENCY } else { 1.0 };
-                let amps = behind.amps() * share;
                 let part = self.board.layout.pads[way.pads[0]].part;
                 // a part that feeds others takes little for itself: what flows is what they take
                 demand.unknown.retain(|own| *own != part);
-                if behind.is_open() && !demand.through.contains(&part) && self.stated(part, net).is_none() {
+                // from one voltage to another the current follows only if both are known
+                let is_lost = way.converts && volts.is_none() && behind.amps() > 0.0;
+                if (behind.is_open() || is_lost) && !demand.through.contains(&part) && self.stated(part, net).is_none() {
                     demand.through.push(part);
                 }
+                let amps = if is_lost { 0.0 } else { behind.amps() * share };
                 // what was measured there already has the part of it that the simulation knows
                 let there: f64 = demand.loads.iter().filter(|(pad, _)| way.pads.contains(pad)).map(|(_, amps)| amps).sum();
                 if amps > there {
@@ -212,6 +214,22 @@ impl Numbers<'_> {
             Takes::Amps(GUESS)
         } else {
             Takes::Unknown
+        }
+    }
+
+    /// The part of a chip's current that jumps within nanoseconds. What a radio takes on top rises within microseconds.
+    pub fn jumping(&self, pad: usize, amps: f64) -> f64 {
+        /// For a processor whose figure is that of its radio or of its whole work.
+        const LOGIC: f64 = 0.05;
+        let layout = &self.board.layout;
+        let known = self.board.circuit.known.get(&layout.part_of(&layout.pads[pad]).reference);
+        let has = |name: &str| known.is_some_and(|known| known.params.contains_key(name));
+        if has("peak_ma") && !self.board.stated.contains_key(&layout.part_of(&layout.pads[pad]).reference) {
+            let net = layout.pads[pad].net.unwrap_or_default();
+            let pins = self.supply_pads(layout.pads[pad].part, net).len().clamp(1, MOST_PINS) as f64;
+            amps.min((LOGIC / pins).max(self.amps(pad)))
+        } else {
+            amps
         }
     }
 
@@ -363,7 +381,11 @@ fn is_small(value: &str, description: &str) -> bool {
         || follows("24", &["C", "L", "A", "F"])
         || follows("25", &["Q", "L", "A", "C", "X"])
         || follows("93", &["C", "L", "A"]);
-    is_series || KINDS.iter().any(|kind| description.contains(kind)) && !LARGE.iter().any(|kind| description.contains(kind))
+    // an oscillator says its frequency
+    let is_clock = value.ends_with("MHZ") && value.starts_with(|c: char| c.is_ascii_digit());
+    is_series
+        || is_clock
+        || KINDS.iter().any(|kind| description.contains(kind)) && !LARGE.iter().any(|kind| description.contains(kind))
 }
 
 /// Where a supply comes from.

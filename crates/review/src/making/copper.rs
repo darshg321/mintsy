@@ -1,5 +1,5 @@
 //! Widths of copper and gaps between nets.
-use super::{Check, GIVEN, Sample};
+use super::{Check, GIVEN, STAYS, Sample};
 use crate::circuit::Role;
 use crate::maker::{Of, Standing};
 use crate::pieces::{Piece, What};
@@ -24,6 +24,7 @@ pub fn look(check: &mut Check) {
         let remark = remark.sure(Sure::Likely, crate::Basis::Drawing).source("the board file").places(touching);
         check.out.push(remark);
     }
+    not_connected(check);
     let (edge, areas) = edge(check);
     check.judge(Of::Edge, edge);
     if let Some((gap, _)) = areas.first() {
@@ -34,6 +35,25 @@ pub fn look(check: &mut Check) {
         let remark = remark.improve("Set the clearance to the edge in Board Setup and fill the zones again.");
         check.out.push(remark.places(areas.into_iter().map(|(_, place)| place).collect()));
     }
+}
+
+/// What the schematic joins and the copper does not.
+fn not_connected(check: &mut Check) {
+    let open = &check.board.in_pieces;
+    let Some((_, words)) = open.first() else { return };
+    // an area without its filling in the file is filled when the files for the maker are written
+    let is_unfilled =
+        check.board.layout.zones.iter().any(|own| own.keepout.is_none() && own.layers != 0 && own.filled.is_empty());
+    let mut why = format!("{words}.");
+    if is_unfilled {
+        why += " Some areas have no filling in the file, so it may be only that: fill them (B) and look again.";
+    }
+    let places = open.iter().map(|(net, _)| Place { nets: vec![net.clone()], ..Place::default() }).collect();
+    let verdict = if is_unfilled { Verdict::Worth } else { Verdict::Serious };
+    let title = format!("Nets that the copper does not join: {}", open.len());
+    let remark = Remark::new("not-connected", Area::Making, verdict, title, why)
+        .improve("Draw what is missing: KiCad's DRC lists it as unconnected items.");
+    check.out.push(remark.source("the board file against the schematic").places(places));
 }
 
 fn tracks(check: &Check) -> Vec<Sample> {
@@ -151,7 +171,8 @@ fn edge(check: &Check) -> (Vec<Sample>, Vec<(f64, Place)>) {
                     let is_given =
                         matches!(piece.what, What::Pad(pad) if sits_at_edge(check, board.layout.pads[pad].part, &edge));
                     let can_be_cut = stays(check, piece, back - gap);
-                    let eased = is_given.then_some(GIVEN);
+                    // the mill holds 0.2 mm; nearer than half of that it cuts for certain
+                    let eased = is_given.then_some(GIVEN).or((can_be_cut && gap >= back / 2.0 - 0.0005).then_some(STAYS));
                     samples.push(Sample { eased, can_be_cut, ..Sample::new(gap, place, case) });
                 } else if check.limit(Of::Edge, &case).is_some_and(|limit| limit.judge(gap).0 >= Standing::Risky) {
                     areas.push((gap, Place { value: Some(super::round(gap)), ..place }));
