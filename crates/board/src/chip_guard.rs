@@ -111,7 +111,12 @@ impl Processor for Guard {
             return None;
         }
         let chip = self.inner.get_mut().as_deref_mut()?;
-        match catch_unwind(AssertUnwindSafe(|| chip.flash())) {
+        // moved in, so that what comes out may live as long as the chip
+        let ask = move || {
+            let chip = chip;
+            chip.flash()
+        };
+        match catch_unwind(AssertUnwindSafe(ask)) {
             Ok(flash) => flash,
             Err(panic) => {
                 *self.broken.get_mut() = Some(words(panic.as_ref()));
