@@ -230,7 +230,11 @@ impl Engine {
     pub fn watched_words(&self) -> &[u64] {
         &self.live.watched
     }
-    /// Did a watched wire change since the last call?
+    /// Did a watched wire change since `take_changed`?
+    pub fn has_changed(&self) -> bool {
+        self.live.watched_changed
+    }
+    /// The same, and forgets it.
     pub fn take_changed(&mut self) -> bool {
         std::mem::take(&mut self.live.watched_changed)
     }

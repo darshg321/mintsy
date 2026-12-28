@@ -433,6 +433,7 @@ version = "0.1.0"
 dependencies = [
  "board",
  "esp32s3",
+ "ice40",
  "library",
  "parts",
  "serde_json",
