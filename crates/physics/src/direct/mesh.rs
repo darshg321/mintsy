@@ -41,6 +41,8 @@ pub struct Mesh {
 
 /// Largest square, in cells of the raster.
 const LARGEST: usize = 32;
+/// A net with more cells than this gets larger ones: a ground over a whole board is wide everywhere that matters.
+const MANY: usize = 200_000;
 /// Copper that is not there.
 const NOTHING: u32 = u32::MAX;
 const FREE: u32 = u32::MAX - 1;
@@ -60,11 +62,15 @@ struct Window {
 impl Mesh {
     pub fn new(copper: &Copper, net: NetId, touching: &[Touch]) -> Self {
         let mut mesh = Self::default();
+        let mut coarser: Option<Raster> = None;
+        while coarser.as_ref().unwrap_or(&copper.raster).count(net) > MANY {
+            coarser = Some(coarser.as_ref().unwrap_or(&copper.raster).coarser(net));
+        }
+        let raster = coarser.as_ref().unwrap_or(&copper.raster);
         for layer in 0..copper.raster.layers.len() {
             let areas = copper.nets[net].areas.iter().filter(|area| copper.areas[**area].layer == layer);
             let bounds = areas.map(|area| copper.areas[*area].shape.bounds).reduce(kicad::layout::Bounds::joined);
             let Some(bounds) = bounds else { continue };
-            let raster = &copper.raster;
             let (Some(first), Some(last)) = (raster.place(bounds.min), raster.place(bounds.max)) else { continue };
             // one cell around it, which the raster always has
             let (left, top) = (first.0.saturating_sub(1), first.1.saturating_sub(1));
@@ -121,11 +127,28 @@ impl Mesh {
     fn elements(&mut self, window: &Window, raster: &Raster, layer: usize, squares: &[Square]) {
         let wide = window.columns + 1;
         let mut nodes: Vec<Option<End>> = vec![None; wide * (window.rows + 1)];
+        // a corner belongs to a pad if at least half of the copper around it does: so the steps of a round pad are cut off
+        let around = |corner: usize| {
+            let (column, row) = (corner % wide, corner / wide);
+            let cells = [(1, 1), (0, 1), (1, 0), (0, 0)].map(|(x, y)| Some((column.checked_sub(x)?, row.checked_sub(y)?)));
+            let inside = cells.into_iter().flatten().filter(|(column, row)| *column < window.columns && *row < window.rows);
+            inside.map(|(column, row)| window.owners[row * window.columns + column]).filter(|owner| *owner != NOTHING)
+        };
+        for (corner, node) in nodes.iter_mut().enumerate() {
+            let copper = around(corner).count();
+            let owner = around(corner)
+                .filter(|owner| *owner < FREE)
+                .max_by_key(|owner| (around(corner).filter(|o| o == owner).count(), u32::MAX - owner));
+            *node = owner.filter(|owner| 2 * around(corner).filter(|o| o == owner).count() >= copper).map(End::Joint);
+        }
         for (cell, owner) in window.owners.iter().enumerate().filter(|(_, owner)| **owner < FREE) {
             let corner = cell / window.columns * wide + cell % window.columns;
-            for at in [corner, corner + 1, corner + wide, corner + wide + 1] {
-                // pads that touch are one joint already; if they only come close, the first one keeps the corner
-                nodes[at].get_or_insert(End::Joint(*owner));
+            let corners = [corner, corner + 1, corner + wide, corner + wide + 1];
+            // a contact of a single cell
+            if !corners.iter().any(|at| nodes[*at] == Some(End::Joint(*owner))) {
+                for at in corners {
+                    nodes[at] = Some(End::Joint(*owner));
+                }
             }
         }
         let place = |column: f64, row: f64| {
@@ -233,7 +256,11 @@ impl Window {
         // voltages change fast around a pad and little along an edge: there it is enough that the square fits
         let (pads, edges) = (self.distances(|owner| owner < FREE), self.distances(|owner| owner == NOTHING));
         let mut taken = vec![false; self.owners.len()];
-        let (mut squares, mut size) = (Vec::new(), LARGEST);
+        // the cells under pads count as well: not all of their corners belong to the pad
+        let claimed = self.owners.iter().enumerate().filter(|(_, owner)| **owner < FREE);
+        let mut squares: Vec<Square> =
+            claimed.map(|(at, _)| Square { column: at % self.columns, row: at / self.columns, size: 1 }).collect();
+        let mut size = LARGEST;
         while size >= 1 {
             for row in (0..=self.rows.saturating_sub(size)).step_by(size) {
                 for column in (0..=self.columns.saturating_sub(size)).step_by(size) {

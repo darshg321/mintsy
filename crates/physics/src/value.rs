@@ -21,6 +21,7 @@ pub enum Unit {
     Second,
     SecondPerMetre,
     Hertz,
+    Decibel,
     /// Loss along a line.
     DecibelPerMetre,
     /// Field strength, decibels above 1 µV/m.
@@ -46,6 +47,7 @@ impl Unit {
             Self::Second => "s",
             Self::SecondPerMetre => "s/m",
             Self::Hertz => "Hz",
+            Self::Decibel => "dB",
             Self::DecibelPerMetre => "dB/m",
             Self::DecibelMicrovoltPerMetre => "dBµV/m",
             Self::Ratio => "",
@@ -143,8 +145,10 @@ impl std::fmt::Display for Value {
 pub fn readable(value: f64, unit: Unit) -> String {
     const PREFIXES: [(f64, &str); 9] =
         [(1e9, "G"), (1e6, "M"), (1e3, "k"), (1.0, ""), (1e-3, "m"), (1e-6, "µ"), (1e-9, "n"), (1e-12, "p"), (1e-15, "f")];
-    let plain =
-        matches!(unit, Unit::Ratio | Unit::DecibelPerMetre | Unit::DecibelMicrovoltPerMetre | Unit::Kelvin | Unit::KelvinPerWatt);
+    let plain = matches!(
+        unit,
+        Unit::Ratio | Unit::Decibel | Unit::DecibelPerMetre | Unit::DecibelMicrovoltPerMetre | Unit::Kelvin | Unit::KelvinPerWatt
+    );
     let size = value.abs();
     let (factor, prefix) = if plain || size == 0.0 || !size.is_finite() {
         (1.0, "")

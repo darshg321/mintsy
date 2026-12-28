@@ -1,13 +1,12 @@
 //! Cross-sections of lines in two dimensions: capacitance and inductance per metre of any set of conductors in layered
 //! dielectrics above a plane, between two planes, or without one.
-mod dense;
 mod moment;
 mod section;
 
 pub use section::{Conductor, Dielectric, Mask, Section};
 
+use crate::dense::Matrix;
 use crate::matter::{COPPER, EPS_0, LIGHT, MU_0};
-use dense::Matrix;
 use moment::Charges;
 use std::f64::consts::PI;
 

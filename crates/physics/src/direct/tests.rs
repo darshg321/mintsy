@@ -89,12 +89,21 @@ fn a_strip_of_area_between_two_bars() {
 fn two_pads_on_a_wide_area() {
     // discs of radius a at the distance d on an endless sheet: R = Rs/π · arcosh(d/2a) (Smythe, Static and Dynamic Electricity, 4.14 for the
     // capacitance of two cylinders)
+    // on so large a board the cells have 0.23 mm, so the smaller pad is only four of them wide
     let half = 100.0;
     let corners = [(-half, -half), (half, -half), (half, half), (-half, half)];
     for (size, distance) in [(2.0_f64, 10.0_f64), (1.0, 20.0)] {
         let items = [zone(&corners), pad("A1", -distance / 2.0, 0.0, size), pad("A2", distance / 2.0, 0.0, size)].concat();
-        near(ohms(&items), SQUARE / PI * (distance / size).acosh(), 0.04);
+        near(ohms(&items), SQUARE / PI * (distance / size).acosh(), 0.06);
     }
+}
+
+#[test]
+fn a_large_area_in_coarse_cells() {
+    // 100 mm by 40 mm are 400 000 cells of 0.1 mm, so cells of 0.2 mm are taken
+    let bar = |name: &str, x: f64| pad(name, x, 20.0, 1.0).replace("circle", "rect").replace("(size 1 1)", "(size 1 40)");
+    let items = [zone(&[(0.0, 0.0), (100.0, 0.0), (100.0, 40.0), (0.0, 40.0)]), bar("A1", 0.5), bar("A2", 99.5)].concat();
+    near(ohms(&items), SQUARE * 98.0 / 40.0, 0.01);
 }
 
 #[test]
