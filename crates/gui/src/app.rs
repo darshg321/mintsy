@@ -14,9 +14,13 @@ use crate::schematic::Sheets;
 use crate::settings::{Page, Settings};
 use crate::shelf::Shelf;
 use crate::stage::{Done, Stage, Thing};
+use crate::tools::compared::Compared;
 use crate::tools::console::Console;
 use crate::tools::faults::Faults;
+use crate::tools::feed::Feed;
+use crate::tools::harsh::Harsh;
 use crate::tools::programs::Programs;
+use crate::tools::radiation::Radiation;
 use crate::tools::review::Review;
 use crate::tools::signals::Signals;
 use crate::tools::{self, Tool};
@@ -85,6 +89,12 @@ pub struct App {
     pub programs: Programs,
     pub faults: Faults,
     pub review: Review,
+    pub radiation: Radiation,
+    pub harsh: Harsh,
+    pub compared: Compared,
+    pub feed: Feed,
+    /// The list of parts that the library lacks is to be in sight.
+    pub shows_lacks: bool,
     /// The part of the `consumption` that the status bar shows.
     pub supplied: Meter,
     /// Shown for a while, until something else happens or somebody closes it.
@@ -179,6 +189,11 @@ impl App {
             programs: Programs::default(),
             faults: Faults::default(),
             review: Review::default(),
+            radiation: Radiation::default(),
+            harsh: Harsh::default(),
+            compared: Compared::default(),
+            feed: Feed::default(),
+            shows_lacks: false,
             supplied: Meter::default(),
             notice: None,
             errands: Vec::new(),
@@ -205,7 +220,7 @@ impl App {
         self.palette = Some(Palette::form(command));
     }
     pub fn say(&mut self, message: impl Into<String>) {
-        self.notice = Some((message.into(), Instant::now()));
+        self.notice = Some((crate::glance::sentence(&message.into()), Instant::now()));
     }
     /// Opens a project, by its folder or by the `KiCad` project it comes from. A board that has none yet gets asked for one.
     pub fn load(&mut self, path: &str) {
@@ -243,6 +258,14 @@ impl App {
         }
         let nets = json!(self.signals.nets);
         self.keep("nets", nets);
+        self.open(Some(Tool::Signals));
+    }
+    /// Shows what the pins on a net see when it moves.
+    pub fn show_edge(&mut self, net: &str) {
+        let Some(board) = self.board.clone() else { return };
+        tools::signals::prepare(self, &board);
+        self.signals.shows_edge = true;
+        self.choose(Some(Thing::Net(net.to_owned())));
         self.open(Some(Tool::Signals));
     }
     pub fn open(&mut self, tool: Option<Tool>) {
@@ -341,6 +364,19 @@ impl App {
                 self.open(Some(Tool::Signals));
                 self.signals.record(&self.link);
             }
+            Action::Copper | Action::Compare if board.picture.is_sketch => self.say("This board has no layout."),
+            Action::Copper => {
+                self.say(if board.laid {
+                    "The board is switched on again, with ideal wires."
+                } else {
+                    "The board is switched on again, with its copper. The first time takes some seconds."
+                });
+                self.tell("physics", json!({ "level": if board.laid { "ideal" } else { "real" } }));
+            }
+            Action::Compare => {
+                self.compared.ask(&self.link);
+                self.open(Some(Tool::Problems));
+            }
             Action::NextProblem => self.go_to_problem(1),
             Action::LastProblem => self.go_to_problem(-1),
             Action::BoardView => self.see(Middle::Board),
@@ -412,6 +448,9 @@ impl App {
             (None, None) => false,
             _ => true,
         };
+        if let Some(why) = seen.now.unsaved.as_ref().filter(|why| self.now.unsaved.as_ref() != Some(why)) {
+            self.say(format!("This project cannot be saved: {why}"));
+        }
         let news = seen.now.kept_out.clone().filter(|text| self.now.kept_out.as_ref() != Some(text));
         self.now = seen.now;
         if let Some(news) = news {
@@ -442,6 +481,10 @@ impl App {
         if let Some(failed) = failed {
             self.say(failed);
         }
+        if !self.errands.is_empty() {
+            // what takes long says how far it is, which wakes nobody
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
         if let Some((_, since)) = &self.notice {
             let left = NOTICE.saturating_sub(since.elapsed());
             if left.is_zero() { self.notice = None } else { ctx.request_repaint_after(left) }
@@ -462,6 +505,8 @@ impl App {
             self.hands = Hands::default();
             self.console = Console::default();
             (self.programs, self.faults, self.sliders) = (Programs::default(), Faults::default(), Sliders::default());
+            (self.radiation, self.harsh, self.compared) = (Radiation::default(), Harsh::default(), Compared::default());
+            self.feed = Feed::default();
         }
         self.detail = chosen::Detail::default();
         self.supplied.forget();
@@ -540,6 +585,7 @@ impl App {
             self.docks.bottom_size = size.response.rect.height();
         }
         self.stage.notes = if self.docks.tool == Some(Tool::Review) { self.review.notes() } else { Vec::new() };
+        crate::next::show(self, ui, &board, &now);
         self.show_middle(ui, &board, &now);
         self.finish(ui);
     }
@@ -551,6 +597,7 @@ impl App {
             Done::Act(action) => self.act(action, true),
             Done::Tell(command, given) => self.tell(command, given),
             Done::Record(net) => self.record(&[net]),
+            Done::Edge(net) => self.show_edge(&net),
             Done::Join(net) => {
                 self.faults.join(&net);
                 self.open(Some(Tool::Faults));

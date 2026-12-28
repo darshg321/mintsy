@@ -22,7 +22,7 @@ pub fn physics(world: &mut World, args: &Args) -> Result {
         Some("ideal") => Physics::Ideal,
         Some(_) => Physics::Real,
     };
-    again(world, |plan| plan.changes.physics = Some(wanted))
+    again(world, |plan| (plan.changes.physics, plan.skips_copper) = (Some(wanted), false))
 }
 
 pub fn edge(world: &mut World, args: &Args) -> Result {
@@ -132,7 +132,16 @@ fn radiated(world: &mut World, full: bool) -> Value {
                 .hertz
                 .iter()
                 .zip(&spectrum.total)
-                .map(|(hertz, field)| { json!([rounded(hertz / 1e6), field[0].round(), field[1].round(), field[2].round()]) })
+                .map(|(hertz, field)| {
+                    json!([
+                        rounded(hertz / 1e6),
+                        field[0].round(),
+                        field[1].round(),
+                        field[2].round(),
+                        limit(limits[0].1, *hertz),
+                        limit(limits[1].1, *hertz)
+                    ])
+                })
                 .collect::<Vec<_>>()
         );
     }

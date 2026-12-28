@@ -23,9 +23,10 @@ pub fn board_path(board: &str) -> PathBuf {
 }
 
 pub fn plan(args: &Args) -> Plan {
-    let physics = args.text("physics").map(|level| if level == "ideal" { Physics::Ideal } else { Physics::Real });
+    let usual = || (crate::config::current().text("simulation.copper") == "ideal").then_some("ideal");
+    let physics = args.text("physics").or_else(usual).map(|level| if level == "ideal" { Physics::Ideal } else { Physics::Real });
     let changes = Changes { faults: args.texts("faults"), physics, ..Changes::default() };
-    Plan { path: board_path(args.must("board")), changes, blank: args.flag("blank") }
+    Plan { path: board_path(args.must("board")), changes, blank: args.flag("blank"), ..Plan::default() }
 }
 
 /// Time to come up without programs: supplies, oscillators, and whatever a chip notices about its surroundings.

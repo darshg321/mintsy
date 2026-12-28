@@ -73,7 +73,10 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
                 to = part_link(ui, chip).or(to.take());
                 let is = dim(ui, board.part(chip).map_or_default(|part| part.value.clone()));
                 ui.label(is);
-                let state = now.status(chip)["state"].as_str().unwrap_or("no program").replace('_', " ");
+                let state = match now.status(chip)["state"].as_str() {
+                    None | Some("empty") => "no program yet".to_owned(),
+                    Some(state) => state.replace('_', " "),
+                };
                 ui.label(RichText::new(state).color(theme::of(ui).ink));
             });
             let own = board.programs.get(chip).cloned().unwrap_or_default();
@@ -83,7 +86,7 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
                 let typed = app.programs.typed.entry(chip.clone()).or_insert_with(|| short_path(&own));
                 let field = ui.add(
                     TextEdit::singleline(typed)
-                        .hint_text("Path of the firmware or bitstream")
+                        .hint_text("Drop the file of its firmware on the window, or choose it")
                         .font(theme::mono())
                         .desired_width((ui.available_width() - 160.0).min(760.0)),
                 );
@@ -92,7 +95,11 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
                 if ui.add(Button::new("Choose")).on_hover_text("With the file dialog of the system").clicked() {
                     app.programs.asked = Some((chip.clone(), app.link.pick("Firmware", ENDINGS)));
                 }
-                goes |= ui.add_enabled(!busy, Button::new(if busy { "Loading" } else { "Load" })).clicked();
+                let load = Button::new(if busy { "Loading" } else { "Load" });
+                // a file that was chosen or dropped still has to be loaded, so that is the next thing to do
+                let is_new = !app.programs.typed[chip].trim().is_empty() && app.programs.typed[chip] != short_path(&own);
+                let load = if is_new { load.fill(theme::of(ui).chosen) } else { load };
+                goes |= ui.add_enabled(!busy, load).clicked();
             });
             if goes && app.programs.loading.is_none() {
                 let file = crate::shelf::expand(app.programs.typed[chip].trim());

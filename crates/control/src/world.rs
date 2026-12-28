@@ -23,6 +23,8 @@ pub struct Plan {
     pub changes: Changes,
     /// The processors get no program.
     pub blank: bool,
+    /// Somebody did not want to wait for the copper of the layout: it takes part as soon as it has been worked out once.
+    pub skips_copper: bool,
 }
 
 /// Longest stretch between two looks at the outside world. Short enough for a responsive serial port.
@@ -119,7 +121,7 @@ impl World {
                 state.faults.push(fault);
             }
         }
-        let plan = Plan { path: keeper.project.board_file(), changes: Changes::default(), blank };
+        let plan = Plan { path: keeper.project.board_file(), changes: Changes::default(), blank, ..Plan::default() };
         let mut world = Self::start(plan, state, &Memories(keeper.project.memories()), true)?;
         keeper.adopt(&Changes::default(), &world.ways)?;
         keeper.notes.extend(Keeper::outdated(&keeper.project.harness()?));
@@ -130,7 +132,7 @@ impl World {
 
     fn start(mut plan: Plan, state: State, memories: &Memories, loads: bool) -> Result<Self, String> {
         plan.changes.faults.splice(0..0, state.faults);
-        let Built { loaded, ways, machine, computer } = build(&plan, memories, loads)?;
+        let Built { loaded, ways, machine, computer } = build(&mut plan, memories, loads)?;
         let mut world = Self {
             plan,
             ways,
@@ -221,7 +223,7 @@ impl World {
     fn build_again(&mut self, mut plan: Plan, filled: &[String]) -> Result<(), String> {
         let mut memories = Memories(self.keeper.as_ref().map_or_default(|keeper| keeper.project.memories()));
         memories.0.retain(|part, _| !filled.contains(part));
-        let Built { loaded, ways, machine, computer } = build(&plan, &memories, true)?;
+        let Built { loaded, ways, machine, computer } = build(&mut plan, &memories, true)?;
         if let Some(keeper) = &mut self.keeper {
             for part in filled {
                 keeper.forget(part)?;
@@ -556,7 +558,7 @@ struct Built {
     computer: Computer,
 }
 
-fn build(plan: &Plan, memories: &Memories, loads: bool) -> Result<Built, String> {
+fn build(plan: &mut Plan, memories: &Memories, loads: bool) -> Result<Built, String> {
     let mut loaded = load_with(&plan.path, Source::Schematic, &plan.changes).map_err(|error| format!("{error:#}"))?;
     let ways = loaded.programs.clone();
     if plan.blank && loads {
@@ -565,7 +567,20 @@ fn build(plan: &Plan, memories: &Memories, loads: bool) -> Result<Built, String>
     memories.prepare(&mut loaded.spec, &mut loaded.programs, plan.blank);
     let mut machine = Machine::new(&loaded.spec, parts::model, &loaded.programs)?;
     if let Some(work) = circuit::lay(&loaded, machine.board()) {
-        work.wait(|percent| crate::progress::say(&format!("Working out the copper of the board, {percent} %")));
+        crate::progress::begin();
+        let goes_on = || !plan.skips_copper && !crate::progress::is_skipped();
+        let is_told = std::cell::Cell::new(false);
+        let is_done = work.wait(goes_on, |percent| {
+            is_told.set(true);
+            crate::progress::say(&format!("Working out the copper of the board, {percent} %"));
+        });
+        if is_told.get() {
+            crate::progress::say("");
+        }
+        if !is_done {
+            plan.skips_copper = true;
+            machine.board().lay(None);
+        }
     }
     memories.fill(machine.board());
     if loads {
@@ -604,7 +619,7 @@ mod tests {
         let parts = [part("SW1"), part("SW2")].concat();
         std::fs::write(&file, format!("(export (version \"E\") (components {parts}) (nets {} {}))", net("/A", 1), net("GND", 2)))
             .unwrap();
-        let mut world = World::new(Plan { path: file.clone(), changes: Changes::default(), blank: false }).unwrap();
+        let mut world = World::new(Plan { path: file.clone(), changes: Changes::default(), ..Plan::default() }).unwrap();
         let bounces = |world: &mut World| ["SW1", "SW2"].map(|part| world.board().state(part)["bounce"] == true);
         assert_eq!((bounces(&mut world), world.speed), ([true, true], Some(1.0)));
         world.set("SW2", "bounce", json!(true)).unwrap(); // chosen for this board

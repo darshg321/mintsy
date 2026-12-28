@@ -821,6 +821,15 @@ board as built (`Board`) and as it is (`Now`), `picture.rs` and `shape.rs` turn 
 screen, `stage.rs` is the board with the mouse on it, `hands.rs` and `signs.rs` what can be touched. Files are touched in `shelf.rs`, `link.rs` and
 `sound.rs` only. `cargo run -p gui --example picture -- BOARD out.png 1366x768 key:F8` draws any state of it without a window.
 
+What the copper does is there for whoever asks, and out of sight until then. A problem with a waveform shows it below its words (`plot.rs` draws all curves). "Is it the layout?" over the problems runs `compare` and
+answers in one sentence. Signals has "Shape of an edge": what each pin and each neighbour of the net that was clicked gets. Radiation listens for half a second and shows the field with its uncertainty, the limits, and the strongest
+wires, which lead to their place on the board. Surroundings has static electricity and a transmitter. "Copper of the layout or ideal wires" is in the menu Board for this board and in the settings for all.
+
+A board that cannot show anything yet says so in one line over it, as KiCad does (`next.rs`): no power, no program, parts that the library lacks, each with a word that leads to where it is given. A board without a plug that the program
+knows gets a supply as on a bench (`tools/feed.rs`): two contacts and a voltage, guessed from the names of the nets.
+
+Large boards: `shape.rs` keeps every shape with fewer and fewer corners for farther away (none is off by more than a third of a pixel), lines thinner than a pixel as one row of corners, and tracks that go on from each other as one line.
+
 **Zed's looks, KiCad's ways** (the owner, Dec 28: "kind of like zed combined with kicad ... the aesthetic and intuitiveness of zed with the similar functionality
 style of kicad; stuff like settings menu for the app etc should also exist where things like zoom and theme etc would be changable"). Who knows KiCad finds his way without learning:
 

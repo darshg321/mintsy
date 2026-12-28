@@ -57,6 +57,10 @@ The board fills the window and is what you use. Everything else is closed until 
   chosen in one is chosen in the other. The list at the left has the sheets, a double click on a box opens its sheet, `Alt+Backspace` goes back.
 - "Review" in the dock below judges the layout and marks its places on the board: what matters here, what of the usual advice does not, and
   whether JLCPCB, PCBWay or another maker can make it.
+- The copper of the layout is part of the circuit: edges ring, couple and arrive late, supplies sag. "Is it the layout?" over the problems says
+  whether one comes from there. "Edges" at a net shows what each pin on it gets, "Radiation" the noise that the board makes, against the limits.
+  "Surroundings" has static electricity and a transmitter beside the board. The menu Board switches to ideal wires and back.
+- A board that nothing feeds, that has no program, or whose parts the library lacks says so in a line over it, with the way to change that.
 - `Ctrl+F` finds parts, nets and pins, `Ctrl+Shift+P` everything that can be done, with its key.
 - `F5` runs and pauses, `F8` goes to the next problem, `Escape` closes. A right click on a problem ignores it for this project.
 - `Ctrl+B`, `Ctrl+J` and `Ctrl+Alt+B` open the docks at the left, below and at the right. `F1` opens the menu with all of this.

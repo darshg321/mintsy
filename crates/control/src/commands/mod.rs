@@ -257,7 +257,7 @@ static COMMANDS: &[Command] = &[
         need("part", Kind::Text, "the connector or the plug, from `controls`; for something new a name of its own, like CARD1"),
         may("model", Kind::Text, "something new: what it is; `plugs` lists the models. The board starts again with it"),
         may("wires", Kind::Table, "its contacts and where they go: {\"VBUS\": \"J1.A4\", \"GND\": [\"J1.A1\", \"J1.A12\"]}"),
-        may("params", Kind::Table, "its figures, like {\"volts\": 5}"), REACT,
+        may("params", Kind::Table, "its figures, like {\"volts\": 5}"), may("called", Kind::Text, "something new: what it is called, like Bench supply"), REACT,
     ], Does::Board(hands::plug)),
     command("unplug", "Pull a cable, battery, card or module out of its connector while the board runs", &[
         need("part", Kind::Text, "the connector or the plug, from `controls`"), REACT,

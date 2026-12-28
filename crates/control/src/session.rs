@@ -92,6 +92,12 @@ pub struct Live {
     /// Pictures of displays and monitors, by reference.
     pub screens: BTreeMap<String, Arc<Screen>>,
     pub ended: bool,
+    /// The copper of its layout is part of the circuit.
+    pub laid: bool,
+    /// Its USB devices are in this computer, where every program finds them.
+    pub in_computer: bool,
+    /// Why its project cannot be saved.
+    pub unsaved: Option<String>,
 }
 
 /// The board as a thing: its file, for a drawing of it.
@@ -505,6 +511,9 @@ impl Runner {
             kept_out: world.not_in_this_computer(),
             screens: self.screens.clone(),
             ended: self.ended,
+            laid: world.machine.board().is_laid(),
+            in_computer: world.is_in_this_computer(),
+            unsaved: world.keeper.as_ref().and_then(crate::keeper::Keeper::trouble),
         };
         *lock(&self.shared.live) = Arc::new(live);
         self.shared.changed.notify_all();

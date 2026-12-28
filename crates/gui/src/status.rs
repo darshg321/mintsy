@@ -35,9 +35,15 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         toggle(app, ui, Icon::Eye, Action::Layers, app.docks.left && app.docks.layers);
         toggle(app, ui, Icon::Bottom, Action::BottomDock, app.docks.tool.is_some());
         problems(app, ui, &now);
-        let says = state(&board, &now);
-        let colour = if matches!(says, "Running" | "Paused") { c.dim } else { c.warning };
-        ui.label(RichText::new(says).color(colour)).on_hover_text(now.trouble.as_deref().unwrap_or("How the board is"));
+        if let Some((says, _)) = crate::link::work() {
+            // it is being switched on again, and something about it takes long
+            let text = dim(ui, says);
+            ui.label(text);
+        } else {
+            let says = state(&board, &now);
+            let colour = if matches!(says, "Running" | "Paused") { c.dim } else { c.warning };
+            ui.label(RichText::new(says).color(colour)).on_hover_text(now.trouble.as_deref().unwrap_or("How the board is"));
+        }
         place(app, ui, &board);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             toggle(app, ui, Icon::Right, Action::RightDock, app.docks.right);

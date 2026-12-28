@@ -153,6 +153,14 @@ pub fn note(text: String) {
 pub fn board() -> Option<String> {
     state(|state| state.seen.board.as_ref().map(|board| board.name.clone()))
 }
+/// What takes long is told in the page itself.
+pub fn work() -> Option<(String, Option<f32>)> {
+    None
+}
+pub fn skip_work() {}
+/// Something new begins.
+pub fn forget_work() {}
+
 /// The simulation has ended by a mistake in the program: nothing will be answered any more.
 pub fn crashed(why: &str) {
     state(|state| {

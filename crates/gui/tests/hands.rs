@@ -837,3 +837,91 @@ fn the_console_shows_what_a_real_board_prints() {
         bench.pass(100);
     }
 }
+
+/// A two-pin connector, a resistor and an LED: nothing that anybody could plug in by itself.
+const LAMP: &str = r#"(export (version "E")
+  (components
+    (comp (ref "J1") (value "Conn_01x02") (footprint "Connector_JST:JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical") (libsource (lib "Connector_Generic") (part "Conn_01x02") (description "")))
+    (comp (ref "R1") (value "1k") (footprint "Resistor_SMD:R_0402_1005Metric") (libsource (lib "Device") (part "R") (description "")))
+    (comp (ref "D1") (value "LED") (footprint "LED_SMD:LED_0603_1608Metric") (libsource (lib "Device") (part "LED") (description ""))))
+  (nets
+    (net (code "1") (name "+12V") (node (ref "J1") (pin "2") (pintype "passive")) (node (ref "R1") (pin "1") (pintype "passive")))
+    (net (code "2") (name "/A") (node (ref "R1") (pin "2") (pintype "passive")) (node (ref "D1") (pin "2") (pintype "passive")))
+    (net (code "3") (name "GND") (node (ref "J1") (pin "1") (pintype "passive")) (node (ref "D1") (pin "1") (pintype "passive")))))
+"#;
+
+#[test]
+fn a_board_that_nothing_feeds_gets_a_supply_on_the_bench() {
+    let mut bench = Bench::empty(Shelf::none());
+    let board = bench.folder.join("lamp.net");
+    std::fs::write(&board, LAMP).unwrap();
+    bench.app_mut().look(&board.to_string_lossy());
+    bench.wait("the board", |app| app.board.is_some());
+    // the line over the board says what it needs, and leads there
+    bench.wait_for("Nothing feeds this board.");
+    bench.click_on("Give it power");
+    // the pins and the voltage have been guessed from the names
+    bench.wait_for("J1.2  +12V");
+    assert!(bench.is_there("J1.1  GND"));
+    bench.click_on("Connect");
+    bench.wait("12 V", |app| volts(app, "+12V").is_some_and(|volts| (volts - 12.0).abs() < 0.1));
+    bench.wait("the lamp", |app| app.now.lamps.get("D1").is_some_and(|lamps| lamps[0].share > 0.5));
+    bench.pass(100);
+    assert!(!bench.is_there("Nothing feeds this board."));
+}
+
+#[test]
+fn the_copper_of_a_layout_can_be_asked_and_left_out() {
+    let mut bench = Bench::empty(Shelf::none());
+    let board = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boards/long-clock/board.toml");
+    bench.app_mut().look(&board.to_string_lossy());
+    bench.wait("the board with its copper", |app| app.board.as_ref().is_some_and(|board| board.laid));
+    // without its firmware only what is in the chip runs, which moves a few wires or none
+    bench.key(CTRL_SHIFT, Key::A);
+    assert_eq!(bench.app().docks.tool, Some(gui::tools::Tool::Radiation));
+    bench.click_on("Listen");
+    bench.wait_for("Listen again");
+    assert!(bench.is_there("nothing is radiated") || bench.is_there("The strongest wires"));
+    // one sentence: with the firmware, which is not in git, it comes from the layout, and without it nothing does
+    bench.key(CTRL_SHIFT, Key::D);
+    bench.click_on("Is it the layout?");
+    bench.wait_for("comes from the layout");
+    // a supply has no edges, and that is said
+    bench.app_mut().show_edge("+3V3");
+    bench.wait_for("Nothing is known about edges on +3V3");
+    // with ideal wires there is nothing to listen to
+    bench.command("Copper of the layout or ideal wires");
+    bench.wait("ideal wires", |app| app.board.as_ref().is_some_and(|board| !board.laid));
+    bench.key(CTRL_SHIFT, Key::D);
+    bench.wait_for("Its wires are ideal.");
+    bench.click_on("Use the copper");
+    bench.wait("the copper again", |app| app.board.as_ref().is_some_and(|board| board.laid));
+}
+
+/// A Raspberry Pi Pico with an LED on one of its pins.
+const PICO: &str = r#"(export (version "E")
+  (components
+    (comp (ref "U1") (value "RaspberryPi_Pico") (footprint "Module:RaspberryPi_Pico_Common_THT") (libsource (lib "MCU_Module") (part "RaspberryPi_Pico") (description "")))
+    (comp (ref "D1") (value "LED") (footprint "LED_SMD:LED_0603_1608Metric") (libsource (lib "Device") (part "LED") (description ""))))
+  (nets
+    (net (code "1") (name "/A") (node (ref "U1") (pin "4") (pintype "bidirectional")) (node (ref "D1") (pin "2") (pintype "passive")))
+    (net (code "2") (name "GND") (node (ref "U1") (pin "3") (pintype "power_in")) (node (ref "D1") (pin "1") (pintype "passive")))))
+"#;
+
+#[test]
+fn what_is_on_a_module_can_be_chosen_like_everything_else() {
+    let mut bench = Bench::empty(Shelf::none());
+    let board = bench.folder.join("pico.net");
+    std::fs::write(&board, PICO).unwrap();
+    bench.app_mut().look(&board.to_string_lossy());
+    bench.wait("the board", |app| app.board.is_some());
+    bench.app_mut().choose(Some(Thing::part("U1")));
+    bench.wait_for("On this module");
+    assert!(bench.is_there("RP2040") && bench.is_there("small parts"));
+    bench.click_on("SW1");
+    assert_eq!(bench.app().chosen, Some(Thing::part("U1/SW1")));
+    // and back
+    bench.pass(50);
+    bench.click_on("U1");
+    assert_eq!(bench.app().chosen, Some(Thing::part("U1")));
+}

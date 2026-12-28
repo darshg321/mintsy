@@ -285,7 +285,7 @@ fn plug_new(world: &mut World, args: &Args) -> Result {
         return Err(format!("`wires` says where its contacts go, like {{\"GND\": \"J1.1\"}}; {hint}"));
     }
     let params = args.table("params").cloned().unwrap_or_default();
-    let plug = Plug { model, value: String::new(), params, wires };
+    let plug = Plug { model, value: args.text("called").unwrap_or_default().to_owned(), params, wires };
     super::act::again(world, |plan| _ = plan.changes.plugs.insert(name, Some(plug)))
 }
 

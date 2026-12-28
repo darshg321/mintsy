@@ -35,19 +35,26 @@ impl Work {
     fn add(&self, percent: u32) {
         self.0.fetch_add(percent, Ordering::AcqRel);
     }
-    /// Returns when it is done. `tell` hears how far it is, but only if it takes longer than an instant.
-    pub fn wait(&self, mut tell: impl FnMut(u32)) {
+    /// Returns when it is done, or when it takes longer than an instant and nobody wants to wait any more: whether it is done. `tell`
+    /// hears how far it is, but also only after that instant. The work itself goes on, and its result is kept for the next time.
+    pub fn wait(&self, goes_on: impl Fn() -> bool, mut tell: impl FnMut(u32)) -> bool {
         const INSTANT: Duration = Duration::from_millis(400);
         const LOOK: Duration = Duration::from_millis(20);
         let start = Instant::now();
         let mut told = None;
         while self.percent() < 100 {
-            if start.elapsed() > INSTANT && told != Some(self.percent()) {
-                told = Some(self.percent());
-                tell(self.percent());
+            if start.elapsed() > INSTANT {
+                if !goes_on() {
+                    return false;
+                }
+                if told != Some(self.percent()) {
+                    told = Some(self.percent());
+                    tell(self.percent());
+                }
             }
             std::thread::sleep(LOOK);
         }
+        true
     }
 }
 
