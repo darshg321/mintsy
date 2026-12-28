@@ -1,0 +1,399 @@
+//! Outlines and lines of the drawing as triangles that only have to be moved and scaled for every picture.
+//!
+//! Edges are smooth without any help from the graphics card: along every edge there is a strip, one pixel wide at any scale,
+//! in which the colour fades. So every corner is there twice, and each knows the way out of its shape.
+use std::collections::HashSet;
+
+pub type Point = [f32; 2];
+
+/// How far a circle made of straight pieces may be from a true one, in millimetres.
+const ROUND: f32 = 0.002;
+/// Corners sharper than this are cut off instead of getting a long tip.
+const LONGEST_TIP: f32 = 2.0;
+
+/// Corners of an area, one after the other. The last is joined to the first.
+pub type Loop = Vec<Point>;
+
+// ---- reading ----------------------------------------------------------------------------------------------------------
+/// Reads a path as `kicad::draw` writes them: in the language of SVG, with straight lines and round arcs. Every piece is a list
+/// of points; whether it is an area or a line depends on what it is used for. What cannot be read ends the path there.
+pub fn pieces(path: &str) -> Vec<Loop> {
+    let mut words = Words { text: path.as_bytes(), at: 0 };
+    let mut found: Vec<Loop> = Vec::new();
+    let mut open: Loop = Vec::new();
+    let mut at = [0.0, 0.0];
+    let mut command = b' ';
+    while let Some(next) = words.next_command(command) {
+        command = next;
+        let mut take = || words.number();
+        let to = match command {
+            b'M' | b'm' => {
+                let (Some(x), Some(y)) = (take(), take()) else { break };
+                if !open.is_empty() {
+                    found.push(std::mem::take(&mut open));
+                }
+                at = if command == b'M' { [x, y] } else { [at[0] + x, at[1] + y] };
+                open.push(at);
+                continue;
+            }
+            b'z' | b'Z' => {
+                at = open.first().copied().unwrap_or(at);
+                if !open.is_empty() {
+                    found.push(std::mem::take(&mut open));
+                }
+                continue;
+            }
+            b'h' => take().map(|x| [at[0] + x, at[1]]),
+            b'v' => take().map(|y| [at[0], at[1] + y]),
+            b'H' => take().map(|x| [x, at[1]]),
+            b'V' => take().map(|y| [at[0], y]),
+            b'l' => take().zip(take()).map(|(x, y)| [at[0] + x, at[1] + y]),
+            b'L' => take().zip(take()).map(|(x, y)| [x, y]),
+            b'a' => {
+                let given: Vec<f32> = std::iter::from_fn(&mut take).take(7).collect();
+                let [radius, _, _, _, _, x, y] = given[..] else { break };
+                let to = [at[0] + x, at[1] + y];
+                bend(&mut open, at, to, radius);
+                Some(to)
+            }
+            _ => None,
+        };
+        let Some(to) = to else { break };
+        if open.is_empty() {
+            open.push(at);
+        }
+        open.push(to);
+        at = to;
+    }
+    if !open.is_empty() {
+        found.push(open);
+    }
+    found
+}
+
+struct Words<'a> {
+    text: &'a [u8],
+    at: usize,
+}
+impl Words<'_> {
+    /// The next letter, or `before` again when more numbers follow. Several points after an M are lines.
+    fn next_command(&mut self, before: u8) -> Option<u8> {
+        self.skip();
+        let next = *self.text.get(self.at)?;
+        if next.is_ascii_alphabetic() {
+            self.at += 1;
+            return Some(next);
+        }
+        match before {
+            b'M' => Some(b'L'),
+            b'm' => Some(b'l'),
+            b' ' | b'z' | b'Z' => None,
+            _ => Some(before),
+        }
+    }
+    fn skip(&mut self) {
+        while self.text.get(self.at).is_some_and(|c| c.is_ascii_whitespace() || *c == b',') {
+            self.at += 1;
+        }
+    }
+    /// ".5-1.25" are two numbers.
+    fn number(&mut self) -> Option<f32> {
+        self.skip();
+        let start = self.at;
+        let mut dots = 0;
+        while let Some(c) = self.text.get(self.at) {
+            dots += usize::from(*c == b'.');
+            let goes_on = c.is_ascii_digit() || (*c == b'.' && dots < 2) || (*c == b'-' && self.at == start);
+            if !goes_on {
+                break;
+            }
+            self.at += 1;
+        }
+        std::str::from_utf8(&self.text[start..self.at]).ok()?.parse().ok()
+    }
+}
+
+/// Points on an arc of at most half a turn, clockwise as seen on the screen, without its ends.
+fn bend(out: &mut Loop, from: Point, to: Point, radius: f32) {
+    let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
+    let half = dx.hypot(dy) / 2.0;
+    if half < 1e-6 {
+        return;
+    }
+    let radius = radius.max(half);
+    let up = (radius * radius - half * half).max(0.0).sqrt();
+    let centre = [from[0] + dx / 2.0 - dy / (2.0 * half) * up, from[1] + dy / 2.0 + dx / (2.0 * half) * up];
+    let start = (from[1] - centre[1]).atan2(from[0] - centre[0]);
+    let mut turn = (to[1] - centre[1]).atan2(to[0] - centre[0]) - start;
+    if turn < 0.0 {
+        turn += std::f32::consts::TAU;
+    }
+    let count = steps(radius, turn);
+    out.extend((1..count).map(|i| {
+        let angle = start + turn * i as f32 / count as f32;
+        [centre[0] + radius * angle.cos(), centre[1] + radius * angle.sin()]
+    }));
+}
+/// Straight pieces for a part of a circle.
+fn steps(radius: f32, turn: f32) -> usize {
+    let each = 2.0 * (1.0 - (ROUND / radius.max(ROUND)).min(0.5)).acos();
+    ((turn / each).ceil() as usize).clamp(2, 64)
+}
+
+// ---- triangles --------------------------------------------------------------------------------------------------------
+/// A corner of a shape. Even ones are on the inside of the edge, odd ones on the outside.
+#[derive(Debug, Clone, Copy)]
+pub struct Corner {
+    pub at: Point,
+    /// Out of the shape; for lines from their middle outwards. Longer than 1 at corners.
+    pub out: Point,
+}
+
+/// Triangles of one colour. The numbers in `triangles` count from the first of `corners`.
+#[derive(Debug, Clone, Default)]
+pub struct Patch {
+    pub corners: Vec<Corner>,
+    pub triangles: Vec<u32>,
+    /// Half the width of a line; 0 for an area.
+    pub half: f32,
+    /// Left, top, right, bottom.
+    pub bounds: [f32; 4],
+}
+
+pub const NOWHERE: [f32; 4] = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+pub fn around(points: impl IntoIterator<Item = Point>) -> [f32; 4] {
+    points.into_iter().fold(NOWHERE, |b, [x, y]| [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)])
+}
+pub fn joined(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
+}
+
+impl Patch {
+    /// Areas, each by itself.
+    pub fn areas(loops: &[Loop]) -> Self {
+        let mut patch = Self { bounds: NOWHERE, ..Self::default() };
+        loops.iter().for_each(|area| patch.area(&[area]));
+        patch
+    }
+    /// One area with holes in it: the first loop is its edge.
+    pub fn with_holes(loops: &[&Loop]) -> Self {
+        let mut patch = Self { bounds: NOWHERE, ..Self::default() };
+        patch.area(loops);
+        patch
+    }
+    /// Lines with round ends and corners.
+    pub fn lines(lines: &[Loop], width: f32) -> Self {
+        let mut patch = Self { half: width / 2.0, bounds: NOWHERE, ..Self::default() };
+        lines.iter().for_each(|line| patch.line(line));
+        patch
+    }
+
+    fn area(&mut self, loops: &[&Loop]) {
+        let mut flat: Vec<Point> = Vec::new();
+        let mut holes: Vec<u32> = Vec::new();
+        let base = self.corners.len() as u32;
+        for (index, corners) in loops.iter().enumerate() {
+            let mut corners: Vec<Point> = corners.to_vec();
+            corners.dedup();
+            while corners.len() > 1 && corners.first() == corners.last() {
+                corners.pop();
+            }
+            if corners.len() < 3 {
+                continue;
+            }
+            // the inside is to the left of every edge, so that the way out is the same for all
+            if (doubled_area(&corners) < 0.0) == (index == 0) {
+                corners.reverse();
+            }
+            if index > 0 {
+                holes.push(flat.len() as u32);
+            }
+            self.edge(&corners);
+            flat.extend(corners);
+        }
+        self.bounds = joined(self.bounds, around(flat.iter().copied()));
+        let mut found: Vec<u32> = Vec::new();
+        earcut::Earcut::new().earcut(flat.iter().copied(), &holes, &mut found);
+        self.triangles.extend(found.iter().map(|corner| base + corner * 2));
+    }
+
+    /// The corners of a closed edge with the strip along it.
+    fn edge(&mut self, corners: &[Point]) {
+        let count = corners.len();
+        let next = |i: usize| if i + 1 == count { 0 } else { i + 1 };
+        let key = |p: Point| (p[0].to_bits(), p[1].to_bits());
+        // KiCad joins holes to the edge of an area by a cut of no width, there and back. Nothing may fade along it.
+        let ways: HashSet<_> = (0..count).map(|i| (key(corners[i]), key(corners[next(i)]))).collect();
+        let is_cut = |i: usize| ways.contains(&(key(corners[next(i)]), key(corners[i])));
+        let outward = |i: usize| {
+            let (a, b) = (corners[i], corners[next(i)]);
+            let length = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+            [(b[1] - a[1]) / length, (a[0] - b[0]) / length]
+        };
+        let base = self.corners.len() as u32;
+        let mut before = if is_cut(count - 1) { None } else { Some(outward(count - 1)) };
+        for (i, at) in corners.iter().enumerate() {
+            let after = if is_cut(i) { None } else { Some(outward(i)) };
+            let out = match (before, after) {
+                (Some(a), Some(b)) => between(a, b),
+                (Some(one), None) | (None, Some(one)) => one,
+                (None, None) => [0.0, 0.0],
+            };
+            self.corners.extend([Corner { at: *at, out }; 2]);
+            if after.is_some() {
+                let (a, b) = (base + 2 * i as u32, base + 2 * next(i) as u32);
+                self.triangles.extend([a, a + 1, b, b, a + 1, b + 1]);
+            }
+            before = after;
+        }
+    }
+
+    fn line(&mut self, points: &[Point]) {
+        let Some(first) = points.first() else { return };
+        let bounds = around(points.iter().copied());
+        let half = self.half;
+        self.bounds = joined(self.bounds, [bounds[0] - half, bounds[1] - half, bounds[2] + half, bounds[3] + half]);
+        let is_dot = points.iter().all(|p| p == first);
+        if is_dot {
+            return self.capsule(*first, *first);
+        }
+        for pair in points.windows(2).filter(|pair| pair[0] != pair[1]) {
+            self.capsule(pair[0], pair[1]);
+        }
+    }
+    /// A straight line with round ends.
+    fn capsule(&mut self, a: Point, b: Point) {
+        let base = self.corners.len() as u32;
+        let along = (b[1] - a[1]).atan2(b[0] - a[0]);
+        let count = steps(self.half, std::f32::consts::PI).clamp(4, 24);
+        for (end, from) in [(b, along - std::f32::consts::FRAC_PI_2), (a, along + std::f32::consts::FRAC_PI_2)] {
+            for i in 0..=count {
+                let angle = from + std::f32::consts::PI * i as f32 / count as f32;
+                self.corners.extend([Corner { at: end, out: [angle.cos(), angle.sin()] }; 2]);
+            }
+        }
+        let count = (self.corners.len() as u32 - base) / 2;
+        self.triangles.extend((1..count - 1).flat_map(|i| [base, base + 2 * i, base + 2 * i + 2]));
+        for i in 0..count {
+            let (a, b) = (base + 2 * i, base + 2 * ((i + 1) % count));
+            self.triangles.extend([a, a + 1, b, b, a + 1, b + 1]);
+        }
+    }
+}
+
+fn doubled_area(corners: &[Point]) -> f32 {
+    let next = |i: usize| corners[(i + 1) % corners.len()];
+    // from the first corner, or large coordinates eat the digits
+    let [ox, oy] = corners[0];
+    (0..corners.len()).map(|i| (corners[i][0] - ox) * (next(i)[1] - oy) - (next(i)[0] - ox) * (corners[i][1] - oy)).sum()
+}
+/// Moves both edges of a corner by the same distance.
+fn between(a: Point, b: Point) -> Point {
+    let sum = [a[0] + b[0], a[1] + b[1]];
+    let square = sum[0] * sum[0] + sum[1] * sum[1];
+    if square < 1e-3 {
+        return a;
+    }
+    let size = (2.0 / square).min(LONGEST_TIP / square.sqrt());
+    [sum[0] * size, sum[1] * size]
+}
+
+// ---- what is under the mouse ------------------------------------------------------------------------------------------
+pub fn is_within(bounds: [f32; 4], [x, y]: Point, slack: f32) -> bool {
+    x >= bounds[0] - slack && x <= bounds[2] + slack && y >= bounds[1] - slack && y <= bounds[3] + slack
+}
+/// By the number of edges to the right of the point. Cuts to holes count twice and so not at all.
+pub fn is_inside(area: &[Point], [x, y]: Point) -> bool {
+    let mut inside = false;
+    let mut last = area.len().wrapping_sub(1);
+    for i in 0..area.len() {
+        let (a, b) = (area[i], area[last]);
+        if (a[1] > y) != (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0] {
+            inside = !inside;
+        }
+        last = i;
+    }
+    inside
+}
+pub fn distance(line: &[Point], p: Point) -> f32 {
+    let to = |a: Point, b: Point| {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let square = dx * dx + dy * dy;
+        let share = if square > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / square).clamp(0.0, 1.0) } else { 0.0 };
+        (a[0] + share * dx - p[0]).hypot(a[1] + share * dy - p[1])
+    };
+    match line {
+        [only] => to(*only, *only),
+        _ => line.windows(2).map(|pair| to(pair[0], pair[1])).fold(f32::MAX, f32::min),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn size(patch: &Patch) -> f32 {
+        // without the strips along the edges, whose triangles have odd corners
+        let at = |i: u32| patch.corners[i as usize].at;
+        let inner = patch.triangles.chunks(3).filter(|t| t.iter().all(|i| i % 2 == 0));
+        inner.map(|t| doubled_area(&[at(t[0]), at(t[1]), at(t[2])]).abs() / 2.0).sum()
+    }
+
+    #[test]
+    fn a_path_is_read_as_it_is_written() {
+        assert_eq!(
+            pieces("M1.5-2h3v.5l-1 1.5zM.25.5h0"),
+            [vec![[1.5, -2.0], [4.5, -2.0], [4.5, -1.5], [3.5, 0.0]], vec![[0.25, 0.5], [0.25, 0.5]]]
+        );
+        // two half turns make a circle around 0, 0
+        let circle = &pieces("M-1 0a1 1 0 0 1 2 0a1 1 0 0 1-2 0z")[0];
+        assert!(circle.iter().all(|p| (p[0].hypot(p[1]) - 1.0).abs() < 1e-4), "{circle:?}");
+        assert!(circle.iter().any(|p| p[1] < -0.99) && circle.iter().any(|p| p[1] > 0.99));
+        assert!(pieces("what is this").is_empty() && pieces("M1").is_empty());
+    }
+
+    #[test]
+    fn triangles_cover_exactly_the_area() {
+        let square: Loop = vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
+        let hole: Loop = vec![[2.0, 2.0], [4.0, 2.0], [4.0, 4.0], [2.0, 4.0]];
+        assert_eq!(size(&Patch::areas(std::slice::from_ref(&square))), 100.0);
+        assert_eq!(size(&Patch::with_holes(&[&square, &hole])), 96.0);
+        // the same hole as KiCad writes it, with a cut to it
+        let cut: Loop = [
+            [0.0, 0.0],
+            [10.0, 0.0],
+            [10.0, 10.0],
+            [0.0, 10.0],
+            [0.0, 2.0],
+            [2.0, 2.0],
+            [2.0, 4.0],
+            [4.0, 4.0],
+            [4.0, 2.0],
+            [2.0, 2.0],
+            [0.0, 2.0],
+        ]
+        .to_vec();
+        let patch = Patch::areas(std::slice::from_ref(&cut));
+        assert_eq!(size(&patch), 96.0);
+        // nothing fades along the cut: 11 edges, 2 of them the cut
+        assert_eq!(patch.triangles.chunks(3).filter(|t| t.iter().any(|i| i % 2 == 1)).count(), 2 * 9);
+        assert!(!is_inside(&cut, [3.0, 3.0]) && is_inside(&cut, [1.0, 1.0]) && is_inside(&cut, [1.0, 2.5]));
+    }
+
+    #[test]
+    fn the_way_out_leads_out() {
+        for corners in
+            [vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]], vec![[0.0, 0.0], [0.0, 10.0], [10.0, 10.0], [10.0, 0.0]]]
+        {
+            let patch = Patch::areas(std::slice::from_ref(&corners));
+            for corner in &patch.corners {
+                let moved = [corner.at[0] + corner.out[0], corner.at[1] + corner.out[1]];
+                assert!(!is_inside(&corners, moved), "{corner:?}");
+                assert!((corner.out[0].hypot(corner.out[1]) - 2_f32.sqrt()).abs() < 1e-5, "{corner:?}");
+            }
+        }
+        let line = Patch::lines(&[vec![[0.0, 0.0], [5.0, 0.0]]], 1.0);
+        assert_eq!(line.bounds, [-0.5, -0.5, 5.5, 0.5]);
+        assert!((distance(&[[0.0, 0.0], [5.0, 0.0]], [7.0, 0.0]) - 2.0).abs() < 1e-6);
+    }
+}

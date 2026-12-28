@@ -1,0 +1,2 @@
+//! `boardsim-gui`
+fn main() {}
