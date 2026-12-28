@@ -181,12 +181,17 @@ impl Core {
             parts.flat_map(|part| &part.rails).map(|rail| self.net(rail.supply)).filter(|net| *net != NONE).collect()
         };
         let feeds = self.upstream(&supplies);
+        // where no source is left, a battery or another plug-in in trouble is to blame
+        let fed = feeds.iter().any(|net| self.depths[*net as usize] == 0);
+        let is_plug =
+            |finding: &Finding| self.part_info.iter().any(|part| part.external && finding.parts.contains(&part.reference));
+        let lost = !fed && effect.severity < Severity::Error;
         let explains = |other: &usize| {
             let finding = &self.findings[*other];
             *other != index
                 && finding.kind == Kind::Power
-                && self.nets_of(finding).iter().any(|net| feeds.contains(net))
-                && (!is_power || rank(*other) < rank(index))
+                && (lost && is_plug(finding) && finding.severity == Severity::Error
+                    || self.nets_of(finding).iter().any(|net| feeds.contains(net)) && (!is_power || rank(*other) < rank(index)))
         };
         (0..self.findings.len()).filter(explains).min_by_key(|other| rank(*other))
     }
