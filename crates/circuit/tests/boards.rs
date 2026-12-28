@@ -283,6 +283,8 @@ fn pull_ups_count_as_they_are_now() {
         ("RX", "TX", 50.0, 20.0),
     ];
     board.part("U1", "MCU", json!({}), &pins);
+    let chip = [("VDD", "VCC", 50.0, -5.0), ("GND", "GND", 50.0, -10.0), ("SCL", "SCL", 50.0, 0.0), ("SDA", "SDA", 50.0, 10.0)];
+    board.part("U2", "TMP117", json!({}), &chip);
     for (index, (net, y)) in [("SCL", 0.0), ("SDA", 10.0), ("TX", 20.0)].into_iter().enumerate() {
         let pads = [("1", net, 20.0, y), ("2", "GND", 20.0, y + 3.0)];
         board.part(&format!("C{index}"), "Capacitor", json!({ "farads": 100e-12 }), &pads);

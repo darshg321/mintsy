@@ -105,12 +105,11 @@ fn the_inner_supply_of_an_unknown_chip_is_no_mistake() {
 
 /// An I2C bus between a master and a display module, as its master starts to talk.
 fn bus(pulls: &[&str], hz: u32) -> Vec<Finding> {
-    let lines = [
-        "S1 Supply POS=+3V3 NEG=GND volts:3.3",
-        "U4 MCU VDD=+3V3 VSS=GND PB6=/SCL PB7=/SDA",
-        "U2 TMP117 VDD=+3V3 GND=GND SCL=/SCL SDA=/SDA ADD0=GND ALERT=-",
-    ];
-    let mut fabric = board(&[&lines[..], pulls].concat());
+    with_bus(&[&["U2 TMP117 VDD=+3V3 GND=GND SCL=/SCL SDA=/SDA ADD0=GND ALERT=-"], pulls].concat(), hz)
+}
+fn with_bus(others: &[&str], hz: u32) -> Vec<Finding> {
+    let lines = ["S1 Supply POS=+3V3 NEG=GND volts:3.3", "U4 MCU VDD=+3V3 VSS=GND PB6=/SCL PB7=/SDA"];
+    let mut fabric = board(&[&lines[..], others].concat());
     let (scl, sda) = (common::pin(&fabric, "PB6"), common::pin(&fabric, "PB7"));
     // the resistors that a program can switch on in a pin
     for line in [scl, sda] {
@@ -130,6 +129,10 @@ fn an_i2c_bus_without_resistors_on_the_board_is_found() {
     for part in ["no pull-up resistors on the board", "45 kΩ inside U4", "takes 0.4 µs", "400 kHz allows 0.3 µs"] {
         assert!(finding.message.contains(part), "{part}: {}", finding.message);
     }
+    // a program that looks for a module on a header: nobody is there yet
+    assert_eq!(with_bus(&["J1 Connector 1=/SCL 2=/SDA 3=+3V3 4=GND"], 400_000), []);
+    // nor is a rotary encoder without an entry a chip, though it is on both wires
+    assert_eq!(with_bus(&["SW1 Unmodelled A=/SCL B=/SDA C=GND"], 400_000), []);
     // slow enough for them, or with resistors
     assert_eq!(bus(&[], 100_000), []);
     assert_eq!(bus(&["R1 Resistor 1=+3V3 2=/SCL ohms:4700", "R2 Resistor 1=+3V3 2=/SDA ohms:4700"], 400_000), []);

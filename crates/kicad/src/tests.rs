@@ -735,3 +735,21 @@ fn a_gate_with_six_pads_has_its_supply_at_the_last() {
     assert_eq!(gate("5", "Package_TO_SOT_SMD:SOT-353_SC-70-5"), "1A 1B GND 1Y VCC");
     assert_eq!(gate("5", "Own:SMALL"), "1A 1B GND 1Y VCC");
 }
+
+/// The symbol of a jumper says how it is meant, the footprint how it is made: without copper between its pads it is open.
+#[test]
+fn a_solder_jumper_is_as_its_footprint() {
+    let pads: Pads = &[("1", "A", "/A"), ("2", "B", "/B")];
+    let closed = |symbol: &str, footprint: &str| {
+        let jumper = identified(&part("JP1", symbol, &format!("Jumper:{symbol}"), &format!("Jumper:{footprint}"), pads));
+        jumper.part.unwrap().params["closed"].as_bool().unwrap()
+    };
+    let [open, bridged] = ["Open", "Bridged"].map(|kind| format!("SolderJumper-2_P1.3mm_{kind}_RoundedPad1.0x1.5mm"));
+    assert!(!closed("SolderJumper_2_Bridged", &open), "a Corne V4.1 has one that would join the outputs of two LEDs");
+    assert!(!closed("SolderJumper_2_Open", &open));
+    assert!(closed("SolderJumper_2_Bridged", &bridged));
+    let three: Pads = &[("1", "A", "/A"), ("2", "C", "/C"), ("3", "B", "/B")];
+    let footprint = "Jumper:SolderJumper-3_P1.3mm_Open_RoundedPad1.0x1.5mm";
+    let selector = identified(&part("JP2", "SolderJumper_3_Bridged12", "Jumper:SolderJumper_3_Bridged12", footprint, three));
+    assert_eq!(selector.part.unwrap().params["position"].as_f64(), Some(0.0));
+}

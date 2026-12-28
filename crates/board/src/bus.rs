@@ -415,8 +415,12 @@ impl Fabric {
         }
         let mut explained = clock == NONE || data == NONE; // why nobody answers has been said already
         let sent = address << 1 | u8::from(read);
-        let slow = self.core.wires.is_on() && self.core.i2c_way(scl, sda, self.i2c_hz(scl));
-        self.core.judge_pulls([scl, sda], self.i2c_hz(scl), slow);
+        self.find_i2c_buses([clock, data]);
+        let has_listener = self.has_i2c_listener([clock, data]);
+        let slow = self.core.wires.is_on() && self.core.i2c_way(scl, sda, self.i2c_hz(scl), has_listener);
+        if has_listener {
+            self.core.judge_pulls([scl, sda], self.i2c_hz(scl), slow);
+        }
         self.i2c_slow.retain(|bus| *bus != scl);
         let (address, read) = if slow {
             self.i2c_slow.push(scl);
@@ -425,7 +429,6 @@ impl Fabric {
         } else {
             (address, read)
         };
-        self.find_i2c_buses([clock, data]);
         for link in &self.i2c {
             let part = PartId(link.part);
             if self.core.part_info[link.part as usize].loose {
@@ -504,6 +507,15 @@ impl Fabric {
             }
         }
         self.i2c_buses = buses;
+    }
+    /// Whether anybody is there to hear a master: a chip of the bus, or one that the library does not have and that is on both wires. Programs
+    /// look for modules that may be plugged in, and how fast the wires rise until then matters to nobody.
+    fn has_i2c_listener(&self, bus: [u32; 2]) -> bool {
+        let is_there = |link: &I2cLink| {
+            let is_on = |bus: &[u32; 2]| joined(link.clock, bus[0]) && joined(link.data, bus[1]);
+            !self.core.part_info[link.part as usize].loose && self.i2c_buses.iter().any(is_on)
+        };
+        self.i2c.iter().any(is_there) || self.core.has_unknown_chip_on(bus)
     }
     /// Speed of the bus whose master has its clock at this pin.
     pub(crate) fn i2c_hz(&self, scl: PinId) -> u32 {

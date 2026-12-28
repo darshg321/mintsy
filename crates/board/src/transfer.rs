@@ -125,6 +125,8 @@ struct I2cWay {
     lines: [PinId; 2],
     pullers: [Mover; 2],
     hz: u32,
+    /// Whether somebody was there to hear it, so that it was judged.
+    has_listener: bool,
     /// Bytes since somebody looked.
     count: u64,
     /// A one after a zero is still a zero when it is taken.
@@ -313,18 +315,19 @@ impl Core {
         late
     }
 
-    /// Whether ones on this I2C bus rise too late to be taken as ones.
-    pub fn i2c_way(&mut self, scl: PinId, sda: PinId, hz: u32) -> bool {
+    /// Whether ones on this I2C bus rise too late to be taken as ones. Without a listener there is nothing to say about it.
+    pub fn i2c_way(&mut self, scl: PinId, sda: PinId, hz: u32, has_listener: bool) -> bool {
         let pullers = [self.puller(scl), self.puller(sda)];
-        let known = |way: &&I2cWay| way.lines == [scl, sda] && way.pullers == pullers && way.hz == hz;
+        let known =
+            |way: &&I2cWay| way.lines == [scl, sda] && way.pullers == pullers && way.hz == hz && way.has_listener == has_listener;
         if let Some(way) = self.wires.transfers.i2c.iter().find(known) {
             return way.late;
         }
-        let late = self.work_out_i2c(pullers, hz).unwrap_or(false);
-        self.wires.transfers.i2c.push(I2cWay { lines: [scl, sda], pullers, hz, count: 0, late });
+        let late = self.work_out_i2c(pullers, hz, has_listener).unwrap_or(false);
+        self.wires.transfers.i2c.push(I2cWay { lines: [scl, sda], pullers, hz, has_listener, count: 0, late });
         late
     }
-    fn work_out_i2c(&mut self, [scl, sda]: [Mover; 2], hz: u32) -> Option<bool> {
+    fn work_out_i2c(&mut self, [scl, sda]: [Mover; 2], hz: u32, has_listener: bool) -> Option<bool> {
         let half = 0.5 / f64::from(hz.max(1));
         let slowest = |core: &mut Self, line: Mover| {
             let reply = core.pull_reply(line)?;
@@ -340,7 +343,7 @@ impl Core {
         let rise = rise(&arrival.volts, reply.0.step)?;
         let allowed = rise_allowed(hz);
         // a board without resistors of its own gets a finding that says so
-        if (late || rise > allowed) && self.has_pull_ups([scl, sda].map(|line| PinId(line.pin))) {
+        if (late || rise > allowed) && has_listener && self.has_pull_ups([scl, sda].map(|line| PinId(line.pin))) {
             let (at, net) = (self.label(pin), self.net_name(self.net(pin)).to_owned());
             let severity = if late { Severity::Error } else { Severity::Warning };
             let curve =

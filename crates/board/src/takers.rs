@@ -85,6 +85,15 @@ impl Core {
         taken.map(|taker| taker.net).collect()
     }
 
+    /// A part that the library does not have on both of these signals. One without a supply pin, like a rotary encoder, is no chip.
+    pub(crate) fn has_unknown_chip_on(&self, signals: [u32; 2]) -> bool {
+        let is_on = |part: u32, signal: u32| {
+            signal != NONE && self.part_info[part as usize].pins.iter().any(|pin| self.signal(*pin) == signal)
+        };
+        let chips = self.takers.iter().filter(|taker| !taker.certain).map(|taker| taker.part);
+        chips.into_iter().any(|part| signals.iter().all(|signal| is_on(part, *signal)))
+    }
+
     pub(crate) fn is_supply_trouble(&self, net: u32) -> bool {
         let name = self.net_name(net);
         self.findings.iter().any(|finding| finding.kind == Kind::Power && finding.nets.iter().any(|other| other == name))
