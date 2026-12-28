@@ -1,8 +1,8 @@
 //! `boardsim`: the commands of crate `control` on a command line, as tools for AI agents, and as a page.
 #![cfg_attr(test, allow(clippy::unwrap_used))]
-mod artwork;
 mod cli;
-mod geometry;
+mod events;
+mod files;
 mod http;
 mod mcp;
 mod page;
@@ -52,10 +52,11 @@ fn run(words: Vec<String>) -> Result<ExitCode, String> {
             mcp::serve(&desk, std::io::stdin().lock(), std::io::stdout().lock()).map_err(|error| error.to_string())?;
             return Ok(ExitCode::SUCCESS);
         }
+        "page" => return start_page(words[1..].to_vec()),
         // started by `load`: serve NAME ARGUMENTS
         "serve" if words.len() == 3 => {
             let given = serde_json::from_str(&words[2]).map_err(|error| error.to_string())?;
-            return keep(&given, Some(words[1].clone()), Some(FORGOTTEN));
+            return keep(&given, Some(words[1].clone()), Some(FORGOTTEN), |_| {});
         }
         // a number is time for a running board, anything else is a board to switch on
         "run" if words.get(1).is_some_and(|word| !word.starts_with('-') && word.parse::<f64>().is_err()) => {
@@ -92,22 +93,45 @@ fn run(words: Vec<String>) -> Result<ExitCode, String> {
     Ok(ExitCode::from(u8::from(result["good"] == false)))
 }
 
+/// `boardsim page`: the page without a board, to load one there.
+fn start_page(words: Vec<String>) -> Result<ExitCode, String> {
+    let (words, listen) = page::options(words)?;
+    if let Some(word) = words.first() {
+        return Err(format!("page takes only --port and --listen, not {word}; `boardsim run {word}` shows a board"));
+    }
+    page::listen(listen);
+    let desk = Desk::new(Keep::Here, Some(page::start));
+    let address = page::start(&desk, "").ok_or("there is no page without a free port")?;
+    println!("{address}\nStop with Ctrl-C.");
+    loop {
+        desk.count(); // forgets boards that have ended
+        std::thread::sleep(LOOK);
+    }
+}
+
 /// `boardsim run BOARD`: in the foreground, with its page.
 fn show(words: Vec<String>) -> Result<ExitCode, String> {
     let (words, listen) = page::options(words)?;
     page::listen(listen);
     let command = find("load").ok_or("no command load")?;
     let given = cli::arguments(command, &words)?;
-    keep(&given, None, None)
+    let board = given.get("board").and_then(Value::as_str).unwrap_or_default().to_owned();
+    keep(&given, None, None, |name| files::Shelf::usual().remember(name, &board))
 }
 
-/// Runs a board until somebody stops it.
-fn keep(given: &Map<String, Value>, name: Option<String>, patience: Option<Duration>) -> Result<ExitCode, String> {
+/// Runs a board until somebody stops it. `loaded` is told its name.
+fn keep(
+    given: &Map<String, Value>,
+    name: Option<String>,
+    patience: Option<Duration>,
+    loaded: impl FnOnce(&str),
+) -> Result<ExitCode, String> {
     let desk = Desk::new(Keep::Here, Some(page::start));
     let command = find("load").ok_or("no command load")?;
     let args = Args::new(command.name, command.args, given.clone())?;
     let own = args.text("name").map(str::to_owned);
     let name = desk.load_here(&args, name.or(own))?;
+    loaded(&name);
     let sessions = desk.call("sessions", Map::new())?;
     let page = sessions["sessions"].as_array().into_iter().flatten().find(|session| session["name"] == name.as_str());
     println!("{name}  {}", page.and_then(|session| session["page"].as_str()).unwrap_or("without a page"));
