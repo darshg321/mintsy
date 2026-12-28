@@ -95,8 +95,9 @@ export function drawHands(board, open) {
     const draw = { button: drawButton, knob: drawKnob }[control.is] ?? drawSwitch;
     draw(board, control, place);
   }
-  drawPlugs(board, open);
-  for (const ref of Object.keys(live.screens)) if (board.parts.has(ref)) drawScreen(board, ref);
+  const screens = Object.keys(live.screens).filter((ref) => board.parts.has(ref));
+  drawSigns(board, open, screens.filter((ref) => !hasRoom(board, ref)));
+  screens.filter((ref) => hasRoom(board, ref)).forEach((ref) => drawScreen(board, ref));
   board.fit(); // puts everything in its place
   update();
 }
@@ -214,32 +215,38 @@ function drawKnob(board, { part }, place) {
 // ---- plugs around the board ----
 const PICTURE = { width: 136, height: 102 };
 
-/** Everything that is or can be plugged in stands beside the board, with a line to its connector while it is in. */
-function drawPlugs(board, open) {
+/**
+ * Everything that is or can be plugged in stands beside the board, with a line to its connector while it is in. Screens whose
+ * footprint has no room for a picture stand there too.
+ */
+function drawSigns(board, open, screens) {
   const cables = s("g", { class: "cables" });
   board.hands.append(cables);
+  // where there is little room its reference has to do
   const narrow = board.room.width < 640;
-  const signs = live.plugs.map(({ plug, is, at }) => {
-    // where there is little room its reference has to do
-    const name = narrow ? plug : shortName(is || plug);
-    const hasPicture = plug in live.screens;
+  const wanted = [
+    ...live.plugs.map(({ plug, is, at }) => ({ ref: plug, is: is || plug, name: narrow ? plug : shortName(is || plug), at, isPlug: true })),
+    ...screens.map((ref) => ({ ref, is: `Screen ${ref}`, name: ref, at: [ref], isPlug: false })),
+  ];
+  const signs = wanted.map(({ ref, is, name, at, isPlug }) => {
+    const hasPicture = ref in live.screens;
     const width = Math.max(name.length * 7.2 + 44, hasPicture ? PICTURE.width : 0);
     const height = 30 + (hasPicture ? PICTURE.height : 0);
     const connector = at.map((ref) => board.middle(ref)).find(Boolean) ?? { x: board.drawing.width / 2, y: board.drawing.height };
     const box = s("rect", { class: "box", x: -width / 2, y: height / 2 - 30, width, height: 30, rx: 4 });
-    const pull = clickable(s("g", { class: "pull", role: "button", tabindex: 0 }, s("title", {}, ""), box, s("text", { x: -width / 2 + 10, y: height / 2 - 10.5 }, name)), () => connect(plug, !isIn(plug)));
-    const more = clickable(s("g", { class: "more", role: "button", tabindex: 0, "aria-label": `About ${is || plug}` }, s("rect", { class: "target", x: width / 2 - 26, y: height / 2 - 30, width: 26, height: 30 }), s("path", { d: `M${width / 2 - 15} ${height / 2 - 20}l5 5-5 5` })), () => open(plug));
+    const pull = clickable(s("g", { class: "pull", role: "button", tabindex: 0 }, s("title", {}, ""), box, s("text", { x: -width / 2 + 10, y: height / 2 - 10.5 }, name)), () => (isPlug ? connect(ref, !isIn(ref)) : open(ref)));
+    const more = clickable(s("g", { class: "more", role: "button", tabindex: 0, "aria-label": `About ${is}` }, s("rect", { class: "target", x: width / 2 - 26, y: height / 2 - 30, width: 26, height: 30 }), s("path", { d: `M${width / 2 - 15} ${height / 2 - 20}l5 5-5 5` })), () => open(ref));
     const inner = s("g", {}, pull, more);
-    const node = s("g", { class: "plug", "data-part": plug }, inner);
+    const node = s("g", { class: "plug", "data-part": ref }, inner);
     if (hasPicture) {
-      const frame = clickable(s("g", { class: "picture" }, s("rect", { x: -width / 2, y: -height / 2, width, height: PICTURE.height })), () => open(plug));
+      const frame = clickable(s("g", { class: "picture" }, s("rect", { x: -width / 2, y: -height / 2, width, height: PICTURE.height })), () => open(ref));
       inner.append(frame);
-      watch(plug, frame, { x: -width / 2, y: -height / 2, width, height: PICTURE.height });
+      watch(ref, frame, { x: -width / 2, y: -height / 2, width, height: PICTURE.height });
     }
     const cable = s("path", {});
     cables.append(cable);
     board.hands.append(node);
-    return { node, inner, pull, cable, connector, width, height, plug, is: is || plug, item: { node, x: 0, y: 0 } };
+    return { node, inner, pull, cable, connector, width, height, ref, is, isPlug, item: { node, x: 0, y: 0 } };
   });
   for (const { item } of signs) board.fixed.push(item);
   board.signs = signs.map(({ connector, width, height }) => ({ x: connector.x, y: connector.y, w: width, h: height }));
@@ -267,12 +274,12 @@ function drawPlugs(board, open) {
   }
   board.sized.push(lines);
   redraw.push(() => {
-    for (const { node, cable, plug, pull, is } of signs) {
-      const there = isIn(plug);
+    for (const { node, cable, ref, pull, is, isPlug } of signs) {
+      const there = isIn(ref);
       node.classList.toggle("out", !there);
       cable.classList.toggle("off", !there);
-      pull.setAttribute("aria-pressed", String(there));
-      const says = there ? `${is} is plugged in. Click to pull it out.` : `${is} is not plugged in. Click to plug it in.`;
+      if (isPlug) pull.setAttribute("aria-pressed", String(there));
+      const says = !isPlug ? is : there ? `${is} is plugged in. Click to pull it out.` : `${is} is not plugged in. Click to plug it in.`;
       if (pull.getAttribute("aria-label") !== says) {
         pull.setAttribute("aria-label", says);
         pull.children[0].textContent = says;
@@ -300,6 +307,13 @@ function watch(ref, node, box) {
     });
     node.append(image);
   });
+}
+/** Whether a picture on the part itself would be more than a strip. */
+function hasRoom(board, ref) {
+  const { w, h } = board.middle(ref);
+  const [width, height] = live.screens[ref][0] ? live.screens[ref] : [16, 10];
+  const scale = Math.min(w / width, h / height);
+  return Math.min(w, h) > 5 && width * height * scale * scale > 0.35 * w * h;
 }
 function drawScreen(board, ref) {
   const { x, y, w, h } = board.middle(ref);

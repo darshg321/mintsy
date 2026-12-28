@@ -3,7 +3,6 @@ use crate::commands::{Answer, Command, Does, Wait};
 use crate::serial::Terminal;
 use crate::{Args, World};
 use board::{BoardSpec, Ns, Screen};
-use kicad::{Copper, Layout};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -64,11 +63,9 @@ pub struct Live {
     pub ended: bool,
 }
 
-/// The board as a thing: where its parts and its copper are.
+/// The board as a thing: its file, for a drawing of it.
 #[derive(Debug, Default)]
 pub struct Drawn {
-    pub layout: Layout,
-    pub routing: Vec<Copper>,
     /// As `kicad::Loaded::merged_nets`.
     pub merged_nets: BTreeMap<String, String>,
     pub pcb: PathBuf,
@@ -311,8 +308,6 @@ impl Runner {
             self.generation = world.generation;
             self.spec = Arc::new(world.loaded.spec.clone());
             self.drawn = Arc::new(Drawn {
-                layout: std::mem::take(&mut world.loaded.layout),
-                routing: std::mem::take(&mut world.loaded.routing),
                 merged_nets: world.loaded.merged_nets.clone(),
                 pcb: world.loaded.pcb.clone(),
             });
