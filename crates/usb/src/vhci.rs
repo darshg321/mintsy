@@ -13,7 +13,7 @@ use std::io::{self, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Where the controller is, once its driver is loaded.
 const HUB: &str = "/sys/devices/platform/vhci_hcd.0";
@@ -22,6 +22,9 @@ const FREE: &str = "004";
 /// `enum usb_device_speed`
 const FULL_SPEED: u32 = 2;
 const HIGH_SPEED: u32 = 3;
+/// The kernel sometimes overlooks a device, above all when several come at the same moment (its port stays in the state "not
+/// assigned"). So they come one after the other, and one that is not greeted after this long is pulled and plugged in again.
+const GREETING: Duration = Duration::from_millis(1500);
 /// When a device could not be plugged in, or was pulled from the other side, this passes before the next try.
 const PAUSE: Ns = 1_000_000_000;
 
@@ -36,7 +39,7 @@ impl Hub {
     }
     fn at(folder: &Path) -> Result<Self, String> {
         let hub = Self(folder.to_owned());
-        let how = "\"boardsim usb setup\" prints the commands for that";
+        let how = "\"boardsim setup usb\" prints the commands for that";
         match OpenOptions::new().write(true).open(folder.join("attach")) {
             Ok(_) => Ok(hub),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -62,9 +65,19 @@ impl Hub {
         };
         Ok(table.lines().filter_map(row).collect())
     }
+    /// The device that was on this port last is still known to the kernel, which clears up a moment after the port is free. A
+    /// new one that comes in this moment would be taken for the old one.
+    fn is_haunted(&self, port: u32) -> bool {
+        let buses = fs::read_dir(&self.0).into_iter().flatten().flatten();
+        buses.flat_map(|bus| fs::read_dir(bus.path())).flatten().flatten().any(|entry| {
+            // "3-2" is the device on the second port of bus 3; its interfaces are "3-2:1.0"
+            let name = entry.file_name().to_string_lossy().into_owned();
+            name.split_once('-').is_some_and(|(bus, place)| bus.parse::<u32>().is_ok() && place == (port + 1).to_string())
+        })
+    }
     /// Gives the kernel the other end of the line. The number of the port it is on.
     fn plug(&self, line: &UnixStream, high_speed: bool) -> io::Result<u32> {
-        let free = self.rows()?.into_iter().find(|(_, state, _)| state == FREE);
+        let free = self.rows()?.into_iter().find(|(port, state, _)| state == FREE && !self.is_haunted(*port));
         let (port, ..) = free.ok_or_else(|| io::Error::other("all virtual USB ports are in use"))?;
         // a number for the device at the other end; nobody looks at it
         let device = port + 1;
@@ -106,6 +119,10 @@ fn collect(folder: &Path, found: &mut Vec<PathBuf>) {
 struct Plugged {
     port: u32,
     device: Device<UnixStream>,
+    /// On the clock of the computer, which is the one that counts here.
+    since: Instant,
+    /// The kernel has asked it something.
+    greeted: bool,
 }
 struct Cable {
     reference: String,
@@ -148,6 +165,7 @@ impl Cables {
     pub fn poll(&mut self, board: &mut dyn Board) -> bool {
         let now = board.now();
         let mut busy = false;
+        let mut waits = self.cables.iter().any(|cable| cable.plugged.as_ref().is_some_and(|plugged| !plugged.greeted));
         for cable in &mut self.cables {
             let Cable { reference, plugged, again, trouble } = cable;
             board.usb(reference, &mut |device| {
@@ -156,16 +174,23 @@ impl Cables {
                     *plugged = None;
                     return;
                 }
-                if plugged.is_none() && now >= *again {
+                if plugged.as_ref().is_some_and(|plugged| !plugged.greeted && plugged.since.elapsed() > GREETING) {
+                    (*plugged, waits) = (None, false);
+                }
+                if plugged.is_none() && now >= *again && !waits {
+                    waits = true;
                     match connect(&self.hub, device.is_high_speed()) {
                         Ok(new) => (*plugged, *trouble) = (Some(new), None),
                         Err(error) => (*again, *trouble) = (now + PAUSE, Some(error.to_string())),
                     }
                 }
-                match plugged.as_mut().map(|plugged| plugged.device.poll(device)) {
-                    Some(Ok(something)) => busy |= something,
-                    Some(Err(_)) => (*plugged, *again) = (None, now + PAUSE),
-                    None => {}
+                let Some(connection) = plugged else { return };
+                match connection.device.poll(device) {
+                    Ok(something) => {
+                        connection.greeted |= something;
+                        busy |= something || !connection.greeted;
+                    }
+                    Err(_) => (*plugged, *again) = (None, now + PAUSE),
                 }
             });
         }
@@ -192,7 +217,7 @@ fn connect(hub: &Hub, high_speed: bool) -> io::Result<Plugged> {
     let (ours, theirs) = UnixStream::pair()?;
     ours.set_nonblocking(true)?;
     let port = hub.plug(&theirs, high_speed)?;
-    Ok(Plugged { port, device: Device::new(ours) })
+    Ok(Plugged { port, device: Device::new(ours), since: Instant::now(), greeted: false })
 }
 
 /// How long the board runs at a time while nobody uses its devices.
@@ -289,8 +314,12 @@ mod tests {
         let fake = Fake::new("plug");
         let hub = Hub::at(&fake.0).unwrap();
         let (line, _other) = UnixStream::pair().unwrap();
+        // port 1 is free again, but its old device has not gone yet
+        let table = fs::read_to_string(fake.0.join("status")).unwrap();
+        fs::write(fake.0.join("status"), table.replace("0001 006", "0001 004")).unwrap();
         assert_eq!(hub.plug(&line, true).unwrap(), 2);
         assert_eq!(fs::read_to_string(fake.0.join("attach")).unwrap(), format!("2 {} 3 3", line.as_raw_fd()));
+        fs::write(fake.0.join("status"), table).unwrap();
         assert_eq!(hub.files(1), ["/dev/bus/usb/005/007", "/dev/ttyUSB3"].map(PathBuf::from));
         assert!(hub.files(2).is_empty());
         let table = fs::read_to_string(fake.0.join("status")).unwrap().replace(" 004 ", " 006 ");
@@ -301,7 +330,7 @@ mod tests {
     #[test]
     fn what_is_missing_is_said() {
         let error = Hub::at(Path::new("/nowhere/vhci")).unwrap_err();
-        assert!(error.contains("not loaded") && error.contains("boardsim usb setup"), "{error}");
+        assert!(error.contains("not loaded") && error.contains("boardsim setup usb"), "{error}");
         let steps = setup("staff");
         let all: String = steps.steps.iter().map(|(_, command)| command.as_str()).collect::<Vec<&str>>().join("\n");
         // everything that is made is unmade

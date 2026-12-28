@@ -174,9 +174,10 @@ impl UsbFunction for VirtualPort {
         self.echo.extend(data[..taken].to_ascii_uppercase());
         taken
     }
-    fn bulk_in(&mut self, _endpoint: u8, limit: usize) -> Option<Vec<u8>> {
+    fn bulk_in(&mut self, endpoint: u8, limit: usize) -> Option<Vec<u8>> {
+        // the other one tells about modem lines, of which this device has none
         let count = self.echo.len().min(limit).min(64);
-        (count > 0).then(|| self.echo.drain(..count).collect())
+        (count > 0 && endpoint == 0x81).then(|| self.echo.drain(..count).collect())
     }
 }
 
