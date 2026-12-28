@@ -201,7 +201,7 @@ impl Patch {
     pub fn thin_lines(lines: &[Loop], width: f32) -> Self {
         let mut patch = Self { half: width / 2.0, bounds: NOWHERE, ..Self::default() };
         for line in lines {
-            patch.strip(line);
+            patch.strips(line);
         }
         patch
     }
@@ -293,13 +293,27 @@ impl Patch {
             is_first = false;
         }
     }
-    /// Two edges along a line, joined over its ends.
-    fn strip(&mut self, points: &[Point]) {
+    fn strips(&mut self, points: &[Point]) {
         let mut line = points.to_vec();
         line.dedup();
-        let Some(first) = line.first().copied() else { return };
-        if line.len() == 1 {
-            return self.capsule(first, first, true);
+        if let [only] = line[..] {
+            return self.capsule(only, only, true);
+        }
+        // where a line nearly turns back, as in an N, its edges cannot follow: there it is two lines
+        let mut start = 0;
+        for index in 1..line.len().saturating_sub(1) {
+            let [a, b, c] = [line[index - 1], line[index], line[index + 1]];
+            if (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]) < -1e-6 {
+                self.strip(&line[start..=index]);
+                start = index;
+            }
+        }
+        self.strip(&line[start..]);
+    }
+    /// Two edges along a line, joined over its ends.
+    fn strip(&mut self, line: &[Point]) {
+        if line.len() < 2 {
+            return;
         }
         let bounds = around(line.iter().copied());
         let half = self.half;
@@ -441,6 +455,25 @@ pub fn distance(line: &[Point], p: Point) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn thin_lines_are_as_wide_everywhere() {
+        // an N: up, down across, up again
+        let letter = vec![[0.0, 0.0], [0.0, -2.0], [1.2, 0.0], [1.2, -2.0]];
+        let patch = Patch::thin_lines(&[letter], 0.2);
+        assert_eq!(patch.corners.len(), 3 * 8, "three pieces with two ends each");
+        let turned = Patch::thin_lines(&[vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]], 0.2);
+        assert_eq!(turned.corners.len(), 12, "a right angle is one piece");
+        for patch in [&patch, &turned] {
+            // both edges of a piece are the width of the line apart, measured across it
+            for [one, _, other, _] in patch.corners.as_chunks::<4>().0 {
+                assert_eq!(one.at, other.at);
+                let apart = (one.out[0] - other.out[0]).hypot(one.out[1] - other.out[1]);
+                assert!((1.99..=2.83).contains(&apart), "{apart}");
+            }
+        }
+        assert!(!Patch::thin_lines(&[vec![[1.0, 1.0], [1.0, 1.0]]], 0.2).corners.is_empty(), "a dot");
+    }
 
     fn size(patch: &Patch) -> f32 {
         // without the strips along the edges, whose triangles have odd corners

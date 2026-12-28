@@ -27,6 +27,9 @@ rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 # only to hear for --report what the libraries complain about
 log = "0.4"
 
+# pictures on sheets; it is there anyway, for the clipboard
+image = { version = "0.25", default-features = false, features = ["png"] }
+
 [dev-dependencies]
 linked.workspace = true
 egui_kittest = { version = "0.38", features = ["wgpu"] }

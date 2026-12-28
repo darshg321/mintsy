@@ -1536,6 +1536,7 @@ dependencies = [
  "earcut",
  "eframe",
  "egui_kittest",
+ "image",
  "kicad",
  "linked",
  "linux",

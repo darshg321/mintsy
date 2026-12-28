@@ -19,7 +19,9 @@ use crate::theme;
 use crate::view::View;
 use eframe::egui;
 use egui::epaint::{Mesh, TextShape};
-use egui::{Color32, CursorIcon, FontId, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2, pos2, vec2};
+use egui::{
+    Color32, CursorIcon, FontId, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, TextureHandle, Ui, Vec2, pos2, vec2,
+};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -27,13 +29,18 @@ use std::time::{Duration, Instant};
 
 /// Points by which a hand may miss a wire or a pin.
 const SLACK: f32 = 4.0;
-/// Letters lower than this many points are left out. Down to there they show at least where something is written.
-const LEAST: f32 = 2.5;
+/// Letters lower than this many points are left out.
+const LEAST: f32 = 1.2;
+/// From here on letters can be guessed; below there is a faint bar for every word.
+const READABLE: f32 = 4.0;
+const BAR_SHARE: f32 = 0.35;
+/// Below this height nobody sees that curves are made of fewer pieces.
+const SMALL: f32 = 13.0;
 /// How much of its colour a line keeps from far away, and a letter.
 const FAINT: f32 = 0.75;
 const FAINT_LETTERS: f32 = 0.5;
 /// Values are written this large, if there is room for it, and not at all below the second size.
-const VALUE: f32 = 15.0;
+const VALUE: f32 = 17.0;
 const SMALLEST_VALUE: f32 = 7.0;
 /// Between two measurements of currents.
 const EVERY: Duration = Duration::from_secs(1);
@@ -55,6 +62,8 @@ pub struct Sheets {
     /// Where the mouse is on the sheet, in millimetres.
     pub pointer: Option<Point>,
     menu: Vec<Thing>,
+    /// Of the open sheet, by their place in its list.
+    textures: Vec<Option<TextureHandle>>,
     currents: Currents,
 }
 
@@ -132,7 +141,12 @@ impl Painted {
                 _ => usual,
             };
             let least = if layer.letters > 0.0 { FAINT_LETTERS } else { FAINT };
-            lay_no_fainter(mesh, &layer.patch, colour, place, *sight, *pixel, least);
+            let height = layer.letters * place.scale;
+            let small = if height < READABLE { &layer.bars } else { &layer.rough };
+            let patch = small.as_ref().filter(|_| height < SMALL).unwrap_or(&layer.patch);
+            let colour =
+                if layer.letters > 0.0 && height < READABLE { theme::mix(inks.paper, colour, BAR_SHARE) } else { colour };
+            lay_no_fainter(mesh, patch, colour, place, *sight, *pixel, least);
         }
         self.look = Some(look);
     }
@@ -180,6 +194,7 @@ impl Sheets {
         let net = net.or(highlight).and_then(|name| net_of(scene.board, &drawn, name));
         let pixel = 1.0 / ui.pixels_per_point();
         let of = (scene.board.name.clone(), scene.board.generation);
+        self.pictures(ui, &painter, page, &place, &inks);
         self.painted.update(Look { of, sheet: self.open, place, sight: area, pixel, inks, net }, page);
         painter.add(Shape::Mesh(self.painted.mesh.clone()));
         edges(&painter, scene, page, &place, &inks, c);
@@ -196,9 +211,31 @@ impl Sheets {
         done
     }
 
+    fn pictures(&mut self, ui: &Ui, painter: &Painter, page: &Page, place: &Place, inks: &Inks) {
+        if self.textures.len() != page.pictures.len() {
+            let load = |picture: &drawn::Picture| {
+                let image = picture.image.clone()?;
+                Some(ui.ctx().load_texture("picture on a sheet", image, egui::TextureOptions::LINEAR))
+            };
+            self.textures = page.pictures.iter().map(load).collect();
+        }
+        let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        for (picture, texture) in page.pictures.iter().zip(&self.textures) {
+            let field = place.rect(picture.bounds);
+            match texture {
+                // made for white paper; on a dark one it is not to shine
+                Some(texture) => {
+                    _ = painter.image(texture.id(), field, whole, Color32::from_gray(if inks.is_dark() { 200 } else { 255 }))
+                }
+                None => _ = painter.rect_stroke(field, 0.0, Stroke::new(1.0, inks.value), egui::StrokeKind::Inside),
+            }
+        }
+    }
+
     // ---- sheets ---------------------------------------------------------------------------------------------------------
     pub fn open(&mut self, sheet: usize) {
         self.open = sheet;
+        self.textures.clear();
         self.clicked = None;
     }
     pub fn now_open(&self) -> usize {
@@ -246,6 +283,7 @@ impl Sheets {
             self.views = std::iter::repeat_with(View::default).take(drawn.pages.len()).collect();
             self.open = 0;
         }
+        self.textures.clear();
         self.open = self.open.min(drawn.pages.len() - 1);
         self.of = Some((board.name.clone(), board.generation));
     }
@@ -458,12 +496,13 @@ fn write_value(painter: &Painter, text: &str, room: [f32; 4], side: i8, upright:
         return;
     }
     let (long, high) = if upright { (field.height(), field.width()) } else { (field.width(), field.height()) };
-    // digits do not fill the height of a line
-    let size = (high * 1.15).min(VALUE);
+    // all are as large as the smallest place allows, so that they look alike: six letters, each 0.6 times as wide as high
+    let usual = kicad::sheets::LONG as f32 * place.scale / (6.0 * 0.61);
+    let size = usual.min(high * 1.3).min(VALUE).floor();
     if size < SMALLEST_VALUE {
         return;
     }
-    let mut galley = painter.layout_no_wrap(text.to_owned(), FontId::monospace(size.round()), colour);
+    let mut galley = painter.layout_no_wrap(text.to_owned(), FontId::monospace(size), colour);
     if galley.size().x > long {
         let smaller = (size * long / galley.size().x).floor();
         if smaller < SMALLEST_VALUE {

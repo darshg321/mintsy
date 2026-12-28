@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 /// Size of the squares that are free or not.
 const STEP: f64 = 0.635;
 /// Room for a number like "3.30 V" in the usual size of letters: along and across.
-const LONG: f64 = 5.8;
+pub const LONG: f64 = 6.4;
 const HIGH: f64 = 1.5;
 /// Between a wire or a part and its number.
 const GAP: f64 = 0.4;

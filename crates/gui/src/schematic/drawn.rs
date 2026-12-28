@@ -1,7 +1,8 @@
 //! The sheets of a schematic as triangles, made once on a thread of their own, and what is where on them.
 use crate::shape::{self, Loop, Patch, Point, distance, is_within, joined};
-use eframe::egui::Color32;
+use eframe::egui::{Color32, ColorImage};
 use kicad::sheets::{BoxDrawing, Ink, LabelKind, Paint, PinDrawing, Role, SheetDrawing, SymbolDrawing, Text};
+use std::sync::Arc;
 
 /// Everything about a schematic that stays the same while the board runs.
 #[derive(Debug, Default)]
@@ -33,6 +34,28 @@ pub struct Page {
     pub(super) wires: Vec<Wire>,
     pub boxes: Vec<Box>,
     pub(super) spots: Vec<Spot>,
+    pub(super) pictures: Vec<Picture>,
+}
+
+/// A picture on a sheet, and its place.
+#[derive(Debug)]
+pub(super) struct Picture {
+    pub bounds: [f32; 4],
+    /// `None` if it is of a kind that cannot be shown: only PNG can.
+    pub image: Option<Arc<ColorImage>>,
+}
+
+impl Picture {
+    fn new(picture: &kicad::sheets::Picture) -> Self {
+        /// In points, both ways. Graphics cards take no larger ones.
+        const MOST: u32 = 8192;
+        let image = image::load_from_memory_with_format(&picture.bytes(), image::ImageFormat::Png).ok();
+        let image = image.filter(|image| image.width().max(image.height()) <= MOST).map(|image| {
+            let size = [image.width() as usize, image.height() as usize];
+            Arc::new(ColorImage::from_rgba_unmultiplied(size, image.to_rgba8().as_raw()))
+        });
+        Self { bounds: room(picture.x, picture.y, picture.width, picture.height), image }
+    }
 }
 
 /// Triangles that have the same colour and belong to the same thing.
@@ -47,6 +70,9 @@ pub(super) struct Layer {
     /// Height of its letters in millimetres; 0 if it is no text.
     pub letters: f32,
     pub patch: Patch,
+    /// The same letters with fewer corners, for when they are small, and one bar for each word, for when nobody can read them.
+    pub rough: Option<Patch>,
+    pub bars: Option<Patch>,
 }
 
 #[derive(Debug)]
@@ -120,6 +146,9 @@ pub enum Under {
 /// Lines wider than this many millimetres have round ends that can be seen.
 const THICK: f32 = 0.2;
 
+/// How far rough letters may be from the good ones, in heights of a letter.
+const ROUGH: f32 = 0.035;
+
 fn small(value: f64) -> f32 {
     value as f32
 }
@@ -135,6 +164,50 @@ fn room(x: f64, y: f64, width: f64, height: f64) -> [f32; 4] {
 
 fn loops(text: &Text) -> Vec<Loop> {
     text.strokes().into_iter().map(|stroke| stroke.into_iter().map(|point| point.map(small)).collect()).collect()
+}
+
+/// Height of the bar that stands for a word, in heights of a letter.
+const BAR: f32 = 0.45;
+
+/// A line through the middle of every word.
+fn words(text: &Text) -> Vec<Loop> {
+    let high = small(text.high);
+    let mut found: Vec<[f32; 4]> = Vec::new();
+    for stroke in loops(text) {
+        let own = shape::around(stroke);
+        // letters follow each other; a wide gap or another line begins a new word
+        let goes_on = |word: &[f32; 4]| {
+            let (along, across) = if text.upright { (1, 0) } else { (0, 1) };
+            let gap = (own[along] - word[along + 2]).max(word[along] - own[along + 2]);
+            gap < 0.55 * high && own[across] < word[across + 2] + 0.4 * high && word[across] < own[across + 2] + 0.4 * high
+        };
+        match found.last_mut().filter(|word| goes_on(word)) {
+            Some(word) => *word = joined(*word, own),
+            None => found.push(own),
+        }
+    }
+    let middle = |[left, top, right, bottom]: [f32; 4]| {
+        let (x, y) = (f32::midpoint(left, right), f32::midpoint(top, bottom));
+        if text.upright { vec![[x, bottom], [x, top]] } else { vec![[left, y], [right, y]] }
+    };
+    found.into_iter().map(middle).collect()
+}
+
+/// The line with only those corners that it needs to stay as near as this to itself.
+fn roughly(line: &[Point], near: f32) -> Loop {
+    let (Some(first), Some(last)) = (line.first(), line.last()) else { return Loop::new() };
+    let chord = [*first, *last];
+    let inner = line.iter().enumerate().skip(1).take(line.len().saturating_sub(2));
+    let farthest = inner.map(|(index, corner)| (index, distance(&chord, *corner))).max_by(|a, b| a.1.total_cmp(&b.1));
+    match farthest.filter(|(_, away)| *away > near) {
+        Some((index, _)) => {
+            let mut out = roughly(&line[..=index], near);
+            out.pop();
+            out.extend(roughly(&line[index..], near));
+            out
+        }
+        None => vec![*first, *last],
+    }
 }
 
 /// Collects layers: everything of the same owner that looks the same is one.
@@ -153,27 +226,35 @@ impl Pile {
             width if width > 0.0 => Patch::thin_lines(&pieces, width),
             _ => Patch::areas(&pieces),
         };
-        let layer = Layer { role: paint.role, own: paint.colour.map(colour), net, symbol, letters: 0.0, patch };
+        let layer =
+            Layer { role: paint.role, own: paint.colour.map(colour), net, symbol, letters: 0.0, patch, rough: None, bars: None };
         if paint.role.is_ground() { self.grounds.push(layer) } else { self.lines.push(layer) }
     }
 
     fn texts<'a>(&mut self, texts: impl Iterator<Item = &'a Text>, net: Option<usize>, symbol: Option<usize>) {
-        let mut groups: Vec<(&Text, Vec<Loop>)> = Vec::new();
+        let mut groups: Vec<(&Text, Vec<Loop>, Vec<Loop>)> = Vec::new();
         for text in texts {
             let is_like = |other: &Text| {
                 (other.role, other.colour) == (text.role, text.colour)
                     && (other.high - text.high).abs() < 1e-3
                     && (other.pen - text.pen).abs() < 1e-3
             };
-            match groups.iter_mut().find(|(other, _)| is_like(other)) {
-                Some((_, all)) => all.extend(loops(text)),
-                None => groups.push((text, loops(text))),
+            match groups.iter_mut().find(|(other, ..)| is_like(other)) {
+                Some((_, all, bars)) => {
+                    all.extend(loops(text));
+                    bars.extend(words(text));
+                }
+                None => groups.push((text, loops(text), words(text))),
             }
         }
-        for (text, lines) in groups {
-            let patch = Patch::thin_lines(&lines, small(text.pen));
+        for (text, lines, bars) in groups {
+            let (high, pen) = (small(text.high), small(text.pen));
+            let patch = Patch::thin_lines(&lines, pen);
+            let rough: Vec<Loop> = lines.iter().map(|line| roughly(line, high * ROUGH)).collect();
+            let rough = Some(Patch::thin_lines(&rough, pen));
+            let bars = Some(Patch::thin_lines(&bars, high * BAR));
             let own = text.colour.map(colour);
-            self.letters.push(Layer { role: text.role, own, net, symbol, letters: small(text.high), patch });
+            self.letters.push(Layer { role: text.role, own, net, symbol, letters: high, patch, rough, bars });
         }
     }
 
@@ -257,6 +338,7 @@ impl Page {
             wires: sheet.wires.iter().filter(|wire| !wire.bus).filter_map(|wire| Wire::new(wire.net?, &wire.paints)).collect(),
             boxes: sheet.boxes.iter().map(Box::new).collect(),
             spots: spots.collect(),
+            pictures: sheet.pictures.iter().map(Picture::new).collect(),
         }
     }
 
@@ -381,9 +463,9 @@ mod tests {
         assert_eq!((page.symbols[symbol].name.as_str(), page.symbols[symbol].pins[pin].pads[0].as_str()), ("R1", "1"));
         let Some(Under::Symbol(body)) = at(20.3, 167.9) else { panic!("{:?}", at(20.3, 167.9)) };
         assert_eq!(body, symbol);
-        // a wire, and the wire that crosses it with a junction
-        let (Some(Under::Net(wire)), Some(Under::Net(other))) = (at(330.0, 83.9), at(325.0, 90.0)) else { panic!("no wires") };
-        assert_eq!(wire, other);
+        // a wire, and the label at its end
+        let (Some(Under::Net(wire)), Some(Under::Net(label))) = (at(234.5, 15.3), at(239.0, 14.4)) else { panic!("no wire") };
+        assert_eq!((drawn.nets[wire].as_str(), label), ("/L0yg0", wire));
         // a power symbol is its net, whether its arrow or its name is hit
         let Some(Under::Net(net)) = at(20.32, 189.0) else { panic!("{:?}", at(20.32, 189.0)) };
         assert_eq!(drawn.nets[net], "+3V3");
@@ -411,6 +493,29 @@ mod tests {
         let sight = [190.0, 180.0, 205.0, 200.0];
         let near = page.piece_of_net(net, Some(sight)).unwrap();
         assert!(near[0] >= sight[0] && near[2] <= sight[2], "{near:?}");
+    }
+
+    #[test]
+    fn small_letters_have_fewer_corners() {
+        let line = [[0.0, 0.0], [1.0, 0.01], [2.0, 0.0], [2.0, 5.0]];
+        assert_eq!(roughly(&line, 0.05), [[0.0, 0.0], [2.0, 0.0], [2.0, 5.0]]);
+        assert_eq!(roughly(&line, 0.001), line);
+        let drawn = drawn();
+        let layers = drawn.pages[0].layers.iter().filter(|layer| layer.letters > 0.0);
+        let count = layers.map(|layer| [layer.patch.corners.len(), layer.rough.as_ref().unwrap().corners.len()]);
+        let [good, rough] = count.fold([0, 0], |sum, own| [sum[0] + own[0], sum[1] + own[1]]);
+        assert!(rough * 10 < good * 7, "{rough} of {good}");
+    }
+
+    #[test]
+    fn a_word_far_away_is_a_bar() {
+        let drawn = drawn();
+        let count = |name: &str| {
+            let symbol = drawn.pages[0].symbols.iter().position(|symbol| symbol.name == name);
+            let layers = drawn.pages[0].layers.iter().filter(move |layer| layer.symbol == symbol && layer.role == Role::Value);
+            layers.map(|layer| layer.bars.as_ref().unwrap().corners.len() / 8).sum::<usize>()
+        };
+        assert_eq!((count("U1"), count("R1")), (2, 1), "A part, 10k");
     }
 
     #[test]
