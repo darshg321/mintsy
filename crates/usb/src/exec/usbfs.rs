@@ -1,8 +1,9 @@
 //! The kernel's side of `/dev/bus/usb`: what libusb asks with `ioctl` is answered from here. The structs and numbers are
 //! those of `linux/usbdevice_fs.h`, on 64-bit machines.
 //!
-//! The file of a device holds its descriptors, for programs that read them there. The first `ioctl` of a program swaps the
-//! file it has open for a pipe of its own, which `poll` can wait for (`linux::Gate`).
+//! The file of a device holds its descriptors, for programs that read them there. The first request that has to do with more
+//! than the address swaps the file that the program has open for a pipe of its own, which `poll` can wait for
+//! (`linux::Gate`).
 use super::caller::{Caller, long, word};
 use crate::transfer::{Transfer, Trouble};
 use crate::{Computer, Description, Ending};
@@ -97,6 +98,14 @@ pub(super) struct Handle {
     answers: Vec<(u64, Ending)>,
 }
 
+/// libusb 0.1 asks for the address before it reads the descriptors, so the file must stay what it is.
+pub(super) fn answer_address(call: &Call, address: u8) -> Option<Answer> {
+    (call.args[1] as u8 == CONNECT_INFO).then(|| {
+        let info = [u32::from(address).to_ne_bytes(), [0; 4]].concat();
+        Caller(call.thread).write(call.args[2], &info).map_or(Answer::Error(EFAULT), |()| Answer::Value(0))
+    })
+}
+
 /// What a call needs besides the device.
 pub(super) struct Context<'a> {
     pub computer: &'a mut Computer,
@@ -173,6 +182,9 @@ impl Handle {
     pub fn answer(&mut self, call: &Call, context: &mut Context) -> Option<Answer> {
         let caller = Caller(call.thread);
         let (request, argument) = (call.args[1] as u8, call.args[2]);
+        if let Some(answer) = answer_address(call, self.address) {
+            return Some(answer);
+        }
         if let Some(at) = self.waiting.iter().position(|waiting| waiting.call == call.id) {
             return self.go_on(at, caller, context);
         }
@@ -313,10 +325,6 @@ impl Handle {
                 self.claim(interface, device, context)
             }
             CAPABILITIES => caller.write(argument, &CAN.to_ne_bytes()).map(|()| 0).ok_or(EFAULT),
-            CONNECT_INFO => {
-                let slow = [u32::from(self.address).to_ne_bytes(), [0; 4]].concat();
-                caller.write(argument, &slow).map(|()| 0).ok_or(EFAULT)
-            }
             // `USB_SPEED_HIGH` and `USB_SPEED_FULL`
             SPEED => Ok(if device.is_high_speed() { 3 } else { 2 }),
             DROP_PRIVILEGES => Ok(0),

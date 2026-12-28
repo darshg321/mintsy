@@ -151,7 +151,7 @@ usb.libusb_close(h)
     if text.contains("libusb is not installed") {
         return;
     }
-    let expected = "Dual RS232-HS\ndriver 1 claim -6\ndetach 0 0\nbaud 0 0 0\nout 0 1024\nin True\nstall -9 nothing -5\n\
+    let expected = "Dual RS232-HS\ndriver 1 claim -6\ndetach 0 0\nbaud 0 0 0\nout 0 1024\nin True\nstall -9 nothing -1\n\
                     release 0 0 1\n";
     assert_eq!((code, text.as_str()), (Some(0), expected));
 }

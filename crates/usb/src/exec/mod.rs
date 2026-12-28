@@ -204,7 +204,10 @@ impl Desk {
         let Some(file) = Caller(call.thread).file(call.args[0]) else { return Some(Answer::Proceed) };
         let identity = (file.dev(), file.ino());
         if let Some(node) = self.nodes.iter().find(|node| node.file == identity) {
-            // the first request: from now on the program has a file of its own
+            if let Some(answer) = usbfs::answer_address(call, node.address) {
+                return Some(answer);
+            }
+            // from now on the program has a file of its own
             let handle = Gate::new().and_then(|(gate, theirs)| {
                 let file = std::fs::File::from(theirs);
                 let identity = file.metadata()?;
