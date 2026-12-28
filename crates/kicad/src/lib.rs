@@ -2,32 +2,35 @@
 //! See DESIGN.md.
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 mod checks;
-mod cli;
 mod copper;
+mod drawing;
 mod faults;
+mod find;
+mod font;
 mod geometry;
 mod harness;
 mod identify;
 mod layout;
 mod netlist;
 mod pcb;
+mod sch;
 mod sexpr;
 mod values;
 mod wiring;
 
-pub use cli::run_kicad;
 pub use copper::CopperReport;
+pub use drawing::{Drawing, NetCopper, PadDrawing, PartDrawing, Side, draw};
 pub use harness::Plug;
 pub use identify::{Coverage, Status};
 pub use layout::{Copper, CopperKind, Footprint, Layout, Pad};
 pub use library::{Entry, Kind, Library};
+pub use netlist::{Component, Netlist, Pin};
 
 use anyhow::{Context, Result, bail};
 use board::{BoardSpec, Finding, Program, Severity};
 use harness::{Harness, Override};
 use identify::Identified;
 use library::models;
-use netlist::Netlist;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -62,6 +65,8 @@ pub struct Loaded {
     pub merged_nets: BTreeMap<String, String>,
     /// Mistakes visible without simulating, with the injected faults in place.
     pub checks: Vec<Finding>,
+    /// What is missing in the project's files, or was not understood.
+    pub notes: Vec<String>,
     pub schematic: PathBuf,
     pub pcb: PathBuf,
     /// Everything known about parts, with the user's own entries.
@@ -120,21 +125,28 @@ pub struct Changes {
     pub plugs: BTreeMap<String, Option<Plug>>,
 }
 
-/// Loads a harness file (`boards/x/board.toml`), its directory, or a bare `KiCad` project, and applies `faults`.
+/// Loads a harness file (`boards/x/board.toml`), any file of a `KiCad` project, or the folder either is in, and applies `faults`.
+/// A project may have only a schematic or only a board.
 pub fn load_board(path: &Path, source: Source, faults: &[String]) -> Result<Loaded> {
     load_with(path, source, &Changes { faults: faults.to_vec(), ..Changes::default() })
 }
 
 pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loaded> {
-    let library = open_library(path)?;
     let mut harness = Harness::load(path)?;
+    let library = open_library(&harness.folder)?;
     harness.change(changes)?;
     let faults = &changes.faults;
-    let netlist = Netlist::load(&harness.schematic)?;
+    let pcb = if harness.pcb.is_file() { Some(pcb::Pcb::load(&harness.pcb)?) } else { None };
+    let has_schematic = !harness.schematic.as_os_str().is_empty();
+    let netlist = match &pcb {
+        // a project may have no schematic; one that board.toml names has to be there
+        Some(pcb) if !has_schematic || (!harness.is_written && !harness.schematic.is_file()) => pcb.netlist(),
+        _ => Netlist::load(&harness.schematic)?,
+    };
+    let notes = netlist.notes.clone();
 
     let (mut layout, mut routing) = (Layout::default(), Vec::new());
-    let (copper, routed) = if harness.pcb.is_file() {
-        let mut pcb = pcb::Pcb::load(&harness.pcb)?;
+    let (copper, routed) = if let Some(mut pcb) = pcb {
         let mut islands = copper::Islands::find(&pcb);
         let report = copper::compare(&netlist, &pcb, &mut islands);
         let routed = (source == Source::Copper).then(|| copper::as_routed(&netlist, &pcb, &mut islands));
@@ -160,6 +172,7 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
         routing,
         merged_nets: built.merged_nets,
         checks: built.checks,
+        notes,
         schematic: harness.schematic,
         pcb: harness.pcb,
         library,
@@ -180,8 +193,8 @@ fn find_test_points(built: &mut Built, layout: &Layout) {
 }
 
 /// The part library for a board: built in, then the user's folders, then `library/` next to its harness file.
-fn open_library(board: &Path) -> Result<Arc<Library>> {
-    let beside = if board.is_dir() { board.join("library") } else { board.with_file_name("library") };
+fn open_library(beside: &Path) -> Result<Arc<Library>> {
+    let beside = beside.join("library");
     let mut folders = Library::user_folders();
     folders.extend(Some(beside).filter(|folder| folder.is_dir()));
     Library::open(&folders).map(Arc::new).map_err(|why| anyhow::anyhow!(why)).context("part library")

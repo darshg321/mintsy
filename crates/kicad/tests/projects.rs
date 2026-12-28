@@ -1,4 +1,4 @@
-//! Real projects on the author's machine. Each test is skipped when its project or `kicad-cli` is absent.
+//! Real projects on the author's machine. Each test is skipped when its project is absent.
 #![allow(clippy::unwrap_used)]
 use kicad::{CopperKind, Loaded, Source, Status, load_board};
 use std::path::{Path, PathBuf};
@@ -13,8 +13,7 @@ fn load(path: &Path, source: Source, faults: &[&str]) -> Option<Loaded> {
         Ok(loaded) => Some(loaded),
         Err(error) => {
             let text = format!("{error:#}");
-            let absent = text.contains("does not exist") || text.contains("kicad-cli not found");
-            assert!(absent, "{text}");
+            assert!(text.contains("does not exist"), "{text}");
             eprintln!("skipped: {text}");
             None
         }
@@ -141,7 +140,7 @@ fn mini_air_routing_is_there_to_draw() {
     assert_eq!(drawn.into_iter().collect::<Vec<_>>(), ["/V_ESC", "Net-(J1-Pin_2)"]);
 }
 
-/// `kicad-cli` likes to leave files next to what it opens; we promise not to touch the project.
+/// `KiCad` leaves files next to what it opens; we promise not to touch the project.
 #[test]
 fn the_project_folder_is_not_written_to() {
     let Some(loaded) = mini_air(Source::Schematic, &[]) else { return };

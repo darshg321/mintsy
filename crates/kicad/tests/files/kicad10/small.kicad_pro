@@ -1,0 +1,30 @@
+{
+  "meta": {
+    "filename": "small.kicad_pro",
+    "version": 3
+  },
+  "text_variables": {
+    "OHMS": "4k7"
+  },
+  "schematic": {
+    "bus_aliases": {
+      "LINK": [
+        "TX",
+        "RX"
+      ]
+    },
+    "top_level_sheets": [
+      {
+        "uuid": "7e6640d8-cf4c-5d4d-984a-80ff92e77293",
+        "name": "small",
+        "filename": "small.kicad_sch"
+      }
+    ]
+  },
+  "sheets": [
+    [
+      "7e6640d8-cf4c-5d4d-984a-80ff92e77293",
+      "Root"
+    ]
+  ]
+}
