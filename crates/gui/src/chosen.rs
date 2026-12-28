@@ -98,12 +98,12 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
 }
 
 /// Problems that name it, without its own name again.
-fn problems(ui: &mut Ui, board: &Board, now: &Now, name: &str) -> Option<Thing> {
-    let mut to = None;
+fn problems(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str) {
+    let mut reply = None;
     for problem in now.problems_at(name) {
-        to = crate::tools::problems::one(ui, board, now, problem, Some(name), false).or(to);
+        reply = crate::tools::problems::one(ui, board, now, problem, Some(name), false).or(reply);
     }
-    to
+    app.answer(reply);
 }
 
 fn net(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str) -> Option<Thing> {
@@ -120,11 +120,13 @@ fn net(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str) -> Opti
                 if ui.add(Button::new("Record")).on_hover_text("Add it to the recorder").clicked() {
                     app.record(&[name.to_owned()]);
                 }
+                crate::layers::net_colour(app, ui, name);
             });
         }
     });
     rule(ui);
-    let mut to = problems(ui, board, now, name);
+    problems(app, ui, board, now, name);
+    let mut to = None;
     let pins = board.pins_on(net);
     let text = dim(ui, count(pins.len(), "pin"));
     ui.label(text);
@@ -154,7 +156,8 @@ fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: O
     let c = theme::of(ui);
     ui.add(egui::Label::new(RichText::new(says).color(if is_bad { c.warning } else { c.dim })).wrap());
     handles(app, ui, board, now, name);
-    let mut to = problems(ui, board, now, name);
+    problems(app, ui, board, now, name);
+    let mut to = None;
     if spec.model == "UsbHost" {
         usb(app, ui);
     }

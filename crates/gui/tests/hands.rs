@@ -102,7 +102,9 @@ impl Bench {
     /// Some real time passes, and nothing should happen in it.
     fn pass(&mut self, milliseconds: u64) {
         let start = Instant::now();
-        while start.elapsed() < Duration::from_millis(milliseconds) {
+        let mut pictures = 0;
+        while start.elapsed() < Duration::from_millis(milliseconds) || pictures < 3 {
+            pictures += 1;
             self.harness.step();
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -210,7 +212,7 @@ fn without_its_plug_the_board_is_off() {
     bench.click_on("USB in");
     bench.wait("the supply to fall", |app| volts(app, "+3V3").unwrap_or(0.0) < 0.5);
     assert!(bench.is_there("USB out") && bench.is_there("No power"));
-    bench.key(CTRL, Key::U);
+    bench.key(Modifiers::NONE, Key::P);
     bench.wait("the supply to come back", |app| volts(app, "+3V3").is_some_and(|volts| volts > 3.2));
     assert!(bench.is_there("USB in"));
 }
@@ -319,7 +321,7 @@ fn problems_are_marked_listed_and_visited() {
     bench.app_mut().tell("fault", serde_json::json!({ "fault": "short +3V3 GND" }));
     bench.wait("a problem", |app| app.now.serious().next().is_some());
     bench.pass(300);
-    bench.key(CTRL_SHIFT, Key::M);
+    bench.key(CTRL_SHIFT, Key::D);
     let message = bench.app().now.serious().next().unwrap().message.clone();
     assert!(bench.is_there(&message), "{message}");
     bench.key(Modifiers::NONE, Key::F8);
@@ -348,7 +350,7 @@ fn faults_are_made_and_mended() {
 fn every_tool_opens() {
     let mut bench = Bench::new();
     let tabs = ["Problems", "Signals", "Power", "Programs", "Faults"];
-    bench.key(CTRL_SHIFT, Key::M);
+    bench.key(CTRL_SHIFT, Key::D);
     for tab in tabs {
         let at = bench
             .harness
@@ -496,6 +498,99 @@ fn the_menu_has_everything_in_its_place() {
         bench.pass(20);
         assert!(bench.is_there(inside), "{group} has no {inside}");
     }
+}
+
+#[test]
+fn layers_are_shown_and_hidden() {
+    let mut bench = Bench::new();
+    assert!(bench.is_there("USB cable"));
+    bench.key(CTRL, Key::L);
+    bench.click_on("Plugs and their cables, shown");
+    bench.pass(20);
+    assert!(!bench.is_there("Pull out") && bench.is_there("Plugs and their cables, hidden"));
+    bench.click_on("Reset all");
+    bench.pass(20);
+    assert!(bench.is_there("Pull out"));
+    // what a click may choose
+    let board = bench.app().board.clone().unwrap();
+    let part = board.picture.find("U1").unwrap();
+    bench.click_on("Pads");
+    let pad = bench.app().stage.on_screen(board.picture.parts[part].pads[0].at).unwrap();
+    bench.click(pad);
+    assert_eq!(
+        bench.app().chosen.as_ref().map(gui::stage::Thing::name),
+        Some("U1"),
+        "pads are not to be chosen, so it is the part"
+    );
+}
+
+#[test]
+fn the_ruler_measures_and_the_bar_says_where_the_mouse_is() {
+    let mut bench = Bench::new();
+    let at = |bench: &Bench, x: f32, y: f32| bench.app().stage.on_screen([x, y]).unwrap();
+    let (from, to) = (at(&bench, 2.0, 1.0), at(&bench, 5.0, 5.0));
+    bench.harness.event(Event::PointerMoved(from));
+    bench.pass(20);
+    assert!(bench.is_there("2.00, 1.00 mm"), "{:?}", bench.app().stage.pointer);
+    bench.key(Modifiers::NONE, Key::Space);
+    bench.harness.event(Event::PointerMoved(to));
+    bench.pass(20);
+    assert!(bench.is_there("5.00 mm   x 3.00   y 4.00"));
+    bench.key(CTRL, Key::U);
+    assert!(bench.is_there("mil"));
+    bench.key(CTRL_SHIFT, Key::M);
+    bench.click(from);
+    bench.click(to);
+    let ends = bench.app().stage.ruler.unwrap().ends(None).unwrap();
+    assert!((ends.0[0] - 2.0).abs() < 0.01 && (ends.1[1] - 5.0).abs() < 0.01, "{ends:?}");
+    assert!(bench.app().chosen.is_none(), "the clicks were for the ruler");
+    bench.key(Modifiers::NONE, Key::Escape);
+    assert!(bench.app().stage.ruler.is_none());
+}
+
+#[test]
+fn a_problem_that_is_ignored_is_not_counted_but_still_shown() {
+    let mut bench = Bench::new();
+    bench.app_mut().tell("fault", serde_json::json!({ "fault": "short +3V3 GND" }));
+    bench.wait("a problem", |app| app.now.serious().next().is_some());
+    bench.pass(300);
+    bench.key(CTRL_SHIFT, Key::D);
+    let count = bench.app().now.serious().count();
+    let message = bench.app().now.serious().next().unwrap().message.clone();
+    let at = bench.harness.get_all_by_label(&message).next().unwrap().rect().center();
+    bench.harness.event(Event::PointerMoved(at));
+    bench.harness.step();
+    for pressed in [true, false] {
+        bench.harness.event(Event::PointerButton {
+            pos: at,
+            button: PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        bench.harness.step();
+    }
+    bench.harness.step();
+    bench.click_on("Ignore it for this project");
+    bench.wait("one less", |app| app.now.serious().count() < count);
+    assert!(bench.is_there("1 ignored for this project"));
+}
+
+#[test]
+fn a_net_stays_bright_while_something_else_is_chosen() {
+    let mut bench = Bench::new();
+    let board = bench.app().board.clone().unwrap();
+    let part = board.picture.find("D1").unwrap();
+    let at = bench.app().stage.on_screen(board.picture.parts[part].pads[0].at).unwrap();
+    bench.harness.event(Event::PointerMoved(at));
+    bench.harness.step();
+    bench.key(Modifiers::NONE, Key::Backtick);
+    let net = board.net_name(board.net_of_pad(part, 0).unwrap()).to_owned();
+    assert_eq!(bench.app().stage.highlight.as_ref(), Some(&net));
+    bench.app_mut().choose(None);
+    bench.pass(20);
+    assert_eq!(bench.app().stage.highlight.as_ref(), Some(&net));
+    bench.key(Modifiers::NONE, Key::Escape);
+    assert_eq!(bench.app().stage.highlight, None);
 }
 
 #[test]
