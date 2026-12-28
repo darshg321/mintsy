@@ -203,6 +203,9 @@ static COMMANDS: &[Command] = &[
         may("over", Kind::Text, "load it through this USB chip after power-on"),
         may("pins", Kind::Table, "what the programming tool drives there: {\"cs\": \"ADBUS3\"}"),
     ], Does::Board(act::program)),
+    command("save", "Write a board file with everything that was plugged in, programmed, set and broken; `load` brings the board back with it", &[
+        need("file", Kind::Text, "a new .toml file, or a folder for a board.toml; one that this command wrote is replaced"),
+    ], Does::Board(act::save)),
     command("memory", "Read a memory chip or card, or save it to a file", &[
         PART, may("offset", Kind::Whole, "first byte"), may("length", Kind::Whole, "bytes to show, 256 otherwise"),
         may("file", Kind::Text, "write all of it here"),

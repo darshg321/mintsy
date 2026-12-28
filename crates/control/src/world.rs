@@ -2,10 +2,10 @@
 use crate::guest::Program;
 use crate::record::Probe;
 use crate::serial::{Terminal, Terminals};
-use board::{Fabric, Finding, Kind, Ns, PinId, Severity};
-use kicad::{Changes, Loaded, Source, load_with};
+use board::{Fabric, Finding, Kind, Ns, PinId, SettingKind, Severity};
+use kicad::{Changes, Loaded, Source, State, load_with};
 use machine::Machine;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -82,9 +82,11 @@ impl World {
     pub fn unloaded(plan: Plan) -> Result<Self, String> {
         Self::with(plan, false)
     }
-    fn with(plan: Plan, loads: bool) -> Result<Self, String> {
+    fn with(mut plan: Plan, loads: bool) -> Result<Self, String> {
+        let state = kicad::state(&plan.path).map_err(|error| format!("{error:#}"))?;
+        plan.changes.faults.splice(0..0, state.faults);
         let Built { loaded, ways, machine, computer } = build(&plan, loads)?;
-        Ok(Self {
+        let mut world = Self {
             plan,
             ways,
             loaded,
@@ -99,7 +101,7 @@ impl World {
             program: None,
             real_time: false,
             settings: BTreeMap::new(),
-            plugged: BTreeMap::new(),
+            plugged: state.plugged,
             due: Vec::new(),
             probes: BTreeMap::new(),
             next_probe: 0,
@@ -107,7 +109,32 @@ impl World {
             had_supply: false,
             trouble: None,
             generation: 1,
-        })
+        };
+        for (part, own) in state.settings {
+            for (key, value) in own {
+                world.set(&part, &key, value).map_err(|error| format!("the board file sets {key} of {part}: {error}"))?;
+            }
+        }
+        for (part, plugged) in world.plugged.clone() {
+            world.plug(&part, plugged).map_err(|error| format!("the board file has {part} plugged in or not: {error}"))?;
+        }
+        Ok(world)
+    }
+
+    /// Writes a board file with which this board can be loaded again as it is now.
+    pub fn save(&mut self, file: &std::path::Path) -> Result<PathBuf, String> {
+        let mut settings: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
+        for ((part, key), value) in &self.settings {
+            // a text that was typed or a file that was written is something that happened, not a state
+            let known = self.machine.board().settings(part);
+            if known.iter().any(|setting| setting.key == key && !matches!(setting.kind, SettingKind::Text)) {
+                settings.entry(part.clone()).or_default().insert(key.clone(), value.clone());
+            }
+        }
+        let state = State { faults: self.plan.changes.faults.clone(), settings, plugged: self.plugged.clone() };
+        let name = &self.loaded.spec.name;
+        let saved = kicad::save(file, &self.plan.path, name, &self.plan.changes, &state);
+        saved.map_err(|error| format!("{error:#}"))
     }
 
     /// Switches the board on again from the start, with another plan. When that plan does not work, everything stays as it was.

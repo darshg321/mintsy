@@ -32,6 +32,7 @@ DESIGN.md) or is given while it runs.
     boardsim consumption                       # which parts take the power, how long the battery lasts
     boardsim capture /SCL /SDA --file i2c.vcd  # for PulseView or GTKWave; also scope, screen, sound
     boardsim fault "swap U2.13 U2.14"          # breaks something; `repair` undoes it
+    boardsim save my-board.toml                # what was plugged in, programmed, set and broken, for the next `load`
     boardsim stop
 
 `boardsim help` lists all commands, `boardsim help COMMAND` says what one takes. `--json` prints full results. Times are simulated.
