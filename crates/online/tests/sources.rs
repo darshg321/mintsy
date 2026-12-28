@@ -94,7 +94,9 @@ fn what_runs_in_a_browser_asks_host_and_not_std() {
             for (use_of, instead) in WRONG {
                 // the answer of `metadata` has methods of the same names, in both
                 let is_about = ["about.is_", "meta.is_", "file_type()"].iter().any(|own| line.contains(own));
-                let is_fine = use_of.contains("::now") && has_own_clock || use_of.starts_with('.') && is_about;
+                // other things than files can exist
+                let is_file = !use_of.contains("exists") || ["file", "folder", "path"].iter().any(|word| line.contains(word));
+                let is_fine = use_of.contains("::now") && has_own_clock || use_of.starts_with('.') && is_about || !is_file;
                 if line.contains(use_of) && !is_fine {
                     wrong.push(format!("{shown}:{}: {use_of}, better {instead}", index + 1));
                 }

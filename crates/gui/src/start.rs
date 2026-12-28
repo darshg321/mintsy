@@ -72,6 +72,7 @@ pub struct Start {
     is_old: bool,
     /// Something lay over the page that may have changed the list.
     was_covered: bool,
+    #[cfg(not(target_arch = "wasm32"))]
     path: String,
     loading: Option<Loading>,
     failed: Option<String>,
