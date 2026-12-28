@@ -309,6 +309,10 @@ impl Solver {
     fn is_logic(&self, pin: usize) -> bool {
         LOGIC.contains(&self.drives[pin].siemens) && !self.passes_on(pin)
     }
+    /// An output holds this net, not only resistors.
+    pub fn is_driven_by_logic(&self, net: u32) -> bool {
+        self.net_pins.of(net).iter().any(|pin| self.is_logic(*pin as usize))
+    }
     /// Lowest and highest voltage that the logic outputs on a net drive.
     fn logic_range(&self, net: u32) -> (f64, f64) {
         let pins = self.net_pins.of(net).iter().map(|pin| *pin as usize).filter(|pin| self.is_logic(*pin));
@@ -401,6 +405,25 @@ impl Solver {
     }
     pub fn is_ground(&self, net: u32) -> bool {
         net != NONE && net == self.ground
+    }
+    /// Something strong holds a net below the one or above the other voltage: a pin, a battery, or a net that is beyond them itself. A clamp
+    /// that conducts is strong too, but it takes the current away.
+    pub fn is_pushed_beyond(&self, net: u32, low: f64, high: f64) -> bool {
+        const NO_AMPS: f64 = 1e-5;
+        let own = self.volts[net as usize];
+        let beyond = |volts: f64| volts < low || volts > high;
+        let by_pin = |pin: &u32| {
+            let drive = &self.drives[*pin as usize];
+            drive.siemens > 1e-3 && beyond(drive.volts)
+        };
+        let by_edge = |edge: &u32| {
+            let edge = &self.edges[*edge as usize];
+            let (other, emf) = if edge.a == net { (edge.b, edge.emf) } else { (edge.a, -edge.emf) };
+            let to = self.volts[other as usize] + emf;
+            let amps = (to - own) * edge.siemens * if own > high { 1.0 } else { -1.0 };
+            edge.siemens >= STRONG && (self.is_ground(other) || self.is_stiff(other)) && beyond(to) && amps > -NO_AMPS
+        };
+        self.net_pins.of(net).iter().any(by_pin) || self.net_edges.of(net).iter().any(by_edge)
     }
     pub fn is_stiff(&self, net: u32) -> bool {
         self.stiff.get(net as usize).copied().unwrap_or(false)

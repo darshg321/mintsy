@@ -58,6 +58,10 @@ pub trait Part {
     fn is_electrical(&self) -> bool {
         false
     }
+    /// Electrical parts that can pass a supply on and do not: the pin that keeps them from it, a gate or an enable pin.
+    fn held_off_by(&self) -> Option<PinId> {
+        None
+    }
 
     fn spi(&mut self) -> Option<&mut dyn SpiTarget> {
         None
@@ -185,6 +189,8 @@ pub trait I2cTarget {
     fn write(&mut self, ctx: &mut Ctx, value: u8) -> bool;
     fn read(&mut self, ctx: &mut Ctx) -> u8;
     fn stop(&mut self, ctx: &mut Ctx);
+    /// For a chip that connects its bus with others: clock and data of those that hear and answer now as if they were this one.
+    fn passes(&self, _to: &mut Vec<[PinId; 2]>) {}
 }
 
 /// A switchable connection between two pins, made with `Ctx::branch`.
@@ -360,6 +366,12 @@ impl Ctx<'_> {
     pub fn join(&mut self, a: PinId, b: PinId) {
         let (a, b) = (self.core.net(a), self.core.net(b));
         self.core.joins.push(Join { a, b, part: self.part, carries: Carries::Logic, ohms: 0.0 });
+    }
+
+    /// `settle` has nothing to do with the voltage at this pin: only its level counts, and `on_level` tells that. It keeps an electrical
+    /// part from being asked at every edge of a fast signal. Only in `start`.
+    pub fn logic_only(&mut self, pin: PinId) {
+        self.core.pins[pin.0 as usize].logic_only = true;
     }
 
     // ---- for power parts ---------------------------------------------------------------------------------

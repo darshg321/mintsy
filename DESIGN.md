@@ -114,8 +114,10 @@ same to the nanosecond, which `chip_tests.rs` and `pio_tests.rs` compare with a 
 
 - **A state machine** whose loop comes back to the same registers without an effect is `Parked`: it has no events until pins, flags, its FIFOs, a pin
   that it writes to or a register changes. Then `Pio::rouse` brings it to where it would be. A counter in such a loop only counts on.
-- **A core** in a loop of up to 1000 instructions is watched (`cortexm/src/idle.rs`). A round may use the bus if `Bus::came_round` says that it left it as it was:
-  a lock taken and given back, a division, the same word into a FIFO that a state machine takes out again (`rounds.rs`).
+- **A core** in a loop of up to some hundred instructions is watched (`cortexm/src/idle.rs`). A round may use the bus if `Bus::came_round` says that it left it as it
+  was: a lock taken and given back, a division, the same word into a FIFO that a state machine takes out again, a flash asked whether it is still busy (`rounds.rs`).
+  The flash itself says that its answer stays (`SpiTarget::is_same_again`). Questions that were left out are not on the wires, so the spectrum misses them; while
+  somebody records or follows the clock, none is left out.
 - **Two busy cores** keep the order of time on the bus, and only there. The core on the bench runs on in its memory until it needs the bus
   (`Bus::held_from`, `Stop::Held`), at most 100 cycles ahead, or the cores would take turns with every access.
 - An event belongs into the calendar (`Soc::set_due`) only if somebody hears it: a PWM whose pads show the average has none.
@@ -251,6 +253,24 @@ Sensors, displays, expanders and memories on I2C and SPI (`crates/parts/src/bus_
 | `ICM456xx` | `VDD` `VDDIO` `GND` `CS` `SCL` `SDA` `SDO` `INT1` `INT2` `RESV` |
 | `MCP23xxx` | `VDD` `GND` `SCL` `SDA` `SDO` `CS` `A0`..`A2` `RESET` `INTA` `INTB` `GPA0`..`GPB7`; the small ones have `GPA` and `INTA` |
 | `SSD1306` | `VDD` `GND` `SCL` `SDA` `CS` `DC` `RES` `BS0`..`BS2`, `VPANEL` (the pin VCC) `VBAT` `VCOMH` `IREF` `C1P`..; param `height` 64 or 32 |
+
+Motors, heat and what else sits on their boards (`library/models/stepper_driver`, `stepper_motor`, `heaters`, `rs485`, `i2c_switch`, `buzzer`). *Plug* and `[key]` as above:
+
+| Model | Pins | Params |
+|---|---|---|
+| `TMC22xx` | `VS` `VCC_IO` `GND` `STEP` `DIR` `ENN` `MS1` `MS2` `PDN_UART` `SPREAD` `STDBY` `VREF` `DIAG` `INDEX` `CLK` `5VOUT` `CPO` `CPI` `VCP` `OA1` `OA2` `OB1` `OB2` `BRA` `BRB` | figures of the entry; `microsteps` by MS2 and MS1, `version`, `ioin` (pins by bit of that register), `stallguard`, `addressed` |
+| `StepDriver` (A4988, DRV8825) | `VM` `VDD` `GND` `STEP` `DIR` `ENABLE` `MS1`..`MS3` `RESET` `SLEEP` `VREF` `VREF2` `SENSE1` `SENSE2` `OUT1A` `OUT1B` `OUT2A` `OUT2B` `FAULT` `HOME` | figures of the entry; `microsteps` by MS3, MS2 and MS1, `reference_gain`: amperes are the voltage at `VREF` divided by this and by the sense resistor |
+| `StepperMotor` (plug) | `A1` `A2` `B1` `B2`; with an axis `MIN1` `MIN2` `MAX1` `MAX2`, the contacts of its end switches | `amps`, `ohms`, `henry`, `holding_nm`, `rotor_gcm2`, `step_degrees`, `friction_nm`; the axis: `mm_per_turn`, `length_mm`, `at_mm`, `load_kg`, `reversed`, `switch_opens`; `[blocked]`, `[load_n]` or `[load_nm]`, `[position_mm]` |
+| `HotEnd`, `HeatedBed` (plugs) | `HEAT1` `HEAT2` `SENSE1` `SENSE2`, `FAN+` `FAN-` | `watts` at `volts`, `joules_per_k`, `watts_per_k`, `fan_watts_per_k`, `lag_s`, `celsius_max`, `sensor_table` or `sensor_ohms` and `sensor_beta`; `[temperature_c]`, `[air_c]`, `[heater_connected]`, `[sensor_connected]` |
+| `Rs485` | `VCC` `GND` `DI` `DE` `RO` `RE` `A` `B`, full duplex `Y` `Z` | `supply`, `threshold`, `driver_ohms`, `input_ohms` |
+| `I2cSwitch` | `VCC` `GND` `SCL` `SDA` `A0`..`A2` `RESET` `INT`, for each channel `SC0` `SD0` `INT0` | `address`, `ohms`, `pass_share` |
+| `Buzzer` | `PLUS` `MINUS` | `volts`, `ohms`, `active` with a tone of its own at `hz` |
+| `Fan` (plug) | `PLUS` `MINUS` `TACHO` | `volts`, `amps`, `rpm`; `[blocked]` |
+
+A driver knows nothing of the motor and the motor nothing of the driver: one pushes a current, as an average over the switching, the other is two branches
+that push back with resistance, magnet and inductance. So a coil that is open, turned round, swapped or shorted needs no case of its own. Steps come at tens of
+kilohertz and only count up a number; the currents follow when the field has turned by a 32nd of its circle, at most every 0.1 ms, and the motor looks at them as often.
+A pin of an electrical part that only its level matters for says so with `ctx.logic_only`, so that a fast signal does not wake `settle`.
 
 A chip there is a `Device` in `shell.rs`: it says what its registers or commands do, and the shell handles supplies, levels,
 start-up time, address pins and both buses.
@@ -433,6 +453,10 @@ ctx.report(Severity::Warning, Kind::Limits, &[&name, &net], || {
   parts behind it gets it as its `cause`. Parts that do not say what they need, processors and those without a model, are named too
   (`PartSpec::takes`, `takers.rs`). When nothing feeds the net at all it says so, with the plug that would; a net that no source, no connector and no unknown
   part leads to is an error.
+- **Good boards take their time.** Capacitors on enable pins, gates and resets are simulated, so these voltages rise slowly, and gates float until the firmware has set up its pins. A state
+  that every start passes through is judged only after it has lasted (half a second for supplies and enable pins, a second for gates and inputs).
+- A supply that a working chip keeps switched off is a note, not a warning: `Part::held_off_by` names the gate or enable pin that holds a part off, and `Fabric::inspect` follows it, over
+  resistors and further transistors, to a processor or an output. A supply that is off because of the wiring stays a warning.
 - Tests ask for the kind at the right part or net: `finding.brief() == "silent U3"`.
 - When a master starts to talk on an I2C bus, the engine looks at what lets its lines go high (`pulls.rs`): resistors on the board, of a plugged-in module, or only
   the weak ones inside a chip. The last is a finding when the rise time that follows from them and the capacitance of the wire is longer than UM10204 allows.
@@ -514,6 +538,7 @@ and bit-banging firmware move single pins. The fabric translates both ways, so t
   start again, stop, ACK) and for UART: a pin that `listen`s hears characters from edges.
 - A byte transfer, a character or a burst turns into edges at the right times on wires where a pin asked for them with
   `want_edges` (everything) or `want_bits` (only SPI and I2C bytes): a processor's plain input pin, an FPGA, a logic chip.
+  A shift register that says so (`Part::takes_bits`) gets a byte of an SPI master in one piece through `on_bits`, also behind another one, unless somebody else on its wires has to hear the edges.
   Boards without such pins pay one comparison.
 - Bytes and characters are handed over when they end, so their edges come one byte late, at the pace of the bus, and what the
   same chip does next (raise a chip select) comes behind them. `PinEvent::at` may therefore lie ahead, by a byte or, when a
@@ -1017,7 +1042,7 @@ the mean; that is corrected, and 4 % are given as the doubt. DN024 has 19 + j1 Î
 wave: the cable of the measurement sends too. **The antenna of a module is not drawn anywhere**, so a stand-in of the same size says what the board adds; that was not compared with measurements. **Coils**: 1 % against sums
 over rings, 2 % against Mohan's formulas; a plane under the coil 1 % against its mirror image.
 
-**Figures of parts** stand in the entries under `[rules]`: `pin_pf` from data sheets, `rise_ns` of the logic families from TI's IBIS models (0.4 to 1.7 ns for CMOS, 3.2 for LS, 4.8 for LV-A), `source_nh` of regulators from the load
+**Figures of parts** stand in the entries under `[rules]`: `i2c_max_hz`, the fastest clock, which the board compares with what the master has set (SPI chips have `spi_max_hz` in their models); `pin_pf` from data sheets, `rise_ns` of the logic families from TI's IBIS models (0.4 to 1.7 ns for CMOS, 3.2 for LS, 4.8 for LV-A), `source_nh` of regulators from the load
 steps in their data sheets: 80 nH for a TLV757P, 160 ÂµH for an XC6206, whose voltage falls by half a volt for 39 mA.
 
 Not in it: coupling of more than about a third (the victim does not act back), dispersion, resonances of plane pairs, bond wires and packages beyond one inductance, shields and cases, antennas that are curved or drawn at several angles at once, chips with two

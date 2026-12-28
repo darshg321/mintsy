@@ -112,6 +112,12 @@ fn the_makers_tool_works_with_it() {
     assert!(!text.contains("No PicoROMs"), "{text}");
     let (code, text) = run(&["get", &name, "build_version"]);
     assert!(code == Some(0) && text.contains("2.1"), "{code:?} {text}");
+    // The new name goes into the flash: 45 ms to erase a sector, of the 100 ms that the tool has patience for. On a busy computer that may be
+    // too little, but the name is there afterwards, when the board has connected anew under it.
+    println!("rename: {:?}", run(&["rename", &name, "tester"]));
+    session.run(0.6);
+    assert!(run(&["list"]).1.contains("tester"));
+    assert_eq!(run(&["commit", "tester"]).0, Some(0));
 }
 
 /// The program in the socket changes the address and wants the byte 100 ns later: so fast the firmware calls itself

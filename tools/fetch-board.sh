@@ -18,4 +18,9 @@ git -C "$target" cat-file -e "$commit^{commit}" 2>/dev/null || git -C "$target" 
 read -ra patterns <<<"$files"
 git -C "$target" sparse-checkout set --no-cone "${patterns[@]}"
 git -C "$target" -c core.hooksPath=/dev/null checkout --quiet --force "$commit"
+# boards of KiCad 5 and older: KiCad's own program brings them to the present format
+for file in $(field Upgrade); do
+  command -v kicad-cli > /dev/null || { echo "$file has an old format, and there is no kicad-cli to bring it up to date" >&2; exit 1; }
+  kicad-cli pcb upgrade "$target/$file" > /dev/null
+done
 echo "$name is in $target"

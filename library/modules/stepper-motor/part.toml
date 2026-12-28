@@ -1,0 +1,26 @@
+# Plug-in modules have no match: board.toml wires them up. A1 and A2 are one coil, B1 and B2 the other. With mm_per_turn it moves an
+# axis: length_mm between the switches, at_mm where it stands at first, reversed for a motor that is mounted the other way round,
+# load_kg on it. MIN1 and MIN2 are the contacts of the switch at the start, MAX1 and MAX2 of the one at the end; they close when the
+# axis is there, or open with switch_opens. Settings: blocked, load_n (or load_nm without an axis), position_mm.
+name = "Stepper motor"
+description = "Two-phase stepper motor of the size NEMA 17, alone or with an axis and its end switches"
+manufacturer = "Changzhou Songyang"
+status = "assumed"
+leaves_out = "resonance of the frame, backlash, iron losses, less torque of a hot motor, saturation above the rated current. Friction, detent torque, damping and what it moves are estimates"
+model = "StepperMotor"
+
+[[datasheet]]
+title = "SY42STH38-1684A"
+revision = ""
+url = "https://www.pololu.com/file/0J714/SY42STH38-1684A.pdf"
+sha256 = "0c0d8e87a3c910433468c3f66562952f9219169c345c478929999e25f3c8f94a"
+
+[rules]
+step_degrees = { value = 1.8, page = 1, source = "specifications", quote = "Step Angle ( °) 1.8" }
+amps = { value = 1.68, page = 1, source = "specifications, both coils on", quote = "Rated Current (A) 1.68" }
+ohms = { value = 1.65, page = 1, source = "specifications, at 25 °C", quote = "Resistance Per Phase ( ±10% Ω) 1.65" }
+henry = { value = 0.0032, page = 1, source = "specifications", quote = "Inductance Per Phase ( ±20% mH) 3.2" }
+holding_nm = { value = 0.36, page = 1, source = "specifications", quote = "Holding torque(N.cm) 36" }
+
+[params]
+rotor_gcm2 = 54 # not in the data sheet: what makers give for a motor of this size

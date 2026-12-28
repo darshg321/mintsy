@@ -67,6 +67,7 @@ pads = { 1 = "SCL", 2 = "SDA", 3 = "SDO", 4 = "A1", 5 = "A0", 6 = "RESET", 7 = "
 when = [{ id = ["MCP23008*"] }]
 [match.rules]
 i2c_addresses = { value = [32, 33, 34, 35, 36, 37, 38, 39], page = 8, source = "section 1.4 and figure 1-2, by A2 to A0", quote = "S 0 1 0 0 A2 A1 A0 R/W ACK", derived = "binary 0100000 to 0100111 = 32 to 39" }
+i2c_max_hz = { value = 1700000, page = 1, source = "features; from 4.5 V, 400 kHz from 2.7 V", quote = "1.7 MHz" }
 [[match.package]]
 footprint = ["*QFN-20*", "*VQFN-20*"]
 page = 5

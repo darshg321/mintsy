@@ -83,11 +83,7 @@ impl Port {
             Source::Simulated(index) => {
                 let Some(port) = computer.port(*index) else { return Vec::new() };
                 self.shown.ready = port.ready;
-                match wanted {
-                    Some(baud) if !port.open || port.settings.baud != baud => port.configure(line(own, baud)),
-                    Some(_) => {}
-                    None => port.open = false,
-                }
+                set_up(port, own, wanted);
                 port.take()
             }
             Source::Real { line: port, failed } => {
@@ -141,6 +137,14 @@ pub struct Terminals {
 /// and RTS are wires, often to a reset pin, so there they are left alone.
 const fn line(own: bool, baud: u32) -> Line {
     Line { baud, dtr: own, rts: own }
+}
+/// Opens or closes a port of the simulated computer, or changes its speed.
+fn set_up(port: &mut usb::Port, own: bool, wanted: Option<u32>) {
+    match wanted {
+        Some(baud) if !port.open || port.settings.baud != baud => port.configure(line(own, baud)),
+        Some(_) => {}
+        None => port.open = false,
+    }
 }
 /// The drivers of Linux name them so.
 fn is_own(path: &str) -> bool {
@@ -234,11 +238,14 @@ impl Terminals {
     /// Sends bytes to the board. `Err` when nothing is there that could take them.
     pub fn send(&mut self, computer: &mut Computer, port: usize, data: &[u8]) -> Result<(), String> {
         let own = self.ports.get_mut(port).ok_or("this port is gone")?;
+        let wanted = own.wanted();
         let name = &own.shown.name;
         let absent = || format!("the computer does not see {name} now: no supply, no cable, or its program has not started it");
         match &mut own.source {
             Source::Simulated(index) => {
                 let port = computer.port(*index).filter(|port| port.ready).ok_or_else(absent)?;
+                // no time may have passed since it was opened
+                set_up(port, own.shown.own, wanted);
                 port.send(data);
             }
             Source::Real { line: Some(port), .. } if own.shown.ready => port.send(data.to_vec()),

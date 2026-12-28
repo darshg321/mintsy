@@ -1,7 +1,20 @@
 //! MOSFETs as switches: channel, body diode, gate limits.
 use crate::passive::Junction;
-use board::{Branch, Ctx, Kind, Part, PartSpec, PinId, Severity};
+use board::{Branch, Ctx, Kind, Ns, Part, PartSpec, PinId, Severity};
 use serde_json::{Value, json};
+
+/// A gate floats until the firmware has set up its pins, and passes every voltage on its way up behind a capacitor. Only what lasts is worth
+/// a word.
+const PATIENCE: Ns = 1_000_000_000;
+const LOOK_AGAIN: u32 = 0;
+
+/// What is wrong with the voltage at the gate, if it stays like that.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Doubt {
+    Floats,
+    /// Only just switched on.
+    Weak,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Channel {
@@ -23,16 +36,19 @@ pub(crate) struct Mosfet {
     vgs_th: f64,
     rds_on: f64,
     vgs_max: f64,
-    /// The same limit the other way round, against the direction that switches the FET on: a SiSS05DN stands 20 V below its
+    /// The same limit the other way round, against the direction that switches the FET on: a `SiSS05DN` stands 20 V below its
     /// source but only 16 V above it, an FDV301N 8 V and 0.3 V.
     vgs_max_off: f64,
     amps_max: f64,
-    wiring: Option<(Pins, Branch, Junction)>,
+    /// Every single transistor has a diode from source to drain; those inside a level translator have none.
+    has_body: bool,
+    wiring: Option<(Pins, Branch, Option<Junction>)>,
     channel: Channel,
     /// Voltage from drain to source while following.
     drop: f64,
     vgs: Option<f64>,
     amps: f64,
+    doubt: Option<Doubt>,
 }
 
 impl Mosfet {
@@ -41,6 +57,7 @@ impl Mosfet {
             p_channel,
             // logic-level parts: AO3401A 0.9 V, 50 mOhm, 12 V
             vgs_th: spec.param_f64("vgs_th", 1.0).abs(),
+            has_body: spec.params.get("body_diode").and_then(Value::as_bool).unwrap_or(true),
             rds_on: spec.param_f64("rds_on", 0.05).max(0.001),
             vgs_max: spec.param_f64("vgs_max", 12.0).abs(),
             vgs_max_off: spec.param_f64("vgs_max_off", spec.param_f64("vgs_max", 12.0)).abs(),
@@ -50,6 +67,7 @@ impl Mosfet {
             drop: 0.0,
             vgs: None,
             amps: 0.0,
+            doubt: None,
         }
     }
     /// Gate drive in the direction that switches the FET on. `None` when the gate floats.
@@ -69,11 +87,14 @@ impl Part for Mosfet {
         let channel = ctx.branch(source, drain);
         let (anode, cathode) = if self.p_channel { (drain, source) } else { (source, drain) };
         // AO3401A: 0.7 V at 1 A
-        let body = Junction::new(ctx, anode, cathode, 0.65, 0.05);
+        let body = self.has_body.then(|| Junction::new(ctx, anode, cathode, 0.65, 0.05));
         self.wiring = Some((Pins { gate, source, drain }, channel, body));
     }
     fn is_electrical(&self) -> bool {
         true
+    }
+    fn held_off_by(&self) -> Option<PinId> {
+        self.wiring.as_ref().filter(|_| self.channel == Channel::Off).map(|(pins, ..)| pins.gate)
     }
     fn settle(&mut self, ctx: &mut Ctx) {
         let overdrive = self.overdrive(ctx);
@@ -106,21 +127,20 @@ impl Part for Mosfet {
                 }
             }
         }
-        body.settle(ctx);
+        if let Some(body) = body {
+            body.settle(ctx);
+        }
     }
     fn check(&mut self, ctx: &mut Ctx) {
         self.vgs = self.overdrive(ctx).map(|v| if self.p_channel { -v } else { v });
         let Some((pins, channel, body)) = &self.wiring else { return };
-        self.amps = (ctx.branch_amps(*channel).abs() + body.amps(ctx)).abs();
+        self.amps = (ctx.branch_amps(*channel).abs() + body.as_ref().map_or(0.0, |body| body.amps(ctx))).abs();
         let name = ctx.reference();
-        let gate = ctx.net_name(pins.gate);
         let in_use = ctx.volts(pins.source).is_some() && ctx.volts(pins.drain).is_some();
         let backwards = self.vgs.is_some_and(|vgs| (vgs < 0.0) != self.p_channel);
         let limit = if backwards { self.vgs_max_off } else { self.vgs_max };
-        match self.vgs {
-            None if in_use => ctx.report(Severity::Warning, Kind::Level, &[&name], || {
-                format!("the gate of {name} ({gate}) floats, so nothing decides whether the FET is on or off")
-            }),
+        let doubt = match self.vgs {
+            None if in_use => Some(Doubt::Floats),
             Some(vgs) if vgs.abs() > limit => {
                 ctx.report(Severity::Error, Kind::Limits, &[&name], || {
                     format!(
@@ -128,13 +148,17 @@ impl Part for Mosfet {
                         vgs.abs()
                     )
                 });
+                None
             }
-            Some(vgs) if self.channel != Channel::Off && self.amps > 1e-3 && vgs.abs() < self.vgs_th * 1.5 => {
-                ctx.report(Severity::Warning, Kind::Level, &[&name], || {
-                    format!("{name} is only just switched on ({:.1} V gate drive): expect high resistance and heat", vgs.abs())
-                });
+            Some(vgs) if self.channel != Channel::Off && self.amps > 1e-3 && vgs.abs() < self.vgs_th * 1.5 => Some(Doubt::Weak),
+            _ => None,
+        };
+        if doubt != self.doubt {
+            self.doubt = doubt;
+            ctx.cancel(LOOK_AGAIN);
+            if doubt.is_some() {
+                ctx.after(PATIENCE, LOOK_AGAIN);
             }
-            _ => {}
         }
         if self.amps > self.amps_max {
             let (amps, limit) = (self.amps, self.amps_max);
@@ -143,8 +167,18 @@ impl Part for Mosfet {
             });
         }
     }
+    fn on_timer(&mut self, ctx: &mut Ctx, _token: u32) {
+        let (Some((pins, ..)), Some(doubt)) = (&self.wiring, self.doubt) else { return };
+        let (name, gate, vgs) = (ctx.reference(), ctx.net_name(pins.gate), self.vgs.unwrap_or(0.0).abs());
+        ctx.report(Severity::Warning, Kind::Level, &[&name], || match doubt {
+            Doubt::Floats => format!("the gate of {name} ({gate}) floats, so nothing decides whether the FET is on or off"),
+            Doubt::Weak => {
+                format!("{name} is only just switched on ({vgs:.1} V gate drive): expect high resistance and heat")
+            }
+        });
+    }
     fn describe(&self) -> Value {
-        let body = self.wiring.as_ref().is_some_and(|(_, _, body)| body.on);
+        let body = self.wiring.as_ref().is_some_and(|(_, _, body)| body.as_ref().is_some_and(|body| body.on));
         json!({ "on": self.channel != Channel::Off, "body_diode": body, "vgs": self.vgs, "amps": (self.amps * 1e3).round() / 1e3 })
     }
 }

@@ -1,0 +1,12 @@
+# A plug-in: board.toml or `plug` wires it up. TACHO is the third wire of fans that tell their speed: an open collector with two pulses for
+# each turn. Setting: blocked.
+name = "Fan"
+description = "Axial fan of 24 V and 0.1 A, with or without a wire that tells its speed"
+status = "assumed"
+leaves_out = "the current of a start and of a blocked fan, noise on its supply"
+model = "Fan"
+
+[params]
+volts = 24
+amps = 0.1
+rpm = 6000

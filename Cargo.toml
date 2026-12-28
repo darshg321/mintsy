@@ -25,6 +25,12 @@ otg = { path = "library/cores/otg" }
 stm32 = { path = "library/models/stm32" }
 rp2040 = { path = "library/models/rp2040" }
 ws2812 = { path = "library/models/ws2812" }
+stepper_driver = { path = "library/models/stepper_driver" }
+stepper_motor = { path = "library/models/stepper_motor" }
+heaters = { path = "library/models/heaters" }
+rs485 = { path = "library/models/rs485" }
+i2c_switch = { path = "library/models/i2c_switch" }
+buzzer = { path = "library/models/buzzer" }
 spi_nand = { path = "library/models/spi_nand" }
 analog_switch = { path = "library/models/analog_switch" }
 tft = { path = "library/models/tft" }

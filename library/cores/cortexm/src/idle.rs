@@ -27,6 +27,9 @@ const BUDGET: u32 = 1_500;
 /// After that it is not looked at for so long, and for twice as long after each further failure, up to 2^n times.
 const PAUSE: Cycles = 500;
 const PATIENCE: u32 = 8;
+/// If only the bus was in the middle of something, the round is tried again from so many instructions further on, and so many times.
+const STRIDE: u32 = 5;
+const PLACES: u32 = 60;
 /// Instructions that a loop inside of the loop may take until another place is tried.
 const INNER: u32 = 200;
 /// Different words a round may store to.
@@ -65,6 +68,9 @@ pub(crate) struct Idle {
     /// The lowest and the highest instruction of the last round. For how many more a place outside is looked for to begin at.
     range: (u32, u32),
     seeks: u32,
+    /// The core was as it had been, whatever the bus says to it, and how often that alone was so.
+    alike: bool,
+    places: u32,
     /// When the round started, and how many instructions there had been.
     since: Cycles,
     instructions: u64,
@@ -102,7 +108,7 @@ impl<A: Arch> Cpu<A> {
     pub(crate) fn run_watched<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B) -> Flow {
         if !self.idle.active {
             (self.idle.active, self.idle.steps, self.idle.rounds) = (true, 0, 0);
-            (self.idle.spent, self.idle.seeks) = (0, 0);
+            (self.idle.spent, self.idle.seeks, self.idle.places) = (0, 0, 0);
         }
         let flow = self.run_instructions::<B, true>(mem, bus);
         if !self.idle.active {
@@ -142,7 +148,13 @@ impl<A: Arch> Cpu<A> {
             self.idle.idling = self.is_the_same(mem, bus, self.now(*local));
             if self.idle.idling {
                 self.skip_rounds(bus, local);
-                (self.idle.rounds, self.idle.failures, self.idle.spent) = (0, 0, 0);
+                (self.idle.rounds, self.idle.failures, self.idle.spent, self.idle.places) = (0, 0, 0, 0);
+            } else if self.idle.alike && self.idle.places < PLACES {
+                // this is a loop, and somewhere in it the bus rests
+                self.idle.spent -= self.idle.steps.min(self.idle.spent);
+                (self.idle.places, self.idle.seeks) = (self.idle.places + 1, STRIDE);
+                (self.idle.range, self.idle.steps) = ((0, u32::MAX), 0);
+                return true;
             } else {
                 self.idle.rounds += 1;
                 if self.idle.rounds.is_multiple_of(2) {
@@ -165,6 +177,7 @@ impl<A: Arch> Cpu<A> {
         let same = !self.idle.spoilt
             && self.state() == self.idle.state
             && self.idle.stores.iter().all(|&(address, old)| mem.read_u32(address) == Ok(old));
+        self.idle.alike = same;
         if same && self.idle.used_bus {
             self.idle.steady = self.idle.steady.min(bus.came_round(self.idle.stored, now));
         }

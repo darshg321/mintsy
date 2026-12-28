@@ -23,6 +23,7 @@ supply_max = { value = 3.8, page = 3, source = "absolute maximum ratings", quote
 signal_max = { value = 3.8, page = 3, source = "absolute maximum ratings", quote = "Input terminal voltage ... −0.5 V to 3.8 V" }
 input_levels = { value = [0.3, 0.7], page = 4, source = "operating characteristics, TCS34721 and TCS34725: VIL and VIH as shares of VDD", quote = ["TCS34721 & TCS34725 0.3 VDD", "TCS34721 & TCS34725 0.7 VDD"] }
 i2c_addresses = { value = [41], page = 3, source = "available options, TCS34725 and TCS34727", quote = "TCS34725 0x29 FN−6 I2C Vbus = VDD Interface", derived = "29 hex = 41" }
+i2c_max_hz = { value = 400000, page = 5, source = "timing characteristics", quote = "f(SCL) Clock frequency (I2C only) 0 400 kHz" }
 start_up_us = { value = 0, source = "not in the datasheet: no start-up time is given" }
 chip_id = { value = 68, page = 18, source = "ID register, TCS34721 and TCS34725", quote = "0x44 = TCS34721 and TCS34725", derived = "44 hex = 68" }
 step_us = { value = 2400, page = 4, source = "RGBC characteristics, typical", quote = "ADC integration time step size ATIME = 0xFF 2.27 2.4 2.56 ms" }

@@ -6,8 +6,8 @@ rank = 84
 leaves_out = "blowing"
 model = "Resistor"
 kind = "passive"
-assumed = "fuse guessed at 0.1 Ohm; it never blows"
-params = { ohms = 0.1 }
+assumed = "fuse guessed at 10 mOhm, that of one for some amperes; it never blows"
+params = { ohms = 0.01 }
 pads = { 1 = "1", 2 = "2" }
 
 [[match]]

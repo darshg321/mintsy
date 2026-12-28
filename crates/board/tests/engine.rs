@@ -383,10 +383,33 @@ fn battery_voltage_on_a_logic_pin_is_reported() {
         let pin = pin(&fabric, name);
         fabric.limit_volts(pin, -0.3, 5.5);
     }
+    // through a resistor it has to last: a supply that is about to start is fed a little by others for a moment
+    assert_eq!(codes(&fabric), ["limits U2 +BATT", "limits U1 +BATT"]);
+    fabric.advance_to(25_000_000);
     let mut found: Vec<_> = fabric.findings().iter().map(|f| (f.brief(), f.severity)).collect();
     found.sort();
     let wanted = [("U1 +BATT", Severity::Error), ("U1 /WEAK", Severity::Warning), ("U2 +BATT", Severity::Error)];
     assert_eq!(found, wanted.map(|(place, severity)| (format!("limits {place}"), severity)));
+}
+
+/// Weak pulses beyond a rating are found too, though each is over before anybody looks: they come back.
+#[test]
+fn a_weak_voltage_that_comes_and_goes_is_reported_when_it_comes_back() {
+    let mut fabric =
+        board(&["U1 MCU GND=GND PA0=/WEAK PA1=/IN", "R1 Resistor 1=/IN 2=/WEAK ohms:10e3", "R2 Resistor 1=/WEAK 2=GND ohms:1e6"]);
+    let (input, weak) = (pin(&fabric, "PA1"), pin(&fabric, "PA0"));
+    fabric.limit_volts(weak, -0.3, 4.0);
+    let pulse = |fabric: &mut Fabric, from: u64| {
+        fabric.advance_to(from);
+        fabric.drive(input, 5.0, 30.0);
+        fabric.advance_to(from + 1_000_000);
+        fabric.drive(input, 0.0, 30.0);
+    };
+    pulse(&mut fabric, 0);
+    fabric.advance_to(100_000_000);
+    assert!(codes(&fabric).is_empty(), "{:?}", codes(&fabric));
+    pulse(&mut fabric, 100_000_000);
+    assert_eq!(codes(&fabric), ["limits U1 /WEAK"]);
 }
 
 #[test]
@@ -626,6 +649,20 @@ fn i2c_works_and_its_mistakes_are_explained() {
     let mut fabric = board(&[base[0], base[1], pulls[0], pulls[1], chip, "U3 Chip VCC=+3V3 GND=GND SCL=/SCL SDA=/SDA"]);
     assert_eq!(start(&mut fabric, 0x42).1, I2cResult::Ack);
     assert_eq!(codes(&fabric), ["conflict U2 U3"]);
+
+    // a clock within a few percent of the figure is meant to be that; nothing is said while nobody says how fast it is
+    let slow = format!("{chip} i2c_max_hz:400000");
+    for (hz, said) in [(None, vec![]), (Some(410_000), vec![]), (Some(1_000_000), vec!["limits U2"])] {
+        let mut fabric = board(&[base[0], base[1], pulls[0], pulls[1], &slow]);
+        if let Some(hz) = hz {
+            let scl = pin(&fabric, "PB6");
+            fabric.i2c_rate(Some(scl), hz);
+        }
+        assert_eq!(start(&mut fabric, 0x43).1, I2cResult::Nack);
+        assert!(codes(&fabric).is_empty(), "it was not meant: {:?}", fabric.findings());
+        assert_eq!(start(&mut fabric, 0x42).1, I2cResult::Ack);
+        assert_eq!(codes(&fabric), said, "{hz:?}");
+    }
 
     // the general call is for all of them
     let mut fabric = board(&[base[0], base[1], pulls[0], pulls[1], chip, "U3 Chip VCC=+3V3 GND=GND SCL=/SCL SDA=/SDA"]);

@@ -32,6 +32,7 @@ signal_max = { value = 5.5, source = "typical module; many are used with 5 V boa
 input_levels = { value = [0.2, 0.8], page = 48, source = "table 12-1: VIL and VIH as shares of VDD", quote = ["VIL Low Logic Input Level - - - 0.2 x VDD V", "VIH High Logic Input Level - 0.8 x VDD - - V"] }
 signal_headroom = { value = 0.3, page = 47, source = "table 11-1", quote = "Vin Input voltage VSS-0.3 to VDD+0.3 V" }
 i2c_addresses = { value = [60, 61], page = 19, source = "section 8.1.5, by SA0, which is the pin D/C#", quote = "Either “0111100” or “0111101”, can be selected as the slave address", derived = "binary 0111100 = 60, 0111101 = 61" }
+i2c_max_hz = { value = 400000, page = 54, source = "table 13-6, clock cycle time", quote = "tcycle Clock Cycle Time 2.5 - - us", derived = "1 / 2.5 us" }
 spi_max_hz = { value = 10000000, page = 52, source = "table 13-4, 4-wire interface: clock cycle of 100 ns", quote = "tcycle Clock Cycle Time 100 - - ns", derived = "1 / 100 ns" }
 start_up_us = { value = 1000, source = "typical module: resistor and capacitor at RES#" }
 height = { value = 64, source = "most modules" }

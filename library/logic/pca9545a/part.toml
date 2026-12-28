@@ -1,0 +1,37 @@
+name = "PCA9545A"
+description = "I2C switch: one bus to any of four, with interrupts, TSSOP-20"
+manufacturer = "Texas Instruments"
+parts = ["PCA9545APWR", "PCA9545ADWR", "PCA9545ABS"]
+status = "tested"
+leaves_out = "capacitance and delay of the wires behind it, the erratum of its reset input"
+model = "I2cSwitch"
+
+[[datasheet]]
+title = "SCPS147 PCA9545A"
+revision = ""
+url = "https://www.ti.com/lit/ds/symlink/pca9545a.pdf"
+sha256 = "65ffa396bef9c0125dcf2085f4a0615810138515c5f4c4fe9141ecade85e62b2"
+
+[functions]
+RESET = ["~{RESET}", "_RESET_"]
+INT = ["~{INT}", "_INT_"]
+INT0 = ["~{INT0}", "_INT0_"]
+INT1 = ["~{INT1}", "_INT1_"]
+INT2 = ["~{INT2}", "_INT2_"]
+INT3 = ["~{INT3}", "_INT3_"]
+
+[rules]
+supply = { value = [2.3, 5.5], page = 4, source = "recommended operating conditions", quote = "VCC Supply voltage 2.3 5.5 V" }
+address = { value = 0x70, page = 15, source = "figure of the address: A1 and A0 are its last bits", quote = "1 1 1 0 0 A1 A0", derived = "binary 1110000 with both low" }
+ohms = { value = 13, page = 5, source = "electrical characteristics, typical at 3 V to 3.6 V", quote = "RON Switch on-state resistance 3 V to 3.6 V 5 13 20" }
+pass_share = { value = 0.6, page = 5, source = "electrical characteristics, switch output voltage at 2.5 V", quote = ["Vpass Switch output voltage", "2.5 V 1.5"], derived = "1.5 V / 2.5 V" }
+
+[[package]]
+footprint = ["*TSSOP-20*", "*SOIC-20*", "*SO-20*", "*SOP-20*"]
+page = 3
+source = "pin functions, column of DGV, DW, PW"
+quote = "SCL 18"
+pads = { 1 = "A0", 2 = "A1", 3 = "RESET", 4 = "INT0", 5 = "SD0", 6 = "SC0", 7 = "INT1", 8 = "SD1", 9 = "SC1", 10 = "GND", 11 = "INT2", 12 = "SD2", 13 = "SC2", 14 = "INT3", 15 = "SD3", 16 = "SC3", 17 = "INT", 18 = "SCL", 19 = "SDA", 20 = "VCC" }
+
+[[match]]
+when = [{ id = ["PCA9545A*"], pins = 20 }]

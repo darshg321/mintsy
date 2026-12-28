@@ -258,6 +258,8 @@ fn one_match(entry: &Entry, own: &Match, index: usize) -> Checked {
             && condition.refs.is_empty()
             && condition.named.is_empty()
             && condition.bridged.is_empty()
+            // many parts share a package, but those that catch what is left may go by it: a header without a name
+            && (condition.footprint.is_empty() || !entry.generic)
             && condition.description.is_empty();
         if nothing {
             return fail(at!["match", index, "when", number], "would match every part");

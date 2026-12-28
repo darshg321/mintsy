@@ -6,6 +6,7 @@ use physics::wiring::Wiring;
 use serde::{Deserialize, Serialize};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 /// Counts up when the same input would give something else.
 const VERSION: u32 = 9;
@@ -41,14 +42,27 @@ pub fn folder() -> Option<PathBuf> {
 
 /// From the disk, or from `make`, which is kept then. Without a place to keep it, it is made every time.
 pub(crate) fn kept(key: u64, make: impl FnOnce() -> Kept) -> Kept {
-    let Some(folder) = folder() else { return make() };
-    let file = folder.join(format!("{key:016x}.json"));
-    let old = host::fs::read(&file).ok().and_then(|text| serde_json::from_slice(&text).ok());
-    old.unwrap_or_else(|| {
+    kept_in(folder().as_deref(), key, make)
+}
+
+/// To work out the copper of one board takes up to a gigabyte for some seconds. Several boards at once in one program, as in tests, wait
+/// for each other, and those that are the same board find the answer of the first.
+static MAKING: Mutex<()> = Mutex::new(());
+
+fn kept_in(folder: Option<&Path>, key: u64, make: impl FnOnce() -> Kept) -> Kept {
+    let file = folder.map(|folder| folder.join(format!("{key:016x}.json")));
+    let old = || host::fs::read(file.as_deref()?).ok().and_then(|text| serde_json::from_slice(&text).ok());
+    if let Some(old) = old() {
+        return old;
+    }
+    let _alone = MAKING.lock().unwrap_or_else(PoisonError::into_inner);
+    old().unwrap_or_else(|| {
         // read back like a kept one, so that not even the last digit depends on where it comes from
         let made = as_kept(make());
-        // not being able to keep it costs time and nothing else
-        let _ = keep(&folder, &file, &made);
+        if let Some((folder, file)) = folder.zip(file.as_deref()) {
+            // not being able to keep it costs time and nothing else
+            let _ = keep(folder, file, &made);
+        }
         made
     })
 }
@@ -76,6 +90,7 @@ fn keep(folder: &Path, file: &Path, made: &Kept) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering};
 
     #[test]
     fn a_kept_answer_is_the_fresh_one() {
@@ -87,5 +102,28 @@ mod tests {
         assert_eq!(once, twice);
         assert_ne!(key(&[b"a", b"b"]), key(&[b"ab", b""]));
         assert_ne!(key(&[b"a", b"b"]), key(&[b"a", b"c"]));
+    }
+    /// Four boards at a time, two of them the same: nothing is made twice, and nothing at the same time as something else.
+    #[test]
+    fn boards_that_start_together_do_not_fill_the_memory() {
+        let folder = std::env::temp_dir().join(format!("boardsim-store-{}", std::process::id()));
+        let (made, busy) = (AtomicU32::new(0), AtomicU32::new(0));
+        let make = || {
+            assert_eq!(busy.fetch_add(1, Ordering::SeqCst), 0, "two at once");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            made.fetch_add(1, Ordering::SeqCst);
+            busy.fetch_sub(1, Ordering::SeqCst);
+            Kept::default()
+        };
+        std::thread::scope(|scope| {
+            for key in [1, 1, 2, 3] {
+                scope.spawn({
+                    let (folder, make) = (&folder, &make);
+                    move || kept_in(Some(folder), key, make)
+                });
+            }
+        });
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(made.load(Ordering::SeqCst), 3);
     }
 }

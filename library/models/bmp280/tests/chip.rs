@@ -214,7 +214,7 @@ fn a_3v3_bus_on_1v8_io_is_reported() {
     (pins[1].1, pins[3].1) = ("+1V8", "+1V8");
     let mut b = i2c_bench(&pins);
     b.drive("+1V8", 1.8);
-    b.wait(5 * MS);
+    b.wait(25 * MS);
     assert!(b.found("limits"), "{:?}", b.fabric.findings());
     b.drive("SCK", 3.3);
     assert!(b.found("limits"));

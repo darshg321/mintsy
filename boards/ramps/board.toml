@@ -1,0 +1,131 @@
+# RAMPS 1.4 on an Arduino Mega 2560, with five A4988: the board that most printers of the RepRap project ran on. Fetch it with
+# `tools/fetch-board.sh ramps`; SOURCE.md says whose it is and where the figures come from.
+
+[board]
+name = "ramps"
+pcb = "../../.ref/boards/ramps/RAMPS_1-41.kicad_pcb"
+
+[plugs.PSU]
+model = "Battery"
+value = "12 V power supply"
+params = { volts = 12.0, ohms = 0.02 }
+wires = { POS = ["X4.1", "X4.3"], NEG = ["X4.2", "X4.4"] }
+
+[plugs.USB]
+model = "UsbHost"
+value = "USB cable to a computer"
+wires = { VBUS = "U1/J1.VBUS", DM = "U1/J1.DM", DP = "U1/J1.DP", GND = "U1/J1.GND" }
+
+# What is on the printer. Its end switches open when they are pressed, as Marlin's configuration for this board expects.
+[plugs.HOTEND]
+model = "HotEnd"
+value = "Hot end, 12 V 40 W"
+params = { volts = 12, watts = 40, fan_volts = 12 }
+wires = { HEAT1 = "J1.2", HEAT2 = "J1.1", SENSE1 = "J4.2", SENSE2 = "J4.1", "FAN+" = "J1.4", "FAN-" = "J1.3" }
+
+[plugs.BED]
+model = "HeatedBed"
+value = "Heated bed, 12 V 120 W"
+params = { volts = 12, watts = 120 }
+wires = { HEAT1 = "J1.6", HEAT2 = "J1.5", SENSE1 = "J4.4", SENSE2 = "J4.3" }
+
+[plugs.X-AXIS]
+model = "StepperMotor"
+value = "X axis"
+params = { mm_per_turn = 40, length_mm = 200, at_mm = 60, load_kg = 0.3, switch_opens = true }
+wires = { A1 = "X-MOT1.3", A2 = "X-MOT1.4", B1 = "X-MOT1.2", B2 = "X-MOT1.1", MIN1 = "X-50.1", MIN2 = "X-50.2" }
+
+[plugs.Y-AXIS]
+model = "StepperMotor"
+value = "Y axis"
+params = { mm_per_turn = 40, length_mm = 200, at_mm = 70, load_kg = 0.5, switch_opens = true, reversed = true }
+wires = { A1 = "Y-MOT1.3", A2 = "Y-MOT1.4", B1 = "Y-MOT1.2", B2 = "Y-MOT1.1", MIN1 = "Y-50.1", MIN2 = "Y-50.2" }
+
+[plugs.Z-AXIS]
+model = "StepperMotor"
+value = "Z axis"
+params = { mm_per_turn = 8, length_mm = 200, at_mm = 5, load_kg = 0.5, switch_opens = true }
+wires = { A1 = "Z-MOT1.3", A2 = "Z-MOT1.4", B1 = "Z-MOT1.2", B2 = "Z-MOT1.1", MIN1 = "Z-50.1", MIN2 = "Z-50.2" }
+
+[plugs.EXTRUDER]
+model = "StepperMotor"
+value = "Extruder"
+params = { friction_nm = 0.05 }
+wires = { A1 = "E0-MOT1.3", A2 = "E0-MOT1.4", B1 = "E0-MOT1.2", B2 = "E0-MOT1.1" }
+
+# All three jumpers under a driver: sixteen microsteps.
+[plugs.X-1]
+model = "Switch"
+value = "jumper"
+params = { closed = true, latching = true }
+wires = { 1 = "JP1.1", 2 = "JP1.2" }
+
+[plugs.X-2]
+model = "Switch"
+value = "jumper"
+params = { closed = true, latching = true }
+wires = { 1 = "JP1.3", 2 = "JP1.4" }
+
+[plugs.X-3]
+model = "Switch"
+value = "jumper"
+params = { closed = true, latching = true }
+wires = { 1 = "JP1.5", 2 = "JP1.6" }
+
+[plugs.Y-1]
+model = "Switch"
+value = "jumper"
+params = { closed = true, latching = true }
+wires = { 1 = "JP2.1", 2 = "JP2.2" }
+
+[plugs.Y-2]
+model = "Switch"
+value = "jumper"
+params = { closed = true, latching = true }
+wires = { 1 = "JP2.3", 2 = "JP2.4" }
+
+[plugs.Y-3]
+model = "Switch"
+value = "jumper"
+params = { closed = true, latching = true }
+wires = { 1 = "JP2.5", 2 = "JP2.6" }
+
+[plugs.Z-1]
+model = "Switch"
+value = "jumper"
+params = { closed = true, latching = true }
+wires = { 1 = "JP3.1", 2 = "JP3.2" }
+
+[plugs.Z-2]
+model = "Switch"
+value = "jumper"
+params = { closed = true, latching = true }
+wires = { 1 = "JP3.3", 2 = "JP3.4" }
+
+[plugs.Z-3]
+model = "Switch"
+value = "jumper"
+params = { closed = true, latching = true }
+wires = { 1 = "JP3.5", 2 = "JP3.6" }
+
+[plugs.E-1]
+model = "Switch"
+value = "jumper"
+params = { closed = true, latching = true }
+wires = { 1 = "JP4.1", 2 = "JP4.2" }
+
+[plugs.E-2]
+model = "Switch"
+value = "jumper"
+params = { closed = true, latching = true }
+wires = { 1 = "JP4.3", 2 = "JP4.4" }
+
+[plugs.E-3]
+model = "Switch"
+value = "jumper"
+params = { closed = true, latching = true }
+wires = { 1 = "JP4.5", 2 = "JP4.6" }
+
+# Marlin with the configuration that it comes with, which is made for this board. SOURCE.md says how it was built.
+[program.U1]
+file = "../../.ref/firmware/ramps/marlin-2.1.2.5.hex"

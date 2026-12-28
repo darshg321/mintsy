@@ -1,0 +1,41 @@
+name = "TPD2EUSB30"
+description = "ESD protection for two fast lines, SOT-9X3 (DRT)"
+manufacturer = "Texas Instruments"
+parts = ["TPD2EUSB30DRTR", "TPD2EUSB30ADRTR"]
+status = "tested"
+leaves_out = "pulses: a clamp is only seen to limit steady voltages. Leakage, capacitance"
+model = "DiodeArray"
+by_pad = true
+
+[[datasheet]]
+title = "SLVSAC2G TPD2EUSB30"
+revision = "G, June 2021"
+url = "https://www.ti.com/lit/ds/symlink/tpd2eusb30.pdf"
+sha256 = "0598c5db22020f75981a25648f963d7065f76d9a3635c2bacb98cbfc49884d33"
+
+[[package]]
+footprint = ["*"]
+page = 3
+source = "pin functions, DRT package"
+quote = ["D1+ 1", "D1– 2", "GND 3"]
+pads = { 1 = "IO1", 2 = "IO2", 3 = "GND" }
+
+[[match]]
+when = [{ id = ["TPD2EUSB30A*"], pins = 3 }]
+[match.rules]
+junctions = { page = 5, source = "electrical characteristics", quote = ["Diode forward voltage 0.6 0.8 0.95 V", "IIO = 1 mA 4.5 V TPD2EUSB30A"], value = [
+  { a = "GND", k = "IO1", vf = 0.8 },
+  { a = "GND", k = "IO2", vf = 0.8 },
+  { a = "IO1", k = "GND", vf = 4.5, breakdown = true },
+  { a = "IO2", k = "GND", vf = 4.5, breakdown = true },
+] }
+
+[[match]]
+when = [{ id = ["TPD2EUSB30*"], pins = 3 }]
+[match.rules]
+junctions = { page = 5, source = "electrical characteristics", quote = ["Diode forward voltage 0.6 0.8 0.95 V", "IIO = 1 mA 7 V"], value = [
+  { a = "GND", k = "IO1", vf = 0.8 },
+  { a = "GND", k = "IO2", vf = 0.8 },
+  { a = "IO1", k = "GND", vf = 7.0, breakdown = true },
+  { a = "IO2", k = "GND", vf = 7.0, breakdown = true },
+] }

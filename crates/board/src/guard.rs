@@ -150,6 +150,9 @@ impl Part for Guard {
     fn is_electrical(&self) -> bool {
         self.ask(|part| part.is_electrical()).unwrap_or(false)
     }
+    fn held_off_by(&self) -> Option<PinId> {
+        self.ask(|part| part.held_off_by()).flatten()
+    }
     fn spi(&mut self) -> Option<&mut dyn SpiTarget> {
         self.is_on(Side::Spi, |part| part.spi().is_some()).then_some(self as &mut dyn SpiTarget)
     }
@@ -240,6 +243,9 @@ impl I2cTarget for Guard {
     }
     fn stop(&mut self, ctx: &mut Ctx) {
         self.call(ctx, |part, ctx| part.i2c().map(|i2c| i2c.stop(ctx)));
+    }
+    fn passes(&self, to: &mut Vec<[PinId; 2]>) {
+        self.ask(|part| part.i2c().map(|i2c| i2c.passes(to)));
     }
 }
 impl I2sTarget for Guard {

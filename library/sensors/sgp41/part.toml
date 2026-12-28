@@ -26,6 +26,7 @@ supply_max = { value = 3.6, page = 7, source = "table 5", quote = ["Supply volta
 signal_headroom = { value = 0.5, source = "not in the datasheet: section 4.3 refers to the I2C specification, table 10: VDD + 0.5 V" }
 input_levels = { value = [0.3, 0.7], source = "not in the datasheet: section 4.3 refers to the I2C specification, table 10" }
 i2c_addresses = { value = [89], page = 12, source = "section 4.2", quote = "I2C address is 89 (decimal; hex.: 0x59)" }
+i2c_max_hz = { value = 400000, page = 5, source = "timing, SCL clock frequency", quote = "SCL clock frequency fSCL – – – 400 kHz" }
 start_up_us = { value = 400, page = 5, source = "table 3, power-up and soft reset, typical", quote = ["Power-up time tPU After hard reset, VDD ≥ VPOR – 0.4 0.6 ms", "Soft reset time tSR After soft reset – 0.4 0.6 ms"] }
 measure_us = { value = 45000, page = 13, source = "table 8, typical", quote = "sgp41_measure_raw_signals 0x26 0x19 6 6 45 50", derived = "45 ms" }
 measure_max_us = { value = 50000, page = 13, source = "table 8, maximum", quote = "sgp41_measure_raw_signals 0x26 0x19 6 6 45 50", derived = "50 ms" }

@@ -1,0 +1,38 @@
+name = "SRV05-4"
+description = "ESD protection for four lines and a supply, SOT-23-6"
+manufacturer = "onsemi and others"
+parts = ["SRV05-4MR6T1G", "SRV05-4"]
+status = "tested"
+leaves_out = "pulses: a clamp is only seen to limit steady voltages. Leakage, capacitance"
+model = "DiodeArray"
+by_pad = true
+
+[[datasheet]]
+title = "SRV05-4-D"
+revision = ""
+url = "https://www.onsemi.com/pdf/datasheet/srv05-4-d.pdf"
+sha256 = "b178a42209f674245e17fa465fb6663e736f8456eef22efe1948add1ff320cb8"
+
+[rules]
+junctions = { page = 2, source = "electrical characteristics: the least breakdown voltage. The forward voltage of the steering diodes is not in the document: 0.8 V assumed", quote = "Breakdown Voltage VBR IT=1 mA, (Note 3) 6.0 V", derived = "the 0.8 V of the other diodes are assumed", value = [
+  { a = "GND", k = "IO1", vf = 0.8 },
+  { a = "GND", k = "IO2", vf = 0.8 },
+  { a = "GND", k = "IO3", vf = 0.8 },
+  { a = "GND", k = "IO4", vf = 0.8 },
+  { a = "IO1", k = "VBUS", vf = 0.8 },
+  { a = "IO2", k = "VBUS", vf = 0.8 },
+  { a = "IO3", k = "VBUS", vf = 0.8 },
+  { a = "IO4", k = "VBUS", vf = 0.8 },
+  { a = "GND", k = "VBUS", vf = 0.8 },
+  { a = "VBUS", k = "GND", vf = 6.0, breakdown = true },
+] }
+
+[[package]]
+footprint = ["*"]
+page = 1
+source = "pin configuration"
+quote = ["I/O 1", "VN 2", "5 VP", "I/O 3"]
+pads = { 1 = "IO1", 2 = "GND", 3 = "IO2", 4 = "IO3", 5 = "VBUS", 6 = "IO4" }
+
+[[match]]
+when = [{ id = ["SRV05-4*", "SRV05_4*"], pins = 6 }]
