@@ -36,7 +36,7 @@ pub fn check(args: &Args) -> Result<Value> {
     let mut result = json!({
         "board": world.loaded.spec.name, "good": is_good(&findings), "findings": listed(&findings, true),
         "simulated": simulated(&world), "library_lacks": missing_in(&world.loaded),
-        "copper": if copper.compared { compared } else { json!("no board file") },
+        "copper": if copper.compared { compared } else { json!("no board file") }, "notes": world.loaded.notes,
     });
     if args.flag("full") {
         result["parts"] = json!(world.loaded.coverage);
@@ -171,6 +171,7 @@ pub fn overview(world: &mut World, full: bool) -> Value {
     let mut result = json!({
         "board": spec.name, "simulated": simulated(world), "library_lacks": missing_in(&world.loaded), "processors": status,
         "programs": programs, "plugs": plugs, "faults": spec.faults, "supplies": rails(spec), "screens": screens, "findings": findings,
+        "notes": world.loaded.notes,
     });
     if full {
         let part =
@@ -191,6 +192,11 @@ pub fn state(world: &mut World, args: &Args) -> Result {
         describe["findings"] = json!(listed(&world.findings(), true));
         return Ok(Answer::Now(describe));
     }
+    Ok(Answer::Now(brief_state(world, &describe)))
+}
+
+/// The state that people ask for: `describe` is what the board says about itself.
+pub(super) fn brief_state(world: &mut World, describe: &Value) -> Value {
     let mut supplies = Map::new();
     for net in rails(&world.loaded.spec) {
         let value = volts(world.volts(&net));
@@ -198,11 +204,11 @@ pub fn state(world: &mut World, args: &Args) -> Result {
     }
     let ports: Vec<Value> = world.ports().iter().map(super::serial::shown).collect();
     let [errors, warnings, notes] = [Severity::Error, Severity::Warning, Severity::Info].map(|severity| world.count(severity));
-    Ok(Answer::Now(json!({
-        "time": seconds(world.now()), "processors": processors(&world.machine.status()), "volts": supplies, "leds": lamps(&describe),
-        "without_supply": without_supply(&describe), "serial_ports": ports, "trouble": world.trouble, "errors": errors,
+    json!({
+        "time": seconds(world.now()), "processors": processors(&world.machine.status()), "volts": supplies, "leds": lamps(describe),
+        "without_supply": without_supply(describe), "serial_ports": ports, "trouble": world.trouble, "errors": errors,
         "warnings": warnings, "notes": notes,
-    })))
+    })
 }
 
 pub fn findings(world: &mut World, args: &Args) -> Result {

@@ -180,10 +180,15 @@ impl World {
     }
     /// The USB devices that a computer sees now, in words.
     pub fn usb_devices(&self) -> Vec<String> {
-        match &self.cables {
-            Some(cables) => cables.connections().into_iter().filter(|c| c.plugged).map(|c| c.reference).collect(),
-            None => self.computer.devices().map(|(_, part, device)| format!("{part} {}", device.name)).collect(),
+        if let Some(cables) = &self.cables {
+            return cables.connections().into_iter().filter(|c| c.plugged).map(|c| c.reference).collect();
         }
+        let known = self.computer.devices().map(|(_, part, device)| format!("{part} {}", device.name));
+        known.chain(self.own_ports().map(|port| port.name.clone())).collect()
+    }
+    /// Ports of chips that are a USB device themselves and are only simulated as a serial port.
+    pub fn own_ports(&self) -> impl Iterator<Item = &usb::Port> {
+        self.computer.ports().iter().filter(|port| port.device.is_none() && port.ready)
     }
 
     pub fn supplies(&self) -> Vec<String> {
