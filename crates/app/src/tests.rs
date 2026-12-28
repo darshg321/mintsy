@@ -193,9 +193,9 @@ fn an_agents_journey() {
     let pin = agent.must("measure", &json!({ "at": "U2.OUT" }));
     assert!(pin["amps"].as_f64().unwrap() < 0.0 && pin["volts"].as_f64().unwrap() > 3.2, "current comes out of it: {pin}");
     assert!(agent.tool("measure", &json!({ "at": "U2", "against": "GND" })).unwrap_err().contains("U2.1"));
-    // nobody knows what the processor takes, and that is said instead of shown as nothing
-    assert!(power["not_counted"].as_str().unwrap().contains("U1"), "{power}");
-    assert!(agent.must("measure", &json!({ "at": "U1" }))["note"].as_str().unwrap().contains("no figure"));
+    // nobody knows what the chip U3 takes, and that is said instead of shown as nothing
+    assert!(power["not_counted"].as_str().unwrap().ends_with(": U3"), "{power}");
+    assert!(agent.must("measure", &json!({ "at": "U3" }))["note"].as_str().unwrap().contains("no figure"));
     agent.must("release", &json!({ "part": "SW1" }));
     agent.must("repair", &json!({}));
 
