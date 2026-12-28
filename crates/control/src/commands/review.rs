@@ -18,6 +18,8 @@ const USUAL: &str = "jlcpcb";
 const ALL: &str = "all";
 /// Places of a remark in the short form.
 const PLACES: usize = 3;
+/// Parts with an unknown current there, those with the least copper.
+const MOST_OPEN: usize = 8;
 
 /// The user's own come first and may replace ours.
 fn folders() -> Vec<PathBuf> {
@@ -116,7 +118,7 @@ fn readings(world: &mut World) -> Run {
 pub fn on_board(world: &mut World, args: &Args) -> Result<Answer> {
     let run = readings(world);
     let project = world.keeper.as_ref().map(|keeper| &keeper.project);
-    let kept = project.map(|project| project.currents()).unwrap_or_default();
+    let kept = project.map_or_else(BTreeMap::new, project::Project::currents);
     let task = Task::new(&world.loaded, Some(run), chosen(world).as_deref(), &kept, args)?;
     if let Some(project) = project.filter(|_| task.amps != kept) {
         project.write_currents(&task.amps)?;
@@ -137,13 +139,7 @@ struct Task {
 }
 
 impl Task {
-    fn new(
-        loaded: &Loaded,
-        run: Option<Run>,
-        chosen: Option<&str>,
-        kept: &BTreeMap<String, f64>,
-        args: &Args,
-    ) -> Result<Self> {
+    fn new(loaded: &Loaded, run: Option<Run>, chosen: Option<&str>, kept: &BTreeMap<String, f64>, args: &Args) -> Result<Self> {
         let pcb = &loaded.pcb;
         if !host::fs::is_file(pcb) {
             return Err("this project has no board file (.kicad_pcb), so there is no layout to judge".into());
@@ -241,6 +237,14 @@ fn short(review: &Review) -> Value {
     result.insert("fine".into(), json!(fine));
     if !review.stated.is_empty() {
         result.insert("stated_amps".into(), json!(review.stated));
+    }
+    let chips = review.open.iter().filter(|own| !own.is_plug).filter_map(|own| {
+        let amps = super::meter::rounded(own.carries?);
+        Some(format!("{} at {}: copper for {amps} A, then {}", own.part, own.net, own.until))
+    });
+    let chips: Vec<String> = chips.take(MOST_OPEN).collect();
+    if !chips.is_empty() {
+        result.insert("unknown_currents".into(), json!(chips));
     }
     for (key, lines) in [("assumed", &review.assumed), ("not_judged", &review.not_judged)] {
         if !lines.is_empty() {

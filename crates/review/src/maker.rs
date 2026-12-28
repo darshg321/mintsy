@@ -278,7 +278,7 @@ impl Limit {
         }
         let floor = self.advised.or(self.normal).or(self.least);
         let ceiling = self.normal_most.or(self.most);
-        (Standing::Fine, floor.or(ceiling))
+        (Standing::Fine, ceiling.or(floor))
     }
 
     /// Everything from here on is fine. Nothing beyond it needs to be measured exactly.

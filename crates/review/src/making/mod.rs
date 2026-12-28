@@ -9,6 +9,8 @@ mod whole;
 
 pub use parts::{CHIPS, chip, place};
 
+use std::fmt::Write;
+
 use crate::maker::{Case, Limit, Of, Standing};
 use crate::{Area, Board, Maker, Place, Remark, Verdict};
 
@@ -307,7 +309,9 @@ impl Check<'_> {
             Standing::Near => {
                 format!("{maker} makes them, but advises at least {number_shown}.{places}{note}")
             }
-            Standing::Fine => format!("{maker} asks for {number_shown}."),
+            Standing::Fine if limit.one_of.is_some() => format!("{maker} offers {}.", offered(limit, words.unit)),
+            Standing::Fine if limit.most.or(limit.normal_most).is_some() => format!("{maker} goes up to {number_shown}."),
+            Standing::Fine => format!("{maker} goes down to {number_shown}."),
         };
         // advice without a limit behind it: every board with a usual USB socket goes against some of it
         let is_advice = *standing == Standing::Near && limit.least.is_none() && limit.normal.is_none();
@@ -350,7 +354,7 @@ fn source(maker: &Maker, limit: &Limit, standing: Standing) -> String {
     let mut text = format!("{}: \"{}\"", maker.source(&limit.page), limit.quote);
     if standing > Standing::Near && !limit.beyond_quote.is_empty() {
         let page = limit.beyond_page.as_ref().map_or_else(String::new, |page| format!("{}: ", maker.source(page)));
-        text += &format!("; beyond it: {page}\"{}\"", limit.beyond_quote);
+        let _ = write!(text, "; beyond it: {page}\"{}\"", limit.beyond_quote);
     }
     text
 }

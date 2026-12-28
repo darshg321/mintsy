@@ -360,6 +360,8 @@ impl Remark {
 #[serde(rename_all = "snake_case")]
 pub enum Decision {
     Ready,
+    /// Nothing speaks against it, but parts take currents that nobody knows.
+    Unsure,
     WithRisks,
     DoNotOrder,
     /// Only some areas were looked at, and nothing there stops an order: no verdict on the board.
@@ -370,6 +372,7 @@ impl Decision {
     pub fn title(self) -> &'static str {
         match self {
             Self::Ready => "Ready to order",
+            Self::Unsure => "No fault found, but not all could be judged",
             Self::WithRisks => "Can be ordered, with these risks",
             Self::DoNotOrder => "Do not order it like this",
             Self::Partial => "Only a part was looked at",
@@ -458,8 +461,8 @@ pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
     Review {
         board: board.name.clone(),
         maker: maker.name.clone(),
-        decision: decide(&remarks, wish),
-        headline: headline(&remarks, wish),
+        decision: decide(&remarks, &open, wish),
+        headline: headline(&remarks, &open, wish),
         facts: board.facts(),
         remarks,
         assumed: board
@@ -494,9 +497,8 @@ pub fn offers(board: &Board, makers: &[Maker]) -> Vec<Offer> {
         let titles = |standing: maker::Standing| -> Vec<String> {
             remarks.iter().filter(|remark| remark.standing == Some(standing)).map(Remark::short).collect()
         };
-        use maker::Standing;
         let [cannot, asks_first, at_your_risk, costs_extra] =
-            [Standing::Refused, Standing::Asks, Standing::Risky, Standing::Extra].map(titles);
+            [maker::Standing::Refused, maker::Standing::Asks, maker::Standing::Risky, maker::Standing::Extra].map(titles);
         let says = if !cannot.is_empty() {
             "does not make it like this"
         } else if !at_your_risk.is_empty() {
@@ -516,10 +518,10 @@ pub fn offers(board: &Board, makers: &[Maker]) -> Vec<Offer> {
 }
 
 /// "Do not order it like this: narrowest gap between nets: 0.01 mm at U11.1 (SCL, SDA)".
-fn headline(remarks: &[Remark], wish: &Wish) -> String {
+fn headline(remarks: &[Remark], open: &[Open], wish: &Wish) -> String {
     /// More are read below.
     const NAMED: usize = 3;
-    let decision = decide(remarks, wish);
+    let decision = decide(remarks, open, wish);
     let wanted = if decision == Decision::DoNotOrder { Verdict::Serious } else { Verdict::Worth };
     let own: Vec<&Remark> = remarks.iter().filter(|remark| remark.verdict == wanted).collect();
     let mut points: Vec<String> = own.iter().take(NAMED).map(|remark| remark.short()).collect();
@@ -531,10 +533,14 @@ fn headline(remarks: &[Remark], wish: &Wish) -> String {
         let found = if points.is_empty() { "nothing there needs a change".to_owned() } else { points.join("; ") };
         return format!("Only looked at {}: {found}", areas.join(", "));
     }
+    if decision == Decision::Unsure {
+        let parts = few(open.iter().filter(|own| !own.is_plug).map(|own| own.part.clone()).collect());
+        return format!("{}: what {parts} take is not known", decision.title());
+    }
     if points.is_empty() { decision.title().to_owned() } else { format!("{}: {}", decision.title(), points.join("; ")) }
 }
 
-fn decide(remarks: &[Remark], wish: &Wish) -> Decision {
+fn decide(remarks: &[Remark], open: &[Open], wish: &Wish) -> Decision {
     // a rough number alone does not stop an order
     if remarks.iter().any(|remark| remark.verdict == Verdict::Serious && remark.sure < Sure::Rough) {
         Decision::DoNotOrder
@@ -542,54 +548,41 @@ fn decide(remarks: &[Remark], wish: &Wish) -> Decision {
         Decision::Partial
     } else if remarks.iter().any(|remark| remark.verdict <= Verdict::Worth) {
         Decision::WithRisks
+    } else if open.iter().any(|own| !own.is_plug) {
+        Decision::Unsure
     } else {
         Decision::Ready
     }
 }
 
+/// The first few of them, and how many more.
+fn few(mut names: Vec<String>) -> String {
+    const NAMED: usize = 5;
+    names.sort_unstable();
+    names.dedup();
+    let rest = names.len().saturating_sub(NAMED);
+    names.truncate(NAMED);
+    if rest > 0 { format!("{} and {rest} more", names.join(", ")) } else { names.join(", ") }
+}
+
 /// What cannot be said because nobody knows what some parts take, and what would settle it.
 fn open_currents(open: &[Open]) -> Vec<String> {
-    /// More are in the list of the report.
-    const NAMED: usize = 4;
-    let named = |own: &[&Open]| {
-        let mut parts: Vec<(&str, String)> = Vec::new();
-        for one in own {
-            let carries = one.carries.map_or_else(String::new, |amps| {
-                format!(", copper for {} on {}", physics::readable(amps, physics::Unit::Ampere), one.net)
-            });
-            if !parts.iter().any(|(part, _)| *part == one.part) {
-                let value = if one.value.is_empty() || one.is_plug { String::new() } else { format!(" ({})", one.value) };
-                parts.push((&one.part, format!("{}{value}{carries}", one.part)));
-            }
-        }
-        let rest = parts.len().saturating_sub(NAMED);
-        let mut words: Vec<String> = parts.into_iter().take(NAMED).map(|(_, words)| words).collect();
-        if rest > 0 {
-            words.push(format!("{rest} more"));
-        }
-        words.join("; ")
-    };
-    let nets = |own: &[&Open]| {
-        let mut nets: Vec<&str> = own.iter().map(|one| one.net.as_str()).collect();
-        nets.sort_unstable();
-        nets.dedup();
-        let rest = nets.len().saturating_sub(NAMED);
-        nets.truncate(NAMED);
-        if rest > 0 { format!("{} and {rest} more", nets.join(", ")) } else { nets.join(", ") }
-    };
+    let nets = |own: &[&Open]| few(own.iter().map(|one| one.net.clone()).collect());
     let (plugs, chips): (Vec<&Open>, Vec<&Open>) = open.iter().partition(|own| own.is_plug);
     let mut lines = Vec::new();
     if !chips.is_empty() {
+        let name = |one: &&Open| if one.value.is_empty() { one.part.clone() } else { format!("{} ({})", one.part, one.value) };
         lines.push(format!(
-            "heat, lost voltage, dips and the need for capacitors on {}: nobody knows what these parts take: {}. State it (--amps \"{}=1.5\") or \
-             add the part to the library",
+            "whether the copper of {} stays cool and keeps the voltage, and which capacitors there are needed, because nobody knows what these parts take: {}. State \
+             it (--amps \"{}=1.5\"), or add the parts to the library",
             nets(&chips),
-            named(&chips),
+            few(chips.iter().map(name).collect()),
             chips[0].part
         ));
     }
     if !plugs.is_empty() {
-        lines.push(format!("what is plugged in and takes current from the board: {}", named(&plugs)));
+        let parts = few(plugs.iter().map(|one| one.part.clone()).collect());
+        lines.push(format!("what is plugged into {parts} and takes its current from {}", nets(&plugs)));
     }
     lines
 }

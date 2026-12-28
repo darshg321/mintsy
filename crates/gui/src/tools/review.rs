@@ -86,7 +86,9 @@ struct Open {
 }
 impl Open {
     fn read(own: &Value) -> Self {
-        let carries = own["carries"].as_f64().map(|amps| format!("copper for {} A", if amps < 10.0 { format!("{amps:.1}") } else { format!("{amps:.0}") }));
+        let carries = own["carries"]
+            .as_f64()
+            .map(|amps| format!("copper for {} A", if amps < 10.0 { format!("{amps:.1}") } else { format!("{amps:.0}") }));
         Self { part: text(&own["part"]), net: text(&own["net"]), carries: carries.unwrap_or_default() }
     }
 }
@@ -390,6 +392,7 @@ fn head(app: &mut App, ui: &mut Ui) {
         let (says, colour) = match app.review.reads.as_ref().map(|reads| reads.decision.as_str()) {
             Some("ready") => ("Ready to order", c.ink),
             Some("with_risks") => ("Can be ordered, with these risks", c.warning),
+            Some("unsure") => ("No fault found, but not all could be judged", c.ink),
             Some("partial") => ("Only a part was looked at", c.ink),
             Some("do_not_order") => ("Do not order it like this", c.error),
             _ => ("", c.ink),
