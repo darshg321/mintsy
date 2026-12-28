@@ -13,7 +13,8 @@ mod tests;
 
 use control::commands::find;
 use control::{Args, Desk, Keep, text};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
+use std::io::{IsTerminal, Write};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -82,6 +83,9 @@ fn run(words: Vec<String>) -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
     let given = cli::arguments(command, rest)?;
+    if command.name == "exec" && !given.contains_key("board") {
+        return exec_here(options.on.as_deref(), options.json, given);
+    }
     if command.name == "exec" && !options.json {
         let args = Args::new(command.name, command.args, given)?;
         return Ok(ExitCode::from(control::commands::exec::attended(&args)? as u8));
@@ -99,6 +103,66 @@ fn run(words: Vec<String>) -> Result<ExitCode, String> {
     }
     // `check` and `test` judge
     Ok(ExitCode::from(u8::from(result["good"] == false)))
+}
+
+/// `boardsim exec -- PROGRAM`: with the running board. The program is started by the process that has the board, but it shall find
+/// everything as if it was started here.
+fn exec_here(on: Option<&str>, json: bool, mut given: Map<String, Value>) -> Result<ExitCode, String> {
+    let program = std::env::current_exe().map_err(|error| error.to_string())?;
+    let desk = Desk::new(Keep::Apart(program.clone()), None);
+    if let Some(name) = on {
+        desk.choose(name);
+    }
+    let folder = std::env::current_dir().map_err(|error| format!("this folder: {error}"))?;
+    let environment: Map<String, Value> = std::env::vars_os()
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, json!(value.into_string().ok()?))))
+        .collect();
+    let mut from = json!({ "folder": folder, "environment": environment });
+    let in_background = given.get("background") == Some(&Value::Bool(true));
+    // without a terminal the output takes the way of the commands, because not every pipe can be opened by another process
+    let has_terminal = !json && !in_background && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    let relays = !json && !in_background && !has_terminal;
+    if has_terminal {
+        from["terminal"] = json!(std::process::id());
+    }
+    if relays {
+        given.insert("background".into(), json!(true));
+    }
+    given.insert("from".into(), from);
+    let end = linux::catch_end();
+    let interrupter = desk.clone();
+    // Ctrl-C reaches this process and not the program, which then decides itself what to do
+    std::thread::spawn(move || {
+        while !end.load(Ordering::Relaxed) {
+            std::thread::sleep(LOOK);
+        }
+        let _ = interrupter.call("exec stop", Map::new());
+    });
+    let mut result = desk.call("exec", given)?;
+    if relays {
+        relay(&desk, &mut result)?;
+    }
+    if json {
+        println!("{result:#}");
+    } else if in_background {
+        print!("{}", text::render(&result));
+    }
+    if let Some(why) = result["ended"].as_str() {
+        return Err(why.to_owned());
+    }
+    Ok(ExitCode::from(result["exit_code"].as_i64().unwrap_or(0) as u8))
+}
+
+/// Prints what a program in the background says, until it has ended.
+fn relay(desk: &Arc<Desk>, result: &mut Value) -> Result<(), String> {
+    loop {
+        print!("{}", result["output"].as_str().unwrap_or_default());
+        let _ = std::io::stdout().flush();
+        if result["running"] == false && result["more"].is_null() {
+            return Ok(());
+        }
+        *result = desk.call("exec read", Map::from_iter([("seconds".to_owned(), json!(0.2))]))?;
+    }
 }
 
 /// `boardsim page`: the page without a board, to load one there.

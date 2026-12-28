@@ -37,6 +37,8 @@ pub enum Does {
     Alone(fn(&Args) -> Result<Value, String>),
     /// Works on the running board.
     Board(fn(&mut World, &Args) -> Result<Answer, String>),
+    /// Works on a board of its own if one is given, else on the running one.
+    Either(fn(&Args) -> Result<Value, String>, fn(&mut World, &Args) -> Result<Answer, String>),
     /// Starts, finds or ends a running board: `Desk` does it.
     Desk,
 }
@@ -127,12 +129,20 @@ static COMMANDS: &[Command] = &[
         BOARD, FAULTS,
         may("seconds", Kind::Number, "simulated time, 5 otherwise"),
     ], Does::Alone(look::test)),
-    command("exec", "Run a program on this computer with the board plugged in, like a flasher or a script; it sees the simulated USB devices and serial ports and no real ones", &[
-        BOARD, need("program", Kind::Texts, "the program and its arguments; on a command line after --"),
-        may("after", Kind::Number, "simulated seconds from power-on to the start of the program, 1 otherwise"),
-        may("blank", Kind::Flag, "do not load the programs that the board file loads over USB"),
-        may("real_time", Kind::Flag, "never faster than the real board"), FAULTS,
-    ], Does::Alone(exec::run)),
+    command("exec", "Run a program on this computer, like a flasher or a script, with a board plugged in: the running one, or one of its own; it finds no real devices", &[
+        may("board", Kind::Text, "a KiCad project or board.toml, switched on just for this program; otherwise the running board"),
+        need("program", Kind::Texts, "the program and its arguments; on a command line after --"),
+        may("background", Kind::Flag, "answer when it has started; `exec read` has its output, and the board can be used meanwhile. Not with a board of its own"),
+        may("after", Kind::Number, "simulated seconds until the program starts; otherwise 1 with a board of its own, or when the running one has its devices"),
+        may("blank", Kind::Flag, "with a board of its own: do not load the programs that the board file loads over USB"),
+        may("real_time", Kind::Flag, "with a board of its own: never faster than the real one"), FAULTS,
+        may("from", Kind::Table, "where it is started: `folder`, `environment`, `terminal`; a command line gives its own"),
+    ], Does::Either(exec::run, exec::on_board)),
+    command("exec read", "What the program that `exec` started has printed since the last read, and how it ended", &[
+        may("seconds", Kind::Number, "wait at most this long, in simulated time, for its end"),
+        may("until", Kind::Text, "wait until it has printed this"),
+    ], Does::Board(exec::read)),
+    command("exec stop", "End that program, as Ctrl-C does", &[], Does::Board(exec::stop)),
     // ---- what it is
     command("board", "What is on the board: parts, plugs, programs, supplies, ports, screens, and what the library lacks", &[FULL], Does::Board(look::board)),
     command("state", "How it is doing now: time, processors, supplies, LEDs, serial ports, findings", &[FULL], Does::Board(look::state)),
@@ -195,6 +205,9 @@ static COMMANDS: &[Command] = &[
         may("over", Kind::Text, "load it through this USB chip after power-on"),
         may("pins", Kind::Table, "what the programming tool drives there: {\"cs\": \"ADBUS3\"}"),
     ], Does::Board(act::program)),
+    command("save", "Write a board file with everything that was plugged in, programmed, set and broken; `load` brings the board back with it", &[
+        need("file", Kind::Text, "a new .toml file, or a folder for a board.toml; one that this command wrote is replaced"),
+    ], Does::Board(act::save)),
     command("memory", "Read a memory chip or card, or save it to a file", &[
         PART, may("offset", Kind::Whole, "first byte"), may("length", Kind::Whole, "bytes to show, 256 otherwise"),
         may("file", Kind::Text, "write all of it here"),
@@ -263,8 +276,9 @@ mod tests {
             let names: BTreeSet<&str> = command.args.iter().map(|arg| arg.name).collect();
             assert_eq!(names.len(), command.args.len(), "{}", command.name);
             let first_optional = command.args.iter().position(|arg| !arg.needed).unwrap_or(command.args.len());
+            // a list has its place behind "--"
             assert!(
-                command.args[first_optional..].iter().all(|arg| !arg.needed),
+                command.args[first_optional..].iter().all(|arg| !arg.needed || arg.kind == Kind::Texts),
                 "{}: needed arguments come first",
                 command.name
             );

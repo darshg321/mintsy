@@ -9,6 +9,7 @@
 mod args;
 pub mod commands;
 mod desk;
+mod guest;
 mod line;
 pub mod progress;
 mod record;

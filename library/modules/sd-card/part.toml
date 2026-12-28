@@ -1,6 +1,6 @@
 # Plug-in modules have no match: board.toml wires them to the contacts of the socket. CMD is DI, DAT0 is DO and DAT3 is CS in SPI
 # mode. Settings: connected (in the socket), save (writes the card to an image file).
-# params: folder (its files, as FAT32) or image, size_mb, sdsc (counts in bytes, up to 2 GB), serial, start_us, read_us, write_us.
+# params: folder (its files, as FAT32) or image, or blank = true for one without a file system, size_mb, sdsc (counts in bytes, up to 2 GB), serial, start_us, read_us, write_us.
 name = "SD card"
 description = "SD, SDHC or microSD card, filled from a folder or an image file"
 status = "assumed"

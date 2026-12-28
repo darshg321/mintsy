@@ -186,10 +186,12 @@ impl Runner {
         while !self.ended {
             // somebody who waits for simulated time gets it as fast as possible, unless the board runs anyway
             let hurry = !self.running && !self.waiting.is_empty();
+            // a program that has the board plugged in sets the pace itself
+            let has_program = self.world.has_program();
             let wait = match (self.running || hurry, self.speed) {
                 (false, _) if self.world.cables.is_some() => IDLE_WITH_CABLES,
                 (false, _) => IDLE,
-                (true, Some(speed)) if !hurry => self.pace.until_due(self.world.now(), speed),
+                (true, Some(speed)) if !hurry && !has_program => self.pace.until_due(self.world.now(), speed),
                 (true, _) => Duration::ZERO,
             };
             let first = if wait.is_zero() {
@@ -230,6 +232,7 @@ impl Runner {
 
     fn pass_time(&mut self) {
         let now = self.world.now();
+        self.world.real_time = self.running && self.speed.is_some();
         let nearest = self.waiting.iter().map(|(wait, _)| wait.until.saturating_sub(now).max(1)).min();
         self.world.advance(nearest.unwrap_or(Ns::MAX));
         self.pace.ran(self.world.now());
@@ -261,7 +264,7 @@ impl Runner {
                     self.answers.push((reply, result));
                     return;
                 }
-                let Does::Board(action) = command.does else {
+                let (Does::Board(action) | Does::Either(_, action)) = command.does else {
                     self.answers.push((reply, Err(format!("{} is not for a board", command.name))));
                     return;
                 };
