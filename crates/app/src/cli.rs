@@ -96,7 +96,7 @@ fn add(given: &mut Map<String, Value>, arg: &Arg, word: &str) -> Result<(), Stri
 }
 
 /// How a command is called: "measure AT [AGAINST]".
-fn usage(command: &Command) -> String {
+pub fn usage(command: &Command) -> String {
     let word = |arg: &Arg| {
         let name = arg.name.to_uppercase();
         match (arg.kind, arg.needed) {

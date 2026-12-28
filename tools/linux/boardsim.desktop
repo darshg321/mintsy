@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=boardsim
+GenericName=Circuit Board Simulator
+Comment=Runs KiCad boards with their real programs, without the hardware
+Exec=boardsim-gui %f
+Icon=boardsim
+Terminal=false
+Categories=Development;Electronics;Engineering;
+Keywords=KiCad;PCB;simulator;firmware;electronics;
+MimeType=application/x-boardsim-project;
+StartupWMClass=boardsim
+StartupNotify=true

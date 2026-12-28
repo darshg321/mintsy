@@ -1,0 +1,3 @@
+# Simulated devices in the virtual USB port belong to whoever sits at this computer. Real devices keep their rights.
+# A file of the same name in /etc/udev/rules.d, which `boardsim setup usb` describes, takes the place of this one.
+KERNELS=="vhci_hcd.0", SUBSYSTEM=="usb|tty|hidraw", TAG+="uaccess"

@@ -1,0 +1,4 @@
+# notes that belong to the parts beside them, also in the archive for other distributions
+boardsim: package-contains-documentation-outside-usr-share-doc
+# the rule is about a virtual port that every computer has, not about a device that a software centre could offer this for
+boardsim: appstream-metadata-missing-modalias-provide

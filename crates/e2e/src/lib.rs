@@ -3,6 +3,7 @@
 //! `run` plays the same script on every board, whatever is wrong with it, and nothing here looks at the faults.
 //! A test can therefore hold a faulty board and the healthy one against the same assertion.
 mod bench;
+pub mod chip;
 pub mod icey;
 mod pilot;
 mod record;

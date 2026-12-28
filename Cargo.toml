@@ -16,7 +16,7 @@ library = { path = "crates/library" }
 cortexm = { path = "library/cores/cortexm" }
 xtensa = { path = "library/cores/xtensa" }
 otg = { path = "library/cores/otg" }
-stm32f4 = { path = "library/models/stm32f4" }
+stm32 = { path = "library/models/stm32" }
 rp2040 = { path = "library/models/rp2040" }
 ws2812 = { path = "library/models/ws2812" }
 spi_nand = { path = "library/models/spi_nand" }
