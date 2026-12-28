@@ -328,7 +328,7 @@ mod tests {
 
     #[test]
     fn a_bracket_that_kicad_forgot_is_put_back() {
-        let tree = parse("(a (b (c no)d 0.9) (e 1))\n\0").unwrap();
+        let tree = parse("(a (b (c no)d 0.9)) (e 1))\n\0").unwrap();
         let node = tree.root();
         assert_eq!(node.child("b").and_then(|b| b.child("d")).and_then(|d| d.number(0)), Some(0.9));
         assert_eq!(node.text("e"), Some("1"));
