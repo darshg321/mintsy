@@ -4,6 +4,14 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[package.metadata.boardsim]
+models = ["STM32F405"]
+# measured on a whole flight controller: 9 % fewer instructions than without
+lto = "fat"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
 [lints]
 workspace = true
 

@@ -71,7 +71,8 @@ impl Module {
 }
 
 /// Makes a crate loadable: `board::module! { parts: { &BMP280 => new } }`, and `processors:` likewise. A panic of a part is
-/// caught (see `guard`); a processor calls `board::guarded` itself.
+/// caught (see `guard`), and so is one of a processor (see `chip_guard`). A processor that swaps the board into itself leaves
+/// that to `board::lend`, which brings the board back when the model breaks down.
 #[macro_export]
 macro_rules! module {
     ($(parts: { $($part:expr => $new_part:expr),* $(,)? })? $(,)? $(processors: { $($chip:expr => $new_chip:expr),* $(,)? })? $(,)?) => {
@@ -80,7 +81,9 @@ macro_rules! module {
         #[unsafe(export_name = concat!("boardsim_module_", env!("CARGO_PKG_NAME")))]
         pub static MODULE: $crate::Module = $crate::Module::new(
             &[$($(($part, |spec: &$crate::PartSpec| $crate::guarded_part(spec, $new_part))),*)?],
-            &[$($(($chip, $new_chip)),*)?],
+            &[$($(($chip, |spec: &$crate::PartSpec, board, part, program| {
+                $crate::guarded_processor(spec, board, part, program, $new_chip)
+            })),*)?],
         );
     };
 }

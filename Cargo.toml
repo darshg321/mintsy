@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "library/models/*"]
+members = ["crates/*", "library/models/*", "library/cores/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,10 +11,10 @@ publish = false
 board = { path = "crates/board" }
 kicad = { path = "crates/kicad" }
 library = { path = "crates/library" }
-cortexm = { path = "crates/cortexm" }
+cortexm = { path = "library/cores/cortexm" }
 xtensa = { path = "crates/xtensa" }
 otg = { path = "crates/otg" }
-stm32f4 = { path = "crates/stm32f4" }
+stm32f4 = { path = "library/models/stm32f4" }
 esp32s3 = { path = "crates/esp32s3" }
 ice40 = { path = "crates/ice40" }
 machine = { path = "crates/machine" }

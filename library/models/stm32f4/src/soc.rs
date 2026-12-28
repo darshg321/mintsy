@@ -210,13 +210,13 @@ pub struct Soc {
 }
 
 impl Soc {
-    pub(crate) fn new(fabric: Box<Fabric>, part: PartId) -> Self {
+    pub(crate) fn new(fabric: &Fabric, part: PartId) -> Self {
         let crystal = |name: &str| fabric.pin_of(part, name).and_then(|pin| fabric.crystal_hz(pin));
         let rcc = Rcc::new(crystal("PH0"), crystal("PC14"));
         let gpio = Gpio::new(|name| fabric.pin_of(part, name), |pin| fabric.meets_processor(pin));
         Self {
             mcu_name: fabric.part_name(part).to_owned(),
-            fabric,
+            fabric: Box::default(),
             part,
             now: 0,
             skew: 0,
