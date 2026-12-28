@@ -96,6 +96,23 @@ fn array(list: &[Value], indent: usize, out: &mut String) {
         }
         return;
     }
+    // texts of several lines, like commands to copy, do not fit into a table
+    let is_long = |value: &Value| value.as_str().is_some_and(|text| text.trim_end().contains('\n'));
+    if maps.iter().any(|map| map.values().any(is_long)) {
+        for (at, map) in maps.iter().enumerate() {
+            if at > 0 {
+                *out += "\n";
+            }
+            // what it is about first, then the long text, each line as it is
+            for text in map.values().filter(|value| !value.is_null() && !is_long(value)) {
+                *out += &format!("{margin}{}\n", short(text));
+            }
+            for line in map.values().filter(|value| is_long(value)).filter_map(Value::as_str).flat_map(str::lines) {
+                *out += &format!("{line}\n");
+            }
+        }
+        return;
+    }
     let mut keys: Vec<&String> = Vec::new();
     for key in maps.iter().flat_map(|map| map.iter()).filter(|(_, value)| !value.is_null()).map(|(key, _)| key) {
         if !keys.contains(&key) {
@@ -145,5 +162,8 @@ mod tests {
         ];
         assert_eq!(render(&value).lines().collect::<Vec<_>>(), wanted);
         assert_eq!(render(&json!({ "findings": [] })), "findings  none\n");
+        // commands can be copied as they are
+        let steps = json!({ "steps": [{ "why": "a rule", "command": "tee x << END\n  a\nEND" }, { "why": "a driver", "command": "modprobe y" }] });
+        assert_eq!(render(&steps), "steps\n  a rule\ntee x << END\n  a\nEND\n\n  modprobe y\n  a driver\n");
     }
 }

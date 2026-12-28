@@ -29,6 +29,8 @@ struct Own {
 struct Boards {
     own: BTreeMap<String, Own>,
     current: Option<String>,
+    /// The chosen board has been switched off. No other one takes its place by itself: it may be somebody else's.
+    gone: Option<String>,
 }
 
 /// Starts a page for a board and returns its address.
@@ -54,7 +56,8 @@ impl Desk {
 
     /// The board that commands are for from now on.
     pub fn choose(&self, name: &str) {
-        self.boards().current = Some(plain(name));
+        let mut boards = self.boards();
+        (boards.current, boards.gone) = (Some(plain(name)), None);
     }
     /// The chosen board, if this program runs it.
     pub fn session(&self) -> Option<(String, Session)> {
@@ -69,7 +72,14 @@ impl Desk {
     /// Boards that this program still runs.
     pub fn count(&self) -> usize {
         let mut boards = self.boards();
-        boards.own.retain(|_, own| !own.session.live().ended);
+        let Boards { own, current, gone } = &mut *boards;
+        own.retain(|name, own| {
+            let ended = own.session.live().ended;
+            if ended && current.as_ref() == Some(name) {
+                *gone = current.take();
+            }
+            !ended
+        });
         boards.own.len()
     }
 
@@ -100,7 +110,10 @@ impl Desk {
                     remote.call("stop", &Map::new())?;
                     remote.wait_for_the_end();
                 }
-                self.boards().current.take_if(|current| *current == name);
+                let mut boards = self.boards();
+                if boards.current.as_ref() == Some(&name) {
+                    boards.gone = boards.current.take();
+                }
                 Ok(json!({ "stopped": name }))
             }
         }
@@ -111,6 +124,9 @@ impl Desk {
         let boards = self.boards();
         if let Some(name) = &boards.current {
             return Ok(name.clone());
+        }
+        if let Some(gone) = &boards.gone {
+            return Err(format!("{gone} has been switched off; `load` a board, or choose a running one with `use`"));
         }
         let mut names = running();
         let more: Vec<String> = boards.own.keys().filter(|name| !names.contains(name)).cloned().collect();

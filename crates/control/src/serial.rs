@@ -1,8 +1,12 @@
-//! What came out of the serial ports, for everybody who wants to read it.
+//! What came out of the serial ports, for everybody who wants to read it. A port is either simulated all the way up to its driver
+//! (`usb::Computer`), or a real file of this computer, while the USB devices of the board are plugged into it.
+use crate::line::RealLine;
 use board::{Line, SerialPort};
 use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
 use usb::Computer;
 
 /// Bytes kept of each port.
@@ -20,8 +24,10 @@ pub struct Terminal {
     pub ready: bool,
     /// `None` while the port is closed. A closed port loses what the board sends.
     pub baud: Option<u32>,
-    /// A program on the network has it.
+    /// Another program has it.
     pub taken: bool,
+    /// Why it cannot be opened.
+    pub trouble: Option<String>,
     /// Bytes received since the board was switched on, and the last of them.
     pub received: u64,
     pub tail: Arc<[u8]>,
@@ -35,17 +41,95 @@ impl Terminal {
     }
 }
 
-#[derive(Default)]
+/// Where the bytes of a port come from.
+enum Source {
+    /// A port of the simulated computer, by number.
+    Simulated(usize),
+    /// A file like `/dev/ttyUSB0`. It is only open while somebody wants it, because other programs want it too.
+    Real {
+        line: Option<RealLine>,
+        /// When opening it failed. It is tried again after `PAUSE`.
+        failed: Option<Instant>,
+    },
+}
+
+/// Between two tries to open a port of this computer.
+const PAUSE: Duration = Duration::from_millis(500);
+
 struct Port {
     shown: Terminal,
+    source: Source,
     text: VecDeque<u8>,
     program: Option<(u64, Sender<Vec<u8>>)>,
     /// How far `serial read` has read.
     read: u64,
 }
 
+impl Port {
+    fn new(source: Source, name: String, path: String) -> Self {
+        let shown = Terminal { name, path, ..Terminal::default() };
+        Self { shown, source, text: VecDeque::new(), program: None, read: 0 }
+    }
+    /// At this speed somebody wants the port open.
+    fn wanted(&self) -> Option<u32> {
+        self.shown.baud.or(self.program.is_some().then_some(USUAL_BAUD))
+    }
+
+    fn take(&mut self, computer: &mut Computer, program: &Path) -> Vec<u8> {
+        let (wanted, path) = (self.wanted(), &self.shown.path);
+        match &mut self.source {
+            Source::Simulated(index) => {
+                let Some(port) = computer.port(*index) else { return Vec::new() };
+                self.shown.ready = port.ready;
+                match wanted {
+                    Some(baud) if !port.open || port.settings.baud != baud => port.configure(line(path, baud)),
+                    Some(_) => {}
+                    None => port.open = false,
+                }
+                port.take()
+            }
+            Source::Real { line: port, failed } => {
+                let Some(baud) = wanted.filter(|_| self.shown.ready) else {
+                    (*port, *failed) = (None, None);
+                    return Vec::new();
+                };
+                if port.as_ref().is_some_and(|port| port.baud != baud) {
+                    *port = None; // and open it anew
+                }
+                let heard = if let Some(port) = port {
+                    port.take()
+                } else if failed.is_none_or(|at| at.elapsed() > PAUSE) {
+                    let opened = RealLine::open(program, path, line(path, baud));
+                    opened.map_err(|error| error.to_string()).map(|new| {
+                        *port = Some(new);
+                        Vec::new()
+                    })
+                } else {
+                    return Vec::new();
+                };
+                match heard {
+                    Ok(data) => {
+                        if port.as_ref().is_some_and(|port| port.is_open) {
+                            (self.shown.taken, self.shown.trouble, *failed) = (false, None, None);
+                        }
+                        data
+                    }
+                    Err(why) => {
+                        (*port, *failed) = (None, Some(Instant::now()));
+                        self.shown.taken = why.contains("busy");
+                        self.shown.trouble = Some(why);
+                        Vec::new()
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Terminals {
+    /// This program, which holds real ports in processes of their own: see `line`.
+    program: PathBuf,
     ports: Vec<Port>,
     /// Somebody opened or closed a port on purpose.
     chosen: bool,
@@ -59,26 +143,36 @@ fn line(path: &str, baud: u32) -> Line {
 }
 
 impl Terminals {
-    /// Fetches what the ports got since the last call.
-    pub fn collect(&mut self, computer: &mut Computer) {
-        let count = computer.ports().len();
-        self.ports.resize_with(count.max(self.ports.len()), Port::default);
-        for (index, own) in self.ports.iter_mut().enumerate() {
-            let Some(port) = computer.port(index) else { continue };
-            if own.shown.name.is_empty() {
-                (own.shown.name, own.shown.path) = (port.name.clone(), port.path.clone());
+    /// With this program to hold real ports.
+    pub fn with(program: PathBuf) -> Self {
+        Self { program, ..Self::default() }
+    }
+
+    /// Fetches what the ports got since the last call. `files` are the ports that this computer has now, with their parts.
+    pub fn collect(&mut self, computer: &mut Computer, files: &[(String, PathBuf)]) {
+        for (index, port) in computer.ports().iter().enumerate() {
+            if !self.ports.iter().any(|own| matches!(own.source, Source::Simulated(known) if known == index)) {
+                self.ports.push(Port::new(Source::Simulated(index), port.name.clone(), port.path.clone()));
             }
-            own.shown.ready = port.ready;
-            // Opening a port can reset a board, as in reality, so with several of them it is up to the user.
-            if count == 1 && !self.chosen && own.shown.baud.is_none() {
-                own.shown.baud = Some(USUAL_BAUD);
+        }
+        for (part, path) in files {
+            let path = path.display().to_string();
+            if !self.ports.iter().any(|own| own.shown.path == path && matches!(own.source, Source::Real { .. })) {
+                let name = format!("{part} {}", path.trim_start_matches("/dev/"));
+                self.ports.push(Port::new(Source::Real { line: None, failed: None }, name, path));
             }
-            match own.shown.baud.or(own.program.is_some().then_some(USUAL_BAUD)) {
-                Some(baud) if !port.open || port.settings.baud != baud => port.configure(line(&own.shown.path, baud)),
-                Some(_) => {}
-                None => port.open = false,
+        }
+        let only_one = self.ports.len() == 1;
+        for own in &mut self.ports {
+            match own.source {
+                // Opening a port can reset a board, as in reality, so with several of them it is up to the user.
+                Source::Simulated(_) if only_one && !self.chosen && own.shown.baud.is_none() => {
+                    own.shown.baud = Some(USUAL_BAUD);
+                }
+                Source::Simulated(_) => {}
+                Source::Real { .. } => own.shown.ready = files.iter().any(|(_, path)| *path == *Path::new(&own.shown.path)),
             }
-            let data = port.take();
+            let data = own.take(computer, &self.program);
             if data.is_empty() {
                 continue;
             }
@@ -96,7 +190,10 @@ impl Terminals {
     }
 
     pub fn all(&self) -> Vec<Terminal> {
-        self.ports.iter().map(|port| Terminal { taken: port.program.is_some(), ..port.shown.clone() }).collect()
+        self.ports
+            .iter()
+            .map(|port| Terminal { taken: port.shown.taken || port.program.is_some(), ..port.shown.clone() })
+            .collect()
     }
 
     /// The port that somebody means: its number, a part of its name or its path, or the only one there is.
@@ -128,6 +225,22 @@ impl Terminals {
         self.chosen = true;
         self.ports[port].shown.baud = baud;
     }
+    /// Sends bytes to the board. `Err` when nothing is there that could take them.
+    pub fn send(&mut self, computer: &mut Computer, port: usize, data: &[u8]) -> Result<(), String> {
+        let own = self.ports.get_mut(port).ok_or("this port is gone")?;
+        let name = &own.shown.name;
+        let absent = || format!("the computer does not see {name} now: no supply, no cable, or its program has not started it");
+        match &mut own.source {
+            Source::Simulated(index) => {
+                let port = computer.port(*index).filter(|port| port.ready).ok_or_else(absent)?;
+                port.send(data);
+            }
+            Source::Real { line: Some(port), .. } if own.shown.ready => port.send(data.to_vec()),
+            Source::Real { .. } if own.shown.ready => return Err(format!("{name} is closed: `serial open` opens it")),
+            Source::Real { .. } => return Err(absent()),
+        }
+        Ok(())
+    }
     pub fn is_open(&self, port: usize) -> bool {
         self.ports.get(port).is_some_and(|port| port.shown.baud.is_some())
     }
@@ -146,10 +259,9 @@ impl Terminals {
 
     /// The newest program wins: a browser that lost its network would otherwise block the port.
     pub fn attach(&mut self, client: u64, port: usize, output: Sender<Vec<u8>>) {
-        if self.ports.len() <= port {
-            self.ports.resize_with(port + 1, Port::default);
+        if let Some(port) = self.ports.get_mut(port) {
+            port.program = Some((client, output));
         }
-        self.ports[port].program = Some((client, output));
     }
     pub fn detach(&mut self, client: u64) {
         for port in &mut self.ports {
@@ -167,6 +279,86 @@ impl Terminals {
             port.read = 0;
             let shown = &port.shown;
             port.shown = Terminal { name: shown.name.clone(), path: shown.path.clone(), baud: shown.baud, ..Terminal::default() };
+            if let Source::Real { line, failed } = &mut port.source {
+                (*line, *failed) = (None, None);
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Looks again and again, as a running board does, until `done` holds.
+    fn wait(terminals: &mut Terminals, files: &[(String, PathBuf)], mut done: impl FnMut(&mut Terminals) -> bool) {
+        let mut computer = Computer::new(&mut board::Fabric::default(), []);
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(10) {
+            terminals.collect(&mut computer, files);
+            if done(terminals) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        panic!("nothing happened");
+    }
+
+    /// A holder of ports that answers what it is told, and says at once whom it holds.
+    fn holder(name: &str, script: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("boardsim-{name}-{}.sh", std::process::id()));
+        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+        path
+    }
+
+    #[test]
+    fn a_port_of_this_computer_is_held_only_on_demand_and_comes_back() {
+        let program = holder("echo", "printf '+%s\\n' \"$*\"; exec cat");
+        let mut computer = Computer::new(&mut board::Fabric::default(), []);
+        let files = [("U6".to_owned(), PathBuf::from("/dev/ttyUSB7"))];
+        let mut terminals = Terminals::with(program.clone());
+        terminals.collect(&mut computer, &files);
+        let shown = terminals.all()[0].clone();
+        assert_eq!((shown.name.as_str(), shown.ready, shown.baud), ("U6 ttyUSB7", true, None), "other programs may want it");
+        assert!(terminals.send(&mut computer, 0, b"x").is_err(), "it is not open");
+
+        // the lines of a converter chip are left alone: they often reset the board
+        let greeting = b"hold-port /dev/ttyUSB7 9600 0 0\n";
+        let mut heard = Vec::new();
+        terminals.open(0, Some(9600));
+        wait(&mut terminals, &files, |terminals| {
+            heard.extend(terminals.read(0));
+            heard == greeting
+        });
+        terminals.send(&mut computer, 0, b"status\r\n").unwrap();
+        wait(&mut terminals, &files, |terminals| {
+            heard.extend(terminals.read(0));
+            heard.ends_with(b"status\r\n")
+        });
+        assert_eq!(terminals.all()[0].trouble, None);
+
+        // the cable is pulled and put back
+        terminals.collect(&mut computer, &[]);
+        assert!(!terminals.all()[0].ready && terminals.send(&mut computer, 0, b"x").unwrap_err().contains("no cable"));
+        heard.clear();
+        wait(&mut terminals, &files, |terminals| {
+            heard.extend(terminals.read(0));
+            heard == greeting
+        });
+        std::fs::remove_file(program).unwrap();
+    }
+
+    #[test]
+    fn a_port_that_cannot_be_opened_says_why() {
+        let program = holder("fails", "echo '/dev/ttyUSB7: Device or resource busy' >&2; exit 2");
+        let mut terminals = Terminals::with(program.clone());
+        let files = [("U6".to_owned(), PathBuf::from("/dev/ttyUSB7"))];
+        terminals.collect(&mut Computer::new(&mut board::Fabric::default(), []), &files);
+        terminals.open(0, Some(9600));
+        wait(&mut terminals, &files, |terminals| terminals.all()[0].trouble.is_some());
+        let shown = &terminals.all()[0];
+        assert_eq!((shown.taken, shown.trouble.as_deref()), (true, Some("/dev/ttyUSB7: Device or resource busy")));
+        std::fs::remove_file(program).unwrap();
     }
 }
