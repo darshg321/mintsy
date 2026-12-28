@@ -3,6 +3,7 @@ use crate::commands::{Answer, Command, Does, Wait, find};
 use crate::serial::Terminal;
 use crate::{Args, World};
 use board::{BoardSpec, Ns, Screen};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -89,7 +90,7 @@ pub struct Live {
 }
 
 /// The board as a thing: its file, for a drawing of it.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Drawn {
     /// As `kicad::Loaded::merged_nets`.
     pub merged_nets: BTreeMap<String, String>,

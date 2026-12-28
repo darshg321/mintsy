@@ -15,7 +15,7 @@ const put_all = (folder, wanted) => {
   for (const item of fs.readdirSync(folder, { withFileTypes: true, recursive: true }))
     if (item.isFile() && wanted.test(item.name)) put(path.join(item.parentPath, item.name));
 };
-program.unpack();
+new program.Simulation(); // puts the library into its memory
 const file = path.resolve(board);
 put(file);
 for (const [, named] of fs.readFileSync(file, "utf8").matchAll(/"((?:~\/|\.{0,2}\/)[^"]+|[^"\s]+\.\w+)"/g)) {

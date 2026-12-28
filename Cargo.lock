@@ -709,6 +709,7 @@ name = "control"
 version = "0.1.0"
 dependencies = [
  "board",
+ "host",
  "kicad",
  "library",
  "linux",
@@ -1626,6 +1627,7 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 name = "host"
 version = "0.1.0"
 dependencies = [
+ "js-sys",
  "web-time",
 ]
 
@@ -2663,11 +2665,15 @@ name = "online"
 version = "0.1.0"
 dependencies = [
  "board",
+ "control",
  "host",
+ "js-sys",
  "kicad",
  "linked",
  "machine",
+ "miniz_oxide 0.8.9",
  "parts",
+ "serde_json",
  "wasm-bindgen",
 ]
 
@@ -2994,6 +3000,7 @@ checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 name = "project"
 version = "0.1.0"
 dependencies = [
+ "host",
  "kicad",
  "linux",
  "serde",

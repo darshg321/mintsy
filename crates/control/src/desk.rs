@@ -371,7 +371,7 @@ fn load_apart(program: &PathBuf, mut given: Map<String, Value>, target: &Target)
     given.remove("project"); // it is made
     let said = host::temp_dir().join(format!("boardsim-{}-{name}.txt", host::process_id()));
     let failed = |error: std::io::Error| format!("cannot start {}: {error}", program.display());
-    let log = host::fs::File::create(&said).map_err(failed)?;
+    let log = std::fs::File::create(&said).map_err(failed)?;
     let mut process = Process::new(program);
     process.args(["serve", &name, &Value::Object(given).to_string()]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(log);
     #[cfg(unix)]

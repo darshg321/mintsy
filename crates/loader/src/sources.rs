@@ -54,8 +54,10 @@ pub(crate) fn standard_folders() -> Vec<PathBuf> {
 /// separated like those in a PATH. They need not exist.
 pub fn user_folders() -> Vec<PathBuf> {
     let own = host::home_dir().map(|home| home.join(".config/boardsim/library"));
-    let named = std::env::var_os("BOARDSIM_LIBRARY").unwrap_or_default();
-    own.into_iter().chain(std::env::split_paths(&named).filter(|folder| !folder.as_os_str().is_empty())).collect()
+    let named = std::env::var_os("BOARDSIM_LIBRARY").filter(|named| !named.is_empty());
+    // a browser has no such lists, not even a way to take them apart
+    let named: Vec<PathBuf> = named.map_or_else(Vec::new, |named| std::env::split_paths(&named).collect());
+    own.into_iter().chain(named.into_iter().filter(|folder| !folder.as_os_str().is_empty())).collect()
 }
 
 pub(crate) fn find<'a>(folders: impl Iterator<Item = &'a PathBuf>) -> Vec<Source> {

@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 const WHY: &str = "only the installed BoardSim on Linux can plug the USB devices of a board into the computer";
 
-/// There is none.
-pub enum Hub {}
+/// There is none, so nobody ever gets one.
+pub struct Hub(());
 
 impl Hub {
     pub fn open() -> Result<Self, String> {
@@ -22,18 +22,17 @@ pub struct Connection {
     pub trouble: Option<String>,
 }
 
-/// None either.
-pub enum Cables {}
+pub struct Cables(());
 
 impl Cables {
-    pub fn new<'a>(hub: Hub, _: &mut dyn Board, _: impl IntoIterator<Item = &'a str>) -> Self {
-        match hub {}
+    pub fn new<'a>(_: Hub, _: &mut dyn Board, _: impl IntoIterator<Item = &'a str>) -> Self {
+        Self(())
     }
     pub fn poll(&mut self, _: &mut dyn Board) -> bool {
-        match *self {}
+        false
     }
     pub fn connections(&self) -> Vec<Connection> {
-        match *self {}
+        Vec::new()
     }
 }
 

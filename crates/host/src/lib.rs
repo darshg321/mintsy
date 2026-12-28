@@ -4,7 +4,6 @@
 //! nothing is added. A browser gives a program none of them: files are then a tree in memory (`memory`), which the page fills
 //! and saves, the clock is that of the page, and what would be shared by several threads is done by one.
 #![cfg_attr(test, allow(clippy::unwrap_used))]
-#[cfg(any(target_arch = "wasm32", test))]
 pub mod memory;
 
 #[cfg(target_arch = "wasm32")]

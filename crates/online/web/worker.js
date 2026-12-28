@@ -1,0 +1,106 @@
+// The simulation has this worker for itself, so that the page never waits for it. Orders and news are messages (parcel.js).
+import init, { Simulation } from "./program.js";
+import { pack, unpack } from "./parcel.js";
+import { Store } from "./store.js";
+
+/** Milliseconds that the board runs between two looks at the orders. */
+const TURN = 8;
+/** Between two times that files are put into the storage. */
+const KEEP_EVERY = 1000;
+/** The page has these files too; of all others it only knows that they are there. */
+const SHARED = ["/home/.config/", "/home/.local/"];
+
+let simulation, store, timer, kept = 0, saving = Promise.resolve();
+const again = new MessageChannel();
+again.port1.onmessage = go;
+
+const say = message => postMessage(message);
+function send(messages) {
+  for (const bytes of messages) postMessage(bytes, [bytes.buffer]);
+}
+/** What the page has to know about a file. */
+function share(message) {
+  const { head } = unpack(message);
+  const whole = head.is !== "file" || SHARED.some(folder => head.file.startsWith(folder));
+  return whole ? message.slice() : pack({ ...head, new: true, pieces: [] });
+}
+/** A mistake in a model ends the program, unlike in the installed one. The page says so. */
+function attempt(does) {
+  try {
+    return does();
+  } catch (error) {
+    simulation = undefined;
+    say({ crashed: globalThis.boardsim_trouble ?? String(error) });
+  }
+}
+
+function keep() {
+  kept = performance.now();
+  const files = attempt(() => simulation.files());
+  if (!files?.length) return;
+  send(files.map(share));
+  if (!store) return;
+  saving = saving.then(() => store.keep(files)).catch(error => say({ unsaved: String(error) }));
+}
+
+function go() {
+  clearTimeout(timer);
+  if (!simulation) return;
+  const wait = attempt(() => simulation.turn(TURN));
+  if (!simulation) return;
+  send(simulation.take());
+  for (const gift of simulation.gifts()) {
+    say({ gift: { name: gift.name(), purpose: gift.purpose(), bytes: gift.bytes() } });
+    gift.free();
+  }
+  if (performance.now() - kept > KEEP_EVERY || wait === undefined) keep();
+  if (wait === undefined) return; // without a board only an order is news
+  if (wait < 1) again.port2.postMessage(0);
+  else timer = setTimeout(go, wait);
+}
+
+async function start({ program, keep }) {
+  await init({ module_or_path: program });
+  simulation = new Simulation();
+  if (!keep) return say({ ready: true });
+  try {
+    // only one tab of this page at a time writes files
+    const is_ours = await new Promise(resolve => {
+      const hold = lock => (resolve(!!lock), lock && new Promise(() => {}));
+      navigator.locks.request("boardsim-files", { ifAvailable: true }, hold);
+    });
+    const files = await Store.open();
+    const there = await files.all();
+    for (const message of there) {
+      send([share(message)]);
+      simulation.order(message);
+    }
+    if (is_ours) store = files;
+    else say({ unsaved: "BoardSim is open in another tab, which keeps the files" });
+  } catch (error) {
+    say({ unsaved: String(error) });
+  }
+  say({ ready: true });
+}
+
+onmessage = ({ data }) => {
+  if (data.program) {
+    start(data).catch(error => say({ crashed: String(error) }));
+  } else if (data === "keep") {
+    if (simulation) keep();
+  } else if (data.bring && simulation) {
+    const answer = attempt(() => {
+      try {
+        return { path: simulation.bring(data.name, data.names, data.contents, data.keep) };
+      } catch (error) {
+        if (typeof error !== "string") throw error;
+        return { error };
+      }
+    });
+    if (simulation) keep(); // the page knows the files before it hears where they are
+    say({ brought: data.bring, ...answer });
+  } else if (simulation) {
+    attempt(() => simulation.order(data));
+    go();
+  }
+};
