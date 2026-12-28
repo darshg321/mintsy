@@ -60,6 +60,12 @@ impl Shelf {
     fn themes(&self) -> Option<PathBuf> {
         Some(self.config.as_ref()?.join("themes"))
     }
+    /// Where the user's themes are. It is made when somebody asks for it.
+    pub fn themes_folder(&self) -> Option<PathBuf> {
+        let folder = self.themes()?;
+        std::fs::create_dir_all(&folder).ok()?;
+        Some(folder)
+    }
     /// What the app reads again when somebody changes it.
     pub fn watched(&self) -> Vec<PathBuf> {
         self.settings_file().into_iter().chain(self.themes()).collect()
