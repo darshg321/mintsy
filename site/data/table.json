@@ -23,9 +23,21 @@
      "description": "what to call it; the project's name otherwise",
      "type": "string"
     },
+    "no_usb": {
+     "description": "keep its USB devices out of this computer, for the commands here only",
+     "type": "boolean"
+    },
     "paused": {
      "description": "let no time pass until `run`",
      "type": "boolean"
+    },
+    "physics": {
+     "description": "\"ideal\" leaves the copper of the layout out this time: working it out takes some seconds when a board is new",
+     "enum": [
+      "real",
+      "ideal"
+     ],
+     "type": "string"
     },
     "project": {
      "description": "the folder that keeps everything about this board, for its first time. The user has to choose it: ask, do not make one up. A new folder is made there if it has other things in it",
@@ -357,6 +369,14 @@
      },
      "type": "array"
     },
+    "physics": {
+     "description": "\"ideal\" leaves the copper of the layout out this time: working it out takes some seconds when a board is new",
+     "enum": [
+      "real",
+      "ideal"
+     ],
+     "type": "string"
+    },
     "seconds": {
      "description": "simulated time, 5 otherwise",
      "type": "number"
@@ -385,12 +405,19 @@
      "description": "a KiCad project or its .kicad_pcb; otherwise the running board",
      "type": "string"
     },
+    "faults": {
+     "description": "break something first: \"cut U2.1\", \"swap U2.13 U2.14\", \"short /SCL GND\", \"value R23 10k\", \"remove R19\", \"move ESC1.M1 J2.4\"",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
     "full": {
      "description": "everything there is, instead of the short form",
      "type": "boolean"
     },
     "maker": {
-     "description": "a name from `makers`, or a .toml file in the same form; jlcpcb otherwise",
+     "description": "a name from `makers`, `all` to compare them, or a .toml file in the same form; the one of the project or jlcpcb otherwise",
      "type": "string"
     },
     "report": {
@@ -444,6 +471,14 @@
     "from": {
      "description": "where it is started: `folder`, `environment`, `terminal`; a command line gives its own",
      "type": "object"
+    },
+    "physics": {
+     "description": "\"ideal\" leaves the copper of the layout out this time: working it out takes some seconds when a board is new",
+     "enum": [
+      "real",
+      "ideal"
+     ],
+     "type": "string"
     },
     "program": {
      "description": "the program and its arguments; on a command line after --",
@@ -871,6 +906,10 @@
   "inputSchema": {
    "additionalProperties": false,
    "properties": {
+    "called": {
+     "description": "something new: what it is called, like Bench supply",
+     "type": "string"
+    },
     "model": {
      "description": "something new: what it is; `plugs` lists the models. The board starts again with it",
      "type": "string"
@@ -1175,7 +1214,7 @@
   "name": "usb"
  },
  {
-  "description": "Plug the USB devices of the board into this computer, where every program finds them; the computer does not go to sleep meanwhile",
+  "description": "Plug all USB devices of the board into this computer, also keyboards, mice, disks and network adapters, which do not come by themselves like the others",
   "inputSchema": {
    "additionalProperties": false,
    "properties": {},
@@ -1185,7 +1224,7 @@
   "name": "usb_connect"
  },
  {
-  "description": "Take them out again; the serial ports are then for the commands here",
+  "description": "Take them out again, for as long as this board runs; the serial ports are then for the commands here",
   "inputSchema": {
    "additionalProperties": false,
    "properties": {},
