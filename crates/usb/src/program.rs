@@ -62,7 +62,7 @@ pub fn load_programs(machine: &mut Machine) {
 }
 
 fn load(machine: &mut Machine, program: &Program) -> Result<(), String> {
-    let data = std::fs::read(&program.file).map_err(|error| format!("it cannot be read: {error}"))?;
+    let data = board::host::fs::read(&program.file).map_err(|error| format!("it cannot be read: {error}"))?;
     let pins = Pins::from_names(&program.pins)?;
     let mut tool = Programmer::open(machine, program.over.as_deref().unwrap_or_default(), pins, HERTZ)?;
     let result = tool.load(&data);

@@ -565,6 +565,18 @@ fn with_sheets() -> Bench {
     bench
 }
 #[test]
+fn nothing_overlaps_in_the_title_bar_of_a_narrow_window() {
+    let mut bench = with_sheets();
+    for (width, has_tabs) in [(1366.0, true), (700.0, true), (560.0, false)] {
+        bench.harness.set_size(vec2(width, 500.0));
+        bench.pass(30);
+        let tab = bench.harness.query_all_by_label("See both").next().map(|tab| tab.rect());
+        assert_eq!(tab.is_some(), has_tabs, "{width}");
+        let find = bench.harness.query_all_by_label_contains("Find anything").next().unwrap().rect();
+        assert!(tab.is_none_or(|tab| tab.right() <= find.left()), "{width}: {tab:?} {find:?}");
+    }
+}
+#[test]
 fn board_and_schematic_show_the_same_thing() {
     let mut bench = with_sheets();
     assert_eq!(bench.app().middle(), Middle::Board);
@@ -598,6 +610,18 @@ fn board_and_schematic_show_the_same_thing() {
     assert!(all.contains(&bench.app().sheets.now_open()), "{part} is on {all:?}");
     // side by side, keys are for the one that the mouse is over
     bench.key(CTRL, Key::Num3);
+    bench.pass(20);
+    // each keeps its share of the room when a dock opens or closes
+    let share = |bench: &Bench| {
+        let (board, dock) = (bench.app().stage.view.area.unwrap(), bench.app().docks.right_size);
+        let end = bench.harness.ctx.content_rect().right() - dock;
+        (end - board.right()) / (end - board.left())
+    };
+    let before = share(&bench);
+    bench.key(CTRL, Key::B);
+    bench.pass(20);
+    assert!((share(&bench) - before).abs() < 0.01 && (before - 0.5).abs() < 0.01, "{before}");
+    bench.key(CTRL, Key::B);
     bench.pass(20);
     let window = bench.harness.ctx.content_rect();
     for (x, is_schematic) in [(0.45, false), (0.7, true)] {

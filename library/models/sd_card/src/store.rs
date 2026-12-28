@@ -1,6 +1,6 @@
 //! The memory of a card: gigabytes of which few are ever touched. Pieces that were never written are read from an image file,
 //! or are zero. The image file itself is only changed when somebody asks for it.
-use std::fs::File;
+use board::host::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
@@ -115,6 +115,6 @@ impl Store {
             }
         }
         file.sync_all().map_err(fail)?;
-        std::fs::rename(&new, path).map_err(fail)
+        fs::rename(&new, path).map_err(fail)
     }
 }

@@ -250,7 +250,7 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
         return;
     }
     let Some(reads) = &app.review.reads else {
-        let text = dim(ui, "Reading the board.");
+        let text = dim(ui, "Reading the board. A dense one takes some seconds.");
         ui.label(text);
         return;
     };
@@ -319,10 +319,15 @@ fn head(app: &mut App, ui: &mut Ui) {
             _ => ("", c.ink),
         };
         ui.label(RichText::new(says).font(theme::strong()).color(colour));
+        // what is shown is still that of the last maker or the board as it was
+        if app.review.asked.is_some() && app.review.reads.is_some() {
+            let text = dim(ui, "Reading the board again");
+            ui.label(text);
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let can = app.review.report.is_none() && app.review.reads.is_some();
             if ui.add_enabled(can, Button::new("Report")).on_hover_text("As one page, for the browser").clicked() {
-                let file = std::env::temp_dir().join(format!("{}-review.html", app.board.as_ref().map_or("board", |b| &b.name)));
+                let file = host::temp_dir().join(format!("{}-review.html", app.board.as_ref().map_or("board", |b| &b.name)));
                 app.review.report = Some(app.link.ask("review", json!({ "report": file, "maker": app.review.maker })));
             }
             if app.review.makers.is_empty() {

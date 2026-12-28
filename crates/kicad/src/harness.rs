@@ -212,7 +212,7 @@ impl Harness {
     }
 
     fn read(path: &Path, depth: u32) -> Result<Self> {
-        let text = std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+        let text = host::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
         Self::parse(&text, path, depth).with_context(|| format!("in {}", path.display()))
     }
 
@@ -295,7 +295,7 @@ impl Harness {
         for path in [&mut self.schematic, &mut self.pcb] {
             let Some(name) = path.file_name() else { continue };
             let copy = folder.join(SOURCE).join(name);
-            if !path.exists() && copy.is_file() {
+            if !host::fs::exists(&path) && host::fs::is_file(&copy) {
                 self.notes.push(format!("{} is not there; this is the copy that the project keeps", path.display()));
                 *path = copy;
             }
@@ -349,7 +349,7 @@ fn stem(path: &Path) -> String {
 
 /// "~" at the start of a path is the home folder.
 pub fn expand_home(text: &str) -> PathBuf {
-    match (text.strip_prefix("~/"), std::env::home_dir()) {
+    match (text.strip_prefix("~/"), host::home_dir()) {
         (Some(rest), Some(home)) => home.join(rest),
         _ => PathBuf::from(text),
     }

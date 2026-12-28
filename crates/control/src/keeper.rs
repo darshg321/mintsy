@@ -6,12 +6,12 @@ use crate::commands::{is_good, listed};
 use crate::session::seconds;
 use crate::world::World;
 use board::Severity;
+use host::time::{Duration, Instant};
 use kicad::{Harness, Origin, State};
 use project::{IMAGE, Lock, Project, RAW, Run, Writer};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
 /// Between two looks at the memories, on the clock on the wall. Reading 16 MB takes about two milliseconds.
 const MEMORIES_EVERY: Duration = Duration::from_secs(4);
@@ -94,7 +94,7 @@ impl Keeper {
         }
         let folder = self.project.folder().to_owned();
         for program in
-            harness.programs.values_mut().filter(|program| !program.file.starts_with(&folder) && program.file.is_file())
+            harness.programs.values_mut().filter(|program| !program.file.starts_with(&folder) && host::fs::is_file(&program.file))
         {
             let from = program.file.clone();
             program.file = self.project.keep_program(&program.processor, &from)?;
@@ -238,7 +238,7 @@ impl World {
                 let written = self.machine.board().state(&part)["blocks_written"].as_u64().unwrap_or(0);
                 if keeper.memories.insert(part.clone(), written).unwrap_or(0) != written {
                     let file = keeper.project.memory_file(&part, IMAGE);
-                    let folder = file.parent().map(std::fs::create_dir_all);
+                    let folder = file.parent().map(host::fs::create_dir_all);
                     let saved = self.machine.board().set(&part, CARD_SAVE, &json!(file));
                     if let (Err(why), _) | (_, Some(Err(why))) =
                         (saved, folder.map(|made| made.map_err(|error| error.to_string())))

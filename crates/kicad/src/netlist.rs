@@ -50,7 +50,7 @@ impl Netlist {
         if let Some(variant) = variant {
             bail!("an exported netlist has no variants, so there is no '{variant}' in {}", path.display());
         }
-        let text = std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+        let text = host::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
         Self::parse(&text).with_context(|| format!("cannot understand the netlist of {}", path.display()))
     }
 

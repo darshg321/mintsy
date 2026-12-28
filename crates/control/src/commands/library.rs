@@ -55,7 +55,7 @@ pub fn show(args: &Args) -> Result {
 }
 
 pub fn brief(library: &Library, entry: &Entry) -> Value {
-    let roots = library.head(&entry.id).map(super::sheets::roots).unwrap_or_default();
+    let roots = library.head(&entry.id).map_or_default(super::sheets::roots);
     let place = |cite: &library::Cite| super::sheets::place(cite, &entry.datasheet, &roots);
     let figure = |(name, figure): (&String, &library::Figure)| {
         let mut shown = place(&figure.cite());
@@ -72,7 +72,7 @@ pub fn brief(library: &Library, entry: &Entry) -> Value {
     let pinouts: Vec<Value> = entry.package.iter().map(pinout).collect();
     let sheet = |sheet: &library::Datasheet| {
         let path = sheet.path_in(&roots);
-        let file = if path.is_file() { json!(path) } else { json!("not here: `parts fetch` gets it") };
+        let file = if host::fs::is_file(&path) { json!(path) } else { json!("not here: `parts fetch` gets it") };
         json!({ "title": sheet.title, "revision": sheet.revision, "url": sheet.url, "file": file })
     };
     let sheets: Vec<Value> = entry.datasheet.iter().map(sheet).collect();
