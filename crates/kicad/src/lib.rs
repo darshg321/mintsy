@@ -136,23 +136,30 @@ pub fn load_board(path: &Path, source: Source, faults: &[String]) -> Result<Load
 
 pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loaded> {
     let mut harness = Harness::load(path)?;
-    let library = open_library(&harness.folder)?;
     harness.change(changes)?;
     let faults = &changes.faults;
-    let pcb = if harness.pcb.is_file() { Some(pcb::Pcb::load(&harness.pcb)?) } else { None };
-    let has_schematic = !harness.schematic.as_os_str().is_empty();
-    let netlist = match &pcb {
+    // the board file is ten times as large as the rest, so it is read meanwhile
+    let (board, drawn) = std::thread::scope(|scope| {
+        let board = scope.spawn(|| read_board(&harness.pcb));
         // a project may have no schematic; one that board.toml names has to be there
-        Some(pcb) if !has_schematic || (!harness.is_written && !harness.schematic.is_file()) => pcb.netlist(),
-        _ => Netlist::load(&harness.schematic)?,
+        let has_schematic = harness.schematic.is_file() || (harness.is_written && !harness.schematic.as_os_str().is_empty());
+        let drawn = has_schematic.then(|| Netlist::load_variant(&harness.schematic, harness.variant.as_deref())).transpose();
+        let drawn = drawn.and_then(|netlist| Ok((netlist, open_library(&harness.folder)?)));
+        (board.join(), drawn)
+    });
+    let (netlist, library) = drawn?;
+    let mut board = board.map_err(|_| anyhow::anyhow!("the board file could not be read: this is a mistake in BoardSim"))??;
+    let netlist = match (netlist, &board) {
+        (Some(netlist), _) => netlist,
+        (None, Some((pcb, _))) => pcb.netlist(),
+        (None, None) => bail!("{} does not exist", harness.schematic.display()),
     };
     let notes = netlist.notes.clone();
 
     let (mut layout, mut routing) = (Layout::default(), Vec::new());
-    let (copper, routed) = if let Some(mut pcb) = pcb {
-        let mut islands = copper::Islands::find(&pcb);
-        let report = copper::compare(&netlist, &pcb, &mut islands);
-        let routed = (source == Source::Copper).then(|| copper::as_routed(&netlist, &pcb, &mut islands));
+    let (copper, routed) = if let Some((pcb, islands)) = &mut board {
+        let report = copper::compare(&netlist, pcb, islands);
+        let routed = (source == Source::Copper).then(|| copper::as_routed(&netlist, pcb, islands));
         routing = pcb.routing();
         layout = std::mem::take(&mut pcb.layout);
         (report, routed)
@@ -181,6 +188,16 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
         pcb: harness.pcb,
         library,
     })
+}
+
+/// A board file and which of its copper is joined, if there is one.
+fn read_board(path: &Path) -> Result<Option<(pcb::Pcb, copper::Islands)>> {
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let pcb = pcb::Pcb::load(path)?;
+    let islands = copper::Islands::find(&pcb);
+    Ok(Some((pcb, islands)))
 }
 
 /// Footprints that are only on the board are mostly test points. A net that goes to one of them goes somewhere.

@@ -285,7 +285,8 @@ How to add a part:
 
 ```toml
 [board]
-schematic = "~/coding/mini-air/PCB/Mini-Air-FC.kicad_sch"
+schematic = "~/coding/mini-air/PCB/Mini-Air-FC.kicad_sch"   # or pcb = "x.kicad_pcb" for a board without one
+# variant = "Cheap"                                         # a design variant, KiCad 10 and later
 firmware = "~/coding/mini-air/firmware/build/betaflight_2026.12.2_STM32F405_MINIAIR.hex"
 
 [parts.X3]               # override what the library guessed
@@ -596,6 +597,13 @@ and for machines without the setup.
 Few things at a time: the board, what is wrong, and the part that is selected. Everything else is one obvious step away: click a part or net to
 measure or change it, search to find anything. Panels appear only if the board has something for them. Nothing in the page is
 special to flight controllers.
+
+How it is made: plain modules in `crates/app/web`, no framework, nothing from elsewhere, under 160 kB in all. `live.js` holds the board as
+it is now and `glance.js` puts it into words; `board.js` draws `kicad::draw`, or a sketch of the schematic when there is no board file;
+`hands.js` is everything that can be touched; `inspect.js` is what stands beside the board, `tools.js` what opens below it. `events.rs`
+sends everything once and then only what is new, ten times a second. `web/test` runs all of it without a browser: `run.mjs` does what a
+person does, `picture.mjs` writes the board as an SVG file to look at. A new command needs nothing here: the search field and a form
+made from the table reach it.
 
 ## Acceptance
 

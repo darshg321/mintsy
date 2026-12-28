@@ -63,7 +63,8 @@ pub struct PartDrawing {
     pub back: bool,
     pub x: f64,
     pub y: f64,
-    /// The space it takes: its courtyard, else its drawn body, else its pads. Fill it.
+    /// A box as the part is turned, around its body on the fabrication layer and its pads. Without that drawing it is the
+    /// courtyard, which may be much larger: it keeps the space at an antenna free. Fill it.
     pub body: String,
     /// Left, top, right and bottom of that.
     pub bounds: [f64; 4],
@@ -591,12 +592,11 @@ impl<'a> Painter<'a> {
                 _ => {}
             }
         }
-        let body = body(node, &place).or_else(|| Some(boxed(extent(around.into_iter())?)));
-        if let Some(body) = body {
+        if let Some(body) = body(node, &place, around) {
             let mut pen = Pen::new(self.origin, FINE);
             let [left, top] = self.origin;
-            part.bounds = extent(body.iter().copied()).unwrap_or_default();
-            part.bounds = [part.bounds[0] - left, part.bounds[1] - top, part.bounds[2] - left, part.bounds[3] - top].map(rounded);
+            let [x1, y1, x2, y2] = extent(body.iter().copied()).unwrap_or_default();
+            part.bounds = [x1 - left, y1 - top, x2 - left, y2 - top].map(rounded);
             pen.line(body, true);
             part.body = pen.out;
         }
@@ -647,12 +647,10 @@ impl<'a> Painter<'a> {
     }
 }
 
-fn boxed([left, top, right, bottom]: [f64; 4]) -> Vec<Point> {
-    vec![Point::new(left, top), Point::new(right, top), Point::new(right, bottom), Point::new(left, bottom)]
-}
-
-/// The largest closed line of the courtyard, or a box around what the fabrication layer shows.
-fn body(node: Node, place: &Place) -> Option<Vec<Point>> {
+/// Outline of a part on the board. `pads` has the corners of its pads there.
+fn body(node: Node, place: &Place, pads: Vec<Point>) -> Option<Vec<Point>> {
+    /// What the box is larger than what is in it, so that small parts can be hit.
+    const MARGIN: f64 = 0.12;
     let on = |names: [&str; 2]| -> Vec<Vec<Point>> {
         let drawn = node.args().filter(|child| child.name().starts_with("fp_"));
         let drawn = drawn.filter(|child| child.text("layer").is_some_and(|layer| names.contains(&layer)));
@@ -660,9 +658,19 @@ fn body(node: Node, place: &Place) -> Option<Vec<Point>> {
     };
     let area =
         |points: &Vec<Point>| (0..points.len()).map(|i| cross(points[i], points[(i + 1) % points.len()])).sum::<f64>().abs();
-    let yard = chained(on(["F.CrtYd", "B.CrtYd"]));
-    let largest = yard.into_iter().filter(|line| line.len() > 2).max_by(|a, b| area(a).total_cmp(&area(b)));
-    largest.or_else(|| extent(on(["F.Fab", "B.Fab"]).into_iter().flatten()).map(boxed))
+    let drawn: Vec<Point> = on(["F.Fab", "B.Fab"]).concat();
+    if drawn.is_empty() {
+        let yard = chained(on(["F.CrtYd", "B.CrtYd"])).into_iter().filter(|line| line.len() > 2);
+        if let Some(largest) = yard.max_by(|a, b| area(a).total_cmp(&area(b))) {
+            return Some(largest);
+        }
+    }
+    // a box as the part is turned: turn everything back, and the box again
+    let turned = |p: Point| p.offset(Point::new(-place.at.x, -place.at.y)).rotated(-place.degrees);
+    let [left, top, right, bottom] = extent(drawn.into_iter().chain(pads).map(turned))?;
+    let (left, top, right, bottom) = (left - MARGIN, top - MARGIN, right + MARGIN, bottom + MARGIN);
+    let corners = [(left, top), (right, top), (right, bottom), (left, bottom)];
+    Some(corners.into_iter().map(|(x, y)| place.apply(Point::new(x, y))).collect())
 }
 
 #[cfg(test)]
@@ -760,8 +768,8 @@ mod tests {
         }
         let part = |name: &str| board.parts.iter().find(|part| part.reference == name).unwrap();
         assert_eq!(part("R1").bounds, [4.4, 4.0, 5.6, 6.0], "its courtyard, turned");
-        assert_eq!(part("J1").bounds, [10.0, 3.0, 14.0, 7.0], "a box around its drawing");
-        assert_eq!(part("U1").bounds, [3.6, 11.6, 6.4, 12.4], "a box around its pads");
+        assert_eq!(part("J1").bounds, [9.88, 2.88, 14.12, 7.12], "a box around its drawing and its pads");
+        assert_eq!(part("U1").bounds, [3.48, 11.48, 6.52, 12.52], "a box around its pads");
         assert!(part("U1").back && part("J1").pads.len() == 2, "a hole without copper is no pad");
         assert_eq!(board.holes.matches('M').count(), 4, "a via, a round and a long hole, and one without copper");
         let widths = |copper: &NetCopper| copper.tracks.iter().map(|(width, _)| *width).collect::<Vec<_>>();
@@ -772,6 +780,24 @@ mod tests {
         let letters = |side: &Side| side.silk.iter().map(|(_, path)| path.matches('M').count()).sum::<usize>();
         // R (2 strokes) and 1 (2); S m a l l and B are 1 2 1 1 1 2; the reference of J1 is hidden
         assert_eq!((letters(&board.front), letters(&board.back)), (2 + 2 + 8, 1 + 2));
+    }
+
+    /// A radio module: its courtyard reaches far over the edge of the board, and its body is turned by 30 degrees.
+    #[test]
+    fn a_body_is_a_box_as_the_part_is_turned() {
+        let line = |layer: &str, size: f64| {
+            format!(r#"(fp_rect (start -{size} -1) (end {size} 1) (stroke (width 0.1)) (fill none) (layer "{layer}"))"#)
+        };
+        let part = format!(r#"(footprint "x" (layer "F.Cu") (at 10 10 30) {} {})"#, line("F.CrtYd", 20.0), line("F.Fab", 3.0));
+        let edge = r#"(gr_rect (start 0 0) (end 20 20) (stroke (width 0.1)) (fill none) (layer "Edge.Cuts"))"#;
+        let board = format!(r#"(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (2 "B.Cu" signal)) {edge} {part})"#);
+        let drawing = Drawing::parse(&board).unwrap();
+        // half of the box is 3.12 by 1.12
+        let (sin, cos) = 30_f64.to_radians().sin_cos();
+        let (x, y) = (3.12 * cos + 1.12 * sin, 3.12 * sin + 1.12 * cos);
+        let expected = [10.0 - x, 10.0 - y, 10.0 + x, 10.0 + y].map(rounded);
+        assert_eq!(drawing.parts[0].bounds, expected);
+        assert_eq!(drawing.parts[0].body.matches('l').count(), 3, "three sides and back: {}", drawing.parts[0].body);
     }
 
     #[test]
