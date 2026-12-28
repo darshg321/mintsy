@@ -1,11 +1,8 @@
-//! Hands on the board: settings, buttons, plugs, faults, programs and memories.
-use super::{Answer, Wait};
+//! Changes to the board and around it: settings, faults, programs and memories.
+use super::Answer;
 use crate::args::Args;
-use crate::session::seconds;
 use crate::world::{Plan, World};
-use board::{PartSpec, Program, Setting, SettingKind};
-use kicad::Plug;
-use library::models;
+use board::{Program, Setting};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -18,7 +15,7 @@ pub fn offered(world: &mut World, part: &str) -> Vec<Value> {
     if settings.is_empty() {
         return Vec::new();
     }
-    let state = world.board().describe()["parts"][part]["state"].take();
+    let state = world.state_of(part);
     let entry = |setting: &Setting| {
         let mut entry = json!(setting);
         entry["value"] = state[setting.key].clone();
@@ -59,65 +56,18 @@ pub fn set(world: &mut World, args: &Args) -> Result {
             _ => format!("{part}: {error}; there are {}", known.join(", ")),
         });
     }
-    let now = world.board().describe()["parts"][part.as_str()]["state"][key].take();
+    let now = world.state_of(&part)[key].take();
     Ok(Answer::Now(json!({ "part": part, "key": key, "value": now })))
-}
-
-pub fn press(world: &mut World, args: &Args) -> Result {
-    let part = reference(world, args.must("part"))?;
-    let settings = world.board().settings(&part);
-    let is_button = |setting: &&Setting| setting.key == "closed" && setting.kind == SettingKind::Switch;
-    let Some(button) = settings.iter().find(is_button) else { return Err(format!("{part} is no button or switch")) };
-    let end = world.now() + args.nanoseconds("seconds")?.unwrap_or(100_000_000);
-    world.board().set(&part, button.key, &json!(true))?;
-    world.set_at(end, &part, button.key, json!(false));
-    let done = move |world: &mut World| Ok(json!({ "pressed": part, "released_at": seconds(end), "time": seconds(world.now()) }));
-    Ok(Wait::until(end + 1, done))
 }
 
 // ---- things that switch the board on again ---------------------------------------------------------------------
 /// The board starts again with a changed plan. What the user has set stays set.
-fn again(world: &mut World, change: impl FnOnce(&mut Plan)) -> Result {
+pub(super) fn again(world: &mut World, change: impl FnOnce(&mut Plan)) -> Result {
     let mut plan = world.plan.clone();
     change(&mut plan);
     world.rebuild(plan)?;
     let findings = super::look::listed(&world.findings(), false);
     Ok(Answer::Now(json!({ "restarted": true, "faults": world.loaded.spec.faults, "findings": findings })))
-}
-
-pub fn plug(world: &mut World, args: &Args) -> Result {
-    let name = args.must("name").to_owned();
-    let mut wires = BTreeMap::new();
-    for (role, ends) in args.table("wires").into_iter().flatten() {
-        let ends = match ends {
-            Value::String(end) => vec![end.clone()],
-            Value::Array(ends) => ends.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
-            other => return Err(format!("wires: {role} goes to a pad or a list of pads, not to {other}")),
-        };
-        wires.insert(role.clone(), ends);
-    }
-    let params = args.table("params").cloned().unwrap_or_default();
-    let plug = Plug { model: args.must("model").into(), value: String::new(), params, wires };
-    again(world, |plan| _ = plan.changes.plugs.insert(name, Some(plug)))
-}
-
-pub fn unplug(world: &mut World, args: &Args) -> Result {
-    let name = reference(world, args.must("name"))?;
-    if !world.loaded.spec.parts.iter().any(|part| part.external && part.reference == name) {
-        return Err(format!("{name} is soldered on, not plugged in; `fault` with \"remove {name}\" takes it off"));
-    }
-    again(world, |plan| _ = plan.changes.plugs.insert(name, None))
-}
-
-pub fn plugs(world: &mut World, _args: &Args) -> Result {
-    let plug = |part: &PartSpec| {
-        let wires: Map<String, Value> = part.pins.iter().map(|pin| (pin.name.clone(), json!(pin.net))).collect();
-        json!({ "name": part.reference, "model": part.model, "value": part.value, "wires": wires })
-    };
-    let plugged: Vec<Value> = world.loaded.spec.parts.iter().filter(|part| part.external).map(plug).collect();
-    let models = models::all().filter(|model| model.external);
-    let known: Map<String, Value> = models.map(|model| (model.name.to_owned(), json!(model.roles))).collect();
-    Ok(Answer::Now(json!({ "plugged_in": plugged, "models_and_their_wires": known })))
 }
 
 pub fn fault(world: &mut World, args: &Args) -> Result {
@@ -160,13 +110,22 @@ pub fn program(world: &mut World, args: &Args) -> Result {
         return Err("`into` and `over` are two ways to the same end; choose one".into());
     }
     let pin = |(line, pad): (&String, &Value)| Some((line.clone(), pad.as_str()?.to_owned()));
+    let part = |name: &str| args.text(name).filter(|part| !part.is_empty()).map(str::to_owned);
+    // the way into the chip belongs to the board, so without another one it stays
+    let old = world.ways.iter().find(|way| way.processor == processor).cloned().unwrap_or_default();
+    let program = if args.text("into").is_some() || args.text("over").is_some() {
+        let over = part("over");
+        let pins = if over.is_some() && over == old.over { old.pins } else { BTreeMap::new() };
+        Program { into: part("into"), over, pins, ..Program::default() }
+    } else {
+        old
+    };
     let program = Program {
         processor: processor.clone(),
         file,
-        into: args.text("into").map(str::to_owned),
-        offset: args.whole("offset").unwrap_or(0),
-        over: args.text("over").map(str::to_owned),
-        pins: args.table("pins").into_iter().flatten().filter_map(pin).collect(),
+        offset: args.whole("offset").unwrap_or(program.offset),
+        pins: args.table("pins").map_or(program.pins, |pins| pins.iter().filter_map(pin).collect()),
+        ..program
     };
     again(world, |plan| {
         plan.blank = false;

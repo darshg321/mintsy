@@ -380,7 +380,8 @@ and bit-banging firmware move single pins. The fabric translates both ways, so t
 - Bytes and characters are handed over when they end, so their edges come one byte late, at the pace of the bus, and what the
   same chip does next (raise a chip select) comes behind them. `PinEvent::at` may therefore lie ahead, by a byte or, when a
   master hands over many at once, more. **Keep such events and take them in the order of `at`**, not of their arrival.
-  `Fabric::spi_by_edges` tells a master that its bytes should come one by one.
+  `board::Ahead` is a queue for them.
+  `Fabric::spi_by_edges` tells a master that its bytes should come one by one, and `i2c_rate` takes the speed of an I2C bus.
 - A chip that answers has to know its next byte before the present one is complete: `SpiTarget::next_out` must return what
   the next `exchange` will, and change nothing. `crates/parts/tests/chips_by_edges.rs` runs the tests of all SPI and I2C chips a
   second time with a master that moves single pins; add new ones there.
@@ -400,6 +401,18 @@ the byte is due; the answer comes back in `on_spi`.
 
 **Settings.** `Part::settings` lists what a page can offer to change: a switch, a number with its range and unit, a vector, a
 colour or a text, each a `key` of `Part::set` whose present value `describe` shows under the same name.
+
+A buffer or gate in one data line of an SPI chip makes that chip hear the bytes bit by bit. A gate passes a clock on as it stands
+when the clock starts. Nobody has to declare any of this.
+
+**Measurements.** `fabric.measure("U3")` gives volts and amps at every pin of a part, its power and an estimate of its
+temperature (`crates/board/src/measure.rs`), worked out when asked. `fabric.inspect()`, called by `Machine` every 100 ms of board
+time, reports supplies that leave parts without power for half a second and parts that get far too hot. Supply currents are
+as good as the models: a part that never calls `ctx.load` shows none.
+
+**Outputs.** A logic output is a resistor, up to the point where it fights another one: then both follow the square law of a MOS
+transistor, so the stronger one wins as it does on a bench. The figures for that are an estimate, see `SATURATES` in `solver.rs`.
+What a pin declared with `ctx.feed` drives high comes out of its supply.
 
 **Sound.** A processor hands its I2S controller's frames to `fabric.i2s_frames` in runs of a few milliseconds when they are
 over, and gets what the chips on the bus sent meanwhile; `fabric.pdm_bits` does the same for one-bit microphones. Behind a

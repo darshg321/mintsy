@@ -7,6 +7,7 @@
 //! looks only at units that may change ("hot") and flips just those bits. When no unit of a clock is hot, all its further
 //! edges are skipped at once.
 use crate::blocks::{Model, WORDS};
+use crate::circuit::HIGH;
 use std::ops::Range;
 
 /// Who listens to a wire: gates first, then everything else.
@@ -113,7 +114,29 @@ pub(crate) struct Live {
     pub watched_changed: bool,
 }
 
+/// The signals of the circuit behind everything here, for handing over.
+#[derive(Default)]
+pub(crate) struct Signals {
+    /// Inputs and output of every node that is a gate.
+    pub gates: Vec<(Vec<u32>, u32)>,
+    /// Data and output of the flip-flops, by unit and bit.
+    pub ffs: Vec<[u32; 2]>,
+    /// Enable and reset of the units.
+    pub controls: Vec<[u32; 2]>,
+    pub clocks: Vec<u32>,
+    pub blocks: Vec<BlockSignals>,
+    pub inputs: Vec<u32>,
+    pub watched: Vec<u32>,
+}
+
+pub(crate) struct BlockSignals {
+    /// With their place in the words.
+    pub inputs: Vec<(u32, u32)>,
+    pub outputs: Vec<u32>,
+}
+
 pub struct Engine {
+    pub(crate) signals: Signals,
     pub(crate) wiring: Wiring,
     pub(crate) live: Live,
     pub(crate) blocks: Vec<BlockState>,
@@ -206,9 +229,9 @@ impl Live {
 }
 
 impl Engine {
-    pub(crate) fn new(wiring: Wiring, live: Live, blocks: Vec<BlockState>) -> Self {
+    pub(crate) fn new(signals: Signals, wiring: Wiring, live: Live, blocks: Vec<BlockState>) -> Self {
         let levels = vec![false; wiring.inputs.len()];
-        let mut engine = Self { wiring, live, blocks, flips: Vec::new(), levels, oscillates: false, evaluations: 0 };
+        let mut engine = Self { signals, wiring, live, blocks, flips: Vec::new(), levels, oscillates: false, evaluations: 0 };
         // everything is low; one look at everything makes it true
         for node in 0..engine.live.nodes.len() {
             engine.live.mark(node);
@@ -223,6 +246,76 @@ impl Engine {
         engine.settle();
         engine.live.watched_changed = true;
         engine
+    }
+
+    // ---- handing over ----------------------------------------------------------------------------------------
+    /// Writes down the levels of all signals.
+    pub(crate) fn export(&self, levels: &mut [bool]) {
+        levels[HIGH as usize] = true;
+        for ((_, out), node) in self.signals.gates.iter().zip(&self.live.nodes).filter(|(_, node)| node.block == 0) {
+            levels[*out as usize] = node.out == 1;
+        }
+        for (index, unit) in self.live.units.iter().enumerate().filter(|(_, unit)| unit.used != 0) {
+            for bit in (0..64).filter(|bit| unit.used >> bit & 1 == 1) {
+                levels[self.signals.ffs[index << 6 | bit][1] as usize] = unit.q >> bit & 1 == 1;
+            }
+        }
+        for (signals, block) in self.signals.blocks.iter().zip(&self.blocks) {
+            for (bit, signal) in signals.outputs.iter().enumerate().filter(|(_, signal)| **signal > HIGH) {
+                levels[*signal as usize] = block.out >> bit & 1 == 1;
+            }
+        }
+        for (signal, level) in self.signals.inputs.iter().zip(&self.levels) {
+            levels[*signal as usize] = *level;
+        }
+    }
+    /// Goes on from these levels, which must be settled.
+    pub(crate) fn adopt(&mut self, levels: &[bool]) {
+        let at = |signal: u32| levels[signal as usize];
+        let live = &mut self.live;
+        for ((inputs, out), node) in self.signals.gates.iter().zip(&mut live.nodes).filter(|(_, node)| node.block == 0) {
+            node.index = inputs.iter().enumerate().fold(0, |index, (pin, signal)| index | u8::from(at(*signal)) << pin);
+            node.out = u8::from(at(*out));
+        }
+        for (index, unit) in live.units.iter_mut().enumerate().filter(|(_, unit)| unit.used != 0) {
+            (unit.q, unit.pending) = (0, 0);
+            for bit in (0..64).filter(|bit| unit.used >> bit & 1 == 1) {
+                let [data, out] = self.signals.ffs[index << 6 | bit].map(at);
+                unit.q |= u64::from(out) << bit;
+                unit.pending |= u64::from(data != out) << bit;
+            }
+            let [enable, reset] = self.signals.controls[index].map(at);
+            unit.control = if enable { ENABLED } else { 0 } | if reset { RESETTING } else { 0 };
+        }
+        live.words.fill(0);
+        for (signals, block) in self.signals.blocks.iter().zip(&mut self.blocks) {
+            for (signal, place) in &signals.inputs {
+                live.words[(place >> 5) as usize] |= u32::from(at(*signal)) << (place & 31);
+            }
+            let outputs = signals.outputs.iter().enumerate();
+            block.out = outputs.fold(0, |out, (bit, signal)| out | u64::from(*signal > HIGH && at(*signal)) << bit);
+        }
+        for (signal, clock) in self.signals.clocks.iter().zip(&mut live.clocks) {
+            clock.level = at(*signal);
+        }
+        for (signal, level) in self.signals.inputs.iter().zip(&mut self.levels) {
+            *level = at(*signal);
+        }
+        live.watched.fill(0);
+        for (index, signal) in self.signals.watched.iter().enumerate() {
+            live.watched[index >> 6] |= u64::from(at(*signal)) << (index & 63);
+        }
+        // any unit may have something to do; the first clock edge finds out
+        for (index, unit) in live.units.iter().enumerate() {
+            let is_used = unit.used != 0 || unit.block != 0;
+            live.hot[index >> 6] = live.hot[index >> 6] & !(1 << (index & 63)) | u64::from(is_used) << (index & 63);
+        }
+    }
+    pub(crate) fn models(&mut self) -> impl Iterator<Item = &mut Model> {
+        self.blocks.iter_mut().map(|block| &mut block.model)
+    }
+    pub(crate) fn note_change(&mut self) {
+        self.live.watched_changed = true;
     }
 
     /// Level of watched wire `index`, in the order given when the circuit was compiled.

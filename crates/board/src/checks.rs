@@ -19,7 +19,7 @@ impl Fabric {
                 let pin = PinId(self.core.solver.net_pins.at(index));
                 if self.core.solver.drives[pin.0 as usize].siemens > 0.0 {
                     let amps = self.core.solver.pin_amps(pin.0 as usize);
-                    if amps.abs() <= self.amps_limit(pin) {
+                    if amps.abs() <= self.amps_limit(pin) && !self.core.solver.is_bent(pin.0 as usize) {
                         continue;
                     }
                     if self.core.solver.drives[pin.0 as usize].siemens >= 1.0 {
@@ -44,7 +44,8 @@ impl Fabric {
         for index in self.core.solver.net_pins.range(net) {
             let pin = PinId(self.core.solver.net_pins.at(index));
             let amps = self.core.solver.pin_amps(pin.0 as usize);
-            if self.core.solver.drives[pin.0 as usize].siemens > 0.0 && amps.abs() > self.amps_limit(pin) {
+            let fights = amps.abs() > self.amps_limit(pin) || self.core.solver.is_bent(pin.0 as usize);
+            if self.core.solver.drives[pin.0 as usize].siemens > 0.0 && fights {
                 self.core.overcurrent(pin, amps);
             }
         }

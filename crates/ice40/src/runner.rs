@@ -1,0 +1,181 @@
+//! Runs a circuit with whichever of the two evaluators suits the moment.
+//!
+//! `waves` computes hundreds of clock steps ahead, which is fast as long as nobody moves an input. `engine` goes from event to
+//! event, which is fast when little happens at a time, for example while characters or bits come in. Both are exact and are
+//! made from the same circuit, so at any settled moment one can go on where the other has stopped.
+use crate::blocks::Model;
+use crate::edges::Sources;
+use crate::engine::Engine;
+use crate::waves::Waves;
+use board::Ns;
+
+/// Clock edges without a change of an input after which it is worth to look ahead. More, up to the second number, for a
+/// circuit where that has turned out to be of little use, because it makes its own clocks for example.
+const CALM_EDGES: [u64; 2] = [1_000, 1_000_000];
+
+pub struct Runner {
+    events: Box<Engine>,
+    /// `None` for a circuit with gates in a loop, which only `events` can do.
+    waves: Option<Box<Waves>>,
+    by_waves: bool,
+    /// Clock edges since an input moved, and how many it takes to change over.
+    calm: u64,
+    calm_enough: u64,
+    /// Levels of all signals, for handing over.
+    levels: Vec<bool>,
+}
+
+/// Calls the same function of the evaluator at work.
+macro_rules! at_work {
+    ($self:ident, $runner:ident => $call:expr) => {
+        match &$self.waves {
+            Some($runner) if $self.by_waves => $call,
+            _ => {
+                let $runner = &$self.events;
+                $call
+            }
+        }
+    };
+    (mut $self:ident, $runner:ident => $call:expr) => {
+        match &mut $self.waves {
+            Some($runner) if $self.by_waves => $call,
+            _ => {
+                let $runner = &mut $self.events;
+                $call
+            }
+        }
+    };
+}
+
+impl Runner {
+    /// Both must have been compiled from the same circuit, with the same inputs and watched wires, and not have run yet.
+    pub fn new(events: Engine, waves: Option<Waves>) -> Self {
+        let by_waves = waves.is_some();
+        Self {
+            events: Box::new(events),
+            waves: waves.map(Box::new),
+            by_waves,
+            calm: 0,
+            calm_enough: CALM_EDGES[0],
+            levels: Vec::new(),
+        }
+    }
+
+    /// Lets the clocks run until `until` or the first change of a watched wire, and returns that time.
+    #[inline]
+    pub fn run(&mut self, sources: &mut Sources, until: Ns) -> Ns {
+        let should_change = match &self.waves {
+            Some(waves) if self.by_waves => waves.is_interrupted(),
+            Some(_) => self.calm > self.calm_enough,
+            None => false,
+        };
+        if should_change {
+            self.hand_over(sources);
+        }
+        self.run_on(sources, until)
+    }
+    /// The same without looking whether the other one would do better.
+    #[inline]
+    pub fn run_on(&mut self, sources: &mut Sources, until: Ns) -> Ns {
+        match &mut self.waves {
+            Some(waves) if self.by_waves => sources.run_waves(waves, until),
+            _ => {
+                let (time, edges) = sources.run_events(&mut self.events, until);
+                self.calm += edges;
+                time
+            }
+        }
+    }
+
+    /// The other evaluator goes on from here.
+    pub fn hand_over(&mut self, sources: &mut Sources) {
+        let Some(waves) = &mut self.waves else { return };
+        let events = &mut self.events;
+        let has_changed;
+        if self.by_waves {
+            sources.halt(waves);
+            let [least, most] = CALM_EDGES;
+            self.calm_enough = if waves.was_worth_it() { least } else { (self.calm_enough * 2).min(most) };
+            has_changed = waves.take_changed();
+            waves.export(&mut self.levels);
+            swap_models(waves.models(), events.models());
+            events.adopt(&self.levels);
+        } else {
+            has_changed = events.take_changed();
+            self.levels.clear();
+            self.levels.resize(waves.signals(), false);
+            events.export(&mut self.levels);
+            swap_models(waves.models(), events.models());
+            waves.adopt(&self.levels);
+        }
+        self.by_waves = !self.by_waves;
+        self.calm = 0;
+        if has_changed {
+            at_work!(mut self, runner => runner.note_change());
+        }
+    }
+
+    /// Before a clock of an input changes: stops looking ahead.
+    pub fn halt(&mut self, sources: &mut Sources) {
+        if let Some(waves) = self.waves.as_mut().filter(|_| self.by_waves) {
+            sources.halt(waves);
+        }
+    }
+
+    /// Moves an input and lets the circuit settle.
+    pub fn set(&mut self, input: usize, level: bool) {
+        self.calm = 0;
+        at_work!(mut self, runner => runner.set(input, level));
+    }
+    pub fn level(&self, input: usize) -> bool {
+        at_work!(self, runner => runner.level(input))
+    }
+    /// Level of a watched wire.
+    pub fn watched(&self, index: usize) -> bool {
+        at_work!(self, runner => runner.watched(index))
+    }
+    /// Watched wires as a bit map.
+    pub fn watched_words(&self) -> &[u64] {
+        at_work!(self, runner => runner.watched_words())
+    }
+    /// Did a watched wire change since `take_changed`?
+    pub fn has_changed(&self) -> bool {
+        at_work!(self, runner => runner.has_changed())
+    }
+    /// The same, and forgets it.
+    pub fn take_changed(&mut self) -> bool {
+        at_work!(mut self, runner => runner.take_changed())
+    }
+    /// Nothing in the circuit reads this input.
+    pub fn is_unused(&self, input: usize) -> bool {
+        self.events.is_unused(input)
+    }
+    /// Does anything listen to the falling edges of this input?
+    pub fn needs_falling(&self, input: usize) -> bool {
+        self.events.needs_falling(input)
+    }
+    /// The gates kept changing and were stopped.
+    pub fn oscillates(&self) -> bool {
+        self.events.oscillates || self.waves.as_ref().is_some_and(|waves| waves.oscillates)
+    }
+    /// It can look ahead.
+    pub fn has_waves(&self) -> bool {
+        self.waves.is_some()
+    }
+    /// How many clock steps it looks ahead at present.
+    pub fn reach(&self) -> usize {
+        self.waves.as_ref().filter(|_| self.by_waves).map_or(1, |waves| waves.length())
+    }
+    pub fn has_multiplier_or_spram(&self) -> bool {
+        self.events.has_multiplier_or_spram()
+    }
+    /// Gates and flip-flops computed so far.
+    pub fn evaluations(&self) -> u64 {
+        self.events.evaluations + self.waves.as_ref().map_or(0, |waves| waves.evaluations)
+    }
+}
+
+/// Memories and multipliers move over with their contents; an SPRAM is too large to copy.
+fn swap_models<'a>(ours: impl Iterator<Item = &'a mut Model>, theirs: impl Iterator<Item = &'a mut Model>) {
+    ours.zip(theirs).for_each(|(ours, theirs)| std::mem::swap(ours, theirs));
+}

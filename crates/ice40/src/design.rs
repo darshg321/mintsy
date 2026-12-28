@@ -3,10 +3,10 @@ use crate::bitstream::Bitstream;
 use crate::chipdb::{self, Device, Pio};
 use crate::circuit::{Circuit, LOW, Oscillator, Signal};
 use crate::compile::compile;
-use crate::engine::Engine;
 use crate::netlist::{Netlist, Special, Trouble};
 use crate::optimise::{INPUTS_MAX, optimise};
-use crate::waves::{self, Waves};
+use crate::runner::Runner;
+use crate::waves;
 
 /// Numbers of the wires of a pad: `input` for `Engine::set`, the others for `Engine::watched`.
 #[derive(Debug, Clone)]
@@ -51,67 +51,6 @@ impl Port {
     }
 }
 
-/// The two ways to run a circuit. They give the same results; the second one is slower and can do gates in a loop.
-pub enum Runner {
-    Waves(Box<Waves>),
-    Events(Box<Engine>),
-}
-
-/// Calls the same function of either.
-macro_rules! either {
-    ($self:ident, $runner:ident => $call:expr) => {
-        match $self {
-            Self::Waves($runner) => $call,
-            Self::Events($runner) => $call,
-        }
-    };
-}
-
-impl Runner {
-    /// Moves an input and lets the circuit settle.
-    pub fn set(&mut self, input: usize, level: bool) {
-        either!(self, runner => runner.set(input, level));
-    }
-    pub fn level(&self, input: usize) -> bool {
-        either!(self, runner => runner.level(input))
-    }
-    /// Level of a watched wire.
-    pub fn watched(&self, index: usize) -> bool {
-        either!(self, runner => runner.watched(index))
-    }
-    /// Watched wires as a bit map.
-    pub fn watched_words(&self) -> &[u64] {
-        either!(self, runner => runner.watched_words())
-    }
-    /// Did a watched wire change since `take_changed`?
-    pub fn has_changed(&self) -> bool {
-        either!(self, runner => runner.has_changed())
-    }
-    /// The same, and forgets it.
-    pub fn take_changed(&mut self) -> bool {
-        either!(self, runner => runner.take_changed())
-    }
-    /// Nothing in the circuit reads this input.
-    pub fn is_unused(&self, input: usize) -> bool {
-        either!(self, runner => runner.is_unused(input))
-    }
-    /// Does anything listen to the falling edges of this input?
-    pub fn needs_falling(&self, input: usize) -> bool {
-        either!(self, runner => runner.needs_falling(input))
-    }
-    /// The gates kept changing and were stopped.
-    pub fn oscillates(&self) -> bool {
-        either!(self, runner => runner.oscillates)
-    }
-    pub fn has_multiplier_or_spram(&self) -> bool {
-        either!(self, runner => runner.has_multiplier_or_spram())
-    }
-    /// Gates and flip-flops computed so far.
-    pub fn evaluations(&self) -> u64 {
-        either!(self, runner => runner.evaluations)
-    }
-}
-
 pub struct Design {
     pub device: &'static Device,
     pub engine: Runner,
@@ -142,7 +81,7 @@ impl Design {
     }
 
     /// Keeps the outputs of the chosen logic cells (tile and number) visible, for debugging. It runs slower. Without
-    /// `waves` it takes the evaluator that goes from event to event in any case.
+    /// `waves` only the evaluator that goes from event to event is used.
     pub fn with_probes(image: &Bitstream, wanted: impl Fn([u8; 3]) -> bool, waves: bool) -> Result<Self, String> {
         let die = image.die().map_err(|fault| fault.to_string())?;
         let device = chipdb::device(die).ok_or_else(|| format!("the chip database has no {die}"))?;
@@ -193,11 +132,8 @@ impl Design {
                 watched[wire] = LOW;
             }
         }
-        let by_waves = if waves { waves::compile(&circuit, &inputs.0, &watched) } else { None };
-        let engine = match by_waves {
-            Some(waves) => Runner::Waves(Box::new(waves)),
-            None => Runner::Events(Box::new(compile(&circuit, &inputs.0, &watched))),
-        };
+        let ahead = if waves { waves::compile(&circuit, &inputs.0, &watched) } else { None };
+        let engine = Runner::new(compile(&circuit, &inputs.0, &watched), ahead);
         for pad in &mut pads {
             pad.is_output = watched[pad.enable] != LOW;
             pad.is_input = !engine.is_unused(pad.input) || watched.contains(&inputs.0[pad.input]);

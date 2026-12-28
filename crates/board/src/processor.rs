@@ -1,6 +1,7 @@
 //! Chips that run a program, and the ways into a board from a computer: USB devices and serial ports.
-use crate::{Fabric, Ns};
+use crate::{Fabric, Ns, PinEvent};
 use serde_json::Value;
+use std::collections::VecDeque;
 
 /// A chip that runs a program: a microcontroller, or an FPGA with its bitstream. It drives its pins through the
 /// `Fabric` and hears about them through its own event queue.
@@ -29,6 +30,25 @@ pub trait Processor {
     /// Serial ports a computer gets from this chip, counted from 0 until `None`.
     fn serial(&mut self, _index: usize) -> Option<&mut dyn SerialPort> {
         None
+    }
+}
+
+/// Events that lie ahead of a processor (see `PinEvent::at`), in the order in which they happen.
+#[derive(Debug, Default)]
+pub struct Ahead(VecDeque<PinEvent>);
+
+impl Ahead {
+    pub fn keep(&mut self, event: PinEvent) {
+        let place = self.0.partition_point(|other| other.at() <= event.at());
+        self.0.insert(place, event);
+    }
+    /// When the next one is due.
+    pub fn next(&self) -> Option<Ns> {
+        self.0.front().map(PinEvent::at)
+    }
+    /// One that has happened by `now`.
+    pub fn take(&mut self, now: Ns) -> Option<PinEvent> {
+        self.0.pop_front_if(|event| event.at() <= now)
     }
 }
 

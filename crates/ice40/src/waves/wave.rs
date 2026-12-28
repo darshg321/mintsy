@@ -126,6 +126,12 @@ impl Wave {
         let [a, b, c, d] = self.0;
         Self([a >> 1 | b << 63, b >> 1 | c << 63, c >> 1 | d << 63, d >> 1])
     }
+    /// From this position on it stays as it is there.
+    #[must_use]
+    pub fn held_from(self, position: usize) -> Self {
+        let before = Self::first(position);
+        self & before | Self::splat(self.bit(position)) & !before
+    }
     /// High at `k` when the level changes between the positions `k` and `k + 1`.
     pub fn moves(self) -> Self {
         (self ^ self.earlier()) & Self::first(POSITIONS - 1)
@@ -192,6 +198,9 @@ mod tests {
                 assert_eq!(a.later_by_stage(stage), wave(|k| k >= 1 << stage && a.bit(k - (1 << stage))));
             }
             assert_eq!(a.earlier(), wave(|k| k + 1 < POSITIONS && a.bit(k + 1)));
+            for from in [0, 5, 64, 255] {
+                assert_eq!(a.held_from(from), wave(|k| a.bit(k.min(from))));
+            }
             assert_eq!(a.moves(), wave(|k| k + 1 < POSITIONS && a.bit(k) != a.bit(k + 1)));
             for from in [0, 1, 63, 64, 130, 255] {
                 assert_eq!(a.next(from), (from..POSITIONS).find(|k| a.bit(*k)));

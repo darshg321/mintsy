@@ -80,16 +80,28 @@ pub(crate) struct PinInfo {
     pub wants_bits: bool,
     /// Absolute maximum ratings, when known.
     pub survives: Option<(f64, f64)>,
+    /// The net it belongs to, while the plug-in it is a contact of is pulled out.
+    pub home: u32,
+}
+
+impl PinInfo {
+    pub fn hears_bits(&self) -> bool {
+        self.wants_edges || self.wants_bits
+    }
 }
 
 pub(crate) struct PartInfo {
     pub reference: String,
     pub model: String,
     pub external: bool,
+    /// A plug-in that is pulled out. Its pins are on no net then.
+    pub loose: bool,
     pub pins: Vec<PinId>,
     pub io_volts: f64,
     pub rails: Vec<Rail>,
     pub powered: bool,
+    /// It has had its supply at some time, so somebody may have switched it off on purpose.
+    pub ran: bool,
     pub electrical: bool,
 }
 
@@ -114,6 +126,10 @@ pub(crate) struct Core {
     pub pin_info: Vec<PinInfo>,
     pub solver: Solver,
     pub paths: Paths,
+    /// Parts that pass on power between a source and each net, as of the last look for causes.
+    pub depths: Vec<u32>,
+    /// Since when each net leaves parts without the supply they need.
+    pub lacking: Vec<Option<Ns>>,
     /// Collected until all parts have started, then built into `paths`.
     pub joins: Vec<Join>,
     /// Parts to call when a net moves: those with `settle`, and those supplied from it.
@@ -189,6 +205,8 @@ impl Core {
             pin_info: Vec::new(),
             solver: Solver::default(),
             paths: Paths::default(),
+            depths: Vec::new(),
+            lacking: Vec::new(),
             joins: Vec::new(),
             electrical_on: Lists::default(),
             supplied_by: Lists::default(),
@@ -350,6 +368,7 @@ impl Core {
                 self.findings.push(finding);
             }
         }
+        self.find_causes();
     }
     /// The same was reported before and only has to be counted. Spares making a long story.
     pub fn known(&mut self, severity: Severity, topic: impl Into<Topic>, refs: &[&str]) -> bool {

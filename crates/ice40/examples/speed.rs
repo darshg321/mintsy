@@ -1,6 +1,6 @@
-//! How fast designs run: `cargo run --profile fast -p ice40 --example speed -- [--ms N] [--events] file.bin ...`.
+//! How fast designs run: `cargo run --profile fast -p ice40 --example speed -- [--ms N] [--events] [--uart PIN] file.bin ...`.
 //! All pads stay high, as idle serial lines and released buttons do, except a clock of 15 MHz at pin 15 for designs that
-//! use it. `--events` takes the slower evaluator. Time is processor time of this thread, so that other programs disturb less.
+//! use it. `--events` takes the slower evaluator, `--uart` sends characters at 3 Mbaud to a pin of the SG48. Time is processor time of this thread, so that other programs disturb less.
 use ice40::bitstream::Bitstream;
 use ice40::clockwork::Clockwork;
 use ice40::design::Design;
@@ -15,12 +15,16 @@ fn worked(since: Instant) -> f64 {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let (mut ms, mut waves) = (20, true);
+    let (mut ms, mut waves, mut uart) = (20, true, None);
     let mut arguments = std::env::args().skip(1);
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--ms" => {
                 ms = arguments.next().ok_or("--ms needs a number")?.parse()?;
+                continue;
+            }
+            "--uart" => {
+                uart = Some(arguments.next().ok_or("--uart needs a pin")?);
                 continue;
             }
             "--events" => {
@@ -44,12 +48,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             clocks.set_beat(&mut design, input, Some(Beat { start: 0, rising: true, rate: Rate::new(15_000_000, 1) }), 0);
             clocks.update(&mut design, 0);
         }
+        let uart_input = uart.as_ref().and_then(|pin: &String| {
+            let pio = design.device.package("sg48")?.iter().find(|p| p.0 == pin)?.1;
+            Some(design.pad(pio)?.input)
+        });
         // oscillators and PLLs start in the first 200 us
-        let (mut now, mut changes, mut from, mut evaluations) = (0, 0_u64, 0.0, 0);
+        let (mut now, mut changes, mut from, mut evaluations) = (0_u64, 0_u64, 0.0, 0);
         for end in [200_000, 200_000 + ms * 1_000_000] {
             (changes, from, evaluations) = (0, worked(started), design.engine.evaluations());
             while now < end {
-                now = clocks.run(&mut design, end);
+                // a character of 10 bits every 11 bits, with a pattern that changes
+                let bit = now * 3 / 1_000;
+                let stop = if uart.is_some() { ((bit + 1) * 1_000).div_ceil(3).min(end) } else { end };
+                if let Some(input) = uart_input {
+                    let level = bit % 11 > 8 || bit % 11 > 0 && (bit / 11 * 0x9E37_79B9) >> (bit % 11) & 1 == 1;
+                    design.engine.set(input, level);
+                }
+                now = clocks.run(&mut design, stop);
                 changes += 1;
                 if design.engine.take_changed() {
                     clocks.update(&mut design, now);

@@ -4,19 +4,38 @@ use crate::args::Args;
 use crate::commands::{Does, find};
 use crate::session::Session;
 use serde_json::{Map, Value, json};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
+
+/// Names a folder of one's own for sessions, apart from all others on this computer.
+const SESSIONS: &str = "BOARDSIM_SESSIONS";
+
+static APART: OnceLock<PathBuf> = OnceLock::new();
+
+/// From now on this program neither sees nor shows a board outside of a folder of its own. Every test calls this first: a board
+/// that somebody uses on this computer must not make it fail, and it must not touch that board.
+pub fn keep_apart() {
+    APART.get_or_init(|| std::env::temp_dir().join(format!("boardsim-apart-{}", std::process::id())));
+}
 
 /// Only this user can enter it.
 fn folder() -> Result<PathBuf, String> {
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|folder| folder.is_dir());
     let me = std::fs::metadata("/proc/self").map_err(|error| format!("/proc/self: {error}"))?.uid();
-    let folder = runtime.map_or_else(|| std::env::temp_dir().join(format!("boardsim-{me}")), |folder| folder.join("boardsim"));
+    let folder = |name: &str| std::env::var_os(name).map(PathBuf::from).filter(|folder| folder.is_dir());
+    let folder = if cfg!(test) {
+        // tests must not depend on the boards that somebody runs on this computer, nor on each other
+        std::env::temp_dir().join(format!("boardsim-test-{}-{:?}", std::process::id(), std::thread::current().id()))
+    } else if let Some(own) = APART.get().cloned().or_else(|| folder(SESSIONS)) {
+        own
+    } else {
+        folder("XDG_RUNTIME_DIR")
+            .map_or_else(|| std::env::temp_dir().join(format!("boardsim-{me}")), |folder| folder.join("boardsim"))
+    };
     let failed = |error: std::io::Error| format!("{}: {error}", folder.display());
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&folder).map_err(failed)?;
     let own = std::fs::metadata(&folder).map_err(failed)?;
@@ -138,8 +157,14 @@ pub fn on_board(session: &Session, name: &str, given: Map<String, Value>) -> Res
 /// A board that another program runs.
 #[derive(Clone)]
 pub struct Remote {
+    name: String,
     connection: Arc<Mutex<BufReader<UnixStream>>>,
 }
+
+/// A program that is well says at once which board it has.
+const PATIENCE: Duration = Duration::from_secs(1);
+/// Somebody who waits for a result asks this often whether the other program still lives.
+const DOUBT: Duration = Duration::from_secs(5);
 
 impl Remote {
     pub fn connect(name: &str) -> Result<Self, String> {
@@ -149,7 +174,11 @@ impl Remote {
             let hint = if others.is_empty() { "none is; `load` one".into() } else { format!("there are {}", others.join(", ")) };
             format!("no board called {name} is running; {hint}")
         })?;
-        Ok(Self { connection: Arc::new(Mutex::new(BufReader::new(stream))) })
+        Ok(Self { name: name.into(), connection: Arc::new(Mutex::new(BufReader::new(stream))) })
+    }
+    /// What the program says about its board, or `None` when it does not answer: it may hang, or be stopped.
+    pub fn about(name: &str) -> Option<Value> {
+        Self::connect(name).ok()?.ask("sessions", &Map::new(), PATIENCE, || false).ok()
     }
     /// Its program closes the connection when it ends.
     pub fn wait_for_the_end(&self) {
@@ -157,19 +186,58 @@ impl Remote {
         let _ = connection.get_ref().set_read_timeout(Some(Duration::from_secs(10)));
         let _ = connection.read_line(&mut String::new());
     }
+    /// Carries out a command there. It may take long, but not longer than the other program lives.
     pub fn call(&self, name: &str, given: &Map<String, Value>) -> Result<Value, String> {
+        self.ask(name, given, DOUBT, || Self::about(&self.name).is_some())
+    }
+    /// `goes_on` is asked whenever no answer has come for so long.
+    fn ask(
+        &self,
+        name: &str,
+        given: &Map<String, Value>,
+        patience: Duration,
+        goes_on: impl Fn() -> bool,
+    ) -> Result<Value, String> {
         const LOST: &str = "the running board has gone";
         let mut connection = self.connection.lock().unwrap_or_else(PoisonError::into_inner);
+        let _ = connection.get_ref().set_read_timeout(Some(patience));
         let request = json!({ "command": name, "arguments": given });
         writeln!(connection.get_mut(), "{request}").map_err(|_| LOST.to_owned())?;
-        let mut line = String::new();
-        if connection.read_line(&mut line).map_err(|_| LOST.to_owned())? == 0 {
-            return Err(LOST.into());
+        let mut line = Vec::new();
+        while !line.ends_with(b"\n") {
+            match connection.read_until(b'\n', &mut line) {
+                Ok(0) => return Err(LOST.into()),
+                Ok(_) => {}
+                Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) && goes_on() => {}
+                Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                    return Err(format!("the program that runs {} does not answer any more", self.name));
+                }
+                Err(_) => return Err(LOST.into()),
+            }
         }
-        let mut reply: Value = serde_json::from_str(&line).map_err(|error| format!("not understood: {error}"))?;
+        let mut reply: Value = serde_json::from_slice(&line).map_err(|error| format!("not understood: {error}"))?;
         match reply["error"].as_str() {
             Some(error) => Err(error.to_owned()),
             None => Ok(reply["result"].take()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn nobody_waits_for_a_program_that_hangs() {
+        // the kernel takes connections for it, but it never looks at them
+        let _hangs = UnixListener::bind(folder().unwrap().join("hangs.sock")).unwrap();
+        let start = Instant::now();
+        assert!(running().contains(&"hangs".to_owned()));
+        assert_eq!(Remote::about("hangs"), None);
+        let error = Remote::connect("hangs").unwrap().call("state", &Map::new()).unwrap_err();
+        assert!(error.contains("hangs does not answer any more"), "{error}");
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::fs::remove_dir_all(folder().unwrap()).unwrap();
     }
 }

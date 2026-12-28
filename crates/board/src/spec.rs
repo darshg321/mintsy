@@ -44,6 +44,9 @@ pub struct PartSpec {
     /// Plugged into a connector rather than soldered on.
     #[serde(default)]
     pub external: bool,
+    /// A plug that is not in its connector at the start.
+    #[serde(default)]
+    pub pulled_out: bool,
     #[serde(default)]
     pub params: Map<String, Value>,
     pub pins: Vec<PinSpec>,

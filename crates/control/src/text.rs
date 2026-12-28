@@ -84,11 +84,12 @@ fn array(list: &[Value], indent: usize, out: &mut String) {
                 Some(other) => other,
                 None => "",
             };
-            let times = map.get("times").and_then(Value::as_u64).filter(|times| *times > 1);
-            let times = times.map_or_else(String::new, |times| format!(" ({times} times)"));
+            // what is wrong from the start needs no time
+            let since = map.get("since").and_then(Value::as_f64).filter(|since| *since >= 0.001);
+            let since = since.map_or_else(String::new, |since| format!(" (since {since:.3} s)"));
             let explains = map.get("explains").and_then(Value::as_u64).filter(|count| *count > 0);
             let explains = explains.map_or_else(String::new, |count| format!("; explains {count} more"));
-            *out += &format!("{margin}{severity:<8} {}{times}{explains}\n", short(&map["message"]));
+            *out += &format!("{margin}{severity:<8} {}{since}{explains}\n", short(&map["message"]));
             for (what, shows) in map.get("evidence").and_then(Value::as_object).into_iter().flatten() {
                 *out += &format!("{margin}{:<8}   {what}: {}\n", "", short(shows));
             }
@@ -121,7 +122,7 @@ mod tests {
     fn a_result_is_laid_out_for_people() {
         let value = json!({
             "time": 1.5, "volts": { "+3V3": 3.3, "/SDA": null }, "good": true, "findings": [
-                { "severity": "error", "message": "U3 has no supply", "times": 3, "explains": 2, "evidence": { "+3V3": "0.10 V" } }, { "severity": "info", "message": "small", "times": 1 },
+                { "severity": "error", "message": "U3 has no supply", "since": 0.25, "explains": 2, "evidence": { "+3V3": "0.10 V" } }, { "severity": "info", "message": "small", "since": 0.0 },
             ],
             "pins": [{ "pin": "1", "net": "GND" }, { "pin": "12", "net": null, "name": "EN" }], "notes": null, "text": "a\nb\n",
         });
@@ -129,7 +130,7 @@ mod tests {
             "good  yes",
             "time  1.5",
             "findings",
-            "  error    U3 has no supply (3 times); explains 2 more",
+            "  error    U3 has no supply (since 0.250 s); explains 2 more",
             "             +3V3: 0.10 V",
             "  note     small",
             "pins",

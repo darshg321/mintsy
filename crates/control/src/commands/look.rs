@@ -36,7 +36,7 @@ pub fn check(args: &Args) -> Result<Value> {
     let mut result = json!({
         "board": world.loaded.spec.name, "good": is_good(&findings), "findings": listed(&findings, true),
         "simulated": simulated(&world), "library_lacks": missing_in(&world.loaded),
-        "copper": if copper.compared { compared } else { json!("no board file") },
+        "copper": if copper.compared { compared } else { json!("no board file") }, "notes": world.loaded.notes,
     });
     if args.flag("full") {
         result["parts"] = json!(world.loaded.coverage);
@@ -87,7 +87,7 @@ pub fn listed(findings: &[Finding], all: bool) -> Vec<Value> {
         let evidence: Map<String, Value> = f.evidence.iter().map(|e| (e.what.clone(), json!(e.shows))).collect();
         json!({
             "severity": f.severity, "kind": f.kind, "parts": f.parts, "nets": f.nets, "message": f.message, "evidence": evidence,
-            "first_at": seconds(f.first_ns), "times": f.count, "explains": follows(at),
+            "since": seconds(f.first_ns), "explains": follows(at),
             "because_of": f.cause.map(|cause| findings[cause].message.as_str()),
         })
     };
@@ -100,7 +100,7 @@ fn simulated(world: &World) -> Value {
 }
 
 /// State and program of each processor; the rest is in `part`.
-fn processors(status: &Value) -> Value {
+pub(super) fn processors(status: &Value) -> Value {
     let short = |(name, status): (&String, &Value)| {
         let mut short = json!({ "state": status["state"], "program": status["firmware"] });
         if let Some(trouble) = [&status["lockup"], &status["crash"]].into_iter().find(|trouble| trouble.is_string()) {
@@ -111,7 +111,7 @@ fn processors(status: &Value) -> Value {
     status.as_object().into_iter().flatten().map(short).collect()
 }
 
-fn without_supply(describe: &Value) -> Vec<String> {
+pub(super) fn without_supply(describe: &Value) -> Vec<String> {
     let parts = describe["parts"].as_object().into_iter().flatten();
     parts.filter(|(_, part)| part["powered"] == false).map(|(name, _)| name.clone()).collect()
 }
@@ -129,7 +129,7 @@ pub fn rails(spec: &board::BoardSpec) -> Vec<String> {
     spec.nets.iter().filter(|net| plus.contains(net.as_str()) && !minus.contains(net.as_str())).cloned().collect()
 }
 
-fn volts(value: Option<f64>) -> Value {
+pub(super) fn volts(value: Option<f64>) -> Value {
     value.map_or(Value::Null, |volts| json!((volts * 1000.0).round() / 1000.0 + 0.0))
 }
 
@@ -148,7 +148,7 @@ fn lit(state: &Value) -> Option<Vec<String>> {
     (!known.is_empty()).then(|| known.concat())
 }
 
-fn lamps(describe: &Value) -> Value {
+pub(super) fn lamps(describe: &Value) -> Value {
     let parts = describe["parts"].as_object().into_iter().flatten();
     let shown = |(name, part): (&String, &Value)| {
         let lit = lit(&part["state"])?;
@@ -171,6 +171,7 @@ pub fn overview(world: &mut World, full: bool) -> Value {
     let mut result = json!({
         "board": spec.name, "simulated": simulated(world), "library_lacks": missing_in(&world.loaded), "processors": status,
         "programs": programs, "plugs": plugs, "faults": spec.faults, "supplies": rails(spec), "screens": screens, "findings": findings,
+        "notes": world.loaded.notes,
     });
     if full {
         let part =
@@ -191,6 +192,11 @@ pub fn state(world: &mut World, args: &Args) -> Result {
         describe["findings"] = json!(listed(&world.findings(), true));
         return Ok(Answer::Now(describe));
     }
+    Ok(Answer::Now(brief_state(world, &describe)))
+}
+
+/// The state that people ask for: `describe` is what the board says about itself.
+pub(super) fn brief_state(world: &mut World, describe: &Value) -> Value {
     let mut supplies = Map::new();
     for net in rails(&world.loaded.spec) {
         let value = volts(world.volts(&net));
@@ -198,11 +204,11 @@ pub fn state(world: &mut World, args: &Args) -> Result {
     }
     let ports: Vec<Value> = world.ports().iter().map(super::serial::shown).collect();
     let [errors, warnings, notes] = [Severity::Error, Severity::Warning, Severity::Info].map(|severity| world.count(severity));
-    Ok(Answer::Now(json!({
-        "time": seconds(world.now()), "processors": processors(&world.machine.status()), "volts": supplies, "leds": lamps(&describe),
-        "without_supply": without_supply(&describe), "serial_ports": ports, "trouble": world.trouble, "errors": errors,
+    json!({
+        "time": seconds(world.now()), "processors": processors(&world.machine.status()), "volts": supplies, "leds": lamps(describe),
+        "without_supply": without_supply(describe), "serial_ports": ports, "trouble": world.trouble, "errors": errors,
         "warnings": warnings, "notes": notes,
-    })))
+    })
 }
 
 pub fn findings(world: &mut World, args: &Args) -> Result {

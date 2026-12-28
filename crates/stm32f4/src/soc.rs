@@ -19,7 +19,7 @@ use crate::spi::Spi;
 use crate::timer::Timer;
 use crate::usart::Usart;
 use crate::watchdog::{Iwdg, Wwdg};
-use board::{Fabric, Kind, Ns, PartId, PinEvent, Severity};
+use board::{Ahead, Fabric, Kind, Ns, PartId, PinEvent, Severity};
 use cortexm::{Bus, BusError, Cycles, Memory, Width};
 
 /// A block of registers. Numbers are zero-based: `Spi(0)` is SPI1.
@@ -204,6 +204,7 @@ pub struct Soc {
     /// Board event time the `BOARD` slot was computed from.
     board_event: Option<Ns>,
     heard: Vec<PinEvent>,
+    ahead: Ahead,
     /// Something happened at a pin that is no GPIO: a supply, the reset or the boot pin.
     pub(crate) disturbed: bool,
 }
@@ -243,6 +244,7 @@ impl Soc {
             reported: [0; 8],
             board_event: None,
             heard: Vec::new(),
+            ahead: Ahead::default(),
             disturbed: false,
         }
     }
@@ -315,24 +317,23 @@ impl Soc {
 
     /// Handle what the board did to our pins, then note when it next needs time. Call after touching the fabric.
     pub(crate) fn pump(&mut self, mem: &mut Memory) {
-        while self.fabric.has_events(self.part) {
+        let now = self.ns();
+        loop {
+            while let Some(event) = self.ahead.take(now) {
+                self.hear(mem, &event);
+            }
+            if !self.fabric.has_events(self.part) {
+                break;
+            }
             let mut heard = std::mem::take(&mut self.heard); // keeps its storage from call to call
             self.fabric.swap_events(self.part, &mut heard);
             for event in &heard {
-                match event {
-                    PinEvent::Level { pin, level, .. } => self.gpio_level(mem, *pin, *level),
-                    // timers, EXTI and polled inputs all work on edges
-                    PinEvent::Clock { pin, .. } => self.fabric.want_edges(*pin, true),
-                    PinEvent::Serial { pin, byte, .. } => {
-                        if let Some((port, pin)) = self.gpio.locate(*pin) {
-                            self.usart_hear(mem, self.gpio.signal_at(port, pin), *byte);
-                        }
-                    }
-                }
+                // another processor had its turn first and is ahead of us
+                if event.at() > now { self.ahead.keep(*event) } else { self.hear(mem, event) }
             }
             self.heard = heard;
         }
-        let next = self.fabric.next_event();
+        let next = [self.fabric.next_event(), self.ahead.next()].into_iter().flatten().min();
         if next != self.board_event {
             self.board_event = next;
             let at = next.map_or(NEVER, |ns| self.clock.cycles_at(ns));
@@ -340,11 +341,24 @@ impl Soc {
         }
     }
 
+    fn hear(&mut self, mem: &mut Memory, event: &PinEvent) {
+        match event {
+            PinEvent::Level { pin, level, .. } => self.gpio_level(mem, *pin, *level),
+            // timers, EXTI and polled inputs all work on edges
+            PinEvent::Clock { pin, .. } => self.fabric.want_edges(*pin, true),
+            PinEvent::Serial { pin, byte, .. } => {
+                if let Some((port, pin)) = self.gpio.locate(*pin) {
+                    self.usart_hear(mem, self.gpio.signal_at(port, pin), *byte);
+                }
+            }
+        }
+    }
+
     /// The core clock changed, so moments kept in nanoseconds fall on other cycles.
     pub(crate) fn clock_moved(&mut self) {
         self.board_event = None;
-        let at = self.fabric.next_event().map_or(NEVER, |ns| self.clock.cycles_at(ns));
-        self.events.set(slot::BOARD, at);
+        let next = [self.fabric.next_event(), self.ahead.next()].into_iter().flatten().min();
+        self.events.set(slot::BOARD, next.map_or(NEVER, |ns| self.clock.cycles_at(ns)));
         self.schedule_usb();
         self.rtc_clock_changed();
         for n in 0..self.usart.len() {

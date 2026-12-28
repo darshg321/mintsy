@@ -71,6 +71,8 @@ pub struct Fabric {
     pub(crate) ears: Vec<(PinId, Ears)>,
     /// The master's SDA pin by its SCL pin, for transactions that are played as edges.
     pub(crate) i2c_data: Vec<(PinId, PinId)>,
+    /// Bits per second by the master's SCL pin.
+    pub(crate) i2c_rates: Vec<(PinId, u32)>,
     /// Clock signal of the SPI byte that is being played as edges, `NONE` otherwise. The chips on it have heard the byte.
     pub(crate) expanding: u32,
     /// Chips that sent SPI bytes which were played as edges, and when the last edge is due. See `after_spi`.
@@ -151,6 +153,7 @@ impl Fabric {
             samples: Vec::new(),
             ears: Vec::new(),
             i2c_data: Vec::new(),
+            i2c_rates: Vec::new(),
             expanding: NONE,
             spi_free: Vec::new(),
             waves: vec![Vec::new(); nets],
@@ -211,6 +214,7 @@ impl Fabric {
                     wants_edges: false,
                     wants_bits: false,
                     survives: None,
+                    home: NONE,
                 });
             }
             let net_of =
@@ -243,21 +247,23 @@ impl Fabric {
                 core.crystals.push((net_of("OSC1"), net_of("OSC2"), part.param_f64("hz", 0.0)));
             }
             let model = models(part);
+            core.part_info.push(PartInfo {
+                reference: part.reference.clone(),
+                model: part.model.clone(),
+                external: part.external,
+                loose: false,
+                pins,
+                io_volts: 3.3,
+                rails: Vec::new(),
+                powered: false,
+                ran: false,
+                electrical: model.as_ref().is_some_and(|m| m.is_electrical()),
+            });
             if model.is_none() && processor == NONE && !NEED_NO_MODEL.contains(&part.model.as_str()) {
                 core.report(Severity::Info, Kind::Library, &[&part.reference], || {
                     format!("{} ({}) is not in the library: it does nothing here and its pins float", part.reference, part.value)
                 });
             }
-            core.part_info.push(PartInfo {
-                reference: part.reference.clone(),
-                model: part.model.clone(),
-                external: part.external,
-                pins,
-                io_volts: 3.3,
-                rails: Vec::new(),
-                powered: false,
-                electrical: model.as_ref().is_some_and(|m| m.is_electrical()),
-            });
             parts.push(model);
         }
         let mut fabric = Self::bare(core, parts, spec.name.clone());
@@ -265,6 +271,9 @@ impl Fabric {
             fabric.call(index, |part, ctx| part.start(ctx));
         }
         fabric.connect();
+        for (index, _) in spec.parts.iter().enumerate().filter(|(_, part)| part.external && part.pulled_out) {
+            fabric.move_plug(PartId(index as u32), false)?;
+        }
         // everything gets one look at the board, also parts whose nets never move
         for index in 0..fabric.parts.len() {
             if fabric.core.part_info[index].electrical {
@@ -275,6 +284,8 @@ impl Fabric {
             fabric.update_power(index);
         }
         fabric.settle();
+        fabric.core.lacking = vec![None; fabric.core.nets.len()];
+        fabric.core.find_causes();
         Ok(fabric)
     }
 
@@ -394,7 +405,8 @@ impl Fabric {
     fn move_pin(&mut self, pin: PinId, change: impl FnOnce(&mut Core) -> bool) {
         let stamp = self.core.at;
         self.core.at = self.after_spi(pin).unwrap_or(stamp);
-        if change(&mut self.core) {
+        // a clock that ended here may have set something going, although the pin itself stays as it was
+        if change(&mut self.core) || !self.core.queue.is_empty() {
             self.settle_one();
         }
         self.core.at = stamp;
@@ -527,6 +539,53 @@ impl Fabric {
         self.settle();
         result
     }
+    /// Pulls a plug-in out while everything runs, or puts it in. A model that knows how that is has a setting `connected`;
+    /// any other one just loses its contacts, and with them its supply.
+    pub fn plug(&mut self, reference: &str, plugged: bool) -> Result<(), String> {
+        let part = self.part(reference).ok_or_else(|| format!("no part {reference}"))?;
+        let index = part.0 as usize;
+        if !self.core.part_info[index].external {
+            return Err(format!("{reference} is soldered on"));
+        }
+        self.move_plug(part, plugged)?;
+        self.settle();
+        Ok(())
+    }
+    fn move_plug(&mut self, part: PartId, plugged: bool) -> Result<(), String> {
+        let index = part.0 as usize;
+        if let Some(model) = self.parts[index].as_mut().filter(|model| model.settings().iter().any(|s| s.key == "connected")) {
+            return model.set(&mut Ctx { core: &mut self.core, part }, "connected", &json!(plugged));
+        }
+        if self.core.part_info[index].loose != plugged {
+            return Ok(());
+        }
+        self.core.part_info[index].loose = !plugged;
+        let pins = self.core.part_info[index].pins.clone();
+        for pin in &pins {
+            let (at, home) = (pin.0 as usize, &mut self.core.pin_info[pin.0 as usize].home);
+            if plugged {
+                self.core.pins[at].net = *home;
+            } else {
+                *home = std::mem::replace(&mut self.core.pins[at].net, NONE);
+            }
+        }
+        self.core.solver.plug(&pins, part, plugged);
+        self.update_power(index);
+        if !plugged {
+            for pin in pins {
+                let was = std::mem::replace(&mut self.core.pins[pin.0 as usize].last_level, Level::Floating);
+                if was != Level::Floating && self.core.part_info[index].powered {
+                    self.call(index, |part, ctx| part.on_level(ctx, pin, Level::Floating));
+                }
+            }
+        }
+        Ok(())
+    }
+    /// Whether a plug-in is in. Parts that are soldered on always are.
+    pub fn is_plugged(&self, reference: &str) -> bool {
+        let Some(part) = self.part(reference) else { return false };
+        self.state(reference)["connected"].as_bool().unwrap_or(true) && !self.core.part_info[part.0 as usize].loose
+    }
     /// What `set` offers for a part, in a form a page can make controls of.
     pub fn settings(&self, reference: &str) -> Vec<Setting> {
         let part = self.part(reference).and_then(|part| self.parts[part.0 as usize].as_ref());
@@ -575,7 +634,7 @@ impl Fabric {
     pub fn findings(&self) -> &[Finding] {
         &self.core.findings
     }
-    /// `{name, time_ns, nets: {name: {volts}}, parts: {ref: {model, powered, state}}, findings: [...]}`
+    /// `{name, time_ns, nets: {name: {volts}}, parts: {ref: {model, powered, state}}, findings: [...]}`. A plug also has `plugged`.
     pub fn describe(&self) -> Value {
         let core = &self.core;
         let volts = |net: usize| core.net_volts(net as u32).map(|v| (v * 1e4).round() / 1e4);
@@ -587,13 +646,22 @@ impl Fabric {
             .zip(&self.parts)
             .map(|(info, part)| {
                 let state = part.as_ref().map(|p| p.describe());
-                (
-                    info.reference.clone(),
-                    json!({ "model": info.model, "external": info.external, "powered": info.powered, "state": state }),
-                )
+                let plugged = state.as_ref().and_then(|state| state["connected"].as_bool()).unwrap_or(true) && !info.loose;
+                let mut entry =
+                    json!({ "model": info.model, "external": info.external, "powered": info.powered, "state": state });
+                if info.external {
+                    entry["plugged"] = json!(plugged);
+                }
+                (info.reference.clone(), entry)
             })
             .collect();
         json!({ "name": self.name, "time_ns": core.now, "nets": nets, "parts": parts, "findings": core.findings })
+    }
+
+    /// What one part says about itself: `describe` without the rest.
+    pub fn state(&self, reference: &str) -> Value {
+        let part = self.part(reference).and_then(|part| self.parts[part.0 as usize].as_ref());
+        part.map_or(Value::Null, |part| part.describe())
     }
 
     // ---- internals -----------------------------------------------------------------------------------------
@@ -696,6 +764,7 @@ impl Fabric {
             return;
         }
         self.core.part_info[index].powered = on;
+        self.core.part_info[index].ran |= on;
         self.reset_bits(index);
         if !on {
             for at in 0..self.core.part_info[index].pins.len() {
@@ -704,6 +773,9 @@ impl Fabric {
             }
         }
         self.call(index, |part, ctx| part.on_power(ctx, on));
+        if on && !self.core.clocks.is_empty() {
+            self.tell_clocks(index);
+        }
     }
 
     fn raise_levels(&mut self, net: u32) {
@@ -712,11 +784,15 @@ impl Fabric {
         }
         let volts = self.core.solver.volts[net as usize];
         let (low, high) = self.core.nets[net as usize].window;
-        let mut suspect = volts < low || volts > high || !self.core.electrical_on.range(net).is_empty();
+        let mut suspect =
+            volts < low || volts > high || !self.core.electrical_on.range(net).is_empty() || self.core.solver.is_fought_over(net);
         for index in self.core.solver.net_pins.range(net) {
             let id = self.core.solver.net_pins.at(index);
             let drive = &self.core.solver.drives[id as usize];
             let pin = &mut self.core.pins[id as usize];
+            if pin.net != net {
+                continue; // of a plug-in that is pulled out
+            }
             suspect |= drive.siemens > 0.0 && ((drive.volts - volts) * drive.siemens).abs() > pin.amps_max.min(LOGIC_AMPS);
             let level = level_at(volts, pin.vil_max, pin.vih_min);
             if level == pin.last_level {
@@ -746,8 +822,8 @@ impl Fabric {
         let volts = self.core.net_volts(net);
         for index in self.core.solver.net_pins.range(net) {
             let id = self.core.solver.net_pins.at(index);
-            let Pin { watched, part, .. } = self.core.pins[id as usize];
-            if watched && self.core.part_info[part.0 as usize].powered {
+            let Pin { watched, part, net: own, .. } = self.core.pins[id as usize];
+            if watched && own == net && self.core.part_info[part.0 as usize].powered {
                 self.call(part.0 as usize, |part, ctx| part.on_volts(ctx, PinId(id), volts));
             }
         }
