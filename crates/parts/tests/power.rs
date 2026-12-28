@@ -103,7 +103,7 @@ fn a_reversed_battery_is_blocked_by_the_fet() {
 #[test]
 fn a_reversed_battery_without_protection_destroys_things() {
     let fabric = modified(&["Q1 Resistor 1=/VBAT_IN 2=+BATT ohms:0.01"], &["BAT1 Battery POS=GND NEG=/VBAT_IN volts:7.4"]);
-    assert!(message(&fabric, "over-voltage").contains("below ground"), "{:#?}", fabric.findings());
+    assert!(message(&fabric, "limits").contains("+BATT: -"), "{:#?}", fabric.findings());
 }
 
 #[test]
@@ -111,7 +111,7 @@ fn one_cell_is_too_little_for_the_buck() {
     let mut fabric = mini_air(&["BAT1 Battery POS=/VBAT_IN NEG=GND volts:3.7"]);
     assert!(close(volts(&fabric, "+BATT"), 3.7, 0.01));
     assert!(volts(&fabric, "+5V").is_some_and(|v| v < 0.01));
-    let text = message(&fabric, "undervoltage-lockout");
+    let text = message(&fabric, "power");
     assert!(text.contains("U5") && text.contains("3.70 V") && text.contains("4.10 V"), "{text}");
     // a fresh cell starts it, and hysteresis keeps it going below the start voltage
     fabric.set("BAT1", "volts", &json!(4.2)).expect("setting");
@@ -127,15 +127,15 @@ fn a_short_on_one_rail_takes_down_only_that_rail() {
     let fabric = mini_air(&[BATTERY, "R99 Resistor 1=+3.3V 2=GND ohms:0.01"]);
     assert!(volts(&fabric, "+3.3V").is_some_and(|v| v < 0.05));
     assert!(powered(&fabric, "U2"), "the gyro has its own regulator");
-    assert_eq!(codes(&fabric), ["supply-short"]);
-    let text = message(&fabric, "supply-short");
+    assert_eq!(codes(&fabric), ["power"]);
+    let text = message(&fabric, "power");
     assert!(text.contains("U3") && text.contains("+3.3V") && text.contains("R99"), "{text}");
 
     let mut fabric = mini_air(&[BATTERY, "R99 Resistor 1=+5V 2=GND ohms:0.01"]);
     fabric.advance_to(100_000_000);
     assert!(!powered(&fabric, "U2"));
-    assert_eq!(codes(&fabric), ["supply-short"]);
-    assert!(message(&fabric, "supply-short").contains("U5"));
+    assert_eq!(codes(&fabric), ["power"]);
+    assert!(message(&fabric, "power").contains("U5"));
 }
 
 #[test]
@@ -152,7 +152,7 @@ fn a_buck_recovers_when_the_overload_goes_away() {
 #[test]
 fn a_battery_short_burns() {
     let fabric = mini_air(&[BATTERY, "R99 Resistor 1=/VBAT_IN 2=GND ohms:0.01"]);
-    let text = message(&fabric, "supply-short");
+    let text = message(&fabric, "power");
     assert!(text.contains("BAT1") && text.contains("247 A") && text.contains("R99"), "{text}");
     assert!(!powered(&fabric, "U2"));
 }
@@ -164,7 +164,7 @@ fn wires_from_one_battery_pole_are_connected() {
     assert!(close(volts(&fabric, "/V_ESC"), 7.4, 0.01) && close(volts(&fabric, "/VBAT_IN"), 7.4, 0.01));
     // the ESC cable of Mini-Air issue B1: battery plus on the ground pin of the board
     let fabric = mini_air(&["BAT1 Battery POS=/VBAT_IN POS=GND NEG=GND NEG=/V_ESC volts:7.4"]);
-    assert!(message(&fabric, "supply-short").contains("BAT1"));
+    assert!(message(&fabric, "power").contains("BAT1"));
 }
 
 #[test]
@@ -172,15 +172,15 @@ fn a_shorted_usb_port_switches_off() {
     let mut fabric = mini_air(&[USB, "R99 Resistor 1=/VBUS 2=GND ohms:0.01"]);
     fabric.advance_to(5_000_000);
     assert_eq!(state(&fabric, "PC1")["tripped"], json!(true));
-    assert!(message(&fabric, "supply-short").contains("/VBUS"));
+    assert!(message(&fabric, "power").contains("/VBUS"));
 }
 
 #[test]
 fn a_missing_divider_resistor_lets_the_buck_run_away() {
     let fabric = modified(&["R4 REMOVED"], &["BAT1 Battery POS=/VBAT_IN NEG=GND volts:11.1"]);
     assert!(volts(&fabric, "+5V").is_some_and(|v| v > 10.0), "{:?}", volts(&fabric, "+5V"));
-    assert!(message(&fabric, "buck-feedback").contains("U5"));
-    let damaged: Vec<_> = fabric.findings().iter().filter(|f| f.code == "over-voltage").map(|f| f.refs[0].clone()).collect();
+    assert!(message(&fabric, "power").contains("U5"));
+    let damaged: Vec<_> = fabric.findings().iter().filter(|f| f.code == "limits").map(|f| f.refs[0].clone()).collect();
     assert_eq!(damaged, ["U5", "U3", "U8"], "the module takes 7 V on its own output pin");
     // without the lower one the output equals the reference voltage
     let fabric = modified(&["R5 REMOVED"], &[BATTERY]);
@@ -190,19 +190,19 @@ fn a_missing_divider_resistor_lets_the_buck_run_away() {
 #[test]
 fn design_mistakes_are_found() {
     let fabric = modified(&["R1 REMOVED"], &[BATTERY]);
-    assert!(message(&fabric, "usb-cc").contains("CC2"));
+    assert!(message(&fabric, "power").contains("CC2"));
 
     let fabric = modified(&["R6 Resistor 1=+3.3V 2=/LED ohms:0.01"], &[BATTERY]);
-    assert!(message(&fabric, "overcurrent").contains("D1"));
+    assert!(message(&fabric, "limits").contains("D1"));
 
     let fabric = modified(&["C1 Capacitor 1=+BATT 2=GND farads:22e-6 volts_max:6.3"], &[BATTERY]);
-    assert!(message(&fabric, "capacitor-voltage").contains("C1"));
+    assert!(message(&fabric, "limits").contains("C1"));
 
     let fabric = modified(&["Q1 PMosfet G=- S=+BATT D=/VBAT_IN"], &[BATTERY]);
     assert!(close(volts(&fabric, "+BATT"), 6.75, 0.02), "through the body diode: {:?}", volts(&fabric, "+BATT"));
 
     let fabric = modified(&["U3 Ldo IN=+BATT EN=+BATT OUT=+3.3V GND=GND volts:3.3"], &[BATTERY]);
-    assert!(message(&fabric, "over-voltage").contains("U3"));
+    assert!(message(&fabric, "limits").contains("U3"));
 
     let fabric = modified(&["U3 Ldo IN=+5V EN=- OUT=+3.3V GND=GND volts:3.3"], &[BATTERY]);
     assert_eq!(state(&fabric, "U3")["enabled"], json!(false), "the LP5912 pulls EN down");
@@ -244,7 +244,7 @@ fn a_regulator_on_a_weak_supply_is_explained() {
         "R2 Resistor 1=+3.3V 2=GND ohms:47",
     ]);
     fabric.advance_to(100_000_000);
-    let text = message(&fabric, "supply-too-weak");
+    let text = message(&fabric, "power");
     assert!(text.contains("U3") && text.contains("/IN"), "{text}");
 }
 
@@ -268,18 +268,18 @@ fn a_buck_outside_its_ratings_is_reported() {
     let four_cells = "BAT1 Battery POS=/VBAT_IN NEG=GND volts:14.8";
     let fabric = modified(&["R5 Resistor 1=/FB 2=GND ohms:680"], &[four_cells]);
     assert!(close(volts(&fabric, "+5V"), 9.36, 0.01), "{:?}", volts(&fabric, "+5V"));
-    assert!(message(&fabric, "buck-range").contains("9.36 V"));
-    let damaged: Vec<_> = fabric.findings().iter().filter(|f| f.code == "over-voltage").map(|f| f.refs[0].clone()).collect();
+    assert!(message(&fabric, "power").contains("9.36 V"));
+    let damaged: Vec<_> = fabric.findings().iter().filter(|f| f.code == "limits").map(|f| f.refs[0].clone()).collect();
     assert!(damaged.contains(&"U5".to_string()), "{damaged:?}");
 
     let fabric = mini_air(&["BAT1 Battery POS=/VBAT_IN NEG=GND volts:5.6"]);
     assert!(close(volts(&fabric, "+5V"), 4.946, 0.002), "it works on the bench");
-    let text = message(&fabric, "buck-low-input");
+    let text = message(&fabric, "power");
     assert!(text.contains("6.4 V in") && text.contains("5.60 V"), "{text}");
 
     let pads = "U5 Buck VIN=+BATT VOUT=+5V SW=- FB=/FB EN=- GND=GND DNC=GND DNC=/ALONE";
     let fabric = modified(&[pads], &[BATTERY]);
-    assert_eq!(codes(&fabric), ["do-not-connect"]);
+    assert_eq!(codes(&fabric), ["conflict"]);
     assert!(fabric.findings()[0].message.contains("pin 7"), "{}", fabric.findings()[0].message);
 }
 
@@ -290,7 +290,7 @@ fn an_enable_divider_must_be_clear() {
         let bottom = format!("R31 Resistor 1=/EN 2=GND ohms:{ohms}");
         modified(&[ldo], &[BATTERY, "R30 Resistor 1=+5V 2=/EN ohms:30e3", &bottom])
     };
-    assert_eq!(codes(&divider("10e3")), ["enable-undefined"], "1.24 V");
+    assert_eq!(codes(&divider("10e3")), ["level"], "1.24 V");
     assert_eq!(codes(&divider("20e3")).len(), 0);
 }
 
@@ -299,7 +299,7 @@ fn an_ldo_in_dropout_says_so() {
     let fabric = modified(&["R4 Resistor 1=+5V 2=/FB ohms:6200"], &[BATTERY]);
     assert!(close(volts(&fabric, "+5V"), 3.293, 0.003), "{:?}", volts(&fabric, "+5V"));
     assert!(close(volts(&fabric, "+3.3V"), 3.293 - 0.18, 0.004), "{:?}", volts(&fabric, "+3.3V"));
-    assert!(message(&fabric, "ldo-dropout").contains("+5V"));
+    assert!(message(&fabric, "power").contains("+5V"));
 }
 
 #[test]
@@ -350,7 +350,7 @@ fn random_power_circuits_settle() {
         }
         let mut fabric = board(&lines.iter().map(String::as_str).collect::<Vec<_>>());
         fabric.advance_to(30_000_000);
-        if codes(&fabric).contains(&"unstable") {
+        if common::unsettled(&fabric) {
             unstable += 1;
             continue; // voltages are where the last pass left them
         }

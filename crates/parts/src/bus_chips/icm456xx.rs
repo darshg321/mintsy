@@ -7,7 +7,7 @@ use super::shell::{self, Device, Framing, Io, REGISTERS};
 use super::{Line, number_in, unknown, vector};
 use crate::bmp280::{Noise, noise_factor};
 use crate::icm42688p::fifo::{Fifo, Layout, Packet, Stored};
-use board::{Ns, Part, PartSpec, Setting, Severity};
+use board::{Kind, Ns, Part, PartSpec, Setting, Severity};
 use library::Figures;
 use serde_json::{Value, json};
 
@@ -183,7 +183,7 @@ impl Icm456xx {
     fn access_indirect(&mut self, io: &mut Io) -> bool {
         let busy = io.now() < self.ireg_busy_until;
         if busy {
-            io.warn("imu-ireg-too-fast", |name| {
+            io.warn(Kind::Signal, |name| {
                 format!("{name}: two accesses to indirect registers need 4 us between them; this one got lost")
             });
         } else {
@@ -215,7 +215,7 @@ impl Icm456xx {
 
     fn leaves_out(io: &mut Io, feature: &'static str) {
         let name = io.reference();
-        io.report(Severity::Info, "imu-not-simulated", &[&name, feature], || {
+        io.report(Severity::Info, Kind::Library, &[&name, feature], || {
             format!("the firmware uses {feature} of {name}, which this simulator leaves out")
         });
     }
@@ -241,7 +241,7 @@ impl Icm456xx {
             // 17.26: 6.4 kHz to 800 Hz need the low-noise mode, 6.25 Hz and less the low-power mode
             let fits = if low_power { rate >= 7 } else { (3..=12).contains(&rate) };
             if on && !fits {
-                io.warn("imu-rate-unsupported", |name| {
+                io.warn(Kind::Signal, |name| {
                     format!("{name}: the output rate with code {rate} does not exist in the power mode that is set")
                 });
             }
@@ -633,8 +633,8 @@ impl Icm456xx {
                 let gyro = power >> 2 & 3 >= 2 && reserved(self.bank[GYRO_CONFIG0] >> 4, 8);
                 if register == PWR_MGMT0 && (accel || gyro) {
                     let which = if accel { "accelerometer" } else { "gyro" };
-                    io.warn("imu-range-reserved", |name| {
-                        format!("{name}: the {which} is switched on with a range code that the datasheet reserves; set the range first")
+                    io.warn(Kind::Signal, |name| {
+                        format!("{name}: the {which} is switched on with a range code that does not exist")
                     });
                 }
                 self.configure(io);

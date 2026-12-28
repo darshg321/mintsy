@@ -9,7 +9,7 @@ use crate::gpio::{Drive, signal};
 use crate::interrupt::source;
 use crate::memory::Memory;
 use crate::soc::{Soc, Unit};
-use board::{SerialByte, Severity};
+use board::{Kind, SerialByte, Severity};
 use std::collections::VecDeque;
 
 // Interrupts
@@ -407,14 +407,14 @@ impl Soc {
         } else {
             let (name, theirs) = (format!("UART{n}"), byte.baud);
             let polarity = if byte.inverted == inverted { "" } else { ", inverted" };
-            self.fabric.report(Severity::Info, "uart-mismatch", &[&self.name, &name], || {
+            self.fabric.report(Severity::Info, Kind::Signal, &[&self.name, &name], || {
                 format!("{name} listens at {baud} baud but hears characters at {theirs} baud{polarity}; it receives garbage")
             });
             byte.heard_at(baud, inverted).map_or((0, FRM_ERR), |value| (value, 0))
         };
         if errors != 0 && byte.matches(baud, inverted) {
             let (name, format) = (format!("UART{n}"), self.uart[n].format());
-            self.fabric.report(Severity::Info, "uart-format", &[&self.name, &name], || {
+            self.fabric.report(Severity::Info, Kind::Signal, &[&self.name, &name], || {
                 format!("{name} expects {format} characters but hears another format; it reports framing or parity errors")
             });
         }

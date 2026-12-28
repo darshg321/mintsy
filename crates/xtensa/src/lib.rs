@@ -34,6 +34,9 @@ mod memory;
 mod op;
 mod pie;
 mod pie_table;
+mod poll;
+#[cfg(test)]
+mod poll_tests;
 #[cfg(test)]
 mod replay;
 mod runs;
@@ -115,6 +118,15 @@ pub trait Bus {
     /// True makes `run` return [`Stop::Requested`] before the next instruction. Looked at whenever `irq_lines` is.
     /// This is how a write to a reset or stall register ends the turn at once.
     fn stop(&self, _core: usize) -> bool {
+        false
+    }
+
+    /// Whether reading this address again gives the same value and changes nothing, for as long as nobody writes to the bus
+    /// and the time stays before `deadline`. Asked only about loops that keep reading, so it may take a few comparisons.
+    ///
+    /// With `true` the core skips rounds of such loops, see `poll`. When in doubt it is `false`, which only costs speed: for values
+    /// computed from the time of the read, for reads that do something, and for changes that do not move `deadline`.
+    fn steady(&self, _core: usize, _address: u32) -> bool {
         false
     }
 

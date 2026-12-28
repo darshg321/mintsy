@@ -173,8 +173,8 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
 /// Footprints that are only on the board are mostly test points. A net that goes to one of them goes somewhere.
 fn find_test_points(built: &mut Built, layout: &Layout) {
     let drawn: BTreeSet<&str> = built.coverage.iter().map(|part| part.reference.as_str()).collect();
-    for check in built.checks.iter_mut().filter(|check| check.code == checks::SINGLE_PIN_NET) {
-        let on_net = |pad: &&Pad| pad.net.is_some() && pad.net.as_ref() == check.refs.first();
+    for check in built.checks.iter_mut().filter(|check| check.message.ends_with(checks::NOWHERE)) {
+        let on_net = |pad: &&Pad| pad.net.is_some() && pad.net.as_ref() == check.nets.first();
         let extra = layout.pads.iter().filter(on_net).find(|pad| !drawn.contains(pad.reference.as_str()));
         if let Some(pad) = extra {
             check.severity = Severity::Info;
@@ -290,7 +290,7 @@ fn programs(harness: &Harness, spec: &BoardSpec, checks: &mut Vec<Finding>) -> R
     let processors = &spec.processors;
     if processors.is_empty() {
         let message = "no chip that runs a program was found that BoardSim has a CPU for; only the other parts are simulated";
-        checks.push(finding(Severity::Warning, "no-processor", &[], message.to_owned()));
+        checks.push(finding(Severity::Warning, board::Kind::Program, &[], &[], message.to_owned()));
     }
     let mut programs: Vec<Program> = harness.programs.values().cloned().collect();
     if let Some(file) = &harness.firmware {
@@ -314,7 +314,7 @@ fn programs(harness: &Harness, spec: &BoardSpec, checks: &mut Vec<Finding>) -> R
                 None => format!("{name} is not on the board"),
             };
             let message = format!("{} does not run: {why}", program.file.display());
-            checks.push(finding(Severity::Error, "program-unused", &[name], message));
+            checks.push(finding(Severity::Error, board::Kind::Program, &[name], &[], message));
         }
         known
     });
@@ -347,14 +347,8 @@ fn override_part(identified: &mut Identified, change: &Override, revalued: bool)
     Ok(())
 }
 
-fn finding(severity: Severity, code: &'static str, refs: &[&str], message: String) -> Finding {
-    // parts have a letter and a number, everything else is a net or a pin of a part
-    let is_part =
-        |name: &&&str| name.starts_with(|c: char| c.is_ascii_uppercase()) && name.ends_with(|c: char| c.is_ascii_digit());
-    let (parts, nets): (Vec<&str>, Vec<&str>) = refs.iter().partition(|name| is_part(name));
-    let mut finding = Finding::new(severity, code, &parts, &nets, message);
-    finding.refs = refs.iter().map(|text| (*text).to_owned()).collect();
-    finding
+fn finding(severity: Severity, kind: board::Kind, parts: &[&str], nets: &[&str], message: String) -> Finding {
+    Finding::new(severity, kind, parts, nets, message)
 }
 
 #[cfg(test)]

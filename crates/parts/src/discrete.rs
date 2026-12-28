@@ -1,6 +1,6 @@
 //! Discrete semiconductors in one package: diode pairs, clamps, multicolour LEDs and bipolar transistors.
 use crate::passive::{Junction, Lamp, join_pads};
-use board::{Branch, Ctx, Part, PartSpec, PinId, Severity};
+use board::{Branch, Ctx, Kind, Part, PartSpec, PinId, Severity};
 use serde_json::{Value, json};
 
 /// One junction of a `DiodeArray`, from its `junctions` param.
@@ -94,13 +94,13 @@ impl Part for DiodeArray {
             let (name, amps, limit) = (ctx.reference(), diode.amps, diode.amps_max);
             if amps > limit {
                 let net = ctx.net_name(junction.pins()[0]);
-                ctx.report(Severity::Error, "overcurrent", &[&name, &net], || {
+                ctx.report(Severity::Error, Kind::Limits, &[&name, &net], || {
                     format!("{name} carries {amps:.2} A from {net} but is rated for {limit:.2} A: it would burn out")
                 });
             } else if diode.breakdown && amps > 1e-3 {
                 let [high, low] = junction.pins().map(|pin| (ctx.net_name(pin), ctx.volts(pin).unwrap_or(0.0)));
                 let volts = diode.vf;
-                ctx.report(Severity::Warning, "clamp-conducts", &[&name, &high.0], || {
+                ctx.report(Severity::Warning, Kind::Limits, &[&name, &high.0], || {
                     format!(
                         "{name} limits {} to {:.1} V against {} and carries {:.0} mA all the time: it breaks down at {volts:.1} V, so \
                          the voltage there is too high for it",
@@ -275,12 +275,12 @@ impl Part for Bipolar {
         let grounded = ctx.net_name(wiring.emitter);
         let (amps, limit, gain) = (self.amps, self.amps_max, self.gain);
         if amps > limit {
-            ctx.report(Severity::Error, "overcurrent", &[&name], || {
+            ctx.report(Severity::Error, Kind::Limits, &[&name], || {
                 format!("{name} carries {amps:.2} A but is rated for {limit:.2} A: it would overheat")
             });
         } else if self.mode == Mode::Linear {
             let base_amps = self.base_amps;
-            ctx.report(Severity::Info, "transistor-half-on", &[&name], || {
+            ctx.report(Severity::Info, Kind::Level, &[&name], || {
                 format!(
                     "{name} is only partly on: {:.2} mA into its base ({base}, emitter on {grounded}) times a gain of {gain:.0} allows \
                      {:.1} mA. As a switch it needs a smaller base resistor",

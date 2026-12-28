@@ -160,7 +160,7 @@ fn banks_and_byte_mode() {
     assert_eq!(b.i2c_read(0x20, 0x1A, 3).unwrap(), [0x22; 3]);
     b.drive("~RESET", 0.0);
     assert!(b.i2c_read(0x20, 0, 1).is_none());
-    assert!(b.found("chip-held-in-reset"));
+    assert!(b.found("silent"));
     b.drive("~RESET", 3.3);
     assert_eq!(b.i2c_read(0x20, IOCON, 1).unwrap(), [0]);
 }
@@ -175,7 +175,7 @@ fn addresses() {
     pins[2].1 = "";
     let mut b = i2c("MCP23017-E/SO", &pins);
     assert!(b.i2c_read(0x25, 0, 1).is_none());
-    assert!(b.found("i2c-address-floating"));
+    assert!(b.found("level"));
 }
 
 /// The library over SPI: `0x40 | address << 1 | read`, register, value.

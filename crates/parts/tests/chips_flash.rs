@@ -92,7 +92,7 @@ fn nothing_changes_without_write_enable_or_while_busy() {
     let mut b = bench();
     b.transfer(&command(0x02, 0, &[0]));
     assert_eq!(b.transfer(&[0x05, 0])[1], 0);
-    assert!(b.found("flash-not-write-enabled"));
+    assert!(b.found("signal"));
     b.transfer(&[0x06]);
     assert_eq!(b.transfer(&[0x05, 0])[1], 0x02);
     b.transfer(&[0x04]);
@@ -176,7 +176,7 @@ fn protection_and_status_registers() {
     assert_eq!(b.transfer(&[0x05, 0])[1], 0x1C);
     program(&mut b, 0, &[0]);
     assert_eq!(read(&mut b, 0, 1), [0xFF]);
-    assert!(b.found("flash-protected"));
+    assert!(b.found("signal"));
     b.transfer(&[0x04]);
     b.transfer(&[0x50]);
     b.transfer(&[0x01, 0]); // volatile write: at once, lost at reset
@@ -208,7 +208,7 @@ fn write_protect_and_hold_pins() {
     b.transfer(&[0x06]);
     b.transfer(&[0x01, 0x00]);
     assert_eq!(b.transfer(&[0x05, 0])[1] & 0x81, 0x80);
-    assert!(b.found("flash-status-locked"));
+    assert!(b.found("signal"));
     b.drive("WP", 3.3);
     b.transfer(&[0x01, 0x00]);
     wait_ready(&mut b);
@@ -247,7 +247,7 @@ fn power_loss_keeps_data_but_not_a_running_program() {
     b.wait(100 * US);
     b.drive("+3V3", 0.0);
     b.drive("+3V3", 3.3);
-    assert!(b.found("flash-write-interrupted"));
+    assert!(b.found("signal"));
     b.wait(MS);
     b.transfer(&[0x06]);
     assert_eq!(b.transfer(&[0x05, 0])[1], 0, "no writes in the first 5 ms");
@@ -283,12 +283,11 @@ fn too_much_voltage_is_reported() {
     assert_eq!(b.transfer(&[0x9F, 0])[1], 0xEF, "out of spec, still alive");
     b.drive("+3V3", 0.0);
     b.drive("+3V3", 3.8);
-    assert!(b.found("supply-too-high") && !b.found("over-voltage"));
+    assert!(b.found("limits"));
     b.drive("+3V3", 5.0);
-    assert!(b.found("over-voltage"));
     let mut b = bench();
     b.drive("MOSI", 5.0);
-    assert!(b.found("over-voltage"), "a 5 V signal on a 3.3 V input");
+    assert!(b.found("limits"), "a 5 V signal on a 3.3 V input");
 }
 
 #[test]
@@ -324,7 +323,7 @@ fn clock_limits_depend_on_instruction_and_supply() {
         b.wait(50 * MS);
         b.hz = hz;
         b.transfer(&command(opcode, 0, &[0; 4]));
-        b.found("spi-too-fast")
+        b.found("limits")
     };
     assert!(!too_fast(3.3, 50_000_000, 0x03) && too_fast(3.3, 60_000_000, 0x03));
     assert!(!too_fast(3.3, 120_000_000, 0x0B) && too_fast(3.3, 140_000_000, 0x0B));
@@ -340,7 +339,7 @@ fn quad_enable_is_fixed_on_iq_parts() {
     b.transfer(&[0x01, 0, 0]);
     wait_ready(&mut b);
     assert_eq!(b.transfer(&[0x35, 0])[1], 0x02);
-    assert!(!b.found("flash-hold-floating"));
+    assert!(!b.found("level"));
     let mut b = bench_with("W25Q128JVSIM", json!({}));
     b.transfer(&[0x06]);
     b.transfer(&[0x31, 0x02]);
@@ -356,12 +355,12 @@ fn quad_enable_is_fixed_on_iq_parts() {
 fn writing_without_waiting_is_reported() {
     let mut b = bench();
     program(&mut b, 0, &[1]);
-    assert!(!b.found("flash-busy"));
+    assert!(!b.found("signal"));
     b.transfer(&[0x06]);
     b.transfer(&command(0x02, 0x100, &[1]));
     b.transfer(&[0x06]);
     b.transfer(&command(0x02, 0x200, &[2]));
-    assert!(b.found("flash-busy"));
+    assert!(b.found("signal"));
     wait_ready(&mut b);
     assert_eq!(read(&mut b, 0x200, 1), [0xFF]);
 }
@@ -371,12 +370,12 @@ fn writing_without_waiting_is_reported() {
 fn signal_limits_follow_the_supply() {
     let mut b = bench();
     b.drive("MOSI", 3.3);
-    assert!(!b.found("over-voltage"));
+    assert!(!b.found("limits"));
     b.drive("+3V3", 2.8);
-    assert!(!b.found("over-voltage"), "only judged when the chip starts");
+    assert!(!b.found("limits"), "only judged when the chip starts");
     b.drive("+3V3", 0.0);
     b.drive("+3V3", 2.8);
-    assert!(b.found("over-voltage"));
+    assert!(b.found("limits"));
 }
 
 /// 6.1: modes 0 and 3.

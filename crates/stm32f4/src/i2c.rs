@@ -7,7 +7,7 @@ use crate::alternate::Signal;
 use crate::dma::NO_STREAM;
 use crate::events::{NEVER, slot};
 use crate::soc::Soc;
-use board::{I2cResult, Level, Severity};
+use board::{I2cResult, Kind, Level, Severity};
 use cortexm::{Cycles, Memory};
 
 const PE: u32 = 1;
@@ -129,10 +129,8 @@ impl Soc {
         let wrong = self.gpio.ports[port].push_pull(pin);
         if wrong {
             let (mcu, name) = (self.mcu_name.clone(), format!("I2C{}", n + 1));
-            self.fabric.report(Severity::Error, "i2c-push-pull", &[&mcu, &name], || {
-                format!(
-                    "the firmware sets the {name} data pin of {mcu} to push-pull; it must be open-drain, or no chip can answer"
-                )
+            self.fabric.report(Severity::Error, Kind::Conflict, &[&mcu, &name], || {
+                format!("the {name} data pin of {mcu} drives the wire high instead of letting go, so no chip can answer")
             });
         }
         wrong

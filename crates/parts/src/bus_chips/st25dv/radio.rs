@@ -1,6 +1,7 @@
 //! What a phone at the antenna of an ST25DV does and sees (chapters 5.1 to 5.5 and 7).
 use super::super::{ndef, shell::Io};
 use super::{GPO1, GPO2, I2C_CFG, RFA1SS, Space, St25dv, WATCHDOG};
+use board::Kind;
 use board::Ns;
 use serde_json::{Value, json};
 
@@ -131,17 +132,16 @@ impl St25dv {
         }
         if near && self.radio_mode == 0 {
             self.radio_event(io, ACTIVITY);
-            self.proofread(io);
         }
         Ok(())
     }
 
-    /// Reports what phones stumble over, whether or not one is there now.
+    /// Reports a message that no phone can read. What a phone does read is shown in `describe`.
     pub(super) fn proofread(&self, io: &mut Io) {
-        if self.radio_refusal().is_none() {
-            for ndef::Trouble { severity, code, text } in ndef::troubles(self.readable()) {
-                io.tell(severity, code, |name| format!("{name} {text}"));
-            }
+        if self.radio_refusal().is_none()
+            && let Some(why) = ndef::unreadable(self.readable())
+        {
+            io.warn(Kind::Signal, |name| format!("a phone cannot read what is stored in {name}: {why}"));
         }
     }
 

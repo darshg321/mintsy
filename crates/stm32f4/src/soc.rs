@@ -19,7 +19,7 @@ use crate::spi::Spi;
 use crate::timer::Timer;
 use crate::usart::Usart;
 use crate::watchdog::{Iwdg, Wwdg};
-use board::{Fabric, Ns, PartId, PinEvent, Severity};
+use board::{Fabric, Kind, Ns, PartId, PinEvent, Severity};
 use cortexm::{Bus, BusError, Cycles, Memory, Width};
 
 /// A block of registers. Numbers are zero-based: `Spi(0)` is SPI1.
@@ -394,7 +394,7 @@ impl Soc {
     fn clocked(&mut self, unit: Unit) -> bool {
         match unit.clock_bit() {
             Some((bus, bit)) if self.rcc.enr[bus] >> bit & 1 == 0 => {
-                self.report_unit(unit, "mcu-clock-off", " is used while its RCC clock is off, so nothing happens");
+                self.report_unit(unit, Kind::Program, " is used while its RCC clock is off, so nothing happens");
                 false
             }
             _ => true,
@@ -407,18 +407,18 @@ impl Soc {
         let (bus, bit) = if unit == Unit::Adc { (4, 8) } else { unit.clock_bit().unwrap_or((0, 31)) };
         let held = self.rcc.rstr[bus] >> bit & 1 != 0;
         if held {
-            self.report_unit(unit, "mcu-reset-held", " is written while its RCC reset bit is still set, so nothing happens");
+            self.report_unit(unit, Kind::Program, " is written while its RCC reset bit is still set, so nothing happens");
         }
         held
     }
 
     #[cold]
-    fn report_unit(&mut self, unit: Unit, code: &'static str, what: &str) {
+    fn report_unit(&mut self, unit: Unit, kind: Kind, what: &str) {
         let Some(block) = MAP.iter().position(|u| *u == unit) else { return };
         if self.reported[block / 32] >> (block % 32) & 1 == 0 {
             self.reported[block / 32] |= 1 << (block % 32);
             let name = unit.name();
-            self.fabric.report(Severity::Warning, code, &[&self.mcu_name, &name], || format!("{name}{what}"));
+            self.fabric.report(Severity::Warning, kind, &[&self.mcu_name, &name], || format!("{name}{what}"));
         }
     }
 
@@ -426,9 +426,8 @@ impl Soc {
     #[cold]
     pub(crate) fn report_feature(&mut self, unit: Unit, what: &str) {
         let (mcu, name) = (self.mcu_name.clone(), unit.name());
-        self.fabric.report(Severity::Warning, "mcu-unmodelled", &[&mcu, &name, what], || {
-            format!("{name} of {mcu}: not simulated: {what}")
-        });
+        self.fabric
+            .report(Severity::Warning, Kind::Library, &[&mcu, &name, what], || format!("{name} of {mcu}: not simulated: {what}"));
     }
 
     #[cold]
@@ -437,7 +436,7 @@ impl Soc {
         if self.reported[block / 32] >> (block % 32) & 1 == 0 {
             self.reported[block / 32] |= 1 << (block % 32);
             let place = format!("0x{:08X}", address & !0x3FF);
-            self.fabric.report(Severity::Info, "mcu-unmodelled", &[&self.mcu_name, &place], || {
+            self.fabric.report(Severity::Info, Kind::Library, &[&self.mcu_name, &place], || {
                 format!("the firmware uses the peripheral at {place}, which is not simulated")
             });
         }

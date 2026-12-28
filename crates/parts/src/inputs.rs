@@ -1,5 +1,5 @@
 //! Things that people, weather and coils move: thermistors, potentiometers, change-over switches and relays.
-use board::{Branch, Ctx, Part, PartSpec, PinId, Setting, Severity};
+use board::{Branch, Ctx, Kind, Part, PartSpec, PinId, Setting, Severity};
 use serde_json::{Value, json};
 
 fn number(key: &str, value: &Value) -> Result<f64, String> {
@@ -178,11 +178,11 @@ impl Part for Relay {
         let (volts, rated, needed) = (self.coil_volts, self.volts, self.volts * self.pull_in);
         let name = ctx.reference();
         if volts > rated * 1.3 {
-            ctx.report(Severity::Error, "relay-coil", &[&name], || {
+            ctx.report(Severity::Error, Kind::Limits, &[&name], || {
                 format!("the coil of {name} gets {volts:.1} V but is rated for {rated:.0} V: it overheats")
             });
         } else if !self.pulled && volts > rated * 0.3 {
-            ctx.report(Severity::Warning, "relay-coil", &[&name], || {
+            ctx.report(Severity::Warning, Kind::Limits, &[&name], || {
                 format!("the coil of {name} only gets {volts:.1} V and needs {needed:.1} V to pull in: the relay stays off")
             });
         }

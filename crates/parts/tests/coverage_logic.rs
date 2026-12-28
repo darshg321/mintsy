@@ -67,7 +67,7 @@ fn unpowered_and_half_wired_gates_do_nothing() {
     let mut fabric = bench("U1 Logic 1A=1A 1B=- 1Y=1Y VCC=+3V3 GND=GND family:HC function:\"08\"", &[]);
     set(&mut fabric, "1A", true);
     fabric.advance_to(2_000_000_000);
-    assert!(message(&fabric, "logic-input-floating").contains("1B"), "{:#?}", fabric.findings());
+    assert!(message(&fabric, "level").contains("1B"), "{:#?}", fabric.findings());
 }
 
 #[test]
@@ -77,7 +77,7 @@ fn a_3v3_signal_is_too_low_for_hc_at_5v_but_enough_for_hct() {
     set(&mut fabric, "1A", false);
     set(&mut fabric, "1A", true);
     fabric.advance_to(2_000_000_000);
-    let text = message(&fabric, "logic-level");
+    let text = message(&fabric, "level");
     assert!(text.contains("3.30 V") && text.contains("3.50 V"), "{text}");
     assert!(close(volts(&fabric, "1Y"), 0.0, 0.01), "nothing recognised");
 
@@ -92,7 +92,7 @@ fn a_3v3_signal_is_too_low_for_hc_at_5v_but_enough_for_hct() {
 fn five_volts_into_a_3v3_hc_input_is_reported() {
     let chip = |family: &str| format!("U1 Logic 1A=+5V 1Y=1Y VCC=+3V3 GND=GND family:{family} function:\"14\"");
     let fabric = bench(&chip("HC"), &[]);
-    assert!(message(&fabric, "over-voltage").contains("U1"), "{:#?}", fabric.findings());
+    assert!(message(&fabric, "limits").contains("U1"), "{:#?}", fabric.findings());
     // LVC inputs take 5.5 V at any supply
     let fabric = bench(&chip("LVC"), &[]);
     assert!(codes(&fabric).is_empty(), "{:#?}", fabric.findings());
@@ -302,7 +302,7 @@ fn a_translator_has_levels_of_its_own_on_each_side() {
     fabric.drive(b, 3.3, 30.0);
     assert!(close(fabric.volts(a), 0.0, 0.01), "{:?}", fabric.volts(a));
     fabric.advance_to(2_000_000_000);
-    assert!(message(&fabric, "logic-level").contains("3.50 V"));
+    assert!(message(&fabric, "level").contains("3.50 V"));
 }
 
 #[test]
@@ -313,7 +313,7 @@ fn both_ends_driving_a_transceiver_is_a_conflict() {
     assert!(close(volts(&fabric, "/B"), 3.3, 0.01));
     set(&mut fabric, "/B", false);
     fabric.advance_to(1_000_000);
-    assert!(message(&fabric, "output-conflict").contains("U1"), "{:#?}", fabric.findings());
+    assert!(message(&fabric, "conflict").contains("U1"), "{:#?}", fabric.findings());
 }
 
 #[test]

@@ -14,7 +14,7 @@ fn a_load_switch_switches_and_limits() {
     let (enable, fault) = (pin(&fabric, "PA0"), pin(&fabric, "PA1"));
     assert!(codes(&fabric).is_empty(), "firmware gets time to set up its pins");
     fabric.advance_to(1_100_000_000);
-    assert!(message(&fabric, "enable-floating").contains("U1"));
+    assert!(message(&fabric, "level").contains("U1"));
     assert!(close(volts(&fabric, "/OUT"), 0.0, 0.01));
     fabric.drive(enable, 3.3, 30.0);
     assert!(close(volts(&fabric, "/OUT"), 4.99, 0.01), "{:?}", volts(&fabric, "/OUT"));
@@ -26,7 +26,7 @@ fn a_load_switch_switches_and_limits() {
     let mut fabric = board(&[B5, MCU, switch, "R1 Resistor 1=/OUT 2=GND ohms:2", "R2 Resistor 1=/B 2=+5V ohms:10000"]);
     fabric.drive(enable, 3.3, 30.0);
     assert!(close(volts(&fabric, "/OUT"), 1.6, 0.05), "{:?}", volts(&fabric, "/OUT"));
-    assert!(message(&fabric, "supply-short").contains("0.80 A"));
+    assert!(message(&fabric, "power").contains("0.80 A"));
     assert_eq!(fabric.level(fault), Level::Low);
 
     // an active-low part wired like an active-high one
@@ -54,7 +54,7 @@ fn a_supervisor_waits_and_watches() {
     assert_eq!(fabric.level(reset), Level::High);
     fabric.set("B1", "volts", &json!(3.0)).expect("setting");
     assert_eq!(fabric.level(reset), Level::Low, "at once");
-    assert!(message(&fabric, "supervisor-holds-reset").contains("3.00 V"));
+    assert!(message(&fabric, "silent").contains("3.00 V"));
     fabric.set("B1", "volts", &json!(3.3)).expect("setting");
     fabric.advance_to(500_000_000);
     assert_eq!(fabric.level(reset), Level::High);
@@ -112,7 +112,7 @@ fn amplifiers_find_their_working_point() {
     assert!(close(volts(&fabric, "/B"), 3.5, 0.01), "{:?}", volts(&fabric, "/B"));
     fabric.drive(input, 3.0, 1.0);
     assert!(close(volts(&fabric, "/B"), 1.5, 0.01), "{:?}", volts(&fabric, "/B"));
-    assert!(!codes(&fabric).contains(&"unstable"));
+    assert!(!common::unsettled(&fabric));
 }
 
 #[test]
@@ -137,7 +137,7 @@ fn amplifier_mistakes_show() {
     // an input left open
     let mut fabric = board(&[B5, MCU, &format!("{AMP} 1IN+=/X 1IN-=/B 1OUT=/B")]);
     fabric.advance_to(1_100_000_000);
-    assert!(message(&fabric, "analog-input-floating").contains("1IN+"));
+    assert!(message(&fabric, "level").contains("1IN+"));
 }
 
 #[test]
@@ -205,8 +205,8 @@ fn a_relay_needs_its_transistor() {
     let mut fabric = board(&[B5, MCU, &relay.replace("/COIL", "/A").replace("COIL1=+5V", "COIL1=GND")]);
     fabric.drive(input, 3.3, 30.0);
     fabric.advance_to(1_000_000);
-    assert!(message(&fabric, "output-overload").contains("U4"), "{:#?}", fabric.findings());
-    assert!(message(&fabric, "relay-coil").contains("K1"));
+    let text = message(&fabric, "limits");
+    assert!(text.contains("U4") && text.contains("K1"), "{text}");
 }
 
 #[test]
@@ -234,5 +234,17 @@ fn a_usb_c_port_that_supplies_power_pulls_cc_up() {
         codes(&board)
     };
     assert!(port("+5V", "+5V").is_empty(), "a host port");
-    assert_eq!(port("GND", "+5V"), ["usb-cc"], "one of them is wrong");
+    assert_eq!(port("GND", "+5V"), ["power"], "one of them is wrong");
+}
+
+#[test]
+fn a_usb_c_port_is_judged_by_its_resistors_not_by_a_dead_supply() {
+    let port = |resistors: &[&str]| {
+        let port = ["J1 UsbConnector VBUS=/VBUS GND=GND CC1=/CC1 CC2=/CC2 DP=/DP DM=/DM"];
+        codes(&board(&[&port[..], resistors].concat())).len()
+    };
+    let host = ["R1 Resistor 1=/CC1 2=+5V ohms:56000", "R2 Resistor 1=/CC2 2=+5V ohms:56000"];
+    assert_eq!(port(&host), 0, "pull-ups to a supply that is off");
+    assert_eq!(port(&["R1 Resistor 1=/CC1 2=GND ohms:5100", "R2 Resistor 1=/CC2 2=GND ohms:5100"]), 0);
+    assert_eq!(port(&["R1 Resistor 1=/CC1 2=GND ohms:5100"]), 1, "nothing at all on CC2");
 }

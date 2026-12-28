@@ -6,7 +6,7 @@ use super::sensirion::{Answer, Wait, crc, serial};
 use super::shell::{self, Device, Io, MS};
 use super::{Air, number_in, unknown};
 use crate::bmp280::{Noise, noise_factor};
-use board::{Ns, Part, PartSpec, Setting};
+use board::{Kind, Ns, Part, PartSpec, Setting};
 use library::Figures;
 use serde_json::{Value, json};
 
@@ -163,7 +163,7 @@ impl Sgp4x {
             (Command::Measure | Command::MeasureBoth, _) => Heater::Measuring,
             (Command::Condition, Heater::Conditioning(since)) => {
                 if io.now() - since > CONDITIONING_MAX {
-                    io.warn("gas-sensor-conditioned-too-long", |name| {
+                    io.warn(Kind::Limits, |name| {
                         format!("{name} has been conditioned for more than 10 s, which damages its NOx pixel")
                     });
                 }
@@ -213,12 +213,12 @@ impl Device for Sgp4x {
         let command = Command::parse(code, self.with_nox);
         match (self.count, command) {
             (2, None) => {
-                io.warn("sensor-command-unknown", |name| format!("{name} does not know the command 0x{code:04X}"));
+                io.warn(Kind::Signal, |name| format!("{name} does not know the command 0x{code:04X}"));
                 return false;
             }
             (2, Some(command)) if !command.has_parameters() => self.run(io, command, DEFAULTS),
             (5 | 8, _) if crc(&self.received[self.count - 3..self.count - 1]) != value => {
-                io.warn("sensor-checksum", |name| {
+                io.warn(Kind::Signal, |name| {
                     format!("{name} got a parameter with a wrong checksum and ignores the command 0x{code:04X}")
                 });
                 return false;

@@ -1,6 +1,6 @@
 //! MOSFETs as switches: channel, body diode, gate limits.
 use crate::passive::Junction;
-use board::{Branch, Ctx, Part, PartSpec, PinId, Severity};
+use board::{Branch, Ctx, Kind, Part, PartSpec, PinId, Severity};
 use serde_json::{Value, json};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,12 +112,12 @@ impl Part for Mosfet {
         let gate = ctx.net_name(pins.gate);
         let in_use = ctx.volts(pins.source).is_some() && ctx.volts(pins.drain).is_some();
         match self.vgs {
-            None if in_use => ctx.report(Severity::Warning, "gate-floating", &[&name], || {
+            None if in_use => ctx.report(Severity::Warning, Kind::Level, &[&name], || {
                 format!("the gate of {name} ({gate}) floats, so nothing decides whether the FET is on or off")
             }),
             Some(vgs) if vgs.abs() > self.vgs_max => {
                 let limit = self.vgs_max;
-                ctx.report(Severity::Error, "gate-voltage", &[&name], || {
+                ctx.report(Severity::Error, Kind::Limits, &[&name], || {
                     format!(
                         "{name} has {:.1} V between gate and source but is rated for {limit:.0} V: the gate breaks down",
                         vgs.abs()
@@ -125,7 +125,7 @@ impl Part for Mosfet {
                 });
             }
             Some(vgs) if self.channel != Channel::Off && self.amps > 1e-3 && vgs.abs() < self.vgs_th * 1.5 => {
-                ctx.report(Severity::Warning, "gate-weak", &[&name], || {
+                ctx.report(Severity::Warning, Kind::Level, &[&name], || {
                     format!("{name} is only just switched on ({:.1} V gate drive): expect high resistance and heat", vgs.abs())
                 });
             }
@@ -133,7 +133,7 @@ impl Part for Mosfet {
         }
         if self.amps > self.amps_max {
             let (amps, limit) = (self.amps, self.amps_max);
-            ctx.report(Severity::Error, "overcurrent", &[&name], || {
+            ctx.report(Severity::Error, Kind::Limits, &[&name], || {
                 format!("{name} carries {amps:.1} A but is rated for {limit:.1} A: it would overheat")
             });
         }

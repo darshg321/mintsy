@@ -11,7 +11,7 @@ mod modes;
 mod picture;
 
 use crate::electrical::{MS, rounded, wired};
-use board::{Ctx, Level, Ns, Part, PartSpec, PinId, Screen, Severity};
+use board::{Ctx, Kind, Level, Ns, Part, PartSpec, PinId, Screen, Severity};
 use modes::Mode;
 use picture::{Fit, Notes};
 use serde_json::{Value, json};
@@ -173,7 +173,7 @@ impl VgaMonitor {
         if !self.in_range {
             self.blank();
             let (name, [low, high], [slow, fast]) = (ctx.reference(), self.line_khz, self.frame_hz);
-            ctx.report(Severity::Warning, "monitor-out-of-range", &[&name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[&name], || {
                 format!(
                     "{name} gets {:.1} kHz and {:.1} Hz. It takes {low} to {high} kHz and {slow} to {fast} Hz, so it shows \
                      \"out of range\"",
@@ -210,7 +210,7 @@ impl VgaMonitor {
         let moves = [self.line.moves, self.frame.moves].map(|moves| moves > 1);
         if self.changes == 0 && moves == [false; 2] {
             if self.quiet_looks == LOOKS_WITH_NOTHING {
-                ctx.report(Severity::Info, "monitor-no-signal", &[&name], || {
+                ctx.report(Severity::Info, Kind::Silent, &[&name], || {
                     format!("nothing moves on the wires to {name}, so it shows \"no signal\"")
                 });
             }
@@ -233,7 +233,7 @@ impl VgaMonitor {
             })
             .collect();
         let what = if missing.is_empty() { "HSYNC and VSYNC do not make up frames".to_owned() } else { missing.join(" and ") };
-        ctx.report(Severity::Warning, "monitor-no-sync", &[&name], || {
+        ctx.report(Severity::Warning, Kind::Silent, &[&name], || {
             format!("{name} gets a signal, but {what}, so it shows \"no signal\"")
         });
     }
@@ -287,8 +287,8 @@ impl Part for VgaMonitor {
             self.brightest[colour] = volts;
             if volts > TOO_BRIGHT_VOLTS {
                 let (name, label, net) = (ctx.reference(), ctx.pin_label(pin), ctx.net_name(pin));
-                ctx.report(Severity::Warning, "monitor-overdriven", &[&name, &net], || {
-                    format!("{label} gets {volts:.1} V from {net}; full brightness is 0.7 V. Are the resistors missing?")
+                ctx.report(Severity::Warning, Kind::Limits, &[&name, &net], || {
+                    format!("{label} gets {volts:.1} V from {net}; full brightness is 0.7 V")
                 });
             }
         }

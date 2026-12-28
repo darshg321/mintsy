@@ -104,7 +104,7 @@ fn a_wrong_speed_gives_garbage_and_a_finding() {
     rig.poke("R", "send", &json!({ "value": 0x55, "baud": 57_600 }));
     let value = rig.read(USART1 + 4);
     assert_ne!(value, 0x55);
-    assert!(rig.found("uart-mismatch"));
+    assert!(rig.found("signal"));
 }
 
 #[test]

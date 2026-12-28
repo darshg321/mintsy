@@ -107,7 +107,7 @@ fn a_processor_without_a_program_or_a_model_is_no_error() {
     machine.run_for(10_000_000).unwrap();
     assert_eq!(machine.status()["U1"]["state"], "empty");
     let codes = codes(&mut machine);
-    assert!(codes.contains(&"processor-missing") && codes.contains(&"mcu-empty"), "{codes:?}");
+    assert!(codes.contains(&"library") && codes.contains(&"program"), "{codes:?}");
     assert_eq!(machine.ports(), [("U1".to_owned(), 0)]);
 }
 
@@ -124,7 +124,7 @@ fn a_program_goes_into_the_memory_it_is_meant_for() {
     let error = Machine::new(&board, models, &[into("U3", 0xFF_FFFE)]).err().unwrap();
     assert!(error.contains("U3 has only 16777216"), "{error}");
     let mut machine = Machine::new(&board, models, &[into("U9", 0)]).unwrap();
-    assert!(codes(&mut machine).contains(&"program-not-stored"));
+    assert!(codes(&mut machine).contains(&"program"));
     let missing = Program { file: "/nowhere/x.bin".into(), ..into("U3", 0) };
     assert!(Machine::new(&board, models, &[missing]).err().unwrap().contains("cannot read /nowhere/x.bin"));
 }
