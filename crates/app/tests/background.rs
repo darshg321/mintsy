@@ -12,9 +12,20 @@ fn sessions() -> PathBuf {
     let _ = std::fs::DirBuilder::new().mode(0o700).create(&sessions);
     sessions
 }
-fn program(words: &[&str]) -> Command {
+/// The program with the library that it was compiled with, wherever its file lies.
+fn bare(words: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_boardsim"));
-    command.args(words).env("BOARDSIM_SESSIONS", sessions());
+    command.args(words).env("BOARDSIM_HOME", concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    command
+}
+fn program(words: &[&str]) -> Command {
+    // the first look at the board compiles its processor, which may take a minute: before anybody measures time
+    static COMPILED: std::sync::Once = std::sync::Once::new();
+    COMPILED.call_once(|| {
+        let _ = bare(&["check", concat!(env!("CARGO_MANIFEST_DIR"), "/tests/demo/demo.net")]).output();
+    });
+    let mut command = bare(words);
+    command.env("BOARDSIM_SESSIONS", sessions());
     command.env("XDG_STATE_HOME", sessions()); // the last boards of a person are no place for tests
     command
 }
