@@ -9,4 +9,4 @@ run {"seconds": 1.5}
 serial write {"raw": true, "text": "\u0002"}
 power {"to": "cycle"}
 serial read {"until": "moves the eyes", "seconds": 5}
-project view {"set": {"tool": "Console"}}
+project view {"set": {"tool": "Console", "line_end": "cr"}}

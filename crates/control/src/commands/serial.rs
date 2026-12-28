@@ -133,7 +133,11 @@ pub fn write(world: &mut World, args: &Args) -> Result {
     }
     let mut text = args.must("text").to_owned();
     if !args.flag("raw") {
-        text.push('\n');
+        text.push_str(match args.text("end") {
+            Some("cr") => "\r",
+            Some("crlf") => "\r\n",
+            _ => "\n",
+        });
     }
     world.terminals.send(&mut world.computer, port, text.as_bytes())?;
     Ok(Answer::Now(json!({ "port": world.ports()[port].name, "sent_bytes": text.len() })))

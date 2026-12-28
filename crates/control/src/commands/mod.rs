@@ -309,6 +309,7 @@ static COMMANDS: &[Command] = &[
     ], Does::Board(serial::read)),
     command("serial write", "Send a line to the board", &[
         need("text", Kind::Text, "a line end is added"), PORT, may("raw", Kind::Flag, "add no line end"),
+        may("end", Kind::One(&["lf", "cr", "crlf"]), "what ends the line, lf otherwise; the prompt of MicroPython and most command lines want cr"),
     ], Does::Board(serial::write)),
     command("serial open", "Open a serial port, which can reset some boards, or change its speed", &[
         PORT, may("baud", Kind::Whole, "115200 otherwise"),
