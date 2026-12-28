@@ -12,6 +12,7 @@ mod part;
 mod paths;
 mod processor;
 mod solver;
+mod sound;
 mod spec;
 mod state;
 mod trace;

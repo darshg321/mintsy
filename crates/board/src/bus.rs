@@ -368,7 +368,7 @@ impl Core {
         let rival = others.copied().find(|p| self.solver.drives[*p as usize].siemens >= FIGHTING_SIEMENS)?;
         Some(Holder::Output(PinId(rival)))
     }
-    fn part_name(&self, part: PartId) -> String {
+    pub(crate) fn part_name(&self, part: PartId) -> String {
         self.part_info[part.0 as usize].reference.clone()
     }
 
@@ -391,7 +391,7 @@ impl Core {
         });
     }
     #[cold]
-    fn spi_unpowered(&mut self, part: PartId) {
+    pub(crate) fn spi_unpowered(&mut self, part: PartId) {
         let (name, why) = (self.part_name(part), self.power_problem(part));
         self.report(Severity::Error, "chip-unpowered", &[&name], || {
             format!("the firmware talks to {name} but it cannot answer: {why}")

@@ -1,5 +1,5 @@
 //! What a chip model sees: its pins, the clock and the outside world through `Ctx`.
-use crate::paths::Join;
+use crate::paths::{Carries, Join};
 use crate::solver::{Edge, NONE};
 use crate::state::{Command, Core, Rail};
 use crate::{
@@ -140,17 +140,18 @@ impl Default for Lanes {
 /// wires of the bus.
 pub trait I2sTarget {
     fn pins(&self) -> I2sPins;
-    /// One frame passes. A chip that sends returns its left and right sample (zero for the half it leaves alone).
-    fn frame(&mut self, ctx: &mut Ctx, frame: &I2sFrame) -> [i32; 2];
+    /// Frames pass, all in the format of the first, the last of which ends now. A chip that sends puts its left and right
+    /// samples into `answers`, as long as `frames`, and leaves `None` in the half in which it lets go of the line.
+    fn frames(&mut self, ctx: &mut Ctx, frames: &[I2sFrame], answers: &mut [[Option<i32>; 2]]);
 }
 
 /// A chip with a one-bit pulse density output: a digital microphone.
 pub trait PdmTarget {
     /// Clock, data.
     fn pins(&self) -> [PinId; 2];
-    /// Sends on the rising edge of the clock (the left channel by custom) instead of the falling one.
+    /// Sends on the rising edge of the clock, as most do with their L/R pin high, instead of the falling one.
     fn rising(&self) -> bool;
-    /// The next `out.len() * 8` bits at this clock, most significant first.
+    /// The `out.len() * 8` bits up to now at this clock, most significant first.
     fn bits(&mut self, ctx: &mut Ctx, clock_hz: u32, out: &mut [u8]);
 }
 
@@ -290,7 +291,7 @@ impl Ctx<'_> {
     /// and bursts on one side are heard on the other. Levels stay up to the part. Only in `start`.
     pub fn join(&mut self, a: PinId, b: PinId) {
         let (a, b) = (self.core.net(a), self.core.net(b));
-        self.core.joins.push(Join { a, b, part: self.part, video_only: false });
+        self.core.joins.push(Join { a, b, part: self.part, carries: Carries::Logic, ohms: 0.0 });
     }
 
     // ---- for power parts ---------------------------------------------------------------------------------
@@ -373,6 +374,10 @@ impl Ctx<'_> {
     }
     pub fn set_video(&mut self, pin: PinId, signal: Option<VideoSignal>) {
         self.core.queue.push_back(Command::Video { pin, signal });
+    }
+    /// Play a stretch of sound on a pin. Everybody it reaches gets `on_sound` at once, so send it when it is over.
+    pub fn send_sound(&mut self, pin: PinId, sound: Sound) {
+        self.core.queue.push_back(Command::Sound { pin, sound });
     }
     pub fn video(&self, pin: PinId) -> Option<VideoSignal> {
         self.core.video_at(pin)

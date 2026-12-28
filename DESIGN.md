@@ -181,6 +181,11 @@ Supplies, sound, cards and USB devices. *Plug* marks a plug-in module, `[key]` a
 | `SdCard` (plug) | `VDD` `GND` `CLK` `CMD` `DAT0`..`DAT3`; SPI mode: `CMD` is DI, `DAT0` DO, `DAT3` CS | `folder` or `image`, `size_mb`, `sdsc`, `serial`, `start_us`, `read_us`, `write_us`, `[connected]`, `[save]` (image file to write) |
 | `UsbKeyboard` / `UsbMouse` / `UsbStick` (plugs) | `VBUS` `GND` `DP` `DM` `CC` | `low_speed`; `[type]` `[keys]` / `[move]` `[wheel]` `[buttons]` / `folder` or `image`, `size_mb`, `[save]`; `[connected]` |
 | `LiPo` (plug) | `POS` `NEG` `NTC` | `[level]` in percent, `[capacity_mah]`, `[speed]` (hours of battery life per hour), `[temperature_c]`, `[connected]`, `ohms`, `amps_max`, `protected` |
+| `I2sDac` | `AVDD` `DVDD` `CPVDD` `AGND` `DGND` `CPGND` `BCK` `LRCK` `DIN` `SCK` `FMT` `FLT` `DEMP` `XSMT` `OUTL` `OUTR` `LDOO` `VNEG` `CAPP` `CAPM` | figures of the PCM510xA entry |
+| `I2sAmp` | `VDD` `GND` `BCLK` `LRCLK` `DIN` `SD_MODE` `GAIN_SLOT` `OUTP` `OUTN` `NC` `EP` | figures of the MAX98357 entry, `left_justified` |
+| `SpeakerAmp` | `VDD` `PVDD` `GND` `PGND` `1IN+` `1IN-` `1OUT+` `1OUT-` `2IN+` .. `2OUT-` `SHDN` `MUTE` `VREF` | `gain` (volts per volt, both outputs together), `input_ohms`, `rest_share`, `rds_on`, `enable_pull_up`, `start_us` |
+| `PdmMic` / `I2sMic` | `VDD` `GND` `CLK` `DATA` `LR` / `VDD` `GND` `SCK` `WS` `SD` `LR` | `[sound_db]` (dB SPL, 0 = silence), `[tone_hz]`, `[sound_file]` (a WAV file instead of the tone), `[noise]` |
+| `Speaker` | `1` `2` | `ohms`, `watts`, `[connected]` |
 
 Sensors, displays, expanders and memories on I2C and SPI (`crates/parts/src/bus_chips`, `crates/library/src/bus_chips.rs`).
 `SCL` and `SDA` are also the clock and data input of SPI on chips that have both. Their figures are those of the entries:
@@ -363,7 +368,11 @@ somebody wants edges; `sample(pin, time)` is always right.
 **A part as SPI master** (an FTDI chip) sends whole bytes too: `ctx.send_spi(wires, value, hz, mode)` when the last clock of
 the byte is due; the answer comes back in `on_spi`.
 
-**Sound** (`send_sound`, `on_sound`) follows wires, series resistors and coupling capacitors like video. **Displays** offer
+**Sound.** A processor hands its I2S controller's frames to `fabric.i2s_frames` in runs of a few milliseconds when they are
+over, and gets what the chips on the bus sent meanwhile; `fabric.pdm_bits` does the same for one-bit microphones. Behind a
+converter sound is a row of voltages, `ctx.send_sound` and `on_sound`: it follows wires, series resistors up to 220k and
+coupling capacitors, and `Sound::ohms` says what resistance it met. Voltages at rest are the solver's business, so an amplifier
+input without its coupling capacitor puts direct current on the speaker. Nobody plays I2S or PDM edge by edge yet. **Displays** offer
 `Part::screen`. **Voltages** that matter as such (a VGA DAC) are watched with `ctx.watch_volts`.
 
 The world outside reaches parts by reference: `fabric.set`, `usb`, `serial`, `screen`, `take_sound`, `contents`.
