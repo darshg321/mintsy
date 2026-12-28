@@ -468,6 +468,10 @@ impl Part for Max3421e {
         self.inputs = std::array::from_fn(|n| ctx.soldered_pin(&format!("GPIN{n}")));
         self.outputs = std::array::from_fn(|n| ctx.soldered_pin(&format!("GPOUT{n}")));
         self.supply = Consumer::new(Some(vcc));
+        for line in self.lines.into_iter().flatten() {
+            ctx.feed(line, vcc);
+        }
+        ctx.feed_rest(vl);
         let sheet = self.sheet;
         for (pin, [lowest, _]) in [(vcc, sheet.supply), (vl, sheet.supply_vl)] {
             ctx.require_power(pin, ground, lowest, sheet.supply_max);

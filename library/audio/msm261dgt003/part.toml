@@ -27,6 +27,7 @@ snr_db = { value = 64, source = "standard performance mode" }
 dc_offset = { value = 0.04, source = "general microphone specifications: DC output 4% of full scale" }
 wake_us = { value = 200, source = "wake-up time" }
 start_us = { value = 6000, source = "power-up time, typical" }
+supply_ua = { value = 670, page = 4, source = "IDD with a clock of 2.4 MHz", quote = "Supply Current IDD fCLOCK=2.4 MHz - 670" }
 
 [[package]]
 footprint = ["*MIC-SMD_6P*", "*LMD4020*", "*4.0x2.0*"]

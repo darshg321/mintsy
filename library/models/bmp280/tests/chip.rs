@@ -1,9 +1,7 @@
 //! BMP280 driven like Betaflight's `barometer_bmp280.c`, with a line-by-line port of its compensation.
 #![allow(clippy::unwrap_used)]
-#[path = "../../../../crates/parts/tests/chips_support.rs"]
-mod chips_support;
-use chips_support::{Bench, MS, US, part, resistor};
 use serde_json::json;
+use testbench::{Bench, MS, US, part, resistor};
 
 const PINS: [(&str, &str); 7] =
     [("VDD", "+3V3"), ("VDDIO", "+3V3"), ("GND", "GND"), ("CSB", "+3V3"), ("SCK", "SCK"), ("SDI", "MOSI"), ("SDO", "GND")];

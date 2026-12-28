@@ -98,7 +98,7 @@ fn net(built: &Built, reference: &str, pin: &str) -> String {
 }
 
 fn codes(built: &Built) -> Vec<&'static str> {
-    built.checks.iter().map(|finding| finding.code).collect()
+    built.checks.iter().map(|finding| finding.kind.name()).collect()
 }
 
 fn identified(component: &Component) -> Identified {
@@ -128,7 +128,7 @@ fn datasheet_beats_a_wrong_symbol() {
     let result = identified(&part("U2", "W25Q128JVSIQ", "x:W25Q128", "x:SOIC-8", &pads));
     let pins = result.part.unwrap().pins;
     assert_eq!((pins[1].name.as_str(), pins[4].name.as_str()), ("DO", "DI"));
-    assert_eq!(result.findings.iter().map(|f| f.code).collect::<Vec<_>>(), ["library"; 2]);
+    assert_eq!(result.findings.iter().map(|f| f.kind.name()).collect::<Vec<_>>(), ["library"; 2]);
 }
 
 #[test]
@@ -136,7 +136,7 @@ fn says_what_it_does_not_simulate() {
     let two: Pads = &[("1", "", "A"), ("2", "", "B")];
     let cases = [
         (part("U1", "USB7252C", "x:USB7252C", "", two), Status::Unmodelled, "no model for USB7252C"),
-        (part("U2", "ESP32-S3-WROOM-1", "x:y", "", two), Status::Unmodelled, "microcontroller"),
+        (part("U2", "ESP32-S3-WROOM-1", "x:y", "", two), Status::Unmodelled, "no pad could be matched to GND"),
         (part("U3", "W25Q128", "x:y", "", two), Status::Unmodelled, "no pad could be matched to VCC"),
         (part("R1", "0402WGF1002TCE", "Device:R", "", two), Status::Unmodelled, "not understood"),
         (part("R2", "DNP", "Device:R", "", two), Status::NotFitted, "do not populate"),
@@ -251,22 +251,22 @@ fn faults_on_unknown_things_are_explained() {
 fn checks_find_static_mistakes() {
     let good = built(&[]).unwrap();
     // C1 is rated 6.3 V on an 8 V battery; the flash signals go nowhere in this little board
-    assert!(good.checks.iter().any(|f| f.code == "limits" && f.message.contains("8.0 V")), "{:?}", good.checks);
+    assert!(good.checks.iter().any(|f| f.kind.name() == "limits" && f.message.contains("8.0 V")), "{:?}", good.checks);
     assert!(!codes(&good).contains(&"power"), "{:?}", good.checks);
     assert!(codes(&good).contains(&"signal"));
     assert!(codes(&good).contains(&"program"));
 
     let cut = built(&["cut U2.8"]).unwrap();
-    assert!(cut.checks.iter().any(|f| f.code == "power" && f.refs == ["U2"]));
+    assert!(cut.checks.iter().any(|f| f.kind.name() == "power" && f.is_about("U2")));
 
     let fight = built(&["short +3V3 J2.4", "move ESC1.CURR J2.4"]).unwrap();
-    assert!(fight.checks.iter().any(|f| f.code == "conflict" && f.message.contains("ESC1.CURR and U1.OUT")));
+    assert!(fight.checks.iter().any(|f| f.kind.name() == "conflict" && f.message.contains("ESC1.CURR and U1.OUT")));
 }
 
 #[test]
 fn a_straight_cable_shorts_the_battery() {
     let short = built(&["move ESC1.VBAT J2.1", "move ESC1.GND J2.2"]).unwrap();
-    let on_battery = |f: &&Finding| f.code == "power" && f.refs[0] == "BAT1";
+    let on_battery = |f: &&Finding| f.kind.name() == "power" && f.is_about("BAT1");
     assert!(short.checks.iter().find(on_battery).is_some_and(|f| f.message.contains("dead short")), "{:?}", short.checks);
 }
 

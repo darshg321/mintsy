@@ -103,15 +103,12 @@ pub struct Finding {
     pub count: u64,
     /// Place in the list of the finding that explains this one: a dead supply explains the silent chips behind it.
     pub cause: Option<usize>,
-    /// The name it had before there were kinds. It goes when every crate reports by kind.
-    pub code: &'static str,
-    pub refs: Vec<String>,
 }
 
 impl Finding {
     /// For checks that look at a design without running it.
-    pub fn new(severity: Severity, topic: impl Into<Topic>, parts: &[&str], nets: &[&str], story: impl Into<Story>) -> Self {
-        let (Topic { kind, code }, Story { sentence, evidence }) = (topic.into(), story.into());
+    pub fn new(severity: Severity, kind: Kind, parts: &[&str], nets: &[&str], story: impl Into<Story>) -> Self {
+        let Story { sentence, evidence } = story.into();
         let list = |names: &[&str]| -> Vec<String> { names.iter().map(ToString::to_string).collect() };
         Self {
             kind,
@@ -123,8 +120,6 @@ impl Finding {
             first_ns: 0,
             count: 1,
             cause: None,
-            code,
-            refs: [list(parts), list(nets)].concat(),
         }
     }
     /// What is wrong where, in the fewest words: "conflict U1 U3 /SDA".
@@ -142,33 +137,9 @@ impl Finding {
     }
 }
 
-/// A kind, or one of the names that were in use before there were kinds.
-#[derive(Debug, Clone, Copy)]
-pub struct Topic {
-    kind: Kind,
-    code: &'static str,
-}
-
-impl From<Kind> for Topic {
-    fn from(kind: Kind) -> Self {
-        Self { kind, code: kind.name() }
-    }
-}
-impl From<&'static str> for Topic {
-    fn from(code: &'static str) -> Self {
-        Self { kind: former(code), code }
-    }
-}
-
-impl Topic {
-    pub(crate) fn code(self) -> &'static str {
-        self.code
-    }
-}
-
 impl Core {
     /// Sorts what a finding refers to: parts and nets by their names, a pin label ("U2 pin 13 (SCLK)") by its part.
-    pub(crate) fn finding(&self, severity: Severity, topic: Topic, refs: &[&str], story: Story) -> Finding {
+    pub(crate) fn finding(&self, severity: Severity, kind: Kind, refs: &[&str], story: Story) -> Finding {
         let is_part = |name: &str| self.part_info.iter().any(|part| part.reference == name);
         let (mut parts, mut nets): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
         for name in refs {
@@ -183,167 +154,8 @@ impl Core {
                 list.push(name);
             }
         }
-        let mut finding = Finding::new(severity, topic, &parts, &nets, story);
-        finding.refs = refs.iter().map(ToString::to_string).collect();
+        let mut finding = Finding::new(severity, kind, &parts, &nets, story);
         finding.first_ns = self.now;
         finding
-    }
-}
-
-/// The kinds of the names that were in use before there were kinds.
-fn former(code: &str) -> Kind {
-    match code {
-        "no-model"
-        | "part-data"
-        | "part-pins-missing"
-        | "symbol-pinout"
-        | "imu-not-simulated"
-        | "usb-mode-not-simulated"
-        | "usb-isochronous"
-        | "mcu-unmodelled"
-        | "mcu-radio"
-        | "mcu-bootloader"
-        | "processor-missing"
-        | "fpga-unsupported"
-        | "fpga-pll-external" => Kind::Library,
-        "supply-short"
-        | "supply-unconnected"
-        | "supply-too-weak"
-        | "undervoltage-lockout"
-        | "ldo-dropout"
-        | "buck-range"
-        | "buck-feedback"
-        | "buck-low-input"
-        | "buck-dropout"
-        | "boost-feedback"
-        | "boost-input-high"
-        | "charger-resistor"
-        | "charger-temperature"
-        | "usb-cc"
-        | "back-powered"
-        | "mcu-undervoltage"
-        | "mcu-vcap"
-        | "mcu-enable-delay"
-        | "fuse-tripped"
-        | "supply-breaks-down"
-        | "display-no-panel-voltage" => Kind::Power,
-        "supply-too-high"
-        | "mcu-overvoltage"
-        | "over-voltage"
-        | "over-voltage-weak"
-        | "output-overload"
-        | "capacitor-voltage"
-        | "gate-voltage"
-        | "gate-overvoltage"
-        | "clamp-conducts"
-        | "relay-coil"
-        | "overcurrent"
-        | "spi-too-fast"
-        | "adc-too-fast"
-        | "mcu-flash-latency"
-        | "mcu-bus-clock"
-        | "mcu-pll-vco"
-        | "mcu-pll-input"
-        | "fpga-pll-range"
-        | "analog-input-range"
-        | "monitor-overdriven"
-        | "dc-through-speaker"
-        | "fuse-near-trip"
-        | "fuse-voltage"
-        | "speaker-overload"
-        | "gas-sensor-conditioned-too-long" => Kind::Limits,
-        "logic-input-floating"
-        | "logic-level"
-        | "spi-select-floating"
-        | "analog-input-floating"
-        | "i2c-address-floating"
-        | "baro-address-floating"
-        | "imu-address-floating"
-        | "osd-reset-floating"
-        | "flash-hold-floating"
-        | "display-dc-floating"
-        | "mcu-boot0-floating"
-        | "mcu-enable-floating"
-        | "enable-floating"
-        | "enable-undefined"
-        | "gate-floating"
-        | "gate-weak"
-        | "transistor-half-on"
-        | "i2c-bus-low"
-        | "amplifier-enable-floating"
-        | "amplifier-input-dc"
-        | "charger-enable-floating"
-        | "microphone-side-floating"
-        | "open-drain-no-pull-up" => Kind::Level,
-        "output-conflict"
-        | "outputs-joined"
-        | "signal-stuck"
-        | "spi-contention"
-        | "uart-two-transmitters"
-        | "uart-collision"
-        | "i2c-address-clash"
-        | "i2c-push-pull"
-        | "copper-short"
-        | "imu-reserved-pin"
-        | "sound-contention"
-        | "do-not-connect" => Kind::Conflict,
-        "chip-unpowered"
-        | "module-unpowered"
-        | "chip-held-in-reset"
-        | "chip-not-started"
-        | "chip-in-spi-mode"
-        | "baro-not-started"
-        | "baro-locked-to-spi"
-        | "imu-not-started"
-        | "osd-not-started"
-        | "osd-no-clock"
-        | "usb-no-clock"
-        | "usb-swapped"
-        | "mcu-held-in-reset"
-        | "mcu-disabled"
-        | "mcu-no-crystal"
-        | "supervisor-holds-reset"
-        | "card-start"
-        | "card-high-capacity"
-        | "monitor-no-signal"
-        | "monitor-no-sync"
-        | "spi-no-clock"
-        | "spi-no-mosi"
-        | "spi-no-miso"
-        | "spi-swapped"
-        | "spi-half-duplex"
-        | "i2c-swapped"
-        | "i2c-no-answer"
-        | "dac-muted"
-        | "i2s-clock"
-        | "i2s-rate"
-        | "pdm-clock"
-        | "compass-held-in-reset" => Kind::Silent,
-        "mcu-lockup"
-        | "mcu-empty"
-        | "mcu-boot-mode"
-        | "mcu-download-mode"
-        | "mcu-vdd-spi"
-        | "mcu-restart-loop"
-        | "mcu-cache-error"
-        | "mcu-clock-off"
-        | "mcu-reset-held"
-        | "mcu-dma-setup"
-        | "usb-clock"
-        | "usb-fifo-layout"
-        | "program-not-loaded"
-        | "program-not-stored"
-        | "program-unused"
-        | "no-processor"
-        | "flash-image"
-        | "card-contents"
-        | "fpga-unknown-switch"
-        | "fpga-column-buffer"
-        | "fpga-contention"
-        | "fpga-pll-delay"
-        | "fpga-early-clock"
-        | "model-broken"
-        | "unstable" => Kind::Program,
-        _ => Kind::Signal,
     }
 }
