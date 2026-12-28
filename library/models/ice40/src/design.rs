@@ -6,9 +6,9 @@ use crate::circuit::{Circuit, Oscillator};
 use crate::netlist::{Netlist, Special, Trouble};
 use fpga::circuit::{LOW, Signal};
 use fpga::compile::compile;
+use fpga::fleet;
 use fpga::optimise::{INPUTS_MAX, optimise};
 use fpga::runner::Runner;
-use fpga::waves;
 
 /// Numbers of the wires of a pad: `input` for `Engine::set`, the others for `Engine::watched`.
 #[derive(Debug, Clone)]
@@ -135,7 +135,7 @@ impl Design {
                 watched[wire] = LOW;
             }
         }
-        let ahead = if waves { waves::compile(&logic, &inputs.0, &watched) } else { None };
+        let ahead = if waves { fleet::compile(&logic, &inputs.0, &watched) } else { None };
         let engine = Runner::new(compile(&logic, &inputs.0, &watched), ahead);
         for pad in &mut pads {
             pad.is_output = watched[pad.enable] != LOW;

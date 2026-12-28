@@ -32,6 +32,15 @@ struct Graph {
 /// `None` when the circuit has gates in a loop without a flip-flop: a latch or a ring oscillator, whose state is not in
 /// any flip-flop. `inputs` are the signals that `Waves::set` moves, `watched` those that `Waves::watched` tells.
 pub fn compile<M: Model>(circuit: &Circuit<M>, inputs: &[Signal], watched: &[Signal]) -> Option<Waves<M>> {
+    compile_part(circuit, inputs, watched, &[])
+}
+/// The same for a part of a circuit. Others take the signals in `exports`.
+pub(crate) fn compile_part<M: Model>(
+    circuit: &Circuit<M>,
+    inputs: &[Signal],
+    watched: &[Signal],
+    exports: &[Signal],
+) -> Option<Waves<M>> {
     let count = circuit.signals as usize;
     let mut domains = Domains::default();
     let mut units = Vec::new();
@@ -54,7 +63,7 @@ pub fn compile<M: Model>(circuit: &Circuit<M>, inputs: &[Signal], watched: &[Sig
             units.push(unit);
         }
     }
-    let is_read = read_signals(circuit, watched);
+    let is_read = read_signals(circuit, watched, exports);
     let all_ports: Vec<&Port> = circuit.ports().collect();
     let mut blocks = Vec::new();
     let mut ports = Vec::new();
@@ -293,9 +302,9 @@ pub fn compile<M: Model>(circuit: &Circuit<M>, inputs: &[Signal], watched: &[Sig
     Some(waves)
 }
 
-fn read_signals<M>(circuit: &Circuit<M>, watched: &[Signal]) -> Vec<bool> {
+fn read_signals<M>(circuit: &Circuit<M>, watched: &[Signal], exports: &[Signal]) -> Vec<bool> {
     let mut is_read = vec![false; circuit.signals as usize];
-    circuit.reads().chain(watched.iter().copied()).for_each(|signal| is_read[signal as usize] = true);
+    circuit.reads().chain(watched.iter().chain(exports).copied()).for_each(|signal| is_read[signal as usize] = true);
     (is_read[LOW as usize], is_read[HIGH as usize]) = (false, false);
     is_read
 }
@@ -500,7 +509,7 @@ fn depths(needs: &[Vec<u32>]) -> Option<Vec<u32>> {
 }
 
 /// The strongly connected groups of a graph, each after all those that lead to it (Tarjan's algorithm, without recursion).
-pub(super) fn groups(after: &[Vec<u32>]) -> Vec<Vec<u32>> {
+pub(crate) fn groups(after: &[Vec<u32>]) -> Vec<Vec<u32>> {
     let count = after.len();
     let (mut number, mut lowest) = (vec![NONE; count], vec![0; count]);
     let mut is_open = vec![false; count];

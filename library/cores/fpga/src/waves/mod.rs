@@ -26,6 +26,7 @@ use crate::streams::Streams;
 use board::Ns;
 use dense::Dense;
 pub use layout::compile;
+pub(crate) use layout::{compile_part, groups};
 use loops::Loop;
 use wave::{Gaps, POSITIONS, Wave};
 
@@ -130,6 +131,9 @@ pub struct Tick {
 }
 
 const NONE: u32 = u32::MAX;
+
+/// Up to so many steps of another evaluator are laid out one by one, see `Waves::take`.
+const RUNS: usize = 64;
 
 /// A port of a memory or multiplier.
 struct PortState {
@@ -363,6 +367,103 @@ impl<M: Model> Waves<M> {
         self.dense.tried_loops()
     }
 
+    // ---- together with others, see `fleet` -----------------------------------------------------------------
+    /// What a signal of the circuit is called here.
+    pub(crate) fn name(&self, signal: u32) -> u32 {
+        self.names[signal as usize]
+    }
+    /// About how much work it is to compute everything.
+    pub(crate) fn size(&self) -> usize {
+        self.dense.size()
+    }
+    /// The present level of a signal by its name.
+    pub(crate) fn now(&self, name: u32) -> bool {
+        self.wave[name as usize].bit(self.here)
+    }
+    /// Will it change in what is left of the block?
+    pub(crate) fn moves(&self, name: u32) -> bool {
+        let wave = self.wave[name as usize];
+        let ahead = Wave::first(self.limit + 1) & !Wave::first(self.here);
+        !((wave ^ Wave::splat(wave.bit(self.here))) & ahead).is_low()
+    }
+    /// The next step at which `advance` has to stop: with a change, or the last one. `None` when the block is used up.
+    #[inline]
+    pub(crate) fn next_event(&self) -> Option<Ns> {
+        let next = self.changes.next(self.here).map_or(self.limit, |change| (change + 1).min(self.limit));
+        (next > self.here).then(|| self.times[next - 1])
+    }
+    /// Time of the last step that may be reached.
+    pub(crate) fn last_time(&self) -> Option<Ns> {
+        self.limit.checked_sub(1).map(|last| self.times[last])
+    }
+    /// These signals, which come from others, have these levels now. After `finish`.
+    pub(crate) fn refresh(&mut self, levels: impl Iterator<Item = (u32, bool)>) {
+        let mut is_new = false;
+        for (name, level) in levels {
+            if self.wave[name as usize].bit(0) != level {
+                self.store(name, Wave::splat(level));
+                is_new = true;
+            }
+        }
+        if is_new {
+            self.propagate();
+            self.settle_ticks();
+            self.look_at_watched();
+        }
+    }
+    /// Gives signals the waves that others have computed for theirs, laid out for the steps of this block: a step sees what was
+    /// there just before it. `pairs`: names there and here. Between `lay` and `compute`.
+    pub(crate) fn take(&mut self, theirs: &Self, pairs: &[(u32, u32)]) {
+        let mut places = [0_u8; POSITIONS];
+        let mut place = theirs.here;
+        for (position, slot) in places.iter_mut().enumerate().take(self.steps + 1) {
+            let is_over = |time: Ns| match self.times.get(position).filter(|_| position < self.steps) {
+                Some(step) => time < *step,
+                // after the last step
+                None => time <= self.times[self.steps - 1],
+            };
+            while place < theirs.limit && is_over(theirs.times[place]) {
+                place += 1;
+            }
+            *slot = place as u8;
+        }
+        places[self.steps..].fill(place as u8);
+        let first = theirs.here;
+        let count = place - first + 1;
+        if count <= RUNS {
+            // few steps there: for four of them at a time the positions here at which they show, for each of their 16 values
+            let mut runs = [Wave::LOW; RUNS];
+            let mut start = 0;
+            for (run, place) in runs.iter_mut().zip(first..=place) {
+                let end = places.partition_point(|other| usize::from(*other) <= place);
+                *run = Wave::first(end) & !Wave::first(start);
+                start = end;
+            }
+            let mut tables = [[Wave::LOW; 16]; RUNS / 4];
+            for (table, runs) in tables.iter_mut().zip(runs.as_chunks::<4>().0).take(count.div_ceil(4)) {
+                for value in 1..16_usize {
+                    let lowest = value.trailing_zeros() as usize;
+                    table[value] = table[value & (value - 1)] | runs[lowest];
+                }
+            }
+            for (there, here) in pairs {
+                let mut bits = theirs.wave[*there as usize].from(first);
+                let mut wave = Wave::LOW;
+                for table in tables.iter().take(count.div_ceil(4)) {
+                    wave |= table[(bits & 15) as usize];
+                    bits >>= 4;
+                }
+                self.store(*here, wave);
+            }
+            return;
+        }
+        for pairs in pairs.chunks(64) {
+            let theirs = blocks::numbers(pairs.iter().map(|(there, _)| theirs.wave[*there as usize]), POSITIONS);
+            let ours = places.map(|place| theirs[usize::from(place)]);
+            blocks::waves_of(&ours, pairs.len(), POSITIONS, |index, wave| self.store(pairs[index].1, wave));
+        }
+    }
+
     // ---- handing over ----------------------------------------------------------------------------------------
     /// Inputs move so often that most of what is computed in advance is thrown away.
     pub(crate) fn is_interrupted(&self) -> bool {
@@ -554,6 +655,11 @@ impl<M: Model> Waves<M> {
     /// Computes a new block with these edges, which are in the order of time. Edges at the same time are one step. Clocks
     /// that run but were found idle are named in `left_out`; the block ends when something begins to wait for one of them.
     pub fn plan(&mut self, ticks: &[Tick], left_out: &[u32]) {
+        self.lay(ticks);
+        self.compute(left_out);
+    }
+    /// The first half of `plan`: the steps and the clocks.
+    pub(crate) fn lay(&mut self, ticks: &[Tick]) {
         if self.here >= self.steps {
             self.length = (self.length * 2).min(STEPS);
         }
@@ -587,6 +693,11 @@ impl<M: Model> Waves<M> {
                 }
             }
         }
+        self.started = started;
+    }
+    /// The second half.
+    pub(crate) fn compute(&mut self, left_out: &[u32]) {
+        let mut started = std::mem::take(&mut self.started);
         for input in left_out {
             let clock = self.inputs[*input as usize].clock;
             for domain in [clock.rising, clock.falling].into_iter().flatten() {

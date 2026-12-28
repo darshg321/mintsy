@@ -8,9 +8,9 @@ use fpga::circuit::{HIGH, LOW, Signal};
 use fpga::clockwork::{Bypass, Clockwork, Oscillator, PllOutput, Reference, Switch};
 use fpga::compile::compile;
 use fpga::edges::Rate;
+use fpga::fleet;
 use fpga::optimise::{INPUTS_MAX, optimise};
 use fpga::runner::Runner;
-use fpga::waves;
 
 /// The internal oscillator before its divider: "310 MHz nominal" (FPGA-TN-02200, OSCG).
 pub const OSCILLATOR_HZ: u64 = 310_000_000;
@@ -145,7 +145,7 @@ impl Design {
                 None => Reference::None,
             });
         }
-        let ahead = if waves { waves::compile(&logic, &inputs.0, &watched) } else { None };
+        let ahead = if waves { fleet::compile(&logic, &inputs.0, &watched) } else { None };
         let engine = Runner::new(compile(&logic, &inputs.0, &watched), ahead);
         for pad in &mut pads {
             pad.is_output = watched[pad.enable] != LOW;

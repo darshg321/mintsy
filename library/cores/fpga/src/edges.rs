@@ -132,6 +132,14 @@ struct Source {
 }
 
 impl Source {
+    /// Its next edge is the first one that is not over.
+    fn restart(&mut self, past: Ns) {
+        if let Some(walker) = &mut self.walker {
+            // an edge at the very moment at which a clock started still counts
+            let counts = self.fresh == Some(past) && walker.next <= past;
+            *walker = Walker::new(walker.beat, if counts { past } else { past + 1 }, self.rising_only);
+        }
+    }
     /// Edges that nobody waited for have gone by.
     fn catch_up<M: Model>(&mut self, waves: &mut Waves<M>, past: Ns) {
         let Some(walker) = &mut self.walker else { return };
@@ -153,6 +161,8 @@ pub struct Sources {
     left_out: Vec<u32>,
     heads: Vec<(usize, Walker)>,
     batch: Vec<(usize, bool, bool)>,
+    /// Another one whenever a clock came or went.
+    pub(crate) version: u64,
 }
 
 impl Sources {
@@ -167,6 +177,7 @@ impl Sources {
             left_out: Vec::new(),
             heads: Vec::new(),
             batch: Vec::new(),
+            version: 0,
         }
     }
     pub fn beat(&self, input: usize) -> Option<Beat> {
@@ -174,6 +185,7 @@ impl Sources {
     }
     /// A clock comes to an input, or goes away. `is_heard`: its edges matter to the circuit.
     pub fn set(&mut self, input: usize, beat: Option<Beat>, now: Ns, is_heard: bool) {
+        self.version += 1;
         for source in self.list.iter_mut().filter(|source| source.input == input) {
             source.beat = beat;
             source.walker = beat.filter(|_| is_heard).map(|beat| Walker::new(beat, now, source.rising_only));
@@ -230,6 +242,17 @@ impl Sources {
 
     /// Gives the evaluator its next edges. False when no clock would do anything.
     fn plan<M: Model>(&mut self, waves: &mut Waves<M>) -> bool {
+        self.plan_ahead(waves, Ns::MAX, false, |_| {}).is_some()
+    }
+    /// The same for an evaluator that listens to others, up to the time until which those are known. `is_moved`: what they say is new,
+    /// so no clock can be left out. `lay` gives the evaluator their waves once it has its steps. Returns the time of the last step.
+    pub(crate) fn plan_ahead<M: Model>(
+        &mut self,
+        waves: &mut Waves<M>,
+        known: Ns,
+        is_moved: bool,
+        lay: impl FnOnce(&mut Waves<M>),
+    ) -> Option<Ns> {
         self.forget_block(waves);
         self.left_out.clear();
         self.heads.clear();
@@ -237,7 +260,7 @@ impl Sources {
             if source.walker.is_none() {
                 continue;
             }
-            if !waves.is_waiting(source.input) {
+            if !is_moved && !waves.is_waiting(source.input) {
                 self.left_out.push(source.input as u32);
                 continue;
             }
@@ -248,7 +271,7 @@ impl Sources {
         self.ticks.clear();
         let mut steps = 0;
         while let Some(time) = self.heads.iter().map(|(_, walker)| walker.next).min() {
-            if steps == waves.length() {
+            if steps == waves.length() || time > known {
                 break;
             }
             steps += 1;
@@ -258,10 +281,55 @@ impl Sources {
             }
         }
         if steps == 0 {
-            return false;
+            return None;
         }
-        waves.plan(&self.ticks, &self.left_out);
-        true
+        waves.lay(&self.ticks);
+        lay(waves);
+        waves.compute(&self.left_out);
+        waves.last_time()
+    }
+
+    // ---- several of them together, see `fleet` ----------------------------------------------------------------
+    /// Everything up to and including this time is over.
+    pub(crate) fn pass(&mut self, now: Ns) {
+        self.past = self.past.max(now);
+    }
+    pub(crate) fn past(&self) -> Ns {
+        self.past
+    }
+    /// Others have gone through the edges up to now.
+    pub(crate) fn start_over(&mut self) {
+        for source in &mut self.list {
+            source.is_planned = false;
+            source.restart(self.past);
+        }
+    }
+    /// The inputs of which both edges count, and their levels now.
+    pub(crate) fn levels(&self) -> impl Iterator<Item = (usize, bool)> {
+        self.list
+            .iter()
+            .filter(|source| !source.rising_only)
+            .filter_map(|source| source.walker.map(|walker| (source.input, !walker.goes_up())))
+    }
+    /// Takes over clocks that have changed from the list of all, or all of them. `past` is that of the other one.
+    pub(crate) fn follow(&mut self, all: &Self, is_new: bool) {
+        self.past = all.past;
+        for source in &mut self.list {
+            let Some(other) = all.list.iter().find(|other| other.input == source.input) else { continue };
+            let is_heard = other.walker.is_some();
+            if !is_new && source.beat == other.beat && source.walker.is_some() == is_heard && source.fresh == other.fresh {
+                continue;
+            }
+            (source.beat, source.fresh, source.walker, source.is_planned) = (other.beat, other.fresh, other.walker, false);
+            source.restart(self.past);
+        }
+    }
+    /// Whether the falling edges of a clock count, even if nobody needs them.
+    pub(crate) fn count_falling(&mut self, input: usize, counts: bool) {
+        for source in self.list.iter_mut().filter(|source| source.input == input) {
+            source.rising_only = !counts;
+            source.restart(self.past);
+        }
     }
 
     // ---- one edge at a time --------------------------------------------------------------------------------

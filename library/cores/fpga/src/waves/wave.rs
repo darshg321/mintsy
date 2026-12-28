@@ -108,6 +108,13 @@ impl Wave {
         }
         None
     }
+    /// The levels at 64 positions from this one on, the first one lowest.
+    #[inline]
+    pub fn from(self, position: usize) -> u64 {
+        let (word, shift) = (position >> 6, position & 63);
+        let above = if shift == 0 { 0 } else { self.0.get(word + 1).map_or(0, |next| next << (64 - shift)) };
+        self.0[word] >> shift | above
+    }
     /// All high positions.
     pub fn positions(self) -> impl Iterator<Item = usize> {
         self.0.into_iter().enumerate().flat_map(|(index, mut word)| {
@@ -247,6 +254,10 @@ mod tests {
                 assert_eq!(a.held_from(from), wave(|k| a.bit(k.min(from))));
             }
             assert_eq!(a.moves(), wave(|k| k + 1 < POSITIONS && a.bit(k) != a.bit(k + 1)));
+            for from in [0, 5, 64, 200, 255] {
+                let part = a.from(from);
+                assert!((0..64).all(|k| (part >> k & 1 == 1) == (from + k < POSITIONS && a.bit(from + k))));
+            }
             for from in [0, 1, 63, 64, 130, 255] {
                 assert_eq!(a.next(from), (from..POSITIONS).find(|k| a.bit(*k)));
             }

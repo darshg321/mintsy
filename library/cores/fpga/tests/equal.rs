@@ -5,6 +5,7 @@ use board::Ns;
 use fpga::circuit::{Block, Ff, Gate, HIGH, LOW, Port, Role, Signal};
 use fpga::compile::compile;
 use fpga::edges::{Beat, Rate, Sources};
+use fpga::fleet;
 use fpga::model::{Access, EVERY_ROW, Model, Write};
 use fpga::optimise::optimise;
 use fpga::runner::Runner;
@@ -374,19 +375,21 @@ struct Round {
     has_loop: bool,
     /// Loops that the wave evaluator can only try.
     tried: usize,
+    /// Parts with clocks of their own that it was taken apart into.
+    parts: usize,
     changes: u64,
     long: bool,
 }
 
 fn compare(circuit: &Circuit, inputs: &[Signal], watched: &[Signal], random: &mut Random) -> Result<Round, String> {
-    let Some(mut waves) = waves::compile(circuit, inputs, watched) else {
+    let Some(mut waves) = fleet::compile(circuit, inputs, watched) else {
         return Ok(Round { has_loop: true, ..Round::default() });
     };
     // in half of the rounds every block is computed without keeping track, however little there is to do
     if random.below(2) == 0 {
         waves.never_track();
     }
-    let tried = waves.tried_loops();
+    let (tried, parts) = (waves.tried_loops(), waves.parts());
     let mut events = compile(circuit, inputs, watched);
     let mut waves = Runner::new(compile(circuit, inputs, watched), Some(waves));
     // in half of the rounds the two evaluators take turns
@@ -424,7 +427,7 @@ fn compare(circuit: &Circuit, inputs: &[Signal], watched: &[Signal], random: &mu
         plain.iter_mut().for_each(|plain| plain.set_beat(input, beat, 0));
     }
     let mut now = 0;
-    let mut round = Round { tried, ..Round::default() };
+    let mut round = Round { tried, parts, ..Round::default() };
     for _ in 0..30 {
         let end = now + [3, 20, 400, 3_000][random.below(4)];
         // both stop at each change of a watched signal
@@ -533,6 +536,7 @@ struct Total {
     loops: u32,
     long: u32,
     tried: usize,
+    apart: u32,
     changes: u64,
 }
 
@@ -566,6 +570,7 @@ fn compare_many(make: fn(&mut Random) -> (Circuit, Vec<Signal>), rounds: u32) ->
                 total.changes += round.changes;
                 total.long += u32::from(round.long);
                 total.tried += round.tried;
+                total.apart += u32::from(round.parts > 1);
             }
             Err(_) if failures > 20 => failures += 1,
             Err(_) => {
@@ -597,6 +602,7 @@ fn random_circuits_run_the_same_in_blocks_and_edge_by_edge() {
 fn counters_run_the_same_in_blocks_and_edge_by_edge() {
     let total = compare_many(random_counters, 1_000);
     assert!(total.loops == 0 && total.changes > 40_000 && total.long > total.rounds / 8, "{total:?}");
+    assert!(total.apart > total.rounds / 20, "{total:?}");
     // hardly any of them needs more than a few cuts
     assert!(total.tried < total.rounds as usize / 20, "{total:?}");
 }

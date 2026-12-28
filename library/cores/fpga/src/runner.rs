@@ -5,9 +5,9 @@
 //! made from the same circuit, so at any settled moment one can go on where the other has stopped.
 use crate::edges::Sources;
 use crate::engine::Engine;
+use crate::fleet::Fleet;
 use crate::model::Model;
 use crate::streams::Streams;
-use crate::waves::Waves;
 use board::Ns;
 
 /// Clock edges without a change of an input after which it is worth to look ahead. More, up to the second number, for a
@@ -17,7 +17,7 @@ const CALM_EDGES: [u64; 2] = [1_000, 1_000_000];
 pub struct Runner<M> {
     events: Box<Engine<M>>,
     /// `None` for a circuit with gates in a loop, which only `events` can do.
-    waves: Option<Box<Waves<M>>>,
+    waves: Option<Box<Fleet<M>>>,
     by_waves: bool,
     /// Clock edges since an input moved, and how many it takes to change over.
     calm: u64,
@@ -50,7 +50,7 @@ macro_rules! at_work {
 
 impl<M: Model> Runner<M> {
     /// Both must have been compiled from the same circuit, with the same inputs and watched wires, and not have run yet.
-    pub fn new(events: Engine<M>, waves: Option<Waves<M>>) -> Self {
+    pub fn new(events: Engine<M>, waves: Option<Fleet<M>>) -> Self {
         let by_waves = waves.is_some();
         Self {
             events: Box::new(events),
@@ -85,7 +85,7 @@ impl<M: Model> Runner<M> {
     #[inline]
     pub fn run_on(&mut self, sources: &mut Sources, until: Ns) -> Ns {
         match &mut self.waves {
-            Some(waves) if self.by_waves => sources.run_waves(waves, until),
+            Some(waves) if self.by_waves => waves.run(sources, until),
             _ => {
                 let budget = self.calm_enough.saturating_sub(self.calm).max(1) + 1;
                 let (time, edges) = sources.run_events(&mut self.events, until, budget);
@@ -101,25 +101,27 @@ impl<M: Model> Runner<M> {
         let events = &mut self.events;
         let has_changed;
         if self.by_waves {
-            sources.halt(waves);
+            waves.halt(sources);
             let [least, most] = CALM_EDGES;
             self.calm_enough = if waves.was_worth_it() { least } else { (self.calm_enough * 2).min(most) };
             has_changed = waves.take_changed();
-            waves.export(&mut self.levels);
-            swap_models(waves.models(), events.models());
+            waves.export(sources, &mut self.levels);
+            swap_models(waves.models().into_iter(), events.models());
             events.adopt(&self.levels);
         } else {
             has_changed = events.take_changed();
             self.levels.clear();
             self.levels.resize(waves.signals(), false);
             events.export(&mut self.levels);
-            swap_models(waves.models(), events.models());
-            waves.adopt(&self.levels);
+            swap_models(waves.models().into_iter(), events.models());
+            waves.adopt(sources, &self.levels);
         }
         if self.by_waves {
-            events.stream(std::mem::take(&mut waves.streams));
+            events.stream(waves.end_streams());
         } else {
-            waves.stream(std::mem::take(&mut events.streams));
+            let streams = std::mem::take(&mut events.streams);
+            let counts_falling = streams.clock.is_some_and(|clock| events.needs_falling(clock));
+            waves.stream(streams, counts_falling);
         }
         self.by_waves = !self.by_waves;
         self.calm = 0;
@@ -131,19 +133,28 @@ impl<M: Model> Runner<M> {
     /// Before a clock of an input changes: stops looking ahead.
     pub fn halt(&mut self, sources: &mut Sources) {
         if let Some(waves) = self.waves.as_mut().filter(|_| self.by_waves) {
-            sources.halt(waves);
+            waves.halt(sources);
         }
     }
 
     /// From now on these outputs are collected and not announced, or those of before no longer.
     pub fn stream(&mut self, sources: &mut Sources, streams: Streams) {
         self.halt(sources);
-        at_work!(mut self, runner => runner.stream(streams));
+        match &mut self.waves {
+            Some(waves) if self.by_waves => {
+                let counts_falling = streams.clock.is_some_and(|clock| self.events.needs_falling(clock));
+                waves.stream(streams, counts_falling);
+            }
+            _ => self.events.stream(streams),
+        }
         self.note_change();
     }
     /// The bits that the streams have had since the last time.
     pub fn take_bits(&mut self) -> Option<Streams> {
-        at_work!(mut self, runner => runner.streams.take())
+        match &mut self.waves {
+            Some(waves) if self.by_waves => waves.take_bits(),
+            _ => self.events.streams.take(),
+        }
     }
     /// Does this one of `Streams::followers` have the other level than its clock?
     pub fn is_opposite(&self, follower: usize) -> bool {
@@ -186,11 +197,15 @@ impl<M: Model> Runner<M> {
     }
     /// The gates kept changing and were stopped.
     pub fn oscillates(&self) -> bool {
-        self.events.oscillates || self.waves.as_ref().is_some_and(|waves| waves.oscillates)
+        self.events.oscillates || self.waves.as_ref().is_some_and(|waves| waves.oscillates())
     }
     /// It can look ahead.
     pub fn has_waves(&self) -> bool {
         self.waves.is_some()
+    }
+    /// Parts that look ahead separately, see `fleet`.
+    pub fn parts(&self) -> usize {
+        self.waves.as_ref().map_or(1, |waves| waves.parts())
     }
     /// How many clock steps it looks ahead at present.
     pub fn reach(&self) -> usize {
@@ -198,15 +213,15 @@ impl<M: Model> Runner<M> {
     }
     /// The memories and multipliers in their present state, in the order in which the circuit has them.
     pub fn models(&self) -> impl Iterator<Item = &M> {
-        let (waves, events) = match &self.waves {
-            Some(waves) if self.by_waves => (Some(waves.blocks()), None),
-            _ => (None, Some(self.events.blocks.iter().map(|block| &block.model))),
+        let list: Vec<&M> = match &self.waves {
+            Some(waves) if self.by_waves => waves.blocks(),
+            _ => self.events.blocks.iter().map(|block| &block.model).collect(),
         };
-        waves.into_iter().flatten().chain(events.into_iter().flatten())
+        list.into_iter()
     }
     /// Gates and flip-flops computed so far.
     pub fn evaluations(&self) -> u64 {
-        self.events.evaluations + self.waves.as_ref().map_or(0, |waves| waves.evaluations)
+        self.events.evaluations + self.waves.as_ref().map_or(0, |waves| waves.evaluations())
     }
 }
 
