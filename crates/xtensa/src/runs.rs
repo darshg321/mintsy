@@ -113,6 +113,7 @@ impl Runs {
     }
 
     /// Whether `sync` would do something.
+    #[inline]
     pub fn stale(&self, mem: &Memory) -> bool {
         self.contents != mem.contents() || self.layout != mem.layout()
     }

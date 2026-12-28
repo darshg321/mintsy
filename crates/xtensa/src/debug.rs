@@ -26,7 +26,8 @@ impl Cpu {
         None
     }
 
-    /// Before a load or store while addresses matter: watchpoints, and regions that hold memory but forbid the access.
+    /// Before a load or store while addresses matter: watchpoints for loads, and regions that hold memory but forbid the access.
+    /// Watchpoints for stores alone are in `access`.
     /// The other checks are in `access`. Returns the handler if there is an exception.
     pub(crate) fn check_addresses(&mut self, op: Op, pc: u32, now: Cycles) -> Option<u32> {
         let base = self.a(op.b);
@@ -48,6 +49,9 @@ impl Cpu {
             }
             _ => return None,
         };
+        // the ones that synchronise ignore the low bits
+        let rounded = matches!(op.kind, Kind::L32ai | Kind::S32ri | Kind::S32c1i);
+        let address = if rounded { address & !3 } else { address };
         if !allowed_data(self.dtlb[(address >> 29) as usize]) {
             let cause = if store { cause::STORE_PROHIBITED } else { cause::LOAD_PROHIBITED };
             return Some(self.raise(cause, pc, Some(address), now));
@@ -59,7 +63,7 @@ impl Cpu {
 
     /// Which DBREAK matches this access. DBREAKC has the bits "store" and "load" at the top, and a mask for the
     /// address at the bottom.
-    fn watched(&self, address: u32, bytes: u32, store: bool) -> Option<u32> {
+    pub(crate) fn watched(&self, address: u32, bytes: u32, store: bool) -> Option<u32> {
         (0..2).find(|&index| {
             let control = self.plain[usize::from(sr::DBREAKC0) + index as usize];
             let wanted = if store { control >> 31 } else { control >> 30 & 1 };

@@ -54,11 +54,7 @@ fn no_part_feeds_the_rail_it_runs_from() {
     let (mut ran, mut guilty) = (0, Vec::new());
     for rule in library.rules() {
         let entry = &library.entries()[rule.entry];
-        // Outputs that are high still feed the rail through a pull-up: known to fail for `Logic` until the engine takes
-        // the current of an output from the chip's supply.
-        let known = rule.model == "Logic";
-        let Some(model) = models::find(&rule.model).filter(|m| !known && !m.supplies.is_empty() && !m.external && !m.processor)
-        else {
+        let Some(model) = models::find(&rule.model).filter(|m| !m.supplies.is_empty() && !m.external && !m.processor) else {
             continue;
         };
         // whichever of the usual rails the part runs from

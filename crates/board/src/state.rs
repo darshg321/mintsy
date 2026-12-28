@@ -6,7 +6,9 @@ use crate::paths::{Join, Paths};
 use crate::play::Play;
 use crate::solver::{Drive, Lists, NONE, Solver};
 use crate::trace::{Trace, TraceEvent};
-use crate::{Finding, Level, NetId, Ns, PartId, PinEvent, PinId, SerialByte, Severity, UsbPacket, VideoSignal, Wave};
+use crate::{
+    Finding, Level, NetId, Ns, PartId, PinEvent, PinId, SerialByte, Severity, Story, Topic, UsbPacket, VideoSignal, Wave,
+};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, VecDeque};
 use std::hash::{BuildHasherDefault, DefaultHasher, Hasher};
@@ -324,9 +326,16 @@ impl Core {
     }
 
     // ---- findings and trace ----------------------------------------------------------------------------------
-    pub fn report(&mut self, severity: Severity, code: &'static str, refs: &[&str], message: impl FnOnce() -> String) {
+    pub fn report<S: Into<Story>>(
+        &mut self,
+        severity: Severity,
+        topic: impl Into<Topic>,
+        refs: &[&str],
+        story: impl FnOnce() -> S,
+    ) {
+        let topic = topic.into();
         let mut hasher = DefaultHasher::new();
-        hasher.write(code.as_bytes());
+        hasher.write(topic.code().as_bytes());
         for reference in refs {
             hasher.write_u8(0xFF);
             hasher.write(reference.as_bytes());
@@ -337,8 +346,8 @@ impl Core {
             return;
         }
         self.finding_index.insert(key, self.findings.len());
-        let refs = refs.iter().map(ToString::to_string).collect();
-        self.findings.push(Finding { severity, code, message: message(), refs, first_ns: self.now, count: 1 });
+        let finding = self.finding(severity, topic, refs, story().into());
+        self.findings.push(finding);
     }
     pub fn trace_net(&mut self, net: u32) {
         let Some(entry) = self.nets.get_mut(net as usize) else { return };
