@@ -31,7 +31,7 @@ impl Start {
     pub fn load(&mut self, link: &Link, path: &str) {
         self.failed = None;
         let path = expand(path.trim()).to_string_lossy().into_owned();
-        self.loading = Some((link.ask("load", json!({ "board": path })), path, Instant::now()));
+        self.loading = Some((link.ask("load", json!({ "board": path, "temporary": true })), path, Instant::now()));
     }
     pub const fn is_loading(&self) -> bool {
         self.loading.is_some()
