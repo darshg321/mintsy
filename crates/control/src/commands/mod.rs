@@ -113,7 +113,6 @@ static COMMANDS: &[Command] = &[
         may("blank", Kind::Flag, "leave the processors without their programs"),
         may("name", Kind::Text, "what to call it, when several run; its folder's name otherwise"),
         may("paused", Kind::Flag, "let no time pass until `run`"),
-        may("no_usb", Kind::Flag, "keep its USB devices out of this computer, for the commands here only"),
     ], Does::Desk),
     command("sessions", "List the boards that are running on this computer", &[], Does::Desk),
     command("use", "Choose the running board that the next commands are for", &[need("name", Kind::Text, "name from `sessions`")], Does::Desk),
@@ -200,7 +199,7 @@ static COMMANDS: &[Command] = &[
     ], Does::Board(act::memory)),
     // ---- serial ports and USB
     command("usb", "USB devices of the board that a computer sees, with their serial ports", &[], Does::Board(serial::usb)),
-    command("usb connect", "Plug the USB devices of the board into this computer, where every program finds them; `load` does it by itself after `setup usb`", &[], Does::Board(serial::connect)),
+    command("usb connect", "Plug the USB devices of the board into this computer, where every program finds them; the computer does not go to sleep meanwhile", &[], Does::Board(serial::connect)),
     command("usb disconnect", "Take them out again; the serial ports are then for the commands here", &[], Does::Board(serial::disconnect)),
     command("setup usb", "What an administrator has to allow once for `usb connect`, as commands to run; nothing is run", &[], Does::Alone(serial::setup)),
     command("serial list", "Serial ports of the board", &[], Does::Board(serial::list)),

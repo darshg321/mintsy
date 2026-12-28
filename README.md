@@ -1,42 +1,71 @@
 # boardsim
 
-Runs a KiCad board with its real, unmodified firmware, before the board exists. The firmware picks its pins, the
-netlist decides what those pins touch, and a chip only hears a signal that really reaches it. Miswire something and
-the firmware sees what it would see on the bench.
+Runs a KiCad board with its real, unmodified firmware, without the hardware, and shows whether something is wrong with it. The
+firmware chooses its pins, the netlist decides what those pins touch, and a chip only hears a signal that really reaches it. The
+board counts as fabricated correctly.
 
-First board: Mini-Air, an STM32F405 flight controller running Betaflight.
+It reads projects of KiCad 7 and later by itself; KiCad does not have to be installed.
 
-## Use
-
-Reads KiCad projects of version 7 and later by itself; KiCad does not have to be installed. BOARD is a `board.toml`, any file of a
-project, or its folder. A project may have only a schematic or only a board.
+## Start
 
     cargo build --release -p boardsim          # cargo is in ~/.cargo/bin
-    B=target/release/boardsim
+    alias boardsim=$PWD/target/release/boardsim
 
-    $B run   boards/mini-air/board.toml        # web page on http://127.0.0.1:8420
-    $B test  boards/mini-air/board.toml        # what the firmware finds, as a table
-    $B check boards/mini-air/board.toml        # netlist, copper and parts, without running firmware
-    $B trace boards/mini-air/board.toml --seconds 2 -o out.vcd     # for PulseView or GTKWave
-    $B video boards/mini-air/board.toml --png out.png              # what leaves the video transmitter
-    $B parts show bmp280                       # a chip, its rules and its datasheet
+    boardsim run ~/coding/ultisense            # switches the board on and shows its page, until Ctrl-C
 
-`--fault` breaks something first and may be repeated: `"swap U2.13 U2.14"`, `"cut U2.1"`, `"short /SCL GND"`,
-`"value R23 10k"`, `"remove R19"`, `"move ESC1.M1 J2.4"`. `--cli FILE` applies Betaflight CLI settings after the first
-boot. While `run` is active the firmware's USB port is at tcp and ws `localhost:5761`.
+BOARD is the folder of a project, one of its files, or a `board.toml`. A bare project has a cable in its USB socket and a battery at
+its battery connector. What else is plugged in, and which programs the chips run, stands in a `board.toml` (see `boards/` and
+DESIGN.md) or is given while it runs.
+
+## On a command line
+
+    boardsim check BOARD                       # without programs: missing parts, supplies, wiring, copper against schematic
+    boardsim test BOARD --seconds 5            # with programs: runs and judges it; exit code 1 if something is wrong
+
+    boardsim load BOARD                        # runs it in the background, for the commands below
+    boardsim program U1 firmware.bin
+    boardsim findings                          # what is wrong, worst first
+    boardsim serial read --until ready
+    boardsim press SW2                         # also hold, release, switch
+    boardsim unplug J1                         # and plug: cables, batteries, cards
+    boardsim measure +3V3                      # a net, a pin (U1.5), or a part (U1) with its power and temperature
+    boardsim consumption                       # which parts take the power, how long the battery lasts
+    boardsim capture /SCL /SDA --file i2c.vcd  # for PulseView or GTKWave; also scope, screen, sound
+    boardsim fault "swap U2.13 U2.14"          # breaks something; `repair` undoes it
+    boardsim stop
+
+`boardsim help` lists all commands, `boardsim help COMMAND` says what one takes. `--json` prints full results. Times are simulated.
+
+A tool of your own, like a flasher, sees the board and no real device: `boardsim exec BOARD -- esptool ...`.
+
+Every program on the computer sees the board's USB devices after `boardsim usb connect`. That needs a setup by an administrator once,
+which `boardsim setup usb` prints. While they are connected the computer does not go to sleep; `boardsim usb disconnect` ends that.
+
+## For AI agents
+
+The same commands are tools of an MCP server on standard input and output. For Claude Code:
+
+    claude mcp add boardsim -- /path/to/boardsim mcp
+
+or in the configuration of any other client:
+
+    { "mcpServers": { "boardsim": { "command": "/path/to/boardsim", "args": ["mcp"] } } }
+
+Start with `load`. It says what is simulated, what the library lacks, what is wrong, and under `next` what the board still needs. Then
+`program`, `run`, `findings`, `measure`, `serial_read`, `press` and so on. Answers are short, `full` gives everything, and errors say
+what to do. A finding says that something is wrong with a part or net and shows the evidence; the cause is for the agent to find.
 
 ## What it does not tell you
 
-- Signals only: no noise, heat, soldering, signal integrity or regulator stability. Chips draw almost no supply
-  current, so voltage sag under load looks better than it is.
-- Firmware runs on the STM32F405 only so far. On boards with another microcontroller the other parts still run, and wiring
-  and power are checked.
-- Nothing has been compared with a real board yet.
-- `boardsim check` lists the parts that are simulated with typical figures only, or not at all.
+- No noise, transients, signal integrity or radio. Temperatures are estimates, good to a factor of two.
+- What a chip itself takes from its supply is not known for most parts; `consumption` names them.
+- Processors so far: STM32F405, ESP32-S3 and iCE40 FPGAs. On other boards everything else is still simulated and checked.
+- `boardsim parts missing BOARD` lists what the library does not have, or knows only roughly.
+- Compared with a real board so far: Icey, against the notes in its project. The other boards only against datasheets and firmware.
 
 ## Work on it
 
-`DESIGN.md` has the structure, the board file format and how to add a part. Tests:
+DESIGN.md has the structure, the board file format and how to add a part. Tests:
 
-    cargo test --release --workspace --exclude e2e
-    cargo test --release -p e2e -- --test-threads=3      # whole Mini-Air with faults, about 2 minutes
+    cargo test --workspace --exclude e2e
+    cargo test -p e2e --profile fast -- --test-threads=2      # whole boards, about 6 minutes; needs their projects
