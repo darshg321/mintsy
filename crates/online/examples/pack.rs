@@ -31,7 +31,7 @@ struct Example {
 /// Switches a project on, carries out these commands, and switches it off: its memories are then as after a run. What was worked out
 /// about its copper goes into the project, if this program has a place of its own for that.
 fn run(project: &Project, commands: Option<&Path>) -> Result<(), String> {
-    let kept = std::env::var_os("XDG_CACHE_HOME").and_then(|_| circuit::kept_in());
+    let kept = std::env::var_os(host::APART).and_then(|_| circuit::kept_in());
     let _ = kept.as_ref().map(std::fs::remove_dir_all);
 
     let desk = Desk::new(Keep::Here, None);

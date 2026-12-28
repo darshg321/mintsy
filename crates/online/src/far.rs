@@ -65,8 +65,11 @@ impl Far {
         if let Some(number) = head["ask"].as_u64() {
             let given = head["arguments"].as_object().cloned().unwrap_or_default();
             let is_long = head["command"].as_str().is_some_and(|name| LONG.contains(&name)) && !given.contains_key("board");
-            if let Some(project) = is_long.then(|| self.project()).flatten() {
+            // one that comes from there is done here, or it would be passed on for ever
+            let is_passed_on = head["aside"] == true;
+            if let Some(project) = (is_long && !is_passed_on).then(|| self.project()).flatten() {
                 let mut order = parcel;
+                order.head["aside"] = true.into();
                 let command = order.head["command"].as_str().and_then(find);
                 if command.is_some_and(|command| matches!(command.does, Does::Either(..))) {
                     order.head["arguments"]["board"] = project;

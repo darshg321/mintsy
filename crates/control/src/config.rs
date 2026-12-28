@@ -277,7 +277,7 @@ fn when(file: &Path) -> Option<SystemTime> {
 // ---- the settings of this program ------------------------------------------------------------------------------------------
 static FILE: OnceLock<PathBuf> = OnceLock::new();
 
-/// `$XDG_CONFIG_HOME/boardsim/settings.toml`
+/// `settings.toml` in `host::config_dir`
 pub fn usual_file() -> Option<PathBuf> {
     Some(host::config_dir()?.join("settings.toml"))
 }
@@ -308,7 +308,9 @@ impl Default for Usual {
 impl Usual {
     pub fn now() -> Self {
         let config = current();
-        if config.file().is_none() { Self::default() } else { Self::of(&config) }
+        let usual = if config.file().is_none() { Self::default() } else { Self::of(&config) };
+        // the boards of tests have no business on the USB of whoever runs them, also where a test has settings
+        Self { connects: usual.connects && !host::is_apart(), ..usual }
     }
     fn of(config: &Config) -> Self {
         let speed = match config.text("simulation.speed").as_str() {
@@ -381,8 +383,10 @@ mod tests {
         assert!(config.set("library.folder", Some(&json!("parts"))).is_err(), "nobody knows where that would be");
         config.set("library.folder", Some(&json!("~/parts"))).unwrap();
         assert_eq!(config.text("library.folder"), "~/parts");
-        // a program that keeps no settings, as a test, leaves the computer alone
+        // a program that keeps no settings leaves the computer alone, and so does a test that has some
         assert!(!Usual::now().connects);
+        use_file(Folder::new("nothing-set").file());
+        assert!(Usual::of(&current()).connects && !Usual::now().connects);
     }
 
     struct Folder(PathBuf);

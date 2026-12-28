@@ -10,10 +10,6 @@ pub struct Shelf {
     config: Option<PathBuf>,
 }
 
-fn folder(variable: &str, usual: &str) -> Option<PathBuf> {
-    let set = std::env::var_os(variable).map(PathBuf::from).filter(|path| path.is_absolute());
-    Some(set.or_else(|| Some(host::home_dir()?.join(usual)))?.join("boardsim"))
-}
 fn read(file: Option<PathBuf>) -> Value {
     file.and_then(|file| host::fs::read_to_string(file).ok())
         .and_then(|text| serde_json::from_str(&text).ok())
@@ -46,7 +42,7 @@ pub fn examples() -> Vec<(String, PathBuf)> {
 impl Shelf {
     pub fn usual() -> Self {
         Self {
-            state: folder("XDG_STATE_HOME", ".local/state"),
+            state: host::state_dir(),
             config: control::config::usual_file().and_then(|file| file.parent().map(Path::to_path_buf)),
         }
     }

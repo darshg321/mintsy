@@ -119,3 +119,43 @@ fn what_runs_in_a_browser_asks_host_and_not_std() {
     }
     assert!(wrong.is_empty(), "these do not work in a browser:\n{}", wrong.join("\n"));
 }
+
+/// Settings, caches and parts of whoever runs the tests are found through `host` alone, which keeps tests away from them; and a test that starts the
+/// program does so with a folder of its own, in one place.
+#[test]
+fn nobody_finds_the_folders_of_the_user_alone() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").canonicalize().unwrap();
+    let mut files = Vec::new();
+    all_below(&crates, &mut files);
+    assert!(files.len() > 300, "{}", files.len());
+    // in pieces, or this file would be one of those that it looks for
+    let folders = ["CONFIG", "CACHE", "STATE", "DATA"].map(|kind| format!("XDG_{kind}_HOME"));
+    let program = ["CARGO_BIN", "EXE_boardsim"].join("_");
+    // reads the program as a file
+    let allowed = ["host/src/own.rs", "app/tests/common/mod.rs", "app/tests/base.rs"];
+    let mut wrong = Vec::new();
+    for file in files {
+        let shown = file.strip_prefix(&crates).unwrap().display().to_string();
+        let text = std::fs::read_to_string(&file).unwrap();
+        for word in
+            folders.iter().chain([&program]).filter(|word| text.contains(word.as_str()) && !allowed.contains(&shown.as_str()))
+        {
+            wrong.push(format!("crates/{shown}: {word}"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "use the folders of `host` (host/src/own.rs) and `common::boardsim` (app/tests/common):\n{}",
+        wrong.join("\n")
+    );
+}
+fn all_below(folder: &Path, found: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(folder).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            all_below(&path, found);
+        } else if path.extension().is_some_and(|own| own == "rs") {
+            found.push(path);
+        }
+    }
+}
