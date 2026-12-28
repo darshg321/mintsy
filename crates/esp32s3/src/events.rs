@@ -27,7 +27,8 @@ pub(crate) mod slot {
     pub const MCPWM: usize = 26; // 2
     pub const ADC: usize = 28;
     pub const USB: usize = 29;
-    pub const COUNT: usize = 30;
+    pub const LCD_CAM: usize = 30;
+    pub const COUNT: usize = 31;
 }
 
 #[derive(Debug)]
