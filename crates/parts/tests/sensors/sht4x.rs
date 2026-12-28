@@ -141,3 +141,15 @@ fn noise_has_the_size_of_the_datasheet() {
     }
     assert_eq!(b.state("U1")["noise"], json!(1.0));
 }
+
+/// Table 5: a measurement of high repeatability takes 6.9 ms, and 8.3 ms at most.
+#[test]
+fn a_program_that_reads_too_early() {
+    for (wait, wanted) in [(9, None), (7, Some("silent"))] {
+        let mut b = i2c("SHT41-AD1B-R2", &[("VDD", "+3V3")]);
+        assert!(b.i2c_write(0x44, &[0xFD]));
+        b.wait(wait * MS);
+        assert!(b.i2c_receive(0x44, 6).is_some(), "{wait} ms");
+        assert_eq!(b.fabric.findings().first().map(|finding| finding.code), wanted);
+    }
+}

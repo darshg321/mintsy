@@ -7,7 +7,7 @@ use crate::play::Play;
 use crate::solver::{Drive, Lists, NONE, Solver};
 use crate::trace::{Trace, TraceEvent};
 use crate::{
-    Finding, Level, NetId, Ns, PartId, PinEvent, PinId, SerialByte, Severity, Story, Topic, UsbPacket, VideoSignal, Wave,
+    Finding, Level, NetId, Ns, PartId, PinEvent, PinId, SerialByte, Severity, Sound, Story, Topic, UsbPacket, VideoSignal, Wave,
 };
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry;
@@ -28,6 +28,7 @@ pub(crate) enum Command {
     WantBits { pin: PinId, on: bool },
     Spi { part: PartId, wires: [Option<PinId>; 3], value: u8, hz: u32, mode: u8 },
     Video { pin: PinId, signal: Option<VideoSignal> },
+    Sound { pin: PinId, sound: Sound },
     UsbPacket { lines: [PinId; 2], packet: UsbPacket },
     UsbReset { lines: [PinId; 2] },
 }
@@ -137,6 +138,8 @@ pub(crate) struct Core {
     pub suspects: Vec<u32>,
     /// Nets whose fight between outputs is looked at again before it is reported.
     pub fights: Vec<u32>,
+    /// Which addresses have answered on each I2C bus.
+    pub i2c_buses: Vec<crate::silence::Bus>,
     /// The chips that run programs, and what their pins have heard.
     pub processors: Vec<PartId>,
     pub events: Vec<Vec<PinEvent>>,
@@ -205,6 +208,7 @@ impl Core {
             finding_index: HashMap::default(),
             suspects: Vec::new(),
             fights: Vec::new(),
+            i2c_buses: Vec::new(),
             processors: Vec::new(),
             events: Vec::new(),
             clocks: Vec::new(),

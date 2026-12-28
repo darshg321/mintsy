@@ -14,8 +14,10 @@ pub(crate) const EXT0: u32 = 1 << 0;
 pub(crate) const EXT1: u32 = 1 << 1;
 pub(crate) const GPIO: u32 = 1 << 2;
 pub(crate) const TIMER: u32 = 1 << 3;
+/// UART0, then UART1.
+pub(crate) const UART: u32 = 1 << 6;
 /// Sources that have a model here.
-const KNOWN: u32 = EXT0 | EXT1 | GPIO | TIMER;
+const KNOWN: u32 = EXT0 | EXT1 | GPIO | TIMER | UART | UART << 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Sleep {
@@ -145,6 +147,16 @@ mod tests {
     #[test]
     fn waking_from_deep_sleep_is_a_reset() {
         assert_eq!(sleep_for_10_ms(true).take_reset(), Some((ResetCause::DeepSleep, [true; 2])));
+    }
+
+    /// What `esp_light_sleep_start` does before it sleeps again: it clears the cause of a rejection.
+    #[test]
+    fn a_later_change_of_the_register_does_not_send_the_chip_to_sleep_again() {
+        let mut soc = sleep_for_10_ms(false);
+        let (_, mut mem) = bench::bare();
+        let state = soc.read_word(&mut mem, RTC + 0x18).unwrap();
+        soc.write_word(&mut mem, RTC + 0x18, state | 1 << 1).unwrap();
+        assert!(soc.sleep.is_none());
     }
 
     #[test]

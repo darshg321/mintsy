@@ -1,7 +1,7 @@
 //! `Boost`: step-up converters, with their rectifier inside (a VOUT pin) or as a diode at SW.
 use crate::electrical::{Consumer, rounded, wired};
 use crate::regulator::{Mode, Output, regulated};
-use board::{Ctx, Kind, Part, PartSpec, PinId, Severity};
+use board::{Ctx, Kind, Ns, Part, PartSpec, PinId, Severity};
 use library::Figures;
 use serde_json::{Value, json};
 
@@ -35,12 +35,18 @@ pub(crate) struct Boost {
     pass_ohms: f64,
     efficiency: f64,
     idle_amps: f64,
+    /// Soft start. After a breakdown it takes this long before the output is back.
+    start_up: Ns,
     pins: Option<Pins>,
     output: Option<Output>,
     path: Option<board::Branch>,
     supply: Consumer,
     coil: Consumer,
     running: bool,
+    /// It has gone off and may not start again yet.
+    resting: bool,
+    /// When it went off last, and how often at that moment.
+    stops: (Ns, u32),
     passing: bool,
     vin: Option<f64>,
     target: Option<f64>,
@@ -51,6 +57,10 @@ pub(crate) struct Boost {
 /// and goes back to switching 3 percent below its target (TPS61023 data sheet 7.3.5).
 const PASS_FROM: f64 = 1.01;
 const PASS_UNTIL: f64 = 0.97;
+
+/// Timer token; `Output` has 0.
+const REST: u32 = 1;
+const STOPS_MAX: u32 = 4;
 
 impl Boost {
     pub fn new(spec: &PartSpec) -> Self {
@@ -72,18 +82,33 @@ impl Boost {
             pass_ohms: or("pass_ohms", 0.1).max(1e-3),
             efficiency: or("efficiency", 0.9).clamp(0.1, 1.0),
             idle_amps: or("idle_amps", 0.0),
+            start_up: (or("start_us", 1000.0) * 1e3) as Ns,
             pins: None,
             output: None,
             path: None,
             supply: Consumer::default(),
             coil: Consumer::default(),
             running: false,
+            resting: false,
+            stops: (0, 0),
             passing: false,
             vin: None,
             target: None,
             amps: 0.0,
         }
     }
+}
+
+/// The load has pulled the input down until the converter switched off. It starts again and again.
+#[cold]
+fn broke_down(ctx: &mut Ctx, pins: &Pins, least: f64) {
+    let (name, input, net) = (ctx.reference(), ctx.net_name(pins.input), ctx.net_name(pins.out));
+    ctx.report(Severity::Error, Kind::Power, &[&name, &net], || {
+        format!(
+            "{net} breaks down: what hangs on it draws more than comes in at {input}, which falls below the {least:.1} V that \
+             {name} needs. {name} switches off, starts again and breaks down again, and everything on {net} restarts with it"
+        )
+    });
 }
 
 impl Part for Boost {
@@ -116,7 +141,23 @@ impl Part for Boost {
         self.vin = ctx.volts(pins.input).zip(ctx.volts(pins.ground)).map(|(input, ground)| input - ground);
         let enabled = pins.enable.is_none_or(|pin| ctx.volts(pin).map_or(self.floating_on, |volts| volts >= self.enable_volts));
         let least = if self.running { self.stop_volts } else { self.start_volts };
-        self.running = enabled && self.vin.is_some_and(|volts| volts >= least);
+        let was = std::mem::replace(&mut self.running, false);
+        self.running = !self.resting && enabled && self.vin.is_some_and(|volts| volts >= least);
+        if was && !self.running {
+            let now = ctx.now();
+            self.stops = (now, if self.stops.0 == now { self.stops.1 + 1 } else { 1 });
+        }
+        // While the voltages of one moment are being worked out the input may be gone for a pass or two, as when one supply
+        // takes over from another. Going off again and again is a load that it cannot carry.
+        if was && !self.running && self.stops.1 > STOPS_MAX {
+            self.resting = true;
+            ctx.after(self.start_up, REST);
+            // an enable pin on the input goes with it, and mostly earlier
+            let on_input = pins.enable.is_some_and(|pin| ctx.net_name(pin) == ctx.net_name(pins.input));
+            if self.amps > 0.05 && (enabled || on_input) {
+                broke_down(ctx, pins, if enabled { self.stop_volts } else { self.enable_volts });
+            }
+        }
         // the coil brings the current; without it nothing is there to switch
         let coil = ctx.volts(pins.switch).filter(|volts| *volts > 0.0 && self.running);
         let out = ctx.volts(pins.out).unwrap_or(0.0);
@@ -156,8 +197,11 @@ impl Part for Boost {
         self.coil.set(ctx, if self.running && !self.passing { watts / coil.max(0.3) } else { 0.0 });
         self.supply.set(ctx, if self.running { self.idle_amps } else { 0.0 });
     }
-    fn on_timer(&mut self, ctx: &mut Ctx, _token: u32) {
-        if self.output.as_mut().is_some_and(Output::retry) {
+    fn on_timer(&mut self, ctx: &mut Ctx, token: u32) {
+        if token == REST {
+            self.resting = false;
+            self.settle(ctx);
+        } else if self.output.as_mut().is_some_and(Output::retry) {
             self.settle(ctx);
         }
     }

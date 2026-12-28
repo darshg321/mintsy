@@ -22,6 +22,9 @@ pub(crate) const I2S_RX_SD: [usize; 2] = [25, 30];
 /// Five signals that only pass through the chip from one pad to another.
 pub(crate) const PASS: std::ops::Range<usize> = 208..213;
 
+/// The eight wires that instructions of each core move and read directly ("dedicated GPIO", TRM 1.5.2).
+pub(crate) const DEDICATED: [[usize; 8]; 2] = [[221, 222, 223, 224, 225, 226, 227, 228], [129, 130, 131, 252, 253, 254, 255, 54]];
+
 /// Wires of SPI2 and SPI3.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct SpiSignals {
@@ -148,6 +151,8 @@ pub(crate) fn output_name(signal: usize) -> String {
         180..=187 => format!("SDHOST_CDATA_1{}", signal - 180),
         213..=220 => format!("SDHOST_CDATA_2{}", signal - 213),
         208..=212 => format!("pass-through {signal}"),
+        221..=228 => format!("PRO_ALONEGPIO{}", signal - 221),
+        54 | 129..=131 | 252..=255 => "CORE1_GPIO".into(),
         GPIO => "GPIO".into(),
         _ => format!("signal {signal}"),
     }
@@ -174,7 +179,7 @@ pub(crate) fn input_name(signal: usize) -> String {
 
 /// Outputs that something here drives. Routing another one to a pad is reported: it stays low.
 pub(crate) const fn is_simulated(signal: usize) -> bool {
-    matches!(signal, 0..=6 | 12..=32 | 66..=84 | 89..=116 | 127 | 160..=171 | 208..=212 | GPIO)
+    matches!(signal, 0..=6 | 12..=32 | 54 | 66..=84 | 89..=116 | 127 | 129..=131 | 160..=171 | 208..=212 | 221..=228 | 252..=GPIO)
 }
 
 #[cfg(test)]

@@ -1,0 +1,36 @@
+name = "ICS-43434"
+description = "I2S microphone, 24 bit, port at the bottom"
+manufacturer = "TDK InvenSense"
+parts = ["ICS-43434"]
+lcsc = ["C5656610"]
+status = "tested"
+leaves_out = "frequency response, distortion near the overload point, 1 dB more noise in low-power mode, supply current"
+model = "I2sMic"
+
+[[datasheet]]
+title = "DS-000069"
+revision = "1.2"
+url = "https://datasheet.lcsc.com/datasheet/pdf/71ad5077f354aad3d252d8bdaf2401d5.pdf?productCode=C5656610"
+sha256 = "6f87312bec5078aef44866f4e765137aad0a085b144f3a4f27d697f28f68b0c8"
+
+[functions]
+LR = ["L/R"]
+
+[rules]
+supply = { value = [1.65, 3.63], source = "table 1" }
+supply_max = { value = 3.63, source = "table 6" }
+input_levels = { value = [0.3, 0.7], source = "table 5" }
+sample_rate = { value = [6250, 18750, 23000, 51600], source = "product highlights: low-power mode, high performance mode" }
+bits = { value = 24, source = "table 8 and I2S data interface" }
+sensitivity_dbfs = { value = -26, source = "table 2" }
+snr_db = { value = 65, source = "table 2" }
+wake_us = { value = 20000, source = "table 4, wake-up time" }
+start_us = { value = 0, source = "part of the wake-up time" }
+side_pull_down = { value = 100000, source = "table 8, pin 2" }
+
+[[package]]
+footprint = ["*ICS-43434*", "*LGA-6*"]
+pads = { 1 = "WS", 2 = "LR", 3 = "GND", 4 = "SCK", 5 = "VDD", 6 = "SD" }
+
+[[match]]
+when = [{ id = ["ICS-43434*", "ICS43434*"] }]

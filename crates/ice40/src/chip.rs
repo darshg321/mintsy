@@ -1,13 +1,13 @@
 //! An iCE40 on a board: supplies, reset, configuration, and then the design.
-use crate::bitstream::{Bitstream, Fault};
+use crate::bitstream::Bitstream;
 use crate::chipdb::{self, Device};
 use crate::clockwork::Clockwork;
-use crate::config::{Config, Event, Failure};
+use crate::config::{Config, Event};
 use crate::design::Design;
 use crate::figures::Figures;
 use crate::pins::{self, BANK_2, PLL, Pins, Port, SPI_VCC, VCC, VPP, WEAK_OHMS};
 use crate::user::User;
-use board::{Fabric, Level, Ns, PartId, PartSpec, PinEvent, PinId, Processor, Severity};
+use board::{Fabric, Level, Ns, PartId, PartSpec, PinEvent, PinId, Processor};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -20,25 +20,25 @@ const SETTLED: Ns = 10_000_000;
 const POWER_ON: [usize; 4] = [VCC, SPI_VCC, VPP, BANK_2];
 
 pub struct Ice40 {
-    name: String,
-    device: &'static Device,
+    pub(crate) name: String,
+    pub(crate) device: &'static Device,
     part: PartId,
-    pins: Pins,
+    pub(crate) pins: Pins,
     config: Config,
-    user: Option<User>,
+    pub(crate) user: Option<User>,
     /// The design that waits for its pads.
     loaded: Option<User>,
     now: Ns,
     check_at: Ns,
     floats_at: Option<Ns>,
     powered: bool,
-    figures: Figures,
+    pub(crate) figures: Figures,
     events: Vec<PinEvent>,
     /// Events whose time has not come, in the order of their time: another processor is ahead, or bytes that somebody handed
     /// over in one piece arrive bit by bit.
     later: VecDeque<PinEvent>,
     comment: String,
-    failure: Option<String>,
+    pub(crate) failure: Option<String>,
 }
 
 impl Ice40 {
@@ -117,46 +117,15 @@ impl Ice40 {
     }
 
     /// The supply that keeps the chip in its power-on reset.
-    fn weak_supply(&self) -> Option<usize> {
+    pub(crate) fn weak_supply(&self) -> Option<usize> {
         let watched = POWER_ON.iter().zip(&self.figures.power_on);
         watched.map(|(supply, volts)| (*supply, *volts)).find(|(supply, volts)| self.pins.supply(*supply) < *volts).map(|w| w.0)
-    }
-
-    fn report_no_power(&self, board: &mut Fabric) {
-        let Some(supply) = self.weak_supply() else { return };
-        let (supply, volts) = (pins::SUPPLIES[supply], self.pins.supply(supply));
-        board.report(Severity::Error, "fpga-unpowered", &[&self.name, supply], || {
-            format!("{} does not start: its supply {supply} is at {volts:.2} V", self.name)
-        });
-    }
-
-    fn judge_supplies(&self, board: &mut Fabric) {
-        let core = self.pins.supply(VCC);
-        let [low, high] = self.figures.core;
-        if !(low..=high).contains(&core) {
-            board.report(Severity::Warning, "fpga-core-volts", &[&self.name], || {
-                format!("the core supply VCC of {} is at {core:.2} V, it needs {low} to {high} V", self.name)
-            });
-        }
-        let (vpp, least) = (self.pins.supply(VPP), self.figures.vpp_min);
-        if vpp < least {
-            board.report(Severity::Warning, "fpga-vpp-volts", &[&self.name], || {
-                format!(
-                    "VPP_2V5 of {} is at {vpp:.2} V. Below {least} V it cannot start from a flash, and its oscillators and \
-                     LED drivers do not work",
-                    self.name
-                )
-            });
-        }
     }
 
     /// CRESET low, or no supply, holds the chip; when it is let go the select pin decides who is the master.
     fn look_at_reset(&mut self, level: Level, board: &mut Fabric) {
         if level == Level::Floating && self.powered {
-            let label = self.pins.creset.map_or_else(|| self.name.clone(), |pin| board.pin_label(pin));
-            board.report(Severity::Error, "fpga-reset-floats", &[&self.name], || {
-                format!("{label} is left open. The chip has no pull-up there, so it may reset itself at any time; it needs 10 k to the supply")
-            });
+            self.report_open_reset(board);
         }
         let runs = self.powered && level != Level::Low;
         if !runs && !self.config.is_held() {
@@ -201,14 +170,9 @@ impl Ice40 {
     }
 
     fn load(&mut self, image: &Bitstream, board: &mut Fabric) {
-        let die = image.die();
-        let fits = die.as_ref().is_ok_and(|die| *die == self.device.name);
-        if !fits {
-            let what = die.map_or_else(|fault| fault.to_string(), |die| format!("it is made for the die {die}"));
-            self.failure = Some(what.clone());
-            board.report(Severity::Error, "fpga-wrong-chip", &[&self.name], || {
-                format!("the bitstream does not fit {}, which has the die {}: {what}", self.name, self.device.name)
-            });
+        if let Err(why) = self.fits(image) {
+            self.report_wrong_die(&why, board);
+            self.failure = Some(why);
             return;
         }
         let design = match Design::new(image) {
@@ -221,101 +185,11 @@ impl Ice40 {
         if let Some(cdone) = self.pins.cdone {
             board.drive(cdone, self.pins.supply(SPI_VCC), WEAK_OHMS);
         }
-        if !image.warm_boot && design.specials.iter().any(|s| s.cell.kind == "WARMBOOT") {
-            board.report(Severity::Warning, "fpga-warm-boot-off", &[&self.name], || {
-                format!("the design in {} wants to boot another image, but its bitstream does not allow warm boot", self.name)
-            });
-        }
         self.comment.clone_from(&image.comment);
         self.failure = None;
-        for trouble in &design.troubles {
-            board.report(Severity::Warning, trouble.code, &[&self.name], || format!("{}: {}", self.name, trouble.message));
-        }
-        for port in design.specials.iter().filter(|s| !KNOWN_CELLS.contains(&s.cell.kind)) {
-            let kind = port.cell.kind;
-            board.report(Severity::Warning, "fpga-unsupported", &[&self.name, kind], || {
-                format!("the design in {} uses the hard block SB_{kind}, which is not simulated: its outputs stay low", self.name)
-            });
-        }
+        self.report_design(&design, image, board);
         let clocks = Clockwork::new(&design, self.figures.oscillator_hz);
         self.loaded = Some(User::new(design, clocks, &self.pins, image.warm_boot));
-    }
-
-    fn explain(&mut self, failure: &Failure, board: &mut Fabric) {
-        let Failure { fault, bytes, master, only } = failure;
-        let name = &self.name;
-        let label = |port: Port| self.pins.port(port).map_or_else(|| "a missing pin".to_string(), |pin| board.pin_label(pin));
-        let (input, output) = (label(Port::Input), label(Port::Output));
-        let silent = only.is_some();
-        let text = match (master, only) {
-            (true, Some(byte)) => {
-                let crossed = board.findings().iter().any(|f| f.kind == board::Kind::Silent);
-                let why = if crossed {
-                    format!(
-                        "The two data lines are crossed: as master the chip sends on {output}, which has to go to the data input \
-                         of the flash, and listens on {input}, which has to come from its data output"
-                    )
-                } else if *byte == 0xFF {
-                    format!("The flash is empty, or its data output does not reach {input}")
-                } else {
-                    format!("Something holds {input} at the same level")
-                };
-                format!(
-                    "{name} does not start from its flash: it reads nothing but {byte:02X} and finds no bitstream. {why}. It tries \
-                     again and again, and CDONE stays low"
-                )
-            }
-            (true, None) => format!(
-                "{name} does not start from its flash: the contents are no bitstream it can use, because {fault}. It tries again \
-                 and again, and CDONE stays low"
-            ),
-            (false, Some(byte)) if *fault == Fault::NoSync => format!(
-                "{name} was clocked {bytes} bytes as SPI slave, but all of them read {byte:02X} at {input}: the data line does not \
-                 reach it. CDONE stays low"
-            ),
-            (false, _) => format!("{name} refuses the bitstream it was sent ({bytes} bytes), because {fault}. CDONE stays low"),
-        };
-        self.failure = Some(text.clone());
-        let code = if *master && silent { "fpga-no-boot" } else { "fpga-no-config" };
-        board.report(Severity::Error, code, &[&self.name], || text);
-    }
-
-    fn report_remarks(&mut self, board: &mut Fabric) {
-        let Some(user) = &mut self.user else { return };
-        for (code, text) in user.clocks.remarks.drain(..) {
-            board.report(Severity::Warning, code, &[&self.name], || format!("{}: {text}", self.name));
-        }
-        if user.clocks.has_pll() && !user.clocks.pll_power {
-            let volts = self.pins.supply(PLL);
-            board.report(Severity::Error, "fpga-pll-unpowered", &[&self.name], || {
-                format!("the design in {} uses the PLL, whose supply is at {volts:.2} V: it never locks", self.name)
-            });
-        }
-    }
-    fn report_dead_banks(&self, board: &mut Fabric) {
-        let Some(user) = &self.user else { return };
-        for (place, pad) in user.used().filter(|(_, pad)| pad.is_output || pad.is_input) {
-            if !self.pins.is_fed(place) {
-                let (label, bank) = (board.pin_label(self.pins.pads[place].pin), self.pins.bank_name(place));
-                let verb = if pad.is_output { "drives" } else { "reads" };
-                board.report(Severity::Error, "fpga-bank-unpowered", &[&self.name, bank], || {
-                    format!("the design in {} {verb} {label}, but the supply {bank} of that pin is missing", self.name)
-                });
-            }
-        }
-    }
-    /// Inputs that nobody drives read as anything on a real board.
-    fn report_floating(&self, board: &mut Fabric) {
-        let Some(user) = &self.user else { return };
-        for (place, _) in user.used().filter(|(_, pad)| pad.is_input && !pad.is_output && pad.pull_up.is_none()) {
-            let pin = self.pins.pads[place].pin;
-            if board.volts(pin).is_none() && board.clock(pin).is_none() {
-                let label = board.pin_label(pin);
-                board.report(Severity::Info, "fpga-input-floats", &[&self.name, self.pins.pads[place].name], || {
-                    format!("the design reads {label}, which nothing drives and which has no pull-up: it may read as anything")
-                });
-            }
-        }
     }
 
     // ---- running -------------------------------------------------------------------------------------------------
@@ -375,13 +249,7 @@ impl Ice40 {
             let [select, input] = [Port::Select, Port::Input].map(|port| self.pins.port_level(port));
             let selected = select == Level::Low;
             if selected && self.config.is_deaf() {
-                board.report(Severity::Warning, "fpga-early-clock", &[&self.name], || {
-                    format!(
-                        "{} is sent data less than 1.2 ms after its reset, while it still clears its memory: what comes in now is \
-                         lost",
-                        self.name
-                    )
-                });
+                self.report_early_clock(board);
             }
             self.config.clock(selected, input == Level::High)
         } else if Some(pin) == port(Port::Select) && level == Level::High {
@@ -435,16 +303,13 @@ impl Ice40 {
             }
             if self.floats_at.is_some_and(|at| at <= reached) {
                 self.floats_at = None;
-                self.report_floating(board);
+                self.report_open_inputs(board);
                 self.report_remarks(board);
             }
             self.hear(board);
         }
     }
 }
-
-/// Special cells that work here; the others get a finding.
-const KNOWN_CELLS: [&str; 3] = ["PLL", "RGBA_DRV", "WARMBOOT"];
 
 impl Processor for Ice40 {
     fn run_until(&mut self, board: &mut Box<Fabric>, until: Ns) -> Result<(), String> {

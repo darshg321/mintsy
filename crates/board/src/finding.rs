@@ -224,6 +224,8 @@ fn former(code: &str) -> Kind {
         | "mcu-undervoltage"
         | "mcu-vcap"
         | "mcu-enable-delay"
+        | "fuse-tripped"
+        | "supply-breaks-down"
         | "display-no-panel-voltage" => Kind::Power,
         "supply-too-high"
         | "mcu-overvoltage"
@@ -245,6 +247,10 @@ fn former(code: &str) -> Kind {
         | "fpga-pll-range"
         | "analog-input-range"
         | "monitor-overdriven"
+        | "dc-through-speaker"
+        | "fuse-near-trip"
+        | "fuse-voltage"
+        | "speaker-overload"
         | "gas-sensor-conditioned-too-long" => Kind::Limits,
         "logic-input-floating"
         | "logic-level"
@@ -264,6 +270,10 @@ fn former(code: &str) -> Kind {
         | "gate-weak"
         | "transistor-half-on"
         | "i2c-bus-low"
+        | "amplifier-enable-floating"
+        | "amplifier-input-dc"
+        | "charger-enable-floating"
+        | "microphone-side-floating"
         | "open-drain-no-pull-up" => Kind::Level,
         "output-conflict"
         | "outputs-joined"
@@ -275,6 +285,7 @@ fn former(code: &str) -> Kind {
         | "i2c-push-pull"
         | "copper-short"
         | "imu-reserved-pin"
+        | "sound-contention"
         | "do-not-connect" => Kind::Conflict,
         "chip-unpowered"
         | "module-unpowered"
@@ -303,6 +314,10 @@ fn former(code: &str) -> Kind {
         | "spi-half-duplex"
         | "i2c-swapped"
         | "i2c-no-answer"
+        | "dac-muted"
+        | "i2s-clock"
+        | "i2s-rate"
+        | "pdm-clock"
         | "compass-held-in-reset" => Kind::Silent,
         "mcu-lockup"
         | "mcu-empty"
@@ -327,6 +342,7 @@ fn former(code: &str) -> Kind {
         | "fpga-contention"
         | "fpga-pll-delay"
         | "fpga-early-clock"
+        | "model-broken"
         | "unstable" => Kind::Program,
         _ => Kind::Signal,
     }

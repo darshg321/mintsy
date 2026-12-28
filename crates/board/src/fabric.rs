@@ -2,9 +2,10 @@ use crate::bus::{I2cLink, SpiLink};
 use crate::clock::{CLOCK_TIMERS, Clock};
 use crate::ears::EAR_TIMERS;
 use crate::part::{Ctx, Part};
-use crate::paths::{COUPLING_FARADS, Join, Paths, SERIES_OHMS, joins_by_itself};
+use crate::paths::{Carries, Join, Paths, joins_by_itself};
 use crate::play::PLAY_TIMERS;
 use crate::solver::{Drive, Edge, Lists, NONE};
+use crate::sound::{Ears, I2sLink, PdmLink};
 use crate::state::{Command, Core, Net, PartInfo, Pin, PinInfo, level_at};
 use crate::trace::TraceEvent;
 use crate::{
@@ -62,6 +63,12 @@ pub struct Fabric {
     pub(crate) i2c: Vec<I2cLink>,
     /// The chip answering on each bus, by the master's SCL pin.
     pub(crate) i2c_active: Vec<(PinId, u32)>,
+    pub(crate) i2s: Vec<I2sLink>,
+    pub(crate) pdm: Vec<PdmLink>,
+    /// Scratch for the samples of one chip.
+    pub(crate) samples: Vec<[Option<i32>; 2]>,
+    /// Who hears a pin that has made sounds before.
+    pub(crate) ears: Vec<(PinId, Ears)>,
     /// The master's SDA pin by its SCL pin, for transactions that are played as edges.
     pub(crate) i2c_data: Vec<(PinId, PinId)>,
     /// Clock signal of the SPI byte that is being played as edges, `NONE` otherwise. The chips on it have heard the byte.
@@ -139,6 +146,10 @@ impl Fabric {
             spi_unheard_clock: None,
             i2c: Vec::new(),
             i2c_active: Vec::new(),
+            i2s: Vec::new(),
+            pdm: Vec::new(),
+            samples: Vec::new(),
+            ears: Vec::new(),
             i2c_data: Vec::new(),
             expanding: NONE,
             spi_free: Vec::new(),
@@ -213,12 +224,12 @@ impl Fabric {
                     "Resistor" | "Ferrite" => {
                         let ohms = part.param_f64("ohms", 0.0).max(0.01);
                         core.solver.edges.push(Edge::new(a, b, 1.0 / ohms, id));
-                        if ohms <= SERIES_OHMS {
-                            core.joins.push(Join { a, b, part: id, video_only: false });
-                        }
+                        let carries = Carries::through_resistor(ohms);
+                        core.joins.extend(carries.map(|carries| Join { a, b, part: id, carries, ohms }));
                     }
-                    "Capacitor" if part.param_f64("farads", 0.0) >= COUPLING_FARADS => {
-                        core.joins.push(Join { a, b, part: id, video_only: true });
+                    "Capacitor" => {
+                        let carries = Carries::through_capacitor(part.param_f64("farads", 0.0));
+                        core.joins.extend(carries.map(|carries| Join { a, b, part: id, carries, ohms: 0.0 }));
                     }
                     _ => {}
                 }
@@ -226,7 +237,7 @@ impl Fabric {
             if let Some((a, b)) = joins_by_itself(part)
                 && (part.model != "NMosfet" || is_supply_name(core.net_name(net_of("G"))))
             {
-                core.joins.push(Join { a: net_of(a), b: net_of(b), part: id, video_only: false });
+                core.joins.push(Join { a: net_of(a), b: net_of(b), part: id, carries: Carries::Logic, ohms: 0.0 });
             }
             if part.model == "Crystal" {
                 core.crystals.push((net_of("OSC1"), net_of("OSC2"), part.param_f64("hz", 0.0)));
@@ -318,6 +329,12 @@ impl Fabric {
                     self.core.pins[pin.0 as usize].i2c = self.i2c.len() as u32;
                 }
                 self.i2c.push(I2cLink::new(index as u32, target.pins(), &self.core));
+            }
+            if let Some(target) = part.i2s() {
+                self.i2s.push(I2sLink::new(index as u32, target.pins(), &self.core));
+            }
+            if let Some(target) = part.pdm() {
+                self.pdm.push(PdmLink::new(index as u32, target.pins(), &self.core));
             }
         }
         let clock_pins = self.spi.iter().map(|link| link.pins[1]).chain(self.i2c.iter().map(|link| link.pins[0]));
@@ -776,6 +793,7 @@ impl Fabric {
                 self.call(host.0 as usize, |part, ctx| part.on_usb_reply(ctx, took, reply));
             }
             Command::UsbReset { lines } => self.usb_reset(lines),
+            Command::Sound { pin, sound } => self.carry_sound(pin, &sound),
             Command::WantEdges { pin, on } => self.set_wants_edges(pin, on),
             Command::WantBits { pin, on } => self.want_bits(pin, on),
             Command::Spi { part, wires: [sck, mosi, miso], value, hz, mode } => {

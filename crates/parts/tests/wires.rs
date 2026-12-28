@@ -542,3 +542,22 @@ fn a_wiggling_i2c_master_gets_its_wiring_mistakes_explained() {
     assert_eq!(with(false, &pulls[..1]), ["level"], "no pull-up on SDA");
     assert_eq!(with(false, &pulls[1..]), ["level"], "no pull-up on SCL");
 }
+
+/// A program that goes on asking an address at which nobody answers, second after second. Asking a few times is a search.
+#[test]
+fn a_wiggling_i2c_master_that_insists_on_a_missing_chip_is_reported() {
+    let pins =
+        [("VDD", "+3V3"), ("VDDIO", "+3V3"), ("GND", "GND"), ("CSB", "+3V3"), ("SCK", "SCK"), ("SDI", "MOSI"), ("SDO", "GND")];
+    for (address, seconds, wanted) in [(0x76, 8, false), (0x1E, 2, false), (0x1E, 8, true)] {
+        let mut parts = vec![part("U2", "BMP280", "BMP280", json!({}), &pins)];
+        parts.extend(["SCK", "MOSI"].map(|net| resistor(&format!("R_{net}"), 4.7e3, net, "+3V3")));
+        let mut b = Bench::new(parts);
+        b.drive("+3V3", 3.3);
+        b.wait(20 * MS);
+        for _ in 0..seconds {
+            address_a_chip(&mut b, address << 1);
+            b.wait(1000 * MS);
+        }
+        assert_eq!(found(&b), if wanted { vec!["silent"] } else { vec![] }, "0x{address:02X} for {seconds} s");
+    }
+}

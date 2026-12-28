@@ -35,11 +35,19 @@ const SIGNS: [(&str, &str, &str); 14] = [
     ("PSRAM chip is not connected", "mcu-psram", "the firmware expects another kind of PSRAM, or the module has none"),
 ];
 
+#[derive(Debug)]
+struct Line {
+    text: String,
+    outlet: Outlet,
+    /// Has come from the other outlet too.
+    twice: bool,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Console {
     /// The line being printed, one per outlet.
     open: [Vec<u8>; 2],
-    lines: VecDeque<String>,
+    lines: VecDeque<Line>,
     /// Everything on UART0, if somebody wants it.
     record: Option<Vec<u8>>,
     /// The last line that explains a crash.
@@ -48,7 +56,7 @@ pub(crate) struct Console {
 
 impl Console {
     pub fn lines(&self) -> impl Iterator<Item = &str> {
-        self.lines.iter().map(String::as_str)
+        self.lines.iter().map(|line| line.text.as_str())
     }
     pub fn keep_all(&mut self) {
         self.record.get_or_insert_default();
@@ -72,17 +80,23 @@ impl Soc {
             return;
         }
         let bytes = std::mem::take(line);
-        self.print_line(String::from_utf8_lossy(&bytes).trim_end());
+        self.print_line(outlet, String::from_utf8_lossy(&bytes).trim_end());
     }
 
-    fn print_line(&mut self, line: &str) {
-        if line.is_empty() || self.console.lines.back().is_some_and(|last| last == line) {
-            return; // often printed on both outlets
+    fn print_line(&mut self, outlet: Outlet, line: &str) {
+        if line.is_empty() {
+            return;
+        }
+        // the ROM and the bootloader print on both outlets, one faster than the other
+        let same = |l: &&mut Line| l.outlet != outlet && !l.twice && l.text == line;
+        if let Some(before) = self.console.lines.iter_mut().find(same) {
+            before.twice = true;
+            return;
         }
         if self.console.lines.len() == LINES {
             self.console.lines.pop_front();
         }
-        self.console.lines.push_back(line.to_owned());
+        self.console.lines.push_back(Line { text: line.to_owned(), outlet, twice: false });
         // "E (123) boot: No bootable app ..." names an error; an information about the partition table does not
         let Some((_, code, what)) = SIGNS.iter().find(|(sign, ..)| line.contains(sign)) else { return };
         if line.starts_with("I (") || line.contains("\u{1b}[0;32m") {
@@ -113,5 +127,16 @@ mod tests {
         assert_eq!(findings.len(), 1);
         assert_eq!(findings[0].code, "mcu-panic");
         assert!(findings[0].message.contains("Core  1 panic'ed (LoadProhibited)"));
+    }
+
+    /// USB is ahead of UART0 by some lines, and a program may print the same line again.
+    #[test]
+    fn lines_on_both_outlets_are_shown_once() {
+        let (mut soc, _) = bench::bare();
+        let both = [(Outlet::Usb, "a\nb\nc\n"), (Outlet::Uart0, "a\nb\n"), (Outlet::Usb, "c\n"), (Outlet::Uart0, "c\nc\n")];
+        for (outlet, text) in both {
+            text.bytes().for_each(|byte| soc.print(outlet, byte));
+        }
+        assert_eq!(soc.console.lines().collect::<Vec<_>>(), ["a", "b", "c", "c"]);
     }
 }

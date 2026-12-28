@@ -6,7 +6,7 @@
 //! reset; per unit there is a word with the outputs and a word with the bits where input and output differ. A clock edge
 //! looks only at units that may change ("hot") and flips just those bits. When no unit of a clock is hot, all its further
 //! edges are skipped at once.
-use crate::blocks::{Mac, Ram, Spram, WORDS};
+use crate::blocks::{Model, WORDS};
 use std::ops::Range;
 
 /// Who listens to a wire: gates first, then everything else.
@@ -59,12 +59,6 @@ pub(crate) struct Unit {
     /// Block plus one, and which of its ports; 0 for flip-flops.
     pub block: u16,
     pub port: u8,
-}
-
-pub(crate) enum Model {
-    Ram(Ram),
-    Spram(Spram),
-    Mac(Mac),
 }
 
 pub(crate) struct BlockState {
@@ -130,6 +124,15 @@ pub struct Engine {
     /// The gates kept changing and were stopped.
     pub oscillates: bool,
     pub evaluations: u64,
+}
+
+/// When several clocks tick at once, all of them read before one of them writes to a memory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Turn {
+    Both,
+    /// Everything but the write ports of memories.
+    Reads,
+    Writes,
 }
 
 const NONE: u32 = u32::MAX;
@@ -250,7 +253,7 @@ impl Engine {
             let clock = &mut self.live.clocks[clock as usize];
             clock.level = level;
             let units = if level { clock.rising.clone() } else { clock.falling.clone() };
-            self.collect(units);
+            self.collect(units, Turn::Both);
         }
         self.live.spread(&self.wiring, span);
         self.apply();
@@ -283,26 +286,46 @@ impl Engine {
         let (span, clock) = &self.wiring.inputs[input];
         span.gates > 0 || span.others > 0 || clock.is_some_and(|c| !self.live.clocks[c as usize].falling.is_empty())
     }
-    /// A rising edge of an input whose falling edges nobody hears.
-    #[inline]
-    pub fn pulse(&mut self, input: usize) {
-        if let Some(clock) = self.wiring.inputs[input].1 {
-            let units = self.live.clocks[clock as usize].rising.clone();
-            self.collect(units);
-            self.apply();
-            self.settle();
+    /// Edges of several inputs at the same moment: every flip-flop takes what was there before all of them. The flag says
+    /// that nobody hears the falling edges, so that the level does not count.
+    pub fn tick(&mut self, edges: &[(usize, bool, bool)]) {
+        // memories are read before any of the clocks writes to them
+        for turn in [Turn::Reads, Turn::Writes] {
+            for (input, up, _) in edges {
+                if let Some(clock) = self.wiring.inputs[*input].1 {
+                    let clock = &self.live.clocks[clock as usize];
+                    let units = if *up { clock.rising.clone() } else { clock.falling.clone() };
+                    self.collect(units, turn);
+                }
+            }
         }
+        for (input, up, _) in edges.iter().filter(|(_, _, rising_only)| !rising_only) {
+            if std::mem::replace(&mut self.levels[*input], *up) != *up {
+                let (span, clock) = self.wiring.inputs[*input];
+                if let Some(clock) = clock {
+                    self.live.clocks[clock as usize].level = *up;
+                }
+                self.live.spread(&self.wiring, span);
+            }
+        }
+        self.apply();
+        self.settle();
     }
 
     /// Finds what changes at a clock edge, from the values before the edge.
     #[inline]
-    fn collect(&mut self, words: Range<usize>) {
+    fn collect(&mut self, words: Range<usize>, turn: Turn) {
         for word in words {
             let mut hot = std::mem::take(&mut self.live.hot[word]);
             while hot != 0 {
                 let index = word << 6 | hot.trailing_zeros() as usize;
                 hot &= hot - 1;
                 let unit = &self.live.units[index];
+                let is_write = unit.block != 0 && unit.port == 1;
+                if turn != Turn::Both && is_write != (turn == Turn::Writes) {
+                    self.live.heat(index);
+                    continue;
+                }
                 if unit.block != 0 {
                     self.clock_block(index);
                     continue;
@@ -396,10 +419,12 @@ impl Engine {
                 self.live.resets.clear();
             } else if !self.live.ticks.is_empty() {
                 let ticks = std::mem::take(&mut self.live.ticks);
-                for tick in &ticks {
-                    let clock = &self.live.clocks[*tick as usize];
-                    let units = if clock.level { clock.rising.clone() } else { clock.falling.clone() };
-                    self.collect(units);
+                for turn in [Turn::Reads, Turn::Writes] {
+                    for tick in &ticks {
+                        let clock = &self.live.clocks[*tick as usize];
+                        let units = if clock.level { clock.rising.clone() } else { clock.falling.clone() };
+                        self.collect(units, turn);
+                    }
                 }
                 self.live.ticks = ticks;
                 self.live.ticks.clear();

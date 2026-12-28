@@ -200,7 +200,7 @@ pub fn follow(design: &mut Design, inputs: &[Pin], outputs: &[Pin], clocks: &[us
         check(design, at + 1);
         changes += usize::from(lines[at][..width] != lines[at + 1][..width]);
     }
-    assert!(!design.engine.oscillates);
+    assert!(!design.engine.oscillates());
     changes
 }
 

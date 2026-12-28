@@ -1,5 +1,5 @@
 //! `SHT4x` humidity and temperature sensors. Section and table numbers refer to Sensirion datasheet version 7.3.
-use super::sensirion::{Answer, serial, ticks};
+use super::sensirion::{Answer, Wait, serial, ticks};
 use super::shell::{self, Device, Io};
 use super::{Air, unknown};
 use crate::bmp280::{Noise, noise_factor};
@@ -42,6 +42,7 @@ fn job(command: u8) -> Option<Job> {
 struct Sht4x {
     /// High, medium and low repeatability.
     durations: [Ns; 3],
+    longest: [Ns; 3],
     /// Three standard deviations, in the same order.
     temperature_noise: Vec<f64>,
     humidity_noise: Vec<f64>,
@@ -58,6 +59,7 @@ struct Sht4x {
     noise_factor: f64,
     busy: Option<Job>,
     answer: Answer,
+    wait: Wait,
     measurements: u64,
 }
 
@@ -68,6 +70,7 @@ pub(super) fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
     let pair = |pair: &Value| Some([pair.get(0)?.as_f64()?, pair.get(1)?.as_f64()?]);
     let device = Sht4x {
         durations: micros(figures.list("measure_us")).try_into().unwrap_or_default(),
+        longest: micros(figures.list("measure_max_us")).try_into().unwrap_or_default(),
         temperature_noise: figures.list("temperature_repeatability"),
         humidity_noise: figures.list("humidity_repeatability"),
         heater_times: micros(figures.list("heater_us")).try_into().unwrap_or_default(),
@@ -79,6 +82,7 @@ pub(super) fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
         noise_factor: noise_factor(spec.params.get("noise")),
         busy: None,
         answer: Answer::default(),
+        wait: Wait::default(),
         measurements: 0,
     };
     shell::part(spec, device)
@@ -127,7 +131,10 @@ impl Device for Sht4x {
     }
 
     /// 4.1: no answer to a read header while busy, nor when there is nothing to read.
-    fn begin(&mut self, _io: &mut Io, read: bool) -> bool {
+    fn begin(&mut self, io: &mut Io, read: bool) -> bool {
+        if read {
+            self.wait.asked(io, self.busy.is_none());
+        }
         !read || (self.busy.is_none() && self.answer.open())
     }
 
@@ -144,6 +151,7 @@ impl Device for Sht4x {
         self.answer = Answer::default();
         if command == 0x89 {
             self.answer = Answer::new(&self.serial[1..]);
+            self.wait = Wait::default();
             return true;
         }
         let Some(job) = job(command) else {
@@ -152,6 +160,7 @@ impl Device for Sht4x {
         };
         let heating = job.heater.map_or(0, |heater| self.heater_times[usize::from(!heater.long)]);
         self.busy = Some(job);
+        self.wait.begin(io, heating + self.longest[job.precision]);
         io.after(heating + self.durations[job.precision], MEASURED);
         true
     }

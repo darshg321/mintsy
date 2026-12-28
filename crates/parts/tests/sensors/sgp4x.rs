@@ -131,3 +131,31 @@ fn sgp41_measures_two_gases() {
     }
     assert!(b.found("limits"));
 }
+
+fn found(b: &Bench) -> Vec<&'static str> {
+    b.fabric.findings().iter().map(|finding| finding.code).collect()
+}
+
+/// Table 8: 25 ms typically, 30 ms at most. Asking until it answers is fine at any time.
+#[test]
+fn a_program_that_does_not_wait_long_enough() {
+    let mut b = i2c("SGP40-D-R4", &PINS);
+    assert!(command(&mut b, &PLAIN, 30, 1).is_some());
+    assert!(b.i2c_write(0x59, &PLAIN));
+    let polls = (0..100).take_while(|_| {
+        b.wait(MS);
+        b.i2c_receive(0x59, 3).is_none()
+    });
+    assert!((23..27).contains(&polls.count()));
+    b.quiet();
+    assert!(command(&mut b, &PLAIN, 26, 1).is_some());
+    assert_eq!(found(&b), ["silent"]);
+    assert_eq!(b.fabric.findings()[0].evidence[1].shows, "30 ms");
+
+    let mut b = i2c("SGP40-D-R4", &PINS);
+    assert!(command(&mut b, &PLAIN, 10, 1).is_none());
+    b.wait(100 * MS);
+    b.quiet();
+    assert!(b.i2c_write(0x59, &PLAIN), "and again without the result");
+    assert!(found(&b) == ["silent"] && b.fabric.findings()[0].message.contains("gives none"));
+}
