@@ -129,20 +129,80 @@ fn a_button_that_bounces() {
     assert_eq!(edges, 1);
 }
 
-/// Without its supply a wire with a pull-up has nothing that could hold it, and the capacitor does not feed the board. It starts empty
-/// when the supply is back.
+/// The capacitor does not feed a board whose supply is gone: its own capacitors are a thousand times larger. What is in it runs off through
+/// the pull-up into the dead supply, and it goes on from there when that is back.
 #[test]
 fn a_charge_feeds_nobody() {
     let mut fabric = board(&[MCU, SUPPLY, "R1 Resistor 1=+3V3 2=/A ohms:10e3", "C1 Capacitor 1=/A 2=GND farads:1e-6"]);
     wait(&mut fabric, 100 * MS);
     fabric.set("BAT1", "connected", &json!(false)).unwrap_or_else(|why| panic!("{why}"));
-    wait(&mut fabric, MS);
-    for net in ["+3V3", "/A"] {
-        assert!(volts(&fabric, net).is_none_or(|volts| volts < 0.05), "{net}: {:?}", volts(&fabric, net));
-    }
+    wait(&mut fabric, 5 * MS);
+    assert!(volts(&fabric, "+3V3").is_none_or(|volts| volts < 0.05), "{:?}", volts(&fabric, "+3V3"));
+    let left = on_its_way(3.3, 0.0, 0.5);
+    assert!(close(volts(&fabric, "/A"), left, 0.11), "{:?}", volts(&fabric, "/A"));
     fabric.set("BAT1", "connected", &json!(true)).unwrap_or_else(|why| panic!("{why}"));
+    assert!(close(volts(&fabric, "/A"), left, 0.11), "{:?}", volts(&fabric, "/A"));
+    wait(&mut fabric, 5 * MS);
+    assert!(close(volts(&fabric, "/A"), on_its_way(left, 3.3, 0.5), 0.11), "{:?}", volts(&fabric, "/A"));
+    assert!(fabric.findings().is_empty(), "{:#?}", fabric.findings());
+}
+
+/// A regulator whose enable pin is charged through a resistor starts once, when that pin is high enough, whatever else hangs on the wire:
+/// another regulator that is fed from the first one, or a resistor from the output that keeps it on.
+#[test]
+fn an_enable_pin_with_a_capacitor() {
+    const LDO: &str = "Ldo IN=+5V OUT=+3V3 GND=GND EN=/A volts:3.3 enable_volts:1.2 disable_volts:0.4";
+    let more: [&[&str]; 3] = [
+        &[],
+        &[
+            "U3 Ldo IN=+3V3 OUT=+1V2 GND=GND EN=/A volts:1.2 enable_volts:1.2 disable_volts:0.4",
+            "C3 Capacitor 1=+1V2 2=GND farads:1e-6",
+        ],
+        &["R2 Resistor 1=/A 2=+3V3 ohms:100e3"],
+    ];
+    for more in more {
+        let regulator = format!("U2 {LDO}");
+        let mut parts = vec![
+            MCU,
+            "J1 Battery POS=+5V NEG=GND volts:5 ohms:0.02",
+            &regulator,
+            "R1 Resistor 1=+5V 2=/A ohms:10e3",
+            "C1 Capacitor 1=/A 2=GND farads:1e-6",
+            "C2 Capacitor 1=+3V3 2=GND farads:1e-5",
+        ];
+        parts.extend(more);
+        let mut fabric = board(&parts);
+        let is_on = |fabric: &Fabric| volts(fabric, "+3V3").is_some_and(|volts| volts > 3.0);
+        assert!(!is_on(&fabric), "{more:?}");
+        let (mut came, mut changes) = (0, 0);
+        for step in 0..500 {
+            let before = is_on(&fabric);
+            wait(&mut fabric, 100 * US);
+            if is_on(&fabric) != before {
+                changes += 1;
+                came = step;
+            }
+        }
+        assert_eq!(changes, 1, "{more:?}");
+        // it goes on somewhere between what is low for sure and what is high for sure
+        let after = |volts: f64| 10e-3 * (5.0_f64 / (5.0 - volts)).ln() / 100e-6;
+        assert!((after(0.35)..after(1.35)).contains(&f64::from(came)), "{came} {more:?}");
+        assert!(fabric.findings().is_empty(), "{more:?}: {:#?}", fabric.findings());
+    }
+}
+
+/// A capacitor to the supply takes the wire up with it, the reset of old for chips that want a high one. When the supply goes, the wire does
+/// not go far below ground.
+#[test]
+fn a_capacitor_to_the_supply() {
+    let mut fabric = board(&[MCU, SUPPLY, "R1 Resistor 1=GND 2=/A ohms:10e3", "C1 Capacitor 1=/A 2=+3V3 farads:1e-6"]);
+    assert!(close(volts(&fabric, "/A"), 3.3, 0.11), "{:?}", volts(&fabric, "/A"));
     wait(&mut fabric, 10 * MS);
-    assert!(close(volts(&fabric, "/A"), on_its_way(0.0, 3.3, 1.0), 0.11), "{:?}", volts(&fabric, "/A"));
+    assert!(close(volts(&fabric, "/A"), on_its_way(3.3, 0.0, 1.0), 0.11), "{:?}", volts(&fabric, "/A"));
+    wait(&mut fabric, 100 * MS);
+    fabric.set("BAT1", "connected", &json!(false)).unwrap_or_else(|why| panic!("{why}"));
+    assert!(volts(&fabric, "/A").is_some_and(|volts| volts > -0.6), "{:?}", volts(&fabric, "/A"));
+    assert!(fabric.findings().is_empty(), "{:#?}", fabric.findings());
 }
 
 /// A diode charges it to a forward voltage below the peak and does not take it back.

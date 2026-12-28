@@ -98,6 +98,8 @@ pub struct Fabric {
     /// Scratch lists, kept to avoid allocating.
     pub(crate) moved: Vec<u32>,
     pub(crate) waiting: Waiting,
+    /// Capacitors on signal wires that have to react before all others.
+    pub(crate) charging: Vec<u32>,
     /// When the small changes are looked at, `Ns::MAX` if there are none. Not a timer: nobody has to stop for it.
     pub(crate) catch_up_at: Ns,
     pub(crate) unrest: Unrest,
@@ -123,6 +125,7 @@ impl Fabric {
         let nets = core.nets.len();
         Self {
             waiting: Waiting::new(parts.len()),
+            charging: Vec::new(),
             core,
             parts,
             name,
@@ -287,20 +290,12 @@ impl Fabric {
             fabric.call(index, |part, ctx| part.start(ctx));
         }
         // now that all chips have said what supplies them
-        let ground = find_ground(&fabric.core);
-        let has_model = |part: u32| {
-            let info = &fabric.core.part_info[part as usize];
-            !info.external && (fabric.parts[part as usize].is_some() || fabric.core.processors.contains(&PartId(part)))
-        };
-        let charges = Charge::all(&fabric.core, spec, &supply_nets(&fabric.core, ground), ground, has_model);
-        let by_supply = charges.iter().flat_map(|(part, charge)| charge.supplies.iter().map(|net| (*net, part.0)));
-        fabric.core.charges_by_supply = Lists::new(fabric.core.nets.len(), by_supply);
-        let by_part = charges.iter().flat_map(|(part, charge)| charge.chips.iter().map(|chip| (*chip, part.0)));
-        fabric.core.charges_by_part = Lists::new(fabric.parts.len(), by_part);
+        let charges = Charge::all(&fabric.core, spec, &supply_nets(&fabric.core, find_ground(&fabric.core)));
+        let on = charges.iter().flat_map(|(part, charge)| charge.nets(&fabric.core).map(|net| (net, part.0)));
+        fabric.core.charges_on = Lists::new(fabric.core.nets.len(), on);
         for (part, charge) in charges {
             let index = part.0 as usize;
             fabric.parts[index] = Some(Box::new(charge));
-            fabric.core.part_info[index].electrical = true;
             fabric.call(index, |part, ctx| part.start(ctx));
         }
         for (index, part) in spec.parts.iter().enumerate() {
@@ -335,6 +330,7 @@ impl Fabric {
         core.solver.build(count, pin_net.clone(), ground);
 
         let supply = supply_nets(core, ground);
+        core.solver.set_supplies(supply.clone());
         let listening: Vec<bool> =
             core.pins.iter().map(|p| p.processor != NONE || is_listener(core, &self.parts, p.part)).collect();
         core.paths = Paths::new(std::mem::take(&mut core.joins), &pin_net, &listening, &supply);
@@ -349,7 +345,7 @@ impl Fabric {
         let rails: Vec<_> = rails.map(|(pin, part)| (core.net(pin), part)).filter(|(net, _)| *net != NONE).collect();
         core.supplied_by = Lists::new(count, rails.iter().copied());
         for net in 0..count as u32 {
-            if !core.electrical_on.range(net).is_empty() || !core.supplied_by.range(net).is_empty() {
+            if [&core.electrical_on, &core.charges_on, &core.supplied_by].iter().any(|list| !list.range(net).is_empty()) {
                 core.solver.watch(net);
             }
         }

@@ -7,11 +7,16 @@
 //! behind a resistance, and with that the way to it is an exponential. Something that is not linear, like a diode, is measured again
 //! at every step. A wire at rest costs nothing.
 //!
+//! There is one rule, the one of physics: the voltage of a capacitor never jumps. From the first current on it stands in the circuit, with
+//! or without power, whoever hangs on its wire and whatever they do. If it were taken out at times, a wire would jump, and an enable pin
+//! on it could switch the very thing off and on that decides about this.
+//!
+//! A charge does not feed a board either: the capacitors of a supply are a thousand times larger, and what a signal gives is lost in them. The
+//! solver sees to that (`solve_equations`). A supply without a source is at 0 V at once, since its own capacitors are not simulated, and
+//! the charge runs off into it through whatever joins them.
+//!
 //! A driver of a hundred ohms or less counts as strong: the wire follows it at once, as if there was no capacitor. The current that
 //! flows for microseconds then is left out.
-//!
-//! A charge never feeds a board. When the supply behind a pull-up goes away, or a chip on the wire loses its power, what is in the
-//! capacitor runs off through it, and the capacitor stands out of the circuit until it is charged anew.
 use crate::spec::BoardSpec;
 use crate::state::Core;
 use crate::{Branch, Ctx, Ns, Part, PartId, PinId};
@@ -22,17 +27,15 @@ use std::collections::BTreeMap;
 pub const CHARGES_FROM: f64 = 1e-9;
 
 /// Between the wire and the voltage that stands for the charge. Low, because when something moves at the other end of a resistor the wire
-/// follows by this share until the voltage is corrected, and other electrical parts may look in between. Not as low as that of an output.
+/// follows by this share until the voltage is corrected. Not as low as that of an output.
 const SERIES: f64 = 100.0;
 const STRONG_OHMS: f64 = 100.0;
 /// Shorter than this is at once.
 const AT_ONCE: f64 = 2e-6;
 /// More than this is nothing at all.
 const NOTHING_OHMS: f64 = 100e6;
-/// What such a source feeds is a supply, if there is a capacitor for one: no business of this file.
-const SUPPLY_OHMS: f64 = 1.0;
+/// From this size on, what a regulator feeds is a supply: no business of this file.
 const SUPPLY_FARADS: f64 = 1e-6;
-const SUPPLY_VOLTS: f64 = 0.1;
 /// Volts that the capacitor is moved by to measure. Less than `NEAR`, or two on neighbouring wires would answer each other for ever.
 const PROBE: f64 = 0.5e-3;
 /// Close enough to the end, and as good as no change.
@@ -40,6 +43,8 @@ const NEAR: f64 = 1e-3;
 /// A step goes this far, or this share of the way that is left.
 const STEP: f64 = 0.1;
 const SHARE: f64 = 0.3;
+/// Below ground the protection diodes of the pins conduct.
+const DIODE: f64 = 0.5;
 
 const MOVE: u32 = 0;
 
@@ -52,7 +57,7 @@ struct Source {
 
 #[derive(Debug, Clone, Copy)]
 enum State {
-    /// Nothing has charged it since there was power: the wire floats.
+    /// Nothing has ever been on this wire that could charge it: it floats, and that is worth a finding.
     Empty,
     /// The voltage was moved a little, from this one and with this current: what flows now?
     Measuring { emf: f64, amps: f64 },
@@ -72,21 +77,11 @@ pub(crate) struct Charge {
     /// What stands in the circuit for it.
     emf: f64,
     state: State,
-    /// Supplies at the other end of resistors on this wire and of the chips there, and its own if that is not ground.
-    pub supplies: Vec<u32>,
-    /// Parts on this wire that want power.
-    pub chips: Vec<u32>,
 }
 
 impl Charge {
-    /// The part that acts for all capacitors of a wire, for every wire that has some.
-    pub fn all(
-        core: &Core,
-        spec: &BoardSpec,
-        is_supply: &[bool],
-        ground: Option<u32>,
-        has_model: impl Fn(u32) -> bool,
-    ) -> Vec<(PartId, Self)> {
+    /// The part that acts for all capacitors of a wire, for every wire that has some. `is_supply` includes ground.
+    pub fn all(core: &Core, spec: &BoardSpec, is_supply: &[bool]) -> Vec<(PartId, Self)> {
         let supply = |net: u32| is_supply.get(net as usize).copied();
         let mut wires: BTreeMap<u32, (PartId, Self)> = BTreeMap::new();
         for (index, part) in spec.parts.iter().enumerate().filter(|(_, part)| part.model == "Capacitor") {
@@ -97,55 +92,18 @@ impl Charge {
                 _ => continue,
             };
             let farads = part.param_f64("farads", 0.0);
-            let new = Self {
-                farads: 0.0,
-                wire,
-                rail,
-                branch: None,
-                volts: 0.0,
-                emf: 0.0,
-                state: State::Empty,
-                supplies: vec![],
-                chips: vec![],
-            };
+            let new = Self { farads: 0.0, wire, rail, branch: None, volts: 0.0, emf: 0.0, state: State::Empty };
             wires.entry(core.net(wire)).or_insert((PartId(index as u32), new)).1.farads += farads;
         }
         for (a, b, _) in &core.crystals {
             wires.remove(a);
             wires.remove(b);
         }
-        let mut charges: Vec<(PartId, Self)> = wires.into_values().filter(|(_, charge)| charge.farads >= CHARGES_FROM).collect();
-        for (_, charge) in &mut charges {
-            // everything that resistors join to this wire, up to the supplies
-            let mut wires = vec![core.net(charge.wire)];
-            charge.supplies.push(core.net(charge.rail));
-            let mut at = 0;
-            while let Some(wire) = wires.get(at).copied() {
-                at += 1;
-                for edge in core.solver.edges.iter().filter(|edge| !edge.switched && (edge.a == wire || edge.b == wire)) {
-                    let far = if edge.a == wire { edge.b } else { edge.a };
-                    match supply(far) {
-                        Some(true) => charge.supplies.push(far),
-                        Some(false) if !wires.contains(&far) => wires.push(far),
-                        _ => {}
-                    }
-                }
-            }
-            // a chip has pull-ups and protection diodes to its own supply; a plug and a socket have not
-            let mut parts: Vec<u32> = core.pins.iter().filter(|pin| wires.contains(&pin.net)).map(|pin| pin.part.0).collect();
-            parts.dedup();
-            for part in parts.into_iter().filter(|part| has_model(*part)) {
-                let info = &core.part_info[part as usize];
-                charge.supplies.extend(info.pins.iter().map(|pin| core.net(*pin)));
-                if !info.rails.is_empty() {
-                    charge.chips.push(part);
-                }
-            }
-            charge.supplies.retain(|net| supply(*net) == Some(true) && Some(*net) != ground);
-            charge.supplies.sort_unstable();
-            charge.supplies.dedup();
-        }
-        charges
+        wires.into_values().filter(|(_, charge)| charge.farads >= CHARGES_FROM).collect()
+    }
+    /// Those that it has to hear about.
+    pub fn nets(&self, core: &Core) -> [u32; 2] {
+        [core.net(self.wire), core.net(self.rail)]
     }
 
     fn put(&mut self, ctx: &mut Ctx, emf: f64) {
@@ -159,6 +117,8 @@ impl Charge {
         let amps = (source.volts - self.volts) / source.ohms;
         self.state = State::Known { source, since: at, amps };
         self.put(ctx, self.volts - amps * SERIES);
+        let aim = if source.ohms < NOTHING_OHMS { source.volts + ctx.volts(self.rail).unwrap_or(0.0) } else { f64::NAN };
+        ctx.core.aims.insert(ctx.core.net(self.wire), aim);
     }
     /// The wire is where it wants to go.
     fn rest(&mut self, ctx: &mut Ctx, volts: f64, ohms: f64, at: Ns) {
@@ -176,6 +136,11 @@ impl Charge {
 
     /// Goes on from here, now that the source is known.
     fn go(&mut self, ctx: &mut Ctx, source: Source, at: Ns) {
+        // a supply at the other side that fell has taken the wire along
+        let low = -DIODE - ctx.volts(self.rail).unwrap_or(0.0);
+        if self.volts < low && source.volts > self.volts {
+            self.volts = low;
+        }
         let left = source.volts - self.volts;
         if source.ohms >= NOTHING_OHMS {
             self.rest(ctx, self.volts, NOTHING_OHMS, at); // nothing but insulation
@@ -200,30 +165,25 @@ impl Charge {
     fn look(&mut self, ctx: &mut Ctx) {
         let Some(branch) = self.branch else { return };
         let (at, amps) = (ctx.at(), ctx.branch_amps(branch));
-        let across = |ctx: &Ctx, from: PinId, to: PinId| Some(ctx.volts(from)? - ctx.volts(to).unwrap_or(0.0));
         let net = ctx.core.net(self.wire);
         if matches!(self.state, State::Retired) {
             return;
         }
-        // what comes from other capacitors while the board is dark, or from a chip that is just going out, charges nothing
-        let is_fed = self.supplies.iter().all(|net| ctx.core.solver.is_stiff(*net))
-            && self.chips.iter().all(|part| ctx.core.part_info[*part as usize].powered);
-        if matches!(self.state, State::Empty) && !is_fed {
-            return;
-        }
         // a supply or a strong output needs no measuring, and would not move for it
-        if let (true, Some(volts)) = (ctx.core.solver.is_stiff(net), across(ctx, self.wire, self.rail)) {
-            let is_supply = ctx.core.solver.source_ohms(net) < SUPPLY_OHMS;
-            if is_supply && self.farads >= SUPPLY_FARADS && volts.abs() > SUPPLY_VOLTS {
+        if let (true, Some(volts)) = (ctx.core.solver.is_stiff(net), ctx.volts(self.wire)) {
+            let volts = volts - ctx.volts(self.rail).unwrap_or(0.0);
+            let rests = matches!(self.state, State::Known { amps, .. } if amps == 0.0);
+            if rests && (volts - self.volts).abs() <= 1e-6 {
+                return;
+            }
+            if self.farads >= SUPPLY_FARADS && ctx.core.solver.is_supplied(net) {
                 self.state = State::Retired;
                 ctx.cancel(MOVE);
                 ctx.open_branch(branch);
+                ctx.core.aims.remove(&net);
                 return;
             }
-            let rests = matches!(self.state, State::Known { amps, .. } if amps == 0.0);
-            if !rests || (volts - self.volts).abs() > 1e-6 {
-                self.rest(ctx, volts, 1.0, at);
-            }
+            self.rest(ctx, volts, 1.0, at);
             return;
         }
         match self.state {
@@ -231,8 +191,7 @@ impl Charge {
             State::Empty => {
                 if ctx.volts(self.wire).is_some() {
                     // with the charge it has, which moves the wire and brings us back here
-                    self.state = State::Known { source: Source { volts: self.volts, ohms: NOTHING_OHMS }, since: at, amps: 0.0 };
-                    self.put(ctx, self.volts);
+                    self.rest(ctx, self.volts, NOTHING_OHMS, at);
                 }
             }
             State::Measuring { emf, amps: before } => {
@@ -271,24 +230,10 @@ impl Charge {
 
 impl Part for Charge {
     fn start(&mut self, ctx: &mut Ctx) {
-        self.branch = Some(ctx.branch(self.wire, self.rail));
-    }
-    fn is_electrical(&self) -> bool {
-        true
+        self.branch = Some(ctx.charge_branch(self.wire, self.rail));
     }
     fn settle(&mut self, ctx: &mut Ctx) {
         self.look(ctx);
-    }
-    /// A supply behind the wire is gone, or a chip on it has lost its power or has it back.
-    fn on_power(&mut self, ctx: &mut Ctx, on: bool) {
-        if on {
-            self.look(ctx);
-        }
-        if let (false, Some(branch), State::Known { .. } | State::Measuring { .. }) = (on, self.branch, self.state) {
-            (self.state, self.volts) = (State::Empty, 0.0);
-            ctx.cancel(MOVE);
-            ctx.open_branch(branch);
-        }
     }
     fn on_timer(&mut self, ctx: &mut Ctx, _token: u32) {
         self.look(ctx);

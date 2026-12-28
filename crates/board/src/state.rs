@@ -15,7 +15,7 @@ use crate::{
 };
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry;
-use std::collections::{BinaryHeap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BinaryHeap, HashMap, VecDeque};
 use std::hash::{BuildHasherDefault, DefaultHasher, Hasher};
 use std::rc::Rc;
 
@@ -162,9 +162,9 @@ pub(crate) struct Core {
     /// Parts to call when a net moves: those with `settle`, and those supplied from it.
     pub electrical_on: Lists,
     pub supplied_by: Lists,
-    /// Capacitors on signal wires (`charge.rs`), by the supplies behind these wires and by the chips on them.
-    pub charges_by_supply: Lists,
-    pub charges_by_part: Lists,
+    /// Capacitors on signal wires (`charge.rs`), and where the wires that have one want to be without it (NaN: nowhere).
+    pub charges_on: Lists,
+    pub aims: BTreeMap<u32, f64>,
     /// Crystals: the two electrode nets and the frequency.
     pub crystals: Vec<(u32, u32, f64)>,
     /// Capacitors: both nets and farads.
@@ -249,8 +249,8 @@ impl Core {
             joins: Vec::new(),
             electrical_on: Lists::default(),
             supplied_by: Lists::default(),
-            charges_by_supply: Lists::default(),
-            charges_by_part: Lists::default(),
+            charges_on: Lists::default(),
+            aims: BTreeMap::new(),
             crystals: Vec::new(),
             capacitors: Vec::new(),
             timers: BinaryHeap::new(),

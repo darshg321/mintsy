@@ -85,15 +85,20 @@ impl Fabric {
                     }
                     self.give_up_voltages();
                 }
-                while let Some(net) = self.core.solver.softened.pop() {
-                    self.drop_charges(net);
-                }
                 while let Some(net) = self.core.solver.next_changed() {
                     self.moved.push(net);
                     for part in self.core.electrical_on.of(net) {
                         self.waiting.add(*part);
                     }
+                    self.charging.extend(self.core.charges_on.of(net));
                 }
+            }
+            // The voltage of a capacitor cannot jump, so nobody may see a wire that did: these come before everybody else.
+            if let Some(part) = self.charging.pop() {
+                self.charging.retain(|other| *other != part);
+                self.count_round(Some(part as usize));
+                self.call(part as usize, |part, ctx| part.settle(ctx));
+                continue;
             }
             // One at a time, with the voltages brought up to date in between: a diode and a regulator that react to
             // the same outdated voltage would chase each other forever.
@@ -182,19 +187,6 @@ impl Fabric {
         }
     }
 
-    /// The capacitors on signal wires with a pull-up to this supply net do not feed it.
-    fn drop_charges(&mut self, net: u32) {
-        for index in self.core.charges_by_supply.range(net) {
-            self.call(self.core.charges_by_supply.at(index) as usize, |part, ctx| part.on_power(ctx, false));
-        }
-    }
-    /// Neither do those on the wires of a chip feed the chip.
-    fn tell_charges(&mut self, part: u32, on: bool) {
-        for index in self.core.charges_by_part.range(part) {
-            self.call(self.core.charges_by_part.at(index) as usize, |part, ctx| part.on_power(ctx, on));
-        }
-    }
-
     pub(crate) fn update_power(&mut self, index: usize) {
         let info = &self.core.part_info[index];
         let on = info.rails.iter().all(|rail| self.core.rail_ok(rail));
@@ -205,7 +197,6 @@ impl Fabric {
         self.core.part_info[index].lost |= !on;
         self.core.part_info[index].ran |= on;
         self.reset_bits(index);
-        self.tell_charges(index as u32, on);
         if !on {
             for at in 0..self.core.part_info[index].pins.len() {
                 let pin = self.core.part_info[index].pins[at];

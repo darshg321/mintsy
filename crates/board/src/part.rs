@@ -364,6 +364,12 @@ impl Ctx<'_> {
         edges.push(Edge { switched: true, ..Edge::new(a, b, 0.0, self.part) });
         Branch(edges.len() as u32 - 1)
     }
+    /// The same for the charge of a capacitor on a signal wire, which does not move supplies.
+    pub(crate) fn charge_branch(&mut self, a: PinId, b: PinId) -> Branch {
+        let branch = self.branch(a, b);
+        self.core.solver.edges[branch.0 as usize].keeps = true;
+        branch
+    }
     /// The pull-up (or pull-down) inside a chip: a resistor between a supply pin and a signal pin, there with and without
     /// power. A pull-up made with `drive` is a source of its own: with the pin tied to the rail it would feed the chip
     /// that it belongs to. Only in `start`.

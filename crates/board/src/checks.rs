@@ -108,7 +108,10 @@ impl Core {
 
     fn check_window(&mut self, net: u32) {
         let (low, high) = self.nets[net as usize].window;
-        let Some(volts) = self.net_volts(net).filter(|v| *v < low || *v > high) else { return };
+        // what a capacitor still has when its supply is gone runs off through the protection of the pins and does them no harm
+        let Some(volts) = self.aims.get(&net).copied().or_else(|| self.net_volts(net)).filter(|v| *v < low || *v > high) else {
+            return;
+        };
         let strong = self.solver.is_stiff(net)
             || self.solver.net_pins.of(net).iter().any(|p| {
                 let drive = &self.solver.drives[*p as usize];

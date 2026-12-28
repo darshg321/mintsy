@@ -80,11 +80,13 @@ pub(crate) struct Edge {
     pub part: PartId,
     /// Set for branches, clear for resistors.
     pub switched: bool,
+    /// The charge of a capacitor on a signal wire (`charge.rs`). It never moves a supply.
+    pub keeps: bool,
 }
 
 impl Edge {
     pub fn new(a: u32, b: u32, siemens: f64, part: PartId) -> Self {
-        Self { a, b, siemens, emf: 0.0, part, switched: false }
+        Self { a, b, siemens, emf: 0.0, part, switched: false, keeps: false }
     }
 }
 
@@ -171,6 +173,9 @@ pub(crate) struct Solver {
     /// The 0 V reference, or `NONE`.
     pub(crate) ground: u32,
     leaky: Vec<bool>,
+    /// Supplies and ground, and the nets with a charge on them or at their other side.
+    supply: Vec<bool>,
+    charged: Vec<bool>,
     pub(crate) stiff: Vec<bool>,
     /// Nets that are not part of a circuit: no edges, no output whose supply is weak, and not ground.
     pub(crate) plain: Vec<bool>,
@@ -186,8 +191,6 @@ pub(crate) struct Solver {
     dirty: Vec<u32>,
     is_dirty: Vec<bool>,
     stiffness_changed: bool,
-    /// Nets that have just lost their strong source, for whoever takes them out.
-    pub softened: Vec<u32>,
     /// `TOLERANCE`, except in tests that want to see the exact solution.
     pub(crate) tolerance: f64,
     /// Every change counts, however small: see `catch_up`. And something small has been left alone since.
@@ -225,11 +228,14 @@ impl Solver {
         if let Some(ground) = ground {
             self.volts[ground as usize] = 0.0;
         }
+        self.supply = vec![false; nets];
+        self.charged = vec![false; nets];
         self.leaky = vec![false; nets];
         for edge in self.edges.iter().filter(|e| e.switched) {
             for net in [edge.a, edge.b] {
                 if net != NONE {
                     self.leaky[net as usize] = true;
+                    self.charged[net as usize] |= edge.keeps;
                 }
             }
         }
@@ -248,6 +254,29 @@ impl Solver {
         self.stiffness_changed = true;
         self.tolerance = TOLERANCE;
         self.list_feeds();
+    }
+
+    /// Which nets are supplies or ground. After `build`.
+    pub fn set_supplies(&mut self, supply: Vec<bool>) {
+        self.supply = supply;
+    }
+    /// A source of an ohm or less is on this net, or soldered to it through next to nothing: it is a supply, whatever it is called.
+    pub fn is_supplied(&self, net: u32) -> bool {
+        let mut nets = vec![net];
+        let mut next = 0;
+        while let Some(net) = nets.get(next).copied() {
+            next += 1;
+            if self.net_pins.of(net).iter().any(|pin| self.drives[*pin as usize].siemens >= STIFF) {
+                return true;
+            }
+            for edge in self.net_edges.of(net).iter().map(|index| &self.edges[*index as usize]) {
+                let other = if edge.a == net { edge.b } else { edge.a };
+                if !edge.switched && edge.siemens >= STRONG && other != self.ground && !nets.contains(&other) {
+                    nets.push(other);
+                }
+            }
+        }
+        false
     }
 
     /// A wire with nothing on it but pins.
@@ -368,10 +397,6 @@ impl Solver {
     }
     pub fn is_ground(&self, net: u32) -> bool {
         net != NONE && net == self.ground
-    }
-    /// Of a stiff net.
-    pub fn source_ohms(&self, net: u32) -> f64 {
-        self.source_ohms.get(net as usize).copied().unwrap_or(f64::INFINITY)
     }
     pub fn is_stiff(&self, net: u32) -> bool {
         self.stiff.get(net as usize).copied().unwrap_or(false)
@@ -495,7 +520,10 @@ impl Solver {
         if edge.siemens == 0.0 || edge.a == NONE || edge.b == NONE {
             return 0.0;
         }
-        let across = self.volts[edge.a as usize] - self.volts[edge.b as usize];
+        let mut across = self.volts[edge.a as usize] - self.volts[edge.b as usize];
+        if edge.keeps {
+            across = self.volts[edge.a as usize] - finite(self.volts[edge.b as usize]); // a supply that floats is empty
+        }
         if across.is_nan() { 0.0 } else { (across - edge.emf) * edge.siemens }
     }
     /// Current a pin pushes into its net.
@@ -576,9 +604,6 @@ impl Solver {
             let stiff = std::mem::replace(&mut self.slot[net], NONE) == 0;
             if stiff != self.stiff[net] {
                 self.stiff[net] = stiff;
-                if !stiff {
-                    self.softened.push(net as u32);
-                }
                 self.published[net] = f64::NAN;
                 (self.pending[net], self.pending_fed[net]) = (0.0, 0.0);
                 self.touch(net as u32);
@@ -617,6 +642,7 @@ impl Solver {
                 let edge = &self.edges[self.net_edges.at(index) as usize];
                 let other = if edge.a == net { edge.b } else { edge.a };
                 let joins = edge.siemens > 0.0
+                    && !edge.keeps
                     && other != self.ground
                     && self.stiff[other as usize] == stiff
                     && (!stiff || edge.siemens >= STRONG);
@@ -635,7 +661,7 @@ impl Solver {
             });
         let fight = high - low > KNEE;
         for _ in 0..FIGHT_ROUNDS {
-            self.solve_equations();
+            self.solve_equations(stiff);
             let bend = |s: &mut Self| {
                 (0..s.block.len()).fold(false, |changed, row| {
                     changed | s.saturate(s.block[row], s.rhs[row], fight, s.logic_range(s.block[row]).1.max(0.0))
@@ -672,7 +698,36 @@ impl Solver {
     }
 
     /// The voltages of the nets in `block`, into `rhs`.
-    fn solve_equations(&mut self) {
+    ///
+    /// Charges on signal wires do not lift a supply that nothing strong holds. What hangs on a supply is so much more than they have that
+    /// they are lost in it. So such a supply gets no more than what it has without them, and that is all they see of it.
+    fn solve_equations(&mut self, stiff: bool) {
+        let is_charge = |index: &u32| self.edges[*index as usize].keeps && self.edges[*index as usize].siemens > 0.0;
+        let has_charge = |net: &u32| self.charged[*net as usize] && self.net_edges.of(*net).iter().any(is_charge);
+        let apart = !stiff && self.block.iter().any(|net| self.supply[*net as usize]) && self.block.iter().any(has_charge);
+        let anchored = self.set_equations(!apart);
+        self.solve_matrix(anchored);
+        if !apart {
+            return;
+        }
+        let alone = std::mem::take(&mut self.rhs);
+        self.set_equations(true);
+        self.solve_matrix(true);
+        let together = std::mem::take(&mut self.rhs);
+        self.set_equations(true);
+        let size = self.block.len();
+        for row in (0..size).filter(|row| self.supply[self.block[*row] as usize]) {
+            self.matrix[row * size..(row + 1) * size].fill(0.0);
+            self.matrix[row * size + row] = 1.0;
+            self.rhs[row] = finite(alone[row]).min(together[row]);
+        }
+        self.solve_matrix(true);
+        for (row, _) in alone.iter().enumerate().filter(|(row, volts)| volts.is_nan() && self.supply[self.block[*row] as usize]) {
+            self.rhs[row] = f64::NAN;
+        }
+    }
+    /// Fills `matrix` and `rhs`, with the charges of capacitors or without. True if anything holds these nets.
+    fn set_equations(&mut self, charges: bool) -> bool {
         let size = self.block.len();
         self.matrix.clear();
         self.matrix.resize(size * size, 0.0);
@@ -691,13 +746,16 @@ impl Solver {
             }
             for index in self.net_edges.range(net) {
                 let edge = &self.edges[self.net_edges.at(index) as usize];
-                if edge.siemens == 0.0 {
+                if edge.siemens == 0.0 || edge.keeps && !charges {
                     continue;
                 }
                 let (other, emf) = if edge.a == net { (edge.b, edge.emf) } else { (edge.a, -edge.emf) };
                 let column = self.slot[other as usize];
                 if column == NONE {
-                    let volts = self.volts[other as usize];
+                    let mut volts = self.volts[other as usize];
+                    if edge.keeps {
+                        volts = finite(volts);
+                    }
                     if volts.is_nan() {
                         continue; // nothing on the far side, no current
                     }
@@ -718,9 +776,12 @@ impl Solver {
             self.matrix[row * size + row] += total;
             self.rhs[row] = current;
         }
+        anchored
+    }
+    fn solve_matrix(&mut self, anchored: bool) {
         if !anchored {
             self.rhs.fill(f64::NAN);
-        } else if size == 1 {
+        } else if self.rhs.len() == 1 {
             self.rhs[0] /= self.matrix[0];
         } else {
             eliminate(&mut self.matrix, &mut self.rhs);
@@ -763,11 +824,16 @@ impl Solver {
                 let before = if seen.is_nan() { far } else { seen };
                 let after = if new.is_nan() { far } else { new };
                 self.ask_for(other, if far.is_nan() { 0.0 } else { siemens * (after - before) });
-            } else if stiff {
+            } else if stiff || edge.keeps && self.supply[net as usize] {
                 self.touch(other);
             }
         }
     }
+}
+
+/// The voltage of something that hangs in the air and has nothing left.
+fn finite(volts: f64) -> f64 {
+    if volts.is_nan() { 0.0 } else { volts }
 }
 
 /// Gaussian elimination in place. The matrix is symmetric and diagonally dominant, so no pivoting is needed.
