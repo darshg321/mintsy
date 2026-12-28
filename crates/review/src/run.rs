@@ -17,6 +17,51 @@ pub struct Run {
     pub unknown: Vec<String>,
     /// Clocks that ran, in hertz, by net.
     pub clocks: BTreeMap<String, f64>,
+    /// What the copper did, if it was part of the circuit.
+    pub seen: Option<Seen>,
+}
+
+/// What a run with real wires showed.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Seen {
+    pub disturbed: Vec<Disturbed>,
+    pub sags: Vec<Sag>,
+    /// Where the field of the whole board comes nearest to the limit.
+    pub field: Option<Field>,
+}
+
+/// What came over at an input. Pins as "U1.3".
+#[derive(Debug, Clone, Serialize)]
+pub struct Disturbed {
+    pub pin: String,
+    pub net: String,
+    /// The line it came from.
+    pub by: String,
+    /// From a neighbour; else its own line rang.
+    pub coupled: bool,
+    pub volts: f64,
+    /// The input took it for an edge.
+    pub crossed: bool,
+}
+
+/// The deepest dip of a supply at a chip.
+#[derive(Debug, Clone, Serialize)]
+pub struct Sag {
+    pub pin: String,
+    pub net: String,
+    pub volts: f64,
+}
+
+/// In dBµV/m at 3 m.
+#[derive(Debug, Clone, Serialize)]
+pub struct Field {
+    pub hertz: f64,
+    pub low: f64,
+    pub level: f64,
+    pub high: f64,
+    pub limit: f64,
+    /// The line that gives most of it.
+    pub net: String,
 }
 
 impl Run {
