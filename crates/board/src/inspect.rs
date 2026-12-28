@@ -10,6 +10,8 @@ use std::collections::VecDeque;
 const DEAD: f64 = 0.5;
 /// Regulators, chargers and switches get this long to come up, or a supply to come back.
 const PATIENCE: Ns = 500_000_000;
+/// Switches and wires between a supply and whoever decides about it: a FET, the transistor at its gate, and two for good measure.
+const SWITCHES: usize = 4;
 /// No part of a board works at this temperature for long. The coolest that it can be has to be this hot.
 const TOO_HOT: f64 = 175.0;
 
@@ -17,8 +19,36 @@ impl Fabric {
     /// Looks at the supplies and at the heat. Whoever runs the board calls it every 100 ms or so of board time, always at the
     /// same times, so that two runs stay the same.
     pub fn inspect(&mut self) {
-        self.core.look_at_supplies();
+        let lacking = self.core.lacking.iter().enumerate().filter(|(_, since)| since.is_some()).map(|(net, _)| net as u32);
+        let on_purpose: Vec<u32> = lacking.filter(|net| self.is_switched_off(*net, SWITCHES)).collect();
+        self.core.look_at_supplies(&on_purpose);
         self.look_for_heat();
+    }
+    /// A chip that works keeps this supply switched off. That is its business: boards give their sensors no power until the program wants
+    /// them. A supply that is off because of how something is wired is another matter.
+    fn is_switched_off(&self, net: u32, depth: usize) -> bool {
+        self.core.electrical_on.of(net).iter().any(|part| {
+            let pin = self.parts[*part as usize].as_ref().and_then(|part| part.held_off_by());
+            let control = pin.map_or(NONE, |pin| self.core.net(pin));
+            depth > 0 && control != NONE && control != net && self.is_decided(control, depth - 1)
+        })
+    }
+    fn is_decided(&self, control: u32, depth: usize) -> bool {
+        let decides = |net: u32| {
+            self.core.solver.net_pins.of(net).iter().any(|pin| {
+                let pin = &self.core.pins[*pin as usize];
+                let part = &self.core.part_info[pin.part.0 as usize];
+                let drives = || self.core.solver.is_driven_by_logic(net);
+                part.powered && (pin.processor != NONE || !part.rails.is_empty() && drives())
+            })
+        };
+        // the wire itself, what resistors join to it, and what switches these
+        let near = self.core.solver.net_edges.of(control).iter().filter_map(|edge| {
+            let edge = &self.core.solver.edges[*edge as usize];
+            let other = if edge.a == control { edge.b } else { edge.a };
+            (!edge.switched && !self.core.solver.is_stiff(other)).then_some(other)
+        });
+        near.chain([control]).any(|net| decides(net) || self.is_switched_off(net, depth))
     }
     fn look_for_heat(&mut self) {
         for index in 0..self.core.part_info.len() {
@@ -84,7 +114,7 @@ impl Core {
     }
 
     /// Reports every net that leaves chips without the supply they need.
-    fn look_at_supplies(&mut self) {
+    fn look_at_supplies(&mut self, on_purpose: &[u32]) {
         for net in 0..self.nets.len() as u32 {
             let net_is_ground = self.solver.is_ground(net);
             let lacking =
@@ -102,14 +132,16 @@ impl Core {
             }
             // nothing to worry about are plug-ins without a supply and parts that were switched off after they had run
             let never_ran = |part: &u32| !self.part_info[*part as usize].external && !self.part_info[*part as usize].ran;
-            let severity = if parts.iter().any(never_ran) { Severity::Warning } else { Severity::Info };
+            let is_off = on_purpose.contains(&net);
+            let severity = if !is_off && parts.iter().any(never_ran) { Severity::Warning } else { Severity::Info };
             let name = self.net_name(net).to_owned();
             if self.known(severity, Kind::Power, &[&name]) {
                 continue;
             }
             let names: Vec<String> = parts.iter().map(|part| self.part_info[*part as usize].reference.clone()).collect();
-            let mut story = Story::new(format!("{name} does not give {} the supply they need", names.join(", ")))
-                .volts(&name, self.net_volts(net));
+            let what = if is_off { "is switched off and does not give" } else { "does not give" };
+            let mut story =
+                Story::new(format!("{name} {what} {} the supply they need", names.join(", "))).volts(&name, self.net_volts(net));
             for (part, label) in parts.iter().zip(&names) {
                 let rails = self.part_info[*part as usize].rails.iter().filter(|rail| self.net(rail.supply) == net);
                 for rail in rails {

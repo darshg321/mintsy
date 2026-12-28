@@ -58,6 +58,10 @@ pub trait Part {
     fn is_electrical(&self) -> bool {
         false
     }
+    /// Electrical parts that can pass a supply on and do not: the pin that keeps them from it, a gate or an enable pin.
+    fn held_off_by(&self) -> Option<PinId> {
+        None
+    }
 
     fn spi(&mut self) -> Option<&mut dyn SpiTarget> {
         None

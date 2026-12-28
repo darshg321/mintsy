@@ -1,6 +1,6 @@
 //! The Mini-Air power tree, healthy and broken: battery or USB -> 5 V -> two 3.3 V regulators.
 mod common;
-use board::Fabric;
+use board::{Fabric, Severity};
 use common::{board, close, codes, message, pin, powered, state, volts};
 use serde_json::json;
 
@@ -443,4 +443,32 @@ fn a_divider_sets_a_linear_regulator() {
     let open = supply("5.0", &["R2 Resistor 1=/OTHER 2=GND ohms:10e3", "R5 Resistor 1=/FB 2=GND ohms:1"]);
     assert!(volts(&open, "/OUT") > Some(4.8), "{:?}", volts(&open, "/OUT"));
     assert!(message(&open, "power").contains("no feedback"), "{:#?}", open.findings());
+}
+
+/// A rail for sensors behind a FET. While a program holds it off, that is no mistake of the board; if only the wiring does, it is.
+#[test]
+fn a_rail_that_the_program_has_switched_off() {
+    let found = |gate: &str| {
+        let mut fabric = board(&[
+            "U4 MCU VSS=GND VDD=+3V3 PA0=/ON",
+            "BAT1 Battery POS=+3V3 NEG=GND volts:3.3 ohms:0.02",
+            "Q1 PMosfet S=+3V3 G=/GATE D=+SENS",
+            "R1 Resistor 1=+3V3 2=/GATE ohms:100e3",
+            &format!("Q2 NMosfet D=/GATE S=GND G={gate}"),
+            "R2 Resistor 1=/STRAP 2=GND ohms:10e3",
+            "U5 Logic 1A=GND 1B=GND 1Y=/Y VCC=+SENS GND=GND family:LVC function:\"00\"",
+        ]);
+        let on = pin(&fabric, "PA0");
+        fabric.drive(on, 0.0, 30.0);
+        for _ in 0..8 {
+            fabric.advance_to(fabric.now() + 100_000_000);
+            fabric.inspect();
+        }
+        let about = |finding: &&board::Finding| finding.is_about("U5");
+        fabric.findings().iter().find(about).map(|finding| (finding.severity, finding.message.clone()))
+    };
+    let (severity, message) = found("/ON").unwrap();
+    assert!(severity == Severity::Info && message.contains("+SENS is switched off"), "{severity:?} {message}");
+    let (severity, message) = found("/STRAP").unwrap();
+    assert!(severity == Severity::Warning && message.contains("+SENS does not give U5"), "{severity:?} {message}");
 }
