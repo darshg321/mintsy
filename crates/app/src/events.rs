@@ -115,8 +115,8 @@ fn ports(live: &Live, before: Option<&Live>) -> Vec<Value> {
         let seen = before.and_then(|b| b.terminals.get(index)).map_or(0, |old| old.received);
         let text: String = terminal.after(seen).iter().map(|byte| char::from(*byte)).collect();
         json!({
-            "name": terminal.name, "path": terminal.path, "own": terminal.own, "trouble": terminal.trouble, "ready": terminal.ready, "taken": terminal.taken, "baud": terminal.baud,
-            "text": text,
+            "name": terminal.name, "path": terminal.path, "own": terminal.own, "ready": terminal.ready, "taken": terminal.taken,
+            "baud": terminal.baud, "trouble": terminal.trouble, "text": text,
         })
     };
     live.terminals.iter().enumerate().map(port).collect()

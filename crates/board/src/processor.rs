@@ -76,6 +76,10 @@ pub trait UsbFunction {
     /// Whole packets, `None` for NAK. A packet shorter than the endpoint's size ends the transfer, also an empty one;
     /// after full packets only, the computer goes on asking until it has `limit` bytes.
     fn bulk_in(&mut self, endpoint: u8, limit: usize) -> Option<Vec<u8>>;
+    /// The endpoint answers with STALL instead of NAK. The computer gives the transfer up and clears the halt with a request.
+    fn is_halted(&self, _endpoint: u8) -> bool {
+        false
+    }
 }
 
 /// A serial port as a terminal program on the computer sees it (`/dev/ttyUSB0`, `/dev/ttyACM0`).

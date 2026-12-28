@@ -39,7 +39,7 @@ fn slices_do_not_matter() {
         let mut bench = Bench::new(&Setup::untouched()).unwrap();
         while bench.machine.now() < 1_000_000_000 {
             let left = 1_000_000_000 - bench.machine.now();
-            bench.machine.run_for(slice.min(left)).unwrap();
+            bench.run_for(slice.min(left)).unwrap();
         }
         (bench.machine.now(), status(&bench.machine).to_string(), bench.machine.board().describe().to_string())
     };

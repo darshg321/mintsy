@@ -6,29 +6,32 @@ use msp::messages::{
     RawImu, Rc, Status, StatusEx,
 };
 use msp::{Client, Error, Link};
+use usb::Computer;
 
-/// The virtual serial port of the board. Waiting for an answer is what makes time pass.
-pub struct Port<'a>(pub &'a mut Machine);
+/// The first serial port that the board has on a computer. Waiting for an answer is what makes time pass.
+pub struct Port<'a> {
+    pub machine: &'a mut Machine,
+    pub computer: &'a mut Computer,
+}
 
 impl Port<'_> {
-    fn with<R: Default>(&mut self, action: impl FnOnce(&mut dyn SerialPort) -> R) -> R {
-        let port = self.0.ports().first().cloned();
-        port.and_then(|(part, index)| self.0.serial(&part, index, action)).unwrap_or_default()
-    }
     /// The computer has recognised the board.
-    pub fn is_open(&mut self) -> bool {
-        self.with(|port| port.ready())
+    pub fn is_open(&self) -> bool {
+        self.computer.ports().first().is_some_and(|port| port.ready)
     }
 }
 
 impl Link for Port<'_> {
     fn send(&mut self, data: &[u8]) -> Result<(), String> {
-        self.with(|port| port.send(data));
+        // without a port the words are lost, and no answer comes
+        if let Some(port) = self.computer.port(0).filter(|port| port.ready) {
+            port.send(data);
+        }
         Ok(())
     }
     fn receive(&mut self, ms: u32) -> Result<Vec<u8>, String> {
-        self.0.run_for(u64::from(ms) * 1_000_000)?;
-        Ok(self.with(|port| port.take()))
+        self.computer.run_for(self.machine, u64::from(ms) * 1_000_000)?;
+        Ok(self.computer.port(0).map(SerialPort::take).unwrap_or_default())
     }
 }
 
@@ -52,8 +55,8 @@ pub struct FirmwareView {
 }
 
 impl FirmwareView {
-    pub fn ask(machine: &mut Machine) -> Result<Self, Error> {
-        let mut client = Client::new(Port(machine));
+    pub fn ask(port: Port<'_>) -> Result<Self, Error> {
+        let mut client = Client::new(port);
         Ok(Self {
             variant: client.get::<FcVariant>()?.0,
             version: client.get()?,

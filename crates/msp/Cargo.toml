@@ -13,3 +13,4 @@ board.workspace = true
 kicad.workspace = true
 parts.workspace = true
 machine.workspace = true
+usb.workspace = true

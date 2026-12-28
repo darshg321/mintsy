@@ -279,7 +279,7 @@ impl Site {
             "name": name, "board": format!("{name} {}", live.generation), "spec": *live.spec, "merged": live.drawn.merged_nets,
             "drawn": version(&live.drawn.pcb), "settings": settings["settings"].take(), "controls": controls["controls"].take(),
             "plugs": controls["plugs"].take(), "supplies": about["supplies"].take(), "lacks": about["library_lacks"].take(),
-            "simulated": about["simulated"].take(), "programs": about["programs"].take(),
+            "simulated": about["simulated"].take(), "programs": about["programs"].take(), "next": about["next"].take(),
         }))
     }
 
