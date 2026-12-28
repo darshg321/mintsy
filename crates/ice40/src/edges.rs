@@ -264,11 +264,15 @@ impl Sources {
     }
 
     // ---- one edge at a time --------------------------------------------------------------------------------
-    /// The same with the other evaluator.
-    pub fn run_events(&mut self, engine: &mut Engine, until: Ns) -> Ns {
+    /// The same with the other evaluator. Also returns how many edges there were.
+    pub fn run_events(&mut self, engine: &mut Engine, until: Ns) -> (Ns, u64) {
+        let mut edges = 0;
         loop {
             let next = self.list.iter().filter_map(|source| source.walker.map(|walker| walker.next)).min();
-            let Some(time) = next.filter(|time| *time <= until) else { return until };
+            let Some(time) = next.filter(|time| *time <= until) else {
+                self.past = self.past.max(until);
+                return (until, edges);
+            };
             // a clock that does nothing now does nothing before something else moves
             let busy = self.list.iter().filter(|source| !engine.is_idle(source.input));
             let busy = busy.filter_map(|source| source.walker.map(|walker| walker.next)).min().unwrap_or(Ns::MAX);
@@ -292,8 +296,10 @@ impl Sources {
                 }
             }
             engine.tick(&self.batch);
+            edges += 1;
             if engine.has_changed() {
-                return time;
+                self.past = self.past.max(time);
+                return (time, edges);
             }
         }
     }

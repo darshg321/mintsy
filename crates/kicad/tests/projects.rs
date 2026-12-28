@@ -193,7 +193,7 @@ fn icey_uses_the_same_library() {
         ("R3", "resistor", "assumed"),
         ("U3", "max3421e", "tested"),
         ("U6", "ft2232h", "tested"),
-        ("U2", "ice40up5k", "tested"),
+        ("U2", "ice40up5k", "verified"),
     ] {
         assert_eq!(entry(&icey, reference), (id.to_owned(), status.to_owned()), "{reference}");
     }

@@ -5,7 +5,7 @@ description = "FPGA with 5280 logic cells, 120 kbit of block RAM, 1 Mbit of sing
 manufacturer = "Lattice"
 parts = ["ICE40UP5K-SG48I", "ICE40UP5K-SG48ITR", "ICE40UP3K-SG48I", "ICE40UP3K-SG48ITR", "ICE40UP5K-UWG30ITR"]
 lcsc = ["C2678152"]
-status = "tested"
+status = "verified"
 leaves_out = "gate delays, setup and hold times, metastability, contention inside the fabric, power consumption, differential inputs, the hard I2C and SPI blocks and the LED controller SB_LEDDA_IP, delays that the PLL adjusts while running, programming of the one-time memory"
 model = "ICE40"
 

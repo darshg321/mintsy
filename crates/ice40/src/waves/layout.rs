@@ -184,6 +184,8 @@ pub fn compile(circuit: &Circuit, inputs: &[Signal], watched: &[Signal]) -> Opti
         here: 0,
         limit: 0,
         length: 4,
+        used_steps: 8 * STEPS,
+        blocks_done: 0,
         changes: Wave::LOW,
         changing: Vec::new(),
         ticked: Vec::new(),
@@ -204,6 +206,7 @@ pub fn compile(circuit: &Circuit, inputs: &[Signal], watched: &[Signal]) -> Opti
         in_loop,
         is_dense: false,
         was_busy: false,
+        goes_back: false,
         stored: 0,
         all_active: false,
     };
