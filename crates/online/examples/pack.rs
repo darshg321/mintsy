@@ -41,7 +41,7 @@ fn run(project: &Project, commands: Option<&Path>) -> Result<(), String> {
     call("load", json!({ "board": project.folder() }))?;
     call("speed", json!({ "to": "max" }))?;
     let folder = commands.and_then(Path::parent).unwrap_or(Path::new("."));
-    let commands = commands.map(&read).transpose()?.unwrap_or_default();
+    let commands = commands.map(read).transpose()?.unwrap_or_default();
     for line in commands.lines().filter(|line| !line.is_empty() && !line.starts_with('#')) {
         let (command, given) = line.split_at(line.find('{').unwrap_or(line.len()));
         let mut given: Value =
