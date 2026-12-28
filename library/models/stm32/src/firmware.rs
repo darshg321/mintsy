@@ -68,7 +68,9 @@ impl Firmware {
             return None;
         }
         let (address, data) = self.segments.iter().find(|(address, _)| *address >= FLASH_BASE)?;
-        table_offset(data).map(|offset| address + offset as u32)
+        // the flash of such a chip, saved and loaded again, begins with the blank space of the bootloader
+        let blank = data.iter().position(|byte| *byte != 0xFF)? & !0xFF;
+        table_offset(&data[blank..]).map(|offset| address + (blank + offset) as u32)
     }
 
     /// Copy the image over an erased flash.
@@ -237,6 +239,18 @@ mod tests {
             assert_eq!(firmware.table, (base != FLASH_BASE).then_some(base + header as u32));
         }
         assert_eq!(Firmware::from_image(&[0x55; 64]).segments[0].0, FLASH_BASE, "no vector table");
+    }
+
+    /// A project keeps what is in the flash and gives it to the chip as its program the next time.
+    #[test]
+    fn a_saved_flash_starts_like_the_program_it_came_from() {
+        for (base, header) in [(FLASH_BASE, 0), (0x0800_8000, 0), (0x0802_0000, 0x200)] {
+            let mut flash = vec![0xFF; 0x8_0000];
+            Firmware::from_image(&application(base, header)).place(&mut flash).expect("fits");
+            let saved = Firmware::from_image(&flash);
+            assert_eq!(saved.segments[0].0, FLASH_BASE);
+            assert_eq!(saved.find_table(), (base != FLASH_BASE).then_some(base + header as u32));
+        }
     }
 
     #[test]
