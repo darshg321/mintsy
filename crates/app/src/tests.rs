@@ -462,8 +462,7 @@ fn the_page_runs() {
     let folders = std::env::var_os("PATH").map_or_default(|path| std::env::split_paths(&path).collect::<Vec<_>>());
     let home = std::env::home_dir().unwrap_or_default().join(".local/node/bin");
     let Some(node) = folders.into_iter().chain([home]).map(|folder| folder.join("node")).find(|node| node.is_file()) else {
-        eprintln!("skipped: no node");
-        return;
+        return testbench::missing("node, which runs the scripts of the page");
     };
     let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("web");
     let bench = Bench::new("runs");
