@@ -46,14 +46,14 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn curve(params: Value) -> Curve {
-        let params = if let Value::Object(params) = params { params } else { Default::default() };
+    fn curve(params: &Value) -> Curve {
+        let params = params.as_object().cloned().unwrap_or_default();
         Curve::new(&PartSpec { params, ..PartSpec::default() })
     }
 
     #[test]
     fn beta_ties_two_temperatures_together() {
-        let curve = curve(json!({ "sensor_ohms": 10_000, "sensor_beta": 3380 }));
+        let curve = curve(&json!({ "sensor_ohms": 10_000, "sensor_beta": 3380 }));
         assert!((curve.ohms(25.0) - 10_000.0).abs() < 1e-6);
         // Murata NCP18XH103, B25/85 3435, gives 1451 ohms at 85 °C; with the B25/50 of 3380 it is 1496
         assert!((curve.ohms(85.0) - 1496.0).abs() < 10.0, "{}", curve.ohms(85.0));
@@ -61,7 +61,7 @@ mod tests {
 
     #[test]
     fn a_table_goes_through_its_points_and_on_behind_them() {
-        let curve = curve(json!({ "sensor_table": [[0, 326_560.0], [25, 100_000.0], [100, 5_569.3], [200, 471.6]] }));
+        let curve = curve(&json!({ "sensor_table": [[0, 326_560.0], [25, 100_000.0], [100, 5_569.3], [200, 471.6]] }));
         for (celsius, ohms) in [(0.0, 326_560.0), (25.0, 100_000.0), (100.0, 5_569.3), (200.0, 471.6)] {
             assert!((curve.ohms(celsius) / ohms - 1.0).abs() < 1e-9);
         }

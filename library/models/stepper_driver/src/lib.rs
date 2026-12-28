@@ -63,7 +63,7 @@ struct Figures {
     addressed: bool,
     /// Microsteps by MS2 and MS1.
     microsteps: [f64; 4],
-    /// The pins of IOIN by bit.
+    /// The pins of `IOIN` by bit.
     inputs: Vec<String>,
 }
 
@@ -132,7 +132,7 @@ struct Tmc22xx {
     scale: u8,
     fault: Option<(usize, Short)>,
     too_hot: bool,
-    /// Full step in which StallGuard was last worked out, its result, and the greatest that the motor has shown per speed.
+    /// Full step in which `StallGuard` was last worked out, its result, and the greatest that the motor has shown per speed.
     full_step: i32,
     stall_guard: f64,
     gradient: f64,

@@ -197,11 +197,12 @@ fn coils<'a>(library: &Library, all: &'a [Component]) -> BTreeMap<&'a str, (&'a 
         }
     }
     let in_line = |part: &&Component| part.fitted && ["L", "FB"].iter().any(|start| part.reference.starts_with(start));
-    for part in all.iter().filter(in_line).filter(|_| !coils.is_empty()) {
+    for part in all.iter().filter(in_line) {
         let [Pin { net: Some(a), .. }, Pin { net: Some(b), .. }] = &part.pins[..] else { continue };
-        match (coils.get(a.as_str()).copied(), coils.get(b.as_str()).copied()) {
-            (Some(known), None) => _ = coils.insert(b, known),
-            (None, Some(known)) => _ = coils.insert(a, known),
+        let ends = [a, b].map(|net| coils.get(net.as_str()).copied());
+        match ends {
+            [Some(known), None] => _ = coils.insert(b, known),
+            [None, Some(known)] => _ = coils.insert(a, known),
             _ => {}
         }
     }

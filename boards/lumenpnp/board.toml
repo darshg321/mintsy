@@ -18,25 +18,25 @@ wires = { VBUS = "J10.1", DM = "J10.2", DP = "J10.3", GND = "J10.4" }
 
 # What moves on the machine: X, two motors for Y, the head up and down, and the two nozzles that turn. The switches of X and Y close to
 # ground at the start of the axis, the one of Z opens.
-[plugs.X]
+[plugs.X-AXIS]
 model = "StepperMotor"
 value = "X axis"
 params = { step_degrees = 0.9, mm_per_turn = 40, length_mm = 440, at_mm = 60, load_kg = 0.8 }
 wires = { A1 = "J3.3", A2 = "J3.4", B1 = "J3.2", B2 = "J3.1", MIN1 = "J11.3", MIN2 = "J11.4" }
 
-[plugs.Y1]
+[plugs.Y-LEFT]
 model = "StepperMotor"
 value = "Y axis, left"
 params = { step_degrees = 0.9, mm_per_turn = 40, length_mm = 480, at_mm = 50, load_kg = 1.2 }
 wires = { A1 = "J4.3", A2 = "J4.4", B1 = "J4.2", B2 = "J4.1", MIN1 = "J11.2", MIN2 = "J11.4" }
 
-[plugs.Y2]
+[plugs.Y-RIGHT]
 model = "StepperMotor"
 value = "Y axis, right"
 params = { step_degrees = 0.9, mm_per_turn = 40, length_mm = 480, at_mm = 50, load_kg = 1.2 }
 wires = { A1 = "J5.3", A2 = "J5.4", B1 = "J5.2", B2 = "J5.1" }
 
-[plugs.Z]
+[plugs.Z-AXIS]
 model = "StepperMotor"
 value = "Z axis"
 params = { mm_per_turn = 40, length_mm = 60, at_mm = 30, load_kg = 0.2, switch_opens = true }
