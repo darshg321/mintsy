@@ -225,6 +225,27 @@ impl Ctx<'_> {
         self.core.behind(pin, model, from, to)
     }
 
+    /// Select pins of the chips that have their SPI clock on the wire of this pin. Not in `start`.
+    pub fn spi_selects(&self, clock: PinId) -> Vec<PinId> {
+        let signal = self.core.signal(clock);
+        let on_it = |link: &&(u32, PinId)| signal != NONE && link.0 == signal;
+        self.core.spi_selects.iter().filter(on_it).map(|(_, select)| *select).collect()
+    }
+    /// Pins of chips and plugs on the wire of this pin, without those of this part and without resistors, jumpers and the
+    /// like. For messages. Not in `start`.
+    pub fn chips_on(&self, pin: PinId) -> Vec<PinId> {
+        let signal = self.core.signal(pin);
+        if signal == NONE {
+            return Vec::new();
+        }
+        let part = |pin: PinId| self.core.pins[pin.0 as usize].part;
+        let is_chip = |pin: &PinId| {
+            let info = self.core.info(*pin);
+            part(*pin) != self.part && (!info.electrical || !info.rails.is_empty())
+        };
+        self.core.paths.signal_pins.of(signal).iter().map(|pin| PinId(*pin)).filter(is_chip).collect()
+    }
+
     /// Sum of the capacitors directly between this pin's net and ground, in farads.
     pub fn capacitance_to_ground(&self, pin: PinId) -> f64 {
         self.core.capacitance_to_ground(pin)

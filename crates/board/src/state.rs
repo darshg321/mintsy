@@ -99,6 +99,8 @@ pub(crate) struct Core {
     /// Parts to call when a net moves: those with `settle`, and those supplied from it.
     pub electrical_on: Lists,
     pub supplied_by: Lists,
+    /// Chips on SPI buses: signal of the clock, and the select pin.
+    pub spi_selects: Vec<(u32, PinId)>,
     /// Crystals: the two electrode nets and the frequency.
     pub crystals: Vec<(u32, u32, f64)>,
     /// Capacitors: both nets and farads.
@@ -156,6 +158,7 @@ impl Core {
             joins: Vec::new(),
             electrical_on: Lists::default(),
             supplied_by: Lists::default(),
+            spi_selects: Vec::new(),
             crystals: Vec::new(),
             capacitors: Vec::new(),
             timers: BinaryHeap::new(),
