@@ -38,7 +38,7 @@ pub struct Board {
     /// The file that each processor runs.
     pub programs: BTreeMap<String, String>,
     /// Parts that the library does not have.
-    pub(crate) lacks: HashSet<String>,
+    pub lacks: HashSet<String>,
     pub(crate) parts: HashMap<String, usize>,
     pub(crate) nets: HashMap<String, usize>,
     /// Pins on each net: places in `spec.parts` and in its pins.

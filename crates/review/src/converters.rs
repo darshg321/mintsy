@@ -11,17 +11,21 @@ const SWITCH: f64 = 5e-9;
 /// Part of the input voltage that may ring on top of it.
 const RING: f64 = 0.3;
 
+/// A coil on a line of its own with a chip makes that a converter; one in a supply is a filter.
+pub fn is_converter(numbers: &Numbers, part: usize) -> bool {
+    let board = numbers.board;
+    board.layout.parts[part].pad_range().any(|pad| {
+        let net = board.circuit.net(board.layout.pads[pad].net).filter(|net| net.role == Role::Signal && net.pads.len() < 8);
+        net.is_some_and(|net| net.pads.iter().any(|other| numbers.class(*other) == Class::Inductor))
+    })
+}
+
 pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
     let board = numbers.board;
     let Some(supplies) = numbers.supplies() else { return };
     for (index, _) in board.fitted().filter(|(index, _)| board.circuit.classes[*index] == Class::Chip) {
         let pads = board.layout.parts[index].pad_range();
-        // a coil on a line of its own with this chip makes it a converter; one in a supply is a filter
-        let has_coil = pads.clone().any(|pad| {
-            let net = board.circuit.net(board.layout.pads[pad].net).filter(|net| net.role == Role::Signal && net.pads.len() < 8);
-            net.is_some_and(|net| net.pads.iter().any(|other| numbers.class(*other) == Class::Inductor))
-        });
-        if !has_coil {
+        if !is_converter(numbers, index) {
             continue;
         }
         let ground = pads.clone().find(|pad| board.layout.pads[*pad].net == numbers.ground);

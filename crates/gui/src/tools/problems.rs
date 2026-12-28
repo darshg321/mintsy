@@ -28,10 +28,7 @@ impl App {
             None => {}
             Some(Reply::Go(thing)) => self.choose(Some(thing)),
             Some(Reply::Open(tool)) => self.open(Some(tool)),
-            Some(Reply::Describe(part)) => {
-                let board = self.start.from.clone();
-                self.palette = Some(crate::palette::Palette::form("parts new").with("part", &part).with("board", &board));
-            }
+            Some(Reply::Describe(part)) => self.describe(&part),
             Some(Reply::Copy(text)) => self.ctx.copy_text(text),
             Some(Reply::Ignore(problem, yes)) => {
                 let mut list = self.kept("ignored").as_array().cloned().unwrap_or_default();

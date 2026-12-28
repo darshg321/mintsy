@@ -91,6 +91,11 @@ async function start({ program, keep, aside }) {
   simulation = new Simulation();
   if (aside) return do_aside(aside);
   if (!keep) return be_ready();
+  // without https a browser gives a page no locks, and then nothing says whether another tab writes the same files
+  if (!navigator.locks) {
+    say({ unsaved: "this page did not come over https, and a browser keeps nothing for such a page. Download what you want to have again" });
+    return be_ready();
+  }
   try {
     // only one tab of this page at a time writes files
     const is_ours = await new Promise(resolve => {

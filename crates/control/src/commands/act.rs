@@ -4,6 +4,7 @@ use crate::args::Args;
 use crate::world::{Plan, World};
 use board::{Program, Setting};
 use host::fs::File;
+use kicad::{Override, Status};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
@@ -91,6 +92,53 @@ pub fn repair(world: &mut World, args: &Args) -> Result {
         return Err(format!("no fault \"{wanted}\"; there are \"{}\"", faults.join("\", \"")));
     }
     again(world, |plan| plan.changes.faults.retain(|fault| wanted.as_ref().is_some_and(|wanted| wanted != fault)))
+}
+
+/// What a part is. It is told once, as if it had been drawn, and is no fault.
+pub fn value(world: &mut World, args: &Args) -> Result {
+    let wanted = args.must("part");
+    let known = world.loaded.coverage.iter().find(|part| part.reference.eq_ignore_ascii_case(wanted));
+    let part = known.map(|part| part.reference.clone()).ok_or_else(|| {
+        let plug = world.is_plug(wanted);
+        let hint = if plug { "what is plugged in has its figures from `plug`" } else { "`board` with full lists them" };
+        format!("no part {wanted} on the board; {hint}")
+    })?;
+    // 47 and "47" are the same
+    let value = args.value("value").map(|value| value.as_str().map_or_else(|| value.to_string(), str::to_owned));
+    let figures = args.table("figures").cloned().unwrap_or_default();
+    let fitted = args.value("fitted").and_then(Value::as_bool);
+    let change = if args.flag("as_drawn") {
+        if value.is_some() || fitted.is_some() || !figures.is_empty() {
+            return Err("`as_drawn` forgets what was said about a part, so nothing else goes with it".into());
+        }
+        world.loaded.told.contains_key(&part).then_some(None)
+    } else {
+        let change = Override { value, fitted, params: figures, ..Override::default() };
+        (change != Override::default()).then_some(Some(change))
+    };
+    if let Some(change) = change {
+        let mut plan = world.plan.clone();
+        match (plan.changes.parts.get_mut(&part), change) {
+            (Some(Some(before)), Some(change)) => before.take(change),
+            (_, change) => _ = plan.changes.parts.insert(part.clone(), change),
+        }
+        world.rebuild(plan)?;
+    }
+    let mut result = json!({ "part": part });
+    if let Some(now) = world.loaded.coverage.iter().find(|known| known.reference == part) {
+        result["value"] = json!(now.value);
+        result["fitted"] = json!(now.status != Status::NotFitted);
+        if !now.why.is_empty() {
+            result["note"] = json!(now.why);
+        }
+    }
+    if let Some(spec) = world.loaded.spec.parts.iter().find(|spec| spec.reference == part) {
+        result["figures"] = json!(spec.params);
+    }
+    if let Some(told) = world.loaded.told.get(&part) {
+        result["not_as_drawn"] = json!({ "value": told.value, "fitted": told.fitted, "figures": told.params });
+    }
+    Ok(Answer::Now(result))
 }
 
 pub fn program(world: &mut World, args: &Args) -> Result {

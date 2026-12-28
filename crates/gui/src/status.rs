@@ -47,7 +47,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         } else {
             let says = state(&board, &now);
             let colour = if matches!(says, "Running" | "Paused") { c.dim } else { c.warning };
-            ui.label(RichText::new(says).color(colour)).on_hover_text(now.trouble.as_deref().unwrap_or("How the board is"));
+            let label = ui.add(egui::Label::new(RichText::new(says).color(colour)).sense(Sense::click()));
+            // where power is given
+            if label.on_hover_text(now.trouble.as_deref().unwrap_or("How the board is")).clicked() && says == "No power" {
+                app.open(Some(Tool::Power));
+            }
         }
         if !is_narrow {
             place(app, ui, &board);

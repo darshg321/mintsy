@@ -2,6 +2,8 @@
 //! none, so a workspace is made for it that is the same but for its members: its `Cargo.toml` can say `board.workspace = true`
 //! like those of the library, and it gets the very versions of `board` and `serde_json` that this program was made with.
 use crate::sources::Source;
+use std::fs::File;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use toml::{Table, Value};
 
@@ -17,13 +19,37 @@ const SHARED: &[&str] = &["serde_json", "serde", "serde_core"];
 
 type Result<T> = std::result::Result<T, String>;
 
-/// The folder to start cargo in for these crates, which lie in the same `models` folder. `program`: the sources of `BoardSim`.
-pub(crate) fn prepare(sources: &[&Source], program: &Path) -> Result<PathBuf> {
+/// Where cargo works. Only one may do so at a time: two libraries can have a crate of the same name.
+pub(crate) struct Workshop {
+    /// The folder to start it in.
+    pub place: PathBuf,
+    /// Where it keeps what it has compiled.
+    pub target: PathBuf,
+    pub alone: Option<File>,
+}
+
+/// For these crates, which lie in the same `models` folder. `program`: the sources of `BoardSim`. What the compiler leaves behind is large and can be made
+/// again, so it lies in the user's cache, once for all his libraries.
+pub(crate) fn prepare(sources: &[&Source], program: &Path) -> Result<Workshop> {
     let models = sources[0].folder.parent().unwrap_or(Path::new("."));
+    let store = sources[0].store();
     if models == program.join("library/models") {
-        return Ok(program.to_owned());
+        return Ok(Workshop { place: program.to_owned(), target: store.join("target"), alone: None });
     }
-    let place = sources[0].store().join("workspace");
+    // where earlier versions had it
+    for old in ["target", "workspace"].map(|name| store.join(name)).iter().filter(|old| old.is_dir()) {
+        let _ = std::fs::remove_dir_all(old);
+    }
+    let all = host::cache_dir().map_or_else(|| store.clone(), |cache| cache.join("compiler"));
+    let own = all.join(board::FINGERPRINT);
+    let failed = |error: std::io::Error| format!("{}: {error}", own.display());
+    std::fs::create_dir_all(&own).map_err(failed)?;
+    let alone = File::create(own.join(".used")).map_err(failed)?;
+    alone.lock().map_err(failed)?;
+    forget_old_versions(&all, &own);
+    let mut hasher = DefaultHasher::new();
+    models.hash(&mut hasher);
+    let place = own.join(format!("workspace-{:016x}", hasher.finish()));
     std::fs::create_dir_all(&place).map_err(|error| format!("{}: {error}", place.display()))?;
     // all of them are there, because one may use another by its path; members are those wanted, so that a broken one does no harm
     let folders = std::fs::read_dir(models).into_iter().flatten().flatten().map(|item| item.path()).filter(|path| path.is_dir());
@@ -53,7 +79,18 @@ pub(crate) fn prepare(sources: &[&Source], program: &Path) -> Result<PathBuf> {
         write(&place.join("Cargo.lock"), &lock)?;
         write(&base, &lock)?;
     }
-    Ok(place)
+    Ok(Workshop { place, target: own.join("target"), alone: Some(alone) })
+}
+
+/// Each version of `BoardSim` compiles anew. The last one before this may still be in use.
+fn forget_old_versions(all: &Path, own: &Path) {
+    let items = std::fs::read_dir(all).into_iter().flatten().flatten().map(|item| item.path());
+    let is_version = |path: &PathBuf| path.join(".used").is_file() && path != own;
+    let mut others: Vec<PathBuf> = items.filter(is_version).collect();
+    others.sort_by_key(|path| std::cmp::Reverse(std::fs::metadata(path.join(".used")).and_then(|meta| meta.modified()).ok()));
+    for old in others.into_iter().skip(1) {
+        let _ = std::fs::remove_dir_all(old);
+    }
 }
 
 fn write(file: &Path, text: &str) -> Result<()> {

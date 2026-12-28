@@ -8,7 +8,7 @@ leaves_out = "start-up time, load capacitance, drift"
 model = "Crystal"
 kind = "passive"
 value = "hz"
-value_optional = "frequency unknown, so it does not oscillate: set hz in board.toml"
+value_optional = "frequency unknown, so it does not oscillate: the command `value` gives it one, like 12MHz"
 
 [[match]]
 when = [

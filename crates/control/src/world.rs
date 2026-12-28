@@ -74,6 +74,8 @@ pub struct World {
     next_probe: u64,
     /// How each processor got its program at last, also when it has none now.
     pub ways: Vec<board::Program>,
+    /// What a hand has done to buttons before the board was that far, in order.
+    moves: Vec<(Ns, String, bool)>,
     /// Which button was down, from and to.
     presses: Vec<(String, Ns, Ns)>,
     /// Something that supplies the board was in at some time since it was switched on.
@@ -122,9 +124,11 @@ impl World {
             }
         }
         let plan = Plan { path: keeper.project.board_file(), changes: Changes::default(), blank, ..Plan::default() };
+        keeper.refresh_parts();
         let mut world = Self::start(plan, state, &Memories(keeper.project.memories()), true)?;
         keeper.adopt(&Changes::default(), &world.ways)?;
         keeper.notes.extend(Keeper::outdated(&keeper.project.harness()?));
+        keeper.keep_parts(&world.loaded);
         world.loaded.notes.append(&mut keeper.notes);
         world.keeper = Some(keeper);
         Ok(world)
@@ -152,6 +156,7 @@ impl World {
             settings: BTreeMap::new(),
             plugged: state.plugged,
             due: Vec::new(),
+            moves: Vec::new(),
             probes: BTreeMap::new(),
             next_probe: 0,
             presses: Vec::new(),
@@ -223,14 +228,19 @@ impl World {
     fn build_again(&mut self, mut plan: Plan, filled: &[String]) -> Result<(), String> {
         let mut memories = Memories(self.keeper.as_ref().map_or_default(|keeper| keeper.project.memories()));
         memories.0.retain(|part, _| !filled.contains(part));
-        let Built { loaded, ways, machine, computer } = build(&mut plan, &memories, true)?;
+        if let Some(keeper) = &mut self.keeper {
+            keeper.refresh_parts();
+        }
+        let Built { mut loaded, ways, machine, computer } = build(&mut plan, &memories, true)?;
         if let Some(keeper) = &mut self.keeper {
             for part in filled {
                 keeper.forget(part)?;
             }
             keeper.adopt(&plan.changes, &[])?;
             // from now on they are in the board file
-            (plan.changes.programs, plan.changes.plugs) = (Vec::new(), BTreeMap::new());
+            (plan.changes.programs, plan.changes.plugs, plan.changes.parts) = (Vec::new(), BTreeMap::new(), BTreeMap::new());
+            keeper.keep_parts(&loaded);
+            loaded.notes.append(&mut keeper.notes);
         }
         self.end_program("the board was switched on again from the start");
         (self.plan, self.loaded, self.ways, self.machine, self.computer) = (plan, loaded, ways, machine, computer);
@@ -238,6 +248,7 @@ impl World {
         self.cables = None;
         self.join(); // the devices of the new board
         self.due.clear();
+        self.moves.clear();
         self.probes.clear();
         self.presses.clear();
         self.terminals.restart();
@@ -285,7 +296,8 @@ impl World {
         self.had_supply = self.had_supply || self.has_supply();
         // a program on this computer waits for each answer, so with cables the slices are shorter
         let mut end = start + most.min(if self.cables.is_some() || self.has_program() { USB_SLICE } else { SLICE });
-        end = self.due.iter().map(|(at, ..)| (*at).max(start + 1)).fold(end, Ns::min);
+        let due = self.due.iter().map(|(at, ..)| *at).chain(self.moves.iter().map(|(at, ..)| *at));
+        end = due.map(|at| at.max(start + 1)).fold(end, Ns::min);
         end = self.probes.values().filter_map(|probe| probe.next_look(start)).fold(end, Ns::min);
         while self.now() < end {
             if let Some(program) = self.program.as_mut().filter(|program| program.is_running()) {
@@ -311,6 +323,10 @@ impl World {
         self.due = later;
         for (_, part, key, value) in due {
             let _ = self.machine.board().set(&part, &key, &value);
+        }
+        while self.moves.first().is_some_and(|(at, ..)| *at <= now) {
+            let (_, part, down) = self.moves.remove(0);
+            let _ = self.push(&part, down);
         }
         self.collect();
         if !self.probes.is_empty() {
@@ -355,6 +371,26 @@ impl World {
         } else if let Some((.., end)) = self.presses.iter_mut().rfind(|(button, ..)| button == part) {
             *end = now;
         }
+        Ok(())
+    }
+
+    /// The same for a hand that may be quicker than the board: a click can be over before any time has passed there. It is down for `least`, or was up
+    /// for so long before.
+    pub fn touch(&mut self, part: &str, down: bool, least: Ns) -> Result<(), String> {
+        let to_come = self.moves.iter().rfind(|(_, button, _)| button == part).map(|(at, ..)| *at);
+        let was = || {
+            self.presses.iter().rfind(|(button, ..)| button == part).map(|(_, from, to)| if *to == Ns::MAX { *from } else { *to })
+        };
+        let now = self.now();
+        let at = to_come.or_else(was).map_or(now, |last| now.max(last + least));
+        if at > now {
+            self.moves.push((at, part.to_owned(), down));
+            self.moves.sort_by_key(|(at, ..)| *at); // stable
+        } else {
+            self.push(part, down)?;
+        }
+        // so that it is still held after a restart
+        self.settings.insert((part.to_owned(), "closed".to_owned()), json!(down));
         Ok(())
     }
 

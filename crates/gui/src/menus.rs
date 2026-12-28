@@ -133,6 +133,12 @@ pub fn thing(ui: &mut Ui, board: &Board, now: &Now, hands: &Hands, keys: &Keys, 
                 done = Some(Done::Chose(thing.cloned()));
             }
             hand(ui, board, now, hands, keys, name, &mut done);
+            if crate::connect::fits(board, name) && line(ui, "Plug something in", "") {
+                done = Some(Done::Connect(name.clone()));
+            }
+            if board.lacks.contains(name) && line(ui, "Describe it for the library", "") {
+                done = Some(Done::Describe(name.clone()));
+            }
             if board.spec.processors.contains(name) && line(ui, "Give it another program", "") {
                 done = Some(Done::Act(Action::Open(Tool::Programs)));
             }

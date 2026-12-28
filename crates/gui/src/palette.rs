@@ -7,7 +7,7 @@ use crate::link::Asked;
 use crate::live::{Board, Now, Weight};
 use crate::stage::Thing;
 use crate::theme;
-use crate::widgets::{caption, cut_label, dim, mono, row};
+use crate::widgets::{caption, cover, cut_label, dim, mono, row};
 use control::commands::{all, find};
 use control::{Command, Kind, text};
 use eframe::egui;
@@ -87,6 +87,7 @@ impl Palette {
 /// Draws what is open, over everything else.
 pub fn show(app: &mut App, ui: &mut Ui) {
     let Some(mut palette) = app.palette.take() else { return };
+    cover(ui);
     let c = theme::of(ui);
     let window = ui.content_rect();
     let wide = WIDE.min(window.width() - 40.0);
@@ -288,9 +289,13 @@ fn best(hits: Vec<Hit>, text: &str) -> Vec<Hit> {
             // a chip has more pins than anybody wants to see first
             let less = if hit.kind == "pin" { 40 } else { 0 };
             let title = score(&wanted, &hit.title);
-            let about =
-                || score(&wanted, &hit.about).filter(|_| hit.about.to_lowercase().contains(&wanted)).map(|score| score / 4 - 60);
-            Some((title.or_else(about)? - less, hit))
+            // a word that says what it does counts more than letters strewn over a name
+            let about = || {
+                let place = hit.about.to_lowercase().find(&wanted)?;
+                let is_word = !hit.about[..].get(..place).unwrap_or_default().ends_with(char::is_alphanumeric);
+                Some(if is_word { 0 } else { -40 } - (place as i32 / 8).min(12))
+            };
+            Some((title.max(about())? - less, hit))
         })
         .collect();
     ranked.sort_by(|(a, x), (b, y)| {
@@ -310,7 +315,7 @@ fn score(wanted: &str, name: &str) -> Option<i32> {
     let is_start = |at: usize| {
         at == 0 || !letters[at - 1].is_alphanumeric() || letters[at].is_ascii_digit() != letters[at - 1].is_ascii_digit()
     };
-    let mut sum = 0;
+    let (mut sum, mut is_strewn) = (0, false);
     let mut last: Option<usize> = None;
     for letter in wanted.chars().filter(|letter| !letter.is_whitespace()) {
         let from = last.map_or(0, |last| last + 1);
@@ -323,6 +328,7 @@ fn score(wanted: &str, name: &str) -> Option<i32> {
         } else if is_start(at) {
             10
         } else {
+            is_strewn = true;
             1
         };
         sum -= i32::try_from((at - from).min(12)).unwrap_or(12) / 2;
@@ -335,8 +341,9 @@ fn score(wanted: &str, name: &str) -> Option<i32> {
     } else {
         0
     };
-    // letters strewn over a long sentence are no match
-    (whole > 0 || sum >= 5 * wanted.chars().count() as i32).then_some(sum + whole - (letters.len() as i32 / 8).min(12))
+    // letters strewn over a long sentence are no match, and those that go on in the middle of words a bad one
+    let strewn = if whole == 0 && is_strewn { 80 } else { 0 };
+    (whole > 0 || sum >= 5 * wanted.chars().count() as i32).then_some(sum + whole - strewn - (letters.len() as i32 / 8).min(12))
 }
 
 // ---- a form for a command -------------------------------------------------------------------------------------------------
@@ -507,6 +514,23 @@ mod tests {
         assert_eq!(order("scl", &["DISCHARGE_LINE", "I2C1_SCL", "SCL"]), ["SCL", "I2C1_SCL", "DISCHARGE_LINE"]);
         assert_eq!(order("tbo", &["Turn the board over", "Take all power away and back"]), ["Turn the board over"]);
         assert_eq!(order("xyz", &["U1"]), [] as [std::string::String; 0]);
+    }
+
+    #[test]
+    fn a_word_that_says_what_it_does_beats_letters_that_happen_to_be_there() {
+        let hit = |title: &str, about: &str| Hit {
+            title: title.into(),
+            about: about.into(),
+            kind: String::new(),
+            to: To::Do(Action::Copy),
+        };
+        let all = vec![
+            hit("Copy the name", "Of the part or net that is chosen"),
+            hit("Settings", "Theme, sizes, mouse and keys"),
+            hit("Dark or light", "Changes to the next theme"),
+        ];
+        let found: Vec<String> = best(all, "theme").into_iter().map(|hit| hit.title).collect();
+        assert_eq!(found, ["Settings", "Dark or light", "Copy the name"]);
     }
 
     #[test]

@@ -79,6 +79,7 @@ pub fn brief(library: &Library, entry: &Entry) -> Value {
     json!({
         "compared_with_datasheet": if entry.checked.is_empty() { "by nobody but its author" } else { entry.checked.as_str() }, "pinouts": pinouts,
         "entry": entry.id, "name": entry.name, "description": entry.description, "status": entry.status, "file": library.head(&entry.id).map_or_else(|| entry.file.clone(), |head| head.path.display().to_string()),
+        "library": library.head(&entry.id).map(|head| &head.root), "is_your_own": entry.user,
         "not_simulated": entry.leaves_out, "datasheets": sheets, "figures": figures,
     })
 }

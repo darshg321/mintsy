@@ -13,6 +13,7 @@ use std::path::PathBuf;
 type Result<T = Answer> = std::result::Result<T, String>;
 
 const LONGEST_CAPTURE: Ns = 10_000_000_000;
+const MOST_SAMPLES: usize = 100_000;
 const GONE: &str = "the recording is gone";
 
 fn chosen(world: &World, args: &Args) -> Result<Vec<String>> {
@@ -22,7 +23,8 @@ fn chosen(world: &World, args: &Args) -> Result<Vec<String>> {
 
 pub fn capture(world: &mut World, args: &Args) -> Result {
     let nets = chosen(world, args)?;
-    let length = args.nanoseconds("seconds")?.unwrap_or(5_000_000).clamp(1, LONGEST_CAPTURE);
+    let wanted = args.nanoseconds("seconds")?.unwrap_or(5_000_000);
+    let length = wanted.clamp(1, LONGEST_CAPTURE);
     let mut levels = Vec::new();
     for net in world.loaded.spec.nets.clone() {
         // thresholds of 3.3 V CMOS
@@ -39,7 +41,12 @@ pub fn capture(world: &mut World, args: &Args) -> Result {
         Some(Probe::Logic(logic)) => {
             let base = world.recording(&args, "levels", &nets, seconds(length), "vcd")?;
             let file = args.text("file").map(PathBuf::from).or_else(|| base.as_ref().map(|base| with_ending(base, "vcd")));
-            let (result, all) = logic.finish(args.flag("full"), file.as_deref())?;
+            let (mut result, mut all) = logic.finish(args.flag("full"), file.as_deref())?;
+            if wanted > length {
+                let (most, asked) = (seconds(length), seconds(wanted));
+                let note = format!("only the first {most} s of the {asked} s: a recording of levels is no longer than that");
+                (result["note"], all["note"]) = (json!(note), json!(note));
+            }
             base.map_or(Ok(()), |base| keep_result(&base, &all))?;
             Ok(result)
         }
@@ -50,7 +57,10 @@ pub fn capture(world: &mut World, args: &Args) -> Result {
 pub fn scope(world: &mut World, args: &Args) -> Result {
     let nets = chosen(world, args)?;
     let length = args.nanoseconds("seconds")?.unwrap_or(10_000_000).max(1);
-    let count = args.whole("samples").unwrap_or(200).clamp(1, 100_000);
+    let count = args.whole("samples").unwrap_or(200);
+    if !(1..=MOST_SAMPLES).contains(&count) {
+        return Err(format!("samples: {count} is not between 1 and {MOST_SAMPLES}"));
+    }
     let mut pins = Vec::new();
     for net in &nets {
         let pin = world.pin_on(net).ok_or_else(|| format!("nothing is on {net}"))?;

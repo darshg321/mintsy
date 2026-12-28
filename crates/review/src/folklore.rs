@@ -294,8 +294,9 @@ fn capacitor_values(board: &Board, out: &mut Vec<Remark>) {
         }
     }
     let Some((values, _)) = groups.iter().max_by_key(|(values, _)| values.len()) else { return };
-    let shown =
-        |farads: &f64| if *farads < 1e-9 { format!("{:.0} pF", farads * 1e12) } else { format!("{:.0} nF", farads * 1e9) };
+    // 4.7 and 2.2 are no 5 and no 2
+    let number = |value: f64| if value < 9.95 { format!("{}", (value * 10.0).round() / 10.0) } else { format!("{value:.0}") };
+    let shown = |farads: &f64| if *farads < 1e-9 { number(farads * 1e12) + " pF" } else { number(farads * 1e9) + " nF" };
     let list = values.iter().map(shown).collect::<Vec<_>>().join(" + ");
     // 1 nH: a chip capacitor with short tracks and two vias
     let least = values.last().copied().unwrap_or(1e-9);

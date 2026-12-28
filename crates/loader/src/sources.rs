@@ -57,11 +57,11 @@ pub fn use_own_folder(folder: Option<PathBuf>) {
     *OWN.write().unwrap_or_else(PoisonError::into_inner) = folder;
 }
 
-/// Where a user keeps parts of his own, for all boards: `~/.config/boardsim/library` unless the settings say otherwise, then the folders in `$BOARDSIM_LIBRARY`,
+/// Where a user keeps parts of his own, for all boards: `library` beside his settings, `~/.config/boardsim/library`, unless the settings say otherwise, then the folders in `$BOARDSIM_LIBRARY`,
 /// separated like those in a PATH. They need not exist.
 pub fn user_folders() -> Vec<PathBuf> {
     let chosen = OWN.read().unwrap_or_else(PoisonError::into_inner).clone();
-    let own = chosen.or_else(|| Some(host::home_dir()?.join(".config/boardsim/library")));
+    let own = chosen.or_else(|| Some(host::config_dir()?.join("library")));
     let named = std::env::var_os("BOARDSIM_LIBRARY").filter(|named| !named.is_empty());
     // a browser has no such lists, not even a way to take them apart
     let named: Vec<PathBuf> = named.map_or_else(Vec::new, |named| std::env::split_paths(&named).collect());
@@ -98,6 +98,31 @@ fn read(folder: &Path) -> Option<Source> {
 }
 
 impl Source {
+    /// The crate in this folder, if it has models.
+    #[must_use]
+    pub fn at(folder: &Path) -> Option<Self> {
+        read(folder)
+    }
+    /// The folders of the crates that this one takes in, itself among them, without those of the program.
+    pub fn with_what_it_uses(&self) -> Vec<PathBuf> {
+        let mut sums = Sums::default();
+        let program = program_folder();
+        let mut all = sums.all(&self.folder);
+        all.retain(|folder| program.as_ref().is_none_or(|program| !folder.starts_with(program)));
+        all.into_iter().collect()
+    }
+    /// Takes over the module that was built from a copy of this crate, if it has the same sources: whoever has compiled it once need not do it again.
+    pub fn take_from(&self, other: &Self) {
+        let mut sums = Sums::default();
+        let (own, there) = (self.file_by(&mut sums), other.file_by(&mut sums));
+        if own.file_name() == there.file_name()
+            && host::fs::is_file(&there)
+            && !host::fs::is_file(&own)
+            && crate::build::put(&there, &own).is_ok()
+        {
+            crate::build::tidy(self, &own);
+        }
+    }
     /// Where the module built from the present sources lies, whether it has been built or not.
     pub fn file(&self) -> PathBuf {
         self.file_by(&mut Sums::default())
@@ -143,6 +168,20 @@ impl Sums {
     /// Changes with the crate, with those next to it that it uses, and with the way it is compiled. `board` is covered by the
     /// fingerprint.
     fn with_what_it_uses(&mut self, folder: &Path) -> u64 {
+        let all = self.all(folder);
+        let mut hasher = DefaultHasher::new();
+        self.program().map_or("", |program| &program.profile).hash(&mut hasher);
+        // those of the user first, wherever they are: a copy of his library has the same numbers
+        let program = program_folder().unwrap_or_default();
+        let mut all: Vec<PathBuf> = all.into_iter().collect();
+        all.sort_by_key(|folder| folder.starts_with(&program));
+        for folder in &all {
+            self.of(folder).sum.hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+    /// A crate and those that it uses.
+    fn all(&mut self, folder: &Path) -> BTreeSet<PathBuf> {
         let mut waiting = vec![folder.to_owned()];
         let mut all = BTreeSet::new();
         while let Some(folder) = waiting.pop() {
@@ -150,10 +189,7 @@ impl Sums {
                 waiting.extend(self.of(&folder).uses.iter().cloned());
             }
         }
-        let mut hasher = DefaultHasher::new();
-        self.program().map_or("", |program| &program.profile).hash(&mut hasher);
-        all.iter().for_each(|folder| self.of(folder).sum.hash(&mut hasher));
-        hasher.finish()
+        all
     }
     fn program(&mut self) -> Option<&Workspace> {
         self.program.get_or_insert_with(|| program_folder().and_then(|folder| Workspace::read(&folder))).as_ref()

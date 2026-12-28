@@ -228,17 +228,25 @@ impl Review {
     fn ask(&mut self, link: &Link) {
         self.ask_with(link, None);
     }
-    /// `amps`: a current that somebody has stated just now, like "U2=4". The project keeps it.
+    /// `amps`: a current that somebody has stated just now, like "U2:/5V=4", or "U2:/5V=" to forget it.
     fn ask_with(&mut self, link: &Link, amps: Option<String>) {
         self.here = None;
         let mut given = json!({ "full": true });
-        if let Some(amps) = amps {
-            given["amps"] = json!([amps]);
+        // a board that is not saved has no project to keep them
+        let stated = self.reads.iter().flat_map(|reads| &reads.stated).map(|(name, amps)| format!("{name}={amps}"));
+        let amps: Vec<String> = stated.chain(amps).collect();
+        if !amps.is_empty() {
+            given["amps"] = json!(amps);
         }
         if !self.maker.is_empty() {
             given["maker"] = json!(self.maker);
         }
         self.asked = Some(link.ask("review", given));
+    }
+    /// The same review as one page.
+    fn for_report(&self, file: &std::path::Path) -> Value {
+        let stated = self.reads.iter().flat_map(|reads| &reads.stated).map(|(name, amps)| format!("{name}={amps}"));
+        json!({ "report": file, "maker": self.maker, "amps": stated.collect::<Vec<_>>() })
     }
     /// What is marked on the board: every place that costs something, and those of the remark that is open.
     pub fn notes(&self) -> Vec<Note> {
@@ -299,6 +307,17 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
         };
         let (advice, not_here, fine) =
             (of(Verdict::is_advice), of(|verdict| verdict == Verdict::NotHere), of(|verdict| verdict == Verdict::Fine));
+        // if nothing but these stands between the board and a verdict, they come first
+        let has_currents = !(reads.open.is_empty() && reads.stated.is_empty());
+        let is_first = reads.decision == "unsure";
+        let mut ask_currents = |ui: &mut Ui, way: &mut Option<Way>| {
+            CollapsingHeader::new("Currents that nobody knows").default_open(is_first).show(ui, |ui| {
+                states = currents(ui, reads, &mut typed, way);
+            });
+        };
+        if is_first && has_currents {
+            ask_currents(ui, &mut way);
+        }
         if advice.is_empty() {
             let text = dim(ui, "Nothing on this board needs a change.");
             ui.label(text);
@@ -318,10 +337,8 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
                 });
             }
         }
-        if !(reads.open.is_empty() && reads.stated.is_empty()) {
-            CollapsingHeader::new("Currents that nobody knows").default_open(true).show(ui, |ui| {
-                states = currents(ui, reads, &mut typed, &mut way);
-            });
+        if !is_first && has_currents {
+            ask_currents(ui, &mut way);
         }
         for (title, list) in [("What was assumed", &reads.assumed), ("What is not judged", &reads.not_judged)] {
             if !list.is_empty() {
@@ -410,7 +427,7 @@ fn head(app: &mut App, ui: &mut Ui) {
             let can = app.review.report.is_none() && app.review.reads.is_some();
             if ui.add_enabled(can, Button::new("Report")).on_hover_text("As one page, for the browser").clicked() {
                 let file = host::temp_dir().join(format!("{}-review.html", app.board.as_ref().map_or("board", |b| &b.name)));
-                app.review.report = Some(app.link.ask("review", json!({ "report": file, "maker": app.review.maker })));
+                app.review.report = Some(app.link.ask("review", app.review.for_report(&file)));
             }
             if app.review.makers.is_empty() {
                 return;
