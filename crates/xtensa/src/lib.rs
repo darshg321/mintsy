@@ -23,9 +23,12 @@ mod debug;
 mod decode;
 mod disasm;
 mod exec;
+#[cfg(test)]
+mod fft_test;
 mod fpu;
 #[cfg(test)]
 mod golden;
+mod lanes;
 mod mac16;
 mod memory;
 mod op;
@@ -40,7 +43,10 @@ mod softfloat;
 pub mod sr;
 mod system;
 mod timing;
+mod transfer;
 mod vector;
+#[cfg(test)]
+mod vector_tests;
 
 pub use cpu::{Cpu, Exception, Stop};
 pub use memory::{Access, BlockId, MapError, Memory, PAGE};

@@ -39,6 +39,17 @@ fn clamps_stay_quiet_until_the_voltage_is_too_high() {
 }
 
 #[test]
+fn a_line_runs_through_a_protection_chip() {
+    // the USBLC6-2 has each line on two pads, and boards lead D+ in at one and out at the other
+    let clamp = r#"U6 DiodeArray IO1=/PORT IO1=/CHIP GND=GND junctions:[{"a":"GND","k":"IO1","vf":0.8}]"#;
+    let mut fabric = board(&[clamp, "U4 MCU VSS=GND PA0=/CHIP", "J1 UsbHost VBUS=/VBUS GND=GND DP=/PORT DM=/DM"]);
+    let chip = pin(&fabric, "PA0");
+    fabric.drive(chip, 3.3, 1500.0);
+    assert!(close(volts(&fabric, "/PORT"), volts(&fabric, "/CHIP").unwrap(), 0.01), "{:?}", volts(&fabric, "/PORT"));
+    assert!(fabric.linked_pin(chip, "UsbHost", "DP").is_some());
+}
+
+#[test]
 fn an_rgb_led_lights_one_colour_at_a_time() {
     let led = r#"LED1 DiodeArray COM=+5V R=/R G=/G junctions:[{"a":"COM","k":"R","vf":1.9,"ohms":9,"amps_max":0.03,"color":"red"},{"a":"COM","k":"G","vf":2.7,"ohms":18,"amps_max":0.03,"color":"green"}]"#;
     let mcu = "U4 MCU VSS=GND PA0=/PR PA1=/PG";

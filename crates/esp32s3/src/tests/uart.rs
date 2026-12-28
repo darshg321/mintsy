@@ -104,6 +104,20 @@ fn the_fifo_interrupts_follow_their_thresholds() {
     assert!(!rig.soc.matrix.level(source::UART + 1));
 }
 
+/// As the boot ROM leaves UART0 (`CONF1` = 1) and `uart_write_bytes` uses it for a text longer than the FIFO: fill it, switch
+/// the interrupt on, sleep until it is empty.
+#[test]
+fn an_empty_fifo_interrupts_at_threshold_zero() {
+    let mut rig = rig();
+    rig.write(CONF1, 1);
+    rig.print("two");
+    rig.write(INT_CLR, EMPTY);
+    rig.write(INT_ENA, EMPTY);
+    // the last character has left the FIFO for the wire: after two of 86.8 us
+    let took = rig.wait(source::UART + 1, 10_000_000);
+    assert!(took.abs_diff(2 * 86_800) < 1_000, "{took}");
+}
+
 #[test]
 fn a_pause_after_a_character_times_out() {
     let mut rig = rig();
