@@ -150,7 +150,7 @@ fn sgp41_measures_two_gases() {
 }
 
 fn found(b: &Bench) -> Vec<&'static str> {
-    b.fabric.findings().iter().map(|finding| finding.code).collect()
+    b.fabric.findings().iter().map(|finding| finding.kind.name()).collect()
 }
 
 /// Table 8: 25 ms typically, 30 ms at most. Asking until it answers is fine at any time.

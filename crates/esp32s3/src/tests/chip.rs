@@ -49,7 +49,7 @@ impl Bench {
     fn after(&mut self, ms: u64) -> (String, Vec<&'static str>) {
         let until = self.chip.now() + ms * 1_000_000;
         let _ = self.chip.run_until(&mut self.board, until);
-        let codes = self.board.findings().iter().map(|f| f.code).collect();
+        let codes = self.board.findings().iter().map(|f| f.kind.name()).collect();
         (self.chip.status()["state"].as_str().unwrap().to_owned(), codes)
     }
 }

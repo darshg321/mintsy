@@ -179,13 +179,13 @@ fn an_agents_journey() {
     assert_eq!(agent.must("scope", &scope)["nets"][0]["volts"].as_array().unwrap().len(), 20);
     assert!(agent.tool("set", &json!({ "part": "SW1", "key": "open", "value": 1 })).unwrap_err().contains("closed"));
 
-    // where the power goes: what the cable delivers is what the parts take, here 33 mA through the button
+    // where the power goes: what the cable delivers is what the parts take, here 33 mA through the button, 5 mA for the AMS1117 itself and 5 mA for an STM32F405 at 16 MHz
     agent.must("fault", &json!({ "fault": "value R2 100" }));
     agent.must("hold", &json!({ "part": "SW1" }));
     let power = agent.must("consumption", &json!({ "full": true }));
     let (supply, taken) = (&power["supplies"][0], power["watts_in_all_parts"].as_f64().unwrap());
     assert_eq!(supply["part"], "PC1");
-    let wanted = 5.0 * 0.033; // from 5 V, whatever the regulator turns into heat
+    let wanted = 5.0 * 0.043; // from 5 V, whatever the regulator turns into heat
     assert!((supply["watts"].as_f64().unwrap() / wanted - 1.0).abs() < 0.1, "{power}");
     assert!((supply["watts"].as_f64().unwrap() - taken).abs() < 0.02 * taken + 1e-4, "{power}");
     let regulator = agent.must("measure", &json!({ "at": "U2" }));
@@ -193,9 +193,9 @@ fn an_agents_journey() {
     let pin = agent.must("measure", &json!({ "at": "U2.OUT" }));
     assert!(pin["amps"].as_f64().unwrap() < 0.0 && pin["volts"].as_f64().unwrap() > 3.2, "current comes out of it: {pin}");
     assert!(agent.tool("measure", &json!({ "at": "U2", "against": "GND" })).unwrap_err().contains("U2.1"));
-    // nobody knows what the processor takes, and that is said instead of shown as nothing
-    assert!(power["not_counted"].as_str().unwrap().contains("U1"), "{power}");
-    assert!(agent.must("measure", &json!({ "at": "U1" }))["note"].as_str().unwrap().contains("no figure"));
+    // nobody knows what the chip U3 takes, and that is said instead of shown as nothing
+    assert!(power["not_counted"].as_str().unwrap().ends_with(": U3"), "{power}");
+    assert!(agent.must("measure", &json!({ "at": "U3" }))["note"].as_str().unwrap().contains("no figure"));
     agent.must("release", &json!({ "part": "SW1" }));
     agent.must("repair", &json!({}));
 

@@ -84,7 +84,7 @@ fn betaflight_reads_what_was_set() {
     for (raw, dps) in data[4..].iter().zip([100.0, -250.5, 1999.0]) {
         assert!((raw * 2000.0 / 32768.0 - dps).abs() < 0.04, "{raw}");
     }
-    assert!(b.fabric.findings().iter().all(|f| !f.code.starts_with("imu")), "{:?}", b.fabric.findings());
+    assert!(b.fabric.findings().iter().all(|f| !f.kind.name().starts_with("imu")), "{:?}", b.fabric.findings());
 }
 
 #[test]
@@ -208,7 +208,7 @@ fn fifo_packets() {
 }
 
 fn finding_codes(b: &Bench) -> Vec<&'static str> {
-    b.fabric.findings().iter().map(|f| f.code).collect()
+    b.fabric.findings().iter().map(|f| f.kind.name()).collect()
 }
 
 /// 6.1 packet 4 and 6.4: 20-bit data at fixed ranges, 8192 LSB/g and 131 LSB/dps.

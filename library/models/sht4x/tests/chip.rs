@@ -150,6 +150,6 @@ fn a_program_that_reads_too_early() {
         assert!(b.i2c_write(0x44, &[0xFD]));
         b.wait(wait * MS);
         assert!(b.i2c_receive(0x44, 6).is_some(), "{wait} ms");
-        assert_eq!(b.fabric.findings().first().map(|finding| finding.code), wanted);
+        assert_eq!(b.fabric.findings().first().map(|finding| finding.kind.name()), wanted);
     }
 }

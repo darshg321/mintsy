@@ -34,7 +34,7 @@ fn models(spec: &PartSpec) -> Option<Box<dyn Part>> {
 }
 
 fn codes(machine: &mut Machine) -> Vec<&'static str> {
-    machine.board().findings().iter().map(|finding| finding.code).collect()
+    machine.board().findings().iter().map(|finding| finding.kind.name()).collect()
 }
 
 /// A file that goes away with the test.

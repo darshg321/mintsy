@@ -144,7 +144,7 @@ fn tcs3400_variants() {
 }
 
 fn found(b: &Bench) -> Vec<&'static str> {
-    b.fabric.findings().iter().map(|finding| finding.code).collect()
+    b.fabric.findings().iter().map(|finding| finding.kind.name()).collect()
 }
 
 /// Figure 21: 1024 counts per step.

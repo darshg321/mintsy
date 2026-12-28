@@ -24,6 +24,7 @@ dropout = { value = 1.1, page = 3, source = "electrical characteristics, at 0.8 
 vin_min = { value = 1.5, page = 1, source = "features", quote = "1.5V, 1.8V, 2.5V, 2.85V, 3.3V and 5.0V", derived = "there is no lockout: below the lowest of the output voltages the dropout alone decides" }
 vin_max = { value = 15.0, page = 2, source = "absolute maximum ratings", quote = "Input Voltage 15V" }
 amps_max = { value = 1.1, page = 3, source = "electrical characteristics, current limit, typical", quote = "Current Limit ... (VIN - VOUT) = 1.5V 900 1,100 1,500 mA" }
+quiescent_ua = { value = 5000, page = 3, source = "electrical characteristics, typical", quote = "Quiescent Current AMS1117-1.5/-1.8/-2.5/- 5 11 mA" }
 
 [[package]]
 footprint = ["*SOT-223*", "*SOT223*"]

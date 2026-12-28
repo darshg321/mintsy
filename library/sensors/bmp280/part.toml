@@ -32,6 +32,9 @@ i2c_addresses = { value = [118, 119], page = 28, source = "section 5.2, by SDO",
 start_up_us = { value = 1900, page = 8, source = "table 2", quote = "Start-up time tstartup Time to first 2 ms", derived = "just below the 2 ms after which a master may ask" }
 trim_copied_us = { value = 2000, page = 8, source = "table 2", quote = "Start-up time tstartup Time to first 2 ms" }
 chip_id = { value = 88, page = 24, source = "table 18", quote = "chip_id[7:0], which is 0x58" }
+measure_ua = { value = 720, page = 7, source = "table 2, Ipeak, typical", quote = "Peak current Ipeak during pressure 720 1120 µA" }
+standby_ua = { value = 0.2, page = 7, source = "table 2, IDDSB, typical", quote = "Standby current IDDSB 25 °C 0.2 0.5 µA" }
+sleep_ua = { value = 0.1, page = 7, source = "table 2, IDDSL, typical", quote = "Sleep current 1 IDDSL 25 °C 0.1 0.3 µA" }
 
 [[package]]
 footprint = ["*LGA-8*"]

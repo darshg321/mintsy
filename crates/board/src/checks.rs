@@ -183,7 +183,7 @@ impl Core {
         for index in self.solver.net_edges.range(net) {
             let index = self.solver.net_edges.at(index) as usize;
             let edge = &self.solver.edges[index];
-            if edge.feed || edge.part == self.pins[source.0 as usize].part {
+            if edge.part == self.pins[source.0 as usize].part {
                 continue;
             }
             let (out, far) =
@@ -191,6 +191,12 @@ impl Core {
             if out > worst.0 {
                 let part = &self.part_info[edge.part.0 as usize].reference;
                 worst = (out, format!(", through {part} into {}", self.net_name(far)));
+            }
+        }
+        for feed in self.solver.feeds_from.of(net) {
+            let out = self.solver.feed_amps(*feed as usize);
+            if out > worst.0 {
+                worst = (out, format!(", through {}", self.label(PinId(self.solver.feeds[*feed as usize].pin))));
             }
         }
         for pin in self.solver.net_pins.of(net).iter().filter(|p| **p != source.0) {

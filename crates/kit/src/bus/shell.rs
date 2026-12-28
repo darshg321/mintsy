@@ -3,9 +3,9 @@
 //! A chip implements `Device` and says only what is special about it; `Shell` makes a `Part` of it. Most chips are a set
 //! of registers behind an address byte. They describe that with `FRAMING` and implement `peek`, `taken` and `poke`.
 //! Chips with commands instead leave `FRAMING` alone and get the bytes one by one.
+use crate::electrical::Appetite;
 use board::{
     Branch, Ctx, Figures, I2cTarget, Kind, Level, Model, Ns, Part, PartSpec, PinId, Screen, Setting, Severity, SpiTarget, Story,
-    Topic,
 };
 use serde_json::{Value, json};
 use std::ops::{Deref, DerefMut};
@@ -55,6 +55,10 @@ pub trait Device {
     /// The start-up time, or one begun with `io.restart`, is over.
     fn ready(&mut self, _io: &mut Io) {}
     fn power_off(&mut self, _io: &mut Io) {}
+    /// What it takes from its first supply now: modes with a figure in the entry (`sleep_ua` for "sleep"), each with a factor.
+    fn drawing(&self) -> [(&'static str, f64); 2] {
+        [("", 0.0); 2]
+    }
 
     // ---- registers ----------------------------------------------------------------------------------------
     /// Register that an address byte means. SPI has the read flag in the highest bit.
@@ -170,6 +174,7 @@ pub struct Common {
     outputs: Vec<Branch>,
     reset_pin: Option<PinId>,
     ready: bool,
+    appetite: Appetite,
 }
 
 /// `Ctx` and what the shell knows about the chip.
@@ -216,9 +221,9 @@ impl Io<'_, '_> {
     pub fn warn(&mut self, kind: Kind, message: impl FnOnce(&str) -> String) {
         self.tell(Severity::Warning, kind, message);
     }
-    pub fn tell<S: Into<Story>>(&mut self, severity: Severity, topic: impl Into<Topic>, story: impl FnOnce(&str) -> S) {
+    pub fn tell<S: Into<Story>>(&mut self, severity: Severity, kind: Kind, story: impl FnOnce(&str) -> S) {
         let name = &self.common.reference;
-        self.ctx.report(severity, topic, &[name], || story(name));
+        self.ctx.report(severity, kind, &[name], || story(name));
     }
 }
 
@@ -259,6 +264,7 @@ impl Common {
             bus_pulls: Vec::new(),
             outputs: Vec::new(),
             reset_pin: None,
+            appetite: Appetite::new(&spec.params),
             ready: false,
         }
     }
@@ -286,6 +292,10 @@ impl Common {
             ctx.require_power(supply, ground, self.sheet.supplies[number][0], self.sheet.supply_max);
             ctx.limit_volts(supply, -0.3, self.sheet.supply_max);
             self.supplies.push((supply, ground));
+        }
+        self.appetite.at(self.supplies.first().map(|(supply, _)| *supply));
+        if let Some((supply, _)) = self.supplies.get(self.io_supply) {
+            ctx.feed_rest(*supply);
         }
         if let (Some(select), Some((supply, _)), true) =
             (self.select, self.supplies.get(self.io_supply).copied(), self.sheet.cs_pull_up > 0.0)
@@ -430,6 +440,11 @@ impl<D: Device> Shell<D> {
         if io.common.ready {
             device.ready(&mut io);
         }
+        self.feed(ctx);
+    }
+    /// The chip may do something else now, and take another current.
+    fn feed(&mut self, ctx: &mut Ctx) {
+        self.common.appetite.set(ctx, &self.device.drawing());
     }
 
     fn locate(&mut self, ctx: &mut Ctx, first: u8, spi: bool) -> u16 {
@@ -486,6 +501,7 @@ impl<D: Device> Part for Shell<D> {
             self.common.set_bus_pulls(ctx, 0.0);
             let (device, mut io) = self.split(ctx);
             device.power_off(&mut io);
+            self.common.appetite.forget();
             return;
         }
         self.common.power_up(ctx, D::ANALOG_PINS);
@@ -502,6 +518,7 @@ impl<D: Device> Part for Shell<D> {
         } else {
             device.timer(&mut io, token);
         }
+        self.feed(ctx);
     }
     fn on_level(&mut self, ctx: &mut Ctx, pin: PinId, level: Level) {
         if self.common.reset_pin == Some(pin) {
@@ -618,6 +635,7 @@ impl<D: Device> I2cTarget for Shell<D> {
             let (device, mut io) = self.split(ctx);
             device.end(&mut io);
         }
+        self.feed(ctx);
     }
 }
 
@@ -641,6 +659,7 @@ impl<D: Device> SpiTarget for Shell<D> {
             device.begin(&mut io, false);
         } else {
             device.end(&mut io);
+            self.feed(ctx);
         }
     }
 

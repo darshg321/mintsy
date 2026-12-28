@@ -933,6 +933,7 @@ name = "w25q128"
 version = "0.1.0"
 dependencies = [
  "board",
+ "kit",
  "serde_json",
  "testbench",
 ]

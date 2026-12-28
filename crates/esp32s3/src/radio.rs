@@ -84,7 +84,7 @@ mod tests {
         assert_eq!(soc.read_word(&mut mem, 0x6003_3D14), Ok(3));
         soc.write_word(&mut mem, 0x6003_101C, 1 << 31 | 5).unwrap();
         assert_eq!(soc.read_word(&mut mem, 0x6003_101C), Ok(5));
-        let codes: Vec<_> = soc.fabric.findings().iter().map(|finding| finding.code).collect();
+        let codes: Vec<_> = soc.fabric.findings().iter().map(|finding| finding.kind.name()).collect();
         assert_eq!(codes, ["library"]);
     }
 

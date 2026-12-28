@@ -3,7 +3,7 @@
 //! The peripherals pass on every byte they send (`Soc::print`), whether or not anything is wired to them. The texts are
 //! those of the boot ROM and of ESP-IDF (`esp_system/panic.c`, `bootloader_support`).
 use crate::soc::Soc;
-use board::Severity;
+use board::{Kind, Severity};
 use std::collections::VecDeque;
 
 /// Where a byte was printed.
@@ -17,22 +17,22 @@ pub(crate) enum Outlet {
 const LINES: usize = 40;
 const LINE_MAX: usize = 400;
 
-/// Part of a line, code of the finding, and what to tell in front of the line.
-const SIGNS: [(&str, &str, &str); 14] = [
-    ("Guru Meditation Error", "mcu-panic", "the firmware crashed"),
-    ("abort() was called", "mcu-panic", "the firmware gave up"),
-    ("assert failed", "mcu-panic", "the firmware found itself in an impossible state"),
-    ("ESP_ERROR_CHECK failed", "mcu-panic", "a driver call of the firmware failed"),
-    ("A stack overflow in task", "mcu-panic", "a task of the firmware ran out of stack"),
-    ("Task watchdog got triggered", "mcu-panic", "a task of the firmware blocks the others"),
-    ("Interrupt wdt timeout", "mcu-panic", "the firmware blocks its interrupts"),
-    ("Brownout detector was triggered", "mcu-brownout", "the supply voltage is too low"),
-    ("invalid header", "mcu-no-image", "there is no bootloader in flash at address 0"),
-    ("flash read err", "mcu-no-image", "the boot ROM cannot read the flash"),
-    ("No bootable app partitions", "mcu-no-image", "the partition table names no program"),
-    ("partition table", "mcu-no-image", "the partition table is unusable"),
-    ("PSRAM ID read error", "mcu-psram", "the firmware expects PSRAM"),
-    ("PSRAM chip is not connected", "mcu-psram", "the firmware expects another kind of PSRAM, or the module has none"),
+/// Part of a line, kind of the finding, and what to tell in front of the line.
+const SIGNS: [(&str, Kind, &str); 14] = [
+    ("Guru Meditation Error", Kind::Program, "the firmware crashed"),
+    ("abort() was called", Kind::Program, "the firmware gave up"),
+    ("assert failed", Kind::Program, "the firmware found itself in an impossible state"),
+    ("ESP_ERROR_CHECK failed", Kind::Program, "a driver call of the firmware failed"),
+    ("A stack overflow in task", Kind::Program, "a task of the firmware ran out of stack"),
+    ("Task watchdog got triggered", Kind::Program, "a task of the firmware blocks the others"),
+    ("Interrupt wdt timeout", Kind::Program, "the firmware blocks its interrupts"),
+    ("Brownout detector was triggered", Kind::Power, "the supply voltage is too low"),
+    ("invalid header", Kind::Program, "there is no bootloader in flash at address 0"),
+    ("flash read err", Kind::Program, "the boot ROM cannot read the flash"),
+    ("No bootable app partitions", Kind::Program, "the partition table names no program"),
+    ("partition table", Kind::Program, "the partition table is unusable"),
+    ("PSRAM ID read error", Kind::Program, "the firmware expects PSRAM"),
+    ("PSRAM chip is not connected", Kind::Program, "the firmware expects another kind of PSRAM, or the module has none"),
 ];
 
 #[derive(Debug)]
@@ -106,13 +106,13 @@ impl Soc {
         }
         self.console.lines.push_back(Line { text: line.to_owned(), outlet, times: 1, twice: 0 });
         // "E (123) boot: No bootable app ..." names an error; an information about the partition table does not
-        let Some((_, code, what)) = SIGNS.iter().find(|(sign, ..)| line.contains(sign)) else { return };
+        let Some((_, kind, what)) = SIGNS.iter().find(|(sign, ..)| line.contains(sign)) else { return };
         if line.starts_with("I (") || line.contains("\u{1b}[0;32m") {
             return;
         }
         let name = self.name.clone();
         self.console.reason = Some(line.to_owned());
-        self.fabric.report(Severity::Error, *code, &[&name], || format!("{name}: {what}. It printed: {line}"));
+        self.fabric.report(Severity::Error, *kind, &[&name], || format!("{name}: {what}. It printed: {line}"));
     }
 }
 
@@ -133,7 +133,7 @@ mod tests {
         }
         let findings = soc.fabric.findings();
         assert_eq!(findings.len(), 1);
-        assert_eq!(findings[0].code, "mcu-panic");
+        assert_eq!(findings[0].kind, Kind::Program);
         assert!(findings[0].message.contains("Core  1 panic'ed (LoadProhibited)"));
     }
 
