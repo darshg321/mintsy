@@ -484,6 +484,11 @@ impl Soc {
                 s.raw |= value & 0x1F_FFFF;
                 self.spi_interrupt(n);
             }
+            // without `SPI_DMA_INT_SET` the driver writes the flags themselves (`spi_ll_set_int_stat`)
+            0x3C if self.chip.signals.is_some() => {
+                s.raw = value & 0x1F_FFFF;
+                self.spi_interrupt(n);
+            }
             0x3C | 0x40 | 0xF0 => {}
             _ => {
                 let Some(register) = s.regs.get_mut(offset as usize / 4) else { return };

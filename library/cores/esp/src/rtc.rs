@@ -96,6 +96,8 @@ pub(crate) mod reg {
     pub const INT_ENA_SET: usize = 0x138;
     pub const INT_ENA_CLR: usize = 0x13C;
     pub const DATE: usize = 0x1FC;
+    /// Only in the ESP32-C3.
+    pub const GPIO_WAKEUP: usize = 0x310;
 }
 
 /// Bits of the interrupt registers.
@@ -213,6 +215,9 @@ impl Rtc {
         let cycles = u64::from(self.reg(reg::WDT_CONFIG0 + 4 + 4 * stage)) << u32::from(stage == 0);
         ticks_of(cycles, self.timer.hz.max(1))
     }
+    fn pauses_in_sleep(&self) -> bool {
+        self.reg(reg::WDT_CONFIG0) >> 9 & 1 != 0
+    }
     fn guards_boot(&self) -> bool {
         self.reg(reg::WDT_CONFIG0) >> 12 & 1 != 0
     }
@@ -276,7 +281,8 @@ impl Soc {
     pub(crate) fn rtc_update(&mut self) {
         let r = &self.rtc;
         let super_at = if r.super_on() && self.flash_boot { r.super_fed + SUPER_TICKS } else { NEVER };
-        let next = r.watchdog.next(|s| r.hold(s)).min(super_at).min(r.alarm_at());
+        let bites_at = if self.rtc_watchdog_paused() { NEVER } else { r.watchdog.next(|s| r.hold(s)) };
+        let next = bites_at.min(super_at).min(r.alarm_at());
         let pending = r.reg(reg::INT_RAW) & r.reg(reg::INT_ENA) != 0;
         self.events.set(slot::RTC, next);
         self.set_source(source::RTC_CORE, pending);
@@ -300,7 +306,9 @@ impl Soc {
             self.ask_reset(ResetCause::SuperWatchdog);
         }
         let holds: [Ticks; 4] = std::array::from_fn(|stage| self.rtc.hold(stage));
-        while let Some(stage) = self.rtc.watchdog.expire(now, |s| holds[s]) {
+        while !self.rtc_watchdog_paused()
+            && let Some(stage) = self.rtc.watchdog.expire(now, |s| holds[s])
+        {
             let config = self.rtc.reg(reg::WDT_CONFIG0);
             let bite = Bite::from_bits(config >> (28 - 3 * stage) & 7);
             let bite = if stage == 0 && self.rtc.guards_boot() { Bite::System } else { bite };
@@ -335,6 +343,17 @@ impl Soc {
             reg::LOW_POWER_ST => 1 << 27 | 1 << 19 | 1 << 18 | 1 << 8 | 1 << 6 | 1 << 4 | 1 << 2 | 1,
             reg::DATE => 0x210_1271,
             _ => self.rtc.regs.get(offset as usize / 4).copied().unwrap_or(0),
+        }
+    }
+
+    /// `RTC_CNTL_WDT_PAUSE_IN_SLP`
+    fn rtc_watchdog_paused(&self) -> bool {
+        self.sleep.is_some() && self.rtc.pauses_in_sleep()
+    }
+    /// The chip has slept for so long.
+    pub(crate) fn rtc_slept(&mut self, ticks: Ticks) {
+        if self.rtc.pauses_in_sleep() {
+            self.rtc.watchdog.stood_still(ticks);
         }
     }
 
@@ -414,6 +433,11 @@ impl Soc {
                 let clear = value >> 2 & (3 << 14 | 3 << 20);
                 let flags = self.rtc.reg(offset) & (3 << 14 | 3 << 20) & !clear;
                 self.rtc.set_reg(offset, value & (3 << 24 | 3 << 18 | 3 << 12) | flags);
+            }
+            // bit 6 clears the status in the bits below
+            reg::GPIO_WAKEUP => {
+                let status = if value >> 6 & 1 != 0 { 0 } else { self.rtc.reg(offset) & 0x3F };
+                self.rtc.set_reg(offset, value & !0x3F | status);
             }
             reg::INT_ENA => self.rtc.set_reg(offset, value & 0x1F_FFFF),
             reg::INT_ENA_SET => self.rtc.set_reg(reg::INT_ENA, self.rtc.reg(reg::INT_ENA) | value & 0x1F_FFFF),

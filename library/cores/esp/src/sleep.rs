@@ -51,6 +51,7 @@ impl Soc {
         self.stop = true;
         self.systimer_pause(true);
         self.timer_groups_pause(true);
+        self.rtc_update();
         if deep {
             self.gpio_reset(mem); // the digital pads lose their drivers, those of the RTC part keep them
         }
@@ -94,6 +95,7 @@ impl Soc {
             return;
         }
         self.sleep = None;
+        self.rtc_slept(self.now - sleep.since);
         self.rtc.set_reg(reg::WAKEUP_CAUSE, cause);
         if cause & EXT1 != 0 {
             let high = self.rtc.reg(reg::EXT_WAKEUP_CONF) >> 31 != 0;
@@ -103,6 +105,10 @@ impl Soc {
             let hit = hit.filter(|pad| self.gpio.pin(*pad).is_some_and(|pin| self.fabric.level(pin) == wanted));
             let status = hit.fold(0, |bits, pad| bits | 1 << pad);
             self.rtc.set_reg(reg::EXT_WAKEUP1_STATUS, status);
+        }
+        if cause & GPIO != 0 && self.chip.wakes_by_rtc_cntl {
+            let status = self.rtc.reg(reg::GPIO_WAKEUP) | self.gpio_waking_pads();
+            self.rtc.set_reg(reg::GPIO_WAKEUP, status);
         }
         self.systimer_pause(false);
         self.timer_groups_pause(false);
@@ -120,6 +126,22 @@ mod tests {
     use crate::clock::TICK_HZ;
 
     const RTC: u32 = 0x6000_8000;
+
+    /// ESP-IDF arms the RTC watchdog with a second or so before it lets the chip sleep for as long as it takes.
+    #[test]
+    fn the_watchdog_waits_while_the_chip_sleeps() {
+        for pauses in [true, false] {
+            let (mut soc, mut mem) = bench::bare();
+            soc.write_word(&mut mem, RTC + 0xB0, crate::timer_group::WATCHDOG_KEY).unwrap();
+            soc.write_word(&mut mem, RTC + 0x9C, 13_600).unwrap(); // 200 ms, as this stage counts double
+            soc.write_word(&mut mem, RTC + 0x98, 1 << 31 | 4 << 28 | u32::from(pauses) << 9).unwrap();
+            soc.write_word(&mut mem, RTC + 0x3C, GPIO << 15).unwrap();
+            soc.write_word(&mut mem, RTC + 0x18, 1 << 31).unwrap();
+            assert!(soc.sleep.is_some());
+            soc.run_events(&mut mem, TICK_HZ);
+            assert_eq!(soc.take_reset().is_none(), pauses);
+        }
+    }
 
     fn sleep_for_10_ms(deep: bool) -> Soc {
         let (mut soc, mut mem) = bench::bare();

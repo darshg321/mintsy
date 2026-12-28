@@ -85,6 +85,10 @@ fn signals_find_their_pads() {
     bench.write(GPIO + 0x554 + 4 * 5, 9);
     bench.write(GPIO + 0x554 + 4 * 6, 45);
     bench.write(GPIO + 0x24, 1 << 5 | 1 << 6); // ENABLE_W1TS
+    assert_eq!(bench.0.gpio.output_pad(signal::LEDC_OUT), None, "after a reset GPIO4 to GPIO7 are JTAG");
+    for pad in [5, 6] {
+        bench.write(0x6000_9004 + 4 * pad, 1 << 12);
+    }
     assert_eq!(bench.0.gpio.output_pad(signal::UART_DATA + 3), pin(&bench, 5));
     assert_eq!(bench.0.gpio.output_pad(signal::LEDC_OUT), pin(&bench, 6));
     bench.write(GPIO + 0x154 + 4 * 9, 1 << 6 | 4); // from GPIO4, through the matrix
@@ -101,7 +105,7 @@ fn signals_find_their_pads() {
 fn a_uart_hears_itself() {
     let mut bench = Bench::new(&[]);
     bench.write(UART1 + 0x20, 0x1000_001C | 1 << 14); // CONF0: 8N1, loopback
-    bench.write(UART1 + 0x78, 0x0370_1000); // CLK_CONF: 80 MHz
+    bench.write(UART1 + 0x78, 0x0350_0000); // CLK_CONF: APB_CLK, 80 MHz
     bench.write(UART1 + 0x14, 694); // 115200 baud
     bench.write(UART1 + 0x24, 3); // CONF1: RXFIFO_FULL at 3
     for byte in *b"abc" {

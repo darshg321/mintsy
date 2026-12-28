@@ -106,6 +106,10 @@ impl Watchdog {
     pub fn restart_stage(&mut self, now: Ticks) {
         self.since = now;
     }
+    /// The current stage lasts so much longer: its clock stood still.
+    pub fn stood_still(&mut self, ticks: Ticks) {
+        self.since += ticks;
+    }
     /// `hold` is the length of a stage in ticks.
     pub fn next(&self, hold: impl Fn(usize) -> Ticks) -> Ticks {
         if self.on { self.since.saturating_add(hold(self.stage).max(1)) } else { NEVER }

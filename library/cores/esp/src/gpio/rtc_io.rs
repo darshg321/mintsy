@@ -135,6 +135,9 @@ impl Soc {
     /// A pad is at the level that its wake-up setting waits for: `GPIO_PINn_WAKEUP_ENABLE` or, all that is left in deep
     /// sleep, `RTC_GPIO_PINn_WAKEUP_ENABLE`. Bits and interrupt types are the same in both.
     pub(crate) fn gpio_wakes(&self, deep: bool) -> bool {
+        if deep && self.chip.wakes_by_rtc_cntl {
+            return self.gpio_waking_pads() != 0;
+        }
         let wakes = |(pad, config): (usize, &u32)| {
             let wanted = match config >> 7 & 7 {
                 4 => 0,
@@ -144,6 +147,17 @@ impl Soc {
             config >> 10 & 1 != 0 && self.gpio.levels >> pad & 1 == wanted
         };
         self.gpio.rtc.pins.iter().enumerate().any(wakes) || !deep && self.gpio.regs.pins.iter().enumerate().any(wakes)
+    }
+
+    /// The pads that end deep sleep now, by `RTC_CNTL_GPIO_WAKEUP_REG` (C3 TRM register 9.52): enable and type of GPIO0 to GPIO5 from
+    /// the top down.
+    pub(crate) fn gpio_waking_pads(&self) -> u32 {
+        let conf = self.rtc.reg(crate::rtc::reg::GPIO_WAKEUP);
+        let wakes = |pad: &u32| {
+            let high = self.gpio.levels >> pad & 1 != 0;
+            conf >> (31 - pad) & 1 != 0 && matches!((conf >> (23 - 3 * pad) & 7, high), (4, false) | (5, true))
+        };
+        (0..6).filter(wakes).fold(0, |all, pad| all | 1 << pad)
     }
 
     /// Voltage at a pad for the converters, `None` when it floats.

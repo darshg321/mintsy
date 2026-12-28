@@ -54,6 +54,7 @@ pub static C3: Chip = Chip {
     random: 0x6002_60B0,
     held_with_rtc: 0x3F,
     held_digital: (0x3F_FFC0, 0),
+    wakes_by_rtc_cntl: true,
     slow_crystal: 0,
     brown_out: [3.27, 3.27, 3.27, 3.10, 2.92, 2.76, 2.64, 2.51],
     flash_supply_ohms: 7.5,

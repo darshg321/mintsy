@@ -78,6 +78,8 @@ pub struct Chip {
     /// Pads that the RTC controller holds with a bit each, and the others as (pads, first bit).
     pub(crate) held_with_rtc: u64,
     pub(crate) held_digital: (u64, u32),
+    /// Pads end deep sleep by a register of the RTC controller, not by RTC IO.
+    pub(crate) wakes_by_rtc_cntl: bool,
     /// Where a 32 kHz crystal goes.
     pub(crate) slow_crystal: usize,
     /// Volts for each value of the threshold of the brown-out detector.
@@ -136,6 +138,7 @@ pub static S3: Chip = Chip {
     random: 0x6003_507C,
     held_with_rtc: 0x3F_FFFF,
     held_digital: (0x7F_FFFF << 26, 21),
+    wakes_by_rtc_cntl: false,
     slow_crystal: 15,
     // `power_supply/port/esp32s3/Kconfig.power`
     brown_out: [3.30, 3.30, 3.19, 2.98, 2.84, 2.67, 2.56, 2.44],
