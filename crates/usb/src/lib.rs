@@ -9,12 +9,17 @@ mod descriptors;
 #[cfg(all(target_os = "linux", target_endian = "little", target_pointer_width = "64"))]
 pub mod exec;
 mod ftdi_sio;
+mod jobs;
 mod port;
 mod program;
 mod transfer;
+pub mod usbip;
+#[cfg(target_os = "linux")]
+pub mod vhci;
 
-pub use computer::{Computer, Ending};
+pub use computer::Computer;
 pub use descriptors::{Description, Endpoint, Interface};
+pub use jobs::Ending;
 pub use port::{Flow, Modem, Parity, Port, Settings};
 pub use program::{Pins, Programmer, load_programs};
 pub use transfer::{Transfer, Trouble, control, find, read, write};

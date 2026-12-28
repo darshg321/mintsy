@@ -2,5 +2,6 @@
 mod bench;
 #[cfg(target_os = "linux")]
 mod exec;
+mod line;
 mod ports;
 mod program;

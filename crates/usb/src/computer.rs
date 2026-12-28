@@ -3,11 +3,11 @@
 use crate::cdc_acm::CdcAcm;
 use crate::descriptors::{Description, Enumeration};
 use crate::ftdi_sio::FtdiSio;
+use crate::jobs::{Ending, Jobs};
 use crate::port::Port;
-use crate::transfer::{SETTLE, Transfer, Trouble};
+use crate::transfer::{SETTLE, Transfer};
 use crate::{Board, Settings};
-use board::{Line, Ns, UsbFunction};
-use std::collections::VecDeque;
+use board::{Line, Ns};
 
 enum Driver {
     Ftdi(FtdiSio),
@@ -47,24 +47,12 @@ enum State {
     Known(Box<Description>, Option<Driver>),
 }
 
-/// A transfer of a program.
-struct Job {
-    id: u64,
-    /// Transfers on the same endpoint wait for each other. 0 stands for the control endpoint in both directions.
-    endpoint: u8,
-    transfer: Transfer,
-    /// The device knows of it.
-    begun: bool,
-}
-
 struct Device {
     reference: String,
     state: State,
-    jobs: VecDeque<Job>,
+    /// Transfers of programs.
+    jobs: Jobs,
 }
-
-/// How a transfer ended: bytes that went out, and what came in or went wrong.
-pub type Ending = (usize, Result<Vec<u8>, Trouble>);
 
 /// Drives everything on a board that a computer can drive. Call `poll` often: data moves only then.
 pub struct Computer {
@@ -89,7 +77,7 @@ impl Computer {
             Self { devices: Vec::new(), ports: Vec::new(), names: [0; 2], told: Vec::new(), finished: Vec::new(), changes: 0 };
         for reference in references {
             if board.usb(reference, &mut |_| ()) {
-                let (reference, jobs) = (reference.to_owned(), VecDeque::new());
+                let (reference, jobs) = (reference.to_owned(), Jobs::default());
                 computer.devices.push(Device { reference, state: State::Absent, jobs });
                 continue;
             }
@@ -142,19 +130,12 @@ impl Computer {
         let Some(device) = self.devices.get_mut(device).filter(|device| matches!(device.state, State::Known(..))) else {
             return false;
         };
-        let endpoint = if matches!(endpoint, 0 | 0x80) { 0 } else { endpoint };
-        device.jobs.push_back(Job { id, endpoint, transfer, begun: false });
+        device.jobs.add(id, endpoint, transfer);
         true
     }
     /// Gives a transfer up. What it did until then is its ending, together with `Trouble::Timeout`.
     pub fn cancel(&mut self, id: u64) -> Option<Ending> {
-        for device in &mut self.devices {
-            if let Some(at) = device.jobs.iter().position(|job| job.id == id) {
-                let transfer = device.jobs.remove(at)?.transfer;
-                return Some((transfer.sent(), Err(Trouble::Timeout(transfer.received()))));
-            }
-        }
-        None
+        self.devices.iter_mut().find_map(|device| device.jobs.cancel(id))
     }
     /// The transfers that ended since the last call, in order.
     pub fn take_finished(&mut self) -> Vec<(u64, Ending)> {
@@ -236,7 +217,7 @@ impl Computer {
                 if !matches!(state, State::Absent) {
                     *state = State::Absent;
                     *changes += 1;
-                    finished.extend(jobs.drain(..).map(|job| (job.id, (job.transfer.sent(), Err(Trouble::Gone)))));
+                    finished.extend(jobs.drop_all());
                     for port in ports.iter_mut().filter(|port| port.part == *reference) {
                         (port.ready, port.open) = (false, false);
                     }
@@ -255,14 +236,14 @@ impl Computer {
                 State::Known(_, driver) => {
                     // one request at a time on the control endpoint
                     if let Some(driver) = driver
-                        && !jobs.iter().any(|job| job.endpoint == 0 && job.begun)
+                        && !jobs.is_asking()
                     {
                         for port in ports.iter_mut().filter(|port| port.part == *reference && port.ready) {
                             each!(driver, d => d.poll(device, port.index, port));
                         }
                     }
                     let asking = driver.as_ref().is_some_and(|driver| each!(driver, d => d.is_asking()));
-                    carry_out(jobs, device, asking, finished);
+                    jobs.poll(device, asking, finished);
                 }
             }
         });
@@ -284,27 +265,4 @@ impl Computer {
             self.changes += 1;
         }
     }
-}
-
-/// Goes on with the transfers of programs, on each endpoint with the oldest one only.
-fn carry_out(jobs: &mut VecDeque<Job>, device: &mut dyn UsbFunction, asking: bool, finished: &mut Vec<(u64, Ending)>) {
-    // bit: number of the endpoint, plus 16 for those to the computer
-    let mut taken = u32::from(asking);
-    jobs.retain_mut(|job| {
-        let place = 1 << (job.endpoint & 0x0F | (job.endpoint & 0x80) >> 3);
-        if taken & place != 0 {
-            return true;
-        }
-        job.begun = true;
-        match job.transfer.poll(device) {
-            None => {
-                taken |= place;
-                true
-            }
-            Some(result) => {
-                finished.push((job.id, (job.transfer.sent(), result)));
-                false
-            }
-        }
-    });
 }

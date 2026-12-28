@@ -1,0 +1,289 @@
+//! The USB devices of a board as devices of this computer, for every program on it.
+//!
+//! Linux has a USB host controller that is not made of hardware: `vhci-hcd`, meant for devices that are plugged into another
+//! computer. It gets a connected socket and expects the device at the other end (`usbip`); here that is the simulated
+//! chip in this very process. The kernel then does what it does with real devices: it finds them, starts its drivers and
+//! makes the files in `/dev`.
+use crate::Board;
+use crate::usbip::Device;
+use board::Ns;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// Where the controller is, once its driver is loaded.
+const HUB: &str = "/sys/devices/platform/vhci_hcd.0";
+/// `VDEV_ST_NULL`: nothing is plugged into this port.
+const FREE: &str = "004";
+/// `enum usb_device_speed`
+const FULL_SPEED: u32 = 2;
+const HIGH_SPEED: u32 = 3;
+/// When a device could not be plugged in, or was pulled from the other side, this passes before the next try.
+const PAUSE: Ns = 1_000_000_000;
+
+/// The virtual host controller of this computer.
+#[derive(Debug, Clone)]
+pub struct Hub(PathBuf);
+
+impl Hub {
+    /// `Err` says what is missing, in words for a user.
+    pub fn open() -> Result<Self, String> {
+        Self::at(Path::new(HUB))
+    }
+    fn at(folder: &Path) -> Result<Self, String> {
+        let hub = Self(folder.to_owned());
+        let how = "\"boardsim setup usb\" prints the commands for that";
+        match OpenOptions::new().write(true).open(folder.join("attach")) {
+            Ok(_) => Ok(hub),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                Err(format!("the driver of the virtual USB port, vhci-hcd, is not loaded; {how}"))
+            }
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                Err(format!("this user may not plug devices into the virtual USB port; {how}"))
+            }
+            Err(error) => Err(format!("cannot use the virtual USB port: {error}")),
+        }
+    }
+
+    /// Rows of the table of ports: number, state, name of the device that is plugged in.
+    fn rows(&self) -> io::Result<Vec<(u32, String, String)>> {
+        let table = fs::read_to_string(self.0.join("status"))?;
+        let row = |line: &str| {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            match fields.as_slice() {
+                // the ports for super speed are of no use
+                ["hs", number, state, .., name] => Some((number.parse().ok()?, (*state).to_owned(), (*name).to_owned())),
+                _ => None,
+            }
+        };
+        Ok(table.lines().filter_map(row).collect())
+    }
+    /// Gives the kernel the other end of the line. The number of the port it is on.
+    fn plug(&self, line: &UnixStream, high_speed: bool) -> io::Result<u32> {
+        let free = self.rows()?.into_iter().find(|(_, state, _)| state == FREE);
+        let (port, ..) = free.ok_or_else(|| io::Error::other("all virtual USB ports are in use"))?;
+        // a number for the device at the other end; nobody looks at it
+        let device = port + 1;
+        let speed = if high_speed { HIGH_SPEED } else { FULL_SPEED };
+        let order = format!("{port} {} {device} {speed}", line.as_raw_fd());
+        // the whole order in one call, or the kernel sees only a part of it
+        OpenOptions::new().write(true).open(self.0.join("attach"))?.write_all(order.as_bytes())?;
+        Ok(port)
+    }
+    /// The files in `/dev` that lead to the device on a port, as far as the kernel has made them by now.
+    fn files(&self, port: u32) -> Vec<PathBuf> {
+        let rows = self.rows().unwrap_or_default();
+        let Some((.., name)) = rows.into_iter().find(|(number, state, _)| *number == port && state != FREE) else {
+            return Vec::new();
+        };
+        let buses = fs::read_dir(&self.0).into_iter().flatten().flatten().map(|entry| entry.path());
+        let mut found: Vec<PathBuf> = Vec::new();
+        for bus in buses.filter(|path| path.join(&name).is_dir()) {
+            collect(&bus.join(&name), &mut found);
+        }
+        found.sort();
+        found
+    }
+}
+
+/// Names below `/dev` that the kernel gives the parts of a device: its `uevent` files say so.
+fn collect(folder: &Path, found: &mut Vec<PathBuf>) {
+    let event = fs::read_to_string(folder.join("uevent")).unwrap_or_default();
+    if let Some(name) = event.lines().find_map(|line| line.strip_prefix("DEVNAME=")) {
+        found.push(Path::new("/dev").join(name));
+    }
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            collect(&entry.path(), found);
+        }
+    }
+}
+
+struct Plugged {
+    port: u32,
+    device: Device<UnixStream>,
+}
+struct Cable {
+    reference: String,
+    plugged: Option<Plugged>,
+    /// Not before this time.
+    again: Ns,
+    trouble: Option<String>,
+}
+
+/// What a user sees of a cable.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Connection {
+    /// The part on the board.
+    pub reference: String,
+    pub plugged: bool,
+    /// `/dev/bus/usb/005/002`, `/dev/ttyUSB0`...
+    pub files: Vec<PathBuf>,
+    /// Why it is not plugged in although it should be.
+    pub trouble: Option<String>,
+}
+
+/// The cables between the board and this computer: one for each part with a USB device port. A device is plugged in as
+/// long as its pull-up is on the bus and the bus reaches a computer. Dropping this pulls all of them.
+pub struct Cables {
+    hub: Hub,
+    cables: Vec<Cable>,
+}
+
+impl Cables {
+    /// Looks for USB devices at all these parts.
+    pub fn new<'a>(hub: Hub, board: &mut dyn Board, references: impl IntoIterator<Item = &'a str>) -> Self {
+        let has_one = |reference: &&str| board.usb(reference, &mut |_| ());
+        let cable = |reference: &str| Cable { reference: reference.to_owned(), plugged: None, again: 0, trouble: None };
+        Self { hub, cables: references.into_iter().filter(has_one).map(cable).collect() }
+    }
+
+    /// Lets the kernel and the chips have what they have for each other. Call it often: data moves only then, a packet per
+    /// endpoint at least every 125 us of board time for full speed. True when something happened, so that it is worth
+    /// coming back soon.
+    pub fn poll(&mut self, board: &mut dyn Board) -> bool {
+        let now = board.now();
+        let mut busy = false;
+        for cable in &mut self.cables {
+            let Cable { reference, plugged, again, trouble } = cable;
+            board.usb(reference, &mut |device| {
+                if !device.attached() {
+                    // the line closes, and the kernel sees the device leave
+                    *plugged = None;
+                    return;
+                }
+                if plugged.is_none() && now >= *again {
+                    match connect(&self.hub, device.is_high_speed()) {
+                        Ok(new) => (*plugged, *trouble) = (Some(new), None),
+                        Err(error) => (*again, *trouble) = (now + PAUSE, Some(error.to_string())),
+                    }
+                }
+                match plugged.as_mut().map(|plugged| plugged.device.poll(device)) {
+                    Some(Ok(something)) => busy |= something,
+                    Some(Err(_)) => (*plugged, *again) = (None, now + PAUSE),
+                    None => {}
+                }
+            });
+        }
+        busy
+    }
+    /// Waits until the kernel has something to say, but not longer than this. For the time in which the board does not run.
+    pub fn wait(&self, time: Duration) {
+        let lines = self.cables.iter().filter_map(|cable| Some(cable.plugged.as_ref()?.device.line()));
+        linux::wait_for_data(lines, time);
+    }
+
+    pub fn connections(&self) -> Vec<Connection> {
+        let connection = |cable: &Cable| Connection {
+            reference: cable.reference.clone(),
+            plugged: cable.plugged.is_some(),
+            files: cable.plugged.as_ref().map_or_else(Vec::new, |plugged| self.hub.files(plugged.port)),
+            trouble: cable.trouble.clone(),
+        };
+        self.cables.iter().map(connection).collect()
+    }
+}
+
+fn connect(hub: &Hub, high_speed: bool) -> io::Result<Plugged> {
+    let (ours, theirs) = UnixStream::pair()?;
+    ours.set_nonblocking(true)?;
+    let port = hub.plug(&theirs, high_speed)?;
+    Ok(Plugged { port, device: Device::new(ours) })
+}
+
+/// What an administrator does once, so that a normal user can plug simulated devices in. This program only prints it.
+#[derive(Debug, Clone)]
+pub struct Setup {
+    /// What it is for, and the command.
+    pub steps: Vec<(String, String)>,
+    pub undo: String,
+}
+
+/// The commands for users of this group.
+pub fn setup(group: &str) -> Setup {
+    const MODULE: &str = "/etc/modules-load.d/boardsim.conf";
+    const RULES: &str = "/etc/udev/rules.d/70-boardsim.rules";
+    let step = |why: &str, command: String| (why.to_owned(), command);
+    let port = format!(
+        "ACTION==\"bind\", SUBSYSTEM==\"platform\", KERNEL==\"vhci_hcd.0\", RUN+=\"/bin/chgrp {group} /sys%p/attach\", \
+         RUN+=\"/bin/chmod 0220 /sys%p/attach\""
+    );
+    let devices = format!("KERNELS==\"vhci_hcd.0\", SUBSYSTEM==\"usb|tty|hidraw\", GROUP=\"{group}\", MODE=\"0660\"");
+    Setup {
+        steps: vec![
+            step(
+                &format!(
+                    "Let the group {group} plug simulated devices into the virtual USB port, and use those devices. Real devices keep \
+                     their rights. (Whoever is in this group could then also plug in a simulated keyboard.)"
+                ),
+                format!("sudo tee {RULES} > /dev/null << 'END'\n{port}\n{devices}\nEND\nsudo udevadm control --reload"),
+            ),
+            step(
+                "Load the driver of that port, which comes with the kernel, at every start and now.",
+                format!("echo vhci-hcd | sudo tee {MODULE} > /dev/null\nsudo modprobe vhci-hcd"),
+            ),
+        ],
+        undo: format!("sudo rm {MODULE} {RULES}\nsudo udevadm control --reload\nsudo modprobe -r vhci-hcd"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The files of the driver: the table as Linux prints it (`drivers/usb/usbip/vhci_sysfs.c`), an `attach` that keeps
+    /// what is written to it, and a device on port 1.
+    struct Fake(PathBuf);
+    impl Fake {
+        fn new(name: &str) -> Self {
+            let folder = std::env::temp_dir().join(format!("boardsim-vhci-{}-{name}", std::process::id()));
+            let tty = folder.join("usb5/5-2/5-2:1.0/ttyUSB3/tty/ttyUSB3");
+            fs::create_dir_all(&tty).unwrap();
+            fs::write(folder.join("usb5/5-2/uevent"), "MAJOR=189\nDEVNAME=bus/usb/005/007\nDEVTYPE=usb_device\n").unwrap();
+            fs::write(tty.join("uevent"), "MAJOR=188\nMINOR=3\nDEVNAME=ttyUSB3\n").unwrap();
+            fs::write(folder.join("attach"), "").unwrap();
+            let table = "hub port sta spd dev      sockfd local_busid\n\
+                         hs  0000 006 003 00000001 000009 5-1\n\
+                         hs  0001 006 002 00000002 000011 5-2\n\
+                         hs  0002 004 000 00000000 000000 0-0\n\
+                         ss  0008 004 000 00000000 000000 0-0\n";
+            fs::write(folder.join("status"), table).unwrap();
+            Self(folder)
+        }
+    }
+    impl Drop for Fake {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn a_device_goes_to_a_free_port() {
+        let fake = Fake::new("plug");
+        let hub = Hub::at(&fake.0).unwrap();
+        let (line, _other) = UnixStream::pair().unwrap();
+        assert_eq!(hub.plug(&line, true).unwrap(), 2);
+        assert_eq!(fs::read_to_string(fake.0.join("attach")).unwrap(), format!("2 {} 3 3", line.as_raw_fd()));
+        assert_eq!(hub.files(1), ["/dev/bus/usb/005/007", "/dev/ttyUSB3"].map(PathBuf::from));
+        assert!(hub.files(2).is_empty());
+        let table = fs::read_to_string(fake.0.join("status")).unwrap().replace(" 004 ", " 006 ");
+        fs::write(fake.0.join("status"), table).unwrap();
+        assert!(hub.plug(&line, true).unwrap_err().to_string().contains("in use"));
+    }
+
+    #[test]
+    fn what_is_missing_is_said() {
+        let error = Hub::at(Path::new("/nowhere/vhci")).unwrap_err();
+        assert!(error.contains("not loaded") && error.contains("boardsim setup usb"), "{error}");
+        let steps = setup("staff");
+        let all: String = steps.steps.iter().map(|(_, command)| command.as_str()).collect::<Vec<&str>>().join("\n");
+        // everything that is made is unmade
+        for file in ["/etc/modules-load.d/boardsim.conf", "/etc/udev/rules.d/70-boardsim.rules"] {
+            assert!(all.contains(file) && steps.undo.contains(file), "{file}");
+        }
+        assert!(all.contains("GROUP=\"staff\"") && all.contains("chgrp staff"));
+    }
+}
