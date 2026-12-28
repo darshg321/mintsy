@@ -456,7 +456,7 @@ impl Soc {
         self.gpio_listeners_changed(mem);
         let number = usize::from(self.gpio.carries[pad]);
         // the display and camera interface speaks for its many pins itself
-        if number != signal::NONE && !signal::is_simulated(number) && !matches!(number, 132..=154) {
+        if self.flash_boot && number != signal::NONE && !signal::is_simulated(number) && !matches!(number, 132..=154) {
             self.report_feature(Unit::Gpio, &format!("the output {} at GPIO{pad}", signal::output_name(number)));
         }
     }

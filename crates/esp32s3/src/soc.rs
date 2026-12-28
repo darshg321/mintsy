@@ -408,7 +408,8 @@ impl Soc {
     #[cold]
     fn report_unmodelled(&mut self, address: u32) {
         let block = ((address - PERIPHERALS) >> 12) as usize;
-        if self.first_report(block) {
+        // what the ROM does while it waits for a download is not the firmware's doing
+        if self.flash_boot && self.first_report(block) {
             let (chip, place) = (self.name.clone(), Unit::at(address).describe(address));
             self.fabric.report(Severity::Warning, "mcu-unmodelled", &[&chip, &place], || {
                 format!("the firmware of {chip} uses {place}, which is not simulated: nothing comes out of it")

@@ -223,6 +223,7 @@ impl Esp32s3 {
             }
             if let Some(download) = self.soc.usb.take_reset() {
                 self.soc.gpio_force_straps(download);
+                (self.download, self.soc.flash_boot) = (download, !download);
                 self.soc.ask_reset(ResetCause::UsbUart);
             }
             if let Some((cause, cores)) = self.soc.take_reset() {
