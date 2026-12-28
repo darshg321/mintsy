@@ -22,5 +22,5 @@ pub use commands::{Answer, Command, Does, Wait};
 pub use desk::{Desk, Keep, Page};
 pub use serial::Terminal;
 pub use session::{Drawn, Live, Session};
-pub use wire::Remote;
+pub use wire::{Remote, keep_apart};
 pub use world::{Plan, World};

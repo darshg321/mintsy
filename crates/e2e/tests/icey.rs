@@ -92,6 +92,7 @@ struct Session(Arc<Desk>);
 
 impl Session {
     fn new(board: &Path, faults: &[&str]) -> Self {
+        control::keep_apart();
         let session = Self(Desk::new(Keep::Here, None));
         let name = format!("icey-{:?}-{}", std::thread::current().id(), std::process::id());
         session.ask("load", &json!({ "board": board, "faults": faults, "paused": true, "name": name }));

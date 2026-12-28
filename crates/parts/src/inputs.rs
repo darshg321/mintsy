@@ -106,6 +106,53 @@ pub(crate) fn whole(value: &Value, most: usize) -> Option<usize> {
 
 const CONTACT_OHMS: f64 = 0.05;
 
+/// `Selector`: a common contact and throws `T1`, `T2`...; `position` 0 connects none.
+pub(crate) struct Selector {
+    position: usize,
+    throws: Vec<Option<Branch>>,
+}
+
+impl Selector {
+    pub fn new(spec: &PartSpec) -> Self {
+        Self { position: spec.param_f64("position", 1.0).max(0.0) as usize, throws: Vec::new() }
+    }
+}
+
+impl Part for Selector {
+    fn start(&mut self, ctx: &mut Ctx) {
+        let Some(common) = ctx.soldered_pin("COM") else { return };
+        for index in 1..=4 {
+            let throw = ctx.soldered_pin(&format!("T{index}")).filter(|pin| ctx.is_soldered(*pin));
+            self.throws.push(throw.map(|throw| ctx.branch(common, throw)));
+        }
+        if let Some(Some(first)) = self.position.checked_sub(1).and_then(|index| self.throws.get(index)) {
+            ctx.close_branch(*first, CONTACT_OHMS, 0.0);
+        }
+    }
+    fn describe(&self) -> Value {
+        json!({ "position": self.position, "leaves_out": "contact bounce" })
+    }
+    fn settings(&self) -> Vec<Setting> {
+        let last = self.throws.iter().rposition(Option::is_some);
+        last.map(|last| Setting::number("position", "Position", [0.0, last as f64 + 1.0], 1.0, "")).into_iter().collect()
+    }
+    fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
+        if key != "position" {
+            return Err(format!("no setting named {key}"));
+        }
+        let most = self.throws.len();
+        self.position = whole(value, most).ok_or_else(|| format!("position is 0 to {most}"))?;
+        for (index, throw) in self.throws.iter().enumerate() {
+            match throw {
+                Some(throw) if index + 1 == self.position => ctx.close_branch(*throw, CONTACT_OHMS, 0.0),
+                Some(throw) => ctx.open_branch(*throw),
+                None => {}
+            }
+        }
+        Ok(())
+    }
+}
+
 /// `Relay`: a coil that pulls one change-over contact.
 pub(crate) struct Relay {
     volts: f64,
