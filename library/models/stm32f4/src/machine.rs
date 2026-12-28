@@ -69,7 +69,7 @@ pub struct Stm32f4 {
     resets: Vec<(ResetCause, u32)>,
     /// The latest restarts that nobody outside caused, oldest first.
     restarts: [Option<Ns>; RESTARTS],
-    supplies: Vec<PinId>,
+    pub(crate) supplies: Vec<PinId>,
     grounds: Vec<PinId>,
     analog: Option<PinId>,
     reset_pin: Option<PinId>,
@@ -157,11 +157,14 @@ impl Stm32f4 {
             cable: false,
             usb_clock_reported: false,
             vbus: false,
-            soc: Soc::new(std::mem::take(board), part),
+            soc: Soc::new(board, part),
         };
-        chip.check_board();
-        std::mem::swap(&mut chip.soc.fabric, board);
+        chip.with(board, Self::check_board);
         Ok(chip)
+    }
+
+    fn with<R>(&mut self, board: &mut Box<Fabric>, work: impl FnOnce(&mut Self) -> R) -> R {
+        board::lend(self, board, |chip| &mut chip.soc.fabric, work)
     }
 
     pub fn now(&self) -> Ns {
@@ -478,10 +481,7 @@ fn ratings(pin: &str) -> Option<(f64, f64)> {
 impl Processor for Stm32f4 {
     /// `Err` means the CPU locked up. The rest of the board goes on, and switching the supply off and on helps.
     fn run_until(&mut self, board: &mut Box<Fabric>, until: Ns) -> Result<(), String> {
-        std::mem::swap(&mut self.soc.fabric, board);
-        let result = self.run(until);
-        std::mem::swap(&mut self.soc.fabric, board);
-        result
+        self.with(board, |chip| chip.run(until))
     }
 
     fn usb(&mut self) -> Option<&mut dyn UsbFunction> {

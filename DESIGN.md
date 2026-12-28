@@ -36,8 +36,8 @@ One process, one thread for the simulation. Rust only, no C or Python dependenci
 | `parts` | chip models, passives, power parts, plug-in modules; `pub fn model(&PartSpec) -> Option<Box<dyn Part>>` |
 | `library` | the parts library: format, checks and search of the entries in `library/`, model table |
 | `kicad` | netlist import, part identification by the library, harness, fault injection |
-| `cortexm` | CPU, NVIC, SysTick, SCB, DWT, FPU |
-| `stm32f4` | peripherals, `Soc` (implements `Bus`), `Stm32f4` (implements `Processor`), firmware loader, `otg.rs` |
+| `cortexm` | CPU, NVIC, SysTick, SCB, DWT, FPU; in `library/cores`, for every chip with such a core |
+| `stm32f4` | a module, `library/models/stm32f4`: peripherals, `Soc` (implements `Bus`), `Stm32f4` (implements `Processor`), firmware loader |
 | `msp` | MSP and CLI client for Betaflight over a byte stream |
 | `app` | the `boardsim` binary |
 
@@ -364,7 +364,7 @@ STM32, several of them, or none. The traits are in `crates/board/src/{processor,
 | Crate | Contents |
 |---|---|
 | `machine` | `Machine`: owns the `Fabric` and the `Processor`s of a board, loads their programs, runs them; what `app` and `e2e` use |
-| `stm32f4` | implements `Processor` |
+| `stm32f4` | a module; implements `Processor` |
 | `otg` | the USB controller of the STM32F405 and the ESP32-S3 as a device |
 | `ice40` | iCE40 FPGAs: bitstream to netlist, evaluator, configuration logic, `Processor` |
 | `xtensa` | Xtensa LX7 CPU core of the ESP32-S3. Knows no peripherals, like `cortexm` |
@@ -580,6 +580,10 @@ needs is loaded from the library when the board is loaded, nothing else.
   entries may share one model.
 - A module only sees the `board` crate. Its interface is a list of constructors and a fingerprint of compiler and `board` version; a
   module with another fingerprint is rebuilt or refused, never loaded. The loader is the one more place where `unsafe` is allowed.
+- Processors are modules like any other: `machine` asks the loader for the model of each part that runs a program, and the base has no list of
+  them and none of their data. What several of them share (CPU cores, a USB controller) is a crate in `library/cores/`, linked into each.
+- A bug in a model costs that part and nothing else: a panic ends in a finding of kind `program`, the part lets go of its pins, and the board
+  goes on (`board::guard`, `board::chip_guard`). A processor borrows the board through `board::lend`, which brings it back in that case too.
 - After loading, the first thing shown is: which parts are simulated, which only roughly, and which are not in the library yet.
   The board still runs with the others.
 - Adding a part takes no change and no build of the base: `parts new` makes the folder from the schematic symbol, `parts check`

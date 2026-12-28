@@ -158,13 +158,16 @@ impl Esp32s3 {
             firmware: firmware.map(|f| f.name.clone()),
             lockup: None,
             download: false,
-            soc: Soc::new(std::mem::take(board), part, blocks, memories, &identity, seed),
+            soc: Soc::new(board, part, blocks, memories, &identity, seed),
         };
         chip.soc.meter = Meter::new(spec);
         chip.soc.supply_pin = chip.supplies.first().copied();
-        chip.check_board();
-        std::mem::swap(&mut chip.soc.fabric, board);
+        chip.with(board, Self::check_board);
         Ok(chip)
+    }
+
+    fn with<R>(&mut self, board: &mut Box<Fabric>, work: impl FnOnce(&mut Self) -> R) -> R {
+        board::lend(self, board, |chip| &mut chip.soc.fabric, work)
     }
 
     /// Time of the chip since power-on.
@@ -511,10 +514,7 @@ fn parse_mac(text: &str) -> Option<[u8; 6]> {
 
 impl Processor for Esp32s3 {
     fn run_until(&mut self, board: &mut Box<Fabric>, until: Ns) -> Result<(), String> {
-        std::mem::swap(&mut self.soc.fabric, board);
-        let result = self.run(until);
-        std::mem::swap(&mut self.soc.fabric, board);
-        result
+        self.with(board, |chip| chip.run(until))
     }
 
     fn status(&self) -> Value {

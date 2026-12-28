@@ -69,6 +69,7 @@ struct Agent {
 impl Agent {
     fn new() -> Self {
         control::keep_apart();
+        linked::register();
         Self { desk: Desk::new(Keep::Here, None), id: 0 }
     }
     fn ask(&mut self, method: &str, params: &Value) -> Value {
@@ -258,6 +259,7 @@ struct Bench {
 impl Bench {
     fn new(name: &str) -> Self {
         control::keep_apart();
+        linked::register();
         let demo = Demo::new(name);
         let file = "[board]\nname = \"demo\"\nschematic = \"demo.net\"\n[program.U1]\nfile = \"blink.bin\"\n\
                     [plugs.PC1]\nmodel = \"UsbHost\"\n\
