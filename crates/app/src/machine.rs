@@ -33,7 +33,7 @@ impl Sim for RealSim {
         let mut board = self.machine.board().describe();
         if let Some(list) = board["findings"].as_array_mut() {
             // What the running board reports itself is not said twice.
-            let new = |c: &&Finding| !list.iter().any(|f| f["kind"] == c.kind.name() && f["refs"] == json!(c.refs));
+            let new = |c: &&Finding| !list.iter().any(|f| f["code"] == c.code && f["refs"] == json!(c.refs));
             let extra: Vec<Value> = self.checks.iter().filter(new).map(|c| json!(c)).collect();
             list.extend(extra);
         }

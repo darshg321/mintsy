@@ -2,7 +2,7 @@
 use crate::signal_path::wired_path;
 use crate::sim::Sim;
 use crate::video::{CHAR_BYTES, COLUMNS};
-use board::{BoardSpec, Kind, Level, NetId, Ns, PartId, PartSpec, SerialByte, TraceEvent, VideoSignal, Wave};
+use board::{BoardSpec, Level, NetId, Ns, PartId, PartSpec, SerialByte, TraceEvent, VideoSignal, Wave};
 use serde_json::{Map, Value, json};
 use std::rc::Rc;
 
@@ -173,11 +173,11 @@ impl Sim for FakeSim {
             })
             .collect();
         let findings = json!([
-            { "severity": "error", "kind": Kind::Limits, "refs": ["Q1"], "first_ns": 0, "count": 1,
+            { "severity": "error", "code": "gate-overvoltage", "refs": ["Q1"], "first_ns": 0, "count": 1,
               "message": "Q1 has its gate tied to ground, so the full battery voltage sits between gate and source. Above 12 V it is destroyed: never connect more than two cells." },
-            { "severity": "warning", "kind": Kind::Limits, "refs": ["C11", "+BATT"], "first_ns": 0, "count": 1,
+            { "severity": "warning", "code": "capacitor-voltage", "refs": ["C11", "+BATT"], "first_ns": 0, "count": 1,
               "message": "C11 is rated 6.3 V and sits across +BATT at 7.4 V. It can fail short across the battery." },
-            { "severity": "info", "kind": Kind::Library, "refs": ["X1"], "first_ns": 0, "count": 3, "message": "X1 has no simulation model; its pins float." },
+            { "severity": "info", "code": "no-model", "refs": ["X1"], "first_ns": 0, "count": 3, "message": "X1 has no simulation model; its pins float." },
         ]);
         json!({ "name": self.spec.name, "time_ns": self.now, "nets": nets, "parts": parts, "findings": findings })
     }
