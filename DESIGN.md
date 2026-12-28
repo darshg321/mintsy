@@ -107,6 +107,19 @@ holds what a family has in common. A unit whose kind of registers has no model i
 - Timer-paced DMA to GPIO BSRR (bitbang DShot) is one `Wave`, not one event per edge; timer-paced DMA from
   GPIO IDR (telemetry capture) uses `fabric.sample`.
 
+### The RP2040: two cores and state machines that never rest
+
+Programs for this chip keep both cores and the PIO busy all the time, most of it with waiting. What changes nothing is not executed; the result is the
+same to the nanosecond, which `chip_tests.rs` and `pio_tests.rs` compare with a chip that has no shortcuts.
+
+- **A state machine** whose loop comes back to the same registers without an effect is `Parked`: it has no events until pins, flags, its FIFOs, a pin
+  that it writes to or a register changes. Then `Pio::rouse` brings it to where it would be. A counter in such a loop only counts on.
+- **A core** in a loop of up to 1000 instructions is watched (`cortexm/src/idle.rs`). A round may use the bus if `Bus::came_round` says that it left it as it was:
+  a lock taken and given back, a division, the same word into a FIFO that a state machine takes out again (`rounds.rs`).
+- **Two busy cores** keep the order of time on the bus, and only there. The core on the bench runs on in its memory until it needs the bus
+  (`Bus::held_from`, `Stop::Held`), at most 100 cycles ahead, or the cores would take turns with every access.
+- An event belongs into the calendar (`Soc::set_due`) only if somebody hears it: a PWM whose pads show the average has none.
+
 ### Crate `otg` (USB owner)
 
 The USB controller of Synopsys that the STM32F405 (`OTG_FS`) and the ESP32-S3 (USB OTG) share: registers (`device.rs`) and bus (`wire.rs`);
@@ -596,7 +609,8 @@ other programs notice:
    disks do not exist for it. Without namespaces `exec` refuses to start rather than run without this.
 2. A seccomp filter hands us the system calls that files cannot answer: the USB requests of `/dev/bus/usb` (`exec/usbfs.rs`),
    and speed, modem lines, breaks and draining of serial ports (`exec/tty.rs`). A serial port is a pseudo terminal, a USB
-   device a pipe that polls as ready when a transfer is over. Everything else goes to the kernel as always.
+   device a pipe that polls as ready when a transfer is over. The program gets this pipe with its first request, or when it gives the file
+   to `epoll`, which refuses what cannot be waited for (nusb and everything on tokio or libuv does so). Everything else goes to the kernel as always.
 3. Sleeping comes to us as well, and lasts until that much time has passed on the board.
 
 The other way would have been a libusb of our own, loaded into the program. It would serve only programs that load libusb at
