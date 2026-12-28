@@ -55,6 +55,8 @@ fn workspace() -> PathBuf {
 /// Whether everything that a board of `boards/` consists of is on this computer: its project, which is not a part of this
 /// repository, and the programs of its chips, which git ignores. Says what is missing, for the test to skip itself.
 pub fn is_here(board: &str) -> bool {
+    // before anything is loaded: without its models the board would look like one that is not here, and every test would skip
+    linked::register();
     let board = workspace().join("boards").join(board);
     let missing = match load_board(&board, Source::Schematic, &[]) {
         Ok(loaded) => loaded.checks.into_iter().find(|check| check.kind == Kind::Program).map(|check| check.message),

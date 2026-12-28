@@ -151,6 +151,9 @@ pub(crate) struct Logic {
     /// What each output drives; `None` is high impedance.
     driven: Vec<Option<bool>>,
     next: Vec<(usize, Option<bool>)>,
+    /// Clocks that run by themselves at inputs, and what is passed on of them at outputs.
+    clocks_in: Vec<(usize, Clock)>,
+    clocks_out: Vec<(usize, Clock)>,
     fresh: bool,
     on: bool,
     waiting: bool,
@@ -187,6 +190,8 @@ pub(crate) fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
         before: Vec::new(),
         driven: Vec::new(),
         next: Vec::new(),
+        clocks_in: Vec::new(),
+        clocks_out: Vec::new(),
         fresh: true,
         on: false,
         waiting: false,
@@ -331,6 +336,7 @@ impl Logic {
                 if std::mem::replace(&mut self.driven[index], level) == level {
                     continue;
                 }
+                self.clocks_out.retain(|(output, _)| *output != index); // driving a pin ends its clock
                 let node = &self.nodes[index];
                 match node.pin {
                     Some(pin) => self.drive(ctx, pin, node.side, level),
@@ -361,12 +367,48 @@ impl Logic {
         }
     }
 
+    /// Brings the clocks at the outputs in line with those at the inputs and with what the other inputs let through.
+    fn pass_clocks(&mut self, ctx: &mut Ctx) {
+        // where two clocks meet the output is no clock any more: then every edge counts
+        for cell in &self.cells {
+            let clocked = |node: &&usize| self.clocks_in.iter().any(|(input, _)| input == *node);
+            if cell.inputs.iter().filter(clocked).count() < 2 {
+                continue;
+            }
+            for node in cell.inputs.iter().filter(clocked) {
+                self.nodes[*node].by_edge = true;
+                if let Some(pin) = self.nodes[*node].pin {
+                    ctx.want_edges(pin, true);
+                }
+            }
+        }
+        self.clocks_in.retain(|(input, _)| !self.nodes[*input].by_edge);
+        let pass = |(input, clock): &(usize, Clock)| {
+            let clock = *clock;
+            let followers = self.followers(*input).into_iter();
+            followers.map(move |(output, opposite)| (output, Clock { rising: clock.rising != opposite, ..clock }))
+        };
+        let wanted: Vec<(usize, Clock)> = self.clocks_in.iter().flat_map(pass).collect();
+        for (output, _) in self.clocks_out.iter().filter(|(output, _)| !wanted.iter().any(|(other, _)| other == output)) {
+            if let Some(pin) = self.nodes[*output].pin {
+                self.drive(ctx, pin, self.nodes[*output].side, self.driven[*output]);
+            }
+        }
+        for (output, clock) in wanted.iter().filter(|clock| !self.clocks_out.contains(clock)) {
+            if let Some(pin) = self.nodes[*output].pin {
+                ctx.send_clock(pin, *clock);
+            }
+        }
+        self.clocks_out = wanted;
+    }
+
     /// Outputs that follow an input right now, for something that travels in one piece.
     fn followers_of(&self, pin: PinId) -> Vec<(PinId, bool)> {
-        self.node_at(pin).filter(|index| !self.nodes[*index].by_edge).map_or_default(|index| self.followers(index))
+        let Some(index) = self.node_at(pin).filter(|index| !self.nodes[*index].by_edge) else { return Vec::new() };
+        self.followers(index).into_iter().filter_map(|(node, opposite)| self.nodes[node].pin.map(|pin| (pin, opposite))).collect()
     }
     /// Outputs that follow an input right now, and whether they are its opposite.
-    fn followers(&self, index: usize) -> Vec<(PinId, bool)> {
+    fn followers(&self, index: usize) -> Vec<(usize, bool)> {
         let mut found = Vec::new();
         for cell in &self.cells {
             let Some(at) = cell.inputs.iter().position(|node| *node == index) else { continue };
@@ -378,7 +420,7 @@ impl Logic {
                     (Out::High | Out::Open, Out::Low) => true,
                     _ => continue,
                 };
-                found.extend(self.nodes[*node].pin.map(|pin| (pin, opposite)));
+                found.push((*node, opposite));
             }
         }
         found
@@ -503,6 +545,8 @@ impl Part for Logic {
         ctx.cancel(INSPECT);
         self.waiting = false;
         self.driven.fill(None);
+        self.clocks_in.clear(); // the board tells us again of those that run
+        self.clocks_out.clear();
         if !on || self.supplies.is_empty() {
             return;
         }
@@ -533,6 +577,9 @@ impl Part for Logic {
         let Some(index) = self.node_at(pin).filter(|index| self.nodes[*index].is_input) else { return };
         self.read(ctx, index);
         self.run(ctx);
+        if !self.clocks_in.is_empty() {
+            self.pass_clocks(ctx);
+        }
     }
 
     fn on_timer(&mut self, ctx: &mut Ctx, token: u32) {
@@ -551,16 +598,12 @@ impl Part for Logic {
     }
 
     fn on_clock(&mut self, ctx: &mut Ctx, pin: PinId, clock: Option<&Clock>) {
-        for (output, opposite) in self.followers_of(pin) {
-            match clock {
-                Some(clock) => ctx.send_clock(output, Clock { rising: clock.rising != opposite, ..*clock }),
-                None => {
-                    if let Some(node) = self.node_at(output) {
-                        self.drive(ctx, output, self.nodes[node].side, self.driven[node]);
-                    }
-                }
-            }
-        }
+        let Some(index) = self.node_at(pin).filter(|index| self.nodes[*index].is_input && !self.nodes[*index].by_edge) else {
+            return;
+        };
+        self.clocks_in.retain(|(input, _)| *input != index);
+        self.clocks_in.extend(clock.map(|clock| (index, *clock)));
+        self.pass_clocks(ctx);
     }
 
     fn on_wave(&mut self, ctx: &mut Ctx, pin: PinId, wave: &Rc<Wave>) {
