@@ -494,6 +494,16 @@ impl Device for Ssd1306 {
         }
     }
 
+    fn drawing(&self) -> [(&'static str, f64); 2] {
+        if !self.settings.on {
+            return [("sleep", 1.0), ("", 0.0)];
+        }
+        // Each lit pixel gets the segment current while its row has its turn, one of 64. The charge pump doubles the voltage of the
+        // supply and so takes twice the current of the panel.
+        let lit = self.screen.rgb.as_chunks::<3>().0.iter().filter(|pixel| **pixel != [0; 3]).count() as f64;
+        let share = f64::from(self.settings.contrast) / 255.0 * if self.settings.pump { 2.0 } else { 0.0 };
+        [("on", 1.0), ("segment", lit / 64.0 * share)]
+    }
     fn describe(&self) -> Value {
         json!({
             "on": self.settings.on,

@@ -411,7 +411,7 @@ fn extent(points: impl Iterator<Item = Point>) -> Option<[f64; 4]> {
 }
 
 /// Joins lines that meet into longer ones, and closed ones where they come back to their start.
-fn chained(mut lines: Vec<Vec<Point>>) -> Vec<Vec<Point>> {
+pub fn chained(mut lines: Vec<Vec<Point>>) -> Vec<Vec<Point>> {
     // KiCad lets the ends of an outline miss each other by this much
     let meet = |a: Option<&Point>, b: Option<&Point>| a.zip(b).is_some_and(|(a, b)| (a.x - b.x).hypot(a.y - b.y) < 0.01);
     let mut chains = Vec::new();
@@ -440,7 +440,7 @@ fn shape(node: Node, place: &Place) -> Option<Outline> {
 }
 
 /// Whether a bracket is hidden: by itself, or in its text effects.
-fn is_hidden(node: Node) -> bool {
+pub fn is_hidden(node: Node) -> bool {
     node.flag("hide") == Some(true) || node.child("effects").is_some_and(|effects| effects.flag("hide") == Some(true))
 }
 
@@ -498,7 +498,7 @@ impl Drawing {
 }
 
 /// All lines of the board's edge, from the board and from footprints.
-fn edges(root: Node) -> Vec<Vec<Point>> {
+pub fn edges(root: Node) -> Vec<Vec<Point>> {
     let is_edge = |node: &Node| node.text("layer") == Some("Edge.Cuts");
     let mut edges = Vec::new();
     for node in root.args().filter(|node| node.is_list()) {
@@ -512,6 +512,58 @@ fn edges(root: Node) -> Vec<Vec<Point>> {
     }
     edges.retain(|edge| edge.len() > 1);
     edges
+}
+
+/// Strokes of a text and how wide they are.
+pub fn text_strokes<'a>(title: Option<Node<'a>>, node: Node<'a>, place: &Place, part: Option<Node<'a>>) -> Text {
+    // a property has a name before its text, an fp_text what it is for
+    let text = node.arg(usize::from(node.name() != "gr_text")).unwrap_or_default();
+    let effects = node.child("effects");
+    let font = effects.and_then(|effects| effects.child("font"));
+    let size = |index| font.and_then(|font| font.child("size")).and_then(|size| size.number(index)).unwrap_or(1.0);
+    let thickness = font.and_then(|font| font.child("thickness")).and_then(|width| width.number(0));
+    let words: Vec<&str> = effects
+        .into_iter()
+        .flat_map(|effects| effects.children("justify"))
+        .flat_map(Node::args)
+        .filter_map(Node::as_atom)
+        .collect();
+    let side = |first: &str, last: &str| i8::from(words.contains(&last)) - i8::from(words.contains(&first));
+    let shown = crate::sch::expand(text, &mut |name| variable(title, name, part));
+    let own = Place::of(node);
+    let is_free = part.is_none() || node.child("at").is_some_and(|at| at.args().any(|word| word.is_keyword("unlocked")));
+    // texts of a part stay readable however it is turned
+    let turned = own.degrees.rem_euclid(360.0);
+    let degrees = if !is_free && turned > 90.0 && turned <= 270.0 { turned - 180.0 } else { turned };
+    let mirrored = words.contains(&"mirror");
+    let on_board = Place { at: place.apply(own.at), degrees };
+    let pen = thickness.unwrap_or(size(0) / 8.0);
+    let side = (side("left", "right"), side("top", "bottom"));
+    let italic = font.and_then(|font| font.flag("italic")) == Some(true);
+    let strokes = font::write(&shown, font::Style { size: (size(1), size(0)), side, italic, pen });
+    let flip = |p: Point| on_board.apply(Point::new(if mirrored { -p.x } else { p.x }, p.y));
+    Text {
+        strokes: strokes.into_iter().map(|stroke| stroke.into_iter().map(flip).collect()).collect(),
+        width: pen,
+        height: size(0),
+        is_reference: part.is_some() && variable(title, "Reference", part).as_deref() == Some(shown.trim()),
+    }
+}
+
+fn variable<'a>(title: Option<Node<'a>>, name: &str, part: Option<Node<'a>>) -> Option<String> {
+    let title = |name: &str| title.and_then(|title| title.text(name)).map(str::to_owned);
+    let property = |part: Node<'a>| {
+        let mut own = part.children("property").filter(|own| own.arg(0).is_some_and(|own| own.eq_ignore_ascii_case(name)));
+        let mut old = part.children("fp_text").filter(|own| own.arg(0).is_some_and(|own| own.eq_ignore_ascii_case(name)));
+        own.next().or_else(|| old.next())?.arg(1).map(str::to_owned)
+    };
+    match name {
+        "TITLE" => title("title"),
+        "REVISION" => title("rev"),
+        "ISSUE_DATE" => title("date"),
+        "COMPANY" => title("company"),
+        _ => part.and_then(property),
+    }
 }
 
 struct Painter<'a> {
@@ -528,12 +580,12 @@ struct Painter<'a> {
 }
 
 /// Strokes of a text, how wide they are, and how high its letters.
-struct Text {
-    strokes: Vec<Vec<Point>>,
-    width: f64,
-    height: f64,
+pub struct Text {
+    pub strokes: Vec<Vec<Point>>,
+    pub width: f64,
+    pub height: f64,
     /// It is the reference of its part, nothing else.
-    is_reference: bool,
+    pub is_reference: bool,
 }
 
 const FRONT_AND_BACK: [usize; 2] = [0, 1];
@@ -615,7 +667,7 @@ impl<'a> Painter<'a> {
         }
         let origin = self.origin;
         if matches!(node.name(), "gr_text" | "fp_text" | "property") {
-            let Text { strokes, width, height, is_reference } = self.text(node, place, part);
+            let Text { strokes, width, height, is_reference } = text_strokes(self.title, node, place, part);
             if let Some(side) = silk.filter(|_| is_reference) {
                 let mut pen = Pen::new(origin, COARSE);
                 for stroke in strokes {
@@ -659,61 +711,10 @@ impl<'a> Painter<'a> {
         }
     }
 
-    fn text(&self, node: Node<'a>, place: &Place, part: Option<Node<'a>>) -> Text {
-        // a property has a name before its text, an fp_text what it is for
-        let text = node.arg(usize::from(node.name() != "gr_text")).unwrap_or_default();
-        let effects = node.child("effects");
-        let font = effects.and_then(|effects| effects.child("font"));
-        let size = |index| font.and_then(|font| font.child("size")).and_then(|size| size.number(index)).unwrap_or(1.0);
-        let thickness = font.and_then(|font| font.child("thickness")).and_then(|width| width.number(0));
-        let words: Vec<&str> = effects
-            .into_iter()
-            .flat_map(|effects| effects.children("justify"))
-            .flat_map(Node::args)
-            .filter_map(Node::as_atom)
-            .collect();
-        let side = |first: &str, last: &str| i8::from(words.contains(&last)) - i8::from(words.contains(&first));
-        let shown = crate::sch::expand(text, &mut |name| self.variable(name, part));
-        let own = Place::of(node);
-        let is_free = part.is_none() || node.child("at").is_some_and(|at| at.args().any(|word| word.is_keyword("unlocked")));
-        // texts of a part stay readable however it is turned
-        let turned = own.degrees.rem_euclid(360.0);
-        let degrees = if !is_free && turned > 90.0 && turned <= 270.0 { turned - 180.0 } else { turned };
-        let mirrored = words.contains(&"mirror");
-        let on_board = Place { at: place.apply(own.at), degrees };
-        let pen = thickness.unwrap_or(size(0) / 8.0);
-        let side = (side("left", "right"), side("top", "bottom"));
-        let italic = font.and_then(|font| font.flag("italic")) == Some(true);
-        let strokes = font::write(&shown, font::Style { size: (size(1), size(0)), side, italic, pen });
-        let flip = |p: Point| on_board.apply(Point::new(if mirrored { -p.x } else { p.x }, p.y));
-        Text {
-            strokes: strokes.into_iter().map(|stroke| stroke.into_iter().map(flip).collect()).collect(),
-            width: pen,
-            height: size(0),
-            is_reference: part.is_some() && self.variable("Reference", part).as_deref() == Some(shown.trim()),
-        }
-    }
-
-    fn variable(&self, name: &str, part: Option<Node<'a>>) -> Option<String> {
-        let title = |name: &str| self.title.and_then(|title| title.text(name)).map(str::to_owned);
-        let property = |part: Node<'a>| {
-            let mut own = part.children("property").filter(|own| own.arg(0).is_some_and(|own| own.eq_ignore_ascii_case(name)));
-            let mut old = part.children("fp_text").filter(|own| own.arg(0).is_some_and(|own| own.eq_ignore_ascii_case(name)));
-            own.next().or_else(|| old.next())?.arg(1).map(str::to_owned)
-        };
-        match name {
-            "TITLE" => title("title"),
-            "REVISION" => title("rev"),
-            "ISSUE_DATE" => title("date"),
-            "COMPANY" => title("company"),
-            _ => part.and_then(property),
-        }
-    }
-
     fn footprint(&mut self, node: Node<'a>) {
         let place = Place::of(node);
         let back = node.text("layer") == Some("B.Cu");
-        let named = |name: &str| self.variable(name, Some(node)).unwrap_or_default();
+        let named = |name: &str| variable(self.title, name, Some(node)).unwrap_or_default();
         let mut part = PartDrawing {
             reference: named("Reference"),
             value: named("Value"),

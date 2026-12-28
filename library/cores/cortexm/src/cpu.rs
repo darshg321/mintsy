@@ -101,6 +101,8 @@ pub struct Cpu {
     /// Local exclusive monitor.
     pub(crate) exclusive: bool,
     pub(crate) sleep: Sleep,
+    /// Cycles that went by asleep.
+    pub(crate) slept: Cycles,
     pub(crate) event: bool,
     pub(crate) fault: Fault,
     pub(crate) reset_requested: bool,
@@ -154,6 +156,7 @@ impl Cpu {
             basepri: 0,
             exclusive: false,
             sleep: Sleep::Awake,
+            slept: 0,
             event: false,
             fault: Fault::Undefined,
             reset_requested: false,
@@ -185,6 +188,10 @@ impl Cpu {
 
     pub fn cycles(&self) -> Cycles {
         self.cycles
+    }
+    /// How many of them the core has slept, in WFI or WFE.
+    pub fn slept(&self) -> Cycles {
+        self.slept
     }
 
     pub fn instructions(&self) -> u64 {
@@ -237,7 +244,9 @@ impl Cpu {
                 return stop;
             }
             if self.sleep != Sleep::Awake {
-                self.cycles = self.next_event(bus).max(self.cycles + 1);
+                let awake = self.next_event(bus).max(self.cycles + 1);
+                self.slept += awake - self.cycles;
+                self.cycles = awake;
                 continue;
             }
             self.limit = self.next_event(bus);

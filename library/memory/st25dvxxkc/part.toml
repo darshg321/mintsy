@@ -4,7 +4,7 @@ manufacturer = "STMicroelectronics"
 parts = ["ST25DV04KC-IE6S3", "ST25DV16KC-IE6S3", "ST25DV64KC-IE6S3", "ST25DV04KC-IE8T3"]
 lcsc = ["C3304276"]
 status = "tested"
-leaves_out = "radio waves (a phone is a setting: it reads, writes and exchanges messages without passwords), Manage GPO, I2C timeouts, collisions between radio and I2C, 10 and 12 pin packages, wear, supply current"
+leaves_out = "radio waves (a phone is a setting: it reads, writes and exchanges messages without passwords), Manage GPO, I2C timeouts, collisions between radio and I2C, 10 and 12 pin packages, wear"
 model = "ST25DVxxKC"
 
 [[datasheet]]
@@ -31,6 +31,7 @@ harvest_volts = { value = 3.0, source = "no figure in the datasheet: the output 
 revision = { value = 0, source = "table 88 leaves it open" }
 bytes = { value = 512, source = "table 5" }
 ic_reference = { value = 80, source = "tables 84 and 86" }
+supply_ua = { value = 76, page = 143, source = "ICC1_PON at 3.3 V, typical", quote = "VCC = 3.3 V - 76 100 µA" }
 
 [[package]]
 footprint = ["*SO-8*", "*SOIC-8*", "*SOP-8*", "*DFN-8*", "*SON-8*"]

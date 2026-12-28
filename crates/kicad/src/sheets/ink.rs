@@ -112,7 +112,11 @@ impl Shape {
                     return Some(Self::Loop(points));
                 }
                 let is_closed = points.len() > 2 && points.first() == points.last();
-                if node.child("fill").is_some_and(|_| is_closed) { Self::Loop(points[1..].to_vec()) } else { Self::Line(points) }
+                if node.child("fill").is_some_and(|_| is_closed) {
+                    Self::Loop(points[..points.len() - 1].to_vec())
+                } else {
+                    Self::Line(points)
+                }
             }
             "bezier" => {
                 let points: Vec<Point> = node.child("pts")?.children("xy").filter_map(point).map(read).collect();

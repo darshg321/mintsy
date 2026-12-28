@@ -6,7 +6,7 @@ use super::{
 };
 use crate::geometry::Point;
 use crate::sch::design::Scope;
-use crate::sch::page::{Pin, Placed};
+use crate::sch::page::{Pin, Placed, Power};
 use crate::sexpr::Node;
 use std::collections::HashMap;
 
@@ -50,7 +50,7 @@ impl Draft<'_> {
             let reference = design.sheets[self.sheet].symbols[index].0.clone();
             let mut drawing = SymbolDrawing {
                 unit: design.reference(self.sheet, index, true).strip_prefix(&reference).unwrap_or_default().to_owned(),
-                value: super::plain(&design.field(self.sheet, index, "Value")),
+                value: super::plain(&self.value(index)),
                 power: known.is_some_and(|known| known.power.is_some() || known.is_virtual) || reference.starts_with('#'),
                 not_fitted: design.attributes(self.sheet, index).dnp,
                 x: short(turn.at.x),
@@ -262,8 +262,13 @@ impl Draft<'_> {
         let beside = |distance: f64| {
             if is_upright { Point::new(middle.x + distance, middle.y) } else { Point::new(middle.x, middle.y + distance) }
         };
-        let has_name = shown.names && !pin.name.is_empty();
-        let has_number = shown.numbers && !pin.own.number.is_empty();
+        // a size of nothing is how some libraries hide them
+        let has_size = |part: &str| {
+            let font = pin.node.child(part).and_then(|part| part.child("effects")).and_then(|effects| effects.child("font"));
+            font.and_then(|font| font.child("size")).and_then(|size| size.number(0)) != Some(0.0)
+        };
+        let has_name = shown.names && !pin.name.is_empty() && has_size("name");
+        let has_number = shown.numbers && !pin.own.number.is_empty() && has_size("number");
         let mut write = |part: &str, role: Role, text: &str, at: Point, side: [i8; 2]| {
             let mut letters = pin.node.child(part).map_or_else(|| Letters::of(pin.node), Letters::of);
             letters.side = side;
@@ -288,6 +293,14 @@ impl Draft<'_> {
         }
     }
 
+    /// What a symbol is, or the net that it names. In old files the name is not always what stands beside it, but it is what counts,
+    /// and `KiCad` shows that as well.
+    fn value(&self, symbol: usize) -> String {
+        let design = &self.connected.design;
+        let is_power = design.symbol(self.sheet, symbol).1.is_some_and(|library| library.power == Some(Power::Global));
+        if is_power { design.power_net(self.sheet, symbol) } else { design.field(self.sheet, symbol, "Value") }
+    }
+
     fn field(&self, symbol: usize, number: usize, node: Node, turn: &Turn, drawing: &SymbolDrawing) -> Option<Text> {
         let mut letters = Letters::of(node);
         let words: Vec<Node> = node.args().take(3).collect();
@@ -299,7 +312,7 @@ impl Draft<'_> {
         let design = &self.connected.design;
         let (role, text) = match (name, number) {
             ("Reference", _) => (Role::Reference, format!("{}{}", drawing.reference, drawing.unit)),
-            ("Value", _) => (Role::Value, design.field(self.sheet, symbol, name)),
+            ("Value", _) => (Role::Value, self.value(symbol)),
             _ => (Role::Field, design.field(self.sheet, symbol, name)),
         };
         if text.is_empty() || text == "~" {

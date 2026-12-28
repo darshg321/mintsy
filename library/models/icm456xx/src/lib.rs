@@ -586,6 +586,9 @@ impl Device for Icm456xx {
         }
     }
 
+    fn drawing(&self) -> [(&'static str, f64); 2] {
+        [(if self.sensors.iter().any(|sensor| sensor.on) { "six_axes" } else { "sleep" }, 1.0), ("", 0.0)]
+    }
     fn describe(&self) -> Value {
         let rate = |sensor: &Sensor| if sensor.on { 1e9 / sensor.period as f64 } else { 0.0 };
         let [accel_lsb, gyro_lsb] = self.scales();

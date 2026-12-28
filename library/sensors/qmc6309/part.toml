@@ -4,7 +4,7 @@ manufacturer = "QST"
 parts = ["QMC6309"]
 lcsc = ["C5439871"]
 status = "tested"
-leaves_out = "offset and drift, settling of the low-pass filter, lower speed of the continuous mode with oversampling, supply current"
+leaves_out = "offset and drift, settling of the low-pass filter, lower speed of the continuous mode with oversampling"
 model = "QMC6309"
 
 [[datasheet]]
@@ -28,6 +28,9 @@ sensitivity = { value = [1000, 2000, 4000], source = "table 2, LSB per gauss at 
 continuous_hz = { value = 1500, source = "table 2, continuous mode with OSR1 = 1" }
 self_test_us = { value = 150000, source = "section 7.3" }
 noise_gauss = { value = 0.007, source = "table 2, field resolution with OSR1 = 8 and OSR2 = 1" }
+suspend_ua = { value = 1.8, page = 5, source = "table 2", quote = "Suspend Mode Total Current on VDD 1.8 μA" }
+normal_100hz_ua = { value = 300, page = 5, source = "table 2, low power mode; high power mode takes 1000", quote = "ODR=100Hz 300/1000" }
+continuous_ua = { value = 3500, page = 5, source = "table 2, at 1500 Hz", quote = "3500 uA" }
 
 [[package]]
 footprint = ["*WLB*-4*", "*WLCSP-4*"]
