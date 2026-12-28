@@ -59,6 +59,8 @@ pub struct World {
     next_probe: u64,
     /// How each processor got its program at last, also when it has none now.
     pub ways: Vec<Program>,
+    /// Which button was down, from and to.
+    presses: Vec<(String, Ns, Ns)>,
     /// Something that supplies the board was in at some time since it was switched on.
     had_supply: bool,
     /// Why no program runs any more.
@@ -94,6 +96,7 @@ impl World {
             due: Vec::new(),
             probes: BTreeMap::new(),
             next_probe: 0,
+            presses: Vec::new(),
             had_supply: false,
             trouble: None,
             generation: 1,
@@ -110,6 +113,7 @@ impl World {
         }
         self.due.clear();
         self.probes.clear();
+        self.presses.clear();
         self.terminals.restart();
         (self.trouble, self.had_supply) = (None, false);
         self.generation += 1;
@@ -221,6 +225,18 @@ impl World {
             self.computer = Computer::new(&mut self.machine, all);
             (self.files, self.terminals) = (Vec::new(), Terminals::default());
         }
+    }
+
+    /// Closes or opens a push button.
+    pub fn push(&mut self, part: &str, down: bool) -> Result<(), String> {
+        self.machine.board().set(part, "closed", &json!(down))?;
+        let now = self.now();
+        if down {
+            self.presses.push((part.to_owned(), now, Ns::MAX));
+        } else if let Some((.., end)) = self.presses.iter_mut().rfind(|(button, ..)| button == part) {
+            *end = now;
+        }
+        Ok(())
     }
 
     /// Changes something about a part, and remembers it.
@@ -359,9 +375,17 @@ impl World {
         if !self.had_supply && !self.has_supply() {
             blame_missing_supply(&mut all);
         }
+        // a chip that somebody holds in reset is silent, but nothing is wrong with it
+        let by_hand = |at: Ns| self.presses.iter().any(|(_, from, to)| (*from..=*to).contains(&at));
+        let runs = |part: &String| self.loaded.spec.processors.contains(part);
+        for finding in &mut all {
+            if finding.kind == Kind::Silent && by_hand(finding.first_ns) && finding.parts.iter().all(runs) {
+                finding.severity = Severity::Info;
+            }
+        }
         sorted(&all)
     }
-    fn has_supply(&mut self) -> bool {
+    pub fn has_supply(&mut self) -> bool {
         self.supplies().iter().any(|supply| self.machine.board().is_plugged(supply))
     }
     pub fn count(&mut self, severity: Severity) -> usize {

@@ -85,11 +85,25 @@ pub fn listed(findings: &[Finding], all: bool) -> Vec<Value> {
     let shown = findings.iter().enumerate().filter(|(_, f)| all || f.severity > Severity::Info && f.cause.is_none());
     let entry = |(at, f): (usize, &Finding)| {
         let evidence: Map<String, Value> = f.evidence.iter().map(|e| (e.what.clone(), json!(e.shows))).collect();
-        json!({
-            "severity": f.severity, "kind": f.kind, "parts": f.parts, "nets": f.nets, "message": f.message, "evidence": evidence,
-            "since": seconds(f.first_ns), "explains": follows(at),
-            "because_of": f.cause.map(|cause| findings[cause].message.as_str()),
-        })
+        let mut entry = json!({
+            "severity": f.severity, "kind": f.kind, "message": f.message, "parts": f.parts, "nets": f.nets, "evidence": evidence,
+        });
+        // what is there from the start needs no time
+        if f.first_ns >= 1_000_000 {
+            entry["since"] = json!(seconds(f.first_ns));
+        }
+        if follows(at) > 0 {
+            entry["explains"] = json!(follows(at));
+        }
+        if let Some(cause) = f.cause {
+            entry["because_of"] = json!(findings[cause].message);
+        }
+        if let Some(entry) = entry.as_object_mut() {
+            let is_empty =
+                |value: &Value| value.as_array().is_some_and(Vec::is_empty) || value.as_object().is_some_and(Map::is_empty);
+            entry.retain(|_, value| !is_empty(value));
+        }
+        entry
     };
     shown.map(entry).collect()
 }
@@ -163,6 +177,7 @@ pub fn overview(world: &mut World, full: bool) -> Value {
     let screens: Vec<String> = names.into_iter().filter(|part| world.board().screen(part).is_some()).collect();
     let findings = listed(&world.findings(), false);
     let status = processors(&world.machine.status());
+    let next = next_steps(world);
     let spec = &world.loaded.spec;
     let plugs: Map<String, Value> =
         spec.parts.iter().filter(|part| part.external).map(|part| (part.reference.clone(), json!(part.model))).collect();
@@ -173,6 +188,9 @@ pub fn overview(world: &mut World, full: bool) -> Value {
         "programs": programs, "plugs": plugs, "faults": spec.faults, "supplies": rails(spec), "screens": screens, "findings": findings,
         "notes": world.loaded.notes, "usb_in_this_computer": world.cables.is_some(),
     });
+    if !next.is_empty() {
+        result["next"] = json!(next);
+    }
     if let Some(why) = &world.unconnected {
         result["why_not_in_this_computer"] = json!(why);
     }
@@ -182,6 +200,27 @@ pub fn overview(world: &mut World, full: bool) -> Value {
         result["parts"] = spec.parts.iter().map(part).collect();
     }
     result
+}
+
+/// What a board still needs before it can show anything, and which command gives it that.
+fn next_steps(world: &mut World) -> Vec<String> {
+    let mut steps = Vec::new();
+    let lacks = missing_in(&world.loaded);
+    let lines = lacks["missing"].as_array().into_iter().flatten();
+    let unknown: Vec<&str> = lines.filter_map(|line| line["parts"].as_array()).flatten().filter_map(Value::as_str).collect();
+    if !unknown.is_empty() {
+        steps.push(format!("the library does not have {}: `parts search` looks for something alike", unknown.join(", ")));
+    }
+    if !world.has_supply() {
+        steps.push("nothing supplies the board: `plug` something in, `controls` lists what fits".into());
+    }
+    let has_program = |name: &String| world.loaded.programs.iter().any(|program| program.processor == *name);
+    let idle = world.loaded.spec.processors.iter().filter(|name| !has_program(name));
+    let idle: Vec<&str> = idle.map(String::as_str).collect();
+    if !idle.is_empty() {
+        steps.push(format!("{} has no program: `program` gives it one", idle.join(", ")));
+    }
+    steps
 }
 
 pub fn board(world: &mut World, args: &Args) -> Result {
@@ -265,7 +304,12 @@ pub fn part(world: &mut World, args: &Args) -> Result {
     let about = world.findings().into_iter().filter(|f| f.is_about(name)).map(|f| Finding { cause: None, ..f });
     let findings: Vec<Finding> = about.collect();
     let coverage = world.loaded.coverage.iter().find(|part| part.reference == name);
-    let entry = coverage.and_then(|part| world.loaded.library.entry(&part.entry)).map(brief);
+    let entry = coverage.and_then(|part| world.loaded.library.entry(&part.entry)).map(|entry| {
+        let mut entry = brief(entry);
+        // `parts show` has the figures
+        entry.as_object_mut().map(|entry| entry.remove("figures"));
+        entry
+    });
     let mut result = json!({
         "part": name, "value": spec.value, "model": spec.model, "has_supply": state["powered"], "state": state["state"],
         "settings": settings, "findings": listed(&findings, true), "pins": pins, "library": entry,
