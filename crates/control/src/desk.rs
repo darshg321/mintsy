@@ -1,0 +1,284 @@
+//! Where commands go: to a running board of this program, to one of another program, or to none at all.
+use crate::args::Args;
+use crate::commands::{Command, Does, all, find, plan};
+use crate::session::Session;
+use crate::wire::{Remote, Served, on_board, plain, running};
+use crate::world::World;
+use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::process::{Command as Process, Stdio};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+/// Where a loaded board lives.
+#[derive(Debug, Clone)]
+pub enum Keep {
+    /// In this program, for as long as it runs.
+    Here,
+    /// In a program of its own in the background: this one ends after a command. Started as `PROGRAM serve NAME ARGUMENTS`.
+    Apart(PathBuf),
+}
+
+struct Own {
+    session: Session,
+    served: Option<Arc<Served>>,
+}
+
+#[derive(Default)]
+struct Boards {
+    own: BTreeMap<String, Own>,
+    current: Option<String>,
+}
+
+/// Starts a page for a board and returns its address.
+pub type Page = fn(&Arc<Desk>, &str) -> Option<String>;
+
+/// Shared by all clients of a program. It is only locked to find a board, not while a command runs.
+pub struct Desk {
+    keep: Keep,
+    boards: Mutex<Boards>,
+    page: Option<Page>,
+}
+
+/// The time a background program gets to load its board.
+const START_LIMIT: Duration = Duration::from_secs(120);
+
+impl Desk {
+    pub fn new(keep: Keep, page: Option<Page>) -> Arc<Self> {
+        Arc::new(Self { keep, boards: Mutex::default(), page })
+    }
+    fn boards(&self) -> MutexGuard<'_, Boards> {
+        self.boards.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The board that commands are for from now on.
+    pub fn choose(&self, name: &str) {
+        self.boards().current = Some(plain(name));
+    }
+    /// The chosen board, if this program runs it.
+    pub fn session(&self) -> Option<(String, Session)> {
+        let boards = self.boards();
+        let name = boards.current.as_ref()?;
+        Some((name.clone(), boards.own.get(name)?.session.clone()))
+    }
+    /// How long nobody has used the boards of this program from outside.
+    pub fn idle(&self) -> Option<Duration> {
+        self.boards().own.values().filter_map(|own| own.served.as_ref()).map(|served| served.idle()).min()
+    }
+    /// Boards that this program still runs.
+    pub fn count(&self) -> usize {
+        let mut boards = self.boards();
+        boards.own.retain(|_, own| !own.session.live().ended);
+        boards.own.len()
+    }
+
+    pub fn call(self: &Arc<Self>, name: &str, given: Map<String, Value>) -> Result<Value, String> {
+        let command = find(name).ok_or_else(|| unknown(name))?;
+        let args = Args::new(command.name, command.args, given.clone())?;
+        self.count(); // forgets boards that have ended
+        match (command.does, command.name) {
+            (Does::Alone(action), _) => action(&args),
+            (Does::Board(_), _) => self.on_current(command, &given),
+            (Does::Desk, "load") => self.load(&args, given),
+            (Does::Desk, "sessions") => Ok(self.sessions()),
+            (Does::Desk, "use") => {
+                let name = plain(args.must("name"));
+                if !self.boards().own.contains_key(&name) {
+                    Remote::connect(&name)?;
+                }
+                self.choose(&name);
+                Ok(json!({ "current": name }))
+            }
+            (Does::Desk, _) => {
+                let name = args.text("name").map_or_else(|| self.current(), |name| Ok(plain(name)))?;
+                let own = self.boards().own.remove(&name);
+                if let Some(own) = own {
+                    own.session.end();
+                } else {
+                    let remote = Remote::connect(&name)?;
+                    remote.call("stop", &Map::new())?;
+                    remote.wait_for_the_end();
+                }
+                self.boards().current.take_if(|current| *current == name);
+                Ok(json!({ "stopped": name }))
+            }
+        }
+    }
+
+    /// The chosen board, or the only one there is.
+    fn current(&self) -> Result<String, String> {
+        let boards = self.boards();
+        if let Some(name) = &boards.current {
+            return Ok(name.clone());
+        }
+        let mut names = running();
+        let more: Vec<String> = boards.own.keys().filter(|name| !names.contains(name)).cloned().collect();
+        names.extend(more);
+        match &names[..] {
+            [] => Err("no board is running; `load` one first".into()),
+            [only] => Ok(only.clone()),
+            several => Err(format!("which board? {} are running; choose with `use`", several.join(", "))),
+        }
+    }
+
+    fn on_current(&self, command: &'static Command, given: &Map<String, Value>) -> Result<Value, String> {
+        let name = self.current()?;
+        let own = self.boards().own.get(&name).map(|own| own.session.clone());
+        match own {
+            Some(session) => on_board(&session, command.name, given.clone()),
+            None => Remote::connect(&name)?.call(command.name, given),
+        }
+    }
+
+    fn sessions(&self) -> Value {
+        let current = self.current().ok();
+        let mut listed: Vec<Value> = Vec::new();
+        for name in running() {
+            let about = about(&name);
+            listed.push(json!({ "name": name, "current": current.as_ref() == Some(&name), "board": about["board"], "page": about["page"] }));
+        }
+        json!({ "sessions": listed })
+    }
+
+    fn load(self: &Arc<Self>, args: &Args, given: Map<String, Value>) -> Result<Value, String> {
+        let wanted = args.text("name").map(plain);
+        let name = match &self.keep {
+            Keep::Here => self.load_here(args, wanted)?,
+            Keep::Apart(program) => load_apart(program, args, given, wanted)?,
+        };
+        self.choose(&name);
+        let mut result = Map::new();
+        result.insert("name".into(), json!(name));
+        result.insert("page".into(), about(&name)["page"].take());
+        let board = find("board").ok_or("no command board")?;
+        if let Value::Object(board) = self.on_current(board, &Map::new())? {
+            result.extend(board);
+        }
+        Ok(result.into())
+    }
+
+    /// Runs a board in this program. Returns its name.
+    pub fn load_here(self: &Arc<Self>, args: &Args, wanted: Option<String>) -> Result<String, String> {
+        let plan = plan(args);
+        let session = Session::start(move || World::new(plan), !args.flag("paused"))?;
+        let first = wanted.unwrap_or_else(|| plain(&session.live().spec.name));
+        let name = {
+            let mut boards = self.boards();
+            let others = running();
+            let name = free(first, |name| boards.own.contains_key(name) || others.iter().any(|other| other == name));
+            boards.own.insert(name.clone(), Own { session: session.clone(), served: None });
+            boards.current = Some(name.clone());
+            name
+        };
+        let page = self.page.and_then(|page| page(self, &name));
+        // without a socket the board still runs, only nobody else can reach it
+        let served = Served::new(&name, &session, page).ok().map(Arc::new);
+        if let Some(own) = self.boards().own.get_mut(&name) {
+            own.served = served;
+        }
+        Ok(name)
+    }
+}
+
+/// What a running board says about itself: its board and its page.
+fn about(name: &str) -> Value {
+    Remote::connect(name).and_then(|remote| remote.call("sessions", &Map::new())).unwrap_or_default()
+}
+
+/// This name, or the first free one with a number.
+fn free(first: String, taken: impl Fn(&str) -> bool) -> String {
+    if !taken(&first) {
+        return first;
+    }
+    (2..10_000).map(|number| format!("{first}-{number}")).find(|name| !taken(name)).unwrap_or(first)
+}
+
+/// Starts a program that keeps the board, and waits until it answers.
+fn load_apart(program: &PathBuf, args: &Args, mut given: Map<String, Value>, wanted: Option<String>) -> Result<String, String> {
+    let path = std::path::absolute(args.must("board")).map_err(|error| error.to_string())?;
+    let folder = if path.is_dir() { Some(path.as_path()) } else { path.parent() };
+    let first =
+        wanted.unwrap_or_else(|| plain(&folder.and_then(|folder| folder.file_name()).unwrap_or_default().to_string_lossy()));
+    let taken = running();
+    let name = free(first, |name| taken.iter().any(|other| other == name));
+    given.insert("board".into(), json!(path));
+    let said = std::env::temp_dir().join(format!("boardsim-{}-{name}.txt", std::process::id()));
+    let failed = |error: std::io::Error| format!("cannot start {}: {error}", program.display());
+    let log = std::fs::File::create(&said).map_err(failed)?;
+    let mut process = Process::new(program);
+    process.args(["serve", &name, &Value::Object(given).to_string()]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(log);
+    std::os::unix::process::CommandExt::process_group(&mut process, 0); // Ctrl-C here does not reach it
+    let mut child = process.spawn().map_err(failed)?;
+    let started = Instant::now();
+    let result = loop {
+        if Remote::connect(&name).is_ok() {
+            break Ok(name);
+        }
+        if child.try_wait().map_err(failed)?.is_some() {
+            let said = std::fs::read_to_string(&said).unwrap_or_default();
+            break Err(said.trim().trim_start_matches("boardsim: ").to_owned());
+        }
+        if started.elapsed() > START_LIMIT {
+            let _ = child.kill();
+            let _ = child.wait();
+            break Err(format!("the board did not start within {} s", START_LIMIT.as_secs()));
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let _ = std::fs::remove_file(said);
+    result
+}
+
+/// "no command mesure; did you mean measure?"
+fn unknown(name: &str) -> String {
+    let name = name.replace('_', " ");
+    let near = |command: &&Command| {
+        let (a, b) = (command.name, name.as_str());
+        a.contains(b) || b.contains(a) || distance(a, b) <= 2
+    };
+    let near: Vec<&str> = all().iter().filter(near).map(|command| command.name).take(4).collect();
+    if near.is_empty() { format!("no command {name}") } else { format!("no command {name}; did you mean {}?", near.join(" or ")) }
+}
+
+/// Letters to change, add or leave out to get from one word to the other.
+fn distance(a: &str, b: &str) -> usize {
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.bytes().enumerate() {
+        let mut corner = std::mem::replace(&mut row[0], i + 1);
+        for (j, y) in b.bytes().enumerate() {
+            let changed = corner + usize::from(x != y);
+            corner = row[j + 1];
+            row[j + 1] = changed.min(corner + 1).min(row[j] + 1);
+        }
+    }
+    row[b.len()]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mistyped_command_gets_a_hint() {
+        assert_eq!((distance("measure", "mesure"), distance("run", "run"), distance("", "abc")), (1, 0, 3));
+        assert!(unknown("mesure").contains("did you mean measure?"));
+        assert!(unknown("serial_reed").contains("serial read"));
+        assert_eq!(unknown("dance"), "no command dance");
+    }
+
+    #[test]
+    fn a_second_board_of_the_same_name_gets_a_number() {
+        assert_eq!(free("a".into(), |_| false), "a");
+        assert_eq!(free("a".into(), |name| ["a", "a-2"].contains(&name)), "a-3");
+    }
+
+    #[test]
+    fn without_a_board_it_says_what_to_do() {
+        let desk = Desk::new(Keep::Here, None);
+        desk.choose("no-such-board-anywhere");
+        let error = desk.call("measure", json!({ "at": "GND" }).as_object().unwrap().clone()).unwrap_err();
+        assert!(error.contains("`load`") || error.contains("which board") || error.contains("no net"), "{error}");
+        assert!(desk.call("measure", Map::new()).unwrap_err().contains("needs at"));
+    }
+}

@@ -89,17 +89,17 @@ export class BoardView {
       const shown = this.parts.get(part.ref);
       if (!shown) continue;
       shown.light = null;
-      if (part.model === "Led") {
+      if (part.model === "Led" || part.model === "DiodeArray") {
         const { x, y } = shown.footprint;
-        const colour = part.params.color ?? "red";
-        shown.light = element("g", { class: "light", opacity: 0 }, this.lights);
-        element("circle", { cx: x, cy: y, r: 0.8, fill: colour, "fill-opacity": 0.35 }, shown.light);
-        element("circle", { cx: x, cy: y, r: 0.33, fill: colour }, shown.light);
+        shown.light = element("g", { class: "light", opacity: 0, fill: "transparent" }, this.lights);
+        element("circle", { cx: x, cy: y, r: 0.8, "fill-opacity": 0.35 }, shown.light);
+        element("circle", { cx: x, cy: y, r: 0.33 }, shown.light);
       }
     }
   }
 
-  update(volts, parts, lit) {
+  /** `glow(ref)` is how bright and in which colour a part shines. */
+  update(volts, parts, glow) {
     for (const entry of this.pads) {
       const next = bucket(entry.net === null ? null : volts[entry.net]);
       if (next !== entry.shown) {
@@ -109,7 +109,10 @@ export class BoardView {
     }
     for (const [ref, shown] of this.parts) {
       shown.group.classList.toggle("dead", parts[ref]?.powered === false);
-      if (shown.light) shown.light.setAttribute("opacity", lit(ref));
+      if (!shown.light) continue;
+      const { light, colour } = glow(ref);
+      shown.light.setAttribute("opacity", light);
+      shown.light.setAttribute("fill", colour);
     }
   }
 

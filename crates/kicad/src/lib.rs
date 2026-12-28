@@ -17,6 +17,7 @@ mod wiring;
 
 pub use cli::run_kicad;
 pub use copper::CopperReport;
+pub use harness::Plug;
 pub use identify::{Coverage, Status};
 pub use layout::{Copper, CopperKind, Footprint, Layout, Pad};
 pub use library::{Entry, Kind, Library};
@@ -108,11 +109,27 @@ impl Loaded {
     }
 }
 
-/// Loads a harness file (`boards/x/board.toml`), its directory, or a bare `KiCad` project, and applies `faults`
-/// in order (syntax in DESIGN.md).
+/// What is different from the board file, or takes its place.
+#[derive(Debug, Clone, Default)]
+pub struct Changes {
+    /// Applied in this order. The syntax is in DESIGN.md.
+    pub faults: Vec<String>,
+    /// Programs for these processors, instead of what the board file gives them.
+    pub programs: Vec<Program>,
+    /// Modules by reference: plugged in, or `None` for one that is taken out.
+    pub plugs: BTreeMap<String, Option<Plug>>,
+}
+
+/// Loads a harness file (`boards/x/board.toml`), its directory, or a bare `KiCad` project, and applies `faults`.
 pub fn load_board(path: &Path, source: Source, faults: &[String]) -> Result<Loaded> {
+    load_with(path, source, &Changes { faults: faults.to_vec(), ..Changes::default() })
+}
+
+pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loaded> {
     let library = open_library(path)?;
-    let harness = Harness::load(path)?;
+    let mut harness = Harness::load(path)?;
+    harness.change(changes)?;
+    let faults = &changes.faults;
     let netlist = Netlist::load(&harness.schematic)?;
 
     let (mut layout, mut routing) = (Layout::default(), Vec::new());

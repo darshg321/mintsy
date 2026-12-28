@@ -1,0 +1,251 @@
+//! The table of all commands. A new feature is one more line here.
+// Commands have one signature, whether they can fail or not.
+#![allow(clippy::unnecessary_wraps)]
+mod act;
+pub mod exec;
+mod library;
+mod look;
+mod record;
+mod serial;
+mod time;
+
+pub use look::plan;
+pub use record::png;
+
+use crate::World;
+use crate::args::{Arg, Args, Kind, may, need};
+use board::Ns;
+use serde_json::{Map, Value, json};
+
+pub struct Command {
+    /// One or two words: "measure", "serial read".
+    pub name: &'static str,
+    /// One line for people and for agents that choose from a list.
+    pub about: &'static str,
+    pub args: &'static [Arg],
+    pub does: Does,
+}
+
+#[derive(Clone, Copy)]
+pub enum Does {
+    /// Needs no running board.
+    Alone(fn(&Args) -> Result<Value, String>),
+    /// Works on the running board.
+    Board(fn(&mut World, &Args) -> Result<Answer, String>),
+    /// Starts, finds or ends a running board: `Desk` does it.
+    Desk,
+}
+
+pub enum Answer {
+    Now(Value),
+    /// Simulated time has to pass first.
+    Later(Wait),
+}
+
+type Early = Box<dyn FnMut(&mut World) -> bool>;
+type Then = Box<dyn FnOnce(&mut World) -> Result<Value, String>>;
+
+pub struct Wait {
+    pub until: Ns,
+    /// Ends the wait before that.
+    pub early: Option<Early>,
+    pub then: Then,
+}
+
+impl Wait {
+    fn until(until: Ns, then: impl FnOnce(&mut World) -> Result<Value, String> + 'static) -> Answer {
+        Answer::Later(Self { until, early: None, then: Box::new(then) })
+    }
+}
+
+impl Command {
+    /// As one word, for clients that allow no spaces: "`serial_read`".
+    pub fn word(&self) -> String {
+        self.name.replace(' ', "_")
+    }
+    /// JSON Schema of the arguments as one object.
+    pub fn schema(&self) -> Value {
+        let property = |arg: &Arg| {
+            let mut schema = arg.kind.schema();
+            schema["description"] = arg.about.into();
+            (arg.name.to_owned(), schema)
+        };
+        let properties: Map<String, Value> = self.args.iter().map(property).collect();
+        let needed: Vec<&str> = self.args.iter().filter(|arg| arg.needed).map(|arg| arg.name).collect();
+        json!({ "type": "object", "properties": properties, "required": needed, "additionalProperties": false })
+    }
+}
+
+const fn command(name: &'static str, about: &'static str, args: &'static [Arg], does: Does) -> Command {
+    Command { name, about, args, does }
+}
+
+const FULL: Arg = may("full", Kind::Flag, "everything there is, instead of the short form");
+const BOARD: Arg =
+    need("board", Kind::Text, "a KiCad project: its folder, .kicad_pro, .kicad_sch or .kicad_pcb; or a board.toml");
+const FAULTS: Arg = may(
+    "faults",
+    Kind::Texts,
+    "break something first: \"cut U2.1\", \"swap U2.13 U2.14\", \"short /SCL GND\", \"value R23 10k\", \"remove R19\", \"move ESC1.M1 J2.4\"",
+);
+const PART: Arg = need("part", Kind::Text, "reference of a part or plug, like U1");
+const PORT: Arg = may("port", Kind::Text, "which serial port: its number, or a part of its name; needed if several are open");
+
+pub fn all() -> &'static [Command] {
+    COMMANDS
+}
+
+/// By name, with spaces or as one word.
+pub fn find(name: &str) -> Option<&'static Command> {
+    COMMANDS.iter().find(|command| command.name == name || command.word() == name)
+}
+
+#[rustfmt::skip] // one block per command
+static COMMANDS: &[Command] = &[
+    // ---- running boards
+    command("load", "Load a board and switch it on; says what is simulated, what is missing in the library and what is wrong", &[
+        BOARD, FAULTS,
+        may("blank", Kind::Flag, "leave the processors without their programs"),
+        may("name", Kind::Text, "what to call it, when several run; its folder's name otherwise"),
+        may("paused", Kind::Flag, "let no time pass until `run`"),
+    ], Does::Desk),
+    command("sessions", "List the boards that are running on this computer", &[], Does::Desk),
+    command("use", "Choose the running board that the next commands are for", &[need("name", Kind::Text, "name from `sessions`")], Does::Desk),
+    command("stop", "Switch a running board off for good", &[may("name", Kind::Text, "which one; the current one otherwise")], Does::Desk),
+    // ---- without a running board
+    command("check", "Look a board over without its programs: parts missing in the library, supplies, wiring, copper against schematic", &[
+        BOARD, FAULTS, FULL,
+    ], Does::Alone(look::check)),
+    command("test", "Run a board with its programs for a while and judge it: supplies, processors, what they print, findings", &[
+        BOARD, FAULTS,
+        may("seconds", Kind::Number, "simulated time, 5 otherwise"),
+    ], Does::Alone(look::test)),
+    command("exec", "Run a program on this computer with the board plugged in, like a flasher or a script; it sees the simulated USB devices and serial ports and no real ones", &[
+        BOARD, need("program", Kind::Texts, "the program and its arguments; on a command line after --"),
+        may("after", Kind::Number, "simulated seconds from power-on to the start of the program, 1 otherwise"),
+        may("blank", Kind::Flag, "do not load the programs that the board file loads over USB"),
+        may("real_time", Kind::Flag, "never faster than the real board"), FAULTS,
+    ], Does::Alone(exec::run)),
+    // ---- what it is
+    command("board", "What is on the board: parts, plugs, programs, supplies, ports, screens, and what the library lacks", &[FULL], Does::Board(look::board)),
+    command("state", "How it is doing now: time, processors, supplies, LEDs, serial ports, findings", &[FULL], Does::Board(look::state)),
+    command("findings", "What is wrong, worst first", &[
+        may("all", Kind::Flag, "small notes too"),
+        may("about", Kind::Text, "only those that name this part or net"),
+    ], Does::Board(look::findings)),
+    command("part", "Everything about one part: state, settings, pins with nets and voltages, library entry", &[PART], Does::Board(look::part)),
+    command("nets", "List nets with their voltages", &[may("like", Kind::Text, "only those whose name contains this")], Does::Board(look::nets)),
+    command("net", "One net: voltage and every pin on it", &[need("net", Kind::Text, "a net, or a pin like U1.5")], Does::Board(look::net)),
+    command("measure", "Voltage at a net or pin, against ground or another one", &[
+        need("at", Kind::Text, "a net, or a pin like U1.5"),
+        may("against", Kind::Text, "the other probe; ground otherwise"),
+    ], Does::Board(look::measure)),
+    // ---- time
+    command("run", "Let time pass: for some seconds, or on and on", &[
+        may("seconds", Kind::Number, "simulated time to run now; the answer comes afterwards"),
+    ], Does::Board(time::run)),
+    command("pause", "Stop time", &[], Does::Board(time::own)),
+    command("step", "Let a short time pass while paused", &[may("seconds", Kind::Number, "0.001 otherwise")], Does::Board(time::step)),
+    command("speed", "How fast time passes while running", &[need("to", Kind::Any, "\"max\", or simulated seconds per second: 1 is real time")], Does::Board(time::own)),
+    command("reset", "Switch the board on again from the start, with its memories as loaded", &[], Does::Board(time::reset)),
+    command("power", "Take all supplies away, give them back, or both one after the other; memories keep their contents", &[
+        need("to", Kind::One(&["on", "off", "cycle"]), "what to do"),
+    ], Does::Board(time::power)),
+    // ---- hands on the board
+    command("settings", "What can be changed about parts: buttons, supplies, what sensors feel, plugs", &[may("part", Kind::Text, "only this part")], Does::Board(act::settings)),
+    command("set", "Change a setting of a part", &[
+        PART, need("key", Kind::Text, "name from `settings`"), need("value", Kind::Any, "new value: a number, true, a text, [x, y, z]"),
+    ], Does::Board(act::set)),
+    command("press", "Press a button and let it go again", &[PART, may("seconds", Kind::Number, "how long, 0.1 otherwise")], Does::Board(act::press)),
+    command("plug", "Plug a module into the board, which is switched on again for it", &[
+        need("name", Kind::Text, "reference for it, like USB1"),
+        need("model", Kind::Text, "what it is; `plugs` lists the models"),
+        need("wires", Kind::Table, "its contacts and where they go: {\"VBUS\": \"J1.A4\", \"GND\": [\"J1.A1\", \"J1.A12\"]}"),
+        may("params", Kind::Table, "its figures, like {\"volts\": 5}"),
+    ], Does::Board(act::plug)),
+    command("unplug", "Take a plug-in module away, which switches the board on again without it", &[need("name", Kind::Text, "its reference")], Does::Board(act::unplug)),
+    command("plugs", "What is plugged in, and what can be", &[], Does::Board(act::plugs)),
+    command("fault", "Break something, and switch the board on again with it", &[need("fault", Kind::Text, "like \"cut U2.1\" or \"short /SCL GND\"")], Does::Board(act::fault)),
+    command("faults", "What has been broken", &[], Does::Board(act::faults)),
+    command("repair", "Undo a fault and switch the board on again", &[may("fault", Kind::Text, "which one; all otherwise")], Does::Board(act::repair)),
+    command("program", "Give a processor another program and switch the board on again", &[
+        need("processor", Kind::Text, "its reference"), need("file", Kind::Text, "firmware or bitstream"),
+        may("into", Kind::Text, "put it into this memory chip before power-on"),
+        may("offset", Kind::Whole, "bytes from the start of that chip"),
+        may("over", Kind::Text, "load it through this USB chip after power-on"),
+        may("pins", Kind::Table, "what the programming tool drives there: {\"cs\": \"ADBUS3\"}"),
+    ], Does::Board(act::program)),
+    command("memory", "Read a memory chip or card, or save it to a file", &[
+        PART, may("offset", Kind::Whole, "first byte"), may("length", Kind::Whole, "bytes to show, 256 otherwise"),
+        may("file", Kind::Text, "write all of it here"),
+    ], Does::Board(act::memory)),
+    // ---- serial ports and USB
+    command("usb", "USB devices of the board that a computer sees, with their serial ports", &[], Does::Board(serial::usb)),
+    command("usb connect", "Plug the USB devices of the board into this computer, where every program and the usual drivers find them", &[], Does::Board(serial::connect)),
+    command("usb disconnect", "Take them out again; the serial ports are then for the commands here", &[], Does::Board(serial::disconnect)),
+    command("setup usb", "What an administrator has to allow once for `usb connect`, as commands to run; nothing is run", &[], Does::Alone(serial::setup)),
+    command("serial list", "Serial ports of the board", &[], Does::Board(serial::list)),
+    command("serial read", "What a serial port received since the last read", &[
+        PORT, may("seconds", Kind::Number, "wait at most this long, in simulated time"),
+        may("until", Kind::Text, "wait until this text has come"),
+    ], Does::Board(serial::read)),
+    command("serial write", "Send a line to the board", &[
+        need("text", Kind::Text, "a line end is added"), PORT, may("raw", Kind::Flag, "add no line end"),
+    ], Does::Board(serial::write)),
+    command("serial open", "Open a serial port, which can reset some boards, or change its speed", &[
+        PORT, may("baud", Kind::Whole, "115200 otherwise"),
+    ], Does::Board(serial::open)),
+    command("serial close", "Close a serial port", &[PORT], Does::Board(serial::close)),
+    // ---- instruments
+    command("capture", "Logic analyser: edges, frequencies and decoded bytes of nets", &[
+        need("nets", Kind::Texts, "nets or pins"), may("seconds", Kind::Number, "0.005 otherwise"),
+        may("file", Kind::Text, "write a VCD file for PulseView or GTKWave"), FULL,
+    ], Does::Board(record::capture)),
+    command("scope", "Oscilloscope: voltages of nets over time", &[
+        need("nets", Kind::Texts, "nets or pins"), may("seconds", Kind::Number, "0.01 otherwise"),
+        may("samples", Kind::Whole, "200 otherwise"), FULL,
+    ], Does::Board(record::scope)),
+    command("screen", "Picture on a display or monitor", &[
+        may("part", Kind::Text, "which one, if there are several"), may("file", Kind::Text, "write a PNG file here; the picture itself comes back otherwise"),
+    ], Does::Board(record::screen)),
+    command("sound", "Listen to a speaker", &[
+        may("part", Kind::Text, "which one, if there are several"), may("seconds", Kind::Number, "1 otherwise"),
+        may("file", Kind::Text, "write a WAV file here"),
+    ], Does::Board(record::sound)),
+    // ---- parts library
+    command("parts list", "Everything in the parts library", &[may("category", Kind::Text, "only this one, like sensors")], Does::Alone(library::list)),
+    command("parts search", "Find library entries by name, part number or description", &[need("text", Kind::Text, "what to look for")], Does::Alone(library::search)),
+    command("parts show", "One library entry: datasheet, figures, what is not simulated", &[need("entry", Kind::Text, "its name from `parts search`")], Does::Alone(library::show)),
+    command("parts missing", "Parts of a board that the library does not have, or only roughly", &[BOARD], Does::Alone(library::missing)),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn the_table_is_fit_for_every_client() {
+        let words: BTreeSet<String> = COMMANDS.iter().map(Command::word).collect();
+        assert_eq!(words.len(), COMMANDS.len(), "names are unique");
+        for command in COMMANDS {
+            // names of MCP tools: letters, digits, underscore and dash, at most 64
+            assert!(
+                command.word().bytes().all(|b| b.is_ascii_lowercase() || b == b'_') && command.word().len() <= 64,
+                "{}",
+                command.name
+            );
+            assert!(command.about.len() > 8 && command.about.len() < 170 && !command.about.ends_with('.'), "{}", command.name);
+            let names: BTreeSet<&str> = command.args.iter().map(|arg| arg.name).collect();
+            assert_eq!(names.len(), command.args.len(), "{}", command.name);
+            let first_optional = command.args.iter().position(|arg| !arg.needed).unwrap_or(command.args.len());
+            assert!(
+                command.args[first_optional..].iter().all(|arg| !arg.needed),
+                "{}: needed arguments come first",
+                command.name
+            );
+            assert_eq!(command.schema()["type"], "object");
+            assert!(std::ptr::eq(find(command.name).unwrap(), find(&command.word()).unwrap()));
+        }
+    }
+}
