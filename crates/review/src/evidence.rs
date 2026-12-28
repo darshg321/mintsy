@@ -1,13 +1,14 @@
 //! What the running board showed beats what was computed for it.
-use crate::{Area, Basis, Board, Place, Remark, Seen, Sure, Verdict};
+use crate::{Area, Basis, Board, Open, Place, Remark, Seen, Sure, Verdict};
 use physics::Unit;
+use std::fmt::Write;
 
 /// Corrects the remarks that a run with the copper in the circuit has answered, and adds what only it knows.
-pub fn apply(board: &Board, remarks: &mut Vec<Remark>) {
+pub fn apply(board: &Board, open: &[Open], remarks: &mut Vec<Remark>) {
     let Some(run) = &board.run else { return };
     let Some(seen) = run.seen.as_ref().filter(|_| run.with_programs) else { return };
     disturbed(board, seen, run.seconds, remarks);
-    sags(board, seen, remarks);
+    sags(board, seen, open.iter().any(|own| !own.is_plug), remarks);
     field(seen, remarks);
 }
 
@@ -30,6 +31,22 @@ fn disturbed(board: &Board, seen: &Seen, seconds: f64, remarks: &mut Vec<Remark>
             .collect();
         let Some(worst) = own().map(|own| own.volts).reduce(f64::max) else { continue };
         let volts = physics::readable(worst, Unit::Volt);
+        // a run answers for the lines that moved: what was computed for one that stood still remains
+        let is_answered = |old: &Remark| {
+            let by = old.places.first().and_then(|place| place.nets.first());
+            by.is_none_or(|by| seen.moved.contains(by))
+        };
+        if crossed.is_empty()
+            && let Some(old) =
+                remarks.iter_mut().find(|old| old.rule == rule && old.verdict <= Verdict::Minor && !is_answered(old))
+        {
+            let by = old.places.first().and_then(|place| place.nets.first()).cloned().unwrap_or_default();
+            let _ = write!(
+                old.reason,
+                " In {seconds:.1} s with its programs nothing was sent on {by}, so the run does not answer it."
+            );
+            continue;
+        }
         let remark = if crossed.is_empty() {
             let why = if coupled {
                 format!(
@@ -68,7 +85,7 @@ fn disturbed(board: &Board, seen: &Seen, seconds: f64, remarks: &mut Vec<Remark>
     }
 }
 
-fn sags(board: &Board, seen: &Seen, remarks: &mut Vec<Remark>) {
+fn sags(board: &Board, seen: &Seen, is_open: bool, remarks: &mut Vec<Remark>) {
     const ALLOWED: f64 = 0.05;
     let volts = |net: &str| board.layout.nets.iter().position(|own| own == net).and_then(|net| board.circuit.nets[net].volts);
     let mut found: Vec<(f64, f64, Place)> = Vec::new();
@@ -86,6 +103,8 @@ fn sags(board: &Board, seen: &Seen, remarks: &mut Vec<Remark>) {
     let volts = physics::readable(*volts, Unit::Volt);
     let (verdict, title) = if deep > 0 {
         (Verdict::Worth, format!("Chips whose supply dips while the board runs: {deep}"))
+    } else if is_open {
+        (Verdict::Fine, "The simulated chips keep their supply while the board runs".to_owned())
     } else {
         (Verdict::Fine, "The chips keep their supply while the board runs".to_owned())
     };

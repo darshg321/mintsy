@@ -30,6 +30,7 @@ input_levels = { value = [0.2, 0.8], page = 31, source = "table 26: VIL and VIH 
 csb_pull_up = { value = 120000, page = 31, source = "table 26, typical", quote = "Rpull Internal pull-up 70 120 190 kΩ" }
 spi_max_hz = { value = 10000000, page = 34, source = "table 28", quote = "SPI clock input frequency F_spi 0 10 MHz" }
 i2c_addresses = { value = [118, 119], page = 28, source = "section 5.2, by SDO", quote = ["1110110 (0x76)", "1110111 (0x77)"] }
+i2c_max_hz = { value = 3400000, page = 2, source = "key features", quote = "I²C (up to 3.4 MHz)" }
 start_up_us = { value = 1900, page = 8, source = "table 2", quote = "Start-up time tstartup Time to first 2 ms", derived = "just below the 2 ms after which a master may ask" }
 trim_copied_us = { value = 2000, page = 8, source = "table 2", quote = "Start-up time tstartup Time to first 2 ms" }
 chip_id = { value = 88, page = 24, source = "table 18", quote = "chip_id[7:0], which is 0x58" }

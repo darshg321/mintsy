@@ -21,6 +21,8 @@ pub(crate) struct Nor {
     /// Bytes since the select line went low, and the command.
     count: usize,
     code: u8,
+    /// The command before this selection.
+    last: u8,
     address: usize,
     /// Reads go on without a command after the mode bits asked for it.
     continuous: bool,
@@ -38,6 +40,14 @@ impl Nor {
         self.address = 0;
         self.page.clear();
         self.data.clear();
+    }
+    /// Until when the last question, asked again, has the same answer; 0 if it was not one for the state.
+    pub fn same_until(&self, now: Ns) -> Ns {
+        match if self.count == 0 { self.last } else { self.code } {
+            0x05 | 0x35 | 0x15 if self.is_busy(now) => self.busy_until,
+            0x05 | 0x35 | 0x15 => Ns::MAX,
+            _ => 0,
+        }
     }
     fn is_busy(&self, now: Ns) -> bool {
         now < self.busy_until
@@ -93,6 +103,7 @@ impl Nor {
 
     /// The select line goes up: what was asked for begins.
     pub fn deselect(&mut self, now: Ns) {
+        self.last = self.code;
         let complete = self.count == 4;
         // two bytes of ones end the continuous mode, whatever they were meant to be (8.2.36)
         if self.count > 0 && self.count < 4 && self.code == 0xEB {

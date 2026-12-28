@@ -1,10 +1,11 @@
 //! Widths of copper and gaps between nets.
-use super::{Check, Sample};
+use super::{Check, GIVEN, STAYS, Sample};
 use crate::circuit::Role;
 use crate::maker::{Of, Standing};
 use crate::pieces::{Piece, What};
 use crate::{Area, Place, Remark, Sure, Verdict};
-use kicad::layout::{Point, Shape};
+use kicad::layout::{Bounds, NetId, Point, Shape};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub fn look(check: &mut Check) {
     let tracks = tracks(check);
@@ -23,6 +24,7 @@ pub fn look(check: &mut Check) {
         let remark = remark.sure(Sure::Likely, crate::Basis::Drawing).source("the board file").places(touching);
         check.out.push(remark);
     }
+    not_connected(check);
     let (edge, areas) = edge(check);
     check.judge(Of::Edge, edge);
     if let Some((gap, _)) = areas.first() {
@@ -33,6 +35,25 @@ pub fn look(check: &mut Check) {
         let remark = remark.improve("Set the clearance to the edge in Board Setup and fill the zones again.");
         check.out.push(remark.places(areas.into_iter().map(|(_, place)| place).collect()));
     }
+}
+
+/// What the schematic joins and the copper does not.
+fn not_connected(check: &mut Check) {
+    let open = &check.board.in_pieces;
+    let Some((_, words)) = open.first() else { return };
+    // an area without its filling in the file is filled when the files for the maker are written
+    let is_unfilled =
+        check.board.layout.zones.iter().any(|own| own.keepout.is_none() && own.layers != 0 && own.filled.is_empty());
+    let mut why = format!("{words}.");
+    if is_unfilled {
+        why += " Some areas have no filling in the file, so it may be only that: fill them (B) and look again.";
+    }
+    let places = open.iter().map(|(net, _)| Place { nets: vec![net.clone()], ..Place::default() }).collect();
+    let verdict = if is_unfilled { Verdict::Worth } else { Verdict::Serious };
+    let title = format!("Nets that the copper does not join: {}", open.len());
+    let remark = Remark::new("not-connected", Area::Making, verdict, title, why)
+        .improve("Draw what is missing: KiCad's DRC lists it as unconnected items.");
+    check.out.push(remark.source("the board file against the schematic").places(places));
 }
 
 fn tracks(check: &Check) -> Vec<Sample> {
@@ -67,16 +88,11 @@ fn gaps(check: &Check) -> (Vec<Sample>, Vec<Sample>, Vec<Place>) {
     let (mut gaps, mut pads, mut touching) = (Vec::new(), Vec::new(), Vec::new());
     let board = check.board;
     let pieces = &board.pieces;
-    let is_tie = |piece: &Piece| match piece.what {
-        What::Pad(pad) => board.is_net_tie(&board.layout.pads[pad]),
-        What::Drawing(index) => {
-            let part = board.layout.drawings[index].part.and_then(|part| board.layout.parts.get(part));
-            // copper drawn without a net belongs to whatever it touches
-            piece.net.is_none() || part.is_some_and(|part| part.is_net_tie)
-        }
-        _ => false,
-    };
+    // copper drawn without a net belongs to whatever it touches
+    let is_loose = |piece: &Piece| matches!(piece.what, What::Drawing(_)) && piece.net.is_none();
     let is_smd = |piece: &Piece| matches!(piece.what, What::Pad(pad) if board.layout.pads[pad].is_smd);
+    // which nets a piece of copper without one touches
+    let mut joins: BTreeMap<usize, Vec<(NetId, Place)>> = BTreeMap::new();
     for layer in 0..board.layers() {
         let case = check.case(layer);
         let Some(reach) = check.reach(Of::Gap, &case) else { continue };
@@ -84,11 +100,23 @@ fn gaps(check: &Check) -> (Vec<Sample>, Vec<Sample>, Vec<Place>) {
         for (index, one) in pieces.all.iter().enumerate().filter(|(_, piece)| piece.layer == layer) {
             for other_index in pieces.near(layer, &one.shape.bounds, wide).filter(|other| *other > index) {
                 let other = &pieces.all[other_index];
-                if one.net == other.net || one.what == other.what || is_tie(one) || is_tie(other) {
+                if one.net == other.net || one.what == other.what || is_loose(one) && is_loose(other) {
+                    continue;
+                }
+                if is_loose(one) || is_loose(other) {
+                    let (own, theirs) = if is_loose(one) { (index, other) } else { (other_index, one) };
+                    if let (Some((gap, at)), Some(net)) = (one.shape.gap(&other.shape, 0.001), theirs.net)
+                        && gap <= 0.0
+                    {
+                        joins.entry(own).or_default().push((net, between(check, one, other, at)));
+                    }
                     continue;
                 }
                 let are_pads = is_smd(one) && is_smd(other);
                 let Some((gap, at)) = one.shape.gap(&other.shape, if are_pads { wide } else { reach }) else { continue };
+                if board.is_joined(one, other, at) {
+                    continue;
+                }
                 let place = between(check, one, other, at);
                 if gap <= 0.0 {
                     if one.net.is_some() && other.net.is_some() {
@@ -101,6 +129,16 @@ fn gaps(check: &Check) -> (Vec<Sample>, Vec<Sample>, Vec<Place>) {
                 }
                 gaps.push(Sample::new(gap, place, case));
             }
+        }
+    }
+    for (own, joined) in joins {
+        let nets: BTreeSet<NetId> = joined.iter().map(|(net, _)| *net).collect();
+        if nets.len() > 1 && !board.is_tie(&pieces.all[own], &nets) {
+            // the places where it meets the first and another net
+            let first = joined[0].0;
+            let mut place = joined[0].1.clone();
+            place.nets.extend(joined.iter().find(|(net, _)| *net != first).and_then(|(net, _)| board.net(Some(*net))));
+            touching.push(place);
         }
     }
     (gaps, pads, touching)
@@ -116,6 +154,7 @@ fn edge(check: &Check) -> (Vec<Sample>, Vec<(f64, Place)>) {
         for layer in 0..board.layers() {
             let case = check.case(layer);
             let Some(reach) = check.reach(Of::Edge, &case) else { continue };
+            let back = check.limit(Of::Edge, &case).and_then(|limit| limit.least).unwrap_or(reach);
             for index in board.pieces.near(layer, &edge.bounds, reach) {
                 let piece = &board.pieces.all[index];
                 let is_part_of_edge = matches!(piece.what, What::Pad(pad) if is_at_edge(check, pad, &edge));
@@ -131,7 +170,10 @@ fn edge(check: &Check) -> (Vec<Sample>, Vec<(f64, Place)>) {
                     // a socket that is let into the edge has its pads there
                     let is_given =
                         matches!(piece.what, What::Pad(pad) if sits_at_edge(check, board.layout.pads[pad].part, &edge));
-                    samples.push(Sample { is_given, ..Sample::new(gap, place, case) });
+                    let can_be_cut = stays(check, piece, back - gap);
+                    // the mill holds 0.2 mm; nearer than half of that it cuts for certain
+                    let eased = is_given.then_some(GIVEN).or((can_be_cut && gap >= back / 2.0 - 0.0005).then_some(STAYS));
+                    samples.push(Sample { eased, can_be_cut, ..Sample::new(gap, place, case) });
                 } else if check.limit(Of::Edge, &case).is_some_and(|limit| limit.judge(gap).0 >= Standing::Risky) {
                     areas.push((gap, Place { value: Some(super::round(gap)), ..place }));
                 }
@@ -142,6 +184,25 @@ fn edge(check: &Check) -> (Vec<Sample>, Vec<(f64, Place)>) {
     (samples, areas)
 }
 
+/// Whether enough of this copper is left if so much of its side is cut away.
+pub(super) fn stays(check: &Check, piece: &Piece, cut: f64) -> bool {
+    /// About what any maker can etch.
+    const LEAST: f64 = 0.1;
+    match piece.what {
+        What::Track(track) => {
+            let width = check.board.tracks()[track].width;
+            width - cut >= LEAST.max(width / 2.0) - 1e-6
+        }
+        // enough of the ring to hold on to
+        What::Via(via) => check.board.vias()[via].ring() - cut >= LEAST / 2.0,
+        What::Pad(pad) => {
+            let pad = &check.board.layout.pads[pad];
+            pad.hole.is_none_or(|hole| super::holes::ring(pad, &hole) - cut >= LEAST / 2.0)
+        }
+        What::Zone(_) | What::Drawing(_) => true,
+    }
+}
+
 fn is_at_edge(check: &Check, pad: usize, edge: &Shape) -> bool {
     let pad = &check.board.layout.pads[pad];
     pad.is_castellated || pad.shapes.iter().any(|shape| shape.touches(edge, 0.0))
@@ -150,8 +211,10 @@ fn is_at_edge(check: &Check, pad: usize, edge: &Shape) -> bool {
 /// Whether the edge runs through the part.
 fn sits_at_edge(check: &Check, part: usize, edge: &Shape) -> bool {
     let layout = &check.board.layout;
-    let boxes = layout.pads_of(part).iter().filter_map(kicad::layout::Pad::bounds);
-    let Some(bounds) = boxes.reduce(kicad::layout::Bounds::joined) else { return false };
+    // a socket that sits in a cutout has its pads beside it and its body over it
+    let body = layout.parts[part].courtyard.iter().flatten().flatten().map(|at| Bounds { min: *at, max: *at });
+    let boxes = layout.pads_of(part).iter().filter_map(kicad::layout::Pad::bounds).chain(body);
+    let Some(bounds) = boxes.reduce(Bounds::joined) else { return false };
     let (a, b) = (bounds.min, bounds.max);
     Shape::polygon(vec![a, Point::new(b.x, a.y), b, Point::new(a.x, b.y)], 0.0).touches(edge, 0.0)
 }

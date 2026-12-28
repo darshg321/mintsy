@@ -44,6 +44,31 @@ title = "Controlled Impedance PCB Parameters and Stackup"
 url = "https://jlcpcb.com/impedance"
 read = "2026-12-28"
 
+[[page]]
+id = "slots"
+title = "How to Design and Manufacture Reliable Slot Holes in PCBs"
+url = "https://jlcpcb.com/blog/reliable-pcb-slot-holes-design"
+read = "2026-12-28"
+
+[[page]]
+id = "bare"
+title = "Why Accurate NPTH Design Matters for Reliable PCB Manufacturing"
+url = "https://jlcpcb.com/blog/npth-design-guide"
+read = "2026-12-28"
+
+[[page]]
+id = "damage"
+title = "How to Avoid Damaged Traces and Pads"
+url = "https://jlcpcb.com/blog/224-how-to-avoid-damaged-traces-and-pads"
+read = "2026-12-28"
+
+[[page]]
+id = "order"
+title = "Instructions for ordering"
+url = "https://jlcpcb.com/help/article/instructions-for-ordering"
+read = "2026-12-28"
+
+# `beyond` without a quote is not on the pages either: it is how such boards come out, and what customers tell.
 # `risky` is not on the pages. It is what the tolerances on them leave: holes sit within 0.075 mm, the mill holds 0.1 mm.
 
 # ---------------------------------------------------------------- the board as a whole
@@ -100,21 +125,26 @@ quote = "FR4(6-layer and above): 656 × 586 mm"
 of = "thickness"
 when = { layers = "<=10" }
 one_of = [0.4, 0.6, 0.8, 1.0, 1.2, 1.6, 2.0]
+beyond = "order"
 page = "board"
 quote = "Thickness for FR4 are: 0.4/0.6/0.8/1.0/1.2/1.6/2.0 mm"
+beyond_quote = "We recommend specifying the desired finished thickness in the order notes or stack-up drawing"
 
 [[limit]]
 of = "thickness"
 when = { layers = ">=12" }
 least = 0.4
 most = 4.5
+beyond = "order"
 page = "board"
 quote = "0.4 – 4.5 mm"
+beyond_quote = "We recommend specifying the desired finished thickness in the order notes or stack-up drawing"
 
 [[limit]]
 of = "copper_outer"
 when = { layers = "1-2" }
 one_of = [1.0, 2.0, 2.5, 3.5, 4.5]
+beyond = "order"
 page = "board"
 quote = "2-layer: 1 oz / 2 oz / 2.5 oz / 3.5 oz / 4.5oz"
 
@@ -122,14 +152,17 @@ quote = "2-layer: 1 oz / 2 oz / 2.5 oz / 3.5 oz / 4.5oz"
 of = "copper_outer"
 when = { layers = ">=3" }
 one_of = [1.0, 2.0]
+beyond = "order"
 page = "board"
 quote = "Multi-layer: 1 oz / 2 oz"
 
 [[limit]]
 of = "copper_inner"
 one_of = [0.5, 1.0, 2.0]
+beyond = "order"
 page = "board"
 quote = "0.5 oz / 1 oz / 2 oz"
+beyond_quote = "Finished copper weight of inner layer is 0.5oz by default."
 
 # ---------------------------------------------------------------- copper
 
@@ -152,6 +185,7 @@ of = "track"
 when = { layers = ">=3", copper = "<=1" }
 least = 0.076
 normal = 0.09
+risky = 0.07
 page = "extra"
 quote = "If the trace width or spacing of multi-layer boards is 3.0-3.5mil, extra cost will be charged"
 note = "20 % of the order for 4 to 8 layers, 30 % from 10 layers on; meant for the fan-out of BGAs."
@@ -161,6 +195,7 @@ of = "gap"
 when = { layers = ">=3", copper = "<=1" }
 least = 0.076
 normal = 0.09
+risky = 0.07
 page = "extra"
 quote = "If the trace width or spacing of multi-layer boards is 3.0-3.5mil, extra cost will be charged"
 note = "20 % of the order for 4 to 8 layers, 30 % from 10 layers on; meant for the fan-out of BGAs."
@@ -240,7 +275,7 @@ of = "smd_gap"
 least = 0.15
 page = "board"
 quote = "SMD pad to pad clearance (different nets) | 0.15mm"
-below = "poor"
+beyond = "poor"
 note = "It limits the solder paste and the mask between the pads, not the etching."
 
 [[limit]]
@@ -249,6 +284,8 @@ least = 0.2
 risky = 0.1
 page = "board"
 quote = "Copper clearance from routed board edges: ≧0.2 mm"
+beyond_page = "damage"
+beyond_quote = "Insufficient clearance can lead to damaged traces and pads, resulting in defective boards."
 
 [[limit]]
 of = "edge_scored"
@@ -293,6 +330,8 @@ quote = "0.1mm or 0.15mm hole size with any size via diameter, and 0.2mm or 0.25
 of = "ring_via"
 least = 0.05
 advised = 0.075
+beyond = "asks"
+risky = 0.0
 page = "board"
 quote = "Via diameter should be 0.1mm(0.15mm preferred) larger than Via hole size."
 
@@ -300,8 +339,9 @@ quote = "Via diameter should be 0.1mm(0.15mm preferred) larger than Via hole siz
 of = "ring_pad"
 when = { layers = "1-2", copper = "<=1" }
 least = 0.18
-risky = 0.075
+risky = 0.03
 advised = 0.25
+beyond = "asks"
 page = "board"
 quote = "1 oz: Recommended 0.25 mm or above; absolute minimum 0.18 mm"
 
@@ -309,8 +349,9 @@ quote = "1 oz: Recommended 0.25 mm or above; absolute minimum 0.18 mm"
 of = "ring_pad"
 when = { layers = ">=3", copper = "<=1" }
 least = 0.15
-risky = 0.075
+risky = 0.03
 advised = 0.20
+beyond = "asks"
 page = "board"
 quote = "1 oz: Recommended 0.20 mm or above; absolute minimum 0.15 mm"
 
@@ -318,6 +359,8 @@ quote = "1 oz: Recommended 0.20 mm or above; absolute minimum 0.15 mm"
 of = "ring_pad"
 when = { copper = ">=2" }
 least = 0.254
+beyond = "asks"
+risky = 0.03
 page = "board"
 quote = "2 oz: 0.254 mm or above"
 
@@ -330,13 +373,18 @@ quote = "This is to allow a 0.2 mm ring of copper to be removed around the hole 
 [[limit]]
 of = "drill_bare"
 least = 0.5
+beyond = "asks"
 page = "board"
 quote = "Min. Non-plated holes | 0.50mm"
+beyond_page = "bare"
+beyond_quote = "Holes that are smaller in diameter are not NPTH, but plated holes."
 
 [[limit]]
 of = "slot_plated"
 when = { layers = "1-2" }
 least = 0.5
+beyond = "asks"
+risky = 0.3
 page = "board"
 quote = "2-layer: 0.5mm"
 
@@ -344,6 +392,8 @@ quote = "2-layer: 0.5mm"
 of = "slot_plated"
 when = { layers = ">=3" }
 least = 0.35
+beyond = "asks"
+risky = 0.3
 page = "board"
 quote = "Multi-layer: 0.35mm"
 
@@ -355,21 +405,25 @@ quote = "The length of the slot should be at least 2 times of the width."
 
 [[limit]]
 of = "slot_bare"
-least = 0.8
+least = 1.0
 normal = 1.0
+beyond = "asks"
+risky = 0.5
 page = "board"
 quote = "The minimum Non-Plated Slot Width is 1.0mm"
-note = "The page about extra costs speaks of slots from 0.8 mm on."
+note = "The page says nothing about narrower ones. 1.0 mm is for the mill; a short slot can be drilled like a row of holes."
 
 [[limit]]
 of = "holes_via"
 least = 0.2
+beyond = "asks"
 page = "board"
 quote = "Via Hole-to-Hole Spacing | 0.2mm"
 
 [[limit]]
 of = "holes_pad"
 least = 0.45
+beyond = "asks"
 page = "board"
 quote = "Pad Hole-to-Hole Spacing | 0.45mm"
 
@@ -377,7 +431,7 @@ quote = "Pad Hole-to-Hole Spacing | 0.45mm"
 of = "hole_copper_via"
 when = { side = "inner" }
 least = 0.2
-risky = 0.15
+risky = 0.1
 page = "board"
 quote = "Inner layer via hole to copper clearance | 0.2mm"
 
@@ -385,7 +439,7 @@ quote = "Inner layer via hole to copper clearance | 0.2mm"
 of = "hole_copper_via"
 when = { side = "outer" }
 least = 0.2
-risky = 0.15
+risky = 0.1
 page = "board"
 quote = "Via hole to Track | 0.2mm"
 
@@ -393,6 +447,7 @@ quote = "Via hole to Track | 0.2mm"
 of = "hole_copper_pad"
 when = { side = "inner" }
 least = 0.3
+risky = 0.15
 page = "board"
 quote = "Inner layer PTH pad hole to copper clearance | 0.3mm"
 
@@ -400,7 +455,7 @@ quote = "Inner layer PTH pad hole to copper clearance | 0.3mm"
 of = "hole_copper_pad"
 when = { side = "outer" }
 least = 0.28
-risky = 0.2
+risky = 0.15
 advised = 0.35
 page = "board"
 quote = "0.35mm is recommended, minimum 0.28mm"
@@ -408,9 +463,10 @@ quote = "0.35mm is recommended, minimum 0.28mm"
 [[limit]]
 of = "hole_copper_bare"
 least = 0.2
-risky = 0.15
+risky = 0.1
 page = "board"
 quote = "NPTH to Track | 0.2mm"
+note = "The copper is taken back from the hole by about 0.2 mm, so that it stays bare."
 
 [[limit]]
 of = "holes_per_m2"
@@ -421,12 +477,14 @@ quote = "for orders with over 150,000 drill holes per square meter, an extra cos
 [[limit]]
 of = "castellated_drill"
 least = 0.5
+beyond = "asks"
 page = "board"
 quote = "Hole diameter (Φ): ≥ 0.5 mm"
 
 [[limit]]
 of = "castellated_gap"
 least = 0.5
+beyond = "asks"
 page = "board"
 quote = "Hole to hole (D): ≥ 0.5 mm"
 
@@ -436,7 +494,7 @@ quote = "Hole to hole (D): ≥ 0.5 mm"
 of = "mask_web"
 when = { copper = "<=1" }
 least = 0.10
-below = "poor"
+beyond = "poor"
 page = "board"
 quote = "Min. pad spacing: 0.10 mm (green, red, yellow, blue, purple)"
 note = "0.13 mm for black and white. Between narrower pads there is no mask, and solder may bridge them."
@@ -445,38 +503,42 @@ note = "0.13 mm for black and white. Between narrower pads there is no mask, and
 of = "mask_web"
 when = { copper = ">=2" }
 least = 0.20
-below = "poor"
+beyond = "poor"
 page = "board"
 quote = "Min. pad spacing: 0.20 mm (any color)"
 
 [[limit]]
 of = "mask_track"
 least = 0.09
-below = "poor"
+beyond = "poor"
 page = "board"
 quote = "Keep at least 0.09 mm clearance between soldermask openings and neighboring traces."
 
 [[limit]]
 of = "silk_line"
 least = 0.15
-below = "poor"
+beyond = "poor"
 page = "board"
 quote = "Characters width less than 0.15mm will be unidentifiable."
+beyond_page = "order"
+beyond_quote = "Usually, we will not check and modify silkscreen in the Gerber file, but the texts may be widened into 0.15mm if it is not enough."
 
 [[limit]]
 of = "silk_height"
 least = 1.0
-below = "poor"
+beyond = "poor"
 page = "board"
 quote = "Characters height less than 40 mil(1.0mm) will be unidentifiable."
 
 [[limit]]
 of = "silk_pad"
 least = 0.15
-below = "poor"
+beyond = "poor"
 page = "board"
 quote = "The Minimum Distance Between Pad and Silkscreen is 0.15mm."
 note = "The maker cuts away what is nearer."
+beyond_page = "order"
+beyond_quote = "When the silkscreen overlaps with the openings, we will follow the principle of prioritizing the openings."
 
 [[limit]]
 of = "bga_pad"

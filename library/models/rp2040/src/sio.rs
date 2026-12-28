@@ -18,7 +18,7 @@ const ADD_RAW: u32 = 1 << 18;
 const BLEND: u32 = 1 << 21;
 const CLAMP: u32 = 1 << 22;
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Divider {
     dividend: u32,
     divisor: u32,
@@ -47,7 +47,7 @@ impl Divider {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Interpolator {
     accum: [u32; 2],
     base: [u32; 3],
@@ -162,8 +162,6 @@ pub(crate) struct Sio {
     locks: u32,
     dividers: [Divider; 2],
     interpolators: [[Interpolator; 2]; 2],
-    /// The cores have written to the mailbox or taken a lock at this time.
-    pub shared: Cycles,
 }
 
 impl Sio {
@@ -189,7 +187,26 @@ impl Sio {
     }
 }
 
+/// What a core can change here without anybody else noticing it, if it puts everything back.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Private {
+    locks: u32,
+    divider: Divider,
+    interpolators: [Interpolator; 2],
+    pins: [u64; 2],
+}
+
 impl Soc {
+    pub(crate) fn sio_private(&self, core: usize, now: Cycles) -> Private {
+        let divider = self.sio.dividers[core];
+        Private {
+            locks: self.sio.locks,
+            divider: Divider { ready_at: divider.ready_at.saturating_sub(now), ..divider },
+            interpolators: self.sio.interpolators[core],
+            pins: [self.gpio.out[function::SIO], self.gpio.oe[function::SIO]],
+        }
+    }
+
     /// A write to the GPIO registers: level words of bank 0 or QSPI, as value, set, clear, toggle.
     fn sio_pins(&mut self, offset: u32, value: u32) {
         let (word, bank) = match offset {
@@ -224,7 +241,6 @@ impl Soc {
                 sio.status[core] | u32::from(!sio.fifo[core].is_empty()) | u32::from(sio.fifo[core ^ 1].len() < FIFO) << 1
             }
             0x58 => {
-                self.sio.shared = now;
                 let value = self.sio.fifo[core].pop_front();
                 if value.is_none() {
                     self.sio.status[core] |= 8; // ROE
@@ -252,7 +268,6 @@ impl Soc {
                 let bit = 1 << ((offset - 0x100) / 4);
                 let free = self.sio.locks & bit == 0;
                 self.sio.locks |= bit;
-                self.sio.shared = now;
                 if free { bit } else { 0 }
             }
             _ => 0,
@@ -268,7 +283,6 @@ impl Soc {
                 self.irq_changed();
             }
             0x54 => {
-                self.sio.shared = now;
                 if self.sio.fifo[core ^ 1].len() < FIFO {
                     self.sio.fifo[core ^ 1].push_back(value);
                 } else {
@@ -292,7 +306,6 @@ impl Soc {
             }
             0x100..=0x17C => {
                 self.sio.locks &= !(1 << ((offset - 0x100) / 4));
-                self.sio.shared = now;
             }
             _ => {}
         }
@@ -302,15 +315,8 @@ impl Soc {
     pub(crate) fn sio_steady(&self, offset: u32) -> Cycles {
         match offset {
             0x04 | 0x08 => self.gpio_steady(),
-            // a lock that was taken already
-            0x100..=0x17C => {
-                if self.sio.shared == self.now && self.sio.locks & (1 << ((offset - 0x100) / 4)) == 0 {
-                    0
-                } else {
-                    NEVER
-                }
-            }
-            0x58 | 0x70 | 0x78..=0xFC => 0,
+            0x58 => 0,
+            // locks, dividers and interpolators change when they are read, which `Private` knows about
             _ => NEVER,
         }
     }

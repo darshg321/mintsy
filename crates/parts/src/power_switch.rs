@@ -85,6 +85,9 @@ impl Part for LoadSwitch {
     fn is_electrical(&self) -> bool {
         true
     }
+    fn held_off_by(&self) -> Option<PinId> {
+        self.pins.as_ref().filter(|_| self.mode == Mode::Off).and_then(|pins| pins.enable)
+    }
     fn settle(&mut self, ctx: &mut Ctx) {
         let Some(pins) = &self.pins else { return };
         let ground = pins.ground.and_then(|pin| ctx.volts(pin));

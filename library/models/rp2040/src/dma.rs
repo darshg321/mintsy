@@ -113,7 +113,7 @@ impl Dma {
     pub fn irq(&self, line: usize) -> bool {
         self.raised & self.enable[line] | self.force[line] != 0
     }
-    fn is_busy(&self) -> bool {
+    pub fn is_busy(&self) -> bool {
         self.channels.iter().any(|channel| channel.busy && channel.ctrl & EN != 0)
     }
 

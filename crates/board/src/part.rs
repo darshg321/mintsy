@@ -58,6 +58,10 @@ pub trait Part {
     fn is_electrical(&self) -> bool {
         false
     }
+    /// Electrical parts that can pass a supply on and do not: the pin that keeps them from it, a gate or an enable pin.
+    fn held_off_by(&self) -> Option<PinId> {
+        None
+    }
 
     fn spi(&mut self) -> Option<&mut dyn SpiTarget> {
         None
@@ -127,6 +131,11 @@ pub trait SpiTarget {
     /// bytes.
     fn next_out(&self, _ctx: &Ctx) -> u8 {
         0xFF
+    }
+    /// The last selection, made again, would get the same answers and change nothing, until something else happens on the board: a memory that
+    /// was asked for its state. Programs ask that thousands of times while they wait, and a processor may leave out what is alike.
+    fn is_same_again(&self) -> bool {
+        false
     }
     /// How the next byte travels. Only chips with dual or quad modes need it.
     fn lanes(&self) -> Lanes {

@@ -61,6 +61,8 @@ pub struct Rp2040 {
     held: Held,
     /// In DORMANT, and since when.
     dormant: bool,
+    /// The end of the last turn, up to which both cores have run.
+    turned: Cycles,
     supplies: Vec<PinId>,
     grounds: Vec<PinId>,
     core_supplies: Vec<PinId>,
@@ -146,6 +148,7 @@ impl Rp2040 {
             soc,
             held: Held::NoPower,
             dormant: false,
+            turned: 0,
             supplies: all("IOVDD"),
             grounds: all("GND"),
             core_supplies: all("DVDD"),
@@ -193,7 +196,9 @@ impl Rp2040 {
     fn go(&mut self, end: Ns) -> Result<(), String> {
         // whatever the outside or other processors did to the board or the USB port since the last call
         self.soc.pump();
-        self.soc.usb_changed();
+        if std::mem::take(&mut self.soc.usb.touched) {
+            self.soc.usb_changed();
+        }
         while self.now() < end {
             if self.now() >= self.check_at {
                 self.check_board();
@@ -220,12 +225,11 @@ impl Rp2040 {
             soc.pump();
             if self.dormant && soc.gpio.irq(2, false) {
                 self.dormant = false;
+                // the calendar was made for a clock that ran
+                soc.wake_up();
                 break;
             }
         }
-        // the calendar was made for a clock that ran
-        soc.clocks_changed(clocks::Change::Rates);
-        soc.pump();
     }
 
     /// Requests that end a turn.
@@ -249,7 +253,7 @@ impl Rp2040 {
                         self.count_restart("its program asked for it");
                     }
                 }
-                Stop::Deadline | Stop::Breakpoint { .. } => {}
+                Stop::Deadline | Stop::Held { .. } | Stop::Breakpoint { .. } => {}
                 Stop::Lockup { pc, reason } => self.lock_up(core, pc, &reason),
             }
         }
@@ -267,13 +271,18 @@ impl Rp2040 {
         for (index, core) in self.cores.iter_mut().enumerate() {
             let Some(core) = core else { continue };
             core.cpu.set_reference(soc.reference.max(1), 0);
-            if off[index] || core.cpu.cycles() < start {
+            // The last access of the turn before may have been a cycle or two after its end; that costs the other core nothing.
+            if off[index] || core.cpu.cycles() < self.turned {
                 core.cpu.stall(start);
             }
             asleep[index] |= core.cpu.is_waiting() && soc.events[index].is_none();
         }
         let turn = match asleep {
-            [false, false] => start + SHARED_TURN,
+            [false, false] => {
+                let idling = self.cores.iter().flatten().all(|core| core.cpu.is_idling());
+                // what an interrupt sets going is seen by the other one as soon as ever
+                if idling { (start + LONE_TURN).min(soc.loud().max(start) + SHARED_TURN) } else { start + SHARED_TURN }
+            }
             // nothing but an event of the calendar or a SysTick wakes them
             [true, true] => NEVER,
             _ => start + LONE_TURN,
@@ -283,14 +292,14 @@ impl Rp2040 {
         let first = usize::from(asleep[0] && !asleep[1]);
         let second = first ^ 1;
         let Some(mut runner) = self.cores[first].take() else { return };
-        soc.other = if off[second] { None } else { self.cores[second].take() };
+        soc.seat(if off[second] { None } else { self.cores[second].take() });
         soc.core = first;
         if !off[first] {
             runner.go(&mut self.mem, soc, target);
         }
         // a reset or a sleep ended the turn early
         let reached = if soc.wants_reset || soc.wants_sleep { soc.now.max(start + 1) } else { target };
-        if let Some(mut other) = soc.other.take() {
+        if let Some(mut other) = soc.unseat() {
             if other.stop.is_none() && other.cpu.cycles() < reached {
                 soc.core = second;
                 other.go(&mut self.mem, soc, reached);
@@ -299,6 +308,7 @@ impl Rp2040 {
         }
         self.cores[first] = Some(runner);
         soc.sync(&mut self.mem, reached);
+        self.turned = reached;
         soc.line.follow(soc.now);
     }
 
@@ -390,7 +400,10 @@ impl Rp2040 {
         let core = if self.core_supplies.is_empty() {
             Some(1.1)
         } else {
-            self.worst(&self.core_supplies, f64::min).map(|volts| volts - ground)
+            // the brown-out detector looks at this one all the time, and sees a dip between two looks of this program
+            let fabric = &mut self.soc.fabric;
+            let volts = self.core_supplies.iter().map(|pin| fabric.lowest_volts(*pin)).collect::<Option<Vec<_>>>();
+            volts.and_then(|volts| volts.into_iter().reduce(f64::min)).map(|volts| volts - ground)
         };
         if let Some(volts) = core.filter(|volts| *volts > CORE_MAX) {
             self.report(
@@ -445,6 +458,7 @@ impl Rp2040 {
                 self.held = Held::Running;
                 self.reset_core(0);
                 self.reset_core(1);
+                self.soc.wake_up();
             }
             Held::Starting(_) | Held::Running => {}
         }
@@ -528,3 +542,7 @@ impl Processor for Rp2040 {
         Some(self.soc.usb.at(now))
     }
 }
+
+#[cfg(test)]
+#[path = "chip_tests.rs"]
+mod tests;

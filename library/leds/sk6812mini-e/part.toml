@@ -1,0 +1,40 @@
+# The SK6812 in a 3528 body with legs, soldered in from the back: under the keys of keyboards. Unlike the 5050 package it is made for 3.7 V too.
+name = "SK6812MINI-E"
+description = "RGB LED with a controller, driven over one wire, 3.2 x 2.8 mm with legs"
+manufacturer = "Opsco"
+parts = ["SK6812MINI-E", "YS-SK6812MINI-E"]
+status = "tested"
+leaves_out = "transmission delay from one LED to the next, brightness and colour"
+model = "Ws2812"
+
+[[datasheet]]
+title = "SK6812MINI-E"
+revision = "02"
+url = "https://cdn-shop.adafruit.com/product-files/4960/4960_SK6812MINI-E_REV02_EN.pdf"
+sha256 = "164f1e44bdfb408b07642bac9cb95ee43997fa9bdc3434d7815fb37f890a9472"
+
+[functions]
+VDD = ["VCC", "+5V", "5V", "VDD*"]
+GND = ["VSS"]
+DIN = ["DI", "IN"]
+DOUT = ["DO", "OUT"]
+
+[rules]
+supply = { value = [3.7, 5.5], page = 5, source = "electrical parameters, power supply voltage", quote = "+3.7～+5.5" }
+high_share = { value = 0.7, page = 6, source = "IC electrical parameters, VIH", quote = "0.7*VDD" }
+high_ns = { value = [320, 640], page = 7, source = "data transmission time, T0H and T1H", quote = ["0.2 0.32 0.4", "0.58 0.64 1.0"] }
+reset_us = { value = 80, page = 7, source = "data transmission time, Trst", quote = ">80" }
+
+[params]
+channel_ma = 12
+idle_ma = 1
+
+[[package]]
+footprint = ["*SK6812MINI-E*", "*SK6812-MINI-E*"]
+page = 4
+source = "PIN configuration"
+quote = ["1 VDD", "2 DOUT", "3 GND", "4 DIN"]
+pads = { 1 = "VDD", 2 = "DOUT", 3 = "GND", 4 = "DIN" }
+
+[[match]]
+when = [{ id = ["SK6812MINI-E*", "SK6812-MINI-E*", "YS-SK6812MINI-E*"] }]

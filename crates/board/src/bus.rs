@@ -173,7 +173,8 @@ impl Fabric {
             }
             let bent = if self.core.wires.is_on() && right_mode {
                 let clocks = 8 / lanes.count.clamp(1, 8);
-                let kind = SpiKind { part: part as u32, sck, mosi, miso, hz, mode, clocks };
+                let strength = [sck, mosi].map(|pin| pin.map_or(0.0, |pin| self.core.output_strength(pin)));
+                let kind = SpiKind { part: part as u32, sck, mosi, miso, strength, hz, mode, clocks };
                 if let Some(bits) = self.core.same_spi(link.way, &kind) {
                     bits.clone()
                 } else {
@@ -289,6 +290,24 @@ impl Fabric {
         (self.shifting, self.bits_known, self.bits_given) = (clocks, known, given);
         self.settle();
         answer
+    }
+
+    /// Whether every chip at this clock says `SpiTarget::is_same_again`, and nobody follows what goes over the wires.
+    pub fn is_spi_same_again(&mut self, sck: Option<PinId>) -> bool {
+        let clock = sck.map_or(NONE, |pin| self.core.signal(pin));
+        if self.core.trace.on || self.core.bits_wanted([sck, None]) {
+            return false;
+        }
+        let mut any = false;
+        for index in self.spi_on.range(clock) {
+            let link = &self.spi[self.spi_on.at(index) as usize];
+            let target = self.parts[link.part as usize].as_mut().and_then(|part| part.spi());
+            if link.by_bits || self.core.is_bent(link.way) || !target.is_some_and(|target| target.is_same_again()) {
+                return false;
+            }
+            any = true;
+        }
+        any
     }
 
     /// Did a chip put out the byte that `spi_transfer` returned last, or was it only what an idle line reads as?
@@ -424,6 +443,13 @@ impl Fabric {
             let Some(target) = self.parts[link.part as usize].as_mut().and_then(|p| p.i2c()) else { continue };
             if !target.start(&mut Ctx { core: &mut self.core, part }, address, read) {
                 continue;
+            }
+            // only if the master has said how fast it is; dividers do not always hit the round figure
+            let hz = self.i2c_rates.iter().find(|(clock, _)| *clock == scl).map(|(_, hz)| *hz);
+            if let (Some(hz), Some(limit)) = (hz, self.core.part_info[link.part as usize].i2c_max_hz)
+                && f64::from(hz) > limit * 1.05
+            {
+                self.core.too_fast(part, hz, limit as u32);
             }
             match self.i2c_active.iter_mut().find(|(bus, _)| *bus == scl) {
                 // the general call is meant for everybody

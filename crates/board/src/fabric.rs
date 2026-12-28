@@ -277,6 +277,7 @@ impl Fabric {
                 lost: false,
                 electrical: model.as_ref().is_some_and(|m| m.is_electrical()),
                 timing: Timing::of(&part.params),
+                i2c_max_hz: part.params.get("i2c_max_hz").and_then(serde_json::Value::as_f64),
             });
             if !part.gives.is_empty() {
                 let pads = part.pins.iter().zip(&core.part_info[id.0 as usize].pins);

@@ -4,6 +4,7 @@
 use crate::copper::{Curve, Reply, changes, train};
 use crate::finding::Story;
 use crate::part::Ctx;
+use crate::solver::{Mover, NONE};
 use crate::state::Core;
 use crate::{Clock, Fabric, Kind, Lanes, PartId, PinId, Rate, SerialByte, Severity, SpiTarget};
 use serde_json::{Map, Value};
@@ -47,16 +48,30 @@ pub(crate) struct Transfers {
     spi: Vec<SpiWay>,
     serial: Vec<SerialWay>,
     i2c: Vec<I2cWay>,
-    /// Sender, listener and frequency of a clock, and how many periods arrive for one.
-    clocks: Vec<(PinId, PinId, f64, u32)>,
+    clocks: Vec<ClockWay>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+// Whatever decides about an answer belongs to the key that it is kept under, also how strongly the pins drive: firmware changes that at
+// any time, and the first transfer often comes before the pins are set up.
+
+/// How a clock that runs by itself arrives.
+struct ClockWay {
+    sender: PinId,
+    listener: PinId,
+    strength: f32,
+    hertz: f64,
+    /// How many periods arrive for one.
+    count: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SpiKind {
     pub part: u32,
     pub sck: Option<PinId>,
     pub mosi: Option<PinId>,
     pub miso: Option<PinId>,
+    /// `Core::output_strength` of clock and data of the master.
+    pub strength: [f32; 2],
     pub hz: u32,
     pub mode: u8,
     /// Clocks for a byte.
@@ -95,6 +110,9 @@ pub(crate) struct Adrift {
 
 struct SerialWay {
     sender: PinId,
+    strength: f32,
+    /// Who makes the ones of an open output.
+    puller: Mover,
     baud: u32,
     /// Characters since somebody looked.
     count: u64,
@@ -104,6 +122,7 @@ struct SerialWay {
 
 struct I2cWay {
     lines: [PinId; 2],
+    pullers: [Mover; 2],
     hz: u32,
     /// Bytes since somebody looked.
     count: u64,
@@ -180,6 +199,10 @@ impl Core {
         });
         (index as u32, self.wires.transfers.spi[index].bits.clone())
     }
+    /// Whether bytes of this way arrive as others than were sent.
+    pub fn is_bent(&self, index: u32) -> bool {
+        self.wires.transfers.spi.get(index as usize).is_some_and(|way| way.bits.is_some())
+    }
     /// The kept answer, if it is still for this kind.
     pub fn same_spi(&self, index: u32, kind: &SpiKind) -> Option<&Option<Rc<SpiBent>>> {
         self.wires.transfers.spi.get(index as usize).filter(|way| way.kind == *kind).map(|way| &way.bits)
@@ -249,17 +272,18 @@ impl Core {
 
     /// How characters arrive at a listener: `Some(true)` when ones are late by a bit, `Some(false)` when zeros are.
     pub fn serial_way(&mut self, sender: PinId, listener: PinId, baud: u32) -> Option<bool> {
-        let find = |way: &SerialWay| way.sender == sender && way.baud == baud;
+        let strength = self.output_strength(sender);
+        let puller = if strength > 0.0 { Mover::default() } else { self.puller(sender) };
+        let find = |way: &SerialWay| way.sender == sender && way.baud == baud && way.strength == strength && way.puller == puller;
         if !self.wires.transfers.serial.iter().any(find) {
-            let late = self.work_out_serial(sender, baud);
-            self.wires.transfers.serial.push(SerialWay { sender, baud, count: 0, late });
+            let late = self.work_out_serial(sender, puller, baud);
+            self.wires.transfers.serial.push(SerialWay { sender, strength, puller, baud, count: 0, late });
         }
         let way = self.wires.transfers.serial.iter().find(|way| find(way))?;
         way.late.iter().find(|(pin, _)| *pin == listener).map(|(_, ones)| *ones)
     }
-    fn work_out_serial(&mut self, sender: PinId, baud: u32) -> Vec<(PinId, bool)> {
-        let open = self.solver.drives[sender.0 as usize].siemens <= 0.0;
-        let reply = if open { self.pull_reply(sender) } else { self.output_reply(sender) };
+    fn work_out_serial(&mut self, sender: PinId, puller: Mover, baud: u32) -> Vec<(PinId, bool)> {
+        let reply = if puller.pin == NONE { self.output_reply(sender) } else { self.pull_reply(puller) };
         let (Some(up), Some(down)) = (reply, self.output_reply(sender)) else { return Vec::new() };
         let bit = 1.0 / f64::from(baud.max(1));
         let mut late = Vec::new();
@@ -283,17 +307,18 @@ impl Core {
 
     /// Whether ones on this I2C bus rise too late to be taken as ones.
     pub fn i2c_way(&mut self, scl: PinId, sda: PinId, hz: u32) -> bool {
-        let known = |way: &&I2cWay| way.lines == [scl, sda] && way.hz == hz;
+        let pullers = [self.puller(scl), self.puller(sda)];
+        let known = |way: &&I2cWay| way.lines == [scl, sda] && way.pullers == pullers && way.hz == hz;
         if let Some(way) = self.wires.transfers.i2c.iter().find(known) {
             return way.late;
         }
-        let late = self.work_out_i2c(scl, sda, hz).unwrap_or(false);
-        self.wires.transfers.i2c.push(I2cWay { lines: [scl, sda], hz, count: 0, late });
+        let late = self.work_out_i2c(pullers, hz).unwrap_or(false);
+        self.wires.transfers.i2c.push(I2cWay { lines: [scl, sda], pullers, hz, count: 0, late });
         late
     }
-    fn work_out_i2c(&mut self, scl: PinId, sda: PinId, hz: u32) -> Option<bool> {
+    fn work_out_i2c(&mut self, [scl, sda]: [Mover; 2], hz: u32) -> Option<bool> {
         let half = 0.5 / f64::from(hz.max(1));
-        let slowest = |core: &mut Self, line: PinId| {
+        let slowest = |core: &mut Self, line: Mover| {
             let reply = core.pull_reply(line)?;
             let rises = reply.0.pins.iter().filter_map(|arrival| Some((seen(core, &reply, arrival.pin, true)?.1, arrival.pin)));
             let slowest = rises.max_by(|a, b| a.0.total_cmp(&b.0))?;
@@ -333,11 +358,13 @@ impl Core {
         if !self.wires.is_on() || clock.hz() <= 0.0 {
             return Some(clock);
         }
-        let known = self.wires.transfers.clocks.iter().find(|(s, l, hz, _)| (*s, *l) == (sender, listener) && *hz == clock.hz());
-        let count = known.map(|(.., count)| *count);
+        let (strength, hertz) = (self.output_strength(sender), clock.hz());
+        let is_it =
+            |way: &&ClockWay| (way.sender, way.listener) == (sender, listener) && way.hertz == hertz && way.strength == strength;
+        let count = self.wires.transfers.clocks.iter().find(is_it).map(|way| way.count);
         let count = count.unwrap_or_else(|| {
             let count = self.count_periods(sender, listener, clock).unwrap_or(1);
-            self.wires.transfers.clocks.push((sender, listener, clock.hz(), count));
+            self.wires.transfers.clocks.push(ClockWay { sender, listener, strength, hertz, count });
             count
         });
         (count > 0).then_some(Clock { hertz: clock.hertz.saturating_mul(count), ..clock })

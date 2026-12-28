@@ -32,6 +32,7 @@ signal_headroom = { value = 0.5, page = 18, source = "table 8: FSYNC, SCL and SD
 input_levels = { value = [0.3, 0.7], page = 14, source = "table 4: VIL and VIH as shares of VDDIO", quote = ["VIL, Low Level Input Voltage 0.3*VDDIO V", "VIH, High Level Input Voltage 0.7*VDDIO V"] }
 spi_max_hz = { value = 24000000, page = 16, source = "table 6", quote = "fSPC, SCLK Clock Frequency Default 24 MHz" }
 i2c_addresses = { value = [104, 105], page = 14, source = "table 4, by AP_AD0", quote = ["AP_AD0 = 0 1101000", "AP_AD0 = 1 1101001"], derived = "binary 1101000 = 104, 1101001 = 105" }
+i2c_max_hz = { value = 1000000, page = 15, source = "table 5", quote = "fSCL, SCL Clock Frequency 1 MHz" }
 reset_us = { value = 900, page = 14, source = "table 4", quote = "Start-up time for register read/write From power-up 1 ms", derived = "a little quicker than the 1 ms after which a master may ask (also page 63: \"wait 1ms for soft reset to be effective\")" }
 gyro_start_us = { value = 30000, page = 11, source = "table 1, typical", quote = "Gyroscope Start-Up Time Time from gyro enable to gyro drive ready 30 ms" }
 accel_start_us = { value = 10000, page = 12, source = "table 2, from sleep, typical", quote = "Accelerometer Startup Time From sleep mode to valid data 10 ms" }

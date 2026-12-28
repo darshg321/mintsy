@@ -1,6 +1,6 @@
 //! What happened while the board ran, for a review that need not guess.
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Readings of a running board. Parts and nets by the names of the schematic.
 #[derive(Debug, Clone, Default, Serialize)]
@@ -28,6 +28,8 @@ pub struct Seen {
     pub sags: Vec<Sag>,
     /// Where the field of the whole board comes nearest to the limit.
     pub field: Option<Field>,
+    /// Lines on which something was sent. The run says nothing about the others.
+    pub moved: BTreeSet<String>,
 }
 
 /// What came over at an input. Pins as "U1.3".

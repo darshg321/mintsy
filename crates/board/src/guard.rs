@@ -150,6 +150,9 @@ impl Part for Guard {
     fn is_electrical(&self) -> bool {
         self.ask(|part| part.is_electrical()).unwrap_or(false)
     }
+    fn held_off_by(&self) -> Option<PinId> {
+        self.ask(|part| part.held_off_by()).flatten()
+    }
     fn spi(&mut self) -> Option<&mut dyn SpiTarget> {
         self.is_on(Side::Spi, |part| part.spi().is_some()).then_some(self as &mut dyn SpiTarget)
     }
@@ -214,6 +217,9 @@ impl SpiTarget for Guard {
     }
     fn next_out(&self, ctx: &Ctx) -> u8 {
         self.ask(|part| part.spi().map(|spi| spi.next_out(ctx))).flatten().unwrap_or(0xFF)
+    }
+    fn is_same_again(&self) -> bool {
+        self.ask(|part| part.spi().map(|spi| spi.is_same_again())).flatten().unwrap_or(false)
     }
     fn lanes(&self) -> Lanes {
         self.ask(|part| part.spi().map(|spi| spi.lanes())).flatten().unwrap_or_default()

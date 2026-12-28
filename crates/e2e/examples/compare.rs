@@ -10,7 +10,7 @@ fn main() -> Result<(), String> {
     linked::register();
     let mut args = std::env::args().skip(1);
     let path = args.next().ok_or("which board?")?;
-    let seconds: u64 = args.next().map_or(Ok(2), |text| text.parse()).map_err(|_| "seconds?")?;
+    let seconds: f64 = args.next().map_or(Ok(2.0), |text| text.parse()).map_err(|_| "seconds?")?;
     let only = args.next();
     let mut seen: Vec<(Physics, BTreeMap<String, String>)> = Vec::new();
     for physics in [Physics::Ideal, Physics::Real] {
@@ -27,7 +27,7 @@ fn main() -> Result<(), String> {
         let result = machine.run_for(1_000_000);
         let first = start.elapsed() - on;
         let start = Instant::now();
-        let result = result.and_then(|()| machine.run_for(seconds * 1_000_000_000));
+        let result = result.and_then(|()| machine.run_for((seconds * 1e9) as u64));
         println!(
             "{physics:?}: on in {on:.0?}, first ms {first:.0?}, {seconds} s in {:.2?} {}",
             start.elapsed(),
