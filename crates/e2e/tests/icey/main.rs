@@ -1,4 +1,4 @@
-//! The unmodified Icey board from its KiCad project with its real gateware (`~/coding/icey`). What the real board did is in
+//! The unmodified Icey board from its `KiCad` project with its real gateware (`~/coding/icey`). What the real board did is in
 //! `firmware/README.md` there. Skipped where the project or a tool is missing.
 #![allow(clippy::unwrap_used)]
 use board::{Kind, Program};
