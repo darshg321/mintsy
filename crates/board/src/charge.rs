@@ -32,7 +32,7 @@ const SERIES: f64 = 100.0;
 const STRONG_OHMS: f64 = 100.0;
 /// Shorter than this is at once.
 const AT_ONCE: f64 = 2e-6;
-/// More than this is nothing at all.
+/// More than this is nothing but insulation. The charge runs off through that too, in minutes.
 const NOTHING_OHMS: f64 = 100e6;
 /// From this size on, what a regulator feeds is a supply: no business of this file.
 const SUPPLY_FARADS: f64 = 1e-6;
@@ -45,6 +45,10 @@ const STEP: f64 = 0.1;
 const SHARE: f64 = 0.3;
 /// Below ground the protection diodes of the pins conduct.
 const DIODE: f64 = 0.5;
+/// Measurements within one instant. Two are usual; where the rest of the circuit bends just here, each could ask for the next one for ever.
+const MEASUREMENTS: u32 = 10;
+/// The wire goes on for this time with what was measured last then, or for a share of the time that it needs.
+const LEFT_ALONE: f64 = 100e-6;
 
 const MOVE: u32 = 0;
 
@@ -77,6 +81,8 @@ pub(crate) struct Charge {
     /// What stands in the circuit for it.
     emf: f64,
     state: State,
+    /// Measurements at this time.
+    measured: (Ns, u32),
 }
 
 impl Charge {
@@ -92,7 +98,7 @@ impl Charge {
                 _ => continue,
             };
             let farads = part.param_f64("farads", 0.0);
-            let new = Self { farads: 0.0, wire, rail, branch: None, volts: 0.0, emf: 0.0, state: State::Empty };
+            let new = Self { farads: 0.0, wire, rail, branch: None, volts: 0.0, emf: 0.0, state: State::Empty, measured: (0, 0) };
             wires.entry(core.net(wire)).or_insert((PartId(index as u32), new)).1.farads += farads;
         }
         for (a, b, _) in &core.crystals {
@@ -127,8 +133,17 @@ impl Charge {
         self.stand(ctx, Source { volts, ohms }, at);
     }
 
-    /// The source is another one: what is it?
-    fn measure(&mut self, ctx: &mut Ctx, amps: f64) {
+    /// The source is not this one any more: what is it?
+    fn measure(&mut self, ctx: &mut Ctx, source: Source, amps: f64, at: Ns) {
+        if self.measured.0 != at {
+            self.measured = (at, 0);
+        }
+        self.measured.1 += 1;
+        if self.measured.1 > MEASUREMENTS {
+            self.state = State::Known { source, since: at, amps };
+            self.wake(ctx, at, (source.ohms * self.farads * SHARE).max(LEFT_ALONE));
+            return;
+        }
         self.state = State::Measuring { emf: self.emf, amps };
         let step = if amps < 0.0 { -PROBE } else { PROBE };
         self.put(ctx, self.emf + step);
@@ -142,10 +157,6 @@ impl Charge {
             self.volts = low;
         }
         let left = source.volts - self.volts;
-        if source.ohms >= NOTHING_OHMS {
-            self.rest(ctx, self.volts, NOTHING_OHMS, at); // nothing but insulation
-            return;
-        }
         let time = source.ohms * self.farads;
         if left.abs() < NEAR || source.ohms < STRONG_OHMS || time < AT_ONCE {
             self.rest(ctx, source.volts, source.ohms.max(1.0), at);
@@ -212,12 +223,12 @@ impl Charge {
                 if at > since && expected != 0.0 {
                     self.advance(source, at - since);
                     if change.abs() > NEAR {
-                        self.measure(ctx, amps);
+                        self.measure(ctx, source, amps, at);
                     } else {
                         self.go(ctx, source, at);
                     }
                 } else if change.abs() > NEAR {
-                    self.measure(ctx, amps);
+                    self.measure(ctx, source, amps, at);
                 }
             }
         }

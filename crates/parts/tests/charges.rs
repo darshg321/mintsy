@@ -67,6 +67,42 @@ fn a_wire_keeps_its_voltage() {
     assert!(close(volts(&fabric, "/B"), 3.3, 5e-3), "{:?}", volts(&fabric, "/B"));
 }
 
+/// Behind a megohm the insulation is no longer nothing against it: the charge runs off through that, a gigohm, in 100 s.
+#[test]
+fn a_wire_that_nothing_holds() {
+    let mut fabric = board(&[MCU, SUPPLY, "R1 Resistor 1=/A 2=/B ohms:1e6", "C1 Capacitor 1=/B 2=GND farads:1e-7"]);
+    let output = pin(&fabric, "PA0");
+    fabric.drive(output, 3.3, 30.0);
+    wait(&mut fabric, 2_000 * MS);
+    assert!(close(volts(&fabric, "/B"), 3.3, 0.01), "{:?}", volts(&fabric, "/B"));
+    fabric.release(output);
+    wait(&mut fabric, 20_000 * MS);
+    assert!(close(volts(&fabric, "/B"), on_its_way(3.3, 0.0, 0.2), 0.11), "{:?}", volts(&fabric, "/B"));
+}
+
+/// A supply that only a resistor feeds takes from a charge, but gets nothing from it. So the circuit bends where the wire is as high as
+/// the supply, and the wire comes to rest there from both sides.
+#[test]
+fn a_weak_supply_behind_the_wire() {
+    let mut fabric = board(&[
+        MCU,
+        "BAT1 Battery POS=+5V NEG=GND volts:5 ohms:0.02",
+        "R1 Resistor 1=+5V 2=+3V3 ohms:10e3",
+        "R2 Resistor 1=+3V3 2=GND ohms:10e3",
+        "R3 Resistor 1=+3V3 2=/A ohms:10e3",
+        "C1 Capacitor 1=/A 2=GND farads:1e-7",
+    ]);
+    let output = pin(&fabric, "PA0");
+    for level in [0.0, 5.0, 2.501, 2.499] {
+        fabric.drive(output, level, 30.0);
+        wait(&mut fabric, MS);
+        fabric.release(output);
+        wait(&mut fabric, 20 * MS);
+        assert!(close(volts(&fabric, "/A"), 2.5, 0.01), "{level}: {:?}", volts(&fabric, "/A"));
+        assert!(close(volts(&fabric, "+3V3"), 2.5, 0.01), "{level}: {:?}", volts(&fabric, "+3V3"));
+    }
+}
+
 /// An output of thirty ohms has the capacitor full before anybody looks.
 #[test]
 fn a_strong_output_does_not_wait() {
