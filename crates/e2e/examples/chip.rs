@@ -35,8 +35,10 @@ fn main() -> Result<(), String> {
         let processors: Vec<&str> = loaded.spec.processors.iter().map(String::as_str).collect();
         println!("processors: {processors:?}");
         let mut programs = loaded.programs;
-        if let Some(program) = programs.first_mut().filter(|_| firmware != "-") {
-            program.file = firmware.into();
+        if firmware != "-" {
+            let processor = loaded.spec.processors.first().ok_or("no processor on this board")?.clone();
+            programs.retain(|program| program.processor != processor);
+            programs.push(Program { processor, file: firmware.into(), ..Program::default() });
         }
         return run(&loaded.spec, &programs, ms, lines);
     }
