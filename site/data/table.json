@@ -1,0 +1,1274 @@
+[
+ {
+  "description": "Load a board and switch it on; says what is simulated, what is missing in the library and what is wrong",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "blank": {
+     "description": "leave the processors without their programs",
+     "type": "boolean"
+    },
+    "board": {
+     "description": "a KiCad project: its folder, .kicad_pro, .kicad_sch, .kicad_pcb or exported .net; or a board.toml",
+     "type": "string"
+    },
+    "faults": {
+     "description": "break something first: \"cut U2.1\", \"swap U2.13 U2.14\", \"short /SCL GND\", \"value R23 10k\", \"remove R19\", \"move ESC1.M1 J2.4\"",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "name": {
+     "description": "what to call it, when several run; its folder's name otherwise",
+     "type": "string"
+    },
+    "paused": {
+     "description": "let no time pass until `run`",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "board"
+   ],
+   "type": "object"
+  },
+  "name": "load"
+ },
+ {
+  "description": "List the boards that are running on this computer",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {},
+   "required": [],
+   "type": "object"
+  },
+  "name": "sessions"
+ },
+ {
+  "description": "Choose the running board that the next commands are for",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "description": "name from `sessions`",
+     "type": "string"
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "type": "object"
+  },
+  "name": "use"
+ },
+ {
+  "description": "Switch a running board off for good",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "description": "which one; the current one otherwise",
+     "type": "string"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "stop"
+ },
+ {
+  "description": "Look a board over without its programs: parts missing in the library, supplies, wiring, copper against schematic",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "board": {
+     "description": "a KiCad project: its folder, .kicad_pro, .kicad_sch, .kicad_pcb or exported .net; or a board.toml",
+     "type": "string"
+    },
+    "faults": {
+     "description": "break something first: \"cut U2.1\", \"swap U2.13 U2.14\", \"short /SCL GND\", \"value R23 10k\", \"remove R19\", \"move ESC1.M1 J2.4\"",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "full": {
+     "description": "everything there is, instead of the short form",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "board"
+   ],
+   "type": "object"
+  },
+  "name": "check"
+ },
+ {
+  "description": "Run a board with its programs for a while and judge it: supplies, processors, what they print, findings",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "board": {
+     "description": "a KiCad project: its folder, .kicad_pro, .kicad_sch, .kicad_pcb or exported .net; or a board.toml",
+     "type": "string"
+    },
+    "faults": {
+     "description": "break something first: \"cut U2.1\", \"swap U2.13 U2.14\", \"short /SCL GND\", \"value R23 10k\", \"remove R19\", \"move ESC1.M1 J2.4\"",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "seconds": {
+     "description": "simulated time, 5 otherwise",
+     "type": "number"
+    }
+   },
+   "required": [
+    "board"
+   ],
+   "type": "object"
+  },
+  "name": "test"
+ },
+ {
+  "description": "Run a program on this computer, like a flasher or a script, with a board plugged in: the running one, or one of its own; it finds no real devices",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "after": {
+     "description": "simulated seconds until the program starts; otherwise 1 with a board of its own, or when the running one has its devices",
+     "type": "number"
+    },
+    "background": {
+     "description": "answer when it has started; `exec read` has its output, and the board can be used meanwhile. Not with a board of its own",
+     "type": "boolean"
+    },
+    "blank": {
+     "description": "with a board of its own: do not load the programs that the board file loads over USB",
+     "type": "boolean"
+    },
+    "board": {
+     "description": "a KiCad project or board.toml, switched on just for this program; otherwise the running board",
+     "type": "string"
+    },
+    "faults": {
+     "description": "break something first: \"cut U2.1\", \"swap U2.13 U2.14\", \"short /SCL GND\", \"value R23 10k\", \"remove R19\", \"move ESC1.M1 J2.4\"",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "from": {
+     "description": "where it is started: `folder`, `environment`, `terminal`; a command line gives its own",
+     "type": "object"
+    },
+    "program": {
+     "description": "the program and its arguments; on a command line after --",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "real_time": {
+     "description": "with a board of its own: never faster than the real one",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "program"
+   ],
+   "type": "object"
+  },
+  "name": "exec"
+ },
+ {
+  "description": "What the program that `exec` started has printed since the last read, and how it ended",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "seconds": {
+     "description": "wait at most this long, in simulated time, for its end",
+     "type": "number"
+    },
+    "until": {
+     "description": "wait until it has printed this",
+     "type": "string"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "exec_read"
+ },
+ {
+  "description": "End that program, as Ctrl-C does",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {},
+   "required": [],
+   "type": "object"
+  },
+  "name": "exec_stop"
+ },
+ {
+  "description": "What is on the board: parts, plugs, programs, supplies, ports, screens, and what the library lacks",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "full": {
+     "description": "everything there is, instead of the short form",
+     "type": "boolean"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "board"
+ },
+ {
+  "description": "How it is doing now: time, processors, supplies, LEDs, serial ports, findings",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "full": {
+     "description": "everything there is, instead of the short form",
+     "type": "boolean"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "state"
+ },
+ {
+  "description": "What is wrong, worst first",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "about": {
+     "description": "only those that name this part or net",
+     "type": "string"
+    },
+    "all": {
+     "description": "small notes too",
+     "type": "boolean"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "findings"
+ },
+ {
+  "description": "Everything about one part: state, settings, pins with nets and voltages, library entry",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "part": {
+     "description": "reference of a part or plug, like U1",
+     "type": "string"
+    }
+   },
+   "required": [
+    "part"
+   ],
+   "type": "object"
+  },
+  "name": "part"
+ },
+ {
+  "description": "List nets with their voltages",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "like": {
+     "description": "only those whose name contains this",
+     "type": "string"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "nets"
+ },
+ {
+  "description": "One net: voltage and every pin on it",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "net": {
+     "description": "a net, or a pin like U1.5",
+     "type": "string"
+    }
+   },
+   "required": [
+    "net"
+   ],
+   "type": "object"
+  },
+  "name": "net"
+ },
+ {
+  "description": "Multimeter: voltage at a net, with the current at a pin, or everything about a part with its power and temperature",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "against": {
+     "description": "the other probe, a net or pin; ground otherwise",
+     "type": "string"
+    },
+    "at": {
+     "description": "a net, a pin like U1.5, or a part like U1",
+     "type": "string"
+    }
+   },
+   "required": [
+    "at"
+   ],
+   "type": "object"
+  },
+  "name": "measure"
+ },
+ {
+  "description": "Where the power goes: what supplies deliver, which parts take most and get warm, how long a battery lasts",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "full": {
+     "description": "everything there is, instead of the short form",
+     "type": "boolean"
+    },
+    "seconds": {
+     "description": "average over this simulated time, 0.1 otherwise; with 0 no time passes",
+     "type": "number"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "consumption"
+ },
+ {
+  "description": "Let time pass: for some seconds, or on and on",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "seconds": {
+     "description": "simulated time to run now; the answer comes afterwards",
+     "type": "number"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "run"
+ },
+ {
+  "description": "Stop time",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {},
+   "required": [],
+   "type": "object"
+  },
+  "name": "pause"
+ },
+ {
+  "description": "Let a short time pass while paused",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "seconds": {
+     "description": "0.001 otherwise",
+     "type": "number"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "step"
+ },
+ {
+  "description": "How fast time passes while running",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "to": {
+     "description": "\"max\", or simulated seconds per second: 1 is real time"
+    }
+   },
+   "required": [
+    "to"
+   ],
+   "type": "object"
+  },
+  "name": "speed"
+ },
+ {
+  "description": "Switch the board on again from the start, with its memories as loaded",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {},
+   "required": [],
+   "type": "object"
+  },
+  "name": "reset"
+ },
+ {
+  "description": "Take all supplies away, give them back, or both one after the other; memories keep their contents",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "to": {
+     "description": "what to do",
+     "enum": [
+      "on",
+      "off",
+      "cycle"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "to"
+   ],
+   "type": "object"
+  },
+  "name": "power"
+ },
+ {
+  "description": "What can be changed about parts: buttons, supplies, what sensors feel, plugs",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "part": {
+     "description": "only this part",
+     "type": "string"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "settings"
+ },
+ {
+  "description": "Change a setting of a part",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "key": {
+     "description": "name from `settings`",
+     "type": "string"
+    },
+    "part": {
+     "description": "reference of a part or plug, like U1",
+     "type": "string"
+    },
+    "value": {
+     "description": "new value: a number, true, a text, [x, y, z]"
+    }
+   },
+   "required": [
+    "part",
+    "key",
+    "value"
+   ],
+   "type": "object"
+  },
+  "name": "set"
+ },
+ {
+  "description": "What a hand can do on the board: buttons, switches, knobs and plugs, with their state",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {},
+   "required": [],
+   "type": "object"
+  },
+  "name": "controls"
+ },
+ {
+  "description": "Press a push button and let it go; says what changed meanwhile and afterwards",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "ms": {
+     "description": "how long, in milliseconds; 100 otherwise",
+     "type": "number"
+    },
+    "part": {
+     "description": "reference of a part or plug, like U1",
+     "type": "string"
+    },
+    "react": {
+     "description": "milliseconds the board gets to react before the answer, 200 otherwise; with 0 no time passes",
+     "type": "number"
+    }
+   },
+   "required": [
+    "part"
+   ],
+   "type": "object"
+  },
+  "name": "press"
+ },
+ {
+  "description": "Press a push button and keep it down until `release`, for example to press another one meanwhile",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "part": {
+     "description": "reference of a part or plug, like U1",
+     "type": "string"
+    },
+    "react": {
+     "description": "milliseconds the board gets to react before the answer, 200 otherwise; with 0 no time passes",
+     "type": "number"
+    }
+   },
+   "required": [
+    "part"
+   ],
+   "type": "object"
+  },
+  "name": "hold"
+ },
+ {
+  "description": "Let a held button go",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "part": {
+     "description": "reference of a part or plug, like U1",
+     "type": "string"
+    },
+    "react": {
+     "description": "milliseconds the board gets to react before the answer, 200 otherwise; with 0 no time passes",
+     "type": "number"
+    }
+   },
+   "required": [
+    "part"
+   ],
+   "type": "object"
+  },
+  "name": "release"
+ },
+ {
+  "description": "Move a switch, jumper or knob, which stays there",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "part": {
+     "description": "reference of a part or plug, like U1",
+     "type": "string"
+    },
+    "position": {
+     "description": "on or off, a number from `controls`, or 0 to 1 for a knob; the other position otherwise"
+    },
+    "react": {
+     "description": "milliseconds the board gets to react before the answer, 200 otherwise; with 0 no time passes",
+     "type": "number"
+    }
+   },
+   "required": [
+    "part"
+   ],
+   "type": "object"
+  },
+  "name": "switch"
+ },
+ {
+  "description": "Put a cable, battery, card or module into its connector while the board runs; with `model`, something new",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "model": {
+     "description": "something new: what it is; `plugs` lists the models. The board starts again with it",
+     "type": "string"
+    },
+    "params": {
+     "description": "its figures, like {\"volts\": 5}",
+     "type": "object"
+    },
+    "part": {
+     "description": "the connector or the plug, from `controls`; for something new a name of its own, like CARD1",
+     "type": "string"
+    },
+    "react": {
+     "description": "milliseconds the board gets to react before the answer, 200 otherwise; with 0 no time passes",
+     "type": "number"
+    },
+    "wires": {
+     "description": "its contacts and where they go: {\"VBUS\": \"J1.A4\", \"GND\": [\"J1.A1\", \"J1.A12\"]}",
+     "type": "object"
+    }
+   },
+   "required": [
+    "part"
+   ],
+   "type": "object"
+  },
+  "name": "plug"
+ },
+ {
+  "description": "Pull a cable, battery, card or module out of its connector while the board runs",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "part": {
+     "description": "the connector or the plug, from `controls`",
+     "type": "string"
+    },
+    "react": {
+     "description": "milliseconds the board gets to react before the answer, 200 otherwise; with 0 no time passes",
+     "type": "number"
+    }
+   },
+   "required": [
+    "part"
+   ],
+   "type": "object"
+  },
+  "name": "unplug"
+ },
+ {
+  "description": "What is plugged in or fits, and what else there is to plug in",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {},
+   "required": [],
+   "type": "object"
+  },
+  "name": "plugs"
+ },
+ {
+  "description": "Break something, and switch the board on again with it",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "fault": {
+     "description": "like \"cut U2.1\" or \"short /SCL GND\"",
+     "type": "string"
+    }
+   },
+   "required": [
+    "fault"
+   ],
+   "type": "object"
+  },
+  "name": "fault"
+ },
+ {
+  "description": "What has been broken",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {},
+   "required": [],
+   "type": "object"
+  },
+  "name": "faults"
+ },
+ {
+  "description": "Undo a fault and switch the board on again",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "fault": {
+     "description": "which one; all otherwise",
+     "type": "string"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "repair"
+ },
+ {
+  "description": "Give a processor another program and switch the board on again",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "file": {
+     "description": "firmware or bitstream",
+     "type": "string"
+    },
+    "into": {
+     "description": "put it into this memory chip before power-on; as before if nothing is said here or at `over`, \"\" for none",
+     "type": "string"
+    },
+    "offset": {
+     "description": "bytes from the start of that chip",
+     "minimum": 0,
+     "type": "integer"
+    },
+    "over": {
+     "description": "load it through this USB chip after power-on",
+     "type": "string"
+    },
+    "pins": {
+     "description": "what the programming tool drives there: {\"cs\": \"ADBUS3\"}",
+     "type": "object"
+    },
+    "processor": {
+     "description": "its reference",
+     "type": "string"
+    }
+   },
+   "required": [
+    "processor",
+    "file"
+   ],
+   "type": "object"
+  },
+  "name": "program"
+ },
+ {
+  "description": "Write a board file with everything that was plugged in, programmed, set and broken; `load` brings the board back with it",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "file": {
+     "description": "a new .toml file, or a folder for a board.toml; one that this command wrote is replaced",
+     "type": "string"
+    }
+   },
+   "required": [
+    "file"
+   ],
+   "type": "object"
+  },
+  "name": "save"
+ },
+ {
+  "description": "Read a memory chip or card, or save it to a file",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "file": {
+     "description": "write all of it here",
+     "type": "string"
+    },
+    "length": {
+     "description": "bytes to show, 256 otherwise",
+     "minimum": 0,
+     "type": "integer"
+    },
+    "offset": {
+     "description": "first byte",
+     "minimum": 0,
+     "type": "integer"
+    },
+    "part": {
+     "description": "reference of a part or plug, like U1",
+     "type": "string"
+    }
+   },
+   "required": [
+    "part"
+   ],
+   "type": "object"
+  },
+  "name": "memory"
+ },
+ {
+  "description": "USB devices of the board that a computer sees, with their serial ports",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {},
+   "required": [],
+   "type": "object"
+  },
+  "name": "usb"
+ },
+ {
+  "description": "Plug the USB devices of the board into this computer, where every program finds them; the computer does not go to sleep meanwhile",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {},
+   "required": [],
+   "type": "object"
+  },
+  "name": "usb_connect"
+ },
+ {
+  "description": "Take them out again; the serial ports are then for the commands here",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {},
+   "required": [],
+   "type": "object"
+  },
+  "name": "usb_disconnect"
+ },
+ {
+  "description": "What an administrator has to allow once for `usb connect`, as commands to run; nothing is run",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {},
+   "required": [],
+   "type": "object"
+  },
+  "name": "setup_usb"
+ },
+ {
+  "description": "Serial ports of the board",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {},
+   "required": [],
+   "type": "object"
+  },
+  "name": "serial_list"
+ },
+ {
+  "description": "What a serial port received since the last read",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "port": {
+     "description": "which serial port: its number, or a part of its name; needed if several are open",
+     "type": "string"
+    },
+    "seconds": {
+     "description": "wait at most this long, in simulated time",
+     "type": "number"
+    },
+    "until": {
+     "description": "wait until this text has come",
+     "type": "string"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "serial_read"
+ },
+ {
+  "description": "Send a line to the board",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "port": {
+     "description": "which serial port: its number, or a part of its name; needed if several are open",
+     "type": "string"
+    },
+    "raw": {
+     "description": "add no line end",
+     "type": "boolean"
+    },
+    "text": {
+     "description": "a line end is added",
+     "type": "string"
+    }
+   },
+   "required": [
+    "text"
+   ],
+   "type": "object"
+  },
+  "name": "serial_write"
+ },
+ {
+  "description": "Open a serial port, which can reset some boards, or change its speed",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "baud": {
+     "description": "115200 otherwise",
+     "minimum": 0,
+     "type": "integer"
+    },
+    "port": {
+     "description": "which serial port: its number, or a part of its name; needed if several are open",
+     "type": "string"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "serial_open"
+ },
+ {
+  "description": "Close a serial port",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "port": {
+     "description": "which serial port: its number, or a part of its name; needed if several are open",
+     "type": "string"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "serial_close"
+ },
+ {
+  "description": "Logic analyser: edges, frequencies and decoded bytes of nets",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "file": {
+     "description": "write a VCD file for PulseView or GTKWave",
+     "type": "string"
+    },
+    "full": {
+     "description": "everything there is, instead of the short form",
+     "type": "boolean"
+    },
+    "nets": {
+     "description": "nets or pins",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "seconds": {
+     "description": "0.005 otherwise",
+     "type": "number"
+    }
+   },
+   "required": [
+    "nets"
+   ],
+   "type": "object"
+  },
+  "name": "capture"
+ },
+ {
+  "description": "Oscilloscope: voltages of nets over time",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "full": {
+     "description": "everything there is, instead of the short form",
+     "type": "boolean"
+    },
+    "nets": {
+     "description": "nets or pins",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "samples": {
+     "description": "200 otherwise",
+     "minimum": 0,
+     "type": "integer"
+    },
+    "seconds": {
+     "description": "0.01 otherwise",
+     "type": "number"
+    }
+   },
+   "required": [
+    "nets"
+   ],
+   "type": "object"
+  },
+  "name": "scope"
+ },
+ {
+  "description": "Picture on a display or monitor",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "file": {
+     "description": "write a PNG file here; the picture itself comes back otherwise",
+     "type": "string"
+    },
+    "part": {
+     "description": "which one, if there are several",
+     "type": "string"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "screen"
+ },
+ {
+  "description": "Listen to a speaker",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "data": {
+     "description": "give the recording itself, as a WAV file in base64",
+     "type": "boolean"
+    },
+    "file": {
+     "description": "write a WAV file here",
+     "type": "string"
+    },
+    "part": {
+     "description": "which one, if there are several",
+     "type": "string"
+    },
+    "seconds": {
+     "description": "1 otherwise",
+     "type": "number"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "sound"
+ },
+ {
+  "description": "What is set in this program: everything, or one setting; with a value, sets it",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "key": {
+     "description": "which one, like appearance.theme; all otherwise",
+     "type": "string"
+    },
+    "reset": {
+     "description": "make it as usual again",
+     "type": "boolean"
+    },
+    "value": {
+     "description": "its new value"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "config"
+ },
+ {
+  "description": "Everything in the parts library",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "category": {
+     "description": "only this one, like sensors",
+     "type": "string"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "parts_list"
+ },
+ {
+  "description": "Find library entries by name, part number or description",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "text": {
+     "description": "what to look for",
+     "type": "string"
+    }
+   },
+   "required": [
+    "text"
+   ],
+   "type": "object"
+  },
+  "name": "parts_search"
+ },
+ {
+  "description": "One library entry: datasheet, figures, what is not simulated",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "entry": {
+     "description": "its name from `parts search`",
+     "type": "string"
+    }
+   },
+   "required": [
+    "entry"
+   ],
+   "type": "object"
+  },
+  "name": "parts_show"
+ },
+ {
+  "description": "Add a part: an entry made from its symbol on a board, and with a new name at `model` a crate that simulates it, with a working example",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "board": {
+     "description": "the board that it is on, as for `load`",
+     "type": "string"
+    },
+    "example": {
+     "description": "for a new name: registers of one byte or 16-bit words on I2C, or any other part; by its pins otherwise",
+     "enum": [
+      "bytes",
+      "words",
+      "plain"
+     ],
+     "type": "string"
+    },
+    "into": {
+     "description": "the library folder that is meant; ~/.config/boardsim/library otherwise",
+     "type": "string"
+    },
+    "model": {
+     "description": "what simulates it: one from `parts models`, or a new name",
+     "type": "string"
+    },
+    "part": {
+     "description": "reference of the part, like U3, or its symbol, like Sensor:TMP117",
+     "type": "string"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "parts_new"
+ },
+ {
+  "description": "Say what is wrong and what is missing in entries; compiles their models, runs their tests, and tries each part on a bench",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "into": {
+     "description": "the library folder that is meant; ~/.config/boardsim/library otherwise",
+     "type": "string"
+    },
+    "what": {
+     "description": "names of entries; all of your own otherwise",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "parts_check"
+ },
+ {
+  "description": "What can simulate a part, with pins and the figures an entry has to give",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "like": {
+     "description": "only those with this in their name; the others are shown by name only",
+     "type": "string"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "parts_models"
+ },
+ {
+  "description": "Short reference for whoever writes an entry, a model or its test: every key, what a chip can hear and do, the test bench",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "about": {
+     "description": "which of them",
+     "enum": [
+      "entry",
+      "model",
+      "test"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "about"
+   ],
+   "type": "object"
+  },
+  "name": "parts_guide"
+ },
+ {
+  "description": "Get datasheets from their links; one that is not the document an entry was written from is refused",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "file": {
+     "description": "take this PDF, saved by hand, instead of the link; for one entry",
+     "type": "string"
+    },
+    "into": {
+     "description": "the library folder that is meant; ~/.config/boardsim/library otherwise",
+     "type": "string"
+    },
+    "what": {
+     "description": "names of entries; the whole library otherwise",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "parts_fetch"
+ },
+ {
+  "description": "Compare entries with their datasheets: document, page, quote and value; says what somebody has to check by eye",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "full": {
+     "description": "everything there is, instead of the short form",
+     "type": "boolean"
+    },
+    "into": {
+     "description": "the library folder that is meant; ~/.config/boardsim/library otherwise",
+     "type": "string"
+    },
+    "what": {
+     "description": "names of entries; the whole library otherwise",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "parts_verify"
+ },
+ {
+  "description": "Compile the models of parts that have code of their own; a program that came ready built has them",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "what": {
+     "description": "only these: a model, or a library entry that uses it",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "parts_build"
+ },
+ {
+  "description": "Parts of a board that the library does not have, or only roughly",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "board": {
+     "description": "a KiCad project: its folder, .kicad_pro, .kicad_sch, .kicad_pcb or exported .net; or a board.toml",
+     "type": "string"
+    }
+   },
+   "required": [
+    "board"
+   ],
+   "type": "object"
+  },
+  "name": "parts_missing"
+ }
+]

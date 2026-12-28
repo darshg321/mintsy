@@ -1,0 +1,14 @@
+{
+  "matters": [
+    {"what": "Bare holes stand 0.165 mm from copper", "why": "JLCPCB states 0.2 mm as its limit. Often made all the same, but at your risk."},
+    {"what": "Two sockets lead straight into chips", "why": "A hand can bring 8 kV to a socket. A diode array behind it takes that."}
+  ],
+  "fine": [
+    {"what": "Narrowest track, 0.15 mm", "why": "JLCPCB makes it at no extra cost."},
+    {"what": "Narrowest ring of a via, 0.1 mm", "why": "At the limit, and inside it."}
+  ],
+  "not here": [
+    {"what": "A corner of 90 degrees", "why": "It reflects 0.04 % of an edge of 0.5 ns and radiates no more than a straight piece."},
+    {"what": "The supply plane reaches as far as the ground", "why": "Drawing it back does not lower what the pair of planes radiates."}
+  ]
+}
