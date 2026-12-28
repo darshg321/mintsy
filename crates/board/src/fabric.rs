@@ -1,4 +1,5 @@
 use crate::bus::{I2cLink, SpiLink};
+use crate::charge::Charge;
 use crate::clock::{CLOCK_TIMERS, Clock};
 use crate::ears::EAR_TIMERS;
 use crate::part::{Ctx, Part};
@@ -83,6 +84,11 @@ pub struct Fabric {
     pub(crate) i2c_slow: Vec<PinId>,
     /// Clock signal of the SPI byte that is being played as edges, `NONE` otherwise. The chips on it have heard the byte.
     pub(crate) expanding: u32,
+    /// Storage of `pass_bits`: clock pins, and pins with the bits at them.
+    pub(crate) shifting: Vec<PinId>,
+    pub(crate) bits_known: Vec<(PinId, u8)>,
+    pub(crate) bits_given: Vec<(PinId, u8)>,
+    pub(crate) bits_moving: Vec<PinId>,
     /// Chips that sent SPI bytes which were played as edges, and when the last edge is due. See `after_spi`.
     pub(crate) spi_free: Vec<(PartId, Ns)>,
     /// Bursts on the wires, per signal, one per sending pin.
@@ -92,6 +98,8 @@ pub struct Fabric {
     /// Scratch lists, kept to avoid allocating.
     pub(crate) moved: Vec<u32>,
     pub(crate) waiting: Waiting,
+    /// Capacitors on signal wires that have to react before all others.
+    pub(crate) charging: Vec<u32>,
     /// When the small changes are looked at, `Ns::MAX` if there are none. Not a timer: nobody has to stop for it.
     pub(crate) catch_up_at: Ns,
     pub(crate) unrest: Unrest,
@@ -117,6 +125,7 @@ impl Fabric {
         let nets = core.nets.len();
         Self {
             waiting: Waiting::new(parts.len()),
+            charging: Vec::new(),
             core,
             parts,
             name,
@@ -135,6 +144,10 @@ impl Fabric {
             i2c_rates: Vec::new(),
             i2c_slow: Vec::new(),
             expanding: NONE,
+            shifting: Vec::new(),
+            bits_known: Vec::new(),
+            bits_given: Vec::new(),
+            bits_moving: Vec::new(),
             spi_free: Vec::new(),
             waves: vec![Vec::new(); nets],
             talking: vec![(PinId(NONE), 0); nets],
@@ -277,6 +290,15 @@ impl Fabric {
         for index in 0..fabric.parts.len() {
             fabric.call(index, |part, ctx| part.start(ctx));
         }
+        // now that all chips have said what supplies them
+        let charges = Charge::all(&fabric.core, spec, &supply_nets(&fabric.core, find_ground(&fabric.core)));
+        let on = charges.iter().flat_map(|(part, charge)| charge.nets(&fabric.core).map(|net| (net, part.0)));
+        fabric.core.charges_on = Lists::new(fabric.core.nets.len(), on);
+        for (part, charge) in charges {
+            let index = part.0 as usize;
+            fabric.parts[index] = Some(Box::new(charge));
+            fabric.call(index, |part, ctx| part.start(ctx));
+        }
         for (index, part) in spec.parts.iter().enumerate() {
             fabric.core.part_info[index].draws = fabric.core.constant_draws(PartId(index as u32), &part.params);
         }
@@ -308,16 +330,10 @@ impl Fabric {
         core.feed_from_rails();
         core.solver.build(count, pin_net.clone(), ground);
 
-        let mut supply: Vec<bool> = (0..count as u32).map(|n| Some(n) == ground || is_supply_name(core.net_name(n))).collect();
-        for rail in core.part_info.iter().flat_map(|p| &p.rails) {
-            for pin in [rail.supply, rail.ground] {
-                if let Some(flag) = supply.get_mut(core.net(pin) as usize) {
-                    *flag = true;
-                }
-            }
-        }
+        let supply = supply_nets(core, ground);
+        core.solver.set_supplies(supply.clone());
         let listening: Vec<bool> =
-            core.pins.iter().map(|p| p.processor != NONE || self.parts[p.part.0 as usize].is_some()).collect();
+            core.pins.iter().map(|p| p.processor != NONE || is_listener(core, &self.parts, p.part)).collect();
         core.paths = Paths::new(std::mem::take(&mut core.joins), &pin_net, &listening, &supply);
 
         let electrical = core.pins.iter().filter(|p| p.net != NONE && core.part_info[p.part.0 as usize].electrical);
@@ -330,7 +346,7 @@ impl Fabric {
         let rails: Vec<_> = rails.map(|(pin, part)| (core.net(pin), part)).filter(|(net, _)| *net != NONE).collect();
         core.supplied_by = Lists::new(count, rails.iter().copied());
         for net in 0..count as u32 {
-            if !core.electrical_on.range(net).is_empty() || !core.supplied_by.range(net).is_empty() {
+            if [&core.electrical_on, &core.charges_on, &core.supplied_by].iter().any(|list| !list.range(net).is_empty()) {
                 core.solver.watch(net);
             }
         }
@@ -853,6 +869,25 @@ fn pack_of(part: &PartSpec) -> Vec<(&str, &str)> {
 
 const NEED_NO_MODEL: [&str; 8] =
     ["Resistor", "ResistorPack", "Ferrite", "Capacitor", "Crystal", "Connector", "TestPoint", "Module"];
+
+/// Ground, and what feeds a chip or is called like a supply.
+fn supply_nets(core: &Core, ground: Option<u32>) -> Vec<bool> {
+    let mut supply: Vec<bool> =
+        (0..core.nets.len() as u32).map(|n| Some(n) == ground || is_supply_name(core.net_name(n))).collect();
+    for rail in core.part_info.iter().flat_map(|p| &p.rails) {
+        for pin in [rail.supply, rail.ground] {
+            if let Some(flag) = supply.get_mut(core.net(pin) as usize) {
+                *flag = true;
+            }
+        }
+    }
+    supply
+}
+
+/// Whether somebody cares for signals there. A capacitor only for voltages.
+fn is_listener<T>(core: &Core, parts: &[Option<T>], part: PartId) -> bool {
+    parts[part.0 as usize].is_some() && core.part_info[part.0 as usize].model != "Capacitor"
+}
 
 /// Signals do not pass through a resistor into a rail.
 fn is_supply_name(name: &str) -> bool {

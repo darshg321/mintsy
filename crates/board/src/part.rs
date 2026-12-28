@@ -35,6 +35,15 @@ pub trait Part {
     /// The video signal at this pin appeared, changed or vanished. Read it with `ctx.video(pin)`.
     fn on_video(&mut self, _ctx: &mut Ctx, _pin: PinId) {}
     fn on_sound(&mut self, _ctx: &mut Ctx, _pin: PinId, _sound: &Sound) {}
+    /// Whether the next byte that an SPI master clocks into this pin may come through `on_bits`. Only for parts that would otherwise hear
+    /// its sixteen edges (`want_edges`). Adds its own pins that may change with every bit.
+    fn takes_bits(&mut self, _ctx: &mut Ctx, _clock: PinId, _mode: u8, _moving: &mut Vec<PinId>) -> bool {
+        false
+    }
+    /// A byte that an SPI master clocks over the wires of this part, all at once. `data` has the bits, highest first, at every pin of the
+    /// part that gets any; all others keep their level. The part adds to `out` what came out of its own pins meanwhile, as they were just
+    /// before the edge at which everybody takes a bit.
+    fn on_bits(&mut self, _ctx: &mut Ctx, _clock: PinId, _data: &[(PinId, u8)], _mode: u8, _out: &mut Vec<(PinId, u8)>) {}
     /// The voltage at a pin watched with `ctx.watch_volts` changed. Once per settled change of the board, so when pins move
     /// together `ctx.volts` gives the new voltage of all of them. Not while the part has no power, if it ever asked for some.
     fn on_volts(&mut self, _ctx: &mut Ctx, _pin: PinId, _volts: Option<f64>) {}
@@ -314,6 +323,7 @@ impl Ctx<'_> {
         let info = &mut self.core.part_info[self.part.0 as usize];
         info.io_volts = io_volts;
         for pin in info.pins.clone() {
+            self.core.solver.set_full(pin.0 as usize, io_volts);
             self.core.set_thresholds(pin, vil_max, vih_min);
         }
     }
@@ -354,6 +364,12 @@ impl Ctx<'_> {
         let edges = &mut self.core.solver.edges;
         edges.push(Edge { switched: true, ..Edge::new(a, b, 0.0, self.part) });
         Branch(edges.len() as u32 - 1)
+    }
+    /// The same for the charge of a capacitor on a signal wire, which does not move supplies.
+    pub(crate) fn charge_branch(&mut self, a: PinId, b: PinId) -> Branch {
+        let branch = self.branch(a, b);
+        self.core.solver.edges[branch.0 as usize].keeps = true;
+        branch
     }
     /// The pull-up (or pull-down) inside a chip: a resistor between a supply pin and a signal pin, there with and without
     /// power. A pull-up made with `drive` is a source of its own: with the pin tied to the rail it would feed the chip

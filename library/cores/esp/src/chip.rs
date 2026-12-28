@@ -18,6 +18,8 @@ use serde_json::{Value, json};
 
 /// How often supply and enable pin are looked at.
 const HOUSEKEEPING: Ns = 500_000;
+/// EN rises slowly behind its capacitor, and somebody may press the button there. Only what lasts longer is worth a word.
+const PATIENCE: Ns = 500_000_000;
 /// Longest turn of a core while the other one is awake too: 2.5 us at 240 MHz. Code that waits for the other core burns up
 /// to one turn, and an interrupt between them is late by as much.
 const SHARED_TURN: Ticks = 1_200;
@@ -38,8 +40,6 @@ const ENABLE_HIGH: f64 = 0.75;
 const ENABLE_LOW: f64 = 0.25;
 /// `CHIP_PU` has to wait 50 us for the supply (datasheet table 2-13, page 30); start-up of the crystal and the ROM comes on top.
 const STABLE: Ns = 50_000;
-/// Resistor the datasheets recommend at the enable pin, with 1 uF. Only its delay is computed with it.
-const ENABLE_OHMS: f64 = 10e3;
 
 /// The cache of the chip copies flash on the board; that much of it can be shown.
 const OUTSIDE_FLASH: usize = 16 << 20;
@@ -105,6 +105,8 @@ pub struct Esp<K> {
     /// Supply when last looked at.
     vdd: Option<f64>,
     check_at: Ns,
+    /// EN is low since then.
+    disabled_since: Ns,
     /// Name of the file, `None` for an empty chip.
     firmware: Option<String>,
     lockup: Option<String>,
@@ -165,6 +167,7 @@ impl<K: Core> Esp<K> {
             crystal: board.pin_of(part, "XTAL_P"),
             vdd: None,
             check_at: 0,
+            disabled_since: 0,
             firmware: firmware.map(|f| f.name.clone()),
             lockup: None,
             download: false,
@@ -476,18 +479,30 @@ impl<K: Core> Esp<K> {
                     "EN is not connected to anything, so the chip does not start; it needs a pull-up of 10 kOhm and 1 uF to GND";
                 self.hold(Held::Undefined, Severity::Error, Kind::Level, text);
             }
-            Some(volts) if volts < vdd * ENABLE_LOW => {
-                self.hold(Held::Disabled, Severity::Warning, Kind::Silent, "EN is low, so the chip is switched off");
+            // below the lower threshold it is off; between the two it stays as it is, and cannot start there
+            Some(volts)
+                if volts < vdd * ENABLE_LOW
+                    || volts < vdd * ENABLE_HIGH && matches!(self.held, Held::NoPower | Held::Disabled | Held::Undefined) =>
+            {
+                let now = self.now();
+                if self.held != Held::Disabled {
+                    (self.held, self.disabled_since) = (Held::Disabled, now);
+                } else if now - self.disabled_since < PATIENCE {
+                    // on its way
+                } else if volts < vdd * ENABLE_LOW {
+                    self.soc.fabric.report(Severity::Warning, Kind::Silent, &[&name], || {
+                        format!("{name}: EN is low, so the chip is switched off")
+                    });
+                } else {
+                    self.soc.fabric.report(Severity::Error, Kind::Level, &[&name], || {
+                        format!("{name}: EN has {volts:.2} V, which is neither on nor off; the chip does not start")
+                    });
+                }
             }
             Some(volts) if volts >= vdd * ENABLE_HIGH => {
                 if matches!(self.held, Held::NoPower | Held::Disabled | Held::Undefined) {
                     self.held = Held::Starting(self.now() + self.start_delay());
                 }
-            }
-            // between the thresholds the chip stays as it is, but it cannot start there
-            Some(volts) if matches!(self.held, Held::NoPower) => {
-                let text = format!("EN has {volts:.2} V, which is neither on nor off; the chip does not start");
-                self.hold(Held::Undefined, Severity::Error, Kind::Level, &text);
             }
             Some(_) => {}
         }
@@ -516,7 +531,7 @@ impl<K: Core> Esp<K> {
         }
     }
 
-    /// The capacitor at EN gives the supply time to settle. Without one the start is a matter of luck.
+    /// The capacitor at EN gives the supply time to settle, which the wire itself does here. Without one the start is a matter of luck.
     fn start_delay(&mut self) -> Ns {
         let farads = self.enable.map_or(0.0, |pin| self.soc.fabric.capacitance_to_ground(pin));
         if farads < 1e-9 {
@@ -526,8 +541,7 @@ impl<K: Core> Esp<K> {
                 format!("EN of {name} has no capacitor to GND: the chip may start before its supply is stable, and then hang")
             });
         }
-        // an RC gets to 0.75 of its supply after ln(4) time constants
-        STABLE + (farads * ENABLE_OHMS * 4_f64.ln() * 1e9) as Ns
+        STABLE
     }
 }
 
