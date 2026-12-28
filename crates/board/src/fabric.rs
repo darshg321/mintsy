@@ -4,6 +4,7 @@ use crate::ears::EAR_TIMERS;
 use crate::part::{Ctx, Part};
 use crate::paths::{Carries, Join, Paths, joins_by_itself};
 use crate::play::PLAY_TIMERS;
+use crate::rails::RAIL_TIMERS;
 use crate::settle::Waiting;
 use crate::solver::{Drive, Edge, Lists, Mover, NONE};
 use crate::sound::{Ears, I2sLink, PdmLink};
@@ -390,6 +391,7 @@ impl Fabric {
                 EAR_TIMERS => self.ear_due(token as usize),
                 PLAY_TIMERS => self.play_due(PinId(token)),
                 WIRE_TIMERS => self.late_due(PinId(token)),
+                RAIL_TIMERS => self.rail_due(token),
                 _ => self.call(part.0 as usize, |p, ctx| p.on_timer(ctx, token)),
             }
             self.settle();
@@ -487,8 +489,9 @@ impl Fabric {
     pub fn level(&self, pin: PinId) -> Level {
         self.core.level(pin)
     }
+    /// With what the supply lacks at this pin for the moment.
     pub fn volts(&self, pin: PinId) -> Option<f64> {
-        self.core.volts(pin)
+        self.core.volts(pin).map(|volts| volts + self.core.dip(pin))
     }
 
     // ---- lookups -----------------------------------------------------------------------------------------

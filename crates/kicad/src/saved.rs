@@ -65,7 +65,10 @@ pub fn save(file: &Path, from: &Path, name: &str, changes: &Changes, state: &Sta
     });
     replace(&mut table, "plugs", plugs)?;
     replace(&mut table, "set", state.settings.iter().map(|(part, own)| (part.clone(), json!(own))))?;
-    let board = json!({ "name": name, "faults": state.faults, "plugged": state.plugged });
+    let mut board = json!({ "name": name, "faults": state.faults, "plugged": state.plugged });
+    if let Some(physics) = changes.physics {
+        board["physics"] = json!(physics);
+    }
     let start = table.entry("board").or_insert_with(|| Table::new().into());
     if let Some(start) = start.as_table_mut() {
         start.extend(as_table(&board)?);

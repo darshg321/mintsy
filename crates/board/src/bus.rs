@@ -137,7 +137,8 @@ impl Fabric {
             if hz > limit {
                 self.core.too_fast(PartId(part as u32), hz, limit);
             }
-            let half_duplex = target.lanes() == Lanes { count: 1, reads: false };
+            let lanes = target.lanes();
+            let half_duplex = lanes == Lanes { count: 1, reads: false };
             let listening = joined(output, link.input) || half_duplex;
             let talking = joined(input, if half_duplex { link.input } else { link.output });
             let mut sent = if listening { value } else { self.core.idle_byte(Some(link.pins[2])) };
@@ -145,7 +146,7 @@ impl Fabric {
                 sent >>= 1; // each side samples while the other one changes its output: everything is a bit late
             }
             let bent = if self.core.wires.is_on() && right_mode {
-                let clocks = 8 / target.lanes().count.clamp(1, 8);
+                let clocks = 8 / lanes.count.clamp(1, 8);
                 let kind = SpiKind { part: part as u32, sck, mosi, miso, hz, mode, clocks };
                 if let Some(bits) = self.core.same_spi(link.way, &kind) {
                     bits.clone()
@@ -167,6 +168,9 @@ impl Fabric {
             };
             if !right_mode {
                 received = received << 1 | 1;
+            }
+            if self.core.wires.is_on() {
+                self.core.wires.transfers.count_spi(link.way, sent, received);
             }
             if self.core.trace.on {
                 let (ns, part) = (self.core.now, PartId(part as u32));
@@ -420,6 +424,9 @@ impl Fabric {
         result
     }
     fn trace_i2c(&mut self, scl: Option<PinId>, kind: I2cKind, byte: u8) {
+        if let Some(scl) = scl.filter(|_| self.core.wires.is_on()) {
+            self.core.wires.transfers.count_i2c(scl);
+        }
         if self.core.trace.on {
             let part = self.i2c_responder(scl).map(PartId);
             self.core.trace.push(TraceEvent::I2c { ns: self.core.now, part, kind, byte });
@@ -447,6 +454,9 @@ impl Fabric {
         if last != sender && until > self.core.now {
             self.core.talk_at_once(last, sender, net, Severity::Warning);
             byte.value &= 0x55; // two characters on top of each other; low wins
+        }
+        if self.core.wires.is_on() {
+            self.core.wires.transfers.count_serial(sender, byte.baud);
         }
         for index in self.core.paths.signal_pins.range(signal) {
             let listener = PinId(self.core.paths.signal_pins.at(index));
@@ -492,6 +502,9 @@ impl Fabric {
         }
         if self.core.trace.on {
             self.core.trace.push(TraceEvent::Wave { ns: self.core.now, net: crate::NetId(net), wave: wave.clone() });
+        }
+        if let Some(moves) = self.core.solver.moves.get_mut(signal as usize) {
+            *moves += wave.edges.len() as u64;
         }
         let waves = &mut self.waves[signal as usize];
         match waves.iter_mut().find(|(pin, _)| *pin == sender) {

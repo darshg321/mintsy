@@ -3,6 +3,7 @@
 #![allow(clippy::unnecessary_wraps)]
 mod act;
 mod change;
+mod copper;
 mod entry;
 pub mod exec;
 mod hands;
@@ -208,6 +209,17 @@ static COMMANDS: &[Command] = &[
     command("fault", "Break something, and switch the board on again with it", &[need("fault", Kind::Text, "like \"cut U2.1\" or \"short /SCL GND\"")], Does::Board(act::fault)),
     command("faults", "What has been broken", &[], Does::Board(act::faults)),
     command("repair", "Undo a fault and switch the board on again", &[may("fault", Kind::Text, "which one; all otherwise")], Does::Board(act::repair)),
+    command("physics", "Whether the copper of the layout takes part: edges that take time, ring and couple, supplies that sag", &[
+        may("level", Kind::One(&["real", "ideal"]), "change it, and switch the board on again"),
+    ], Does::Board(copper::physics)),
+    command("spectrum", "What the board radiates while it runs, wire by wire, against the limits for homes at 3 m", &[
+        may("ms", Kind::Number, "how long to count edges, 200 otherwise"), may("all", Kind::Flag, "all wires and the whole spectrum"),
+    ], Does::Board(copper::spectrum)),
+    command("edge", "How an edge on a net arrives at each pin and at the wires beside it", &[
+        need("net", Kind::Text, "a net like /SCK, or a pin like U2.6"),
+        may("way", Kind::One(&["up", "down"]), "which edge, up otherwise"),
+        may("volts", Kind::Flag, "with the voltage over time"),
+    ], Does::Board(copper::edge)),
     command("program", "Give a processor another program and switch the board on again", &[
         need("processor", Kind::Text, "its reference"), need("file", Kind::Text, "firmware or bitstream"),
         may("into", Kind::Text, "put it into this memory chip before power-on; as before if nothing is said here or at `over`, \"\" for none"),

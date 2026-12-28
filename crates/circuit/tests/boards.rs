@@ -1,5 +1,6 @@
 //! Small boards that are drawn here, with real chips of the library on them: what their copper does has to reach the chips. Each
 //! demonstration comes with the change that makes the real board work, and with ideal wires, where nothing of it may happen.
+#![allow(clippy::unwrap_used, clippy::format_push_string, clippy::needless_pass_by_value)]
 use board::{BoardSpec, Fabric, Kind, Level, PartSpec, PinEvent, PinId, PinSpec, SerialByte};
 use circuit::Circuit;
 use kicad::layout::Layout;
@@ -197,11 +198,11 @@ fn beside(gap: f64, driven: bool) -> usize {
     board.track("QUIET", &[(0.0, y), (250.0, y)]);
     let mut fabric = board.on(true);
     let (loud, quiet) = (pin(&fabric, "U1", "LOUD"), pin(&fabric, "U1", "QUIET"));
-    fabric.drive(loud, 3.3, 20.0);
+    fabric.drive(loud, 3.3, 80.0);
     fabric.advance_to(fabric.now() + 1_000_000);
     assert_eq!(fabric.level(quiet), Level::High);
     fabric.take_events(fabric.part("U1").unwrap());
-    fabric.drive(loud, 0.0, 20.0);
+    fabric.drive(loud, 0.0, 80.0);
     fabric.advance_to(fabric.now() + 1_000_000);
     let events = fabric.take_events(fabric.part("U1").unwrap());
     let count = events.iter().filter(|event| matches!(event, PinEvent::Level { pin, .. } if *pin == quiet)).count();
@@ -244,4 +245,64 @@ fn a_weak_pull_up_is_too_slow_for_fast_characters() {
     assert_eq!(pulled(100_000.0, 9_600), Some(0x55));
     assert_eq!(pulled(100_000.0, 115_200), Some(0));
     assert_eq!(pulled(4_700.0, 115_200), Some(0x55));
+}
+
+/// A flash chip 12 cm from its supply, with or without a capacitor beside it, and something in it that suddenly takes half an ampere.
+/// Whether it went through that, and the lowest voltage that was seen at its pin.
+fn burst(farads: Option<f64>, real: bool) -> (bool, f64) {
+    let mut board = Drawing::new(1.5);
+    board.part(
+        "U1",
+        "MCU",
+        json!({ "source_nh": 60.0 }),
+        &[("GND", "GND", 0.0, -3.0), ("VCC", "VCC", 0.0, 0.0), ("CS", "CS", 0.0, 20.0)],
+    );
+    let x = 120.0;
+    let pads = [
+        ("VCC", "VCC", x, 0.0),
+        ("GND", "GND", x, 2.0),
+        ("CS", "CS", x, 20.0),
+        ("CLK", "N1", x, 5.0),
+        ("DI", "N2", x, 6.0),
+        ("DO", "N3", x, 7.0),
+    ];
+    board.part("U2", "W25Q128", json!({}), &pads);
+    if let Some(farads) = farads {
+        board.part("C1", "Capacitor", json!({ "farads": farads }), &[("1", "VCC", x - 1.0, 0.0), ("2", "GND", x - 1.0, 1.0)]);
+    }
+    board.track("VCC", &[(0.0, 0.0), (x, 0.0)]);
+    board.track("CS", &[(0.0, 20.0), (x, 20.0)]);
+    for y in [-3.0, 1.0, 2.0] {
+        let x = if y < 0.0 {
+            0.0
+        } else if y < 1.5 {
+            x - 1.0
+        } else {
+            x
+        };
+        board.items += &format!(r#"(via (at {x} {y}) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 1))"#);
+    }
+    let mut fabric = board.on(real);
+    let supply = pin(&fabric, "U2", "VCC");
+    let powered = |fabric: &Fabric| fabric.describe()["parts"]["U2"]["powered"] == json!(true);
+    assert!(powered(&fabric));
+    fabric.load(supply, 0.5);
+    let (start, mut held, mut lowest) = (fabric.now(), true, f64::INFINITY);
+    for step in 1..=200 {
+        fabric.advance_to(start + step * 50);
+        held &= powered(&fabric);
+        lowest = lowest.min(fabric.volts(supply).unwrap());
+    }
+    fabric.advance_to(start + 1_000_000);
+    assert!(powered(&fabric), "it comes back");
+    assert_eq!(!held, is_told(&fabric, Kind::Power, "U2"));
+    (held, lowest)
+}
+
+#[test]
+fn a_chip_without_a_capacitor_loses_its_supply_when_it_takes_more() {
+    assert!(burst(None, false).0, "ideal wires");
+    let (held, lowest) = burst(None, true);
+    assert!(!held && lowest < 2.3, "{lowest}");
+    assert!(burst(Some(10e-6), true).0);
 }

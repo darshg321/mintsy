@@ -1,11 +1,14 @@
 //! The signal nets: which pads belong to which pins, what the pins and the parts between the nets are like, and the answers to edges.
+use crate::emission::Emitter;
+use crate::supply::{RailData, Running};
 use crate::{Circuit, figures};
-use board::{Arrival, Copper, PinId, Reply, Source};
+use board::{Arrival, Copper, Field, PinId, Rate, Reply, Source, Supply};
 use kicad::layout::{Layout, NetId};
 use physics::line::Lines;
 use physics::transient::Element;
 use physics::wiring::{Pin, Series, Wiring};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// Where the pins of the running board are in the layout.
 #[derive(Debug, Clone, Default)]
@@ -63,6 +66,9 @@ pub(crate) struct Plan {
 }
 
 impl Plan {
+    pub fn nets(&self) -> &[NetId] {
+        &self.nets
+    }
     pub fn new(circuit: &Circuit, layout: &Layout, places: &Places) -> Self {
         let mut nets = Vec::new();
         let (mut pins, mut series) = (Vec::new(), Vec::new());
@@ -108,14 +114,19 @@ pub struct Signals {
     pub(crate) places: Places,
     /// Seconds from 0 to 100 % that the outputs of each pin's part need, where the pin itself does not say.
     pub(crate) rise: Vec<f64>,
+    pub rails: Vec<Arc<RailData>>,
+    pub(crate) emitter: Emitter,
 }
 
 impl Signals {
+    pub(crate) fn rise_of(&self, source: &Source) -> f64 {
+        source.rise.unwrap_or_else(|| self.rise.get(source.pin.0 as usize).copied().unwrap_or(figures::USUAL_RISE))
+    }
     pub fn answer(&self, source: &Source) -> Option<Reply> {
         let pad = *self.places.pads(source.pin).iter().find(|pad| self.wiring.has(**pad))?;
         let held: Vec<(usize, f64)> =
             source.held.iter().filter_map(|(pin, ohms)| Some((*self.places.pads(*pin).first()?, *ohms))).collect();
-        let rise = source.rise.unwrap_or_else(|| self.rise.get(source.pin.0 as usize).copied().unwrap_or(figures::USUAL_RISE));
+        let rise = self.rise_of(source);
         let answer = self.wiring.answer(pad, source.ohms, rise, &held)?;
         let arrivals = |list: Vec<physics::wiring::Arrival>| {
             let pins = list.into_iter().flat_map(|arrival| {
@@ -130,5 +141,11 @@ impl Signals {
 impl Copper for Signals {
     fn answer(&self, source: &Source) -> Option<Reply> {
         Self::answer(self, source)
+    }
+    fn radiates(&self, source: &Source, swing: f64, rate: Rate, hertz: &[f64]) -> Option<Vec<Field>> {
+        self.field(source, swing, rate, hertz)
+    }
+    fn supplies(&self) -> Vec<Box<dyn Supply>> {
+        self.rails.iter().map(|data| Box::new(Running::new(data.clone())) as Box<dyn Supply>).collect()
     }
 }

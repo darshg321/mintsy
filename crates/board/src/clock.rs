@@ -72,6 +72,13 @@ pub(crate) struct Running {
     next: u64,
 }
 
+impl Running {
+    /// Who sends it, and what.
+    pub fn sent(&self) -> (PinId, Clock) {
+        (self.sender, self.clock)
+    }
+}
+
 impl Core {
     /// The clock that another pin sends to this one.
     pub fn clock_at(&self, pin: PinId) -> Option<&Clock> {

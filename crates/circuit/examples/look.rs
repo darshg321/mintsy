@@ -15,6 +15,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let start = Instant::now();
     let signals = circuit::Circuit::new(&loaded.spec, &fabric, &loaded.sits_at).signals(&layout);
     println!("wiring in {:.0?}", start.elapsed());
+    for feeder in fabric.feeders() {
+        println!(
+            "{}: {:.2} V from {} with {:.3} ohms",
+            fabric.net_name(feeder.net),
+            feeder.volts,
+            fabric.pin_label(feeder.pin),
+            feeder.ohms
+        );
+    }
+    for mut supply in board::Copper::supplies(&signals) {
+        for chip in 0..supply.chips().len() {
+            let name = fabric.pin_label(supply.chips()[chip][0]);
+            supply.load(chip, 0.1);
+            let worst = supply.deepest(chip, 0.0);
+            supply.load(chip, 0.0);
+            supply.advance(1.0);
+            println!("  {name}: 100 mA more: {:.0?} mV after {:.0?} ns", worst.map(|w| w.0 * 1e3), worst.map(|w| w.1 * 1e9));
+        }
+    }
     let (mut count, mut spent) = (0, std::time::Duration::ZERO);
     for index in 0..loaded.spec.parts.len() {
         let part = PartId(index as u32);

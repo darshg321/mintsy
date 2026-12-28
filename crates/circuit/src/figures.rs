@@ -2,7 +2,7 @@
 //! where they come from. An entry says it better: `pin_pf`, `rise_ns`.
 use board::PartSpec;
 
-/// Input of a CMOS chip in a small package. Data sheets give 5 pF (STM32F405, table 48, C_IO), 6 pF at most (W25Q128JV, section 9.2), up
+/// Input of a CMOS chip in a small package. Data sheets give 5 pF (STM32F405, table 48, `C_IO`), 6 pF at most (W25Q128JV, section 9.2), up
 /// to 10 pF for sensors on I2C (their largest).
 const CHIP_FARAD: f64 = 5e-12;
 /// A wire of a plug-in: about 10 cm of cable with 50 to 100 pF/m and an input at its end.
@@ -44,4 +44,70 @@ pub fn output_rise(part: &PartSpec, is_processor: bool) -> f64 {
     } else {
         USUAL_RISE
     }
+}
+
+// ---- supplies ----------------------------------------------------------------------------------------------------------------------
+
+/// What a source looks like above the frequencies at which it regulates, as an inductance: a regulator with 10 to 20 µF at its output
+/// gives way by some tens of millivolts when half an ampere is switched on, which is √(L/C) times the current. An estimate from the load
+/// transients that data sheets of small LDOs and converters show (AP2112K: 60 mV for 0.6 A with 1 µF is 10 nH; TLV62569: 40 mV for 0.5 A
+/// with 10 µF is 64 nH; AMS1117: 50 mV for 0.7 A with 22 µF is 110 nH).
+const REGULATOR_HENRY: f64 = 60e-9;
+/// A pair of wires has about 0.7 µH for a metre: USB cable of a metre, leads of a battery of 10 cm.
+const CABLE_HENRY: f64 = 0.7e-6;
+const LEADS_HENRY: f64 = 70e-9;
+/// A switch, a bead at direct current, a diode: the way to the supply behind it.
+const PASSED_HENRY: f64 = 20e-9;
+pub const ELECTROLYTIC_OHMS: f64 = 0.3;
+pub const ELECTROLYTIC_HENRY: f64 = 3e-9;
+
+pub fn source_henry(part: &PartSpec) -> f64 {
+    if let Some(nh) = part.params.get("source_nh").and_then(serde_json::Value::as_f64) {
+        return nh * 1e-9;
+    }
+    match part.model.as_str() {
+        "UsbHost" | "UsbSupply" | "UsbCharger" => CABLE_HENRY,
+        _ if part.external => LEADS_HENRY,
+        "Ldo" | "Buck" | "BuckSw" | "Boost" | "PowerPathCharger" | "LinearCharger" => REGULATOR_HENRY,
+        _ => PASSED_HENRY,
+    }
+}
+
+/// Something that takes its current from a supply in steps.
+pub fn is_chip(part: &PartSpec) -> bool {
+    !matches!(
+        part.model.as_str(),
+        "Resistor"
+            | "Ferrite"
+            | "Capacitor"
+            | "Connector"
+            | "TestPoint"
+            | "Crystal"
+            | "Unmodelled"
+            | "Led"
+            | "Diode"
+            | "DiodeArray"
+            | "Switch"
+    )
+}
+
+/// The chip behind its supply pins: about 1 nH of bond wire or lead frame for each pin (JEDEC and maker values: 0.5 to 2 nH), and the
+/// capacitance of its die and package, about 1 nF for a small chip and 10 nF for a microcontroller (Smith and Bogatin, Principles of
+/// Power Integrity, 9.5: 10 to 100 nF for large ones). Entries say it better: `die_nf`.
+pub fn load(part: &PartSpec, is_processor: bool, pins: usize) -> physics::rail::Member {
+    let usual = if is_processor { 10.0 } else { 1.0 };
+    let farad = part.param_f64("die_nf", usual) * 1e-9 / pins.max(1) as f64;
+    physics::rail::Member::Load { farad, ohms: 0.1 * pins.max(1) as f64, henry: 1e-9 }
+}
+
+/// Length of the cable that a plug-in brings: a USB cable has a metre, everything else sits near the board.
+pub fn cable_metres(part: &PartSpec) -> f64 {
+    let usual = if part.model.starts_with("Usb") || part.model == "VgaMonitor" { 1.0 } else { 0.1 };
+    part.param_f64("cable_m", usual)
+}
+
+/// Inputs that are tied to a supply, like EN or CS, take no current from it. Supply pins have a V in their name in all entries, or are the
+/// input of a regulator or the contact of a battery.
+pub fn is_supply_pin(name: &str) -> bool {
+    name.contains('V') || name.contains("IN") || matches!(name, "POS" | "BAT" | "OUT")
 }

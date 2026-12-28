@@ -3,10 +3,11 @@
 //! each edge.
 use crate::copper::{Copper, Curve, Input, Reply, Source};
 use crate::finding::Story;
+use crate::rails::Rails;
 use crate::solver::{Mover, NONE};
 use crate::state::Core;
 use crate::transfer::Transfers;
-use crate::{Fabric, Kind, Level, Ns, PartId, PinEvent, PinId, Severity};
+use crate::{Fabric, Field, Kind, Level, NetId, Ns, PartId, PinEvent, PinId, Rate, Severity, Supply};
 use std::rc::Rc;
 
 /// Owner of the timers that deliver late edges; the token is the pin.
@@ -22,6 +23,8 @@ const WEAK: f64 = 1.0 / 500.0;
 const SHORT: f64 = 20e-9;
 const SHORT_VOLTS: f64 = 2.0;
 
+/// Less than this at a neighbour is not worth showing, volts.
+const SEEN: f64 = 0.05;
 /// Different drivers and strengths that are looked at on one wire. A pin whose resistance changes all the time makes no edges.
 const DRIVERS: usize = 32;
 
@@ -34,6 +37,9 @@ pub(crate) struct Wires {
     of: Vec<Vec<u32>>,
     late: Vec<Late>,
     pub transfers: Transfers,
+    pub rails: Rails,
+    /// Since when edges are counted.
+    pub counted_from: Ns,
 }
 
 /// What the edges of one pin do, driven with a certain strength or let go.
@@ -86,6 +92,12 @@ impl Wires {
     pub fn is_on(&self) -> bool {
         self.copper.is_some()
     }
+    pub fn radiates(&self, source: &Source, swing: f64, rate: Rate, hertz: &[f64]) -> Option<Vec<Field>> {
+        self.copper.as_ref()?.radiates(source, swing, rate, hertz)
+    }
+    pub fn supplies(&self) -> Vec<Box<dyn Supply>> {
+        self.copper.as_ref().map_or_else(Vec::new, |copper| copper.supplies())
+    }
 }
 
 impl Core {
@@ -116,7 +128,8 @@ impl Core {
         if shelf.len() >= DRIVERS {
             return None;
         }
-        let way = self.work_out(signal, mover)?;
+        // without copper it counts as ideal, and nobody asks again
+        let way = self.work_out(signal, mover).unwrap_or_else(|| Way::ideal(mover));
         let index = self.wires.ways.len() as u32;
         self.wires.ways.push(way);
         self.wires.of[signal as usize].push(index);
@@ -140,17 +153,19 @@ impl Core {
 
     /// Everything that holds a net now: pins, and resistors and other parts that lead somewhere else.
     fn holds(&self, signal: u32) -> Vec<(PinId, f64)> {
-        let mut found = Vec::new();
-        for net in (0..self.nets.len() as u32).filter(|net| self.paths.signal_of(*net) == signal) {
-            let pins = self.solver.net_pins.of(net).iter().map(|pin| (PinId(*pin), self.solver.drives[*pin as usize].siemens));
-            found.extend(pins.filter(|(_, siemens)| *siemens > 0.0));
-            for edge in self.solver.net_edges.of(net) {
-                let edge = self.solver.edges[*edge as usize];
-                let far = if edge.a == net { edge.b } else { edge.a };
-                if edge.siemens > 0.0 && self.paths.signal_of(far) != signal {
-                    let pins = &self.part_info[edge.part.0 as usize].pins;
-                    found.extend(pins.iter().find(|pin| self.net(**pin) == net).map(|pin| (*pin, edge.siemens)));
-                }
+        let nets = (0..self.nets.len() as u32).filter(|net| self.paths.signal_of(*net) == signal);
+        nets.flat_map(|net| self.holds_net(net, |far| self.paths.signal_of(far) != signal)).collect()
+    }
+    /// The same for one net, with the parts that lead to certain others.
+    fn holds_net(&self, net: u32, leads: impl Fn(u32) -> bool) -> Vec<(PinId, f64)> {
+        let pins = self.solver.net_pins.of(net).iter().map(|pin| (PinId(*pin), self.solver.drives[*pin as usize].siemens));
+        let mut found: Vec<(PinId, f64)> = pins.filter(|(_, siemens)| *siemens > 0.0).collect();
+        for edge in self.solver.net_edges.of(net) {
+            let edge = self.solver.edges[*edge as usize];
+            let far = if edge.a == net { edge.b } else { edge.a };
+            if edge.siemens > 0.0 && leads(far) {
+                let pins = &self.part_info[edge.part.0 as usize].pins;
+                found.extend(pins.iter().find(|pin| self.net(**pin) == net).map(|pin| (*pin, edge.siemens)));
             }
         }
         found.iter().map(|(pin, siemens)| (*pin, 1.0 / siemens)).collect()
@@ -168,7 +183,9 @@ impl Core {
         let (mut held, mut free) = (own.clone(), own);
         for other in (0..self.nets.len() as u32).filter(|net| *net != signal && self.paths.signal_of(*net) == *net) {
             let holds = self.holds(other);
-            free.extend(holds.iter().copied().filter(|(_, ohms)| *ohms > 1.0 / WEAK));
+            // outputs may let go, resistors and other parts stay
+            let stays = |pin: PinId| self.solver.drives[pin.0 as usize].siemens <= 0.0;
+            free.extend(holds.iter().copied().filter(|(pin, ohms)| *ohms > 1.0 / WEAK || stays(*pin)));
             if holds.iter().all(|(_, ohms)| *ohms > 1.0 / WEAK) {
                 let last = self.solver.movers.get(other as usize).map(|mover| mover.pin).filter(|pin| *pin != NONE);
                 held.extend(
@@ -284,6 +301,9 @@ impl Core {
 }
 
 impl Way {
+    fn ideal(mover: Mover) -> Self {
+        Self { mover, up: Course::default(), down: Course::default(), reply: Rc::default(), high: 0.0 }
+    }
     fn is_calm(&self) -> bool {
         [&self.up, &self.down].iter().all(|course| course.bent.is_empty() && course.hits.is_empty())
     }
@@ -292,12 +312,69 @@ impl Way {
     }
 }
 
+/// How one edge looks at a pin.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EdgeAt {
+    pub pin: PinId,
+    /// What an input there takes for changes: nanoseconds after the edge, and the new level.
+    pub changes: Vec<(f64, bool)>,
+    pub lowest: f64,
+    pub highest: f64,
+    pub curve: Curve,
+}
+
+/// What an edge of a net does.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EdgeLook {
+    pub from: PinId,
+    pub ohms: f64,
+    pub rise_ns: f64,
+    /// Volts of the high level.
+    pub high: f64,
+    pub pins: Vec<EdgeAt>,
+    /// Pins on other nets that get something of it, as they see it while they rest low.
+    pub neighbours: Vec<EdgeAt>,
+}
+
+/// Where a supply net gets its voltage from at the moment.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Feeder {
+    pub net: NetId,
+    /// The output of a regulator, a contact of a plug, or the pin of a part that leads to another supply.
+    pub pin: PinId,
+    pub ohms: f64,
+    pub volts: f64,
+}
+
 impl Fabric {
+    /// The net that everything is measured from.
+    pub fn ground(&self) -> Option<NetId> {
+        (0..self.core.nets.len() as u32).find(|net| self.core.solver.is_ground(*net)).map(NetId)
+    }
+    /// What feeds each supply that is on.
+    pub fn feeders(&self) -> Vec<Feeder> {
+        const LEAST: f64 = 0.5;
+        const WEAKEST: f64 = 5.0;
+        let supplies = (0..self.core.nets.len() as u32)
+            .filter(|net| self.core.paths.signal_of(*net) == NONE && !self.core.solver.is_ground(*net));
+        let feeder = |net: u32| {
+            let volts = self.core.net_volts(net).filter(|volts| *volts > LEAST)?;
+            // from a supply that is as high or higher, and not one that this net feeds itself
+            let leads = |far: u32| self.core.net_volts(far).is_some_and(|far| far >= volts - 0.01);
+            let holds = self.core.holds_net(net, leads).into_iter().filter(|(_, ohms)| *ohms < WEAKEST);
+            // a source of its own comes before what only leads somewhere else
+            let leads = |pin: PinId| self.core.solver.drives[pin.0 as usize].siemens <= 0.0;
+            let (pin, ohms) = holds.min_by(|a, b| leads(a.0).cmp(&leads(b.0)).then(a.1.total_cmp(&b.1)))?;
+            Some(Feeder { net: NetId(net), pin, ohms, volts })
+        };
+        supplies.filter_map(feeder).collect()
+    }
     /// From now on edges, supplies and transfers go through this copper; without one, wires are ideal. Before anything runs.
     pub fn lay(&mut self, copper: Option<Box<dyn Copper>>) {
         let nets = self.core.nets.len();
         let on = copper.is_some();
-        self.core.wires = Wires { copper, of: vec![Vec::new(); if on { nets } else { 0 }], ..Wires::default() };
+        let of = vec![Vec::new(); if on { nets } else { 0 }];
+        self.core.wires = Wires { copper, of, counted_from: self.core.now, ..Wires::default() };
         let signals = if on { (0..nets as u32).map(|net| self.core.paths.signal_of(net)).collect() } else { Vec::new() };
         self.core.solver.follow_movers(signals);
         for pin in &mut self.core.pins {
@@ -325,6 +402,33 @@ impl Fabric {
             self.core.wires.transfers = Transfers::default();
             self.spi.iter_mut().for_each(|link| link.way = NONE);
         }
+    }
+    /// An edge on a net as its last driver sends it. `None` when nobody has moved it, or nothing is known about its copper.
+    pub fn edge(&mut self, net: NetId, up: bool) -> Option<EdgeLook> {
+        let mover = self.core.solver.mover_of(net.0)?;
+        let index = self.core.kept_way(net.0, mover)? as usize;
+        let way = &self.core.wires.ways[index];
+        let (reply, high) = (way.reply.clone(), way.high);
+        let look = |pin: PinId, volts: Vec<f64>| {
+            let changes = self.core.input(pin).changes(reply.step, volts.iter().copied());
+            let changes = changes.into_iter().map(|(at, high)| ((at - reply.rise / 2.0) * 1e9, high)).collect();
+            let (lowest, highest) = volts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), v| (l.min(*v), h.max(*v)));
+            let volts: Vec<f32> = volts.iter().map(|volts| *volts as f32).collect();
+            EdgeAt { pin, changes, lowest, highest, curve: Curve::new(self.core.label(pin), reply.step * 1e9, &volts) }
+        };
+        let pins = reply
+            .pins
+            .iter()
+            .map(|arrival| look(arrival.pin, crate::copper::train(&reply, &arrival.volts, (0.0, high), !up, &[0.0])));
+        let swing = if up { high } else { -high };
+        let beside = reply
+            .neighbours
+            .iter()
+            .map(|arrival| look(arrival.pin, arrival.volts.iter().map(|volts| swing * f64::from(*volts)).collect()));
+        let siemens = f64::from(mover.siemens);
+        let (from, ohms) = (PinId(mover.pin), if siemens > 0.0 { 1.0 / siemens } else { f64::INFINITY });
+        let neighbours = beside.filter(|at| at.highest.max(-at.lowest) > SEEN).collect();
+        Some(EdgeLook { from, ohms, rise_ns: reply.rise * 1e9, high, pins: pins.collect(), neighbours })
     }
     /// The board runs with the copper of its layout.
     pub fn is_laid(&self) -> bool {

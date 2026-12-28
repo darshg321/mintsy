@@ -113,6 +113,8 @@ pub struct Changes {
     pub programs: Vec<Program>,
     /// Modules by reference: plugged in, or `None` for one that is taken out.
     pub plugs: BTreeMap<String, Option<Plug>>,
+    /// With the copper of the layout or without it.
+    pub physics: Option<Physics>,
 }
 
 /// Loads a harness file (`boards/x/board.toml`), any file of a `KiCad` project, or the folder either is in, and applies `faults`.

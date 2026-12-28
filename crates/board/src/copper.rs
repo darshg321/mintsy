@@ -1,6 +1,6 @@
 //! What the copper between the pins does to an edge. The fabric does not know the layout: somebody who does gives it a `Copper`
 //! after it is made (`Fabric::lay`), and is asked once for every pin that ever sends an edge. The answers are kept in `wires.rs`.
-use crate::PinId;
+use crate::{Field, PinId, Rate, Supply};
 
 /// A pin changes its net by one volt.
 #[derive(Debug, Clone, Copy)]
@@ -38,6 +38,15 @@ pub struct Reply {
 pub trait Copper {
     /// `None` if there is no copper for this pin: a plug-in, or a board without a layout.
     fn answer(&self, source: &Source) -> Option<Reply>;
+    /// Field in dBµV/m at 3 m of a wire whose pin swings by so many volts at this rate, traces and cables together: for each frequency the
+    /// least that is likely, the estimate, and the most.
+    fn radiates(&self, _source: &Source, _swing: f64, _rate: Rate, _hertz: &[f64]) -> Option<Vec<Field>> {
+        None
+    }
+    /// The supply nets that are known. Asked for once.
+    fn supplies(&self) -> Vec<Box<dyn Supply>> {
+        Vec::new()
+    }
 }
 
 /// A voltage over time, as evidence.

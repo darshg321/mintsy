@@ -335,7 +335,7 @@ impl Core {
     }
     pub fn rail_ok(&self, rail: &Rail) -> bool {
         let (Some(supply), Some(ground)) = (self.volts(rail.supply), self.volts(rail.ground)) else { return false };
-        (rail.min..=rail.max).contains(&(supply - ground))
+        (rail.min..=rail.max).contains(&(supply + self.dip(rail.supply) - ground))
     }
 
     // ---- actions -------------------------------------------------------------------------------------------
@@ -351,6 +351,9 @@ impl Core {
         self.solver.set_drive(pin.0 as usize, Drive::default())
     }
     pub fn load(&mut self, pin: PinId, amps: f64) {
+        if self.wires.is_on() {
+            self.rail_load(pin, amps.max(0.0));
+        }
         let load = self.volts(pin).map_or(0.0, |v| amps.max(0.0) / v.abs().max(0.5));
         let drive = Drive { load, ..self.solver.drives[pin.0 as usize] };
         self.solver.set_drive(pin.0 as usize, drive);

@@ -163,6 +163,7 @@ impl Harness {
     }
 
     pub fn change(&mut self, changes: &Changes) -> Result<()> {
+        self.physics = changes.physics.unwrap_or(self.physics);
         for program in &changes.programs {
             self.programs.insert(program.processor.clone(), program.clone());
         }

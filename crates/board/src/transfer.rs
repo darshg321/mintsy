@@ -5,7 +5,7 @@ use crate::copper::{Curve, Reply, changes, train};
 use crate::finding::Story;
 use crate::part::Ctx;
 use crate::state::Core;
-use crate::{Clock, Fabric, Kind, Lanes, PartId, PinId, SerialByte, Severity, SpiTarget};
+use crate::{Clock, Fabric, Kind, Lanes, PartId, PinId, Rate, SerialByte, Severity, SpiTarget};
 use serde_json::{Map, Value};
 use std::rc::Rc;
 
@@ -68,6 +68,12 @@ type Bit = i8;
 
 struct SpiWay {
     kind: SpiKind,
+    /// The chip's data output.
+    output: PinId,
+    /// Bytes since somebody looked, and the edges of their data in both directions.
+    bytes: u64,
+    sent: u64,
+    heard: u64,
     /// `None`: as sent.
     bits: Option<Rc<SpiBent>>,
 }
@@ -90,6 +96,8 @@ pub(crate) struct Adrift {
 struct SerialWay {
     sender: PinId,
     baud: u32,
+    /// Characters since somebody looked.
+    count: u64,
     /// Listeners that get wrong bits: the ones come late (true) or the zeros.
     late: Vec<(PinId, bool)>,
 }
@@ -97,8 +105,55 @@ struct SerialWay {
 struct I2cWay {
     lines: [PinId; 2],
     hz: u32,
+    /// Bytes since somebody looked.
+    count: u64,
     /// A one after a zero is still a zero when it is taken.
     late: bool,
+}
+
+impl Transfers {
+    /// A byte went over the wires of an SPI chip.
+    #[inline]
+    pub fn count_spi(&mut self, way: u32, sent: u8, heard: u8) {
+        if let Some(way) = self.spi.get_mut(way as usize) {
+            way.bytes += 1;
+            way.sent += u64::from((sent ^ sent >> 1).count_ones());
+            way.heard += u64::from((heard ^ heard >> 1).count_ones());
+        }
+    }
+    pub fn count_serial(&mut self, sender: PinId, baud: u32) {
+        if let Some(way) = self.serial.iter_mut().find(|way| way.sender == sender && way.baud == baud) {
+            way.count += 1;
+        }
+    }
+    pub fn count_i2c(&mut self, scl: PinId) {
+        if let Some(way) = self.i2c.iter_mut().find(|way| way.lines[0] == scl) {
+            way.count += 1;
+        }
+    }
+    /// What went over in this time, as rates by the pin that sends, and starts to count anew.
+    pub fn take_counts(&mut self, seconds: f64) -> Vec<(PinId, Rate)> {
+        let mut found = Vec::new();
+        for way in self.spi.iter_mut().filter(|way| way.bytes > 0) {
+            let [bytes, sent, heard] = [&mut way.bytes, &mut way.sent, &mut way.heard].map(|count| std::mem::take(count) as f64);
+            let hertz = f64::from(way.kind.hz.max(1));
+            let share = (bytes * f64::from(way.kind.clocks) / hertz / seconds).min(1.0);
+            found.extend(way.kind.sck.map(|pin| (pin, Rate::Clock { hertz, share })));
+            found.extend(way.kind.mosi.map(|pin| (pin, Rate::Data { edges: sent / seconds })));
+            found.extend(way.kind.miso.map(|_| (way.output, Rate::Data { edges: heard / seconds })));
+        }
+        // about half of the bits of a character are different from the one before
+        for way in self.serial.iter_mut().filter(|way| way.count > 0) {
+            found.push((way.sender, Rate::Data { edges: 5.0 * std::mem::take(&mut way.count) as f64 / seconds }));
+        }
+        for way in self.i2c.iter_mut().filter(|way| way.count > 0) {
+            let bytes = std::mem::take(&mut way.count) as f64 / seconds;
+            let share = (bytes * 9.0 / f64::from(way.hz.max(1))).min(1.0);
+            found.push((way.lines[0], Rate::Clock { hertz: f64::from(way.hz), share }));
+            found.push((way.lines[1], Rate::Data { edges: 5.0 * bytes }));
+        }
+        found
+    }
 }
 
 /// When a pin sees a single edge that goes up or down: the first change and the last, in seconds after the middle of the edge.
@@ -120,7 +175,7 @@ impl Core {
         let known = self.wires.transfers.spi.iter().position(|way| way.kind == kind);
         let index = known.unwrap_or_else(|| {
             let bits = self.work_out_spi(kind, pins, max_hz).map(Rc::new);
-            self.wires.transfers.spi.push(SpiWay { kind, bits });
+            self.wires.transfers.spi.push(SpiWay { kind, output: pins[3], bytes: 0, sent: 0, heard: 0, bits });
             self.wires.transfers.spi.len() - 1
         });
         (index as u32, self.wires.transfers.spi[index].bits.clone())
@@ -197,7 +252,7 @@ impl Core {
         let find = |way: &SerialWay| way.sender == sender && way.baud == baud;
         if !self.wires.transfers.serial.iter().any(find) {
             let late = self.work_out_serial(sender, baud);
-            self.wires.transfers.serial.push(SerialWay { sender, baud, late });
+            self.wires.transfers.serial.push(SerialWay { sender, baud, count: 0, late });
         }
         let way = self.wires.transfers.serial.iter().find(|way| find(way))?;
         way.late.iter().find(|(pin, _)| *pin == listener).map(|(_, ones)| *ones)
@@ -233,7 +288,7 @@ impl Core {
             return way.late;
         }
         let late = self.work_out_i2c(scl, sda, hz).unwrap_or(false);
-        self.wires.transfers.i2c.push(I2cWay { lines: [scl, sda], hz, late });
+        self.wires.transfers.i2c.push(I2cWay { lines: [scl, sda], hz, count: 0, late });
         late
     }
     fn work_out_i2c(&mut self, scl: PinId, sda: PinId, hz: u32) -> Option<bool> {
