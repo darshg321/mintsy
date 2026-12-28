@@ -19,6 +19,46 @@ const LOOK_AGAIN: u32 = 1;
 /// whose start pulls its supply down a little, and with it the divider at this pin, would switch for ever.
 const GAP: f64 = 0.05;
 
+/// An input with too little to start from. Every supply passes there when it comes, and its capacitors take a while when it goes: only one that
+/// stays there is a mistake.
+#[derive(Default)]
+pub(crate) struct LowInput {
+    /// Its voltage when it was looked at last.
+    before: Option<f64>,
+    stays: bool,
+}
+impl LowInput {
+    pub const LOOK_AGAIN: u32 = 2;
+    /// What a supply loses at least within `PATIENCE` while it is going.
+    const GOING: f64 = 0.02;
+
+    /// `volts`: at the input, while there is too little. Whether that is worth a word.
+    pub fn is_wrong(&mut self, ctx: &mut Ctx, volts: Option<f64>) -> bool {
+        match (volts, self.before) {
+            (Some(_), None) => {
+                self.before = volts;
+                ctx.after(PATIENCE, Self::LOOK_AGAIN);
+            }
+            (None, Some(_)) => {
+                ctx.cancel(Self::LOOK_AGAIN);
+                *self = Self::default();
+            }
+            _ => {}
+        }
+        self.stays
+    }
+    pub fn look_again(&mut self, ctx: &mut Ctx, volts: Option<f64>) {
+        match (volts, self.before) {
+            (Some(now), Some(before)) if now > before - Self::GOING => self.stays = true,
+            (Some(_), _) => {
+                self.before = volts;
+                ctx.after(PATIENCE, Self::LOOK_AGAIN);
+            }
+            (None, _) => *self = Self::default(),
+        }
+    }
+}
+
 /// The pin that switches a regulator on.
 struct Enable {
     /// On for sure from here, off for sure up to there. In between it stays as it is, and is off at first.
@@ -315,6 +355,7 @@ struct BuckPins {
 }
 
 pub(crate) struct Buck {
+    low: LowInput,
     vref: f64,
     vin_min: f64,
     /// Once it runs it goes on until the input is this much lower.
@@ -352,6 +393,7 @@ impl Buck {
         let module = spec.model == "Buck";
         let vin_min = spec.param_f64("vin_min", 4.1);
         Self {
+            low: LowInput::default(),
             vref: spec.param_f64("vref", 0.596),
             vin_min,
             uvlo_hysteresis: spec.param_f64("uvlo_hysteresis", 0.5),
@@ -439,6 +481,10 @@ impl Part for Buck {
         if token == LOOK_AGAIN {
             self.enable.waited = true;
             self.enable.check(ctx, self.wiring.as_ref().and_then(|(pins, _)| pins.enable));
+        } else if token == LowInput::LOOK_AGAIN {
+            self.settle(ctx);
+            self.low.look_again(ctx, self.vin.filter(|vin| !self.running && *vin > 0.5 && *vin < self.vin_min));
+            self.check(ctx);
         } else if self.wiring.as_mut().is_some_and(|(_, output)| output.retry()) {
             self.settle(ctx);
         }
@@ -477,8 +523,9 @@ impl Part for Buck {
         }
         let input = ctx.net_name(pins.input);
         let sensed = pins.feedback.and_then(|pin| ctx.volts(pin));
+        let is_low = self.low.is_wrong(ctx, self.vin.filter(|vin| !self.running && *vin > 0.5 && *vin < self.vin_min));
         match self.vin {
-            Some(vin) if !self.running && vin > 0.5 && vin < self.vin_min => {
+            Some(vin) if is_low => {
                 let needed = self.vin_min;
                 ctx.report(Severity::Error, Kind::Power, &[&name], || {
                     format!("{name} stays off: {input} is {vin:.2} V and it starts at {needed:.2} V")

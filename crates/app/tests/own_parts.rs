@@ -1,11 +1,11 @@
 //! The installed program as somebody uses it: a home folder of his own, commands typed in one folder and another, a part that the library lacks, and the
 //! project on another computer afterwards.
 #![allow(clippy::unwrap_used)]
+mod common;
 use serde_json::{Value, json};
 use std::fs;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// A supply of 5 V at J1, a regulator that nobody knows, a crystal without a frequency, and a button to ground.
 fn board() -> String {
@@ -59,12 +59,8 @@ impl Computer {
         Self(home)
     }
     fn asks(&self, folder: &Path, words: &[&str]) -> Result<Value, String> {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_boardsim"));
-        command.current_dir(folder).args(words).arg("--json").env("HOME", &self.0).env("BOARDSIM_SESSIONS", self.0.join("run"));
-        command.env("BOARDSIM_HOME", concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-        for name in ["XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "BOARDSIM_LIBRARY"] {
-            command.env_remove(name);
-        }
+        let mut command = common::boardsim(&self.0, words);
+        command.current_dir(folder).arg("--json").env("BOARDSIM_SESSIONS", self.0.join("run")).env_remove("BOARDSIM_LIBRARY");
         let output = command.output().unwrap();
         let said = String::from_utf8(output.stdout).unwrap();
         // what is judged and found wanting ends with an error too, and with its answer
@@ -189,4 +185,19 @@ fn a_project_is_complete_wherever_it_goes() {
     assert!(there.must(&elsewhere, &["value", "Y1", "--as-drawn"])["note"].as_str().unwrap().contains("does not oscillate"));
     drop((here, there));
     fs::remove_dir_all(&root).unwrap();
+}
+
+/// A test that forgets to name a folder is told so, and nothing of whoever runs it is read or written.
+#[test]
+fn a_test_cannot_use_the_folders_of_who_runs_it() {
+    let home = std::env::temp_dir().join(format!("boardsim-nobody-{}", std::process::id()));
+    fs::create_dir_all(&home).unwrap();
+    let mut command = common::boardsim(&home, &["config"]);
+    // as somebody would write it who does not know: a home folder is no reason to go on
+    command.env_remove("BOARDSIM_APART").env("HOME", &home);
+    let output = command.output().unwrap();
+    let said = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(!output.status.success() && said.contains("give it a folder of its own in BOARDSIM_APART"), "{said}");
+    assert!(common::boardsim(&home, &["config"]).output().unwrap().status.success());
+    fs::remove_dir_all(&home).unwrap();
 }

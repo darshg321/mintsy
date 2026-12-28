@@ -30,13 +30,8 @@ pub struct Place {
 impl Known {
     /// `~/.config/boardsim/projects.txt`, and the trash of the desktop.
     pub fn usual() -> Result<Self> {
-        let home = host::home_dir();
-        let folder = |variable: &str, usual: &str| {
-            let set = std::env::var_os(variable).map(PathBuf::from).filter(|path| path.is_absolute());
-            set.or_else(|| Some(home.as_ref()?.join(usual))).ok_or("this user has no home folder")
-        };
-        let list = folder("XDG_CONFIG_HOME", ".config")?.join("boardsim/projects.txt");
-        Ok(Self { list, trash: folder("XDG_DATA_HOME", ".local/share")?.join("Trash") })
+        let none = "this user has no home folder";
+        Ok(Self { list: host::config_dir().ok_or(none)?.join("projects.txt"), trash: host::trash_dir().ok_or(none)? })
     }
     /// A list and a trash somewhere else, for tests.
     pub fn at(folder: &Path) -> Self {
@@ -111,7 +106,10 @@ impl Known {
             return self.must(wanted).map(Some);
         }
         let board = kicad::board_file(&path).map_err(|error| format!("{error:#}"))?;
-        Ok(self.all().into_iter().find(|project| is_from(project, &board)))
+        // a board may have several projects: the one that somebody has open is meant, or else the last one that was made
+        let own: Vec<Project> = self.all().into_iter().filter(|project| is_from(project, &board)).collect();
+        let open = own.iter().find(|project| project.running().is_some());
+        Ok(open.or(own.last()).cloned())
     }
 
     /// Where the project of a board would be if the user chose this folder. Writes nothing. An empty or a new folder becomes the

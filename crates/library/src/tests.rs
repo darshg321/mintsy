@@ -186,6 +186,21 @@ impl Drop for Folder {
     }
 }
 
+/// Somebody tries a part before he has looked up where each figure stands. Nobody may rely on it then, so it is not more than assumed.
+#[test]
+fn a_part_of_ones_own_can_be_tried_without_sources() {
+    let folder = Folder::new("tries");
+    let bare = GOOD.replace("volts = { value = 3.3, source = \"7.5\" }", "volts = 3.3");
+    assert!(bare.contains("volts = 3.3"), "{bare}");
+    folder.write("xy1/part.toml", &bare.replace("\"tested\"", "\"assumed\""), 10);
+    folder.write("xy2/part.toml", &bare.replace("XY1", "XY2"), 10);
+    let library = folder.open();
+    let problem = |id: &str| library.head(id).unwrap().problem.as_ref().map(ToString::to_string);
+    assert_eq!(problem("xy1"), None);
+    assert_eq!(library.entry("xy1").unwrap().rules["volts"].value, 3.3);
+    assert!(problem("xy2").unwrap().contains("needs a source"), "{:?}", problem("xy2"));
+}
+
 #[test]
 fn a_users_folder_adds_and_replaces() {
     let folder = Folder::new("adds");

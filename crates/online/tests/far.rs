@@ -148,11 +148,16 @@ fn a_review_of_a_project_is_for_another_worker() {
     page.ask("stop", json!({})).unwrap();
     let mut third = Page::new();
     both.into_iter().for_each(|order| third.far.order(order));
-    let compared = (0..1000).find_map(|_| {
-        third.far.turn(Duration::from_millis(5));
-        third.far.take().into_iter().find(|answer| answer.head["is"] == "answer" && answer.head["number"] == 78)
-    });
-    let compared = compared.unwrap();
+    let start = Instant::now();
+    let compared = loop {
+        let next = third.far.turn(Duration::from_millis(5));
+        let is_it = |answer: &Parcel| answer.head["is"] == "answer" && answer.head["number"] == 78;
+        if let Some(answer) = third.far.take().into_iter().find(is_it) {
+            break answer;
+        }
+        assert!(start.elapsed() < Duration::from_secs(60), "no answer to compare");
+        std::thread::sleep(next.unwrap_or_default());
+    };
     assert!(compared.head["result"].is_object(), "{}", compared.head["error"]);
     third.ask("stop", json!({})).unwrap();
     // the other one has the files and only this order

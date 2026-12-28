@@ -1,5 +1,6 @@
 //! The program as a person uses it: a board in the background, and commands from calls of their own.
 #![allow(clippy::unwrap_used)]
+mod common;
 use serde_json::Value;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
@@ -12,22 +13,15 @@ fn sessions() -> PathBuf {
     let _ = std::fs::DirBuilder::new().mode(0o700).create(&sessions);
     sessions
 }
-/// The program with the library that it was compiled with, wherever its file lies.
-fn bare(words: &[&str]) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_boardsim"));
-    command.args(words).env("BOARDSIM_HOME", concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-    command
-}
 fn program(words: &[&str]) -> Command {
     // the processor of the demo board, before anybody measures time: it takes up to a minute when it has changed
     static COMPILED: std::sync::Once = std::sync::Once::new();
     COMPILED.call_once(|| {
-        let output = bare(&["parts", "build", "stm32"]).output().unwrap();
+        let output = common::boardsim(&sessions(), &["parts", "build", "stm32"]).output().unwrap();
         assert!(output.status.success(), "{}", text(&output));
     });
-    let mut command = bare(words);
+    let mut command = common::boardsim(&sessions(), words);
     command.env("BOARDSIM_SESSIONS", sessions());
-    command.env("XDG_STATE_HOME", sessions()); // the last boards of a person are no place for tests
     command
 }
 fn boardsim(words: &[&str]) -> Output {

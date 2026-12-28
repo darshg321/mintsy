@@ -258,6 +258,10 @@ impl Desk {
     }
 
     fn start_here(self: &Arc<Self>, args: &Args, target: &Target) -> Result<String, String> {
+        // the project says under which name its session is found, so that has to be the one it gets
+        let named =
+            target.called(|name| self.boards().own.contains_key(name) || running_boards().iter().any(|other| other == name));
+        let target = named.as_ref().unwrap_or(target);
         let mut session = start(args, target)?;
         let unbuilt = loader::unbuilt();
         if self.compiles.load(Ordering::Relaxed) && !unbuilt.is_empty() && loader::can_build().is_ok() {
@@ -305,6 +309,11 @@ enum Target {
 }
 
 impl Target {
+    /// The same project with a name that nobody has.
+    fn called(&self, taken: impl Fn(&str) -> bool) -> Option<Self> {
+        let Self::Project { project, name, is_new } = self else { return None };
+        Some(Self::Project { project: project.clone(), name: free(name.clone(), taken), is_new: *is_new })
+    }
     fn name(&self) -> Option<&str> {
         match self {
             Self::Project { name, .. } | Self::Running(name) => Some(name),
@@ -463,6 +472,35 @@ mod tests {
     fn a_second_board_of_the_same_name_gets_a_number() {
         assert_eq!(free("a".into(), |_| false), "a");
         assert_eq!(free("a".into(), |name| ["a", "a-2"].contains(&name)), "a-3");
+    }
+
+    /// Two projects of the same name at once: each is found again under the name that its session really has.
+    #[test]
+    fn a_project_knows_its_session() {
+        let folder = std::env::temp_dir().join(format!("boardsim-desk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let part = "(comp (ref \"R1\") (value \"1k\") (footprint \"Resistor_SMD:R_0402_1005Metric\") (libsource (lib \"Device\") (part \"R\") \
+                    (description \"\")))";
+        let net = |name: &str, pin: u8| {
+            format!("(net (code \"{pin}\") (name \"{name}\") (node (ref \"R1\") (pin \"{pin}\") (pintype \"passive\")))")
+        };
+        let text = format!("(export (version \"E\") (components {part}) (nets {} {}))", net("A", 1), net("GND", 2));
+        let desk = Desk::new(Keep::Here, None);
+        let load = |given: Value| desk.call("load", given.as_object().unwrap().clone()).unwrap();
+        let mut names = Vec::new();
+        for place in ["one", "two"] {
+            let board = folder.join(place).join("lamp.net");
+            std::fs::create_dir_all(folder.join(place)).unwrap();
+            std::fs::write(&board, &text).unwrap();
+            names.push(load(json!({ "board": board, "project": folder.join(place).join("lamp") }))["name"].clone());
+        }
+        assert_eq!(names, ["lamp", "lamp-2"]);
+        let start = Instant::now();
+        let again = load(json!({ "board": folder.join("two/lamp.net") }));
+        assert_eq!((&again["attached"], &again["name"]), (&json!(true), &json!("lamp-2")));
+        assert!(start.elapsed() < PATIENCE, "it is found at once");
+        desk.end();
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

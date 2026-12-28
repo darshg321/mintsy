@@ -111,6 +111,7 @@ fn one_cell_is_too_little_for_the_buck() {
     let mut fabric = mini_air(&["BAT1 Battery POS=/VBAT_IN NEG=GND volts:3.7"]);
     assert!(close(volts(&fabric, "+BATT"), 3.7, 0.01));
     assert!(volts(&fabric, "+5V").is_some_and(|v| v < 0.01));
+    fabric.advance_to(1_000_000_000); // it stays like that
     let text = message(&fabric, "power");
     assert!(text.contains("U5") && text.contains("3.70 V") && text.contains("4.10 V"), "{text}");
     // a fresh cell starts it, and hysteresis keeps it going below the start voltage

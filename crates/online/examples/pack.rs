@@ -31,7 +31,7 @@ struct Example {
 /// Switches a project on, carries out these commands, and switches it off: its memories are then as after a run. What was worked out
 /// about its copper goes into the project, if this program has a place of its own for that.
 fn run(project: &Project, commands: Option<&Path>) -> Result<(), String> {
-    let kept = std::env::var_os("XDG_CACHE_HOME").and_then(|_| circuit::kept_in());
+    let kept = std::env::var_os(host::APART).and_then(|_| circuit::kept_in());
     let _ = kept.as_ref().map(std::fs::remove_dir_all);
 
     let desk = Desk::new(Keep::Here, None);
@@ -72,6 +72,21 @@ fn run(project: &Project, commands: Option<&Path>) -> Result<(), String> {
         let _ = std::fs::remove_dir_all(project.folder().join(folder));
     }
     wrong.map_or(Ok(()), Err)
+}
+
+/// Nobody else has the folders of the computer that packs, so an example is made from the drawings that it brings, and names no others.
+fn stand_alone(project: &Project) -> Result<(), String> {
+    let mut own = project.harness()?;
+    let copies = project.folder().join(kicad::SOURCE);
+    for path in [&mut own.schematic, &mut own.pcb] {
+        let copy = path.file_name().map(|name| copies.join(name)).filter(|copy| copy.is_file());
+        *path = copy.unwrap_or_else(|| std::mem::take(path));
+    }
+    own.from = Some(own.schematic.clone());
+    for origin in own.origins.values_mut() {
+        origin.from = Path::new(&origin.from).file_name().unwrap_or_default().to_string_lossy().into_owned();
+    }
+    project.write_harness(&own)
 }
 
 fn main() -> Result<(), String> {
@@ -127,6 +142,7 @@ fn main() -> Result<(), String> {
             println!("{} is left out: {why}", example.name);
             continue;
         }
+        stand_alone(&project)?;
         if let Some(notice) = &example.notice {
             let file = project.folder().join("NOTICE.txt");
             std::fs::write(&file, notice).map_err(failed(&file))?;
