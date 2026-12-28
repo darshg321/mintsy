@@ -281,7 +281,11 @@ impl Rp2040 {
             [false, false] => {
                 let idling = self.cores.iter().flatten().all(|core| core.cpu.is_idling());
                 // what an interrupt sets going is seen by the other one as soon as ever
-                if idling { (start + LONE_TURN).min(soc.loud().max(start) + SHARED_TURN) } else { start + SHARED_TURN }
+                if idling {
+                    (start + LONE_TURN).min(soc.loud().max(start).saturating_add(SHARED_TURN))
+                } else {
+                    start + SHARED_TURN
+                }
             }
             // nothing but an event of the calendar or a SysTick wakes them
             [true, true] => NEVER,

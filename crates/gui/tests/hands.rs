@@ -66,7 +66,8 @@ fn the_keyboard_presses_buttons_too() {
 #[test]
 fn without_its_plug_the_board_is_off() {
     let mut bench = Bench::new();
-    assert!(bench.is_there("Running"));
+    // what takes long says how far it is in the same place, also for the board of another test
+    bench.wait_for("Running");
     bench.click_on("USB in");
     bench.wait("the supply to fall", |app| volts(app, "+3V3").unwrap_or(0.0) < 0.5);
     assert!(bench.is_there("USB out") && bench.is_there("No power"));

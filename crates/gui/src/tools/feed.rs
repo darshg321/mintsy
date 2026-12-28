@@ -131,7 +131,7 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
         let wires = json!({ "POS": plus.pin, "NEG": ground.pin });
         app.tell(
             "plug",
-            json!({ "part": name, "model": "Battery", "wires": wires, "params": { "volts": volts }, "called": "Supply" }),
+            json!({ "part": name, "model": "Supply", "wires": wires, "params": { "volts": volts }, "called": "Supply" }),
         );
     }
 }
