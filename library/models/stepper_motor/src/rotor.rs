@@ -2,7 +2,7 @@
 use std::f64::consts::TAU;
 
 /// Longest step of the calculation. The fastest swinging of a bare motor has a period of a few milliseconds.
-const STEP_S: f64 = 50e-6;
+const STEP_S: f64 = 100e-6;
 /// Share of the holding torque with which a motor without current keeps its place, and the damping of its swinging. "A few
 /// percent of their nominal torque": TMC2209 data sheet, 3.6.1.
 const DETENT: f64 = 0.04;

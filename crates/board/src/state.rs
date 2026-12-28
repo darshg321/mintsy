@@ -77,6 +77,8 @@ pub(crate) struct Pin {
     pub processor: u32,
     /// The part wants to hear about the voltage, not only about the level.
     pub watched: bool,
+    /// The voltage here is nothing for `settle`, though the part is an electrical one.
+    pub logic_only: bool,
     /// The last edge has not arrived yet: it still sees `last_level`.
     pub late: bool,
 }

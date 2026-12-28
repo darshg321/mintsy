@@ -23,6 +23,8 @@ const VOLTS: f64 = 0.1;
 /// kilogram of iron.
 const RISE_C: f64 = 80.0;
 const HEAT_S: f64 = 1500.0;
+/// A turning motor looks at its heat this often.
+const HEAT_LOOK_S: f64 = 5e-3;
 /// More than this share above the rated current is too much, once it has lasted.
 const TOO_MUCH: f64 = 1.25;
 const LASTS: Ns = 500_000_000;
@@ -41,6 +43,8 @@ struct StepperMotor {
     running: bool,
     last: Ns,
     celsius: f64,
+    /// Seconds since its temperature was last worked out.
+    cooled: f64,
     /// Since when its current has been too high.
     hot_since: Option<Ns>,
 }
@@ -71,6 +75,7 @@ impl StepperMotor {
             running: false,
             last: 0,
             celsius: 25.0,
+            cooled: 0.0,
             hot_since: None,
         }
     }
@@ -106,7 +111,8 @@ impl StepperMotor {
         if let Some(axis) = &mut self.axis {
             axis.press(ctx, place);
         }
-        let heat = self.warm(ctx, amps, seconds);
+        self.cooled += seconds;
+        let heat = if moves && self.cooled < HEAT_LOOK_S { false } else { self.warm(ctx, amps) };
         self.running = moves || heat;
         if self.running {
             let turn = TAU / LOOKS / self.rotor.field_speed.abs().max(1.0) * 1e9;
@@ -129,7 +135,8 @@ impl StepperMotor {
         }
     }
     /// True as long as something about its heat has to be watched.
-    fn warm(&mut self, ctx: &mut Ctx, amps: [f64; 2], seconds: f64) -> bool {
+    fn warm(&mut self, ctx: &mut Ctx, amps: [f64; 2]) -> bool {
+        let seconds = std::mem::take(&mut self.cooled);
         let share = (amps[0].powi(2) + amps[1].powi(2)) / (2.0 * self.build.amps.powi(2));
         let end = 25.0 + RISE_C * share;
         self.celsius = end + (self.celsius - end) * (-seconds / HEAT_S).exp();

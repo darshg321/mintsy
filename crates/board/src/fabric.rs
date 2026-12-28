@@ -191,6 +191,7 @@ impl Fabric {
                     ear: NONE,
                     processor,
                     watched: false,
+                    logic_only: false,
                     late: false,
                 });
                 core.pin_info.push(PinInfo {
@@ -319,7 +320,8 @@ impl Fabric {
             core.pins.iter().map(|p| p.processor != NONE || self.parts[p.part.0 as usize].is_some()).collect();
         core.paths = Paths::new(std::mem::take(&mut core.joins), &pin_net, &listening, &supply);
 
-        let electrical = core.pins.iter().filter(|p| p.net != NONE && core.part_info[p.part.0 as usize].electrical);
+        let electrical =
+            core.pins.iter().filter(|p| p.net != NONE && !p.logic_only && core.part_info[p.part.0 as usize].electrical);
         core.electrical_on = Lists::new(count, electrical.map(|p| (p.net, p.part.0)));
         let rails = core
             .part_info

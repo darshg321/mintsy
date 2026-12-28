@@ -347,6 +347,12 @@ impl Ctx<'_> {
         self.core.joins.push(Join { a, b, part: self.part, carries: Carries::Logic, ohms: 0.0 });
     }
 
+    /// `settle` has nothing to do with the voltage at this pin: only its level counts, and `on_level` tells that. It keeps an electrical
+    /// part from being asked at every edge of a fast signal. Only in `start`.
+    pub fn logic_only(&mut self, pin: PinId) {
+        self.core.pins[pin.0 as usize].logic_only = true;
+    }
+
     // ---- for power parts ---------------------------------------------------------------------------------
     /// Make an open connection between two pins. Only in `start`: the solver plans with it.
     pub fn branch(&mut self, a: PinId, b: PinId) -> Branch {

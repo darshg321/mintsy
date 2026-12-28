@@ -31,6 +31,9 @@ struct Bridge {
     /// Asked for, and the share of it that the supply manages.
     wanted: f64,
     share: f64,
+    /// Greatest voltage and current since the last look for shorts, and how often in a row something held it away from the middle.
+    most: [f64; 2],
+    askew: u8,
 }
 
 /// Averages since they were last taken.
@@ -43,6 +46,12 @@ pub struct Work {
     /// need, and what the inductance and the turning magnet do.
     pub along: f64,
     pub ahead: f64,
+}
+
+impl Bridge {
+    fn forget(&mut self) {
+        (self.wanted, self.share, self.most, self.askew) = (0.0, 1.0, [0.0; 2], 0);
+    }
 }
 
 pub struct Output {
@@ -58,7 +67,9 @@ pub struct Output {
 
 impl Output {
     pub fn new(ctx: &Ctx, supply: Option<PinId>, coils: [[&str; 2]; 2], ohms: f64) -> Self {
-        let bridge = |[one, two]: [&str; 2]| Some(Bridge { pins: [wired(ctx, one)?, wired(ctx, two)?], wanted: 0.0, share: 1.0 });
+        let bridge = |[one, two]: [&str; 2]| {
+            Some(Bridge { pins: [wired(ctx, one)?, wired(ctx, two)?], wanted: 0.0, share: 1.0, most: [0.0; 2], askew: 0 })
+        };
         Self { supply, bridges: coils.map(bridge), ohms, on: false, since: 0, sum: Work::default(), seconds: 0.0 }
     }
     pub fn pins(&self) -> impl Iterator<Item = PinId> {
@@ -88,14 +99,14 @@ impl Output {
             }
         }
         for bridge in self.bridges.iter_mut().flatten() {
-            (bridge.wanted, bridge.share) = (0.0, 1.0);
+            bridge.forget();
         }
     }
     /// The chip has lost its supply, and the fabric has let go of the pins.
     pub fn forget(&mut self) {
         self.on = false;
         for bridge in self.bridges.iter_mut().flatten() {
-            (bridge.wanted, bridge.share) = (0.0, 1.0);
+            bridge.forget();
         }
     }
 
@@ -120,8 +131,10 @@ impl Output {
         }
         let amps = self.amps();
         let volts = [0, 1].map(|phase: usize| {
-            let across = self.bridges[phase].as_ref().and_then(|bridge| across(ctx, bridge));
-            across.map_or(0.0, |[one, two]| one - two)
+            let Some(bridge) = &mut self.bridges[phase] else { return 0.0 };
+            let volts = across(ctx, bridge).map_or(0.0, |[one, two]| one - two);
+            bridge.most = [bridge.most[0].max(volts.abs()), bridge.most[1].max(amps[phase].abs())];
+            volts
         });
         let size = amps[0].hypot(amps[1]);
         self.seconds += seconds;
@@ -161,26 +174,30 @@ impl Output {
             }
         }
     }
-    /// A phase whose outputs are held by something that is no motor.
-    pub fn short(&self, ctx: &Ctx) -> Option<(usize, Short)> {
+    /// A phase whose outputs are held by something that is no motor. A turning motor pushes back, so that the voltage over a coil goes
+    /// through zero while a current flows; only what lasts from one call to the next is a short.
+    pub fn short(&mut self, ctx: &Ctx) -> Option<(usize, Short)> {
+        if !self.on {
+            return None;
+        }
         let supply = self.supply_volts(ctx);
-        let of = |(phase, bridge): (usize, &Option<Bridge>)| {
-            let bridge = bridge.as_ref()?;
-            let [one, two] = across(ctx, bridge)?;
-            let amps = (bridge.wanted * bridge.share).abs();
-            let askew = f64::midpoint(one, two) - supply / 2.0;
-            let short = if askew < -ASKEW * supply {
-                Short::Ground
-            } else if askew > ASKEW * supply {
-                Short::Supply
-            } else if amps > 0.1 && (one - two).abs() < amps * SHORT_OHMS {
+        let mut found = None;
+        for (phase, bridge) in self.bridges.iter_mut().enumerate() {
+            let Some(bridge) = bridge else { continue };
+            let Some([one, two]) = across(ctx, bridge) else { continue };
+            let [volts, amps] = std::mem::take(&mut bridge.most);
+            let away = f64::midpoint(one, two) - supply / 2.0;
+            bridge.askew = if away.abs() > ASKEW * supply { bridge.askew.saturating_add(1) } else { 0 };
+            let short = if bridge.askew >= 2 {
+                if away < 0.0 { Short::Ground } else { Short::Supply }
+            } else if amps > 0.1 && volts < amps * SHORT_OHMS {
                 Short::Across
             } else {
-                return None;
+                continue;
             };
-            Some((phase, short))
-        };
-        self.bridges.iter().enumerate().filter(|_| self.on).find_map(of)
+            found = found.or(Some((phase, short)));
+        }
+        found
     }
 }
 

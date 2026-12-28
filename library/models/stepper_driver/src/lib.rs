@@ -400,7 +400,7 @@ impl Tmc22xx {
                 format!("{name} got hotter than {limit} °C and switched its outputs off, so its motor has no force")
             });
         }
-        if let Some((phase, short)) = self.output.as_ref().and_then(|output| output.short(ctx)) {
+        if let Some((phase, short)) = self.output.as_mut().and_then(|output| output.short(ctx)) {
             self.fault = Some((phase, short));
             self.registers.gstat |= reg::DRV_ERR;
             let (name, coil) = (ctx.reference(), ["A", "B"][phase]);
@@ -592,6 +592,10 @@ impl Part for Tmc22xx {
         }
         if let Some(pin) = self.pins.uart {
             ctx.want_edges(pin, true);
+        }
+        let Pins { step, dir, enn, ms, uart, spread, standby, diag, index, .. } = self.pins;
+        for pin in [step, dir, enn, ms[0], ms[1], uart, spread, standby, diag, index].into_iter().flatten() {
+            ctx.logic_only(pin);
         }
     }
     fn on_power(&mut self, ctx: &mut Ctx, on: bool) {

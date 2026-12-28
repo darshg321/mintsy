@@ -71,6 +71,12 @@ impl Machine {
     fn usual() -> Self {
         Self::new(["A1", "A2", "B1", "B2"], Vec::new())
     }
+    fn shorted(one: &str, other: &str) -> Self {
+        let mut machine = Self::new(["A1", "A2", "B1", "B2"], vec![resistor("R9", 0.01, one, other)]);
+        machine.steps(20);
+        machine.bench.wait(20 * MS);
+        machine
+    }
     fn steps(&mut self, count: u32) {
         for _ in 0..count {
             self.bench.drive("STEP", 3.3);
@@ -197,12 +203,16 @@ fn registers_answer_at_the_speed_of_the_question() {
     machine.write(0x00, 0b1100_0000);
     machine.write(0x6C, 7 << 24 | 0x53);
     assert_eq!(machine.read(0x02), Some(before + 3), "IFCNT counts what was written");
-    machine.steps(100);
-    machine.bench.wait(MS);
+    // slowly, because half steps at the usual rate are too fast for a motor that stands
+    for _ in 0..100 {
+        machine.steps(1);
+        machine.bench.wait(2 * MS);
+    }
     near(machine.motor("full_steps"), 50.0, 1.0);
     near(machine.driver()["amps_peak"].as_f64().unwrap(), 1.25, 0.03); // 16/32 of 2.5 A
     assert_eq!(machine.read(0x6A), Some(64 + 128 * (100 % 8)), "MSCNT in the middle of a half step, section 13.2");
-    // standstill: IHOLD after 20 * 2^18 clocks and 8 steps of 2^18 clocks, at 12 MHz
+    // standstill after 2^20 clocks, IHOLD after 20 * 2^18 more and 8 steps of 2^18 clocks, at 12 MHz
+    machine.bench.wait(90 * MS);
     assert_eq!(machine.read(0x6F).unwrap() >> 31, 1);
     machine.bench.wait(900 * MS);
     near(machine.driver()["amps_peak"].as_f64().unwrap(), 0.625, 0.03);
@@ -235,16 +245,17 @@ fn an_open_coil_shows_and_the_motor_does_not_turn() {
     machine.steps(1600);
     machine.bench.wait(MS);
     assert!(machine.motor("turns").abs() < 0.9, "{}", machine.motor("turns"));
-    assert_eq!(machine.driver()["open_load"], true);
+    assert_eq!(machine.driver()["open_load"], true, "{} {:?}", machine.driver(), machine.bench.fabric.findings());
     assert_eq!(machine.read(0x6F).unwrap() >> 6 & 3, 1, "OLA and not OLB");
 }
 
 #[test]
 fn a_short_switches_it_off_until_it_is_disabled() {
-    let mut machine = Machine::new(["A1", "A2", "B1", "B2"], vec![resistor("R9", 0.01, "B1", "GND")]);
-    machine.steps(20);
-    machine.bench.wait(20 * MS);
-    assert_eq!(machine.driver()["outputs"], "off after a short");
+    for (one, other) in [("B1", "GND"), ("A2", "24V"), ("A1", "A2")] {
+        let machine = Machine::shorted(one, other);
+        assert_eq!(machine.driver()["outputs"], "off after a short", "{one} to {other}");
+    }
+    let mut machine = Machine::shorted("B1", "GND");
     assert_eq!(machine.bench.level("DIAG"), Level::High);
     assert!(machine.bench.found("limits"));
     machine.bench.drive("ENN", 3.3);
@@ -288,16 +299,4 @@ fn stallguard_tells_a_blocked_motor() {
     machine.steps(200);
     assert_eq!(machine.bench.level("DIAG"), Level::High, "{}", machine.driver());
     assert!(machine.motor("lost_steps") >= 20.0);
-}
-
-#[test]
-fn debug() {
-    let mut machine = Machine::usual();
-    machine.steps(3);
-    println!("DBG {} {}", machine.driver(), machine.bench.state("M1"));
-    println!("DBG {:?}", machine.bench.fabric.findings().iter().map(|f| f.message.clone()).collect::<Vec<_>>());
-    for net in ["24V", "3V3", "ENN", "SA", "SB", "A1", "A2", "VREF", "UART"] {
-        let pin = machine.bench.pin(net);
-        println!("DBG {net} {:?}", machine.bench.fabric.volts(pin));
-    }
 }
