@@ -18,6 +18,7 @@ const SEND_BREAK: u8 = 0x23;
 #[derive(Debug)]
 struct Function {
     control: u8,
+    data: u8,
     /// Endpoints of the data interface, and the size of the packets that come in.
     input: u8,
     output: u8,
@@ -57,6 +58,7 @@ impl CdcAcm {
             if let (Some(input), Some(output)) = (endpoint(true), endpoint(false)) {
                 functions.push(Function {
                     control: control.number,
+                    data: number,
                     input: input.address,
                     output: output.address,
                     packet: input.packet.max(1),
@@ -72,6 +74,21 @@ impl CdcAcm {
     }
     pub fn name(&self, index: usize) -> String {
         if self.0.len() == 1 { String::new() } else { format!(" port {}", index + 1) }
+    }
+
+    /// A request of its own is on its way.
+    pub fn is_asking(&self) -> bool {
+        self.0.iter().any(|function| !function.requests.is_empty())
+    }
+    /// The port that an interface belongs to.
+    pub fn port_of(&self, interface: u8) -> Option<usize> {
+        self.0.iter().position(|function| function.control == interface || function.data == interface)
+    }
+    /// Somebody else has used the port: nothing is known about it any more.
+    pub fn forget(&mut self, index: usize) {
+        if let Some(function) = self.0.get_mut(index) {
+            (function.settings, function.requests) = (None, VecDeque::new());
+        }
     }
 
     pub fn poll(&mut self, device: &mut dyn UsbFunction, index: usize, port: &mut Port) {
@@ -93,6 +110,7 @@ impl CdcAcm {
         if !port.open {
             return;
         }
+        port.settled = true;
         port.modem = Modem { cts: true, dsr: true, ..Modem::default() };
         while let Some(data) = device.bulk_in(function.input, 4096) {
             port.receive(&data);
