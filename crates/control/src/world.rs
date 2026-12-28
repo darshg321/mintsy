@@ -578,7 +578,9 @@ fn build(plan: &Plan, memories: &Memories, loads: bool) -> Result<Built, String>
     }
     memories.prepare(&mut loaded.spec, &mut loaded.programs, plan.blank);
     let mut machine = Machine::new(&loaded.spec, parts::model, &loaded.programs)?;
-    circuit::lay(&loaded, machine.board());
+    if let Some(work) = circuit::lay(&loaded, machine.board()) {
+        work.wait(|percent| crate::progress::say(&format!("Working out the copper of the board, {percent} %")));
+    }
     memories.fill(machine.board());
     if loads {
         usb::load_programs(&mut machine);

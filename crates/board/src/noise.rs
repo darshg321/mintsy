@@ -97,10 +97,15 @@ impl Fabric {
             let rise = Some(self.core.pin_info[pin.0 as usize].rise).filter(|rise| *rise > 0.0);
             let source = Source { pin, ohms, rise, held: &[] };
             let Some(field) = self.core.wires.radiates(&source, swing, rate, &hertz) else { continue };
-            wires
-                .entry((net, pin))
-                .and_modify(|old| old.field.iter_mut().zip(&field).for_each(|(old, new)| *old = sum(*old, *new)))
-                .or_insert(Radiator { traffic, field });
+            let strongest = |field: &[Field]| field.iter().map(|level| level[1]).fold(f64::NEG_INFINITY, f64::max);
+            let add = |old: &mut Radiator| {
+                // named after what is loudest on it
+                if strongest(&field) > strongest(&old.field) {
+                    old.traffic = traffic;
+                }
+                old.field.iter_mut().zip(&field).for_each(|(old, new)| *old = sum(*old, *new));
+            };
+            wires.entry((net, pin)).and_modify(add).or_insert_with(|| Radiator { traffic, field: field.clone() });
         }
         let wires: Vec<Radiator> = wires.into_values().collect();
         let quiet = [-100.0; 3];

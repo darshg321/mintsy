@@ -18,7 +18,7 @@ use crate::spi::Spi;
 use crate::timer::Timer;
 use crate::usart::Usart;
 use crate::watchdog::{Iwdg, Wwdg};
-use board::{Ahead, Fabric, Kind, Ns, PartId, PinEvent, Severity};
+use board::{Ahead, Fabric, Kind, Ns, PartId, PinEvent, PinId, Severity};
 use cortexm::{Bus, BusError, Cycles, Memory, Width};
 use otg::Otg;
 
@@ -170,6 +170,8 @@ pub struct Soc {
     /// The board, for as long as the chip runs. An empty one otherwise.
     pub(crate) fabric: Box<Fabric>,
     pub(crate) part: PartId,
+    /// The supply pin that is the converters' reference.
+    pub(crate) vdda: Option<PinId>,
     /// Reference of the microcontroller on the board, for findings.
     pub(crate) mcu_name: String,
     /// Cycle of the access or event being handled.
@@ -218,6 +220,7 @@ impl Soc {
             mcu_name: fabric.part_name(part).to_owned(),
             fabric: Box::default(),
             part,
+            vdda: fabric.pin_of(part, "VDDA"),
             now: 0,
             skew: 0,
             is_stalled: false,

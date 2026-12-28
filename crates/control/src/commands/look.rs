@@ -7,7 +7,7 @@ use crate::session::seconds;
 use crate::wire::known;
 use crate::world::{Plan, World};
 use board::{Finding, Kind, Ns, PartSpec, Severity};
-use kicad::Changes;
+use kicad::{Changes, Physics};
 use library::models;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
@@ -23,7 +23,8 @@ pub fn board_path(board: &str) -> PathBuf {
 }
 
 pub fn plan(args: &Args) -> Plan {
-    let changes = Changes { faults: args.texts("faults"), ..Changes::default() };
+    let physics = args.text("physics").map(|level| if level == "ideal" { Physics::Ideal } else { Physics::Real });
+    let changes = Changes { faults: args.texts("faults"), physics, ..Changes::default() };
     Plan { path: board_path(args.must("board")), changes, blank: args.flag("blank") }
 }
 
@@ -31,7 +32,10 @@ pub fn plan(args: &Args) -> Plan {
 const LOOK_OVER: Ns = 1_500_000_000;
 
 pub fn check(args: &Args) -> Result<Value> {
-    let mut world = World::new(Plan { blank: true, ..plan(args) })?;
+    // nothing runs here that could send an edge, so the copper is not worth waiting for
+    let mut plan = Plan { blank: true, ..plan(args) };
+    plan.changes.physics = Some(Physics::Ideal);
+    let mut world = World::new(plan)?;
     let end = world.now() + LOOK_OVER;
     while world.now() < end {
         world.advance(end - world.now());

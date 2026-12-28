@@ -48,11 +48,11 @@ pub fn output_rise(part: &PartSpec, is_processor: bool) -> f64 {
 
 // ---- supplies ----------------------------------------------------------------------------------------------------------------------
 
-/// What a source looks like above the frequencies at which it regulates, as an inductance: a regulator with 10 to 20 µF at its output
-/// gives way by some tens of millivolts when half an ampere is switched on, which is √(L/C) times the current. An estimate from the load
-/// transients that data sheets of small LDOs and converters show (AP2112K: 60 mV for 0.6 A with 1 µF is 10 nH; TLV62569: 40 mV for 0.5 A
-/// with 10 µF is 64 nH; AMS1117: 50 mV for 0.7 A with 22 µF is 110 nH).
-const REGULATOR_HENRY: f64 = 60e-9;
+/// What a regulator looks like above the frequencies at which it regulates, as an inductance. An estimate, no data sheet says it: a pass
+/// transistor of about half an ohm and a loop that is quick enough up to some 400 kHz give R/(2πf) = 200 nH. With the usual 10 to 20 µF at the
+/// output 0.3 A more then cost 30 to 40 mV for a moment, which is what the oscillograms of load steps in data sheets look like; without a
+/// capacitor there is nothing that delivers the current until the regulator notices.
+const REGULATOR_HENRY: f64 = 200e-9;
 /// A pair of wires has about 0.7 µH for a metre: USB cable of a metre, leads of a battery of 10 cm.
 const CABLE_HENRY: f64 = 0.7e-6;
 const LEADS_HENRY: f64 = 70e-9;

@@ -98,6 +98,11 @@ const BOARD: Arg = need(
     Kind::Text,
     "a KiCad project: its folder, .kicad_pro, .kicad_sch, .kicad_pcb or exported .net; or a board.toml",
 );
+const PHYSICS: Arg = may(
+    "physics",
+    Kind::One(&["real", "ideal"]),
+    "\"ideal\" leaves the copper of the layout out this time: working it out takes some seconds when a board is new",
+);
 const FAULTS: Arg = may(
     "faults",
     Kind::Texts,
@@ -140,6 +145,7 @@ static COMMANDS: &[Command] = &[
         may("project", Kind::Text, "the folder that keeps everything about this board, for its first time. The user has to choose it: ask, do not make one up. A new folder is made there if it has other things in it"),
         may("temporary", Kind::Flag, "without a project: nothing is kept"),
         FAULTS,
+        PHYSICS,
         may("blank", Kind::Flag, "leave the processors without their programs"),
         may("name", Kind::Text, "what to call it; the project's name otherwise"),
         may("paused", Kind::Flag, "let no time pass until `run`"),
@@ -169,7 +175,7 @@ static COMMANDS: &[Command] = &[
         BOARD, FAULTS, FULL,
     ], Does::Alone(look::check)),
     command("test", "Run a board with its programs for a while and judge it: supplies, processors, what they print, findings", &[
-        BOARD, FAULTS,
+        BOARD, FAULTS, PHYSICS,
         may("seconds", Kind::Number, "simulated time, 5 otherwise"),
     ], Does::Alone(look::test)),
     command("review", "Judge the layout: can a maker make it and at what extra cost, what matters on this board and what of the usual advice does not, each with the number that decides", &[
@@ -185,7 +191,7 @@ static COMMANDS: &[Command] = &[
         may("background", Kind::Flag, "answer when it has started; `exec read` has its output, and the board can be used meanwhile. Not with a board of its own"),
         may("after", Kind::Number, "simulated seconds until the program starts; otherwise 1 with a board of its own, or when the running one has its devices"),
         may("blank", Kind::Flag, "with a board of its own: do not load the programs that the board file loads over USB"),
-        may("real_time", Kind::Flag, "with a board of its own: never faster than the real one"), FAULTS,
+        may("real_time", Kind::Flag, "with a board of its own: never faster than the real one"), FAULTS, PHYSICS,
         may("from", Kind::Table, "where it is started: `folder`, `environment`, `terminal`; a command line gives its own"),
     ], Does::Either(exec::run, exec::on_board)),
     command("exec read", "What the program that `exec` started has printed since the last read, and how it ended", &[

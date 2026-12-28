@@ -857,9 +857,16 @@ fabric a `board::Copper`, worked out on a thread of its own and kept in `~/.cach
   moment it is deepest and until it is over; never to the solver. A chip's current changes within 0.1 µs. `Fabric::volts_now` is what a converter samples: with every dip and the ripple of switching regulators.
 - **Ground bounce** (`bounce.rs`): counted only for chips whose outputs together could lift their ground by half a volt.
 - **Radiation** (`noise.rs`). Edges are counted per wire and kind of transfer. `Fabric::spectrum` makes a spectrum of them when somebody asks: waveform of the edge, loop of the wire, and the cables that are plugged in, in dBµV/m at 3 m with its range.
+- **The scope** (`probe.rs`) shows an edge as it arrives at a listening pin, to the nanosecond, when the board has its copper.
 - **From outside** (`shock.rs`). A field that wires and cables pick up, and discharges into contacts, which reach the chips on the wire and, by coupling, its neighbours.
 
-Commands: `physics [real|ideal]`, `edge NET`, `spectrum`, `strike NET`, `field`. Findings of it are of the kinds `signal`, `power` and `limits`, with the waveform as evidence (`Evidence::curve`). `cargo run -p e2e --example compare -- boards/x`
+The first start of a board takes some seconds and says how far it is (`circuit::Work`, `control::progress`); `--physics ideal` leaves the copper out for one run, and `check` never waits for it. What is kept on
+disk is read back before its first use too, so a result never depends on where it came from. When a formula changes, `store::VERSION` counts up. Without threads (in a browser) wires stay ideal until somebody
+puts `Circuit::signals` in.
+
+`boards/long-clock` is the example: an ESP32-S3 reads a flash chip over a clock line of 33 cm, which works with ideal wires, fails really, and works with 100 Ω behind the processor.
+
+Commands: `physics [real|ideal]`, `compare` (what goes wrong only ideally, only really), `edge NET`, `spectrum`, `strike NET`, `field`. Findings of it are of the kinds `signal`, `power` and `limits`, with the waveform as evidence (`Evidence::curve`). `cargo run -p e2e --example compare -- boards/x`
 runs a board with and without copper and shows what only one of them finds.
 
 What a pin is like is asked from the entry first; usual values with their source are in `circuit::figures`. All are optional figures under `[rules]`:
@@ -870,7 +877,7 @@ What a pin is like is asked from the entry first; usual values with their source
 | `rise_ns` | an output's edge from 0 to 100 % without load | processors 3 ns, chips with a clock limit 0.15 of its period, at most 10 ns, logic 2 ns |
 | `setup_ns`, `valid_ns` | data before the clock, clock to output of a bus | 0.2 and 0.35 of the shortest period |
 | `die_nf`, `pin_nh` | capacitance behind the supply pins, inductance of a ground pin | 10 nF processors, 1 nF others; by package |
-| `source_nh` | output of a regulator as an inductance above its bandwidth | 60 nH |
+| `source_nh` | output of a regulator as an inductance above its bandwidth | 200 nH |
 | `switching_hz`, `coil_uh` | converter | 1 MHz, 2.2 µH or the value of the coil |
 | `cable_m` | cable of a plug-in | 1 m for USB and monitors, else 0.1 m |
 

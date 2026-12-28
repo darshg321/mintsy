@@ -152,6 +152,12 @@ impl Core {
         self.check_overshoot(index);
         Some(index)
     }
+    /// What the last edge on a net does, and the pin that made it.
+    pub fn last_reply(&mut self, net: u32) -> Option<(Rc<Reply>, PinId)> {
+        let mover = self.solver.mover_of(net)?;
+        let index = self.kept_way(net, mover)?;
+        Some((self.wires.ways[index as usize].reply.clone(), PinId(mover.pin)))
+    }
     /// The answer to edges of an output, for somebody who knows that there are some.
     pub fn output_reply(&mut self, pin: PinId) -> Option<(Rc<Reply>, f64)> {
         let siemens = Some(self.solver.drives[pin.0 as usize].siemens).filter(|siemens| *siemens > 0.0);

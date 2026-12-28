@@ -35,6 +35,10 @@ pub struct Emitter {
 const OPEN_MM: f64 = 5.0;
 
 impl Emitter {
+    #[cfg(test)]
+    pub(crate) fn sample([cable_m, board_m2, share]: [f64; 3]) -> Self {
+        Self { cable_m, board_m2, shares: BTreeMap::from([(1, share)]), loops: BTreeMap::new() }
+    }
     pub(crate) fn new(circuit: &Circuit, layout: &Layout, lines: &Lines, nets: &[NetId]) -> Self {
         let bounds = layout.bounds().map_or([0.0; 2], |b| [b.max.x - b.min.x, b.max.y - b.min.y]);
         let on_board = |part: &&board::PartSpec| part.external && !part.pulled_out;

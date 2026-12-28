@@ -8,7 +8,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 /// Counts up when the same input would give something else.
-const VERSION: u32 = 5;
+const VERSION: u32 = 6;
 /// Files that stay; the oldest go.
 const MOST: usize = 60;
 
@@ -40,13 +40,16 @@ pub(crate) fn kept(key: u64, make: impl FnOnce() -> Kept) -> Kept {
     let file = folder.join(format!("{key:016x}.json"));
     let old = std::fs::read(&file).ok().and_then(|text| serde_json::from_slice(&text).ok());
     old.unwrap_or_else(|| {
-        let made = make();
+        // read back like a kept one, so that not even the last digit depends on where it comes from
+        let made = as_kept(make());
         // not being able to keep it costs time and nothing else
-        if let Err(why) = keep(&folder, &file, &made) {
-            eprintln!("DEBUG {why}");
-        }
+        let _ = keep(&folder, &file, &made);
         made
     })
+}
+
+fn as_kept(made: Kept) -> Kept {
+    serde_json::to_vec(&made).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or(made)
 }
 
 fn keep(folder: &Path, file: &Path, made: &Kept) -> std::io::Result<()> {
@@ -63,4 +66,21 @@ fn keep(folder: &Path, file: &Path, made: &Kept) -> std::io::Result<()> {
         std::fs::remove_file(old)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_kept_answer_is_the_fresh_one() {
+        // numbers without an end in binary: whoever prints and reads them again must get the same as the one who made them
+        let emitter = crate::emission::Emitter::sample([0.1 + 0.2, 1.0 / 3.0, 2.0_f64.sqrt() * 1e-9]);
+        let made = || Kept { emitter: emitter.clone(), bounces: vec![(1, 0.1 + 0.7)], ..Kept::default() };
+        let once = serde_json::to_string(&as_kept(made())).unwrap();
+        let twice = serde_json::to_string(&as_kept(as_kept(made()))).unwrap();
+        assert_eq!(once, twice);
+        assert_ne!(key(&[b"a", b"b"]), key(&[b"ab", b""]));
+        assert_ne!(key(&[b"a", b"b"]), key(&[b"a", b"c"]));
+    }
 }

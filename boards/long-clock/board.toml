@@ -1,0 +1,14 @@
+# An example of what copper does: the clock line from U1 to the flash chip U2 is 33 cm long and has no resistor.
+# With ideal wires, and on paper, everything is right. The real board reads nonsense from the flash chip.
+[board]
+name = "Long clock"
+pcb = "long-clock.kicad_pcb"
+
+[program.U1]
+file = "build/long_clock.ino.merged.bin"
+build = "arduino-cli compile --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,USBMode=hwcdc --output-dir boards/long-clock/build boards/long-clock/long_clock"
+
+[plugs.USB1]
+model = "UsbHost"
+value = "USB cable to a computer"
+wires = { VBUS = "J1.1", DM = "J1.2", DP = "J1.3", GND = "J1.4" }

@@ -224,3 +224,28 @@ fn a_neighbour_sees_a_pulse_that_nobody_sent() {
     assert_eq!(both, [(2_002, Low), (2_006, High)]);
     assert!(fabric.findings().iter().any(|finding| finding.kind == Kind::Signal && finding.is_about("MOSI")));
 }
+
+#[test]
+fn a_probe_shows_the_shape_of_an_edge() {
+    let mut fabric = board();
+    let copper = drawn(&fabric, "SCK", rings, 20.0);
+    fabric.lay(Some(Box::new(copper)));
+    fabric.advance_to(1_000);
+    let sck = at(&fabric, "U1", "SCK");
+    let net = fabric.net_of(sck).unwrap();
+    fabric.probe(net, true);
+    fabric.take_samples();
+    fabric.drive(sck, 3.3, 30.0);
+    fabric.advance_to(1_004);
+    let seen = |fabric: &mut Fabric| -> Vec<(Ns, i32)> {
+        fabric.take_samples().iter().map(|sample| (sample.ns, (sample.volts.unwrap() * 10.0).round() as i32)).collect()
+    };
+    // up at 1 ns, down at 3, and the rest is still to come
+    assert_eq!(seen(&mut fabric), [(1_000, 0), (1_001, 33), (1_003, 0)]);
+    // the next edge comes before the wire has gone up again at 6
+    fabric.advance_to(1_005);
+    fabric.drive(sck, 0.0, 30.0);
+    fabric.advance_to(1_100);
+    let rest = seen(&mut fabric);
+    assert!(rest.iter().all(|(ns, volts)| *ns >= 1_005 && *volts == 0), "{rest:?}");
+}

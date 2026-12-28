@@ -236,6 +236,11 @@ impl Gpio {
     }
 }
 
+/// Seconds from 0 to 100 % of an output's edge by its OSPEEDR. DS8626, table 50, gives the slowest chips from 10 to 90 % into 10 pF: 6, 4
+/// and 2.5 ns, and for the lowest speed only a sixth of the frequency of the next one. From 0 to 100 % is a quarter more, and a usual chip
+/// needs about 60 % of the limit.
+const RISE: [f64; 4] = [28e-9, 4.5e-9, 3e-9, 1.9e-9];
+
 impl Soc {
     pub(crate) fn gpio_reset(&mut self, mem: &mut Memory) {
         for port in 0..PORTS {
@@ -273,8 +278,8 @@ impl Soc {
                 std::mem::replace(&mut p.otyper, new) ^ new
             }
             0x08 => {
-                p.ospeedr = value & !frozen2 | p.ospeedr & frozen2;
-                0
+                let new = value & !frozen2 | p.ospeedr & frozen2;
+                pairs(std::mem::replace(&mut p.ospeedr, new), new)
             }
             0x0C => {
                 let new = value & !frozen2 | p.pupdr & frozen2;
@@ -344,6 +349,9 @@ impl Soc {
                         self.pwm_routed(mem, usize::from(timer));
                     }
                 }
+            }
+            if let Some(pad) = self.gpio.ports[port].pads[pin] {
+                self.fabric.set_rise(pad, RISE[(self.gpio.ports[port].ospeedr >> (pin * 2) & 3) as usize]);
             }
             self.gpio_apply(port, pin);
             self.gpio_limit(port, pin);

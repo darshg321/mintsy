@@ -126,7 +126,7 @@ impl Soc {
     }
 
     /// Volts at an input of ADC `n`. A floating pin keeps an empty sampling capacitor.
-    fn adc_volts(&self, n: usize, channel: u32) -> f64 {
+    fn adc_volts(&mut self, n: usize, channel: u32) -> f64 {
         let internal = n == 0 && channel >= 16;
         if internal {
             return match channel {
@@ -145,13 +145,15 @@ impl Soc {
             14 | 15 if n < 2 => (2, channel - 10),
             _ => return 0.0,
         };
-        self.gpio.ports[port].pads[pin as usize].and_then(|pad| self.fabric.volts(pad)).unwrap_or(0.0)
+        self.gpio.ports[port].pads[pin as usize].and_then(|pad| self.fabric.volts_now(pad)).unwrap_or(0.0)
     }
 
     fn adc_convert(&mut self, n: usize, channel: u32, watch: bool) -> u32 {
         let bits = self.adc.units[n].resolution_bits();
         let full = f64::from((1 << bits) - 1);
-        let value = (self.adc_volts(n, channel) / self.gpio.vdd.max(0.1) * full).round().clamp(0.0, full) as u32;
+        // the reference is VDDA, with whatever is on it at this moment
+        let reference = self.vdda.and_then(|pin| self.fabric.volts_now(pin)).unwrap_or(self.gpio.vdd);
+        let value = (self.adc_volts(n, channel) / reference.max(0.1) * full).round().clamp(0.0, full) as u32;
         let unit = &mut self.adc.units[n];
         let single = unit.cr1 & AWDSGL != 0;
         if watch && (!single || unit.cr1 & 31 == channel) && !(unit.limits[1]..=unit.limits[0]).contains(&value) {

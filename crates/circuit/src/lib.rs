@@ -19,27 +19,71 @@ use signals::Plan;
 use std::cell::{Cell, OnceCell};
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+/// How far the copper of a board is, for whoever shows it.
+#[derive(Clone, Default)]
+pub struct Work(Arc<AtomicU32>);
+
+impl Work {
+    /// Of a hundred.
+    pub fn percent(&self) -> u32 {
+        self.0.load(Ordering::Acquire).min(100)
+    }
+    fn add(&self, percent: u32) {
+        self.0.fetch_add(percent, Ordering::AcqRel);
+    }
+    /// Returns when it is done. `tell` hears how far it is, but only if it takes longer than an instant.
+    pub fn wait(&self, mut tell: impl FnMut(u32)) {
+        const INSTANT: Duration = Duration::from_millis(400);
+        const LOOK: Duration = Duration::from_millis(20);
+        let start = Instant::now();
+        let mut told = None;
+        while self.percent() < 100 {
+            if start.elapsed() > INSTANT && told != Some(self.percent()) {
+                told = Some(self.percent());
+                tell(self.percent());
+            }
+            std::thread::sleep(LOOK);
+        }
+    }
+}
+
+/// Counts as done whatever happens to the thread that does it.
+struct Ends(Work);
+impl Drop for Ends {
+    fn drop(&mut self) {
+        self.0.add(100);
+    }
+}
 
 /// Gives a board that was just switched on the copper of its layout, unless its file says that it is to be ideal or it has no layout.
-/// The copper is worked out on a thread of its own; the board waits for it when the first signal moves.
-pub fn lay(loaded: &Loaded, fabric: &mut Fabric) {
+/// The copper is worked out on a thread of its own; the board waits for it when the first signal moves. `None` if there is nothing to do.
+/// Where there are no threads, wires stay ideal: `Circuit::signals` does the same at once.
+pub fn lay(loaded: &Loaded, fabric: &mut Fabric) -> Option<Work> {
+    fabric.lay(None);
     if loaded.physics == Physics::Ideal || !loaded.pcb.is_file() {
-        return fabric.lay(None);
+        return None;
     }
     let (pcb, circuit) = (loaded.pcb.clone(), Circuit::new(&loaded.spec, fabric, &loaded.sits_at));
-    let work = std::thread::spawn(move || {
+    let progress = Work::default();
+    let ends = Ends(progress.clone());
+    let work = std::thread::Builder::new().name("copper".into()).spawn(move || {
         let text = std::fs::read(&pcb).ok()?;
         let layout = Layout::load(&pcb).ok()?;
+        ends.0.add(5);
         let places = Places::new(&circuit, &layout);
         let plan = Plan::new(&circuit, &layout, &places);
-        // everything that the result depends on
+        // everything that the result depends on: the board with its stackup, the parts with their figures, what feeds the supplies
         let held_at: Vec<u32> = circuit.holders.iter().map(|holder| holder.pin.0).collect();
         let input = serde_json::to_vec(&(&plan, held_at, &circuit.holders, &circuit.ground, &circuit.spec.parts)).ok()?;
-        let kept = store::kept(store::key(&[&text, &input]), || circuit.work_out(&layout, &places, &plan));
+        let kept = store::kept(store::key(&[&text, &input]), || circuit.work_out(&layout, &places, &plan, &ends.0));
         Some(circuit.finish(kept, places))
     });
-    fabric.lay(Some(Box::new(Later { work: Cell::new(Some(work)), done: OnceCell::new() })));
+    fabric.lay(Some(Box::new(Later { work: Cell::new(Some(work.ok()?)), done: OnceCell::new() })));
+    Some(progress)
 }
 
 /// What has to be known about the running board. It can go to another thread.
@@ -76,16 +120,29 @@ impl Circuit {
     pub fn signals(&self, layout: &Layout) -> Signals {
         let places = Places::new(self, layout);
         let plan = Plan::new(self, layout, &places);
-        self.finish(self.work_out(layout, &places, &plan), places)
+        self.finish(self.work_out(layout, &places, &plan, &Work::default()), places)
     }
-    fn work_out(&self, layout: &Layout, places: &Places, plan: &Plan) -> store::Kept {
+    fn work_out(&self, layout: &Layout, places: &Places, plan: &Plan, progress: &Work) -> store::Kept {
         let copper = physics::Copper::new(layout);
         let lines = Lines::new(&copper);
+        progress.add(15);
+        // tells that this much is done when it is
+        let step = |percent: u32| progress.add(percent);
         std::thread::scope(|scope| {
-            let rails = scope.spawn(|| supply::rails(self, layout, places, &lines));
-            let emitter = scope.spawn(|| Emitter::new(self, layout, &lines, plan.nets()));
+            let rails = scope.spawn(|| {
+                let rails = supply::rails(self, layout, places, &lines);
+                step(25);
+                rails
+            });
+            let emitter = scope.spawn(|| {
+                let emitter = Emitter::new(self, layout, &lines, plan.nets());
+                step(10);
+                emitter
+            });
+            let wiring = plan.build(&lines);
+            step(40);
             store::Kept {
-                wiring: plan.build(&lines),
+                wiring,
                 rails: rails.join().unwrap_or_default(),
                 emitter: emitter.join().unwrap_or_default(),
                 bounces: supply::bounces(self, layout, places),
