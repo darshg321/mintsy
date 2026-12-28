@@ -10,11 +10,11 @@ mod device;
 mod fifo;
 #[cfg(test)]
 mod tests;
-mod wire;
+pub mod wire;
 
 use board::{Control, Ns, UsbFunction};
 use device::Device;
-use wire::Wire;
+use wire::{Gadget, Wire};
 
 /// How the controller was built into a chip.
 #[derive(Debug)]

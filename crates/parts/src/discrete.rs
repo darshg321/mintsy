@@ -104,7 +104,7 @@ impl Part for DiodeArray {
         for diode in &mut self.diodes {
             let Some(junction) = &diode.junction else { continue };
             diode.amps = junction.amps(ctx);
-            diode.lamp.look(ctx.now(), diode.amps);
+            diode.lamp.look(ctx.at(), diode.amps);
             let (name, amps, limit) = (ctx.reference(), diode.amps, diode.amps_max);
             if amps > limit {
                 let net = ctx.net_name(junction.pins()[0]);
