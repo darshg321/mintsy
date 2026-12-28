@@ -66,30 +66,36 @@ impl Description {
     }
     fn read_configuration(&mut self, data: Vec<u8>) {
         self.active = data.get(5).copied().unwrap_or(0);
-        self.interfaces.clear();
-        let mut rest = data.as_slice();
-        // every descriptor starts with its length and kind
-        while let [length, kind, ..] = *rest {
-            let Some(item) = rest.get(..usize::from(length)).filter(|_| length >= 2) else { break };
-            match (kind, item) {
-                (INTERFACE, [_, _, number, alternate, _, class, subclass, protocol, ..]) => self.interfaces.push(Interface {
-                    number: *number,
-                    alternate: *alternate,
-                    class: [*class, *subclass, *protocol],
-                    endpoints: Vec::new(),
-                }),
-                (ENDPOINT, [_, _, address, attributes, low, high, ..]) => {
-                    if let Some(interface) = self.interfaces.last_mut() {
-                        let packet = usize::from(u16::from_le_bytes([*low, *high]) & 0x7FF);
-                        interface.endpoints.push(Endpoint { address: *address, kind: attributes & 3, packet });
-                    }
-                }
-                _ => {}
-            }
-            rest = &rest[usize::from(length)..];
-        }
+        self.interfaces = interfaces(&data);
         self.configuration = data;
     }
+}
+
+/// What a configuration, as the device sends it, says about interfaces and endpoints.
+pub(crate) fn interfaces(configuration: &[u8]) -> Vec<Interface> {
+    let mut found: Vec<Interface> = Vec::new();
+    let mut rest = configuration;
+    // every descriptor starts with its length and kind
+    while let [length, kind, ..] = *rest {
+        let Some(item) = rest.get(..usize::from(length)).filter(|_| length >= 2) else { break };
+        match (kind, item) {
+            (INTERFACE, [_, _, number, alternate, _, class, subclass, protocol, ..]) => found.push(Interface {
+                number: *number,
+                alternate: *alternate,
+                class: [*class, *subclass, *protocol],
+                endpoints: Vec::new(),
+            }),
+            (ENDPOINT, [_, _, address, attributes, low, high, ..]) => {
+                if let Some(interface) = found.last_mut() {
+                    let packet = usize::from(u16::from_le_bytes([*low, *high]) & 0x7FF);
+                    interface.endpoints.push(Endpoint { address: *address, kind: attributes & 3, packet });
+                }
+            }
+            _ => {}
+        }
+        rest = &rest[usize::from(length)..];
+    }
+    found
 }
 
 fn get(kind: u8, index: u8, language: u16, length: u16) -> Transfer {

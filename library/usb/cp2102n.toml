@@ -4,7 +4,7 @@ description = "USB 2.0 full speed to serial port, QFN-20, QFN-24 and QFN-28"
 manufacturer = "Silicon Labs"
 parts = ["CP2102N-A02-GQFN28R", "CP2102N-A02-GQFN24R", "CP2102N-A02-GQFN20R"]
 status = "tested"
-leaves_out = "the USB traffic (the computer has a serial port, no USB device), the modem inputs CTS, DSR, DCD and RI, the configuration memory and the GPIO pins"
+leaves_out = "parity, the configuration memory and the GPIO pins"
 model = "UsbSerial"
 
 [[datasheet]]
@@ -36,6 +36,11 @@ rails = { value = { VREGOUT = [3.0, 3.6], VCCIO = [1.71, 3.6] }, source = "recom
 regulator_input = { value = [3.0, 5.25], source = "table 3.6, input voltage range; below 4.1 V its output is really a little lower" }
 regulator_volts = { value = 3.3, source = "table 3.6" }
 usb_id = { value = [0x10C4, 0xEA60], source = "Linux cp210x" }
+protocol = { value = "cp210x", source = "AN571" }
+manufacturer = { value = "Silicon Labs", source = "as lsusb shows a new chip" }
+serial_number = { value = "0001", source = "as lsusb shows a new chip" }
+release = { value = 256, source = "as lsusb shows it: 1.00" }
+part_number = { value = 32, source = "Linux cp210x: 0x20 for the QFN-28 package" }
 crystal_hz = { value = 0, source = "features: integrated clock, no external crystal" }
 product = { value = "CP2102N USB to UART Bridge Controller", source = "as lsusb shows a new chip" }
 pin_volts_max = { value = 5.8, source = "table 3.10, UART pins with VIO above 3.3 V" }
