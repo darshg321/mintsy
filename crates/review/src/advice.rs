@@ -26,6 +26,7 @@ pub fn radiation(numbers: &Numbers, out: &mut Vec<Remark>) {
 fn distance_of_capacitors(numbers: &Numbers, out: &mut Vec<Remark>) {
     /// Nearer than this nobody complains.
     const NEAR: f64 = 3.0;
+    const LONELY: f64 = 25.0;
     // whether distance matters has been answered by the dip: if chips keep their supply, it does not
     if !out.iter().any(|remark| remark.rule == "supply-dip" && remark.verdict == Verdict::Fine) {
         return;
@@ -50,6 +51,22 @@ fn distance_of_capacitors(numbers: &Numbers, out: &mut Vec<Remark>) {
         }
     }
     far.sort_by(|a, b| b.0.total_cmp(&a.0));
+    // over this distance it is no longer the capacitor of this pin
+    let lonely = far.iter().filter(|(mm, _)| *mm > LONELY).count();
+    if lonely > 0 {
+        let why = "A chip draws its current from what is near. The dip was found small at the current that is known or guessed for it, but \
+                   regulators ask for a capacitor at their input to stay stable, whatever they draw.";
+        let title = format!("Supply pins without any capacitor near: {lonely}");
+        out.push(
+            Remark::new("capacitor-missing", Area::Supplies, Verdict::Minor, title, why)
+                .found("to the nearest capacitor, the worst pin", far[0].0, "mm")
+                .counts("no longer near from", LONELY, "mm")
+                .improve("Put a capacitor of 1 uF or what the datasheet of the chip asks for beside it.")
+                .sure(Sure::Likely, Basis::Drawing)
+                .source("datasheets of regulators such as AMS1117 and MCP1700: input capacitor near the pin")
+                .places(far.drain(..lonely).map(|(_, place)| place).collect()),
+        );
+    }
     let Some((worst, _)) = far.first() else { return };
     let why = format!(
         "The farthest has its nearest capacitor {worst:.1} mm away. Between areas of supply and ground a centimetre adds less inductance \

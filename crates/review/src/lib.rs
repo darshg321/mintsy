@@ -6,6 +6,7 @@
 mod advice;
 mod board;
 mod circuit;
+mod coils;
 mod converters;
 mod coupling;
 mod crystals;
@@ -423,7 +424,7 @@ pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
     let lines = physics::line::Lines::new(&copper);
     let numbers = numbers::Numbers::new(board, &lines, &copper);
     // each of these solves the copper for its question, which takes a while on large boards
-    let rules: [(&[Area], Look); 10] = [
+    let rules: [(&[Area], Look); 11] = [
         (&[Area::Heat], heat::look),
         (&[Area::Supplies], decoupling::look),
         (&[Area::Supplies], advice::supplies),
@@ -434,6 +435,7 @@ pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
         (&[Area::Radiation], returns::look),
         (&[Area::Radiation, Area::Crystals], advice::radiation),
         (&[Area::Crystals], crystals::look),
+        (&[Area::Radio], coils::look),
     ];
     for (_, look) in rules.iter().filter(|(areas, _)| any(areas)) {
         look(&numbers, &mut remarks);
