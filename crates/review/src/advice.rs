@@ -49,7 +49,7 @@ fn distance_of_capacitors(numbers: &Numbers, out: &mut Vec<Remark>) {
             let part = board.layout.part_of(&board.layout.pads[*pad]);
             let known = board.circuit.known.get(&part.reference);
             let is_board = known.is_some_and(|known| known.category == "modules" || known.about.to_uppercase().contains("BOARD"));
-            matches!(board.layout.pads[*pad].pin_type.as_str(), "power_in" | "") && !is_board
+            board.layout.pads[*pad].pin_type == "power_in" && !is_board
         };
         if capacitors.is_empty()
             && let Some(first) = pads.iter().find(|pad| is_bare(pad))
