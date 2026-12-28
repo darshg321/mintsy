@@ -5,7 +5,7 @@ description = "FPGAs with 384 to 7680 logic cells, block RAM and up to two PLLs"
 manufacturer = "Lattice"
 parts = ["ICE40HX1K-TQ144", "ICE40HX1K-VQ100", "ICE40HX1K-CB132", "ICE40HX4K-TQ144", "ICE40HX4K-CB132", "ICE40HX4K-BG121", "ICE40HX8K-CT256", "ICE40HX8K-BG121", "ICE40HX8K-CB132", "ICE40HX8K-CM225", "ICE40LP1K-QN84", "ICE40LP1K-CM36", "ICE40LP1K-CM49", "ICE40LP1K-CM81", "ICE40LP1K-CB81", "ICE40LP1K-CM121", "ICE40LP1K-CB121", "ICE40LP4K-CM81", "ICE40LP4K-CM121", "ICE40LP4K-CM225", "ICE40LP8K-CM81", "ICE40LP8K-CM121", "ICE40LP8K-CM225", "ICE40LP384-SG32", "ICE40LP384-CM36", "ICE40LP384-CM49"]
 status = "tested"
-leaves_out = "gate delays, setup and hold times, metastability, contention inside the fabric, supply current, differential inputs, delays that the PLL adjusts while running, programming of the one-time memory"
+leaves_out = "gate delays, setup and hold times, metastability, contention inside the fabric, power consumption, differential inputs, delays that the PLL adjusts while running, programming of the one-time memory"
 model = "ICE40"
 
 [[datasheet]]

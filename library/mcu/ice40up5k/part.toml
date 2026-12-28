@@ -6,7 +6,7 @@ manufacturer = "Lattice"
 parts = ["ICE40UP5K-SG48I", "ICE40UP5K-SG48ITR", "ICE40UP3K-SG48I", "ICE40UP3K-SG48ITR", "ICE40UP5K-UWG30ITR"]
 lcsc = ["C2678152"]
 status = "verified"
-leaves_out = "gate delays, setup and hold times, metastability, contention inside the fabric, supply current of the running design, differential inputs, the hard I2C and SPI blocks and the LED controller SB_LEDDA_IP, delays that the PLL adjusts while running, programming of the one-time memory"
+leaves_out = "gate delays, setup and hold times, metastability, contention inside the fabric, power consumption, differential inputs, the hard I2C and SPI blocks and the LED controller SB_LEDDA_IP, delays that the PLL adjusts while running, programming of the one-time memory"
 model = "ICE40"
 
 [[datasheet]]
@@ -34,7 +34,6 @@ io_volts_max = { value = 3.60, source = "table 4.1" }
 vpp_min = { value = 2.30, source = "table 4.2, SPI master configuration; note 4 for the oscillators and LED drivers" }
 hfosc_hz = { value = 48000000, source = "section 4.15, typical; each chip is up to 10 percent off" }
 lfosc_hz = { value = 10000, source = "section 4.15, typical; each chip is up to 10 percent off" }
-static_ua = { value = 75, page = 32, source = "table 4.6, ICCSTDBY, typical, a blank design at 0 MHz", quote = "ICCSTDBY Core Power Supply Static Current 75 µA" }
 
 [[package]]
 footprint = ["*QFN-48*", "*QFN48*", "*SG48*"]
