@@ -8,7 +8,7 @@ set -e
 cd "$(dirname "$0")/.."
 export PATH="$PWD/.tools/web/bindgen:$PWD/.tools/web/binaryen/bin:$PATH"
 out=target/online
-profile=online
+profile=page
 [ "$1" != quick ] || profile=dev
 folder=$profile
 [ $profile != dev ] || folder=debug
@@ -18,7 +18,7 @@ RUSTFLAGS="$RUSTFLAGS -Ctarget-feature=+simd128 -Clink-arg=-zstack-size=4194304"
   cargo build --profile $profile --target wasm32-unknown-unknown -p online --lib
 rm -rf $out && mkdir -p $out
 wasm-bindgen --target web --no-typescript --remove-name-section --out-name program --out-dir $out target/wasm32-unknown-unknown/$folder/online.wasm
-if [ $profile = online ]; then
+if [ $profile = page ]; then
   # only instructions that browsers have; wasm-opt would use newer ones as well
   wasm-opt -O3 --enable-simd --enable-bulk-memory --enable-bulk-memory-opt --enable-sign-ext --enable-mutable-globals --enable-nontrapping-float-to-int --enable-reference-types --enable-multivalue \
     --strip-debug --strip-producers -o $out/small.wasm $out/program_bg.wasm
