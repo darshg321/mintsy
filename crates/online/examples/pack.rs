@@ -87,7 +87,11 @@ fn main() -> Result<(), String> {
         }
         project.write_harness(&own)?;
         if let Some(first) = &example.first {
-            run(&project, &sources.join(&example.folder).join(first))?;
+            // one example that does not run is no reason to have no page
+            if let Err(why) = run(&project, &sources.join(&example.folder).join(first)) {
+                println!("{} is left out: {why}", example.name);
+                continue;
+            }
         }
         if let Some(notice) = &example.notice {
             let file = project.folder().join("NOTICE.txt");
