@@ -28,6 +28,11 @@ files() {
         -o -path /home/person/.cache/mesa_shader_cache -o -path /var/lib/systemd -o -path /var/cache -o -path /home/person/boards -o -path /home/person/given \) -prune -o -print | sort -u
 }
 
+# the board that comes with the program
+if [ "${2:-}" = example ]; then
+    step=$1; shift 2
+    set -- "$step" "$(dirname "$(readlink -f "$(command -v boardsim)")")/examples/demo" "$@"
+fi
 case $1 in
 before) files > /tmp/before; ok "$(wc -l < /tmp/before) files" ;;
 install)
@@ -84,7 +89,7 @@ usb)
     port=$(ports)
     [ -n "$port" ] || fail "no serial port: $(cat /tmp/usb)"
     # a program of the person at the screen, not of an administrator
-    within timeout 12 picocom -q -b 115200 -x 8000 "$port" > /tmp/terminal 2>&1 < /dev/null || true
+    within timeout 12 picocom -q -b 115200 -x 8000 -t "$(printf 'help\r')" "$port" > /tmp/terminal 2>&1 < /dev/null || true
     tr -d '\r' < /tmp/terminal | grep -q "$3" || fail "picocom at $port does not show $3: $(tail -3 /tmp/terminal)"
     ok "usb: $port, $(ls -l "$port" | cut -c 1-11), $(getfacl -cp "$port" 2> /dev/null | grep "user:$(id -un)" || echo "no entry for $(id -un)"); picocom shows $3"
     boardsim usb disconnect > /dev/null
@@ -104,7 +109,7 @@ byitself)
     within boardsim load "$2" --temporary > /tmp/load 2>&1 || fail "load: $(tail -3 /tmp/load)"
     within_ten_seconds '[ -n "$(ports)" ]' || fail "no serial port: $(boardsim usb)"
     port=$(ports)
-    within timeout 12 picocom -q -b 115200 -x 6000 "$port" < /dev/null 2>&1 | grep -q "$3" || fail "picocom at $port does not show $3"
+    within timeout 12 picocom -q -b 115200 -x 6000 -t "$(printf 'help\r')" "$port" < /dev/null 2>&1 | grep -q "$3" || fail "picocom at $port does not show $3"
     ok "by itself: $port, picocom shows $3"
     # exec takes the devices for its program and gives them back
     boardsim exec -- sh -c 'sleep 1' > /tmp/exec 2>&1 || fail "exec: $(cat /tmp/exec)"

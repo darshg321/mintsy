@@ -153,7 +153,7 @@ DESIGN.md has the structure, the board file format and how to add a part.
 
     tools/package.sh FOLDER                    # the program with its library in a folder that can be moved anywhere
     tools/release.sh FOLDER                    # the .deb and the archive, built in a closed-off Ubuntu 22.04 (bwrap, no root)
-    tools/test-release.sh FOLDER BOARD WORD    # installs, uses and removes them on five clean systems in virtual machines
+    tools/test-release.sh FOLDER               # installs, uses and removes them on five clean systems in virtual machines
 
 The version stands in `Cargo.toml`, what is new in `tools/linux/changelog`. Tests:
 
