@@ -5,26 +5,67 @@ use crate::icons::{self, Icon};
 use crate::live::{Board, Lack, Now, Problem, Weight};
 use crate::stage::Thing;
 use crate::theme;
-use crate::widgets::{dim, net_link, part_link};
+use crate::widgets::{dim, link, net_link, part_link};
 use eframe::egui;
 use egui::{Rect, Sense, Ui, vec2};
+use serde_json::Value;
+
+/// What somebody did with a problem.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Reply {
+    Go(Thing),
+    /// Do not count it for this board any more, or count it again.
+    Ignore(Value, bool),
+    Copy(String),
+}
+impl App {
+    pub fn answer(&mut self, reply: Option<Reply>) {
+        match reply {
+            None => {}
+            Some(Reply::Go(thing)) => self.choose(Some(thing)),
+            Some(Reply::Copy(text)) => self.ctx.copy_text(text),
+            Some(Reply::Ignore(problem, yes)) => {
+                let mut list = self.kept("ignored").as_array().cloned().unwrap_or_default();
+                let same = |entry: &Value| ["kind", "parts", "nets"].iter().all(|key| entry[*key] == problem[*key]);
+                list.retain(|entry| !same(entry));
+                if yes {
+                    list.push(problem);
+                }
+                self.keep("ignored", list.clone().into());
+                self.link.ignore(list);
+            }
+        }
+    }
+}
 
 pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
     let mut to = None;
+    let mut reply = None;
     let serious: Vec<&Problem> = now.serious().collect();
     if serious.is_empty() {
         let text = dim(ui, "Nothing wrong so far.");
         ui.label(text);
     }
     for problem in &serious {
-        to = one(ui, board, now, problem, None, app.problem.as_ref().is_some_and(|last| problem.is_still(last))).or(to);
+        reply = one(ui, board, now, problem, None, app.problem.as_ref().is_some_and(|last| problem.is_still(last))).or(reply);
     }
     let notes: Vec<&Problem> =
         now.problems.iter().filter(|problem| problem.weight == Weight::Note && problem.cause.is_none()).collect();
     if !notes.is_empty() {
         egui::CollapsingHeader::new(count(notes.len(), "small note")).id_salt("notes").show(ui, |ui| {
             for problem in notes {
-                to = one(ui, board, now, problem, None, false).or(to.take());
+                reply = one(ui, board, now, problem, None, false).or(reply.take());
+            }
+        });
+    }
+    let ignored: Vec<&Problem> = now.problems.iter().filter(|problem| problem.ignored).collect();
+    if !ignored.is_empty() {
+        egui::CollapsingHeader::new(format!("{} ignored for this board", ignored.len())).id_salt("ignored").show(ui, |ui| {
+            for problem in ignored {
+                reply = one(ui, board, now, problem, None, false).or(reply.take());
+                if link(ui, "Count it again").clicked() {
+                    reply = Some(Reply::Ignore(problem.write(), false));
+                }
             }
         });
     }
@@ -44,9 +85,7 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
                 .show(ui, |ui| to = lacking(ui, lacks).or(to.take()));
         }
     }
-    if let Some(to) = to {
-        app.choose(Some(to));
-    }
+    app.answer(reply.or(to.map(Reply::Go)));
 }
 
 fn lacking(ui: &mut Ui, lacks: &[Lack]) -> Option<Thing> {
@@ -65,9 +104,10 @@ fn lacking(ui: &mut Ui, lacks: &[Lack]) -> Option<Thing> {
 }
 
 /// A problem with what was measured, and links to the parts and nets it names. `own` is the one that is looked at already.
-pub fn one(ui: &mut Ui, board: &Board, now: &Now, problem: &Problem, own: Option<&str>, is_here: bool) -> Option<Thing> {
+pub fn one(ui: &mut Ui, board: &Board, now: &Now, problem: &Problem, own: Option<&str>, is_here: bool) -> Option<Reply> {
     let c = theme::of(ui);
     let mut to = None;
+    let mut reply = None;
     let start = ui.cursor().min;
     let back = ui.painter().add(egui::Shape::Noop);
     ui.horizontal_top(|ui| {
@@ -80,7 +120,21 @@ pub fn one(ui: &mut Ui, board: &Board, now: &Now, problem: &Problem, own: Option
         icons::draw(ui.painter(), Rect::from_center_size(field.center(), vec2(17.0, 17.0)), icon, colour);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
-            ui.add(egui::Label::new(&problem.message).wrap().selectable(true));
+            let text = egui::RichText::new(&problem.message).color(if problem.ignored { c.dim } else { c.ink });
+            let message = ui.add(egui::Label::new(text).wrap().sense(Sense::click()));
+            if message.clicked()
+                && let Some(thing) = place_of(problem)
+            {
+                to = Some(thing);
+            }
+            message.context_menu(|ui| {
+                if ui.button(if problem.ignored { "Count it again" } else { "Ignore it for this board" }).clicked() {
+                    reply = Some(Reply::Ignore(problem.write(), !problem.ignored));
+                }
+                if ui.button("Copy it").clicked() {
+                    reply = Some(Reply::Copy(problem.message.clone()));
+                }
+            });
             for (what, shows) in &problem.evidence {
                 let text = dim(ui, format!("{what}: {shows}"));
                 ui.add(egui::Label::new(text).wrap());
@@ -106,7 +160,7 @@ pub fn one(ui: &mut Ui, board: &Board, now: &Now, problem: &Problem, own: Option
                     ui,
                     |ui| {
                         for problem in after {
-                            to = one(ui, board, now, problem, None, false).or(to.take());
+                            reply = one(ui, board, now, problem, None, false).or(reply.take());
                         }
                     },
                 );
@@ -118,5 +172,10 @@ pub fn one(ui: &mut Ui, board: &Board, now: &Now, problem: &Problem, own: Option
         ui.painter().set(back, egui::Shape::rect_filled(field, 4.0, c.hover));
     }
     ui.add_space(4.0);
-    to
+    reply.or(to.map(Reply::Go))
+}
+/// The part or net that it is about.
+pub fn place_of(problem: &Problem) -> Option<Thing> {
+    let part = problem.parts.first().map(|part| Thing::part(part));
+    part.or_else(|| problem.nets.first().cloned().map(Thing::Net))
 }

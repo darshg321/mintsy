@@ -55,12 +55,13 @@ pub struct Signs {
 
 impl Signs {
     /// Brings the list of signs in line with the board. `room`: for board and signs together.
-    pub fn update(&mut self, ui: &Ui, scene: &Scene, room: Vec2) {
+    pub fn update(&mut self, ui: &Ui, scene: &Scene, room: Vec2, is_shown: bool) {
         let board = scene.board;
         self.load_pictures(ui, scene);
         let connector = |at: &[String]| at.iter().find_map(|part| board.picture.find(part));
         let mut labels: Vec<Label> = Vec::new();
-        for plug in &board.plugs {
+        // hidden ones leave their room to the board
+        for plug in board.plugs.iter().filter(|_| is_shown) {
             let (kind, product) = plug_name(plug);
             let is_in = scene.now.is_in(&plug.name);
             let feeds = kind == "Battery" || kind == "Power supply";
@@ -80,7 +81,9 @@ impl Signs {
                 ..Self::blank(connector(&plug.at), board)
             });
         }
-        for name in scene.now.screens.keys().filter(|name| board.plug(name).is_none() && own_place(scene, name).is_none()) {
+        for name in
+            scene.now.screens.keys().filter(|name| is_shown && board.plug(name).is_none() && own_place(scene, name).is_none())
+        {
             let value = board.part(name).map_or_default(|part| part.value.clone());
             let at = board.picture.find(name);
             labels.push(Label {
@@ -368,7 +371,7 @@ impl Signs {
         if let Empty::OneColour(is_light) = empty {
             let ink = if *is_light { Color32::BLACK } else { Color32::WHITE };
             let painter = ui.painter().with_clip_rect(room.intersect(ui.clip_rect()));
-            let text = if room.width() > 160.0 { "Nothing in the picture" } else { "Empty" };
+            let text = if room.width() > 190.0 { "Nothing in the picture" } else { "No picture" };
             painter.text(room.center(), Align2::CENTER_CENTER, text, theme::small(), ink);
         }
     }

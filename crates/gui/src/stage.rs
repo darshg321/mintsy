@@ -4,13 +4,16 @@ use crate::grips;
 use crate::hands::Hands;
 use crate::icons;
 use crate::keys::{Action, Keys};
+use crate::layers::{Kind, Layers, Picks, Shown};
 use crate::link::Link;
 use crate::live::{Board, Lamp, Now, Problem, Weight};
 use crate::menus;
 use crate::paint::{LEGIBLE, Look, Painted, Place};
 use crate::picture::Under;
 use crate::plan::{self, Stand};
+use crate::ruler::{self, Ruler};
 use crate::settings::{Labels, Taste};
+use crate::shape::Point;
 use crate::signs::Signs;
 use crate::theme::{self, Coat, Colours};
 use crate::view::View;
@@ -58,6 +61,16 @@ pub struct Stage {
     signs: Signs,
     /// The part under the mouse, by its place in the picture.
     pointed: Option<usize>,
+    pub layers: Layers,
+    /// The board whose layers these are.
+    layers_of: String,
+    /// A net that stays bright whatever else is chosen.
+    pub highlight: Option<String>,
+    /// Measuring, while the ruler is out.
+    pub ruler: Option<Ruler>,
+    /// Where the mouse is on the board, and the point that distances are told from.
+    pub pointer: Option<Point>,
+    pub zero: Option<Point>,
     /// What the right click was on whose menu is open.
     menu: Vec<Thing>,
 }
@@ -114,7 +127,7 @@ impl Stage {
             }
             self.board = Some(key.clone());
         }
-        self.signs.update(ui, scene, area.size());
+        self.signs.update(ui, scene, area.size(), self.layers.is_on(Kind::Plugs));
         if self.view.place.is_none() || self.view.area != Some(area) || self.signs.changed() {
             self.view.area = Some(area);
             if self.view.place.is_none() || self.view.home {
@@ -136,19 +149,46 @@ impl Stage {
             }
             _ => (None, None),
         };
+        let net = net.or_else(|| scene.board.net(self.highlight.as_ref()?));
         let pixel = 1.0 / ui.pixels_per_point();
-        let look = Look { place, sight: area, pixel, ground: c.ground, coat: *scene.coat, net, pad, board: key };
+        let look = Look {
+            place,
+            sight: area,
+            pixel,
+            ground: c.ground,
+            coat: *scene.coat,
+            net,
+            pad,
+            board: key,
+            layers: self.layers.clone(),
+        };
         self.painted.update(look, scene.board);
         painter.add(Shape::Mesh(self.painted.under.clone()));
-        self.signs.lines_below(&painter, &place, &self.stands, scene);
-        self.bodies(&painter, scene, pixel);
+        if self.layers.is_on(Kind::Plugs) {
+            self.signs.lines_below(&painter, &place, &self.stands, scene);
+        }
+        if self.layers.is_on(Kind::Parts) {
+            self.bodies(&painter, scene, pixel);
+        }
         painter.add(Shape::Mesh(self.painted.over.clone()));
         self.edges(&painter, scene, c);
-        self.lamps(&painter, scene);
-        self.labels(&painter, scene);
+        if self.layers.is_on(Kind::Light) {
+            self.lamps(&painter, scene);
+        }
+        if self.layers.is_on(Kind::Labels) {
+            self.labels(&painter, scene);
+        }
         grips::draw(ui, &place, scene, hands, self.back, &mut done);
-        self.signs.draw(ui, &place, &self.stands, scene, hands, self.pointed, &mut done);
-        self.marks(ui, scene, c, &mut done);
+        if self.layers.is_on(Kind::Plugs) {
+            self.signs.draw(ui, &place, &self.stands, scene, hands, self.pointed, &mut done);
+        }
+        if self.layers.is_on(Kind::Marks) {
+            self.marks(ui, scene, c, &mut done);
+        }
+        self.pointer = response.hover_pos().map(|at| place.to_board(at));
+        if self.measure(ui, &response, scene, c) {
+            return done;
+        }
         self.probe(ui, &response, scene, hands, c, &mut done);
         icons::focus_ring(ui, &response);
         done
@@ -204,6 +244,7 @@ impl Stage {
     fn bodies(&self, painter: &Painter, scene: &Scene, pixel: f32) {
         let (Some(place), coat) = (self.view.place, scene.coat) else { return };
         let sight = painter.clip_rect();
+        let much = if self.layers.of(Kind::Parts) == Shown::Dim { 0.35 } else { 1.0 };
         let is_off = crate::glance::is_off(scene.board, scene.now);
         for part in scene.board.picture.parts.iter().filter(|part| part.back == self.back) {
             if !place.rect(part.bounds).intersects(sight) {
@@ -223,7 +264,7 @@ impl Stage {
             let edge = Stroke::new(pixel.max(0.75), if is_there { coat.edge } else { coat.edge.gamma_multiply(0.5) });
             painter.add(Shape::convex_polygon(
                 points.clone(),
-                coat.body.gamma_multiply(fill),
+                coat.body.gamma_multiply(fill * much),
                 if is_missing { Stroke::NONE } else { edge },
             ));
             if is_missing {
@@ -344,12 +385,49 @@ impl Stage {
         }
     }
 
+    /// The ruler takes the clicks while it is out. Returns whether it is.
+    fn measure(&mut self, ui: &Ui, response: &Response, scene: &Scene, c: &Colours) -> bool {
+        let (Some(ruler), Some(place)) = (&mut self.ruler, self.view.place) else { return false };
+        if response.clicked()
+            && let Some(at) = response.interact_pointer_pos()
+        {
+            ruler.click(place.to_board(at));
+        }
+        if response.hovered() {
+            ui.set_cursor_icon(CursorIcon::Crosshair);
+        }
+        if let Some(ends) = ruler.ends(self.pointer) {
+            ruler::paint(&ui.painter_at(response.rect), place, ends, scene.taste.unit, scene.coat.pick, c);
+        }
+        true
+    }
+    /// Keeps the net under the mouse bright, or the chosen one, or none any more.
+    pub fn toggle_highlight(&mut self, board: &Board, chosen: Option<&Thing>) {
+        let look = |(at, place): (Point, Place)| board.picture.at(at, self.back, SLACK / place.scale, Picks::default());
+        let net = match self.pointer.zip(self.view.place).and_then(look) {
+            Some(Under::Pad(part, pad)) => board.net_of_pad(part, pad),
+            Some(Under::Net(net)) => board.net_of_copper(net),
+            _ => None,
+        };
+        let chosen = if let Some(Thing::Net(name)) = chosen { Some(name.clone()) } else { None };
+        let net = net.map(|net| board.net_name(net).to_owned()).or(chosen);
+        self.highlight = net.filter(|net| Some(net) != self.highlight.as_ref());
+    }
+    /// The layers of a board that was looked at before.
+    pub fn recall(&mut self, board: &str, layers: &Value) {
+        if self.layers_of != board {
+            board.clone_into(&mut self.layers_of);
+            self.layers = Layers::read(layers);
+            (self.highlight, self.ruler, self.zero) = (None, None, None);
+        }
+    }
+
     /// The net or part under the mouse, with its voltage, as a probe would show it.
     fn probe(&mut self, ui: &Ui, response: &Response, scene: &Scene, hands: &Hands, c: &Colours, done: &mut Vec<Done>) {
         let Some(place) = self.view.place else { return };
         let (board, picture) = (scene.board, &scene.board.picture);
         let pointer = response.hover_pos().filter(|_| response.hovered() && !response.dragged());
-        let under = pointer.and_then(|at| picture.at(place.to_board(at), self.back, SLACK / place.scale));
+        let under = pointer.and_then(|at| picture.at(place.to_board(at), self.back, SLACK / place.scale, self.layers.picks));
         let net = match under {
             Some(Under::Pad(part, pad)) => board.net_of_pad(part, pad),
             Some(Under::Net(net)) => board.net_of_copper(net),
