@@ -137,6 +137,27 @@ fn a_board_that_is_opened_again_is_read_again() {
     bench.wait("the new value", |app| value(app).as_deref() == Some("2k2"));
 }
 
+/// Two projects whose sessions want the same name, one after the other: what is opened again is the one that is open.
+#[test]
+fn a_board_is_not_taken_for_one_of_the_same_name() {
+    let mut bench = bench();
+    let folder = bench.folder.clone();
+    let project = |app: &gui::app::App| app.board.as_ref().and_then(|board| board.project.clone());
+    for (place, name) in [("one", "lamp"), ("two", "Lamp")] {
+        std::fs::create_dir_all(folder.join(place)).unwrap();
+        std::fs::write(folder.join(place).join("lamp.net"), netlist()).unwrap();
+        let (board, own) = (folder.join(place).join("lamp.net"), folder.join(place).join(name));
+        bench.app_mut().load_into(&board.to_string_lossy(), &own);
+        bench.wait("the project", |app| project(app).as_deref() == Some(own.as_path()));
+    }
+    let board = folder.join("two/lamp.net");
+    std::fs::write(&board, netlist().replace("\"1k\"", "\"2k2\"")).unwrap();
+    bench.app_mut().load(&board.to_string_lossy());
+    let value = |app: &gui::app::App| app.board.as_ref().and_then(|board| Some(board.part("R2")?.value.clone()));
+    bench.wait("the new value", |app| value(app).as_deref() == Some("2k2"));
+    assert_eq!(project(bench.app()), Some(folder.join("two/Lamp")));
+}
+
 #[test]
 fn a_value_is_said_beside_the_part() {
     let mut bench = bench();
