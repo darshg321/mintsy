@@ -1,5 +1,5 @@
 //! The script every board goes through and the record of it.
-use crate::{Bench, FirmwareView, Port, Setup, status};
+use crate::{Bench, FirmwareView, Setup, status};
 use board::{Fabric, Finding, Ns, Severity, TraceEvent};
 use msp::Client;
 use msp::messages::ApiVersion;
@@ -134,7 +134,7 @@ pub fn run(setup: &Setup) -> Result<Outcome, String> {
 }
 
 fn play(bench: &mut Bench, outcome: &mut Outcome) -> Result<(), String> {
-    outcome.usb_at = bench.run_until(USB_LIMIT, 1_000_000, |m| Port(m).is_open())?;
+    outcome.usb_at = bench.run_until(USB_LIMIT, 1_000_000, |bench| bench.port().is_open())?;
     if outcome.usb_at.is_some() && !outcome.setup.settings.is_empty() {
         match bench.type_settings(&outcome.setup.settings, USB_LIMIT)? {
             Ok(answers) => outcome.typed = answers,
@@ -152,7 +152,7 @@ fn play(bench: &mut Bench, outcome: &mut Outcome) -> Result<(), String> {
         outcome.silence = Some("the USB port never opened".into());
         return Ok(());
     }
-    match FirmwareView::ask(&mut bench.machine) {
+    match FirmwareView::ask(bench.port()) {
         Ok(view) => outcome.firmware = Some(view),
         Err(error) => {
             outcome.silence = Some(error.to_string());
@@ -170,7 +170,7 @@ fn play(bench: &mut Bench, outcome: &mut Outcome) -> Result<(), String> {
 fn first_answer(bench: &mut Bench) -> Result<Option<Ns>, String> {
     let limit = bench.machine.now() + ANSWER_LIMIT;
     while bench.machine.now() < limit {
-        let mut client = Client::new(Port(&mut bench.machine));
+        let mut client = Client::new(bench.port());
         client.set_timeout_ms(100);
         match client.get::<ApiVersion>() {
             Ok(_) => return Ok(Some(bench.machine.now())),
@@ -190,22 +190,22 @@ fn stir(bench: &mut Bench, outcome: &mut Outcome) -> Result<(), String> {
     let _ = board.set("U2", "accel_g", &json!([0.0, sin, cos]));
     let _ = board.set("U1", "altitude_m", &json!(120.0));
     bench.run_ms(2000)?;
-    outcome.stirred = FirmwareView::ask(&mut bench.machine).ok();
+    outcome.stirred = FirmwareView::ask(bench.port()).ok();
     Ok(())
 }
 
 fn sliders(bench: &mut Bench, outcome: &mut Outcome) -> Result<(), String> {
-    let mut client = Client::new(Port(&mut bench.machine));
+    let mut client = Client::new(bench.port());
     client.set_motors(&SLIDERS).map_err(|e| format!("motor sliders: {e}"))?;
     bench.run_ms(300)?;
-    outcome.driven = FirmwareView::ask(&mut bench.machine).ok();
+    outcome.driven = FirmwareView::ask(bench.port()).ok();
     outcome.esc_driven = bench.part("ESC1");
-    let mut client = Client::new(Port(&mut bench.machine));
+    let mut client = Client::new(bench.port());
     client.set_motors(&[1000; 4]).map_err(|e| format!("motor sliders: {e}"))
 }
 
 fn type_commands(bench: &mut Bench, outcome: &mut Outcome) -> Result<(), String> {
-    let mut client = Client::new(Port(&mut bench.machine));
+    let mut client = Client::new(bench.port());
     let mut cli = client.cli().map_err(|e| format!("CLI: {e}"))?;
     for command in ["status", "flash_info"] {
         outcome.cli.insert(command, cli.run(command).map_err(|e| format!("{command}: {e}"))?);

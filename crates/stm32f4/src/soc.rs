@@ -177,6 +177,8 @@ pub struct Soc {
     /// Cycles during which the chip ran but the core did not: it was held in reset, or stalled by the flash. The
     /// core's cycle counter lags behind `now` by this much.
     pub(crate) skew: Cycles,
+    /// `skew` has just grown under a running core. It has to stop there: what it was allowed to run counted without that.
+    pub(crate) is_stalled: bool,
     pub(crate) clock: Clock,
     pub(crate) events: Events,
     pub(crate) irq: [u32; 3],
@@ -218,6 +220,7 @@ impl Soc {
             part,
             now: 0,
             skew: 0,
+            is_stalled: false,
             clock: Clock::new(HSI_HZ),
             events: Events::new(),
             irq: [0; 3],
@@ -667,7 +670,11 @@ impl Bus for Soc {
 
     #[inline]
     fn deadline(&self) -> Cycles {
-        self.events.next().saturating_sub(self.skew)
+        if self.is_stalled { 0 } else { self.events.next().saturating_sub(self.skew) }
+    }
+    #[inline]
+    fn is_stalled(&self) -> bool {
+        self.is_stalled
     }
 
     fn tick(&mut self, mem: &mut Memory, now: Cycles) {

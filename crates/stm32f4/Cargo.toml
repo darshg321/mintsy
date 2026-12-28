@@ -16,3 +16,5 @@ serde_json.workspace = true
 # the boot example can run a whole KiCad board
 kicad.workspace = true
 parts.workspace = true
+# the computer that the USB port is tested with
+usb.workspace = true

@@ -1,10 +1,11 @@
 //! A simulated device at the end of a USB/IP line: whoever is at the other end, the kernel for example, plays the host
 //! controller and hands over its transfers one by one. The messages are described in the kernel's
 //! `Documentation/usb/usbip_protocol.rst`; the exchange about which devices there are is not needed here.
+use crate::FRAME;
 use crate::descriptors::interfaces;
-use crate::jobs::{Ending, Jobs};
+use crate::jobs::{Ending, Jobs, place};
 use crate::transfer::{Transfer, Trouble};
-use board::UsbFunction;
+use board::{Ns, UsbFunction};
 use std::io::{self, ErrorKind, Read, Write};
 
 const SUBMIT: u32 = 1;
@@ -27,6 +28,8 @@ const NOT_POSSIBLE: i32 = -22;
 
 /// No transfer is larger; a line that says so is out of step.
 const MOST: usize = 64 << 20;
+/// Longest time between two packets of an interrupt endpoint, in frames of any kind (USB 2.0, table 9-13).
+const MOST_INTERVAL: u32 = 1 << 15;
 /// A packet of a transfer at a fixed rate has a descriptor of this size.
 const PACKET_DESCRIPTOR: usize = 16;
 
@@ -51,9 +54,11 @@ pub struct Device<S> {
     written: usize,
     jobs: Jobs,
     pending: Vec<Pending>,
-    /// Sizes of the packets of each endpoint, those to the computer from 16 on. 0 until the configuration was read.
+    /// Sizes of the packets of each endpoint, by `place`. 0 until the configuration was read.
     packets: [u16; 32],
     finished: Vec<(u64, Ending)>,
+    /// Unit of the time between two packets of an interrupt endpoint.
+    unit: Ns,
 }
 
 fn word(header: &[u8], at: usize) -> u32 {
@@ -61,10 +66,6 @@ fn word(header: &[u8], at: usize) -> u32 {
 }
 fn out_of_step(what: &str) -> io::Error {
     io::Error::new(ErrorKind::InvalidData, what.to_owned())
-}
-/// Place of an endpoint in `Device::packets`.
-fn place(endpoint: u8) -> usize {
-    usize::from(endpoint & 0x0F | (endpoint & 0x80) >> 3)
 }
 
 impl<S: Read + Write> Device<S> {
@@ -79,6 +80,7 @@ impl<S: Read + Write> Device<S> {
             pending: Vec::new(),
             packets: [0; 32],
             finished: Vec::new(),
+            unit: 0,
         }
     }
     pub fn line(&self) -> &S {
@@ -87,10 +89,11 @@ impl<S: Read + Write> Device<S> {
 
     /// Takes new transfers, goes on with those under way and sends what is over. True when something happened. `Err` when
     /// the other end is gone or cannot be understood.
-    pub fn poll(&mut self, device: &mut dyn UsbFunction) -> io::Result<bool> {
+    pub fn poll(&mut self, device: &mut dyn UsbFunction, now: Ns) -> io::Result<bool> {
+        self.unit = if device.is_high_speed() { FRAME } else { 8 * FRAME };
         let mut busy = self.listen()?;
         let mut finished = std::mem::take(&mut self.finished);
-        self.jobs.poll(device, false, &mut finished);
+        self.jobs.poll(device, now, false, &mut finished);
         busy |= !finished.is_empty();
         for (id, ending) in finished.drain(..) {
             self.answer(id as u32, ending);
@@ -171,7 +174,9 @@ impl<S: Read + Write> Device<S> {
                 };
                 let is_configuration = is_request && matches!(setup, [0x80, 6, _, 2, ..]);
                 self.pending.push(Pending { sequence, flags, length, input, count, is_configuration });
-                self.jobs.add(u64::from(sequence), endpoint, transfer);
+                // the kernel says it for interrupt endpoints only
+                let pause = Ns::from(word(&self.input, at + 36).min(MOST_INTERVAL)) * self.unit;
+                self.jobs.add(u64::from(sequence), endpoint, transfer, pause);
                 Ok(Some(all))
             }
             _ => Err(out_of_step("an unknown message")),

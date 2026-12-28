@@ -245,7 +245,7 @@ impl Device {
 
     // ---- registers ----
 
-    /// Reads that change state, so that the host may have something to do afterwards.
+    /// Reads that change state, so that the bus may have something to do afterwards.
     pub fn read_has_effect(offset: u32) -> bool {
         offset == GRXSTSP || (FIFO..FIFO_END).contains(&offset)
     }
@@ -608,11 +608,6 @@ impl Device {
         self.frames_seen = 0;
     }
 
-    /// Start of the frame running at `now`.
-    pub fn frame_start(&self, now: Ns) -> Ns {
-        self.frames_from.map_or(now, |from| now - now.saturating_sub(from) % FRAME_NS)
-    }
-
     /// Tells the device whether the host is resetting it or sending frames. Silence leads to a suspend.
     pub fn follow_bus(&mut self, now: Ns, driven: bool) {
         if !driven {
@@ -679,6 +674,14 @@ impl Device {
             return Token::Nak;
         }
         Token::Data(len)
+    }
+
+    /// The size of the packets of an OUT endpoint, and the data toggle that it expects.
+    pub fn out_size(&self, n: usize) -> usize {
+        packet_size(n, self.outs[n].ctl).max(1) as usize
+    }
+    pub fn expects_odd(&self, n: usize) -> bool {
+        self.outs[n].ctl & DPID != 0
     }
 
     /// Collects the packet `in_token` announced. Returns its length and data toggle.

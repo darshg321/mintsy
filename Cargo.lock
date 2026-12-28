@@ -346,6 +346,7 @@ dependencies = [
  "kicad",
  "machine",
  "parts",
+ "usb",
 ]
 
 [[package]]
@@ -490,6 +491,7 @@ dependencies = [
  "kicad",
  "parts",
  "serde_json",
+ "usb",
 ]
 
 [[package]]
