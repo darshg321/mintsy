@@ -99,11 +99,6 @@ impl Shape {
         shape
     }
 
-    /// Corners, whether the inside is filled, and the pen radius.
-    pub fn outline(&self) -> (&[Point], bool, f64) {
-        (&self.points, self.filled, self.radius)
-    }
-
     pub fn is_empty(&self) -> bool {
         self.points.is_empty()
     }

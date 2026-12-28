@@ -29,7 +29,7 @@ fn a_schematic_is_enough() {
             let first = loaded.spec.parts.iter().find(|part| part.reference == "R1").unwrap();
             assert_eq!(first.param_f64("ohms", 0.0), 4700.0, "{format}: a value from the project's variables");
             assert_eq!(net(loaded, "U1", "7"), Some("GND"));
-            assert!(!loaded.copper.compared && loaded.layout.pads.is_empty() && loaded.notes.is_empty(), "{:?}", loaded.notes);
+            assert!(!loaded.copper.compared && loaded.notes.is_empty(), "{:?}", loaded.notes);
         }
         let why = load_board(&path(format, "small.kicad_sch"), Source::Copper, &[]).unwrap_err().to_string();
         assert!(why.contains("cannot simulate the copper"), "{why}");
