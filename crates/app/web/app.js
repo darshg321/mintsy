@@ -13,6 +13,7 @@ import { startView } from "/start.js";
 import { TOOLS } from "/tools.js";
 
 let commands = [];
+let isOver = false; // the board has been switched off from here
 let beside = null; // the view beside the board
 let tool = null; // the open tool: {name, update, node}
 let kept = {}; // what is remembered about this board
@@ -177,7 +178,7 @@ async function menu() {
     item("Load another board", () => startView(true)),
     item("Switch on from the start", () => act("reset")),
     item("Take all power away and back", () => act("power", { to: "cycle" })),
-    item("Switch off for good", () => act("stop")));
+    item("Switch off for good", () => { isOver = true; act("stop"); }));
   fill([]);
   $("who").append(node);
   $("name").setAttribute("aria-expanded", "true");
@@ -236,6 +237,7 @@ function open() {
 async function receive(news) {
   if (news.none) {
     live.board = null;
+    isOver = false;
     $("main").hidden = $("status").hidden = $("run").hidden = true;
     $("plugs").replaceChildren();
     drawBar.plugs = null;
@@ -269,7 +271,7 @@ function listen() {
   source.onerror = () => {
     // The browser tries again by itself, and then gets everything again.
     live.board = null;
-    notice("Lost the connection to boardsim. Trying again.");
+    notice(isOver ? "The board is switched off, and boardsim has ended with it." : "Lost the connection to boardsim. Trying again.");
   };
 }
 /** A page that goes away must not leave a finger on a button. */
