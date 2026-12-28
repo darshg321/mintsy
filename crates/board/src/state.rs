@@ -128,6 +128,8 @@ pub(crate) struct PartInfo {
     pub lost: bool,
     pub electrical: bool,
     pub timing: Timing,
+    /// The fastest I2C clock that its entry names, in hertz.
+    pub i2c_max_hz: Option<f64>,
 }
 
 #[derive(Clone, Copy)]

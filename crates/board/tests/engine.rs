@@ -627,6 +627,20 @@ fn i2c_works_and_its_mistakes_are_explained() {
     assert_eq!(start(&mut fabric, 0x42).1, I2cResult::Ack);
     assert_eq!(codes(&fabric), ["conflict U2 U3"]);
 
+    // a clock within a few percent of the figure is meant to be that; nothing is said while nobody says how fast it is
+    let slow = format!("{chip} i2c_max_hz:400000");
+    for (hz, said) in [(None, vec![]), (Some(410_000), vec![]), (Some(1_000_000), vec!["limits U2"])] {
+        let mut fabric = board(&[base[0], base[1], pulls[0], pulls[1], &slow]);
+        if let Some(hz) = hz {
+            let scl = pin(&fabric, "PB6");
+            fabric.i2c_rate(Some(scl), hz);
+        }
+        assert_eq!(start(&mut fabric, 0x43).1, I2cResult::Nack);
+        assert!(codes(&fabric).is_empty(), "it was not meant: {:?}", fabric.findings());
+        assert_eq!(start(&mut fabric, 0x42).1, I2cResult::Ack);
+        assert_eq!(codes(&fabric), said, "{hz:?}");
+    }
+
     // the general call is for all of them
     let mut fabric = board(&[base[0], base[1], pulls[0], pulls[1], chip, "U3 Chip VCC=+3V3 GND=GND SCL=/SCL SDA=/SDA"]);
     let (scl, result) = start(&mut fabric, 0);

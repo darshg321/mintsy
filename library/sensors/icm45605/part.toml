@@ -32,6 +32,7 @@ supply_max = { value = 4.0, page = 25, source = "table 9", quote = ["Supply Volt
 signal_headroom = { value = 0.5, page = 25, source = "table 9: FSYNC, SCL and SDA are named, taken for all signals", quote = "Input Voltage Level (FSYNC, SCL, SDA) -0.5 V to VDDIO + 0.5 V" }
 input_levels = { value = [0.3, 0.7], page = 20, source = "table 4: VIL and VIH as shares of VDDIO", quote = ["VIL, LOW-Level Input Voltage -0.5V 0.3*VDDIO V", "VIH, High Level Input Voltage 0.7*VDDIO V"] }
 i2c_addresses = { value = [104, 105], page = 20, source = "table 4, by AP_AD0", quote = ["AP_AD0 = 0 1101000", "AP_AD0 = 1 1101001"], derived = "binary 1101000 = 104, 1101001 = 105" }
+i2c_max_hz = { value = 1000000, page = 21, source = "I2C timing, fast mode plus", quote = "fSCL, SCL Clock Frequency 1 MHz" }
 address_open = { value = true, page = 26, source = "table 10, notes to pin 1 (AP_SDO / AP_AD0)", quote = "By default, internal pull-up is enabled" }
 cs_pull_up = { value = 100000, source = "not in the datasheet: table 10 names a weak pull-up without a figure; an assumption" }
 spi_max_hz = { value = 24000000, page = 23, source = "table 7, at VDDIO of 1.71 V and more; 20 MHz below", quote = "fSPC, SCLK Clock Frequency Default 20 24 MHz" }

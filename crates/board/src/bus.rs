@@ -336,6 +336,13 @@ impl Fabric {
             if !target.start(&mut Ctx { core: &mut self.core, part }, address, read) {
                 continue;
             }
+            // only if the master has said how fast it is; dividers do not always hit the round figure
+            let hz = self.i2c_rates.iter().find(|(clock, _)| *clock == scl).map(|(_, hz)| *hz);
+            if let (Some(hz), Some(limit)) = (hz, self.core.part_info[link.part as usize].i2c_max_hz)
+                && f64::from(hz) > limit * 1.05
+            {
+                self.core.too_fast(part, hz, limit as u32);
+            }
             match self.i2c_active.iter_mut().find(|(bus, _)| *bus == scl) {
                 // the general call is meant for everybody
                 _ if address == 0 => self.i2c_active.push((scl, link.part)),
