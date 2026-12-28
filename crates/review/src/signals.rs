@@ -20,11 +20,32 @@ pub const INPUT: f64 = 4e-12;
 
 pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
     let pairs = pairs(numbers);
-    for pair in &pairs {
-        impedance(numbers, pair, out);
-        skew(numbers, pair, out);
-    }
+    let mut own: Vec<Remark> = pairs.iter().filter_map(|pair| impedance(numbers, pair)).collect();
+    own.extend(pairs.iter().map(|pair| skew(numbers, pair)));
+    together(own, out);
     clocks(numbers, out);
+}
+
+/// Boards with many pairs get one remark for all that are alike: the worst speaks, the others are places of it.
+fn together(mut remarks: Vec<Remark>, out: &mut Vec<Remark>) {
+    let number = |remark: &Remark| remark.found.as_ref().map_or(0.0, |own| own.value);
+    remarks.sort_by(|a, b| (a.rule, a.verdict).cmp(&(b.rule, b.verdict)).then(number(b).total_cmp(&number(a))));
+    for remark in remarks {
+        match out
+            .last_mut()
+            .filter(|last| (last.rule, last.verdict, &last.source) == (remark.rule, remark.verdict, &remark.source))
+        {
+            Some(last) => {
+                last.count += remark.count;
+                last.places.extend(remark.places);
+                last.places.truncate(crate::PLACES);
+            }
+            None => out.push(remark),
+        }
+    }
+    for own in out.iter_mut().filter(|own| own.rule.starts_with("pair-") && own.count > 1) {
+        own.title = format!("{}, the worst of {} pairs", own.title, own.count);
+    }
 }
 
 /// What a pair is asked to be.
@@ -34,6 +55,15 @@ struct Kind {
     /// Time from 0 to 100 % of its fastest edge, in seconds.
     edge: f64,
     source: &'static str,
+    /// Nothing says what it is for.
+    is_guess: bool,
+}
+
+impl Kind {
+    /// A guess stops nobody from ordering.
+    fn worst(&self) -> Verdict {
+        if self.is_guess { Verdict::Minor } else { Verdict::Worth }
+    }
 }
 
 pub struct Pair {
@@ -57,10 +87,22 @@ fn kind(numbers: &Numbers, net: NetId) -> Kind {
     let words = words.join(" ").to_uppercase();
     let is = |list: &[&str]| list.iter().any(|word| name.contains(word));
     if is(&["TMDS", "HDMI", "DVI"]) {
-        return Kind { name: "HDMI", ohms: 100.0, edge: 150e-12, source: "HDMI 1.4, 4.2: 100 ohm, edges from 75 ps on" };
+        return Kind {
+            name: "HDMI",
+            ohms: 100.0,
+            edge: 150e-12,
+            source: "HDMI 1.4, 4.2: 100 ohm, edges from 75 ps on",
+            is_guess: false,
+        };
     }
     if is(&["PCIE", "PER", "PET", "SSTX", "SSRX", "SATA", "SERDES"]) {
-        return Kind { name: "gigabit", ohms: 90.0, edge: 80e-12, source: "USB 3.2 and PCI Express: 85 to 100 ohm" };
+        return Kind {
+            name: "gigabit",
+            ohms: 90.0,
+            edge: 80e-12,
+            source: "USB 3.2 and PCI Express: 85 to 100 ohm",
+            is_guess: false,
+        };
     }
     let usb = is(&["USB", "D+", "D-", "DP", "DM"]) || parts().any(|part| part.footprint.to_uppercase().contains("USB"));
     if usb {
@@ -74,6 +116,7 @@ fn kind(numbers: &Numbers, net: NetId) -> Kind {
                 ohms: 90.0,
                 edge: 500e-12,
                 source: "USB 2.0, 7.1: 90 ohm; edges of 500 ps and more at 480 Mbit/s",
+                is_guess: false,
             }
         } else {
             Kind {
@@ -81,16 +124,23 @@ fn kind(numbers: &Numbers, net: NetId) -> Kind {
                 ohms: 90.0,
                 edge: 4e-9,
                 source: "USB 2.0, 7.1: 90 ohm; edges of 4 to 20 ns at 12 Mbit/s",
+                is_guess: false,
             }
         };
     }
     if is(&["CAN", "485", "422"]) {
-        return Kind { name: "bus", ohms: 120.0, edge: 25e-9, source: "ISO 11898-2 and TIA-485: 120 ohm" };
+        return Kind { name: "bus", ohms: 120.0, edge: 25e-9, source: "ISO 11898-2 and TIA-485: 120 ohm", is_guess: false };
     }
     if is(&["ETH", "MDI", "TX", "RX", "TD", "RD"]) {
-        return Kind { name: "Ethernet", ohms: 100.0, edge: 3e-9, source: "IEEE 802.3, 100BASE-TX: 100 ohm, edges of 3 to 5 ns" };
+        return Kind {
+            name: "Ethernet",
+            ohms: 100.0,
+            edge: 3e-9,
+            source: "IEEE 802.3, 100BASE-TX: 100 ohm, edges of 3 to 5 ns",
+            is_guess: false,
+        };
     }
-    Kind { name: "pair", ohms: 100.0, edge: 300e-12, source: "taken as LVDS: 100 ohm, edges of 0.3 ns (TIA-644)" }
+    Kind { name: "pair", ohms: 100.0, edge: 300e-12, source: "taken as LVDS: 100 ohm, edges of 0.3 ns (TIA-644)", is_guess: true }
 }
 
 fn pairs(numbers: &Numbers) -> Vec<Pair> {
@@ -135,7 +185,7 @@ fn shared_name(numbers: &Numbers, pair: &Pair) -> String {
     plain(&numbers.board.layout.nets[pair.nets[0]]).to_owned()
 }
 
-fn impedance(numbers: &Numbers, pair: &Pair, out: &mut Vec<Remark>) {
+fn impedance(numbers: &Numbers, pair: &Pair) -> Option<Remark> {
     let way = &pair.ways[0];
     // reflections of all pieces, each as long as it lasts against the edge
     let (mut weighted, mut delay, mut back) = (0.0, 0.0, 0.0_f64);
@@ -154,13 +204,13 @@ fn impedance(numbers: &Numbers, pair: &Pair, out: &mut Vec<Remark>) {
         back = back.max(miss.abs() * (2.0 * run.1 / pair.kind.edge).min(1.0));
     }
     if delay <= 0.0 {
-        return;
+        return None;
     }
     let ohms = weighted / delay;
     let (name, wanted) = (shared_name(numbers, pair), pair.kind.ohms);
     let off = (ohms - wanted).abs() / wanted;
     let (verdict, title) = if back > REFLECTED {
-        (Verdict::Worth, format!("Pair {name} is {ohms:.0} ohm instead of {wanted:.0}"))
+        (pair.kind.worst(), format!("Pair {name} is {ohms:.0} ohm instead of {wanted:.0}"))
     } else if off > 0.15 {
         (Verdict::NotHere, format!("Pair {name} is {ohms:.0} ohm instead of {wanted:.0}"))
     } else {
@@ -180,19 +230,19 @@ fn impedance(numbers: &Numbers, pair: &Pair, out: &mut Vec<Remark>) {
         .sure(Sure::Likely, Basis::Computed)
         .source(pair.kind.source)
         .places(vec![place(numbers, pair)]);
-    if verdict == Verdict::Worth {
+    if verdict <= Verdict::Minor {
         remark = remark.improve("Change width and gap to fit the layers of the maker, and keep ground without gaps below.");
     }
-    out.push(remark);
+    Some(remark)
 }
 
-fn skew(numbers: &Numbers, pair: &Pair, out: &mut Vec<Remark>) {
+fn skew(numbers: &Numbers, pair: &Pair) -> Remark {
     let skew = numbers.lines.skew(&pair.ways[0], &pair.ways[1]);
     let (late, longer) = (skew.delay.value.abs(), skew.length_mm.abs());
     let share = late / pair.kind.edge;
     let name = shared_name(numbers, pair);
     let verdict = if share > APART {
-        Verdict::Worth
+        pair.kind.worst()
     } else if longer > 0.5 {
         Verdict::NotHere
     } else {
@@ -216,10 +266,10 @@ fn skew(numbers: &Numbers, pair: &Pair, out: &mut Vec<Remark>) {
         .sure(Sure::Likely, Basis::Computed)
         .source(pair.kind.source)
         .places(vec![place(numbers, pair)]);
-    if verdict == Verdict::Worth {
+    if verdict <= Verdict::Minor {
         remark = remark.improve("Add the missing length to the shorter line, near the end where they differ.");
     }
-    out.push(remark);
+    remark
 }
 
 /// Words in the names of clock lines and pins.
@@ -237,7 +287,9 @@ pub fn is_clock(numbers: &Numbers, net: NetId) -> bool {
         text.split(|c: char| !c.is_ascii_alphanumeric())
             .any(|word| WORDS.iter().any(|clock| word.ends_with(clock) || word.starts_with(clock)))
     };
-    has(plain(name)) || board.circuit.nets[net].pads.iter().any(|pad| has(&board.layout.pads[*pad].function))
+    // one end may have a name for another use of the pin; a latch pulse is no clock
+    let ends = board.circuit.nets[net].pads.iter().filter(|pad| has(&board.layout.pads[**pad].function)).count();
+    has(plain(name)) || ends > 1 && !plain(name).to_uppercase().contains("LATCH")
 }
 
 /// Clocks that only run while somebody has a debugger connected.

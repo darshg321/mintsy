@@ -8,6 +8,9 @@ use physics::wiring::{Pin, Wiring};
 
 /// Edge of a usual strong pin; the fastest ones there are would double this.
 const EDGE: f64 = 1.0e-9;
+/// A pin that holds a level, and the pull resistor of a bus.
+const HELD: f64 = 50.0;
+const PULLED: f64 = 4700.0;
 /// Room of a 3.3 V input between what is sent and what it takes for the other level (JESD8C: 0.4 V).
 const DIGITAL: f64 = 0.4;
 /// An analog input shows this much: about one step of 10 bits.
@@ -40,6 +43,12 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
     }
     let wiring = Wiring::new(numbers.lines, &nets, &pins, &[]);
     let mut hits: Vec<Hit> = Vec::new();
+    // every other line is held by the pin that drives it, or by its pull resistor
+    let held = nets.iter().filter_map(|net| {
+        let pad = board.circuit.nets[*net].pads.iter().find(|pad| is_active(pad))?;
+        Some((*net, *pad, if numbers.edge(*net) > EDGE * 5.0 { PULLED } else { HELD }))
+    });
+    let held: Vec<(NetId, usize, f64)> = held.collect();
     for net in &nets {
         let pads = &board.circuit.nets[*net].pads;
         // a line whose value counts does not jump by itself
@@ -47,7 +56,8 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
             continue;
         }
         let Some(driver) = pads.iter().find(|pad| is_active(pad)) else { continue };
-        let Some(answer) = wiring.answer(*driver, DRIVER, EDGE, &[]) else { continue };
+        let others: Vec<(usize, f64)> = held.iter().filter(|own| own.0 != *net).map(|own| (own.1, own.2)).collect();
+        let Some(answer) = wiring.answer(*driver, DRIVER, EDGE, &others) else { continue };
         for victim in answer.victims.iter().filter(|victim| is_active(&victim.pad)) {
             let volts = victim.volts.iter().map(|volts| f64::from(volts.abs())).fold(0.0, f64::max) * SWING;
             hits.push(Hit { volts, victim: victim.pad, from: *net, is_analog: is_analog(numbers, victim.net) });

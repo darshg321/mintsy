@@ -15,6 +15,8 @@ const ALLOWED: f64 = 0.05;
 const RISE: f64 = 2e-9;
 /// Part of its current that a chip may switch on at once.
 const JUMP: f64 = 0.5;
+/// Capacitors of one supply that are left out in turn; on large boards every second or third.
+const TRIED: usize = 16;
 /// A regulator holds its voltage behind this much; it takes microseconds to follow.
 const SOURCE: Member = Member::Source { ohms: 0.02, henry: 200e-9 };
 
@@ -81,8 +83,9 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
         // which capacitors could be left out without anybody noticing
         let capacitors = supply.there.iter().enumerate().filter(|(_, own)| is_capacitor(&supply.placed[**own].member));
         let capacitors: Vec<usize> = capacitors.map(|(row, _)| row).collect();
-        all += capacitors.len();
-        for row in capacitors {
+        let tried: Vec<usize> = capacitors.iter().copied().step_by(capacitors.len().div_ceil(TRIED).max(1)).collect();
+        all += tried.len();
+        for row in tried {
             let deeper = supply.without(row).and_then(|less| worst(numbers, &less).iter().map(|dip| dip.volts).reduce(f64::max));
             if deeper.is_some_and(|deeper| (deeper - deepest) < 0.02 * deepest.max(ALLOWED * volts)) {
                 idle.push(supply.placed[supply.there[row]].supply);
@@ -248,7 +251,7 @@ fn spare(numbers: &Numbers, idle: &[usize], all: usize, deepest: f64, out: &mut 
     }
     let layout = &numbers.board.layout;
     let place = |pad: &usize| crate::making::place(numbers.board, layout.pads[*pad].part);
-    let title = format!("Capacitors at the supplies that change nothing by themselves: {} of {all}", idle.len());
+    let title = format!("Capacitors at the supplies that change nothing by themselves: {} of {all} tried", idle.len());
     let why = "A capacitor for every supply pin, and a large one for every chip, is a rule of thumb from boards without planes. Here each of \
                these can be missing without a supply dipping visibly deeper. They do no harm; do not add more, and do not bend traces to \
                bring them closer. What a regulator asks for by itself stays.";

@@ -176,8 +176,11 @@ pub struct Number {
 }
 
 impl Number {
+    /// Rounded to four digits: no number here is known better.
     pub fn new(what: impl Into<String>, value: f64, unit: &'static str) -> Self {
-        Self { what: what.into(), value, unit }
+        let digits = if value == 0.0 || !value.is_finite() { 0 } else { 3 - value.abs().log10().floor() as i32 };
+        let scale = 10f64.powi(digits.clamp(0, 9));
+        Self { what: what.into(), value: (value * scale).round() / scale, unit }
     }
 }
 
@@ -388,16 +391,16 @@ pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
     let lines = physics::line::Lines::new(&copper);
     let numbers = numbers::Numbers::new(board, &lines, &copper);
     // each of these solves the copper for its question, which takes a while on large boards
-    let rules: [(Area, Look); 7] = [
-        (Area::Heat, heat::look),
-        (Area::Supplies, decoupling::look),
-        (Area::Supplies, converters::look),
-        (Area::Signals, signals::look),
-        (Area::Signals, coupling::look),
-        (Area::Radiation, returns::look),
-        (Area::Crystals, crystals::look),
+    let rules: [(&[Area], Look); 7] = [
+        (&[Area::Heat], heat::look),
+        (&[Area::Supplies], decoupling::look),
+        (&[Area::Supplies], converters::look),
+        (&[Area::Signals], signals::look),
+        (&[Area::Signals, Area::Analog], coupling::look),
+        (&[Area::Radiation], returns::look),
+        (&[Area::Crystals], crystals::look),
     ];
-    for (_, look) in rules.iter().filter(|(area, _)| wants(*area)) {
+    for (_, look) in rules.iter().filter(|(areas, _)| any(areas)) {
         look(&numbers, &mut remarks);
     }
     remarks.retain(|remark| wants(remark.area));

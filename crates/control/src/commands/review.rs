@@ -59,12 +59,12 @@ pub fn alone(args: &Args) -> Result {
     });
     if let Some(mut world) = ran {
         let run = readings(&mut world);
-        return answer(&world.loaded, Some(run), chosen(&world).as_deref(), args);
+        return Task::new(&world.loaded, Some(run), chosen(&world).as_deref(), args)?.done();
     }
     // a board that cannot be switched on can still be looked at
     let given = super::look::plan(args).path;
     let loaded = kicad::load_with(&given, Source::Schematic, &Changes::default()).map_err(|error| format!("{error:#}"))?;
-    answer(&loaded, None, None, args)
+    Task::new(&loaded, None, None, args)?.done()
 }
 
 /// Time for supplies to come up and programs to start their work.
@@ -93,40 +93,57 @@ fn readings(world: &mut World) -> Run {
 
 pub fn on_board(world: &mut World, args: &Args) -> Result<Answer> {
     let run = readings(world);
-    answer(&world.loaded, Some(run), chosen(world).as_deref(), args).map(Answer::Now)
+    let task = Task::new(&world.loaded, Some(run), chosen(world).as_deref(), args)?;
+    Ok(Answer::Aside(Box::new(move || task.done())))
 }
 
-fn answer(loaded: &Loaded, run: Option<Run>, chosen: Option<&str>, args: &Args) -> Result {
-    let pcb = &loaded.pcb;
-    if !pcb.is_file() {
-        return Err("this project has no board file (.kicad_pcb), so there is no layout to judge".into());
-    }
-    let areas = args.texts("area");
-    let area = |word: &String| {
-        let known = || Area::ALL.map(Area::word).join(", ");
-        Area::from_word(word).ok_or_else(|| format!("there is no area '{word}'. There are: {}", known()))
-    };
-    let wish = Wish { areas: areas.iter().map(area).collect::<Result<_>>()? };
-    let maker = maker(args, chosen)?;
-    let layout = Layout::load(pcb).map_err(|error| format!("{error:#}"))?;
-    let name = pcb.file_stem().and_then(|name| name.to_str()).unwrap_or("board");
-    let mut board = Board::with(name, layout, loaded);
-    if let Some(run) = run {
-        board = board.after(run);
-    }
-    let review = review::review(&board, &maker, &wish);
-    let mut result = if args.flag("full") { json!(review) } else { short(&review) };
-    if let Some(file) = args.text("report") {
-        let file = std::path::absolute(file).map_err(|error| error.to_string())?;
-        let page = match file.extension().and_then(|end| end.to_str()) {
-            Some("html" | "htm") => review::html(&review),
-            Some("md") => review::markdown(&review),
-            _ => return Err("a report is a .html or a .md file".into()),
+/// Everything a review needs, so that it can be made away from the board.
+struct Task {
+    board: Board,
+    maker: Maker,
+    wish: Wish,
+    full: bool,
+    report: Option<PathBuf>,
+}
+
+impl Task {
+    fn new(loaded: &Loaded, run: Option<Run>, chosen: Option<&str>, args: &Args) -> Result<Self> {
+        let pcb = &loaded.pcb;
+        if !pcb.is_file() {
+            return Err("this project has no board file (.kicad_pcb), so there is no layout to judge".into());
+        }
+        let areas = args.texts("area");
+        let area = |word: &String| {
+            let known = || Area::ALL.map(Area::word).join(", ");
+            Area::from_word(word).ok_or_else(|| format!("there is no area '{word}'. There are: {}", known()))
         };
-        std::fs::write(&file, page).map_err(|error| format!("cannot write {}: {error}", file.display()))?;
-        result["file"] = json!(file);
+        let wish = Wish { areas: areas.iter().map(area).collect::<Result<_>>()? };
+        let maker = maker(args, chosen)?;
+        let report = args.text("report").map(std::path::absolute).transpose().map_err(|error| error.to_string())?;
+        if report
+            .as_ref()
+            .is_some_and(|file| !["html", "htm", "md"].iter().any(|end| file.extension().is_some_and(|own| own == *end)))
+        {
+            return Err("a report is a .html or a .md file".into());
+        }
+        let layout = Layout::load(pcb).map_err(|error| format!("{error:#}"))?;
+        let name = pcb.file_stem().and_then(|name| name.to_str()).unwrap_or("board");
+        let board = Board::with(name, layout, loaded);
+        let board = if let Some(run) = run { board.after(run) } else { board };
+        Ok(Self { board, maker, wish, full: args.flag("full"), report })
     }
-    Ok(result)
+
+    fn done(self) -> Result {
+        let review = review::review(&self.board, &self.maker, &self.wish);
+        let mut result = if self.full { json!(review) } else { short(&review) };
+        if let Some(file) = self.report {
+            let page =
+                if file.extension().is_some_and(|end| end == "md") { review::markdown(&review) } else { review::html(&review) };
+            std::fs::write(&file, page).map_err(|error| format!("cannot write {}: {error}", file.display()))?;
+            result["file"] = json!(file);
+        }
+        Ok(result)
+    }
 }
 
 /// Verdicts that read well by themselves.
@@ -170,4 +187,36 @@ fn short(review: &Review) -> Value {
         }
     }
     Value::Object(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Desk, Keep};
+    use serde_json::{Value, json};
+
+    #[test]
+    fn a_review_is_made_beside_the_board() {
+        crate::keep_apart();
+        let desk = Desk::new(Keep::Here, None);
+        let call = |name: &str, args: Value| desk.call(name, args.as_object().unwrap().clone());
+        let board = concat!(env!("CARGO_MANIFEST_DIR"), "/../kicad/tests/files/kicad9/board.kicad_pcb");
+        call("load", json!({ "board": board, "temporary": true, "paused": true, "name": "review-test" })).unwrap();
+        let time = || call("state", json!({})).unwrap()["time"].clone();
+        let before = time();
+        let review = call("review", json!({ "full": true, "maker": "pcbway" })).unwrap();
+        assert!(review["remarks"].as_array().unwrap().len() > 5 && review["maker"] == "PCBWay", "{review:#}");
+        assert_eq!(time(), before, "a paused board stays where it is");
+        let folder = std::env::temp_dir().join(format!("boardsim-review-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let report = |name: &str| call("review", json!({ "area": ["making"], "report": folder.join(name) }));
+        let file = report("a.html").unwrap()["file"].as_str().unwrap().to_owned();
+        assert!(std::fs::read_to_string(file).unwrap().starts_with("<!doctype html>"));
+        assert!(report("a.pdf").unwrap_err().contains(".html"));
+        assert!(call("review", json!({ "area": ["taste"] })).unwrap_err().contains("mechanics"));
+        assert!(call("review", json!({ "maker": "nobody" })).unwrap_err().contains("jlcpcb"));
+        call("stop", json!({})).unwrap();
+        std::fs::remove_dir_all(folder).unwrap();
+        let makers = call("makers", json!({})).unwrap();
+        assert!(makers["makers"].as_array().unwrap().iter().any(|maker| maker["title"] == "JLCPCB"));
+    }
 }

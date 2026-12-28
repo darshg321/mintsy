@@ -170,6 +170,15 @@ struct Runner {
     ended: bool,
 }
 
+/// Does work in a thread of its own; its result goes straight to who has asked.
+fn aside(work: impl FnOnce() -> Result<Value, String> + Send + 'static, reply: Reply) {
+    let started = std::thread::Builder::new().name("aside".into()).spawn(move || {
+        let _ = reply.send(work());
+    });
+    // without a thread the reply is dropped, and who waits for it hears that
+    drop(started);
+}
+
 impl Runner {
     fn new(world: World, running: bool, shared: Arc<Shared>) -> Self {
         Self {
@@ -261,6 +270,7 @@ impl Runner {
                 match (wait.then)(&mut self.world) {
                     Ok(Answer::Now(value)) => self.answers.push((reply, Ok(value))),
                     Ok(Answer::Later(more)) => self.waiting.push((more, reply)),
+                    Ok(Answer::Aside(work)) => aside(work, reply),
                     Err(error) => self.answers.push((reply, Err(error))),
                 }
             } else {
@@ -291,6 +301,7 @@ impl Runner {
                 match answer {
                     Ok(Answer::Now(value)) => self.answers.push((reply, Ok(value))),
                     Ok(Answer::Later(wait)) => self.waiting.push((wait, reply)),
+                    Ok(Answer::Aside(work)) => aside(work, reply),
                     Err(error) => self.answers.push((reply, Err(error))),
                 }
                 self.finish_waiting();

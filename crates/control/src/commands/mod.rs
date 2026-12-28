@@ -51,7 +51,11 @@ pub enum Answer {
     Now(Value),
     /// Simulated time has to pass first.
     Later(Wait),
+    /// Work that needs the board no longer: it is done beside it, and the board goes on or stays paused meanwhile.
+    Aside(Work),
 }
+
+type Work = Box<dyn FnOnce() -> Result<Value, String> + Send>;
 
 type Early = Box<dyn FnMut(&mut World) -> bool>;
 type Then = Box<dyn FnOnce(&mut World) -> Result<Answer, String>>;
