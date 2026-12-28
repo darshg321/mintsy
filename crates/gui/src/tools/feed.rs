@@ -40,7 +40,7 @@ fn is_ground(net: &str) -> bool {
     ["GND", "VSS", "0V", "GROUND"].iter().any(|word| name.contains(word))
 }
 /// Volts that a name speaks of: "+12V", "3V3", "+8/12V". A battery is one lithium cell, and 5 V is what most boards take.
-fn volts_of(net: &str) -> Option<f64> {
+pub fn volts_of(net: &str) -> Option<f64> {
     let name = plain(net).to_ascii_uppercase();
     if name.contains("BAT") {
         return Some(3.7);

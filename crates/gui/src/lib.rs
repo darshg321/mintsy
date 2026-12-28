@@ -5,6 +5,7 @@ mod about;
 pub mod app;
 mod chosen;
 mod clock;
+mod connect;
 mod controls;
 mod cut;
 mod describe;

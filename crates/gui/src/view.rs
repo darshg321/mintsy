@@ -27,6 +27,8 @@ pub struct View {
     /// All of it is in sight, and stays so when the window changes.
     pub home: bool,
     pub area: Option<Rect>,
+    /// Where it was, and in which room, before a dock took some of that.
+    before: Option<(Place, Rect)>,
     /// The last turn was that of a wheel and not of two fingers on a touchpad, which always move.
     is_wheel: bool,
 }
@@ -36,6 +38,36 @@ impl View {
     pub fn go_home(&mut self, place: Place) {
         self.place = Some(place);
         self.home = true;
+    }
+    /// The room is another one now, because a dock opened or closed or the window changed. Returns whether all of the drawing has to be fitted in again, which
+    /// is so for whoever saw all of it. For anybody else nothing moves when the room gets smaller, because the next click may follow; when it
+    /// gets larger again, what was in the middle is there again.
+    pub fn is_given(&mut self, area: Rect, size: Vec2) -> bool {
+        let old = self.area.replace(area);
+        let (Some(place), Some(old)) = (self.place, old) else { return true };
+        let whole = Rect::from_min_size(egui::pos2(place.x, place.y), size * place.scale);
+        if self.home || old.contains_rect(whole) {
+            self.before = None;
+            return true;
+        }
+        if area.area() < old.area() {
+            self.before.get_or_insert((place, old));
+            return false;
+        }
+        match self.before {
+            // nobody has moved it meanwhile
+            Some((before, room)) if before == place => {
+                if area.area() >= room.area() {
+                    self.before = None;
+                }
+            }
+            _ => {
+                self.before = None;
+                let by = area.center() - old.center();
+                self.place = Some(Place { x: place.x + by.x, y: place.y + by.y, ..place });
+            }
+        }
+        false
     }
     /// The point in the middle and the scale, unless all of it is in sight.
     pub fn spot(&self) -> Option<(Point, f32)> {
@@ -143,6 +175,7 @@ mod tests {
             place: Some(place),
             home: true,
             area: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(600.0, 600.0))),
+            before: None,
             is_wheel: true,
         }
     }
@@ -164,6 +197,28 @@ mod tests {
         assert!((point[0] - 10.0).abs() < 1e-3 && (point[1] - 20.0).abs() < 1e-3 && scale == 30.0, "{point:?} {scale}");
         view.zoom(1e-9, None, SIZE);
         assert!((view.place.unwrap().scale - 6.0).abs() < 1e-3, "it never gets lost");
+    }
+
+    #[test]
+    fn a_dock_that_goes_gives_the_middle_back() {
+        let room = |wide: f32| Rect::from_min_size(pos2(0.0, 0.0), vec2(wide, 600.0));
+        let place = |view: &View| view.place.unwrap();
+        // whoever sees all of it goes on doing so, also after a turn of the wheel
+        let mut view = view();
+        view.zoom(0.9, None, SIZE);
+        assert!(!view.home && view.is_given(room(300.0), SIZE));
+        // closer than that nothing moves while a dock is open
+        view.look_at([20.0, 20.0], 40.0, SIZE);
+        assert!(!view.is_given(room(200.0), SIZE));
+        let first = place(&view);
+        assert!(!view.is_given(room(300.0), SIZE));
+        assert_eq!(place(&view), first, "it is as it was");
+        // somebody looked for another place meanwhile, which stays in the middle
+        assert!(!view.is_given(room(200.0), SIZE));
+        view.look_at([10.0, 20.0], 40.0, SIZE);
+        assert!(!view.is_given(room(600.0), SIZE));
+        let middle = place(&view).to_board(room(600.0).center());
+        assert!((middle[0] - 10.0).abs() < 1e-3 && (middle[1] - 20.0).abs() < 1e-3, "{middle:?}");
     }
 
     #[test]

@@ -3,6 +3,7 @@
 #![allow(clippy::unnecessary_wraps)]
 mod act;
 mod change;
+mod connect;
 mod copper;
 mod entry;
 #[cfg(target_os = "linux")]
@@ -261,13 +262,16 @@ static COMMANDS: &[Command] = &[
     command("plug", "Put a cable, battery, card or module into its connector while the board runs; with `model`, something new", &[
         need("part", Kind::Text, "the connector or the plug, from `controls`; for something new a name of its own, like CARD1"),
         may("model", Kind::Text, "something new: what it is; `plugs` lists the models. The board starts again with it"),
+        may("at", Kind::Text, "something new: the connector it goes into. Contacts that are called alike meet, `wires` says the others"),
         may("wires", Kind::Table, "its contacts and where they go: {\"VBUS\": \"J1.A4\", \"GND\": [\"J1.A1\", \"J1.A12\"]}"),
         may("params", Kind::Table, "its figures, like {\"volts\": 5}"), may("called", Kind::Text, "something new: what it is called, like Bench supply"), REACT,
     ], Does::Board(hands::plug)),
     command("unplug", "Pull a cable, battery, card or module out of its connector while the board runs", &[
         need("part", Kind::Text, "the connector or the plug, from `controls`"), REACT,
     ], Does::Board(hands::unplug)),
-    command("plugs", "What is plugged in or fits, and what else there is to plug in", &[], Does::Board(hands::plugs)),
+    command("plugs", "What is plugged in or fits, and what else there is to plug in", &[
+        may("at", Kind::Text, "a connector: its pins, and what could go in there"), may("model", Kind::Text, "with `at`: which of its contacts would meet which pin"),
+    ], Does::Board(hands::plugs)),
     command("fault", "Break something, and switch the board on again with it", &[need("fault", Kind::Text, "like \"cut U2.1\" or \"short /SCL GND\"")], Does::Board(act::fault)),
     command("faults", "What has been broken", &[], Does::Board(act::faults)),
     command("repair", "Undo a fault and switch the board on again", &[may("fault", Kind::Text, "which one; all otherwise")], Does::Board(act::repair)),

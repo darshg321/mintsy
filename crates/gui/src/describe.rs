@@ -17,6 +17,8 @@ const PAUSE: Duration = Duration::from_millis(500);
 const BESIDE: f32 = 380.0;
 /// Models that are shown before somebody asks for more.
 const FIRST: usize = 8;
+/// Open places that are named one by one.
+const MOST_OPEN: usize = 24;
 
 pub struct Describe {
     /// Its reference on the board, unless an entry is only opened.
@@ -166,11 +168,12 @@ fn not_fetched(answer: &Value) -> Option<String> {
 impl App {
     /// Opens the editor for a part of the board. `Describe it` leads here.
     pub fn describe(&mut self, part: &str) {
-        self.writes = true;
         if self.describe.as_ref().is_some_and(|open| open.part.as_deref() == Some(part) && open.failed.is_none()) {
+            self.writes = true;
             return;
         }
         self.close_entry();
+        self.writes = true;
         let board = self.start.from.clone();
         let value = self.board.as_ref().and_then(|board| {
             let lack = board.missing.iter().find(|lack| lack.parts.iter().any(|own| own == part));
@@ -187,11 +190,12 @@ impl App {
     }
     /// Opens an entry that is there. `library`: where it is.
     pub fn edit_entry(&mut self, entry: &str, library: Option<&str>, part: Option<&str>) {
-        self.writes = true;
         if self.describe.as_ref().is_some_and(|open| matches!(&open.step, Step::Text(text) if text.entry == entry)) {
+            self.writes = true;
             return;
         }
         self.close_entry();
+        self.writes = true;
         let text = Text::new(&self.link, entry.to_owned(), library.map(str::to_owned));
         self.describe = Some(Describe {
             part: part.map(str::to_owned),
@@ -347,22 +351,36 @@ fn models(app: &mut App, ui: &mut Ui, open: &mut Describe) -> bool {
     stays
 }
 
+/// A line of what `parts edit` finds.
+struct Wrong {
+    line: usize,
+    field: String,
+    says: String,
+    /// Nothing is wrong there, it is only still a question mark.
+    is_open: bool,
+}
+impl Wrong {
+    fn read(wrong: &Value) -> Self {
+        let (field, message) = (text(&wrong["field"]), text(&wrong["message"]));
+        let says = if field.is_empty() { message.clone() } else { format!("{field}: {message}") };
+        // "package[0].pads.3" and "rules.volts": what stands before it is seen in the text
+        let field = match field.rsplit_once(".pads.") {
+            Some((_, pad)) => format!("pad {pad}"),
+            None => field.trim_start_matches("rules.").replace("[0]", "").replace('.', " "),
+        };
+        Self { line: wrong["line"].as_u64().unwrap_or(0) as usize, field, says, is_open: message == "is still to be filled in" }
+    }
+}
+
 /// Returns whether the page stays.
 fn entry(app: &mut App, ui: &mut Ui, open: &mut Describe) -> bool {
     let Describe { part, step, .. } = open;
     let Step::Text(own) = step else { return true };
     let c = theme::of(ui);
     let mut stays = true;
-    let wrong: Vec<(usize, String)> = own.reads["wrong"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|wrong| {
-            let (field, message) = (text(&wrong["field"]), text(&wrong["message"]));
-            let says = if field.is_empty() { message } else { format!("{field}: {message}") };
-            (wrong["line"].as_u64().unwrap_or(0) as usize, says)
-        })
-        .collect();
+    let mut wrong: Vec<Wrong> = own.reads["wrong"].as_array().into_iter().flatten().map(Wrong::read).collect();
+    // mistakes before what is only open
+    wrong.sort_by_key(|wrong| (wrong.is_open, wrong.line));
     let is_known = own.reads.is_object();
     let beside = BESIDE.min(0.45 * ui.available_width());
     let frame = Frame::NONE.fill(c.panel).inner_margin(Margin { left: 12, right: 12, top: 8, bottom: 8 });
@@ -390,10 +408,11 @@ fn entry(app: &mut App, ui: &mut Ui, open: &mut Describe) -> bool {
                 Some(part) => format!("Use it for {part}"),
                 None => "Use it on the board".to_owned(),
             };
-            let button = ui.add_enabled(is_good && app.board.is_some(), Button::new(does));
+            // not while what was typed last is still on its way
+            let is_ready = is_good && own.text == own.sent && own.asked.is_none();
+            let button = ui.add_enabled(is_ready && app.board.is_some(), Button::new(does));
             let button = button.on_hover_text("Switches the board on again, with this entry");
             if button.on_disabled_hover_text("It has to work first: see below").clicked() {
-                own.finish(&app.link);
                 app.tell("reset", json!({}));
                 stays = false;
             }
@@ -401,12 +420,43 @@ fn entry(app: &mut App, ui: &mut Ui, open: &mut Describe) -> bool {
                 let note = dim(ui, crate::glance::sentence(note));
                 ui.add(Label::new(note).wrap());
             }
-            for (at, says) in &wrong {
-                ui.horizontal_top(|ui| {
-                    if *at > 0 && link(ui, &format!("Line {at}")).clicked() {
-                        own.goes_to = Some(*at);
+            rule(ui);
+            sheets(app, ui, own);
+            rule(ui);
+            let model = &own.reads["model"];
+            if let Some(name) = model["name"].as_str() {
+                ui.label(RichText::new(format!("Model {name}")).font(theme::strong()));
+                for (what, list) in [("Pins", words(&model["pins"])), ("Figures it needs", words(&model["figures_it_needs"]))] {
+                    if !list.is_empty() {
+                        let what = dim(ui, what);
+                        ui.label(what);
+                        ui.add(Label::new(mono(list)).wrap());
                     }
-                    ui.add(Label::new(says).wrap());
+                }
+            }
+            rule(ui);
+            let open = wrong.iter().filter(|wrong| wrong.is_open).count();
+            for wrong in wrong.iter().filter(|wrong| !wrong.is_open) {
+                ui.horizontal_top(|ui| {
+                    if wrong.line > 0 && link(ui, &format!("Line {}", wrong.line)).clicked() {
+                        own.goes_to = Some(wrong.line);
+                    }
+                    ui.add(Label::new(&wrong.says).wrap());
+                });
+            }
+            if open > 0 {
+                let text = dim(ui, format!("Still to fill in, {open}:"));
+                ui.label(text);
+                ui.horizontal_wrapped(|ui| {
+                    for wrong in wrong.iter().filter(|wrong| wrong.is_open).take(MOST_OPEN) {
+                        if link(ui, &wrong.field).on_hover_text(format!("Line {}", wrong.line)).clicked() {
+                            own.goes_to = Some(wrong.line);
+                        }
+                    }
+                    if open > MOST_OPEN {
+                        let text = dim(ui, format!("and {} more", open - MOST_OPEN));
+                        ui.label(text);
+                    }
                 });
             }
             if is_good && !missing.is_empty() {
@@ -415,20 +465,6 @@ fn entry(app: &mut App, ui: &mut Ui, open: &mut Describe) -> bool {
                 ui.label(text);
                 for says in missing {
                     ui.add(Label::new(says).wrap());
-                }
-            }
-            rule(ui);
-            sheets(app, ui, own);
-            let model = &own.reads["model"];
-            if let Some(name) = model["name"].as_str() {
-                rule(ui);
-                ui.label(RichText::new(format!("Model {name}")).font(theme::strong()));
-                for (what, list) in [("Pins", words(&model["pins"])), ("Figures it needs", words(&model["figures_it_needs"]))] {
-                    if !list.is_empty() {
-                        let what = dim(ui, what);
-                        ui.label(what);
-                        ui.add(Label::new(mono(list)).wrap());
-                    }
                 }
             }
             rule(ui);
@@ -497,7 +533,7 @@ fn sheets(app: &App, ui: &mut Ui, own: &mut Text) {
     }
 }
 
-fn editor(ui: &mut Ui, own: &mut Text, wrong: &[(usize, String)]) {
+fn editor(ui: &mut Ui, own: &mut Text, wrong: &[Wrong]) {
     const NUMBERS: f32 = 44.0;
     let c = theme::of(ui);
     let inks = [c.ink, c.dim, c.accent, c.warning];
@@ -527,7 +563,7 @@ fn editor(ui: &mut Ui, own: &mut Text, wrong: &[(usize, String)]) {
             for placed in &output.galley.rows {
                 let at = output.galley_pos.y + placed.pos.y;
                 if begins {
-                    let is_wrong = wrong.iter().any(|(wrong, _)| *wrong == line);
+                    let is_wrong = wrong.iter().any(|wrong| wrong.line == line);
                     let place = egui::pos2(output.galley_pos.x - 14.0, at);
                     let colour = if is_wrong { c.warning } else { c.dim };
                     ui.painter().text(place, egui::Align2::RIGHT_TOP, line.to_string(), theme::mono(), colour);

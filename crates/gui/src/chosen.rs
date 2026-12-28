@@ -56,6 +56,8 @@ const HIDDEN: [&str; 27] = [
 pub struct Detail {
     /// The value of the part while somebody writes another one.
     value: Option<String>,
+    /// Something is about to be plugged into the connector.
+    pub connect: Option<crate::connect::Connect>,
     part: Meter,
     usb: Meter,
     pub sliders: Sliders,
@@ -417,8 +419,12 @@ fn handles(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str) {
         board.plugs.iter().filter(|plug| plug.name == name || plug.at.first().is_some_and(|at| at == name)).collect();
     let is_processor = board.spec.processors.iter().any(|processor| processor == name) && Tool::Programs.is_offered(board, now);
     let speaks = board.part(name).is_some_and(|part| part.model.contains("Speaker"));
-    if !is_button && plugs.is_empty() && !is_processor && !speaks {
+    let is_free = crate::connect::fits(board, name);
+    if !is_button && plugs.is_empty() && !is_processor && !speaks && !is_free {
         return;
+    }
+    if app.detail.connect.is_some() {
+        return crate::connect::show(app, ui, board);
     }
     ui.horizontal_wrapped(|ui| {
         if is_button {
@@ -453,6 +459,9 @@ fn handles(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str) {
             if ui.add(Button::new(format!("{}{what}", if is_in { "Pull out" } else { "Plug in" }))).clicked() {
                 app.hands.plug(&app.link, &plug.name, !is_in);
             }
+        }
+        if is_free && ui.add(Button::new("Plug something in")).on_hover_text("A supply, or a module on wires").clicked() {
+            app.detail.connect = Some(crate::connect::Connect::new(&app.link, name));
         }
         if is_processor && ui.add(Button::new("Program")).clicked() {
             app.open(Some(Tool::Programs));

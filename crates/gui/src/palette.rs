@@ -517,6 +517,23 @@ mod tests {
     }
 
     #[test]
+    fn a_word_that_says_what_it_does_beats_letters_that_happen_to_be_there() {
+        let hit = |title: &str, about: &str| Hit {
+            title: title.into(),
+            about: about.into(),
+            kind: String::new(),
+            to: To::Do(Action::Copy),
+        };
+        let all = vec![
+            hit("Copy the name", "Of the part or net that is chosen"),
+            hit("Settings", "Theme, sizes, mouse and keys"),
+            hit("Dark or light", "Changes to the next theme"),
+        ];
+        let found: Vec<String> = best(all, "theme").into_iter().map(|hit| hit.title).collect();
+        assert_eq!(found, ["Settings", "Dark or light", "Copy the name"]);
+    }
+
+    #[test]
     fn typed_words_become_what_the_command_wants() {
         assert_eq!(read(Kind::Texts, "SCL, SDA"), json!(["SCL", "SDA"]));
         assert_eq!(read(Kind::Number, "0.5"), json!(0.5));

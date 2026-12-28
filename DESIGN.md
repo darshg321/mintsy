@@ -274,7 +274,8 @@ Two transistors in one case are such a module too. Files of a project write "U5~
 compiler and the `board` crate, the number for all sources of the crate and of the path crates it uses, so a file that does not fit is
 never loaded. Loading a board never compiles: a model without its file does nothing there, and one finding names all such parts.
 `boardsim parts build [MODEL..]` compiles what is missing or changed, all in one call of cargo; `boardsim run` and the app do that by
-themselves and show how far they are. A program that runs for long, like the app and the MCP server, sees new entries and models with
+themselves and show how far they are. What the compiler leaves behind for crates of a user lies in `~/.cache/boardsim/compiler/<fingerprint>`, once for all his libraries;
+of other versions only the last one is kept. A program that runs for long, like the app and the MCP server, sees new entries and models with
 the next `load`. A crate asks for link-time optimisation with `lto = "fat"` in `[package.metadata.boardsim]`; that pays for processors
 only, and cargo leaves it out silently for a crate that is built as a Rust library at the same time, so `loader::build` compiles these alone.
 A crate in a user's `models/` is written exactly like those of the library (`board.workspace = true`) and needs no workspace of its own.
@@ -690,7 +691,7 @@ dragging in kicad files or opening them also prompt for a dir the user picks"). 
 <the folder the user chose>/
   board.toml        what it is: the KiCad project it comes from, programs, plugs, parts with other values. Made by the program, readable, may be edited
   programs/         firmware and bitstreams loaded into it, with where each came from and when
-  library/          parts made for this board (they can be moved into the user's library later)
+  library/          every part it uses that did not come with the program, copied from the user's library or put there for this board only
   memory/           contents of its flash chips, EEPROMs, processors and cards, as after the last run
   state.toml        switches, jumpers, plugs in or out, sensors' surroundings, faults, speed
   recordings/       logic and scope captures, screens, sound, serial logs, by date
@@ -712,6 +713,10 @@ dragging in kicad files or opening them also prompt for a dir the user picks"). 
 - Writing is safe: whole files, renamed into place; a crash or a full disk costs at most the last seconds and never the project. One running session per
   project; a second one attaches to it. Old runs and recordings are never deleted unasked; their size is shown.
 - A project folder is complete: copied to another computer or put into git (with a `.gitignore` for the large files) it works there.
+- **Own parts** are made in the user's library (`~/.config/boardsim/library`), where every board finds them. Whatever a board uses of it is copied into `library/` of its project when it is switched on, entries and
+  crates, with the modules that are built already. `library/copies.toml` says where each copy came from and what it was then: as long as nobody has changed the copy, it follows the original. What was changed or put there
+  by hand belongs to the project, and in a project its own library counts most (`project/src/parts.rs`).
+- What the drawing does not say is told once, with `value PART 12MHz` (`--figures`, `--fitted`, `--as-drawn`), or by a click on the value in the app. It stands in `board.toml` under `[parts.Y1]`; the KiCad files stay as they are.
 - Tests and examples of this repository (`boards/`) are read-only templates: running one of them makes no files in the repository.
 
 How it is made: the crate `project` knows what lies where (`Known`: the list, plan, make, find, move; `Project`: one folder; `disk`: everything that
@@ -720,6 +725,8 @@ state after every command and once per second, memories every four seconds if a 
 own. A processor's flash comes from `Processor::flash` and goes back as its program (`memory/U1.bin`); a memory chip through `Part::contents`; a card has
 the setting `save` and the parameter `image`. A program is flashed once, when it is given to the board, and copied into `programs/`; a file that was
 built anew since then is a note, not a new program. The lock `.running` tells a second program which session has the project.
+
+Names of files in commands are meant from the folder in which they are typed: arguments of the kinds `File` and `NameOrFile` are written out by `args::place_files` before a command goes to the program that runs the board.
 
 ### Installing on Linux
 
@@ -847,6 +854,12 @@ wires, which lead to their place on the board. Surroundings has static electrici
 A board that cannot show anything yet says so in one line over it, as KiCad does (`next.rs`): no power, no program, parts that the library lacks, each with a word that leads to where it is given. A board without a plug that the program
 knows gets a supply as on a bench (`tools/feed.rs`): two contacts and a voltage, guessed from the names of the nets.
 
+**A part that the library lacks** is described in the app (`describe.rs`), in a tab beside board and schematic: first what behaves like it, those models first that know its pins (`parts models --part U3 --board BOARD`), then the
+text of its `part.toml` with what is wrong and what is missing beside it (`parts edit ENTRY [--text TEXT]`, half a second after the last key), its data sheet, and the pins and figures of the model. A model in Rust needs the
+installed program. **Something new goes into any connector** (`connect.rs`): a supply or a module, with a wire from each of its contacts to a pin; contacts that are called alike meet (`plugs --at J3 --model Battery`, `plug NAME --model M --at J3`).
+
+**A click is a click**, also when it fits between two pictures or the board is slower than the hand: what follows it waits for the next picture (`hands::after_a_click`), and on the board a button is down for 100 ms at least (`release --least`).
+
 Large boards: `shape.rs` keeps every shape with fewer and fewer corners for farther away (none is off by more than a third of a pixel), lines thinner than a pixel as one row of corners, and tracks that go on from each other as one line.
 
 **Zed's looks, KiCad's ways** (the owner, Dec 28: "kind of like zed combined with kicad ... the aesthetic and intuitiveness of zed with the similar functionality
@@ -887,7 +900,7 @@ a folder for any web server, also below another address. Everything is computed 
 - **Sessions without threads.** `Session` keeps its board on the caller's thread and `control::turn` lets time pass for so many milliseconds. `Desk::ask` gives a command and returns at once.
 - **Projects** are the same folders as on a disk, below `/home`. The memory notes which pieces of 64 kB were written (`host::memory::changes`), the worker puts them into the browser's database once a second
   (`web/store.js`). A project goes out as a zip file that the installed program opens once unpacked, and comes back the same way. Shown inside another page, nothing is kept.
-- **Library**: all entries are packed into the program, all models linked in. A model that somebody wrote himself needs the installed version, and so do USB for other programs, `exec`, sessions and MCP. Each says so where one would look for it.
+- **Library**: all entries are packed into the program, all models linked in. Entries are written there as in the app, and go along with the project. A model that somebody wrote himself needs the installed version, and so do USB for other programs, `exec`, sessions and MCP. Each says so where one would look for it.
 - **A panic ends the simulation there**, because the standard library for browsers cannot unwind. The page says what happened, and the projects are kept. On a computer it costs one part.
 - **What takes seconds** does not hold the board up. A review goes to a worker of its own with a copy of the files (`LONG` in `far.rs`), which ends with it. The copper of a board is worked out in the worker of the
   simulation, because the first signal needs it: the page says how far it is (`control::progress`), and the result is kept with the files of the page, under a key that is the same on every computer.

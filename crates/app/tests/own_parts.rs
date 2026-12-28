@@ -87,10 +87,11 @@ impl Drop for Computer {
 fn filled(text: &str) -> String {
     let figure = |name: &str, value: &str| (format!("{name} = {{ value = \"?\""), format!("{name} = {{ value = {value}"));
     let figures = [figure("volts", "3.3"), figure("dropout", "0.2"), figure("vin_min", "1.8"), figure("vin_max", "5.5")];
-    figures.iter().fold(text.to_owned(), |text, (open, said)| {
+    let text = figures.iter().fold(text.to_owned(), |text, (open, said)| {
         assert!(text.contains(open), "{open} is not in {text}");
         text.replace(open, said)
-    })
+    });
+    text.replace("url = \"?\"", "url = \"https://example.com/xq9114.pdf\"").replace("\"?\"", "\"as on page 1\"")
 }
 
 #[test]
@@ -143,10 +144,8 @@ fn a_project_is_complete_wherever_it_goes() {
 
     // a finger that is quicker than the board
     let volts = || here.must(&elsewhere, &["measure", "/KEY"])["volts"].as_f64().unwrap();
-    here.must(
-        &elsewhere,
-        &["plug", "BENCH", "--model", "Battery", "--wires", "POS=J1.1", "--wires", "NEG=J1.2", "--params", "volts=5"],
-    );
+    // contacts that are called alike meet
+    here.must(&elsewhere, &["plug", "BENCH", "--model", "Battery", "--at", "J1", "--params", "volts=5"]);
     here.must(&elsewhere, &["run", "0.1"]);
     here.must(&elsewhere, &["pause"]);
     assert!(volts() > 3.0, "the new regulator works");
