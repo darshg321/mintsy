@@ -313,14 +313,15 @@ impl Soc {
         if left == 0 {
             return;
         }
-        // Many rounds nobody looked at all do the same: two and an even number of others are left out of the count
-        let two = 2 * timer.period();
-        if left > 4 * two {
-            let skipped = (left / two - 2) * two;
-            self.timers.list[t].at += skipped;
-            left -= skipped;
-        }
         while left > 0 {
+            // many rounds nobody looked at all do the same: two and an even number of others are left out
+            let timer = &self.timers.list[t];
+            let two = 2 * timer.period();
+            if left > 4 * two && timer.count <= timer.top() {
+                let skipped = (left / two - 2) * two;
+                self.timers.list[t].at += skipped;
+                left -= skipped;
+            }
             let timer = &self.timers.list[t];
             let turning = timer.turning();
             let matching = (0..timer.channels).filter_map(|c| timer.leaving(timer.compare[c]));

@@ -37,6 +37,10 @@ impl Firmware {
         Ok(Self { name, segments })
     }
 
+    #[cfg(test)]
+    pub fn from_bytes(bytes: Vec<u8>) -> Self {
+        Self { name: "test".into(), segments: vec![(0, bytes)] }
+    }
     fn part(&self, start: u32, bytes: usize) -> impl Iterator<Item = (usize, u8)> {
         let own = self.segments.iter().filter(move |(address, _)| *address >= start && ((*address - start) as usize) < bytes);
         own.flat_map(move |(address, data)| {
@@ -142,16 +146,14 @@ mod tests {
     fn reads_hex_files_and_says_what_is_wrong_with_them() {
         let chip = Chip::find("ATmega328P").unwrap();
         let load = |text: &str| hex(text.as_bytes()).map(|segments| Firmware { name: "a.hex".into(), segments });
-        let good = load(":020000000C94\r\n:0E7E0000112484B714BE81FFF0D085E080938100F7\n:00000001FF\n");
-        // the second record has a wrong sum on purpose
-        assert!(good.unwrap_err().contains("line 2: checksum error"));
-        let good = load(":020000000C94\n:020000000C945E\n");
-        assert!(good.unwrap_err().contains("line 1"));
+        let wrong = |text: &str| load(text).unwrap_err();
+        assert!(wrong(":020000000C945E\r\n:020002000C945F\n").contains("line 2: checksum error"));
+        assert!(wrong(":020000000C94\n").contains("line 1: wrong length"));
         let flash = load(":020000000C945E\n:00000001FF\n").unwrap().flash(&chip).unwrap();
         assert_eq!((flash.len(), flash[0], flash[1]), (16384, 0x940C, 0xFFFF));
         // a program for a larger chip
         let large = load(":020000021000EC\n:020000000C945E\n").unwrap().flash(&chip);
         assert!(large.unwrap_err().contains("32 KB"));
-        assert!(load("hello").unwrap_err().contains("colon"));
+        assert!(wrong("hello").contains("colon"));
     }
 }

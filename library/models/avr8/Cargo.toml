@@ -20,4 +20,4 @@ board.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-linked.workspace = true
+testbench = { workspace = true, features = ["linked"] }

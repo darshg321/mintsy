@@ -429,8 +429,8 @@ version = "0.1.0"
 dependencies = [
  "avr",
  "board",
- "linked",
  "serde_json",
+ "testbench",
 ]
 
 [[package]]

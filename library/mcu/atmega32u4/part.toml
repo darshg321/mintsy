@@ -122,3 +122,6 @@ footprint = ["*QFN-44*", "*QFN44*", "*VQFN-44*", "*QFN*44*"]
 43 = "GND"
 44 = "AVCC"
 45 = "GND"
+
+[[match]]
+when = [{ id = ["ATMEGA32U4", "ATMEGA32U4-*", "ATMEGA32U4RC-*"] }]

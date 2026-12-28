@@ -50,3 +50,6 @@ footprint = ["*QFN-20*", "*WQFN-20*", "*VQFN-20*"]
 14 = "PB2"
 15 = "VCC"
 21 = "GND"
+
+[[match]]
+when = [{ id = ["ATTINY85", "ATTINY85-*", "ATTINY85V-*"] }]

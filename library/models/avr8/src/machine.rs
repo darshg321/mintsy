@@ -83,6 +83,15 @@ impl Avr8 {
             flash.set(0, &firmware.flash(&soc.chip)?);
             firmware.eeprom(&mut soc.nonvolatile.eeprom);
         }
+        let own = soc.chip.signature;
+        if let Some(other) = firmware.and_then(Firmware::signature).filter(|other| *other != own) {
+            let (name, chip) = (soc.name.clone(), soc.chip.name.clone());
+            board.report(Severity::Error, Kind::Program, &[&name], || {
+                format!(
+                    "the program of {name} says that it is for a chip with the signature {other:02X?}; the {chip} has {own:02X?}"
+                )
+            });
+        }
         soc.ports.output_ohms = spec.param_f64("output_ohms", soc.ports.output_ohms);
         soc.ports.pull_ohms = spec.param_f64("pull_ohms", soc.ports.pull_ohms);
         let named = |role: &str| board.pins_of(part, role);
@@ -250,6 +259,8 @@ impl Avr8 {
             let until = end.min(self.check_at);
             if self.held == Held::Running { self.run_cpu(until) } else { self.run_board(until) }
         }
+        self.soc.fabric.advance_to(end);
+        self.soc.pump();
     }
     /// The board without a running core.
     fn run_board(&mut self, until: Ns) {
@@ -585,5 +596,15 @@ impl Processor for Avr8 {
             "pages_written": self.soc.nonvolatile.pages,
             "pins": self.soc.describe_pads(),
         })
+    }
+}
+
+#[cfg(test)]
+impl Avr8 {
+    pub fn data(&self) -> &[u8; 0x1_0000] {
+        self.cpu.data()
+    }
+    pub fn flash(&self) -> &Flash {
+        &self.flash
     }
 }

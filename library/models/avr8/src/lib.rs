@@ -22,6 +22,8 @@ mod power;
 mod soc;
 mod spi;
 mod supply;
+#[cfg(test)]
+mod tests;
 mod timer;
 mod twi;
 mod usart;

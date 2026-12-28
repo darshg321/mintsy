@@ -165,3 +165,6 @@ footprint = ["*DIP-28*", "*DIP28*"]
 26 = "PC3"
 27 = "PC4"
 28 = "PC5"
+
+[[match]]
+when = [{ id = ["ATMEGA328P", "ATMEGA328P-*", "328P-*"] }]

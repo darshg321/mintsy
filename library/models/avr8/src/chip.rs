@@ -37,7 +37,6 @@ pub(crate) struct Chip {
     /// Sizes of the boot section in bytes for BOOTSZ = 3, 2, 1, 0. Empty for chips without one.
     pub boot: Vec<u32>,
     pub eeprom: usize,
-    pub eeprom_page: usize,
     pub signature: [u8; 3],
     /// (name, number)
     pub interrupts: Vec<(String, u8)>,
@@ -133,7 +132,6 @@ impl Chip {
             page: number(&value["page"])? as u32,
             boot,
             eeprom: *eeprom.first()? as usize,
-            eeprom_page: *eeprom.get(1)? as usize,
             signature: numbers(&value["signature"])?.into_iter().map(|b| b as u8).collect::<Vec<_>>().try_into().ok()?,
             interrupts: object("interrupts")?
                 .iter()
