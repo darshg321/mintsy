@@ -263,3 +263,21 @@ fn uart0_works_after_reset() {
     rig.run(1_000_000);
     assert!(rig.state("T1")["heard"].as_str().unwrap().ends_with("ESP-ROM"));
 }
+
+/// TRM 26.4.8: rising edges on RXD, `UART_ACTIVE_THRESHOLD` and three more. "U" (55h) has five of them.
+#[test]
+fn characters_wake_the_chip_from_light_sleep() {
+    let mut rig = rig();
+    let rtc = 0x6000_8000;
+    rig.write(UART1 + 0x38, 4); // seven edges
+    rig.write(rtc + 0x3C, 1 << 7 << 15); // source UART1
+    rig.write(rtc + 0x18, 1 << 31);
+    rig.hear("U");
+    assert!(rig.soc.sleep.is_some());
+    rig.hear("U");
+    assert!(rig.soc.sleep.is_none());
+    assert_eq!(rig.read(rtc + 0x130), 1 << 7);
+    assert_eq!(rig.read(STATUS) & 0x3FF, 0, "what was sent meanwhile is lost");
+    rig.hear("x");
+    assert_eq!(rig.read(FIFO), u32::from(b'x'));
+}

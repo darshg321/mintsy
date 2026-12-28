@@ -46,6 +46,10 @@ pub enum Control {
 pub trait UsbFunction {
     /// The pull-up is on the bus and the bus reaches a computer (`UsbHost`) through the netlist.
     fn attached(&self) -> bool;
+    /// 480 Mbit/s with packets of 512 bytes, else full speed, 12 Mbit/s.
+    fn is_high_speed(&self) -> bool {
+        false
+    }
     fn control(&mut self, setup: [u8; 8], data: &[u8]) -> Control;
     /// Bytes accepted, 0 for NAK.
     fn bulk_out(&mut self, endpoint: u8, data: &[u8]) -> usize;

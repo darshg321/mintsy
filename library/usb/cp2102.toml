@@ -3,7 +3,7 @@ description = "USB 2.0 full speed to serial port, QFN-28"
 manufacturer = "Silicon Labs"
 parts = ["CP2102-GMR", "CP2102-GM"]
 status = "tested"
-leaves_out = "the USB traffic (the computer has a serial port, no USB device), the modem inputs CTS, DSR, DCD and RI, the configuration memory and the GPIO pins"
+leaves_out = "parity, the configuration memory and the GPIO pins"
 model = "UsbSerial"
 
 [[datasheet]]
@@ -35,6 +35,11 @@ rails = { value = { VREGOUT = [3.0, 3.6] }, source = "table 2, supply voltage; V
 regulator_input = { value = [4.0, 5.25], source = "table 8, input voltage range" }
 regulator_volts = { value = 3.3, source = "table 8, output voltage" }
 usb_id = { value = [0x10C4, 0xEA60], source = "Linux cp210x" }
+protocol = { value = "cp210x", source = "AN571" }
+manufacturer = { value = "Silicon Labs", source = "as lsusb shows a new chip" }
+serial_number = { value = "0001", source = "as lsusb shows a new chip" }
+release = { value = 256, source = "as lsusb shows it: 1.00" }
+part_number = { value = 2, source = "AN571, vendor request 0x370B" }
 crystal_hz = { value = 0, source = "features: integrated clock, no external crystal" }
 product = { value = "CP2102 USB to UART Bridge Controller", source = "as lsusb shows a new chip" }
 pin_volts_max = { value = 5.8, source = "table 1, any I/O pin" }

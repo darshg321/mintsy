@@ -25,6 +25,7 @@ input_levels = { value = [0.3, 0.7], source = "table 4: VIL and VIH as shares of
 i2c_addresses = { value = [68], source = "table 11: the A in SHT4x-AD1B" }
 start_up_us = { value = 300, source = "table 5, power-up time, typical" }
 measure_us = { value = [6900, 3700, 1300], source = "table 5, high, medium and low repeatability, typical" }
+measure_max_us = { value = [8300, 4500, 1600], source = "table 5, high, medium and low repeatability, maximum" }
 heater_us = { value = [1000000, 100000], source = "table 5, long and short pulse, typical" }
 heater_shares = { value = [[3.3, 1.0]], source = "table 8: power values hold for 3.3 V" }
 thermal_resistance = { value = 357, source = "table 10, junction to ambient, heater on, die pad not soldered" }

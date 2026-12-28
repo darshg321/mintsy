@@ -26,6 +26,8 @@ pub mod call {
 }
 
 use std::io;
+use std::os::fd::AsRawFd;
+use std::time::Duration;
 
 /// The result of a system call that returns -1 for an error.
 fn check(result: libc::c_int) -> io::Result<libc::c_int> {
@@ -38,6 +40,16 @@ pub fn clock(id: i32) -> Option<u64> {
     // SAFETY: `time` is valid for writing; an unknown clock is an error.
     check(unsafe { libc::clock_gettime(id, &raw mut time) }).ok()?;
     Some(time.tv_sec as u64 * 1_000_000_000 + time.tv_nsec as u64)
+}
+
+/// Waits until one of these files has something to read or was closed, but not longer than this.
+pub fn wait_for_data<'a, F: AsRawFd + 'a>(files: impl Iterator<Item = &'a F>, time: Duration) {
+    let poll = |file: &F| libc::pollfd { fd: file.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+    let mut polls: Vec<libc::pollfd> = files.map(poll).collect();
+    // rounded up, or a short time would be none at all
+    let time = time.as_micros().div_ceil(1000).min(60_000) as libc::c_int;
+    // SAFETY: as many `pollfd`s as the call is told, valid for reading and writing.
+    unsafe { libc::poll(polls.as_mut_ptr(), polls.len() as libc::nfds_t, time) };
 }
 
 /// While this lives, Ctrl-C and Ctrl-\ are left to the program that runs in the same terminal.

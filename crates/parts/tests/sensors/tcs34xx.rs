@@ -142,3 +142,24 @@ fn tcs3400_variants() {
         assert_eq!(i2c(number, &PINS).i2c_read(address, 0x92, 1).unwrap(), [id], "{number}");
     }
 }
+
+fn found(b: &Bench) -> Vec<&'static str> {
+    b.fabric.findings().iter().map(|finding| finding.code).collect()
+}
+
+/// Figure 21: 1024 counts per step.
+#[test]
+fn a_reading_at_the_end_of_the_range() {
+    let mut b = i2c("TCS34001FNM", &PINS);
+    for (register, value) in [(0x81, 0xF6), (0x8F, 0x02), (0x80, 0x01), (0x80, 0x03)] {
+        b.i2c_write(0x39, &[register, value]);
+    }
+    b.give("light_lux", 1200.0);
+    b.wait(70 * MS);
+    counts(&mut b, 0x39, 0x94);
+    b.quiet();
+    b.give("light_lux", 20_000.0); // a cloudy day
+    b.wait(70 * MS);
+    assert_eq!(counts(&mut b, 0x39, 0x94)[0], 10_240.0);
+    assert_eq!(found(&b), ["limits"]);
+}
