@@ -27,7 +27,9 @@ SYSTEMS = {
     "noble": ("ubuntu-24.04-minimal-cloudimg-amd64.img", 22602, f"apt-get update; {APT} linux-modules-extra-$(uname -r)"),
     "debian": ("debian-12-genericcloud-amd64.qcow2", 22603, f"apt-get update; {APT} linux-image-amd64 && rm /boot/*cloud* && update-grub"),
     "fedora": ("Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2", 22604,
-               "dnf -qy install weston xorg-x11-server-Xwayland mesa-dri-drivers dejavu-sans-fonts picocom kernel-modules kernel-modules-extra tar xz polkit libxkbcommon-x11 libXcursor libXi"),
+               "dnf -qy install weston xorg-x11-server-Xwayland mesa-dri-drivers dejavu-sans-fonts picocom kernel-modules kernel-modules-extra tar xz polkit libxkbcommon-x11 libXcursor libXi"
+               # its new terminal for the bare screen starts no Weston
+               " && systemctl disable 'kmsconvt@tty1'; systemctl mask 'kmsconvt@tty1'; systemctl enable 'getty@tty1'"),
     "arch": ("Arch-Linux-x86_64-cloudimg.qcow2", 22605,
              "pacman -Syu --noconfirm --needed weston xorg-xwayland mesa ttf-dejavu picocom polkit libxkbcommon-x11 libxcursor libxi"),
 }
