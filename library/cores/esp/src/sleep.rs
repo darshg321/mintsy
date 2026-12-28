@@ -132,6 +132,7 @@ mod tests {
     fn the_watchdog_waits_while_the_chip_sleeps() {
         for pauses in [true, false] {
             let (mut soc, mut mem) = bench::bare();
+            soc.write_word(&mut mem, RTC + 0xB4, 1 << 31).unwrap(); // the super watchdog feeds itself
             soc.write_word(&mut mem, RTC + 0xB0, crate::timer_group::WATCHDOG_KEY).unwrap();
             soc.write_word(&mut mem, RTC + 0x9C, 13_600).unwrap(); // 200 ms, as this stage counts double
             soc.write_word(&mut mem, RTC + 0x98, 1 << 31 | 4 << 28 | u32::from(pauses) << 9).unwrap();

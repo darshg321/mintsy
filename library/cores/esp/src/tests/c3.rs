@@ -105,8 +105,8 @@ fn signals_find_their_pads() {
 fn a_uart_hears_itself() {
     let mut bench = Bench::new(&[]);
     bench.write(UART1 + 0x20, 0x1000_001C | 1 << 14); // CONF0: 8N1, loopback
-    bench.write(UART1 + 0x78, 0x0350_0000); // CLK_CONF: APB_CLK, 80 MHz
-    bench.write(UART1 + 0x14, 694); // 115200 baud
+    bench.write(UART1 + 0x78, 0x0370_0000); // CLK_CONF: the crystal, 40 MHz
+    bench.write(UART1 + 0x14, 347); // 115200 baud
     bench.write(UART1 + 0x24, 3); // CONF1: RXFIFO_FULL at 3
     for byte in *b"abc" {
         bench.write(UART1, u32::from(byte));
