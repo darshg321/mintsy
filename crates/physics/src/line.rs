@@ -245,18 +245,61 @@ impl<'a> Lines<'a> {
     }
 
     fn solve(&self, cut: &Cut) -> Option<Arc<Solved>> {
-        let micro = |mm: Option<f64>| mm.map_or(-1, |mm| (mm * 1000.0).round() as i64);
-        let layer = |layer: Option<usize>| layer.map_or(-1, |layer| layer as i64);
-        let mut key = vec![cut.layer as i64, layer(cut.above), layer(cut.below), micro(cut.left_ground), micro(cut.right_ground)];
-        key.extend(cut.widths.iter().chain(&cut.gaps).map(|mm| micro(Some(*mm))));
+        let key = key(cut);
         let known = self.solved.lock().ok().and_then(|solved| solved.get(&key).cloned());
         known.unwrap_or_else(|| {
-            let found = self.copper.stack.section(cut).and_then(|section| section.solve()).map(Arc::new);
+            let found = self.solve_quickly(cut);
             if let Ok(mut solved) = self.solved.lock() {
                 solved.insert(key, found.clone());
             }
             found
         })
+    }
+
+    fn solve_quickly(&self, cut: &Cut) -> Option<Arc<Solved>> {
+        let section = self.copper.stack.section(cut)?;
+        Section { fineness: -1, ..section }.solve().map(Arc::new)
+    }
+
+    /// Solves the sections of these nets at once, on several processors if there are any. Without it they are solved one by one when they are asked
+    /// for.
+    pub fn prepare(&self, nets: &[NetId]) {
+        const MOST_THREADS: usize = 6;
+        let copper = self.copper;
+        let mut cuts: BTreeMap<Vec<i64>, Cut> = BTreeMap::new();
+        for track in nets.iter().flat_map(|net| &copper.nets[*net].tracks) {
+            let own = &copper.layout.tracks[*track];
+            for stretch in copper.around(*track) {
+                let cut = self.cut(own.layer, own.width, &stretch);
+                cuts.insert(key(&cut), cut);
+                for side in [stretch.left, stretch.right].into_iter().flatten().filter_map(|side| side.net) {
+                    if let Some(cut) = self.pair_cut(*track, &stretch, side) {
+                        cuts.insert(key(&cut), cut);
+                    }
+                }
+            }
+        }
+        if let Ok(solved) = self.solved.lock() {
+            cuts.retain(|key, _| !solved.contains_key(key));
+        }
+        let cuts: Vec<(Vec<i64>, Cut)> = cuts.into_iter().collect();
+        let threads = std::thread::available_parallelism().map_or(1, usize::from).min(MOST_THREADS);
+        let work = |part: &[(Vec<i64>, Cut)]| {
+            for (key, cut) in part {
+                let found = self.solve_quickly(cut);
+                if let Ok(mut solved) = self.solved.lock() {
+                    solved.insert(key.clone(), found);
+                }
+            }
+        };
+        std::thread::scope(|scope| {
+            for part in cuts.chunks(cuts.len().div_ceil(threads).max(1)) {
+                // where there are no threads, as in a browser, it is done here
+                if std::thread::Builder::new().spawn_scoped(scope, move || work(part)).is_err() {
+                    work(part);
+                }
+            }
+        });
     }
 
     /// The section of a trace where it has these surroundings.
@@ -291,6 +334,12 @@ impl<'a> Lines<'a> {
 
     /// A track with the one that runs beside it, where the first has these surroundings. `None` if the net is not its neighbour there.
     pub fn pair(&self, track: usize, around: &Stretch, other: NetId) -> Option<Pair> {
+        let cut = self.pair_cut(track, around, other)?;
+        let solved = self.solve(&cut)?;
+        Some(self.copper.stack.paired(&solved, &cut))
+    }
+
+    fn pair_cut(&self, track: usize, around: &Stretch, other: NetId) -> Option<Cut> {
         let copper = self.copper;
         let own = &copper.layout.tracks[track];
         let (neighbour, left, beside) = self.neighbour(track, around, other)?;
@@ -301,9 +350,7 @@ impl<'a> Lines<'a> {
         } else {
             (vec![own.width, width], single.left_ground, None)
         };
-        let cut = Cut { widths, gaps: vec![rounded(neighbour.gap_mm)], left_ground, right_ground, ..single };
-        let solved = self.solve(&cut)?;
-        Some(copper.stack.paired(&solved, &cut))
+        Some(Cut { widths, gaps: vec![rounded(neighbour.gap_mm)], left_ground, right_ground, ..single })
     }
 
     /// The track of a net that runs beside this one: how it was seen, whether it is on the left, and which it is.
@@ -322,16 +369,25 @@ impl<'a> Lines<'a> {
     }
 }
 
-/// Gaps change along a trace all the time; steps of 6 % change an impedance by less than one percent.
+/// Sections with the same key are the same to a micrometre.
+fn key(cut: &Cut) -> Vec<i64> {
+    let micro = |mm: Option<f64>| mm.map_or(-1, |mm| (mm * 1000.0).round() as i64);
+    let layer = |layer: Option<usize>| layer.map_or(-1, |layer| layer as i64);
+    let mut key = vec![cut.layer as i64, layer(cut.above), layer(cut.below), micro(cut.left_ground), micro(cut.right_ground)];
+    key.extend(cut.widths.iter().chain(&cut.gaps).map(|mm| micro(Some(*mm))));
+    key
+}
+
+/// Gaps change along a trace all the time; steps of 12 % change an impedance by about one percent.
 fn rounded(gap_mm: f64) -> f64 {
-    const STEP: f64 = 0.06;
+    const STEP: f64 = 0.12;
     ((gap_mm.max(0.02).ln() / STEP).round() * STEP).exp()
 }
 
 /// Only areas carry a return current, and only near ones matter.
 fn beside(side: Option<Neighbour>, plane_mm: f64) -> Option<f64> {
     let side = side.filter(|side| side.kind == Beside::Area && side.net.is_some())?;
-    (side.gap_mm < 3.0 * plane_mm).then(|| rounded(side.gap_mm))
+    (side.gap_mm < 2.0 * plane_mm).then(|| rounded(side.gap_mm))
 }
 
 #[cfg(test)]

@@ -34,13 +34,18 @@ impl Section {
         let mesh = self.mesh();
         let capacitance = Charges::solve(&mesh, 0.0)?.capacitance();
         // a dielectric with the loss tangent d has ε(1 - jd): the slope of C along ε·d is the lossy part of C
-        let lossy = if self.has_loss() {
-            Charges::solve(&mesh, STEP)?.capacitance().minus(&capacitance).scaled(1.0 / STEP)
-        } else {
-            Matrix::new(signals)
-        };
         let bare = mesh.emptied();
         let empty = Charges::solve(&bare, 0.0)?;
+        let lossy = match self.main_dielectric() {
+            None => Matrix::new(signals),
+            Some((er, loss)) if self.fineness < 0 => {
+                // as if there were only one dielectric beside air: the share of the energy in it (Pozar, Microwave Engineering, eq. 3.198)
+                let effective = capacitance.row(0)[0] / empty.capacitance().row(0)[0];
+                let share = er * (effective - 1.0) / (effective * (er - 1.0));
+                capacitance.clone().scaled(loss * share.clamp(0.0, 1.0))
+            }
+            Some(_) => Charges::solve(&mesh, STEP)?.capacitance().minus(&capacitance).scaled(1.0 / STEP),
+        };
         // in the empty line waves travel at the speed of light, which gives the inductance from the capacitance
         let inductance = empty.capacitance().inverse()?.scaled(1.0 / (LIGHT * LIGHT));
         let crowding = (0..signals).map(|line| empty.crowding(line)).collect();

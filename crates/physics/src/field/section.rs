@@ -43,8 +43,8 @@ pub struct Section {
     pub dielectrics: Vec<Dielectric>,
     pub mask: Option<Mask>,
     pub conductors: Vec<Conductor>,
-    /// Twice as fine for each step up; 0 is good for about 0.5 %.
-    pub fineness: u32,
+    /// Twice as fine for each step up; 0 is good for about 0.5 %, and -1 for about 2 % in a tenth of the time.
+    pub fineness: i32,
 }
 
 /// Permittivity and loss tangent on one side of a surface.
@@ -108,8 +108,11 @@ impl Section {
         has_return && all_apart && self.conductors.iter().all(|c| solid(c) && inside(c))
     }
 
-    pub fn has_loss(&self) -> bool {
-        self.dielectrics.iter().any(|layer| layer.loss > 0.0) || self.mask.is_some_and(|mask| mask.loss > 0.0)
+    /// Permittivity and loss tangent of the thickest dielectric that loses anything.
+    pub fn main_dielectric(&self) -> Option<(f64, f64)> {
+        let lossy = self.dielectrics.iter().filter(|layer| layer.loss > 0.0 && layer.er > 1.0);
+        let thickest = lossy.max_by(|a, b| (a.top - a.bottom).total_cmp(&(b.top - b.bottom))).map(|layer| (layer.er, layer.loss));
+        thickest.or(self.mask.filter(|mask| mask.loss > 0.0 && mask.er > 1.0).map(|mask| (mask.er, mask.loss)))
     }
 
     /// Height of the topmost dielectric without the mask.
@@ -173,12 +176,14 @@ impl Section {
     fn outline(&self, index: usize, c: &Conductor, strips: &mut Vec<Strip>) {
         let (bottom, top) = (c.bottom, c.top());
         let hair = 1e-6 * c.thickness;
+        // little happens on a ground beside the traces, except at its edge
+        let (wide, side) = if c.ground { (16, 6) } else { (28, 12) };
         // at the surface of a dielectric the copper lies on it, not in it
         let below = self.medium(bottom - hair);
-        self.cut((c.left, bottom), (c.right, bottom), 28, Grade::Both, Surface::Conductor(index, below), strips);
+        self.cut((c.left, bottom), (c.right, bottom), wide, Grade::Both, Surface::Conductor(index, below), strips);
         let above = self.medium(top + hair);
         let (top_left, top_right) = (c.left + c.slant, c.right - c.slant);
-        self.cut((top_left, top), (top_right, top), 28, Grade::Both, Surface::Conductor(index, above), strips);
+        self.cut((top_left, top), (top_right, top), wide, Grade::Both, Surface::Conductor(index, above), strips);
         let mut heights = vec![bottom, top];
         heights.extend(self.dielectrics.iter().flat_map(|l| [l.bottom, l.top]).filter(|y| *y > bottom + hair && *y < top - hair));
         heights.sort_by(f64::total_cmp);
@@ -187,8 +192,8 @@ impl Section {
             let surface = Surface::Conductor(index, self.medium(f64::midpoint(part[0], part[1])));
             let inset = |y: f64| c.slant * (y - bottom) / c.thickness;
             let (from, to) = (inset(part[0]), inset(part[1]));
-            self.cut((c.left + from, part[0]), (c.left + to, part[1]), 12, Grade::Both, surface, strips);
-            self.cut((c.right - from, part[0]), (c.right - to, part[1]), 12, Grade::Both, surface, strips);
+            self.cut((c.left + from, part[0]), (c.left + to, part[1]), side, Grade::Both, surface, strips);
+            self.cut((c.right - from, part[0]), (c.right - to, part[1]), side, Grade::Both, surface, strips);
         }
     }
 
@@ -264,7 +269,7 @@ impl Section {
     }
 
     fn cut(&self, from: (f64, f64), to: (f64, f64), count: usize, grade: Grade, surface: Surface, strips: &mut Vec<Strip>) {
-        let count = count << self.fineness;
+        let count = if self.fineness >= 0 { count << self.fineness } else { (count >> -self.fineness).max(3) };
         // Boundary: the first medium lies on the left when going from start to end. Here every line goes to the
         // right, so the left side is the upper one.
         let at = |step: usize| {

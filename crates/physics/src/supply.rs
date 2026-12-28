@@ -61,6 +61,7 @@ const FARTHEST_RETURN_MM: f64 = 10.0;
 impl<'a> Both<'a> {
     fn new(lines: &'a Lines<'a>, net: NetId, back: NetId, is_ground: bool) -> Option<Self> {
         let copper = lines.copper;
+        lines.prepare(&[net]);
         let network = Network::new(copper, net);
         let start = copper.nets[net].pads.iter().find_map(|pad| network.node(*pad))?;
         let mut around: Vec<Option<Vec<Stretch>>> = vec![None; copper.layout.tracks.len()];

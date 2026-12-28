@@ -117,6 +117,7 @@ impl Wiring {
     pub fn new(lines: &Lines, nets: &[NetId], pins: &[Pin], series: &[Series]) -> Self {
         let copper = lines.copper;
         let layout = copper.layout;
+        lines.prepare(nets);
         let mut wiring = Self::default();
         let mut group_of: BTreeMap<NetId, usize> = nets.iter().map(|net| (*net, *net)).collect();
         let net_of = |pad: usize| layout.pads.get(pad).and_then(|pad| pad.net).filter(|net| nets.contains(net));
