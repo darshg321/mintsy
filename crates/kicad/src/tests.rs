@@ -167,7 +167,10 @@ fn reads_crystals_and_mosfets() {
     // a powered oscillator is not a crystal
     let powered: Pads = &[("1", "EN", "A"), ("2", "GND", "GND"), ("3", "OUT", "B"), ("4", "VDD", "+3V3")];
     let oscillator = identified(&part("Y4", "8MHz", "Own:OSC", "Own:Crystal_3225", powered));
-    assert_eq!(oscillator.coverage.status, Status::Unmodelled, "{:?}", oscillator.coverage);
+    let module = oscillator.part.unwrap();
+    let roles: Vec<&str> = module.pins.iter().map(|pin| pin.name.as_str()).collect();
+    assert_eq!((module.model.as_str(), module.param_f64("hz", 0.0)), ("Oscillator", 8e6));
+    assert_eq!(roles, ["OE", "GND", "OUT", "VDD"]);
     let fet: Pads = &[("1", "G", "A"), ("2", "S", "B"), ("3", "D", "C")];
     let mut component = part("Q1", "2N7002", "Transistor_FET:2N7002", "", fet);
     component.description = "0.115A Id, 60V Vds, N-Channel MOSFET, SOT-23".into();

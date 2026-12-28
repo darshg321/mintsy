@@ -64,8 +64,8 @@ fn every_resistor_of_an_array_is_on_its_own() {
     let mut fabric = board(&["U4 MCU VSS=GND VDD=/VDD A=/A B=/B", pack]);
     drive(&mut fabric, "VSS", 0.0);
     drive(&mut fabric, "VDD", 3.3);
-    assert!(close(volts(&fabric, "A"), 1.65, 0.01), "{:?}", volts(&fabric, "A"));
-    assert!(close(volts(&fabric, "B"), 3.3, 0.01), "{:?}", volts(&fabric, "B"));
+    assert!(close(volts(&fabric, "/A"), 1.65, 0.01), "{:?}", volts(&fabric, "/A"));
+    assert!(close(volts(&fabric, "/B"), 3.3, 0.01), "{:?}", volts(&fabric, "/B"));
 }
 
 #[test]
@@ -75,5 +75,5 @@ fn an_array_with_a_common_pad_pulls_all_lines_the_same_way() {
     drive(&mut fabric, "VSS", 0.0);
     drive(&mut fabric, "VDD", 3.3);
     drive(&mut fabric, "B", 0.0);
-    assert!(close(volts(&fabric, "A"), 3.3, 0.01) && close(volts(&fabric, "B"), 0.0, 0.01));
+    assert!(close(volts(&fabric, "/A"), 3.3, 0.01) && close(volts(&fabric, "/B"), 0.0, 0.01));
 }
