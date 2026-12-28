@@ -13,7 +13,8 @@
 //!
 //! Most wires between chips have nothing on them but pins. They need no equations: their voltage follows at once when a
 //! pin changes.
-use crate::PartId;
+use crate::{PartId, PinId};
+use std::collections::BTreeMap;
 
 pub(crate) const NONE: u32 = u32::MAX;
 /// A driver at least this strong makes its net stiff.
@@ -139,6 +140,9 @@ pub(crate) struct Solver {
     /// Nets whose voltage or drivers moved since the list was last taken.
     changed: Vec<u32>,
     is_changed: Vec<bool>,
+    /// What pins and edges of plug-ins that are pulled out would do if they were in.
+    loose_pins: BTreeMap<usize, Drive>,
+    loose_edges: BTreeMap<usize, (f64, f64)>,
     block: Vec<u32>,
     slot: Vec<u32>,
     matrix: Vec<f64>,
@@ -261,6 +265,12 @@ impl Solver {
 
     /// Returns false when nothing changed.
     pub fn set_drive(&mut self, pin: usize, drive: Drive) -> bool {
+        if !self.loose_pins.is_empty()
+            && let Some(kept) = self.loose_pins.get_mut(&pin)
+        {
+            *kept = drive;
+            return false;
+        }
         let old = std::mem::replace(&mut self.drives[pin], drive);
         if old == drive {
             return false;
@@ -291,6 +301,12 @@ impl Solver {
         true
     }
     pub fn set_edge(&mut self, index: usize, siemens: f64, emf: f64) {
+        if !self.loose_edges.is_empty()
+            && let Some(kept) = self.loose_edges.get_mut(&index)
+        {
+            *kept = (siemens, emf);
+            return;
+        }
         let edge = &mut self.edges[index];
         if (edge.siemens, edge.emf) == (siemens, emf) {
             return;
@@ -302,6 +318,33 @@ impl Solver {
         for net in [edge.a, edge.b] {
             self.touch(net);
             self.mark_changed(net);
+        }
+    }
+
+    /// Takes pins and what is between them out of the circuit, or puts them back in as they are by then.
+    pub fn plug(&mut self, pins: &[PinId], part: PartId, plugged: bool) {
+        let own: Vec<usize> =
+            self.edges.iter().enumerate().filter(|(_, e)| e.part == part && !e.feed).map(|(at, _)| at).collect();
+        for index in own {
+            if plugged {
+                let Some((siemens, emf)) = self.loose_edges.remove(&index) else { continue };
+                self.set_edge(index, siemens, emf);
+            } else if !self.loose_edges.contains_key(&index) {
+                let kept = (self.edges[index].siemens, self.edges[index].emf);
+                self.set_edge(index, 0.0, 0.0);
+                self.loose_edges.insert(index, kept);
+            }
+        }
+        for pin in pins.iter().map(|pin| pin.0 as usize) {
+            if plugged {
+                let Some(drive) = self.loose_pins.remove(&pin) else { continue };
+                self.set_drive(pin, drive);
+            } else if !self.loose_pins.contains_key(&pin) {
+                let kept = self.drives[pin];
+                self.set_drive(pin, Drive::default());
+                self.loose_pins.insert(pin, kept);
+            }
+            self.mark_changed(self.pin_net[pin]);
         }
     }
 

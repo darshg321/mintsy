@@ -200,6 +200,7 @@ impl Fabric {
                     wants_edges: false,
                     wants_bits: false,
                     survives: None,
+                    home: NONE,
                 });
             }
             let net_of =
@@ -241,6 +242,7 @@ impl Fabric {
                 reference: part.reference.clone(),
                 model: part.model.clone(),
                 external: part.external,
+                loose: false,
                 pins,
                 io_volts: 3.3,
                 rails: Vec::new(),
@@ -510,6 +512,50 @@ impl Fabric {
         self.settle();
         result
     }
+    /// Pulls a plug-in out while everything runs, or puts it in. A model that knows how that is has a setting `connected`;
+    /// any other one just loses its contacts, and with them its supply.
+    pub fn plug(&mut self, reference: &str, plugged: bool) -> Result<(), String> {
+        let part = self.part(reference).ok_or_else(|| format!("no part {reference}"))?;
+        let index = part.0 as usize;
+        if !self.core.part_info[index].external {
+            return Err(format!("{reference} is soldered on"));
+        }
+        if self.settings(reference).iter().any(|setting| setting.key == "connected") {
+            return self.set(reference, "connected", &json!(plugged));
+        }
+        if self.core.part_info[index].loose != plugged {
+            return Ok(());
+        }
+        self.core.part_info[index].loose = !plugged;
+        let pins = self.core.part_info[index].pins.clone();
+        for pin in &pins {
+            let (at, home) = (pin.0 as usize, &mut self.core.pin_info[pin.0 as usize].home);
+            if plugged {
+                self.core.pins[at].net = *home;
+            } else {
+                *home = std::mem::replace(&mut self.core.pins[at].net, NONE);
+            }
+        }
+        self.core.solver.plug(&pins, part, plugged);
+        self.update_power(index);
+        if !plugged {
+            for pin in pins {
+                let was = std::mem::replace(&mut self.core.pins[pin.0 as usize].last_level, Level::Floating);
+                if was != Level::Floating && self.core.part_info[index].powered {
+                    self.call(index, |part, ctx| part.on_level(ctx, pin, Level::Floating));
+                }
+            }
+        }
+        self.settle();
+        Ok(())
+    }
+    /// Whether a plug-in is in. Parts that are soldered on always are.
+    pub fn is_plugged(&self, reference: &str) -> bool {
+        let Some(part) = self.part(reference) else { return false };
+        let state = self.parts[part.0 as usize].as_ref().map(|part| part.describe());
+        let connected = state.as_ref().and_then(|state| state["connected"].as_bool()).unwrap_or(true);
+        connected && !self.core.part_info[part.0 as usize].loose
+    }
     /// What `set` offers for a part, in a form a page can make controls of.
     pub fn settings(&self, reference: &str) -> Vec<Setting> {
         let part = self.part(reference).and_then(|part| self.parts[part.0 as usize].as_ref());
@@ -700,6 +746,9 @@ impl Fabric {
             let id = self.core.solver.net_pins.at(index);
             let drive = &self.core.solver.drives[id as usize];
             let pin = &mut self.core.pins[id as usize];
+            if pin.net != net {
+                continue; // of a plug-in that is pulled out
+            }
             suspect |= drive.siemens > 0.0 && ((drive.volts - volts) * drive.siemens).abs() > pin.amps_max.min(LOGIC_AMPS);
             let level = level_at(volts, pin.vil_max, pin.vih_min);
             if level == pin.last_level {
@@ -729,8 +778,8 @@ impl Fabric {
         let volts = self.core.net_volts(net);
         for index in self.core.solver.net_pins.range(net) {
             let id = self.core.solver.net_pins.at(index);
-            let Pin { watched, part, .. } = self.core.pins[id as usize];
-            if watched && self.core.part_info[part.0 as usize].powered {
+            let Pin { watched, part, net: own, .. } = self.core.pins[id as usize];
+            if watched && own == net && self.core.part_info[part.0 as usize].powered {
                 self.call(part.0 as usize, |part, ctx| part.on_volts(ctx, PinId(id), volts));
             }
         }
