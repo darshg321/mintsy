@@ -1,7 +1,8 @@
 //! USB serial/JTAG controller (TRM chapter 33): a serial port made of hardware, on the pads GPIO19 and GPIO20. Owner: espio.
 //!
-//! The computer at the other end of the cable sees a serial port as soon as D+ and D- reach it through the netlist. It
-//! keeps the port open and takes whatever the firmware sends. One packet of up to 64 bytes is one event. Start-of-frame
+//! The computer at the other end of the cable sees a serial port as soon as D+ and D- reach it through the netlist. Used
+//! as a `SerialPort` it keeps the port open and takes whatever the firmware sends; used as a `UsbFunction` (`usb_device`)
+//! it does what its driver does. One packet of up to 64 bytes is one event. Start-of-frame
 //! and IN tokens come once per millisecond and cost nothing unless their interrupt is on. The JTAG half has no model.
 use crate::clock::{TICK_HZ, Ticks};
 use crate::console::Outlet;
@@ -29,11 +30,13 @@ const DP_PULLUP: u32 = 1 << 9;
 const PULLUP_VALUE: u32 = 1 << 13;
 const USB_PAD_ENABLE: u32 = 1 << 14;
 
-const PACKET: usize = 64;
+pub(crate) const PACKET: usize = 64;
 const FRAME: Ticks = TICK_HZ / 1000;
 /// A computer debounces a new device for 100 ms before it resets the bus (USB 2.0, 7.1.7.3), then reads descriptors.
 const DEBOUNCE: Ticks = TICK_HZ / 10;
 const ENUMERATION: Ticks = TICK_HZ / 50;
+/// A computer that has not asked for data for this long does not have the port open.
+const ASKS_AGAIN: Ticks = TICK_HZ / 500;
 /// From one packet to the next: the host is not the fastest.
 const HOST_GAP: Ticks = TICK_HZ / 1_000_000 * 15;
 
@@ -66,9 +69,19 @@ pub(crate) struct UsbSerialJtag {
 
     // the computer
     name: String,
+    pub(crate) mac: [u8; 6],
     ready: bool,
-    outgoing: VecDeque<u8>,
-    incoming: Vec<u8>,
+    pub(crate) outgoing: VecDeque<u8>,
+    pub(crate) incoming: Vec<u8>,
+    /// Sizes of the packets that `incoming` consists of.
+    pub(crate) packets: VecDeque<usize>,
+    /// A driver on the computer uses the endpoints, and takes data only when it asks for it.
+    pub(crate) transfers: bool,
+    /// It has asked in the meantime, and when the chip last looked.
+    pub(crate) asked: bool,
+    asked_at: Ticks,
+    /// Speed and format as the computer last set them.
+    pub(crate) coding: [u8; 7],
     /// Line states it has set since the chip last looked: RTS, DTR.
     lines: VecDeque<[bool; 2]>,
     download: bool,
@@ -76,7 +89,7 @@ pub(crate) struct UsbSerialJtag {
 }
 
 impl UsbSerialJtag {
-    pub fn new(chip: &str) -> Self {
+    pub fn new(chip: &str, mac: [u8; 6]) -> Self {
         Self {
             conf0: USB_PAD_ENABLE | DP_PULLUP,
             others: [0, 0, 2],
@@ -93,9 +106,15 @@ impl UsbSerialJtag {
             seen: [0; 2],
             otg_has_phy: false,
             name: format!("{chip} USB"),
+            mac,
             ready: false,
             outgoing: VecDeque::new(),
             incoming: Vec::new(),
+            packets: VecDeque::new(),
+            transfers: false,
+            asked: false,
+            asked_at: 0,
+            coding: [0x00, 0xC2, 0x01, 0x00, 0, 0, 8],
             lines: VecDeque::new(),
             download: false,
             reset: None,
@@ -105,10 +124,20 @@ impl UsbSerialJtag {
     fn frames(&self, now: Ticks) -> u64 {
         now.checked_sub(self.frames_from).map_or(0, |time| time / FRAME)
     }
+    /// The computer asks for data, once per frame or more often.
+    fn listens(&self, now: Ticks) -> bool {
+        self.ready && (!self.transfers || now < self.asked_at + ASKS_AGAIN)
+    }
+    pub(crate) fn is_plugged(&self) -> bool {
+        self.frames_from != NEVER
+    }
+    pub(crate) fn set_lines(&mut self, line: Line) {
+        self.lines.push_back([line.rts, line.dtr]);
+    }
     fn raw_at(&self, now: Ticks) -> u32 {
         let frames = self.frames(now);
         let sof = if frames > self.seen[0] { SOF } else { 0 };
-        let token = if self.ready && frames > self.seen[1] { IN_TOKEN_REC_IN_EP1 } else { 0 };
+        let token = if self.listens(now) && frames > self.seen[1] { IN_TOKEN_REC_IN_EP1 } else { 0 };
         self.raw | sof | token
     }
 
@@ -122,7 +151,7 @@ impl UsbSerialJtag {
     }
     /// The computer did something that the chip has not looked at yet: call `Soc::usb_poke`.
     pub fn is_waiting(&self) -> bool {
-        !self.lines.is_empty() || !self.outgoing.is_empty() && self.rx_at == NEVER && self.rx.is_empty()
+        self.asked || !self.lines.is_empty() || !self.outgoing.is_empty() && self.rx_at == NEVER && self.rx.is_empty()
     }
 }
 
@@ -137,17 +166,18 @@ impl SerialPort for UsbSerialJtag {
         self.outgoing.extend(data);
     }
     fn take(&mut self) -> Vec<u8> {
+        self.packets.clear();
         std::mem::take(&mut self.incoming)
     }
     fn configure(&mut self, line: Line) {
-        self.lines.push_back([line.rts, line.dtr]);
+        self.set_lines(line);
     }
 }
 
 impl Soc {
     /// Registers and buffers. The cable stays in, and the computer keeps its serial port.
     pub(crate) fn usb_reset(&mut self, mem: &mut Memory) {
-        let new = UsbSerialJtag::new("");
+        let new = UsbSerialJtag::new("", [0; 6]);
         let u = &mut self.usb;
         (u.conf0, u.others, u.raw, u.ena) = (new.conf0, new.others, new.raw, new.ena);
         u.tx.clear();
@@ -205,6 +235,10 @@ impl Soc {
             u.ready_at = u.frames_from + ENUMERATION;
         } else {
             (u.frames_from, u.ready_at, u.tx_at, u.rx_at, u.ready) = (NEVER, NEVER, NEVER, NEVER, false);
+            (u.transfers, u.asked) = (false, false);
+            u.incoming.clear();
+            u.packets.clear();
+            u.outgoing.clear();
         }
         u.seen = [0; 2];
         self.usb_schedule();
@@ -212,6 +246,9 @@ impl Soc {
 
     /// The computer used the serial port. Call it before the chip runs on when `is_waiting` says so.
     pub(crate) fn usb_poke(&mut self) {
+        if std::mem::take(&mut self.usb.asked) {
+            self.usb.asked_at = self.now;
+        }
         while let Some([rts, dtr]) = self.usb.lines.pop_front() {
             match (rts, dtr) {
                 (false, set) => self.usb.download = set,
@@ -231,6 +268,7 @@ impl Soc {
         }
         if u.tx_at <= self.now {
             u.tx_at = NEVER;
+            u.packets.push_back(u.tx.len());
             u.incoming.append(&mut u.tx);
             u.flushed = false;
             u.raw |= SERIAL_IN_EMPTY | IN_TOKEN_REC_IN_EP1;
@@ -247,7 +285,8 @@ impl Soc {
     fn usb_schedule(&mut self) {
         let u = &mut self.usb;
         if u.ready {
-            if u.flushed && u.tx_at == NEVER {
+            // one packet at a time waits in the controller of the computer
+            if u.flushed && u.tx_at == NEVER && (!u.transfers || u.packets.is_empty() && u.listens(self.now)) {
                 u.tx_at = self.now + bus_time(u.tx.len());
             }
             if u.rx.is_empty() && !u.outgoing.is_empty() && u.rx_at == NEVER {

@@ -48,6 +48,7 @@ mod systimer;
 mod timer_group;
 mod uart;
 mod unit;
+mod usb_device;
 mod usb_serial_jtag;
 
 pub use chip::{Esp32s3, Variant};
