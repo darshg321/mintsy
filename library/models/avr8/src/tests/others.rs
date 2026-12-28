@@ -95,3 +95,20 @@ fn the_fast_timers_make_pwm_and_its_opposite() {
     assert!(high.len() >= 5 && high.iter().all(|ns| *ns == 4_096_000), "{high:?}");
     assert!(round.iter().all(|ns| *ns == 8_184_000), "{round:?}");
 }
+
+#[test]
+fn a_module_has_its_crystal_and_makes_its_supply() {
+    // LED pin high; 7 V at VIN give 5 V, which is there for the rest of the board as well, and 3.3 V
+    let words = program(&[set(0x24, 0x20), set(0x25, 0x20)]);
+    let figures = json!({ "crystal_hz": 16_000_000, "regulator": [6.2, 5.0, 0.2] });
+    let mut rig = Rig::module(&words, &figures, &[("VIN", "VIN"), ("3V3", "3V3")]);
+    rig.run(10 * MS);
+    assert_eq!(rig.status()["state"], "no power");
+    rig.drive("VIN", 7.0);
+    rig.run(80 * MS);
+    assert_eq!((rig.status()["state"].as_str(), rig.status()["clock_hz"].as_u64()), (Some("running"), Some(16_000_000)));
+    assert!((rig.volts("VCC") - 5.0).abs() < 0.05 && (rig.volts("3V3") - 3.3).abs() < 0.05 && rig.high("PB5"));
+    rig.drive("VIN", 4.0);
+    rig.run(10 * MS);
+    assert_eq!(rig.status()["state"], "no power");
+}

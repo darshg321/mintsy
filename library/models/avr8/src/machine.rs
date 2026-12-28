@@ -51,6 +51,16 @@ enum Held {
     Empty,
 }
 
+/// The regulator of an Arduino module: it makes the supply of the chip from VIN, and other parts of the board use it too. And its output of
+/// 3.3 V.
+struct Regulator {
+    input: Option<PinId>,
+    small: Option<PinId>,
+    /// Least input, output and resistance of the output.
+    figures: [f64; 3],
+    on: [bool; 2],
+}
+
 pub(crate) struct Avr8 {
     cpu: Cpu,
     flash: Flash,
@@ -60,6 +70,9 @@ pub(crate) struct Avr8 {
     grounds: Vec<PinId>,
     reset_pin: Option<PinId>,
     crystal_pin: Option<PinId>,
+    /// Frequency of the crystal on a module, 0 where the board has to bring one.
+    crystal_hz: f64,
+    regulator: Option<Regulator>,
     /// Rows of volts and megahertz: the safe operating area.
     speed: Vec<[f64; 2]>,
     vcc: Option<f64>,
@@ -121,6 +134,14 @@ impl Avr8 {
         }
         let rows = spec.params.get("speed").and_then(Value::as_array).into_iter().flatten();
         let speed = rows.filter_map(|row| Some([row.get(0)?.as_f64()?, row.get(1)?.as_f64()?])).collect();
+        let figures: Vec<f64> =
+            spec.params.get("regulator").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_f64).collect();
+        let regulator = <[f64; 3]>::try_from(figures).ok().map(|figures| Regulator {
+            input: board.pin_of(part, "VIN"),
+            small: board.pin_of(part, "3V3"),
+            figures,
+            on: [false; 2],
+        });
         let mut machine = Self {
             cpu: Cpu::new(soc.chip.shape),
             flash,
@@ -129,6 +150,8 @@ impl Avr8 {
             grounds,
             reset_pin,
             crystal_pin,
+            crystal_hz: spec.param_f64("crystal_hz", 0.0),
+            regulator,
             speed,
             vcc: None,
             meter: Meter::new(spec),
@@ -155,6 +178,30 @@ impl Avr8 {
     }
     pub fn now(&self) -> Ns {
         self.soc.clock.ns(self.cpu.cycles().max(self.soc.now))
+    }
+
+    /// Hertz of the crystal at XTAL1, on the board or on the module.
+    fn crystal(&self) -> Option<f64> {
+        let wired = self.crystal_pin.and_then(|pin| self.soc.fabric.crystal_hz(pin));
+        wired.or((self.crystal_hz > 0.0).then_some(self.crystal_hz))
+    }
+    /// The regulator of a module switches its outputs on and off.
+    fn regulate(&mut self) {
+        /// The 3.3 V of an Arduino come from the USB converter or a small regulator: some 50 mA.
+        const SMALL: (f64, f64) = (3.3, 2.0);
+        let (Some(regulator), Some(supply)) = (&mut self.regulator, self.supplies.first().copied()) else { return };
+        let board = &mut self.soc.fabric;
+        let volts = |pin: Option<PinId>| pin.and_then(|pin| board.volts(pin)).unwrap_or(0.0);
+        let [least, output, ohms] = regulator.figures;
+        let on = [volts(regulator.input) >= least, volts(Some(supply)) > SMALL.0 + 0.5];
+        for (is_on, (on, pin, volts, ohms)) in
+            regulator.on.iter_mut().zip([(on[0], Some(supply), output, ohms), (on[1], regulator.small, SMALL.0, SMALL.1)])
+        {
+            let Some(pin) = pin.filter(|_| *is_on != on) else { continue };
+            *is_on = on;
+            if on { board.drive(pin, volts, ohms) } else { board.release(pin) }
+        }
+        self.soc.pump();
     }
 
     // ---- fuses -------------------------------------------------------------------------------------------
@@ -206,7 +253,7 @@ impl Avr8 {
             }
         };
         let fabric = &self.soc.fabric;
-        let crystal = self.crystal_pin.and_then(|pin| fabric.crystal_hz(pin)).filter(|hz| *hz > 400e3);
+        let crystal = self.crystal().filter(|hz| *hz > 400e3);
         let clocked = self.crystal_pin.is_some_and(|pin| fabric.clock(pin).is_some());
         if crystal.is_some() {
             // slowly rising power, low power crystal oscillator above 8 MHz, not divided
@@ -338,7 +385,7 @@ impl Avr8 {
         let clocking = self.soc.power.clocking;
         let hz = match clocking.source {
             ClockSource::Internal(hz) => Some(hz),
-            ClockSource::Crystal => self.crystal_pin.and_then(|pin| self.soc.fabric.crystal_hz(pin)).map(|hz| hz.round() as u64),
+            ClockSource::Crystal => self.crystal().map(|hz| hz.round() as u64),
             ClockSource::External => {
                 self.crystal_pin.and_then(|pin| self.soc.fabric.clock(pin)).map(|clock| clock.hz().round() as u64)
             }
@@ -466,6 +513,7 @@ impl Avr8 {
 
     /// Supply and reset pin. Decides whether the core may run.
     fn check_board(&mut self) {
+        self.regulate();
         let volts = self.supply();
         self.vcc = volts;
         let now = self.now();

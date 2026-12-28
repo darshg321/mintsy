@@ -4,7 +4,7 @@ description = "8-bit AVR microcontroller with USB, 16 MHz, 32 KB flash, 2.5 KB R
 manufacturer = "Microchip"
 parts = ["ATMEGA32U4-AU", "ATMEGA32U4-AUR", "ATMEGA32U4-MU", "ATMEGA32U4-MUR", "ATMEGA32U4RC-AU", "ATMEGA32U4RC-MU"]
 status = "verified"
-leaves_out = "debugWIRE and JTAG, programming through SPI and in parallel, the synchronous mode and other than 8 data bits of the USART, TWI as a slave, the errors of the ADC but for noise, start-up of the voltage reference, calibration of the RC oscillator, currents of single units, USB at low speed, isochronous transfers, PWM6, dead times and fault protection of Timer/Counter 4, the clock selection registers CLKSEL"
+leaves_out = "debugWIRE and JTAG, programming through SPI and in parallel, the synchronous mode and other than 8 data bits of the USART, TWI as a slave, the errors of the ADC but for noise, start-up of the voltage reference, calibration of the RC oscillator, currents of single units, USB, Timer/Counter 4, the clock selection registers CLKSEL"
 model = "AVR8"
 gpio = true
 
@@ -21,15 +21,13 @@ AVCC = ["AVDD", "AVCC_*"]
 RESET = ["RST", "~{RESET}*", "NRST"]
 
 [rules]
-run_ma = { value = [[4, 3, 5, 2], [8, 5, 10, 6]], page = 384, source = "section 29.2; where there is no typical value the largest: MHz, volts, typical mA active and idle", quote = "Active 8MHz, VCC = 5V 10 15", derived = "the rows of the table for active and idle mode" }
+chip = { value = "ATmega32U4", source = "description of the chip in the model AVR8" }
+run_ma = { value = [[4, 3, 5, 2], [8, 5, 10, 6]], page = 384, source = "section 29.2; where there is no typical value the largest: MHz, volts, typical mA active and idle", quote = "(ATmega16U4/ATmega32U4) 10 15", derived = "the rows of the table for active and idle mode" }
 down_ua = { value = 1, page = 384, source = "power-down with the watchdog off", quote = "WDT disabled, VCC = 3V,Regulator Disabled 1 5" }
 speed = { value = [[2.7, 8], [4.5, 16]], page = 386, source = "figure 29-1: volts, then the highest clock in MHz", quote = "Maximum speed vs. VCC", derived = "corners of the safe operating area" }
 
 [[package]]
 footprint = ["*TQFP-44*", "*TQFP44*", "*QFP*44*"]
-page = 3
-source = "figure 1-1, read from the drawing; the same in the ATDF file"
-quote = "Pinout"
 [package.pads]
 1 = "PE6"
 2 = "UVCC"
@@ -78,9 +76,6 @@ quote = "Pinout"
 
 [[package]]
 footprint = ["*QFN-44*", "*QFN44*", "*VQFN-44*", "*QFN*44*"]
-page = 3
-source = "figure 1-1, read from the drawing; the same in the ATDF file"
-quote = "Pinout"
 [package.pads]
 1 = "PE6"
 2 = "UVCC"
@@ -130,4 +125,3 @@ quote = "Pinout"
 
 [[match]]
 when = [{ id = ["ATMEGA32U4", "ATMEGA32U4-*", "ATMEGA32U4RC-*"] }]
-params = { chip = "ATmega32U4" }

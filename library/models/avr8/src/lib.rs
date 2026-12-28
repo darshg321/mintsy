@@ -36,10 +36,10 @@ use std::path::Path;
 
 pub const AVR8: Model = Model {
     name: "AVR8",
-    // and the pins of the ports, PA0 to PL7
+    // and the pins of the ports, PA0 to PL7; VIN and 3V3 are those of Arduino modules
     roles: &[
         "VCC", "GND", "AVCC", "AREF", "RESET", "XTAL1", "XTAL2", "ADC6", "ADC7", "UVCC", "UGND", "UCAP", "VBUS", "D+", "D-",
-        "PEN",
+        "PEN", "VIN", "3V3",
     ],
     required: &["VCC", "GND"],
     supplies: &[("VCC", "GND"), ("AVCC", "GND")],

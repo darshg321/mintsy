@@ -196,7 +196,9 @@ impl Ports {
                 for pad in &chip.pads {
                     let Some((_, n)) = Chip::place(&pad.name).filter(|(l, _)| *l == letter) else { continue };
                     let entry = &mut pads[usize::from(n)];
-                    entry.pin = fabric.pin_of(part, &pad.name);
+                    // some modules have a pin of the chip in two places
+                    let places = fabric.pins_of(part, &pad.name);
+                    entry.pin = places.iter().find(|pin| fabric.net_of(**pin).is_some()).or(places.first()).copied();
                     entry.signals = pad.signals.iter().filter_map(|text| signal(text)).collect();
                     let units = entry
                         .signals

@@ -31,16 +31,35 @@ impl Rig {
     /// `hz`: of the crystal, 0 without one. `fuses` as in the file of a board.
     pub fn new(chip: &str, hz: u32, fuses: &str, program: &[u16], more: Vec<PartSpec>) -> Self {
         let bytes: Vec<u8> = program.iter().flat_map(|word| word.to_le_bytes()).collect();
-        Self::with(chip, hz, fuses, (!program.is_empty()).then(|| Firmware::from_bytes(bytes)).as_ref(), more)
+        Self::with(chip, hz, fuses, (!program.is_empty()).then(|| Firmware::from_bytes(bytes)).as_ref(), more, &json!({}), &[])
+    }
+    /// An ATmega328P on a module, with figures and pins that only modules have. Its supply is left to the test.
+    pub fn module(program: &[u16], figures: &Value, pins: &[(&str, &str)]) -> Self {
+        let bytes: Vec<u8> = program.iter().flat_map(|word| word.to_le_bytes()).collect();
+        let mut rig = Self::with("ATmega328P", 0, "FF DF FF", Some(&Firmware::from_bytes(bytes)), vec![], figures, pins);
+        rig.release("VCC");
+        rig
     }
     pub fn load(chip: &str, hz: u32, fuses: &str, file: &Path, more: Vec<PartSpec>) -> Self {
-        Self::with(chip, hz, fuses, Some(&Firmware::load(file).unwrap()), more)
+        Self::with(chip, hz, fuses, Some(&Firmware::load(file).unwrap()), more, &json!({}), &[])
     }
-    fn with(chip: &str, hz: u32, fuses: &str, program: Option<&Firmware>, more: Vec<PartSpec>) -> Self {
+    fn with(
+        chip: &str,
+        hz: u32,
+        fuses: &str,
+        program: Option<&Firmware>,
+        more: Vec<PartSpec>,
+        figures: &Value,
+        extra: &[(&str, &str)],
+    ) -> Self {
         let own = pins(chip);
-        let own: Vec<(&str, &str)> = own.iter().map(|(name, net)| (name.as_str(), net.as_str())).collect();
+        let own: Vec<(&str, &str)> =
+            own.iter().map(|(name, net)| (name.as_str(), net.as_str())).chain(extra.iter().copied()).collect();
         // DS40002061 figure 29-1
         let mut params = json!({ "chip": chip, "speed": [[1.8, 4], [2.7, 10], [4.5, 20]] });
+        for (name, figure) in figures.as_object().unwrap() {
+            params[name] = figure.clone();
+        }
         if !fuses.is_empty() {
             params["fuses"] = json!(fuses);
         }
