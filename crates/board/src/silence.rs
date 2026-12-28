@@ -1,12 +1,11 @@
 //! I2C addresses at which nobody answers. A program that does not check for that goes on with made-up values, so somebody has
-//! to say it. Asking around is normal, though: a scan tries every address, a driver tries a few times and gives up, and a busy
-//! chip may refuse. A program that counts on a chip is still asking a second later.
+//! to say it. Asking around is normal, though: a scan tries every address, a driver that looks for a chip tries a few times and
+//! gives up, does so again after a restart, and a busy chip may refuse. A program that counts on a chip asks second after second.
 use crate::state::Core;
 use crate::{Kind, Ns, PinId, Severity, Story};
 
-/// Drivers that look for a chip have given up by then, and chips have started.
-const PATIENCE: Ns = 1_000_000_000;
-/// So many questions after that are no accident.
+const SECOND: Ns = 1_000_000_000;
+/// Asked in so many seconds after the first one, it is no search.
 const INSISTENT: u32 = 3;
 /// More silent addresses than this on one bus are a scan.
 const FEW: usize = 8;
@@ -23,9 +22,9 @@ pub(crate) struct Bus {
 #[derive(Debug)]
 struct Silent {
     address: u8,
-    first: Ns,
-    /// Times it was asked after `PATIENCE`.
-    late: u32,
+    /// Seconds in which it was asked again, and when the last of them began.
+    seconds: u32,
+    since: Ns,
 }
 
 impl Core {
@@ -45,21 +44,21 @@ impl Core {
             return;
         }
         let at = bus.silent.iter().position(|silent| silent.address == address).unwrap_or_else(|| {
-            bus.silent.push(Silent { address, first: now, late: 0 });
+            bus.silent.push(Silent { address, seconds: 0, since: now });
             bus.silent.len() - 1
         });
-        if now - bus.silent[at].first < PATIENCE {
+        let silent = &mut bus.silent[at];
+        if now - silent.since < SECOND {
             return;
         }
-        bus.silent[at].late = bus.silent[at].late.saturating_add(1);
+        (silent.seconds, silent.since) = (silent.seconds.saturating_add(1), now);
         // whatever a scan did, it did to all of them
-        let scans = if bus.silent.len() > FEW { bus.silent.iter().map(|silent| silent.late).min().unwrap_or(0) } else { 0 };
-        if bus.silent[at].late >= scans + INSISTENT {
+        let scans = if bus.silent.len() > FEW { bus.silent.iter().map(|silent| silent.seconds).min().unwrap_or(0) } else { 0 };
+        if bus.silent[at].seconds >= scans + INSISTENT {
             let (net, master) = (self.net_name(self.net(scl)).to_string(), self.reference(scl).to_string());
             let place = format!("0x{address:02X}");
             self.report(Severity::Warning, Kind::Silent, &[&net, &place], || {
-                Story::new(format!("nobody answers {master} on the I2C bus {net}, but it goes on asking"))
-                    .shows("address", &place)
+                Story::new(format!("nobody answers {master} on the I2C bus {net}, but it goes on asking")).shows("address", &place)
             });
         }
     }
