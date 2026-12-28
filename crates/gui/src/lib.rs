@@ -24,6 +24,7 @@ mod place;
 mod plan;
 pub mod report;
 mod ruler;
+pub mod schematic;
 mod settings;
 pub mod shape;
 pub mod shelf;

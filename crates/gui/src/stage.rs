@@ -586,7 +586,7 @@ impl Stage {
 }
 
 /// A small sign beside the mouse. At once, unlike a tooltip.
-fn tell(ui: &Ui, area: Rect, at: Pos2, title: &str, value: &str, more: &str, c: &Colours) {
+pub(crate) fn tell(ui: &Ui, area: Rect, at: Pos2, title: &str, value: &str, more: &str, c: &Colours) {
     let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("probe")));
     let title = painter.layout_no_wrap(title.to_owned(), theme::strong(), c.ink);
     let value = painter.layout_no_wrap(value.to_owned(), theme::mono(), c.ink);

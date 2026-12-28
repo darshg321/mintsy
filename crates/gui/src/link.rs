@@ -4,6 +4,7 @@ use crate::clock::Instant;
 use crate::live::{Board, Now, Watcher};
 use crate::picture::Picture;
 use crate::plan;
+use crate::schematic;
 use control::{Desk, Keep, Live};
 use eframe::egui::ColorImage;
 use serde_json::{Map, Value, json};
@@ -114,7 +115,7 @@ impl Link {
         let files = Files { stamps: stamps(&watched), watched, looked: Instant::now(), changed: link.changed.clone() };
         let (seen, open, end) = (link.seen.clone(), link.open.clone(), link.end.clone());
         let ignored = link.ignored.clone();
-        let mut follower = Follower { desk, seen, open, wake, end, drawn: None, files, ignored };
+        let mut follower = Follower { desk, seen, open, wake, end, drawn: None, sheets: None, files, ignored };
         spawn("follower", move || follower.run());
         link
     }
@@ -238,6 +239,9 @@ fn spawn(name: &str, does: impl FnOnce() + Send + 'static) {
     let _ = std::thread::Builder::new().name(name.into()).spawn(does);
 }
 
+/// File and variant of a schematic, when each of its files was saved, and its drawing.
+type Sheets = ((PathBuf, Option<String>), Vec<(PathBuf, Option<SystemTime>)>, Arc<schematic::Drawn>);
+
 struct Follower {
     desk: Arc<Desk>,
     seen: Arc<Mutex<Seen>>,
@@ -246,6 +250,8 @@ struct Follower {
     end: Arc<AtomicBool>,
     /// The last picture with the file it shows, and when that was saved.
     drawn: Option<(PathBuf, Option<SystemTime>, Arc<Picture>)>,
+    /// The same for the schematic, which is several files.
+    sheets: Option<Sheets>,
     files: Files,
     /// A new list of problems that are not counted.
     ignored: Arc<Mutex<Option<Vec<Value>>>>,
@@ -354,7 +360,25 @@ impl Follower {
             let sketch = Picture::new(&plan::sketch(&live.spec));
             Arc::new(Picture { is_sketch: true, ..sketch })
         });
-        Ok(Board::new(name, live, picture, &about, &settings, &controls))
+        let schematic = self.schematic(&live.drawn);
+        Ok(Board::new(name, live, (picture, schematic), &about, &settings, &controls))
+    }
+
+    /// `None` when there is no schematic, or none that can be read.
+    fn schematic(&mut self, files: &control::Drawn) -> Option<Arc<schematic::Drawn>> {
+        let when = |file: &PathBuf| std::fs::metadata(file).and_then(|meta| meta.modified()).ok();
+        let key = (files.schematic.clone(), files.variant.clone());
+        if let Some((known, saved, drawn)) = &self.sheets
+            && *known == key
+            && saved.iter().all(|(file, saved)| when(file) == *saved)
+        {
+            return Some(drawn.clone());
+        }
+        let drawing = kicad::draw_schematic(&key.0, key.1.as_deref()).ok()?;
+        let saved = drawing.files.iter().map(|file| (file.clone(), when(file))).collect();
+        let drawn = Arc::new(schematic::Drawn::new(&drawing));
+        self.sheets = Some((key, saved, drawn.clone()));
+        Some(drawn)
     }
 
     /// `None` when there is no board file.

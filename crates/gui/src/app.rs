@@ -9,6 +9,7 @@ use crate::looks::Looks;
 use crate::palette::Palette;
 use crate::report::{Busy, Report};
 use crate::ruler::Ruler;
+use crate::schematic::Sheets;
 use crate::settings::{Page, Settings};
 use crate::shelf::Shelf;
 use crate::stage::{Done, Scene, Stage, Thing};
@@ -54,6 +55,9 @@ pub struct App {
     pub board: Option<Arc<Board>>,
     pub now: Arc<Now>,
     pub stage: Stage,
+    pub sheets: Sheets,
+    /// The schematic is seen instead of the board.
+    pub on_sheets: bool,
     pub hands: Hands,
     pub chosen: Option<Thing>,
     pub docks: Docks,
@@ -141,6 +145,8 @@ impl App {
             board: None,
             now: Arc::default(),
             stage: Stage::default(),
+            sheets: Sheets::default(),
+            on_sheets: false,
             hands: Hands::default(),
             chosen: None,
             docks: Docks {
@@ -213,6 +219,7 @@ impl App {
         if let Some(Thing::Part { name, .. }) = &thing {
             self.stage.reveal = Some(name.clone());
         }
+        self.sheets.reveal.clone_from(&thing);
         self.docks.right |= thing.is_some();
         if thing != self.chosen {
             self.detail = chosen::Detail::default();
@@ -523,7 +530,12 @@ impl App {
             let taste = self.settings.taste();
             let chosen = self.chosen.as_ref();
             let scene = Scene { board: &board, now: &now, link: &self.link, chosen, coat: &coat, taste, keys: &self.keys };
-            for done in self.stage.show(ui, &scene, &mut self.hands) {
+            let done = if self.on_sheets {
+                self.sheets.show(ui, &scene, self.stage.highlight.as_deref(), &self.hands)
+            } else {
+                self.stage.show(ui, &scene, &mut self.hands)
+            };
+            for done in done {
                 self.carry_out(done);
             }
         });
