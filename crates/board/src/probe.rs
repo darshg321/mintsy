@@ -21,6 +21,8 @@ pub(crate) struct Probes {
     /// Nets with a probe, and the last voltage that was noted.
     nets: Vec<(u32, Option<f64>)>,
     samples: VecDeque<VoltSample>,
+    /// The last voltage of each net that somebody has taken.
+    taken: Vec<(NetId, Option<f64>)>,
     dropped: u64,
 }
 
@@ -46,6 +48,13 @@ impl Fabric {
         let (mut over, ahead): (Vec<VoltSample>, Vec<VoltSample>) = all.into_iter().partition(|sample| sample.ns <= now);
         self.core.probes.samples = ahead.into();
         over.sort_by_key(|sample| sample.ns);
+        for (net, _) in &self.core.probes.nets {
+            let net = NetId(*net);
+            if let Some(last) = over.iter().rev().find(|sample| sample.net == net) {
+                self.core.probes.taken.retain(|(other, _)| *other != net);
+                self.core.probes.taken.push((net, last.volts));
+            }
+        }
         over
     }
     /// Samples lost because nobody took them in time.
@@ -71,6 +80,7 @@ impl Probes {
         }
         let kept: Vec<VoltSample> = self.samples.drain(recent..).filter(|sample| !is_ahead(sample)).collect();
         let last = kept.iter().rev().find(|sample| sample.net == net).map(|sample| sample.volts);
+        let last = last.or_else(|| self.taken.iter().find(|(other, _)| *other == net).map(|(_, volts)| *volts));
         self.samples.extend(kept);
         last
     }
