@@ -5,14 +5,37 @@ use std::path::{Path, PathBuf};
 
 /// Whatever is linked into the page.
 const CRATES: &[&str] = &[
-    "crates/board", "crates/control", "crates/gui", "crates/kicad", "crates/kit", "crates/library", "crates/linked", "crates/loader",
-    "crates/machine", "crates/parts", "crates/physics", "crates/project", "crates/review", "crates/usb", "library/models",
+    "crates/board",
+    "crates/control",
+    "crates/gui",
+    "crates/kicad",
+    "crates/kit",
+    "crates/library",
+    "crates/linked",
+    "crates/loader",
+    "crates/machine",
+    "crates/parts",
+    "crates/physics",
+    "crates/project",
+    "crates/review",
+    "crates/usb",
+    "library/models",
 ];
 /// Not in the page, or only behind a check: compiling models, other programs, the cables of this computer, the start of the app.
 const APART: &[&str] = &[
-    "crates/loader/src/build.rs", "crates/loader/src/workshop.rs", "crates/control/src/guest.rs", "crates/control/src/wire.rs",
-    "crates/control/src/commands/exec.rs", "crates/control/src/line.rs", "crates/usb/src/exec", "crates/usb/src/vhci.rs",
-    "crates/usb/src/sleep.rs", "crates/usb/src/pace.rs", "crates/gui/src/link.rs", "crates/gui/src/main.rs", "crates/gui/src/report.rs",
+    "crates/loader/src/build.rs",
+    "crates/loader/src/workshop.rs",
+    "crates/control/src/guest.rs",
+    "crates/control/src/wire.rs",
+    "crates/control/src/commands/exec.rs",
+    "crates/control/src/line.rs",
+    "crates/usb/src/exec",
+    "crates/usb/src/vhci.rs",
+    "crates/usb/src/sleep.rs",
+    "crates/usb/src/pace.rs",
+    "crates/gui/src/link.rs",
+    "crates/gui/src/main.rs",
+    "crates/gui/src/report.rs",
 ];
 /// With what to write instead.
 const WRONG: &[(&str, &str)] = &[
@@ -43,7 +66,9 @@ fn collect(folder: &Path, found: &mut Vec<PathBuf>) {
         let name = item.file_name().to_string_lossy().into_owned();
         if path.is_dir() && !["tests", "examples", "target", "browser"].contains(&name.as_str()) {
             collect(&path, found);
-        } else if name.ends_with(".rs") && !name.ends_with("tests.rs") && name != "build.rs" || name == "build.rs" && folder.ends_with("src") {
+        } else if name.ends_with(".rs") && !name.ends_with("tests.rs") && name != "build.rs"
+            || name == "build.rs" && folder.ends_with("src")
+        {
             found.push(path);
         }
     }

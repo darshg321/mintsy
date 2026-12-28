@@ -116,7 +116,7 @@ pub fn pack(files: &[Packed], saved: [i32; 6]) -> Result<Vec<u8>, String> {
         archive.extend(file.name.as_bytes());
         archive.extend(packed);
         central.extend(CENTRAL.to_le_bytes());
-        central.extend((3_u16 << 8 | 20).to_le_bytes()); // 4.4.2: made on Unix, for the permissions
+        central.extend(0x0314_u16.to_le_bytes()); // 4.4.2: made on Unix, for the permissions
         central.extend(&common);
         central.extend([0; 6]); // no comment, disk 0, internal attributes
         let mode: u32 = if file.name.ends_with('/') { 0o040_755 << 16 | 0x10 } else { 0o100_644 << 16 };

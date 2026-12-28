@@ -36,8 +36,10 @@ impl Parcel {
         let parts: Vec<&[u8]> = std::iter::once(&head[..]).chain(self.blobs.iter().map(|blob| &blob[..])).collect();
         let mut bytes = Vec::with_capacity(4 + parts.iter().map(|part| part.len() + 4).sum::<usize>());
         bytes.extend((self.blobs.len() as u32).to_le_bytes());
-        parts.iter().for_each(|part| bytes.extend((part.len() as u32).to_le_bytes()));
-        parts.iter().for_each(|part| bytes.extend_from_slice(part));
+        bytes.extend(parts.iter().flat_map(|part| (part.len() as u32).to_le_bytes()));
+        for part in parts {
+            bytes.extend_from_slice(part);
+        }
         bytes
     }
     pub fn unpack(bytes: &[u8]) -> Result<Self, String> {

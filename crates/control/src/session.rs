@@ -160,14 +160,16 @@ impl Session {
     /// Carries out a command and waits for its result.
     pub fn call(&self, command: &'static Command, args: Args) -> Result<Value, String> {
         let answer = self.ask(command, args)?;
-        while self.here {
+        if !self.here {
+            return answer.recv().map_err(|_| GONE.to_owned())?;
+        }
+        loop {
             match answer.try_recv() {
                 Err(TryRecvError::Empty) => _ = turn(Duration::ZERO),
                 Err(TryRecvError::Disconnected) => return Err(GONE.into()),
                 Ok(result) => return result,
             }
         }
-        answer.recv().map_err(|_| GONE.to_owned())?
     }
     /// Has a command carried out. The result comes when it is there.
     pub fn ask(&self, command: &'static Command, args: Args) -> Result<Receiver<Result<Value, String>>, String> {
@@ -185,10 +187,9 @@ impl Session {
 
     /// Waits until it has ended and everything is on the disk, but not longer than this.
     pub fn wait_for_the_end(&self, most: Duration) {
-        while self.here {
-            if self.live().ended || turn(Duration::ZERO).is_none() {
-                return;
-            }
+        if self.here {
+            while !self.live().ended && turn(Duration::ZERO).is_some() {}
+            return;
         }
         let guard = lock(&self.shared.live);
         drop(self.shared.changed.wait_timeout_while(guard, most, |live| !live.ended));

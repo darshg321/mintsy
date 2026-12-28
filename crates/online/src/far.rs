@@ -99,7 +99,9 @@ impl Far {
                 false
             }
         });
-        done.into_iter().for_each(|(number, result)| self.answer(number, result));
+        for (number, result) in done {
+            self.answer(number, result);
+        }
     }
     fn follow(&mut self) {
         let session = self.desk.session().map(|(name, session)| (name, session.live())).filter(|(_, live)| !live.ended);
