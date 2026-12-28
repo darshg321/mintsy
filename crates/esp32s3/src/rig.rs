@@ -2,7 +2,7 @@
 use crate::bench;
 use crate::memory::Memory;
 use crate::soc::Soc;
-use board::{Ctx, I2cTarget, Ns, Part, PartSpec, PinId, PinSpec, SerialByte, SpiTarget, Wave};
+use board::{Ctx, I2cTarget, Lanes, Ns, Part, PartSpec, PinId, PinSpec, SerialByte, SpiTarget, Wave};
 use serde_json::{Value, json};
 use std::fmt::Write as _;
 use std::rc::Rc;
@@ -258,14 +258,14 @@ impl SpiMemory {
         match (self.got.first()?, self.got.len()) {
             (0x9F, n @ 1..=3) => Some([0xEF, 0x40, 0x18][n - 1]),
             (0x03, n) if n >= 4 => Some(address.wrapping_add((n - 4) as u8)),
-            (0x0B, n) if n >= 5 => Some(address.wrapping_add((n - 5) as u8)),
+            (0x0B | 0x6B, n) if n >= 5 => Some(address.wrapping_add((n - 5) as u8)),
             _ => None,
         }
     }
 }
 impl Part for SpiMemory {
     fn start(&mut self, ctx: &mut Ctx) {
-        self.pins = ["CS", "CLK", "DI", "DO"].map(|n| ctx.pin(n).unwrap()).to_vec();
+        self.pins = ["CS", "CLK", "DI", "DO", "WP", "HOLD"].into_iter().filter_map(|n| ctx.pin(n)).collect();
     }
     fn spi(&mut self) -> Option<&mut dyn SpiTarget> {
         Some(self)
@@ -283,6 +283,14 @@ impl SpiTarget for SpiMemory {
     }
     fn supports_mode(&self, mode: u8) -> bool {
         matches!(mode, 0 | 3)
+    }
+    /// 6Bh, "fast read quad output": the data comes on four lines.
+    fn lanes(&self) -> Lanes {
+        let quad = self.got.first() == Some(&0x6B) && self.got.len() >= 5;
+        if quad { Lanes { count: 4, reads: false } } else { Lanes::default() }
+    }
+    fn quad_pins(&self) -> Option<[PinId; 2]> {
+        Some([*self.pins.get(4)?, *self.pins.get(5)?])
     }
     fn select(&mut self, _ctx: &mut Ctx, selected: bool) {
         self.got.clear();
