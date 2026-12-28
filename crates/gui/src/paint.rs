@@ -45,6 +45,7 @@ pub(crate) fn lay_no_fainter(out: &mut Mesh, patch: &Patch, colour: Color32, pla
     if patch.corners.is_empty() || !place.rect(patch.bounds).intersects(sight) {
         return;
     }
+    let patch = patch.at(place.scale / pixel);
     let base = out.vertices.len() as u32;
     let half = patch.half * place.scale;
     let (inner, outer) =
