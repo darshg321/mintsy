@@ -1,7 +1,7 @@
 //! The unmodified Icey board from its `KiCad` project with its real gateware (`~/coding/icey`). What the real board did is in
 //! `firmware/README.md` there. Skipped where the project or a tool is missing.
 #![allow(clippy::unwrap_used)]
-use board::{Kind, Program};
+use board::{Kind, Program, SerialPort};
 use machine::Machine;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -45,6 +45,12 @@ fn switch_on(program: Program, faults: &[&str]) -> Option<Machine> {
     Some(Machine::new(&loaded.spec, parts::model, &[program]).unwrap())
 }
 
+/// Loaded into the FPGA through the USB chip, at the pins that the tool of the board uses.
+fn over_usb(file: PathBuf) -> Program {
+    let pins = [("cs", "ADBUS3"), ("creset", "ADBUS4"), ("cdone", "ADBUS5")];
+    let pins = pins.into_iter().map(|(line, pin)| (line.into(), pin.into())).collect();
+    Program { processor: "U2".into(), file, over: Some("U6".into()), pins, ..Program::default() }
+}
 fn is_configured(machine: &Machine) -> bool {
     machine.status()["U2"]["cdone"] == Value::Bool(true)
 }
@@ -68,6 +74,45 @@ fn does_not_start_from_its_flash_as_on_the_bench() {
     machine.run_for(200 * MS).unwrap();
     assert!(is_configured(&machine));
     assert_eq!(unconfigured_findings(&mut machine), 0, "{:#?}", machine.board().findings());
+}
+
+/// `flashtest`: the gateware reads the flash on one and on four data lines, and the computer gets it over the serial port at 3
+/// Mbaud. After programming, the USB chip drives the data line of the flash too, as on the real board; it works all the same.
+#[test]
+fn gateware_reads_the_flash_on_one_and_four_lines() {
+    let Some(file) = icey("firmware/examples/flashtest/top.bin") else { return };
+    let Some(mut machine) = switch_on(over_usb(file), &[]) else { return };
+    // contents that no broken line looks like
+    let contents: Vec<u8> = (0..0x3000_u32).map(|i| (i.wrapping_mul(0x9E37_79B9) >> 13) as u8).collect();
+    machine.board().contents("U4").unwrap()[..contents.len()].copy_from_slice(&contents);
+    machine.run_for(300 * MS).unwrap();
+    usb::load_programs(&mut machine);
+    assert!(is_configured(&machine), "{:#?}", machine.board().findings());
+
+    let mut computer = usb::Computer::new(&mut machine, ["U6"]);
+    let wait = |machine: &mut Machine, computer: &mut usb::Computer, ms: u64| {
+        for _ in 0..ms * 8 {
+            machine.run_for(usb::FRAME).unwrap();
+            computer.poll(machine);
+        }
+    };
+    wait(&mut machine, &mut computer, 300);
+    computer.port(1).unwrap().settings = usb::Settings { baud: 3_000_000, ..usb::Settings::default() };
+    // the command for the flash, clocks before the answer, bytes of the answer, four lines
+    let mut ask = |command: &[u8], dummy: u8, count: u16, quad: bool| {
+        let [low, high] = count.to_le_bytes();
+        let request = [&[0x54, command.len() as u8], command, &[dummy, low, high, u8::from(quad)]].concat();
+        computer.port(1).unwrap().send(&request);
+        wait(&mut machine, &mut computer, 40);
+        let answer = computer.port(1).unwrap().take();
+        assert_eq!(answer.len(), usize::from(count) + 4, "bytes and a count of clocks");
+        answer[..usize::from(count)].to_vec()
+    };
+    assert_eq!(ask(&[0x9F], 0, 3, false), [0xEF, 0x40, 0x18]);
+    let start = 0x1234;
+    let expected = &contents[start..start + 4096];
+    assert!(ask(&[0x0B, 0x00, 0x12, 0x34], 8, 4096, false) == expected, "one line");
+    assert!(ask(&[0x6B, 0x00, 0x12, 0x34], 8, 4096, true) == expected, "four lines");
 }
 
 /// The first frames of the design as Verilator computes them from its source, as 3, 3 and 2 bits of colour.
@@ -106,10 +151,7 @@ fn the_monitor_shows_what_the_gateware_draws() {
     let (Some(file), Some(source)) = (icey("firmware/build/vga_demo/vga.bin"), icey("firmware/build/vga_demo/main.v")) else {
         return;
     };
-    let pins = [("cs", "ADBUS3"), ("creset", "ADBUS4"), ("cdone", "ADBUS5")];
-    let pins = pins.into_iter().map(|(line, pin)| (line.into(), pin.into())).collect();
-    let program = Program { processor: "U2".into(), file, over: Some("U6".into()), pins, ..Program::default() };
-    let Some(mut machine) = switch_on(program, &[]) else { return };
+    let Some(mut machine) = switch_on(over_usb(file), &[]) else { return };
     machine.run_for(300 * MS).unwrap();
     usb::load_programs(&mut machine);
     assert!(is_configured(&machine), "{:#?}", machine.board().findings());
