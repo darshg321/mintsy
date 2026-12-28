@@ -398,8 +398,8 @@ the byte is due; the answer comes back in `on_spi`.
 **Settings.** `Part::settings` lists what a page can offer to change: a switch, a number with its range and unit, a vector, a
 colour or a text, each a `key` of `Part::set` whose present value `describe` shows under the same name.
 
-A buffer or gate in one data line of an SPI chip makes that chip hear the bytes bit by bit, a gate passes a clock on while it is
-open, and where two clocks meet in a gate every edge counts. Nobody has to declare any of this.
+A buffer or gate in one data line of an SPI chip makes that chip hear the bytes bit by bit. A gate passes a clock on as it stands
+when the clock starts. Nobody has to declare any of this.
 
 **Measurements.** `fabric.measure("U3")` gives volts and amps at every pin of a part, its power and an estimate of its
 temperature (`crates/board/src/measure.rs`), worked out when asked. `fabric.inspect()`, called by `Machine` every 100 ms of board
