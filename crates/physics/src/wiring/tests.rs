@@ -168,3 +168,25 @@ fn a_line_that_is_let_go_rises_by_its_resistor() {
     let loud = |held: &[(usize, f64)]| highest(&wiring.answer(pads[0], 30.0, 1e-9, held).unwrap().victims[0].volts);
     assert!(loud(&[(pads[2], 30.0)]) < 0.7 * loud(&[]));
 }
+
+#[test]
+#[ignore = "times the board file named by BOARD"]
+fn how_long_a_board_takes() {
+    let start = std::time::Instant::now();
+    let layout = Layout::load(std::path::Path::new(&std::env::var("BOARD").unwrap())).unwrap();
+    println!("read {:?}", start.elapsed());
+    let copper = Copper::new(&layout);
+    println!("copper {:?}", start.elapsed());
+    let lines = Lines::new(&copper);
+    // all nets without areas
+    let nets: Vec<usize> =
+        (1..layout.nets.len()).filter(|net| copper.nets[*net].areas.is_empty() && !copper.nets[*net].tracks.is_empty()).collect();
+    for net in &nets {
+        copper.nets[*net].tracks.iter().for_each(|track| drop(lines.around(*track)));
+    }
+    println!("around, on one processor {:?}", start.elapsed());
+    lines.prepare(&nets);
+    println!("{} sections {:?}", lines.sections(), start.elapsed());
+    let wiring = Wiring::new(&lines, &nets, &[], &[]);
+    println!("{} nets, {} couplings {:?}", nets.len(), wiring.couplings.len(), start.elapsed());
+}

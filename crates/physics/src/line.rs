@@ -8,7 +8,8 @@ use crate::value::{Unit, Value};
 use kicad::layout::NetId;
 use serde::Serialize;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// A cross-section of traces on one layer, not bound to a place: also for widths that are only considered. Millimetres.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -106,7 +107,7 @@ impl Stack {
     /// Two traces beside each other.
     pub fn pair(&self, cut: &Cut) -> Option<Pair> {
         let solved = self.section(cut)?.solve()?;
-        (solved.crowding.len() == 2).then(|| self.paired(&solved, cut))
+        (solved.crowding.len() == 2).then(|| self.paired(&solved, cut, false))
     }
 
     /// The width that gives this impedance to a trace, or this difference impedance to a pair with the given gap; between the least
@@ -155,11 +156,11 @@ impl Stack {
         }
     }
 
-    fn paired(&self, solved: &Solved, cut: &Cut) -> Pair {
+    fn paired(&self, solved: &Solved, cut: &Cut, mirrored: bool) -> Pair {
         let (odd, even) = (solved.odd(), solved.even());
         let doubt = if cut.above.is_some() || cut.below.is_some() { self.doubt() } else { 0.1 };
         let ohms = |number: f64| Value::new(number, Unit::Ohm, Method::FieldSolver).spread(doubt);
-        let (capacitive, inductive) = solved.coupling(0, 1);
+        let (capacitive, inductive) = if mirrored { solved.coupling(1, 0) } else { solved.coupling(0, 1) };
         Pair {
             odd: ohms(odd.z0),
             even: ohms(even.z0),
@@ -232,11 +233,17 @@ impl Pair {
 pub struct Lines<'a> {
     pub copper: &'a Copper<'a>,
     solved: Mutex<BTreeMap<Vec<i64>, Option<Arc<Solved>>>>,
+    around: Vec<OnceLock<Vec<Stretch>>>,
 }
 
 impl<'a> Lines<'a> {
     pub fn new(copper: &'a Copper<'a>) -> Self {
-        Self { copper, solved: Mutex::default() }
+        Self { copper, solved: Mutex::default(), around: vec![OnceLock::new(); copper.layout.tracks.len()] }
+    }
+
+    /// `Copper::around`, worked out once for each track.
+    pub fn around(&self, track: usize) -> &[Stretch] {
+        self.around[track].get_or_init(|| self.copper.around(track))
     }
 
     /// How many different sections were solved.
@@ -264,42 +271,48 @@ impl<'a> Lines<'a> {
     /// Solves the sections of these nets at once, on several processors if there are any. Without it they are solved one by one when they are asked
     /// for.
     pub fn prepare(&self, nets: &[NetId]) {
-        const MOST_THREADS: usize = 6;
+        self.prepare_with(nets, &|_| {});
+    }
+
+    /// `prepare`, which tells how much of its work is done, from 0 to 1.
+    pub fn prepare_with(&self, nets: &[NetId], progress: &(dyn Fn(f64) + Sync)) {
+        /// Of the time, for finding out what lies around the tracks.
+        const LOOKING: f64 = 0.2;
         let copper = self.copper;
-        let mut cuts: BTreeMap<Vec<i64>, Cut> = BTreeMap::new();
-        for track in nets.iter().flat_map(|net| &copper.nets[*net].tracks) {
-            let own = &copper.layout.tracks[*track];
-            for stretch in copper.around(*track) {
-                let cut = self.cut(own.layer, own.width, &stretch);
-                cuts.insert(key(&cut), cut);
-                for side in [stretch.left, stretch.right].into_iter().flatten().filter_map(|side| side.net) {
-                    if let Some(cut) = self.pair_cut(*track, &stretch, side) {
-                        cuts.insert(key(&cut), cut);
-                    }
-                }
+        let tracks: Vec<usize> = nets.iter().flat_map(|net| &copper.nets[*net].tracks).copied().collect();
+        let found: Mutex<BTreeMap<Vec<i64>, Cut>> = Mutex::default();
+        shared(tracks.len(), &|index| {
+            let track = tracks[index];
+            let own = &copper.layout.tracks[track];
+            let mut cuts = Vec::new();
+            for stretch in self.around(track) {
+                cuts.push(self.cut(own.layer, own.width, stretch));
+                let sides = [stretch.left, stretch.right].into_iter().flatten().filter_map(|side| side.net);
+                // the coupling to supplies is that to ground, and is in the line alone
+                let sides = sides.filter(|net| nets.contains(net));
+                cuts.extend(sides.filter_map(|side| self.pair_cut(track, stretch, side)).map(|(cut, _)| cut));
             }
-        }
+            if let Ok(mut found) = found.lock() {
+                found.extend(cuts.into_iter().map(|cut| (key(&cut), cut)));
+            }
+            if index % 64 == 0 {
+                progress(LOOKING * index as f64 / tracks.len() as f64);
+            }
+        });
+        let mut cuts = found.into_inner().unwrap_or_default();
         if let Ok(solved) = self.solved.lock() {
             cuts.retain(|key, _| !solved.contains_key(key));
         }
         let cuts: Vec<(Vec<i64>, Cut)> = cuts.into_iter().collect();
-        let threads = std::thread::available_parallelism().map_or(1, usize::from).min(MOST_THREADS);
-        let work = |part: &[(Vec<i64>, Cut)]| {
-            for (key, cut) in part {
-                let found = self.solve_quickly(cut);
-                if let Ok(mut solved) = self.solved.lock() {
-                    solved.insert(key.clone(), found);
-                }
+        shared(cuts.len(), &|index| {
+            let (key, cut) = &cuts[index];
+            let found = self.solve_quickly(cut);
+            if let Ok(mut solved) = self.solved.lock() {
+                solved.insert(key.clone(), found);
             }
-        };
-        std::thread::scope(|scope| {
-            for part in cuts.chunks(cuts.len().div_ceil(threads).max(1)) {
-                // where there are no threads, as in a browser, it is done here
-                if std::thread::Builder::new().spawn_scoped(scope, move || work(part)).is_err() {
-                    work(part);
-                }
-            }
+            progress(LOOKING + (1.0 - LOOKING) * index as f64 / cuts.len() as f64);
         });
+        progress(1.0);
     }
 
     /// The section of a trace where it has these surroundings.
@@ -334,12 +347,13 @@ impl<'a> Lines<'a> {
 
     /// A track with the one that runs beside it, where the first has these surroundings. `None` if the net is not its neighbour there.
     pub fn pair(&self, track: usize, around: &Stretch, other: NetId) -> Option<Pair> {
-        let cut = self.pair_cut(track, around, other)?;
+        let (cut, mirrored) = self.pair_cut(track, around, other)?;
         let solved = self.solve(&cut)?;
-        Some(self.copper.stack.paired(&solved, &cut))
+        Some(self.copper.stack.paired(&solved, &cut, mirrored))
     }
 
-    fn pair_cut(&self, track: usize, around: &Stretch, other: NetId) -> Option<Cut> {
+    /// The section of both, and whether it is seen in a mirror: a pair and its mirror image are solved once.
+    fn pair_cut(&self, track: usize, around: &Stretch, other: NetId) -> Option<(Cut, bool)> {
         let copper = self.copper;
         let own = &copper.layout.tracks[track];
         let (neighbour, left, beside) = self.neighbour(track, around, other)?;
@@ -350,23 +364,46 @@ impl<'a> Lines<'a> {
         } else {
             (vec![own.width, width], single.left_ground, None)
         };
-        Some(Cut { widths, gaps: vec![rounded(neighbour.gap_mm)], left_ground, right_ground, ..single })
+        let cut = Cut { widths, gaps: vec![rounded(neighbour.gap_mm)], left_ground, right_ground, ..single };
+        let mirrored = Cut {
+            widths: cut.widths.iter().rev().copied().collect(),
+            left_ground: cut.right_ground,
+            right_ground: cut.left_ground,
+            ..cut.clone()
+        };
+        Some(if key(&mirrored) < key(&cut) { (mirrored, true) } else { (cut, false) })
     }
 
     /// The track of a net that runs beside this one: how it was seen, whether it is on the left, and which it is.
     pub fn neighbour(&self, track: usize, around: &Stretch, other: NetId) -> Option<(Neighbour, bool, usize)> {
         let copper = self.copper;
-        let own = &copper.layout.tracks[track];
         let is_other = |side: &Neighbour| side.net == Some(other) && side.kind == Beside::Track;
         let (left, right) = (around.left.filter(is_other), around.right.filter(is_other));
         let neighbour = left.or(right)?;
         let middle = f64::midpoint(around.from_mm, around.to_mm);
-        // it is the track whose edge is where it was seen
-        let at = copper.across(track, middle, own.width / 2.0 + neighbour.gap_mm + 0.02, left.is_some())?;
-        let tracks = &copper.layout.tracks;
-        let mut on_layer = copper.nets[other].tracks.iter().filter(|index| tracks[**index].layer == own.layer);
-        on_layer.find(|index| tracks[**index].shape().covers(at)).map(|index| (neighbour, left.is_some(), *index))
+        // the one beside the middle, which may be another piece than that at the start
+        let there = copper.beside(track, middle, left.is_some()).filter(is_other)?;
+        Some((neighbour, left.is_some(), there.track?))
     }
+}
+
+/// Does the pieces of a work on several processors if there are any.
+fn shared(count: usize, work: &(dyn Fn(usize) + Sync)) {
+    const MOST_THREADS: usize = 8;
+    let threads = std::thread::available_parallelism().map_or(1, usize::from).min(MOST_THREADS).min(count);
+    let next = AtomicUsize::new(0);
+    let run = || {
+        while let Some(index) = Some(next.fetch_add(1, Ordering::Relaxed)).filter(|index| *index < count) {
+            work(index);
+        }
+    };
+    std::thread::scope(|scope| {
+        for _ in 1..threads {
+            // where there are no threads, as in a browser, everything is done here
+            let _ = std::thread::Builder::new().spawn_scoped(scope, run);
+        }
+        run();
+    });
 }
 
 /// Sections with the same key are the same to a micrometre.

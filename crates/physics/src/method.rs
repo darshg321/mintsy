@@ -134,6 +134,66 @@ methods! {
         limits: "the worst position of the cable and any resonance it can have, so mostly less; no ferrite, no filter at the connector",
         error: (0.1, 3.16)
     }
+    AntennaWaves {
+        title: "antenna as it is drawn",
+        source: "method of moments with partial elements and the full field (Ruehli, Antonini and Jiang, 2017), the board as a thin wide sheet by image charges",
+        limits: "copper, board and nothing else: no case, no hand, no cable; the resonance is found within about 4 %, as compared with measured reference designs",
+        error: (0.7, 1.4)
+    }
+    StandIn {
+        title: "antenna of a module on this board",
+        source: "a meandered inverted F of the same size in its place, tuned with the board as the maker wants it, then solved with the board as it is (method of moments)",
+        limits: "an estimate of what the board adds, not of the antenna itself, whose drawing is not known; not compared with measurements",
+        error: (0.4, 2.0)
+    }
+    CoilInductance {
+        title: "inductance of a drawn coil",
+        source: "sum over all pairs of straight pieces (Neumann; Grover, Inductance Calculations, 1946); metal near it by its induced currents",
+        limits: "coils much shorter than a wave; no ferrite and no metal that is not on the board",
+        error: (0.96, 1.04)
+    }
+    CoilResistance {
+        title: "resistance of a drawn coil",
+        source: "current that crowds in the cross-section of the turns, cut into threads (Weeks et al., IBM J. Res. Dev. 23 (1979) 652)",
+        limits: "copper of the thickness in the stackup; vias and joints not counted; what the chip takes comes on top",
+        error: (0.85, 1.25)
+    }
+    CoilCapacitance {
+        title: "capacitance of a coil and its traces",
+        source: "strips side by side (Gupta et al., Microstrip Lines and Slotlines), weighted with the voltage between the turns",
+        limits: "a few tenths of a picofarad to a few picofarads; crossings of traces are not counted",
+        error: (0.6, 1.8)
+    }
+    Network {
+        title: "matching network with real parts",
+        source: "chain matrices (Pozar, Microwave Engineering, 4.4) with the tolerance, quality and self-resonance of the parts",
+        limits: "coupling between the parts and the length of their pads are not counted; matters above about 3 GHz",
+        error: (0.85, 1.2)
+    }
+    LinkBudget {
+        title: "power from antenna to antenna",
+        source: "free space by the formula of Friis; over open ground the wave from the ground added (Rappaport, Wireless Communications, 4.6)",
+        limits: "clear sight, nothing beside the way; antennas in their best direction",
+        error: (0.5, 2.0)
+    }
+    IndoorLoss {
+        title: "loss of a way through rooms",
+        source: "ITU-R P.1238, 20 log f + N log d - 28 dB, spread as in its table of shadow fading",
+        limits: "one floor, 0.9 to 5 GHz, distances of 3 to 100 m; walls of reinforced concrete take more",
+        error: (0.3, 3.0)
+    }
+    ConverterRipple {
+        title: "ripple of a switching converter",
+        source: "harmonics of the coil's current through the capacitors and the copper (Erickson and Maksimović, Fundamentals of Power Electronics, 2.2 and 2.5)",
+        limits: "steady state with a current in the coil that never stops; capacitance as it is under voltage; what crosses the coil by its own capacitance is not counted",
+        error: (0.75, 1.35)
+    }
+    Ringing {
+        title: "ringing of a switched loop",
+        source: "inductance of the loop with the capacitance of the open switch, one swing with its damping",
+        limits: "capacitance and resistance of the switches and the inductance inside the chip are given by the caller; makers often do not publish them",
+        error: (0.6, 1.5)
+    }
     ViaLine {
         title: "via as a piece of line",
         source: "Johnson and Graham, High-Speed Digital Design, eq. 7.6 (capacitance) and 7.10 (inductance)",

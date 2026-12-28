@@ -115,9 +115,14 @@ struct Laid {
 impl Wiring {
     /// Signal nets with their pins and the parts between them. Nets that are not named (supplies, ground) count as fixed voltages.
     pub fn new(lines: &Lines, nets: &[NetId], pins: &[Pin], series: &[Series]) -> Self {
+        Self::new_with(lines, nets, pins, series, &|_| {})
+    }
+
+    /// `new`, which tells how much of its work is done, from 0 to 1.
+    pub fn new_with(lines: &Lines, nets: &[NetId], pins: &[Pin], series: &[Series], progress: &(dyn Fn(f64) + Sync)) -> Self {
         let copper = lines.copper;
         let layout = copper.layout;
-        lines.prepare(nets);
+        lines.prepare_with(nets, progress);
         let mut wiring = Self::default();
         let mut group_of: BTreeMap<NetId, usize> = nets.iter().map(|net| (*net, *net)).collect();
         let net_of = |pad: usize| layout.pads.get(pad).and_then(|pad| pad.net).filter(|net| nets.contains(net));
@@ -175,13 +180,12 @@ impl Wiring {
                 self.nets.insert(*pad, net);
             }
         }
-        let mut around: BTreeMap<usize, Vec<Stretch>> = BTreeMap::new();
         for piece in &graph.pieces {
             let (a, b) = (first + piece.a, first + piece.b);
             match piece.kind {
                 Kind::Via(via) => group.circuit.wires.push(barrel(copper, via, piece.length_mm(), a, b)),
                 Kind::Track(track) => {
-                    let stretches = around.entry(track).or_insert_with(|| copper.around(track));
+                    let stretches = lines.around(track);
                     let mut from = a;
                     let parts: Vec<(Stretch, f64, f64)> = stretches
                         .iter()
@@ -236,7 +240,6 @@ impl Wiring {
             let sides = [one.around.left, one.around.right].into_iter().flatten();
             for net in sides.filter_map(|side| side.net).filter(|net| *net > one.net) {
                 let Some((_, _, track)) = lines.neighbour(one.track, &one.around, net) else { continue };
-                let Some(pair) = lines.pair(one.track, &one.around, net) else { continue };
                 let (from, to) = (lines.copper.along(one.track, one.from_mm), lines.copper.along(one.track, one.to_mm));
                 let middle = lines.copper.along(one.track, f64::midpoint(one.from_mm, one.to_mm));
                 // the wire of the other net beside the middle of this one
@@ -252,6 +255,7 @@ impl Wiring {
                 if other.group == one.group {
                     continue;
                 }
+                let Some(pair) = lines.pair(one.track, &one.around, net) else { continue };
                 let beside = &layout.tracks[track];
                 let along = (to.x - from.x) * (beside.end.x - beside.start.x) + (to.y - from.y) * (beside.end.y - beside.start.y);
                 let length = (one.to_mm - one.from_mm) * MM;

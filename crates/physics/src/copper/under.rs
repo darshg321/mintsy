@@ -22,6 +22,8 @@ pub struct Neighbour {
     pub net: Option<NetId>,
     pub gap_mm: f64,
     pub kind: Beside,
+    /// Index into the tracks, if it is one.
+    pub track: Option<usize>,
 }
 
 /// A part of a track with the same surroundings from end to end.
@@ -89,13 +91,27 @@ impl Copper<'_> {
         stretches
     }
 
+    /// The copper beside a place on a track, to its left or right.
+    pub fn beside(&self, track: usize, mm: f64, left: bool) -> Option<Neighbour> {
+        let own = &self.layout.tracks[track];
+        let (at, aside) = (self.along(track, mm), self.across(track, mm, 1.0, left)?);
+        let direction = Point::new(aside.x - at.x, aside.y - at.y);
+        let seen = self.edges[own.layer].look(at, direction, REACH_MM + own.width / 2.0, own.net)?;
+        Some(Neighbour { net: seen.net, gap_mm: (seen.distance - own.width / 2.0).max(0.0), kind: seen.kind, track: seen.track })
+    }
+
     /// Surroundings of a trace at a point where it runs in this direction.
     fn at(&self, at: Point, along: Point, width: f64, layer: usize, net: Option<NetId>) -> Stretch {
         // KiCad's y axis points down, so this is the left hand of somebody who walks along the track
         let left = Point::new(along.y, -along.x);
         let look = |side: Point| {
             let seen = self.edges[layer].look(at, side, REACH_MM + width / 2.0, net);
-            seen.map(|(distance, net, kind)| Neighbour { net, gap_mm: (distance - width / 2.0).max(0.0), kind })
+            seen.map(|seen| Neighbour {
+                net: seen.net,
+                gap_mm: (seen.distance - width / 2.0).max(0.0),
+                kind: seen.kind,
+                track: seen.track,
+            })
         };
         let layers = self.raster.layers.len();
         let above = (0..layer).rev().find_map(|other| self.plane_at(at, left, width, layer, other));

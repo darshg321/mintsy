@@ -20,8 +20,12 @@ pub enum Unit {
     KelvinPerWatt,
     Second,
     SecondPerMetre,
+    Metre,
     Hertz,
     Decibel,
+    /// Gain of an antenna against one that sends the same in all directions.
+    DecibelIsotropic,
+    DecibelMilliwatt,
     /// Loss along a line.
     DecibelPerMetre,
     /// Field strength, decibels above 1 µV/m.
@@ -46,8 +50,11 @@ impl Unit {
             Self::KelvinPerWatt => "K/W",
             Self::Second => "s",
             Self::SecondPerMetre => "s/m",
+            Self::Metre => "m",
             Self::Hertz => "Hz",
             Self::Decibel => "dB",
+            Self::DecibelIsotropic => "dBi",
+            Self::DecibelMilliwatt => "dBm",
             Self::DecibelPerMetre => "dB/m",
             Self::DecibelMicrovoltPerMetre => "dBµV/m",
             Self::Ratio => "",
@@ -147,7 +154,14 @@ pub fn readable(value: f64, unit: Unit) -> String {
         [(1e9, "G"), (1e6, "M"), (1e3, "k"), (1.0, ""), (1e-3, "m"), (1e-6, "µ"), (1e-9, "n"), (1e-12, "p"), (1e-15, "f")];
     let plain = matches!(
         unit,
-        Unit::Ratio | Unit::Decibel | Unit::DecibelPerMetre | Unit::DecibelMicrovoltPerMetre | Unit::Kelvin | Unit::KelvinPerWatt
+        Unit::Ratio
+            | Unit::Decibel
+            | Unit::DecibelIsotropic
+            | Unit::DecibelMilliwatt
+            | Unit::DecibelPerMetre
+            | Unit::DecibelMicrovoltPerMetre
+            | Unit::Kelvin
+            | Unit::KelvinPerWatt
     );
     let size = value.abs();
     let (factor, prefix) = if plain || size == 0.0 || !size.is_finite() {

@@ -1,5 +1,6 @@
 //! A way as a feed line of a radio: how much of the power arrives. And the capacitance that the copper of a net adds, which pulls a crystal and
 //! slows a bus.
+use crate::complex::{Complex, ONE, ZERO};
 use crate::copper::Kind;
 use crate::line::Lines;
 use crate::matter::{EPS_0, MM};
@@ -10,61 +11,29 @@ use kicad::layout::{NetId, Shape};
 use serde::Serialize;
 use std::f64::consts::TAU;
 
-/// Real and imaginary part.
-#[derive(Debug, Clone, Copy)]
-struct Complex(f64, f64);
-
-impl Complex {
-    fn plus(self, other: Self) -> Self {
-        Self(self.0 + other.0, self.1 + other.1)
-    }
-
-    fn times(self, other: Self) -> Self {
-        Self(self.0 * other.0 - self.1 * other.1, self.0 * other.1 + self.1 * other.0)
-    }
-
-    fn over(self, other: Self) -> Self {
-        let square = other.0 * other.0 + other.1 * other.1;
-        self.times(Self(other.0 / square, -other.1 / square))
-    }
-
-    fn scaled(self, factor: f64) -> Self {
-        Self(self.0 * factor, self.1 * factor)
-    }
-
-    fn size(self) -> f64 {
-        self.0.hypot(self.1)
-    }
-}
-
 /// Lines one after the other as a chain matrix (Pozar, Microwave Engineering, table 4.1).
 #[derive(Debug, Clone, Copy)]
 struct Chain([Complex; 4]);
 
 impl Chain {
-    const NOTHING: Self = Self([Complex(1.0, 0.0), Complex(0.0, 0.0), Complex(0.0, 0.0), Complex(1.0, 0.0)]);
+    const NOTHING: Self = Self([ONE, ZERO, ZERO, ONE]);
 
     /// A line with an impedance, a delay in seconds and a loss in nepers.
     fn line(self, z0: f64, delay: f64, loss: f64, hertz: f64) -> Self {
         let (sin, cos) = (TAU * hertz * delay).sin_cos();
-        let cosh = Complex(loss.cosh() * cos, loss.sinh() * sin);
-        let sinh = Complex(loss.sinh() * cos, loss.cosh() * sin);
+        let cosh = Complex::new(loss.cosh() * cos, loss.sinh() * sin);
+        let sinh = Complex::new(loss.sinh() * cos, loss.cosh() * sin);
         let [a, b, c, d] = self.0;
-        let (over, under) = (sinh.scaled(z0), sinh.scaled(1.0 / z0));
-        Self([
-            a.times(cosh).plus(b.times(under)),
-            a.times(over).plus(b.times(cosh)),
-            c.times(cosh).plus(d.times(under)),
-            c.times(over).plus(d.times(cosh)),
-        ])
+        let (over, under) = (sinh * z0, sinh * (1.0 / z0));
+        Self([a * cosh + b * under, a * over + b * cosh, c * cosh + d * under, c * over + d * cosh])
     }
 
     /// Reflection at the source and transmission to the load, as amplitudes.
     fn between(self, source: f64, load: f64) -> (f64, f64) {
         let [a, b, c, d] = self.0;
-        let (over, under) = (a.scaled(load).plus(b), c.scaled(load).plus(d));
-        let sum = over.plus(under.scaled(source));
-        let reflected = over.plus(under.scaled(-source)).over(sum).size();
+        let (over, under) = (a * load + b, c * load + d);
+        let sum = over + under * source;
+        let reflected = ((over - under * source) / sum).size();
         (reflected, 2.0 * (source * load).sqrt() / sum.size())
     }
 }
@@ -111,7 +80,7 @@ impl Lines<'_> {
         let nothing = Value::new(0.0, Unit::Farad, Method::FieldSolver);
         let mut sum = nothing;
         for track in &copper.nets[net].tracks {
-            for stretch in copper.around(*track) {
+            for stretch in self.around(*track).iter().copied() {
                 if let Some(line) = self.of(*track, &stretch) {
                     sum = sum.plus(line.capacitance.times(stretch.length_mm() * MM, Unit::Farad));
                 }
