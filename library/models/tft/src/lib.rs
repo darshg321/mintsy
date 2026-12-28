@@ -88,7 +88,7 @@ pub fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
     let figures = Figures::new(&spec.params);
     let memory = pair(figures, "memory").map(|side| side.max(1));
     let offset = pair(figures, "offset");
-    let glass = pair(figures, "glass");
+    let glass = if figures.value("glass").is_some() { pair(figures, "glass") } else { memory };
     let glass = [0, 1].map(|axis| glass[axis].clamp(1, memory[axis].saturating_sub(offset[axis]).max(1)));
     // The memory comes up with random contents, which is what a display shows that is switched on before it is written.
     let mut state = spec.reference.bytes().fold(0x9E37_79B9_u32, |state, byte| state.rotate_left(5) ^ u32::from(byte)) | 1;
@@ -486,10 +486,6 @@ pub const TFT: Model = Model {
         "spi_max_hz",
         "start_up_us",
         "memory",
-        "glass",
-        "offset",
-        "normally_dark",
-        "blue_first",
         "frame_hz",
         "identity",
     ],

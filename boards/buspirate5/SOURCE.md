@@ -4,7 +4,7 @@ An interface between a computer and chips: RP2040, 16 MB of flash, 128 MB of NAN
 pins with voltages and pull-ups, a supply that can be set. By Ian Lesnet, Where Labs LLC (Dangerous Prototypes).
 
 - Repository: https://github.com/DangerousPrototypes/BusPirate5-hardware
-- Commit: acb9cd6
+- Commit: acb9cd667ce608e7eb560a663938787343b424c4
 - Folder: buspirate5
 - Files: /bus_pirate_pcb/5-REV10A /LICENSE.TXT
 - Licence: MIT, Copyright (c) 2023 Ian Lesnet, Where Labs LLC

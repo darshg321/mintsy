@@ -9,6 +9,7 @@ model = "AnalogSwitch"
 [[datasheet]]
 title = "SCHS209D (CD74HC4067, CD74HCT4067)"
 url = "https://www.ti.com/lit/ds/symlink/cd74hc4067.pdf"
+sha256 = "be0091cbec79831f5ced7d5d42016eadb88b8fad431a1d460a94b9f4f98a421d"
 
 [functions]
 VCC = ["VDD", "V+"]
@@ -34,7 +35,7 @@ Y15 = ["I15", "C15", "CH15", "X15"]
 
 [rules]
 supply = { value = [2.0, 6.0], page = 6, source = "section 7, HC types", quote = "HC Types 2 6" }
-supply_max = { value = 7.0, page = 5, source = "section 5", quote = "DC Supply Voltage –0.5 7" }
+supply_max = { value = 7.0, page = 5, source = "section 5", quote = "–0.5 7" }
 input_levels = { value = [0.3, 0.7], page = 7, source = "section 8, at 4.5 V", quote = ["3.15", "1.35"], derived = "1.35 V and 3.15 V of 4.5 V" }
 ohms = { value = 70, page = 7, source = "section 8, at 4.5 V and 25 C, typical", quote = "70 160" }
 idle_ua = { value = 8, page = 7, source = "section 8, quiescent current at 25 C, maximum", quote = "8" }
@@ -48,7 +49,7 @@ groups = [
 footprint = ["*"]
 page = 4
 source = "section 4, the same for all packages"
-quote = ["COMMON", "INPUT/OUTPUT 1 24 VCC"]
+quote = ["I7 2", "I6 3", "I5 4", "I4 5", "I3 6", "I2 7", "I1 8", "I0 9", "S0 10", "S1 11", "GND 12", "S3 13", "S2 14", "E 15", "I15 16", "I14 17", "I13 18", "I12 19", "I11 20", "I10 21", "I9 22", "I8 23", "VCC 24"]
 [package.pads]
 1 = "COM"
 2 = "Y7"

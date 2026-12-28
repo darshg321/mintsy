@@ -10,6 +10,7 @@ model = "SpiNand"
 title = "1Gb 3.3V x1, x2, x4: SPI NAND Flash Memory (m78a)"
 revision = "G 11/16"
 url = "https://www.farnell.com/datasheets/3151163.pdf"
+sha256 = "f004c963ce162a76814aecc2c62d073190cc9353cd9ca0172a9ad925f68d5fcf"
 
 [functions]
 VDD = ["VCC"]
@@ -22,22 +23,22 @@ WP = ["WP#", "~{WP}", "WP/IO2", "WP#/IO2", "~{WP}/IO2", "IO2"]
 HOLD = ["HOLD#", "~{HOLD}", "HOLD/IO3", "HOLD#/IO3", "~{HOLD}/IO3", "IO3"]
 
 [rules]
-supply = { value = [2.7, 3.6], page = 51, source = "table 13", quote = "Supply voltage VCC 2.7 3.3 3.6" }
-supply_max = { value = 4.6, page = 51, source = "table 12", quote = "–0.6 4.6" }
+supply = { value = [2.7, 3.6], page = 52, source = "table 13", quote = "Supply voltage VCC 2.7 3.3 3.6" }
+supply_max = { value = 4.6, page = 52, source = "table 12", quote = "–0.6 4.6" }
 signal_headroom = { value = 0.4, page = 53, source = "table 16, VIH, maximum", quote = "VCC + 0.4" }
-input_levels = { value = [0.2, 0.7], page = 53, source = "table 16: VIL and VIH as shares of VCC", quote = ["0.7 × VCC", "0.2 × VCC"] }
-spi_max_hz = { value = 133000000, page = 54, source = "table 17", quote = "Clock frequency" }
-start_up_us = { value = 1250, page = 56, source = "table 18, tPOR", quote = "1.25" }
+input_levels = { value = [0.3, 0.7], page = 53, source = "table 16: VIL and VIH as shares of VCC", quote = ["0.7 × VCC", "0.3 × VCC"] }
+spi_max_hz = { value = 133000000, page = 53, source = "table 17", quote = "– 133 MHz", derived = "133 MHz" }
+start_up_us = { value = 1250, page = 50, source = "table 18, tPOR", quote = "the first access can occur 1.25ms", derived = "1.25 ms" }
 page_bytes = { value = 2048, page = 26, source = "table 4", quote = "Number of data bytes per page 00h, 08h, 00h, 00h", derived = "800h" }
 spare_bytes = { value = 128, page = 26, source = "table 4", quote = "Number of spare bytes per page 80h, 00h", derived = "80h" }
 pages_per_block = { value = 64, page = 26, source = "table 4", quote = "Number of pages per block 40h, 00h, 00h, 00h", derived = "40h" }
 blocks = { value = 1024, page = 26, source = "table 4", quote = "Number of blocks per unit 00h, 04h, 00h, 00h", derived = "400h" }
-id = { value = [44, 20], page = 24, source = "table 3: 2Ch and 14h", quote = ["Manufacturer ID (Micron)", "1Gb 3.3V Device ID"], derived = "2Ch = 44, 14h = 20" }
-read_us = { value = 46, page = 56, source = "table 18, tRD with error correction, typical", quote = "46 70" }
-program_us = { value = 220, page = 56, source = "table 18, tPROG with error correction, typical", quote = "220 600" }
-erase_us = { value = 2000, page = 56, source = "table 18, tERS, typical", quote = "BLOCK ERASE operation time (128KB) tERS 2 10" }
-reset_us = { value = 75, page = 56, source = "table 18, tRST with error correction while it reads, maximum", quote = "75/80/570" }
-programs_per_page = { value = 4, page = 56, source = "table 18, NOP", quote = "4" }
+id = { value = [44, 20], page = 25, source = "table 3: 2Ch and 14h", quote = ["Manufacturer ID (Micron) 0 0 1 0 1 1 0 0 2Ch", "1Gb 3.3V Device ID"], derived = "2Ch = 44, 14h = 20" }
+read_us = { value = 46, page = 54, source = "table 18, tRD with error correction, typical", quote = "46 70" }
+program_us = { value = 220, page = 54, source = "table 18, tPROG with error correction, typical", quote = "220 600" }
+erase_us = { value = 2000, page = 54, source = "table 18, tERS, typical", quote = "BLOCK ERASE operation time (128KB) tERS 2 10 ms", derived = "2 ms" }
+reset_us = { value = 75, page = 54, source = "table 18, tRST with error correction while it reads, maximum", quote = "75/80/570" }
+programs_per_page = { value = 4, page = 54, source = "table 18, NOP", quote = "4" }
 standby_ua = { value = 15, page = 53, source = "table 16, typical", quote = "15 50" }
 read_ua = { value = 25000, page = 53, source = "table 16, typical", quote = "25 35" }
 program_ua = { value = 20000, page = 53, source = "table 16, typical", quote = "20 25" }
@@ -48,8 +49,8 @@ order_code = "MT29F1G01ABAFDWB"
 
 [[package]]
 footprint = ["*"]
-page = 9
-source = "figure of the 8-pin packages is a picture; table 1 has the functions, in the usual order of a flash memory"
+page = 10
+source = "the figure of the 8-pin packages is a picture; table 1 has the functions, in the usual order of a flash memory"
 quote = ["CS#", "SCK", "HOLD#/IO3"]
 pads = { 1 = "CS", 2 = "SDO", 3 = "WP", 4 = "GND", 5 = "SDI", 6 = "SCK", 7 = "HOLD", 8 = "VDD", 9 = "GND" }
 

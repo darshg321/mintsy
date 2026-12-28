@@ -11,10 +11,11 @@ params = { open_drain = true }
 [[datasheet]]
 title = "SLCS136 (LMV331, LMV393, LMV339)"
 url = "https://www.ti.com/lit/ds/symlink/lmv331.pdf"
+sha256 = "2809be1e136b9157602fbfb13e0fdb0bda0000654af7fd842c830d41ac217f7a"
 
 [rules]
-volts_min = { value = 2.7, page = 5, source = "section 5.3", quote = "Supply voltage (single-supply operation) 2.7 5.5 V" }
-volts_max = { value = 5.5, page = 5, source = "section 5.3", quote = "Supply voltage (single-supply operation) 2.7 5.5 V" }
+volts_min = { value = 2.7, page = 4, source = "section 5.3", quote = "Supply voltage (single-supply operation) 2.7 5.5" }
+volts_max = { value = 5.5, page = 4, source = "section 5.3", quote = "Supply voltage (single-supply operation) 2.7 5.5" }
 ohms = { value = 100, page = 5, source = "section 5.5, VSAT, typical", quote = "Saturation voltage IO ≤ 1.5mA 25°C 150 mV", derived = "150 mV / 1.5 mA" }
 headroom = { value = 0.7, page = 5, source = "section 5.5, common-mode input voltage range", quote = "–0.1 to 2", derived = "2.7 V - 2 V" }
 

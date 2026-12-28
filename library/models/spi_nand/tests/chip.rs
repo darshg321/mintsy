@@ -6,7 +6,7 @@ struct Nand(Bench);
 
 impl Nand {
     fn new() -> Self {
-        Self(spi("MT29F1G01ABAFDWB", &[("VCC", "+3V3"), ("WP", "+3V3"), ("HOLD", "+3V3")]))
+        Self(spi("MT29F1G01ABAFDWB", &[("VDD", "+3V3"), ("SCK", "SCK"), ("SDI", "MOSI"), ("WP", "+3V3"), ("HOLD", "+3V3")]))
     }
     fn send(&mut self, bytes: &[u8]) -> Vec<u8> {
         self.0.transfer(bytes)
@@ -157,7 +157,7 @@ fn contents_go_to_a_file_and_back() {
     let mut chip = testbench::chip(
         "U1",
         "MT29F1G01ABAFDWB",
-        &[("GND", "GND"), ("VCC", "+3V3"), ("CS", "CS"), ("SCK", "SCK"), ("SI", "MOSI"), ("SO", "MISO")],
+        &[("GND", "GND"), ("VDD", "+3V3"), ("CS", "CS"), ("SCK", "SCK"), ("SDI", "MOSI"), ("SDO", "MISO")],
     );
     chip.params.insert("image".into(), file.to_str().unwrap().into());
     let mut bench = Bench::new(vec![chip]);

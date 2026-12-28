@@ -12,6 +12,7 @@ note = "the figures of glass and backlight are those of the usual display of 2.0
 title = "ST7789VW"
 revision = "1.0"
 url = "https://cdn-learn.adafruit.com/assets/assets/000/082/882/original/ST7789VW_SPEC_V1.0.pdf"
+sha256 = "1f9e956057e3909c0714bdab9e682205e03cf52adefd5b4a01093fa3167d398b"
 
 [functions]
 VDD = ["VCC", "VIN", "3V3", "VDDI"]
@@ -33,14 +34,16 @@ input_levels = { value = [0.3, 0.7], page = 38, source = "table 2: VIL and VIH a
 spi_max_hz = { value = 62500000, page = 44, source = "table 6, TSCYCW", quote = "Serial clock cycle (Write) 16 ns", derived = "1 / 16 ns" }
 start_up_us = { value = 5000, page = 49, source = "section 7.4.5, note 7", quote = "It is necessary to wait 5msec after releasing RESX before sending commands" }
 memory = { value = [240, 320], page = 13, source = "features", quote = "240*RGB (H) *320(V)" }
-glass = { value = [240, 320], source = "display of 2.0, 2.4 or 2.8 inch" }
-offset = { value = [0, 0], source = "the glass uses the whole memory" }
-normally_dark = { value = 1, source = "IPS panels need the inversion (21h) for right colours, and all drivers for them send it" }
-blue_first = { value = 0, source = "drivers of such displays write 0 to the RGB bit of 36h" }
 frame_hz = { value = 60, page = 285, source = "FRCTRL2 (C6h), default 0Fh", quote = "0Fh 60" }
 identity = { value = [133, 133, 82], page = 165, source = "RDDID (04h), default values", quote = "0x85 0x85 0x52", derived = "85h, 85h, 52h" }
 
+# Of the usual display with this controller, which its data sheet does not know: an IPS panel, which needs the inversion (21h) for right
+# colours, with red first in every pixel, and four white LEDs side by side.
 [params]
+glass = [240, 320]
+offset = [0, 0]
+normally_dark = 1
+blue_first = 0
 light_volts = 2.9
 light_ohms = 3.0
 light_amps = 0.06

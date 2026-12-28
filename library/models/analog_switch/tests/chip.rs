@@ -5,13 +5,13 @@ use testbench::{Bench, MS, chip, near, resistor};
 fn bench(supply: f64) -> Bench {
     let pins = [
         ("COM", "OUT"),
-        ("I0", "A"),
-        ("I5", "B"),
+        ("Y0", "A"),
+        ("Y5", "B"),
         ("S0", "S0"),
         ("S1", "S1"),
         ("S2", "S2"),
         ("S3", "S3"),
-        ("~{E}", "EN"),
+        ("EN", "EN"),
         ("VCC", "+5V"),
         ("GND", "GND"),
     ];

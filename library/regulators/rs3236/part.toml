@@ -8,8 +8,9 @@ model = "Ldo"
 
 [params]
 dropout = 0.3
+vin_min = 2.5
 vin_max = 5.5
-iout_max = 0.5
+amps_max = 0.5
 
 [[match]]
 when = [{ id = ["RS3236-{volts}Y*"] }]
