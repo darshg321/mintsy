@@ -243,6 +243,7 @@ impl Cpu {
     /// A core in WAITI sleeps until the next timer, `until` or bus deadline and does not cost anything.
     pub fn run<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, until: Cycles) -> Stop {
         self.until = until;
+        self.poll.spoil();
         let mut runs = self.runs.take().unwrap_or_default();
         let stop = self.run_with(mem, bus, &mut runs);
         self.runs = Some(runs);
@@ -306,7 +307,7 @@ impl Cpu {
     }
 
     #[inline]
-    fn next_timer(&self) -> Cycles {
+    pub(crate) fn next_timer(&self) -> Cycles {
         self.timers[0].min(self.timers[1]).min(self.timers[2])
     }
 

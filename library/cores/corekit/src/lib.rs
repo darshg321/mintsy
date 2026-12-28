@@ -128,6 +128,16 @@ pub trait Bus {
         false
     }
 
+    /// A loop gives commands round after round, such as asking a flash chip whether it is ready. This is called once in every round,
+    /// at the same place, and says before which cycle further rounds would find the same as the one since the last call, and do
+    /// the same. `None` if that round changed anything, or somebody else did meanwhile; when in doubt, too.
+    fn again(&mut self, _core: usize, _now: Cycles) -> Option<Cycles> {
+        None
+    }
+
+    /// The core skips so many cycles of such rounds: what the last commands have left under way ends that much later.
+    fn pass(&mut self, _core: usize, _cycles: Cycles) {}
+
     /// The eight "dedicated GPIO" inputs (EE.GET_GPIO_IN).
     fn gpio_in(&mut self, _core: usize, _now: Cycles) -> u8 {
         0

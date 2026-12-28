@@ -256,7 +256,7 @@ fn the_transmitter_can_be_held() {
     }
     rig.run(1_000_000);
     assert_eq!(rig.state("T1")["heard"], "later");
-    assert!(rig.soc.fabric.findings().is_empty());
+    assert_eq!(rig.soc.fabric.findings().len(), 0);
 }
 
 /// UART0 on its usual pads needs no matrix (IO MUX function 0).

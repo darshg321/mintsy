@@ -131,7 +131,7 @@ impl Cpu {
     /// An exception at the instruction at `pc`. Returns the address of the handler.
     #[cold]
     pub(crate) fn raise(&mut self, fault: Fault, pc: u32, now: Cycles) -> u32 {
-        self.poll.spoilt = true;
+        self.poll.spoil();
         if !matches!(fault.cause, cause::CALL_FROM_USER | cause::CALL_FROM_MACHINE) {
             self.last_exception = Some(Exception { cause: fault.cause, pc, value: fault.value, at: now });
         }

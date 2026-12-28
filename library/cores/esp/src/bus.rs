@@ -59,7 +59,7 @@ impl Soc {
     /// The cycle at which `tick` is next wanted. Kept, because the cores ask after every access.
     #[inline]
     pub(crate) fn note_deadline(&mut self) {
-        let next = self.events.next();
+        let next = self.events.next().min(self.flash_done());
         if next != self.deadline.0 {
             self.deadline = (next, self.timeline.cycle(next));
         }
@@ -138,6 +138,15 @@ impl Bus for Soc {
 
     fn steady(&self, _core: usize, address: u32) -> bool {
         self.is_steady(address)
+    }
+
+    fn again(&mut self, _core: usize, _now: Cycles) -> Option<Cycles> {
+        self.flash_again().map(|end| self.timeline.cycle(end))
+    }
+
+    fn pass(&mut self, _core: usize, cycles: Cycles) {
+        self.flash_pass(cycles * self.timeline.step);
+        self.note_deadline();
     }
 
     #[inline]

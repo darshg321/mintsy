@@ -68,7 +68,7 @@ impl Cpu {
         } else {
             self.bus_used = true;
             if self.poll.active && !bus.steady(self.core(), address) {
-                self.poll.spoilt = true;
+                self.poll.spoil();
             }
             bus.read(mem, self.core(), address, width, now)
         };
@@ -121,7 +121,7 @@ impl Cpu {
         // the hot loop has to look again: this may have been code, or a peripheral
         self.bus_used = true;
         if !plain {
-            self.poll.spoilt = true;
+            self.poll.command();
         } else if self.poll.active {
             self.poll.store(mem, address);
         }

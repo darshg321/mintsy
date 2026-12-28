@@ -12,6 +12,10 @@
 //! - nothing else may have happened, which `spoilt` records: stores to the bus, reading the cycle counter, exceptions, registers
 //!   that are not in `state`, and the hot loop being left or a run being cut, after which times are different.
 //!
+//! A loop may also give a command in every round, wait for its end and look at the answer: "are you still erasing?" Then the bus has
+//! to know whether it was the same again (`Bus::again`); what the core has to leave as it was is the same (`round`). The time between
+//! two commands is a round, and a round ends at the first load after a command from the place where the loop waits.
+//!
 //! All of it hangs on loads from the bus, which are slow anyway. The hot loop does not know about it.
 
 use crate::{Cycles, Memory};
@@ -24,6 +28,9 @@ const PATIENCE: (u32, u32) = (8, 4096);
 const TRIES: u32 = 4;
 /// Different words a round may store to.
 const STORES: usize = 16;
+/// Rounds with commands that are looked at in vain before many are left alone.
+const MISSES: u32 = 16;
+const REST: u32 = 4096;
 
 /// A moment in the hot loop, right after a load from the bus.
 #[derive(Debug, Clone, Copy)]
@@ -56,11 +63,49 @@ pub struct Poll<S> {
     /// Something happened in this round that `Watch` does not cover.
     pub spoilt: bool,
     watch: Option<Box<Watch<S>>>,
+    /// The bus has been given a command since the last arrival.
+    commanded: bool,
+    /// Something has happened since the last command that neither the core nor the bus accounts for.
+    broken: bool,
+    /// The loop as it was after the last command.
+    round: Option<Box<Watch<S>>>,
+    misses: u32,
+    rest: u32,
+}
+
+impl<S> Watch<S> {
+    fn note(&mut self, mem: &Memory, word: u32) -> bool {
+        if self.stores.iter().any(|(known, _)| *known == word) {
+            return true;
+        }
+        match mem.read_u32(word) {
+            Ok(old) if self.stores.len() < STORES => self.stores.push((word, old)),
+            _ => return false,
+        }
+        true
+    }
+    fn stores_undone(&self, mem: &Memory) -> bool {
+        self.stores.iter().all(|&(address, old)| mem.read_u32(address) == Ok(old))
+    }
 }
 
 impl<S> Default for Poll<S> {
     fn default() -> Self {
-        Self { at: (0, 0), hits: 0, stray: 0, patience: PATIENCE.0, tries: 0, active: false, spoilt: true, watch: None }
+        Self {
+            at: (0, 0),
+            hits: 0,
+            stray: 0,
+            patience: PATIENCE.0,
+            tries: 0,
+            active: false,
+            spoilt: true,
+            watch: None,
+            commanded: false,
+            broken: true,
+            round: None,
+            misses: 0,
+            rest: 0,
+        }
     }
 }
 
@@ -86,18 +131,72 @@ impl<S> Poll<S> {
     /// Before a store to plain memory: remember what the word held.
     pub fn store(&mut self, mem: &Memory, address: u32) {
         let word = address & !3;
-        let Some(watch) = self.watch.as_mut().filter(|_| !self.spoilt) else { return };
-        if watch.stores.iter().any(|(known, _)| *known == word) {
-            return;
+        if let Some(watch) = self.watch.as_mut().filter(|_| !self.spoilt) {
+            self.spoilt = !watch.note(mem, word);
         }
-        match mem.read_u32(word) {
-            Ok(old) if watch.stores.len() < STORES => watch.stores.push((word, old)),
-            _ => self.spoilt = true,
+        if let Some(watch) = self.round.as_mut().filter(|_| !self.broken) {
+            self.broken = !watch.note(mem, word);
         }
+    }
+
+    /// Something happened that rounds must not contain: an exception, a look at the clock, a turn of somebody else.
+    #[inline]
+    pub fn spoil(&mut self) {
+        (self.spoilt, self.broken) = (true, true);
+    }
+
+    /// A store to the bus.
+    #[inline]
+    pub fn command(&mut self) {
+        (self.spoilt, self.commanded) = (true, true);
+    }
+
+    /// The first arrival after a command, while the loop is being watched: `round` wants to hear of it.
+    #[inline]
+    pub fn takes_command(&mut self) -> bool {
+        if !std::mem::take(&mut self.commanded) || !self.active {
+            return false;
+        }
+        self.rest = self.rest.saturating_sub(1);
+        self.rest == 0
+    }
+
+    /// So much was skipped after `round`.
+    pub fn passed(&mut self, cycles: Cycles, instructions: u64) {
+        if let Some(watch) = &mut self.round {
+            watch.arrival.time += cycles;
+            watch.arrival.count += instructions;
+        }
+        (self.misses, self.tries, self.spoilt) = (0, 0, true);
     }
 }
 
 impl<S: PartialEq + Clone> Poll<S> {
+    /// See `takes_command`. Returns the cycles and instructions of the round since the last such arrival, if it left the core and
+    /// the memory as they were. `count` in `arrival` has to go on from one entry to the hot loop to the next.
+    pub fn round(&mut self, state: &S, mem: &Memory, arrival: Arrival) -> Option<(Cycles, u64)> {
+        let broken = std::mem::replace(&mut self.broken, false);
+        let Some(watch) = &mut self.round else {
+            self.round = Some(Box::new(Watch { state: state.clone(), arrival, stores: Vec::with_capacity(STORES) }));
+            return None;
+        };
+        let before = std::mem::replace(&mut watch.arrival, arrival);
+        let same = !broken
+            && (before.at, before.value) == (arrival.at, arrival.value)
+            && watch.state == *state
+            && watch.stores_undone(mem);
+        watch.stores.clear();
+        self.misses += 1;
+        if same {
+            return Some((arrival.time - before.time, arrival.count - before.count));
+        }
+        watch.state.clone_from(state);
+        if self.misses > MISSES {
+            (self.round, self.misses, self.rest) = (None, 0, REST);
+        }
+        None
+    }
+
     /// The loop being watched has come round, or watching starts or ends. `state` is every register that ordinary instructions
     /// write. Returns the cycles and instructions of the rounds to skip, which fit into `room` cycles.
     ///
@@ -115,7 +214,7 @@ impl<S: PartialEq + Clone> Poll<S> {
             && !spoilt
             && (before.at, before.value) == (arrival.at, arrival.value)
             && watch.state == *state
-            && watch.stores.iter().all(|&(address, old)| mem.read_u32(address) == Ok(old));
+            && watch.stores_undone(mem);
         watch.stores.clear();
         if same {
             self.tries = 0;
@@ -136,7 +235,7 @@ impl<S: PartialEq + Clone> Poll<S> {
             // it makes progress, or does something that cannot be skipped
             let patience = (self.patience * 2).min(PATIENCE.1);
             let watch = self.watch.take();
-            *self = Self { patience, watch, ..Self::default() };
+            *self = Self { patience, watch, rest: self.rest, ..Self::default() };
         }
         None
     }

@@ -4,6 +4,7 @@
 //! SPI0 serves the cache, which reads memory directly here (`cache.rs`), so its registers only keep their values. SPI1 sends
 //! the commands of the firmware: single bits of `SPI_MEM_CMD` for the usual ones, `USR` for any.
 use crate::clock::{TICK_HZ, Ticks};
+use crate::events::NEVER;
 use crate::interrupt::source;
 use crate::memory::Memory;
 use crate::nor::{Command, Nor};
@@ -73,6 +74,14 @@ pub(crate) struct FlashSpi {
     pub done_at: Ticks,
 }
 
+/// How the controllers were when a loop last came round, with the time that was left in place of `done_at`.
+#[derive(Debug, Default)]
+pub(crate) struct Rounds {
+    spi: Option<Box<[FlashSpi; 2]>>,
+    /// Something else has been going on since.
+    pub others: bool,
+}
+
 impl FlashSpi {
     pub fn new() -> Self {
         let mut regs = [0; 0x100];
@@ -134,6 +143,8 @@ impl Soc {
 
     /// One command to the flash, wherever it is.
     fn flash_chip(&mut self, mem: &mut Memory, n: usize, command: Command, out: &mut [u8]) {
+        // questions about its state change nothing
+        self.rounds.others |= !matches!(command.code, 0x05 | 0x15 | 0x35);
         if self.memories.outside.is_none() {
             self.memories.flash.command(mem, self.now, command, out);
         } else {
@@ -141,6 +152,39 @@ impl Soc {
             self.outside_command(mem, command, out, hz as u32);
         }
     }
+    /// When the command that is under way is over. Nothing is to be done then, so it is no event, but whoever waits looks again.
+    #[inline]
+    pub(crate) fn flash_done(&self) -> Ticks {
+        let [a, b] = [0, 1].map(|n| Some(self.flash_spi[n].done_at).filter(|at| *at > self.now).unwrap_or(NEVER));
+        a.min(b)
+    }
+
+    /// See `Bus::again`: code that waits for the flash asks for its state again and again, some microseconds each time, while an
+    /// erase takes many milliseconds.
+    pub(crate) fn flash_again(&mut self) -> Option<Ticks> {
+        let others = std::mem::replace(&mut self.rounds.others, false);
+        let left = |spi: &FlashSpi| spi.done_at.saturating_sub(self.now);
+        let same = |(before, now): (&FlashSpi, &FlashSpi)| before.done_at == left(now) && before.regs == now.regs;
+        if self.rounds.spi.as_ref().is_some_and(|before| before.iter().zip(&self.flash_spi).all(same)) {
+            let end = self.memories.flash.busy_until().min(self.events.next());
+            return Some(end).filter(|end| !others && self.memories.outside.is_none() && *end > self.now);
+        }
+        let after = self.flash_spi.each_ref().map(|spi| FlashSpi { regs: spi.regs, done_at: left(spi) });
+        match &mut self.rounds.spi {
+            Some(before) => **before = after,
+            None => self.rounds.spi = Some(Box::new(after)),
+        }
+        None
+    }
+
+    /// See `Bus::pass`.
+    pub(crate) fn flash_pass(&mut self, time: Ticks) {
+        for spi in self.flash_spi.iter_mut().filter(|spi| spi.done_at > self.now) {
+            spi.done_at += time;
+        }
+        self.now += time;
+    }
+
     fn flash_clock(&self, n: usize) -> Ticks {
         self.flash_spi[n].clock(self.clocks.apb, self.clocks.source == crate::clock::Source::Pll)
     }
@@ -196,7 +240,6 @@ impl Soc {
         let clock = self.flash_clock(n);
         let spi = &mut self.flash_spi[n];
         spi.done_at = self.now + clock * Ticks::from(clocks);
-        self.events.set(crate::events::slot::FLASH, spi.done_at); // nothing to do then, but whoever waits looks again
         spi.regs[INT_RAW / 4] |= 1 << 2; // TOTAL_TRANS_END
     }
 
@@ -370,5 +413,37 @@ mod tests {
         command(&mut soc, &mut mem, 27);
         assert_eq!(soc.read_word(&mut mem, SPI1 + RD_STATUS as u32).unwrap() & 1, 0);
         assert_eq!(mem.block(soc.blocks.flash)[0x3000], 0xFF);
+    }
+
+    /// What a loop does that waits for an erase, seen from the bus: the same question after the same time.
+    #[test]
+    fn questions_during_an_erase_are_the_same_until_it_ends_or_something_happens() {
+        let (mut soc, mut mem) = bench::bare();
+        let round = |soc: &mut Soc, mem: &mut Memory| {
+            soc.write_word(mem, SPI1 + RD_STATUS as u32, 0).unwrap();
+            soc.write_word(mem, SPI1, 1 << 27).unwrap();
+            let again = soc.flash_again();
+            let later = soc.now + 1000;
+            soc.run_events(mem, later);
+            again
+        };
+        assert_eq!([(); 3].map(|()| round(&mut soc, &mut mem)), [None; 3], "it is ready, there is nothing to wait for");
+        soc.write_word(&mut mem, SPI1, 1 << 30).unwrap(); // write enable
+        soc.write_word(&mut mem, SPI1, 1 << 24).unwrap(); // sector erase
+        let end = soc.memories.flash.busy_until();
+        assert_eq!(round(&mut soc, &mut mem), None, "the round before was another one");
+        assert_eq!(round(&mut soc, &mut mem), Some(end));
+        soc.write_word(&mut mem, 0x6000_0014, 100).unwrap(); // CLKDIV of UART0
+        assert_eq!([round(&mut soc, &mut mem), round(&mut soc, &mut mem)], [None, Some(end)]);
+        let later = soc.now + 1;
+        soc.events.set(crate::events::slot::ADC, later);
+        assert_eq!(round(&mut soc, &mut mem), Some(later), "an event ends it");
+        assert_eq!([round(&mut soc, &mut mem), round(&mut soc, &mut mem)], [None, Some(end)]);
+
+        // skipped rounds leave the time that the last command still needs
+        soc.write_word(&mut mem, SPI1, 1 << 27).unwrap();
+        let left = soc.flash_done() - soc.now;
+        soc.flash_pass(5000);
+        assert_eq!(soc.flash_done() - soc.now, left);
     }
 }

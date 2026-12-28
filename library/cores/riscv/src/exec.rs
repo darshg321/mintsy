@@ -186,9 +186,11 @@ impl Cpu {
                                         let at = (pc, index!());
                                         if self.poll.hit(at) {
                                             let arrival = Arrival { at, value, time: now!(), count: count + index!() as u64 };
-                                            if let Some((cycles, instructions)) = self.poll(mem, arrival, left - end.cycles) {
+                                            if let Some((cycles, instructions)) = self.poll(mem, bus, arrival, left - end.cycles)
+                                            {
                                                 left -= cycles;
                                                 count += instructions;
+                                                after_access!();
                                             }
                                         }
                                     }
@@ -291,7 +293,7 @@ impl Cpu {
                         if !self.machine {
                             fault!(Fault { cause: cause::ILLEGAL, value: 0x3020_0073 });
                         }
-                        self.poll.spoilt = true;
+                        self.poll.spoil();
                         let target = self.leave_trap();
                         if self.lines & self.open != 0 {
                             self.limit = 0;
@@ -396,17 +398,38 @@ impl Cpu {
     /// The loop being watched has come round, see `corekit::Poll::arrive`.
     #[cold]
     #[inline(never)]
-    fn poll(&mut self, mem: &Memory, arrival: Arrival, room: i64) -> Option<(i64, u64)> {
+    fn poll<B: Bus>(&mut self, mem: &Memory, bus: &mut B, arrival: Arrival, room: i64) -> Option<(i64, u64)> {
         let mut state = [0; 40];
         state[..32].copy_from_slice(&self.x[..32]);
         // writing any other register spoils the round
         let others = [self.mstatus, self.mie, self.mscratch, self.mepc, self.mcause, self.mtval];
         state[32..38].copy_from_slice(&others);
+        if self.poll.takes_command()
+            && let Some(instructions) = self.commands(&state, mem, bus, arrival)
+        {
+            return Some((0, instructions));
+        }
+        let was_active = self.poll.active;
         let skipped = self.poll.arrive(&state, mem, arrival, room);
-        if self.poll.active {
+        if self.poll.active && !was_active {
             self.stores.clear(); // so that it hears of every store
         }
         skipped
+    }
+
+    /// The loop gives a command in every round. Skips those that would be the same: moves `target`, and with it the time, and returns
+    /// the instructions.
+    fn commands<B: Bus>(&mut self, state: &[u32; 40], mem: &Memory, bus: &mut B, arrival: Arrival) -> Option<u64> {
+        let arrival = Arrival { count: self.instructions + arrival.count, ..arrival };
+        let round = self.poll.round(state, mem, arrival);
+        let limit = bus.again(self.core, arrival.time);
+        let ((cycles, instructions), limit) = (round?, limit?.min(self.until));
+        let rounds = limit.saturating_sub(arrival.time).checked_div(cycles).filter(|rounds| *rounds != 0)?;
+        bus.pass(self.core, rounds * cycles);
+        self.poll.passed(rounds * cycles, rounds * instructions);
+        self.target += rounds * cycles;
+        self.bus_used = true;
+        Some(rounds * instructions)
     }
 
     fn divide_time(&self, kind: Kind, dividend: u32, divisor: u32) -> i64 {

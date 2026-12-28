@@ -11,7 +11,7 @@ pub(crate) mod slot {
     pub const RTC: usize = 1;
     pub const SYSTIMER: usize = 2;
     pub const TIMER_GROUP: usize = 3; // 2
-    pub const FLASH: usize = 5;
+    pub const FREE: usize = 5;
     pub const CRYPTO: usize = 6;
     pub const SYSTEM: usize = 7;
     // pin half

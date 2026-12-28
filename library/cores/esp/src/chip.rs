@@ -281,7 +281,11 @@ impl<K: Core> Esp<K> {
             _ => soc.now + LONE_TURN,
         };
         // events are met by both cores together
-        let target = until.min(soc.events.next()).min(turn);
+        let mut target = until.min(soc.events.next()).min(turn);
+        if runs == [true; 2] {
+            // the one that waits for the flash goes on then, and the other one should see it soon
+            target = target.min(soc.flash_done());
+        }
         let mut goal = soc.timeline.cycle(target).max(start + 1);
         soc.stop = false;
         soc.forget_deadline();

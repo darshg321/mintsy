@@ -153,7 +153,7 @@ impl Cpu {
         }
         // the others are compared from round to round
         if counts(number) || writes && !matches!(number, 0x300 | 0x304 | 0x340..=0x343) {
-            self.poll.spoilt = true;
+            self.poll.spoil();
         }
         let operand = if op.t & 4 != 0 { op.s.into() } else { self.x[usize::from(op.s % 32)] };
         let old = self.read_csr(mem, bus, number, at).ok_or(fault)?;
@@ -269,6 +269,7 @@ impl Cpu {
             return false;
         }
         self.waiting = true;
+        self.poll.spoil(); // sleeping is not running
         self.limit = 0;
         true
     }

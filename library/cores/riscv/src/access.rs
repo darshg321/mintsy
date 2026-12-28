@@ -95,7 +95,7 @@ impl Cpu {
         let Some((at, access)) = mem.position(address) else {
             self.bus_used = true;
             if self.poll.active && !bus.steady(self.core, address) {
-                self.poll.spoilt = true;
+                self.poll.spoil();
             }
             return bus.read(mem, self.core, address, width, now).map_err(failed);
         };
@@ -140,7 +140,7 @@ impl Cpu {
         let failed = |_| Fault { cause: cause::STORE, value: address };
         let plain = mem.position(address).filter(|(_, access)| access.write);
         let Some((at, access)) = plain else {
-            self.poll.spoilt = true;
+            self.poll.command();
             self.bus_used = true;
             return bus.write(mem, self.core, address, width, value, now).map_err(failed);
         };
@@ -178,7 +178,7 @@ impl Cpu {
         if load {
             let value = self.load_slow(mem, bus, address, Width::Word, now)?;
             self.reserved = Some((address, value));
-            self.poll.spoilt = true;
+            self.poll.spoil();
             return Ok(value);
         }
         self.check(address, 4, true)?;

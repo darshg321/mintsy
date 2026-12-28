@@ -80,6 +80,9 @@ impl Nor {
     pub fn busy(&self, now: Ticks) -> bool {
         now < self.busy_until
     }
+    pub fn busy_until(&self) -> Ticks {
+        self.busy_until
+    }
     /// A change of the contents is under way or has been allowed.
     fn writable(&self, now: Ticks) -> bool {
         self.status[0] & ENABLED != 0 && !self.busy(now)

@@ -213,9 +213,11 @@ impl Cpu {
                                         let at = (pc, index!());
                                         if self.poll.hit(at) {
                                             let arrival = Arrival { at, value, time: now!(), count: count + index!() as u64 };
-                                            if let Some((cycles, instructions)) = self.poll(mem, arrival, left - end.cycles) {
+                                            if let Some((cycles, instructions)) = self.poll(mem, bus, arrival, left - end.cycles)
+                                            {
                                                 left -= cycles;
                                                 count += instructions;
+                                                after_access!();
                                             }
                                         }
                                     }
@@ -486,7 +488,7 @@ impl Cpu {
 
                     Kind::Nop | Kind::Memw | Kind::Extw | Kind::Isync | Kind::Rsync | Kind::Esync | Kind::Dsync | Kind::Excw => {}
                     Kind::RsrCcount => {
-                        self.poll.spoilt = true;
+                        self.poll.spoil();
                         a!() = self.ccount(now!());
                     }
                     Kind::Rsr => a!() = self.read_special(op.imm as u8, now!()),

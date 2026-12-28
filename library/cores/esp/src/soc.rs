@@ -41,7 +41,7 @@ use crate::console::Console;
 use crate::crypto::{Aes, Rsa, Sha};
 use crate::efuse::{Efuse, Identity};
 use crate::events::{Events, NEVER, slot};
-use crate::flash::{FlashSpi, Memories};
+use crate::flash::{FlashSpi, Memories, Rounds};
 use crate::gdma::Gdma;
 use crate::gpio::Gpio;
 use crate::i2c::I2c;
@@ -114,6 +114,7 @@ pub(crate) struct Soc {
     pub efuse: Efuse,
     pub cache: Cache,
     pub flash_spi: [FlashSpi; 2],
+    pub rounds: Rounds,
     /// Flash and PSRAM inside the module.
     pub memories: Memories,
     pub sha: Sha,
@@ -194,6 +195,7 @@ impl Soc {
             efuse: Efuse::new(identity),
             cache: Cache::new(chip),
             flash_spi: [FlashSpi::new(), FlashSpi::new()],
+            rounds: Rounds::default(),
             memories,
             sha: Sha::new(),
             aes: Aes::new(),
@@ -350,6 +352,7 @@ impl Soc {
     pub fn run_events(&mut self, mem: &mut Memory, now: Ticks) {
         while let Some((index, at)) = self.events.take_due(now) {
             self.now = self.now.max(at);
+            self.rounds.others = true;
             match index {
                 slot::BOARD => {
                     self.board_event = None;
@@ -358,7 +361,7 @@ impl Soc {
                 }
                 slot::RTC => self.rtc_event(),
                 slot::SYSTIMER => self.systimer_event(),
-                slot::TIMER_GROUP..slot::FLASH => self.timer_group_event(index - slot::TIMER_GROUP),
+                slot::TIMER_GROUP..slot::FREE => self.timer_group_event(index - slot::TIMER_GROUP),
                 slot::GPIO => self.gpio_event(mem),
                 slot::UART..slot::I2C => self.uart_event(mem, index - slot::UART),
                 slot::I2C..slot::SPI => self.i2c_event(mem, index - slot::I2C),
@@ -532,7 +535,7 @@ impl Soc {
             // USR ends with an event, but there is one for both controllers
             Unit::FlashSpi(n) => {
                 let end = self.flash_spi[usize::from(n)].done_at;
-                offset != 0 || end <= self.now || self.events.next() <= end
+                offset != 0 || end <= self.now || self.deadline.0 <= end
             }
             // frames and tokens of the bus are counted when somebody looks
             Unit::UsbSerialJtag => offset == 0x04,
@@ -625,6 +628,7 @@ impl Soc {
 
     pub fn write_word(&mut self, mem: &mut Memory, address: u32, value: u32) -> Result<(), BusError> {
         let unit = self.unit(address);
+        self.rounds.others |= !matches!(unit, Unit::FlashSpi(_));
         if !self.alive(unit, address) {
             return Ok(());
         }

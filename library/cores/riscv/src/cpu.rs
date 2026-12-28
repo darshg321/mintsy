@@ -147,6 +147,7 @@ impl Cpu {
     /// A core in WFI sleeps until `until` or the bus deadline and does not cost anything.
     pub fn run<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, until: Cycles) -> Stop {
         self.until = until;
+        self.poll.spoil();
         let mut runs = self.runs.take().unwrap_or_default();
         let stop = self.run_with(mem, bus, &mut runs);
         self.runs = Some(runs);
