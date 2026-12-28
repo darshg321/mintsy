@@ -51,7 +51,7 @@ pub struct Islands {
 
 impl Islands {
     pub fn find(pcb: &Pcb) -> Self {
-        let mut pad_items = vec![0; pcb.layout.pads.len()];
+        let mut pad_items = vec![0; pcb.pads.len()];
         for (at, item) in pcb.items.iter().enumerate() {
             if let Some(pad) = item.pad {
                 pad_items[pad] = at;
@@ -192,7 +192,7 @@ pub fn compare(netlist: &Netlist, pcb: &Pcb, islands: &mut Islands) -> CopperRep
     let mut pieces: BTreeMap<&str, BTreeMap<usize, BTreeSet<String>>> = BTreeMap::new();
     let mut nets_of: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
     let mut foreign = BTreeSet::new();
-    for (index, pad) in pcb.layout.pads.iter().enumerate() {
+    for (index, pad) in pcb.pads.iter().enumerate() {
         let island = islands.of_pad(index);
         let name = format!("{}.{}", pad.reference, pad.number);
         match drawn.get(&(pad.reference.as_str(), pad.number.as_str())) {
@@ -280,7 +280,7 @@ fn list(names: &BTreeSet<String>) -> String {
 fn describe(pcb: &Pcb, contact: &Contact) -> String {
     let (a, b) = (&pcb.items[contact.items.0], &pcb.items[contact.items.1]);
     let name = |item: &Item| {
-        let what = match (item.what, item.pad.and_then(|pad| pcb.layout.pads.get(pad))) {
+        let what = match (item.what, item.pad.and_then(|pad| pcb.pads.get(pad))) {
             (_, Some(pad)) => format!("pad {}.{}", pad.reference, pad.number),
             (What::Track, _) => "a track".to_owned(),
             (What::Via, _) => "a via".to_owned(),
@@ -296,10 +296,10 @@ fn describe(pcb: &Pcb, contact: &Contact) -> String {
 
 /// Parts and pins drawn in the schematic that have no copper at all.
 fn missing(netlist: &Netlist, pcb: &Pcb, report: &mut CopperReport) {
-    let pads: BTreeSet<_> = pcb.layout.pads.iter().map(|pad| (pad.reference.as_str(), pad.number.as_str())).collect();
+    let pads: BTreeSet<_> = pcb.pads.iter().map(|pad| (pad.reference.as_str(), pad.number.as_str())).collect();
     for component in netlist.components.iter().filter(|component| component.fitted && !component.pins.is_empty()) {
         let reference = component.reference.as_str();
-        if !pcb.layout.footprints.iter().any(|footprint| footprint.reference == reference) {
+        if !pcb.footprints.iter().any(|footprint| footprint == reference) {
             report.findings.push(finding(
                 Severity::Error,
                 Kind::Signal,
@@ -348,7 +348,7 @@ pub fn as_routed(netlist: &Netlist, pcb: &Pcb, islands: &mut Islands) -> (Netlis
     // several pads with one number are one pin: the part itself joins them
     let mut first_pad: BTreeMap<(&str, &str), usize> = BTreeMap::new();
     let mut joined: Vec<(usize, usize)> = Vec::new();
-    for (index, pad) in pcb.layout.pads.iter().enumerate().filter(|(_, pad)| !pad.number.is_empty()) {
+    for (index, pad) in pcb.pads.iter().enumerate().filter(|(_, pad)| !pad.number.is_empty()) {
         let key = (pad.reference.as_str(), pad.number.as_str());
         if let Some(first) = first_pad.get(&key) {
             joined.push((*first, index));
