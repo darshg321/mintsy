@@ -27,11 +27,17 @@ pub fn library_folder() -> Option<PathBuf> {
 
 /// The models of the program's own library and those of the user.
 pub(crate) fn standard_folders() -> Vec<PathBuf> {
+    // the last folder counts most, here as for entries
+    let all: Vec<PathBuf> = library_folder().into_iter().chain(user_folders()).collect();
+    all.into_iter().rev().map(|folder| folder.join("models")).filter(|folder| folder.is_dir()).collect()
+}
+
+/// Where a user keeps parts of his own, for all boards: `~/.config/boardsim/library`, then the folders in `$BOARDSIM_LIBRARY`,
+/// separated like those in a PATH. They need not exist.
+pub fn user_folders() -> Vec<PathBuf> {
     let own = std::env::home_dir().map(|home| home.join(".config/boardsim/library"));
-    let own = std::env::var_os("BOARDSIM_LIBRARY")
-        .map_or(own.into_iter().collect(), |list| std::env::split_paths(&list).collect::<Vec<_>>());
-    // a user's model comes before ours of the same name
-    own.into_iter().chain(library_folder()).map(|folder| folder.join("models")).filter(|folder| folder.is_dir()).collect()
+    let named = std::env::var_os("BOARDSIM_LIBRARY").unwrap_or_default();
+    own.into_iter().chain(std::env::split_paths(&named).filter(|folder| !folder.as_os_str().is_empty())).collect()
 }
 
 pub(crate) fn find(folders: &[PathBuf]) -> Vec<Source> {

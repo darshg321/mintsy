@@ -1,30 +1,34 @@
 //! The parts library, and what a board needs from it.
 use crate::args::Args;
 use crate::world::Plan;
-use kicad::{Coverage, Entry, Kind, Library, Loaded, Source, Status, load_with};
+use kicad::{Coverage, Entry, Head, Kind, Library, Loaded, Source, Status, load_with};
 use serde_json::{Map, Value, json};
 
 type Result<T = Value> = std::result::Result<T, String>;
 
 fn open() -> Result<Library> {
-    Library::open(&Library::user_folders())
+    Library::open(&Library::users(None))
 }
 
-fn line(entry: &Entry) -> Value {
-    json!({ "entry": entry.id, "name": entry.name, "status": entry.status, "description": entry.description })
+fn line(entry: &Head) -> Value {
+    let mut line = json!({ "entry": entry.id, "name": entry.name, "status": entry.status, "description": entry.description });
+    if let Some(problem) = &entry.problem {
+        line["mistake"] = json!(problem.to_string());
+    }
+    line
 }
 
 pub fn list(args: &Args) -> Result {
     let library = open()?;
     let mut categories: Map<String, Value> = Map::new();
-    for entry in library.entries().iter().filter(|entry| args.text("category").is_none_or(|wanted| wanted == entry.category)) {
+    for entry in library.heads().filter(|entry| args.text("category").is_none_or(|wanted| wanted == entry.category)) {
         let list = categories.entry(entry.category.clone()).or_insert_with(|| json!([]));
         if let Some(list) = list.as_array_mut() {
             list.push(line(entry));
         }
     }
     if categories.is_empty() {
-        let mut known: Vec<&str> = library.entries().iter().map(|entry| entry.category.as_str()).collect();
+        let mut known: Vec<&str> = library.heads().map(|entry| entry.category.as_str()).collect();
         known.dedup();
         return Err(format!("no such category; there are {}", known.join(", ")));
     }
@@ -42,10 +46,12 @@ pub fn show(args: &Args) -> Result {
     let wanted = args.must("entry");
     let found = library.search(wanted);
     let only = if let [only] = found[..] { Some(only) } else { None };
-    library.entry(wanted).or(only).map(brief).ok_or_else(|| match found.len() {
+    let head = library.head(wanted).or(only).ok_or_else(|| match found.len() {
         0 => format!("the library has nothing like {wanted}"),
         _ => format!("{wanted} could be {}", found.iter().take(12).map(|entry| entry.id.as_str()).collect::<Vec<_>>().join(", ")),
-    })
+    })?;
+    let mistake = || head.problem.as_ref().map_or_else(|| format!("cannot read {}", head.file), ToString::to_string);
+    library.entry(&head.id).map(brief).ok_or_else(mistake)
 }
 
 pub fn brief(entry: &Entry) -> Value {
@@ -77,7 +83,7 @@ pub fn missing_in(loaded: &Loaded) -> Value {
         }
         lines.iter().map(|(value, why, parts)| json!({ "parts": parts, "value": value, "why": why })).collect()
     };
-    let generic = |part: &Coverage| loaded.library.entry(&part.entry).is_some_and(|entry| entry.generic);
+    let generic = |part: &Coverage| loaded.library.head(&part.entry).is_some_and(|entry| entry.generic);
     let roughly = |part: &&Coverage| {
         part.status == Status::Assumed || part.status == Status::Modelled && part.kind == Kind::Chip && generic(part)
     };

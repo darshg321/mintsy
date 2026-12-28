@@ -22,7 +22,7 @@ pub use copper::CopperReport;
 pub use drawing::{Drawing, NetCopper, PadDrawing, PartDrawing, Side, draw};
 pub use harness::Plug;
 pub use identify::{Coverage, Status};
-pub use library::{Entry, Kind, Library};
+pub use library::{Entry, Head, Kind, Library};
 pub use netlist::{Component, Netlist, Pin};
 
 use anyhow::{Context, Result, bail};
@@ -136,7 +136,8 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
         (None, Some((pcb, _))) => pcb.netlist(),
         (None, None) => bail!("{} does not exist", harness.schematic.display()),
     };
-    let notes = netlist.notes.clone();
+    let mut notes = netlist.notes.clone();
+    notes.extend(library.problems().map(|problem| format!("an entry of the parts library cannot be used: {problem}")));
 
     let (copper, routed) = if let Some((pcb, islands)) = &mut board {
         let report = copper::compare(&netlist, pcb, islands);
@@ -191,12 +192,9 @@ fn find_test_points(built: &mut Built, pads: &[pcb::Pad]) {
     }
 }
 
-/// The part library for a board: built in, then the user's folders, then `library/` next to its harness file.
+/// The part library for a board: that of the program, then the user's folders, then `library/` next to its harness file.
 fn open_library(beside: &Path) -> Result<Arc<Library>> {
-    let beside = beside.join("library");
-    let mut folders = Library::user_folders();
-    folders.extend(Some(beside).filter(|folder| folder.is_dir()));
-    Library::open(&folders).map(Arc::new).map_err(|why| anyhow::anyhow!(why)).context("part library")
+    Library::open(&Library::users(Some(beside))).map(Arc::new).map_err(|why| anyhow::anyhow!(why)).context("part library")
 }
 
 #[derive(Debug, Default)]
@@ -303,7 +301,7 @@ fn drop_missing_programs(built: &mut Built, builds: &BTreeMap<String, String>) {
 
 /// A plug-in module is named by its model alone. If that is one with an entry, it gets the figures of the entry.
 fn with_figures(library: &Library, mut plug: PartSpec) -> PartSpec {
-    let entry = library.entries().iter().find(|entry| entry.model == plug.model && !entry.generic);
+    let entry = library.of_model(&plug.model);
     if loader::find(&plug.model).is_ok_and(|found| found.is_some()) {
         for (name, value) in entry.map(library::Entry::defaults).into_iter().flatten() {
             plug.params.entry(name).or_insert(value);

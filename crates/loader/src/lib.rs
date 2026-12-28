@@ -7,7 +7,7 @@ mod build;
 mod sources;
 
 pub use build::build;
-pub use sources::{Source, library_folder};
+pub use sources::{Source, library_folder, user_folders};
 
 use board::{Model, Module, NewPart, NewProcessor, Part, PartSpec};
 use libloading::{Library, Symbol};

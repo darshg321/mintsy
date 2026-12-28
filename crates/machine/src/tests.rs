@@ -63,7 +63,7 @@ fn flash() -> PartSpec {
     let mut spec = part(FLASH);
     linked::register();
     let library = library::Library::built_in().unwrap();
-    let rule = library.rules().iter().find(|rule| rule.model == "W25Q128").unwrap();
+    let rule = library.rules().find(|rule| rule.model == "W25Q128").unwrap();
     spec.params = library.params(rule, &library::pattern::Captures::default());
     spec
 }

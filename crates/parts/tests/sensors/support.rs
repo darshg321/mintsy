@@ -8,13 +8,13 @@ use serde_json::{Value, json};
 pub fn chip(reference: &str, number: &str, pins: &[(&str, &str)]) -> PartSpec {
     linked::register();
     let library = Library::built_in().unwrap();
-    let found = library.rules().iter().find_map(|rule| {
+    let found = library.rules().find_map(|rule| {
         let fits = |when: &&Condition| when.footprint.is_empty() && when.pins.is_none_or(|count| count == pins.len());
         let mut patterns = rule.when.iter().filter(fits).flat_map(|when| &when.id);
         patterns.find_map(|p| pattern::matches(p, number)).map(|captures| (rule, captures))
     });
     let (rule, captures) = found.unwrap_or_else(|| panic!("the library does not know {number}"));
-    assert!(!library.entries()[rule.entry].generic, "{number} is only known by its symbol");
+    assert!(!library.of(rule).generic, "{number} is only known by its symbol");
     let pins = pins.iter().enumerate().map(|(index, (name, net))| PinSpec {
         number: (index + 1).to_string(),
         name: (*name).into(),

@@ -3,7 +3,7 @@ use board::{BoardSpec, Fabric, NewPart, Part, PartSpec, PinId, PinSpec};
 use std::time::Instant;
 
 fn bench(new: NewPart) -> Fabric {
-    let entry = library::Library::built_in().expect("library").entries().iter().find(|e| e.model == "BMP280").expect("entry");
+    let entry = library::Library::built_in().expect("library").of_model("BMP280").expect("entry");
     let pin = |(name, net): (&str, &str)| PinSpec { number: name.into(), name: name.into(), net: Some(net.into()) };
     let part = |reference: &str, model: &str, pins: &[(&str, &str)]| PartSpec {
         reference: reference.into(),
@@ -62,7 +62,7 @@ fn plain(spec: &PartSpec) -> Option<Box<dyn Part>> {
 
 fn main() {
     let start = Instant::now();
-    let library = library::Library::built_in().expect("library").entries().len();
+    let library = library::Library::built_in().expect("library").heads().count();
     println!("{library} entries read in {:?}", start.elapsed());
     loader::allow_building(true);
     let start = Instant::now();

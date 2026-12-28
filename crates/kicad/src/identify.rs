@@ -54,22 +54,23 @@ pub fn identify(library: &Library, component: &Component) -> Identified {
         return without_part(component, Status::NotFitted, Kind::Chip, "marked do not populate");
     }
     let mut near_miss = None;
-    for rule in library.rules() {
-        let Some(captures) = rule.when.iter().find_map(|condition| fits(condition, component)) else { continue };
+    for way in library.ways() {
+        let Some(captures) = library.when(way).iter().find_map(|condition| fits(condition, component)) else { continue };
+        let entry = &library.head_of(way).id;
+        let rule = match library.rule(way) {
+            Ok(rule) => rule,
+            Err(problem) => return useless(component, entry, &format!("its entry in the library has a mistake. {problem}")),
+        };
         if component.pins.is_empty() {
             let kind = rule.kind;
             return without_part(component, Status::Mechanical, kind, "has no pads");
         }
         if let Err(why) = models::need(&rule.model) {
-            let mut identified = unmodelled(component, why.clone());
-            let name = &component.reference;
-            let story = format!("{name} ({}) does nothing here: {why}", component.value);
-            identified.findings.push(finding(Severity::Error, board::Kind::Library, &[name], &[], story));
-            return identified;
+            return useless(component, entry, &why);
         }
         match apply(library, rule, &captures, component) {
             Ok(mut identified) => {
-                identified.coverage.entry = library.entries().get(rule.entry).map_or_else(String::new, |entry| entry.id.clone());
+                identified.coverage.entry.clone_from(entry);
                 return identified;
             }
             Err(why) => near_miss = near_miss.or(Some(why)),
@@ -100,6 +101,16 @@ fn without_part(component: &Component, status: Status, kind: Kind, why: &str) ->
         entry: String::new(),
     };
     Identified { part: None, from_value: Vec::new(), coverage, findings: Vec::new() }
+}
+
+/// The library knows the part, but its entry or model cannot be used.
+fn useless(component: &Component, entry: &str, why: &str) -> Identified {
+    let mut identified = unmodelled(component, why.to_owned());
+    let name = &component.reference;
+    let story = format!("{name} ({}) does nothing here: {why}", component.value);
+    identified.findings.push(finding(Severity::Error, board::Kind::Library, &[name], &[], story));
+    entry.clone_into(&mut identified.coverage.entry);
+    identified
 }
 
 fn unmodelled(component: &Component, why: String) -> Identified {
