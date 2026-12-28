@@ -184,6 +184,10 @@ impl Clockwork {
         reached
     }
 
+    /// Stops looking ahead, so that `Runner::take_bits` has everything up to now. Before the streams or their clock change.
+    pub fn halt<M: Model>(&mut self, engine: &mut Runner<M>) {
+        engine.halt(&mut self.sources);
+    }
     /// See `Runner::stream`.
     pub fn stream<M: Model>(&mut self, engine: &mut Runner<M>, streams: Streams) {
         engine.stream(&mut self.sources, streams);

@@ -15,7 +15,7 @@ model = "HdmiMonitor"
 wires = { "D2+" = "J2.2", "D2-" = "J2.3", "D1+" = "J2.5", "D1-" = "J2.6", "D0+" = "J2.8", "D0-" = "J2.9", "CK+" = "J2.11", "CK-" = "J2.12", HPD = "J2.19", "+5V" = "J2.18", GND = "J2.13" }
 [plugs.SD1]
 model = "SdCard"
-wires = { DAT2 = "J6.1", DAT3 = "J6.2", CMD = "J6.3", VDD = "J6.4", CLK = "J6.5", VSS = "J6.6", DAT0 = "J6.7", DAT1 = "J6.8" }
+wires = { DAT2 = "J6.1", DAT3 = "J6.2", CMD = "J6.3", VDD = "J6.4", CLK = "J6.5", GND = "J6.6", DAT0 = "J6.7", DAT1 = "J6.8" }
 "#;
 
 fn root() -> PathBuf {

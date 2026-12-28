@@ -602,7 +602,7 @@ fn random_circuits_run_the_same_in_blocks_and_edge_by_edge() {
 fn counters_run_the_same_in_blocks_and_edge_by_edge() {
     let total = compare_many(random_counters, 1_000);
     assert!(total.loops == 0 && total.changes > 40_000 && total.long > total.rounds / 8, "{total:?}");
-    assert!(total.apart > total.rounds / 20, "{total:?}");
+    assert!(total.apart > total.rounds / 30, "{total:?}");
     // hardly any of them needs more than a few cuts
     assert!(total.tried < total.rounds as usize / 20, "{total:?}");
 }

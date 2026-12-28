@@ -260,11 +260,12 @@ impl<M: Model> Fleet<M> {
         }
     }
     /// Goes on from these levels, which must be settled.
-    pub(crate) fn adopt(&mut self, sources: &Sources, levels: &[bool]) {
+    pub(crate) fn adopt(&mut self, sources: &mut Sources, levels: &[bool]) {
         if let [only] = &mut self.members[..] {
             return only.waves.adopt(levels);
         }
         self.now = sources.past();
+        sources.settle();
         for member in &mut self.members {
             self.levels.clear();
             self.levels.resize(member.waves.signals(), false);

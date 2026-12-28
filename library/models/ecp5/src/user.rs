@@ -129,9 +129,9 @@ impl User {
             return;
         };
         let (input, beat) = (pad.input, clock.map(Beat::of));
-        self.send_streams(pins, board);
-        let Design { clocks, engine, .. } = &mut self.design;
-        if clocks.beat(input) != beat {
+        if self.design.clocks.beat(input) != beat {
+            self.end_streams(pins, board);
+            let Design { clocks, engine, .. } = &mut self.design;
             clocks.set_beat(engine, input, beat, now);
             clocks.update(engine, now);
             self.hear(place, level);
@@ -199,7 +199,7 @@ impl User {
                 self.show_flash_clock(pins, board);
             }
             if clocks {
-                self.send_streams(pins, board);
+                self.end_streams(pins, board);
                 self.design.clocks.update(&mut self.design.engine, now);
                 self.choose_ways(pins, board);
             }
@@ -249,7 +249,7 @@ impl User {
             (0..self.followers.len()).for_each(|follower| self.show_follower(follower, pins, board));
             return;
         }
-        self.send_streams(pins, board);
+        self.end_streams(pins, board);
         let before = std::mem::replace(&mut self.ways, ways);
         let of_way = |ways: &[Way], way: Way| -> Vec<u32> {
             ways.iter().enumerate().filter(|(_, own)| **own == way).map(|(index, _)| index as u32).collect()
@@ -290,6 +290,13 @@ impl User {
         } else if pins.pads[place].now() != Drive::Clock(clock) || !self.design.engine.watched(pad.enable) {
             // it stopped, or turned around: that shows in its edges, and if it goes on it will be a clock again
             (self.ways[index], self.choose) = (EDGES, true);
+        }
+    }
+    /// Hands over all bits up to now, before the streams or their clock change.
+    fn end_streams(&mut self, pins: &Pins, board: &mut Fabric) {
+        if !self.streams.is_empty() {
+            self.design.clocks.halt(&mut self.design.engine);
+            self.send_streams(pins, board);
         }
     }
     /// Hands over the bits that came together.

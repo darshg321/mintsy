@@ -129,15 +129,19 @@ struct Source {
     fresh: Option<Ns>,
     /// It has edges in the block that the evaluator is going through.
     is_planned: bool,
+    /// Edges have gone by since it began or since `follow`, for `levels`.
+    has_moved: bool,
 }
 
 impl Source {
     /// Its next edge is the first one that is not over.
     fn restart(&mut self, past: Ns) {
         if let Some(walker) = &mut self.walker {
+            let before = walker.index;
             // an edge at the very moment at which a clock started still counts
             let counts = self.fresh == Some(past) && walker.next <= past;
             *walker = Walker::new(walker.beat, if counts { past } else { past + 1 }, self.rising_only);
+            self.has_moved |= walker.index != before;
         }
     }
     /// Edges that nobody waited for have gone by.
@@ -168,8 +172,15 @@ pub struct Sources {
 impl Sources {
     /// Inputs, and whether nobody hears their falling edges.
     pub fn new(inputs: impl Iterator<Item = (usize, bool)>) -> Self {
-        let source =
-            |(input, rising_only)| Source { input, rising_only, beat: None, walker: None, fresh: None, is_planned: false };
+        let source = |(input, rising_only)| Source {
+            input,
+            rising_only,
+            beat: None,
+            walker: None,
+            fresh: None,
+            is_planned: false,
+            has_moved: false,
+        };
         Self {
             list: inputs.map(source).collect(),
             past: 0,
@@ -190,7 +201,7 @@ impl Sources {
             source.beat = beat;
             source.walker = beat.filter(|_| is_heard).map(|beat| Walker::new(beat, now, source.rising_only));
             source.fresh = Some(now);
-            source.is_planned = false;
+            (source.is_planned, source.has_moved) = (false, false);
         }
     }
 
@@ -304,11 +315,15 @@ impl Sources {
             source.restart(self.past);
         }
     }
-    /// The inputs of which both edges count, and their levels now.
+    /// The members of a fleet begin with the levels of all.
+    pub(crate) fn settle(&mut self) {
+        self.list.iter_mut().for_each(|source| source.has_moved = false);
+    }
+    /// The inputs of which both edges count and whose edges have gone by, and their levels now.
     pub(crate) fn levels(&self) -> impl Iterator<Item = (usize, bool)> {
         self.list
             .iter()
-            .filter(|source| !source.rising_only)
+            .filter(|source| !source.rising_only && source.has_moved)
             .filter_map(|source| source.walker.map(|walker| (source.input, !walker.goes_up())))
     }
     /// Takes over clocks that have changed from the list of all, or all of them. `past` is that of the other one.
