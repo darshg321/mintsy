@@ -751,6 +751,34 @@ same app code runs there, with the library linked in. It cannot offer USB device
 keep the way open: crates of the simulation core (`board`, `kicad`, `machine`, `library`, models, processors) and `gui` use the operating system only through a few
 replaceable places (reading files, time on the wall, threads), and need no `unsafe` or C code.
 
+## Review: what the layout does
+
+The owner, Dec 28: "also add consideration for stuff like trace width and inductange and emi and decoupling caps and differential pairs and rf whatever other stuff matters; and stuff like 90 deg traces etc, it
+should not only function as simulation simulating all of these but also a very comprehensive pcb review; it should also be able to see stuff that is common conventional pcb advice but doesnt really matter anymore like certain
+things related to bulk decoupling caps etc. also presets for jlcpcb and pcbway, to see if manufacturing will be an issue".
+
+**Physics (`crates/physics`).** From the copper as it is drawn and the stackup: resistance, inductance (with its return path), capacitance and impedance of every trace, via, plane and pair. With it
+- direct current: voltage drop and heating of traces, vias, planes and pads at the currents the simulation measures (IPC-2152 with its limits, not the old IPC-2221 curves alone);
+- supplies: impedance of every rail over frequency from its capacitors (value under bias, ESR, ESL), their mounting and the planes, against what the chips draw in how short a time; ringing and drop as a waveform;
+- fast signals: rise time against length, impedance along the path, reflections, crosstalk to neighbours, skew and coupling of pairs, return path over gaps, plane changes and layer changes;
+- switching supplies: the loops that carry the fast current, their inductance and ringing;
+- radiation: estimated field at 3 m of loops and cables from the currents and edges that really occur, against the limits of CISPR 32 / FCC class B, always with its uncertainty;
+- radio: feed line impedance and match, keep-out and ground around antennas, crystals.
+Numbers come from formulas with a named source and from a small field solver (2D cross-sections), checked against published values. The simulation uses them where they change the result: series resistance and inductance of rails and
+signals, drop at the pins, delay. What the real firmware does (which clock, which edges, which currents) is the input; that is what other checkers do not have.
+
+**Review (`crates/review`).** One list for a board, worst first, each point with: what it is about, the number found, the number that counts, how sure that is, where on the board (jump there), and whether it
+**matters here**, **is fine**, or **does not matter here although it is often advised**. The last group is as important as the first: the review knows the common advice, says plainly when it does not apply to this board, and proves it
+with the number (corners of 90 degrees at these edges, three sizes of capacitor per pin, bulk capacitors by rule of thumb, split ground planes, matching lengths of slow signals, thermal reliefs, stitching everywhere...). No point without a number or a reason; no
+advice "because one does it so". Rules are general and few in kind; every rule names its source and its limits, and is tested on boards that are known to be good and on ones with the fault put in.
+Areas: supplies and decoupling, currents and heat, fast signals and pairs, radiation and return paths, radio and antennas, crystals, analog and references, protection (ESD, surge, polarity), voltages and distances, connectors and mechanics, test and repair, assembly, manufacturing.
+
+**Makers (`library/makers/*.toml`).** What a manufacturer can do, as data with link and date of the page it was read from: JLCPCB and PCBWay, each with its service levels (layers, copper, standard and advanced), and any other a user adds. Lines and gaps, drills, rings,
+mask bridges, silkscreen, distance to the edge, slots, castellations, thickness, sizes, stackups with their impedance, special processes; for assembly the smallest parts, spacing, sides, fiducials. A board is checked against the chosen maker: cannot be made, costs extra, near the
+limit, fine.
+
+The review is a command (`review`, with `--maker`), a tab in the app with marks on the board, and a report as one page. It says what it cannot judge.
+
 ## Fourth stage: any board, anywhere
 
 The owner, Dec 28: "go as far as you can ... i'd like it to fully work. as a last step add to the plan to also create the online version, multiple themes, and a site explaining
