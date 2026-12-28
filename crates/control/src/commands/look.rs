@@ -72,7 +72,7 @@ pub fn test(args: &Args) -> Result<Value> {
     };
     Ok(json!({
         "board": world.loaded.spec.name, "good": is_good(&findings) && world.trouble.is_none(), "seconds": seconds(world.now()),
-        "findings": listed(&findings, true), "processors": processors(&world.machine.status()),
+        "findings": listed(&findings, true), "processors": processors(&world.status()),
         "without_supply": without_supply(&describe), "printed": world.ports().iter().map(printed).collect::<Vec<_>>(),
         "library_lacks": missing_in(&world.loaded),
     }))
@@ -177,18 +177,24 @@ pub fn overview(world: &mut World, full: bool) -> Value {
     let names: Vec<String> = world.loaded.spec.parts.iter().map(|part| part.reference.clone()).collect();
     let screens: Vec<String> = names.into_iter().filter(|part| world.board().screen(part).is_some()).collect();
     let findings = listed(&world.findings(), false);
-    let status = processors(&world.machine.status());
+    let status = processors(&world.status());
     let next = next_steps(world);
     let spec = &world.loaded.spec;
     let plugs: Map<String, Value> =
         spec.parts.iter().filter(|part| part.external).map(|part| (part.reference.clone(), json!(part.model))).collect();
     let programs: Map<String, Value> =
-        world.loaded.programs.iter().map(|program| (program.processor.clone(), json!(program.file))).collect();
+        world.ways.iter().map(|program| (program.processor.clone(), json!(program.file))).collect();
     let mut result = json!({
         "board": spec.name, "simulated": simulated(world), "library_lacks": missing_in(&world.loaded), "processors": status,
         "programs": programs, "plugs": plugs, "faults": spec.faults, "supplies": rails(spec), "screens": screens, "findings": findings,
         "notes": world.loaded.notes, "usb_in_this_computer": world.cables.is_some(),
     });
+    if let Some(keeper) = &world.keeper {
+        result["project"] = json!({ "name": keeper.project.name(), "folder": keeper.project.folder() });
+        result["view"] = keeper.project.view().into();
+    } else {
+        result["temporary"] = json!("nothing of this board is kept");
+    }
     if !next.is_empty() {
         result["next"] = json!(next);
     }
@@ -231,7 +237,7 @@ pub fn board(world: &mut World, args: &Args) -> Result {
 pub fn state(world: &mut World, args: &Args) -> Result {
     let mut describe = world.board().describe();
     if args.flag("full") {
-        describe["processors"] = world.machine.status();
+        describe["processors"] = world.status();
         describe["findings"] = json!(listed(&world.findings(), true));
         return Ok(Answer::Now(describe));
     }
@@ -240,6 +246,7 @@ pub fn state(world: &mut World, args: &Args) -> Result {
 
 /// The state that people ask for: `describe` is what the board says about itself.
 pub(super) fn brief_state(world: &mut World, describe: &Value) -> Value {
+    let unsaved = world.keeper.as_ref().and_then(crate::keeper::Keeper::trouble);
     let mut supplies = Map::new();
     for net in rails(&world.loaded.spec) {
         let value = volts(world.volts(&net));
@@ -247,11 +254,15 @@ pub(super) fn brief_state(world: &mut World, describe: &Value) -> Value {
     }
     let ports: Vec<Value> = world.ports().iter().map(super::serial::shown).collect();
     let [errors, warnings, notes] = [Severity::Error, Severity::Warning, Severity::Info].map(|severity| world.count(severity));
-    json!({
-        "time": seconds(world.now()), "processors": processors(&world.machine.status()), "volts": supplies, "leds": lamps(describe),
+    let mut state = json!({
+        "time": seconds(world.now()), "processors": processors(&world.status()), "volts": supplies, "leds": lamps(describe),
         "without_supply": without_supply(describe), "serial_ports": ports, "trouble": world.trouble, "errors": errors,
         "warnings": warnings, "notes": notes,
-    })
+    });
+    if let Some(why) = unsaved {
+        state["unsaved"] = json!(why);
+    }
+    state
 }
 
 pub fn findings(world: &mut World, args: &Args) -> Result {
@@ -285,7 +296,7 @@ pub fn part(world: &mut World, args: &Args) -> Result {
     };
     let name = spec.reference.as_str();
     let state = world.board().describe()["parts"][name].take();
-    let mut status = world.machine.status()[name].take();
+    let mut status = world.status()[name].take();
     let functions = status.as_object_mut().and_then(|status| status.remove("pins")).unwrap_or_default();
     let reading = world.board().measure(name);
     let mut pins = Vec::new();

@@ -17,9 +17,16 @@ pub fn list(_args: &Args) -> Result {
 /// With the time it was used last, to sort by.
 fn line(folder: PathBuf) -> (String, Value) {
     let Some(project) = Project::at(&folder) else {
-        let trouble = if folder.is_dir() { "there is no project in this folder any more" } else { "the folder is gone, or on a disk that is not there" };
+        let trouble = if folder.is_dir() {
+            "there is no project in this folder any more"
+        } else {
+            "the folder is gone, or on a disk that is not there"
+        };
         let trouble = format!("{trouble}. If it was moved, `load` it from its new place once");
-        return (String::new(), json!({ "name": folder.file_name().unwrap_or_default().to_string_lossy(), "folder": folder, "trouble": trouble }));
+        return (
+            String::new(),
+            json!({ "name": folder.file_name().unwrap_or_default().to_string_lossy(), "folder": folder, "trouble": trouble }),
+        );
     };
     let mut line = json!({ "name": project.name(), "folder": folder, "bytes": project.bytes() });
     let mut used = String::new();
@@ -63,7 +70,10 @@ pub fn new(args: &Args) -> Result {
     let (known, board) = (known()?, args.must("board"));
     if let Some(project) = known.find(board)? {
         let folder = project.folder().display();
-        return Err(format!("{} is the project of this board already: {folder}; `project copy` makes a second one", project.name()));
+        return Err(format!(
+            "{} is the project of this board already: {folder}; `project copy` makes a second one",
+            project.name()
+        ));
     }
     known.make(&kicad::expand_home(board), &chosen(args), args.text("name")).map(|project| made(&project))
 }

@@ -512,6 +512,11 @@ impl Processor for Esp32s3 {
         result
     }
 
+    /// A chip without flash inside starts from one on the board, which keeps its own contents.
+    fn flash(&mut self) -> Option<&[u8]> {
+        (self.variant.flash_mb != 0).then(|| self.mem.block(self.soc.blocks.flash))
+    }
+
     fn status(&self) -> Value {
         let state = match self.held {
             _ if self.lockup.is_some() => "locked up",

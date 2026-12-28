@@ -153,10 +153,7 @@ impl Project {
 
     /// Nobody else runs this project while the lock lives. `Err` says who does.
     pub fn lock(&self, session: &str) -> std::result::Result<Lock, String> {
-        Lock::take(&self.folder.join(LOCK), session).map_err(|who| match who {
-            Some(who) => who,
-            None => String::new(),
-        })
+        Lock::take(&self.folder.join(LOCK), session).map_err(Option::unwrap_or_default)
     }
     /// The session that runs it.
     pub fn running(&self) -> Option<String> {

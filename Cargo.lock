@@ -137,8 +137,10 @@ dependencies = [
  "machine",
  "parts",
  "png",
+ "project",
  "serde",
  "serde_json",
+ "toml",
  "usb",
 ]
 

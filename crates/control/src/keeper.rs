@@ -91,7 +91,9 @@ impl Keeper {
             harness.firmware = None;
         }
         let folder = self.project.folder().to_owned();
-        for program in harness.programs.values_mut().filter(|program| !program.file.starts_with(&folder) && program.file.is_file()) {
+        for program in
+            harness.programs.values_mut().filter(|program| !program.file.starts_with(&folder) && program.file.is_file())
+        {
             let from = program.file.clone();
             program.file = self.project.keep_program(&program.processor, &from)?;
             let origin = Origin { from: from.display().to_string(), loaded: project::now() };
@@ -115,7 +117,10 @@ impl Keeper {
                 _ => true,
             };
             (!is_same).then(|| {
-                format!("{processor} runs {} as it was at {}; the file has changed since, and `program {processor} {0}` loads it", origin.from, origin.loaded)
+                format!(
+                    "{processor} runs {} as it was at {}; the file has changed since, and `program {processor} {0}` loads it",
+                    origin.from, origin.loaded
+                )
             })
         };
         harness.origins.iter().filter_map(changed).collect()
@@ -167,7 +172,8 @@ impl World {
             settings.entry(part.clone()).or_default().insert(key.clone(), value.clone());
         }
         // what somebody pulled out has gone for good when something else took its place
-        let plugged = self.plugged.iter().filter(|(plug, _)| self.is_plug(plug)).map(|(plug, into)| (plug.clone(), *into)).collect();
+        let plugged =
+            self.plugged.iter().filter(|(plug, _)| self.is_plug(plug)).map(|(plug, into)| (plug.clone(), *into)).collect();
         State { speed: Some(self.speed.unwrap_or(0.0)), faults: self.plan.changes.faults.clone(), settings, plugged }
     }
 
@@ -212,7 +218,8 @@ impl World {
             if is_processor && blank {
                 continue;
             }
-            let held = if is_processor { self.machine.flash(&part) } else { self.machine.board().contents(&part).map(|all| &all[..]) };
+            let held =
+                if is_processor { self.machine.flash(&part) } else { self.machine.board().contents(&part).map(|all| &all[..]) };
             if let Some(contents) = held {
                 let now = sum(contents);
                 if keeper.memories.insert(part.clone(), now) != Some(now) {
@@ -226,7 +233,9 @@ impl World {
                     let file = keeper.project.memory_file(&part, IMAGE);
                     let folder = file.parent().map(std::fs::create_dir_all);
                     let saved = self.machine.board().set(&part, CARD_SAVE, &json!(file));
-                    if let (Err(why), _) | (_, Some(Err(why))) = (saved, folder.map(|made| made.map_err(|error| error.to_string()))) {
+                    if let (Err(why), _) | (_, Some(Err(why))) =
+                        (saved, folder.map(|made| made.map_err(|error| error.to_string())))
+                    {
                         keeper.notes.push(why);
                     }
                 }
@@ -242,7 +251,8 @@ impl World {
         let findings = self.findings();
         let count = |wanted: Severity| findings.iter().filter(|f| f.severity == wanted && f.cause.is_none()).count();
         let shown = listed(&findings, false);
-        let sentence = |f: &Value| format!("{}: {}", f["severity"].as_str().unwrap_or_default(), f["message"].as_str().unwrap_or_default());
+        let sentence =
+            |f: &Value| format!("{}: {}", f["severity"].as_str().unwrap_or_default(), f["message"].as_str().unwrap_or_default());
         let supplies = self.supplies();
         let watts: f64 = supplies.iter().filter_map(|part| Some(self.machine.board().measure(part)?.watts.min(0.0).abs())).sum();
         let programs = self.ways.iter().map(|way| format!("{}: {}", way.processor, way.file.display())).collect();
@@ -274,7 +284,7 @@ impl World {
                 continue;
             }
             if !keeper.logs.contains_key(&port.name) {
-                let Ok(base) = keeper.project.record("serial", &[port.name.clone()], 0.0, "log") else { continue };
+                let Ok(base) = keeper.project.record("serial", std::slice::from_ref(&port.name), 0.0, "log") else { continue };
                 keeper.logs.insert(port.name.clone(), (project::with_ending(&base, "log"), 0));
             }
             let Some((file, done)) = keeper.logs.get_mut(&port.name) else { continue };
@@ -285,7 +295,14 @@ impl World {
 
     /// Where a recording goes that nobody has named a file for: the file for people with this ending, and beside it all of the
     /// result. `None` without a project, or when nothing is to be kept.
-    pub fn recording(&self, args: &crate::Args, kind: &str, nets: &[String], seconds: f64, ending: &str) -> Result<Option<PathBuf>, String> {
+    pub fn recording(
+        &self,
+        args: &crate::Args,
+        kind: &str,
+        nets: &[String],
+        seconds: f64,
+        ending: &str,
+    ) -> Result<Option<PathBuf>, String> {
         let keeps = args.text("file").is_none() && args.value("keep") != Some(&Value::Bool(false));
         let Some(keeper) = self.keeper.as_ref().filter(|_| keeps) else { return Ok(None) };
         keeper.project.record(kind, nets, seconds, ending).map(Some)

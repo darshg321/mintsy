@@ -299,7 +299,8 @@ fn target(args: &Args) -> Result<Target, String> {
 fn load_apart(program: &PathBuf, mut given: Map<String, Value>, target: &Target) -> Result<String, String> {
     let board = match target {
         Target::Project { project, .. } => project.folder().to_owned(),
-        _ => std::path::absolute(kicad::expand_home(given["board"].as_str().unwrap_or_default())).map_err(|error| error.to_string())?,
+        _ => std::path::absolute(kicad::expand_home(given["board"].as_str().unwrap_or_default()))
+            .map_err(|error| error.to_string())?,
     };
     let folder = if board.is_dir() { Some(board.as_path()) } else { board.parent() };
     let of_folder = || plain(&folder.and_then(|folder| folder.file_name()).unwrap_or_default().to_string_lossy());

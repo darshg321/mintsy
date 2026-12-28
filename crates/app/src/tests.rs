@@ -103,7 +103,14 @@ fn an_agents_journey() {
 
     // it does not know the way yet, and every answer says what to do next
     assert!(agent.tool("load", &json!({ "board": demo.file("nothing.kicad_sch") })).unwrap_err().contains("nothing.kicad_sch"));
-    let board = agent.must("load", &json!({ "board": demo.file("demo.net"), "paused": true }));
+    // nobody but the user says where the project of a board is
+    let refused = agent.tool("load", &json!({ "board": demo.file("demo.net") })).unwrap_err();
+    assert!(refused.contains("no project yet") && refused.contains("`project`") && refused.contains("`temporary`"), "{refused}");
+    let planned = agent.must("project_plan", &json!({ "board": demo.file("demo.net"), "folder": demo.0 }));
+    assert_eq!((&planned["folder"], &planned["is_new"]), (&json!(demo.0.join("demo")), &json!(true)), "{planned}");
+    assert!(!demo.0.join("demo").exists());
+    let board = agent.must("load", &json!({ "board": demo.file("demo.net"), "project": demo.0, "paused": true }));
+    assert_eq!((&board["project"]["folder"], &board["is_new_project"]), (&planned["folder"], &json!(true)));
     let missing = &board["library_lacks"]["missing"];
     assert_eq!(
         (&missing[0]["parts"], &missing[0]["value"], missing.as_array().unwrap().len()),
@@ -214,10 +221,21 @@ fn an_agents_journey() {
 
     // tomorrow it goes on with what is plugged in, programmed and broken today
     agent.must("fault", &json!({ "fault": "value R2 100" }));
-    let saved = agent.must("save", &json!({ "file": demo.file("tomorrow.toml") }));
+    let capture = agent.must("capture", &json!({ "nets": ["/LED"], "seconds": 0.0002 }));
+    assert!(Path::new(capture["file"].as_str().unwrap()).starts_with(demo.0.join("demo/recordings")), "{capture}");
+    agent.must("project_view", &json!({ "set": { "zoom": 2.5 } }));
     agent.must("stop", &json!({}));
-    let board = agent.must("load", &json!({ "board": saved["file"], "paused": true }));
+    let projects = agent.must("projects", &json!({}));
+    let mine = projects["projects"].as_array().unwrap().iter().find(|project| project["folder"] == planned["folder"]).unwrap();
+    assert!(mine["last_run"]["seconds"].as_f64().unwrap() > 0.0 && mine["running"].is_null(), "{mine}");
+    // found by the drawing it was made from, and by its name
+    let board = agent.must("load", &json!({ "board": demo.file("demo.net"), "paused": true }));
     assert_eq!((&board["faults"], &board["plugs"]["PC1"]), (&json!(["value R2 100"]), &json!("UsbHost")), "{board}");
+    assert_eq!((&board["is_new_project"], &board["view"]["zoom"]), (&json!(false), &json!(2.5)));
+    let recordings = agent.must("recordings", &json!({}));
+    let levels = recordings["recordings"].as_array().unwrap().iter().find(|own| own["kind"] == "levels").unwrap();
+    let shown = agent.must("recording", &json!({ "name": levels["name"] }));
+    assert!(shown["nets"][0]["edges"].as_array().is_some_and(|edges| edges.len() > 100), "{shown}");
     agent.must("run", &json!({ "seconds": 0.05 }));
     assert_eq!(agent.must("state", &json!({}))["processors"]["U1"]["state"], "running");
     agent.must("stop", &json!({}));
@@ -231,7 +249,7 @@ fn an_agents_journey() {
 fn a_board_that_is_off_is_not_replaced_by_another() {
     let demo = Demo::new("gone");
     let load = |agent: &mut Agent, name: &str| {
-        agent.must("load", &json!({ "board": demo.file("demo.net"), "paused": true, "name": name }))
+        agent.must("load", &json!({ "board": demo.file("demo.net"), "paused": true, "name": name, "temporary": true }))
     };
     let (mut mine, mut other) = (Agent::new(), Agent::new());
     load(&mut mine, "test-gone-mine");
@@ -265,7 +283,7 @@ impl Bench {
         std::fs::write(demo.0.join("board.toml"), file).unwrap();
         let desk = Desk::new(Keep::Here, None);
         let name = format!("test-{}-{name}", std::process::id());
-        let given = json!({ "board": demo.file("board.toml"), "name": name });
+        let given = json!({ "board": demo.file("board.toml"), "name": name, "temporary": true });
         desk.call("load", given.as_object().unwrap().clone()).unwrap();
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let page = listener.local_addr().unwrap();

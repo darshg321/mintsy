@@ -128,6 +128,10 @@ impl Machine {
             None => self.board.usb(reference, action),
         }
     }
+    /// The flash inside a processor: see `Processor::flash`.
+    pub fn flash(&mut self, reference: &str) -> Option<&[u8]> {
+        self.processors.iter_mut().find(|slot| slot.reference == reference)?.chip.flash()
+    }
     /// Programs that a tool on the computer loads through a USB chip once the board has power (`Program::over`). Whoever
     /// plays that tool takes them from here: `usb::load_programs`.
     pub fn take_over_usb(&mut self) -> Vec<Program> {

@@ -37,8 +37,12 @@ fn pass(world: &mut World, time: Ns) -> Answer {
     })
 }
 
-pub fn reset(world: &mut World, _args: &Args) -> Result {
-    world.rebuild(world.plan.clone())?;
+pub fn reset(world: &mut World, args: &Args) -> Result {
+    if args.flag("as_new") {
+        world.renew()?;
+    } else {
+        world.rebuild(world.plan.clone())?;
+    }
     Ok(Answer::Now(json!({ "time": seconds(world.now()) })))
 }
 

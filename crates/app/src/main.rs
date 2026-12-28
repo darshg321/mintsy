@@ -66,7 +66,7 @@ fn run(words: Vec<String>) -> Result<ExitCode, String> {
         // started by `load`: serve NAME ARGUMENTS
         "serve" if words.len() == 3 => {
             let given = serde_json::from_str(&words[2]).map_err(|error| error.to_string())?;
-            return keep(&given, Some(words[1].clone()), Some(FORGOTTEN), |_| {});
+            return keep(&given, Some(FORGOTTEN));
         }
         // a number is time for a running board, anything else is a board to switch on
         "run" if words.get(1).is_some_and(|word| !word.starts_with('-') && word.parse::<f64>().is_err()) => {
@@ -191,23 +191,15 @@ fn show(words: Vec<String>) -> Result<ExitCode, String> {
     page::listen(listen);
     let command = find("load").ok_or("no command load")?;
     let given = cli::arguments(command, &words)?;
-    let board = given.get("board").and_then(Value::as_str).unwrap_or_default().to_owned();
-    keep(&given, None, None, |name| files::Shelf::usual().remember(name, &board))
+    keep(&given, None)
 }
 
 /// Runs a board until somebody stops it. `loaded` is told its name.
-fn keep(
-    given: &Map<String, Value>,
-    name: Option<String>,
-    patience: Option<Duration>,
-    loaded: impl FnOnce(&str),
-) -> Result<ExitCode, String> {
+fn keep(given: &Map<String, Value>, patience: Option<Duration>) -> Result<ExitCode, String> {
     let desk = Desk::new(Keep::Here, Some(page::start));
     let command = find("load").ok_or("no command load")?;
     let args = Args::new(command.name, command.args, given.clone())?;
-    let own = args.text("name").map(str::to_owned);
-    let name = desk.load_here(&args, name.or(own))?;
-    loaded(&name);
+    let name = desk.load_here(&args)?;
     let sessions = desk.call("sessions", Map::new())?;
     let page = sessions["sessions"].as_array().into_iter().flatten().find(|session| session["name"] == name.as_str());
     println!("{name}  {}", page.and_then(|session| session["page"].as_str()).unwrap_or("without a page"));

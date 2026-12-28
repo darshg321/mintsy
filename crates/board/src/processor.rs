@@ -23,6 +23,11 @@ pub trait Processor {
     /// Clock, resets, boot mode, load, pin map: `{"name","state","lockup","firmware",...}`. The board is not at hand here, so
     /// keep what is needed from it.
     fn status(&self) -> Value;
+    /// The memory inside the chip that keeps its contents without a supply, as a programmer reads it. Given to a new chip as its
+    /// program (a `.bin` file) it is all there again. `None` when there is none, or when it lies in another chip.
+    fn flash(&mut self) -> Option<&[u8]> {
+        None
+    }
     /// Its USB device port, when the chip has one.
     fn usb(&mut self) -> Option<&mut dyn UsbFunction> {
         None

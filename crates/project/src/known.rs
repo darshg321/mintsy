@@ -81,7 +81,8 @@ impl Known {
     }
     /// Takes a project off the list. Nothing happens to its folder.
     pub fn forget(&self, name: &str) -> Result<PathBuf> {
-        let folder = self.folders().into_iter().find(|folder| folder.file_name().is_some_and(|own| own.eq_ignore_ascii_case(name)));
+        let folder =
+            self.folders().into_iter().find(|folder| folder.file_name().is_some_and(|own| own.eq_ignore_ascii_case(name)));
         let folder = folder.ok_or_else(|| format!("there is no project {name} in the list"))?;
         self.note(&folder, false)?;
         Ok(folder)

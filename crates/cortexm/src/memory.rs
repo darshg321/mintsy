@@ -188,6 +188,11 @@ impl Memory {
         })
     }
 
+    /// All of the region that this address is in, from its start.
+    pub fn region(&self, address: u32) -> Option<&[u8]> {
+        self.find(address).map(|(index, _)| &self.slots[index].data[..])
+    }
+
     pub fn read(&self, mut address: u32, mut out: &mut [u8]) -> Result<(), BusError> {
         while !out.is_empty() {
             let (index, offset) = self.find(address).ok_or(BusError)?;

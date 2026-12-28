@@ -7,7 +7,7 @@ use board::{Fabric, Finding, Kind, Ns, PinId, SettingKind, Severity};
 use kicad::{Changes, Harness, Loaded, Source, State, load_with};
 use machine::Machine;
 use project::{Lock, Project};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -160,8 +160,12 @@ impl World {
     /// In a project the memories keep what they hold, but for those that get a program with the new plan.
     pub fn rebuild(&mut self, plan: Plan) -> Result<(), String> {
         self.keep_now();
-        let filled: Vec<String> =
-            plan.changes.programs.iter().map(|program| program.into.clone().unwrap_or_else(|| program.processor.clone())).collect();
+        let filled: Vec<String> = plan
+            .changes
+            .programs
+            .iter()
+            .map(|program| program.into.clone().unwrap_or_else(|| program.processor.clone()))
+            .collect();
         self.build_again(plan, &filled)
     }
     /// The board as it came from the factory, with its programs.
@@ -213,6 +217,19 @@ impl World {
     }
     pub fn board(&mut self) -> &mut Fabric {
         self.machine.board()
+    }
+
+    /// How the processors are doing. One that starts with the contents of its memory still has the program that was put into it.
+    pub fn status(&self) -> Value {
+        let mut status = self.machine.status();
+        for way in &self.ways {
+            let name = way.file.file_name().unwrap_or_default().to_string_lossy();
+            let name = name.strip_prefix(&format!("{}-", way.processor)).filter(|_| self.keeper.is_some()).unwrap_or(&name);
+            if let Some(chip) = status.get_mut(&way.processor).filter(|chip| chip["firmware"].is_string()) {
+                chip["firmware"] = name.into();
+            }
+        }
+        status
     }
 
     /// Lets this much time pass at most, and returns how much it was.
