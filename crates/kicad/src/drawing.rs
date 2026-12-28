@@ -38,6 +38,11 @@ pub struct Side {
     pub silk: Vec<(f64, String)>,
     /// Silkscreen areas. Fill it.
     pub silk_areas: String,
+    /// Colours of solder mask and silkscreen if the board file says them: a name of `KiCad`'s, or "#RRGGBBAA".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mask_colour: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub silk_colour: Option<String>,
 }
 
 /// The copper of a net on one side, without its pads.
@@ -67,7 +72,22 @@ pub struct PartDrawing {
     pub body: String,
     /// Left, top, right and bottom of that.
     pub bounds: [f64; 4],
+    /// The same around everything that its footprint draws, on the silkscreen too: a display or a connector may stand out far.
+    pub reach: [f64; 4],
+    /// Its reference where that is printed on the silkscreen, which leaves it out.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<Mark>,
     pub pads: Vec<PadDrawing>,
+}
+
+/// Lines with round ends.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Mark {
+    pub back: bool,
+    pub width: f64,
+    /// Of its letters.
+    pub height: f64,
+    pub d: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -279,7 +299,7 @@ impl<'a> Paint<'a> {
             zones: zones.out,
             tracks: lines(tracks),
         });
-        Side { copper: copper.collect(), silk: lines(self.silk), silk_areas: self.silk_areas.out }
+        Side { copper: copper.collect(), silk: lines(self.silk), silk_areas: self.silk_areas.out, ..Side::default() }
     }
 }
 
@@ -355,11 +375,20 @@ impl Drawing {
             nets,
             title: root.child("title_block"),
             parts: Vec::new(),
+            marks: Vec::new(),
         };
         for node in root.args().filter(|node| node.is_list()) {
             painter.item(node);
         }
-        let [front, back] = painter.sides.map(Paint::finish);
+        let [mut front, mut back] = painter.sides.map(Paint::finish);
+        let layers = || root.child("setup")?.child("stackup").map(|stack| stack.children("layer"));
+        let colour = |name: &str| {
+            let layer = layers()?.find(|layer| layer.arg(0) == Some(name))?;
+            layer.text("color").filter(|colour| !colour.is_empty()).map(str::to_owned)
+        };
+        for (side, mask, silk) in [(&mut front, "F.Mask", "F.SilkS"), (&mut back, "B.Mask", "B.SilkS")] {
+            (side.mask_colour, side.silk_colour) = (colour(mask), colour(silk));
+        }
         Ok(Self {
             width: rounded(right - left),
             height: rounded(bottom - top),
@@ -399,6 +428,17 @@ struct Painter<'a> {
     nets: BTreeMap<&'a str, &'a str>,
     title: Option<Node<'a>>,
     parts: Vec<PartDrawing>,
+    /// References on the silkscreen of the footprint that is being drawn.
+    marks: Vec<Mark>,
+}
+
+/// Strokes of a text, how wide they are, and how high its letters.
+struct Text {
+    strokes: Vec<Vec<Point>>,
+    width: f64,
+    height: f64,
+    /// It is the reference of its part, nothing else.
+    is_reference: bool,
 }
 
 const FRONT_AND_BACK: [usize; 2] = [0, 1];
@@ -480,7 +520,13 @@ impl<'a> Painter<'a> {
         }
         let origin = self.origin;
         if matches!(node.name(), "gr_text" | "fp_text" | "property") {
-            let (strokes, width) = self.text(node, place, part);
+            let Text { strokes, width, height, is_reference } = self.text(node, place, part);
+            if let Some(side) = silk.filter(|_| is_reference) {
+                let mut pen = Pen::new(origin, COARSE);
+                strokes.into_iter().for_each(|stroke| pen.line(stroke, false));
+                self.marks.push(Mark { back: side == 1, width: rounded(width), height: rounded(height), d: pen.out });
+                return;
+            }
             for side in FRONT_AND_BACK {
                 for stroke in strokes.iter().filter(|_| on_copper[side]) {
                     line(&mut self.sides[side].net("").1, origin, width, stroke.iter().copied());
@@ -516,8 +562,7 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// Strokes of a text and how wide they are.
-    fn text(&self, node: Node<'a>, place: &Place, part: Option<Node<'a>>) -> (Vec<Vec<Point>>, f64) {
+    fn text(&self, node: Node<'a>, place: &Place, part: Option<Node<'a>>) -> Text {
         // a property has a name before its text, an fp_text what it is for
         let text = node.arg(usize::from(node.name() != "gr_text")).unwrap_or_default();
         let effects = node.child("effects");
@@ -541,7 +586,12 @@ impl<'a> Painter<'a> {
         let on_board = Place { at: place.apply(own.at), degrees };
         let strokes = font::write(&shown, (size(1), size(0)), (side("left", "right"), side("top", "bottom")));
         let flip = |p: Point| on_board.apply(Point::new(if mirrored { -p.x } else { p.x }, p.y));
-        (strokes.into_iter().map(|stroke| stroke.into_iter().map(flip).collect()).collect(), thickness.unwrap_or(size(0) / 8.0))
+        Text {
+            strokes: strokes.into_iter().map(|stroke| stroke.into_iter().map(flip).collect()).collect(),
+            width: thickness.unwrap_or(size(0) / 8.0),
+            height: size(0),
+            is_reference: part.is_some() && self.variable("Reference", part).as_deref() == Some(shown.trim()),
+        }
     }
 
     fn variable(&self, name: &str, part: Option<Node<'a>>) -> Option<String> {
@@ -582,11 +632,19 @@ impl<'a> Painter<'a> {
                 _ => {}
             }
         }
+        part.marks = std::mem::take(&mut self.marks);
+        let lines = node.args().filter(|child| child.name().starts_with("fp_") && !is_hidden(*child));
+        let lines =
+            lines.filter(|child| child.text("layer").is_some_and(|layer| layer.ends_with("Fab") || Self::silk(*child).is_some()));
+        let lines = lines.filter_map(|child| shape(child, &place)).flat_map(|(points, ..)| points);
+        let reach = extent(lines.chain(around.iter().copied()));
         if let Some(body) = body(node, &place, around) {
             let mut pen = Pen::new(self.origin, FINE);
             let [left, top] = self.origin;
             let [x1, y1, x2, y2] = extent(body.iter().copied()).unwrap_or_default();
             part.bounds = [x1 - left, y1 - top, x2 - left, y2 - top].map(rounded);
+            let [a1, b1, a2, b2] = reach.unwrap_or([x1, y1, x2, y2]);
+            part.reach = [a1.min(x1) - left, b1.min(y1) - top, a2.max(x2) - left, b2.max(y2) - top].map(rounded);
             pen.line(body, true);
             part.body = pen.out;
         }
@@ -664,174 +722,4 @@ fn body(node: Node, place: &Place, pads: Vec<Point>) -> Option<Vec<Point>> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::netlist::Netlist;
-
-    fn file(format: &str) -> std::path::PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/files").join(format).join("board.kicad_pcb")
-    }
-
-    fn pen() -> Pen {
-        Pen::new([10.0, 10.0], FINE)
-    }
-
-    fn points(list: &[(f64, f64)]) -> Vec<Point> {
-        list.iter().map(|(x, y)| Point::new(*x, *y)).collect()
-    }
-
-    #[test]
-    fn paths_are_short() {
-        let mut path = pen();
-        path.line(points(&[(10.0, 10.5), (11.25, 10.5), (11.25, 9.0), (11.0, 9.5)]), false);
-        path.line(points(&[(11.0, 9.5), (12.0, 10.0)]), true);
-        path.line(points(&[(11.0, 9.5)]), false);
-        assert_eq!(path.out, "M0 .5h1.25v-1.5l-.25 .5l1 .5zM1-.5h0");
-        assert_eq!(Pen::new([0.0; 2], COARSE).step(Point::new(1.006, -0.004)), (101, 0));
-    }
-
-    fn corners(points: &[(f64, f64)], radius: f64) -> String {
-        let mut path = pen();
-        path.swollen(&self::points(points), radius);
-        path.out
-    }
-
-    #[test]
-    fn pads_have_round_corners() {
-        assert_eq!(corners(&[(11.0, 11.0)], 0.5), "M.5 1a.5 .5 0 0 1 1 0a.5 .5 0 0 1-1 0z");
-        let oval = "M1 .5h2a.5 .5 0 0 1 0 1h-2a.5 .5 0 0 1 0-1z";
-        assert_eq!(corners(&[(11.0, 11.0), (13.0, 11.0)], 0.5), oval);
-        assert_eq!(corners(&[(11.0, 11.0), (13.0, 11.0), (11.0, 11.0)], 0.5), oval, "a line back and forth");
-        assert_eq!(corners(&[(11.0, 11.0), (12.0, 11.0), (12.0, 12.0)], 0.0), "M1 1h1v1z");
-        let square = corners(&[(11.0, 11.0), (12.0, 11.0), (12.0, 12.0), (11.0, 12.0)], 0.25);
-        assert_eq!(
-            square,
-            "M1 .75h1a.25 .25 0 0 1 .25 .25v1a.25 .25 0 0 1-.25 .25h-1a.25 .25 0 0 1-.25-.25v-1a.25 .25 0 0 1 .25-.25z"
-        );
-        assert_eq!(
-            corners(&[(11.0, 12.0), (12.0, 12.0), (12.0, 11.0), (11.0, 11.0)], 0.25).matches("0 0 1").count(),
-            4,
-            "either way round"
-        );
-    }
-
-    #[test]
-    fn lines_in_any_order_become_an_outline() {
-        let line = |a: (f64, f64), b: (f64, f64)| points(&[a, b]);
-        let square = vec![
-            line((0.0, 0.0), (1.0, 0.0)),
-            line((0.0, 1.0), (0.0, 0.005)),
-            line((1.0, 1.0), (1.0, 0.0)),
-            line((1.0, 1.0), (0.0, 1.0)),
-        ];
-        let chains = chained(square);
-        assert_eq!((chains.len(), chains[0].len()), (1, 5));
-        assert_eq!(chained(vec![line((0.0, 0.0), (1.0, 0.0)), line((3.0, 0.0), (2.0, 0.0))]).len(), 2);
-    }
-
-    /// The board of `tests/files` in the formats of `KiCad` 7 to 10. Places of pads are from the IPC-D-356 file that `KiCad`
-    /// 10.0.8 writes for it, in 1/10000 inch.
-    #[test]
-    fn every_format_is_the_same_drawing() {
-        let drawings = ["kicad7", "kicad8", "kicad9", "kicad10"].map(|format| draw(&file(format)).unwrap());
-        for drawing in &drawings[..] {
-            assert_eq!(serde_json::to_string(drawing).unwrap(), serde_json::to_string(&drawings[3]).unwrap());
-        }
-        let board = &drawings[3];
-        assert_eq!((board.width, board.height, board.origin), (20.0, 20.0, [100.0, 100.0]));
-        assert_eq!(board.outline.matches('z').count(), 2, "the edge and a round hole in it: {}", board.outline);
-        let ipc = |value: i32| (f64::from(value) * 0.00254 * 1000.0).round() / 1000.0;
-        for (part, pad, x, y, net) in [
-            ("R1", "1", 41339, 41535, "/A"),
-            ("R1", "2", 41339, 41142, "GND"),
-            ("J1", "1", 43701, 41339, "/A"),
-            ("J1", "2", 44488, 41339, "GND"),
-            ("U1", "1", 41732, 44094, "/CS{slash}X"),
-            ("U1", "2", 40945, 44094, "GND"),
-        ] {
-            let of = board.parts.iter().find(|own| own.reference == part).unwrap();
-            let own = of.pads.iter().find(|own| own.number == pad).unwrap();
-            let near = (own.x + 100.0 - ipc(x)).abs() < 0.002 && (own.y + 100.0 - ipc(y)).abs() < 0.002;
-            assert!(near, "{part}.{pad} at {} {}, not {} {}", own.x, own.y, ipc(x) - 100.0, ipc(y) - 100.0);
-            assert_eq!(own.net.as_deref(), Some(net), "{part}.{pad}");
-            assert_eq!((own.front, own.back), (part != "U1", part != "R1"), "{part}.{pad}");
-        }
-        let part = |name: &str| board.parts.iter().find(|part| part.reference == name).unwrap();
-        assert_eq!(part("R1").bounds, [4.4, 4.0, 5.6, 6.0], "its courtyard, turned");
-        assert_eq!(part("J1").bounds, [9.88, 2.88, 14.12, 7.12], "a box around its drawing and its pads");
-        assert_eq!(part("U1").bounds, [3.48, 11.48, 6.52, 12.52], "a box around its pads");
-        assert!(part("U1").back && part("J1").pads.len() == 2, "a hole without copper is no pad");
-        assert_eq!(board.holes.matches('M').count(), 4, "a via, a round and a long hole, and one without copper");
-        let widths = |copper: &NetCopper| copper.tracks.iter().map(|(width, _)| *width).collect::<Vec<_>>();
-        let copper = |side: &Side| side.copper.iter().map(|own| (own.net.clone().unwrap(), widths(own))).collect::<Vec<_>>();
-        assert_eq!(copper(&board.front), [("/A".to_owned(), vec![0.2]), ("GND".to_owned(), vec![0.2, 0.6])], "tracks and a via");
-        assert_eq!(copper(&board.back), [("GND".to_owned(), vec![0.6])], "only the via");
-        assert_eq!(board.back.copper[0].zones, "M1 1h18v3h-18z");
-        let letters = |side: &Side| side.silk.iter().map(|(_, path)| path.matches('M').count()).sum::<usize>();
-        // R (2 strokes) and 1 (2); S m a l l and B are 1 2 1 1 1 2; the reference of J1 is hidden
-        assert_eq!((letters(&board.front), letters(&board.back)), (2 + 2 + 8, 1 + 2));
-    }
-
-    /// A radio module: its courtyard reaches far over the edge of the board, and its body is turned by 30 degrees.
-    #[test]
-    fn a_body_is_a_box_as_the_part_is_turned() {
-        let line = |layer: &str, size: f64| {
-            format!(r#"(fp_rect (start -{size} -1) (end {size} 1) (stroke (width 0.1)) (fill none) (layer "{layer}"))"#)
-        };
-        let part = format!(r#"(footprint "x" (layer "F.Cu") (at 10 10 30) {} {})"#, line("F.CrtYd", 20.0), line("F.Fab", 3.0));
-        let edge = r#"(gr_rect (start 0 0) (end 20 20) (stroke (width 0.1)) (fill none) (layer "Edge.Cuts"))"#;
-        let board = format!(r#"(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (2 "B.Cu" signal)) {edge} {part})"#);
-        let drawing = Drawing::parse(&board).unwrap();
-        // half of the box is 3.12 by 1.12
-        let (sin, cos) = 30_f64.to_radians().sin_cos();
-        let (x, y) = (3.12 * cos + 1.12 * sin, 3.12 * sin + 1.12 * cos);
-        let expected = [10.0 - x, 10.0 - y, 10.0 + x, 10.0 + y].map(rounded);
-        assert_eq!(drawing.parts[0].bounds, expected);
-        assert_eq!(drawing.parts[0].body.matches('l').count(), 3, "three sides and back: {}", drawing.parts[0].body);
-    }
-
-    #[test]
-    fn a_board_alone_has_parts_and_nets() {
-        for format in ["kicad7", "kicad8", "kicad9", "kicad10"] {
-            let Netlist { nets, components, notes } = crate::pcb::Pcb::load(&file(format)).unwrap().netlist();
-            assert_eq!(nets, ["/A", "/CS{slash}X", "GND"], "{format}");
-            let of =
-                |part: &crate::Component| (part.reference.clone(), part.value.clone(), part.footprint.clone(), part.pins.len());
-            let parts: Vec<_> = components.iter().map(of).collect();
-            let part =
-                |reference: &str, value: &str, footprint: &str| (reference.to_owned(), value.to_owned(), footprint.to_owned(), 2);
-            assert_eq!(parts, [part("J1", "Header", "small:J"), part("R1", "10k", "small:R"), part("U1", "Chip", "small:U")]);
-            assert_eq!(components[2].pins[0].function, "CS/X");
-            assert_eq!(components[2].fitted, format == "kicad7", "version 7 could not say it");
-            assert!(notes[0].contains("no schematic"));
-        }
-    }
-
-    #[test]
-    fn damaged_boards_are_explained() {
-        let whole = std::fs::read_to_string(file("kicad9")).unwrap();
-        for (text, why) in [("", "empty"), ("(kicad_sch)", "not a KiCad board"), (&whole[..whole.len() / 2], "cut off")] {
-            assert!(Drawing::parse(text).unwrap_err().to_string().contains(why), "{why}");
-            assert!(crate::pcb::Pcb::parse(text).unwrap_err().to_string().contains(why), "{why}");
-        }
-        // numbers and words changed at random: no panic
-        let mut state = 1_u64;
-        let mut random = |limit: usize| {
-            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-            (state >> 33) as usize % limit
-        };
-        let mut read_well = 0;
-        for _ in 0..500 {
-            let mut bytes = whole.clone().into_bytes();
-            for _ in 0..random(40) {
-                let at = random(bytes.len());
-                if !matches!(bytes[at], b'(' | b')' | b'"') {
-                    bytes[at] = b"0123456789-. "[random(13)];
-                }
-            }
-            let text = String::from_utf8_lossy(&bytes);
-            read_well += usize::from(Drawing::parse(&text).is_ok() && crate::pcb::Pcb::parse(&text).is_ok());
-        }
-        assert!(read_well > 100, "{read_well}");
-    }
-}
+mod tests;
