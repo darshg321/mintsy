@@ -328,6 +328,9 @@ impl Avr8 {
         let until = self.soc.clock.cycles_at(until).max(self.cpu.cycles() + 1);
         let stop = self.cpu.run(&mut self.flash, &mut self.soc, until);
         self.soc.catch_up(self.cpu.cycles());
+        if self.cpu.found_nothing() && !self.soc.is_astray {
+            self.no_sketch();
+        }
         if stop == Stop::Requested && std::mem::take(&mut self.soc.power.bitten) {
             self.soc.stop = false;
             self.check_restarts();
@@ -339,6 +342,23 @@ impl Avr8 {
             }
             self.begin_again(false);
         }
+    }
+
+    /// A new Arduino has nothing in its flash but the boot loader. This one waits for a sketch only after a reset by the button or by the
+    /// computer (Optiboot: `if (!(ch & _BV(EXTRF))) appStart();`). At any other start it jumps to address 0 at once. An erased word
+    /// does nothing, so the core arrives at the boot loader again, a millisecond later and without a reset, and so on. `appStart` is
+    /// called and never returns: each round costs two bytes of the stack, which after a second has run through the memory and goes
+    /// over the registers of the chip and of the core. What comes then, wrong turns and all, is no fault of the board or a program. The
+    /// reset button ends it.
+    fn no_sketch(&mut self) {
+        self.soc.is_astray = true;
+        let name = self.soc.name.clone();
+        self.soc.fabric.report(Severity::Info, Kind::Program, &[&name, "sketch"], || {
+            format!(
+                "{name} has no sketch yet, only its boot loader: that waits for one for a moment after a reset, and then the chip runs \
+                 through empty flash"
+            )
+        });
     }
 
     // ---- resets ------------------------------------------------------------------------------------------
@@ -458,9 +478,13 @@ impl Avr8 {
         let boot = !soc.chip.boot.is_empty() && (is_programmed("BOOTRST") || by_pin && is_programmed("HWBE") && asked());
         self.cpu.skip_to(soc.now);
         self.cpu.reset(if boot { soc.power.boot_start } else { 0 });
+        self.soc.is_astray = false;
     }
     /// A program that keeps restarting looks dead from outside; say so.
     fn check_restarts(&mut self) {
+        if self.soc.is_astray {
+            return;
+        }
         let now = self.now();
         self.restarts.rotate_left(1);
         self.restarts[RESTARTS - 1] = Some(now);

@@ -47,6 +47,8 @@ pub struct Cpu {
     slept: Cycles,
     pub(crate) request: Request,
     pub(crate) poll: Poll,
+    /// It came to address 0, and that is erased.
+    pub(crate) nothing: bool,
 }
 
 impl std::fmt::Debug for Cpu {
@@ -76,6 +78,7 @@ impl Cpu {
             slept: 0,
             request: Request::None,
             poll: Poll::default(),
+            nothing: false,
         }
     }
     /// Starts over at `pc`. The working registers and the memory keep what they hold, and the count goes on.
@@ -88,6 +91,10 @@ impl Cpu {
     /// The supply was gone: nobody knows what memory holds then; here it is `fill`.
     pub fn forget(&mut self, fill: impl FnMut() -> u8) {
         self.data.fill_with(fill);
+    }
+    /// Whether the program has come to address 0 since the last call and found erased flash there: no program is behind the boot loader.
+    pub fn found_nothing(&mut self) -> bool {
+        std::mem::take(&mut self.nothing)
     }
     pub fn cycles(&self) -> Cycles {
         self.cycles

@@ -65,6 +65,8 @@ pub(crate) enum Code {
     Sbis,
     Sbrc,
     Sbrs,
+    /// 0xFFFF, a word that nobody has programmed: `Sbrs` with R31 and bit 7.
+    Erased,
     Bst,
     Bld,
     /// SREG bits `d` set or cleared.
@@ -219,6 +221,9 @@ pub(crate) fn decode(shape: &Shape, word: impl Fn(i32) -> u16, at: u32) -> Op {
         }
         14 => immediate(Ldi),
         _ => {
+            if w == 0xFFFF {
+                return op(Erased, 0, 0, 0);
+            }
             if w >> 11 & 1 != 0 {
                 // bit 3 is not looked at, so an erased word is SBRS R31, 7
                 return op([Bld, Bst, Sbrc, Sbrs][usize::from(w >> 9 & 3)], d5, bit, 0);

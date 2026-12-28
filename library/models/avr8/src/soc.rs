@@ -52,6 +52,8 @@ pub(crate) struct Soc {
     ahead: Ahead,
     /// When the board next needs its turn, as last scheduled.
     board_event: Option<Ns>,
+    /// Since the last reset the core has found nothing at address 0, see `Avr8::no_sketch`: what it does wrong is nobody's mistake.
+    pub is_astray: bool,
 }
 
 impl Soc {
@@ -86,6 +88,7 @@ impl Soc {
             heard: Vec::new(),
             ahead: Ahead::default(),
             board_event: None,
+            is_astray: false,
             chip,
         }
     }
@@ -349,12 +352,18 @@ impl Soc {
 
     /// Says once that the program uses something that is not simulated.
     pub fn unmodelled(&mut self, what: &str) {
+        if self.is_astray {
+            return;
+        }
         let name = self.name.clone();
         self.fabric.report(Severity::Warning, Finding::Library, &[&name, what], || {
             format!("the program of {name} uses {what}, which is not simulated")
         });
     }
     fn unknown(&mut self, address: u16) {
+        if self.is_astray {
+            return;
+        }
         let (name, chip) = (self.name.clone(), self.chip.name.clone());
         self.fabric.report(Severity::Warning, Finding::Program, &[&name, "registers"], || {
             format!("the program of {name} uses address 0x{address:02X}, where the {chip} has no register: it may be built for another chip")
@@ -465,6 +474,9 @@ impl Bus for Soc {
         }
     }
     fn stray(&mut self, address: u16, pc: u32) {
+        if self.is_astray {
+            return;
+        }
         let (name, chip) = (self.name.clone(), self.chip.name.clone());
         let end = u32::from(self.chip.shape.ram_start) + u32::from(self.chip.shape.ram_bytes);
         self.fabric.report(Severity::Error, Finding::Program, &[&name, "memory"], || {
@@ -476,6 +488,9 @@ impl Bus for Soc {
         });
     }
     fn odd(&mut self, word: u16, pc: u32) {
+        if self.is_astray {
+            return;
+        }
         let (name, chip) = (self.name.clone(), self.chip.name.clone());
         self.fabric.report(Severity::Error, Finding::Program, &[&name, "instructions"], || {
             format!("the program of {name} comes to 0x{:05X}, where 0x{word:04X} is no instruction of an {chip}", pc * 2)
