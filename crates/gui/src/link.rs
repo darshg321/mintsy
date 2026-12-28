@@ -76,6 +76,23 @@ pub struct Link {
     ignored: Arc<Mutex<Option<Vec<Value>>>>,
 }
 
+/// What `control` says while something takes long, like "Working out the copper of the board, 40 %".
+static WORK: Mutex<String> = Mutex::new(String::new());
+/// The words, and how much of it is done if they say so.
+pub fn work() -> Option<(String, Option<f32>)> {
+    let says = lock(&WORK).clone();
+    let done = says.strip_suffix('%').and_then(|says| says.trim_end().rsplit(' ').next()?.parse::<f32>().ok());
+    (!says.is_empty()).then_some((says, done.map(|percent| percent / 100.0)))
+}
+/// Nobody wants to wait for it: the board goes on without.
+pub fn skip_work() {
+    control::progress::skip();
+}
+/// Something new begins.
+pub fn forget_work() {
+    lock(&WORK).clear();
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -86,6 +103,7 @@ fn table(given: Value) -> Map<String, Value> {
 impl Link {
     /// `watched`: files and folders that the window reads again when somebody changes them.
     pub fn new(wake: Wake, watched: Vec<PathBuf>) -> Self {
+        control::progress::listen(|text| text.clone_into(&mut lock(&WORK)));
         let desk = Desk::new(Keep::Here, None);
         desk.compile_models(); // the start page shows how far it is
         let (hands, errands) = mpsc::channel::<Errand>();

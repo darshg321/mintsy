@@ -3,6 +3,8 @@ use gui::shape::{Patch, pieces};
 use std::collections::BTreeMap;
 use std::time::Instant;
 
+const SCALES: [f32; 6] = [100.0, 20.0, 8.0, 4.0, 2.0, 1.0];
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     for file in std::env::args().skip(1) {
         let start = Instant::now();
@@ -15,13 +17,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             start.elapsed().saturating_sub(drawn)
         );
         // by what it is: patches, and corners in all
-        let mut kinds: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+        let mut kinds: BTreeMap<String, (usize, [usize; 6])> = BTreeMap::new();
         for (ink, patch) in picture.front.copper.iter().chain(&picture.front.pads) {
             let name = format!("{ink:?}");
             let own = kinds.entry(name.split('(').next().unwrap_or_default().to_owned()).or_default();
-            *own = (own.0 + 1, own.1 + patch.corners.len());
+            own.0 += 1;
+            for (sum, scale) in own.1.iter_mut().zip(SCALES) {
+                *sum += patch.at(scale).corners.len();
+            }
         }
-        println!("  front: {kinds:?}");
+        println!("  front, corners at {SCALES:?} pixels per millimetre: {kinds:?}");
         let zones = [&drawing.front, &drawing.back]
             .into_iter()
             .flat_map(|side| &side.copper)

@@ -19,6 +19,7 @@ mod guest;
 mod keeper;
 mod line;
 pub mod parcel;
+mod plugged;
 pub mod progress;
 mod record;
 mod serial;

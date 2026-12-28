@@ -199,7 +199,7 @@ impl Sheets {
         let of = (scene.board.name.clone(), scene.board.generation);
         self.pictures(ui, &painter, page, &place, &inks);
         self.painted.update(Look { of, sheet: self.open, place, sight: area, pixel, inks, net }, page);
-        painter.add(Shape::Mesh(self.painted.mesh.clone()));
+        crate::paint::add_alone(&painter, &self.painted.mesh);
         edges(&painter, scene, page, &place, &inks, c);
         self.currents.update(ui, scene);
         self.flows(&painter, page, &place, &inks);

@@ -97,6 +97,10 @@ pub fn main(app: &mut App, ui: &mut Ui) {
             list(ui, &[Action::Usb, Action::Press, Action::Hold]);
             ui.separator();
             list(ui, &[Action::PowerCycle, Action::Restart]);
+            if !board.picture.is_sketch {
+                ui.separator();
+                list(ui, &[Action::Copper, Action::Compare]);
+            }
         });
         group(ui, "Tools", |ui| {
             for tool in Tool::ALL.into_iter().filter(|tool| tool.is_offered(board, &now)) {
@@ -156,6 +160,12 @@ pub fn thing(ui: &mut Ui, board: &Board, now: &Now, hands: &Hands, keys: &Keys, 
             }
             if line(ui, "Record it", &keys.words(Action::Record)) {
                 done = Some(Done::Record(name.clone()));
+            }
+            if board.laid
+                && board.net(name).is_some_and(|net| !crate::glance::is_supply(board, net))
+                && line(ui, "Shape of its edges", "")
+            {
+                done = Some(Done::Edge(name.clone()));
             }
             if line(ui, "Join it with another net", "") {
                 done = Some(Done::Join(name.clone()));
