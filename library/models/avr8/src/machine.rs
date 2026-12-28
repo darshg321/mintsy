@@ -173,6 +173,7 @@ impl Avr8 {
         if let Some(lock) = firmware.and_then(Firmware::lock) {
             self.soc.nonvolatile.lock = lock;
         }
+        let stated = stated.filter(|fuses| !fuses.is_empty());
         let (fuses, from) = match (stated, firmware.and_then(Firmware::fuses)) {
             (Some(fuses), _) => (fuses, "board"),
             (None, Some(fuses)) => (fuses, "program"),
@@ -311,6 +312,10 @@ impl Avr8 {
         soc.ports.floating = true;
         soc.wake_up();
         soc.regs.fill(0);
+        // the only register among those kept there that does not start at 0: the PLL is set to 48 MHz
+        if let Some(register) = soc.chip.register("PLLFRQ") {
+            soc.regs[usize::from(register.address)] = 4;
+        }
         soc.set_reg(soc.chip.address("MCUSR"), kept);
         soc.vectors = 0;
         soc.stalled = 0;

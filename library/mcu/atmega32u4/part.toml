@@ -21,13 +21,15 @@ AVCC = ["AVDD", "AVCC_*"]
 RESET = ["RST", "~{RESET}*", "NRST"]
 
 [rules]
-chip = { value = "ATmega32U4", source = "description of the chip in the model AVR8" }
-run_ma = { value = [[4, 3, 5, 2], [8, 5, 10, 6]], page = 384, source = "section 29.2; where there is no typical value the largest: MHz, volts, typical mA active and idle", quote = "(ATmega16U4/ATmega32U4) 10 15", derived = "the rows of the table for active and idle mode" }
+run_ma = { value = [[4, 3, 5, 2], [8, 5, 10, 6]], page = 384, source = "section 29.2; where there is no typical value the largest: MHz, volts, typical mA active and idle", quote = "Active 8MHz, VCC = 5V 10 15", derived = "the rows of the table for active and idle mode" }
 down_ua = { value = 1, page = 384, source = "power-down with the watchdog off", quote = "WDT disabled, VCC = 3V,Regulator Disabled 1 5" }
 speed = { value = [[2.7, 8], [4.5, 16]], page = 386, source = "figure 29-1: volts, then the highest clock in MHz", quote = "Maximum speed vs. VCC", derived = "corners of the safe operating area" }
 
 [[package]]
 footprint = ["*TQFP-44*", "*TQFP44*", "*QFP*44*"]
+page = 3
+source = "figure 1-1, read from the drawing; the same in the ATDF file"
+quote = "Pinout"
 [package.pads]
 1 = "PE6"
 2 = "UVCC"
@@ -76,6 +78,9 @@ footprint = ["*TQFP-44*", "*TQFP44*", "*QFP*44*"]
 
 [[package]]
 footprint = ["*QFN-44*", "*QFN44*", "*VQFN-44*", "*QFN*44*"]
+page = 3
+source = "figure 1-1, read from the drawing; the same in the ATDF file"
+quote = "Pinout"
 [package.pads]
 1 = "PE6"
 2 = "UVCC"
@@ -125,3 +130,4 @@ footprint = ["*QFN-44*", "*QFN44*", "*VQFN-44*", "*QFN*44*"]
 
 [[match]]
 when = [{ id = ["ATMEGA32U4", "ATMEGA32U4-*", "ATMEGA32U4RC-*"] }]
+params = { chip = "ATmega32U4" }

@@ -104,7 +104,7 @@ what to do. A finding says that something is wrong with a part or net and shows 
 
 - No noise, transients, signal integrity or radio. Temperatures are estimates, good to a factor of two.
 - What a chip itself takes from its supply is not known for most parts; `consumption` names them.
-- Processors so far: STM32F405, ESP32-S3 and iCE40 FPGAs. On other boards everything else is still simulated and checked.
+- Processors so far: STM32F405, ESP32-S3, iCE40 FPGAs, and the AVR chips ATmega328P, 2560, 32U4, 16U2, 32U2 and ATtiny85. On other boards everything else is still simulated and checked.
 - `boardsim parts missing BOARD` lists what the library does not have, or knows only roughly.
 - Compared with a real board so far: Icey, against the notes in its project. The other boards only against datasheets and firmware.
 

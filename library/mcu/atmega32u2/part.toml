@@ -22,13 +22,15 @@ PC0 = ["XTAL2", "XTAL2/*", "*/XTAL2"]
 PC1 = ["RESET", "RESET/*", "*/RESET", "~{RESET}*", "*~{RESET}"]
 
 [rules]
-chip = { value = "ATmega32U2", source = "description of the chip in the model AVR8" }
 run_ma = { value = [[8, 3, 4, 0.8], [16, 5, 13.5, 3.2]], page = 265, source = "section 26.2: MHz, volts, typical mA active and idle", quote = "Active 8 MHz, VCC = 3V 4 6", derived = "the rows of the table for active and idle mode" }
 down_ua = { value = 5, page = 265, source = "power-down with the watchdog off", quote = "WDT disabled, regulator disabled,VCC = 3V 5 10" }
 speed = { value = [[2.7, 8], [4.5, 16]], page = 1, source = "operating voltages: volts, then the highest clock in MHz", quote = "8 MHz at 2.7V - Industrial range", derived = "corners of the safe operating area" }
 
 [[package]]
 footprint = ["*TQFP-32*", "*TQFP32*", "*LQFP-32*", "*LQFP32*", "*QFP*32*"]
+page = 2
+source = "figure 1-1, read from the drawing; the same in the ATDF file"
+quote = "Pinout"
 [package.pads]
 1 = "XTAL1"
 2 = "PC0"
@@ -65,6 +67,9 @@ footprint = ["*TQFP-32*", "*TQFP32*", "*LQFP-32*", "*LQFP32*", "*QFP*32*"]
 
 [[package]]
 footprint = ["*QFN-32*", "*QFN32*", "*VQFN-32*", "*MLF-32*", "*VQFN*32*"]
+page = 2
+source = "figure 1-1, read from the drawing; the same in the ATDF file"
+quote = "Pinout"
 [package.pads]
 1 = "XTAL1"
 2 = "PC0"
@@ -102,3 +107,4 @@ footprint = ["*QFN-32*", "*QFN32*", "*VQFN-32*", "*MLF-32*", "*VQFN*32*"]
 
 [[match]]
 when = [{ id = ["ATMEGA32U2", "ATMEGA32U2-*"] }]
+params = { chip = "ATmega32U2" }

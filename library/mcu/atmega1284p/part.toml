@@ -1,0 +1,180 @@
+# Pins from the pin configurations of the datasheet and Microchip's ATDF files. The core is the crate avr, the units around it are avr8.
+name = "ATmega1284P"
+description = "8-bit AVR microcontroller, 20 MHz, 128 KB flash, 16 KB RAM, 4 KB EEPROM; the chip of the Melzi and the first Ender 3 boards"
+manufacturer = "Microchip"
+parts = ["ATMEGA1284P-AU", "ATMEGA1284P-AUR", "ATMEGA1284P-MU", "ATMEGA1284P-MUR", "ATMEGA1284P-PU", "ATMEGA1284P-AN", "ATMEGA1284P-MN", "ATMEGA1284P-PN"]
+status = "verified"
+leaves_out = "debugWIRE and JTAG, programming through SPI and in parallel, the synchronous mode and other than 8 data bits of the USART, TWI as a slave, the errors of the ADC but for noise, start-up of the voltage reference, calibration of the RC oscillator, currents of single units"
+model = "AVR8"
+gpio = true
+
+[[datasheet]]
+title = "DS40002070"
+revision = "B"
+url = "https://ww1.microchip.com/downloads/en/DeviceDoc/ATmega164A_PA-324A_PA-644A_PA-1284_P_Data-Sheet-40002070B.pdf"
+sha256 = "b5ee49362803dc705961f724da40af85ec14fbc03102b1716f0092775a679561"
+
+[functions]
+VCC = ["VDD", "VCC_*"]
+GND = ["EP", "EPAD", "VSS", "GND_*", "AGND"]
+AVCC = ["AVDD", "AVCC_*"]
+RESET = ["RST", "~{RESET}*", "NRST"]
+
+[rules]
+run_ma = { value = [[1, 2, 0.38, 0.06], [4, 3, 1.8, 0.2], [8, 5, 5.6, 1.1]], page = 331, source = "table 28-9: MHz, volts, typical mA active and idle", quote = "Active 8MHz, VCC = 5V 5.6 9.0", derived = "the rows of the table for active and idle mode" }
+down_ua = { value = 0.15, page = 331, source = "power-down with the watchdog off", quote = "WDT disabled, VCC = 3V 0.15 5" }
+speed = { value = [[1.8, 4], [2.7, 10], [4.5, 20]], page = 2, source = "speed grades: volts, then the highest clock in MHz", quote = "0 - 4MHz @ 1.8 - 5.5V", derived = "corners of the safe operating area" }
+
+[[package]]
+footprint = ["*TQFP-44*", "*TQFP44*", "*QFP*44*"]
+page = 11
+source = "section 1.1, read from the drawing; the same in the ATDF file"
+quote = "Pinout - PDIP/TQFP/VQFN/QFN/MLF for"
+[package.pads]
+1 = "PB5"
+2 = "PB6"
+3 = "PB7"
+4 = "RESET"
+5 = "VCC"
+6 = "GND"
+7 = "XTAL2"
+8 = "XTAL1"
+9 = "PD0"
+10 = "PD1"
+11 = "PD2"
+12 = "PD3"
+13 = "PD4"
+14 = "PD5"
+15 = "PD6"
+16 = "PD7"
+17 = "VCC"
+18 = "GND"
+19 = "PC0"
+20 = "PC1"
+21 = "PC2"
+22 = "PC3"
+23 = "PC4"
+24 = "PC5"
+25 = "PC6"
+26 = "PC7"
+27 = "AVCC"
+28 = "GND"
+29 = "REF"
+30 = "PA7"
+31 = "PA6"
+32 = "PA5"
+33 = "PA4"
+34 = "PA3"
+35 = "PA2"
+36 = "PA1"
+37 = "PA0"
+38 = "VCC"
+39 = "GND"
+40 = "PB0"
+41 = "PB1"
+42 = "PB2"
+43 = "PB3"
+44 = "PB4"
+
+[[package]]
+footprint = ["*QFN-44*", "*QFN44*", "*VQFN-44*", "*QFN*44*", "*MLF-44*"]
+page = 11
+source = "section 1.1, read from the drawing; the same in the ATDF file"
+quote = "Pinout - PDIP/TQFP/VQFN/QFN/MLF for"
+[package.pads]
+1 = "PB5"
+2 = "PB6"
+3 = "PB7"
+4 = "RESET"
+5 = "VCC"
+6 = "GND"
+7 = "XTAL2"
+8 = "XTAL1"
+9 = "PD0"
+10 = "PD1"
+11 = "PD2"
+12 = "PD3"
+13 = "PD4"
+14 = "PD5"
+15 = "PD6"
+16 = "PD7"
+17 = "VCC"
+18 = "GND"
+19 = "PC0"
+20 = "PC1"
+21 = "PC2"
+22 = "PC3"
+23 = "PC4"
+24 = "PC5"
+25 = "PC6"
+26 = "PC7"
+27 = "AVCC"
+28 = "GND"
+29 = "REF"
+30 = "PA7"
+31 = "PA6"
+32 = "PA5"
+33 = "PA4"
+34 = "PA3"
+35 = "PA2"
+36 = "PA1"
+37 = "PA0"
+38 = "VCC"
+39 = "GND"
+40 = "PB0"
+41 = "PB1"
+42 = "PB2"
+43 = "PB3"
+44 = "PB4"
+45 = "GND"
+
+[[package]]
+footprint = ["*DIP-40*", "*DIP40*"]
+page = 11
+source = "section 1.1, read from the drawing; the same in the ATDF file"
+quote = "Pinout - PDIP/TQFP/VQFN/QFN/MLF for"
+[package.pads]
+1 = "PB0"
+2 = "PB1"
+3 = "PB2"
+4 = "PB3"
+5 = "PB4"
+6 = "PB5"
+7 = "PB6"
+8 = "PB7"
+9 = "RESET"
+10 = "VCC"
+11 = "GND"
+12 = "XTAL2"
+13 = "XTAL1"
+14 = "PD0"
+15 = "PD1"
+16 = "PD2"
+17 = "PD3"
+18 = "PD4"
+19 = "PD5"
+20 = "PD6"
+21 = "PD7"
+22 = "PC0"
+23 = "PC1"
+24 = "PC2"
+25 = "PC3"
+26 = "PC4"
+27 = "PC5"
+28 = "PC6"
+29 = "PC7"
+30 = "AVCC"
+31 = "GND"
+32 = "AREF"
+33 = "PA7"
+34 = "PA6"
+35 = "PA5"
+36 = "PA4"
+37 = "PA3"
+38 = "PA2"
+39 = "PA1"
+40 = "PA0"
+
+[[match]]
+when = [{ id = ["ATMEGA1284P", "ATMEGA1284P-*"] }]
+params = { chip = "ATmega1284P" }

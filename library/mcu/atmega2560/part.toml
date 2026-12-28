@@ -21,13 +21,15 @@ AVCC = ["AVDD", "AVCC_*"]
 RESET = ["RST", "~{RESET}*", "NRST"]
 
 [rules]
-chip = { value = "ATmega2560", source = "description of the chip in the model AVR8" }
 run_ma = { value = [[1, 2, 0.5, 0.14], [4, 3, 3.2, 0.7], [8, 5, 10, 2.7]], page = 356, source = "section 31.1: MHz, volts, typical mA active and idle", quote = "(ATmega640/1280/1281/2560/2561) 10 14", derived = "the rows of the table for active and idle mode" }
 down_ua = { value = 1, page = 356, source = "power-down with the watchdog off", quote = "WDT disabled, VCC = 3V <1 7.5" }
 speed = { value = [[2.7, 8], [4.5, 16]], page = 1, source = "speed grades: volts, then the highest clock in MHz", quote = "0 - 8MHz @ 2.7V - 5.5V, 0 - 16MHz @ 4.5V - 5.5V", derived = "corners of the safe operating area" }
 
 [[package]]
 footprint = ["*TQFP-100*", "*TQFP100*", "*LQFP-100*", "*QFP*100*"]
+page = 2
+source = "figure 1-1, read from the drawing; the same in the ATDF file"
+quote = "TQFP-pinout ATmega640/1280/2560"
 [package.pads]
 1 = "PG5"
 2 = "PE0"
@@ -132,3 +134,4 @@ footprint = ["*TQFP-100*", "*TQFP100*", "*LQFP-100*", "*QFP*100*"]
 
 [[match]]
 when = [{ id = ["ATMEGA2560", "ATMEGA2560-*", "ATMEGA2560V-*"] }]
+params = { chip = "ATmega2560" }

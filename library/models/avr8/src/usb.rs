@@ -525,6 +525,16 @@ impl Usb {
         self.now = self.now.max(now);
         self
     }
+    #[cfg(test)]
+    pub fn describe(&self) -> String {
+        let Device { registers, endpoints, vbus, .. } = &self.device;
+        format!(
+            "{registers:02X?} vbus {vbus} attached {} driven {} {:?}",
+            self.wire.is_attached(),
+            self.wire.is_driven(),
+            endpoints[0]
+        )
+    }
     fn settle(&mut self) {
         self.wire.follow(self.now, &mut self.device);
         self.device.follow_bus(self.now, self.wire.is_driven());

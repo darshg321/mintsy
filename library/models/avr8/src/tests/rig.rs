@@ -18,10 +18,13 @@ pub(crate) struct Rig {
 fn pins(chip: &str) -> Vec<(String, String)> {
     let chip = crate::chip::Chip::find(chip).unwrap();
     let own = chip.pads.iter().map(|pad| pad.name.clone());
-    let system = ["VCC", "GND", "AVCC", "AREF", "RESET", "XTAL1", "XTAL2"].map(str::to_owned);
+    let system = ["VCC", "GND", "AVCC", "AREF", "RESET", "XTAL1", "XTAL2", "D+", "D-", "VBUS"].map(str::to_owned);
     // where they are on pins of ports they have the names of those
     let taken = |name: &String| chip.pad(&format!("CPU.{name}")).is_none();
-    own.chain(system).filter(taken).map(|name| (name.clone(), if name == "AVCC" { "VCC".into() } else { name })).collect()
+    own.chain(system)
+        .filter(taken)
+        .map(|name| (name.clone(), if matches!(name.as_str(), "AVCC" | "VBUS") { "VCC".into() } else { name }))
+        .collect()
 }
 
 impl Rig {
@@ -43,14 +46,11 @@ impl Rig {
         }
         let mut parts = vec![part("U1", "AVR8", chip, params, &own)];
         if hz > 0 {
-            let [one, two] = if own.iter().any(|(name, _)| *name == "XTAL1") {
-                ["XTAL1", "XTAL2"]
-            } else if chip.starts_with("ATtiny") {
-                ["PB3", "PB4"]
-            } else {
-                ["PB6", "PB7"]
-            };
-            parts.push(part("Y1", "Crystal", "", json!({ "hz": hz }), &[("OSC1", one), ("OSC2", two)]));
+            // the oscillator has pins of its own or shares them with a port
+            let known = crate::chip::Chip::find(chip).unwrap();
+            let [one, two] = ["XTAL1", "XTAL2"]
+                .map(|name| known.pad(&format!("CPU.{name}")).map_or(name.to_owned(), |(port, bit)| format!("P{port}{bit}")));
+            parts.push(part("Y1", "Crystal", "", json!({ "hz": hz }), &[("OSC1", &one), ("OSC2", &two)]));
         }
         parts.extend(more);
         let mut nets: Vec<String> = parts.iter().flat_map(|p| &p.pins).filter_map(|p| p.net.clone()).collect();

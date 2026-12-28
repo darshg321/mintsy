@@ -55,11 +55,12 @@ impl Bench {
         nets.sort();
         nets.dedup();
         let processors: Vec<String> = programs.iter().map(|(chip, _)| (*chip).to_owned()).collect();
-        let spec = BoardSpec { name: name.into(), processors: processors.clone(), nets, parts, faults: Vec::new() };
+        let spec = BoardSpec { name: name.into(), processors, nets, parts, faults: Vec::new() };
         let programs: Vec<Program> =
             programs.into_iter().map(|(chip, file)| Program { processor: chip.into(), file, ..Program::default() }).collect();
         let mut machine = Machine::new(&spec, linked::model, &programs).unwrap();
-        let computer = Computer::new(&mut machine, processors.iter().map(String::as_str));
+        // USB is at the converter, or at a processor
+        let computer = Computer::new(&mut machine, ["U1", "U2"]);
         Self { machine, computer }
     }
     /// An Arduino Uno or Nano, or with another chip and other pins a Mega: FT232R at the first serial port, reset through 100 nF.

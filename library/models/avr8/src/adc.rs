@@ -52,9 +52,9 @@ enum Reference {
 /// Which chapter "Input Channel Selections" and "Voltage Reference Selections" hold for the chip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Family {
-    /// ATmega48 to 328.
+    /// ATmega48 to 328, and chips without a converter.
     Small,
-    /// ATmega640 to 2561.
+    /// ATmega640 to 2561, and ATmega164 to 1284, which have the first half of the channels.
     Large,
     /// ATmega16U4, 32U4.
     Usb,
@@ -113,8 +113,8 @@ impl Adc {
         let family = match chip.name.as_str() {
             name if name.starts_with("ATtiny") => Family::Tiny,
             name if name.ends_with("U4") => Family::Usb,
-            // sixteen channels
-            _ if chip.pad("ADC.ADC15").is_some() => Family::Large,
+            // five bits of MUX
+            _ if chip.field(&["ADMUX"], "MUX").is_some_and(|(_, mask)| mask == 31) => Family::Large,
             _ => Family::Small,
         };
         Self {

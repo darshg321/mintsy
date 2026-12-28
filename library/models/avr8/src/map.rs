@@ -254,7 +254,11 @@ fn source(chip: &Chip, name: &str, number: u8) -> Option<Source> {
         "EE_READY" | "EE_RDY" => {
             Some(Source { stays: true, inverted: true, ..auto(field("EECR", "EERIE"), field("EECR", "EEPE"))? })
         }
-        "SPM_READY" => Some(Source { stays: true, inverted: true, ..auto(field("SPMCSR", "SPMIE"), field("SPMCSR", "SPMEN"))? }),
+        "SPM_READY" => Some(Source {
+            stays: true,
+            inverted: true,
+            ..auto(field("SPMCSR", "SPMIE"), field("SPMCSR", "SPMEN").or_else(|| field("SPMCSR", "SELFPRGEN")))?
+        }),
         _ => None,
     }
 }
@@ -274,6 +278,8 @@ mod tests {
             ("ATmega2560", &[]),
             // the USB controller has flags of its own, the fault protection is part of Timer/Counter 4
             ("ATmega32U4", &["TIMER4_FPF", "USB_COM", "USB_GEN"]),
+            ("ATmega168P", &[]),
+            ("ATmega1284P", &[]),
             ("ATmega16U2", &["USB_COM", "USB_GEN"]),
             ("ATtiny85", &[]),
         ] {

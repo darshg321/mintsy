@@ -62,21 +62,26 @@ fn edges_come_when_the_reference_says() {
     assert!(report.is_empty(), "{report}");
 }
 
-/// A tool, not a test: where is a program (`AVR_PROGRAM`) when a finding appears that has `AVR_FINDING` in it?
+/// A tool, not a test: what does the program (`AVR_PROGRAM`) do when a finding appears that has `AVR_FINDING` in it? Shows the addresses
+/// of the last instructions.
 #[test]
 fn says_where_a_finding_comes_from() {
     let (Ok(program), Ok(text)) = (std::env::var("AVR_PROGRAM"), std::env::var("AVR_FINDING")) else { return };
-    let mut rig = Rig::load("ATmega328P", 16_000_000, "FF DE FD", Path::new(&program), vec![]);
-    rig.run(65_000_000);
-    let mut trail = std::collections::VecDeque::new();
+    let load = || Rig::load("ATmega328P", 16_000_000, "FF DE FD", Path::new(&program), vec![]);
+    // first roughly, then instruction by instruction
+    let mut rig = load();
+    let mut before = 0;
     while !rig.found(&text) {
-        let status = rig.status();
-        assert!(status["time_ns"].as_u64() < Some(3_000_000_000), "nothing in 3 s");
-        trail.push_back(status["pc"].as_u64().unwrap_or(0));
-        if trail.len() > 12 {
-            trail.pop_front();
-        }
+        before = rig.board.now();
+        assert!(before < 10_000_000_000, "nothing in 10 s");
+        rig.run(100_000);
+    }
+    let mut rig = load();
+    rig.run(before);
+    let mut trail = Vec::new();
+    while !rig.found(&text) {
+        trail.push(rig.status()["pc"].as_u64().unwrap_or(0));
         rig.run(63);
     }
-    println!("{:X?} {}", trail, rig.status()["registers"]);
+    println!("{:X?} {}", &trail[trail.len().saturating_sub(12)..], rig.status()["registers"]);
 }
