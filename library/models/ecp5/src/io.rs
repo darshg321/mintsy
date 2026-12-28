@@ -33,9 +33,9 @@ pub struct PadPort {
     pub is_complement: bool,
 }
 
-impl Builder<'_> {
+impl<'a> Builder<'a> {
     /// The tiles with the settings of a pad, and those with the settings of its registers.
-    fn pad_tiles(&self, pio: Pio) -> [Group<'_>; 2] {
+    fn pad_tiles(&self, pio: Pio) -> [Group<'a>; 2] {
         let (last_row, last_column) = (self.device.rows - 1, self.device.columns - 1);
         let second = pio.letter % 2;
         let place = |down: u8, right: u8| self.group(pio.row + down, pio.column + right, 1);
@@ -45,7 +45,7 @@ impl Builder<'_> {
             [place(0, second), place(0, second)]
         } else {
             debug_assert!(pio.column == 0 || pio.column == last_column);
-            if pio.letter < 2 { [place(1, 0), place(0, 0)] } else { [place(2, 0), place(2, 0)] }
+            [place(1, 0), place(if pio.letter < 2 { 0 } else { 2 }, 0)]
         }
     }
     /// The pads on the left and right have the larger IO cells.
@@ -64,7 +64,10 @@ impl Builder<'_> {
         let database = self.database;
         let [pad, cell] = self.pad_tiles(pio);
         let setting = |name: &str| pad.choice(database, &format!("PIO{letter}.{name}")).unwrap_or_default();
-        let base = setting("BASE_TYPE");
+        // several standards have the same bits; the common ones say more
+        let bases = pad.choices(database, &format!("PIO{letter}.BASE_TYPE"));
+        let known = |name: &str| bases.iter().find(|base| base.contains(name)).copied();
+        let base = known("LVCMOS33").or(known("LVCMOS")).or(bases.first().copied()).unwrap_or_default();
         let (direction, standard) = base.split_once('_').unwrap_or(("", ""));
         let port = PadPort {
             pio,

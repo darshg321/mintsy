@@ -5,6 +5,7 @@
 //! suits the moment: `waves`, which computes hundreds of clock edges ahead, or `engine`, which goes from event to event. `edges`
 //! says when the clocks tick.
 pub mod circuit;
+pub mod clockwork;
 pub mod compile;
 pub mod edges;
 pub mod engine;

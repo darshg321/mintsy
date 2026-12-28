@@ -61,7 +61,7 @@ impl<'a> Settings<'a> {
         self.best(&choice.options).map(|option| option.0)
     }
     /// The setting `name` of this tile. `None` if it does not have it, or if its bits make no sense.
-    pub fn choice(&self, database: &'a Database, name: &str) -> Option<&'a str> {
+    pub fn choice(&self, database: &Database, name: &str) -> Option<&'static str> {
         let name = database.number(name)?;
         let choice = self.kind.choices.iter().find(|choice| choice.name == name)?;
         self.option(choice).map(|option| database.name(option))
@@ -78,28 +78,38 @@ pub struct Group<'a>(pub Vec<Settings<'a>>);
 
 impl<'a> Group<'a> {
     /// The option that fits the bits of all tiles which have the setting, and of several the one with the most bits.
-    pub fn choice(&self, database: &'a Database, name: &str) -> Option<&'a str> {
+    pub fn choice(&self, database: &Database, name: &str) -> Option<&'static str> {
+        self.choices(database, name).last().copied()
+    }
+    /// The same, with all options that have the same bits.
+    pub fn choices(&self, database: &Database, name: &str) -> Vec<&'static str> {
+        self.matching(database, name).unwrap_or_default().into_iter().map(|option| database.name(option)).collect()
+    }
+    fn matching(&self, database: &Database, name: &str) -> Option<Vec<u16>> {
         let name = database.number(name)?;
         let find = |settings: &Settings<'a>| settings.kind.choices.iter().find(|choice| choice.name == name);
         let mut tiles = self.0.iter().filter_map(|settings| Some((settings, find(settings)?)));
         let (first, choice) = tiles.next()?;
-        let mut best: Option<(usize, u16)> = None;
+        let (mut most, mut best) = (0, Vec::new());
         for (option, bits) in choice.options.iter().filter(|option| first.matches(&option.1)) {
             let more = tiles.clone().try_fold(bits.len(), |sum, (settings, other)| {
                 let own = other.options.iter().find(|own| own.0 == *option).filter(|own| settings.matches(&own.1))?;
                 Some(sum + own.1.len())
             });
-            if let Some(count) = more.filter(|count| best.is_none_or(|(most, _)| *count >= most)) {
-                best = Some((count, *option));
+            if let Some(count) = more.filter(|count| *count >= most) {
+                if count > most {
+                    (most, best) = (count, Vec::new());
+                }
+                best.push(*option);
             }
         }
-        best.map(|(_, option)| database.name(option))
+        Some(best)
     }
     pub fn word(&self, database: &Database, name: &str) -> Option<u64> {
         self.0.iter().find_map(|settings| settings.word(database, name))
     }
     /// Is the setting `name` this option?
-    pub fn is(&self, database: &'a Database, name: &str, option: &str) -> bool {
+    pub fn is(&self, database: &Database, name: &str, option: &str) -> bool {
         self.choice(database, name) == Some(option)
     }
 }

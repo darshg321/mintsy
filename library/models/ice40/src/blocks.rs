@@ -2,7 +2,7 @@
 //!
 //! `Cell` is what the evaluators see of them (`fpga::model`).
 use crate::netlist::Special;
-use fpga::circuit::{Block, Port, Role, Signal};
+use fpga::circuit::{Block, HIGH, LOW, Port, Role, Signal};
 use fpga::model::{Access, EVERY_ROW, Model, Write};
 use std::ops::Range;
 
@@ -26,8 +26,14 @@ impl Cell {
     }
     /// `inputs`: address 14, write mask 4, WREN, CHIPSELECT, STANDBY, SLEEP, POWEROFF; data 16.
     pub fn spram(inputs: Vec<Signal>, outputs: Vec<Signal>, clock: Edge) -> Block<Self> {
-        let port = |role, inputs, outputs| Port { role, clock: Some(clock), inputs, enables: 0..0, outputs };
-        let ports = vec![port(Role::Read, inputs[..23].to_vec(), outputs), port(Role::Write, inputs, Vec::new())];
+        // without power or asleep it does something without being selected
+        let is_simple = inputs[21] == LOW && inputs[22] == HIGH;
+        let port = |role, inputs, enables: Range<usize>, outputs| {
+            let enables = if is_simple { enables } else { 0..0 };
+            Port { role, clock: Some(clock), inputs, enables, outputs }
+        };
+        let read = port(Role::Read, inputs[..23].to_vec(), 19..20, outputs);
+        let ports = vec![read, port(Role::Write, inputs, 18..20, Vec::new())];
         Block { model: Self::Spram(Spram::default()), ports }
     }
     /// `inputs`: A 16, B 16, C 16, D 16, `MAC_CONTROLS`, cascade 2.

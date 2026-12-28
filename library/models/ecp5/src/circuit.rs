@@ -273,7 +273,7 @@ fn outs(database: &Database) -> BTreeMap<Name, Out> {
 /// Outputs of `JTAGG`.
 const JTAG: [&str; 9] = ["JTDI", "JTCK", "JRTI2", "JRTI1", "JSHIFT", "JUPDATE", "JRSTN", "JCE2", "JCE1"];
 
-impl Builder<'_> {
+impl<'a> Builder<'a> {
     pub fn trouble(&mut self, kind: Kind, message: impl Into<String>) {
         self.circuit.troubles.insert(Trouble { kind, message: message.into() });
     }
@@ -445,7 +445,7 @@ impl Builder<'_> {
     }
 
     // ---- slices --------------------------------------------------------------------------------------------
-    fn slice(&self, row: u8, column: u8) -> Option<Settings<'_>> {
+    fn slice(&self, row: u8, column: u8) -> Option<Settings<'a>> {
         let kind = self.database.number("PLC2")?;
         self.device.at(row, column).filter_map(|tile| self.routes.settings(tile)).find(|settings| settings.kind.name == kind)
     }
@@ -608,8 +608,8 @@ impl Builder<'_> {
         // four of them begin at different columns of the same nine tiles
         let Some((z, first)) = (0..8).find_map(|z| {
             let first = column.checked_sub(z % 4)?;
-            let is_here = z % 4 < 2 && self.routes.group(row, first, 1).choice(self.database, &format!("MULT18_{}.MODE", z - z % 4));
-            is_here.is_some().then_some((z, first))
+            let mode = self.routes.group(row, first, 1).choice(self.database, &format!("MULT18_{}.MODE", z - z % 4));
+            (z % 4 < 2 && mode.is_some()).then_some((z, first))
         }) else {
             return;
         };
@@ -677,7 +677,7 @@ impl Builder<'_> {
     pub(crate) fn alias(&mut self, from: Signal, out: Signal) {
         self.gate_to(vec![from], 0b10, out);
     }
-    pub(crate) fn group(&self, row: u8, column: u8, columns: u8) -> Group<'_> {
+    pub(crate) fn group(&self, row: u8, column: u8, columns: u8) -> Group<'a> {
         self.routes.group(row, column, columns)
     }
 

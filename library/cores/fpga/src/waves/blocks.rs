@@ -261,21 +261,26 @@ impl<M: Model> Waves<M> {
     }
 
     fn logic(&mut self, port: usize) {
-        let words = self.ports[port].inputs.len().div_ceil(64);
-        let mut inputs = [[0; POSITIONS]; WORDS_MAX];
-        for (word, inputs) in inputs.iter_mut().enumerate().take(words) {
-            *inputs = self.numbers_of(port, 64 * word);
+        match self.ports[port].inputs.len().div_ceil(64) {
+            0 | 1 => self.logic_of::<1>(port),
+            2 => self.logic_of::<2>(port),
+            3 => self.logic_of::<3>(port),
+            _ => self.logic_of::<WORDS_MAX>(port),
         }
+    }
+    /// With so many words of inputs.
+    fn logic_of<const WORDS: usize>(&mut self, port: usize) {
+        let inputs: [[u64; POSITIONS]; WORDS] = std::array::from_fn(|word| self.numbers_of(port, 64 * word));
         let state = &self.ports[port];
         let steps = if state.is_registered { self.domains[state.domain as usize].steps } else { Wave::LOW };
         let mut model = self.blocks[state.block as usize].model.clone();
         let mut result = [0; POSITIONS];
         let mut fresh = true;
         for position in 0..=self.steps {
-            let at = |position: usize| -> [u64; WORDS_MAX] { std::array::from_fn(|i| inputs[i][position]) };
+            let at = |position: usize| -> [u64; WORDS] { std::array::from_fn(|i| inputs[i][position]) };
             let same = !fresh && at(position) == at(position - 1);
-            result[position] = if same { result[position - 1] } else { model.outputs(&at(position)[..words]) };
-            fresh = position < self.steps && steps.bit(position) && model.clock(&at(position)[..words]);
+            result[position] = if same { result[position - 1] } else { model.outputs(&at(position)) };
+            fresh = position < self.steps && steps.bit(position) && model.clock(&at(position));
         }
         self.follow(port, &result);
     }
@@ -334,6 +339,10 @@ impl<M: Model> Waves<M> {
     fn waits_at(&self, port: usize, position: usize) -> bool {
         let state = &self.ports[port];
         if state.domain == NONE {
+            return false;
+        }
+        let is_off = |signal: &u32| !self.wave[*signal as usize].bit(position);
+        if state.inputs[state.enables.clone()].iter().any(is_off) {
             return false;
         }
         let block = &self.blocks[state.block as usize];
