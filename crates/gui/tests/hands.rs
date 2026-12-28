@@ -675,10 +675,12 @@ fn the_console_shows_what_a_real_board_prints() {
     while bench.app().board.is_none() {
         assert!(start.elapsed() < PATIENCE, "neither the board nor a reason");
         if bench.is_there("cannot read") || bench.is_there("no such") {
-            eprintln!("skipped: Ultisense is not on this computer");
-            return;
+            return testbench::missing("the project Ultisense");
         }
         bench.pass(20);
+    }
+    if bench.is_there("U1 has no program") {
+        return testbench::missing("the program of Ultisense, boards/ultisense/build");
     }
     bench.harness.key_press_modifiers(CTRL, Key::Backtick);
     let start = Instant::now();

@@ -82,10 +82,21 @@ fn own_library() -> PathBuf {
     OWN.get_or_init(make).clone()
 }
 
-/// The program of the demo is built by `boards/demo/firmware/build.sh`, which needs a compiler for Arm.
+/// The demo with its program, which git does not have: it is built here in a moment, if there is a compiler for Arm.
 fn demo() -> Option<PathBuf> {
+    static BUILT: std::sync::Once = std::sync::Once::new();
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boards/demo");
-    folder.join("build/demo.elf").is_file().then_some(folder)
+    let program = folder.join("build/demo.elf");
+    BUILT.call_once(|| {
+        if !program.is_file() {
+            let _ = std::process::Command::new(folder.join("firmware/build.sh")).output();
+        }
+    });
+    if !program.is_file() {
+        testbench::missing("the program of the demo board, which boards/demo/firmware/build.sh makes with arm-none-eabi-gcc");
+        return None;
+    }
+    Some(folder)
 }
 
 #[test]

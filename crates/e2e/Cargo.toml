@@ -19,5 +19,6 @@ library.workspace = true
 msp.workspace = true
 machine.workspace = true
 linked.workspace = true
+testbench.workspace = true
 serde_json.workspace = true
 usb.workspace = true
