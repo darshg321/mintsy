@@ -84,7 +84,7 @@ pub fn brief(library: &Library, entry: &Entry) -> Value {
 }
 
 pub fn missing(args: &Args) -> Result {
-    let plan = Plan { path: args.must("board").into(), ..Plan::default() };
+    let plan = Plan { path: super::look::board_path(args.must("board")), ..Plan::default() };
     let loaded = load_with(&plan.path, Source::Schematic, &plan.changes).map_err(|error| format!("{error:#}"))?;
     Ok(json!({ "board": loaded.spec.name, "library_lacks": missing_in(&loaded) }))
 }

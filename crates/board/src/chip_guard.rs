@@ -105,6 +105,25 @@ impl Processor for Guard {
             json!({ "name": self.reference, "state": "broken", "lockup": format!("its model has a bug: {why}") })
         })
     }
+    /// What a chip that broke down holds is worth nothing: whoever keeps it stays with what he had before.
+    fn flash(&mut self) -> Option<&[u8]> {
+        if self.broken.get_mut().is_some() {
+            return None;
+        }
+        let chip = self.inner.get_mut().as_deref_mut()?;
+        // moved in, so that what comes out may live as long as the chip
+        let ask = move || {
+            let chip = chip;
+            chip.flash()
+        };
+        match catch_unwind(AssertUnwindSafe(ask)) {
+            Ok(flash) => flash,
+            Err(panic) => {
+                *self.broken.get_mut() = Some(words(panic.as_ref()));
+                None
+            }
+        }
+    }
     fn usb(&mut self) -> Option<&mut dyn UsbFunction> {
         self.ask_usb(|_| ()).is_some().then_some(self as &mut dyn UsbFunction)
     }
