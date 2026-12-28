@@ -146,21 +146,24 @@ def start(name):
 
 
 def process(name):
-    file = PLACE / f"{name}.pid"
-    return int(file.read_text()) if file.exists() else None
+    try:
+        return int((PLACE / f"{name}.pid").read_text())
+    except (FileNotFoundError, ValueError):  # the machine takes the file away when it ends
+        return None
 
 
-def wait_end(name, seconds=60):
-    number = process(name)
+def wait_end(name, number=None, seconds=60):
+    number = number or process(name)
     end = time.time() + seconds
     while number and pathlib.Path(f"/proc/{number}").exists() and time.time() < end:
         time.sleep(0.2)
 
 
 def stop(name):
-    if process(name) and pathlib.Path(f"/proc/{process(name)}/cmdline").exists():
+    number = process(name)
+    if number and pathlib.Path(f"/proc/{number}/cmdline").exists():
         qmp(name, "quit")
-        wait_end(name)
+        wait_end(name, number)
     for file in (f"{name}.pid", f"{name}.qcow2", f"{name}.qmp"):
         (PLACE / file).unlink(missing_ok=True)
 
