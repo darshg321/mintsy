@@ -8,6 +8,9 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+/// Modules of other versions of this program that are kept: whoever works on it goes back and forth.
+const VERSIONS_KEPT: usize = 4;
+
 /// Why there is no module. `output` is what the compiler had to say.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BuildError {
@@ -89,7 +92,27 @@ pub fn build(sources: &[Source], watch: Watch) -> Vec<Built> {
         });
         built.extend(call.iter().zip(results).map(|(job, result)| Built { name: job.source.name.clone(), result, new: true }));
     }
+    sources.iter().for_each(tidy);
     built
+}
+
+/// Modules of this program that no longer belong to the sources of their crate, and those of versions long gone.
+fn tidy(source: &Source) {
+    let file = source.file();
+    let (Some(folder), Some(store)) = (file.parent().filter(|_| file.is_file()), file.ancestors().nth(2)) else { return };
+    let items = |folder: &Path| std::fs::read_dir(folder).into_iter().flatten().flatten().map(|item| item.path());
+    let name = |path: &Path| path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    // "bmp280-0123456789abcdef.so"
+    let is_own = |path: &PathBuf| name(path).rsplit_once('-').is_some_and(|(own, _)| own == source.name);
+    for old in items(folder).filter(|path| *path != file && is_own(path)) {
+        let _ = std::fs::remove_file(old);
+    }
+    let is_version = |path: &PathBuf| path.is_dir() && name(path).len() == board::FINGERPRINT.len();
+    let mut versions: Vec<PathBuf> = items(store).filter(is_version).filter(|path| path != folder).collect();
+    versions.sort_by_key(|path| std::cmp::Reverse(std::fs::metadata(path).and_then(|meta| meta.modified()).ok()));
+    for old in versions.into_iter().skip(VERSIONS_KEPT) {
+        let _ = std::fs::remove_dir_all(old);
+    }
 }
 
 struct Job<'a> {

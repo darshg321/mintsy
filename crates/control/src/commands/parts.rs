@@ -51,6 +51,7 @@ pub(crate) fn compile(sources: &[Source]) -> Value {
         told = progress.done + 1;
     });
     loader::refresh(None);
+    let folder = built.iter().find_map(|one| one.result.as_ref().ok()?.parent().map(std::path::Path::to_owned));
     let (mut compiled, mut ready, mut failed) = (Vec::new(), Vec::new(), Vec::new());
     for one in built {
         let models = sources.iter().filter(|source| source.name == one.name).flat_map(|source| &source.models);
@@ -69,6 +70,6 @@ pub(crate) fn compile(sources: &[Source]) -> Value {
     }
     json!({
         "good": failed.is_empty(), "compiled": compiled, "ready_before": ready, "failed": failed,
-        "seconds": start.elapsed().as_secs(),
+        "seconds": start.elapsed().as_secs(), "folder": folder,
     })
 }
