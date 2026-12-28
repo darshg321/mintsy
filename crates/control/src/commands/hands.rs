@@ -269,9 +269,11 @@ fn plug_new(world: &mut World, args: &Args) -> Result {
         wires.insert(role.clone(), ends);
     }
     if wires.is_empty() {
-        let roles = models::find(&model).filter(|model| model.external).map_or(&[][..], |model| model.roles);
-        let hint =
-            if roles.is_empty() { "`plugs` lists the models".to_owned() } else { format!("{model} has {}", roles.join(", ")) };
+        let hint = match models::need(&model) {
+            Ok(known) if known.roles.is_empty() => format!("{model} has contacts with numbers"),
+            Ok(known) => format!("{model} has {}", known.roles.join(", ")),
+            Err(why) => format!("{why}; `plugs` lists the models"),
+        };
         return Err(format!("`wires` says where its contacts go, like {{\"GND\": \"J1.1\"}}; {hint}"));
     }
     let params = args.table("params").cloned().unwrap_or_default();
@@ -289,7 +291,12 @@ pub fn plugs(world: &mut World, _args: &Args) -> Result {
         entry["wires"] = wires.collect::<Map<_, _>>().into();
         all.push(entry);
     }
-    let models = models::all().filter(|model| model.external);
-    let known: Map<String, Value> = models.map(|model| (model.name.to_owned(), json!(model.roles))).collect();
-    Ok(Answer::Now(json!({ "plugs": all, "models_and_their_wires": known })))
+    // a model that no board has used yet is not loaded only to be listed
+    let modules = library::Library::built_in()?.heads().filter(|entry| entry.category == "modules");
+    let roles = |model: &str| models::known(model).map_or(json!("not loaded: `plug` without `wires` tells them"), |model| json!(model.roles));
+    let known: Map<String, Value> = modules.map(|entry| (entry.model.clone(), roles(&entry.model))).collect();
+    Ok(Answer::Now(json!({
+        "plugs": all, "models_and_their_wires": known,
+        "more": "also a Switch, Led or Resistor on two wires; `plug` without `wires` says what the contacts of a model are called",
+    })))
 }
