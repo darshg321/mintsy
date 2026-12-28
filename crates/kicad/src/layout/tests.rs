@@ -96,8 +96,12 @@ fn edges_with_old_arcs_and_small_gaps() {
         format!("(gr_line (start {} {}) (end {} {}) (layer Edge.Cuts) (width 0.1))", a.0, a.1, b.0, b.1)
     };
     // a square of 10 mm whose top right corner is round: centre 8 2, from 8 0 a quarter turn clockwise to 10 2
-    let straight =
-        [line((0.0, 0.0), (8.0, 0.0)), line((10.0, 2.0), (10.0, 10.0)), line((10.0, 10.0), (0.0, 10.0)), line((0.0, 10.0), (0.0, 0.0))];
+    let straight = [
+        line((0.0, 0.0), (8.0, 0.0)),
+        line((10.0, 2.0), (10.0, 10.0)),
+        line((10.0, 10.0), (0.0, 10.0)),
+        line((0.0, 10.0), (0.0, 0.0)),
+    ];
     let round = "(gr_arc (start 8 2) (end 8 0) (angle 90) (layer Edge.Cuts) (width 0.1))";
     let board = edge(&(straight.concat() + round));
     assert_eq!((board.outline.len(), board.nearly_closed, board.loose_edges.len()), (1, 0, 0));

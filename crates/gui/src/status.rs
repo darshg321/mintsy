@@ -4,6 +4,7 @@ use crate::glance::{level, plain, state, volts, watts};
 use crate::icons::{self, Icon};
 use crate::keys::Action;
 use crate::live::{Board, Now, Weight};
+use crate::middle::Middle;
 use crate::stage::Thing;
 use crate::theme;
 use crate::tools::Tool;
@@ -41,10 +42,13 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             toggle(app, ui, Icon::Right, Action::RightDock, app.docks.right);
             toggle(app, ui, Icon::Whole, Action::Whole, false);
-            toggle(app, ui, Icon::Ruler, Action::Ruler, app.stage.ruler.is_some());
-            toggle(app, ui, Icon::Turn, Action::TurnOver, app.stage.back);
-            let side = dim(ui, if app.stage.back { "Back" } else { "Front" });
-            ui.label(side);
+            // a schematic has no back, and nothing to measure
+            if app.middle() != Middle::Schematic {
+                toggle(app, ui, Icon::Ruler, Action::Ruler, app.stage.ruler.is_some());
+                toggle(app, ui, Icon::Turn, Action::TurnOver, app.stage.back);
+                let side = dim(ui, if app.stage.back { "Back" } else { "Front" });
+                ui.label(side);
+            }
             ui.add_space(8.0);
             supplied(app, ui, &now);
             chosen(app, ui, &board, &now);
@@ -61,9 +65,10 @@ fn place(app: &mut App, ui: &mut Ui, board: &Board) {
         ui.label(text);
         return;
     }
-    let Some([x, y]) = app.stage.pointer else { return };
+    let (at, [left, top]) =
+        if app.on_sheets { (app.sheets.pointer, [0.0, 0.0]) } else { (app.stage.pointer, board.picture.origin) };
+    let Some([x, y]) = at else { return };
     let own = |at: f32, from: f64| unit.number((f64::from(at) + from) as f32);
-    let [left, top] = board.picture.origin;
     let text = format!("{}, {} {}", own(x, left), own(y, top), unit.name());
     ui.add_space(8.0);
     let key = app.keys.words(Action::Units);
@@ -75,7 +80,7 @@ fn place(app: &mut App, ui: &mut Ui, board: &Board) {
         app.act(Action::Units, true);
     }
     response.on_hover_ui(|ui| icons::hint(ui, "Where the mouse is, as in KiCad", &key));
-    if let Some(zero) = app.stage.zero {
+    if let Some(zero) = app.stage.zero.filter(|_| !app.on_sheets) {
         let text = crate::ruler::says(zero, [x, y], unit);
         ui.label(RichText::new(text).font(theme::mono())).on_hover_text("From the point that was set");
     }
