@@ -92,6 +92,8 @@ fn gaps_between_shapes() {
     };
     let (gap, at) = line(0.0, 0.0, 10.0, 0.0, 0.2).gap(&line(5.0, 0.5, 5.0, 3.0, 0.2), 1.0).unwrap();
     assert!(near(gap, 0.3) && near(at.x, 5.0) && near(at.y, 0.25));
+    let (_, at) = line(0.0, 0.0, 10.0, 0.0, 2.0).gap(&line(5.0, 1.3, 5.0, 3.0, 0.2), 1.0).unwrap();
+    assert!(near(at.y, 1.1), "between the edges of the copper, 1.0 and 1.2: {}", at.y);
     assert_eq!(line(0.0, 0.0, 10.0, 0.0, 0.2).gap(&line(0.0, 2.0, 9.0, 2.0, 0.2), 1.0), None, "further away than asked");
     let (gap, at) = line(0.0, 0.0, 10.0, 0.0, 0.2).gap(&line(3.0, -1.0, 3.0, 1.0, 0.2), 1.0).unwrap();
     assert!(gap == 0.0 && near(at.x, 3.0) && near(at.y, 0.0));

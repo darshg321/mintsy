@@ -7,6 +7,8 @@ mod parts;
 mod rules;
 mod whole;
 
+pub use parts::{chip, place};
+
 use crate::maker::{Case, Limit, Of, Standing};
 use crate::{Area, Board, Maker, Place, Remark, Verdict};
 
@@ -146,9 +148,7 @@ fn words(of: Of) -> Words {
         ),
         Of::SilkLine => mm("silk-line", "lines of print", "thinnest line of print", "thinner than", "use thicker lines"),
         Of::SilkHeight => mm("silk-height", "texts", "smallest text", "smaller than", "use larger letters"),
-        Of::SilkPad => {
-            mm("silk-pad", "pieces of print", "print to an opening in the mask", "nearer than", "move the print off the pads")
-        }
+        Of::SilkPad => mm("silk-pad", "texts", "text to a soldered pad", "nearer than", "move the print off the pads"),
         Of::BgaPad => mm("ball-pad", "pads of ball grids", "smallest pad of a ball grid", "smaller than", "use larger pads"),
     }
 }
@@ -203,6 +203,10 @@ impl Check<'_> {
         let note = if limit.note.is_empty() { String::new() } else { format!(" {}", limit.note) };
         let reason = match standing {
             Standing::Refused => format!("{maker} does not make {many} {short} {}; {same} on this board.{note}", shown(*number)),
+            Standing::Risky => format!(
+                "{maker} states {} as the limit. {same} {many} are a little {short} that: often made all the same, but at your risk.{note}",
+                shown(*number)
+            ),
             Standing::Poor => {
                 format!("{maker} makes {many} {short} {}, but not well; {same} on this board.{note}", shown(*number))
             }
@@ -220,10 +224,13 @@ impl Check<'_> {
             }
             Standing::Fine => format!("{maker} asks for {}.", shown(*number)),
         };
+        // advice without a limit behind it: every board with a usual USB socket goes against some of it
+        let is_advice = *standing == Standing::Near && limit.least.is_none() && limit.normal.is_none();
+        let verdict = if is_advice { Verdict::NotHere } else { verdict(*standing, of) };
         let mut remark = Remark::new(
             words.rule,
             Area::Making,
-            verdict(*standing, of),
+            verdict,
             format!("{}: {}", capital(words.extreme), with_unit(worst.value, words.unit)),
             capital(&reason),
         )
@@ -249,6 +256,7 @@ impl Check<'_> {
 fn verdict(standing: Standing, of: Of) -> Verdict {
     match standing {
         Standing::Refused => Verdict::Serious,
+        Standing::Risky => Verdict::Worth,
         // solder that bridges two pins is more than a blemish
         Standing::Poor if matches!(of, Of::MaskWeb | Of::MaskTrack) => Verdict::Worth,
         Standing::Poor | Standing::Extra | Standing::Near => Verdict::Minor,

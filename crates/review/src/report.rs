@@ -1,5 +1,5 @@
 //! A review in words: short for a terminal, whole as Markdown or as one page of HTML.
-use crate::{Number, Place, Remark, Review, Sure, Verdict};
+use crate::{Number, Remark, Review, Sure, Verdict};
 use std::fmt::Write;
 
 /// Three digits are more than a board can tell.
@@ -16,26 +16,6 @@ fn number(value: f64) -> String {
 
 fn with_unit(own: &Number) -> String {
     if own.unit.is_empty() { number(own.value) } else { format!("{} {}", number(own.value), own.unit) }
-}
-
-/// "R12, C3 at 103.2, 87.5 on F.Cu".
-fn whereabouts(place: &Place) -> String {
-    let mut words = place.parts.join(" and ");
-    if words.is_empty() {
-        words = place.nets.join(" and ");
-    }
-    if !words.is_empty() {
-        words.push(' ');
-    }
-    if (place.x, place.y) == (0.0, 0.0) {
-        words += &place.layer;
-    } else {
-        let _ = write!(words, "at {:.1}, {:.1}", place.x, place.y);
-        if !place.layer.is_empty() {
-            let _ = write!(words, " on {}", place.layer);
-        }
-    }
-    words.trim_end().to_owned()
 }
 
 fn facts(review: &Review) -> String {
@@ -102,7 +82,8 @@ pub fn text(review: &Review, all: bool) -> String {
             if let Some(improve) = &remark.improve {
                 let _ = writeln!(out, "      {improve}");
             }
-            let shown = remark.places.iter().take(3).map(whereabouts).filter(|place| !place.is_empty()).collect::<Vec<_>>();
+            let shown =
+                remark.places.iter().take(3).map(ToString::to_string).filter(|place| !place.is_empty()).collect::<Vec<_>>();
             if !shown.is_empty() && verdict != Verdict::Fine {
                 let more = remark.count.saturating_sub(shown.len());
                 let more = if more > 0 { format!("; {more} more") } else { String::new() };
@@ -158,7 +139,7 @@ fn details(remark: &Remark) -> Vec<String> {
     if !numbers.is_empty() {
         lines.push(format!("{} ({})", capital(&numbers), sure(remark)));
     }
-    let places: Vec<String> = remark.places.iter().map(whereabouts).filter(|place| !place.is_empty()).collect();
+    let places: Vec<String> = remark.places.iter().map(ToString::to_string).filter(|place| !place.is_empty()).collect();
     if !places.is_empty() && remark.verdict != Verdict::Fine {
         let more = remark.count.saturating_sub(places.len());
         let more = if more > 0 { format!("; {more} more") } else { String::new() };
@@ -249,7 +230,7 @@ fn table(remark: &Remark) -> String {
     if remark.found.is_some() {
         rows.push(("How sure".into(), sure(remark).into()));
     }
-    let places: Vec<String> = remark.places.iter().map(whereabouts).filter(|place| !place.is_empty()).collect();
+    let places: Vec<String> = remark.places.iter().map(ToString::to_string).filter(|place| !place.is_empty()).collect();
     if !places.is_empty() && remark.verdict != Verdict::Fine {
         let more = remark.count.saturating_sub(places.len());
         let more = if more > 0 { format!("; {more} more") } else { String::new() };

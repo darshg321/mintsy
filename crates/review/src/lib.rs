@@ -4,9 +4,14 @@
 //! often advised and does not matter on this board is said as plainly as what does. See "Review" in DESIGN.md.
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 mod board;
+mod circuit;
+mod folklore;
 pub mod maker;
 mod making;
+mod mechanics;
 mod pieces;
+mod protection;
+mod radio;
 mod report;
 #[cfg(test)]
 mod tests;
@@ -189,6 +194,23 @@ impl Place {
     }
 }
 
+/// "R12 and C3 at 103.2, 87.5 on F.Cu". Empty for a place that is nowhere.
+impl std::fmt::Display for Place {
+    fn fmt(&self, out: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let names = if self.parts.is_empty() { &self.nets } else { &self.parts };
+        let mut words = vec![names.join(" and ")];
+        if (self.x, self.y) != (0.0, 0.0) {
+            words.push(format!("at {:.1}, {:.1}", self.x, self.y));
+            if !self.layer.is_empty() {
+                words.push("on".into());
+            }
+        }
+        words.push(self.layer.clone());
+        words.retain(|word| !word.is_empty());
+        out.write_str(&words.join(" "))
+    }
+}
+
 /// One point of the review.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Remark {
@@ -342,6 +364,10 @@ pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
     if wants(Area::Making) || wants(Area::Assembly) {
         making::look(board, maker, &mut remarks);
     }
+    folklore::look(board, &mut remarks);
+    mechanics::look(board, &mut remarks);
+    protection::look(board, &mut remarks);
+    radio::look(board, &mut remarks);
     remarks.retain(|remark| wants(remark.area));
     remarks.sort_by_key(|remark| (remark.verdict, remark.area));
     Review {
@@ -368,7 +394,8 @@ fn decide(remarks: &[Remark]) -> Decision {
 
 /// Areas that have no rules yet are named, so that silence is not taken for praise.
 fn not_judged(wish: &Wish) -> Vec<String> {
-    const DONE: [Area; 2] = [Area::Assembly, Area::Making];
+    const DONE: [Area; 7] =
+        [Area::Radio, Area::Protection, Area::Voltage, Area::Mechanics, Area::Test, Area::Assembly, Area::Making];
     let open: Vec<_> = Area::ALL
         .into_iter()
         .filter(|area| !DONE.contains(area) && (wish.areas.is_empty() || wish.areas.contains(area)))

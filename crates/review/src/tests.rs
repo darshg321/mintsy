@@ -107,6 +107,9 @@ fn widths_and_gaps_that_cannot_be_made() {
     let (verdict, _, gap, count) = of(&review, "copper-gap").unwrap();
     assert!(verdict == Verdict::Serious && (gap - 0.06).abs() < 1e-6 && count == 1, "{gap} {count}");
     assert_eq!(review.decision, Decision::DoNotOrder);
+    let little = judged(&track(5.0, 0.09, 2), "jlcpcb");
+    assert_eq!(of(&little, "track-width").unwrap().1, Some(Standing::Risky), "a tenth below what is stated");
+    assert_eq!(little.decision, Decision::WithRisks);
     // the same net may be as near as it likes
     assert_eq!(of(&judged(&(track(5.0, 0.2, 2) + &track(5.21, 0.2, 2)), "jlcpcb"), "copper-gap"), None);
 }

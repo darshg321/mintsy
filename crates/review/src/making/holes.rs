@@ -1,8 +1,8 @@
 //! Holes: their size, the copper around them, and what is next to them.
 use super::{Check, Sample, copper};
-use crate::maker::{Case, Of};
+use crate::maker::{Case, Of, Standing};
 use crate::pieces::{Grid, Piece, What};
-use crate::{Board, Place};
+use crate::{Area, Board, Place, Remark, Verdict};
 use kicad::layout::{Bounds, Hole, Layers, NetId, Pad, Point, Shape};
 
 /// A hole of a via or a pad.
@@ -42,12 +42,17 @@ fn all(board: &Board) -> Vec<Drilled> {
         }
     });
     let pads = board.layout.pads.iter().enumerate().filter_map(|(index, pad)| {
-        let hole = pad.hole?;
+        let hole = pad.hole.map(|hole| Hole { plated: hole.plated && !is_without_copper(pad, &hole), ..hole })?;
         let nets = board.net(pad.net).into_iter().collect();
         let place = Place { nets, parts: vec![board.pad_name(pad)], ..Place::at(hole.at) };
         Some(Drilled { hole, shape: hole.shape(), pad: Some(index), net: pad.net, layers: through, place })
     });
     vias.chain(pads).collect()
+}
+
+/// A hole "with plating" and no copper around it, on no net: a peg of a connector, drawn carelessly.
+fn is_without_copper(pad: &Pad, hole: &Hole) -> bool {
+    hole.plated && pad.net.is_none() && ring(pad, hole) < 0.005
 }
 
 fn case(check: &Check, drill: f64) -> Case {
@@ -104,11 +109,15 @@ fn rings(check: &mut Check) {
         case: Case { drill: via.drill, ..check.case(via.from) },
     });
     let vias: Vec<Sample> = vias.collect();
-    let (mut plated, mut bare) = (Vec::new(), Vec::new());
+    let (mut plated, mut bare, mut careless) = (Vec::new(), Vec::new(), Vec::new());
     for pad in board.layout.pads.iter().filter(|pad| pad.layers != 0 && !pad.is_castellated) {
         let Some(hole) = pad.hole else { continue };
         let ring = ring(pad, &hole);
         let place = Place { parts: vec![board.pad_name(pad)], ..Place::at(hole.at) };
+        if is_without_copper(pad, &hole) {
+            careless.push(place);
+            continue;
+        }
         // a small negative number is rounding: the hole is as large as the pad
         let sample = Sample { value: ring.max(0.0), place, case: case(check, hole.width()) };
         if hole.plated {
@@ -120,6 +129,12 @@ fn rings(check: &mut Check) {
     check.judge(Of::RingVia, vias);
     check.judge(Of::RingPad, plated);
     check.judge(Of::RingBare, bare);
+    if !careless.is_empty() {
+        let title = format!("{} holes are marked as plated, but have no copper around them", careless.len());
+        let why = "They are in the drill file for plated holes. Makers make them bare, or ask what is meant.";
+        let remark = Remark::new("hole-without-copper", Area::Making, Verdict::Minor, title, why);
+        check.out.push(remark.improve("Set these pads to \"NPTH, mechanical\" in the footprint.").places(careless));
+    }
 }
 
 fn next_to_each_other(check: &mut Check, holes: &[Drilled]) {
@@ -155,7 +170,7 @@ fn next_to_each_other(check: &mut Check, holes: &[Drilled]) {
 
 /// The wall of a hole to copper of other nets. Outside, the ring usually keeps them apart.
 fn next_to_copper(check: &mut Check, holes: &[Drilled]) {
-    let (mut vias, mut pads, mut bare) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut vias, mut pads, mut bare, mut in_areas) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let pieces = &check.board.pieces;
     for hole in holes {
         let (of, list) = match hole.pad {
@@ -167,6 +182,7 @@ fn next_to_copper(check: &mut Check, holes: &[Drilled]) {
             let case = check.case(layer);
             let Some(reach) = check.reach(of, &case) else { continue };
             let mut nearest: Option<(f64, Point, &Piece)> = None;
+            let own_part = hole.pad.map(|pad| check.board.layout.pads[pad].part);
             for piece in pieces.near(layer, &hole.shape.bounds, reach).map(|index| &pieces.all[index]) {
                 let is_own = match piece.what {
                     What::Pad(pad) => hole.pad == Some(pad) || is_same_pad(check.board, hole.pad, pad),
@@ -178,9 +194,18 @@ fn next_to_copper(check: &mut Check, holes: &[Drilled]) {
                     continue;
                 }
                 let within = nearest.map_or(reach, |(gap, ..)| gap);
-                if let Some((gap, at)) = hole.shape.gap(&piece.shape, within) {
-                    nearest = Some((gap, at, piece));
+                let Some((gap, at)) = hole.shape.gap(&piece.shape, within) else { continue };
+                // a maker keeps the areas off his bare holes himself, and only them
+                if !hole.hole.plated && matches!(piece.what, What::Zone(_)) {
+                    in_areas.push(hole.place.clone());
+                    continue;
                 }
+                // what lies within one part is the choice of who made it, as long as it can be made
+                let is_one_part = matches!(piece.what, What::Pad(pad) if own_part == Some(check.board.layout.pads[pad].part));
+                if is_one_part && check.limit(of, &case).is_some_and(|limit| limit.judge(gap).0 <= Standing::Near) {
+                    continue;
+                }
+                nearest = Some((gap, at, piece));
             }
             if let Some((gap, at, piece)) = nearest {
                 let place = copper::between(check, piece, piece, at);
@@ -195,6 +220,15 @@ fn next_to_copper(check: &mut Check, holes: &[Drilled]) {
     check.judge(Of::HoleCopperVia, vias);
     check.judge(Of::HoleCopperPad, pads);
     check.judge(Of::HoleCopperBare, bare);
+    in_areas.dedup();
+    if !in_areas.is_empty() {
+        let title = format!("Copper areas come close to {} bare holes", in_areas.len());
+        let why = "A bare hole must stay free of copper while the others are plated. Makers take the copper back themselves, by about 0.2 mm.";
+        let remark = Remark::new("bare-hole-area", Area::Making, Verdict::Minor, title, why);
+        check
+            .out
+            .push(remark.improve("Set the hole clearance in Board Setup to 0.25 mm and fill the zones again.").places(in_areas));
+    }
 }
 
 /// Pads of one part with one number are one pin: a thermal pad with its holes.

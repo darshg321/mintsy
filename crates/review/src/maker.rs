@@ -203,8 +203,14 @@ pub enum Standing {
     /// Made, but not well.
     Poor,
     Extra,
+    /// Less than the maker states, but only a little. Such boards are often made; nobody promises it.
+    Risky,
     Refused,
 }
+
+/// Makers give the width of what they deliver with ±20 %, so a drawing that is this much below the limit ends up as others do
+/// that are at it.
+const RESERVE: f64 = 0.2;
 
 /// Rounding in the file must not decide.
 const SLACK: f64 = 0.0005;
@@ -222,7 +228,8 @@ impl Limit {
         let under = |limit: Option<f64>| limit.filter(|limit| value < limit - SLACK);
         let over = |limit: Option<f64>| limit.filter(|limit| value > limit + SLACK);
         if let Some(limit) = under(self.least).or(over(self.most)) {
-            return (last, Some(limit));
+            let is_little = (value - limit).abs() <= RESERVE * limit;
+            return (if is_little && last == Standing::Refused { Standing::Risky } else { last }, Some(limit));
         }
         if let Some(limit) = under(self.normal).or(over(self.normal_most)) {
             return (Standing::Extra, Some(limit));

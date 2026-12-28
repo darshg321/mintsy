@@ -13,10 +13,15 @@ fn main() -> Result<()> {
     let maker = review::maker::find(&maker, &[makers])?;
     for path in args.iter().filter(|arg| !arg.starts_with("--")).map(Path::new) {
         let start = std::time::Instant::now();
+        // without its schematic if that cannot be read
+        let loaded = kicad::load_with(path, kicad::Source::Schematic, &kicad::Changes::default());
         let layout = Layout::load(path)?;
         let read = start.elapsed();
         let name = path.file_stem().and_then(|name| name.to_str()).unwrap_or_default();
-        let board = Board::new(name, layout);
+        let board = match &loaded {
+            Ok(loaded) => Board::with(name, layout, loaded),
+            Err(_) => Board::new(name, layout),
+        };
         let result = review::review(&board, &maker, &Wish::default());
         if json {
             println!("{}", serde_json::to_string_pretty(&result)?);

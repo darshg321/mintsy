@@ -5,6 +5,9 @@ use crate::maker::Of;
 use crate::pieces::{Grid, What};
 use kicad::layout::{NetId, Pad, Shape, Sheet, TextKind};
 
+/// Lines of print below this width in millimetres may not show at all.
+const PALE: f64 = 0.1;
+
 /// An opening in the mask: the copper it frees, grown by a margin.
 struct Opening<'a> {
     shape: Shape,
@@ -119,7 +122,8 @@ fn print(check: &mut Check, sides: &[Vec<Opening>; 2]) {
                 lines.push(Sample { value: text.thickness, place: place(text.at, text.part), case });
             }
         }
-        let drawn = board.drawn_on(on).filter(|(_, drawn)| !drawn.shape.is_filled() && drawn.width > 0.0);
+        // the makers' limit is about letters; thin lines of an outline are printed, only paler
+        let drawn = board.drawn_on(on).filter(|(_, drawn)| !drawn.shape.is_filled() && drawn.width > 0.0 && drawn.width < PALE);
         lines.extend(drawn.map(|(_, drawn)| Sample {
             value: drawn.width,
             place: place(drawn.shape.points()[0], drawn.part),
@@ -130,10 +134,10 @@ fn print(check: &mut Check, sides: &[Vec<Opening>; 2]) {
         let soldered: Vec<&Opening> = openings.iter().filter(|opening| opening.pad.is_some()).collect();
         let grid = Grid::new(soldered.iter().map(|opening| opening.shape.bounds).collect());
         let texts = board.layout.texts.iter().filter(|text| text.on == on && !text.is_outline_font);
-        // letters as a whole: their strokes are one thing to move
-        let texts = texts.map(|text| (text.part, Some(text.what), text.strokes.iter().collect::<Vec<_>>()));
-        let drawings = board.drawn_on(on).map(|(_, drawn)| (drawn.part, None, vec![&drawn.shape]));
-        for (part, what, strokes) in texts.chain(drawings) {
+        // Letters as a whole: their strokes are one thing to move. Lines around a part lose a piece and nothing with it.
+        let texts = texts.filter(|text| text.what != TextKind::Value);
+        let texts = texts.map(|text| (text.part, text.strokes.iter().collect::<Vec<_>>()));
+        for (part, strokes) in texts {
             let mut nearest: Option<(f64, Place)> = None;
             for stroke in strokes {
                 for opening in grid.near(&stroke.bounds, reach + 0.2) {
@@ -147,8 +151,7 @@ fn print(check: &mut Check, sides: &[Vec<Opening>; 2]) {
                     }
                 }
             }
-            // the value of a part is for the maker's eyes at most
-            if let Some((value, place)) = nearest.filter(|_| what != Some(TextKind::Value)) {
+            if let Some((value, place)) = nearest {
                 near.push(Sample { value, place, case });
             }
         }

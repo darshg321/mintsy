@@ -38,7 +38,11 @@ fn pitch(pads: &[Pad]) -> Option<f64> {
     let mut least = f64::INFINITY;
     for (index, one) in soldered.iter().enumerate() {
         for other in soldered[index + 1..].iter().filter(|other| other.number != one.number) {
-            least = least.min(one.at.distance(other.at));
+            let pitch = one.at.distance(other.at);
+            // two pins on one place are one pad with two names
+            if pitch > 0.1 {
+                least = least.min(pitch);
+            }
         }
     }
     least.is_finite().then(|| round(least))
@@ -196,14 +200,19 @@ fn fiducials(check: &mut Check, needs: &Needs) {
     check.out.push(remark);
 }
 
+/// A joint that misses more than this share of its solder can be seen to lack it.
+const LACK: f64 = 0.33;
+/// The large pad below a chip holds and cools; half of it may stay without solder (IPC-7093), so it can spare this much.
+const LACK_BELOW: f64 = 1.0;
+
 /// Open holes in pads drink the solder. How much they can take, against how much is printed, decides.
 fn vias_in_pads(check: &mut Check) {
-    /// A joint that misses more than this share of its solder can be seen to lack it.
-    const LACK: f64 = 0.33;
     let board = check.board;
-    let mut places = drinking(board);
-    let Some(worst) = places.first().and_then(|place| place.value) else { return };
-    let short = places.iter().filter(|place| place.value.is_some_and(|share| share > LACK)).count();
+    let pads = drinking(board);
+    let Some(worst) = pads.first().map(|(excess, _)| *excess) else { return };
+    let share = pads[0].1.value.unwrap_or(0.0);
+    let short = pads.iter().filter(|(excess, _)| *excess > 1.0).count();
+    let mut places: Vec<Place> = pads.into_iter().map(|(_, place)| place).collect();
     let cost = check.maker.process(Special::ViaInPad, &check.case(0)).map(|process| process.cost);
     if short > 0 && cost == Some(Cost::None) {
         let title = format!("{} soldered pads have vias in them", places.len());
@@ -212,16 +221,17 @@ fn vias_in_pads(check: &mut Check) {
     }
     let (verdict, title, why) = if short > 0 {
         places.truncate(short);
-        let why = "The holes can take more than a third of the solder printed on the pad, and the joint is left with too little.";
+        let why = "Unless the vias are ordered filled and capped, they can take so much of the solder printed on the pad that joints come \
+                   out thin or open.";
         (Verdict::Worth, format!("{short} soldered pads have open vias in them"), why)
     } else {
         (Verdict::NotHere, "Vias in soldered pads".to_owned(), "The holes are small against the solder on these pads.")
     };
     let mut remark = Remark::new("via-in-pad", Area::Assembly, verdict, title, why)
-        .found("volume of the holes over the solder on the pad", worst, "")
-        .counts("more than this is missed in the joint", LACK, "")
+        .found("volume of the holes over the solder on the pad", share, "")
+        .counts("more than this is missed in the joint", share / worst.max(1e-9), "")
         .sure(Sure::Likely, Basis::Computed)
-        .source("volumes from drill, board thickness and a stencil of 0.12 mm; half of the paste is metal")
+        .source("volumes from drill, board thickness and a stencil of 0.12 mm, half of the paste is metal; IPC-7093 for pads below chips")
         .places(places);
     if short > 0 {
         remark = remark.improve("Move the vias beside the pads, or order them filled and capped.");
@@ -229,8 +239,9 @@ fn vias_in_pads(check: &mut Check) {
     check.out.push(remark);
 }
 
-/// Pads with open vias in them, with the share of their solder that the holes can take, worst first.
-fn drinking(board: &Board) -> Vec<Place> {
+/// Pads with open vias in them: by how much the holes take more than the joint can spare, worst first, with the share of the
+/// solder at the place.
+fn drinking(board: &Board) -> Vec<(f64, Place)> {
     let mut volumes: BTreeMap<usize, f64> = BTreeMap::new();
     for via in board.vias().iter().filter(|via| !(via.filled && via.capped)) {
         let hole = Shape::stroke(vec![via.at], via.drill / 2.0);
@@ -250,19 +261,23 @@ fn drinking(board: &Board) -> Vec<Place> {
             }
         }
     }
-    let share = |(index, volume): (&usize, &f64)| {
+    let area = |pad: &Pad| pad.shapes.iter().map(Shape::area).fold(0.0, f64::max);
+    let excess = |(index, volume): (&usize, &f64)| {
         let pad = &board.layout.pads[*index];
-        let area: f64 = pad.shapes.iter().map(Shape::area).fold(0.0, f64::max);
-        Place {
+        // half of the paste is flux, which leaves
+        let share = volume / (area(pad) * STENCIL * 0.5);
+        let others = board.layout.pads_of(pad.part);
+        let is_below = others.len() > 4 && others.iter().filter(|other| area(other) * 3.0 < area(pad)).count() * 2 > others.len();
+        let place = Place {
             layer: board.layer_name(if pad.is_on(0) { 0 } else { board.side_layer(1) }),
             parts: vec![board.pad_name(pad)],
             nets: board.net(pad.net).into_iter().collect(),
-            // half of the paste is flux, which leaves
-            value: Some(round(volume / (area * STENCIL * 0.5))),
+            value: Some(round(share)),
             ..Place::at(pad.at)
-        }
+        };
+        (share / if is_below { LACK_BELOW } else { LACK }, place)
     };
-    let mut places: Vec<Place> = volumes.iter().map(share).collect();
-    places.sort_by(|a, b| b.value.unwrap_or(0.0).total_cmp(&a.value.unwrap_or(0.0)));
+    let mut places: Vec<(f64, Place)> = volumes.iter().map(excess).collect();
+    places.sort_by(|a, b| b.0.total_cmp(&a.0));
     places
 }

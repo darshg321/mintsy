@@ -1,5 +1,5 @@
 //! The design rules of the project against the limits of the maker: would `KiCad` notice before the maker does?
-use super::{Check, with_unit};
+use super::{Check, with_unit, words};
 use crate::maker::Of;
 use crate::{Area, Remark, Verdict};
 
@@ -27,11 +27,14 @@ pub fn look(check: &mut Check) {
         (Of::SilkPad, "print to pads", least(rules.silk_clearance), case),
     ];
     let mut looser = Vec::new();
+    let mut unseen = Vec::new();
     let mut count = 0;
     for (of, name, own, case) in compared {
         let Some(asked) = check.limit(of, &case).and_then(|limit| limit.least) else { continue };
         count += 1;
         if own < asked - 0.0005 {
+            let is_here = |remark: &&Remark| remark.rule == words(of).rule && remark.verdict <= Verdict::Worth;
+            unseen.extend(check.out.iter().find(is_here).map(|_| name));
             looser.push(format!("{name} {} instead of {}", with_unit(own, "mm"), with_unit(asked, "mm")));
         }
     }
@@ -48,8 +51,12 @@ pub fn look(check: &mut Check) {
         if rules.has_custom_rules {
             why += " The project also has rules of its own (.kicad_dru), which are not read here and may be stricter.";
         }
+        let verdict = if unseen.is_empty() { Verdict::Minor } else { Verdict::Worth };
+        if !unseen.is_empty() {
+            why = format!("On this board that hides real trouble: {}. {why}", unseen.join(", "));
+        }
         let title = format!("KiCad's rules are looser than {maker} in {} of {count} points", looser.len());
-        let remark = Remark::new("kicad-rules", Area::Making, Verdict::Minor, title, why);
+        let remark = Remark::new("kicad-rules", Area::Making, verdict, title, why);
         remark.improve("Set the numbers of the maker in Board Setup, so that KiCad warns while you draw.")
     };
     let mut remark = remark.source(source);

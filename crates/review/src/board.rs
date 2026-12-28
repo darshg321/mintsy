@@ -1,6 +1,8 @@
 //! The board under review: its layout, and what the rules want to know about it more than once.
 use crate::Facts;
+use crate::circuit::Circuit;
 use crate::pieces::Pieces;
+use kicad::Loaded;
 use kicad::layout::{Layout, NetId, Pad, Part, Sheet, Stack, Track, Via};
 
 /// 1 oz of copper on a square foot, in millimetres.
@@ -11,12 +13,23 @@ pub struct Board {
     pub name: String,
     pub layout: Layout,
     pub(crate) pieces: Pieces,
+    pub(crate) circuit: Circuit,
     /// What the files do not say, and what was taken instead.
     pub assumed: Vec<String>,
 }
 
 impl Board {
+    /// The board file alone.
     pub fn new(name: &str, layout: Layout) -> Self {
+        Self::build(name, layout, None)
+    }
+
+    /// With what the schematic and the library say about its parts.
+    pub fn with(name: &str, layout: Layout, loaded: &Loaded) -> Self {
+        Self::build(name, layout, Some(loaded))
+    }
+
+    fn build(name: &str, layout: Layout, loaded: Option<&Loaded>) -> Self {
         let mut assumed = layout.notes.clone();
         if layout.stackup.is_empty() {
             assumed.push("the file has no stackup: copper is taken as 1 oz outside and 0.5 oz inside".into());
@@ -33,7 +46,8 @@ impl Board {
         if outline_fonts > 0 {
             assumed.push(format!("{outline_fonts} texts use a font of the computer; the width of their lines is not known"));
         }
-        Self { name: name.to_owned(), pieces: Pieces::new(&layout), layout, assumed }
+        let (pieces, circuit) = (Pieces::new(&layout), Circuit::new(&layout, loaded));
+        Self { name: name.to_owned(), pieces, circuit, layout, assumed }
     }
 
     pub fn layers(&self) -> usize {
