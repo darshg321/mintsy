@@ -64,7 +64,7 @@ const CH4: u8 = 1 << 4;
 const COM: u8 = 1 << 5;
 const TRIG: u8 = 1 << 6;
 
-/// RM0090 tables 42 (DMA1) and 43 (DMA2): `REQUESTS[controller][channel][stream]`. Numbers are zero-based.
+/// RM0090 revision 23, tables 43 (DMA1) and 44 (DMA2), pages 309 and 310: `REQUESTS[controller][channel][stream]`. Numbers are zero-based.
 static REQUESTS: [[[Request; 8]; 8]; 2] = {
     use Request::{Adc, I2cRx, I2cTx, None as __, SpiRx, SpiTx, Timer, UsartRx, UsartTx};
     [

@@ -43,7 +43,8 @@ fn rails_come_up_from_every_source() {
     }
 
     let usb = settle(&without(&spec, "BAT1"));
-    assert!(close(volts(&usb, "+5V"), 4.65, 0.03), "{:?}", volts(&usb, "+5V"));
+    // the 1N5819WS drops 0.30 V at 100 mA: page 2 of its datasheet
+    assert!(close(volts(&usb, "+5V"), 4.68, 0.03), "{:?}", volts(&usb, "+5V"));
     assert!(close(volts(&usb, "+3.3V"), 3.3, 0.005) && close(volts(&usb, "/ICM_3V3"), 3.3, 0.005));
     assert!(is_dead(&usb, "+BATT"));
     assert!(usb.findings().is_empty(), "{:#?}", usb.findings());

@@ -3,6 +3,7 @@ description = "Levels and drive of the F family"
 family = "F"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current"
 
 [[datasheet]]
@@ -11,10 +12,10 @@ url = "https://www.ti.com/lit/ds/symlink/sn74f08.pdf"
 sha256 = "0ea1da537c99befca119eef15a0853262071451bc3da848210d7fdc721f57fff"
 
 [rules]
-supply = { value = [4.5, 5.5], source = "Recommended Operating Conditions" }
-levels = { value = [{ from = 0, volts = [0.8, 2.0] }], source = "Recommended Operating Conditions: highest low and lowest high input from a supply of `from` volts, in volts or as a share of the supply" }
-ohms = { value = 15, source = "VOL and VOH at the rated current, as a resistance" }
-high_drop = { value = 1.6, source = "VOH: a high TTL output stays this far below the supply" }
-input_max = { value = 7.0, source = "absolute maximum ratings, whatever the supply is" }
-schmitt_volts = { value = [0.8, 1.6], source = "typical thresholds of Schmitt trigger inputs" }
-open_input = { value = "high", source = "an open TTL input reads high" }
+supply = { value = [4.5, 5.5], page = 2, source = "Recommended Operating Conditions", quote = "VCC Supply voltage 4.5 5 5.5 V" }
+levels = { value = [{ from = 0, volts = [0.8, 2.0] }], page = 2, source = "Recommended Operating Conditions: highest low and lowest high input from a supply of `from` volts, in volts or as a share of the supply", quote = ["VIH High-level input voltage 2 V", "VIL Low-level input voltage 0.8 V"] }
+ohms = { value = 15, page = 2, source = "VOL, typical at 20 mA, as a resistance", quote = "VCC = 4.5 V, IOL = 20 mA 0.3 0.5 V", derived = "0.3 V / 20 mA = 15 ohms" }
+high_drop = { value = 1.6, page = 2, source = "VOH: a high TTL output stays this far below the supply; typical at 5 V", quote = ["VCC = 4.5 V, IOH = – 1 mA 2.5 3.4", "All typical values are at VCC = 5 V"], derived = "5 V - 3.4 V" }
+input_max = { value = 7.0, page = 1, source = "absolute maximum ratings, whatever the supply is", quote = "Input voltage range, VI (see Note 1) ... – 1.2 V to 7 V" }
+schmitt_volts = { value = [0.8, 1.6], source = "not in the datasheet: as the LS family" }
+open_input = { value = "high", page = 2, source = "IIL: a low input has to take current, so an open one goes high", quote = "IIL VCC = 5.5 V, VI = 0.5 V – 0.6 mA", derived = "the sign of the current" }

@@ -4,6 +4,7 @@ manufacturer = "Torex"
 parts = ["XC6206P332MR-G", "XC6206P182MR-G"]
 lcsc = ["C5446"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "noise, transients, foldback of the current limit, heat"
 model = "Ldo"
 
@@ -20,14 +21,44 @@ GND = ["VSS"]
 NC = ["NC*", "BP", "BYP"]
 
 [rules]
-dropout = { value = 0.25, source = "features, at 100 mA and 3.0 V" }
-vin_min = { value = 1.8, source = "operating voltage" }
-vin_max = { value = 6.0, source = "electrical characteristics" }
-amps_max = { value = 0.2, source = "features, maximum output current" }
+dropout = { value = 0.25, page = 5, source = "characteristics chart, 3.0 V to 3.9 V, at 100 mA, typical", quote = "Vdif1 (mV) Vdif2 (mV) ... 75 350 250 680 200" }
+vin_min = { value = 1.8, page = 4, source = "electrical characteristics", quote = "Input Voltage VIN 1.8 - 6.0 V" }
+vin_max = { value = 6.0, page = 4, source = "electrical characteristics", quote = "Input Voltage VIN 1.8 - 6.0 V" }
+vin_abs = { value = 7.0, page = 3, source = "absolute maximum ratings", quote = "Input Voltage VIN -0.3 ~ 7.0 V" }
+amps_max = { value = 0.2, page = 5, source = "characteristics chart, 3.0 V to 3.9 V, maximum output current, at least", quote = "IOUTMAX (mA) ... 75 350 250 680 200" }
+quiescent_ua = { value = 1.0, page = 4, source = "electrical characteristics, typical", quote = "Supply Current IDD - 1.0 3.0 μA" }
 
 [[package]]
 footprint = ["*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*", ""]
+page = 3
+source = "pin assignment, column SOT-23"
+quote = ["1 1 2 VSS", "3 ... VIN Power Input", "2 ... VOUT Output"]
 pads = { 1 = "GND", 2 = "OUT", 3 = "IN" }
+
+# The versions with a low output drop more and give less.
+[[match]]
+when = [{ id = ["XC6206P{volts<1.5}2MR*"] }]
+[match.rules]
+dropout = { value = 0.7, page = 5, source = "characteristics chart, 1.2 V, at 60 mA, typical", quote = "1.2 460 760 700 960" }
+amps_max = { value = 0.06, page = 5, source = "characteristics chart, 1.2 V to 1.5 V, maximum output current, at least", quote = "IOUTMAX (mA) ... 60" }
+
+[[match]]
+when = [{ id = ["XC6206P{volts<2}2MR*"] }]
+[match.rules]
+dropout = { value = 0.35, page = 5, source = "characteristics chart, 1.8 V, at 60 mA, typical", quote = "Vdif2 (mV) ... 350" }
+amps_max = { value = 0.08, page = 5, source = "characteristics chart, 1.6 V to 1.9 V, maximum output current, at least", quote = "IOUTMAX (mA) ... 80" }
+
+[[match]]
+when = [{ id = ["XC6206P{volts<2.5}2MR*"] }]
+[match.rules]
+dropout = { value = 0.35, page = 5, source = "characteristics chart, 2.0 V to 2.4 V, at 100 mA, typical", quote = "Vdif2 (mV) ... 350" }
+amps_max = { value = 0.12, page = 5, source = "characteristics chart, 2.0 V to 2.4 V, maximum output current, at least", quote = "50 120" }
+
+[[match]]
+when = [{ id = ["XC6206P{volts<3}2MR*"] }]
+[match.rules]
+dropout = { value = 0.35, page = 5, source = "characteristics chart, 2.5 V to 2.9 V, at 100 mA, typical", quote = "Vdif2 (mV) ... 350" }
+amps_max = { value = 0.15, page = 5, source = "characteristics chart, 2.5 V to 2.9 V, maximum output current, at least", quote = "55 150" }
 
 [[match]]
 when = [{ id = ["XC6206P{volts}2MR*"] }]

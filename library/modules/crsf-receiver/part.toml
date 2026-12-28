@@ -1,5 +1,8 @@
+# The frames are those of the specification of the protocol, https://github.com/tbs-fpv/tbs-crsf-spec, which is no PDF: types 0x02, 0x08, 0x14, 0x16, 0x1E and
+# 0x21 compared. Assumed: supply, time to start.
 name = "CRSF receiver"
 description = "ExpressLRS or Crossfire radio receiver"
 status = "assumed"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "radio range, telemetry display"
 model = "CrsfReceiver"

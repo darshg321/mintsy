@@ -382,11 +382,14 @@ impl Device for St25dv {
             return Some(false);
         }
         let own_bit = address & 1 == config >> 4 & 1;
+        // Table 89 (page 69): E0 comes from I2C_CFG for all four. 5.3.1 (page 32): the switches only answer when bit 5 of it is set.
+        let switches = config & 0x20 != 0 && !read;
         self.space = match address >> 1 & 3 {
-            0b01 if own_bit => Space::User,
-            0b11 if own_bit => Space::System,
-            0b00 if address & 1 == 0 && !read => Space::RadioOn,
-            0b10 if address & 1 == 0 && !read => Space::RadioOff,
+            _ if !own_bit => return Some(false),
+            0b01 => Space::User,
+            0b11 => Space::System,
+            0b00 if switches => Space::RadioOn,
+            0b10 if switches => Space::RadioOff,
             _ => return Some(false),
         };
         Some(true)
