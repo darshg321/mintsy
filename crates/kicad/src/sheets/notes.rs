@@ -73,7 +73,7 @@ impl Draft<'_> {
         }
         let letters = Letters::of(node);
         let shown = self.shown(node.arg(0)?);
-        self.text_in(node, Role::Note, shown, (at, at.offset(size)), letters, is_upright(node))
+        self.text_in(node, Role::Note, &shown, (at, at.offset(size)), letters, is_upright(node))
     }
 
     /// A text in a box, with lines as long as fit.
@@ -81,7 +81,7 @@ impl Draft<'_> {
         &self,
         node: Node,
         role: Role,
-        shown: String,
+        shown: &str,
         (from, to): (Point, Point),
         letters: Letters,
         upright: bool,
@@ -92,7 +92,7 @@ impl Draft<'_> {
         let margin = |index| margins.and_then(|margins| margins.number(index)).unwrap_or(stroke / 2.0 + letters.high * 0.75);
         let inner = [whole[0] + margin(0), whole[1] + margin(1), whole[2] - margin(2), whole[3] - margin(3)];
         let room = if upright { inner[3] - inner[1] } else { inner[2] - inner[0] };
-        let text = ink::wrapped(&shown, room, |line| letters.width(line));
+        let text = ink::wrapped(shown, room, |line| letters.width(line));
         // in the middle the margins do not count
         let place = |side: i8, axis: usize| match side {
             ..0 => inner[axis],
@@ -114,7 +114,7 @@ impl Draft<'_> {
         let columns = node.child("column_count").and_then(|count| count.number(0)).map_or(1, |count| (count as usize).max(1));
         let rows = cells.len().div_ceil(columns);
         let flag = |group: &str, name: &str| node.child(group).and_then(|group| group.flag(name)) == Some(true);
-        let stroke = |group: &str| node.child(group).map(Stroke::of).unwrap_or_default();
+        let stroke = |group: &str| node.child(group).map_or_default(Stroke::of);
         let (border, inner) = (stroke("border"), stroke("separators"));
         let mut line = |stroke: Stroke, from: Point, to: Point| {
             let width = stroke.width.unwrap_or(self.looks.line);

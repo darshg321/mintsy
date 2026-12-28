@@ -1,6 +1,6 @@
 //! Labels, the frames around them, and the boxes that stand for sheets.
 use super::ink::{Letters, Painter, Shape, Stroke, colour, point};
-use super::looks::{Classes, Dash};
+use super::looks::{Classes, Kind};
 use super::{
     BoxDrawing, Colour, Draft, Ink, LabelDrawing, LabelKind, MIL, PEN, Role, SheetDrawing, Text, around, joined, short, shortened,
 };
@@ -69,6 +69,30 @@ struct Meaning {
     colour: Option<Colour>,
 }
 
+/// A flag on a wire: a line with a mark at its end.
+fn directive(node: Node, shape: &str, painter: &mut Painter, own: Option<Colour>) {
+    let Some(place) = node.child("at") else { return };
+    let Some(at) = point(place) else { return };
+    // unturned it stands on the wire
+    let quarter = (place.number(2).unwrap_or(0.0).rem_euclid(360.0) / 90.0).round() as usize;
+    let way = Way { at, along: Way::WAYS[(quarter + 1) % 4] };
+    let long = node.child("length").and_then(|length| length.number(0)).unwrap_or(2.54);
+    let size = match shape {
+        "dot" => MARK * 0.7,
+        "rectangle" => MARK * 0.8,
+        _ => MARK,
+    };
+    painter.line(Role::Directive, own, PEN, &[way.at, way.point(long - size, 0.0)]);
+    let corners: &[(f64, f64)] = match shape {
+        "dot" => return painter.area(Role::Directive, own, &Shape::Circle(way.point(long, 0.0), size)),
+        "diamond" => &[(-1.0, 0.0), (0.0, 2.0), (1.0, 0.0), (0.0, -2.0)],
+        "rectangle" => &[(-1.0, -2.0), (-1.0, 2.0), (1.0, 2.0), (1.0, -2.0)],
+        _ => return painter.stroke(Role::Directive, own, PEN, Kind::Solid, &Shape::Circle(way.point(long, 0.0), size)),
+    };
+    let corners = corners.iter().map(|(ahead, aside)| way.point(long + ahead * size, aside * size)).collect();
+    painter.stroke(Role::Directive, own, PEN, Kind::Solid, &Shape::Loop(corners));
+}
+
 impl Draft<'_> {
     /// Classes that somebody has written at a net.
     pub(super) fn say_classes(&self, said: &mut HashMap<usize, Vec<String>>) {
@@ -120,7 +144,7 @@ impl Draft<'_> {
         };
         let mut outline = |corners: &[(f64, f64)]| {
             let points: Vec<Point> = corners.iter().map(|(ahead, aside)| way.point(*ahead, *aside)).collect();
-            painter.stroke(role, letters.colour, pen, Dash::Solid, &Shape::Line(points));
+            painter.stroke(role, letters.colour, pen, Kind::Solid, &Shape::Line(points));
         };
         let place = match kind {
             LabelKind::Local => way.point(0.0, -(self.looks.text_offset * size + room)),
@@ -145,7 +169,7 @@ impl Draft<'_> {
                 way.point(margin + if tip > 0.0 { size * 0.75 } else { 0.0 }, size * 0.0715)
             }
             LabelKind::Directive => {
-                self.directive(node, shape, &mut painter, letters.colour);
+                directive(node, shape, &mut painter, letters.colour);
                 way.at
             }
         };
@@ -162,30 +186,6 @@ impl Draft<'_> {
             ink.texts.extend(self.label_field(property, scope, meaning, &shown, place, way.at, pages));
         }
         Some(LabelDrawing { kind, net: meaning.net, x: short(way.at.x), y: short(way.at.y), bounds: shortened(bounds), ink })
-    }
-
-    /// A flag on a wire: a line with a mark at its end.
-    fn directive(&self, node: Node, shape: &str, painter: &mut Painter, own: Option<Colour>) {
-        let Some(place) = node.child("at") else { return };
-        let Some(at) = point(place) else { return };
-        // unturned it stands on the wire
-        let quarter = (place.number(2).unwrap_or(0.0).rem_euclid(360.0) / 90.0).round() as usize;
-        let way = Way { at, along: Way::WAYS[(quarter + 1) % 4] };
-        let long = node.child("length").and_then(|length| length.number(0)).unwrap_or(2.54);
-        let size = match shape {
-            "dot" => MARK * 0.7,
-            "rectangle" => MARK * 0.8,
-            _ => MARK,
-        };
-        painter.line(Role::Directive, own, PEN, &[way.at, way.point(long - size, 0.0)]);
-        let corners: &[(f64, f64)] = match shape {
-            "dot" => return painter.area(Role::Directive, own, &Shape::Circle(way.point(long, 0.0), size)),
-            "diamond" => &[(-1.0, 0.0), (0.0, 2.0), (1.0, 0.0), (0.0, -2.0)],
-            "rectangle" => &[(-1.0, -2.0), (-1.0, 2.0), (1.0, 2.0), (1.0, -2.0)],
-            _ => return painter.stroke(Role::Directive, own, PEN, Dash::Solid, &Shape::Circle(way.point(long, 0.0), size)),
-        };
-        let corners = corners.iter().map(|(ahead, aside)| way.point(long + ahead * size, aside * size)).collect();
-        painter.stroke(Role::Directive, own, PEN, Dash::Solid, &Shape::Loop(corners));
     }
 
     #[expect(clippy::too_many_arguments, reason = "all of them are what the text depends on")]
@@ -253,7 +253,7 @@ impl Draft<'_> {
                 painter.area(Role::BoxGround, Some(ground), &shape);
             }
             let stroke = Stroke::of(node);
-            painter.stroke(Role::Box, stroke.colour, stroke.width.unwrap_or(self.looks.line), Dash::Solid, &shape);
+            painter.stroke(Role::Box, stroke.colour, stroke.width.unwrap_or(self.looks.line), Kind::Solid, &shape);
             let mut drawing = BoxDrawing { sheet: below, ..BoxDrawing::default() };
             let mut whole = [at.x, at.y, at.x + size.x, at.y + size.y];
             drawing.bounds = shortened(whole);

@@ -32,10 +32,10 @@ fn numbers<const N: usize>(line: &str) -> ([f64; N], &str) {
     (numbers, words.next().unwrap_or_default())
 }
 
-fn is_on([a, b]: [Point; 2], p: Point) -> bool {
-    let (x, y) = (b.x - a.x, b.y - a.y);
-    let along = (((p.x - a.x) * x + (p.y - a.y) * y) / (x * x + y * y).max(1e-12)).clamp(0.0, 1.0);
-    (a.x + along * x - p.x).hypot(a.y + along * y - p.y) < 0.02
+fn is_on([from, to]: [Point; 2], place: Point) -> bool {
+    let (dx, dy) = (to.x - from.x, to.y - from.y);
+    let along = (((place.x - from.x) * dx + (place.y - from.y) * dy) / (dx * dx + dy * dy).max(1e-12)).clamp(0.0, 1.0);
+    (from.x + along * dx - place.x).hypot(from.y + along * dy - place.y) < 0.02
 }
 
 /// Whether some lines cover another one: at its ends and between them.

@@ -51,6 +51,11 @@ struct Taken {
     cells: Vec<u32>,
 }
 
+/// The square a length falls into, or the last one.
+fn square(value: f64, most: usize) -> usize {
+    ((value / STEP).floor().max(0.0) as usize).min(most)
+}
+
 impl Taken {
     fn new(width: f64, height: f64) -> Self {
         // no paper is larger than a few metres
@@ -59,13 +64,9 @@ impl Taken {
         Self { columns, rows, cells: vec![0; (columns + 1) * (rows + 1)] }
     }
 
-    fn cell(&self, value: f64, most: usize) -> usize {
-        ((value / STEP).floor().max(0.0) as usize).min(most)
-    }
-
     fn take(&mut self, [left, top, right, bottom]: [f64; 4]) {
-        let (from, to) = (self.cell(left, self.columns - 1), self.cell(right, self.columns - 1));
-        for row in self.cell(top, self.rows - 1)..=self.cell(bottom, self.rows - 1) {
+        let (from, to) = (square(left, self.columns - 1), square(right, self.columns - 1));
+        for row in square(top, self.rows - 1)..=square(bottom, self.rows - 1) {
             let start = (row + 1) * (self.columns + 1) + 1;
             self.cells[start + from..=start + to].fill(1);
         }
@@ -85,8 +86,8 @@ impl Taken {
         if left < 0.0 || top < 0.0 || right > wide || bottom > high {
             return false;
         }
-        let (from, to) = (self.cell(left, self.columns - 1), self.cell(right, self.columns - 1) + 1);
-        let (first, last) = (self.cell(top, self.rows - 1), self.cell(bottom, self.rows - 1) + 1);
+        let (from, to) = (square(left, self.columns - 1), square(right, self.columns - 1) + 1);
+        let (first, last) = (square(top, self.rows - 1), square(bottom, self.rows - 1) + 1);
         let at = |row: usize, column: usize| self.cells[row * (self.columns + 1) + column];
         at(last, to) + at(first, from) == at(last, from) + at(first, to)
     }
@@ -164,7 +165,9 @@ fn nets(sheet: &SheetDrawing, taken: &Taken) -> Vec<NetSpot> {
     }
     found.sort_by(|(a, _), (b, _)| b.total_cmp(a));
     let mut spots = Spots::default();
-    found.into_iter().for_each(|(_, spot)| spots.add(spot));
+    for (_, spot) in found {
+        spots.add(spot);
+    }
     // nets without such a wire
     let mut anchors: Vec<(usize, [f64; 4])> = Vec::new();
     let mut add = |net: Option<usize>, room: [f64; 4]| anchors.extend(net.map(|net| (net, room)));

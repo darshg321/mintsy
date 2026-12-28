@@ -263,10 +263,12 @@ pub struct BoxDrawing {
     pub pins: Vec<LabelDrawing>,
 }
 
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde asks this way")]
 fn is_zero(value: &f64) -> bool {
     *value == 0.0
 }
 
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde asks this way")]
 fn is_false(value: &bool) -> bool {
     !*value
 }

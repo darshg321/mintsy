@@ -1,6 +1,6 @@
 //! The paper, its border and its title block: the project's own `.kicad_wks`, or a plain one of ours with everything people look for.
 use super::ink::{Letters, Painter, Shape, colour, point};
-use super::looks::Dash;
+use super::looks::Kind;
 use super::{Draft, Ink, MIL, Role, Text};
 use crate::font;
 use crate::geometry::Point;
@@ -212,7 +212,7 @@ impl Draft<'_> {
                         }
                         let shape =
                             if node.name() == "rect" { Shape::rectangle(from, to, 0.0) } else { Shape::Line(vec![from, to]) };
-                        painter.stroke(Role::Frame, None, line, Dash::Solid, &shape);
+                        painter.stroke(Role::Frame, None, line, Kind::Solid, &shape);
                     }
                     "tbtext" => {
                         let Some(place) = at("pos").filter(|place| room.has(*place)) else { break };

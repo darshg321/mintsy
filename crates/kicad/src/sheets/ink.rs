@@ -1,5 +1,5 @@
 //! Lines, areas and texts, as they are read from the files of a schematic and as paths.
-use super::looks::{Dash, Looks};
+use super::looks::{Kind, Looks};
 use super::{Colour, Paint, Role, Text};
 use crate::drawing::Pen;
 use crate::font;
@@ -43,7 +43,7 @@ pub fn colour(node: Node) -> Option<Colour> {
 pub struct Stroke {
     /// Below 0: no line at all.
     pub width: Option<f64>,
-    pub dash: Option<Dash>,
+    pub dash: Option<Kind>,
     pub colour: Option<Colour>,
 }
 
@@ -52,7 +52,7 @@ impl Stroke {
         let Some(stroke) = node.child("stroke") else { return Self::default() };
         Self {
             width: stroke.child("width").and_then(|width| width.number(0)).filter(|width| *width != 0.0),
-            dash: stroke.text("type").and_then(Dash::of),
+            dash: stroke.text("type").and_then(Kind::of),
             colour: stroke.child("color").and_then(colour),
         }
     }
@@ -134,7 +134,7 @@ impl Shape {
                     // KiCad 6 wrote the centre instead while it was made
                     let centre = node.child("radius")?.child("at").and_then(point).map(read)?;
                     let radius = (start.x - centre.x).hypot(start.y - centre.y);
-                    let (x, y) = ((start.x + end.x) / 2.0 - centre.x, (start.y + end.y) / 2.0 - centre.y);
+                    let (x, y) = (f64::midpoint(start.x, end.x) - centre.x, f64::midpoint(start.y, end.y) - centre.y);
                     let length = x.hypot(y);
                     (length > 1e-9).then(|| Point::new(centre.x + x * radius / length, centre.y + y * radius / length))
                 });
@@ -256,21 +256,21 @@ impl<'a> Painter<'a> {
     }
 
     /// A line with a kind of its own, in pieces if it is dashed.
-    pub fn stroke(&mut self, role: Role, colour: Option<Colour>, width: f64, dash: Dash, shape: &Shape) {
+    pub fn stroke(&mut self, role: Role, colour: Option<Colour>, width: f64, dash: Kind, shape: &Shape) {
         if width <= 0.0 {
             return;
         }
-        if dash == Dash::Solid {
+        if dash == Kind::Solid {
             shape.write(self.pen(role, colour, width));
             return;
         }
         // the round ends make a dash longer and a gap shorter by one width
         let (long, dot, gap) = ((self.looks.dash - 1.0).max(0.1) * width, 0.2 * width, (self.looks.gap + 1.0) * width);
         let pattern: &[f64] = match dash {
-            Dash::Solid | Dash::Dash => &[long, gap],
-            Dash::Dot => &[dot, gap],
-            Dash::DashDot => &[long, gap, dot, gap],
-            Dash::DashDotDot => &[long, gap, dot, gap, dot, gap],
+            Kind::Solid | Kind::Long => &[long, gap],
+            Kind::Short => &[dot, gap],
+            Kind::LongShort => &[long, gap, dot, gap],
+            Kind::LongTwoShort => &[long, gap, dot, gap, dot, gap],
         };
         let pieces = cut(&shape.points(), pattern);
         let pen = self.pen(role, colour, width);

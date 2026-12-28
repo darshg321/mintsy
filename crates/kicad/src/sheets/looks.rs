@@ -5,29 +5,33 @@ use serde_json::Value;
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Dash {
+pub enum Kind {
     #[default]
     Solid,
-    Dash,
-    Dot,
-    DashDot,
-    DashDotDot,
+    /// Long and short pieces of a dashed line.
+    Long,
+    Short,
+    LongShort,
+    LongTwoShort,
 }
 
-impl Dash {
+impl Kind {
     pub fn of(name: &str) -> Option<Self> {
         Some(match name {
             "solid" => Self::Solid,
-            "dash" => Self::Dash,
-            "dot" => Self::Dot,
-            "dash_dot" => Self::DashDot,
-            "dash_dot_dot" => Self::DashDotDot,
+            "dash" => Self::Long,
+            "dot" => Self::Short,
+            "dash_dot" => Self::LongShort,
+            "dash_dot_dot" => Self::LongTwoShort,
             _ => return None,
         })
     }
 
     fn numbered(number: u64) -> Self {
-        [Self::Solid, Self::Dash, Self::Dot, Self::DashDot, Self::DashDotDot].get(number as usize).copied().unwrap_or_default()
+        [Self::Solid, Self::Long, Self::Short, Self::LongShort, Self::LongTwoShort]
+            .get(number as usize)
+            .copied()
+            .unwrap_or_default()
     }
 }
 
@@ -39,7 +43,7 @@ pub struct Class {
     pub wire: Option<f64>,
     pub bus: Option<f64>,
     pub colour: Option<Colour>,
-    pub dash: Option<Dash>,
+    pub dash: Option<Kind>,
 }
 
 /// Lengths are in millimetres, ratios in heights of the text.
@@ -92,7 +96,7 @@ impl Class {
             wire: width("wire_width"),
             bus: width("bus_width"),
             colour: value["schematic_color"].as_str().and_then(colour),
-            dash: value["line_style"].as_u64().filter(|style| *style > 0).map(Dash::numbered),
+            dash: value["line_style"].as_u64().filter(|style| *style > 0).map(Kind::numbered),
         }
     }
 
@@ -155,7 +159,7 @@ impl Looks {
             let patterns = self.patterns.iter().filter(|(_, own)| *own == class.name);
             said.contains(&class.name) || net.is_some_and(|net| patterns.clone().any(|(pattern, _)| matches(pattern, net)))
         };
-        let own = self.classes.iter().filter(by_name).fold(Class::default(), |all, class| all.or(class));
+        let own = self.classes.iter().filter(by_name).fold(Class::default(), Class::or);
         own.or(&self.default)
     }
 
@@ -246,7 +250,7 @@ mod tests {
             (class.wire.map(|width| (width / MIL).round()), class.colour, class.dash)
         };
         assert_eq!(of("GND", &[]), (Some(6.0), None, None));
-        assert_eq!(of("+5V", &[]), (Some(12.0), Some([194, 0, 0, 255]), Some(Dash::Dash)));
+        assert_eq!(of("+5V", &[]), (Some(12.0), Some([194, 0, 0, 255]), Some(Kind::Long)));
         assert_eq!(of("GND", &["wide".to_owned()]).0, Some(12.0));
         assert!((looks.junction - 36.0 * MIL).abs() < 1e-9);
     }

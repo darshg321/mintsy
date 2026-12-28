@@ -8,6 +8,7 @@ use std::path::Path;
 use std::time::Instant;
 
 /// Colours in the manner of `KiCad`'s own two themes: light ground, dark ground.
+#[expect(clippy::match_same_arms, reason = "one line for each kind of thing")]
 fn colour(role: Role) -> (&'static str, &'static str) {
     match role {
         Role::Ground => ("#ffffc2", "#2f3330"),

@@ -1,6 +1,6 @@
 //! Symbols: their drawing from the library in the file, pins with their marks and texts, and fields.
 use super::ink::{Letters, Painter, Shape, Stroke, Turn, point, turned, turned_drawing};
-use super::looks::Dash;
+use super::looks::Kind;
 use super::{
     Draft, Ink, MIL, PEN, PinDrawing, Role, SheetDrawing, SymbolDrawing, Text, around, joined, labels, short, shortened,
 };
@@ -147,7 +147,7 @@ impl Draft<'_> {
                 // it is written into the box as that is on the page
                 let letters = Letters::of(node);
                 let (upright, _) = turned(turn, super::is_upright(node), letters.side);
-                texts.extend(self.text_in(node, Role::Body, shown(node), (from, to), letters, upright));
+                texts.extend(self.text_in(node, Role::Body, &shown(node), (from, to), letters, upright));
                 around(shape.points())
             }
             _ => {
@@ -249,7 +249,7 @@ impl Draft<'_> {
             }
         }
         if matches!(pin.shape, "inverted" | "inverted_clock") {
-            painter.stroke(Role::Pin, None, PEN, Dash::Solid, &Shape::Circle(on(outside, 0.0), outside));
+            painter.stroke(Role::Pin, None, PEN, Kind::Solid, &Shape::Circle(on(outside, 0.0), outside));
         }
     }
 
