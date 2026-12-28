@@ -4,9 +4,9 @@ description = "3 A buck converter, 40 V, TO-263 and TO-220"
 manufacturer = "Texas Instruments"
 parts = ["LM2596S-ADJ/NOPB", "LM2596S-5.0/NOPB", "LM2596S-3.3/NOPB", "LM2596S-12/NOPB"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "ripple, switching noise, soft start, losses beyond a fixed efficiency"
 model = "BuckSw"
-assumed = "its active-low ON/OFF pin is ignored: always on"
 
 [[datasheet]]
 title = "SNVS124"
@@ -18,34 +18,44 @@ sha256 = "2eec90879908cf711b84d4f0c5d534c3cd12c576d25254b7019247435af4ab0f"
 SW = ["OUT", "OUTPUT", "VOUT"]
 VIN = ["+VIN", "IN"]
 FB = ["FEEDBACK"]
-NC = ["ON", "OFF", "EN", "ON/OFF"]
+EN = ["ON", "OFF", "ON/OFF"]
 GND = ["TAB"]
 
 [rules]
-vin_min = { value = 4.5, source = "recommended operating conditions" }
-vin_max = { value = 40.0, source = "recommended operating conditions" }
-amps_max = { value = 4.5, source = "electrical characteristics, current limit" }
+vin_min = { value = 4.5, page = 5, source = "operating conditions", quote = "Supply voltage 4.5 40 V" }
+vin_max = { value = 40.0, page = 5, source = "operating conditions", quote = "Supply voltage 4.5 40 V" }
+vin_abs = { value = 45.0, page = 5, source = "absolute maximum ratings", quote = "Maximum supply voltage (VIN) 45 V" }
+fb_abs = { value = 25.0, page = 5, source = "absolute maximum ratings", quote = "Feedback pin voltage –0.3 25 V" }
+en_abs = { value = 25.0, page = 4, source = "table 6-1, ON/OFF", quote = "pulling this pin above 1.3 V (up 5 ON/OFF I to a maximum of 25 V) shuts the regulator down" }
+en_low = { value = true, page = 4, source = "table 6-1, ON/OFF", quote = "voltage of approximately 1.3 V turns the regulator on, and pulling this pin above 1.3 V", derived = "on below the threshold, off above it" }
+en_float = { value = true, page = 4, source = "table 6-1, ON/OFF", quote = "the ON/OFF pin can be wired to the ground pin or it can be left open. In either case, the regulator will be in the ON condition", derived = "on when it is open" }
+enable_volts = { value = 1.3, page = 4, source = "table 6-1, ON/OFF", quote = "pulling this pin above 1.3 V" }
+amps_max = { value = 4.5, page = 7, source = "section 7.9, peak current, typical", quote = "TJ = 25°C 3.6 4.5 6.9 ICL Current limit" }
+quiescent_ua = { value = 5000, page = 7, source = "section 7.9, typical", quote = "Operating quiescent IQ See (6) 5 10 mA" }
 
 [[match]]
 when = [{ id = ["LM2596S-ADJ*", "LM2596T-ADJ*", "LM2596SX-ADJ*", "LM2596-ADJ*"] }]
-
 [match.rules]
-vref = { value = 1.23, source = "electrical characteristics by version" }
+vref = { value = 1.23, page = 6, source = "section 7.8, typical", quote = "4.5 V ≤ VIN ≤ 40 V, 0.2 A ≤ ILOAD ≤ 3 A 1.23 VFB Feedback voltage ... V" }
+efficiency = { value = 0.73, page = 6, source = "section 7.8, 12 V to 3 V at 3 A", quote = "Efficiency VIN = 12 V, VOUT = 3 V, ILOAD = 3 A 73%" }
 
 [[match]]
 when = [{ id = ["LM2596S-3.3*", "LM2596SX-3.3*", "LM2596T-3.3*"] }]
-
 [match.rules]
-vref = { value = 3.3, source = "electrical characteristics by version" }
+vref = { value = 3.3, page = 6, source = "section 7.5, output voltage, typical", quote = "4.75 V ≤ VIN ≤ 40 V, TJ = 25°C 3.168 3.3 3.432 VOUT Output voltage V" }
+vin_rated = { value = 4.75, page = 6, source = "section 7.5, output voltage, conditions", quote = "4.75 V ≤ VIN ≤ 40 V" }
+efficiency = { value = 0.73, page = 6, source = "section 7.5, 12 V in, 3 A", quote = "Efficiency VIN = 12 V, ILOAD = 3 A 73%" }
 
 [[match]]
 when = [{ id = ["LM2596S-5*", "LM2596S-5.0*", "LM2596SX-5*", "LM2596T-5*"] }]
-
 [match.rules]
-vref = { value = 5.0, source = "electrical characteristics by version" }
+vref = { value = 5.0, page = 6, source = "section 7.6, output voltage, typical", quote = "7 V ≤ VIN ≤ 40 V, TJ = 25°C 4.8 5 5.2 VOUT Output voltage V" }
+vin_rated = { value = 7.0, page = 6, source = "section 7.6, output voltage, conditions", quote = "7 V ≤ VIN ≤ 40 V" }
+efficiency = { value = 0.8, page = 6, source = "section 7.6, 12 V in, 3 A", quote = "Efficiency VIN = 12 V, ILOAD = 3 A 80%" }
 
 [[match]]
 when = [{ id = ["LM2596S-12*", "LM2596S-12.0*", "LM2596SX-12*", "LM2596T-12*"] }]
-
 [match.rules]
-vref = { value = 12.0, source = "electrical characteristics by version" }
+vref = { value = 12.0, page = 6, source = "section 7.7, output voltage, typical", quote = "15 V ≤ VIN ≤ 40 V, TJ = 25°C 11.52 12 12.48 VOUT Output voltage V" }
+vin_rated = { value = 15.0, page = 6, source = "section 7.7, output voltage, conditions", quote = "15 V ≤ VIN ≤ 40 V" }
+efficiency = { value = 0.9, page = 6, source = "section 7.7, 25 V in, 3 A", quote = "Efficiency VIN = 25 V, ILOAD = 3 A 90%" }
