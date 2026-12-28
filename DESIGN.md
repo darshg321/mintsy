@@ -467,6 +467,21 @@ needs is loaded from the library when the board is loaded, nothing else.
   tests it against its own figures.
 - Speed is a requirement: loading must cost no speed while running, and starting a board must stay well below a second.
 
+### Datasheets
+
+Every part must be checkable against its datasheet, by a person, an agent and a machine.
+
+- The library holds the document itself, in `library/datasheets/`, once even if several parts use it, under a readable name. The entry has its
+  title, revision, link and sha256. The files are part of the library on disk but not of the git history (size, and they are the makers' own).
+  `parts fetch` gets missing ones from their links and refuses a file with another hash.
+- Every figure in `[rules]`, every pinout and every other fact taken from a document says where: `page` (of the PDF file), `source` (table
+  or section) and `quote` (the few words or numbers as printed there). Models with code cite the same way at their constants.
+- `parts verify [PART]` checks this without judgement: document there, hash right, quote found on that page, value in agreement with the quote.
+  What it cannot read (a scanned table, a figure read off a curve) is listed as "to be checked by eye", never as passed.
+- Trust is separate from that: `assumed` has no document, `tested` agrees with its document by `parts verify` and its tests, `verified` also ran
+  with a real driver. Somebody other than the author has compared the entry with the document: `checked = "date, by whom"`.
+- `parts show`, MCP and page give for every figure the link and open the document at its page. Parts without a document are listed as such.
+
 ### KiCad files
 
 boardsim reads the files themselves: `.kicad_pro`, `.kicad_sch` with its sheets, `.kicad_pcb`, of KiCad 7 and every later version. KiCad does not
