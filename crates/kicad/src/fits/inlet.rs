@@ -124,11 +124,12 @@ struct Fed {
 /// part of the board makes its voltage: then the connector is an outlet.
 fn feeds(library: &Library, all: &[Component], own: &str, net: &str) -> Option<Fed> {
     // with whether it is the same supply: behind a fuse or inductor it is, behind a diode or switch others may feed it too
-    let mut nets = vec![(net.to_owned(), true)];
+    // and whether what feeds that one can reach this one: not against a diode
+    let mut nets = vec![(net.to_owned(), true, true)];
     let mut fed = Fed::default();
     let mut takes = false;
     let mut at = 0;
-    while let Some((net, is_same)) = nets.get(at).cloned() {
+    while let Some((net, is_same, reaches)) = nets.get(at).cloned() {
         at += 1;
         let here = |pin: &&Pin| pin.net.as_deref() == Some(net.as_str());
         for component in
@@ -145,9 +146,10 @@ fn feeds(library: &Library, all: &[Component], own: &str, net: &str) -> Option<F
                 "Resistor" | "Ferrite" | "Diode" | "PMosfet" | "NMosfet" | "Switch" => {
                     let is_closed = part.params.get("closed").and_then(Value::as_bool) == Some(true);
                     let is_same = is_same && (matches!(part.model.as_str(), "Resistor" | "Ferrite") || is_closed);
+                    let reaches = reaches && !(part.model == "Diode" && has(&["A"]));
                     for next in part.pins.iter().filter(|pin| pin.name != "G").filter_map(|pin| pin.net.clone()) {
-                        if !is_ground(&next) && nets.iter().all(|(net, _)| *net != next) && nets.len() < MOST_NETS {
-                            nets.push((next, is_same));
+                        if !is_ground(&next) && nets.iter().all(|(net, ..)| *net != next) && nets.len() < MOST_NETS {
+                            nets.push((next, is_same, reaches));
                         }
                     }
                 }
@@ -163,7 +165,7 @@ fn feeds(library: &Library, all: &[Component], own: &str, net: &str) -> Option<F
                         if is_same {
                             return None;
                         }
-                        fed.others = true;
+                        fed.others |= reaches;
                     }
                     let supplies: Vec<&str> = model.supplies.iter().map(|(plus, _)| *plus).collect();
                     if has(&supplies) {
@@ -174,7 +176,7 @@ fn feeds(library: &Library, all: &[Component], own: &str, net: &str) -> Option<F
             }
         }
     }
-    fed.nets = nets.into_iter().filter(|(_, is_same)| *is_same).map(|(net, _)| net).collect();
+    fed.nets = nets.into_iter().filter(|(_, is_same, _)| *is_same).map(|(net, ..)| net).collect();
     takes.then_some(fed)
 }
 

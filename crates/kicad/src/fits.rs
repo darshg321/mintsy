@@ -333,6 +333,9 @@ mod tests {
         let probe = "J7 Connector_Generic:Conn_01x03 1=/PROBE 2=/5V 3=GND";
         let regulator = "U1 Regulator_Linear:AMS1117-3.3 1:GND=GND 2:VO=+3V3 3:VI=/5V";
         assert_eq!(found(&[usb, diode, probe, regulator]), one("CABLE-J2", "UsbHost", true));
+        // the other way round USB cannot feed it
+        let away = "D1 Device:D_Schottky 1:K=VBUS 2:A=/5V";
+        assert_eq!(found(&[usb, away, probe, regulator]).len(), 2);
         // one supply for a net: the jack, not the header of the fan beside it, whichever comes first
         let fan = "J0 Connector_Generic:Conn_01x04 1=GND 2=/5V 3=/TACH 4=/PWM";
         let buck = "U1 Regulator_Linear:AMS1117-3.3 1:GND=GND 2:VO=+3V3 3:VI=/5V";
