@@ -27,6 +27,8 @@ const HEARD_AGAIN: u32 = 2000;
 /// It is left alone for this long, twice as long the next time, and so on up to the longest.
 const REST: Ns = 1_000_000;
 const REST_MAX: Ns = 16_000_000;
+/// And longer if finding out again that it does not settle takes much work: on average no more than this for each millisecond.
+const WORK_PER_MS: u64 = 20_000;
 /// Timers that expire within `REST`: that many are a gigahertz, which nothing here does.
 const TIMERS_MAX: u32 = 1_000_000;
 /// The culprits are found among the next ones, and get this many per `REST` from then on.
@@ -264,9 +266,14 @@ impl Fabric {
         for part in std::mem::take(&mut self.unrest.parts) {
             self.waiting.add(part);
         }
+        let before = self.work();
         self.unrest.again = true;
         self.settle_down();
         self.unrest.again = false;
+        if let Some(until) = self.unrest.until {
+            let dear = (self.work() - before) / WORK_PER_MS * 1_000_000;
+            self.unrest.until = Some(until.max(self.core.now + dear));
+        }
     }
 
     /// An edge of a clock, of which there can be several to a timer.

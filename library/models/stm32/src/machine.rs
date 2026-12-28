@@ -220,7 +220,13 @@ impl<A: Arch> Stm32<A> {
                 self.check_board();
                 self.check_at = now + HOUSEKEEPING;
             }
-            let until = end.min(self.check_at);
+            let mut until = end.min(self.check_at);
+            if self.held != Held::NoPower {
+                if now >= self.meter_at {
+                    self.meter_supply();
+                }
+                until = until.min(self.meter_at);
+            }
             if self.held == Held::Running && self.lockup.is_none() { self.run_cpu(until)? } else { self.run_board(until) }
         }
         self.lockup.clone().map_or(Ok(()), Err)
@@ -415,7 +421,6 @@ impl<A: Arch> Stm32<A> {
             }
             _ => {}
         }
-        self.meter_supply();
         self.check_cable();
     }
 
@@ -490,23 +495,23 @@ impl<A: Arch> Stm32<A> {
     }
     /// Passes the supply current on to the board: an average over the time since the last look, as an ammeter shows it.
     fn meter_supply(&mut self) {
-        let now = self.now();
-        if now < self.meter_at {
-            return;
-        }
-        self.meter_at = now + METER_WINDOW;
+        // at round times, however long the steps are in which the chip is run
+        self.meter_at = (self.now() / METER_WINDOW + 1) * METER_WINDOW;
         let before = std::mem::replace(&mut self.metered, [self.cpu.cycles(), self.cpu.slept()]);
         let [ran, slept] = [0, 1].map(|n| self.metered[n].saturating_sub(before[n]) as f64);
         let asleep = if ran > 0.0 { (slept / ran).min(1.0) } else { 0.0 };
         let supply = self.supplies.iter().copied().find(|pin| self.soc.fabric.net_of(*pin).is_some());
         if let (Some(amps), Some(pin)) = (self.meter.change(self.soc.clock.hz(), &self.soc.rcc.enr, asleep), supply) {
+            // the board may not have heard of the chip for a while
+            self.soc.fabric.advance_to(self.now());
             self.soc.fabric.load(pin, amps);
+            self.soc.pump(&mut self.mem);
         }
     }
 
     fn power_lost(&mut self) {
         self.held = Held::NoPower;
-        self.meter.amps = 0.0;
+        (self.meter.amps, self.meter_at) = (0.0, 0);
         for pin in self.supplies.clone() {
             self.soc.fabric.load(pin, 0.0);
         }
