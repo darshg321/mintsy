@@ -322,6 +322,11 @@ mod tests {
             volts(&["J5 Connector:Screw_Terminal_01x01 1=+24V", "J6 Connector:Screw_Terminal_01x01 1=GND", regulator]),
             Some((24.0, false))
         );
+        // what a converter makes behind its inductor comes out there, and does not go in
+        let converter = "U1 Regulator_Switching:TPS5430DDA 7:VIN=/VM 6:GND=GND 8:PH=/SW 4:VSENSE=/FB 5:ENA=- 1:BOOT=/B";
+        let inductor = "L1 Device:L 1=/SW 2=+3V3";
+        let user = "U2 Regulator_Linear:AMS1117-1.8 1:GND=GND 2:VO=+1V8 3:VI=+3V3";
+        assert_eq!(found(&["J1 Connector_Generic:Conn_01x02 1=+3V3 2=GND", converter, inductor, user]), []);
         // one supply for a net: the jack, not the header of the fan beside it, whichever comes first
         let fan = "J0 Connector_Generic:Conn_01x04 1=GND 2=/5V 3=/TACH 4=/PWM";
         let buck = "U1 Regulator_Linear:AMS1117-3.3 1:GND=GND 2:VO=+3V3 3:VI=/5V";
