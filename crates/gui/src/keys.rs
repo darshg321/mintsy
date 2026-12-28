@@ -86,7 +86,12 @@ pub static DEEDS: &[Deed] = &[
     deed(Action::BottomDock, "Tools", "The dock at the bottom", &["Ctrl+J"]),
     deed(Action::RightDock, "What is chosen", "The dock at the right: the part or net that was clicked", &["Ctrl+Alt+B"]),
     deed(Action::Open(Tool::Problems), "Problems", "What is wrong with the board", &["Ctrl+Shift+D"]),
-    deed(Action::Open(Tool::Review), "Review", "What the layout does: what matters here, what is fine, and whether it can be made", &["Ctrl+Shift+V"]),
+    deed(
+        Action::Open(Tool::Review),
+        "Review",
+        "What the layout does: what matters here, what is fine, and whether it can be made",
+        &["Ctrl+Shift+V"],
+    ),
     deed(Action::Open(Tool::Console), "Console", "What the board prints, and a line to answer", &["Ctrl+`"]),
     deed(Action::Open(Tool::Signals), "Signals", "Record nets: levels with decoded bytes, or voltages", &["Ctrl+Shift+S"]),
     deed(Action::Open(Tool::Power), "Power", "Voltages of the supplies, and what is drawn from them", &["Ctrl+Shift+W"]),

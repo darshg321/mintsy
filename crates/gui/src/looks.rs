@@ -51,8 +51,7 @@ fn without_nothing(value: Value) -> Option<Value> {
         Value::Null => None,
         Value::Array(list) => Some(list.into_iter().filter_map(without_nothing).collect()),
         Value::Object(table) => {
-            let table: Map<_, _> =
-                table.into_iter().filter_map(|(key, value)| Some((key, without_nothing(value)?))).collect();
+            let table: Map<_, _> = table.into_iter().filter_map(|(key, value)| Some((key, without_nothing(value)?))).collect();
             Some(table.into())
         }
         value => Some(value),

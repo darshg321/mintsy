@@ -60,14 +60,16 @@ fn name(app: &mut App, ui: &mut Ui) {
     icons::focus_ring(ui, &button);
     if app.board.as_ref().is_some_and(|board| board.project.is_none()) {
         let text = dim(ui, "not saved");
-        ui.label(text).on_hover_text("This board is only looked at. Its menu can make it a project, which keeps everything about it.");
+        ui.label(text)
+            .on_hover_text("This board is only looked at. Its menu can make it a project, which keeps everything about it.");
     }
     let mut wanted = None;
     let mut to_load = None;
     egui::Popup::menu(&button).gap(4.0).show(|ui| {
         ui.set_min_width(260.0);
         if app.board.is_some() {
-            let folder = if app.board.as_ref().is_some_and(|board| board.project.is_some()) { Action::ShowFiles } else { Action::Keep };
+            let folder =
+                if app.board.as_ref().is_some_and(|board| board.project.is_some()) { Action::ShowFiles } else { Action::Keep };
             for action in [Action::Restart, Action::PowerCycle, Action::SwitchOff, folder] {
                 if entry(app, ui, action) {
                     wanted = Some(action);

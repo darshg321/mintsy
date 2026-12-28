@@ -70,7 +70,8 @@ fn paint(picture: &Picture, paper: Paper) -> ColorImage {
         theme::coat(sheets.mask_colour.as_deref(), sheets.silk_colour.as_deref(), &paper.coat)
     };
     let mut mesh = Mesh::default();
-    let mut put = |patch, colour| lay(&mut mesh, patch, colour, &place, Rect::from_min_size(Pos2::ZERO, vec2(width, height)), 1.0);
+    let mut put =
+        |patch, colour| lay(&mut mesh, patch, colour, &place, Rect::from_min_size(Pos2::ZERO, vec2(width, height)), 1.0);
     picture.outline.iter().for_each(|patch| put(patch, coat.mask));
     let sheet = |ink: &Ink| match ink {
         Ink::Zone(_) => Some((0, coat.zone)),

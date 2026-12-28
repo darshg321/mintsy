@@ -249,7 +249,7 @@ pub fn drops(app: &mut App, ui: &Ui) {
         let room = ui.content_rect().shrink(8.0);
         ui.painter().rect_stroke(room, 6.0, Stroke::new(2.0, theme::of(ui).accent), StrokeKind::Inside);
     }
-    if let Some(path) = dropped.filter(|_| !app.start.is_loading()) {
+    if let Some(path) = dropped.filter(|path| !app.start.is_loading() && !app.offer_program(path)) {
         app.load(&path.to_string_lossy());
     }
 }

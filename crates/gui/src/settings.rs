@@ -63,7 +63,15 @@ pub struct Settings {
 impl Settings {
     pub fn new(shelf: &Shelf) -> Self {
         let config = shelf.settings_file().map_or_else(Config::none, Config::at);
-        Self { config, themes: themes::all(Vec::new()).0, page: None, search: String::new(), is_new: false, waiting: None, dialog: None }
+        Self {
+            config,
+            themes: themes::all(Vec::new()).0,
+            page: None,
+            search: String::new(),
+            is_new: false,
+            waiting: None,
+            dialog: None,
+        }
     }
     pub fn open(&mut self, page: Page) {
         (self.page, self.is_new) = (Some(page), true);

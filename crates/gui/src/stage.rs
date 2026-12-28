@@ -450,7 +450,8 @@ impl Stage {
             let radius = if note.is_here { 11.0 } else { 6.0 };
             ui.painter().circle_stroke(at, radius, Stroke::new(4.0, c.ground.gamma_multiply(0.7)));
             ui.painter().circle_stroke(at, radius, Stroke::new(2.0, colour));
-            let response = ui.interact(Rect::from_center_size(at, vec2(20.0, 20.0)), ui.scope_id().with(("note", index)), Sense::click());
+            let response =
+                ui.interact(Rect::from_center_size(at, vec2(20.0, 20.0)), ui.scope_id().with(("note", index)), Sense::click());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &note.says));
             icons::focus_ring(ui, &response);
             if response.clicked() {

@@ -317,7 +317,8 @@ fn head(app: &mut App, ui: &mut Ui) {
             if app.review.makers.is_empty() {
                 return;
             }
-            let title = |name: &str| app.review.makers.iter().find(|(own, _)| own == name).map_or(name, |(_, title)| title).to_owned();
+            let title =
+                |name: &str| app.review.makers.iter().find(|(own, _)| own == name).map_or(name, |(_, title)| title).to_owned();
             let list = ComboBox::from_id_salt("maker").selected_text(title(&app.review.maker)).width(150.0).show_ui(ui, |ui| {
                 for (name, title) in &app.review.makers {
                     if ui.selectable_label(*name == app.review.maker, title).clicked() {

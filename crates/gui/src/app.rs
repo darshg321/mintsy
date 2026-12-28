@@ -4,8 +4,8 @@ use crate::controls::Sliders;
 use crate::hands::{Finger, Hands};
 use crate::keys::{Action, Keys};
 use crate::link::{Asked, Link, Wake};
-use crate::looks::Looks;
 use crate::live::{Board, Now, Problem};
+use crate::looks::Looks;
 use crate::palette::Palette;
 use crate::report::{Busy, Report};
 use crate::ruler::Ruler;
@@ -435,6 +435,7 @@ impl App {
             self.problem = None;
             self.hands = Hands::default();
             self.console = Console::default();
+            (self.programs, self.faults, self.sliders) = (Programs::default(), Faults::default(), Sliders::default());
         }
         self.detail = chosen::Detail::default();
         self.supplied.forget();

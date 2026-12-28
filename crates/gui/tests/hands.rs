@@ -612,6 +612,21 @@ fn another_board_takes_the_place_of_the_first() {
     let _ = std::fs::remove_dir_all(more);
 }
 
+#[test]
+fn a_program_that_is_dropped_waits_in_the_field_of_its_processor() {
+    let mut bench = Bench::new();
+    let file = bench.folder.join("new.elf");
+    std::fs::write(&file, "").unwrap();
+    bench.app_mut().offer_program(&file);
+    bench.pass(20);
+    assert_eq!(bench.app().docks.tool, Some(gui::tools::Tool::Programs));
+    let label = format!("Program for {}", bench.app().board.as_ref().unwrap().spec.processors[0]);
+    let field = bench.harness.get_by_label(&label).accesskit_node().value().unwrap_or_default();
+    assert!(field.ends_with("new.elf"), "{field}");
+    let drawing = bench.folder.join("other.kicad_pcb");
+    assert!(!bench.app_mut().offer_program(&drawing), "that is a board");
+}
+
 /// Everything in a folder and below it.
 fn files(folder: &Path) -> usize {
     let inside = |entry: std::fs::DirEntry| if entry.path().is_dir() { files(&entry.path()) } else { 1 };
@@ -698,10 +713,11 @@ fn a_board_that_cannot_be_loaded_is_explained() {
 fn the_console_shows_what_a_real_board_prints() {
     let board = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boards/ultisense/board.toml");
     let mut bench = Bench::empty(Shelf::none());
-    bench.app_mut().load(&board.to_string_lossy());
+    bench.app_mut().look(&board.to_string_lossy());
     let start = Instant::now();
     while bench.app().board.is_none() {
-        if bench.is_there("cannot read") || bench.is_there("no such") || start.elapsed() > PATIENCE {
+        assert!(start.elapsed() < PATIENCE, "neither the board nor a reason");
+        if bench.is_there("cannot read") || bench.is_there("no such") {
             eprintln!("skipped: Ultisense is not on this computer");
             return;
         }

@@ -140,7 +140,8 @@ pub fn show(app: &mut App, ui: &mut Ui) -> Option<(String, Decision)> {
                     ui.label(RichText::new(short_path(&plan.folder)).font(theme::mono()));
                 });
                 if plan.is_new && Path::new(&plan.folder) != expand(question.folder.trim()) {
-                    let text = dim(ui, "There are other things in the folder that you chose, so the project gets one of its own in it.");
+                    let text =
+                        dim(ui, "There are other things in the folder that you chose, so the project gets one of its own in it.");
                     ui.add(egui::Label::new(text).wrap());
                 }
             }
