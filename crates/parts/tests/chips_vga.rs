@@ -34,6 +34,8 @@ struct Bench {
     /// By colour, highest bit first.
     colours: Vec<Vec<PinId>>,
     syncs: [PinId; 2],
+    /// The bits on the converter.
+    bits: [u8; 3],
     now: f64,
 }
 
@@ -71,13 +73,14 @@ impl Bench {
         nets.sort();
         nets.dedup();
         let spec = BoardSpec { name: "vga".into(), processors: vec!["U1".into()], nets, parts, faults: Vec::new() };
-        let fabric = Fabric::new(&spec, parts::model).unwrap();
+        let mut fabric = Fabric::new(&spec, parts::model).unwrap();
         let chip = fabric.part("U1").unwrap();
         let find = |name: &str| fabric.pin_of(chip, name).unwrap();
         let bits = |(name, dac): (&&str, &[f64])| (0..dac.len()).map(|bit| find(&format!("{name}{bit}"))).collect();
-        let colours = NAMES.iter().zip(DAC).map(bits).collect();
+        let colours: Vec<Vec<PinId>> = NAMES.iter().zip(DAC).map(bits).collect();
         let syncs = ["HSYNC", "VSYNC"].map(find);
-        Self { fabric, colours, syncs, now: 1e6 }
+        colours.iter().flatten().for_each(|pin| fabric.drive(*pin, 0.0, OUTPUT_OHMS));
+        Self { fabric, colours, syncs, bits: [0; 3], now: 1e6 }
     }
 
     /// Sends frames whose pixels are `picture(x, y)`: red, green and blue as the bits on the converter.
@@ -98,9 +101,10 @@ impl Bench {
                 self.fabric.drive(self.syncs[1], level((row == frame[1]) == positive[1]), OUTPUT_OHMS);
             }
             let bits = if x < line[0] && y < frame[0] { picture(x, y) } else { [0; 3] };
-            for (pins, bits) in self.colours.iter().zip(bits) {
-                for (index, pin) in pins.iter().rev().enumerate() {
-                    self.fabric.drive(*pin, level(bits >> index & 1 == 1), OUTPUT_OHMS);
+            let before = std::mem::replace(&mut self.bits, bits);
+            for (pins, (old, new)) in self.colours.iter().zip(before.into_iter().zip(bits)).filter(|(_, (old, new))| old != new) {
+                for (index, pin) in pins.iter().rev().enumerate().filter(|(index, _)| (old ^ new) >> index & 1 == 1) {
+                    self.fabric.drive(*pin, level(new >> index & 1 == 1), OUTPUT_OHMS);
                 }
             }
         }
@@ -150,7 +154,7 @@ fn close(value: &Value, wanted: f64) {
 
 /// Something else in every pixel, and nothing that repeats from line to line.
 fn busy(x: u64, y: u64) -> [u8; 3] {
-    let mixed = (x * 7 + y * 13) ^ (x * y >> 3);
+    let mixed = (x * 7 + y * 13) ^ ((x * y) >> 3);
     [(mixed & 7) as u8, (mixed >> 3 & 7) as u8, (mixed >> 6 & 3) as u8]
 }
 
