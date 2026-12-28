@@ -52,6 +52,8 @@ struct Sht4x {
     thermal_resistance: f64,
     /// Supply voltage and share of the nominal heater power there.
     heater_shares: Vec<[f64; 2]>,
+    /// That share for the pulse that runs.
+    heating: f64,
     serial: [u16; 3],
 
     air: Air,
@@ -76,6 +78,7 @@ pub fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
         heater_times: micros(figures.list("heater_us")).try_into().unwrap_or_default(),
         thermal_resistance: figures.number("thermal_resistance"),
         heater_shares: shares.filter_map(pair).collect(),
+        heating: 1.0,
         serial: serial(&spec.reference),
         air: Air::default(),
         noise: Noise::new(&spec.reference),
@@ -160,6 +163,7 @@ impl Device for Sht4x {
         };
         let heating = job.heater.map_or(0, |heater| self.heater_times[usize::from(!heater.long)]);
         self.busy = Some(job);
+        self.heating = self.heater_share(io.io_volts());
         self.wait.begin(io, heating + self.longest[job.precision]);
         io.after(heating + self.durations[job.precision], MEASURED);
         true
@@ -178,8 +182,8 @@ impl Device for Sht4x {
     fn drawing(&self) -> [(&'static str, f64); 2] {
         match self.busy {
             None => [("idle", 1.0), ("", 0.0)],
-            // the figure of the heater is the one for 200 mW
-            Some(Job { heater: Some(heater), .. }) => [("heater", heater.watts / 0.2), ("", 0.0)],
+            // The figure of the heater is the one for 200 mW, and the current is taken to follow the power.
+            Some(Job { heater: Some(heater), .. }) => [("heater", heater.watts / 0.2 * self.heating), ("", 0.0)],
             Some(_) => [("measure", 1.0), ("", 0.0)],
         }
     }

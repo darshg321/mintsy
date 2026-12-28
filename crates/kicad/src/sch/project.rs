@@ -18,6 +18,9 @@ pub struct Project {
     pub unit_separator: Option<char>,
     /// "A" or "1".
     pub first_unit: Option<char>,
+    /// Settings of the schematic, with those of its looks, and of its nets.
+    pub schematic: Value,
+    pub nets: Value,
 }
 
 #[derive(Debug, Default)]
@@ -64,6 +67,8 @@ impl Project {
             variants: list(&schematic["variants"]).iter().map(|variant| text(&variant["name"])).collect(),
             unit_separator: letter("subpart_id_separator"),
             first_unit: letter("subpart_first_id"),
+            schematic: schematic.clone(),
+            nets: file["net_settings"].clone(),
         })
     }
 

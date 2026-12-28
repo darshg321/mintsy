@@ -3,6 +3,7 @@ description = "5 V 1 A linear regulator"
 manufacturer = "onsemi"
 parts = ["MC7805CTG", "L7805CV"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "noise, transients, foldback of the current limit, heat"
 model = "Ldo"
 functions = { IN = ["VI", "VIN", "INPUT"], OUT = ["VO", "VOUT", "OUTPUT"], GND = ["COM"] }
@@ -13,11 +14,13 @@ url = "https://www.onsemi.com/pdf/datasheet/mc7800-d.pdf"
 sha256 = "93fceaba6089c75019b91f7ed165bbb80db3392318ce6d1541c4e9c1021b59aa"
 
 [rules]
-volts = { value = 5.0, source = "MC7805 table" }
-dropout = { value = 2.0, source = "electrical characteristics, at 1 A" }
-vin_min = { value = 2.0, source = "dropout only; no lockout" }
-vin_max = { value = 35.0, source = "maximum ratings" }
-amps_max = { value = 2.2, source = "electrical characteristics, peak output current" }
+volts = { value = 5.0, page = 3, source = "MC7805C, typical", quote = "Output Voltage (TJ = 25°C) VO 4.8 5.0 5.2 4.8 5.0 5.2 Vdc" }
+dropout = { value = 2.0, page = 3, source = "electrical characteristics, at 1 A, typical", quote = "Dropout Voltage (IO = 1.0 A, TJ = 25°C) VI − VO − 2.0 − − 2.0 − Vdc" }
+vin_min = { value = 2.0, page = 3, source = "electrical characteristics, dropout", quote = "Dropout Voltage (IO = 1.0 A, TJ = 25°C) VI − VO − 2.0 − − 2.0 − Vdc", derived = "there is no lockout: nothing comes out below the dropout" }
+vin_max = { value = 35.0, page = 1, source = "maximum ratings", quote = "Input Voltage (5.0 − 18 V) VI 35" }
+vin_abs = { value = 35.0, page = 1, source = "maximum ratings", quote = "Input Voltage (5.0 − 18 V) VI 35" }
+amps_max = { value = 2.2, page = 3, source = "electrical characteristics, peak output current, typical", quote = "Peak Output Current (TJ = 25°C) Imax − 2.2 − − 2.2 − A" }
+quiescent_ua = { value = 3200, page = 3, source = "electrical characteristics, typical", quote = "Quiescent Current IB − 3.2 8.0 − 3.2 6.5 mA" }
 
 [[match]]
 when = [{ id = ["L7805*", "LM7805*", "MC7805*", "UA7805*", "KA7805*"] }]

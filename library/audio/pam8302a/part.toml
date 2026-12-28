@@ -4,6 +4,7 @@ manufacturer = "Diodes Incorporated"
 parts = ["PAM8302AASCR", "PAM8302AADCR", "PAM8302A"]
 lcsc = ["C113367", "C112137"]
 status = "tested"
+checked = "2026-12-28, by agent facts-a"
 leaves_out = "supply current of the sound, protection against shorts and heat, distortion, noise, corner frequency of the input capacitor"
 model = "SpeakerAmp"
 
@@ -22,18 +23,21 @@ VDD = ["VCC"]
 SHDN = ["SD"]
 
 [rules]
-supply = { value = [2.0, 5.5], source = "electrical characteristics" }
-supply_max = { value = 6.0, source = "absolute maximum ratings" }
-input_volts = { value = [0.4, 1.2], source = "electrical characteristics, SHD input low and high" }
-gain = { value = 15, source = "maximum gain: 150k / 10k" }
-input_ohms = { value = 10000, source = "maximum gain: least RI" }
-rest_share = { value = 0.5, source = "functional block diagram; no value given" }
-rds_on = { value = 0.65, source = "electrical characteristics: 0.45 Ohm P and 0.20 Ohm N MOSFET, typical" }
-supply_amps = { value = 0.004, source = "electrical characteristics, quiescent current, typical" }
-start_us = { value = 10000, source = "system start-up timing recommendation: typically 10 ms" }
+supply = { value = [2.0, 5.5], page = 3, source = "electrical characteristics", quote = "Supply Voltage Range VDD — 2.0 — 5.5 V" }
+supply_max = { value = 6.0, page = 2, source = "absolute maximum ratings", quote = "Supply Voltage at No Input Signal 6.0 V" }
+input_volts = { value = [0.4, 1.2], page = 3, source = "electrical characteristics, SHD input low and high", quote = ["SHD Input Low VSL — — — 0.4", "SHD Input High VSH — 1.2 — —"] }
+gain = { value = 15, page = 7, source = "maximum gain", quote = "The PAM8302A sets maximum RF = 150kΩ, minimum RI = 10kΩ, so the maximum closed-gain around 23.5dB", derived = "150 k / 10 k = 15" }
+input_ohms = { value = 10000, page = 7, source = "maximum gain", quote = "minimum RI = 10kΩ" }
+rest_share = { value = 0.5, source = "not in the datasheet: half of the supply, as usual" }
+rds_on = { value = 0.65, page = 3, source = "electrical characteristics, typical", quote = ["P MOSFET — 0.45 0.50", "N MOSFET — 0.20 0.25"], derived = "0.45 + 0.20 ohms, one of each in the way" }
+supply_amps = { value = 0.004, page = 3, source = "electrical characteristics, typical", quote = "Quiescent Current IQ No Load — 4 8 mA" }
+start_us = { value = 10000, source = "not in the datasheet: an assumption. Page 8 only recommends to release SD about 10 ms after the supply" }
 
 [[package]]
 footprint = ["*SOP-8*", "*SOIC-8*", "*SO-8*", "*MSOP*8*"]
+page = 2
+source = "typical applications circuit; the pin assignment of page 1 is a picture and says the same, with 2 as NC"
+quote = ["IN+ 3", "IN- 4", "5 VO+", "VDD 0.1µF 6", "7 GND", "8 VO-", "SD 1"]
 pads = { 1 = "SHDN", 2 = "NC", 3 = "1IN+", 4 = "1IN-", 5 = "1OUT+", 6 = "VDD", 7 = "GND", 8 = "1OUT-" }
 
 [[match]]

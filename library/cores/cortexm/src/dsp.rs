@@ -1,5 +1,6 @@
 //! The DSP extension: parallel arithmetic, halfword multiplies and saturating sums. DDI 0403E, A4.4.
 
+use crate::Arch;
 use crate::alu::{signed_saturate, unsigned_saturate};
 use crate::cpu::Cpu;
 
@@ -12,7 +13,7 @@ const fn join(bottom: i32, top: i32) -> u32 {
     bottom as u32 & 0xFFFF | ((top as u32) << 16)
 }
 
-impl Cpu {
+impl<A: Arch> Cpu<A> {
     /// `raw` has been checked by the decoder; anything unknown does nothing.
     #[inline(never)]
     pub(crate) fn dsp(&mut self, raw: u32) {

@@ -2,6 +2,7 @@ name = "D flip-flops"
 description = "74x74, 1G74, 2G74, 1G79, 1G175, CD4013"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random"
 model = "Logic"
 by_pad = true
@@ -32,6 +33,9 @@ url = "https://www.ti.com/lit/ds/symlink/cd4013b.pdf"
 sha256 = "426ea8a5c9f8f4d01e34d55d389a8b9d4c6d35ff0bb6f663f3c01b3e009d44ff"
 
 [[cell]]
+page = 11
+source = "function table"
+quote = ["L H X X H L", "H L X X L H", "L L X X H(1) H(1)", "H H ↑ H H L", "H H ↑ L L H", "H H L X Q0 Q0"]
 units = "12"
 in = ["#PRE", "#CLR", "#CLK", "#D"]
 out = ["#Q", "#QN"]
@@ -42,6 +46,9 @@ when = [{ logic = ["74"] }]
 
 [[match.package]]
 footprint = ["*"]
+page = 3
+source = "pin functions; 1Q and 2Q inverted are 6 and 8"
+quote = ["1 CLR 1", "1D 2", "1CLK 3", "1Q 5", "GND 7"]
 pads = { 1 = "1CLR", 2 = "1D", 3 = "1CLK", 4 = "1PRE", 5 = "1Q", 6 = "1QN", 7 = "GND", 8 = "2QN", 9 = "2Q", 10 = "2PRE", 11 = "2CLK", 12 = "2D", 13 = "2CLR", 14 = "VCC" }
 
 [[match]]
@@ -49,6 +56,10 @@ when = [{ logic = ["1G74", "2G74"], pins = 8 }]
 
 [[match.package]]
 footprint = ["", "*SOP-8*", "*SOP8*", "*SM8*", "*SSOP*", "*DCT*", "*DCU*"]
+datasheet = "SCES203 (SN74LVC2G74)"
+page = 3
+source = "figure 5-1, from above, DCT and DCU: Q inverted is 3"
+quote = ["CLK 1", "D 2", "GND 4", "5 Q"]
 pads = { 1 = "1CLK", 2 = "1D", 3 = "1QN", 4 = "GND", 5 = "1Q", 6 = "1CLR", 7 = "1PRE", 8 = "VCC" }
 
 [[match]]
@@ -56,9 +67,17 @@ when = [{ logic = ["4013"] }]
 
 [[match.package]]
 footprint = ["*"]
+datasheet = "SCHS023 (CD4013B)"
+page = 3
+source = "pin functions"
+quote = ["1 Q1", "3 CLOCK1", "4 RESET1", "5 D1", "6 SET1", "7 VSS", "8 SET2", "9 D2", "10 RESET2", "11 CLOCK2", "13 Q2", "14 VDD"]
 pads = { 1 = "1Q", 2 = "1QN", 3 = "1CLK", 4 = "1CLR", 5 = "1D", 6 = "1PRE", 7 = "GND", 8 = "2PRE", 9 = "2D", 10 = "2CLR", 11 = "2CLK", 12 = "2QN", 13 = "2Q", 14 = "VCC" }
 
 [[match.cell]]
+datasheet = "SCHS023 (CD4013B)"
+page = 10
+source = "function table, in the order clock, set, reset, D"
+quote = ["↑ 0 0 0 0 1", "↑ 0 0 1 1 0", "X 0 1 X 0 1", "X 1 0 X 1 0", "X 1 1 X 1 1"]
 units = "12"
 in = ["#PRE", "#CLR", "#CLK", "#D"]
 out = ["#Q", "#QN"]
@@ -69,9 +88,17 @@ when = [{ logic = ["1G79"], pins = 5 }]
 
 [[match.package]]
 footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+datasheet = "SCES220 (SN74LVC1G79)"
+page = 3
+source = "pin functions"
+quote = ["D 1", "CLK 2", "GND 3", "4 Q", "5 VCC"]
 pads = { 1 = "1D", 2 = "1CLK", 3 = "GND", 4 = "1Q", 5 = "VCC" }
 
 [[match.cell]]
+datasheet = "SCES220 (SN74LVC1G79)"
+page = 12
+source = "function table"
+quote = ["↑ H H", "↑ L L", "L X Q0"]
 units = "12"
 in = ["#CLK", "#D"]
 out = ["#Q"]
@@ -82,9 +109,17 @@ when = [{ logic = ["1G175"], pins = 6 }]
 
 [[match.package]]
 footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+datasheet = "SCES560 (SN74LVC1G175)"
+page = 3
+source = "pin functions"
+quote = ["CLK 1", "GND 2", "D 3", "4 Q", "5 VCC", "6 CLR"]
 pads = { 1 = "1CLK", 2 = "GND", 3 = "1D", 4 = "1Q", 5 = "VCC", 6 = "1CLR" }
 
 [[match.cell]]
+datasheet = "SCES560 (SN74LVC1G175)"
+page = 11
+source = "function table"
+quote = ["H ↑ L L", "H ↑ H H", "H H or L X Q0", "L X X L"]
 units = "1"
 in = ["#CLR", "#CLK", "#D"]
 out = ["#Q"]

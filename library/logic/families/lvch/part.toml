@@ -3,6 +3,7 @@ description = "Levels and drive of the LVCH family"
 family = "LVCH"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current"
 
 [[datasheet]]
@@ -11,8 +12,8 @@ url = "https://www.ti.com/lit/ds/symlink/sn74lvch16t245.pdf"
 sha256 = "faaa5018b8a37d6725ec8dfb2d5b5a03f8ea16767eae391744035753781e62a1"
 
 [rules]
-supply = { value = [1.65, 5.5], source = "Recommended Operating Conditions" }
-levels = { value = [{ from = 0, share = [0.35, 0.65] }, { from = 2.3, volts = [0.7, 1.7] }, { from = 2.7, volts = [0.8, 2.0] }, { from = 4.5, share = [0.3, 0.7] }], source = "Recommended Operating Conditions: highest low and lowest high input from a supply of `from` volts, in volts or as a share of the supply" }
-ohms = { value = 20, source = "VOL and VOH at the rated current, as a resistance" }
-input_max = { value = 6.5, source = "absolute maximum ratings, whatever the supply is" }
-open_input = { value = "hold", source = "bus hold: an open input keeps its last level" }
+supply = { value = [1.65, 5.5], page = 7, source = "Recommended Operating Conditions", quote = ["VCCA 1.65 5.5", "VCCB 1.65 5.5"] }
+levels = { value = [{ from = 0, share = [0.35, 0.65] }, { from = 1.96, share = [0.3, 0.7] }, { from = 2.3, volts = [0.7, 1.7] }, { from = 2.71, share = [0.3, 0.7] }, { from = 3.0, volts = [0.8, 2.0] }, { from = 3.61, share = [0.3, 0.7] }], page = 7, source = "Recommended Operating Conditions: highest low and lowest high input from a supply of `from` volts, in volts or as a share of the supply. Between the ranges of the table note 4 applies", quote = ["1.65 V to 1.95 V VCCI × 0.65", "3 V to 3.6 V 2", "4.5 V to 5.5 V VCCI × 0.7", "1.65 V to 1.95 V VCCI × 0.35", "3 V to 3.6 V 0.8", "4.5 V to 5.5 V VCCI × 0.3", "For VCCI values not specified in the data sheet, VIH min = VCCI × 0.7 V, VIL max = VCCI × 0.3 V"], derived = "as printed; 1.96, 2.71 and 3.61 V are just outside the ranges up to 1.95, 2.7 and 3.6 V" }
+ohms = { value = 23, page = 8, source = "VOL at most at 24 mA, as a resistance", quote = "IOL = 24 mA, VI = VIL 3 V 3 V 0.55", derived = "0.55 V / 24 mA = 23 ohms" }
+input_max = { value = 6.5, page = 6, source = "absolute maximum ratings, whatever the supply is", quote = "VI Input voltage (2) I/O ports (B port) –0.5 6.5 V" }
+open_input = { value = "hold", page = 1, source = "features: an open data input keeps its last level", quote = "Bus Hold on Data Inputs", derived = "bus hold" }

@@ -112,9 +112,12 @@ impl Verifier {
             functions.extend(own.functions.clone());
             part(&format!("match[{number}]."), &own.rules, &own.package, &functions);
         }
-        for (number, cell) in entry.cell.iter().enumerate() {
-            let judge = |_: &[String]| Says::Unclear("a function table".to_owned());
-            facts.push(self.fact(entry, roots, format!("cell[{number}]"), &cell.cite(), &judge));
+        let own = |(number, own): (usize, &'_ crate::entry::Match)| (format!("match[{number}]."), own.cell.clone());
+        for (at, cells) in std::iter::once((String::new(), entry.cell.clone())).chain(entry.matches.iter().enumerate().map(own)) {
+            for (number, cell) in cells.iter().enumerate() {
+                let judge = |_: &[String]| Says::Unclear("a function table".to_owned());
+                facts.push(self.fact(entry, roots, format!("{at}cell[{number}]"), &cell.cite(), &judge));
+            }
         }
         Verified { entry: entry.id.clone(), checked: entry.checked.clone(), documents, facts }
     }

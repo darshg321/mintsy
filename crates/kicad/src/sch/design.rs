@@ -16,14 +16,22 @@ const MAX_DEPTH: u32 = 10;
 #[derive(Debug)]
 pub struct Design {
     pub pages: Vec<Page>,
+    /// The files they were read from.
+    pub files: Vec<File>,
     /// In the order of their page numbers.
     pub sheets: Vec<Sheet>,
     pub aliases: Aliases,
-    project: Project,
+    pub project: Project,
     file: PathBuf,
     variant: Option<String>,
     /// What is missing or was not understood.
     pub notes: Vec<String>,
+}
+
+#[derive(Debug)]
+pub struct File {
+    pub path: PathBuf,
+    pub text: String,
 }
 
 /// A page at one place of the hierarchy.
@@ -37,7 +45,7 @@ pub struct Sheet {
     uuids: String,
     /// The same with names, as net names have it: "/Power/USB/".
     pub name: String,
-    number: String,
+    pub number: String,
     pub depth: usize,
     /// Of this sheet and all above it.
     pub attributes: Attributes,
@@ -67,9 +75,11 @@ fn plain(path: &Path) -> PathBuf {
     out
 }
 
-fn read(path: &Path) -> Result<Page> {
+fn read(path: &Path) -> Result<(Page, File)> {
     let bytes = std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
-    Page::parse(&String::from_utf8_lossy(&bytes)).with_context(|| format!("cannot understand {}", path.display()))
+    let text = String::from_utf8(bytes).unwrap_or_else(|bytes| String::from_utf8_lossy(bytes.as_bytes()).into_owned());
+    let page = Page::parse(&text).with_context(|| format!("cannot understand {}", path.display()))?;
+    Ok((page, File { path: path.to_owned(), text }))
 }
 
 /// A name that no part and no sheet knows is a slip, not a variant without differences.
@@ -89,6 +99,7 @@ fn check_variant(name: &str, pages: &[Page], project: &Project) -> Result<()> {
 struct Loader {
     project: Project,
     pages: Vec<Page>,
+    texts: Vec<File>,
     files: HashMap<PathBuf, usize>,
     sheets: Vec<Sheet>,
     notes: Vec<String>,
@@ -99,7 +110,8 @@ impl Loader {
         if let Some(page) = self.files.get(path) {
             return Ok(*page);
         }
-        let page = read(path)?;
+        let (page, file) = read(path)?;
+        self.texts.push(file);
         self.notes.extend(page.notes.iter().map(|note| format!("{}: {note}", path.display())));
         self.files.insert(path.to_owned(), self.pages.len());
         self.pages.push(page);
@@ -191,18 +203,18 @@ impl Design {
                 .map(|(top, file)| (file, Some(top)))
                 .collect();
         }
-        let mut loader = Loader { project, pages: vec![], files: HashMap::new(), sheets: vec![], notes: vec![] };
+        let mut loader = Loader { project, pages: vec![], texts: vec![], files: HashMap::new(), sheets: vec![], notes: vec![] };
         for (file, top) in tops {
             loader.top(file, top)?;
         }
-        let Loader { project, pages, sheets, notes, .. } = loader;
+        let Loader { project, pages, texts, sheets, notes, .. } = loader;
         let mut aliases = project.aliases.clone();
         aliases.extend(pages.iter().flat_map(|page| page.aliases.iter().cloned()));
         if let Some(variant) = variant {
             check_variant(variant, &pages, &project)?;
         }
         let variant = variant.map(str::to_owned);
-        let mut design = Self { pages, sheets, aliases, project, file, variant, notes };
+        let mut design = Self { pages, files: texts, sheets, aliases, project, file, variant, notes };
         design.number_pages();
         design.annotate();
         design.name_sheets();

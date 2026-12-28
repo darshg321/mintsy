@@ -4,6 +4,7 @@ manufacturer = "Maxim Integrated"
 parts = ["MAX3421EETJ+", "MAX3421EETJ+T"]
 lcsc = ["C1870151"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "isochronous transfers, hubs, remote wake-up, peripheral mode beyond the pull-up"
 model = "MAX3421E"
 functions = { DP = ["D+"], DM = ["D-"], XO = ["X0"] }
@@ -19,54 +20,27 @@ url = "https://pdfserv.maximintegrated.com/en/an/AN3785.pdf"
 sha256 = "2dddf5ef4ca6a22cd9f24de3ef311a6357434d3c51e6ce1067e81328ceec9121"
 
 [rules]
-supply = { value = [3.0, 3.6], source = "electrical characteristics, VCC" }
-supply_vl = { value = [1.4, 3.6], source = "electrical characteristics, VL" }
-supply_max = { value = 4.0, source = "absolute maximum ratings" }
-input_low_volts = { value = 0.4, source = "electrical characteristics, VIL" }
-input_high_share = { value = 0.667, source = "electrical characteristics, VIH = 2/3 VL" }
-spi_max_hz = { value = 26000000, source = "features and pin description of SCLK" }
-crystal_hz = { value = 12000000, source = "pin description of XI, within 0.25 percent" }
-oscillator_start_us = { value = 1000, source = "not specified; about what a 12 MHz crystal takes" }
-vbus_threshold = { value = 2.0, source = "electrical characteristics, VBCOMP comparator threshold" }
-supply_amps = { value = 0.0087, source = "electrical characteristics, VCC supply current during idle" }
-revision = { value = 19, source = "register map, R18" }
+supply = { value = [3.0, 3.6], page = 11, source = "electrical characteristics, VCC", quote = "Supply Voltage VCC VCC 3.0 3.3 3.6 V" }
+supply_vl = { value = [1.4, 3.6], page = 11, source = "electrical characteristics, VL", quote = "Logic-Interface Voltage VL VL 1.4 3.6 V" }
+supply_max = { value = 4.0, page = 11, source = "absolute maximum ratings, VCC and VL", quote = "VCC ... -0.3V to +4V" }
+input_low_volts = { value = 0.4, page = 11, source = "electrical characteristics, VIL", quote = "VIL 0.4 V RES Input Low Voltage" }
+input_high_share = { value = 0.667, page = 11, source = "electrical characteristics, VIH", quote = "VIH 2/3 x VL V", derived = "2/3" }
+spi_max_hz = { value = 26000000, page = 5, source = "pin description of SCLK", quote = "SCLK with frequencies up to 26MHz" }
+crystal_hz = { value = 12000000, page = 6, source = "pin description of XI, within 0.25 percent", quote = "parallel resonant 12MHz ±0.25% crystal" }
+oscillator_start_us = { value = 1000, source = "not in the datasheet: about what a 12 MHz crystal takes" }
+vbus_threshold = { value = 2.0, page = 12, source = "electrical characteristics, VBCOMP comparator threshold, typical", quote = "VBCOMP Comparator Threshold VTH 1.0 2.0 3.0 V" }
+vbus_hysteresis = { value = 0.375, page = 12, source = "electrical characteristics, VBCOMP comparator hysteresis", quote = "VBCOMP Comparator Hysteresis VHYS 375 mV" }
+supply_amps = { value = 0.0087, page = 11, source = "electrical characteristics, VCC supply current during idle, typical", quote = "VCC Supply Current During Idle ICCID D+ = high, D- = low 8.7 15 mA" }
+revision = { value = 19, page = 8, source = "table 2, register map, R18", quote = "R18 REVISION 0 0 0 1 0 0 1 1 R", derived = "0b00010011" }
 supply_vl_ua = { value = 2350, page = 11, source = "electrical characteristics, VL supply current, typical", quote = "VL Supply Current IL 2.35 10 mA" }
 
 [[package]]
-footprint = ["*QFN-32*"]
-[package.pads]
-1 = "GPIN7"
-2 = "VL"
-3 = "GND"
-4 = "GPOUT0"
-5 = "GPOUT1"
-6 = "GPOUT2"
-7 = "GPOUT3"
-8 = "GPOUT4"
-9 = "GPOUT5"
-10 = "GPOUT6"
-11 = "GPOUT7"
-12 = "RES"
-13 = "SCLK"
-14 = "SS"
-15 = "MISO"
-16 = "MOSI"
-17 = "GPX"
-18 = "INT"
-19 = "GND"
-20 = "DM"
-21 = "DP"
-22 = "VBCOMP"
-23 = "VCC"
-24 = "XI"
-25 = "XO"
-26 = "GPIN0"
-27 = "GPIN1"
-28 = "GPIN2"
-29 = "GPIN3"
-30 = "GPIN4"
-31 = "GPIN5"
-32 = "GPIN6"
+footprint = ["*QFN-32*", "*QFP-32*"]
+page = 5
+source = "pin description, the same for TQFN and TQFP; pads 21 to 32 are on page 6"
+quote = ["1 GPIN7", "2 VL", "3, 19 GND", "4 GPOUT0", "5 GPOUT1", "6 GPOUT2", "7 GPOUT3", "8 GPOUT4", "9 GPOUT5", "10 GPOUT6", "11 GPOUT7", "12 RES", "13 SCLK", "14 SS", "15 MISO", "16 MOSI", "17 GPX", "18 INT", "20 D-"]
+derived = "page 6: 21 D+, 22 VBCOMP, 23 VCC, 24 XI, 25 XO, 26 to 32 GPIN0 to GPIN6"
+pads = { 1 = "GPIN7", 2 = "VL", 3 = "GND", 4 = "GPOUT0", 5 = "GPOUT1", 6 = "GPOUT2", 7 = "GPOUT3", 8 = "GPOUT4", 9 = "GPOUT5", 10 = "GPOUT6", 11 = "GPOUT7", 12 = "RES", 13 = "SCLK", 14 = "SS", 15 = "MISO", 16 = "MOSI", 17 = "GPX", 18 = "INT", 19 = "GND", 20 = "DM", 21 = "DP", 22 = "VBCOMP", 23 = "VCC", 24 = "XI", 25 = "XO", 26 = "GPIN0", 27 = "GPIN1", 28 = "GPIN2", 29 = "GPIN3", 30 = "GPIN4", 31 = "GPIN5", 32 = "GPIN6" }
 
 [[match]]
 when = [{ id = ["MAX3421E*"] }]
