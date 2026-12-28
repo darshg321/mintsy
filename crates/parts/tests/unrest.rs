@@ -77,6 +77,31 @@ fn inverters_that_feed_themselves() {
     }
 }
 
+/// A ring so long that no net changes twice while the culprits are looked for, and a processor that hears all of it.
+#[test]
+fn a_ring_of_many_gates() {
+    for gates in [65, 353] {
+        let net = |n: usize| format!("/N{}", n % gates);
+        let mcu: Vec<String> = (0..gates).map(|n| format!("P{n}={}", net(n))).collect();
+        let mut lines = vec![format!("U4 MCU VSS=GND VCC=/VCC {}", mcu.join(" "))];
+        for (chip, first) in (0..gates).step_by(6).enumerate() {
+            let pins: Vec<String> = (0..6.min(gates - first))
+                .map(|n| format!("{0}A={1} {0}Y={2}", n + 1, net(first + n), net(first + n + 1)))
+                .collect();
+            lines.push(format!("U1{chip} Logic VCC=/VCC GND=GND family:LVC function:\"04\" {}", pins.join(" ")));
+        }
+        let mut fabric = board(&lines.iter().map(String::as_str).collect::<Vec<_>>());
+        let [supply, start] = ["VCC", "P0"].map(|name| pin(&fabric, name));
+        fabric.drive(start, 0.0, 1.0);
+        fabric.drive(supply, 3.3, 0.05);
+        fabric.advance_to(10 * MS);
+        fabric.release(start);
+        assert!(work(&mut fabric, 100 * MS) < 2_000_000, "{gates} gates");
+        let endless = fabric.findings().iter().filter(|finding| finding.message.contains("without end")).count();
+        assert!(endless > 0, "{gates} gates: {:#?}", fabric.findings());
+    }
+}
+
 /// One finding of its kind, at the nets that swing, with the voltages between which they do.
 #[test]
 fn the_finding_names_what_swings() {

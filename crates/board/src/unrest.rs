@@ -183,7 +183,9 @@ impl Fabric {
         let (mut swings, busy) = (std::mem::take(&mut self.unrest.swings), std::mem::take(&mut self.unrest.busy));
         // a rail that wiggles by millivolts only follows
         let widest = swings.iter().map(|swing| swing.high - swing.low).fold(0.0, f64::max);
-        swings.retain(|swing| swing.count > 1 && swing.high - swing.low >= widest / 10.0);
+        // in a long ring each net has had only one turn while somebody was watching
+        let turns = swings.iter().map(|swing| swing.count).max().unwrap_or(0).min(2);
+        swings.retain(|swing| swing.count >= turns && swing.high - swing.low >= widest / 10.0);
         swings.sort_unstable_by_key(|swing| swing.net);
         if swings.is_empty() && busy.is_empty() {
             self.core.queue.clear(); // nobody to blame, so all of it ends here
