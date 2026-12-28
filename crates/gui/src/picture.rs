@@ -2,6 +2,7 @@
 use crate::layers::Picks;
 use crate::shape::{Loop, NOWHERE, Patch, Point, around, distance, is_inside, is_within, joined, pieces};
 use kicad::{Drawing, NetCopper, PartDrawing};
+use std::collections::BTreeMap;
 
 /// What a patch is, which decides its colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,6 +105,19 @@ pub enum Under {
     Net(usize),
 }
 
+/// What lies near each other together, so that what is out of sight need not be drawn.
+fn by_place(loops: Vec<Loop>) -> Vec<Vec<Loop>> {
+    /// Millimetres.
+    const CELL: f32 = 20.0;
+    let mut cells: BTreeMap<(i32, i32), Vec<Loop>> = BTreeMap::new();
+    for own in loops {
+        if let Some([x, y]) = own.first() {
+            cells.entry(((x / CELL).floor() as i32, (y / CELL).floor() as i32)).or_default().push(own);
+        }
+    }
+    cells.into_values().collect()
+}
+
 impl Picture {
     pub fn new(drawing: &Drawing) -> Self {
         let mut picture = Self {
@@ -114,7 +128,7 @@ impl Picture {
             parts: drawing.parts.iter().map(part).collect(),
             ..Self::default()
         };
-        let holes = Patch::areas(&pieces(&drawing.holes));
+        let holes = by_place(pieces(&drawing.holes)).iter().map(|holes| Patch::areas(holes)).collect::<Vec<_>>();
         picture.front = picture.sheets(drawing, false, &holes);
         picture.back = picture.sheets(drawing, true, &holes);
         // connectors stand out over the edge; a part that somebody has put far away from the board does not count
@@ -136,7 +150,7 @@ impl Picture {
         self.parts.iter().position(|part| part.name == name)
     }
 
-    fn sheets(&mut self, drawing: &Drawing, back: bool, holes: &Patch) -> Sheets {
+    fn sheets(&mut self, drawing: &Drawing, back: bool, holes: &[Patch]) -> Sheets {
         let side = if back { &drawing.back } else { &drawing.front };
         let mut sheets =
             Sheets { mask_colour: side.mask_colour.clone(), silk_colour: side.silk_colour.clone(), ..Sheets::default() };
@@ -154,12 +168,13 @@ impl Picture {
         if !areas.is_empty() {
             sheets.pads.push((Ink::Silk, Patch::areas(&areas)));
         }
-        sheets.pads.extend(side.silk.iter().map(|(width, lines)| (Ink::Silk, Patch::lines(&pieces(lines), *width as f32))));
+        let silk = side.silk.iter().flat_map(|(width, lines)| by_place(pieces(lines)).into_iter().map(|lines| (*width, lines)));
+        sheets.pads.extend(silk.map(|(width, lines)| (Ink::Silk, Patch::lines(&lines, width as f32))));
         for (index, part) in drawing.parts.iter().enumerate() {
             let marks = part.marks.iter().filter(|mark| mark.back == back);
             sheets.pads.extend(marks.map(|mark| (Ink::Mark(index), Patch::lines(&pieces(&mark.d), mark.width as f32))));
         }
-        sheets.pads.push((Ink::Hole, holes.clone()));
+        sheets.pads.extend(holes.iter().map(|holes| (Ink::Hole, holes.clone())));
         sheets
     }
 

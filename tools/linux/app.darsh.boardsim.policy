@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>boardsim</vendor>
+  <icon_name>boardsim</icon_name>
+  <!-- Whoever sits at this computer may plug simulated devices into the virtual USB port, as he may plug real ones into the real
+       ports. Not from elsewhere: `boardsim setup usb` prints what an administrator does for that. -->
+  <action id="app.darsh.boardsim.plug-in">
+    <description>Plug a simulated board into this computer</description>
+    <message>Authentication is needed to plug a simulated board into this computer</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/boardsim/plug-in</annotate>
+  </action>
+</policyconfig>

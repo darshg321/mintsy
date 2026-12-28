@@ -192,7 +192,7 @@ impl<'a> Supplies<'a> {
     /// Resistance and inductance between members, seen from the first one: entry (i, j) is the voltage at i for a current into j.
     /// Members that the copper does not reach are left out: the numbers of those that remain come first.
     #[allow(clippy::type_complexity)]
-    fn matrices(&self, net: NetId, placed: &[Placed]) -> Option<(Vec<usize>, Vec<Vec<f64>>, Vec<Vec<f64>>)> {
+    pub fn matrices(&self, net: NetId, placed: &[Placed]) -> Option<(Vec<usize>, Vec<Vec<f64>>, Vec<Vec<f64>>)> {
         let supply = self.supply(net)?;
         let nodes = |both: &Both, pad: usize| both.network.node(pad).filter(|node| both.slow.reaches(*node));
         let found: Vec<(usize, usize, usize)> = placed
@@ -239,4 +239,92 @@ impl<'a> Supplies<'a> {
 pub fn via_pair(height_mm: f64, distance_mm: f64, drill_mm: f64) -> Value {
     let henry = MU_0 * height_mm * MM / PI * (distance_mm / drill_mm).max(1.0).acosh();
     Value::new(henry, Unit::Henry, Method::LoopInductance)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use kicad::layout::Layout;
+
+    /// A supply on the front and its ground on the back, 200 mm wide and 0.2 mm apart, with parts whose supply pad lies on the one and whose ground pad
+    /// on the other.
+    fn board(parts: &[(&str, f64)], more: &str) -> Layout {
+        let head = r#"(kicad_pcb (version 20241229) (general (thickness 0.27))
+            (layers (0 "F.Cu" signal) (2 "B.Cu" signal)) (net 0 "") (net 1 "V") (net 2 "G")
+            (setup (stackup (layer "F.Cu" (type "copper") (thickness 0.035))
+                (layer "dielectric 1" (type "core") (thickness 0.2) (epsilon_r 4.4) (loss_tangent 0.02))
+                (layer "B.Cu" (type "copper") (thickness 0.035))))"#;
+        let points = "(xy -100 -100) (xy 100 -100) (xy 100 100) (xy -100 100)";
+        let zone = |net: u8, name: &str, layer: &str| {
+            format!(
+                r#"(zone (net {net}) (net_name "{name}") (layer "{layer}") (polygon (pts {points})) (filled_polygon (layer "{layer}") (pts {points})))"#
+            )
+        };
+        let part = |(name, x): &(&str, f64)| {
+            format!(
+                r#"(footprint "P" (layer "F.Cu") (at {x} 0) (property "Reference" "{name}")
+                    (pad "1" smd circle (at 0 0) (size 2 2) (layers "F.Cu") (net 1 "V")) (pad "2" smd circle (at 0 0) (size 2 2) (layers "B.Cu") (net 2 "G")))"#
+            )
+        };
+        let parts: Vec<String> = parts.iter().map(part).collect();
+        Layout::parse(&format!("{head}{}{}{}{more})", zone(1, "V", "F.Cu"), zone(2, "G", "B.Cu"), parts.concat())).unwrap()
+    }
+
+    fn placed(copper: &Copper, name: &str, member: Member) -> Placed {
+        Placed { supply: copper.pad(name, "1").unwrap(), ground: copper.pad(name, "2").unwrap(), member }
+    }
+
+    const SOURCE: Member = Member::Source { ohms: 0.01, henry: 1e-9 };
+
+    #[test]
+    fn planes_spread_as_between_two_cylinders() {
+        // two discs of radius a at a distance D on a pair of planes: L = µ₀·h/π·arcosh(D/2a), as for the resistance of a sheet (Novak and Miller,
+        // Frequency-Domain Characterization of Power Distribution Networks, 2007, on spreading inductance)
+        let layout = board(&[("U1", 0.0), ("C1", 20.0), ("C2", 60.0)], "");
+        let copper = Copper::new(&layout);
+        let lines = Lines::new(&copper);
+        let supplies = Supplies::new(&lines, copper.net("G").unwrap()).unwrap();
+        let net = copper.net("V").unwrap();
+        let capacitor = Member::Capacitor { farad: 100e-9, ohms: 0.02, henry: 0.5e-9 };
+        let all = [placed(&copper, "U1", SOURCE), placed(&copper, "C1", capacitor), placed(&copper, "C2", capacitor)];
+        let loops = supplies.loops(net, &all);
+        for (found, distance) in loops[1..].iter().zip([20.0_f64, 60.0]) {
+            let expected = MU_0 * 0.2e-3 / PI * (distance / 2.0).acosh();
+            let found = found.unwrap().inductance.value;
+            // the edge of the board turns the current back, which adds a little for the far one
+            assert!(found / expected > 0.97 && found / expected < 1.12, "{distance} mm: {found:.3e} instead of {expected:.3e}");
+        }
+        // from pads of 1 mm radius to 2 mm around them, µ₀·h/2π·ln(2); the ground plane's part is counted with the supply
+        let mounting = supplies.mounting(net, all[1].supply, all[1].ground).unwrap().inductance.value;
+        let expected = MU_0 * 0.2e-3 / (2.0 * PI) * 2.0_f64.ln();
+        assert!((mounting / expected - 1.0).abs() < 0.2, "{mounting:.3e} instead of {expected:.3e}");
+        // as a rail: at the frequency where the capacitor is a coil, a chip sees the way to it
+        let load = Member::Load { farad: 1e-12, ohms: 0.001, henry: 1e-11 };
+        let members = [
+            placed(&copper, "U1", Member::Source { ohms: 1.0, henry: 1e-3 }),
+            placed(&copper, "C1", load),
+            placed(&copper, "C2", capacitor),
+        ];
+        let (rail, there) = supplies.rail(net, &members).unwrap();
+        assert_eq!(there, [0, 1, 2]);
+        let hertz = 100e6;
+        let henry = MU_0 * 0.2e-3 / PI * (40.0_f64 / 2.0).acosh() + 0.5e-9;
+        let expected = 2.0 * PI * hertz * henry - 1.0 / (2.0 * PI * hertz * 100e-9);
+        let found = rail.impedance(0, hertz);
+        assert!((found / expected - 1.0).abs() < 0.12, "{found} instead of {expected}");
+    }
+
+    #[test]
+    fn vias_carry_the_current_there_and_back() {
+        // 1 mm apart through 1.6 mm: µ₀h/π·arcosh(1/0.3) = 1.2 nH
+        let pair = via_pair(1.6, 1.0, 0.3).value;
+        assert!((pair - 1.2e-9).abs() < 0.03e-9, "{pair:.3e}");
+        // a via of the supply with one of the ground beside it takes half of that loop, up to the difference of ln(s/r) and arcosh(s/2r)
+        let via = |x: f64, net: u8| format!(r#"(via (at {x} 50) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net {net}))"#);
+        let layout = board(&[("U1", 0.0)], &[via(0.0, 1), via(1.0, 2)].concat());
+        let copper = Copper::new(&layout);
+        let henry = barrel_henry(&copper, Point::new(0.0, 50.0), 0.3, 1.6, copper.net("G").unwrap());
+        assert!((henry / (pair / 2.0) - 1.0).abs() < 0.03, "{henry:.3e}");
+    }
 }

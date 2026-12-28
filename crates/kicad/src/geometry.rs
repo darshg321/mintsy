@@ -21,6 +21,10 @@ impl Point {
         Self::new(self.x + by.x, self.y + by.y)
     }
 
+    pub fn middle(self, other: Self) -> Self {
+        Self::new(f64::midpoint(self.x, other.x), f64::midpoint(self.y, other.y))
+    }
+
     pub fn distance(self, other: Self) -> f64 {
         (self.x - other.x).hypot(self.y - other.y)
     }
@@ -142,8 +146,12 @@ impl Shape {
             let near = Bounds::of(&[a, b], reach);
             large.any_edge(near.min.y, near.max.y, |c, d| {
                 if near.overlaps(&Bounds::of(&[c, d], 0.0), 0.0) {
-                    let (distance, place) = nearest(a, b, c, d);
+                    let (p, q) = nearest(a, b, c, d);
+                    let distance = p.distance(q);
                     let gap = (distance - pens).max(0.0);
+                    // in the middle of the gap, not of the lines the pens are drawn along
+                    let share = if distance > 0.0 { ((small.radius + gap / 2.0) / distance).min(1.0) } else { 0.0 };
+                    let place = Point::new(p.x + (q.x - p.x) * share, p.y + (q.y - p.y) * share);
                     if gap < within && best.is_none_or(|(least, _)| gap < least) {
                         best = Some((gap, place));
                     }
@@ -270,9 +278,8 @@ fn point_segment_distance(p: Point, a: Point, b: Point) -> f64 {
     p.distance(Point::new(a.x + along * dx, a.y + along * dy))
 }
 
-/// Distance of two lines and the middle between their nearest points.
-fn nearest(a: Point, b: Point, c: Point, d: Point) -> (f64, Point) {
-    let middle = |p: Point, q: Point| Point::new((p.x + q.x) / 2.0, (p.y + q.y) / 2.0);
+/// The nearest points of two lines, on the first and on the second.
+fn nearest(a: Point, b: Point, c: Point, d: Point) -> (Point, Point) {
     let on = |p: Point, a: Point, b: Point| {
         let (dx, dy) = (b.x - a.x, b.y - a.y);
         let length = dx * dx + dy * dy;
@@ -283,11 +290,12 @@ fn nearest(a: Point, b: Point, c: Point, d: Point) -> (f64, Point) {
         let (rx, ry, sx, sy) = (b.x - a.x, b.y - a.y, d.x - c.x, d.y - c.y);
         let turn = rx * sy - ry * sx;
         let along = if turn.abs() > 1e-12 { ((c.x - a.x) * sy - (c.y - a.y) * sx) / turn } else { 0.0 };
-        return (0.0, Point::new(a.x + along * rx, a.y + along * ry));
+        let crossing = Point::new(a.x + along * rx, a.y + along * ry);
+        return (crossing, crossing);
     }
-    let pairs = [(a, on(a, c, d)), (b, on(b, c, d)), (c, on(c, a, b)), (d, on(d, a, b))];
+    let pairs = [(a, on(a, c, d)), (b, on(b, c, d)), (on(c, a, b), c), (on(d, a, b), d)];
     let best = pairs.into_iter().min_by(|one, other| one.0.distance(one.1).total_cmp(&other.0.distance(other.1)));
-    best.map_or((f64::INFINITY, a), |(p, q)| (p.distance(q), middle(p, q)))
+    best.unwrap_or((a, c))
 }
 
 fn segment_distance(a: Point, b: Point, c: Point, d: Point) -> f64 {

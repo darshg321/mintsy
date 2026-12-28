@@ -15,6 +15,7 @@ loader.workspace = true
 linux.workspace = true
 machine.workspace = true
 parts.workspace = true
+review.workspace = true
 project.workspace = true
 usb.workspace = true
 serde.workspace = true

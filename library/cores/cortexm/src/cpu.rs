@@ -312,7 +312,7 @@ impl<A: Arch> Cpu<A> {
                 }
                 self.limit = self.cycles + 1;
             }
-            let watch = A::V6M && self.idle.is_due(self.limit - self.cycles);
+            let watch = A::V6M && self.idle.is_due(self.limit.saturating_sub(self.cycles));
             let flow = if watch { self.run_watched(mem, bus) } else { self.run_instructions::<B, false>(mem, bus) };
             let handled = match flow {
                 // an IT block left halfway resumes from `it`

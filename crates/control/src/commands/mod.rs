@@ -12,6 +12,7 @@ mod meter;
 mod parts;
 mod project;
 mod record;
+mod review;
 mod serial;
 mod sheets;
 mod time;
@@ -50,7 +51,11 @@ pub enum Answer {
     Now(Value),
     /// Simulated time has to pass first.
     Later(Wait),
+    /// Work that needs the board no longer: it is done beside it, and the board goes on or stays paused meanwhile.
+    Aside(Work),
 }
+
+type Work = Box<dyn FnOnce() -> Result<Value, String> + Send>;
 
 type Early = Box<dyn FnMut(&mut World) -> bool>;
 type Then = Box<dyn FnOnce(&mut World) -> Result<Answer, String>>;
@@ -170,6 +175,14 @@ static COMMANDS: &[Command] = &[
         BOARD, FAULTS,
         may("seconds", Kind::Number, "simulated time, 5 otherwise"),
     ], Does::Alone(look::test)),
+    command("review", "Judge the layout: can a maker make it and at what extra cost, what matters on this board and what of the usual advice does not, each with the number that decides", &[
+        may("board", Kind::Text, "a KiCad project or its .kicad_pcb; otherwise the running board"),
+        may("maker", Kind::Text, "a name from `makers`, or a .toml file in the same form; jlcpcb otherwise"),
+        FAULTS,
+        may("area", Kind::Texts, "only these: supplies, heat, signals, radiation, radio, crystals, analog, protection, voltage, mechanics, test, assembly, making"),
+        may("report", Kind::Text, "write the whole review as one page here: a .html or .md file"), FULL,
+    ], Does::Either(review::alone, review::on_board)),
+    command("makers", "Makers of boards whose limits are known", &[], Does::Alone(review::makers)),
     command("exec", "Run a program on this computer, like a flasher or a script, with a board plugged in: the running one, or one of its own; it finds no real devices", &[
         may("board", Kind::Text, "a KiCad project or board.toml, switched on just for this program; otherwise the running board"),
         need("program", Kind::Texts, "the program and its arguments; on a command line after --"),

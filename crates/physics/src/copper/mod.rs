@@ -66,7 +66,7 @@ impl<'a> Copper<'a> {
                 list(net).push(index);
             }
         };
-        let (mut raster, mut edges) = (Raster::new(bounds, layers), vec![Edges::new(bounds); layers]);
+        let (mut raster, mut edges) = (Raster::new(bounds, layers, finest(layout)), vec![Edges::new(bounds); layers]);
         for (index, area) in areas.iter().enumerate() {
             sort(area.net, index, |net| &mut net.areas);
             edges[area.layer].add(&area.shape, area.net, Beside::Area);
@@ -119,6 +119,13 @@ impl<'a> Copper<'a> {
         let middle = |layer: usize| self.stack.foils.get(layer).map_or(0.0, |foil| foil.depth_mm + foil.thickness_mm / 2.0);
         (middle(one) - middle(other)).abs()
     }
+}
+
+/// Cells of 0.1 mm show areas well enough, unless their spokes are thinner than two of them.
+fn finest(layout: &Layout) -> f64 {
+    let zones = layout.zones.iter().filter(|zone| !zone.filled.is_empty() && !zone.is_teardrop);
+    let thin = zones.map(|zone| zone.thermal_bridge).filter(|mm| *mm > 0.0).fold(f64::INFINITY, f64::min);
+    if thin < 0.2 { 0.05 } else { 0.1 }
 }
 
 fn bounds(layout: &Layout, areas: &[Area]) -> Bounds {

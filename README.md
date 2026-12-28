@@ -6,14 +6,26 @@ board counts as fabricated correctly.
 
 It reads projects of KiCad 7 and later by itself; KiCad does not have to be installed.
 
+## Install
+
+On Pop!_OS, Ubuntu 22.04 and later, Mint and Debian 12 and later, for x86_64: double-click the `.deb`, or
+
+    sudo apt install ./boardsim_0.1.0_amd64.deb      # sudo apt remove boardsim
+
+On every other distribution of that age, without root, into `~/.local`:
+
+    tar xf boardsim-0.1.0-linux-x86_64.tar.xz
+    boardsim-0.1.0-linux-x86_64/install.sh           # ~/.local/lib/boardsim/install.sh --uninstall
+
+Nothing else is needed: no KiCad, no compiler, no network. The app is in the menu, `board.toml` files open with it, `.kicad_pro` files can
+be opened with it, and `boardsim` works on the command line, with completions and `man boardsim`. A new version is installed over the old
+one; projects, settings and parts of your own stay. Removing leaves only those: projects where you put them, the rest in
+`~/.config/boardsim`, with notes in `~/.local/state/boardsim` and `~/.cache/boardsim` that can be deleted. The program asks nobody for updates and sends nothing anywhere.
+
+From the sources it is `cargo build --release -p boardsim -p gui`, then `target/release/boardsim parts build`, which compiles the models
+of parts.
+
 ## Start
-
-    cargo build --release -p boardsim -p gui   # cargo is in ~/.cargo/bin
-    alias boardsim=$PWD/target/release/boardsim
-    boardsim parts build                       # compiles the models of parts, a minute the first time
-
-`tools/package.sh FOLDER` puts the program, its library and the compiled models into a folder that can be moved anywhere and needs no
-compiler.
 
     boardsim open ~/coding/ultisense           # the app with this board; `boardsim` alone offers the last ones
     boardsim run ~/coding/ultisense --project ~/sim/ultisense   # the same without a window, with a page for the browser
@@ -28,23 +40,35 @@ DESIGN.md) or is given while it runs.
 
 ## The app
 
-The board fills the window and is what you use. Everything else is closed until you want it.
+`boardsim` without arguments opens it. Drop the folder of a KiCad project on the window. The first time it asks where the project of this
+board should live: one folder, which you choose, keeps what is plugged in, programs, memories, recordings and how you looked at it. The KiCad files are
+only read. After that the board is in the list at the start (`Ctrl+O`). "Just look, save nothing" runs a board without any of that.
 
-- Point at a pad or trace: net and voltage. Click it to measure or record it; click again for its part.
-- Press buttons with the mouse, or with space when the keyboard is at them. Shift and a click, or "Hold", keeps one down while you press another.
-  Switches move where you click. The plug beside a name, and `Ctrl+U` for USB, puts a cable in or pulls it out.
-- `Ctrl+P` finds parts, nets and pins, `Ctrl+Shift+P` everything that can be done, with its key. `Ctrl+K` changes keys.
-- `F5` runs and pauses, `F8` goes to the next problem, `Escape` closes, `0` shows the whole board, `T` turns it over.
-- `Ctrl` with `+`, `-` and `0` makes text and signs larger or smaller; the wheel and two fingers zoom and move the board.
-- `Ctrl+B`, `Ctrl+J` and `Ctrl+Alt+B` open the lists at the left, below and at the right.
+The board fills the window and is what you use. Everything else is closed until you want it. Who knows KiCad knows most keys.
 
-Closing the window switches the board off. While it is open, the commands below and AI agents use the same board. For the menu of the
-desktop: `boardsim-gui --desktop > ~/.local/share/applications/boardsim.desktop`.
+- Point at a pad or track: net and voltage. Click it to measure or record it; click again for its part. A right click gives what fits.
+- Press buttons with the mouse, or the chosen one with `B`. Shift and a click, or `H`, keeps one down while you press another.
+  Switches move where you click. The plug beside a name, and `P` for USB, puts a cable in or pulls it out.
+- The wheel zooms to the pointer, any button drags, two fingers move. `Home` shows the whole board, `F` turns it over.
+- `` ` `` keeps the net under the mouse bright and dims the rest. `Ctrl+L` shows, dims and hides layers, and gives nets a colour.
+- `Ctrl+Shift+M` is the ruler, `Space` measures from the point under the mouse, `Ctrl+U` changes between millimetres and mils.
+- `Ctrl+1` is the board, `Ctrl+2` its schematic with the voltages at the nets and the currents at the parts, `Ctrl+3` both side by side. What is
+  chosen in one is chosen in the other. The list at the left has the sheets, a double click on a box opens its sheet, `Alt+Backspace` goes back.
+- "Review" in the dock below judges the layout and marks its places on the board: what matters here, what of the usual advice does not, and
+  whether JLCPCB, PCBWay or another maker can make it.
+- `Ctrl+F` finds parts, nets and pins, `Ctrl+Shift+P` everything that can be done, with its key.
+- `F5` runs and pauses, `F8` goes to the next problem, `Escape` closes. A right click on a problem ignores it for this project.
+- `Ctrl+B`, `Ctrl+J` and `Ctrl+Alt+B` open the docks at the left, below and at the right. `F1` opens the menu with all of this.
+- `Ctrl+,` opens the settings: theme, sizes, mouse, keys, speed, folders. `boardsim config` has the same.
+
+Closing the window switches the board off. While it is open, the commands below and AI agents use the same board.
 
 ## On a command line
 
     boardsim check BOARD                       # without programs: missing parts, supplies, wiring, copper against schematic
     boardsim test BOARD --seconds 5            # with programs: runs and judges it; exit code 1 if something is wrong
+    boardsim review BOARD --maker pcbway       # the layout: can it be made, what matters, which usual advice does not
+    boardsim review BOARD --report board.html  # the same as one page
 
     boardsim load BOARD                        # runs it in the background, for the commands below
     boardsim projects                          # those that are known; `project` new, rename, move, copy, delete
@@ -66,8 +90,8 @@ desktop: `boardsim-gui --desktop > ~/.local/share/applications/boardsim.desktop`
 A tool of your own, like a flasher, sees the board and no real device: `boardsim exec -- esptool ...` with the running board, which can be
 used meanwhile, or `boardsim exec BOARD -- esptool ...` with one that is switched on just for this.
 
-Every program on the computer sees the board's USB devices after `boardsim usb connect`. That needs a setup by an administrator once,
-which `boardsim setup usb` prints. While they are connected the computer does not go to sleep; `boardsim usb disconnect` ends that.
+Every program on the computer sees the board's USB devices after `boardsim usb connect`. With the `.deb` whoever sits at the computer may do
+that. For the archive, and over ssh, an administrator allows it once: `boardsim setup usb` prints the commands. While they are connected the computer does not go to sleep; `boardsim usb disconnect` ends that.
 
 ## The page
 
@@ -104,13 +128,19 @@ what to do. A finding says that something is wrong with a part or net and shows 
 
 - No noise, transients, signal integrity or radio. Temperatures are estimates, good to a factor of two.
 - What a chip itself takes from its supply is not known for most parts; `consumption` names them.
-- Processors so far: STM32F405, ESP32-S3 and iCE40 FPGAs. On other boards everything else is still simulated and checked.
+- Processors so far: STM32F1 and F4 (F103, F401, F405, F407, F411, F427, F429, F446), ESP32-S3 and iCE40 FPGAs. On other boards everything else is still simulated and checked.
 - `boardsim parts missing BOARD` lists what the library does not have, or knows only roughly.
 - Compared with a real board so far: Icey, against the notes in its project. The other boards only against datasheets and firmware.
 
 ## Work on it
 
-DESIGN.md has the structure, the board file format and how to add a part. Tests:
+DESIGN.md has the structure, the board file format and how to add a part.
+
+    tools/package.sh FOLDER                    # the program with its library in a folder that can be moved anywhere
+    tools/release.sh FOLDER                    # the .deb and the archive, built in a closed-off Ubuntu 22.04 (bwrap, no root)
+    tools/test-release.sh FOLDER BOARD WORD    # installs, uses and removes them on five clean systems in virtual machines
+
+The version stands in `Cargo.toml`, what is new in `tools/linux/changelog`. Tests:
 
     cargo test --workspace --exclude e2e
     cargo test -p e2e --profile fast --test smoke             # one look at every board, a few seconds
@@ -118,3 +148,8 @@ DESIGN.md has the structure, the board file format and how to add a part. Tests:
 
 Tests of whole boards skip themselves when a project, a firmware build or a tool is not on the computer. With `BOARDSIM_E2E=all` in
 the environment that is a failure.
+
+The site is in `site/`: words in `pages/` and `docs/`, the rest is made. `site/build.py` puts it together in `target/site`, which any server can
+serve from any folder. `site/tools/record.py PROGRAM` fetches the help of all commands, terminal output and signals from the program,
+`site/tools/media.py` takes the pictures and clips with the app itself, `site/tools/check.py` looks for dead links, bad contrast and pages that
+do not fit, and `site/tools/look.py FOLDER` takes pictures of the pages. The last two need `.tools/web/chrome-headless-shell-linux64`.

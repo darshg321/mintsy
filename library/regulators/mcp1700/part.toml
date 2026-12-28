@@ -22,6 +22,7 @@ NC = ["NC*", "BP", "BYP"]
 
 [rules]
 dropout = { value = 0.178, page = 3, source = "DC characteristics, 2.5 V and up, at 250 mA, typical", quote = "Dropout Voltage VIN - VOUT — 178 350 mV IL = 250 mA" }
+dropout_amps = { value = 0.25, page = 3, source = "DC characteristics, current of the dropout figure", quote = "178 350 mV IL = 250 mA" }
 vin_min = { value = 2.3, page = 3, source = "DC characteristics", quote = "Input Operating VIN 2.3 — 6.0 V" }
 vin_max = { value = 6.0, page = 3, source = "DC characteristics", quote = "Input Operating VIN 2.3 — 6.0 V" }
 vin_abs = { value = 6.5, page = 3, source = "absolute maximum ratings", quote = "VDD ... +6.5V" }
@@ -47,6 +48,7 @@ pads = { 1 = "GND", 2 = "IN", 3 = "OUT" }
 when = [{ id = ["MCP1700-{volts<2.5}02*", "MCP1700T-{volts<2.5}02*"] }]
 [match.rules]
 dropout = { value = 0.15, page = 3, source = "DC characteristics, below 2.5 V, at 200 mA, typical", quote = "Dropout Voltage VIN - VOUT — 150 350 mV IL = 200 mA" }
+dropout_amps = { value = 0.2, page = 3, source = "DC characteristics, current of the dropout figure", quote = "150 350 mV IL = 200 mA" }
 amps_max = { value = 0.2, page = 3, source = "DC characteristics, below 2.5 V, maximum output current, at least", quote = "Current 200 — — For VR" }
 
 [[match]]
