@@ -372,6 +372,24 @@ fn supplies_that_feed_each_other() {
     assert!(review.counted.iter().all(|own| own.amps < 0.51), "{:?}", review.counted);
 }
 
+/// The gate of a switch in a supply leads to ground, and so do all chips: that does not make one of them its converter.
+#[test]
+fn a_switch_is_no_converter() {
+    let second = |text: String| text.replace("(net 2 \"A\")", "(net 20 \"+3V7\")");
+    let switch = second(part("Q1", "Package:SOT-23", (20.0, 20.0), &["GND", "B", "A"]));
+    let drain = r#"(pinfunction "A") (pintype "bidirectional")"#;
+    assert!(switch.contains(drain));
+    let switch = switch.replace(drain, r#"(pinfunction "A") (pintype "power_out")"#);
+    let taker = second(part("U2", "Package:Q", (30.0, 25.0), &["A", "GND", "B"]));
+    let items = r#"(net 20 "+3V7")"#.to_owned() + &unknown() + &switch + &taker;
+    let mut own = board(&items);
+    own.circuit.known.insert("U1".into(), taking(0.1));
+    own.circuit.known.insert("U2".into(), taking(0.7));
+    let review = judge(&own);
+    let of = |net: &str| review.counted.iter().find(|own| own.net == net).map(|own| (own.amps * 1e3).round());
+    assert_eq!(of("+5V"), Some(100.0), "{:?}", review.counted);
+}
+
 /// The coil of a converter stands where its chip is said to take the current: that is one current, not two.
 #[test]
 fn a_measured_current_is_not_counted_twice() {

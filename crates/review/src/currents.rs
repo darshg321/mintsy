@@ -326,13 +326,22 @@ impl Numbers<'_> {
             Some(Fed { net: from, pads: self.supply_pads(part, from), converts })
         };
         match self.board.circuit.classes[part] {
-            Class::Chip => through(part, crate::converters::is_converter(self, part)),
+            Class::Chip => {
+                // some have their coil inside
+                let known = self.board.circuit.known.get(&layout.parts[part].reference);
+                let about = format!("{} {}", known.map_or("", |known| known.about.as_str()), layout.parts[part].description)
+                    .to_uppercase();
+                let says = ["BUCK", "BOOST", "STEP-DOWN", "STEP-UP", "DC/DC", "DC-DC"].iter().any(|word| about.contains(word));
+                through(part, says || crate::converters::is_converter(self, part))
+            }
             Class::Inductor | Class::Ferrite | Class::Resistor | Class::Diode | Class::Switch | Class::Other
                 if layout.parts[part].pads <= 8 =>
             {
                 through(part, false).or_else(|| {
                     // the coil of a converter: its other end is where the chip switches
-                    let other = layout.pads_of(part).iter().filter_map(|pad| pad.net).find(|own| *own != net)?;
+                    let is_line = |own: &NetId| *own != net && self.board.circuit.nets[*own].role == Role::Signal;
+                    let own_nets = layout.pads_of(part).iter().filter_map(|pad| pad.net);
+                    let other = own_nets.filter(is_line).find(|_| self.board.circuit.classes[part] == Class::Inductor)?;
                     let pads = self.board.circuit.nets[other].pads.iter();
                     let chip =
                         pads.map(|pad| layout.pads[*pad].part).find(|own| self.board.circuit.classes[*own] == Class::Chip)?;
