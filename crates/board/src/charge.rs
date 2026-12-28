@@ -71,7 +71,7 @@ pub(crate) struct Charge {
     /// What stands in the circuit for it.
     emf: f64,
     state: State,
-    /// Supplies at the other end of resistors on this wire, and its own if that is not ground.
+    /// Supplies at the other end of resistors on this wire and of the chips on it, and its own if that is not ground.
     pub supplies: Vec<u32>,
     /// Parts on this wire that want power.
     pub chips: Vec<u32>,
@@ -79,7 +79,13 @@ pub(crate) struct Charge {
 
 impl Charge {
     /// The part that acts for all capacitors of a wire, for every wire that has some.
-    pub fn all(core: &Core, spec: &BoardSpec, is_supply: &[bool], ground: Option<u32>) -> Vec<(PartId, Self)> {
+    pub fn all(
+        core: &Core,
+        spec: &BoardSpec,
+        is_supply: &[bool],
+        ground: Option<u32>,
+        has_model: impl Fn(u32) -> bool,
+    ) -> Vec<(PartId, Self)> {
         let supply = |net: u32| is_supply.get(net as usize).copied();
         let mut wires: BTreeMap<u32, (PartId, Self)> = BTreeMap::new();
         for (index, part) in spec.parts.iter().enumerate().filter(|(_, part)| part.model == "Capacitor") {
@@ -113,13 +119,20 @@ impl Charge {
             let ends =
                 core.solver.edges.iter().filter(|edge| !edge.switched).flat_map(|edge| [(edge.a, edge.b), (edge.b, edge.a)]);
             let beyond = ends.filter(|(near, _)| *near == wire).map(|(_, far)| far);
-            let is_fed = |net: &u32| supply(*net) == Some(true) && Some(*net) != ground;
-            charge.supplies = beyond.chain([core.net(charge.rail)]).filter(is_fed).collect();
+            charge.supplies = beyond.chain([core.net(charge.rail)]).collect();
+            // a chip has pull-ups and protection diodes to its own supply; a plug and a socket have not
+            let mut parts: Vec<u32> = core.pins.iter().filter(|pin| pin.net == wire).map(|pin| pin.part.0).collect();
+            parts.dedup();
+            for part in parts.into_iter().filter(|part| has_model(*part)) {
+                let info = &core.part_info[part as usize];
+                charge.supplies.extend(info.pins.iter().map(|pin| core.net(*pin)));
+                if !info.rails.is_empty() {
+                    charge.chips.push(part);
+                }
+            }
+            charge.supplies.retain(|net| supply(*net) == Some(true) && Some(*net) != ground);
             charge.supplies.sort_unstable();
             charge.supplies.dedup();
-            let parts = core.pins.iter().filter(|pin| pin.net == wire).map(|pin| pin.part.0);
-            charge.chips = parts.filter(|part| !core.part_info[*part as usize].rails.is_empty()).collect();
-            charge.chips.dedup();
         }
         charges
     }

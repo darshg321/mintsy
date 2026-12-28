@@ -266,7 +266,11 @@ impl Fabric {
         }
         // now that all chips have said what supplies them
         let ground = find_ground(&fabric.core);
-        let charges = Charge::all(&fabric.core, spec, &supply_nets(&fabric.core, ground), ground);
+        let has_model = |part: u32| {
+            let info = &fabric.core.part_info[part as usize];
+            !info.external && (fabric.parts[part as usize].is_some() || fabric.core.processors.contains(&PartId(part)))
+        };
+        let charges = Charge::all(&fabric.core, spec, &supply_nets(&fabric.core, ground), ground, has_model);
         let by_supply = charges.iter().flat_map(|(part, charge)| charge.supplies.iter().map(|net| (*net, part.0)));
         fabric.core.charges_by_supply = Lists::new(fabric.core.nets.len(), by_supply);
         let by_part = charges.iter().flat_map(|(part, charge)| charge.chips.iter().map(|chip| (*chip, part.0)));
