@@ -405,6 +405,9 @@ fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Compon
         part.takes = part.pins.iter().filter(is_supply).map(|pin| pin.number.clone()).collect();
     }
     identified.findings.extend(contradiction(component, &wrong));
+    if wrong.is_empty() {
+        identified.findings.extend(backwards(component, identified.part.as_ref(), has_direction(rule)));
+    }
     if turned {
         let name = &component.reference;
         let sentence = format!(
@@ -466,7 +469,7 @@ fn name_pins(
         let is_number = pin.number.bytes().all(|byte| byte.is_ascii_digit());
         let by_number = || if turns && !is_number { role_of(rule, model.roles, &pin.number) } else { None };
         let by_drawing = || {
-            let [anode, cathode] = component.arrow.as_ref().filter(|_| turns)?;
+            let [anode, cathode] = component.arrow.as_ref().or(component.marks.as_ref()).filter(|_| turns)?;
             (pin.number == *anode).then_some("A").or((pin.number == *cathode).then_some("K")).map(str::to_owned)
         };
         let named = if rule.by_pad { None } else { by_name().or_else(by_number) };
@@ -514,6 +517,20 @@ fn name_pins(
     // KiCad's own symbols are drawn as its footprints are
     let is_kicads = ["Device:", "Diode:", "LED:"].iter().any(|library| component.symbol.starts_with(library));
     NamedPins { pins, nameless, wrong, is_guess: is_guess && !is_kicads }
+}
+
+/// A diode whose footprint is marked the other way round than its symbol: somebody who goes by the mark puts it in backwards.
+fn backwards(component: &Component, part: Option<&PartSpec>, turns: bool) -> Option<Finding> {
+    let [anode, cathode] = component.marks.as_ref().filter(|_| turns)?;
+    let role = |pad: &str| part?.pins.iter().find(|pin| pin.number == pad).map(|pin| pin.name.as_str());
+    (role(anode) == Some("K") && role(cathode) == Some("A")).then(|| {
+        let name = &component.reference;
+        let sentence = format!(
+            "the symbol of {name} and the marks of its footprint do not agree about which end is which: pad {anode} is the cathode in the \
+             symbol and the anode on the board. The simulation follows the symbol"
+        );
+        finding(Severity::Warning, board::Kind::Library, &[name], &[], sentence)
+    })
 }
 
 /// Whether the two ends of the part are an anode and a cathode.

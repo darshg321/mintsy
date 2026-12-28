@@ -1,6 +1,5 @@
 //! One `.kicad_sch` file: what is drawn on it, as numbers and names, not yet connected.
-use super::arrow;
-use crate::geometry;
+use crate::arrow;
 use crate::sexpr::{self, Node};
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
@@ -316,7 +315,7 @@ impl Reader {
             }
             self.draw(part, (unit, style), &mut symbol)?;
         }
-        symbol.arrow = arrow_of(node);
+        symbol.arrow = arrow::of_symbol(node);
         Ok(symbol)
     }
 
@@ -470,20 +469,6 @@ impl Reader {
             instances: Self::instances(node, attributes),
         })
     }
-}
-
-/// The pads of a symbol with two pins as its triangle and its bar show them: anode and cathode.
-pub fn arrow_of(symbol: Node) -> Option<[String; 2]> {
-    let is_drawn =
-        |part: &Node| part.arg(0).and_then(|name| name.rsplit('_').next()).is_none_or(|style| style == "0" || style == "1");
-    let parts = std::iter::once(symbol).chain(symbol.children("symbol").filter(is_drawn));
-    let (pins, items): (Vec<Node>, Vec<Node>) =
-        parts.flat_map(Node::args).filter(|item| item.is_list()).partition(|item| item.name() == "pin");
-    let [one, two] = pins[..] else { return None };
-    let place = |pin: Node| pin.child("at").and_then(|at| Some(geometry::Point::new(at.number(0)?, at.number(1)?)));
-    let ways = arrow::points(&items, [place(one)?, place(two)?])?;
-    let pad = |way: usize| super::text::pads([one, two][way].text("number")?).into_iter().next();
-    Some([pad(ways[0])?, pad(ways[1])?])
 }
 
 fn owned_str(text: &str) -> String {

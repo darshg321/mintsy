@@ -20,6 +20,8 @@ pub struct Component {
     pub bridged: Vec<Vec<String>>,
     /// Pads of the anode and the cathode, if its symbol is drawn as a diode: the triangle points to the bar.
     pub arrow: Option<[String; 2]>,
+    /// The same from its footprint, where that has a mark.
+    pub marks: Option<[String; 2]>,
 }
 
 #[derive(Debug, Clone, Default)]

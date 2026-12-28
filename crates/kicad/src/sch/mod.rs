@@ -3,7 +3,6 @@
 //! `page` reads a file, `design` puts the pages into their hierarchy, `islands` finds what touches on a sheet, and `names` joins
 //! that across sheets and buses and names it. The names have to be `KiCad`'s, because people know their nets by them.
 //! What the rules are was learned from its documentation, its source and its own netlists (`tests/against_kicad.rs`).
-mod arrow;
 mod bus;
 pub mod design;
 mod islands;

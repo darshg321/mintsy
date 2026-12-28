@@ -1,4 +1,5 @@
 //! Reads the copper out of a `.kicad_pcb`: tracks, arcs, vias, pads, filled zones and drawings on copper.
+use crate::arrow;
 use crate::bridges::{self, Bridge};
 use crate::geometry::{Bounds, Point, Shape, arc, bezier};
 use crate::netlist::{Component, Netlist, Pin, function_name, natural_key, without_pad};
@@ -66,7 +67,7 @@ pub struct Pcb {
     /// Footprints that join pads of their own.
     pub bridges: Vec<Bridge>,
     /// The footprints, with what their pads say about pins and nets.
-    parts: Vec<Component>,
+    pub parts: Vec<Component>,
     /// Texts drawn on copper.
     texts: usize,
     /// Things that were not understood or limit the comparison.
@@ -137,6 +138,15 @@ impl Pcb {
         nets.sort_by_cached_key(|(name, _)| natural_key(name));
         let notes = vec!["there is no schematic: parts, pins and nets are those of the board file".to_owned()];
         Netlist { notes, ..Netlist::assemble(components, nets) }
+    }
+
+    /// Tells the parts what is marked at the pads of their footprints.
+    pub fn mark(&self, netlist: &mut Netlist) {
+        for part in self.parts.iter().filter(|part| part.marks.is_some()) {
+            if let Some(component) = netlist.components.iter_mut().find(|component| component.reference == part.reference) {
+                component.marks.clone_from(&part.marks);
+            }
+        }
     }
 }
 
@@ -280,6 +290,7 @@ impl Reader {
             description: property("Description").or(node.text("descr")).unwrap_or_default().to_owned(),
             fields: fields.map(|(name, text)| (name.to_owned(), text.to_owned())).collect(),
             fitted: !words.any(|word| word == "dnp"),
+            marks: arrow::of_footprint(node),
             ..Component::default()
         });
         let first = pcb.items.len();

@@ -55,6 +55,7 @@ fn symbols() -> Vec<Component> {
                 pins: symbol.pins,
                 bridged: Vec::new(),
                 arrow: symbol.arrow,
+                marks: None,
             });
         }
     }
@@ -76,7 +77,7 @@ fn symbol(node: sexpr::Node) -> (String, Symbol) {
         node.children("symbol").for_each(|unit| pins(unit, found));
     }
     let extends = node.text("extends").map(str::to_owned);
-    let mut symbol = Symbol { extends, arrow: crate::sch::page::arrow_of(node), ..Symbol::default() };
+    let mut symbol = Symbol { extends, arrow: crate::arrow::of_symbol(node), ..Symbol::default() };
     pins(node, &mut symbol.pins);
     let fields = node.children("property").filter_map(|field| Some((field.arg(0)?.to_owned(), field.arg(1)?.to_owned())));
     symbol.fields = fields.filter(|(_, text)| !text.is_empty()).collect();
@@ -286,4 +287,38 @@ fn drawings_of_diodes_against_their_names() {
     println!("{same} agree, not drawn as a diode: {undrawn:?}");
     assert!(wrong.is_empty(), "{wrong:?}");
     assert!(same + undrawn.len() == 0 || same > 500 && undrawn.len() * 20 < same, "{same} agree, {} are not seen", undrawn.len());
+}
+
+/// The marks of footprints on the boards of others against the names of the pins that go to their pads.
+#[test]
+fn marks_of_diodes_against_their_names() {
+    fn boards(folder: &Path, depth: u32, found: &mut Vec<PathBuf>) {
+        for path in std::fs::read_dir(folder).into_iter().flatten().flatten().map(|item| item.path()) {
+            if path.is_dir() && depth > 0 {
+                boards(&path, depth - 1, found);
+            } else if path.extension().is_some_and(|extension| extension == "kicad_pcb") {
+                found.push(path);
+            }
+        }
+    }
+    let mut all = Vec::new();
+    boards(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.ref/boards"), 8, &mut all);
+    let (mut same, mut wrong) = (0, Vec::new());
+    for path in &all {
+        let Ok(pcb) = crate::pcb::Pcb::load(path) else { continue };
+        for part in &pcb.parts {
+            let pad = |names: &[&str]| {
+                part.pins.iter().find(|pin| names.contains(&pin.function.as_str())).map(|pin| pin.number.clone())
+            };
+            let ends = [pad(&["A"]), pad(&["K", "C"])];
+            match (&part.marks, ends) {
+                (Some(marks), [Some(anode), Some(cathode)]) if *marks == [anode.clone(), cathode.clone()] => same += 1,
+                (Some(_), [Some(_), Some(_)]) => wrong.push(format!("{} {}", path.display(), part.reference)),
+                _ => {}
+            }
+        }
+    }
+    println!("{same} agree");
+    assert!(wrong.is_empty(), "{wrong:?}");
+    assert!(all.is_empty() || same > 100, "{same} agree");
 }

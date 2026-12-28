@@ -1,7 +1,7 @@
 //! Which end of a diode or light is which, and lights that sit the wrong way round.
 use super::*;
+use crate::arrow;
 use crate::identify::Status;
-use crate::sch::page::arrow_of;
 use crate::sexpr;
 
 /// The LED of an Arduino Nano as somebody has brought it over from EAGLE: no names at the pins, triangle and bar in pieces.
@@ -20,20 +20,21 @@ const FROM_EAGLE: &str = r#"(symbol "LED"
     (pin passive line (at 0 2.54 270) (length 2.54) (name "~") (number "1"))
     (pin passive line (at 0 -5.08 90) (length 2.54) (name "~") (number "2"))))"#;
 
-fn arrow(text: &str) -> Option<[String; 2]> {
-    arrow_of(sexpr::parse(text).unwrap().root())
+#[expect(clippy::unnecessary_wraps, reason = "as a drawing says it")]
+fn ends(pads: [&str; 2]) -> Option<[String; 2]> {
+    Some(pads.map(str::to_owned))
 }
 
-fn ends(anode: &str, cathode: &str) -> Option<[String; 2]> {
-    Some([anode.to_owned(), cathode.to_owned()])
+fn arrow(text: &str) -> Option<[String; 2]> {
+    arrow::of_symbol(sexpr::parse(text).unwrap().root())
 }
 
 #[test]
 fn the_triangle_points_to_the_cathode() {
-    assert_eq!(arrow(FROM_EAGLE), ends("1", "2"));
+    assert_eq!(arrow(FROM_EAGLE), ends(["1", "2"]));
     // the same with the numbers changed over
     let turned = FROM_EAGLE.replace("\"1\"", "\"x\"").replace("\"2\"", "\"1\"").replace("\"x\"", "\"2\"");
-    assert_eq!(arrow(&turned), ends("2", "1"));
+    assert_eq!(arrow(&turned), ends(["2", "1"]));
     // without its bar it is an arrow like any other, and so is one whose bar is at the other end
     let no_bar = FROM_EAGLE.replace("(xy 0 -2.54) (xy -1.27 -2.54)", "(xy 0 -9) (xy -1.27 -9)");
     let no_bar = no_bar.replace("(xy 1.27 -2.54) (xy 0 -2.54)", "(xy 1.27 -9) (xy 0 -9)");
@@ -46,7 +47,7 @@ fn the_triangle_points_to_the_cathode() {
       (symbol "D_1_1"
         (pin passive line (at 3.81 0 180) (length 2.54) (name "") (number "7"))
         (pin passive line (at -3.81 0 0) (length 2.54) (name "") (number "8"))))"#;
-    assert_eq!(arrow(filled), ends("7", "8"));
+    assert_eq!(arrow(filled), ends(["7", "8"]));
     // a clamp for both directions has two that point against each other
     let both = r#"(symbol "TVS"
       (symbol "TVS_0_1"
@@ -70,17 +71,50 @@ fn roles(found: &Identified) -> Vec<&str> {
 
 #[test]
 fn names_then_pads_then_the_drawing_say_which_end_is_which() {
-    let drawn = light("Own:LED", "Own:LED_0805", ["1", "2"], ends("1", "2"));
+    let drawn = light("Own:LED", "Own:LED_0805", ["1", "2"], ends(["1", "2"]));
     assert_eq!(roles(&drawn), ["A", "K"]);
     assert!(drawn.findings.is_empty() && drawn.coverage.status == Status::Modelled, "{:?}", drawn.coverage);
-    let by_pads = light("Own:LED", "Own:LED_0805", ["A", "C"], ends("C", "A"));
+    let by_pads = light("Own:LED", "Own:LED_0805", ["A", "C"], ends(["C", "A"]));
     assert_eq!(roles(&by_pads), ["A", "K"], "the letters beat the drawing");
     let named = part("D1", "Green", "Own:LED", "Own:LED_0805", &[("1", "K", "/X"), ("2", "A", "/Y")]);
-    assert_eq!(roles(&identified(&Component { arrow: ends("1", "2"), ..named })), ["K", "A"], "and so do names");
+    assert_eq!(roles(&identified(&Component { arrow: ends(["1", "2"]), ..named })), ["K", "A"], "and so do names");
     // a real diode of the library too, whose symbol somebody has drawn
     let diode = part("D2", "SS34", "Own:DIODE", "Own:SMA", &[("1", "", "/X"), ("2", "", "/Y")]);
-    assert_eq!(roles(&identified(&Component { arrow: ends("1", "2"), ..diode.clone() })), ["A", "K"]);
+    assert_eq!(roles(&identified(&Component { arrow: ends(["1", "2"]), ..diode.clone() })), ["A", "K"]);
     assert_eq!(roles(&identified(&diode)), ["K", "A"], "only custom says it");
+}
+
+/// Two footprints of a RAMPS 1.4: a triangle on the board between the pads, and a letter beside one of them.
+#[test]
+fn the_marks_of_a_footprint_say_it_where_the_symbol_does_not() {
+    let marks = |text: &str| arrow::of_footprint(sexpr::parse(text).unwrap().root());
+    let triangle = r#"(footprint "LED_0805"
+      (fp_line (start 0.3 0.4) (end -0.3 0) (layer "F.SilkS")) (fp_line (start -0.3 0) (end 0.3 -0.4) (layer "F.SilkS"))
+      (fp_line (start -0.3 -0.3) (end -0.3 0.3) (layer "F.SilkS")) (fp_line (start 0.3 -0.4) (end 0.3 0.4) (layer "F.SilkS"))
+      (pad "1" smd rect (at -0.9375 0) (size 0.975 1.4)) (pad "2" smd rect (at 0.9375 0) (size 0.975 1.4)))"#;
+    assert_eq!(marks(triangle), ends(["2", "1"]));
+    let letter = |text: &str, x: f64| {
+        format!(
+            r#"(footprint "D_DO-41" (fp_text user "{text}" (at {x} -2.1) (layer "F.SilkS"))
+              (pad "1" thru_hole rect (at 0 0) (size 2 2)) (pad "2" thru_hole oval (at 10.16 0) (size 2 2)))"#
+        )
+    };
+    assert_eq!(marks(&letter("K", 0.0)), ends(["2", "1"]));
+    assert_eq!(marks(&letter("A", 0.0)), ends(["1", "2"]));
+    assert_eq!(marks(&letter("K", 5.0)), None, "between both it says nothing");
+    assert_eq!(marks(&letter("D7", 0.0)), None);
+
+    let light = |arrow, marks| {
+        let pads = [("1", "", "/X"), ("2", "", "/Y")];
+        identified(&Component { arrow, marks, ..part("D1", "Green", "Own:LED", "Own:LED_0805", &pads) })
+    };
+    let marked = light(None, ends(["1", "2"]));
+    assert_eq!(roles(&marked), ["A", "K"]);
+    assert!(marked.findings.is_empty(), "{:?}", marked.findings);
+    let torn = light(ends(["2", "1"]), ends(["1", "2"]));
+    assert_eq!(roles(&torn), ["K", "A"], "the symbol is what somebody meant");
+    let [finding] = &torn.findings[..] else { panic!("{:?}", torn.findings) };
+    assert!(finding.severity == Severity::Warning && finding.message.contains("do not agree"), "{finding:?}");
 }
 
 #[test]
@@ -101,7 +135,7 @@ fn what_nothing_tells_is_said() {
 
 #[test]
 fn a_drawing_against_the_footprint_is_a_light_the_wrong_way_round() {
-    let wrong = light("Own:LED", "LED_SMD:LED_0805_2012Metric", ["1", "2"], ends("1", "2"));
+    let wrong = light("Own:LED", "LED_SMD:LED_0805_2012Metric", ["1", "2"], ends(["1", "2"]));
     let [finding] = &wrong.findings[..] else { panic!("{:?}", wrong.findings) };
     assert!(finding.severity == Severity::Error && finding.message.contains("pad 1 is A (as drawn)"), "{}", finding.message);
 }
@@ -193,6 +227,6 @@ fn a_nameless_light_the_wrong_way_round_shows_after_a_fault() {
         let built = build(Library::built_in().unwrap(), &Harness::default(), netlist(arrow), BTreeMap::new(), faults).unwrap();
         built.checks.iter().any(|finding| finding.message.contains("can never light"))
     };
-    assert!(!dark(ends("1", "2"), &[]) && dark(ends("1", "2"), &faults));
-    assert!(dark(ends("2", "1"), &[]));
+    assert!(!dark(ends(["1", "2"]), &[]) && dark(ends(["1", "2"]), &faults));
+    assert!(dark(ends(["2", "1"]), &[]));
 }
