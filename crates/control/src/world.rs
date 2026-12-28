@@ -131,7 +131,10 @@ impl World {
                 settings.entry(part.clone()).or_default().insert(key.clone(), value.clone());
             }
         }
-        let state = State { faults: self.plan.changes.faults.clone(), settings, plugged: self.plugged.clone() };
+        // what somebody pulled out has gone for good when something else took its place
+        let is_there = |plug: &String| self.is_plug(plug);
+        let plugged = self.plugged.iter().filter(|(plug, _)| is_there(plug)).map(|(plug, into)| (plug.clone(), *into)).collect();
+        let state = State { faults: self.plan.changes.faults.clone(), settings, plugged };
         let name = &self.loaded.spec.name;
         let saved = kicad::save(file, &self.plan.path, name, &self.plan.changes, &state);
         saved.map_err(|error| format!("{error:#}"))
