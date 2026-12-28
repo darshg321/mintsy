@@ -1,0 +1,51 @@
+name = "MCP73831"
+description = "500 mA linear Li-ion charger, SOT-23-5 or DFN"
+manufacturer = "Microchip"
+parts = ["MCP73831T-2ACI/OT", "MCP73831-2ACI/MC", "MCP73832T-2ACI/OT"]
+lcsc = ["C424093", "C411870"]
+status = "tested"
+leaves_out = "die temperature: a hot chip gives less than the set current; switching it off with a high impedance at PROG while it runs"
+model = "LinearCharger"
+
+[[datasheet]]
+title = "DS20001984"
+revision = "H"
+url = "https://ww1.microchip.com/downloads/en/DeviceDoc/MCP73831-Family-Data-Sheet-DS20001984H.pdf"
+sha256 = "75297f2a5235599368381adfb63df2652cc22d757f171f388147b2ab3d32776f"
+
+[functions]
+VCC = ["VDD", "VIN"]
+BAT = ["VBAT"]
+GND = ["VSS", "EP"]
+CHRG = ["STAT"]
+
+[rules]
+vin_min = { value = 3.45, source = "DC characteristics, UVLO start threshold" }
+lockout_hysteresis = { value = 0.07, source = "DC characteristics, UVLO hysteresis" }
+detect_volts = { value = 0.15, source = "section 4.1: 150 mV above the battery voltage" }
+input_max = { value = 7.0, source = "absolute maximum ratings" }
+battery_max = { value = 7.0, source = "absolute maximum ratings, VDD + 0.3 V" }
+volts = { value = 4.2, source = "DC characteristics, VREG of MCP7383X-2" }
+fast_from = { value = 2.79, source = "product identification, option AC: 66.5% of VREG" }
+charge_factor = { value = 1000, source = "equation 5-1" }
+amps_max = { value = 0.5, source = "features: 15 mA to 500 mA" }
+precharge_share = { value = 0.1, source = "product identification, option AC" }
+done_share = { value = 0.075, source = "product identification, option AC" }
+recharge_drop = { value = 0.147, source = "product identification, option AC: 96.5% of VREG" }
+switch_ohms = { value = 0.35, source = "DC characteristics, pass transistor" }
+supply_amps = { value = 0.00051, source = "DC characteristics, supply current while charging" }
+
+[[package]]
+footprint = ["*SOT-23-5*"]
+pads = { 1 = "CHRG", 2 = "GND", 3 = "BAT", 4 = "VCC", 5 = "PROG" }
+
+[[package]]
+footprint = ["*DFN-8*"]
+pads = { 1 = "VCC", 2 = "VCC", 3 = "BAT", 4 = "BAT", 5 = "CHRG", 6 = "GND", 7 = "NC", 8 = "PROG", 9 = "GND" }
+
+[[match]]
+when = [{ id = ["MCP73831-2AC*", "MCP73831T-2AC*", "MCP73831"] }]
+params = { three_state = true }
+
+[[match]]
+when = [{ id = ["MCP73832-2AC*", "MCP73832T-2AC*", "MCP73832"] }]

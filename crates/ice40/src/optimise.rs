@@ -7,15 +7,15 @@ const NONE: u32 = u32::MAX;
 pub const INPUTS_MAX: usize = 6;
 
 /// Gives every signal its replacement and forgets everything that does not lead to `keep` or back into the circuit.
-/// Returns the replacements of all signals.
-pub fn optimise(circuit: &mut Circuit, keep: &[Signal]) -> Vec<Signal> {
+/// Returns the replacements of all signals. No gate that it puts together has more than `inputs_max` inputs.
+pub fn optimise(circuit: &mut Circuit, keep: &[Signal], inputs_max: usize) -> Vec<Signal> {
     let mut same: Vec<Signal> = (0..circuit.signals).collect();
     while fold(circuit, &mut same) {}
     rename(circuit, &same);
     let resolved: Vec<Signal> = (0..circuit.signals).map(|s| find(&same, s)).collect();
     remove_dead(circuit, keep.iter().map(|s| resolved[*s as usize]));
     order(&mut circuit.gates, circuit.signals);
-    melt(circuit, keep.iter().map(|s| resolved[*s as usize]).collect());
+    melt(circuit, keep.iter().map(|s| resolved[*s as usize]).collect(), inputs_max.min(INPUTS_MAX));
     resolved
 }
 
@@ -202,8 +202,8 @@ fn order(gates: &mut Vec<Gate>, signals: u32) {
     gates.extend(sorted.into_iter().filter_map(|i| old[i as usize].take()));
 }
 
-/// Puts gates with a single reader into it as long as the result has at most `INPUTS_MAX` inputs. `gates` are in order.
-fn melt(circuit: &mut Circuit, keep: Vec<Signal>) {
+/// Puts gates with a single reader into it as long as the result has at most `inputs_max` inputs. `gates` are in order.
+fn melt(circuit: &mut Circuit, keep: Vec<Signal>, inputs_max: usize) {
     let mut uses = vec![0_u32; circuit.signals as usize];
     let mut driver = vec![NONE; circuit.signals as usize];
     for (index, gate) in circuit.gates.iter().enumerate() {
@@ -222,7 +222,8 @@ fn melt(circuit: &mut Circuit, keep: Vec<Signal>) {
             let from = driver[signal as usize] as usize;
             // only from earlier gates, so that a loop is never opened
             let candidate = uses[signal as usize] == 1 && from < index;
-            if let Some(merged) = candidate.then(|| merge(&circuit.gates[from], &circuit.gates[index], pin)).flatten() {
+            if let Some(merged) = candidate.then(|| merge(&circuit.gates[from], &circuit.gates[index], pin, inputs_max)).flatten()
+            {
                 for input in circuit.gates[from].inputs.iter().chain(&circuit.gates[index].inputs) {
                     uses[*input as usize] = uses[*input as usize].saturating_sub(1);
                 }
@@ -240,7 +241,7 @@ fn melt(circuit: &mut Circuit, keep: Vec<Signal>) {
 }
 
 /// `reader` with its input `pin` replaced by the gate that drives it.
-fn merge(gate: &Gate, reader: &Gate, pin: usize) -> Option<Gate> {
+fn merge(gate: &Gate, reader: &Gate, pin: usize, inputs_max: usize) -> Option<Gate> {
     if gate.inputs.contains(&reader.out) || gate.inputs.contains(&gate.out) {
         return None;
     }
@@ -251,7 +252,7 @@ fn merge(gate: &Gate, reader: &Gate, pin: usize) -> Option<Gate> {
             inputs.push(*input);
         }
     }
-    if inputs.len() > INPUTS_MAX {
+    if inputs.len() > inputs_max {
         return None;
     }
     let place = |signal: &Signal| inputs.iter().position(|s| s == signal).unwrap_or(0);

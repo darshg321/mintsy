@@ -1,0 +1,42 @@
+name = "TP4056"
+description = "1 A linear Li-ion charger, ESOP-8"
+manufacturer = "NanJing Top Power ASIC"
+parts = ["TP4056-42-ESOP8", "TP4056"]
+lcsc = ["C16581", "C725790"]
+status = "tested"
+leaves_out = "die temperature: with a voltage of 5 V and an empty cell it soon gives less than the set current; the voltage at PROG that shows the current"
+model = "LinearCharger"
+
+[[datasheet]]
+title = "TP4056"
+revision = "2.4"
+url = "https://datasheet.lcsc.com/datasheet/pdf/d328ee101cbb1f3719611cd61db479c2.pdf?productCode=C16581"
+sha256 = "10cf357f93b118dfc2154080f76f2440516f7b1881821dbbebfaf6b70338e4bf"
+
+[functions]
+VCC = ["VIN", "IN"]
+GND = ["EP", "PAD"]
+
+[rules]
+vin_min = { value = 3.7, source = "electrical characteristics, VUV" }
+lockout_hysteresis = { value = 0.2, source = "electrical characteristics, VUVHYS" }
+detect_volts = { value = 0.1, source = "electrical characteristics, VASD" }
+input_max = { value = 8.0, source = "absolute maximum ratings" }
+battery_max = { value = 7.0, source = "absolute maximum ratings, which print 0.7 V by mistake" }
+volts = { value = 4.2, source = "electrical characteristics, VFLOAT" }
+fast_from = { value = 2.9, source = "electrical characteristics, VTRIKL" }
+charge_factor = { value = 1100, source = "pin functions: IBAT = VPROG / RPROG * 1100 with VPROG = 1 V" }
+amps_max = { value = 1.0, source = "features" }
+precharge_share = { value = 0.13, source = "electrical characteristics: ITRIKL 130 mA at 1.1k" }
+done_share = { value = 0.13, source = "electrical characteristics: ITERM 130 mA at 1.1k" }
+recharge_drop = { value = 0.15, source = "electrical characteristics, VRECHRG" }
+switch_ohms = { value = 0.65, source = "electrical characteristics, RON" }
+supply_amps = { value = 0.00015, source = "electrical characteristics, ICC in charge mode" }
+temperature_share = { value = [0.45, 0.8], source = "electrical characteristics, VTEMP-L and VTEMP-H" }
+
+[[package]]
+footprint = ["*SOP-8*", "*SOIC-8*", "*SO-8*"]
+pads = { 1 = "TEMP", 2 = "PROG", 3 = "GND", 4 = "VCC", 5 = "BAT", 6 = "STDBY", 7 = "CHRG", 8 = "CE", 9 = "GND" }
+
+[[match]]
+when = [{ id = ["TP4056", "TP4056-42*"] }]

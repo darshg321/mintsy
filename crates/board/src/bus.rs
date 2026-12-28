@@ -480,7 +480,7 @@ impl Core {
         let rival = others.copied().find(|p| self.solver.drives[*p as usize].siemens >= FIGHTING_SIEMENS)?;
         Some(Holder::Output(PinId(rival)))
     }
-    fn part_name(&self, part: PartId) -> String {
+    pub(crate) fn part_name(&self, part: PartId) -> String {
         self.part_info[part.0 as usize].reference.clone()
     }
 
