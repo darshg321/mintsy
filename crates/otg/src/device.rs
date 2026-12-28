@@ -1,13 +1,15 @@
-//! The device side of `OTG_FS`: registers, FIFOs and endpoints (RM0090 chapter 34).
+//! The device side of the controller: registers, FIFOs and endpoints (RM0090 chapter 34, whose names are used here).
 //!
 //! Commands that take a few PHY clocks on silicon (core reset, FIFO flush, endpoint disable) finish at once, so
 //! firmware polling for their end always gets it. Host mode is not modelled: its registers read as zero and forcing
 //! it takes the device off the bus.
+use super::Chip;
 use super::fifo::FifoRam;
 use board::Ns;
 use std::collections::VecDeque;
 
-pub(super) const ENDPOINTS: usize = 4;
+/// The most that any chip here has. `Chip` says how many of them there are.
+pub(super) const ENDPOINTS: usize = 7;
 pub(super) const FRAME_NS: Ns = 1_000_000;
 /// Full-speed control, bulk and interrupt packets hold at most 64 bytes.
 pub(super) const MAX_PACKET: usize = 64;
@@ -29,8 +31,12 @@ const DIEPTXF0: u32 = 0x028;
 const GNPTXSTS: u32 = 0x02C;
 const GCCFG: u32 = 0x038;
 const CID: u32 = 0x03C;
+const GSNPSID: u32 = 0x040;
+const GHWCFG1: u32 = 0x044;
+const GHWCFG4: u32 = 0x050;
+const GDFIFOCFG: u32 = 0x05C;
 const DIEPTXF1: u32 = 0x104;
-const DIEPTXF3: u32 = 0x10C;
+const DIEPTXF6: u32 = 0x118;
 const DCFG: u32 = 0x800;
 const DCTL: u32 = 0x804;
 const DSTS: u32 = 0x808;
@@ -41,10 +47,10 @@ const DAINTMSK: u32 = 0x81C;
 const DIEPEMPMSK: u32 = 0x834;
 const IN_ENDPOINTS: u32 = 0x900;
 const OUT_ENDPOINTS: u32 = 0xB00;
-const ENDPOINTS_END: u32 = 0x80;
+const ENDPOINTS_END: u32 = 0x20 * ENDPOINTS as u32;
 const PCGCCTL: u32 = 0xE00;
 const FIFO: u32 = 0x1000;
-const FIFO_END: u32 = 0x5000;
+const FIFO_END: u32 = FIFO + 0x1000 * ENDPOINTS as u32;
 
 // within an endpoint's block
 const EP_CTL: u32 = 0x00;
@@ -73,6 +79,9 @@ const HOST_ONLY: u32 = NPTXFE | PTXFE;
 /// Flags the firmware clears by writing one.
 const WRITE_CLEARS: u32 = 0xF030_FC0A;
 
+/// The firmware says itself whether there is bus power (GOTGCTL). From release 3 on.
+const BVALOEN: u32 = 1 << 6;
+const BVALOVAL: u32 = 1 << 7;
 const SEDET: u32 = 1 << 2; // GOTGINT
 const GINT: u32 = 1 << 0; // GAHBCFG
 const TXFELVL: u32 = 1 << 7;
@@ -153,6 +162,9 @@ struct Received {
 }
 
 pub(super) struct Device {
+    chip: &'static Chip,
+    otgctl: u32,
+    dfifocfg: u32,
     otgint: u32,
     ahbcfg: u32,
     usbcfg: u32,
@@ -193,16 +205,19 @@ pub(super) struct Device {
 }
 
 impl Device {
-    pub fn new() -> Self {
+    pub fn new(chip: &'static Chip) -> Self {
         let mut device = Self {
+            chip,
+            otgctl: 0,
+            dfifocfg: 0,
             otgint: 0,
             ahbcfg: 0,
             usbcfg: 0x0A00,
             flags: 0,
             gintmsk: 0,
-            fifos: FifoRam::new(),
+            fifos: FifoRam::new(chip),
             gccfg: 0,
-            cid: 0x1100,
+            cid: chip.guid,
             dcfg: 0x0220_0000,
             dctl: 0,
             diepmsk: 0,
@@ -232,13 +247,13 @@ impl Device {
     }
 
     pub fn reset(&mut self) {
-        *self = Self { vbus: self.vbus, ..Self::new() };
+        *self = Self { vbus: self.vbus, ..Self::new(self.chip) };
     }
 
     /// GRSTCTL.CSRST. GCCFG lives outside the core and survives; drivers such as libopencm3 rely on that.
     fn core_reset(&mut self) {
         let (usbcfg, speed) = (self.usbcfg & PHSEL, self.dcfg & DSPD);
-        *self = Self { vbus: self.vbus, gccfg: self.gccfg, pcgcctl: self.pcgcctl, blinked: true, ..Self::new() };
+        *self = Self { vbus: self.vbus, gccfg: self.gccfg, pcgcctl: self.pcgcctl, blinked: true, ..Self::new(self.chip) };
         self.usbcfg |= usbcfg;
         self.dcfg |= speed;
     }
@@ -253,7 +268,7 @@ impl Device {
     pub fn read(&mut self, offset: u32, now: Ns) -> u32 {
         match offset & !3 {
             // CIDSTS: nothing drives the ID pin low, so this is a B-device
-            GOTGCTL => 1 << 16 | u32::from(self.session()) << 19,
+            GOTGCTL => self.otgctl | 1 << 16 | u32::from(self.session()) << 19,
             GOTGINT => self.otgint,
             GAHBCFG => self.ahbcfg,
             GUSBCFG => self.usbcfg | PHSEL,
@@ -271,7 +286,10 @@ impl Device {
             GNPTXSTS => 0x0008_0200,
             GCCFG => self.gccfg,
             CID => self.cid,
-            at @ DIEPTXF1..=DIEPTXF3 => self.fifos.transmit((at - DIEPTXF1) as usize / 4 + 1),
+            GSNPSID => self.chip.release,
+            at @ GHWCFG1..=GHWCFG4 => self.chip.hardware[(at - GHWCFG1) as usize / 4],
+            GDFIFOCFG => self.dfifocfg,
+            at @ DIEPTXF1..=DIEPTXF6 => self.fifos.transmit((at - DIEPTXF1) as usize / 4 + 1),
             DCFG => self.dcfg,
             DCTL => self.dctl,
             DSTS => {
@@ -298,6 +316,8 @@ impl Device {
 
     pub fn write(&mut self, offset: u32, value: u32, now: Ns) {
         match offset & !3 {
+            // SRP, HNP and the other overrides are for hosts and for devices that switch roles
+            GOTGCTL if !self.chip.has_gccfg => self.otgctl = value & (BVALOEN | BVALOVAL),
             GOTGINT => self.otgint &= !value,
             GAHBCFG => self.ahbcfg = value & 0x181,
             GUSBCFG => self.usbcfg = value & 0xE000_3FC7,
@@ -312,9 +332,10 @@ impl Device {
             }
             GRXFSIZ => self.fifos.set_receive(value),
             DIEPTXF0 => self.fifos.set_transmit(0, value),
-            GCCFG => self.gccfg = value & 0x003D_0000,
+            GCCFG if self.chip.has_gccfg => self.gccfg = value & 0x003D_0000,
             CID => self.cid = value,
-            at @ DIEPTXF1..=DIEPTXF3 => self.fifos.set_transmit((at - DIEPTXF1) as usize / 4 + 1, value),
+            GDFIFOCFG => self.dfifocfg = value,
+            at @ DIEPTXF1..=DIEPTXF6 => self.fifos.set_transmit((at - DIEPTXF1) as usize / 4 + 1, value),
             DCFG => self.dcfg = value,
             DCTL => self.write_dctl(value),
             DIEPMSK => self.diepmsk = value,
@@ -398,7 +419,7 @@ impl Device {
                     endpoint.int &= !INEPNE;
                 }
                 if endpoint.ctl & EPENA != 0 {
-                    self.fifos.enable((endpoint.ctl >> 22 & 0b11) as usize);
+                    self.fifos.enable((endpoint.ctl >> 22 & 0xF) as usize);
                 }
             }
             EP_INT => endpoint.int &= !value,
@@ -463,7 +484,7 @@ impl Device {
 
     fn daint(&self) -> u32 {
         let mut pending = 0;
-        for n in 0..ENDPOINTS {
+        for n in 0..self.chip.endpoints {
             let mask = self.diepmsk & !TXFE | (self.empty_mask >> n & 1) << 7;
             pending |= u32::from(self.in_interrupts(n) & mask != 0) << n;
             pending |= u32::from(self.outs[n].int & self.doepmsk != 0) << (16 + n);
@@ -518,7 +539,7 @@ impl Device {
         let Some(entry) = self.rx.pop_front() else { return 0 };
         // data of the previous packet that the firmware chose not to read is dropped
         self.rx_words -= 1 + self.unread_words();
-        let endpoint = &mut self.outs[entry.status as usize & 0b11];
+        let Some(endpoint) = self.outs.get_mut(entry.status as usize & 0xF) else { return 0 };
         match entry.status >> 17 & 0xF {
             OUT_COMPLETE => {
                 endpoint.ctl &= !EPENA;
@@ -555,12 +576,15 @@ impl Device {
     // ---- bus side ----
 
     fn session(&self) -> bool {
+        if !self.chip.has_gccfg {
+            return if self.otgctl & BVALOEN != 0 { self.otgctl & BVALOVAL != 0 } else { self.vbus };
+        }
         self.gccfg & NOVBUSSENS != 0 || self.vbus && self.gccfg & VBUSBSEN != 0
     }
 
     /// The device shows itself on the bus by pulling D+ up.
     pub fn pulled_up(&self) -> bool {
-        self.gccfg & PWRDWN != 0 && self.session() && self.dctl & SDIS == 0 && self.usbcfg & FHMOD == 0
+        (self.gccfg & PWRDWN != 0 || !self.chip.has_gccfg) && self.session() && self.dctl & SDIS == 0 && self.usbcfg & FHMOD == 0
     }
 
     /// True once after the pull-up dropped for less than the host's next look.
@@ -574,7 +598,7 @@ impl Device {
             return false;
         }
         self.vbus = on;
-        if self.gccfg & VBUSBSEN != 0 && self.gccfg & NOVBUSSENS == 0 {
+        if !self.chip.has_gccfg || self.gccfg & VBUSBSEN != 0 && self.gccfg & NOVBUSSENS == 0 {
             if on {
                 self.flags |= SRQINT;
             } else {

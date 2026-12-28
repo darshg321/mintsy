@@ -4,7 +4,7 @@ description = "Small Wi-Fi and Bluetooth module with ESP32-S3: two cores at 240 
 manufacturer = "Espressif"
 parts = ["ESP32-S3-MINI-1-N8", "ESP32-S3-MINI-1-N4R2", "ESP32-S3-MINI-1U-N8", "ESP32-S3-MINI-1U-N4R2"]
 status = "assumed"
-leaves_out = "Wi-Fi and Bluetooth, USB OTG, camera and LCD interface, SD/MMC host, TWAI, ULP coprocessors, touch sensors, flash encryption and secure boot, permission checks, cache timing, analog errors, supply current of single peripherals, of the flash and of the transmitter"
+leaves_out = "Wi-Fi and Bluetooth, USB OTG as a host, camera and LCD interface, SD/MMC host, TWAI, ULP coprocessors, touch sensors, flash encryption and secure boot, permission checks, cache timing, analog errors, supply current of single peripherals, of the flash and of the transmitter"
 model = "ESP32S3"
 
 [[datasheet]]

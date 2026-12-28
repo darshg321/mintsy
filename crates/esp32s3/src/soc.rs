@@ -65,6 +65,7 @@ use crate::timer_group::TimerGroup;
 use crate::uart::Uart;
 pub(crate) use crate::unit::Unit;
 use crate::unit::{BLOCKS, MAP, PERIPHERALS};
+use crate::usb_otg::UsbOtg;
 use crate::usb_serial_jtag::UsbSerialJtag;
 use board::{Ahead, Fabric, Kind, Ns, PartId, PinEvent, PinId, Severity, Story};
 
@@ -141,6 +142,7 @@ pub(crate) struct Soc {
     pub adc: Adc,
     pub lcd_cam: LcdCam,
     pub usb: UsbSerialJtag,
+    pub otg: UsbOtg,
     /// Registers of blocks without a model, so that they read back what was written.
     scratch: Vec<(u32, Box<[u32; 1024]>)>,
     /// Blocks already reported as unmodelled.
@@ -207,6 +209,7 @@ impl Soc {
             adc: Adc::default(),
             lcd_cam: LcdCam::default(),
             usb,
+            otg: UsbOtg::new(),
             scratch: Vec::new(),
             reported: [0; BLOCKS.div_ceil(32)],
             poll: Poll { addresses: [0; 2], since: 0, reads: 0 },
@@ -253,6 +256,9 @@ impl Soc {
         self.adc_reset(mem);
         self.usb_reset(mem);
         self.rtc_reset(depth);
+        // who has the USB pads is kept there, and outlives a reset of the core
+        let has_otg = self.rtc.gives_usb_to_otg();
+        self.usb_select_phy(mem, has_otg);
         self.rtc.causes = causes;
         if depth > ResetDepth::Core {
             self.rtc_io_reset(mem);
@@ -276,6 +282,8 @@ impl Soc {
             Unit::Rmt => self.rmt_reset(mem),
             Unit::Pcnt => self.pcnt_reset(mem),
             Unit::LcdCam => self.lcd_cam_reset(),
+            // one bit for both
+            Unit::UsbWrap => self.otg_reset(mem),
             Unit::Systimer => self.systimer_reset(),
             Unit::TimerGroup(n) => self.timer_group_reset(usize::from(n)),
             Unit::FlashSpi(_) => self.flash_reset(mem),
@@ -346,6 +354,7 @@ impl Soc {
                 slot::MCPWM..slot::ADC => self.mcpwm_event(mem, index - slot::MCPWM),
                 slot::ADC => self.adc_event(mem),
                 slot::USB => self.usb_event(mem),
+                slot::USB_OTG => self.otg_event(mem),
                 slot::LCD_CAM => self.lcd_cam_event(),
                 _ => {}
             }
@@ -554,6 +563,8 @@ impl Soc {
             Unit::ApbAdc => self.apb_adc_read(mem, offset),
             Unit::LcdCam => self.lcd_cam_read(offset),
             Unit::UsbSerialJtag => self.usb_read(mem, offset),
+            Unit::UsbOtg => self.otg_read(mem, address & 0x3_FFFC),
+            Unit::UsbWrap => self.wrap_read(offset),
             Unit::System => self.system_read(mem, offset),
             Unit::Interrupt => self.interrupt_read(mem, offset),
             Unit::Systimer => self.systimer_read(offset),
@@ -601,6 +612,8 @@ impl Soc {
             Unit::ApbAdc => self.apb_adc_write(mem, offset, value),
             Unit::LcdCam => self.lcd_cam_write(mem, offset, value),
             Unit::UsbSerialJtag => self.usb_write(mem, offset, value),
+            Unit::UsbOtg => self.otg_write(mem, address & 0x3_FFFC, value),
+            Unit::UsbWrap => self.wrap_write(mem, offset, value),
             Unit::System => self.system_write(mem, offset, value),
             Unit::Interrupt => self.interrupt_write(mem, offset, value),
             Unit::Systimer => self.systimer_write(offset, value),

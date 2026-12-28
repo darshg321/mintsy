@@ -152,6 +152,15 @@ pub(crate) struct Rtc {
 }
 
 impl Rtc {
+    /// `FORCE_DOWNLOAD_BOOT`: resets that leave this register alone end in download mode, as if GPIO0 were low (TRM chapter 8).
+    /// Arduino uses it when the computer asks for a new program over USB OTG.
+    pub fn forces_download(&self) -> bool {
+        self.reg(reg::OPTION1) & 1 != 0
+    }
+    /// `SW_HW_USB_PHY_SEL`: the choice is `SW_USB_PHY_SEL`, 1 for USB OTG.
+    pub fn gives_usb_to_otg(&self) -> bool {
+        self.reg(reg::USB_CONF) >> 19 & 3 == 3
+    }
     pub fn new() -> Self {
         let mut rtc = Self {
             regs: [0; 0x80],
@@ -253,6 +262,12 @@ impl Soc {
         }
         self.rtc_reclocked();
         self.rtc_update();
+    }
+
+    /// Whether the watchdog runs: it was switched on, or it guards the start from flash and there is one.
+    pub(crate) fn rtc_guard(&mut self) {
+        let on = self.rtc.reg(reg::WDT_CONFIG0) >> 31 != 0 || self.rtc.guards_boot() && self.flash_boot;
+        self.rtc.watchdog.switch(self.now, on);
     }
 
     pub(crate) fn rtc_update(&mut self) {
@@ -409,8 +424,7 @@ impl Soc {
             }
             reg::WDT_CONFIG0..=0xA8 if self.rtc.reg(reg::WDT_KEY) == WATCHDOG_KEY => {
                 self.rtc.set_reg(offset, value);
-                let on = self.rtc.reg(reg::WDT_CONFIG0) >> 31 != 0 || self.rtc.guards_boot() && self.flash_boot;
-                self.rtc.watchdog.switch(now, on);
+                self.rtc_guard();
             }
             reg::WDT_FEED if self.rtc.reg(reg::WDT_KEY) == WATCHDOG_KEY => {
                 if value >> 31 != 0 {
@@ -439,8 +453,7 @@ impl Soc {
             }
             reg::USB_CONF => {
                 self.rtc.set_reg(offset, value);
-                // SW_HW_USB_PHY_SEL: the choice is SW_USB_PHY_SEL, 1 for USB OTG
-                self.usb_select_phy(mem, value >> 19 & 3 == 3);
+                self.usb_select_phy(mem, self.rtc.gives_usb_to_otg());
             }
             // read only, or locked
             reg::TIME_LOW0

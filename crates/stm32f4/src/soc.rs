@@ -2,7 +2,6 @@
 //!
 //! The peripherals are plain structs in their own modules. Work that crosses them (a DMA stream feeding an SPI
 //! that talks to a chip on the board) is written as `impl Soc` blocks next to the peripheral it belongs to.
-use crate::OtgFs;
 use crate::adc::Adcs;
 use crate::alternate::Signal;
 use crate::clock::Clock;
@@ -21,6 +20,7 @@ use crate::usart::Usart;
 use crate::watchdog::{Iwdg, Wwdg};
 use board::{Ahead, Fabric, Kind, Ns, PartId, PinEvent, Severity};
 use cortexm::{Bus, BusError, Cycles, Memory, Width};
+use otg::Otg;
 
 /// A block of registers. Numbers are zero-based: `Spi(0)` is SPI1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -198,7 +198,7 @@ pub struct Soc {
     pub(crate) wwdg: Wwdg,
     pub(crate) crc: Crc,
     pub(crate) rng: Rng,
-    pub(crate) otg: OtgFs,
+    pub(crate) otg: Otg,
     /// Blocks already reported as unmodelled or used without their clock.
     reported: [u32; 8],
     /// Board event time the `BOARD` slot was computed from.
@@ -240,7 +240,7 @@ impl Soc {
             wwdg: Wwdg::new(),
             crc: Crc::new(),
             rng: Rng::new(),
-            otg: OtgFs::new(),
+            otg: Otg::new(&otg::STM32F405),
             reported: [0; 8],
             board_event: None,
             heard: Vec::new(),

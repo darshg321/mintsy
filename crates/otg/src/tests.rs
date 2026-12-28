@@ -1,7 +1,7 @@
-//! Drives `OtgFs` through its registers with a port of the behaviour of ST's old OTG driver, the one Betaflight uses
+//! Drives `Otg` through its registers with a port of the behaviour of ST's old OTG driver, the one Betaflight uses
 //! (`usb_core.c`, `usb_dcd_int.c`, `usbd_cdc_core.c`). Register bits are spelled out again here on purpose: sharing
 //! them with the model would hide a wrong one.
-use super::OtgFs;
+use super::{Chip, ESP32S3, Otg, STM32F405};
 use board::{Ns, SerialPort, UsbFunction};
 use std::collections::VecDeque;
 use std::ops::{Deref, DerefMut};
@@ -28,6 +28,7 @@ enum Tx {
 }
 
 struct Config {
+    chip: &'static Chip,
     cdc_in: u8,
     cdc_out: u8,
     cdc_cmd: u8,
@@ -43,6 +44,7 @@ struct Config {
 }
 
 const BETAFLIGHT: Config = Config {
+    chip: &STM32F405,
     cdc_in: 1,
     cdc_out: 1,
     cdc_cmd: 2,
@@ -55,7 +57,7 @@ const BETAFLIGHT: Config = Config {
 };
 
 struct Driver {
-    usb: OtgFs,
+    usb: Otg,
     now: Ns,
     config: Config,
     ep0: Ep0,
@@ -63,8 +65,8 @@ struct Driver {
     ep0_tx: Vec<u8>,
     /// The answer is shorter than asked for but ends on a full packet, so an empty one must follow.
     ep0_zlp: bool,
-    in_data: [Vec<u8>; 4],
-    in_at: [usize; 4],
+    in_data: [Vec<u8>; 7],
+    in_at: [usize; 7],
     out_data: Vec<u8>,
     tx: Tx,
     outgoing: VecDeque<u8>,
@@ -87,7 +89,7 @@ struct Driver {
 impl Driver {
     fn new(config: Config) -> Self {
         Self {
-            usb: OtgFs::new(),
+            usb: Otg::new(config.chip),
             now: 0,
             config,
             ep0: Ep0::Idle,
@@ -95,7 +97,7 @@ impl Driver {
             ep0_tx: Vec::new(),
             ep0_zlp: false,
             in_data: Default::default(),
-            in_at: [0; 4],
+            in_at: [0; 7],
             out_data: Vec::new(),
             tx: Tx::Idle,
             outgoing: VecDeque::new(),
@@ -155,6 +157,9 @@ impl Driver {
         self.wr(0x010, 1 << 31 | 1);
         assert_eq!(self.rd(0x010) & 1, 0, "core reset done");
         self.wr(0x038, self.config.gccfg);
+        if !self.config.chip.has_gccfg {
+            self.wr(0x000, 0b11 << 6); // bus power is there: as TinyUSB does it
+        }
         self.run_for(20 * MS);
         self.modify(0x00C, 1 << 29, 1 << 30);
         self.run_for(50 * MS);
@@ -260,7 +265,7 @@ impl Driver {
 
     fn out_endpoints(&mut self) {
         let pending = (self.rd(0x818) & self.rd(0x81C)) >> 16;
-        for ep in (0..4).filter(|ep| pending >> ep & 1 != 0) {
+        for ep in (0..7).filter(|ep| pending >> ep & 1 != 0) {
             let flags = self.rd(0xB08 + ep * 0x20) & self.rd(0x814);
             if flags & 1 != 0 {
                 self.wr(0xB08 + ep * 0x20, 1);
@@ -280,7 +285,7 @@ impl Driver {
 
     fn in_endpoints(&mut self) {
         let pending = self.rd(0x818) & self.rd(0x81C) & 0xFFFF;
-        for ep in (0..4).filter(|ep| pending >> ep & 1 != 0) {
+        for ep in (0..7).filter(|ep| pending >> ep & 1 != 0) {
             let base = 0x900 + ep * 0x20;
             let empty = self.rd(0x834) >> ep & 1;
             let flags = self.rd(base + 8) & (self.rd(0x810) | empty << 7);
@@ -605,7 +610,9 @@ fn nothing_happens_without_a_cable() {
 
 #[test]
 fn echoes_short_and_long_data() {
-    for config in [BETAFLIGHT, Config { tx_transfer: 512, rx_transfer: 256, ..BETAFLIGHT }] {
+    let many = Config { tx_transfer: 512, rx_transfer: 256, ..BETAFLIGHT };
+    let other_chip = Config { chip: &ESP32S3, cdc_out: 6, ..BETAFLIGHT };
+    for config in [BETAFLIGHT, many, other_chip] {
         let mut d = Desk::plugged_in(config);
         for len in [1, 5, 63, 64, 65, 128, 1000, 4096] {
             let data = bytes(len);
