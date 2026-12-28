@@ -1,9 +1,12 @@
 //! Instruments that take a while.
 use super::{Answer, Wait};
 use crate::args::Args;
+use crate::keeper::keep_result;
 use crate::record::{Logic, Microphone, Probe, Scope};
+use crate::session::seconds;
 use crate::world::World;
 use board::{Level, Ns};
+use project::with_ending;
 use serde_json::json;
 use std::path::PathBuf;
 
@@ -31,9 +34,15 @@ pub fn capture(world: &mut World, args: &Args) -> Result {
     }
     let start = world.now();
     let probe = world.add_probe(Probe::Logic(Box::new(Logic::new(&world.loaded.spec, levels, &nets, start, length))));
-    let (full, file) = (args.flag("full"), args.text("file").map(PathBuf::from));
+    let args = args.clone();
     Ok(Wait::until(start + length, move |world| match world.take_probe(probe) {
-        Some(Probe::Logic(logic)) => logic.finish(full, file.as_deref()),
+        Some(Probe::Logic(logic)) => {
+            let base = world.recording(&args, "levels", &nets, seconds(length), "vcd")?;
+            let file = args.text("file").map(PathBuf::from).or_else(|| base.as_ref().map(|base| with_ending(base, "vcd")));
+            let (result, all) = logic.finish(args.flag("full"), file.as_deref())?;
+            base.map_or(Ok(()), |base| keep_result(&base, &all))?;
+            Ok(result)
+        }
         _ => Err(GONE.into()),
     }))
 }
@@ -43,15 +52,24 @@ pub fn scope(world: &mut World, args: &Args) -> Result {
     let length = args.nanoseconds("seconds")?.unwrap_or(10_000_000).max(1);
     let count = args.whole("samples").unwrap_or(200).clamp(1, 100_000);
     let mut pins = Vec::new();
-    for net in nets {
-        let pin = world.pin_on(&net).ok_or_else(|| format!("nothing is on {net}"))?;
-        pins.push((net, pin));
+    for net in &nets {
+        let pin = world.pin_on(net).ok_or_else(|| format!("nothing is on {net}"))?;
+        pins.push((net.clone(), pin));
     }
     let start = world.now();
     let probe = world.add_probe(Probe::Scope(Scope::new(pins, start, length, count)));
-    let full = args.flag("full");
+    let args = args.clone();
     Ok(Wait::until(start + length, move |world| match world.take_probe(probe) {
-        Some(Probe::Scope(scope)) => Ok(scope.finish(full)),
+        Some(Probe::Scope(scope)) => {
+            let mut result = scope.finish(args.flag("full"));
+            if let Some(base) = world.recording(&args, "volts", &nets, seconds(length), "csv")? {
+                let file = with_ending(&base, "csv");
+                project::disk::write(&file, scope.table().as_bytes())?;
+                keep_result(&base, &scope.finish(true))?;
+                result["file"] = json!(file);
+            }
+            Ok(result)
+        }
         _ => Err(GONE.into()),
     }))
 }
@@ -79,12 +97,14 @@ pub fn screen(world: &mut World, args: &Args) -> Result {
     }
     let picture = png(screen.width, screen.height, &screen.rgb)?;
     result["lit_pixels"] = json!(screen.rgb.as_chunks::<3>().0.iter().filter(|pixel| **pixel != [0; 3]).count());
-    match args.text("file") {
-        Some(file) => {
-            std::fs::write(file, picture).map_err(|error| format!("{file}: {error}"))?;
-            result["file"] = json!(file);
-        }
-        None => result["png_base64"] = base64(&picture).into(),
+    let base = world.recording(args, "screen", &[part], 0.0, "png")?;
+    let file = args.text("file").map(PathBuf::from).or_else(|| base.map(|base| with_ending(&base, "png")));
+    if file.is_none() || args.flag("data") {
+        result["png_base64"] = base64(&picture).into();
+    }
+    if let Some(file) = file {
+        std::fs::write(&file, picture).map_err(|error| format!("{}: {error}", file.display()))?;
+        result["file"] = json!(file);
     }
     Ok(Answer::Now(result))
 }
@@ -119,14 +139,16 @@ pub fn sound(world: &mut World, args: &Args) -> Result {
     let all: Vec<String> = speakers.map(|part| part.reference.clone()).collect();
     let part = only("speaker", args.text("part"), &all)?;
     let _ = world.board().take_sound(&part); // what it played before
-    let end = world.now() + args.nanoseconds("seconds")?.unwrap_or(1_000_000_000).max(1);
+    let length = args.nanoseconds("seconds")?.unwrap_or(1_000_000_000).max(1);
+    let end = world.now() + length;
     let probe = world.add_probe(Probe::Sound(Microphone::new(&part)));
-    let file = args.text("file").map(PathBuf::from);
-    let wants_data = args.flag("data");
+    let args = args.clone();
     Ok(Wait::until(end, move |world| match world.take_probe(probe) {
         Some(Probe::Sound(microphone)) => {
+            let base = world.recording(&args, "sound", &[part], seconds(length), "wav")?;
+            let file = args.text("file").map(PathBuf::from).or_else(|| base.map(|base| with_ending(&base, "wav")));
             let (mut result, recording) = microphone.finish(file.as_deref())?;
-            if wants_data {
+            if args.flag("data") {
                 result["wav_base64"] = base64(&recording).into();
             }
             Ok(result)

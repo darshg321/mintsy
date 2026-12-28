@@ -219,7 +219,6 @@ impl Site {
         if let Some(before) = before.filter(|before| result["name"] != before.as_str()) {
             let _ = self.desk.call("stop", Map::from_iter([("name".to_owned(), json!(before))])); // it may have ended by itself
         }
-        self.shelf.remember(result["board"].as_str().unwrap_or_default(), &path);
         Ok(result)
     }
 
@@ -298,7 +297,10 @@ impl Site {
         for session in running.as_array_mut().into_iter().flatten() {
             session["here"] = json!(here(&session["name"]));
         }
-        json!({ "boards": self.shelf.recent(), "running": running, "can_drop": is_here })
+        let mut projects = self.desk.call("projects", Map::new()).unwrap_or_default()["projects"].take();
+        let there = projects.as_array_mut().into_iter().flatten().filter(|project| project["trouble"].is_null());
+        let boards: Vec<Value> = there.map(|project| json!({ "name": project["name"], "path": project["folder"] })).collect();
+        json!({ "boards": boards, "running": running, "can_drop": is_here })
     }
 }
 
