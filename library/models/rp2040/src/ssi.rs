@@ -149,7 +149,11 @@ impl Soc {
         let now = self.line.ns(self.now);
         for byte in (0..bits.div_ceil(8)).rev() {
             let out = (value >> (byte * 8)) as u8;
-            let got = if let Some(nor) = &mut self.nor {
+            // Without a program in the flash the ROM goes through all four modes (2.8.1.2). No flash answers in two of them, and that
+            // is no fault of the board.
+            let got = if matches!(mode, 1 | 2) {
+                0xFF
+            } else if let Some(nor) = &mut self.nor {
                 nor.exchange(if reads { 0xFF } else { out }, now)
             } else if lanes == 1 {
                 self.fabric.spi_transfer(sck, data[0], data[1], out, hz, mode)

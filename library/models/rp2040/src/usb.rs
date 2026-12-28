@@ -50,8 +50,10 @@ pub(crate) struct Device {
     status: u32,
     /// Endpoints with a finished buffer: IN and OUT of endpoint 0, then of endpoint 1...
     buffers: u32,
-    /// Which of two buffers that was, and which is next.
+    /// Which of two buffers that was; whether the other one is done too, which shows when the first is acknowledged; and which the
+    /// controller uses next.
     second: u32,
+    both: u32,
     next: u32,
     stall_arm: u32,
     stalled: u32,
@@ -88,6 +90,7 @@ impl Device {
             status: 0,
             buffers: 0,
             second: 0,
+            both: 0,
             next: 0,
             stall_arm: 0,
             stalled: 0,
@@ -145,12 +148,16 @@ impl Device {
         let line = Self::line(n, out);
         let word = self.word(0x80 + line * 4);
         self.set_word(0x80 + line * 4, word & !(0xFFFF << shift) | half << shift);
-        self.second = self.second & !(1 << line) | u32::from(shift != 0) << line;
         if self.control(n, out) & EP_DOUBLE != 0 {
             self.next ^= 1 << line;
         }
         if self.control(n, out) & (EP_INT_1BUF | 1 << 28) != 0 {
-            self.buffers |= 1 << line;
+            if self.buffers >> line & 1 != 0 {
+                self.both |= 1 << line;
+            } else {
+                self.buffers |= 1 << line;
+                self.second = self.second & !(1 << line) | u32::from(shift != 0) << line;
+            }
         }
         self.status |= TRANS_COMPLETE;
     }
@@ -467,7 +474,13 @@ impl Soc {
                 device.sie = value;
             }
             0x50 => device.status &= !(value & STICKY),
-            0x58 => device.buffers &= !value,
+            // "clearing the buffer status bit may instantly re set it" (BUFF_STATUS)
+            0x58 => {
+                let again = value & device.buffers & device.both;
+                device.buffers &= !value | again;
+                device.both &= !again;
+                device.second ^= again;
+            }
             0x68 => device.stall_arm = value & 3,
             0x70 => device.stalled &= !value,
             0x74 => device.muxing = value & 15,

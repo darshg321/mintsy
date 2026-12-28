@@ -176,7 +176,8 @@ fn an_empty_chip_is_a_disk_that_takes_a_program() {
     // two blocks, anywhere on the disk and in any order
     write_block(&mut machine, 1_001, &uf2(0x1000_0100, 1, 2, &[0x5A; 256]));
     write_block(&mut machine, 1_000, &uf2(0x1000_0000, 0, 2, &first_page(&BLINK)));
-    machine.run_for(300 * MS).unwrap();
+    // the ROM restarts the chip a moment after the last block
+    machine.run_for(1_500 * MS).unwrap();
     let flash = machine.board().contents("U2").unwrap();
     assert_eq!((&flash[..256], &flash[256..512], flash[512]), (&first_page(&BLINK)[..], &[0x5A; 256][..], 0xFF));
     // the ring oscillator is the clock of a program that sets none: 300000 cycles of 6.5 MHz are 46 ms
