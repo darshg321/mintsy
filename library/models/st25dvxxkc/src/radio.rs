@@ -1,5 +1,5 @@
 //! What a phone at the antenna of an ST25DV does and sees (chapters 5.1 to 5.5 and 7).
-use super::{GPO1, GPO2, I2C_CFG, RFA1SS, Space, St25dv, WATCHDOG};
+use super::{GPO1, GPO2, RFA1SS, Space, St25dv, WATCHDOG};
 use crate::ndef;
 use board::Kind;
 use board::Ns;
@@ -248,11 +248,8 @@ impl St25dv {
         Ok(())
     }
 
-    /// The commands `RFSwitchOff` and `RFSwitchOn` (5.2.2), when `I2C_CFG` allows them.
+    /// The commands `RFSwitchOff` and `RFSwitchOn` (5.2.2).
     pub(super) fn switch_radio(&mut self, io: &mut Io, on: bool) {
-        if self.system[I2C_CFG] & 0x20 == 0 {
-            return;
-        }
         self.radio_mode = if on { self.radio_mode & 3 } else { self.radio_mode | 4 };
         if !on && self.system[GPO2] & 2 != 0 {
             self.pulse(io);

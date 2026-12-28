@@ -3,6 +3,7 @@ description = "Quad open-collector comparator"
 manufacturer = "Texas Instruments"
 parts = ["LM339DR", "LM2901DR"]
 status = "tested"
+checked = "2026-12-28, by agent facts-a"
 leaves_out = "offset, bias current, bandwidth, slew rate, noise. Only DC levels: signals through capacitors and oscillators do not work"
 model = "Comparator"
 by_pad = true
@@ -15,14 +16,28 @@ url = "https://www.ti.com/lit/ds/symlink/lm339.pdf"
 sha256 = "9c6967aee4ef5bfa29a296f3213269931a7883a18d0b1d73f9b1d0510059a644"
 
 [rules]
-volts_min = { value = 2.0, source = "recommended operating conditions" }
-volts_max = { value = 36.0, source = "recommended operating conditions" }
-ohms = { value = 40.0, source = "electrical characteristics, low-level output voltage at 4 mA" }
-headroom = { value = 1.5, source = "electrical characteristics, common-mode range below the positive rail" }
+volts_min = { value = 2.0, page = 6, source = "section 6.5, not the B versions", quote = "Non-V devices 2 30 V" }
+volts_max = { value = 30.0, page = 6, source = "section 6.5, not the B and V versions; the absolute maximum is 36 V", quote = "Non-V devices 2 30 V" }
+ohms = { value = 37.5, page = 9, source = "electrical characteristics, LM239, LM339 at 25 C, typical", quote = "25°C 150 400 150 400 VOL Low-level output voltage VID = –1V, IOL = 4mA mV", derived = "150 mV / 4 mA" }
+headroom = { value = 1.5, page = 9, source = "electrical characteristics, at 25 C; 2 V over the whole temperature range", quote = "Common-mode input- VCC – 1.5", derived = "1.5 V below VCC" }
 
 [[package]]
 footprint = ["*"]
+page = 4
+source = "table 5-1, first column of numbers; its footnote says that some makers swap the names of channels 1 and 2"
+quote = ["OUT1 (1) 1", "OUT2 (1) 2", "VCC 3", "IN2– (1) 4", "IN2+ (1) 5", "IN1– (1) 6", "IN1+ (1) 7", "IN3– 8", "IN3+ 9", "IN4– 10", "IN4+ 11", "GND 12", "OUT4 13", "OUT3 14"]
 pads = { 1 = "1OUT", 2 = "2OUT", 3 = "V+", 4 = "2IN-", 5 = "2IN+", 6 = "1IN-", 7 = "1IN+", 8 = "3IN-", 9 = "3IN+", 10 = "4IN-", 11 = "4IN+", 12 = "V-", 13 = "4OUT", 14 = "3OUT" }
+
+[[match]]
+when = [{ id = ["LM339B*", "LM2901B*"] }]
+[match.rules]
+volts_max = { value = 36.0, page = 6, source = "section 6.4, LM339B and LM2901B", quote = "Supply voltage: VS = (V+) – (V–) 2 36 V" }
+ohms = { value = 27.5, page = 7, source = "electrical characteristics, LM339B at 25 C, typical", quote = "ISINK ≤ 4mA, VID = -1V 110 400 mV", derived = "110 mV / 4 mA" }
+
+[[match]]
+when = [{ id = ["LM2901V*", "LM2901AV*"] }]
+[match.rules]
+volts_max = { value = 32.0, page = 6, source = "section 6.5, V versions", quote = "V devices 2 32 V" }
 
 [[match]]
 when = [{ id = ["LM339*", "LM2901*"] }]

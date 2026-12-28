@@ -1,11 +1,12 @@
-# Pads from the diagram in section 3. Red 1.8 to 2.4 V, green and blue 2.8 to 3.4 V at 20 mA, 30 mA at most (sections 5 and 6);
-# slopes from the curve of current over voltage.
+# The curves of current over voltage in section 7, page 4: red 1.93 V at 5 mA, 2.01 V at 20 mA, 2.03 V at 30 mA; green 2.72, 2.97 and
+# 3.13 V; blue 2.79, 3.05 and 3.20 V.
 name = "S4-3528RGBTA-A"
 description = "RGB LED with common anode, 3528"
 manufacturer = "TUOZHAN"
 parts = ["S4-3528RGBTA-A"]
 lcsc = ["C2827321"]
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "brightness, temperature"
 model = "DiodeArray"
 kind = "passive"
@@ -17,15 +18,18 @@ revision = "2021-02-21"
 url = "https://datasheet.lcsc.com/datasheet/pdf/341ab1a3675a770275b38577ba3ea83d.pdf?productCode=C2827321"
 sha256 = "489bf8c96492d9980bcd0aa72f4d645d1cc5bfb1d354ece7170f863e5a10b4b2"
 
-[params]
-junctions = [
-  { a = "COM", k = "R", vf = 1.9, ohms = 9.0, amps_max = 0.03, color = "red" },
-  { a = "COM", k = "G", vf = 2.7, ohms = 18.0, amps_max = 0.03, color = "green" },
-  { a = "COM", k = "B", vf = 2.7, ohms = 18.0, amps_max = 0.03, color = "blue" },
-]
+[rules]
+junctions = { page = 4, source = "section 6, VF, and the curves in section 7; 30 mA at most in section 5, page 3", quote = ["VF G 2.8 --- 3.4 V IF=20mA", "Forward current vs. Forward voltage"], derived = "lines through the curves at 5 and 30 mA: red 1.92 V + 4 ohms, green 2.65 V + 16 ohms, blue 2.72 V + 16 ohms", value = [
+  { a = "COM", k = "R", vf = 1.92, ohms = 4.0, amps_max = 0.03, color = "red" },
+  { a = "COM", k = "G", vf = 2.65, ohms = 16.0, amps_max = 0.03, color = "green" },
+  { a = "COM", k = "B", vf = 2.72, ohms = 16.0, amps_max = 0.03, color = "blue" },
+] }
 
 [[package]]
 footprint = ["*"]
+page = 2
+source = "section 3, the diagram beside the drawing from above, a picture"
+quote = "Size of Appearance & Suggested Soldering PAD"
 pads = { 1 = "B", 2 = "COM", 3 = "G", 4 = "R" }
 
 [[match]]

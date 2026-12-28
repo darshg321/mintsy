@@ -2,6 +2,7 @@ name = "NOR gates"
 description = "74x02, 1G02, 2G02, CD4001"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random"
 model = "Logic"
 by_pad = true
@@ -21,7 +22,15 @@ title = "SCHS015 (CD4001B)"
 url = "https://www.ti.com/lit/ds/symlink/cd4001b.pdf"
 sha256 = "efd87c8547128c4a4f88dc363a56e60da71533f9844c66d553b10cbfa3f1b475"
 
+[[datasheet]]
+title = "SCES194 (SN74LVC2G02)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc2g02.pdf"
+sha256 = "ba6416add62208fc2b09122a3cd9978b494b23705acedf5071e6b946beef7278"
+
 [[cell]]
+page = 10
+source = "function table"
+quote = ["L L H", "H X L", "X H L"]
 units = "1234"
 in = ["#A", "#B"]
 out = ["#Y"]
@@ -32,6 +41,9 @@ when = [{ logic = ["02"] }]
 
 [[match.package]]
 footprint = ["*"]
+page = 3
+source = "pin functions"
+quote = ["1Y 1", "1A 2", "1B 3", "2Y 4", "2A 5", "2B 6", "GND 7", "3A 8", "9 3B", "10 3Y", "11 4A", "12 4B", "13 4Y", "14 VCC"]
 pads = { 1 = "1Y", 2 = "1A", 3 = "1B", 4 = "2Y", 5 = "2A", 6 = "2B", 7 = "GND", 8 = "3A", 9 = "3B", 10 = "3Y", 11 = "4A", 12 = "4B", 13 = "4Y", 14 = "VCC" }
 
 [[match]]
@@ -39,6 +51,10 @@ when = [{ logic = ["1G02"], pins = 5 }]
 
 [[match.package]]
 footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+datasheet = "SCES213 (SN74LVC1G02)"
+page = 3
+source = "pin functions"
+quote = ["A 1", "B 2", "GND 3", "4 Y", "5 VCC"]
 pads = { 1 = "1A", 2 = "1B", 3 = "GND", 4 = "1Y", 5 = "VCC" }
 
 [[match]]
@@ -46,6 +62,10 @@ when = [{ logic = ["2G02"], pins = 8 }]
 
 [[match.package]]
 footprint = ["", "*SOP-8*", "*SOP8*", "*SM8*", "*SSOP*", "*DCT*", "*DCU*"]
+datasheet = "SCES194 (SN74LVC2G02)"
+page = 3
+source = "pin functions"
+quote = ["1A 1", "1B 2", "2Y 3", "GND 4", "2A 5", "2B 6", "1Y 7", "VCC 8"]
 pads = { 1 = "1A", 2 = "1B", 3 = "2Y", 4 = "GND", 5 = "2A", 6 = "2B", 7 = "1Y", 8 = "VCC" }
 
 [[match]]
@@ -53,4 +73,8 @@ when = [{ logic = ["4001"] }]
 
 [[match.package]]
 footprint = ["*"]
+datasheet = "SCHS015 (CD4001B)"
+page = 1
+source = "functional diagram of the CD4001B, a picture without text"
+quote = "CD4001B"
 pads = { 1 = "1A", 2 = "1B", 3 = "1Y", 4 = "2Y", 5 = "2A", 6 = "2B", 7 = "GND", 8 = "3A", 9 = "3B", 10 = "3Y", 11 = "4Y", 12 = "4A", 13 = "4B", 14 = "VCC" }

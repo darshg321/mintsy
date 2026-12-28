@@ -3,6 +3,7 @@ description = "500 mA LDO with enable, SOT-23-5"
 manufacturer = "MaxLinear"
 parts = ["SPX3819M5-L-3-3/TR"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "noise, transients, foldback of the current limit, heat"
 model = "Ldo"
 
@@ -19,14 +20,23 @@ GND = ["VSS"]
 NC = ["NC*", "BP", "BYP"]
 
 [rules]
-volts = { value = 3.3, source = "ordering information" }
-dropout = { value = 0.34, source = "features, at full load" }
-vin_min = { value = 2.5, source = "operating ratings" }
-vin_max = { value = 16.0, source = "operating ratings" }
-amps_max = { value = 0.8, source = "electrical characteristics, current limit" }
+volts = { value = 3.3, page = 4, source = "ordering information, the figure is in the part number", quote = "SPX3819M5-L-3-3/TR", derived = "3-3 stands for 3.3 V" }
+dropout = { value = 0.34, page = 2, source = "electrical specifications, at 500 mA, typical", quote = "340 550 IL = 500mA" }
+vin_min = { value = 2.5, page = 2, source = "operating ratings", quote = "Input Voltage Range VIN ... 2.5V to 16V" }
+vin_max = { value = 16.0, page = 2, source = "operating ratings", quote = "Input Voltage Range VIN ... 2.5V to 16V" }
+vin_abs = { value = 20.0, page = 2, source = "absolute maximum ratings", quote = "VIN, EN ... -20V to +20V" }
+en_abs = { value = 20.0, page = 2, source = "absolute maximum ratings", quote = "VIN, EN ... -20V to +20V" }
+amps_max = { value = 0.8, page = 3, source = "electrical specifications, current limit, typical", quote = "800 Current Limit (ILIMIT) mA" }
+enable_volts = { value = 2.0, page = 3, source = "electrical specifications, VIH", quote = "Input Voltage Level Logic High 2 V ON" }
+disable_volts = { value = 0.4, page = 3, source = "electrical specifications, VIL", quote = "Input Voltage Level Logic Low 0.4 V OFF" }
+en_float = { value = false, page = 3, source = "pin description", quote = "logic low or open = shutdown", derived = "off when it is open" }
+quiescent_ua = { value = 90, page = 2, source = "electrical specifications, ground pin current at 100 µA, typical", quote = "90 150 IL = 100µA" }
 
 [[package]]
 footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-353*", "*SOT-25*", "*TSOT*"]
+page = 3
+source = "pin description, column SOT-23; pad 4 is BYP on the versions with a fixed output"
+quote = ["VIN ... 1 Supply Input", "GND ... 2 Ground", "VOUT ... 5 Regulator Output", "EN ... 3 logic low", "4 Fixed version only. ... BYP"]
 pads = { 1 = "IN", 2 = "GND", 3 = "EN", 4 = "NC", 5 = "OUT" }
 
 [[match]]

@@ -4,6 +4,7 @@ description = "USB 2.0 full speed to fast serial port, SOP-16 and QFN-16"
 manufacturer = "WCH"
 parts = ["CH343G", "CH343P"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "parity, the configuration memory and the GPIO pins"
 model = "UsbSerial"
 
@@ -33,55 +34,32 @@ NC = ["R232", "ACT", "NOS", "TNOW*", "OUT*", "CKO"]
 GND = ["GND_EPAD", "EP"]
 
 [rules]
-rails = { value = { VCC = [3.0, 5.5], VCCIO = [1.7, 5.5] }, source = "section 7.2: VDD5 from 3.0 V with V3 tied to it, VIO" }
-usb_id = { value = [0x1A86, 0x55D3], source = "Linux ch343, which it uses unless the standard cdc_acm driver takes it" }
-protocol = { value = "cdc_acm", source = "features: works with the CDC driver of the system" }
-serial_number = { value = "5A00000001", source = "made up: every chip has its own" }
-release = { value = 1093, source = "as lsusb shows it: 4.45" }
-crystal_hz = { value = 0, source = "features: integrated 12 MHz clock" }
-product = { value = "USB Single Serial", source = "as lsusb shows it" }
-vbus_volts_max = { value = 6.5, source = "section 7.1, VBUS voltage" }
+rails = { value = { VCC = [3.0, 5.5], VCCIO = [1.7, 5.5] }, page = 8, source = "section 6.2: VDD5 from 3.0 V with V3 tied to it, 4.0 V to 5.5 V without", quote = ["USB supply 4.0 5 5.5", "V3 connected to VDD5, VDD5=V3 3.0 3.3 3.6", "Serial port and other I/O supply voltage 1.7 5 5.5 V"] }
+usb_id = { value = [0x1A86, 0x55D3], source = "not in the datasheet: Linux ch343, which it uses unless the standard cdc_acm driver takes it" }
+protocol = { value = "cdc_acm", page = 6, source = "section 5.4", quote = "CH343 supports CDC driver that comes with system" }
+serial_number = { value = "5A00000001", page = 1, source = "features", quote = "Chip has integrated Unique ID (USB Serial Number)", derived = "made up: every chip has its own" }
+release = { value = 1093, source = "not in the datasheet: as lsusb shows it, 4.45" }
+crystal_hz = { value = 0, page = 1, source = "features", quote = "integrated 12MHz clock, no external crystal required", derived = "it has no pins for one" }
+product = { value = "USB Single Serial", source = "not in the datasheet: as lsusb shows it" }
+vbus_volts_max = { value = 6.5, page = 7, source = "section 6.1", quote = "VBUS Voltage -0.5 6.5 V" }
+vbus_volts = { value = 1.7, page = 8, source = "section 6.2, VIHVBS; below it USB is switched off, section 5.2", quote = "VBUS high level voltage VIO=1.8～5V 1.7 5.8 V" }
+pull_up_ohms = { value = 55000, page = 8, source = "section 6.2, IPUP, typical", quote = "VIO=3.3V 15 60 90 uA", derived = "3.3 V / 60 µA" }
 
 [[package]]
 footprint = ["*SO*-16*", "*SOP16*"]
-[package.pads]
-1 = "GND"
-2 = "TXD_A"
-3 = "RXD_A"
-4 = "V3"
-5 = "DP"
-6 = "DM"
-7 = "VBUS"
-8 = "NC"
-9 = "DCD_A"
-10 = "DTR_A"
-11 = "RTS_A"
-12 = "DSR_A"
-13 = "CTS_A"
-14 = "RI_A"
-15 = "VCCIO"
-16 = "VCC"
+page = 2
+source = "section 4, column SOP16; pads 2, 3 and 8 to 14 are on page 3"
+quote = ["16 4 3 VDD5", "15 7 1 VIO", "1 3, 0 2, 0 GND", "4 10 6 V3", "5 1 7 UD+", "6 2 8 UD-", "7 NONE 9 VBUS"]
+derived = "the columns are SOP16, ESSOP10, QFN16; page 3: 2 TXD, 3 RXD, 8 ACT#, 9 DCD, 10 DTR, 11 RTS, 12 DSR, 13 CTS, 14 RI"
+pads = { 1 = "GND", 2 = "TXD_A", 3 = "RXD_A", 4 = "V3", 5 = "DP", 6 = "DM", 7 = "VBUS", 8 = "NC", 9 = "DCD_A", 10 = "DTR_A", 11 = "RTS_A", 12 = "DSR_A", 13 = "CTS_A", 14 = "RI_A", 15 = "VCCIO", 16 = "VCC" }
 
 [[package]]
 footprint = ["*QFN-16*", "*QFN16*"]
-[package.pads]
-1 = "VCCIO"
-2 = "GND"
-3 = "VCC"
-4 = "TXD_A"
-5 = "RXD_A"
-6 = "V3"
-7 = "DP"
-8 = "DM"
-9 = "VBUS"
-10 = "NC"
-11 = "DCD_A"
-12 = "DTR_A"
-13 = "RTS_A"
-14 = "DSR_A"
-15 = "CTS_A"
-16 = "RI_A"
-17 = "GND"
+page = 3
+source = "section 4, column QFN16; the supplies, UD+, UD- and VBUS are on page 2"
+quote = ["2 8 4 TXD", "3 9 5 RXD", "13 15 CTS", "12 NONE 14 DSR", "14 NONE 16 RI", "9 NONE 11 DCD", "10 NONE 12 OUT", "11 5 13 RTS"]
+derived = "the columns are SOP16, ESSOP10, QFN16; page 2: 1 VIO, 2 GND, 3 VDD5, 6 V3, 7 UD+, 8 UD-, 9 VBUS; 10 ACT#, 12 DTR; 17 is the pad under the chip"
+pads = { 1 = "VCCIO", 2 = "GND", 3 = "VCC", 4 = "TXD_A", 5 = "RXD_A", 6 = "V3", 7 = "DP", 8 = "DM", 9 = "VBUS", 10 = "NC", 11 = "DCD_A", 12 = "DTR_A", 13 = "RTS_A", 14 = "DSR_A", 15 = "CTS_A", 16 = "RI_A", 17 = "GND" }
 
 [[match]]
 when = [{ id = ["CH343G*", "CH343P*"] }]

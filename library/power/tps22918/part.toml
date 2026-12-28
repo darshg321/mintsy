@@ -3,6 +3,7 @@ description = "2 A load switch, 1 to 5.5 V, SOT-23-6"
 manufacturer = "Texas Instruments"
 parts = ["TPS22918DBVR"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "soft start, delay of the fault output, thermal shutdown, reverse current blocking, output discharge through the QOD pin"
 model = "LoadSwitch"
 
@@ -20,13 +21,17 @@ FAULT = ["FLT", "OC", "FLG", "FAULT*"]
 NC = ["NC*", "CT", "QOD"]
 
 [rules]
-rds_on = { value = 0.053, source = "electrical characteristics" }
-volts_min = { value = 1.0, source = "recommended operating conditions" }
-volts_max = { value = 5.5, source = "recommended operating conditions" }
-enable_volts = { value = 0.75, source = "between VIL and VIH" }
+rds_on = { value = 0.053, page = 5, source = "section 6.5, 3.3 V, 25 °C, typical", quote = "25°C 53 59 VIN = 3.3 V, IOUT = –200 mA –40°C to +85°C 71 mΩ" }
+volts_min = { value = 1.0, page = 4, source = "section 6.3, the lowest input with levels for ON", quote = "VIN = 1 V to 5.5 V" }
+volts_max = { value = 5.5, page = 4, source = "section 6.3", quote = "VIN Input voltage 0 5.5 V" }
+volts_abs = { value = 6.0, page = 4, source = "section 6.1", quote = "VIN Input voltage –0.3 6 V" }
+enable_volts = { value = 0.75, page = 4, source = "section 6.3", quote = ["High-level input voltage, ON VIN = 1 V to 5.5 V 1 5.5 V", "Low-level input voltage, ON VIN = 1 V to 5.5 V 0 0.5 V"], derived = "between VIL, 0.5 V, and VIH, 1 V" }
 
 [[package]]
 footprint = ["", "*SOT-23*", "*SOT23*"]
+page = 3
+source = "pin functions"
+quote = ["1 VIN", "2 GND", "3 ON", "4 CT", "5 QOD", "6 VOUT"]
 pads = { 1 = "IN", 2 = "GND", 3 = "EN", 4 = "NC", 5 = "NC", 6 = "OUT" }
 
 [[match]]

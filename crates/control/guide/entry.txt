@@ -18,7 +18,8 @@ model       what simulates it; `parts models NAME` shows its pins and the figure
 
 [[package]] footprint = ["*WSON-6*"], [package.pads] "1" = "SCL"; page, source and quote as above, best one quote for each pad
 [functions] VDD = ["V+", "VS"]: other names that symbols use for a pin of the model
-[[match]]   when = [{ id = ["TMP117*"] }]; may have [match.rules], [[match.package]], params of its own for a variant
+[[match]]   when = [{ id = ["TMP117*"] }]; may have [match.rules], [[match.package]], params of its own for a variant. The first way that fits counts.
+In an id `*` is any text, {volts} a number that becomes that figure, and {volts<3.3} the same, but only below 3.3
 
 Logic chips (model = "Logic") need no code, only their function table:
 [[cell]]    in = ["OE", "DIR", "A#", "B#"], out = ["A#", "B#"]: names of pins; units = "1234" makes a copy for each, put in place of `#`

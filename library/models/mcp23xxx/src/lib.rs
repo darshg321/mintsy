@@ -209,7 +209,8 @@ impl Device for Mcp23xxx {
 
     fn poke(&mut self, io: &mut Io, address: u16, value: u8) -> bool {
         match self.decode(address) {
-            Some((_, IOCON)) => self.registers[0][IOCON] = value & 0xFE,
+            // bit 0 does not exist, and with one port neither do BANK and MIRROR (DS21919, register 1-6)
+            Some((_, IOCON)) => self.registers[0][IOCON] = value & if self.ports == 1 { 0x3E } else { 0xFE },
             Some((port, GPIO | OLAT)) => self.registers[port][OLAT] = value,
             Some((_, INTF | INTCAP)) | None => {}
             Some((port, register)) => {

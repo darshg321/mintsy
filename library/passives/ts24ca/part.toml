@@ -1,10 +1,11 @@
-# Single pole (contact loop) on pads 1 and 2; pads 3 and 4 only hold the body.
+# Page 1, the drawing on the right: the contact is between terminals 1 and 2; the two outer lands only hold the body. Page 3: one pole.
 name = "TS24CA"
 description = "Side-operated tactile switch"
 manufacturer = "SHOU HAN"
 parts = ["TS24CA"]
 lcsc = ["C393942"]
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "contact bounce"
 model = "Switch"
 kind = "passive"

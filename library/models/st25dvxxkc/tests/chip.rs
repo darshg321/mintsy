@@ -241,16 +241,18 @@ fn radio_off_and_energy_harvesting() {
     assert!(seen(&b)["error"].as_str().unwrap().contains("RF_SLEEP"));
     b.i2c_write(USER, &at(0x2003, &[0]));
 
-    // RFSwitchOff is its own address, 0x54, and does nothing before I2C_CFG allows it
-    b.i2c_write(0x54, &[]);
+    // RFSwitchOff is its own address: E2 E1 = 10 with the E0 of I2C_CFG, which is 1 from the factory (table 89, page 69).
+    // It is not acknowledged before I2C_CFG allows it (page 32).
+    assert!(!b.i2c_write(0x55, &[]));
     assert_eq!(read(&mut b, USER, 0x2003, 1), [0]);
     password(&mut b, 0x09, [0; 8]);
     b.i2c_write(SYSTEM, &at(0x0E, &[0x3A]));
     b.wait(6 * MS);
-    b.i2c_write(0x54, &[]);
+    assert!(!b.i2c_write(0x54, &[]), "that would be E0 = 0");
+    assert!(b.i2c_write(0x55, &[]));
     assert_eq!(read(&mut b, USER, 0x2003, 1), [4]);
     assert!(seen(&b)["error"].as_str().unwrap().contains("switched off"));
-    b.i2c_write(0x50, &[]);
+    assert!(b.i2c_write(0x51, &[]));
     assert_eq!(read(&mut b, USER, 0x2003, 1), [0]);
     // another device code moves all addresses
     b.i2c_write(SYSTEM, &at(0x0E, &[0x0B]));

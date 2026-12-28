@@ -6,6 +6,7 @@ manufacturer = "Lattice"
 parts = ["ICE40UP5K-SG48I", "ICE40UP5K-SG48ITR", "ICE40UP3K-SG48I", "ICE40UP3K-SG48ITR", "ICE40UP5K-UWG30ITR"]
 lcsc = ["C2678152"]
 status = "verified"
+checked = "2026-12-28, by agent facts-a"
 leaves_out = "gate delays, setup and hold times, metastability, contention inside the fabric, power consumption, differential inputs, the hard I2C and SPI blocks and the LED controller SB_LEDDA_IP, delays that the PLL adjusts while running, programming of the one-time memory"
 model = "ICE40"
 
@@ -25,18 +26,19 @@ VCCPLL0 = ["VCCPLL", "VCCPLL_*"]
 CRESET = ["CRESET_B", "CRESETB", "CRESET_N"]
 
 [rules]
-clear_us = { value = 1200, source = "table 4.24, tCR_SCK and tMCLK" }
-flash_mhz = { value = [12.0, 33.0, 53.0], source = "table 4.24, fMCLK typical at low, medium and high frequency" }
-power_on_volts = { value = [0.92, 1.50, 1.53], source = "table 4.4: VCC, SPI_VCCIO1, VPP_2V5, highest" }
-core_volts = { value = [1.14, 1.26], source = "table 4.2" }
-core_volts_max = { value = 1.42, source = "table 4.1" }
-io_volts_max = { value = 3.60, source = "table 4.1" }
-vpp_min = { value = 2.30, source = "table 4.2, SPI master configuration; note 4 for the oscillators and LED drivers" }
-hfosc_hz = { value = 48000000, source = "section 4.15, typical; each chip is up to 10 percent off" }
-lfosc_hz = { value = 10000, source = "section 4.15, typical; each chip is up to 10 percent off" }
+clear_us = { value = 1200, page = 39, source = "table 4.24, tMCLK; tCR_SCK on page 38 is the same", quote = "tMCLK CRESET_B HIGH to First MCLK Edge — 1,200 — — µs" }
+flash_mhz = { value = [12.0, 33.0, 53.0], page = 39, source = "table 4.24, fMCLK, typical at low, medium and high frequency", quote = ["Low Frequency 7.0 12.0 17.0 MHz", "Medium Frequency2 21.0 33.0 45.0 MHz", "High Frequency2 33.0 53.0 71.0 MHz"] }
+power_on_volts = { value = [0.92, 1.50, 1.53], page = 31, source = "table 4.4: VCC, SPI_VCCIO1, VPP_2V5, highest", quote = ["VCC 0.62 0.92 V", "VPORUP SPI_VCCIO1 0.87 1.50 V", "VPP_2V5 0.90 1.53 V"] }
+core_volts = { value = [1.14, 1.26], page = 29, source = "table 4.2", quote = "VCC1 Core Supply Voltage 1.14 1.26 V" }
+core_volts_max = { value = 1.42, page = 29, source = "table 4.1", quote = "Supply Voltage VCC –0.5 1.42 V" }
+io_volts_max = { value = 3.60, page = 29, source = "table 4.1", quote = "Output Supply Voltage VCCIO –0.5 3.60 V" }
+vpp_min = { value = 2.30, page = 29, source = "table 4.2, SPI master configuration; note 4 for the oscillators and LED drivers", quote = "VPP_2V5 NVCM Master SPI Configuration 2.30 3.46 V" }
+hfosc_hz = { value = 48000000, page = 26, source = "section 4.15 (page 34): each chip is up to 10 percent off, or 20 over the industrial temperature range", quote = "The high frequency oscillator (HFOSC) runs at a nominal frequency of 48 MHz" }
+lfosc_hz = { value = 10000, page = 26, source = "section 4.15 (page 34): each chip is up to 10 percent off", quote = "The LFOSC runs at nominal frequency of 10 kHz" }
 
 [[package]]
 footprint = ["*QFN-48*", "*QFN48*", "*SG48*"]
+source = "not in the datasheet: Lattice has it in a pinout file of its own; agrees with the symbol of KiCad"
 pads = { 1 = "VCCIO_2", 5 = "VCC", 7 = "CDONE", 8 = "CRESET", 22 = "SPI_VCC", 24 = "VPP_2V5", 29 = "VCCPLL0", 30 = "VCC", 33 = "VCCIO_0", 49 = "GND" }
 
 [[match]]
