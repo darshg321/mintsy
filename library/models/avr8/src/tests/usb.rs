@@ -152,3 +152,17 @@ fn a_chip_with_usb_is_a_serial_converter() {
         .collect();
     assert_eq!(String::from_utf8_lossy(&heard), "to the board");
 }
+
+/// A reset by the pin keeps the boot loader of the Leonardo running, which is another device than the sketch.
+#[test]
+fn a_reset_leads_into_the_boot_loader() {
+    let Some(program) = file("Caterina-Leonardo.hex") else { return };
+    let mut rig = with_cable("ATmega32U4", "FF D8 CB", &program);
+    rig.run(100 * MS);
+    rig.drive("RESET", 0.0);
+    rig.run(10 * MS);
+    rig.release("RESET");
+    rig.run(1000 * MS);
+    let answer = ask(&mut rig, [0x80, 6, 0, 1, 0, 0, 18, 0]).unwrap();
+    assert_eq!(answer[8..12], [0x41, 0x23, 0x36, 0x00], "{answer:02X?}");
+}

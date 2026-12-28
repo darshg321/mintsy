@@ -259,10 +259,15 @@ impl Device {
             USBINT | UDINT => self.registers[register] &= value,
             USBCON => {
                 let old = std::mem::replace(&mut self.registers[register], value);
+                if (old ^ value) & self.pad != 0 && self.vbus {
+                    // the pin starts to be looked at, or stops: a change of the flag VBUS like any other, which LUFA waits for
+                    self.registers[USBINT] |= 1;
+                }
                 if old & !value & USBE != 0 {
                     // "all the registers are reset to their default value"
+                    let changed = self.registers[USBINT];
                     *self = Self { blinked: self.was_up, ..Self::new(self.reset_cpu, self.pad, self.vbus) };
-                    self.registers[USBCON] = value;
+                    (self.registers[USBCON], self.registers[USBINT]) = (value, changed);
                 }
             }
             UERST => {
