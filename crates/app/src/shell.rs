@@ -108,7 +108,7 @@ fn offers(typed: &str, before: &[String]) -> Vec<Offer> {
         return own.chain(OPTIONS.map(|(word, about)| (word.to_owned(), about))).collect();
     }
     let next = command.args.iter().filter(|arg| arg.kind != Kind::Flag).find(is_free);
-    found.extend(next.map(choices).unwrap_or_default());
+    found.extend(next.map_or_default(choices));
     found
 }
 
