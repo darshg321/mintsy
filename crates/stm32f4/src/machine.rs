@@ -135,6 +135,11 @@ impl Stm32f4 {
                 board.limit_volts(pin, min, max);
             }
         }
+        let supplies = board.pins_of(part, "VDD");
+        if let Some(supply) = supplies.iter().copied().find(|pin| board.net_of(*pin).is_some()) {
+            let pins: Vec<PinId> = board.pins(part).map(|(pin, _)| pin).collect();
+            board.feed(&pins, supply);
+        }
         let mut chip = Self {
             cpu: Cpu::new(),
             mem: Memory::new(regions(flash)),
@@ -142,7 +147,7 @@ impl Stm32f4 {
             boot: Boot::Flash,
             resets: Vec::new(),
             restarts: [None; RESTARTS],
-            supplies: board.pins_of(part, "VDD"),
+            supplies,
             grounds: board.pins_of(part, "VSS"),
             analog: board.pin_of(part, "VDDA"),
             reset_pin: board.pin_of(part, "NRST"),

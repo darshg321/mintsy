@@ -153,6 +153,19 @@ impl Pins {
             board.limit_volts(*pin, low, high);
         }
         let [creset, cdone] = ["CRESET", "CDONE"].map(|role| board.pin_of(part, role));
+        // what an output drives high comes from the supply of its bank
+        for bank in 0..SUPPLIES.len() {
+            let supply = feeds
+                .iter()
+                .map(|(index, pin)| (*index, *pin))
+                .find(|(index, pin)| *index == bank && board.net_of(*pin).is_some());
+            let done = cdone.filter(|_| bank == SPI_VCC);
+            let outputs: Vec<PinId> =
+                pads.iter().filter(|pad| pad.bank == bank && !pad.open_drain).map(|pad| pad.pin).chain(done).collect();
+            if let Some((_, supply)) = supply {
+                board.feed(&outputs, supply);
+            }
+        }
         Ok(Self { pads, pad_of, first, creset, cdone, feeds, volts: [0.0; SUPPLIES.len()], ports, selectors })
     }
 

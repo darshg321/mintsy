@@ -135,6 +135,11 @@ impl Esp32s3 {
         let outside = (variant.flash_mb == 0).then(|| Outside::new(blocks.flash, size));
         let memories = Memories { flash, psram, outside };
         let first = |roles: &[&str]| -> Vec<PinId> { roles.iter().flat_map(|role| board.pins_of(part, role)).collect() };
+        let supplies = first(&["3V3", "VDD3P3", "VDD3P3_RTC", "VDD3P3_CPU", "VDDA"]);
+        if let Some(supply) = supplies.iter().copied().find(|pin| board.net_of(*pin).is_some()) {
+            let pins: Vec<PinId> = board.pins(part).map(|(pin, _)| pin).collect();
+            board.feed(&pins, supply);
+        }
         let mut chip = Self {
             cpus: [Cpu::new(0), Cpu::new(1)],
             mem,
@@ -142,7 +147,7 @@ impl Esp32s3 {
             held: Held::NoPower,
             resets: Vec::new(),
             restarts: [None; RESTARTS],
-            supplies: first(&["3V3", "VDD3P3", "VDD3P3_RTC", "VDD3P3_CPU", "VDDA"]),
+            supplies,
             grounds: first(&["GND"]),
             enable: board.pin_of(part, "EN"),
             flash_supply: board.pin_of(part, "VDD_SPI"),
