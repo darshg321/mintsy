@@ -88,7 +88,7 @@ impl Islands {
     }
 
     /// Copper that was left out as the inside of a part turned out to join nets.
-    pub fn short(&mut self, contacts: &[((usize, usize), (f64, f64))]) {
+    pub fn short(&mut self, contacts: &[Touch]) {
         for (items, at) in contacts {
             if self.root(items.0) != self.root(items.1) {
                 self.join(items.0, items.1);
@@ -161,7 +161,9 @@ fn near_pairs(items: &[Item]) -> Vec<(usize, usize)> {
     pairs
 }
 
-type Contacts = Vec<((usize, usize), (f64, f64))>;
+/// Two items that touch, and where.
+pub type Touch = ((usize, usize), (f64, f64));
+type Contacts = Vec<Touch>;
 
 /// The pairs that touch, in the same order. On a good board there are none, and finding that out is most of the work here: every
 /// track has to be compared with the edges of the ground plane around it. Several threads share it.
@@ -342,8 +344,10 @@ fn missing(netlist: &Netlist, pcb: &Pcb, report: &mut CopperReport) {
     for component in netlist.components.iter().filter(|component| component.fitted && !component.pins.is_empty()) {
         let reference = component.reference.as_str();
         if !pcb.footprints.iter().any(|footprint| footprint == reference) {
+            // the board works without a place for a probe
+            let is_test_point = component.symbol.contains("TestPoint") || component.footprint.contains("TestPoint");
             report.findings.push(finding(
-                Severity::Error,
+                if is_test_point { Severity::Warning } else { Severity::Error },
                 Kind::Signal,
                 &[reference],
                 &[],

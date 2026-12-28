@@ -390,3 +390,15 @@ fn a_supply_pin_by_its_symbol_alone_is_no_certain_mistake() {
     pads[7].2 = "-";
     assert_eq!(severity(part("U2", "W25Q128JVSIQ", "x:W25Q128", "x:SOIC-8", &pads)), Some(Severity::Error));
 }
+
+#[test]
+fn a_second_name_of_a_pin_is_no_contradiction() {
+    let names = "TXD DTR RTS VCCIO RXD RI GND NC DSR DCD CTS CBUS4 CBUS2 CBUS3 USBDP USBDM 3V3OUT GND RESET VCC GND CBUS1 CBUS0 NC AGND TEST OSCI OSCO";
+    let numbers: Vec<String> = (1..=28).map(|n| n.to_string()).collect();
+    let pads: Vec<(&str, &str, &str)> =
+        numbers.iter().map(String::as_str).zip(names.split(' ')).map(|(n, name)| (n, name, "/N")).collect();
+    // FT232R datasheet, table 3.1: pin 14 of the SSOP-28 is CBUS3, which is PWREN# as delivered (table 18)
+    let found = identified(&part("IC1", "FT232RL", "own:FT232RL", "Package_SO:SSOP-28_5.3x10.2mm_P0.65mm", &pads));
+    assert_eq!(found.part.unwrap().model, "Ftdi");
+    assert!(found.findings.is_empty(), "{:?}", found.findings);
+}

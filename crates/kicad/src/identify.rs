@@ -217,8 +217,14 @@ fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Compon
     for pin in &component.pins {
         let by_symbol = if rule.by_pad { None } else { role_of(rule, model.roles, &pin.function) };
         let by_datasheet = package.and_then(|package| package.pads.get(&pin.number)).cloned();
+        // CBUS3 of an FT232R is also its PWREN: the entry knows both names
+        let is_same = |datasheet: &String| {
+            let names = rule.functions.get(datasheet).into_iter().flatten();
+            names.into_iter().any(|name| pattern::matches(name, &clean(&pin.function)).is_some())
+        };
         if let (Some(symbol), Some(datasheet)) = (&by_symbol, &by_datasheet)
             && symbol != datasheet
+            && !is_same(datasheet)
         {
             findings.push(finding(
                 Severity::Error,

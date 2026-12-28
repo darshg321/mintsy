@@ -1,6 +1,6 @@
 //! Copper of a footprint that joins its own pads: solder jumpers that are closed when the board is made, net ties, shunts with extra
 //! pads to measure at. It is part of the component, so it is no short between two nets.
-use crate::copper::{self, Islands};
+use crate::copper::{self, Islands, Touch};
 use crate::identify;
 use crate::netlist::{Component, Netlist};
 use crate::pcb::{Pcb, What};
@@ -19,7 +19,7 @@ pub struct Bridge {
     /// `KiCad` was told that the footprint is a net tie.
     declared: bool,
     /// The items that touch, and where.
-    contacts: Vec<((usize, usize), (f64, f64))>,
+    contacts: Vec<Touch>,
 }
 
 /// Looks at the items of the footprint that was read last, from `first` on, and marks those that belong to a bridge.
