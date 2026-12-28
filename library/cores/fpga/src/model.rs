@@ -58,6 +58,13 @@ pub trait Model: Clone {
     fn clock(&mut self, _inputs: &[u64]) -> bool {
         false
     }
+    /// A block of steps at once, if there is a quick way: writes the outputs at each position, and leaves the registers as they are
+    /// at the last one. `inputs` has a list for each word of inputs, with a number for each position. Between the positions `k` and
+    /// `k + 1` is a clock edge if bit `k` of `edges` is high. `wired` are the outputs that somebody uses; the others may be wrong.
+    /// `false`: nothing was done.
+    fn run(&mut self, _inputs: &[&[u64]], _edges: &[u64], _wired: u64, _outputs: &mut [u64]) -> bool {
+        false
+    }
     /// The inputs that change registers without a clock when they are high; `outputs` does that.
     fn resets(&self) -> Range<usize> {
         0..0

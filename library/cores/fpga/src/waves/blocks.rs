@@ -1,7 +1,7 @@
 //! Memories and multipliers in a block of steps. They work on numbers and not on waves, so their inputs are turned into one
 //! word per step, and their outputs back.
 use super::wave::{POSITIONS, Wave};
-use super::{NONE, Waves};
+use super::{NONE, PortState, Waves};
 use crate::circuit::Role;
 use crate::model::{Access, EVERY_ROW, Model, Write};
 
@@ -51,47 +51,76 @@ impl Log {
     }
 }
 
-/// Rows and columns of a matrix of 8 x 8 bits change places (Hacker's Delight, section 7-3).
-fn transpose(mut x: u64) -> u64 {
-    let t = (x ^ x >> 7) & 0x00AA_00AA_00AA_00AA;
-    x ^= t ^ t << 7;
-    let t = (x ^ x >> 14) & 0x0000_CCCC_0000_CCCC;
-    x ^= t ^ t << 14;
-    let t = (x ^ x >> 28) & 0x0000_0000_F0F0_F0F0;
-    x ^ t ^ t << 28
+/// The waves are the rows of squares of bits, in which rows and columns change places (Hacker's Delight, section 7-3).
+fn transpose<const SIZE: usize>(rows: &mut [Wave; SIZE]) {
+    let mut half = SIZE / 2;
+    while half > 0 {
+        let low = u64::MAX / ((1 << half) + 1);
+        for group in rows.chunks_exact_mut(2 * half) {
+            let (first, second) = group.split_at_mut(half);
+            for (a, b) in first.iter_mut().zip(second) {
+                for (a, b) in a.0.iter_mut().zip(&mut b.0) {
+                    let differs = (*a >> half ^ *b) & low;
+                    *b ^= differs;
+                    *a ^= differs << half;
+                }
+            }
+        }
+        half /= 2;
+    }
 }
 
 /// One number per position from up to 64 waves, the first of them being bit 0. Only the first `positions` are needed.
-pub(super) fn numbers(mut waves: impl Iterator<Item = Wave>, positions: usize) -> [u64; POSITIONS] {
-    let mut numbers = [0; POSITIONS];
-    for shift in (0..64).step_by(8) {
-        let mut eight = [Wave::LOW; 8];
-        let count = eight.iter_mut().zip(&mut waves).map(|(slot, wave)| *slot = wave).count();
-        if count == 0 {
-            break;
-        }
-        for (byte, steps) in numbers.as_chunks_mut::<8>().0.iter_mut().enumerate().take(positions.div_ceil(8)) {
-            let (word, at) = (byte / 8, byte % 8 * 8);
-            let square = eight.iter().enumerate().fold(0, |x, (i, wave)| x | (wave.0[word] >> at & 0xFF) << (8 * i));
-            let square = transpose(square);
-            for (step, number) in steps.iter_mut().enumerate() {
-                *number |= (square >> (8 * step) & 0xFF) << shift;
+pub(super) fn numbers(waves: impl Iterator<Item = Wave>, positions: usize) -> [u64; POSITIONS] {
+    fn turn<const SIZE: usize>(rows: &mut [Wave; 64], positions: usize, numbers: &mut [u64; POSITIONS]) {
+        let Some(rows) = rows.first_chunk_mut::<SIZE>() else { return };
+        transpose(rows);
+        for (word, numbers) in numbers.as_chunks_mut::<64>().0.iter_mut().enumerate().take(positions.div_ceil(64)) {
+            for (group, numbers) in numbers.as_chunks_mut::<SIZE>().0.iter_mut().enumerate() {
+                for (number, row) in numbers.iter_mut().zip(rows.iter()) {
+                    *number = row.0[word] >> (SIZE * group) & u64::MAX >> (64 - SIZE);
+                }
             }
         }
+    }
+    let mut rows = [Wave::LOW; 64];
+    let count = rows.iter_mut().zip(waves).map(|(row, wave)| *row = wave).count();
+    let mut numbers = [0; POSITIONS];
+    match count {
+        0..=8 => turn::<8>(&mut rows, positions, &mut numbers),
+        9..=16 => turn::<16>(&mut rows, positions, &mut numbers),
+        17..=32 => turn::<32>(&mut rows, positions, &mut numbers),
+        _ => turn::<64>(&mut rows, positions, &mut numbers),
     }
     numbers
 }
 /// The other way: wave `index` holds bit `index` of the first `positions` numbers, and later on something or other.
 pub(super) fn waves_of(numbers: &[u64; POSITIONS], count: usize, positions: usize, mut each: impl FnMut(usize, Wave)) {
-    for group in 0..count.div_ceil(8) {
-        let mut eight = [Wave::LOW; 8];
-        for (byte, steps) in numbers.as_chunks::<8>().0.iter().enumerate().take(positions.div_ceil(8)) {
-            let (word, at) = (byte / 8, byte % 8 * 8);
-            let square = steps.iter().enumerate().fold(0, |x, (step, number)| x | (number >> (8 * group) & 0xFF) << (8 * step));
-            let square = transpose(square);
-            eight.iter_mut().enumerate().for_each(|(i, wave)| wave.0[word] |= (square >> (8 * i) & 0xFF) << at);
+    fn turn<const SIZE: usize>(numbers: &[u64; POSITIONS], positions: usize, rows: &mut [Wave; 64]) {
+        let Some(rows) = rows.first_chunk_mut::<SIZE>() else { return };
+        for (word, numbers) in numbers.as_chunks::<64>().0.iter().enumerate().take(positions.div_ceil(64)) {
+            for (group, numbers) in numbers.as_chunks::<SIZE>().0.iter().enumerate() {
+                for (row, number) in rows.iter_mut().zip(numbers) {
+                    row.0[word] |= (number & u64::MAX >> (64 - SIZE)) << (SIZE * group);
+                }
+            }
         }
-        eight.iter().enumerate().take(count - 8 * group).for_each(|(i, wave)| each(8 * group + i, *wave));
+        transpose(rows);
+    }
+    let mut rows = [Wave::LOW; 64];
+    match count {
+        0..=8 => turn::<8>(numbers, positions, &mut rows),
+        9..=16 => turn::<16>(numbers, positions, &mut rows),
+        17..=32 => turn::<32>(numbers, positions, &mut rows),
+        _ => turn::<64>(numbers, positions, &mut rows),
+    }
+    rows.iter().enumerate().take(count).for_each(|(index, wave)| each(index, *wave));
+}
+
+impl PortState {
+    /// The outputs that somebody uses.
+    fn wired(&self) -> u64 {
+        self.outputs.iter().enumerate().fold(0, |wired, (i, signal)| wired | u64::from(*signal > 1) << i)
     }
 }
 
@@ -275,6 +304,12 @@ impl<M: Model> Waves<M> {
         let steps = if state.is_registered { self.domains[state.domain as usize].steps } else { Wave::LOW };
         let mut model = self.blocks[state.block as usize].model.clone();
         let mut result = [0; POSITIONS];
+        let end = self.steps + 1;
+        let words: [&[u64]; WORDS] = std::array::from_fn(|word| &inputs[word][..end]);
+        if model.run(&words, &steps.0, state.wired(), &mut result[..end]) {
+            self.follow(port, &result);
+            return;
+        }
         let mut fresh = true;
         for position in 0..=self.steps {
             let at = |position: usize| -> [u64; WORDS] { std::array::from_fn(|i| inputs[i][position]) };
@@ -329,6 +364,11 @@ impl<M: Model> Waves<M> {
             let mut all = [[0; POSITIONS]; WORDS_MAX];
             for (word, all) in all.iter_mut().enumerate().take(count) {
                 *all = self.numbers_of(port, 64 * word);
+            }
+            let words: [&[u64]; WORDS_MAX] = std::array::from_fn(|word| &all[word][..=here]);
+            let wired = self.ports[port].wired();
+            if self.blocks[index].model.run(&words[..count], &steps.0, wired, &mut [0; POSITIONS][..=here]) {
+                return;
             }
             self.replay(index, count, steps, positions, |_, position| std::array::from_fn(|word| all[word][position]));
         } else {
@@ -434,6 +474,14 @@ mod tests {
             for (index, wave) in waves.iter().enumerate() {
                 assert_eq!(number >> index & 1 == 1, wave.bit(position));
             }
+        }
+        // the same for every width
+        for count in [1, 8, 9, 16, 17, 32, 33, 37] {
+            let some = super::numbers(waves[..count].iter().copied(), 100);
+            assert!((0..100).all(|position| some[position] == numbers[position] & ((1 << count) - 1)));
+            waves_of(&some, count, 100, |index, wave| {
+                assert!((0..100).all(|position| wave.bit(position) == waves[index].bit(position)));
+            });
         }
         let mut seen = 0;
         waves_of(&numbers, waves.len(), POSITIONS, |index, wave| {

@@ -127,7 +127,8 @@ fn the_usual_tool_loads_the_fpga_over_usb() {
     }
     let Some(design) = bitstream("counter") else { return };
     let Some(session) = board(None, "tool") else { return };
-    session.run(0.1);
+    // the computer takes its time to look at a new USB device
+    session.run(0.3);
     session.start(&[tool.display().to_string(), "-b".into(), "icepi-zero".into(), design.display().to_string()]);
     let told = session.ends();
     assert!(told.contains("100"), "{told}");

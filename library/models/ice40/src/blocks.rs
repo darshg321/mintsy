@@ -109,6 +109,9 @@ impl Model for Cell {
     fn clock(&mut self, inputs: &[u64]) -> bool {
         if let Self::Mac(mac) = self { mac.clock(words(inputs)) } else { false }
     }
+    fn run(&mut self, inputs: &[&[u64]], edges: &[u64], wired: u64, outputs: &mut [u64]) -> bool {
+        if let Self::Mac(mac) = self { mac.run(inputs, edges, wired, outputs) } else { false }
+    }
     fn resets(&self) -> Range<usize> {
         // IRSTTOP to ORSTBOT among `MAC_CONTROLS`
         69..73
@@ -337,6 +340,20 @@ fn byte(value: u16, signed: bool) -> i32 {
     if signed { i32::from(value as u8 as i8) } else { i32::from(value & 0xFF) }
 }
 
+/// The products F, J, K and G of the bytes of A and B.
+fn products(s: &MacSettings, a: u16, b: u16) -> [u16; 4] {
+    // the lower halves are signed only when they are numbers of their own
+    let (high_a, low_a) = (byte(a >> 8, s.a_signed), byte(a, s.a_signed && s.only_8x8));
+    let (high_b, low_b) = (byte(b >> 8, s.b_signed), byte(b, s.b_signed && s.only_8x8));
+    [high_a * high_b, byte(a, false) * high_b, high_a * byte(b, false), low_a * low_b].map(|p| p as u16)
+}
+/// The product of 16 x 16 bits that they add up to.
+fn full_product(s: &MacSettings, [f, j, k, g]: [u16; 4]) -> u32 {
+    let widen = |value: u16, signed: bool| if signed { i32::from(value as i16) as u32 } else { u32::from(value) };
+    // the sign goes only as far as bit 23 of the two middle products, which is bit 31 of the sum
+    u32::from(g).wrapping_add(widen(k, s.a_signed) << 8).wrapping_add(widen(j, s.b_signed) << 8).wrapping_add(u32::from(f) << 16)
+}
+
 #[allow(clippy::many_single_char_names)] // the names in the drawings of the Lattice guide
 impl Mac {
     pub fn new(settings: MacSettings) -> Self {
@@ -350,19 +367,11 @@ impl Mac {
         let pins = [a, b, c, d];
         let [a, b, c, d]: [u16; 4] = std::array::from_fn(|i| if s.registers[i] { self.inputs[i] } else { pins[i] });
 
-        // the lower halves are signed only when they are numbers of their own
-        let (high_a, low_a) = (byte(a >> 8, s.a_signed), byte(a, s.a_signed && s.only_8x8));
-        let (high_b, low_b) = (byte(b >> 8, s.b_signed), byte(b, s.b_signed && s.only_8x8));
-        let products = [high_a * high_b, byte(a, false) * high_b, high_a * byte(b, false), low_a * low_b].map(|p| p as u16);
+        let products = products(s, a, b);
         let registered = [s.top_product, s.middle_products, s.middle_products, s.bottom_product];
         let [f, j, k, g]: [u16; 4] = std::array::from_fn(|i| if registered[i] { self.products[i] } else { products[i] });
 
-        let widen = |value: u16, signed: bool| if signed { i32::from(value as i16) as u32 } else { u32::from(value) };
-        // the sign goes only as far as bit 23 of the two middle products, which is bit 31 of the sum
-        let full = u32::from(g)
-            .wrapping_add(widen(k, s.a_signed) << 8)
-            .wrapping_add(widen(j, s.b_signed) << 8)
-            .wrapping_add(u32::from(f) << 16);
+        let full = full_product(s, [f, j, k, g]);
         let h = if s.full_product { self.full } else { full };
 
         let [subtract_top, subtract_bottom] = [control(11), control(12)];
@@ -434,6 +443,83 @@ impl Mac {
             self.accumulators[1] = 0;
         }
     }
+    /// See `Model::run`. For a multiplier whose adders nobody uses, without a reset.
+    fn run(&mut self, inputs: &[&[u64]], edges: &[u64], wired: u64, outputs: &mut [u64]) -> bool {
+        const STEPS: usize = 256;
+        const RESETS: u64 = 0b1111 << 5;
+        let s = &self.settings;
+        let is_product = |half: &HalfSettings| half.output == 2 || (half.output == 3 && !s.only_8x8);
+        let is_alike = s.top_product == s.bottom_product && (s.only_8x8 || s.top_product == s.middle_products);
+        let &[pins, control] = inputs else { return false };
+        let count = outputs.len();
+        if !(is_product(&s.top) && is_product(&s.bottom) && is_alike && wired >> 32 == 0)
+            || !(1..=STEPS).contains(&count)
+            || control.iter().any(|control| control & RESETS != 0)
+        {
+            return false;
+        }
+        let takes = |k: usize| edges[k >> 6] >> (k & 63) & 1 == 1 && control[k] & 1 == 1;
+        // A in the lower half and B in the upper one
+        let mut factors = [0_u32; STEPS];
+        factors.iter_mut().zip(pins).for_each(|(factors, pins)| *factors = *pins as u32);
+        for (index, hold) in [(0, 1), (1, 2)] {
+            if s.registers[index] {
+                let (mut kept, half) = (u32::from(self.inputs[index]) << (16 * index), 0xFFFF << (16 * index));
+                for (k, factors) in factors.iter_mut().enumerate().take(count) {
+                    let pin = *factors & half;
+                    *factors = *factors & !half | kept;
+                    if takes(k) && control[k] >> hold & 1 == 0 {
+                        kept = pin;
+                    }
+                }
+                self.inputs[index] = (kept >> (16 * index)) as u16;
+            }
+        }
+        // from here on the registers of the products count, which hold those of these factors
+        let mut fresh = 0;
+        let before = self.products;
+        if s.top_product {
+            let mut kept = 0;
+            fresh = count;
+            for (k, factors) in factors.iter_mut().enumerate().take(count) {
+                let now = std::mem::replace(factors, kept);
+                if takes(k) {
+                    kept = now;
+                    fresh = fresh.min(k + 1);
+                }
+            }
+            if fresh < count {
+                self.products = products(s, kept as u16, (kept >> 16) as u16);
+            }
+        }
+        let mut full = [0_u32; STEPS];
+        let widen = |value: u32, signed: bool| if signed { value as u16 as i16 as u32 } else { value & 0xFFFF };
+        let is_signed = [s.a_signed, s.b_signed];
+        for (full, factors) in full.iter_mut().zip(&factors).take(count) {
+            *full = widen(*factors, is_signed[0]).wrapping_mul(widen(factors >> 16, is_signed[1]));
+        }
+        full[..fresh].fill(full_product(s, before));
+        if s.full_product {
+            let mut kept = self.full;
+            for (k, full) in full.iter_mut().enumerate().take(count) {
+                let now = std::mem::replace(full, kept);
+                if takes(k) {
+                    kept = now;
+                }
+            }
+            self.full = kept;
+        }
+        outputs.iter_mut().zip(&full).for_each(|(output, full)| *output = u64::from(*full));
+        let halves = [(s.bottom.output == 2, 0xFFFF_u64), (s.top.output == 2, 0xFFFF_0000)];
+        let small = halves.iter().fold(0, |small, (is_small, half)| if *is_small { small | half } else { small });
+        if small != 0 {
+            for (k, output) in outputs.iter_mut().enumerate() {
+                let [f, .., g] = if k < fresh { before } else { products(s, factors[k] as u16, (factors[k] >> 16) as u16) };
+                *output = *output & !small | (u64::from(f) << 16 | u64::from(g)) & small;
+            }
+        }
+        true
+    }
     /// True when a register changed, so that the next edge may change something again.
     pub fn clock(&mut self, words: [u32; 3]) -> bool {
         let control = |n: u32| words[2] >> n & 1 == 1;
@@ -460,5 +546,79 @@ impl Mac {
         }
         self.reset(words[2]);
         before != (self.inputs, self.products, self.full, self.accumulators)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A block of steps at once is the same as step by step, whatever the settings, the inputs and the state before.
+    #[test]
+    fn a_multiplier_does_a_block_at_once() {
+        let mut state = 1_u64;
+        let mut random = move || {
+            state = state.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(0x1405_7B7E_F767_814F);
+            (state ^ state >> 31).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 8
+        };
+        let mut done = 0;
+        for _ in 0..2_000 {
+            let bits = random();
+            let bit = |n: u32| bits >> n & 1 == 1;
+            let half = |n: u32| HalfSettings { output: if bit(n) { 3 } else { 2 }, lower_input: 2, loads: false, carry: 2 };
+            let settings = MacSettings {
+                registers: [bit(0), bit(1), bit(2), bit(3)],
+                top_product: bit(4),
+                bottom_product: bit(4),
+                middle_products: bit(4),
+                full_product: bit(5),
+                top: half(6),
+                bottom: half(if bit(7) { 6 } else { 8 }),
+                only_8x8: bit(9) && !bit(6) && (bit(7) || !bit(8)),
+                a_signed: bit(10),
+                b_signed: bit(11),
+                ..MacSettings::default()
+            };
+            let mut quick = Mac::new(settings);
+            // some state from before
+            for _ in 0..3 {
+                quick.clock([random() as u32, random() as u32, 1]);
+            }
+            let mut slow = quick.clone();
+            let count = 1 + random() as usize % 256;
+            let pins: Vec<u64> = (0..count).map(|_| random() << 32 | random()).collect();
+            // enabled mostly, and the holds now and then
+            let control: Vec<u64> = (0..count)
+                .map(|_| {
+                    let holds = random() & random() & random() & 0b1_1110;
+                    holds | u64::from(random() % 4 != 0) | u64::from(bit(12) && random() % 200 == 0) << 6
+                })
+                .collect();
+            let mut edges: [u64; 4] = std::array::from_fn(|_| if bit(13) { u64::MAX } else { random() });
+            for k in count - 1..256 {
+                edges[k >> 6] &= !(1 << (k & 63));
+            }
+            let mut outputs = vec![0; count];
+            if !quick.run(&[&pins, &control], &edges, 0xFFFF_FFFF, &mut outputs) {
+                assert!(bit(12), "only for a reset");
+                continue;
+            }
+            done += 1;
+            for k in 0..count {
+                let words = [pins[k] as u32, (pins[k] >> 32) as u32, control[k] as u32];
+                assert_eq!(slow.outputs(words) & 0xFFFF_FFFF, outputs[k], "{k} of {count}: {:?}", slow.settings);
+                if edges[k >> 6] >> (k & 63) & 1 == 1 {
+                    slow.clock(words);
+                }
+            }
+            // the state that counts later on
+            let last = [random() as u32, random() as u32, 1];
+            for _ in 0..4 {
+                assert_eq!(slow.outputs(last) & 0xFFFF_FFFF, quick.outputs(last) & 0xFFFF_FFFF, "{:?}", slow.settings);
+                slow.clock(last);
+                quick.clock(last);
+            }
+        }
+        assert!(done > 1_200, "{done}");
     }
 }

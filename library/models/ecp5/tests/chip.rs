@@ -90,7 +90,7 @@ fn says_what_is_wrong_with_the_contents_of_the_flash() {
     let Some(image) = bitstream("plain", &[]) else { return };
     let mut empty = Rig::with_flash(&[]);
     empty.run(400_000_000);
-    let finding = empty.finding(Kind::Silent);
+    let finding = empty.finding(Kind::Program);
     assert!(finding.evidence.iter().any(|e| e.shows.contains("FF FF FF FF")), "{finding:?}");
     assert!(!empty.is_done() && empty.level("INITN") == Level::Low);
 
