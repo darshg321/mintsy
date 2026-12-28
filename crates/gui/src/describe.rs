@@ -221,6 +221,11 @@ pub fn catch_up(app: &mut App) {
             let Some(answer) = asked.as_ref().and_then(Asked::take) else { return };
             *asked = None;
             match answer {
+                Ok(answer) if answer["entry_there_already"].is_string() => {
+                    let entry = text(&answer["entry_there_already"]);
+                    open.title.clone_from(&entry);
+                    open.step = Step::Entry(Box::new(Draft::new(&app.link, entry, None)));
+                }
                 Ok(answer) => *models = answer["models"].as_array().into_iter().flatten().map(Model::read).collect(),
                 Err(why) => open.failed = Some(why),
             }

@@ -107,6 +107,12 @@ fn a_part_that_the_library_lacks_is_described_in_the_app() {
     bench.click_on("Use it for U1");
     bench.wait("the part", |app| app.board.as_ref().is_some_and(|board| board.lacks.is_empty()));
 
+    // it opens again as it is, and nobody asks a second time what it does
+    bench.app_mut().close_entry();
+    bench.app_mut().describe("U1");
+    bench.wait_for("It works");
+    bench.app_mut().close_entry();
+
     // and a supply goes into the connector, whose pins say what they are
     bench.app_mut().choose(Some(gui::stage::Thing::part("J1")));
     bench.harness.step();

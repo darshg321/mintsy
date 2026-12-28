@@ -165,9 +165,15 @@ fn models_for(part: &Unknown) -> Result {
         })
     };
     let own: Vec<String> = loader::all_sources().into_iter().flat_map(|source| source.models).collect();
-    Ok(
-        json!({ "part": part.reference, "value": part.value, "models": fitting.iter().map(shown).collect::<Vec<_>>(), "with_code": own }),
-    )
+
+    // somebody has begun already
+    let library = loader::user_folders().into_iter().next();
+    let file = library.and_then(|library| library::entry_file(part, None, &library).ok()).filter(|file| host::fs::is_file(file));
+    let entry = file.as_deref().and_then(Path::parent).and_then(Path::file_name).map(|id| id.to_string_lossy().into_owned());
+    Ok(json!({
+        "part": part.reference, "value": part.value, "models": fitting.iter().map(shown).collect::<Vec<_>>(), "with_code": own,
+        "entry_there_already": entry,
+    }))
 }
 
 // ---- writing ------------------------------------------------------------------------------------------------------------------

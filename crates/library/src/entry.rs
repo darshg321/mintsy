@@ -439,7 +439,12 @@ mod tests {
 
     #[test]
     fn a_figure_may_stand_alone() {
-        let entry = |rules: &str| Entry::parse(&format!("name = \"X\"\ndescription = \"Y\"\nstatus = \"assumed\"\nmodel = \"Ldo\"\n[rules]\n{rules}\n"), "x/part.toml");
+        let entry = |rules: &str| {
+            Entry::parse(
+                &format!("name = \"X\"\ndescription = \"Y\"\nstatus = \"assumed\"\nmodel = \"Ldo\"\n[rules]\n{rules}\n"),
+                "x/part.toml",
+            )
+        };
         let read =
             entry("volts = 3.3\nsteps = 4\nsupply = [1.8, 5.5]\nvin_max = { value = 6, page = 3, quote = \"6 V\" }").unwrap();
         let value = |name: &str| read.rules[name].value.clone();
