@@ -429,3 +429,26 @@ fn a_second_name_of_a_pin_is_no_contradiction() {
     assert_eq!(found.part.unwrap().model, "Ftdi");
     assert!(found.findings.is_empty(), "{:?}", found.findings);
 }
+
+#[test]
+fn an_led_has_the_colour_that_its_value_or_symbol_names() {
+    let pads: Pads = &[("1", "K", "GND"), ("2", "A", "/A")];
+    let color = |value: &str, symbol: &str| {
+        let found = identified(&part("D4", value, symbol, "own:LED_0603", pads)).part.unwrap();
+        assert_eq!(found.model, "Led", "{value} {symbol}");
+        found.params.get("color").and_then(serde_json::Value::as_str).map(str::to_owned)
+    };
+    for (value, symbol, wanted) in [
+        ("GRN", "own:pkl_Led_Small", "green"),
+        ("green 0603", "Device:LED", "green"),
+        ("LED", "own:LED_GREEN", "green"),
+        ("BLU", "Device:LED", "blue"),
+        ("LED_Yellow", "Device:LED", "yellow"),
+        ("WHT", "Device:LED", "white"),
+    ] {
+        assert_eq!(color(value, symbol).as_deref(), Some(wanted), "{value} {symbol}");
+    }
+    assert_eq!(color("LED", "Device:LED"), None);
+    assert_eq!(color("RED/GREEN", "Device:LED"), None, "it does not say which");
+    assert_eq!(color("KT-0603REDUCED", "Device:LED"), None, "part of another word");
+}

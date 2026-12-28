@@ -21,6 +21,7 @@ NC = ["NC*", "N/C", "DNC", "BP", "BYP"]
 
 [rules]
 dropout = { value = 0.15, page = 6, source = "section 5.5, 3.3 V to 5 V, at 500 mA up to 85 °C, typical", quote = "3.3V ≤ VOUT < 5.0V 150 215" }
+dropout_amps = { value = 0.5, page = 6, source = "section 5.5, current of the dropout figures", quote = "500mA," }
 vin_min = { value = 1.45, page = 4, source = "section 5.3", quote = "VIN Input voltage 1.45 5.5 V" }
 vin_max = { value = 5.5, page = 4, source = "section 5.3", quote = "VIN Input voltage 1.45 5.5 V" }
 amps_max = { value = 0.72, page = 5, source = "section 5.5, output current limit, typical", quote = "0.25V VOUT = 0.9 x VOUT, 1.5V < VOUT ≤ 4.5V 560 720 865" }

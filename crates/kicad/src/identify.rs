@@ -261,7 +261,13 @@ fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Compon
         return Err(format!("looks like {}, but no pad could be matched to {}", model.name, missing.join(", ")));
     }
 
-    let (params, from_value, unread) = params(library, rule, captures, component)?;
+    let (mut params, from_value, unread) = params(library, rule, captures, component)?;
+    if model.name == "Led"
+        && !params.contains_key("color")
+        && let Some(color) = color_of(component)
+    {
+        params.insert("color".to_owned(), color.into());
+    }
     let mut why: Vec<String> = [&rule.note, &rule.assumed, &unread].into_iter().flatten().cloned().collect();
     if ends.is_some_and(|(_, is_guess)| is_guess) {
         why.push("pads that face each other are taken as one resistor".to_owned());
@@ -280,6 +286,25 @@ fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Compon
     identified.from_value = from_value;
     identified.findings = findings;
     Ok(identified)
+}
+
+/// The colour of an LED, from a word in its value, symbol or fields: "GRN", "`LED_GREEN`", "green 0603". `None` where two are named.
+fn color_of(component: &Component) -> Option<&'static str> {
+    const COLORS: [(&str, &[&str]); 7] = [
+        ("red", &["RED"]),
+        ("green", &["GREEN", "GRN"]),
+        ("blue", &["BLUE", "BLU"]),
+        ("yellow", &["YELLOW", "YEL"]),
+        ("orange", &["ORANGE", "ORG"]),
+        ("amber", &["AMBER"]),
+        ("white", &["WHITE", "WHT"]),
+    ];
+    let color = |word: &str| COLORS.iter().find(|(_, names)| names.iter().any(|name| word.eq_ignore_ascii_case(name)));
+    ids(component).chain([component.description.as_str()]).find_map(|text| {
+        let mut found = text.split(|c: char| !c.is_ascii_alphabetic()).filter_map(color).map(|(color, _)| *color);
+        let first = found.next()?;
+        Some(found.all(|other| other == first).then_some(first))
+    })?
 }
 
 type Params = (Map<String, Value>, Vec<String>, Option<String>);

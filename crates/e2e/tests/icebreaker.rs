@@ -28,11 +28,11 @@ fn the_design_in_the_flash_starts_and_sees_the_button() {
     let session = Session::load(&board("icebreaker"), &[]);
     session.run(0.3);
     assert_eq!(session.processor("U6"), "configured");
-    // the blue LED is on when the FPGA has its design
-    assert_eq!((session.led("D3").as_str(), session.led("D4").as_str(), session.led("D5").as_str()), ("on", "off", "off"));
+    // D3 is on when the FPGA has its design. The values of these LEDs are BLU, GRN and RED
+    assert_eq!((session.led("D3").as_str(), session.led("D4").as_str(), session.led("D5").as_str()), ("blue", "off", "off"));
     session.ask("hold", &json!({ "part": "SW1" }));
     session.run(0.01);
-    assert_eq!((session.led("D4").as_str(), session.led("D5").as_str()), ("on", "off"), "one button");
+    assert_eq!((session.led("D4").as_str(), session.led("D5").as_str()), ("green", "off"), "one button");
     session.ask("release", &json!({ "part": "SW1" }));
     session.run(0.01);
     assert_eq!(session.led("D4"), "off");

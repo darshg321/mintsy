@@ -22,6 +22,7 @@ NC = ["NC*", "BP", "BYP"]
 
 [rules]
 dropout = { value = 0.25, page = 3, source = "electrical characteristics, at 500 mA, typical", quote = "IOUT = 500mA, 2.7V ≤ VIN ≤ 5.5V -- 250 400" }
+dropout_amps = { value = 0.5, page = 3, source = "electrical characteristics, current of the dropout figure", quote = "IOUT = 500mA, 2.7V ≤ VIN ≤ 5.5V -- 250 400" }
 vin_min = { value = 2.2, page = 3, source = "electrical characteristics", quote = "Input Voltage Range VIN 2.2 -- 5.5 V" }
 vin_max = { value = 5.5, page = 3, source = "electrical characteristics", quote = "Input Voltage Range VIN 2.2 -- 5.5 V" }
 vin_abs = { value = 6.0, page = 3, source = "absolute maximum ratings", quote = "Supply Input Voltage ... 6V" }

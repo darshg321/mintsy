@@ -5,6 +5,8 @@ use std::path::Path;
 
 #[test]
 fn a_board_runs_without_models_that_are_not_compiled() {
+    // the processor of the demo board is a model too, and whether somebody has compiled that must not matter here
+    linked::register();
     let folder = std::env::temp_dir().join(format!("boardsim-unbuilt-{}", std::process::id()));
     let write = |name: &str, text: &str| {
         let file = folder.join(name);

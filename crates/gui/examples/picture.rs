@@ -1,11 +1,13 @@
-//! Pictures of the app without a window: `picture BOARD FILE.png [WxH] [light] [2x] STEP...`
+//! Pictures of the app without a window: `picture BOARD FILE.png [WxH] [light] [2x] [schematic|both] STEP...`
 //!
 //! A step is `key:Ctrl+P`, `text:u5`, `click:600,300`, `move:600,300`, `zoom:600,300,4`, `menu:600,300` (a right click), `wait:0.5` (seconds), `save:other.png`
-//! or `time:20` (how long a picture takes, as the middle of so many).
+//! or `time:20` (how long a picture takes, as the middle of so many). `projects=A,B` makes projects of other boards first, in a folder
+//! that is gone afterwards, and `ask` opens the board as somebody who has no project of it yet. BOARD can be `-`.
 use eframe::egui;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
 use egui_kittest::Harness;
 use gui::app::App;
+use gui::middle::Middle;
 use gui::shelf::Shelf;
 use std::time::{Duration, Instant};
 
@@ -13,6 +15,7 @@ type State = Option<App>;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     linked::register();
+    control::keep_apart();
     let words: Vec<String> = std::env::args().skip(1).collect();
     let [board, file, rest @ ..] = &words[..] else { return Err("picture BOARD FILE.png [WxH] [light] [2x] STEP...".into()) };
     let is = |word: &str| rest.iter().any(|other| other == word);
@@ -33,10 +36,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(name) = rest.iter().find_map(|word| word.strip_prefix("theme=")) {
         app.set(&format!("appearance.{theme}"), Some(&name.replace('_', " ").into()));
     }
+    let middle = if is("schematic") { Middle::Schematic } else { Middle::Board };
+    app.docks.middle = if is("both") { Middle::Both } else { middle };
+    let place = std::env::temp_dir().join(format!("boardsim-picture-{}", std::process::id()));
+    let others = rest.iter().find_map(|word| word.strip_prefix("projects=")).map(|boards| boards.split(','));
+    for other in others.into_iter().flatten() {
+        let folder = place.join(other.split('/').nth(1).unwrap_or(other));
+        app.link.call("project new", serde_json::json!({ "board": other, "folder": folder }))?;
+    }
+    app.start.refresh();
     *harness.state_mut() = Some(app);
-    let begin = Instant::now();
-    if board != "-" {
+    if is("ask") {
         harness.state_mut().as_mut().ok_or("no app")?.load(board);
+        pass(&mut harness, 1.0);
+    }
+    let begin = Instant::now();
+    if board != "-" && !is("ask") {
+        harness.state_mut().as_mut().ok_or("no app")?.look(board);
         while harness.state().as_ref().is_some_and(|app| app.board.is_none()) && begin.elapsed() < Duration::from_secs(60) {
             pass(&mut harness, 0.02);
         }
@@ -92,7 +108,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         pass(&mut harness, 0.15);
     }
-    save(&mut harness, file)
+    save(&mut harness, file)?;
+    let _ = std::fs::remove_dir_all(place);
+    Ok(())
 }
 
 /// In the whole window: the harness leaves an edge free.
