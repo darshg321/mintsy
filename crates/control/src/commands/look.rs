@@ -4,7 +4,7 @@ use super::library::{brief, missing_in};
 use crate::args::Args;
 use crate::session::seconds;
 use crate::world::{Plan, World};
-use board::{Finding, Ns, PartSpec, Severity};
+use board::{Finding, Kind, Ns, PartSpec, Severity};
 use kicad::Changes;
 use library::models;
 use serde_json::{Map, Value, json};
@@ -27,9 +27,9 @@ pub fn check(args: &Args) -> Result<Value> {
     while world.now() < end {
         world.advance(end - world.now());
     }
-    // the processors are empty on purpose here
+    // the processors have no programs on purpose here
     let processors = world.loaded.spec.processors.clone();
-    let on_purpose = |f: &Finding| f.code.ends_with("-empty") && f.refs.iter().any(|r| processors.contains(r));
+    let on_purpose = |f: &Finding| f.kind == Kind::Program && f.parts.iter().any(|part| processors.contains(part));
     let findings: Vec<Finding> = world.findings().into_iter().filter(|f| !on_purpose(f)).collect();
     let copper = &world.loaded.copper;
     let compared = json!({ "opens": copper.opens, "shorts": copper.shorts, "notes": copper.notes });
@@ -78,20 +78,20 @@ pub fn test(args: &Args) -> Result<Value> {
 }
 
 // ---- pieces of results -----------------------------------------------------------------------------------------
+/// Findings as results. The short form leaves out small notes and what follows from another finding, which says how many
+/// those are.
 pub fn listed(findings: &[Finding], all: bool) -> Vec<Value> {
-    let shown = findings.iter().filter(|finding| all || finding.severity > Severity::Info);
-    let entry = |f: &Finding| {
+    let follows = |at: usize| findings.iter().filter(|f| f.cause == Some(at)).count();
+    let shown = findings.iter().enumerate().filter(|(_, f)| all || f.severity > Severity::Info && f.cause.is_none());
+    let entry = |(at, f): (usize, &Finding)| {
+        let evidence: Map<String, Value> = f.evidence.iter().map(|e| (e.what.clone(), json!(e.shows))).collect();
         json!({
-            "severity": f.severity, "code": f.code, "about": f.refs, "message": f.message, "first_at": seconds(f.first_ns),
-            "times": f.count,
+            "severity": f.severity, "kind": f.kind, "parts": f.parts, "nets": f.nets, "message": f.message, "evidence": evidence,
+            "first_at": seconds(f.first_ns), "times": f.count, "explains": follows(at),
+            "because_of": f.cause.map(|cause| findings[cause].message.as_str()),
         })
     };
     shown.map(entry).collect()
-}
-
-/// The part a finding points at: "U1" of "U1", "U1.5" and "U1 pin 5 (SCL)".
-fn is_about(finding: &Finding, part: &str) -> bool {
-    finding.refs.iter().any(|r| r.split([' ', '.']).next() == Some(part))
 }
 
 fn simulated(world: &World) -> Value {
@@ -209,13 +209,17 @@ pub fn findings(world: &mut World, args: &Args) -> Result {
     let mut findings = world.findings();
     if let Some(about) = args.text("about") {
         let plain = |name: &str| name.trim_start_matches('/').to_lowercase();
-        findings.retain(|f| is_about(f, about) || f.refs.iter().any(|r| plain(r) == plain(about)));
+        let names = |f: &Finding| f.parts.iter().chain(&f.nets).any(|name| plain(name) == plain(about));
+        for finding in &mut findings {
+            finding.cause = None; // places in the shortened list would be others
+        }
+        findings.retain(names);
     }
     let shown = listed(&findings, args.flag("all") || args.text("about").is_some());
     let left_out = findings.len() - shown.len();
     let mut result = json!({ "time": seconds(world.now()), "findings": shown });
     if left_out > 0 {
-        result["notes_left_out"] = json!(left_out);
+        result["left_out"] = json!(format!("{left_out} small notes and consequences; `all` shows them"));
     }
     Ok(Answer::Now(result))
 }
@@ -249,7 +253,8 @@ pub fn part(world: &mut World, args: &Args) -> Result {
         pins.push(entry);
     }
     let settings = super::act::offered(world, name);
-    let findings: Vec<Finding> = world.findings().into_iter().filter(|f| is_about(f, name)).collect();
+    let about = world.findings().into_iter().filter(|f| f.is_about(name)).map(|f| Finding { cause: None, ..f });
+    let findings: Vec<Finding> = about.collect();
     let coverage = world.loaded.coverage.iter().find(|part| part.reference == name);
     let entry = coverage.and_then(|part| world.loaded.library.entry(&part.entry)).map(brief);
     let mut result = json!({

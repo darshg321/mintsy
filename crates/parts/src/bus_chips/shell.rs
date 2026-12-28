@@ -687,8 +687,9 @@ impl<D: Device> SpiTarget for Shell<D> {
         0xFF
     }
 
-    fn next_out(&self) -> u8 {
+    fn next_out(&self, _ctx: &Ctx) -> u8 {
         match (D::FRAMING, self.phase) {
+            _ if !self.common.ready => 0xFF,
             (None, _) => self.device.next_out(),
             (Some(_), Phase::Read) => self.device.peek(self.address),
             _ => 0xFF,

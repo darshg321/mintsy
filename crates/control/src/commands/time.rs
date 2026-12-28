@@ -3,7 +3,7 @@ use super::{Answer, Wait};
 use crate::args::Args;
 use crate::session::seconds;
 use crate::world::World;
-use board::Ns;
+use board::{Finding, Ns};
 use serde_json::json;
 
 type Result = std::result::Result<Answer, String>;
@@ -26,10 +26,13 @@ pub fn step(world: &mut World, args: &Args) -> Result {
 
 /// Answers when the time has passed, with what went wrong meanwhile.
 fn pass(world: &mut World, time: Ns) -> Answer {
-    let known: Vec<(&'static str, Vec<String>)> = world.findings().into_iter().map(|f| (f.code, f.refs)).collect();
+    let known: Vec<Finding> = world.findings();
     Wait::until(world.now() + time, move |world| {
         let mut new = world.findings();
-        new.retain(|f| !known.iter().any(|(code, refs)| *code == f.code && *refs == f.refs));
+        new.retain(|f| !known.iter().any(|old| (old.kind, &old.message, &old.parts) == (f.kind, &f.message, &f.parts)));
+        for finding in &mut new {
+            finding.cause = None; // its place was in the whole list
+        }
         Ok(json!({ "time": seconds(world.now()), "new_findings": super::look::listed(&new, true), "trouble": world.trouble }))
     })
 }

@@ -6,10 +6,14 @@
 mod bus;
 mod checks;
 mod clock;
+mod ears;
+mod edges;
 mod fabric;
+mod finding;
 mod media;
 mod part;
 mod paths;
+mod play;
 mod processor;
 mod setting;
 mod solver;
@@ -21,6 +25,7 @@ mod usb;
 pub use bus::I2cResult;
 pub use clock::Clock;
 pub use fabric::{Fabric, ModelFactory, PinEvent};
+pub use finding::{Evidence, Finding, Kind, Story, Topic};
 pub use media::{I2sFrame, I2sPins, Screen, Sound};
 pub use part::{Branch, Ctx, I2cTarget, I2sTarget, Lanes, Part, PdmTarget, SpiTarget};
 pub use processor::{Control, Line, Processor, SerialPort, UsbFunction};
@@ -79,6 +84,18 @@ impl SerialByte {
         bits * 1_000_000_000 / u64::from(self.baud.max(1))
     }
 
+    /// The bits on the wire up to the stop bit, the first one lowest, and how many: start bit 0, data, parity.
+    pub(crate) fn frame(&self) -> (u16, u32) {
+        let mut frame = u16::from(self.value) << 1;
+        let mut bits = 9;
+        if self.even_parity || self.odd_parity {
+            let ones = self.value.count_ones() as u16 + u16::from(self.odd_parity);
+            frame |= (ones & 1) << bits;
+            bits += 1;
+        }
+        (frame, bits)
+    }
+
     /// Within the 3 percent or so that a UART tolerates.
     pub fn matches(&self, baud: u32, inverted: bool) -> bool {
         self.inverted == inverted && u64::from(self.baud.abs_diff(baud)) * 100 <= u64::from(baud) * 3
@@ -90,16 +107,16 @@ impl SerialByte {
         if self.baud == 0 || baud == 0 {
             return None;
         }
-        let mut frame = u16::from(self.value) << 1; // start bit 0, data LSB first, optional parity, stop bits 1
-        let mut bits = 9;
-        if self.even_parity || self.odd_parity {
-            let ones = self.value.count_ones() as u16 + u16::from(self.odd_parity);
-            frame |= (ones & 1) << bits;
-            bits += 1;
-        }
-        let level = |bit: u64| -> bool { (if bit < bits { frame >> bit & 1 == 1 } else { true }) != (self.inverted != inverted) };
+        let (frame, bits) = self.frame();
+        let level = |bit: u64| -> bool {
+            (if bit < u64::from(bits) { frame >> bit & 1 == 1 } else { true }) != (self.inverted != inverted)
+        };
         // The receiver triggers on the first falling edge it sees and samples in the middle of its own bits.
-        let start = if self.inverted == inverted { 0 } else { (0..=bits).find(|b| !level(*b) && (*b == 0 || level(*b - 1)))? };
+        let start = if self.inverted == inverted {
+            0
+        } else {
+            (0..=u64::from(bits)).find(|b| !level(*b) && (*b == 0 || level(*b - 1)))?
+        };
         let sample = |bit: u64| level(start + (2 * bit + 1) * u64::from(self.baud) / (2 * u64::from(baud)));
         if sample(0) || !sample(9) {
             return None;
@@ -140,15 +157,4 @@ pub struct VideoSignal {
     pub overlays: Vec<String>,
     /// `CAM1.VIDEO`, `/CAM_VID`, `C17`, `U6.VIN`, ...
     pub path: Vec<String>,
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct Finding {
-    pub severity: Severity,
-    /// Stable id, e.g. "i2c-bus-low".
-    pub code: &'static str,
-    pub message: String,
-    pub refs: Vec<String>,
-    pub first_ns: Ns,
-    pub count: u64,
 }

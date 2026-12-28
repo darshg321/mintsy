@@ -2,7 +2,8 @@
 //!
 //! There is one model for all of them. What a chip does is written in its entry in `library/logic/` the way its
 //! datasheet writes it, as function tables; what its pins need and deliver comes from the entry of its family.
-use board::{Ctx, Level, Ns, Part, PartSpec, PinId, SerialByte, Severity, Wave};
+use crate::passive::Junction;
+use board::{Clock, Ctx, Kind, Level, Ns, Part, PartSpec, PinId, SerialByte, Severity, Story, Wave};
 use library::logic::{Out, Row};
 use library::{Cell as CellText, Library};
 use serde_json::{Map, Value, json};
@@ -12,6 +13,13 @@ use std::rc::Rc;
 const PATIENCE: Ns = 1_000_000_000;
 /// SN74HC14 datasheet: 1.6 V and 2.5 V typical at 4.5 V, as shares of the supply.
 const SCHMITT: [f64; 2] = [0.36, 0.56];
+/// The diode between an input and the supply in a family without `input_max`: SN74HC08 datasheet, absolute maximum
+/// ratings: it starts to conduct 0.5 V above the supply and takes 20 mA. On the way to them it rises by about half a volt.
+const CLAMP_VOLTS: f64 = 0.5;
+const CLAMP_OHMS: f64 = 25.0;
+/// So much current for so long is no accident of switching on.
+const CLAMP_AMPS: f64 = 10e-6;
+const CLAMP_TIME: Ns = 10_000_000;
 /// Steps until everything inside a chip has followed an input. A 12-stage ripple counter needs 12.
 const STEPS_MAX: usize = 64;
 
@@ -116,6 +124,8 @@ struct Node {
     side: usize,
     is_input: bool,
     is_output: bool,
+    /// Feeds a flip-flop, which needs every edge. The others pass clocks, characters and bursts on in one piece.
+    by_edge: bool,
 }
 
 pub(crate) struct Logic {
@@ -132,6 +142,9 @@ pub(crate) struct Logic {
     node_of: Vec<Option<usize>>,
     supplies: Vec<(PinId, PinId)>,
     volts: [f64; 2],
+    /// Diodes from the pins to the supply, in families that have them.
+    clamps: Vec<Junction>,
+    suspicious: bool,
 
     now: Vec<bool>,
     before: Vec<bool>,
@@ -144,6 +157,7 @@ pub(crate) struct Logic {
 }
 
 const INSPECT: u32 = 0;
+const CLAMPED: u32 = 1;
 
 /// `None` when there is no function table for it.
 pub(crate) fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
@@ -167,6 +181,8 @@ pub(crate) fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
         node_of: Vec::new(),
         supplies: Vec::new(),
         volts: [0.0; 2],
+        clamps: Vec::new(),
+        suspicious: false,
         now: Vec::new(),
         before: Vec::new(),
         driven: Vec::new(),
@@ -198,7 +214,7 @@ impl Logic {
         }
         let pin = if name.starts_with('.') { None } else { ctx.soldered_pin(&name) };
         let side = usize::from(self.two_supplies && name.trim_start_matches(|c: char| c.is_ascii_digit()).starts_with('B'));
-        self.nodes.push(Node { name, pin, side, is_input: false, is_output: false });
+        self.nodes.push(Node { name, pin, side, is_input: false, is_output: false, by_edge: false });
         self.nodes.len() - 1
     }
 
@@ -223,6 +239,7 @@ impl Logic {
                     let outputs: Vec<usize> = outputs.into_iter().map(|name| self.node(ctx, name)).collect();
                     for node in &inputs {
                         self.nodes[*node].is_input = true;
+                        self.nodes[*node].by_edge |= clocks != 0;
                     }
                     for node in &outputs {
                         self.nodes[*node].is_output = true;
@@ -328,6 +345,14 @@ impl Logic {
         }
     }
 
+    /// Some row of the function table drives this output high.
+    fn goes_high(&self, node: usize) -> bool {
+        self.cells.iter().any(|cell| {
+            let outputs = cell.outputs.iter().enumerate().filter(|(_, output)| **output == node);
+            outputs.into_iter().any(|(at, _)| cell.rows.iter().any(|row| !matches!(row.outputs[at], Out::Low | Out::Open)))
+        })
+    }
+
     fn drive(&self, ctx: &mut Ctx, pin: PinId, side: usize, level: Option<bool>) {
         match level {
             Some(true) => ctx.drive(pin, self.volts[side] - self.family.high_drop, self.family.ohms),
@@ -336,6 +361,10 @@ impl Logic {
         }
     }
 
+    /// Outputs that follow an input right now, for something that travels in one piece.
+    fn followers_of(&self, pin: PinId) -> Vec<(PinId, bool)> {
+        self.node_at(pin).filter(|index| !self.nodes[*index].by_edge).map_or_default(|index| self.followers(index))
+    }
     /// Outputs that follow an input right now, and whether they are its opposite.
     fn followers(&self, index: usize) -> Vec<(PinId, bool)> {
         let mut found = Vec::new();
@@ -368,6 +397,25 @@ impl Logic {
             let differs = |output| cell.at_rest(inputs, output) != cell.at_rest(inputs ^ 1 << at, output);
             cell.clocks >> at & 1 == 1 || (0..cell.outputs.len()).any(differs)
         })
+    }
+
+    /// The supply of this side and the pins that feed it through their diodes.
+    fn report_clamps(&self, ctx: &mut Ctx) {
+        for (supply, _) in &self.supplies {
+            let conducts = |diode: &&Junction| diode.on && diode.pins()[1] == *supply && diode.amps(ctx) > CLAMP_AMPS;
+            let amps = |diode: &&Junction| diode.amps(ctx);
+            let clamps = self.clamps.iter().filter(conducts);
+            let Some(worst) = clamps.max_by(|a, b| amps(a).total_cmp(&amps(b))) else { continue };
+            let [pin, _] = worst.pins();
+            let (name, rail, label) = (ctx.reference(), ctx.net_name(*supply), ctx.pin_label(pin));
+            let (signal, volts, amps) = (ctx.volts(pin), ctx.volts(*supply), worst.amps(ctx));
+            ctx.report(Severity::Warning, Kind::Power, &[&name, &rail], || {
+                Story::new(format!("{rail} is fed through a signal pin of {name}: the signal is higher than the supply"))
+                    .volts(&rail, volts)
+                    .volts(&label, signal)
+                    .amps(format!("into {label}"), amps)
+            });
+        }
     }
 
     /// Reports inputs that nothing decides.
@@ -406,6 +454,13 @@ impl Part for Logic {
             self.cells.clear();
             return;
         }
+        for node in &self.nodes {
+            match node.pin.filter(|_| node.is_input) {
+                Some(pin) if node.by_edge => ctx.want_edges(pin, true),
+                Some(pin) => ctx.want_bits(pin, true),
+                None => {}
+            }
+        }
         let wanted: &[&str] = if self.two_supplies { &["VCCA", "VCCB"] } else { &["VCC"] };
         let ground = ctx.soldered_pin("GND");
         for supply in wanted {
@@ -414,9 +469,32 @@ impl Part for Logic {
                 self.supplies.push((supply, ground));
             }
         }
+        for (index, node) in self.nodes.iter().enumerate() {
+            let (Some(pin), Some((supply, _))) = (node.pin, self.supplies.get(node.side)) else { continue };
+            // an open drain output has no transistor to the supply
+            if self.goes_high(index) {
+                ctx.feed(pin, *supply, self.family.high_drop);
+            }
+            if self.family.input_max.is_none() {
+                self.clamps.push(Junction::new(ctx, pin, *supply, CLAMP_VOLTS, CLAMP_OHMS));
+            }
+        }
         if self.supplies.len() < wanted.len() {
             ctx.report(Severity::Error, "part-pins-missing", &[&name], || format!("{name}: supply pins are not identified"));
             self.cells.clear();
+        }
+    }
+
+    fn is_electrical(&self) -> bool {
+        self.family.input_max.is_none()
+    }
+    fn settle(&mut self, ctx: &mut Ctx) {
+        self.clamps.iter_mut().for_each(|diode| diode.settle(ctx));
+    }
+    fn check(&mut self, ctx: &mut Ctx) {
+        let conducts = self.clamps.iter().any(|diode| diode.on && diode.amps(ctx) > CLAMP_AMPS);
+        if conducts && !std::mem::replace(&mut self.suspicious, true) {
+            ctx.after(CLAMP_TIME, CLAMPED);
         }
     }
 
@@ -435,7 +513,9 @@ impl Part for Logic {
             if let Some(pin) = node.pin {
                 let [low, high] = self.thresholds(node.side);
                 ctx.set_thresholds(pin, low, high);
-                ctx.limit_volts(pin, -0.5, self.family.input_max.unwrap_or(self.volts[node.side] + 0.5));
+                // with diodes the voltage may go up to where they carry the 20 mA that they are rated for
+                let clamped = self.volts[node.side] + CLAMP_VOLTS + CLAMP_OHMS * 0.020;
+                ctx.limit_volts(pin, -0.5, self.family.input_max.unwrap_or(clamped));
             }
         }
         self.now.fill(false);
@@ -455,21 +535,36 @@ impl Part for Logic {
         self.run(ctx);
     }
 
-    fn on_timer(&mut self, ctx: &mut Ctx, _token: u32) {
+    fn on_timer(&mut self, ctx: &mut Ctx, token: u32) {
+        if token == CLAMPED {
+            self.suspicious = false;
+            return self.report_clamps(ctx);
+        }
         self.waiting = false;
         self.inspect(ctx);
     }
 
     fn on_serial(&mut self, ctx: &mut Ctx, pin: PinId, byte: SerialByte) {
-        let Some(index) = self.node_at(pin) else { return };
-        for (output, opposite) in self.followers(index) {
+        for (output, opposite) in self.followers_of(pin) {
             ctx.send_serial(output, SerialByte { inverted: byte.inverted != opposite, ..byte });
         }
     }
 
+    fn on_clock(&mut self, ctx: &mut Ctx, pin: PinId, clock: Option<&Clock>) {
+        for (output, opposite) in self.followers_of(pin) {
+            match clock {
+                Some(clock) => ctx.send_clock(output, Clock { rising: clock.rising != opposite, ..*clock }),
+                None => {
+                    if let Some(node) = self.node_at(output) {
+                        self.drive(ctx, output, self.nodes[node].side, self.driven[node]);
+                    }
+                }
+            }
+        }
+    }
+
     fn on_wave(&mut self, ctx: &mut Ctx, pin: PinId, wave: &Rc<Wave>) {
-        let Some(index) = self.node_at(pin) else { return };
-        for (output, opposite) in self.followers(index) {
+        for (output, opposite) in self.followers_of(pin) {
             let mut wave = Wave::clone(wave);
             wave.idle_high ^= opposite;
             wave.edges.iter_mut().for_each(|(_, level)| *level ^= opposite);
@@ -493,8 +588,7 @@ impl Part for Logic {
         json!({
             "chip": self.title, "inputs": inputs, "outputs": outputs,
             "leaves_out": "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip \
-                           at random. SPI and I2C bytes sent by a peripheral do not pass through or clock it; levels, UART \
-                           characters and pulse trains do",
+                           at random",
         })
     }
 }

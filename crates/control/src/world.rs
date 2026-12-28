@@ -213,12 +213,12 @@ impl World {
     pub fn findings(&mut self) -> Vec<Finding> {
         let mut all = self.machine.board().findings().to_vec();
         for check in self.loaded.checks.iter().chain(&self.loaded.copper.findings) {
-            if !all.iter().any(|known| known.code == check.code && known.refs == check.refs) {
-                all.push(check.clone());
+            let same = |known: &Finding| (known.kind, &known.parts, &known.nets) == (check.kind, &check.parts, &check.nets);
+            if !all.iter().any(same) {
+                all.push(Finding { cause: None, ..check.clone() });
             }
         }
-        all.sort_by_key(|finding| std::cmp::Reverse(finding.severity));
-        all
+        sorted(&all)
     }
     pub fn count(&mut self, severity: Severity) -> usize {
         self.findings().iter().filter(|finding| finding.severity == severity).count()
@@ -226,6 +226,14 @@ impl World {
     pub fn ports(&self) -> Vec<Terminal> {
         self.terminals.all()
     }
+}
+
+/// Worst first. What a finding is caused by is its place in the list, so that moves along.
+fn sorted(all: &[Finding]) -> Vec<Finding> {
+    let mut order: Vec<usize> = (0..all.len()).collect();
+    order.sort_by_key(|at| std::cmp::Reverse(all[*at].severity));
+    let place = |old: usize| order.iter().position(|at| *at == old);
+    order.iter().map(|at| Finding { cause: all[*at].cause.and_then(place), ..all[*at].clone() }).collect()
 }
 
 fn build(plan: &Plan) -> Result<(Loaded, Machine, Computer), String> {
@@ -237,4 +245,24 @@ fn build(plan: &Plan) -> Result<(Loaded, Machine, Computer), String> {
     usb::load_programs(&mut machine);
     let computer = Computer::new(&mut machine, loaded.spec.parts.iter().map(|part| part.reference.as_str()));
     Ok((loaded, machine, computer))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use board::Kind;
+
+    #[test]
+    fn causes_stay_with_their_findings() {
+        let finding = |severity, part: &str, cause| Finding { cause, ..Finding::new(severity, Kind::Power, &[part], &[], "x") };
+        let all = vec![
+            finding(Severity::Info, "U1", None),
+            finding(Severity::Warning, "U2", Some(2)),
+            finding(Severity::Error, "U3", None),
+            finding(Severity::Warning, "U4", Some(1)),
+        ];
+        let sorted = sorted(&all);
+        let seen: Vec<_> = sorted.iter().map(|f| (f.parts[0].as_str(), f.cause.map(|at| sorted[at].parts[0].as_str()))).collect();
+        assert_eq!(seen, [("U3", None), ("U2", Some("U3")), ("U4", Some("U2")), ("U1", None)]);
+    }
 }

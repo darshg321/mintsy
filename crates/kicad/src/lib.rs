@@ -333,8 +333,13 @@ fn override_part(identified: &mut Identified, change: &Override, revalued: bool)
 }
 
 fn finding(severity: Severity, code: &'static str, refs: &[&str], message: String) -> Finding {
-    let refs = refs.iter().map(|text| (*text).to_owned()).collect();
-    Finding { severity, code, message, refs, first_ns: 0, count: 1 }
+    // parts have a letter and a number, everything else is a net or a pin of a part
+    let is_part =
+        |name: &&&str| name.starts_with(|c: char| c.is_ascii_uppercase()) && name.ends_with(|c: char| c.is_ascii_digit());
+    let (parts, nets): (Vec<&str>, Vec<&str>) = refs.iter().partition(|name| is_part(name));
+    let mut finding = Finding::new(severity, code, &parts, &nets, message);
+    finding.refs = refs.iter().map(|text| (*text).to_owned()).collect();
+    finding
 }
 
 #[cfg(test)]

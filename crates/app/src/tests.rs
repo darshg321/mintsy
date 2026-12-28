@@ -162,11 +162,9 @@ fn an_agents_journey() {
     assert_eq!(broken["faults"], json!(["short +3V3 GND"]));
     agent.must("run", &json!({ "seconds": 0.05 }));
     let findings = agent.must("findings", &json!({}));
-    let errors: Vec<&Value> = findings["findings"].as_array().unwrap().iter().filter(|f| f["severity"] == "error").collect();
-    assert!(
-        errors.iter().any(|f| f["about"].as_array().unwrap().iter().any(|about| about.as_str().unwrap().starts_with("U2"))),
-        "{findings}"
-    );
+    let shorted =
+        |f: &Value| f["severity"] == "error" && f["kind"] == "power" && f["parts"].as_array().unwrap().contains(&json!("U2"));
+    assert!(findings["findings"].as_array().unwrap().iter().any(shorted), "{findings}");
     assert_eq!(agent.must("state", &json!({}))["processors"]["U1"]["state"], "no power");
     agent.must("repair", &json!({}));
     agent.must("run", &json!({ "seconds": 0.05 }));

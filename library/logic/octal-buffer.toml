@@ -2,7 +2,7 @@ name = "Octal buffers"
 description = "74x240 (inverting), 74x244, 74x540 (inverting), 74x541"
 manufacturer = "Texas Instruments"
 status = "tested"
-leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random. SPI and I2C bytes sent by a peripheral do not pass through or clock it"
+leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random"
 model = "Logic"
 by_pad = true
 

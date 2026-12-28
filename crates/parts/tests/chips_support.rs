@@ -4,6 +4,9 @@
 use board::{BoardSpec, Ctx, Fabric, I2cResult, Level, Ns, Part, PartSpec, PinEvent, PinId, PinSpec, VideoSignal};
 use serde_json::{Value, json};
 
+/// `chips_by_edges.rs` runs the same tests with a master that moves one pin at a time instead of sending whole bytes.
+pub const BY_EDGES: bool = matches!(env!("CARGO_CRATE_NAME").as_bytes(), b"chips_by_edges");
+
 pub const US: Ns = 1_000;
 pub const MS: Ns = 1_000_000;
 
@@ -129,13 +132,46 @@ impl Bench {
 
     // ---- SPI --------------------------------------------------------------------------------------------
     pub fn byte(&mut self, value: u8) -> u8 {
+        if BY_EDGES {
+            return self.byte_by_edges(value);
+        }
         let (sck, mosi, miso) = (self.pin("SCK"), self.pin("MOSI"), self.pin("MISO"));
         let answer = self.fabric.spi_transfer(Some(sck), Some(mosi), Some(miso), value, self.hz, self.mode);
         self.wait(8_000_000_000 / u64::from(self.hz));
         answer
     }
+    fn set(&mut self, net: &str, high: bool) {
+        let pin = self.pin(net);
+        self.fabric.drive(pin, if high { 3.3 } else { 0.0 }, 30.0);
+    }
+    /// In odd modes data changes at the first edge of each clock and is taken at the second, in even ones it is taken at the
+    /// first. The clock rests high in modes 2 and 3.
+    pub fn byte_by_edges(&mut self, value: u8) -> u8 {
+        let start = self.fabric.now();
+        let hz = u64::from(self.hz);
+        let (rest, late) = (self.mode & 2 != 0, self.mode & 1 != 0);
+        let miso = self.pin("MISO");
+        let mut answer = 0;
+        for bit in 0..8 {
+            if late {
+                self.set("SCK", !rest);
+            }
+            self.set("MOSI", value << bit & 0x80 != 0);
+            self.fabric.advance_to(start + (2 * bit + 1) * 500_000_000 / hz);
+            answer = answer << 1 | u8::from(self.fabric.level(miso) != Level::Low);
+            self.set("SCK", rest == late);
+            self.fabric.advance_to(start + (2 * bit + 2) * 500_000_000 / hz);
+            if !late {
+                self.set("SCK", rest);
+            }
+        }
+        answer
+    }
     /// One transaction: CS low, bytes, CS high.
     pub fn transfer(&mut self, bytes: &[u8]) -> Vec<u8> {
+        if BY_EDGES {
+            self.set("SCK", self.mode & 2 != 0);
+        }
         self.drive("CS", 0.0);
         let answer = bytes.iter().map(|b| self.byte(*b)).collect();
         self.drive("CS", 3.3);
@@ -152,6 +188,13 @@ impl Bench {
 
     // ---- I2C --------------------------------------------------------------------------------------------
     pub fn i2c_write(&mut self, address: u8, bytes: &[u8]) -> bool {
+        if BY_EDGES {
+            return self.i2c_start_by_edges(address << 1) && {
+                let taken = bytes.iter().all(|byte| self.i2c_send_by_edges(*byte));
+                self.i2c_stop_by_edges();
+                taken
+            };
+        }
         let (scl, sda) = (Some(self.pin("SCK")), Some(self.pin("MOSI")));
         let mut ok = self.fabric.i2c_start(scl, sda, address, false) == I2cResult::Ack;
         for byte in bytes {
@@ -163,6 +206,9 @@ impl Bench {
     }
     /// Register address, repeated start, `count` bytes.
     pub fn i2c_read(&mut self, address: u8, register: u8, count: usize) -> Option<Vec<u8>> {
+        if BY_EDGES {
+            return self.i2c_ask_by_edges(address, &[register], count);
+        }
         let (scl, sda) = (Some(self.pin("SCK")), Some(self.pin("MOSI")));
         if self.fabric.i2c_start(scl, sda, address, false) != I2cResult::Ack || !self.fabric.i2c_write(scl, register) {
             self.fabric.i2c_stop(scl);
@@ -178,11 +224,73 @@ impl Bench {
     }
     /// `count` bytes without naming a register first.
     pub fn i2c_receive(&mut self, address: u8, count: usize) -> Option<Vec<u8>> {
+        if BY_EDGES {
+            return self.i2c_ask_by_edges(address, &[], count);
+        }
         let (scl, sda) = (Some(self.pin("SCK")), Some(self.pin("MOSI")));
         let ok = self.fabric.i2c_start(scl, sda, address, true) == I2cResult::Ack;
         let bytes = ok.then(|| (0..count).map(|_| self.fabric.i2c_read(scl)).collect());
         self.fabric.i2c_stop(scl);
         self.wait(25 * US * (1 + if ok { count as u64 } else { 0 }));
         bytes
+    }
+
+    /// Lets a line go or pulls it low, at 400 kHz.
+    fn i2c_line(&mut self, net: &str, high: bool) {
+        if high {
+            self.release(net);
+        } else {
+            self.set(net, false);
+        }
+        self.wait(625);
+    }
+    /// False when nobody answers; the bus is free again then. Also for a start in the middle of a transaction.
+    fn i2c_start_by_edges(&mut self, first: u8) -> bool {
+        self.i2c_line("MOSI", true);
+        self.i2c_line("SCK", true);
+        if self.level("MOSI") != Level::High || self.level("SCK") != Level::High {
+            return false; // no master starts on a bus that is not free
+        }
+        self.i2c_line("MOSI", false);
+        self.i2c_line("SCK", false);
+        let taken = self.i2c_send_by_edges(first);
+        if !taken {
+            self.i2c_stop_by_edges();
+        }
+        taken
+    }
+    fn i2c_stop_by_edges(&mut self) {
+        for (net, high) in [("MOSI", false), ("SCK", true), ("MOSI", true)] {
+            self.i2c_line(net, high);
+        }
+    }
+    /// One clock: what we put on the data line and what is there.
+    fn i2c_bit(&mut self, high: bool) -> bool {
+        self.i2c_line("MOSI", high);
+        self.i2c_line("SCK", true);
+        let seen = self.level("MOSI") != Level::Low;
+        self.wait(625);
+        self.i2c_line("SCK", false);
+        seen
+    }
+    /// `out` if there is any, then a start (again) and `count` bytes.
+    pub fn i2c_ask_by_edges(&mut self, address: u8, out: &[u8], count: usize) -> Option<Vec<u8>> {
+        let told =
+            out.is_empty() || self.i2c_start_by_edges(address << 1) && out.iter().all(|byte| self.i2c_send_by_edges(*byte));
+        let there = told && self.i2c_start_by_edges(address << 1 | 1);
+        let bytes = there.then(|| (0..count).map(|n| self.i2c_receive_by_edges(n + 1 < count)).collect());
+        self.i2c_stop_by_edges();
+        bytes
+    }
+    fn i2c_send_by_edges(&mut self, byte: u8) -> bool {
+        for bit in 0..8 {
+            self.i2c_bit(byte << bit & 0x80 != 0);
+        }
+        !self.i2c_bit(true)
+    }
+    fn i2c_receive_by_edges(&mut self, more: bool) -> u8 {
+        let byte = (0..8).fold(0, |byte, _| byte << 1 | u8::from(self.i2c_bit(true)));
+        self.i2c_bit(!more);
+        byte
     }
 }

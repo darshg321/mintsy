@@ -1,5 +1,5 @@
 //! Cost of the hot paths on a board the size of a small flight controller.
-//! `cargo run --release -p board --example bench`
+//! `cargo run --profile fast -p board --example bench [part of the name of a case]`
 use board::{BoardSpec, Ctx, Fabric, Part, PartSpec, PinEvent, PinId, PinSpec, SerialByte, SpiTarget, Wave};
 use serde_json::json;
 use std::hint::black_box;
@@ -39,8 +39,12 @@ impl SpiTarget for Chip {
     fn select(&mut self, _ctx: &mut Ctx, _selected: bool) {
         self.1 = 0;
     }
-    fn exchange(&mut self, _ctx: &mut Ctx, mosi: u8) -> u8 {
+    fn exchange(&mut self, ctx: &mut Ctx, mosi: u8) -> u8 {
+        let out = self.next_out(ctx);
         self.1 = self.1.wrapping_add(mosi);
+        out
+    }
+    fn next_out(&self, _ctx: &Ctx) -> u8 {
         self.1
     }
 }
@@ -81,13 +85,22 @@ fn part(reference: &str, model: &str, ohms: f64, pins: &[(&str, String)]) -> Par
     spec
 }
 
-/// `events` handled `count` times: nanoseconds each.
+/// Nanoseconds of an action that is done `count` times: the best of many rounds, because the computer does other things too.
 fn time(what: &str, count: u64, mut action: impl FnMut(u64)) {
-    let start = Instant::now();
-    for n in 0..count {
-        action(n);
+    const ROUNDS: u64 = 40;
+    if std::env::args().nth(1).is_some_and(|only| !what.contains(&only)) {
+        return;
     }
-    println!("{what:<44} {:>8.1} ns", start.elapsed().as_nanos() as f64 / count as f64);
+    let round = count / ROUNDS;
+    let mut best = f64::INFINITY;
+    for start in (0..ROUNDS).map(|n| n * round) {
+        let began = Instant::now();
+        for n in start..start + round {
+            action(n);
+        }
+        best = best.min(began.elapsed().as_nanos() as f64 / round as f64);
+    }
+    println!("{what:<52} {best:>8.1} ns");
 }
 
 fn main() -> Result<(), String> {
@@ -95,6 +108,7 @@ fn main() -> Result<(), String> {
     let rail = || "+3V3".to_string();
     let mut parts = vec![part("P1", "Supply", 0.0, &[("OUT", rail())]), part("Y1", "Ticker", 0.0, &[("INT", "/INT".into())])];
     let mut mcu = vec![("GND", gnd()), ("VDD", rail()), ("INT", "/INT".into())];
+    mcu.extend([("TX", "/TX".into()), ("RX", "/TX".into()), ("PROBE", "/SCK0".into())]);
     let names: Vec<String> = (0..4).flat_map(|b| ["CS", "SCK", "MOSI", "MISO"].map(|s| format!("{s}{b}"))).collect();
     let nets: Vec<String> = names.iter().map(|n| format!("/{n}")).collect();
     for (bus, lines) in nets.chunks(4).enumerate() {
@@ -129,11 +143,16 @@ fn main() -> Result<(), String> {
     let [cs, sck, mosi, miso] = ["CS0", "SCK0", "MOSI0", "MISO0"].map(|n| pin(&fabric, n));
     let (cs, sck, mosi, miso) = (cs?, sck?, mosi?, miso?);
     let plain = pin(&fabric, "CS1")?;
+    let (tx, rx, probe) = (pin(&fabric, "TX")?, pin(&fabric, "RX")?, pin(&fabric, "PROBE")?);
     let mut events: Vec<PinEvent> = Vec::new();
+    fabric.drive(mosi, 0.0, 30.0);
     fabric.drive(cs, 0.0, 30.0);
 
     for round in 0..2 {
         if round == 1 {
+            if std::env::args().len() > 1 {
+                break;
+            }
             println!("-- with the trace on");
             fabric.set_trace(true);
         }
@@ -168,6 +187,45 @@ fn main() -> Result<(), String> {
             let edges = (0..32).map(|e| (e * 800, e % 2 == 0)).collect();
             fabric.send_wave(plain, Wave { start: now + n, length: 26_000, idle_high: false, edges });
         });
+        // an FPGA that reads a flash at 24 MHz: the clock moves twice per bit, the data line of the chip about once
+        fabric.advance_to(fabric.now() + 1_000_000);
+        fabric.drive(cs, 3.3, 30.0);
+        fabric.drive(cs, 0.0, 30.0);
+        time("clock edge of a wiggling SPI master, events read", 20_000_000, |n| {
+            fabric.advance_to(fabric.now() + 21);
+            fabric.drive(sck, if n & 1 == 0 { 3.3 } else { 0.0 }, 30.0);
+            fabric.swap_events(cpu, &mut events);
+            black_box(fabric.level(miso));
+        });
+        time("data edge of a wiggling SPI master, events read", 10_000_000, |n| {
+            fabric.drive(mosi, if n & 1 == 0 { 3.3 } else { 0.0 }, 30.0);
+            fabric.swap_events(cpu, &mut events);
+        });
+        fabric.drive(cs, 3.3, 30.0);
+        fabric.listen(rx, Some((3_000_000, false)));
+        time("character made of edges, 3 Mbaud", 1_000_000, |n| {
+            let start = fabric.now();
+            for bit in 0..10 {
+                fabric.advance_to(start + bit * 1000 / 3);
+                fabric.drive(tx, if (n << 1 | 1 << 9) >> bit & 1 != 0 { 3.3 } else { 0.0 }, 30.0);
+            }
+            fabric.advance_to(start + 10_000 / 3);
+            fabric.swap_events(cpu, &mut events);
+        });
+        fabric.listen(rx, None);
+        fabric.want_edges(rx, true);
+        time("character played as edges, 3 Mbaud", 1_000_000, |n| {
+            fabric.send_serial(tx, SerialByte::new(n as u8, 3_000_000));
+            fabric.advance_to(fabric.now() + 10_000 / 3);
+            fabric.swap_events(cpu, &mut events);
+        });
+        fabric.want_edges(rx, false);
+        fabric.want_bits(probe, true);
+        time("SPI byte played as edges", 1_000_000, |n| {
+            black_box(fabric.spi_transfer(Some(sck), Some(mosi), Some(miso), n as u8, 10_000_000, 0));
+            fabric.swap_events(cpu, &mut events);
+        });
+        fabric.want_bits(probe, false);
         fabric.take_trace();
     }
     for finding in fabric.findings() {

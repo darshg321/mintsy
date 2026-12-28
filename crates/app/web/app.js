@@ -61,16 +61,6 @@ const plain = (net) => net.replace(/^\//, "");
 const voltsOf = (net) => live.volts[nets().indexOf(net)] ?? null;
 const showVolts = (volts) => (volts === null ? "floating" : `${volts.toFixed(2)} V`);
 
-/** What a name in a finding means: a part, a net, or a pin like "U1.5" or "U1 pin 5 (SCL)". */
-function resolve(name) {
-  const net = [name, `/${name}`].find((candidate) => nets().includes(candidate));
-  if (net) return { tab: "net", net };
-  const [, ref, pin] = name.match(/^([^. ]+)(?:\.| pin )?([^ ]*)/) ?? [];
-  const part = partOf(ref);
-  const pad = part?.pins.find((p) => p.number === pin || p.name === pin)?.number;
-  return part ? { tab: "part", ref, pad } : null;
-}
-
 // ---- the panel ----
 const partLink = (ref) => h("button", { class: "link", onclick: () => show({ tab: "part", ref }) }, ref);
 const netLink = (net) => (net ? h("button", { class: "link", onclick: () => show({ tab: "net", net }) }, plain(net)) : h("span", { class: "dim" }, "not connected"));
@@ -78,7 +68,7 @@ const kit = { h, act, call, partLink, netLink, showVolts, voltsOf, partOf, plain
 
 /** Panels by name. A tab is there only if the board has something for it. */
 const PANELS = {
-  wrong: { title: () => `What is wrong${live.findings.length ? ` (${live.findings.length})` : ""}`, make: wrongPanel },
+  wrong: { title: () => { const count = live.findings.filter((f) => f.severity !== "info" && f.cause === null).length; return `What is wrong${count ? ` (${count})` : ""}`; }, make: wrongPanel },
   part: { make: () => partPanel(shown.ref, shown.pad) },
   net: { make: () => netPanel(shown.net) },
   serial: { title: () => "Serial port", when: () => live.update?.ports.length, make: () => serialPanel(kit, () => live.update?.ports ?? [], () => printed) },
@@ -112,34 +102,31 @@ function drawTabs() {
 
 /** Shows on the board what the panel is about. */
 function mark() {
-  const about = shown.tab === "finding" ? shown.about : [shown];
-  const parts = about.filter((item) => item.tab === "part").map((item) => item.ref);
-  board.highlight({
-    parts,
-    nets: about.filter((item) => item.tab === "net").map((item) => item.net),
-    pads: about.filter((item) => item.pad).map((item) => `${item.ref}.${item.pad}`),
-  });
+  const parts = shown.tab === "part" ? [shown.ref] : [];
+  board.highlight({ parts, nets: shown.tab === "net" ? [shown.net] : [], pads: shown.pad ? [`${shown.ref}.${shown.pad}`] : [] });
   if (parts.length) board.reveal(parts);
 }
 
-const RANK = { error: 0, warning: 1, info: 2 };
 function wrongPanel() {
   const list = h("ul", { id: "finding-list" });
   const lacks = h("div", {});
   let seen = "";
   panel = {
     update() {
-      const key = JSON.stringify([live.board, live.findings.map((f) => [f.code, f.refs, f.count > 1])]);
+      const key = JSON.stringify([live.board, live.findings.map((f) => [f.message, f.cause])]);
       if (key === seen) return;
       seen = key;
-      const sorted = [...live.findings].sort((a, b) => RANK[a.severity] - RANK[b.severity] || a.first_ns - b.first_ns);
       const row = (finding) => {
-        const about = finding.refs.map(resolve).filter(Boolean);
-        const links = finding.refs.map((name) => (resolve(name) ? h("button", { class: "link", onclick: () => show(resolve(name)) }, name) : null)).filter(Boolean);
-        const over = (on) => () => board.highlight(on ? { parts: about.map((a) => a.ref).filter(Boolean), nets: about.map((a) => a.net).filter(Boolean) } : {});
-        return h("li", { class: finding.severity, onpointerenter: over(true), onpointerleave: over(false) }, h("p", {}, finding.message), links.length ? h("p", { class: "about" }, links.flatMap((link, i) => (i ? [" ", link] : [link]))) : null);
+        const spaced = (links) => links.flatMap((link, i) => (i ? [" ", link] : [link]));
+        const over = (on) => () => board.highlight(on ? finding : {});
+        const after = live.findings.filter((other) => other.cause !== null && live.findings[other.cause] === finding);
+        return h("li", { class: finding.severity, onpointerenter: over(true), onpointerleave: over(false) }, h("p", {}, finding.message),
+          ...finding.evidence.map(({ what, shows }) => h("p", { class: "about" }, `${what}: ${shows}`)),
+          h("p", { class: "about" }, spaced([...finding.parts.map(partLink), ...finding.nets.map(netLink)])),
+          after.length ? h("details", {}, h("summary", {}, `${after.length} more because of this`), h("ul", {}, ...after.map(row))) : null);
       };
-      const [serious, notes] = [sorted.filter((f) => f.severity !== "info"), sorted.filter((f) => f.severity === "info")];
+      const roots = live.findings.filter((finding) => finding.cause === null);
+      const [serious, notes] = [roots.filter((f) => f.severity !== "info"), roots.filter((f) => f.severity === "info")];
       list.replaceChildren(...(serious.length ? serious.map(row) : [h("li", {}, "Nothing is wrong so far.")]),
         ...(notes.length ? [h("li", {}, h("details", {}, h("summary", {}, `${notes.length} small notes`), h("ul", {}, ...notes.map(row))))] : []));
       const missing = live.lacks.missing ?? [];

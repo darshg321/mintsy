@@ -1,8 +1,8 @@
 //! W25Q128JV 16 MB SPI flash. Section numbers refer to Winbond's W25Q128JV data sheet, revision F.
 //!
-//! Dual and quad instructions are accepted with their real byte layout but answer on DO only: the fabric
-//! carries single-line SPI.
-use board::{Ctx, Level, Ns, Part, PartSpec, PinId, Severity, SpiTarget};
+//! A master that sends whole bytes gets the bytes of dual and quad instructions like any others: on how many lines they
+//! would travel is not checked then. One that moves single pins has to use the right ones.
+use board::{Ctx, Lanes, Level, Ns, Part, PartSpec, PinId, Severity, SpiTarget};
 use library::Figures;
 use serde_json::{Value, json};
 use std::fs::{File, OpenOptions};
@@ -470,19 +470,24 @@ impl W25q128 {
         }
     }
 
-    /// Byte `n` (from 1) after the instruction.
-    fn data(&mut self, n: u32, mosi: u8) -> u8 {
-        let takes_address = !matches!(self.opcode, 0x01 | 0x11 | 0x31 | 0x05 | 0x15 | 0x35 | 0x9F | 0x4B | 0x77 | 0xAB);
-        if takes_address && n <= 3 {
-            self.address = (self.address << 8 | u32::from(mosi)) & (SIZE - 1);
-            return 0xFF;
-        }
-        // Dummy and mode bytes between address and data, 8.1.2 and 8.1.3
-        let skip = 3 + match self.opcode {
+    fn takes_address(&self) -> bool {
+        !matches!(self.opcode, 0x01 | 0x11 | 0x31 | 0x05 | 0x15 | 0x35 | 0x9F | 0x4B | 0x77 | 0xAB)
+    }
+    /// Bytes between the instruction and its data: the address, then dummy and mode bytes, 8.1.2 and 8.1.3.
+    fn skip(&self) -> u32 {
+        3 + match self.opcode {
             0x0B | 0x3B | 0x6B | 0xBB | 0x92 | 0x48 | 0x5A => 1,
             0xEB | 0x94 => 3,
             _ => 0,
-        };
+        }
+    }
+
+    /// What the chip sends during byte `n` (from 1) after the instruction.
+    fn answer(&self, n: u32) -> u8 {
+        let skip = self.skip();
+        if self.takes_address() && n <= skip {
+            return 0xFF;
+        }
         let index = n.saturating_sub(skip + 1);
         match self.opcode {
             0x05 => self.status_byte(0),
@@ -491,32 +496,7 @@ impl W25q128 {
             0x9F => [MANUFACTURER, self.memory_type, 0x18][(n as usize - 1) % 3],
             0x4B if n > 4 => self.unique_id[(n as usize - 5) % 8],
             0xAB if n > 3 => DEVICE,
-            0x01 | 0x11 | 0x31 => {
-                if let Some(slot) = self.last.get_mut(n as usize - 1) {
-                    *slot = mosi;
-                }
-                0xFF
-            }
-            0x77 => {
-                if n == 4 {
-                    self.wrap = (mosi & 0x10 == 0).then_some(8 << (mosi >> 5 & 3)); // 8.2.12
-                }
-                0xFF
-            }
-            _ if n <= skip => 0xFF,
-            0x03 | 0x0B | 0x3B | 0x6B | 0xBB | 0xEB => {
-                let value = self.read_byte(self.address);
-                let next = self.address + 1;
-                self.address = match self.wrap.filter(|_| self.opcode == 0xEB) {
-                    Some(length) => self.address & !(length - 1) | next & (length - 1),
-                    None => next & (SIZE - 1),
-                };
-                value
-            }
-            0x02 | 0x32 | 0x42 => {
-                self.page[(self.address + index) as usize % PAGE] = mosi; // wraps inside the page
-                0xFF
-            }
+            0x03 | 0x0B | 0x3B | 0x6B | 0xBB | 0xEB => self.read_byte(self.address),
             0x90 | 0x92 | 0x94 => [MANUFACTURER, DEVICE][(self.address + index) as usize & 1],
             0x48 => self.security_register().map_or(0xFF, |r| self.security[r][(self.address + index) as usize % PAGE]),
             0x3D => u8::from(self.locks[lock_index(self.address)]),
@@ -526,6 +506,32 @@ impl W25q128 {
                 SFDP_HEADER.get(at).or(table).copied().unwrap_or(0xFF)
             }
             _ => 0xFF,
+        }
+    }
+
+    /// The chip takes byte `n` in.
+    fn take(&mut self, n: u32, mosi: u8) {
+        if self.takes_address() && n <= 3 {
+            self.address = (self.address << 8 | u32::from(mosi)) & (SIZE - 1);
+            return;
+        }
+        let skip = self.skip();
+        match self.opcode {
+            0x01 | 0x11 | 0x31 => {
+                if let Some(slot) = self.last.get_mut(n as usize - 1) {
+                    *slot = mosi;
+                }
+            }
+            0x77 if n == 4 => self.wrap = (mosi & 0x10 == 0).then_some(8 << (mosi >> 5 & 3)), // 8.2.12
+            0x03 | 0x0B | 0x3B | 0x6B | 0xBB | 0xEB if n > skip => {
+                let next = self.address + 1;
+                self.address = match self.wrap.filter(|_| self.opcode == 0xEB) {
+                    Some(length) => self.address & !(length - 1) | next & (length - 1),
+                    None => next & (SIZE - 1),
+                };
+            }
+            0x02 | 0x32 | 0x42 => self.page[(self.address + n - skip - 1) as usize % PAGE] = mosi, // wraps inside the page
+            _ => {}
         }
     }
 
@@ -785,8 +791,35 @@ impl SpiTarget for W25q128 {
         } else if self.ignored {
             0xFF
         } else {
-            self.data(n, mosi)
+            let out = self.answer(n);
+            self.take(n, mosi);
+            out
         }
+    }
+    fn next_out(&self, _ctx: &Ctx) -> u8 {
+        let silent = !self.selected || self.held || self.count == 0 || self.ignored;
+        if silent { 0xFF } else { self.answer(self.count) }
+    }
+    /// Table 8.1.2 and 8.1.3: which bytes of an instruction travel on two or four lines.
+    fn lanes(&self) -> Lanes {
+        let n = self.count;
+        if n == 0 || self.ignored || self.held {
+            return Lanes::default();
+        }
+        let sends = n > self.skip();
+        let (count, reads) = match self.opcode {
+            0x3B if sends => (2, false),
+            0x6B if sends => (4, false),
+            0xBB | 0x92 => (2, !sends),
+            0xEB | 0x94 => (4, !sends),
+            0x32 if sends => (4, true),
+            0x77 => (4, true),
+            _ => (1, true),
+        };
+        Lanes { count, reads }
+    }
+    fn quad_pins(&self) -> Option<[PinId; 2]> {
+        self.wp.zip(self.hold).map(|(wp, hold)| [wp, hold])
     }
 }
 

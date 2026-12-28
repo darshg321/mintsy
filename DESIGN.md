@@ -12,8 +12,7 @@ firmware .hex --------------(stm32f4)--> Soc: F405 peripherals
 browser, Betaflight app <--(app)--> CLI, web UI, video, USB over TCP/WebSocket
 ```
 
-One process, one thread for the simulation. Rust only, no C or Python dependencies at run time
-(`kicad-cli` is called once, at import).
+One process, one thread for the simulation. Rust only, no C or Python dependencies at run time, and no KiCad.
 
 ## Rules
 
@@ -349,11 +348,20 @@ them all. `Machine` fills the memories (`Part::contents`) and leaves the `over` 
 and bit-banging firmware move single pins. The fabric translates both ways, so that nobody has to care:
 
 - Edges on a chip's clock pin that no `spi_transfer` made are collected into bytes for its `SpiTarget`, and `next_out` is put
-  on its data output bit by bit at the right clock edge, for one, two or four lines. The same for `I2cTarget` (start, stop,
-  ACK, clock stretching is not needed) and for UART: a pin that `listen`s hears characters from edges.
-- A byte transfer, a character or a burst turns into edges at the right times on wires where something listens that only
-  understands edges: a processor's plain input pin, an FPGA, a logic chip (`Part::on_level` of a part that is no target of
-  that bus). Boards without such listeners pay nothing.
+  on its data output bit by bit at the right clock edge, for one, two or four lines (`lanes`). The same for `I2cTarget` (start,
+  start again, stop, ACK) and for UART: a pin that `listen`s hears characters from edges.
+- A byte transfer, a character or a burst turns into edges at the right times on wires where a pin asked for them with
+  `want_edges` (everything) or `want_bits` (only SPI and I2C bytes): a processor's plain input pin, an FPGA, a logic chip.
+  Boards without such pins pay one comparison.
+- Bytes and characters are handed over when they end, so their edges come one byte late, at the pace of the bus, and what the
+  same chip does next (raise a chip select) comes behind them. `PinEvent::at` may therefore lie ahead, by a byte or, when a
+  master hands over many at once, more. **Keep such events and take them in the order of `at`**, not of their arrival.
+  `Fabric::spi_by_edges` tells a master that its bytes should come one by one.
+- A chip that answers has to know its next byte before the present one is complete: `SpiTarget::next_out` must return what
+  the next `exchange` will, and change nothing. `crates/parts/tests/chips_by_edges.rs` runs the tests of all SPI and I2C chips a
+  second time with a master that moves single pins; add new ones there.
+- What cannot work: a hardware SPI port has its answer when the byte ends, so another *processor* on the other end of the bus
+  (an FPGA as SPI slave) hears it but cannot answer in time. Chips and logic can.
 
 **Free-running clocks** (an oscillator module, a clock output, an FTDI chip that clocks forever) are one announcement, not
 60 million edges per second: `ctx.send_clock(pin, Clock { start, rising, hertz, divider })`, or `fabric.send_clock` for a
@@ -378,6 +386,90 @@ The world outside reaches parts by reference: `fabric.set`, `usb`, `serial`, `sc
 **Computers.** `UsbHost` is the computer; a chip is attached when D+ and D- reach it through the netlist. `usb` holds the
 drivers of the computer. `boardsim exec BOARD -- program args` runs a real, unmodified program (pyftdi, pyserial, esptool)
 against the simulated USB devices and serial ports, with time running at the speed of the simulation.
+
+## Third stage: a small base, a library, one set of commands
+
+What the owner asked for on Dec 27, and how it is built. Where older sections disagree, this one holds.
+
+**Purpose.** Load any PCB, run it as if it were on the bench, and see whether something is wrong. The design is taken as
+fabricated correctly: ordering, assembly and soldering mistakes are out of scope, except as faults the user adds.
+
+### Findings are general
+
+The simulator says THAT something is wrong with a part or net and shows the evidence. It does not work out the exact mistake or
+propose the fix. So there is a short, fixed list of kinds, each true for every PCB:
+
+| Kind | Meaning |
+|---|---|
+| `library` | a part is not in the library, or only roughly known |
+| `power` | a supply is missing, out of the part's range, overloaded, or fed through a signal pin |
+| `limits` | a voltage, current, power or clock beyond the rating of a pin or part |
+| `level` | an input floats or sits between low and high where it matters |
+| `conflict` | outputs drive against each other |
+| `silent` | a part is addressed and does not answer, or is never usable: no supply, held in reset, not configured |
+| `signal` | what arrives is not what was sent, or cannot be understood: timing, mode, baud rate, malformed data |
+| `program` | a program is missing, cannot run, crashed, hangs or resets again and again |
+
+A finding holds: kind, severity, parts and nets, one plain sentence, and measured values as evidence. No new kind without need, and
+no check that exists for one circuit, one chip pair or one file format. If a problem shows in a measurement (an LED stays
+dark, a phone reads a strange address), showing the measurement is enough. A test of a known problem asks only: is there a
+finding of the right kind at the right part or net?
+
+### Base and library
+
+The base knows nets, voltages, currents, buses, time, KiCad import, faults, measurements and commands. It names no IC. What a board
+needs is loaded from the library when the board is loaded, nothing else.
+
+- An entry is a folder, `library/<category>/<id>/`: `part.toml` (identity, pads, datasheet, figures) and its tests. Entries are read
+  from disk, not built into the program.
+- Behaviour comes from a model named by the entry. Models without code of their own (resistor, LDO, logic table, LED...) are in the base.
+  Every other model, processors included, is a crate of its own in `library/models/<name>/`, compiled to a loadable module. Many
+  entries may share one model.
+- A module only sees the `board` crate. Its interface is a list of constructors and a fingerprint of compiler and `board` version; a
+  module with another fingerprint is rebuilt or refused, never loaded. The loader is the one more place where `unsafe` is allowed.
+- After loading, the first thing shown is: which parts are simulated, which only roughly, and which are not in the library yet.
+  The board still runs with the others.
+- Adding a part takes no change and no build of the base: `parts new` makes the folder from the schematic symbol, `parts check`
+  tests it against its own figures.
+- Speed is a requirement: loading must cost no speed while running, and starting a board must stay well below a second.
+
+### KiCad files
+
+boardsim reads the files themselves: `.kicad_pro`, `.kicad_sch` with its sheets, `.kicad_pcb`, of KiCad 7 and every later version. KiCad does not
+have to be installed, and nothing of the program or its normal tests calls it. The `crates/kicad` reader builds the nets from the drawing
+as KiCad does, and draws the board for the page. A file newer than the versions known is read as far as possible, with a note, never
+refused for its number alone. A project may lack the schematic or the board file; what is there is used. `kicad-cli` is only a reference
+while developing: its netlist of the same project must equal ours.
+
+### One set of commands
+
+Every feature is a command in one registry (crate `control`): name, one-line description, typed arguments and result as JSON. The command
+line, the MCP server (`boardsim mcp`, stdio) and the page are thin and generated or driven from it. A feature that is missing in one of
+them is a bug, and a test compares them.
+
+A running board is a session. `boardsim run` starts one; other `boardsim` calls and agents attach to it and see the same
+board as the page. Results are short by default, complete on request, and errors say what to do next, so that an AI agent can load
+a board, see what is missing, add parts, program, run, measure and judge it without a person.
+
+### What a bench would show
+
+Voltage of any net, current through any part and out of any supply, power and estimated temperature of parts, battery life, scope and
+logic captures of any net, bus traffic, serial consoles, screens, LEDs with brightness, sound, what USB hosts and phones see, buttons,
+plugs, sensors' surroundings, and the state of programs. Datasheet supply currents by mode belong to an entry's figures. What cannot be
+known (radio, noise, transients, signal integrity) is said once, plainly, and never guessed silently.
+
+### Other programs see a real board
+
+While a board runs, its USB devices exist for the whole computer: they appear in `lsusb`, get their normal drivers and `/dev` names, and every
+program can use them, a browser included. The kernel's own virtual USB port (`vhci-hcd`, USB/IP) does this. It needs one setup by the
+owner as root, which the program prints and never runs itself; afterwards it works as a normal user. `exec` stays for closed-off runs
+and for machines without the setup.
+
+### The page
+
+Few things at a time: the board, what is wrong, and the part that is selected. Everything else is one obvious step away: click a part or net to
+measure or change it, search to find anything. Panels appear only if the board has something for them. Nothing in the page is
+special to flight controllers.
 
 ## Acceptance
 

@@ -3,8 +3,8 @@ use crate::paths::Join;
 use crate::solver::{Edge, NONE};
 use crate::state::{Command, Core, Rail};
 use crate::{
-    Clock, I2sFrame, I2sPins, Level, Ns, PartId, PinId, Screen, SerialByte, SerialPort, Setting, Severity, Sound, UsbDevice,
-    UsbFunction, UsbPacket, UsbReply, VideoSignal, Wave,
+    Clock, I2sFrame, I2sPins, Level, Ns, PartId, PinId, Screen, SerialByte, SerialPort, Setting, Severity, Sound, Story, Topic,
+    UsbDevice, UsbFunction, UsbPacket, UsbReply, VideoSignal, Wave,
 };
 use serde_json::{Map, Value};
 use std::rc::Rc;
@@ -110,9 +110,10 @@ pub trait SpiTarget {
     fn select(&mut self, ctx: &mut Ctx, selected: bool);
     /// Full duplex: returns the byte shifted out during the same eight clocks.
     fn exchange(&mut self, ctx: &mut Ctx, mosi: u8) -> u8;
-    /// The byte that the next `exchange` will return. Changes nothing. A master that wiggles its pins reads it bit by
-    /// bit before the chip has seen the whole byte that comes in, so it can only depend on earlier bytes.
-    fn next_out(&self) -> u8 {
+    /// The byte that the next `exchange` will return. Changes nothing: it may never be clocked out. A master that wiggles
+    /// its pins reads it bit by bit before the chip has seen the whole byte that comes in, so it can only depend on earlier
+    /// bytes.
+    fn next_out(&self, _ctx: &Ctx) -> u8 {
         0xFF
     }
     /// How the next byte travels. Only chips with dual or quad modes need it.
@@ -317,7 +318,7 @@ impl Ctx<'_> {
     pub fn branch(&mut self, a: PinId, b: PinId) -> Branch {
         let (a, b) = (self.core.net(a), self.core.net(b));
         let edges = &mut self.core.solver.edges;
-        edges.push(Edge { a, b, siemens: 0.0, emf: 0.0, part: self.part, switched: true });
+        edges.push(Edge { switched: true, ..Edge::new(a, b, 0.0, self.part) });
         Branch(edges.len() as u32 - 1)
     }
     /// The pull-up (or pull-down) inside a chip: a resistor between a supply pin and a signal pin, there with and without
@@ -326,6 +327,15 @@ impl Ctx<'_> {
     pub fn pull(&mut self, pin: PinId, supply: PinId, ohms: f64) {
         let branch = self.branch(supply, pin);
         self.close_branch(branch, ohms, 0.0);
+    }
+    /// What this pin drives high comes from the supply at `supply` and ends `drop` volts below it, whatever voltage `drive`
+    /// names. For chips that take little or no supply current: they would otherwise keep a dead supply up through a pull-up
+    /// at an output. Only in `start`.
+    pub fn feed(&mut self, pin: PinId, supply: PinId, drop: f64) {
+        let (net, rail) = (self.core.net(pin), self.core.net(supply));
+        if net != NONE && rail != NONE && net != rail {
+            self.core.solver.feed(pin.0 as usize, rail, net, drop, self.part);
+        }
     }
     /// Close a branch with a resistance and the voltage `volts(a) - volts(b)` it has at zero current.
     pub fn close_branch(&mut self, branch: Branch, ohms: f64, volts: f64) {
@@ -366,9 +376,14 @@ impl Ctx<'_> {
     }
 
     /// The UART behind this pin is set to this speed. Characters sent differently arrive garbled or not at all,
-    /// and the mismatch is reported.
+    /// and the mismatch is reported. Characters made of single edges (an FPGA, bit-banging) are heard too.
     pub fn listen(&mut self, pin: PinId, baud: u32, inverted: bool) {
-        self.core.pin_info[pin.0 as usize].listens = Some((baud, inverted));
+        self.core.listen(pin, Some((baud, inverted)));
+    }
+    /// Hear the bytes of SPI and I2C masters at this pin bit by bit, through `on_level`, for a part that is no target on that
+    /// bus. Clocks, characters and bursts still come in one piece.
+    pub fn want_bits(&mut self, pin: PinId, on: bool) {
+        self.core.queue.push_back(Command::WantBits { pin, on });
     }
     pub fn send_serial(&mut self, pin: PinId, byte: SerialByte) {
         self.core.queue.push_back(Command::Serial { pin, byte });
@@ -397,8 +412,15 @@ impl Ctx<'_> {
         self.core.video_at(pin)
     }
 
-    /// Reported once per code + refs, counted afterwards. `refs` name the parts, pins or nets involved.
-    pub fn report(&mut self, severity: Severity, code: &'static str, refs: &[&str], message: impl FnOnce() -> String) {
-        self.core.report(severity, code, refs, message);
+    /// Something is wrong. Told once per kind and `refs` (the parts, pins or nets it is about), counted afterwards. The
+    /// story is a sentence, or a `Story` that also shows what was measured.
+    pub fn report<S: Into<Story>>(
+        &mut self,
+        severity: Severity,
+        topic: impl Into<Topic>,
+        refs: &[&str],
+        story: impl FnOnce() -> S,
+    ) {
+        self.core.report(severity, topic, refs, story);
     }
 }
