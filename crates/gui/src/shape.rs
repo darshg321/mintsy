@@ -585,7 +585,7 @@ mod tests {
         let circle: Loop =
             (0..400).map(|i| (i as f32 / 400.0 * std::f32::consts::TAU).sin_cos()).map(|(y, x)| [5.0 * x, 5.0 * y]).collect();
         let mut thin = circle.clone();
-        thin_out(&mut thin);
+        thin = without_small_corners(&thin, NOTHING, 32);
         assert!(thin.len() < 150, "{}", thin.len());
         let closed: Loop = thin.iter().chain(&thin[..1]).copied().collect();
         assert!(circle.iter().all(|p| distance(&closed, *p) < 0.0035));
