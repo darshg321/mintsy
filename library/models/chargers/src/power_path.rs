@@ -319,7 +319,8 @@ impl PowerPathCharger {
             (false, true) => Some(self.sheet.usb_amps[1]),
             // an open pin sets no current at all
             (true, false) => {
-                let [amps, low] = [self.sheet.limit_factor, self.sheet.limit_factor_low].map(|factor| factor / self.resistors.limit);
+                let [amps, low] =
+                    [self.sheet.limit_factor, self.sheet.limit_factor_low].map(|factor| factor / self.resistors.limit);
                 Some(if amps < 0.5 && low > 0.0 { low } else { amps })
             }
             (true, true) => None,
