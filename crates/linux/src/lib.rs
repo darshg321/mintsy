@@ -56,6 +56,14 @@ pub fn local_time() -> [i32; 6] {
     [time.tm_year + 1900, time.tm_mon + 1, time.tm_mday, time.tm_hour, time.tm_min, time.tm_sec]
 }
 
+/// Whether the reader of a pipe that we write to has gone. Without this only the next write would tell, and there may be none.
+pub fn is_abandoned(output: &impl AsRawFd) -> bool {
+    let mut look = libc::pollfd { fd: output.as_raw_fd(), events: 0, revents: 0 };
+    // SAFETY: one `pollfd`, which lives as long as the call, and no waiting.
+    let found = unsafe { libc::poll(&raw mut look, 1, 0) };
+    found > 0 && look.revents & (libc::POLLERR | libc::POLLNVAL) != 0
+}
+
 /// Waits until one of these files has something to read or was closed, but not longer than this.
 pub fn wait_for_data<'a, F: AsRawFd + 'a>(files: impl Iterator<Item = &'a F>, time: Duration) {
     let poll = |file: &F| libc::pollfd { fd: file.as_raw_fd(), events: libc::POLLIN, revents: 0 };

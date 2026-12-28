@@ -1,5 +1,5 @@
-//! Everything that projects ask of the operating system. A version for the browser has another file in the place of this one.
-use std::fs::{self, File, TryLockError};
+//! Everything that projects ask of the operating system, by way of `host`, so that it is the same in a browser.
+use host::fs::{self, File, TryLockError};
 use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -29,7 +29,7 @@ pub fn write(path: &Path, contents: &[u8]) -> Result {
 }
 /// `.name.PROCESS.new`: other programs may write the same file at the same time, and the last one counts.
 fn beside(path: &Path) -> PathBuf {
-    path.with_file_name(format!(".{}.{}.new", path.file_name().unwrap_or_default().to_string_lossy(), std::process::id()))
+    path.with_file_name(format!(".{}.{}.new", path.file_name().unwrap_or_default().to_string_lossy(), host::process_id()))
 }
 
 pub fn read(path: &Path) -> Option<Vec<u8>> {
@@ -58,9 +58,8 @@ pub fn list(folder: &Path) -> Vec<PathBuf> {
 }
 /// What a file or a folder with all in it takes on the disk. Holes of card images do not count.
 pub fn bytes(path: &Path) -> u64 {
-    use std::os::unix::fs::MetadataExt;
     let Ok(about) = fs::symlink_metadata(path) else { return 0 };
-    if about.is_dir() { list(path).iter().map(|entry| bytes(entry)).sum() } else { about.blocks() * 512 }
+    if about.is_dir() { list(path).iter().map(|entry| bytes(entry)).sum() } else { fs::space(&about) }
 }
 
 /// Copies a folder with all in it. Files with holes keep them.
@@ -68,7 +67,7 @@ pub fn copy_folder(from: &Path, to: &Path) -> Result {
     fs::create_dir_all(to).map_err(at(to))?;
     for entry in list(from) {
         let new = to.join(entry.file_name().unwrap_or_default());
-        if entry.is_dir() {
+        if fs::is_dir(&entry) {
             copy_folder(&entry, &new)?;
         } else {
             copy_file(&entry, &new)?;
@@ -102,7 +101,7 @@ pub fn copy_file(from: &Path, to: &Path) -> Result {
 }
 /// Moves a folder, by copying it when the new place is on another disk.
 pub fn move_folder(from: &Path, to: &Path) -> Result {
-    if to.exists() {
+    if fs::exists(to) {
         return Err(format!("{} is there already", to.display()));
     }
     let parent = to.parent().unwrap_or(Path::new("."));
@@ -122,7 +121,7 @@ pub fn trash(folder: &Path, trash: &Path) -> Result<PathBuf> {
     fs::create_dir_all(&about).map_err(at(&about))?;
     let free = |number: &u32| {
         let name = if *number == 1 { name.clone() } else { format!("{name}.{number}") };
-        (!files.join(&name).exists() && !about.join(format!("{name}.trashinfo")).exists()).then_some(name)
+        (!fs::exists(files.join(&name)) && !fs::exists(about.join(format!("{name}.trashinfo")))).then_some(name)
     };
     let name = (1..10_000).find_map(|number| free(&number)).ok_or("the trash is full of boards of this name")?;
     let is_plain = |byte: u8| byte.is_ascii_alphanumeric() || b"/-_.~".contains(&byte);
@@ -137,7 +136,11 @@ pub fn trash(folder: &Path, trash: &Path) -> Result<PathBuf> {
 
 /// "2026-12-28 01:15:30", as the clock on the wall shows it.
 pub fn now() -> String {
-    let [year, month, day, hour, minute, second] = linux::local_time();
+    #[cfg(target_arch = "wasm32")]
+    let now = host::time::local();
+    #[cfg(not(target_arch = "wasm32"))]
+    let now = linux::local_time();
+    let [year, month, day, hour, minute, second] = now;
     format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}")
 }
 

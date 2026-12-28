@@ -1,6 +1,7 @@
 //! Pictures of the app without a window: `picture BOARD FILE.png [WxH] [light] [2x] [schematic|both] STEP...`
 //!
-//! A step is `key:Ctrl+P`, `text:u5`, `click:600,300`, `move:600,300`, `zoom:600,300,4`, `menu:600,300` (a right click), `wait:0.5` (seconds), `save:other.png`
+//! A step is `key:Ctrl+P`, `text:u5`, `click:600,300`, `move:600,300`, `zoom:600,300,4`, `menu:600,300` (a right click), `drag:100,100,300,200`,
+//! `clip:FOLDER,60,30` (60 pictures at 30 in a second), `wait:0.5` (seconds), `save:other.png`
 //! or `time:20` (how long a picture takes, as the middle of so many). `projects=A,B` makes projects of other boards first, in a folder
 //! that is gone afterwards, and `ask` opens the board as somebody who has no project of it yet. BOARD can be `-`.
 use eframe::egui;
@@ -78,6 +79,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     });
                     harness.step();
                 }
+            }
+            // with the button down all the way, in steps that a hand makes
+            ("drag", _) => {
+                let [from, to] = [point(&numbers)?, point(numbers.get(2..).unwrap_or_default())?];
+                let button = |pos, pressed| Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                };
+                harness.event(Event::PointerMoved(from));
+                harness.event(button(from, true));
+                harness.step();
+                for step in 1..=20 {
+                    harness.event(Event::PointerMoved(from.lerp(to, step as f32 / 20.0)));
+                    pass(&mut harness, 0.016);
+                }
+                harness.event(button(to, false));
+                harness.step();
+            }
+            // so many pictures, at so many in a second, as folder/0001.png and so on
+            ("clip", _) => {
+                let mut parts = step.1.split(',');
+                let (Some(folder), Some(count), Some(rate)) = (parts.next(), parts.next(), parts.next()) else {
+                    return Err("clip:FOLDER,COUNT,PER_SECOND".into());
+                };
+                let (count, rate) = (count.parse::<u32>()?, rate.parse::<f64>()?);
+                std::fs::create_dir_all(folder)?;
+                let begin = Instant::now();
+                for number in 1..=count {
+                    pass(&mut harness, (f64::from(number) / rate - begin.elapsed().as_secs_f64()).max(0.001));
+                    save(&mut harness, &format!("{folder}/{number:04}.png"))?;
+                }
+                println!("{count} pictures in {:.1?}, {:.1?} wanted", begin.elapsed(), f64::from(count) / rate);
             }
             ("menu", _) => {
                 let at = point(&numbers)?;

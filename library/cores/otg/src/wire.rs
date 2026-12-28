@@ -147,6 +147,12 @@ impl Request {
     }
 }
 
+impl Default for Wire {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Wire {
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {

@@ -50,7 +50,7 @@ impl Project {
         let folder = self.folder().join(RUNS);
         let first = folder.join(format!("{}.toml", stem(when)));
         let others = (2..10_000).map(|number| folder.join(format!("{}-{number}.toml", stem(when))));
-        [first.clone()].into_iter().chain(others).find(|file| !file.exists()).unwrap_or(first)
+        [first.clone()].into_iter().chain(others).find(|file| !host::fs::exists(file)).unwrap_or(first)
     }
     /// Newest first.
     pub fn runs(&self) -> Vec<Run> {
@@ -67,7 +67,7 @@ impl Project {
         let recording = Recording { when: now(), kind: kind.into(), nets: nets.to_vec(), seconds, ending: ending.into() };
         let folder = self.folder().join(RECORDINGS);
         let first = format!("{}_{kind}", stem(&recording.when));
-        let is_free = |name: &String| !folder.join(format!("{name}.toml")).exists();
+        let is_free = |name: &String| !host::fs::exists(folder.join(format!("{name}.toml")));
         let mut names = (1..10_000).map(|number| if number == 1 { first.clone() } else { format!("{first}-{number}") });
         let base = folder.join(names.find(is_free).ok_or("too many recordings in one second")?);
         let text = toml::to_string(&recording).map_err(|error| error.to_string())?;

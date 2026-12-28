@@ -4,6 +4,10 @@
 mod act;
 mod change;
 mod entry;
+#[cfg(target_os = "linux")]
+pub mod exec;
+#[cfg(not(target_os = "linux"))]
+#[path = "../browser/exec.rs"]
 pub mod exec;
 mod hands;
 mod library;

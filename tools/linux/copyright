@@ -1,0 +1,9 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: boardsim
+Comment: The work of others that is in here (crates, boot ROMs, chip databases, fonts, colours) and its licences are listed in
+ licences.gz beside this file.
+
+Files: *
+Copyright: 2026 darshg321
+License: not-chosen
+ The author has not chosen a licence for boardsim yet: all rights reserved.

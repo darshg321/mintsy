@@ -1,5 +1,5 @@
 //! A board whose processors nobody but its owner knows: an entry and a model in the `library` folder beside it, compiled and
-//! loaded like those of BoardSim. One of the two on this board breaks down, across the border of a real module.
+//! loaded like those of `BoardSim`. One of the two on this board breaks down, across the border of a real module.
 #![allow(clippy::unwrap_used)]
 use board::{Finding, Kind};
 use machine::Machine;
@@ -141,7 +141,7 @@ fn processors_of_a_user_run_and_one_that_breaks_down_stops_alone() {
     machine.run_for(4_050_000).unwrap();
     let blinks = |machine: &Machine, chip: &str| machine.status()[chip]["blinks"].as_u64();
     assert_eq!((blinks(&machine, "U1"), blinks(&machine, "U2")), (Some(40), Some(40)));
-    assert!(problems(&mut machine, Kind::Program).is_empty());
+    assert_eq!(problems(&mut machine, Kind::Program), [] as [std::string::String; 0]);
 
     machine.run_for(6_000_000).unwrap();
     assert_eq!((blinks(&machine, "U1"), machine.board().now()), (Some(100), 10_050_000));

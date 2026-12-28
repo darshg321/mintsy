@@ -197,7 +197,7 @@ fn a_symbol_with_other_pins_than_the_datasheet_is_found() {
         assert_eq!((findings(right).len(), findings(reversed).len()), (0, 2), "{value}: {:?}", findings(reversed));
     }
     let gsd: Pads = &[("1", "G", "A"), ("2", "S", "B"), ("3", "D", "C")];
-    assert!(identified(&part("Q1", "2N7002", "Device:Q_NMOS_GSD", sot, gsd)).findings.is_empty());
+    assert_eq!(identified(&part("Q1", "2N7002", "Device:Q_NMOS_GSD", sot, gsd)).findings, [] as [board::Finding; 0]);
 }
 
 #[test]
@@ -317,7 +317,7 @@ fn harness_overrides_win_over_the_library() {
 fn with_programs(chips: &[&str], firmware: Option<&str>, programs: &[&str]) -> Result<Built> {
     let (mut harness, netlist) = demo();
     let model = |model: &str| Override { model: Some(model.to_owned()), ..Override::default() };
-    harness.overrides.extend(chips.iter().map(|chip| ((*chip).to_owned(), model("STM32F405"))));
+    harness.overrides.extend(chips.iter().map(|chip| ((*chip).to_owned(), model("STM32"))));
     harness.firmware = firmware.map(PathBuf::from);
     let program =
         |chip: &&str| ((*chip).to_owned(), Program { processor: (*chip).into(), file: "own.bin".into(), ..Program::default() });

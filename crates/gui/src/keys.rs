@@ -68,6 +68,9 @@ const fn deed(action: Action, name: &'static str, about: &'static str, keys: &'s
     Deed { action, name, about, keys }
 }
 
+/// What the folder of a project can do for its owner: be opened by the program for files, or be handed over by a page.
+pub const SHOW: &str = if host::IN_BROWSER { "Download" } else { "Show in files" };
+
 pub static DEEDS: &[Deed] = &[
     deed(Action::Commands, "Commands", "Everything that can be done, by name", &["Ctrl+Shift+P"]),
     deed(Action::Find, "Find a part or net", "Parts, nets, pins, problems and settings of the board", &["Ctrl+P", "Ctrl+F", "/"]),
@@ -83,7 +86,7 @@ pub static DEEDS: &[Deed] = &[
     ),
     deed(Action::PowerCycle, "Take all power away and back", "Memories keep what is in them", &[]),
     deed(Action::Load, "Open", "A project, or a board of KiCad", &["Ctrl+O"]),
-    deed(Action::ShowFiles, "Show in files", "The folder of this project", &[]),
+    deed(Action::ShowFiles, SHOW, "The folder of this project", &[]),
     deed(Action::Keep, "Make it a project", "Everything about this board is kept from now on, in a folder that you choose", &[]),
     deed(Action::SwitchOff, "Switch off", "Ends this board", &["Ctrl+W"]),
     deed(Action::LeftDock, "Parts and nets", "The dock at the left: a list of what is on the board", &["Ctrl+B"]),
