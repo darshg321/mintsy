@@ -296,6 +296,7 @@ pub(crate) fn compile_part<M: Model>(
         never_tracks: false,
         evaluations_before: 0,
         blocks_to_trust: TRUST[0],
+        has_news: false,
         trust: TRUST[0],
         goes_back: false,
         all_active: false,

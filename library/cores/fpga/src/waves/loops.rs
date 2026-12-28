@@ -5,7 +5,7 @@
 //! state is looked up in a table, which is filled as far as it is needed, 256 entries at a time by the gates themselves.
 use super::blocks::{numbers, waves_of};
 use super::wave::{POSITIONS, Wave};
-use super::{Gate, Node, Unit, Waves, look_up};
+use super::{Gate, Node, STEPS, Unit, Waves, look_up};
 use crate::model::Model;
 
 /// Address bits of the largest table.
@@ -200,18 +200,26 @@ impl<M: Model> Waves<M> {
             let count = own.members.len();
             // without the constants
             let inputs = &locals[2..];
-            let quiet = inputs.iter().all(|wave| *wave == Wave::splat(wave.bit(0)));
+            // the last position is that after the last step, which decides nothing any more
+            let ahead = Wave::first(STEPS);
+            let quiet = inputs.iter().all(|wave| ((*wave ^ Wave::splat(wave.bit(0))) & ahead).is_low());
             let constant = inputs.iter().enumerate().fold(0, |key, (at, wave)| key | u64::from(wave.bit(0)) << at);
             let varying = if quiet { None } else { Some(numbers(inputs.iter().copied(), POSITIONS)) };
             let mut state = own.members.iter().enumerate().fold(0, |state, (at, member)| state | start(member.place) << at);
             let mut states = [0; POSITIONS];
-            for (position, slot) in states.iter_mut().enumerate() {
-                *slot = state;
+            for position in 0..POSITIONS {
+                states[position] = state;
                 let key = (state | varying.as_ref().map_or(constant, |inputs| inputs[position]) << count) as usize;
                 if !own.is_known[key >> 8] {
                     own.learn(key >> 8, &self.tables, &mut locals);
                 }
-                state = u64::from(own.next[key]);
+                let next = u64::from(own.next[key]);
+                if quiet && next == state {
+                    // it has come to rest
+                    states[position..].fill(state);
+                    break;
+                }
+                state = next;
             }
             waves_of(&states, count, POSITIONS, |at, wave| self.store(own.members[at].out, wave));
         }

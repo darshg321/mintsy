@@ -217,6 +217,8 @@ pub struct Waves<M> {
     evaluations_before: u64,
     /// Blocks without keeping track until the next one that does, and how many they were the last time.
     blocks_to_trust: u32,
+    /// Signals from others may have another level at the start of this block than at the end of the last one.
+    has_news: bool,
     trust: u32,
     /// Something was marked that may have been passed already.
     goes_back: bool,
@@ -417,6 +419,7 @@ impl<M: Model> Waves<M> {
     /// Gives signals the waves that others have computed for theirs, laid out for the steps of this block: a step sees what was
     /// there just before it. `pairs`: names there and here. Between `lay` and `compute`.
     pub(crate) fn take(&mut self, theirs: &Self, pairs: &[(u32, u32)]) {
+        self.has_news = true;
         let mut places = [0_u8; POSITIONS];
         let mut place = theirs.here;
         for (position, slot) in places.iter_mut().enumerate().take(self.steps + 1) {
@@ -754,6 +757,7 @@ impl<M: Model> Waves<M> {
                 self.tracked = (self.evaluations - self.evaluations_before, self.steps);
             }
         }
+        self.has_news = false;
         while let Some(index) = self.touched_units.pop() {
             let first = (index as usize) << 6;
             let unit = &mut self.units[index as usize];
@@ -997,7 +1001,7 @@ impl<M: Model> Waves<M> {
                 continue;
             }
             let [enable, reset] = [unit.enable, unit.reset].map(|signal| self.wave[signal as usize]);
-            let mut touched = unit.touched;
+            let mut touched = if enable.is_low() { 0 } else { unit.touched };
             while touched != 0 {
                 let at = touched.trailing_zeros();
                 touched &= touched - 1;

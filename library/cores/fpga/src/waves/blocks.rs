@@ -1,7 +1,7 @@
 //! Memories and multipliers in a block of steps. They work on numbers and not on waves, so their inputs are turned into one
 //! word per step, and their outputs back.
 use super::wave::{POSITIONS, Wave};
-use super::{NONE, PortState, Waves};
+use super::{NONE, Node, PortState, Waves};
 use crate::circuit::Role;
 use crate::model::{Access, EVERY_ROW, KEEP, Model, NO_ROW, Write};
 
@@ -226,6 +226,16 @@ impl<M: Model> Waves<M> {
         if signal > 1 {
             self.store(signal, wave);
         }
+    }
+
+    /// Nothing happens to this port in a block that begins: its inputs stay as they are, and a clock would change nothing.
+    pub(super) fn is_still(&self, rank: usize) -> bool {
+        let Node::Port(port) = self.order[rank] else { return false };
+        let state = &self.ports[port as usize];
+        !state.waits
+            && !self.has_news
+            && self.blocks[state.block as usize].log.writes.is_empty()
+            && state.inputs.iter().all(|signal| self.wave[*signal as usize].is_level())
     }
 
     pub(super) fn evaluate_port(&mut self, port: usize) {

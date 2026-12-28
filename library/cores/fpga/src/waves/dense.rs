@@ -134,7 +134,9 @@ impl<M: Model> Waves<M> {
                 }
                 Step::Port(rank) => {
                     self.clean(rank as usize);
-                    self.evaluate(rank as usize);
+                    if !self.is_still(rank as usize) {
+                        self.evaluate(rank as usize);
+                    }
                 }
                 Step::Solve(number) => self.solve(number as usize),
                 Step::Try(start, end, first, last) => {
@@ -178,6 +180,11 @@ impl<M: Model> Waves<M> {
         unit.touched = ffs.iter().fold(unit.touched, |touched, ff| touched | 1 << ff.at);
         // enabled all the time and no reset, as most are most of the time
         let is_free = unit.gaps.is_none() && unit.resets.is_low();
+        if unit.takes.is_low() {
+            // or never
+            ffs.iter().for_each(|ff| self.wave[ff.out as usize] = Wave::splat(unit.start(ff.at)));
+            return;
+        }
         for ff in ffs {
             let data = self.wave[ff.data as usize];
             self.wave[ff.out as usize] = if is_free { data.next_from(unit.start(ff.at)) } else { unit.wave(ff.at, data) };
