@@ -578,7 +578,7 @@ needs is loaded from the library when the board is loaded, nothing else.
 - What a processor module costs: nothing while running. Whole boards need as many instructions as with the chips linked in and optimised
   with them (thin LTO): Mini-Air 6 % fewer, ESP32-S3 2 to 3 % fewer, Icey 0 to 2 % more, results the same to the bit. Chips with a core in a
   crate of its own ask for `lto = "fat"` (`[package.metadata.boardsim]`): that is 9 % for the STM32F405 and 2 % for the ESP32-S3, for 25 to 50 s of
-  compiling with 0.3 GB. `crates/machine/examples/speed.rs` measures it, on any board, loaded or `--linked`.
+  compiling with 0.3 GB. `crates/machine/examples/board_speed.rs` measures it, on any board, loaded or `--linked`.
 - After loading, the first thing shown is: which parts are simulated, which only roughly, and which are not in the library yet.
   The board still runs with the others.
 - Adding a part takes no change and no build of the base: `parts new` makes the folder from the schematic symbol, `parts check`
