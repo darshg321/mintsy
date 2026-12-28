@@ -207,7 +207,7 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
         app.stage.layers.colours.retain(|net, _| board.net(net).is_some());
         if app.stage.layers != Layers::default() {
             ui.add_space(12.0);
-            if link(ui, "All as usual").clicked() {
+            if link(ui, "Reset all").clicked() {
                 app.stage.layers = Layers::default();
             }
         }

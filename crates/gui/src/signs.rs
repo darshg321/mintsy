@@ -371,7 +371,7 @@ impl Signs {
         if let Empty::OneColour(is_light) = empty {
             let ink = if *is_light { Color32::BLACK } else { Color32::WHITE };
             let painter = ui.painter().with_clip_rect(room.intersect(ui.clip_rect()));
-            let text = if room.width() > 190.0 { "Nothing in the picture" } else { "No picture" };
+            let text = "No picture";
             painter.text(room.center(), Align2::CENTER_CENTER, text, theme::small(), ink);
         }
     }

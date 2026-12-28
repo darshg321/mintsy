@@ -506,7 +506,7 @@ fn layers_are_shown_and_hidden() {
     bench.click_on("Plugs and their cables, shown");
     bench.pass(20);
     assert!(!bench.is_there("Pull out") && bench.is_there("Plugs and their cables, hidden"));
-    bench.click_on("All as usual");
+    bench.click_on("Reset all");
     bench.pass(20);
     assert!(bench.is_there("Pull out"));
     // what a click may choose
@@ -568,9 +568,9 @@ fn a_problem_that_is_ignored_is_not_counted_but_still_shown() {
         bench.harness.step();
     }
     bench.harness.step();
-    bench.click_on("Ignore it for this board");
+    bench.click_on("Ignore it for this project");
     bench.wait("one less", |app| app.now.serious().count() < count);
-    assert!(bench.is_there("1 ignored for this board"));
+    assert!(bench.is_there("1 ignored for this project"));
 }
 
 #[test]

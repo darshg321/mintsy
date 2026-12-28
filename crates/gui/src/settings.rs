@@ -427,7 +427,7 @@ fn keys(app: &mut App, ui: &mut Ui, shown: &[Action]) {
         }
     }
     ui.add_space(8.0);
-    if ui.add(Button::new("The usual keys again")).clicked() {
+    if ui.add(Button::new("Reset all keys")).clicked() {
         app.keys.reset();
         changed = true;
     }

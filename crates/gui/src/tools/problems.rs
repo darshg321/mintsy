@@ -60,7 +60,7 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
     }
     let ignored: Vec<&Problem> = now.problems.iter().filter(|problem| problem.ignored).collect();
     if !ignored.is_empty() {
-        egui::CollapsingHeader::new(format!("{} ignored for this board", ignored.len())).id_salt("ignored").show(ui, |ui| {
+        egui::CollapsingHeader::new(format!("{} ignored for this project", ignored.len())).id_salt("ignored").show(ui, |ui| {
             for problem in ignored {
                 reply = one(ui, board, now, problem, None, false).or(reply.take());
                 if link(ui, "Count it again").clicked() {
@@ -128,7 +128,7 @@ pub fn one(ui: &mut Ui, board: &Board, now: &Now, problem: &Problem, own: Option
                 to = Some(thing);
             }
             message.context_menu(|ui| {
-                if ui.button(if problem.ignored { "Count it again" } else { "Ignore it for this board" }).clicked() {
+                if ui.button(if problem.ignored { "Count it again" } else { "Ignore it for this project" }).clicked() {
                     reply = Some(Reply::Ignore(problem.write(), !problem.ignored));
                 }
                 if ui.button("Copy it").clicked() {
