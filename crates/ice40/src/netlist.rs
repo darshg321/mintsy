@@ -518,7 +518,7 @@ fn give_pads_to_pll(device: &'static Device, pll: &Special, pads: &mut [Pad]) {
             pad.inputs[0] = None;
             pad.global = None;
             // the types with an even number take their reference from the pad of output A
-            pad.feeds_pll = name == "PLLOUT_A" && pll.number("PLLTYPE") & 1 == 0;
+            pad.feeds_pll = *name == "PLLOUT_A" && pll.number("PLLTYPE") & 1 == 0;
         }
     }
 }

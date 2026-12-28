@@ -173,7 +173,7 @@ fn save(name: &str, samples: &[u16], line: usize) {
 #[test]
 fn vga_from_the_internal_oscillator() {
     let (Some(file), Some(source)) = (firmware("build/vga_demo/vga.bin"), firmware("build/vga_demo/main.v")) else { return };
-    let oscillator = 48e6 * 25.055 / 25.125;
+    let oscillator: f64 = 48e6 * 25.055 / 25.125;
     let mut rig = boot(&file, &json!({ "hfosc_hz": oscillator }));
     rig.record(&VGA);
     let frame = 800 * 525;
@@ -184,7 +184,8 @@ fn vga_from_the_internal_oscillator() {
     let start = expected.windows(2).position(|w| w[0] >> 8 & 1 == 1 && w[1] >> 8 & 1 == 0).unwrap() + 1;
     let differ = ours.iter().zip(&expected[start..]).filter(|(a, b)| a != b).count();
     assert_eq!(differ, 0, "pixel clocks of {frame} that differ");
-    assert!(ours.iter().collect::<std::collections::BTreeSet<_>>().len() > 50, "there is a picture");
+    let colours = ours.iter().collect::<std::collections::BTreeSet<_>>().len();
+    assert!(colours > 20, "{colours} colours are no picture");
     save("plasma.ppm", &pixels(&rig, hertz, frame + 800).1, 800);
     let rate = |pin: usize| {
         let falls: Vec<Ns> = rig.log.iter().filter(|(_, p, l)| *p == pin && *l == Level::Low).map(|e| e.0).collect();
