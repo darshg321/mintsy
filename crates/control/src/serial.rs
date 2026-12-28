@@ -18,8 +18,10 @@ pub const USUAL_BAUD: u32 = 115_200;
 pub struct Terminal {
     /// "U6 channel B"
     pub name: String,
-    /// "/dev/ttyUSB1"
-    pub path: String,
+    /// "/dev/ttyUSB1", while this computer has the port. A simulated one has no file.
+    pub path: Option<String>,
+    /// The chip is the serial port itself, not one behind a converter: it has no speed, and its lines reset nothing.
+    pub own: bool,
     /// The device is there and its driver runs.
     pub ready: bool,
     /// `None` while the port is closed. A closed port loses what the board sends.
@@ -66,8 +68,8 @@ struct Port {
 }
 
 impl Port {
-    fn new(source: Source, name: String, path: String) -> Self {
-        let shown = Terminal { name, path, ..Terminal::default() };
+    fn new(source: Source, name: String, path: Option<String>, own: bool) -> Self {
+        let shown = Terminal { name, path, own, ..Terminal::default() };
         Self { shown, source, text: VecDeque::new(), program: None, read: 0 }
     }
     /// At this speed somebody wants the port open.
@@ -76,13 +78,13 @@ impl Port {
     }
 
     fn take(&mut self, computer: &mut Computer, program: &Path) -> Vec<u8> {
-        let (wanted, path) = (self.wanted(), &self.shown.path);
+        let (wanted, own) = (self.wanted(), self.shown.own);
         match &mut self.source {
             Source::Simulated(index) => {
                 let Some(port) = computer.port(*index) else { return Vec::new() };
                 self.shown.ready = port.ready;
                 match wanted {
-                    Some(baud) if !port.open || port.settings.baud != baud => port.configure(line(path, baud)),
+                    Some(baud) if !port.open || port.settings.baud != baud => port.configure(line(own, baud)),
                     Some(_) => {}
                     None => port.open = false,
                 }
@@ -99,7 +101,7 @@ impl Port {
                 let heard = if let Some(port) = port {
                     port.take()
                 } else if failed.is_none_or(|at| at.elapsed() > PAUSE) {
-                    let opened = RealLine::open(program, path, line(path, baud));
+                    let opened = RealLine::open(program, self.shown.path.as_deref().unwrap_or_default(), line(own, baud));
                     opened.map_err(|error| error.to_string()).map(|new| {
                         *port = Some(new);
                         Vec::new()
@@ -137,9 +139,12 @@ pub struct Terminals {
 
 /// How a port is opened. DTR tells a device that is a serial port itself that somebody listens. Behind a converter chip DTR
 /// and RTS are wires, often to a reset pin, so there they are left alone.
-fn line(path: &str, baud: u32) -> Line {
-    let own = path.contains("ttyACM");
+const fn line(own: bool, baud: u32) -> Line {
     Line { baud, dtr: own, rts: own }
+}
+/// The drivers of Linux name them so.
+fn is_own(path: &str) -> bool {
+    path.contains("ttyACM")
 }
 
 impl Terminals {
@@ -152,14 +157,14 @@ impl Terminals {
     pub fn collect(&mut self, computer: &mut Computer, files: &[(String, PathBuf)]) {
         for (index, port) in computer.ports().iter().enumerate() {
             if !self.ports.iter().any(|own| matches!(own.source, Source::Simulated(known) if known == index)) {
-                self.ports.push(Port::new(Source::Simulated(index), port.name.clone(), port.path.clone()));
+                self.ports.push(Port::new(Source::Simulated(index), port.name.clone(), None, is_own(&port.path)));
             }
         }
         for (part, path) in files {
             let path = path.display().to_string();
-            if !self.ports.iter().any(|own| own.shown.path == path && matches!(own.source, Source::Real { .. })) {
+            if !self.ports.iter().any(|own| own.shown.path.as_ref() == Some(&path) && matches!(own.source, Source::Real { .. })) {
                 let name = format!("{part} {}", path.trim_start_matches("/dev/"));
-                self.ports.push(Port::new(Source::Real { line: None, failed: None }, name, path));
+                self.ports.push(Port::new(Source::Real { line: None, failed: None }, name, Some(path.clone()), is_own(&path)));
             }
         }
         let only_one = self.ports.len() == 1;
@@ -170,7 +175,7 @@ impl Terminals {
                     own.shown.baud = Some(USUAL_BAUD);
                 }
                 Source::Simulated(_) => {}
-                Source::Real { .. } => own.shown.ready = files.iter().any(|(_, path)| *path == *Path::new(&own.shown.path)),
+                Source::Real { .. } => own.shown.ready = files.iter().any(|(_, path)| path.to_str() == own.shown.path.as_deref()),
             }
             let data = own.take(computer, &self.program);
             if data.is_empty() {
@@ -213,7 +218,8 @@ impl Terminals {
                 }
             }
             Some(wanted) => {
-                let fits = |port: &Port| port.shown.path == wanted || port.shown.name.eq_ignore_ascii_case(wanted);
+                let fits =
+                    |port: &Port| port.shown.path.as_deref() == Some(wanted) || port.shown.name.eq_ignore_ascii_case(wanted);
                 let part = |port: &Port| port.shown.name.to_lowercase().contains(&wanted.to_lowercase());
                 let number = wanted.parse::<usize>().ok().filter(|index| *index < self.ports.len());
                 let found = number.or_else(|| self.ports.iter().position(fits)).or_else(|| self.ports.iter().position(part));
@@ -278,7 +284,13 @@ impl Terminals {
             port.text.clear();
             port.read = 0;
             let shown = &port.shown;
-            port.shown = Terminal { name: shown.name.clone(), path: shown.path.clone(), baud: shown.baud, ..Terminal::default() };
+            port.shown = Terminal {
+                name: shown.name.clone(),
+                path: shown.path.clone(),
+                own: shown.own,
+                baud: shown.baud,
+                ..Terminal::default()
+            };
             if let Source::Real { line, failed } = &mut port.source {
                 (*line, *failed) = (None, None);
             }

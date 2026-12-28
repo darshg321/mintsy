@@ -15,6 +15,7 @@ schematic = "~/coding/ultisense/Ultisense.kicad_sch"
 
 [program.U1]
 file = "build/firmware.ino.merged.bin"
+build = "arduino-cli compile --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,USBMode=hwcdc --output-dir boards/ultisense/build ~/coding/ultisense/firmware"
 
 # A USB-C plug has four power and four ground contacts, but only one pair of data contacts (row A here).
 [plugs.USB1]

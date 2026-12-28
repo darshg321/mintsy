@@ -25,6 +25,8 @@ pub struct Harness {
     pub firmware: Option<PathBuf>,
     /// By processor.
     pub programs: BTreeMap<String, Program>,
+    /// How to make the program of a processor.
+    pub builds: BTreeMap<String, String>,
     pub overrides: BTreeMap<String, Override>,
     pub plugs: BTreeMap<String, Plug>,
 }
@@ -71,6 +73,8 @@ struct File {
 #[serde(deny_unknown_fields)]
 struct ProgramTable {
     file: String,
+    /// The command that makes the file, for whoever does not have it.
+    build: Option<String>,
     into: Option<String>,
     #[serde(default)]
     offset: usize,
@@ -186,7 +190,10 @@ impl Harness {
             if table.offset != 0 && table.into.is_none() {
                 bail!("[program.{processor}]: 'offset' is a place in the memory that 'into' names");
             }
-            let ProgramTable { file, into, offset, over, pins } = table;
+            let ProgramTable { file, build, into, offset, over, pins } = table;
+            if let Some(build) = build {
+                harness.builds.insert(processor.clone(), build);
+            }
             let program = Program { processor: processor.clone(), file: place(&file), into, offset, over, pins };
             harness.programs.insert(processor, program);
         }

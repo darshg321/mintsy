@@ -15,6 +15,7 @@ use control::{Args, Desk, Keep, text};
 use serde_json::{Map, Value};
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 /// A board in the background that nobody has used for this long is switched off.
@@ -108,10 +109,13 @@ fn start_page(words: Vec<String>) -> Result<ExitCode, String> {
     let desk = Desk::new(Keep::Here, Some(page::start));
     let address = page::start(&desk, "").ok_or("there is no page without a free port")?;
     println!("{address}\nStop with Ctrl-C.");
-    loop {
+    let end = linux::catch_end();
+    while !end.load(Ordering::Relaxed) {
         desk.count(); // forgets boards that have ended
         std::thread::sleep(LOOK);
     }
+    desk.end();
+    Ok(ExitCode::SUCCESS)
 }
 
 /// `boardsim run BOARD`: in the foreground, with its page.
@@ -142,12 +146,14 @@ fn keep(
     println!("{name}  {}", page.and_then(|session| session["page"].as_str()).unwrap_or("without a page"));
     print!("{}", text::render(&desk.call("findings", Map::new())?));
     println!("Stop with Ctrl-C, or `boardsim stop` from elsewhere.");
-    while desk.count() > 0 {
+    let end = linux::catch_end();
+    while desk.count() > 0 && !end.load(Ordering::Relaxed) {
         if patience.is_some_and(|patience| is_forgotten(&desk, patience)) {
             break;
         }
         std::thread::sleep(LOOK);
     }
+    desk.end();
     Ok(ExitCode::SUCCESS)
 }
 

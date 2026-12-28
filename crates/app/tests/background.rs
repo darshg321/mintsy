@@ -2,14 +2,23 @@
 #![allow(clippy::unwrap_used)]
 use serde_json::Value;
 use std::os::unix::fs::DirBuilderExt;
-use std::path::Path;
-use std::process::{Command, Output};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
-fn boardsim(words: &[&str]) -> Output {
-    // boards that somebody runs on this computer are none of our business
+/// Boards that somebody runs on this computer are none of our business.
+fn sessions() -> PathBuf {
     let sessions = std::env::temp_dir().join(format!("boardsim-background-{}", std::process::id()));
     let _ = std::fs::DirBuilder::new().mode(0o700).create(&sessions);
-    Command::new(env!("CARGO_BIN_EXE_boardsim")).args(words).env("BOARDSIM_SESSIONS", sessions).output().unwrap()
+    sessions
+}
+fn program(words: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_boardsim"));
+    command.args(words).env("BOARDSIM_SESSIONS", sessions());
+    command
+}
+fn boardsim(words: &[&str]) -> Output {
+    program(words).output().unwrap()
 }
 fn text(output: &Output) -> String {
     [String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr)].concat()
@@ -79,4 +88,48 @@ fn check_judges_with_its_exit_code() {
     assert_eq!(output.status.code(), Some(i32::from(result["good"] == false)));
     assert!(text(&boardsim(&["help", "measure"])).contains("boardsim measure AT [--against AGAINST]"));
     assert!(text(&boardsim(&["mesure"])).contains("did you mean measure"));
+}
+
+#[test]
+fn ctrl_c_ends_a_board_in_order() {
+    let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/demo/demo.net");
+    for (signal, name) in [("INT", "test-ctrl-c"), ("TERM", "test-kill")] {
+        let words = ["run", demo.to_str().unwrap(), "--name", name];
+        let mut board = program(&words).stdout(Stdio::null()).spawn().unwrap();
+        let (socket, start) = (sessions().join(format!("{name}.sock")), Instant::now());
+        let wait = || {
+            assert!(start.elapsed() < Duration::from_secs(20), "{signal}");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        while !socket.exists() || !text(&boardsim(&["state", "--on", name])).contains("time") {
+            wait();
+        }
+        assert!(Command::new("kill").args(["-s", signal, &board.id().to_string()]).status().unwrap().success());
+        let ended = loop {
+            if let Some(status) = board.try_wait().unwrap() {
+                break status;
+            }
+            wait();
+        };
+        assert!(ended.success() && !socket.exists(), "{signal}: {ended}");
+    }
+}
+
+/// A board file whose program somebody has yet to build is worth a look all the same.
+#[test]
+fn a_board_runs_without_a_program_that_is_missing() {
+    let folder = std::env::temp_dir().join(format!("boardsim-no-program-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/demo/demo.net");
+    let file = "file = \"build/blink.bin\"\nbuild = \"make blink\"";
+    let board = format!("[board]\nschematic = \"{}\"\n[program.U1]\n{file}\n", demo.display());
+    std::fs::write(folder.join("board.toml"), board).unwrap();
+    let result = boardsim(&["test", folder.to_str().unwrap(), "--seconds", "0.01", "--json"]);
+    std::fs::remove_dir_all(&folder).unwrap();
+    let result: Value = serde_json::from_slice(&result.stdout).unwrap_or_else(|_| panic!("{}", text(&result)));
+    let says = |finding: &Value| {
+        let message = finding["message"].as_str().unwrap();
+        finding["kind"] == "program" && message.contains("build/blink.bin") && message.contains("Make it with: make blink")
+    };
+    assert!(result["findings"].as_array().unwrap().iter().any(says) && result["good"] == false, "{result}");
 }
