@@ -354,7 +354,8 @@ fn target(args: &Args) -> Result<Target, String> {
         }
         host::thread::sleep(Duration::from_millis(20));
     }
-    let name = wanted.unwrap_or_else(|| project.name());
+    // sessions have plain names, folders may have others
+    let name = wanted.unwrap_or_else(|| plain(&project.name()));
     Ok(Target::Project { project, name, is_new })
 }
 

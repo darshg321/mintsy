@@ -1,9 +1,17 @@
-//! In the place of `wire`: in a browser there are no other programs, so all boards are those of this one.
+//! In the place of `wire`: in a browser there are no other programs, so the boards that can be reached are those of this one.
 use crate::session::Session;
 use host::time::Duration;
 use project::Known;
 pub use project::plain;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
+use std::collections::BTreeSet;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+static NAMES: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+fn names() -> MutexGuard<'static, BTreeSet<String>> {
+    NAMES.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 pub fn keep_apart() {}
 
@@ -12,36 +20,41 @@ pub fn known() -> Result<Known, String> {
 }
 
 pub fn running() -> Vec<String> {
-    Vec::new()
+    names().iter().cloned().collect()
 }
 
-/// Nobody could reach it.
-pub struct Served;
+/// A board of this program, for as long as it runs.
+pub struct Served(String);
 
 impl Served {
-    pub fn new(_: &str, _: &Session, _: Option<String>) -> Result<Self, String> {
-        Err("a browser offers its boards to nobody".into())
+    pub fn new(name: &str, _: &Session, _: Option<String>) -> Result<Self, String> {
+        names().insert(name.to_owned());
+        Ok(Self(name.to_owned()))
     }
     pub fn idle(&self) -> Duration {
         Duration::ZERO
     }
 }
+impl Drop for Served {
+    fn drop(&mut self) {
+        names().remove(&self.0);
+    }
+}
 
-/// There is none.
+/// `Desk` asks its own boards itself, so this only knows whether there is one.
 #[derive(Clone)]
-pub enum Remote {}
+pub struct Remote(String);
 
 impl Remote {
     pub fn connect(name: &str) -> Result<Self, String> {
-        Err(format!("no board called {name} is running; `load` starts one"))
+        let is_there = names().contains(name);
+        is_there.then(|| Self(name.to_owned())).ok_or_else(|| format!("no board called {name} is running; `load` starts one"))
     }
-    pub fn about(_: &str) -> Option<Value> {
-        None
+    pub fn about(name: &str) -> Option<Value> {
+        Self::connect(name).ok().map(|remote| json!({ "board": remote.0, "page": null }))
     }
-    pub fn wait_for_the_end(&self) {
-        match *self {}
-    }
+    pub fn wait_for_the_end(&self) {}
     pub fn call(&self, _: &str, _: &Map<String, Value>) -> Result<Value, String> {
-        match *self {}
+        Err(format!("{} does not answer any more", self.0))
     }
 }

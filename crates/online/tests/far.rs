@@ -59,7 +59,7 @@ impl Page {
     }
     /// How many dots of the display are lit. With `$ONLINE_PICTURES`, a folder, it is written there as well.
     fn lit(&self, name: &str) -> usize {
-        let screen = &self.live.screens["J2"];
+        let screen = &self.live.screens["DS1"];
         if let Some(folder) = std::env::var_os("ONLINE_PICTURES") {
             let head = format!("P6 {} {} 255\n", screen.width, screen.height);
             std::fs::write(Path::new(&folder).join(name), [head.as_bytes(), &screen.rgb].concat()).unwrap();
