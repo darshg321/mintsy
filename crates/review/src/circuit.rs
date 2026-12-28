@@ -164,17 +164,22 @@ impl Circuit {
 fn known(loaded: &Loaded) -> BTreeMap<String, Known> {
     let entries: BTreeMap<&str, &str> =
         loaded.coverage.iter().map(|part| (part.reference.as_str(), part.entry.as_str())).collect();
-    let category = |reference: &str| {
-        let head = loaded.library.head(entries.get(reference)?)?;
-        Some((head.category.clone(), head.description.clone()))
-    };
     let parts = loaded.spec.parts.iter().filter(|part| !part.external);
-    parts
-        .map(|part| {
-            let (category, about) = category(&part.reference).unwrap_or_default();
-            (part.reference.clone(), Known { model: part.model.clone(), category, about, params: part.params.clone() })
-        })
-        .collect()
+    let known = parts.map(|part| {
+        let id = entries.get(part.reference.as_str()).copied().unwrap_or_default();
+        let head = loaded.library.head(id);
+        // the figures of the entry count also where its model is missing or not compiled
+        let mut params = loaded.library.entry(id).map_or_else(Map::new, library::Entry::defaults);
+        params.extend(part.params.clone());
+        let own = Known {
+            model: part.model.clone(),
+            category: head.map_or_else(String::new, |head| head.category.clone()),
+            about: head.map_or_else(String::new, |head| head.description.clone()),
+            params,
+        };
+        (part.reference.clone(), own)
+    });
+    known.collect()
 }
 
 fn class(part: &Part, pads: &[Pad], known: Option<&Known>) -> Class {
