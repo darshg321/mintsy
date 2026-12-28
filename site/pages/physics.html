@@ -5,10 +5,11 @@ about: Edges that ring, supplies that sag, neighbours that couple and boards tha
 <p class="lead">A netlist joins pads with nothing in between. A board joins them with thin strips of copper that have length, width and neighbours. In boardsim that copper is part of the circuit, while your firmware runs.</p></header>
 
 <article class="tell wide">
-<section><h2>A clock that rings is two clocks</h2><div>
-<p>When a pin switches, the edge runs along the trace, comes back from its end, and rings. boardsim works out what arrives at each input, from the trace as it is drawn, what drives it, and what hangs on it.</p>
-<p>If the ringing crosses the threshold of the input once more, the chip has seen one clock too many. It then shifts one bit too many, answers with nonsense, and your firmware does what it does when a sensor answers with nonsense. You see the symptom that you would see on the bench, and a finding with the waveform.</p>
+<section><h2>A clock that rings is more than one clock</h2><div>
+<p>When a pin switches, the edge runs along the trace, comes back from its end, and rings. boardsim works out what arrives at each input, from the trace as it is drawn, what drives it, and what hangs on it. If the ringing crosses the threshold of the input once more, the chip has seen one clock too many. It shifts one bit too many and answers with nonsense, and your firmware has to live with that.</p>
+<p>This small board was drawn to show it. An ESP32-S3 asks a flash memory at the end of a long line for its number.</p>
 </div></section>
+<x-part name="clock"/>
 <x-part name="edge"/>
 
 <section><h2>Supplies that sag</h2><div>
@@ -18,7 +19,7 @@ about: Edges that ring, supplies that sag, neighbours that couple and boards tha
 
 <section><h2>What it radiates</h2><div>
 <p>Every edge that your firmware makes is counted, wire by wire, with its waveform, the loop that its current takes, and the cables that are plugged in. Out of that comes the field at a distance of three metres, against the limits of CISPR 32 and FCC class B for homes.</p>
-<p>It is an estimate and says so: the band is where the truth lies nine times out of ten. It tells you which wire to look at, before you pay for a day in a laboratory.</p>
+<p>It is an estimate and says so: the band is where the truth lies nine times out of ten, and it is wide. It tells you which wire to look at, before you pay for a day in a laboratory.</p>
 </div></section>
 <x-part name="spectrum"/>
 

@@ -35,7 +35,7 @@ def edge(data):
     top = max(range(len(volts)), key=lambda at: volts[at])
     words = (f'<text class="said" x="{x(end) - 8:.0f}" y="{y(data["high"]) + 20:.0f}" text-anchor="end">ideal wire</text>'
              f'<circle class="dot" cx="{x(top * step):.1f}" cy="{y(volts[top]):.1f}" r="4"/>'
-             f'<text class="said" x="{x(top * step) + 12:.0f}" y="{y(volts[top]) + 5:.0f}">as it arrives at {html.escape(data["pin"])}: up to {volts[top]:.2f} V</text>')
+             f'<text class="said" x="{x(top * step) + 12:.0f}" y="{y(volts[top]) + 5:.0f}">as it arrives at {html.escape(data["pin"])}: up to {volts[top]:.1f} V</text>')
     marks_x = [(at, f"{at:g}") for at in ticks(0, end, 6)]
     marks_y = [(at, f"{at:g}") for at in ticks(low, high, 4)]
     return frame(marks_x, marks_y, x, y, "nanoseconds", "volts", ideal + real + words, data["says"])

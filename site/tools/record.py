@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""What the site shows of signals and terminals, recorded on simulated boards: `site/tools/record.py PROGRAM`, the `boardsim` to use.
+"""What the site shows of signals and terminals, recorded on simulated boards: `site/tools/record.py PROGRAM [WHAT...]`, the `boardsim` to use, with
+its models compiled (`boardsim parts build`).
 
 It writes into data/: signals, what terminals said, all tools as `boardsim mcp` lists them, the help of every command, the guides for new parts. Settings and sessions of the user are not touched.
 """
@@ -37,7 +38,9 @@ def plain(*words):
 
 
 def load(program=None):
-    boardsim("load", ICE, "--name", "site", *(["--temporary"] if "--temporary" in plain("help", "load") else []))
+    answer = boardsim("load", ICE, "--name", "site", "--temporary")
+    if "have not been compiled" in json.dumps(answer):
+        raise SystemExit(f"first: {PROGRAM} parts build")
     if program:
         boardsim("program", "U6", EXAMPLES / program)
     boardsim("pause")
@@ -80,7 +83,11 @@ def signals():
 
     boardsim("run", 1)
     boardsim("pause")
-    pressed = edges("SW1.1", 0.012, [("hold", "SW1", "--react", 0)])
+    boardsim("hold", "SW1", "--react", 0)
+    both = boardsim("capture", "SW1.1", "D4.C", "--seconds", 0.012, full=True)["nets"]
+    pressed = both[0]
+    # The same press, followed to the light: the button at its net, and the pin of the LED that the FPGA pulls down.
+    out["follow"] = {"to": 2_000_000, "rows": [cut(net, 0, 2_000_000) for net in both]}
     times = [time for time, _ in pressed["edge_list"]]
     out["bounce"] = cut(pressed, 0, 3_000_000) | {
         "says": f"A button of the iCEBreaker goes down and bounces {len(times) // 2} times in {times[-1] / 1e6:.2f} ms",
@@ -113,7 +120,7 @@ def signals():
 def said():
     # Lines that are only progress are left out, everything else stays as it was printed.
     keep = lambda text: [line for line in text.split("\n") if line.strip() and "addr 0x" not in line and "exec" not in line]
-    boardsim("load", ICE, "--name", "site")
+    boardsim("load", ICE, "--name", "site", "--temporary")
     found = keep(plain("exec", "--", "lsusb"))
     wrote = keep(plain("exec", "--", "iceprog", EXAMPLES / "blink_count_shift.bin"))
     # iceprog repeats the three bytes of the number for as long as it reads.
@@ -122,15 +129,14 @@ def said():
         raise SystemExit("\n".join(wrote))
     boardsim("stop")
     # Two lines of the flash memory crossed, as somebody might have drawn them.
-    boardsim("load", ICE, "--name", "site", "--faults", "swap U5.2 U5.5")
+    boardsim("load", ICE, "--name", "site", "--temporary", "--faults", "swap U5.2 U5.5")
     boardsim("run", 1)
     swapped = [line for line in plain("findings").split("\n") if line.strip()]
     first = next(at for at, line in enumerate(swapped) if line.strip().startswith("error"))
     ends = [at for at, line in enumerate(swapped) if re.match(r"\s+(error|warning|note) ", line)][2:3] or [len(swapped)]
     boardsim("stop")
     # What an agent gets as the first answer about a bare project, without anything that describes how the board is used.
-    keep = ["--temporary"] if "--temporary" in plain("help", "load") else []
-    loaded = [re.sub(r"/\S*/", "", line.rstrip()) for line in plain("load", ICE, "--name", "icebreaker", *keep).split("\n") if line.strip() and not line.startswith("page")]
+    loaded = [re.sub(r"/\S*/", "", line.rstrip()) for line in plain("load", ICE, "--name", "icebreaker", "--temporary").split("\n") if line.strip() and not line.startswith("page")]
     plain("stop", "icebreaker")
     return {"swapped": [{"typed": 'boardsim load icebreaker --faults "swap U5.2 U5.5"', "answer": []}, {"typed": "boardsim findings", "answer": swapped[first:ends[0]]}],
             "loaded": [{"typed": "boardsim load icebreaker", "answer": loaded}],
@@ -138,30 +144,30 @@ def said():
 
 
 def physics():
-    """One edge and the spectrum of our own demo board, with its copper."""
-    demo = "boards/demo"
-    boardsim("load", demo, "--name", "site", "--temporary")
+    """A flash memory at the end of a long clock line, three times: with ideal wires, with the copper as it is drawn, and with a resistor in the line."""
+    long, runs, edge = "boards/long-clock", [], None
+    for title, words in (("Ideal wires", ["--physics", "ideal"]), ("The copper as it is drawn", []), ("The same, with 100 ohms at the processor", ["--faults", "value R1 100"])):
+        boardsim("load", long, "--name", "site", "--temporary", *words)
+        said = plain("serial", "read", "--seconds", 3)
+        line = next(line.strip() for line in said.split("\n") if "flash" in line.lower())
+        found = [one["text"] for one in boardsim("findings")["findings"] if one["severity"] in ("error", "warning")]
+        runs.append({"title": title, "said": line, "finding": next((text for text in found if "clocks" in text), None)})
+        if not words:
+            arrived = json.loads(plain("edge", "CLK", "--volts", "--json"))
+            at = max(arrived["arrives"], key=lambda at: len(at["sees"]))
+            end = round(60 / at["step_ns"])
+            edge = {"high": arrived["volts"], "step_ns": at["step_ns"], "volts": [round(volts, 3) for volts in at["volts"][:end]], "pin": at["pin"], "from": arrived["from"],
+                    "net": at["net"], "sees": at["sees"], "lowest": at["lowest"], "highest": at["highest"],
+                    "says": f"One edge of the clock as it arrives at {at['pin']}: it swings between {at['lowest']} and {at['highest']} volts and is seen as {len(at['sees'])} changes."}
+        boardsim("stop")
+
+    # What our demo board radiates while its program runs.
+    boardsim("load", "boards/demo", "--name", "site", "--temporary")
     boardsim("run", 1)
-    # The edge that rings most, among those that the program makes.
-    best = None
-    for net in boardsim("nets")["nets"]:
-        done = subprocess.run([PROGRAM, "edge", net["net"], "--volts", "--json"], cwd=ROOT, env=ENVIRONMENT, capture_output=True, text=True, timeout=60)
-        if done.returncode or not done.stdout.strip():
-            continue
-        found = json.loads(done.stdout)
-        for at in found["arrives"]:
-            if best is None or at["highest"] - found["volts"] > best[0]:
-                best = (at["highest"] - found["volts"], found, at)
-    _, found, at = best
     spectrum = boardsim("spectrum", "--all")
     boardsim("stop")
-    end = round(25 / at["step_ns"])
-    return {
-        "edge": {"high": found["volts"], "step_ns": at["step_ns"], "volts": [round(volts, 3) for volts in at["volts"][:end]], "pin": at["pin"], "from": found["from"], "net": at["net"],
-                 "says": f"An edge from {found['from']} on {at['net']}: {found['volts']} V with ideal wires, up to {at['highest']} V as it arrives at {at['pin']}"},
-        "spectrum": {"rows": spectrum["spectrum"], "worst": {key: spectrum[key] for key in ("mhz", "dbuv_per_m", "between", "limit", "verdict")},
-                     "wire": spectrum["wires"][0]},
-    }
+    return {"runs": runs, "edge": edge,
+            "spectrum": {"rows": spectrum["spectrum"], "worst": {key: spectrum[key] for key in ("mhz", "dbuv_per_m", "between", "limit", "verdict")}, "wire": spectrum["wires"][0]}}
 
 
 # What the front page shows of the review of our own demo board: of each kind the first three of these rules that it has something to say about.

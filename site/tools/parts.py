@@ -6,6 +6,7 @@ import textwrap
 import tomllib
 
 import charts
+import signals
 from marks import inline
 
 SIGNS = {
@@ -55,7 +56,7 @@ def quote(facts):
     """One figure of one entry, as the library has it."""
     entry = next(entry for entry in facts["entries"] if entry["name"] == "TMP117")
     rule, sheet = entry["rules"]["active_ua"], entry["datasheet"][0]
-    return (f'<div class="quote"><div><small>TMP117, supply current while it measures</small><p class="figure">{rule["value"]} µA</p></div>'
+    return (f'<div class="quote"><div><small>TMP117, supply current while it measures</small><p class="big">{rule["value"]} µA</p></div>'
             f'<div><small>{html.escape(sheet["title"])}, revision {html.escape(sheet["revision"])}, page {rule["page"]}, {html.escape(rule["source"])}</small>'
             f'<blockquote>{html.escape(rule["quote"])}</blockquote></div>'
             f'<div><small>Compared with the document by</small><p>somebody other than the author, {html.escape(entry["checked"].split(",")[0])}</p></div></div>')
@@ -241,15 +242,15 @@ def guide(name):
 def sizes(facts):
     """The packages with their size and sum, or what is to be said while there are none."""
     if not facts["packed"]:
-        return '<p class="notice">This copy of the site was built without the packages. <code>tools/release.sh</code> makes them, and the site picks them up.</p>'
+        return '<p class="notice">This copy of the site was built without the packages. <code>tools/release.sh</code> makes them in <code>.tools/linux/out</code>, and the site takes them from there.</p>'
     out = []
     kinds = {"deb": ("Pop!_OS, Ubuntu, Mint, Debian", "Open it, or type", "sudo apt install ./{}"),
-             "archive": ("Every other distribution", "Unpack it and run its install script. It needs no administrator.", "tar -xf {} && ./{}/install.sh")}
+             "archive": ("Every other distribution", "Unpack it and run its install script. It needs no administrator.", "tar -xf {}\n./{}/install.sh")}
     for kind, (title, how, command) in kinds.items():
         one = facts["packages"][kind]
         file = one["file"].name
         typed = command.format(file, re.sub(r"\.tar\..*", "", file))
-        out.append(f'<div><h2>{title}</h2><p><a class="button" href="files/{file}" download>Download {kind if kind == "deb" else "the archive"}, {one["size"]}</a></p>'
+        out.append(f'<div><h2>{title}</h2><p><a class="button" href="files/{file}" download>Download the {"package" if kind == "deb" else "archive"}, {one["size"]}</a></p>'
                    f'<p class="small quiet">{how}</p><pre class="said" tabindex="0"><b>{html.escape(typed)}</b></pre>'
                    f'<p class="sum"><span>SHA-256</span> {one["sum"]}</p></div>')
     return f'<div class="rows packages" style="--n:2">{"".join(out)}</div>'
@@ -313,12 +314,22 @@ def processors(facts):
     return html.escape(", ".join(names))
 
 
+def clock(facts):
+    """The same board three times: what its program says each time."""
+    if not (facts["here"] / "data/physics.json").exists():
+        return ""
+    columns = "".join(f'<div><h3>{html.escape(run["title"])}</h3><p class="heard">{html.escape(run["said"])}</p>'
+                      f'{"<p>" + html.escape(run["finding"]) + "</p>" if run["finding"] else ""}</div>' for run in data(facts, "physics")["runs"])
+    return (f'<div class="rows">{columns}</div><p class="under">What the firmware wrote to the serial port, and what boardsim found. A flash memory hangs on 33 cm of clock line. '
+            "Computed from the copper as it is drawn, with usual values for what the datasheets leave out.</p>")
+
+
 def edge(facts):
     if not (facts["here"] / "data/physics.json").exists():
         return ""
     found = data(facts, "physics")["edge"]
-    return (f'<figure class="figure">{charts.edge(found)}<figcaption>Our demo board: one edge from {html.escape(found["from"])} on the net {html.escape(found["net"])}, '
-            f"computed from the copper of that net.</figcaption></figure>")
+    return (f'<figure class="figure">{charts.edge(found)}<figcaption>One edge of that clock as it arrives at the flash memory, computed from the copper. '
+            f"The chip takes it for {len(found['sees'])} changes. One would be right.</figcaption></figure>")
 
 
 # CISPR 32 class B, quasi-peak at 3 m: 10 dB above the limits at 10 m.
@@ -336,7 +347,7 @@ def spectrum(facts):
     return f'<figure class="figure">{drawn}<figcaption>{html.escape(says)}</figcaption></figure>'
 
 
-PARTS = {"edge": edge, "spectrum": spectrum, "boards": boards, "credits": credits, "theme_credits": theme_credits, "processors": processors, "commands": commands, "tools": tools, "guide_entry": guide("entry"), "guide_model": guide("model"), "guide_test": guide("test"), "sizes": sizes,
+PARTS = {"clock": clock, "follow": lambda facts: signals.follow(facts["here"] / "data/signals.json"), "edge": edge, "spectrum": spectrum, "boards": boards, "credits": credits, "theme_credits": theme_credits, "processors": processors, "commands": commands, "tools": tools, "guide_entry": guide("entry"), "guide_model": guide("model"), "guide_test": guide("test"), "sizes": sizes,
          "themes": choices, "iceprog": said("iceprog"), "swapped": said("swapped"), "loaded": said("loaded"), "quote": quote, "verdicts": verdicts, "trial": trial,
          "gaps": gaps, "entry": entry, "proofs": proofs, "makers": makers, "folklore": folklore, "shelf": shelf, "limits": limits}
 

@@ -1,8 +1,8 @@
 //! Clips and pictures of the app for the site, without a window: `film BOARD WIDTHxHEIGHT@SCALE [light] [theme=NAME] [schematic|both] STEP...`
 //!
 //! What a step is, in real time, in which the board runs as well:
-//! `wait:0.5` (seconds), `key:Ctrl+P`, `text:u5`, `go:TO,0.6` (the pointer moves there in that time), `down` and `up` (its button; `down:Shift` and `up:Shift`), `click`,
-//! `zoom:1.5`, `away` (no pointer), `left:300`, `right:300`, `bottom:300` (sizes of the docks, 0 closes), `tool:NUMBER` (like Ctrl+1 and so on),
+//! `wait:0.5` (seconds), `key:Ctrl+P`, `text:u5`, `go:TO,0.6` and `by:0,-50,0.6` (the pointer moves there, or by so much, in that time), `down` and `up` (its button; `down:Shift` and `up:Shift`), `click`,
+//! `zoom:1.5`, `away` (no pointer), `left:300`, `right:300`, `bottom:300` (sizes of the docks, 0 closes), `tool:Review` (what is open below),
 //! `record:NET,NET`, `do:press {"part":"SW1"}` (any command), `save:FILE.png`, `film:FILE.mkv` (from here on) and `cut` (until here).
 //! TO is `600,300` or the name that a screen reader gets, like `Button SW1`. Sizes are those of a screen of scale 1.
 //!
@@ -83,8 +83,7 @@ fn main() -> Result<(), Fault> {
     }
     studio.app()?.docks.middle = middle;
     studio.pass(0.5)?;
-    for word in rest.iter().filter(|word| !matches!(word.as_str(), "light" | "both" | "schematic") && !word.starts_with("theme="))
-    {
+    for word in rest.iter().filter(|word| !matches!(word.as_str(), "light" | "both" | "schematic") && !word.starts_with("theme=")) {
         let (step, given) = word.split_once(':').unwrap_or((word, ""));
         studio.step(step, given).map_err(|why| format!("{word}: {why}"))?;
     }
@@ -125,6 +124,13 @@ impl Studio {
                 let to = self.place(to)?;
                 self.go(to, seconds.parse()?)?;
             }
+            "by" => {
+                let numbers: Vec<f32> = given.split(',').filter_map(|number| number.parse().ok()).collect();
+                let ([x, y, seconds], Some((at, _))) = (&numbers[..], self.harness.state().pointer) else {
+                    return Err("by:X,Y,SECONDS, once the pointer is somewhere".into());
+                };
+                self.go(at + vec2(*x, *y), f64::from(*seconds))?;
+            }
             "down" => self.button(true, given)?,
             "up" => self.button(false, given)?,
             "click" => {
@@ -153,14 +159,16 @@ impl Studio {
                     _ => docks.bottom_size = size,
                 }
             }
-            "tool" => self.key(&format!("Ctrl+{given}"))?,
+            "tool" => {
+                let docks = &mut self.app()?.docks;
+                docks.tool = gui::tools::Tool::ALL.into_iter().find(|tool| tool.title() == given);
+            }
             "record" => {
                 let nets: Vec<String> = given.split(',').map(str::to_owned).collect();
                 self.app()?.record(&nets);
             }
             "do" => {
-                let (command, given) =
-                    given.split_once(" {").map_or((given, "{}".to_owned()), |(name, rest)| (name, format!("{{{rest}")));
+                let (command, given) = given.split_once(" {").map_or((given, "{}".to_owned()), |(name, rest)| (name, format!("{{{rest}")));
                 // The table of commands wants names that stay; there are only a few in a film.
                 let command: &'static str = Box::leak(command.to_owned().into_boxed_str());
                 self.app()?.link.call(command, serde_json::from_str(&given)?)?;
@@ -173,18 +181,7 @@ impl Studio {
             "film" => {
                 let picture = self.harness.render()?;
                 let mut ffmpeg = Command::new("ffmpeg")
-                    .args([
-                        "-y",
-                        "-loglevel",
-                        "error",
-                        "-use_wallclock_as_timestamps",
-                        "1",
-                        "-f",
-                        "rawvideo",
-                        "-pix_fmt",
-                        "rgba",
-                        "-s",
-                    ])
+                    .args(["-y", "-loglevel", "error", "-use_wallclock_as_timestamps", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-s"])
                     .arg(format!("{}x{}", picture.width(), picture.height()))
                     .args(["-i", "-", "-fps_mode", "vfr", "-c:v", "libx264rgb", "-qp", "0", "-preset", "ultrafast", given])
                     .stdin(Stdio::piped())
@@ -263,8 +260,7 @@ impl Studio {
     }
 
     fn key(&mut self, words: &str) -> Result<(), Fault> {
-        let (held, name) =
-            words.rsplit_once('+').filter(|(before, after)| !before.is_empty() && !after.is_empty()).unwrap_or(("", words));
+        let (held, name) = words.rsplit_once('+').filter(|(before, after)| !before.is_empty() && !after.is_empty()).unwrap_or(("", words));
         let key = Key::from_name(name).ok_or("no such key")?;
         self.harness.key_press_modifiers(modifiers(held.split('+')), key);
         self.pass(0.0)

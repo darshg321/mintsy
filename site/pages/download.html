@@ -8,13 +8,14 @@ about: boardsim for Linux on x86-64: a package for Debian, Ubuntu and Pop!_OS, a
 
 <article class="tell wide after">
 <section><h2>What you need</h2><div>
-<p>A distribution from 2022 or later, with glibc 2.35: Ubuntu 22.04, Debian 12, Fedora 36, or newer. Wayland or X11, and OpenGL 3 or later.</p>
+<p>A distribution from 2022 or later, with glibc 2.35: Ubuntu 22.04, Debian 12, Fedora 36, or newer. Wayland or X11, OpenGL 3 or later, and {{installed}} of disk.</p>
+<p>So far it has been installed, used and removed on clean systems of {{tested}}.</p>
 <p>A board: a project of KiCad 7 or later, and its firmware if it has any.</p>
 </div></section>
 
 <section><h2>What it puts on your computer</h2><div>
 <p>The app, the command <code>boardsim</code>, the library with its models ready to run, a menu entry, and the file type of its projects. Your boards get folders that you choose. Your settings are in <code>~/.config/boardsim</code>.</p>
-<p>With the <code>.deb</code>, whoever sits at the computer can plug a simulated board into it, so that flashing tools and serial terminals find it. The driver for that is part of Linux and is loaded when it is first used. With the archive an administrator allows it once; <code>boardsim setup usb</code> prints the commands.</p>
+<p>With the <code>.deb</code>, whoever sits at the computer can plug a simulated board into it, so that flashing tools and serial terminals find it. The driver for that is part of Linux and is loaded when it is first used. For the archive, and over ssh, an administrator allows it once; <code>boardsim setup usb</code> prints the commands.</p>
 <p>It does not call home and does not look for updates.</p>
 </div></section>
 
@@ -22,7 +23,7 @@ about: boardsim for Linux on x86-64: a package for Debian, Ubuntu and Pop!_OS, a
 <p>Install a new version over the old one. Projects, settings and parts of your own stay.</p>
 <pre class="said" tabindex="0"><b>sudo apt remove boardsim</b>                         with the package
 <b>~/.local/lib/boardsim/install.sh --uninstall</b>      with the archive</pre>
-<p>What remains is yours: the projects where you put them, and your settings.</p>
+<p>What remains is yours: the projects where you put them, and your settings and parts in <code>~/.config/boardsim</code>. Notes in <code>~/.local/state/boardsim</code> and <code>~/.cache/boardsim</code> can be deleted.</p>
 </div></section>
 
 <section id="try"><h2>Without installing</h2><div>

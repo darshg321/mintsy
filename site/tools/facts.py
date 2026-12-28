@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import tomllib
+from pathlib import Path
 
 
 def read(file, otherwise):
@@ -37,8 +38,9 @@ def all(root, here):
     facts["commands"] = len(read(here / "data/table.json", []))
     # Packages and the online version are there only after somebody has built them.
     packages = {}
-    for kind, pattern in (("deb", "*.deb"), ("archive", "*.tar.*")):
-        found = sorted((root / "target/package").glob(pattern), key=os.path.getmtime) if (root / "target/package").is_dir() else []
+    folder = Path(os.environ.get("PACKAGES", root / ".tools/linux/out"))
+    for kind, pattern in (("deb", f"boardsim_{version}_*.deb"), ("archive", f"boardsim-{version}-*.tar.xz")):
+        found = sorted(folder.glob(pattern), key=os.path.getmtime)
         if found:
             data = found[-1].read_bytes()
             packages[kind] = {"file": found[-1], "size": size(len(data)), "sum": hashlib.sha256(data).hexdigest()}

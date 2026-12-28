@@ -109,7 +109,8 @@ img, video, svg { display: block; max-width: 100%; height: auto; }
 
 /* A signal of a board, between two ideas */
 .signal { position: relative; height: 62px; overflow-x: clip; }
-.signal svg { position: absolute; left: 50%; top: 0; width: 3000px; max-width: none; height: 40px; margin-left: -1500px; overflow: visible; }
+/* What was recorded begins where the text does, or a little before; the line itself goes from one edge of the screen to the other. */
+.signal svg { position: absolute; left: calc((100% - var(--wide)) / 2 - var(--from)); top: 0; width: 4400px; max-width: none; height: 40px; overflow: visible; }
 .signal path { fill: none; stroke: var(--trace); stroke-width: 1; vector-effect: non-scaling-stroke; shape-rendering: crispEdges; }
 .signal path.soft { shape-rendering: auto; }
 .signal p { position: absolute; bottom: 0; left: 0; right: 0; width: var(--wide); margin-inline: auto; display: flex; justify-content: space-between; gap: 1rem; font: .7rem/1.3 var(--mono); color: var(--dim); white-space: nowrap; }
@@ -188,7 +189,7 @@ img, video, svg { display: block; max-width: 100%; height: auto; }
 .quote { border: 1px solid var(--rim); border-radius: 8px; background: var(--panel); overflow: hidden; }
 .quote > * { padding: 1.25rem 1.5rem 1.35rem; }
 .quote > * + * { border-top: 1px solid var(--line); }
-.quote .figure { font: 400 2.1rem/1.2 var(--sign); letter-spacing: -.02em; }
+.quote .big { font: 400 2.1rem/1.2 var(--sign); letter-spacing: -.02em; }
 .quote small { display: block; font: .74rem/1.5 var(--mono); color: var(--dim); }
 .quote blockquote { margin: .3rem 0 0; font-size: 1.05rem; }
 
@@ -261,7 +262,7 @@ th:last-child, td:last-child { padding-right: 0; }
 
 .packages > div > * + * { margin-top: 1rem; }
 .packages h2 { font-size: 1.6rem; }
-.sum { font: .72rem/1.6 var(--mono); overflow-wrap: anywhere; }
+.rows .sum { font: .72rem/1.6 var(--mono); overflow-wrap: anywhere; }
 .sum span { display: block; }
 .notice { border: 1px solid var(--rim); border-radius: 8px; padding: 1rem 1.3rem; color: var(--dim); max-width: 46rem; }
 .after { margin-top: clamp(36px, 4vw, 64px); }
@@ -327,3 +328,5 @@ th:last-child, td:last-child { padding-right: 0; }
 .chart .dot { fill: var(--accent); stroke: var(--ground); stroke-width: 2; }
 .figure { margin: 0 0 clamp(36px, 4vw, 60px); }
 .figure figcaption { margin-top: .6rem; color: var(--dim); font-size: .88rem; max-width: 46rem; }
+.rows .heard { font: .92rem/1.6 var(--mono); color: var(--ink); margin: .7rem 0 .6rem; }
+.rows + .under { margin-top: .85rem; }
