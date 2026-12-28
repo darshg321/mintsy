@@ -11,6 +11,7 @@ mod font;
 mod geometry;
 mod harness;
 mod identify;
+pub mod layout;
 mod netlist;
 mod pcb;
 mod saved;
