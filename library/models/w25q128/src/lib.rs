@@ -198,7 +198,7 @@ pub struct W25q128 {
 
 pub fn new(spec: &PartSpec) -> Box<dyn Part> {
     // 8.1.1: -IM and -JM parts answer 7018h and leave the factory with QE = 0.
-    let upper = spec.value.to_uppercase();
+    let upper = spec.param_str("part_number", &spec.value).to_uppercase();
     let hold_variant = ["IM", "JM"].iter().any(|suffix| upper.trim_end_matches(['Q', '*']).ends_with(suffix));
     let id = spec.reference.bytes().fold(0xD1_5EA5_ED00_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01B3));
     let size = (spec.param_f64("capacity_kb", SIZE_KB).clamp(64.0, 16384.0) as u32 * 1024).next_power_of_two();

@@ -99,6 +99,13 @@ pub fn identify(library: &Library, component: &Component) -> Identified {
             Ok(identified) if near_miss.is_some() && identified.coverage.status == Status::Unmodelled => break,
             Ok(mut identified) => {
                 identified.coverage.entry.clone_from(entry);
+                // a model may want to know more than its entry says, like the version in the last letters
+                if let (Some(part), Some((_, text))) = (&mut identified.part, texts.get(*at))
+                    && *text != component.value
+                    && library.head_of(way).rank == 0
+                {
+                    part.params.entry("part_number").or_insert_with(|| (*text).into());
+                }
                 if library.head_of(way).rank == 0 {
                     identified.findings.extend(disagreement(library, component, &texts, &all, (entry, captures, *at)));
                 }

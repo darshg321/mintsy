@@ -667,3 +667,20 @@ fn a_function_called_like_a_ball_is_no_contradiction() {
     let drawn = pins.map(|(pad, name, _)| (pad, name));
     assert_eq!(pinout::contradictions(&drawn, &roles, &BTreeMap::new()), []);
 }
+
+/// Size, supply and ID of a memory follow its number: Winbond's 1.8 V versions and Micron's are other chips with other IDs.
+#[test]
+fn memories_are_taken_by_their_whole_number() {
+    let entry = |value: &str| identified(&part("U2", value, "x:FLASH", "x:SOIC-8", FLASH)).coverage.entry;
+    let sizes = [("W25Q16JVUXIQ", "w25q16"), ("W25Q32JVSSIQ", "w25q32"), ("W25Q64FVSSIG", "w25q64"), ("W25Q128", "w25q128")];
+    for (value, wanted) in sizes {
+        assert_eq!(entry(value), wanted, "{value}");
+    }
+    for value in ["W25Q16JWSNIQ", "W25Q32FWSSIG", "W25Q64DWSSIG", "W25Q128JWSIQ", "W25Q256JVEIQ", "MT29F1G01ABBFDWB"] {
+        assert_eq!(entry(value), "", "{value}");
+    }
+    // the last letters say how it leaves the factory, also where only the order number has them
+    let mut component = part("U2", "16 MB flash", "Memory_Flash:W25Q128JVS", "x:SOIC-8", FLASH);
+    component.fields = BTreeMap::from([("MPN".to_owned(), "W25Q128JVSIM".to_owned())]);
+    assert_eq!(identified(&component).part.unwrap().param_str("part_number", ""), "W25Q128JVSIM");
+}

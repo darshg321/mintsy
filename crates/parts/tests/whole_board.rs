@@ -50,7 +50,9 @@ fn a_dead_supply_is_told_once_and_explains_the_silence_behind_it() {
     assert_eq!(found(&fabric), [("silent U3".to_owned(), None)], "too early to judge the supply");
     run(&mut fabric, 2_000);
     let supply = fabric.findings().iter().position(|f| f.brief() == "power U3 +3V3").unwrap();
-    assert_eq!(fabric.findings()[supply].severity, Severity::Warning);
+    // not even a connector leads there, so nobody can feed it
+    assert_eq!(fabric.findings()[supply].severity, Severity::Error);
+    assert!(fabric.findings()[supply].message.contains("nothing supplies +3V3"), "{:#?}", fabric.findings());
     assert_eq!(fabric.findings()[0].cause, Some(supply), "{:#?}", fabric.findings());
     assert_eq!(fabric.findings().iter().filter(|f: &&Finding| f.nets == ["+3V3"]).count(), 1);
 }

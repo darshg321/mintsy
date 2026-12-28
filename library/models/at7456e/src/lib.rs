@@ -202,7 +202,7 @@ pub struct At7456e {
 }
 
 pub fn new(spec: &PartSpec) -> Box<dyn Part> {
-    let small = spec.value.to_uppercase().contains("MAX7456");
+    let small = spec.param_str("part_number", &spec.value).to_uppercase().contains("MAX7456");
     let characters = if spec.param_f64("chars", if small { 256.0 } else { 512.0 }) > 256.0 { 512 } else { 256 };
     let mut sheet = Sheet::read(spec);
     if small {

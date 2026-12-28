@@ -300,13 +300,17 @@ pub fn plugs(world: &mut World, _args: &Args) -> Result {
         all.push(entry);
     }
     // a model that no board has used yet is not loaded only to be listed
-    let modules = library::Library::built_in()?.heads().filter(|entry| entry.category == "modules");
+    let library = library::Library::built_in()?;
+    let modules = library.heads().filter(|entry| entry.category == "modules").map(|entry| (&entry.model, &entry.model));
+    // displays are sold on boards of their own
+    let displays = library.heads().filter(|entry| entry.category == "displays").map(|entry| (&entry.id, &entry.model));
     let roles = |model: &str| {
         models::known(model).map_or(json!("not loaded: `plug` without `wires` tells them"), |model| json!(model.roles))
     };
-    let known: Map<String, Value> = modules.map(|entry| (entry.model.clone(), roles(&entry.model))).collect();
+    let known: Map<String, Value> = modules.chain(displays).map(|(name, model)| (name.clone(), roles(model))).collect();
     Ok(Answer::Now(json!({
         "plugs": all, "models_and_their_wires": known,
-        "more": "also a Switch, Led or Resistor on two wires; `plug` without `wires` says what the contacts of a model are called",
+        "more": "also any chip of the library by its name, with the wires that it has, and a Switch, Led or Resistor on two wires; \
+                 `plug` without `wires` says what the contacts are called",
     })))
 }
