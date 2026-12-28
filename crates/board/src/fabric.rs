@@ -209,6 +209,7 @@ impl Fabric {
                     processor,
                     watched: false,
                     logic_only: false,
+                    own_source: false,
                     late: false,
                 });
                 core.pin_info.push(PinInfo {
