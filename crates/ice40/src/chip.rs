@@ -214,6 +214,7 @@ impl Ice40 {
         match *event {
             PinEvent::Level { pin, level, .. } => {
                 if let Some(place) = self.pins.pad_at(pin) {
+                    let level = self.pins.decide(board, place, level);
                     let before = std::mem::replace(&mut self.pins.pads[place].level, level);
                     if let Some(user) = &mut self.user {
                         user.hear(place, level);

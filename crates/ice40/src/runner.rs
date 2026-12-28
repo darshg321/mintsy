@@ -64,23 +64,30 @@ impl Runner {
     /// Lets the clocks run until `until` or the first change of a watched wire, and returns that time.
     #[inline]
     pub fn run(&mut self, sources: &mut Sources, until: Ns) -> Ns {
-        let should_change = match &self.waves {
-            Some(waves) if self.by_waves => waves.is_interrupted(),
-            Some(_) => self.calm > self.calm_enough,
-            None => false,
-        };
-        if should_change {
-            self.hand_over(sources);
+        loop {
+            let should_change = match &self.waves {
+                Some(waves) if self.by_waves => waves.is_interrupted(),
+                Some(_) => self.calm > self.calm_enough,
+                None => false,
+            };
+            if should_change {
+                self.hand_over(sources);
+            }
+            let time = self.run_on(sources, until);
+            // the other possibility is that nothing has disturbed the event evaluator for a long time
+            if time >= until || self.has_changed() {
+                return time;
+            }
         }
-        self.run_on(sources, until)
     }
-    /// The same without looking whether the other one would do better.
+    /// The same without looking whether the other one would do better. It may stop earlier to ask that.
     #[inline]
     pub fn run_on(&mut self, sources: &mut Sources, until: Ns) -> Ns {
         match &mut self.waves {
             Some(waves) if self.by_waves => sources.run_waves(waves, until),
             _ => {
-                let (time, edges) = sources.run_events(&mut self.events, until);
+                let budget = self.calm_enough.saturating_sub(self.calm).max(1) + 1;
+                let (time, edges) = sources.run_events(&mut self.events, until, budget);
                 self.calm += edges;
                 time
             }
