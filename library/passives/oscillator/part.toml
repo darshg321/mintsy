@@ -1,0 +1,25 @@
+name = "Clock modules"
+description = "Crystal oscillators with a supply and a logic output, by symbol or pin names"
+status = "assumed"
+generic = true
+rank = 58
+leaves_out = "tolerance, jitter, supply current"
+model = "Oscillator"
+value = "hz"
+assumed = "typical 1.8 V to 3.3 V clock module, not taken from this part's datasheet"
+params = { vin_min = 1.62, vin_max = 3.63, start_ms = 5.0 }
+
+[functions]
+VDD = ["VCC", "V+", "VS"]
+GND = ["VSS", "GND*"]
+OUT = ["OUTPUT", "CLK", "CLKOUT"]
+OE = ["EN", "ST", "E/D", "INH", "TRI*", "STBY"]
+NC = ["NC*"]
+
+[[match]]
+when = [
+  { symbol = ["Oscillator:*"], named = ["GND", "OUT"] },
+  { symbol = ["*:*Osc*"], named = ["GND", "OUT"] },
+  { refs = ["X", "Y", "XO", "OSC"], named = ["GND", "OUT", "VDD"] },
+  { refs = ["X", "Y", "XO", "OSC"], named = ["GND", "OUT", "VCC"] },
+]

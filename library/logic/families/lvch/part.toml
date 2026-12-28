@@ -17,3 +17,5 @@ levels = { value = [{ from = 0, share = [0.35, 0.65] }, { from = 1.96, share = [
 ohms = { value = 23, page = 8, source = "VOL at most at 24 mA, as a resistance", quote = "IOL = 24 mA, VI = VIL 3 V 3 V 0.55", derived = "0.55 V / 24 mA = 23 ohms" }
 input_max = { value = 6.5, page = 6, source = "absolute maximum ratings, whatever the supply is", quote = "VI Input voltage (2) I/O ports (B port) –0.5 6.5 V" }
 open_input = { value = "hold", page = 1, source = "features: an open data input keeps its last level", quote = "Bus Hold on Data Inputs", derived = "bus hold" }
+pin_pf = { value = 4, page = 9, source = "electrical characteristics, typical", quote = "4 5 pF" }
+rise_ns = { value = 0.51, source = "TI's IBIS model SCEM235 of the SN74LVCH245A, LVCH245A_IO_33, typical at 3.3 V, https://www.ti.com/lit/zip/scem235", quote = "dV/dt_r 1.94/3.03E-10", derived = "the faster edge from 20 to 80 %, over 0.6 for 0 to 100 %" }

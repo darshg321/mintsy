@@ -1,12 +1,85 @@
 [
-  {"folder": "icebreaker", "picture": "board-icebreaker", "name": "iCEBreaker v1.0e", "by": "Piotr Esden-Tempski, 1BitSquared", "licence": "CC BY-SA 4.0",
-   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
-   "alt": "The iCEBreaker from above, green, with an FPGA standing on its corner in the middle and three buttons at the right.",
-   "about": "An FPGA board for learning: iCE40UP5K, FT2232H, flash memory.",
-   "runs": "Two example designs of its makers, loaded by the FPGA from the flash on the board. The stock iceprog writes and verifies them over USB, and a serial terminal gets its text back."},
-  {"folder": "icepi-zero", "picture": "board-icepi-zero", "name": "Icepi Zero v1.3", "by": "Cheng Yao", "licence": "Solderpad Hardware License v2.1",
-   "licence_url": "https://solderpad.org/licenses/SHL-2.1/", "when": "icepi",
-   "alt": "The Icepi Zero from above, a long narrow board with an FPGA, a memory chip and sockets along its lower edge.",
-   "about": "An FPGA board of the size of a Raspberry Pi Zero: ECP5, SDRAM, mini HDMI, microSD.",
-   "runs": "The maker's example design draws its picture on an HDMI monitor."}
+ {
+  "folder": "icebreaker",
+  "picture": "board-icebreaker",
+  "name": "iCEBreaker v1.0e",
+  "by": "Piotr Esden-Tempski, 1BitSquared",
+  "licence": "CC BY-SA 4.0",
+  "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "alt": "The iCEBreaker from above, green, with an FPGA standing on its corner in the middle and three buttons at the right.",
+  "about": "An FPGA board for learning: iCE40UP5K, FT2232H, flash memory.",
+  "runs": "Two example designs of its makers, loaded by the FPGA from the flash on the board. The stock iceprog writes and verifies them over USB, and a serial terminal gets its text back."
+ },
+ {
+  "folder": "icepi-zero",
+  "picture": "board-icepi-zero",
+  "name": "Icepi Zero v1.3",
+  "by": "Cheng Yao",
+  "licence": "Solderpad Hardware License v2.1",
+  "licence_url": "https://solderpad.org/licenses/SHL-2.1/",
+  "when": "icepi",
+  "alt": "The Icepi Zero from above, a long narrow board with an FPGA, a memory chip and sockets along its lower edge.",
+  "about": "An FPGA board of the size of a Raspberry Pi Zero: ECP5, SDRAM, mini HDMI, microSD.",
+  "runs": "The maker's example design draws its picture on an HDMI monitor."
+ },
+ {
+  "folder": "lumenpnp",
+  "picture": "board-lumenpnp",
+  "when": "lumenpnp",
+  "name": "LumenPnP motherboard",
+  "by": "Opulo",
+  "licence": "CERN-OHL-W v2",
+  "licence_url": "https://ohwr.org/cern_ohl_w_v2.txt",
+  "alt": "The motherboard of a pick-and-place machine from above, with six motor drivers in two columns at the right.",
+  "about": "The controller of an open pick-and-place machine: STM32F407, six stepper drivers, 24 V.",
+  "runs": "It comes up on its 24 V supply."
+ },
+ {
+  "folder": "icey",
+  "picture": "board-icey",
+  "when": "own_boards",
+  "name": "Icey",
+  "by": "the author of boardsim",
+  "alt": "Icey from above, a square FPGA board.",
+  "about": "An FPGA board: iCE40, FT2232H, flash, SD card, USB host, VGA.",
+  "runs": "Its own demos draw on a VGA monitor. The faults that the real board had are found here as well."
+ },
+ {
+  "folder": "ultisense",
+  "picture": "board-ultisense",
+  "when": "own_boards",
+  "name": "Ultisense",
+  "by": "the author of boardsim",
+  "alt": "Ultisense from above, with a radio module and many small sensors.",
+  "about": "An ESP32-S3 with a battery, speakers and many sensors.",
+  "runs": "Its Arduino firmware finds the sensors on their buses and reads them."
+ },
+ {
+  "folder": "mini-air",
+  "picture": "board-mini-air",
+  "when": "own_boards",
+  "name": "Mini-Air",
+  "by": "the author of boardsim",
+  "alt": "Mini-Air from above, a small flight controller.",
+  "about": "A flight controller for small drones: STM32F405, gyroscope, barometer, video overlay.",
+  "runs": "Betaflight flies it on simulated motors."
+ },
+ {
+  "folder": "demo",
+  "picture": "demo",
+  "ours": true,
+  "name": "The demo board",
+  "alt": "The demo board: a display that shows a temperature, eight lights, three buttons and a knob.",
+  "about": "STM32F405, a display, a pressure sensor, a knob, buttons and eight lights.",
+  "runs": "Drawn to have something of everything that one can press, turn and read. It comes with boardsim, and with the online version."
+ },
+ {
+  "folder": "long-clock",
+  "picture": "board-long-clock",
+  "ours": true,
+  "name": "A clock line that is too long",
+  "alt": "A small board on which one line runs to and fro many times between a radio module and a memory chip.",
+  "about": "An ESP32-S3 and a flash memory, 33 cm of trace apart.",
+  "runs": "Right in the schematic, right for every check of KiCad, and it reads nonsense. The physics of the copper says why."
+ }
 ]

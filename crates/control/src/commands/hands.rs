@@ -83,8 +83,16 @@ fn list(names: &[String]) -> String {
 
 /// A part that can be used like this. Any other one gets the list of those that can.
 fn wanted(world: &mut World, args: &Args, what: &str, fits: fn(Grip) -> bool) -> Result<(String, Grip)> {
-    let given = args.must("part");
     let all = touchable(world);
+    // the button of a module is pressed by the name of the module
+    let of_kind = all.iter().filter(|(_, grip)| fits(*grip)).map(|(part, _)| part.as_str());
+    let given = match kicad::inside::meant(args.must("part"), of_kind) {
+        Ok(only) => only,
+        Err(several) if several.len() > 1 => {
+            return Err(format!("{} has more than one {what}: {}", args.must("part"), several.join(", ")));
+        }
+        Err(_) => args.must("part"),
+    };
     if let Some((part, grip)) = all.iter().find(|(part, _)| part.eq_ignore_ascii_case(given)) {
         if fits(*grip) {
             return Ok((part.clone(), *grip));
@@ -94,7 +102,7 @@ fn wanted(world: &mut World, args: &Args, what: &str, fits: fn(Grip) -> bool) ->
             _ => format!("{part} stays where it is put: use `switch {part}`"),
         });
     }
-    let fitting: Vec<String> = all.into_iter().filter(|(_, grip)| fits(*grip)).map(|(part, _)| part).collect();
+    let fitting: Vec<String> = all.iter().filter(|(_, grip)| fits(*grip)).map(|(part, _)| part.clone()).collect();
     let there = world.loaded.coverage.iter().any(|part| part.reference.eq_ignore_ascii_case(given));
     let why = if there { format!("{given} is no {what}") } else { format!("no part {given}") };
     Err(format!("{why}; there are: {}", list(&fitting)))

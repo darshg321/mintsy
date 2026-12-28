@@ -316,16 +316,21 @@ impl Common {
         }
     }
 
-    fn power_up(&mut self, ctx: &mut Ctx, analog: &[&str]) {
-        let volts: Vec<f64> = self.supplies.iter().map(|(supply, _)| ctx.volts(*supply).unwrap_or(0.0)).collect();
-        for (volts, [_, highest]) in volts.iter().zip(&self.sheet.supplies) {
-            if *volts > highest + 0.05 {
+    /// Once the chip is ready. In the moment when a board is switched on nothing draws current yet, and a rail may stand higher than it
+    /// ever does again.
+    fn check_supplies(&self, ctx: &mut Ctx) {
+        for ((supply, _), [_, highest]) in self.supplies.iter().zip(&self.sheet.supplies) {
+            if ctx.volts(*supply).unwrap_or(0.0) > highest + 0.05 {
                 let name = &self.reference;
                 ctx.report(Severity::Error, Kind::Limits, &[name], || {
                     format!("{name} runs above its {highest:.1} V limit and may be damaged")
                 });
             }
         }
+    }
+
+    fn power_up(&mut self, ctx: &mut Ctx, analog: &[&str]) {
+        let volts: Vec<f64> = self.supplies.iter().map(|(supply, _)| ctx.volts(*supply).unwrap_or(0.0)).collect();
         self.io_volts = volts.get(self.io_supply).copied().unwrap_or(3.3);
         if self.sheet.regulated > 0.0 {
             let supply = self.io_volts;
@@ -436,6 +441,7 @@ impl<D: Device> Shell<D> {
         if held || time == 0 {
             io.cancel(READY);
             io.common.ready = !held;
+            io.common.check_supplies(io.ctx);
         }
         if io.common.ready {
             device.ready(&mut io);
@@ -513,6 +519,7 @@ impl<D: Device> Part for Shell<D> {
     fn on_timer(&mut self, ctx: &mut Ctx, token: u32) {
         let (device, mut io) = self.split(ctx);
         if token == READY {
+            io.common.check_supplies(io.ctx);
             io.common.ready = true;
             device.ready(&mut io);
         } else {

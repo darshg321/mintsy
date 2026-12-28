@@ -7,6 +7,7 @@ mod discrete;
 mod fet;
 mod inputs;
 mod logic;
+mod oscillator;
 mod passive;
 mod power;
 mod power_switch;
@@ -50,6 +51,7 @@ pub fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
         "Thermistor" => Box::new(inputs::Thermistor::new(spec)),
         "Potentiometer" => Box::new(inputs::Potentiometer::new(spec)),
         "Selector" => Box::new(switch::Selector::new(spec)),
+        "Oscillator" => Box::new(oscillator::Oscillator::new(spec)),
         "Relay" => Box::new(inputs::Relay::new(spec)),
         // plug-in modules
         "Speaker" => Box::new(speaker::Speaker::new(spec)),

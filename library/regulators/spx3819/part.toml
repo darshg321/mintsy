@@ -32,6 +32,7 @@ enable_volts = { value = 2.0, page = 3, source = "electrical specifications, VIH
 disable_volts = { value = 0.4, page = 3, source = "electrical specifications, VIL", quote = "Input Voltage Level Logic Low 0.4 V OFF" }
 en_float = { value = false, page = 3, source = "pin description", quote = "logic low or open = shutdown", derived = "off when it is open" }
 quiescent_ua = { value = 90, page = 2, source = "electrical specifications, ground pin current at 100 µA, typical", quote = "90 150 IL = 100µA" }
+source_nh = { value = 400, page = 7, source = "figure 17, read from the plot", quote = "Load Transient Response for 3.3V Device", derived = "0.1 V for 500 mA with 10 uF: (V / I)^2 * C" }
 
 [[package]]
 footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-353*", "*SOT-25*", "*TSOT*"]

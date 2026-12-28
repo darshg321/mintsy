@@ -33,6 +33,7 @@ revision = { value = 0, source = "not in the datasheet: table 88 leaves it open"
 bytes = { value = 512, page = 15, source = "table 5", quote = "ST25DV04KC 007Fh 01FFh 0Fh", derived = "the last byte is 1FF hex, so 512" }
 ic_reference = { value = 80, page = 65, source = "table 84, and product code in table 86", quote = "ST25DV04KC-IE: 50h", derived = "50 hex = 80" }
 supply_ua = { value = 76, page = 143, source = "ICC1_PON at 3.3 V, typical", quote = "VCC = 3.3 V - 76 100 µA" }
+pin_pf = { value = 6, page = 142, source = "DC characteristics, at most; SDA has 8", quote = "CIN Input capacitance (other pins) - 6 pF" }
 
 [[package]]
 footprint = ["*SO-8*", "*SOIC-8*", "*SOP-8*", "*DFN-8*", "*SON-8*"]
