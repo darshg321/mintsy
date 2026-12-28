@@ -525,3 +525,16 @@ fn a_resonator_with_three_legs_is_a_crystal() {
     let roles: Vec<&str> = found.pins.iter().map(|pin| pin.name.as_str()).collect();
     assert_eq!((found.model.as_str(), found.param_f64("hz", 0.0), roles), ("Crystal", 16e6, vec!["OSC1", "GND", "OSC2"]));
 }
+
+/// The value names the part. The symbol may be that of a relative with the same pins, also one that has an entry of its own.
+#[test]
+fn the_value_beats_the_name_of_the_symbol() {
+    let pads: Pads = &[("1", "+", "/A"), ("2", "V-", "GND"), ("3", "-", "/B"), ("4", "", "/B"), ("5", "V+", "+5V")];
+    let model = |value: &str, symbol: &str| {
+        identified(&part("U1", value, symbol, "Package_TO_SOT_SMD:SOT-23-5", pads)).part.unwrap().model
+    };
+    assert_eq!(model("LMV321", "Amplifier:LMV331"), "OpAmp");
+    assert_eq!(model("LMV331", "Amplifier:LMV321"), "Comparator");
+    // a value that says nothing leaves it to the symbol
+    assert_eq!(model("comparator", "Amplifier:LMV331"), "Comparator");
+}
