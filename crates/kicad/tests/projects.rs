@@ -155,7 +155,11 @@ fn the_project_folder_is_not_written_to() {
     let copy = load(&schematic, Source::Schematic, &[]);
     let after = state();
     std::fs::remove_dir_all(&dir).unwrap();
-    assert_eq!(copy.map(|copy| copy.spec.parts.len()), Some(97), "the project file is optional");
+    let (plugs, soldered): (Vec<_>, Vec<_>) = copy.unwrap().spec.parts.into_iter().partition(|part| part.external);
+    assert_eq!(soldered.len(), 97, "the project file is optional");
+    // no board.toml says what is plugged in, so the connectors have what fits them
+    let plugs: Vec<_> = plugs.iter().map(|plug| (plug.reference.as_str(), plug.pulled_out)).collect();
+    assert_eq!(plugs, [("BATTERY-J1", false), ("CABLE-U9", false)]);
     assert_eq!(before, after);
 }
 

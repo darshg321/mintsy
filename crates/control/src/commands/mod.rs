@@ -91,6 +91,8 @@ const FAULTS: Arg = may(
     "break something first: \"cut U2.1\", \"swap U2.13 U2.14\", \"short /SCL GND\", \"value R23 10k\", \"remove R19\", \"move ESC1.M1 J2.4\"",
 );
 const PART: Arg = need("part", Kind::Text, "reference of a part or plug, like U1");
+const REACT: Arg =
+    may("react", Kind::Number, "milliseconds the board gets to react before the answer, 200 otherwise; with 0 no time passes");
 const PORT: Arg = may("port", Kind::Text, "which serial port: its number, or a part of its name; needed if several are open");
 
 pub fn all() -> &'static [Command] {
@@ -160,21 +162,21 @@ static COMMANDS: &[Command] = &[
     ], Does::Board(act::set)),
     command("controls", "What a hand can do on the board: buttons, switches, knobs and plugs, with their state", &[], Does::Board(hands::controls)),
     command("press", "Press a push button and let it go; says what changed meanwhile and afterwards", &[
-        PART, may("ms", Kind::Number, "how long, in milliseconds; 100 otherwise"),
+        PART, may("ms", Kind::Number, "how long, in milliseconds; 100 otherwise"), REACT,
     ], Does::Board(hands::press)),
-    command("hold", "Press a push button and keep it down until `release`, for example to press another one meanwhile", &[PART], Does::Board(hands::hold)),
-    command("release", "Let a held button go", &[PART], Does::Board(hands::release)),
+    command("hold", "Press a push button and keep it down until `release`, for example to press another one meanwhile", &[PART, REACT], Does::Board(hands::hold)),
+    command("release", "Let a held button go", &[PART, REACT], Does::Board(hands::release)),
     command("switch", "Move a switch, jumper or knob, which stays there", &[
-        PART, may("position", Kind::Any, "on or off, a number from `controls`, or 0 to 1 for a knob; the other position otherwise"),
+        PART, may("position", Kind::Any, "on or off, a number from `controls`, or 0 to 1 for a knob; the other position otherwise"), REACT,
     ], Does::Board(hands::switch)),
     command("plug", "Put a cable, battery, card or module into its connector while the board runs; with `model`, something new", &[
         need("part", Kind::Text, "the connector or the plug, from `controls`; for something new a name of its own, like CARD1"),
         may("model", Kind::Text, "something new: what it is; `plugs` lists the models. The board starts again with it"),
         may("wires", Kind::Table, "its contacts and where they go: {\"VBUS\": \"J1.A4\", \"GND\": [\"J1.A1\", \"J1.A12\"]}"),
-        may("params", Kind::Table, "its figures, like {\"volts\": 5}"),
+        may("params", Kind::Table, "its figures, like {\"volts\": 5}"), REACT,
     ], Does::Board(hands::plug)),
     command("unplug", "Pull a cable, battery, card or module out of its connector while the board runs", &[
-        need("part", Kind::Text, "the connector or the plug, from `controls`"),
+        need("part", Kind::Text, "the connector or the plug, from `controls`"), REACT,
     ], Does::Board(hands::unplug)),
     command("plugs", "What is plugged in or fits, and what else there is to plug in", &[], Does::Board(hands::plugs)),
     command("fault", "Break something, and switch the board on again with it", &[need("fault", Kind::Text, "like \"cut U2.1\" or \"short /SCL GND\"")], Does::Board(act::fault)),

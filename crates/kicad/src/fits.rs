@@ -1,5 +1,5 @@
 //! What goes into the connectors of a board: a USB socket takes the cable of a computer, a battery connector a battery, a card
-//! socket a card. So a board without a `board.toml` can be plugged in, and every other one has all its plugs.
+//! socket a card, a VGA socket a monitor. So a board without a `board.toml` can be plugged in, and every other one has all its plugs.
 use crate::faults::PadRef;
 use crate::harness::Plug;
 use crate::identify::identify;
@@ -39,7 +39,10 @@ pub fn fits(library: &Library, components: &[Component], taken: &BTreeMap<String
     };
     let free = components.iter().filter(|component| component.fitted && !is_taken(component));
     free.filter_map(|component| {
-        let found = usb(library, component, components).or_else(|| card(component)).or_else(|| battery(component))?;
+        let found = usb(library, component, components)
+            .or_else(|| card(component))
+            .or_else(|| monitor(component))
+            .or_else(|| battery(component))?;
         let (kind, plug, supplies) = found;
         let name = format!("{kind}-{}", component.reference);
         (!taken.contains_key(&name)).then_some(Fit { name, plug, supplies })
@@ -107,17 +110,40 @@ fn is_host(component: &Component, all: &[Component], cc: [Option<&str>; 2], grou
 }
 
 fn card(component: &Component) -> Option<Found> {
+    // names in the order of the table, because the switch contacts of some sockets are called D1 and D2
     let contact = |names: &[&str]| -> Vec<String> {
-        let is_it = |pin: &&Pin| pin.net.is_some() && names.contains(&pin.function.to_uppercase().as_str());
-        component.pins.iter().filter(is_it).take(1).map(|pin| format!("{}.{}", component.reference, pin.number)).collect()
+        let called = |name: &&str| component.pins.iter().find(|pin| pin.net.is_some() && pin.function.eq_ignore_ascii_case(name));
+        names.iter().find_map(called).map(|pin| format!("{}.{}", component.reference, pin.number)).into_iter().collect()
     };
     let wires = CARD.map(|(role, names)| (role, contact(names)));
     let has = |wanted: &str| wires.iter().any(|(role, ends)| *role == wanted && !ends.is_empty());
     // a memory chip has the same names, but no contact is called CMD or DAT there
     let is_socket = component.pins.iter().any(|pin| pin.function.to_uppercase().contains("DAT")) && component.pins.len() <= 16;
-    let is_connector = ["J", "CN", "CARD", "SD", "TF", "P", "X", "U"].iter().any(|start| component.reference.starts_with(start));
+    let reference = component.reference.to_uppercase();
+    let is_connector = ["J", "CN", "CARD", "SD", "TF", "P", "X", "U"].iter().any(|start| reference.starts_with(start));
     let whole = ["CMD", "CLK", "VDD", "GND", "DAT0"].into_iter().all(has);
     (is_socket && is_connector && whole).then(|| ("CARD", plug("SdCard", "SD card", wires), false))
+}
+
+/// The contacts of a VGA socket have numbers only: VESA Display Data Channel standard, table "15 pin VGA connector".
+const VGA: [(&str, &[&str]); 6] = [
+    ("RED", &["1"]),
+    ("GREEN", &["2"]),
+    ("BLUE", &["3"]),
+    ("HSYNC", &["13"]),
+    ("VSYNC", &["14"]),
+    ("GND", &["5", "6", "7", "8", "10"]),
+];
+
+fn monitor(component: &Component) -> Option<Found> {
+    let says = [&component.symbol, &component.value, &component.footprint].iter().any(|text| text.to_uppercase().contains("VGA"));
+    let wires = VGA.map(|(role, numbers)| {
+        let pins = component.pins.iter().filter(|pin| pin.net.is_some() && numbers.contains(&pin.number.as_str()));
+        (role, pins.map(|pin| format!("{}.{}", component.reference, pin.number)).collect::<Vec<_>>())
+    });
+    let is_socket = says && component.pins.len() >= 15 && component.pins.iter().any(|pin| pin.number == "15");
+    let whole = wires.iter().filter(|(_, ends)| !ends.is_empty()).count() >= 4;
+    (is_socket && whole).then(|| ("MONITOR", plug("VgaMonitor", "VGA monitor", wires), false))
 }
 
 /// Two contacts, one on ground and one on something that is called after a battery; or the drawing of a battery itself.
@@ -201,7 +227,18 @@ mod tests {
         let socket =
             "J5 Connector:Micro_SD_Card 1:DAT2=- 2:DAT3/CD=/CS 3:CMD=/DI 4:VDD=+3V3 5:CLK=/CK 6:VSS=GND 7:DAT0=/DO 8:DAT1=-";
         assert_eq!(found(&[socket]), one("CARD-J5", "SdCard", false));
+        assert_eq!(found(&[&socket.replace("J5", "Card1")]), one("CARD-Card1", "SdCard", false));
         assert_eq!(found(&["U5 Memory:FLASH 1:CS=/CS 2:DO=/DO 4:VSS=GND 5:DI=/DI 6:CLK=/CK 8:VCC=+3V3"]), []);
+    }
+
+    #[test]
+    fn a_monitor_goes_into_a_vga_socket() {
+        let pins: Vec<String> =
+            (1..=15).map(|n| format!("{n}={}", if (5..=10).contains(&n) { "GND".into() } else { format!("/N{n}") })).collect();
+        let socket = format!("X1 lib:VGA-002 {}", pins.join(" "));
+        assert_eq!(found(&[&socket]), one("MONITOR-X1", "VgaMonitor", false));
+        assert_eq!(found(&[&socket.replace("VGA-002", "Conn_01x15")]), []);
+        assert_eq!(found(&["U1 lib:VGA-DAC 1=/A 2=/B 3=/C 13=/D 5=GND"]), []);
     }
 
     #[test]

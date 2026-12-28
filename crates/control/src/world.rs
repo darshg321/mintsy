@@ -1,7 +1,7 @@
 //! A board that is switched on, with everything around it: the computer at its USB plugs, hands on its buttons, probes.
 use crate::record::Probe;
 use crate::serial::{Terminal, Terminals};
-use board::{Fabric, Finding, Ns, PinId, Severity};
+use board::{Fabric, Finding, Kind, Ns, PinId, Severity};
 use kicad::{Changes, Loaded, Source, load_with};
 use machine::Machine;
 use serde_json::{Value, json};
@@ -44,6 +44,8 @@ pub struct World {
     due: Vec<(Ns, String, String, Value)>,
     pub probes: BTreeMap<u64, Probe>,
     next_probe: u64,
+    /// Something that supplies the board was in at some time since it was switched on.
+    had_supply: bool,
     /// Why no program runs any more.
     pub trouble: Option<String>,
     /// Counts up when the board was built again.
@@ -72,6 +74,7 @@ impl World {
             due: Vec::new(),
             probes: BTreeMap::new(),
             next_probe: 0,
+            had_supply: false,
             trouble: None,
             generation: 1,
         })
@@ -87,7 +90,7 @@ impl World {
         self.due.clear();
         self.probes.clear();
         self.terminals.restart();
-        self.trouble = None;
+        (self.trouble, self.had_supply) = (None, false);
         self.generation += 1;
         for ((part, key), value) in &self.settings {
             // a fault may have removed the part; the setting waits for it to come back
@@ -109,6 +112,7 @@ impl World {
     /// Lets this much time pass at most, and returns how much it was.
     pub fn advance(&mut self, most: Ns) -> Ns {
         let start = self.now();
+        self.had_supply = self.had_supply || self.has_supply();
         let mut end = start + most.min(SLICE);
         end = self.due.iter().map(|(at, ..)| (*at).max(start + 1)).fold(end, Ns::min);
         end = self.probes.values().filter_map(|probe| probe.next_look(start)).fold(end, Ns::min);
@@ -275,7 +279,13 @@ impl World {
                 all.push(Finding { cause: None, ..check.clone() });
             }
         }
+        if !self.had_supply && !self.has_supply() {
+            blame_missing_supply(&mut all);
+        }
         sorted(&all)
+    }
+    fn has_supply(&mut self) -> bool {
+        self.supplies().iter().any(|supply| self.machine.board().is_plugged(supply))
     }
     pub fn count(&mut self, severity: Severity) -> usize {
         self.findings().iter().filter(|finding| finding.severity == severity).count()
@@ -283,6 +293,16 @@ impl World {
     pub fn ports(&self) -> Vec<Terminal> {
         self.terminals.all()
     }
+}
+
+/// On a board that never had a supply every chip is without one. That is one finding, and explains the others.
+fn blame_missing_supply(all: &mut Vec<Finding>) {
+    let cause = all.len();
+    let follows =
+        |f: &&mut Finding| f.cause.is_none() && matches!(f.kind, Kind::Power | Kind::Silent | Kind::Level | Kind::Program);
+    all.iter_mut().filter(follows).for_each(|finding| finding.cause = Some(cause));
+    let message = "nothing powers this board: plug something in that supplies it";
+    all.push(Finding::new(Severity::Error, Kind::Power, &[], &[], message));
 }
 
 /// Worst first. What a finding is caused by is its place in the list, so that moves along.
@@ -309,7 +329,16 @@ fn build(plan: &Plan, loads: bool) -> Result<(Loaded, Machine, Computer), String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use board::Kind;
+
+    #[test]
+    fn a_board_without_supply_says_so_once() {
+        let finding = |kind, part: &str| Finding::new(Severity::Warning, kind, &[part], &[], "x");
+        let mut all = vec![finding(Kind::Power, "U1"), finding(Kind::Silent, "U2"), finding(Kind::Library, "U3")];
+        blame_missing_supply(&mut all);
+        let sorted = sorted(&all);
+        assert!(sorted[0].message.contains("nothing powers this board"));
+        assert_eq!(sorted.iter().map(|f| f.cause).collect::<Vec<_>>(), [None, Some(0), Some(0), None]);
+    }
 
     #[test]
     fn causes_stay_with_their_findings() {
