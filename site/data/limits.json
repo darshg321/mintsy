@@ -70,7 +70,7 @@
   ],
   [
    "FPGAs",
-   "depend on how much happens inside. One whose whole design works at once was {{slower_icey}} than real, and the Icepi Zero, which sends a picture over HDMI, {{slower_icepi_zero}}."
+   "depend on how much happens inside. The iCEBreaker with a small design of ours that is never at rest is {{slower_icebreaker_lights}} than real. Another one whose whole design works at once was {{slower_icey}} than real, and the Icepi Zero, which sends a picture over HDMI, {{slower_icepi_zero}}."
   ],
   [
    "Other programs do not wait.",

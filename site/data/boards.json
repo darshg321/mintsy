@@ -9,7 +9,7 @@
   "alt": "The iCEBreaker from above, green, with an FPGA standing on its corner in the middle and three buttons at the right.",
   "about": "An FPGA board for learning: iCE40UP5K, FT2232H, flash memory.",
   "runs": "Two example designs of its makers, loaded by the FPGA from the flash on the board. The stock iceprog writes and verifies them over USB, and a serial terminal gets its text back.",
-  "lacks": "The small memory for the settings of its USB chip is not in the library, so the chip keeps those of the factory.",
+  "lacks": "The small memory for the settings of its USB chip is not in the library, so the chip keeps those of the factory. With designs that are never at rest it is slower than what is said here.",
   "pace": "icebreaker"
  },
  {

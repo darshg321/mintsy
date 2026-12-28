@@ -1,22 +1,22 @@
 {
  "matters": [
   {
-   "what": "Soldered pads with open vias in them: 4",
-   "why": "Unless the vias are ordered filled and capped, they can take so much of the solder printed on the pad that joints come out thin or open."
-  },
-  {
    "what": "KiCad's rules are looser than JLCPCB in 5 of 10 points",
    "why": "KiCad's check (DRC) stays silent about: wall between holes 0 mm instead of 0.2 mm; hole to copper 0 mm instead of 0.2 mm; height of print 0 mm instead of 1 mm; line width of print 0 mm instead of 0.15 mm; print to pads 0 mm instead of 0.15 mm."
   },
   {
    "what": "The board has no marks of its own for the machines",
    "why": "The finest pins are 0.5 mm apart. JLCPCB puts marks on the rails it adds, which is enough for a single board; on a panel they are far from the part."
+  },
+  {
+   "what": "Narrowest ring of a pad: 0.2 mm",
+   "why": "JLCPCB makes them, but advises at least 0.25 mm. Places on this board: 4."
   }
  ],
  "fine": [
   {
-   "what": "The chips keep their supply when their current jumps",
-   "why": "When half of its current (43.5 mA) comes on within 2.00 ns, the deepest dip is 44.4 mV; it follows from the capacitors, their value at this voltage, and the copper between."
+   "what": "The chips keep their supply while the board runs",
+   "why": "While the programs ran no supply of a chip dipped by a thousandth."
   },
   {
    "what": "The lines from sockets are protected",
@@ -24,20 +24,20 @@
   },
   {
    "what": "Narrowest plated hole: 0.3 mm",
-   "why": "JLCPCB asks for 0.2 mm."
+   "why": "JLCPCB goes down to 0.2 mm."
   }
  ],
  "not here": [
   {
-   "what": "Capacitors at the supplies that change nothing by themselves: 8 of 11 tried",
+   "what": "Capacitors at the supplies that change nothing by themselves: 5 of 7 tried",
    "why": "A capacitor for every supply pin, and a large one for every chip, is a rule of thumb from boards without planes. Here each of these can be missing without a supply dipping visibly deeper."
   },
   {
    "what": "Lines nearer to each other than three times their width (3W rule)",
-   "why": "The strongest reaches 111 mV at an input, from /LED3. Distance counts against the height over the ground, not against the width of the line, and here all of them are far enough."
+   "why": "In 0.5 s with its programs no input took the edge of a neighbour for one of its own; the strongest got 0.00 V."
   },
   {
-   "what": "Crystal Y1 does not stand right at its chip (8.2 mm of copper)",
+   "what": "Crystal Y1 does not stand right at its chip (8.3 mm of copper)",
    "why": "The copper adds 0.8 pF on both sides together, 3 % of what the crystal works into; that shifts the frequency by a few millionths."
   }
  ]

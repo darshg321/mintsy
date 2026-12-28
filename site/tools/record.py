@@ -104,8 +104,10 @@ def signals():
     # The first byte wakes the flash memory, then the FPGA waits, then it reads without a break.
     boardsim("reset")
     boardsim("pause")
-    clock = edges("U5.6", 0.0013)
-    first = clock["edge_list"][0][0]
+    clock = edges("U5.6", 0.005)
+    times = [time for time, _ in clock["edge_list"]]
+    # before that the line only goes to its level at rest
+    first = next(time for time, after in zip(times, times[1:]) if after - time < 1000)
     out["clock"] = cut(clock, first - 700, first + 14_300) | {
         "says": "U5.6, the clock of the flash memory: one byte to wake it, a pause, then the whole design",
         "where": "12 MHz, 15 µs from edge to edge", "width": 1240}

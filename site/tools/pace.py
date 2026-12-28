@@ -20,6 +20,7 @@ PROGRAM = str(Path(sys.argv[1]).resolve())
 CASES = {
     "nano": ("nano", 5, []),
     "icebreaker": ("icebreaker", 3, []),
+    "icebreaker-lights": ("icebreaker-lights", 0.2, [("run", 1)]),
     "olimex-esp32-c3": ("olimex-esp32-c3", 5, []),
     "bitaxe-gamma": ("bitaxe-gamma", 5, [("run", 3)]),
     "ramps": ("ramps", 5, []),
