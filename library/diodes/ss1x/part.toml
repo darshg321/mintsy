@@ -3,6 +3,7 @@ description = "1 A Schottky diodes, SMA"
 manufacturer = "onsemi"
 parts = ["SS12", "SS14"]
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "reverse leakage, capacitance, recovery, temperature"
 model = "Diode"
 pads = { 1 = "K", 2 = "A" }
@@ -14,9 +15,9 @@ url = "https://www.onsemi.com/pdf/datasheet/ss19-d.pdf"
 sha256 = "9a6560cb2b9d9f6b97fc21aed09572000b168db29d259f37db10d1e50355c92f"
 
 [rules]
-vf = { value = 0.33, source = "forward characteristics, see ohms" }
-ohms = { value = 0.12, source = "slope of the forward voltage over current" }
-amps_max = { value = 1.0, source = "maximum ratings, average forward current" }
+vf = { value = 0.28, page = 3, source = "figure 2, SS12 to SS14", quote = "Figure 2. Forward Voltage Characteristics", derived = "0.30 V at 0.1 A in the diagram, less 0.1 A x 0.2 ohms" }
+ohms = { value = 0.2, page = 3, source = "figure 2, SS12 to SS14", quote = "Figure 2. Forward Voltage Characteristics", derived = "0.30 V at 0.1 A and 0.48 V at 1 A: 0.2 ohms; the table on page 2 allows 500 mV at 1 A" }
+amps_max = { value = 1.0, page = 2, source = "absolute maximum ratings", quote = "Maximum Average Forward Current: 1.0 A" }
 
 [[match]]
 when = [{ id = ["SS12*", "SS13*", "SS14*"], pins = 2 }]

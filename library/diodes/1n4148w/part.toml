@@ -3,6 +3,7 @@ description = "300 mA switching diode"
 manufacturer = "Diodes Incorporated"
 parts = ["1N4148W-7-F", "1N4148", "LL4148"]
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "reverse leakage, capacitance, recovery, temperature"
 model = "Diode"
 pads = { 1 = "K", 2 = "A" }
@@ -13,10 +14,36 @@ title = "DS30086"
 url = "https://www.diodes.com/assets/Datasheets/ds30086.pdf"
 sha256 = "f3bdb7a3d28c04d0148c300ddb0307000291dfce3a1deef62b3906383371a3f1"
 
+[[datasheet]]
+title = "81857"
+url = "https://www.vishay.com/docs/81857/1n4148.pdf"
+sha256 = "aefe85400a427ed886a4e1c88205ceabb9f9b38044b29c6acee4bb00146a44b7"
+
+[[datasheet]]
+title = "85557"
+url = "https://www.vishay.com/docs/85557/ll4148.pdf"
+sha256 = "75c314add79b6841ad4a6bd02928e3addb2beef1e9b48190cdd76fd01bbca30f"
+
 [rules]
-vf = { value = 0.7, source = "forward characteristics, see ohms" }
-ohms = { value = 6.0, source = "slope of the forward voltage over current" }
-amps_max = { value = 0.3, source = "maximum ratings, average forward current" }
+vf = { value = 0.7, page = 2, source = "electrical characteristics, the most at 1 mA", quote = "0.715 IF = 1.0mA", derived = "0.7 V + 1 mA x 3.6 ohms, just below the most of 0.715 V" }
+ohms = { value = 3.6, page = 2, source = "electrical characteristics, forward voltage", quote = ["1.0 IF = 50mA", "1.25 IF = 150mA"], derived = "(1.25 V - 0.7 V) / 150 mA = 3.67 ohms; at 50 mA 0.88 V, at most 1.0 V" }
+amps_max = { value = 0.3, page = 2, source = "maximum ratings", quote = "Forward Continuous Current IFM 300 mA" }
+
+# in glass, DO-35
+[[match]]
+when = [{ id = ["1N4148"], pins = 2 }]
+
+[match.rules]
+ohms = { value = 1.8, page = 2, source = "figure 1 at 25 degrees, typical; the table allows 1 V at 10 mA", quote = "Fig. 1 - Typical Forward Voltage vs. Junction Temperature", datasheet = "81857", derived = "(0.88 V at 100 mA - 0.7 V) / 100 mA; 0.72 V at 10 mA, where the diagram has 0.73 V" }
+amps_max = { value = 0.3, page = 1, source = "absolute maximum ratings", quote = "Forward continuous current IF 300 mA", datasheet = "81857" }
+
+# in glass, MiniMELF
+[[match]]
+when = [{ id = ["LL4148*"], pins = 2 }]
+
+[match.rules]
+ohms = { value = 3.2, page = 2, source = "electrical characteristics, typical", quote = "IF = 50 mA LL4148 VF 0.860 1 V", datasheet = "85557", derived = "(0.86 V - 0.7 V) / 50 mA = 3.2 ohms" }
+amps_max = { value = 0.3, page = 1, source = "absolute maximum ratings", quote = "Forward continuous current IF 300 mA", datasheet = "85557" }
 
 [[match]]
-when = [{ id = ["1N4148W*", "1N4148", "LL4148*"], pins = 2 }]
+when = [{ id = ["1N4148W*"], pins = 2 }]

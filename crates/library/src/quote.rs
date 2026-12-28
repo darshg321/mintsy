@@ -188,6 +188,8 @@ fn numbers_in(value: &Value, found: &mut Vec<f64>) -> bool {
     match value {
         Value::Number(number) => number.as_f64().map(|number| found.push(number)).is_some(),
         Value::Array(list) => list.iter().all(|value| numbers_in(value, found)),
+        // a list of junctions: { a = "GND", k = "IO1", vf = 0.7 }. The names in it are for the eye
+        Value::Object(table) => table.values().all(|value| value.is_string() || value.is_boolean() || numbers_in(value, found)),
         _ => false,
     }
 }

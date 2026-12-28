@@ -20,8 +20,18 @@ struct Diode {
     lamp: Lamp,
 }
 
-/// Continuous power of a small Zener diode: 500 mW for the BZT52C series.
-const WATTS: f64 = 0.5;
+/// Continuous power of a small Zener diode or clamp of which the entry says nothing.
+const WATTS: f64 = 0.3;
+
+/// The row for `volts` in a table of a series, `[[nominal volts, test current in milliamperes, ohms at that current], ..]`. A diode
+/// has its nominal voltage at the test current. Gives the voltage at which it starts to conduct, and the ohms: a 3.3 V type of
+/// 95 ohms at 5 mA already conducts at 2.8 V.
+fn zener_of(spec: &PartSpec, volts: f64) -> Option<(f64, f64)> {
+    let rows = spec.params.get("zeners")?.as_array()?;
+    let mut rows = rows.iter().filter_map(|row| Some([row.get(0)?.as_f64()?, row.get(1)?.as_f64()?, row.get(2)?.as_f64()?]));
+    let [_, milliamps, ohms] = rows.find(|[nominal, ..]| (nominal - volts).abs() <= volts * 0.02)?;
+    Some((volts - milliamps * 1e-3 * ohms, ohms))
+}
 
 /// Any number of junctions between the pads of one part. A breakdown is a junction the other way round.
 pub(crate) struct DiodeArray {
@@ -54,9 +64,11 @@ impl DiodeArray {
         if volts > 0.0 {
             let clamp = zener == 0.0;
             let both_ways = spec.params.get("bidirectional").and_then(Value::as_bool).unwrap_or(false);
-            let (ohms, amps_max) = (spec.param_f64("ohms", 0.2), spec.param_f64("amps_max", WATTS / volts));
+            let (ohms, amps_max) = (spec.param_f64("ohms", 0.2), spec.param_f64("amps_max", spec.param_f64("watts", WATTS) / volts));
             let forward = if both_ways { volts } else { spec.param_f64("vf", 0.8) };
-            for (anode, cathode, vf, breakdown) in [("A", "K", forward, both_ways && clamp), ("K", "A", volts, clamp)] {
+            let backward = zener_of(spec, zener).unwrap_or((volts, ohms));
+            let ways = [("A", "K", (forward, ohms), both_ways && clamp), ("K", "A", backward, clamp)];
+            for (anode, cathode, (vf, ohms), breakdown) in ways {
                 let (anode, cathode) = (anode.to_string(), cathode.to_string());
                 let (junction, lamp) = (None, Lamp::default());
                 diodes.push(Diode { anode, cathode, vf, ohms, amps_max, color: None, breakdown, junction, amps: 0.0, lamp });

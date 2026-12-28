@@ -38,6 +38,18 @@ fn clamps_stay_quiet_until_the_voltage_is_too_high() {
     assert!(close(volts(&fabric, "/V"), 5.17, 0.02) && codes(&fabric).is_empty(), "{:?}", fabric.findings());
 }
 
+/// BZT52C3V3, DS18004 page 2: 3.3 V at 5 mA, 95 ohms there. So it is no 3.3 V at 1 mA, and more than that at 20 mA.
+#[test]
+fn a_zener_has_its_voltage_at_the_test_current() {
+    let at = |ohms: f64| {
+        let resistor = format!("R1 Resistor 1=/IN 2=/V ohms:{ohms}");
+        let zener = "D1 DiodeArray K=/V A=GND zener:3.3 zeners:[[2.4,5,100],[3.3,5,95],[5.1,5,60]] watts:0.37";
+        volts(&board(&["B1 Battery POS=/IN NEG=GND volts:12", zener, &resistor]), "/V").unwrap()
+    };
+    assert!(close(at((12.0 - 3.3) / 0.005), 3.3, 0.01), "{}", at(1740.0));
+    assert!(at(9000.0) < 3.0);
+}
+
 #[test]
 fn a_line_runs_through_a_protection_chip() {
     // the USBLC6-2 has each line on two pads, and boards lead D+ in at one and out at the other
@@ -162,4 +174,19 @@ fn the_bss138_level_shifter_works_both_ways() {
     fabric.release(high);
     assert!(close(fabric.volts(low), 3.3, 0.01) && close(fabric.volts(high), 5.0, 0.01));
     assert!(codes(&fabric).is_empty(), "{:#?}", fabric.findings());
+}
+
+/// SiSS05DN, 77029 page 1: the gate may be 20 V below the source, but only 16 V above it.
+#[test]
+fn a_gate_has_a_limit_in_each_direction() {
+    let limits = |gate: f64, source: f64| {
+        let gate = format!("B1 Battery POS=/G NEG=GND volts:{gate}");
+        let source = format!("B2 Battery POS=/S NEG=GND volts:{source}");
+        let fabric =
+            board(&[&gate, &source, "Q1 PMosfet G=/G S=/S D=/D vgs_max:20 vgs_max_off:16", "R1 Resistor 1=/D 2=GND ohms:10000"]);
+        codes(&fabric)
+    };
+    assert!(limits(0.0, 18.0).is_empty());
+    assert_eq!(limits(0.0, 21.0), ["limits"]);
+    assert_eq!(limits(20.0, 2.0), ["limits"]);
 }

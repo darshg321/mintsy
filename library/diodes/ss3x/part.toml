@@ -3,6 +3,7 @@ description = "3 A Schottky diodes, SMC"
 manufacturer = "onsemi"
 parts = ["SS32", "SS34"]
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "reverse leakage, capacitance, recovery, temperature"
 model = "Diode"
 pads = { 1 = "K", 2 = "A" }
@@ -14,9 +15,9 @@ url = "https://www.onsemi.com/pdf/datasheet/ss39-d.pdf"
 sha256 = "92a27bf2c6ab09aa4e97891eac752157f871cec6eb6ae176e642786d660b0775"
 
 [rules]
-vf = { value = 0.33, source = "forward characteristics, see ohms" }
-ohms = { value = 0.05, source = "slope of the forward voltage over current" }
-amps_max = { value = 3.0, source = "maximum ratings, average forward current" }
+vf = { value = 0.33, page = 3, source = "figure 3, SS32 to SS34 at 25 degrees", quote = "Figure 3. Forward Voltage Characteristics", derived = "0.29 V at 0.1 A and 0.37 V at 1 A in the diagram; with the ohms 0.335 V and 0.38 V" }
+ohms = { value = 0.05, page = 2, source = "electrical characteristics, forward voltage", quote = "IF = 3.0 A 500 750 850 mV", derived = "(0.5 V - 0.33 V) / 3 A = 0.057 ohms at most" }
+amps_max = { value = 3.0, page = 2, source = "absolute maximum ratings", quote = "Maximum Average Forward Current 3.0 A" }
 
 [[match]]
 when = [{ id = ["SS32*", "SS33*", "SS34*"], pins = 2 }]

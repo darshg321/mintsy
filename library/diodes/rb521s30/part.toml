@@ -3,6 +3,7 @@ description = "30 V 200 mA Schottky diode, SOD-523"
 manufacturer = "onsemi"
 parts = ["RB521S30T1G"]
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "reverse leakage, capacitance, recovery, temperature"
 model = "Diode"
 pads = { 1 = "K", 2 = "A" }
@@ -14,9 +15,9 @@ url = "https://www.onsemi.com/pdf/datasheet/rb521s30t1-d.pdf"
 sha256 = "bf9cd9278e41ed4a273776596b1cb4911ed2a572a090a793cc5e5f426a13f98b"
 
 [rules]
-vf = { value = 0.3, source = "forward characteristics, see ohms" }
-ohms = { value = 1.0, source = "slope of the forward voltage over current" }
-amps_max = { value = 0.2, source = "maximum ratings, average forward current" }
+vf = { value = 0.3, page = 2, source = "figure 1 at 25 degrees; see ohms", quote = "Figure 1. Forward Characteristics", derived = "0.3 V + 1 ohm: 0.31 V at 10 mA and 0.4 V at 100 mA; the diagram has 0.27 V and 0.4 V" }
+ohms = { value = 1.0, page = 2, source = "electrical characteristics, forward voltage", quote = "Forward Voltage (IF = 200 mA) VF - - 0.50 Vdc", derived = "(0.5 V - 0.3 V) / 200 mA = 1 ohm" }
+amps_max = { value = 0.2, page = 1, source = "maximum ratings", quote = "Forward Current DC IF 200 mA" }
 
 [[match]]
 when = [{ id = ["RB521S30*"], pins = 2 }]
