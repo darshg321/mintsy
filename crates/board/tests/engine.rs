@@ -658,6 +658,34 @@ fn serial_arrives_garbles_and_collides() {
     assert!(message(&fabric, "signal U1 X1").contains("57600"));
 }
 
+/// The serial input of a USB chip often hangs on a wire of the flash. What passes there between others is not badly timed text.
+#[test]
+fn the_bytes_of_an_spi_chip_have_no_wrong_speed() {
+    let listens_to = |chip: &[&str]| {
+        let mcu = "U1 MCU GND=GND PB12=/CS PA5=/SCK PA7=/MOSI PA6=/MISO";
+        let mut fabric = board(&[&[mcu, "X1 Listener RX=/MOSI"], chip].concat());
+        let [cs, sck, mosi] = ["PB12", "PA5", "PA7"].map(|name| pin(&fabric, name));
+        for (pin, volts) in [(cs, 0.0), (sck, 0.0), (mosi, 3.3)] {
+            fabric.drive(pin, volts, 30.0);
+        }
+        // clocked by hand, as many FPGA designs and boot loaders do
+        let mut now = 0;
+        for bit in (0..20).flat_map(|_| (0..8).map(|bit| 0x55_u8 << bit & 0x80 != 0).chain([true])) {
+            fabric.drive(mosi, if bit { 3.3 } else { 0.0 }, 30.0);
+            for volts in [3.3, 0.0] {
+                now += 1_000;
+                fabric.advance_to(now);
+                fabric.drive(sck, volts, 30.0);
+            }
+        }
+        fabric.advance_to(now + 1_000_000);
+        codes(&fabric)
+    };
+    assert_eq!(listens_to(&["U2 Chip CS=/CS SCK=/SCK SDI=/MOSI SDO=/MISO"]), Vec::<String>::new());
+    // without such a chip it is what somebody sends to the receiver
+    assert_eq!(listens_to(&[]), ["signal U1 X1"]);
+}
+
 #[test]
 fn two_transmitters_on_a_wire_are_reported() {
     let mut fabric = board(&["U1 MCU GND=GND PA9=/TX PA10=/RX", "X1 Listener RX=/RX TX=/TX"]);

@@ -1,0 +1,25 @@
+# Corne Cherry V4.1 with QMK, both halves on one panel. Fetch it with `tools/fetch-board.sh corne`; SOURCE.md says whose it is.
+
+[board]
+name = "corne"
+schematic = "../../.ref/boards/crkbd/pcbs/corne-cherry/hotswap/corne-cherry.kicad_sch"
+
+# both halves run the same program; the one that finds a computer at its USB socket speaks for both
+[program.U1]
+file = "../../.ref/firmware/corne/crkbd_rev4_1_standard_default.uf2"
+build = "tools/build-corne.sh"
+[program.rU1]
+file = "../../.ref/firmware/corne/crkbd_rev4_1_standard_default.uf2"
+build = "tools/build-corne.sh"
+
+[plugs.USB]
+model = "UsbHost"
+value = "USB cable to a computer"
+wires = { VBUS = "J1.A4", DP = "J1.A6", DM = "J1.A7", CC = "J1.A5", GND = "J1.A1" }
+
+# the cable between the halves: supply and ground are one net on the panel already
+[plugs.CABLE]
+model = "Resistor"
+value = "TRRS cable"
+params = { ohms = 0.1 }
+wires = { 1 = "J2.R", 2 = "rJ2.R" }

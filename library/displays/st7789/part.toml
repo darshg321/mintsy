@@ -1,0 +1,52 @@
+# The controller and the glass come as one part with a flat cable, or on a small board with a pin header.
+name = "ST7789 display"
+description = "Colour display (IPS, 240 x 320) with the controller ST7789, on SPI"
+manufacturer = "Sitronix"
+parts = ["ST7789V", "ST7789VW", "TFT_20_QT200H1201"]
+status = "tested"
+leaves_out = "the parallel and the three-wire bus, reading the picture back, partial mode, brightness control and what gamma and voltages change"
+model = "Tft"
+note = "the figures of glass and backlight are those of the usual display of 2.0 inch"
+
+[[datasheet]]
+title = "ST7789VW"
+revision = "1.0"
+url = "https://cdn-learn.adafruit.com/assets/assets/000/082/882/original/ST7789VW_SPEC_V1.0.pdf"
+sha256 = "1f9e956057e3909c0714bdab9e682205e03cf52adefd5b4a01093fa3167d398b"
+
+[functions]
+VDD = ["VCC", "VIN", "3V3", "VDDI"]
+SCK = ["SCL", "SCLK", "CLK", "RS/SPI_SCL", "SPI_SCL", "SPI_SCK"]
+SDI = ["SDA", "MOSI", "DIN", "SPI_SDA", "SPI_SDI", "SPI_MOSI"]
+SDO = ["MISO", "DOUT", "SPI_SDO", "SPI_MISO"]
+CS = ["CS#", "NCS", "SPI_CS", "TFT_CS", "TCS"]
+DC = ["D/C", "D/CX", "DCX", "A0", "WR/SPI_A0", "SPI_A0", "RS/DC"]
+RES = ["RESET", "RST", "NRST", "RESX"]
+BL = ["BLK", "LIT", "LITE", "BACKLIGHT"]
+LEDA = ["LED-A", "LED_A", "LED+", "LEDA*"]
+LEDK = ["LED-K", "LED_K", "LED-", "LEDK*"]
+
+[rules]
+supply = { value = [2.4, 3.3], page = 38, source = "table 2, VDD", quote = "2.4 2.75 3.3" }
+supply_max = { value = 4.6, page = 37, source = "section 7.1", quote = "- 0.3 ~ +4.6" }
+signal_headroom = { value = 0.5, page = 37, source = "section 7.1", quote = "-0.3 ~ VDDI + 0.5" }
+input_levels = { value = [0.3, 0.7], page = 38, source = "table 2: VIL and VIH as shares of VDDI", quote = ["0.7VDDI", "0.3VDDI"] }
+spi_max_hz = { value = 62500000, page = 44, source = "table 6, TSCYCW", quote = "Serial clock cycle (Write) 16 ns", derived = "1 / 16 ns" }
+start_up_us = { value = 5000, page = 49, source = "section 7.4.5, note 7", quote = "It is necessary to wait 5msec after releasing RESX before sending commands" }
+memory = { value = [240, 320], page = 13, source = "features", quote = "240*RGB (H) *320(V)" }
+frame_hz = { value = 60, page = 285, source = "FRCTRL2 (C6h), default 0Fh", quote = "0Fh 60" }
+identity = { value = [133, 133, 82], page = 165, source = "RDDID (04h), default values", quote = "0x85 0x85 0x52", derived = "85h, 85h, 52h" }
+
+# Of the usual display with this controller, which its data sheet does not know: an IPS panel, which needs the inversion (21h) for right
+# colours, with red first in every pixel, and four white LEDs side by side.
+[params]
+glass = [240, 320]
+offset = [0, 0]
+normally_dark = 1
+blue_first = 0
+light_volts = 2.9
+light_ohms = 3.0
+light_amps = 0.06
+
+[[match]]
+when = [{ id = ["*ST7789*", "TFT_20_QT200H1201*"] }]

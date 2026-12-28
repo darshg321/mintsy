@@ -8,8 +8,10 @@ pub mod icey;
 mod pilot;
 mod record;
 mod session;
+mod small;
 
 pub use bench::{ANALOG_OSD, Bench, Setup, cli_lines, is_here, mini_air_is_here, missing, status};
 pub use pilot::{FirmwareView, Port};
 pub use record::{Outcome, SLIDERS, TILT_DEG, Traffic, run};
 pub use session::{Session, board, exec, scratch};
+pub use small::{blink, netlist};

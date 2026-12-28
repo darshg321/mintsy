@@ -1,0 +1,17 @@
+name = "Pads joined by copper"
+description = "Jumpers and net ties whose footprint joins both pads"
+status = "assumed"
+generic = true
+rank = 40
+leaves_out = "resistance of the copper, current rating"
+model = "Switch"
+kind = "passive"
+by_pad = true
+pads = { 1 = "1", 2 = "2" }
+
+[[match]]
+when = [
+  { bridged = ["1", "2"], refs = ["J", "JP", "SJ", "SB", "NT", "W", "LK", "TP", "AE", "ANT", "E"], pins = 2 },
+]
+note = "joined by copper"
+params = { closed = true, latching = true }

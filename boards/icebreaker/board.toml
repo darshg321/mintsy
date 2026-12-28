@@ -1,0 +1,17 @@
+# iCEBreaker v1.0e: iCE40UP5K with an FT2232H, flash and Pmod sockets. Fetch it with `tools/fetch-board.sh icebreaker`; SOURCE.md says
+# whose it is.
+
+[board]
+name = "icebreaker"
+schematic = "../../.ref/boards/icebreaker/hardware/v1.0e/icebreaker.kicad_sch"
+
+# From the makers' examples, built by tools/build-icebreaker.sh. It sits in the flash, where iceprog writes it, and the FPGA loads it.
+[program.U6]
+file = "../../.ref/firmware/icebreaker/blink_count_shift.bin"
+into = "U5"
+build = "tools/build-icebreaker.sh"
+
+[plugs.USB]
+model = "UsbHost"
+value = "USB cable to a computer"
+wires = { VBUS = "P1.1", DM = "P1.2", DP = "P1.3", GND = "P1.5" }

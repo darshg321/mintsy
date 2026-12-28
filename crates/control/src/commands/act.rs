@@ -94,8 +94,10 @@ pub fn repair(world: &mut World, args: &Args) -> Result {
 }
 
 pub fn program(world: &mut World, args: &Args) -> Result {
-    let processor = reference(world, args.must("processor"))?;
     let processors = &world.loaded.spec.processors;
+    let named = args.must("processor");
+    let of_module = kicad::inside::meant(named, processors.iter().map(String::as_str));
+    let processor = of_module.map_or_else(|_| reference(world, named), |only| Ok(only.to_owned()))?;
     if !processors.contains(&processor) {
         let who = if processors.is_empty() {
             "nothing on this board does".to_owned()

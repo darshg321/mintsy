@@ -60,12 +60,17 @@ impl<'a> Board<'a> {
             let pairs = model(part).map_or(&[][..], |model| model.supplies);
             let roles: BTreeSet<&str> = pairs.iter().flat_map(|(plus, minus)| [*plus, *minus]).collect();
             let alone = |pin: &PinSpec| pin.net.as_deref().is_none_or(|net| self.nets.get(net).is_none_or(|on| on.len() < 2));
-            let is_supply = |pin: &PinSpec| roles.contains(pin.name.as_str()) || self.kind(part, pin) == "power_in";
+            // symbols of sockets have supply pins too, but a socket needs no supply, and one for many uses leaves contacts open
+            let is_socket = matches!(part.model.as_str(), "Connector" | "UsbConnector" | "TestPoint");
+            let is_supply =
+                |pin: &PinSpec| !is_socket && (roles.contains(pin.name.as_str()) || self.kind(part, pin) == "power_in");
             for pin in part.pins.iter().filter(|pin| is_supply(pin) && alone(pin)) {
                 let place =
                     if part.external { "is not connected".to_owned() } else { format!("(pad {}) is not connected", pin.number) };
+                // the symbol alone may be wrong: outputs of regulators inside a chip are often drawn as supplies
+                let is_certain = roles.contains(pin.name.as_str());
                 findings.push(finding(
-                    Severity::Error,
+                    if is_certain { Severity::Error } else { Severity::Warning },
                     Kind::Power,
                     &[&part.reference],
                     &[],
@@ -207,6 +212,12 @@ impl<'a> Board<'a> {
                 net("SW").zip(at("VIN").zip(target).map(|(v, target)| v.min(target))).into_iter().collect()
             }
             "Resistor" | "Ferrite" if part.param_f64("ohms", f64::INFINITY) <= 1.0 => both("1", "2"),
+            "ResistorPack" if part.param_f64("ohms", f64::INFINITY) <= 1.0 => {
+                let pairs = [("1.1", "1.2"), ("2.1", "2.2"), ("3.1", "3.2"), ("4.1", "4.2"), ("5.1", "5.2"), ("6.1", "6.2")];
+                let more = [("7.1", "7.2"), ("8.1", "8.2"), ("9.1", "9.2")];
+                let found = pairs.into_iter().chain(more).map(|(a, b)| -> Vec<(&str, f64)> { both(a, b) });
+                found.flatten().collect()
+            }
             "Switch" if part.params.get("closed").and_then(serde_json::Value::as_bool) == Some(true) => both("1", "2"),
             "PMosfet" => both("D", "S"),
             "Diode" => through("A", "K", part.param_f64("vf", 0.0)).into_iter().collect(),
