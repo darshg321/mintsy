@@ -147,7 +147,7 @@ fn finish(
 }
 
 /// The strings that may hold a part number, best first.
-fn ids(component: &Component) -> impl Iterator<Item = &str> {
+pub(crate) fn ids(component: &Component) -> impl Iterator<Item = &str> {
     let symbol = component.symbol.split_once(':').map_or("", |(_, name)| name);
     let skipped = |name: &str| matches!(name, "Datasheet" | "Description" | "Footprint") || name.starts_with("Sim.");
     let fields = component.fields.iter().filter(move |(name, _)| !skipped(name)).map(|(_, value)| value.as_str());
@@ -156,7 +156,8 @@ fn ids(component: &Component) -> impl Iterator<Item = &str> {
 
 fn fits(condition: &Condition, component: &Component) -> Option<Captures> {
     let any = |patterns: &[String], text: &str| patterns.iter().any(|p| pattern::matches(p, text).is_some());
-    let letters = component.reference.trim_end_matches(|c: char| c.is_ascii_digit());
+    let name = component.reference.rsplit(crate::inside::MARK).next().unwrap_or_default();
+    let letters = name.trim_end_matches(|c: char| c.is_ascii_digit());
     let holds = (condition.symbol.is_empty() || any(&condition.symbol, &component.symbol))
         && (condition.footprint.is_empty() || any(&condition.footprint, &component.footprint))
         && (condition.description.is_empty() || any(&condition.description, &component.description))

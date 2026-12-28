@@ -1,4 +1,4 @@
-# Pads from tables 636 to 642. The chip has no flash inside: its program goes into the flash chip at the QSPI pins, `into = "U2"`.
+# Pads from tables 636 to 642. The chip has no flash inside: its program goes into the flash chip at the QSPI pins.
 name = "RP2040"
 description = "Two Cortex-M0+ at 133 MHz, 264 KB of RAM, PIO, USB, QFN56"
 manufacturer = "Raspberry Pi"

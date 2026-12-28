@@ -65,6 +65,8 @@ pub const MODELS: &[Model] = &[
     },
     Model { name: "Connector", ..CHIP },
     Model { name: "TestPoint", ..CHIP },
+    // a small board; its entry says what is on it (`kicad::inside`)
+    Model { name: "Module", ..CHIP },
     Model { name: "Unmodelled", ..CHIP },
     Model {
         name: "Logic",

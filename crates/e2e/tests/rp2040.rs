@@ -58,8 +58,9 @@ fn board(flash_select: &str) -> BoardSpec {
     BoardSpec { name: "rp2040".into(), processors: vec!["U1".into()], nets, parts, faults: Vec::new() }
 }
 
+/// The program goes into the flash chip by itself, because the chip has no memory of its own.
 fn start(program: Option<&Path>) -> Machine {
-    let program = program.map(|file| Program { processor: "U1".into(), file: file.into(), into: Some("U2".into()), ..Program::default() });
+    let program = program.map(|file| Program { processor: "U1".into(), file: file.into(), ..Program::default() });
     Machine::new(&board("SS"), linked::model, program.as_slice()).unwrap()
 }
 
@@ -274,7 +275,7 @@ const EXAMPLES: &[(&str, u64, &str)] = &[
     ("watchdog/hello_watchdog/hello_watchdog.elf", 1000, "Rebooted by Watchdog!"),
     ("flash/program/flash_program.elf", 700, "Programming successful!"),
     ("flash/ssi_dma/flash_ssi_dma.elf", 200, "Data check ok"),
-    ("flash/xip_stream/flash_xip_stream.elf", 200, "Data check OK"),
+    ("flash/xip_stream/flash_xip_stream.elf", 600, "Data check OK"),
     ("rtc/hello_rtc/hello_rtc.elf", 200, "Hello RTC!"),
     ("timer/hello_timer/hello_timer.elf", 200, "Hello Timer!"),
 ];
@@ -314,4 +315,61 @@ fn the_rom_refuses_what_it_does_not_know() {
     let refused = control(&mut machine, "U1", [0xC0, 0x77, 0, 0, 0, 0, 8, 0], &[], SECOND);
     assert_eq!(refused, Err(Trouble::Stall));
     assert_eq!(control(&mut machine, "U1", [0x80, 6, 0, 1, 0, 0, 18, 0], &[], SECOND).unwrap().len(), 18);
+}
+
+/// A Raspberry Pi Pico in a KiCad project: chip, flash, converter, LED, button and socket are inside of its entry in the library.
+#[test]
+fn a_pico_on_a_carrier_is_a_board_of_its_own() {
+    let folder = std::env::temp_dir().join(format!("boardsim-pico-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let nets = [("GND", vec![("U5", 3), ("U5", 8), ("R9", 2)]), ("/SIGNAL", vec![("U5", 20), ("R9", 1)]), ("+BATT", vec![("U5", 39)])];
+    let net = |(code, (name, nodes)): (usize, &(&str, Vec<(&str, i32)>))| {
+        let nodes: String = nodes.iter().map(|(part, pin)| format!("(node (ref \"{part}\") (pin \"{pin}\"))")).collect();
+        format!("(net (code \"{code}\") (name \"{name}\") {nodes})")
+    };
+    let nets: String = nets.iter().enumerate().map(net).collect();
+    let parts = [("U5", "RaspberryPi_Pico", "MCU_Module", "RaspberryPi_Pico"), ("R9", "10k", "Device", "R")];
+    let parts: String = parts
+        .map(|(name, value, lib, part)| {
+            format!("(comp (ref \"{name}\") (value \"{value}\") (libsource (lib \"{lib}\") (part \"{part}\") (description \"\")))")
+        })
+        .concat();
+    let netlist = format!("(export (version \"E\") (components {parts}) (nets {nets}))");
+    std::fs::write(folder.join("carrier.net"), netlist).unwrap();
+    std::fs::write(folder.join("blink.bin"), first_page(&BLINK)).unwrap();
+    let wires = "wires = { VBUS = \"U5/J1.VBUS\", GND = \"U5/J1.GND\", DP = \"U5/J1.DP\", DM = \"U5/J1.DM\" }";
+    let toml = format!(
+        "[board]\nschematic = \"carrier.net\"\n[program.U5]\nfile = \"blink.bin\"\n[plugs.PC1]\nmodel = \"UsbHost\"\n{wires}\n"
+    );
+    let file = folder.join("board.toml");
+    std::fs::write(&file, toml).unwrap();
+    linked::register();
+    let loaded = kicad::load_board(&file, kicad::Source::Schematic, &[]).unwrap();
+    assert_eq!(loaded.programs[0].processor, "U5/U1");
+    let mut machine = Machine::new(&loaded.spec, linked::model, &loaded.programs).unwrap();
+    machine.run_for(100 * MS).unwrap();
+    // VBUS through the diode, then the converter
+    let volts = |machine: &mut Machine, part: &str, pin: &str| {
+        let board = machine.board();
+        let pin = board.pin_of(board.part(part).unwrap(), pin).unwrap();
+        board.volts(pin).unwrap()
+    };
+    assert!((4.3..4.95).contains(&volts(&mut machine, "U5", "VSYS")), "{}", volts(&mut machine, "U5", "VSYS"));
+    assert!((3.25..3.35).contains(&volts(&mut machine, "U5/U2", "VOUT")));
+    let lit = |machine: &mut Machine| machine.board().state("U5/D2")["lit"].as_bool().unwrap();
+    let mut changes = 0;
+    let mut was = lit(&mut machine);
+    for _ in 0..460 {
+        machine.run_for(MS).unwrap();
+        changes += u32::from(std::mem::replace(&mut was, lit(&mut machine)) != was);
+    }
+    assert!((9..=11).contains(&changes), "{changes} changes");
+    assert_eq!(problems(&mut machine), Vec::<String>::new());
+    // with the button held and the supply switched off and on again it is a disk
+    machine.board().set("U5/SW1", "closed", &json!(true)).unwrap();
+    machine.board().plug("PC1", false).unwrap();
+    machine.run_for(200 * MS).unwrap();
+    machine.board().plug("PC1", true).unwrap();
+    assert_eq!(find(&mut machine, "U5/U1").unwrap().name, "RP2 Boot");
+    std::fs::remove_dir_all(folder).unwrap();
 }

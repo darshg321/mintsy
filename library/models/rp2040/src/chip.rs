@@ -89,6 +89,23 @@ fn memory() -> Memory {
     ])
 }
 
+/// The chip has no flash of its own, so its program goes into the memory whose select line is at QSPI_SS.
+fn load_flash(board: &mut Fabric, part: PartId, file: &Path) -> Result<(), String> {
+    let select = board.pin_of(part, "QSPI_SS").filter(|pin| board.net_of(*pin).is_some());
+    let at = select.map(|pin| board.parts_at(pin)).unwrap_or_default();
+    for other in at {
+        let name = board.part_name(other).to_owned();
+        if let Some(memory) = board.contents(&name) {
+            return kit::image::place(file, memory, 0).map_err(|why| format!("{name}: {why}"));
+        }
+    }
+    let name = board.part_name(part).to_owned();
+    board.report(Severity::Error, Kind::Program, &[&name], || {
+        format!("{name} has no program: no flash chip is at its QSPI pins that {} could go into", file.display())
+    });
+    Ok(())
+}
+
 impl Rp2040 {
     pub fn new(board: &mut Box<Fabric>, part: PartId, spec: &PartSpec, program: Option<&Path>) -> Result<Self, String> {
         // the board is only lent; until then the chip has an empty one
@@ -108,13 +125,9 @@ impl Rp2040 {
         let mut firmware = None;
         if let Some(file) = program {
             if inside == 0 {
-                let file = file.display();
-                return Err(format!(
-                    "{name} has no flash inside: {file} goes into its flash chip, with into = \"...\" in [program.{name}]"
-                ));
+                load_flash(board, part, file)?;
             }
-            firmware =
-                Some(file.file_name().map_or_else(|| file.display().to_string(), |name| name.to_string_lossy().into_owned()));
+            firmware = Some(file.file_name().map_or_else(|| file.display().to_string(), |name| name.to_string_lossy().into_owned()));
         }
         if inside > 0 {
             let mut flash = vec![0xFF; inside];

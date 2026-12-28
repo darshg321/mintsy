@@ -1,0 +1,43 @@
+name = "RT6150B-33"
+description = "Buck-boost converter, 3.3 V from 1.8 to 5.5 V, WDFN-10"
+manufacturer = "Richtek"
+parts = ["RT6150B-33GQW"]
+status = "tested"
+leaves_out = "ripple, power save mode, soft start, losses beyond a fixed efficiency"
+model = "Boost"
+
+[[datasheet]]
+title = "RT6150AB"
+revision = "06"
+url = "https://www.richtek.com/assets/product_file/RT6150A=RT6150B/DS6150AB-06.pdf"
+sha256 = "6a211238810773979ca1ccc577f9184f07c48ceb77bdf3707c4d469253f4045e"
+
+[functions]
+SW = ["LX1"]
+NC = ["LX2", "PS", "VINA"]
+
+[rules]
+vin_min = { value = 1.65, page = 4, source = "input voltage UVLO, high level, typical", quote = "Input Voltage High-Level -- 1.65 1.8" }
+vin_stop = { value = 1.55, page = 4, source = "input voltage UVLO, low level, typical", quote = "Low-Level 1.4 1.55 --" }
+vin_max = { value = 5.5, page = 4, source = "recommended operating conditions", quote = "1.8V to 5.5V" }
+vin_abs = { value = 6.0, page = 4, source = "absolute maximum ratings", quote = "−0.3V to 6V" }
+out_max = { value = 5.5, page = 2, source = "functional pin description, FB", quote = "from 2.5V to 5.5V" }
+out_abs = { value = 6.0, page = 4, source = "absolute maximum ratings", quote = "−0.3V to 6V" }
+switch_amps = { value = 1.6, page = 4, source = "switch current limit, minimum", quote = "VIN = 3.6V 1.6" }
+enable_volts = { value = 1.2, page = 5, source = "EN and PS input voltage", quote = "Logic-High 1.2" }
+start_us = { value = 650, page = 4, source = "soft-start time, typical", quote = "0.65 1 ms" }
+idle_amps = { value = 0.00006, page = 4, source = "quiescent current in power save mode, typical", quote = "-- 60 --" }
+
+[params]
+volts = 3.3
+steps_down = true
+
+[[package]]
+footprint = ["*WDFN-10*", "*DFN-10*"]
+page = 2
+source = "functional pin description"
+quote = ["1 VOUT", "4 LX1", "5 VIN", "6 EN", "8 VINA"]
+pads = { 1 = "VOUT", 2 = "NC", 3 = "GND", 4 = "SW", 5 = "VIN", 6 = "EN", 7 = "NC", 8 = "NC", 9 = "GND", 10 = "FB", 11 = "GND" }
+
+[[match]]
+when = [{ id = ["RT6150B-33*"] }]

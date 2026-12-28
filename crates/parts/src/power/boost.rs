@@ -1,4 +1,5 @@
-//! `Boost`: step-up converters, with their rectifier inside (a VOUT pin) or as a diode at SW.
+//! `Boost`: step-up converters, with their rectifier inside (a VOUT pin) or as a diode at SW. With `steps_down` one that holds its
+//! output from inputs above it as well: a buck-boost converter.
 use board::{Ctx, Kind, Ns, Part, PartSpec, PinId, Severity};
 use kit::electrical::{Consumer, rounded, wired};
 use kit::output::{Mode, Output, regulated};
@@ -35,6 +36,8 @@ pub(crate) struct Boost {
     /// Switches itself on fully when the input is higher than the output should be.
     pass_through: bool,
     pass_ohms: f64,
+    /// Four switches around the coil: neither of its ends is at the input.
+    steps_down: bool,
     efficiency: f64,
     idle_amps: f64,
     /// Soft start. After a breakdown it takes this long before the output is back.
@@ -82,6 +85,7 @@ impl Boost {
             switch_amps: figures.number("switch_amps"),
             short_amps: or("short_amps", 0.0),
             pass_through: spec.params.get("pass_through").and_then(Value::as_bool).unwrap_or(false),
+            steps_down: spec.params.get("steps_down").and_then(Value::as_bool).unwrap_or(false),
             pass_ohms: or("pass_ohms", 0.1).max(1e-3),
             efficiency: or("efficiency", 0.9).clamp(0.1, 1.0),
             idle_amps: or("idle_amps", 0.0),
@@ -120,6 +124,7 @@ impl Part for Boost {
         let [input, own, feedback, enable] = ["VIN", "VOUT", "FB", "EN"].map(|name| wired(ctx, name));
         // chips with three pins take their own supply from the coil
         let input = input.unwrap_or(switch);
+        let switch = if self.steps_down { input } else { switch };
         let Some(out) = own.or_else(|| ctx.behind(switch, "Diode", "A", "K")) else { return };
         for pin in [Some(input), enable, feedback].into_iter().flatten() {
             ctx.limit_volts(pin, -0.3, self.vin_abs);
@@ -175,7 +180,7 @@ impl Part for Boost {
         // a converter does not step down: its rectifier conducts as soon as the input is above the output
         let drop = if pins.diode { 0.35 } else { 0.0 };
         self.passing = match self.passing {
-            _ if wanted == 0.0 => false,
+            _ if wanted == 0.0 || self.steps_down => false,
             true => coil - drop > wanted * PASS_UNTIL,
             false => coil - drop > wanted * PASS_FROM,
         };

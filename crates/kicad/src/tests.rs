@@ -342,3 +342,40 @@ fn programs_find_their_processors() {
     let none = with_programs(&[], None, &["U2"]).unwrap();
     assert!(none.programs.is_empty() && codes(&none).contains(&"program"), "{:?}", none.checks);
 }
+
+/// A Raspberry Pi Pico on a carrier: its parts are on the board, reached under its name.
+#[test]
+fn a_module_brings_its_parts() {
+    let pads: Pads =
+        &[("1", "GPIO0", "/TX"), ("3", "GND", "GND"), ("39", "VSYS", "+BATT"), ("36", "3V3", "+3V3"), ("8", "GND", "/OTHER")];
+    let netlist = netlist(vec![part("U5", "RaspberryPi_Pico", "MCU_Module:RaspberryPi_Pico", "", pads)]);
+    let library = Library::built_in().unwrap();
+    let build = |harness: &Harness, faults: &[&str]| {
+        let faults: Vec<String> = faults.iter().map(|text| (*text).to_owned()).collect();
+        super::build(library, harness, netlist.clone(), BTreeMap::new(), &faults)
+    };
+    let built = build(&Harness::default(), &[]).unwrap();
+    assert_eq!(built.spec.processors, ["U5/U1"]);
+    assert_eq!(net(&built, "U5/U1", "GPIO0"), "/TX");
+    assert_eq!(net(&built, "U5/U2", "VIN"), "+BATT");
+    // two pads called GND are one conductor in the module, and so are the nets that they are on
+    assert_eq!(net(&built, "U5/U1", "GND"), net(&built, "U5", "GND"));
+    assert!(!built.spec.nets.contains(&"/OTHER".to_owned()));
+    // what does not leave the module has its name
+    assert_eq!(net(&built, "U5/U1", "XIN"), "U5/XIN");
+    assert_eq!(net(&built, "U5/D2", "A"), "U5/LED_A");
+    let unknown: Vec<_> =
+        built.coverage.iter().filter(|part| part.status == Status::Unmodelled).map(|part| &part.reference).collect();
+    assert!(unknown.is_empty(), "{unknown:?}");
+    // a pad that is not soldered cuts the board off, not the module; faults reach the inside too
+    let cut = build(&Harness::default(), &["cut U5.1", "remove U5/D2"]).unwrap();
+    assert_ne!(net(&cut, "U5/U1", "GPIO0"), "/TX");
+    assert!(!cut.spec.parts.iter().any(|part| part.reference == "U5/D2"));
+    // a cable goes into the socket on the module
+    let wires = [("VBUS", "U5/J1.VBUS"), ("GND", "U5/J1.GND"), ("DP", "U5/J1.DP"), ("DM", "U5/J1.DM")];
+    let wires = wires.map(|(role, end)| (role.to_owned(), vec![end.to_owned()])).into();
+    let host = Plug { model: "UsbHost".into(), wires, ..Plug::default() };
+    let harness = Harness { plugs: [("PC1".to_owned(), host)].into(), ..Harness::default() };
+    let plugged = build(&harness, &[]).unwrap();
+    assert_eq!(net(&plugged, "PC1", "VBUS"), "U5/VBUS");
+}
