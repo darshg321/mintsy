@@ -1,5 +1,6 @@
 //! The line between the window and the boards. The window never waits: a board is followed on a thread of its own, and every
 //! command is carried out on another one. Nothing else in the app starts threads.
+use crate::clock::Instant;
 use crate::live::{Board, Now, Watcher};
 use crate::picture::Picture;
 use crate::plan;
@@ -54,6 +55,8 @@ pub struct Link {
     hands: Sender<Errand>,
     wake: Wake,
     end: Arc<AtomicBool>,
+    /// A watched file is another one than before.
+    changed: Arc<AtomicBool>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -64,7 +67,8 @@ fn table(given: Value) -> Map<String, Value> {
 }
 
 impl Link {
-    pub fn new(wake: Wake) -> Self {
+    /// `watched`: files and folders that the window reads again when somebody changes them.
+    pub fn new(wake: Wake, watched: Vec<PathBuf>) -> Self {
         let desk = Desk::new(Keep::Here, None);
         desk.compile_models(); // the start page shows how far it is
         let (hands, errands) = mpsc::channel::<Errand>();
@@ -75,6 +79,7 @@ impl Link {
             hands,
             wake: wake.clone(),
             end: Arc::default(),
+            changed: Arc::default(),
         };
         // one after the other: a button is never let go before it was pressed
         spawn("hands", {
@@ -86,8 +91,9 @@ impl Link {
                 }
             }
         });
-        let mut follower =
-            Follower { desk, seen: link.seen.clone(), open: link.open.clone(), wake, end: link.end.clone(), drawn: None };
+        let files = Files { stamps: stamps(&watched), watched, looked: Instant::now(), changed: link.changed.clone() };
+        let (seen, open, end) = (link.seen.clone(), link.open.clone(), link.end.clone());
+        let mut follower = Follower { desk, seen, open, wake, end, drawn: None, files };
         spawn("follower", move || follower.run());
         link
     }
@@ -120,6 +126,19 @@ impl Link {
         let asked = Asked::default();
         let _ = self.hands.send(Errand { command, given: table(given), asked: asked.clone() });
         asked
+    }
+
+    /// Whether somebody has changed a watched file, once.
+    pub fn files_changed(&self) -> bool {
+        self.changed.swap(false, Ordering::Relaxed)
+    }
+    /// Opens the folder of a file with the program that the system has for folders.
+    pub fn show_in_files(&self, file: &Path) {
+        let folder = if file.is_dir() { file } else { file.parent().unwrap_or(file) }.to_owned();
+        spawn("files", move || {
+            // without one there is nothing to show; the path is in the settings as well
+            let _ = std::process::Command::new("xdg-open").arg(folder).status();
+        });
     }
 
     /// Lets somebody choose a file with the dialog of the system. The answer is its path, or nothing.
@@ -169,6 +188,43 @@ struct Follower {
     end: Arc<AtomicBool>,
     /// The last picture with the file it shows, and when that was saved.
     drawn: Option<(PathBuf, Option<SystemTime>, Arc<Picture>)>,
+    files: Files,
+}
+
+/// Files that somebody may change with another program.
+struct Files {
+    watched: Vec<PathBuf>,
+    stamps: Vec<Option<SystemTime>>,
+    looked: Instant,
+    changed: Arc<AtomicBool>,
+}
+/// Between two looks at the files.
+const FILES_EVERY: Duration = Duration::from_secs(1);
+
+/// When each was saved, and everything in it if it is a folder.
+fn stamps(watched: &[PathBuf]) -> Vec<Option<SystemTime>> {
+    let when = |file: &Path| std::fs::metadata(file).and_then(|meta| meta.modified()).ok();
+    let inside = |folder: &PathBuf| {
+        let mut files: Vec<PathBuf> =
+            std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()).collect();
+        files.sort_unstable();
+        files
+    };
+    watched.iter().flat_map(|file| std::iter::once(file.clone()).chain(inside(file))).map(|file| when(&file)).collect()
+}
+impl Files {
+    fn look(&mut self, wake: &Wake) {
+        if self.looked.elapsed() < FILES_EVERY {
+            return;
+        }
+        self.looked = Instant::now();
+        let stamps = stamps(&self.watched);
+        if stamps != self.stamps {
+            self.stamps = stamps;
+            self.changed.store(true, Ordering::Relaxed);
+            wake();
+        }
+    }
 }
 
 impl Follower {
@@ -176,6 +232,7 @@ impl Follower {
         let mut watcher = Watcher::default();
         let mut last = 0;
         while !self.end.load(Ordering::Relaxed) {
+            self.files.look(&self.wake);
             let session = self.desk.session().filter(|(_, session)| !session.live().ended);
             let Some((name, session)) = session else {
                 if std::mem::take(&mut *lock(&self.seen)).board.is_some() {

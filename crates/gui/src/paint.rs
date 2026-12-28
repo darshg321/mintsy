@@ -2,7 +2,7 @@
 use crate::live::Board;
 use crate::picture::{Ink, Sheets};
 use crate::shape::{Patch, Point};
-use crate::theme::{Coat, Colours, mix};
+use crate::theme::{Coat, mix};
 use eframe::egui;
 use egui::epaint::{Mesh, Vertex, WHITE_UV};
 use egui::{Color32, Pos2, Rect, pos2};
@@ -35,7 +35,7 @@ impl Place {
 }
 
 /// Adds the triangles of a patch if any of it is in sight. `pixel` is the size of one in points.
-fn lay(out: &mut Mesh, patch: &Patch, colour: Color32, place: &Place, sight: Rect, pixel: f32) {
+pub(crate) fn lay(out: &mut Mesh, patch: &Patch, colour: Color32, place: &Place, sight: Rect, pixel: f32) {
     if patch.corners.is_empty() || !place.rect(patch.bounds).intersects(sight) {
         return;
     }
@@ -67,7 +67,8 @@ pub struct Look {
     pub place: Place,
     pub sight: Rect,
     pub pixel: f32,
-    pub dark: bool,
+    pub ground: Color32,
+    pub coat: Coat,
     /// Net on the board that is chosen.
     pub net: Option<usize>,
     pub pad: Option<(usize, usize)>,
@@ -86,10 +87,11 @@ pub struct Painted {
 
 impl Painted {
     /// Lays the sheets again if anything about them is different.
-    pub fn update(&mut self, look: Look, board: &Board, c: &Colours, coat: &Coat) {
+    pub fn update(&mut self, look: Look, board: &Board) {
         if self.look.as_ref() == Some(&look) {
             return;
         }
+        let coat = &look.coat;
         // The memory of the last picture is used again when egui is done with it.
         let (under, over) = (Arc::make_mut(&mut self.under), Arc::make_mut(&mut self.over));
         under.clear();
@@ -131,7 +133,7 @@ impl Painted {
                 // what is too small to read is only dirt, and the label in the part says the same
                 Ink::Mark(part) if picture.parts[part].mark.is_some_and(|height| height * look.place.scale < LEGIBLE) => continue,
                 Ink::Silk | Ink::Mark(_) => coat.silk,
-                _ => c.ground,
+                _ => look.ground,
             };
             put(over, patch, colour);
         }

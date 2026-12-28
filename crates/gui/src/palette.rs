@@ -24,7 +24,6 @@ pub enum Palette {
     Things(Search),
     Commands(Search),
     Form(Form),
-    Keys(Option<Action>),
 }
 
 #[derive(Default)]
@@ -67,9 +66,6 @@ impl Palette {
     pub fn commands() -> Self {
         Self::Commands(Search::default())
     }
-    pub const fn keys() -> Self {
-        Self::Keys(None)
-    }
     /// The form of a command. Falls back to the list if there is none of that name.
     pub fn form(name: &str) -> Self {
         find(name).map_or_else(Self::commands, |command| {
@@ -98,7 +94,6 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 Palette::Things(search) => stays = search.show(app, ui, false, &mut next),
                 Palette::Commands(search) => stays = search.show(app, ui, true, &mut next),
                 Palette::Form(form) => form.show(app, ui),
-                Palette::Keys(waiting) => keys(app, ui, waiting),
             }
         });
     });
@@ -198,9 +193,19 @@ impl Search {
 
 fn all_commands(app: &App) -> Vec<Hit> {
     let (board, now) = (app.board.as_ref(), &app.now);
-    let always = [Action::Load, Action::Theme, Action::Keys, Action::Larger, Action::Smaller, Action::UsualSize];
+    let always = [
+        Action::Load,
+        Action::Theme,
+        Action::Settings,
+        Action::Keys,
+        Action::Larger,
+        Action::Smaller,
+        Action::UsualSize,
+        Action::About,
+        Action::Quit,
+    ];
     let fits = |action: Action| match (action, board) {
-        (Action::Commands | Action::Close, _) => false,
+        (Action::Commands | Action::Close | Action::Menu, _) => false,
         (Action::Open(tool), Some(board)) => tool.is_offered(board, now),
         _ => board.is_some() || always.contains(&action),
     };
@@ -466,63 +471,6 @@ fn suggest(app: &App, field: &egui::Response, arg: &str, typed: &mut String) {
             }
         }
     });
-}
-
-// ---- the keys ---------------------------------------------------------------------------------------------------------------
-/// Every key, to give it another one: click a line, then press the key.
-fn keys(app: &mut App, ui: &mut Ui, waiting: &mut Option<Action>) {
-    let mut changed = false;
-    if let Some(action) = *waiting {
-        let pressed = ui.input_mut(|input| {
-            let found = input.events.iter().find_map(|event| match event {
-                egui::Event::Key { key, pressed: true, modifiers, .. } => Some(crate::keys::Press::new(*key, *modifiers)),
-                _ => None,
-            });
-            input.events.clear();
-            found
-        });
-        if let Some(press) = pressed {
-            *waiting = None;
-            match press.key {
-                Key::Escape => {}
-                Key::Delete | Key::Backspace => app.keys.set(action, None),
-                _ => app.keys.set(action, Some(press)),
-            }
-            changed = true;
-        }
-    }
-    ui.horizontal(|ui| {
-        ui.add_space(4.0);
-        ui.label(RichText::new("Keys").font(theme::strong()));
-        let text = dim(ui, "Click a line, then press its new key. Delete takes it away, Escape leaves it.");
-        ui.label(text);
-    });
-    ui.add_space(4.0);
-    ui.spacing_mut().item_spacing.y = 0.0;
-    ScrollArea::vertical().max_height(18.0 * theme::ROW).auto_shrink([false, true]).show(ui, |ui| {
-        for deed in DEEDS {
-            let is_waiting = *waiting == Some(deed.action);
-            let words = if is_waiting { "Press a key".to_owned() } else { app.keys.all(deed.action) };
-            let response = row(ui, &format!("{} {words}", deed.name), is_waiting, |ui| {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let words = if is_waiting { RichText::new(words).color(theme::of(ui).accent) } else { dim(ui, words) };
-                    ui.label(words);
-                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| cut_label(ui, deed.name.into()));
-                });
-            });
-            if response.clicked() {
-                *waiting = if is_waiting { None } else { Some(deed.action) };
-            }
-        }
-    });
-    ui.add_space(4.0);
-    if ui.add(Button::new("The usual keys again")).clicked() {
-        app.keys.reset();
-        changed = true;
-    }
-    if changed {
-        app.shelf.keep_keys(app.keys.own());
-    }
 }
 
 #[cfg(test)]

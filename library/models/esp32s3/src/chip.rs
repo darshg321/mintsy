@@ -96,7 +96,7 @@ pub struct Esp32s3 {
     resets: Vec<(ResetCause, u32)>,
     /// The latest restarts that nobody outside caused, oldest first.
     restarts: [Option<Ns>; RESTARTS],
-    supplies: Vec<PinId>,
+    pub(crate) supplies: Vec<PinId>,
     grounds: Vec<PinId>,
     enable: Option<PinId>,
     /// Pins that only the bare chip has: `VDD_SPI`, which it feeds, and `XTAL_P`.
