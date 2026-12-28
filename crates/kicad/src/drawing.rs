@@ -34,14 +34,25 @@ pub struct Drawing {
 /// Lines have round ends.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Side {
-    /// Copper areas. Fill it.
-    pub zones: String,
-    /// Tracks, arcs and vias by their width.
-    pub tracks: Vec<(f64, String)>,
+    pub copper: Vec<NetCopper>,
     /// Silkscreen lines and texts by their width.
     pub silk: Vec<(f64, String)>,
     /// Silkscreen areas. Fill it.
     pub silk_areas: String,
+}
+
+/// The copper of a net on one side, without its pads.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct NetCopper {
+    /// As written in the board file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub net: Option<String>,
+    /// Areas. Fill it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub zones: String,
+    /// Tracks, arcs and vias by their width.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tracks: Vec<(f64, String)>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -210,7 +221,9 @@ impl Pen {
         }
         let mut points = points.to_vec();
         points.dedup_by(|a, b| (a.x - b.x).hypot(a.y - b.y) < FINE);
-        while points.len() > 1 && (points[0].x - points[points.len() - 1].x).hypot(points[0].y - points[points.len() - 1].y) < FINE {
+        while points.len() > 1
+            && (points[0].x - points[points.len() - 1].x).hypot(points[0].y - points[points.len() - 1].y) < FINE
+        {
             points.pop();
         }
         let area: f64 = (0..points.len()).map(|i| cross(points[i], points[(i + 1) % points.len()])).sum();
@@ -250,22 +263,32 @@ fn cross(a: Point, b: Point) -> f64 {
 /// Lines by their width, in steps of a micrometre.
 type Lines = BTreeMap<u32, Pen>;
 
-#[derive(Default)]
-struct Paint {
-    zones: Pen,
-    tracks: Lines,
+/// One side of the board while it is drawn.
+struct Paint<'a> {
+    origin: [f64; 2],
+    /// Areas and lines by net; "" for copper that has none.
+    copper: BTreeMap<&'a str, (Pen, Lines)>,
     silk: Lines,
     silk_areas: Pen,
 }
 
-impl Paint {
+impl<'a> Paint<'a> {
     fn new(origin: [f64; 2]) -> Self {
-        Self { zones: Pen::new(origin, COARSE), silk_areas: Pen::new(origin, COARSE), ..Self::default() }
+        Self { origin, copper: BTreeMap::new(), silk: Lines::new(), silk_areas: Pen::new(origin, COARSE) }
+    }
+
+    fn net(&mut self, net: &'a str) -> &mut (Pen, Lines) {
+        self.copper.entry(net).or_insert_with(|| (Pen::new(self.origin, COARSE), Lines::new()))
     }
 
     fn finish(self) -> Side {
         let lines = |lines: Lines| lines.into_iter().map(|(width, pen)| (f64::from(width) / 1000.0, pen.out)).collect();
-        Side { zones: self.zones.out, tracks: lines(self.tracks), silk: lines(self.silk), silk_areas: self.silk_areas.out }
+        let copper = self.copper.into_iter().map(|(net, (zones, tracks))| NetCopper {
+            net: Some(net.to_owned()).filter(|net| !net.is_empty()),
+            zones: zones.out,
+            tracks: lines(tracks),
+        });
+        Side { copper: copper.collect(), silk: lines(self.silk), silk_areas: self.silk_areas.out }
     }
 }
 
@@ -379,7 +402,7 @@ fn edges(root: Node) -> Vec<Vec<Point>> {
 struct Painter<'a> {
     origin: [f64; 2],
     /// Front and back.
-    sides: [Paint; 2],
+    sides: [Paint<'a>; 2],
     holes: Pen,
     /// Net codes, up to `KiCad` 9.
     nets: BTreeMap<&'a str, &'a str>,
@@ -418,12 +441,12 @@ impl<'a> Painter<'a> {
                 let (Some(start), Some(end)) = (point(node, "start"), point(node, "end")) else { return };
                 let points = point(node, "mid").map_or_else(|| vec![start, end], |mid| crate::geometry::arc(start, mid, end));
                 let width = node.child("width").and_then(|width| width.number(0)).unwrap_or(0.0);
-                self.track(Self::copper(node), width, &points);
+                self.track(node, width, &points);
             }
             "via" => {
                 let Some(at) = point(node, "at") else { return };
                 let size = |name: &str| node.child(name).and_then(|size| size.number(0)).unwrap_or(0.0);
-                self.track(Self::copper(node), size("size"), &[at]);
+                self.track(node, size("size"), &[at]);
                 self.holes.swollen(&[at], size("drill") / 2.0);
             }
             "zone" => self.zone(node),
@@ -433,17 +456,26 @@ impl<'a> Painter<'a> {
         }
     }
 
-    fn track(&mut self, on: [bool; 2], width: f64, points: &[Point]) {
+    /// The net a bracket says it is on, or "".
+    fn net(&self, node: Node<'a>) -> &'a str {
+        // KiCad 10 calls it "net", earlier versions have a number there and repeat the name of a zone in "net_name"
+        let net = node.text("net_name").or(node.text("net")).unwrap_or_default();
+        self.nets.get(net).copied().unwrap_or(net)
+    }
+
+    fn track(&mut self, node: Node<'a>, width: f64, points: &[Point]) {
+        let (net, on) = (self.net(node), Self::copper(node));
         for side in FRONT_AND_BACK.into_iter().filter(|side| on[*side]) {
-            line(&mut self.sides[side].tracks, self.origin, width, points.iter().copied());
+            line(&mut self.sides[side].net(net).1, self.origin, width, points.iter().copied());
         }
     }
 
-    fn zone(&mut self, node: Node) {
+    fn zone(&mut self, node: Node<'a>) {
+        let net = self.net(node);
         for area in node.children("filled_polygon") {
             let on = Self::copper(if area.child("layer").is_some() { area } else { node });
             for side in FRONT_AND_BACK.into_iter().filter(|side| on[*side]) {
-                self.sides[side].zones.line(crate::pcb::points(area), true);
+                self.sides[side].net(net).0.line(crate::pcb::points(area), true);
             }
         }
     }
@@ -460,7 +492,7 @@ impl<'a> Painter<'a> {
             let (strokes, width) = self.text(node, place, part);
             for side in FRONT_AND_BACK {
                 for stroke in strokes.iter().filter(|_| on_copper[side]) {
-                    line(&mut self.sides[side].tracks, origin, width, stroke.iter().copied());
+                    line(&mut self.sides[side].net("").1, origin, width, stroke.iter().copied());
                 }
                 for stroke in strokes.iter().filter(|_| silk == Some(side)) {
                     line(&mut self.sides[side].silk, origin, width, stroke.iter().copied());
@@ -469,12 +501,19 @@ impl<'a> Painter<'a> {
             return;
         }
         let Some((points, filled, radius)) = shape(node, place) else { return };
+        let net = self.net(node);
         for side in FRONT_AND_BACK {
-            let Paint { zones, tracks, silk: lines, silk_areas } = &mut self.sides[side];
-            for (areas, lines) in [(zones, tracks, on_copper[side]), (silk_areas, lines, silk == Some(side))]
-                .into_iter()
-                .filter_map(|(areas, lines, on)| on.then_some((areas, lines)))
-            {
+            let paint = &mut self.sides[side];
+            let mut layers = Vec::with_capacity(2);
+            if silk == Some(side) {
+                layers.push((&mut paint.silk_areas, &mut paint.silk));
+            }
+            if on_copper[side] {
+                let new = || (Pen::new(origin, COARSE), Lines::new());
+                let (areas, lines) = paint.copper.entry(net).or_insert_with(new);
+                layers.push((areas, lines));
+            }
+            for (areas, lines) in layers {
                 if filled {
                     areas.line(points.iter().copied(), true);
                 }
@@ -494,8 +533,12 @@ impl<'a> Painter<'a> {
         let font = effects.and_then(|effects| effects.child("font"));
         let size = |index| font.and_then(|font| font.child("size")).and_then(|size| size.number(index)).unwrap_or(1.0);
         let thickness = font.and_then(|font| font.child("thickness")).and_then(|width| width.number(0));
-        let words: Vec<&str> =
-            effects.into_iter().flat_map(|effects| effects.children("justify")).flat_map(Node::args).filter_map(Node::as_atom).collect();
+        let words: Vec<&str> = effects
+            .into_iter()
+            .flat_map(|effects| effects.children("justify"))
+            .flat_map(Node::args)
+            .filter_map(Node::as_atom)
+            .collect();
         let side = |first: &str, last: &str| i8::from(words.contains(&last)) - i8::from(words.contains(&first));
         let shown = crate::sch::expand(text, &mut |name| self.variable(name, part));
         let own = Place::of(node);
@@ -560,7 +603,7 @@ impl<'a> Painter<'a> {
         self.parts.push(part);
     }
 
-    fn pad(&mut self, node: Node, part_place: &Place, part: &mut PartDrawing, around: &mut Vec<Point>) {
+    fn pad(&mut self, node: Node<'a>, part_place: &Place, part: &mut PartDrawing, around: &mut Vec<Point>) {
         let own = Place::of(node);
         // a pad's angle is stored absolute, its position relative to the footprint
         let place = Place { at: part_place.apply(own.at), degrees: own.degrees };
@@ -583,17 +626,18 @@ impl<'a> Painter<'a> {
         let mut pen = Pen::new(self.origin, FINE);
         for (points, filled, radius) in pad_shapes(node) {
             let points: Vec<Point> = points.into_iter().map(|p| place.apply(p.offset(offset))).collect();
-            around.extend(points.iter().flat_map(|p| [p.offset(Point::new(-radius, -radius)), p.offset(Point::new(radius, radius))]));
+            around.extend(
+                points.iter().flat_map(|p| [p.offset(Point::new(-radius, -radius)), p.offset(Point::new(radius, radius))]),
+            );
             if filled || points.len() <= 2 {
                 pen.swollen(&points, radius);
             } else {
                 points.windows(2).for_each(|pair| pen.swollen(pair, radius));
             }
         }
-        let net = node.text("net").map(|net| self.nets.get(net).copied().unwrap_or(net));
         part.pads.push(PadDrawing {
             number: node.arg(0).unwrap_or_default().to_owned(),
-            net: net.filter(|net| !net.is_empty()).map(str::to_owned),
+            net: Some(self.net(node).to_owned()).filter(|net| !net.is_empty()),
             x: rounded(place.at.x - self.origin[0]),
             y: rounded(place.at.y - self.origin[1]),
             d: pen.out,
@@ -614,7 +658,8 @@ fn body(node: Node, place: &Place) -> Option<Vec<Point>> {
         let drawn = drawn.filter(|child| child.text("layer").is_some_and(|layer| names.contains(&layer)));
         drawn.filter_map(|child| shape(child, place)).map(|(points, ..)| points).collect()
     };
-    let area = |points: &Vec<Point>| (0..points.len()).map(|i| cross(points[i], points[(i + 1) % points.len()])).sum::<f64>().abs();
+    let area =
+        |points: &Vec<Point>| (0..points.len()).map(|i| cross(points[i], points[(i + 1) % points.len()])).sum::<f64>().abs();
     let yard = chained(on(["F.CrtYd", "B.CrtYd"]));
     let largest = yard.into_iter().filter(|line| line.len() > 2).max_by(|a, b| area(a).total_cmp(&area(b)));
     largest.or_else(|| extent(on(["F.Fab", "B.Fab"]).into_iter().flatten()).map(boxed))
@@ -661,14 +706,26 @@ mod tests {
         assert_eq!(corners(&[(11.0, 11.0), (13.0, 11.0), (11.0, 11.0)], 0.5), oval, "a line back and forth");
         assert_eq!(corners(&[(11.0, 11.0), (12.0, 11.0), (12.0, 12.0)], 0.0), "M1 1h1v1z");
         let square = corners(&[(11.0, 11.0), (12.0, 11.0), (12.0, 12.0), (11.0, 12.0)], 0.25);
-        assert_eq!(square, "M1 .75h1a.25 .25 0 0 1 .25 .25v1a.25 .25 0 0 1-.25 .25h-1a.25 .25 0 0 1-.25-.25v-1a.25 .25 0 0 1 .25-.25z");
-        assert_eq!(corners(&[(11.0, 12.0), (12.0, 12.0), (12.0, 11.0), (11.0, 11.0)], 0.25).matches("0 0 1").count(), 4, "either way round");
+        assert_eq!(
+            square,
+            "M1 .75h1a.25 .25 0 0 1 .25 .25v1a.25 .25 0 0 1-.25 .25h-1a.25 .25 0 0 1-.25-.25v-1a.25 .25 0 0 1 .25-.25z"
+        );
+        assert_eq!(
+            corners(&[(11.0, 12.0), (12.0, 12.0), (12.0, 11.0), (11.0, 11.0)], 0.25).matches("0 0 1").count(),
+            4,
+            "either way round"
+        );
     }
 
     #[test]
     fn lines_in_any_order_become_an_outline() {
         let line = |a: (f64, f64), b: (f64, f64)| points(&[a, b]);
-        let square = vec![line((0.0, 0.0), (1.0, 0.0)), line((0.0, 1.0), (0.0, 0.005)), line((1.0, 1.0), (1.0, 0.0)), line((1.0, 1.0), (0.0, 1.0))];
+        let square = vec![
+            line((0.0, 0.0), (1.0, 0.0)),
+            line((0.0, 1.0), (0.0, 0.005)),
+            line((1.0, 1.0), (1.0, 0.0)),
+            line((1.0, 1.0), (0.0, 1.0)),
+        ];
         let chains = chained(square);
         assert_eq!((chains.len(), chains[0].len()), (1, 5));
         assert_eq!(chained(vec![line((0.0, 0.0), (1.0, 0.0)), line((3.0, 0.0), (2.0, 0.0))]).len(), 2);
@@ -707,9 +764,11 @@ mod tests {
         assert_eq!(part("U1").bounds, [3.6, 11.6, 6.4, 12.4], "a box around its pads");
         assert!(part("U1").back && part("J1").pads.len() == 2, "a hole without copper is no pad");
         assert_eq!(board.holes.matches('M').count(), 4, "a via, a round and a long hole, and one without copper");
-        assert_eq!(board.front.tracks.iter().map(|(width, _)| *width).collect::<Vec<_>>(), [0.2, 0.6], "tracks and a via");
-        assert_eq!(board.back.zones, "M1 1h18v3h-18z");
-        assert_eq!(board.back.tracks.len(), 1, "only the via");
+        let widths = |copper: &NetCopper| copper.tracks.iter().map(|(width, _)| *width).collect::<Vec<_>>();
+        let copper = |side: &Side| side.copper.iter().map(|own| (own.net.clone().unwrap(), widths(own))).collect::<Vec<_>>();
+        assert_eq!(copper(&board.front), [("/A".to_owned(), vec![0.2]), ("GND".to_owned(), vec![0.2, 0.6])], "tracks and a via");
+        assert_eq!(copper(&board.back), [("GND".to_owned(), vec![0.6])], "only the via");
+        assert_eq!(board.back.copper[0].zones, "M1 1h18v3h-18z");
         let letters = |side: &Side| side.silk.iter().map(|(_, path)| path.matches('M').count()).sum::<usize>();
         // R (2 strokes) and 1 (2); S m a l l and B are 1 2 1 1 1 2; the reference of J1 is hidden
         assert_eq!((letters(&board.front), letters(&board.back)), (2 + 2 + 8, 1 + 2));
@@ -720,9 +779,11 @@ mod tests {
         for format in ["kicad7", "kicad8", "kicad9", "kicad10"] {
             let Netlist { nets, components, notes } = crate::pcb::Pcb::load(&file(format)).unwrap().netlist();
             assert_eq!(nets, ["/A", "/CS{slash}X", "GND"], "{format}");
-            let of = |part: &crate::Component| (part.reference.clone(), part.value.clone(), part.footprint.clone(), part.pins.len());
+            let of =
+                |part: &crate::Component| (part.reference.clone(), part.value.clone(), part.footprint.clone(), part.pins.len());
             let parts: Vec<_> = components.iter().map(of).collect();
-            let part = |reference: &str, value: &str, footprint: &str| (reference.to_owned(), value.to_owned(), footprint.to_owned(), 2);
+            let part =
+                |reference: &str, value: &str, footprint: &str| (reference.to_owned(), value.to_owned(), footprint.to_owned(), 2);
             assert_eq!(parts, [part("J1", "Header", "small:J"), part("R1", "10k", "small:R"), part("U1", "Chip", "small:U")]);
             assert_eq!(components[2].pins[0].function, "CS/X");
             assert_eq!(components[2].fitted, format == "kicad7", "version 7 could not say it");

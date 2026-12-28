@@ -1,0 +1,19 @@
+[package]
+name = "control"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+board.workspace = true
+kicad.workspace = true
+library.workspace = true
+machine.workspace = true
+parts.workspace = true
+usb.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+png = "0.18"

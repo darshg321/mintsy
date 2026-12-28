@@ -7,7 +7,7 @@ use crate::play::Play;
 use crate::solver::{Drive, Lists, NONE, Solver};
 use crate::trace::{Trace, TraceEvent};
 use crate::{
-    Finding, Level, NetId, Ns, PartId, PinEvent, PinId, SerialByte, Severity, Story, Topic, UsbPacket, VideoSignal, Wave,
+    Finding, Level, NetId, Ns, PartId, PinEvent, PinId, SerialByte, Severity, Sound, Story, Topic, UsbPacket, VideoSignal, Wave,
 };
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, VecDeque};
@@ -27,6 +27,7 @@ pub(crate) enum Command {
     WantBits { pin: PinId, on: bool },
     Spi { part: PartId, wires: [Option<PinId>; 3], value: u8, hz: u32, mode: u8 },
     Video { pin: PinId, signal: Option<VideoSignal> },
+    Sound { pin: PinId, sound: Sound },
     UsbPacket { lines: [PinId; 2], packet: UsbPacket },
     UsbReset { lines: [PinId; 2] },
 }

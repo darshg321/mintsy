@@ -1,4 +1,5 @@
 //! `boards/<name>/board.toml`: which project, which firmware, what is plugged in and how it is wired.
+use crate::Changes;
 use crate::find::{Found, find};
 use anyhow::{Context, Result, bail};
 use board::Program;
@@ -14,8 +15,8 @@ pub struct Harness {
     /// Empty for a board file without a schematic.
     pub schematic: PathBuf,
     pub pcb: PathBuf,
-    /// Only a project, without a harness file.
-    pub is_bare: bool,
+    /// It comes from a file that says what is plugged in, not from a bare project.
+    pub is_written: bool,
     /// The program of a board with one processor, whichever that is.
     pub firmware: Option<PathBuf>,
     /// By processor.
@@ -107,8 +108,24 @@ impl Harness {
     pub fn load(path: &Path) -> Result<Self> {
         match find(path)? {
             Found::Harness(path) => Self::read(&path, 0),
-            Found::Project { name, schematic, pcb } => Ok(Self { name, schematic, pcb, is_bare: true, ..Self::default() }),
+            Found::Project { name, schematic, pcb } => Ok(Self { name, schematic, pcb, ..Self::default() }),
         }
+    }
+
+    pub fn change(&mut self, changes: &Changes) -> Result<()> {
+        for program in &changes.programs {
+            self.programs.insert(program.processor.clone(), program.clone());
+        }
+        for (reference, plug) in &changes.plugs {
+            match plug {
+                Some(plug) => {
+                    check_plug(plug).with_context(|| format!("plug {reference}"))?;
+                    self.plugs.insert(reference.clone(), plug.clone());
+                }
+                None => _ = self.plugs.remove(reference),
+            }
+        }
+        Ok(())
     }
 
     fn read(path: &Path, depth: u32) -> Result<Self> {
@@ -127,6 +144,7 @@ impl Harness {
         };
         let is_overlay = base.is_some();
         let mut harness = base.unwrap_or_default();
+        harness.is_written = true;
         if let Some(schematic) = &file.board.schematic {
             harness.schematic = place(schematic);
             harness.pcb = harness.schematic.with_extension("kicad_pcb");
@@ -192,6 +210,10 @@ fn merge_plug(plug: &mut Plug, table: PlugTable) -> Result<()> {
         };
         plug.wires = wires.into_iter().map(|(role, places)| (role, ends(places))).collect();
     }
+    check_plug(plug)
+}
+
+fn check_plug(plug: &Plug) -> Result<()> {
     let plugs = || models::all().filter(|m| m.external).map(|m| m.name).collect::<Vec<_>>().join(", ");
     let Some(model) = models::find(&plug.model).filter(|model| model.external) else {
         bail!("'{}' is not a plug-in model. There are: {}", plug.model, plugs());

@@ -1,0 +1,36 @@
+name = "MSM261DGT003"
+description = "PDM microphone, port on top"
+manufacturer = "MEMSensing"
+parts = ["MSM261DGT003"]
+lcsc = ["C48227730"]
+status = "tested"
+leaves_out = "frequency response, distortion near the overload point, 1 dB more sensitivity in low-power mode, supply current; the modulator is of second instead of fourth order"
+model = "PdmMic"
+
+[[datasheet]]
+title = "MSM261DGT003 PDM digital output MEMS microphone"
+revision = "1.0"
+url = "https://datasheet.lcsc.com/datasheet/pdf/1a22cbbbfd5ac31dd2a7f13a454814ca.pdf?productCode=C48227730"
+sha256 = "30fde83006b7d32ae45d4f281d975dc9bb1be9ff1b097c866dba47db033290b7"
+
+[functions]
+LR = ["L/R", "SEL"]
+
+[rules]
+supply = { value = [1.6, 3.6], source = "general microphone specifications" }
+supply_max = { value = 4.0, source = "absolute maximum ratings" }
+input_levels = { value = [0.3, 0.7], source = "microphone interface specifications" }
+clock_hz = { value = [150000, 900000, 1100000, 4000000], source = "clock frequency range: low-power mode, standard performance mode" }
+sleep_hz = { value = 50000, source = "clock frequency range: sleep mode" }
+sensitivity_dbfs = { value = -26, source = "standard performance mode, 94 dB SPL at 1 kHz" }
+snr_db = { value = 64, source = "standard performance mode" }
+dc_offset = { value = 0.04, source = "general microphone specifications: DC output 4% of full scale" }
+wake_us = { value = 200, source = "wake-up time" }
+start_us = { value = 6000, source = "power-up time, typical" }
+
+[[package]]
+footprint = ["*MIC-SMD_6P*", "*LMD4020*", "*4.0x2.0*"]
+pads = { 1 = "VDD", 2 = "GND", 3 = "DATA", 4 = "CLK", 5 = "GND", 6 = "LR" }
+
+[[match]]
+when = [{ id = ["MSM261DGT003*"] }]

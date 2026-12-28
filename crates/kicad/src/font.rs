@@ -1,6 +1,6 @@
-//! A plain stroke font for texts on the silkscreen, drawn for BoardSim. It takes about the space `KiCad`'s own font takes.
+//! A plain stroke font for texts on the silkscreen, drawn for BoardSim. It takes about the space of the one in `KiCad`.
 //!
-//! A letter is a list of strokes, a stroke a list of points, a point two digits: x from the left, and y from the bottom. The base
+//! A letter is a list of strokes, a stroke a list of points, a point two digits: `x` from the left, and `y` from the bottom. The base
 //! line is at 2, small letters end at 6 and capitals at 8.
 use crate::geometry::Point;
 
@@ -120,7 +120,7 @@ fn strokes(letter: char) -> impl Iterator<Item = Vec<(f64, f64)>> {
     let letter = if letter == 'μ' { 'µ' } else { letter };
     let drawn = LETTERS.iter().find(|(own, _)| *own == letter).map_or(UNKNOWN, |(_, drawn)| *drawn);
     let digit = |byte: u8| f64::from(byte.saturating_sub(b'0'));
-    drawn.split(' ').map(move |stroke| stroke.as_bytes().chunks_exact(2).map(|p| (digit(p[0]), digit(p[1]))).collect())
+    drawn.split(' ').map(move |stroke| stroke.as_bytes().as_chunks::<2>().0.iter().map(|[x, y]| (digit(*x), digit(*y))).collect())
 }
 
 /// Left, middle and right, or top, middle and bottom: -1, 0 and 1.

@@ -24,7 +24,10 @@ fn main() {
     let is_front = side == "front";
     let own = if is_front { &board.front } else { &board.back };
     let is_shown = |what: &str| only.is_empty() || only[0] == what;
-    println!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {} {}" fill="black" stroke-linecap="round" stroke-linejoin="round">"#, board.width, board.height);
+    println!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {} {}" fill="black" stroke-linecap="round" stroke-linejoin="round">"#,
+        board.width, board.height
+    );
     println!(r#"<rect width="100%" height="100%" fill="white"/>"#);
     let fill = |d: &str| println!(r#"<path d="{d}"/>"#);
     let lines = |lines: &[(f64, String)]| {
@@ -33,8 +36,10 @@ fn main() {
         }
     };
     if is_shown("copper") {
-        fill(&own.zones);
-        lines(&own.tracks);
+        for net in &own.copper {
+            fill(&net.zones);
+            lines(&net.tracks);
+        }
         let pads = board.parts.iter().flat_map(|part| &part.pads);
         pads.filter(|pad| if is_front { pad.front } else { pad.back }).for_each(|pad| fill(&pad.d));
         println!(r#"<path d="{}" fill="white"/>"#, board.holes);

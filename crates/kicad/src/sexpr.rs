@@ -159,7 +159,6 @@ pub fn parse(text: &str) -> Result<Tree<'_>> {
         match bytes[at] {
             b if b.is_ascii_whitespace() => {
                 at += 1;
-                continue;
             }
             b'(' => {
                 if open.len() >= MAX_DEPTH {
@@ -168,7 +167,6 @@ pub fn parse(text: &str) -> Result<Tree<'_>> {
                 open.push(entries.len());
                 entries.push(Entry::List(at as u32, 0));
                 at += 1;
-                continue;
             }
             b')' => {
                 let Some(start) = open.pop() else { bail!("line {}: ')' without a '('", line(text, at)) };
@@ -180,7 +178,6 @@ pub fn parse(text: &str) -> Result<Tree<'_>> {
                 if open.is_empty() {
                     return Ok(Tree { text, entries, strings });
                 }
-                continue;
             }
             _ if open.is_empty() => bail!("line {}: expected '(' at the start of the file", line(text, at)),
             b'"' => {

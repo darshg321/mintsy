@@ -8,14 +8,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-board.workspace = true
+control.workspace = true
 kicad.workspace = true
-msp.workspace = true
-machine.workspace = true
-parts.workspace = true
-usb.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-clap = { version = "4", features = ["derive"] }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }

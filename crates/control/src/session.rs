@@ -1,0 +1,386 @@
+//! A board with a thread of its own: time passes there, and commands are carried out between two stretches of it.
+use crate::commands::{Answer, Command, Does, Wait};
+use crate::serial::Terminal;
+use crate::{Args, World};
+use board::{BoardSpec, Ns, Screen};
+use kicad::{Copper, Layout};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+const PUBLISH_EVERY: Duration = Duration::from_millis(33);
+/// Wait for orders while nothing runs.
+const IDLE: Duration = Duration::from_millis(250);
+/// When the simulation falls further behind its speed than this, the lost time is given up.
+const MOST_LAG: Duration = Duration::from_millis(100);
+const GONE: &str = "this session has ended";
+
+type Reply = Sender<Result<Value, String>>;
+
+enum Order {
+    Do(&'static Command, Args, Reply),
+    /// A program on the network takes a serial port, uses it, and leaves it.
+    Attach {
+        client: u64,
+        port: usize,
+        output: Sender<Vec<u8>>,
+    },
+    Data {
+        client: u64,
+        data: Vec<u8>,
+    },
+    Detach {
+        client: u64,
+    },
+    End,
+}
+
+/// The board at one moment, for whoever follows it.
+#[derive(Debug, Clone, Default)]
+pub struct Live {
+    /// Counts up with every publication.
+    pub sequence: u64,
+    /// Counts up when the board was built again: its nets and parts may be others.
+    pub generation: u64,
+    pub now: Ns,
+    pub running: bool,
+    /// Simulated per real time that is aimed at; `None` is as fast as possible.
+    pub speed: Option<f64>,
+    /// What it is.
+    pub ratio: f64,
+    pub trouble: Option<String>,
+    pub spec: Arc<BoardSpec>,
+    pub drawn: Arc<Drawn>,
+    /// As `Fabric::describe`, with all findings.
+    pub describe: Value,
+    /// By processor.
+    pub status: Value,
+    pub terminals: Vec<Terminal>,
+    /// Pictures of displays and monitors, by reference.
+    pub screens: BTreeMap<String, Arc<Screen>>,
+    pub ended: bool,
+}
+
+/// The board as a thing: where its parts and its copper are.
+#[derive(Debug, Default)]
+pub struct Drawn {
+    pub layout: Layout,
+    pub routing: Vec<Copper>,
+    /// As `kicad::Loaded::merged_nets`.
+    pub merged_nets: BTreeMap<String, String>,
+    pub pcb: PathBuf,
+}
+
+#[derive(Default)]
+struct Shared {
+    live: Mutex<Arc<Live>>,
+    changed: Condvar,
+}
+
+/// A thread that panicked while holding the lock leaves a complete value behind: it is replaced in one step.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Talks to a board on its thread. Clone freely; the board is switched off when the last one is gone.
+#[derive(Clone)]
+pub struct Session {
+    orders: Sender<Order>,
+    shared: Arc<Shared>,
+}
+
+impl Session {
+    /// Starts with a board that is built on its own thread, because it cannot move. `running`: time passes from the start.
+    pub fn start(build: impl FnOnce() -> Result<World, String> + Send + 'static, running: bool) -> Result<Self, String> {
+        let (orders, inbox) = mpsc::channel();
+        let shared = Arc::new(Shared::default());
+        let (ready, built) = mpsc::channel();
+        let own = shared.clone();
+        let thread = std::thread::Builder::new().name("board".into());
+        let spawned = thread.spawn(move || match build() {
+            Ok(world) => {
+                let mut runner = Runner::new(world, running, own);
+                runner.publish();
+                let _ = ready.send(Ok(()));
+                runner.run(&inbox);
+            }
+            Err(error) => _ = ready.send(Err(error)),
+        });
+        spawned.map_err(|error| format!("cannot start a thread for the board: {error}"))?;
+        built.recv().map_err(|_| "the board could not be built".to_owned())??;
+        Ok(Self { orders, shared })
+    }
+
+    /// Carries out a command and waits for its result.
+    pub fn call(&self, command: &'static Command, args: Args) -> Result<Value, String> {
+        let (reply, answer) = mpsc::channel();
+        self.orders.send(Order::Do(command, args, reply)).map_err(|_| GONE.to_owned())?;
+        answer.recv().map_err(|_| GONE.to_owned())?
+    }
+    pub fn end(&self) {
+        let _ = self.orders.send(Order::End);
+    }
+
+    pub fn live(&self) -> Arc<Live> {
+        lock(&self.shared.live).clone()
+    }
+    /// Waits for something newer than `sequence`, or returns `None` after `timeout`.
+    pub fn next(&self, sequence: u64, timeout: Duration) -> Option<Arc<Live>> {
+        let guard = lock(&self.shared.live);
+        let waited = self.shared.changed.wait_timeout_while(guard, timeout, |live| live.sequence <= sequence);
+        let (guard, result) = waited.unwrap_or_else(PoisonError::into_inner);
+        (!result.timed_out()).then(|| guard.clone())
+    }
+
+    pub fn attach(&self, client: u64, port: usize, output: Sender<Vec<u8>>) -> Result<(), String> {
+        self.orders.send(Order::Attach { client, port, output }).map_err(|_| GONE.to_owned())
+    }
+    pub fn data(&self, client: u64, data: Vec<u8>) -> Result<(), String> {
+        self.orders.send(Order::Data { client, data }).map_err(|_| GONE.to_owned())
+    }
+    pub fn detach(&self, client: u64) {
+        let _ = self.orders.send(Order::Detach { client });
+    }
+}
+
+struct Runner {
+    world: World,
+    shared: Arc<Shared>,
+    running: bool,
+    speed: Option<f64>,
+    pace: Pace,
+    waiting: Vec<(Wait, Reply)>,
+    /// Results since the last publication.
+    answers: Vec<(Reply, Result<Value, String>)>,
+    spec: Arc<BoardSpec>,
+    drawn: Arc<Drawn>,
+    screens: BTreeMap<String, Arc<Screen>>,
+    generation: u64,
+    last_publish: Instant,
+    ended: bool,
+}
+
+impl Runner {
+    fn new(world: World, running: bool, shared: Arc<Shared>) -> Self {
+        Self {
+            world,
+            shared,
+            running,
+            speed: Some(1.0),
+            pace: Pace::new(0),
+            waiting: Vec::new(),
+            answers: Vec::new(),
+            spec: Arc::default(),
+            drawn: Arc::default(),
+            screens: BTreeMap::new(),
+            generation: 0,
+            last_publish: Instant::now(),
+            ended: false,
+        }
+    }
+
+    fn run(&mut self, inbox: &Receiver<Order>) {
+        while !self.ended {
+            // somebody who waits for simulated time gets it as fast as possible, unless the board runs anyway
+            let hurry = !self.running && !self.waiting.is_empty();
+            let wait = match (self.running || hurry, self.speed) {
+                (false, _) => IDLE,
+                (true, Some(speed)) if !hurry => self.pace.until_due(self.world.now(), speed),
+                (true, _) => Duration::ZERO,
+            };
+            let first = if wait.is_zero() {
+                inbox.try_recv().map_err(|error| error == TryRecvError::Disconnected)
+            } else {
+                inbox.recv_timeout(wait).map_err(|error| error == RecvTimeoutError::Disconnected)
+            };
+            match first {
+                Ok(order) => {
+                    self.take(order);
+                    while let Ok(order) = inbox.try_recv() {
+                        self.take(order);
+                    }
+                    self.publish();
+                    continue;
+                }
+                Err(true) => break,
+                Err(false) => {}
+            }
+            if self.running || hurry {
+                self.pass_time();
+                if self.last_publish.elapsed() >= PUBLISH_EVERY || !self.answers.is_empty() {
+                    self.publish();
+                }
+            }
+        }
+        self.ended = true;
+        for (_, reply) in self.waiting.drain(..) {
+            let _ = reply.send(Err(GONE.into()));
+        }
+        self.publish();
+    }
+
+    fn pass_time(&mut self) {
+        let now = self.world.now();
+        let nearest = self.waiting.iter().map(|(wait, _)| wait.until.saturating_sub(now).max(1)).min();
+        self.world.advance(nearest.unwrap_or(Ns::MAX));
+        self.pace.ran(self.world.now());
+        self.finish_waiting();
+    }
+
+    fn finish_waiting(&mut self) {
+        let mut at = 0;
+        while at < self.waiting.len() {
+            let wait = &mut self.waiting[at].0;
+            let early = wait.early.as_mut().is_some_and(|early| early(&mut self.world));
+            if early || self.world.now() >= wait.until {
+                let (wait, reply) = self.waiting.remove(at);
+                self.answers.push((reply, (wait.then)(&mut self.world)));
+            } else {
+                at += 1;
+            }
+        }
+    }
+
+    fn take(&mut self, order: Order) {
+        match order {
+            Order::Do(command, args, reply) => {
+                if let Some(result) = self.own(command.name, &args) {
+                    self.answers.push((reply, result));
+                    return;
+                }
+                let Does::Board(action) = command.does else {
+                    self.answers.push((reply, Err(format!("{} is not for a board", command.name))));
+                    return;
+                };
+                let generation = self.world.generation;
+                let answer = action(&mut self.world, &args);
+                if self.world.generation != generation {
+                    self.pace = Pace::new(self.world.now());
+                    for (_, reply) in self.waiting.drain(..) {
+                        let _ = reply.send(Err("the board was switched on again from the start meanwhile".into()));
+                    }
+                }
+                match answer {
+                    Ok(Answer::Now(value)) => self.answers.push((reply, Ok(value))),
+                    Ok(Answer::Later(wait)) => self.waiting.push((wait, reply)),
+                    Err(error) => self.answers.push((reply, Err(error))),
+                }
+                self.finish_waiting();
+            }
+            Order::Attach { client, port, output } => self.world.terminals.attach(client, port, output),
+            Order::Data { client, data } => {
+                if let Some(port) = self.world.terminals.port_of(client).and_then(|port| self.world.computer.port(port)) {
+                    board::SerialPort::send(port, &data);
+                }
+            }
+            Order::Detach { client } => self.world.terminals.detach(client),
+            Order::End => self.ended = true,
+        }
+    }
+
+    /// The commands about time itself.
+    fn own(&mut self, name: &str, args: &Args) -> Option<Result<Value, String>> {
+        match name {
+            "run" if args.number("seconds").is_none() => self.running = true,
+            "pause" => self.running = false,
+            "speed" => match args.value("to") {
+                Some(Value::String(word)) if word == "max" => self.speed = None,
+                Some(value) if value.as_f64().is_some_and(|speed| speed > 0.0 && speed.is_finite()) => {
+                    self.speed = value.as_f64();
+                }
+                _ => return Some(Err("speed is \"max\", or how many simulated seconds pass per second, like 1 or 0.1".into())),
+            },
+            _ => return None,
+        }
+        self.pace = Pace::new(self.world.now());
+        let speed = self.speed.map_or(json!("max"), |speed| json!(speed));
+        Some(Ok(json!({ "running": self.running, "speed": speed, "time": seconds(self.world.now()) })))
+    }
+
+    fn publish(&mut self) {
+        self.last_publish = Instant::now();
+        let world = &mut self.world;
+        if self.generation != world.generation {
+            self.generation = world.generation;
+            self.spec = Arc::new(world.loaded.spec.clone());
+            self.drawn = Arc::new(Drawn {
+                layout: std::mem::take(&mut world.loaded.layout),
+                routing: std::mem::take(&mut world.loaded.routing),
+                merged_nets: world.loaded.merged_nets.clone(),
+                pcb: world.loaded.pcb.clone(),
+            });
+            self.screens.clear();
+        }
+        let mut describe = world.machine.board().describe();
+        describe["findings"] = json!(world.findings());
+        for part in &world.loaded.spec.parts {
+            let Some(screen) = world.machine.board().screen(&part.reference) else { continue };
+            if self.screens.get(&part.reference).is_none_or(|old| old.version != screen.version) {
+                self.screens.insert(part.reference.clone(), Arc::new(screen.clone()));
+            }
+        }
+        let live = Live {
+            sequence: lock(&self.shared.live).sequence + 1,
+            generation: self.generation,
+            now: world.now(),
+            running: self.running,
+            speed: self.speed,
+            ratio: self.pace.ratio,
+            trouble: world.trouble.clone(),
+            spec: self.spec.clone(),
+            drawn: self.drawn.clone(),
+            describe,
+            status: world.machine.status(),
+            terminals: world.ports(),
+            screens: self.screens.clone(),
+            ended: self.ended,
+        };
+        *lock(&self.shared.live) = Arc::new(live);
+        self.shared.changed.notify_all();
+        // only now, so that whoever asked sees the result in what they look at next
+        for (reply, result) in self.answers.drain(..) {
+            let _ = reply.send(result);
+        }
+    }
+}
+
+/// Nanoseconds as seconds, without the noise of binary fractions.
+pub fn seconds(ns: Ns) -> f64 {
+    (ns / 1000) as f64 / 1e6
+}
+
+/// Keeps the simulation from running ahead of its speed, and measures how fast it is.
+struct Pace {
+    start: Instant,
+    start_ns: Ns,
+    window: Instant,
+    window_ns: Ns,
+    ratio: f64,
+}
+
+impl Pace {
+    fn new(now: Ns) -> Self {
+        let start = Instant::now();
+        Self { start, start_ns: now, window: start, window_ns: now, ratio: 0.0 }
+    }
+    fn until_due(&mut self, now: Ns, speed: f64) -> Duration {
+        let due = Duration::from_nanos((now.saturating_sub(self.start_ns) as f64 / speed) as u64);
+        let real = self.start.elapsed();
+        if real > due + MOST_LAG {
+            self.start = Instant::now();
+            self.start_ns = now;
+        }
+        due.saturating_sub(real)
+    }
+    fn ran(&mut self, now: Ns) {
+        let real = self.window.elapsed();
+        if real >= Duration::from_millis(500) {
+            self.ratio = now.saturating_sub(self.window_ns) as f64 / real.as_nanos() as f64;
+            self.window = Instant::now();
+            self.window_ns = now;
+        }
+    }
+}

@@ -1,0 +1,309 @@
+//! What is there, how it is doing, and what is wrong with it.
+use super::Answer;
+use super::library::{brief, missing_in};
+use crate::args::Args;
+use crate::session::seconds;
+use crate::world::{Plan, World};
+use board::{Finding, Kind, Ns, PartSpec, Severity};
+use kicad::Changes;
+use library::models;
+use serde_json::{Map, Value, json};
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+type Result<T = Answer> = std::result::Result<T, String>;
+
+pub fn plan(args: &Args) -> Plan {
+    let changes = Changes { faults: args.texts("faults"), ..Changes::default() };
+    Plan { path: PathBuf::from(args.must("board")), changes, blank: args.flag("blank") }
+}
+
+/// Time to come up without programs: supplies, oscillators, and whatever a chip notices about its surroundings.
+const LOOK_OVER: Ns = 1_500_000_000;
+
+pub fn check(args: &Args) -> Result<Value> {
+    let mut world = World::new(Plan { blank: true, ..plan(args) })?;
+    let end = world.now() + LOOK_OVER;
+    while world.now() < end {
+        world.advance(end - world.now());
+    }
+    // the processors have no programs on purpose here
+    let processors = world.loaded.spec.processors.clone();
+    let on_purpose = |f: &Finding| f.kind == Kind::Program && f.parts.iter().any(|part| processors.contains(part));
+    let findings: Vec<Finding> = world.findings().into_iter().filter(|f| !on_purpose(f)).collect();
+    let copper = &world.loaded.copper;
+    let compared = json!({ "opens": copper.opens, "shorts": copper.shorts, "notes": copper.notes });
+    let mut result = json!({
+        "board": world.loaded.spec.name, "good": is_good(&findings), "findings": listed(&findings, true),
+        "simulated": simulated(&world), "library_lacks": missing_in(&world.loaded),
+        "copper": if copper.compared { compared } else { json!("no board file") },
+    });
+    if args.flag("full") {
+        result["parts"] = json!(world.loaded.coverage);
+    }
+    Ok(result)
+}
+
+fn is_good(findings: &[Finding]) -> bool {
+    findings.iter().all(|finding| finding.severity < Severity::Error)
+}
+
+/// Lines of each serial port in the result of `test`.
+const LAST_LINES: usize = 12;
+
+pub fn test(args: &Args) -> Result<Value> {
+    let mut world = World::new(plan(args))?;
+    let end = world.now() + args.nanoseconds("seconds")?.unwrap_or(5_000_000_000);
+    while world.now() < end {
+        world.advance(end - world.now());
+        for port in 0..world.ports().len() {
+            if !world.terminals.is_open(port) {
+                world.terminals.open(port, Some(crate::serial::USUAL_BAUD));
+            }
+        }
+    }
+    let findings = world.findings();
+    let describe = world.board().describe();
+    let printed = |port: &crate::Terminal| {
+        let text = String::from_utf8_lossy(&port.tail).into_owned();
+        let lines: Vec<&str> = text.lines().map(str::trim_end).filter(|line| !line.is_empty()).collect();
+        json!({ "port": port.name, "lines": lines.len(), "last": lines[lines.len().saturating_sub(LAST_LINES)..] })
+    };
+    Ok(json!({
+        "board": world.loaded.spec.name, "good": is_good(&findings) && world.trouble.is_none(), "seconds": seconds(world.now()),
+        "findings": listed(&findings, true), "processors": processors(&world.machine.status()),
+        "without_supply": without_supply(&describe), "printed": world.ports().iter().map(printed).collect::<Vec<_>>(),
+        "library_lacks": missing_in(&world.loaded),
+    }))
+}
+
+// ---- pieces of results -----------------------------------------------------------------------------------------
+/// Findings as results. The short form leaves out small notes and what follows from another finding, which says how many
+/// those are.
+pub fn listed(findings: &[Finding], all: bool) -> Vec<Value> {
+    let follows = |at: usize| findings.iter().filter(|f| f.cause == Some(at)).count();
+    let shown = findings.iter().enumerate().filter(|(_, f)| all || f.severity > Severity::Info && f.cause.is_none());
+    let entry = |(at, f): (usize, &Finding)| {
+        let evidence: Map<String, Value> = f.evidence.iter().map(|e| (e.what.clone(), json!(e.shows))).collect();
+        json!({
+            "severity": f.severity, "kind": f.kind, "parts": f.parts, "nets": f.nets, "message": f.message, "evidence": evidence,
+            "first_at": seconds(f.first_ns), "times": f.count, "explains": follows(at),
+            "because_of": f.cause.map(|cause| findings[cause].message.as_str()),
+        })
+    };
+    shown.map(entry).collect()
+}
+
+fn simulated(world: &World) -> Value {
+    let sum = world.loaded.summary();
+    json!({ "chips": format!("{} of {}", sum.chips_modelled, sum.chips), "parts": format!("{} of {}", sum.parts_modelled, sum.parts) })
+}
+
+/// State and program of each processor; the rest is in `part`.
+fn processors(status: &Value) -> Value {
+    let short = |(name, status): (&String, &Value)| {
+        let mut short = json!({ "state": status["state"], "program": status["firmware"] });
+        if let Some(trouble) = [&status["lockup"], &status["crash"]].into_iter().find(|trouble| trouble.is_string()) {
+            short["trouble"] = trouble.clone();
+        }
+        (name.clone(), short)
+    };
+    status.as_object().into_iter().flatten().map(short).collect()
+}
+
+fn without_supply(describe: &Value) -> Vec<String> {
+    let parts = describe["parts"].as_object().into_iter().flatten();
+    parts.filter(|(_, part)| part["powered"] == false).map(|(name, _)| name.clone()).collect()
+}
+
+/// Nets that supply something: what a person checks first with a multimeter. In the order of the netlist.
+pub fn rails(spec: &board::BoardSpec) -> Vec<String> {
+    let (mut plus, mut minus) = (BTreeSet::new(), BTreeSet::new());
+    for part in &spec.parts {
+        let net = |role: &str| part.pins.iter().find(|pin| pin.name == role).and_then(|pin| pin.net.as_deref());
+        for (high, low) in models::find(&part.model).map_or(&[][..], |model| model.supplies) {
+            plus.extend(net(high));
+            minus.extend(net(low));
+        }
+    }
+    spec.nets.iter().filter(|net| plus.contains(net.as_str()) && !minus.contains(net.as_str())).cloned().collect()
+}
+
+fn volts(value: Option<f64>) -> Value {
+    value.map_or(Value::Null, |volts| json!((volts * 1000.0).round() / 1000.0 + 0.0))
+}
+
+/// The LEDs in the state of a part: the colours of those that are lit, `None` when it has none.
+fn lit(state: &Value) -> Option<Vec<String>> {
+    let inside: Vec<Option<Vec<String>>> = match state {
+        Value::Object(map) if map.contains_key("lit") => {
+            let color = map.get("color").and_then(Value::as_str).filter(|color| !color.is_empty()).unwrap_or("on");
+            return Some(if map["lit"] == true { vec![color.to_owned()] } else { Vec::new() });
+        }
+        Value::Object(map) => map.values().map(lit).collect(),
+        Value::Array(list) => list.iter().map(lit).collect(),
+        _ => return None,
+    };
+    let known: Vec<Vec<String>> = inside.into_iter().flatten().collect();
+    (!known.is_empty()).then(|| known.concat())
+}
+
+fn lamps(describe: &Value) -> Value {
+    let parts = describe["parts"].as_object().into_iter().flatten();
+    let shown = |(name, part): (&String, &Value)| {
+        let lit = lit(&part["state"])?;
+        Some((name.clone(), json!(if lit.is_empty() { "off".to_owned() } else { lit.join("+") })))
+    };
+    parts.filter_map(shown).collect()
+}
+
+// ---- commands ----------------------------------------------------------------------------------------------------
+pub fn overview(world: &mut World, full: bool) -> Value {
+    let names: Vec<String> = world.loaded.spec.parts.iter().map(|part| part.reference.clone()).collect();
+    let screens: Vec<String> = names.into_iter().filter(|part| world.board().screen(part).is_some()).collect();
+    let findings = listed(&world.findings(), false);
+    let status = processors(&world.machine.status());
+    let spec = &world.loaded.spec;
+    let plugs: Map<String, Value> =
+        spec.parts.iter().filter(|part| part.external).map(|part| (part.reference.clone(), json!(part.model))).collect();
+    let programs: Map<String, Value> =
+        world.loaded.programs.iter().map(|program| (program.processor.clone(), json!(program.file))).collect();
+    let mut result = json!({
+        "board": spec.name, "simulated": simulated(world), "library_lacks": missing_in(&world.loaded), "processors": status,
+        "programs": programs, "plugs": plugs, "faults": spec.faults, "supplies": rails(spec), "screens": screens, "findings": findings,
+    });
+    if full {
+        let part =
+            |part: &PartSpec| json!({ "part": part.reference, "value": part.value, "model": part.model, "plug": part.external });
+        result["parts"] = spec.parts.iter().map(part).collect();
+    }
+    result
+}
+
+pub fn board(world: &mut World, args: &Args) -> Result {
+    Ok(Answer::Now(overview(world, args.flag("full"))))
+}
+
+pub fn state(world: &mut World, args: &Args) -> Result {
+    let mut describe = world.board().describe();
+    if args.flag("full") {
+        describe["processors"] = world.machine.status();
+        describe["findings"] = json!(listed(&world.findings(), true));
+        return Ok(Answer::Now(describe));
+    }
+    let mut supplies = Map::new();
+    for net in rails(&world.loaded.spec) {
+        let value = volts(world.volts(&net));
+        supplies.insert(net, value);
+    }
+    let ports: Vec<Value> = world.ports().iter().map(super::serial::shown).collect();
+    let [errors, warnings, notes] = [Severity::Error, Severity::Warning, Severity::Info].map(|severity| world.count(severity));
+    Ok(Answer::Now(json!({
+        "time": seconds(world.now()), "processors": processors(&world.machine.status()), "volts": supplies, "leds": lamps(&describe),
+        "without_supply": without_supply(&describe), "serial_ports": ports, "trouble": world.trouble, "errors": errors,
+        "warnings": warnings, "notes": notes,
+    })))
+}
+
+pub fn findings(world: &mut World, args: &Args) -> Result {
+    let mut findings = world.findings();
+    if let Some(about) = args.text("about") {
+        let plain = |name: &str| name.trim_start_matches('/').to_lowercase();
+        let names = |f: &Finding| f.parts.iter().chain(&f.nets).any(|name| plain(name) == plain(about));
+        for finding in &mut findings {
+            finding.cause = None; // places in the shortened list would be others
+        }
+        findings.retain(names);
+    }
+    let shown = listed(&findings, args.flag("all") || args.text("about").is_some());
+    let left_out = findings.len() - shown.len();
+    let mut result = json!({ "time": seconds(world.now()), "findings": shown });
+    if left_out > 0 {
+        result["left_out"] = json!(format!("{left_out} small notes and consequences; `all` shows them"));
+    }
+    Ok(Answer::Now(result))
+}
+
+pub fn part(world: &mut World, args: &Args) -> Result {
+    let wanted = args.must("part");
+    let spec = world.loaded.spec.parts.iter().find(|part| part.reference.eq_ignore_ascii_case(wanted)).cloned();
+    let Some(spec) = spec else {
+        let known = world.loaded.coverage.iter().find(|part| part.reference.eq_ignore_ascii_case(wanted));
+        return Err(match known {
+            Some(part) => format!("{} is not simulated: {}", part.reference, part.why),
+            None => format!("no part {wanted}; `board` with full lists them"),
+        });
+    };
+    let name = spec.reference.as_str();
+    let state = world.board().describe()["parts"][name].take();
+    let mut status = world.machine.status()[name].take();
+    let functions = status.as_object_mut().and_then(|status| status.remove("pins")).unwrap_or_default();
+    let mut pins = Vec::new();
+    for pin in &spec.pins {
+        let mut entry = json!({ "pin": pin.number, "net": pin.net });
+        if pin.name != pin.number {
+            entry["name"] = json!(pin.name);
+        }
+        if let Some(net) = &pin.net {
+            entry["volts"] = volts(world.volts(net));
+        }
+        if let Some(function) = functions[&pin.name].as_str() {
+            entry["used_as"] = json!(function);
+        }
+        pins.push(entry);
+    }
+    let settings = super::act::offered(world, name);
+    let about = world.findings().into_iter().filter(|f| f.is_about(name)).map(|f| Finding { cause: None, ..f });
+    let findings: Vec<Finding> = about.collect();
+    let coverage = world.loaded.coverage.iter().find(|part| part.reference == name);
+    let entry = coverage.and_then(|part| world.loaded.library.entry(&part.entry)).map(brief);
+    let mut result = json!({
+        "part": name, "value": spec.value, "model": spec.model, "has_supply": state["powered"], "state": state["state"],
+        "settings": settings, "findings": listed(&findings, true), "pins": pins, "library": entry,
+    });
+    if status.is_object() {
+        result["processor"] = status;
+    }
+    if let Some(why) = coverage.map(|part| &part.why).filter(|why| !why.is_empty()) {
+        result["note"] = json!(why);
+    }
+    Ok(Answer::Now(result))
+}
+
+pub fn nets(world: &mut World, args: &Args) -> Result {
+    let like = args.text("like").unwrap_or_default().to_lowercase();
+    let names: Vec<String> = world.loaded.spec.nets.iter().filter(|net| net.to_lowercase().contains(&like)).cloned().collect();
+    let mut nets = Map::new();
+    for net in names {
+        let value = volts(world.volts(&net));
+        nets.insert(net, value);
+    }
+    Ok(Answer::Now(json!({ "volts": nets })))
+}
+
+pub fn net(world: &mut World, args: &Args) -> Result {
+    let net = world.net(args.must("net"))?;
+    let value = volts(world.volts(&net));
+    let on_net = |part: &PartSpec| -> Vec<Value> {
+        let pins = part.pins.iter().filter(|pin| pin.net.as_deref() == Some(&net));
+        pins.map(|pin| json!({ "part": part.reference, "pin": pin.number, "name": pin.name, "value": part.value })).collect()
+    };
+    let pins: Vec<Value> = world.loaded.spec.parts.iter().flat_map(on_net).collect();
+    Ok(Answer::Now(json!({ "net": net, "volts": value, "pins": pins })))
+}
+
+pub fn measure(world: &mut World, args: &Args) -> Result {
+    let at = world.net(args.must("at"))?;
+    let against = args.text("against").map(|net| world.net(net)).transpose()?;
+    let here = world.volts(&at);
+    let mut result = json!({ "at": at, "volts": volts(here), "time": seconds(world.now()) });
+    if let Some(against) = against {
+        let there = world.volts(&against);
+        result["volts"] = volts(here.zip(there).map(|(here, there)| here - there));
+        result["against"] = json!(against);
+    }
+    if result["volts"].is_null() {
+        result["note"] = json!("floating: nothing drives it");
+    }
+    Ok(Answer::Now(result))
+}
