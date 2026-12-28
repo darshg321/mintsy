@@ -71,7 +71,6 @@ Private peripherals (0xE000_0000..0xE010_0000) are handled inside the crate and 
 ```rust
 impl Stm32f4 {                                                 // implements board::Processor
     pub fn new(board: &mut Box<Fabric>, part: PartId, firmware: Option<&Firmware>) -> Result<Self, String>;
-    pub fn otg(&mut self) -> &mut OtgFs;
     pub fn cpu(&self) -> &Cpu;
 }
 impl Firmware { pub fn load(path: &Path) -> Result<Self, String>; }   // .hex, .bin, .elf
@@ -88,23 +87,25 @@ impl Firmware { pub fn load(path: &Path) -> Result<Self, String>; }   // .hex, .
 - Timer-paced DMA to GPIO BSRR (bitbang DShot) is one `Wave`, not one event per edge; timer-paced DMA from
   GPIO IDR (telemetry capture) uses `fabric.sample`.
 
-### `otg.rs` (USB owner)
+### Crate `otg` (USB owner)
 
-The registers (`otg_device.rs`) and the bus (`otg_wire.rs`). There is no computer in it: `OtgFs` is a `UsbFunction`, and whoever is the
+The USB controller of Synopsys that the STM32F405 (`OTG_FS`) and the ESP32-S3 (USB OTG) share: registers (`device.rs`) and bus (`wire.rs`);
+`otg::Chip` says how it was built into each. There is no computer in it: `Otg` is a `UsbFunction`, and whoever is the
 computer (`usb::Computer`, `exec`, the kernel) enumerates what the firmware describes. The wire does what none of them can say:
 it resets the bus, asks for the size of endpoint 0, resets again and sets the address, as Linux and Windows do, when the first question
 comes. A packet moves when the computer looks and the endpoint is ready, as long as the bus had time for it (19 full packets a frame).
+The chip around it decides whether D+ and D- reach a computer (`set_cable`) and does what `pulls_up` says to the pad.
 
 ```rust
-impl OtgFs {
-    pub fn new() -> Self;
+impl Otg {
+    pub fn new(chip: &'static Chip) -> Self;
     pub fn reset(&mut self);
-    pub fn read(&mut self, offset: u32, now: Ns) -> u32;       // 0x5000_0000 + offset, word access
+    pub fn read(&mut self, offset: u32, now: Ns) -> u32;       // word access
     pub fn write(&mut self, offset: u32, value: u32, now: Ns);
     pub fn next_event(&self) -> Option<Ns>;
     pub fn tick(&mut self, now: Ns);
-    pub fn irq(&self) -> bool;                                 // OTG_FS global interrupt, IRQ 67
-    pub fn set_cable(&mut self, connected: bool);              // soc: D+/D- reach a UsbHost and VBUS is up
+    pub fn irq(&self) -> bool;                                 // level of the interrupt
+    pub fn set_cable(&mut self, connected: bool);              // D+/D- reach a UsbHost
     pub fn at(&mut self, now: Ns) -> &mut dyn UsbFunction;     // the port for a computer that looks at this time
     pub fn is_configured(&self) -> bool;
 }
@@ -333,6 +334,7 @@ STM32, several of them, or none. The traits are in `crates/board/src/{processor,
 |---|---|
 | `machine` | `Machine`: owns the `Fabric` and the `Processor`s of a board, loads their programs, runs them; what `app` and `e2e` use |
 | `stm32f4` | implements `Processor` |
+| `otg` | the USB controller of the STM32F405 and the ESP32-S3 as a device |
 | `ice40` | iCE40 FPGAs: bitstream to netlist, evaluator, configuration logic, `Processor` |
 | `xtensa` | Xtensa LX7 CPU core of the ESP32-S3. Knows no peripherals, like `cortexm` |
 | `esp32s3` | memory map, boot ROM, flash cache, peripherals, two cores, `Processor` |
@@ -477,9 +479,13 @@ know when changing it:
 - Whoever opens a port of the board has to be another process than the one that runs the board. A call to the driver may wait until the
   device leaves, the device leaves when its line closes, and the line closes when the process ends, which waits for the call.
 - The kernel keeps bus resets, SET_ADDRESS and the sleep of a bus to itself. A chip that needs the first two makes them itself, when the
-  first question comes (`stm32f4::otg_wire`).
+  first question comes (`otg::wire`).
 - The driver refuses to let the computer sleep while a device is plugged in. So the devices leave when logind announces a sleep, and come
   back afterwards (`usb::sleep`; needs `gdbus` and `systemd-inhibit`).
+- A simulated keyboard types into whatever window has the focus, and a simulated disk may be mounted, as real ones would. Tests keep
+  such devices to themselves (`crates/e2e/tests/tinyusb.rs`, `mini_air/storage.rs`) and never show them to the kernel.
+- A port is free again as soon as the process of the board has ended, whoever has the device open (tested with SIGKILL, SIGSTOP, a paused and
+  a hanging board). If one is stuck all the same, `echo PORT > /sys/devices/platform/vhci_hcd.0/detach` frees it; the setup lets the user do that.
 - Not there yet: transfers at a fixed rate (sound, cameras) and low speed.
 - ST's bootloader (DFU) is a program in the chip's ROM, which is not simulated: a firmware that starts it, or a BOOT0 pin that is held, stops the
   chip with a finding, and the device leaves. Programs that wait for a DFU device wait in vain.
@@ -597,18 +603,31 @@ program can use them, a browser included. The kernel's own virtual USB port (`vh
 owner as root, which the program prints and never runs itself; afterwards it works as a normal user. `exec` stays for closed-off runs
 and for machines without the setup.
 
-### The page
+### The app
 
-Few things at a time: the board, what is wrong, and the part that is selected. Everything else is one obvious step away: click a part or net to
-measure or change it, search to find anything. Panels appear only if the board has something for them. Nothing in the page is
-special to flight controllers.
+The owner, Dec 27: "get the existing work done as a rust gui app but keep online version in the plan for the future". So the main interface is a
+desktop app, all in Rust (`crates/gui`, egui/eframe), in a window of its own, with no browser and no web view.
 
+- Few things at a time: the board fills the window and is the interface; around it only its name, how it is in one line, the USB plug button, run/pause
+  and search. Everything else is one obvious step away: click a part or net to measure or change it, search to find anything. Tools open one at a time
+  and only if the board has something for them. Nothing is special to flight controllers.
+- The app is a program of its own, `boardsim-gui`, so that `boardsim` (command line, MCP) stays small. `boardsim` without arguments opens it. The simulation
+  runs in the app's process on its own thread; the board is a session like any other, so command line and agents see and use the same one.
+- Everything it does goes through the table of commands. The test that compares command line and MCP includes the app.
+- It draws only when something changes, never slows the board, starts in well under a second and works in light and dark.
+
+**The page** (`crates/app/web`) stays as it is for looking at a board from a phone or another computer. It gets repairs, no new features.
 How it is made: plain modules in `crates/app/web`, no framework, nothing from elsewhere, under 160 kB in all. `live.js` holds the board as
 it is now and `glance.js` puts it into words; `board.js` draws `kicad::draw`, or a sketch of the schematic when there is no board file;
 `hands.js` is everything that can be touched; `inspect.js` is what stands beside the board, `tools.js` what opens below it. `events.rs`
 sends everything once and then only what is new, ten times a second. `web/test` runs all of it without a browser: `run.mjs` does what a
 person does, `picture.mjs` writes the board as an SVG file to look at. A new command needs nothing here: the search field and a form
 made from the table reach it.
+
+**Online, later (planned, not started).** The simulator compiled to WebAssembly in a browser tab: open a link, drop a KiCad project, run it, nothing to install. The
+same app code runs there, with the library linked in. It cannot offer USB devices to other programs, `exec`, sessions or MCP, and it will be slower. To
+keep the way open: crates of the simulation core (`board`, `kicad`, `machine`, `library`, models, processors) and `gui` use the operating system only through a few
+replaceable places (reading files, time on the wall, threads), and need no `unsafe` or C code.
 
 ## Acceptance
 

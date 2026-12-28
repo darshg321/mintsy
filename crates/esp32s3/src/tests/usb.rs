@@ -187,6 +187,8 @@ fn the_control_lines_reset_into_download_mode_or_not() {
 fn a_real_driver_uses_it() {
     use board::{Control, UsbFunction};
     let mut rig = rig("GPIO20", "GPIO19");
+    assert!(!rig.soc.usb.attached(), "a pull-up of a moment ago may be another device");
+    rig.run(3_000_000);
     assert!(rig.soc.usb.attached());
     let device = match rig.soc.usb.control([0x80, 6, 0, 1, 0, 0, 18, 0], &[]) {
         Control::Done(device) => device,

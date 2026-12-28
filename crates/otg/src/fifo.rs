@@ -1,13 +1,14 @@
 //! How the firmware divides the USB core's memory into FIFOs.
 //!
-//! All FIFOs share 1.25 KB and the firmware chooses where each one lies (RM0090 34.13). The model stores their contents
+//! All FIFOs share one memory and the firmware chooses where each one lies (RM0090 34.13). The model stores their contents
 //! apart, so a division that would corrupt data on the chip has to be looked for.
 
-/// Words of FIFO memory.
-const RAM_WORDS: u32 = 320;
-const TRANSMIT_FIFOS: usize = 4;
+use super::Chip;
+
+const TRANSMIT_FIFOS: usize = 7;
 
 pub(super) struct FifoRam {
+    chip: &'static Chip,
     /// GRXFSIZ
     receive: u32,
     /// DIEPTXF0..3: start in the low half, depth in the high half.
@@ -22,10 +23,11 @@ pub(super) struct FifoRam {
 }
 
 impl FifoRam {
-    pub fn new() -> Self {
+    pub fn new(chip: &'static Chip) -> Self {
         Self {
+            chip,
             receive: 0x200,
-            transmit: [0x0200_0200, 0x0200_0400, 0x0200_0400, 0x0200_0400],
+            transmit: [0x0200_0200, 0x0200_0400, 0x0200_0400, 0x0200_0400, 0x0200_0400, 0x0200_0400, 0x0200_0400],
             used: 0,
             checked: false,
             fault: None,
@@ -49,10 +51,11 @@ impl FifoRam {
     }
 
     pub fn receive_words(&self) -> usize {
-        self.receive.min(RAM_WORDS) as usize
+        self.receive.min(self.chip.words) as usize
     }
     pub fn transmit_words(&self, fifo: usize) -> usize {
-        self.transmit.get(fifo).map_or(0, |size| size >> 16).min(RAM_WORDS) as usize
+        self.transmit.get(fifo).filter(|_| fifo < self.chip.transmit_fifos).map_or(0, |size| size >> 16).min(self.chip.words)
+            as usize
     }
 
     /// An endpoint that sends through this FIFO was enabled.
@@ -63,7 +66,11 @@ impl FifoRam {
         self.used |= 1 << fifo;
         self.checked = true;
         if !self.reported {
-            self.fault = self.find_fault();
+            self.fault = if fifo < self.chip.transmit_fifos {
+                self.find_fault()
+            } else {
+                Some(format!("the firmware sends USB data through transmit FIFO {fifo}, which the chip does not have"))
+            };
             self.reported = self.fault.is_some();
         }
     }
@@ -82,9 +89,10 @@ impl FifoRam {
         ranges.retain(|(_, start, end)| start < end);
         for (n, (name, start, end)) in ranges.iter().enumerate() {
             let last = end - 1;
-            if *end > RAM_WORDS {
+            let words = self.chip.words;
+            if *end > words {
                 return Some(format!(
-                    "the firmware puts the USB {name} at words {start} to {last}, but the chip has only {RAM_WORDS} words, so USB data gets corrupted"
+                    "the firmware puts the USB {name} at words {start} to {last}, but the chip has only {words} words, so USB data gets corrupted"
                 ));
             }
             if let Some((other, from, to)) = ranges[n + 1..].iter().find(|(_, from, to)| start.max(from) < end.min(to)) {
