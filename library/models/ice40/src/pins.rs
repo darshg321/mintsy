@@ -218,6 +218,9 @@ impl Pins {
     pub fn is_supply(&self, pin: PinId) -> bool {
         self.feeds.iter().any(|(_, p)| *p == pin)
     }
+    pub fn supply_pin(&self, supply: usize) -> Option<PinId> {
+        self.feeds.iter().find(|(index, _)| *index == supply).map(|(_, pin)| *pin)
+    }
     pub fn has_supply(&self, supply: usize) -> bool {
         self.feeds.iter().any(|(index, _)| *index == supply)
     }

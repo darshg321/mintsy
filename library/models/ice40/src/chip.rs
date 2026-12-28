@@ -94,6 +94,9 @@ impl Ice40 {
         let powered = self.weak_supply().is_none();
         if powered != self.powered {
             self.powered = powered;
+            if let Some(core) = self.pins.supply_pin(VCC) {
+                board.load(core, if powered { self.figures.static_amps } else { 0.0 });
+            }
             if powered {
                 self.judge_supplies(board);
                 self.forget(board);
