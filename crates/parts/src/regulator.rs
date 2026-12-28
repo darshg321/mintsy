@@ -232,11 +232,8 @@ impl Part for Buck {
         self.amps = output.amps(ctx);
         // 91.7 percent efficient at 12 V in, 5 V out, 1 A
         let watts = self.amps * ctx.volts(output.pin).unwrap_or(0.0);
-        let input_amps = self.vin.map_or(0.0, |vin| watts / vin.max(1.0) / 0.9);
-        if (input_amps - self.input_amps).abs() > 1e-3 {
-            self.input_amps = input_amps;
-            ctx.load(pins.input, input_amps);
-        }
+        self.input_amps = self.vin.map_or(0.0, |vin| watts / vin.max(1.0) / 0.9);
+        ctx.pass_on(pins.input, self.input_amps);
     }
     fn on_timer(&mut self, ctx: &mut Ctx, _token: u32) {
         if self.wiring.as_mut().is_some_and(|(_, output)| output.retry()) {

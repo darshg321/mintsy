@@ -287,6 +287,9 @@ impl Common {
             ctx.limit_volts(supply, -0.3, self.sheet.supply_max);
             self.supplies.push((supply, ground));
         }
+        if let Some((supply, _)) = self.supplies.get(self.io_supply) {
+            ctx.feed_rest(*supply);
+        }
         if let (Some(select), Some((supply, _)), true) =
             (self.select, self.supplies.get(self.io_supply).copied(), self.sheet.cs_pull_up > 0.0)
         {

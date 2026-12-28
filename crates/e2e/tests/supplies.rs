@@ -22,9 +22,10 @@ impl Bench {
             println!("skipped: {project} is missing");
             return None;
         }
+        linked::register();
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boards").join(name);
         let loaded = kicad::load_board(&folder, kicad::Source::Schematic, &[]).unwrap();
-        let machine = Machine::new(&loaded.spec, parts::model, &loaded.programs).unwrap();
+        let machine = Machine::new(&loaded.spec, linked::model, &loaded.programs).unwrap();
         let is_source = |model: &str| ["UsbHost", "LiPo", "Battery"].contains(&model);
         let sources = loaded.spec.parts.iter().filter(|part| part.external && is_source(&part.model) && !part.pulled_out);
         let sources = sources.map(|part| part.reference.clone()).collect();

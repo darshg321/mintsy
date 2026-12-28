@@ -23,7 +23,7 @@ pub fn wired(ctx: &Ctx, name: &str) -> Option<PinId> {
     ctx.soldered_pin(name).filter(|pin| ctx.is_soldered(*pin))
 }
 
-/// Supply current of a chip. The solver only hears of changes that matter, because every one of them solves the rails
+/// Supply current of a chip. The solver only hears of changes that show on a meter, because every one of them solves the rails
 /// again.
 #[derive(Default)]
 pub struct Consumer {
@@ -31,15 +31,16 @@ pub struct Consumer {
     amps: f64,
 }
 
-/// A change this small moves no rail by more than the solver's own tolerance.
-const NOTICE_AMPS: f64 = 5e-4;
+/// Changes below this, or below this share, are not passed on.
+const NOTICE_AMPS: f64 = 1e-7;
+const NOTICE_SHARE: f64 = 0.005;
 
 impl Consumer {
     pub fn new(pin: Option<PinId>) -> Self {
         Self { pin, amps: 0.0 }
     }
     pub fn set(&mut self, ctx: &mut Ctx, amps: f64) {
-        let done = (amps - self.amps).abs() <= NOTICE_AMPS.max(self.amps * 0.005) && (amps == 0.0) == (self.amps == 0.0);
+        let done = (amps - self.amps).abs() <= NOTICE_AMPS.max(self.amps * NOTICE_SHARE) && (amps == 0.0) == (self.amps == 0.0);
         if let Some(pin) = self.pin.filter(|_| !done) {
             self.amps = amps;
             ctx.load(pin, amps);

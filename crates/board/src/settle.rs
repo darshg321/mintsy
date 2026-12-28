@@ -2,10 +2,8 @@
 use crate::fabric::{Fabric, LOGIC_AMPS};
 use crate::solver::NONE;
 use crate::state::{Command, Core, level_at};
-use crate::{Kind, Ns, PartId, PinEvent, PinId, Severity};
+use crate::{Kind, Ns, PinEvent, PinId, Severity};
 
-/// Timer of `Fabric::catch_up`.
-pub(crate) const CATCH_UP: PartId = PartId(u32::MAX - 4);
 /// Small changes of current are at most this old. A multimeter shows a few values in a second.
 const CATCH_UP_NS: Ns = 10_000_000;
 
@@ -45,6 +43,8 @@ impl Waiting {
 
 /// Reactions of electrical parts before giving up. A flight controller takes a few hundred to power up.
 const PASSES_MAX: u32 = 5000;
+/// Reactions to small changes before leaving it at that.
+const PASSES_EXACT: u32 = 2000;
 /// The parts named as the culprits are those still busy in the last passes.
 const PASSES_WATCHED: u32 = 200;
 impl Fabric {
@@ -76,6 +76,9 @@ impl Fabric {
             }
             if self.core.solver.needs_solving() {
                 if !self.core.solver.solve() {
+                    if std::mem::take(&mut self.core.solver.exact) {
+                        continue;
+                    }
                     self.give_up(&[]);
                     return;
                 }
@@ -91,6 +94,9 @@ impl Fabric {
             if let Some(part) = self.waiting.next() {
                 self.call(part, |part, ctx| part.settle(ctx));
                 passes += 1;
+                if passes > PASSES_EXACT && std::mem::take(&mut self.core.solver.exact) {
+                    passes = 0;
+                }
                 if passes > PASSES_MAX - PASSES_WATCHED && !self.core.queue.is_empty() && !restless.contains(&(part as u32)) {
                     restless.push(part as u32);
                 }
@@ -118,19 +124,24 @@ impl Fabric {
     // cost as much as the whole power supply; it is made up for now and then.
     fn plan_to_catch_up(&mut self) {
         self.core.solver.leftover = false;
-        if !std::mem::replace(&mut self.will_catch_up, true) {
-            self.core.schedule(self.core.now + CATCH_UP_NS, CATCH_UP, 0);
-        }
+        self.catch_up_at = self.catch_up_at.min(self.core.now + CATCH_UP_NS);
     }
     /// Afterwards the currents at every net add up.
     pub(crate) fn catch_up(&mut self) {
-        self.will_catch_up = false;
+        self.catch_up_at = Ns::MAX;
         self.core.solver.catch_up();
+        self.core.reactions.clear();
+        self.core.reactions.resize(self.parts.len(), 0);
         for part in std::mem::take(&mut self.core.later) {
             self.waiting.add(part);
         }
         self.settle_down();
-        self.core.solver.exact = false;
+        if !std::mem::take(&mut self.core.solver.exact) {
+            // it did not get there, and would not the next time: wait for something new
+            self.core.solver.leftover = false;
+            self.core.later.clear();
+            self.catch_up_at = Ns::MAX;
+        }
     }
 
     fn give_up(&mut self, restless: &[u32]) {

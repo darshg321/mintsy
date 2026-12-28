@@ -380,6 +380,7 @@ impl Part for Bmp280 {
             ctx.limit_volts(supply, -0.3, supply_max);
         }
         self.pins = Some(pins);
+        ctx.feed_rest(pins.vddio);
         ctx.pull(pins.csb, pins.vddio, self.sheet.csb_pull_up);
         pins.limit_signals(ctx, supply_vddio[1] + self.sheet.signal_headroom);
     }

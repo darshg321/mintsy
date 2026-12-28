@@ -43,9 +43,6 @@ impl Solver {
             self.feeds.push(Feed { pin, supply, net, part, siemens: 0.0, share: 1.0, asked: 0.0, told: (0.0, 0.0) });
         }
     }
-    pub fn is_fed(&self, pin: usize) -> bool {
-        self.feed_of.get(pin).is_some_and(|feed| *feed != NONE)
-    }
     /// After the last `feed`: who is fed from which net.
     pub fn list_feeds(&mut self) {
         let nets = self.volts.len();
@@ -254,18 +251,18 @@ impl Core {
             self.solver.feed(pin.0, rail, net, self.pins[pin.0 as usize].part);
         }
     }
-    /// A chip with a single supply net gets everything from there, unless it said otherwise in `start`.
+    /// The signal pins of the chips that have not said themselves where they are fed from.
     pub fn feed_from_rails(&mut self) {
         for index in 0..self.part_info.len() {
             let info = &self.part_info[index];
-            let Some(supply) = info.rails.first().map(|rail| rail.supply) else { continue };
+            let single = || {
+                let first = info.rails.first()?.supply;
+                info.rails.iter().all(|rail| self.net(rail.supply) == self.net(first)).then_some(first)
+            };
+            let Some(supply) = info.io_supply.or_else(single) else { continue };
             let is_rail = |pin: PinId| info.rails.iter().any(|rail| [rail.supply, rail.ground].contains(&pin));
-            let outputs: Vec<PinId> = info.pins.iter().copied().filter(|pin| !is_rail(*pin)).collect();
-            let single = info.rails.iter().all(|rail| self.net(rail.supply) == self.net(supply));
-            if single && !outputs.iter().any(|pin| self.solver.is_fed(pin.0 as usize)) {
-                for pin in outputs {
-                    self.feed(pin, supply);
-                }
+            for pin in info.pins.iter().copied().filter(|pin| !is_rail(*pin)).collect::<Vec<_>>() {
+                self.feed(pin, supply); // does nothing for a pin that has a supply already
             }
         }
     }

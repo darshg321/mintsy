@@ -46,8 +46,10 @@ const FIGHT_ROUNDS: usize = 60;
 const FIGHT_CLOSE: f64 = 1e-3;
 /// Current that is worth solving a rail again for when it has to be exact.
 pub(crate) const EXACT_AMPS: f64 = 1e-7;
-/// Smaller moves are not worth waking anybody.
+/// Smaller moves are not worth waking anybody, usually and when it has to be exact: a supply of 20 milliohms gives 5 uA more
+/// when it sags by a tenth of a microvolt.
 const NOTICE: f64 = 1e-7;
+const NOTICE_EXACT: f64 = 1e-9;
 
 /// What one pin does to its net. Zero siemens means the pin does not drive.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -579,13 +581,14 @@ impl Solver {
         }
 
         let size = self.block.len();
+        let notice = if self.exact { NOTICE_EXACT } else { NOTICE };
         for row in 0..size {
             self.slot[self.block[row] as usize] = NONE;
         }
         for row in 0..size {
             let (net, new) = (self.block[row], self.rhs[row]);
             let old = std::mem::replace(&mut self.volts[net as usize], new);
-            let moved = old.is_nan() != new.is_nan() || (new - old).abs() > NOTICE;
+            let moved = old.is_nan() != new.is_nan() || (new - old).abs() > notice;
             if moved {
                 self.mark_changed(net);
             }
@@ -663,7 +666,7 @@ impl Solver {
         if stiff {
             self.pending[net as usize] = 0.0;
             seen = self.published[net as usize];
-            let limit = if self.exact { NOTICE } else { self.tolerance };
+            let limit = if self.exact { NOTICE_EXACT } else { self.tolerance };
             if seen.is_nan() == new.is_nan() && (new.is_nan() || (new - seen).abs() <= limit) {
                 self.leftover |= !self.exact && (new - seen).abs() > NOTICE;
                 return;

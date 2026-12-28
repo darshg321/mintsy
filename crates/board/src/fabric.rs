@@ -4,7 +4,7 @@ use crate::ears::EAR_TIMERS;
 use crate::part::{Ctx, Part};
 use crate::paths::{Carries, Join, Paths, joins_by_itself};
 use crate::play::PLAY_TIMERS;
-use crate::settle::{CATCH_UP, Waiting};
+use crate::settle::Waiting;
 use crate::solver::{Drive, Edge, Lists, NONE};
 use crate::sound::{Ears, I2sLink, PdmLink};
 use crate::state::{Command, Core, Net, PartInfo, Pin, PinInfo};
@@ -85,8 +85,8 @@ pub struct Fabric {
     /// Scratch lists, kept to avoid allocating.
     pub(crate) moved: Vec<u32>,
     pub(crate) waiting: Waiting,
-    /// A look at the small changes is on its way.
-    pub(crate) will_catch_up: bool,
+    /// When the small changes are looked at, `Ns::MAX` if there are none. Not a timer: nobody has to stop for it.
+    pub(crate) catch_up_at: Ns,
 }
 
 /// Current through a logic output that only a fight between outputs explains (most are rated for 20-25 mA).
@@ -127,7 +127,7 @@ impl Fabric {
             waves: vec![Vec::new(); nets],
             talking: vec![(PinId(NONE), 0); nets],
             moved: Vec::new(),
-            will_catch_up: false,
+            catch_up_at: Ns::MAX,
         }
     }
 
@@ -224,6 +224,7 @@ impl Fabric {
                 pins,
                 io_volts: 3.3,
                 rails: Vec::new(),
+                io_supply: None,
                 powered: false,
                 ran: false,
                 electrical: model.as_ref().is_some_and(|m| m.is_electrical()),
@@ -349,13 +350,15 @@ impl Fabric {
                 CLOCK_TIMERS => self.clock_edge(token),
                 EAR_TIMERS => self.ear_due(token as usize),
                 PLAY_TIMERS => self.play_due(PinId(token)),
-                CATCH_UP => self.catch_up(),
                 _ => self.call(part.0 as usize, |p, ctx| p.on_timer(ctx, token)),
             }
             self.settle();
         }
         self.core.now = self.core.now.max(time);
         self.core.at = time;
+        if self.catch_up_at <= time {
+            self.catch_up();
+        }
     }
 
     // ---- for processors ----------------------------------------------------------------------------------

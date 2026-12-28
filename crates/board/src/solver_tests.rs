@@ -144,7 +144,7 @@ fn check_random_circuits(tolerance: f64, error_max: f64) {
             match random(6) {
                 0 => _ = s.set_drive(net, Drive::default()),
                 1 => {
-                    let ohms = if s.is_fed(net) { 15.0 } else { 0.05 };
+                    let ohms = if s.feed_of[net] != NONE { 15.0 } else { 0.05 };
                     s.set_drive(net, drive(f64::from(random(50)) / 10.0, ohms));
                 }
                 2 => _ = s.set_drive(net, Drive { load: f64::from(random(100)) / 50.0, ..s.asked(net) }),

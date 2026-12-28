@@ -99,6 +99,8 @@ pub(crate) struct PartInfo {
     pub pins: Vec<PinId>,
     pub io_volts: f64,
     pub rails: Vec<Rail>,
+    /// Where its signal pins get what they drive high, if it said so.
+    pub io_supply: Option<PinId>,
     pub powered: bool,
     /// It has had its supply at some time, so somebody may have switched it off on purpose.
     pub ran: bool,
@@ -148,6 +150,8 @@ pub(crate) struct Core {
     pub suspects: Vec<u32>,
     /// Electrical parts with a change of current that was too small to pass on at once.
     pub later: Vec<u32>,
+    /// How often each has reacted since small changes count.
+    pub reactions: Vec<u32>,
     /// Nets whose fight between outputs is looked at again before it is reported.
     pub fights: Vec<u32>,
     /// Which addresses have answered on each I2C bus.
@@ -220,6 +224,7 @@ impl Core {
             finding_index: HashMap::default(),
             suspects: Vec::new(),
             later: Vec::new(),
+            reactions: Vec::new(),
             fights: Vec::new(),
             i2c_buses: Vec::new(),
             processors: Vec::new(),

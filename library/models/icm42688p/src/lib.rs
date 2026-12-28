@@ -553,6 +553,7 @@ impl Part for Icm42688p {
             ctx.require_power(supply, pins.gnd, self.sheet.supply[0], self.sheet.supply_max);
             ctx.limit_volts(supply, -0.5, self.sheet.supply_max);
         }
+        ctx.feed_rest(pins.vddio);
         self.lines[0].pin = ctx.pin("INT1");
         self.lines[1].pin = ctx.pin("INT2");
         self.pins = Some(pins);
