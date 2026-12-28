@@ -63,7 +63,8 @@ impl Rig {
     fn build(spec: &BoardSpec) -> Self {
         let fabric = Box::new(Fabric::new(spec, models as ModelFactory).expect("board builds"));
         let part = fabric.processors()[0];
-        let mut rig = Self { soc: Soc::new(fabric, part), mem: Memory::new(regions(vec![0xFF; FLASH_SIZE as usize])), now: 0 };
+        let mut rig = Self { soc: Soc::new(&fabric, part), mem: Memory::new(regions(vec![0xFF; FLASH_SIZE as usize])), now: 0 };
+        rig.soc.fabric = fabric;
         rig.soc.reset(&mut rig.mem, 0, ResetCause::PowerOn);
         for enable in [0x30, 0x34, 0x40, 0x44] {
             rig.write(RCC + enable, u32::MAX);
