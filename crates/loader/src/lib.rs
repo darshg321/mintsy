@@ -11,6 +11,7 @@ pub use build::{BuildError, Built, Mistake, Progress, Tested, Watch, build, can_
 pub use sources::{Source, library_folder, program_folder, use_own_folder, user_folders};
 
 use board::{Model, Module, NewPart, NewProcessor, Part, PartSpec};
+#[cfg(not(target_arch = "wasm32"))]
 use libloading::{Library, Symbol};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -69,7 +70,7 @@ pub fn set_folders(folders: Vec<PathBuf>) {
 /// newest there are; boards that run already keep theirs. `library`: that of the board, which may have models of its own.
 pub fn refresh(library: Option<&Path>) {
     let mut registry = registry();
-    registry.beside = library.map(|library| library.join("models")).filter(|folder| folder.is_dir());
+    registry.beside = library.map(|library| library.join("models")).filter(|folder| host::fs::is_dir(folder));
     registry.forget();
 }
 /// The same without another board: after something has been compiled.
@@ -102,7 +103,7 @@ pub fn find(name: &str) -> Result<Option<(&'static Model, Make)>, String> {
     if let Some(loaded) = registry.modules.iter().find(|loaded| loaded.file.as_ref() == Some(&file)) {
         return Ok(loaded.has(name));
     }
-    let module = if file.is_file() {
+    let module = if host::fs::is_file(&file) {
         load(&file, &source)
     } else {
         registry.unbuilt.push(source.clone());
@@ -150,7 +151,7 @@ impl Registry {
     fn sources(&mut self) -> &[Source] {
         self.sources.get_or_insert_with(|| {
             let folders = self.folders.clone().unwrap_or_else(sources::standard_folders);
-            let own = |folder: &PathBuf| folder.canonicalize().ok();
+            let own = |folder: &PathBuf| host::fs::canonicalize(folder).ok();
             let beside = self.beside.iter().filter(|beside| !folders.iter().any(|folder| own(folder) == own(beside)));
             sources::find(beside.chain(&folders))
         })
@@ -168,7 +169,14 @@ impl Registry {
     }
 }
 
+/// A browser has only the models that are linked into the program.
+#[cfg(target_arch = "wasm32")]
+fn load(_: &Path, source: &Source) -> Result<&'static Module, String> {
+    Err(format!("the model {} is not in the online version", source.name))
+}
+
 /// Loads the file of a module. It stays loaded until the program ends, because parts made by it may live as long.
+#[cfg(not(target_arch = "wasm32"))]
 fn load(file: &Path, source: &Source) -> Result<&'static Module, String> {
     let name = source.name.replace('-', "_");
     // SAFETY: opening runs the initialisers of the file. A Rust `cdylib` has none beyond those of std, and the file lies in

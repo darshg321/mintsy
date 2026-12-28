@@ -17,7 +17,7 @@ pub fn list(_args: &Args) -> Result {
 /// With the time it was used last, to sort by.
 fn line(folder: PathBuf) -> (String, Value) {
     let Some(project) = Project::at(&folder) else {
-        let trouble = if folder.is_dir() {
+        let trouble = if host::fs::is_dir(&folder) {
             "there is no project in this folder any more"
         } else {
             "the folder is gone, or on a disk that is not there"
@@ -34,7 +34,7 @@ fn line(folder: PathBuf) -> (String, Value) {
         Ok(harness) => {
             used.clone_from(&harness.made);
             line["from"] = json!(harness.from);
-            if harness.pcb.is_file() {
+            if host::fs::is_file(&harness.pcb) {
                 line["drawing"] = json!(harness.pcb);
             }
         }

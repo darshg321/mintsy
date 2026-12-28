@@ -136,7 +136,7 @@ pub(super) fn place(cite: &Cite, sheets: &[Datasheet], roots: &[PathBuf]) -> Val
         place["quote"] = json!(cite.quote.join(" | "));
         place["link"] = json!(format!("{}#page={page}", sheet.url));
         let path = sheet.path_in(roots);
-        if path.is_file() {
+        if host::fs::is_file(&path) {
             place["open"] = json!(format!("file://{}#page={page}", path.display()));
         }
     }

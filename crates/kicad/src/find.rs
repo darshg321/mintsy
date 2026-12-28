@@ -15,10 +15,10 @@ pub enum Found {
 }
 
 pub fn find(path: &Path) -> Result<Found> {
-    if path.is_dir() {
+    if host::fs::is_dir(path) {
         return in_folder(path);
     }
-    if !path.exists() {
+    if !host::fs::exists(path) {
         bail!("{} does not exist", path.display());
     }
     match path.extension().and_then(|extension| extension.to_str()) {
@@ -36,11 +36,11 @@ fn project(path: &Path) -> Result<Found> {
     let mut schematic =
         if path.extension().is_some_and(|e| e == "net") { path.to_owned() } else { path.with_extension("kicad_sch") };
     let pcb = path.with_extension("kicad_pcb");
-    if !schematic.is_file() {
+    if !host::fs::is_file(&schematic) {
         // a project may have pages side by side with names of their own
         schematic = sch::first_page(path)?.unwrap_or(schematic);
     }
-    if !schematic.is_file() && !pcb.is_file() {
+    if !host::fs::is_file(&schematic) && !host::fs::is_file(&pcb) {
         bail!("{} has neither a schematic nor a board next to it", path.display());
     }
     Ok(Found::Project { name, schematic, pcb })
@@ -54,23 +54,23 @@ fn in_folder(folder: &Path) -> Result<Found> {
         let mut found: Vec<PathBuf> = Vec::new();
         for folder in &folders {
             let harness = folder.join("board.toml");
-            if harness.is_file() {
+            if host::fs::is_file(&harness) {
                 found.push(harness);
                 continue;
             }
-            let mut entries: Vec<PathBuf> = std::fs::read_dir(folder)?.flatten().map(|entry| entry.path()).collect();
+            let mut entries: Vec<PathBuf> = host::fs::read_dir(folder)?.flatten().map(|entry| entry.path()).collect();
             entries.sort();
             let with = |extension: &str| -> Vec<PathBuf> {
                 entries
                     .iter()
-                    .filter(|path| path.extension().is_some_and(|own| own == extension) && path.is_file())
+                    .filter(|path| path.extension().is_some_and(|own| own == extension) && host::fs::is_file(path))
                     .cloned()
                     .collect()
             };
             let kinds = ["kicad_pro", "kicad_sch", "kicad_pcb"];
             found.extend(kinds.iter().map(|kind| with(kind)).find(|files| !files.is_empty()).unwrap_or_default());
             let is_hidden = |path: &PathBuf| path.file_name().is_some_and(|name| name.to_string_lossy().starts_with('.'));
-            below.extend(entries.into_iter().filter(|path| path.is_dir() && !path.is_symlink() && !is_hidden(path)));
+            below.extend(entries.into_iter().filter(|path| host::fs::is_dir(path) && !path.is_symlink() && !is_hidden(path)));
         }
         match &found[..] {
             [] => folders = below,

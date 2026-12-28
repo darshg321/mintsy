@@ -24,7 +24,7 @@ pub enum Verdict {
 /// A figure, pinout or table of an entry.
 #[derive(Debug, Clone, Serialize)]
 pub struct Fact {
-    /// "rules.supply_vdd"
+    /// "`rules.supply_vdd`"
     pub what: String,
     pub verdict: Verdict,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -79,7 +79,7 @@ impl Verifier {
                 State::Right => {}
                 State::Missing => documents.push(format!("{} is not on this computer: `parts fetch {}`", sheet.title, entry.id)),
                 State::Other(_) if sheet.sha256.is_empty() => {
-                    documents.push(format!("{} has no sha256 in the entry", sheet.title))
+                    documents.push(format!("{} has no sha256 in the entry", sheet.title));
                 }
                 State::Other(hash) => {
                     documents

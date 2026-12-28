@@ -10,8 +10,11 @@ workspace = true
 
 [dependencies]
 board.workspace = true
+host.workspace = true
 serde_json.workspace = true
 toml.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 libloading = "0.8"
 
 [dev-dependencies]
