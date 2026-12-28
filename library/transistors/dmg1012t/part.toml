@@ -3,9 +3,10 @@ description = "20 V N-channel MOSFET, SOT-523"
 manufacturer = "Diodes Incorporated"
 parts = ["DMG1012T-7"]
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "gate charge, switching times, heat, the linear region"
 model = "NMosfet"
-pads = { 1 = "G", 2 = "S", 3 = "D" }
+functions = { G = ["GATE"], S = ["SOURCE"], D = ["DRAIN"] }
 
 [[datasheet]]
 title = "DS31783"
@@ -13,10 +14,17 @@ url = "https://www.diodes.com/assets/Datasheets/ds31783.pdf"
 sha256 = "2f226aaee67a900773753a79c93d565820d01a300a4b1b7409fd07072da8aa40"
 
 [rules]
-vgs_th = { value = 0.75, source = "electrical characteristics, threshold" }
-rds_on = { value = 0.4, source = "electrical characteristics, on-resistance" }
-vgs_max = { value = 6.0, source = "absolute maximum ratings" }
-amps_max = { value = 0.63, source = "absolute maximum ratings, continuous drain current" }
+vgs_th = { value = 0.75, page = 2, source = "on characteristics; no typical value is given", quote = "Gate Threshold Voltage VGS(TH) 0.5 - 1.0 V", derived = "the middle of 0.5 V and 1.0 V" }
+rds_on = { value = 0.4, page = 2, source = "on characteristics, typical at VGS = 2.5 V; 0.3 ohms at 4.5 V", quote = "0.4 0.5 Ω VGS = 2.5V, ID = 500mA" }
+vgs_max = { value = 6.0, page = 2, source = "maximum ratings", quote = "Gate-Source Voltage VGSS ±6 V" }
+amps_max = { value = 0.63, page = 2, source = "maximum ratings, steady state", quote = "0.63 Continuous Drain Current (Note 6) ID A" }
+
+[[package]]
+footprint = ["*"]
+page = 1
+source = "top view, a drawing without numbers: gate and source on the side with two pads, as pads 1 and 2 of every SOT-523, drain alone"
+quote = "SOT523 D G S"
+pads = { 1 = "G", 2 = "S", 3 = "D" }
 
 [[match]]
 when = [{ id = ["DMG1012T*"], pins = 3 }]
