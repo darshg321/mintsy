@@ -56,7 +56,7 @@ fn parts_of<'a>(library: &'a Library, component: &Component) -> Option<(&'a [Ins
 }
 
 /// A part of a module that has a place on it.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Placed {
     pub reference: String,
     pub value: String,
@@ -112,10 +112,9 @@ pub fn expand(library: &Library, wiring: &mut Wiring) -> anyhow::Result<Vec<Plac
                 value: part.value.clone(),
                 footprint: part.footprint.clone(),
                 symbol: part.symbol.clone(),
-                description: String::new(),
-                fields: BTreeMap::new(),
                 fitted: component.fitted,
                 pins,
+                ..Component::default()
             };
             if parts_of(library, &part).is_some() {
                 bail!("{} is a module too, but a module inside of a module cannot be simulated", part.reference);
