@@ -1,7 +1,8 @@
 //! The design at work: carries levels between pads and circuit, runs the clocks, and stands in for the special cells
 //! that are no logic.
-use crate::clockwork::{Beat, Clockwork};
+use crate::clockwork::Clockwork;
 use crate::design::Design;
+use crate::edges::Beat;
 use crate::pins::{Pins, Pull};
 use board::{Clock, Fabric, Level, Ns};
 

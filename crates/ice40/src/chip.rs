@@ -282,6 +282,11 @@ impl Ice40 {
 
     fn report_remarks(&mut self, board: &mut Fabric) {
         let Some(user) = &mut self.user else { return };
+        if user.design.engine.oscillates() {
+            board.report(Severity::Warning, "fpga-loop", &[&self.name], || {
+                format!("gates of the design in {} drive each other in a circle and never settle", self.name)
+            });
+        }
         for (code, text) in user.clocks.remarks.drain(..) {
             board.report(Severity::Warning, code, &[&self.name], || format!("{}: {text}", self.name));
         }
