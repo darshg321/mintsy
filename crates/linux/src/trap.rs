@@ -2,7 +2,7 @@
 //! `man 2 seccomp_unotify`. The program sleeps in its call until the answer comes.
 use crate::check;
 use std::io;
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
 
 /// `linux/audit.h`: other architectures number their calls differently.
 #[cfg(target_arch = "x86_64")]
@@ -13,6 +13,8 @@ const ARCHITECTURE: u32 = 0xC000_00B7;
 /// `linux/seccomp.h`: `_IOWR('!', 0, struct seccomp_notif)` and `_IOWR('!', 1, struct seccomp_notif_resp)`.
 const RECEIVE: libc::c_ulong = 0xC050_2100;
 const SEND: libc::c_ulong = 0xC018_2101;
+/// `_IOW('!', 3, struct seccomp_notif_addfd)`.
+const ADD_FILE: libc::c_ulong = 0x4018_2103;
 const _: () = assert!(size_of::<libc::seccomp_notif>() == 0x50 && size_of::<libc::seccomp_notif_resp>() == 0x18);
 
 /// Offsets in `struct seccomp_data`.
@@ -103,6 +105,26 @@ impl Listener {
                 return None;
             }
         }
+    }
+    /// Puts another file in place of one that the calling program has open, under the same number.
+    pub fn replace_file(&self, id: u64, number: u32, file: BorrowedFd) -> io::Result<()> {
+        #[repr(C)]
+        struct AddFile {
+            id: u64,
+            flags: u32,
+            source: u32,
+            number: u32,
+            number_flags: u32,
+        }
+        let mut request = AddFile {
+            id,
+            flags: libc::SECCOMP_ADDFD_FLAG_SETFD as u32,
+            source: file.as_raw_fd() as u32,
+            number,
+            number_flags: libc::O_CLOEXEC as u32,
+        };
+        // SAFETY: the request reads one `struct seccomp_notif_addfd`, which `AddFile` is.
+        check(unsafe { libc::ioctl(self.0.as_raw_fd(), ADD_FILE, &raw mut request) }).map(drop)
     }
     /// A call that was interrupted meanwhile no longer cares.
     pub fn answer(&self, id: u64, answer: Answer) {

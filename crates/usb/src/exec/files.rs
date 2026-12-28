@@ -3,6 +3,7 @@
 //! They lie in a folder of ours that takes the place of the real ones for the program alone, so they can be changed from
 //! here while it runs.
 use crate::Description;
+use linux::Terminal;
 use std::fmt::Write as _;
 use std::fs;
 use std::io;
@@ -12,8 +13,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Devices without hardware behind them that programs expect.
 const COMMON: [&str; 6] = ["null", "zero", "full", "random", "urandom", "tty"];
-/// Where the terminals of this system, among them our serial ports, are for the program: its `/dev/pts` is its own.
-const TERMINALS: &str = "boardsim";
+/// Where serial ports wait that have no name yet. A device file can only come into the program's `/dev` before it starts,
+/// but it can be renamed from outside later. A link would not do: programs look for a port under its real name.
+const SPARE: &str = "boardsim";
 
 pub(super) struct Files(PathBuf);
 
@@ -27,7 +29,7 @@ impl Files {
         for folder in ["dev/bus/usb/001", "dev/pts", "dev/shm", "bus/usb/devices", "bus/usb/drivers", "class/tty"] {
             fs::create_dir_all(files.0.join(folder))?;
         }
-        fs::create_dir_all(files.0.join("dev").join(TERMINALS))?;
+        fs::create_dir_all(files.0.join("dev").join(SPARE))?;
         fs::create_dir_all(files.0.join("devices/system"))?;
         for name in COMMON {
             fs::write(files.0.join("dev").join(name), "")?;
@@ -41,16 +43,20 @@ impl Files {
     }
 
     /// Everything that hardware hides behind is replaced as a whole. What is not listed here does not exist for the
-    /// program: serial ports, USB devices, HID, disks.
-    pub fn furnish(&self, jail: &mut linux::Jail) -> io::Result<()> {
+    /// program: serial ports, USB devices, HID, disks. `terminals` are the serial ports to come.
+    pub fn furnish(&self, jail: &mut linux::Jail, terminals: &[Terminal]) -> io::Result<()> {
         let dev = self.0.join("dev");
+        for terminal in terminals {
+            let place = self.spare(&terminal.path);
+            fs::write(&place, "")?;
+            jail.replace(&place, &terminal.path)?;
+        }
         for name in COMMON.into_iter().chain(["shm"]) {
             let real = Path::new("/dev").join(name);
             if real.exists() {
                 jail.replace(&dev.join(name), &real)?;
             }
         }
-        jail.replace(&dev.join(TERMINALS), Path::new("/dev/pts"))?;
         jail.add_terminals(&dev.join("pts"))?;
         jail.replace(Path::new("/dev"), &dev)?;
         // the number of processors and the like
@@ -104,7 +110,9 @@ impl Files {
                 put(name, text.clone())?;
             }
         }
-        fs::write(folder.join("descriptors"), [&device.device[..], &device.configuration].concat())?;
+        let descriptors = [&device.device[..], &device.configuration].concat();
+        fs::write(folder.join("descriptors"), &descriptors)?;
+        fs::write(self.node(address), &descriptors)?;
         let mut event = String::new();
         let minor = u32::from(address) - 1;
         let [class, subclass, protocol] = device.class;
@@ -143,8 +151,7 @@ impl Files {
     // ---- serial ports --------------------------------------------------------------------------------------------------
     /// `owner`: address, configuration and interface of the USB device it belongs to, if there is one.
     pub fn add_port(&self, name: &str, terminal: &Path, owner: Option<(u8, u8, u8)>) -> io::Result<()> {
-        let number = terminal.file_name().unwrap_or_default();
-        symlink(Path::new("/dev").join(TERMINALS).join(number), self.0.join("dev").join(name))?;
+        fs::rename(self.spare(terminal), self.0.join("dev").join(name))?;
         // the drivers of chips with a port of their own make a device for it, that of the standard class does not
         let of_its_own = !name.starts_with("ttyACM");
         let parent = match owner {
@@ -167,8 +174,14 @@ impl Files {
         }
         symlink(format!("../../{folder}"), self.0.join("class/tty").join(name))
     }
-    pub fn remove_port(&self, name: &str) {
-        let _ = fs::remove_file(self.0.join("dev").join(name));
+    fn spare(&self, terminal: &Path) -> PathBuf {
+        self.0.join("dev").join(SPARE).join(terminal.file_name().unwrap_or_default())
+    }
+    /// `again`: the terminal can serve another port.
+    pub fn remove_port(&self, name: &str, terminal: &Path, again: bool) {
+        let port = self.0.join("dev").join(name);
+        // what is gone already need not be removed
+        let _ = if again { fs::rename(port, self.spare(terminal)) } else { fs::remove_file(port) };
         let link = self.0.join("class/tty").join(name);
         if let Ok(target) = fs::read_link(&link) {
             let _ = fs::remove_dir_all(self.0.join("class/tty").join(&target));

@@ -33,12 +33,6 @@ impl Caller {
     pub fn file(self, descriptor: u64) -> Option<Metadata> {
         std::fs::metadata(self.path(&format!("fd/{}", descriptor as u32))).ok()
     }
-    /// Number of the process the thread belongs to.
-    pub fn process(self) -> u32 {
-        let status = std::fs::read_to_string(self.path("status")).unwrap_or_default();
-        let line = status.lines().find_map(|line| line.strip_prefix("Tgid:"));
-        line.and_then(|number| number.trim().parse().ok()).unwrap_or(self.0)
-    }
 }
 
 /// A field of a struct that the program and the kernel share.

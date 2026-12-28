@@ -15,14 +15,17 @@ use caller::{Caller, long};
 use files::Files;
 use linux::error::{EFAULT, EIO};
 use linux::{Answer, Call, Gate, Interrupts, Jail, Listener, Terminal, Watch};
+use std::os::fd::AsFd;
 use std::os::unix::fs::MetadataExt;
 use std::process::{Child, Command, ExitStatus};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 use tty::Tty;
-use usbfs::{Context, Node};
+use usbfs::{Context, Handle};
 
+/// Serial ports that can appear in the course of a run. One is used up when its device goes while a program has it open.
+const TERMINALS: usize = 32;
 /// How long the board runs at a time while no program uses a device.
 const QUIET: Ns = 1_000_000;
 /// The board may be this much ahead of the clock on the wall before it waits.
@@ -61,9 +64,15 @@ pub fn run<'a>(
     let trouble = |what: &str, error: &std::io::Error| format!("cannot make the files for the program ({what}): {error}");
     let files = Files::new().map_err(|error| trouble("folder", &error))?;
     let watch = Watch::new().map_err(|error| trouble("inotify", &error))?;
+    let terminals: Result<Vec<Terminal>, _> = (0..TERMINALS).map(|_| Terminal::new()).collect();
+    let terminals = terminals.map_err(|error| trouble("terminals", &error))?;
     let mut jail = Jail::new(usbfs::GROUP, &tty::REQUESTS);
-    files.furnish(&mut jail).map_err(|error| trouble("names", &error))?;
-    let mut desk = Desk { computer, files, watch, nodes: Vec::new(), ttys: Vec::new(), address: 1, next: 0, seen: None };
+    files.furnish(&mut jail, &terminals).map_err(|error| trouble("names", &error))?;
+    let ttys: Result<Vec<Tty>, _> =
+        terminals.into_iter().map(|terminal| watch.add(&terminal.path).map(|watched| Tty::new(terminal, watched))).collect();
+    let ttys = ttys.map_err(|error| trouble("inotify", &error))?;
+    let (nodes, handles) = (Vec::new(), Vec::new());
+    let mut desk = Desk { computer, files, watch, nodes, handles, ttys, address: 1, next: 0, seen: None };
     desk.show().map_err(|error| trouble("devices", &error))?;
     tell(&desk.computer);
     // libudev trusts only the real thing without this
@@ -91,12 +100,22 @@ fn listen(listener: &Arc<Listener>) -> Result<Receiver<Call>, String> {
     Ok(calls)
 }
 
+/// The file of a device that is plugged in.
+struct Node {
+    /// Number in `Computer`.
+    device: usize,
+    address: u8,
+    /// Identity: file system and number.
+    file: (u64, u64),
+}
+
 /// The devices as the program finds them.
 struct Desk {
     computer: Computer,
     files: Files,
     watch: Watch,
     nodes: Vec<Node>,
+    handles: Vec<Handle>,
     ttys: Vec<Tty>,
     /// Address of the last device on the bus.
     address: u8,
@@ -113,91 +132,114 @@ impl Desk {
             return Ok(());
         }
         self.seen = Some(self.computer.changes());
-        for tty in self.ttys.extract_if(.., |tty| !self.computer.ports()[tty.port].ready) {
-            self.files.remove_port(&tty.name);
-        }
-        for node in &mut self.nodes {
-            if node.here && !self.computer.devices().any(|(number, ..)| number == node.device) {
-                node.here = false;
-                self.files.remove_device(node.address);
+        let Self { computer, files, nodes, handles, ttys, .. } = self;
+        let is_ready = |port: usize| computer.ports().get(port).is_some_and(|port| port.ready);
+        ttys.retain_mut(|tty| {
+            let Some(port) = tty.port.filter(|port| !is_ready(*port)) else { return true };
+            // a program that has it open must notice; the terminal hangs up when it is dropped
+            let again = tty.opened == 0;
+            files.remove_port(&tty.name, &tty.terminal.path, again);
+            tty.port = Some(port).filter(|_| !again);
+            again
+        });
+        nodes.retain(|node| {
+            let here = computer.devices().any(|(number, ..)| number == node.device);
+            if !here {
+                files.remove_device(node.address);
+                handles.iter_mut().filter(|handle| handle.device == node.device).for_each(Handle::unplug);
             }
-        }
-        self.nodes.retain(|node| node.here || node.opened > 0);
-        for (device, _, description) in self.computer.devices() {
-            if !self.nodes.iter().any(|node| node.here && node.device == device) {
+            here
+        });
+        for (device, _, description) in computer.devices() {
+            if !nodes.iter().any(|node| node.device == device) {
                 // addresses go up to 127 and start again
                 self.address = if self.address == 127 { 2 } else { self.address + 1 };
-                let path = self.files.node(self.address);
-                let gate = Gate::new(&path)?;
-                let file = path.metadata()?;
-                let watched = self.watch.add(&path)?;
-                self.nodes.push(Node::new(device, self.address, (file.dev(), file.ino()), watched, gate));
-                self.files.add_device(self.address, description)?;
+                files.add_device(self.address, description)?;
+                let file = files.node(self.address).metadata()?;
+                nodes.push(Node { device, address: self.address, file: (file.dev(), file.ino()) });
             }
         }
-        for (index, port) in self.computer.ports().iter().enumerate() {
-            if port.ready && !self.ttys.iter().any(|tty| tty.port == index) {
-                let name = port.path.trim_start_matches("/dev/").to_owned();
-                let terminal = Terminal::new()?;
-                let watched = self.watch.add(&terminal.path)?;
-                let owner = self.computer.devices().find(|(_, part, _)| *part == port.part).and_then(|(number, _, device)| {
-                    let node = self.nodes.iter().find(|node| node.here && node.device == number)?;
-                    let interface = self.computer.interface_of(number, port.index)?;
-                    Some((node.address, device.active, interface))
-                });
-                self.files.add_port(&name, &terminal.path, owner)?;
-                self.ttys.push(Tty::new(index, name, terminal, watched));
+        for (index, port) in computer.ports().iter().enumerate() {
+            if !port.ready || ttys.iter().any(|tty| tty.port == Some(index)) {
+                continue;
             }
+            let Some(tty) = ttys.iter_mut().find(|tty| tty.port.is_none()) else { break };
+            let owner = computer.devices().find(|(_, part, _)| *part == port.part).and_then(|(number, _, device)| {
+                let node = nodes.iter().find(|node| node.device == number)?;
+                Some((node.address, device.active, computer.interface_of(number, port.index)?))
+            });
+            port.path.trim_start_matches("/dev/").clone_into(&mut tty.name);
+            files.add_port(&tty.name, &tty.terminal.path, owner)?;
+            tty.port = Some(index);
         }
         Ok(())
     }
 
     /// Notes which files programs have opened and closed.
     fn look(&mut self) {
-        let Self { computer, watch, nodes, ttys, .. } = self;
+        let Self { computer, watch, handles, ttys, .. } = self;
         watch.read(|seen| {
-            if let Some(tty) = ttys.iter_mut().find(|tty| tty.watched == seen.file) {
-                match computer.port(tty.port) {
-                    Some(port) if seen.opened => tty.open(port),
-                    _ => tty.close(),
-                }
-            } else if let Some(node) = nodes.iter_mut().find(|node| node.watched == seen.file) {
-                node.opened = if seen.opened { node.opened + 1 } else { node.opened.saturating_sub(1) };
-                if node.opened == 0 {
-                    node.close(computer);
-                }
+            let Some(tty) = ttys.iter_mut().find(|tty| tty.watched == seen.file) else { return };
+            match tty.port.and_then(|port| computer.port(port)) {
+                Some(port) if seen.opened => tty.open(port),
+                _ => tty.close(),
             }
+        });
+        handles.retain_mut(|handle| {
+            let closed = handle.is_closed();
+            if closed {
+                handle.close(computer);
+            }
+            !closed
         });
     }
 
     /// `None` when the answer has to wait.
-    fn answer(&mut self, call: &Call, now: Ns) -> Option<Answer> {
+    fn answer(&mut self, call: &Call, now: Ns, listener: &Listener) -> Option<Answer> {
         // the file it is about, which tells what the numbers mean
         let Some(file) = Caller(call.thread).file(call.args[0]) else { return Some(Answer::Proceed) };
         let identity = (file.dev(), file.ino());
-        if let Some(node) = self.nodes.iter_mut().find(|node| node.file == identity) {
-            return node.answer(call, &mut Context { computer: &mut self.computer, now, next: &mut self.next });
+        if let Some(node) = self.nodes.iter().find(|node| node.file == identity) {
+            // the first request: from now on the program has a file of its own
+            let handle = Gate::new().and_then(|(gate, theirs)| {
+                let file = std::fs::File::from(theirs);
+                let identity = file.metadata()?;
+                listener.replace_file(call.id, call.args[0] as u32, file.as_fd())?;
+                Ok(Handle::new(node.device, node.address, (identity.dev(), identity.ino()), gate))
+            });
+            match handle {
+                Ok(handle) => self.handles.push(handle),
+                Err(_) => return Some(Answer::Error(EIO)),
+            }
+            let last = self.handles.len() - 1;
+            return self.ask(last, call, now);
+        }
+        if let Some(at) = self.handles.iter().position(|handle| handle.file == identity) {
+            return self.ask(at, call, now);
         }
         match self.ttys.iter_mut().find(|tty| tty.terminal.device == file.rdev()) {
-            Some(tty) => tty.answer(call, self.computer.port(tty.port)?, now),
+            Some(tty) => tty.answer(call, self.computer.port(tty.port?)?, now),
             None => Some(Answer::Proceed),
         }
+    }
+    fn ask(&mut self, at: usize, call: &Call, now: Ns) -> Option<Answer> {
+        let device = self.handles[at].device;
+        let others = self.handles.iter().enumerate().filter(|(index, handle)| *index != at && handle.device == device);
+        let taken = others.flat_map(|(_, handle)| handle.claims.iter().copied()).collect();
+        self.handles[at].answer(call, &mut Context { computer: &mut self.computer, now, taken, next: &mut self.next })
     }
 
     /// Lets the drivers and the programs have what came, and the board what they sent.
     fn exchange(&mut self, board: &mut dyn Board) {
         for tty in &mut self.ttys {
-            if let Some(port) = self.computer.port(tty.port) {
+            if let Some(port) = tty.port.and_then(|port| self.computer.port(port)) {
                 tty.exchange(port);
             }
         }
         self.computer.poll(board);
         for (id, ending) in self.computer.take_finished() {
-            for node in &mut self.nodes {
-                if node.finish(id, &ending) {
-                    break;
-                }
-            }
+            // nobody waits any more for the transfers of a program that is gone
+            let _ = self.handles.iter_mut().any(|handle| handle.finish(id, &ending));
         }
     }
 }
@@ -257,9 +299,7 @@ impl Session<'_> {
     }
     /// Nobody uses a device.
     fn is_quiet(&self) -> bool {
-        self.waiting.is_empty()
-            && self.desk.nodes.iter().all(|node| node.opened == 0)
-            && self.desk.ttys.iter().all(|tty| tty.opened == 0)
+        self.waiting.is_empty() && self.desk.handles.is_empty() && self.desk.ttys.iter().all(|tty| tty.opened == 0)
     }
     /// The program can do nothing but wait for the board, so there is no reason to go slow.
     fn hurries(&self, now: Ns) -> bool {
@@ -268,7 +308,7 @@ impl Session<'_> {
             && (self.waiting.iter().any(|(_, wait)| match wait {
                 Wait::Until(_) => true,
                 Wait::Since(since) => young(*since),
-            }) || self.desk.nodes.iter().any(|node| node.waits_since().is_some_and(young)))
+            }) || self.desk.handles.iter().any(|handle| handle.waits_since().is_some_and(young)))
     }
 
     /// A new call.
@@ -276,7 +316,7 @@ impl Session<'_> {
         self.desk.look(); // a file is opened before it is used
         let now = self.board.now();
         let wait = if call.number == linux::call::IOCTL {
-            match self.desk.answer(&call, now) {
+            match self.desk.answer(&call, now, &self.listener) {
                 Some(answer) => return self.listener.answer(call.id, answer),
                 None => Wait::Since(now),
             }
@@ -294,7 +334,7 @@ impl Session<'_> {
         self.waiting.retain(|(call, wait)| {
             let answer = match wait {
                 Wait::Until(time) => (now >= *time).then_some(Answer::Value(0)),
-                Wait::Since(_) => match desk.answer(call, now) {
+                Wait::Since(_) => match desk.answer(call, now, listener) {
                     // the device went away under it, and with it the file we knew
                     Some(Answer::Proceed) if !desk.knows(call) => Some(Answer::Error(EIO)),
                     answer => answer,

@@ -62,8 +62,8 @@ enum Step {
 }
 
 pub(super) struct Tty {
-    /// Number in `Computer`.
-    pub port: usize,
+    /// Number in `Computer`. `None` while no port uses this terminal.
+    pub port: Option<usize>,
     /// "ttyUSB0"
     pub name: String,
     pub terminal: Terminal,
@@ -73,8 +73,8 @@ pub(super) struct Tty {
 }
 
 impl Tty {
-    pub fn new(port: usize, name: String, terminal: Terminal, watched: i32) -> Self {
-        Self { port, name, terminal, watched, opened: 0, steps: Vec::new() }
+    pub fn new(terminal: Terminal, watched: i32) -> Self {
+        Self { port: None, name: String::new(), terminal, watched, opened: 0, steps: Vec::new() }
     }
 
     /// A program opened the port: DTR and RTS go up, as Linux has it.

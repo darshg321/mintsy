@@ -1,12 +1,15 @@
 //! The kernel's side of `/dev/bus/usb`: what libusb asks with `ioctl` is answered from here. The structs and numbers are
 //! those of `linux/usbdevice_fs.h`, on 64-bit machines.
+//!
+//! The file of a device holds its descriptors, for programs that read them there. The first `ioctl` of a program swaps the
+//! file it has open for a pipe of its own, which `poll` can wait for (`linux::Gate`).
 use super::caller::{Caller, long, word};
 use crate::transfer::{Transfer, Trouble};
 use crate::{Computer, Description, Ending};
 use board::Ns;
 use linux::error::{EAGAIN, EBUSY, EFAULT, EINVAL, ENODATA, ENODEV, ENOENT, ENOTTY, EPIPE, ESHUTDOWN, ETIMEDOUT};
 use linux::{Answer, Call, Gate};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeSet, VecDeque};
 
 /// Group of the requests, `'U'`.
 pub(super) const GROUP: u8 = 0x55;
@@ -58,7 +61,6 @@ type Reply = Result<i64, i32>;
 struct Urb {
     /// Of the transfer in `Computer`.
     id: u64,
-    process: u32,
     /// Where the program has its struct, and where the data goes.
     address: u64,
     buffer: u64,
@@ -77,20 +79,17 @@ struct Waiting {
     buffer: u64,
 }
 
-/// One plugged-in device, as long as it is there or a program has it open.
-pub(super) struct Node {
+/// A device that a program has open.
+pub(super) struct Handle {
     /// Number in `Computer`.
     pub device: usize,
-    pub address: u8,
-    pub here: bool,
-    /// How often its file is open.
-    pub opened: u32,
-    /// Identity of its file: file system and number.
+    address: u8,
+    /// Identity of the program's file: file system and number.
     pub file: (u64, u64),
-    pub watched: i32,
-    pub gate: Gate,
-    /// Who uses which interface.
-    claims: BTreeMap<u8, u32>,
+    /// `None` when the device has been unplugged.
+    gate: Option<Gate>,
+    /// Interfaces that the program has claimed.
+    pub claims: BTreeSet<u8>,
     pending: Vec<Urb>,
     ended: VecDeque<(Urb, Ending)>,
     waiting: Vec<Waiting>,
@@ -102,6 +101,8 @@ pub(super) struct Node {
 pub(super) struct Context<'a> {
     pub computer: &'a mut Computer,
     pub now: Ns,
+    /// Interfaces of the device that others have claimed.
+    pub taken: BTreeSet<u8>,
     /// For the next transfer.
     pub next: &'a mut u64,
 }
@@ -112,22 +113,33 @@ impl Context<'_> {
     }
 }
 
-impl Node {
-    pub fn new(device: usize, address: u8, file: (u64, u64), watched: i32, gate: Gate) -> Self {
+impl Handle {
+    pub fn new(device: usize, address: u8, file: (u64, u64), gate: Gate) -> Self {
         Self {
             device,
             address,
-            here: true,
-            opened: 0,
             file,
-            watched,
-            gate,
-            claims: BTreeMap::new(),
+            gate: Some(gate),
+            claims: BTreeSet::new(),
             pending: Vec::new(),
             ended: VecDeque::new(),
             waiting: Vec::new(),
             answers: Vec::new(),
         }
+    }
+    /// The program has closed it. What it left is given up. A driver that was sent away stays away.
+    pub fn is_closed(&self) -> bool {
+        self.gate.as_ref().is_some_and(Gate::is_closed)
+    }
+    pub fn close(&mut self, computer: &mut Computer) {
+        for urb in self.pending.drain(..) {
+            computer.cancel(urb.id);
+        }
+    }
+    /// The device is gone, and `poll` tells the program so.
+    pub fn unplug(&mut self) {
+        self.gate = None;
+        self.claims.clear();
     }
     /// Since when a program waits for its latest transfer.
     pub fn waits_since(&self) -> Option<Ns> {
@@ -143,13 +155,15 @@ impl Node {
         self.claims.clear();
         self.show();
     }
-    /// Tells the programs that wait with `poll` whether there is something to reap.
+    /// Tells a program that waits with `poll` whether there is something to reap.
     fn show(&mut self) {
-        // a full or empty pipe cannot fail here, and a program that waits in vain has a timeout
-        let _ = self.gate.set_ready(!self.ended.is_empty());
+        if let Some(gate) = &mut self.gate {
+            // this cannot fail with a pipe that is as we left it, and a program that waits in vain has a timeout
+            let _ = gate.set_ready(!self.ended.is_empty());
+        }
     }
 
-    /// A transfer ended. True when it was one of this device.
+    /// A transfer ended. True when it was one of this program.
     pub fn finish(&mut self, id: u64, ending: &Ending) -> bool {
         if let Some(at) = self.pending.iter().position(|urb| urb.id == id) {
             let urb = self.pending.remove(at);
@@ -170,7 +184,8 @@ impl Node {
         if let Some(at) = self.waiting.iter().position(|waiting| waiting.call == call.id) {
             return self.go_on(at, caller, context);
         }
-        let device = context.computer.devices().find(|(number, ..)| self.here && *number == self.device);
+        let here = self.gate.is_some();
+        let device = context.computer.devices().find(|(number, ..)| here && *number == self.device);
         let Some(device) = device.map(|(.., device)| device.clone()) else {
             // transfers that ended with the device can still be fetched
             return Some(match request {
@@ -241,7 +256,7 @@ impl Node {
             SET_CONFIGURATION => {
                 let configuration = caller.read_word(argument).ok_or(EFAULT)? as u8;
                 let driven = device.interfaces.iter().any(|i| context.computer.driver(self.device, i.number).is_some());
-                if driven || !self.claims.is_empty() {
+                if driven || !self.claims.is_empty() || !context.taken.is_empty() {
                     return Err(EBUSY);
                 }
                 order([0x00, 9, configuration, 0, 0, 0, 0, 0])
@@ -273,8 +288,7 @@ impl Node {
         match request {
             SUBMIT => self.submit(argument, caller, device, context),
             DISCARD => {
-                let process = caller.process();
-                let at = self.pending.iter().position(|urb| (urb.address, urb.process) == (argument, process)).ok_or(EINVAL)?;
+                let at = self.pending.iter().position(|urb| urb.address == argument).ok_or(EINVAL)?;
                 let urb = self.pending.remove(at);
                 if let Some(ending) = context.computer.cancel(urb.id) {
                     self.ended.push_back((urb, ending));
@@ -282,11 +296,11 @@ impl Node {
                 self.show();
                 Ok(0)
             }
-            CLAIM => self.claim(interface()?, caller, device, context),
-            RELEASE => self.claims.remove(&interface()?).map(|_| 0).ok_or(EINVAL),
+            CLAIM => self.claim(interface()?, device, context),
+            RELEASE => self.claims.remove(&interface()?).then_some(0).ok_or(EINVAL),
             GET_DRIVER => {
                 let interface = interface()?;
-                let claimed = self.claims.contains_key(&interface).then_some("usbfs");
+                let claimed = self.has_claim(interface, context).then_some("usbfs");
                 let name = claimed.or_else(|| context.computer.driver(self.device, interface)).ok_or(ENODATA)?;
                 caller.write(argument + 4, &[name.as_bytes(), &[0]].concat()).ok_or(EFAULT)?;
                 Ok(0)
@@ -295,7 +309,7 @@ impl Node {
                 let fields = caller.read(argument, 16).ok_or(EFAULT)?;
                 let interface = word(&fields, 0) as u8;
                 match word(&fields, 4) as u8 {
-                    _ if self.claims.contains_key(&interface) => Err(EBUSY),
+                    _ if self.has_claim(interface, context) => Err(EBUSY),
                     DISCONNECT => context.computer.let_drive(self.device, interface, false).then_some(0).ok_or(ENODATA),
                     CONNECT => Ok(i64::from(context.computer.let_drive(self.device, interface, true))),
                     _ => Err(ENOTTY),
@@ -304,7 +318,7 @@ impl Node {
             DISCONNECT_CLAIM => {
                 let interface = interface()?;
                 context.computer.let_drive(self.device, interface, false);
-                self.claim(interface, caller, device, context)
+                self.claim(interface, device, context)
             }
             CAPABILITIES => caller.write(argument, &CAN.to_ne_bytes()).map(|()| 0).ok_or(EFAULT),
             CONNECT_INFO => {
@@ -317,16 +331,18 @@ impl Node {
             _ => Err(ENOTTY),
         }
     }
-    fn claim(&mut self, interface: u8, caller: Caller, device: &Description, context: &Context) -> Reply {
+    /// Somebody has.
+    fn has_claim(&self, interface: u8, context: &Context) -> bool {
+        self.claims.contains(&interface) || context.taken.contains(&interface)
+    }
+    fn claim(&mut self, interface: u8, device: &Description, context: &Context) -> Reply {
         if !device.interfaces.iter().any(|known| known.number == interface) {
             return Err(ENOENT);
         }
-        let process = caller.process();
-        let taken = self.claims.get(&interface).is_some_and(|owner| *owner != process);
-        if taken || context.computer.driver(self.device, interface).is_some() {
+        if context.taken.contains(&interface) || context.computer.driver(self.device, interface).is_some() {
             return Err(EBUSY);
         }
-        self.claims.insert(interface, process);
+        self.claims.insert(interface);
         Ok(0)
     }
 
@@ -345,8 +361,8 @@ impl Node {
     ) -> Result<Transfer, i32> {
         let owns = |interface: &&crate::Interface| interface.endpoints.iter().any(|known| known.address == endpoint);
         let interface = device.interfaces.iter().find(owns).ok_or(ENOENT)?.number;
-        if !self.claims.contains_key(&interface) {
-            self.claim(interface, caller, device, context)?;
+        if !self.claims.contains(&interface) {
+            self.claim(interface, device, context)?;
         }
         if length > MOST {
             return Err(EINVAL);
@@ -385,16 +401,14 @@ impl Node {
         if !context.computer.submit(self.device, id, endpoint, transfer) {
             return Err(ENODEV);
         }
-        let (process, input) = (caller.process(), endpoint & 0x80 != 0);
-        self.pending.push(Urb { id, process, address, buffer, length, flags, input, since: context.now });
+        let input = endpoint & 0x80 != 0;
+        self.pending.push(Urb { id, address, buffer, length, flags, input, since: context.now });
         Ok(0)
     }
 
     /// Gives the program its oldest transfer that is over. `None` when there is none.
     fn reap(&mut self, caller: Caller, place: u64) -> Option<Answer> {
-        let process = caller.process();
-        let at = self.ended.iter().position(|(urb, _)| urb.process == process)?;
-        let (urb, (sent, result)) = self.ended.remove(at)?;
+        let (urb, (sent, result)) = self.ended.pop_front()?;
         self.show();
         let (status, data) = match result {
             Ok(data) if urb.input && urb.flags & SHORT_NOT_OK != 0 && data.len() < urb.length => (-SHORT, data),
