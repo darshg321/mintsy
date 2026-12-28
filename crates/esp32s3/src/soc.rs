@@ -471,6 +471,51 @@ impl Soc {
         PERIPHERALS + (MAP.iter().position(|u| *u == unit).unwrap_or(0) << 12) as u32
     }
 
+    /// Reading this register again gives the same value and changes nothing, until something is written or an event comes. The
+    /// core then need not go round a loop that waits for it. In doubt `false`, which only costs time.
+    pub fn is_steady(&self, address: u32) -> bool {
+        let block = (address.wrapping_sub(PERIPHERALS) >> 12) as usize;
+        if self.dead.get(block / 64).is_none_or(|word| word >> (block % 64) & 1 != 0) {
+            return false; // these reads are counted for a finding
+        }
+        let offset = address & 0xFFC;
+        match Unit::at(address) {
+            // the FIFOs
+            Unit::Uart(_) => offset != 0x00,
+            Unit::I2c(_) => offset != 0x1C,
+            // USR ends with an event, but there is one for both controllers
+            Unit::FlashSpi(n) => {
+                let end = self.flash_spi[usize::from(n)].done_at;
+                offset != 0 || end <= self.now || self.events.next() <= end
+            }
+            // frames and tokens of the bus are counted when somebody looks
+            Unit::UsbSerialJtag => offset == 0x04,
+            // the calibration of the slow clock looks at the time
+            Unit::TimerGroup(_) => !matches!(offset, 0x68 | 0x6C | 0x80),
+            Unit::Spi(_)
+            | Unit::Gpio
+            | Unit::IoMux
+            | Unit::RtcIo
+            | Unit::Gdma
+            | Unit::I2s(_)
+            | Unit::Pcnt
+            | Unit::Sens
+            | Unit::ApbAdc
+            | Unit::LcdCam
+            | Unit::System
+            | Unit::Interrupt
+            | Unit::RtcCntl
+            | Unit::Efuse
+            | Unit::Extmem
+            | Unit::MmuTable
+            | Unit::Sha
+            | Unit::Aes
+            | Unit::Rsa => true,
+            // counters that run by themselves, and blocks whose waits are reported when they last
+            _ => false,
+        }
+    }
+
     /// One 32-bit register, at an aligned address.
     pub fn read_word(&mut self, mem: &mut Memory, address: u32) -> Result<u32, BusError> {
         let unit = Unit::at(address);
@@ -572,7 +617,7 @@ impl Soc {
 mod tests {
     use crate::bench;
 
-    use super::{IGNORED, POLL_READS, POLL_TIME, Soc, TICK_HZ};
+    use super::{BLOCKS, IGNORED, PERIPHERALS, POLL_READS, POLL_TIME, Soc, TICK_HZ};
 
     #[test]
     fn a_peripheral_without_its_clock_is_dead_and_reported() {
@@ -583,6 +628,30 @@ mod tests {
         }
         assert_eq!(soc.read_word(&mut mem, 0x6001_3000), Ok(0));
         assert_eq!(soc.fabric.findings()[0].code, "mcu-clock-off");
+    }
+
+    /// Whatever `is_steady` promises has to hold: read everything twice, at two moments without an event in between.
+    #[test]
+    fn steady_registers_read_the_same_later() {
+        let (mut soc, mut mem) = bench::bare();
+        soc.write_word(&mut mem, 0x600C_0018, u32::MAX).unwrap(); // all clocks on, nothing in reset
+        soc.write_word(&mut mem, 0x600C_001C, u32::MAX).unwrap();
+        soc.write_word(&mut mem, 0x600C_0020, 0).unwrap();
+        soc.write_word(&mut mem, 0x600C_0024, 0).unwrap();
+        soc.write_word(&mut mem, 0x6000_2000, 1 << 18).unwrap(); // a flash command that takes its time
+        let mut steady = 0;
+        for address in (PERIPHERALS..PERIPHERALS + (BLOCKS as u32) * 0x1000).step_by(4) {
+            if !soc.is_steady(address) {
+                continue;
+            }
+            let first = soc.read_word(&mut mem, address);
+            let next = soc.events.next();
+            soc.now += (next - soc.now).min(TICK_HZ / 10) / 2;
+            assert_eq!(soc.read_word(&mut mem, address), first, "{address:#x}");
+            steady += 1;
+        }
+        assert!(steady > 10_000, "{steady}");
+        assert!(!soc.is_steady(0x6002_3044) && !soc.is_steady(0x6000_0000) && !soc.is_steady(0x3FC8_0000));
     }
 
     /// A driver without a time-out, here for the SD/MMC host.

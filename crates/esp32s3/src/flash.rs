@@ -70,7 +70,7 @@ const PE: u32 = 1 << 17;
 pub(crate) struct FlashSpi {
     regs: [u32; 0x100],
     /// The command bits stay set until then.
-    done_at: Ticks,
+    pub done_at: Ticks,
 }
 
 impl FlashSpi {
@@ -192,6 +192,7 @@ impl Soc {
         let clock = self.flash_clock(n);
         let spi = &mut self.flash_spi[n];
         spi.done_at = self.now + clock * Ticks::from(clocks);
+        self.events.set(crate::events::slot::FLASH, spi.done_at); // nothing to do then, but whoever waits looks again
         spi.regs[INT_RAW / 4] |= 1 << 2; // TOTAL_TRANS_END
     }
 
