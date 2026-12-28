@@ -148,7 +148,8 @@ pub struct Cpu {
     pub(crate) stepping_over: Option<u32>,
     pub(crate) last_exception: Option<Exception>,
     pub(crate) lockup: Option<String>,
-    runs: Box<Runs>,
+    /// Taken out while the core runs, which must cost nothing: that happens at every turn. `None` until the first time.
+    runs: Option<Box<Runs>>,
 }
 
 impl Clone for Cpu {
@@ -159,7 +160,7 @@ impl Clone for Cpu {
             breakpoints: self.breakpoints.clone(),
             lockup: self.lockup.clone(),
             vector: self.vector.clone(),
-            runs: Box::default(),
+            runs: None,
             ..*self
         }
     }
@@ -219,7 +220,7 @@ impl Cpu {
             stepping_over: None,
             last_exception: None,
             lockup: None,
-            runs: Box::default(),
+            runs: None,
         };
         cpu.set_cpenable(0);
         cpu
@@ -236,7 +237,7 @@ impl Cpu {
             timers: [cycles + (1 << 32); 3],
             breakpoints: std::mem::take(&mut self.breakpoints),
             last_exception: self.last_exception,
-            runs: std::mem::take(&mut self.runs),
+            runs: self.runs.take(),
             ..Self::new(self.core)
         };
         self.update();
@@ -247,9 +248,9 @@ impl Cpu {
     /// A core in WAITI sleeps until the next timer, `until` or bus deadline and does not cost anything.
     pub fn run<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, until: Cycles) -> Stop {
         self.until = until;
-        let mut runs = std::mem::take(&mut self.runs);
+        let mut runs = self.runs.take().unwrap_or_default();
         let stop = self.run_with(mem, bus, &mut runs);
-        self.runs = runs;
+        self.runs = Some(runs);
         stop
     }
 
