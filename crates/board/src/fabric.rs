@@ -295,7 +295,6 @@ impl Fabric {
         }
         let clocks = self.spi.iter().enumerate().filter(|(_, l)| l.clock != NONE).map(|(i, l)| (l.clock, i as u32));
         self.spi_on = Lists::new(count, clocks);
-        self.core.spi_selects = self.spi.iter().map(|link| (link.clock, link.select)).collect();
     }
 
     // ---- time ------------------------------------------------------------------------------------------
