@@ -58,7 +58,7 @@ app)
     while pgrep -x boardsim-gui > /dev/null; do sleep 0.1; done
     if [ "${3:-}" = x11 ]; then
         # an X server in a window, with nothing but the app in it
-        pgrep -x Xwayland > /dev/null || session $display Xwayland :5 -shm -geometry 1280x740
+        pgrep -x Xwayland > /dev/null || session $display Xwayland :5 -shm $(Xwayland -help 2>&1 | grep -o -- "^-geometry" | sed "s/$/ 1280x740/")
         display="-E DISPLAY=:5 -E WAYLAND_DISPLAY="
         for _ in $(seq 40); do [ -S /tmp/.X11-unix/X5 ] && break; sleep 0.1; done
     fi
@@ -97,7 +97,8 @@ print("\n".join([step["command"] for step in told["steps"]] if sys.argv[1] == "s
 asleep)
     within boardsim load "$2" --temporary > /tmp/load 2>&1 && boardsim usb connect > /tmp/usb 2>&1 || fail "$(tail -3 /tmp/load /tmp/usb)"
     ls /dev/ttyACM* /dev/ttyUSB* > /tmp/ports 2> /dev/null || [ -s /tmp/ports ] || fail "no serial port"
-    sudo systemctl suspend
+    # in a moment: some systems stop everything of a person before they sleep, this script and its connection too
+    sudo systemd-run --quiet --on-active=1 systemctl suspend
     ok "goes to sleep with $(cat /tmp/ports) plugged in" ;;
 awake)
     sudo journalctl -b --no-pager | grep -q 'PM: suspend exit' || fail "it has not slept"

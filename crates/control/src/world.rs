@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use usb::Computer;
-use usb::vhci::{Cables, Connection, Hub};
+use usb::vhci::{Cables, Connection};
 
 /// Which board, and what is different from its file.
 #[derive(Debug, Clone, Default)]
@@ -84,7 +84,7 @@ pub struct World {
     pub speed: Option<f64>,
     /// Somebody has chosen it for this board.
     pub speed_is_chosen: bool,
-    usual: Usual,
+    pub(crate) usual: Usual,
     /// The project it is kept in. A board that was only loaded to look at it has none.
     pub keeper: Option<Keeper>,
 }
