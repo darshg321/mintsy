@@ -4,6 +4,7 @@ description = "4 A buck converter, 16 V, SOT-563"
 manufacturer = "Texas Instruments"
 parts = ["TPS564247DRLR"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "ripple, switching noise, soft start, losses beyond a fixed efficiency"
 model = "BuckSw"
 
@@ -21,10 +22,25 @@ GND = ["PGND", "AGND", "GNDPAD"]
 NC = ["BST", "BOOT", "VBST", "SS*", "COMP", "PG", "MODE*", "VOS", "NC*"]
 
 [rules]
-vref = { value = 0.6, source = "electrical characteristics, VREF" }
-vin_min = { value = 2.92, source = "electrical characteristics, UVLO wake-up" }
-vin_max = { value = 16.0, source = "recommended operating conditions" }
-amps_max = { value = 6.0, source = "electrical characteristics, IOCL_LS" }
+vref = { value = 0.6, page = 5, source = "section 6.5, typical", quote = "FB voltage TJ = 25°C 594 600 606 mV" }
+vin_min = { value = 2.92, page = 5, source = "section 6.5, UVLO, wake-up, typical", quote = "Wake-up VIN voltage 2.75 2.92 3 V" }
+uvlo_hysteresis = { value = 0.2, page = 5, source = "section 6.5, UVLO, typical", quote = "Hysteresis VIN voltage 200 mV" }
+vin_rated = { value = 3.0, page = 5, source = "section 6.5", quote = "Input voltage range VIN 3 16 V" }
+vin_max = { value = 16.0, page = 5, source = "section 6.5", quote = "Input voltage range VIN 3 16 V" }
+vin_abs = { value = 18.0, page = 4, source = "section 6.1", quote = "VIN –0.3 18" }
+en_abs = { value = 6.0, page = 4, source = "section 6.1", quote = "FB, EN –0.3 6 V" }
+fb_abs = { value = 6.0, page = 4, source = "section 6.1", quote = "FB, EN –0.3 6 V" }
+enable_volts = { value = 1.33, page = 5, source = "section 6.5, highest", quote = "EN threshold high level 1.07 1.18 1.33 V" }
+disable_volts = { value = 0.95, page = 5, source = "section 6.5, lowest", quote = "EN threshold low level 0.95 1 1.2 V" }
+en_float = { value = false, page = 5, source = "section 6.5", quote = "EN pulldown resistor 2 MΩ", derived = "pulled down inside" }
+duty_max = { value = 0.95, page = 11, source = "section 7.3.5", quote = "can support large duty operations up to 95%" }
+amps_max = { value = 6.0, page = 5, source = "section 6.5, valley current, typical", quote = "Overcurrent threshold Valley current setpoint 4.5 6 7.5 A" }
+quiescent_ua = { value = 400, page = 5, source = "section 6.5, FCCM version", quote = "switching, ECO version ... 400 µA" }
 
 [[match]]
-when = [{ id = ["TPS564247*", "TPS564242*"] }]
+when = [{ id = ["TPS564247*"] }]
+
+[[match]]
+when = [{ id = ["TPS564242*"] }]
+[match.rules]
+quiescent_ua = { value = 120, page = 5, source = "section 6.5, ECO version", quote = "No load, VEN = 5 V, VFB = 0.65 V, non- 120 µA" }
