@@ -556,7 +556,7 @@ impl At7456e {
         }
     }
 
-    fn read_register(&mut self, now: Ns, address: u8) -> u8 {
+    fn read_register(&self, now: Ns, address: u8) -> u8 {
         match address >> 4 {
             0xA => self.status(now),
             0xB => {
@@ -747,7 +747,19 @@ impl SpiTarget for At7456e {
         let stream = selected && self.register(DMM) & (AUTO_INCREMENT | FONT_AUTO) != 0;
         self.phase = if stream { Phase::Stream } else { Phase::Address };
     }
+    fn next_out(&self, ctx: &Ctx) -> u8 {
+        let ready = self.state == State::Ready;
+        match self.phase {
+            Phase::Read if ready || self.address >> 4 == 0xA => self.read_register(ctx.now(), self.address),
+            // Firmware polls the soft reset bit; nothing else can be read during a reset
+            Phase::Read if self.state == State::SoftReset && self.address & 0x7F == VM0 => RESET_BIT,
+            Phase::Read => 0,
+            Phase::ReadAttribute => self.attributes[self.cell().min(CELLS - 1)] >> 1, // one bit lower than in 8-bit mode
+            _ => 0xFF,
+        }
+    }
     fn exchange(&mut self, ctx: &mut Ctx, mosi: u8) -> u8 {
+        let out = self.next_out(ctx);
         let ready = self.state == State::Ready;
         match self.phase {
             Phase::Address => {
@@ -770,19 +782,11 @@ impl SpiTarget for At7456e {
             Phase::Read => {
                 let display = self.address >> 4 == 0xB && self.register(DMM) & EIGHT_BIT == 0;
                 self.phase = if display { Phase::ReadAttribute } else { Phase::Address };
-                if ready || self.address >> 4 == 0xA {
-                    return self.read_register(ctx.now(), self.address);
-                }
-                // Firmware polls the soft reset bit; nothing else can be read during a reset
-                return if self.state == State::SoftReset && self.address & 0x7F == VM0 { RESET_BIT } else { 0 };
             }
-            Phase::ReadAttribute => {
-                self.phase = Phase::Address;
-                return self.attributes[self.cell().min(CELLS - 1)] >> 1; // one bit lower than in 8-bit mode
-            }
+            Phase::ReadAttribute => self.phase = Phase::Address,
             Phase::Stream => {
                 if !ready {
-                    return 0xFF;
+                    return out;
                 }
                 if self.register(DMM) & FONT_AUTO != 0 {
                     self.write_shadow(mosi);
@@ -794,6 +798,6 @@ impl SpiTarget for At7456e {
                 }
             }
         }
-        0xFF
+        out
     }
 }

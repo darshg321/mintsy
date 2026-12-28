@@ -285,6 +285,9 @@ impl Max3421e {
     }
 
     fn read_register(&mut self, ctx: &Ctx, register: usize) -> u8 {
+        if register == RCVFIFO { self.buffers.read() } else { self.peek_register(ctx, register) }
+    }
+    fn peek_register(&self, ctx: &Ctx, register: usize) -> u8 {
         let inputs = |first: usize| {
             (0..4).fold(0, |bits, n| {
                 // pulled up inside
@@ -295,7 +298,7 @@ impl Max3421e {
         match register {
             IOPINS1 => self.registers[IOPINS1] & 0x0F | inputs(0),
             IOPINS2 => self.registers[IOPINS2] & 0x0F | inputs(4),
-            RCVFIFO => self.buffers.read(),
+            RCVFIFO => self.buffers.peek(),
             RCVBC => self.buffers.received_bytes() as u8,
             SNDFIFO | SUDFIFO => 0,
             _ => self.registers[register],
@@ -624,20 +627,18 @@ impl SpiTarget for Max3421e {
         let answering = matches!(self.command, Some((_, false)));
         Lanes { count: 1, reads: self.registers[PINCTL] & FDUPSPI != 0 || !answering }
     }
-    fn next_out(&self) -> u8 {
+    fn next_out(&self, ctx: &Ctx) -> u8 {
         let full_duplex = self.registers[PINCTL] & FDUPSPI != 0;
         match self.command {
             // figure 2: with separate data lines the interrupt flags come back with the command byte
             None if full_duplex && self.is_host() => self.registers[HIRQ],
-            Some((RCVFIFO, false)) => self.buffers.peek(),
-            Some((RCVBC, false)) => self.buffers.received_bytes() as u8,
-            Some((register, false)) => self.registers[register],
+            Some((register, false)) => self.peek_register(ctx, register),
             _ if full_duplex => 0,
             _ => 0xFF,
         }
     }
     fn exchange(&mut self, ctx: &mut Ctx, mosi: u8) -> u8 {
-        let out = self.next_out();
+        let out = self.next_out(ctx);
         let Some((register, write)) = self.command else {
             self.command = Some((usize::from(mosi >> 3), mosi & 2 != 0));
             return out;

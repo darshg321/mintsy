@@ -1,8 +1,10 @@
 use crate::bus::{I2cLink, SpiLink};
 use crate::clock::{CLOCK_TIMERS, Clock};
+use crate::ears::EAR_TIMERS;
 use crate::part::{Ctx, Part};
 use crate::paths::{Carries, Join, Paths, joins_by_itself};
-use crate::solver::{Edge, Lists, NONE};
+use crate::play::PLAY_TIMERS;
+use crate::solver::{Drive, Edge, Lists, NONE};
 use crate::sound::{Ears, I2sLink, PdmLink};
 use crate::state::{Command, Core, Net, PartInfo, Pin, PinInfo, level_at};
 use crate::trace::TraceEvent;
@@ -67,6 +69,12 @@ pub struct Fabric {
     pub(crate) samples: Vec<[Option<i32>; 2]>,
     /// Who hears a pin that has made sounds before.
     pub(crate) ears: Vec<(PinId, Ears)>,
+    /// The master's SDA pin by its SCL pin, for transactions that are played as edges.
+    pub(crate) i2c_data: Vec<(PinId, PinId)>,
+    /// Clock signal of the SPI byte that is being played as edges, `NONE` otherwise. The chips on it have heard the byte.
+    pub(crate) expanding: u32,
+    /// Chips that sent SPI bytes which were played as edges, and when the last edge is due. See `after_spi`.
+    pub(crate) spi_free: Vec<(PartId, Ns)>,
     /// Bursts on the wires, per signal, one per sending pin.
     pub(crate) waves: Vec<Vec<(PinId, Rc<Wave>)>>,
     /// Who sent the last character on each signal and when it ends.
@@ -142,6 +150,9 @@ impl Fabric {
             pdm: Vec::new(),
             samples: Vec::new(),
             ears: Vec::new(),
+            i2c_data: Vec::new(),
+            expanding: NONE,
+            spi_free: Vec::new(),
             waves: vec![Vec::new(); nets],
             talking: vec![(PinId(NONE), 0); nets],
             moved: Vec::new(),
@@ -158,6 +169,7 @@ impl Fabric {
                 name: name.clone(),
                 traced: Level::Floating,
                 window: (f64::NEG_INFINITY, f64::INFINITY),
+                clocks: false,
                 watched: false,
             })
             .collect();
@@ -185,6 +197,9 @@ impl Fabric {
                     vih_min: 2.0,
                     amps_max: f64::NAN,
                     selects: NONE,
+                    spi_clock: NONE,
+                    i2c: NONE,
+                    ear: NONE,
                     processor,
                     watched: false,
                 });
@@ -194,6 +209,7 @@ impl Fabric {
                     video: None,
                     listens: None,
                     wants_edges: false,
+                    wants_bits: false,
                     survives: None,
                 });
             }
@@ -291,16 +307,25 @@ impl Fabric {
             .flat_map(|(part, info)| info.rails.iter().flat_map(move |r| [(r.supply, part as u32), (r.ground, part as u32)]));
         let rails: Vec<_> = rails.map(|(pin, part)| (core.net(pin), part)).filter(|(net, _)| *net != NONE).collect();
         core.supplied_by = Lists::new(count, rails.iter().copied());
+        for net in 0..count as u32 {
+            if !core.electrical_on.range(net).is_empty() || !core.supplied_by.range(net).is_empty() {
+                core.solver.watch(net);
+            }
+        }
         core.set_windows();
 
         for (index, part) in self.parts.iter_mut().enumerate() {
             let Some(part) = part else { continue };
             if let Some(target) = part.spi() {
-                let link = SpiLink::new(index as u32, target.pins(), &self.core);
+                let link = SpiLink::new(index as u32, target.pins(), target.quad_pins(), &self.core);
                 self.core.pins[link.select.0 as usize].selects = self.spi.len() as u32;
+                self.core.pins[link.pins[1].0 as usize].spi_clock = self.spi.len() as u32;
                 self.spi.push(link);
             }
             if let Some(target) = part.i2c() {
+                for pin in target.pins() {
+                    self.core.pins[pin.0 as usize].i2c = self.i2c.len() as u32;
+                }
                 self.i2c.push(I2cLink::new(index as u32, target.pins(), &self.core));
             }
             if let Some(target) = part.i2s() {
@@ -309,6 +334,10 @@ impl Fabric {
             if let Some(target) = part.pdm() {
                 self.pdm.push(PdmLink::new(index as u32, target.pins(), &self.core));
             }
+        }
+        let clock_pins = self.spi.iter().map(|link| link.pins[1]).chain(self.i2c.iter().map(|link| link.pins[0]));
+        for net in clock_pins.map(|pin| self.core.net(pin)).filter(|net| *net != NONE).collect::<Vec<_>>() {
+            self.core.nets[net as usize].clocks = true;
         }
         let clocks = self.spi.iter().enumerate().filter(|(_, l)| l.clock != NONE).map(|(i, l)| (l.clock, i as u32));
         self.spi_on = Lists::new(count, clocks);
@@ -335,12 +364,12 @@ impl Fabric {
                 self.judge_fight(token);
                 continue;
             }
-            if part == CLOCK_TIMERS {
-                self.clock_edge(token);
-                self.settle();
-                continue;
+            match part {
+                CLOCK_TIMERS => self.clock_edge(token),
+                EAR_TIMERS => self.ear_due(token as usize),
+                PLAY_TIMERS => self.play_due(PinId(token)),
+                _ => self.call(part.0 as usize, |p, ctx| p.on_timer(ctx, token)),
             }
-            self.call(part.0 as usize, |p, ctx| p.on_timer(ctx, token));
             self.settle();
         }
         self.core.now = self.core.now.max(time);
@@ -353,17 +382,34 @@ impl Fabric {
         &self.core.processors
     }
     pub fn drive(&mut self, pin: PinId, volts: f64, ohms: f64) {
-        self.end_clock(pin);
-        if self.core.drive(pin, volts, ohms) {
-            self.settle();
+        if !self.is_sending(pin, Core::source(volts, ohms)) {
+            self.move_pin(pin, |core| core.drive(pin, volts, ohms));
         }
     }
     pub fn release(&mut self, pin: PinId) {
-        self.end_clock(pin);
-        if self.core.release(pin) {
-            self.settle();
+        if !self.is_sending(pin, Drive::default()) {
+            self.move_pin(pin, |core| core.release(pin));
         }
     }
+    fn move_pin(&mut self, pin: PinId, change: impl FnOnce(&mut Core) -> bool) {
+        let stamp = self.core.at;
+        self.core.at = self.after_spi(pin).unwrap_or(stamp);
+        if change(&mut self.core) {
+            self.settle_one();
+        }
+        self.core.at = stamp;
+    }
+    /// The owner of a pin puts it into a steady state. That ends a clock, and a character or burst too, unless the pin is
+    /// only told to do what it does between characters: then this returns true and nothing changes.
+    fn is_sending(&mut self, pin: PinId, drive: Drive) -> bool {
+        if self.core.clocks.is_empty() && self.core.plays.is_empty() {
+            return false;
+        }
+        self.end_clock(pin);
+        self.core.keeps_playing(pin, drive)
+    }
+    /// A character has left this pin. It is handed over in one piece at its end, so a pin that wants edges gets them one
+    /// character late.
     pub fn send_serial(&mut self, pin: PinId, byte: SerialByte) {
         self.core.queue.push_back(Command::Serial { pin, byte });
         self.settle();
@@ -440,6 +486,12 @@ impl Fabric {
     /// Frequency of the crystal between this pin and another pin of the same chip, `None` if it cannot start.
     pub fn crystal_hz(&self, pin: PinId) -> Option<f64> {
         self.core.crystal_hz(pin)
+    }
+    /// Another processor has a pin on the wire of this one.
+    pub fn meets_processor(&self, pin: PinId) -> bool {
+        let own = self.core.pins[pin.0 as usize].processor;
+        let pins = self.core.paths.signal_pins.of(self.core.signal(pin));
+        pins.iter().map(|p| self.core.pins[*p as usize].processor).any(|other| other != NONE && other != own)
     }
     /// First pin with this role on a part of this model that shares a signal with `pin`, e.g. does PA12 reach
     /// the `DP` of a `UsbHost`.
@@ -544,6 +596,16 @@ impl Fabric {
         }
     }
 
+    /// `settle` after the change of one pin, which seldom moves more than its own wire.
+    fn settle_one(&mut self) {
+        if self.core.queue.is_empty()
+            && let Some(net) = self.core.solver.take_single()
+        {
+            self.raise_levels(net);
+        }
+        self.settle();
+    }
+
     /// Carry out queued actions, solve voltages and deliver level changes until the board is quiet.
     pub(crate) fn settle(&mut self) {
         if self.core.queue.is_empty() && !self.core.solver.needs_solving() && self.core.suspects.is_empty() {
@@ -605,7 +667,8 @@ impl Fabric {
     /// Voltages are final for this pass: switch chips on and off, then tell pins about new logic levels.
     fn deliver_moves(&mut self) {
         if self.moved.len() > 1 {
-            self.moved.sort_unstable();
+            // Clocks first: data that changes together with its clock is what the next clock takes, not this one.
+            self.moved.sort_unstable_by_key(|net| (!self.core.nets[*net as usize].clocks, *net));
             self.moved.dedup();
         }
         for at in 0..self.moved.len() {
@@ -626,6 +689,7 @@ impl Fabric {
             return;
         }
         self.core.part_info[index].powered = on;
+        self.reset_bits(index);
         if !on {
             for at in 0..self.core.part_info[index].pins.len() {
                 let pin = self.core.part_info[index].pins[at];
@@ -652,13 +716,13 @@ impl Fabric {
                 continue;
             }
             pin.last_level = level;
-            let (part, selects, processor, pin) = (pin.part, pin.selects, pin.processor, PinId(id));
+            let (part, processor, on_bus, pin) = (pin.part, pin.processor, Core::on_bus(pin), PinId(id));
+            if on_bus {
+                self.bus_edge(pin, level);
+            }
             if processor != NONE {
                 self.core.events[processor as usize].push(PinEvent::Level { at: self.core.at, pin, level });
             } else if self.core.part_info[part.0 as usize].powered {
-                if selects != NONE {
-                    self.select_spi(selects as usize, level);
-                }
                 self.call(part.0 as usize, |part, ctx| part.on_level(ctx, pin, level));
             }
         }
@@ -685,12 +749,24 @@ impl Fabric {
     fn execute(&mut self, command: Command) {
         match command {
             Command::Drive { pin, volts, ohms } => {
-                self.core.drive(pin, volts, ohms);
-                self.end_clock(pin);
+                if self.is_sending(pin, Core::source(volts, ohms)) {
+                    return;
+                }
+                if self.spi_free.is_empty() {
+                    self.core.drive(pin, volts, ohms);
+                } else {
+                    self.move_pin(pin, |core| core.drive(pin, volts, ohms));
+                }
             }
             Command::Release { pin } => {
-                self.core.release(pin);
-                self.end_clock(pin);
+                if self.is_sending(pin, Drive::default()) {
+                    return;
+                }
+                if self.spi_free.is_empty() {
+                    self.core.release(pin);
+                } else {
+                    self.move_pin(pin, |core| core.release(pin));
+                }
             }
             Command::Load { pin, amps } => self.core.load(pin, amps),
             Command::Inject { pin, amps } => self.core.inject(pin, amps),
@@ -709,6 +785,7 @@ impl Fabric {
             Command::UsbReset { lines } => self.usb_reset(lines),
             Command::Sound { pin, sound } => self.carry_sound(pin, &sound),
             Command::WantEdges { pin, on } => self.set_wants_edges(pin, on),
+            Command::WantBits { pin, on } => self.want_bits(pin, on),
             Command::Spi { part, wires: [sck, mosi, miso], value, hz, mode } => {
                 let answer = self.spi_transfer(sck, mosi, miso, value, hz, mode);
                 self.call(part.0 as usize, |part, ctx| part.on_spi(ctx, answer));

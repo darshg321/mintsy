@@ -300,7 +300,8 @@ impl Soc {
     fn spi_schedule(&mut self, n: usize) {
         let spi = &self.spi[n];
         let at = if let Some(burst) = &spi.burst {
-            let mut frames = burst.total;
+            let [sck, mosi] = [Signal::SpiSck(n as u8), Signal::SpiMosi(n as u8)].map(|signal| self.gpio.pad(signal));
+            let mut frames = if self.fabric.spi_by_edges(sck, mosi) { 0 } else { burst.total };
             // an interrupt on either stream may be due before the end
             for (stream, moved, ahead) in [(spi.tx_stream, burst.fetched, 2), (spi.rx_stream, burst.done, 0)] {
                 if stream != NO_STREAM {

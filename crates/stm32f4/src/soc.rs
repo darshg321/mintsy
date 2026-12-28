@@ -210,7 +210,7 @@ impl Soc {
     pub(crate) fn new(fabric: Box<Fabric>, part: PartId) -> Self {
         let crystal = |name: &str| fabric.pin_of(part, name).and_then(|pin| fabric.crystal_hz(pin));
         let rcc = Rcc::new(crystal("PH0"), crystal("PC14"));
-        let gpio = Gpio::new(|name| fabric.pin_of(part, name));
+        let gpio = Gpio::new(|name| fabric.pin_of(part, name), |pin| fabric.meets_processor(pin));
         Self {
             mcu_name: fabric.part_name(part).to_owned(),
             fabric,
@@ -344,6 +344,9 @@ impl Soc {
         self.events.set(slot::BOARD, at);
         self.schedule_usb();
         self.rtc_clock_changed();
+        for n in 0..self.usart.len() {
+            self.usart_listen(n);
+        }
     }
 
     pub(crate) fn schedule_usb(&mut self) {

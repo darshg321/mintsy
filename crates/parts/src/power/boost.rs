@@ -45,6 +45,8 @@ pub(crate) struct Boost {
     running: bool,
     /// It has gone off and may not start again yet.
     resting: bool,
+    /// When it went off last, and how often at that moment.
+    stops: (Ns, u32),
     passing: bool,
     vin: Option<f64>,
     target: Option<f64>,
@@ -58,6 +60,7 @@ const PASS_UNTIL: f64 = 0.97;
 
 /// Timer token; `Output` has 0.
 const REST: u32 = 1;
+const STOPS_MAX: u32 = 4;
 
 impl Boost {
     pub fn new(spec: &PartSpec) -> Self {
@@ -87,6 +90,7 @@ impl Boost {
             coil: Consumer::default(),
             running: false,
             resting: false,
+            stops: (0, 0),
             passing: false,
             vin: None,
             target: None,
@@ -140,6 +144,12 @@ impl Part for Boost {
         let was = std::mem::replace(&mut self.running, false);
         self.running = !self.resting && enabled && self.vin.is_some_and(|volts| volts >= least);
         if was && !self.running {
+            let now = ctx.now();
+            self.stops = (now, if self.stops.0 == now { self.stops.1 + 1 } else { 1 });
+        }
+        // While the voltages of one moment are being worked out the input may be gone for a pass or two, as when one supply
+        // takes over from another. Going off again and again is a load that it cannot carry.
+        if was && !self.running && self.stops.1 > STOPS_MAX {
             self.resting = true;
             ctx.after(self.start_up, REST);
             // an enable pin on the input goes with it, and mostly earlier

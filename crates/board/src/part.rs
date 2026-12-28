@@ -110,9 +110,10 @@ pub trait SpiTarget {
     fn select(&mut self, ctx: &mut Ctx, selected: bool);
     /// Full duplex: returns the byte shifted out during the same eight clocks.
     fn exchange(&mut self, ctx: &mut Ctx, mosi: u8) -> u8;
-    /// The byte that the next `exchange` will return. Changes nothing. A master that wiggles its pins reads it bit by
-    /// bit before the chip has seen the whole byte that comes in, so it can only depend on earlier bytes.
-    fn next_out(&self) -> u8 {
+    /// The byte that the next `exchange` will return. Changes nothing: it may never be clocked out. A master that wiggles
+    /// its pins reads it bit by bit before the chip has seen the whole byte that comes in, so it can only depend on earlier
+    /// bytes.
+    fn next_out(&self, _ctx: &Ctx) -> u8 {
         0xFF
     }
     /// How the next byte travels. Only chips with dual or quad modes need it.
@@ -358,7 +359,7 @@ impl Ctx<'_> {
 
     /// Call `on_timer(token)` once, `delay` ns from now. Re-arm inside the callback for a periodic timer.
     pub fn after(&mut self, delay: Ns, token: u32) {
-        let at = self.core.now + delay;
+        let at = self.core.now.saturating_add(delay);
         self.core.schedule(at, self.part, token);
     }
     /// Drop every pending timer of this part with this token.
@@ -367,9 +368,14 @@ impl Ctx<'_> {
     }
 
     /// The UART behind this pin is set to this speed. Characters sent differently arrive garbled or not at all,
-    /// and the mismatch is reported.
+    /// and the mismatch is reported. Characters made of single edges (an FPGA, bit-banging) are heard too.
     pub fn listen(&mut self, pin: PinId, baud: u32, inverted: bool) {
-        self.core.pin_info[pin.0 as usize].listens = Some((baud, inverted));
+        self.core.listen(pin, Some((baud, inverted)));
+    }
+    /// Hear the bytes of SPI and I2C masters at this pin bit by bit, through `on_level`, for a part that is no target on that
+    /// bus. Clocks, characters and bursts still come in one piece.
+    pub fn want_bits(&mut self, pin: PinId, on: bool) {
+        self.core.queue.push_back(Command::WantBits { pin, on });
     }
     pub fn send_serial(&mut self, pin: PinId, byte: SerialByte) {
         self.core.queue.push_back(Command::Serial { pin, byte });

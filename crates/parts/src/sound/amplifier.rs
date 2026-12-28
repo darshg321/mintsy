@@ -75,7 +75,9 @@ impl SpeakerAmp {
     fn is_enabled(&self, ctx: &mut Ctx) -> bool {
         let mut enabled = true;
         for pin in self.enables.into_iter().flatten() {
-            let level = ctx.level(pin);
+            // the pull-up inside also works when nothing is soldered to the pin
+            let open = !ctx.is_soldered(pin) && self.sheet.enable_pull_up > 0.0;
+            let level = if open { Level::High } else { ctx.level(pin) };
             enabled &= level == Level::High;
             if level == Level::Floating {
                 let (name, label) = (ctx.reference(), ctx.pin_label(pin));
