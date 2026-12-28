@@ -54,6 +54,10 @@ const HIDDEN: [&str; 27] = [
 /// What was asked about the chosen thing.
 #[derive(Default)]
 pub struct Detail {
+    /// The value of the part while somebody writes another one.
+    value: Option<String>,
+    /// Something is about to be plugged into the connector.
+    pub connect: Option<crate::connect::Connect>,
     part: Meter,
     usb: Meter,
     pub sliders: Sliders,
@@ -79,8 +83,15 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
             close = icons::button(ui, Icon::Close, "Close", &app.keys.words(crate::keys::Action::Close), false).clicked();
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 ui.label(RichText::new(&title).font(theme::strong()));
-                let text = dim(ui, about);
-                cut_label(ui, text);
+                match &thing {
+                    Thing::Part { name, .. } if board.part(name).is_some_and(|part| !part.external) => {
+                        value(app, ui, name, about);
+                    }
+                    _ => {
+                        let text = dim(ui, about);
+                        cut_label(ui, text);
+                    }
+                }
             });
         });
     });
@@ -95,6 +106,33 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
         app.docks.right = false;
     } else if to.is_some() {
         app.choose(to);
+    }
+}
+
+/// What stands beside the reference on the schematic. A click makes it a field, for what the drawing does not say or for a try.
+fn value(app: &mut App, ui: &mut Ui, name: &str, now: String) {
+    let Some(text) = &mut app.detail.value else {
+        let shown = dim(ui, if now.is_empty() { "no value" } else { now.as_str() });
+        let label = ui.add(egui::Label::new(shown).truncate().sense(egui::Sense::click()));
+        label.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Value {now}")));
+        let label = label
+            .on_hover_cursor(egui::CursorIcon::Text)
+            .on_hover_text("Click to say another value. The KiCad files stay as they are");
+        if label.clicked() {
+            app.detail.value = Some(now);
+        }
+        return;
+    };
+    let field = ui.add(egui::TextEdit::singleline(text).desired_width(ui.available_width() - 8.0).margin(egui::vec2(6.0, 3.0)));
+    field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Another value"));
+    if field.lost_focus() {
+        let text = text.trim().to_owned();
+        if ui.input(|input| input.key_pressed(egui::Key::Enter)) && text != now && !text.is_empty() {
+            app.tell("value", json!({ "part": name, "value": text }));
+        }
+        app.detail.value = None;
+    } else if !field.has_focus() {
+        field.request_focus();
     }
 }
 
@@ -155,16 +193,18 @@ fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: O
             |lack| format!("It is not in the library yet, so it does nothing here: {}.", lack.says().trim_end_matches('.')),
         );
         ui.add(egui::Label::new(says).wrap());
-        if lack.is_some()
-            && link(ui, "Describe it").on_hover_text("Makes an entry for it in your own library, from its symbol").clicked()
-        {
-            app.answer(Some(crate::tools::problems::Reply::Describe(name.to_owned())));
+        if lack.is_some() {
+            describe_link(app, ui, name);
         }
         return None;
     };
     let (says, is_bad) = sentence(board, now, name);
     let c = theme::of(ui);
     ui.add(egui::Label::new(RichText::new(says).color(if is_bad { c.warning } else { c.dim })).wrap());
+    let is_lacking = board.lacks.contains(name);
+    if is_lacking {
+        describe_link(app, ui, name);
+    }
     handles(app, ui, board, now, name);
     problems(app, ui, board, now, name);
     let mut to = inside(ui, board, name);
@@ -193,10 +233,10 @@ fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: O
     let reads = reads.unwrap_or_default();
     let mut lines = Vec::new();
     // a chip whose own need is not known seems to give what its pins do
-    if let Some(power) = reads["watts"].as_f64().filter(|power| *power >= 0.0) {
+    if let Some(power) = reads["watts"].as_f64().filter(|power| *power >= 0.0 && !is_lacking) {
         lines.push(("power".to_owned(), watts(power)));
     }
-    if let Some(warm) = reads["celsius"].as_f64() {
+    if let Some(warm) = reads["celsius"].as_f64().filter(|_| !is_lacking) {
         lines.push(("temperature, roughly".to_owned(), format!("{warm:.0} °C")));
     }
     for lamp in now.lamps.get(name).into_iter().flatten() {
@@ -249,8 +289,14 @@ fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: O
         rule(ui);
         to = pins(ui, board, now, name, pad, &reads).or(to);
     }
-    library(ui, &reads);
+    library(app, ui, name, &reads);
     to
+}
+
+fn describe_link(app: &mut App, ui: &mut Ui, name: &str) {
+    if link(ui, "Describe it").on_hover_text("Makes an entry for it in your own library, from its symbol").clicked() {
+        app.describe(name);
+    }
 }
 
 /// The parts of a module like a Raspberry Pi Pico, which are parts of the board like all others, or the module that a part sits on.
@@ -381,8 +427,12 @@ fn handles(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str) {
         board.plugs.iter().filter(|plug| plug.name == name || plug.at.first().is_some_and(|at| at == name)).collect();
     let is_processor = board.spec.processors.iter().any(|processor| processor == name) && Tool::Programs.is_offered(board, now);
     let speaks = board.part(name).is_some_and(|part| part.model.contains("Speaker"));
-    if !is_button && plugs.is_empty() && !is_processor && !speaks {
+    let is_free = crate::connect::fits(board, name);
+    if !is_button && plugs.is_empty() && !is_processor && !speaks && !is_free {
         return;
+    }
+    if app.detail.connect.is_some() {
+        return crate::connect::show(app, ui, board);
     }
     ui.horizontal_wrapped(|ui| {
         if is_button {
@@ -390,7 +440,11 @@ fn handles(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str) {
             let press = ui.add(Button::new("Press").selected(app.hands.is_pressed(name)).sense(egui::Sense::click_and_drag()));
             let focus = press.has_focus()
                 && ui.input(|input| input.focused && (input.key_down(egui::Key::Space) || input.key_down(egui::Key::Enter)));
-            app.hands.finger(&app.link, now, name, Finger::Beside, press.is_pointer_button_down_on() || focus);
+            let on_it = press.is_pointer_button_down_on() || focus;
+            if press.clicked() && !on_it && app.hands.is_new(name) {
+                app.hands.tap(&app.link, now, name, Finger::Beside, false);
+            }
+            app.hands.finger(&app.link, now, name, Finger::Beside, on_it);
             press.on_hover_ui(|ui| {
                 icons::hint(
                     ui,
@@ -413,6 +467,9 @@ fn handles(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str) {
             if ui.add(Button::new(format!("{}{what}", if is_in { "Pull out" } else { "Plug in" }))).clicked() {
                 app.hands.plug(&app.link, &plug.name, !is_in);
             }
+        }
+        if is_free && ui.add(Button::new("Plug something in")).on_hover_text("A supply, or a module on wires").clicked() {
+            app.detail.connect = Some(crate::connect::Connect::new(&app.link, name));
         }
         if is_processor && ui.add(Button::new("Program")).clicked() {
             app.open(Some(Tool::Programs));
@@ -474,11 +531,14 @@ fn usb(app: &mut App, ui: &mut Ui) {
 }
 
 /// Where the figures come from, and what is left out.
-fn library(ui: &mut Ui, reads: &Value) {
+fn library(app: &mut App, ui: &mut Ui, name: &str, reads: &Value) {
     let library = &reads["library"];
     let c = theme::of(ui);
     let mut shown = Vec::new();
+    // a note that names this command is about a value that nobody could read
+    let mut wants_value = false;
     if let Some(note) = reads["note"].as_str() {
+        wants_value = note.contains("`value`");
         shown.push(crate::glance::sentence(note));
     }
     if let Some(leaves) = library["not_simulated"].as_str().or_else(|| reads["state"]["leaves_out"].as_str()) {
@@ -493,12 +553,21 @@ fn library(ui: &mut Ui, reads: &Value) {
         })
         .collect();
     let figures = library["figures"].as_object();
-    if shown.is_empty() && sheets.is_empty() && figures.is_none_or(serde_json::Map::is_empty) {
+    let own = library["entry"].as_str().filter(|_| library["is_your_own"] == true);
+    if shown.is_empty() && sheets.is_empty() && own.is_none() && figures.is_none_or(serde_json::Map::is_empty) {
         return;
     }
     rule(ui);
     for text in shown {
         ui.add(egui::Label::new(RichText::new(text).color(c.dim)).wrap());
+    }
+    if wants_value && link(ui, "Give its value").clicked() {
+        app.detail.value = Some(String::new());
+    }
+    if let Some(entry) = own
+        && link(ui, "Edit its entry").on_hover_text("What your library says about it").clicked()
+    {
+        app.edit_entry(entry, library["library"].as_str(), Some(name));
     }
     for (title, url) in &sheets {
         if link(ui, title).on_hover_text(*url).clicked() {

@@ -9,7 +9,7 @@ use crate::shelf::{Shelf, expand};
 use crate::theme::{self, Coat};
 use crate::themes::{self, Theme};
 use crate::view::Ways;
-use crate::widgets::{cut_label, dim, link, mono, row};
+use crate::widgets::{cover, cut_label, dim, link, mono, row};
 use control::config::{Config, Entry, GROUPS, Kind, TABLE};
 use eframe::egui;
 use egui::{
@@ -163,6 +163,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         }
     }
     let Some(page) = app.settings.page else { return };
+    cover(ui);
     let c = theme::of(ui);
     let window = ui.content_rect();
     let size = SIZE.min(window.size() - vec2(40.0, theme::TITLE_HEIGHT + theme::STATUS_HEIGHT + 24.0));

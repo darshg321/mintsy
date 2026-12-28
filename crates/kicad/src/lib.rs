@@ -80,6 +80,8 @@ pub struct Loaded {
     pub sits_at: BTreeMap<String, Vec<String>>,
     /// Parts of modules and where they sit there, for `Drawing::add_inner`.
     pub inner: Vec<Placed>,
+    /// What was said about parts that the drawings do not say.
+    pub told: BTreeMap<String, Override>,
     /// Everything known about parts, with the user's own entries.
     pub library: Arc<Library>,
 }
@@ -122,6 +124,8 @@ pub struct Changes {
     pub programs: Vec<Program>,
     /// Modules by reference: plugged in, or `None` for one that is taken out.
     pub plugs: BTreeMap<String, Option<Plug>>,
+    /// What parts are, beyond what the drawings say; `None` for as they are drawn.
+    pub parts: BTreeMap<String, Option<Override>>,
     /// With the copper of the layout or without it.
     pub physics: Option<Physics>,
 }
@@ -195,6 +199,7 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
         merged_nets: built.merged_nets,
         sits_at: built.sits_at,
         inner: built.inner,
+        told: harness.overrides,
         checks: built.checks,
         notes,
         schematic: harness.schematic,
@@ -311,7 +316,11 @@ fn build(
         for (reference, change) in harness.overrides.iter().filter(|(reference, _)| is_inner(reference) == inner) {
             let part = wiring.components.iter_mut().find(|component| component.reference == *reference);
             if let Some(component) = part {
-                component.fitted = change.fitted.unwrap_or(component.fitted);
+                if let Some(fitted) = change.fitted {
+                    component.fitted = fitted;
+                    // what the drawing says about it in other ways counts no more
+                    component.fields.retain(|name, _| !fitted || !identify::is_dnp(name));
+                }
                 if let Some(value) = &change.value {
                     component.value.clone_from(value);
                 }

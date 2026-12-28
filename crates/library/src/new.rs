@@ -51,19 +51,25 @@ impl Unknown {
         let is_number = |text: &&str| {
             text.len() >= 4 && text.chars().any(|c| c.is_ascii_digit()) && text.chars().any(|c| c.is_ascii_alphabetic())
         };
-        self.field(&named).or_else(|| [Some(self.value.trim()), symbol].into_iter().flatten().find(is_number)).or(symbol)
+        // the order number of a shop is no name: "C133056"
+        self.field(&named)
+            .filter(|number| !is_lcsc(number))
+            .or_else(|| [Some(self.value.trim()), symbol].into_iter().flatten().find(is_number))
+            .or(symbol)
     }
     fn maker(&self) -> Option<&str> {
         self.field(&["manufacturer", "manufacturername", "mfr", "mfg", "maker", "vendor"])
     }
     fn lcsc(&self) -> Option<&str> {
-        let is_code =
-            |text: &str| text.strip_prefix('C').is_some_and(|rest| rest.len() > 2 && rest.bytes().all(|b| b.is_ascii_digit()));
-        self.fields.iter().map(|(_, value)| value.trim()).find(|value| is_code(value))
+        self.fields.iter().map(|(_, value)| value.trim()).find(|value| is_lcsc(value))
     }
     fn datasheet(&self) -> Option<&str> {
         self.field(&["datasheet", "datasheeturl", "datasheetlink"]).filter(|url| url.starts_with("http"))
     }
+}
+
+fn is_lcsc(text: &str) -> bool {
+    text.strip_prefix('C').is_some_and(|rest| rest.len() > 2 && rest.bytes().all(|b| b.is_ascii_digit()))
 }
 
 fn is_nothing(text: &str) -> bool {
@@ -262,17 +268,35 @@ fn known_role(model: &Model, own: &str) -> Option<String> {
     family.iter().find(|name| is(name)).map(|name| (*name).to_owned())
 }
 
+/// How well the pins of a part and those of a model go together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fit {
+    /// Pads of the part that the model has a pin for.
+    pub known: usize,
+    /// Pins that the model cannot do without, and that the part has not.
+    pub lacking: usize,
+}
+pub fn fit(part: &Unknown, model: &Model) -> Fit {
+    let roles: Vec<String> = part.pads.iter().filter_map(|pad| known_role(model, &role(&pad.name))).collect();
+    let lacking = model.required.iter().filter(|needed| !roles.iter().any(|role| role == *needed)).count();
+    Fit { known: roles.iter().filter(|role| model.roles.contains(&role.as_str())).count(), lacking }
+}
+
+/// The file that `write` makes for this part.
+pub fn file_of(part: &Unknown, model: Option<&str>, into: &Path) -> Result<PathBuf, String> {
+    let name = name_of(part, model);
+    let id = id_of(name.ok_or_else(|| format!("{} has no value, part number or symbol to call it by", part.reference))?);
+    Ok(into.join(id).join(PART))
+}
+
 /// Writes the entry into the library folder `into` and returns its file. Nothing that is there is changed.
 pub fn write(part: &Unknown, model: Option<Wanted>, into: &Path) -> Result<PathBuf, String> {
-    let name = name_of(part, model.map(|(name, ..)| name));
-    let id = id_of(name.ok_or_else(|| format!("{} has no value, part number or symbol to call it by", part.reference))?);
-    let folder = into.join(&id);
-    let file = folder.join(PART);
+    let file = file_of(part, model.map(|(name, ..)| name), into)?;
     if host::fs::exists(&file) {
-        return Err(format!("{} is there already: edit it, `parts check {}` says what is missing", file.display(), id));
+        return Err(format!("{} is there already: edit it, `parts check` says what is missing", file.display()));
     }
     let failed = |error: std::io::Error| format!("cannot write {}: {error}", file.display());
-    host::fs::create_dir_all(&folder).map_err(failed)?;
+    host::fs::create_dir_all(file.parent().unwrap_or(into)).map_err(failed)?;
     host::fs::write(&file, text(part, model)).map_err(failed)?;
     Ok(file)
 }

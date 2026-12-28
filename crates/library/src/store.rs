@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 /// The file that makes a folder an entry.
 pub const PART: &str = "part.toml";
 const INDEX: &str = ".index.json";
-/// Folders of a library that hold no entries.
-const OTHERS: &[&str] = &["models", "cores", "datasheets", "makers"];
+/// What a library has beside its entries. `copies.toml` is in that of a project, and says where its parts come from.
+const OTHERS: &[&str] = &["models", "cores", "datasheets", "makers", "copies.toml"];
 /// Two versions of a file that were written within this time can bear the same time.
 const SAME_TIME_NS: u64 = 2_000_000_000;
 
@@ -149,11 +149,9 @@ fn walk(folder: &Path, inside: &str, found: &mut Vec<Found>, loose: &mut dyn FnM
 
 /// Where the index of a library folder can be: in it, or in the user's cache.
 fn places(root: &Path) -> Vec<PathBuf> {
-    let cache = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|folder| folder.is_absolute());
-    let cache = cache.or_else(|| host::home_dir().map(|home| home.join(".cache")));
     let mut hasher = DefaultHasher::new();
     hasher.write(root.as_os_str().as_encoded_bytes());
-    let own = cache.map(|cache| cache.join(format!("boardsim/library-{:016x}.json", hasher.finish())));
+    let own = host::cache_dir().map(|cache| cache.join(format!("library-{:016x}.json", hasher.finish())));
     std::iter::once(root.join(INDEX)).chain(own).collect()
 }
 

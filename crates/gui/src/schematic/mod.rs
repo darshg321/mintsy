@@ -180,11 +180,10 @@ impl Sheets {
         self.follow(scene.board, &drawn);
         self.go_to_reveal(scene.board, &drawn, area);
         let page = &drawn.pages[self.open];
-        if self.views[self.open].place.is_none() || self.views[self.open].area != Some(area) {
-            self.views[self.open].area = Some(area);
-            if self.views[self.open].place.is_none() || self.views[self.open].home {
-                self.fit_page(page);
-            }
+        let view = &mut self.views[self.open];
+        let is_new = view.area != Some(area) && view.is_given(area, size_of(page));
+        if view.place.is_none() || is_new {
+            self.fit_page(page);
         }
         self.views[self.open].look_around(ui, &response, scene.taste.ways, size_of(page));
         let Some(place) = self.views[self.open].place else { return done };

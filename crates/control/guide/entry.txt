@@ -10,6 +10,7 @@ model       what simulates it; `parts models NAME` shows its pins and the figure
 [[datasheet]]  title, revision, url, sha256. The file is datasheets/<title>.pdf; `parts fetch` gets it and writes the hash.
 
 [rules]     one figure a line: name = { value = 4.25, page = 9, source = "table 3", quote = "VDD and VDDIO pin -0.3 4.25 V" }
+            volts = 3.3 alone works too, to try a part; nobody can compare it with the datasheet then
             page     of the PDF file, counted from 1, whatever is printed on it
             quote    the words and numbers as printed, with the unit; `...` leaves something out; a list for several lines
             derived  "0.17 V / 4 mA = 43 ohms": how the value follows, if it is not in the quote as it is

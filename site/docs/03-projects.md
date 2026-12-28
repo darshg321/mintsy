@@ -7,7 +7,7 @@ Every board is a project: one folder with everything about its simulation. You d
 my-board/
   board.toml        the KiCad project it comes from, programs, plugs
   programs/         the firmware that was loaded, with where it came from and when
-  library/          parts made for this board
+  library/          every part it uses that did not come with boardsim
   memory/           contents of flash chips, EEPROMs and cards after the last run
   state.toml        switches, plugs, surroundings of sensors, faults, speed
   recordings/       signals, screens, sound, serial logs
@@ -31,6 +31,8 @@ boardsim project delete my-board
 ```
 
 Deleted ones go to the trash. A project folder is complete: copied to another computer or put into git, it works there.
+
+Parts of your own that the board uses are copied into its `library/`. While you go on working on them in your library, the copies follow. A copy that you change in the project stays as it is.
 
 The KiCad project stays where it is and is read again when it changes. If it is gone, boardsim opens the copy of its last netlist and drawing, and says so.
 

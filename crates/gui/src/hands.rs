@@ -1,6 +1,7 @@
 //! What hands do on the board: buttons, switches, knobs and plugs. Which finger is where, and what the board was told last.
 use crate::link::{Asked, Link};
 use crate::live::{Board, Grip, Now};
+use eframe::egui::Event;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -15,6 +16,26 @@ pub enum Finger {
     Key = 4,
     /// The button beside the board.
     Beside = 8,
+}
+
+/// What a click takes on the board at least, however short it was and however slow the board is: a program that looks at a button every few milliseconds, and waits
+/// until it has stopped bouncing, has to see it.
+const DOWN_MS: f64 = 100.0;
+const UP_MS: f64 = 50.0;
+
+/// Where the mouse goes after a click that came with all of itself between two pictures: that is for the next picture, because the click is where the mouse is
+/// in this one. The place of the first such event.
+pub fn after_a_click(events: &[Event]) -> Option<usize> {
+    let (mut is_down, mut is_over) = (None, false);
+    events.iter().position(|event| {
+        match event {
+            Event::PointerButton { button, pressed: true, .. } => is_down = Some(*button),
+            Event::PointerButton { button, pressed: false, .. } => is_over |= is_down == Some(*button),
+            Event::PointerMoved(_) | Event::PointerGone => return is_over,
+            _ => {}
+        }
+        false
+    })
 }
 
 #[derive(Debug, Default)]
@@ -83,6 +104,17 @@ impl Hands {
             self.down.insert(part.to_owned(), after);
         }
     }
+    /// A click that was over before a picture showed it: `is_new` says that no picture has. With `keeps` the button stays down, or is let go.
+    pub fn is_new(&self, part: &str) -> bool {
+        !self.is_pressed(part) && self.settled.as_deref() != Some(part)
+    }
+    pub fn tap(&mut self, link: &Link, now: &Now, part: &str, finger: Finger, keeps: bool) {
+        if keeps {
+            return self.hold(link, now, part);
+        }
+        self.finger(link, now, part, finger, true);
+        self.finger(link, now, part, finger, false);
+    }
     /// The same with the mouse, whose button is still down.
     pub fn hold_by_click(&mut self, link: &Link, now: &Now, part: &str) {
         self.hold(link, now, part);
@@ -101,7 +133,8 @@ impl Hands {
     }
     fn close(&mut self, link: &Link, part: &str, closed: bool) {
         self.told.insert(part.to_owned(), closed.into());
-        let asked = link.touch(if closed { "hold" } else { "release" }, json!({ "part": part }));
+        let (command, least) = if closed { ("hold", UP_MS) } else { ("release", DOWN_MS) };
+        let asked = link.touch(command, json!({ "part": part, "least": least }));
         self.asked.push((part.to_owned(), asked));
     }
     pub fn switch(&mut self, link: &Link, part: &str, to: &Value) {

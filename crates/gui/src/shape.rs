@@ -507,7 +507,7 @@ fn without_small_corners(corners: &[Point], nothing: f32, least: usize) -> Loop 
     kept
 }
 
-fn doubled_area(corners: &[Point]) -> f32 {
+pub fn doubled_area(corners: &[Point]) -> f32 {
     let next = |i: usize| corners[(i + 1) % corners.len()];
     // from the first corner, or large coordinates eat the digits
     let [ox, oy] = corners[0];

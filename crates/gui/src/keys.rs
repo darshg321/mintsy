@@ -90,7 +90,8 @@ pub static DEEDS: &[Deed] = &[
     deed(Action::Load, "Open", "A project, or a board of KiCad", &["Ctrl+O"]),
     deed(Action::ShowFiles, SHOW, "The folder of this project", &[]),
     deed(Action::Keep, "Make it a project", "Everything about this board is kept from now on, in a folder that you choose", &[]),
-    deed(Action::SwitchOff, "Switch off", "Ends this board", &["Ctrl+W"]),
+    // a browser closes the page with that key, whatever the page says
+    deed(Action::SwitchOff, "Switch off", "Ends this board", if host::IN_BROWSER { &[] } else { &["Ctrl+W"] }),
     deed(Action::LeftDock, "Parts and nets", "The dock at the left: a list of what is on the board", &["Ctrl+B"]),
     deed(Action::BottomDock, "Tools", "The dock at the bottom", &["Ctrl+J"]),
     deed(Action::RightDock, "What is chosen", "The dock at the right: the part or net that was clicked", &["Ctrl+Alt+B"]),
@@ -155,7 +156,7 @@ pub static DEEDS: &[Deed] = &[
     deed(Action::Larger, "Larger text", "Makes text, bars and signs larger", &["Ctrl++", "Ctrl+="]),
     deed(Action::Smaller, "Smaller text", "Makes text, bars and signs smaller", &["Ctrl+-"]),
     deed(Action::UsualSize, "Usual text size", "Text, bars and signs as they were at first", &["Ctrl+0"]),
-    deed(Action::Theme, "Dark, light, or as the system", "Changes the colours", &[]),
+    deed(Action::Theme, "Dark, light, or as the system", "Changes the theme", &[]),
     deed(Action::Settings, "Settings", "Theme, sizes, mouse and keys", &["Ctrl+,"]),
     deed(Action::Keys, "Change the keys", "Shows every key, to give it another one", &["Ctrl+K"]),
     deed(Action::Menu, "Menu", "Everything in its usual order", &["F1"]),

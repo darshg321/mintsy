@@ -2,7 +2,7 @@
 use crate::app::App;
 use crate::icons::{self, Icon};
 use crate::theme;
-use crate::widgets::dim;
+use crate::widgets::{cover, dim};
 use eframe::egui;
 use egui::{Align, Frame, Layout, Margin, RichText, Ui, vec2};
 
@@ -24,6 +24,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     if !app.is_about {
         return;
     }
+    cover(ui);
     let c = theme::of(ui);
     let mut stays = true;
     let area = egui::Area::new(egui::Id::unique("about"))
