@@ -9,3 +9,5 @@ pub mod zip;
 
 #[cfg(target_arch = "wasm32")]
 mod exports;
+#[cfg(target_arch = "wasm32")]
+mod window;

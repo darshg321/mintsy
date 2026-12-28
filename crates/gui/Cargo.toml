@@ -15,20 +15,27 @@ path = "src/main.rs"
 board.workspace = true
 control.workspace = true
 kicad.workspace = true
-linux.workspace = true
+host.workspace = true
 loader.workspace = true
 serde_json.workspace = true
 toml.workspace = true
-# OpenGL instead of wgpu: a third of the size, and it starts faster
-eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "glow", "links", "wayland", "x11"] }
+serde.workspace = true
 earcut = "0.4"
-# the file dialog of the system, asked for over D-Bus: no GTK
-rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 # only to hear for --report what the libraries complain about
 log = "0.4"
 
 # pictures on sheets; it is there anyway, for the clipboard
 image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+linux.workspace = true
+# OpenGL instead of wgpu: a third of the size, and it starts faster
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "glow", "links", "wayland", "x11"] }
+# the file dialog of the system, asked for over D-Bus: no GTK
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+eframe = { version = "0.38", default-features = false, features = ["glow"] }
 
 [dev-dependencies]
 linked.workspace = true

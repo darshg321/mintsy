@@ -159,7 +159,9 @@ try {
   say("Starting boardsim");
   worker.postMessage({ program, keep: !embedded });
   await Promise.all([init({ module_or_path: program }), ready]);
-  await open_window(canvas, message => worker.postMessage(message, [message.buffer]), pick, name => open_example(name));
+  const examples = await (await fetch(new URL("examples/index.json", import.meta.url))).json();
+  const words = examples.flatMap(({ name, title, about }) => [name, title, about]);
+  await open_window(canvas, message => worker.postMessage(message, [message.buffer]), pick, name => open_example(name), words);
   has_window = true;
   $("start").hidden = true;
   canvas.focus();

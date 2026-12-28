@@ -106,6 +106,16 @@ impl Start {
         let is_other = move |project: &&Project| own.as_ref().is_none_or(|own| own.as_path() != Path::new(&project.folder));
         self.projects.iter().filter(|project| project.trouble.is_none()).filter(is_other)
     }
+    pub fn fail(&mut self, error: String) {
+        (self.failed, self.is_open) = (Some(error), true);
+    }
+    pub fn is_choosing(&self) -> bool {
+        self.asked.is_some()
+    }
+    /// The answer is what to open.
+    pub fn choose(&mut self, asked: Asked) {
+        self.asked = Some(asked);
+    }
     pub fn refresh(&mut self) {
         self.is_old = true;
     }
@@ -117,6 +127,8 @@ impl Start {
 
 /// Sees what has come of loading a board or choosing a file, whether or not anybody looks at this page.
 pub fn catch_up(app: &mut App) {
+    #[cfg(target_arch = "wasm32")]
+    crate::online::catch_up(app);
     if let Some(answer) = app.start.loading.as_ref().and_then(|loading| loading.asked.take())
         && let Some(loading) = app.start.loading.take()
     {
@@ -170,6 +182,12 @@ fn loaded(app: &mut App, loading: Loading, answer: Result<Value, String>) {
                 app.start.thumbs.forget(drawing);
             }
         }
+        #[cfg(target_arch = "wasm32")]
+        Err(error) if error.starts_with("no project yet") => {
+            let project = crate::online::place(&path);
+            app.start.load(&app.link, &path, json!({ "project": project }));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         Err(error) if error.starts_with("no project yet") => app.start.ask_for_a_place(&path),
         Err(error) => {
             app.start.failed = Some(error);
@@ -270,13 +288,11 @@ fn progress(app: &App, ui: &mut Ui) {
     ui.request_repaint_after(std::time::Duration::from_millis(250));
 }
 
-fn page(app: &mut App, ui: &mut Ui) -> Option<Wish> {
+/// A path to type, and the dialog of the system.
+#[cfg(not(target_arch = "wasm32"))]
+fn path_field(app: &mut App, ui: &mut Ui) -> Option<Wish> {
     let c = theme::of(ui);
     let mut wish = None;
-    ui.label(RichText::new("Open a KiCad project").font(theme::strong()));
-    let text = dim(ui, "Drop its folder here, or choose one of its files. KiCad 7 or later, nothing else is needed.");
-    ui.add(egui::Label::new(text).wrap());
-    ui.add_space(6.0);
     ui.horizontal(|ui| {
         let field = ui.add(
             TextEdit::singleline(&mut app.start.path)
@@ -296,6 +312,29 @@ fn page(app: &mut App, ui: &mut Ui) -> Option<Wish> {
             wish = Some(Wish::Pick);
         }
     });
+    wish
+}
+
+fn page(app: &mut App, ui: &mut Ui) -> Option<Wish> {
+    let c = theme::of(ui);
+    let mut wish = None;
+    ui.label(RichText::new("Open a KiCad project").font(theme::strong()));
+    let says = if host::IN_BROWSER {
+        "Drop its folder here. It stays in this browser: nothing is sent anywhere. KiCad 7 or later."
+    } else {
+        "Drop its folder here, or choose one of its files. KiCad 7 or later, nothing else is needed."
+    };
+    let text = dim(ui, says);
+    ui.add(egui::Label::new(text).wrap());
+    ui.add_space(6.0);
+    #[cfg(target_arch = "wasm32")]
+    if crate::online::ways(app, ui) {
+        wish = Some(Wish::Pick);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(found) = path_field(app, ui) {
+        wish = Some(found);
+    }
     if let Some(failed) = &app.start.failed {
         ui.add_space(4.0);
         ui.horizontal_top(|ui| {
@@ -312,6 +351,11 @@ fn page(app: &mut App, ui: &mut Ui) -> Option<Wish> {
                 wish = Some(Wish::TakeOver);
             }
         });
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        ui.add_space(18.0);
+        crate::online::note(ui);
     }
     if app.start.projects.is_empty() {
         return wish;
@@ -387,7 +431,7 @@ fn line(app: &mut App, ui: &mut Ui, project: &Project) -> Option<Wish> {
         let form = |command| Wish::Form(command, project.name.clone());
         if project.trouble.is_none() {
             entry(ui, "Open", Wish::Open(project.folder.clone()));
-            entry(ui, "Show in files", Wish::Show(PathBuf::from(&project.folder)));
+            entry(ui, crate::keys::SHOW, Wish::Show(PathBuf::from(&project.folder)));
             if !project.from.is_empty() {
                 entry(ui, "Show its KiCad files", Wish::Show(PathBuf::from(&project.from)));
             }

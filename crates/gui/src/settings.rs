@@ -217,7 +217,8 @@ fn groups(app: &mut App, ui: &mut Ui, page: Page) {
         }
     }
     ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-        if app.settings.config.file().is_some()
+        if !host::IN_BROWSER
+            && app.settings.config.file().is_some()
             && link(ui, "Show the file").on_hover_text("settings.toml, and the folder themes beside it").clicked()
         {
             let file = app.settings.config.file().map(std::path::Path::to_path_buf);
@@ -349,7 +350,7 @@ fn control(app: &mut App, ui: &mut Ui, entry: &Entry, now: &Value) -> Option<Val
             if ui.add_enabled(app.settings.dialog.is_none(), Button::new("Choose")).clicked() {
                 app.settings.dialog = Some((entry.key, app.link.pick_folder(folder.clone())));
             }
-            if ui.add_enabled(folder.is_dir(), Button::new("Show")).on_hover_text("In the program for files").clicked() {
+            if ui.add_enabled(host::fs::is_dir(&folder), Button::new("Show")).on_hover_text("In the program for files").clicked() {
                 app.link.show_in_files(&folder);
             }
         }
@@ -378,6 +379,9 @@ fn control(app: &mut App, ui: &mut Ui, entry: &Entry, now: &Value) -> Option<Val
 
 /// A theme of one's own begins as a copy.
 fn own_theme(app: &mut App, ui: &mut Ui) {
+    if host::IN_BROWSER {
+        return; // there is no file to change
+    }
     let dark = ui.visuals().dark_mode;
     let Some(theme) = app.settings.theme(dark).cloned() else { return };
     if app.settings.config.file().is_none() {

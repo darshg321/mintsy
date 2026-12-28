@@ -14,10 +14,10 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let bar = ui.max_rect().expand2(vec2(8.0, 0.0));
     ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, egui::Stroke::new(1.0, c.line));
     let hold = ui.interact(bar, ui.scope_id().with("move"), Sense::click_and_drag());
-    if hold.drag_started_by(egui::PointerButton::Primary) {
+    if !host::IN_BROWSER && hold.drag_started_by(egui::PointerButton::Primary) {
         ui.send_viewport_cmd(ViewportCommand::StartDrag);
     }
-    if hold.double_clicked() {
+    if !host::IN_BROWSER && hold.double_clicked() {
         larger(ui);
     }
     ui.horizontal_centered(|ui| {
@@ -28,16 +28,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             crate::middle::tabs(app, ui);
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if icons::button(ui, Icon::Close, "Close the window and switch the board off", "", false).clicked() {
-                ui.send_viewport_cmd(ViewportCommand::Close);
+            // a page has those of its browser
+            if !host::IN_BROWSER {
+                window(ui);
+                ui.add_space(10.0);
             }
-            if icons::button(ui, Icon::Larger, "Fill the screen", "", false).clicked() {
-                larger(ui);
-            }
-            if icons::button(ui, Icon::Smaller, "Put the window away", "", false).clicked() {
-                ui.send_viewport_cmd(ViewportCommand::Minimized(true));
-            }
-            ui.add_space(10.0);
             if app.board.is_some() {
                 plugs(app, ui);
                 let key = app.keys.words(Action::Commands);
@@ -47,6 +42,17 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             }
         });
     });
+}
+fn window(ui: &mut Ui) {
+    if icons::button(ui, Icon::Close, "Close the window and switch the board off", "", false).clicked() {
+        ui.send_viewport_cmd(ViewportCommand::Close);
+    }
+    if icons::button(ui, Icon::Larger, "Fill the screen", "", false).clicked() {
+        larger(ui);
+    }
+    if icons::button(ui, Icon::Smaller, "Put the window away", "", false).clicked() {
+        ui.send_viewport_cmd(ViewportCommand::Minimized(true));
+    }
 }
 fn larger(ui: &Ui) {
     let is_large = ui.input(|input| input.viewport().maximized.unwrap_or(false));
@@ -98,7 +104,7 @@ fn name(app: &mut App, ui: &mut Ui) {
 }
 /// "~/coding/icey"
 pub fn short_path(path: &str) -> String {
-    let home = std::env::home_dir().map_or_default(|home| home.to_string_lossy().into_owned());
+    let home = host::home_dir().map_or_default(|home| home.to_string_lossy().into_owned());
     match path.strip_prefix(&home) {
         Some(rest) if !home.is_empty() => format!("~{rest}"),
         _ => path.to_owned(),
@@ -161,6 +167,9 @@ fn plugs(app: &mut App, ui: &mut Ui) {
 /// The window has no frame of the system, so its edges are here.
 pub fn borders(ui: &Ui) {
     const WIDE: f32 = 5.0;
+    if host::IN_BROWSER {
+        return;
+    }
     let window = ui.content_rect();
     let is_large = ui.input(|input| input.viewport().maximized.unwrap_or(false) || input.viewport().fullscreen.unwrap_or(false));
     let Some(at) = ui.input(|input| input.pointer.hover_pos()).filter(|at| !is_large && window.contains(*at)) else { return };

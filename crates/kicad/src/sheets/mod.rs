@@ -23,7 +23,7 @@ use crate::sexpr::{self, Node};
 use anyhow::{Result, bail};
 use ink::{Painter, Shape, Stroke};
 use looks::{Classes, Looks};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
@@ -34,14 +34,14 @@ const PEN: f64 = 6.0 * MIL;
 /// Red, green, blue, and how much of it is seen.
 pub type Colour = [u8; 4];
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Schematic {
     /// In the order of their page numbers.
     pub sheets: Vec<SheetDrawing>,
     /// Names of nets and buses, those of nets as in the netlist. Everything else refers to them by index.
     pub nets: Vec<String>,
     /// What is missing or was not understood.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
     /// What it was read from.
     #[serde(skip)]
@@ -49,7 +49,7 @@ pub struct Schematic {
 }
 
 /// One sheet. A page that is used several times is there several times, each with its own references and nets.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SheetDrawing {
     /// "/", or "/Power/USB/".
     pub path: String,
@@ -58,7 +58,7 @@ pub struct SheetDrawing {
     /// Its page number, which may be any text.
     pub page: String,
     /// The sheet it is drawn on as a box.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<usize>,
     pub width: f64,
     pub height: f64,
@@ -66,22 +66,22 @@ pub struct SheetDrawing {
     pub frame: Ink,
     /// Notes and other drawings without a meaning for the circuit.
     pub notes: Ink,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pictures: Vec<Picture>,
     pub wires: Vec<WireDrawing>,
     pub labels: Vec<LabelDrawing>,
     pub symbols: Vec<SymbolDrawing>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub boxes: Vec<BoxDrawing>,
     /// Crosses at pins that are left open on purpose. A line.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub no_connects: Vec<Paint>,
     /// Free places for the voltages of nets.
     pub spots: Vec<NetSpot>,
 }
 
 /// What a paint or a text is, for its colour. Draw the grounds first, then everything else in the order it is given.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
     /// Fills symbols.
@@ -126,25 +126,25 @@ impl Role {
 }
 
 /// Lines or areas that look the same. Lines have round ends.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Paint {
     pub role: Role,
     /// Only if the file or the project says one.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub colour: Option<Colour>,
     /// Of a line. 0 for an area: fill it.
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub width: f64,
     pub d: String,
 }
 
 /// A text, to be written with any font, or with the strokes of ours.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Text {
     /// As shown, with `~{...}` for a line over it and `_{...}`, `^{...}` for low and high letters. May have several lines.
     pub text: String,
     pub role: Role,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub colour: Option<Colour>,
     pub x: f64,
     pub y: f64,
@@ -152,37 +152,37 @@ pub struct Text {
     pub high: f64,
     pub wide: f64,
     /// Reads from below to above instead of from left to right.
-    #[serde(skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub upright: bool,
     /// Which part of it is at its place: -1, 0 and 1 for left, middle and right, and for top, middle and bottom, as it is read.
     pub side: [i8; 2],
-    #[serde(skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub bold: bool,
-    #[serde(skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub italic: bool,
     /// Width of its strokes.
     pub pen: f64,
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Ink {
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub paints: Vec<Paint>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub texts: Vec<Text>,
 }
 
 /// All wires of a net on a sheet, or all parts of a bus, with their junctions.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct WireDrawing {
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub net: Option<usize>,
-    #[serde(skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub bus: bool,
     pub paints: Vec<Paint>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LabelKind {
     Local,
@@ -193,10 +193,10 @@ pub enum LabelKind {
     BoxPin,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LabelDrawing {
     pub kind: LabelKind,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub net: Option<usize>,
     /// Where it is connected.
     pub x: f64,
@@ -207,18 +207,18 @@ pub struct LabelDrawing {
 }
 
 /// A part, a unit of it, or a power symbol.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SymbolDrawing {
     #[serde(rename = "ref")]
     pub reference: String,
     /// "A", if the part has several.
-    #[serde(skip_serializing_if = "String::is_empty")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub unit: String,
     pub value: String,
     /// It names a net, or is a drawing aid, and is no part.
-    #[serde(skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub power: bool,
-    #[serde(skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub not_fitted: bool,
     pub x: f64,
     pub y: f64,
@@ -229,17 +229,17 @@ pub struct SymbolDrawing {
     pub ink: Ink,
     pub pins: Vec<PinDrawing>,
     /// A free place beside it, for a current.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spot: Option<PartSpot>,
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PinDrawing {
     /// Usually one.
     pub pads: Vec<String>,
-    #[serde(skip_serializing_if = "String::is_empty")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub net: Option<usize>,
     /// Where it is connected.
     pub x: f64,
@@ -247,19 +247,19 @@ pub struct PinDrawing {
     /// Where it meets the body.
     pub to: [f64; 2],
     /// Nothing of it is drawn, but it is there.
-    #[serde(skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
     pub ink: Ink,
 }
 
 /// The box that stands for another sheet.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct BoxDrawing {
     /// Index of that sheet; its file may be missing.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sheet: Option<usize>,
     pub name: String,
-    #[serde(skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub not_fitted: bool,
     pub bounds: [f64; 4],
     pub ink: Ink,

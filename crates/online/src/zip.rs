@@ -136,6 +136,15 @@ pub fn pack(files: &[Packed], saved: [i32; 6]) -> Result<Vec<u8>, String> {
     Ok(archive)
 }
 
+/// The time that files in an archive get.
+pub fn now() -> [i32; 6] {
+    #[cfg(target_arch = "wasm32")]
+    return host::time::local();
+    // archives made on a computer are the same every time
+    #[cfg(not(target_arch = "wasm32"))]
+    [2026, 1, 1, 0, 0, 0]
+}
+
 /// A name that is free: "a", "a 2", "a 3"...
 pub fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
     let mut free = name.to_owned();

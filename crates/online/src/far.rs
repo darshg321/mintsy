@@ -5,7 +5,7 @@
 //! What is told, by "is": "answer" (of an order), "drawn", "live" (the board as it is now), "board" (what stays the same until it
 //! is built again, after its first "live"), "gone" (no board any more), "trouble", and files that the program has written.
 use crate::bring;
-use crate::zip::Packed;
+use crate::zip::{self, Packed};
 use control::file;
 use control::parcel::{Parcel, Teller};
 use control::{Asked, Desk, Keep, Live, turn};
@@ -25,16 +25,6 @@ pub struct Far {
     out: Vec<Parcel>,
     /// Files for the visitor, and what for: "save", "show" or "play".
     gifts: Vec<(Packed, String)>,
-}
-
-#[cfg(target_arch = "wasm32")]
-fn now() -> [i32; 6] {
-    host::time::local()
-}
-/// Only tests run this anywhere else.
-#[cfg(not(target_arch = "wasm32"))]
-fn now() -> [i32; 6] {
-    [2026, 1, 1, 0, 0, 0]
 }
 
 impl Default for Far {
@@ -70,7 +60,7 @@ impl Far {
             self.out.push(answer);
         } else if let Some(path) = head["give"].as_str() {
             let what = head["for"].as_str().unwrap_or_default().to_owned();
-            match bring::give(Path::new(path), now()) {
+            match bring::give(Path::new(path), zip::now()) {
                 Ok(file) => self.gifts.push((file, what)),
                 Err(error) => self.out.push(Parcel::new(json!({ "is": "trouble", "text": error }))),
             }
@@ -146,6 +136,9 @@ impl Far {
             }
         }
         parcel.head["drawing"] = drawing(&mut parcel, &live.drawn.pcb);
+        let schematic = kicad::draw_schematic(&live.drawn.schematic, live.drawn.variant.as_deref()).ok();
+        let schematic = schematic.and_then(|schematic| serde_json::to_vec(&schematic).ok());
+        parcel.head["schematic"] = schematic.map_or(Value::Null, |schematic| json!(parcel.add(schematic)));
         parcel
     }
 

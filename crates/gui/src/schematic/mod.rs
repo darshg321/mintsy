@@ -25,7 +25,8 @@ use egui::{
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use crate::clock::Instant;
+use std::time::Duration;
 
 /// Points by which a hand may miss a wire or a pin.
 const SLACK: f32 = 4.0;

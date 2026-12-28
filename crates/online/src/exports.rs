@@ -12,7 +12,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 const KEPT: &str = "/home";
 
 /// Leaves the reason where the scripts look for it: a panic ends the program here.
-fn tell_troubles() {
+pub(crate) fn tell_troubles() {
     std::panic::set_hook(Box::new(|why| {
         let why = JsValue::from_str(&why.to_string());
         let _ = js_sys::Reflect::set(&js_sys::global(), &JsValue::from_str("boardsim_trouble"), &why);

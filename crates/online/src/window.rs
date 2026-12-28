@@ -1,0 +1,74 @@
+//! The window: the app of the installed program, drawn into a canvas of the page. Its board runs in the worker.
+use eframe::{WebOptions, WebRunner};
+use gui::link::{Example, Page};
+use gui::shelf::Shelf;
+use js_sys::{Array, Function, Uint8Array};
+use wasm_bindgen::JsValue;
+use wasm_bindgen::prelude::wasm_bindgen;
+use web_sys::HtmlCanvasElement;
+
+/// What the scripts do for the window.
+struct Scripts {
+    send: Function,
+    pick: Function,
+    example: Function,
+}
+
+impl Page for Scripts {
+    fn send(&self, message: Vec<u8>) {
+        let _ = self.send.call1(&JsValue::NULL, &Uint8Array::from(&message[..]));
+    }
+    fn pick(&self, number: u64, folder: bool, endings: &[&str]) {
+        let endings: Array = endings.iter().map(|ending| JsValue::from_str(ending)).collect();
+        let _ = self.pick.call3(&JsValue::NULL, &(number as f64).into(), &folder.into(), &endings);
+    }
+    fn open_example(&self, name: &str) {
+        let _ = self.example.call1(&JsValue::NULL, &name.into());
+    }
+}
+
+/// Starts the app. `examples`: names, titles and one sentence each, one after the other.
+#[wasm_bindgen]
+pub async fn open_window(
+    canvas: HtmlCanvasElement,
+    send: Function,
+    pick: Function,
+    example: Function,
+    examples: Vec<String>,
+) -> Result<(), JsValue> {
+    crate::exports::tell_troubles();
+    let examples = examples.chunks_exact(3).map(|words| Example {
+        name: words[0].clone(),
+        title: words[1].clone(),
+        about: words[2].clone(),
+    });
+    gui::link::plug(Box::new(Scripts { send, pick, example }), examples.collect());
+    if let Some(file) = control::config::usual_file() {
+        control::config::use_file(file);
+    }
+    let start = |context: &eframe::CreationContext| -> Result<Box<dyn eframe::App>, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(Box::new(gui::app::App::new(&context.egui_ctx, Shelf::usual())))
+    };
+    WebRunner::new().start(canvas, WebOptions::default(), Box::new(start)).await
+}
+
+/// A message from the simulation.
+#[wasm_bindgen]
+pub fn hear(message: &[u8]) {
+    gui::link::hear(message);
+}
+/// What the visitor has chosen for `pick`.
+#[wasm_bindgen]
+pub fn picked(number: f64, path: Option<String>) {
+    gui::link::picked(number as u64, path);
+}
+/// Files were brought by the visitor: what to open, or why that is not possible.
+#[wasm_bindgen]
+pub fn open_board(path: &str, error: &str) {
+    gui::link::brought(if error.is_empty() { Ok(path.into()) } else { Err(error.to_owned()) });
+}
+/// The simulation has ended for good.
+#[wasm_bindgen]
+pub fn crashed(why: &str) {
+    gui::link::crashed(why);
+}
