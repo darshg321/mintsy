@@ -68,6 +68,10 @@ pub trait Bus {
     fn write(&mut self, mem: &mut Memory, address: u32, width: Width, value: u32, now: Cycles) -> Result<(), BusError>;
     /// Cycle at which the bus next needs `tick`. The core re-reads it after every bus access.
     fn deadline(&self) -> Cycles;
+    /// The core has to stand still, for the bus knows how long. `run` ends at the next `deadline`, before the next instruction.
+    fn is_stalled(&self) -> bool {
+        false
+    }
     /// Bring peripherals up to `now`. DMA goes through `mem`.
     fn tick(&mut self, mem: &mut Memory, now: Cycles);
     /// Interrupt lines, bit n of word n/32 = IRQn, level sensitive. Sampled after `tick` and every bus access.

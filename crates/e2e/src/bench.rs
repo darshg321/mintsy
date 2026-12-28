@@ -6,6 +6,7 @@ use machine::Machine;
 use msp::Client;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use usb::Computer;
 
 /// What is done to the board before it gets power.
 #[derive(Debug, Clone, Default)]
@@ -74,6 +75,8 @@ fn restarts(machine: &Machine) -> u64 {
 
 pub struct Bench {
     pub machine: Machine,
+    /// Whatever is a USB device on the board is plugged into it.
+    pub computer: Computer,
     pub spec: BoardSpec,
     /// Mistakes the importer sees without simulating.
     pub checks: Vec<Finding>,
@@ -84,26 +87,34 @@ impl Bench {
         let loaded: Loaded =
             load_board(&workspace().join(setup.file), Source::Schematic, &setup.faults).map_err(|e| format!("{e:#}"))?;
         let Loaded { spec, programs, checks, .. } = loaded;
-        let machine = Machine::new(&spec, parts::model, &programs)?;
-        Ok(Self { machine, spec, checks })
+        let mut machine = Machine::new(&spec, parts::model, &programs)?;
+        let computer = Computer::new(&mut machine, spec.parts.iter().map(|part| part.reference.as_str()));
+        Ok(Self { machine, computer, spec, checks })
+    }
+
+    pub fn port(&mut self) -> Port<'_> {
+        Port { machine: &mut self.machine, computer: &mut self.computer }
+    }
+    pub fn run_for(&mut self, ns: Ns) -> Result<(), String> {
+        self.computer.run_for(&mut self.machine, ns)
     }
 
     pub fn run_ms(&mut self, ms: u64) -> Result<(), String> {
-        self.machine.run_for(ms * 1_000_000)
+        self.run_for(ms * 1_000_000)
     }
 
     /// Types settings into Betaflight's CLI and saves them, which restarts the firmware. Returns the answers. The inner
     /// error is the firmware's, the outer one the simulator's.
     pub fn type_settings(&mut self, lines: &[String], limit: Ns) -> Result<Result<Vec<String>, String>, String> {
         let resets = restarts(&self.machine);
-        let mut client = Client::new(Port(&mut self.machine));
+        let mut client = Client::new(self.port());
         let answers = client.cli().and_then(|mut cli| {
             let answers = lines.iter().map(|line| cli.run(line)).collect::<Result<_, _>>()?;
             cli.save()?;
             Ok(answers)
         });
         let limit = self.machine.now() + limit;
-        let back = self.run_until(limit, 1_000_000, |m| restarts(m) > resets && Port(m).is_open())?;
+        let back = self.run_until(limit, 1_000_000, |bench| restarts(&bench.machine) > resets && bench.port().is_open())?;
         Ok(match (answers, back) {
             (Err(error), _) => Err(format!("typing settings: {error}")),
             (_, None) => Err("the USB port did not come back after saving the settings".into()),
@@ -112,10 +123,10 @@ impl Bench {
     }
 
     /// Runs until `done` holds, looking every `step`. The time it happened, or `None` if it did not by `limit`.
-    pub fn run_until(&mut self, limit: Ns, step: Ns, mut done: impl FnMut(&mut Machine) -> bool) -> Result<Option<Ns>, String> {
+    pub fn run_until(&mut self, limit: Ns, step: Ns, mut done: impl FnMut(&mut Self) -> bool) -> Result<Option<Ns>, String> {
         while self.machine.now() < limit {
-            self.machine.run_for(step)?;
-            if done(&mut self.machine) {
+            self.run_for(step)?;
+            if done(self) {
                 return Ok(Some(self.machine.now()));
             }
         }

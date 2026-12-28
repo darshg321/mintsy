@@ -7,7 +7,7 @@ use crate::ftdi_sio::FtdiSio;
 use crate::jobs::{Ending, Jobs};
 use crate::port::Port;
 use crate::transfer::{SETTLE, Transfer};
-use crate::{Board, Settings};
+use crate::{Board, FRAME, Settings};
 use board::{Line, Ns, UsbFunction};
 
 enum Driver {
@@ -104,6 +104,9 @@ pub struct Computer {
     finished: Vec<(u64, Ending)>,
     changes: u64,
 }
+
+/// How often the computer looks while nobody uses a device.
+const QUIET: Ns = 1_000_000;
 
 /// Chips whose USB side is not simulated look like this to the system: "ttyUSB" for their own drivers.
 const USB: usize = 0;
@@ -212,6 +215,23 @@ impl Computer {
         }
         self.changes += 1;
         true
+    }
+
+    /// Lets this much time pass, and looks after the devices all the while: often while a program uses one of them. The looks are
+    /// at fixed points in time, so that it does not matter in how many pieces the time passes.
+    pub fn run_for(&mut self, board: &mut dyn Board, ns: Ns) -> Result<(), String> {
+        let end = board.now() + ns;
+        while board.now() < end {
+            let is_used = self.ports.iter().any(|port| port.open && port.device.is_some());
+            let step = if is_used || self.devices.iter().any(|device| device.jobs.is_busy()) { FRAME } else { QUIET };
+            let now = board.now();
+            let next = (now / step + 1) * step;
+            board.run_for(next.min(end) - now)?;
+            if next <= end {
+                self.poll(board);
+            }
+        }
+        Ok(())
     }
 
     // ---- what goes on by itself -----------------------------------------------------------------------------------

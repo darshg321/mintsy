@@ -228,7 +228,7 @@ impl Cpu {
                 self.reset_requested = false;
                 return Stop::ResetRequested;
             }
-            if self.cycles >= until {
+            if self.cycles >= until || bus.is_stalled() {
                 return Stop::Deadline;
             }
             if self.check_exceptions

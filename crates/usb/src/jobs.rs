@@ -33,6 +33,9 @@ impl Jobs {
     pub fn drop_all(&mut self) -> impl Iterator<Item = (u64, Ending)> {
         self.0.drain(..).map(|job| (job.id, (job.transfer.sent(), Err(Trouble::Gone))))
     }
+    pub fn is_busy(&self) -> bool {
+        !self.0.is_empty()
+    }
     /// The device works on a control request: another one has to wait.
     pub fn is_asking(&self) -> bool {
         self.0.iter().any(|job| job.endpoint == 0 && job.begun)

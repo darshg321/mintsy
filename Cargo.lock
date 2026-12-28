@@ -150,6 +150,7 @@ dependencies = [
  "msp",
  "parts",
  "serde_json",
+ "usb",
 ]
 
 [[package]]
@@ -342,6 +343,7 @@ dependencies = [
  "kicad",
  "machine",
  "parts",
+ "usb",
 ]
 
 [[package]]
@@ -486,6 +488,7 @@ dependencies = [
  "kicad",
  "parts",
  "serde_json",
+ "usb",
 ]
 
 [[package]]

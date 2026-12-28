@@ -1,10 +1,9 @@
 //! The microcontroller as a whole: power, reset, boot mode and the run loop.
-use crate::OtgFs;
 use crate::adc::{VREFINT, sensor_volts};
 use crate::firmware::Firmware;
 use crate::rcc::ResetCause;
 use crate::soc::Soc;
-use board::{Fabric, Kind, Level, Ns, PartId, PinId, Processor, SerialPort, Severity};
+use board::{Fabric, Kind, Level, Ns, PartId, PinId, Processor, Severity, UsbFunction};
 use cortexm::{Cpu, Cycles, Memory, Region, Stop};
 use serde_json::{Value, json};
 
@@ -167,10 +166,6 @@ impl Stm32f4 {
     fn cycle(&self) -> Cycles {
         (self.cpu.cycles() + self.soc.skew).max(self.soc.now)
     }
-    /// The USB port, with the computer that is plugged into it.
-    pub fn otg(&mut self) -> &mut OtgFs {
-        &mut self.soc.otg
-    }
     pub fn cpu(&self) -> &Cpu {
         &self.cpu
     }
@@ -219,6 +214,7 @@ impl Stm32f4 {
         let watchdog = soc.iwdg.bites_at().map_or(u64::MAX, |at| soc.clock.cycles_at(at)).min(soc.wwdg_bites_at());
         let until = if watchdog == u64::MAX { until } else { until.min(soc.clock.ns(soc.now) + WATCHED_SLICE) };
         let until = soc.clock.cycles_at(until).min(watchdog).saturating_sub(soc.skew).max(self.cpu.cycles() + 1);
+        soc.is_stalled = false;
         match self.cpu.run(&mut self.mem, soc, until) {
             Stop::Deadline => {}
             Stop::ResetRequested => {
@@ -478,16 +474,12 @@ impl Processor for Stm32f4 {
         result
     }
 
-    /// The virtual serial port that a computer opens on the USB port.
-    fn serial(&mut self, index: usize) -> Option<&mut dyn SerialPort> {
-        (index == 0).then_some(self as &mut dyn SerialPort)
+    fn usb(&mut self) -> Option<&mut dyn UsbFunction> {
+        let now = self.now();
+        Some(self.soc.otg.at(now))
     }
 
     fn status(&self) -> Value {
-        let device = self.soc.otg.identity().map(|device| {
-            let (maker, product) = (&device.manufacturer_name, &device.product_name);
-            json!({ "vendor": device.vendor, "product": device.product, "manufacturer_name": maker, "product_name": product })
-        });
         let held = match self.held {
             Held::Running => "running",
             Held::NoPower => "no power",
@@ -520,23 +512,8 @@ impl Processor for Stm32f4 {
             "registers": (0..16).map(|n| self.cpu.reg(n)).collect::<Vec<_>>(),
             "resets": resets,
             "flash": self.soc.flash.describe(),
-            "usb": { "clock_ok": self.soc.usb_clock_ok(), "pads": self.soc.usb_routed(), "cable": self.cable, "configured": self.soc.otg.configured(), "device": device },
+            "usb": { "clock_ok": self.soc.usb_clock_ok(), "pads": self.soc.usb_routed(), "cable": self.cable, "configured": self.soc.otg.is_configured() },
             "pins": self.soc.gpio.describe(),
         })
-    }
-}
-
-impl SerialPort for Stm32f4 {
-    fn name(&self) -> String {
-        format!("{} USB", self.soc.mcu_name)
-    }
-    fn ready(&self) -> bool {
-        self.soc.otg.configured()
-    }
-    fn send(&mut self, data: &[u8]) {
-        self.soc.otg.host_send(data);
-    }
-    fn take(&mut self) -> Vec<u8> {
-        self.soc.otg.host_take()
     }
 }

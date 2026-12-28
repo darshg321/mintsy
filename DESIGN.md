@@ -90,6 +90,11 @@ impl Firmware { pub fn load(path: &Path) -> Result<Self, String>; }   // .hex, .
 
 ### `otg.rs` (USB owner)
 
+The registers (`otg_device.rs`) and the bus (`otg_wire.rs`). There is no computer in it: `OtgFs` is a `UsbFunction`, and whoever is the
+computer (`usb::Computer`, `exec`, the kernel) enumerates what the firmware describes. The wire does what none of them can say:
+it resets the bus, asks for the size of endpoint 0, resets again and sets the address, as Linux and Windows do, when the first question
+comes. A packet moves when the computer looks and the endpoint is ready, as long as the bus had time for it (19 full packets a frame).
+
 ```rust
 impl OtgFs {
     pub fn new() -> Self;
@@ -100,9 +105,8 @@ impl OtgFs {
     pub fn tick(&mut self, now: Ns);
     pub fn irq(&self) -> bool;                                 // OTG_FS global interrupt, IRQ 67
     pub fn set_cable(&mut self, connected: bool);              // soc: D+/D- reach a UsbHost and VBUS is up
-    pub fn host_send(&mut self, data: &[u8]);                  // bytes typed into the virtual serial port
-    pub fn host_take(&mut self) -> Vec<u8>;
-    pub fn configured(&self) -> bool;
+    pub fn at(&mut self, now: Ns) -> &mut dyn UsbFunction;     // the port for a computer that looks at this time
+    pub fn is_configured(&self) -> bool;
 }
 ```
 
@@ -451,8 +455,11 @@ know when changing it:
 - The board has to run in steps of `usb::FRAME` while there is traffic. The programs' timeouts run on the clock on the wall.
 - A test that needs the port skips itself without the setup, takes the lock `boardsim-vhci.lock` in the temporary folder, and touches only
   devices below `vhci_hcd.0`: a real board may be plugged in. `tools/check-usb.sh` checks a whole board with real programs.
-- Not there yet: transfers at a fixed rate (sound, cameras), low speed, and the STM32, whose model has a computer of its own built in
-  (`stm32f4::otg_host`) and no `UsbFunction`.
+- The kernel keeps bus resets, SET_ADDRESS and the sleep of a bus to itself. A chip that needs the first two makes them itself, when the
+  first question comes (`stm32f4::otg_wire`).
+- Not there yet: transfers at a fixed rate (sound, cameras) and low speed.
+- ST's bootloader (DFU) is a program in the chip's ROM, which is not simulated: a firmware that starts it, or a BOOT0 pin that is held, stops the
+  chip with a finding, and the device leaves. Programs that wait for a DFU device wait in vain.
 
 **What `exec` leaves out:** isochronous transfers, messages about devices that come and go while a program waits for them
 (looking again finds them), 32-bit programs (they find no device that answers). It keeps programs from finding real hardware, not from breaking
