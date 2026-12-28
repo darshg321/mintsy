@@ -38,6 +38,7 @@ mode_pull_down = { value = 100000, page = 7, source = "electrical characteristic
 rds_on = { value = 0.35, source = "not in the datasheet: from its 92 % efficiency into 8 ohms" }
 supply_amps = { value = 0.00275, page = 4, source = "electrical characteristics, quiescent current at 5 V, typical", quote = "TA = +25°C 2.75 3.35 Quiescent Current IDD mA" }
 standby_amps = { value = 0.00034, page = 4, source = "electrical characteristics, typical", quote = "Standby Current ISTNDBY SD_MODE = 1.8V, no BCLK, TA = +25°C 340 400 µA" }
+pin_pf = { value = 3, page = 7, source = "electrical characteristics, typical", quote = "Input Capacitance CIN 3 pF" }
 
 [[package]]
 footprint = ["*TQFN-16*", "*QFN-16*"]

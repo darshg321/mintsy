@@ -55,6 +55,7 @@ pin_volts_max = { value = 5.8, page = 15, source = "table 3.10, with VIO above 3
 vbus_volts_max = { value = 5.8, page = 15, source = "table 3.10, with VIO above 3.3 V; with less it is VIO + 2.5 V", quote = "Voltage on UART pins, GPIO, VBUS, VIN VIO > 3.3 V GND-0.3 5.8 V" }
 vbus_volts = { value = 2.7, page = 13, source = "table 3.7, input high voltage, with 3.3 V at VIO", quote = "Input High Voltage VIH VIO - 0.6 — — V (all GPIO pins including VBUS)", derived = "3.3 V - 0.6 V" }
 pull_up_ohms = { value = 180000, page = 13, source = "table 3.7, weak pull-up current, typical", quote = "Weak Pull-Up Current IPU VDD = 3.6 -30 -20 -10 μA", derived = "3.6 V / 20 µA" }
+pin_pf = { value = 7, page = 13, source = "GPIO, typical", quote = "Pin Capacitance CIO — 7 — pF" }
 
 [[package]]
 footprint = ["*QFN-28*", "*QFN28*"]
