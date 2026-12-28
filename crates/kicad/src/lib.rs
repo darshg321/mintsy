@@ -259,6 +259,8 @@ fn build(
 
     let mut built = Built { merged_nets: wiring.merged_nets(), sits_at, ..Built::default() };
     let mut kinds = BTreeMap::new();
+    let mut uncompiled: Vec<String> = Vec::new();
+    let is_uncompiled = |model: &String| loader::unbuilt().iter().any(|source| source.models.contains(model));
     for component in &wiring.components {
         let mut identified = identify::identify(library, component);
         let revalued = wiring.revalued.contains(&component.reference);
@@ -271,9 +273,34 @@ fn build(
         for pin in &component.pins {
             kinds.insert((component.reference.clone(), pin.number.clone()), pin.kind.clone());
         }
-        built.checks.extend(identified.findings);
+        if identified.useless.as_ref().is_some_and(is_uncompiled) {
+            uncompiled.push(component.reference.clone());
+        } else {
+            built.checks.extend(identified.findings);
+        }
         built.coverage.push(identified.coverage);
         built.spec.parts.extend(identified.part);
+    }
+    let mut plugs = plugs;
+    for plug in &mut plugs {
+        let Err(why) = models::need(&plug.model) else { continue };
+        if is_uncompiled(&plug.model) {
+            uncompiled.push(plug.reference.clone());
+        } else {
+            let name = &plug.reference;
+            let story = format!("{name} does nothing here: {why}");
+            built.checks.push(finding(Severity::Error, board::Kind::Library, &[name], &[], story));
+        }
+        "Unmodelled".clone_into(&mut plug.model);
+    }
+    if !uncompiled.is_empty() {
+        let names: Vec<&str> = uncompiled.iter().map(String::as_str).collect();
+        let story = format!(
+            "{} parts do nothing here, because their models have not been compiled for this version of BoardSim: \
+             `boardsim parts build` does that",
+            uncompiled.len()
+        );
+        built.checks.push(finding(Severity::Error, board::Kind::Library, &names, &[], story));
     }
     let pulled = |part: PartSpec| PartSpec { pulled_out: pulled_out.contains(&part.reference), ..part };
     built.spec.parts.extend(plugs.into_iter().map(|plug| with_figures(library, pulled(plug))));

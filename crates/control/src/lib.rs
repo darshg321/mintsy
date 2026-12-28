@@ -10,6 +10,7 @@ mod args;
 pub mod commands;
 mod desk;
 mod line;
+pub mod progress;
 mod record;
 mod serial;
 mod session;

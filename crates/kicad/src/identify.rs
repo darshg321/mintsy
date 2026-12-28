@@ -46,6 +46,8 @@ pub struct Identified {
     pub from_value: Vec<String>,
     pub coverage: Coverage,
     pub findings: Vec<Finding>,
+    /// The model that the library names for it, if that cannot be used.
+    pub useless: Option<String>,
 }
 
 pub fn identify(library: &Library, component: &Component) -> Identified {
@@ -66,7 +68,7 @@ pub fn identify(library: &Library, component: &Component) -> Identified {
             return without_part(component, Status::Mechanical, kind, "has no pads");
         }
         if let Err(why) = models::need(&rule.model) {
-            return useless(component, entry, &why);
+            return Identified { useless: Some(rule.model.clone()), ..useless(component, entry, &why) };
         }
         match apply(library, rule, &captures, component) {
             Ok(mut identified) => {
@@ -100,7 +102,7 @@ fn without_part(component: &Component, status: Status, kind: Kind, why: &str) ->
         why: why.to_owned(),
         entry: String::new(),
     };
-    Identified { part: None, from_value: Vec::new(), coverage, findings: Vec::new() }
+    Identified { part: None, from_value: Vec::new(), coverage, findings: Vec::new(), useless: None }
 }
 
 /// The library knows the part, but its entry or model cannot be used.
@@ -139,7 +141,7 @@ fn finish(
         entry: String::new(),
     };
     let part = PartSpec { reference, value, model, params, pins, ..PartSpec::default() };
-    Identified { part: Some(part), from_value: Vec::new(), coverage, findings: Vec::new() }
+    Identified { part: Some(part), from_value: Vec::new(), coverage, findings: Vec::new(), useless: None }
 }
 
 /// The strings that may hold a part number, best first.

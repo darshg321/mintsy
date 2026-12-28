@@ -6,7 +6,7 @@ use serde_json::{Map, Value, json};
 
 type Result<T = Value> = std::result::Result<T, String>;
 
-fn open() -> Result<Library> {
+pub fn open() -> Result<Library> {
     Library::open(&Library::users(None))
 }
 

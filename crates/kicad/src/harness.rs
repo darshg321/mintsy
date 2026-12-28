@@ -116,7 +116,11 @@ impl Harness {
     /// Loads a harness file, any file of a `KiCad` project, or the folder either is in.
     pub fn load(path: &Path) -> Result<Self> {
         let folder = |file: &Path| file.parent().unwrap_or(Path::new(".")).to_owned();
-        match find(path)? {
+        let found = find(path)?;
+        // from here on models are asked for, and a board may have some of its own
+        let (Found::Harness(file) | Found::Project { pcb: file, .. }) = &found;
+        loader::refresh(Some(&folder(file).join("library")));
+        match found {
             Found::Harness(path) => Ok(Self { folder: folder(&path), ..Self::read(&path, 0)? }),
             Found::Project { name, schematic, pcb } => Ok(Self { name, folder: folder(&pcb), schematic, pcb, ..Self::default() }),
         }
@@ -231,8 +235,8 @@ fn check_plug(plug: &Plug) -> Result<()> {
     let plugs = || models::all().filter(|m| m.external).map(|m| m.name).collect::<Vec<_>>().join(", ");
     let model = match models::need(&plug.model) {
         Ok(model) if model.external => model,
-        // there is one, and it says why it cannot be used
-        Err(why) if loader::promised(&plug.model) => bail!("{why}"),
+        // there is one that cannot be used: that is a finding, and the board runs without it
+        Err(_) if loader::promised(&plug.model) => return Ok(()),
         _ => bail!("'{}' is not a plug-in model. There are: {}", plug.model, plugs()),
     };
     if let Some(role) = plug.wires.keys().find(|role| !model.roles.contains(&role.as_str())) {

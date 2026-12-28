@@ -64,10 +64,10 @@ fn main() {
     let start = Instant::now();
     let library = library::Library::built_in().expect("library").heads().count();
     println!("{library} entries read in {:?}", start.elapsed());
-    loader::allow_building(true);
+    loader::build(&loader::all_sources(), &mut |_| {});
     let start = Instant::now();
     let found = loader::find("BMP280");
-    println!("found and loaded in {:?} (compiled first if it had to be)", start.elapsed());
+    println!("found and loaded in {:?}", start.elapsed());
     let Ok(Some((_, loader::Make::Part(loaded)))) = found else { panic!("no model: {:?}", found.err()) };
     let mut boards = [plain as NewPart, bmp280::MODULE.parts()[0].1, loaded].map(bench);
     let names = ["linked, no guard", "linked, guarded", "loaded, guarded"];
