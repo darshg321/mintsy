@@ -1,0 +1,86 @@
+{
+ "board-icebreaker": [
+  860,
+  560
+ ],
+ "board-icebreaker-light": [
+  860,
+  560
+ ],
+ "both": [
+  920,
+  620
+ ],
+ "both-light": [
+  920,
+  620
+ ],
+ "demo": [
+  1240,
+  775
+ ],
+ "demo-light": [
+  1240,
+  775
+ ],
+ "hands": [
+  860,
+  560
+ ],
+ "hands-light": [
+  860,
+  560
+ ],
+ "hands-phone": [
+  520,
+  500
+ ],
+ "hands-phone-light": [
+  520,
+  500
+ ],
+ "hero": [
+  1240,
+  775
+ ],
+ "hero-light": [
+  1240,
+  775
+ ],
+ "hero-phone": [
+  520,
+  560
+ ],
+ "hero-phone-light": [
+  520,
+  560
+ ],
+ "measure": [
+  1240,
+  775
+ ],
+ "measure-light": [
+  1240,
+  775
+ ],
+ "measure-phone": [
+  560,
+  640
+ ],
+ "measure-phone-light": [
+  560,
+  640
+ ],
+ "review": [
+  1240,
+  775
+ ],
+ "review-light": [
+  1240,
+  775
+ ],
+ "themes": [
+  1240,
+  640
+ ]
+}
