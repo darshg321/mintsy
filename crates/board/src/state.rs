@@ -79,6 +79,8 @@ pub(crate) struct Pin {
     pub watched: bool,
     /// The voltage here is nothing for `settle`, though the part is an electrical one.
     pub logic_only: bool,
+    /// The part accounts for the current of this output itself.
+    pub own_source: bool,
     /// The last edge has not arrived yet: it still sees `last_level`.
     pub late: bool,
 }

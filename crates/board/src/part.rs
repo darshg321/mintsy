@@ -395,6 +395,11 @@ impl Ctx<'_> {
     pub fn feed_rest(&mut self, supply: PinId) {
         self.core.part_info[self.part.0 as usize].io_supply = Some(supply);
     }
+    /// This output is a source of its own even if the chip has only one supply: the part tells that with `load` what it takes. For outputs
+    /// that stand for an average, such as those of a motor driver. Only in `start`.
+    pub fn feeds_itself(&mut self, pin: PinId) {
+        self.core.pins[pin.0 as usize].own_source = true;
+    }
     /// Close a branch with a resistance and the voltage `volts(a) - volts(b)` it has at zero current.
     pub fn close_branch(&mut self, branch: Branch, ohms: f64, volts: f64) {
         self.core.queue.push_back(Command::Branch { edge: branch.0, state: Some((ohms, volts)) });
