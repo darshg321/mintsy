@@ -681,6 +681,23 @@ desktop app, all in Rust (`crates/gui`, egui/eframe), in a window of its own, wi
 - Everything it does goes through the table of commands. The test that compares command line and MCP includes the app.
 - It draws only when something changes, never slows the board, starts in well under a second and works in light and dark.
 
+**Zed's looks, KiCad's ways** (the owner, Dec 28: "kind of like zed combined with kicad ... the aesthetic and intuitiveness of zed with the similar functionality
+style of kicad; stuff like settings menu for the app etc should also exist where things like zoom and theme etc would be changable"). Who knows KiCad finds his way without learning:
+
+- The same habits: wheel zooms to the pointer, middle or right button drags, `Home` fits, `F` flips the board, a key highlights the whole net and dims the rest, `Ctrl+F`
+  finds, `M`-like tools only where they make sense here. KiCad's keys are the default where both programs have the function; all can be changed.
+- The same views: the board, and the schematic with its sheets, side by side or as tabs. What is chosen in one is chosen in the other (cross-probing), and both are
+  live: voltages at the nets, currents at the parts, dead supplies visible.
+- An appearance panel as in KiCad: layers and kinds of things (copper front and back, silkscreen, labels, cables, marks, LEDs) shown, dimmed or hidden; nets by name with a
+  colour; a choice of what a click selects.
+- Properties of the chosen thing at the right; the ruler; coordinates and distance under the pointer, zoom and units in the status bar (mm or mil).
+- Problems as in ERC and DRC: a list with severity, click to jump there, right click to ignore one for this project (kept in the project, always shown as ignored).
+- One menu button at the top left holds everything in the usual order (File, Edit, View, Board, Tools, Help) with its keys, beside the command palette; right click
+  gives what fits the thing under the pointer.
+- **Settings** (`Ctrl+,`, and in the menu): a window with a search field and few groups. Appearance: theme (system, dark, light), size of the interface, colours of the board (from KiCad
+  or ours), what labels show. Mouse and keys: zoom and drag as in KiCad or as on a touchpad, all keys. Simulation: speed, contact bounce, plugging USB into this computer
+  by itself. Library and projects: folders. Everything acts at once, has a "back to default", is kept in `~/.config/boardsim/settings.toml` and can be reached by command (`config`).
+
 **The page** (`crates/app/web`) stays as it is for looking at a board from a phone or another computer. It gets repairs, no new features.
 How it is made: plain modules in `crates/app/web`, no framework, nothing from elsewhere, under 160 kB in all. `live.js` holds the board as
 it is now and `glance.js` puts it into words; `board.js` draws `kicad::draw`, or a sketch of the schematic when there is no board file;
