@@ -5,6 +5,8 @@ import re
 import textwrap
 import tomllib
 
+import charts
+import signals
 from marks import inline
 
 SIGNS = {
@@ -54,7 +56,7 @@ def quote(facts):
     """One figure of one entry, as the library has it."""
     entry = next(entry for entry in facts["entries"] if entry["name"] == "TMP117")
     rule, sheet = entry["rules"]["active_ua"], entry["datasheet"][0]
-    return (f'<div class="quote"><div><small>TMP117, supply current while it measures</small><p class="figure">{rule["value"]} µA</p></div>'
+    return (f'<div class="quote"><div><small>TMP117, supply current while it measures</small><p class="big">{rule["value"]} µA</p></div>'
             f'<div><small>{html.escape(sheet["title"])}, revision {html.escape(sheet["revision"])}, page {rule["page"]}, {html.escape(rule["source"])}</small>'
             f'<blockquote>{html.escape(rule["quote"])}</blockquote></div>'
             f'<div><small>Compared with the document by</small><p>somebody other than the author, {html.escape(entry["checked"].split(",")[0])}</p></div></div>')
@@ -66,7 +68,8 @@ def verdicts(facts):
     for kind, points in data(facts, "verdicts").items():
         rows = "".join(f'<dt>{html.escape(point["what"])}</dt><dd>{html.escape(point["why"])}</dd>' for point in points)
         columns.append(f'<div><p class="kind">{SIGNS[kind]}{heads[kind]}</p><dl>{rows}</dl></div>')
-    return f'<div class="rows verdicts">{"".join(columns)}</div>'
+    return (f'<div class="rows verdicts">{"".join(columns)}</div>'
+            '<p class="under">From the review of the demo board that comes with boardsim, in the words of the program.</p>')
 
 
 def trial(facts):
@@ -93,7 +96,7 @@ def trial(facts):
 
 def gaps(facts):
     points = data(facts, "gaps")
-    return '<ul class="gaps">' + "".join(f"<li><b>{html.escape(what)}</b> <span>{html.escape(why)}</span></li>" for what, why in points) + "</ul>"
+    return '<ul class="gaps">' + "".join(f"<li><b>{html.escape(what)}</b> <span>{html.escape(why.replace('FAMILIES', families(facts)))}</span></li>" for what, why in points) + "</ul>"
 
 
 def entry(facts):
@@ -146,8 +149,8 @@ def makers(facts):
             if limit is None or "least" not in limit:
                 cells.append("<td>not stated</td>")
                 continue
-            extra = f' <span class="quiet">extra below {limit["normal"]:g}</span>' if "normal" in limit and limit["normal"] > limit["least"] else ""
-            cells.append(f'<td title="{html.escape(limit.get("quote", ""))}">{limit["least"]:g} mm{extra}</td>')
+            extra = f' <span class="quiet">extra below {limit["normal"]:.2g}</span>' if "normal" in limit and limit["normal"] > limit["least"] else ""
+            cells.append(f'<td title="{html.escape(limit.get("quote", ""))}">{limit["least"]:.2g} mm{extra}</td>')
         rows.append(f"<tr><td>{name}</td>{''.join(cells)}</tr>")
     heads = "".join(f"<th>{html.escape(maker['name'])}</th>" for maker in every)
     pages = ", ".join(f'<a href="{html.escape(maker["page"][0]["url"])}">{html.escape(maker["name"])}</a>' for maker in every)
@@ -204,7 +207,7 @@ GROUPS = {
     "Faults": ("fault", "faults", "repair"),
     "Programs and other programs": ("program", "memory", "usb", "setup", "serial"),
     "Recording": ("capture", "scope", "screen", "sound"),
-    "The layout": ("review", "makers", "physics", "edges", "copper"),
+    "The layout and its copper": ("review", "makers", "physics", "edge", "spectrum", "strike", "field", "compare"),
     "The library": ("parts",),
 }
 
@@ -239,42 +242,47 @@ def guide(name):
 def sizes(facts):
     """The packages with their size and sum, or what is to be said while there are none."""
     if not facts["packed"]:
-        return '<p class="notice">This copy of the site was built without the packages. <code>tools/release.sh</code> makes them, and the site picks them up.</p>'
+        return '<p class="notice">This copy of the site was built without the packages. <code>tools/release.sh</code> makes them in <code>.tools/linux/out</code>, and the site takes them from there.</p>'
     out = []
     kinds = {"deb": ("Pop!_OS, Ubuntu, Mint, Debian", "Open it, or type", "sudo apt install ./{}"),
-             "archive": ("Every other distribution", "Unpack it and run its install script. It needs no administrator.", "tar -xf {} && ./{}/install.sh")}
+             "archive": ("Every other distribution", "Unpack it and run its install script. It needs no administrator.", "tar -xf {}\n./{}/install.sh")}
     for kind, (title, how, command) in kinds.items():
         one = facts["packages"][kind]
         file = one["file"].name
         typed = command.format(file, re.sub(r"\.tar\..*", "", file))
-        out.append(f'<div><h2>{title}</h2><p><a class="button" href="files/{file}" download>Download {kind if kind == "deb" else "the archive"}, {one["size"]}</a></p>'
+        out.append(f'<div><h2>{title}</h2><p><a class="button" href="files/{file}" download>Download the {"package" if kind == "deb" else "archive"}, {one["size"]}</a></p>'
                    f'<p class="small quiet">{how}</p><pre class="said" tabindex="0"><b>{html.escape(typed)}</b></pre>'
                    f'<p class="sum"><span>SHA-256</span> {one["sum"]}</p></div>')
     return f'<div class="rows packages" style="--n:2">{"".join(out)}</div>'
 
 
 def shown(facts):
+    """Those that are switched on in site.toml, and are there."""
     return [board for board in data(facts, "boards")
-            if facts.get(board.get("when", "always"), True) and (facts["root"] / f"boards/{board['folder']}/SOURCE.md").exists()]
+            if facts.get(board.get("when", "always"), True) and (facts["root"] / f"boards/{board['folder']}/board.toml").exists()]
 
 
 def source(facts, board):
-    text = (facts["root"] / f"boards/{board['folder']}/SOURCE.md").read_text()
-    return re.search(r"^- Repository: (\S+)", text, re.M).group(1)
+    """Links to where a board is from and to its licence; nothing for boards that are not public."""
+    file = facts["root"] / f"boards/{board['folder']}/SOURCE.md"
+    if not file.exists():
+        return ""
+    address = re.search(r"^- Repository: (\S+)", file.read_text(), re.M).group(1)
+    return f' <a href="{address}">Source</a>, <a href="{board["licence_url"]}">{html.escape(board["licence"])}</a>.'
 
 
-def boards(facts):
-    out = []
+def boards(facts, ours=False):
+    out, head = [], "h3" if ours else "h2"
     for board in shown(facts):
-        out.append(f'<section><x-shot name="{board["picture"]}" alt="{html.escape(board["alt"])}"></x-shot><div><h2>{html.escape(board["name"])}</h2>'
-                   f'<p>{html.escape(board["about"])} {html.escape(board["runs"])}</p><p class="small quiet">Designed by {html.escape(board["by"])}. '
-                   f'<a href="{source(facts, board)}">Source</a>, <a href="{board["licence_url"]}">{html.escape(board["licence"])}</a>.</p></div></section>')
+        if board.get("ours", False) != ours:
+            continue
+        out.append(f'<section><x-shot name="{board["picture"]}" alt="{html.escape(board["alt"])}"></x-shot><div><{head}>{html.escape(board["name"])}</{head}>'
+                   f'<p>{html.escape(board["about"])} {html.escape(board["runs"])}</p>{"" if ours else f"""<p class="small quiet">Designed by {html.escape(board["by"])}.{source(facts, board)}</p>"""}</div></section>')
     return "".join(out)
 
 
 def credits(facts):
-    rows = "".join(f'<li><b><a href="{source(facts, board)}">{html.escape(board["name"])}</a></b> by {html.escape(board["by"])}, '
-                   f'<a href="{board["licence_url"]}">{html.escape(board["licence"])}</a></li>' for board in shown(facts))
+    rows = "".join(f'<li><b>{html.escape(board["name"])}</b> by {html.escape(board["by"])}.{source(facts, board)}</li>' for board in shown(facts) if not board.get("ours"))
     return (f'<ul class="points">{rows}</ul><p>The pictures show these designs as boardsim draws them: its own colours, its labels and marks, no parts in three dimensions. '
             "The design itself was not changed. Pictures and clips of a board under CC BY-SA 4.0 are under the same licence.</p>")
 
@@ -289,13 +297,59 @@ def theme_credits(facts):
     return f'<p>Some themes of the app, which this site can wear, follow well-known ones:</p><ul class="points">{items}</ul>'
 
 
+def families(facts):
+    """The processors that run programs, each family once: "STM32F4, RP2040, ... and ECP5"."""
+    kinds = ((r"stm32([a-z]\d)", lambda found: f"STM32{found[1].upper()}"), (r"at(mega|tiny)", lambda found: "AVR"), (r"ice40", lambda found: "iCE40"),
+             (r"esp32(-\w+)?", lambda found: found[0].upper()), (r"(rp2|ecp5)\w*", lambda found: found[0].upper()))
+    names = {}
+    for file, one in zip(sorted((facts["root"] / "library").glob("*/*/part.toml")), facts["entries"]):
+        for pattern, name in kinds:
+            if file.parent.parent.name == "mcu" and one.get("model") and (found := re.match(pattern, file.parent.name)):
+                names[re.sub(r"-(MINI|WROOM).*", "", name(found))] = None
+    names = list(names)
+    return ", ".join(names[:-1]) + " and " + names[-1]
+
+
 def processors(facts):
     names = [one["name"] for file, one in zip(sorted((facts["root"] / "library").glob("*/*/part.toml")), facts["entries"])
              if file.parent.parent.name == "mcu" and one.get("model") and file.parent.name not in ("fpga", "unsupported")]
     return html.escape(", ".join(names))
 
 
-PARTS = {"boards": boards, "credits": credits, "theme_credits": theme_credits, "processors": processors, "commands": commands, "tools": tools, "guide_entry": guide("entry"), "guide_model": guide("model"), "guide_test": guide("test"), "sizes": sizes,
+def clock(facts):
+    """The same board three times: what its program says each time."""
+    if not (facts["here"] / "data/physics.json").exists():
+        return ""
+    columns = "".join(f'<div><h3>{html.escape(run["title"])}</h3><p class="heard">{html.escape(run["said"])}</p>'
+                      f'<p>{html.escape(run["finding"] or "No findings.")}</p></div>' for run in data(facts, "physics")["runs"])
+    return (f'<div class="rows">{columns}</div><p class="under">What the firmware wrote to the serial port, and what boardsim found. A flash memory hangs on 33&nbsp;cm of clock line. '
+            "Computed from the copper as it is drawn, with usual values for what the datasheets leave out.</p>")
+
+
+def edge(facts):
+    if not (facts["here"] / "data/physics.json").exists():
+        return ""
+    found = data(facts, "physics")["edge"]
+    return (f'<figure class="figure">{charts.edge(found)}<figcaption>One edge of that clock as it arrives at the flash memory, computed from the copper. '
+            f"The chip takes it for {len(found['sees'])} changes. One would be right.</figcaption></figure>")
+
+
+# CISPR 32 class B, quasi-peak at 3 m: 10 dB above the limits at 10 m.
+LIMIT = [(30, 40), (230, 40), (230, 47), (1000, 47)]
+
+
+def spectrum(facts):
+    if not (facts["here"] / "data/physics.json").exists():
+        return ""
+    found = data(facts, "physics")["spectrum"]
+    worst, wire = found["worst"], found["wire"]
+    says = (f"The demo board while its program runs. It is nearest to a limit at {worst['mhz']:g} MHz: {worst['dbuv_per_m']:g} dBµV/m, between {worst['between'][0]:g} and "
+            f"{worst['between'][1]:g}, where {worst['limit']:g} are allowed. Most of it comes from the net {wire['net']}.")
+    drawn = charts.spectrum({"rows": found["rows"], "limit": LIMIT, "limit_name": "limit for homes, CISPR 32 class B", "says": says})
+    return f'<figure class="figure">{drawn}<figcaption>{html.escape(says)}</figcaption></figure>'
+
+
+PARTS = {"ours": lambda facts: boards(facts, True), "clock": clock, "follow": lambda facts: signals.follow(facts["here"] / "data/signals.json"), "edge": edge, "spectrum": spectrum, "boards": boards, "credits": credits, "theme_credits": theme_credits, "processors": processors, "commands": commands, "tools": tools, "guide_entry": guide("entry"), "guide_model": guide("model"), "guide_test": guide("test"), "sizes": sizes,
          "themes": choices, "iceprog": said("iceprog"), "swapped": said("swapped"), "loaded": said("loaded"), "quote": quote, "verdicts": verdicts, "trial": trial,
          "gaps": gaps, "entry": entry, "proofs": proofs, "makers": makers, "folklore": folklore, "shelf": shelf, "limits": limits}
 

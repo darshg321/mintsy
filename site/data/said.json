@@ -33,6 +33,7 @@
     "board                 icebreaker",
     "name                  icebreaker",
     "supplies              +1V8, +3V3, +5V, /VCCIO_0|1, /VCORE, /VPP_2V5, Net-(U4-VPHY), Net-(U4-VPLL)",
+    "temporary             nothing of this board is kept",
     "usb in this computer  no",
     "findings",
     "  warning  net Net-(D11-BA) only reaches J30.2 (COM): it goes nowhere",

@@ -14,7 +14,7 @@ about: boardsim is a set of commands that AI agents use over MCP: load a board, 
 </div></section>
 
 <section><h2>Everything is a command</h2><div>
-<p>The app, the command line and MCP are made from one table of {{commands}} commands. If one of them can do something that another cannot, a test fails.</p>
+<p>The app, the command line and MCP are made from one table of {{commands}} commands. If one of them could do something that another cannot, a test would fail.</p>
 <p>Answers are short, and complete if asked. An error says what to do instead. When a board is loaded, the answer ends with what it still needs:</p>
 <x-part name="loaded"/>
 </div></section>
@@ -25,7 +25,7 @@ about: boardsim is a set of commands that AI agents use over MCP: load a board, 
   <p class="quiet">We gave an agent a small thermometer board whose sensor, a TMP117, was not in the library, and the program that reads it. It had these commands and a text editor. Nobody helped.</p></div>
   <x-part name="trial"/>
   <div class="rows">
-    <div><h3>It found out what was missing</h3><p>Half a minute after the first call it had an entry for the sensor, made from the symbol on the board, and a list of what the entry still lacked.</p></div>
+    <div><h3>It found out what was missing</h3><p>Within half a minute it had an entry for the sensor, made from the symbol on the board, and a list of what the entry still lacked.</p></div>
     <div><h3>It read the datasheet</h3><p>It fetched the document, wrote {{trial_figures}} figures with page and quote, and a model of the registers in {{trial_lines}} lines of Rust.</p></div>
     <div><h3>It tried it</h3><p>It set the sensor to 21.5 °C, then to -12.5 °C, and read both from the serial port of the board. Somebody else compared the entry with the document later. It is in the library now.</p></div>
   </div>
