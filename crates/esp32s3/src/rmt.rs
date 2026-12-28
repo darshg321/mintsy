@@ -2,7 +2,8 @@
 //!
 //! A pulse is a level and a duration, two of them in a word of the shared memory. A transmission is one `Wave` on the
 //! board: sent when it begins if the memory has all of it, else when it ends, because the firmware is still writing the
-//! rest. Events are the moments the firmware hears about: the threshold and the end. Receivers work on level changes.
+//! rest. Events are the moments the firmware hears about: the threshold and the end. Receivers work on level changes, so a
+//! transmitter whose pad somebody in the chip listens to (one-wire buses, tests of a port with itself) makes them one by one.
 use crate::clock::{RC_FAST_HZ, TICK_HZ, Ticks, XTAL, ns};
 use crate::events::{NEVER, slot};
 use crate::gdma::dma_peripheral;
@@ -11,6 +12,7 @@ use crate::interrupt::source;
 use crate::memory::Memory;
 use crate::soc::{Soc, Unit};
 use board::Wave;
+use std::collections::VecDeque;
 
 const CHANNELS: usize = 4;
 /// Words of memory per block, one block per channel.
@@ -72,6 +74,9 @@ struct Transmitter {
     level: bool,
     /// The wave is on the wire already.
     announced: bool,
+    /// The pad is watched from inside: no wave, but every edge at its time.
+    by_edges: bool,
+    steps: VecDeque<(Ticks, bool)>,
     /// What happens at `due`.
     next: Next,
     due: Ticks,
@@ -170,6 +175,9 @@ impl Transmitter {
         let mut put = |at: Ticks, level: bool| {
             if self.level != level || self.edges.is_empty() {
                 self.edges.push((ns(at) as u32, level));
+                if self.by_edges {
+                    self.steps.push_back((self.from + at, level));
+                }
                 self.level = level;
             }
         };
@@ -202,7 +210,8 @@ impl Soc {
 
     fn rmt_schedule(&mut self) {
         let r = &self.rmt;
-        let at = r.tx.iter().map(|t| t.due).chain(r.rx.iter().map(|r| r.due)).fold(NEVER, Ticks::min);
+        let edges = r.tx.iter().map(|t| t.steps.front().map_or(NEVER, |(at, _)| *at));
+        let at = r.tx.iter().map(|t| t.due).chain(r.rx.iter().map(|r| r.due)).chain(edges).fold(NEVER, Ticks::min);
         self.events.set(slot::RMT, at);
         self.set_source(source::RMT, self.rmt.raw & self.rmt.ena != 0);
     }
@@ -224,7 +233,9 @@ impl Soc {
     }
     /// A new wave starts now.
     fn rmt_begin(&mut self, n: usize) {
+        let by_edges = self.gpio.is_watched(signal::RMT + n);
         let t = &mut self.rmt.tx[n];
+        t.by_edges = by_edges;
         (t.from, t.length, t.announced) = (self.now, 0, false);
         t.edges.clear();
     }
@@ -282,7 +293,7 @@ impl Soc {
     /// Puts the wave on the board.
     fn rmt_send(&mut self, mem: &mut Memory, n: usize) {
         let t = &mut self.rmt.tx[n];
-        if std::mem::replace(&mut t.announced, true) || t.length == 0 {
+        if std::mem::replace(&mut t.announced, true) || t.length == 0 || t.by_edges {
             return;
         }
         let edges = std::mem::take(&mut t.edges);
@@ -294,6 +305,9 @@ impl Soc {
 
     pub(crate) fn rmt_event(&mut self, mem: &mut Memory) {
         for n in 0..CHANNELS {
+            while let Some((_, high)) = self.rmt.tx[n].steps.pop_front_if(|(at, _)| *at <= self.now) {
+                self.gpio_drive(mem, signal::RMT + n, Some(Drive::from(high)));
+            }
             if self.rmt.tx[n].due <= self.now {
                 self.rmt.tx[n].due = NEVER;
                 match self.rmt.tx[n].next {
@@ -491,6 +505,7 @@ impl Soc {
         }
         if value & TX_STOP != 0 {
             (t.sending, t.due, t.next) = (false, NEVER, Next::Nothing);
+            t.steps.clear();
             self.rmt_schedule();
         }
         if value & 1 << 2 != 0 {
