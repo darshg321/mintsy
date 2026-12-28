@@ -20,9 +20,11 @@ pub fn supply(library: &Library, component: &Component, all: &[Component]) -> Op
     let is_jack = JACKS.iter().any(|word| plain.contains(word));
     let is_connector = is_jack
         || matches!(letters.as_str(), "J" | "P" | "CN" | "CON" | "X" | "K" | "TB" | "JP" | "PWR")
-            && ["conn", "terminal", "header", "jst", "phoenix"].iter().any(|word| plain.contains(word));
+            && ["conn", "terminal", "header", "jst", "phoenix", "faston", "screw"].iter().any(|word| plain.contains(word));
     let pins: Vec<(&Pin, &str)> = component.pins.iter().filter_map(|pin| Some((pin, pin.net.as_deref()?))).collect();
-    let minus = pins.iter().find(|(_, net)| is_ground(net))?.1;
+    // two single terminals are one place too: the other one is on the ground of the board
+    let single = pins.len() == 1;
+    let minus = pins.iter().map(|(_, net)| *net).find(|net| is_ground(net)).or_else(|| ground_of(all).filter(|_| single))?;
     let mut others: Vec<&str> = pins.iter().map(|(_, net)| *net).filter(|net| *net != minus && !is_ground(net)).collect();
     others.sort_unstable();
     others.dedup();
@@ -32,6 +34,7 @@ pub fn supply(library: &Library, component: &Component, all: &[Component]) -> Op
     // the switch of a jack has a contact of its own, which mostly goes to ground or nowhere
     let feeds = |net: &str| feeds(library, all, &component.reference, net);
     let plus = match others[..] {
+        [only] if single && !is_supply_name(only) && volts_in(only).is_none() => return None,
         [only] => only,
         _ if is_jack => others.iter().copied().find(|net| feeds(net).is_some())?,
         // among signals it is a contact that is called after a supply, if there is one such only
@@ -41,13 +44,10 @@ pub fn supply(library: &Library, component: &Component, all: &[Component]) -> Op
             inlets.next().filter(|_| inlets.next().is_none())?
         }
     };
-    let fed = feeds(plus)?;
-    let mut named =
-        std::iter::once(plus).chain(pins.iter().map(|(pin, _)| pin.function.as_str())).chain([component.value.as_str()]);
-    let volts = named.find_map(volts_in);
-    if !is_jack && volts.is_none() && !is_supply_name(plus) {
-        return None;
-    }
+    let (nets, fed) = feeds(plus)?;
+    let own = pins.iter().map(|(pin, _)| pin.function.as_str()).chain([component.value.as_str()]);
+    // behind its fuse the supply often has a better name
+    let volts = std::iter::once(plus).chain(own).chain(nets.iter().map(String::as_str)).find_map(volts_in);
     let fits = |volts: &&f64| fed.iter().all(|[low, high]| (*low..=*high).contains(*volts));
     let (volts, says) = match (volts, USUAL.iter().find(fits)) {
         (Some(volts), _) => (volts, format!("{volts} V supply")),
@@ -59,16 +59,26 @@ pub fn supply(library: &Library, component: &Component, all: &[Component]) -> Op
     let pads = |wanted: &str| -> Vec<String> {
         pins.iter().filter(|(_, net)| *net == wanted).map(|(pin, _)| format!("{}.{}", component.reference, pin.number)).collect()
     };
-    let mut plug = plug("Supply", &says, [("POS", pads(plus)), ("NEG", pads(minus))]);
+    let negative = if single { vec![minus.to_owned()] } else { pads(minus) };
+    let mut plug = plug("Supply", &says, [("POS", pads(plus)), ("NEG", negative)]);
     plug.params.insert("volts".into(), Value::from(volts));
     plug.params.insert("amps_max".into(), Value::from(AMPS));
     // a socket for a supply of a known voltage is there to be used; anything else somebody has to decide
     Some(("SUPPLY", plug, is_jack && says.ends_with("V supply")))
 }
 
-/// What the parts on a net, and those behind a fuse, diode or switch, can take, if that net feeds anything. `None` also when a part
-/// of the board makes its voltage: then the connector is an outlet.
-fn feeds(library: &Library, all: &[Component], own: &str, net: &str) -> Option<Vec<[f64; 2]>> {
+/// The ground with the most pins.
+fn ground_of(all: &[Component]) -> Option<&str> {
+    let mut count: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for net in all.iter().flat_map(|part| &part.pins).filter_map(|pin| pin.net.as_deref()).filter(|net| is_ground(net)) {
+        *count.entry(net).or_default() += 1;
+    }
+    count.into_iter().max_by_key(|(_, pins)| *pins).map(|(net, _)| net)
+}
+
+/// The net and those behind a fuse, diode or switch, and what the parts on them can take, if they feed anything. `None` also when a
+/// part of the board makes its voltage: then the connector is an outlet.
+fn feeds(library: &Library, all: &[Component], own: &str, net: &str) -> Option<(Vec<String>, Vec<[f64; 2]>)> {
     let mut nets = vec![net.to_owned()];
     let mut limits = Vec::new();
     let mut takes = false;
@@ -115,7 +125,7 @@ fn feeds(library: &Library, all: &[Component], own: &str, net: &str) -> Option<V
             }
         }
     }
-    takes.then_some(limits)
+    takes.then_some((nets, limits))
 }
 
 /// The supply voltages that the entry of a part names.

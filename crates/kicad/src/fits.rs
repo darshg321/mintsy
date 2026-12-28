@@ -312,6 +312,14 @@ mod tests {
         assert_eq!(found(&["J1 Connector_Generic:Conn_01x02 1=+3V3 2=GND", made]), []);
         assert_eq!(found(&["J1 Connector_Generic:Conn_01x02 1=+12V 2=GND"]), []);
         assert_eq!(found(&["J1 Connector_Generic:Conn_01x02 1=/TX 2=GND", made]), []);
+        // behind a fuse the net has a name; two terminals with one contact each
+        let fuse = "F1 Device:Fuse 1=Net-(J37-Pin_2) 2=+24V";
+        let regulator = "U1 Regulator_Switching:TPS5430DDA 7:VIN=+24V 6:GND=GND 8:PH=/SW 4:VSENSE=/FB 5:ENA=- 1:BOOT=/B";
+        assert_eq!(volts(&["J37 Connector_Generic:Conn_01x02 2=Net-(J37-Pin_2) 1=GND", fuse, regulator]), Some((24.0, false)));
+        assert_eq!(
+            volts(&["J5 Connector:Screw_Terminal_01x01 1=+24V", "J6 Connector:Screw_Terminal_01x01 1=GND", regulator]),
+            Some((24.0, false))
+        );
         // a plug-in board gets its supply through a header, among its signals
         let header = "J4 Connector_Generic:Conn_01x06 1=/A0 2=/A1 3=+5V 4=/D0 5=GND 6=+3V3";
         assert_eq!(found(&[header, made]), one("SUPPLY-J4", "Supply", false));

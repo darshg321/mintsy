@@ -390,7 +390,7 @@ printed on it (`crates/kicad/src/plugin.rs`). What runs a program, and boards wi
 
 **Where a supply goes in** (`crates/kicad/src/fits/inlet.rs`): a jack or terminal with one contact on ground and one on a net that feeds parts and that
 nothing on the board makes. It is offered as `SUPPLY-J1`, a `Supply` with the voltage that the name of the net or of the part says ("/5V", "24V"), else one that
-all parts behind it take. A jack for a known voltage is in from the start, like a battery and a USB cable; everything else waits for `plug`.
+all parts behind it take. The names of the nets behind a fuse count too, and two terminals with one contact each are one place. A jack for a known voltage is in from the start, like a battery and a USB cable; everything else waits for `plug`.
 
 A wire end is `REF.PAD` or a net name. Faults, on the command line or in the UI, as text:
 
@@ -420,6 +420,8 @@ ctx.report(Severity::Warning, Kind::Limits, &[&name, &net], || {
   (`PartSpec::takes`, `takers.rs`). When nothing feeds the net at all it says so, with the plug that would; a net that no source, no connector and no unknown
   part leads to is an error.
 - Tests ask for the kind at the right part or net: `finding.brief() == "silent U3"`.
+- When a master starts to talk on an I2C bus, the engine looks at what lets its lines go high (`pulls.rs`): resistors on the board, of a plugged-in module, or only
+  the weak ones inside a chip. The last is a finding when the rise time that follows from them and the capacitance of the wire is longer than UM10204 allows.
 - What an unknown part might do is no mistake of the board. A finding about a supply that such a part may make, or a pin that it may hold,
   gets the note "not in the library" as its `cause`, and only that note is shown (`board/src/unknown.rs`). It goes by the pin types of the
   symbol (`PartSpec::gives`), and only if the part has an input that is alive.
