@@ -161,6 +161,10 @@ pub(crate) struct Core {
     pub lacking: Vec<Option<Ns>>,
     /// Parts that do nothing here, though they do on the real board.
     pub unknown: Vec<crate::unknown::Unknown>,
+    /// Who needs a supply without saying so, sorted by net.
+    pub takers: Vec<crate::takers::Taker>,
+    /// I2C buses whose pull-ups have been looked at: the lines, the speed, and what pulled each of them then.
+    pub judged_pulls: Vec<([PinId; 2], u32, [Mover; 2])>,
     /// Collected until all parts have started, then built into `paths`.
     pub joins: Vec<Join>,
     /// Parts to call when a net moves: those with `settle`, and those supplied from it.
@@ -254,6 +258,8 @@ impl Core {
             depths: Vec::new(),
             lacking: Vec::new(),
             unknown: Vec::new(),
+            takers: Vec::new(),
+            judged_pulls: Vec::new(),
             joins: Vec::new(),
             electrical_on: Lists::default(),
             supplied_by: Lists::default(),

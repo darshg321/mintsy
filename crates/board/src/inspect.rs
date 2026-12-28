@@ -3,6 +3,7 @@
 use crate::finding::{Kind, Story};
 use crate::solver::NONE;
 use crate::state::{Core, PartInfo};
+use crate::takers::Roads;
 use crate::{Fabric, Finding, Ns, PartId, Severity};
 use std::collections::VecDeque;
 
@@ -115,11 +116,21 @@ impl Core {
 
     /// Reports every net that leaves chips without the supply they need.
     fn look_at_supplies(&mut self, on_purpose: &[u32]) {
+        let mut next = 0;
         for net in 0..self.nets.len() as u32 {
+            let first = next;
+            next += self.takers[first..].iter().take_while(|taker| taker.net == net).count();
             let net_is_ground = self.solver.is_ground(net);
             let lacking =
                 |part: &&u32| self.part_info[**part as usize].rails.iter().any(|r| self.net(r.supply) == net && !self.rail_ok(r));
             let mut parts: Vec<u32> = self.supplied_by.of(net).iter().filter(lacking).copied().collect();
+            // a supply that is only too low is judged by those who know what they need
+            let is_dead = next > first && self.net_volts(net).is_none_or(|volts| volts.abs() < DEAD);
+            if is_dead && !net_is_ground && (!parts.is_empty() || self.is_supply_for(net, &self.takers[first..next])) {
+                parts.extend(self.takers[first..next].iter().map(|taker| taker.part));
+            } else if !is_dead {
+                self.takers[first..next].iter_mut().for_each(|taker| taker.fed = true);
+            }
             parts.sort_unstable();
             parts.dedup();
             let since = &mut self.lacking[net as usize];
@@ -131,7 +142,12 @@ impl Core {
                 continue;
             }
             // nothing to worry about are plug-ins without a supply and parts that were switched off after they had run
-            let never_ran = |part: &u32| !self.part_info[*part as usize].external && !self.part_info[*part as usize].ran;
+            let was_fed = |part: &u32| self.takers[first..next].iter().any(|taker| taker.part == *part && taker.fed);
+            let never_ran = |part: &u32| {
+                let info = &self.part_info[*part as usize];
+                // a part that names no supplies counts as running all the time
+                !info.external && !was_fed(part) && (!info.ran || info.rails.is_empty())
+            };
             let is_off = on_purpose.contains(&net);
             let severity = if !is_off && parts.iter().any(never_ran) { Severity::Warning } else { Severity::Info };
             let name = self.net_name(net).to_owned();
@@ -139,9 +155,12 @@ impl Core {
                 continue;
             }
             let names: Vec<String> = parts.iter().map(|part| self.part_info[*part as usize].reference.clone()).collect();
-            let what = if is_off { "is switched off and does not give" } else { "does not give" };
-            let mut story =
-                Story::new(format!("{name} {what} {} the supply they need", names.join(", "))).volts(&name, self.net_volts(net));
+            let (severity, sentence) = if is_off {
+                (severity, format!("{name} is switched off and does not give {} the supply they need", names.join(", ")))
+            } else {
+                self.without_supply(net, &names, severity)
+            };
+            let mut story = Story::new(sentence).volts(&name, self.net_volts(net));
             for (part, label) in parts.iter().zip(&names) {
                 let rails = self.part_info[*part as usize].rails.iter().filter(|rail| self.net(rail.supply) == net);
                 for rail in rails {
@@ -159,6 +178,32 @@ impl Core {
         }
     }
 
+    /// What to say about a net that leaves these parts without a supply. One that nothing leads to is a mistake of the board.
+    fn without_supply(&mut self, net: u32, parts: &[String], severity: Severity) -> (Severity, String) {
+        self.measure_depths();
+        let (name, need) = (self.net_name(net), if parts.len() > 1 { "need" } else { "needs" });
+        let parts = parts.join(", ");
+        let is_fed = self.depths[net as usize] != u32::MAX;
+        let is_dead = self.net_volts(net).is_none_or(|volts| volts.abs() < DEAD) && severity >= Severity::Warning;
+        let roads = if is_dead { self.roads_to(net) } else { Roads::default() };
+        if is_fed || !is_dead {
+            let whose = if need == "need" { "they need" } else { "it needs" };
+            let hint = match roads.plugs[..] {
+                [] => String::new(),
+                [_] => format!("; {} is not plugged in", roads.plugs[0]),
+                _ => format!("; {} are not plugged in", roads.plugs.join(" and ")),
+            };
+            return (severity, format!("{name} does not give {parts} the supply {whose}{hint}"));
+        }
+        let sentence = format!("nothing supplies {name}, which {parts} {need}");
+        match roads.plugs[..] {
+            [] if roads.open => (severity, sentence),
+            [] => (Severity::Error, format!("{sentence}: no source and no connector leads to it")),
+            [_] => (severity, format!("{sentence}: {} would, but it is not plugged in", roads.plugs[0])),
+            _ => (severity, format!("{sentence}: {} would, but none of them is plugged in", roads.plugs.join(" or "))),
+        }
+    }
+
     /// Links every finding to the bad supply that explains it. Only after something new was found.
     pub(crate) fn find_causes(&mut self) {
         if self.lacking.is_empty() {
@@ -166,8 +211,11 @@ impl Core {
         }
         self.measure_depths();
         let unknown = self.blamed_on_unknown();
-        let causes: Vec<Option<usize>> =
-            unknown.into_iter().enumerate().map(|(index, part)| part.or_else(|| self.cause_of(index))).collect();
+        let causes: Vec<Option<usize>> = unknown
+            .into_iter()
+            .enumerate()
+            .map(|(index, part)| part.or_else(|| self.cause_of(index)).or_else(|| self.maker_of(index)))
+            .collect();
         for (finding, cause) in self.findings.iter_mut().zip(causes) {
             finding.cause = cause;
         }
@@ -185,6 +233,10 @@ impl Core {
                 if self.depths[next as usize] < self.depths[net as usize] && !found.contains(&next) {
                     found.push(next);
                 }
+            }
+            if self.depths[net as usize] == u32::MAX {
+                let more: Vec<u32> = self.behind_unknown(net).into_iter().filter(|next| !found.contains(next)).collect();
+                found.extend(more);
             }
         }
         found
@@ -229,21 +281,26 @@ impl Core {
         let lost = !fed && effect.severity < Severity::Error;
         // Something can be wrong with a charger or regulator that supplies its board all the same. It explains something only if a
         // supply at one of its pins is bad.
-        let is_named = |net: u32| {
-            let name = self.net_name(net);
-            self.findings.iter().any(|finding| finding.kind == Kind::Power && finding.nets.iter().any(|other| other == name))
-        };
         let is_bad = |net: u32| {
-            self.lacking[net as usize].is_some() || is_named(net) || self.net_volts(net).is_none_or(|volts| volts.abs() < DEAD)
+            self.lacking[net as usize].is_some()
+                || self.is_supply_trouble(net)
+                || self.net_volts(net).is_none_or(|volts| volts.abs() < DEAD)
         };
         let hurts = |finding: &Finding, net: u32| !finding.nets.is_empty() || is_bad(net);
+        // behind a part that is not in the library there is no telling how far from the source a net is, only which comes first
+        let own = self.nets_of(effect);
+        let comes_first = |finding: &Finding| {
+            let nets = self.nets_of(finding);
+            own.iter().all(|net| self.depths[*net as usize] == u32::MAX)
+                && !self.upstream(&nets).iter().any(|net| own.contains(net))
+        };
         let explains = |other: &usize| {
             let finding = &self.findings[*other];
             *other != index
                 && finding.kind == Kind::Power
                 && (lost && is_plug(finding) && finding.severity == Severity::Error
                     || self.nets_of(finding).iter().any(|net| feeds.contains(net) && hurts(finding, *net))
-                        && (!is_power || rank(*other) < rank(index)))
+                        && (!is_power || rank(*other) < rank(index) || comes_first(finding)))
         };
         (0..self.findings.len()).filter(explains).min_by_key(|other| rank(*other))
     }

@@ -37,7 +37,7 @@ out = ["#Y"]
 rows = ["D:D"]
 
 [[match]]
-when = [{ logic = ["1G34"], pins = 5 }]
+when = [{ logic = ["1G34"], pins = 5 }, { logic = ["1G34"], pins = 6 }]
 
 [[match.package]]
 footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
@@ -45,6 +45,13 @@ page = 3
 source = "pin functions"
 quote = ["N.C. 1", "A 2", "GND 3", "4 Y", "5 VCC"]
 pads = { 1 = "NC", 2 = "1A", 3 = "GND", 4 = "1Y", 5 = "VCC" }
+
+[[match.package]]
+footprint = ["*SON*6*", "*DFN*6*", "*QFN*6*", "*DRY*", "*DSF*"]
+page = 3
+source = "drawings of the DRY and DSF packages, 6 pads without leads"
+quote = ["N.C. 1", "A 2", "GND 3", "4 Y", "5 N.C.", "6 VCC"]
+pads = { 1 = "NC", 2 = "1A", 3 = "GND", 4 = "1Y", 5 = "NC", 6 = "VCC" }
 
 [[match]]
 when = [{ logic = ["2G34"], pins = 6 }]

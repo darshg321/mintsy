@@ -46,11 +46,11 @@ pads = { 1 = "GND", 2 = "IN", 3 = "OUT" }
 
 # The versions with a low output give less.
 [[match]]
-when = [{ id = ["MCP1700-{volts<2.5}02*", "MCP1700T-{volts<2.5}02*"] }]
+when = [{ id = ["MCP1700-{volts<2.5}02*", "MCP1700T-{volts<2.5}02*", "MCP1700x-{volts<2.5}0xx*"] }]
 [match.rules]
 dropout = { value = 0.15, page = 3, source = "DC characteristics, below 2.5 V, at 200 mA, typical", quote = "Dropout Voltage VIN - VOUT — 150 350 mV IL = 200 mA" }
 dropout_amps = { value = 0.2, page = 3, source = "DC characteristics, current of the dropout figure", quote = "150 350 mV IL = 200 mA" }
 amps_max = { value = 0.2, page = 3, source = "DC characteristics, below 2.5 V, maximum output current, at least", quote = "Current 200 — — For VR" }
 
 [[match]]
-when = [{ id = ["MCP1700-{volts}02*", "MCP1700T-{volts}02*"] }]
+when = [{ id = ["MCP1700-{volts}02*", "MCP1700T-{volts}02*", "MCP1700x-{volts}0xx*"] }]

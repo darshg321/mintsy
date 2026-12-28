@@ -1,0 +1,24 @@
+# Part numbering guide, page 1: "200 = 20.000 MHz". Pad connections, page 1: 1 and 3 In/Out, 2 and 4 Gnd. Crystals end at 54 MHz; larger numbers are
+# those of oscillators, like ECS-2033.
+name = "ECS crystals"
+description = "Crystals whose part number carries the frequency"
+manufacturer = "ECS Inc."
+parts = ["ECS-250-20-30B-AGL-TR", "ECS-200-20-30B-TR", "ECS-120-20-33-TR"]
+status = "tested"
+leaves_out = "start-up time, load capacitance, drift"
+model = "Crystal"
+kind = "passive"
+functions = { GND = ["NC*"] }
+
+[[datasheet]]
+title = "ECX-53B"
+url = "https://ecsxtal.com/store/pdf/ECX-53B.pdf"
+sha256 = "b1dcf7b7845adcc282e5b9eff71f249137aa20df8ab94a474e81ce8cb82cb74d"
+
+[[match]]
+when = [{ id = ["ECS-{mhz_tenths<700}-*"], pins = 4 }]
+pads = { 1 = "OSC1", 2 = "GND", 3 = "OSC2", 4 = "GND" }
+
+[[match]]
+when = [{ id = ["ECS-{mhz_tenths<700}-*"], pins = 2 }]
+pads = { 1 = "OSC1", 2 = "OSC2" }

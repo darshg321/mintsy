@@ -261,7 +261,15 @@ impl Wiring {
                 let at = index.get(&format!("{reference}.{role}"))?;
                 self.net(nets.get(&conductor[*at])?)
             };
-            let pins = roles.iter().map(|role| PinSpec { number: (*role).into(), name: (*role).into(), net: net(role) });
+            // a part that is made to be soldered has only the wires that somebody has soldered to it
+            let known = models::known(&plug.model).filter(|model| !model.external);
+            let is_supply = |role: &str| known.is_some_and(|model| model.supplies.iter().any(|(a, b)| [*a, *b].contains(&role)));
+            let is_there = |role: &&&str| known.is_none() || plug.wires.contains_key(**role) || is_supply(role);
+            let pins = roles.iter().filter(is_there).map(|role| PinSpec {
+                number: (*role).into(),
+                name: (*role).into(),
+                net: net(role),
+            });
             parts.push(PartSpec {
                 reference: reference.clone(),
                 value: if plug.value.is_empty() { plug.model.clone() } else { plug.value.clone() },
@@ -271,6 +279,7 @@ impl Wiring {
                 params: plug.params.clone(),
                 pins: pins.collect(),
                 gives: BTreeMap::new(),
+                takes: Vec::new(),
             });
         }
         Ok(parts)

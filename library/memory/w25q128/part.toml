@@ -59,4 +59,5 @@ quote = ["1 /CS", "2 DO (IO1)", "3 /WP (IO2)", "4 GND", "5 DI (IO0)", "6 CLK", "
 pads = { 1 = "CS", 2 = "DO", 3 = "WP", 4 = "GND", 5 = "DI", 6 = "CLK", 7 = "HOLD", 8 = "VCC" }
 
 [[match]]
-when = [{ id = ["W25Q128*"] }]
+# the versions with a W, like W25Q128JW, run on 1.8 V and answer with another ID
+when = [{ id = ["W25Q128", "W25Q128_*", "W25Q128-*", "W25Q128JV*", "W25Q128FV*", "W25Q128BV*"] }]

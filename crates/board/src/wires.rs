@@ -361,10 +361,20 @@ impl Core {
         found
     }
 
+    /// A supply with the capacitors of a supply: nothing makes edges there, though a chip may have its enable pin on it.
+    fn is_buffered(&self, net: u32) -> bool {
+        const FARADS: f64 = 1e-6;
+        let to_ground = |a: u32, b: u32| a == net && self.solver.is_ground(b);
+        self.capacitors.iter().any(|(a, b, farads)| *farads >= FARADS && (to_ground(*a, *b) || to_ground(*b, *a)))
+    }
+
     /// Voltages beyond what the inputs survive.
     fn check_overshoot(&mut self, index: u32) {
         let way = &self.wires.ways[index as usize];
         let (reply, sender, high) = (way.reply.clone(), PinId(way.mover.pin), way.high);
+        if self.is_buffered(self.net(sender)) {
+            return;
+        }
         for arrival in reply.pins.iter().filter(|arrival| arrival.pin != sender) {
             let Some((min, max)) = self.pin_info[arrival.pin.0 as usize].survives else { continue };
             for up in [true, false] {

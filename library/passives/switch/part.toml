@@ -13,6 +13,12 @@ when = [{ bridged = ["1", "2"], pins = 2 }]
 note = "joined by copper"
 params = { closed = true, latching = true }
 
+# What is made is the footprint: one with open pads stays open, though its symbol may be drawn bridged.
+[[match]]
+when = [{ footprint = ["*Jumper-2*_Open_*", "*Jumper-2*_Open"], pins = 2 }]
+note = "open: its footprint has no copper between the pads"
+params = { closed = false, latching = true }
+
 [[match]]
 when = [
   { symbol = ["*:SolderJumper_2_Bridged*", "*:Jumper_2_Bridged*", "*:NetTie_2*"], pins = 2 },

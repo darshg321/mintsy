@@ -53,6 +53,9 @@ pub struct PartSpec {
     /// Of a part without a model: what its pads may do to the rest of the board.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub gives: BTreeMap<String, Gives>,
+    /// Pads that need a supply, of a part whose model does not say so to the board: one without a model, or a processor.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub takes: Vec<String>,
 }
 
 /// What a pad of a part without a model may do, as far as its symbol tells. The likeliest to hold a net at a voltage comes first.

@@ -4,6 +4,7 @@
 use crate::copper::{Curve, Reply, changes, train};
 use crate::finding::Story;
 use crate::part::Ctx;
+use crate::pulls::rise_allowed;
 use crate::solver::{Mover, NONE};
 use crate::state::Core;
 use crate::{Clock, Fabric, Kind, Lanes, PartId, PinId, Rate, SerialByte, Severity, SpiTarget};
@@ -124,6 +125,8 @@ struct I2cWay {
     lines: [PinId; 2],
     pullers: [Mover; 2],
     hz: u32,
+    /// Whether somebody was there to hear it, so that it was judged.
+    has_listener: bool,
     /// Bytes since somebody looked.
     count: u64,
     /// A one after a zero is still a zero when it is taken.
@@ -186,6 +189,13 @@ fn seen(core: &Core, (reply, high): &(Rc<Reply>, f64), pin: PinId, up: bool) -> 
 /// When data that go either way are there for good.
 fn settled(core: &Core, reply: &(Rc<Reply>, f64), pin: PinId) -> Option<f64> {
     Some(seen(core, reply, pin, true)?.1.max(seen(core, reply, pin, false)?.1).max(0.0))
+}
+
+/// Seconds from 0.3 to 0.7 of where it ends.
+fn rise(volts: &[f32], step: f64) -> Option<f64> {
+    let last = volts.last().copied()?;
+    let at = |share: f32| volts.iter().position(|volts| *volts >= share * last).map(|n| n as f64 * step);
+    Some(at(0.7)? - at(0.3)?)
 }
 
 impl Core {
@@ -305,18 +315,19 @@ impl Core {
         late
     }
 
-    /// Whether ones on this I2C bus rise too late to be taken as ones.
-    pub fn i2c_way(&mut self, scl: PinId, sda: PinId, hz: u32) -> bool {
+    /// Whether ones on this I2C bus rise too late to be taken as ones. Without a listener there is nothing to say about it.
+    pub fn i2c_way(&mut self, scl: PinId, sda: PinId, hz: u32, has_listener: bool) -> bool {
         let pullers = [self.puller(scl), self.puller(sda)];
-        let known = |way: &&I2cWay| way.lines == [scl, sda] && way.pullers == pullers && way.hz == hz;
+        let known =
+            |way: &&I2cWay| way.lines == [scl, sda] && way.pullers == pullers && way.hz == hz && way.has_listener == has_listener;
         if let Some(way) = self.wires.transfers.i2c.iter().find(known) {
             return way.late;
         }
-        let late = self.work_out_i2c(pullers, hz).unwrap_or(false);
-        self.wires.transfers.i2c.push(I2cWay { lines: [scl, sda], pullers, hz, count: 0, late });
+        let late = self.work_out_i2c(pullers, hz, has_listener).unwrap_or(false);
+        self.wires.transfers.i2c.push(I2cWay { lines: [scl, sda], pullers, hz, has_listener, count: 0, late });
         late
     }
-    fn work_out_i2c(&mut self, [scl, sda]: [Mover; 2], hz: u32) -> Option<bool> {
+    fn work_out_i2c(&mut self, [scl, sda]: [Mover; 2], hz: u32, has_listener: bool) -> Option<bool> {
         let half = 0.5 / f64::from(hz.max(1));
         let slowest = |core: &mut Self, line: Mover| {
             let reply = core.pull_reply(line)?;
@@ -328,17 +339,11 @@ impl Core {
         let (data, pin, reply) = slowest(self, sda)?;
         // masters wait until the clock is really high, so a slow clock only makes the bus slower
         let late = I2C_HOLD.min(half / 2.0) + data > half + clock - I2C_SETUP.min(half / 4.0);
-        // from 0.3 to 0.7 of the supply
         let arrival = reply.0.pins.iter().find(|arrival| arrival.pin == pin)?;
-        let last = arrival.volts.last().copied()?;
-        let at = |share: f32| arrival.volts.iter().position(|volts| *volts >= share * last).map(|n| n as f64 * reply.0.step);
-        let rise = at(0.7)? - at(0.3)?;
-        let allowed = match hz {
-            0..=100_000 => 1000e-9,
-            100_001..=400_000 => 300e-9,
-            _ => 120e-9,
-        };
-        if late || rise > allowed {
+        let rise = rise(&arrival.volts, reply.0.step)?;
+        let allowed = rise_allowed(hz);
+        // a board without resistors of its own gets a finding that says so
+        if (late || rise > allowed) && has_listener && self.has_pull_ups([scl, sda].map(|line| PinId(line.pin))) {
             let (at, net) = (self.label(pin), self.net_name(self.net(pin)).to_owned());
             let severity = if late { Severity::Error } else { Severity::Warning };
             let curve =
@@ -351,6 +356,16 @@ impl Core {
             });
         }
         Some(late)
+    }
+
+    /// Seconds that the slowest pin on a line needs from 0.3 to 0.7 of the supply once everybody has let go of it. Only with copper.
+    pub fn rise_after_pull(&mut self, line: PinId) -> Option<f64> {
+        if !self.wires.is_on() {
+            return None;
+        }
+        let puller = self.puller(line);
+        let reply = self.pull_reply(puller)?.0;
+        reply.pins.iter().filter_map(|arrival| rise(&arrival.volts, reply.step)).max_by(f64::total_cmp)
     }
 
     /// A clock as a listener gets it: with twice the frequency if every edge rings, not at all if it never gets to the threshold.
