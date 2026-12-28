@@ -15,3 +15,7 @@ wires = { POS = ["J7.1", "J7.4"], NEG = ["J7.2", "J7.3"] }
 model = "UsbHost"
 value = "USB cable to a computer"
 wires = { VBUS = "J10.1", DM = "J10.2", DP = "J10.3", GND = "J10.4" }
+
+# The makers' own build of Marlin, from the release v4.1.0 of their repository. SOURCE.md says where it goes.
+[program.U5]
+file = "../../.ref/firmware/lumenpnp/v4-lumenpnp-firmware-00.bin"

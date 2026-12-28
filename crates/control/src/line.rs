@@ -86,6 +86,8 @@ fn listen(mut holder: Child, out: &Sender<Heard>) {
             break;
         }
     }
+    // a holder that is still writing hears in this way that nobody reads any more; else it would wait for room, and keep the port
+    drop(holder.stdout.take());
     let mut why = String::new();
     let _ = holder.stderr.take().map(|mut errors| errors.read_to_string(&mut why));
     let _ = holder.wait();
@@ -103,8 +105,11 @@ pub fn hold(words: &[String]) -> Result<(), String> {
     let mut port = linux::SerialPort::open(&path, baud).map_err(failed)?;
     // not every port has these lines
     let _ = port.set_lines(dtr == "1", rts == "1");
+    // it has to end whenever nobody listens, or the port would stay taken
     let mut output = io::stdout().lock();
-    let mut tell = |data: &[u8]| output.write_all(data).and_then(|()| output.flush()).is_ok();
+    let mut tell = |data: &[u8]| {
+        !linux::is_abandoned(&output) && (data.is_empty() || output.write_all(data).and_then(|()| output.flush()).is_ok())
+    };
     if !tell(&[OPEN]) {
         return Ok(());
     }
@@ -121,7 +126,7 @@ pub fn hold(words: &[String]) -> Result<(), String> {
     loop {
         let data = port.read().map_err(failed)?;
         let is_quiet = data.is_empty();
-        if !is_quiet && !tell(&data) {
+        if !tell(&data) {
             return Ok(());
         }
         let sent = port.write(&unsent).map_err(failed)?;
@@ -131,5 +136,36 @@ pub fn hold(words: &[String]) -> Result<(), String> {
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    /// Whether a process has this word on its command line.
+    fn runs(word: &str) -> bool {
+        let all = std::fs::read_dir("/proc").unwrap().flatten();
+        all.filter_map(|process| std::fs::read(process.path().join("cmdline")).ok())
+            .any(|words| words.split(|byte| *byte == 0).any(|other| other == word.as_bytes()))
+    }
+    fn until(what: &str, is_so: impl Fn() -> bool) {
+        let start = Instant::now();
+        while !is_so() {
+            assert!(start.elapsed() < Duration::from_secs(30), "waited in vain: {what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn a_holder_that_has_much_to_say_ends_too() {
+        // `yes` says its arguments again and again, and never looks at its input
+        let port = format!("/dev/boardsim-nobody-{}", std::process::id());
+        let mut line = RealLine::open(Path::new("yes"), &port, Line { baud: 9600, dtr: false, rts: false }).unwrap();
+        until("it starts", || runs(&port));
+        assert!(line.take().is_ok());
+        drop(line);
+        until("it ends", || !runs(&port));
     }
 }

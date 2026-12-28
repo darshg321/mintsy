@@ -192,7 +192,7 @@ impl<'a> Supplies<'a> {
     /// Resistance and inductance between members, seen from the first one: entry (i, j) is the voltage at i for a current into j.
     /// Members that the copper does not reach are left out: the numbers of those that remain come first.
     #[allow(clippy::type_complexity)]
-    fn matrices(&self, net: NetId, placed: &[Placed]) -> Option<(Vec<usize>, Vec<Vec<f64>>, Vec<Vec<f64>>)> {
+    pub fn matrices(&self, net: NetId, placed: &[Placed]) -> Option<(Vec<usize>, Vec<Vec<f64>>, Vec<Vec<f64>>)> {
         let supply = self.supply(net)?;
         let nodes = |both: &Both, pad: usize| both.network.node(pad).filter(|node| both.slow.reaches(*node));
         let found: Vec<(usize, usize, usize)> = placed
