@@ -292,8 +292,8 @@ pub fn plugs(world: &mut World, _args: &Args) -> Result {
         all.push(entry);
     }
     // a model that no board has used yet is not loaded only to be listed
-    let modules = library::Library::built_in()?.entries().iter().filter(|entry| entry.category == "modules");
-    let roles = |model: &str| models::known(model).map_or(json!("compiled when it is first used"), |model| json!(model.roles));
+    let modules = library::Library::built_in()?.heads().filter(|entry| entry.category == "modules");
+    let roles = |model: &str| models::known(model).map_or(json!("not loaded: `plug` without `wires` tells them"), |model| json!(model.roles));
     let known: Map<String, Value> = modules.map(|entry| (entry.model.clone(), roles(&entry.model))).collect();
     Ok(Answer::Now(json!({
         "plugs": all, "models_and_their_wires": known,

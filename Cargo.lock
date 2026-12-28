@@ -134,6 +134,7 @@ dependencies = [
  "kicad",
  "library",
  "linux",
+ "loader",
  "machine",
  "parts",
  "png",
