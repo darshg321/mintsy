@@ -4,7 +4,7 @@ use super::protocol::{Card, Pace, Reply, STANDARD_SECTORS, status};
 use super::store::{SECTOR, Store};
 use super::{fat, home, protocol::Answer};
 use crate::electrical::{Consumer, flag, wired};
-use board::{Ctx, Ns, Part, PartSpec, PinId, Severity, SpiTarget};
+use board::{Ctx, Ns, Part, PartSpec, PinId, Setting, Severity, SpiTarget};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::path::Path;
@@ -331,6 +331,9 @@ impl Part for SdCard {
             "leaves_out": "the 74 clocks before CMD0, write protection, locking, CPRM, wear. MISO is released at once when CS \
                            rises; some real cards need another clock for that",
         })
+    }
+    fn settings(&self) -> Vec<Setting> {
+        vec![Setting::switch("connected", "In the socket")]
     }
     fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         match key {

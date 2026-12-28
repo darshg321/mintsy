@@ -8,8 +8,8 @@ use crate::solver::{Drive, Edge, Lists, NONE};
 use crate::state::{Command, Core, Net, PartInfo, Pin, PinInfo, level_at};
 use crate::trace::TraceEvent;
 use crate::{
-    BoardSpec, Finding, Level, NetId, Ns, PartId, PartSpec, PinId, Screen, SerialByte, SerialPort, Severity, Sound, UsbFunction,
-    Wave,
+    BoardSpec, Finding, Level, NetId, Ns, PartId, PartSpec, PinId, Screen, SerialByte, SerialPort, Setting, Severity, Sound,
+    UsbFunction, Wave,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -159,6 +159,7 @@ impl Fabric {
                 traced: Level::Floating,
                 window: (f64::NEG_INFINITY, f64::INFINITY),
                 clocks: false,
+                watched: false,
             })
             .collect();
         let mut parts = Vec::new();
@@ -189,6 +190,7 @@ impl Fabric {
                     i2c: NONE,
                     ear: NONE,
                     processor,
+                    watched: false,
                 });
                 core.pin_info.push(PinInfo {
                     number: pin.number.clone(),
@@ -508,6 +510,11 @@ impl Fabric {
         self.settle();
         result
     }
+    /// What `set` offers for a part, in a form a page can make controls of.
+    pub fn settings(&self, reference: &str) -> Vec<Setting> {
+        let part = self.part(reference).and_then(|part| self.parts[part.0 as usize].as_ref());
+        part.map_or_else(Vec::new, |part| part.settings())
+    }
     /// Uses the USB device port of a part as the computer at the other end of its cable would; the part then gets to work
     /// on it. `None` when it has none.
     pub fn usb<R>(&mut self, reference: &str, action: impl FnOnce(&mut dyn UsbFunction) -> R) -> Option<R> {
@@ -702,8 +709,23 @@ impl Fabric {
                 self.call(part.0 as usize, |part, ctx| part.on_level(ctx, pin, level));
             }
         }
+        if self.core.nets[net as usize].watched {
+            self.raise_volts(net);
+        }
         if suspect {
             self.core.suspect(net);
+        }
+    }
+
+    /// The voltage of a net with watched pins moved. Those of the other nets are final too, whether told already or not.
+    fn raise_volts(&mut self, net: u32) {
+        let volts = self.core.net_volts(net);
+        for index in self.core.solver.net_pins.range(net) {
+            let id = self.core.solver.net_pins.at(index);
+            let Pin { watched, part, .. } = self.core.pins[id as usize];
+            if watched && self.core.part_info[part.0 as usize].powered {
+                self.call(part.0 as usize, |part, ctx| part.on_volts(ctx, PinId(id), volts));
+            }
         }
     }
 

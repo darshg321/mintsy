@@ -210,3 +210,24 @@ fn icey_uses_the_same_library() {
         assert!(!entry.generic && !entry.datasheet.is_empty(), "{}", line.reference);
     }
 }
+
+/// The real board works, so nothing there is an error. The card socket's shell pads have other numbers than the symbol, and
+/// IO6 ends at a test point that is only on the board.
+#[test]
+fn ultisense_has_small_mistakes_only() {
+    let path = std::env::home_dir().unwrap().join("coding/ultisense/Ultisense.kicad_sch");
+    let Some(loaded) = load(&path, Source::Schematic, &[]) else { return };
+    let found = |code: &str| {
+        let mut all = loaded.checks.iter().chain(&loaded.copper.findings).filter(|f| f.code == code);
+        let first = all.next().map(|f| (f.severity, f.refs.last().cloned().unwrap_or_default(), f.message.clone())).unwrap();
+        assert!(all.next().is_none(), "more than one {code}");
+        first
+    };
+    let (severity, part, message) = found("missing-pad");
+    assert_eq!((severity, part.as_str()), (board::Severity::Warning, "J3"), "{message}");
+    assert!(message.contains("pin 9") && message.contains("shell"), "{message}");
+    let (severity, part, message) = found("single-pin-net");
+    assert_eq!((severity, part.as_str()), (board::Severity::Info, "U1"), "{message}");
+    assert!(message.contains("the pad IO6 on the board"), "{message}");
+    assert!(loaded.checks.iter().chain(&loaded.copper.findings).all(|f| f.severity != board::Severity::Error));
+}

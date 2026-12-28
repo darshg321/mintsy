@@ -1,5 +1,5 @@
 //! Things that people, weather and coils move: thermistors, potentiometers, change-over switches and relays.
-use board::{Branch, Ctx, Part, PartSpec, PinId, Severity};
+use board::{Branch, Ctx, Part, PartSpec, PinId, Setting, Severity};
 use serde_json::{Value, json};
 
 fn number(key: &str, value: &Value) -> Result<f64, String> {
@@ -39,6 +39,9 @@ impl Part for Thermistor {
     }
     fn describe(&self) -> Value {
         json!({ "temperature_c": self.celsius, "ohms": self.ohms().round(), "leaves_out": "self-heating, tolerance" })
+    }
+    fn settings(&self) -> Vec<Setting> {
+        vec![Setting::number("temperature_c", "Temperature", [-40.0, 125.0], 1.0, "°C")]
     }
     fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         if key != "temperature_c" {
@@ -83,6 +86,9 @@ impl Part for Potentiometer {
     fn describe(&self) -> Value {
         json!({ "position": self.position, "ohms": self.ohms, "leaves_out": "logarithmic tapers, wiper resistance" })
     }
+    fn settings(&self) -> Vec<Setting> {
+        vec![Setting::number("position", "Position", [0.0, 1.0], 0.01, "")]
+    }
     fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         if key != "position" {
             return Err(format!("no setting named {key}"));
@@ -91,6 +97,11 @@ impl Part for Potentiometer {
         self.apply(ctx);
         Ok(())
     }
+}
+
+/// A count that may come as `3` or as `3.0`.
+pub(crate) fn whole(value: &Value, most: usize) -> Option<usize> {
+    value.as_f64().filter(|n| n.fract() == 0.0 && (0.0..=most as f64).contains(n)).map(|n| n as usize)
 }
 
 const CONTACT_OHMS: f64 = 0.05;
@@ -121,12 +132,16 @@ impl Part for Selector {
     fn describe(&self) -> Value {
         json!({ "position": self.position, "leaves_out": "contact bounce" })
     }
+    fn settings(&self) -> Vec<Setting> {
+        let last = self.throws.iter().rposition(Option::is_some);
+        last.map(|last| Setting::number("position", "Position", [0.0, last as f64 + 1.0], 1.0, "")).into_iter().collect()
+    }
     fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         if key != "position" {
             return Err(format!("no setting named {key}"));
         }
-        let position = value.as_u64().map(|n| n as usize).filter(|n| *n <= self.throws.len());
-        self.position = position.ok_or_else(|| format!("position is 0 to {}", self.throws.len()))?;
+        let most = self.throws.len();
+        self.position = whole(value, most).ok_or_else(|| format!("position is 0 to {most}"))?;
         for (index, throw) in self.throws.iter().enumerate() {
             match throw {
                 Some(throw) if index + 1 == self.position => ctx.close_branch(*throw, CONTACT_OHMS, 0.0),

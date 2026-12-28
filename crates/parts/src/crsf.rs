@@ -2,7 +2,7 @@
 //!
 //! Frame: address or sync byte, length of the rest, type, payload, CRC-8 (polynomial 0xD5) over type and payload.
 use crate::uart::{Transmitter, supply_range};
-use board::{Ctx, Ns, Part, PartSpec, PinId, SerialByte};
+use board::{Ctx, Ns, Part, PartSpec, PinId, SerialByte, Setting};
 use serde_json::{Map, Value, json};
 
 const BAUD: u32 = 420_000;
@@ -191,6 +191,9 @@ impl Part for CrsfReceiver {
             "channels": self.channels, "link": self.link, "quality": self.quality, "rate_hz": self.rate_hz, "frames": self.frames,
             "telemetry": self.telemetry, "telemetry_frames": self.telemetry_frames, "telemetry_errors": self.telemetry_errors,
         })
+    }
+    fn settings(&self) -> Vec<Setting> {
+        vec![Setting::switch("link", "Radio link")]
     }
     /// `channels`: list in microseconds. `roll`, `pitch`, `yaw`: -1 to 1, `throttle`: 0 to 1 (channel order AETR).
     /// `aux1`..`aux12`: microseconds, or true/false for a switch. `link`: true/false, or `{"quality": 0-100, "rssi_dbm": -50}`.

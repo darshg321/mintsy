@@ -3,7 +3,7 @@
 use super::shell::{self, Device, Framing, Io, REGISTERS};
 use super::{Light, Line, unknown};
 use crate::bmp280::{Noise, noise_factor};
-use board::{Ns, Part, PartSpec};
+use board::{Ns, Part, PartSpec, Setting};
 use library::Figures;
 use serde_json::{Value, json};
 
@@ -295,6 +295,9 @@ impl Device for Tcs34xx {
         });
         self.light.describe(&mut state);
         state
+    }
+    fn settings(&self) -> Vec<Setting> {
+        Light::SETTINGS.to_vec()
     }
     fn set(&mut self, _io: &mut Io, key: &str, value: &Value) -> Result<(), String> {
         if key == "noise" {
