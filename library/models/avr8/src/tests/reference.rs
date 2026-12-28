@@ -98,10 +98,10 @@ fn shows_what_a_program_says() {
     for _ in 0..seconds * 100 {
         rig.run(10_000_000);
         for event in rig.events() {
-            if let PinEvent::Serial { pin, byte, .. } = event {
-                if pin == wire {
-                    said.push(char::from(byte.value));
-                }
+            if let PinEvent::Serial { pin, byte, .. } = event
+                && pin == wire
+            {
+                said.push(char::from(byte.value));
             }
         }
     }

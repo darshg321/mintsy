@@ -2,7 +2,7 @@
 use super::rig::Rig;
 use board::{Control, PinEvent, Processor, SerialByte};
 use serde_json::json;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use testbench::part;
 
 const MS: u64 = 1_000_000;
@@ -12,7 +12,7 @@ fn file(name: &str) -> Option<PathBuf> {
     file.is_file().then_some(file)
 }
 
-fn with_cable(chip: &str, fuses: &str, program: &PathBuf) -> Rig {
+fn with_cable(chip: &str, fuses: &str, program: &Path) -> Rig {
     let host = [("VBUS", "V5"), ("GND", "GND"), ("DP", "D+"), ("DM", "D-")];
     Rig::load(chip, 16_000_000, fuses, program, vec![part("PC1", "UsbHost", "", json!({}), &host)])
 }
@@ -30,7 +30,7 @@ fn order(rig: &mut Rig, setup: [u8; 8], data: &[u8]) -> Result<Vec<u8>, String> 
             Control::Later => rig.run(MS / 8),
         }
     }
-    Err(format!("no answer: {} {}", rig.status(), rig.chip.soc.usb.as_ref().map_or(String::new(), |usb| usb.describe())))
+    Err(format!("no answer: {} {}", rig.status(), rig.chip.soc.usb.as_ref().map_or(String::new(), crate::usb::Usb::describe)))
 }
 
 fn device_descriptor(chip: &str, fuses: &str, program: &str) -> Option<[u16; 2]> {
@@ -139,13 +139,7 @@ fn a_chip_with_usb_is_a_serial_converter() {
         rig.run(MS / 2);
     }
     let state = format!("{} {}", rig.status(), rig.chip.soc.usb.as_ref().unwrap().describe());
-    assert_eq!(
-        String::from_utf8_lossy(&said),
-        "to the computer",
-        "{state} {:?} {:02X?}",
-        rig.board.findings(),
-        &rig.chip.data()[0x100..0x1A0]
-    );
+    assert_eq!(String::from_utf8_lossy(&said), "to the computer", "{state} {:?}", rig.board.findings());
     assert_eq!(rig.chip.usb().unwrap().bulk_out(4, b"to the board"), 12);
     rig.run(20 * MS);
     let transmit = rig.pin("PD3");

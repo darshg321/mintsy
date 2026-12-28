@@ -41,6 +41,7 @@ mod register {
     pub const UEBCHX: usize = 22;
     pub const UEINT: usize = 23;
 }
+#[allow(clippy::wildcard_imports)] // a list of numbers
 use register::*;
 
 // USBCON

@@ -163,7 +163,9 @@ pub fn image(flash: &[u16], eeprom: &[u8], fuses: [u8; 3], lock: u8) -> Vec<u8> 
         }
         offset += bytes;
     }
-    parts.iter().for_each(|(_, data)| file.extend(*data));
+    for (_, data) in parts {
+        file.extend(data);
+    }
     file
 }
 

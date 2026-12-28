@@ -49,7 +49,9 @@ impl Coupling {
         if farads < SMALLEST || pins.iter().any(|pin| is_supply(&ctx.net_name(*pin))) {
             return None;
         }
-        pins.iter().for_each(|pin| ctx.watch_volts(*pin));
+        for pin in pins {
+            ctx.watch_volts(pin);
+        }
         let branch = ctx.branch(pins[0], pins[1]);
         Some(Self { farads, pins, branch, volts: 0.0, since: None, before: None, jumps: (0, 0) })
     }
