@@ -96,8 +96,7 @@ fn a_drawn_antenna_is_found_and_solved_at_any_angle() {
         assert!(best.holds(862e6), "{best:?}");
         // the ground reaches 31 mm below, nothing else lies near; the boxes lie along the axes and say nothing for a board that is turned
         assert!(
-            degrees > 0.0 || 
-            around.beyond_edge < 0.05 && around.nearest.is_none() && (44.0..56.0).contains(&around.ground_mm[0]),
+            degrees > 0.0 || around.beyond_edge < 0.05 && around.nearest.is_none() && (44.0..56.0).contains(&around.ground_mm[0]),
             "{around:?}"
         );
     }

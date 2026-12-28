@@ -142,7 +142,7 @@ impl Sheets {
             .plates
             .iter()
             .filter(|plate| is_own(plate))
-            .map(|plate| plate.middle())
+            .map(Plate::middle)
             .map(|[x, y, _]| Point::new(x / M, y / M))
             .collect();
         let bounds = own.iter().map(|p| Bounds { min: *p, max: *p }).reduce(Bounds::joined);

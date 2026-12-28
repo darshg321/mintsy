@@ -304,7 +304,8 @@ impl Response {
     fn around(&self, hertz: f64) -> impl Iterator<Item = Driven> + '_ {
         let shifted = (-4..=4).map(move |i| self.at(hertz * (1.0 + SHIFT * f64::from(i) / 4.0)));
         shifted.flat_map(|driven| {
-            [0.75, 1.0, 1.5].map(|more| Driven { impedance: Complex::new(driven.impedance.re * more, driven.impedance.im), ..driven })
+            [0.75, 1.0, 1.5]
+                .map(|more| Driven { impedance: Complex::new(driven.impedance.re * more, driven.impedance.im), ..driven })
         })
     }
 

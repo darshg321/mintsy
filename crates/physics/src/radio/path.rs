@@ -36,6 +36,9 @@ pub struct ToAir {
     pub gain: Value,
 }
 
+/// The step before a net: its number, the pad where it was left, and the part in between.
+type Before = Option<(usize, usize, usize)>;
+
 /// An antenna with everything before it.
 #[derive(Debug, Clone)]
 pub struct Radio {
@@ -63,7 +66,6 @@ impl Lines<'_> {
             (range.len() == 2 && part != layout.pads[to].part && part != layout.pads[from].part).then_some((part, other))
         };
         // net, pad where it is entered, and the step before it
-        type Before = Option<(usize, usize, usize)>;
         let mut seen: Vec<(NetId, usize, Before)> = vec![(first, from, None)];
         let mut open = VecDeque::from([0]);
         let end = loop {
