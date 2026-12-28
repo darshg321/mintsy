@@ -46,7 +46,7 @@ impl Emitter {
         let mut emitter = Self { cable_m, board_m2: bounds[0] * bounds[1] * 1e-6, ..Self::default() };
         for (index, track) in layout.tracks.iter().enumerate() {
             let Some(net) = track.net.filter(|net| nets.contains(net)) else { continue };
-            let around = lines.copper.around(index);
+            let around = lines.around(index);
             let part = around.iter().map(|s| s.length_mm() * s.plane().map_or(OPEN_MM, |plane| plane.distance_mm));
             *emitter.loops.entry(net).or_default() += part.sum::<f64>() * 1e-6;
         }
@@ -56,7 +56,7 @@ impl Emitter {
             // the longest piece stands for the net
             let tracks = layout.tracks.iter().enumerate().filter(|(_, track)| track.net == Some(*net));
             let Some((index, track)) = tracks.max_by(|a, b| a.1.length().total_cmp(&b.1.length())) else { continue };
-            let around = lines.copper.around(index);
+            let around = lines.around(index);
             let height = around.iter().filter_map(|stretch| stretch.plane()).map(|plane| plane.distance_mm);
             let height = height.reduce(f64::min).unwrap_or(plane / 10.0);
             let round = |mm: f64| (mm * ALIKE).ceil().max(1.0) as u32;

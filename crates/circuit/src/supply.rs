@@ -102,6 +102,19 @@ fn rail(
             placed.push(Placed { supply, ground, member });
         }
     }
+    // The loop of a regulator damps what its inductance and the capacitors would do together. A large capacitor behind a resistance at the same
+    // place does it without a drop at rest.
+    let farads: f64 = placed
+        .iter()
+        .map(|place| match place.member {
+            Member::Capacitor { farad, .. } | Member::Load { farad, .. } => farad,
+            Member::Source { .. } => 0.0,
+        })
+        .sum();
+    if figures::regulates(owner) && farads > 0.0 {
+        let member = Member::Capacitor { farad: 10.0 * farads, ohms: (henry / farads).sqrt(), henry: 1e-12 };
+        placed.push(Placed { member, ..placed[0] });
+    }
     let ripple = ripple(circuit, owner, holder).inspect(|_| {
         // a place to put its current in
         placed.push(Placed { member: Member::Load { farad: 1e-12, ohms: 1.0, henry: 1e-10 }, ..placed[0] });

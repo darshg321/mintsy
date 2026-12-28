@@ -103,8 +103,9 @@ impl Plan {
         nets.dedup();
         Self { nets, pins, series }
     }
-    pub fn build(&self, lines: &Lines) -> Wiring {
-        Wiring::new(lines, &self.nets, &self.pins, &self.series)
+    /// `progress` hears which share is done.
+    pub fn build(&self, lines: &Lines, progress: &(dyn Fn(f64) + Sync)) -> Wiring {
+        Wiring::new_with(lines, &self.nets, &self.pins, &self.series, progress)
     }
 }
 

@@ -1,6 +1,7 @@
 //! What a pin is like electrically, where the entry of the part does not say: usual values for the kind of part, all in one place, with
 //! where they come from. An entry says it better: `pin_pf`, `rise_ns`.
 use board::PartSpec;
+use physics::ferrite::Bead;
 
 /// Input of a CMOS chip in a small package. Data sheets give 5 pF (STM32F405, table 48, `C_IO`), 6 pF at most (W25Q128JV, section 9.2), up
 /// to 10 pF for sensors on I2C (their largest).
@@ -15,8 +16,8 @@ pub const USUAL_RISE: f64 = 3e-9;
 /// Microcontrollers and FPGAs with their usual speed setting: 2.5 to 4 ns from 10 to 90 % into 30 pF for the STM32F405 at its fastest
 /// (table 50), about 2 ns for others of this size. From 0 to 100 % is a quarter more.
 const PROCESSOR_RISE: f64 = 3e-9;
-/// Logic of the LVC and AUP families and USB chips.
-const LOGIC_RISE: f64 = 2e-9;
+/// Logic of the LVC family and USB chips; entries of logic families have theirs from the IBIS models of TI, 0.4 to 1.7 ns.
+const LOGIC_RISE: f64 = 0.6e-9;
 /// A chip whose bus runs up to a clock cannot take longer for an edge than about this part of a period.
 const PERIOD_SHARE: f64 = 0.15;
 const SLOWEST_RISE: f64 = 10e-9;
@@ -48,15 +49,16 @@ pub fn output_rise(part: &PartSpec, is_processor: bool) -> f64 {
 
 // ---- supplies ----------------------------------------------------------------------------------------------------------------------
 
-/// What a regulator looks like above the frequencies at which it regulates, as an inductance. An estimate, no data sheet says it: a pass
-/// transistor of about half an ohm and a loop that is quick enough up to some 400 kHz give R/(2πf) = 200 nH. With the usual 10 to 20 µF at the
-/// output 0.3 A more then cost 30 to 40 mV for a moment, which is what the oscillograms of load steps in data sheets look like; without a
-/// capacitor there is nothing that delivers the current until the regulator notices.
-const REGULATOR_HENRY: f64 = 200e-9;
+/// What a regulator looks like above the frequencies at which it regulates, as an inductance. Load steps in data sheets give 80 to 400 nH for
+/// usual LDOs and 280 to 2750 nH for small converters (the entries that have `source_nh` say where); far more for the slowest LDOs.
+const LDO_HENRY: f64 = 300e-9;
+const CONVERTER_HENRY: f64 = 1000e-9;
 /// A pair of wires has about 0.7 µH for a metre: USB cable of a metre, leads of a battery of 10 cm.
 const CABLE_HENRY: f64 = 0.7e-6;
 const LEADS_HENRY: f64 = 70e-9;
-/// A switch, a bead at direct current, a diode: the way to the supply behind it.
+/// A bead gives way with the current through it; this much is usual behind one, amperes.
+const BEAD_AMPS: f64 = 0.1;
+/// A switch, a diode, a coil that nobody has named: the way to the supply behind it.
 const PASSED_HENRY: f64 = 20e-9;
 pub const ELECTROLYTIC_OHMS: f64 = 0.3;
 pub const ELECTROLYTIC_HENRY: f64 = 3e-9;
@@ -68,9 +70,16 @@ pub fn source_henry(part: &PartSpec) -> f64 {
     match part.model.as_str() {
         "UsbHost" | "UsbSupply" | "UsbCharger" => CABLE_HENRY,
         _ if part.external => LEADS_HENRY,
-        "Ldo" | "Buck" | "BuckSw" | "Boost" | "PowerPathCharger" | "LinearCharger" => REGULATOR_HENRY,
+        "Ldo" | "PowerPathCharger" | "LinearCharger" => LDO_HENRY,
+        "Buck" | "BuckSw" | "Boost" => CONVERTER_HENRY,
+        "Ferrite" => Bead::read(&part.value).map_or(PASSED_HENRY, |bead| bead.henry(BEAD_AMPS).value),
         _ => PASSED_HENRY,
     }
+}
+
+/// It holds its output by a loop.
+pub fn regulates(part: &PartSpec) -> bool {
+    matches!(part.model.as_str(), "Ldo" | "Buck" | "BuckSw" | "Boost" | "PowerPathCharger" | "LinearCharger")
 }
 
 /// Something that takes its current from a supply in steps.

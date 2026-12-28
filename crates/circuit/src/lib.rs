@@ -145,8 +145,13 @@ impl Circuit {
                 step(10);
                 emitter
             });
-            let wiring = plan.build(&lines);
-            step(40);
+            const WIRING: f64 = 40.0;
+            let told = AtomicU32::new(0);
+            let wiring = plan.build(&lines, &|share| {
+                let now = (share.clamp(0.0, 1.0) * WIRING) as u32;
+                step(now.saturating_sub(told.fetch_max(now, Ordering::AcqRel)));
+            });
+            step((WIRING as u32).saturating_sub(told.load(Ordering::Acquire)));
             store::Kept {
                 wiring,
                 rails: rails.join().unwrap_or_default(),

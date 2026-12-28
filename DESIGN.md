@@ -917,10 +917,10 @@ What a pin is like is asked from the entry first; usual values with their source
 | Figure | Meaning | Without it |
 |---|---|---|
 | `pin_pf` | capacitance of an input | 5 pF, plug-ins 12 pF with their wire |
-| `rise_ns` | an output's edge from 0 to 100 % without load | processors 3 ns, chips with a clock limit 0.15 of its period, at most 10 ns, logic 2 ns |
+| `rise_ns` | an output's edge from 0 to 100 % without load | processors 3 ns, chips with a clock limit 0.15 of its period, at most 10 ns, logic 0.6 ns |
 | `setup_ns`, `valid_ns` | data before the clock, clock to output of a bus | 0.2 and 0.35 of the shortest period |
 | `die_nf`, `pin_nh` | capacitance behind the supply pins, inductance of a ground pin | 10 nF processors, 1 nF others; by package |
-| `source_nh` | output of a regulator as an inductance above its bandwidth | 200 nH |
+| `source_nh` | output of a regulator as an inductance above its bandwidth | 300 nH for LDOs, 1000 nH for converters |
 | `switching_hz`, `coil_uh` | converter | 1 MHz, 2.2 µH or the value of the coil |
 | `cable_m` | cable of a plug-in | 1 m for USB and monitors, else 0.1 m |
 
