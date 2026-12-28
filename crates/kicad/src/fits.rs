@@ -206,8 +206,12 @@ fn display(component: &Component) -> Option<Found> {
     let supply = pins.iter().find(supply).map(|pin| format!("{}.{}", component.reference, pin.number)).into_iter().collect();
     let wires = [("VDD", supply), ("GND", contact(&["GND", "VSS"])), ("SCL", contact(&["SCL"])), ("SDA", contact(&["SDA"]))];
     let whole = wires.iter().all(|(_, ends): &(_, Vec<String>)| !ends.is_empty());
-    (is_header && whole && (4..=8).contains(&pins.len()))
-        .then(|| ("DISPLAY", plug("oled-module", "OLED display, 128 x 64", wires), false))
+    // with more signals than these it is meant for something else, like a GPS module with a compass
+    let net_at =
+        |end: &String| pins.iter().find(|pin| end.ends_with(&format!(".{}", pin.number))).and_then(|pin| pin.net.clone());
+    let nets: Vec<Option<String>> = wires.iter().flat_map(|(_, ends)| ends).map(net_at).collect();
+    let only = pins.iter().all(|pin| nets.contains(&pin.net));
+    (is_header && whole && only).then(|| ("DISPLAY", plug("oled-module", "OLED display, 128 x 64", wires), false))
 }
 
 /// Two contacts, one on ground and one on something that is called after a battery; or the drawing of a battery itself.
@@ -351,6 +355,7 @@ mod tests {
         assert_eq!(found(&[header]), one("DISPLAY-J3", "oled-module", false));
         assert_eq!(found(&[&header.replace("/SCL", "/TX")]), []);
         assert_eq!(found(&[&header.replace("J3", "U3")]), []);
+        assert_eq!(found(&[&format!("{header} 5=/TX 6=/RX")]), [], "for a GPS module with a compass");
     }
 
     #[test]

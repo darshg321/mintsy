@@ -66,10 +66,12 @@ impl Core {
     /// When a master starts to talk: whether the board has pull-ups, and if not, whether what there is will do. `late`: the wires have
     /// shown that ones do not arrive in time.
     pub(crate) fn judge_pulls(&mut self, [scl, sda]: [PinId; 2], hz: u32, late: bool) {
-        if self.judged_pulls.contains(&(scl, sda, hz)) {
+        // a program may switch the resistors in its pins on and off
+        let judged = ([scl, sda], hz, [self.puller(scl), self.puller(sda)]);
+        if self.judged_pulls.contains(&judged) {
             return;
         }
-        self.judged_pulls.push((scl, sda, hz));
+        self.judged_pulls.push(judged);
         let pulls = [self.pull_on(scl), self.pull_on(sda)];
         // the weaker one counts; a line without anything is not idle, which is said elsewhere
         let weakest = pulls.into_iter().filter(|pull| pull.on_board == 0.0);
