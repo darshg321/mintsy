@@ -848,7 +848,11 @@ a folder for any web server, also below another address. Everything is computed 
   (`web/store.js`). A project goes out as a zip file that the installed program opens once unpacked, and comes back the same way. Shown inside another page, nothing is kept.
 - **Library**: all entries are packed into the program, all models linked in. A model that somebody wrote himself needs the installed version, and so do USB for other programs, `exec`, sessions and MCP. Each says so where one would look for it.
 - **A panic ends the simulation there**, because the standard library for browsers cannot unwind. The page says what happened, and the projects are kept. On a computer it costs one part.
-- **Examples** (`crates/online/examples.toml`): one table for each, packed as projects by `examples/pack.rs`. `#example=NAME` in the address opens one. `boards/demo` is ours: drawn for this, with its own firmware.
+- **What takes seconds** does not hold the board up. A review goes to a worker of its own with a copy of the files (`LONG` in `far.rs`), which ends with it. The copper of a board is worked out in the worker of the
+  simulation, because the first signal needs it: the page says how far it is (`control::progress`), and the result is kept with the files of the page, under a key that is the same on every computer.
+- **Examples** (`crates/online/examples.toml`): one table for each, packed as projects by `examples/pack.rs`; `#NAME` in the address opens one. Each is switched on for half a second first and left out if it does not come up;
+  it can be given commands before (`first`), so that it arrives in that state, and it brings its copper with it. `boards/demo` and `boards/pico` are ours, drawn for this: one with its own firmware, one with MicroPython on a
+  Raspberry Pi Pico. A board or program of somebody else needs his licence, and `notice` goes along with it.
 
 Tests: `crates/online/tests/far.rs` (the worker's side, natively), `trial.mjs` with `examples/trial.rs` (a board gives the same to the bit in node and natively), `page.mjs` (the page in a browser without a window).
 
