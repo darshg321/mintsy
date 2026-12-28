@@ -41,8 +41,8 @@ methods! {
     SheetMesh {
         title: "sheet resistance on a mesh",
         source: "Ohm's law in thin sheets by finite volumes; resistivity of copper 1.724e-8 Ω·m at 20 °C, +0.393 % per kelvin (IEC 60028:1925)",
-        limits: "direct current; copper at 20 °C; a pad counts as one potential",
-        error: (0.93, 1.10)
+        limits: "direct current; copper at 20 °C; a pad counts as one potential; areas are drawn in cells of 0.05 to 0.2 mm, which matters for a few milliohms between small pads",
+        error: (0.85, 1.20)
     }
     TraceHeat {
         title: "temperature rise of a trace",
