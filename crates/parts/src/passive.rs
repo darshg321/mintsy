@@ -176,6 +176,8 @@ impl Part for UsbConnector {
             // USB Type-C spec table 4-36: a sink must hold CC between 0.2 V and 2.04 V when the source pulls it up,
             // which takes 5.1k to ground. Without a cable that resistor holds it at 0 V.
             let problem = match ctx.volts(*pin) {
+                // it leads somewhere that is dead now, like the pull-up of a port that supplies devices
+                None if ctx.pins_connected(*pin) > 0 => continue,
                 None => "has no resistor to ground".to_string(),
                 Some(v) if v > 2.04 => format!("is at {v:.2} V"),
                 _ => continue,

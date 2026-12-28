@@ -156,6 +156,8 @@ fn a_plug_can_be_out_from_the_start() {
     let parts = parts().into_iter().map(|part| PartSpec { pulled_out: part.reference == "M1", ..part }).collect();
     let mut fabric = board(parts);
     assert!(!fabric.is_plugged("M1") && fabric.is_plugged("BAT1"));
+    let told = ["M1", "BAT1", "R1"].map(|part| fabric.describe()["parts"][part]["plugged"].take());
+    assert_eq!(told, [json!(false), json!(true), Value::Null]);
     assert_eq!(fabric.describe()["parts"]["M1"]["state"], json!([]), "it never had a supply");
     fabric.plug("M1", true).unwrap();
     assert_eq!(fabric.describe()["parts"]["M1"]["state"], json!([true]));

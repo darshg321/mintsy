@@ -87,7 +87,7 @@ pub fn listed(findings: &[Finding], all: bool) -> Vec<Value> {
         let evidence: Map<String, Value> = f.evidence.iter().map(|e| (e.what.clone(), json!(e.shows))).collect();
         json!({
             "severity": f.severity, "kind": f.kind, "parts": f.parts, "nets": f.nets, "message": f.message, "evidence": evidence,
-            "first_at": seconds(f.first_ns), "times": f.count, "explains": follows(at),
+            "since": seconds(f.first_ns), "explains": follows(at),
             "because_of": f.cause.map(|cause| findings[cause].message.as_str()),
         })
     };

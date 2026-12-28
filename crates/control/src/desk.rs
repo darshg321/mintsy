@@ -276,9 +276,10 @@ mod tests {
     #[test]
     fn without_a_board_it_says_what_to_do() {
         let desk = Desk::new(Keep::Here, None);
+        let measure = || desk.call("measure", json!({ "at": "GND" }).as_object().unwrap().clone()).unwrap_err();
+        assert!(measure().contains("`load` one first"), "{}", measure());
         desk.choose("no-such-board-anywhere");
-        let error = desk.call("measure", json!({ "at": "GND" }).as_object().unwrap().clone()).unwrap_err();
-        assert!(error.contains("`load`") || error.contains("which board") || error.contains("no net"), "{error}");
+        assert!(measure().contains("no board called no-such-board-anywhere is running"), "{}", measure());
         assert!(desk.call("measure", Map::new()).unwrap_err().contains("needs at"));
     }
 }

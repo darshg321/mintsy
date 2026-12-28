@@ -12,11 +12,22 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+/// Names a folder of one's own for sessions, apart from all others on this computer.
+const SESSIONS: &str = "BOARDSIM_SESSIONS";
+
 /// Only this user can enter it.
 fn folder() -> Result<PathBuf, String> {
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|folder| folder.is_dir());
     let me = std::fs::metadata("/proc/self").map_err(|error| format!("/proc/self: {error}"))?.uid();
-    let folder = runtime.map_or_else(|| std::env::temp_dir().join(format!("boardsim-{me}")), |folder| folder.join("boardsim"));
+    let folder = |name: &str| std::env::var_os(name).map(PathBuf::from).filter(|folder| folder.is_dir());
+    let folder = if cfg!(test) {
+        // tests must not depend on the boards that somebody runs on this computer
+        std::env::temp_dir().join(format!("boardsim-test-{}", std::process::id()))
+    } else if let Some(own) = folder(SESSIONS) {
+        own
+    } else {
+        folder("XDG_RUNTIME_DIR")
+            .map_or_else(|| std::env::temp_dir().join(format!("boardsim-{me}")), |folder| folder.join("boardsim"))
+    };
     let failed = |error: std::io::Error| format!("{}: {error}", folder.display());
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&folder).map_err(failed)?;
     let own = std::fs::metadata(&folder).map_err(failed)?;

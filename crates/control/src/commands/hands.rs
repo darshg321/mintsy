@@ -15,8 +15,8 @@ type Result<T = Answer> = std::result::Result<T, String>;
 /// How long a finger stays on a button, in milliseconds.
 const PRESS_MS: f64 = 100.0;
 const LONGEST_MS: f64 = 60_000.0;
-/// The board gets this long to react before the answer: supplies fall and rise, processors start.
-const REACT: Ns = 200_000_000;
+/// The board gets this long to react before the answer, in milliseconds: supplies fall and rise, processors start.
+const REACT_MS: f64 = 200.0;
 
 /// What a hand can do to a part.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -100,13 +100,38 @@ fn wanted(world: &mut World, args: &Args, what: &str, fits: fn(Grip) -> bool) ->
     Err(format!("{why}; there are: {}", list(&fitting)))
 }
 
-/// Answers a moment later, with what is different then.
-fn react(world: &mut World, before: Moment, near: Vec<String>, mut result: Map<String, Value>) -> Answer {
-    Wait::until(world.now() + REACT, move |world| {
-        result.insert("changed".into(), before.changes(world, &near));
-        result.insert("time".into(), seconds(world.now()).into());
-        Ok(result.into())
-    })
+/// What was there before a hand came, to say afterwards what is different.
+struct Before {
+    moment: Option<Moment>,
+    near: Vec<String>,
+    react: Ns,
+}
+
+impl Before {
+    fn new(world: &mut World, near: Vec<String>, args: &Args) -> Result<Self> {
+        let react = milliseconds(args, "react", REACT_MS, 0.0)?;
+        Ok(Self { moment: (react > 0).then(|| Moment::now(world, &near)), near, react })
+    }
+    /// Answers when the board had time to react. Without that time it answers at once, and has nothing to compare.
+    fn answer(self, world: &mut World, mut result: Map<String, Value>) -> Answer {
+        let Some(moment) = self.moment else {
+            result.insert("time".into(), seconds(world.now()).into());
+            return Answer::Now(result.into());
+        };
+        Wait::until(world.now() + self.react, move |world| {
+            result.insert("changed".into(), moment.changes(world, &self.near));
+            result.insert("time".into(), seconds(world.now()).into());
+            Ok(result.into())
+        })
+    }
+}
+
+fn milliseconds(args: &Args, name: &str, otherwise: f64, least: f64) -> Result<Ns> {
+    let ms = args.number(name).unwrap_or(otherwise);
+    if !(least..=LONGEST_MS).contains(&ms) {
+        return Err(format!("{name}: {ms} is not between {least} and {LONGEST_MS} milliseconds"));
+    }
+    Ok((ms * 1e6) as Ns)
 }
 
 fn table(value: Value) -> Map<String, Value> {
@@ -115,23 +140,21 @@ fn table(value: Value) -> Map<String, Value> {
 
 pub fn press(world: &mut World, args: &Args) -> Result {
     let (part, _) = wanted(world, args, "button", |grip| grip == Grip::Button)?;
-    let ms = args.number("ms").unwrap_or(PRESS_MS);
-    if !(0.001..=LONGEST_MS).contains(&ms) {
-        return Err(format!("ms: {ms} is not between 0.001 and {LONGEST_MS}; `hold` keeps a button down"));
-    }
+    let time = milliseconds(args, "ms", PRESS_MS, 0.001)?;
     let near = vec![part.clone()];
-    let before = Moment::now(world, &near);
+    let pressing = Moment::now(world, &near);
+    let before = Before::new(world, near.clone(), args)?;
     world.board().set(&part, "closed", &json!(true))?;
     let let_go = move |world: &mut World| {
-        let while_pressed = before.changes(world, &near);
+        let while_pressed = pressing.changes(world, &near);
         // a press that `hold` turned into a longer one goes on
         if !world.settings.get(&(part.clone(), "closed".into())).is_some_and(|held| *held == true) {
             world.board().set(&part, "closed", &json!(false))?;
         }
-        let result = json!({ "pressed": part, "ms": ms, "while_pressed": while_pressed });
-        Ok(react(world, before, near, table(result)))
+        let result = json!({ "pressed": part, "ms": time as f64 / 1e6, "while_pressed": while_pressed });
+        Ok(before.answer(world, table(result)))
     };
-    Ok(Answer::Later(Wait { until: world.now() + (ms * 1e6) as Ns, early: None, then: Box::new(let_go) }))
+    Ok(Answer::Later(Wait { until: world.now() + time, early: None, then: Box::new(let_go) }))
 }
 
 pub fn hold(world: &mut World, args: &Args) -> Result {
@@ -142,11 +165,10 @@ pub fn release(world: &mut World, args: &Args) -> Result {
 }
 fn move_button(world: &mut World, args: &Args, down: bool) -> Result {
     let (part, _) = wanted(world, args, "button", |grip| grip == Grip::Button)?;
-    let near = vec![part.clone()];
-    let before = Moment::now(world, &near);
+    let before = Before::new(world, vec![part.clone()], args)?;
     world.set(&part, "closed", json!(down))?;
     let result = json!({ "button": part, "held": down });
-    Ok(react(world, before, near, table(result)))
+    Ok(before.answer(world, table(result)))
 }
 
 pub fn switch(world: &mut World, args: &Args) -> Result {
@@ -164,13 +186,12 @@ pub fn switch(world: &mut World, args: &Args) -> Result {
         (Grip::Knob, None) => return Err(format!("{part} turns from 0 to 1: say where to")),
         (_, Some(_)) => ("position", position.cloned().unwrap_or_default()),
     };
-    let near = vec![part.clone()];
-    let before = Moment::now(world, &near);
+    let before = Before::new(world, vec![part.clone()], args)?;
     world.set(&part, key, value)?;
     let now = world.state_of(&part)[key].take();
     let now = if key == "closed" { json!(if now == true { "closed" } else { "open" }) } else { now };
     let result = json!({ "switch": part, "position": now });
-    Ok(react(world, before, near, table(result)))
+    Ok(before.answer(world, table(result)))
 }
 
 // ---- plugs -------------------------------------------------------------------------------------------------------
@@ -213,7 +234,7 @@ fn move_plug(world: &mut World, args: &Args, into: bool) -> Result {
     }
     let near: Vec<String> =
         plugs.iter().flat_map(|plug| world.loaded.sits_at.get(plug).into_iter().flatten().take(1)).cloned().collect();
-    let before = Moment::now(world, &near);
+    let before = Before::new(world, near, args)?;
     let was: Vec<bool> = plugs.iter().map(|plug| world.board().is_plugged(plug)).collect();
     for plug in &plugs {
         world.plug(plug, into)?;
@@ -223,7 +244,7 @@ fn move_plug(world: &mut World, args: &Args, into: bool) -> Result {
         result.insert("note".into(), json!(if into { "it was in already" } else { "it was out already" }));
         return Ok(Answer::Now(result.into()));
     }
-    Ok(react(world, before, near, result))
+    Ok(before.answer(world, result))
 }
 
 /// Something that the board has never seen. Its wires are new, so everything is built again.

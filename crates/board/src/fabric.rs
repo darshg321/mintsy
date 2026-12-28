@@ -627,7 +627,7 @@ impl Fabric {
     pub fn findings(&self) -> &[Finding] {
         &self.core.findings
     }
-    /// `{name, time_ns, nets: {name: {volts}}, parts: {ref: {model, powered, state}}, findings: [...]}`
+    /// `{name, time_ns, nets: {name: {volts}}, parts: {ref: {model, powered, state}}, findings: [...]}`. A plug also has `plugged`.
     pub fn describe(&self) -> Value {
         let core = &self.core;
         let volts = |net: usize| core.net_volts(net as u32).map(|v| (v * 1e4).round() / 1e4);
@@ -639,10 +639,13 @@ impl Fabric {
             .zip(&self.parts)
             .map(|(info, part)| {
                 let state = part.as_ref().map(|p| p.describe());
-                (
-                    info.reference.clone(),
-                    json!({ "model": info.model, "external": info.external, "powered": info.powered, "state": state }),
-                )
+                let plugged = state.as_ref().and_then(|state| state["connected"].as_bool()).unwrap_or(true) && !info.loose;
+                let mut entry =
+                    json!({ "model": info.model, "external": info.external, "powered": info.powered, "state": state });
+                if info.external {
+                    entry["plugged"] = json!(plugged);
+                }
+                (info.reference.clone(), entry)
             })
             .collect();
         json!({ "name": self.name, "time_ns": core.now, "nets": nets, "parts": parts, "findings": core.findings })
