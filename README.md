@@ -114,6 +114,16 @@ its path, used and measured, but not `exec`, `program`, dropping a board, or wri
   zoom the board, Escape closes what is open.
 - What is open and which nets were recorded is kept per board in the browser. A part or net in the address (`#net=/SCL`) can be sent to somebody.
 
+## In a browser, without installing
+
+    rustup target add wasm32-unknown-unknown   # once; also wasm-bindgen and wasm-opt, see the script
+    tools/build-online.sh                      # makes target/online, a folder for any web server
+    python3 -m http.server -d target/online -b 127.0.0.1
+
+The app itself, computed in the browser of whoever opens it: nothing is sent anywhere. Drop the folder of a KiCad project on it or open an example; `#example=demo` in the address opens that one.
+Projects are kept by the browser. Download one from the menu, and `boardsim open` takes it once it is unpacked; dropped on the page, the zip file is a project there again. What it cannot do: give a board's USB
+to other programs, run your tools (`exec`), work for AI agents, and use models with code of your own. Which boards come with it stands in `crates/online/examples.toml`.
+
 ## For AI agents
 
 The same commands are tools of an MCP server on standard input and output. For Claude Code:

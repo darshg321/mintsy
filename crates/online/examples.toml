@@ -1,0 +1,8 @@
+# Boards that come with the online version. One table for each; `folder` has its board.toml, seen from the top of the sources. Everything
+# that belongs to it goes along: drawings, programs, parts of its own. What stands here is public, so a board of somebody else needs
+# his licence, and `notice` for the words that it asks for.
+[[example]]
+name = "demo"
+folder = "boards/demo"
+title = "Demo board"
+about = "A display, a sensor, a knob, buttons and lights. Its processor runs the real program."

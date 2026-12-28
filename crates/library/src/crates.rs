@@ -54,7 +54,7 @@ pub fn write(model: &str, example: Example, roles: &[String], into: &Path) -> Re
     }
     let name = id_of(model).replace('-', "_");
     let folder = into.join("models").join(&name);
-    if folder.exists() {
+    if host::fs::exists(&folder) {
         return Err(format!("{} is there already", folder.display()));
     }
     let find = |names: &[&str]| roles.iter().find(|role| names.contains(&role.as_str())).cloned();
@@ -91,8 +91,8 @@ pub fn write(model: &str, example: Example, roles: &[String], into: &Path) -> Re
     for (file, text) in [("Cargo.toml", CARGO), ("src/lib.rs", source), ("tests/chip.rs", test)] {
         let file = folder.join(file);
         let failed = |error: std::io::Error| format!("cannot write {}: {error}", file.display());
-        std::fs::create_dir_all(file.parent().unwrap_or(&folder)).map_err(failed)?;
-        std::fs::write(&file, fill(text)).map_err(failed)?;
+        host::fs::create_dir_all(file.parent().unwrap_or(&folder)).map_err(failed)?;
+        host::fs::write(&file, fill(text)).map_err(failed)?;
     }
     Ok(folder)
 }

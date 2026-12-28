@@ -21,29 +21,34 @@ pub struct Source {
 /// The library that belongs to this program: `$BOARDSIM_HOME/library`, the one beside an installed program, or else the one in
 /// the sources that it was compiled from. Nothing else is searched: a program built elsewhere must not take a library that
 /// merely happens to lie above it. A packed program does not know where its sources were (see tools/package.sh).
+///
+/// In a browser the page puts it at a fixed place in memory.
 pub fn library_folder() -> Option<PathBuf> {
+    if host::IN_BROWSER {
+        return Some(PathBuf::from("/library"));
+    }
     let home = std::env::var_os("BOARDSIM_HOME").filter(|home| !home.is_empty()).map(|home| PathBuf::from(home).join("library"));
-    let program = std::env::current_exe().ok().and_then(|program| program.canonicalize().ok());
+    let program = std::env::current_exe().ok().and_then(|program| host::fs::canonicalize(&program).ok());
     let folder = program.as_deref().and_then(Path::parent);
     let beside = folder.into_iter().flat_map(|folder| [folder.join("library"), folder.join("../share/boardsim/library")]);
     let sources = option_env!("BOARDSIM_SOURCES").map(|folder| Path::new(folder).join("library"));
     // somebody who names a folder means that one
-    let found = if home.is_some() { home } else { beside.chain(sources).find(|folder| folder.join("models").is_dir()) };
-    found.map(|folder| folder.canonicalize().unwrap_or(folder))
+    let found = if home.is_some() { home } else { beside.chain(sources).find(|folder| host::fs::is_dir(folder.join("models"))) };
+    found.map(|folder| host::fs::canonicalize(&folder).unwrap_or(folder))
 }
 
 /// Where the sources of `BoardSim` are that a model needs to be compiled, its `crates/board` and its `Cargo.toml`: around the
 /// library of the program.
 pub fn program_folder() -> Option<PathBuf> {
     let folder = library_folder()?.parent()?.to_owned();
-    (folder.join("crates/board/Cargo.toml").is_file() && folder.join("Cargo.toml").is_file()).then_some(folder)
+    (host::fs::is_file(folder.join("crates/board/Cargo.toml")) && host::fs::is_file(folder.join("Cargo.toml"))).then_some(folder)
 }
 
 /// The models of the program's own library and those of the user.
 pub(crate) fn standard_folders() -> Vec<PathBuf> {
     // the last folder counts most, here as for entries
     let all: Vec<PathBuf> = library_folder().into_iter().chain(user_folders()).collect();
-    all.into_iter().rev().map(|folder| folder.join("models")).filter(|folder| folder.is_dir()).collect()
+    all.into_iter().rev().map(|folder| folder.join("models")).filter(|folder| host::fs::is_dir(folder)).collect()
 }
 
 static OWN: RwLock<Option<PathBuf>> = RwLock::new(None);
@@ -56,16 +61,19 @@ pub fn use_own_folder(folder: Option<PathBuf>) {
 /// separated like those in a PATH. They need not exist.
 pub fn user_folders() -> Vec<PathBuf> {
     let chosen = OWN.read().unwrap_or_else(PoisonError::into_inner).clone();
-    let own = chosen.or_else(|| Some(std::env::home_dir()?.join(".config/boardsim/library")));
-    let named = std::env::var_os("BOARDSIM_LIBRARY").unwrap_or_default();
-    own.into_iter().chain(std::env::split_paths(&named).filter(|folder| !folder.as_os_str().is_empty())).collect()
+    let own = chosen.or_else(|| Some(host::home_dir()?.join(".config/boardsim/library")));
+    let named = std::env::var_os("BOARDSIM_LIBRARY").filter(|named| !named.is_empty());
+    // a browser has no such lists, not even a way to take them apart
+    let named: Vec<PathBuf> = named.map_or_else(Vec::new, |named| std::env::split_paths(&named).collect());
+    own.into_iter().chain(named.into_iter().filter(|folder| !folder.as_os_str().is_empty())).collect()
 }
 
 pub(crate) fn find<'a>(folders: impl Iterator<Item = &'a PathBuf>) -> Vec<Source> {
     let mut found: Vec<Source> = Vec::new();
     for folder in folders {
-        let items = std::fs::read_dir(folder).into_iter().flatten().flatten();
-        let mut crates: Vec<PathBuf> = items.map(|item| item.path()).filter(|path| path.join("Cargo.toml").is_file()).collect();
+        let items = host::fs::read_dir(folder).into_iter().flatten().flatten();
+        let mut crates: Vec<PathBuf> =
+            items.map(|item| item.path()).filter(|path| host::fs::is_file(path.join("Cargo.toml"))).collect();
         crates.sort();
         found.extend(crates.into_iter().filter_map(|folder| read(&folder)));
     }
@@ -73,7 +81,7 @@ pub(crate) fn find<'a>(folders: impl Iterator<Item = &'a PathBuf>) -> Vec<Source
 }
 
 fn table(file: &Path) -> Option<Table> {
-    std::fs::read_to_string(file).ok()?.parse().ok()
+    host::fs::read_to_string(file).ok()?.parse().ok()
 }
 
 fn read(folder: &Path) -> Option<Source> {
@@ -106,7 +114,7 @@ impl Source {
     }
     /// One sentence for somebody who has a board with this part in front of him.
     pub(crate) fn why_not_built(&self, file: &Path) -> String {
-        let others = file.parent().map(std::fs::read_dir).into_iter().flatten().flatten().flatten();
+        let others = file.parent().map(host::fs::read_dir).into_iter().flatten().flatten().flatten();
         let older = others.into_iter().any(|item| item.file_name().to_string_lossy().starts_with(&format!("{}-", self.name)));
         let state =
             if older { "has been changed since it was compiled" } else { "has not been compiled for this version of BoardSim" };
@@ -166,7 +174,7 @@ fn sum_of(folder: &Path) -> u64 {
     let mut hasher = DefaultHasher::new();
     for file in files {
         file.strip_prefix(folder).unwrap_or(&file).hash(&mut hasher);
-        std::fs::read(&file).unwrap_or_default().hash(&mut hasher);
+        host::fs::read(&file).unwrap_or_default().hash(&mut hasher);
     }
     hasher.finish()
 }
@@ -184,7 +192,7 @@ fn used_by(folder: &Path, program: Option<&Workspace>) -> Vec<PathBuf> {
             _ => (folder, wish.get("path")?),
         };
         let place = base.join(path.as_str()?);
-        Some(place.canonicalize().unwrap_or(place))
+        Some(host::fs::canonicalize(&place).unwrap_or(place))
     };
     wishes.filter_map(place).collect()
 }
@@ -206,11 +214,11 @@ impl Workspace {
 
 /// Sources and data of a crate; not its tests, which do not change what is built.
 fn files_in(folder: &Path, found: &mut Vec<PathBuf>) {
-    for item in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+    for item in host::fs::read_dir(folder).into_iter().flatten().flatten() {
         let (path, name) = (item.path(), item.file_name());
         let skipped =
             ["target", "tests", "examples"].iter().any(|skipped| name == *skipped) || name.to_string_lossy().starts_with('.');
-        match path.is_dir() {
+        match host::fs::is_dir(&path) {
             true if !skipped => files_in(&path, found),
             false if !skipped => found.push(path),
             _ => {}

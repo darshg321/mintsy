@@ -150,7 +150,7 @@ struct Toolchain {
     cargo: PathBuf,
     /// Name of the toolchain for `rustup`, if another one than usual is needed.
     release: Option<String>,
-    /// The sources of BoardSim.
+    /// The sources of `BoardSim`.
     program: PathBuf,
 }
 
@@ -173,6 +173,9 @@ pub fn can_build() -> Result<(), String> {
 
 impl Toolchain {
     fn find() -> Result<Self, BuildError> {
+        if host::IN_BROWSER {
+            return Err(error("a browser cannot compile models: that takes the installed BoardSim"));
+        }
         let Some(cargo) = tool("cargo") else {
             return Err(error(
                 "this computer has no Rust compiler to do that: install one from https://rustup.rs. Parts without code of their own \
@@ -183,7 +186,7 @@ impl Toolchain {
             program_folder().ok_or_else(|| error("the sources of BoardSim that this takes are not beside the library"))?;
         // "rustc 1.101.0 (4fe83d837 2026-12-22)"
         let there = tool("rustc").and_then(|rustc| Command::new(rustc).arg("--version").current_dir(&program).output().ok());
-        let there = there.map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned()).unwrap_or_default();
+        let there = there.map_or_default(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned());
         let release = |text: &str| text.split(' ').nth(1).map(str::to_owned);
         let wanted = release(env!("BUILT_WITH")).filter(|_| there != env!("BUILT_WITH"));
         if let Some(wanted) = &wanted

@@ -355,10 +355,10 @@ pub enum TextKind {
 impl Layout {
     /// Reads the board, and the rules of the project beside it.
     pub fn load(path: &Path) -> Result<Self> {
-        let text = std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+        let text = host::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
         let mut layout = Self::parse(&text).with_context(|| format!("cannot understand {}", path.display()))?;
         let project = path.with_extension("kicad_pro");
-        if project.is_file() {
+        if host::fs::is_file(&project) {
             match Rules::load(&project) {
                 Ok(rules) => layout.rules = rules,
                 Err(error) => layout.notes.push(format!("the design rules of the project cannot be read: {error:#}")),

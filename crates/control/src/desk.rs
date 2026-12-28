@@ -2,17 +2,18 @@
 use crate::args::Args;
 use crate::commands::{Command, Does, all, compile, find, plan};
 use crate::config::{Usual, use_folders};
-use crate::session::Session;
-use crate::wire::{Remote, Served, known, on_board, plain, running as running_boards};
+use crate::session::{Session, on_board};
+use crate::wire::{Remote, Served, known, plain, running as running_boards};
 use crate::world::World;
+use host::time::{Duration, Instant};
 use project::Project;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::{Command as Process, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
 
 /// Where a loaded board lives.
 #[derive(Debug, Clone)]
@@ -21,6 +22,12 @@ pub enum Keep {
     Here,
     /// In a program of its own in the background: this one ends after a command. Started as `PROGRAM serve NAME ARGUMENTS`.
     Apart(PathBuf),
+}
+
+/// What `Desk::ask` returns.
+pub enum Asked {
+    Now(Result<Value, String>),
+    Later(Receiver<Result<Value, String>>),
 }
 
 struct Own {
@@ -86,7 +93,7 @@ impl Desk {
         own.values().for_each(|own| own.session.end());
         let start = Instant::now();
         while own.values().any(|own| !own.session.live().ended) && start.elapsed() < END_LIMIT {
-            std::thread::sleep(Duration::from_millis(5));
+            host::thread::sleep(Duration::from_millis(5));
         }
     }
     /// The chosen board, if this program runs it.
@@ -111,6 +118,22 @@ impl Desk {
             !ended
         });
         boards.own.len()
+    }
+
+    /// As `call`, for whoever cannot wait while time passes on the board. Boards without a thread also need `turn` for that.
+    pub fn ask(self: &Arc<Self>, name: &str, given: Map<String, Value>) -> Asked {
+        let ask = || {
+            let command = find(name)?;
+            let args = Args::new(command.name, command.args, given.clone()).ok()?;
+            let is_for_a_board = match command.does {
+                Does::Board(_) => true,
+                Does::Either(..) => args.text("board").is_none(),
+                _ => false,
+            };
+            let session = self.session().filter(|(_, session)| is_for_a_board && !session.live().ended);
+            session.and_then(|(_, session)| session.ask(command, args).ok())
+        };
+        ask().map_or_else(|| Asked::Now(self.call(name, given.clone())), Asked::Later)
     }
 
     pub fn call(self: &Arc<Self>, name: &str, given: Map<String, Value>) -> Result<Value, String> {
@@ -338,9 +361,10 @@ fn target(args: &Args) -> Result<Target, String> {
         if start.elapsed() > PATIENCE {
             return Err(format!("{} is in use by a program that does not answer", project.folder().display()));
         }
-        std::thread::sleep(Duration::from_millis(20));
+        host::thread::sleep(Duration::from_millis(20));
     }
-    let name = wanted.unwrap_or_else(|| project.name());
+    // sessions have plain names, folders may have others
+    let name = wanted.unwrap_or_else(|| plain(&project.name()));
     Ok(Target::Project { project, name, is_new })
 }
 
@@ -354,10 +378,10 @@ fn target_again(target: &Target) -> Option<String> {
 fn load_apart(program: &PathBuf, mut given: Map<String, Value>, target: &Target) -> Result<String, String> {
     let board = match target {
         Target::Project { project, .. } => project.folder().to_owned(),
-        _ => std::path::absolute(kicad::expand_home(given["board"].as_str().unwrap_or_default()))
+        _ => host::fs::absolute(kicad::expand_home(given["board"].as_str().unwrap_or_default()))
             .map_err(|error| error.to_string())?,
     };
-    let folder = if board.is_dir() { Some(board.as_path()) } else { board.parent() };
+    let folder = if host::fs::is_dir(&board) { Some(board.as_path()) } else { board.parent() };
     let of_folder = || plain(&folder.and_then(|folder| folder.file_name()).unwrap_or_default().to_string_lossy());
     let first = target.name().map_or_else(of_folder, str::to_owned);
     let taken = running_boards();
@@ -365,11 +389,12 @@ fn load_apart(program: &PathBuf, mut given: Map<String, Value>, target: &Target)
     given.insert("board".into(), json!(board));
     given.insert("name".into(), json!(name));
     given.remove("project"); // it is made
-    let said = std::env::temp_dir().join(format!("boardsim-{}-{name}.txt", std::process::id()));
+    let said = host::temp_dir().join(format!("boardsim-{}-{name}.txt", host::process_id()));
     let failed = |error: std::io::Error| format!("cannot start {}: {error}", program.display());
-    let log = std::fs::File::create(&said).map_err(failed)?;
+    let log = std::fs::OpenOptions::new().write(true).create(true).truncate(true).open(&said).map_err(failed)?;
     let mut process = Process::new(program);
     process.args(["serve", &name, &Value::Object(given).to_string()]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(log);
+    #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut process, 0); // Ctrl-C here does not reach it
     let mut child = process.spawn().map_err(failed)?;
     let started = Instant::now();
@@ -380,7 +405,7 @@ fn load_apart(program: &PathBuf, mut given: Map<String, Value>, target: &Target)
             break Ok(name);
         }
         if child.try_wait().map_err(failed)?.is_some() {
-            let said = std::fs::read_to_string(&said).unwrap_or_default();
+            let said = host::fs::read_to_string(&said).unwrap_or_default();
             break Err(said.trim().trim_start_matches("boardsim: ").to_owned());
         }
         if started.elapsed() > START_LIMIT {
@@ -388,9 +413,9 @@ fn load_apart(program: &PathBuf, mut given: Map<String, Value>, target: &Target)
             let _ = child.wait();
             break Err(format!("the board did not start within {} s", START_LIMIT.as_secs()));
         }
-        std::thread::sleep(Duration::from_millis(10));
+        host::thread::sleep(Duration::from_millis(10));
     };
-    let _ = std::fs::remove_file(said);
+    let _ = host::fs::remove_file(said);
     result
 }
 

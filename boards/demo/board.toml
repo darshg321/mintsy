@@ -1,0 +1,13 @@
+# The demo of boardsim: a board of ours with everything one can press, turn and read. `firmware/build.sh` makes its program.
+[board]
+name = "Demo"
+schematic = "hardware/Demo.kicad_sch"
+
+[program.U1]
+file = "firmware/demo.elf"
+build = "boards/demo/firmware/build.sh"
+
+[plugs.USB1]
+model = "UsbHost"
+value = "USB-C cable to a computer"
+wires = { VBUS = ["J1.A4", "J1.A9", "J1.B4", "J1.B9"], GND = ["J1.A1", "J1.A12", "J1.B1", "J1.B12"], DP = "J1.A6", DM = "J1.A7", CC = "J1.A5" }

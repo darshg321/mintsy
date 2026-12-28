@@ -22,6 +22,10 @@ mod transfer;
 pub mod usbip;
 #[cfg(target_os = "linux")]
 pub mod vhci;
+#[cfg(not(target_os = "linux"))]
+#[path = "no_vhci.rs"]
+pub mod vhci;
+#[cfg(target_os = "linux")]
 mod watchdog;
 
 pub use acts::Acts;
