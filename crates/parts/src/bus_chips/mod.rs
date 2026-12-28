@@ -15,7 +15,7 @@ mod ssd1306;
 mod st25dv;
 mod tcs34xx;
 
-use board::{Branch, Ns, Part, PartSpec, PinId};
+use board::{Branch, Ns, Part, PartSpec, PinId, Setting};
 use serde_json::{Value, json};
 use shell::Io;
 
@@ -64,6 +64,10 @@ impl Default for Air {
 }
 
 impl Air {
+    const SETTINGS: [Setting; 2] = [
+        Setting::number("temperature_c", "Air temperature", [-40.0, 125.0], 0.1, "°C"),
+        Setting::number("humidity_rh", "Humidity", [0.0, 100.0], 0.5, "%"),
+    ];
     /// True if the setting was one of the air's.
     fn set(&mut self, key: &str, value: &Value) -> Result<bool, String> {
         match key {
@@ -103,6 +107,7 @@ impl Default for Field {
 }
 
 impl Field {
+    const SETTINGS: [Setting; 1] = [Setting::number("heading", "Heading", [0.0, 360.0], 1.0, "°")];
     /// Mid-latitude field, 20 uT along the ground and 45 uT into it, on a level sensor with X forward, Y left and Z up
     /// that points `degrees` clockwise from north.
     fn pointing(degrees: f64) -> Self {
@@ -171,6 +176,11 @@ impl Default for Light {
 }
 
 impl Light {
+    const SETTINGS: [Setting; 3] = [
+        Setting::number("light_lux", "Light", [0.0, 100e3], 1.0, "lux"),
+        Setting::color("light_color", "Colour of the light"),
+        Setting::number("ir_uw_cm2", "Infrared", [0.0, 1000.0], 1.0, "µW/cm²"),
+    ];
     /// Lumen per watt at the three wavelengths: 683 times the CIE 1931 luminosity function.
     const EFFICACY: [f64; 3] = [301.3, 541.7, 50.5];
 

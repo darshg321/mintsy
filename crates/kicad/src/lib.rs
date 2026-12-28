@@ -15,6 +15,7 @@ mod sexpr;
 mod values;
 mod wiring;
 
+pub use cli::run_kicad;
 pub use copper::CopperReport;
 pub use identify::{Coverage, Status};
 pub use layout::{Copper, CopperKind, Footprint, Layout, Pad};
@@ -26,7 +27,7 @@ use harness::{Harness, Override};
 use identify::Identified;
 use library::models;
 use netlist::Netlist;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use wiring::Wiring;
@@ -131,6 +132,7 @@ pub fn load_board(path: &Path, source: Source, faults: &[String]) -> Result<Load
     let (netlist, aliases) = routed.unwrap_or((netlist, BTreeMap::new()));
 
     let mut built = build(&library, &harness, netlist, aliases, faults)?;
+    find_test_points(&mut built, &layout);
     built.spec.name = harness.name;
     Ok(Loaded {
         spec: built.spec,
@@ -145,6 +147,19 @@ pub fn load_board(path: &Path, source: Source, faults: &[String]) -> Result<Load
         pcb: harness.pcb,
         library,
     })
+}
+
+/// Footprints that are only on the board are mostly test points. A net that goes to one of them goes somewhere.
+fn find_test_points(built: &mut Built, layout: &Layout) {
+    let drawn: BTreeSet<&str> = built.coverage.iter().map(|part| part.reference.as_str()).collect();
+    for check in built.checks.iter_mut().filter(|check| check.code == checks::SINGLE_PIN_NET) {
+        let on_net = |pad: &&Pad| pad.net.is_some() && pad.net.as_ref() == check.refs.first();
+        let extra = layout.pads.iter().filter(on_net).find(|pad| !drawn.contains(pad.reference.as_str()));
+        if let Some(pad) = extra {
+            check.severity = Severity::Info;
+            check.message = check.message.replace(checks::NOWHERE, &format!("it goes to the pad {} on the board", pad.reference));
+        }
+    }
 }
 
 /// The part library for a board: built in, then the user's folders, then `library/` next to its harness file.

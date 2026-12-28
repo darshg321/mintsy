@@ -7,7 +7,7 @@ mod interrupts;
 mod registers;
 
 use crate::bmp280::{Noise, noise_factor};
-use board::{Ctx, I2cTarget, Level, Ns, Part, PartSpec, PinId, Severity, SpiTarget};
+use board::{Ctx, I2cTarget, Level, Ns, Part, PartSpec, PinId, Setting, Severity, SpiTarget};
 use fifo::{Fifo, Layout, Packet, Stored};
 use interrupts::IntLine;
 use library::Figures;
@@ -631,6 +631,13 @@ impl Part for Icm42688p {
         })
     }
 
+    fn settings(&self) -> Vec<Setting> {
+        vec![
+            Setting::vector("gyro_dps", "Rotation", 2000.0, 1.0, "°/s"),
+            Setting::vector("accel_g", "Acceleration", 4.0, 0.01, "g"),
+            Setting::number("temperature_c", "Temperature", [-40.0, 85.0], 0.1, "°C"),
+        ]
+    }
     fn set(&mut self, _ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         let vector = || -> Result<[f64; 3], String> {
             let numbers: Vec<f64> = value.as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
