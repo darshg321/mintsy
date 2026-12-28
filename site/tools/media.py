@@ -50,6 +50,15 @@ SHOTS = {
                   "away", "wait:0.6"],
     },
     "review": {"board": DEMO, "size": WIDE, "steps": ["wait:2", "bottom:330", "tool:Review", "wait:3"]},
+    # The clock line that is too long: what is wrong, the waveform, and the answer of the button that runs the board once more with ideal wires.
+    "layout": {
+        "board": "boards/long-clock", "size": WIDE,
+        "steps": ["wait:4", "key:Ctrl+Shift+D", "wait:0.5", "go:Is it the layout?,0", "click", "until:comes from the layout", "away", "wait:0.5"],
+    },
+    "radiation": {
+        "board": DEMO, "size": WIDE,
+        "steps": ["wait:4", "key:Ctrl+Shift+A", "wait:0.5", "go:Listen,0", "click", "until:Listen again", "away", "wait:0.5"],
+    },
     "demo": {"board": DEMO, "size": WIDE, "steps": ["wait:2.5"]},
 }
 # One portrait of every board in data/boards.json.
@@ -140,4 +149,5 @@ def main():
                     (MEDIA / "media.json").write_text(json.dumps(dict(sorted(sizes.items())), indent=1) + "\n")
 
 
-main()
+if __name__ == "__main__":
+    main()
