@@ -305,8 +305,8 @@ fn target(args: &Args) -> Result<Target, String> {
         }
         (None, None) => {
             return Err(format!(
-                "no project yet for {board}. Its folder is for the user to choose: `project` with a folder keeps everything there, \
-                 `temporary` keeps nothing"
+                "no project yet for {board}. Where everything about this board is kept is for the user to say: `project` with a folder \
+                 (--project DIR). `temporary` (--temporary) keeps nothing"
             ));
         }
     };

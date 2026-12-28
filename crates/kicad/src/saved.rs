@@ -49,7 +49,9 @@ impl Harness {
                 own["pins"] = json!(program.pins);
             }
             if let Some(origin) = self.origins.get(&program.processor) {
-                (own["from"], own["loaded"]) = (json!(origin.from), json!(origin.loaded));
+                let from = Path::new(&origin.from);
+                let from = if from.is_absolute() { short(from, folder) } else { origin.from.clone() };
+                (own["from"], own["loaded"]) = (json!(from), json!(origin.loaded));
             }
             (program.processor.clone(), own)
         });

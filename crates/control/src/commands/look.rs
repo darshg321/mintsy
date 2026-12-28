@@ -4,6 +4,7 @@ use super::library::{brief, missing_in};
 use super::meter::rounded;
 use crate::args::Args;
 use crate::session::seconds;
+use crate::wire::known;
 use crate::world::{Plan, World};
 use board::{Finding, Kind, Ns, PartSpec, Severity};
 use kicad::Changes;
@@ -14,9 +15,16 @@ use std::path::PathBuf;
 
 type Result<T = Answer> = std::result::Result<T, String>;
 
+/// A board that is only looked at: a path, or the name of a project, as which it is taken as it came from the factory.
+pub fn board_path(board: &str) -> PathBuf {
+    let is_name = !board.contains('/');
+    let project = known().ok().filter(|_| is_name).and_then(|known| known.named(board));
+    project.map_or_else(|| kicad::expand_home(board), |project| project.board_file())
+}
+
 pub fn plan(args: &Args) -> Plan {
     let changes = Changes { faults: args.texts("faults"), ..Changes::default() };
-    Plan { path: PathBuf::from(args.must("board")), changes, blank: args.flag("blank") }
+    Plan { path: board_path(args.must("board")), changes, blank: args.flag("blank") }
 }
 
 /// Time to come up without programs: supplies, oscillators, and whatever a chip notices about its surroundings.
