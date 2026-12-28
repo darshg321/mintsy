@@ -10,6 +10,7 @@ workspace = true
 [dependencies]
 kit.workspace = true
 board.workspace = true
+host.workspace = true
 loader.workspace = true
 serde_json.workspace = true
 

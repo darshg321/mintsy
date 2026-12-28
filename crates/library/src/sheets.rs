@@ -51,7 +51,7 @@ impl Datasheet {
         }
         format!("{}.pdf", name.trim_end_matches(['-', '.']))
     }
-    /// "https://www.ti.com/lit/ds/symlink/tmp117.pdf?ts=1" -> "tmp117"
+    /// "<https://www.ti.com/lit/ds/symlink/tmp117.pdf?ts=1>" -> "tmp117"
     pub fn name_in_link(&self) -> String {
         let last = self.url.split(['?', '#']).next().and_then(|link| link.trim_end_matches('/').rsplit('/').next());
         let name = last.unwrap_or_default().trim_end_matches(".pdf").trim_end_matches(".PDF");
@@ -65,10 +65,10 @@ impl Datasheet {
     pub fn path_in(&self, roots: &[PathBuf]) -> PathBuf {
         let mut places = roots.iter().map(|root| root.join(FOLDER).join(self.file_name()));
         let first = places.next().unwrap_or_default();
-        if first.is_file() { first } else { places.find(|place| place.is_file()).unwrap_or(first) }
+        if host::fs::is_file(&first) { first } else { places.find(|place| host::fs::is_file(place)).unwrap_or(first) }
     }
     pub fn state(&self, path: &Path) -> State {
-        match std::fs::read(path) {
+        match host::fs::read(path) {
             Err(_) => State::Missing,
             Ok(bytes) if sha256::hex(&bytes) == self.sha256 => State::Right,
             Ok(bytes) => State::Other(sha256::hex(&bytes)),
@@ -80,20 +80,19 @@ impl Datasheet {
     /// its link gives, and the hash is returned to be written down.
     pub fn fetch(&self, path: &Path) -> Result<String, String> {
         let folder = path.parent().unwrap_or(Path::new("."));
-        std::fs::create_dir_all(folder).map_err(|error| format!("cannot make {}: {error}", folder.display()))?;
-        let draft = folder.join(format!(".{}.new", std::process::id()));
+        host::fs::create_dir_all(folder).map_err(|error| format!("cannot make {}: {error}", folder.display()))?;
+        let draft = folder.join(format!(".{}.new", host::process_id()));
         let get = |link: &str| download(link, &draft).and_then(|()| self.accept(&draft, path));
-        let result = get(&self.url).or_else(|why| match self.sha256.is_empty() {
-            true => Err(why),
-            false => get(&format!("{ARCHIVE}{}", self.url)).map_err(|_| why),
+        let result = get(&self.url).or_else(|why| {
+            if self.sha256.is_empty() { Err(why) } else { get(&format!("{ARCHIVE}{}", self.url)).map_err(|_| why) }
         });
-        let _ = std::fs::remove_file(&draft);
+        let _ = host::fs::remove_file(&draft);
         result.map_err(|why| format!("{why}. Or save it by hand and give it to `parts fetch` with `file`"))
     }
 
     /// Takes a file that somebody has saved.
     pub fn accept(&self, from: &Path, to: &Path) -> Result<String, String> {
-        let bytes = std::fs::read(from).map_err(|error| format!("cannot read {}: {error}", from.display()))?;
+        let bytes = host::fs::read(from).map_err(|error| format!("cannot read {}: {error}", from.display()))?;
         if !bytes.starts_with(b"%PDF") {
             return Err(format!("what comes from {} is no PDF", self.url));
         }
@@ -106,7 +105,7 @@ impl Datasheet {
             ));
         }
         let folder = to.parent().unwrap_or(Path::new("."));
-        let written = std::fs::create_dir_all(folder).and_then(|()| std::fs::copy(from, to));
+        let written = host::fs::create_dir_all(folder).and_then(|()| host::fs::copy(from, to));
         written.map_err(|error| format!("cannot write {}: {error}", to.display()))?;
         Ok(hash)
     }

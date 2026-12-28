@@ -2,7 +2,7 @@
 //! beside its symbol. They cover nothing that is drawn.
 use super::{LabelKind, Paint, SheetDrawing, short, shortened};
 use crate::geometry::Point;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 /// Size of the squares that are free or not.
@@ -18,7 +18,7 @@ const APART: f64 = 60.0;
 const FAR: usize = 6;
 
 /// A place beside a wire or a label. The number reads along the wire: at a vertical one from below to above.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NetSpot {
     pub net: usize,
     /// The middle of the free space.
@@ -27,14 +27,14 @@ pub struct NetSpot {
     /// How much is free.
     pub width: f64,
     pub height: f64,
-    #[serde(skip_serializing_if = "super::is_false")]
+    #[serde(default, skip_serializing_if = "super::is_false")]
     pub upright: bool,
     /// The point of the net it stands at.
     pub at: [f64; 2],
 }
 
 /// A place beside a symbol, for a number that is read from left to right.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PartSpot {
     pub x: f64,
     pub y: f64,

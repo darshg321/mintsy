@@ -9,6 +9,7 @@ workspace = true
 
 [dependencies]
 board.workspace = true
+host.workspace = true
 library.workspace = true
 loader.workspace = true
 serde.workspace = true

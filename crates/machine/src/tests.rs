@@ -115,7 +115,7 @@ fn a_processor_without_a_program_or_a_model_is_no_error() {
     assert!(codes.contains(&"library") && codes.contains(&"program"), "{codes:?}");
     // its USB port is there, but nobody has switched it on
     assert_eq!(machine.usb("U1", |port| port.attached()), Some(false));
-    assert!(machine.ports().is_empty());
+    assert_eq!(machine.ports(), []);
 }
 
 #[test]
