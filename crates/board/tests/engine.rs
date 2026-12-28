@@ -573,15 +573,15 @@ fn an_address_without_a_chip_is_reported_when_a_program_insists() {
         }
     };
     let scan: Vec<u8> = (8..120).collect();
-    ask(&mut fabric, &[0x70, 0x42, 0x70]);
+    // a driver that looks for a chip, and somebody who wants to see everything on the bus, twice
+    ask(&mut fabric, &[0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x70, 0x42]);
+    ask(&mut fabric, &scan);
     fabric.advance_to(1_500_000_000);
     ask(&mut fabric, &scan);
-    ask(&mut fabric, &scan);
-    fabric.advance_to(3_000_000_000);
-    assert!(codes(&fabric).is_empty(), "two questions and two scans: {:?}", fabric.findings());
     ask(&mut fabric, &[0x70]);
-    assert!(codes(&fabric).is_empty(), "the chip may still start");
-    fabric.advance_to(4_500_000_000);
+    assert!(codes(&fabric).is_empty(), "{:?}", fabric.findings());
+    // the one who does not notice
+    ask(&mut fabric, &[0x70, 0x70]);
     assert_eq!(codes(&fabric), ["i2c-no-answer"]);
     let text = message(&fabric, "i2c-no-answer");
     assert!(text.contains("0x70") && text.contains("/SCL") && text.contains("U1"), "{text}");

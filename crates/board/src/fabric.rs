@@ -4,7 +4,6 @@ use crate::ears::EAR_TIMERS;
 use crate::part::{Ctx, Part};
 use crate::paths::{COUPLING_FARADS, Join, Paths, SERIES_OHMS, joins_by_itself};
 use crate::play::PLAY_TIMERS;
-use crate::silence::SILENCE_TIMERS;
 use crate::solver::{Drive, Edge, Lists, NONE};
 use crate::state::{Command, Core, Net, PartInfo, Pin, PinInfo, level_at};
 use crate::trace::TraceEvent;
@@ -352,7 +351,6 @@ impl Fabric {
                 CLOCK_TIMERS => self.clock_edge(token),
                 EAR_TIMERS => self.ear_due(token as usize),
                 PLAY_TIMERS => self.play_due(PinId(token)),
-                SILENCE_TIMERS => self.core.judge_silence(token),
                 _ => self.call(part.0 as usize, |p, ctx| p.on_timer(ctx, token)),
             }
             self.settle();
