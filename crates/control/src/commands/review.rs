@@ -109,7 +109,7 @@ struct Task {
 impl Task {
     fn new(loaded: &Loaded, run: Option<Run>, chosen: Option<&str>, args: &Args) -> Result<Self> {
         let pcb = &loaded.pcb;
-        if !host::fs::is_file(&pcb) {
+        if !host::fs::is_file(pcb) {
             return Err("this project has no board file (.kicad_pcb), so there is no layout to judge".into());
         }
         let areas = args.texts("area");
