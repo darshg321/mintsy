@@ -14,8 +14,9 @@ use fpga::waves;
 
 /// The internal oscillator before its divider: "310 MHz nominal" (FPGA-TN-02200, OSCG).
 pub const OSCILLATOR_HZ: u64 = 310_000_000;
-/// tLOCK, "PLL lock-in time", at most 15 ms (FPGA-DS-02012, "sysCLOCK PLL Timing"); typical ones are far quicker.
-const LOCK_TIME: board::Ns = 50_000;
+/// tLOCK, "PLL lock-in time", at most 15 ms (FPGA-DS-02012, "sysCLOCK PLL Timing"). The outputs run in that time already: a design
+/// that counts how long the lock is missing relies on it, as the reset in the memory test of the Icepi Zero does.
+const LOCK_TIME: board::Ns = 15_000_000;
 
 /// Numbers of the wires of a pad: `input` for `Runner::set`, the others for `Runner::watched`.
 #[derive(Debug, Clone)]
@@ -164,6 +165,7 @@ impl Design {
                 reference: *reference,
                 running: switches.to_vec(),
                 lock_time: LOCK_TIME,
+                runs_while_locking: true,
                 lock: Some(*lock),
                 outputs: (0..4)
                     .filter(|i| pll.outputs[*i].signal != LOW)

@@ -166,9 +166,9 @@ impl Fabric {
             }
         }
         // the clock of a fast link crosses the coupling capacitors in its wires, as the bits do
-        let beyond = self.core.paths.video_of(self.core.net(sender));
-        for index in self.core.paths.video_pins.range(beyond) {
-            let pin = PinId(self.core.paths.video_pins.at(index));
+        let beyond = self.core.paths.link_of(self.core.net(sender));
+        for index in self.core.paths.link_pins.range(beyond) {
+            let pin = PinId(self.core.paths.link_pins.at(index));
             let part = self.core.pins[pin.0 as usize].part;
             let hears = self.core.pin_info[pin.0 as usize].takes_stream && self.core.signal(pin) != signal;
             if hears && self.core.part_info[part.0 as usize].powered {

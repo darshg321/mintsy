@@ -571,6 +571,10 @@ impl Fabric {
             for net in 0..self.core.nets.len() as u32 {
                 self.core.trace_net(net);
             }
+            for index in 0..self.core.clocks.len() {
+                let (net, clock) = (self.core.net(self.core.clocks[index].sender), self.core.clocks[index].clock);
+                self.core.trace.push(TraceEvent::Clock { ns: self.core.now, net: NetId(net), clock: Some(clock) });
+            }
         }
     }
     pub fn take_trace(&mut self) -> Vec<TraceEvent> {

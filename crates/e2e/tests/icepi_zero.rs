@@ -105,15 +105,25 @@ fn the_serial_port_echoes() {
     assert_eq!(heard["found"], true, "{heard}");
 }
 
-/// The maker's memory test: a controller at 100 MHz that writes and reads the SDRAM, and shows errors on the LEDs.
+/// The maker's first test of the SDRAM (`memtest.sv`): its controller runs with 100 MHz, writes 1 to 21 to the first words after a
+/// reset, and a press on the first button shows the next one on the LEDs.
 #[test]
-fn the_sdram_passes_the_memory_test() {
+fn the_sdram_gives_back_what_was_written() {
     let Some(session) = board(Some("sdram"), "sdram") else { return };
     configured(&session);
-    session.run(0.01);
+    // the PLL locks after 15 ms at most, and the design holds itself in reset for as long
+    session.run(0.03);
     let memory = part(&session, "U11");
     assert_eq!(memory["clock_mhz"], 100.0, "{memory}");
-    assert!(memory["reads"].as_u64() > Some(100) && memory["writes"].as_u64() > Some(100), "{memory}");
+    assert!(memory["writes"].as_u64() >= Some(20) && memory["refreshes"].as_u64() > Some(1_000), "{memory}");
+    let shown =
+        |session: &Session| (1..=5).fold(0, |number, n| number | u32::from(session.led(&format!("D{n}")) != "off") << (n - 1));
+    let mut numbers = Vec::new();
+    for _ in 0..6 {
+        session.ask("press", &json!({ "part": "SW1", "ms": 5, "react": 5 }));
+        numbers.push(shown(&session));
+    }
+    assert!(numbers.windows(2).all(|two| two[1] == two[0] + 1), "{numbers:?}");
     assert!(!session.has_finding("signal", "U11"), "{:#?}", session.findings("U11"));
 }
 

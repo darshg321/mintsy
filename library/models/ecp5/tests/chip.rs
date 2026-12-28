@@ -158,8 +158,12 @@ fn clocks_and_fast_bits_leave_as_such() {
     let mut rig = Rig::new(&image, [false, true, false], ears);
     rig.clock("M1", OSCILLATOR);
     rig.wait("DONE", Level::High, 1_000_000, 2_000_000_000).unwrap();
+    // FPGA-DS-02012, "sysCLOCK PLL Timing": it may take 15 ms to lock, and until then something runs already
     rig.run(3_000_000);
-    assert_eq!(rig.level("L15"), Level::High, "the PLL is locked");
+    assert_eq!(rig.level("L15"), Level::Low, "the PLL is locked");
+    assert!(rig.announced("E12").is_some());
+    rig.run(13_000_000);
+    assert_eq!(rig.level("L15"), Level::High, "the PLL is not locked");
     // 50 MHz / 2 * 5 = 125 MHz, a fifth of it, and both edges of 125 MHz
     let near = |value: &serde_json::Value, hertz: f64| (value.as_f64().unwrap_or(0.0) / hertz - 1.0).abs() < 1e-9;
     let [lane, single, turned, fast] = ["E1", "E2", "E4", "E5"].map(|name| rig.state(name));

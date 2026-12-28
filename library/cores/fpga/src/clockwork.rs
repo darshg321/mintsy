@@ -64,6 +64,8 @@ pub struct Pll {
     /// How long it takes to lock, and the input that says so.
     pub lock_time: Ns,
     pub lock: Option<usize>,
+    /// Its outputs run already while it locks. What they do then is not specified; they have their final frequency here.
+    pub runs_while_locking: bool,
     pub outputs: Vec<PllOutput>,
 }
 
@@ -81,6 +83,8 @@ struct State {
     meter: Meter,
     /// Beat of the reference it locks or is locked to, and when it is locked.
     locked_to: Option<(Beat, Ns)>,
+    /// When it began to.
+    since: Ns,
     is_locked: bool,
 }
 
@@ -105,7 +109,7 @@ impl Clockwork {
     ) -> Self {
         let made = oscillators.iter().map(|o| o.input).chain(plls.iter().flat_map(|p| p.outputs.iter().map(|o| o.input)));
         let sources = Sources::new(made.chain(pads).map(|input| (input, !engine.needs_falling(input))));
-        let state = |pll| State { pll, meter: Meter::default(), locked_to: None, is_locked: false };
+        let state = |pll| State { pll, meter: Meter::default(), locked_to: None, since: 0, is_locked: false };
         Self {
             sources,
             oscillators: oscillators.into_iter().map(|oscillator| (oscillator, None)).collect(),
@@ -147,7 +151,7 @@ impl Clockwork {
     }
     /// Frequencies of the PLL outputs that run, for the status.
     pub fn pll_hz(&self) -> Vec<f64> {
-        let outputs = self.plls.iter().filter(|p| p.is_locked).flat_map(|p| &p.pll.outputs);
+        let outputs = self.plls.iter().flat_map(|p| &p.pll.outputs);
         outputs.filter_map(|o| self.beat(o.input)).map(|b| b.rate.hz()).collect()
     }
     /// Frequencies of the oscillators that run.
@@ -204,7 +208,7 @@ impl Clockwork {
             _ => false,
         };
         if !keeps {
-            state.is_locked = false;
+            (state.is_locked, state.since) = (false, now);
             state.locked_to = target.map(|beat| (beat, beat.rising_from(now + state.pll.lock_time)));
             self.attempts.extend(target.map(|beat| (index, beat.rate.hz())));
         }
@@ -249,7 +253,11 @@ fn agree<M: Model>(engine: &Runner<M>, switches: &[Switch]) -> bool {
 
 impl State {
     fn output(&self, output: &PllOutput) -> Option<Beat> {
-        let (reference, start) = self.locked_to.filter(|_| self.is_locked)?;
+        let (reference, start) = match self.locked_to? {
+            (reference, _) if self.pll.runs_while_locking => (reference, reference.rising_from(self.since)),
+            locked_to if self.is_locked => locked_to,
+            _ => return None,
+        };
         let rate = reference.rate.times(output.ratio.0, output.ratio.1);
         let (part, parts) = output.delay;
         let period = u128::from(SECOND) * u128::from(rate.divider);
