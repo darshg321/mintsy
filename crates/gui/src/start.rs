@@ -101,8 +101,8 @@ impl Start {
         self.loading.is_some()
     }
     /// The projects besides the one that is open.
-    pub fn others<'a>(&'a self, board: &Option<Arc<Board>>) -> impl Iterator<Item = &'a Project> {
-        let own = board.as_ref().and_then(|board| board.project.clone());
+    pub fn others<'a>(&'a self, board: Option<&Arc<Board>>) -> impl Iterator<Item = &'a Project> {
+        let own = board.and_then(|board| board.project.clone());
         let is_other = move |project: &&Project| own.as_ref().is_none_or(|own| own.as_path() != Path::new(&project.folder));
         self.projects.iter().filter(|project| project.trouble.is_none()).filter(is_other)
     }
@@ -166,7 +166,9 @@ fn loaded(app: &mut App, loading: Loading, answer: Result<Value, String>) {
             app.start.refresh();
             // it has been read again, so its small picture may be an old one
             let drawings: Vec<PathBuf> = app.start.projects.iter().filter_map(|project| project.drawing.clone()).collect();
-            drawings.iter().for_each(|drawing| app.start.thumbs.forget(drawing));
+            for drawing in &drawings {
+                app.start.thumbs.forget(drawing);
+            }
         }
         Err(error) if error.starts_with("no project yet") => app.start.ask_for_a_place(&path),
         Err(error) => {

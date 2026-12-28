@@ -102,8 +102,12 @@ fn paint(picture: &Picture, paper: Paper) -> ColorImage {
 }
 fn fan(mesh: &mut Mesh, corners: &[Point], place: Place, colour: Color32) {
     let base = mesh.vertices.len() as u32;
-    corners.iter().for_each(|corner| mesh.colored_vertex(place.to_screen(*corner), colour));
-    (2..corners.len() as u32).for_each(|corner| mesh.add_triangle(base, base + corner - 1, base + corner));
+    for corner in corners {
+        mesh.colored_vertex(place.to_screen(*corner), colour);
+    }
+    for corner in 2..corners.len() as u32 {
+        mesh.add_triangle(base, base + corner - 1, base + corner);
+    }
 }
 
 /// Fills the triangles of a mesh as a graphics card does, for pictures that nobody waits for.

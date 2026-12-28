@@ -48,7 +48,7 @@ pub fn main(app: &mut App, ui: &mut Ui) {
         let mut list = |ui: &mut Ui, actions: &[Action]| actions.iter().for_each(|action| deed(ui, keys, *action, &mut wanted));
         group(ui, "File", |ui| {
             list(ui, &[Action::Load]);
-            for project in app.start.others(&app.board).take(6) {
+            for project in app.start.others(app.board.as_ref()).take(6) {
                 if line(ui, &project.name, &crate::title::short_path(&project.folder)) {
                     to_load = Some(project.folder.clone());
                 }

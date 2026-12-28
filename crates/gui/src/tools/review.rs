@@ -283,7 +283,7 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
     });
     match way {
         None => {}
-        Some(Way::Toggle(index)) => app.review.here = Some(index).filter(|_| here != Some(index)),
+        Some(Way::Toggle(index)) => app.review.here = (here != Some(index)).then_some(index),
         Some(Way::To(at, back)) => app.stage.go_to(at, back, board),
         Some(Way::Thing(thing)) => app.choose(Some(thing)),
     }

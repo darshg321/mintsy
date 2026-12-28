@@ -115,7 +115,9 @@ impl App {
             ("back", yes(back)),
             ("place", place),
         ];
-        now.into_iter().for_each(|(key, value)| self.looks.set(key, value));
+        for (key, value) in now {
+            self.looks.set(key, value);
+        }
         if !is_project {
             return;
         }

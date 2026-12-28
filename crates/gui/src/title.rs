@@ -80,7 +80,7 @@ fn name(app: &mut App, ui: &mut Ui) {
         if entry(app, ui, Action::Load) {
             wanted = Some(Action::Load);
         }
-        for project in app.start.others(&app.board).take(8) {
+        for project in app.start.others(app.board.as_ref()).take(8) {
             let text = Button::new(project.name.as_str()).right_text(dim(ui, short_path(&project.folder)));
             if ui.add_sized(vec2(ui.available_width(), theme::ROW), text).clicked() {
                 to_load = Some(project.folder.clone());

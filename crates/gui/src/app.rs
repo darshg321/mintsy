@@ -351,9 +351,7 @@ impl App {
         if self.stage.ruler.take().is_some() || self.stage.highlight.take().is_some() || self.stage.zero.take().is_some() {
             return;
         }
-        if self.start.question.take().is_some() {
-            self.start.is_open = false;
-        } else if self.start.is_open && self.board.is_some() {
+        if self.start.question.take().is_some() || self.start.is_open && self.board.is_some() {
             self.start.is_open = false;
         } else if self.chosen.is_some() || self.docks.right {
             self.chosen = None;
