@@ -104,7 +104,7 @@ fn check(text: &str) -> usize {
 
 #[test]
 fn vectors_from_qemu() {
-    assert!(check(include_str!("vectors.txt")) > 1000);
+    assert!(check(include_str!("../../testdata/vectors.txt")) > 1000);
     if let Ok(path) = std::env::var("RISCV_VECTORS") {
         println!("{} vectors from {path}", check(&std::fs::read_to_string(&path).unwrap()));
     }
