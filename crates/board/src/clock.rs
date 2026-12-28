@@ -115,6 +115,13 @@ impl Core {
         self.drive(sender, if clock.level_after(next) { high_volts } else { 0.0 }, 30.0);
         timer
     }
+    /// A trace that has just begun gets the clocks that run already.
+    pub fn trace_clocks(&mut self) {
+        for index in 0..self.clocks.len() {
+            let Running { sender, clock, .. } = self.clocks[index];
+            self.trace.push(TraceEvent::Clock { ns: self.now, net: NetId(self.net(sender)), clock: Some(clock) });
+        }
+    }
 }
 
 impl Fabric {
@@ -170,6 +177,16 @@ impl Fabric {
             if processor != NONE {
                 self.core.events[processor as usize].push(PinEvent::Clock { at: self.core.at, pin, clock });
             } else if self.core.part_info[part.0 as usize].powered {
+                self.call(part.0 as usize, |part, ctx| part.on_clock(ctx, pin, clock.as_ref()));
+            }
+        }
+        // the clock of a fast link crosses the coupling capacitors in its wires, as the bits do
+        let beyond = self.core.paths.link_of(self.core.net(sender));
+        for index in self.core.paths.link_pins.range(beyond) {
+            let pin = PinId(self.core.paths.link_pins.at(index));
+            let part = self.core.pins[pin.0 as usize].part;
+            let hears = self.core.pin_info[pin.0 as usize].takes_stream && self.core.signal(pin) != signal;
+            if hears && self.core.part_info[part.0 as usize].powered {
                 self.call(part.0 as usize, |part, ctx| part.on_clock(ctx, pin, clock.as_ref()));
             }
         }

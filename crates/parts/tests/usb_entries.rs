@@ -166,6 +166,8 @@ fn converter(id: &str, rule: &Rule, mut bench: Bench) {
     };
     let product = match id {
         "ft232r" => [0x0403, 0x6001, 0x0600],
+        // DS_FT231X, table 8.1; the release is not in it, drivers know the chip by it
+        "ft231x" => [0x0403, 0x6015, 0x1000],
         "ft2232h" => [0x0403, 0x6010, 0x0700],
         "ft4232h" => [0x0403, 0x6011, 0x0800],
         "ft232h" => [0x0403, 0x6014, 0x0900],
@@ -180,7 +182,7 @@ fn converter(id: &str, rule: &Rule, mut bench: Bench) {
     for (channel, bus) in (1..).zip(buses) {
         let pad = |bit: u8| format!("{}{bit}", bus[0].as_str().unwrap_or_default());
         // 3 MHz / 26 = 115385 baud on all of them. Chips with one channel at full speed take the index as it is.
-        order(&mut bench, [0x40, 3, 26, 0, if id == "ft232r" { 0 } else { channel }, 0, 0, 0]);
+        order(&mut bench, [0x40, 3, 26, 0, if ["ft232r", "ft231x"].contains(&id) { 0 } else { channel }, 0, 0, 0]);
         bench.heard("");
         bench.fabric.usb("U1", |chip| chip.bulk_out(2 * channel, b"out"));
         bench.wait(MS);

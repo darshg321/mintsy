@@ -3,9 +3,9 @@
 //! All edge times are exact fractions of a second rounded down to nanoseconds, so that clocks keep their ratio for hours.
 use crate::circuit::Oscillator;
 use crate::design::Design;
-use crate::edges::{Beat, Rate, Sources};
 use crate::netlist::Special;
 use board::{Kind, Ns};
+use fpga::edges::{Beat, Rate, Sources};
 
 const SECOND: u64 = 1_000_000_000;
 /// "After power up, output will be stable after 100 us" (Lattice FPGA-TN-02008, table 2.1).

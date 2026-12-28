@@ -1,0 +1,2 @@
+ecp5.bin: the ECP5 part of the bit database of Project Trellis (https://github.com/YosysHQ/prjtrellis-db), which its authors have
+put into the public domain (CC0 1.0). Packed by examples/pack_database.rs from the oss-cad-suite of 2026-12-27.

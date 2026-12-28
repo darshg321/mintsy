@@ -15,7 +15,7 @@ use crate::unrest::Unrest;
 use crate::wires::WIRE_TIMERS;
 use crate::{
     BoardSpec, Finding, Kind, Level, NetId, Ns, PartId, PartSpec, PinId, Screen, SerialByte, SerialPort, Setting, Severity,
-    Sound, Story, UsbFunction, Wave,
+    Sound, Story, Stream, UsbFunction, Wave,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -65,6 +65,7 @@ pub struct Fabric {
     /// SPI bytes that no chip received, ever. Explains a chip that was selected but never clocked.
     pub(crate) spi_unheard: u32,
     pub(crate) spi_unheard_clock: Option<PinId>,
+    pub(crate) spi_answered: bool,
     pub(crate) i2c: Vec<I2cLink>,
     /// The chip answering on each bus, by the master's SCL pin.
     pub(crate) i2c_active: Vec<(PinId, u32)>,
@@ -123,6 +124,7 @@ impl Fabric {
             spi_on: Lists::default(),
             spi_unheard: 0,
             spi_unheard_clock: None,
+            spi_answered: false,
             i2c: Vec::new(),
             i2c_active: Vec::new(),
             i2s: Vec::new(),
@@ -198,6 +200,7 @@ impl Fabric {
                     listens: None,
                     wants_edges: false,
                     wants_bits: false,
+                    takes_stream: false,
                     survives: None,
                     home: NONE,
                     rise: 0.0,
@@ -461,6 +464,15 @@ impl Fabric {
         self.core.queue.push_back(Command::Wave { pin, wave: Rc::new(wave) });
         self.settle();
     }
+    /// Bits of a fast link, when they are over. Only for a pin of which `takes_stream` is true.
+    pub fn send_stream(&mut self, pin: PinId, bits: Stream) {
+        self.core.queue.push_back(Command::Stream { pin, bits: Rc::new(bits) });
+        self.settle();
+    }
+    /// Somebody on the wire of this pin takes its bits in pieces, and nobody wants to see the edges.
+    pub fn takes_stream(&self, pin: PinId) -> bool {
+        self.core.takes_stream(pin)
+    }
     /// What these pins drive high comes from the supply at `supply`, and so does its current: a dead supply gives nothing. For
     /// processors, which say so before they first run; every other part has `Ctx::feed`.
     pub fn feed(&mut self, pins: &[PinId], supply: PinId) {
@@ -597,6 +609,7 @@ impl Fabric {
             for net in 0..self.core.nets.len() as u32 {
                 self.core.trace_net(net);
             }
+            self.core.trace_clocks();
         }
     }
     pub fn take_trace(&mut self) -> Vec<TraceEvent> {
@@ -786,6 +799,8 @@ impl Fabric {
             }
             Command::Serial { pin, byte } => self.carry_serial(pin, byte),
             Command::Wave { pin, wave } => self.carry_wave(pin, &wave),
+            Command::Stream { pin, bits } => self.carry_stream(pin, &bits),
+            Command::TakeStream { pin, on } => self.core.pin_info[pin.0 as usize].takes_stream = on,
             Command::Clock { pin, volts, clock } => self.carry_clock(pin, volts, clock),
             Command::UsbPacket { lines, packet } => {
                 let reply = self.usb_transaction(lines, &packet);

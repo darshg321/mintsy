@@ -419,7 +419,9 @@ STM32, several of them, or none. The traits are in `crates/board/src/{processor,
 | `machine` | `Machine`: owns the `Fabric` and the `Processor`s of a board, loads their programs, runs them; what `app` and `e2e` use |
 | `stm32` | module `library/models/stm32`; implements `Processor` |
 | `otg` | in `library/cores`: the USB controller of the STM32F405 and the ESP32-S3 as a device |
-| `ice40` | module `library/models/ice40`: iCE40 FPGAs: bitstream to netlist, evaluator, configuration logic, `Processor` |
+| `fpga` | in `library/cores`: runs the circuit in any FPGA: optimiser, two evaluators, clock edges, clocks and PLLs. Memories and multipliers are a trait (`fpga::model::Model`) that the crate of a chip implements |
+| `ice40` | module `library/models/ice40`: iCE40 FPGAs: bitstream to netlist, configuration logic, `Processor` |
+| `ecp5` | module `library/models/ecp5`: Lattice ECP5 FPGAs, the same: bit database of Project Trellis, routing, cells, configuration from a flash, over JTAG and as SPI slave |
 | `xtensa` | in `library/cores`: Xtensa LX7 CPU core of the ESP32-S3. Knows no peripherals, like `cortexm` |
 | `esp32s3` | module `library/models/esp32s3`: memory map, boot ROM, flash cache, peripherals, two cores, `Processor` |
 | `avr` | in `library/cores`: the 8-bit AVR core (AVRe, AVRe+), checked against simavr instruction by instruction |
@@ -489,6 +491,23 @@ processor. It lasts until the pin is driven, released or gets another clock. Lis
 phase exactly, without drift. A pin that needs every edge calls `ctx.want_edges(pin, true)` or `fabric.want_edges` and gets
 level changes while the clock runs; everybody else pays nothing. `level` of a clocked wire is its resting level unless
 somebody wants edges; `sample(pin, time)` is always right.
+
+**How a design in an FPGA is run** (`library/cores/fpga`). `waves` computes a block of up to 255 clock steps at once: the value of a wire is a word
+of 256 bits, one for each step. What is slow about that is not the logic but looking after it, so there are two ways through a block: keeping
+track of what has to be computed again when little moves, and `waves::dense`, which computes everything without asking, when much does.
+`waves::plan` lays the second one out: gates are taken apart into those of three inputs, of which each kind has a loop of its own (`kernels`);
+flip-flops that depend on themselves are solved for the whole block; larger loops are cut at a few wires, assumed, and computed again until
+the assumption holds. Only what cannot be cut open, such as a processor, is tried step by step; `Runner` has the event evaluator (`engine`) for
+that and for inputs that never rest. A circuit with several clocks comes apart where one part only looks at another at its own clock
+(`split`, `fleet`): the parts run ahead separately, so a slow one is not computed in the steps of a fast one. All ways give the same to the bit:
+`tests/equal.rs` compares them with a plain evaluator on random circuits (`EQUAL_ROUNDS=20000` for a long run), and the chips' tests with
+the original Verilog.
+
+**Bits of a fast link** (the lanes of HDMI or DVI) come in pieces of a few hundred: `fabric.send_stream(pin, Stream { clock, first, count, words })`
+to pins that asked for them with `ctx.take_stream`, which hear `on_stream`. Bit `n` lasts from edge `n` of the clock to the next, so lanes with
+the same clock fit together. `fabric.takes_stream(pin)` tells the sender whether anybody does, and nobody else on the wire wants edges;
+otherwise it sends them. Streams, and clocks for such pins, cross coupling capacitors. An FPGA finds out by itself which of its pads
+are such lanes, and announces a pad that does what a clock does as a clock (`ecp5::user`, `fpga::streams`).
 
 **A part as SPI master** (an FTDI chip) sends whole bytes too: `ctx.send_spi(wires, value, hz, mode)` when the last clock of
 the byte is due; the answer comes back in `on_spi`.

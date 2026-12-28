@@ -1,12 +1,14 @@
 //! A bitstream made ready to run: the evaluator, and which of its wires are which pad, clock or port.
 use crate::bitstream::Bitstream;
+use crate::blocks::Cell;
 use crate::chipdb::{self, Device, Pio};
-use crate::circuit::{Circuit, LOW, Oscillator, Signal};
-use crate::compile::compile;
+use crate::circuit::{Circuit, Oscillator};
 use crate::netlist::{Netlist, Special, Trouble};
-use crate::optimise::{INPUTS_MAX, optimise};
-use crate::runner::Runner;
-use crate::waves;
+use fpga::circuit::{LOW, Signal};
+use fpga::compile::compile;
+use fpga::fleet;
+use fpga::optimise::{INPUTS_MAX, optimise};
+use fpga::runner::Runner;
 
 /// Numbers of the wires of a pad: `input` for `Engine::set`, the others for `Engine::watched`.
 #[derive(Debug, Clone)]
@@ -53,7 +55,7 @@ impl Port {
 
 pub struct Design {
     pub device: &'static Device,
-    pub engine: Runner,
+    pub engine: Runner<Cell>,
     pub pads: Vec<Pad>,
     pub clocks: Vec<Clock>,
     pub specials: Vec<Port>,
@@ -88,7 +90,7 @@ impl Design {
         Ok(Self::from_circuit(device, Circuit::new(&Netlist::extract(image, device)), wanted, waves))
     }
 
-    fn from_circuit(device: &'static Device, mut circuit: Circuit, wanted: impl Fn([u8; 3]) -> bool, waves: bool) -> Self {
+    fn from_circuit(device: &'static Device, circuit: Circuit, wanted: impl Fn([u8; 3]) -> bool, waves: bool) -> Self {
         let (mut inputs, mut watched) = (Numbers::default(), Numbers::default());
         let mut pads: Vec<Pad> = circuit
             .pads
@@ -120,8 +122,9 @@ impl Design {
             })
             .collect();
         let probes = circuit.cells.iter().filter(|c| wanted(c.0)).map(|(place, signal)| (*place, watched.of(*signal))).collect();
+        let mut logic = circuit.logic;
         // the wave evaluator has gates of four inputs
-        let same = optimise(&mut circuit, &watched.0, if waves { 4 } else { INPUTS_MAX });
+        let same = optimise(&mut logic, &watched.0, if waves { 4 } else { INPUTS_MAX });
         let mut watched: Vec<Signal> = watched.0.iter().map(|s| same[*s as usize]).collect();
         for port in specials.iter_mut().filter(|s| s.cell.kind == "PLL") {
             port.reference_pad = pll_pad(device, &port.cell).and_then(|pio| pads.iter().position(|p| p.pio == pio));
@@ -132,8 +135,8 @@ impl Design {
                 watched[wire] = LOW;
             }
         }
-        let ahead = if waves { waves::compile(&circuit, &inputs.0, &watched) } else { None };
-        let engine = Runner::new(compile(&circuit, &inputs.0, &watched), ahead);
+        let ahead = if waves { fleet::compile(&logic, &inputs.0, &watched) } else { None };
+        let engine = Runner::new(compile(&logic, &inputs.0, &watched), ahead);
         for pad in &mut pads {
             pad.is_output = watched[pad.enable] != LOW;
             pad.is_input = !engine.is_unused(pad.input) || watched.contains(&inputs.0[pad.input]);
@@ -146,7 +149,7 @@ impl Design {
                 pads[pad].is_input = true;
             }
         }
-        let size = [circuit.gates.len(), circuit.ffs.len(), circuit.blocks.len()];
+        let size = [logic.gates.len(), logic.ffs.len(), logic.blocks.len()];
         Self { device, engine, pads, clocks, specials, probes, troubles: circuit.troubles, size }
     }
 

@@ -1,0 +1,82 @@
+# I/O pads are called after their ball, as in a .lpf file; which ball is which pad comes from the database of Project Trellis in the
+# model. Balls of supplies and configuration from the symbols of KiCad (CABGA381) and of the Icepi Zero (CABGA256).
+name = "ECP5"
+description = "FPGA with 12000 to 84000 logic cells, block RAM of 18 kbit each, multipliers and PLLs, configured from a flash or over JTAG"
+manufacturer = "Lattice"
+parts = ["LFE5U-12F-6BG256C", "LFE5U-25F-6BG256C", "LFE5U-45F-6BG256C", "LFE5U-12F-6BG381C", "LFE5U-25F-6BG381C", "LFE5U-45F-6BG381C", "LFE5U-85F-6BG381C"]
+status = "tested"
+leaves_out = "gate delays, setup and hold times, metastability, power consumption, the SerDes of the UM parts, cells for DDR memory and 7:1 video, ALU54B, input thresholds other than LVCMOS, on-chip termination, encrypted bitstreams, error detection (SED)"
+model = "ECP5"
+
+[[datasheet]]
+title = "FPGA-DS-02012"
+revision = "3.4"
+url = "https://www.latticesemi.com/view_document?document_id=50461"
+sha256 = "26570f8bb2b800123120829cacd75d818d7a985d573797610521b5bda2e293c3"
+
+[[datasheet]]
+title = "FPGA-TN-02039"
+revision = "2.6"
+url = "https://www.latticesemi.com/view_document?document_id=50462"
+sha256 = "ec48c3ab291485b229460abd70983ed8d6734577f61edb1d63c96876d2723a2e"
+
+[functions]
+VCCIO0 = ["VCCIO_0"]
+VCCIO1 = ["VCCIO_1"]
+VCCIO2 = ["VCCIO_2"]
+VCCIO3 = ["VCCIO_3"]
+VCCIO4 = ["VCCIO_4"]
+VCCIO5 = ["VCCIO_5"]
+VCCIO6 = ["VCCIO_6"]
+VCCIO7 = ["VCCIO_7"]
+VCCIO8 = ["VCCIO_8"]
+CCLK = ["CCLK/MCLK*", "MCLK*"]
+CFG_0 = ["CFGMDN0"]
+CFG_1 = ["CFGMDN1"]
+CFG_2 = ["CFGMDN2"]
+
+[rules]
+clear_ms = { value = [33.0, 1.0], source = "table \"sysCONFIG Port Timing Specifications\": tICFG after power-up at most 33 ms; after PROGRAMN the table gives no time, 1 ms is assumed" }
+flash_mhz = { value = 2.4, source = "FPGA-TN-02039 section 4.6.4: the initial frequency of MCLK is nominally 2.4 MHz" }
+power_on_volts = { value = [1.0, 2.2, 1.06], source = "table 3.4, VPORUP of VCC, VCCAUX and VCCIO8, highest" }
+power_off_volts = { value = 0.77, source = "table 3.4, VPORDN of VCC, lowest" }
+core_volts = { value = [1.045, 1.155], source = "table 3.2" }
+aux_volts = { value = [2.375, 2.625], source = "table 3.2" }
+core_volts_max = { value = 1.32, source = "table 3.1" }
+io_volts_max = { value = 3.63, source = "table 3.1" }
+
+[[package]]
+footprint = ["*CABGA-256*", "*CABGA256*", "*BGA-256*", "*BG256*"]
+pads = { A1 = "GND", A16 = "GND", D2 = "GND", D15 = "GND", F6 = "VCCIO0", F7 = "VCCIO0", F8 = "GND", F9 = "GND", F10 = "VCCIO1", F11 = "VCCIO1", G6 = "VCC", G7 = "VCC", G8 = "GND", G9 = "VCC", G10 = "GND", G11 = "VCCAUX", H1 = "GND", H6 = "VCCIO7", H7 = "VCCIO7", H8 = "GND", H9 = "GND", H10 = "GND", H11 = "VCCIO2", H16 = "GND", J6 = "VCCIO6", J7 = "VCCIO6", J8 = "GND", J9 = "GND", J10 = "GND", J11 = "VCCIO2", K6 = "GND", K7 = "GND", K8 = "GND", K9 = "GND", K10 = "GND", K11 = "VCCIO3", L6 = "VCCIO8", L7 = "VCCAUX", L8 = "VCC", L9 = "VCC", L10 = "VCC", L11 = "VCCIO3", M10 = "TDO", N2 = "GND", N9 = "CCLK", N10 = "CFG_0", N15 = "GND", P9 = "DONE", P10 = "CFG_1", R9 = "PROGRAMN", R10 = "CFG_2", R11 = "TDI", T1 = "GND", T5 = "GND", T9 = "INITN", T10 = "TCK", T11 = "TMS", T12 = "GND", T16 = "GND" }
+
+[[package]]
+footprint = ["*CABGA-381*", "*CABGA381*", "*BGA-381*", "*BG381*"]
+pads = { B7 = "GND", B14 = "GND", C19 = "GND", D4 = "GND", F6 = "VCCAUX", F7 = "GND", F8 = "GND", F9 = "VCCIO0", F10 = "VCCIO0", F11 = "VCCIO1", F12 = "VCCIO1", F13 = "GND", F14 = "GND", F15 = "VCCAUX", G4 = "GND", G6 = "GND", G7 = "GND", G8 = "GND", G9 = "GND", G10 = "GND", G11 = "GND", G12 = "GND", G13 = "GND", G14 = "GND", G15 = "GND", G17 = "GND", H6 = "VCCIO7", H7 = "VCCIO7", H8 = "VCC", H9 = "VCC", H10 = "VCC", H11 = "VCC", H12 = "VCC", H13 = "VCC", H14 = "VCCIO2", H15 = "VCCIO2", H19 = "GND", J2 = "GND", J6 = "VCCIO7", J7 = "GND", J8 = "VCC", J9 = "GND", J10 = "GND", J11 = "GND", J12 = "GND", J13 = "VCC", J14 = "GND", J15 = "VCCIO2", K6 = "GND", K7 = "GND", K8 = "VCC", K9 = "GND", K10 = "GND", K11 = "GND", K12 = "GND", K13 = "VCC", K14 = "GND", K15 = "GND", L6 = "VCCIO6", L7 = "VCCIO6", L8 = "VCC", L9 = "GND", L10 = "GND", L11 = "GND", L12 = "GND", L13 = "VCC", L14 = "VCCIO3", L15 = "VCCIO3", M2 = "GND", M6 = "VCCIO6", M7 = "GND", M8 = "VCC", M9 = "GND", M10 = "GND", M11 = "GND", M12 = "GND", M13 = "VCC", M14 = "GND", M15 = "VCCIO3", M16 = "GND", N6 = "GND", N7 = "GND", N8 = "VCC", N9 = "VCC", N10 = "VCC", N11 = "VCC", N12 = "VCC", N13 = "VCC", N14 = "GND", N15 = "GND", P6 = "VCCAUX", P7 = "GND", P8 = "GND", P9 = "VCCIO8", P10 = "VCCIO8", P11 = "GND", P12 = "GND", P13 = "GND", P14 = "GND", P15 = "VCCAUX", R4 = "CFG_2", R5 = "TDI", R19 = "GND", T4 = "CFG_1", T5 = "TCK", T6 = "GND", T7 = "GND", T8 = "GND", T9 = "GND", T10 = "GND", T11 = "GND", T12 = "GND", T13 = "GND", T14 = "GND", T15 = "GND", U3 = "CCLK", U4 = "CFG_0", U5 = "TMS", U6 = "GND", U7 = "GND", U8 = "GND", U9 = "GND", U10 = "GND", U11 = "GND", U12 = "GND", U13 = "GND", U14 = "GND", U15 = "GND", V3 = "INITN", V4 = "TDO", V5 = "GND", V6 = "GND", V7 = "GND", V8 = "GND", V9 = "GND", V10 = "GND", V11 = "GND", V12 = "GND", V13 = "GND", V14 = "GND", V15 = "GND", V16 = "GND", V17 = "GND", V18 = "GND", V19 = "GND", V20 = "GND", W3 = "PROGRAMN", W4 = "NC", W5 = "NC", W6 = "GND", W7 = "GND", W8 = "NC", W9 = "NC", W10 = "NC", W11 = "NC", W12 = "GND", W13 = "NC", W14 = "NC", W15 = "GND", W16 = "GND", W17 = "NC", W18 = "NC", W19 = "GND", W20 = "GND", Y3 = "DONE", Y5 = "GND", Y6 = "GND", Y7 = "GND", Y8 = "GND", Y11 = "GND", Y12 = "GND", Y14 = "GND", Y15 = "GND", Y16 = "GND", Y17 = "GND", Y19 = "GND" }
+
+[[match]]
+when = [{ id = ["LFE5U-12F*BG256*", "LFE5U-12F*256*", "ECP5U-12F*256*", "ECP5-12F*256*"] }, { id = ["LFE5U-12F*"], footprint = ["*CABGA-256*", "*CABGA256*", "*BGA-256*"] }]
+params = { device = "LFE5U-12F", package = "CABGA256" }
+
+[[match]]
+when = [{ id = ["LFE5U-12F*BG381*", "LFE5U-12F*381*", "ECP5U-12F*381*", "ECP5-12F*381*"] }, { id = ["LFE5U-12F*"], footprint = ["*CABGA-381*", "*CABGA381*", "*BGA-381*"] }]
+params = { device = "LFE5U-12F", package = "CABGA381" }
+
+[[match]]
+when = [{ id = ["LFE5U-25F*BG256*", "LFE5U-25F*256*", "ECP5U-25F*256*", "ECP5-25F*256*"] }, { id = ["LFE5U-25F*"], footprint = ["*CABGA-256*", "*CABGA256*", "*BGA-256*"] }]
+params = { device = "LFE5U-25F", package = "CABGA256" }
+
+[[match]]
+when = [{ id = ["LFE5U-25F*BG381*", "LFE5U-25F*381*", "ECP5U-25F*381*", "ECP5-25F*381*"] }, { id = ["LFE5U-25F*"], footprint = ["*CABGA-381*", "*CABGA381*", "*BGA-381*"] }]
+params = { device = "LFE5U-25F", package = "CABGA381" }
+
+[[match]]
+when = [{ id = ["LFE5U-45F*BG256*", "LFE5U-45F*256*", "ECP5U-45F*256*", "ECP5-45F*256*"] }, { id = ["LFE5U-45F*"], footprint = ["*CABGA-256*", "*CABGA256*", "*BGA-256*"] }]
+params = { device = "LFE5U-45F", package = "CABGA256" }
+
+[[match]]
+when = [{ id = ["LFE5U-45F*BG381*", "LFE5U-45F*381*", "ECP5U-45F*381*", "ECP5-45F*381*"] }, { id = ["LFE5U-45F*"], footprint = ["*CABGA-381*", "*CABGA381*", "*BGA-381*"] }]
+params = { device = "LFE5U-45F", package = "CABGA381" }
+
+[[match]]
+when = [{ id = ["LFE5U-85F*BG381*", "LFE5U-85F*381*", "ECP5U-85F*381*", "ECP5-85F*381*"] }, { id = ["LFE5U-85F*"], footprint = ["*CABGA-381*", "*CABGA381*", "*BGA-381*"] }]
+params = { device = "LFE5U-85F", package = "CABGA381" }

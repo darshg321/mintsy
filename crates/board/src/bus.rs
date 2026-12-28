@@ -6,7 +6,7 @@ use crate::solver::NONE;
 use crate::state::{Core, Pin};
 use crate::trace::{I2cKind, TraceEvent};
 use crate::transfer::{Adrift, SpiKind, lagging};
-use crate::{Fabric, Lanes, Level, Ns, PartId, PinEvent, PinId, SerialByte, Severity, Wave};
+use crate::{Fabric, Lanes, Level, Ns, PartId, PinEvent, PinId, SerialByte, Severity, Stream, Wave};
 use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,12 +195,18 @@ impl Fabric {
         self.settle();
         let wanted = self.core.edge_pins > 0 && (by_bits || self.core.bits_wanted([sck, mosi]));
         let played = if wanted { self.play_spi([sck, mosi, miso], value, hz, mode) } else { None };
+        self.spi_answered = answer.is_some() || played.is_some();
         match answer {
             Some((_, byte)) => byte,
             // data in and out on one wire: the master hears itself
             None if joined(output, input) => value,
             None => played.unwrap_or_else(|| self.core.idle_byte(miso)),
         }
+    }
+
+    /// Did a chip put out the byte that `spi_transfer` returned last, or was it only what an idle line reads as?
+    pub fn spi_answered(&self) -> bool {
+        self.spi_answered
     }
 
     /// One SPI byte on `lanes` data lines (1, 2 or 4) in one direction: `reads` when the master listens. `data` holds IO0
@@ -525,6 +531,20 @@ impl Fabric {
         }
         if self.core.edges_wanted(signal, sender) {
             self.play_wave(sender, wave);
+        }
+    }
+    pub(crate) fn carry_stream(&mut self, sender: PinId, bits: &Rc<Stream>) {
+        let beyond = self.core.paths.link_of(self.core.net(sender));
+        if beyond == NONE {
+            return;
+        }
+        for index in self.core.paths.link_pins.range(beyond) {
+            let listener = PinId(self.core.paths.link_pins.at(index));
+            let part = self.core.pins[listener.0 as usize].part;
+            let hears = listener != sender && self.core.pin_info[listener.0 as usize].takes_stream;
+            if hears && self.core.part_info[part.0 as usize].powered {
+                self.call(part.0 as usize, |part, ctx| part.on_stream(ctx, listener, bits));
+            }
         }
     }
     /// Level at an absolute time, including bursts and clocks other pins on this net send.

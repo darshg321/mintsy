@@ -185,6 +185,25 @@ impl Wave {
     }
 }
 
+/// Bits that a chip sends one after the other and far faster than anybody wants single edges, such as the lanes of a digital
+/// video link: a few hundred at a time, when they are over. Bit `first + k` is on the wire from edge `first + k` of the
+/// clock to the next one, so lanes with the same clock fit together, and nothing is lost between two pieces.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stream {
+    pub clock: Clock,
+    pub first: u64,
+    pub count: u32,
+    /// 64 each, the first one lowest.
+    pub words: Vec<u64>,
+}
+
+impl Stream {
+    /// Bit `index`, counted from `first`.
+    pub fn bit(&self, index: u32) -> bool {
+        self.words.get((index / 64) as usize).is_some_and(|word| word >> (index % 64) & 1 == 1)
+    }
+}
+
 /// An analog video signal. Pixels are rendered by the app; the board tracks who made the picture, which OSD
 /// chips drew on it and the hops it took.
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize)]

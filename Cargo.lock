@@ -975,6 +975,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ecp5"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "fpga",
+ "serde_json",
+]
+
+[[package]]
 name = "eframe"
 version = "0.38.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1365,6 +1374,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fpga"
+version = "0.1.0"
+dependencies = [
+ "board",
+]
+
+[[package]]
 name = "futures-core"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1658,6 +1674,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hdmi_monitor"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+]
+
+[[package]]
 name = "hermit-abi"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1707,6 +1732,7 @@ name = "ice40"
 version = "0.1.0"
 dependencies = [
  "board",
+ "fpga",
  "serde_json",
 ]
 
@@ -2080,9 +2106,11 @@ dependencies = [
  "board",
  "chargers",
  "crsf",
+ "ecp5",
  "esc",
  "esp32s3",
  "gps_ublox",
+ "hdmi_monitor",
  "ice40",
  "icm42688p",
  "icm456xx",
@@ -2095,6 +2123,7 @@ dependencies = [
  "qmc6309",
  "rp2040",
  "sd_card",
+ "sdram",
  "sgp4x",
  "sht4x",
  "spi_nand",
@@ -3336,6 +3365,15 @@ dependencies = [
  "kit",
  "serde_json",
  "testbench",
+]
+
+[[package]]
+name = "sdram"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
 ]
 
 [[package]]

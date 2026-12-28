@@ -60,6 +60,16 @@ impl Core {
         let wanted = |pin: PinId| self.wanted(self.signal(pin), pin, PinInfo::hears_bits);
         self.edge_pins > 0 && pins.into_iter().flatten().any(wanted)
     }
+    /// Somebody takes the bits of this sender in pieces, perhaps behind a coupling capacitor, and neither a pin nor the trace
+    /// wants edges.
+    pub fn takes_stream(&self, sender: PinId) -> bool {
+        let beyond = self.paths.link_of(self.net(sender));
+        let takes = |pin: &u32| *pin != sender.0 && self.pin_info[*pin as usize].takes_stream;
+        !self.trace.on
+            && beyond != NONE
+            && self.paths.link_pins.of(beyond).iter().any(takes)
+            && !self.edges_wanted(self.signal(sender), sender)
+    }
     fn wanted(&self, signal: u32, sender: PinId, wants: impl Fn(&PinInfo) -> bool) -> bool {
         self.paths.signal_pins.of(signal).iter().any(|pin| *pin != sender.0 && wants(&self.pin_info[*pin as usize]))
     }

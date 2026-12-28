@@ -1,0 +1,47 @@
+name = "W9825G6KH"
+description = "256 Mbit SDRAM, 4 banks of 4M words of 16 bits, up to 166 MHz"
+manufacturer = "Winbond"
+parts = ["W9825G6KH-6", "W9825G6KH-6I"]
+status = "tested"
+leaves_out = "loss of contents without refresh, supply current, setup and hold times"
+model = "Sdram"
+
+[[datasheet]]
+title = "W9825G6KH"
+revision = "A04"
+url = "https://www.winbond.com/resource-files/w9825g6kh_a04.pdf"
+sha256 = "9530f7a59a18e062b6832dc96c7a60725b97d85c295631434a12538ee6e1aaf3"
+
+[functions]
+CS = ["NCS"]
+RAS = ["NRAS"]
+CAS = ["NCAS"]
+WE = ["NWE"]
+BA0 = ["BS0"]
+BA1 = ["BS1"]
+LDQM = ["DQML"]
+UDQM = ["DQMH"]
+VDD = ["VCC"]
+VDDQ = ["VCCQ"]
+VSS = ["GND"]
+VSSQ = ["GNDQ"]
+
+[rules]
+supply = { value = [3.0, 3.6], source = "section 9.2" }
+rows = { value = 8192, source = "section 3: A0 to A12 are the row address" }
+columns = { value = 512, source = "section 3: A0 to A8 are the column address" }
+clock_ns = { value = [7.5, 6.0], source = "section 9.5, tCK of the -6 with CL 2 and CL 3" }
+access_ns = { value = [6.0, 5.0], source = "section 9.5, tAC of the -6 with CL 2 and CL 3" }
+trcd_ns = { value = 15, source = "section 9.5, tRCD of the -6" }
+trp_ns = { value = 15, source = "section 9.5, tRP of the -6" }
+tras_ns = { value = 42, source = "section 9.5, tRAS of the -6" }
+trc_ns = { value = 60, source = "section 9.5, tRC of the -6" }
+refresh_ms = { value = 64, source = "section 9.5, tREF: 8K refresh cycles" }
+refreshes = { value = 8192, source = "section 9.5" }
+
+[[package]]
+footprint = ["*TSOP-II-54*", "*TSOP-54*", "*TSOP*54*"]
+pads = { 1 = "VDD", 2 = "DQ0", 3 = "VDDQ", 4 = "DQ1", 5 = "DQ2", 6 = "VSSQ", 7 = "DQ3", 8 = "DQ4", 9 = "VDDQ", 10 = "DQ5", 11 = "DQ6", 12 = "VSSQ", 13 = "DQ7", 14 = "VDD", 15 = "LDQM", 16 = "WE", 17 = "CAS", 18 = "RAS", 19 = "CS", 20 = "BA0", 21 = "BA1", 22 = "A10", 23 = "A0", 24 = "A1", 25 = "A2", 26 = "A3", 27 = "VDD", 28 = "VSS", 29 = "A4", 30 = "A5", 31 = "A6", 32 = "A7", 33 = "A8", 34 = "A9", 35 = "A11", 36 = "A12", 37 = "CKE", 38 = "CLK", 39 = "UDQM", 40 = "NC", 41 = "VSS", 42 = "DQ8", 43 = "VDDQ", 44 = "DQ9", 45 = "DQ10", 46 = "VSSQ", 47 = "DQ11", 48 = "DQ12", 49 = "VDDQ", 50 = "DQ13", 51 = "DQ14", 52 = "VSSQ", 53 = "DQ15", 54 = "VSS" }
+
+[[match]]
+when = [{ id = ["W9825G6KH*", "W9825G6JH*", "W9825G6DH*"] }]

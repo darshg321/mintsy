@@ -65,7 +65,7 @@ fn crossed_data_lines_keep_it_trying() {
 fn an_empty_flash_leaves_it_unconfigured() {
     let mut rig = Rig::with_flash(Path::new("/nowhere"));
     rig.run(20_000_000);
-    rig.finding(Kind::Silent);
+    rig.finding(Kind::Program);
     assert!(!rig.is_done());
 }
 

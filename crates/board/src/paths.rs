@@ -5,19 +5,23 @@ use crate::{PartId, PartSpec, PinId, VideoSignal};
 
 /// Series resistance a digital signal still passes through.
 const SERIES_OHMS: f64 = 1000.0;
-/// Smallest capacitor that couples video.
+/// Smallest capacitor that couples analog video, and the bits of a fast link into its 50 Ohm: 1 nF cuts at 3 MHz there.
 const VIDEO_FARADS: f64 = 50e-9;
+const LINK_FARADS: f64 = 1e-9;
 /// Sound also passes the input resistors of an amplifier, and capacitors that let at least the high notes through: 10 nF
 /// into 20k cuts at 800 Hz.
 const SOUND_OHMS: f64 = 220e3;
 const SOUND_FARADS: f64 = 10e-9;
 
-/// What passes between two nets. Whatever carries logic carries the rest too, and what carries video carries sound.
+/// What passes between two nets. Whatever carries logic carries the rest too, and what carries video carries sound and fast bits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Carries {
     Logic,
     Video,
+    SoundAndBits,
     Sound,
+    /// Only the bits of a fast link, such as HDMI.
+    Bits,
 }
 
 impl Carries {
@@ -25,7 +29,11 @@ impl Carries {
         if ohms <= SERIES_OHMS { Some(Self::Logic) } else { (ohms <= SOUND_OHMS).then_some(Self::Sound) }
     }
     pub fn through_capacitor(farads: f64) -> Option<Self> {
-        if farads >= VIDEO_FARADS { Some(Self::Video) } else { (farads >= SOUND_FARADS).then_some(Self::Sound) }
+        let least = [(VIDEO_FARADS, Self::Video), (SOUND_FARADS, Self::SoundAndBits), (LINK_FARADS, Self::Bits)];
+        least.iter().find(|(least, _)| farads >= *least).map(|(_, carries)| *carries)
+    }
+    fn video(self) -> bool {
+        matches!(self, Self::Logic | Self::Video)
     }
 }
 
@@ -48,6 +56,8 @@ pub(crate) struct Paths {
     pub signal_pins: Lists,
     video: Vec<u32>,
     pub video_pins: Lists,
+    link: Vec<u32>,
+    pub link_pins: Lists,
 }
 
 impl Paths {
@@ -57,13 +67,15 @@ impl Paths {
         let passes = |j: &&Join| j.a != NONE && j.b != NONE && !supply[j.a as usize] && !supply[j.b as usize];
         let joins: Vec<Join> = joins.iter().filter(passes).copied().collect();
         let signal = groups(supply, &joins.iter().filter(|j| j.carries == Carries::Logic));
-        let video = groups(supply, &joins.iter().filter(|j| j.carries != Carries::Sound));
+        let video = groups(supply, &joins.iter().filter(|j| j.carries.video()));
+        let link = groups(supply, &joins.iter().filter(|j| j.carries != Carries::Sound));
         let pins = |group: &[u32]| {
             let pins = pin_net.iter().zip(listening).enumerate().filter(|(_, (net, on))| **net != NONE && **on);
             let pins = pins.map(|(pin, (net, _))| (group[*net as usize], pin as u32));
             Lists::new(supply.len(), pins.filter(|(group, _)| *group != NONE))
         };
-        Self { signal_pins: pins(&signal), video_pins: pins(&video), joins, signal, video }
+        let [signal_pins, video_pins, link_pins] = [&signal, &video, &link].map(|group| pins(group));
+        Self { signal_pins, video_pins, link_pins, joins, signal, video, link }
     }
     pub fn signal_of(&self, net: u32) -> u32 {
         self.signal.get(net as usize).copied().unwrap_or(NONE)
@@ -72,8 +84,12 @@ impl Paths {
         self.video.get(net as usize).copied().unwrap_or(NONE)
     }
 
-    pub fn sound_joins(&self) -> &[Join] {
-        &self.joins
+    /// The same for the bits and clocks of fast links.
+    pub fn link_of(&self, net: u32) -> u32 {
+        self.link.get(net as usize).copied().unwrap_or(NONE)
+    }
+    pub fn sound_joins(&self) -> impl Iterator<Item = &Join> {
+        self.joins.iter().filter(|join| join.carries != Carries::Bits)
     }
 
     /// Nets and parts between two nets, ends included, as (net) and (part, net) steps.
@@ -95,7 +111,7 @@ impl Paths {
                 route.reverse();
                 return route;
             }
-            for join in self.joins.iter().filter(|j| j.carries != Carries::Sound) {
+            for join in self.joins.iter().filter(|j| j.carries.video()) {
                 let other = match net {
                     n if n == join.a => join.b,
                     n if n == join.b => join.a,

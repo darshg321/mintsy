@@ -15,6 +15,7 @@ physics = { path = "crates/physics" }
 circuit = { path = "crates/circuit" }
 library = { path = "crates/library" }
 cortexm = { path = "library/cores/cortexm" }
+fpga = { path = "library/cores/fpga" }
 xtensa = { path = "library/cores/xtensa" }
 avr = { path = "library/cores/avr" }
 otg = { path = "library/cores/otg" }
@@ -26,6 +27,7 @@ analog_switch = { path = "library/models/analog_switch" }
 tft = { path = "library/models/tft" }
 esp32s3 = { path = "library/models/esp32s3" }
 ice40 = { path = "library/models/ice40" }
+ecp5 = { path = "library/models/ecp5" }
 avr8 = { path = "library/models/avr8" }
 machine = { path = "crates/machine" }
 review = { path = "crates/review" }
@@ -42,6 +44,7 @@ w25q128 = { path = "library/models/w25q128" }
 max3421e = { path = "library/models/max3421e" }
 usb_bridges = { path = "library/models/usb_bridges" }
 sd_card = { path = "library/models/sd_card" }
+sdram = { path = "library/models/sdram" }
 usb_devices = { path = "library/models/usb_devices" }
 sht4x = { path = "library/models/sht4x" }
 sgp4x = { path = "library/models/sgp4x" }
@@ -60,6 +63,7 @@ gps_ublox = { path = "library/models/gps_ublox" }
 qmc5883l = { path = "library/models/qmc5883l" }
 analog_video = { path = "library/models/analog_video" }
 vga_monitor = { path = "library/models/vga_monitor" }
+hdmi_monitor = { path = "library/models/hdmi_monitor" }
 host = { path = "crates/host" }
 gui = { path = "crates/gui" }
 usb = { path = "crates/usb" }

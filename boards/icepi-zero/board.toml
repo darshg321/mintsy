@@ -1,0 +1,28 @@
+# Icepi Zero v1.3: LFE5U-25F with SDRAM, flash, HDMI, card socket and an FT231X. Fetch it with `tools/fetch-board.sh icepi-zero`;
+# SOURCE.md says whose it is.
+
+[board]
+name = "icepi-zero"
+schematic = "../../.ref/boards/icepi-zero/hardware/v1.3/icepi-zero.kicad_sch"
+
+# From the maker's examples, built by tools/build-icepi-zero.sh. It sits in the flash, where `openFPGALoader --write-flash` puts it.
+[program.U1]
+file = "../../.ref/firmware/icepi-zero/dvi.bit"
+into = "U12"
+build = "tools/build-icepi-zero.sh"
+
+# The debug port: JTAG and the serial port of the FT231X.
+[plugs.PC1]
+model = "UsbHost"
+value = "USB-C cable to a computer"
+wires = { VBUS = ["J5.A4", "J5.B4"], GND = ["J5.A1", "J5.B1"], DP = "J5.A6", DM = "J5.A7", CC = "J5.A5" }
+
+[plugs.MON1]
+model = "HdmiMonitor"
+value = "HDMI monitor"
+wires = { "D2+" = "J2.2", "D2-" = "J2.3", "D1+" = "J2.5", "D1-" = "J2.6", "D0+" = "J2.8", "D0-" = "J2.9", "CK+" = "J2.11", "CK-" = "J2.12", SDA = "J2.16", SCL = "J2.15", CEC = "J2.14", HPD = "J2.19", "+5V" = "J2.18", GND = "J2.13" }
+
+[plugs.SD1]
+model = "SdCard"
+value = "microSD card"
+wires = { DAT2 = "J6.1", DAT3 = "J6.2", CMD = "J6.3", VDD = "J6.4", CLK = "J6.5", GND = "J6.6", DAT0 = "J6.7", DAT1 = "J6.8" }

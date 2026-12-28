@@ -1,0 +1,58 @@
+# Pads by their bus names, as for the other FTDI chips: DBUS0 is TXD and so on. CBUS pads do what a new chip is set to.
+name = "FT231X"
+description = "USB 2.0 full speed to serial port or bit-bang pins, SSOP-20 and QFN-20"
+manufacturer = "FTDI"
+parts = ["FT231XQ-R", "FT231XQ-T", "FT231XS-R", "FT231XS-U"]
+lcsc = ["C132160", "C132161"]
+status = "tested"
+leaves_out = "changes of the MTP memory (CBUS functions, inverted signals, serial number), CBUS bit-bang, the clock outputs, charger detection, received breaks, suspend and wake-up"
+model = "Ftdi"
+
+[[datasheet]]
+title = "DS_FT231X"
+revision = "1.4"
+url = "https://cdn.sparkfun.com/assets/f/2/a/5/0/COM-27909_DS_FT231X.pdf"
+sha256 = "51276cb3552d3f09aa94ad77af89d78e02b59cab850ad71289ab0c2c619b7f6e"
+
+[functions]
+DP = ["USBD+", "UD+", "D+", "USBDP"]
+DM = ["USBD-", "UD-", "D-", "USBDM"]
+DBUS0 = ["TXD"]
+DBUS1 = ["RXD"]
+DBUS2 = ["RTS"]
+DBUS3 = ["CTS"]
+DBUS4 = ["DTR"]
+DBUS5 = ["DSR"]
+DBUS6 = ["DCD"]
+DBUS7 = ["RI"]
+VREGIN = ["VCC"]
+VREGOUT = ["3V3OUT"]
+
+[rules]
+rails = { value = { VREGIN = [2.97, 5.5], VCCIO = [1.62, 3.63] }, source = "table 5.3" }
+regulator_input = { value = [2.97, 5.5], source = "as rails" }
+regulator_volts = { value = 3.3, source = "section 3.1: 3.3 V output of 3V3OUT" }
+crystal_hz = { value = 0, source = "features: fully integrated clock generation with no external crystal" }
+buses = { value = [["DBUS", "CBUS"]], source = "table 3.2 and 3.3" }
+usb_id = { value = [0x0403, 0x6015], source = "table 8.1" }
+release = { value = 0x1000, source = "not in the datasheet: bcdDevice every driver knows the chip by" }
+manufacturer = { value = "FTDI", source = "table 8.1" }
+product = { value = "FT231X USB UART", source = "table 8.1" }
+serial_number = { value = "DN0BOARD", source = "made up: every chip has its own, table 8.1" }
+remote_wakeup = { value = false, source = "table 8.1" }
+max_milliamps = { value = 90, source = "table 8.1" }
+packet = { value = 64, source = "USB 2.0, 5.8.3: bulk endpoints at full speed" }
+fifo_bytes = { value = [512, 512], source = "features: 512 byte receive buffer and 512 byte transmit buffer" }
+mpsse_channels = { value = 0, source = "it has none" }
+control_bus = { value = ["TXDEN", "RXLED", "TXLED", "", "", "", "", ""], source = "table 3.3, defaults of CBUS0 to CBUS2" }
+
+[[package]]
+footprint = ["*QFN-20*", "*QFN20*"]
+pads = { 1 = "DBUS1", 2 = "DBUS7", 3 = "GND", 4 = "DBUS5", 5 = "DBUS6", 6 = "DBUS3", 7 = "CBUS2", 8 = "DP", 9 = "DM", 10 = "VREGOUT", 11 = "RESET", 12 = "VREGIN", 13 = "GND", 14 = "CBUS1", 15 = "CBUS0", 16 = "CBUS3", 17 = "DBUS0", 18 = "DBUS4", 19 = "DBUS2", 20 = "VCCIO", 21 = "GND" }
+
+[[package]]
+footprint = ["*SSOP-20*"]
+pads = { 1 = "DBUS4", 2 = "DBUS2", 3 = "VCCIO", 4 = "DBUS1", 5 = "DBUS7", 6 = "GND", 7 = "DBUS5", 8 = "DBUS6", 9 = "DBUS3", 10 = "CBUS2", 11 = "DP", 12 = "DM", 13 = "VREGOUT", 14 = "RESET", 15 = "VREGIN", 16 = "GND", 17 = "CBUS1", 18 = "CBUS0", 19 = "CBUS3", 20 = "DBUS0" }
+
+[[match]]
+when = [{ id = ["FT231XQ*", "FT231XS*"] }]
