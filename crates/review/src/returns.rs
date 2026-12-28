@@ -148,7 +148,8 @@ fn gap_remark(found: &[(f64, Option<f64>, Place)]) -> Remark {
                 over.abs(),
                 if over > 0.0 { "above" } else { "below" }
             );
-            let verdict = if over > 0.0 { Verdict::Worth } else { Verdict::Minor };
+            // within what two measurements differ nobody can say more
+            let verdict = if over > ROOM { Verdict::Worth } else { Verdict::Minor };
             (verdict, format!("Clock lines over gaps in the ground: {clocks}"), why)
         }
         Some(over) => {
@@ -200,13 +201,16 @@ fn over_limit(numbers: &Numbers, net: NetId, detour: &Detour) -> f64 {
     let pads = numbers.board.circuit.nets[net].pads.len() as f64;
     let charge = (numbers.lines.farad(net).value + pads * crate::signals::INPUT) * SWING;
     let name = &numbers.board.layout.nets[net];
+    // a bus with pull resistors is slow in both
+    let is_slow = numbers.edge(net) > 5e-9;
+    let (usual, edge) = if is_slow { (400e3, 100e-9) } else { (CLOCK, EDGE) };
     let clock =
-        numbers.board.run.as_ref().and_then(|run| run.clocks.get(name)).copied().filter(|hertz| *hertz > 1e5).unwrap_or(CLOCK);
+        numbers.board.run.as_ref().and_then(|run| run.clocks.get(name)).copied().filter(|hertz| *hertz > 1e5).unwrap_or(usual);
     let odd = (0..).map(|step| f64::from(2 * step + 1) * clock).take_while(|hertz| *hertz < 1e9);
     let levels = odd.filter_map(|hertz| {
         let limit = limit(Standard::FccB, hertz)?;
         // a charge there and back with every period, spread over the length of an edge
-        let turn = PI * hertz * EDGE;
+        let turn = PI * hertz * edge;
         let amps = 2.0 * SQRT_2 * clock * charge * (turn.sin() / turn).abs();
         Some(detour.field(amps, hertz, 3.0).value - limit)
     });
