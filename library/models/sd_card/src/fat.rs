@@ -361,9 +361,13 @@ mod tests {
         for number in 0..700 {
             fs::write(files.join(format!("sub folder/number {number}.dat")), [number as u8]).unwrap();
         }
-        for megabytes in [64, 4096] {
+        for (megabytes, is_new) in [(64, false), (4096, false), (64, true)] {
             let mut store = Store::blank(megabytes * 2048);
-            assert_eq!(from_folder(&mut store, &files).unwrap(), 705);
+            if is_new {
+                format(&mut store).unwrap();
+            } else {
+                assert_eq!(from_folder(&mut store, &files).unwrap(), 705);
+            }
             let mut sector = [0; SECTOR];
             assert!(store.read(PARTITION, &mut sector));
             assert_eq!(&sector[82..90], b"FAT32   ");

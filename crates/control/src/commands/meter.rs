@@ -40,6 +40,11 @@ fn without_figures(world: &World, takes_nothing: impl Fn(&str) -> bool) -> Vec<S
 /// A chip that is on and takes less than this has no figure.
 const NOTHING_WATTS: f64 = 1e-6;
 
+/// The estimate of a temperature is for chips that a board cools, not for batteries and motors.
+fn is_plug(world: &World, part: &str) -> bool {
+    world.loaded.spec.parts.iter().any(|own| own.external && own.reference == part)
+}
+
 /// What a person can put the probes on.
 pub fn measure(world: &mut World, args: &Args) -> Result {
     let at = args.must("at");
@@ -54,8 +59,8 @@ pub fn measure(world: &mut World, args: &Args) -> Result {
         let mut result = json!({
             "part": part, "watts": rounded(reading.watts), "celsius": reading.celsius.round(), "pins": pins, "time": now,
         });
-        if world.supplies().contains(&part) {
-            result["celsius"] = Value::Null; // the estimate is for chips on a board
+        if is_plug(world, &part) {
+            result["celsius"] = Value::Null;
         }
         let is_unknown = |own: &str| own == part && reading.powered && reading.watts.abs() < NOTHING_WATTS;
         if !without_figures(world, is_unknown).is_empty() {
@@ -156,7 +161,7 @@ fn account(world: &mut World, sums: &BTreeMap<String, Sum>, time: Ns, full: bool
                 charged.push(line);
             }
         } else {
-            let celsius = (sum.celsius / sum.count).round();
+            let celsius = (!is_plug(world, part)).then(|| (sum.celsius / sum.count).round());
             sinks.push((watts, json!({ "part": part, "is": value(part), "watts": rounded(watts), "celsius": celsius })));
         }
     }
