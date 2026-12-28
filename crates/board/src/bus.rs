@@ -321,6 +321,9 @@ impl Fabric {
         };
         for link in &self.i2c {
             let part = PartId(link.part);
+            if self.core.part_info[link.part as usize].loose {
+                continue;
+            }
             if !joined(link.clock, clock) || !joined(link.data, data) {
                 if joined(link.clock, data) && joined(link.data, clock) {
                     self.core.unreachable(part, "I2C", &link.pins, &[Some(scl), Some(sda)]);

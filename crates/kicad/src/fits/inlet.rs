@@ -26,7 +26,7 @@ pub fn supply(library: &Library, component: &Component, all: &[Component]) -> Op
     let mut others: Vec<&str> = pins.iter().map(|(_, net)| *net).filter(|net| *net != minus && !is_ground(net)).collect();
     others.sort_unstable();
     others.dedup();
-    if !is_connector || pins.len() > 8 {
+    if !is_connector {
         return None;
     }
     // the switch of a jack has a contact of its own, which mostly goes to ground or nowhere
@@ -34,7 +34,12 @@ pub fn supply(library: &Library, component: &Component, all: &[Component]) -> Op
     let plus = match others[..] {
         [only] => only,
         _ if is_jack => others.iter().copied().find(|net| feeds(net).is_some())?,
-        _ => return None,
+        // among signals it is a contact that is called after a supply, if there is one such only
+        _ => {
+            let is_inlet = |net: &&str| (volts_in(net).is_some() || is_supply_name(net)) && feeds(net).is_some();
+            let mut inlets = others.iter().copied().filter(is_inlet);
+            inlets.next().filter(|_| inlets.next().is_none())?
+        }
     };
     let fed = feeds(plus)?;
     let mut named =

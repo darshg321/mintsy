@@ -207,8 +207,9 @@ impl Core {
         let own = self.holds(signal);
         let (mut pin, mut ohms) = (PinId(mover.pin), 1.0 / f64::from(mover.siemens));
         if mover.siemens <= 0.0 {
-            // the strongest of those that are left moves the wire
-            (pin, ohms) = own.iter().copied().filter(|(other, _)| *other != pin).min_by(|a, b| a.1.total_cmp(&b.1))?;
+            // the strongest of those that are left moves the wire, perhaps the weak resistor inside the very pin that has let go
+            let is_left = |(other, ohms): &(PinId, f64)| *other != pin || *ohms > 1.0 / WEAK;
+            (pin, ohms) = own.iter().copied().filter(is_left).min_by(|a, b| a.1.total_cmp(&b.1))?;
         }
         let own: Vec<(PinId, f64)> = own.into_iter().filter(|(other, _)| *other != pin && other.0 != mover.pin).collect();
         let (mut held, mut free) = (own.clone(), own);

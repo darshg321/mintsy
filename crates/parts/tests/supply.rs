@@ -137,3 +137,30 @@ fn an_i2c_bus_without_resistors_on_the_board_is_found() {
     let half = bus(&["R1 Resistor 1=+3V3 2=/SCL ohms:4700"], 400_000);
     assert_eq!(half.len(), 1, "{half:?}");
 }
+
+/// A display that lies beside the board hears nothing, so there is nothing to say about it.
+#[test]
+fn a_module_that_is_not_plugged_in_is_not_talked_to() {
+    let mut display = part("DISPLAY-J3 SSD1306 VDD=+3V3 GND=GND SCL=/SCL SDA=/SDA");
+    (display.external, display.pulled_out) = (true, true);
+    let figures = library::Library::built_in().expect("a library").entry("oled-module").expect("an entry").defaults();
+    display.params.extend(figures);
+    let lines = ["S1 Supply POS=+3V3 NEG=GND volts:3.3", "U4 MCU VDD=+3V3 VSS=GND PB6=/SCL PB7=/SDA"];
+    let mut parts: Vec<PartSpec> = lines.iter().map(|line| part(line)).collect();
+    parts.push(display);
+    let mut fabric = board_of(parts);
+    let (scl, sda) = (common::pin(&fabric, "PB6"), common::pin(&fabric, "PB7"));
+    [scl, sda].into_iter().for_each(|line| fabric.drive(line, 3.3, 45e3));
+    run(&mut fabric, 0.1);
+    let asked = |fabric: &mut Fabric| {
+        let result = fabric.i2c_start(Some(scl), Some(sda), 0x3C, false);
+        fabric.i2c_stop(Some(scl));
+        matches!(result, board::I2cResult::Ack)
+    };
+    assert!(!asked(&mut fabric));
+    let about = |fabric: &Fabric| fabric.findings().iter().filter(|finding| finding.is_about("DISPLAY-J3")).count();
+    assert_eq!(about(&fabric), 0, "{:?}", fabric.findings());
+    fabric.plug("DISPLAY-J3", true).expect("a plug");
+    run(&mut fabric, 0.1);
+    assert!(asked(&mut fabric), "{:?}", fabric.findings());
+}

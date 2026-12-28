@@ -312,6 +312,9 @@ mod tests {
         assert_eq!(found(&["J1 Connector_Generic:Conn_01x02 1=+3V3 2=GND", made]), []);
         assert_eq!(found(&["J1 Connector_Generic:Conn_01x02 1=+12V 2=GND"]), []);
         assert_eq!(found(&["J1 Connector_Generic:Conn_01x02 1=/TX 2=GND", made]), []);
+        // a plug-in board gets its supply through a header, among its signals
+        let header = "J4 Connector_Generic:Conn_01x06 1=/A0 2=/A1 3=+5V 4=/D0 5=GND 6=+3V3";
+        assert_eq!(found(&[header, made]), one("SUPPLY-J4", "Supply", false));
     }
 
     #[test]

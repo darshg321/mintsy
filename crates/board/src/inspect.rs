@@ -3,6 +3,7 @@
 use crate::finding::{Kind, Story};
 use crate::solver::NONE;
 use crate::state::{Core, PartInfo};
+use crate::takers::Roads;
 use crate::{Fabric, Finding, Ns, PartId, Severity};
 use std::collections::VecDeque;
 
@@ -148,11 +149,17 @@ impl Core {
         let (name, need) = (self.net_name(net), if parts.len() > 1 { "need" } else { "needs" });
         let parts = parts.join(", ");
         let is_fed = self.depths[net as usize] != u32::MAX;
-        if is_fed || severity < Severity::Warning || self.net_volts(net).is_some_and(|volts| volts.abs() >= DEAD) {
+        let is_dead = self.net_volts(net).is_none_or(|volts| volts.abs() < DEAD) && severity >= Severity::Warning;
+        let roads = if is_dead { self.roads_to(net) } else { Roads::default() };
+        if is_fed || !is_dead {
             let whose = if need == "need" { "they need" } else { "it needs" };
-            return (severity, format!("{name} does not give {parts} the supply {whose}"));
+            let hint = match roads.plugs[..] {
+                [] => String::new(),
+                [_] => format!("; {} is not plugged in", roads.plugs[0]),
+                _ => format!("; {} are not plugged in", roads.plugs.join(" and ")),
+            };
+            return (severity, format!("{name} does not give {parts} the supply {whose}{hint}"));
         }
-        let roads = self.roads_to(net);
         let sentence = format!("nothing supplies {name}, which {parts} {need}");
         match roads.plugs[..] {
             [] if roads.open => (severity, sentence),

@@ -127,16 +127,16 @@ quote = ["GND 1", "3V3 2", "EN 3", "IO4 4"]
 
 # quad PSRAM
 [[match]]
-when = [{ id = ["ESP32-S3-WROOM-1-N{flash_mb}R2*", "ESP32-S3-WROOM-1U-N{flash_mb}R2*"] }]
+when = [{ id = ["ESP32-S3-WROOM-1-N{flash_mb}R2*", "ESP32-S3-WROOM-1U-N{flash_mb}R2*"] }, { id = ["ESP32-S3-N{flash_mb}R2*"], footprint = ["*WROOM*"] }]
 params = { psram_mb = 2 }
 
 # octal PSRAM
 [[match]]
-when = [{ id = ["ESP32-S3-WROOM-1-N{flash_mb}R{psram_mb}*", "ESP32-S3-WROOM-1U-N{flash_mb}R{psram_mb}*"] }]
+when = [{ id = ["ESP32-S3-WROOM-1-N{flash_mb}R{psram_mb}*", "ESP32-S3-WROOM-1U-N{flash_mb}R{psram_mb}*"] }, { id = ["ESP32-S3-N{flash_mb}R{psram_mb}*"], footprint = ["*WROOM*"] }]
 params = { psram_lines = 8 }
 
 [[match]]
-when = [{ id = ["ESP32-S3-WROOM-1-N{flash_mb}*", "ESP32-S3-WROOM-1U-N{flash_mb}*"] }, { id = ["ESP32-S3-WROOM-1-H{flash_mb}*", "ESP32-S3-WROOM-1U-H{flash_mb}*"] }]
+when = [{ id = ["ESP32-S3-WROOM-1-N{flash_mb}*", "ESP32-S3-WROOM-1U-N{flash_mb}*"] }, { id = ["ESP32-S3-WROOM-1-H{flash_mb}*", "ESP32-S3-WROOM-1U-H{flash_mb}*"] }, { id = ["ESP32-S3-N{flash_mb}*"], footprint = ["*WROOM*"] }]
 
 [[match]]
 when = [{ id = ["ESP32-S3-WROOM-1", "ESP32-S3-WROOM-1U"] }]

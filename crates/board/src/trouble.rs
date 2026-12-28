@@ -38,6 +38,9 @@ impl Core {
     /// Somebody talks to a part that has no supply. `Info` for what is normal on the bench with only USB plugged in.
     #[cold]
     pub(crate) fn unpowered(&mut self, part: PartId, severity: Severity) {
+        if self.part_info[part.0 as usize].loose {
+            return; // it is not even there
+        }
         let name = self.part_name(part);
         if self.known(severity, Kind::Silent, &[&name]) {
             return;
