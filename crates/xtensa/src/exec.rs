@@ -6,6 +6,7 @@
 use crate::access::Fault;
 use crate::cpu::{Cpu, NO_LOOP, PS_CALLINC_SHIFT, PS_EXCM, PS_WOE, cause};
 use crate::op::{B4CONST, B4CONSTU, Kind};
+use crate::poll::Arrival;
 use crate::runs::{Detail, Run, Runs, need};
 use crate::system::Outcome;
 use crate::{Bus, Cycles, Memory, Width, timing};
@@ -207,7 +208,17 @@ impl Cpu {
                             Some(value) => u32::from(value),
                             None => match self.load_slow(mem, bus, address, Width::$width, now!()) {
                                 Ok(value) => {
-                                    after_access!();
+                                    if self.bus_used {
+                                        after_access!();
+                                        let at = (pc, index!());
+                                        if self.poll.hit(at) {
+                                            let arrival = Arrival { at, value, time: now!(), count: count + index!() as u64 };
+                                            if let Some((cycles, instructions)) = self.poll(mem, arrival, left - end.cycles) {
+                                                left -= cycles;
+                                                count += instructions;
+                                            }
+                                        }
+                                    }
                                     value
                                 }
                                 Err(fault) => fault!(fault),
@@ -474,7 +485,10 @@ impl Cpu {
                     }
 
                     Kind::Nop | Kind::Memw | Kind::Extw | Kind::Isync | Kind::Rsync | Kind::Esync | Kind::Dsync | Kind::Excw => {}
-                    Kind::RsrCcount => a!() = self.ccount(now!()),
+                    Kind::RsrCcount => {
+                        self.poll.spoilt = true;
+                        a!() = self.ccount(now!());
+                    }
                     Kind::Rsr => a!() = self.read_special(op.imm as u8, now!()),
                     Kind::Rur => a!() = self.read_user(op.imm as u8),
                     Kind::Wur => {
@@ -637,6 +651,7 @@ impl Cpu {
     #[cold]
     #[inline(never)]
     fn careful(&mut self, mem: &mut Memory, runs: &mut Runs, run: Run, pc: u32, left: i64, now: Cycles) -> Careful {
+        self.poll.spoilt = true;
         let first = runs.before(run, 0).needs & self.denied;
         if first & need::STEP != 0 {
             if self.breakpoints.contains(&pc) && self.stepping_over != Some(pc) {
