@@ -27,7 +27,7 @@ impl Page for Scripts {
     }
 }
 
-/// Starts the app. `examples`: names, titles and one sentence each, one after the other.
+/// Starts the app. `examples`: name, title, one sentence and a hint of each, one after the other.
 #[wasm_bindgen]
 pub async fn open_window(
     canvas: HtmlCanvasElement,
@@ -37,10 +37,11 @@ pub async fn open_window(
     examples: Vec<String>,
 ) -> Result<(), JsValue> {
     crate::exports::tell_troubles();
-    let examples = examples.chunks_exact(3).map(|words| Example {
+    let examples = examples.chunks_exact(4).map(|words| Example {
         name: words[0].clone(),
         title: words[1].clone(),
         about: words[2].clone(),
+        hint: words[3].clone(),
     });
     gui::link::plug(Box::new(Scripts { send, pick, example }), examples.collect());
     if let Some(file) = control::config::usual_file() {
@@ -62,10 +63,10 @@ pub fn hear(message: &[u8]) {
 pub fn picked(number: f64, path: Option<String>) {
     gui::link::picked(number as u64, path);
 }
-/// Files were brought by the visitor: what to open, or why that is not possible.
+/// Files were brought by the visitor: what to open, or why that is not possible, and a line to show until he touches anything.
 #[wasm_bindgen]
-pub fn open_board(path: &str, error: &str) {
-    gui::link::brought(if error.is_empty() { Ok(path.into()) } else { Err(error.to_owned()) });
+pub fn open_board(path: &str, error: &str, hint: &str) {
+    gui::link::brought(if error.is_empty() { Ok(path.into()) } else { Err(error.to_owned()) }, hint);
 }
 /// Something that the visitor should know.
 #[wasm_bindgen]

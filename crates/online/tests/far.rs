@@ -91,20 +91,20 @@ fn the_demo_board_runs_and_answers_to_hands() {
     page.ask("speed", json!({ "to": "max" })).unwrap();
     page.ask("serial read", json!({ "until": "ready" })).unwrap();
     page.ask("run", json!({ "seconds": 1.0 })).unwrap();
-    let weather = page.lit("1-weather.ppm");
-    assert!(weather > 300, "{weather}");
     page.ask("set", json!({ "part": "RV1", "key": "position", "value": 0.8 })).unwrap();
-    page.ask("press", json!({ "part": "SW1" })).unwrap();
     page.ask("run", json!({ "seconds": 0.3 })).unwrap();
-    let wall = page.lit("2-game.ppm");
+    let wall = page.lit("1-game.ppm");
     assert!(wall > 1000, "the wall of the game is most of the picture: {wall}");
     page.ask("press", json!({ "part": "SW2" })).unwrap();
     page.ask("run", json!({ "seconds": 3.0 })).unwrap();
-    let later = page.lit("3-later.ppm");
+    let later = page.lit("2-later.ppm");
     assert!(later < wall, "the ball has hit something: {later}");
-    page.ask("press", json!({ "part": "SW1" })).unwrap();
-    page.ask("run", json!({ "seconds": 0.3 })).unwrap();
-    page.lit("4-about.ppm");
+    for (name, least) in [("3-weather.ppm", 300), ("4-about.ppm", 300)] {
+        page.ask("press", json!({ "part": "SW1" })).unwrap();
+        page.ask("run", json!({ "seconds": 0.3 })).unwrap();
+        let lit = page.lit(name);
+        assert!((least..wall).contains(&lit), "{name}: {lit}");
+    }
     page.ask("serial write", json!({ "text": "knob" })).unwrap();
     let said = page.ask("serial read", json!({ "until": " %" })).unwrap();
     assert!(said["text"].as_str().unwrap().contains("80 %"), "{said}");

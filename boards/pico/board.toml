@@ -1,0 +1,14 @@
+# A Raspberry Pi Pico on a board of ours, for Python in the browser: a display, a knob, two buttons, six lights. SOURCE.md says where MicroPython
+# comes from and whose it is.
+[board]
+name = "Pico"
+schematic = "hardware/Pico.kicad_sch"
+
+[program.U1]
+file = "build/micropython.uf2"
+build = "boards/pico/get-micropython.sh"
+
+[plugs.USB1]
+model = "UsbHost"
+value = "USB cable to a computer"
+wires = { VBUS = "U1.40", GND = "U1.38" }

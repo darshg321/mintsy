@@ -15,6 +15,9 @@ struct Example {
     folder: String,
     title: String,
     about: String,
+    /// What to try first, shown until somebody touches anything.
+    #[serde(default)]
+    hint: String,
     notice: Option<String>,
 }
 
@@ -56,7 +59,9 @@ fn main() -> Result<(), String> {
         let file = out.join(format!("{}.zip", example.name));
         std::fs::write(&file, &packed.bytes).map_err(failed(&file))?;
         println!("{}: {} kB", example.name, packed.bytes.len() / 1024);
-        index.push(serde_json::json!({ "name": example.name, "title": example.title, "about": example.about }));
+        index.push(
+            serde_json::json!({ "name": example.name, "title": example.title, "about": example.about, "hint": example.hint }),
+        );
     }
     let file = out.join("index.json");
     std::fs::write(&file, serde_json::Value::from(index).to_string()).map_err(failed(&file))?;

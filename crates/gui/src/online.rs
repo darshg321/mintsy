@@ -22,6 +22,28 @@ pub fn catch_up(app: &mut App) {
     }
 }
 
+/// One line under an example that is new to somebody, until he touches anything.
+pub fn hint(app: &mut App, ui: &Ui) {
+    let Some(hint) = app.link.hint().filter(|_| app.board.is_some() && !app.start.is_open) else { return };
+    let touches = |event: &egui::Event| {
+        matches!(event, egui::Event::PointerButton { .. } | egui::Event::Key { .. } | egui::Event::Touch { .. })
+    };
+    if ui.input(|input| input.events.iter().any(touches)) {
+        app.link.forget_hint();
+        return;
+    }
+    let above = vec2(0.0, -theme::STATUS_HEIGHT - 14.0);
+    let area = egui::Area::new(egui::Id::unique("hint")).anchor(egui::Align2::CENTER_BOTTOM, above).interactable(false);
+    area.show(ui.ctx(), |ui| {
+        let c = theme::of(ui);
+        egui::Frame::new()
+            .fill(c.panel)
+            .corner_radius(5.0)
+            .inner_margin(egui::Margin::symmetric(12, 6))
+            .show(ui, |ui| ui.label(hint));
+    });
+}
+
 /// The folder for the project of a board: nobody has to choose one here.
 pub fn place(board: &str) -> PathBuf {
     let board = Path::new(board);

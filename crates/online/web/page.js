@@ -10,7 +10,7 @@ const asked = new URLSearchParams(location.hash.slice(1));
 const embedded = window.parent !== window || asked.has("embed");
 const $ = id => document.getElementById(id);
 const canvas = $("window");
-let program, has_window = false;
+let program, examples = [], has_window = false;
 
 function say(text, more, share) {
   $("says").textContent = text;
@@ -98,9 +98,9 @@ function bring(name, files) {
     worker.postMessage({ bring: number, name, names, contents, keep: !embedded }, contents.map(bytes => bytes.buffer));
   });
 }
-async function open(name, files) {
+async function open(name, files, hint = "") {
   const { path, error } = await bring(name, files);
-  open_board(path ?? "", error ?? "");
+  open_board(path ?? "", error ?? "", hint);
 }
 
 // ---- files of the visitor ---------------------------------------------------------------------------------------------------
@@ -151,7 +151,7 @@ function pick(number, folder, endings) {
     const files = (await Promise.all(wanted.map(file => read(file, file.webkitRelativePath || file.name)))).flat();
     const { path, error } = await bring(files[0]?.name.split("/")[0] ?? "", files);
     picked(number, path);
-    if (error) open_board("", error);
+    if (error) open_board("", error, "");
   };
   field.click();
 }
@@ -187,10 +187,11 @@ addEventListener("keydown", event => {
 async function open_example(name) {
   // one that was opened before is as the visitor has left it
   const own = embedded ? undefined : project(name);
-  if (own) return open_board(own, "");
+  if (own) return open_board(own, "", "");
   const answer = await fetch(new URL(`examples/${encodeURIComponent(name)}.zip`, import.meta.url));
-  if (!answer.ok) return open_board("", `there is no example called ${name}`);
-  await open(`${name}.zip`, [{ name: `${name}.zip`, bytes: new Uint8Array(await answer.arrayBuffer()) }]);
+  if (!answer.ok) return open_board("", `there is no example called ${name}`, "");
+  const hint = examples.find(example => example.name === name)?.hint;
+  await open(`${name}.zip`, [{ name: `${name}.zip`, bytes: new Uint8Array(await answer.arrayBuffer()) }], hint);
 }
 
 document.addEventListener("visibilitychange", () => document.hidden && worker.postMessage("keep"));
@@ -203,8 +204,8 @@ try {
   say("Starting boardsim");
   worker.postMessage({ program, keep: !embedded });
   await Promise.all([init({ module_or_path: program }), ready]);
-  const examples = await (await fetch(new URL("examples/index.json", import.meta.url))).json();
-  const words = examples.flatMap(({ name, title, about }) => [name, title, about]);
+  examples = await (await fetch(new URL("examples/index.json", import.meta.url))).json();
+  const words = examples.flatMap(({ name, title, about, hint }) => [name, title, about, hint ?? ""]);
   await open_window(canvas, message => worker.postMessage(message, [message.buffer]), pick, name => open_example(name), words);
   has_window = true;
   has_started();

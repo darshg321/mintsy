@@ -87,6 +87,8 @@ pub struct Example {
     pub name: String,
     pub title: String,
     pub about: String,
+    /// What to try first.
+    pub hint: String,
 }
 
 type Make = Box<dyn FnOnce(&Picture) -> ColorImage>;
@@ -110,6 +112,7 @@ struct State {
     examples: Vec<Example>,
     brought: Option<Result<PathBuf, String>>,
     note: Option<String>,
+    hint: Option<String>,
     /// The simulation has ended for good, and why.
     crashed: Option<String>,
 }
@@ -126,10 +129,11 @@ fn state<R>(does: impl FnOnce(&mut State) -> R) -> R {
 pub fn plug(page: Box<dyn Page>, examples: Vec<Example>) {
     state(|state| (state.page, state.examples) = (Some(page), examples));
 }
-/// Files were dropped on the page, or an example has arrived: what to open, or why it cannot be.
-pub fn brought(what: Result<PathBuf, String>) {
+/// Files were dropped on the page, or an example has arrived: what to open, or why it cannot be, and one line about it.
+pub fn brought(what: Result<PathBuf, String>, hint: &str) {
     state(|state| {
         state.brought = Some(what);
+        state.hint = Some(hint.to_owned()).filter(|hint| !hint.is_empty());
         state.wake();
     });
 }
@@ -396,6 +400,12 @@ impl Link {
         state(|state| state.brought.take())
     }
 
+    pub fn hint(&self) -> Option<String> {
+        state(|state| state.hint.clone())
+    }
+    pub fn forget_hint(&self) {
+        state(|state| state.hint = None);
+    }
     /// What the visitor should know, once.
     pub fn note(&self) -> Option<String> {
         state(|state| state.note.take())

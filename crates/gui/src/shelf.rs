@@ -121,8 +121,15 @@ impl Shelf {
     }
 }
 
+/// Where a page puts single files that were dropped on it (`crates/online/src/bring.rs`).
+pub const DROPPED: [&str; 2] = ["/home/files/", "/tmp/files/"];
+
 /// `~` at the start of a path is the home folder.
 pub fn expand(path: &str) -> PathBuf {
+    if host::IN_BROWSER && !path.is_empty() && !path.contains('/') {
+        let dropped = DROPPED.iter().map(|folder| Path::new(folder).join(path)).find(|file| host::fs::exists(file));
+        return dropped.unwrap_or_else(|| PathBuf::from(path));
+    }
     match (path.strip_prefix('~'), host::home_dir()) {
         (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => home.join(rest.trim_start_matches('/')),
         _ => PathBuf::from(path),
