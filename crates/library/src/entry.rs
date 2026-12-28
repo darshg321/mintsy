@@ -295,7 +295,7 @@ entry_structs! {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     package: Vec<Package>,
     /// Figures of the datasheet. They become params of the part.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(skip_serializing_if = "BTreeMap::is_empty", deserialize_with = "figures")]
     rules: BTreeMap<String, Figure>,
     /// Settings of the model that are no figures of a datasheet.
     #[serde(skip_serializing_if = "Map::is_empty")]
@@ -331,6 +331,60 @@ pub struct Rule {
     pub functions: BTreeMap<String, Vec<String>>,
     pub pads: BTreeMap<String, String>,
     pub package: Vec<Package>,
+}
+
+/// `volts = 3.3` is a figure too, only nobody knows where it stands: enough to try a part, and `verify` asks for the rest.
+fn figures<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<BTreeMap<String, Figure>, D::Error> {
+    use serde::de::value::{MapAccessDeserializer, SeqAccessDeserializer};
+    use serde::de::{Error, MapAccess, SeqAccess, Visitor};
+
+    struct Written(Figure);
+    struct Reader;
+    fn bare<E>(value: impl Into<Value>) -> Result<Written, E> {
+        let (value, nothing) = (value.into(), String::new());
+        Ok(Written(Figure {
+            value,
+            datasheet: nothing.clone(),
+            page: None,
+            source: nothing.clone(),
+            quote: Vec::new(),
+            derived: nothing,
+        }))
+    }
+    impl<'de> Visitor<'de> for Reader {
+        type Value = Written;
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            f.write_str("a figure: 3.3, or { value = 3.3, page = 4, source = \"table 6\", quote = \"...\" }")
+        }
+        fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Written, A::Error> {
+            Figure::deserialize(MapAccessDeserializer::new(map)).map(Written)
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, list: A) -> Result<Written, A::Error> {
+            bare(Value::deserialize(SeqAccessDeserializer::new(list))?)
+        }
+        fn visit_f64<E: Error>(self, value: f64) -> Result<Written, E> {
+            bare(value)
+        }
+        fn visit_i64<E: Error>(self, value: i64) -> Result<Written, E> {
+            bare(value)
+        }
+        fn visit_u64<E: Error>(self, value: u64) -> Result<Written, E> {
+            bare(value)
+        }
+        fn visit_bool<E: Error>(self, value: bool) -> Result<Written, E> {
+            bare(value)
+        }
+        fn visit_str<E: Error>(self, value: &str) -> Result<Written, E> {
+            bare(value)
+        }
+    }
+    impl<'de> Deserialize<'de> for Written {
+        fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            deserializer.deserialize_any(Reader)
+        }
+    }
+    let written = BTreeMap::<String, Written>::deserialize(deserializer)?;
+    Ok(written.into_iter().map(|(name, Written(figure))| (name, figure)).collect())
 }
 
 /// Figures as plain params: `{ vref = { value = 0.8, source = "7.5" } }` -> `{ vref = 0.8 }`.
@@ -375,6 +429,27 @@ impl Entry {
             functions,
             pads: if own.pads.is_empty() { self.pads.clone() } else { own.pads.clone() },
             package: if own.package.is_empty() { self.package.clone() } else { own.package.clone() },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_figure_may_stand_alone() {
+        let entry = |rules: &str| Entry::parse(&format!("name = \"X\"\nmodel = \"Ldo\"\n[rules]\n{rules}\n"), "x/part.toml");
+        let read =
+            entry("volts = 3.3\nsteps = 4\nsupply = [1.8, 5.5]\nvin_max = { value = 6, page = 3, quote = \"6 V\" }").unwrap();
+        let value = |name: &str| read.rules[name].value.clone();
+        assert_eq!((value("volts"), value("steps"), value("supply")), (3.3.into(), 4.into(), serde_json::json!([1.8, 5.5])));
+        assert_eq!((read.rules["volts"].page, read.rules["vin_max"].page), (None, Some(3)));
+        // a mistake is named, with its line
+        for (rules, line, says) in [("volts = { page = 3 }", 4, "value"), ("a = 1\nvolts = { value = 3, pages = 3 }", 5, "pages")]
+        {
+            let problem = entry(rules).unwrap_err();
+            assert!(problem.line == line && problem.message.contains(says), "{problem}");
         }
     }
 }

@@ -1,6 +1,7 @@
 // The page in a browser, from the first byte to a pressed button: node page.mjs [FOLDER OF THE PAGE] [FOLDER FOR PICTURES]
 import assert from "node:assert";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { Browser, serve } from "./browser.mjs";
 
@@ -95,6 +96,51 @@ try {
     }
     assert.equal((await about()).parts.DS1.state.on, true, "the program does not run");
     await picture("6-runs");
+  });
+
+  await step("a part that the library lacks is described in the page", async () => {
+    // the demo with a regulator that nobody knows
+    const own = fs.mkdtempSync(path.join(os.tmpdir(), "boardsim-lamp-"));
+    const hardware = new URL("../../../boards/demo/hardware", import.meta.url).pathname;
+    fs.cpSync(hardware, path.join(own, "Lamp"), { recursive: true });
+    for (const kind of ["kicad_sch", "kicad_pcb"]) {
+      const file = path.join(own, "Lamp", `Demo.${kind}`);
+      const text = fs.readFileSync(file, "utf8").replaceAll("AP2112K-3.3", "XQ9200").replaceAll("Regulator_Linear:", "Mystery:");
+      fs.writeFileSync(file, text);
+    }
+    await browser.drop([path.join(own, "Lamp")]);
+    await browser.until("boardsim.about().parts.U4?.model === 'Unmodelled'", 20);
+    fs.rmSync(own, { recursive: true });
+    await browser.pause(1000);
+    await browser.key("p", { code: "KeyP", modifiers: 2 });
+    await browser.pause(700);
+    await browser.type("U4");
+    await browser.pause(300);
+    await browser.key("Enter", { number: 13 });
+    await browser.pause(1000);
+    await browser.click(956, 114); // "Describe it"
+    await browser.pause(2000);
+    await picture("7-models");
+    await browser.click(640, 197); // the first: a voltage regulator
+    await browser.pause(3000);
+    await picture("8-entry");
+    await browser.click(300, 300); // into the text
+    await browser.pause(300);
+    await browser.key("a", { code: "KeyA", modifiers: 2 });
+    await browser.pause(300);
+    const entry = `name = "XQ9200"\ndescription = "Regulator"\nmodel = "Ldo"\n[rules]\nvolts = 3.3\ndropout = 0.25\nvin_min = 2.5\nvin_max = 6.0
+[[package]]\nfootprint = ["*SOT-23-5*"]\n[package.pads]\n1 = "IN"\n2 = "GND"\n3 = "EN"\n4 = "NC"\n5 = "OUT"\n[[match]]\nwhen = [{ id = ["XQ9200*"] }]\n`;
+    await browser.run(`{
+      const data = new DataTransfer();
+      data.setData("text", ${JSON.stringify(entry)});
+      document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
+    }`);
+    await browser.pause(3000);
+    await picture("9-described");
+    await browser.click(960, 88); // "Use it for U4"
+    await browser.until("boardsim.about().parts.U4?.model === 'Ldo'", 20);
+    await browser.pause(1000);
+    await picture("10-used");
   });
 
   await step("a review is made while the board goes on", async () => {

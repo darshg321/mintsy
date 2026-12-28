@@ -421,8 +421,11 @@ fn entry(app: &mut App, ui: &mut Ui, open: &mut Describe) -> bool {
                 ui.add(Label::new(note).wrap());
             }
             rule(ui);
-            sheets(app, ui, own);
-            rule(ui);
+            // an entry that cannot be read has neither
+            if own.reads["datasheets"].is_array() {
+                sheets(app, ui, own);
+                rule(ui);
+            }
             let model = &own.reads["model"];
             if let Some(name) = model["name"].as_str() {
                 ui.label(RichText::new(format!("Model {name}")).font(theme::strong()));
@@ -433,8 +436,8 @@ fn entry(app: &mut App, ui: &mut Ui, open: &mut Describe) -> bool {
                         ui.add(Label::new(mono(list)).wrap());
                     }
                 }
+                rule(ui);
             }
-            rule(ui);
             let open = wrong.iter().filter(|wrong| wrong.is_open).count();
             for wrong in wrong.iter().filter(|wrong| !wrong.is_open) {
                 ui.horizontal_top(|ui| {
@@ -502,7 +505,7 @@ fn sheets(app: &App, ui: &mut Ui, own: &mut Draft) {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(&url));
             }
         } else {
-            let text = dim(ui, "Write its link at `url`");
+            let text = dim(ui, "Its link goes to url in the text.");
             ui.label(text);
         }
         is_missing |= sheet["file"].is_null();

@@ -572,7 +572,8 @@ impl App {
                 );
             self.docks.left_size = size.response.rect.width();
         }
-        if self.docks.right {
+        // an entry takes the room, and has what is needed of the part in it
+        if self.docks.right && !(self.writes && self.describe.is_some()) {
             let size = Panel::right("right")
                 .resizable(true)
                 .default_size(self.docks.right_size)
