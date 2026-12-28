@@ -265,8 +265,15 @@ impl Fabric {
             fabric.call(index, |part, ctx| part.start(ctx));
         }
         // now that all chips have said what supplies them
-        let is_supply = supply_nets(&fabric.core, find_ground(&fabric.core));
-        for (part, charge) in Charge::all(&fabric.core, spec, &is_supply) {
+        let ground = find_ground(&fabric.core);
+        let charges = Charge::all(&fabric.core, spec, &supply_nets(&fabric.core, ground), ground);
+        let by_supply = charges.iter().flat_map(|(part, charge)| charge.supplies.iter().map(|net| (*net, part.0)));
+        fabric.core.charges_by_supply = Lists::new(fabric.core.nets.len(), by_supply);
+        let chips = |net: u32| fabric.core.pins.iter().filter(move |pin| pin.net == net).map(|pin| pin.part.0);
+        let by_part: Vec<(u32, u32)> =
+            charges.iter().flat_map(|(part, charge)| chips(charge.net(&fabric.core)).map(|chip| (chip, part.0))).collect();
+        fabric.core.charges_by_part = Lists::new(fabric.parts.len(), by_part.iter().copied());
+        for (part, charge) in charges {
             let index = part.0 as usize;
             fabric.parts[index] = Some(Box::new(charge));
             fabric.core.part_info[index].electrical = true;

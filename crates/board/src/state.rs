@@ -148,6 +148,9 @@ pub(crate) struct Core {
     /// Parts to call when a net moves: those with `settle`, and those supplied from it.
     pub electrical_on: Lists,
     pub supplied_by: Lists,
+    /// Capacitors on signal wires (`charge.rs`), by the supplies behind these wires and by the chips on them.
+    pub charges_by_supply: Lists,
+    pub charges_by_part: Lists,
     /// Crystals: the two electrode nets and the frequency.
     pub crystals: Vec<(u32, u32, f64)>,
     /// Capacitors: both nets and farads.
@@ -231,6 +234,8 @@ impl Core {
             joins: Vec::new(),
             electrical_on: Lists::default(),
             supplied_by: Lists::default(),
+            charges_by_supply: Lists::default(),
+            charges_by_part: Lists::default(),
             crystals: Vec::new(),
             capacitors: Vec::new(),
             timers: BinaryHeap::new(),

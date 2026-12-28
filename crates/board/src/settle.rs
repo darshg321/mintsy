@@ -85,6 +85,9 @@ impl Fabric {
                     }
                     self.give_up_voltages();
                 }
+                while let Some(net) = self.core.solver.softened.pop() {
+                    self.drop_charges(net, true);
+                }
                 while let Some(net) = self.core.solver.next_changed() {
                     self.moved.push(net);
                     for part in self.core.electrical_on.of(net) {
@@ -179,6 +182,15 @@ impl Fabric {
         }
     }
 
+    /// The capacitors on signal wires that hang on this supply net, or on wires of this part, do not feed what has no power.
+    fn drop_charges(&mut self, at: u32, is_net: bool) {
+        let on = |core: &Core| if is_net { core.charges_by_supply.range(at) } else { core.charges_by_part.range(at) };
+        for index in on(&self.core) {
+            let lists = if is_net { &self.core.charges_by_supply } else { &self.core.charges_by_part };
+            self.call(lists.at(index) as usize, |part, ctx| part.on_power(ctx, false));
+        }
+    }
+
     pub(crate) fn update_power(&mut self, index: usize) {
         let info = &self.core.part_info[index];
         let on = info.rails.iter().all(|rail| self.core.rail_ok(rail));
@@ -190,6 +202,7 @@ impl Fabric {
         self.core.part_info[index].ran |= on;
         self.reset_bits(index);
         if !on {
+            self.drop_charges(index as u32, false);
             for at in 0..self.core.part_info[index].pins.len() {
                 let pin = self.core.part_info[index].pins[at];
                 self.core.queue.push_back(Command::Release { pin });

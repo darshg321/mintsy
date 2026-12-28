@@ -9,6 +9,9 @@
 //!
 //! A driver of a hundred ohms or less counts as strong: the wire follows it at once, as if there was no capacitor. The current that
 //! flows for microseconds then is left out.
+//!
+//! A charge never feeds a board. When the supply behind a pull-up goes away, or a chip on the wire loses its power, what is in the
+//! capacitor runs off through it, and the capacitor stands out of the circuit until it is charged anew.
 use crate::spec::BoardSpec;
 use crate::state::Core;
 use crate::{Branch, Ctx, Ns, Part, PartId, PinId};
@@ -23,11 +26,15 @@ const SERIES: f64 = 1e3;
 const STRONG_OHMS: f64 = 100.0;
 /// Shorter than this is at once.
 const AT_ONCE: f64 = 2e-6;
-/// More than this is nothing at all. Together with the capacitor it also says how long a charge is still known that nothing holds.
-const NOTHING_OHMS: f64 = 10e6;
-/// Volts that the capacitor is moved by to measure.
-const PROBE: f64 = 5e-3;
-/// Close enough to the end.
+/// More than this is nothing at all.
+const NOTHING_OHMS: f64 = 100e6;
+/// What such a source feeds is a supply, if there is a capacitor for one: no business of this file.
+const SUPPLY_OHMS: f64 = 1.0;
+const SUPPLY_FARADS: f64 = 1e-6;
+const SUPPLY_VOLTS: f64 = 0.1;
+/// Volts that the capacitor is moved by to measure. Less than `NEAR`, or two on neighbouring wires would answer each other for ever.
+const PROBE: f64 = 0.5e-3;
+/// Close enough to the end, and as good as no change.
 const NEAR: f64 = 1e-3;
 /// A step goes this far, or this share of the way that is left.
 const STEP: f64 = 0.1;
@@ -44,10 +51,12 @@ struct Source {
 
 #[derive(Debug, Clone, Copy)]
 enum State {
-    /// Nothing has ever charged it, or so long ago that nobody knows: the wire floats.
-    Unknown,
+    /// Nothing has charged it since there was power: the wire floats.
+    Empty,
     /// The voltage was moved a little, from this one and with this current: what flows now?
     Measuring { emf: f64, amps: f64 },
+    /// A supply is on the wire.
+    Retired,
     /// At rest or on its way since that time, with this current if nothing else has changed.
     Known { source: Source, since: Ns, amps: f64 },
 }
@@ -62,11 +71,13 @@ pub(crate) struct Charge {
     /// What stands in the circuit for it.
     emf: f64,
     state: State,
+    /// Supplies at the other end of resistors on this wire, and its own if that is not ground.
+    pub supplies: Vec<u32>,
 }
 
 impl Charge {
     /// The part that acts for all capacitors of a wire, for every wire that has some.
-    pub fn all(core: &Core, spec: &BoardSpec, is_supply: &[bool]) -> Vec<(PartId, Self)> {
+    pub fn all(core: &Core, spec: &BoardSpec, is_supply: &[bool], ground: Option<u32>) -> Vec<(PartId, Self)> {
         let supply = |net: u32| is_supply.get(net as usize).copied();
         let mut wires: BTreeMap<u32, (PartId, Self)> = BTreeMap::new();
         for (index, part) in spec.parts.iter().enumerate().filter(|(_, part)| part.model == "Capacitor") {
@@ -77,14 +88,30 @@ impl Charge {
                 _ => continue,
             };
             let farads = part.param_f64("farads", 0.0);
-            let new = Self { farads: 0.0, wire, rail, branch: None, volts: 0.0, emf: 0.0, state: State::Unknown };
+            let new =
+                Self { farads: 0.0, wire, rail, branch: None, volts: 0.0, emf: 0.0, state: State::Empty, supplies: Vec::new() };
             wires.entry(core.net(wire)).or_insert((PartId(index as u32), new)).1.farads += farads;
         }
         for (a, b, _) in &core.crystals {
             wires.remove(a);
             wires.remove(b);
         }
-        wires.into_values().filter(|(_, charge)| charge.farads >= CHARGES_FROM).collect()
+        let mut charges: Vec<(PartId, Self)> = wires.into_values().filter(|(_, charge)| charge.farads >= CHARGES_FROM).collect();
+        for (_, charge) in &mut charges {
+            let wire = core.net(charge.wire);
+            let ends =
+                core.solver.edges.iter().filter(|edge| !edge.switched).flat_map(|edge| [(edge.a, edge.b), (edge.b, edge.a)]);
+            let beyond = ends.filter(|(near, _)| *near == wire).map(|(_, far)| far);
+            let is_fed = |net: &u32| supply(*net) == Some(true) && Some(*net) != ground;
+            charge.supplies = beyond.chain([core.net(charge.rail)]).filter(is_fed).collect();
+            charge.supplies.sort_unstable();
+            charge.supplies.dedup();
+        }
+        charges
+    }
+
+    pub fn net(&self, core: &Core) -> u32 {
+        core.net(self.wire)
     }
 
     fn put(&mut self, ctx: &mut Ctx, emf: f64) {
@@ -106,16 +133,7 @@ impl Charge {
         self.stand(ctx, Source { volts, ohms }, at);
     }
 
-    /// The source is another one, and the last current was not measured with the voltage that the capacitor has now.
-    fn look_again(&mut self, ctx: &mut Ctx, amps: f64, at: Ns) {
-        if (self.volts - self.emf).abs() < 1e-6 {
-            self.measure(ctx, amps);
-        } else {
-            // the current that flows then brings us back here
-            self.state = State::Known { source: Source { volts: self.volts, ohms: NOTHING_OHMS }, since: at, amps: 0.0 };
-            self.put(ctx, self.volts);
-        }
-    }
+    /// The source is another one: what is it?
     fn measure(&mut self, ctx: &mut Ctx, amps: f64) {
         self.state = State::Measuring { emf: self.emf, amps };
         let step = if amps < 0.0 { -PROBE } else { PROBE };
@@ -126,9 +144,7 @@ impl Charge {
     fn go(&mut self, ctx: &mut Ctx, source: Source, at: Ns) {
         let left = source.volts - self.volts;
         if source.ohms >= NOTHING_OHMS {
-            // nothing but insulation: it stays, until it is anybody's guess
-            self.rest(ctx, self.volts, NOTHING_OHMS, at);
-            self.wake(ctx, at, self.farads * NOTHING_OHMS);
+            self.rest(ctx, self.volts, NOTHING_OHMS, at); // nothing but insulation
             return;
         }
         let time = source.ohms * self.farads;
@@ -151,8 +167,19 @@ impl Charge {
         let Some(branch) = self.branch else { return };
         let (at, amps) = (ctx.at(), ctx.branch_amps(branch));
         let across = |ctx: &Ctx, from: PinId, to: PinId| Some(ctx.volts(from)? - ctx.volts(to).unwrap_or(0.0));
+        let net = ctx.core.net(self.wire);
+        if matches!(self.state, State::Retired) {
+            return;
+        }
         // a supply or a strong output needs no measuring, and would not move for it
-        if let (true, Some(volts)) = (ctx.core.solver.is_stiff(ctx.core.net(self.wire)), across(ctx, self.wire, self.rail)) {
+        if let (true, Some(volts)) = (ctx.core.solver.is_stiff(net), across(ctx, self.wire, self.rail)) {
+            let is_supply = ctx.core.solver.source_ohms(net) < SUPPLY_OHMS;
+            if is_supply && self.farads >= SUPPLY_FARADS && volts.abs() > SUPPLY_VOLTS {
+                self.state = State::Retired;
+                ctx.cancel(MOVE);
+                ctx.open_branch(branch);
+                return;
+            }
             let rests = matches!(self.state, State::Known { amps, .. } if amps == 0.0);
             if !rests || (volts - self.volts).abs() > 1e-6 {
                 self.rest(ctx, volts, 1.0, at);
@@ -160,31 +187,39 @@ impl Charge {
             return;
         }
         match self.state {
-            State::Unknown => {
-                if ctx.volts(self.wire).is_some() {
-                    // first with the charge it has, which moves the wire and brings us back here
+            State::Retired => {}
+            State::Empty => {
+                let has_supplies = self.supplies.iter().all(|net| ctx.core.solver.is_stiff(*net));
+                if ctx.volts(self.wire).is_some() && has_supplies {
+                    // with the charge it has, which moves the wire and brings us back here
                     self.state = State::Known { source: Source { volts: self.volts, ohms: NOTHING_OHMS }, since: at, amps: 0.0 };
                     self.put(ctx, self.volts);
                 }
             }
             State::Measuring { emf, amps: before } => {
                 let total = (self.emf - emf) / (before - amps);
-                let ohms = if total.is_finite() && total > 0.0 { (total - SERIES).max(1.0) } else { NOTHING_OHMS };
-                let volts = if ohms >= NOTHING_OHMS { self.volts } else { self.emf + amps * total };
-                self.go(ctx, Source { volts, ohms }, at);
+                let source = if before == amps {
+                    Source { volts: self.volts, ohms: NOTHING_OHMS }
+                } else if total > SERIES {
+                    Source { volts: self.emf + amps * total, ohms: (total - SERIES).max(1.0) }
+                } else {
+                    // no resistor does that: a current that stays the same for the next volt
+                    Source { volts: self.volts + amps.signum(), ohms: 1.0 / amps.abs().max(1.0 / NOTHING_OHMS) }
+                };
+                self.go(ctx, source, at);
             }
             State::Known { source, since, amps: expected } => {
                 // what it wants has moved by this much against what was thought
-                let change = (amps - expected) * (SERIES + source.ohms.min(NOTHING_OHMS));
+                let change = (amps - expected) * (SERIES + source.ohms);
                 if at > since && expected != 0.0 {
                     self.advance(source, at - since);
                     if change.abs() > NEAR {
-                        self.look_again(ctx, amps, at);
+                        self.measure(ctx, amps);
                     } else {
                         self.go(ctx, source, at);
                     }
                 } else if change.abs() > NEAR {
-                    self.look_again(ctx, amps, at);
+                    self.measure(ctx, amps);
                 }
             }
         }
@@ -205,14 +240,16 @@ impl Part for Charge {
     fn settle(&mut self, ctx: &mut Ctx) {
         self.look(ctx);
     }
-    fn on_timer(&mut self, ctx: &mut Ctx, _token: u32) {
-        match (self.state, self.branch) {
-            (State::Known { source, .. }, Some(branch)) if source.ohms >= NOTHING_OHMS => {
-                self.state = State::Unknown;
-                ctx.open_branch(branch);
-            }
-            _ => self.look(ctx),
+    /// Called with `false` when a supply behind the wire is gone or a chip on it has none any more.
+    fn on_power(&mut self, ctx: &mut Ctx, on: bool) {
+        if let (false, Some(branch), State::Known { .. } | State::Measuring { .. }) = (on, self.branch, self.state) {
+            (self.state, self.volts) = (State::Empty, 0.0);
+            ctx.cancel(MOVE);
+            ctx.open_branch(branch);
         }
+    }
+    fn on_timer(&mut self, ctx: &mut Ctx, _token: u32) {
+        self.look(ctx);
     }
     fn describe(&self) -> Value {
         json!({ "volts": (self.volts * 1e3).round() / 1e3 })

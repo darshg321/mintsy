@@ -170,6 +170,8 @@ pub(crate) struct Solver {
     dirty: Vec<u32>,
     is_dirty: Vec<bool>,
     stiffness_changed: bool,
+    /// Nets that have just lost their strong source, for whoever takes them out.
+    pub softened: Vec<u32>,
     /// `TOLERANCE`, except in tests that want to see the exact solution.
     pub(crate) tolerance: f64,
     /// Every change counts, however small: see `catch_up`. And something small has been left alone since.
@@ -350,6 +352,10 @@ impl Solver {
     }
     pub fn is_ground(&self, net: u32) -> bool {
         net != NONE && net == self.ground
+    }
+    /// Of a stiff net.
+    pub fn source_ohms(&self, net: u32) -> f64 {
+        self.source_ohms.get(net as usize).copied().unwrap_or(f64::INFINITY)
     }
     pub fn is_stiff(&self, net: u32) -> bool {
         self.stiff.get(net as usize).copied().unwrap_or(false)
@@ -538,6 +544,9 @@ impl Solver {
             let stiff = std::mem::replace(&mut self.slot[net], NONE) == 0;
             if stiff != self.stiff[net] {
                 self.stiff[net] = stiff;
+                if !stiff {
+                    self.softened.push(net as u32);
+                }
                 self.published[net] = f64::NAN;
                 (self.pending[net], self.pending_fed[net]) = (0.0, 0.0);
                 self.touch(net as u32);
