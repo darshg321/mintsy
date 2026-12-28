@@ -9,6 +9,11 @@ description = "What BoardSim knows about parts: one entry per part or family, fr
 workspace = true
 
 [dependencies]
+board.workspace = true
+loader.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
+
+[dev-dependencies]
+linked.workspace = true

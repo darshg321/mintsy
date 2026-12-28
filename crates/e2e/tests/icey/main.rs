@@ -37,12 +37,13 @@ fn switch_on(program: Program, faults: &[&str]) -> Option<Machine> {
     let harness = format!("[board]\nname = \"icey\"\nschematic = \"{}\"\n{PLUGS}", schematic.display());
     std::fs::write(folder.join("board.toml"), harness).unwrap();
     let faults: Vec<String> = faults.iter().map(ToString::to_string).collect();
+    linked::register();
     let loaded = match kicad::load_board(&folder, kicad::Source::Schematic, &faults) {
         Ok(loaded) => loaded,
         Err(error) if format!("{error:#}").contains("kicad-cli not found") => return None,
         Err(error) => panic!("{error:#}"),
     };
-    Some(Machine::new(&loaded.spec, parts::model, &[program]).unwrap())
+    Some(Machine::new(&loaded.spec, linked::model, &[program]).unwrap())
 }
 
 /// Loaded into the FPGA through the USB chip, at the pins that the tool of the board uses.

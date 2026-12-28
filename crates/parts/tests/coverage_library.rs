@@ -10,6 +10,7 @@ use serde_json::{Map, Value, json};
 
 /// Rules of real parts that use one of these models, with their entry.
 fn rules(models: &[&str]) -> Vec<(&'static Entry, &'static Rule)> {
+    linked::register();
     let library = Library::built_in().unwrap();
     let all = library.rules().iter().map(|rule| (&library.entries()[rule.entry], rule));
     let found: Vec<_> = all.filter(|(entry, rule)| !entry.generic && models.contains(&rule.model.as_str())).collect();
@@ -33,7 +34,7 @@ fn bench(rule: &Rule, extra: &[(&str, f64)], pins: &[(&str, &str)], others: &[&s
     nets.sort();
     nets.dedup();
     let spec = BoardSpec { name: "test".into(), processors: vec!["U4".into()], nets, parts, faults: Vec::new() };
-    Fabric::new(&spec, parts::model).unwrap()
+    Fabric::new(&spec, linked::model).unwrap()
 }
 
 fn number(rule: &Rule, key: &str) -> f64 {
@@ -305,6 +306,7 @@ fn amplifiers_and_comparators() {
 /// Each logic part in each of its packages powers up in a family that fits it, and has the pins its tables name.
 #[test]
 fn logic_chips_start() {
+    linked::register();
     let library = Library::built_in().unwrap();
     for (entry, rule) in rules(&["Logic"]) {
         for function in rule.when.iter().flat_map(|when| &when.logic) {
@@ -334,7 +336,7 @@ fn logic_chips_start() {
             nets.sort();
             nets.dedup();
             let spec = BoardSpec { name: "test".into(), nets, parts, ..BoardSpec::default() };
-            let fabric = Fabric::new(&spec, parts::model).unwrap();
+            let fabric = Fabric::new(&spec, linked::model).unwrap();
             assert!(common::powered(&fabric, "U1"), "{name}");
             assert!(codes(&fabric).is_empty(), "{name}: {:#?}", fabric.findings());
             // every signal pad of the package is an input or an output of some table

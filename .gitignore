@@ -4,3 +4,5 @@
 /.spike
 /library/.datasheets
 /boards/*/build
+# compiled models
+library/.built/

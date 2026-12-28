@@ -21,6 +21,7 @@ fn ultisense() -> Option<Fabric> {
         project.display()
     );
     std::fs::write(folder.join("board.toml"), harness).expect("harness");
+    linked::register();
     let loaded = load_board(&folder, Source::Schematic, &[]);
     std::fs::remove_dir_all(&folder).expect("clean up");
     let loaded = match loaded {
@@ -28,7 +29,7 @@ fn ultisense() -> Option<Fabric> {
         Err(error) if format!("{error:#}").contains("kicad-cli not found") => return None,
         Err(error) => panic!("{error:#}"),
     };
-    Some(Fabric::new(&loaded.spec, parts::model).expect("board builds"))
+    Some(Fabric::new(&loaded.spec, linked::model).expect("board builds"))
 }
 
 #[test]

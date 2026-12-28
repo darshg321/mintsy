@@ -6,6 +6,7 @@ use std::path::Path;
 
 fn load(file: &str) -> Option<BoardSpec> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boards/mini-air").join(file);
+    linked::register();
     match kicad::load_board(&path, kicad::Source::Schematic, &[]) {
         Ok(loaded) => Some(loaded.spec),
         Err(error) => {
@@ -15,7 +16,7 @@ fn load(file: &str) -> Option<BoardSpec> {
     }
 }
 fn settle(spec: &BoardSpec) -> Fabric {
-    let mut fabric = Fabric::new(spec, parts::model).expect("board builds");
+    let mut fabric = Fabric::new(spec, linked::model).expect("board builds");
     fabric.advance_to(100_000_000);
     fabric
 }

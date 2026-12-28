@@ -49,7 +49,7 @@ impl Part for Follower {
 fn models(spec: &PartSpec) -> Option<Box<dyn Part>> {
     match spec.model.as_str() {
         "Follower" => Some(Box::new(Follower([None; 2]))),
-        _ => parts::model(spec),
+        _ => linked::model(spec),
     }
 }
 

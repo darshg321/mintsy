@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "library/models/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,12 +13,40 @@ kicad = { path = "crates/kicad" }
 library = { path = "crates/library" }
 cortexm = { path = "crates/cortexm" }
 xtensa = { path = "crates/xtensa" }
+otg = { path = "crates/otg" }
 stm32f4 = { path = "crates/stm32f4" }
 esp32s3 = { path = "crates/esp32s3" }
 ice40 = { path = "crates/ice40" }
 machine = { path = "crates/machine" }
 control = { path = "crates/control" }
 parts = { path = "crates/parts" }
+kit = { path = "crates/kit" }
+loader = { path = "crates/loader" }
+linked = { path = "crates/linked" }
+bmp280 = { path = "library/models/bmp280" }
+icm42688p = { path = "library/models/icm42688p" }
+at7456e = { path = "library/models/at7456e" }
+w25q128 = { path = "library/models/w25q128" }
+max3421e = { path = "library/models/max3421e" }
+usb_bridges = { path = "library/models/usb_bridges" }
+sd_card = { path = "library/models/sd_card" }
+usb_devices = { path = "library/models/usb_devices" }
+sht4x = { path = "library/models/sht4x" }
+sgp4x = { path = "library/models/sgp4x" }
+qmc6309 = { path = "library/models/qmc6309" }
+tcs34xx = { path = "library/models/tcs34xx" }
+st25dvxxkc = { path = "library/models/st25dvxxkc" }
+icm456xx = { path = "library/models/icm456xx" }
+mcp23xxx = { path = "library/models/mcp23xxx" }
+ssd1306 = { path = "library/models/ssd1306" }
+chargers = { path = "library/models/chargers" }
+audio = { path = "library/models/audio" }
+esc = { path = "library/models/esc" }
+crsf = { path = "library/models/crsf" }
+gps_ublox = { path = "library/models/gps_ublox" }
+qmc5883l = { path = "library/models/qmc5883l" }
+analog_video = { path = "library/models/analog_video" }
+vga_monitor = { path = "library/models/vga_monitor" }
 usb = { path = "crates/usb" }
 linux = { path = "crates/linux" }
 msp = { path = "crates/msp" }
@@ -73,3 +101,10 @@ inherits = "release"
 lto = "off"
 codegen-units = 16
 incremental = true
+
+# models with code of their own, compiled to files. They catch their own panics, which `abort` would not let them.
+[profile.module]
+inherits = "release"
+panic = "unwind"
+debug = false
+strip = true

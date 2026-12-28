@@ -1,6 +1,6 @@
 //! A powered board on the table.
 use crate::Port;
-use board::{BoardSpec, Finding, Ns};
+use board::{BoardSpec, Finding, Kind, Ns};
 use kicad::{Loaded, Source, load_board};
 use machine::Machine;
 use msp::Client;
@@ -52,14 +52,21 @@ fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// Whether the Mini-Air project is on this computer. Says so when it is not.
-pub fn mini_air_is_here() -> bool {
-    let project = std::env::var_os("HOME").map(|home| Path::new(&home).join("coding/mini-air/PCB/Mini-Air-FC.kicad_sch"));
-    let here = project.as_ref().is_some_and(|path| path.is_file());
-    if !here {
-        println!("skipped: {} is missing", project.unwrap_or_default().display());
+/// Whether everything that a board of `boards/` consists of is on this computer: its project, which is not a part of this
+/// repository, and the programs of its chips, which git ignores. Says what is missing, for the test to skip itself.
+pub fn is_here(board: &str) -> bool {
+    let board = workspace().join("boards").join(board);
+    let missing = match load_board(&board, Source::Schematic, &[]) {
+        Ok(loaded) => loaded.checks.into_iter().find(|check| check.kind == Kind::Program).map(|check| check.message),
+        Err(error) => Some(format!("{error:#}")),
+    };
+    if let Some(why) = &missing {
+        println!("skipped: {why}");
     }
-    here
+    missing.is_none()
+}
+pub fn mini_air_is_here() -> bool {
+    is_here("mini-air")
 }
 
 /// How the only processor is doing.
@@ -85,9 +92,9 @@ pub struct Bench {
 impl Bench {
     pub fn new(setup: &Setup) -> Result<Self, String> {
         let loaded: Loaded =
-            load_board(&workspace().join(setup.file), Source::Schematic, &setup.faults).map_err(|e| format!("{e:#}"))?;
+            registered_board(&workspace().join(setup.file), Source::Schematic, &setup.faults).map_err(|e| format!("{e:#}"))?;
         let Loaded { spec, programs, checks, .. } = loaded;
-        let mut machine = Machine::new(&spec, parts::model, &programs)?;
+        let mut machine = Machine::new(&spec, linked::model, &programs)?;
         let computer = Computer::new(&mut machine, spec.parts.iter().map(|part| part.reference.as_str()));
         Ok(Self { machine, computer, spec, checks })
     }
@@ -137,4 +144,10 @@ impl Bench {
     pub fn part(&mut self, reference: &str) -> Value {
         self.machine.board().describe()["parts"][reference]["state"].take()
     }
+}
+
+/// The library's models are linked into the tests instead of being loaded from files.
+fn registered_board(file: &std::path::Path, source: Source, faults: &[String]) -> Result<kicad::Loaded, String> {
+    linked::register();
+    load_board(file, source, faults).map_err(|error| format!("{error:#}"))
 }

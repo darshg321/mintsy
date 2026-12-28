@@ -75,7 +75,7 @@ pub trait Part {
     /// The answer to `ctx.usb_packet`. It is known at once; on the wire the transaction takes until `took` from now.
     fn on_usb_reply(&mut self, _ctx: &mut Ctx, _took: Ns, _reply: UsbReply) {}
     /// The picture on a display or monitor.
-    fn screen(&self) -> Option<&Screen> {
+    fn screen(&mut self) -> Option<&Screen> {
         None
     }
     /// The sound a speaker made since the last call, or the picture of what a recorder got.
@@ -281,6 +281,14 @@ impl Ctx<'_> {
         self.core.queue.push_back(Command::Release { pin });
     }
 
+    /// Lets go of every pin, as a dead chip does.
+    pub(crate) fn let_go(&mut self) {
+        for pin in self.core.part_info[self.part.0 as usize].pins.clone() {
+            self.release(pin);
+            self.load(pin, 0.0);
+        }
+    }
+
     /// Output-high voltage and input thresholds. Defaults: 3.3 V, 0.8 V, 2.0 V.
     pub fn set_io(&mut self, io_volts: f64, vil_max: f64, vih_min: f64) {
         let info = &mut self.core.part_info[self.part.0 as usize];
@@ -336,7 +344,7 @@ impl Ctx<'_> {
     }
     /// What this pin drives high comes from the supply at `supply`, and so does its current. A chip whose rails are all on one
     /// net needs not say so. Only in `start`.
-    pub fn feed(&mut self, pin: PinId, supply: PinId, _drop: f64) {
+    pub fn feed(&mut self, pin: PinId, supply: PinId) {
         self.core.feed(pin, supply);
     }
     /// Close a branch with a resistance and the voltage `volts(a) - volts(b)` it has at zero current.

@@ -2,37 +2,16 @@
 //! Pin roles and params are listed in DESIGN.md.
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 mod analog;
-pub mod at7456e;
 mod battery;
-pub mod bmp280;
-mod bus_chips;
-mod camera;
-pub mod card;
-mod compass;
-mod crsf;
 mod discrete;
-mod dshot;
-mod electrical;
-mod esc;
 mod fet;
-mod font;
-mod ftdi;
-mod gps;
-pub mod icm42688p;
 mod inputs;
 mod logic;
-pub mod max3421e;
 mod passive;
 mod power;
 mod power_switch;
 mod regulator;
-pub mod sound;
-mod uart;
-mod usb_device;
-mod usb_front;
-mod usb_serial;
-mod vga;
-pub mod w25q128;
+mod speaker;
 
 use board::{Part, PartSpec};
 
@@ -40,12 +19,6 @@ use board::{Part, PartSpec};
 pub fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
     Some(match spec.model.as_str() {
         // chips
-        "ICM42688P" => icm42688p::new(spec),
-        "BMP280" => bmp280::new(spec),
-        "W25Q128" => w25q128::new(spec),
-        "AT7456E" => at7456e::new(spec),
-        "MAX3421E" => max3421e::new(spec),
-        "UsbSerial" | "Ftdi" => usb_front::new(spec),
         // passives. Resistors, ferrites, crystals and coupling capacitors are part of the fabric itself.
         "Capacitor" => match spec.param_f64("volts_max", 0.0) {
             rating if rating > 0.0 => Box::new(passive::Capacitor::new(rating)),
@@ -75,19 +48,7 @@ pub fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
         "Selector" => Box::new(inputs::Selector::new(spec)),
         "Relay" => Box::new(inputs::Relay::new(spec)),
         // plug-in modules
-        "Esc4in1" => Box::new(esc::Esc4in1::new(spec)),
-        "CrsfReceiver" => Box::new(crsf::CrsfReceiver::new(spec)),
-        "GpsUblox" => Box::new(gps::GpsUblox::new(spec)),
-        "Qmc5883l" => Box::new(compass::Qmc5883l::new(spec)),
-        "AnalogCamera" => Box::new(camera::AnalogCamera::new(spec)),
-        "VtxTramp" => Box::new(camera::VtxTramp::new(spec)),
-        "VgaMonitor" => Box::new(vga::VgaMonitor::new(spec)),
-        _ => {
-            return bus_chips::model(spec)
-                .or_else(|| power::model(spec))
-                .or_else(|| card::model(spec))
-                .or_else(|| usb_device::model(spec))
-                .or_else(|| sound::model(spec));
-        }
+        "Speaker" => Box::new(speaker::Speaker::new(spec)),
+        _ => return power::model(spec).or_else(|| loader::make(spec)),
     })
 }

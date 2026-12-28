@@ -30,7 +30,7 @@ fn spec(lines: &[&str]) -> BoardSpec {
 }
 
 fn models(spec: &PartSpec) -> Option<Box<dyn Part>> {
-    parts::model(spec)
+    linked::model(spec)
 }
 
 fn codes(machine: &mut Machine) -> Vec<&'static str> {
@@ -61,6 +61,7 @@ const FLASH: &str = "U3 W25Q128 VCC=+3V3 GND=GND CS=/CS CLK=/SCK DI=/MOSI DO=/MI
 /// Every figure the flash needs, from its library entry.
 fn flash() -> PartSpec {
     let mut spec = part(FLASH);
+    linked::register();
     let library = library::Library::built_in().unwrap();
     let rule = library.rules().iter().find(|rule| rule.model == "W25Q128").unwrap();
     spec.params = library.params(rule, &library::pattern::Captures::default());

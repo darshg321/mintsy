@@ -60,6 +60,13 @@ pub fn identify(library: &Library, component: &Component) -> Identified {
             let kind = rule.kind;
             return without_part(component, Status::Mechanical, kind, "has no pads");
         }
+        if let Err(why) = models::need(&rule.model) {
+            let mut identified = unmodelled(component, why.clone());
+            let name = &component.reference;
+            let story = format!("{name} ({}) does nothing here: {why}", component.value);
+            identified.findings.push(finding(Severity::Error, board::Kind::Library, &[name], &[], story));
+            return identified;
+        }
         match apply(library, rule, &captures, component) {
             Ok(mut identified) => {
                 identified.coverage.entry = library.entries().get(rule.entry).map_or_else(String::new, |entry| entry.id.clone());
@@ -154,7 +161,7 @@ fn fits(condition: &Condition, component: &Component) -> Option<Captures> {
 
 /// Builds the part, or says why this rule cannot be used after all.
 fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Component) -> Result<Identified, String> {
-    let model = models::find(&rule.model).ok_or_else(|| format!("unknown model {}", rule.model))?;
+    let model = models::need(&rule.model)?;
     if model.name == "Unmodelled" {
         return Ok(unmodelled(component, rule.note.clone().unwrap_or_default()));
     }

@@ -9,15 +9,14 @@ use std::sync::Arc;
 struct Hands(Arc<Desk>);
 
 impl Hands {
-    /// Switches a board on, or says that its project is not on this computer.
-    fn on(board: &str, project: &str) -> Option<Self> {
-        let home = std::env::var_os("HOME")?;
-        if !Path::new(&home).join("coding").join(project).is_file() {
-            println!("skipped: {project} is missing");
+    /// Switches a board on, or says what of it is not on this computer.
+    fn on(board: &str) -> Option<Self> {
+        if !e2e::is_here(board) {
             return None;
         }
         let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boards").join(board);
         control::keep_apart();
+        linked::register();
         let hands = Self(Desk::new(Keep::Here, None));
         hands.ask("load", &json!({ "board": file, "paused": true, "name": format!("hands-{board}-{}", std::process::id()) }));
         Some(hands)
@@ -53,7 +52,7 @@ fn moved(change: &Value) -> (Value, Value) {
 
 #[test]
 fn ultisense() {
-    let Some(hands) = Hands::on("ultisense", "ultisense/Ultisense.kicad_sch") else { return };
+    let Some(hands) = Hands::on("ultisense") else { return };
     hands.run(3.0);
     assert_eq!((hands.state("U1").as_str(), hands.usb_devices()), ("running", 1));
 
@@ -112,7 +111,7 @@ fn ultisense() {
 
 #[test]
 fn mini_air() {
-    let Some(hands) = Hands::on("mini-air", "mini-air/PCB/Mini-Air-FC.kicad_sch") else { return };
+    let Some(hands) = Hands::on("mini-air") else { return };
     hands.run(3.0);
     assert_eq!((hands.state("U4").as_str(), hands.usb_devices()), ("running", 1));
 
@@ -140,7 +139,7 @@ fn mini_air() {
 
 #[test]
 fn icey() {
-    let Some(hands) = Hands::on("icey", "icey/PCB/Icey.kicad_sch") else { return };
+    let Some(hands) = Hands::on("icey") else { return };
     hands.run(0.5);
     assert_eq!(hands.state("U2"), "configured");
     assert!(hands.usb_devices() >= 1);

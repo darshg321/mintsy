@@ -1,0 +1,18 @@
+[package]
+name = "w25q128"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[package.metadata.boardsim]
+models = ["W25Q128"]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+board.workspace = true
+serde_json.workspace = true

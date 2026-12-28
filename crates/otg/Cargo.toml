@@ -1,0 +1,15 @@
+[package]
+name = "otg"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+board.workspace = true
+
+[dev-dependencies]
+# the computer that the port is tested with
+usb.workspace = true

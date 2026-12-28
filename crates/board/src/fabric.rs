@@ -602,8 +602,9 @@ impl Fabric {
         Some(result)
     }
     /// What a display or monitor shows.
-    pub fn screen(&self, reference: &str) -> Option<&Screen> {
-        self.parts[self.part(reference)?.0 as usize].as_ref()?.screen()
+    pub fn screen(&mut self, reference: &str) -> Option<&Screen> {
+        let part = self.part(reference)?.0 as usize;
+        self.parts[part].as_mut()?.screen()
     }
     /// The sound a part made since the last call.
     pub fn take_sound(&mut self, reference: &str) -> Vec<Sound> {

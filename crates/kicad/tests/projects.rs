@@ -9,6 +9,7 @@ fn boards() -> PathBuf {
 
 fn load(path: &Path, source: Source, faults: &[&str]) -> Option<Loaded> {
     let faults: Vec<String> = faults.iter().map(|fault| (*fault).to_owned()).collect();
+    linked::register();
     match load_board(path, source, &faults) {
         Ok(loaded) => Some(loaded),
         Err(error) => {

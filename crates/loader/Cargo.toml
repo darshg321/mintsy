@@ -1,0 +1,19 @@
+[package]
+name = "loader"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Finds, builds and loads the models of the parts library that have code of their own"
+
+[lints]
+workspace = true
+
+[dependencies]
+board.workspace = true
+toml.workspace = true
+libloading = "0.8"
+
+[dev-dependencies]
+bmp280.workspace = true
+library.workspace = true
+serde_json.workspace = true

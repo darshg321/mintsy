@@ -56,7 +56,7 @@ impl Bench {
         let probes: Vec<(&str, &str)> = nets.iter().map(|net| (net.as_str(), net.as_str())).collect();
         parts.push(part("MCU", "Mcu", &json!({}), &probes));
         let spec = BoardSpec { name: "bench".into(), processors: vec!["MCU".into()], nets, parts, faults: vec![] };
-        let mut bench = Self { fabric: Fabric::new(&spec, parts::model).expect("board builds"), name };
+        let mut bench = Self { fabric: Fabric::new(&spec, linked::model).expect("board builds"), name };
         bench.drive("GND", 0.0, 0.05);
         let own_regulator = |rail: &str| match rail {
             "VREGOUT" => true,
@@ -130,6 +130,7 @@ fn each(library: &Library, model: &str, test: impl Fn(&str, &Rule, Bench)) -> us
 
 #[test]
 fn bridges_with_a_serial_port() {
+    linked::register();
     let library = Library::built_in().expect("library");
     let count = each(library, "UsbSerial", |_, _, mut bench| {
         bench.wait(200 * MS);
@@ -209,6 +210,7 @@ fn converter(id: &str, rule: &Rule, mut bench: Bench) {
 
 #[test]
 fn converters_with_a_real_usb_side() {
+    linked::register();
     assert!(each(Library::built_in().expect("library"), "Ftdi", converter) >= 3);
 }
 
@@ -216,6 +218,7 @@ fn converters_with_a_real_usb_side() {
 #[test]
 fn an_ft232h_from_a_users_folder() {
     let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/library");
+    linked::register();
     let library = Library::open(&[folder]).expect("library");
     let count = each(&library, "Ftdi", |id, rule, bench| {
         if id == "ft232h" {
@@ -228,6 +231,7 @@ fn an_ft232h_from_a_users_folder() {
 /// Signal pins at 1.8 V, for a processor that needs that, do not keep the chip from showing itself to the computer.
 #[test]
 fn a_low_io_supply() {
+    linked::register();
     let library = Library::built_in().expect("library");
     let entry = library.entry("ch343").expect("entry");
     let rule = library.rules().iter().find(|rule| library.entries()[rule.entry].id == "ch343").expect("rule");

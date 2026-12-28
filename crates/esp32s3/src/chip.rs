@@ -210,6 +210,7 @@ impl Esp32s3 {
         if self.soc.usb.is_waiting() {
             self.soc.usb_poke();
         }
+        self.soc.otg_schedule();
         while self.now() < end {
             let now = self.now();
             if now >= self.check_at {
@@ -309,8 +310,13 @@ impl Esp32s3 {
 
     fn reset(&mut self, cause: ResetCause, cores: [bool; 2]) {
         self.lockup = None;
-        self.soc.reset(&mut self.mem, cause, cores);
         let depth = cause.depth();
+        if depth < ResetDepth::System && cores[0] && self.soc.rtc.forces_download() {
+            self.soc.gpio_force_straps(true);
+            self.set_download(true);
+            self.soc.rtc_guard();
+        }
+        self.soc.reset(&mut self.mem, cause, cores);
         if depth == ResetDepth::Chip {
             for block in [self.soc.blocks.sram, self.soc.blocks.psram, self.soc.blocks.rtc_fast, self.soc.blocks.rtc_slow] {
                 memory::clear(&mut self.mem, block);
@@ -557,7 +563,8 @@ impl Processor for Esp32s3 {
     }
 
     fn usb(&mut self) -> Option<&mut dyn UsbFunction> {
-        Some(&mut self.soc.usb)
+        let now = self.now();
+        Some(if self.soc.usb.otg_has_phy { self.soc.otg.core.at(now) } else { &mut self.soc.usb })
     }
     fn serial(&mut self, index: usize) -> Option<&mut dyn SerialPort> {
         (index == 0).then_some(&mut self.soc.usb)

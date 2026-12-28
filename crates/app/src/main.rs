@@ -23,6 +23,8 @@ const FORGOTTEN: Duration = Duration::from_hours(4);
 const LOOK: Duration = Duration::from_millis(200);
 
 fn main() -> ExitCode {
+    // a model that is missing or has been changed is compiled when a board needs it
+    loader::allow_building(true);
     match run(std::env::args().skip(1).collect()) {
         Ok(code) => code,
         Err(error) => {

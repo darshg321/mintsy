@@ -75,6 +75,7 @@ impl Project {
 /// Runs a program with the board plugged in. The FPGA is empty, or has the design that a board file gives it.
 fn exec(board: &Path, blank: bool, program: &[String]) -> Value {
     let given = json!({ "board": board, "blank": blank, "program": program });
+    linked::register();
     Desk::new(Keep::Here, None).call("exec", given.as_object().unwrap().clone()).unwrap()
 }
 fn printed(result: &Value) -> &str {
@@ -105,6 +106,7 @@ struct Session(Arc<Desk>);
 impl Session {
     fn new(board: &Path, faults: &[&str]) -> Self {
         control::keep_apart();
+        linked::register();
         let session = Self(Desk::new(Keep::Here, None));
         let name = format!("icey-{:?}-{}", std::thread::current().id(), std::process::id());
         session.ask("load", &json!({ "board": board, "faults": faults, "paused": true, "name": name }));
@@ -200,6 +202,27 @@ fn a_design_reads_the_flash_beside_the_usb_chip() {
     let Some(uart) = project.build("uart_flash") else { return };
     let result = exec(&with_design("uart-id", &uart), false, &project.tool(&["examples/uart_flash/test.py"]));
     assert!(printed(&result).contains("ef 40 18 (expect ef 40 18)"), "{result}");
+}
+
+/// A bitstream goes into the flash over USB, then the FPGA reads it with one data line and with four. README: "quad read matches
+/// single read", 5.97 against 1.50 MB/s. An empty flash would pass the comparison too, so its first bytes count.
+#[test]
+fn a_design_reads_from_the_flash_what_the_computer_wrote() {
+    let Some(project) = project() else { return };
+    let Some(reader) = project.build("flashtest") else { return };
+    let step = |words: &[&str]| project.tool(words).join(" ");
+    let image = reader.to_str().unwrap();
+    let steps = [
+        step(&["tools/iceyprog.py", "flash", image]),
+        step(&["tools/iceyprog.py", "sram", image]),
+        step(&["examples/flashtest/flashtest.py"]),
+    ];
+    let shell = ["sh".to_owned(), "-c".to_owned(), steps.join(" && ")];
+    let result = exec(&with_design("flash", &reader), false, &shell);
+    let text = printed(&result);
+    for wanted in ["verify: OK", "ef 40 18 (W25Q128JV", "preamble at 0x0: present", "5.97 MB/s", "PASS"] {
+        assert!(text.contains(wanted), "{wanted}: {result}");
+    }
 }
 
 #[test]

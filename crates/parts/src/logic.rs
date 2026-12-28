@@ -473,7 +473,7 @@ impl Part for Logic {
             let (Some(pin), Some((supply, _))) = (node.pin, self.supplies.get(node.side)) else { continue };
             // an open drain output has no transistor to the supply
             if self.goes_high(index) {
-                ctx.feed(pin, *supply, self.family.high_drop);
+                ctx.feed(pin, *supply);
             }
             if self.family.input_max.is_none() {
                 self.clamps.push(Junction::new(ctx, pin, *supply, CLAMP_VOLTS, CLAMP_OHMS));
