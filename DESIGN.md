@@ -581,6 +581,51 @@ needs is loaded from the library when the board is loaded, nothing else.
   tests it against its own figures.
 - Speed is a requirement: loading must cost no speed while running, and starting a board must stay well below a second.
 
+### Projects
+
+The owner, Dec 28: "each board should be a project and have its own dir with its files for the simulation and everything saved".
+
+Every board is a project: one folder that holds all that belongs to its simulation. The default place is `~/boardsim/<name>/`; it can be anywhere.
+
+```
+~/boardsim/ultisense/
+  board.toml        what it is: the KiCad project it comes from, programs, plugs, parts with other values. Made by the program, readable, may be edited
+  programs/         firmware and bitstreams loaded into it, with where each came from and when
+  library/          parts made for this board (they can be moved into the user's library later)
+  memory/           contents of its flash chips, EEPROMs, processors and cards, as after the last run
+  state.toml        switches, jumpers, plugs in or out, sensors' surroundings, faults, speed
+  recordings/       logic and scope captures, screens, sound, serial logs, by date
+  runs/             one short file per run: when, how long, programs, findings, what the board drew
+  view.toml         what was open in the app, chosen nets, zoom
+```
+
+- Opening a KiCad folder or file for the first time makes the project; opening it again, from the app, the command line or MCP, finds the same one by the
+  path of the KiCad project. `projects` lists them, `project new/rename/move/copy/delete` handle them; a deleted one goes to the trash.
+- Saving happens by itself, there is no save button. What a real board would remember after losing power is remembered, no more and no less: memories and the
+  positions of switches, not the RAM. `reset --as-new` gives a board as it comes from the factory.
+- The KiCad project itself is only read, never written, and stays where it is. It is read again when it changes. If it is gone, the project says so and
+  opens with the copy of its last netlist and drawing that it keeps in `source/`.
+- Writing is safe: whole files, renamed into place; a crash or a full disk costs at most the last seconds and never the project. One running session per
+  project; a second one attaches to it. Old runs and recordings are never deleted unasked; their size is shown.
+- A project folder is complete: copied to another computer or put into git (with a `.gitignore` for the large files) it works there.
+- Tests and examples of this repository (`boards/`) are read-only templates: running one of them makes no files in the repository.
+
+### Installing on Linux
+
+The owner, Dec 28: "once its done also make it easy to install on linux". The last step, when the rest stands; until then nothing may be built that stands in its way.
+
+- **One download, one step, no compiler, no Rust, no KiCad.** A `.deb` for Pop!_OS, Ubuntu and Debian (double click or `apt install ./boardsim.deb`), and for every
+  other distribution one archive with an install script that needs no root and puts everything under `~/.local`. Both can be removed without a trace, apart from
+  the projects in `~/boardsim`.
+- **What is in it:** `boardsim`, `boardsim-gui`, the library with all modules ready built, the menu entry with icon and file type, shell completions, licences of
+  everything used. The datasheets are not in it (size, copyright): `parts fetch` gets the one that is asked for.
+- **Virtual USB** is set up by the `.deb` (udev rule and module loading, the same text as `setup usb`); the archive prints it, as today. The installer says in one line what it allows.
+- **Own parts with code** need Rust; the sources of the interface come along, and `parts build` says what is missing.
+- **Old systems:** built against an old enough glibc (the one of Ubuntu 22.04), graphics through what the system has, X11 and Wayland.
+- **Updates:** a new version keeps projects and own parts; formats carry a version and are converted, with the old file kept.
+- Checked in clean containers or virtual machines of at least three distributions: install, open the example, run a board, remove.
+- Nothing is uploaded or published without the owner's word.
+
 ### Datasheets
 
 Every part must be checkable against its datasheet, by a person, an agent and a machine.
