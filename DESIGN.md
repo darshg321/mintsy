@@ -459,6 +459,8 @@ know when changing it:
   device leaves, the device leaves when its line closes, and the line closes when the process ends, which waits for the call.
 - The kernel keeps bus resets, SET_ADDRESS and the sleep of a bus to itself. A chip that needs the first two makes them itself, when the
   first question comes (`stm32f4::otg_wire`).
+- The driver refuses to let the computer sleep while a device is plugged in. So the devices leave when logind announces a sleep, and come
+  back afterwards (`usb::sleep`; needs `gdbus` and `systemd-inhibit`).
 - Not there yet: transfers at a fixed rate (sound, cameras) and low speed.
 - ST's bootloader (DFU) is a program in the chip's ROM, which is not simulated: a firmware that starts it, or a BOOT0 pin that is held, stops the
   chip with a finding, and the device leaves. Programs that wait for a DFU device wait in vain.

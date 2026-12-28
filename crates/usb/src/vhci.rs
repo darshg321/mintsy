@@ -5,9 +5,10 @@
 //! chip in this very process. The kernel then does what it does with real devices: it finds them, starts its drivers and
 //! makes the files in `/dev`.
 use crate::pace::Pace;
+use crate::sleep::Sleep;
 use crate::usbip::Device;
 use crate::{Board, FRAME};
-use board::Ns;
+use board::{Control, Ns};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::fd::AsRawFd;
@@ -25,6 +26,11 @@ const HIGH_SPEED: u32 = 3;
 /// The kernel sometimes overlooks a device, above all when several come at the same moment (its port stays in the state "not
 /// assigned"). So they come one after the other, and one that is not greeted after this long is pulled and plugged in again.
 const GREETING: Duration = Duration::from_millis(1500);
+/// The kernel asks devices one after the other and is patient with each: one that never answers would keep all others waiting for
+/// more than a minute. So a device gets its first question here, for the device descriptor, and is plugged in when it answers.
+const HELLO: [u8; 8] = [0x80, 6, 0, 1, 0, 0, 18, 0];
+/// USB 2.0, 9.2.6.4: 500 ms until the data comes; a device may still be starting.
+const SILENCE: Ns = 1_000_000_000;
 /// When a device could not be plugged in, or was pulled from the other side, this passes before the next try.
 const PAUSE: Ns = 1_000_000_000;
 
@@ -129,6 +135,10 @@ struct Cable {
     plugged: Option<Plugged>,
     /// Not before this time.
     again: Ns,
+    /// When it got its first question.
+    asked: Option<Ns>,
+    /// The port it was on before the computer slept.
+    left: Option<u32>,
     trouble: Option<String>,
 }
 
@@ -149,35 +159,60 @@ pub struct Connection {
 pub struct Cables {
     hub: Hub,
     cables: Vec<Cable>,
+    sleep: Sleep,
 }
 
 impl Cables {
     /// Looks for USB devices at all these parts.
     pub fn new<'a>(hub: Hub, board: &mut dyn Board, references: impl IntoIterator<Item = &'a str>) -> Self {
+        Self::with(hub, board, references, Sleep::watch())
+    }
+    fn with<'a>(hub: Hub, board: &mut dyn Board, references: impl IntoIterator<Item = &'a str>, sleep: Sleep) -> Self {
         let has_one = |reference: &&str| board.usb(reference, &mut |_| ());
-        let cable = |reference: &str| Cable { reference: reference.to_owned(), plugged: None, again: 0, trouble: None };
-        Self { hub, cables: references.into_iter().filter(has_one).map(cable).collect() }
+        let cable = |reference: &str| Cable {
+            reference: reference.to_owned(),
+            plugged: None,
+            again: 0,
+            asked: None,
+            left: None,
+            trouble: None,
+        };
+        Self { hub, cables: references.into_iter().filter(has_one).map(cable).collect(), sleep }
     }
 
     /// Lets the kernel and the chips have what they have for each other. Call it often: data moves only then, a packet per
     /// endpoint at least every 125 us of board time for full speed. True when something happened, so that it is worth
     /// coming back soon.
     pub fn poll(&mut self, board: &mut dyn Board) -> bool {
+        if self.sleep.is_coming() {
+            self.leave();
+            return false;
+        }
+        self.sleep.hold();
         let now = board.now();
         let mut busy = false;
         let mut waits = self.cables.iter().any(|cable| cable.plugged.as_ref().is_some_and(|plugged| !plugged.greeted));
         for cable in &mut self.cables {
-            let Cable { reference, plugged, again, trouble } = cable;
+            let Cable { reference, plugged, again, asked, trouble, .. } = cable;
             board.usb(reference, &mut |device| {
                 if !device.attached() {
                     // the line closes, and the kernel sees the device leave
-                    *plugged = None;
+                    (*plugged, *asked, *trouble) = (None, None, None);
                     return;
                 }
                 if plugged.as_ref().is_some_and(|plugged| !plugged.greeted && plugged.since.elapsed() > GREETING) {
                     (*plugged, waits) = (None, false);
                 }
                 if plugged.is_none() && now >= *again && !waits {
+                    let since = *asked.get_or_insert(now);
+                    if device.control(HELLO, &[]) == Control::Later {
+                        let is_silent = now > since + SILENCE;
+                        *trouble = is_silent
+                            .then(|| "it is plugged in but does not answer: its program does not run its USB port".into());
+                        busy |= !is_silent;
+                        return;
+                    }
+                    *asked = None;
                     waits = true;
                     match connect(&self.hub, device.is_high_speed()) {
                         Ok(new) => (*plugged, *trouble) = (Some(new), None),
@@ -195,6 +230,19 @@ impl Cables {
             });
         }
         busy
+    }
+    /// The computer is about to sleep. It may, once the kernel has seen all devices leave.
+    fn leave(&mut self) {
+        for cable in &mut self.cables {
+            cable.left = cable.plugged.take().map(|plugged| plugged.port).or(cable.left);
+        }
+        if self.sleep.is_held() {
+            let rows = self.hub.rows().unwrap_or_default();
+            let is_free = |port: u32| rows.iter().all(|(number, state, _)| *number != port || state == FREE);
+            if self.cables.iter().filter_map(|cable| cable.left).all(is_free) {
+                self.sleep.let_go();
+            }
+        }
     }
     /// Waits until the kernel has something to say, but not longer than this. For the time in which the board does not run.
     pub fn wait(&self, time: Duration) {
@@ -282,6 +330,7 @@ pub fn setup(group: &str) -> Setup {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use board::{SerialPort, UsbFunction};
 
     /// The files of the driver: the table as Linux prints it (`drivers/usb/usbip/vhci_sysfs.c`), an `attach` that keeps
     /// what is written to it, and a device on port 1.
@@ -309,6 +358,25 @@ mod tests {
         }
     }
 
+    /// A time and a device.
+    struct Bench<D>(Ns, D);
+    impl<D: UsbFunction> Board for Bench<D> {
+        fn now(&self) -> Ns {
+            self.0
+        }
+        fn run_for(&mut self, ns: Ns) -> Result<(), String> {
+            self.0 += ns;
+            Ok(())
+        }
+        fn usb(&mut self, _: &str, action: &mut dyn FnMut(&mut dyn UsbFunction)) -> bool {
+            action(&mut self.1);
+            true
+        }
+        fn serial(&mut self, _: &str, _: usize, _: &mut dyn FnMut(&mut dyn SerialPort)) -> bool {
+            false
+        }
+    }
+
     #[test]
     fn a_device_goes_to_a_free_port() {
         let fake = Fake::new("plug");
@@ -325,6 +393,92 @@ mod tests {
         let table = fs::read_to_string(fake.0.join("status")).unwrap().replace(" 004 ", " 006 ");
         fs::write(fake.0.join("status"), table).unwrap();
         assert!(hub.plug(&line, true).unwrap_err().to_string().contains("in use"));
+    }
+
+    /// The driver refuses to let the computer sleep while a device is plugged in.
+    #[test]
+    fn devices_leave_before_the_computer_sleeps() {
+        struct Port;
+        impl UsbFunction for Port {
+            fn attached(&self) -> bool {
+                true
+            }
+            fn control(&mut self, _setup: [u8; 8], _data: &[u8]) -> Control {
+                Control::Done(Vec::new())
+            }
+            fn bulk_out(&mut self, _endpoint: u8, _data: &[u8]) -> usize {
+                0
+            }
+            fn bulk_in(&mut self, _endpoint: u8, _limit: usize) -> Option<Vec<u8>> {
+                None
+            }
+        }
+        #[track_caller]
+        fn until(cables: &mut Cables, what: impl Fn(&Cables) -> bool) {
+            let end = Instant::now() + Duration::from_secs(10);
+            while !what(cables) {
+                assert!(Instant::now() < end, "not within ten seconds");
+                cables.poll(&mut Bench(0, Port));
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        let fake = Fake::new("sleep");
+        let file = |name: &str| fake.0.join(name);
+        let (table, signal) = (fs::read_to_string(file("status")).unwrap(), file("asleep"));
+        let hub = Hub::at(&fake.0).unwrap();
+        let mut cables = Cables::with(hub.clone(), &mut Bench(0, Port), ["U1"], Sleep::when(&signal));
+        // it is on port 2, and the kernel has the other end of the line
+        let mut plugged = connect(&hub, false).unwrap();
+        let (line, _kernel) = UnixStream::pair().unwrap();
+        line.set_nonblocking(true).unwrap();
+        plugged.device = Device::new(line);
+        cables.cables[0].plugged = Some(plugged);
+        fs::write(file("status"), table.replace("0002 004", "0002 006")).unwrap();
+        cables.poll(&mut Bench(0, Port));
+        assert!(cables.cables[0].plugged.is_some() && cables.sleep.is_held());
+
+        fs::write(&signal, "").unwrap();
+        until(&mut cables, |cables| cables.cables[0].plugged.is_none());
+        cables.poll(&mut Bench(0, Port));
+        assert!(cables.sleep.is_held(), "the kernel has not seen it leave yet");
+        fs::write(file("status"), &table).unwrap();
+        fs::write(file("attach"), "").unwrap();
+        cables.poll(&mut Bench(0, Port));
+        assert!(!cables.sleep.is_held());
+        assert_eq!(fs::read_to_string(file("attach")).unwrap(), "", "it stays out while the computer sleeps");
+        fs::remove_file(&signal).unwrap();
+        until(&mut cables, |_| !fs::read_to_string(file("attach")).unwrap().is_empty());
+        assert!(cables.sleep.is_held(), "for the next time");
+    }
+
+    /// The kernel would wait for it for more than a minute, and look after no other device.
+    #[test]
+    fn a_device_that_never_answers_is_not_plugged_in() {
+        struct Deaf;
+        impl UsbFunction for Deaf {
+            fn attached(&self) -> bool {
+                true
+            }
+            fn control(&mut self, _setup: [u8; 8], _data: &[u8]) -> Control {
+                Control::Later
+            }
+            fn bulk_out(&mut self, _endpoint: u8, _data: &[u8]) -> usize {
+                0
+            }
+            fn bulk_in(&mut self, _endpoint: u8, _limit: usize) -> Option<Vec<u8>> {
+                None
+            }
+        }
+        let fake = Fake::new("deaf");
+        let mut bench = Bench(0, Deaf);
+        let mut cables = Cables::new(Hub::at(&fake.0).unwrap(), &mut bench, ["U1"]);
+        for second in 0..3 {
+            cables.poll(&mut bench);
+            let connection = cables.connections().remove(0);
+            assert_eq!((connection.plugged, connection.trouble.is_some()), (false, second == 2));
+            bench.0 += 1_000_000_000;
+        }
+        assert_eq!(fs::read_to_string(fake.0.join("attach")).unwrap(), "");
     }
 
     #[test]

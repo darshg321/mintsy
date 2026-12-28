@@ -15,7 +15,8 @@ use usb::vhci::{Cables, Hub, serve};
 
 /// The programs are a process of their own, as real ones are. In one process with the board they could keep each other alive for
 /// ever: a call to the driver ends only when the line of the device closes, and the line only with the process. This variable
-/// names the socket on which the programs give the board orders, a line each: "plug" and "unplug" for the first cable, or a part,
+/// names the socket on which the programs give the board orders, a line each: "plug" and "unplug" for the first cable, "hang" and "go on" for
+/// the program of `U8`, or a part,
 /// whose files are the answer.
 const ORDERS: &str = "BOARDSIM_KERNEL_TEST";
 
@@ -119,6 +120,8 @@ fn obey(fabric: &mut Fabric, cables: &mut Cables, mut orders: UnixStream) {
         let mut answer = String::new();
         if let "plug" | "unplug" = order.as_str() {
             fabric.set("PC1", "connected", &json!(order == "plug")).expect("setting");
+        } else if let "hang" | "go on" = order.as_str() {
+            fabric.set("U8", "hangs", &json!(order == "hang")).expect("setting");
         } else if let Some(connection) = cables.connections().into_iter().find(|connection| connection.reference == order) {
             let files: Vec<_> = connection.files.iter().map(|file| file.to_string_lossy()).collect();
             answer = files.join(" ");
@@ -127,8 +130,42 @@ fn obey(fabric: &mut Fabric, cables: &mut Cables, mut orders: UnixStream) {
     }
 }
 
-#[test]
-fn the_kernel_drives_the_simulated_chips() {
+/// A program on the board hangs. Whoever uses its port is not caught in the kernel: a request without an answer ends after five
+/// seconds, there are two when a port is opened and one when it is closed.
+fn patient_programs(mut desk: Desk) {
+    let port = desk.ports("U8", 1).remove(0);
+    let mut held = SerialPort::open(&port, 115_200).expect("opens");
+    assert_eq!(echo(&mut held, b"hello"), b"HELLO");
+    desk.order("hang");
+    held.write(b"anybody there?").expect("the kernel keeps it");
+    let start = Instant::now();
+    drop(held);
+    assert!(start.elapsed() < Duration::from_secs(8), "closed after {:?}", start.elapsed());
+    let start = Instant::now();
+    let opened = SerialPort::open(&port, 115_200);
+    assert!(start.elapsed() < Duration::from_secs(20), "{} after {:?}", opened.is_ok(), start.elapsed());
+    desk.order("go on");
+    let mut port = opened.or_else(|_| SerialPort::open(&port, 115_200)).expect("opens");
+    within("an answer", || {
+        port.write(b"again").expect("writes");
+        std::thread::sleep(Duration::from_millis(50));
+        port.read().expect("reads").ends_with(b"AGAIN").then_some(())
+    });
+    // and when it hangs for good, pulling the cable frees the program at once
+    desk.order("hang");
+    port.write(b"anybody there?").expect("the kernel keeps it");
+    let puller = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(1));
+        desk.order("unplug");
+    });
+    let start = Instant::now();
+    drop(port);
+    puller.join().expect("the board runs");
+    assert!(start.elapsed() < Duration::from_secs(3), "closed after {:?}", start.elapsed());
+}
+
+/// Runs the test of this name a second time, as another process that does what `programs` does.
+fn together(name: &str, programs: fn(Desk)) {
     if let Some(path) = std::env::var_os(ORDERS) {
         return programs(Desk(BufReader::new(UnixStream::connect(path).expect("the board"))));
     }
@@ -147,7 +184,7 @@ fn the_kernel_drives_the_simulated_chips() {
     let path = std::env::temp_dir().join(format!("boardsim-kernel-{}", std::process::id()));
     let listener = UnixListener::bind(&path).expect("socket");
     let mut worker = Command::new(std::env::current_exe().expect("this test"));
-    worker.args(["kernel::the_kernel_drives_the_simulated_chips", "--exact", "--nocapture"]).env(ORDERS, &path);
+    worker.args([name, "--exact", "--nocapture", "--include-ignored"]).env(ORDERS, &path);
     let mut worker = worker.spawn().expect("starts");
     let (orders, _) = listener.accept().expect("the programs");
     std::fs::remove_file(&path).expect("nobody else needs it");
@@ -156,4 +193,15 @@ fn the_kernel_drives_the_simulated_chips() {
     // the ports close with the program, and their drivers have some last words for the chips
     serve(&mut fabric, &mut cables, 100 * MS);
     assert!(worker.wait().expect("ends").success(), "see above");
+}
+
+#[test]
+fn the_kernel_drives_the_simulated_chips() {
+    together("kernel::the_kernel_drives_the_simulated_chips", programs);
+}
+
+#[test]
+#[ignore = "takes half a minute, because the kernel is patient"]
+fn a_board_that_hangs_catches_no_program() {
+    together("kernel::a_board_that_hangs_catches_no_program", patient_programs);
 }
