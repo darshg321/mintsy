@@ -345,7 +345,15 @@ impl Fabric {
     /// Processors that share a board take turns, so the clock may already be further on. It stays there, but what the
     /// processor does next is stamped with `time`: bits it sends keep their distance, and `PinEvent::at` tells the others.
     pub fn advance_to(&mut self, time: Ns) {
-        while let Some((at, part, token)) = self.core.pop_timer(time) {
+        loop {
+            // at its own time, however long the steps of the caller are
+            if self.catch_up_at <= time && self.core.next_timer().is_none_or(|at| self.catch_up_at < at) {
+                self.core.now = self.core.now.max(self.catch_up_at);
+                self.core.at = self.core.now;
+                self.catch_up();
+                continue;
+            }
+            let Some((at, part, token)) = self.core.pop_timer(time) else { break };
             self.core.now = self.core.now.max(at);
             self.core.at = self.core.now;
             if part.0 == NONE {
@@ -362,9 +370,6 @@ impl Fabric {
         }
         self.core.now = self.core.now.max(time);
         self.core.at = time;
-        if self.catch_up_at <= time {
-            self.catch_up();
-        }
     }
 
     // ---- for processors ----------------------------------------------------------------------------------
