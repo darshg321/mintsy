@@ -202,7 +202,9 @@ impl Fabric {
             self.play_edge(time(16), pin, drive);
         }
         self.expanding = NONE;
-        self.spi_free.push((self.core.pins[sck.0 as usize].part, time(16)));
+        let part = self.core.pins[sck.0 as usize].part;
+        self.spi_free.retain(|(chip, _)| *chip != part);
+        self.spi_free.push((part, time(16)));
         self.core.at = stamp;
         Some(answer)
     }
