@@ -9,6 +9,7 @@ use physics::wiring::{Pin, Wiring};
 
 /// Part of an edge that may come back before a receiver has less margin than its maker counts on.
 const REFLECTED: f64 = 0.1;
+const SURELY: f64 = 1.3;
 /// Difference in arrival, as part of the edge, from which a pair works as two single lines for a while.
 const APART: f64 = 0.2;
 /// Swing, and the levels between which a 3.3 V input may decide (JESD8C: 0.8 and 2.0 V).
@@ -253,7 +254,9 @@ fn impedance(numbers: &Numbers, pair: &Pair) -> Option<Remark> {
     let (name, wanted) = (shared_name(numbers, pair), pair.kind.ohms);
     let off = (ohms - wanted).abs() / wanted;
     let (verdict, title) = if back > REFLECTED {
-        (pair.kind.worst(), format!("Pair {name} is {ohms:.0} ohm instead of {wanted:.0}"))
+        // the edge is a figure of the standard and the copper is known to some percent: a little more than the room is no fault yet
+        let verdict = if back > SURELY * REFLECTED { pair.kind.worst() } else { Verdict::Minor };
+        (verdict, format!("Pair {name} is {ohms:.0} ohm instead of {wanted:.0}"))
     } else if off > 0.15 {
         (Verdict::NotHere, format!("Pair {name} is {ohms:.0} ohm instead of {wanted:.0}"))
     } else {

@@ -4,7 +4,7 @@ use crate::circuit::Role;
 use crate::maker::{Of, Standing};
 use crate::pieces::{Piece, What};
 use crate::{Area, Place, Remark, Sure, Verdict};
-use kicad::layout::{NetId, Point, Shape};
+use kicad::layout::{Bounds, NetId, Point, Shape};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn look(check: &mut Check) {
@@ -193,8 +193,12 @@ pub(super) fn stays(check: &Check, piece: &Piece, cut: f64) -> bool {
             let width = check.board.tracks()[track].width;
             width - cut >= LEAST.max(width / 2.0) - 1e-6
         }
-        What::Via(_) => false,
-        What::Pad(pad) => check.board.layout.pads[pad].hole.is_none(),
+        // enough of the ring to hold on to
+        What::Via(via) => check.board.vias()[via].ring() - cut >= LEAST / 2.0,
+        What::Pad(pad) => {
+            let pad = &check.board.layout.pads[pad];
+            pad.hole.is_none_or(|hole| super::holes::ring(pad, &hole) - cut >= LEAST / 2.0)
+        }
         What::Zone(_) | What::Drawing(_) => true,
     }
 }
@@ -207,8 +211,10 @@ fn is_at_edge(check: &Check, pad: usize, edge: &Shape) -> bool {
 /// Whether the edge runs through the part.
 fn sits_at_edge(check: &Check, part: usize, edge: &Shape) -> bool {
     let layout = &check.board.layout;
-    let boxes = layout.pads_of(part).iter().filter_map(kicad::layout::Pad::bounds);
-    let Some(bounds) = boxes.reduce(kicad::layout::Bounds::joined) else { return false };
+    // a socket that sits in a cutout has its pads beside it and its body over it
+    let body = layout.parts[part].courtyard.iter().flatten().flatten().map(|at| Bounds { min: *at, max: *at });
+    let boxes = layout.pads_of(part).iter().filter_map(kicad::layout::Pad::bounds).chain(body);
+    let Some(bounds) = boxes.reduce(Bounds::joined) else { return false };
     let (a, b) = (bounds.min, bounds.max);
     Shape::polygon(vec![a, Point::new(b.x, a.y), b, Point::new(a.x, b.y)], 0.0).touches(edge, 0.0)
 }

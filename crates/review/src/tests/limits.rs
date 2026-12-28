@@ -90,6 +90,24 @@ fn a_peg_of_a_socket_does_not_stop_an_order() {
     assert!(remark(&pcbway, "slot-bare").source.contains("contact your sales"), "{}", remark(&pcbway, "slot-bare").source);
 }
 
+/// The X2SON of KiCad's library has bare openings over the corners of its pads; a track that leads to the pad below one lies in it.
+#[test]
+fn an_opening_belongs_to_the_pad_below_it() {
+    let chip = |copper: &str| {
+        format!(
+            r#"(footprint "own:X2SON" (layer "F.Cu") (at 20 15) (property "Reference" "U1" (at 0 1 0) (layer "F.Fab")) (attr smd)
+            (pad "" smd rect (at 0 0) (size 0.3 0.3) (layers "F.Mask")) {copper})
+            (segment (start 20.2 15) (end 25 15) (width 0.15) (layer "F.Cu") (net 2))"#
+        )
+    };
+    let bared = |items: &str| of(&judged(items, "jlcpcb"), "mask-bares-copper").map(|own| own.0);
+    let pad = |net: &str| format!(r#"(pad "1" smd rect (at -0.1 0) (size 0.2 0.3) (layers "F.Cu") {net})"#);
+    // the track begins 0.05 mm beside the opening, which grows by the margin of the board
+    let margin = |items: String| items.replace("(attr smd)", "(attr smd) (solder_mask_margin 0.1)");
+    assert_eq!(bared(&margin(chip(&pad(r#"(net 2 "A")"#)))), None);
+    assert_eq!(bared(&margin(chip(&pad(r#"(net 3 "B")"#)))), Some(Verdict::Worth));
+}
+
 /// Two resistors in one place, of which one is left out.
 #[test]
 fn a_part_that_is_left_out_is_in_nobodys_way() {
