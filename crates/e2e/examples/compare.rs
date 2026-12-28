@@ -33,6 +33,9 @@ fn main() -> Result<(), String> {
             start.elapsed(),
             result.err().unwrap_or_default()
         );
+        if let Some(spectrum) = machine.board().spectrum() {
+            show(machine.board(), &spectrum);
+        }
         let findings = machine
             .board()
             .findings()
@@ -47,4 +50,19 @@ fn main() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The strongest wires, and how far their field is from 40 dBµV/m, the lowest limit for homes at 3 m.
+fn show(board: &board::Fabric, spectrum: &board::Spectrum) {
+    let worst = |field: &[board::Field]| {
+        let places = field.iter().zip(&spectrum.hertz).map(|(field, hertz)| (field[1], field[0], field[2], hertz / 1e6));
+        places.max_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or_default()
+    };
+    let (all, low, high, mhz) = worst(&spectrum.total);
+    println!("field at 3 m: {all:.0} dBµV/m ({low:.0} to {high:.0}) at {mhz:.0} MHz");
+    let mut wires: Vec<_> = spectrum.wires.iter().map(|wire| (worst(&wire.field), wire)).collect();
+    wires.sort_by(|a, b| b.0.0.total_cmp(&a.0.0));
+    for ((level, _, _, mhz), wire) in wires.iter().take(5) {
+        println!("  {level:.0} at {mhz:.0} MHz: {} {:?}", board.net_name(wire.traffic.net), wire.traffic.rate);
+    }
 }
