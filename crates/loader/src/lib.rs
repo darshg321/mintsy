@@ -35,6 +35,55 @@ struct Registry {
 static REGISTRY: Mutex<Registry> =
     Mutex::new(Registry { folders: None, sources: None, modules: Vec::new(), failed: Vec::new(), building: false });
 
+/// What is being compiled right now.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Progress {
+    pub done: usize,
+    pub total: usize,
+    /// The crate that the compiler is at.
+    pub now: String,
+}
+
+/// Has a lock of its own, because `find` holds the registry for as long as the compiler takes.
+static PROGRESS: Mutex<Option<Progress>> = Mutex::new(None);
+
+/// How far compiling is, for whoever waits for it on another thread. `None`: nothing is being compiled.
+pub fn progress() -> Option<Progress> {
+    PROGRESS.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+fn tell(progress: Option<Progress>) {
+    *PROGRESS.lock().unwrap_or_else(PoisonError::into_inner) = progress;
+}
+
+/// Compiles what these models still need, so that it is known from the start how much that is. Names that nobody has, or that
+/// are at hand already, do not matter, and without `allow_building` it does nothing. What does not compile is found out by
+/// `find`, which then says why.
+pub fn prepare<'a>(models: impl IntoIterator<Item = &'a str>) {
+    let mut missing: Vec<Source> = Vec::new();
+    {
+        let mut registry = registry();
+        if !registry.building {
+            return;
+        }
+        for name in models {
+            if registry.loaded(name).is_some() || missing.iter().any(|source| source.models.iter().any(|model| model == name)) {
+                continue;
+            }
+            let source = registry.sources().iter().find(|source| source.models.iter().any(|model| model == name)).cloned();
+            let failed = |source: &Source| registry.failed.iter().any(|(failed, _)| *failed == source.name);
+            missing.extend(source.filter(|source| !source.file().is_file() && !failed(source)));
+        }
+    }
+    let total = missing.len();
+    for (done, source) in missing.iter().enumerate() {
+        tell(Some(Progress { done, total, now: source.name.clone() }));
+        if let Err(error) = build(source) {
+            registry().fail(source, error.to_string());
+        }
+    }
+    tell(None);
+}
+
 fn registry() -> MutexGuard<'static, Registry> {
     REGISTRY.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -78,7 +127,10 @@ pub fn find(name: &str) -> Result<Option<(&'static Model, Make)>, String> {
     let file = if file.is_file() || !registry.building {
         file
     } else {
-        build(&source).map_err(|e| registry.fail(&source, e.to_string()))?
+        tell(Some(Progress { done: 0, total: 1, now: source.name.clone() }));
+        let built = build(&source);
+        tell(None);
+        built.map_err(|e| registry.fail(&source, e.to_string()))?
     };
     let module = load(&file, &source).map_err(|why| registry.fail(&source, why))?;
     registry.modules.push(module);

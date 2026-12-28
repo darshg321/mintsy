@@ -58,8 +58,21 @@ fn a_model_is_compiled_loaded_and_survived() {
     assert!(why.contains("probe") && why.contains("parts build"), "{why}");
     assert!(loader::find("Nonsense").expect("no error").is_none());
 
+    loader::prepare(["Probe"]);
+    assert!(!loader::all_sources()[0].file().is_file(), "nobody may compile yet");
     loader::set_folders(vec![models.clone()]);
     loader::allow_building(true);
+    // somebody else can see how far it is
+    assert_eq!(loader::progress(), None);
+    let compiler = std::thread::spawn(|| loader::prepare(["Resistor", "Probe", "Probe"]));
+    let mut seen = None;
+    while !compiler.is_finished() {
+        seen = loader::progress().or(seen);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    compiler.join().expect("no panic");
+    assert_eq!(seen, Some(loader::Progress { done: 0, total: 1, now: "probe".into() }));
+    assert!(loader::progress().is_none() && loader::all_sources()[0].file().is_file());
     let (model, _) = loader::find("Probe").unwrap_or_else(|why| panic!("{why}")).expect("the model");
     assert_eq!((model.name, model.roles), ("Probe", &["A"][..]));
 
