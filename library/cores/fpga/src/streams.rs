@@ -1,5 +1,6 @@
-//! Outputs that change with nearly every edge of a fast clock, such as the lanes of a video link. Nobody wants to hear each
-//! change of them, so they are collected bit by bit and handed over in pieces.
+//! Outputs that change with nearly every edge of a fast clock. Nobody wants to hear each change of them: the lanes of a video
+//! link are collected bit by bit and handed over in pieces, and of an output that does what a clock does only a change of that
+//! is told.
 use board::Ns;
 
 /// Bits of all chosen outputs, one for each edge of their clock that the circuit needs.
@@ -14,18 +15,18 @@ pub struct Streams {
     pub count: u32,
     /// Bits of each wire, the first one lowest in the first word.
     pub words: Vec<Vec<u64>>,
+    /// Watched wires that follow a clock, by its input. They count as changed when they begin to be its opposite or cease to be.
+    pub followers: Vec<(u32, usize)>,
 }
 
 impl Streams {
     pub fn new(clock: usize, wires: Vec<u32>) -> Self {
         let words = vec![Vec::new(); wires.len()];
-        Self { clock: Some(clock), wires, from: 0, count: 0, words }
+        Self { clock: Some(clock), wires, words, ..Self::default() }
     }
-    pub fn is_on(&self) -> bool {
-        self.clock.is_some()
-    }
-    pub(crate) fn has(&self, wire: usize) -> bool {
-        self.wires.contains(&(wire as u32))
+    /// The wires that are not to be told as they change.
+    pub(crate) fn quiet(&self) -> impl Iterator<Item = u32> {
+        self.wires.iter().copied().chain(self.followers.iter().map(|follower| follower.0))
     }
     /// Adds the lowest `count` bits of `bits` to a wire. `begin` and `end` go around the wires.
     pub(crate) fn push(&mut self, wire: usize, bits: u64, count: u32, already: u32) {
@@ -51,7 +52,7 @@ impl Streams {
         let empty = vec![Vec::new(); self.wires.len()];
         let words = std::mem::replace(&mut self.words, empty);
         let count = std::mem::take(&mut self.count);
-        Some(Self { clock: self.clock, wires: self.wires.clone(), from: self.from, count, words })
+        Some(Self { clock: self.clock, wires: self.wires.clone(), from: self.from, count, words, followers: Vec::new() })
     }
 }
 

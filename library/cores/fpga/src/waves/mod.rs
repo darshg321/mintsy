@@ -238,6 +238,9 @@ pub struct Waves<M> {
     pub(crate) streams: Streams,
     /// Steps of this block that count for the streams.
     stream_steps: Wave,
+    /// Watched wires that are not told as they change, and the positions after which a follower does something else.
+    is_quiet: Vec<bool>,
+    follower_moves: Wave,
     pub oscillates: bool,
     pub evaluations: u64,
 }
@@ -403,8 +406,17 @@ impl<M: Model> Waves<M> {
     }
     /// Between two blocks.
     pub(crate) fn stream(&mut self, streams: Streams) {
+        self.is_quiet.fill(false);
+        streams.quiet().for_each(|wire| self.is_quiet[wire as usize] = true);
         self.streams = streams;
         self.look_at_watched();
+    }
+    /// Does this follower have the other level than its clock?
+    pub(crate) fn is_opposite(&self, follower: usize) -> bool {
+        let (wire, clock) = self.streams.followers[follower];
+        let clock = self.inputs[clock].signal;
+        let [wire, clock] = [self.watched_signals[wire as usize], clock].map(|signal| self.wave[signal as usize]);
+        wire.bit(self.here) != clock.bit(self.here)
     }
     pub(crate) fn note_change(&mut self) {
         self.watched_changed = true;
@@ -477,6 +489,7 @@ impl<M: Model> Waves<M> {
         if !self.changes.bit(position - 1) {
             return;
         }
+        self.watched_changed |= self.follower_moves.bit(position - 1);
         for (index, moves) in &self.changing {
             if moves.bit(position - 1) {
                 self.watched[(*index >> 6) as usize] ^= 1 << (index & 63);
@@ -942,12 +955,19 @@ impl<M: Model> Waves<M> {
         for (index, signal) in self.watched_signals.iter().enumerate() {
             if self.all_active || self.is_active[*signal as usize] {
                 let moves = self.wave[*signal as usize].moves() & Wave::first(self.steps);
-                if !moves.is_low() && !(self.streams.is_on() && self.streams.has(index)) {
+                if !moves.is_low() && !self.is_quiet[index] {
                     self.changes |= moves;
                     self.changing.push((index as u32, moves));
                 }
             }
         }
+        self.follower_moves = Wave::LOW;
+        for (wire, clock) in &self.streams.followers {
+            let [wire, clock] = [self.watched_signals[*wire as usize], self.inputs[*clock].signal];
+            let opposite = self.wave[wire as usize] ^ self.wave[clock as usize];
+            self.follower_moves |= opposite.moves() & Wave::first(self.steps);
+        }
+        self.changes |= self.follower_moves;
     }
     /// Compares them all at the present position, after a change that is no step of a planned block.
     fn look_at_watched(&mut self) {
@@ -956,7 +976,7 @@ impl<M: Model> Waves<M> {
             let word = &mut self.watched[index >> 6];
             if *word >> (index & 63) & 1 != level {
                 *word ^= 1 << (index & 63);
-                self.watched_changed |= !(self.streams.is_on() && self.streams.has(index));
+                self.watched_changed |= !self.is_quiet[index];
             }
         }
     }

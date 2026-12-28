@@ -70,6 +70,7 @@ fn boots_from_flash_with_the_sequence_and_timing_of_the_data_sheet() {
     assert!(log.as_array().unwrap().len() == 1);
     rig.run(20_000);
     // bit 11 of a counter of 50 MHz changes every 40.96 us
+    rig.wait("E13", Level::Low, 10, 100_000).unwrap();
     let first = rig.wait("E13", Level::High, 10, 100_000).unwrap();
     let second = rig.wait("E13", Level::Low, 10, 100_000).unwrap();
     assert!((second - first).abs_diff(40_960) <= 20, "{}", second - first);
@@ -154,7 +155,7 @@ fn takes_a_bitstream_over_jtag_as_the_tools_send_it() {
 fn clocks_and_fast_bits_leave_as_such() {
     let Some(image) = bitstream("fast", &["--compress", "--freq", "38.8"]) else { return };
     let ear = |name: &str, pad: &str| part(name, "Ear", &json!({}), &[("IN", pad)]);
-    let ears = vec![ear("E1", "D13"), ear("E2", "K15"), ear("E3", "E12"), ear("E4", "C13"), ear("E5", "D14")];
+    let ears = vec![ear("E1", "D13"), ear("E2", "K15"), ear("E4", "C13"), ear("E5", "D14")];
     let mut rig = Rig::new(&image, [false, true, false], ears);
     rig.clock("M1", OSCILLATOR);
     rig.wait("DONE", Level::High, 1_000_000, 2_000_000_000).unwrap();
@@ -162,8 +163,9 @@ fn clocks_and_fast_bits_leave_as_such() {
     assert_eq!(rig.level("L15"), Level::High, "the PLL is locked");
     // 50 MHz / 2 * 5 = 125 MHz, a fifth of it, and both edges of 125 MHz
     let near = |value: &serde_json::Value, hertz: f64| (value.as_f64().unwrap_or(0.0) / hertz - 1.0).abs() < 1e-9;
-    let [lane, single, passed, turned, fast] = ["E1", "E2", "E3", "E4", "E5"].map(|name| rig.state(name));
-    assert!(near(&passed["clock"], 125e6) && near(&fast["clock"], 25e6) && near(&turned["clock"], 25e6), "{passed} {fast}");
+    let [lane, single, turned, fast] = ["E1", "E2", "E4", "E5"].map(|name| rig.state(name));
+    assert_eq!(rig.announced("E12").map(|clock| clock.hz()), Some(125e6));
+    assert!(near(&fast["clock"], 25e6) && near(&turned["clock"], 25e6), "{turned} {fast}");
     // one of them falls where the other rises
     assert_ne!(fast["rising"], turned["rising"]);
     assert!(near(&lane["hertz"], 125e6), "{}", lane["hertz"]);
@@ -173,11 +175,13 @@ fn clocks_and_fast_bits_leave_as_such() {
     let tail = &bits[bits.len() - 700..];
     let start = tail.find("0010111").unwrap();
     assert!(tail[start..].as_bytes().chunks(7).all(|seven| "0010111".as_bytes().starts_with(seven)), "{tail}");
-    // a plain flip-flop has a bit per period, which is every second one of the same row
+    // a plain flip-flop has a bit per period, which are two here, and every second one of the same row
     let halved: Vec<u8> = "0010111".repeat(2).bytes().step_by(2).collect();
     let bits = single["bits"].as_str().unwrap();
-    let tail = &bits.as_bytes()[bits.len() - 70..];
-    assert!((0..7).any(|shift| tail[shift..].chunks(7).all(|seven| halved.starts_with(seven))), "{single}");
+    let pairs: Vec<&[u8]> = bits.as_bytes()[bits.len() - 140..].chunks(2).collect();
+    assert!(pairs.iter().all(|pair| pair[0] == pair[1]), "{bits}");
+    let row: Vec<u8> = pairs.iter().map(|pair| pair[0]).collect();
+    assert!((0..7).any(|shift| row[shift..].chunks(7).all(|seven| halved.starts_with(seven))), "{bits}");
 }
 
 #[test]

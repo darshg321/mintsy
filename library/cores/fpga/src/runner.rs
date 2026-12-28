@@ -145,6 +145,10 @@ impl<M: Model> Runner<M> {
     pub fn take_bits(&mut self) -> Option<Streams> {
         at_work!(mut self, runner => runner.streams.take())
     }
+    /// Does this one of `Streams::followers` have the other level than its clock?
+    pub fn is_opposite(&self, follower: usize) -> bool {
+        at_work!(self, runner => runner.is_opposite(follower))
+    }
     fn note_change(&mut self) {
         at_work!(mut self, runner => runner.note_change());
     }

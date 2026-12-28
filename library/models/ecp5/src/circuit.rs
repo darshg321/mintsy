@@ -307,7 +307,9 @@ impl<'a> Builder<'a> {
     /// tied high (`tie_cib_signal` in `ecp5/bitstream.cc` of nextpnr).
     fn rest(&self, net: Net) -> Signal {
         let name = self.database.name(net.name);
-        if !["JA", "JB", "JC", "JD"].iter().any(|start| name.starts_with(start)) {
+        // JA0 to JD7
+        let is_data = matches!(name.as_bytes(), [b'J', b'A'..=b'D', b'0'..=b'7']);
+        if !is_data {
             return if name == "G_VCC" || !name.contains("GND") { HIGH } else { LOW };
         }
         let setting = format!("CIB.{name}MUX");
@@ -759,9 +761,11 @@ impl<'a> Builder<'a> {
         let mut pll = Pll {
             reference_divider: word("CLKI_DIV") + 1,
             feedback_divider: word("CLKFB_DIV") + 1,
+            // "INT_OP" and the like inside; all others have the same bits and come over a wire
             feedback: group
                 .choice(database, "FEEDBK_PATH")
-                .and_then(|path| names.iter().position(|name| *name == path || path.strip_prefix("INT_") == Some(&name[3..])))
+                .and_then(|path| names.iter().position(|name| path.strip_prefix("INT_") == Some(&name[3..])))
+                .or_else(|| self.feedback(row, column, &names))
                 .unwrap_or(4),
             ..Pll::default()
         };
@@ -774,6 +778,10 @@ impl<'a> Builder<'a> {
         let enabled = names.map(|name| is(&format!("{name}_ENABLE"), "ENABLED"));
         let (resets, stands_by) = (is("PLLRST_ENA", "ENABLED"), is("STDBY_ENABLE", "ENABLED"));
         let moves = is("DPHASE_SOURCE", "ENABLED");
+        if pll.feedback == 4 {
+            let text = "a PLL takes its feedback from outside; it is simulated as if that path did not divide";
+            self.trouble(Kind::Library, text);
+        }
         let pin = |builder: &mut Self, name: &str| builder.wire(row, column, &format!("{name}_PLL"));
         pll.reference = pin(self, "CLKI");
         pll.reset = if resets { pin(self, "JRST") } else { LOW };
@@ -790,6 +798,23 @@ impl<'a> Builder<'a> {
             pll.phase = Some(pins.map(|name| pin(self, name)));
         }
         self.circuit.clocks.push(ClockSource { source: Source::Pll(Box::new(pll)), signal: LOW });
+    }
+
+    /// The output of a PLL that its own feedback input is wired to, through the clock network or directly.
+    fn feedback(&self, row: u8, column: u8, names: &[&str; 4]) -> Option<usize> {
+        let mut net = self.routes.net(row, column, "CLKFB_PLL")?;
+        // a clock goes through one buffer as a rule
+        for _ in 0..4 {
+            let end = self.routes.follow(net, |net| self.outs.contains_key(&net.name));
+            let name = self.database.name(end.name);
+            if let Some(buffer) = name.strip_prefix("G_CLKO_") {
+                net = self.routes.net(0, 0, &format!("G_CLKI_{buffer}"))?;
+                continue;
+            }
+            let output = name.strip_prefix('J')?.strip_suffix("_PLL")?;
+            return names.iter().position(|name| *name == output).filter(|_| (end.row, end.column) == (row, column));
+        }
+        None
     }
 
     // ---- the rest of the chip ------------------------------------------------------------------------------

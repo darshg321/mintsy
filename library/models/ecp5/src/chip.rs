@@ -106,6 +106,9 @@ impl Ecp5 {
             self.report_no_power(board);
         }
         self.look_at_reset(true, board);
+        if let Some(user) = &mut self.user {
+            user.choose_ways(&mut self.pins, board);
+        }
     }
     /// The supply that keeps the chip in its power-on reset.
     pub(crate) fn weak_supply(&self) -> Option<usize> {
@@ -211,7 +214,8 @@ impl Ecp5 {
                 // everything arrives edge by edge except a clock that runs by itself, which would be millions of them
                 board.want_edges(pin, clock.is_none());
                 if let Some(user) = &mut self.user {
-                    user.clock(self.now, place, clock, self.pins.pads[place].level);
+                    let level = self.pins.pads[place].level;
+                    user.clock(self.now, place, clock, level, &mut self.pins, board);
                     self.show(board);
                 }
             }

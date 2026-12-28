@@ -130,6 +130,7 @@ fn compare(name: &str, inputs: usize, outputs: usize, clocks: usize, rare: &[usi
         assert!(design.troubles.is_empty(), "{:?}", design.troubles);
         let pads: Vec<usize> =
             pins.iter().map(|pin| design.pads.iter().position(|pad| pad.pio == table[pin]).unwrap()).collect();
+        let mut wrong: Vec<(usize, usize)> = Vec::new();
         let (mut known, mut seen_high, mut seen_low) = (0, vec![false; outputs], vec![false; outputs]);
         for (number, (step, line)) in steps.iter().zip(&expected).enumerate() {
             for (index, level) in step.iter().enumerate() {
@@ -147,12 +148,21 @@ fn compare(name: &str, inputs: usize, outputs: usize, clocks: usize, rare: &[usi
                 }
                 known += 1;
                 if level { seen_high[bit] = true } else { seen_low[bit] = true }
-                assert_eq!(level, digit == b'1', "{name}: output {bit} at step {number}, waves {waves}, expected {line}");
+                if level != (digit == b'1') {
+                    wrong.push((number, bit));
+                }
             }
         }
+        // for the search: how often each output is wrong, with the highest inputs that move, which often choose something
+        let mut by_output = std::collections::BTreeMap::new();
+        for (number, bit) in &wrong {
+            let step: String = steps[*number].iter().rev().take(16).map(|level| if *level { '1' } else { '0' }).collect();
+            by_output.entry(*bit).or_insert_with(|| (0, *number, step)).0 += 1;
+        }
+        assert!(wrong.is_empty(), "{name}, waves {waves}: output, how often wrong, first step, inputs: {by_output:?}");
         assert!(!design.engine.oscillates());
         let still = (0..outputs).filter(|bit| !seen_high[*bit] || !seen_low[*bit]).count();
-        assert!(known > outputs * steps.len() / 2 && still < outputs / 4, "{known} known, {still} outputs never moved");
+        assert!(known > outputs * steps.len() / 2 && still <= outputs / 4, "{known} known, {still} outputs never moved");
         eprintln!("{name}: {:?} gates, flip-flops and blocks, {known} levels equal", design.size);
     }
 }

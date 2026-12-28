@@ -100,7 +100,7 @@ impl Builder<'_> {
                     inputs.extend(&wires.data);
                 }
                 of_port.push(*side);
-                let outputs = if writes { Vec::new() } else { self.ebr_outputs(row, column, index, is_wide) };
+                let outputs = if writes { Vec::new() } else { self.ebr_outputs(row, column, index, side.width == 36) };
                 let outputs = if registered[index] && !writes {
                     self.output_registers(outputs, wires, is_async)
                 } else {
@@ -133,12 +133,13 @@ impl Builder<'_> {
         self.circuit.logic.blocks.push(Block { model, ports });
     }
 
-    /// The outputs of a side; a wide port has its upper half on the other side's pins.
+    /// The outputs of a side. A port of 36 bits has its lower half on the pins of side A (`brams_map_16kd.v` of Yosys, which
+    /// works on real chips).
     fn ebr_outputs(&mut self, row: u8, column: u8, index: usize, is_wide: bool) -> Vec<Signal> {
         let mut half = |side: &str| (0..18).map(|i| self.output(row, column, &format!("JDO{side}{i}_EBR"))).collect::<Vec<_>>();
         if is_wide {
-            let mut all = half("B");
-            all.extend(half("A"));
+            let mut all = half("A");
+            all.extend(half("B"));
             all
         } else {
             half(["A", "B"][index])

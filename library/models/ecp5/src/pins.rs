@@ -17,6 +17,10 @@ pub enum Drive {
     /// With this many ohms.
     High(f64),
     Low(f64),
+    /// It passes this clock on.
+    Clock(board::Clock),
+    /// Bits leave it in pieces, see `Fabric::send_stream`. For everybody else it stays as it was.
+    Stream,
 }
 
 impl Drive {
@@ -66,6 +70,12 @@ pub struct Pad {
     now: Drive,
     /// What the board says, brought up to date by its events one after the other.
     pub level: Level,
+}
+
+impl Pad {
+    pub fn now(&self) -> Drive {
+        self.now
+    }
 }
 
 pub struct Pins {
@@ -252,6 +262,8 @@ fn apply(board: &mut Fabric, pin: PinId, drive: Drive, volts: f64) {
     match drive {
         Drive::Low(ohms) => board.drive(pin, 0.0, ohms),
         Drive::High(ohms) if volts > 0.0 => board.drive(pin, volts, ohms),
-        Drive::High(_) | Drive::Open => board.release(pin),
+        Drive::Clock(clock) if volts > 0.0 => board.send_clock(pin, volts, clock),
+        Drive::High(_) | Drive::Open | Drive::Clock(_) => board.release(pin),
+        Drive::Stream => {}
     }
 }

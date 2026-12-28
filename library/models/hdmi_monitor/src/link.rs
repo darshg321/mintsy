@@ -69,6 +69,8 @@ pub struct Link {
     table: Table,
     /// Bits of the row for each bit on the wire: 1, or 2 when the row has one for each half of a clock.
     pub cells: usize,
+    /// `cells` is known from outside, and the clock lane has no bits.
+    pub has_clock: bool,
     /// Picture so far, and where the present line begins in it.
     rgb: Vec<u8>,
     line_at: usize,
@@ -88,6 +90,8 @@ pub struct Link {
     line: u32,
     /// How long HSYNC and VSYNC were high, less how long they were low.
     balance: [i64; 2],
+    /// The frame before.
+    before: Timing,
     pub frames: u64,
     pub is_hdmi: bool,
 }
@@ -109,7 +113,7 @@ impl Link {
     /// Forgets everything: the link was interrupted.
     pub fn reset(&mut self) {
         let table = std::mem::take(&mut self.table);
-        *self = Self { table, frames: self.frames, cells: self.cells, ..Self::default() };
+        *self = Self { table, frames: self.frames, cells: self.cells, has_clock: self.has_clock, ..Self::default() };
     }
     pub fn is_aligned(&self) -> bool {
         self.lanes[..CLOCK].iter().all(|lane| lane.is_aligned)
@@ -137,11 +141,12 @@ impl Link {
             return;
         }
         let bits = 10 * self.cells;
-        let left = self.lanes.iter().map(|lane| lane.count - lane.taken).min().unwrap_or(0);
+        let lanes = if self.has_clock { CLOCK } else { LANES };
+        let left = self.lanes[..lanes].iter().map(|lane| lane.count - lane.taken).min().unwrap_or(0);
         // the last characters wait, because a lane may begin its characters later than the others
         for _ in 0..(left / bits).saturating_sub(2) {
             let codes: [u16; CLOCK] = std::array::from_fn(|lane| self.code(lane));
-            for lane in &mut self.lanes {
+            for lane in &mut self.lanes[..lanes] {
                 lane.taken += bits;
             }
             self.character(codes, &mut show);
@@ -253,15 +258,15 @@ impl Link {
             lines: std::mem::take(&mut self.lines),
             positive,
         };
-        if timing.width > 0 && timing.height > 0 {
+        // the first one after an interruption is seldom whole
+        let before = std::mem::replace(&mut self.before, timing);
+        if timing.width > 0 && timing.height > 0 && timing == before {
             self.frames += 1;
-            // the first one after an interruption is seldom whole
-            if self.frames > 1 {
-                show(Frame { timing, rgb: &self.rgb, is_ragged: self.ragged > 0 });
-            }
+            show(Frame { timing, rgb: &self.rgb, is_ragged: self.ragged > 0 });
         }
         self.rgb.clear();
-        self.balance = [0; 2];
+        // what was long ago counts less
+        self.balance = self.balance.map(|balance| balance / 2);
         (self.line_at, self.width, self.height, self.ragged) = (0, 0, 0, 0);
     }
 }
@@ -290,7 +295,7 @@ mod tests {
     fn run(cells: usize, skew: [usize; 3], hdmi: bool) -> Vec<(Timing, Vec<u8>)> {
         let mut codes: Vec<[u16; 3]> = Vec::new();
         let mut disparity = [0; 3];
-        for _ in 0..5 {
+        for _ in 0..7 {
             for line in 0..9_u16 {
                 for x in 0..40_u16 {
                     let (h, v) = (!(24..30).contains(&x), !(5..7).contains(&line));

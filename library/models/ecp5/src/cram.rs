@@ -119,8 +119,21 @@ impl<'a> Group<'a> {
         }
         Some(best)
     }
+    /// A number whose bits may be spread over the tiles.
     pub fn word(&self, database: &Database, name: &str) -> Option<u64> {
-        self.0.iter().find_map(|settings| settings.word(database, name))
+        let name = database.number(name)?;
+        let mut words = self.0.iter().filter_map(|settings| {
+            settings.kind.words.iter().find(|word| word.name == name).map(|word| (settings, &word.bits))
+        });
+        let first = words.next()?;
+        let tiles: Vec<_> = std::iter::once(first).chain(words).collect();
+        let bit = |index: usize| {
+            let own = tiles.iter().filter_map(|(settings, bits)| Some((settings, bits.get(index).filter(|b| !b.is_empty())?)));
+            let levels: Vec<bool> = own.map(|(settings, bits)| settings.matches(bits)).collect();
+            !levels.is_empty() && levels.iter().all(|level| *level)
+        };
+        let count = tiles.iter().map(|(_, bits)| bits.len()).max().unwrap_or(0).min(64);
+        Some((0..count).fold(0, |value, index| value | u64::from(bit(index)) << index))
     }
     /// Is the setting `name` this option?
     pub fn is(&self, database: &Database, name: &str, option: &str) -> bool {

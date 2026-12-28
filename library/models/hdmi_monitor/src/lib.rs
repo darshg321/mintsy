@@ -52,6 +52,8 @@ pub struct HdmiMonitor {
     source: Source,
     link: Link,
     wires: [Wire; LANES],
+    /// The clock lane, when it is announced as a clock.
+    clock: Option<Clock>,
     /// The last rising edge of the clock, and a running average of its period in ns.
     rose: Option<Ns>,
     period: f64,
@@ -85,9 +87,20 @@ impl HdmiMonitor {
     }
     fn interrupted(&mut self) {
         self.link.reset();
-        self.link.cells = 0;
+        self.learn_clock();
         (self.rose, self.period) = (None, 0.0);
         self.wires.iter_mut().for_each(|wire| wire.edges.clear());
+    }
+
+    /// An announced clock says how many bits of a piece belong to a pixel.
+    fn learn_clock(&mut self) {
+        (self.link.cells, self.link.has_clock) = (0, false);
+        let (Some(clock), Source::Pieces(bits, _)) = (&self.clock, &self.source) else { return };
+        self.link.has_clock = true;
+        let cells = 2.0 * bits.hz() / clock.hz() / 10.0;
+        if (cells - cells.round()).abs() < 1e-6 && (cells.round() == 1.0 || cells.round() == 2.0) {
+            self.link.cells = cells.round() as usize;
+        }
     }
 
     /// The clock rose: the bits of the period that is over are known now.
@@ -221,8 +234,8 @@ impl Part for HdmiMonitor {
                 _ => false,
             };
             if !starts {
-                self.interrupted();
                 self.source = Source::Pieces(bits.clock, [bits.first; LANES]);
+                self.interrupted();
             }
         }
         for (index, word) in bits.words.iter().enumerate() {
@@ -234,11 +247,25 @@ impl Part for HdmiMonitor {
             if self.link.cells > 0 {
                 self.pixel_hz = 2.0 * clock.hz() / (10 * self.link.cells) as f64;
             }
-            // the clock lane comes last as a rule; whatever is complete is decoded
-            if next.iter().all(|other| *other == next[lane]) {
+            // whatever is complete is decoded
+            let lanes = if self.link.has_clock { CLOCK } else { LANES };
+            if next[..lanes].iter().all(|other| *other == next[lane]) {
                 self.decode();
             }
         }
+    }
+
+    fn on_clock(&mut self, ctx: &mut Ctx, pin: PinId, clock: Option<&Clock>) {
+        if Self::lane(&self.minus, pin) == Some(CLOCK) {
+            self.moves[CLOCK][1] += 2;
+        }
+        if self.plus[CLOCK] != Some(pin) {
+            return;
+        }
+        self.clock = clock.copied();
+        self.interrupted();
+        // data that come edge by edge need the edges of the clock as well
+        ctx.want_edges(pin, self.clock.is_some() && matches!(self.source, Source::Edges));
     }
 
     fn on_level(&mut self, ctx: &mut Ctx, pin: PinId, level: Level) {
@@ -253,8 +280,11 @@ impl Part for HdmiMonitor {
             if self.moves[lane][0] < 4 {
                 return;
             }
-            self.interrupted();
             self.source = Source::Edges;
+            self.interrupted();
+            if let Some(clock) = self.plus[CLOCK].filter(|_| self.clock.is_some()) {
+                ctx.want_edges(clock, true);
+            }
         }
         if lane == CLOCK && level == Level::High {
             self.rise(at);
@@ -276,6 +306,11 @@ impl Part for HdmiMonitor {
         }
         self.frames = self.link.frames;
         self.moves = [[0; 2]; LANES];
+        // an announced clock runs until it ends
+        for (half, pins) in [&self.plus, &self.minus].into_iter().enumerate() {
+            let is_clocked = pins[CLOCK].is_some_and(|pin| ctx.clock(pin).is_some());
+            self.moves[CLOCK][half] = if is_clocked { 2 } else { 0 };
+        }
     }
 
     fn describe(&self) -> Value {

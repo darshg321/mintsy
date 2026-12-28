@@ -33,6 +33,8 @@ pub struct Pad {
     pub open_drain: bool,
     pub drive: Option<u8>,
     pub is_complement: bool,
+    /// The input with the only clock whose edges can change the output: a clock that is passed on, or bits that leave with it.
+    pub bit_clock: Option<usize>,
 }
 
 pub struct Design {
@@ -95,6 +97,7 @@ impl Design {
                 open_drain: pad.open_drain,
                 drive: pad.drive,
                 is_complement: pad.is_complement,
+                bit_clock: None,
             })
             .collect();
         let flash_clock = circuit.ports.flash_clock.map(|wires| wires.map(|signal| watched.of(signal)));
@@ -149,6 +152,11 @@ impl Design {
             pad.is_output = watched[pad.enable] != LOW;
             let is_reference = references.contains(&Reference::Input(pad.input));
             pad.is_input = is_reference || !engine.is_unused(pad.input) || watched.contains(&inputs.0[pad.input]);
+        }
+        let cones = Cones::new(&logic);
+        for pad in pads.iter_mut().filter(|pad| pad.is_output) {
+            let clock = cones.clock(watched[pad.output]);
+            pad.bit_clock = clock.and_then(|clock| inputs.0.iter().position(|input| *input == clock));
         }
         let machines = plls
             .iter()
@@ -209,5 +217,54 @@ impl Pll {
             bypass: if output.bypassed { Bypass::Always } else { Bypass::Never },
             enabled: vec![enabled],
         }
+    }
+}
+
+/// Finds out which clocks an output hangs on.
+struct Cones<'a> {
+    logic: &'a fpga::circuit::Circuit<Cell>,
+    /// What makes each signal: a gate, or a flip-flop with the highest bit set. `u32::MAX`: something else.
+    maker: Vec<u32>,
+}
+
+const IS_FF: u32 = 1 << 31;
+
+impl<'a> Cones<'a> {
+    fn new(logic: &'a fpga::circuit::Circuit<Cell>) -> Self {
+        let mut maker = vec![u32::MAX; logic.signals as usize];
+        logic.gates.iter().enumerate().for_each(|(index, gate)| maker[gate.out as usize] = index as u32);
+        logic.ffs.iter().enumerate().for_each(|(index, ff)| maker[ff.q as usize] = index as u32 | IS_FF);
+        Self { logic, maker }
+    }
+    /// The clock if there is only one, and nothing else gets to the output without it.
+    fn clock(&self, output: Signal) -> Option<Signal> {
+        let clocks: std::collections::BTreeSet<Signal> = self.logic.ffs.iter().map(|ff| ff.clock).collect();
+        let mut clock = None;
+        let (mut open, mut seen) = (vec![output], std::collections::BTreeSet::new());
+        while let Some(signal) = open.pop() {
+            if signal <= HIGH || !seen.insert(signal) {
+                continue;
+            }
+            let own = match self.maker[signal as usize] {
+                // an input counts only as a clock
+                u32::MAX if signal == output || clocks.contains(&signal) => signal,
+                u32::MAX => return None,
+                index if index & IS_FF != 0 => {
+                    let ff = &self.logic.ffs[(index & !IS_FF) as usize];
+                    if ff.is_async && ff.reset != LOW {
+                        return None;
+                    }
+                    ff.clock
+                }
+                index => {
+                    open.extend(&self.logic.gates[index as usize].inputs);
+                    continue;
+                }
+            };
+            if clock.replace(own).is_some_and(|other| other != own) {
+                return None;
+            }
+        }
+        clock
     }
 }

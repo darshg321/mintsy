@@ -203,6 +203,8 @@ pub fn compile<M: Model>(circuit: &Circuit<M>, inputs: &[Signal], watched: &[Sig
         watched_changed: true,
         streams: Streams::default(),
         stream_steps: Wave::LOW,
+        is_quiet: vec![false; watched.len()],
+        follower_moves: Wave::LOW,
         oscillates: false,
         evaluations: 0,
         order,

@@ -181,8 +181,7 @@ impl Rig {
         nets.dedup();
         let spec = BoardSpec { name: "test".into(), processors: vec!["U1".into()], nets, parts, faults: Vec::new() };
         let mut board = Box::new(Fabric::new(&spec, models).unwrap());
-        let flash = board.part("U2").unwrap();
-        board.contents(flash).unwrap()[..contents.len()].copy_from_slice(contents);
+        board.contents("U2").unwrap()[..contents.len()].copy_from_slice(contents);
         let part = board.processors()[0];
         let chip = Ecp5::new(&mut board, part, &spec.parts[0]).unwrap();
         Self { board, chip, now: 0 }

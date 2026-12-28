@@ -168,6 +168,8 @@ pub struct Engine<M> {
     /// Levels of the inputs.
     pub(crate) levels: Vec<bool>,
     pub(crate) streams: Streams,
+    /// What was last seen of each follower.
+    follows: Vec<bool>,
     /// The gates kept changing and were stopped.
     pub oscillates: bool,
     pub evaluations: u64,
@@ -266,6 +268,7 @@ impl<M: Model> Engine<M> {
             writes: Vec::new(),
             levels,
             streams: Streams::default(),
+            follows: Vec::new(),
             oscillates: false,
             evaluations: 0,
         };
@@ -354,10 +357,23 @@ impl<M: Model> Engine<M> {
     }
     pub(crate) fn stream(&mut self, streams: Streams) {
         self.live.quiet.fill(0);
-        for wire in &streams.wires {
+        for wire in streams.quiet() {
             self.live.quiet[(wire >> 6) as usize] |= 1 << (wire & 63);
         }
         self.streams = streams;
+        self.follows = (0..self.streams.followers.len()).map(|index| self.is_opposite(index)).collect();
+    }
+    /// Does this follower have the other level than its clock?
+    pub(crate) fn is_opposite(&self, follower: usize) -> bool {
+        let (wire, clock) = self.streams.followers[follower];
+        self.watched(wire as usize) != self.levels[clock]
+    }
+    #[inline]
+    fn look_at_followers(&mut self) {
+        for index in 0..self.follows.len() {
+            let now = self.is_opposite(index);
+            self.live.watched_changed |= std::mem::replace(&mut self.follows[index], now) != now;
+        }
     }
     pub(crate) fn note_change(&mut self) {
         self.live.watched_changed = true;
@@ -397,6 +413,7 @@ impl<M: Model> Engine<M> {
         self.live.spread(&self.wiring, span);
         self.apply();
         self.settle();
+        self.look_at_followers();
     }
 
     pub fn level(&self, input: usize) -> bool {
@@ -444,6 +461,7 @@ impl<M: Model> Engine<M> {
         }
         self.apply();
         self.settle();
+        self.look_at_followers();
     }
 
     /// Finds what changes at a clock edge, from the values before the edge.

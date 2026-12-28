@@ -112,15 +112,15 @@ struct Slave {
     burst: bool,
 }
 
-/// The frequencies that control register 0 can choose (`MCCLK_FREQ`, `libtrellis/src/Bitstream.cpp` and table 4.7).
+/// The frequencies that control register 0 can choose (table 4.7; the codes are in `libtrellis/src/Bitstream.cpp` of Project
+/// Trellis).
 fn mclk(code: u8, slowest: u32) -> u32 {
     match code {
         0x01 => 4_800_000,
-        0x02 => 9_700_000,
-        0x04 => 9_700_000,
-        0x0A => 19_400_000,
-        0x14 => 38_800_000,
-        0x18..=0x3F => 62_000_000,
+        0x20 => 9_700_000,
+        0x30 => 19_400_000,
+        0x38 => 38_800_000,
+        0x3B => 62_000_000,
         _ => slowest,
     }
 }
