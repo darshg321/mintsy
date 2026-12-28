@@ -59,11 +59,12 @@ fn a_weak_level_is_found_and_works() {
     bench.drive("S0", 3.3);
     bench.drive("S2", 3.3);
     near(out(&mut bench), 3.0 * 10_000.0 / 10_070.0, 1e-3);
+    bench.wait(1_000 * MS);
     assert!(bench.found("level"), "{:?}", bench.fabric.findings());
     // an open input too
     let mut open = self::bench(3.3);
     open.release("S1");
-    open.wait(5 * MS);
+    open.wait(1_000 * MS);
     assert!(open.found("level"), "{:?}", open.fabric.findings());
 }
 

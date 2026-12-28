@@ -82,6 +82,32 @@ pub(crate) fn joined(a: u32, b: u32) -> bool {
     a == b && a != NONE
 }
 
+impl Core {
+    /// Pins on this wire that want its bytes bit by bit.
+    fn bit_listeners(&self, signal: u32, sender: Option<PinId>) -> impl Iterator<Item = PinId> {
+        let pins = self.paths.signal_pins.of(signal).iter().map(|pin| PinId(*pin));
+        pins.filter(move |pin| Some(*pin) != sender && self.pin_info[pin.0 as usize].hears_bits())
+    }
+    /// Whether everybody who wants the bits at these pins is one of the parts with these clock pins.
+    fn all_shift(&self, clocks: &[PinId], moving: &[PinId]) -> bool {
+        let part_of = |pin: PinId| self.pins[pin.0 as usize].part;
+        let mut heard = moving.iter().flat_map(|pin| self.bit_listeners(self.signal(*pin), Some(*pin)));
+        heard.all(|pin| clocks.iter().any(|clock| part_of(*clock) == part_of(pin)))
+    }
+    /// Pins of a part that drive their wire now.
+    fn outputs_of(&self, part: PartId) -> impl Iterator<Item = PinId> {
+        let pins = self.part_info[part.0 as usize].pins.iter().copied();
+        pins.filter(|pin| self.solver.drives[pin.0 as usize].siemens > 0.0)
+    }
+    /// Whether the part with one clock pin drives a wire whose bits go into the part with the other one.
+    fn feeds_bits(&self, giver: PinId, taker: PinId) -> bool {
+        let [giver, taker] = [giver, taker].map(|pin| self.pins[pin.0 as usize].part);
+        self.outputs_of(giver).any(|pin| {
+            self.bit_listeners(self.signal(pin), Some(pin)).any(|listener| self.pins[listener.0 as usize].part == taker)
+        })
+    }
+}
+
 impl Fabric {
     // ---- SPI ---------------------------------------------------------------------------------------------
     /// One SPI byte from a processor. A pin is `None` when the firmware has not routed that signal to a pad. Call it when the
@@ -175,7 +201,7 @@ impl Fabric {
             }
             if self.core.trace.on {
                 let (ns, part) = (self.core.now, PartId(part as u32));
-                self.core.trace.push(TraceEvent::Spi { ns, part, mosi: sent, miso: received });
+                self.core.trace.push(TraceEvent::Spi { ns, part, mosi: sent, miso: received, hz });
             }
             // displays only listen, see `SpiTarget::pins`, and a port with one data line hears nothing but what comes there
             let silent = link.pins[3] == link.pins[2] || joined(input, link.input);
@@ -195,7 +221,13 @@ impl Fabric {
         }
         self.settle();
         let wanted = self.core.edge_pins > 0 && (by_bits || self.core.bits_wanted([sck, mosi]));
-        let played = if wanted { self.play_spi([sck, mosi, miso], value, hz, mode) } else { None };
+        let played = match (wanted, by_bits) {
+            (false, _) => None,
+            (true, true) => self.play_spi([sck, mosi, miso], value, hz, mode),
+            (true, false) => {
+                self.pass_bits([sck, mosi, miso], value, mode).or_else(|| self.play_spi([sck, mosi, miso], value, hz, mode))
+            }
+        };
         self.spi_answered = answer.is_some() || played.is_some();
         match answer {
             Some((_, byte)) => byte,
@@ -203,6 +235,61 @@ impl Fabric {
             None if joined(output, input) => value,
             None => played.unwrap_or_else(|| self.core.idle_byte(miso)),
         }
+    }
+
+    /// Gives a byte in one piece to the shift registers that hang on these wires, also to those behind each other, and returns what they
+    /// send at `miso`. `None` when somebody has to hear the edges; nothing has been given to anybody then.
+    fn pass_bits(&mut self, [sck, mosi, miso]: [Option<PinId>; 3], value: u8, mode: u8) -> Option<u8> {
+        let sck = sck?;
+        let mut clocks = std::mem::take(&mut self.shifting);
+        clocks.clear();
+        clocks.extend(self.core.bit_listeners(self.core.signal(sck), Some(sck)));
+        let mut moving = std::mem::take(&mut self.bits_moving);
+        moving.clear();
+        moving.extend(mosi);
+        let takes = !clocks.is_empty()
+            && clocks.iter().all(|clock| {
+                let pin = &self.core.pins[clock.0 as usize];
+                let part = pin.part;
+                if pin.processor != NONE || !self.core.part_info[part.0 as usize].powered {
+                    return false;
+                }
+                let mut ctx = Ctx { core: &mut self.core, part };
+                self.parts[part.0 as usize].as_mut().is_some_and(|model| model.takes_bits(&mut ctx, *clock, mode, &mut moving))
+            })
+            && self.core.all_shift(&clocks, &moving);
+        self.bits_moving = moving;
+        let (mut known, mut given) = (std::mem::take(&mut self.bits_known), std::mem::take(&mut self.bits_given));
+        known.clear();
+        known.extend(mosi.map(|pin| (pin, value)));
+        while takes && !clocks.is_empty() {
+            // one whose data come from another one has to wait for that one; in a ring anybody may begin
+            let core = &self.core;
+            let is_first = |taker: &PinId| !clocks.iter().any(|giver| giver != taker && core.feeds_bits(*giver, *taker));
+            let clock = clocks.swap_remove(clocks.iter().position(is_first).unwrap_or(0));
+            let part = core.pins[clock.0 as usize].part;
+            given.clear();
+            for pin in core.part_info[part.0 as usize].pins.iter().filter(|pin| **pin != clock) {
+                if core.pin_info[pin.0 as usize].hears_bits() {
+                    let from = known.iter().find(|(source, _)| core.signal(*source) == core.signal(*pin));
+                    given.extend(from.map(|(_, bits)| (*pin, *bits)));
+                }
+            }
+            let mut ctx = Ctx { core: &mut self.core, part };
+            if let Some(model) = &mut self.parts[part.0 as usize] {
+                model.on_bits(&mut ctx, clock, &given, mode, &mut known);
+            }
+        }
+        let answer = takes.then(|| {
+            let sent = miso.and_then(|miso| {
+                let same = |(pin, _): &&(PinId, u8)| self.core.signal(*pin) == self.core.signal(miso);
+                known.iter().find(same).map(|(_, bits)| *bits)
+            });
+            sent.unwrap_or(if miso.is_some_and(|pin| self.core.level(pin) == Level::Low) { 0 } else { 0xFF })
+        });
+        (self.shifting, self.bits_known, self.bits_given) = (clocks, known, given);
+        self.settle();
+        answer
     }
 
     /// Did a chip put out the byte that `spi_transfer` returned last, or was it only what an idle line reads as?
@@ -436,7 +523,8 @@ impl Fabric {
         }
         if self.core.trace.on {
             let part = self.i2c_responder(scl).map(PartId);
-            self.core.trace.push(TraceEvent::I2c { ns: self.core.now, part, kind, byte });
+            let hz = scl.map_or(I2C_HERTZ, |scl| self.i2c_hz(scl));
+            self.core.trace.push(TraceEvent::I2c { ns: self.core.now, part, kind, byte, hz });
         }
     }
 

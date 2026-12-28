@@ -754,6 +754,18 @@ impl Pio {
         }
     }
 
+    /// A machine that stands still raises its flag in every cycle, so clearing it does not last. Programs wait for the end of what they
+    /// have sent in this way.
+    pub fn still_stalled(&mut self) {
+        for (index, machine) in self.machines.iter().enumerate().filter(|(_, machine)| machine.enabled) {
+            match machine.stall {
+                Some(Stall::Transmit) if machine.tx.is_empty() => self.debug |= 1 << (24 + index),
+                Some(Stall::Receive | Stall::InPush) if machine.rx.len() >= machine.rx_room() => self.debug |= 1 << index,
+                _ => {}
+            }
+        }
+    }
+
     pub fn new() -> Self {
         Self {
             machines: std::array::from_fn(|_| Machine::new()),

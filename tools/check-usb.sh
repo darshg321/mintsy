@@ -30,7 +30,7 @@ done
 [ -w "$hub/attach" ]; result "the virtual USB port can be used" $?
 [ $failed = 0 ] || { "$boardsim" setup usb; exit 1; }
 
-"$boardsim" run "$board" --name check-usb > "$log" 2>&1 &
+"$boardsim" run "$board" --temporary --name check-usb > "$log" 2>&1 &
 simulation=$!
 until "$boardsim" --on check-usb usb connect >> "$log" 2>&1; do kill -0 $simulation 2>/dev/null || break; sleep 0.5; done
 trap 'kill $simulation 2>/dev/null; wait $simulation 2>/dev/null; rm -f "$log"' EXIT

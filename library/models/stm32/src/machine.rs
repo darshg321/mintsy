@@ -211,11 +211,11 @@ impl<A: Arch> Stm32<A> {
         // whatever the outside or other processors did to the board or the USB port since the last call
         self.soc.pump(&mut self.mem);
         self.soc.schedule_usb();
-        if std::mem::take(&mut self.soc.disturbed) {
-            self.check_at = 0;
-        }
         while self.now() < end {
             let now = self.now();
+            if std::mem::take(&mut self.soc.disturbed) {
+                self.check_at = 0;
+            }
             if now >= self.check_at {
                 self.check_board();
                 self.check_at = now + HOUSEKEEPING;
@@ -232,8 +232,10 @@ impl<A: Arch> Stm32<A> {
         self.lockup.clone().map_or(Ok(()), Err)
     }
 
-    /// The board without a running CPU.
+    /// The board without a running CPU. One event at a time, because each may be the end of the wait.
     fn run_board(&mut self, until: Ns) {
+        let next = self.soc.fabric.next_event().unwrap_or(until);
+        let until = next.clamp(self.now() + 1, until.max(self.now() + 1));
         let cycle = self.soc.clock.cycles_at(until).max(self.soc.now + 1);
         self.soc.run_events(&mut self.mem, cycle);
         self.soc.fabric.advance_to(until);

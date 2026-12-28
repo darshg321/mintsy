@@ -155,6 +155,11 @@ impl Core {
         Mover { pin, siemens: 0.0, held }
     }
     fn find_way(&mut self, net: u32, mover: Mover) -> u32 {
+        if !self.charges_on.range(net).is_empty() {
+            // a capacitor moves this wire, in its own time, and has done so before the levels are told
+            self.nets[net as usize].calm[usize::from(mover.siemens > 0.0)] = mover;
+            return NONE;
+        }
         let index = self.kept_way(net, mover);
         let way = index.and_then(|index| self.wires.ways.get(index as usize));
         if way.is_none_or(Way::is_calm) {

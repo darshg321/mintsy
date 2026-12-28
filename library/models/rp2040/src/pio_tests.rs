@@ -128,6 +128,10 @@ fn autopull_keeps_up() {
     assert_eq!(edges[0].0, 2);
     assert_eq!(edges[127].0 - edges[0].0, 127);
     assert_eq!((pio.machines[0].stall, pio.debug), (Some(Stall::Transmit), 1 << 24));
+    // it goes on standing still, so the flag is there again as soon as it is cleared; the others stay down
+    pio.debug = 0;
+    pio.still_stalled();
+    assert_eq!(pio.debug, 1 << 24);
 }
 
 /// Figure 47: a divider of 2.5 lets cycles of 2 and 3 follow each other.
