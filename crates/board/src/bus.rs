@@ -251,16 +251,19 @@ impl Fabric {
                 self.core.line_stuck(pin, "I2C");
             }
         }
+        let mut explained = clock == NONE || data == NONE; // why nobody answers has been said already
         for link in &self.i2c {
             let part = PartId(link.part);
             if !joined(link.clock, clock) || !joined(link.data, data) {
                 if joined(link.clock, data) && joined(link.data, clock) {
                     self.core.i2c_swapped(part, scl, sda);
+                    explained = true;
                 }
                 continue;
             }
             if !self.core.part_info[link.part as usize].powered {
                 self.core.i2c_unpowered(part);
+                explained = true;
                 continue;
             }
             let Some(target) = self.parts[link.part as usize].as_mut().and_then(|p| p.i2c()) else { continue };
@@ -287,6 +290,9 @@ impl Fabric {
             self.i2c_data.push((scl, sda));
         }
         self.settle();
+        if address != 0 && !explained {
+            self.core.i2c_asked(scl, address, taken);
+        }
         if taken { I2cResult::Ack } else { I2cResult::Nack }
     }
     pub fn i2c_write(&mut self, scl: Option<PinId>, value: u8) -> bool {

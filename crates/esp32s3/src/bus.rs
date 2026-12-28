@@ -138,6 +138,14 @@ impl Bus for Soc {
         self.matrix.lines[core]
     }
 
+    fn gpio_in(&mut self, core: usize, _now: Cycles) -> u8 {
+        self.gpio_dedicated_inputs(core)
+    }
+    fn gpio_out(&mut self, core: usize, value: u8, now: Cycles) {
+        self.gpio_dedicate(core, value, self.timeline.tick(now));
+        self.note_deadline();
+    }
+
     /// Something changed that the run loop has to deal with, or the other core sleeps and has just got an interrupt.
     #[inline]
     fn stop(&self, core: usize) -> bool {

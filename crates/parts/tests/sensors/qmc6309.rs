@@ -99,3 +99,19 @@ fn mistakes() {
     b.wait(2 * MS);
     assert!(b.i2c_read(ADDRESS, 0x00, 1).is_none(), "table 7: 3 ms after power-up");
 }
+
+/// 8 G with a magnet close by: the reading stops at 32000 counts.
+#[test]
+fn a_field_beyond_the_range() {
+    let mut b = i2c("QMC6309", &[("VDD", "+3V3")]);
+    for (register, value) in [(0x0B, 0x48), (0x0A, 0x61)] {
+        assert!(b.i2c_write(0x7C, &[register, value]));
+    }
+    b.wait(20 * MS);
+    b.i2c_read(0x7C, 0x01, 6).unwrap();
+    b.quiet();
+    b.give("field_ut", json!([900.0, 0.0, 0.0]));
+    b.wait(20 * MS);
+    b.i2c_read(0x7C, 0x01, 6).unwrap();
+    assert_eq!(b.fabric.findings()[0].code, "limits");
+}

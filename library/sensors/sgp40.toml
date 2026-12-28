@@ -25,6 +25,7 @@ input_levels = { value = [0.3, 0.7], source = "section 4.3 refers to the I2C spe
 i2c_addresses = { value = [89], source = "section 4.2" }
 start_up_us = { value = 400, source = "table 3, power-up and soft reset, typical" }
 measure_us = { value = 25000, source = "table 8, typical" }
+measure_max_us = { value = 30000, source = "table 8, maximum" }
 self_test_us = { value = 300000, source = "table 8, typical" }
 command_us = { value = 100, source = "table 8, heater off and serial number, typical" }
 feature_set = { value = 32, source = "command 0x202F is not in the datasheet; value from the sgp4x driver of ESPHome" }
