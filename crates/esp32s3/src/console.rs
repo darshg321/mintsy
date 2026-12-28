@@ -104,7 +104,7 @@ impl Soc {
         }
         let name = self.name.clone();
         self.console.reason = Some(line.to_owned());
-        self.fabric.report(Severity::Error, code, &[&name], || format!("{name}: {what}. It printed: {line}"));
+        self.fabric.report(Severity::Error, *code, &[&name], || format!("{name}: {what}. It printed: {line}"));
     }
 }
 

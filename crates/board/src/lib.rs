@@ -9,6 +9,7 @@ mod clock;
 mod ears;
 mod edges;
 mod fabric;
+mod finding;
 mod media;
 mod part;
 mod paths;
@@ -25,6 +26,7 @@ mod usb;
 pub use bus::I2cResult;
 pub use clock::Clock;
 pub use fabric::{Fabric, ModelFactory, PinEvent};
+pub use finding::{Evidence, Finding, Kind, Story, Topic};
 pub use media::{I2sFrame, I2sPins, Screen, Sound};
 pub use part::{Branch, Ctx, I2cTarget, I2sTarget, Lanes, Part, PdmTarget, SpiTarget};
 pub use processor::{Control, Line, Processor, SerialPort, UsbFunction};
@@ -156,15 +158,4 @@ pub struct VideoSignal {
     pub overlays: Vec<String>,
     /// `CAM1.VIDEO`, `/CAM_VID`, `C17`, `U6.VIN`, ...
     pub path: Vec<String>,
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct Finding {
-    pub severity: Severity,
-    /// Stable id, e.g. "i2c-bus-low".
-    pub code: &'static str,
-    pub message: String,
-    pub refs: Vec<String>,
-    pub first_ns: Ns,
-    pub count: u64,
 }
