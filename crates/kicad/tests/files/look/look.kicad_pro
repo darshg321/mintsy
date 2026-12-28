@@ -1,0 +1,2 @@
+{"meta": {"filename": "look.kicad_pro", "version": 3}, "text_variables": {"OHMS": "4k7"},
+ "schematic": {"drawing": {"label_size_ratio": 0.375, "text_offset_ratio": 0.15, "pin_symbol_size": 25.0, "default_line_thickness": 6.0}}}
