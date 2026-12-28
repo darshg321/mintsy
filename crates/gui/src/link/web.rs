@@ -109,6 +109,7 @@ struct State {
     changed: bool,
     examples: Vec<Example>,
     brought: Option<Result<PathBuf, String>>,
+    note: Option<String>,
     /// The simulation has ended for good, and why.
     crashed: Option<String>,
 }
@@ -140,6 +141,17 @@ pub fn hear(message: &[u8]) {
 /// What the visitor has chosen: its path, or nothing.
 pub fn picked(number: u64, path: Option<String>) {
     state(|state| state.answer(number, Ok(json!(path))));
+}
+/// Something that the visitor should know.
+pub fn note(text: String) {
+    state(|state| {
+        state.note = Some(text);
+        state.wake();
+    });
+}
+/// The name of the board that is shown.
+pub fn board() -> Option<String> {
+    state(|state| state.seen.board.as_ref().map(|board| board.name.clone()))
 }
 /// The simulation has ended by a mistake in the program: nothing will be answered any more.
 pub fn crashed(why: &str) {
@@ -382,6 +394,11 @@ impl Link {
     /// What the visitor has dropped on the page, once: its path, or why it cannot be opened.
     pub fn brought(&self) -> Option<Result<PathBuf, String>> {
         state(|state| state.brought.take())
+    }
+
+    /// What the visitor should know, once.
+    pub fn note(&self) -> Option<String> {
+        state(|state| state.note.take())
     }
 
     pub fn count(&self) -> usize {

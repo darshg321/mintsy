@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 
 /// Opens what was dropped on the page.
 pub fn catch_up(app: &mut App) {
+    if let Some(note) = app.link.note() {
+        app.say(note);
+    }
     match app.link.brought() {
         Some(Ok(path)) if !app.start.is_loading() && !app.offer_program(&path) => app.load(&path.to_string_lossy()),
         Some(Err(error)) => app.start.fail(error),

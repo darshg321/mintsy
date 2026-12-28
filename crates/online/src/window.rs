@@ -67,6 +67,16 @@ pub fn picked(number: f64, path: Option<String>) {
 pub fn open_board(path: &str, error: &str) {
     gui::link::brought(if error.is_empty() { Ok(path.into()) } else { Err(error.to_owned()) });
 }
+/// Something that the visitor should know.
+#[wasm_bindgen]
+pub fn note(text: &str) {
+    gui::link::note(text.to_owned());
+}
+/// The name of the board that is shown.
+#[wasm_bindgen]
+pub fn board() -> Option<String> {
+    gui::link::board()
+}
 /// The simulation has ended for good.
 #[wasm_bindgen]
 pub fn crashed(why: &str) {

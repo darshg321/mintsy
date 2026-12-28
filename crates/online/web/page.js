@@ -2,7 +2,7 @@
 // between the two. Files of the visitor go from here into the worker and nowhere else.
 //
 // After # in the address: example=NAME opens one of examples/, and embed leaves out what is only for a page of its own.
-import init, { about, crashed, hear, open_board, open_window, picked, project } from "./program.js";
+import init, { about, board, crashed, hear, note, open_board, open_window, picked, project } from "./program.js";
 
 const asked = new URLSearchParams(location.hash.slice(1));
 /** Shown small on another page: nothing is kept, and an example starts as new every time. */
@@ -45,18 +45,30 @@ const worker = new Worker(new URL("worker.js", import.meta.url), { type: "module
 const brought = new Map(); // what waits for a path of files that were given to the worker
 let is_ready, number = 0;
 const ready = new Promise(resolve => (is_ready = resolve));
+let has_started;
+const started = new Promise(resolve => (has_started = resolve));
 
 worker.onerror = event => give_up(event.message ?? "the simulation could not be started");
 worker.onmessage = ({ data }) => {
   if (data instanceof Uint8Array) hear(data);
   else if (data.ready) is_ready();
   else if (data.crashed) give_up(data.crashed);
-  else if (data.unsaved) console.warn(`files are not kept: ${data.unsaved}`);
+  else if (data.unsaved) unsaved(data.unsaved);
   else if (data.brought) {
     brought.get(data.brought)(data);
     brought.delete(data.brought);
   } else if (data.gift) give(data.gift);
 };
+
+/** Said once: what somebody does here is gone when he closes the page. */
+let is_said = false;
+async function unsaved(why) {
+  console.warn(`files are not kept: ${why}`);
+  if (is_said) return;
+  is_said = true;
+  await started;
+  note(`Nothing is kept when this page is closed: ${why}. Download what matters.`);
+}
 
 /** Puts files into the program: `[{ name, bytes }]`, names with the folders in front. Resolves to { path } or { error }. */
 function bring(name, files) {
@@ -175,9 +187,12 @@ try {
   const words = examples.flatMap(({ name, title, about }) => [name, title, about]);
   await open_window(canvas, message => worker.postMessage(message, [message.buffer]), pick, name => open_example(name), words);
   has_window = true;
+  has_started();
+  // the tab says which board it has
+  setInterval(() => (document.title = board() ? `${board()} \u2013 boardsim` : "boardsim"), 1000);
   globalThis.boardsim = { about: () => JSON.parse(about()) };
   $("start").hidden = true;
-  canvas.focus();
+  if (!embedded) canvas.focus();
   const example = asked.get("example");
   if (example) await open_example(example);
 } catch (error) {
