@@ -1,0 +1,231 @@
+# Pads of the TQ144 from KiCad's symbols, which follow Lattice's pinout files; other packages go by the pin names of their symbol. I/O pads
+# are called after their number, as in a .pcf file. The bitstream runs in the crate ice40.
+name = "iCE40 LP/HX"
+description = "FPGAs with 384 to 7680 logic cells, block RAM and up to two PLLs"
+manufacturer = "Lattice"
+parts = ["ICE40HX1K-TQ144", "ICE40HX1K-VQ100", "ICE40HX1K-CB132", "ICE40HX4K-TQ144", "ICE40HX4K-CB132", "ICE40HX4K-BG121", "ICE40HX8K-CT256", "ICE40HX8K-BG121", "ICE40HX8K-CB132", "ICE40HX8K-CM225", "ICE40LP1K-QN84", "ICE40LP1K-CM36", "ICE40LP1K-CM49", "ICE40LP1K-CM81", "ICE40LP1K-CB81", "ICE40LP1K-CM121", "ICE40LP1K-CB121", "ICE40LP4K-CM81", "ICE40LP4K-CM121", "ICE40LP4K-CM225", "ICE40LP8K-CM81", "ICE40LP8K-CM121", "ICE40LP8K-CM225", "ICE40LP384-SG32", "ICE40LP384-CM36", "ICE40LP384-CM49"]
+status = "tested"
+leaves_out = "gate delays, setup and hold times, metastability, contention inside the fabric, power consumption, differential inputs, delays that the PLL adjusts while running, programming of the one-time memory"
+model = "ICE40"
+
+[[datasheet]]
+title = "FPGA-DS-02029"
+revision = "4.3"
+url = "https://www.latticesemi.com/view_document?document_id=49312"
+sha256 = "4f79ef6843e84939a632790807752c64b3121b3942d1bfc6cc8ba2735462ed14"
+
+[functions]
+GND = ["EP", "EPAD", "VSS"]
+SPI_VCC = ["VCC_SPI", "VCCSPI"]
+VCCIO_0 = ["VCCIO0"]
+VCCIO_1 = ["VCCIO1"]
+VCCIO_2 = ["VCCIO2"]
+VCCIO_3 = ["VCCIO3"]
+VCCPLL0 = ["VCCPLL"]
+GNDPLL0 = ["GNDPLL"]
+CRESET = ["CRESET_B", "CRESETB", "CRESET_N"]
+
+[rules]
+clear_us = { value = 1200, source = "sysCONFIG Port Timing Specifications, tCR_SCK and tMCLK" }
+flash_mhz = { value = [7.5, 24.0, 40.0], source = "sysCONFIG Port Timing Specifications, fMCLK typical at low, medium and high frequency" }
+power_on_volts = { value = [0.75, 1.29, 1.33, 1.29], source = "Power-On-Reset Voltage Levels: VCC, VCC_SPI, VPP_2V5, VCCIO_2, highest" }
+core_volts = { value = [1.14, 1.26], source = "Recommended Operating Conditions" }
+core_volts_max = { value = 1.42, source = "Absolute Maximum Ratings" }
+io_volts_max = { value = 3.60, source = "Absolute Maximum Ratings" }
+vpp_min = { value = 2.30, source = "Recommended Operating Conditions, SPI master configuration" }
+hfosc_hz = { value = 48000000, source = "these chips have no oscillator for the design" }
+lfosc_hz = { value = 10000, source = "these chips have no oscillator for the design" }
+
+[[match]]
+when = [{ id = ["ICE40HX1K*TQ144*"] }]
+params = { die = "1k", package = "tq144" }
+[match.rules]
+clear_us = { value = 800, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 1K" }
+[[match.package]]
+footprint = ["*QFP-144*", "*QFP144*"]
+[match.package.pads]
+5 = "GND"
+6 = "VCCIO_3"
+13 = "GND"
+14 = "GND"
+27 = "VCC"
+30 = "VCCIO_3"
+35 = "GNDPLL0"
+36 = "VCCPLL0"
+46 = "VCCIO_2"
+51 = "VCC"
+57 = "VCCIO_2"
+59 = "GND"
+65 = "CDONE"
+66 = "CRESET"
+69 = "GND"
+72 = "SPI_VCC"
+86 = "GND"
+89 = "VCCIO_1"
+92 = "VCC"
+100 = "VCCIO_1"
+103 = "GND"
+108 = "VPP_2V5"
+109 = "VPP_FAST"
+111 = "VCC"
+123 = "VCCIO_0"
+132 = "GND"
+133 = "VCCIO_0"
+140 = "GND"
+
+[[match]]
+when = [{ id = ["ICE40HX4K*TQ144*"] }]
+params = { die = "8k", package = "tq144:4k" }
+[[match.package]]
+footprint = ["*QFP-144*", "*QFP144*"]
+[match.package.pads]
+5 = "GND"
+6 = "VCCIO_3"
+13 = "GND"
+14 = "GND"
+27 = "VCC"
+30 = "VCCIO_3"
+40 = "VCC"
+46 = "VCCIO_2"
+53 = "GNDPLL0"
+54 = "VCCPLL0"
+57 = "VCCIO_2"
+59 = "GND"
+65 = "CDONE"
+66 = "CRESET"
+69 = "GND"
+72 = "SPI_VCC"
+86 = "GND"
+89 = "VCCIO_1"
+92 = "VCC"
+100 = "VCCIO_1"
+103 = "GND"
+108 = "VPP_2V5"
+109 = "VPP_FAST"
+111 = "VCC"
+123 = "VCCIO_0"
+126 = "VCCPLL1"
+127 = "GNDPLL1"
+131 = "VCCIO_0"
+132 = "GND"
+140 = "GND"
+
+[[match]]
+when = [{ id = ["ICE40HX1K*VQ100*"] }]
+params = { die = "1k", package = "vq100" }
+[match.rules]
+clear_us = { value = 800, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 1K" }
+
+[[match]]
+when = [{ id = ["ICE40HX1K*CB132*"] }]
+params = { die = "1k", package = "cb132" }
+[match.rules]
+clear_us = { value = 800, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 1K" }
+
+[[match]]
+when = [{ id = ["ICE40LP1K*QN84*"] }]
+params = { die = "1k", package = "qn84" }
+[match.rules]
+clear_us = { value = 800, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 1K" }
+
+[[match]]
+when = [{ id = ["ICE40LP1K*CM36*"] }]
+params = { die = "1k", package = "cm36" }
+[match.rules]
+clear_us = { value = 800, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 1K" }
+
+[[match]]
+when = [{ id = ["ICE40LP1K*CM49*"] }]
+params = { die = "1k", package = "cm49" }
+[match.rules]
+clear_us = { value = 800, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 1K" }
+
+[[match]]
+when = [{ id = ["ICE40LP1K*CM81*"] }]
+params = { die = "1k", package = "cm81" }
+[match.rules]
+clear_us = { value = 800, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 1K" }
+
+[[match]]
+when = [{ id = ["ICE40LP1K*CB81*"] }]
+params = { die = "1k", package = "cb81" }
+[match.rules]
+clear_us = { value = 800, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 1K" }
+
+[[match]]
+when = [{ id = ["ICE40LP1K*CM121*"] }]
+params = { die = "1k", package = "cm121" }
+[match.rules]
+clear_us = { value = 800, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 1K" }
+
+[[match]]
+when = [{ id = ["ICE40LP1K*CB121*"] }]
+params = { die = "1k", package = "cb121" }
+[match.rules]
+clear_us = { value = 800, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 1K" }
+
+[[match]]
+when = [{ id = ["ICE40HX4K*CB132*"] }]
+params = { die = "8k", package = "cb132:4k" }
+
+[[match]]
+when = [{ id = ["ICE40HX4K*BG121*"] }]
+params = { die = "8k", package = "bg121:4k" }
+
+[[match]]
+when = [{ id = ["ICE40LP4K*CM81*"] }]
+params = { die = "8k", package = "cm81:4k" }
+
+[[match]]
+when = [{ id = ["ICE40LP4K*CM121*"] }]
+params = { die = "8k", package = "cm121:4k" }
+
+[[match]]
+when = [{ id = ["ICE40LP4K*CM225*"] }]
+params = { die = "8k", package = "cm225:4k" }
+
+[[match]]
+when = [{ id = ["ICE40HX8K*CT256*"] }]
+params = { die = "8k", package = "ct256" }
+
+[[match]]
+when = [{ id = ["ICE40HX8K*BG121*"] }]
+params = { die = "8k", package = "bg121" }
+
+[[match]]
+when = [{ id = ["ICE40HX8K*CB132*"] }]
+params = { die = "8k", package = "cb132" }
+
+[[match]]
+when = [{ id = ["ICE40HX8K*CM225*"] }]
+params = { die = "8k", package = "cm225" }
+
+[[match]]
+when = [{ id = ["ICE40LP8K*CM81*"] }]
+params = { die = "8k", package = "cm81" }
+
+[[match]]
+when = [{ id = ["ICE40LP8K*CM121*"] }]
+params = { die = "8k", package = "cm121" }
+
+[[match]]
+when = [{ id = ["ICE40LP8K*CM225*"] }]
+params = { die = "8k", package = "cm225" }
+
+[[match]]
+when = [{ id = ["ICE40LP384*SG32*"] }]
+params = { die = "384", package = "qn32" }
+[match.rules]
+clear_us = { value = 600, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 384" }
+
+[[match]]
+when = [{ id = ["ICE40LP384*CM36*"] }]
+params = { die = "384", package = "cm36" }
+[match.rules]
+clear_us = { value = 600, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 384" }
+
+[[match]]
+when = [{ id = ["ICE40LP384*CM49*"] }]
+params = { die = "384", package = "cm49" }
+[match.rules]
+clear_us = { value = 600, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 384" }

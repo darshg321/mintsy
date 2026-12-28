@@ -258,7 +258,8 @@ impl Builder {
     fn pad(&mut self, pad: &Pad) {
         let [direct, second] = pad.inputs;
         let has_output = pad.kind & 0x30 != 0;
-        if direct.is_none() && second.is_none() && pad.global.is_none() && !has_output && pad.pull_up.is_none() {
+        let is_input = direct.is_some() || second.is_some() || pad.global.is_some() || pad.feeds_pll;
+        if !is_input && !has_output && pad.pull_up.is_none() {
             return;
         }
         let at = pad.pio;

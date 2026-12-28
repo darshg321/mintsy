@@ -1,4 +1,4 @@
-//! The whole Icey board, switched on: an FPGA board, so no firmware runs, but supplies, USB and flash are real.
+//! The whole Icey board, switched on, without its FPGA: that is a processor and lives in a crate of its own.
 //! Skipped when the project or `kicad-cli` is absent.
 mod common;
 use board::Fabric;
@@ -37,7 +37,6 @@ fn icey_powers_up_from_its_programming_port() {
     }
     assert_eq!(state(&fabric, "U3")["oscillator"], json!(true), "its 12 MHz crystal runs");
     assert_eq!(state(&fabric, "U6")["attached"], json!(true), "a computer sees it: {}", state(&fabric, "U6"));
-    // USB1 is a host port: its pull-ups to VBUS on CC are right. Only the FPGA is missing
-    let codes = common::codes(&fabric);
-    assert_eq!(codes, ["library"], "{:#?}", fabric.findings());
+    // USB1 is a host port: its pull-ups to VBUS on CC are right
+    assert!(fabric.findings().is_empty(), "{:#?}", fabric.findings());
 }
