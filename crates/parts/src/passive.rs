@@ -1,5 +1,5 @@
 //! Diodes, LEDs, switches, connectors and capacitors.
-use board::{Branch, Ctx, Ns, Part, PartSpec, PinId, Setting, Severity};
+use board::{Branch, Ctx, Kind, Ns, Part, PartSpec, PinId, Setting, Severity};
 use serde_json::{Value, json};
 
 /// A junction as the solver sees it: a fixed forward voltage behind a small resistance, or open.
@@ -135,7 +135,7 @@ impl Part for Diode {
         self.lamp.look(ctx.now(), self.amps);
         if self.amps > self.amps_max {
             let (name, amps, limit, net) = (ctx.reference(), self.amps, self.amps_max, ctx.net_name(junction.pins()[0]));
-            ctx.report(Severity::Error, "overcurrent", &[&name], || {
+            ctx.report(Severity::Error, Kind::Limits, &[&name], || {
                 format!("{name} carries {amps:.2} A from {net} but is rated for {limit:.2} A: it would burn out")
             });
         }
@@ -213,8 +213,9 @@ impl Part for UsbConnector {
         true
     }
     fn check(&mut self, ctx: &mut Ctx) {
-        // Both contacts pulled up by the board itself: a port that supplies power (table 4-24). A cable reaches only one.
-        let pulled_up = |pin: &PinId| ctx.volts(*pin).is_some_and(|volts| volts > 2.04);
+        // A cable reaches only one contact. When both have a voltage the board itself pulls them up, as a port that supplies
+        // power has to (table 4-24), and a device that is plugged in pulls one of them part of the way down.
+        let pulled_up = |pin: &PinId| ctx.volts(*pin).is_some_and(|volts| volts > 0.2);
         if self.cc.len() == 2 && self.cc.iter().all(pulled_up) {
             return;
         }
@@ -227,8 +228,8 @@ impl Part for UsbConnector {
                 _ => continue,
             };
             let (name, label) = (ctx.reference(), ctx.pin_label(*pin));
-            ctx.report(Severity::Warning, "usb-cc", &[&name, &label], || {
-                format!("{label} {problem}: it needs 5.1k to ground, or a USB-C to USB-C cable will not switch on VBUS")
+            ctx.report(Severity::Warning, Kind::Power, &[&name, &label], || {
+                format!("{label} {problem}: a USB-C to USB-C cable will not switch on VBUS")
             });
         }
     }
@@ -264,7 +265,7 @@ impl Part for Capacitor {
         // count each time it happens, not each time the voltage wobbles
         if std::mem::replace(&mut self.over, volts > limit) != self.over && self.over {
             let (name, net) = (ctx.reference(), ctx.net_name(if va.abs() > vb.abs() { a } else { b }));
-            ctx.report(Severity::Error, "capacitor-voltage", &[&name, &net], || {
+            ctx.report(Severity::Error, Kind::Limits, &[&name, &net], || {
                 format!("{name} on {net} sees {volts:.1} V but is rated for {limit:.1} V: it can fail short")
             });
         }

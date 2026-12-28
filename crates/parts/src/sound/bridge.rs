@@ -1,6 +1,6 @@
 //! The output stage of an amplifier that pushes a speaker from both sides: at rest both ends are at half the supply.
 use super::stretch::Done;
-use board::{Branch, Ctx, PinId, Severity, Sound};
+use board::{Branch, Ctx, Kind, PinId, Severity, Sound};
 use std::rc::Rc;
 
 /// One end: transistors to the supply and to ground. Of their switching only the average is left.
@@ -80,7 +80,7 @@ impl Bridge {
         // a drum may touch the limit, but a tenth of all samples there sounds broken
         if clipped * 10 > volts.len() && pushed.abs() < supply {
             let name = ctx.reference();
-            ctx.report(Severity::Warning, "amplifier-clips", &[&name], || {
+            ctx.report(Severity::Warning, Kind::Limits, &[&name], || {
                 format!(
                     "{name} should put {wanted:.1} V on its speaker but only has {supply:.1} V: the sound is distorted. Turn it down \
                      to {:.0}%",

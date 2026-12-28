@@ -142,7 +142,7 @@ fn a_bus_without_pull_ups_never_starts() {
     rig.advance_ns(10_000_000);
     assert_eq!(rig.read(I2C2 + 0x14) & SB, 0);
     assert_ne!(rig.read(I2C2) & START, 0);
-    assert!(rig.found("i2c-bus-low"));
+    assert!(rig.found("level"));
     // the driver gives up and resets the peripheral
     rig.write(I2C2, 0);
     assert_eq!(rig.read(I2C2), 0);

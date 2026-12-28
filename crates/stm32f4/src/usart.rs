@@ -7,7 +7,7 @@ use crate::dma::NO_STREAM;
 use crate::events::{NEVER, slot};
 use crate::gpio::Output;
 use crate::soc::Soc;
-use board::{PinId, SerialByte, Severity};
+use board::{Kind, PinId, SerialByte, Severity};
 use cortexm::{Cycles, Memory};
 
 const FE: u32 = 1 << 1;
@@ -274,7 +274,7 @@ impl Soc {
             // 3.5 % is what the receiver tolerates with one stop bit (RM0090 table 141)
             let (name, theirs) = (format!("USART{}", n + 1), byte.baud);
             let inverted = if byte.inverted { ", inverted" } else { "" };
-            self.fabric.report(Severity::Info, "uart-mismatch", &[&self.mcu_name, &name], || {
+            self.fabric.report(Severity::Info, Kind::Signal, &[&self.mcu_name, &name], || {
                 format!("{name} listens at {baud} baud but hears characters at {theirs} baud{inverted}; it receives garbage")
             });
             let heard = byte.heard_at(baud, false);
@@ -285,7 +285,7 @@ impl Soc {
         let (value, errors) = u.decode(byte);
         if errors != 0 {
             let (name, format) = (format!("USART{}", n + 1), u.format());
-            self.fabric.report(Severity::Info, "uart-format", &[&self.mcu_name, &name], || {
+            self.fabric.report(Severity::Info, Kind::Signal, &[&self.mcu_name, &name], || {
                 format!("{name} expects {format} characters but hears another format; it reports framing or parity errors")
             });
         }

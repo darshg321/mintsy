@@ -35,7 +35,7 @@ fn rails_come_up_from_every_source() {
         assert!(close(volts(&fabric, "+BATT"), 8.0, 0.01), "{:?}", volts(&fabric, "+BATT"));
         assert!(close(volts(&fabric, "+5V"), five, 0.005), "{:?}", volts(&fabric, "+5V"));
         assert!(close(volts(&fabric, "+3.3V"), 3.3, 0.005) && close(volts(&fabric, "/ICM_3V3"), 3.3, 0.005));
-        assert_eq!(codes(&fabric), ["capacitor-voltage"], "only the known issue A1, C11 on the battery");
+        assert_eq!(codes(&fabric), ["limits"], "only the known issue A1, C11 on the battery");
     }
 
     let usb = settle(&without(&spec, "BAT1"));
@@ -56,16 +56,16 @@ fn a_reversed_battery_only_kills_the_esc() {
         assert!(is_dead(&fabric, net), "{net}: {:?}", volts(&fabric, net));
     }
     // the pin of the microcontroller that measures the battery gets -8 V through its divider; that chip is not here
-    assert_eq!(codes(&fabric), ["over-voltage"], "{:#?}", fabric.findings());
-    assert!(message(&fabric, "over-voltage").contains("ESC1"));
+    assert_eq!(codes(&fabric), ["limits"], "{:#?}", fabric.findings());
+    assert!(message(&fabric, "limits").contains("ESC1"));
 }
 
 #[test]
 fn the_straight_esc_cable_shorts_the_battery() {
     let Some(spec) = load("straight-esc-cable.toml") else { return };
     let fabric = settle(&spec);
-    assert_eq!(codes(&fabric), ["supply-short"], "{:#?}", fabric.findings());
-    let text = message(&fabric, "supply-short");
+    assert_eq!(codes(&fabric), ["power"], "{:#?}", fabric.findings());
+    let text = message(&fabric, "power");
     assert!(text.contains("BAT1") && text.contains("both wired to GND"), "{text}");
     assert!(is_dead(&fabric, "+BATT"));
 }

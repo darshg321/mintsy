@@ -1,59 +1,57 @@
-// The logic view: records nets for a moment and draws edges and decoded bytes.
+// The recorder: takes nets for a moment and draws their edges and decoded bytes.
 const ROW = 34;
 const AXIS = 22;
+const LENGTHS = [[0.0001, "100 µs"], [0.001, "1 ms"], [0.005, "5 ms"], [0.02, "20 ms"], [0.1, "100 ms"]];
+let last = { nets: [], capture: null }; // still there when somebody comes back to this panel
 
-export function setupLogic({ netNames, chips, selectNet }) {
-  const $ = (id) => document.getElementById(id);
-  const canvas = $("logic-canvas");
+export function setupLogic({ h, call, live, netLink, plain }, { chips, nets: wanted }) {
+  const canvas = h("canvas", { id: "logic-canvas", tabindex: "0", "aria-label": "Recorded signals" });
+  const names = h("div", { id: "logic-names" });
+  const chip = h("select", { "aria-label": "Take the nets of a part" }, h("option", { value: "" }, "Nets of a part"), ...chips.map((c) => h("option", { value: c.ref }, c.label)));
+  const add = h("input", { id: "logic-net", list: "net-names", placeholder: "Add a net", "aria-label": "Add a net", autocomplete: "off", spellcheck: "false" });
+  const length = h("select", { "aria-label": "Recording length" }, ...LENGTHS.map(([seconds, name]) => h("option", { value: seconds, selected: seconds === 0.005 }, name)));
+  const button = h("button", { id: "logic-record", class: "primary" }, "Record");
+  const all = h("button", { hidden: true }, "Fit");
+  const clock = h("output", { id: "logic-time" });
+  const trouble = h("p", { class: "error", role: "alert", hidden: true });
+  const known = () => live.spec.nets;
   let nets = [];
   let capture = null;
   let view = { from: 0, to: 1 };
   let cursor = null;
 
   function setNets(next) {
-    nets = [...new Set(next)];
-    $("logic-names").replaceChildren(...nets.map(nameRow));
-    if (nets.length) $("logic-names").prepend(Object.assign(document.createElement("div"), { className: "axis" }));
+    nets = [...new Set(next)].filter((net) => known().includes(net));
+    last = { nets, capture };
+    names.replaceChildren(...(nets.length ? [h("div", { class: "axis" })] : []), ...nets.map((net) =>
+      h("div", {}, h("button", { class: "drop", "aria-label": `Leave out ${plain(net)}`, onclick: () => setNets(nets.filter((n) => n !== net)) }, "×"), netLink(net))));
     draw();
   }
 
-  function nameRow(net) {
-    const row = document.createElement("div");
-    const drop = Object.assign(document.createElement("button"), { className: "drop", textContent: "×", title: `Remove ${net}` });
-    drop.setAttribute("aria-label", `Remove ${net}`);
-    drop.addEventListener("click", () => setNets(nets.filter((n) => n !== net)));
-    const name = Object.assign(document.createElement("button"), { className: "link", textContent: net.replace(/^\//, ""), title: net });
-    name.addEventListener("click", () => selectNet(net));
-    row.append(drop, name);
-    return row;
-  }
-
   function fail(message) {
-    $("logic-error").textContent = message ?? "";
-    $("logic-error").hidden = !message;
+    trouble.textContent = message ?? "";
+    trouble.hidden = !message;
   }
 
   async function record() {
     if (!nets.length) return fail("Choose a part or a net first.");
     fail(null);
-    const button = $("logic-record");
     button.disabled = true;
     button.textContent = "Recording";
     try {
-      const query = new URLSearchParams([["ms", $("logic-length").value], ...nets.map((n) => ["net", n])]);
-      const response = await fetch(`/capture.json?${query}`);
-      if (!response.ok) throw new Error(await response.text());
-      capture = await response.json();
+      const result = await call("capture", { nets, seconds: Number(length.value) || 0.005, full: true });
+      const symbol = { low: 0, high: 1, floating: 2 };
+      capture = { length: result.nanoseconds, rows: result.nets.map((row) => ({ net: row.net, first: symbol[row.starts], edges: row.edge_list, notes: row.byte_list })) };
+      last = { nets, capture };
       view = { from: 0, to: capture.length };
-      $("logic-fit").hidden = false;
-      if (capture.rows.every((r) => !r.edges.length && !r.notes.length)) fail("Nothing moved on these nets while recording.");
+      all.hidden = false;
+      if (capture.rows.every((row) => !row.edges.length && !row.notes.length)) fail("Nothing moved on these nets while recording.");
     } catch (error) {
       fail(error.message);
-    } finally {
-      button.disabled = false;
-      button.textContent = "Record";
-      draw();
     }
+    button.disabled = false;
+    button.textContent = "Record";
+    draw();
   }
 
   // ---- drawing ----
@@ -88,9 +86,9 @@ export function setupLogic({ netNames, chips, selectNet }) {
       pen.moveTo(cursor + 0.5, 0);
       pen.lineTo(cursor + 0.5, height);
       pen.stroke();
-      $("logic-time").textContent = time(view.from + ((view.to - view.from) * cursor) / width, view.to - view.from);
+      clock.textContent = time(view.from + ((view.to - view.from) * cursor) / width, view.to - view.from);
     } else {
-      $("logic-time").textContent = "";
+      clock.textContent = "";
     }
   }
 
@@ -253,32 +251,25 @@ export function setupLogic({ netNames, chips, selectNet }) {
     }
   });
 
-  $("logic-record").addEventListener("click", record);
-  $("logic-fit").addEventListener("click", () => look(0, capture?.length ?? 1));
-  $("logic-net").addEventListener("change", (event) => {
-    if (netNames().includes(event.target.value)) {
-      setNets([...nets, event.target.value]);
-      event.target.value = "";
-    }
+  button.addEventListener("click", record);
+  all.addEventListener("click", () => look(0, capture?.length ?? 1));
+  add.addEventListener("change", () => {
+    const net = known().find((name) => name === add.value || plain(name) === add.value);
+    if (net) setNets([...nets, net]);
+    else fail(`There is no net ${add.value}.`);
+    add.value = "";
   });
-  $("logic-chip").addEventListener("change", (event) => {
-    const chip = chips().find((c) => c.ref === event.target.value);
-    if (chip) setNets(chip.nets);
-  });
-  new ResizeObserver(draw).observe(canvas.parentElement);
+  chip.addEventListener("change", () => setNets(chips.find((c) => c.ref === chip.value)?.nets ?? nets));
+  const place = h("div", { id: "logic-view" }, names, canvas);
+  new ResizeObserver(draw).observe(place);
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
 
-  return {
-    // The netlist changed: keep the nets that still exist.
-    refresh() {
-      const select = $("logic-chip");
-      const options = chips().map((c) => new Option(c.label, c.ref));
-      select.replaceChildren(new Option("Nets of a part", ""), ...options);
-      setNets(nets.filter((n) => netNames().includes(n)));
-      if (!nets.length && chips().length) {
-        select.value = chips()[0].ref;
-        setNets(chips()[0].nets);
-      }
-    },
-  };
+  capture = last.capture;
+  if (capture) {
+    view = { from: 0, to: capture.length };
+    all.hidden = false;
+  }
+  setNets(wanted.length ? [...last.nets, ...wanted] : last.nets.length ? last.nets : chips[0]?.nets ?? []);
+  const list = h("datalist", { id: "net-names" }, ...known().map((net) => h("option", { value: plain(net) })));
+  return { nodes: [h("div", { class: "tools" }, chip, add, length, button, all, clock), trouble, place, list] };
 }

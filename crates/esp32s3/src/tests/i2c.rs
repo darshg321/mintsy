@@ -147,7 +147,7 @@ fn a_clock_that_stays_low_times_out() {
     rig.list(&[0xA0], &[RSTART, write(1), STOP]);
     let (flags, took) = rig.interrupt();
     assert_eq!((flags, took), (TIME_OUT, 2_048_000));
-    assert!(rig.found("i2c-bus-low"));
+    assert!(rig.found("level"));
     assert_eq!(rig.state("U2")["log"], "");
 }
 
@@ -156,7 +156,7 @@ fn a_data_line_that_stays_low_loses_the_arbitration() {
     let mut rig = rig(vec![eeprom("GPIO9", "GPIO8")], &[PULLS[1], ("GPIO8", "GND", 1.0)]);
     rig.list(&[0xA0], &[RSTART, write(1), STOP]);
     assert_eq!(rig.interrupt().0, LOST);
-    assert!(rig.found("i2c-bus-low"));
+    assert!(rig.found("level"));
     assert_eq!(rig.read(SR) >> 3 & 1, 1);
 }
 
@@ -165,7 +165,7 @@ fn swapped_wires_get_no_answer() {
     let mut rig = rig(vec![eeprom("GPIO8", "GPIO9")], &PULLS);
     rig.list(&[0xA0], &[RSTART, write(1), STOP]);
     assert_eq!(rig.interrupt().0, NACK);
-    assert!(rig.found("i2c-swapped"));
+    assert!(rig.found("silent"));
 }
 
 #[test]
@@ -186,7 +186,7 @@ fn a_push_pull_data_pin_is_reported() {
     rig.modify(0x6000_4074 + 8 * 4, 1 << 2, 0);
     rig.list(&[0xA0], &[RSTART, write(1), STOP]);
     assert_eq!(rig.interrupt().0, NACK);
-    assert!(rig.found("i2c-push-pull"));
+    assert!(rig.found("conflict"));
 }
 
 /// `i2c_ll_master_clr_bus`: nine pulses on SCL, then the bit clears itself.

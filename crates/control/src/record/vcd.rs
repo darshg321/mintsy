@@ -1,5 +1,5 @@
 //! Value change dump, the format `PulseView` and `GTKWave` open.
-use crate::waveform::Edge;
+use super::waveform::Edge;
 use board::{Level, Ns};
 use std::io::{self, Write};
 

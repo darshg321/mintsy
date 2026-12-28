@@ -163,7 +163,7 @@ fn a_driver_brings_it_up_and_reads_its_registers() {
     assert!(sd.data(6, 0x80FF_FFF1, 64).is_some());
     sd.bench.hz = 50_000_000;
     assert_eq!(sd.sector(0), vec![0; 512]);
-    for code in ["card-start", "card-checksum", "card-busy", "card-address", "spi-too-fast"] {
+    for code in ["silent", "signal", "signal", "signal", "limits"] {
         assert!(!sd.bench.found(code), "{code}: {:?}", sd.bench.fabric.findings());
     }
 }
@@ -264,7 +264,7 @@ fn checksums_count_once_they_are_switched_on() {
     sd.end();
     sd.sums = false;
     assert_eq!(sd.short(17, 5, 0).0, Some(0x08), "communication checksum error");
-    assert!(sd.bench.found("card-checksum"));
+    assert!(sd.bench.found("signal"));
     sd.sums = true;
     assert_eq!((sd.sector(5), sd.sector(6)), (pattern(3), vec![0; 512]));
     assert_eq!(sd.short(59, 0, 0).0, Some(0));
@@ -275,7 +275,7 @@ fn drivers_that_do_it_wrong() {
     // nobody reset it into SPI mode
     let mut sd = Sd { bench: socket(json!({ "size_mb": 4096 })), blocks: true, sums: false };
     assert_eq!(sd.short(17, 0, 0).0, None);
-    assert!(sd.bench.found("card-start"));
+    assert!(sd.bench.found("silent"));
     // a driver from the days before SDHC never gets an initialized card
     assert_eq!(sd.short(0, 0, 0).0, Some(1));
     for _ in 0..50 {
@@ -283,7 +283,7 @@ fn drivers_that_do_it_wrong() {
         assert_eq!(sd.short(41, 0, 0).0, Some(1));
         sd.bench.wait(20 * MS);
     }
-    assert!(sd.bench.found("card-high-capacity"));
+    assert!(sd.bench.found("silent"));
     // commands before initialization, and unknown ones
     assert_eq!(sd.short(17, 0, 0).0, Some(0x05), "idle, illegal");
     assert_eq!(sd.short(1, 0x4000_0000, 0).0, Some(0x05), "CMD1 tells it from an MMC");
@@ -292,14 +292,14 @@ fn drivers_that_do_it_wrong() {
     assert_eq!(sd.short(60, 0, 0).0, Some(0x04));
     // bytes instead of blocks
     assert_eq!(sd.short(17, 100_000 * 512, 0).0, Some(0x40));
-    assert!(sd.bench.found("card-address"));
+    assert!(sd.bench.found("signal"));
     // not waiting while it writes
     assert_eq!(sd.command(24, 1, 0).0, Some(0));
     sd.send_block(0xFE, &pattern(1), 0);
     sd.end();
     // the busy signal looks like an answer to a driver that does not wait, but no data follow
     assert_eq!(sd.data(17, 1, 512), None);
-    assert!(sd.bench.found("card-busy"));
+    assert!(sd.bench.found("signal"));
     sd.bench.wait(5 * MS);
     assert_eq!(sd.sector(1), pattern(1));
     // too fast before it is ready
@@ -413,5 +413,5 @@ fn a_folder_becomes_a_card() {
     std::fs::remove_dir_all(&folder).expect("clean up");
 
     let missing = Sd::init(json!({ "folder": "/nowhere/at/all" }));
-    assert!(missing.bench.found("card-contents"));
+    assert!(missing.bench.found("program"));
 }

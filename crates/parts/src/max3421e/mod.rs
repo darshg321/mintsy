@@ -184,7 +184,7 @@ impl Max3421e {
             return;
         }
         let (name, needs) = (&self.reference, self.sheet.crystal_hz / 1e6);
-        ctx.report(Severity::Error, "usb-no-clock", &[name], || match hz {
+        ctx.report(Severity::Error, board::Kind::Silent, &[name], || match hz {
             Some(hz) => format!("{name} has a {:.3} MHz crystal but needs {needs:.0} MHz: USB does not work", hz / 1e6),
             None => format!("{name} finds no {needs:.0} MHz crystal between XI and XO: its oscillator never starts, USB is dead"),
         });
@@ -416,7 +416,7 @@ impl Max3421e {
             Ok(Some(kind)) => kind,
             Ok(None) => {
                 let name = &self.reference;
-                ctx.report(Severity::Warning, "usb-isochronous", &[name], || {
+                ctx.report(Severity::Warning, board::Kind::Library, &[name], || {
                     format!("{name} starts an isochronous transfer. Those are not simulated: it fails")
                 });
                 return self.finish(ctx, HR_BAD_REQUEST);
@@ -457,7 +457,7 @@ impl Part for Max3421e {
         let bus = ["VCC", "VL", "GND", "SS", "SCLK", "MOSI", "MISO"].map(|name| ctx.soldered_pin(name));
         let [Some(vcc), Some(vl), Some(ground), Some(select), Some(clock), Some(data_in), Some(data_out)] = bus else {
             let name = &self.reference;
-            ctx.report(Severity::Error, "part-pins-missing", &[name], || {
+            ctx.report(Severity::Error, board::Kind::Library, &[name], || {
                 format!("{name}: supply or bus pins are not identified")
             });
             return;

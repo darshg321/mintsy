@@ -150,7 +150,7 @@ impl Soc {
         match offset {
             CMD if self.now >= spi.done_at => 0,
             INT_ST => spi.reg(INT_RAW) & spi.reg(INT_ENA),
-            _ => spi.regs[offset / 4],
+            _ => spi.regs.get(offset / 4).copied().unwrap_or(0),
         }
     }
 

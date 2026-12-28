@@ -2,7 +2,7 @@
 use super::heard::{Heard, Noise};
 use super::{Inputs, declare_supplies, from_decibels};
 use crate::electrical::wired;
-use board::{Ctx, I2sFrame, I2sPins, I2sTarget, Level, Ns, Part, PartSpec, PdmTarget, PinId, Setting, Severity};
+use board::{Ctx, I2sFrame, I2sPins, I2sTarget, Kind, Level, Ns, Part, PartSpec, PdmTarget, PinId, Setting, Severity};
 use library::Figures;
 use serde_json::{Map, Value};
 use std::f64::consts::SQRT_2;
@@ -97,7 +97,7 @@ impl Body {
         self.until = now;
         if let Some(pin) = self.side.filter(|pin| ctx.level(*pin) == Level::Floating) {
             let (name, label) = (ctx.reference(), ctx.pin_label(pin));
-            ctx.report(Severity::Warning, "microphone-side-floating", &[&name], || {
+            ctx.report(Severity::Warning, Kind::Level, &[&name], || {
                 format!("{label} floats: tie it to GND or to the supply, it chooses in which half of the clock {name} talks")
             });
         }
@@ -166,7 +166,7 @@ impl PdmMic {
         }
         let name = ctx.reference();
         let ranges: Vec<String> = self.clocks.iter().map(|[low, high]| format!("{} to {}", low / 1e6, high / 1e6)).collect();
-        ctx.report(Severity::Warning, "pdm-clock", &[&name], || {
+        ctx.report(Severity::Warning, Kind::Silent, &[&name], || {
             let effect = if hz <= self.sleep_hz { "it sleeps and says nothing" } else { "what it says then is not specified" };
             format!("{name} is clocked at {} MHz but works from {} MHz: {effect}", hz / 1e6, ranges.join(" and from "))
         });
@@ -263,20 +263,20 @@ impl I2sMic {
         let rate = f64::from(frame.rate);
         if frame.slot != 32 {
             let clocks = u32::from(frame.slot) * 2;
-            ctx.report(Severity::Error, "i2s-clock", &[&name], || {
+            ctx.report(Severity::Error, Kind::Silent, &[&name], || {
                 format!("{name} gets {clocks} bit clocks per frame but needs 64: it does not work")
             });
             return false;
         }
         if !self.rates.iter().any(|[low, high]| (low * 0.97..=high * 1.03).contains(&rate)) {
             let ranges: Vec<String> = self.rates.iter().map(|[low, high]| format!("{} to {}", low / 1e3, high / 1e3)).collect();
-            ctx.report(Severity::Error, "i2s-rate", &[&name], || {
+            ctx.report(Severity::Error, Kind::Silent, &[&name], || {
                 format!("{name} is read at {} kHz, but it only works from {} kHz", rate / 1e3, ranges.join(" and from "))
             });
             return false;
         }
         if !frame.delayed {
-            ctx.report(Severity::Warning, "i2s-format", &[&name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[&name], || {
                 format!("{name} sends in Philips (standard I2S) format, but the firmware reads left-justified: every sample is one bit off")
             });
         }

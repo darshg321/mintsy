@@ -3,7 +3,7 @@
 //!
 //! The model keeps registers, display memory and fonts. Pixels are drawn by the app from `describe()`.
 use crate::font;
-use board::{Ctx, Level, Ns, Part, PartSpec, PinId, Severity, SpiTarget, VideoSignal};
+use board::{Ctx, Kind, Level, Ns, Part, PartSpec, PinId, Severity, SpiTarget, VideoSignal};
 use library::Figures;
 use serde_json::{Value, json};
 
@@ -274,11 +274,11 @@ impl At7456e {
         match clock {
             None => {
                 self.state = State::NoClock;
-                ctx.report(Severity::Error, "osd-no-clock", &[name], || {
-                    format!("{name} has no 27 MHz crystal on CLKIN/XFB: it does not answer on SPI and gives no video")
+                ctx.report(Severity::Error, Kind::Silent, &[name], || {
+                    format!("{name} has no clock: it does not answer and gives no video")
                 });
             }
-            Some(hz) if !self.clock_ok => ctx.report(Severity::Error, "osd-wrong-clock", &[name], || {
+            Some(hz) if !self.clock_ok => ctx.report(Severity::Error, Kind::Signal, &[name], || {
                 format!("{name} runs from {:.3} MHz instead of 27 MHz: it cannot lock its text to the picture", hz / 1e6)
             }),
             Some(_) => {}
@@ -290,8 +290,8 @@ impl At7456e {
             } else {
                 if reset == Some(Level::Floating) {
                     let name = &self.reference;
-                    ctx.report(Severity::Warning, "osd-reset-floating", &[name], || {
-                        format!("{name}: RESET floats; pull it up or the chip may reset at random")
+                    ctx.report(Severity::Warning, Kind::Level, &[name], || {
+                        format!("{name}: RESET floats, so the chip may reset at random")
                     });
                 }
                 self.state = State::Starting;
@@ -328,10 +328,8 @@ impl At7456e {
             let is_capacitor = |hop: &String| hop.strip_prefix('C').is_some_and(|n| n.starts_with(|c: char| c.is_ascii_digit()));
             if signal.is_some_and(|signal| !signal.path.iter().any(is_capacitor)) && self.register(VM0) & EXTERNAL_SYNC_PIN == 0 {
                 let name = &self.reference;
-                ctx.report(Severity::Warning, "osd-input-not-coupled", &[name], || {
-                    format!(
-                        "{name}: the camera reaches VIN without a 0.1 uF coupling capacitor, so the chip cannot clamp the picture"
-                    )
+                ctx.report(Severity::Warning, Kind::Signal, &[name], || {
+                    format!("{name} cannot clamp the picture: the camera is not coupled to VIN through a capacitor")
                 });
             }
             self.incoming = incoming;
@@ -537,8 +535,8 @@ impl At7456e {
             CMM if !font_locked => self.nvm_command(ctx, value),
             CMM => {
                 let name = &self.reference;
-                ctx.report(Severity::Warning, "osd-font-locked", &[name], || {
-                    format!("{name} ignored a font command: switch the OSD off (VM0 bit 3) and wait for STAT bit 5 first")
+                ctx.report(Severity::Warning, Kind::Signal, &[name], || {
+                    format!("{name} ignored a font command, because it was not ready for one")
                 });
             }
             CMAH if !font_locked => self.registers[CMAH as usize] = value,
@@ -587,7 +585,7 @@ impl Part for At7456e {
     fn start(&mut self, ctx: &mut Ctx) {
         let Some(pins) = Pins::find(ctx) else {
             let name = &self.reference;
-            ctx.report(Severity::Error, "part-pins-missing", &[name], || {
+            ctx.report(Severity::Error, Kind::Library, &[name], || {
                 format!("{name}: supply, bus, clock or video pins are not identified")
             });
             return;
@@ -616,15 +614,15 @@ impl Part for At7456e {
         pins.limit_signals(ctx, volts[0] + self.sheet.signal_headroom);
         if volts.iter().any(|v| *v > self.sheet.supply[1] + 0.05) {
             let (name, limit) = (&self.reference, self.sheet.supply[1]);
-            ctx.report(Severity::Error, "supply-too-high", &[name], || {
+            ctx.report(Severity::Error, Kind::Limits, &[name], || {
                 format!("{name} runs above its {limit:.2} V limit and may be damaged")
             });
         }
         if self.extra.sag.is_some_and(|pin| !ctx.is_soldered(pin)) {
             // Pin description: "must be connected to VOUT if not used", and table 2 for the usual capacitor
             let name = &self.reference;
-            ctx.report(Severity::Error, "osd-sag-open", &[name], || {
-                format!("{name}: SAG is open. It closes the loop of the video amplifier: join it to VOUT, directly or through its capacitor")
+            ctx.report(Severity::Error, Kind::Signal, &[name], || {
+                format!("{name}: SAG is open, so its video amplifier has no feedback")
             });
         }
         self.power_on_reset(ctx, pins);
@@ -768,7 +766,7 @@ impl SpiTarget for At7456e {
                 if self.state == State::Starting && !self.early_access {
                     self.early_access = true;
                     let name = &self.reference;
-                    ctx.report(Severity::Warning, "osd-not-started", &[name], || {
+                    ctx.report(Severity::Warning, Kind::Silent, &[name], || {
                         format!("{name} was addressed within 50 ms of power-up or reset and ignored it")
                     });
                 }

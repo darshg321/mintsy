@@ -88,7 +88,7 @@ fn window_watchdog_warns_and_then_bites() {
 fn unmodelled_and_unmapped_addresses() {
     let mut rig = Rig::bare();
     assert_eq!(rig.read(0x4000_7400), 0);
-    assert!(rig.found("mcu-unmodelled"));
+    assert!(rig.found("library"));
     let now = rig.now;
     assert!(cortexm::Bus::read(&mut rig.soc, &mut rig.mem, 0x4000_9000, cortexm::Width::Word, now).is_err());
 }
@@ -115,7 +115,7 @@ fn a_missing_crystal_is_named() {
     rig.modify(RCC, 0, 1 << 16);
     rig.advance_ns(50_000_000);
     assert_eq!(rig.read(RCC) & 1 << 17, 0);
-    assert!(rig.found("mcu-no-crystal"));
+    assert!(rig.found("silent"));
 }
 
 #[test]
@@ -123,6 +123,6 @@ fn a_wrong_crystal_gives_wrong_clocks() {
     let mut rig = Rig::with_crystal(Some(12e6));
     rig.full_speed();
     assert_eq!(rig.soc.clock.hz(), 252_000_000);
-    assert!(rig.found("mcu-overclocked"));
+    assert!(rig.found("limits"));
     assert!(!rig.soc.usb_clock_ok());
 }

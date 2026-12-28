@@ -7,7 +7,7 @@
 //! access point that nobody hears, and the Bluetooth controller comes up. In the same address range are the masters of the
 //! analog registers and the random numbers, which every firmware uses.
 use crate::soc::Soc;
-use board::Severity;
+use board::{Kind, Severity};
 
 /// Power controls of the radio blocks, which every firmware sets before it may sleep (`soc/fe_reg.h`, `bb_reg.h`, `nrx_reg.h`).
 const FE2_POWER: u32 = 0x6000_50F0;
@@ -62,7 +62,7 @@ impl Soc {
     fn report_radio(&mut self) {
         if !std::mem::replace(&mut self.radio.reported, true) {
             let name = self.name.clone();
-            self.fabric.report(Severity::Warning, "mcu-radio", &[&name], || {
+            self.fabric.report(Severity::Warning, Kind::Library, &[&name], || {
                 format!(
                     "the firmware of {name} starts Wi-Fi or Bluetooth. BoardSim has no radio: it finds no network and nobody can \
                      connect to it"
@@ -85,7 +85,7 @@ mod tests {
         soc.write_word(&mut mem, 0x6003_101C, 1 << 31 | 5).unwrap();
         assert_eq!(soc.read_word(&mut mem, 0x6003_101C), Ok(5));
         let codes: Vec<_> = soc.fabric.findings().iter().map(|finding| finding.code).collect();
-        assert_eq!(codes, ["mcu-radio"]);
+        assert_eq!(codes, ["library"]);
     }
 
     /// Every firmware does this, also one without radio.

@@ -178,7 +178,7 @@ fn a_weak_supply_is_not_pulled_down() {
     mode(&mut fabric, "PA2", false);
     fabric.set("P1", "volts", &json!(4.6)).expect("setting");
     fabric.advance_to(fabric.now() + 100_000_000);
-    assert!(message(&fabric, "supply-too-weak").contains("/VIN"));
+    assert!(message(&fabric, "power").contains("/VIN"));
 }
 
 #[test]
@@ -226,7 +226,7 @@ fn a_hot_or_cold_cell_is_not_charged() {
         assert_eq!(amps > 0.4, charges, "{celsius} C: {} at {:?}", state(&fabric, "U3"), volts(&fabric, "/TS"));
         assert_eq!(level(&fabric, "PA1"), Level::Low, "CHG stays on");
     }
-    assert!(message(&fabric, "charger-temperature").contains("U3"));
+    assert!(message(&fabric, "power").contains("U3"));
 }
 
 #[test]
@@ -238,10 +238,10 @@ fn resistors_that_are_missing_stop_the_charge() {
     mode(&mut fabric, "PA3", false);
     assert!(close(figure(&fabric, "U3", "charge_amps"), 0.0, 1e-9));
     assert!(volts(&fabric, "/OUT").is_some_and(|v| v > 4.9), "the board still runs from the input");
-    assert!(message(&fabric, "charger-resistor").contains("ILIM"));
+    assert!(message(&fabric, "power").contains("ILIM"));
     let fabric = bench(&CHARGER.replace("ISET=/ISET", "ISET=GND"), &supply);
     assert!(close(figure(&fabric, "U3", "charge_amps"), 0.0, 1e-9));
-    assert!(message(&fabric, "charger-resistor").contains("shorted"));
+    assert!(message(&fabric, "power").contains("shorted"));
 }
 
 #[test]
@@ -262,10 +262,10 @@ fn an_led_from_a_status_pin_to_ground_stays_dark() {
     };
     let fabric = led(["R1 Resistor 1=/VIN 2=/A ohms:1000", "D1 Led A=/A K=/PG vf:2.0"]);
     assert_eq!(state(&fabric, "D1")["lit"], json!(true));
-    assert!(!codes(&fabric).contains(&"open-drain-no-pull-up"), "{:#?}", fabric.findings());
+    assert!(!codes(&fabric).contains(&"level"), "{:#?}", fabric.findings());
     let fabric = led(["R1 Resistor 1=/PG 2=/A ohms:1000", "D1 Led A=/A K=GND vf:2.0"]);
     assert_eq!(state(&fabric, "D1")["lit"], json!(false));
-    assert!(message(&fabric, "open-drain-no-pull-up").contains("PGOOD"));
+    assert!(message(&fabric, "level").contains("PGOOD"));
 }
 
 #[test]
@@ -276,7 +276,7 @@ fn a_short_opens_the_battery_switch() {
     fabric.set("SW1", "closed", &json!(true)).expect("setting");
     fabric.advance_to(fabric.now() + S);
     assert!(volts(&fabric, "/OUT").is_none_or(|v| v < 0.01));
-    assert!(message(&fabric, "supply-short").contains("U3"));
+    assert!(message(&fabric, "power").contains("U3"));
     fabric.set("SW1", "closed", &json!(false)).expect("setting");
     fabric.advance_to(fabric.now() + S);
     assert!(close(volts(&fabric, "/OUT"), 4.02, 0.01), "tries again every 60 ms: {:?}", volts(&fabric, "/OUT"));
@@ -314,7 +314,7 @@ fn a_cell_runs_down_and_protects_itself() {
     fabric.set("SW1", "closed", &json!(true)).expect("setting");
     fabric.advance_to(100_000_000);
     assert!(close(figure(&fabric, "BT1", "amps"), 0.0, 1e-9), "{}", state(&fabric, "BT1"));
-    assert!(message(&fabric, "supply-short").contains("protection"));
+    assert!(message(&fabric, "power").contains("protection"));
     fabric.set("SW1", "closed", &json!(false)).expect("setting");
     fabric.advance_to(200_000_000);
     assert!(volts(&fabric, "/BAT").is_some_and(|v| v > 3.7), "{}", state(&fabric, "BT1"));
@@ -356,7 +356,7 @@ fn a_boost_converter_boosts_passes_and_disconnects() {
     // 7.3.1: starts at 1.7 V, and once it runs it goes on down to 0.4 V
     let mut fabric = boosted(1.5, BOOST, 1000.0);
     assert!(volts(&fabric, "/OUT").is_none_or(|v| v < 0.01));
-    assert!(message(&fabric, "undervoltage-lockout").contains("1.70 V"));
+    assert!(message(&fabric, "power").contains("1.70 V"));
     fabric.set("P1", "volts", &json!(2.0)).expect("setting");
     fabric.set("P1", "volts", &json!(0.9)).expect("setting");
     assert_eq!(volts(&fabric, "/OUT").map(|v| v > 4.9), Some(false), "EN hangs on the input and is below 1.2 V now");
@@ -367,7 +367,7 @@ fn a_boost_converter_has_limits() {
     // 3.7 A in the coil at 3 V in, 4.95 V out: 3.7 * 3 * 0.9 / 4.95 = 2 A at the output
     let fabric = boosted(3.0, BOOST, 1.5);
     assert!(volts(&fabric, "/OUT").is_some_and(|v| v < 4.9), "{:?} {}", volts(&fabric, "/OUT"), state(&fabric, "U2"));
-    assert!(message(&fabric, "supply-short").contains("U2"));
+    assert!(message(&fabric, "power").contains("U2"));
     let fabric = boosted(3.7, BOOST, 0.05);
     assert!(close(figure(&fabric, "U2", "amps"), 0.35, 0.01), "{}", state(&fabric, "U2"));
     // the lower resistor is missing: FB sees the output itself and holds it at the reference. The upper one is missing:
@@ -385,7 +385,7 @@ fn a_boost_converter_has_limits() {
     };
     let fabric = lines("R2 Resistor 1=/FB 2=GND ohms:100000");
     assert!(close(volts(&fabric, "/OUT"), 5.7, 0.01), "{:?}", volts(&fabric, "/OUT"));
-    assert!(message(&fabric, "boost-feedback").contains("U2"));
+    assert!(message(&fabric, "power").contains("U2"));
 }
 
 #[test]
@@ -445,9 +445,9 @@ fn random_chargers_and_converters_settle() {
         }
         let mut fabric = board(&lines.iter().map(String::as_str).collect::<Vec<_>>());
         fabric.advance_to(2 * S);
-        if codes(&fabric).contains(&"unstable") {
+        if common::unsettled(&fabric) {
             unstable += 1;
-            println!("{lines:#?} {:?}", message(&fabric, "unstable"));
+            println!("{lines:#?} {:?}", message(&fabric, "power"));
             continue;
         }
         for net in &NETS[1..] {
