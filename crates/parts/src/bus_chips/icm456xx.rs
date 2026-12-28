@@ -7,7 +7,7 @@ use super::shell::{self, Device, Framing, Io, REGISTERS};
 use super::{Line, number_in, unknown, vector};
 use crate::bmp280::{Noise, noise_factor};
 use crate::icm42688p::fifo::{Fifo, Layout, Packet, Stored};
-use board::{Ns, Part, PartSpec, Severity};
+use board::{Ns, Part, PartSpec, Setting, Severity};
 use library::Figures;
 use serde_json::{Value, json};
 
@@ -602,6 +602,13 @@ impl Device for Icm456xx {
             "samples": self.samples,
             "fifo_bytes": self.fifo.len(),
         })
+    }
+    fn settings(&self) -> Vec<Setting> {
+        vec![
+            Setting::vector("gyro_dps", "Rotation", 2000.0, 1.0, "°/s"),
+            Setting::vector("accel_g", "Acceleration", 4.0, 0.01, "g"),
+            Setting::number("temperature_c", "Temperature", [-40.0, 85.0], 0.1, "°C"),
+        ]
     }
     fn set(&mut self, _io: &mut Io, key: &str, value: &Value) -> Result<(), String> {
         match key {

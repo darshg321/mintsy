@@ -2,7 +2,7 @@
 //!
 //! Message layouts from the u-blox M10 SPG 5.10 interface description; exercised by Betaflight's `io/gps.c`.
 use crate::uart::{Transmitter, supply_range};
-use board::{Ctx, Ns, Part, PartSpec, PinId, SerialByte};
+use board::{Ctx, Ns, Part, PartSpec, PinId, SerialByte, Setting};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -490,6 +490,14 @@ impl Part for GpsUblox {
             "garbled": self.garbled,
         })
     }
+    fn settings(&self) -> Vec<Setting> {
+        vec![
+            Setting::number("satellites", "Satellites", [0.0, 32.0], 1.0, ""),
+            Setting::number("lat", "Latitude", [-90.0, 90.0], 1e-5, "°"),
+            Setting::number("lon", "Longitude", [-180.0, 180.0], 1e-5, "°"),
+            Setting::number("altitude", "Altitude", [0.0, 5000.0], 1.0, "m"),
+        ]
+    }
     /// `lat`, `lon`, `altitude`, `satellites` (or `sats`): numbers. `velocity`: north, east, down in m/s. `fix`: true/false.
     /// `position`: `{"lat": .., "lon": .., "altitude": ..}`, every field optional.
     fn set(&mut self, _ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
@@ -499,7 +507,7 @@ impl Part for GpsUblox {
             "lat" => self.lat = within(value, 90.0)?,
             "lon" => self.lon = within(value, 180.0)?,
             "altitude" => self.altitude = within(value, 1e5)?,
-            "sats" | "satellites" => self.satellites = value.as_u64().filter(|n| *n <= 32).ok_or_else(bad)? as u8,
+            "sats" | "satellites" => self.satellites = crate::inputs::whole(value, 32).ok_or_else(bad)? as u8,
             "fix" => self.fix = value.as_bool().ok_or_else(bad)?,
             "velocity" => {
                 let list: Option<Vec<f64>> = value.as_array().ok_or_else(bad)?.iter().map(Value::as_f64).collect();

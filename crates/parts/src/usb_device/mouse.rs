@@ -3,7 +3,7 @@ use super::Plug;
 use super::engine::{Engine, Function, Setup, configuration_descriptor, device_descriptor};
 use super::keyboard::{boot_interface, hid_descriptor};
 use crate::electrical::{flag, number};
-use board::{Ctx, Ns, Part, PartSpec, PinId, UsbDevice, UsbPacket, UsbReply};
+use board::{Ctx, Ns, Part, PartSpec, PinId, Setting, UsbDevice, UsbPacket, UsbReply};
 use serde_json::{Value, json};
 
 /// Appendix E.10 with a wheel: three buttons, five bits of nothing, X, Y and the wheel as relative bytes.
@@ -98,6 +98,9 @@ impl Part for Mouse {
             "connected": self.plug.connected, "state": self.engine.state(), "buttons": self.motion.buttons,
             "protocol": if self.motion.boot { "boot" } else { "report" }, "leaves_out": "suspend and remote wake-up",
         })
+    }
+    fn settings(&self) -> Vec<Setting> {
+        vec![Setting::switch("connected", "Plugged in")]
     }
     fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         match key {
