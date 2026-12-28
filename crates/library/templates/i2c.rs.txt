@@ -1,0 +1,90 @@
+//! @MODEL@. Page and table numbers refer to its datasheet.
+//!
+//! Made by `boardsim parts new` as a small example that works: an ID register, and a temperature in two bytes. Put what the
+//! datasheet says in its place; `boardsim parts guide model` lists what else a chip can hear and do. Figures come from the entry,
+//! never from here.
+use board::{Figures, Model, Part, PartSpec, Setting};
+use kit::bus::shell::{self, Device, Framing, Io, REGISTERS};
+use kit::bus::{I2C, number_in, unknown};
+use serde_json::{Value, json};
+
+// Registers. Say where each number is from: "table 7, page 21".
+const TEMPERATURE: u16 = 0x00;
+const ID: u16 = 0x0F;
+
+struct Chip {
+    id: u8,
+    /// Degrees per count.
+    step_c: f64,
+    temperature_c: f64,
+    /// Both bytes of a reading, from the same moment.
+    reading: [u8; 2],
+}
+
+pub fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
+    let figures = Figures::new(&spec.params);
+    let chip = Chip {
+        id: figures.number("chip_id") as u8,
+        step_c: figures.number("step_c"),
+        temperature_c: 25.0,
+        reading: [0; 2],
+    };
+    shell::part(spec, &@ROW@, chip)
+}
+
+impl Device for Chip {
+    /// Lowest bit first; they number the `i2c_addresses` of the entry.
+    const ADDRESS_PINS: &'static [&'static str] = &[@ADDRESS@];
+    // one byte of register address, then bytes from there on. Chips with commands leave this out and use `write` and `read`
+    const FRAMING: Option<Framing> = Some(REGISTERS);
+
+    fn reset(&mut self, _io: &mut Io) {
+        self.reading = [0; 2];
+    }
+    /// A read begins.
+    fn latch(&mut self, _io: &mut Io, _address: u16) {
+        self.reading = ((self.temperature_c / self.step_c).round() as i16).to_be_bytes();
+    }
+    fn peek(&self, address: u16) -> u8 {
+        match address {
+            TEMPERATURE => self.reading[0],
+            address if address == TEMPERATURE + 1 => self.reading[1],
+            ID => self.id,
+            _ => 0,
+        }
+    }
+
+    // what a person can see and change while the board runs
+    fn describe(&self) -> Value {
+        json!({ "temperature_c": self.temperature_c })
+    }
+    fn settings(&self) -> Vec<Setting> {
+        vec![Setting::number("temperature_c", "Temperature", [-55.0, 150.0], 0.1, "°C")]
+    }
+    fn set(&mut self, _io: &mut Io, key: &str, value: &Value) -> Result<(), String> {
+        match key {
+            "temperature_c" => self.temperature_c = number_in(key, value, -55.0, 150.0)?,
+            _ => return unknown(key),
+        }
+        Ok(())
+    }
+}
+
+pub const @ROW@: Model = Model {
+    name: "@MODEL@",
+    roles: &[@ROLES@],
+    // an entry without these is refused, so that nothing is made up here
+    needs: &[
+        "supply",
+        "supply_max",
+        "signal_headroom",
+        "input_levels",
+        "i2c_addresses",
+        "start_up_us",
+        "chip_id",
+        "step_c",
+    ],
+    ..I2C
+};
+
+board::module! { parts: { &@ROW@ => new } }

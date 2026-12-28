@@ -164,15 +164,15 @@ impl Place {
     }
 }
 
-struct Reader {
+pub struct Reader {
     /// Copper layer names, top to bottom.
-    layers: Vec<String>,
+    pub layers: Vec<String>,
     /// Net codes, up to `KiCad` 9. Later files name the net directly.
     nets: BTreeMap<String, String>,
 }
 
 impl Reader {
-    fn new(root: Node) -> Result<Self> {
+    pub fn new(root: Node) -> Result<Self> {
         let mut layers: Vec<String> = root
             .child("layers")
             .into_iter()
@@ -194,7 +194,7 @@ impl Reader {
         Ok(Self { layers, nets: nets.collect() })
     }
 
-    fn net(&self, node: Node) -> String {
+    pub fn net(&self, node: Node) -> String {
         let named = node.text("net").unwrap_or_default();
         self.nets.get(named).cloned().unwrap_or_else(|| named.to_owned())
     }
@@ -208,7 +208,7 @@ impl Reader {
     }
 
     /// Copper layers named by `(layer ..)` or `(layers ..)`.
-    fn layers_of(&self, node: Node) -> Layers {
+    pub fn layers_of(&self, node: Node) -> Layers {
         let mut set = 0;
         for name in ["layer", "layers"].into_iter().flat_map(|list| node.children(list)).flat_map(Node::args) {
             let name = name.as_atom().unwrap_or_default();
@@ -355,7 +355,7 @@ impl Reader {
 /// Points, filled, pen radius.
 pub type Outline = (Vec<Point>, bool, f64);
 
-fn placed((points, filled, radius): Outline, place: &Place) -> Shape {
+pub fn placed((points, filled, radius): Outline, place: &Place) -> Shape {
     let points = points.into_iter().map(|p| place.apply(p)).collect();
     if filled { Shape::polygon(points, radius) } else { Shape::stroke(points, radius) }
 }
@@ -365,7 +365,7 @@ pub fn point(node: Node, name: &str) -> Option<Point> {
     Some(Point::new(child.number(0)?, child.number(1)?))
 }
 
-fn width(node: Node) -> f64 {
+pub fn width(node: Node) -> f64 {
     let stroke = node.child("stroke").and_then(|stroke| stroke.child("width"));
     stroke.or_else(|| node.child("width")).and_then(|width| width.number(0)).unwrap_or(0.0)
 }

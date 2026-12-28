@@ -14,6 +14,9 @@ mod power_switch;
 mod regulator;
 mod speaker;
 mod switch;
+mod trial;
+
+pub use trial::{Trial, trial};
 
 use board::{Part, PartSpec};
 

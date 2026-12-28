@@ -2,15 +2,16 @@
 //! what follows from a bad supply: it explains the silent chips behind it.
 use crate::finding::{Kind, Story};
 use crate::solver::NONE;
-use crate::state::Core;
+use crate::state::{Core, PartInfo};
 use crate::{Fabric, Finding, Ns, PartId, Severity};
 use std::collections::VecDeque;
 
+/// A supply with less than this many volts is off.
+const DEAD: f64 = 0.5;
 /// Regulators, chargers and switches get this long to come up, or a supply to come back.
 const PATIENCE: Ns = 500_000_000;
-/// No part of a board works at this temperature for long. The estimate is good to a factor of two, so half of the warming
-/// has to be enough to get there.
-const TOO_HOT: f64 = 150.0;
+/// No part of a board works at this temperature for long. The coolest that it can be has to be this hot.
+const TOO_HOT: f64 = 175.0;
 
 impl Fabric {
     /// Looks at the supplies and at the heat. Whoever runs the board calls it every 100 ms or so of board time, always at the
@@ -25,12 +26,13 @@ impl Fabric {
             if info.external || info.pins.len() > 100 {
                 continue;
             }
-            let Some(reading) = self.read_part(index).filter(|reading| reading.warming() / 2.0 > TOO_HOT) else { continue };
+            let Some(reading) = self.estimate(index).filter(|reading| reading.coolest() > TOO_HOT) else { continue };
             let name = self.core.part_info[index].reference.clone();
             self.core.report(Severity::Error, Kind::Limits, &[&name], || {
-                Story::new(format!("{name} gets far too hot"))
-                    .shows("power", format!("{:.2} W", reading.watts))
-                    .shows("temperature, estimated", format!("{:.0} °C", reading.celsius))
+                Story::new(format!("{name} gets far too hot")).shows("power", format!("{:.2} W", reading.watts)).shows(
+                    "temperature, estimated",
+                    format!("{:.0} °C to {:.0} °C", reading.celsius_range[0], reading.celsius_range[1]),
+                )
             });
         }
     }
@@ -176,6 +178,11 @@ impl Core {
             (depth, std::cmp::Reverse(finding.severity), index)
         };
         let is_power = effect.kind == Kind::Power;
+        let behind = |part: &&PartInfo| effect.parts.contains(&part.reference) && !part.rails.is_empty();
+        let mut parts = self.part_info.iter().filter(behind).peekable();
+        if !is_power && parts.peek().is_some() && parts.all(|part| part.ran && !part.lost) {
+            return None; // they have had their supply all the time
+        }
         let supplies = if is_power {
             self.nets_of(effect)
         } else {
@@ -188,12 +195,23 @@ impl Core {
         let is_plug =
             |finding: &Finding| self.part_info.iter().any(|part| part.external && finding.parts.contains(&part.reference));
         let lost = !fed && effect.severity < Severity::Error;
+        // Something can be wrong with a charger or regulator that supplies its board all the same. It explains something only if a
+        // supply at one of its pins is bad.
+        let is_named = |net: u32| {
+            let name = self.net_name(net);
+            self.findings.iter().any(|finding| finding.kind == Kind::Power && finding.nets.iter().any(|other| other == name))
+        };
+        let is_bad = |net: u32| {
+            self.lacking[net as usize].is_some() || is_named(net) || self.net_volts(net).is_none_or(|volts| volts.abs() < DEAD)
+        };
+        let hurts = |finding: &Finding, net: u32| !finding.nets.is_empty() || is_bad(net);
         let explains = |other: &usize| {
             let finding = &self.findings[*other];
             *other != index
                 && finding.kind == Kind::Power
                 && (lost && is_plug(finding) && finding.severity == Severity::Error
-                    || self.nets_of(finding).iter().any(|net| feeds.contains(net)) && (!is_power || rank(*other) < rank(index)))
+                    || self.nets_of(finding).iter().any(|net| feeds.contains(net) && hurts(finding, *net))
+                        && (!is_power || rank(*other) < rank(index)))
         };
         (0..self.findings.len()).filter(explains).min_by_key(|other| rank(*other))
     }

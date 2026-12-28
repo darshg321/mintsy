@@ -1,12 +1,10 @@
 //! Bytes as edges and edges as bytes where the two worlds meet: several data lines, shift registers and buffers on the
 //! bus of a hardware SPI port, characters made of edges and the other way round, and wiring mistakes.
 #![allow(clippy::unwrap_used)]
-#[path = "chips_support.rs"]
-mod chips_support;
 use board::{Level, Ns, PinEvent, PinId, SerialByte};
-use chips_support::{Bench, MS, part, resistor};
 use serde_json::json;
 use std::fmt::Write;
+use testbench::{Bench, MS, part, resistor};
 
 const FLASH: [(&str, &str); 8] = [
     ("VCC", "+3V3"),
@@ -112,7 +110,7 @@ fn a_quad_port_reads_a_flash() {
     assert_eq!(read(&mut b, lines, 4), data);
     assert!(b.fabric.findings().is_empty(), "{:?}", b.fabric.findings());
     assert_ne!(read(&mut b, lines, 2), data, "the chip sends on four");
-    let finding = b.fabric.findings().iter().find(|f| f.code == "signal").unwrap().text();
+    let finding = b.fabric.findings().iter().find(|f| f.kind.name() == "signal").unwrap().text();
     assert!(finding.contains("2 data lines") && finding.contains("4 data lines"), "{finding}");
     let mut b = flash(&data);
     let [d, q, wp, hold] = lines;
@@ -170,7 +168,7 @@ fn a_half_duplex_chip_answers_on_its_input() {
     b.fabric.spi_transfer(sck, mosi, None, 18 << 3, 10_000_000, 0);
     assert_eq!(b.fabric.spi_transfer(sck, None, mosi, 0, 10_000_000, 0), 0x13);
     b.drive("CS", 3.3);
-    let codes: Vec<_> = b.fabric.findings().iter().map(|f| f.code).filter(|code| code.starts_with("spi")).collect();
+    let codes: Vec<_> = b.fabric.findings().iter().map(|f| f.kind.name()).filter(|code| code.starts_with("spi")).collect();
     assert!(codes.is_empty(), "{codes:?}");
 }
 
@@ -383,7 +381,7 @@ fn a_wrong_speed_is_garbage_and_explained() {
     }
     let values: Vec<u8> = heard(&mut b, "RX").iter().map(|(_, value)| *value).collect();
     assert_ne!(values, b"Hello, world");
-    let finding = b.fabric.findings().iter().find(|f| f.code == "signal").unwrap().text();
+    let finding = b.fabric.findings().iter().find(|f| f.kind.name() == "signal").unwrap().text();
     assert!(finding.contains("230") && finding.contains("115200"), "{finding}");
     // nobody listens any more
     b.fabric.listen(receiver, None);
@@ -500,7 +498,7 @@ fn i2c_bytes_reach_plain_pins_as_edges() {
 
 // ---- wiring mistakes -------------------------------------------------------------------------------------------
 fn found(b: &Bench) -> Vec<&'static str> {
-    b.fabric.findings().iter().map(|f| f.code).collect()
+    b.fabric.findings().iter().map(|f| f.kind.name()).collect()
 }
 
 #[test]

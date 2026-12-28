@@ -4,10 +4,11 @@ use crate::clock::{Clock, Running};
 use crate::ears::Ear;
 use crate::paths::{Join, Paths};
 use crate::play::Play;
+use crate::probe::Probes;
 use crate::solver::{Drive, Lists, NONE, Solver};
 use crate::trace::{Trace, TraceEvent};
 use crate::{
-    Finding, Level, NetId, Ns, PartId, PinEvent, PinId, SerialByte, Severity, Sound, Story, Topic, UsbPacket, VideoSignal, Wave,
+    Finding, Kind, Level, NetId, Ns, PartId, PinEvent, PinId, SerialByte, Severity, Sound, Story, UsbPacket, VideoSignal, Wave,
 };
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry;
@@ -43,6 +44,10 @@ pub(crate) struct Net {
     pub clocks: bool,
     /// A pin on it is watched for its voltage.
     pub watched: bool,
+    /// It never comes to rest, so nobody hears of its changes for a while.
+    pub left_alone: bool,
+    /// An oscilloscope has a probe on it.
+    pub probed: bool,
 }
 
 pub(crate) struct Pin {
@@ -99,9 +104,15 @@ pub(crate) struct PartInfo {
     pub pins: Vec<PinId>,
     pub io_volts: f64,
     pub rails: Vec<Rail>,
+    /// Where its signal pins get what they drive high, if it said so.
+    pub io_supply: Option<PinId>,
+    /// Supply current that its entry names, in amperes, for a chip that always takes about the same.
+    pub draws: Vec<(PinId, f64)>,
     pub powered: bool,
     /// It has had its supply at some time, so somebody may have switched it off on purpose.
     pub ran: bool,
+    /// And it has lost it again.
+    pub lost: bool,
     pub electrical: bool,
 }
 
@@ -148,6 +159,10 @@ pub(crate) struct Core {
     finding_index: HashMap<u64, usize, BuildHasherDefault<DefaultHasher>>,
     /// Nets to look at for electrical abuse once everything has settled.
     pub suspects: Vec<u32>,
+    /// Electrical parts with a change of current that was too small to pass on at once.
+    pub later: Vec<u32>,
+    /// How often each has reacted since small changes count.
+    pub reactions: Vec<u32>,
     /// Nets whose fight between outputs is looked at again before it is reported.
     pub fights: Vec<u32>,
     /// Which addresses have answered on each I2C bus.
@@ -163,6 +178,7 @@ pub(crate) struct Core {
     pub ears: Vec<Ear>,
     pub plays: Vec<Play>,
     pub trace: Trace,
+    pub probes: Probes,
 }
 
 pub(crate) fn level_at(volts: f64, vil_max: f64, vih_min: f64) -> Level {
@@ -185,9 +201,9 @@ pub(crate) fn show_amps(amps: f64) -> String {
     if amps >= 1.0 { format!("{amps:.1} A") } else { format!("{:.0} mA", amps * 1e3) }
 }
 
-fn finding_key(topic: Topic, refs: &[&str]) -> u64 {
+fn finding_key(kind: Kind, refs: &[&str]) -> u64 {
     let mut hasher = DefaultHasher::new();
-    hasher.write(topic.code().as_bytes());
+    hasher.write(kind.name().as_bytes());
     for reference in refs {
         hasher.write_u8(0xFF);
         hasher.write(reference.as_bytes());
@@ -220,6 +236,8 @@ impl Core {
             findings: Vec::new(),
             finding_index: HashMap::default(),
             suspects: Vec::new(),
+            later: Vec::new(),
+            reactions: Vec::new(),
             fights: Vec::new(),
             i2c_buses: Vec::new(),
             processors: Vec::new(),
@@ -230,6 +248,7 @@ impl Core {
             ears: Vec::new(),
             plays: Vec::new(),
             trace: Trace::default(),
+            probes: Probes::default(),
         }
     }
 
@@ -348,19 +367,12 @@ impl Core {
     }
 
     // ---- findings and trace ----------------------------------------------------------------------------------
-    pub fn report<S: Into<Story>>(
-        &mut self,
-        severity: Severity,
-        topic: impl Into<Topic>,
-        refs: &[&str],
-        story: impl FnOnce() -> S,
-    ) {
-        let topic = topic.into();
-        if self.known(severity, topic, refs) {
+    pub fn report<S: Into<Story>>(&mut self, severity: Severity, kind: Kind, refs: &[&str], story: impl FnOnce() -> S) {
+        if self.known(severity, kind, refs) {
             return;
         }
-        let finding = self.finding(severity, topic, refs, story().into());
-        match self.finding_index.entry(finding_key(topic, refs)) {
+        let finding = self.finding(severity, kind, refs, story().into());
+        match self.finding_index.entry(finding_key(kind, refs)) {
             // it got worse
             Entry::Occupied(entry) => {
                 let old = &mut self.findings[*entry.get()];
@@ -374,8 +386,8 @@ impl Core {
         self.find_causes();
     }
     /// The same was reported before and only has to be counted. Spares making a long story.
-    pub fn known(&mut self, severity: Severity, topic: impl Into<Topic>, refs: &[&str]) -> bool {
-        let old = self.finding_index.get(&finding_key(topic.into(), refs)).map(|index| &mut self.findings[*index]);
+    pub fn known(&mut self, severity: Severity, kind: Kind, refs: &[&str]) -> bool {
+        let old = self.finding_index.get(&finding_key(kind, refs)).map(|index| &mut self.findings[*index]);
         let known = old.filter(|old| old.severity >= severity);
         if let Some(old) = known {
             old.count += 1;

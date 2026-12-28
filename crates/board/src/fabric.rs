@@ -4,13 +4,15 @@ use crate::ears::EAR_TIMERS;
 use crate::part::{Ctx, Part};
 use crate::paths::{Carries, Join, Paths, joins_by_itself};
 use crate::play::PLAY_TIMERS;
+use crate::settle::Waiting;
 use crate::solver::{Drive, Edge, Lists, NONE};
 use crate::sound::{Ears, I2sLink, PdmLink};
-use crate::state::{Command, Core, Net, PartInfo, Pin, PinInfo, level_at};
+use crate::state::{Command, Core, Net, PartInfo, Pin, PinInfo};
 use crate::trace::TraceEvent;
+use crate::unrest::Unrest;
 use crate::{
     BoardSpec, Finding, Kind, Level, NetId, Ns, PartId, PartSpec, PinId, Screen, SerialByte, SerialPort, Setting, Severity,
-    Sound, Story, Topic, UsbFunction, Wave,
+    Sound, Story, UsbFunction, Wave,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -82,47 +84,17 @@ pub struct Fabric {
     /// Who sent the last character on each signal and when it ends.
     pub(crate) talking: Vec<(PinId, Ns)>,
     /// Scratch lists, kept to avoid allocating.
-    moved: Vec<u32>,
-    waiting: Waiting,
+    pub(crate) moved: Vec<u32>,
+    pub(crate) waiting: Waiting,
+    /// When the small changes are looked at, `Ns::MAX` if there are none. Not a timer: nobody has to stop for it.
+    pub(crate) catch_up_at: Ns,
+    pub(crate) unrest: Unrest,
+    /// The earlier one of that and of the end of the rest that restless circuits are given.
+    pub(crate) wake_at: Ns,
 }
 
-/// Electrical parts that have yet to react to a voltage change, served in turn.
-#[derive(Default)]
-struct Waiting {
-    flags: Vec<bool>,
-    count: usize,
-    last: usize,
-}
-
-impl Waiting {
-    fn add(&mut self, part: u32) {
-        if !std::mem::replace(&mut self.flags[part as usize], true) {
-            self.count += 1;
-        }
-    }
-    /// The next one after the last served, so that nobody starves.
-    fn next(&mut self) -> Option<usize> {
-        if self.count == 0 {
-            return None;
-        }
-        loop {
-            self.last = (self.last + 1) % self.flags.len();
-            if self.flags[self.last] {
-                break;
-            }
-        }
-        self.flags[self.last] = false;
-        self.count -= 1;
-        Some(self.last)
-    }
-}
-
-/// Reactions of electrical parts before giving up. A flight controller takes a few hundred to power up.
-const PASSES_MAX: u32 = 5000;
-/// The parts named as the culprits are those still busy in the last passes.
-const PASSES_WATCHED: u32 = 200;
 /// Current through a logic output that only a fight between outputs explains (most are rated for 20-25 mA).
-const LOGIC_AMPS: f64 = 0.020;
+pub(crate) const LOGIC_AMPS: f64 = 0.020;
 /// Current through a supply that never says what it can deliver.
 const SUPPLY_AMPS: f64 = 5.0;
 
@@ -138,7 +110,7 @@ impl Fabric {
     fn bare(core: Core, parts: Vec<Option<Box<dyn Part>>>, name: String) -> Self {
         let nets = core.nets.len();
         Self {
-            waiting: Waiting { flags: vec![false; parts.len()], ..Waiting::default() },
+            waiting: Waiting::new(parts.len()),
             core,
             parts,
             name,
@@ -159,6 +131,9 @@ impl Fabric {
             waves: vec![Vec::new(); nets],
             talking: vec![(PinId(NONE), 0); nets],
             moved: Vec::new(),
+            catch_up_at: Ns::MAX,
+            unrest: Unrest::default(),
+            wake_at: Ns::MAX,
         }
     }
 
@@ -174,6 +149,8 @@ impl Fabric {
                 window: (f64::NEG_INFINITY, f64::INFINITY),
                 clocks: false,
                 watched: false,
+                left_alone: false,
+                probed: false,
             })
             .collect();
         let mut parts = Vec::new();
@@ -262,8 +239,11 @@ impl Fabric {
                 pins,
                 io_volts: 3.3,
                 rails: Vec::new(),
+                io_supply: None,
+                draws: Vec::new(),
                 powered: false,
                 ran: false,
+                lost: false,
                 electrical: model.as_ref().is_some_and(|m| m.is_electrical()),
             });
             if !part.gives.is_empty() {
@@ -282,6 +262,9 @@ impl Fabric {
         let mut fabric = Self::bare(core, parts, spec.name.clone());
         for index in 0..fabric.parts.len() {
             fabric.call(index, |part, ctx| part.start(ctx));
+        }
+        for (index, part) in spec.parts.iter().enumerate() {
+            fabric.core.part_info[index].draws = fabric.core.constant_draws(PartId(index as u32), &part.params);
         }
         fabric.connect();
         for (index, _) in spec.parts.iter().enumerate().filter(|(_, part)| part.external && part.pulled_out) {
@@ -308,6 +291,7 @@ impl Fabric {
         let count = core.nets.len();
         let pin_net: Vec<u32> = core.pins.iter().map(|p| p.net).collect();
         let ground = find_ground(core);
+        core.feed_from_rails();
         core.solver.build(count, pin_net.clone(), ground);
 
         let mut supply: Vec<bool> = (0..count as u32).map(|n| Some(n) == ground || is_supply_name(core.net_name(n))).collect();
@@ -381,11 +365,28 @@ impl Fabric {
     /// Processors that share a board take turns, so the clock may already be further on. It stays there, but what the
     /// processor does next is stamped with `time`: bits it sends keep their distance, and `PinEvent::at` tells the others.
     pub fn advance_to(&mut self, time: Ns) {
-        while let Some((at, part, token)) = self.core.pop_timer(time) {
+        loop {
+            // at its own time, however long the steps of the caller are
+            if self.wake_at <= time && self.core.next_timer().is_none_or(|at| self.wake_at < at) {
+                self.core.now = self.core.now.max(self.wake_at);
+                self.core.at = self.core.now;
+                if self.unrest.until.is_some_and(|until| until <= self.core.now) {
+                    self.wake();
+                }
+                if self.catch_up_at <= self.core.now {
+                    self.catch_up();
+                }
+                self.wake_at = self.catch_up_at.min(self.unrest.until.unwrap_or(Ns::MAX));
+                continue;
+            }
+            let Some((at, part, token)) = self.core.pop_timer(time) else { break };
             self.core.now = self.core.now.max(at);
             self.core.at = self.core.now;
             if part.0 == NONE {
                 self.judge_fight(token);
+                continue;
+            }
+            if self.hold_back(part, token) {
                 continue;
             }
             match part {
@@ -446,6 +447,24 @@ impl Fabric {
     }
     pub fn send_wave(&mut self, pin: PinId, wave: Wave) {
         self.core.queue.push_back(Command::Wave { pin, wave: Rc::new(wave) });
+        self.settle();
+    }
+    /// What these pins drive high comes from the supply at `supply`, and so does its current: a dead supply gives nothing. For
+    /// processors, which say so before they first run; every other part has `Ctx::feed`.
+    pub fn feed(&mut self, pins: &[PinId], supply: PinId) {
+        let driving = |pin: &usize| self.core.solver.drives[*pin] != Drive::default();
+        let driving: Vec<usize> = pins.iter().map(|pin| pin.0 as usize).filter(driving).collect();
+        let drives: Vec<(usize, Drive)> = driving.into_iter().map(|pin| (pin, self.core.solver.asked(pin))).collect();
+        for (pin, _) in &drives {
+            self.core.solver.set_drive(*pin, Drive::default());
+        }
+        for pin in pins {
+            self.core.feed(*pin, supply);
+        }
+        self.core.solver.list_feeds();
+        for (pin, drive) in drives {
+            self.core.solver.set_drive(pin, drive);
+        }
         self.settle();
     }
     /// Absolute maximum ratings of a pin against ground; exceeding them is reported. Processors declare them for every pin
@@ -642,14 +661,8 @@ impl Fabric {
         self.parts[part].as_mut()?.contents()
     }
     /// See `Ctx::report`.
-    pub fn report<S: Into<Story>>(
-        &mut self,
-        severity: Severity,
-        topic: impl Into<Topic>,
-        refs: &[&str],
-        story: impl FnOnce() -> S,
-    ) {
-        self.core.report(severity, topic, refs, story);
+    pub fn report<S: Into<Story>>(&mut self, severity: Severity, kind: Kind, refs: &[&str], story: impl FnOnce() -> S) {
+        self.core.report(severity, kind, refs, story);
     }
     pub fn findings(&self) -> &[Finding] {
         &self.core.findings
@@ -691,154 +704,8 @@ impl Fabric {
         }
     }
 
-    /// `settle` after the change of one pin, which seldom moves more than its own wire.
-    fn settle_one(&mut self) {
-        if self.core.queue.is_empty()
-            && let Some(net) = self.core.solver.take_single()
-        {
-            self.raise_levels(net);
-        }
-        self.settle();
-    }
-
-    /// Carry out queued actions, solve voltages and deliver level changes until the board is quiet.
-    pub(crate) fn settle(&mut self) {
-        if self.core.queue.is_empty() && !self.core.solver.needs_solving() && self.core.suspects.is_empty() {
-            return;
-        }
-        let mut passes = 0;
-        let mut restless: Vec<u32> = Vec::new();
-        loop {
-            while let Some(command) = self.core.queue.pop_front() {
-                self.execute(command);
-            }
-            if self.core.solver.needs_solving() {
-                self.core.solver.solve();
-                while let Some(net) = self.core.solver.next_changed() {
-                    self.moved.push(net);
-                    for part in self.core.electrical_on.of(net) {
-                        self.waiting.add(*part);
-                    }
-                }
-            }
-            // One at a time, with the voltages brought up to date in between: a diode and a regulator that react to
-            // the same outdated voltage would chase each other forever.
-            if let Some(part) = self.waiting.next() {
-                self.call(part, |part, ctx| part.settle(ctx));
-                passes += 1;
-                if passes > PASSES_MAX - PASSES_WATCHED && !self.core.queue.is_empty() && !restless.contains(&(part as u32)) {
-                    restless.push(part as u32);
-                }
-                if passes > PASSES_MAX {
-                    self.give_up(&restless);
-                    return;
-                }
-                continue;
-            }
-            // only now: chips must not see half-settled voltages
-            if self.moved.is_empty() {
-                break;
-            }
-            self.deliver_moves();
-        }
-        if !self.core.suspects.is_empty() {
-            self.check_suspects();
-        }
-    }
-
-    fn give_up(&mut self, restless: &[u32]) {
-        let names: Vec<String> = restless.iter().map(|p| self.core.part_info[*p as usize].reference.clone()).collect();
-        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-        self.core.report(Severity::Error, Kind::Power, &refs, || {
-            format!("the supplies do not settle: {} keep switching each other on and off", names.join(", "))
-        });
-        self.core.queue.clear();
-        self.core.solver.abandon();
-        while self.waiting.next().is_some() {}
-        self.moved.clear();
-        self.core.suspects.clear();
-    }
-
-    /// Voltages are final for this pass: switch chips on and off, then tell pins about new logic levels.
-    fn deliver_moves(&mut self) {
-        if self.moved.len() > 1 {
-            // Clocks first: data that changes together with its clock is what the next clock takes, not this one.
-            self.moved.sort_unstable_by_key(|net| (!self.core.nets[*net as usize].clocks, *net));
-            self.moved.dedup();
-        }
-        for at in 0..self.moved.len() {
-            for index in self.core.supplied_by.range(self.moved[at]) {
-                self.update_power(self.core.supplied_by.at(index) as usize);
-            }
-        }
-        for at in 0..self.moved.len() {
-            self.raise_levels(self.moved[at]);
-        }
-        self.moved.clear();
-    }
-
-    fn update_power(&mut self, index: usize) {
-        let info = &self.core.part_info[index];
-        let on = info.rails.iter().all(|rail| self.core.rail_ok(rail));
-        if on == info.powered {
-            return;
-        }
-        self.core.part_info[index].powered = on;
-        self.core.part_info[index].ran |= on;
-        self.reset_bits(index);
-        if !on {
-            for at in 0..self.core.part_info[index].pins.len() {
-                let pin = self.core.part_info[index].pins[at];
-                self.core.queue.push_back(Command::Release { pin });
-            }
-        }
-        self.call(index, |part, ctx| part.on_power(ctx, on));
-        if on && !self.core.clocks.is_empty() {
-            self.tell_clocks(index);
-        }
-    }
-
-    fn raise_levels(&mut self, net: u32) {
-        if self.core.trace.on {
-            self.core.trace_net(net);
-        }
-        let volts = self.core.solver.volts[net as usize];
-        let (low, high) = self.core.nets[net as usize].window;
-        let mut suspect =
-            volts < low || volts > high || !self.core.electrical_on.range(net).is_empty() || self.core.solver.is_fought_over(net);
-        for index in self.core.solver.net_pins.range(net) {
-            let id = self.core.solver.net_pins.at(index);
-            let drive = &self.core.solver.drives[id as usize];
-            let pin = &mut self.core.pins[id as usize];
-            if pin.net != net {
-                continue; // of a plug-in that is pulled out
-            }
-            suspect |= drive.siemens > 0.0 && ((drive.volts - volts) * drive.siemens).abs() > pin.amps_max.min(LOGIC_AMPS);
-            let level = level_at(volts, pin.vil_max, pin.vih_min);
-            if level == pin.last_level {
-                continue;
-            }
-            pin.last_level = level;
-            let (part, processor, on_bus, pin) = (pin.part, pin.processor, Core::on_bus(pin), PinId(id));
-            if on_bus {
-                self.bus_edge(pin, level);
-            }
-            if processor != NONE {
-                self.core.events[processor as usize].push(PinEvent::Level { at: self.core.at, pin, level });
-            } else if self.core.part_info[part.0 as usize].powered {
-                self.call(part.0 as usize, |part, ctx| part.on_level(ctx, pin, level));
-            }
-        }
-        if self.core.nets[net as usize].watched {
-            self.raise_volts(net);
-        }
-        if suspect {
-            self.core.suspect(net);
-        }
-    }
-
     /// The voltage of a net with watched pins moved. Those of the other nets are final too, whether told already or not.
-    fn raise_volts(&mut self, net: u32) {
+    pub(crate) fn raise_volts(&mut self, net: u32) {
         let volts = self.core.net_volts(net);
         for index in self.core.solver.net_pins.range(net) {
             let id = self.core.solver.net_pins.at(index);
@@ -849,7 +716,7 @@ impl Fabric {
         }
     }
 
-    fn execute(&mut self, command: Command) {
+    pub(crate) fn execute(&mut self, command: Command) {
         match command {
             Command::Drive { pin, volts, ohms } => {
                 if self.is_sending(pin, Core::source(volts, ohms)) {

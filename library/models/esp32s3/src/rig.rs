@@ -116,7 +116,7 @@ impl Rig {
         self.soc.pump(&mut self.mem);
     }
     pub fn found(&self, code: &str) -> bool {
-        self.soc.fabric.findings().iter().any(|f| f.code == code)
+        self.soc.fabric.findings().iter().any(|f| f.kind.name() == code)
     }
 }
 

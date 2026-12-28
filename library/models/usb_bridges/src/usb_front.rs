@@ -87,6 +87,9 @@ impl UsbFront {
         self.supply = ["VCCIO", "VCC", "VREGOUT"].into_iter().find_map(|name| wired(ctx, name));
         let usb_supply = ["VPHY", "VCC", "VREGOUT", "VCCIO"].into_iter().find_map(|name| wired(ctx, name));
         self.pull_up = usb_supply.zip(self.data).map(|(supply, (plus, _))| (supply, ctx.branch(supply, plus)));
+        if let Some(supply) = self.supply {
+            ctx.feed_rest(supply);
+        }
         let Some(ground) = wired(ctx, "GND") else { return };
         for (rail, [min, max]) in &self.rails {
             // a rail has several pads, and each must be connected

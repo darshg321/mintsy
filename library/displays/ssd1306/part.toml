@@ -3,7 +3,7 @@ description = "OLED controller with a 128 x 64 or 128 x 32 panel, I2C or SPI"
 manufacturer = "Solomon Systech"
 parts = ["SSD1306", "SSD1306Z", "UG-2864HSWEG01", "UG-2832HSWEG02"]
 status = "tested"
-leaves_out = "parallel and 3-wire interfaces, oscillator setting, pre-charge and VCOMH, power sequence, tearing, burn-in, supply current"
+leaves_out = "parallel and 3-wire interfaces, oscillator setting, pre-charge and VCOMH, power sequence, tearing, burn-in"
 model = "SSD1306"
 
 [[datasheet]]
@@ -35,6 +35,9 @@ height = { value = 64, source = "the panel; the controller drives up to 64 rows"
 oscillator_hz = { value = 370000, source = "table 13-1, typical; the same for every setting of D5" }
 panel_volts = { value = [7.0, 15.0], source = "table 12-1, VCC" }
 pump_volts = { value = 7.5, source = "application note, section 2" }
+sleep_ua = { value = 10, page = 48, source = "table 12-1, IDD sleep, maximum", quote = "IDD, SLEEP IDD, Sleep mode Current VDD = 1.65V~3.3V, VCC = 7V~15V - - 10 uA" }
+on_ua = { value = 910, page = 48, source = "table 12-1, typical: IDD of 50 uA and twice ICC of 430 uA, which the charge pump makes from the same supply", quote = ["ICC IREF = 12.5uA - 430 780 uA", "IREF = 12.5uA - 50 150 uA"], derived = "2 x 430 uA + 50 uA" }
+segment_ua = { value = 100, page = 48, source = "table 12-1, ISEG at contrast FFh", quote = "Segment Output Current Contrast=FFh - 100 -" }
 
 [[match]]
 when = [{ id = ["UG-2832*"] }]

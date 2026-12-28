@@ -36,6 +36,9 @@ pub struct Head {
     pub file: String,
     #[serde(skip)]
     pub path: PathBuf,
+    /// The library folder that it is in.
+    #[serde(skip)]
+    pub root: PathBuf,
     /// From a folder of the user or of a board rather than from the library of the program.
     #[serde(skip)]
     pub user: bool,
@@ -86,6 +89,7 @@ impl Head {
             when: entry.matches.iter().map(|own| own.when.clone()).collect(),
             file: entry.file.clone(),
             path: PathBuf::new(),
+            root: PathBuf::new(),
             user: entry.user,
             problem: None,
         }
@@ -110,6 +114,7 @@ impl Head {
             when: Vec::new(),
             file: problem.file.clone(),
             path: PathBuf::new(),
+            root: PathBuf::new(),
             user: false,
             problem: Some(problem),
         }

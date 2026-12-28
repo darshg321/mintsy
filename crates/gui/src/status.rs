@@ -30,15 +30,18 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 app.act(action, true);
             }
         };
-        toggle(app, ui, Icon::Left, Action::LeftDock, app.docks.left);
+        toggle(app, ui, Icon::Left, Action::LeftDock, app.docks.left && !app.docks.layers);
+        toggle(app, ui, Icon::Eye, Action::Layers, app.docks.left && app.docks.layers);
         toggle(app, ui, Icon::Bottom, Action::BottomDock, app.docks.tool.is_some());
         problems(app, ui, &now);
         let says = state(&board, &now);
         let colour = if matches!(says, "Running" | "Paused") { c.dim } else { c.warning };
         ui.label(RichText::new(says).color(colour)).on_hover_text(now.trouble.as_deref().unwrap_or("How the board is"));
+        place(app, ui, &board);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             toggle(app, ui, Icon::Right, Action::RightDock, app.docks.right);
             toggle(app, ui, Icon::Whole, Action::Whole, false);
+            toggle(app, ui, Icon::Ruler, Action::Ruler, app.stage.ruler.is_some());
             toggle(app, ui, Icon::Turn, Action::TurnOver, app.stage.back);
             let side = dim(ui, if app.stage.back { "Back" } else { "Front" });
             ui.label(side);
@@ -47,6 +50,35 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             chosen(app, ui, &board, &now);
         });
     });
+}
+
+/// Where the mouse is, in the coordinates of `KiCad`, and how far that is from a point that somebody has set.
+fn place(app: &mut App, ui: &mut Ui, board: &Board) {
+    let unit = app.settings.taste().unit;
+    if app.stage.ruler.is_some() {
+        ui.add_space(8.0);
+        let text = dim(ui, "Ruler: click two points");
+        ui.label(text);
+        return;
+    }
+    let Some([x, y]) = app.stage.pointer else { return };
+    let own = |at: f32, from: f64| unit.number((f64::from(at) + from) as f32);
+    let [left, top] = board.picture.origin;
+    let text = format!("{}, {} {}", own(x, left), own(y, top), unit.name());
+    ui.add_space(8.0);
+    let key = app.keys.words(Action::Units);
+    // as wide as the longest, or everything beside it would tremble
+    let label =
+        egui::Label::new(RichText::new(format!("{text:<20}")).font(theme::mono()).color(theme::of(ui).dim)).sense(Sense::click());
+    let response = ui.add(label);
+    if response.clicked() {
+        app.act(Action::Units, true);
+    }
+    response.on_hover_ui(|ui| icons::hint(ui, "Where the mouse is, as in KiCad", &key));
+    if let Some(zero) = app.stage.zero {
+        let text = crate::ruler::says(zero, [x, y], unit);
+        ui.label(RichText::new(text).font(theme::mono())).on_hover_text("From the point that was set");
+    }
 }
 
 /// How many errors and warnings there are. Opens their list.
