@@ -555,6 +555,35 @@ needs is loaded from the library when the board is loaded, nothing else.
   tests it against its own figures.
 - Speed is a requirement: loading must cost no speed while running, and starting a board must stay well below a second.
 
+### Projects
+
+The owner, Dec 28: "each board should be a project and have its own dir with its files for the simulation and everything saved".
+
+Every board is a project: one folder that holds all that belongs to its simulation. The default place is `~/boardsim/<name>/`; it can be anywhere.
+
+```
+~/boardsim/ultisense/
+  board.toml        what it is: the KiCad project it comes from, programs, plugs, parts with other values. Made by the program, readable, may be edited
+  programs/         firmware and bitstreams loaded into it, with where each came from and when
+  library/          parts made for this board (they can be moved into the user's library later)
+  memory/           contents of its flash chips, EEPROMs, processors and cards, as after the last run
+  state.toml        switches, jumpers, plugs in or out, sensors' surroundings, faults, speed
+  recordings/       logic and scope captures, screens, sound, serial logs, by date
+  runs/             one short file per run: when, how long, programs, findings, what the board drew
+  view.toml         what was open in the app, chosen nets, zoom
+```
+
+- Opening a KiCad folder or file for the first time makes the project; opening it again, from the app, the command line or MCP, finds the same one by the
+  path of the KiCad project. `projects` lists them, `project new/rename/move/copy/delete` handle them; a deleted one goes to the trash.
+- Saving happens by itself, there is no save button. What a real board would remember after losing power is remembered, no more and no less: memories and the
+  positions of switches, not the RAM. `reset --as-new` gives a board as it comes from the factory.
+- The KiCad project itself is only read, never written, and stays where it is. It is read again when it changes. If it is gone, the project says so and
+  opens with the copy of its last netlist and drawing that it keeps in `source/`.
+- Writing is safe: whole files, renamed into place; a crash or a full disk costs at most the last seconds and never the project. One running session per
+  project; a second one attaches to it. Old runs and recordings are never deleted unasked; their size is shown.
+- A project folder is complete: copied to another computer or put into git (with a `.gitignore` for the large files) it works there.
+- Tests and examples of this repository (`boards/`) are read-only templates: running one of them makes no files in the repository.
+
 ### Datasheets
 
 Every part must be checkable against its datasheet, by a person, an agent and a machine.
