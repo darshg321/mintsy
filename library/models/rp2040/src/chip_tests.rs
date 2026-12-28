@@ -170,7 +170,7 @@ fn loops_that_are_skipped_change_nothing_outside() {
         let (slow, slow_work) = run(true, seed * 0x9E37_79B9_7F4A_7C15, time);
         let took = start.elapsed();
         let (quick, work) = run(false, seed * 0x9E37_79B9_7F4A_7C15, time);
-        println!("{} changes, {took:.0?} without and {:.0?} with shortcuts", slow.len(), start.elapsed() - took);
+        println!("{} changes, {took:.0?} without shortcuts and {:.0?} for both", slow.len(), start.elapsed());
         assert!(slow.len() > 300, "{}", slow.len());
         let first = slow.iter().zip(&quick).position(|(a, b)| a != b);
         assert_eq!((first, slow.len()), (None, quick.len()), "{:?}", first.map(|n| (&slow[n], &quick[n])));

@@ -211,7 +211,7 @@ fn shortcuts_change_nothing() {
             };
             *word = (instruction | if next(3) == 0 { next(8) << 8 } else { 0 }) as u16;
         }
-        for machine in &mut pio.machines[..1 + next(4) as usize] {
+        for machine in &mut pio.machines[..=next(4) as usize] {
             machine.execctrl = next(2) << 4 | next(3) | (length - 1) << 12 | next(length) << 7 | next(32) << 24;
             machine.shiftctrl = next(16) << 16 | next(8) << 20 | next(8) << 25;
             machine.pinctrl = next(4) << 26 | next(8) << 20 | next(3) << 29 | next(32) << 15;
