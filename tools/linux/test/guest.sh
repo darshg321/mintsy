@@ -146,15 +146,15 @@ upgrade)
     boardsim --json parts new U3 "$3" --model Resistor > /tmp/new || fail "parts new: $(cat /tmp/new)"
     boardsim config appearance.theme dark > /dev/null 2>&1 || true
     sums() { find ~/boards/kept ~/.config/boardsim -type f -exec sha256sum {} + | sort -k 2; }
-    sums > /tmp/sums; old=$(boardsim --version)
+    sums > /tmp/sums; old=$(sha256sum < "$(command -v boardsim)")
     sh "$0" install "$2"
     sums | diff /tmp/sums - || fail "files of the user have changed"
-    [ "$(boardsim --version)" != "$old" ] || fail "it is still $old"
+    [ "$(sha256sum < "$(command -v boardsim)")" != "$old" ] || fail "it is still the old program"
     boardsim parts show xy1234 > /dev/null || fail "the part of his own is gone"
     boardsim load kept > /tmp/load 2>&1 || fail "the project does not open: $(tail -3 /tmp/load)"
     boardsim serial read --until "$4" --seconds 8 | grep -q "$4" || fail "the port does not say $4"
     boardsim stop > /dev/null
-    ok "from $old: $(wc -l < /tmp/sums) files of the user as before, the project runs" ;;
+    ok "upgrade: $(wc -l < /tmp/sums) files of the user as before, the project runs" ;;
 remove)
     pkill -x boardsim-gui || true
     boardsim stop > /dev/null 2>&1 || true
