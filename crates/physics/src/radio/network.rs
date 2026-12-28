@@ -34,18 +34,18 @@ impl Real {
         Self { kind: Kind::Inductor, value: henry, tolerance, body: 0.08e-12, quality: (16.0, 250e6) }
     }
 
-    /// A ceramic capacitor of class 1. The inductance is that of the body; 0.2 Ω of resistance are typical of 0402 at 1 to 3 GHz.
+    /// A ceramic capacitor of class 1 on a line; 0.2 Ω of resistance are typical of 0402 at 1 to 3 GHz.
     pub fn capacitor(farad: f64, tolerance: f64, case: Case) -> Self {
         const OHMS: f64 = 0.2;
         const HERTZ: f64 = 2e9;
         let quality = 1.0 / (TAU * HERTZ * farad * OHMS);
-        let body = crate::capacitor::body_inductance(case).value;
+        let body = in_line(case);
         Self { kind: Kind::Capacitor, value: farad, tolerance, body, quality: (quality, HERTZ) }
     }
 
     /// A resistor; one of 0 Ω is a bridge of 50 mΩ at most.
     pub fn resistor(ohm: f64, case: Case) -> Self {
-        let body = crate::capacitor::body_inductance(case).value;
+        let body = in_line(case);
         Self { kind: Kind::Resistor, value: ohm.max(0.03), tolerance: 0.01, body, quality: (0.0, 1.0) }
     }
 
@@ -74,6 +74,13 @@ impl Real {
     fn off_by(&self, share: f64) -> Self {
         Self { value: self.value * (1.0 + self.tolerance * share), ..*self }
     }
+}
+
+/// Inductance of a body that sits in a line over near ground: 0.25 nH for 0402. The series resonances of Johanson's S series (data sheet, chart
+/// of typical series resonant frequency) are 9.8 GHz for 1 pF and 3.1 GHz for 10 pF in 0402, 1.05 GHz for 100 pF in 0603. Capacitors of a supply
+/// have more, because their loop is larger (`capacitor::body_inductance`).
+fn in_line(case: Case) -> f64 {
+    0.125e-9 * case.length / case.width
 }
 
 /// From the source to the load.
@@ -233,10 +240,11 @@ mod tests {
         let part = Real::inductor(10e-9, 0.02);
         assert!((4.5e9..7e9).contains(&part.resonance().unwrap()));
         let case = Case::imperial("0402").unwrap();
-        // 100 pF in 0402 is an inductor above some 600 MHz to 1 GHz
+        // the chart of Johanson: 3.1 GHz for 10 pF in 0402, 1.05 GHz for 100 pF in 0603
+        let own = |farad: f64, size: &str| Real::capacitor(farad, 0.05, Case::imperial(size).unwrap()).resonance().unwrap();
+        assert!((own(10e-12, "0402") / 3.1e9 - 1.0).abs() < 0.1 && (own(100e-12, "0603") / 1.05e9 - 1.0).abs() < 0.1);
         let part = Real::capacitor(100e-12, 0.05, case);
         let own = part.resonance().unwrap();
-        assert!((0.5e9..1.1e9).contains(&own), "{own}");
         assert!(part.impedance(0.8 * own).im < 0.0 && part.impedance(1.2 * own).im > 0.0);
     }
 }

@@ -168,7 +168,9 @@ The version stands in `Cargo.toml`, what is new in `tools/linux/changelog`. Test
 Tests of whole boards skip themselves when a project, a firmware build or a tool is not on the computer. With `BOARDSIM_E2E=all` in
 the environment that is a failure.
 
-The site is in `site/`: words in `pages/` and `docs/`, the rest is made. `site/build.py` puts it together in `target/site`, which any server can
-serve from any folder. `site/tools/record.py PROGRAM` fetches the help of all commands, terminal output and signals from the program,
-`site/tools/media.py` takes the pictures and clips with the app itself, `site/tools/check.py` looks for dead links, bad contrast and pages that
-do not fit, and `site/tools/look.py FOLDER` takes pictures of the pages. The last two need `.tools/web/chrome-headless-shell-linux64`.
+The site is in `site/`: words in `pages/` and `docs/`, the rest is made. `tools/build-site.sh` makes all of it anew into `target/site`, which
+any server can serve from any folder; `tools/build-site.sh words` only the pages. `site/tools/record.py` fetches the help of all commands,
+terminal output, signals and a review from the program, `site/tools/media.py` takes the pictures and clips with the app itself (`film`, an
+example of the crate `gui`), `site/tools/check.py` looks for dead links, commands that do not exist, bad contrast and pages that do not fit, and
+starts the live board; `site/tools/look.py FOLDER` takes pictures of the pages. The last two need `.tools/web/chrome-headless-shell-linux64`.
+What is shown or held back stands in `site/site.toml`.

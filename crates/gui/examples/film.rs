@@ -1,7 +1,7 @@
 //! Clips and pictures of the app for the site, without a window: `film BOARD WIDTHxHEIGHT@SCALE [light] [theme=NAME] [schematic|both] STEP...`
 //!
 //! What a step is, in real time, in which the board runs as well:
-//! `wait:0.5` (seconds), `key:Ctrl+P`, `text:u5`, `go:TO,0.6` and `by:0,-50,0.6` (the pointer moves there, or by so much, in that time), `down` and `up` (its button; `down:Shift` and `up:Shift`), `click`,
+//! `wait:0.5` (seconds), `until:WORDS` (until something says that), `key:Ctrl+P`, `text:u5`, `go:TO,0.6` and `by:0,-50,0.6` (the pointer moves there, or by so much, in that time), `down` and `up` (its button; `down:Shift` and `up:Shift`), `click`,
 //! `zoom:1.5`, `away` (no pointer), `left:300`, `right:300`, `bottom:300` (sizes of the docks, 0 closes), `tool:Review` (what is open below),
 //! `record:NET,NET`, `do:press {"part":"SW1"}` (any command), `save:FILE.png`, `film:FILE.mkv` (from here on) and `cut` (until here).
 //! TO is `600,300` or the name that a screen reader gets, like `Button SW1`. Sizes are those of a screen of scale 1.
@@ -138,6 +138,15 @@ impl Studio {
                 self.button(true, given)?;
                 self.pass(0.12)?;
                 self.button(false, given)?;
+            }
+            "until" => {
+                let begin = Instant::now();
+                while self.harness.query_all_by_label_contains(given).next().is_none() {
+                    self.pass(0.1)?;
+                    if begin.elapsed() > Duration::from_secs(60) {
+                        return Err("it did not come".into());
+                    }
+                }
             }
             "away" => {
                 self.harness.state_mut().pointer = None;

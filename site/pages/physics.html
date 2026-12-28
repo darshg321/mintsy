@@ -8,9 +8,9 @@ about: Edges that ring, supplies that sag, neighbours that couple and boards tha
 <section><h2>A clock that rings is more than one clock</h2><div>
 <p>When a pin switches, the edge runs along the trace, comes back from its end, and rings. boardsim works out what arrives at each input, from the trace as it is drawn, what drives it, and what hangs on it. If the ringing crosses the threshold of the input once more, the chip has seen one clock too many. It shifts one bit too many and answers with nonsense, and your firmware has to live with that.</p>
 <p>This small board was drawn to show it. An ESP32-S3 asks a flash memory at the end of a long line for its number.</p>
-<x-shot name="board-long-clock" alt="The board in the app: a radio module at the left, a small memory chip at the lower right with a red mark, and between them a line that runs to and fro six times.">The clock takes the way to and fro in the middle. The mark at the memory is the finding.</x-shot>
 </div></section>
 <x-part name="clock"/>
+<x-shot name="layout" alt="The app with this board: below it the problem with the waveform of the clock, and the answer that it comes from the layout and does not happen with ideal wires.">The clock takes the way to and fro in the middle. One button asks whether the layout is to blame: the app runs the board once more with ideal wires, and compares.</x-shot>
 <x-part name="edge"/>
 
 <section><h2>Supplies that sag</h2><div>
@@ -20,9 +20,9 @@ about: Edges that ring, supplies that sag, neighbours that couple and boards tha
 
 <section><h2>What it radiates</h2><div>
 <p>Every edge that your firmware makes is counted, wire by wire, with its waveform, the loop that its current takes, and the cables that are plugged in. Out of that comes the field at a distance of three metres, against the limits of CISPR 32 and FCC class B for homes.</p>
-<p>It is an estimate and says so: the band is where the truth lies nine times out of ten, and it is wide. It tells you which wire to look at, before you pay for a day in a laboratory.</p>
+<p>It is an estimate and says so: the band around it is wide. Where a limit lies inside the band, boardsim says that the board may fail. It tells you which wire to look at, before you pay for a day in a laboratory.</p>
 </div></section>
-<x-part name="spectrum"/>
+<x-shot name="radiation" alt="The demo board in the app; below it the estimated field over frequency as a line in a band, far below the lines of the limits CISPR 32 class B and FCC part 15 class B, and a list of the strongest wires.">The demo board while its program runs. The line is the estimate, the band its range, and the grey lines are the limits for homes. This is no measurement.</x-shot>
 
 <section><h2>And what comes from outside</h2><div>
 <p>Discharge 8 kilovolts into a contact and see how far it gets: which chips it reaches, along the wire and over to its neighbours, and which of them would break. Put the board into the field of a phone and see what its wires pick up. An analog input reads it, as a real one does.</p>
