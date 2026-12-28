@@ -4,8 +4,10 @@
 mod checks;
 mod cli;
 mod copper;
+mod drawing;
 mod faults;
 mod find;
+mod font;
 mod geometry;
 mod harness;
 mod identify;
@@ -19,6 +21,7 @@ mod wiring;
 
 pub use cli::run_kicad;
 pub use copper::CopperReport;
+pub use drawing::{Drawing, PadDrawing, PartDrawing, Side, draw};
 pub use identify::{Coverage, Status};
 pub use layout::{Copper, CopperKind, Footprint, Layout, Pad};
 pub use library::{Entry, Kind, Library};

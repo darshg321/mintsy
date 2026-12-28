@@ -142,9 +142,9 @@ fn names(all: &[String], set: Layers) -> Vec<String> {
 
 /// Where a footprint sits.
 #[derive(Debug, Clone, Copy)]
-struct Place {
-    at: Point,
-    degrees: f64,
+pub struct Place {
+    pub at: Point,
+    pub degrees: f64,
 }
 
 impl Default for Place {
@@ -154,12 +154,12 @@ impl Default for Place {
 }
 
 impl Place {
-    fn of(node: Node) -> Self {
+    pub fn of(node: Node) -> Self {
         let number = |index| node.child("at").and_then(|at| at.number(index)).unwrap_or(0.0);
         Self { at: Point::new(number(0), number(1)), degrees: number(2) }
     }
 
-    fn apply(&self, p: Point) -> Point {
+    pub fn apply(&self, p: Point) -> Point {
         p.rotated(self.degrees).offset(self.at)
     }
 }
@@ -376,14 +376,14 @@ impl Reader {
 }
 
 /// Points, filled, pen radius.
-type Outline = (Vec<Point>, bool, f64);
+pub type Outline = (Vec<Point>, bool, f64);
 
 fn placed((points, filled, radius): Outline, place: &Place) -> Shape {
     let points = points.into_iter().map(|p| place.apply(p)).collect();
     if filled { Shape::polygon(points, radius) } else { Shape::stroke(points, radius) }
 }
 
-fn point(node: Node, name: &str) -> Option<Point> {
+pub fn point(node: Node, name: &str) -> Option<Point> {
     let child = node.child(name)?;
     Some(Point::new(child.number(0)?, child.number(1)?))
 }
@@ -394,7 +394,7 @@ fn width(node: Node) -> f64 {
 }
 
 /// The corner list of a polygon, with any arcs in it flattened.
-fn points(node: Node) -> Vec<Point> {
+pub fn points(node: Node) -> Vec<Point> {
     let mut points = Vec::new();
     for corner in node.child("pts").into_iter().flat_map(Node::args) {
         if corner.name() == "arc" {
@@ -409,7 +409,7 @@ fn points(node: Node) -> Vec<Point> {
 }
 
 /// Shape of a `gr_*`, `fp_*` or custom pad primitive, in its own coordinates.
-fn outline(node: Node) -> Option<Outline> {
+pub fn outline(node: Node) -> Option<Outline> {
     let kind = node.name().split_once('_')?.1;
     let filled = node.text("fill").is_some_and(|fill| !matches!(fill, "no" | "none" | "false"));
     let radius = width(node) / 2.0;
@@ -444,7 +444,7 @@ fn outline(node: Node) -> Option<Outline> {
 }
 
 /// Shapes of a pad around its centre, before rotation.
-fn pad_shapes(node: Node) -> Vec<Outline> {
+pub fn pad_shapes(node: Node) -> Vec<Outline> {
     let size = |index| node.child("size").and_then(|size| size.number(index)).unwrap_or(0.0);
     let (w, h) = (size(0), size(1));
     let rect = |w: f64, h: f64| {

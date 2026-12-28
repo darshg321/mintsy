@@ -11,6 +11,8 @@ mod page;
 mod project;
 mod text;
 
+pub use text::expand;
+
 use crate::netlist::{Component, Netlist, Pin, function_name, natural_key};
 use anyhow::Result;
 use design::Design;
