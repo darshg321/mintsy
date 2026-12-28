@@ -8,9 +8,8 @@
 //! that shows them; all displacements count from the start of the run. On top is a small table by address, for speed.
 
 use crate::decode::{decode, length};
-use crate::memory::{Memory, PAGE};
 use crate::op::{Form, Kind, Op};
-use crate::{sr, timing};
+use crate::{Memory, PAGE, sr, timing};
 
 /// What an instruction needs. `Cpu::denied` says what it would not get right now.
 pub(crate) mod need {

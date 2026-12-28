@@ -2,7 +2,7 @@
 
 use crate::exec::Flow;
 use crate::runs::{Runs, need};
-use crate::{Bus, Cycles, Memory, Width, sr};
+use crate::{Bus, Cycles, Memory, Stop, Width, sr};
 
 /// Where the core starts after a reset: the boot ROM (XCHAL_RESET_VECTOR1_VADDR).
 const RESET_VECTOR: u32 = 0x4000_0400;
@@ -14,20 +14,6 @@ pub(crate) const PS_UM: u32 = 1 << 5;
 pub(crate) const PS_OWB_SHIFT: u32 = 8;
 pub(crate) const PS_CALLINC_SHIFT: u32 = 16;
 pub(crate) const PS_WOE: u32 = 1 << 18;
-
-/// Why `run` returned.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Stop {
-    /// `until` was reached.
-    Deadline,
-    /// [`Bus::stop`] asked for it.
-    Requested,
-    /// About to execute the instruction at a breakpoint. Running again steps over it.
-    Breakpoint { pc: u32 },
-    /// The core cannot go on: an instruction this crate does not simulate, or no code at the exception vector.
-    /// `reason` is for people.
-    Lockup { pc: u32, reason: String },
-}
 
 /// Numbers of the exceptions, as in EXCCAUSE.
 pub(crate) mod cause {

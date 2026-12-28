@@ -6,10 +6,10 @@
 use crate::access::Fault;
 use crate::cpu::{Cpu, NO_LOOP, PS_CALLINC_SHIFT, PS_EXCM, PS_WOE, cause};
 use crate::op::{B4CONST, B4CONSTU, Kind};
-use crate::poll::Arrival;
 use crate::runs::{Detail, Run, Runs, need};
 use crate::system::Outcome;
 use crate::{Bus, Cycles, Memory, Width, timing};
+use corekit::Arrival;
 
 /// Why the hot loop ended.
 #[derive(Debug)]

@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::BusError;
 
 const PAGE_BITS: u32 = 12;
-/// Mappings are made of pages of this many bytes. The smallest thing in the ESP32-S3 is an 8 KB RTC memory.
+/// Mappings are made of pages of this many bytes.
 pub const PAGE: u32 = 1 << PAGE_BITS;
 const PAGES: usize = 1 << (32 - PAGE_BITS);
 const OFFSET: u32 = PAGE - 1;
@@ -123,35 +123,44 @@ fn empty_table() -> Box<[u32; PAGES]> {
 }
 
 macro_rules! fast_access {
-    ($load:ident, $store:ident, $read:ident, $write:ident, $int:ty, $bytes:literal) => {
-        /// Core: aligned load from plain memory, or `None` for everything else.
+    ($load:ident, $store:ident, $get:ident, $put:ident, $read:ident, $write:ident, $int:ty, $bytes:literal) => {
+        /// Core: what is at a position in `bytes`.
         #[inline(always)]
-        pub(crate) fn $load(&self, address: u32) -> Option<$int> {
-            let entry = self.pages[(address >> PAGE_BITS) as usize];
-            if !address.is_multiple_of($bytes) || ($bytes != 4 && entry & WORDS != 0) {
-                return None;
-            }
-            let at = (entry & !OFFSET | address & OFFSET) as usize;
-            let bytes = self.data.get(at..at + $bytes)?;
-            Some(<$int>::from_le_bytes(bytes.try_into().ok()?))
+        pub fn $get(&self, at: usize) -> Option<$int> {
+            Some(<$int>::from_le_bytes(self.data.get(at..at + $bytes)?.try_into().ok()?))
         }
 
-        /// Core: aligned store to writable memory. False for everything else, which includes memory with decoded
-        /// instructions; nothing is stored then.
+        /// Core: change what is at a position in `bytes`. False, and nothing is stored, if there are decoded instructions.
         #[inline(always)]
-        pub(crate) fn $store(&mut self, address: u32, value: $int) -> bool {
-            let entry = self.pages[(address >> PAGE_BITS) as usize];
-            let wanted = if $bytes == 4 { WRITE } else { WRITE | WORDS };
-            if !address.is_multiple_of($bytes) || entry & wanted != WRITE {
-                return false;
-            }
-            let at = (entry & !OFFSET | address & OFFSET) as usize;
+        pub fn $put(&mut self, at: usize, value: $int) -> bool {
             if self.decoded.get(at / 256).is_none_or(|bits| bits >> (at / 4 % 64) & 1 != 0) {
                 return false;
             }
             let Some(bytes) = self.data.get_mut(at..at + $bytes) else { return false };
             bytes.copy_from_slice(&value.to_le_bytes());
             true
+        }
+
+        /// Core: aligned load from plain memory, or `None` for everything else.
+        #[inline(always)]
+        pub fn $load(&self, address: u32) -> Option<$int> {
+            let entry = self.pages[(address >> PAGE_BITS) as usize];
+            if !address.is_multiple_of($bytes) || ($bytes != 4 && entry & WORDS != 0) {
+                return None;
+            }
+            self.$get((entry & !OFFSET | address & OFFSET) as usize)
+        }
+
+        /// Core: aligned store to writable memory. False for everything else, which includes memory with decoded
+        /// instructions; nothing is stored then.
+        #[inline(always)]
+        pub fn $store(&mut self, address: u32, value: $int) -> bool {
+            let entry = self.pages[(address >> PAGE_BITS) as usize];
+            let wanted = if $bytes == 4 { WRITE } else { WRITE | WORDS };
+            if !address.is_multiple_of($bytes) || entry & wanted != WRITE {
+                return false;
+            }
+            self.$put((entry & !OFFSET | address & OFFSET) as usize, value)
         }
 
         #[inline]
@@ -327,20 +336,20 @@ impl Memory {
         Ok(())
     }
 
-    fast_access!(load8, store8, read_u8, write_u8, u8, 1);
-    fast_access!(load16, store16, read_u16, write_u16, u16, 2);
-    fast_access!(load32, store32, read_u32, write_u32, u32, 4);
+    fast_access!(load8, store8, get8, put8, read_u8, write_u8, u8, 1);
+    fast_access!(load16, store16, get16, put16, read_u16, write_u16, u16, 2);
+    fast_access!(load32, store32, get32, put32, read_u32, write_u32, u32, 4);
 
     /// Core: sixteen bytes at a multiple of that, for the vector extension. As `load32` and `store32`.
     #[inline(always)]
-    pub(crate) fn load128(&self, address: u32) -> Option<u128> {
+    pub fn load128(&self, address: u32) -> Option<u128> {
         let entry = self.pages[(address >> PAGE_BITS) as usize];
         let at = (entry & !OFFSET | address & OFFSET & !15) as usize;
         Some(u128::from_le_bytes(self.data.get(at..at + 16)?.try_into().ok()?))
     }
 
     #[inline(always)]
-    pub(crate) fn store128(&mut self, address: u32, value: u128) -> bool {
+    pub fn store128(&mut self, address: u32, value: u128) -> bool {
         let entry = self.pages[(address >> PAGE_BITS) as usize];
         let at = (entry & !OFFSET | address & OFFSET & !15) as usize;
         if entry & WRITE == 0 || self.decoded.get(at / 256).is_none_or(|bits| bits >> (at / 4 % 64) & 15 != 0) {
@@ -362,33 +371,40 @@ impl Memory {
         })
     }
 
-    /// Position in `data` of an instruction, if there may be one at this address.
+    /// Position in `bytes` of an address and what a core may do there, for cores with a table of their own. Good until `layout`
+    /// changes.
     #[inline]
-    pub(crate) fn code(&self, address: u32) -> Option<u32> {
+    pub fn position(&self, address: u32) -> Option<(u32, Access)> {
+        Some((self.find(address)? as u32, self.access(address)?))
+    }
+
+    /// Position in `bytes` of an instruction, if there may be one at this address.
+    #[inline]
+    pub fn code(&self, address: u32) -> Option<u32> {
         let entry = self.pages[(address >> PAGE_BITS) as usize];
         (entry & EXECUTE != 0).then_some(entry & !OFFSET | address & OFFSET)
     }
 
     /// All bytes, for reading instructions at the positions `code` returns.
-    pub(crate) fn bytes(&self) -> &[u8] {
+    pub fn bytes(&self) -> &[u8] {
         &self.data
     }
 
     /// Changes with every change to decoded bytes. Decoded instructions are only good for the number they were made
     /// under.
     #[inline(always)]
-    pub(crate) fn contents(&self) -> u64 {
+    pub fn contents(&self) -> u64 {
         self.contents
     }
 
     /// Changes with every change of the mappings.
     #[inline(always)]
-    pub(crate) fn layout(&self) -> u64 {
+    pub fn layout(&self) -> u64 {
         self.layout
     }
 
     /// A core has decoded these bytes.
-    pub(crate) fn mark(&mut self, at: u32, length: u32) {
+    pub fn mark(&mut self, at: u32, length: u32) {
         for word in at / 4..(at + length).div_ceil(4) {
             if let Some(bits) = self.decoded.get_mut(word as usize / 64) {
                 if *bits == 0 {
