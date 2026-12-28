@@ -179,7 +179,14 @@ impl Desk {
         let name = match (&target, &self.keep) {
             (Target::Running(name), _) => name.clone(),
             (_, Keep::Here) => self.start_here(args, &target)?,
-            (_, Keep::Apart(program)) => load_apart(program, given, &target)?,
+            (_, Keep::Apart(program)) => match load_apart(program, given, &target) {
+                Ok(name) => name,
+                // somebody else was quicker by a moment
+                Err(why) => match target_again(&target) {
+                    Some(name) => name,
+                    None => return Err(why),
+                },
+            },
         };
         self.choose(&name);
         let mut result = Map::new();
@@ -293,6 +300,12 @@ fn target(args: &Args) -> Result<Target, String> {
     }
     let name = wanted.unwrap_or_else(|| project.name());
     Ok(Target::Project { project, name, is_new })
+}
+
+/// The session that runs the project after all.
+fn target_again(target: &Target) -> Option<String> {
+    let Target::Project { project, .. } = target else { return None };
+    project.running().filter(|session| Remote::connect(session).is_ok())
 }
 
 /// Starts a program that keeps the board, and waits until it answers.

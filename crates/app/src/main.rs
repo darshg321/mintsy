@@ -199,13 +199,14 @@ fn keep(given: &Map<String, Value>, patience: Option<Duration>) -> Result<ExitCo
     let desk = Desk::new(Keep::Here, Some(page::start));
     let command = find("load").ok_or("no command load")?;
     let args = Args::new(command.name, command.args, given.clone())?;
+    // before anybody can see the board: from now on it ends in order
+    let end = linux::catch_end();
     let name = desk.load_here(&args)?;
     let sessions = desk.call("sessions", Map::new())?;
     let page = sessions["sessions"].as_array().into_iter().flatten().find(|session| session["name"] == name.as_str());
     println!("{name}  {}", page.and_then(|session| session["page"].as_str()).unwrap_or("without a page"));
     print!("{}", text::render(&desk.call("findings", Map::new())?));
     println!("Stop with Ctrl-C, or `boardsim stop` from elsewhere.");
-    let end = linux::catch_end();
     while desk.count() > 0 && !end.load(Ordering::Relaxed) {
         if patience.is_some_and(|patience| is_forgotten(&desk, patience)) {
             break;
