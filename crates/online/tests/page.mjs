@@ -11,6 +11,8 @@ const site = await serve(folder, asked);
 const browser = await Browser.start();
 const picture = async name => pictures && (await browser.pause(300), await browser.picture(path.join(pictures, `${name}.png`)));
 const about = () => browser.run("boardsim.about()");
+/** What the display counts: it changes with every other picture on it. */
+const lights = () => browser.run("JSON.stringify(boardsim.about().parts.DS1)");
 const seconds = since => ((performance.now() - since) / 1000).toFixed(2);
 const step = async (name, does) => {
   const start = performance.now();
@@ -48,6 +50,10 @@ try {
     await picture("2-find");
     await browser.key("Enter", { number: 13 });
     await browser.pause(400);
+    const before = await lights();
+    // the chosen button has the keyboard: space holds it down
+    await browser.key(" ", { code: "Space", text: " ", number: 32 });
+    await browser.until(`JSON.stringify(boardsim.about().parts.DS1) !== ${JSON.stringify(before)}`, 10);
     await picture("3-chosen");
   });
 

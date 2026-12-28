@@ -110,8 +110,8 @@ export class Browser {
     await this.send("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", text, ...about });
     await this.send("Input.dispatchKeyEvent", { type: "keyUp", ...about });
   }
-  type(text) {
-    return this.send("Input.insertText", { text });
+  async type(text) {
+    for (const letter of text) await this.key(letter, { text: letter });
   }
   /** Drops files or folders of this computer on the page. */
   async drop(files, x = 400, y = 300) {
