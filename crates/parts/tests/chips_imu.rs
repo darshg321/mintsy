@@ -471,5 +471,6 @@ fn the_wrong_spi_mode_reads_garbage() {
     };
     assert_eq!([0, 3].map(|mode| who(mode, None)), [(0x47, false); 2]);
     assert_eq!([1, 2].map(|mode| who(mode, Some(0x10))), [(0x47, false); 2]);
-    assert!([1, 2].map(|mode| who(mode, None)).iter().all(|(id, found)| *id != 0x47 && *found));
+    let wrong = [1, 2].map(|mode| who(mode, None));
+    assert!(wrong.iter().all(|(id, found)| *id != 0x47 && *found), "{wrong:?}");
 }

@@ -2,7 +2,7 @@
 //!
 //! There is one model for all of them. What a chip does is written in its entry in `library/logic/` the way its
 //! datasheet writes it, as function tables; what its pins need and deliver comes from the entry of its family.
-use board::{Ctx, Level, Ns, Part, PartSpec, PinId, SerialByte, Severity, Wave};
+use board::{Clock, Ctx, Level, Ns, Part, PartSpec, PinId, SerialByte, Severity, Wave};
 use library::logic::{Out, Row};
 use library::{Cell as CellText, Library};
 use serde_json::{Map, Value, json};
@@ -116,6 +116,8 @@ struct Node {
     side: usize,
     is_input: bool,
     is_output: bool,
+    /// Feeds a flip-flop, which needs every edge. The others pass clocks, characters and bursts on in one piece.
+    by_edge: bool,
 }
 
 pub(crate) struct Logic {
@@ -198,7 +200,7 @@ impl Logic {
         }
         let pin = if name.starts_with('.') { None } else { ctx.soldered_pin(&name) };
         let side = usize::from(self.two_supplies && name.trim_start_matches(|c: char| c.is_ascii_digit()).starts_with('B'));
-        self.nodes.push(Node { name, pin, side, is_input: false, is_output: false });
+        self.nodes.push(Node { name, pin, side, is_input: false, is_output: false, by_edge: false });
         self.nodes.len() - 1
     }
 
@@ -223,6 +225,7 @@ impl Logic {
                     let outputs: Vec<usize> = outputs.into_iter().map(|name| self.node(ctx, name)).collect();
                     for node in &inputs {
                         self.nodes[*node].is_input = true;
+                        self.nodes[*node].by_edge |= clocks != 0;
                     }
                     for node in &outputs {
                         self.nodes[*node].is_output = true;
@@ -336,6 +339,10 @@ impl Logic {
         }
     }
 
+    /// Outputs that follow an input right now, for something that travels in one piece.
+    fn followers_of(&self, pin: PinId) -> Vec<(PinId, bool)> {
+        self.node_at(pin).filter(|index| !self.nodes[*index].by_edge).map_or_default(|index| self.followers(index))
+    }
     /// Outputs that follow an input right now, and whether they are its opposite.
     fn followers(&self, index: usize) -> Vec<(PinId, bool)> {
         let mut found = Vec::new();
@@ -406,6 +413,13 @@ impl Part for Logic {
             self.cells.clear();
             return;
         }
+        for node in &self.nodes {
+            match node.pin.filter(|_| node.is_input) {
+                Some(pin) if node.by_edge => ctx.want_edges(pin, true),
+                Some(pin) => ctx.want_bits(pin, true),
+                None => {}
+            }
+        }
         let wanted: &[&str] = if self.two_supplies { &["VCCA", "VCCB"] } else { &["VCC"] };
         let ground = ctx.soldered_pin("GND");
         for supply in wanted {
@@ -461,15 +475,26 @@ impl Part for Logic {
     }
 
     fn on_serial(&mut self, ctx: &mut Ctx, pin: PinId, byte: SerialByte) {
-        let Some(index) = self.node_at(pin) else { return };
-        for (output, opposite) in self.followers(index) {
+        for (output, opposite) in self.followers_of(pin) {
             ctx.send_serial(output, SerialByte { inverted: byte.inverted != opposite, ..byte });
         }
     }
 
+    fn on_clock(&mut self, ctx: &mut Ctx, pin: PinId, clock: Option<&Clock>) {
+        for (output, opposite) in self.followers_of(pin) {
+            match clock {
+                Some(clock) => ctx.send_clock(output, Clock { rising: clock.rising != opposite, ..*clock }),
+                None => {
+                    if let Some(node) = self.node_at(output) {
+                        self.drive(ctx, output, self.nodes[node].side, self.driven[node]);
+                    }
+                }
+            }
+        }
+    }
+
     fn on_wave(&mut self, ctx: &mut Ctx, pin: PinId, wave: &Rc<Wave>) {
-        let Some(index) = self.node_at(pin) else { return };
-        for (output, opposite) in self.followers(index) {
+        for (output, opposite) in self.followers_of(pin) {
             let mut wave = Wave::clone(wave);
             wave.idle_high ^= opposite;
             wave.edges.iter_mut().for_each(|(_, level)| *level ^= opposite);
@@ -493,8 +518,7 @@ impl Part for Logic {
         json!({
             "chip": self.title, "inputs": inputs, "outputs": outputs,
             "leaves_out": "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip \
-                           at random. SPI and I2C bytes sent by a peripheral do not pass through or clock it; levels, UART \
-                           characters and pulse trains do",
+                           at random",
         })
     }
 }

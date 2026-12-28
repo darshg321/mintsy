@@ -17,6 +17,7 @@ stm32f4 = { path = "crates/stm32f4" }
 esp32s3 = { path = "crates/esp32s3" }
 machine = { path = "crates/machine" }
 parts = { path = "crates/parts" }
+usb = { path = "crates/usb" }
 msp = { path = "crates/msp" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -564,8 +564,8 @@ impl Cpu {
 
                     Kind::Pie => match self.vector_op(mem, bus, op, now!()) {
                         Ok(()) => after_access!(),
-                        Err(crate::vector::Failure::Fault(fault)) => fault!(fault),
-                        Err(crate::vector::Failure::Unknown) => {
+                        Err(crate::transfer::Failure::Fault(fault)) => fault!(fault),
+                        Err(crate::transfer::Failure::Unknown) => {
                             let here = here!();
                             let reason = format!("the instruction `{}` is not simulated", crate::disasm::text(op, pc, 3));
                             pc = pc.wrapping_add(here.offset.into());

@@ -1,12 +1,13 @@
 //! USART1 to USART6 (RM0090 chapter 30), asynchronous mode.
 //!
-//! Whole characters travel over the board. One is delivered when its last stop bit ends.
+//! Whole characters travel over the board. One is delivered when its last stop bit ends. Characters that an FPGA or other
+//! firmware makes of single edges are read by the board as 8N1 at our speed (`Fabric::listen`).
 use crate::alternate::Signal;
 use crate::dma::NO_STREAM;
 use crate::events::{NEVER, slot};
 use crate::gpio::Output;
 use crate::soc::Soc;
-use board::{SerialByte, Severity};
+use board::{PinId, SerialByte, Severity};
 use cortexm::{Cycles, Memory};
 
 const FE: u32 = 1 << 1;
@@ -57,6 +58,8 @@ pub(crate) struct Usart {
     idle_at: Option<Cycles>,
     pub rx_stream: u8,
     pub tx_stream: u8,
+    /// Pad and speed at which the board listens for us.
+    listens: Option<(PinId, u32)>,
 }
 
 impl Usart {
@@ -75,6 +78,7 @@ impl Usart {
             idle_at: None,
             rx_stream: NO_STREAM,
             tx_stream: NO_STREAM,
+            listens: None,
         }
     }
 
@@ -151,11 +155,31 @@ impl Usart {
 impl Soc {
     pub(crate) fn usart_reset(&mut self, mem: &mut Memory, n: usize) {
         let (rx_stream, tx_stream) = (self.usart[n].rx_stream, self.usart[n].tx_stream);
-        self.usart[n] = Usart { rx_stream, tx_stream, ..Usart::new() };
+        let listens = self.usart[n].listens;
+        self.usart[n] = Usart { rx_stream, tx_stream, listens, ..Usart::new() };
+        self.usart_listen(n);
         self.events.set(slot::USART + n, NEVER);
         self.set_irq(IRQ[n], false);
         self.gpio_apply_signal(Signal::UsartTx(n as u8));
         self.pump(mem);
+    }
+
+    /// The receiver was set up, moved to another pad or switched off.
+    pub(crate) fn usart_listen(&mut self, n: usize) {
+        let u = &self.usart[n];
+        let signal = if u.cr3 & HDSEL == 0 { Signal::UsartRx(n as u8) } else { Signal::UsartTx(n as u8) };
+        let pad = self.gpio.pad(signal).filter(|_| u.on(RE) && u.brr != 0);
+        let new = pad.map(|pad| (pad, self.usart_baud(n)));
+        let old = std::mem::replace(&mut self.usart[n].listens, new);
+        if old == new {
+            return;
+        }
+        if let Some((pad, _)) = old {
+            self.fabric.listen(pad, None);
+        }
+        if let Some((pad, baud)) = new {
+            self.fabric.listen(pad, Some((baud, false)));
+        }
     }
 
     /// HCLK cycles per bit.
@@ -363,6 +387,9 @@ impl Soc {
             0x14 => u.cr3 = value,
             0x18 => u.gtpr = value,
             _ => {}
+        }
+        if matches!(offset, 0x08 | 0x0C | 0x14) {
+            self.usart_listen(n);
         }
         if before != self.usart[n].idle_level() {
             self.gpio_apply_signal(Signal::UsartTx(n as u8));

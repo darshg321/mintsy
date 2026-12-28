@@ -1,5 +1,6 @@
 //! Replays test vectors made with an independent implementation, Espressif's QEMU for the ESP32-S3.
-//! `XTENSA_VECTORS=file cargo test -p xtensa vectors_from -- --nocapture` replays another file instead. The generator is a
+//! `XTENSA_VECTORS=file cargo test -p xtensa vectors_from -- --nocapture` replays another file instead, and with `XTENSA_SHOW` one
+//! can ask for more than the first 40 differences. The generator is a
 //! development tool outside the crate, `.spike/xtensa/q/gen.py`.
 //!
 //! A line is `seed code [change ...]`: the seed gives the state (`Random::start`), the code runs, and the changes are what
@@ -12,10 +13,10 @@ use std::fmt::Write;
 use crate::cpu::Cpu;
 use crate::{Access, Bus, BusError, Cycles, Memory, Stop, Width, sr};
 
-const VECTORS: u32 = 0x4037_8000;
+pub(crate) const VECTORS: u32 = 0x4037_8000;
 pub(crate) const EXIT: u32 = 0x4037_8800;
 pub(crate) const CODE: u32 = 0x4038_0000;
-const DATA: u32 = 0x3FC9_4000;
+pub(crate) const DATA: u32 = 0x3FC9_4000;
 /// Offsets of the vectors, in the order of their numbers in the test vectors, which start at 1.
 const OFFSETS: [u32; 15] = [0, 0x40, 0x80, 0xC0, 0x100, 0x140, 0x180, 0x1C0, 0x200, 0x240, 0x280, 0x2C0, 0x300, 0x340, 0x3C0];
 
@@ -144,7 +145,8 @@ fn state(cpu: &Cpu, mem: &Memory) -> BTreeMap<String, u128> {
     numbered("r", &cpu.ar);
     numbered("f", &cpu.f);
     numbered("m", &cpu.m);
-    let user: Vec<u32> = (0..19).map(|number| cpu.vector.read(number)).collect();
+    // the generator does not look at GPIO_OUT; its vectors read it with RUR
+    let user: Vec<u32> = (0..19).map(|number| if number == sr::GPIO_OUT { 0 } else { cpu.vector.read(number) }).collect();
     numbered("u", &user);
     for (index, q) in cpu.vector.q.iter().enumerate() {
         all.insert(format!("q{index}"), *q);
@@ -246,6 +248,7 @@ fn replay(line: &str, mem: &mut Memory, step: bool) -> String {
 /// Returns the number of lines.
 fn replay_all(text: &str) -> usize {
     let mut mem = memory();
+    let shown = std::env::var("XTENSA_SHOW").map_or(40, |count| count.parse().unwrap());
     let (mut cases, mut failures) = (0, 0);
     for line in text.lines() {
         cases += 1;
@@ -253,7 +256,7 @@ fn replay_all(text: &str) -> usize {
             let problem = replay(line, &mut mem, step);
             if !problem.is_empty() {
                 failures += 1;
-                if failures <= 40 {
+                if failures <= shown {
                     let code = hex(line.split(' ').nth(1).unwrap());
                     println!("{line}\n   step {step}:{problem}\n   {}", listing(&code));
                 }
@@ -298,4 +301,12 @@ fn integer_vectors() {
 fn float_vectors() {
     let cases = replay_all(include_str!("../testdata/float.txt"));
     assert!(cases >= 2500, "only {cases} vectors");
+}
+
+/// Five of every instruction of the vector extension but GET_GPIO_IN, SLCXXP, SRCXXP, BITREV, LDXQ and STXQ, for which QEMU is no
+/// reference. Those and everything else it does differently from the manual are in `vector_tests` and `fft_test`.
+#[test]
+fn vector_vectors() {
+    let cases = replay_all(include_str!("../testdata/vector.txt"));
+    assert!(cases >= 1100, "only {cases} vectors");
 }

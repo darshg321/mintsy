@@ -1,0 +1,189 @@
+//! The computer: it notices what is plugged in and has a serial port for everything that is one.
+use crate::cdc_acm::CdcAcm;
+use crate::descriptors::{Description, Enumeration};
+use crate::ftdi_sio::FtdiSio;
+use crate::port::Port;
+use crate::transfer::SETTLE;
+use crate::{Board, Settings};
+use board::{Line, Ns, UsbFunction};
+
+enum Driver {
+    Ftdi(FtdiSio),
+    Cdc(CdcAcm),
+}
+
+impl Driver {
+    fn for_device(device: &Description) -> Option<Self> {
+        FtdiSio::new(device).map(Self::Ftdi).or_else(|| CdcAcm::new(device).map(Self::Cdc))
+    }
+    fn count(&self) -> usize {
+        match self {
+            Self::Ftdi(driver) => driver.count(),
+            Self::Cdc(driver) => driver.count(),
+        }
+    }
+    fn name(&self, index: usize) -> String {
+        match self {
+            Self::Ftdi(driver) => driver.name(index),
+            Self::Cdc(driver) => driver.name(index),
+        }
+    }
+    fn poll(&mut self, device: &mut dyn UsbFunction, index: usize, port: &mut Port) {
+        match self {
+            Self::Ftdi(driver) => driver.poll(device, index, port),
+            Self::Cdc(driver) => driver.poll(device, index, port),
+        }
+    }
+}
+
+enum State {
+    Absent,
+    /// It appeared at this time.
+    New(Ns),
+    Asked(Enumeration),
+    /// It did not answer properly. Nothing more happens until it is plugged in again.
+    Broken,
+    Known(Box<Description>, Option<Driver>),
+}
+
+struct Device {
+    reference: String,
+    state: State,
+}
+
+/// Drives everything on a board that a computer can drive. Call `poll` often: data moves only then.
+pub struct Computer {
+    devices: Vec<Device>,
+    ports: Vec<Port>,
+    /// How many ports there are of each kind, for their names.
+    names: [usize; 2],
+    /// Settings that ports without a driver here have been told.
+    told: Vec<Option<Settings>>,
+}
+
+/// Chips whose USB side is not simulated look like this to the system: "ttyUSB" for their own drivers.
+const USB: usize = 0;
+const ACM: usize = 1;
+
+impl Computer {
+    /// Looks for ports at all these parts.
+    pub fn new<'a>(board: &mut dyn Board, references: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut computer = Self { devices: Vec::new(), ports: Vec::new(), names: [0; 2], told: Vec::new() };
+        for reference in references {
+            if board.usb(reference, &mut |_| ()) {
+                computer.devices.push(Device { reference: reference.to_owned(), state: State::Absent });
+                continue;
+            }
+            for index in 0.. {
+                let mut name = String::new();
+                if !board.serial(reference, index, &mut |port| name = port.name()) {
+                    break;
+                }
+                computer.add_port(name, USB, reference, index);
+            }
+        }
+        computer
+    }
+
+    fn add_port(&mut self, name: String, kind: usize, reference: &str, index: usize) -> &mut Port {
+        let path = format!("/dev/tty{}{}", ["USB", "ACM"][kind], self.names[kind]);
+        self.names[kind] += 1;
+        self.told.push(None);
+        self.ports.push(Port::new(name, path, reference, index));
+        let last = self.ports.len() - 1;
+        &mut self.ports[last]
+    }
+
+    /// Serial ports, also those of devices that have been unplugged since. New ones come at the end.
+    pub fn ports(&self) -> &[Port] {
+        &self.ports
+    }
+    pub fn port(&mut self, index: usize) -> Option<&mut Port> {
+        self.ports.get_mut(index)
+    }
+    /// The USB devices that are plugged in and configured, with the part each one is.
+    pub fn devices(&self) -> impl Iterator<Item = (&str, &Description)> {
+        self.devices.iter().filter_map(|device| match &device.state {
+            State::Known(description, _) => Some((device.reference.as_str(), description.as_ref())),
+            _ => None,
+        })
+    }
+    /// Something has just appeared and is not configured yet.
+    pub fn is_busy(&self) -> bool {
+        self.devices.iter().any(|device| matches!(device.state, State::New(_) | State::Asked(_)))
+    }
+
+    /// Looks after all devices.
+    pub fn poll(&mut self, board: &mut dyn Board) {
+        let now = board.now();
+        for at in 0..self.devices.len() {
+            self.follow(board, at, now);
+        }
+        for (port, told) in self.ports.iter_mut().zip(&mut self.told).filter(|(port, _)| port.device.is_none()) {
+            let (part, index) = (port.part.clone(), port.index);
+            board.serial(&part, index, &mut |chip| {
+                port.ready = chip.ready();
+                if !port.open {
+                    *told = None;
+                    chip.take();
+                    return;
+                }
+                if told.replace(port.settings) != Some(port.settings) {
+                    chip.configure(Line { baud: port.settings.baud, dtr: port.settings.dtr, rts: port.settings.rts });
+                }
+                if !port.to_board.is_empty() {
+                    chip.send(port.to_board.make_contiguous());
+                    port.to_board.clear();
+                }
+                port.receive(&chip.take());
+            });
+        }
+    }
+
+    fn follow(&mut self, board: &mut dyn Board, at: usize, now: Ns) {
+        let Self { devices, ports, .. } = self;
+        let Device { reference, state } = &mut devices[at];
+        let mut found = None;
+        board.usb(reference, &mut |device| {
+            if !device.attached() {
+                if !matches!(state, State::Absent) {
+                    *state = State::Absent;
+                    ports.iter_mut().filter(|port| port.part == *reference).for_each(|port| port.ready = false);
+                }
+                return;
+            }
+            match state {
+                State::Absent => *state = State::New(now),
+                State::New(since) if now >= *since + SETTLE => *state = State::Asked(Enumeration::new()),
+                State::New(_) | State::Broken => {}
+                State::Asked(questions) => match questions.poll(device) {
+                    None => {}
+                    Some(Ok(description)) => found = Some(description),
+                    Some(Err(_)) => *state = State::Broken,
+                },
+                State::Known(_, driver) => {
+                    let Some(driver) = driver else { return };
+                    for port in ports.iter_mut().filter(|port| port.part == *reference) {
+                        driver.poll(device, port.index, port);
+                    }
+                }
+            }
+        });
+        if let Some(description) = found {
+            let reference = reference.clone();
+            let driver = Driver::for_device(&description);
+            let kind = if matches!(driver, Some(Driver::Cdc(_))) { ACM } else { USB };
+            for index in 0..driver.as_ref().map_or(0, Driver::count) {
+                let name = driver.as_ref().map_or_else(String::new, |driver| driver.name(index));
+                // the same device again gets its old ports
+                let old = self.ports.iter().position(|port| port.part == reference && port.index == index);
+                let port = match old {
+                    Some(old) => &mut self.ports[old],
+                    None => self.add_port(format!("{reference}{name}"), kind, &reference, index),
+                };
+                (port.device, port.ready) = (Some(description.clone()), true);
+            }
+            self.devices[at].state = State::Known(Box::new(description), driver);
+        }
+    }
+}

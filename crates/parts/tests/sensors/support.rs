@@ -1,5 +1,5 @@
 //! A chip from the library on a bench.
-use crate::chips_support::{Bench, MS, US, part, resistor};
+use crate::chips_support::{BY_EDGES, Bench, MS, US, part, resistor};
 use board::{I2cResult, PartSpec, PinSpec};
 use library::{Condition, Library, pattern};
 use serde_json::{Value, json};
@@ -76,6 +76,9 @@ pub fn coil(reference: &str, a: &str, b: &str) -> PartSpec {
 impl Bench {
     /// `out`, repeated start, `count` bytes: for register addresses of two bytes.
     pub fn i2c_ask(&mut self, address: u8, out: &[u8], count: usize) -> Option<Vec<u8>> {
+        if BY_EDGES {
+            return self.i2c_ask_by_edges(address, out, count);
+        }
         let (scl, sda) = (Some(self.pin("SCK")), Some(self.pin("MOSI")));
         let ok = self.fabric.i2c_start(scl, sda, address, false) == I2cResult::Ack
             && out.iter().all(|byte| self.fabric.i2c_write(scl, *byte))

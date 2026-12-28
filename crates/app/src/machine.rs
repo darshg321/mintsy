@@ -68,7 +68,8 @@ pub fn load(path: &Path, faults: &[String]) -> Result<Loaded, String> {
 }
 
 fn start(loaded: &Loaded) -> Result<Box<dyn Sim>, String> {
-    let machine = Machine::new(&loaded.spec, parts::model, &loaded.programs)?;
+    let mut machine = Machine::new(&loaded.spec, parts::model, &loaded.programs)?;
+    usb::load_programs(&mut machine);
     let port = machine.ports().first().cloned();
     let checks = loaded.checks.iter().chain(&loaded.copper.findings).cloned().collect();
     Ok(Box::new(RealSim { machine, port, checks }))
