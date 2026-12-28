@@ -64,6 +64,8 @@ pub struct Live {
     /// By processor.
     pub status: Value,
     pub terminals: Vec<Terminal>,
+    /// Which USB devices are not in this computer, and why, if somebody may expect them there.
+    pub kept_out: Option<String>,
     /// Pictures of displays and monitors, by reference.
     pub screens: BTreeMap<String, Arc<Screen>>,
     pub ended: bool,
@@ -374,6 +376,7 @@ impl Runner {
             describe,
             status: world.status(),
             terminals: world.ports(),
+            kept_out: world.not_in_this_computer(),
             screens: self.screens.clone(),
             ended: self.ended,
         };

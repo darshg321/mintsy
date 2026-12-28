@@ -4,17 +4,20 @@
 //! computer. It gets a connected socket and expects the device at the other end (`usbip`); here that is the simulated
 //! chip in this very process. The kernel then does what it does with real devices: it finds them, starts its drivers and
 //! makes the files in `/dev`.
+use crate::acts::Acts;
 use crate::pace::Pace;
 use crate::sleep::Sleep;
 use crate::usbip::Device;
+use crate::watchdog::Watchdog;
 use crate::{Board, FRAME};
 use board::{Control, Ns};
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::io::{self, Read, Write};
+use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Where the controller is, once its driver is loaded.
@@ -30,6 +33,11 @@ const GREETING: Duration = Duration::from_millis(1500);
 /// The kernel asks devices one after the other and is patient with each: one that never answers would keep all others waiting for
 /// more than a minute. So a device gets its first question here, for the device descriptor, and is plugged in when it answers.
 const HELLO: [u8; 8] = [0x80, 6, 0, 1, 0, 0, 18, 0];
+/// The question for the first configuration, which says what kind of device it is. Its head has nine bytes, with the length of all.
+const fn configuration([low, high]: [u8; 2]) -> [u8; 8] {
+    [0x80, 6, 0, 2, 0, 0, low, high]
+}
+const HEAD: [u8; 8] = configuration([9, 0]);
 /// USB 2.0, 9.2.6.4: 500 ms until the data comes; a device may still be starting.
 const SILENCE: Ns = 1_000_000_000;
 /// When a device could not be plugged in, or was pulled from the other side, this passes before the next try.
@@ -160,9 +168,31 @@ fn collect(folder: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
+/// Our end of a line to the kernel. The watchdog knows it too, but does not keep it open.
+#[derive(Debug)]
+struct Wire(Arc<UnixStream>);
+impl Read for Wire {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        (&*self.0).read(buffer)
+    }
+}
+impl Write for Wire {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        (&*self.0).write(data)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        (&*self.0).flush()
+    }
+}
+impl AsRawFd for Wire {
+    fn as_raw_fd(&self) -> RawFd {
+        self.0.as_raw_fd()
+    }
+}
+
 struct Plugged {
     port: u32,
-    device: Device<UnixStream>,
+    device: Device<Wire>,
     /// On the clock of the computer, which is the one that counts here.
     since: Instant,
     /// The kernel has asked it something.
@@ -175,6 +205,10 @@ struct Cable {
     again: Ns,
     /// When it got its first question.
     asked: Option<Ns>,
+    /// The next one.
+    question: [u8; 8],
+    /// It stays out, because it would do something by itself.
+    acts: Option<Acts>,
     /// The port it was on before the computer slept.
     left: Option<u32>,
     trouble: Option<String>,
@@ -190,6 +224,8 @@ pub struct Connection {
     pub files: Vec<PathBuf>,
     /// Why it is not plugged in although it should be.
     pub trouble: Option<String>,
+    /// It waits until somebody asks for it: see `Cables::only_quiet`.
+    pub acts: Option<Acts>,
 }
 
 /// The cables between the board and this computer: one for each part with a USB device port. A device is plugged in as
@@ -198,6 +234,9 @@ pub struct Cables {
     hub: Hub,
     cables: Vec<Cable>,
     sleep: Sleep,
+    watchdog: Watchdog,
+    only_quiet: bool,
+    changed: bool,
 }
 
 impl Cables {
@@ -212,10 +251,34 @@ impl Cables {
             plugged: None,
             again: 0,
             asked: None,
+            question: HELLO,
+            acts: None,
             left: None,
             trouble: None,
         };
-        Self { hub, cables: references.into_iter().filter(has_one).map(cable).collect(), sleep }
+        let (cables, watchdog) = (references.into_iter().filter(has_one).map(cable).collect(), Watchdog::new(sleep.sign()));
+        Self { hub, cables, sleep, watchdog, only_quiet: false, changed: false }
+    }
+    /// Keeps devices out that would do something by themselves to whoever sits at this computer. For boards that are plugged in
+    /// without anybody having asked for it.
+    #[must_use]
+    pub fn only_quiet(self) -> Self {
+        Self { only_quiet: true, ..self }
+    }
+    /// Somebody has asked for all of them.
+    pub fn let_all_in(&mut self) {
+        self.only_quiet = false;
+        for cable in &mut self.cables {
+            self.changed |= cable.acts.take().is_some();
+        }
+    }
+    /// Parts whose devices stay out for now, and what they are.
+    pub fn kept_out(&self) -> impl Iterator<Item = (&str, Acts)> {
+        self.cables.iter().filter_map(|cable| Some((cable.reference.as_str(), cable.acts?)))
+    }
+    /// Whether others stay out than when this was asked last.
+    pub fn take_change(&mut self) -> bool {
+        std::mem::take(&mut self.changed)
     }
 
     /// Lets the kernel and the chips have what they have for each other. Call it often: data moves only then, a packet per
@@ -223,19 +286,26 @@ impl Cables {
     /// coming back soon.
     pub fn poll(&mut self, board: &mut dyn Board) -> bool {
         if self.sleep.is_coming() {
+            self.watchdog.is_alive();
             self.leave();
             return false;
         }
         self.sleep.hold();
+        self.watchdog.is_alive();
         let now = board.now();
         let mut busy = false;
         let mut waits = self.cables.iter().any(|cable| cable.plugged.as_ref().is_some_and(|plugged| !plugged.greeted));
         for cable in &mut self.cables {
-            let Cable { reference, plugged, again, asked, trouble, .. } = cable;
+            let Cable { reference, plugged, again, asked, question, acts, trouble, .. } = cable;
             board.usb(reference, &mut |device| {
                 if !device.attached() {
                     // the line closes, and the kernel sees the device leave
-                    (*plugged, *asked, *trouble) = (None, None, None);
+                    (*plugged, *asked, *question, *trouble) = (None, None, HELLO, None);
+                    // it may come back as something else: many boards are a disk only while they get a new program
+                    self.changed |= acts.take().is_some();
+                    return;
+                }
+                if acts.is_some() {
                     return;
                 }
                 if plugged.as_ref().is_some_and(|plugged| !plugged.greeted && plugged.since.elapsed() > GREETING) {
@@ -243,17 +313,37 @@ impl Cables {
                 }
                 if plugged.is_none() && now >= *again && !waits {
                     let since = *asked.get_or_insert(now);
-                    if device.control(HELLO, &[]) == Control::Later {
+                    let answer = device.control(*question, &[]);
+                    if answer == Control::Later {
                         let is_silent = now > since + SILENCE;
                         *trouble = is_silent
                             .then(|| "it is plugged in but does not answer: its program does not run its USB port".into());
                         busy |= !is_silent;
                         return;
                     }
-                    *asked = None;
+                    if let (Control::Done(said), true) = (&answer, self.only_quiet) {
+                        let next = match *said.as_slice() {
+                            _ if *question == HELLO => Some(HEAD),
+                            [_, _, low, high, ..] if *question == HEAD => Some(configuration([low, high])),
+                            _ => None,
+                        };
+                        if let Some(next) = next {
+                            (*question, busy) = (next, true);
+                            return;
+                        }
+                        *acts = Acts::of(said);
+                    }
+                    (*asked, *question) = (None, HELLO);
+                    if acts.is_some() {
+                        (self.changed, *trouble) = (true, None);
+                        return;
+                    }
                     waits = true;
                     match connect(&self.hub, device.is_high_speed()) {
-                        Ok(new) => (*plugged, *trouble) = (Some(new), None),
+                        Ok(new) => {
+                            self.watchdog.add(&new.device.line().0);
+                            (*plugged, *trouble) = (Some(new), None);
+                        }
                         Err(error) => (*again, *trouble) = (now + PAUSE, Some(error.to_string())),
                     }
                 }
@@ -294,6 +384,7 @@ impl Cables {
             plugged: cable.plugged.is_some(),
             files: cable.plugged.as_ref().map_or_else(Vec::new, |plugged| self.hub.files(plugged.port)),
             trouble: cable.trouble.clone(),
+            acts: cable.acts,
         };
         self.cables.iter().map(connection).collect()
     }
@@ -303,7 +394,7 @@ fn connect(hub: &Hub, high_speed: bool) -> io::Result<Plugged> {
     let (ours, theirs) = UnixStream::pair()?;
     ours.set_nonblocking(true)?;
     let port = hub.plug(&theirs, high_speed)?;
-    Ok(Plugged { port, device: Device::new(ours), since: Instant::now(), greeted: false })
+    Ok(Plugged { port, device: Device::new(Wire(Arc::new(ours))), since: Instant::now(), greeted: false })
 }
 
 /// How long the board runs at a time while nobody uses its devices.
@@ -484,7 +575,7 @@ mod tests {
         let mut plugged = connect(&hub, false).unwrap();
         let (line, _kernel) = UnixStream::pair().unwrap();
         line.set_nonblocking(true).unwrap();
-        plugged.device = Device::new(line);
+        plugged.device = Device::new(Wire(Arc::new(line)));
         cables.cables[0].plugged = Some(plugged);
         fs::write(file("status"), table.replace("0002 004", "0002 006")).unwrap();
         cables.poll(&mut Bench(0, Port));
@@ -502,6 +593,53 @@ mod tests {
         fs::remove_file(&signal).unwrap();
         until(&mut cables, |_| !fs::read_to_string(file("attach")).unwrap().is_empty());
         assert!(cables.sleep.is_held(), "for the next time");
+    }
+
+    /// Nobody has asked for it, and it could type.
+    #[test]
+    fn what_acts_by_itself_waits_until_somebody_asks_for_it() {
+        /// Whether its pull-up is on, and the class of its interface.
+        struct Kind(bool, u8);
+        impl UsbFunction for Kind {
+            fn attached(&self) -> bool {
+                self.0
+            }
+            fn control(&mut self, setup: [u8; 8], _data: &[u8]) -> Control {
+                let all = [9, 2, 18, 0, 1, 1, 0, 0x80, 50, 9, 4, 0, 0, 0, self.1, 0, 0, 0];
+                let length = usize::from(u16::from_le_bytes([setup[6], setup[7]]));
+                Control::Done(if setup[3] == 2 { all[..length.min(all.len())].to_vec() } else { vec![0; 18] })
+            }
+            fn bulk_out(&mut self, _endpoint: u8, _data: &[u8]) -> usize {
+                0
+            }
+            fn bulk_in(&mut self, _endpoint: u8, _limit: usize) -> Option<Vec<u8>> {
+                None
+            }
+        }
+        let fake = Fake::new("quiet");
+        let attached = || fs::read_to_string(fake.0.join("attach")).unwrap();
+        let mut bench = Bench(0, Kind(true, 8));
+        let mut cables = Cables::new(Hub::at(&fake.0).unwrap(), &mut bench, ["U1"]).only_quiet();
+        let look = |cables: &mut Cables, bench: &mut Bench<Kind>| (0..5).for_each(|_| _ = cables.poll(bench));
+        look(&mut cables, &mut bench);
+        assert_eq!((attached().as_str(), cables.kept_out().collect::<Vec<_>>()), ("", vec![("U1", Acts::Disk)]));
+        assert!(cables.take_change() && !cables.take_change());
+        // the disk has got its program, and comes back as a serial port
+        bench.1 = Kind(false, 0xFF);
+        look(&mut cables, &mut bench);
+        assert!(cables.take_change() && cables.kept_out().next().is_none());
+        bench.1.0 = true;
+        look(&mut cables, &mut bench);
+        assert!(!attached().is_empty() && cables.connections()[0].plugged);
+
+        fs::write(fake.0.join("attach"), "").unwrap();
+        let mut bench = Bench(0, Kind(true, 3));
+        let mut cables = Cables::new(Hub::at(&fake.0).unwrap(), &mut bench, ["U1"]).only_quiet();
+        look(&mut cables, &mut bench);
+        assert_eq!((attached().as_str(), cables.connections()[0].acts), ("", Some(Acts::Input)));
+        cables.let_all_in();
+        look(&mut cables, &mut bench);
+        assert!(!attached().is_empty() && cables.take_change());
     }
 
     /// The kernel would wait for it for more than a minute, and look after no other device.

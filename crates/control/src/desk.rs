@@ -290,13 +290,22 @@ impl Target {
 /// Switches the board on, on a thread of its own.
 fn start(args: &Args, target: &Target) -> Result<Session, String> {
     let running = !args.flag("paused");
+    let stays_out = args.flag("no_usb");
+    let ready = move |world: Result<World, String>| {
+        world.map(|mut world| {
+            if stays_out {
+                world.disconnect();
+            }
+            world
+        })
+    };
     if let Target::Project { project, name, .. } = target {
         let lock = project.lock(name).map_err(|who| format!("{} is running already as {who}", project.name()))?;
         let (project, faults, blank) = (project.clone(), args.texts("faults"), args.flag("blank"));
-        return Session::start(move || World::open(project, lock, faults, blank), running);
+        return Session::start(move || ready(World::open(project, lock, faults, blank)), running);
     }
     let plan = plan(args);
-    Session::start(move || World::new(plan), running)
+    Session::start(move || ready(World::new(plan)), running)
 }
 
 /// Finds the project of a board, or makes one.

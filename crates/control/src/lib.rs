@@ -13,6 +13,7 @@ mod desk;
 mod guest;
 mod keeper;
 mod line;
+mod plugged;
 pub mod progress;
 mod record;
 mod serial;

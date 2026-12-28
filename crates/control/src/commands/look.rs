@@ -195,7 +195,7 @@ pub fn overview(world: &mut World, full: bool) -> Value {
     let mut result = json!({
         "board": spec.name, "simulated": simulated(world), "library_lacks": missing_in(&world.loaded), "processors": status,
         "programs": programs, "plugs": plugs, "faults": spec.faults, "supplies": rails(spec), "screens": screens, "findings": findings,
-        "notes": world.loaded.notes, "usb_in_this_computer": world.cables.is_some(),
+        "notes": world.loaded.notes, "usb_in_this_computer": world.is_in_this_computer(),
     });
     if let Some(keeper) = &world.keeper {
         result["project"] = json!({ "name": keeper.project.name(), "folder": keeper.project.folder() });
@@ -206,7 +206,7 @@ pub fn overview(world: &mut World, full: bool) -> Value {
     if !next.is_empty() {
         result["next"] = json!(next);
     }
-    if let Some(why) = &world.unconnected {
+    if let Some(why) = world.not_in_this_computer() {
         result["why_not_in_this_computer"] = json!(why);
     }
     if full {

@@ -74,7 +74,7 @@ pub static TABLE: &[Entry] = &[
         Kind::One(&[("real", "As the real board"), ("half", "Half as fast"), ("tenth", "A tenth"), ("max", "As fast as this computer can")])),
     entry("simulation.bounce", BOARDS, "Contacts bounce", "Buttons and switches close several times within a few milliseconds, as real ones do",
         Kind::Flag(true)),
-    entry("simulation.usb", BOARDS, "Plug USB into this computer", "Every program finds the USB devices of a board as soon as it is on. It has to be allowed once: boardsim setup usb says how",
+    entry("simulation.usb", BOARDS, "Plug USB into this computer", "Every program finds the USB devices of a board as soon as it is on, but for keyboards, mice, disks and network adapters, which wait for \"usb connect\". If the computer is not set up for it: boardsim setup usb says how",
         Kind::Flag(true)),
     entry("library.folder", FOLDERS, "Your own parts", "Parts that you have made, for all boards",
         Kind::Folder("~/.config/boardsim/library")),

@@ -90,8 +90,12 @@ Closing the window switches the board off. While it is open, the commands below 
 A tool of your own, like a flasher, sees the board and no real device: `boardsim exec -- esptool ...` with the running board, which can be
 used meanwhile, or `boardsim exec BOARD -- esptool ...` with one that is switched on just for this.
 
-Every program on the computer sees the board's USB devices after `boardsim usb connect`. With the `.deb` whoever sits at the computer may do
-that. For the archive, and over ssh, an administrator allows it once: `boardsim setup usb` prints the commands. While they are connected the computer does not go to sleep; `boardsim usb disconnect` ends that.
+While a board runs, every program on the computer finds its USB devices as if the real board was plugged in: flashers, serial terminals, the
+maker's own tool. With the `.deb` this works for whoever sits at the computer; for the archive, and over ssh, an administrator allows it
+once, and `boardsim setup usb` prints the commands. Keyboards, mice, disks and network adapters would do something by themselves, so they
+wait for `boardsim usb connect`. `usb disconnect` takes the board out, `boardsim config simulation.usb false` ends all of it. When the
+computer goes to sleep the devices leave, as if somebody pulled the cable, and come back when it wakes; a program that has the port open
+has to open it again.
 
 ## The page
 

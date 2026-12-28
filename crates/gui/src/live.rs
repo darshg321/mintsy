@@ -248,6 +248,8 @@ pub struct Now {
     pub speed: Option<f64>,
     pub ratio: f64,
     pub trouble: Option<String>,
+    /// USB devices that wait outside of this computer, in one sentence.
+    pub kept_out: Option<String>,
     /// By net, to a millivolt. `None`: nothing holds it.
     pub volts: Vec<Option<f32>>,
     pub problems: Vec<Problem>,
@@ -392,6 +394,7 @@ impl Watcher {
             speed: live.speed,
             ratio: live.ratio,
             trouble: live.trouble.clone(),
+            kept_out: live.kept_out.clone(),
             volts: live.spec.nets.iter().map(volts).collect(),
             problems: live.describe["findings"].as_array().into_iter().flatten().map(|finding| self.problem(finding)).collect(),
             lamps: self.lamps(live.now, &parts),

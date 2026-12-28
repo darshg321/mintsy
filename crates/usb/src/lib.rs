@@ -3,6 +3,7 @@
 //!
 //! Everything here happens in board time. Nothing waits for the clock on the wall.
 #![cfg_attr(test, allow(clippy::unwrap_used))]
+mod acts;
 mod bridge;
 mod cdc_acm;
 mod computer;
@@ -21,7 +22,9 @@ mod transfer;
 pub mod usbip;
 #[cfg(target_os = "linux")]
 pub mod vhci;
+mod watchdog;
 
+pub use acts::Acts;
 pub use computer::Computer;
 pub use descriptors::{Description, Endpoint, Interface};
 pub use jobs::Ending;
