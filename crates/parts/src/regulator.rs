@@ -142,6 +142,8 @@ pub(crate) struct Buck {
     ratio_min: f64,
     /// Output range.
     vout: (f64, f64),
+    /// The most its enable pin survives.
+    enable_max: f64,
     trip_amps: f64,
     wiring: Option<(BuckPins, Output)>,
     /// Undervoltage lockout and enable both have hysteresis.
@@ -175,6 +177,7 @@ impl Buck {
                 spec.param_f64("vout_max", if module { 6.0 } else { f64::INFINITY }),
             ),
             trip_amps: spec.param_f64("amps_max", 4.8),
+            enable_max: spec.param_f64("en_max", 7.0),
             wiring: None,
             running: false,
             vin: None,
@@ -200,8 +203,10 @@ impl Part for Buck {
         };
         let (feedback, enable) = (ctx.pin("FB"), ctx.pin("EN"));
         ctx.limit_volts(input, -0.3, self.vin_max + 2.0);
-        for pin in [feedback, enable].into_iter().flatten() {
-            ctx.limit_volts(pin, -0.3, 7.0);
+        for (pin, max) in [(feedback, 7.0), (enable, self.enable_max)] {
+            if let Some(pin) = pin {
+                ctx.limit_volts(pin, -0.3, max);
+            }
         }
         ctx.limit_amps(output, f64::INFINITY);
         if self.vout.1.is_finite() {

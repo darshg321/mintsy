@@ -36,6 +36,7 @@ pads = { 1 = "IN", 2 = "GND", 3 = "EN", 4 = "NC", 5 = "OUT" }
 [[match]]
 when = [{ id = ["NCP115AMX120*", "NCP115ASN120*"] }]
 params = { volts = 1.2 }
+rules = { dropout = { value = 0.5, source = "electrical characteristics: it works from 1.7 V on, 0.5 V above this output" } }
 
 [[match]]
 when = [{ id = ["NCP115AMX330*", "NCP115ASN330*"] }]

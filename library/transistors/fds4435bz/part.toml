@@ -1,0 +1,26 @@
+name = "FDS4435BZ"
+description = "30 V P-channel MOSFET, SO-8"
+manufacturer = "onsemi"
+parts = ["FDS4435BZ"]
+lcsc = ["C23931"]
+status = "tested"
+leaves_out = "gate charge, switching times, heat, the linear region"
+model = "PMosfet"
+
+[[datasheet]]
+title = "FDS4435BZ/D"
+revision = "5"
+url = "https://www.onsemi.com/pdf/datasheet/fds4435bz-d.pdf"
+sha256 = "55dff79184cc0bb165fdfb16a743742559894c1652d731f4a3c6ac486347becc"
+
+[rules]
+vgs_th = { value = 2.1, source = "electrical characteristics, typical threshold" }
+rds_on = { value = 0.016, source = "electrical characteristics, typical on-resistance at 10 V" }
+vgs_max = { value = 25.0, source = "features: extended VGSS range" }
+
+[[package]]
+footprint = ["*SO-8*", "*SOIC-8*", "*SO8*"]
+pads = { 1 = "S", 2 = "S", 3 = "S", 4 = "G", 5 = "D", 6 = "D", 7 = "D", 8 = "D" }
+
+[[match]]
+when = [{ id = ["FDS4435BZ*"] }]

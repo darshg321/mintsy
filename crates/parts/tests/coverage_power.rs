@@ -248,3 +248,17 @@ fn a_usb_c_port_is_judged_by_its_resistors_not_by_a_dead_supply() {
     assert_eq!(port(&["R1 Resistor 1=/CC1 2=GND ohms:5100", "R2 Resistor 1=/CC2 2=GND ohms:5100"]), 0);
     assert_eq!(port(&["R1 Resistor 1=/CC1 2=GND ohms:5100"]), 1, "nothing at all on CC2");
 }
+
+/// TPS54560 datasheet, section 6.1: EN survives 8.4 V, more than most. Dividers for the undervoltage lockout make use of it.
+#[test]
+fn the_enable_pin_of_a_converter_has_a_rating_of_its_own() {
+    let complains = |volts: f64| {
+        let chip = "U1 BuckSw VIN=/IN SW=/SW FB=/FB EN=/EN GND=GND vref:0.8 vin_min:4.3 vin_max:60 en_max:8.4";
+        let enable = format!("B2 Battery POS=/EN NEG=GND volts:{volts} ohms:1");
+        let mut fabric = board(&["U4 MCU VSS=GND", "B1 Battery POS=/IN NEG=GND volts:24 ohms:0.05", &enable, chip]);
+        fabric.advance_to(10_000_000);
+        fabric.findings().iter().any(|finding| finding.kind == board::Kind::Limits && finding.nets.iter().any(|net| net == "/EN"))
+    };
+    assert!(!complains(7.7));
+    assert!(complains(9.0));
+}

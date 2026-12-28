@@ -57,7 +57,11 @@ fn linear_regulators() {
         };
         let light = "R1 Resistor 1=/OUT 2=GND ohms:1000";
         near(entry, "output", volts(&output(max, light), "/OUT"), wanted, 0.01);
-        near(entry, "output in dropout", volts(&output(wanted, light), "/OUT"), wanted - dropout, 0.02);
+        // fed with no more than it is to give: less by the dropout, or nothing where it does not even work
+        let left = if wanted < number(rule, "vin_min") { 0.0 } else { wanted - dropout };
+        near(entry, "output in dropout", volts(&output(wanted, light), "/OUT"), left, 0.02);
+        let least = (wanted + dropout).max(number(rule, "vin_min")) + 0.02;
+        near(entry, "output just above dropout", volts(&output(least, light), "/OUT"), wanted, 0.02);
         assert!(codes(&output(max, light)).is_empty(), "{}", entry.file);
         // a dead short: the current limit holds
         let short = output(max, "R1 Resistor 1=/OUT 2=GND ohms:0.01");

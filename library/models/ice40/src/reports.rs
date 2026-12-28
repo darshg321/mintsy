@@ -75,10 +75,7 @@ impl Ice40 {
     pub(crate) fn explain(&mut self, failure: &Failure, board: &mut Fabric) {
         let Failure { fault, bytes, master, first } = failure;
         let name = &self.name;
-        let is_empty = *master && !first.is_empty() && first.iter().all(|byte| *byte == 0xFF);
-        let sentence = if is_empty {
-            format!("{name} stays unconfigured: it finds no bitstream in its flash, only FF, as in an empty one")
-        } else if *master {
+        let sentence = if *master {
             format!("{name} stays unconfigured: it gets no usable bitstream from its flash, and tries again and again")
         } else {
             format!("{name} stays unconfigured: it cannot use the bitstream that it was sent")
@@ -93,8 +90,7 @@ impl Ice40 {
         }
         self.failure = Some(story.sentence.clone());
         let story = self.with_supply(story, SPI_VCC);
-        let kind = if is_empty { Kind::Program } else { Kind::Silent };
-        board.report(Severity::Error, kind, &[name], || story);
+        board.report(Severity::Error, Kind::Silent, &[name], || story);
     }
     pub(crate) fn report_early_clock(&self, board: &mut Fabric) {
         board.report(Severity::Warning, Kind::Signal, &[&self.name], || {

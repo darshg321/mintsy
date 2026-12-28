@@ -13,6 +13,7 @@ when = [
   { symbol = ["*:R_Pack*", "*:*R_Array*", "*:R_Network*"] },
   { refs = ["RN", "RA", "RP"] },
   { refs = ["R"], pins = 4 },
+  { refs = ["R"], pins = 6 },
   { refs = ["R"], pins = 8 },
   { refs = ["R"], pins = 16 },
 ]

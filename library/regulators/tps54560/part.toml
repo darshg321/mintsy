@@ -31,6 +31,7 @@ NC = ["BOOT", "COMP", "RT/CLK", "RT", "CLK"]
 vref = { value = 0.8, source = "section 6.5, voltage reference" }
 vin_min = { value = 4.3, source = "section 6.5, internal undervoltage lockout, rising" }
 vin_max = { value = 60.0, source = "section 6.3, supply input voltage" }
+en_max = { value = 8.4, source = "section 6.1, absolute maximum ratings" }
 amps_max = { value = 7.9, source = "section 6.5, current limit threshold" }
 
 [[package]]
