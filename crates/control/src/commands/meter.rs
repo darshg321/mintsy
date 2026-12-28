@@ -150,7 +150,11 @@ fn account(world: &mut World, sums: &BTreeMap<String, Sum>, time: Ns, full: bool
             // what a battery is charged with stays in it, but not as heat
             let (volts, amps) = (rounded(sum.volts / sum.count), rounded(sum.amps.abs() / sum.count));
             let line = json!({ "part": part, "is": value(part), "volts": volts, "amps": amps, "watts": rounded(watts.abs()) });
-            if watts <= 0.0 { sources.push((part, line)) } else { charged.push(line) }
+            if watts < 0.0 {
+                sources.push((part, line));
+            } else if watts > LITTLE_WATTS {
+                charged.push(line);
+            }
         } else {
             let celsius = (sum.celsius / sum.count).round();
             sinks.push((watts, json!({ "part": part, "is": value(part), "watts": rounded(watts), "celsius": celsius })));
