@@ -27,14 +27,14 @@
   <section id="board" aria-label="Board">
     <svg id="pcb" tabindex="0" role="group" aria-label="The board. Arrow keys move it, plus and minus zoom."></svg>
     <div id="probe" hidden></div>
-    <div id="view">
-      <button id="whole" hidden>Whole board</button>
-      <button id="turn">Show the back</button>
-    </div>
   </section>
   <aside id="beside" hidden></aside>
   <section id="tool" hidden></section>
-  <nav id="tools" aria-label="Tools"></nav>
+  <div id="foot">
+    <nav id="tools" aria-label="Tools"></nav>
+    <button id="whole" class="plain" hidden>Whole board</button>
+    <button id="turn" class="plain">Show back</button>
+  </div>
 </main>
 <main id="start" hidden></main>
 </body>

@@ -1,7 +1,7 @@
 // What stands beside the board: a part, a net, or what is wrong. Each view is {title, about, nodes, update}.
 import { call, h } from "/dom.js";
 import { makeControls } from "/controls.js";
-import { count, facts, isDead, isSupply, level, plain, problems, problemsAt, volts, words } from "/glance.js";
+import { amps, count, facts, isDead, isSupply, level, plain, power, problems, problemsAt, volts, words } from "/glance.js";
 import { connect, hold, isHeld, isIn, pressable } from "/hands.js";
 import { hasNet, live, partOf, pinsOn, stateOf, voltsOf } from "/live.js";
 
@@ -84,6 +84,7 @@ function handles(ref) {
   return nodes.length ? { node: h("div", { class: "row" }, ...nodes), update: () => updates.forEach((show) => show()) } : null;
 }
 
+const MEASURE_EVERY = 1000; // milliseconds
 const HIDDEN = new Set(["pins", "cores", "console", "time_ns", "instructions", "cycles", "name", "leaves_out", "closed", "latching", "connected", "lit", "lit_ns", "lit_since", "color", "junctions"]);
 /** The state of a part as lines, without what is shown elsewhere. */
 function stateLines(ref, settings) {
@@ -92,26 +93,30 @@ function stateLines(ref, settings) {
   const light = lamps.map(({ color, share }) => [lamps.length > 1 ? color : "light", share > 0.995 ? "on" : share < 0.005 ? "off" : `${(share * 100).toFixed(share < 0.1 ? 1 : 0)} %`]);
   return [...light, ...facts("", own)];
 }
+const FIRST = 12; // lines that are shown at once
+/** A list of names and values that is written again and again. */
 export function lines() {
-  const list = h("dl", {});
+  const [list, rest, title] = [h("dl", {}), h("dl", {}), h("summary", {})];
+  const more = h("details", { hidden: true }, title, rest);
   const rows = new Map();
   /** Only what is different is written, so that marked text and the place of the page stay. */
   function show(entries) {
     if ([...rows.keys()].join("\n") !== entries.map(([name]) => name).join("\n")) {
       rows.clear();
-      list.replaceChildren(...entries.map(([name]) => {
+      const all = entries.map(([name]) => {
         const value = h("dd", {});
         rows.set(name, value);
         return h("div", {}, h("dt", {}, name), value);
-      }));
+      });
+      const shown = all.length > FIRST + 2 ? FIRST : all.length;
+      list.replaceChildren(...all.slice(0, shown));
+      rest.replaceChildren(...all.slice(shown));
+      more.hidden = shown === all.length;
+      title.textContent = `${all.length - shown} more`;
     }
-    for (const [name, value] of entries) {
-      const node = rows.get(name);
-      if (node.textContent !== value) node.textContent = value;
-      node.parentElement.classList.toggle("wide", value.length > 22);
-    }
+    for (const [name, value] of entries) if (rows.get(name).textContent !== value) rows.get(name).textContent = value;
   }
-  return { node: list, show };
+  return { node: [list, more], show };
 }
 
 export function partView(ref, pad = null) {
@@ -125,11 +130,24 @@ export function partView(ref, pad = null) {
   const wrong = h("ul", { class: "findings" });
   const list = lines();
   const picture = ref in live.screens ? h("img", { class: "picture", alt: `Picture on ${ref}`, hidden: true }) : null;
-  const pins = part.pins.map((pin) => ({ pin, value: h("td", { class: "number" }), used: h("span", { class: "dim" }) }));
-  const table = h("table", {}, h("tbody", {}, ...pins.map(({ pin, value, used }) =>
-    h("tr", { class: pin.number === pad ? "chosen" : false }, h("td", { class: "dim" }, pin.number), h("td", {}, pin.name === pin.number ? "" : pin.name, " ", used), h("td", {}, netLink(pin.net)), value))));
+  const pins = part.pins.map((pin) => ({ pin, value: h("td", { class: "number" }), current: h("td", { class: "number dim" }), used: h("span", { class: "dim" }) }));
+  const table = h("table", {}, h("tbody", {}, ...pins.map(({ pin, value, current, used }) =>
+    h("tr", { class: pin.number === pad ? "chosen" : false }, h("td", { class: "dim" }, pin.number), h("td", {}, pin.name === pin.number ? "" : pin.name, " ", used), h("td", {}, netLink(pin.net)), value, current))));
   const about = h("div", { class: "about" });
-  call("part", { part: ref }).then((full) => about.replaceChildren(...libraryLines(full)), () => {});
+  const meter = { asked: -Infinity, busy: false, reads: [], pins: new Map() };
+  /** What is only worked out when somebody asks: currents, power, temperature. */
+  async function measure() {
+    if (meter.busy || document.hidden || performance.now() - meter.asked < MEASURE_EVERY) return;
+    const first = meter.asked === -Infinity;
+    Object.assign(meter, { busy: true, asked: performance.now() });
+    const full = await call("part", { part: ref }).catch(() => null);
+    meter.busy = false;
+    if (!full) return;
+    if (first) about.replaceChildren(...libraryLines(full));
+    const { watts, celsius } = full.measured ?? full;
+    meter.reads = [...(typeof watts === "number" ? [["power", power(watts)]] : []), ...(typeof celsius === "number" ? [["temperature, roughly", `${Math.round(celsius)} °C`]] : [])];
+    meter.pins = new Map((full.pins ?? []).map((pin) => [pin.pin, pin.amps]));
+  }
   const runs = live.spec.processors?.includes(ref);
   let seen = null;
   let version = 0;
@@ -138,6 +156,7 @@ export function partView(ref, pad = null) {
     about: part.value,
     nodes: [state, hands?.node, runs ? h("div", { class: "row" }, h("button", { onclick: () => page.go({ tool: "programs" }) }, "Program")) : null, wrong, controls?.node, picture, list.node, pins.length > 12 && !pad ? fold(`${pins.length} pins`, table) : table, about],
     update() {
+      measure();
       const out = part.external && !isIn(ref);
       const dead = isDead(ref);
       const says = out ? "Not plugged in." : dead ? "It has no supply." : "";
@@ -148,10 +167,12 @@ export function partView(ref, pad = null) {
       const key = JSON.stringify(own.map((f) => [f.message, f.evidence]));
       if (key !== seen) wrong.replaceChildren(...own.map((f) => findingRow({ ...f, cause: undefined }, ref)));
       seen = key;
-      list.show(stateLines(ref, settings));
+      list.show([...meter.reads, ...stateLines(ref, settings)]);
       const used = live.status[ref]?.pins ?? {};
       for (const row of pins) {
+        const through = meter.pins.get(row.pin.number);
         row.value.textContent = row.pin.net ? volts(voltsOf(row.pin.net)) : "";
+        row.current.textContent = typeof through === "number" ? amps(through) : "";
         row.used.textContent = used[row.pin.name] ?? "";
       }
       hands?.update();
@@ -178,8 +199,15 @@ function libraryLines({ library, note, state }) {
     leaves ? h("p", { class: "dim" }, `Not simulated: ${leaves}`) : null,
     sheets.length ? h("p", {}, spaced(sheets)) : null,
     figures.length ? fold(count(figures.length, "figure from the datasheet", "figures from the datasheet"),
-      h("table", {}, h("tbody", {}, ...figures.map(([name, figure]) => h("tr", {}, h("td", {}, words(name)), h("td", {}, typeof figure.value === "object" ? JSON.stringify(figure.value) : String(figure.value)), h("td", { class: "dim" }, figure.source ?? "")))))) : null,
+      h("table", {}, h("tbody", {}, ...figures.map(([name, figure]) => h("tr", {}, h("td", {}, words(name)), h("td", {}, typeof figure.value === "object" ? JSON.stringify(figure.value) : String(figure.value)), h("td", { class: "dim" }, cited(figure, library))))))) : null,
   ].filter(Boolean);
+}
+
+/** Where a figure is from: table or section, and the document at that page if there is a link. */
+function cited({ source = "", page: at }, library) {
+  const url = library.datasheets?.[0]?.url;
+  const says = [source, at ? `page ${at}` : ""].filter(Boolean).join(", ");
+  return at && /^https?:/.test(url ?? "") ? h("a", { href: `${url}#page=${at}`, target: "_blank", rel: "noopener noreferrer" }, says) : says;
 }
 
 // ---- a net ----

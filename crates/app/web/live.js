@@ -4,7 +4,7 @@ import { Lamps, Printed } from "/model.js";
 export const live = {
   /** Name and number of the board as built; changes when it is built again. */
   board: null,
-  name: "", spec: { parts: [], nets: [] }, supplies: [], lacks: {}, settings: {}, merged: {}, controls: [], plugs: [], drawing: null,
+  name: "", spec: { name: null, parts: [], nets: [] }, supplies: [], lacks: {}, settings: {}, merged: {}, controls: [], plugs: [], drawing: null,
   ns: 0, running: false, ratio: 0, trouble: null,
   volts: [], parts: {}, status: {}, findings: [], ports: [], screens: {},
   lamps: {}, printed: [],

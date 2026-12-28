@@ -18,6 +18,7 @@ export function amps(value) {
   const [factor, unit] = size >= 1 ? [1, "A"] : size >= 0.001 ? [1e3, "mA"] : [1e6, "µA"];
   return `${Number((value * factor).toPrecision(3))} ${unit}`;
 }
+export const power = (watts) => `${amps(watts).slice(0, -1)}W`;
 export const isSupply = (net) => live.supplies.includes(net) || /^\/?(GND|AGND|DGND|PGND|VSS|0V)$/i.test(net);
 /** "high", "low" or between, and nothing for a supply or where there is no logic. CMOS inputs change at 30 to 70 % of their supply. */
 export function level(net) {

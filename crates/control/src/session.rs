@@ -307,10 +307,7 @@ impl Runner {
         if self.generation != world.generation {
             self.generation = world.generation;
             self.spec = Arc::new(world.loaded.spec.clone());
-            self.drawn = Arc::new(Drawn {
-                merged_nets: world.loaded.merged_nets.clone(),
-                pcb: world.loaded.pcb.clone(),
-            });
+            self.drawn = Arc::new(Drawn { merged_nets: world.loaded.merged_nets.clone(), pcb: world.loaded.pcb.clone() });
             self.screens.clear();
         }
         let mut describe = world.machine.board().describe();

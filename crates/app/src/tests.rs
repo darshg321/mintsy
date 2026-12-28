@@ -107,10 +107,16 @@ fn an_agents_journey() {
         (&missing[0]["parts"], &missing[0]["value"], missing.as_array().unwrap().len()),
         (&json!(["U3"]), &json!("XY1234"), 1)
     );
-    assert_eq!(board["processors"]["U1"]["state"], "no power");
+    // its USB socket has a cable without anybody saying so; pulled out, nothing supplies the board
+    assert_eq!(board["processors"]["U1"]["state"], "starting");
+    let controls = agent.must("controls", &json!({}));
+    assert_eq!((&controls["controls"][0]["part"], &controls["controls"][0]["is"]), (&json!("SW1"), &json!("button")));
+    assert_eq!((&controls["plugs"][0]["at"], &controls["plugs"][0]["plugged_in"]), (&json!(["J1"]), &json!(true)));
+    let pulled = agent.must("unplug", &json!({ "part": "J1" }));
+    assert!(pulled["changed"]["volts"]["+3V3"]["was"].as_f64().unwrap() > 3.2, "{pulled}");
+    assert_eq!(agent.must("state", &json!({}))["processors"]["U1"]["state"], "no power");
     let dead = agent.must("measure", &json!({ "at": "+3V3" }));
     assert!(dead["volts"].is_null() && dead["note"].as_str().unwrap().contains("floating"), "{dead}");
-    assert!(agent.tool("power", &json!({ "to": "on" })).unwrap_err().contains("`plug`"));
 
     // the part that the library lacks: an entry next to the board is enough
     std::fs::create_dir_all(demo.0.join("library/sensors")).unwrap();
@@ -151,9 +157,17 @@ fn an_agents_journey() {
     // hands and instruments
     assert_eq!(agent.must("measure", &json!({ "at": "/BUTTON" }))["volts"], json!(volts));
     let scope = json!({ "nets": ["/BUTTON"], "seconds": 0.02, "samples": 20, "full": true });
-    agent.must("set", &json!({ "part": "SW1", "key": "closed", "value": true }));
+    let pressed = agent.must("press", &json!({ "part": "SW1", "ms": 20 }));
+    assert!(pressed["while_pressed"]["volts"]["/BUTTON"]["is"].as_f64().unwrap() < 0.01, "{pressed}");
+    assert_eq!(pressed["changed"], "nothing");
+    agent.must("hold", &json!({ "part": "SW1" }));
     assert!(agent.must("scope", &scope)["nets"][0]["highest"].as_f64().unwrap() < 0.01);
-    agent.must("set", &json!({ "part": "SW1", "key": "closed", "value": false }));
+    // no time passes for somebody who does not want to wait, so there is nothing to tell either
+    let before = agent.must("state", &json!({}))["time"].clone();
+    let released = agent.must("release", &json!({ "part": "SW1", "react": 0 }));
+    assert_eq!((&released["time"], released.get("changed")), (&before, None));
+    assert!(agent.tool("press", &json!({ "part": "U1" })).unwrap_err().contains("there are: SW1"));
+    assert!(agent.tool("switch", &json!({ "part": "SW1" })).unwrap_err().contains("push button"));
     assert_eq!(agent.must("scope", &scope)["nets"][0]["volts"].as_array().unwrap().len(), 20);
     assert!(agent.tool("set", &json!({ "part": "SW1", "key": "open", "value": 1 })).unwrap_err().contains("closed"));
 
@@ -268,10 +282,34 @@ fn the_page_has_its_data_and_carries_commands() {
     assert!(bench.call("measure", &json!({ "at": "VBUS" })).unwrap()["volts"].as_f64().unwrap() > 4.5);
     assert!(bench.call("dance", &json!({})).unwrap_err().contains("no command dance"));
 
+    // without a board file there is no drawing, and the page makes one of the schematic
+    assert_eq!(bench.get("/drawing.json").0, 404);
+    let start = bench.json("/start.json");
+    assert!(start["boards"].is_array() && start["running"].as_array().unwrap().iter().any(|session| session["here"] == true));
+    let folder = format!("{}/", env!("CARGO_MANIFEST_DIR"));
+    let found = bench.json(&format!("/files.json?in={folder}"));
+    assert!(found.as_array().unwrap().contains(&json!(format!("{folder}web/"))));
+
     // what somebody else's page must not do: press buttons here, or pass for this one under a name of its own
     let foreign = format!("Host: {}\r\nOrigin: https://example.com\r\n", bench.page);
     assert_eq!(bench.ask("POST /api/pause", &foreign, "{}").0, 403);
+    assert_eq!(bench.ask("POST /drop?name=1&path=a.kicad_pcb", &foreign, "x").0, 403);
     assert_eq!(bench.ask("GET /board.json", "Host: evil.example.com\r\n", "").0, 403);
+}
+
+/// Every file of the page is part of the program, and together they stay small.
+#[test]
+fn the_page_is_whole_and_small() {
+    let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("web");
+    for entry in std::fs::read_dir(web).unwrap().map(Result::unwrap).filter(|entry| entry.path().is_file()) {
+        let name = entry.file_name().into_string().unwrap();
+        let served = if name == "index.html" { "/".to_owned() } else { format!("/{name}") };
+        assert!(FILES.iter().any(|(path, ..)| *path == served), "{name} is not served");
+    }
+    let size: usize = FILES.iter().map(|(.., text)| text.len()).sum();
+    assert!(size < 160_000, "{size} bytes");
+    let strange = |text: &str| text.replace("http://www.w3.org/2000/svg", "").contains("//cdn") || text.contains("@import");
+    assert!(FILES.iter().all(|(.., text)| !strange(text)), "it needs nothing from elsewhere");
 }
 
 #[test]

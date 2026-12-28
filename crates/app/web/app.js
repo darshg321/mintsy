@@ -42,9 +42,12 @@ function arrive() {
   if (beside) {
     aside.replaceChildren(
       h("header", {}, h("h2", { tabindex: "-1" }, beside.title), beside.about ? h("span", { class: "dim" }, beside.about) : null, h("button", { class: "plain close", "aria-label": "Close", onclick: () => go({}) }, "×")),
-      h("div", { class: "body" }, ...beside.nodes));
+      h("div", { class: "inside" }, ...beside.nodes));
     aside.scrollTop = 0;
     beside.update?.();
+    // what was chosen from has gone: a reader goes on with what has opened
+    if (document.activeElement === document.body) aside.querySelector("h2").focus();
+    if (tool && small.matches) openTool(null, { forget: false });
   }
   if (part) board.reveal(part);
   mark();
@@ -63,6 +66,8 @@ Object.assign(page, { go, highlight: mark, hasCommand: (name) => commands.some((
 addEventListener("hashchange", arrive);
 
 // ---- tools, one at a time ----
+/** There is room for either a tool or what is chosen. */
+const small = matchMedia("(max-width: 719px)");
 const offered = () => TOOLS.filter((tool) => tool.when());
 function openTool(name, given = {}) {
   const wanted = offered().find((tool) => tool.name === name);
@@ -70,11 +75,11 @@ function openTool(name, given = {}) {
   tool = wanted ? { ...wanted, ...wanted.make(given) } : null;
   $("tool").hidden = !tool;
   $("tool").setAttribute("aria-label", tool?.title ?? "");
-  $("tool").replaceChildren(...(tool ? [h("div", { class: "body" }, ...tool.nodes)] : []));
-  remember({ tool: tool?.name ?? null });
+  $("tool").replaceChildren(...(tool ? [h("div", { class: "inside" }, ...tool.nodes)] : []));
+  if (given.forget !== false) remember({ tool: tool?.name ?? null });
   drawTools();
   tool?.update?.();
-  if (given.tool) $("tool").scrollIntoView?.({ block: "nearest" });
+  if (tool && beside && small.matches) go({});
 }
 function drawTools() {
   const names = offered().map(({ name }) => name).join();
@@ -87,14 +92,14 @@ function drawTools() {
 function remember(more) {
   kept = { ...kept, ...more };
   try {
-    localStorage.setItem(`boardsim ${live.name}`, JSON.stringify(kept));
+    localStorage.setItem(`boardsim ${live.spec.name}`, JSON.stringify(kept));
   } catch {
     // a private window keeps nothing
   }
 }
 function recall() {
   try {
-    kept = JSON.parse(localStorage.getItem(`boardsim ${live.name}`)) ?? {};
+    kept = JSON.parse(localStorage.getItem(`boardsim ${live.spec.name}`)) ?? {};
   } catch {
     kept = {};
   }
@@ -132,7 +137,7 @@ function readProbe() {
   $("probe").replaceChildren(h("strong", {}, title), reads ? h("span", {}, reads) : "", where ? h("small", {}, where) : "");
 }
 board.onTurn = (back) => {
-  $("turn").textContent = back ? "Show the front" : "Show the back";
+  $("turn").textContent = back ? "Show front" : "Show back";
 };
 board.onLook = (closer) => ($("whole").hidden = !closer);
 $("turn").addEventListener("click", () => board.turn(!board.back));
@@ -197,13 +202,13 @@ addEventListener("keydown", (event) => {
 async function load() {
   const about = await (await fetch("/board.json")).json();
   if (about.none) return false;
-  const known = live.drawing && live.name === about.name;
+  // a drawing made of the schematic is as good as new while it has all the parts
+  const has = new Set(live.drawing?.parts.map((part) => part.ref));
+  const known = live.drawing && live.drawn === about.drawn && live.spec.name === about.spec.name && (!live.drawing.isSketch || about.spec.parts.every((part) => part.external || !part.pins.length || has.has(part.ref)));
+  const another = live.spec.name !== about.spec.name;
   const drawing = known ? live.drawing : await fetch("/drawing.json").then((response) => (response.ok ? response.json() : null), () => null);
   built({ ...about, drawing: drawing?.parts?.length ? drawing : sketch(about.spec) });
-  if (!known) {
-    recall();
-    drawn = null;
-  }
+  if (another) recall();
   $("name").textContent = live.spec.name;
   document.title = `${live.spec.name} - boardsim`;
   return true;

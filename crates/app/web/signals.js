@@ -12,7 +12,7 @@ let last = { board: null, nets: [], capture: null, volts: false }; // still ther
 
 /** `chips`: parts with their signals; `wanted`: nets to add. */
 export function signalsTool({ chips, wanted }) {
-  if (last.board !== live.name) last = { board: live.name, nets: page.kept().nets ?? [], capture: null, volts: false };
+  if (last.board !== live.spec.name) last = { board: live.spec.name, nets: page.kept().nets ?? [], capture: null, volts: false };
   const canvas = h("canvas", { tabindex: "0", "aria-label": "Recorded signals. Arrow keys move, plus and minus zoom." });
   const names = h("div", { class: "names" });
   const chip = h("select", { "aria-label": "Take the nets of a part" }, h("option", { value: "" }, "Nets of a part"), ...chips.map((c) => h("option", { value: c.ref }, c.label)));

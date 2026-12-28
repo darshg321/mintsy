@@ -30,7 +30,7 @@ function powerTool() {
   const feeding = () => live.spec.parts.filter((part) => typeof stateOf(part.ref).amps === "number");
   const list = lines();
   return {
-    nodes: [h("div", { class: "columns" }, h("table", {}, h("tbody", {}, ...rails.map(({ net, value }) => h("tr", {}, h("td", {}, netLink(net)), value)))), list.node)],
+    nodes: [h("div", { class: "columns" }, h("table", {}, h("tbody", {}, ...rails.map(({ net, value }) => h("tr", {}, h("td", {}, netLink(net)), value)))), h("div", {}, list.node))],
     update() {
       for (const { net, value } of rails) value.textContent = volts(voltsOf(net));
       list.show(feeding().map((part) => [`${part.ref} ${part.value}`.trim(), amps(stateOf(part.ref).amps)]));
