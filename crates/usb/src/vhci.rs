@@ -358,7 +358,11 @@ pub fn setup(group: &str) -> Setup {
             ),
             step(
                 "Load the driver of that port, which comes with the kernel, at every start and now.",
-                format!("echo vhci-hcd | sudo tee {MODULE} > /dev/null\nsudo modprobe vhci-hcd"),
+                // the driver may be there already, and then only the trigger makes the rule work; it waits until that is done
+                format!(
+                    "echo vhci-hcd | sudo tee {MODULE} > /dev/null\nsudo modprobe vhci-hcd\n\
+                     sudo udevadm trigger --action=bind --settle {HUB}"
+                ),
             ),
         ],
         undo: format!("sudo rm {MODULE} {RULES}\nsudo udevadm control --reload\nsudo modprobe -r vhci-hcd"),
