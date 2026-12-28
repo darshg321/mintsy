@@ -3,9 +3,10 @@
 #![allow(clippy::unwrap_used)]
 use control::{Desk, Keep};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 struct Project {
     firmware: PathBuf,
@@ -30,8 +31,19 @@ fn boards() -> PathBuf {
 }
 
 impl Project {
-    /// Builds an example as its Makefile does, but outside of the project, which is never written to.
+    /// Builds an example as its Makefile does, but outside of the project, which is never written to. Once for all tests: they
+    /// run at the same time and would write the same files.
     fn build(&self, example: &str) -> Option<PathBuf> {
+        static BUILT: Mutex<BTreeMap<String, Option<PathBuf>>> = Mutex::new(BTreeMap::new());
+        let mut built = BUILT.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(done) = built.get(example) {
+            return done.clone();
+        }
+        let design = self.build_now(example);
+        built.insert(example.to_owned(), design.clone());
+        design
+    }
+    fn build_now(&self, example: &str) -> Option<PathBuf> {
         let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("icey").join(example);
         std::fs::create_dir_all(&folder).unwrap();
         let (source, pins) = (self.firmware.join("examples").join(example).join("top.v"), self.firmware.join("icey.pcf"));

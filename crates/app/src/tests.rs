@@ -219,6 +219,28 @@ fn an_agents_journey() {
     assert!(left["sessions"].as_array().unwrap().iter().all(|session| session["name"] != board["name"]), "{left}");
 }
 
+/// Somebody else's board must not feel what was meant for one that has been switched off.
+#[test]
+fn a_board_that_is_off_is_not_replaced_by_another() {
+    let demo = Demo::new("gone");
+    let load = |agent: &mut Agent, name: &str| {
+        agent.must("load", &json!({ "board": demo.file("demo.net"), "paused": true, "name": name }))
+    };
+    let (mut mine, mut other) = (Agent::new(), Agent::new());
+    load(&mut mine, "test-gone-mine");
+    load(&mut other, "test-gone-other");
+    mine.must("stop", &json!({}));
+    for (tool, given) in [("stop", json!({})), ("press", json!({ "part": "SW1" })), ("state", json!({}))] {
+        let error = mine.tool(tool, &given).unwrap_err();
+        assert!(error.contains("test-gone-mine has been switched off") && error.contains("`use`"), "{tool}: {error}");
+    }
+    assert_eq!(other.must("state", &json!({}))["time"], 0.0, "nobody has touched it");
+    // on purpose it goes
+    mine.must("use", &json!({ "name": "test-gone-other" }));
+    mine.must("press", &json!({ "part": "SW1", "ms": 1, "react": 0 }));
+    other.must("stop", &json!({}));
+}
+
 // ---- the page --------------------------------------------------------------------------------------------------
 struct Bench {
     page: SocketAddr,
