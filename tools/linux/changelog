@@ -1,3 +1,13 @@
+boardsim (0.2.0) unstable; urgency=medium
+
+  * ESP32-C3; stepper drivers, motors, heaters; capacitors on signals.
+  * Supplies, displays and modules of the library at every connector.
+  * Parts of one's own are described in the app and travel with the project.
+  * The review names currents that nobody knows, and takes them from the user.
+  * Repairs after the first test by somebody who had not seen it before.
+
+ -- darshg321 <darshg321@users.noreply.github.com>  Mon, 28 Dec 2026 22:00:00 +0000
+
 boardsim (0.1.0) unstable; urgency=medium
 
   * First version that can be installed.

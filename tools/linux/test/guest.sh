@@ -193,6 +193,11 @@ awake)
 upgrade)
     boardsim --json parts new U3 "$3" --model Resistor > /tmp/new || fail "parts new: $(cat /tmp/new)"
     boardsim config appearance.theme dark > /dev/null 2>&1 || true
+    # a board that uses the part of his own, with places filled in as somebody would to try it
+    sed -i 's/^"1" = "?"/"1" = "1"/; s/^"4" = "?"/"4" = "2"/; /^"[56]" = "?"/d; s|^url = "?"|url = "https://example.com/own.pdf"|; s/"?"/"own"/
+        s/^model = .*/&\nparams = { ohms = 10000.0 }/' ~/.config/boardsim/library/xy1234/part.toml
+    own() { boardsim load "$1" ${2:+--project "$2"} > /tmp/load 2>&1 || fail "load $1: $(tail -3 /tmp/load)"; boardsim part U3 | grep -q "^model *Resistor" || fail "$1 does not have his part: $(boardsim part U3)"; boardsim stop > /dev/null; }
+    own "$3" ~/boards/own
     sums() { find ~/boards/kept ~/.config/boardsim -type f -exec sha256sum {} + | sort -k 2; }
     sums > /tmp/sums; old=$(sha256sum < "$(command -v boardsim)")
     sh "$0" install "$2"
@@ -203,10 +208,18 @@ upgrade)
     ask
     boardsim serial read --until "$4" --seconds 8 | grep -q "$4" || fail "the port does not say $4"
     boardsim stop > /dev/null
-    ok "upgrade: $(wc -l < /tmp/sums) files of the user as before, the project runs" ;;
+    # what the older version left in his library is taken along by the project, which is complete without that library from then on
+    own own
+    [ -f ~/boards/own/library/xy1234/part.toml ] || fail "his part is not in the folder of the project: $(ls ~/boards/own ~/boards/own/library)"
+    mv ~/.config/boardsim/library ~/boards/away; own own; mv ~/boards/away ~/.config/boardsim/library
+    ok "upgrade: $(wc -l < /tmp/sums) files of the user as before, the project runs, a part of his own is in the folder of its project" ;;
 remove)
     pkill -x boardsim-gui || true
     boardsim stop > /dev/null 2>&1 || true
+    # the folders that everybody expects, and not those that tests get (crates/host/src/own.rs)
+    for folder in .config .cache .local/state; do [ -n "$(ls -A ~/$folder/boardsim)" ] || fail "nothing is kept in ~/$folder/boardsim"; done
+    ! ls -d /tmp/boardsim-test-* > /dev/null 2>&1 || fail "it uses folders for tests"
+    ok "keeps $(cd && du -sh .config/boardsim .cache/boardsim .local/state/boardsim | tr '\n\t' ', ')"
     case $2 in
     *.deb) sudo apt-get -qy purge boardsim > /tmp/remove.log 2>&1 && sudo apt-get -qy autoremove --purge >> /tmp/remove.log 2>&1 || { tail -5 /tmp/remove.log; fail "apt"; } ;;
     *) ~/.local/lib/boardsim/install.sh --uninstall ;;
