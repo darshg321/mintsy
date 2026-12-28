@@ -40,6 +40,7 @@ One process, one thread for the simulation. Rust only, no C or Python dependenci
 | `stm32f4` | a module, `library/models/stm32f4`: peripherals, `Soc` (implements `Bus`), `Stm32f4` (implements `Processor`), firmware loader |
 | `msp` | MSP and CLI client for Betaflight over a byte stream |
 | `app` | the `boardsim` binary |
+| `gui` | the desktop app `boardsim-gui` |
 
 ## cortexm
 
@@ -693,13 +694,26 @@ and for machines without the setup.
 The owner, Dec 27: "get the existing work done as a rust gui app but keep online version in the plan for the future". So the main interface is a
 desktop app, all in Rust (`crates/gui`, egui/eframe), in a window of its own, with no browser and no web view.
 
-- Few things at a time: the board fills the window and is the interface; around it only its name, how it is in one line, the USB plug button, run/pause
-  and search. Everything else is one obvious step away: click a part or net to measure or change it, search to find anything. Tools open one at a time
-  and only if the board has something for them. Nothing is special to flight controllers.
+- **Its character is that of the Zed editor**, which the owner named (its character, none of its files): quiet, dense and fast. The board has the
+  place that the text has there. Flat surfaces in close shades, separators of one pixel, no boxes, cards or large buttons, type of 13 points, one
+  sans and one mono (IBM Plex, embedded), one accent colour. Red and amber mean a problem and nothing else. Hardly any motion.
+- A thin title bar of its own: the board's name (opens the last boards), run or pause, time and speed, the USB plug. A thin status bar: at the
+  left the docks and the number of problems, at the right the chosen net with its voltage and what the supplies deliver.
+- Docks, all closed at first, their sizes remembered: left a list of what is on the board, right what is chosen, below the tools as tabs, only
+  those that the board has something for. A click on the board opens the right one and moves nothing, because the next click may follow.
+- **Ctrl+Shift+P finds everything that can be done, Ctrl+P every part, net and pin.** A command without a place of its own gets a form there, made
+  from the table. Every action has a key, tooltips show it, and `Ctrl+K` changes it (`~/.config/boardsim/keys.json`).
+- Problems are shown as an editor shows them: a mark at the part, the sentence under the mouse, F8 to the next.
+- Two themes, dark and light, as the system has it. All colours are in one table (`theme.rs`), and a test measures their contrast.
 - The app is a program of its own, `boardsim-gui`, so that `boardsim` (command line, MCP) stays small. `boardsim` without arguments opens it. The simulation
   runs in the app's process on its own thread; the board is a session like any other, so command line and agents see and use the same one.
 - Everything it does goes through the table of commands. The test that compares command line and MCP includes the app.
-- It draws only when something changes, never slows the board, starts in well under a second and works in light and dark.
+- It draws only when something changes, never slows the board, starts in well under a second.
+
+How it is made (`crates/gui`): `link.rs` has all threads and calls to `control`; the window reads what it left there and never waits. `live.rs` is the
+board as built (`Board`) and as it is (`Now`), `picture.rs` and `shape.rs` turn `kicad::draw` into triangles once, `paint.rs` moves them to the
+screen, `stage.rs` is the board with the mouse on it, `hands.rs` and `signs.rs` what can be touched. Files are touched in `shelf.rs`, `link.rs` and
+`sound.rs` only. `cargo run -p gui --example picture -- BOARD out.png 1366x768 key:F8` draws any state of it without a window.
 
 **The page** (`crates/app/web`) stays as it is for looking at a board from a phone or another computer. It gets repairs, no new features.
 How it is made: plain modules in `crates/app/web`, no framework, nothing from elsewhere, under 160 kB in all. `live.js` holds the board as
