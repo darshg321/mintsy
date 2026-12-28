@@ -411,9 +411,14 @@ fn extent(points: impl Iterator<Item = Point>) -> Option<[f64; 4]> {
 }
 
 /// Joins lines that meet into longer ones, and closed ones where they come back to their start.
-pub fn chained(mut lines: Vec<Vec<Point>>) -> Vec<Vec<Point>> {
+pub fn chained(lines: Vec<Vec<Point>>) -> Vec<Vec<Point>> {
     // KiCad lets the ends of an outline miss each other by this much
-    let meet = |a: Option<&Point>, b: Option<&Point>| a.zip(b).is_some_and(|(a, b)| (a.x - b.x).hypot(a.y - b.y) < 0.01);
+    chained_within(lines, 0.01)
+}
+
+/// The same for ends that miss each other by more.
+pub fn chained_within(mut lines: Vec<Vec<Point>>, gap: f64) -> Vec<Vec<Point>> {
+    let meet = |a: Option<&Point>, b: Option<&Point>| a.zip(b).is_some_and(|(a, b)| (a.x - b.x).hypot(a.y - b.y) < gap);
     let mut chains = Vec::new();
     while let Some(mut chain) = lines.pop() {
         while !meet(chain.first(), chain.last()) || chain.len() < 3 {

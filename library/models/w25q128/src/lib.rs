@@ -1,4 +1,5 @@
-//! W25Q128JV 16 MB SPI flash. Section numbers refer to Winbond's W25Q128JV data sheet, revision F.
+//! Winbond's `W25QxxJV` SPI flash from 2 to 16 MB. Section numbers refer to the W25Q128JV data sheet, revision F; the smaller ones differ in
+//! size, identity and times, which are in their entries.
 //!
 //! A master that sends whole bytes gets the bytes of dual and quad instructions like any others: on how many lines they
 //! would travel is not checked then. One that moves single pins has to use the right ones.
@@ -9,13 +10,13 @@ use board::host::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 
-const SIZE: u32 = 16 << 20;
+/// W25Q128JV, where an entry does not say otherwise.
+const SIZE_KB: f64 = 16384.0;
 const SECTOR: usize = 4096;
 const PAGE: usize = 256;
 const BLOCK: u32 = 64 << 10;
 
 const MANUFACTURER: u8 = 0xEF;
-const DEVICE: u8 = 0x17;
 
 // Status register 1 and 2 bits (7.1)
 const BUSY: u8 = 1 << 0;
@@ -48,17 +49,14 @@ enum Job {
     Status([u8; 3]),
     Program { address: u32, page: Box<[u8; PAGE]> },
     Erase(Range<u32>),
+    EraseAll,
     SecurityProgram { register: usize, page: Box<[u8; PAGE]> },
     SecurityErase(usize),
 }
 
 impl Job {
     fn can_suspend(&self) -> bool {
-        match self {
-            Self::Program { .. } => true,
-            Self::Erase(range) => range.end - range.start < SIZE,
-            _ => false,
-        }
+        matches!(self, Self::Program { .. } | Self::Erase(_))
     }
 }
 
@@ -147,6 +145,8 @@ pub struct W25q128 {
     wp: Option<PinId>,
     hold: Option<PinId>,
 
+    /// Bytes, a power of two.
+    size: u32,
     data: Vec<u8>,
     /// Sectors that are not erased, for `describe`.
     used: Vec<bool>,
@@ -185,6 +185,8 @@ pub struct W25q128 {
     count: u32,
     ignored: bool,
     address: u32,
+    /// 8.1.3, "continuous read": reads begin with the address after mode bits asked for it, and this is the instruction.
+    continuous: Option<u8>,
     /// Section length for quad I/O reads (`EBh`), set by `77h`.
     wrap: Option<u32>,
     page: Box<[u8; PAGE]>,
@@ -198,14 +200,16 @@ pub fn new(spec: &PartSpec) -> Box<dyn Part> {
     let upper = spec.value.to_uppercase();
     let hold_variant = ["IM", "JM"].iter().any(|suffix| upper.trim_end_matches(['Q', '*']).ends_with(suffix));
     let id = spec.reference.bytes().fold(0xD1_5EA5_ED00_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01B3));
+    let size = (spec.param_f64("capacity_kb", SIZE_KB).clamp(64.0, 16384.0) as u32 * 1024).next_power_of_two();
     let mut chip = W25q128 {
+        size,
         sheet: Sheet::read(spec),
         reference: spec.reference.clone(),
         pins: None,
         wp: None,
         hold: None,
-        data: vec![0xFF; SIZE as usize],
-        used: vec![false; SIZE as usize / SECTOR],
+        data: vec![0xFF; size as usize],
+        used: vec![false; size as usize / SECTOR],
         filled: false,
         security: [[0xFF; PAGE]; 3],
         image: None,
@@ -232,6 +236,7 @@ pub fn new(spec: &PartSpec) -> Box<dyn Part> {
         count: 0,
         ignored: true,
         address: 0,
+        continuous: None,
         wrap: None,
         page: Box::new([0xFF; PAGE]),
         last: [0; 2],
@@ -248,31 +253,32 @@ pub fn new(spec: &PartSpec) -> Box<dyn Part> {
 }
 
 /// 7.1.8 and 7.1.9: the part of the array that status bits protect.
-fn protected(status: [u8; 3]) -> Range<u32> {
+fn protected(status: [u8; 3], all: u32) -> Range<u32> {
     let level = status[0] >> 2 & 7;
     let size = match level {
         0 => 0,
-        7 => SIZE,
-        _ if status[0] & SECTORS == 0 => (256 << 10) << (level - 1),
+        7 => all,
+        // a 64th of the chip and its multiples, but no less than a block
+        _ if status[0] & SECTORS == 0 => ((all / 64).max(BLOCK) << (level - 1)).min(all),
         1..=3 => (4 << 10) << (level - 1),
         _ => 32 << 10,
     };
     let bottom = status[0] & TOP_BOTTOM != 0;
-    let range = if bottom { 0..size } else { SIZE - size..SIZE };
+    let range = if bottom { 0..size } else { all - size..all };
     match (status[1] & COMPLEMENT != 0, bottom) {
         (false, _) => range,
-        (true, true) => size..SIZE,
-        (true, false) => 0..SIZE - size,
+        (true, true) => size..all,
+        (true, false) => 0..all - size,
     }
 }
 
 /// 7.1.10: 4 KB locks in the first and last block, 64 KB locks between.
-fn lock_index(address: u32) -> usize {
+fn lock_index(address: u32, size: u32) -> usize {
     let block = address / BLOCK;
     let sector = (address % BLOCK / SECTOR as u32) as usize;
     match block {
         0 => sector,
-        255 => 270 + sector,
+        last if last == size / BLOCK - 1 => 270 + sector,
         _ => 15 + block as usize,
     }
 }
@@ -282,7 +288,7 @@ impl W25q128 {
     fn open_image(&mut self, path: &str) -> std::io::Result<()> {
         let mut file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
         let mut buffer = Vec::new();
-        Read::by_ref(&mut file).take(u64::from(SIZE)).read_to_end(&mut buffer)?;
+        Read::by_ref(&mut file).take(u64::from(self.size)).read_to_end(&mut buffer)?;
         self.data[..buffer.len()].copy_from_slice(&buffer);
         self.image = Some(file);
         self.count_used();
@@ -291,21 +297,21 @@ impl W25q128 {
 
     fn count_used(&mut self) {
         self.filled = false;
-        self.data.resize(SIZE as usize, 0xFF);
+        self.data.resize(self.size as usize, 0xFF);
         for (used, sector) in self.used.iter_mut().zip(self.data.chunks(SECTOR)) {
             *used = sector.iter().any(|b| *b != 0xFF);
         }
     }
 
     fn read_byte(&self, address: u32) -> u8 {
-        self.data.get((address % SIZE) as usize).copied().unwrap_or(0xFF)
+        self.data.get((address % self.size) as usize).copied().unwrap_or(0xFF)
     }
 
     fn save(&mut self, range: Range<u32>) {
         let Some(mut file) = self.image.take() else { return };
         let result = (|| {
             let length = file.metadata()?.len();
-            if range.end - range.start == SIZE {
+            if range.end - range.start == self.size {
                 return file.set_len(0);
             }
             if u64::from(range.start) >= length && range.clone().all(|a| self.read_byte(a) == 0xFF) {
@@ -357,6 +363,7 @@ impl W25q128 {
             }
             Job::Program { address, page } => self.program(address, page.as_slice()),
             Job::Erase(range) => self.erase(range),
+            Job::EraseAll => self.erase(0..self.size),
             Job::SecurityProgram { register, page } => {
                 self.security[register].iter_mut().zip(page.iter()).for_each(|(cell, new)| *cell &= new);
             }
@@ -377,6 +384,7 @@ impl W25q128 {
                     let half = (range.end - range.start) / 2 / SECTOR as u32 * SECTOR as u32;
                     self.erase(range.start..range.start + half);
                 }
+                Job::EraseAll => self.erase(0..self.size / 2),
                 _ => {}
             }
             let name = &self.reference;
@@ -405,6 +413,7 @@ impl W25q128 {
         self.locks = [true; 286];
         self.powered_down = false;
         self.reset_enabled = false;
+        self.continuous = None;
         self.wrap = None;
     }
 
@@ -437,10 +446,10 @@ impl W25q128 {
 
     fn is_protected(&self, range: &Range<u32>) -> bool {
         if self.status[2] & WPS == 0 {
-            let fixed = protected(self.status);
+            let fixed = protected(self.status, self.size);
             return fixed.start < range.end && range.start < fixed.end;
         }
-        range.clone().step_by(SECTOR).any(|address| self.locks[lock_index(address)])
+        range.clone().step_by(SECTOR).any(|address| self.locks[lock_index(address, self.size)])
     }
 
     // ---- instructions (chapter 8) -----------------------------------------------------------------------
@@ -494,13 +503,13 @@ impl W25q128 {
             0x05 => self.status_byte(0),
             0x35 => self.status_byte(1),
             0x15 => self.status_byte(2),
-            0x9F => [MANUFACTURER, self.memory_type, 0x18][(n as usize - 1) % 3],
+            0x9F => [MANUFACTURER, self.memory_type, self.capacity()][(n as usize - 1) % 3],
             0x4B if n > 4 => self.unique_id[(n as usize - 5) % 8],
-            0xAB if n > 3 => DEVICE,
+            0xAB if n > 3 => self.capacity() - 1,
             0x03 | 0x0B | 0x3B | 0x6B | 0xBB | 0xEB => self.read_byte(self.address),
-            0x90 | 0x92 | 0x94 => [MANUFACTURER, DEVICE][(self.address + index) as usize & 1],
+            0x90 | 0x92 | 0x94 => [MANUFACTURER, self.capacity() - 1][(self.address + index) as usize & 1],
             0x48 => self.security_register().map_or(0xFF, |r| self.security[r][(self.address + index) as usize % PAGE]),
-            0x3D => u8::from(self.locks[lock_index(self.address)]),
+            0x3D => u8::from(self.locks[lock_index(self.address, self.size)]),
             0x5A => {
                 let at = (self.address + index) as usize % PAGE;
                 let table = at.checked_sub(0x80).and_then(|i| SFDP_TABLE.get(i));
@@ -513,10 +522,13 @@ impl W25q128 {
     /// The chip takes byte `n` in.
     fn take(&mut self, n: u32, mosi: u8) {
         if self.takes_address() && n <= 3 {
-            self.address = (self.address << 8 | u32::from(mosi)) & (SIZE - 1);
+            self.address = (self.address << 8 | u32::from(mosi)) & (self.size - 1);
             return;
         }
         let skip = self.skip();
+        if n == 4 && matches!(self.opcode, 0xBB | 0xEB) {
+            self.continuous = (mosi & 0x30 == 0x20).then_some(self.opcode); // M5-4 = (1, 0)
+        }
         match self.opcode {
             0x01 | 0x11 | 0x31 => {
                 if let Some(slot) = self.last.get_mut(n as usize - 1) {
@@ -528,12 +540,17 @@ impl W25q128 {
                 let next = self.address + 1;
                 self.address = match self.wrap.filter(|_| self.opcode == 0xEB) {
                     Some(length) => self.address & !(length - 1) | next & (length - 1),
-                    None => next & (SIZE - 1),
+                    None => next & (self.size - 1),
                 };
             }
             0x02 | 0x32 | 0x42 => self.page[(self.address + n - skip - 1) as usize % PAGE] = mosi, // wraps inside the page
             _ => {}
         }
+    }
+
+    /// The third byte of the JEDEC number: the size as a power of two.
+    fn capacity(&self) -> u8 {
+        self.size.trailing_zeros() as u8
     }
 
     /// 8.2.29: registers 1 to 3 sit at 1000h, 2000h and 3000h.
@@ -586,7 +603,7 @@ impl W25q128 {
             0x20 if n == 3 => self.erase_block(ctx, SECTOR as u32, self.sheet.erase_4k),
             0x52 if n == 3 => self.erase_block(ctx, 32 << 10, self.sheet.erase_32k),
             0xD8 if n == 3 => self.erase_block(ctx, BLOCK, self.sheet.erase_64k),
-            0x60 | 0xC7 if n == 0 => self.modify(ctx, 0..SIZE, Job::Erase(0..SIZE), self.sheet.erase_chip),
+            0x60 | 0xC7 if n == 0 => self.modify(ctx, 0..self.size, Job::EraseAll, self.sheet.erase_chip),
             0x42 | 0x44 if self.write_enabled => {
                 // LB1 to LB3 lock the registers for good
                 let register = self.security_register().filter(|r| self.status[1] >> (3 + r) & 1 == 0);
@@ -602,7 +619,7 @@ impl W25q128 {
                 }
             }
             0x36 | 0x39 if n == 3 && self.write_enabled => {
-                self.locks[lock_index(self.address)] = self.opcode == 0x36;
+                self.locks[lock_index(self.address, self.size)] = self.opcode == 0x36;
                 self.write_enabled = false;
             }
             0x7E | 0x98 if self.write_enabled => {
@@ -624,7 +641,7 @@ impl W25q128 {
         // 8.2.19: no erase while anything is suspended, no program while a program is suspended
         let blocked = match &self.paused {
             Some((Job::Program { .. }, _)) => true,
-            Some(_) => matches!(job, Job::Erase(_)),
+            Some(_) => matches!(job, Job::Erase(_) | Job::EraseAll),
             None => false,
         };
         if !self.write_enabled {
@@ -749,13 +766,13 @@ impl Part for W25q128 {
 
     fn describe(&self) -> Value {
         json!({
-            "jedec_id": format!("{MANUFACTURER:02X}{:02X}18", self.memory_type),
+            "jedec_id": format!("{MANUFACTURER:02X}{:02X}{:02X}", self.memory_type, self.capacity()),
             "busy": self.job.is_some(),
             "write_enabled": self.write_enabled,
             "powered_down": self.powered_down,
             "status": [self.status_byte(0), self.status_byte(1), self.status_byte(2)],
             "used_bytes": self.used.iter().filter(|used| **used).count() * SECTOR,
-            "size_bytes": SIZE,
+            "size_bytes": self.size,
             "programs": self.programs,
             "erases": self.erases,
         })
@@ -785,6 +802,9 @@ impl SpiTarget for W25q128 {
         }
         self.selected = selected;
         self.count = 0;
+        if let Some(opcode) = self.continuous.filter(|_| selected && ctx.now() >= self.deaf_until) {
+            (self.opcode, self.address, self.count, self.ignored) = (opcode, 0, 1, false);
+        }
     }
     fn exchange(&mut self, ctx: &mut Ctx, mosi: u8) -> u8 {
         if !self.selected || self.held {
@@ -868,25 +888,31 @@ mod tests {
 
     #[test]
     fn protection_table() {
-        let range = |sr1: u8, sr2: u8| protected([sr1, sr2, 0]);
+        let range = |sr1: u8, sr2: u8| protected([sr1, sr2, 0], 16 << 20);
         assert!(range(0, 0).is_empty());
         assert_eq!(range(0b00_0001 << 2, 0), 0xFC_0000..0x100_0000); // upper 1/64
         assert_eq!(range(TOP_BOTTOM | 6 << 2, 0), 0..0x80_0000); // lower half
         assert_eq!(range(SECTORS | 2 << 2, 0), 0xFF_E000..0x100_0000); // 8 KB at the top
         assert_eq!(range(SECTORS | TOP_BOTTOM | 4 << 2, 0), 0..0x8000);
-        assert_eq!(range(7 << 2, 0), 0..SIZE);
-        assert_eq!(range(0, COMPLEMENT), 0..SIZE);
+        assert_eq!(range(7 << 2, 0), 0..16 << 20);
+        assert_eq!(range(0, COMPLEMENT), 0..16 << 20);
         assert_eq!(range(1 << 2, COMPLEMENT), 0..0xFC_0000);
-        assert_eq!(range(SECTORS | TOP_BOTTOM | 2 << 2, COMPLEMENT), 0x2000..SIZE);
+        assert_eq!(range(SECTORS | TOP_BOTTOM | 2 << 2, COMPLEMENT), 0x2000..16 << 20);
         assert!(range(7 << 2, COMPLEMENT).is_empty());
     }
 
     #[test]
     fn every_lock_bit_is_reachable_once() {
-        assert_eq!(lock_index(0xF000), 15);
-        assert_eq!(lock_index(0x1_0000), 16);
-        assert_eq!(lock_index(0xFE_FFFF), 269);
-        assert_eq!(lock_index(0xFF_0000), 270);
-        assert_eq!(lock_index(0xFF_FFFF), 285);
+        assert_eq!(lock_index(0xF000, 16 << 20), 15);
+        assert_eq!(lock_index(0x1_0000, 16 << 20), 16);
+        assert_eq!(lock_index(0xFE_FFFF, 16 << 20), 269);
+        assert_eq!(lock_index(0xFF_0000, 16 << 20), 270);
+        assert_eq!(lock_index(0xFF_FFFF, 16 << 20), 285);
+        // the 2 MB chip has 32 blocks
+        assert_eq!((lock_index(0x1E_0000, 2 << 20), lock_index(0x1F_0000, 2 << 20)), (45, 270));
+        // W25Q16JV, 7.1.8: BP 1 is a 32nd, 5 half of it, 6 all
+        assert_eq!(protected([1 << 2, 0, 0], 2 << 20), 0x1F_0000..0x20_0000);
+        assert_eq!(protected([5 << 2, 0, 0], 2 << 20), 0x10_0000..0x20_0000);
+        assert_eq!(protected([6 << 2, 0, 0], 2 << 20), 0..0x20_0000);
     }
 }

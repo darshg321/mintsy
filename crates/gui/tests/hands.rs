@@ -7,7 +7,9 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use gui::app::App;
+use gui::middle::Middle;
 use gui::shelf::Shelf;
+use gui::stage::Thing;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -60,6 +62,7 @@ impl Bench {
     /// Without a board.
     fn empty(shelf: Shelf) -> Self {
         linked::register();
+        control::keep_apart();
         let mut harness = Harness::builder()
             .with_size(vec2(1366.0, 768.0))
             .with_step_dt(1.0 / 60.0)
@@ -72,7 +75,7 @@ impl Bench {
     fn new() -> Self {
         let mut bench = Self::empty(Shelf::none());
         let board = demo(&bench.folder);
-        bench.app_mut().load(&board);
+        bench.app_mut().look(&board);
         bench.wait("the board", |app| app.board.is_some());
         // its supplies come up
         bench.wait("3.3 V", |app| volts(app, "+3V3").is_some_and(|volts| volts > 3.2));
@@ -98,6 +101,13 @@ impl Bench {
             std::thread::sleep(Duration::from_millis(5));
         }
         self.harness.step();
+    }
+    fn wait_for(&mut self, label: &str) {
+        let start = Instant::now();
+        while !self.is_there(label) {
+            assert!(start.elapsed() < PATIENCE, "waited in vain for the words {label}");
+            self.pass(20);
+        }
     }
     /// Some real time passes, and nothing should happen in it.
     fn pass(&mut self, milliseconds: u64) {
@@ -383,7 +393,7 @@ fn the_window_is_as_it_was_left() {
     let kept = folder();
     let mut bench = Bench::empty(Shelf::at(&kept));
     let board = demo(&kept);
-    bench.app_mut().load(&board);
+    bench.app_mut().look(&board);
     bench.wait("the board", |app| app.board.is_some());
     bench.key(CTRL, Key::B);
     bench.key(CTRL, Key::Plus);
@@ -396,8 +406,6 @@ fn the_window_is_as_it_was_left() {
     let bench = Bench::empty(Shelf::at(&kept));
     let now = bench.app();
     assert_eq!((now.docks.left, now.docks.tool, size(&bench)), (docks.left, docks.tool, larger));
-    // with a number if other boards of that name are running
-    assert!(now.start.recent.first().is_some_and(|(name, _)| name.starts_with("demo")), "{:?}", now.start.recent);
     let _ = std::fs::remove_dir_all(kept);
 }
 
@@ -548,6 +556,60 @@ fn the_ruler_measures_and_the_bar_says_where_the_mouse_is() {
     assert!(bench.app().stage.ruler.is_none());
 }
 
+/// A small project with sheets on sheets, and a board file.
+fn with_sheets() -> Bench {
+    let mut bench = Bench::empty(Shelf::none());
+    let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kicad/tests/files/kicad10/small.kicad_sch");
+    bench.app_mut().look(&project.to_string_lossy());
+    bench.wait("the board", |app| app.board.is_some());
+    bench
+}
+#[test]
+fn board_and_schematic_show_the_same_thing() {
+    let mut bench = with_sheets();
+    assert_eq!(bench.app().middle(), Middle::Board);
+    bench.key(CTRL, Key::Num2);
+    bench.pass(20);
+    assert!(bench.app().middle() == Middle::Schematic && bench.app().on_sheets);
+    let board = bench.app().board.clone().unwrap();
+    let pages = &board.schematic.as_ref().unwrap().pages;
+    // the tree of the sheets
+    bench.key(CTRL, Key::B);
+    bench.pass(20);
+    let inner = pages.iter().position(|page| page.parent.is_some()).unwrap();
+    let names = bench.harness.query_all_by_label(&format!("Sheet {}", pages[inner].name)).next().unwrap().rect().center();
+    bench.click(names);
+    assert_eq!(pages[bench.app().sheets.now_open()].name, pages[inner].name);
+    // and back to where its box is
+    let open = bench.app().sheets.now_open();
+    bench.key(Modifiers::ALT, Key::Backspace);
+    assert_eq!(Some(bench.app().sheets.now_open()), pages[open].parent);
+    // a part that is chosen anywhere is found on its sheet
+    let (sheet, part) = pages
+        .iter()
+        .enumerate()
+        .filter(|(sheet, _)| *sheet != bench.app().sheets.now_open())
+        .find_map(|(sheet, page)| Some((sheet, page.symbols.iter().find(|symbol| symbol.is_part)?.name.clone())))
+        .unwrap();
+    let all: Vec<usize> = board.schematic.as_ref().unwrap().sheets_with(&part).collect();
+    assert!(all.contains(&sheet));
+    bench.app_mut().choose(Some(Thing::part(&part)));
+    bench.pass(20);
+    assert!(all.contains(&bench.app().sheets.now_open()), "{part} is on {all:?}");
+    // side by side, keys are for the one that the mouse is over
+    bench.key(CTRL, Key::Num3);
+    bench.pass(20);
+    let window = bench.harness.ctx.content_rect();
+    for (x, is_schematic) in [(0.45, false), (0.7, true)] {
+        bench.harness.event(Event::PointerMoved(egui::pos2(window.width() * x, window.center().y)));
+        bench.pass(20);
+        assert_eq!(bench.app().on_sheets, is_schematic, "at {x}");
+        let before = bench.app().stage.view.place.unwrap().scale;
+        bench.key(Modifiers::NONE, Key::Plus);
+        assert_eq!(bench.app().stage.view.place.unwrap().scale > before, !is_schematic);
+    }
+}
+
 #[test]
 fn a_problem_that_is_ignored_is_not_counted_but_still_shown() {
     let mut bench = Bench::new();
@@ -598,11 +660,121 @@ fn another_board_takes_the_place_of_the_first() {
     let mut bench = Bench::new();
     let (first, more) = (bench.app().board.as_ref().unwrap().name.clone(), folder());
     let board = demo(&more);
-    bench.app_mut().load(&board);
+    bench.app_mut().look(&board);
     bench.wait("the other one", |app| app.board.as_ref().is_some_and(|board| board.name != first));
     // what nobody sees does not go on running
     bench.wait("the first to end", |app| app.link.count() == 1);
     let _ = std::fs::remove_dir_all(more);
+}
+
+#[test]
+fn a_program_that_is_dropped_waits_in_the_field_of_its_processor() {
+    let mut bench = Bench::new();
+    let file = bench.folder.join("new.elf");
+    std::fs::write(&file, "").unwrap();
+    bench.app_mut().offer_program(&file);
+    bench.pass(20);
+    assert_eq!(bench.app().docks.tool, Some(gui::tools::Tool::Programs));
+    let label = format!("Program for {}", bench.app().board.as_ref().unwrap().spec.processors[0]);
+    let field = bench.harness.get_by_label(&label).accesskit_node().value().unwrap_or_default();
+    assert!(field.ends_with("new.elf"), "{field}");
+    let drawing = bench.folder.join("other.kicad_pcb");
+    assert!(!bench.app_mut().offer_program(&drawing), "that is a board");
+}
+
+/// Everything in a folder and below it.
+fn files(folder: &Path) -> usize {
+    let inside = |entry: std::fs::DirEntry| if entry.path().is_dir() { files(&entry.path()) } else { 1 };
+    std::fs::read_dir(folder).into_iter().flatten().flatten().map(inside).sum()
+}
+#[test]
+fn a_new_board_is_asked_for_its_folder_and_comes_back_as_it_was_left() {
+    let (source, place) = (folder(), folder());
+    let board = demo(&source);
+    let mut bench = Bench::empty(Shelf::none());
+    bench.app_mut().load(&board);
+    bench.wait("the question", |app| app.start.question.is_some());
+    bench.click_on("Create");
+    bench.pass(50);
+    assert!(bench.app().start.question.is_some(), "no folder has been chosen yet, and none is made up");
+    let wanted = place.join("lamp");
+    bench.click_on("Folder for this project");
+    bench.write(&wanted.to_string_lossy());
+    bench.wait_for("This folder will be made:");
+    assert!(!wanted.exists(), "nothing is written before somebody says so");
+    bench.click_on("Create");
+    bench.wait("the board", |app| app.board.is_some());
+    assert!(wanted.join("board.toml").is_file());
+    assert_eq!(files(&source), 1, "the KiCad files are only read");
+    // somebody looks around
+    bench.app_mut().choose(Some(Thing::part("U2")));
+    bench.key(CTRL, Key::L);
+    bench.key(Modifiers::NONE, Key::Plus);
+    bench.app_mut().stage.highlight = Some("/BUTTON".into());
+    bench.pass(20);
+    let scale = bench.app().stage.view.place.unwrap().scale;
+    let view = wanted.join("view.toml");
+    let is_kept = |_: &App| {
+        std::fs::read_to_string(&view).is_ok_and(|text| ["U2", "place", "BUTTON"].iter().all(|word| text.contains(word)))
+    };
+    bench.wait("the view to be kept", is_kept);
+    drop(bench);
+
+    let mut bench = Bench::empty(Shelf::none());
+    let is_listed = |app: &App| app.start.projects.iter().any(|project| project.name == "lamp");
+    bench.wait("the list", is_listed);
+    // the same KiCad project finds its own
+    bench.app_mut().load(&board);
+    bench.wait("the board", |app| app.board.is_some());
+    let app = bench.app();
+    assert!(app.docks.left && app.docks.layers && app.docks.right);
+    assert_eq!((&app.chosen, app.stage.highlight.as_deref()), (&Some(Thing::part("U2")), Some("/BUTTON")));
+    assert!((app.stage.view.place.unwrap().scale - scale).abs() < 0.1);
+    drop(bench);
+    let _ = (std::fs::remove_dir_all(source), std::fs::remove_dir_all(place));
+}
+#[test]
+fn a_recording_is_kept_with_the_project_and_can_be_opened_again() {
+    let (source, place) = (folder(), folder());
+    let mut bench = Bench::empty(Shelf::none());
+    let board = demo(&source);
+    bench.app_mut().load_into(&board, &place.join("lamp"));
+    bench.wait("the board", |app| app.board.is_some());
+    bench.app_mut().record(&["/BUTTON".to_owned()]);
+    bench.app_mut().signals.nets = vec!["/BUTTON".into()];
+    bench.pass(20);
+    bench.click_on("Record");
+    let is_kept = |_: &App| files(&place.join("lamp/recordings")) > 1;
+    bench.wait("the recording", is_kept);
+    // meanwhile somebody looks at something else
+    bench.app_mut().signals.nets = vec!["/BOOT0".into()];
+    bench.pass(50);
+    bench.click_on("Earlier recordings");
+    bench.wait_for("   BUTTON");
+    let entry = bench.harness.query_all_by_label_contains("   BUTTON").next().unwrap().rect().center();
+    bench.click(entry);
+    bench.wait("the nets of the recording", |app| app.signals.nets == ["/BUTTON"]);
+    drop(bench);
+    let _ = (std::fs::remove_dir_all(source), std::fs::remove_dir_all(place));
+}
+#[test]
+fn a_board_can_be_looked_at_without_keeping_anything() {
+    let source = folder();
+    let board = demo(&source);
+    let mut bench = Bench::empty(Shelf::none());
+    bench.app_mut().load(&board);
+    bench.wait("the question", |app| app.start.question.is_some());
+    bench.click_on("Cancel");
+    bench.pass(50);
+    assert!(bench.app().board.is_none() && bench.is_there("Open a KiCad project"));
+    bench.app_mut().load(&board);
+    bench.wait("the question", |app| app.start.question.is_some());
+    bench.click_on("Just look, save nothing");
+    bench.wait("the board", |app| app.board.is_some());
+    assert!(bench.app().board.as_ref().unwrap().project.is_none());
+    bench.pass(100);
+    assert_eq!(files(&source), 1);
+    let _ = std::fs::remove_dir_all(source);
 }
 
 #[test]
@@ -616,7 +788,7 @@ fn a_board_that_cannot_be_loaded_is_explained() {
         assert!(start.elapsed() < PATIENCE);
         bench.pass(20);
     }
-    assert!(bench.is_there("Load a board"));
+    assert!(bench.is_there("Open a KiCad project"));
 }
 
 /// Ultisense prints what its sensors feel. Skipped where the project is not at hand.
@@ -624,10 +796,11 @@ fn a_board_that_cannot_be_loaded_is_explained() {
 fn the_console_shows_what_a_real_board_prints() {
     let board = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boards/ultisense/board.toml");
     let mut bench = Bench::empty(Shelf::none());
-    bench.app_mut().load(&board.to_string_lossy());
+    bench.app_mut().look(&board.to_string_lossy());
     let start = Instant::now();
     while bench.app().board.is_none() {
-        if bench.is_there("cannot read") || bench.is_there("no such") || start.elapsed() > PATIENCE {
+        assert!(start.elapsed() < PATIENCE, "neither the board nor a reason");
+        if bench.is_there("cannot read") || bench.is_there("no such") {
             eprintln!("skipped: Ultisense is not on this computer");
             return;
         }

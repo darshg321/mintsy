@@ -37,15 +37,21 @@ impl Place {
 
 /// Adds the triangles of a patch if any of it is in sight. `pixel` is the size of one in points.
 pub(crate) fn lay(out: &mut Mesh, patch: &Patch, colour: Color32, place: &Place, sight: Rect, pixel: f32) {
+    lay_no_fainter(out, patch, colour, place, sight, pixel, 0.0);
+}
+
+/// The same for drawings that are all lines: from far away they keep a share of their colour, however thin they get.
+pub(crate) fn lay_no_fainter(out: &mut Mesh, patch: &Patch, colour: Color32, place: &Place, sight: Rect, pixel: f32, least: f32) {
     if patch.corners.is_empty() || !place.rect(patch.bounds).intersects(sight) {
         return;
     }
+    let patch = patch.at(place.scale / pixel);
     let base = out.vertices.len() as u32;
     let half = patch.half * place.scale;
     let (inner, outer) =
         if patch.half > 0.0 { ((half - pixel / 2.0).max(0.0), half + pixel / 2.0) } else { (-pixel / 2.0, pixel / 2.0) };
     // a line thinner than a pixel is drawn as wide as one, but fainter
-    let thin = if patch.half > 0.0 { (2.0 * half / pixel).min(1.0) } else { 1.0 };
+    let thin = if patch.half > 0.0 { (2.0 * half / pixel).clamp(least, 1.0) } else { 1.0 };
     let colour = if thin < 1.0 { colour.gamma_multiply(thin) } else { colour };
     let (turn, x) = if place.back { (-1.0, place.x + place.width * place.scale) } else { (1.0, place.x) };
     let put = |corner: &crate::shape::Corner, away: f32, color: Color32| Vertex {

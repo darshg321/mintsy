@@ -3,6 +3,7 @@ use crate::build::can_build;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::{PoisonError, RwLock};
 use toml::{Table, Value};
 
 /// A crate with models.
@@ -50,10 +51,17 @@ pub(crate) fn standard_folders() -> Vec<PathBuf> {
     all.into_iter().rev().map(|folder| folder.join("models")).filter(|folder| host::fs::is_dir(folder)).collect()
 }
 
-/// Where a user keeps parts of his own, for all boards: `~/.config/boardsim/library`, then the folders in `$BOARDSIM_LIBRARY`,
+static OWN: RwLock<Option<PathBuf>> = RwLock::new(None);
+/// The settings name another folder for the user's parts than the usual one, or not any more.
+pub fn use_own_folder(folder: Option<PathBuf>) {
+    *OWN.write().unwrap_or_else(PoisonError::into_inner) = folder;
+}
+
+/// Where a user keeps parts of his own, for all boards: `~/.config/boardsim/library` unless the settings say otherwise, then the folders in `$BOARDSIM_LIBRARY`,
 /// separated like those in a PATH. They need not exist.
 pub fn user_folders() -> Vec<PathBuf> {
-    let own = host::home_dir().map(|home| home.join(".config/boardsim/library"));
+    let chosen = OWN.read().unwrap_or_else(PoisonError::into_inner).clone();
+    let own = chosen.or_else(|| Some(host::home_dir()?.join(".config/boardsim/library")));
     let named = std::env::var_os("BOARDSIM_LIBRARY").filter(|named| !named.is_empty());
     // a browser has no such lists, not even a way to take them apart
     let named: Vec<PathBuf> = named.map_or_else(Vec::new, |named| std::env::split_paths(&named).collect());

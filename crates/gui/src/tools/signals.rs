@@ -39,9 +39,48 @@ pub struct Signals {
     /// What is in sight, in nanoseconds.
     view: (f64, f64),
     says: Option<String>,
+    /// Those that the project keeps, asked for when somebody opens their list.
+    earlier: Vec<Earlier>,
+    listing: Option<Asked>,
+}
+/// A recording that the project keeps.
+#[derive(Debug, Clone, PartialEq)]
+struct Earlier {
+    name: String,
+    is_volts: bool,
+    /// "2026-12-28 01:15:40", and which nets.
+    says: String,
+    about: String,
 }
 
 impl Signals {
+    /// One that is kept is looked at like a new one.
+    fn open(&mut self, link: &crate::link::Link, earlier: &Earlier) {
+        self.goes_on = false;
+        self.is_volts = earlier.is_volts;
+        self.trace = None;
+        self.asked = Some((link.ask("recording", json!({ "name": earlier.name })), earlier.is_volts));
+    }
+    fn read_list(&mut self) {
+        let Some(answer) = self.listing.as_ref().and_then(Asked::take) else { return };
+        self.listing = None;
+        let Ok(answer) = answer else { return };
+        let line = |line: &Value| {
+            let is_volts = match line["kind"].as_str()? {
+                "volts" => true,
+                "levels" => false,
+                _ => return None,
+            };
+            let nets: Vec<&str> = line["nets"].as_array().into_iter().flatten().filter_map(Value::as_str).map(plain).collect();
+            let when = line["when"].as_str().unwrap_or_default().replace('T', " ");
+            let about = nets.join(", ");
+            let more = if nets.len() > 4 { " ..." } else { "" };
+            let says = format!("{when}   {}{more}", nets[..nets.len().min(4)].join(", "));
+            Some(Earlier { name: line["name"].as_str()?.to_owned(), is_volts, says, about })
+        };
+        self.earlier = answer["recordings"].as_array().into_iter().flatten().filter_map(line).collect();
+    }
+
     pub fn record(&mut self, app: &crate::link::Link) {
         if self.asked.is_some() {
             return;
@@ -58,13 +97,14 @@ impl Signals {
         self.says = None;
         let nets = &self.nets;
         let asked = if self.is_volts {
-            app.ask("scope", json!({ "nets": nets, "seconds": seconds, "samples": SAMPLES, "full": true }))
+            app.ask("scope", json!({ "nets": nets, "seconds": seconds, "samples": SAMPLES, "keep": !self.goes_on, "full": true }))
         } else {
-            app.ask("capture", json!({ "nets": nets, "seconds": seconds, "full": true }))
+            app.ask("capture", json!({ "nets": nets, "seconds": seconds, "keep": !self.goes_on, "full": true }))
         };
         self.asked = Some((asked, self.is_volts));
     }
-    fn take(&mut self, app: &crate::link::Link) {
+    fn take(&mut self, app: &crate::link::Link, board: &Board) {
+        self.read_list();
         let Some((asked, is_volts)) = &self.asked else { return };
         let Some(answer) = asked.take() else { return };
         let is_volts = *is_volts;
@@ -72,6 +112,11 @@ impl Signals {
         match answer {
             Ok(value) => {
                 let trace = Trace::read(&value, is_volts);
+                // an earlier one can have other nets, which may be called differently by now
+                let nets: Vec<String> = trace.rows.iter().map(|row| row.net.clone()).collect();
+                if nets.iter().any(|net| !self.nets.contains(net)) && nets.iter().any(|net| board.net(net).is_some()) {
+                    self.nets = nets.into_iter().filter(|net| board.net(net).is_some()).collect();
+                }
                 if !trace.rows.iter().any(Row::moves) {
                     self.says = Some("Nothing moved on these nets while recording.".into());
                 }
@@ -173,8 +218,8 @@ pub fn prepare(app: &mut App, board: &Board) {
 
 pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
     prepare(app, board);
-    app.signals.take(&app.link);
     let before = app.signals.nets.clone();
+    app.signals.take(&app.link, board);
     head(app, ui, board, now);
     let c = theme::of(ui);
     if let Some(says) = &app.signals.says {
@@ -297,6 +342,30 @@ fn head(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
                 signals.nets.push(net);
             }
             field.request_focus();
+        }
+        if board.project.is_some() {
+            let list = ComboBox::from_id_salt("earlier").selected_text("Earlier").width(90.0).height(320.0).show_ui(ui, |ui| {
+                ui.set_min_width(420.0);
+                if signals.earlier.is_empty() {
+                    let text = dim(ui, if signals.listing.is_some() { "Looking" } else { "Nothing is kept yet" });
+                    ui.label(text);
+                }
+                let mut chosen = None;
+                for earlier in &signals.earlier {
+                    if ui.selectable_label(false, &earlier.says).on_hover_text(&earlier.about).clicked() {
+                        chosen = Some(earlier.clone());
+                    }
+                }
+                chosen
+            });
+            list.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Earlier recordings"));
+            if list.response.clicked() {
+                signals.listing = Some(app.link.ask("recordings", json!({})));
+            }
+            if let Some(earlier) = list.inner.flatten() {
+                signals.open(&app.link, &earlier);
+            }
+            list.response.on_hover_text("Recordings that the project keeps");
         }
         if signals.trace.as_ref().is_some_and(|trace| signals.view.1 - signals.view.0 < 0.99 * trace.length)
             && ui.add(Button::new("Show all")).clicked()

@@ -1,5 +1,6 @@
 //! A board with a thread of its own: time passes there, and commands are carried out between two stretches of it.
 use crate::commands::{Answer, Command, Does, Wait, find};
+use crate::config::Usual;
 use crate::serial::Terminal;
 use crate::{Args, World};
 use board::{BoardSpec, Ns, Screen};
@@ -60,6 +61,8 @@ enum Order {
     Detach {
         client: u64,
     },
+    /// The settings of the program have changed.
+    Suppose(Usual),
     End,
 }
 
@@ -95,6 +98,9 @@ pub struct Drawn {
     /// As `kicad::Loaded::merged_nets`.
     pub merged_nets: BTreeMap<String, String>,
     pub pcb: PathBuf,
+    pub schematic: PathBuf,
+    /// The design variant of the schematic, if not the design as drawn.
+    pub variant: Option<String>,
 }
 
 #[derive(Default)]
@@ -168,6 +174,10 @@ impl Session {
         let (reply, answer) = mpsc::channel();
         self.orders.send(Order::Do(command, args, reply)).map_err(|_| GONE.to_owned())?;
         Ok(answer)
+    }
+    /// What counts for this board as far as nobody has chosen something else for it.
+    pub fn suppose(&self, usual: Usual) {
+        let _ = self.orders.send(Order::Suppose(usual));
     }
     pub fn end(&self) {
         let _ = self.orders.send(Order::End);
@@ -409,6 +419,7 @@ impl Runner {
                 }
             }
             Order::Detach { client } => self.world.terminals.detach(client),
+            Order::Suppose(usual) => self.world.suppose(usual),
             Order::End => self.ending = true,
         }
     }
@@ -439,7 +450,13 @@ impl Runner {
         if self.generation != world.generation {
             self.generation = world.generation;
             self.spec = Arc::new(world.loaded.spec.clone());
-            self.drawn = Arc::new(Drawn { merged_nets: world.loaded.merged_nets.clone(), pcb: world.loaded.pcb.clone() });
+            let loaded = &world.loaded;
+            self.drawn = Arc::new(Drawn {
+                merged_nets: loaded.merged_nets.clone(),
+                pcb: loaded.pcb.clone(),
+                schematic: loaded.schematic.clone(),
+                variant: loaded.variant.clone(),
+            });
             self.screens.clear();
         }
         let mut describe = world.machine.board().describe();

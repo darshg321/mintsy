@@ -13,19 +13,19 @@ mod spots;
 mod symbols;
 
 pub use picture::Picture;
-pub use spots::{NetSpot, PartSpot};
+pub use spots::{LONG, NetSpot, PartSpot};
 
 use crate::font;
 use crate::geometry::Point;
 use crate::sch::Connected;
 use crate::sch::design::Scope;
 use crate::sexpr::{self, Node};
-use anyhow::Result;
+use anyhow::{Result, bail};
 use ink::{Painter, Shape, Stroke};
 use looks::{Classes, Looks};
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const MIL: f64 = 0.0254;
 /// Lines of texts, pins and marks have this width, whatever the project says about others.
@@ -43,6 +43,9 @@ pub struct Schematic {
     /// What is missing or was not understood.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// What it was read from.
+    #[serde(skip)]
+    pub files: Vec<PathBuf>,
 }
 
 /// One sheet. A page that is used several times is there several times, each with its own references and nets.
@@ -359,23 +362,53 @@ pub fn draw_schematic(schematic: &Path, variant: Option<&str>) -> Result<Schemat
     let numbers: HashMap<&str, usize> = names.iter().enumerate().map(|(index, name)| (*name, index)).collect();
     let nets: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
     let nets_of: Vec<Option<usize>> = connected.names.iter().map(|name| Some(numbers[name.as_deref()?])).collect();
-    let mut classes = Classes::new(&looks, HashMap::new());
     let mut notes = connected.design.notes.clone();
     // a file is read once, however often it is shown
     let trees: Vec<_> = connected.design.files.iter().map(|file| sexpr::parse(&file.text)).collect::<Result<_>>()?;
-    let mut drafts: Vec<Draft> =
+    let drafts: Vec<Draft> =
         (0..connected.design.sheets.len()).map(|sheet| Draft::new(&connected, sheet, &trees, &nets_of, &looks)).collect();
+    let mut said = HashMap::new();
     for draft in &drafts {
-        draft.say_classes(&mut classes.said);
+        draft.say_classes(&mut said);
     }
     let pages = labels::pages_of_global_labels(&drafts);
-    let mut sheets = Vec::with_capacity(drafts.len());
-    for draft in &mut drafts {
-        let mut sheet = draft.draw(&mut classes, &nets, &pages, &mut notes);
-        spots::find(&mut sheet);
-        sheets.push(sheet);
+    // sheets that follow each other are often alike, so everybody gets some from everywhere
+    let draw = |first: usize, step: usize| -> Vec<(usize, SheetDrawing, Vec<String>)> {
+        let mut classes = Classes::new(&looks, said.clone());
+        let each = drafts.iter().enumerate().skip(first).step_by(step).map(|(index, draft)| {
+            let mut notes = Vec::new();
+            let mut sheet = draft.draw(&mut classes, &nets, &pages, &mut notes);
+            spots::find(&mut sheet);
+            (index, sheet, notes)
+        });
+        each.collect()
+    };
+    let hands = std::thread::available_parallelism().map_or(1, usize::from).min(8).min(drafts.len() / 2).max(1);
+    let mut drawn = if hands == 1 {
+        draw(0, 1)
+    } else {
+        host::thread::scope(|scope| {
+            let draw = &draw;
+            let work: Vec<_> = (0..hands).map(|hand| scope.spawn(move || draw(hand, hands))).collect();
+            work.into_iter().flat_map(|own| own.join().unwrap_or_default()).collect()
+        })
+    };
+    if drawn.len() < drafts.len() {
+        bail!("the sheets could not be drawn: this is a mistake in BoardSim");
     }
-    Ok(Schematic { sheets, nets, notes })
+    drawn.sort_by_key(|(index, ..)| *index);
+    let mut sheets = Vec::with_capacity(drawn.len());
+    for (_, sheet, own) in drawn {
+        sheets.push(sheet);
+        // the same file may be missing for all of them
+        for note in own {
+            if !notes.contains(&note) {
+                notes.push(note);
+            }
+        }
+    }
+    let files = connected.design.files.iter().map(|file| file.path.clone()).collect();
+    Ok(Schematic { sheets, nets, notes, files })
 }
 
 /// A sheet that is being drawn.

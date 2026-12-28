@@ -1,6 +1,7 @@
 //! Where commands go: to a running board of this program, to one of another program, or to none at all.
 use crate::args::Args;
 use crate::commands::{Command, Does, all, compile, find, plan};
+use crate::config::{Usual, use_folders};
 use crate::session::{Session, on_board};
 use crate::wire::{Remote, Served, known, plain, running as running_boards};
 use crate::world::World;
@@ -62,6 +63,7 @@ const START_LIMIT: Duration = Duration::from_secs(120);
 
 impl Desk {
     pub fn new(keep: Keep, page: Option<Page>) -> Arc<Self> {
+        use_folders();
         Arc::new(Self { keep, boards: Mutex::default(), page, compiles: AtomicBool::new(false) })
     }
     /// Models that a board needs and that have not been compiled are compiled when it is loaded, which can take a minute. Only
@@ -71,6 +73,13 @@ impl Desk {
     }
     fn boards(&self) -> MutexGuard<'_, Boards> {
         self.boards.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The settings of the program have changed.
+    pub fn suppose(&self) {
+        use_folders();
+        let usual = Usual::now();
+        self.boards().own.values().for_each(|own| own.session.suppose(usual));
     }
 
     /// The board that commands are for from now on.
@@ -254,6 +263,7 @@ impl Desk {
             compile(&unbuilt);
             session = start(args, target)?;
         }
+        session.suppose(Usual::now());
         let first = target.name().map_or_else(|| plain(&session.live().spec.name), str::to_owned);
         let name = {
             let mut boards = self.boards();
@@ -371,7 +381,7 @@ fn load_apart(program: &PathBuf, mut given: Map<String, Value>, target: &Target)
     given.remove("project"); // it is made
     let said = host::temp_dir().join(format!("boardsim-{}-{name}.txt", host::process_id()));
     let failed = |error: std::io::Error| format!("cannot start {}: {error}", program.display());
-    let log = std::fs::File::create(&said).map_err(failed)?;
+    let log = host::fs::File::create(&said).map_err(failed)?;
     let mut process = Process::new(program);
     process.args(["serve", &name, &Value::Object(given).to_string()]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(log);
     #[cfg(unix)]

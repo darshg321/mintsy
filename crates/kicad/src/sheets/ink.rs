@@ -135,12 +135,15 @@ impl Shape {
             "arc" => {
                 let (start, end) = (at("start")?, at("end")?);
                 let mid = at("mid").or_else(|| {
-                    // KiCad 6 wrote the centre instead while it was made
-                    let centre = node.child("radius")?.child("at").and_then(point).map(read)?;
-                    let radius = (start.x - centre.x).hypot(start.y - centre.y);
-                    let (x, y) = (f64::midpoint(start.x, end.x) - centre.x, f64::midpoint(start.y, end.y) - centre.y);
-                    let length = x.hypot(y);
-                    (length > 1e-9).then(|| Point::new(centre.x + x * radius / length, centre.y + y * radius / length))
+                    // KiCad 6 wrote centre, radius and angles instead while it was made; no arc was more than half a circle
+                    let old = node.child("radius")?;
+                    let (centre, radius) = (old.child("at").and_then(point)?, old.child("length")?.number(0)?);
+                    let angles = old.child("angles")?;
+                    let (from, to) = (angles.number(0)?, angles.number(1)?);
+                    let turn = (to - from).rem_euclid(360.0);
+                    let middle = from + if turn > 180.0 { turn - 360.0 } else { turn } / 2.0;
+                    let (sin, cos) = middle.to_radians().sin_cos();
+                    Some(read(Point::new(centre.x + radius * cos, centre.y + radius * sin)))
                 });
                 Self::Arc([start, mid?, end])
             }
@@ -190,7 +193,8 @@ impl Shape {
     fn write(&self, pen: &mut Pen) {
         match self {
             Self::Line(points) => pen.line(points.iter().copied(), false),
-            Self::Loop(points) => pen.line(points.iter().copied(), true),
+            // not closed by a command: that would only be seen by who fills it
+            Self::Loop(_) => pen.line(self.points(), false),
             Self::Circle(centre, radius) => pen.circle(*centre, *radius),
             Self::Arc([start, mid, end]) => pen.arc(*start, *mid, *end),
         }
@@ -285,6 +289,11 @@ impl<'a> Painter<'a> {
 
     /// A shape as the file has it, with its line and what fills it.
     pub fn shape(&mut self, node: Node, shape: &Shape, line: Role, ground: Role) {
+        self.shape_with(node, shape, line, ground, Kind::Solid);
+    }
+
+    /// The same, with what the line is like if the file does not say it.
+    pub fn shape_with(&mut self, node: Node, shape: &Shape, line: Role, ground: Role, usual: Kind) {
         let stroke = Stroke::of(node);
         match Fill::of(node) {
             Fill::None => {}
@@ -294,7 +303,7 @@ impl<'a> Painter<'a> {
             Fill::Hatch(right, left) => self.hatch(line, stroke.colour, shape, right, left),
         }
         let width = stroke.width.unwrap_or(self.looks.line);
-        self.stroke(line, stroke.colour, width, stroke.dash.unwrap_or_default(), shape);
+        self.stroke(line, stroke.colour, width, stroke.dash.unwrap_or(usual), shape);
     }
 
     /// Slanted lines across an area, a tenth of an inch apart, as far as they are in it.

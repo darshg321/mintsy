@@ -14,6 +14,8 @@ pub struct Figures {
     pub core: [f64; 2],
     /// `VPP_2V5` for the flash, the oscillators and the LED drivers.
     pub vpp_min: f64,
+    /// What the core takes when nothing in it moves. What a design takes on top is in no datasheet.
+    pub static_amps: f64,
     /// Absolute maximum of the core supply, and of everything else.
     pub survives: [f64; 2],
     /// The oscillators, fast and slow. They vary by ten percent from chip to chip.
@@ -37,6 +39,7 @@ impl Figures {
             power_on: list("power_on_volts", &[0.92, 1.50, 1.53]),
             core: [core[0], core[1]],
             vpp_min: part.param_f64("vpp_min", 2.3),
+            static_amps: part.param_f64("static_ua", 0.0) / 1e6,
             survives: [part.param_f64("core_volts_max", 1.42), part.param_f64("io_volts_max", 3.6)],
             oscillator_hz: [hertz("hfosc_hz", 48e6), hertz("lfosc_hz", 10e3)],
         }

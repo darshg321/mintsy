@@ -59,7 +59,7 @@ pub fn list(folder: &Path) -> Vec<PathBuf> {
 /// What a file or a folder with all in it takes on the disk. Holes of card images do not count.
 pub fn bytes(path: &Path) -> u64 {
     let Ok(about) = fs::symlink_metadata(path) else { return 0 };
-    if about.is_dir() { list(path).iter().map(|entry| bytes(entry)).sum() } else { fs::space(&about) }
+    if host::fs::is_dir(&about) { list(path).iter().map(|entry| bytes(entry)).sum() } else { fs::space(&about) }
 }
 
 /// Copies a folder with all in it. Files with holes keep them.

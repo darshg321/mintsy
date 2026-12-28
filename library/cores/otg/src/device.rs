@@ -5,14 +5,12 @@
 //! it takes the device off the bus.
 use super::Chip;
 use super::fifo::FifoRam;
+use crate::wire::{FRAME_NS, Gadget, MAX_PACKET, Token};
 use board::Ns;
 use std::collections::VecDeque;
 
 /// The most that any chip here has. `Chip` says how many of them there are.
-pub(super) const ENDPOINTS: usize = 7;
-pub(super) const FRAME_NS: Ns = 1_000_000;
-/// Full-speed control, bulk and interrupt packets hold at most 64 bytes.
-pub(super) const MAX_PACKET: usize = 64;
+const ENDPOINTS: usize = 7;
 /// 3 ms without traffic is a suspend (USB 2.0, 7.1.7.6).
 const SUSPEND_NS: Ns = 3 * FRAME_NS;
 
@@ -121,17 +119,6 @@ const OUT_DATA: u32 = 2;
 const OUT_COMPLETE: u32 = 3;
 const SETUP_COMPLETE: u32 = 4;
 const SETUP_DATA: u32 = 6;
-
-/// How the device answers a token from the host.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Token {
-    /// No such endpoint: no answer at all.
-    Silent,
-    Nak,
-    Stall,
-    /// IN: a packet of this many bytes is ready. OUT: a packet of this size will be accepted.
-    Data(usize),
-}
 
 #[derive(Default)]
 struct InEndpoint {
@@ -582,16 +569,6 @@ impl Device {
         self.gccfg & NOVBUSSENS != 0 || self.vbus && self.gccfg & VBUSBSEN != 0
     }
 
-    /// The device shows itself on the bus by pulling D+ up.
-    pub fn pulled_up(&self) -> bool {
-        (self.gccfg & PWRDWN != 0 || !self.chip.has_gccfg) && self.session() && self.dctl & SDIS == 0 && self.usbcfg & FHMOD == 0
-    }
-
-    /// True once after the pull-up dropped for less than the host's next look.
-    pub fn take_blink(&mut self) -> bool {
-        std::mem::take(&mut self.blinked)
-    }
-
     /// Returns whether anything changed.
     pub fn set_vbus(&mut self, on: bool) -> bool {
         if self.vbus == on {
@@ -610,26 +587,6 @@ impl Device {
 
     pub fn take_fault(&mut self) -> Option<String> {
         self.fifos.take_fault()
-    }
-
-    pub fn address(&self) -> u8 {
-        (self.dcfg >> 4 & 0x7F) as u8
-    }
-
-    /// The host started a bus reset. The firmware does most of the work; the core only drops the endpoints.
-    pub fn bus_reset(&mut self) {
-        self.flags |= USBRST;
-        for n in 1..ENDPOINTS {
-            self.ins[n].ctl &= !USBAEP;
-            self.outs[n].ctl &= !USBAEP;
-        }
-    }
-
-    /// The host ended the bus reset and starts sending frames.
-    pub fn enumerated(&mut self, now: Ns) {
-        self.flags |= ENUMDNE;
-        self.frames_from = Some(now);
-        self.frames_seen = 0;
     }
 
     /// Tells the device whether the host is resetting it or sending frames. Silence leads to a suspend.
@@ -669,102 +626,6 @@ impl Device {
             self.flags |= SOF;
         }
     }
-
-    pub fn setup_fits(&self) -> bool {
-        self.rx_fits(4)
-    }
-
-    /// SETUP packets are taken whatever the endpoint is doing. They end a stall and hold off the data stage until the
-    /// firmware has decided what to answer (RM0090 34.17.6).
-    pub fn give_setup(&mut self, packet: [u8; 8]) {
-        self.receive(SETUP_DATA, 0, &packet, false);
-        self.receive(SETUP_COMPLETE, 0, &[], false);
-        self.ins[0].ctl = self.ins[0].ctl & !STALL | NAKSTS | DPID;
-        self.outs[0].ctl = self.outs[0].ctl & !STALL | NAKSTS | DPID;
-        self.outs[0].setups = self.outs[0].setups.saturating_sub(1);
-    }
-
-    pub fn in_token(&self, n: usize) -> Token {
-        let endpoint = &self.ins[n];
-        if endpoint.ctl & USBAEP == 0 {
-            return Token::Silent;
-        }
-        if endpoint.ctl & STALL != 0 {
-            return Token::Stall;
-        }
-        let held = endpoint.ctl & NAKSTS != 0 || self.dctl & 1 << 2 != 0;
-        let len = endpoint.unsent.min(packet_size(n, endpoint.ctl)) as usize;
-        if endpoint.ctl & EPENA == 0 || held || endpoint.packets == 0 || endpoint.fifo.len() < len.div_ceil(4) {
-            return Token::Nak;
-        }
-        Token::Data(len)
-    }
-
-    /// The size of the packets of an OUT endpoint, and the data toggle that it expects.
-    pub fn out_size(&self, n: usize) -> usize {
-        packet_size(n, self.outs[n].ctl).max(1) as usize
-    }
-    pub fn expects_odd(&self, n: usize) -> bool {
-        self.outs[n].ctl & DPID != 0
-    }
-
-    /// Collects the packet `in_token` announced. Returns its length and data toggle.
-    pub fn take_in(&mut self, n: usize, into: &mut Vec<u8>) -> (usize, bool) {
-        let Token::Data(len) = self.in_token(n) else { return (0, false) };
-        let endpoint = &mut self.ins[n];
-        let end = into.len() + len;
-        for word in endpoint.fifo.drain(..len.div_ceil(4)) {
-            into.extend_from_slice(&word.to_le_bytes());
-        }
-        into.truncate(end);
-        let odd = endpoint.ctl & DPID != 0;
-        endpoint.ctl ^= DPID;
-        endpoint.unsent -= len as u32;
-        endpoint.packets -= 1;
-        if endpoint.packets == 0 {
-            endpoint.ctl &= !EPENA;
-            endpoint.int |= XFRC;
-        }
-        (len, odd)
-    }
-
-    pub fn out_token(&self, n: usize, len: usize) -> Token {
-        let endpoint = &self.outs[n];
-        if endpoint.ctl & USBAEP == 0 {
-            return Token::Silent;
-        }
-        if endpoint.ctl & STALL != 0 {
-            return Token::Stall;
-        }
-        let held = endpoint.ctl & NAKSTS != 0 || self.dctl & 1 << 3 != 0;
-        // status, data and the status that ends the transfer
-        if endpoint.ctl & EPENA == 0 || held || endpoint.packets == 0 || !self.rx_fits(2 + len.div_ceil(4)) {
-            return Token::Nak;
-        }
-        Token::Data(len)
-    }
-
-    /// Delivers a packet `out_token` agreed to.
-    pub fn give_out(&mut self, n: usize, packet: &[u8], odd: bool) {
-        let endpoint = &mut self.outs[n];
-        // A repeated data toggle marks a packet the device already has: acknowledged, not stored. Endpoint 0 follows
-        // the host, which starts every data and status stage with DATA1.
-        if n != 0 && odd != (endpoint.ctl & DPID != 0) {
-            return;
-        }
-        endpoint.ctl ^= DPID;
-        endpoint.packets = endpoint.packets.saturating_sub(1);
-        endpoint.size = endpoint.size.saturating_sub(packet.len() as u32);
-        let size_from = if n == 0 { self.ins[0].ctl } else { endpoint.ctl };
-        let complete = endpoint.packets == 0 || packet.len() < packet_size(n, size_from) as usize;
-        if complete {
-            endpoint.ctl |= NAKSTS;
-        }
-        self.receive(OUT_DATA, n, packet, odd);
-        if complete {
-            self.receive(OUT_COMPLETE, n, &[], false);
-        }
-    }
 }
 
 fn packet_size(n: usize, ctl: u32) -> u32 {
@@ -790,5 +651,113 @@ fn write_control(ctl: &mut u32, int: &mut u32, n: usize, value: u32, writable: u
         }
     } else {
         *ctl |= value & EPENA;
+    }
+}
+
+impl Gadget for Device {
+    fn pulled_up(&self) -> bool {
+        (self.gccfg & PWRDWN != 0 || !self.chip.has_gccfg) && self.session() && self.dctl & SDIS == 0 && self.usbcfg & FHMOD == 0
+    }
+    fn take_blink(&mut self) -> bool {
+        std::mem::take(&mut self.blinked)
+    }
+    fn address(&self) -> u8 {
+        (self.dcfg >> 4 & 0x7F) as u8
+    }
+    fn bus_reset(&mut self) {
+        self.flags |= USBRST;
+        for n in 1..ENDPOINTS {
+            self.ins[n].ctl &= !USBAEP;
+            self.outs[n].ctl &= !USBAEP;
+        }
+    }
+    fn enumerated(&mut self, now: Ns) {
+        self.flags |= ENUMDNE;
+        self.frames_from = Some(now);
+        self.frames_seen = 0;
+    }
+    fn setup_fits(&self) -> bool {
+        self.rx_fits(4)
+    }
+    fn give_setup(&mut self, packet: [u8; 8]) {
+        self.receive(SETUP_DATA, 0, &packet, false);
+        self.receive(SETUP_COMPLETE, 0, &[], false);
+        self.ins[0].ctl = self.ins[0].ctl & !STALL | NAKSTS | DPID;
+        self.outs[0].ctl = self.outs[0].ctl & !STALL | NAKSTS | DPID;
+        self.outs[0].setups = self.outs[0].setups.saturating_sub(1);
+    }
+    fn in_token(&self, n: usize) -> Token {
+        let endpoint = &self.ins[n];
+        if endpoint.ctl & USBAEP == 0 {
+            return Token::Silent;
+        }
+        if endpoint.ctl & STALL != 0 {
+            return Token::Stall;
+        }
+        let held = endpoint.ctl & NAKSTS != 0 || self.dctl & 1 << 2 != 0;
+        let len = endpoint.unsent.min(packet_size(n, endpoint.ctl)) as usize;
+        if endpoint.ctl & EPENA == 0 || held || endpoint.packets == 0 || endpoint.fifo.len() < len.div_ceil(4) {
+            return Token::Nak;
+        }
+        Token::Data(len)
+    }
+    fn take_in(&mut self, n: usize, into: &mut Vec<u8>) -> (usize, bool) {
+        let Token::Data(len) = self.in_token(n) else { return (0, false) };
+        let endpoint = &mut self.ins[n];
+        let end = into.len() + len;
+        for word in endpoint.fifo.drain(..len.div_ceil(4)) {
+            into.extend_from_slice(&word.to_le_bytes());
+        }
+        into.truncate(end);
+        let odd = endpoint.ctl & DPID != 0;
+        endpoint.ctl ^= DPID;
+        endpoint.unsent -= len as u32;
+        endpoint.packets -= 1;
+        if endpoint.packets == 0 {
+            endpoint.ctl &= !EPENA;
+            endpoint.int |= XFRC;
+        }
+        (len, odd)
+    }
+    fn out_token(&self, n: usize, len: usize) -> Token {
+        let endpoint = &self.outs[n];
+        if endpoint.ctl & USBAEP == 0 {
+            return Token::Silent;
+        }
+        if endpoint.ctl & STALL != 0 {
+            return Token::Stall;
+        }
+        let held = endpoint.ctl & NAKSTS != 0 || self.dctl & 1 << 3 != 0;
+        // status, data and the status that ends the transfer
+        if endpoint.ctl & EPENA == 0 || held || endpoint.packets == 0 || !self.rx_fits(2 + len.div_ceil(4)) {
+            return Token::Nak;
+        }
+        Token::Data(len)
+    }
+    fn give_out(&mut self, n: usize, packet: &[u8], odd: bool) {
+        let endpoint = &mut self.outs[n];
+        // A repeated data toggle marks a packet the device already has: acknowledged, not stored. Endpoint 0 follows
+        // the host, which starts every data and status stage with DATA1.
+        if n != 0 && odd != (endpoint.ctl & DPID != 0) {
+            return;
+        }
+        endpoint.ctl ^= DPID;
+        endpoint.packets = endpoint.packets.saturating_sub(1);
+        endpoint.size = endpoint.size.saturating_sub(packet.len() as u32);
+        let size_from = if n == 0 { self.ins[0].ctl } else { endpoint.ctl };
+        let complete = endpoint.packets == 0 || packet.len() < packet_size(n, size_from) as usize;
+        if complete {
+            endpoint.ctl |= NAKSTS;
+        }
+        self.receive(OUT_DATA, n, packet, odd);
+        if complete {
+            self.receive(OUT_COMPLETE, n, &[], false);
+        }
+    }
+    fn out_size(&self, n: usize) -> usize {
+        packet_size(n, self.outs[n].ctl).max(1) as usize
+    }
+    fn expects_odd(&self, n: usize) -> bool {
+        self.outs[n].ctl & DPID != 0
     }
 }
