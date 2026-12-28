@@ -35,6 +35,7 @@ fn board(monitor: bool) -> Result<(Fabric, Vec<PinId>), Box<dyn Error>> {
             reference: "MON1".into(),
             model: "VgaMonitor".into(),
             external: true,
+            pulled_out: false,
             pins,
             ..PartSpec::default()
         });
