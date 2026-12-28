@@ -34,7 +34,7 @@ pub trait Part {
     fn on_video(&mut self, _ctx: &mut Ctx, _pin: PinId) {}
     fn on_sound(&mut self, _ctx: &mut Ctx, _pin: PinId, _sound: &Sound) {}
     /// The voltage at a pin watched with `ctx.watch_volts` changed. Once per settled change of the board, so when pins move
-    /// together `ctx.volts` gives the new voltage of all of them. Not while the part has no power.
+    /// together `ctx.volts` gives the new voltage of all of them. Not while the part has no power, if it ever asked for some.
     fn on_volts(&mut self, _ctx: &mut Ctx, _pin: PinId, _volts: Option<f64>) {}
     /// Somebody used `usb` or `serial`: get to work on what they queued.
     fn on_usb(&mut self, _ctx: &mut Ctx) {}

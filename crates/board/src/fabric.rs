@@ -700,7 +700,9 @@ impl Fabric {
         for index in self.core.solver.net_pins.range(net) {
             let id = self.core.solver.net_pins.at(index);
             let Pin { watched, part, net: own, .. } = self.core.pins[id as usize];
-            if watched && own == net && self.core.part_info[part.0 as usize].powered {
+            let part_info = &self.core.part_info[part.0 as usize];
+            // a capacitor has no supply that it could lack
+            if watched && own == net && (part_info.powered || part_info.rails.is_empty()) {
                 self.call(part.0 as usize, |part, ctx| part.on_volts(ctx, PinId(id), volts));
             }
         }
