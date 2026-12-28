@@ -281,7 +281,7 @@ fn a_sketch_goes_into_an_uno_through_its_boot_loader() {
     assert_eq!(uno.ask(b"0 ", 2), [IN_SYNC, OK], "STK_GET_SYNC");
     assert_eq!(uno.ask(b"u ", 5), [IN_SYNC, 0x1E, 0x95, 0x0F, OK], "STK_READ_SIGN");
     let image = image(&sketch);
-    let address = |at: usize| [b'U', (at / 2) as u8, (at / 2 >> 8) as u8, b' '];
+    let address = |at: usize| [b'U', (at / 2) as u8, (at >> 9) as u8, b' '];
     for (n, page) in image.chunks(128).enumerate() {
         assert_eq!(uno.ask(&address(n * 128), 2), [IN_SYNC, OK]);
         let mut page = page.to_vec();
