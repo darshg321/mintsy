@@ -1,0 +1,9 @@
+# The iCEBreaker with a design of ours, so that it can be an example of the online version: boards/icebreaker says whose the board is.
+[board]
+name = "iCEBreaker"
+extends = "../icebreaker/board.toml"
+
+[program.U6]
+file = "build/lights.bin"
+into = "U5"
+build = "boards/icebreaker-lights/build.sh"

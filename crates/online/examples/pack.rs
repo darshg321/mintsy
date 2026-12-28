@@ -81,7 +81,18 @@ fn main() -> Result<(), String> {
     let mut index = Vec::new();
     for example in list.example {
         let board = sources.join(&example.folder).join("board.toml");
-        let harness = kicad::Harness::load(&board).map_err(|error| format!("{}: {error:#}", board.display()))?;
+        // boards of other people are fetched and not kept here
+        let harness = match kicad::Harness::load(&board) {
+            Ok(harness) if harness.schematic.is_file() || harness.pcb.is_file() => harness,
+            Ok(harness) => {
+                println!("{} is left out: there is no {}", example.name, harness.schematic.display());
+                continue;
+            }
+            Err(why) => {
+                println!("{} is left out: {why:#}", example.name);
+                continue;
+            }
+        };
         // without its program the board would only stand there
         if let Some(program) = harness.programs.values().find(|program| !program.file.is_file()) {
             println!("{} is left out: there is no {}", example.name, program.file.display());
