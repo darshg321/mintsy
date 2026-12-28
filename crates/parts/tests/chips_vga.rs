@@ -64,7 +64,6 @@ impl Bench {
             reference: "MON1".into(),
             model: "VgaMonitor".into(),
             external: true,
-            pulled_out: false,
             pins: wires.collect(),
             params: params.as_object().unwrap().clone(),
             ..PartSpec::default()
