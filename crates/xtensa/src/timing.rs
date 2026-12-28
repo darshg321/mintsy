@@ -4,7 +4,8 @@
 //! `xtensa.md`, "xtensa_memory" and following): a result that comes late costs a wait only when the very next
 //! instructions need it. The core has the 5-stage pipeline (`XCHAL_DATA_PIPE_DELAY` is 1), in which a taken branch
 //! throws two fetched instructions away. Not modelled: misses of the flash and PSRAM caches, waits on the peripheral bus and
-//! between the cores, unaligned branch targets, and split unaligned accesses.
+//! between the cores, unaligned branch targets, split unaligned accesses, and waits for results in floating point and vector
+//! registers.
 
 use crate::op::{Form, Kind, Op};
 
