@@ -38,7 +38,17 @@ pub fn check(args: &Args) -> Result<Value> {
     }
     // the processors have no programs on purpose here
     let processors = world.loaded.spec.processors.clone();
-    let on_purpose = |f: &Finding| f.kind == Kind::Program && f.parts.iter().any(|part| processors.contains(part));
+    // an FPGA without its design looks for one again and again, on wires that others drive meanwhile
+    let status = world.machine.status();
+    let waits = |part: &String| !matches!(status[part]["state"].as_str(), None | Some("held in reset" | "no power"));
+    let on_purpose = |f: &Finding| {
+        let is_about = |of: &dyn Fn(&String) -> bool| f.parts.iter().any(|part| processors.contains(part) && of(part));
+        match f.kind {
+            Kind::Program => is_about(&|_| true),
+            Kind::Silent | Kind::Conflict => is_about(&waits),
+            _ => false,
+        }
+    };
     let findings: Vec<Finding> = world.findings().into_iter().filter(|f| !on_purpose(f)).collect();
     let copper = &world.loaded.copper;
     let compared = json!({ "opens": copper.opens, "shorts": copper.shorts, "notes": copper.notes });

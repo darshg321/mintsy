@@ -26,3 +26,12 @@ when = [
 ]
 pads = { 1 = "OSC1", 2 = "GND", 3 = "OSC2", 4 = "GND" }
 functions = { OSC1 = ["XIN", "X1", "XTAL1", "XI"], OSC2 = ["XOUT", "X2", "XTAL2", "XO"], GND = ["NC*", "CASE", "GND*"] }
+
+# ceramic resonators with their capacitors inside: ground is the pad in the middle
+[[match]]
+when = [
+  { symbol = ["*:Resonator*"], pins = 3 },
+  { refs = ["X", "Y", "XTAL"], footprint = ["*Resonator*"], pins = 3 },
+]
+pads = { 1 = "OSC1", 2 = "GND", 3 = "OSC2" }
+functions = { GND = ["G", "GND*", "VSS"] }

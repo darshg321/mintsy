@@ -95,6 +95,7 @@ pub(crate) struct UsbHost {
     /// The port's switch turned VBUS off after an overload. Plugging in again resets it.
     tripped: bool,
     pins: [Option<PinId>; 3],
+    ground: Option<PinId>,
     power: Option<(PinId, Branch)>,
     amps: f64,
 }
@@ -110,7 +111,8 @@ const TRIP: u32 = 1;
 
 impl UsbHost {
     pub fn new(spec: &PartSpec) -> Self {
-        Self { volts: spec.param_f64("volts", 5.0), connected: true, tripped: false, pins: [None; 3], power: None, amps: 0.0 }
+        let volts = spec.param_f64("volts", 5.0);
+        Self { volts, connected: true, tripped: false, pins: [None; 3], ground: None, power: None, amps: 0.0 }
     }
     fn apply(&self, ctx: &mut Ctx) {
         let on = self.connected && !self.tripped;
@@ -120,6 +122,10 @@ impl UsbHost {
             } else {
                 ctx.open_branch(branch);
             }
+        }
+        // All cables end in the same computer, so two parts of a board with grounds of their own are joined there.
+        if let Some(ground) = self.ground {
+            if self.connected { ctx.drive(ground, 0.0, VBUS_OHMS) } else { ctx.release(ground) }
         }
         let [dp, dm, cc] = self.pins;
         for (pin, volts, ohms) in [(dp, 0.0, HOST_PULL_DOWN), (dm, 0.0, HOST_PULL_DOWN), (cc, self.volts, CC_PULL_UP)] {
@@ -137,6 +143,7 @@ impl Part for UsbHost {
         self.pins = ["DP", "DM", "CC"].map(|n| ctx.soldered_pin(n));
         if let (Some(vbus), Some(ground)) = (join_pads(ctx, "VBUS"), join_pads(ctx, "GND")) {
             self.power = Some((vbus, ctx.branch(vbus, ground)));
+            self.ground = Some(ground);
         }
         self.apply(ctx);
     }

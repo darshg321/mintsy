@@ -13,6 +13,16 @@ footprint = ["*"]
 pads = { 1 = "T1", 2 = "COM", 3 = "T2" }
 
 [[match]]
+when = [{ bridged = ["1", "2"], pins = 3 }]
+note = "pads 1 and 2 joined by copper"
+params = { position = 1 }
+
+[[match]]
+when = [{ bridged = ["2", "3"], pins = 3 }]
+note = "pads 2 and 3 joined by copper"
+params = { position = 2 }
+
+[[match]]
 when = [{ symbol = ["*:SW_SPDT"], pins = 3 }]
 note = "connects its middle pad to pad 1 until its position is set"
 

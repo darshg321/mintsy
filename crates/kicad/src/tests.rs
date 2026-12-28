@@ -11,6 +11,7 @@ fn part(reference: &str, value: &str, symbol: &str, footprint: &str, pads: Pads)
         function: (*function).into(),
         kind: String::new(),
         net: (*net != "-").then(|| (*net).to_owned()),
+        unit: 0,
     };
     Component {
         reference: reference.into(),
@@ -166,7 +167,10 @@ fn reads_crystals_and_mosfets() {
     // a powered oscillator is not a crystal
     let powered: Pads = &[("1", "EN", "A"), ("2", "GND", "GND"), ("3", "OUT", "B"), ("4", "VDD", "+3V3")];
     let oscillator = identified(&part("Y4", "8MHz", "Own:OSC", "Own:Crystal_3225", powered));
-    assert_eq!(oscillator.coverage.status, Status::Unmodelled, "{:?}", oscillator.coverage);
+    let module = oscillator.part.unwrap();
+    let roles: Vec<&str> = module.pins.iter().map(|pin| pin.name.as_str()).collect();
+    assert_eq!((module.model.as_str(), module.param_f64("hz", 0.0)), ("Oscillator", 8e6));
+    assert_eq!(roles, ["OE", "GND", "OUT", "VDD"]);
     let fet: Pads = &[("1", "G", "A"), ("2", "S", "B"), ("3", "D", "C")];
     let mut component = part("Q1", "2N7002", "Transistor_FET:2N7002", "", fet);
     component.description = "0.115A Id, 60V Vds, N-Channel MOSFET, SOT-23".into();
@@ -405,4 +409,119 @@ fn the_parts_of_all_modules_are_known() {
             built.checks.iter().filter(|finding| finding.severity == Severity::Error).map(|finding| &finding.message).collect();
         assert!(problems.is_empty(), "{id}: {problems:?}");
     }
+}
+
+/// Many people draw symbols of their own. What a part is still shows in its reference letter, its value and the names of its pins.
+#[test]
+fn parts_with_home_made_symbols_are_recognised() {
+    let model = |component: &Component| {
+        let part = identified(component).part.unwrap();
+        let roles: Vec<String> = part.pins.iter().map(|pin| pin.name.clone()).collect();
+        (part.model.clone(), roles.join(" "), part)
+    };
+    let five: Pads = &[("1", "IN", "/A"), ("2", "GND", "GND"), ("3", "EN", "/A"), ("4", "BYP", "/B"), ("5", "OUT", "/C")];
+    for (value, volts) in [("3.3V", 3.3), ("1V2", 1.2)] {
+        let (name, roles, part) = model(&part("U2", value, "own:VREG_5PIN", "own:SOT-23-5", five));
+        assert_eq!((name.as_str(), roles.as_str(), part.param_f64("volts", 0.0)), ("Ldo", "IN GND EN NC OUT", volts));
+    }
+    // the same box without a voltage says nothing about what it does
+    assert_eq!(model(&part("U2", "XYZ", "own:VREG_5PIN", "own:SOT-23-5", five)).0, "Unmodelled");
+
+    let clock: Pads = &[("1", "GND", "GND"), ("2", "NC", "-"), ("3", "OE/~{ST}/NC", "-"), ("4", "VDD", "/A"), ("5", "OUT", "/B")];
+    let (name, roles, module) = model(&part("U7", "12MHz", "own:oscillator_5", "own:SOT-23-5", clock));
+    assert_eq!((name.as_str(), roles.as_str(), module.param_f64("hz", 0.0)), ("Oscillator", "GND NC OE VDD OUT", 12e6));
+
+    let two: Pads = &[("A", "A", "/A"), ("C", "C", "/B")];
+    assert_eq!(model(&part("D1", "GRN", "own:pkl_Led_Small", "own:D_0603", two)).0, "Led");
+    let (name, roles, _) = model(&part("D2", "BAT", "own:pkl_Diode_Small", "own:D_SOD-523", two));
+    assert_eq!((name.as_str(), roles.as_str()), ("Diode", "A K"));
+}
+
+#[test]
+fn a_field_can_say_that_a_part_is_left_out() {
+    let with = |name: &str, text: &str| {
+        let mut resistor = part("R1", "10k", "Device:R", "", &[("1", "", "/A"), ("2", "", "/B")]);
+        resistor.fields.insert(name.into(), text.into());
+        identified(&resistor).part.is_none()
+    };
+    assert!(with("DNP", "YES") && with("DNP", "1"));
+    assert!(!with("DNP", "NO") && !with("DNP", "") && !with("Source", "yes"));
+}
+
+/// The footprint of a socket may count its contacts from the other side; then the symbol does too, and both are right.
+#[test]
+fn an_older_usb_socket_is_wired_as_its_symbol_says() {
+    let roles = |pads: Pads| {
+        let found = identified(&part("J3", "", "own:Mini_USB", "own:USB_Mini-B_Lumberg", pads));
+        assert!(found.findings.is_empty(), "{:?}", found.findings);
+        let part = found.part.unwrap();
+        (part.model.clone(), part.pins.iter().map(|pin| pin.name.clone()).collect::<Vec<_>>().join(" "))
+    };
+    let turned: Pads = &[("1", "GND", "G"), ("2", "ID", "-"), ("3", "D+", "/P"), ("4", "D-", "/M"), ("5", "VBUS", "/V")];
+    assert_eq!(roles(turned), ("UsbConnector".into(), "GND ID DP DM VBUS".into()));
+    // a board file alone has no names: then the numbers of the USB specification count
+    let nameless: Pads = &[("1", "", "/V"), ("2", "", "/M"), ("3", "", "/P"), ("4", "", "-"), ("5", "", "G")];
+    assert_eq!(roles(nameless), ("UsbConnector".into(), "VBUS DM DP ID GND".into()));
+}
+
+/// Only what the library knows to be a supply has to be connected for sure.
+#[test]
+fn a_supply_pin_by_its_symbol_alone_is_no_certain_mistake() {
+    let severity = |component: Component| {
+        let library = Library::built_in().unwrap();
+        let built = build(library, &Harness::default(), netlist(vec![component]), BTreeMap::new(), &[]).unwrap();
+        let about = |finding: &&Finding| finding.message.contains("supply pin");
+        built.checks.iter().find(about).map(|finding| finding.severity)
+    };
+    linked::register();
+    let mut unknown = part("U3", "XYZ", "own:XYZ", "", &[("1", "VCCD", "-"), ("2", "A", "/A")]);
+    unknown.pins[0].kind = "power_in".into();
+    assert_eq!(severity(unknown), Some(Severity::Warning));
+    let mut pads = FLASH.to_vec();
+    pads[7].2 = "-";
+    assert_eq!(severity(part("U2", "W25Q128JVSIQ", "x:W25Q128", "x:SOIC-8", &pads)), Some(Severity::Error));
+}
+
+#[test]
+fn a_second_name_of_a_pin_is_no_contradiction() {
+    let names = "TXD DTR RTS VCCIO RXD RI GND NC DSR DCD CTS CBUS4 CBUS2 CBUS3 USBDP USBDM 3V3OUT GND RESET VCC GND CBUS1 CBUS0 NC AGND TEST OSCI OSCO";
+    let numbers: Vec<String> = (1..=28).map(|n| n.to_string()).collect();
+    let pads: Vec<(&str, &str, &str)> =
+        numbers.iter().map(String::as_str).zip(names.split(' ')).map(|(n, name)| (n, name, "/N")).collect();
+    // FT232R datasheet, table 3.1: pin 14 of the SSOP-28 is CBUS3, which is PWREN# as delivered (table 18)
+    let found = identified(&part("IC1", "FT232RL", "own:FT232RL", "Package_SO:SSOP-28_5.3x10.2mm_P0.65mm", &pads));
+    assert_eq!(found.part.unwrap().model, "Ftdi");
+    assert!(found.findings.is_empty(), "{:?}", found.findings);
+}
+
+#[test]
+fn an_led_has_the_colour_that_its_value_or_symbol_names() {
+    let pads: Pads = &[("1", "K", "GND"), ("2", "A", "/A")];
+    let color = |value: &str, symbol: &str| {
+        let found = identified(&part("D4", value, symbol, "own:LED_0603", pads)).part.unwrap();
+        assert_eq!(found.model, "Led", "{value} {symbol}");
+        found.params.get("color").and_then(serde_json::Value::as_str).map(str::to_owned)
+    };
+    for (value, symbol, wanted) in [
+        ("GRN", "own:pkl_Led_Small", "green"),
+        ("green 0603", "Device:LED", "green"),
+        ("LED", "own:LED_GREEN", "green"),
+        ("BLU", "Device:LED", "blue"),
+        ("LED_Yellow", "Device:LED", "yellow"),
+        ("WHT", "Device:LED", "white"),
+    ] {
+        assert_eq!(color(value, symbol).as_deref(), Some(wanted), "{value} {symbol}");
+    }
+    assert_eq!(color("LED", "Device:LED"), None);
+    assert_eq!(color("RED/GREEN", "Device:LED"), None, "it does not say which");
+    assert_eq!(color("KT-0603REDUCED", "Device:LED"), None, "part of another word");
+}
+
+/// Y1 of an Arduino Nano. It oscillates between its outer pads; the one in the middle is ground.
+#[test]
+fn a_resonator_with_three_legs_is_a_crystal() {
+    let pads: Pads = &[("1", "1", "/XTAL1"), ("2", "2", "GND"), ("3", "3", "/XTAL2")];
+    let found = identified(&part("Y1", "16MHz", "own:Resonator", "own:CSTCE16M0V53", pads)).part.unwrap();
+    let roles: Vec<&str> = found.pins.iter().map(|pin| pin.name.as_str()).collect();
+    assert_eq!((found.model.as_str(), found.param_f64("hz", 0.0), roles), ("Crystal", 16e6, vec!["OSC1", "GND", "OSC2"]));
 }

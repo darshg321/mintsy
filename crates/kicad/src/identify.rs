@@ -1,8 +1,9 @@
 //! Decides which simulation model a component is, and says so honestly in the coverage report.
 use crate::finding;
 use crate::netlist::Component;
+use crate::pairs;
 use crate::values::{self, Unit};
-use board::{Finding, PartSpec, PinSpec, Severity};
+use board::{Finding, Gives, PartSpec, PinSpec, Severity};
 use library::pattern::{self, Captures};
 use library::{Condition, Kind, Library, Rule, ValueOf, logic, models};
 use serde::Serialize;
@@ -51,7 +52,7 @@ pub struct Identified {
 }
 
 pub fn identify(library: &Library, component: &Component) -> Identified {
-    let not_fitted = !component.fitted || is_dnp(&component.value);
+    let not_fitted = !component.fitted || is_dnp(&component.value) || has_dnp_field(component);
     if not_fitted {
         return without_part(component, Status::NotFitted, Kind::Chip, "marked do not populate");
     }
@@ -94,6 +95,12 @@ fn is_dnp(value: &str) -> bool {
         .any(|word| ["DNP", "DNF", "DNI", "DNM", "NOFIT"].iter().any(|mark| word.eq_ignore_ascii_case(mark)))
 }
 
+/// Many projects mark such parts with a field of their own instead of the attribute that `KiCad` has since version 7.
+fn has_dnp_field(component: &Component) -> bool {
+    let says_so = |text: &str| ["yes", "y", "true", "1", "x", "dnp"].iter().any(|yes| text.trim().eq_ignore_ascii_case(yes));
+    component.fields.iter().any(|(name, text)| is_dnp(name) && says_so(text))
+}
+
 fn without_part(component: &Component, status: Status, kind: Kind, why: &str) -> Identified {
     let coverage = Coverage {
         reference: component.reference.clone(),
@@ -120,7 +127,21 @@ fn useless(component: &Component, entry: &str, why: &str) -> Identified {
 fn unmodelled(component: &Component, why: String) -> Identified {
     let pins = component.pins.iter().map(|pin| (pin.number.clone(), pin.net.clone()));
     let pins = pins.map(|(number, net)| PinSpec { name: number.clone(), number, net }).collect();
-    finish(component, "Unmodelled", Kind::Chip, Status::Unmodelled, why, Map::new(), pins)
+    let mut identified = finish(component, "Unmodelled", Kind::Chip, Status::Unmodelled, why, Map::new(), pins);
+    if let Some(part) = &mut identified.part {
+        part.gives = component.pins.iter().filter_map(|pin| Some((pin.number.clone(), gives(&pin.kind)?))).collect();
+    }
+    identified
+}
+
+/// What a pin of this electrical type does to its net. Many symbols do not say it.
+fn gives(kind: &str) -> Option<Gives> {
+    match kind {
+        "input" | "power_in" | "no_connect" | "free" => None,
+        "power_out" => Some(Gives::Power),
+        "output" | "bidirectional" | "tri_state" | "open_collector" | "open_emitter" => Some(Gives::Signal),
+        _ => Some(Gives::Perhaps),
+    }
 }
 
 fn finish(
@@ -162,7 +183,10 @@ fn fits(condition: &Condition, component: &Component) -> Option<Captures> {
         && (condition.footprint.is_empty() || any(&condition.footprint, &component.footprint))
         && (condition.description.is_empty() || any(&condition.description, &component.description))
         && (condition.refs.is_empty() || condition.refs.iter().any(|r| r.eq_ignore_ascii_case(letters)))
-        && condition.pins.is_none_or(|count| count == component.pins.len());
+        && condition.pins.is_none_or(|count| count == component.pins.len())
+        && condition.named.iter().all(|p| component.pins.iter().any(|pin| pattern::matches(p, &clean(&pin.function)).is_some()))
+        && (condition.bridged.is_empty()
+            || component.bridged.iter().any(|joined| condition.bridged.iter().all(|pad| joined.contains(pad))));
     if !holds {
         return None;
     }
@@ -183,14 +207,25 @@ fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Compon
     }
     let package =
         rule.package.iter().find(|package| package.footprint.iter().any(|p| pattern::matches(p, &component.footprint).is_some()));
+    let ends = match (model.name == "ResistorPack").then(|| pairs::of(component)) {
+        Some(None) => return Err("looks like an array of resistors, but which pads belong together is not known".to_owned()),
+        Some(Some(ends)) => Some(ends),
+        None => None,
+    };
     let mut pins = Vec::with_capacity(component.pins.len());
     let mut nameless = Vec::new();
     let mut findings = Vec::new();
     for pin in &component.pins {
         let by_symbol = if rule.by_pad { None } else { role_of(rule, model.roles, &pin.function) };
         let by_datasheet = package.and_then(|package| package.pads.get(&pin.number)).cloned();
+        // CBUS3 of an FT232R is also its PWREN: the entry knows both names
+        let is_same = |datasheet: &String| {
+            let names = rule.functions.get(datasheet).into_iter().flatten();
+            names.into_iter().any(|name| pattern::matches(name, &clean(&pin.function)).is_some())
+        };
         if let (Some(symbol), Some(datasheet)) = (&by_symbol, &by_datasheet)
             && symbol != datasheet
+            && !is_same(datasheet)
         {
             findings.push(finding(
                 Severity::Error,
@@ -207,6 +242,7 @@ fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Compon
         // A pin with a name we do not know is not what its pad number suggests: pad 1 of a crystal is OSC1, but
         // the "EN" on pad 1 of a powered oscillator is not. Two-pin parts leave no room for that mistake.
         let unnamed = pin.function.is_empty() || pin.function == pin.number || component.pins.len() == 2;
+        let by_datasheet = by_datasheet.or_else(|| ends.as_ref()?.0.get(&pin.number).cloned());
         let role = by_datasheet.or(by_symbol).or_else(|| rule.pads.get(&pin.number).filter(|_| unnamed).cloned());
         let name = role.unwrap_or_else(|| {
             let plain = clean(&pin.function);
@@ -226,8 +262,17 @@ fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Compon
         return Err(format!("looks like {}, but no pad could be matched to {}", model.name, missing.join(", ")));
     }
 
-    let (params, from_value, unread) = params(library, rule, captures, component)?;
+    let (mut params, from_value, unread) = params(library, rule, captures, component)?;
+    if model.name == "Led"
+        && !params.contains_key("color")
+        && let Some(color) = color_of(component)
+    {
+        params.insert("color".to_owned(), color.into());
+    }
     let mut why: Vec<String> = [&rule.note, &rule.assumed, &unread].into_iter().flatten().cloned().collect();
+    if ends.is_some_and(|(_, is_guess)| is_guess) {
+        why.push("pads that face each other are taken as one resistor".to_owned());
+    }
     if !nameless.is_empty() && !rule.pads.is_empty() {
         why.push(format!("pads {} have no electrical role", nameless.join(", ")));
     } else if !nameless.is_empty() {
@@ -242,6 +287,25 @@ fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Compon
     identified.from_value = from_value;
     identified.findings = findings;
     Ok(identified)
+}
+
+/// The colour of an LED, from a word in its value, symbol or fields: "GRN", "`LED_GREEN`", "green 0603". `None` where two are named.
+fn color_of(component: &Component) -> Option<&'static str> {
+    const COLORS: [(&str, &[&str]); 7] = [
+        ("red", &["RED"]),
+        ("green", &["GREEN", "GRN"]),
+        ("blue", &["BLUE", "BLU"]),
+        ("yellow", &["YELLOW", "YEL"]),
+        ("orange", &["ORANGE", "ORG"]),
+        ("amber", &["AMBER"]),
+        ("white", &["WHITE", "WHT"]),
+    ];
+    let color = |word: &str| COLORS.iter().find(|(_, names)| names.iter().any(|name| word.eq_ignore_ascii_case(name)));
+    ids(component).chain([component.description.as_str()]).find_map(|text| {
+        let mut found = text.split(|c: char| !c.is_ascii_alphabetic()).filter_map(color).map(|(color, _)| *color);
+        let first = found.next()?;
+        Some(found.all(|other| other == first).then_some(first))
+    })?
 }
 
 type Params = (Map<String, Value>, Vec<String>, Option<String>);

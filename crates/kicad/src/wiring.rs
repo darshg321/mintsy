@@ -1,10 +1,11 @@
 //! The board as it is really wired: the netlist, plus injected faults, plus the modules on their cables.
+use crate::bridges;
 use crate::faults::{Fault, PadRef};
 use crate::harness::Plug;
 use crate::netlist::{Component, Netlist, natural_key};
 use anyhow::{Context, Result, bail};
 use board::{PartSpec, PinSpec};
-use library::models;
+use library::{Library, models};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Default)]
@@ -187,6 +188,24 @@ impl Wiring {
         keep.to_owned()
     }
 
+    /// Joins the nets at pads that a footprint joins with its copper, unless the model of the part does that itself.
+    pub fn join_bridged(&mut self, library: &Library) {
+        let is_other = |component: &&Component| !component.bridged.is_empty() && !bridges::is_jumper(library, component);
+        let mut joints: Vec<(String, String)> = Vec::new();
+        for component in self.components.iter().filter(is_other) {
+            for pads in &component.bridged {
+                let nets = component.pins.iter().filter(|pin| pads.contains(&pin.number)).filter_map(|pin| pin.net.clone());
+                let nets: Vec<String> = nets.collect();
+                joints.extend(nets.windows(2).map(|pair| (pair[0].clone(), pair[1].clone())));
+            }
+        }
+        for (a, b) in joints {
+            if let (Some(a), Some(b)) = (self.net(&a), self.net(&b)) {
+                self.merge(&a, &b);
+            }
+        }
+    }
+
     /// Lands every plug wire and returns the plugs as parts. Wires that share an end become one conductor.
     pub fn connect_plugs(&mut self) -> Result<Vec<PartSpec>> {
         let mut wires: Vec<(PadRef, Vec<String>)> = Vec::new();
@@ -251,6 +270,7 @@ impl Wiring {
                 pulled_out: false,
                 params: plug.params.clone(),
                 pins: pins.collect(),
+                gives: BTreeMap::new(),
             });
         }
         Ok(parts)

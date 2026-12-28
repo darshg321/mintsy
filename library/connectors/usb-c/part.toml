@@ -1,3 +1,4 @@
+# Pads of the older sockets: USB 2.0 specification, table 6-1 (types A and B), and Micro-USB Cables and Connectors, table 4-1.
 # Contact names from the USB Type-C specification, table "USB Type-C Receptacle Interface Pin Assignments".
 name = "USB connectors"
 description = "By symbol, part number or footprint"
@@ -9,10 +10,11 @@ model = "UsbConnector"
 kind = "connector"
 
 [functions]
-VBUS = ["VBUS*", "VUSB*"]
+VBUS = ["VBUS*", "VUSB*", "VCC", "5V", "+5V"]
 DP = ["D+*", "DP*"]
 DM = ["D-*", "DN*", "DM*"]
 GND = ["GND*"]
+ID = ["USB_ID", "USBID"]
 SHIELD = ["SHIELD*", "SHELL*", "EH*", "SH*", "MP*"]
 
 [[package]]
@@ -25,3 +27,12 @@ when = [
   { id = ["*TYPE-C*", "*USB-C*", "USB4*", "*MICRO-USB*", "U-F-M5DD*"] },
   { footprint = ["*TYPE-C*", "*USB-C*", "*USB_C*", "*MICRO-USB*"], refs = ["J", "P", "U", "USB", "CN", "CON"] },
 ]
+
+# projects have footprints of their own that count the pads from the other side, so the numbers are only for pads without a name
+[[match]]
+when = [{ footprint = ["*USB*Micro*", "*Micro*USB*", "*USB*Mini*", "*Mini*USB*"], refs = ["J", "P", "X", "USB", "CN", "CON", "CONN"] }]
+pads = { 1 = "VBUS", 2 = "DM", 3 = "DP", 4 = "ID", 5 = "GND" }
+
+[[match]]
+when = [{ footprint = ["*USB_A*", "*USB-A*", "*USB_B*", "*USB-B*"], refs = ["J", "P", "X", "USB", "CN", "CON", "CONN"] }]
+pads = { 1 = "VBUS", 2 = "DM", 3 = "DP", 4 = "GND" }
