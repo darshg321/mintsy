@@ -331,6 +331,26 @@ impl Memory {
     fast_access!(load16, store16, read_u16, write_u16, u16, 2);
     fast_access!(load32, store32, read_u32, write_u32, u32, 4);
 
+    /// Core: sixteen bytes at a multiple of that, for the vector extension. As `load32` and `store32`.
+    #[inline(always)]
+    pub(crate) fn load128(&self, address: u32) -> Option<u128> {
+        let entry = self.pages[(address >> PAGE_BITS) as usize];
+        let at = (entry & !OFFSET | address & OFFSET & !15) as usize;
+        Some(u128::from_le_bytes(self.data.get(at..at + 16)?.try_into().ok()?))
+    }
+
+    #[inline(always)]
+    pub(crate) fn store128(&mut self, address: u32, value: u128) -> bool {
+        let entry = self.pages[(address >> PAGE_BITS) as usize];
+        let at = (entry & !OFFSET | address & OFFSET & !15) as usize;
+        if entry & WRITE == 0 || self.decoded.get(at / 256).is_none_or(|bits| bits >> (at / 4 % 64) & 15 != 0) {
+            return false;
+        }
+        let Some(bytes) = self.data.get_mut(at..at + 16) else { return false };
+        bytes.copy_from_slice(&value.to_le_bytes());
+        true
+    }
+
     /// What a core may do at this address, if something is mapped there.
     pub fn access(&self, address: u32) -> Option<Access> {
         let entry = self.pages[(address >> PAGE_BITS) as usize];

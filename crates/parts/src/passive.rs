@@ -1,5 +1,5 @@
 //! Diodes, LEDs, switches, connectors and capacitors.
-use board::{Branch, Ctx, Part, PartSpec, PinId, Severity};
+use board::{Branch, Ctx, Ns, Part, PartSpec, PinId, Setting, Severity};
 use serde_json::{Value, json};
 
 /// A junction as the solver sees it: a fixed forward voltage behind a small resistance, or open.
@@ -39,8 +39,8 @@ impl Junction {
     }
 }
 
-/// Pads or wires with the same role are one piece of metal inside the part. Joins their nets and returns the
-/// first one that is connected. Call in `Part::start`.
+/// Pads or wires with the same role are one piece of metal inside the part, for current and for signals. Joins their nets
+/// and returns the first one that is connected. Call in `Part::start`.
 pub(crate) fn join_pads(ctx: &mut Ctx, name: &str) -> Option<PinId> {
     let first = ctx.soldered_pin(name).filter(|p| ctx.is_soldered(*p))?;
     let net = ctx.net_name(first);
@@ -48,6 +48,7 @@ pub(crate) fn join_pads(ctx: &mut Ctx, name: &str) -> Option<PinId> {
         if ctx.is_soldered(pad) && ctx.net_name(pad) != net {
             let joint = ctx.branch(first, pad);
             ctx.close_branch(joint, 0.001, 0.0);
+            ctx.join(first, pad);
         }
     }
     Some(first)
@@ -61,8 +62,40 @@ pub(crate) struct Diode {
     led: Option<String>,
     junction: Option<Junction>,
     amps: f64,
-    /// Times an LED was switched on.
+    lamp: Lamp,
+}
+
+/// When an LED was lit. Firmware dims LEDs by switching them, so a single look says little about how bright they are.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Lamp {
+    since: Option<Ns>,
+    /// Up to when it last went out.
+    lit: Ns,
     flashes: u32,
+}
+
+impl Lamp {
+    pub fn look(&mut self, now: Ns, amps: f64) {
+        match (self.since, amps > LIT_AMPS) {
+            (None, true) => {
+                self.since = Some(now);
+                self.flashes = self.flashes.saturating_add(1);
+            }
+            (Some(since), false) => {
+                self.lit += now.saturating_sub(since);
+                self.since = None;
+            }
+            _ => {}
+        }
+    }
+    /// `lit_ns` is the time it has been lit until it last went out, and `lit_since` when it went on again: from two looks
+    /// follows for which share of the time between them it was lit.
+    pub fn describe(&self, color: &str, amps: f64) -> Value {
+        json!({
+            "lit": self.since.is_some(), "milliamps": (amps * 1e5).round() / 100.0, "color": color,
+            "lit_ns": self.lit, "lit_since": self.since, "flashes": self.flashes,
+        })
+    }
 }
 
 impl Diode {
@@ -77,7 +110,7 @@ impl Diode {
             led,
             junction: None,
             amps: 0.0,
-            flashes: 0,
+            lamp: Lamp::default(),
         }
     }
 }
@@ -98,11 +131,8 @@ impl Part for Diode {
     }
     fn check(&mut self, ctx: &mut Ctx) {
         let Some(junction) = &self.junction else { return };
-        let was_lit = self.amps > LIT_AMPS;
         self.amps = junction.amps(ctx);
-        if self.amps > LIT_AMPS && !was_lit {
-            self.flashes = self.flashes.saturating_add(1);
-        }
+        self.lamp.look(ctx.now(), self.amps);
         if self.amps > self.amps_max {
             let (name, amps, limit, net) = (ctx.reference(), self.amps, self.amps_max, ctx.net_name(junction.pins()[0]));
             ctx.report(Severity::Error, "overcurrent", &[&name], || {
@@ -112,12 +142,9 @@ impl Part for Diode {
     }
     fn describe(&self) -> Value {
         let on = self.junction.as_ref().is_some_and(|j| j.on);
-        let milliamps = (self.amps * 1e5).round() / 100.0;
         match &self.led {
-            Some(color) => {
-                json!({ "lit": self.amps > LIT_AMPS, "milliamps": milliamps, "color": color, "flashes": self.flashes })
-            }
-            None => json!({ "conducting": on, "milliamps": milliamps }),
+            Some(color) => self.lamp.describe(color, self.amps),
+            None => json!({ "conducting": on, "milliamps": (self.amps * 1e5).round() / 100.0 }),
         }
     }
 }
@@ -155,6 +182,9 @@ impl Part for Switch {
     }
     fn describe(&self) -> Value {
         json!({ "closed": self.closed })
+    }
+    fn settings(&self) -> Vec<Setting> {
+        vec![Setting::switch("closed", "Pressed")]
     }
     fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         match (key, value.as_bool()) {
