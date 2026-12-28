@@ -20,6 +20,8 @@ const BSY: u32 = 1 << 16;
 const PG: u32 = 1;
 const SER: u32 = 1 << 1;
 const MER: u32 = 1 << 2;
+/// Second bank of the F42x.
+const MER1: u32 = 1 << 15;
 const STRT: u32 = 1 << 16;
 const EOPIE: u32 = 1 << 24;
 const ERRIE: u32 = 1 << 25;
@@ -107,8 +109,8 @@ impl Soc {
                 if value & LOCK != 0 {
                     f.cr |= LOCK;
                 } else if f.sr & BSY == 0 {
-                    f.cr = value & !STRT & 0x0301_037F;
-                    if value & STRT != 0 && value & (SER | MER) != 0 {
+                    f.cr = value & !STRT & 0x0301_83FF;
+                    if value & STRT != 0 && value & (SER | MER | MER1) != 0 {
                         self.flash_erase(mem, value);
                     }
                 }
@@ -157,12 +159,23 @@ impl Soc {
     }
 
     fn write_protected(&self, sector: u32) -> bool {
-        self.flash.optcr >> (16 + sector) & 1 == 0
+        sector < 12 && self.flash.optcr >> (16 + sector) & 1 == 0 // the second bank has a register of its own, OPTCR1
     }
 
     fn flash_erase(&mut self, mem: &mut Memory, control: u32) {
-        let number = control >> 3 & 15;
-        let sectors = if control & MER != 0 { 0..self.chip.sectors.len() as u32 } else { number..number + 1 };
+        // sectors 12 to 23 have the numbers 16 to 27 (RM0090 3.9.8)
+        let number = match control >> 3 & 31 {
+            n @ 0..=11 => n,
+            n @ 16.. => n - 4,
+            _ => u32::MAX - 1,
+        };
+        let all = self.chip.sectors.len() as u32;
+        let sectors = match (control & MER != 0, control & MER1 != 0) {
+            (true, true) => 0..all,
+            (true, false) => 0..all.min(12),
+            (false, true) => 12..all.max(12),
+            _ => number..number + 1,
+        };
         let mut time = 0;
         for number in sectors {
             let Some((start, bytes)) = self.chip.sectors.get(number as usize).copied() else {

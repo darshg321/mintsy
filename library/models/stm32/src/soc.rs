@@ -170,6 +170,10 @@ impl Soc {
                 self.set_irq(line::WWDG, false);
             }
             Unit::Crc => self.crc = Crc::new(),
+            Unit::Otg => {
+                self.otg.reset();
+                self.schedule_usb();
+            }
             _ => {}
         }
     }
@@ -292,7 +296,10 @@ impl Soc {
         if self.rcc.is_open(block.gate) {
             return true;
         }
-        self.report_unit(block.unit, Kind::Program, " is used while its RCC clock is off, so nothing happens");
+        // ST's Arduino core tells the USB controller to let go of the cable before it switches it on, which is harmless
+        if block.unit != Unit::Otg {
+            self.report_unit(block.unit, Kind::Program, " is used while its RCC clock is off, so nothing happens");
+        }
         false
     }
 

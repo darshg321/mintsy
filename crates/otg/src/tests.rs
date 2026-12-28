@@ -2,7 +2,7 @@
 //! (`usb_core.c`, `usb_dcd_int.c`, `usbd_cdc_core.c`). Register bits are spelled out again here on purpose: sharing
 //! them with the model would hide a wrong one.
 use super::{Chip, ESP32S3, Otg, STM32F405};
-use board::{Ns, SerialPort, UsbFunction};
+use board::{Ns, SerialPort, UsbFunction, Control};
 use std::collections::VecDeque;
 use std::ops::{Deref, DerefMut};
 use usb::Computer;
@@ -894,4 +894,28 @@ fn a_fifo_layout_the_chip_cannot_hold_is_reported() {
         let found = faults(rx_fifo, tx_fifo);
         assert!(found.len() == 1 && found[0].contains(complaint), "{found:?}");
     }
+}
+
+/// ST's library stalls endpoint 0 when a control transfer is over, a few microseconds late, because it has to work its interrupt
+/// off first. The next SETUP has to find the stall and end it, so it must not be there already.
+#[test]
+fn the_computer_pauses_between_two_requests() {
+    const GET_STATUS: [u8; 8] = [0x80, 0, 0, 0, 0, 0, 2, 0];
+    const GINTSTS: u32 = 0x14;
+    const RXFLVL: u32 = 1 << 4;
+    let mut desk = Desk::plugged_in(BETAFLIGHT);
+    let ask = |desk: &mut Desk| {
+        let now = desk.now;
+        desk.usb.at(now).control(GET_STATUS, &[])
+    };
+    let answered = (0..1000).any(|_| {
+        desk.driver.run_for(10_000);
+        matches!(ask(&mut desk), Control::Done(_) | Control::Stall)
+    });
+    assert!(answered);
+    assert!(matches!(ask(&mut desk), Control::Later));
+    assert_eq!(desk.rd(GINTSTS) & RXFLVL, 0, "no SETUP so soon");
+    let now = desk.now + 300_000;
+    desk.usb.at(now).control(GET_STATUS, &[]);
+    assert_ne!(desk.rd(GINTSTS) & RXFLVL, 0, "but a little later");
 }

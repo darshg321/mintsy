@@ -37,11 +37,11 @@ VSSA = ["VSSA*"]
 NRST = ["RST", "RESET"]
 
 [[match]]
-when = [{ id = ["STM32F405??E*", "STM32F407??E*", "STM32F415??E*", "STM32F417??E*", "STM32F405?E*", "STM32F407?E*", "STM32F415?E*", "STM32F417?E*"] }]
+when = [{ id = ["*STM32F405?E*", "*STM32F407?E*", "*STM32F415?E*", "*STM32F417?E*"] }]
 params = { flash_kib = 512 }
 
 [[match]]
-when = [{ id = ["*STM32F405*", "*STM32F407*", "STM32F415*", "STM32F417*"] }]
+when = [{ id = ["*STM32F405*", "*STM32F407*", "*STM32F415*", "*STM32F417*"] }]
 
 # --- written by tools/stm32/describe.py ---
 

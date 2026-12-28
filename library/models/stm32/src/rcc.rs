@@ -64,12 +64,15 @@ pub(crate) struct Rcc {
     csr: u32,
     sscgr: u32,
     plli2scfgr: u32,
+    /// PLLSAICFGR, DCKCFGR, CKGATENR and DCKCFGR2 of the later F4.
+    more: [u32; 4],
     hse_hz: Option<u64>,
     lse_hz: Option<u64>,
     hsi: Source,
     hse: Source,
     pll: Source,
     pll_i2s: Source,
+    pll_sai: Source,
     lsi: Source,
     lse: Source,
     /// System clock in use: 0 HSI, 1 HSE, 2 PLL.
@@ -100,18 +103,20 @@ impl Rcc {
             csr: 0,
             sscgr: 0,
             plli2scfgr: 0x2000_3000,
+            more: [0x2400_3000, 0, 0, 0],
             hse_hz: whole(hse_hz),
             lse_hz: whole(lse_hz),
             hsi: on,
             hse: Source::default(),
             pll: Source::default(),
             pll_i2s: Source::default(),
+            pll_sai: Source::default(),
             lsi: Source::default(),
             lse: Source::default(),
             active: 0,
             apb_div: [1; 2],
             tim_div: [1; 2],
-            pwr_cr: 0x4000,
+            pwr_cr: 0xC000,
             pwr_csr: 0x4000,
         }
     }
@@ -157,6 +162,12 @@ impl Rcc {
     }
     /// The 48 MHz clock for USB and the random number generator, `None` while the PLL is off.
     pub fn usb_hz(&self) -> Option<u64> {
+        let sai = self.more[0];
+        if self.more[3] >> 27 & 1 != 0 {
+            // F446: the third PLL can make it, RM0390 6.3.23 and 6.3.25
+            let (m, n, p) = (u64::from(sai & 0x3F), u64::from(sai >> 6 & 0x1FF), u64::from((sai >> 16 & 3) + 1) * 2);
+            return (self.pll_sai.ready && m >= 2).then_some(self.pll_input_hz()? * n / m.max(1) / p);
+        }
         let q = u64::from(self.pllcfgr >> 24 & 15);
         (self.pll.ready && q >= 2).then_some(())?;
         Some(self.vco_hz()? / q)
@@ -219,7 +230,7 @@ impl Soc {
         let mut next: Option<Ns> = None;
         let mut settled = 0;
         for (bit, source) in
-            [(0, &mut r.lsi), (1, &mut r.lse), (2, &mut r.hsi), (3, &mut r.hse), (4, &mut r.pll), (5, &mut r.pll_i2s)]
+            [(0, &mut r.lsi), (1, &mut r.lse), (2, &mut r.hsi), (3, &mut r.hse), (4, &mut r.pll), (5, &mut r.pll_i2s), (6, &mut r.pll_sai)]
         {
             let Some(at) = source.ready_at.filter(|_| source.on && !source.ready) else { continue };
             if at <= now {
@@ -231,7 +242,8 @@ impl Soc {
         }
         r.cir |= settled;
         let ready = |s: &Source, bit: u32| u32::from(s.ready) << bit;
-        r.cr = r.cr & 0x050D_00F9 | ready(&r.hsi, 1) | ready(&r.hse, 17) | ready(&r.pll, 25) | ready(&r.pll_i2s, 27);
+        r.cr = r.cr & 0x150D_00F9 | ready(&r.hsi, 1) | ready(&r.hse, 17);
+        r.cr |= ready(&r.pll, 25) | ready(&r.pll_i2s, 27) | ready(&r.pll_sai, 29);
         r.bdcr = r.bdcr & !2 | ready(&r.lse, 1);
         r.csr = r.csr & !2 | ready(&r.lsi, 1);
         let wanted = r.cfgr & 3;
@@ -246,7 +258,7 @@ impl Soc {
             r.active = wanted;
         }
         let (apb, hz) = ([apb_divider(r.cfgr >> 10 & 7), apb_divider(r.cfgr >> 13 & 7)], r.sysclk_hz() / r.ahb_div());
-        let irq = r.cir & r.cir >> 8 & 0x3F != 0;
+        let irq = r.cir & r.cir >> 8 & 0x7F != 0;
         self.set_irq(line::RCC, irq);
         let at = next.map_or(NEVER, |ns| self.clock.cycles_at(ns));
         self.events.set(slot::RCC, at);
@@ -255,9 +267,11 @@ impl Soc {
             self.clock_moved();
             changed = true;
         }
-        if apb != self.rcc.apb_div {
-            self.rcc.apb_div = apb;
-            self.rcc.tim_div = apb.map(|d| (d / 2).max(1)); // timers get twice the APB clock when it is divided
+        // timers get twice the APB clock when it is divided, or four times with TIMPRE of the later F4
+        let steps = if self.rcc.more[1] >> 24 & 1 != 0 { 4 } else { 2 };
+        let tim = apb.map(|d| (d / steps).max(1));
+        if (apb, tim) != (self.rcc.apb_div, self.rcc.tim_div) {
+            (self.rcc.apb_div, self.rcc.tim_div) = (apb, tim);
             self.timers_reclocked();
             changed = true;
         }
@@ -336,6 +350,7 @@ impl Soc {
             0x74 => r.csr,
             0x80 => r.sscgr,
             0x84 => r.plli2scfgr,
+            0x88..=0x94 => r.more[(offset as usize - 0x88) / 4],
             _ => 0,
         }
     }
@@ -360,7 +375,7 @@ impl Soc {
         let r = &mut self.rcc;
         match offset {
             0x00 => {
-                r.cr = value & 0x050D_00F9;
+                r.cr = value & 0x150D_00F9;
                 // the clock in use cannot be switched off (RM0090 7.3.1)
                 let on = |bit: u32| value >> bit & 1 != 0;
                 Self::switch(&mut r.hsi, on(0) || r.active == 0, Some(now + 2_000));
@@ -368,16 +383,17 @@ impl Soc {
                 let input = r.pll_input_hz().is_some();
                 Self::switch(&mut r.pll, on(24) || r.active == 2, input.then_some(now + PLL_LOCK));
                 Self::switch(&mut r.pll_i2s, on(26), input.then_some(now + PLL_LOCK));
+                Self::switch(&mut r.pll_sai, on(28), input.then_some(now + PLL_LOCK));
             }
             0x04 => {
                 if !r.pll.on {
-                    r.pllcfgr = value & 0x0F43_7FFF;
+                    r.pllcfgr = value & 0x7F43_7FFF;
                 }
             }
             0x08 => r.cfgr = value,
             0x0C => {
                 // bits 16..23 clear the flags 0..7, bits 8..13 enable
-                r.cir = r.cir & 0xBF & !(value >> 16 & 0xBF) | value & 0x3F00;
+                r.cir = r.cir & 0xFF & !(value >> 16 & 0xFF) | value & 0x7F00;
             }
             0x10 | 0x14 | 0x18 | 0x20 | 0x24 => {
                 let bus = if offset < 0x20 { (offset as usize - 0x10) / 4 } else { 3 + (offset as usize - 0x20) / 4 };
@@ -413,6 +429,7 @@ impl Soc {
             }
             0x80 => r.sscgr = value,
             0x84 => r.plli2scfgr = value,
+            0x88..=0x94 => r.more[(offset as usize - 0x88) / 4] = value,
             _ => {}
         }
         self.rcc_update();
@@ -432,8 +449,9 @@ impl Soc {
 
     pub(crate) fn pwr_read(&self, offset: u32) -> u32 {
         match offset {
-            0x00 => self.rcc.pwr_cr,
-            0x04 => self.rcc.pwr_csr | (self.rcc.pwr_csr & 1 << 9) >> 6, // BRR follows BRE
+            0x00 => self.rcc.pwr_cr & self.chip.pwr_bits,
+            // BRR follows BRE, and the over-drive of the F42x is ready as soon as it is switched on (RM0090 5.5.3)
+            0x04 => self.rcc.pwr_csr | (self.rcc.pwr_csr & 1 << 9) >> 6 | self.rcc.pwr_cr & 0x3_0000,
             _ => 0,
         }
     }
@@ -446,7 +464,7 @@ impl Soc {
                 if value & 1 << 3 != 0 {
                     self.rcc.pwr_csr &= !2; // CSBF
                 }
-                self.rcc.pwr_cr = value & 0x43F3;
+                self.rcc.pwr_cr = value & self.chip.pwr_bits;
             }
             0x04 => self.rcc.pwr_csr = self.rcc.pwr_csr & 0x4003 | value & 0x0300,
             _ => {}

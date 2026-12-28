@@ -48,7 +48,7 @@ def gate_of(unit, bits):
     if not enable:
         return None
     register, field = enable["register"], enable["field"].removesuffix("EN")
-    for name in (field, field.replace("USB_", ""), field.replace("USB_OTG_", "OTG"), field.replace("GPIO", "IOP"), field + "MAC", unit["name"]):
+    for name in (field, field.replace("USB_", ""), field.replace("USB_OTG_", "OTG"), field.replace("GPIO", "IOP"), field + "MAC", field.replace("QUADSPI", "QSPI"), unit["name"]):
         if (register, name) in bits:
             return f"{register}.{bits[register, name]}"
     sys.exit(f"no bit for {register} {field} of {unit['name']}")
@@ -136,7 +136,7 @@ def main():
     reach = next((u.get("dma_memory_regions", []) for u in core["peripherals"] if u["name"] == "DMA1"), [])
     ram = []
     for region in sorted((m for m in memory if m["kind"] == "ram"), key=lambda m: m["address"]):
-        shared = region["name"] in reach
+        shared = region["name"] in reach if reach else "CCM" not in region["name"]
         if region["name"].startswith("BKP"):
             continue
         if ram and ram[-1][0] + ram[-1][1] == region["address"] and ram[-1][2] == shared:

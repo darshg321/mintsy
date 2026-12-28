@@ -21,6 +21,9 @@ const RESTARTS: usize = 10;
 const RESTART_WINDOW: Ns = 10_000_000_000;
 /// Upper end of the B-session-valid range of the USB OTG specification; the datasheet names no threshold.
 const VBUS_VALID: f64 = 4.0;
+/// Middle of the threshold of a receiver at D+ or D-, 0.8 to 2.0 V (USB 2.0 table 7-7). Pads with their own pull-up on, as Arduino's
+/// core sets them, rest at 0.9 V against the pull-downs of the computer.
+const LINE_LOW: f64 = 1.4;
 /// NRST pull-up, DS8626 table 51.
 const RESET_PULL_OHMS: f64 = 40e3;
 /// NRST must be low for this long to count; the pad filters shorter pulses (DS8626 table 51: 300 ns).
@@ -430,7 +433,7 @@ impl Stm32 {
         let host_pin = |pin: &str, role: &str| self.pin(pin).and_then(|p| board.linked_pin(p, "UsbHost", role));
         let plugged = [("PA12", "DP"), ("PA11", "DM")]
             .iter()
-            .all(|(pin, role)| host_pin(pin, role).is_some_and(|p| board.level(p) == Level::Low));
+            .all(|(pin, role)| host_pin(pin, role).and_then(|p| board.volts(p)).is_some_and(|volts| volts < LINE_LOW));
         let wired = plugged && self.soc.usb_routed();
         let vbus = self.pin("PA9").and_then(|p| board.volts(p)).is_some_and(|v| v >= VBUS_VALID);
         let clock_ok = self.soc.usb_clock_ok();
@@ -529,7 +532,7 @@ impl Processor for Stm32 {
             "registers": (0..16).map(|n| self.cpu.reg(n)).collect::<Vec<_>>(),
             "resets": resets,
             "flash": self.soc.flash.describe(),
-            "usb": { "clock_ok": self.soc.usb_clock_ok(), "pads": self.soc.usb_routed(), "cable": self.cable, "configured": self.soc.otg.is_configured() },
+            "usb": { "clock_ok": self.soc.usb_clock_ok(), "pads": self.soc.usb_routed(), "cable": self.cable, "pull_up": self.soc.otg.pulls_up(), "configured": self.soc.otg.is_configured() },
             "pins": self.soc.gpio.describe(),
         })
     }

@@ -15,6 +15,9 @@ const STEADY_NS: Ns = 2 * MS;
 /// Length of a bus reset and the pause after it (USB 2.0, 7.1.7.5).
 const RESET_NS: Ns = 10 * MS;
 const RECOVERY_NS: Ns = 10 * MS;
+/// A computer's driver hears of the end of a control transfer before it starts another, which takes it a few microframes. Firmware
+/// counts on that: ST's library stalls endpoint 0 when a transfer is over and lets the next SETUP end the stall.
+const PAUSE_NS: Ns = 250_000;
 /// Time a device may take to start using a new address (USB 2.0, 9.2.6.3).
 const ADDRESS_NS: Ns = 2 * MS;
 /// Longest silence in a control transfer (USB 2.0, 9.2.6.4).
@@ -88,6 +91,8 @@ pub(super) struct Wire {
     ins: [Pipe; ENDPOINTS],
     /// End of the last transaction.
     free_at: Ns,
+    /// No computer asks its next question before this.
+    asks_at: Ns,
 }
 
 impl Request {
@@ -117,6 +122,7 @@ impl Wire {
             outs: Default::default(),
             ins: Default::default(),
             free_at: 0,
+            asks_at: 0,
         }
     }
 
@@ -236,7 +242,10 @@ impl Wire {
         let answer = self.go_on(now, device, &mut request);
         match &answer {
             Control::Later => self.request = Some(request),
-            Control::Done(data) => self.learn(setup, data),
+            Control::Done(data) => {
+                self.asks_at = now + PAUSE_NS;
+                self.learn(setup, data);
+            }
             Control::Stall => {}
         }
         answer
@@ -250,7 +259,7 @@ impl Wire {
         loop {
             let chunk = (request.data.len() - request.sent).min(self.ep0_size);
             let token = match request.stage {
-                Stage::Setup if device.setup_fits() => Token::Data(8),
+                Stage::Setup if now >= self.asks_at && device.setup_fits() => Token::Data(8),
                 Stage::Setup => Token::Nak,
                 Stage::DataIn | Stage::StatusIn => device.in_token(0),
                 Stage::DataOut => device.out_token(0, chunk),

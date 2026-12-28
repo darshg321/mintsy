@@ -206,6 +206,8 @@ pub struct Chip {
     pub(crate) ram: Vec<Ram>,
     pub(crate) system: System,
     pub(crate) limits: Limits,
+    /// Bits of `PWR_CR` that exist: the later F4 have scales, an over-drive and an under-drive.
+    pub(crate) pwr_bits: u32,
     /// `DBGMCU_IDCODE`.
     pub(crate) id: u32,
 }
@@ -295,6 +297,7 @@ impl Chip {
             ram: d.ram,
             system: d.system,
             limits,
+            pwr_bits: if d.units.get("PWR").is_some_and(|row| row.kind == "pwr_f405") { 0x43F3 } else { 0xF_FFF3 },
             id: 0x100F_6000 | d.id,
         };
         for (name, row) in &d.units {

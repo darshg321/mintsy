@@ -139,6 +139,38 @@ static REQUESTS: [[[Request; 8]; 8]; 2] = {
     ]
 };
 
+/// Every STM32 in the library can be made.
+#[test]
+fn all_descriptions_hold_together() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mcu");
+    let entries = std::fs::read_dir(folder).expect("the library").filter_map(|entry| entry.ok()?.file_name().into_string().ok());
+    let mut made = 0;
+    for entry in entries.filter(|name| name.starts_with("stm32")) {
+        let chip = chip(&entry);
+        assert!(chip.vector(line::USART).exists() && chip.at(Unit::Rcc) != 0, "{entry}");
+        assert_ne!(chip.block(chip.at(Unit::Gpio(0))).unit, Unit::None, "{entry}");
+        made += 1;
+    }
+    assert!(made > 0);
+}
+
+/// Rows of RM0383 (F411) and RM0090 (F42x) that the F405 does not have.
+#[test]
+fn other_chips_differ_where_their_manuals_say() {
+    let small = chip("stm32f411");
+    assert_eq!((small.limits.hclk, small.flash_bytes), (100_000_000, 0x8_0000));
+    assert_eq!(small.block(0x4000_0020).unit, Unit::Tim(1));
+    assert_eq!(small.block(0x4000_1020).unit, Unit::None, "no TIM6");
+    assert_eq!(small.requests[8][4], Request::SpiRx(3), "SPI4_RX, DMA2 stream 0 channel 4, RM0383 table 28");
+    assert_eq!(small.alternate(0, 1, 5), Signal::SpiMosi(3), "PA1 AF5, DS10314 table 9");
+    assert_eq!(small.vector(line::SPI + 4).number, 85, "SPI5, RM0383 table 37");
+    let large = chip("stm32f42x");
+    assert_eq!((large.sectors.len(), large.sectors[12]), (24, (0x10_0000, 0x4000)), "RM0090 table 6");
+    assert_eq!(large.vector(line::USART + 6).number, 82, "UART7, RM0090 table 62");
+    assert_eq!(large.block(0x4002_2800).unit, Unit::Gpio(10));
+    assert_eq!(large.alternate(4, 8, 8), Signal::UsartTx(6), "PE8 AF8, DS9405 table 12");
+}
+
 #[test]
 fn pads_carry_what_the_datasheet_says() {
     let chip = chip("stm32f40x");
