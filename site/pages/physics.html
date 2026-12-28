@@ -1,0 +1,35 @@
+title: Physics of the copper
+about: Resistance, inductance, impedance, crosstalk, sagging supplies and radiated fields, worked out from the copper as it is drawn and from what the firmware really does.
+---
+<header class="top wide"><h1>Physics of the copper</h1>
+<p class="lead">A netlist joins pads with nothing in between. A board joins them with thin strips of copper that have width, length, neighbours and a plane below them, or not.</p></header>
+
+<div class="wide"><x-shot name="physics" alt="The board coloured by the drop of voltage in a supply net."></x-shot></div>
+
+<article class="tell wide">
+<section><h2>From the drawing, not from a rule of thumb</h2><div>
+<p>boardsim takes tracks, vias and filled areas from the board file, with the stackup if the file has one. If it has none, it says what it assumes instead: how thick the copper is, and what lies between the layers.</p>
+<p>Out of that come the numbers that the circuit needs:</p>
+<ul>
+<li>the resistance between any two pads of a net, with vias, areas and the narrow places around holes</li>
+<li>the impedance of every track and pair, from its cross-section and what is beside and below it</li>
+<li>the loop from a chip through its capacitor and back, and the inductance of that loop</li>
+<li>how much of an edge arrives on the neighbour, and what comes back from the far end</li>
+<li>where the return current has to go around a gap</li>
+</ul>
+</div></section>
+
+<section><h2>The firmware is the input</h2><div>
+<p>A layout checker has to ask you how fast your signals are. boardsim sees it. The processor sets its clock, its pins and their drive strength, the radio switches on, the motor starts. Supplies sag by what is drawn in that moment, edges ring by what the pin really does, and what the board radiates is counted from the currents that flow.</p>
+<p>What changes the result goes back into the circuit that runs: resistance and inductance of rails and signals, the drop at the pins of a chip, the delay of a line. You can switch this off and run with ideal wires, to see what the copper changes.</p>
+</div></section>
+
+<section><h2>Every number says how good it is</h2><div>
+<p>A result comes with its unit, the range in which the truth lies nine times out of ten, the method, its source, and where the method ends. If your board is beyond that, the result says so.</p>
+<x-part name="proofs"/>
+</div></section>
+
+<section><h2>Where it ends</h2><div>
+<p>Coupling between tracks on different layers, resonances of plane pairs, shields and cases, and packages beyond one inductance are not in it. Radiated fields are right within ten decibels at best: enough to see that a cable radiates forty times more than the board, not enough to skip the laboratory.</p>
+</div></section>
+</article>

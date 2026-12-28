@@ -1,0 +1,92 @@
+{
+ "swapped": [
+  {
+   "typed": "boardsim load icebreaker --faults \"swap U5.2 U5.5\"",
+   "answer": []
+  },
+  {
+   "typed": "boardsim findings",
+   "answer": [
+    "  error    U5 is addressed over SPI, but not all of its bus pins reach the port that addresses it (since 0.001 s)",
+    "             U5 pin 2 (DO): on /FLASH_MOSI|IO0",
+    "             U5 pin 5 (DI): on /FLASH_MISO|IO1",
+    "             U5 pin 6 (CLK): on /iCE_SCK",
+    "             U6 pin 14: on /iCE_SO",
+    "             U6 pin 15: on /iCE_SCK",
+    "             U6 pin 17: on /iCE_SI",
+    "  error    U6 stays unconfigured: it gets no usable bitstream from its flash, and tries again and again (since 0.007 s)",
+    "             SPI_VCC: 3.30 V",
+    "             U6 pin 14: on /iCE_SO",
+    "             U6 pin 15: on /iCE_SCK",
+    "             U6 pin 16: on /iCE_SS_B",
+    "             U6 pin 17: on /iCE_SI",
+    "             bytes read: 8192",
+    "             first bytes: FF FF FF FF",
+    "             problem: it has no synchronisation word 7E AA 99 7E, so it is no iCE40 bitstream"
+   ]
+  }
+ ],
+ "loaded": [
+  {
+   "typed": "boardsim load icebreaker",
+   "answer": [
+    "board                 icebreaker",
+    "name                  icebreaker",
+    "supplies              +1V8, +3V3, +5V, /VCCIO_0|1, /VCORE, /VPP_2V5, Net-(U4-VPHY), Net-(U4-VPLL)",
+    "usb in this computer  no",
+    "findings",
+    "  warning  net Net-(D11-BA) only reaches J30.2 (COM): it goes nowhere",
+    "library lacks",
+    "  missing",
+    "    parts  value            why",
+    "    U1     93C46B-SOT-23-6  no model for 93C46B-SOT-23-6 (icebreaker-rescue:93C46-SOT-23-6-pkl_memory)",
+    "  roughly",
+    "    parts   value     why",
+    "    D2      ~~800mVf  generic Schottky figures, not taken from this part's datasheet",
+    "    L1, L2  600       DC resistance guessed at 0.1 Ohm; inductance is not simulated",
+    "    U2      3.3V      typical small LDO figures, not taken from this part's datasheet",
+    "    U3      1V2       typical small LDO figures, not taken from this part's datasheet",
+    "    U7      12MHz     typical 1.8 V to 3.3 V clock module, not taken from this part's datasheet",
+    "next",
+    "  the library does not have U1: `parts search` looks for something alike, `parts new` makes an entry from the symbol",
+    "plugs",
+    "  USB  UsbHost",
+    "processors",
+    "  U6",
+    "    state  reading the flash",
+    "programs",
+    "  U6  blink_count_shift.bin",
+    "simulated",
+    "  chips  7 of 8",
+    "  parts  121 of 122"
+   ]
+  }
+ ],
+ "iceprog": [
+  {
+   "typed": "lsusb",
+   "answer": [
+    "Bus 001 Device 002: ID 0403:6010 Future Technology Devices International, Ltd FT2232C/D/H Dual UART/FIFO IC"
+   ]
+  },
+  {
+   "typed": "iceprog blink_count_shift.bin",
+   "answer": [
+    "init..",
+    "cdone: high",
+    "reset..",
+    "cdone: low",
+    "flash ID: 0xEF 0x40 0x18",
+    "file size: 104090",
+    "erase 64kB sector at 0x000000..",
+    "erase 64kB sector at 0x010000..",
+    "programming..",
+    "done.",
+    "reading..",
+    "VERIFY OK",
+    "cdone: high",
+    "Bye."
+   ]
+  }
+ ]
+}

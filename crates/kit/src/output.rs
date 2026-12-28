@@ -36,6 +36,10 @@ impl Output {
     pub fn new(pin: PinId, ohms: f64, trip_amps: f64, hiccup: bool) -> Self {
         Self { pin, ohms, trip_amps, hiccup, discharge: None, mode: Mode::Off, starts: (0, 0) }
     }
+    /// Resistance between the target and the pin, from the next `settle` on.
+    pub fn set_ohms(&mut self, ohms: f64) {
+        self.ohms = ohms;
+    }
     pub fn settle(&mut self, ctx: &mut Ctx, target: Option<f64>) {
         let volts = ctx.volts(self.pin);
         let amps = ctx.amps(self.pin);
