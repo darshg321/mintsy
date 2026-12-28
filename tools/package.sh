@@ -51,5 +51,7 @@ export BOARDSIM_HOME="$folder"
 "$folder/boardsim" parts build
 rm -r "${folder:?}/library/.built/target"
 "$folder/boardsim" parts list > /dev/null # writes the index
+# with the time at which it was written; for a release that is the same whenever it is made
+[ -z "${SOURCE_DATE_EPOCH:-}" ] || sed -i "s/\"written\":[0-9]*/\"written\":$((SOURCE_DATE_EPOCH + 3600))000000000/" "$folder/library/.index.json"
 echo "$folder:"
 (cd "$folder" && du -sh boardsim* library library/.built crates)

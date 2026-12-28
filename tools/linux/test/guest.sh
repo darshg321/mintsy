@@ -61,8 +61,11 @@ app)
         display="-E DISPLAY=:5 -E WAYLAND_DISPLAY="
         for _ in $(seq 40); do [ -S /tmp/.X11-unix/X5 ] && break; sleep 0.1; done
     fi
+    # as the menu starts it
+    entry=/usr/share/applications/boardsim.desktop
+    [ -e "$entry" ] || entry=$HOME/.local/share/applications/boardsim.desktop
     # shellcheck disable=SC2086
-    session $display -E LIBGL_ALWAYS_SOFTWARE=1 --unit=app-$$ sh -c "exec boardsim-gui '$2' > /tmp/app.log 2>&1"
+    session $display -E LIBGL_ALWAYS_SOFTWARE=1 --unit=app-$$ sh -c "exec $(sed -n "s|^Exec=\(.*\) %f$|\1|p" "$entry") '$2' > /tmp/app.log 2>&1"
     for _ in $(seq 40); do boardsim sessions 2> /dev/null | grep -q . && break; sleep 0.25; done
     sleep 2
     pgrep -x boardsim-gui > /dev/null || fail "the app has ended: $(tail -3 /tmp/app.log)"

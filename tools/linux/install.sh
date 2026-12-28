@@ -69,7 +69,7 @@ say "  share/                     menu entry, icons, file types, completions, ma
 mkdir -p "$prefix/lib" "$prefix/bin"
 # the new one is complete before the old one goes
 rm -rf -- "${home:?}.new" "${home:?}.old"
-cp -R "$here/lib/boardsim" "$home.new"
+cp -Rp "$here/lib/boardsim" "$home.new"
 cp "$here/install.sh" "$home.new/"
 (cd "$here" && find share -type f) > "$home.new/installed"
 for program in $programs; do say "bin/$program" >> "$home.new/installed"; done
