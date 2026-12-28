@@ -96,8 +96,10 @@ impl Wave {
     }
     /// The same everywhere.
     #[inline]
-    pub fn is_level(self) -> bool {
-        self == Self::splat(self.0[0] & 1 == 1)
+    pub fn is_level(&self) -> bool {
+        // word by word: a wave that is put together in memory first has to be waited for
+        let level = (self.0[0] & 1).wrapping_neg();
+        self.0.iter().fold(0, |differs, word| differs | (word ^ level)) == 0
     }
     /// The first high position from this one on.
     #[inline]
@@ -265,6 +267,8 @@ mod tests {
             for from in [0, 1, 63, 64, 130, 255] {
                 assert_eq!(a.next(from), (from..POSITIONS).find(|k| a.bit(*k)));
             }
+            assert_eq!(a.is_level(), a == Wave::LOW);
+            assert!(!Wave::only(seed as usize).is_level() && Wave::splat(seed % 2 == 0).is_level());
             assert!(a.positions().eq((0..POSITIONS).filter(|k| a.bit(*k))));
         }
         for count in [0, 1, 63, 64, 65, 128, 255, 256] {
