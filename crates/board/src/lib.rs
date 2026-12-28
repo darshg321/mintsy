@@ -32,6 +32,7 @@ mod spec;
 mod state;
 mod trace;
 mod trouble;
+mod unrest;
 mod usb;
 
 pub use bus::I2cResult;

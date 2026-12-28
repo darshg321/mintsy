@@ -49,6 +49,10 @@ const FIGHT_ROUNDS: usize = 60;
 const FIGHT_CLOSE: f64 = 1e-3;
 /// Current that is worth solving a rail again for when it has to be exact.
 pub(crate) const EXACT_AMPS: f64 = 1e-7;
+/// Times that a solution may take for each net before it counts as endless, at first and after that has happened once. A handful is
+/// normal.
+const ROUNDS: usize = 1000;
+const ROUNDS_FAILED: usize = 50;
 /// Smaller moves are not worth waking anybody, usually and when it has to be exact: a supply of 20 milliohms gives 5 uA more
 /// when it sags by a tenth of a microvolt.
 const NOTICE: f64 = 1e-7;
@@ -171,6 +175,9 @@ pub(crate) struct Solver {
     /// Every change counts, however small: see `catch_up`. And something small has been left alone since.
     pub exact: bool,
     pub leftover: bool,
+    /// `solve` has had to give up before, and how many blocks of nets it has solved in all.
+    failed: bool,
+    pub work: u64,
     /// Nets whose voltage or drivers moved since the list was last taken.
     changed: Vec<u32>,
     is_changed: Vec<bool>,
@@ -469,17 +476,20 @@ impl Solver {
         if std::mem::take(&mut self.stiffness_changed) {
             self.find_stiff();
         }
-        let mut left = 1000 * (self.volts.len() + 10);
+        let budget = if self.failed { ROUNDS_FAILED } else { ROUNDS } * (self.volts.len() + 10);
+        let mut left = budget;
         while let Some(net) = self.dirty.pop() {
             if self.is_dirty[net as usize] {
                 self.solve_block(net);
                 left -= 1;
                 if left == 0 {
-                    return false;
+                    self.failed = true;
+                    break;
                 }
             }
         }
-        true
+        self.work += (budget - left) as u64;
+        left > 0
     }
 
     /// Has everything solved again that was left alone because it was small. After the next `solve` what flows into a net flows

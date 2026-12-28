@@ -9,6 +9,7 @@ use crate::solver::{Drive, Edge, Lists, NONE};
 use crate::sound::{Ears, I2sLink, PdmLink};
 use crate::state::{Command, Core, Net, PartInfo, Pin, PinInfo};
 use crate::trace::TraceEvent;
+use crate::unrest::Unrest;
 use crate::{
     BoardSpec, Finding, Kind, Level, NetId, Ns, PartId, PartSpec, PinId, Screen, SerialByte, SerialPort, Setting, Severity,
     Sound, Story, UsbFunction, Wave,
@@ -87,6 +88,9 @@ pub struct Fabric {
     pub(crate) waiting: Waiting,
     /// When the small changes are looked at, `Ns::MAX` if there are none. Not a timer: nobody has to stop for it.
     pub(crate) catch_up_at: Ns,
+    pub(crate) unrest: Unrest,
+    /// The earlier one of that and of the end of the rest that restless circuits are given.
+    pub(crate) wake_at: Ns,
 }
 
 /// Current through a logic output that only a fight between outputs explains (most are rated for 20-25 mA).
@@ -128,6 +132,8 @@ impl Fabric {
             talking: vec![(PinId(NONE), 0); nets],
             moved: Vec::new(),
             catch_up_at: Ns::MAX,
+            unrest: Unrest::default(),
+            wake_at: Ns::MAX,
         }
     }
 
@@ -143,6 +149,7 @@ impl Fabric {
                 window: (f64::NEG_INFINITY, f64::INFINITY),
                 clocks: false,
                 watched: false,
+                left_alone: false,
                 probed: false,
             })
             .collect();
@@ -347,10 +354,16 @@ impl Fabric {
     pub fn advance_to(&mut self, time: Ns) {
         loop {
             // at its own time, however long the steps of the caller are
-            if self.catch_up_at <= time && self.core.next_timer().is_none_or(|at| self.catch_up_at < at) {
-                self.core.now = self.core.now.max(self.catch_up_at);
+            if self.wake_at <= time && self.core.next_timer().is_none_or(|at| self.wake_at < at) {
+                self.core.now = self.core.now.max(self.wake_at);
                 self.core.at = self.core.now;
-                self.catch_up();
+                if self.unrest.until.is_some_and(|until| until <= self.core.now) {
+                    self.wake();
+                }
+                if self.catch_up_at <= self.core.now {
+                    self.catch_up();
+                }
+                self.wake_at = self.catch_up_at.min(self.unrest.until.unwrap_or(Ns::MAX));
                 continue;
             }
             let Some((at, part, token)) = self.core.pop_timer(time) else { break };
@@ -358,6 +371,9 @@ impl Fabric {
             self.core.at = self.core.now;
             if part.0 == NONE {
                 self.judge_fight(token);
+                continue;
+            }
+            if self.hold_back(part, token) {
                 continue;
             }
             match part {

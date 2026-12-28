@@ -178,13 +178,13 @@ fn an_agents_journey() {
     assert_eq!(agent.must("scope", &scope)["nets"][0]["volts"].as_array().unwrap().len(), 20);
     assert!(agent.tool("set", &json!({ "part": "SW1", "key": "open", "value": 1 })).unwrap_err().contains("closed"));
 
-    // where the power goes: what the cable delivers is what the parts take, here 33 mA through the button
+    // where the power goes: what the cable delivers is what the parts take, here 33 mA through the button and 5 mA for the AMS1117 itself
     agent.must("fault", &json!({ "fault": "value R2 100" }));
     agent.must("hold", &json!({ "part": "SW1" }));
     let power = agent.must("consumption", &json!({ "full": true }));
     let (supply, taken) = (&power["supplies"][0], power["watts_in_all_parts"].as_f64().unwrap());
     assert_eq!(supply["part"], "PC1");
-    let wanted = 5.0 * 0.033; // from 5 V, whatever the regulator turns into heat
+    let wanted = 5.0 * 0.038; // from 5 V, whatever the regulator turns into heat
     assert!((supply["watts"].as_f64().unwrap() / wanted - 1.0).abs() < 0.1, "{power}");
     assert!((supply["watts"].as_f64().unwrap() - taken).abs() < 0.02 * taken + 1e-4, "{power}");
     let regulator = agent.must("measure", &json!({ "at": "U2" }));

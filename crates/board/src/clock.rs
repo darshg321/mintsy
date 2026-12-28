@@ -81,6 +81,17 @@ impl Core {
         let signal = self.signal(pin);
         self.clocks.iter().find(|c| c.signal == signal && c.sender != pin).map(|c| &c.clock)
     }
+    /// Whose clock the timer with this token makes edges of.
+    pub fn clock_sender(&self, token: u32) -> Option<PinId> {
+        self.clocks.iter().find(|clock| clock.timer == Some(token)).map(|clock| clock.sender)
+    }
+    /// Leaves out the edges that are overdue.
+    pub fn skip_edges(&mut self, token: u32) {
+        let now = self.now;
+        if let Some(running) = self.clocks.iter_mut().find(|clock| clock.timer == Some(token)) {
+            running.next = running.next.max(running.clock.edges_until(now));
+        }
+    }
     /// Starts or stops making edges, as the listeners want it. If nobody wants to see them the wire stays at the level
     /// from before the first edge, so that nobody takes one lonely edge for something else. Returns the token of a timer
     /// that has to be started, with `clock_edge`.
@@ -188,6 +199,7 @@ impl Fabric {
             running.next += 1;
             let (sender, high) = (running.sender, running.clock.level_after(running.next));
             let volts = if high { running.high_volts } else { 0.0 };
+            self.count_edge();
             self.core.at = at;
             self.core.drive(sender, volts, 30.0);
             self.settle();

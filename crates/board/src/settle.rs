@@ -41,12 +41,11 @@ impl Waiting {
     }
 }
 
-/// Reactions of electrical parts before giving up. A flight controller takes a few hundred to power up.
-const PASSES_MAX: u32 = 5000;
 /// Reactions to small changes before leaving it at that.
 const PASSES_EXACT: u32 = 2000;
-/// The parts named as the culprits are those still busy in the last passes.
-const PASSES_WATCHED: u32 = 200;
+/// Actions of parts that follow from one change. A long transfer is a few thousand bytes.
+const COMMANDS_MAX: u32 = 1_000_000;
+
 impl Fabric {
     /// `settle` after the change of one pin, which seldom moves more than its own wire.
     pub(crate) fn settle_one(&mut self) {
@@ -67,11 +66,16 @@ impl Fabric {
             self.settle_down();
         }
     }
-    fn settle_down(&mut self) {
-        let mut passes = 0;
-        let mut restless: Vec<u32> = Vec::new();
+    pub(crate) fn settle_down(&mut self) {
+        self.begin_rounds();
+        let (mut passes, mut commands) = (0, 0_u32);
         loop {
             while let Some(command) = self.core.queue.pop_front() {
+                commands += 1;
+                if commands > COMMANDS_MAX {
+                    self.drop_queue(&command);
+                    break;
+                }
                 self.execute(command);
             }
             if self.core.solver.needs_solving() {
@@ -79,8 +83,7 @@ impl Fabric {
                     if std::mem::take(&mut self.core.solver.exact) {
                         continue;
                     }
-                    self.give_up(&[]);
-                    return;
+                    self.give_up_voltages();
                 }
                 while let Some(net) = self.core.solver.next_changed() {
                     self.moved.push(net);
@@ -92,17 +95,13 @@ impl Fabric {
             // One at a time, with the voltages brought up to date in between: a diode and a regulator that react to
             // the same outdated voltage would chase each other forever.
             if let Some(part) = self.waiting.next() {
-                self.call(part, |part, ctx| part.settle(ctx));
-                passes += 1;
-                if passes > PASSES_EXACT && std::mem::take(&mut self.core.solver.exact) {
-                    passes = 0;
+                if self.core.solver.exact {
+                    passes += 1;
+                    self.core.solver.exact = passes < PASSES_EXACT;
                 }
-                if passes > PASSES_MAX - PASSES_WATCHED && !self.core.queue.is_empty() && !restless.contains(&(part as u32)) {
-                    restless.push(part as u32);
-                }
-                if passes > PASSES_MAX {
-                    self.give_up(&restless);
-                    return;
+                if !self.is_resting(part) {
+                    self.count_round(Some(part));
+                    self.call(part, |part, ctx| part.settle(ctx));
                 }
                 continue;
             }
@@ -110,8 +109,10 @@ impl Fabric {
             if self.moved.is_empty() {
                 break;
             }
+            self.count_round(None);
             self.deliver_moves();
         }
+        self.end_rounds();
         if !self.core.suspects.is_empty() {
             self.check_suspects();
         }
@@ -125,6 +126,7 @@ impl Fabric {
     fn plan_to_catch_up(&mut self) {
         self.core.solver.leftover = false;
         self.catch_up_at = self.catch_up_at.min(self.core.now + CATCH_UP_NS);
+        self.wake_at = self.wake_at.min(self.catch_up_at);
     }
     /// Afterwards the currents at every net add up.
     pub(crate) fn catch_up(&mut self) {
@@ -144,21 +146,11 @@ impl Fabric {
         }
     }
 
-    fn give_up(&mut self, restless: &[u32]) {
-        let names: Vec<String> = restless.iter().map(|p| self.core.part_info[*p as usize].reference.clone()).collect();
-        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-        self.core.report(Severity::Error, Kind::Power, &refs, || {
-            if names.is_empty() {
-                "the voltages do not settle".to_owned()
-            } else {
-                format!("the supplies do not settle: {} keep switching each other on and off", names.join(", "))
-            }
-        });
-        self.core.queue.clear();
+    /// The equations have no end either: the board goes on with the voltages as they are.
+    fn give_up_voltages(&mut self) {
+        self.core.report(Severity::Error, Kind::Power, &[], || "the voltages do not settle");
         self.core.solver.abandon();
-        while self.waiting.next().is_some() {}
-        self.moved.clear();
-        self.core.suspects.clear();
+        self.charge(500);
     }
 
     /// Voltages are final for this pass: switch chips on and off, then tell pins about new logic levels.
@@ -169,6 +161,9 @@ impl Fabric {
             self.moved.dedup();
         }
         for at in 0..self.moved.len() {
+            if self.core.nets[self.moved[at] as usize].left_alone {
+                continue;
+            }
             for index in self.core.supplied_by.range(self.moved[at]) {
                 self.update_power(self.core.supplied_by.at(index) as usize);
             }
@@ -206,6 +201,9 @@ impl Fabric {
     }
 
     fn raise_levels(&mut self, net: u32) {
+        if self.core.nets[net as usize].left_alone {
+            return;
+        }
         if self.core.trace.on {
             self.core.trace_net(net);
         }

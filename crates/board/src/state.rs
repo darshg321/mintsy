@@ -44,6 +44,8 @@ pub(crate) struct Net {
     pub clocks: bool,
     /// A pin on it is watched for its voltage.
     pub watched: bool,
+    /// It never comes to rest, so nobody hears of its changes for a while.
+    pub left_alone: bool,
     /// An oscilloscope has a probe on it.
     pub probed: bool,
 }
