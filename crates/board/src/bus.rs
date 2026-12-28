@@ -200,7 +200,7 @@ impl Fabric {
             }
             if self.core.trace.on {
                 let (ns, part) = (self.core.now, PartId(part as u32));
-                self.core.trace.push(TraceEvent::Spi { ns, part, mosi: sent, miso: received });
+                self.core.trace.push(TraceEvent::Spi { ns, part, mosi: sent, miso: received, hz });
             }
             // displays only listen, see `SpiTarget::pins`, and a port with one data line hears nothing but what comes there
             let silent = link.pins[3] == link.pins[2] || joined(input, link.input);
@@ -522,7 +522,8 @@ impl Fabric {
         }
         if self.core.trace.on {
             let part = self.i2c_responder(scl).map(PartId);
-            self.core.trace.push(TraceEvent::I2c { ns: self.core.now, part, kind, byte });
+            let hz = scl.map_or(I2C_HERTZ, |scl| self.i2c_hz(scl));
+            self.core.trace.push(TraceEvent::I2c { ns: self.core.now, part, kind, byte, hz });
         }
     }
 

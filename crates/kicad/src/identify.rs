@@ -64,6 +64,8 @@ pub fn identify(library: &Library, component: &Component) -> Identified {
     let first = ways.iter().position(|way| fit(way).is_some());
     if let Some(first) = first.filter(|first| fit(ways[*first]).is_some_and(|(_, text)| text > 0))
         && let Some(better) = ways.iter().position(by_value)
+        // a value that is only the short name of the same part does not hide what the order number says about it
+        && library.head_of(ways[better]).id != library.head_of(ways[first]).id
     {
         ways[first..=better].rotate_right(1);
     }

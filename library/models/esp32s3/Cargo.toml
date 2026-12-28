@@ -16,9 +16,5 @@ workspace = true
 
 [dependencies]
 board.workspace = true
-otg.workspace = true
+esp.workspace = true
 xtensa.workspace = true
-serde_json.workspace = true
-
-[dev-dependencies]
-linked.workspace = true

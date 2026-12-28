@@ -2,7 +2,7 @@
 
 use crate::exec::Flow;
 use crate::runs::{Runs, need};
-use crate::{Bus, Cycles, Memory, Width, sr};
+use crate::{Bus, Cycles, Memory, Stop, Width, sr};
 
 /// Where the core starts after a reset: the boot ROM (XCHAL_RESET_VECTOR1_VADDR).
 const RESET_VECTOR: u32 = 0x4000_0400;
@@ -14,20 +14,6 @@ pub(crate) const PS_UM: u32 = 1 << 5;
 pub(crate) const PS_OWB_SHIFT: u32 = 8;
 pub(crate) const PS_CALLINC_SHIFT: u32 = 16;
 pub(crate) const PS_WOE: u32 = 1 << 18;
-
-/// Why `run` returned.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Stop {
-    /// `until` was reached.
-    Deadline,
-    /// [`Bus::stop`] asked for it.
-    Requested,
-    /// About to execute the instruction at a breakpoint. Running again steps over it.
-    Breakpoint { pc: u32 },
-    /// The core cannot go on: an instruction this crate does not simulate, or no code at the exception vector.
-    /// `reason` is for people.
-    Lockup { pc: u32, reason: String },
-}
 
 /// Numbers of the exceptions, as in EXCCAUSE.
 pub(crate) mod cause {
@@ -45,6 +31,8 @@ pub(crate) mod cause {
     /// Plus the number of the coprocessor.
     pub const COPROCESSOR_DISABLED: u32 = 32;
     /// No number for EXCCAUSE: a store hit a watchpoint, whose number is added. That is a debug exception.
+    /// Not a cause of the core either: the access has to wait, see `Bus::waits`.
+    pub const WAIT: u32 = 128;
     pub const WATCHPOINT: u32 = 256;
 }
 
@@ -257,6 +245,7 @@ impl Cpu {
     /// A core in WAITI sleeps until the next timer, `until` or bus deadline and does not cost anything.
     pub fn run<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, until: Cycles) -> Stop {
         self.until = until;
+        self.poll.spoil();
         let mut runs = self.runs.take().unwrap_or_default();
         let stop = self.run_with(mem, bus, &mut runs);
         self.runs = Some(runs);
@@ -320,7 +309,7 @@ impl Cpu {
     }
 
     #[inline]
-    fn next_timer(&self) -> Cycles {
+    pub(crate) fn next_timer(&self) -> Cycles {
         self.timers[0].min(self.timers[1]).min(self.timers[2])
     }
 
@@ -340,6 +329,9 @@ impl Cpu {
             && bus.read(mem, self.core, self.pc & !3, Width::Word, self.cycles).is_ok()
             && mem.code(self.pc).is_some()
         {
+            return;
+        }
+        if bus.waits(self.core) {
             return;
         }
         let cause = if allowed_fetch(allowed) { cause::FETCH_PIF_ADDRESS } else { cause::FETCH_PROHIBITED };
@@ -478,4 +470,43 @@ pub(crate) const fn allowed_fetch(attribute: u8) -> bool {
 
 pub(crate) const fn allowed_data(attribute: u8) -> bool {
     matches!(attribute, 0..=2 | 4..=6)
+}
+
+impl corekit::Core for Cpu {
+    fn run<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, until: Cycles) -> Stop {
+        Self::run(self, mem, bus, until)
+    }
+    fn reset(&mut self) {
+        Self::reset(self);
+    }
+    fn stall(&mut self, until: Cycles) {
+        Self::stall(self, until);
+    }
+    fn pc(&self) -> u32 {
+        Self::pc(self)
+    }
+    fn reg(&self, n: usize) -> u32 {
+        Self::reg(self, n)
+    }
+    fn set_pc(&mut self, pc: u32) {
+        Self::set_pc(self, pc);
+    }
+    fn cycles(&self) -> Cycles {
+        Self::cycles(self)
+    }
+    fn instructions(&self) -> u64 {
+        Self::instructions(self)
+    }
+    fn waiting(&self) -> bool {
+        Self::waiting(self)
+    }
+    fn next_wake(&self) -> Cycles {
+        Self::next_wake(self)
+    }
+    fn set_breakpoint(&mut self, pc: u32, on: bool) {
+        Self::set_breakpoint(self, pc, on);
+    }
+    fn last_failure(&self) -> Option<String> {
+        self.last_exception().map(|e| format!("{} at 0x{:08X}, address 0x{:08X}", e.name(), e.pc, e.address))
+    }
 }
