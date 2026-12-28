@@ -12,14 +12,13 @@ firmware .hex --------------(stm32f4)--> Soc: F405 peripherals
 browser, Betaflight app <--(app)--> CLI, web UI, video, USB over TCP/WebSocket
 ```
 
-One process, one thread for the simulation. Rust only, no C or Python dependencies at run time
-(`kicad-cli` is called once, at import).
+One process, one thread for the simulation. Rust only, no C or Python dependencies at run time, and no KiCad.
 
 ## Rules
 
 - **Wiring is never assumed.** No code may say "the gyro is on SPI1". The firmware chooses pins through
   MODER/AFR, the netlist decides what those pins touch, and the fabric decides who hears a byte.
-- **Strict Rust.** `unsafe` is denied, clippy `all` is denied, no `unwrap` outside tests, no panics on bad
+- **Strict Rust.** `unsafe` is denied (but for the crate `linux`, see "Computers"), clippy `all` is denied, no `unwrap` outside tests, no panics on bad
   firmware behaviour or bad boards: report a `Finding` or return an error.
 - **Speed.** Target: Betaflight at 0.5x real time or better in release. No allocation, hashing or string work
   per instruction, per bus byte or per pin edge. Precompute at start, index with ids.
@@ -128,6 +127,7 @@ share a name.
 |---|---|---|
 | `STM32F405` | `PA0`..`PH1`, `BOOT0`, `NRST`, `VBAT`, `VDD`, `VDDA`, `VSS`, `VSSA`, `VCAP_1`, `VCAP_2` | |
 | `ESP32S3` | module: `3V3` `GND` `EN` `GPIO0`..`GPIO48` (`TXD0` is `GPIO43`, `RXD0` `GPIO44`); bare chip: `VDD3P3` `VDD3P3_RTC` `VDD3P3_CPU` `VDDA` `VDD_SPI` `XTAL_P` `XTAL_N` `LNA_IN` too | `flash_mb`, `psram_mb`, `psram_lines` (4 or 8), `mac`, `seed` |
+| `ICE40` | `VCC` `VCCIO_0`..`VCCIO_3` `SPI_VCC` `VCCPLL0` `VCCPLL1` `VPP_2V5` `VPP_FAST` `GND` `GNDPLL0` `GNDPLL1` `CDONE` `CRESET` `NC`; I/O pads are called after the pad number, as in a `.pcf` file | `die` and `package` as in the chip database, `hfosc_hz`, `lfosc_hz`, figures of the entry |
 | `ICM42688P` | `VDD` `VDDIO` `GND` `CS` `SCLK` `SDI` `SDO` `INT1` `INT2` `RESV` | |
 | `BMP280` | `VDD` `VDDIO` `GND` `CSB` `SCK` `SDI` `SDO` | |
 | `W25Q128` | `VCC` `GND` `CS` `CLK` `DI` `DO` `WP` `HOLD` | |
@@ -314,6 +314,7 @@ STM32, several of them, or none. The traits are in `crates/board/src/{processor,
 | `xtensa` | Xtensa LX7 CPU core of the ESP32-S3. Knows no peripherals, like `cortexm` |
 | `esp32s3` | memory map, boot ROM, flash cache, peripherals, two cores, `Processor` |
 | `usb` | what the computer does: drivers for serial chips, FTDI MPSSE programming, serving USB devices to real programs |
+| `linux` | the few system calls that `exec` needs; the only crate with `unsafe` |
 
 **Processors.** `BoardSpec::processors` lists the references of the parts that have one: those whose model has
 `processor: true` in the library's model table. `machine::chips::start` maps a model to its crate.
@@ -348,7 +349,7 @@ pins = { cs = "ADBUS3", creset = "ADBUS4", cdone = "ADBUS5" }   # what that tool
 
 Without `into` and `over` a program goes into the chip's own flash (STM32, ESP32 modules). `kicad::Loaded::programs` holds
 them all. `Machine` fills the memories (`Part::contents`) and leaves the `over` ones to whoever plays the programming tool:
-`Machine::take_over_usb`. Faults may remove a processor or a memory; its program then becomes a finding, not an error.
+`usb::load_programs`. Faults may remove a processor or a memory; its program then becomes a finding, not an error.
 
 **Bytes and edges.** Hardware peripherals send whole bytes (`spi_transfer`, `send_serial`, `i2c_*`), FPGAs, logic chips
 and bit-banging firmware move single pins. The fabric translates both ways, so that nobody has to care:
@@ -393,9 +394,141 @@ input without its coupling capacitor puts direct current on the speaker. Nobody 
 The world outside reaches parts by reference: `fabric.set`, `usb`, `serial`, `screen`, `take_sound`, `contents`.
 `Machine::ports` lists every serial port of the board, `Machine::serial` and `usb` use those of processors and parts alike.
 
-**Computers.** `UsbHost` is the computer; a chip is attached when D+ and D- reach it through the netlist. `usb` holds the
-drivers of the computer. `boardsim exec BOARD -- program args` runs a real, unmodified program (pyftdi, pyserial, esptool)
-against the simulated USB devices and serial ports, with time running at the speed of the simulation.
+**Computers.** `UsbHost` is the computer; a chip is attached when D+ and D- reach it through the netlist. `usb` holds what
+that computer does:
+
+- `Computer` notices devices, asks them what they are, and drives those that are serial ports (`ftdi_sio`, `cdc_acm`), one
+  `Port` each. Chips whose USB side is not simulated (CH340, CP2102) are ports all the same. It also carries out the
+  transfers of programs that talk to a device themselves.
+- `load_programs` plays the programming tool for the programs with `over`: an iCE40 through the MPSSE of an FTDI chip. What
+  goes wrong is the finding `program-not-loaded`.
+- `exec` is `boardsim exec BOARD -- program args`: a real, unmodified program runs on this computer and finds the simulated
+  board plugged in (pyftdi, iceprog, pyserial, esptool, a terminal program, a shell with all of them).
+
+**How `exec` works.** Three things that Linux gives every user, so there is no root, no kernel module, and nothing that
+other programs notice:
+
+1. The program gets a user and a mount namespace with a `/dev` and a `/sys` of ours (`exec/files.rs`). They are a list of what
+   is allowed (`null`, `random`, terminals, shared memory) plus the simulated devices, so real USB devices, serial ports and
+   disks do not exist for it. Without namespaces `exec` refuses to start rather than run without this.
+2. A seccomp filter hands us the system calls that files cannot answer: the USB requests of `/dev/bus/usb` (`exec/usbfs.rs`),
+   and speed, modem lines, breaks and draining of serial ports (`exec/tty.rs`). A serial port is a pseudo terminal, a USB
+   device a pipe that polls as ready when a transfer is over. Everything else goes to the kernel as always.
+3. Sleeping comes to us as well, and lasts until that much time has passed on the board.
+
+The other way would have been a libusb of our own, loaded into the program. It would serve only programs that load libusb at
+run time; those with their own copy (esptool and other packed tools, static ones, Rust's nusb) would pass it by, and it would
+need a preloaded library for the modem lines too, `unsafe` across some sixty functions of a C interface, and a second file next to the
+binary. The interface between libusb and the kernel is smaller, and the real libusb stays part of what is tested.
+
+**Time in `exec`.** The board never runs faster than the clock on the wall, except while the program sleeps or has just asked
+for a USB transfer, when there is nothing to lose (`--speed 1x` turns that off). When the simulation is slower than the real
+board, sleeping and transfers take longer; what a program measures itself (`select` with a timeout, `time.time()`) is wall
+time, so a short timeout may run out too early on a slow board.
+
+**What `exec` leaves out:** isochronous transfers, messages about devices that come and go while a program waits for them
+(looking again finds them), 32-bit programs (they find no device that answers). It keeps programs from finding real hardware, not from breaking
+out on purpose. System calls need `unsafe`; all of it is in the crate `linux`, a few hundred lines, each call behind a safe function and
+with its reason. That crate has lints of its own; every other crate denies `unsafe` as before.
+
+## Third stage: a small base, a library, one set of commands
+
+What the owner asked for on Dec 27, and how it is built. Where older sections disagree, this one holds.
+
+**Purpose.** Load any PCB, run it as if it were on the bench, and see whether something is wrong. The design is taken as
+fabricated correctly: ordering, assembly and soldering mistakes are out of scope, except as faults the user adds.
+
+### Findings are general
+
+The simulator says THAT something is wrong with a part or net and shows the evidence. It does not work out the exact mistake or
+propose the fix. So there is a short, fixed list of kinds, each true for every PCB:
+
+| Kind | Meaning |
+|---|---|
+| `library` | a part is not in the library, or only roughly known |
+| `power` | a supply is missing, out of the part's range, overloaded, or fed through a signal pin |
+| `limits` | a voltage, current, power or clock beyond the rating of a pin or part |
+| `level` | an input floats or sits between low and high where it matters |
+| `conflict` | outputs drive against each other |
+| `silent` | a part is addressed and does not answer, or is never usable: no supply, held in reset, not configured |
+| `signal` | what arrives is not what was sent, or cannot be understood: timing, mode, baud rate, malformed data |
+| `program` | a program is missing, cannot run, crashed, hangs or resets again and again |
+
+A finding holds: kind, severity, parts and nets, one plain sentence, and measured values as evidence. No new kind without need, and
+no check that exists for one circuit, one chip pair or one file format. If a problem shows in a measurement (an LED stays
+dark, a phone reads a strange address), showing the measurement is enough. A test of a known problem asks only: is there a
+finding of the right kind at the right part or net?
+
+### Base and library
+
+The base knows nets, voltages, currents, buses, time, KiCad import, faults, measurements and commands. It names no IC. What a board
+needs is loaded from the library when the board is loaded, nothing else.
+
+- An entry is a folder, `library/<category>/<id>/`: `part.toml` (identity, pads, datasheet, figures) and its tests. Entries are read
+  from disk, not built into the program.
+- Behaviour comes from a model named by the entry. Models without code of their own (resistor, LDO, logic table, LED...) are in the base.
+  Every other model, processors included, is a crate of its own in `library/models/<name>/`, compiled to a loadable module. Many
+  entries may share one model.
+- A module only sees the `board` crate. Its interface is a list of constructors and a fingerprint of compiler and `board` version; a
+  module with another fingerprint is rebuilt or refused, never loaded. The loader is the one more place where `unsafe` is allowed.
+- After loading, the first thing shown is: which parts are simulated, which only roughly, and which are not in the library yet.
+  The board still runs with the others.
+- Adding a part takes no change and no build of the base: `parts new` makes the folder from the schematic symbol, `parts check`
+  tests it against its own figures.
+- Speed is a requirement: loading must cost no speed while running, and starting a board must stay well below a second.
+
+### Datasheets
+
+Every part must be checkable against its datasheet, by a person, an agent and a machine.
+
+- The library holds the document itself, in `library/datasheets/`, once even if several parts use it, under a readable name. The entry has its
+  title, revision, link and sha256. The files are part of the library on disk but not of the git history (size, and they are the makers' own).
+  `parts fetch` gets missing ones from their links and refuses a file with another hash.
+- Every figure in `[rules]`, every pinout and every other fact taken from a document says where: `page` (of the PDF file), `source` (table
+  or section) and `quote` (the few words or numbers as printed there). Models with code cite the same way at their constants.
+- `parts verify [PART]` checks this without judgement: document there, hash right, quote found on that page, value in agreement with the quote.
+  What it cannot read (a scanned table, a figure read off a curve) is listed as "to be checked by eye", never as passed.
+- Trust is separate from that: `assumed` has no document, `tested` agrees with its document by `parts verify` and its tests, `verified` also ran
+  with a real driver. Somebody other than the author has compared the entry with the document: `checked = "date, by whom"`.
+- `parts show`, MCP and page give for every figure the link and open the document at its page. Parts without a document are listed as such.
+
+### KiCad files
+
+boardsim reads the files themselves: `.kicad_pro`, `.kicad_sch` with its sheets, `.kicad_pcb`, of KiCad 7 and every later version. KiCad does not
+have to be installed, and nothing of the program or its normal tests calls it. The `crates/kicad` reader builds the nets from the drawing
+as KiCad does, and draws the board for the page. A file newer than the versions known is read as far as possible, with a note, never
+refused for its number alone. A project may lack the schematic or the board file; what is there is used. `kicad-cli` is only a reference
+while developing: its netlist of the same project must equal ours.
+
+### One set of commands
+
+Every feature is a command in one registry (crate `control`): name, one-line description, typed arguments and result as JSON. The command
+line, the MCP server (`boardsim mcp`, stdio) and the page are thin and generated or driven from it. A feature that is missing in one of
+them is a bug, and a test compares them.
+
+A running board is a session. `boardsim run` starts one; other `boardsim` calls and agents attach to it and see the same
+board as the page. Results are short by default, complete on request, and errors say what to do next, so that an AI agent can load
+a board, see what is missing, add parts, program, run, measure and judge it without a person.
+
+### What a bench would show
+
+Voltage of any net, current through any part and out of any supply, power and estimated temperature of parts, battery life, scope and
+logic captures of any net, bus traffic, serial consoles, screens, LEDs with brightness, sound, what USB hosts and phones see, buttons,
+plugs, sensors' surroundings, and the state of programs. Datasheet supply currents by mode belong to an entry's figures. What cannot be
+known (radio, noise, transients, signal integrity) is said once, plainly, and never guessed silently.
+
+### Other programs see a real board
+
+While a board runs, its USB devices exist for the whole computer: they appear in `lsusb`, get their normal drivers and `/dev` names, and every
+program can use them, a browser included. The kernel's own virtual USB port (`vhci-hcd`, USB/IP) does this. It needs one setup by the
+owner as root, which the program prints and never runs itself; afterwards it works as a normal user. `exec` stays for closed-off runs
+and for machines without the setup.
+
+### The page
+
+Few things at a time: the board, what is wrong, and the part that is selected. Everything else is one obvious step away: click a part or net to
+measure or change it, search to find anything. Panels appear only if the board has something for them. Nothing in the page is
+special to flight controllers.
 
 ## Acceptance
 

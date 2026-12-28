@@ -354,6 +354,8 @@ impl Cpu {
         now: Cycles,
     ) -> Result<(), Fault> {
         let address = address & !(4 * words - 1);
+        // all of it or nothing
+        self.check_watchpoints(address, 4 * words)?;
         if words == 4 && mem.store128(address, value) {
             return Ok(());
         }

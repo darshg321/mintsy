@@ -3,8 +3,8 @@ use crate::paths::{Carries, Join};
 use crate::solver::{Edge, NONE};
 use crate::state::{Command, Core, Rail};
 use crate::{
-    Clock, I2sFrame, I2sPins, Level, Ns, PartId, PinId, Screen, SerialByte, SerialPort, Setting, Severity, Sound, UsbDevice,
-    UsbFunction, UsbPacket, UsbReply, VideoSignal, Wave,
+    Clock, I2sFrame, I2sPins, Level, Ns, PartId, PinId, Screen, SerialByte, SerialPort, Setting, Severity, Sound, Story, Topic,
+    UsbDevice, UsbFunction, UsbPacket, UsbReply, VideoSignal, Wave,
 };
 use serde_json::{Map, Value};
 use std::rc::Rc;
@@ -319,7 +319,7 @@ impl Ctx<'_> {
     pub fn branch(&mut self, a: PinId, b: PinId) -> Branch {
         let (a, b) = (self.core.net(a), self.core.net(b));
         let edges = &mut self.core.solver.edges;
-        edges.push(Edge { a, b, siemens: 0.0, emf: 0.0, part: self.part, switched: true });
+        edges.push(Edge { switched: true, ..Edge::new(a, b, 0.0, self.part) });
         Branch(edges.len() as u32 - 1)
     }
     /// The pull-up (or pull-down) inside a chip: a resistor between a supply pin and a signal pin, there with and without
@@ -328,6 +328,15 @@ impl Ctx<'_> {
     pub fn pull(&mut self, pin: PinId, supply: PinId, ohms: f64) {
         let branch = self.branch(supply, pin);
         self.close_branch(branch, ohms, 0.0);
+    }
+    /// What this pin drives high comes from the supply at `supply` and ends `drop` volts below it, whatever voltage `drive`
+    /// names. For chips that take little or no supply current: they would otherwise keep a dead supply up through a pull-up
+    /// at an output. Only in `start`.
+    pub fn feed(&mut self, pin: PinId, supply: PinId, drop: f64) {
+        let (net, rail) = (self.core.net(pin), self.core.net(supply));
+        if net != NONE && rail != NONE && net != rail {
+            self.core.solver.feed(pin.0 as usize, rail, net, drop, self.part);
+        }
     }
     /// Close a branch with a resistance and the voltage `volts(a) - volts(b)` it has at zero current.
     pub fn close_branch(&mut self, branch: Branch, ohms: f64, volts: f64) {
@@ -408,8 +417,15 @@ impl Ctx<'_> {
         self.core.video_at(pin)
     }
 
-    /// Reported once per code + refs, counted afterwards. `refs` name the parts, pins or nets involved.
-    pub fn report(&mut self, severity: Severity, code: &'static str, refs: &[&str], message: impl FnOnce() -> String) {
-        self.core.report(severity, code, refs, message);
+    /// Something is wrong. Told once per kind and `refs` (the parts, pins or nets it is about), counted afterwards. The
+    /// story is a sentence, or a `Story` that also shows what was measured.
+    pub fn report<S: Into<Story>>(
+        &mut self,
+        severity: Severity,
+        topic: impl Into<Topic>,
+        refs: &[&str],
+        story: impl FnOnce() -> S,
+    ) {
+        self.core.report(severity, topic, refs, story);
     }
 }

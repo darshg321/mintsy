@@ -211,3 +211,21 @@ pub fn load(path: &Path) -> Design {
 pub fn image(path: &Path) -> Bitstream {
     Bitstream::parse(&std::fs::read(path).unwrap()).unwrap()
 }
+
+/// Builds Verilog for the UP5K in the SG48 package, or `None` when the tools are missing. `pins` is a `.pcf` file.
+pub fn build_file(source: &Path, name: &str, parameters: &[(&str, u32)], pins: &str) -> Option<PathBuf> {
+    if ["yosys", "nextpnr-ice40", "icepack"].iter().any(|p| !is_installed(p)) {
+        eprintln!("SKIPPED {name}: needs yosys, nextpnr-ice40 and icepack");
+        return None;
+    }
+    let folder = scratch(name);
+    std::fs::copy(source, folder.join("top.v")).unwrap();
+    std::fs::write(folder.join("top.pcf"), pins).unwrap();
+    let parameters: Vec<String> = parameters.iter().map(|(name, value)| format!("chparam -set {name} {value} top; ")).collect();
+    let script = format!("read_verilog top.v; {}synth_ice40 -top top -json top.json", parameters.concat());
+    run("yosys", &folder, &["-q", "-p", &script]);
+    let options = ["--up5k", "--package", "sg48", "--json", "top.json", "--pcf", "top.pcf", "--asc", "top.asc", "-q"];
+    run("nextpnr-ice40", &folder, &options);
+    run("icepack", &folder, &["top.asc", "top.bin"]);
+    Some(folder.join("top.bin"))
+}

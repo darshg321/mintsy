@@ -196,17 +196,19 @@ fn findings(describe: &Value) -> Vec<Finding> {
     let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
     let list = describe["findings"].as_array().map_or(&[][..], Vec::as_slice);
     list.iter()
-        .map(|f| Finding {
-            severity: match f["severity"].as_str() {
+        .map(|f| {
+            let severity = match f["severity"].as_str() {
                 Some("error") => Severity::Error,
                 Some("warning") => Severity::Warning,
                 _ => Severity::Info,
-            },
-            code: if f["code"] == UART_MISMATCH { UART_MISMATCH } else { "" },
-            message: text(&f["message"]),
-            refs: f["refs"].as_array().map_or_default(|r| r.iter().map(text).collect()),
-            first_ns: f["first_ns"].as_u64().unwrap_or(0),
-            count: f["count"].as_u64().unwrap_or(1),
+            };
+            let code = if f["code"] == UART_MISMATCH { UART_MISMATCH } else { "" };
+            Finding {
+                refs: f["refs"].as_array().map_or_default(|r| r.iter().map(text).collect()),
+                first_ns: f["first_ns"].as_u64().unwrap_or(0),
+                count: f["count"].as_u64().unwrap_or(1),
+                ..Finding::new(severity, code, &[], &[], text(&f["message"]))
+            }
         })
         .collect()
 }

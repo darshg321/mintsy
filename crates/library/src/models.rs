@@ -21,6 +21,8 @@ pub struct Model {
     pub external: bool,
     /// Runs a program: listed in `BoardSpec::processors`, and simulated by a crate of its own instead of by `parts`.
     pub processor: bool,
+    /// Pads without a role of their own are inputs and outputs, called after the pad number.
+    pub numbered_io: bool,
     /// Figures an entry must have for this model.
     pub needs: &'static [&'static str],
 }
@@ -34,6 +36,7 @@ pub(crate) const CHIP: Model = Model {
     shared_output: None,
     external: false,
     processor: false,
+    numbered_io: false,
     needs: &[],
 };
 const PLUG: Model = Model { external: true, ..CHIP };
@@ -87,8 +90,10 @@ pub const MODELS: &[Model] = &[
             "GNDPLL0", "GNDPLL1", "CDONE", "CRESET", "NC",
         ],
         required: &["VCC", "GND", "CDONE", "CRESET"],
-        supplies: &[("VCC", "GND"), ("SPI_VCC", "GND")],
+        supplies: &[("VCC", "GND"), ("SPI_VCC", "GND"), ("VPP_2V5", "GND")],
         processor: true,
+        numbered_io: true,
+        needs: &["clear_us", "flash_mhz", "power_on_volts", "core_volts", "core_volts_max", "io_volts_max", "vpp_min"],
         ..CHIP
     },
     Model {

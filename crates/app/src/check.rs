@@ -110,14 +110,8 @@ mod tests {
 
     #[test]
     fn worst_findings_come_first() {
-        let finding = |severity, message: &str, count| Finding {
-            severity,
-            code: "x",
-            message: message.into(),
-            refs: vec![],
-            first_ns: 0,
-            count,
-        };
+        let finding =
+            |severity, message: &str, count| Finding { count, ..Finding::new(severity, board::Kind::Signal, &[], &[], message) };
         let (a, b) = (finding(Severity::Info, "small", 1), finding(Severity::Error, "big", 3));
         assert_eq!(list(&[&a, &b]), "Findings\n  error    big (3 times)\n  note     small\n");
         assert_eq!(list(&[]), "Nothing found\n");

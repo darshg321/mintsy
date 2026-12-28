@@ -37,6 +37,8 @@ pub struct Description {
     pub manufacturer: String,
     pub name: String,
     pub serial: String,
+    /// The device descriptor as the device sends it.
+    pub device: Vec<u8>,
     /// The first configuration, as the device sends it, and its number.
     pub configuration: Vec<u8>,
     pub active: u8,
@@ -144,6 +146,7 @@ impl Enumeration {
             match self.question {
                 Question::Device => {
                     self.texts = self.found.read_device(&answer);
+                    self.found.device = answer;
                     self.ask(Question::Header, get(CONFIGURATION, 0, 0, 9));
                 }
                 Question::Header => {

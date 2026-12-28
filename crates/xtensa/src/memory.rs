@@ -352,6 +352,7 @@ impl Memory {
     }
 
     /// What a core may do at this address, if something is mapped there.
+    #[inline]
     pub fn access(&self, address: u32) -> Option<Access> {
         let entry = self.pages[(address >> PAGE_BITS) as usize];
         (entry & !OFFSET != NONE).then_some(Access {
