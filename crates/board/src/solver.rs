@@ -700,7 +700,7 @@ impl Solver {
     /// The voltages of the nets in `block`, into `rhs`.
     ///
     /// Charges on signal wires do not lift a supply that nothing strong holds. What hangs on a supply is so much more than they have that
-    /// they are lost in it. So such a supply gets no more than what it has without them, and that is all they see of it.
+    /// they are lost in it. So such a supply is somewhere between nothing and what it has without them, and that is all they see of it.
     fn solve_equations(&mut self, stiff: bool) {
         let is_charge = |index: &u32| self.edges[*index as usize].keeps && self.edges[*index as usize].siemens > 0.0;
         let has_charge = |net: &u32| self.charged[*net as usize] && self.net_edges.of(*net).iter().any(is_charge);
@@ -719,7 +719,8 @@ impl Solver {
         for row in (0..size).filter(|row| self.supply[self.block[*row] as usize]) {
             self.matrix[row * size..(row + 1) * size].fill(0.0);
             self.matrix[row * size + row] = 1.0;
-            self.rhs[row] = finite(alone[row]).min(together[row]);
+            let most = finite(alone[row]);
+            self.rhs[row] = together[row].clamp(most.min(0.0), most.max(0.0));
         }
         self.solve_matrix(true);
         for (row, _) in alone.iter().enumerate().filter(|(row, volts)| volts.is_nan() && self.supply[self.block[*row] as usize]) {

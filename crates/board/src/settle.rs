@@ -1,4 +1,5 @@
 //! From one change to a quiet board: queued actions, voltages, the parts that react to them, and then the levels that chips see.
+use crate::charge::CONFIRM;
 use crate::fabric::{Fabric, LOGIC_AMPS};
 use crate::solver::NONE;
 use crate::state::{Command, Core, level_at};
@@ -68,7 +69,7 @@ impl Fabric {
     }
     pub(crate) fn settle_down(&mut self) {
         self.begin_rounds();
-        let (mut passes, mut commands) = (0, 0_u32);
+        let (mut passes, mut commands, mut reacted) = (0, 0_u32, false);
         loop {
             while let Some(command) = self.core.queue.pop_front() {
                 commands += 1;
@@ -110,9 +111,17 @@ impl Fabric {
                 if !self.is_resting(part) {
                     self.count_round(Some(part));
                     self.call(part, |part, ctx| part.settle(ctx));
+                    reacted = true;
                 }
                 continue;
             }
+            if std::mem::take(&mut reacted) {
+                for part in std::mem::take(&mut self.core.hasty) {
+                    self.call(part as usize, |part, ctx| part.on_timer(ctx, CONFIRM));
+                }
+                continue;
+            }
+            self.core.hasty.clear();
             // only now: chips must not see half-settled voltages
             if self.moved.is_empty() {
                 break;

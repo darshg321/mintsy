@@ -165,6 +165,8 @@ pub(crate) struct Core {
     /// Capacitors on signal wires (`charge.rs`), and where the wires that have one want to be without it (NaN: nowhere).
     pub charges_on: Lists,
     pub aims: BTreeMap<u32, f64>,
+    /// Those that have just taken on the voltage of a strong driver.
+    pub hasty: Vec<u32>,
     /// Crystals: the two electrode nets and the frequency.
     pub crystals: Vec<(u32, u32, f64)>,
     /// Capacitors: both nets and farads.
@@ -251,6 +253,7 @@ impl Core {
             supplied_by: Lists::default(),
             charges_on: Lists::default(),
             aims: BTreeMap::new(),
+            hasty: Vec::new(),
             crystals: Vec::new(),
             capacitors: Vec::new(),
             timers: BinaryHeap::new(),

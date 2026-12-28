@@ -16,7 +16,8 @@
 //! the charge runs off into it through whatever joins them.
 //!
 //! A driver of a hundred ohms or less counts as strong: the wire follows it at once, as if there was no capacitor. The current that
-//! flows for microseconds then is left out.
+//! flows for microseconds then is left out. What counts is who drives the wire when everything has settled: on the way there regulators
+//! try voltages that never were, and none of it may stay on the plates.
 use crate::spec::BoardSpec;
 use crate::state::Core;
 use crate::{Branch, Ctx, Ns, Part, PartId, PinId};
@@ -51,6 +52,8 @@ const MEASUREMENTS: u32 = 10;
 const LEFT_ALONE: f64 = 100e-6;
 
 const MOVE: u32 = 0;
+/// For `settle_down`: everybody has reacted by now, does that still hold which was taken on at once?
+pub(crate) const CONFIRM: u32 = 1;
 
 /// The rest of the circuit, seen from the capacitor.
 #[derive(Debug, Clone, Copy)]
@@ -78,11 +81,15 @@ pub(crate) struct Charge {
     branch: Option<Branch>,
     /// On the plates.
     volts: f64,
+    /// What it was when this instant began. All that happens within it starts from there.
+    began: (Ns, f64),
     /// What stands in the circuit for it.
     emf: f64,
     state: State,
     /// Measurements at this time.
     measured: (Ns, u32),
+    /// The voltage that it took on at once and that is looked at again.
+    doubted: Option<f64>,
 }
 
 impl Charge {
@@ -98,7 +105,18 @@ impl Charge {
                 _ => continue,
             };
             let farads = part.param_f64("farads", 0.0);
-            let new = Self { farads: 0.0, wire, rail, branch: None, volts: 0.0, emf: 0.0, state: State::Empty, measured: (0, 0) };
+            let new = Self {
+                farads: 0.0,
+                wire,
+                rail,
+                branch: None,
+                volts: 0.0,
+                began: (0, 0.0),
+                emf: 0.0,
+                state: State::Empty,
+                measured: (0, 0),
+                doubted: None,
+            };
             wires.entry(core.net(wire)).or_insert((PartId(index as u32), new)).1.farads += farads;
         }
         for (a, b, _) in &core.crystals {
@@ -151,6 +169,7 @@ impl Charge {
 
     /// Goes on from here, now that the source is known.
     fn go(&mut self, ctx: &mut Ctx, source: Source, at: Ns) {
+        self.volts = self.began.1;
         // a supply at the other side that fell has taken the wire along
         let low = -DIODE - ctx.volts(self.rail).unwrap_or(0.0);
         if self.volts < low && source.volts > self.volts {
@@ -159,9 +178,14 @@ impl Charge {
         let left = source.volts - self.volts;
         let time = source.ohms * self.farads;
         if left.abs() < NEAR || source.ohms < STRONG_OHMS || time < AT_ONCE {
+            let was = self.doubted.take().unwrap_or(self.volts);
+            if (source.volts - was).abs() > NEAR {
+                ctx.core.hasty.push(ctx.part.0);
+            }
             self.rest(ctx, source.volts, source.ohms.max(1.0), at);
             return;
         }
+        self.doubted = None;
         let share = (STEP / left.abs()).min(SHARE);
         self.stand(ctx, source, at);
         self.wake(ctx, at, -(1.0 - share).ln() * time);
@@ -173,12 +197,37 @@ impl Charge {
         ctx.core.schedule(due.max(ctx.core.now), ctx.part, MOVE);
     }
 
+    /// Regulators that look for their place try voltages that never were. So it begins again with what it had and sees who drives the
+    /// wire now.
+    fn confirm(&mut self, ctx: &mut Ctx) {
+        if self.began.0 != ctx.at()
+            || ctx.core.solver.is_stiff(ctx.core.net(self.wire))
+            || !matches!(self.state, State::Known { .. })
+        {
+            return;
+        }
+        self.doubted = Some(self.volts);
+        self.volts = self.began.1;
+        self.state = State::Known { source: Source { volts: self.volts, ohms: NOTHING_OHMS }, since: self.began.0, amps: 0.0 };
+        self.put(ctx, self.volts);
+    }
+
     fn look(&mut self, ctx: &mut Ctx) {
         let Some(branch) = self.branch else { return };
         let (at, amps) = (ctx.at(), ctx.branch_amps(branch));
         let net = ctx.core.net(self.wire);
         if matches!(self.state, State::Retired) {
             return;
+        }
+        if self.began.0 != at {
+            if let State::Known { source, since, amps } = self.state
+                && amps != 0.0
+                && at > since
+            {
+                let left = source.volts - self.volts;
+                self.volts = source.volts - left * (-((at - since) as f64) / 1e9 / (source.ohms * self.farads)).exp();
+            }
+            self.began = (at, self.volts);
         }
         // a supply or a strong output needs no measuring, and would not move for it
         if let (true, Some(volts)) = (ctx.core.solver.is_stiff(net), ctx.volts(self.wire)) {
@@ -208,34 +257,25 @@ impl Charge {
             State::Measuring { emf, amps: before } => {
                 let total = (self.emf - emf) / (before - amps);
                 let source = if before == amps {
-                    Source { volts: self.volts, ohms: NOTHING_OHMS }
+                    Source { volts: self.began.1, ohms: NOTHING_OHMS }
                 } else if total > SERIES {
                     Source { volts: self.emf + amps * total, ohms: (total - SERIES).max(1.0) }
                 } else {
                     // no resistor does that: a current that stays the same for the next volt
-                    Source { volts: self.volts + amps.signum(), ohms: 1.0 / amps.abs().max(1.0 / NOTHING_OHMS) }
+                    Source { volts: self.began.1 + amps.signum(), ohms: 1.0 / amps.abs().max(1.0 / NOTHING_OHMS) }
                 };
                 self.go(ctx, source, at);
             }
             State::Known { source, since, amps: expected } => {
                 // what it wants has moved by this much against what was thought
                 let change = (amps - expected) * (SERIES + source.ohms);
-                if at > since && expected != 0.0 {
-                    self.advance(source, at - since);
-                    if change.abs() > NEAR {
-                        self.measure(ctx, source, amps, at);
-                    } else {
-                        self.go(ctx, source, at);
-                    }
-                } else if change.abs() > NEAR {
+                if change.abs() > NEAR {
                     self.measure(ctx, source, amps, at);
+                } else if at > since && expected != 0.0 {
+                    self.go(ctx, source, at);
                 }
             }
         }
-    }
-    fn advance(&mut self, source: Source, time: Ns) {
-        let left = source.volts - self.volts;
-        self.volts = source.volts - left * (-(time as f64) / 1e9 / (source.ohms * self.farads)).exp();
     }
 }
 
@@ -246,8 +286,12 @@ impl Part for Charge {
     fn settle(&mut self, ctx: &mut Ctx) {
         self.look(ctx);
     }
-    fn on_timer(&mut self, ctx: &mut Ctx, _token: u32) {
-        self.look(ctx);
+    fn on_timer(&mut self, ctx: &mut Ctx, token: u32) {
+        if token == CONFIRM {
+            self.confirm(ctx);
+        } else {
+            self.look(ctx);
+        }
     }
     fn describe(&self) -> Value {
         json!({ "volts": (self.volts * 1e3).round() / 1e3 })
