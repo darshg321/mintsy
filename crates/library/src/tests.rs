@@ -134,6 +134,13 @@ fn mistakes_are_explained_with_file_line_and_field() {
             "library/test/xy1/part.toml:4: model: model Ldo needs the figure dropout",
         ),
         ("source = \"7.5\" }\ndropout", "source = \"\" }\ndropout", "library/test/xy1/part.toml:11: rules.volts"),
+        (
+            "value = 3.3,",
+            "value = 3.3, datasheet = \"DS2\",",
+            "library/test/xy1/part.toml:11: rules.volts.datasheet: is no title",
+        ),
+        ("title = \"DS1\"\n", "title = \"DS1\"\nfile = \"../x.pdf\"\n", "library/test/xy1/part.toml:8: datasheet[0].file"),
+        ("\"Ldo\"", "\"?\"", "library/test/xy1/part.toml:4: model: is still to be filled in"),
         ("https://", "", "library/test/xy1/part.toml:8: datasheet[0].url: is no web address"),
         ("{ id = [\"XY1*\"] }", "{ pins = 3 }", "library/test/xy1/part.toml:21: match[0].when[0]: would match every part"),
         ("[[match]]\nwhen = [{ id = [\"XY1*\"] }]\n", "", "match: is missing"),
@@ -222,9 +229,13 @@ fn a_mistake_is_kept_with_its_entry() {
 fn a_library_that_is_not_there_is_an_error() {
     let folder = Folder::new("empty");
     std::fs::create_dir_all(folder.0.folder.join("models")).unwrap();
+    let old = Folder::new("old");
+    // as entries were once: none of them is read
+    old.write("regulators/xy1.toml", GOOD, 10);
     for (own, wanted) in [
         (None, "is not there"),
-        (Some(folder.0.folder.clone()), "has no entries"),
+        (Some(folder.0.folder.clone()), "has no entry"),
+        (Some(old.0.folder.clone()), "Move the file to regulators/xy1/part.toml"),
         (Some(folder.0.folder.join("nowhere")), "cannot read the library folder"),
     ] {
         let why = Library::open_from(own, &[]).err().unwrap();
@@ -290,4 +301,132 @@ fn figures_come_from_params_first() {
     params.insert("spi_max_hz".into(), 5e6.into());
     assert_eq!(figure(&params), 5e6);
     assert_eq!(Figures::of("BMP280", &params).range("supply_vdd"), [1.71, 3.6]);
+}
+
+/// `parts new` leaves question marks, and `parts check` has to name every one of them, once.
+#[test]
+fn all_open_places_are_named_at_once() {
+    let text = GOOD
+        .replace("\"Ldo\"", "\"?\"")
+        .replace("value = 3.3, source = \"7.5\"", "value = \"?\", source = \"?\", page = 0, quote = \"?\"")
+        .replace("3 = \"OUT\"", "3 = \"?\"")
+        .replace("https://example.com/ds1.pdf", "?");
+    let mut entry: Entry = toml::from_str(&text).unwrap();
+    entry.id = "xy1".into();
+    let found = problems(&entry, &text);
+    let open: Vec<_> =
+        found.iter().filter(|p| p.message == "is still to be filled in").map(|p| (p.line, p.field.as_str())).collect();
+    assert_eq!(
+        open,
+        [(8, "datasheet[0].url"), (4, "model"), (18, "package[0].pads.3"), (11, "rules.volts.source"), (11, "rules.volts.value")]
+    );
+    assert_eq!(found.len(), open.len(), "{found:?}");
+}
+
+/// A PDF with one line of text on each page, made here: enough for `pdftotext`.
+fn pdf(pages: &[&str]) -> Vec<u8> {
+    let kids: Vec<String> = (0..pages.len()).map(|n| format!("{} 0 R", 4 + 2 * n)).collect();
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.join(" "), pages.len()),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+    ];
+    for (n, text) in pages.iter().enumerate() {
+        objects.push(format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents {} 0 R /Resources << /Font << /F1 3 0 R >> >> >>",
+            5 + 2 * n
+        ));
+        let stream = format!("BT /F1 12 Tf 50 700 Td ({text}) Tj ET");
+        objects.push(format!("<< /Length {} >>\nstream\n{stream}\nendstream", stream.len()));
+    }
+    let (mut file, mut places) = ("%PDF-1.4\n".to_owned(), Vec::new());
+    for (n, object) in objects.iter().enumerate() {
+        places.push(file.len());
+        file.push_str(&format!("{} 0 obj\n{object}\nendobj\n", n + 1));
+    }
+    let start = file.len();
+    file.push_str(&format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1));
+    places.iter().for_each(|place| file.push_str(&format!("{place:010} 00000 n \n")));
+    file.push_str(&format!("trailer << /Size {} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n", objects.len() + 1));
+    file.into_bytes()
+}
+
+#[test]
+fn an_entry_is_compared_with_its_document() {
+    let folder = Folder::new("verify");
+    let root = &folder.0.folder;
+    let document = pdf(&["Pinout: 1 IN, 2 GND, 3 OUT", "VOUT 3.234 3.3 3.366 V   Dropout 200 250 mV   VIN 2 6 V"]);
+    std::fs::create_dir_all(root.join("datasheets")).unwrap();
+    std::fs::write(root.join("datasheets/DS1.pdf"), &document).unwrap();
+    let cited = GOOD
+        .replace("ds1.pdf\"\n", &format!("ds1.pdf\"\nsha256 = \"{}\"\n", sha256::hex(&document)))
+        .replace("source = \"7.5\" }\ndropout", "source = \"7.5\", page = 2, quote = \"VOUT ... 3.3 ... V\" }\ndropout")
+        .replace("value = 0.2, source = \"7.5\"", "value = 0.2, source = \"7.5\", page = 2, quote = \"Dropout 200 ... mV\"")
+        .replace("value = 2.0, source = \"7.3\"", "value = 2.0, source = \"7.3\", page = 2, quote = \"VIN 2 6 V\"")
+        .replace("value = 6.0, source = \"7.3\"", "value = 6.0, source = \"7.3\", page = 2, quote = \"VIN 2 6 V\"")
+        .replace("footprint = [", "page = 1\nquote = \"1 IN, 2 GND, 3 OUT\"\nfootprint = [");
+    let verify = |text: &str| {
+        folder.write("a/xy1/part.toml", text, 10);
+        let library = folder.open();
+        let entry = library.entry("xy1").unwrap_or_else(|| panic!("{:?}", library.problems().collect::<Vec<_>>()));
+        Verifier::default().verify(entry, &[root.clone()])
+    };
+    let verdict = |found: &Verified, what: &str| {
+        found.facts.iter().find(|fact| fact.what == what).map(|fact| (fact.verdict, fact.why.clone())).unwrap()
+    };
+    if std::process::Command::new("pdftotext").arg("-v").output().is_err() {
+        // without it nothing may pass
+        assert_eq!(verify(&cited).count(Verdict::ByEye), 5);
+        return;
+    }
+    let good = verify(&cited);
+    assert!(good.passed() && good.count(Verdict::Agrees) == 5, "{good:#?}");
+    // each mistake is found, and only that
+    for (from, to, what, verdict_wanted, why) in [
+        ("value = 3.3,", "value = 5.0,", "rules.volts", Verdict::Wrong, "does not have the number 5"),
+        ("page = 2, quote = \"VOUT", "page = 1, quote = \"VOUT", "rules.volts", Verdict::Wrong, "page 1 of DS1 does not have"),
+        ("page = 2, quote = \"VOUT", "page = 9, quote = \"VOUT", "rules.volts", Verdict::Wrong, "no page 9"),
+        ("page = 2, quote = \"VOUT ... 3.3 ... V\"", "page = 0, quote = \"?\"", "rules.volts", Verdict::NotCited, "missing"),
+        ("value = 0.2,", "value = 0.19, derived = \"a little less\",", "rules.dropout", Verdict::ByEye, "a little less"),
+        ("1 = \"IN\", 2 = \"GND\"", "1 = \"GND\", 2 = \"IN\"", "package[0]", Verdict::Wrong, "pad 1 is GND here and IN"),
+        ("quote = \"1 IN, 2 GND, 3 OUT\"", "quote = [\"1 IN\", \"3 OUT\"]", "package[0]", Verdict::ByEye, "pads 2"),
+    ] {
+        assert!(cited.contains(from), "{from}");
+        let found = verify(&cited.replacen(from, to, 1));
+        let (is, says) = verdict(&found, what);
+        assert!(is == verdict_wanted && says.contains(why), "{to}: {is:?} {says}");
+        assert_eq!(found.count(Verdict::Agrees), 4, "{to}");
+    }
+    // another file under the same name, and none
+    std::fs::write(root.join("datasheets/DS1.pdf"), pdf(&["something else"])).unwrap();
+    let other = verify(&cited);
+    assert!(!other.passed() && other.documents[0].contains("not the file") && other.count(Verdict::Agrees) == 0, "{other:#?}");
+    std::fs::remove_file(root.join("datasheets/DS1.pdf")).unwrap();
+    assert!(verify(&cited).documents[0].contains("parts fetch xy1"));
+}
+
+/// What `fetch` takes and what it refuses; from files, because tests use no network.
+#[test]
+fn a_document_is_taken_only_if_it_is_the_right_one() {
+    let folder = Folder::new("fetch");
+    std::fs::create_dir_all(&folder.0.folder).unwrap();
+    let (from, to) = (folder.0.folder.join("from"), folder.0.folder.join("to.pdf"));
+    let sheet = |sha256: String| Datasheet {
+        title: "Datasheet XY1 (rev. 2)".into(),
+        url: "https://example.com".into(),
+        sha256,
+        ..Datasheet::default()
+    };
+    assert_eq!(sheet(String::new()).file_name(), "Datasheet-XY1-rev.-2.pdf");
+    let document = pdf(&["one"]);
+    let hash = sha256::hex(&document);
+    std::fs::write(&from, "<html>Sorry</html>").unwrap();
+    assert!(sheet(hash.clone()).accept(&from, &to).unwrap_err().contains("no PDF"));
+    std::fs::write(&from, pdf(&["two"])).unwrap();
+    assert!(sheet(hash.clone()).accept(&from, &to).unwrap_err().contains("not the one"));
+    assert!(!to.exists());
+    std::fs::write(&from, &document).unwrap();
+    assert_eq!(sheet(hash.clone()).accept(&from, &to), Ok(hash.clone()));
+    assert_eq!(sheet(hash.clone()).state(&to), State::Right);
+    assert_eq!(sheet(String::new()).accept(&from, &to), Ok(hash));
 }

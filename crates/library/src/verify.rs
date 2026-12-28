@@ -1,0 +1,160 @@
+//! Compares an entry with its datasheet as far as a program can: the document is there and is the right one, what the entry
+//! quotes stands on the page it names, and the value is the one in the quote. It never says that something is right which it
+//! could not read: that is "to be checked by eye".
+use crate::entry::{Cite, Datasheet, Entry, Figure, Package};
+use crate::pattern;
+use crate::quote::{Says, compare, compare_pads, is_on, plain};
+use crate::sheets::{State, text_of};
+use serde::Serialize;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    /// Document, page, quote and value agree.
+    Agrees,
+    /// Somebody has to look: `why` says at what.
+    ByEye,
+    /// The entry does not say where it is from.
+    NotCited,
+    Wrong,
+}
+
+/// A figure, pinout or table of an entry.
+#[derive(Debug, Clone, Serialize)]
+pub struct Fact {
+    /// "rules.supply_vdd"
+    pub what: String,
+    pub verdict: Verdict,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub why: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Verified {
+    pub entry: String,
+    /// Who has compared the entry with its documents, and when.
+    pub checked: String,
+    /// Documents that are missing or not the right ones.
+    pub documents: Vec<String>,
+    pub facts: Vec<Fact>,
+}
+
+impl Verified {
+    pub fn count(&self, verdict: Verdict) -> usize {
+        self.facts.iter().filter(|fact| fact.verdict == verdict).count()
+    }
+    /// Nothing is wrong and everything is cited. What is to be checked by eye is still to be checked.
+    pub fn passed(&self) -> bool {
+        self.documents.is_empty() && self.facts.iter().all(|fact| fact.verdict <= Verdict::ByEye)
+    }
+}
+
+/// Reads each page of each document once.
+#[derive(Default)]
+pub struct Verifier {
+    states: HashMap<(PathBuf, String), State>,
+    pages: HashMap<(PathBuf, u32), Result<[String; 2], String>>,
+}
+
+impl Verifier {
+    /// `roots`: the library folders to look for documents in.
+    pub fn verify(&mut self, entry: &Entry, roots: &[PathBuf]) -> Verified {
+        let mut documents = Vec::new();
+        for sheet in &entry.datasheet {
+            let path = sheet.path_in(roots);
+            match self.state(sheet, &path) {
+                State::Right => {}
+                State::Missing => documents.push(format!("{} is not on this computer: `parts fetch {}`", sheet.title, entry.id)),
+                State::Other(_) if sheet.sha256.is_empty() => {
+                    documents.push(format!("{} has no sha256 in the entry", sheet.title))
+                }
+                State::Other(hash) => {
+                    documents
+                        .push(format!("{} is not the file the entry was written from: it has the sha256 {hash}", path.display()));
+                }
+            }
+        }
+        let mut facts = Vec::new();
+        let mut part =
+            |at: &str, rules: &BTreeMap<String, Figure>, packages: &[Package], functions: &BTreeMap<String, Vec<String>>| {
+                for (name, figure) in rules {
+                    let judge = |quotes: &[String]| compare(name, &figure.value, quotes);
+                    facts.push(self.fact(entry, roots, format!("{at}rules.{name}"), &figure.cite(), &judge));
+                }
+                for (number, package) in packages.iter().enumerate() {
+                    let same = |a: &str, b: &str| {
+                        let letters = |text: &str| {
+                            text.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_uppercase()
+                        };
+                        letters(a) == letters(b)
+                    };
+                    let names = |role: &str, word: &str| {
+                        same(role, word)
+                            || functions
+                                .get(role)
+                                .is_some_and(|names| names.iter().any(|name| pattern::matches(name, word).is_some()))
+                    };
+                    let judge = |quotes: &[String]| compare_pads(&package.pads, &names, quotes);
+                    facts.push(self.fact(entry, roots, format!("{at}package[{number}]"), &package.cite(), &judge));
+                }
+            };
+        part("", &entry.rules, &entry.package, &entry.functions);
+        for (number, own) in entry.matches.iter().enumerate() {
+            let mut functions = entry.functions.clone();
+            functions.extend(own.functions.clone());
+            part(&format!("match[{number}]."), &own.rules, &own.package, &functions);
+        }
+        for (number, cell) in entry.cell.iter().enumerate() {
+            let judge = |_: &[String]| Says::Unclear("a function table".to_owned());
+            facts.push(self.fact(entry, roots, format!("cell[{number}]"), &cell.cite(), &judge));
+        }
+        Verified { entry: entry.id.clone(), checked: entry.checked.clone(), documents, facts }
+    }
+
+    fn state(&mut self, sheet: &Datasheet, path: &Path) -> State {
+        self.states.entry((path.to_owned(), sheet.sha256.clone())).or_insert_with(|| sheet.state(path)).clone()
+    }
+
+    fn fact(&mut self, entry: &Entry, roots: &[PathBuf], what: String, cite: &Cite, judge: &dyn Fn(&[String]) -> Says) -> Fact {
+        let page = cite.page;
+        let fact = |verdict, why: String| Fact { what: what.clone(), verdict, why, page };
+        let sheet = match cite.datasheet {
+            "" => entry.datasheet.first(),
+            title => entry.datasheet.iter().find(|sheet| sheet.title == title),
+        };
+        let Some(sheet) = sheet else {
+            // `check` has refused an unknown title
+            return fact(Verdict::NotCited, "the entry has no document".to_owned());
+        };
+        let is_open = cite.quote.is_empty() || cite.quote.iter().any(|quote| quote == crate::check::OPEN);
+        let Some(number) = page.filter(|page| *page > 0 && !is_open) else {
+            return fact(Verdict::NotCited, "page and quote are missing".to_owned());
+        };
+        let path = sheet.path_in(roots);
+        if self.state(sheet, &path) != State::Right {
+            return fact(Verdict::ByEye, format!("{} is not here to look at", sheet.title));
+        }
+        let pages = self
+            .pages
+            .entry((path.clone(), number))
+            .or_insert_with(|| text_of(&path, number).map(|text| text.map(|text| plain(&text))));
+        let text = match pages {
+            Ok(text) => text,
+            Err(why) if why.contains("no page") => return fact(Verdict::Wrong, why.clone()),
+            Err(why) => return fact(Verdict::ByEye, why.clone()),
+        };
+        if let Some(quote) = cite.quote.iter().find(|quote| !text.iter().any(|text| is_on(text, quote))) {
+            return fact(Verdict::Wrong, format!("page {number} of {} does not have the words {quote:?}", sheet.title));
+        }
+        match judge(cite.quote) {
+            _ if !cite.derived.is_empty() => fact(Verdict::ByEye, format!("follows from the quote: {}", cite.derived)),
+            Says::TheSame => fact(Verdict::Agrees, String::new()),
+            Says::Unclear(why) => fact(Verdict::ByEye, why),
+            Says::SomethingElse(why) => fact(Verdict::Wrong, format!("{why}. If it follows from it, say how in `derived`")),
+        }
+    }
+}

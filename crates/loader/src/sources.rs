@@ -17,15 +17,17 @@ pub struct Source {
     pub lto: Option<String>,
 }
 
-/// The library that belongs to this program: `$BOARDSIM_HOME/library`, one next to the program or above it (that is where it
-/// is while developing), or the one in `share/boardsim`.
+/// The library that belongs to this program: `$BOARDSIM_HOME/library`, the one beside an installed program, or else the one in
+/// the sources that it was compiled from. Nothing else is searched: a program built elsewhere must not take a library that
+/// merely happens to lie above it.
 pub fn library_folder() -> Option<PathBuf> {
     let home = std::env::var_os("BOARDSIM_HOME").filter(|home| !home.is_empty()).map(|home| PathBuf::from(home).join("library"));
-    let program = std::env::current_exe().ok();
-    let above = program.iter().flat_map(|program| program.ancestors().skip(1));
-    let near = above.flat_map(|folder| [folder.join("library"), folder.join("share/boardsim/library")]);
-    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../library");
-    let found = home.into_iter().chain(near).chain([here]).find(|folder| folder.join("models").is_dir());
+    let program = std::env::current_exe().ok().and_then(|program| program.canonicalize().ok());
+    let folder = program.as_deref().and_then(Path::parent);
+    let beside = folder.into_iter().flat_map(|folder| [folder.join("library"), folder.join("../share/boardsim/library")]);
+    let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../library");
+    // somebody who names a folder means that one
+    let found = if home.is_some() { home } else { beside.chain([sources]).find(|folder| folder.join("models").is_dir()) };
     found.map(|folder| folder.canonicalize().unwrap_or(folder))
 }
 

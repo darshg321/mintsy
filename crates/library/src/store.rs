@@ -82,7 +82,7 @@ pub(crate) fn heads(shelf: &Shelf) -> Result<Vec<Head>, String> {
                     known
                 }
                 Err(head) => {
-                    heads.push(*head);
+                    heads.push(Head { root: root.clone(), ..*head });
                     continue;
                 }
             },
@@ -94,7 +94,7 @@ pub(crate) fn heads(shelf: &Shelf) -> Result<Vec<Head>, String> {
     }
     heads.extend(index.entries.into_iter().map(|(inside, known)| {
         let file = format!("{shown}/{inside}/{PART}");
-        Head { file, path: root.join(inside).join(PART), user: shelf.user, ..known.head }
+        Head { file, path: root.join(inside).join(PART), root: root.clone(), user: shelf.user, ..known.head }
     }));
     Ok(heads)
 }

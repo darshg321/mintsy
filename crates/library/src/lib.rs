@@ -13,12 +13,18 @@ mod head;
 pub mod logic;
 pub mod models;
 pub mod pattern;
+mod quote;
+mod sha256;
+mod sheets;
 mod store;
+mod verify;
 
-pub use entry::{Cell, Condition, Datasheet, Entry, Figure, Kind, Match, Package, Rule, Trust, ValueOf};
+pub use entry::{Cell, Cite, Condition, Datasheet, Entry, Figure, Kind, Match, Package, Rule, Trust, ValueOf};
 pub use figures::Figures;
 pub use head::{Head, Problem};
+pub use sheets::State;
 pub use store::{PART, Shelf};
+pub use verify::{Fact, Verdict, Verified, Verifier};
 
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -77,8 +83,10 @@ impl Library {
                     here.insert(head.id.clone(), head);
                 }
             }
-            if !shelf.user && here.is_empty() {
-                return Err(format!("the parts library {} has no entries. {hint}", shelf.folder.display()));
+            if !shelf.user && here.values().all(|head| head.problem.is_some()) {
+                let first = here.values().find_map(|head| head.problem.as_ref()).map(|problem| format!(", {problem}"));
+                let first = first.unwrap_or_default();
+                return Err(format!("the parts library {} has no entry that can be used{first}. {hint}", shelf.folder.display()));
             }
             all.extend(here);
         }
@@ -263,14 +271,21 @@ fn read(inside: &str, file: &str, text: &str, user: bool) -> Result<Entry, Box<H
     })?;
     let (category, id) = head::split(inside);
     (entry.category, entry.id, entry.file, entry.user) = (category.to_owned(), id.to_owned(), file.to_owned(), user);
-    match check::problem(&entry) {
-        Some(found) => {
-            let (line, field) = (found.line_in(text), found.field());
-            let problem = Problem { file: file.to_owned(), line, field, message: found.message };
-            Err(Box::new(Head { problem: Some(problem), ..Head::of(&entry) }))
-        }
+    match problems(&entry, text).into_iter().next() {
+        Some(problem) => Err(Box::new(Head { problem: Some(problem), ..Head::of(&entry) })),
         None => Ok(entry),
     }
+}
+
+/// Every mistake in an entry, for whoever writes one.
+fn problems(entry: &Entry, text: &str) -> Vec<Problem> {
+    let place = |found: check::Problem| Problem {
+        file: entry.file.clone(),
+        line: found.line_in(text),
+        field: found.field(),
+        message: found.message,
+    };
+    check::problems(entry, text).into_iter().map(place).collect()
 }
 
 pub(crate) fn line_at(text: &str, offset: usize) -> usize {
