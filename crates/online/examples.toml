@@ -42,6 +42,7 @@ folder = "boards/icebreaker-lights"
 title = "iCEBreaker"
 about = "An FPGA board of 1BitSquared with a small design of ours: running lights, a die, a serial line."
 hint = "Press BTN1, BTN2 or BTN3, or type 1, 2 or 3 into the Console"
+waits = "it works, but at a twentieth of its real speed (Dec 28); take this line away when FPGAs are simulated faster"
 notice = """
 The board is the iCEBreaker v1.0e: 2019 (C) 1BitSquared <info@1bitsquared.com>, 2019 (C) Piotr Esden-Tempski <piotr@esden.net>, licensed under
 Creative Commons Attribution-ShareAlike 4.0 International, https://creativecommons.org/licenses/by-sa/4.0/. Its drawings in the folder source are

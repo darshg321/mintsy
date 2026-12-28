@@ -21,6 +21,8 @@ struct Example {
     #[serde(default)]
     hint: String,
     notice: Option<String>,
+    /// Why it is not offered yet, although it is ready.
+    waits: Option<String>,
     /// Commands that the board gets before it is packed, so that it arrives in that state: a file beside `board.toml` with a command and
     /// its arguments as JSON in each line. A text "@FILE" is what is in that file.
     first: Option<String>,
@@ -90,6 +92,10 @@ fn main() -> Result<(), String> {
     std::fs::create_dir_all(out).map_err(failed(out))?;
     let mut index = Vec::new();
     for example in list.example {
+        if let Some(why) = &example.waits {
+            println!("{} is left out: {why}", example.name);
+            continue;
+        }
         let board = sources.join(&example.folder).join("board.toml");
         // boards of other people are fetched and not kept here
         let harness = match kicad::Harness::load(&board) {
