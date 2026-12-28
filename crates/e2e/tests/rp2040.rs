@@ -259,8 +259,11 @@ fn micropython_answers() {
     // Ctrl-D starts it anew without a reset of the chip; it resets the second core and waits until that one answers
     let anew = ask(&mut computer, &mut machine, "\u{4}", 1000);
     assert!(anew.contains("MPY: soft reboot"), "{anew:?}");
-    // writing a file goes through the flash chip on the board and is still there after a reset
+    // writing a file goes through the flash chip on the board and is still there after a reset; a pull-up stays through it
+    let pull = "p = Pin(2, Pin.IN, Pin.PULL_UP); print(p.value())\r\n";
+    assert!(ask(&mut computer, &mut machine, &format!("from machine import Pin; {pull}"), 200).contains("\r\n1\r\n"));
     ask(&mut computer, &mut machine, "f = open('note', 'w'); f.write('kept'); f.close()\r\n", 700);
+    assert!(ask(&mut computer, &mut machine, "print(p.value())\r\n", 200).contains("\r\n1\r\n"));
     ask(&mut computer, &mut machine, "machine.reset()\r\n", 2500);
     let kept = ask(&mut computer, &mut machine, "print(open('note').read())\r\n", 300);
     assert!(kept.contains("\r\nkept\r\n"), "{kept}");

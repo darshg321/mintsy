@@ -282,6 +282,7 @@ fn too_much_voltage_is_reported() {
     assert_eq!(b.transfer(&[0x9F, 0])[1], 0xEF, "out of spec, still alive");
     b.drive("+3V3", 0.0);
     b.drive("+3V3", 3.8);
+    b.wait(2 * MS); // when the board has settled
     assert!(b.found("limits"));
     b.drive("+3V3", 5.0);
     let mut b = bench();
