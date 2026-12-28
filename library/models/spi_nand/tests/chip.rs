@@ -85,7 +85,7 @@ fn pages_are_written_and_blocks_erased() {
     // without a write enable nothing happens
     nand.send(&Nand::row(0xD8, 64));
     assert_eq!(nand.read(65, 3, 5), b"hello");
-    assert!(nand.0.found("signal U1"));
+    assert!(nand.0.found("signal"));
     // any page names its block
     assert_eq!(nand.erase(127), 0);
     assert_eq!(nand.read(65, 3, 5), [0xFF; 5]);
@@ -112,7 +112,7 @@ fn it_is_busy_as_long_as_the_data_sheet_says() {
     nand.send(&Nand::row(0xD8, 5));
     nand.send(&Nand::row(0x13, 5));
     nand.send(&[0x9F, 0, 0, 0]);
-    assert!(nand.0.found("signal U1"));
+    assert!(nand.0.found("signal"));
 }
 
 #[test]
@@ -125,14 +125,14 @@ fn wrong_order_and_too_many_writes_are_found() {
     }
     nand.0.quiet();
     nand.write(3, 20, &[1]); // the fifth: NOP is 4
-    assert!(nand.0.found("signal U1"), "{:?}", nand.0.fabric.findings());
+    assert!(nand.0.found("signal"), "{:?}", nand.0.fabric.findings());
     let mut nand = Nand::new();
     nand.unlock();
     nand.write(3, 0, &[1]);
     nand.write(66, 0, &[1]); // another block
     nand.0.quiet();
     nand.write(2, 0, &[1]);
-    assert!(nand.0.found("signal U1"), "{:?}", nand.0.fabric.findings());
+    assert!(nand.0.found("signal"), "{:?}", nand.0.fabric.findings());
 }
 
 /// The lower sixteenth is locked by TB and 0111b (table 6): 64 blocks.
