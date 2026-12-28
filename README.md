@@ -112,7 +112,7 @@ its path, used and measured, but not `exec`, `program`, dropping a board, or wri
 
 ## In a browser, without installing
 
-    rustup target add wasm32-unknown-unknown   # once; also wasm-bindgen and wasm-opt, see the script
+    rustup target add wasm32-unknown-unknown   # once; also wasm-bindgen, see the script
     tools/build-online.sh                      # makes target/online, a folder for any web server
     python3 -m http.server -d target/online -b 127.0.0.1
 
