@@ -199,13 +199,13 @@ pre { margin: 0; font: .8125rem/1.45 ui-monospace, "SF Mono", Menlo, Consolas, "
 .track { fill: none; stroke: var(--track); stroke-linecap: round; stroke-linejoin: round; }
 .silk { pointer-events: none; fill: none; stroke: var(--silk); stroke-linecap: round; stroke-linejoin: round; opacity: .55; }
 .silk .area { fill: var(--silk); stroke: none; }
-.body { fill: var(--body); fill-opacity: .72; stroke: var(--edge); stroke-width: .06; cursor: pointer; }
+.body { fill: var(--body); fill-opacity: .72; stroke: var(--edge); stroke-width: 1; vector-effect: non-scaling-stroke; cursor: pointer; }
 .body:hover { stroke: var(--pick); }
 .body.dead { fill-opacity: .25; }
-.body.unknown { fill: url(#hatch); fill-opacity: 1; stroke: var(--silk); stroke-dasharray: .5 .3; stroke-width: .12; }
+.body.unknown { fill: url(#hatch); fill-opacity: 1; stroke: var(--silk); stroke-dasharray: 5 3; stroke-width: 1.5; }
 .body.gone { fill-opacity: 0; stroke-opacity: .4; }
-.body.wrong { stroke: var(--alarm); stroke-width: .18; }
-.body.on { stroke: var(--pick); stroke-width: .22; }
+.body.wrong { stroke: var(--alarm); stroke-width: 2; }
+.body.on { stroke: var(--pick); stroke-width: 2.5; }
 .hatch { stroke: var(--silk); stroke-width: .12; stroke-opacity: .6; }
 .pad { fill: var(--pad); cursor: pointer; }
 .pad:hover { fill: #fff; }
