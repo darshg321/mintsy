@@ -164,7 +164,8 @@ impl Core {
         match roads.plugs[..] {
             [] if roads.open => (severity, sentence),
             [] => (Severity::Error, format!("{sentence}: no source and no connector leads to it")),
-            _ => (severity, format!("{sentence}: {} would, but it is not plugged in", roads.plugs.join(" or "))),
+            [_] => (severity, format!("{sentence}: {} would, but it is not plugged in", roads.plugs[0])),
+            _ => (severity, format!("{sentence}: {} would, but none of them is plugged in", roads.plugs.join(" or "))),
         }
     }
 

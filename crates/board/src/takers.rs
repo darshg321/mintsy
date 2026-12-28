@@ -5,6 +5,9 @@ use crate::spec::PartSpec;
 use crate::state::Core;
 use crate::{Kind, PinId};
 
+/// Plug-ins that supply a board.
+const SOURCES: [&str; 4] = ["Battery", "LiPo", "UsbHost", "Supply"];
+
 /// One of them on one net.
 #[derive(Debug)]
 pub(crate) struct Taker {
@@ -65,7 +68,7 @@ impl Core {
         // a battery or supply that is not plugged in is a branch that is open
         for edge in self.solver.edges.iter().filter(|edge| edge.siemens == 0.0) {
             let info = &self.part_info[edge.part.0 as usize];
-            if info.external && [edge.a, edge.b].iter().any(|net| found.contains(net)) {
+            if SOURCES.contains(&info.model.as_str()) && [edge.a, edge.b].iter().any(|net| found.contains(net)) {
                 roads.plugs.push(info.reference.clone());
             }
         }

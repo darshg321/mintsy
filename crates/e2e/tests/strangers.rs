@@ -58,8 +58,10 @@ fn a_board_with_a_jack_has_a_supply_and_says_when_it_is_gone() {
     dark.machine.board().plug("SUPPLY-J1", false).unwrap();
     dark.run(700);
     let found = dark.findings();
-    let source = found.iter().find(|finding| finding.message.starts_with("nothing supplies /5V")).unwrap();
-    assert!(source.parts.contains(&"U2".to_owned()) && source.message.contains("SUPPLY-J1"), "{source:?}");
+    let source = found.iter().find(|finding| finding.kind == Kind::Power && finding.nets == ["/3V3"]);
+    let source = source.unwrap_or_else(|| panic!("nothing about /3V3: {found:#?}"));
+    assert!(source.parts.contains(&"U4".to_owned()), "{source:?}");
+    assert!(source.message.contains("SUPPLY-J1 would, but it is not plugged in"), "{}", source.message);
 }
 
 /// Without its regulator all that hangs on 3.3 V is named, the processor too.

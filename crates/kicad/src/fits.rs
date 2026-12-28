@@ -39,20 +39,22 @@ pub fn fits(library: &Library, components: &[Component], taken: &BTreeMap<String
         let ends = taken.values().flat_map(|plug| plug.wires.values().flatten());
         ends.filter_map(|end| PadRef::parse(end)).any(|pad| pad.part == component.reference)
     };
-    let free = components.iter().filter(|component| component.fitted && !is_taken(component));
-    free.filter_map(|component| {
-        let found = usb(library, component, components)
-            .or_else(|| card(component))
-            .or_else(|| monitor(component))
-            .or_else(|| digital_monitor(component))
-            .or_else(|| battery(component))
-            .or_else(|| inlet::supply(library, component, components))
-            .or_else(|| display(component))?;
-        let (kind, plug, supplies) = found;
-        let name = format!("{kind}-{}", component.reference);
-        (!taken.contains_key(&name)).then_some(Fit { name, plug, supplies })
-    })
-    .collect()
+    let free = || components.iter().filter(|component| component.fitted && !is_taken(component));
+    let inlets = inlet::of(library, free(), components);
+    free()
+        .filter_map(|component| {
+            let found = usb(library, component, components)
+                .or_else(|| card(component))
+                .or_else(|| monitor(component))
+                .or_else(|| digital_monitor(component))
+                .or_else(|| battery(component))
+                .or_else(|| inlets.get(&component.reference).cloned())
+                .or_else(|| display(component))?;
+            let (kind, plug, supplies) = found;
+            let name = format!("{kind}-{}", component.reference);
+            (!taken.contains_key(&name)).then_some(Fit { name, plug, supplies })
+        })
+        .collect()
 }
 
 /// The parts on the board that a plug sits at, the one with most of its contacts first.
@@ -320,6 +322,10 @@ mod tests {
             volts(&["J5 Connector:Screw_Terminal_01x01 1=+24V", "J6 Connector:Screw_Terminal_01x01 1=GND", regulator]),
             Some((24.0, false))
         );
+        // one supply for a net: the jack, not the header of the fan beside it, whichever comes first
+        let fan = "J0 Connector_Generic:Conn_01x04 1=GND 2=/5V 3=/TACH 4=/PWM";
+        let buck = "U1 Regulator_Linear:AMS1117-3.3 1:GND=GND 2:VO=+3V3 3:VI=/5V";
+        assert_eq!(found(&[fan, jack, buck]), one("SUPPLY-J1", "Supply", true));
         // a plug-in board gets its supply through a header, among its signals
         let header = "J4 Connector_Generic:Conn_01x06 1=/A0 2=/A1 3=+5V 4=/D0 5=GND 6=+3V3";
         assert_eq!(found(&[header, made]), one("SUPPLY-J4", "Supply", false));

@@ -5,6 +5,7 @@ use crate::identify::identify;
 use crate::netlist::{Component, Pin};
 use library::{Library, models};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 /// What the names of sockets have in them that are made for a supply and nothing else.
 const JACKS: &[&str] = &["barrel", "dcjack", "powerjack", "jackdc", "dc00", "xt30", "xt60", "dcin", "dcpower"];
@@ -13,7 +14,30 @@ const USUAL: &[f64] = &[12.0, 5.0, 24.0, 9.0, 3.3];
 /// What a bare adapter gives.
 const AMPS: f64 = 3.0;
 
-pub fn supply(library: &Library, component: &Component, all: &[Component]) -> Option<Found> {
+struct Inlet {
+    found: Found,
+    /// 0 for a jack, 1 for a terminal with nothing else on it, 2 for a contact among signals.
+    rank: u8,
+    /// The net and those behind a fuse, diode or switch.
+    nets: Vec<String>,
+}
+
+/// One place for each supply, by the reference of its connector. Where several contacts are on the same net, like a jack and the
+/// header of a fan, it is the one that is most of all made for a supply.
+pub fn of<'a>(library: &Library, free: impl Iterator<Item = &'a Component>, all: &[Component]) -> BTreeMap<String, Found> {
+    let mut inlets: Vec<(String, Inlet)> =
+        free.filter_map(|component| Some((component.reference.clone(), supply(library, component, all)?))).collect();
+    inlets.sort_by_key(|(_, inlet)| inlet.rank);
+    let mut fed: Vec<String> = Vec::new();
+    inlets.retain(|(_, inlet)| {
+        let is_new = !inlet.nets.iter().any(|net| fed.contains(net));
+        fed.extend(inlet.nets.iter().filter(|_| is_new).cloned());
+        is_new
+    });
+    inlets.into_iter().map(|(name, inlet)| (name, inlet.found)).collect()
+}
+
+fn supply(library: &Library, component: &Component, all: &[Component]) -> Option<Inlet> {
     let letters: String = component.reference.chars().take_while(char::is_ascii_alphabetic).collect::<String>().to_uppercase();
     let text = [&component.symbol, &component.footprint, &component.value].map(|text| text.to_lowercase());
     let plain = text.join(" ").replace(['-', '_'], "");
@@ -64,12 +88,17 @@ pub fn supply(library: &Library, component: &Component, all: &[Component]) -> Op
     plug.params.insert("volts".into(), Value::from(volts));
     plug.params.insert("amps_max".into(), Value::from(AMPS));
     // a socket for a supply of a known voltage is there to be used; anything else somebody has to decide
-    Some(("SUPPLY", plug, is_jack && says.ends_with("V supply")))
+    let rank = match others.len() {
+        _ if is_jack => 0,
+        1 => 1,
+        _ => 2,
+    };
+    Some(Inlet { found: ("SUPPLY", plug, is_jack && says.ends_with("V supply")), rank, nets })
 }
 
 /// The ground with the most pins.
 fn ground_of(all: &[Component]) -> Option<&str> {
-    let mut count: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    let mut count: BTreeMap<&str, usize> = BTreeMap::new();
     for net in all.iter().flat_map(|part| &part.pins).filter_map(|pin| pin.net.as_deref()).filter(|net| is_ground(net)) {
         *count.entry(net).or_default() += 1;
     }
