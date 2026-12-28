@@ -4,7 +4,7 @@
 //! command set, status registers and typical times of the W25Q128JV datasheet (revision F, section 9.6).
 use crate::clock::{TICK_HZ, Ticks};
 use crate::memory::Memory;
-use xtensa::BlockId;
+use corekit::BlockId;
 
 const fn us(time: u64) -> Ticks {
     time * (TICK_HZ / 1_000_000)

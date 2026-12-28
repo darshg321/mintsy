@@ -1,5 +1,7 @@
 //! Supply, enable pin, strapping pins and the image loader: what decides whether an ESP32-S3 starts at all.
-use crate::chip::Esp32s3;
+use xtensa::Cpu;
+
+type Esp32s3 = crate::chip::Esp<Cpu>;
 use crate::firmware::Firmware;
 use crate::rig::{models, part, resistors};
 use board::{BoardSpec, Fabric, Kind, PartSpec, PinId, Processor};
@@ -40,7 +42,7 @@ fn with(resistor: &[(&str, &str, f64)], firmware: Option<&Firmware>, pads: &[&st
     };
     let mut board = Box::new(Fabric::new(&spec, models).unwrap());
     let id = board.processors()[0];
-    let chip = Esp32s3::new(&mut board, id, &spec.parts[0], firmware).unwrap();
+    let chip = Esp32s3::new(&crate::S3, vec![Cpu::new(0), Cpu::new(1)], &mut board, id, &spec.parts[0], firmware).unwrap();
     Bench { board, chip }
 }
 
@@ -211,7 +213,7 @@ fn a_bug_in_the_chip_leaves_the_board_alone() {
     let part = board.processors()[0];
     let spec = PartSpec { reference: "U1".into(), ..PartSpec::default() };
     let new: board::NewProcessor = |spec, board, part, _| {
-        let mut chip = Esp32s3::new(board, part, spec, None)?;
+        let mut chip = Esp32s3::new(&crate::S3, vec![Cpu::new(0), Cpu::new(1)], board, part, spec, None)?;
         chip.supplies = vec![PinId(u32::MAX)];
         Ok(Box::new(chip))
     };

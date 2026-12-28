@@ -6,8 +6,6 @@ use corekit::Arrival;
 
 pub(crate) type Poll = corekit::Poll<State>;
 
-STORES: usize = 16;
-
 /// All registers that ordinary instructions write.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct State {

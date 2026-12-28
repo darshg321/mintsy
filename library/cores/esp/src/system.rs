@@ -4,7 +4,6 @@ use crate::clock::{Clocks, PLL_F80M, Source, TICK_HZ, XTAL};
 use crate::interrupt::source;
 use crate::memory::Memory;
 use crate::soc::Soc;
-use crate::unit::Unit;
 
 /// Reset values that are not zero (`soc/system_reg.h`).
 const RESET: [(usize, u32); 17] = [
@@ -136,8 +135,10 @@ impl Soc {
                 self.system.rst_en[register] = value;
                 self.gates_changed();
                 for bit in (0..32).filter(|b| set >> b & 1 != 0) {
-                    for unit in Unit::with_clock_bit(register, bit) {
-                        self.reset_unit(mem, unit);
+                    for unit in self.chip.map {
+                        if (self.chip.clock_bit)(unit) == Some((register, bit)) {
+                            self.reset_unit(mem, unit);
+                        }
                     }
                 }
             }

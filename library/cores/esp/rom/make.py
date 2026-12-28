@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Turns the boot ROM of the ESP32-S3, as published by Espressif as an ELF file, into the 384 KB the chip shows at 0x40000000.
+"""Turns the boot ROM of an ESP32-S3 or ESP32-C3, as published by Espressif as an ELF file, into the 384 KB the chip shows at
+0x40000000.
 
     python3 make.py esp32s3_rev0_rom.elf esp32s3_rev0.bin
 
@@ -11,7 +12,7 @@ import sys
 
 BASE, SIZE = 0x40000000, 0x60000
 DATA_BUS = 0x3FF00000  # the last 128 KB once more
-RAM = range(0x3FC88000, 0x3FD00000)
+RAM = range(0x3FC80000, 0x3FD00000)
 
 
 def sections(elf):

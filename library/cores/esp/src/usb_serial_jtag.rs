@@ -7,7 +7,7 @@
 use crate::clock::{TICK_HZ, Ticks};
 use crate::console::Outlet;
 use crate::events::{NEVER, slot};
-use crate::gpio::{Pad, USB_PADS};
+use crate::gpio::Pad;
 use crate::interrupt::source;
 use crate::memory::Memory;
 use crate::soc::Soc;
@@ -226,7 +226,7 @@ impl Soc {
 
     /// Is there a computer? Its 15 k pull-downs (USB 2.0, 7.1.5) tell a plugged cable from an open one.
     pub(crate) fn usb_wires(&mut self) {
-        let [minus, plus] = USB_PADS.map(|pad| self.gpio.pin(pad));
+        let [minus, plus] = self.chip.usb_pads.map(|pad| self.gpio.pin(pad));
         let otg = self.usb.otg_has_phy;
         let ours = if otg { self.otg.pads().0 } else { self.usb.conf0 & (USB_PAD_ENABLE | PHY_SEL) == USB_PAD_ENABLE };
         let mut attached = false;

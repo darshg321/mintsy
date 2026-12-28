@@ -57,10 +57,8 @@ pub(crate) enum Unit {
 pub(crate) const PERIPHERALS: u32 = 0x6000_0000;
 pub(crate) const BLOCKS: usize = 0xD1;
 
-/// The peripheral in each 4 KB block from `0x6000_0000` (TRM table 4-3, `soc/reg_base.h`).
-pub(crate) static MAP: [Unit; BLOCKS] = map();
-
-const fn map() -> [Unit; BLOCKS] {
+/// The peripheral in each 4 KB block from `0x6000_0000` of the ESP32-S3 (TRM table 4-3, `soc/reg_base.h`).
+pub(crate) const fn s3() -> [Unit; BLOCKS] {
     use Unit::{
         Aes, ApbAdc, AssistDebug, DigitalSignature, Efuse, Extmem, FlashSpi, Gdma, Gpio, Hmac, I2c, I2s, Interrupt, IoMux,
         LcdCam, Ledc, Mcpwm, MmuTable, None, Pcnt, PeriBackup, Radio, Rmt, Rsa, RtcCntl, Sensitive, Sha, Spi, Syscon, System,
@@ -136,16 +134,17 @@ const fn map() -> [Unit; BLOCKS] {
 }
 
 impl Unit {
-    /// The peripheral an address belongs to.
-    pub fn at(address: u32) -> Self {
-        let unit = MAP.get((address.wrapping_sub(PERIPHERALS) >> 12) as usize).copied().unwrap_or(Self::None);
+    /// The peripheral an address belongs to, in the map of a chip.
+    #[inline]
+    pub fn at(map: &[Self; BLOCKS], address: u32) -> Self {
+        let unit = map.get((address.wrapping_sub(PERIPHERALS) >> 12) as usize).copied().unwrap_or(Self::None);
         if unit != Self::RtcCntl {
             return unit;
         }
         [Self::RtcCntl, Self::RtcIo, Self::Sens, Self::RtcI2c][(address >> 10 & 3) as usize]
     }
 
-    /// Register (0 or 1) and bit in `SYSTEM_PERIP_CLK_EN` and `SYSTEM_PERIP_RST_EN`. `None`: always clocked.
+    /// ESP32-S3: register (0 or 1) and bit in `SYSTEM_PERIP_CLK_EN` and `SYSTEM_PERIP_RST_EN`. `None`: always clocked.
     pub const fn clock_bit(self) -> Option<(usize, u32)> {
         Some(match self {
             Self::FlashSpi(_) => (0, 1),
@@ -180,10 +179,6 @@ impl Unit {
             Self::UsbSerialJtag => (1, 10),
             _ => return None,
         })
-    }
-
-    pub fn with_clock_bit(register: usize, bit: u32) -> impl Iterator<Item = Self> {
-        MAP.iter().copied().filter(move |u| u.clock_bit() == Some((register, bit)))
     }
 
     /// For people: what the block at this address is, also when it has no model.
@@ -257,7 +252,7 @@ mod tests {
             (0x600D_1000, Unit::None),
             (0x5FFF_FFFC, Unit::None),
         ] {
-            assert_eq!(Unit::at(address), unit, "{address:#x}");
+            assert_eq!(Unit::at(&crate::S3.map, address), unit, "{address:#x}");
         }
     }
 }

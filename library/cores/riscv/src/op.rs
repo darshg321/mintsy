@@ -129,19 +129,6 @@ impl Op {
         matches!(self.kind, Kind::Lb | Kind::Lh | Kind::Lw | Kind::Lbu | Kind::Lhu | Kind::LrW | Kind::ScW | Kind::Amo)
     }
 
-    pub fn is_store(self) -> bool {
-        matches!(self.kind, Kind::Sb | Kind::Sh | Kind::Sw | Kind::ScW | Kind::Amo)
-    }
-
-    /// Bytes that a load or store moves.
-    pub fn bytes(self) -> u32 {
-        match self.kind {
-            Kind::Lb | Kind::Lbu | Kind::Sb => 1,
-            Kind::Lh | Kind::Lhu | Kind::Sh => 2,
-            _ => 4,
-        }
-    }
-
     pub fn is_branch(self) -> bool {
         matches!(self.kind, Kind::Beq | Kind::Bne | Kind::Blt | Kind::Bge | Kind::Bltu | Kind::Bgeu)
     }

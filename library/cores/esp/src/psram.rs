@@ -4,7 +4,7 @@
 //! those that ESP-IDF uses and checks (`esp_psram/device/esp_psram_impl_ap_quad.c`, `esp_psram_impl_octal.c`, Apache-2.0).
 use crate::memory::Memory;
 use crate::nor::Command;
-use xtensa::BlockId;
+use corekit::BlockId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PsramKind {

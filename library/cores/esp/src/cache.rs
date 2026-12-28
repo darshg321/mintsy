@@ -5,10 +5,11 @@
 //! about are done at once. What remains visible is what goes wrong when the firmware touches external memory while the
 //! cache is off or no page is there.
 use crate::interrupt::source;
-use crate::memory::{CODE_WINDOW, DATA_WINDOW, Memory, PAGE, PAGES, WINDOW};
+use crate::chips::Chip;
+use crate::memory::{CODE_WINDOW, DATA_WINDOW, Memory, PAGE};
 use crate::soc::Soc;
 use board::{Kind, Severity};
-use xtensa::Access;
+use corekit::Access;
 
 /// Bits of an MMU entry (`soc/ext_mem_defs.h`).
 const INVALID: u32 = 1 << 14;
@@ -65,16 +66,17 @@ const ENTRY_FAULT: u32 = 1 << 5;
 #[derive(Debug)]
 pub(crate) struct Cache {
     regs: [u32; 0x100],
-    table: [u32; PAGES],
+    /// As many entries as the chip has pages, a power of two.
+    table: Vec<u32>,
 }
 
 impl Cache {
-    pub fn new() -> Self {
+    pub fn new(chip: &Chip) -> Self {
         let mut regs = [0; 0x100];
         for (offset, value) in RESET {
             regs[offset / 4] = value;
         }
-        Self { regs, table: [INVALID; PAGES] }
+        Self { regs, table: vec![INVALID; chip.pages] }
     }
     /// The data and the code window are switched on.
     fn shown(&self) -> [bool; 2] {
@@ -84,11 +86,18 @@ impl Cache {
 }
 
 impl Soc {
+    /// Bytes of each of the two windows.
+    #[inline]
+    pub(crate) fn window(&self) -> u32 {
+        self.chip.pages as u32 * PAGE
+    }
+
     pub(crate) fn cache_reset(&mut self, mem: &mut Memory) {
-        self.cache = Cache::new();
+        self.cache = Cache::new(self.chip);
+        let size = self.window();
         for window in [DATA_WINDOW, CODE_WINDOW] {
-            mem.unmap(window, WINDOW);
-            mem.show(window, WINDOW, false);
+            mem.unmap(window, size);
+            mem.show(window, size, false);
         }
         self.cache_interrupts();
     }
@@ -120,10 +129,10 @@ impl Soc {
 
     /// The table is reached word by word, 0x800 bytes from 0x600C5000.
     pub(crate) fn mmu_read(&self, offset: u32) -> u32 {
-        self.cache.table[offset as usize / 4 % PAGES]
+        self.cache.table[offset as usize / 4 % self.chip.pages]
     }
     pub(crate) fn mmu_write(&mut self, mem: &mut Memory, offset: u32, value: u32) {
-        let index = offset as usize / 4 % PAGES;
+        let index = offset as usize / 4 % self.chip.pages;
         if self.cache.table[index] != value & 0xFFFF {
             self.cache.table[index] = value & 0xFFFF;
             self.cache_map(mem, index);
@@ -131,11 +140,12 @@ impl Soc {
     }
 
     /// External memory behind an address of the cache windows, whether the cache is on or not: what DMA sees.
-    pub(crate) fn mapped(&self, mem: &Memory, address: u32) -> Option<(xtensa::BlockId, usize)> {
-        if address & !(WINDOW - 1) != DATA_WINDOW && address & !(WINDOW - 1) != CODE_WINDOW {
+    pub(crate) fn mapped(&self, mem: &Memory, address: u32) -> Option<(corekit::BlockId, usize)> {
+        let window = address & !(self.window() - 1);
+        if window != DATA_WINDOW && window != CODE_WINDOW {
             return None;
         }
-        let entry = self.cache.table[(address / PAGE) as usize % PAGES];
+        let entry = self.cache.table[(address / PAGE) as usize % self.chip.pages];
         let block = if entry & PSRAM != 0 { self.blocks.psram } else { self.blocks.flash };
         let pages = mem.block(block).len() as u32 / PAGE;
         (entry & INVALID == 0 && pages > 0).then(|| (block, (((entry & NUMBER) % pages) * PAGE + address % PAGE) as usize))
@@ -181,12 +191,12 @@ impl Soc {
         let after = self.cache.shown();
         for (n, window) in [DATA_WINDOW, CODE_WINDOW].into_iter().enumerate() {
             if after[n] != shown[n] {
-                mem.show(window, WINDOW, after[n]);
+                mem.show(window, self.window(), after[n]);
             }
         }
         if self.memories.outside.is_some() && after.contains(&true) && after != shown {
             // the flash may have been written while the cache was off
-            for index in (0..PAGES).filter(|n| self.cache.table[*n] & (INVALID | PSRAM) == 0).collect::<Vec<_>>() {
+            for index in (0..self.chip.pages).filter(|n| self.cache.table[*n] & (INVALID | PSRAM) == 0).collect::<Vec<_>>() {
                 self.cache_map(mem, index);
             }
         }
@@ -200,7 +210,7 @@ impl Soc {
         let on = self.cache.shown()[usize::from(code)];
         let core = self.core;
         let what = if on {
-            let entry = self.cache.table[(address / PAGE) as usize % PAGES];
+            let entry = self.cache.table[(address / PAGE) as usize % self.chip.pages];
             if entry & INVALID != 0 {
                 self.cache.regs[FAULT_CONTENT / 4] = entry;
                 self.cache.regs[FAULT_ADDRESS / 4] = address;

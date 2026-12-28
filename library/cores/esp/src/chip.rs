@@ -1,4 +1,5 @@
-//! An ESP32-S3 on a board: supply, enable pin, boot mode, the turns of the two cores, resets and sleep. Owner: espsoc.
+//! A chip on a board: supply, enable pin, boot mode, the turns of the cores, resets and sleep.
+use crate::chips::Chip;
 use crate::clock::{Ticks, ticks_at};
 use crate::efuse::Identity;
 use crate::events::NEVER;
@@ -13,7 +14,7 @@ use crate::soc::Soc;
 use crate::supply::{Meter, Mode};
 use board::{Fabric, Kind, Level, Ns, PartId, PartSpec, PinId, Processor, SerialPort, Severity, UsbFunction};
 use serde_json::{Value, json};
-use xtensa::{Cpu, Stop};
+use corekit::{Core, Stop};
 
 /// How often supply and enable pin are looked at.
 const HOUSEKEEPING: Ns = 500_000;
@@ -85,9 +86,10 @@ impl Variant {
     }
 }
 
-/// An ESP32-S3, alone or in a module.
-pub struct Esp32s3 {
-    cpus: [Cpu; 2],
+/// A chip with cores of the kind `K`, alone or in a module.
+pub struct Esp<K> {
+    /// One or two.
+    cpus: Vec<K>,
     mem: Memory,
     soc: Soc,
     variant: Variant,
@@ -111,9 +113,17 @@ pub struct Esp32s3 {
     download: bool,
 }
 
-impl Esp32s3 {
+impl<K: Core> Esp<K> {
     /// The chip `part` on a board that has just got power. `spec` is the same part in the netlist.
-    pub fn new(board: &mut Box<Fabric>, part: PartId, spec: &PartSpec, firmware: Option<&Firmware>) -> Result<Self, String> {
+    /// `cpus` are its cores, fresh from their reset.
+    pub fn new(
+        chip: &'static Chip,
+        cpus: Vec<K>,
+        board: &mut Box<Fabric>,
+        part: PartId,
+        spec: &PartSpec,
+        firmware: Option<&Firmware>,
+    ) -> Result<Self, String> {
         let variant = Variant::of(spec);
         let size = if variant.flash_mb == 0 { OUTSIDE_FLASH } else { variant.flash_mb << 20 };
         if let Some(firmware) = firmware.filter(|_| variant.flash_mb == 0) {
@@ -123,7 +133,7 @@ impl Esp32s3 {
             ));
         }
         let flash = firmware.map_or_else(|| Ok(vec![0xFF; size]), |firmware| firmware.place(size))?;
-        let (mem, blocks) = memory::build(&flash, variant.psram_mb << 20).map_err(|error| format!("memory map: {error:?}"))?;
+        let (mem, blocks) = memory::build(chip, &flash, variant.psram_mb << 20).map_err(|error| format!("memory map: {error:?}"))?;
         let seed = spec.param_f64("seed", 1.0) as u32;
         let mut identity = Identity::from_seed(seed);
         identity.psram_mb = variant.psram_mb as u32;
@@ -142,7 +152,7 @@ impl Esp32s3 {
             board.feed(&pins, supply);
         }
         let mut chip = Self {
-            cpus: [Cpu::new(0), Cpu::new(1)],
+            cpus,
             mem,
             variant,
             held: Held::NoPower,
@@ -158,7 +168,7 @@ impl Esp32s3 {
             firmware: firmware.map(|f| f.name.clone()),
             lockup: None,
             download: false,
-            soc: Soc::new(board, part, blocks, memories, &identity, seed),
+            soc: Soc::new(chip, board, part, blocks, memories, &identity, seed),
         };
         chip.soc.meter = Meter::new(spec);
         chip.soc.supply_pin = chip.supplies.first().copied();
@@ -174,8 +184,8 @@ impl Esp32s3 {
     pub fn now(&self) -> Ns {
         self.soc.ns()
     }
-    pub fn cpu(&self, core: usize) -> &Cpu {
-        &self.cpus[core & 1]
+    pub fn cpu(&self, core: usize) -> Option<&K> {
+        self.cpus.get(core)
     }
     /// Memory as the cores see it, e.g. a variable of the firmware.
     pub fn memory(&self) -> &Memory {
@@ -255,7 +265,8 @@ impl Esp32s3 {
     /// Both cores take their turns, up to the same cycle. Ends early when something happened that concerns both.
     fn run_cores(&mut self, until: Ticks) -> Result<(), String> {
         let soc = &mut self.soc;
-        let runs = [!soc.rtc.stalls(0), !soc.rtc.stalls(1) && soc.system.core_1_runs()];
+        let single = self.cpus.len() == 1;
+        let runs = [!soc.rtc.stalls(0), !single && !soc.rtc.stalls(1) && soc.system.core_1_runs()];
         let before = soc.now;
         let start = soc.timeline.cycle(before);
         for cpu in &mut self.cpus {
@@ -263,6 +274,7 @@ impl Esp32s3 {
         }
         let idle: [bool; 2] = std::array::from_fn(|core| !runs[core] || self.cpus[core].waiting() && !soc.matrix.rose[core]);
         let turn = match idle {
+            [false, _] if single => NEVER,
             [false, false] => soc.now + SHARED_TURN,
             // a sleeping core may have set itself an alarm (CCOMPARE)
             [true, true] => self.cpus.iter().map(|cpu| soc.timeline.tick_or_never(cpu.next_wake())).fold(NEVER, Ticks::min),
@@ -276,7 +288,9 @@ impl Esp32s3 {
         let first = usize::from(idle[0] && !idle[1]);
         for core in [first, 1 - first] {
             if !runs[core] {
-                self.cpus[core].stall(goal);
+                if let Some(cpu) = self.cpus.get_mut(core) {
+                    cpu.stall(goal);
+                }
                 continue;
             }
             soc.other_sleeps = idle[1 - core];
@@ -302,9 +316,7 @@ impl Esp32s3 {
     }
 
     fn lock_up(&mut self, core: usize, pc: u32, reason: &str) {
-        let why = self.cpus[core]
-            .last_exception()
-            .map_or_else(String::new, |e| format!(" (after {} at 0x{:08X}, address 0x{:08X})", e.name(), e.pc, e.address));
+        let why = self.cpus[core].last_failure().map_or_else(String::new, |failure| format!(" (after {failure})"));
         let reason = format!("core {core} locked up at 0x{pc:08X}: {reason}{why}");
         let name = self.soc.name.clone();
         self.soc.fabric.report(Severity::Error, Kind::Program, &[&name], || format!("{name}: {reason}"));
@@ -512,7 +524,7 @@ fn parse_mac(text: &str) -> Option<[u8; 6]> {
     bytes.try_into().ok()
 }
 
-impl Processor for Esp32s3 {
+impl<K: Core> Processor for Esp<K> {
     fn run_until(&mut self, board: &mut Box<Fabric>, until: Ns) -> Result<(), String> {
         self.with(board, |chip| chip.run(until))
     }
@@ -558,7 +570,7 @@ impl Processor for Esp32s3 {
             "clock": { "source": format!("{:?}", self.soc.clocks.source), "cpu_hz": self.soc.clocks.cpu_hz(), "apb_hz": self.soc.clocks.apb_hz() },
             "hclk_hz": self.soc.clocks.cpu_hz(),
             "cores": cores,
-            "instructions": self.cpus.iter().map(Cpu::instructions).sum::<u64>(),
+            "instructions": self.cpus.iter().map(Core::instructions).sum::<u64>(),
             "resets": resets,
             "flash_mb": self.variant.flash_mb,
             "psram_mb": self.variant.psram_mb,

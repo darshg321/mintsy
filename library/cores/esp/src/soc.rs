@@ -35,6 +35,7 @@
 use crate::adc::Adc;
 use crate::bus::Timeline;
 use crate::cache::Cache;
+use crate::chips::Chip;
 use crate::clock::{Clocks, TICK_HZ, Ticks, ns, ticks_at};
 use crate::console::Console;
 use crate::crypto::{Aes, Rsa, Sha};
@@ -64,7 +65,7 @@ use crate::systimer::Systimer;
 use crate::timer_group::TimerGroup;
 use crate::uart::Uart;
 pub(crate) use crate::unit::Unit;
-use crate::unit::{BLOCKS, MAP, PERIPHERALS};
+use crate::unit::{BLOCKS, PERIPHERALS};
 use crate::usb_otg::UsbOtg;
 use crate::usb_serial_jtag::UsbSerialJtag;
 use board::{Ahead, Fabric, Kind, Ns, PartId, PinEvent, PinId, Severity, Story};
@@ -85,64 +86,65 @@ struct Poll {
 const POLL_READS: u32 = 1000;
 const POLL_TIME: Ticks = TICK_HZ / 10;
 
-pub(crate) struct Soc {
+pub struct Soc {
+    pub(crate) chip: &'static Chip,
     /// The board while the chip runs, an empty one otherwise (see `Processor::run_until`).
-    pub fabric: Box<Fabric>,
-    pub part: PartId,
+    pub(crate) fabric: Box<Fabric>,
+    pub(crate) part: PartId,
     /// Reference of the chip on the board, for findings.
-    pub name: String,
-    pub blocks: Blocks,
+    pub(crate) name: String,
+    pub(crate) blocks: Blocks,
     /// Tick of the access or event being handled.
-    pub now: Ticks,
+    pub(crate) now: Ticks,
     /// The core that makes the access being handled.
-    pub core: usize,
-    pub clocks: Clocks,
-    pub timeline: Timeline,
+    pub(crate) core: usize,
+    pub(crate) clocks: Clocks,
+    pub(crate) timeline: Timeline,
     /// The next event, as a tick and as the cycle at which the cores have to look after it.
-    pub deadline: (Ticks, xtensa::Cycles),
+    pub(crate) deadline: (Ticks, corekit::Cycles),
     /// The core that does not run now sleeps, so it should learn of its interrupts soon.
-    pub other_sleeps: bool,
-    pub console: Console,
-    pub events: Events,
-    pub matrix: Matrix,
-    pub system: System,
-    pub systimer: Systimer,
-    pub timer_group: [TimerGroup; 2],
-    pub rtc: Rtc,
-    pub efuse: Efuse,
-    pub cache: Cache,
-    pub flash_spi: [FlashSpi; 2],
+    pub(crate) other_sleeps: bool,
+    pub(crate) console: Console,
+    pub(crate) events: Events,
+    pub(crate) matrix: Matrix,
+    pub(crate) system: System,
+    pub(crate) systimer: Systimer,
+    pub(crate) timer_group: [TimerGroup; 2],
+    pub(crate) rtc: Rtc,
+    pub(crate) efuse: Efuse,
+    pub(crate) cache: Cache,
+    pub(crate) flash_spi: [FlashSpi; 2],
     /// Flash and PSRAM inside the module.
-    pub memories: Memories,
-    pub sha: Sha,
-    pub aes: Aes,
-    pub rsa: Rsa,
-    pub regi2c: Regi2c,
-    pub random: Random,
+    pub(crate) memories: Memories,
+    pub(crate) sha: Sha,
+    pub(crate) aes: Aes,
+    pub(crate) rsa: Rsa,
+    pub(crate) regi2c: Regi2c,
+    pub(crate) random: Random,
     /// The running core has to stop before its next instruction: clock, stall or reset have changed.
-    pub stop: bool,
-    pub reset_request: Option<Request>,
-    pub sleep: Option<Sleep>,
+    pub(crate) stop: bool,
+    pub(crate) reset_request: Option<Request>,
+    pub(crate) sleep: Option<Sleep>,
     /// The strapping pins chose to boot from flash, which the watchdogs guard.
-    pub flash_boot: bool,
-    pub radio: Radio,
-    pub meter: Meter,
+    pub(crate) flash_boot: bool,
+    pub(crate) radio: Radio,
+    pub(crate) meter: Meter,
     /// The pin that the supply current goes into; a bare chip has several and draws it all here.
-    pub supply_pin: Option<PinId>,
-    pub gpio: Gpio,
-    pub uart: [Uart; 3],
-    pub i2c: [I2c; 2],
-    pub spi: [Spi; 2],
-    pub gdma: Gdma,
-    pub i2s: [I2s; 2],
-    pub ledc: Ledc,
-    pub rmt: Rmt,
-    pub pcnt: Pcnt,
-    pub mcpwm: [Mcpwm; 2],
-    pub adc: Adc,
-    pub lcd_cam: LcdCam,
-    pub usb: UsbSerialJtag,
-    pub otg: UsbOtg,
+    pub(crate) supply_pin: Option<PinId>,
+    pub(crate) gpio: Gpio,
+    pub(crate) uart: [Uart; 3],
+    pub(crate) i2c: [I2c; 2],
+    pub(crate) spi: [Spi; 2],
+    pub(crate) gdma: Gdma,
+    pub(crate) i2s: [I2s; 2],
+    pub(crate) ledc: Ledc,
+    pub(crate) rmt: Rmt,
+    pub(crate) pcnt: Pcnt,
+    pub(crate) mcpwm: [Mcpwm; 2],
+    pub(crate) adc: Adc,
+    pub(crate) lcd_cam: LcdCam,
+    pub(crate) usb: UsbSerialJtag,
+    pub(crate) otg: UsbOtg,
     /// Registers of blocks without a model, so that they read back what was written.
     scratch: Vec<(u32, Box<[u32; 1024]>)>,
     /// Blocks already reported as unmodelled.
@@ -159,10 +161,11 @@ pub(crate) struct Soc {
 }
 
 impl Soc {
-    pub fn new(fabric: &Fabric, part: PartId, blocks: Blocks, memories: Memories, identity: &Identity, seed: u32) -> Self {
-        let gpio = Gpio::new(fabric, part);
+    pub(crate) fn new(chip: &'static Chip, fabric: &Fabric, part: PartId, blocks: Blocks, memories: Memories, identity: &Identity, seed: u32) -> Self {
+        let gpio = Gpio::new(chip, fabric, part);
         let usb = UsbSerialJtag::new(fabric.part_name(part), identity.mac);
         Self {
+            chip,
             name: fabric.part_name(part).to_owned(),
             fabric: Box::default(),
             blocks,
@@ -171,7 +174,7 @@ impl Soc {
             core: 0,
             clocks: Clocks::RESET,
             timeline: Timeline::new(Clocks::RESET.cpu),
-            deadline: (NEVER, xtensa::Cycles::MAX),
+            deadline: (NEVER, corekit::Cycles::MAX),
             other_sleeps: false,
             console: Console::default(),
             events: Events::new(),
@@ -181,7 +184,7 @@ impl Soc {
             timer_group: [TimerGroup::new(), TimerGroup::new()],
             rtc: Rtc::new(),
             efuse: Efuse::new(identity),
-            cache: Cache::new(),
+            cache: Cache::new(chip),
             flash_spi: [FlashSpi::new(), FlashSpi::new()],
             memories,
             sha: Sha::new(),
@@ -223,12 +226,12 @@ impl Soc {
 
     /// Board time of the access or event being handled.
     #[inline]
-    pub fn ns(&self) -> Ns {
+    pub(crate) fn ns(&self) -> Ns {
         ns(self.now)
     }
 
     /// Reset as much of the chip as the cause takes with it (TRM 7.1.3). The memories are up to the caller.
-    pub fn reset(&mut self, mem: &mut Memory, cause: ResetCause, cores: [bool; 2]) {
+    pub(crate) fn reset(&mut self, mem: &mut Memory, cause: ResetCause, cores: [bool; 2]) {
         for (recorded, _) in self.rtc.causes.iter_mut().zip(cores).filter(|(_, concerned)| *concerned) {
             *recorded = cause;
         }
@@ -248,7 +251,7 @@ impl Soc {
         self.plain_reset(0x600C_E000, plain::ASSIST_DEBUG);
         self.plain_reset(0x600D_0000, plain::WORLD);
         self.plain_reset(0x6002_6000, plain::SYSCON);
-        for unit in MAP {
+        for unit in self.chip.map {
             self.reset_unit(mem, unit);
         }
         self.cache_reset(mem);
@@ -270,7 +273,7 @@ impl Soc {
     }
 
     /// The reset bit of one peripheral. Blocks that no bit resets are not listed.
-    pub fn reset_unit(&mut self, mem: &mut Memory, unit: Unit) {
+    pub(crate) fn reset_unit(&mut self, mem: &mut Memory, unit: Unit) {
         match unit {
             Unit::Uart(n) => self.uart_reset(mem, usize::from(n)),
             Unit::I2c(n) => self.i2c_reset(mem, usize::from(n)),
@@ -295,7 +298,7 @@ impl Soc {
     }
 
     /// Handle what the board did to our pins, then note when it next needs time. Call after touching the fabric.
-    pub fn pump(&mut self, mem: &mut Memory) {
+    pub(crate) fn pump(&mut self, mem: &mut Memory) {
         let now = ns(self.now);
         loop {
             while let Some(event) = self.ahead.take(now) {
@@ -330,7 +333,7 @@ impl Soc {
     }
 
     /// Handle everything due up to `now`, in order.
-    pub fn run_events(&mut self, mem: &mut Memory, now: Ticks) {
+    pub(crate) fn run_events(&mut self, mem: &mut Memory, now: Ticks) {
         while let Some((index, at)) = self.events.take_due(now) {
             self.now = self.now.max(at);
             match index {
@@ -363,9 +366,9 @@ impl Soc {
     }
 
     /// `PERIP_CLK_EN` or `PERIP_RST_EN` was written.
-    pub fn gates_changed(&mut self) {
+    pub(crate) fn gates_changed(&mut self) {
         let mut dead = [0; BLOCKS.div_ceil(64)];
-        for (block, unit) in MAP.iter().enumerate() {
+        for (block, unit) in self.chip.map.iter().enumerate() {
             dead[block / 64] |= u64::from(!self.is_clocked(*unit)) << (block % 64);
         }
         self.dead = dead;
@@ -379,7 +382,7 @@ impl Soc {
     /// False if the firmware forgot to switch the peripheral on or left it in reset; its registers are dead then.
     #[cold]
     fn is_alive(&mut self, unit: Unit, address: u32) -> bool {
-        let Some((register, bit)) = unit.clock_bit() else { return true };
+        let Some((register, bit)) = (self.chip.clock_bit)(unit) else { return true };
         if self.system.clk_en[register] >> bit & 1 == 0 {
             self.report_unit(unit, Kind::Program, " is used while its clock is off, so nothing happens");
             return false;
@@ -394,16 +397,16 @@ impl Soc {
     }
 
     /// The peripheral has its clock and is out of reset. For what reaches it from outside.
-    pub fn is_clocked(&self, unit: Unit) -> bool {
+    pub(crate) fn is_clocked(&self, unit: Unit) -> bool {
         let running = |(register, bit): (usize, u32)| {
             self.system.clk_en[register] >> bit & 1 != 0 && self.system.rst_en[register] >> bit & 1 == 0
         };
-        unit.clock_bit().is_none_or(running)
+        (self.chip.clock_bit)(unit).is_none_or(running)
     }
 
     #[cold]
     fn report_unit(&mut self, unit: Unit, kind: Kind, what: &str) {
-        let Some(block) = MAP.iter().position(|u| *u == unit) else { return };
+        let Some(block) = self.chip.map.iter().position(|u| *u == unit) else { return };
         self.ignored[block] = self.ignored[block].saturating_add(1);
         // the bootloader sets up the converters for its random numbers with their clock off, which is not the user's mistake
         if self.ignored[block] == IGNORED && unit != Unit::ApbAdc {
@@ -421,7 +424,7 @@ impl Soc {
 
     /// The firmware uses a mode of a peripheral that has no model here.
     #[cold]
-    pub fn report_feature(&mut self, unit: Unit, what: &str) {
+    pub(crate) fn report_feature(&mut self, unit: Unit, what: &str) {
         let (chip, name) = (self.name.clone(), unit.name());
         self.fabric.report(Severity::Warning, Kind::Library, &[&chip, &name, what], || {
             format!("{name} of {chip}: not simulated: {what}")
@@ -433,7 +436,7 @@ impl Soc {
         let block = ((address - PERIPHERALS) >> 12) as usize;
         // what the ROM does while it waits for a download is not the firmware's doing
         if self.flash_boot && self.first_report(block) {
-            let (chip, place) = (self.name.clone(), Unit::at(address).describe(address));
+            let (chip, place) = (self.name.clone(), self.unit(address).describe(address));
             self.fabric.report(Severity::Warning, Kind::Library, &[&chip, &place], || {
                 format!("the firmware of {chip} uses {place}, which is not simulated: nothing comes out of it")
             });
@@ -442,7 +445,7 @@ impl Soc {
 
     /// The firmware reads a register behind which there is nothing. If it waits for that to change, it hangs, and nobody could
     /// tell why.
-    pub fn note_poll(&mut self, address: u32) {
+    pub(crate) fn note_poll(&mut self, address: u32) {
         let poll = &mut self.poll;
         if !poll.addresses.contains(&address) {
             *poll = Poll { addresses: [address, poll.addresses[0]], since: self.now, reads: 0 };
@@ -451,7 +454,7 @@ impl Soc {
         poll.reads = poll.reads.saturating_add(1);
         if poll.reads >= POLL_READS && self.now - poll.since >= POLL_TIME {
             poll.since = self.now; // not at every read from now on
-            let (chip, place) = (self.name.clone(), Unit::at(address).describe(address));
+            let (chip, place) = (self.name.clone(), self.unit(address).describe(address));
             let register = format!("0x{address:08X}");
             self.fabric.report(Severity::Error, Kind::Program, &[&chip, &register], || {
                 Story::new(format!(
@@ -463,11 +466,11 @@ impl Soc {
     }
 
     /// A register of a block without a model: what was last written, 0 at first.
-    pub fn scratch_read(&self, address: u32) -> u32 {
+    pub(crate) fn scratch_read(&self, address: u32) -> u32 {
         let (block, word) = (address >> 12, (address >> 2 & 0x3FF) as usize);
         self.scratch.iter().find(|(b, _)| *b == block).map_or(0, |(_, words)| words[word])
     }
-    pub fn scratch_write(&mut self, address: u32, value: u32) {
+    pub(crate) fn scratch_write(&mut self, address: u32, value: u32) {
         let (block, word) = (address >> 12, (address >> 2 & 0x3FF) as usize);
         if let Some((_, words)) = self.scratch.iter_mut().find(|(b, _)| *b == block) {
             words[word] = value;
@@ -479,30 +482,35 @@ impl Soc {
     }
 
     /// For blocks that have a file but no model yet.
-    pub fn stub_read(&mut self, unit: Unit, offset: u32) -> u32 {
-        let address = Self::address_of(unit) + offset;
+    pub(crate) fn stub_read(&mut self, unit: Unit, offset: u32) -> u32 {
+        let address = self.address_of(unit) + offset;
         self.report_unmodelled(address);
         self.note_poll(address);
         self.scratch_read(address)
     }
-    pub fn stub_write(&mut self, unit: Unit, offset: u32, value: u32) {
-        let address = Self::address_of(unit) + offset;
+    pub(crate) fn stub_write(&mut self, unit: Unit, offset: u32, value: u32) {
+        let address = self.address_of(unit) + offset;
         self.report_unmodelled(address);
         self.scratch_write(address, value);
     }
-    fn address_of(unit: Unit) -> u32 {
-        PERIPHERALS + (MAP.iter().position(|u| *u == unit).unwrap_or(0) << 12) as u32
+    /// The peripheral at an address.
+    #[inline]
+    pub(crate) fn unit(&self, address: u32) -> Unit {
+        Unit::at(&self.chip.map, address)
+    }
+    fn address_of(&self, unit: Unit) -> u32 {
+        PERIPHERALS + (self.chip.map.iter().position(|u| *u == unit).unwrap_or(0) << 12) as u32
     }
 
     /// Reading this register again gives the same value and changes nothing, until something is written or an event comes. The
     /// core then need not go round a loop that waits for it. In doubt `false`, which only costs time.
-    pub fn is_steady(&self, address: u32) -> bool {
+    pub(crate) fn is_steady(&self, address: u32) -> bool {
         let block = (address.wrapping_sub(PERIPHERALS) >> 12) as usize;
         if self.dead.get(block / 64).is_none_or(|word| word >> (block % 64) & 1 != 0) {
             return false; // these reads are counted for a finding
         }
         let offset = address & 0xFFC;
-        match Unit::at(address) {
+        match self.unit(address) {
             // the FIFOs
             Unit::Uart(_) => offset != 0x00,
             Unit::I2c(_) => offset != 0x1C,
@@ -540,8 +548,8 @@ impl Soc {
     }
 
     /// One 32-bit register, at an aligned address.
-    pub fn read_word(&mut self, mem: &mut Memory, address: u32) -> Result<u32, BusError> {
-        let unit = Unit::at(address);
+    pub(crate) fn read_word(&mut self, mem: &mut Memory, address: u32) -> Result<u32, BusError> {
+        let unit = self.unit(address);
         if !self.alive(unit, address) {
             return Ok(0);
         }
@@ -589,8 +597,8 @@ impl Soc {
         })
     }
 
-    pub fn write_word(&mut self, mem: &mut Memory, address: u32, value: u32) -> Result<(), BusError> {
-        let unit = Unit::at(address);
+    pub(crate) fn write_word(&mut self, mem: &mut Memory, address: u32, value: u32) -> Result<(), BusError> {
+        let unit = self.unit(address);
         if !self.alive(unit, address) {
             return Ok(());
         }

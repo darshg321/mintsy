@@ -465,3 +465,39 @@ pub(crate) const fn allowed_fetch(attribute: u8) -> bool {
 pub(crate) const fn allowed_data(attribute: u8) -> bool {
     matches!(attribute, 0..=2 | 4..=6)
 }
+
+impl corekit::Core for Cpu {
+    fn run<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, until: Cycles) -> Stop {
+        Self::run(self, mem, bus, until)
+    }
+    fn reset(&mut self) {
+        Self::reset(self);
+    }
+    fn stall(&mut self, until: Cycles) {
+        Self::stall(self, until);
+    }
+    fn pc(&self) -> u32 {
+        Self::pc(self)
+    }
+    fn set_pc(&mut self, pc: u32) {
+        Self::set_pc(self, pc);
+    }
+    fn cycles(&self) -> Cycles {
+        Self::cycles(self)
+    }
+    fn instructions(&self) -> u64 {
+        Self::instructions(self)
+    }
+    fn waiting(&self) -> bool {
+        Self::waiting(self)
+    }
+    fn next_wake(&self) -> Cycles {
+        Self::next_wake(self)
+    }
+    fn set_breakpoint(&mut self, pc: u32, on: bool) {
+        Self::set_breakpoint(self, pc, on);
+    }
+    fn last_failure(&self) -> Option<String> {
+        self.last_exception().map(|e| format!("{} at 0x{:08X}, address 0x{:08X}", e.name(), e.pc, e.address))
+    }
+}

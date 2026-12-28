@@ -8,7 +8,7 @@ use crate::gpio::Drive;
 use crate::memory::{Memory, PAGE};
 use crate::nor::Command;
 use crate::soc::Soc;
-use xtensa::BlockId;
+use corekit::BlockId;
 
 /// Signals of the flash in the GPIO matrix (TRM table 6.11-1).
 const Q: usize = 0;

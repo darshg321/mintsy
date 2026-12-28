@@ -1166,12 +1166,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "esp"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "corekit",
+ "linked",
+ "otg",
+ "serde_json",
+ "xtensa",
+]
+
+[[package]]
 name = "esp32s3"
 version = "0.1.0"
 dependencies = [
  "board",
- "linked",
- "otg",
+ "esp",
  "serde_json",
  "xtensa",
 ]

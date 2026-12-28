@@ -266,7 +266,7 @@ fn a_signal_without_a_model_is_reported_by_name() {
 /// `dedic_gpio_cpu_ll_write_mask` with a bundle of one output and one input: a pulse of 50 ns of core 1 arrives as such.
 #[test]
 fn instructions_move_and_read_pads_directly() {
-    use xtensa::Bus as _;
+    use corekit::Bus as _;
     let mut rig = Rig::new(&[("GPIO5", "GPIO6", 1.0)]);
     rig.pad(5, 0);
     rig.pad(6, 0);

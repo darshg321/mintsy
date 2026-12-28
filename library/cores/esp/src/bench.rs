@@ -33,10 +33,10 @@ pub(crate) fn with(parts: &[PartSpec], models: ModelFactory) -> (Soc, Memory) {
     let spec = BoardSpec { name: "bench".to_owned(), processors: vec!["U1".to_owned()], nets, parts, faults: Vec::new() };
     let fabric = Fabric::new(&spec, models).unwrap();
     let part = fabric.processors()[0];
-    let (mut mem, blocks) = memory::build(&vec![0xFF; 0x10_0000], 0).unwrap();
+    let (mut mem, blocks) = memory::build(&crate::S3, &vec![0xFF; 0x10_0000], 0).unwrap();
     let flash = Nor::new(blocks.flash, 0x10_0000, 1);
     let memories = Memories { flash, psram: None, outside: None };
-    let mut soc = Soc::new(&fabric, part, blocks, memories, &Identity::from_seed(1), 1);
+    let mut soc = Soc::new(&crate::S3, &fabric, part, blocks, memories, &Identity::from_seed(1), 1);
     soc.fabric = Box::new(fabric);
     soc.reset(&mut mem, ResetCause::Chip, [true; 2]);
     (soc, mem)

@@ -10,6 +10,7 @@ pub(crate) mod signal;
 #[cfg(test)]
 mod tests;
 
+use crate::chips::Chip;
 use crate::clock::Ticks;
 use crate::events::{NEVER, slot};
 use crate::memory::Memory;
@@ -26,9 +27,6 @@ const PULL_OHMS: f64 = 45e3;
 /// Output resistance for each value of `FUN_DRV`: 0.66 V are lost at 40 mA with the strongest (datasheet table 5-4, `I_OH`),
 /// and the others are rated 5, 10 and 20 mA (TRM register 6.36).
 const DRIVE_OHMS: [f64; 4] = [132.0, 66.0, 33.0, 16.5];
-/// Pads of USB: D- and D+.
-pub(crate) const USB_PADS: [usize; 2] = [19, 20];
-
 /// `Gpio::sources` for an input that hangs on no pad.
 const CONSTANT_HIGH: u8 = 0x38;
 const CONSTANT_LOW: u8 = 0x3C;
@@ -78,6 +76,7 @@ pub(crate) enum Pad {
 }
 
 pub(crate) struct Gpio {
+    chip: &'static Chip,
     /// Pins of the package, `GPIO0` to `GPIO48`.
     pins: [Option<PinId>; PADS],
     /// Pads with a wire on them. The others only see themselves.
@@ -112,8 +111,8 @@ pub(crate) struct Gpio {
 }
 
 impl Gpio {
-    pub fn new(fabric: &Fabric, chip: PartId) -> Self {
-        let pins: [Option<PinId>; PADS] = std::array::from_fn(|n| fabric.pin_of(chip, &format!("GPIO{n}")));
+    pub fn new(chip: &'static Chip, fabric: &Fabric, part: PartId) -> Self {
+        let pins: [Option<PinId>; PADS] = std::array::from_fn(|n| fabric.pin_of(part, &format!("GPIO{n}")));
         let known = || pins.iter().enumerate().filter_map(|(pad, pin)| pin.map(|p| (pad, p.0)));
         let first_pin = known().map(|(_, id)| id).min().unwrap_or(0);
         let last_pin = known().map(|(_, id)| id).max().unwrap_or(0);
@@ -123,6 +122,7 @@ impl Gpio {
         }
         let soldered = known().filter(|(_, id)| fabric.net_of(PinId(*id)).is_some()).fold(0, |all, (pad, _)| all | 1 << pad);
         let mut gpio = Self {
+            chip,
             pins,
             soldered,
             first_pin,
@@ -229,9 +229,9 @@ impl Gpio {
         if self.rtc.owns(pad) {
             return signal::NONE;
         }
-        match signal::function(pad, self.regs.function(pad)) {
+        match (self.chip.function)(pad, self.regs.function(pad)) {
             signal::GPIO => self.regs.output_signal(pad),
-            direct if signal::direct_output(pad) => direct,
+            direct if (self.chip.direct_output)(pad) => direct,
             _ => signal::NONE,
         }
     }
@@ -251,7 +251,7 @@ impl Gpio {
             Some(CONSTANT_HIGH) => CONSTANT_HIGH,
             Some(_) => CONSTANT_LOW,
             None => (0..PADS)
-                .find(|p| signal::direct_input(*p) && signal::function(*p, self.regs.function(*p)) == number)
+                .find(|p| (self.chip.direct_input)(*p) && (self.chip.function)(*p, self.regs.function(*p)) == number)
                 .map_or(unrouted, |p| p as u8),
         };
     }
@@ -267,7 +267,7 @@ impl Gpio {
             return Pad::Floats;
         }
         if let Some(pads) = self.usb
-            && let Some(wire) = USB_PADS.iter().position(|p| *p == pad)
+            && let Some(wire) = self.chip.usb_pads.iter().position(|p| *p == pad)
         {
             return pads[wire];
         }
@@ -298,7 +298,7 @@ impl Gpio {
         const OFF: Line = Line { drive: Drive::Low, enabled: false };
         let number = usize::from(self.carries[pad]);
         let enable = self.regs.enable >> pad & 1 != 0;
-        if signal::function(pad, self.regs.function(pad)) != signal::GPIO {
+        if (self.chip.function)(pad, self.regs.function(pad)) != signal::GPIO {
             return self.lines.get(number).copied().unwrap_or(OFF);
         }
         let mut line = match self.lines.get(number) {
@@ -321,8 +321,8 @@ impl Gpio {
             let inputs = self.fed.iter().filter(|(from, _)| usize::from(*from) == pad && self.listens(pad));
             let inputs = inputs.map(|(_, number)| signal::input_name(usize::from(*number)));
             let number = usize::from(self.carries[pad]);
-            let output = if self.usb.is_some() && USB_PADS.contains(&pad) {
-                Some(["USB D-", "USB D+"][pad - USB_PADS[0]].to_owned())
+            let output = if self.usb.is_some() && self.chip.usb_pads.contains(&pad) {
+                Some(["USB D-", "USB D+"][pad - self.chip.usb_pads[0]].to_owned())
             } else if self.rtc.owns(pad) {
                 Some("RTC".to_owned())
             } else if number == signal::GPIO {
@@ -389,7 +389,7 @@ impl Soc {
     pub(crate) fn gpio_usb(&mut self, mem: &mut Memory, pads: Option<[Pad; 2]>) {
         if self.gpio.usb != pads {
             self.gpio.usb = pads;
-            for pad in USB_PADS {
+            for pad in self.chip.usb_pads {
                 self.gpio_apply(mem, pad);
             }
             self.pump(mem);
@@ -507,7 +507,7 @@ impl Soc {
     pub(crate) fn gpio_level(&mut self, mem: &mut Memory, pin: PinId, level: Level) {
         if let Some(pad) = self.gpio.locate(pin) {
             self.gpio_settled(mem, pad, level);
-            if self.gpio.usb.is_some() && USB_PADS.contains(&pad) {
+            if self.gpio.usb.is_some() && self.chip.usb_pads.contains(&pad) {
                 self.usb_wires();
             }
         }

@@ -4,10 +4,10 @@
 //! on. Time never goes back for them: `now` is the latest tick anybody has reached.
 use crate::clock::Ticks;
 use crate::events::NEVER;
-use crate::memory::{BusError, CODE_WINDOW, DATA_WINDOW, Memory, WINDOW};
+use crate::memory::{BusError, CODE_WINDOW, DATA_WINDOW, Memory};
 use crate::soc::Soc;
 use crate::unit::{PERIPHERALS, Unit};
-use xtensa::{Bus, Cycles, Width};
+use corekit::{Bus, Cycles, Width};
 
 /// A straight line from CPU cycles to ticks, begun anew whenever the CPU clock changes.
 #[derive(Debug, Clone, Copy)]
@@ -69,8 +69,9 @@ impl Soc {
         self.note_deadline();
     }
 
-    fn in_windows(address: u32) -> bool {
-        (DATA_WINDOW..DATA_WINDOW + WINDOW).contains(&address) || (CODE_WINDOW..CODE_WINDOW + WINDOW).contains(&address)
+    fn in_windows(&self, address: u32) -> bool {
+        let size = self.window();
+        (DATA_WINDOW..DATA_WINDOW + size).contains(&address) || (CODE_WINDOW..CODE_WINDOW + size).contains(&address)
     }
 }
 
@@ -89,7 +90,7 @@ impl Bus for Soc {
         let (shift, mask) = lane(address, width);
         let value = if address >= PERIPHERALS {
             self.read_word(mem, address & !3)
-        } else if Self::in_windows(address) {
+        } else if self.in_windows(address) {
             Ok(self.cache_fault(address, false))
         } else {
             Err(BusError)
@@ -112,10 +113,10 @@ impl Bus for Soc {
             let (shift, mask) = lane(address, width);
             // Registers are 32 bits wide. A narrow write keeps the rest, except in a FIFO, where reading would take
             // something out.
-            let keep = width != Width::Word && !(matches!(Unit::at(address), Unit::Uart(_)) && address & 0xFFC == 0);
+            let keep = width != Width::Word && !(matches!(self.unit(address), Unit::Uart(_)) && address & 0xFFC == 0);
             let old = if keep { self.read_word(mem, address & !3)? } else { 0 };
             self.write_word(mem, address & !3, old & !(mask << shift) | (value & mask) << shift)
-        } else if Self::in_windows(address) {
+        } else if self.in_windows(address) {
             self.cache_fault(address, true);
             Ok(())
         } else {

@@ -3,7 +3,9 @@
 //! `FLASH_OUT=file` saves the flash afterwards, `BREAK=42001234,..` tells when code gets to an address, `PEEK=60000004,..`
 //! prints registers of peripherals there and at the end.
 use board::{BoardSpec, Ctx, Fabric, Part, PartSpec, PinSpec, Processor};
-use esp32s3::{Esp32s3, Firmware};
+use esp::{Firmware, S3};
+use esp32s3::Esp32s3;
+use xtensa::Cpu;
 use std::io::Write as _;
 use std::path::Path;
 use std::time::Instant;
@@ -70,7 +72,7 @@ fn main() -> Result<(), String> {
     let firmware = Firmware::load(Path::new(path))?;
     let mut board = Box::new(Fabric::new(&spec, models)?);
     let unit = board.processors()[0];
-    let mut chip = Esp32s3::new(&mut board, unit, &spec.parts[0], Some(&firmware))?;
+    let mut chip = Esp32s3::new(&S3, vec![Cpu::new(0), Cpu::new(1)], &mut board, unit, &spec.parts[0], Some(&firmware))?;
     chip.keep_console();
     if let Ok(list) = std::env::var("BREAK") {
         for address in list.split(',').filter_map(|a| u32::from_str_radix(a.trim_start_matches("0x"), 16).ok()) {
@@ -86,7 +88,9 @@ fn main() -> Result<(), String> {
         if let Err(reason) = result {
             if reason.starts_with("breakpoint") {
                 let cores = [0, 1].map(|n| {
-                    format!("{} cycles, a2 0x{:08x}, a10 0x{:08x}", chip.cpu(n).cycles(), chip.cpu(n).reg(2), chip.cpu(n).reg(10))
+                    chip.cpu(n).map_or_else(String::new, |cpu| {
+                        format!("{} cycles, a2 0x{:08x}, a10 0x{:08x}", cpu.cycles(), cpu.reg(2), cpu.reg(10))
+                    })
                 });
                 println!("--- {} ns: {reason}; {}", chip.now(), cores.join("; "));
                 peek(&mut chip);

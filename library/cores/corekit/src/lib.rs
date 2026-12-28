@@ -49,6 +49,30 @@ pub enum Stop {
     Lockup { pc: u32, reason: String },
 }
 
+/// A CPU core, for chips that work with several kinds.
+pub trait Core {
+    /// Run until `until`, or until something stops the core.
+    fn run<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, until: Cycles) -> Stop;
+    /// Reset this core. The cycle and instruction counts and the breakpoints survive.
+    fn reset(&mut self);
+    /// Let time pass without running. Does nothing if `until` is in the past.
+    fn stall(&mut self, until: Cycles);
+    fn pc(&self) -> u32;
+    fn set_pc(&mut self, pc: u32);
+    /// Since power-on.
+    fn cycles(&self) -> Cycles;
+    fn instructions(&self) -> u64;
+    /// The core sleeps, and nothing has woken it.
+    fn waiting(&self) -> bool;
+    /// When something inside the core will wake it, `Cycles::MAX` if never.
+    fn next_wake(&self) -> Cycles {
+        Cycles::MAX
+    }
+    fn set_breakpoint(&mut self, pc: u32, on: bool);
+    /// The last thing that went wrong, for people: what, and at which addresses.
+    fn last_failure(&self) -> Option<String>;
+}
+
 /// Nothing answers at this address: the core raises a load/store error exception.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BusError;

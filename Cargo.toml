@@ -16,6 +16,7 @@ library = { path = "crates/library" }
 cortexm = { path = "library/cores/cortexm" }
 xtensa = { path = "library/cores/xtensa" }
 corekit = { path = "library/cores/corekit" }
+esp = { path = "library/cores/esp" }
 riscv = { path = "library/cores/riscv" }
 otg = { path = "library/cores/otg" }
 stm32f4 = { path = "library/models/stm32f4" }
