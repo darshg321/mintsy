@@ -1,0 +1,58 @@
+# Pads as KiCad's symbol and footprint count them; pins of the chip after Arduino's pinout. The chip is the model AVR8.
+name = "Arduino Nano"
+description = "Module with an ATmega328P at 16 MHz, 30 pins; the regulator makes 5 V from VIN"
+manufacturer = "Arduino"
+parts = ["A000005", "Arduino Nano"]
+status = "assumed"
+leaves_out = "its USB socket and everything behind it: no serial port of a computer reaches the module; the LEDs, the reset button, the fuse, what the regulator takes and its heat"
+model = "AVR8"
+gpio = true
+
+[[datasheet]]
+title = "A000005"
+revision = "23/12/2026"
+url = "https://docs.arduino.cc/resources/datasheets/A000005-datasheet.pdf"
+sha256 = "e4af1800cbe321f6523c3649ad1b84f6841314ae28297b23f380e2ee75bcdf7f"
+
+[rules]
+crystal_hz = { value = 16000000, source = "on the module" }
+fuses = { value = "FF DA FD", source = "boards.txt of the Arduino core 1.8.8: low, high, extended" }
+regulator = { value = [6.2, 5.0, 0.2], source = "LM1117 or NCP1117 with 5 V: least input, output, resistance of the output; estimates from their dropout and load regulation" }
+
+[[package]]
+footprint = ["*Arduino_Nano*"]
+[package.pads]
+1 = "PD1"
+2 = "PD0"
+3 = "PC6"
+4 = "GND"
+5 = "PD2"
+6 = "PD3"
+7 = "PD4"
+8 = "PD5"
+9 = "PD6"
+10 = "PD7"
+11 = "PB0"
+12 = "PB1"
+13 = "PB2"
+14 = "PB3"
+15 = "PB4"
+16 = "PB5"
+17 = "3V3"
+18 = "AREF"
+19 = "PC0"
+20 = "PC1"
+21 = "PC2"
+22 = "PC3"
+23 = "PC4"
+24 = "PC5"
+25 = "ADC6"
+26 = "ADC7"
+27 = "VCC"
+28 = "PC6"
+29 = "GND"
+30 = "VIN"
+
+[[match]]
+when = [{ symbol = ["*:Arduino_Nano_v3.x", "*:Arduino_Nano_v2.x"] }, { id = ["Arduino Nano", "Arduino_Nano", "Arduino_Nano_v3*", "A000005"] }]
+params = { chip = "ATmega328P" }

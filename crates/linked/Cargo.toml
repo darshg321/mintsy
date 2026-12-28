@@ -49,3 +49,4 @@ ice40.workspace = true
 ecp5.workspace = true
 hdmi_monitor.workspace = true
 sdram.workspace = true
+avr8.workspace = true
