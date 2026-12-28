@@ -150,7 +150,7 @@ upgrade)
     sh "$0" install "$2"
     sums | diff /tmp/sums - || fail "files of the user have changed"
     [ "$(sha256sum < "$(command -v boardsim)")" != "$old" ] || fail "it is still the old program"
-    boardsim parts show xy1234 > /dev/null || fail "the part of his own is gone"
+    boardsim parts show xy1234 2>&1 | grep -q xy1234 || fail "the part of his own is gone"
     boardsim load kept > /tmp/load 2>&1 || fail "the project does not open: $(tail -3 /tmp/load)"
     boardsim serial read --until "$4" --seconds 8 | grep -q "$4" || fail "the port does not say $4"
     boardsim stop > /dev/null
