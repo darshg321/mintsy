@@ -211,7 +211,7 @@ export function partView(ref, pad = null) {
   return {
     title: ref,
     about: part.value,
-    nodes: [state, hands?.node, runs ? h("div", { class: "row" }, h("button", { onclick: () => page.go({ tool: "programs" }) }, "Program")) : null, /Speaker/.test(part.model) ? listenRow(ref) : null, wrong, usb?.node, controls?.node, picture, list.node, pins.length > 12 && !pad ? fold(`${pins.length} pins`, table) : table, about],
+    nodes: [state, hands?.node, runs && page.hasCommand("program") ? h("div", { class: "row" }, h("button", { onclick: () => page.go({ tool: "programs" }) }, "Program")) : null, /Speaker/.test(part.model) ? listenRow(ref) : null, wrong, usb?.node, controls?.node, picture, list.node, pins.length > 12 && !pad ? fold(`${pins.length} pins`, table) : table, about],
     update() {
       measure();
       const out = part.external && !isIn(ref);

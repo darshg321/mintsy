@@ -350,6 +350,44 @@ fn the_page_has_its_data_and_carries_commands() {
     assert_eq!(bench.ask("GET /board.json", "Host: evil.example.com\r\n", "").0, 403);
 }
 
+/// The page answers in the whole Tailscale network without a password: from there a board can be used, this computer cannot.
+#[test]
+fn another_computer_can_use_the_board_but_not_this_computer() {
+    let bench = Bench::new("elsewhere");
+    // what a proxy on this computer adds for a caller from elsewhere
+    let phone = format!("Host: {}\r\nX-Forwarded-For: 100.101.102.103\r\n", bench.page);
+    let ask = |command: &str, given: &Value| {
+        let (status, body) = bench.ask(&format!("POST /api/{command}"), &phone, &given.to_string());
+        (status, String::from_utf8(body).unwrap())
+    };
+    let written = |name: &str| std::env::temp_dir().join(format!("boardsim-elsewhere-{}-{name}", std::process::id()));
+    let (made, saved) = (written("exec"), written("vcd"));
+    for name in ["exec", "EXEC", "ex%65c", "program", "exec_read"] {
+        let given = json!({ "board": "x", "program": ["touch", made], "processor": "U1", "file": "/etc/hostname", "into": "U1" });
+        let (status, says) = ask(name, &given);
+        assert!(
+            status == 400 && (says.contains("only on the computer") || says.contains("no command")),
+            "{name}: {status} {says}"
+        );
+    }
+    let (status, says) = ask("capture", &json!({ "nets": ["/LED"], "seconds": 0.0001, "file": saved }));
+    assert!(status == 400 && says.contains("writes a file"), "{says}");
+    assert!(!made.exists() && !saved.exists());
+    assert_eq!(bench.ask("POST /drop?name=1&path=board.toml", &phone, "x").0, 403);
+    // everything that a hand and a meter do goes on working, and the page does not offer the rest
+    assert_eq!(ask("capture", &json!({ "nets": ["/LED"], "seconds": 0.0001 })).0, 200);
+    assert_eq!(ask("hold", &json!({ "part": "SW1", "react": 0 })).0, 200);
+    let (_, offered) = bench.ask("GET /commands.json", &phone, "");
+    let offered: Value = serde_json::from_slice(&offered).unwrap();
+    let is_offered = |name: &str| offered.as_array().unwrap().iter().any(|command| command["name"] == name);
+    assert!(is_offered("press") && !is_offered("exec") && !is_offered("program"));
+    assert!(offered.as_array().unwrap().iter().flat_map(|c| c["args"].as_array().unwrap()).all(|arg| arg["name"] != "file"));
+    // here nothing is refused
+    bench.call("capture", &json!({ "nets": ["/LED"], "seconds": 0.0001, "file": saved })).unwrap();
+    assert!(saved.exists());
+    let _ = std::fs::remove_file(saved);
+}
+
 /// Every file of the page is part of the program, and together they stay small.
 #[test]
 fn the_page_is_whole_and_small() {
