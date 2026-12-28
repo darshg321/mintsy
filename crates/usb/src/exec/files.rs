@@ -43,12 +43,16 @@ impl Files {
     }
 
     /// Everything that hardware hides behind is replaced as a whole. What is not listed here does not exist for the
-    /// program: serial ports, USB devices, HID, disks. `terminals` are the serial ports to come.
-    pub fn furnish(&self, jail: &mut linux::Jail, terminals: &[Terminal]) -> io::Result<()> {
+    /// program: serial ports, USB devices, HID, disks. `ports` are the names that terminals have by now, with none for those
+    /// that are spare.
+    pub fn furnish<'a>(
+        &self,
+        jail: &mut linux::Jail,
+        ports: impl Iterator<Item = (Option<&'a str>, &'a Terminal)>,
+    ) -> io::Result<()> {
         let dev = self.0.join("dev");
-        for terminal in terminals {
-            let place = self.spare(&terminal.path);
-            fs::write(&place, "")?;
+        for (name, terminal) in ports {
+            let place = name.map_or_else(|| self.spare(&terminal.path), |name| dev.join(name));
             jail.replace(&place, &terminal.path)?;
         }
         for name in COMMON.into_iter().chain(["shm"]) {
@@ -173,6 +177,10 @@ impl Files {
             symlink("../..", self.0.join(&folder).join("device"))?;
         }
         symlink(format!("../../{folder}"), self.0.join("class/tty").join(name))
+    }
+    /// The place for the device file of a terminal that may become a port.
+    pub fn add_spare(&self, terminal: &Terminal) -> io::Result<()> {
+        fs::write(self.spare(&terminal.path), "")
     }
     fn spare(&self, terminal: &Path) -> PathBuf {
         self.0.join("dev").join(SPARE).join(terminal.file_name().unwrap_or_default())

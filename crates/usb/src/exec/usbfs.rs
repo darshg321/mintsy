@@ -127,10 +127,11 @@ impl Handle {
             answers: Vec::new(),
         }
     }
-    /// The program has closed it. What it left is given up. A driver that was sent away stays away.
+    /// The program has closed it.
     pub fn is_closed(&self) -> bool {
         self.gate.as_ref().is_some_and(Gate::is_closed)
     }
+    /// What it left is given up. A driver that was sent away stays away.
     pub fn close(&mut self, computer: &mut Computer) {
         for urb in self.pending.drain(..) {
             computer.cancel(urb.id);
@@ -146,15 +147,6 @@ impl Handle {
         self.pending.last().map(|urb| urb.since)
     }
 
-    /// The last program closed the file: what it left is given up. A driver that was sent away stays away.
-    pub fn close(&mut self, computer: &mut Computer) {
-        for urb in self.pending.drain(..) {
-            computer.cancel(urb.id);
-        }
-        self.ended.clear();
-        self.claims.clear();
-        self.show();
-    }
     /// Tells a program that waits with `poll` whether there is something to reap.
     fn show(&mut self) {
         if let Some(gate) = &mut self.gate {

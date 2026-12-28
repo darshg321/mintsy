@@ -64,16 +64,20 @@ pub fn run<'a>(
     let trouble = |what: &str, error: &std::io::Error| format!("cannot make the files for the program ({what}): {error}");
     let files = Files::new().map_err(|error| trouble("folder", &error))?;
     let watch = Watch::new().map_err(|error| trouble("inotify", &error))?;
-    let terminals: Result<Vec<Terminal>, _> = (0..TERMINALS).map(|_| Terminal::new()).collect();
-    let terminals = terminals.map_err(|error| trouble("terminals", &error))?;
-    let mut jail = Jail::new(usbfs::GROUP, &tty::REQUESTS);
-    files.furnish(&mut jail, &terminals).map_err(|error| trouble("names", &error))?;
-    let ttys: Result<Vec<Tty>, _> =
-        terminals.into_iter().map(|terminal| watch.add(&terminal.path).map(|watched| Tty::new(terminal, watched))).collect();
-    let ttys = ttys.map_err(|error| trouble("inotify", &error))?;
+    let new_tty = |_| {
+        let terminal = Terminal::new()?;
+        files.add_spare(&terminal)?;
+        let watched = watch.add(&terminal.path)?;
+        Ok(Tty::new(terminal, watched))
+    };
+    let ttys: std::io::Result<Vec<Tty>> = (0..TERMINALS).map(new_tty).collect();
+    let ttys = ttys.map_err(|error| trouble("terminals", &error))?;
     let (nodes, handles) = (Vec::new(), Vec::new());
     let mut desk = Desk { computer, files, watch, nodes, handles, ttys, address: 1, next: 0, seen: None };
     desk.show().map_err(|error| trouble("devices", &error))?;
+    let mut jail = Jail::new(usbfs::GROUP, &tty::REQUESTS);
+    let ports = desk.ttys.iter().map(|tty| (tty.port.map(|_| tty.name.as_str()), &tty.terminal));
+    desk.files.furnish(&mut jail, ports).map_err(|error| trouble("names", &error))?;
     tell(&desk.computer);
     // libudev trusts only the real thing without this
     command.env("SYSTEMD_DEVICE_VERIFY_SYSFS", "0");
@@ -139,7 +143,7 @@ impl Desk {
             // a program that has it open must notice; the terminal hangs up when it is dropped
             let again = tty.opened == 0;
             files.remove_port(&tty.name, &tty.terminal.path, again);
-            tty.port = Some(port).filter(|_| !again);
+            tty.port = (!again).then_some(port);
             again
         });
         nodes.retain(|node| {
