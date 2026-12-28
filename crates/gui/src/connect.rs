@@ -34,6 +34,13 @@ pub fn fits(board: &Board, now: &Now, part: &str) -> bool {
     is_connector && !board.plugs.iter().any(is_taken)
 }
 
+/// What its button is called: where something definite is offered already, it is the second choice.
+pub fn words(board: &Board, part: &str) -> &'static str {
+    let is_offered = board.plugs.iter().any(|plug| plug.at.first().is_some_and(|at| at == part));
+    if is_offered { ELSE } else { "Plug something in" }
+}
+pub const ELSE: &str = "Plug something else in";
+
 impl Connect {
     pub fn new(link: &Link, at: &str) -> Self {
         // what most connectors without a plug of their own are for

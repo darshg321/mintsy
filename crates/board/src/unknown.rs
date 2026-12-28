@@ -63,7 +63,9 @@ impl Core {
             let nets = self.supplies_in(finding, pins.clone());
             let by_supply = nets.iter().find_map(|net| supplied_by[*net as usize]);
             if finding.kind == Kind::Limits {
-                return by_supply.and_then(note_of);
+                // currents that leak into a supply lift it only until somebody takes them, and what this part takes is not known
+                let taker = || nets.iter().filter(|net| !self.solver.is_stiff(**net)).find_map(|net| self.unknown_taker_on(*net));
+                return by_supply.or_else(taker).and_then(note_of);
             }
             if !matches!(finding.kind, Kind::Power | Kind::Level | Kind::Silent | Kind::Program) {
                 return None;
@@ -78,6 +80,10 @@ impl Core {
             at_pin.or(by_supply).and_then(note_of)
         };
         self.findings.iter().enumerate().map(explain).collect()
+    }
+    fn unknown_taker_on(&self, net: u32) -> Option<usize> {
+        let taker = self.takers.iter().find(|taker| taker.net == net && !taker.certain)?;
+        self.unknown.iter().position(|unknown| unknown.part.0 == taker.part)
     }
     /// For a supply that is missing, without another reason: the unknown part with an output on it. It may be one of several in a row, of
     /// which none is known, but the first of them has its supply.

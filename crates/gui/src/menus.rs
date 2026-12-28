@@ -133,7 +133,7 @@ pub fn thing(ui: &mut Ui, board: &Board, now: &Now, hands: &Hands, keys: &Keys, 
                 done = Some(Done::Chose(thing.cloned()));
             }
             hand(ui, board, now, hands, keys, name, &mut done);
-            if crate::connect::fits(board, now, name) && line(ui, "Plug something in", "") {
+            if crate::connect::fits(board, now, name) && line(ui, crate::connect::words(board, name), "") {
                 done = Some(Done::Connect(name.clone()));
             }
             if board.lacks.contains(name) && line(ui, "Describe it for the library", "") {
