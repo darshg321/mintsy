@@ -2,8 +2,8 @@
 use crate::{Ns, PinId};
 use std::rc::Rc;
 
-/// A stretch of analog sound on a wire. Travels like a video signal: along nets, series resistors and coupling
-/// capacitors.
+/// A stretch of analog sound on a wire. Travels along nets, series resistors (also those of an amplifier's input) and
+/// coupling capacitors, not into supplies.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sound {
     pub start: Ns,
@@ -11,6 +11,8 @@ pub struct Sound {
     pub rate: u32,
     /// Voltage around the resting level.
     pub volts: Rc<[f32]>,
+    /// Resistance on the way here, from which an input works out how much of it arrives. A sender puts its own there.
+    pub ohms: f64,
 }
 
 /// One frame on an I2S bus: a left and a right sample, most significant bit first in 32 bits.

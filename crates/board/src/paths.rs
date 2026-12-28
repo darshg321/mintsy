@@ -4,9 +4,30 @@ use crate::state::Core;
 use crate::{PartId, PartSpec, PinId, VideoSignal};
 
 /// Series resistance a digital signal still passes through.
-pub(crate) const SERIES_OHMS: f64 = 1000.0;
+const SERIES_OHMS: f64 = 1000.0;
 /// Smallest capacitor that couples video.
-pub(crate) const COUPLING_FARADS: f64 = 50e-9;
+const VIDEO_FARADS: f64 = 50e-9;
+/// Sound also passes the input resistors of an amplifier, and capacitors that let at least the high notes through: 10 nF
+/// into 20k cuts at 800 Hz.
+const SOUND_OHMS: f64 = 220e3;
+const SOUND_FARADS: f64 = 10e-9;
+
+/// What passes between two nets. Whatever carries logic carries the rest too, and what carries video carries sound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Carries {
+    Logic,
+    Video,
+    Sound,
+}
+
+impl Carries {
+    pub fn through_resistor(ohms: f64) -> Option<Self> {
+        if ohms <= SERIES_OHMS { Some(Self::Logic) } else { (ohms <= SOUND_OHMS).then_some(Self::Sound) }
+    }
+    pub fn through_capacitor(farads: f64) -> Option<Self> {
+        if farads >= VIDEO_FARADS { Some(Self::Video) } else { (farads >= SOUND_FARADS).then_some(Self::Sound) }
+    }
+}
 
 /// Two nets that carry the same signal.
 #[derive(Debug, Clone, Copy)]
@@ -14,12 +35,13 @@ pub(crate) struct Join {
     pub a: u32,
     pub b: u32,
     pub part: PartId,
-    /// A coupling capacitor: passes video, not logic levels.
-    pub video_only: bool,
+    pub carries: Carries,
+    pub ohms: f64,
 }
 
 #[derive(Default)]
 pub(crate) struct Paths {
+    /// Without those that touch a supply.
     joins: Vec<Join>,
     signal: Vec<u32>,
     /// Pins of processors and of parts with a model, per signal.
@@ -33,8 +55,9 @@ impl Paths {
     /// resistor into one, and a wire shorted to one is dead.
     pub fn new(joins: Vec<Join>, pin_net: &[u32], listening: &[bool], supply: &[bool]) -> Self {
         let passes = |j: &&Join| j.a != NONE && j.b != NONE && !supply[j.a as usize] && !supply[j.b as usize];
-        let signal = groups(supply, &joins.iter().filter(passes).filter(|j| !j.video_only));
-        let video = groups(supply, &joins.iter().filter(passes));
+        let joins: Vec<Join> = joins.iter().filter(passes).copied().collect();
+        let signal = groups(supply, &joins.iter().filter(|j| j.carries == Carries::Logic));
+        let video = groups(supply, &joins.iter().filter(|j| j.carries != Carries::Sound));
         let pins = |group: &[u32]| {
             let pins = pin_net.iter().zip(listening).enumerate().filter(|(_, (net, on))| **net != NONE && **on);
             let pins = pins.map(|(pin, (net, _))| (group[*net as usize], pin as u32));
@@ -47,6 +70,10 @@ impl Paths {
     }
     pub fn video_of(&self, net: u32) -> u32 {
         self.video.get(net as usize).copied().unwrap_or(NONE)
+    }
+
+    pub fn sound_joins(&self) -> &[Join] {
+        &self.joins
     }
 
     /// Nets and parts between two nets, ends included, as (net) and (part, net) steps.
@@ -68,7 +95,7 @@ impl Paths {
                 route.reverse();
                 return route;
             }
-            for join in &self.joins {
+            for join in self.joins.iter().filter(|j| j.carries != Carries::Sound) {
                 let other = match net {
                     n if n == join.a => join.b,
                     n if n == join.b => join.a,

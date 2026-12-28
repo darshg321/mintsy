@@ -1,0 +1,37 @@
+name = "PCM510xA"
+description = "Stereo I2S audio converter with line outputs around ground"
+manufacturer = "Texas Instruments"
+parts = ["PCM5102A", "PCM5101A", "PCM5100A", "PCM5102APWR"]
+lcsc = ["C107671"]
+status = "tested"
+leaves_out = "interpolation filter and its delay, de-emphasis, noise and distortion, 1.8 V logic supply, capacitors of the charge pump"
+model = "I2sDac"
+
+[[datasheet]]
+title = "PCM510xA"
+revision = "SLAS859C"
+url = "https://www.ti.com/lit/ds/symlink/pcm5102a.pdf"
+sha256 = "a522083606b8e994875883215046fbdb92fd362996ca97719d259fbe9df07a85"
+
+[rules]
+supply = { value = [3.0, 3.6], source = "8.5, power supply requirements" }
+supply_max = { value = 3.9, source = "8.1, absolute maximum ratings" }
+input_levels = { value = [0.3, 0.7], source = "8.5, 3.3 V LVCMOS" }
+signal_max = { value = 3.9, source = "8.1, digital input voltage at DVDD = 3.3 V" }
+full_scale_volts = { value = 2.1, source = "8.5, analog output, rms" }
+rest_share = { value = 0.0, source = "section 6: GND center" }
+output_ohms = { value = 1, source = "not in the data sheet, which asks for a load of at least 1k" }
+sample_rate = { value = [8000, 384000], source = "8.5" }
+slots = { value = [16, 24, 32], source = "table 2: BCK rate 32, 48 or 64 fS" }
+system_clock_multiples = { value = [64, 128, 192, 256, 384, 512, 768, 1024, 1152, 1536, 2048, 3072], source = "8.5" }
+pll_slots = { value = [16, 32], source = "table 11" }
+pll_min_hz = { value = 1024000, source = "table 11, the lowest BCK listed" }
+lock_frames = { value = 16, source = "9.3.5.3: the PLL starts after 16 successive LRCK periods" }
+supply_amps = { value = 0.030, source = "8.5: DVDD 8 mA and AVDD with CPVDD 22 mA, playing 1 kHz at 48 kHz, typical" }
+
+[[package]]
+footprint = ["*TSSOP-20*"]
+pads = { 1 = "CPVDD", 2 = "CAPP", 3 = "CPGND", 4 = "CAPM", 5 = "VNEG", 6 = "OUTL", 7 = "OUTR", 8 = "AVDD", 9 = "AGND", 10 = "DEMP", 11 = "FLT", 12 = "SCK", 13 = "BCK", 14 = "DIN", 15 = "LRCK", 16 = "FMT", 17 = "XSMT", 18 = "LDOO", 19 = "DGND", 20 = "DVDD" }
+
+[[match]]
+when = [{ id = ["PCM5102A*", "PCM5101A*", "PCM5100A*"] }]
