@@ -34,9 +34,13 @@ impl Part for Supply {
 struct Ears {
     text: Vec<u8>,
     edges: Vec<(PinId, String, u64)>,
+    gaps: Option<String>,
+    last: u64,
+    shown: u32,
 }
 impl Part for Ears {
     fn start(&mut self, ctx: &mut Ctx) {
+        self.gaps = std::env::var("RP_GAPS").ok().map(|pad| format!("G{pad}"));
         for pad in 0..30 {
             let name = format!("G{pad}");
             if let Some(pin) = ctx.pin(&name) {
@@ -44,7 +48,16 @@ impl Part for Ears {
             }
         }
     }
-    fn on_level(&mut self, _: &mut Ctx, pin: PinId, _: Level) {
+    fn on_level(&mut self, ctx: &mut Ctx, pin: PinId, _: Level) {
+        // RP_GAPS=2: when GPIO2 begins and ends to move after a pause of 20 us or more
+        if self.gaps.as_ref().is_some_and(|gaps| ctx.pin(gaps) == Some(pin)) {
+            let at = ctx.at();
+            if at - self.last > 20_000 && self.shown < 40 {
+                println!("gap: {:.3} to {:.3} ms", self.last as f64 / 1e6, at as f64 / 1e6);
+                self.shown += 1;
+            }
+            self.last = at;
+        }
         if let Some((_, _, count)) = self.edges.iter_mut().find(|(other, ..)| *other == pin) {
             *count += 1;
         }

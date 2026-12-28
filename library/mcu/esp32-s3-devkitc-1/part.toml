@@ -1,0 +1,305 @@
+# A board on a board: what is on it is under [[inside]], from sheet 2 of the schematic. The antenna is at the top.
+name = "ESP32-S3-DevKitC-1"
+description = "Board with an ESP32-S3-WROOM-1, two USB sockets, a serial bridge, two buttons and an RGB LED"
+manufacturer = "Espressif"
+parts = ["ESP32-S3-DevKitC-1-N8"]
+status = "tested"
+leaves_out = "the identity of the regulator (SGM2212, an AMS1117 is simulated) and of two transistors (L8050, an S8050 is simulated), surge protection, most decoupling capacitors; the older version 1.0 has its RGB LED at GPIO48"
+model = "Module"
+
+[[datasheet]]
+title = "SCH_ESP32-S3-DevKitC-1"
+revision = "1.1, 30 November 2022"
+url = "https://dl.espressif.com/dl/schematics/SCH_ESP32-S3-DevKitC-1_V1.1_20221130.pdf"
+sha256 = "f116b5d9f1fdce126e9a63d8450388eb11295d8322d831502fbc9729442b72e4"
+
+[functions]
+3V3 = ["3.3V", "VDD"]
+5V = ["VIN", "VBUS", "5V0"]
+EN = ["CHIP_PU", "RST"]
+TXD0 = ["GPIO43", "GPIO43/*", "IO43", "TX", "U0TXD"]
+RXD0 = ["GPIO44", "GPIO44/*", "IO44", "RX", "U0RXD"]
+GPIO0 = ["IO0", "IO0/*", "GPIO0/*", "GPIO0_*", "G0"]
+GPIO1 = ["IO1", "IO1/*", "GPIO1/*", "GPIO1_*", "G1"]
+GPIO2 = ["IO2", "IO2/*", "GPIO2/*", "GPIO2_*", "G2"]
+GPIO3 = ["IO3", "IO3/*", "GPIO3/*", "GPIO3_*", "G3"]
+GPIO4 = ["IO4", "IO4/*", "GPIO4/*", "GPIO4_*", "G4"]
+GPIO5 = ["IO5", "IO5/*", "GPIO5/*", "GPIO5_*", "G5"]
+GPIO6 = ["IO6", "IO6/*", "GPIO6/*", "GPIO6_*", "G6"]
+GPIO7 = ["IO7", "IO7/*", "GPIO7/*", "GPIO7_*", "G7"]
+GPIO8 = ["IO8", "IO8/*", "GPIO8/*", "GPIO8_*", "G8"]
+GPIO9 = ["IO9", "IO9/*", "GPIO9/*", "GPIO9_*", "G9"]
+GPIO10 = ["IO10", "IO10/*", "GPIO10/*", "GPIO10_*", "G10"]
+GPIO11 = ["IO11", "IO11/*", "GPIO11/*", "GPIO11_*", "G11"]
+GPIO12 = ["IO12", "IO12/*", "GPIO12/*", "GPIO12_*", "G12"]
+GPIO13 = ["IO13", "IO13/*", "GPIO13/*", "GPIO13_*", "G13"]
+GPIO14 = ["IO14", "IO14/*", "GPIO14/*", "GPIO14_*", "G14"]
+GPIO15 = ["IO15", "IO15/*", "GPIO15/*", "GPIO15_*", "G15"]
+GPIO16 = ["IO16", "IO16/*", "GPIO16/*", "GPIO16_*", "G16"]
+GPIO17 = ["IO17", "IO17/*", "GPIO17/*", "GPIO17_*", "G17"]
+GPIO18 = ["IO18", "IO18/*", "GPIO18/*", "GPIO18_*", "G18"]
+GPIO19 = ["IO19", "IO19/*", "GPIO19/*", "GPIO19_*", "G19"]
+GPIO20 = ["IO20", "IO20/*", "GPIO20/*", "GPIO20_*", "G20"]
+GPIO21 = ["IO21", "IO21/*", "GPIO21/*", "GPIO21_*", "G21"]
+GPIO35 = ["IO35", "IO35/*", "GPIO35/*", "GPIO35_*", "G35"]
+GPIO36 = ["IO36", "IO36/*", "GPIO36/*", "GPIO36_*", "G36"]
+GPIO37 = ["IO37", "IO37/*", "GPIO37/*", "GPIO37_*", "G37"]
+GPIO38 = ["IO38", "IO38/*", "GPIO38/*", "GPIO38_*", "G38"]
+GPIO39 = ["IO39", "IO39/*", "GPIO39/*", "GPIO39_*", "G39"]
+GPIO40 = ["IO40", "IO40/*", "GPIO40/*", "GPIO40_*", "G40"]
+GPIO41 = ["IO41", "IO41/*", "GPIO41/*", "GPIO41_*", "G41"]
+GPIO42 = ["IO42", "IO42/*", "GPIO42/*", "GPIO42_*", "G42"]
+GPIO45 = ["IO45", "IO45/*", "GPIO45/*", "GPIO45_*", "G45"]
+GPIO46 = ["IO46", "IO46/*", "GPIO46/*", "GPIO46_*", "G46"]
+GPIO47 = ["IO47", "IO47/*", "GPIO47/*", "GPIO47_*", "G47"]
+GPIO48 = ["IO48", "IO48/*", "GPIO48/*", "GPIO48_*", "G48"]
+
+[[package]]
+footprint = ["*"]
+page = 2
+source = "connectors J1 and J3; the second one counts from the top too, the pads from the bottom"
+quote = ["J1", "J3", "CON22X1"]
+[package.pads]
+1 = "3V3"
+2 = "3V3"
+3 = "EN"
+4 = "GPIO4"
+5 = "GPIO5"
+6 = "GPIO6"
+7 = "GPIO7"
+8 = "GPIO15"
+9 = "GPIO16"
+10 = "GPIO17"
+11 = "GPIO18"
+12 = "GPIO8"
+13 = "GPIO3"
+14 = "GPIO46"
+15 = "GPIO9"
+16 = "GPIO10"
+17 = "GPIO11"
+18 = "GPIO12"
+19 = "GPIO13"
+20 = "GPIO14"
+21 = "5V"
+22 = "GND"
+23 = "GND"
+24 = "GND"
+25 = "GPIO19"
+26 = "GPIO20"
+27 = "GPIO21"
+28 = "GPIO47"
+29 = "GPIO48"
+30 = "GPIO45"
+31 = "GPIO0"
+32 = "GPIO35"
+33 = "GPIO36"
+34 = "GPIO37"
+35 = "GPIO38"
+36 = "GPIO39"
+37 = "GPIO40"
+38 = "GPIO41"
+39 = "GPIO42"
+40 = "GPIO2"
+41 = "GPIO1"
+42 = "RXD0"
+43 = "TXD0"
+44 = "GND"
+
+# the socket "UART"
+[[inside]]
+ref = "J2"
+value = "Micro USB"
+symbol = "Connector:USB_B_Micro"
+at = [-6.6, 32.4]
+size = [7.5, 5.6]
+wires = { VBUS = "VBUS", DM = "UART_DM", DP = "UART_DP", GND = "GND" }
+
+# the socket "USB", at the pins of the chip
+[[inside]]
+ref = "J4"
+value = "Micro USB"
+symbol = "Connector:USB_B_Micro"
+at = [6.7, 32.4]
+size = [7.5, 5.6]
+wires = { VBUS = "VBUSB", DM = "GPIO19", DP = "GPIO20", GND = "GND" }
+
+[[inside]]
+ref = "D1"
+value = "1N5819HW-7-F"
+symbol = "Device:D_Schottky"
+wires = { A = "VBUS", K = "5V" }
+
+[[inside]]
+ref = "D7"
+value = "1N5819HW-7-F"
+symbol = "Device:D_Schottky"
+wires = { A = "VBUSB", K = "5V" }
+
+[[inside]]
+ref = "U2"
+value = "AMS1117-3.3"
+symbol = "Regulator_Linear:AMS1117-3.3"
+at = [0.7, -1.9]
+size = [8.5, 7.0]
+wires = { VI = "5V", VO = "3V3", GND = "GND" }
+
+[[inside]]
+ref = "U4"
+value = "ESP32-S3-WROOM-1-N8"
+at = [0.0, -21.8]
+size = [18.0, 25.5]
+[inside.wires]
+GPIO0 = "GPIO0"
+GPIO1 = "GPIO1"
+GPIO2 = "GPIO2"
+GPIO3 = "GPIO3"
+GPIO4 = "GPIO4"
+GPIO5 = "GPIO5"
+GPIO6 = "GPIO6"
+GPIO7 = "GPIO7"
+GPIO8 = "GPIO8"
+GPIO9 = "GPIO9"
+GPIO10 = "GPIO10"
+GPIO11 = "GPIO11"
+GPIO12 = "GPIO12"
+GPIO13 = "GPIO13"
+GPIO14 = "GPIO14"
+GPIO15 = "GPIO15"
+GPIO16 = "GPIO16"
+GPIO17 = "GPIO17"
+GPIO18 = "GPIO18"
+GPIO19 = "GPIO19"
+GPIO20 = "GPIO20"
+GPIO21 = "GPIO21"
+GPIO35 = "GPIO35"
+GPIO36 = "GPIO36"
+GPIO37 = "GPIO37"
+GPIO38 = "GPIO38"
+GPIO39 = "GPIO39"
+GPIO40 = "GPIO40"
+GPIO41 = "GPIO41"
+GPIO42 = "GPIO42"
+GPIO45 = "GPIO45"
+GPIO46 = "GPIO46"
+GPIO47 = "GPIO47"
+GPIO48 = "GPIO48"
+EN = "EN"
+3V3 = "3V3"
+GND = "GND"
+TXD0 = "TXD0"
+RXD0 = "RXD0"
+
+[[inside]]
+ref = "U3"
+value = "CP2102N-A02-GQFN28"
+at = [1.1, 14.3]
+size = [5.0, 5.0]
+[inside.wires]
+DP = "UART_DP"
+DM = "UART_DM"
+VDD = "3V3"
+REGIN = "3V3"
+GND = "GND"
+VBUS = "SENSE"
+RST = "BRIDGE_RST"
+TXD = "RXD0"
+RXD = "TXD0"
+DTR = "DTR"
+RTS = "RTS"
+
+[[inside]]
+ref = "R19"
+value = "22.1k"
+wires = { 1 = "VBUS", 2 = "SENSE" }
+
+[[inside]]
+ref = "R18"
+value = "47.5k"
+wires = { 1 = "SENSE", 2 = "GND" }
+
+[[inside]]
+ref = "R16"
+value = "1k"
+wires = { 1 = "BRIDGE_RST", 2 = "3V3" }
+
+[[inside]]
+ref = "R10"
+value = "10k"
+wires = { 1 = "DTR", 2 = "Q1_B" }
+
+[[inside]]
+ref = "Q1"
+value = "S8050"
+symbol = "Transistor_BJT:S8050"
+wires = { B = "Q1_B", E = "RTS", C = "EN" }
+
+[[inside]]
+ref = "R12"
+value = "10k"
+wires = { 1 = "RTS", 2 = "Q2_B" }
+
+[[inside]]
+ref = "Q2"
+value = "S8050"
+symbol = "Transistor_BJT:S8050"
+wires = { B = "Q2_B", E = "DTR", C = "GPIO0" }
+
+[[inside]]
+ref = "R5"
+value = "10k"
+wires = { 1 = "3V3", 2 = "EN" }
+
+[[inside]]
+ref = "C6"
+value = "1uF"
+wires = { 1 = "EN", 2 = "GND" }
+
+[[inside]]
+ref = "SW1"
+value = "BOOT"
+symbol = "Switch:SW_Push"
+at = [-5.1, 20.7]
+size = [4.2, 3.2]
+wires = { 1 = "GPIO0", 2 = "GND" }
+
+[[inside]]
+ref = "SW2"
+value = "RESET"
+symbol = "Switch:SW_Push"
+at = [5.1, 20.7]
+size = [4.2, 3.2]
+wires = { 1 = "EN", 2 = "GND" }
+
+[[inside]]
+ref = "D6"
+value = "SK6812"
+symbol = "LED:SK6812MINI"
+at = [-5.2, 5.4]
+size = [3.5, 3.5]
+wires = { VDD = "3V3", GND = "GND", DIN = "GPIO38" }
+
+[[inside]]
+ref = "R11"
+value = "5.1k"
+wires = { 1 = "3V3", 2 = "PWR_A" }
+
+[[inside]]
+ref = "D5"
+value = "Red"
+symbol = "Device:LED"
+at = [6.3, -0.4]
+size = [0.8, 1.6]
+wires = { A = "PWR_A", K = "GND" }
+
+[[inside]]
+ref = "C3"
+value = "10uF"
+wires = { 1 = "5V", 2 = "GND" }
+
+[[inside]]
+ref = "C10"
+value = "10uF"
+wires = { 1 = "3V3", 2 = "GND" }
+
+[[match]]
+when = [{ id = ["ESP32-S3-DevKitC*", "ESP32-S3-DEVKITC*", "ESP32_S3_DevKitC*"] }]

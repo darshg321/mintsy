@@ -205,23 +205,30 @@ impl Fabric {
             }
             let net_of =
                 |name: &str| part.pins.iter().position(|p| p.name == name).map_or(NONE, |i| core.pins[pins[i].0 as usize].net);
+            let ohms = part.param_f64("ohms", 0.0).max(0.01);
+            let resistors: Vec<(u32, u32, f64)> = match (part.model.as_str(), &pins[..]) {
+                ("Resistor" | "Ferrite", [a, b]) => vec![(core.net(*a), core.net(*b), ohms)],
+                // a shunt has two pads at each end, one for the current and one to measure at
+                ("Resistor", pins) => {
+                    let ends = part.pins.iter().zip(pins).map(|(pad, pin)| (net_of(&pad.name), core.net(*pin), 0.01));
+                    let sensing = ends.filter(|(end, net, _)| end != net && *end != NONE && *net != NONE);
+                    sensing.chain([(net_of("1"), net_of("2"), ohms)]).collect()
+                }
+                ("ResistorPack", _) => pack_of(part).into_iter().map(|(a, b)| (net_of(a), net_of(b), ohms)).collect(),
+                _ => Vec::new(),
+            };
+            for (a, b, ohms) in resistors {
+                core.solver.edges.push(Edge::new(a, b, 1.0 / ohms, id));
+                let carries = Carries::through_resistor(ohms);
+                core.joins.extend(carries.map(|carries| Join { a, b, part: id, carries, ohms }));
+            }
             if let [a, b] = pins[..] {
                 let (a, b) = (core.net(a), core.net(b));
                 if part.model == "Capacitor" {
-                    core.capacitors.push((a, b, part.param_f64("farads", 0.0)));
-                }
-                match part.model.as_str() {
-                    "Resistor" | "Ferrite" => {
-                        let ohms = part.param_f64("ohms", 0.0).max(0.01);
-                        core.solver.edges.push(Edge::new(a, b, 1.0 / ohms, id));
-                        let carries = Carries::through_resistor(ohms);
-                        core.joins.extend(carries.map(|carries| Join { a, b, part: id, carries, ohms }));
-                    }
-                    "Capacitor" => {
-                        let carries = Carries::through_capacitor(part.param_f64("farads", 0.0));
-                        core.joins.extend(carries.map(|carries| Join { a, b, part: id, carries, ohms: 0.0 }));
-                    }
-                    _ => {}
+                    let farads = part.param_f64("farads", 0.0);
+                    core.capacitors.push((a, b, farads));
+                    let carries = Carries::through_capacitor(farads);
+                    core.joins.extend(carries.map(|carries| Join { a, b, part: id, carries, ohms: 0.0 }));
                 }
             }
             if let Some((a, b)) = joins_by_itself(part)
@@ -249,6 +256,12 @@ impl Fabric {
                 electrical: model.as_ref().is_some_and(|m| m.is_electrical()),
                 timing: Timing::of(&part.params),
             });
+            if !part.gives.is_empty() {
+                let pads = part.pins.iter().zip(&core.part_info[id.0 as usize].pins);
+                let gives = pads.filter_map(|(pad, pin)| Some((*part.gives.get(&pad.number)?, core.net(*pin))));
+                let gives = gives.filter(|(_, net)| *net != NONE).collect();
+                core.unknown.push(crate::unknown::Unknown { part: id, gives });
+            }
             if model.is_none() && processor == NONE && !NEED_NO_MODEL.contains(&part.model.as_str()) {
                 core.report(Severity::Info, Kind::Library, &[&part.reference], || {
                     format!("{} ({}) is not in the library: it does nothing here and its pins float", part.reference, part.value)
@@ -541,7 +554,8 @@ impl Fabric {
     pub fn capacitance_to_ground(&self, pin: PinId) -> f64 {
         self.core.capacitance_to_ground(pin)
     }
-    /// Frequency of the crystal between this pin and another pin of the same chip, `None` if it cannot start.
+    /// Frequency of the crystal between this pin and another pin of the same chip, or of a clock that arrives there; `None` if there is
+    /// neither.
     pub fn crystal_hz(&self, pin: PinId) -> Option<f64> {
         self.core.crystal_hz(pin)
     }
@@ -550,6 +564,18 @@ impl Fabric {
         let own = self.core.pins[pin.0 as usize].processor;
         let pins = self.core.paths.signal_pins.of(self.core.signal(pin));
         pins.iter().map(|p| self.core.pins[*p as usize].processor).any(|other| other != NONE && other != own)
+    }
+    /// The other parts on the wire at this pin, also behind series resistors.
+    pub fn parts_at(&self, pin: PinId) -> Vec<PartId> {
+        let own = self.core.pins[pin.0 as usize].part;
+        let mut parts = Vec::new();
+        for other in self.core.paths.signal_pins.of(self.core.signal(pin)) {
+            let part = self.core.pins[*other as usize].part;
+            if part != own && !parts.contains(&part) {
+                parts.push(part);
+            }
+        }
+        parts
     }
     /// First pin with this role on a part of this model that shares a signal with `pin`, e.g. does PA12 reach
     /// the `DP` of a `UsbHost`.
@@ -795,7 +821,16 @@ impl Fabric {
 }
 
 /// Parts the fabric handles itself or that have nothing to simulate.
-const NEED_NO_MODEL: [&str; 6] = ["Resistor", "Ferrite", "Capacitor", "Crystal", "Connector", "TestPoint"];
+/// Names of the two ends of each resistor in an array.
+fn pack_of(part: &PartSpec) -> Vec<(&str, &str)> {
+    let end = |name: &str| part.pins.iter().map(|pin| pin.name.as_str()).find(|own| *own == name);
+    let far = |first: &str| end(&format!("{}2", first.strip_suffix('1')?)).or_else(|| end("COM"));
+    let firsts = part.pins.iter().map(|pin| pin.name.as_str()).filter(|name| name.ends_with(".1"));
+    firsts.filter_map(|first| Some((first, far(first)?))).collect()
+}
+
+const NEED_NO_MODEL: [&str; 8] =
+    ["Resistor", "ResistorPack", "Ferrite", "Capacitor", "Crystal", "Connector", "TestPoint", "Module"];
 
 /// Signals do not pass through a resistor into a rail.
 fn is_supply_name(name: &str) -> bool {

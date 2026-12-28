@@ -2,7 +2,7 @@
 pub mod around;
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
-mod boards;
+mod board_tests;
 pub mod coil;
 mod course;
 pub mod find;

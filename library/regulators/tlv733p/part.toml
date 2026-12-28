@@ -1,0 +1,39 @@
+name = "TLV733P"
+description = "300 mA LDO with enable, SOT-23-5 and X2SON-4"
+manufacturer = "Texas Instruments"
+parts = ["TLV73333PDBVR", "TLV73312PDQNR"]
+status = "tested"
+leaves_out = "noise, transients, foldback of the current limit, heat"
+model = "Ldo"
+
+[[datasheet]]
+title = "SBVS235"
+revision = "C"
+url = "https://www.ti.com/lit/ds/symlink/tlv733p.pdf"
+sha256 = "5af1ef361f574c01de9c5fa6d890a2f191894ab3cecd9183d2000d97df4ea77c"
+
+[functions]
+IN = ["VIN", "VI"]
+OUT = ["VOUT", "VO"]
+EN = ["CE", "SHUTDOWN", "SHDN"]
+GND = ["VSS", "EP", "EPAD", "PAD"]
+NC = ["NC*", "N/C", "DNC", "BP", "BYP"]
+
+[rules]
+dropout = { value = 0.125, page = 6, source = "electrical characteristics, 3.3 V, typical", quote = "VOUT = 3.3 V, –40°C ≤ TJ ≤ 85°C 125 220 mV" }
+dropout_amps = { value = 0.3, page = 6, source = "electrical characteristics, current of the dropout figures", quote = "IOUT = 300 mA" }
+vin_min = { value = 1.4, page = 6, source = "electrical characteristics", quote = "VIN Input voltage 1.4 5.5 V" }
+vin_max = { value = 5.5, page = 6, source = "electrical characteristics", quote = "VIN Input voltage 1.4 5.5 V" }
+amps_max = { value = 0.36, page = 6, source = "electrical characteristics, output current limit, lowest", quote = "ILIM Output current limit 360 700 mA" }
+quiescent_ua = { value = 34, page = 6, source = "electrical characteristics, ground pin current, typical", quote = "IGND Ground pin current IOUT = 0 mA 34 60 µA" }
+
+[[package]]
+footprint = ["*X2SON*", "*DQN*"]
+pads = { 1 = "OUT", 2 = "GND", 3 = "EN", 4 = "IN", 5 = "GND" }
+
+[[package]]
+footprint = ["*SOT-23*", "*SOT23*", "*SOT-25*", "*TSOP-5*", "*TSOT*"]
+pads = { 1 = "IN", 2 = "GND", 3 = "EN", 4 = "NC", 5 = "OUT" }
+
+[[match]]
+when = [{ id = ["TLV733{volts}P*"] }]

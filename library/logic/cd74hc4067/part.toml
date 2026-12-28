@@ -1,0 +1,86 @@
+name = "CD74HC4067"
+description = "Analog switch, one of 16 channels"
+manufacturer = "Texas Instruments"
+parts = ["CD74HC4067M", "CD74HC4067SM96", "CD74HCT4067M"]
+status = "tested"
+leaves_out = "delays, leakage, capacitance, resistance that changes with the voltage; data in bursts (I2C, SPI, UART) do not pass, slow levels do"
+model = "AnalogSwitch"
+
+[[datasheet]]
+title = "SCHS209D (CD74HC4067, CD74HCT4067)"
+url = "https://www.ti.com/lit/ds/symlink/cd74hc4067.pdf"
+sha256 = "be0091cbec79831f5ced7d5d42016eadb88b8fad431a1d460a94b9f4f98a421d"
+
+[functions]
+VCC = ["VDD", "V+"]
+GND = ["VSS"]
+EN = ["E", "~{E}", "/E", "INH", "~{EN}", "nE"]
+COM = ["COMMON", "Z", "SIG", "X", "COMMON INPUT/OUTPUT"]
+Y0 = ["I0", "C0", "CH0", "X0"]
+Y1 = ["I1", "C1", "CH1", "X1"]
+Y2 = ["I2", "C2", "CH2", "X2"]
+Y3 = ["I3", "C3", "CH3", "X3"]
+Y4 = ["I4", "C4", "CH4", "X4"]
+Y5 = ["I5", "C5", "CH5", "X5"]
+Y6 = ["I6", "C6", "CH6", "X6"]
+Y7 = ["I7", "C7", "CH7", "X7"]
+Y8 = ["I8", "C8", "CH8", "X8"]
+Y9 = ["I9", "C9", "CH9", "X9"]
+Y10 = ["I10", "C10", "CH10", "X10"]
+Y11 = ["I11", "C11", "CH11", "X11"]
+Y12 = ["I12", "C12", "CH12", "X12"]
+Y13 = ["I13", "C13", "CH13", "X13"]
+Y14 = ["I14", "C14", "CH14", "X14"]
+Y15 = ["I15", "C15", "CH15", "X15"]
+
+[rules]
+supply = { value = [2.0, 6.0], page = 6, source = "section 7, HC types", quote = "HC Types 2 6" }
+supply_max = { value = 7.0, page = 5, source = "section 5", quote = "–0.5 7" }
+input_levels = { value = [0.3, 0.7], page = 7, source = "section 8, at 4.5 V", quote = ["3.15", "1.35"], derived = "1.35 V and 3.15 V of 4.5 V" }
+ohms = { value = 70, page = 7, source = "section 8, at 4.5 V and 25 C, typical", quote = "70 160" }
+idle_ua = { value = 8, page = 7, source = "section 8, quiescent current at 25 C, maximum", quote = "8" }
+
+[params]
+groups = [
+  { common = "COM", channels = ["Y0", "Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "Y7", "Y8", "Y9", "Y10", "Y11", "Y12", "Y13", "Y14", "Y15"], selects = ["S0", "S1", "S2", "S3"], enable = "EN" },
+]
+
+[[package]]
+footprint = ["*"]
+page = 4
+source = "section 4, the same for all packages"
+quote = ["I7 2", "I6 3", "I5 4", "I4 5", "I3 6", "I2 7", "I1 8", "I0 9", "S0 10", "S1 11", "GND 12", "S3 13", "S2 14", "E 15", "I15 16", "I14 17", "I13 18", "I12 19", "I11 20", "I10 21", "I9 22", "I8 23", "VCC 24"]
+[package.pads]
+1 = "COM"
+2 = "Y7"
+3 = "Y6"
+4 = "Y5"
+5 = "Y4"
+6 = "Y3"
+7 = "Y2"
+8 = "Y1"
+9 = "Y0"
+10 = "S0"
+11 = "S1"
+12 = "GND"
+13 = "S3"
+14 = "S2"
+15 = "EN"
+16 = "Y15"
+17 = "Y14"
+18 = "Y13"
+19 = "Y12"
+20 = "Y11"
+21 = "Y10"
+22 = "Y9"
+23 = "Y8"
+24 = "VCC"
+
+[[match]]
+when = [{ id = ["*HC4067*", "CD4067*", "HEF4067*", "74HC4067*"] }]
+
+[[match]]
+when = [{ id = ["*HCT4067*"] }]
+[match.rules]
+supply = { value = [4.5, 5.5], page = 6, source = "section 7, HCT types", quote = "HCT Types 4.5 5.5" }
+input_levels = { value = [0.16, 0.4], page = 8, source = "section 9, at 4.5 to 5.5 V", quote = ["2", "0.8"], derived = "0.8 V and 2 V of 5 V" }

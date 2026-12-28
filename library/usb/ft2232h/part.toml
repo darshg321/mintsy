@@ -73,4 +73,4 @@ derived = "page 10: VCORE 12, 37, 64; VCCIO 20, 31, 42, 56; VPLL 9; VPHY 4; VREG
 pads = { 1 = "GND", 2 = "OSCI", 3 = "OSCO", 4 = "VPHY", 5 = "GND", 6 = "REF", 7 = "DM", 8 = "DP", 9 = "VPLL", 10 = "GND", 11 = "GND", 12 = "VCORE", 13 = "TEST", 14 = "RESET", 15 = "GND", 16 = "ADBUS0", 17 = "ADBUS1", 18 = "ADBUS2", 19 = "ADBUS3", 20 = "VCCIO", 21 = "ADBUS4", 22 = "ADBUS5", 23 = "ADBUS6", 24 = "ADBUS7", 25 = "GND", 26 = "ACBUS0", 27 = "ACBUS1", 28 = "ACBUS2", 29 = "ACBUS3", 30 = "ACBUS4", 31 = "VCCIO", 32 = "ACBUS5", 33 = "ACBUS6", 34 = "ACBUS7", 35 = "GND", 36 = "SUSPEND", 37 = "VCORE", 38 = "BDBUS0", 39 = "BDBUS1", 40 = "BDBUS2", 41 = "BDBUS3", 42 = "VCCIO", 43 = "BDBUS4", 44 = "BDBUS5", 45 = "BDBUS6", 46 = "BDBUS7", 47 = "GND", 48 = "BCBUS0", 49 = "VREGOUT", 50 = "VREGIN", 51 = "GND", 52 = "BCBUS1", 53 = "BCBUS2", 54 = "BCBUS3", 55 = "BCBUS4", 56 = "VCCIO", 57 = "BCBUS5", 58 = "BCBUS6", 59 = "BCBUS7", 60 = "PWREN", 61 = "EEDATA", 62 = "EECLK", 63 = "EECS", 64 = "VCORE" }
 
 [[match]]
-when = [{ id = ["FT2232HL*", "FT2232HQ*"] }]
+when = [{ id = ["FT2232H", "FT2232HL*", "FT2232HQ*"] }]

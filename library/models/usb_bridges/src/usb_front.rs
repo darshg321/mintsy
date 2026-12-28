@@ -1,7 +1,11 @@
 //! What every USB converter chip has in front of its logic: supply rails, the regulator inside, crystal, current
 //! reference, reset pin, and the pull-up that tells the computer it is there.
-use board::{Branch, Ctx, Figures, Kind, Level, Part, PartSpec, PinId, Severity};
+use board::{Branch, Ctx, Figures, Kind, Level, Ns, Part, PartSpec, PinId, Severity};
 use serde_json::Value;
+
+/// Clock modules start within 10 ms or so.
+const CLOCK_TIME: Ns = 100_000_000;
+const CLOCK_IS_DUE: u32 = u32::MAX;
 
 /// USB 2.0, 7.1.5: pull-up of a full-speed device; a high-speed one starts like that too.
 const PULL_UP: f64 = 1.5e3;
@@ -20,6 +24,8 @@ pub(crate) struct UsbFront {
     regulator_max: f64,
     /// 0 for chips that make their own clock.
     crystal_hz: f64,
+    /// A clock that was not there at power-on has had its time to start.
+    clock_is_due: bool,
     reference_ohms: f64,
     pin_pull_up: f64,
     /// What signal pins and the VBUS pin survive, 0 when the entry does not say.
@@ -60,6 +66,7 @@ impl UsbFront {
             regulator: [figures.range("regulator_input")[0], figures.number("regulator_volts")],
             regulator_max: figures.range("regulator_input")[1],
             crystal_hz: figures.number("crystal_hz"),
+            clock_is_due: false,
             reference_ohms: figures.number("reference_ohms"),
             pin_pull_up: figures.value("pull_up_ohms").and_then(Value::as_f64).unwrap_or(PIN_PULL_UP),
             pin_volts_max: ["pin_volts_max", "vbus_volts_max"].map(|key| figures.number(key)),
@@ -140,7 +147,8 @@ impl UsbFront {
         self.powered = on;
         if !on {
             // the fabric released every pin, also the regulator's
-            (self.regulating, self.attached) = (None, false);
+            (self.regulating, self.attached, self.clock_is_due) = (None, false, false);
+            ctx.cancel(CLOCK_IS_DUE);
             if let Some((_, branch)) = self.pull_up {
                 ctx.open_branch(branch);
             }
@@ -162,12 +170,16 @@ impl UsbFront {
         let released = self.reset.is_none_or(|pin| ctx.level(pin) != Level::Low);
         let hz = self.clock.and_then(|pin| ctx.crystal_hz(pin));
         let clocked = self.crystal_hz <= 0.0 || hz.is_some_and(|hz| (hz / self.crystal_hz - 1.0).abs() < 0.0025);
-        if !clocked && self.powered {
+        // a clock module needs some milliseconds to start
+        let may_come = hz.is_none() && !self.clock_is_due && self.clock.is_some_and(|pin| ctx.pins_connected(pin) > 0);
+        if !clocked && self.powered && may_come {
+            ctx.after(CLOCK_TIME, CLOCK_IS_DUE);
+        } else if !clocked && self.powered {
             let (name, needs) = (&self.reference, self.crystal_hz / 1e6);
             ctx.report(Severity::Error, Kind::Silent, &[name], || {
                 let there = hz.map_or_else(|| "none".to_string(), |hz| format!("one with {:.3} MHz", hz / 1e6));
                 format!(
-                    "{name} needs a {needs:.0} MHz crystal between OSCI and OSCO and finds {there}: the computer never sees it"
+                    "{name} needs a {needs:.0} MHz crystal between OSCI and OSCO, or such a clock at OSCI, and finds {there}: the computer never sees it"
                 )
             });
         }
@@ -197,6 +209,18 @@ impl UsbFront {
     pub fn sees_host(&self, ctx: &Ctx) -> bool {
         let Some((plus, minus)) = self.data else { return false };
         self.attached && ctx.level(plus) == Level::High && ctx.level(minus) == Level::Low
+    }
+    /// The timer of this half of the chip. The models do not use this number.
+    pub fn on_timer(&mut self, ctx: &mut Ctx, token: u32) -> bool {
+        if token != CLOCK_IS_DUE {
+            return false;
+        }
+        self.clock_is_due = true;
+        self.update(ctx);
+        true
+    }
+    pub fn is_clock(&self, pin: PinId) -> bool {
+        self.clock == Some(pin)
     }
     /// A pin that takes it off the bus and puts it back.
     pub fn is_switch(&self, pin: PinId) -> bool {

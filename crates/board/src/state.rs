@@ -150,6 +150,8 @@ pub(crate) struct Core {
     pub depths: Vec<u32>,
     /// Since when each net leaves parts without the supply they need.
     pub lacking: Vec<Option<Ns>>,
+    /// Parts that do nothing here, though they do on the real board.
+    pub unknown: Vec<crate::unknown::Unknown>,
     /// Collected until all parts have started, then built into `paths`.
     pub joins: Vec<Join>,
     /// Parts to call when a net moves: those with `settle`, and those supplied from it.
@@ -162,6 +164,8 @@ pub(crate) struct Core {
     timers: BinaryHeap<Reverse<(Ns, u64, PartId, u32)>>,
     timer_sequence: u64,
     pub findings: Vec<Finding>,
+    /// For each finding the nets of the single pins it is about.
+    pub found_at: Vec<Vec<u32>>,
     /// Keyed by a hash of code and refs, so that counting a repeat allocates nothing.
     finding_index: HashMap<u64, usize, BuildHasherDefault<DefaultHasher>>,
     /// Nets to look at for electrical abuse once everything has settled.
@@ -233,6 +237,7 @@ impl Core {
             paths: Paths::default(),
             depths: Vec::new(),
             lacking: Vec::new(),
+            unknown: Vec::new(),
             joins: Vec::new(),
             electrical_on: Lists::default(),
             supplied_by: Lists::default(),
@@ -241,6 +246,7 @@ impl Core {
             timers: BinaryHeap::new(),
             timer_sequence: 0,
             findings: Vec::new(),
+            found_at: Vec::new(),
             finding_index: HashMap::default(),
             suspects: Vec::new(),
             later: Vec::new(),
@@ -386,6 +392,7 @@ impl Core {
             return;
         }
         let finding = self.finding(severity, kind, refs, story().into());
+        let pins = self.nets_at_pins(refs);
         match self.finding_index.entry(finding_key(kind, refs)) {
             // it got worse
             Entry::Occupied(entry) => {
@@ -395,6 +402,7 @@ impl Core {
             Entry::Vacant(entry) => {
                 entry.insert(self.findings.len());
                 self.findings.push(finding);
+                self.found_at.push(pins);
             }
         }
         self.find_causes();
@@ -434,19 +442,23 @@ impl Core {
             |(a, b, _): &&(u32, u32, f64)| (*a == net && self.solver.is_ground(*b)) || (*b == net && self.solver.is_ground(*a));
         self.capacitors.iter().filter(to_ground).map(|(.., farads)| farads).sum()
     }
+    /// Also behind the resistor that many designs have at the output of the amplifier, to spare the crystal.
     pub fn crystal_hz(&self, pin: PinId) -> Option<f64> {
-        let net = self.net(pin);
+        self.own_crystal_hz(pin).or_else(|| self.clock_at(pin).map(crate::Clock::hz))
+    }
+    fn own_crystal_hz(&self, pin: PinId) -> Option<f64> {
+        let wire = self.signal(pin);
         let part = self.pins[pin.0 as usize].part;
         self.crystals.iter().find_map(|(a, b, hz)| {
-            let far = match net {
+            let far = match wire {
                 NONE => return None,
-                n if n == *a => *b,
-                n if n == *b => *a,
+                n if n == self.paths.signal_of(*a) => self.paths.signal_of(*b),
+                n if n == self.paths.signal_of(*b) => self.paths.signal_of(*a),
                 _ => return None,
             };
             // it only oscillates if the chip's amplifier sees both electrodes
-            let returns = self.solver.net_pins.of(far).iter().any(|p| *p != pin.0 && self.pins[*p as usize].part == part);
-            (far != net && returns && *hz > 0.0).then_some(*hz)
+            let returns = self.paths.signal_pins.of(far).iter().any(|p| *p != pin.0 && self.pins[*p as usize].part == part);
+            (far != wire && returns && *hz > 0.0).then_some(*hz)
         })
     }
 }
