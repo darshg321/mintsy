@@ -32,7 +32,12 @@ fn a_sketch_goes_in_over_usb_and_talks() {
     session.start(&command);
     session.hears("bytes of flash verified");
     session.ends();
+    // opening the port resets the board, and for a second its boot loader takes what is sent, as on a real one
+    let hears = |text: &str| {
+        let heard = session.ask("serial read", &json!({ "until": text, "seconds": 5 }));
+        assert_eq!(heard["found"], true, "{text}: {heard}");
+    };
+    hears("hello from pin 13");
     session.ask("serial write", &json!({ "text": "Nano" }));
-    let heard = session.ask("serial read", &json!({ "until": "got Nano", "seconds": 5 }));
-    assert_eq!(heard["found"], true, "{heard}");
+    hears("got Nano");
 }
