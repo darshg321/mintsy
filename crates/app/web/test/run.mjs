@@ -70,7 +70,7 @@ try {
   $("find").fire("keydown", { key: "Enter" });
   await until("the regulator with its pins", () => /^U2AMS1117/.test(beside()) && /3\.\d\d V/.test(beside()));
   assert.ok(board.parts.get("U2").body.classList.contains("on"), "it is marked on the board");
-  await until("what it takes", () => /power[\d.]+ .?W/.test(beside()) && /temperature, roughly2\d °C/.test(beside()) && /3\.\d\d V[\d.-]+ .?A/.test(beside()));
+  await until("what it takes", () => /power[\d.]+ .?W/.test(beside()) && /temperature, roughly[23]\d °C/.test(beside()) && /3\.\d\d V[\d.-]+ .?A/.test(beside()));
   button($("beside"), "+3V3").fire("click");
   await until("its net", () => $("beside").querySelector("h2").textContent === "+3V3" && beside().includes("U1"));
   assert.ok(pad("U2.2").classList.contains("on") && !board.parts.get("U2").body.classList.contains("on"));

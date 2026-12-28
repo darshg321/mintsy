@@ -22,6 +22,7 @@ mod rcc;
 mod rtc;
 mod soc;
 mod spi;
+mod supply;
 #[cfg(test)]
 mod tests;
 mod timer;
@@ -46,9 +47,11 @@ pub const STM32F405: Model = Model {
     ..Model::CHIP
 };
 
-fn new(_: &PartSpec, board: &mut Box<Fabric>, part: PartId, program: Option<&Path>) -> Result<Box<dyn Processor>, String> {
+fn new(spec: &PartSpec, board: &mut Box<Fabric>, part: PartId, program: Option<&Path>) -> Result<Box<dyn Processor>, String> {
     let firmware = program.map(Firmware::load).transpose()?;
-    Ok(Box::new(Stm32f4::new(board, part, firmware.as_ref())?))
+    let mut chip = Stm32f4::new(board, part, firmware.as_ref())?;
+    chip.set_figures(spec);
+    Ok(Box::new(chip))
 }
 
 board::module! { processors: { &STM32F405 => new } }

@@ -138,7 +138,7 @@ impl Fabric {
     /// it is free.
     fn play<E: Iterator<Item = (Ns, bool)>>(&mut self, sender: PinId, high: bool, edges: impl FnOnce(Ns) -> E) {
         let index = self.core.plays.iter().position(|play| play.sender == sender).unwrap_or_else(|| {
-            let (rest, signal) = (self.core.solver.drives[sender.0 as usize], self.core.signal(sender));
+            let (rest, signal) = (self.core.solver.asked(sender.0 as usize), self.core.signal(sender));
             let other = if high { self.core.info(sender).io_volts } else { 0.0 };
             self.core.plays.push(Play { sender, signal, rest, other, edges: VecDeque::new() });
             self.core.plays.len() - 1
@@ -188,7 +188,7 @@ impl Fabric {
         let (stamp, signal) = (self.core.at, self.core.signal(sck));
         let start = self.after_spi(sck).unwrap_or(stamp);
         let time = |half: u64| start + half * 500_000_000 / u64::from(hz.max(1));
-        let resting = [Some(sck), mosi].map(|pin| pin.map(|pin| (pin, self.core.solver.drives[pin.0 as usize])));
+        let resting = [Some(sck), mosi].map(|pin| pin.map(|pin| (pin, self.core.solver.asked(pin.0 as usize))));
         let volts = self.core.info(sck).io_volts;
         let drive = |high: bool| strong(if high { volts } else { 0.0 });
         let (idle, late) = (mode & 2 != 0, mode & 1 != 0);

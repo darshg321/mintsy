@@ -1,11 +1,16 @@
 //! Looks for mistakes in an entry. A typo in a role name would silently leave a chip pin dead, so be strict.
-use crate::entry::{Cell, Entry, Match, Package, Trust};
+use crate::entry::{Cell, Cite, Entry, Match, Package, Trust};
 use crate::logic::{self, Row};
 use crate::models::{self, Model};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use toml::de::{DeTable, DeValue};
+use toml::{Table, Value};
 
+/// Stands in an entry where somebody still has to write something. `parts new` leaves it there.
+pub(crate) const OPEN: &str = "?";
+
+#[derive(Debug, Clone, PartialEq)]
 enum Step {
     Key(String),
     Index(usize),
@@ -74,9 +79,41 @@ impl Problem {
     }
 }
 
-/// The first mistake, `None` when there is none.
-pub(crate) fn problem(entry: &Entry) -> Option<Problem> {
-    check(entry).err()
+/// Every mistake that can be seen, the most basic ones first. `text` is that of the file.
+pub(crate) fn problems(entry: &Entry, text: &str) -> Vec<Problem> {
+    let mut found = Vec::new();
+    if text.contains("\"?\"")
+        && let Ok(table) = text.parse::<Table>()
+    {
+        table.iter().for_each(|(key, value)| open_places(value, &[Step::from(key)], &mut found));
+    }
+    let open = found.len();
+    let mut note = |checked: Checked| {
+        // what is not written yet is one problem, not two
+        found.extend(checked.err().filter(|problem| !found[..open].iter().any(|open| open.path == problem.path)));
+    };
+    check(entry, &mut note);
+    found
+}
+
+/// Where something is still to be filled in. Without page and quote an entry works, so `verify` asks for them.
+fn open_places(value: &Value, path: &[Step], found: &mut Vec<Problem>) {
+    match value {
+        Value::String(text) if text == OPEN => {
+            found.push(Problem { path: path.to_vec(), message: "is still to be filled in".to_owned() });
+        }
+        // a figure without a value is one open place, whatever else it lacks
+        Value::Table(table) if table.get("value").is_some_and(|value| value.as_str() == Some(OPEN)) => {
+            found.push(Problem { path: path.to_vec(), message: "is still to be filled in".to_owned() });
+        }
+        Value::Table(table) => {
+            for (key, value) in table.iter().filter(|(key, _)| !["quote", "page", "derived"].contains(&key.as_str())) {
+                open_places(value, &step(path, at![key]), found);
+            }
+        }
+        Value::Array(list) => list.iter().enumerate().for_each(|(at, value)| open_places(value, &step(path, at![at]), found)),
+        _ => {}
+    }
 }
 
 type Checked = Result<(), Problem>;
@@ -85,7 +122,56 @@ fn fail(path: Vec<Step>, message: impl Into<String>) -> Checked {
     Err(Problem { path, message: message.into() })
 }
 
-fn check(entry: &Entry) -> Checked {
+fn check(entry: &Entry, note: &mut dyn FnMut(Checked)) {
+    note(names(entry));
+    datasheets(entry, note);
+    for (name, figure) in &entry.rules {
+        note(sourced(entry, &figure.cite(), at!["rules", name], "value"));
+    }
+    for (index, package) in entry.package.iter().enumerate() {
+        note(known_document(entry, &package.cite(), at!["package", index, "datasheet"]));
+    }
+    for (index, cell) in entry.cell.iter().enumerate() {
+        note(known_document(entry, &cell.cite(), at!["cell", index, "datasheet"]));
+    }
+    if !entry.family.is_empty() {
+        return note(family(entry));
+    }
+    // Opening the library must not load every model there is. Entries are held against models that are at hand; `Library::rule`,
+    // `parts check` and the tests load the others first.
+    let external = models::known(&entry.model).is_some_and(|model| model.external);
+    let unknown = models::known(&entry.model).is_none() && loader::promised(&entry.model);
+    if entry.matches.is_empty() && !external && !unknown {
+        note(fail(at!["match"], "is missing: nothing says how to recognise the part"));
+    }
+    if external {
+        note(needs(entry, None, at!["model"]));
+    }
+    for (index, own) in entry.matches.iter().enumerate() {
+        for (name, figure) in &own.rules {
+            note(sourced(entry, &figure.cite(), at!["match", index, "rules", name], ""));
+        }
+        note(one_match(entry, own, index));
+    }
+}
+
+/// A figure says where it is from. `field`: what to point at.
+fn sourced(entry: &Entry, cite: &Cite, path: Vec<Step>, field: &str) -> Checked {
+    if cite.source.is_empty() && !entry.generic {
+        let path = if field.is_empty() { path } else { step(&path, at![field]) };
+        return fail(path, "needs a source: the table or page of the datasheet it comes from");
+    }
+    known_document(entry, cite, step(&path, at!["datasheet"]))
+}
+fn known_document(entry: &Entry, cite: &Cite, path: Vec<Step>) -> Checked {
+    if cite.datasheet.is_empty() || entry.datasheet.iter().any(|sheet| sheet.title == cite.datasheet) {
+        return Ok(());
+    }
+    let titles: Vec<&str> = entry.datasheet.iter().map(|sheet| sheet.title.as_str()).collect();
+    fail(path, format!("is no title of a [[datasheet]] here. There are: {}", titles.join(", ")))
+}
+
+fn names(entry: &Entry) -> Checked {
     let is_id = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
     if entry.id.is_empty() || !entry.id.chars().all(is_id) {
         return fail(at!["name"], "the file name may only have lower-case letters, digits and dashes");
@@ -93,50 +179,34 @@ fn check(entry: &Entry) -> Checked {
     if entry.name.trim().is_empty() {
         return fail(at!["name"], "is empty");
     }
-    datasheets(entry)?;
-    for (name, figure) in &entry.rules {
-        if figure.source.is_empty() && !entry.generic {
-            return fail(at!["rules", name, "value"], "needs a source: the table or page of the datasheet it comes from");
-        }
-    }
-    if !entry.family.is_empty() {
-        return family(entry);
-    }
-    // Opening the library must not load every model there is. Entries are held against models that are at hand; `parts check`
-    // and the tests load the others first.
-    let external = models::known(&entry.model).is_some_and(|model| model.external);
-    let unknown = models::known(&entry.model).is_none() && loader::promised(&entry.model);
-    if entry.matches.is_empty() && !external && !unknown {
-        return fail(at!["match"], "is missing: nothing says how to recognise the part");
-    }
-    if external {
-        needs(entry, None, at!["model"])?;
-    }
-    entry.matches.iter().enumerate().try_for_each(|(index, own)| one_match(entry, own, index))
+    Ok(())
 }
 
-fn datasheets(entry: &Entry) -> Checked {
+fn datasheets(entry: &Entry, note: &mut dyn FnMut(Checked)) {
     if entry.generic {
-        return match entry.status {
-            Trust::Assumed => Ok(()),
-            _ => fail(at!["status"], "must be \"assumed\" for a generic entry: it stands for parts nobody has looked at"),
-        };
+        if entry.status != Trust::Assumed {
+            note(fail(at!["status"], "must be \"assumed\" for a generic entry: it stands for parts nobody has looked at"));
+        }
+        return;
     }
     if entry.datasheet.is_empty() && entry.status != Trust::Assumed {
-        return fail(at!["datasheet"], "is missing. Without one the status can only be \"assumed\"");
+        note(fail(at!["datasheet"], "is missing. Without one the status can only be \"assumed\""));
     }
     for (index, sheet) in entry.datasheet.iter().enumerate() {
         if sheet.title.trim().is_empty() {
-            return fail(at!["datasheet", index, "title"], "is empty");
+            note(fail(at!["datasheet", index, "title"], "is empty"));
         }
         if !sheet.url.starts_with("http") {
-            return fail(at!["datasheet", index, "url"], "is no web address");
+            note(fail(at!["datasheet", index, "url"], "is no web address"));
         }
         if !sheet.sha256.is_empty() && (sheet.sha256.len() != 64 || !sheet.sha256.bytes().all(|b| b.is_ascii_hexdigit())) {
-            return fail(at!["datasheet", index, "sha256"], "is not 64 hexadecimal digits");
+            note(fail(at!["datasheet", index, "sha256"], "is not 64 hexadecimal digits"));
+        }
+        let is_name = |file: &str| file.ends_with(".pdf") && !file.starts_with('.') && !file.contains(['/', '\\']);
+        if !sheet.file.is_empty() && !is_name(&sheet.file) {
+            note(fail(at!["datasheet", index, "file"], "is not the name of a PDF file in library/datasheets/"));
         }
     }
-    Ok(())
 }
 
 fn family(entry: &Entry) -> Checked {
@@ -192,11 +262,6 @@ fn one_match(entry: &Entry, own: &Match, index: usize) -> Checked {
     if own.when.is_empty() {
         return fail(at!["match", index, "when"], "is empty, so it never matches");
     }
-    for (name, figure) in &own.rules {
-        if figure.source.is_empty() && !entry.generic {
-            return fail(at!["match", index, "rules", name], "needs a source: the table or page of the datasheet it comes from");
-        }
-    }
     let path = if own.model.is_empty() { at!["model"] } else { at!["match", index, "model"] };
     needs(entry, Some(own), path)?;
     let rule = entry.resolve(own);
@@ -221,11 +286,7 @@ fn one_match(entry: &Entry, own: &Match, index: usize) -> Checked {
 }
 
 fn step(path: &[Step], more: Vec<Step>) -> Vec<Step> {
-    let copy = path.iter().map(|step| match step {
-        Step::Key(key) => Step::Key(key.clone()),
-        Step::Index(index) => Step::Index(*index),
-    });
-    copy.chain(more).collect()
+    path.iter().cloned().chain(more).collect()
 }
 
 /// `named`: where it is written -> the role.

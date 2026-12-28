@@ -1,0 +1,44 @@
+name = "TMP117"
+description = "Digital temperature sensor, 16 bit, I2C and SMBus"
+manufacturer = "Texas Instruments"
+parts = ["TMP117MAIDRVR", "TMP117AIDRVR", "TMP117AIDRVRG4", "TMP117NAIDRVR"]
+status = "tested"
+leaves_out = "accuracy, noise, self-heating, supply current, the 1.8 V that it needs above 70 °C, bus timeout, the unique ID in EEPROM1 to EEPROM3 (they start at 0), wear of the EEPROM"
+model = "TMP117"
+
+[[datasheet]]
+title = "SNOSD82D TMP117"
+revision = "D, September 2022"
+url = "https://www.ti.com/lit/ds/symlink/tmp117.pdf"
+sha256 = "78212e91e478035a91165397a8de8a90bfc776759dc445243c033537f0c4b789"
+
+[functions]
+VDD = ["V+"]
+
+[rules]
+supply = { value = [1.7, 5.5], page = 5, source = "section 6.3, up to 70 °C", quote = "V+ Supply voltage, TA = -55 °C to 70 °C 1.7 5.5 V" }
+supply_max = { value = 6.0, page = 5, source = "section 6.1", quote = "Supply voltage V+ –0.3 6 V" }
+signal_max = { value = 6.0, page = 5, source = "section 6.1, whatever the supply", quote = "Voltage at SCL, SDA, ALERT and ADD0 –0.3 6 V" }
+input_levels = { value = [0.3, 0.7], page = 6, source = "section 6.5: VIL and VIH as shares of V+", quote = ["VIL Input logic low level SCL, SDA 0.3 * (V+)", "VIH Input logic high level SCL, SDA 0.7 * (V+)"] }
+i2c_addresses = { value = [0x48, 0x49, 0x4A, 0x4B], page = 21, source = "table 7-2, ADD0 at ground, V+, SDA and SCL", quote = ["1001000x Ground", "1001001x V+", "1001010x SDA", "1001011x SCL"], derived = "binary 1001000 to 1001011 is 0x48 to 0x4B, 72 to 75" }
+power_up_us = { value = 1500, page = 12, source = "section 7.3.1; it answers reads meanwhile, page 18", quote = "the device requires 1.5 ms to power up" }
+soft_reset_us = { value = 2000, page = 28, source = "table 7-6", quote = "triggers software reset with a duration of 2 ms" }
+conversion_us = { value = 15500, page = 6, source = "section 6.5, typical", quote = "Conversion time One-shot mode 13 15.5 17.5 ms" }
+averages = { value = [1, 8, 32, 64], page = 27, source = "table 7-6, by AVG", quote = ["00: No averaging", "01: 8 Averaged conversions", "10: 32 averaged conversions", "11: 64 averaged conversions"], derived = "no averaging is one conversion" }
+cycle_us = { value = [15500, 125000, 250000, 500000, 1000000, 4000000, 8000000, 16000000], page = 28, source = "table 7-7, by CONV without averaging", quote = ["000 15.5 ms", "001 125 ms", "010 250 ms", "011 500 ms", "100 1s", "101 4s", "110 8s", "111 16 s"] }
+shortest_cycle_us = { value = [15500, 125000, 500000, 1000000], page = 28, source = "table 7-7, by AVG in the row of CONV 000: no cycle is shorter", quote = "000 15.5 ms 125 ms 500 ms 1s" }
+program_us = { value = 7000, page = 7, source = "section 6.6, typical", quote = "Programming time 7 ms" }
+factory = { value = [0x0220, 0x6000, 0x8000, 0x0000], page = 25, source = "table 7-3: configuration, high limit, low limit, offset", quote = ["01h R/W 0220h", "02h R/W 6000h", "03h R/W 8000h", "07h R/W 0000h"] }
+chip_id = { value = 0x0117, page = 25, source = "table 7-3", quote = "0Fh R 0117h Device_ID" }
+step_c = { value = 0.0078125, page = 13, source = "table 7-1", quote = "0.0078125 °C RESOLUTION" }
+temperature_range = { value = [-55, 150], page = 5, source = "section 6.3", quote = "TA Operating free-air temperature –55 150 °C" }
+
+[[package]]
+footprint = ["*WSON-6*"]
+page = 4
+source = "table 5-1, column WSON; pad 7 is the thermal pad of figure 5-1"
+quote = ["ADD0 4", "ALERT 3", "GND 2", "SCL 1", "SDA 6", "V+ 5"]
+pads = { 1 = "SCL", 2 = "GND", 3 = "ALERT", 4 = "ADD0", 5 = "VDD", 6 = "SDA", 7 = "EP" }
+
+[[match]]
+when = [{ id = ["TMP117*"] }]
