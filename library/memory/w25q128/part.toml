@@ -4,7 +4,8 @@ manufacturer = "Winbond"
 parts = ["W25Q128JVSIQ", "W25Q128JVPIQ"]
 lcsc = ["C190862", "C97521"]
 status = "verified"
-leaves_out = "wear, read errors, quad transfers on the wires (their timing only), deep detail of the SFDP table"
+checked = "2026-12-28, by agent facts-a"
+leaves_out = "wear, read errors, the current while it is read (8 to 12 mA), quad transfers on the wires (their timing only), deep detail of the SFDP table"
 model = "W25Q128"
 
 [[datasheet]]
@@ -24,31 +25,34 @@ WP = ["IO2"]
 HOLD = ["IO3", "HOLD*", "RESET"]
 
 [rules]
-supply = { value = [2.7, 3.6], source = "section 9.2" }
-supply_max = { value = 4.6, source = "section 9.1" }
-signal_headroom = { value = 0.4, source = "section 9.1: signals up to VCC + 0.4 V" }
-input_levels = { value = [0.3, 0.7], source = "section 9.4: VIL and VIH as shares of VCC" }
-max_hz = { value = 133000000, source = "section 9.6, 3.0 to 3.6 V" }
-max_hz_low_supply = { value = 104000000, source = "section 9.6, 2.7 to 3.0 V" }
-max_hz_read = { value = 50000000, source = "section 9.6, instruction 03h" }
-first_select_us = { value = 20, source = "section 9.3, tVSL" }
-first_write_us = { value = 5000, source = "section 9.3, tPUW" }
-power_down_us = { value = 3, source = "section 9.6, tDP" }
-wake_us = { value = 3, source = "section 9.6, tRES1" }
-suspend_us = { value = 20, source = "section 9.6, tSUS" }
-reset_us = { value = 30, source = "section 9.6, tRST" }
-write_status_us = { value = 10000, source = "section 9.6, tW" }
-page_program_us = { value = 400, source = "section 9.6, tPP typical" }
-erase_4k_us = { value = 45000, source = "section 9.6, tSE typical" }
-erase_32k_us = { value = 120000, source = "section 9.6, tBE1 typical" }
-erase_64k_us = { value = 150000, source = "section 9.6, tBE2 typical" }
-erase_chip_us = { value = 40000000, source = "section 9.6, tCE typical" }
+supply = { value = [2.7, 3.6], page = 61, source = "section 9.2, over both clock ranges", quote = ["FR = 104MHz, fR = 50MHz 2.7 3.0 V", "FR = 133MHz, fR = 50MHz 3.0 3.6 V"] }
+supply_max = { value = 4.6, page = 61, source = "section 9.1", quote = "Supply Voltage VCC –0.6 to 4.6 V" }
+signal_headroom = { value = 0.4, page = 61, source = "section 9.1", quote = "Voltage Applied to Any Pin VIO Relative to Ground –0.6 to VCC+0.4 V" }
+input_levels = { value = [0.3, 0.7], page = 63, source = "section 9.4: VIL and VIH as shares of VCC", quote = ["Input Low Voltage VIL –0.5 VCC x 0.3 V", "Input High Voltage VIH VCC x 0.7 VCC + 0.4 V"] }
+max_hz = { value = 133000000, page = 65, source = "section 9.6, 3.0 to 3.6 V", quote = "Clock frequency except for Read Data (03h) FR fC1 D.C. 133 MHz" }
+max_hz_low_supply = { value = 104000000, page = 65, source = "section 9.6, 2.7 to 3.0 V", quote = "Clock frequency except for Read Data (03h) FR fC2 D.C. 104 MHz" }
+max_hz_read = { value = 50000000, page = 65, source = "section 9.6", quote = "Clock frequency for Read Data instruction (03h) fR D.C. 50 MHz" }
+first_select_us = { value = 20, page = 62, source = "section 9.3", quote = "VCC (min) to /CS Low tVSL(1) 20 µs" }
+first_write_us = { value = 5000, page = 62, source = "section 9.3", quote = "Time Delay Before Write Instruction tPUW (1) 5 ms" }
+power_down_us = { value = 3, page = 66, source = "section 9.6", quote = "/CS High to Power-down Mode tDP(2) 3 µs" }
+wake_us = { value = 3, page = 66, source = "section 9.6", quote = "/CS High to Standby Mode without ID Read tRES1(2) 3 µs" }
+suspend_us = { value = 20, page = 66, source = "section 9.6", quote = "/CS High to next Instruction after Suspend tSUS(2) 20 µs" }
+reset_us = { value = 30, page = 66, source = "section 9.6", quote = "/CS High to next Instruction after Reset tRST(2) 30 µs" }
+write_status_us = { value = 10000, page = 66, source = "section 9.6, typical; 15 ms at most", quote = "Write Status Register Time tW 10 15 ms" }
+page_program_us = { value = 400, page = 66, source = "section 9.6, typical; 3 ms at most", quote = "Page Program Time tPP 0.4 3 ms" }
+erase_4k_us = { value = 45000, page = 66, source = "section 9.6, typical; 400 ms at most", quote = "Sector Erase Time (4KB) tSE 45 400 ms" }
+erase_32k_us = { value = 120000, page = 66, source = "section 9.6, typical; 1.6 s at most", quote = "Block Erase Time (32KB) tBE1 120 1,600 ms" }
+erase_64k_us = { value = 150000, page = 66, source = "section 9.6, typical; 2 s at most", quote = "Block Erase Time (64KB) tBE2 150 2,000 ms" }
+erase_chip_us = { value = 40000000, page = 66, source = "section 9.6, typical; 200 s at most", quote = "Chip Erase Time tCE 40 200 s" }
 standby_ua = { value = 10, page = 63, source = "section 9.4, ICC1, typical", quote = "Standby Current ICC1 10 60 µA" }
 power_down_ua = { value = 1, page = 63, source = "section 9.4, ICC2, typical", quote = "Power-down Current ICC2 1 20 µA" }
 write_ua = { value = 20000, page = 63, source = "section 9.4, ICC4 to ICC7, typical: status write, page program and all erases", quote = "Current Page Program ICC5 /CS = VCC 20 25 mA" }
 
 [[package]]
 footprint = ["*SOIC-8*", "*SOP-8*", "*WSON-8*"]
+page = 6
+source = "section 3.3"
+quote = ["1 /CS", "2 DO (IO1)", "3 /WP (IO2)", "4 GND", "5 DI (IO0)", "6 CLK", "7 ... /HOLD or /RESET", "8 VCC"]
 pads = { 1 = "CS", 2 = "DO", 3 = "WP", 4 = "GND", 5 = "DI", 6 = "CLK", 7 = "HOLD", 8 = "VCC" }
 
 [[match]]

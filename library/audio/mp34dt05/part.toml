@@ -4,7 +4,8 @@ manufacturer = "STMicroelectronics"
 parts = ["MP34DT05TR-A", "MP34DT05-A"]
 lcsc = ["C2688664"]
 status = "tested"
-leaves_out = "frequency response, distortion near the overload point, supply current; the modulator is of second order"
+checked = "2026-12-28, by agent facts-a"
+leaves_out = "frequency response, distortion near the overload point, that it takes less current asleep; the modulator is of second order"
 model = "PdmMic"
 
 [[datasheet]]
@@ -18,20 +19,24 @@ DATA = ["DOUT"]
 LR = ["L/R"]
 
 [rules]
-supply = { value = [1.6, 3.6], source = "table 2" }
-supply_max = { value = 5.0, source = "table 5" }
-input_levels = { value = [0.35, 0.65], source = "table 2, VIOL and VIOH" }
-clock_hz = { value = [1200000, 3250000], source = "table 4, normal mode" }
-sleep_hz = { value = 230000, source = "table 4, power-down mode" }
-sensitivity_dbfs = { value = -26, source = "table 2" }
-snr_db = { value = 64, source = "table 2" }
-dc_offset = { value = 0.0, source = "not in the data sheet" }
-wake_us = { value = 10000, source = "table 2, turn-on time from the first clock edge" }
-start_us = { value = 0, source = "part of the turn-on time" }
-side_pull_down = { value = 200000, source = "8.1: L/R is connected to GND through 200k inside" }
+supply = { value = [1.6, 3.6], page = 3, source = "table 2", quote = "Vdd Supply voltage 1.6 1.8 3.6 V" }
+supply_max = { value = 5.0, page = 11, source = "table 5", quote = "Vdd Supply voltage -0.3 to 5 V" }
+input_levels = { value = [0.35, 0.65], page = 3, source = "table 2: shares of VDD", quote = ["VIOL Low-level logic input/output voltage Iout = 1 mA -0.3 0.35xVdd V", "VIOH High-level logic input/output voltage Iout = 1 mA 0.65xVdd Vdd+0.3 V"] }
+clock_hz = { value = [1200000, 3250000], page = 4, source = "table 4, normal mode", quote = "fCLK Clock frequency for normal mode 1.2 3.25 MHz" }
+sleep_hz = { value = 230000, page = 4, source = "table 4", quote = "fPD Clock frequency for power-down mode 0.23 MHz" }
+sensitivity_dbfs = { value = -26, page = 3, source = "table 2, typical", quote = "So Sensitivity -29 -26 -23 dBFS" }
+snr_db = { value = 64, page = 3, source = "table 2, typical", quote = "SNR Signal-to-noise ratio A-weighted @1 kHz, 94 dB SPL 64 dB(A)" }
+dc_offset = { value = 0.0, source = "not in the datasheet" }
+wake_us = { value = 10000, page = 3, source = "table 2, from the first clock edge", quote = "Ton Turn-on time(4) Specified by design - not tested in production 10 ms" }
+start_us = { value = 0, source = "not in the datasheet: part of the turn-on time" }
+side_pull_down = { value = 200000, page = 12, source = "section 8.1", quote = "internally connected to GND via a 200 kohm pull/down resistor" }
+supply_ua = { value = 650, page = 3, source = "table 2, at 1.8 V and 2.4 MHz, typical", quote = "Idd Current consumption in normal mode Mean value 650 µA" }
 
 [[package]]
 footprint = ["*MP34DT0*", "*LGA-4*"]
+page = 2
+source = "table 1"
+quote = ["1 Vdd", "2 LR", "3 CLK", "4 DOUT", "5 (ground ring) GND"]
 pads = { 1 = "VDD", 2 = "LR", 3 = "CLK", 4 = "DATA", 5 = "GND" }
 
 [[match]]

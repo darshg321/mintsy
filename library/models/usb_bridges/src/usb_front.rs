@@ -5,7 +5,8 @@ use serde_json::Value;
 
 /// USB 2.0, 7.1.5: pull-up of a full-speed device; a high-speed one starts like that too.
 const PULL_UP: f64 = 1.5e3;
-/// Pull-up of a signal pin that is an input. FT2232H datasheet, table 5.3: 40k to 190k, typically 75k. Others are alike.
+/// Pull-up of a signal pin that is an input, for entries that do not say. FT2232H datasheet, table 5.3: 40k to 190k,
+/// typically 75k.
 const PIN_PULL_UP: f64 = 75e3;
 /// Voltage of the current reference at REF. Only the resistor on it is of interest.
 const REFERENCE_VOLTS: f64 = 1.2;
@@ -20,8 +21,11 @@ pub(crate) struct UsbFront {
     /// 0 for chips that make their own clock.
     crystal_hz: f64,
     reference_ohms: f64,
+    pin_pull_up: f64,
     /// What signal pins and the VBUS pin survive, 0 when the entry does not say.
     pin_volts_max: [f64; 2],
+    /// Voltage at its VBUS pin from which it takes itself for plugged in, 0 when it does not look.
+    vbus_volts: f64,
 
     regulator_pins: Option<(PinId, PinId)>,
     /// What it puts out, `None` when off.
@@ -35,6 +39,8 @@ pub(crate) struct UsbFront {
     clock: Option<PinId>,
     current_reference: Option<PinId>,
     reset: Option<PinId>,
+    /// `None` in it: there is such a pin, and nothing is connected to it.
+    vbus: Option<Option<PinId>>,
     pub io_volts: f64,
     pub powered: bool,
     /// Its pull-up is on the bus.
@@ -55,7 +61,9 @@ impl UsbFront {
             regulator_max: figures.range("regulator_input")[1],
             crystal_hz: figures.number("crystal_hz"),
             reference_ohms: figures.number("reference_ohms"),
+            pin_pull_up: figures.value("pull_up_ohms").and_then(Value::as_f64).unwrap_or(PIN_PULL_UP),
             pin_volts_max: ["pin_volts_max", "vbus_volts_max"].map(|key| figures.number(key)),
+            vbus_volts: figures.number("vbus_volts"),
             regulator_pins: None,
             regulating: None,
             supply: None,
@@ -64,6 +72,7 @@ impl UsbFront {
             clock: None,
             current_reference: None,
             reset: None,
+            vbus: None,
             io_volts: 3.3,
             powered: false,
             attached: false,
@@ -76,6 +85,9 @@ impl UsbFront {
         [self.clock, self.current_reference, self.reset] = ["OSCI", "REF", "RESET"].map(|name| wired(ctx, name));
         if let Some(pin) = wired(ctx, "VBUS").filter(|_| self.pin_volts_max[1] > 0.0) {
             ctx.limit_volts(pin, -0.3, self.pin_volts_max[1]);
+        }
+        if self.vbus_volts > 0.0 {
+            self.vbus = ctx.pin("VBUS").map(|_| wired(ctx, "VBUS"));
         }
         self.supply = ["VCCIO", "VCC", "VREGOUT"].into_iter().find_map(|name| wired(ctx, name));
         let usb_supply = ["VPHY", "VCC", "VREGOUT", "VCCIO"].into_iter().find_map(|name| wired(ctx, name));
@@ -101,7 +113,7 @@ impl UsbFront {
     pub fn start_pins(&self, ctx: &mut Ctx, pins: impl IntoIterator<Item = PinId>) {
         for pin in pins {
             if let Some(supply) = self.supply {
-                ctx.pull(pin, supply, PIN_PULL_UP);
+                ctx.pull(pin, supply, self.pin_pull_up);
             }
             if self.pin_volts_max[0] > 0.0 {
                 ctx.limit_volts(pin, -0.3, self.pin_volts_max[0]);
@@ -137,6 +149,9 @@ impl UsbFront {
         }
         self.io_volts = ctx.pin("VCCIO").or_else(|| ctx.pin("VCC")).and_then(|pin| ctx.volts(pin)).unwrap_or(3.3);
         ctx.set_io(self.io_volts, 0.8, 2.0);
+        if let Some(Some(pin)) = self.vbus {
+            ctx.set_thresholds(pin, self.vbus_volts * 0.99, self.vbus_volts);
+        }
         if let Some(pin) = self.current_reference.filter(|_| self.reference_ohms > 0.0) {
             ctx.drive(pin, REFERENCE_VOLTS, 10.0);
         }
@@ -156,7 +171,14 @@ impl UsbFront {
                 )
             });
         }
-        let attached = self.powered && released && clocked;
+        let plugged = self.vbus.is_none_or(|pin| pin.is_some_and(|pin| ctx.level(pin) == Level::High));
+        if self.vbus == Some(None) && self.powered {
+            let name = &self.reference;
+            ctx.report(Severity::Error, Kind::Silent, &[name], || {
+                format!("{name} looks at its VBUS pin to know that it is plugged in, and nothing is connected to it: the computer may never see it")
+            });
+        }
+        let attached = self.powered && released && clocked && plugged;
         if attached != self.attached {
             self.attached = attached;
             match self.pull_up {
@@ -176,8 +198,9 @@ impl UsbFront {
         let Some((plus, minus)) = self.data else { return false };
         self.attached && ctx.level(plus) == Level::High && ctx.level(minus) == Level::Low
     }
-    pub fn is_reset(&self, pin: PinId) -> bool {
-        self.reset == Some(pin)
+    /// A pin that takes it off the bus and puts it back.
+    pub fn is_switch(&self, pin: PinId) -> bool {
+        self.reset == Some(pin) || self.vbus == Some(Some(pin))
     }
     pub fn is_data(&self, pin: PinId) -> bool {
         self.data.is_some_and(|(plus, minus)| pin == plus || pin == minus)

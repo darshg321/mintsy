@@ -3,6 +3,7 @@ description = "Levels and drive of the ACT family"
 family = "ACT"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current"
 
 [[datasheet]]
@@ -10,8 +11,13 @@ title = "SCAS535 (SN74ACT08)"
 url = "https://www.ti.com/lit/ds/symlink/sn74act08.pdf"
 sha256 = "b67982e87bb83673bd9ac9a9ced2aaf71371831dab06b7017d7931fc10e69689"
 
+[[datasheet]]
+title = "SCAS557 (SN74ACT14)"
+url = "https://www.ti.com/lit/ds/symlink/sn74act14.pdf"
+sha256 = "5de98c0c494d9b0d0dea621eadf0c144489a165ce70ba8798fd2eaccad4326a0"
+
 [rules]
-supply = { value = [4.5, 5.5], source = "Recommended Operating Conditions" }
-levels = { value = [{ from = 0, volts = [0.8, 2.0] }], source = "Recommended Operating Conditions: highest low and lowest high input from a supply of `from` volts, in volts or as a share of the supply" }
-ohms = { value = 15, source = "VOL and VOH at the rated current, as a resistance" }
-schmitt_volts = { value = [0.85, 1.55], source = "typical thresholds of Schmitt trigger inputs" }
+supply = { value = [4.5, 5.5], page = 4, source = "Recommended Operating Conditions", quote = "VCC Supply voltage 4.5 5.5 4.5 5.5 V" }
+levels = { value = [{ from = 0, volts = [0.8, 2.0] }], page = 4, source = "Recommended Operating Conditions: highest low and lowest high input from a supply of `from` volts, in volts or as a share of the supply", quote = ["VIH High-level input voltage 2 2 V", "VIL Low-level input voltage 0.8 0.8 V"] }
+ohms = { value = 15, page = 5, source = "VOL at most at 24 mA and 25 degrees, as a resistance", quote = ["VOL IOL = 24mA", "4.5V 0.36 0.5 0.44"], derived = "0.36 V / 24 mA = 15 ohms" }
+schmitt_volts = { value = [0.95, 1.6], page = 6, source = "typical thresholds of Schmitt trigger inputs, lower and upper, at 5 V", quote = ["VT+ 4.5 V 1.2 1.5 1.9", "5.5 V 1.4 1.7 2.1", "VT− 4.5 V 0.5 0.9 1.2", "5.5 V 0.6 1 1.4"], datasheet = "SCAS557 (SN74ACT14)", derived = "the middle of 0.9 V at 4.5 V and 1.0 V at 5.5 V, and of 1.5 V and 1.7 V" }

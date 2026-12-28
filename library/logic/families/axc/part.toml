@@ -3,6 +3,7 @@ description = "Levels and drive of the AXC family"
 family = "AXC"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current"
 
 [[datasheet]]
@@ -11,7 +12,7 @@ url = "https://www.ti.com/lit/ds/symlink/sn74axc8t245.pdf"
 sha256 = "6cf4003c438c0546fb86f0932613896197dd19a75bdb307f385eb6e75535126e"
 
 [rules]
-supply = { value = [0.65, 3.6], source = "Recommended Operating Conditions" }
-levels = { value = [{ from = 0, share = [0.3, 0.7] }, { from = 1.1, share = [0.35, 0.65] }, { from = 2.3, volts = [0.7, 1.6] }, { from = 3.0, volts = [0.8, 2.0] }], source = "Recommended Operating Conditions: highest low and lowest high input from a supply of `from` volts, in volts or as a share of the supply" }
-ohms = { value = 50, source = "VOL and VOH at the rated current, as a resistance" }
-input_max = { value = 4.2, source = "absolute maximum ratings, whatever the supply is" }
+supply = { value = [0.65, 3.6], page = 5, source = "Recommended Operating Conditions", quote = ["VCCA Supply voltage 0.65 3.6 V", "VCCB Supply voltage 0.65 3.6 V"] }
+levels = { value = [{ from = 0, share = [0.3, 0.7] }, { from = 1.1, share = [0.35, 0.65] }, { from = 2.3, volts = [0.7, 1.6] }, { from = 3.0, volts = [0.8, 2.0] }], page = 5, source = "Recommended Operating Conditions: highest low and lowest high input from a supply of `from` volts, in volts or as a share of the supply", quote = ["VCCI = 0.65V - 0.75V VCCI × 0.70", "VCCI = 1.1V - 1.95V VCCI × 0.65", "VCCI = 2.3V - 2.7V 1.6", "VCCI = 3V - 3.6V 2", "VCCI = 0.65V - 0.75V VCCI × 0.30", "VCCI = 1.1V - 1.95V VCCI × 0.35", "VCCI = 2.3V - 2.7V 0.7", "VCCI = 3V - 3.6V 0.8"] }
+ohms = { value = 58, page = 6, source = "VOL at most at 12 mA, as a resistance", quote = "IOL = 12mA 3V 3V 0.7 0.7", derived = "0.7 V / 12 mA = 58 ohms" }
+input_max = { value = 4.2, page = 4, source = "absolute maximum ratings, whatever the supply is", quote = "Input voltage, VI (2) I/O ports (B port) –0.5 4.2 V" }

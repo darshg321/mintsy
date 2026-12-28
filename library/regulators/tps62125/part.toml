@@ -4,6 +4,7 @@ description = "300 mA buck converter, 17 V"
 manufacturer = "Texas Instruments"
 parts = ["TPS62125DSGR"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "ripple, switching noise, soft start, losses beyond a fixed efficiency"
 model = "BuckSw"
 
@@ -19,17 +20,29 @@ FB = ["VFB", "VSENSE", "FEEDBACK"]
 EN = ["ENA", "ON", "CE", "SHDN"]
 VIN = ["IN", "PVIN", "AVIN"]
 GND = ["PGND", "AGND", "GNDPAD"]
-NC = ["BST", "BOOT", "VBST", "SS*", "COMP", "PG", "MODE*", "VOS", "NC*"]
+NC = ["EN_HYS", "BST", "BOOT", "VBST", "SS*", "COMP", "PG", "MODE*", "VOS", "NC*"]
 
 [rules]
-vref = { value = 0.808, source = "electrical characteristics, VREF_FB" }
-vin_min = { value = 3.0, source = "electrical characteristics" }
-vin_max = { value = 17.0, source = "electrical characteristics" }
-amps_max = { value = 0.75, source = "electrical characteristics, ILIMF" }
+vref = { value = 0.808, page = 5, source = "section 6.5, typical", quote = "Internal reference voltage of error VREF_FB 0.808 V" }
+vin_min = { value = 2.9, page = 5, source = "section 6.5, undervoltage lockout, rising, typical", quote = "Rising VIN 2.9 2.95 V" }
+uvlo_hysteresis = { value = 0.1, page = 5, source = "section 6.5, undervoltage lockout, typical", quote = "Falling VIN 2.8 2.85 V VUVLO Undervoltage lockout threshold Rising VIN 2.9 2.95 V", derived = "2.9 V - 2.8 V" }
+vin_rated = { value = 3.0, page = 4, source = "section 6.3", quote = "Supply voltage 3 17 V" }
+vin_max = { value = 17.0, page = 4, source = "section 6.3", quote = "Supply voltage 3 17 V" }
+vin_abs = { value = 20.0, page = 4, source = "section 6.1", quote = "VIN –0.3 20 V" }
+en_abs = { value = 20.0, page = 4, source = "section 6.1; it may not be above the input either", quote = ["VIN –0.3 20 V", "EN –0.3 VIN + 0.3 V"], derived = "as the input" }
+fb_abs = { value = 3.6, page = 4, source = "section 6.1", quote = "FB –0.3 3.6 V" }
+enable_volts = { value = 1.24, page = 5, source = "section 6.5, highest", quote = "EN pin threshold rising edge 1.16 1.20 1.24 V" }
+disable_volts = { value = 1.12, page = 5, source = "section 6.5, lowest", quote = "EN pin threshold falling edge 3 V ≤ V≤ 17 V 1.12 1.15 1.19 V" }
+en_float = { value = false, page = 3, source = "pin functions", quote = "This pin must be terminated", derived = "nothing inside decides; taken as off" }
+amps_max = { value = 0.75, page = 5, source = "section 6.5, high-side current limit, typical", quote = "Switch current limit high-side ILIMF VIN = 12 V 600 750 900 mA" }
+quiescent_ua = { value = 13, page = 5, source = "section 6.5, asleep, typical", quote = "IOUT = 0 mA, device not switching, EN = VIN, 13 23 µA" }
 
 [[package]]
 footprint = ["*WSON-8*", "*DSG*"]
-pads = { 1 = "GND", 2 = "VIN", 3 = "EN", 4 = "GND", 5 = "FB", 6 = "NC", 7 = "SW", 8 = "NC", 9 = "GND" }
+page = 3
+source = "pin functions; pad 9 is the exposed pad"
+quote = ["GND 1", "VIN 2", "EN 3", "EN_hys 4", "FB 5", "VOS 6", "SW 7", "PG 8"]
+pads = { 1 = "GND", 2 = "VIN", 3 = "EN", 4 = "NC", 5 = "FB", 6 = "NC", 7 = "SW", 8 = "NC", 9 = "GND" }
 
 [[match]]
 when = [{ id = ["TPS62125*"] }]

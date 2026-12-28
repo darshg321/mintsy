@@ -3,6 +3,7 @@ description = "500 mA LDO with enable, SOT-23-5"
 manufacturer = "Richtek"
 parts = ["RT9013-33GB", "RT9013-18GB"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "noise, transients, foldback of the current limit, heat"
 model = "Ldo"
 
@@ -20,13 +21,21 @@ GND = ["VSS"]
 NC = ["NC*", "BP", "BYP"]
 
 [rules]
-dropout = { value = 0.25, source = "features, at 500 mA" }
-vin_min = { value = 2.2, source = "recommended operating conditions" }
-vin_max = { value = 5.5, source = "recommended operating conditions" }
-amps_max = { value = 0.6, source = "electrical characteristics, current limit" }
+dropout = { value = 0.25, page = 3, source = "electrical characteristics, at 500 mA, typical", quote = "IOUT = 500mA, 2.7V ≤ VIN ≤ 5.5V -- 250 400" }
+vin_min = { value = 2.2, page = 3, source = "electrical characteristics", quote = "Input Voltage Range VIN 2.2 -- 5.5 V" }
+vin_max = { value = 5.5, page = 3, source = "electrical characteristics", quote = "Input Voltage Range VIN 2.2 -- 5.5 V" }
+vin_abs = { value = 6.0, page = 3, source = "absolute maximum ratings", quote = "Supply Input Voltage ... 6V" }
+en_abs = { value = 6.0, page = 3, source = "absolute maximum ratings", quote = "EN Input Voltage ... 6V" }
+amps_max = { value = 0.6, page = 3, source = "electrical characteristics, current limit, typical", quote = "RLOAD = 0Ω, 2.7V ≤ VIN ≤ 5.5V 0.5 0.6 0.85 A" }
+enable_volts = { value = 1.6, page = 4, source = "electrical characteristics, EN threshold", quote = "Logic-High VIH 1.6 -- 5.5" }
+disable_volts = { value = 0.6, page = 4, source = "electrical characteristics, EN threshold", quote = "Logic-Low VIL 0 -- 0.6" }
+quiescent_ua = { value = 25, page = 3, source = "electrical characteristics, typical", quote = "Quiescent Current (Note 5) IQ VEN = 5V, IOUT = 0mA -- 25 50 μA" }
 
 [[package]]
 footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-353*", "*SOT-25*", "*TSOT*"]
+page = 2
+source = "functional pin description, column SOT-23-5 / SC-70-5"
+quote = ["5 ... VOUT", "-- 4 ... NC", "2 ... GND", "3 ... EN", "1 ... VIN"]
 pads = { 1 = "IN", 2 = "GND", 3 = "EN", 4 = "NC", 5 = "OUT" }
 
 [[match]]

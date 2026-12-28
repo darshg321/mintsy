@@ -111,6 +111,20 @@ fn reads_what_was_set_on_both_buses() {
 }
 
 /// Tables 1 and 2: LSB per unit in every range.
+/// Reset values of DS-000576, pages 83 to 90 and 148 to 188: what a driver that changes single bits starts from.
+#[test]
+fn settings_after_a_reset() {
+    let mut imu = Imu::new("ICM-45605", true);
+    assert_eq!(imu.read(0x27, 1), [0x01]);
+    assert_eq!(imu.read(0x2F, 1), [0x09]);
+    assert_eq!(imu.read(0x32, 3), [0x6C, 0x36, 0x06], "slew rates of the pads");
+    assert_eq!(imu.read_indirect(0xA039, 3), [0x33, 0xD9, 0xB6], "pull resistors of the pads");
+    assert_eq!(imu.read_indirect(0xA4AA, 1), [0x0A]);
+    assert_eq!(imu.read_indirect(0xA581, 1), [0x02]);
+    assert_eq!(imu.read(0x2E, 1), [0], "only the ICM-45686 has a second host interface");
+    assert_eq!(Imu::new("ICM-45686", true).read(0x2E, 1), [0x02]);
+}
+
 #[test]
 fn all_ranges() {
     let mut imu = Imu::new("ICM-45686", true);

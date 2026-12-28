@@ -4,6 +4,7 @@ manufacturer = "ams"
 parts = ["TCS34001FN", "TCS34001FNM", "TCS34003FNM", "TCS34005FNM", "TCS34007FN", "TCS3400"]
 lcsc = ["C2153593"]
 status = "tested"
+checked = "2026-12-28, by agent facts-a"
 leaves_out = "spectra other than three LED colours and 850 nm, angle, temperature, spread of the gain, revision number"
 model = "TCS34xx"
 
@@ -17,43 +18,46 @@ sha256 = "6d92a8693f21479ab8b031d3df7d5d2f9e9d1369495f793edbd5e19ac7105ad9"
 NC = ["I/C", "IC"]
 
 [rules]
-supply = { value = [2.7, 3.6], source = "figure 6" }
-supply_max = { value = 3.8, source = "figure 5" }
-signal_max = { value = 3.8, source = "figure 5" }
-input_levels = { value = [0.3, 0.7], source = "figure 7, TCS34001 and TCS34005: VIL and VIH as shares of VDD" }
-i2c_addresses = { value = [57], source = "figure 40, TCS34001 and TCS34003" }
-start_up_us = { value = 0, source = "no figure in the datasheet" }
-chip_id = { value = 144, source = "figure 29, TCS34001 and TCS34005" }
-step_us = { value = 2780, source = "figure 11, integration time step size" }
-init_us = { value = 2780, source = "not in the datasheet; one step, as table 9 of the TCS3472 shows" }
-gains = { value = [0.985, 3.85, 16.0, 62.7], source = "figure 11, relative to the 16x setting" }
-responsivity = { value = [17.0, 14.5, 11.8, 13.3], source = "figures 8 and 9, red, green, blue and infrared LED, typical" }
-color_shares = { value = [0.95, 0.075, 0.145, 0.125, 0.725, 0.25, 0.065, 0.24, 0.805], source = "figure 10, middle of the limits: red, green, blue channel for red, then green, then blue light" }
+supply = { value = [2.7, 3.6], page = 5, source = "figure 6", quote = "VDD Supply voltage 2.7 3 3.6 V" }
+supply_max = { value = 3.8, page = 4, source = "figure 5", quote = "Supply voltage, VDD 3.8 V" }
+signal_max = { value = 3.8, page = 4, source = "figure 5", quote = "Input terminal voltage -0.5 3.8 V" }
+input_levels = { value = [0.3, 0.7], page = 5, source = "figure 7, TCS34001 and TCS34005: VIL and VIH as shares of VDD", quote = ["TCS34001, TCS34005 0.3 VDD", "TCS34001, TCS34005 0.7 VDD"] }
+i2c_addresses = { value = [57], page = 29, source = "ordering information, TCS34001 and TCS34003", quote = "TCS34001FN 0x39 I²C VBUS = VDD Interface FN-6", derived = "39 hex = 57" }
+start_up_us = { value = 0, source = "not in the datasheet: no start-up time is given" }
+chip_id = { value = 144, page = 20, source = "figure 29, TCS34001 and TCS34005: 100100 in bits 7 to 2, 00 in bits 1 and 0", quote = ["Device Identification = 100100", "00b for TCS34001 & TCS34005"], derived = "binary 10010000 = 144" }
+step_us = { value = 2780, page = 8, source = "figure 11, typical", quote = "Integration time step size 2.65 2.78 2.93 ms" }
+init_us = { value = 2780, source = "not in the datasheet: taken as one step, as page 10 of the datasheet of the TCS3472 shows it" }
+gains = { value = [0.985, 3.85, 16.0, 62.7], page = 8, source = "figure 11, relative to the 16x setting, typical", quote = ["1x: AGAIN = 00 0.936 0.985 1.065", "4x: AGAIN = 01 3.66 3.85 4.16", "16x: AGAIN = 10 16.0", "64x: AGAIN = 11 59.6 62.7 67.8"] }
+responsivity = { value = [17.0, 14.5, 11.8, 13.3], page = 6, source = "figures 8 and 9, red, green, blue and infrared LED, typical", quote = ["Red LED, λD = 615 nm(4) 13.6 17.0 20.4", "Green LED, λD = 525 nm(3) 11.6 14.5 17.4", "Blue LED, λD = 465 nm(2) 9.5 11.8 14.2", "λP = 850 nm(1) 10.0 13.3 16.6"] }
+color_shares = { value = [0.95, 0.075, 0.145, 0.125, 0.725, 0.25, 0.065, 0.24, 0.805], page = 7, source = "figure 10: red, green, blue channel for red, then green, then blue light", quote = ["λD = 615 nm (3) 80% 110% 0% 15% 3% 26%", "λD = 525 nm (2) 3% 22% 59% 86% 10% 40%", "λD = 465 nm (1) 0% 13% 10% 38% 70% 91%"], derived = "the middle of each pair of limits" }
 measure_ua = { value = 235, page = 5, source = "electrical characteristics, IDD, active, typical", quote = "Active 235 330" }
 wait_ua = { value = 60, page = 5, source = "electrical characteristics, IDD, typical", quote = "Wait state 60" }
 sleep_ua = { value = 1.0, page = 5, source = "electrical characteristics, IDD, typical", quote = "Sleep state - no I²C activity 1.0 10" }
 
 [[package]]
 footprint = ["*DFN-6*", "*FN-6*"]
+page = 3
+source = "figure 4"
+quote = ["1 VDD", "2 SCL", "3 GND", "4 I/C", "5 INT", "6 SDA"]
 pads = { 1 = "VDD", 2 = "SCL", 3 = "GND", 4 = "NC", 5 = "INT", 6 = "SDA" }
 
 [[match]]
 when = [{ id = ["TCS34003*"] }]
 [match.rules]
-input_volts = { value = [0.54, 1.26], source = "figure 7, TCS34003 and TCS34007" }
-chip_id = { value = 147, source = "figure 29, TCS34003 and TCS34007" }
+input_volts = { value = [0.54, 1.26], page = 5, source = "figure 7, TCS34003 and TCS34007: VIL and VIH", quote = ["TCS34003, TCS34007 0.54", "TCS34003, TCS34007 1.26"] }
+chip_id = { value = 147, page = 20, source = "figure 29, TCS34003 and TCS34007: 100100 in bits 7 to 2, 11 in bits 1 and 0", quote = ["Device Identification = 100100", "11b for TCS34003 & TCS34007"], derived = "binary 10010011 = 147" }
 
 [[match]]
 when = [{ id = ["TCS34005*"] }]
 [match.rules]
-i2c_addresses = { value = [41], source = "figure 40, TCS34005 and TCS34007" }
+i2c_addresses = { value = [41], page = 29, source = "ordering information", quote = "TCS34005FN (1) 0x29 I²C VBUS = VDD Interface FN-6", derived = "29 hex = 41" }
 
 [[match]]
 when = [{ id = ["TCS34007*"] }]
 [match.rules]
-i2c_addresses = { value = [41], source = "figure 40, TCS34005 and TCS34007" }
-input_volts = { value = [0.54, 1.26], source = "figure 7, TCS34003 and TCS34007" }
-chip_id = { value = 147, source = "figure 29, TCS34003 and TCS34007" }
+i2c_addresses = { value = [41], page = 29, source = "ordering information", quote = "TCS34007FN 0x29 I²C bus = 1.8V Interface FN-6", derived = "29 hex = 41" }
+input_volts = { value = [0.54, 1.26], page = 5, source = "figure 7, TCS34003 and TCS34007: VIL and VIH", quote = ["TCS34003, TCS34007 0.54", "TCS34003, TCS34007 1.26"] }
+chip_id = { value = 147, page = 20, source = "figure 29, TCS34003 and TCS34007: 100100 in bits 7 to 2, 11 in bits 1 and 0", quote = ["Device Identification = 100100", "11b for TCS34003 & TCS34007"], derived = "binary 10010011 = 147" }
 
 [[match]]
 when = [{ id = ["TCS34001*", "TCS3400"] }]

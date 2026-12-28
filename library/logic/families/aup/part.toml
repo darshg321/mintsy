@@ -3,6 +3,7 @@ description = "Levels and drive of the AUP family"
 family = "AUP"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current"
 
 [[datasheet]]
@@ -11,7 +12,7 @@ url = "https://www.ti.com/lit/ds/symlink/sn74aup1g08.pdf"
 sha256 = "6d3ebde01544528256297fbf38fcbc9b0c09f1d28147a3b911a6aa684c962256"
 
 [rules]
-supply = { value = [0.8, 3.6], source = "Recommended Operating Conditions" }
-levels = { value = [{ from = 0, share = [0.35, 0.65] }, { from = 2.3, volts = [0.7, 1.6] }, { from = 3.0, volts = [0.9, 2.0] }], source = "Recommended Operating Conditions: highest low and lowest high input from a supply of `from` volts, in volts or as a share of the supply" }
-ohms = { value = 110, source = "VOL and VOH at the rated current, as a resistance" }
-input_max = { value = 4.6, source = "absolute maximum ratings, whatever the supply is" }
+supply = { value = [0.8, 3.6], page = 5, source = "Recommended Operating Conditions", quote = "VCC Supply voltage 0.8 3.6 V" }
+levels = { value = [{ from = 0, share = [0.0, 1.0] }, { from = 1.1, share = [0.35, 0.65] }, { from = 2.3, volts = [0.7, 1.6] }, { from = 3.0, volts = [0.9, 2.0] }], page = 5, source = "Recommended Operating Conditions: highest low and lowest high input from a supply of `from` volts, in volts or as a share of the supply", quote = ["VCC = 0.8 V VCC", "VCC = 1.1 V to 1.95 V 0.65 × VCC", "VCC = 2.3 V to 2.7 V 1.6", "VCC = 3 V to 3.6 V 2", "VCC = 0.8 V 0", "VCC = 1.1 V to 1.95 V 0.35 × VCC", "VCC = 2.3 V to 2.7 V 0.7", "VCC = 3 V to 3.6 V 0.9"], derived = "at 0.8 V 0 and the whole supply" }
+ohms = { value = 110, page = 7, source = "VOL at most at 4 mA and 25 degrees, as a resistance", quote = "IOL = 4 mA 0.44 0.45", derived = "0.44 V / 4 mA = 110 ohms" }
+input_max = { value = 4.6, page = 5, source = "absolute maximum ratings, whatever the supply is", quote = "VI Input voltage(2) –0.5 4.6 V" }

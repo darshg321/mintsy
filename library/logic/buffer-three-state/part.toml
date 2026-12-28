@@ -2,6 +2,7 @@ name = "Buffers with an enable per gate"
 description = "74x125 (active low), 74x126 (active high), 1G and 2G versions"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random"
 model = "Logic"
 by_pad = true
@@ -31,7 +32,15 @@ title = "SCES204 (SN74LVC2G125)"
 url = "https://www.ti.com/lit/ds/symlink/sn74lvc2g125.pdf"
 sha256 = "15dab14095892f561bc7407dde6c7fb2fb75d92c6bdafc34e949e5dca1fed340"
 
+[[datasheet]]
+title = "SCES205 (SN74LVC2G126)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc2g126.pdf"
+sha256 = "50fb3f5898ccc58f7039c66365fddda1199b1569fb80b0a6adeebc56659a6451"
+
 [[cell]]
+page = 11
+source = "function table"
+quote = ["L H H", "L L L", "H X Z"]
 units = "1234"
 in = ["#OE", "#A"]
 out = ["#Y"]
@@ -42,6 +51,9 @@ when = [{ logic = ["125"] }]
 
 [[match.package]]
 footprint = ["*"]
+page = 1
+source = "functional pinout"
+quote = ["1OE 1", "14 VCC", "1Y 3", "2A 5", "2Y 6", "GND 7", "8 3Y", "3A", "10 3OE", "4Y", "12 4A", "4OE"]
 pads = { 1 = "1OE", 2 = "1A", 3 = "1Y", 4 = "2OE", 5 = "2A", 6 = "2Y", 7 = "GND", 8 = "3Y", 9 = "3A", 10 = "3OE", 11 = "4Y", 12 = "4A", 13 = "4OE", 14 = "VCC" }
 
 [[match]]
@@ -49,6 +61,10 @@ when = [{ logic = ["1G125"], pins = 5 }]
 
 [[match.package]]
 footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+datasheet = "SCES223 (SN74LVC1G125)"
+page = 3
+source = "pin functions"
+quote = ["OE 1", "A 2", "GND 3", "4 Y", "5 VCC"]
 pads = { 1 = "1OE", 2 = "1A", 3 = "GND", 4 = "1Y", 5 = "VCC" }
 
 [[match]]
@@ -56,6 +72,10 @@ when = [{ logic = ["2G125"], pins = 8 }]
 
 [[match.package]]
 footprint = ["", "*SOP-8*", "*SOP8*", "*SM8*", "*SSOP*", "*DCT*", "*DCU*"]
+datasheet = "SCES204 (SN74LVC2G125)"
+page = 4
+source = "pin functions"
+quote = ["1OE 1", "1A 2", "2Y 3", "GND 4", "5 2A", "6 1Y", "7 2OE", "8 VCC"]
 pads = { 1 = "1OE", 2 = "1A", 3 = "2Y", 4 = "GND", 5 = "2A", 6 = "1Y", 7 = "2OE", 8 = "VCC" }
 
 [[match]]
@@ -63,9 +83,17 @@ when = [{ logic = ["126"] }]
 
 [[match.package]]
 footprint = ["*"]
+datasheet = "SCLS103 (SN74HC126)"
+page = 3
+source = "pin functions"
+quote = ["1OE 1", "1A 2", "1Y 3", "2OE 4", "2A 5", "2Y 6", "GND 7", "3Y 8", "3A 9", "3OE 10", "4Y 11", "4A 12", "4OE 13", "VCC 14"]
 pads = { 1 = "1OE", 2 = "1A", 3 = "1Y", 4 = "2OE", 5 = "2A", 6 = "2Y", 7 = "GND", 8 = "3Y", 9 = "3A", 10 = "3OE", 11 = "4Y", 12 = "4A", 13 = "4OE", 14 = "VCC" }
 
 [[match.cell]]
+datasheet = "SCLS103 (SN74HC126)"
+page = 11
+source = "function table"
+quote = ["L X Z", "H L L", "H H H"]
 units = "1234"
 in = ["#OE", "#A"]
 out = ["#Y"]
@@ -76,9 +104,17 @@ when = [{ logic = ["1G126"], pins = 5 }]
 
 [[match.package]]
 footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+datasheet = "SCES224 (SN74LVC1G126)"
+page = 3
+source = "pin functions"
+quote = ["OE 1", "A 2", "GND 3", "4 Y", "5 VCC"]
 pads = { 1 = "1OE", 2 = "1A", 3 = "GND", 4 = "1Y", 5 = "VCC" }
 
 [[match.cell]]
+datasheet = "SCLS103 (SN74HC126)"
+page = 11
+source = "function table"
+quote = ["L X Z", "H L L", "H H H"]
 units = "1234"
 in = ["#OE", "#A"]
 out = ["#Y"]
@@ -89,9 +125,17 @@ when = [{ logic = ["2G126"], pins = 8 }]
 
 [[match.package]]
 footprint = ["", "*SOP-8*", "*SOP8*", "*SM8*", "*SSOP*", "*DCT*", "*DCU*"]
+datasheet = "SCES205 (SN74LVC2G126)"
+page = 3
+source = "pin functions"
+quote = ["1OE 1", "1A 2", "2Y 3", "GND 4", "5 2A", "6 1Y", "7 2OE", "8 VCC"]
 pads = { 1 = "1OE", 2 = "1A", 3 = "2Y", 4 = "GND", 5 = "2A", 6 = "1Y", 7 = "2OE", 8 = "VCC" }
 
 [[match.cell]]
+datasheet = "SCLS103 (SN74HC126)"
+page = 11
+source = "function table"
+quote = ["L X Z", "H L L", "H H H"]
 units = "1234"
 in = ["#OE", "#A"]
 out = ["#Y"]

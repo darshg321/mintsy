@@ -4,6 +4,7 @@ manufacturer = "Bosch Sensortec"
 parts = ["BMP280"]
 lcsc = ["C83291"]
 status = "verified"
+checked = "2026-12-28, by agent facts-a"
 leaves_out = "supply current, drift, 3-wire SPI answers"
 model = "BMP280"
 
