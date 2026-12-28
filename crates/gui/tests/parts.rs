@@ -18,6 +18,7 @@ fn netlist() -> String {
     };
     let parts = [
         part("J1", "Conn_01x02", "Connector_PinHeader_2.54mm:PinHeader_1x02", "Connector_Generic:Conn_01x02"),
+        part("J2", "Conn_01x03", "Connector_PinHeader_2.54mm:PinHeader_1x03", "Connector_Generic:Conn_01x03"),
         part("U1", "XQ9114", "Package_TO_SOT_SMD:SOT-23-5", "Mystery:XQ9114"),
         part("Y1", "ABM3-ODD", "Crystal:Crystal_SMD_3225-2Pin", "Device:Crystal"),
         part("SW1", "SW_Push", "Button_Switch_SMD:SW_SPST_B3U-1000P", "Switch:SW_Push"),
@@ -26,9 +27,9 @@ fn netlist() -> String {
     ];
     let nets = [
         ("+5V", "J1.1 U1.1.IN U1.3.EN"),
-        ("GND", "J1.2 U1.2.GND SW1.2 R2.2"),
-        ("+3V3", "U1.5.OUT R1.1 R2.1"),
-        ("/KEY", "SW1.1 R1.2"),
+        ("GND", "J1.2 J2.2 U1.2.GND SW1.2 R2.2"),
+        ("+3V3", "U1.5.OUT J2.3 R1.1 R2.1"),
+        ("/KEY", "SW1.1 J2.1 R1.2"),
         ("/X1", "Y1.1"),
         ("/X2", "Y1.2"),
     ];
@@ -113,13 +114,33 @@ fn a_part_that_the_library_lacks_is_described_in_the_app() {
     bench.wait_for("It works");
     bench.app_mut().close_entry();
 
-    // and a supply goes into the connector, whose pins say what they are
+    // its connector takes the supply that it is for
     bench.app_mut().choose(Some(gui::stage::Thing::part("J1")));
     bench.harness.step();
+    // the sign on the board and the button beside it say the same
+    let sign = bench.harness.get_all_by_label("Plug in 5 V supply").next().unwrap().rect().center();
+    bench.click(sign);
+    bench.wait("3.3 V", |app| volts(app, "+3V3").is_some_and(|volts| (volts - 3.3).abs() < 0.05));
+}
+
+#[test]
+fn something_new_goes_into_any_connector() {
+    let mut bench = bench();
+    bench.app_mut().choose(Some(gui::stage::Thing::part("J2")));
+    bench.harness.step();
     bench.click_on("Plug something in");
-    bench.wait_for("POS 1  +5V");
-    assert!(bench.is_there("NEG 2  GND"));
+    bench.wait_for("POS 3  +3V3");
+    assert!(bench.is_there("NEG 2  GND") && bench.is_there("What goes in: Supply"));
+    // a module is wired by the names of its contacts, and what has no pin of its name waits for somebody to choose one
+    bench.click_on("What goes in: Supply");
+    bench.click_on("OLED module with SSD1306");
+    bench.wait_for("VDD 3  +3V3");
+    assert!(bench.is_there("GND 2  GND") && bench.is_there("SDA not connected") && !bench.is_there("Voltage"));
+    bench.click_on("What goes in: OLED module with SSD1306");
+    bench.click_on("Supply");
+    bench.wait_for("POS 3  +3V3");
     bench.click_on("Plug it in");
+    bench.wait("the supply", |app| app.board.as_ref().is_some_and(|board| board.part("SUPPLY-J2").is_some()));
     bench.wait("3.3 V", |app| volts(app, "+3V3").is_some_and(|volts| (volts - 3.3).abs() < 0.05));
 }
 
