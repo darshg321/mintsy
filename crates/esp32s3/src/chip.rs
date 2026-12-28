@@ -460,8 +460,9 @@ impl Esp32s3 {
         let farads = self.enable.map_or(0.0, |pin| self.soc.fabric.capacitance_to_ground(pin));
         if farads < 1e-9 {
             let name = self.soc.name.clone();
-            self.soc.fabric.report(Severity::Info, "mcu-enable-delay", &[&name], || {
-                format!("EN of {name} has no capacitor to GND (usually 1 uF); it may start before its supply is stable")
+            // ESP32-S3-WROOM-1 datasheet, notes on the peripheral schematic: "it is advised to add an RC delay circuit"
+            self.soc.fabric.report(Severity::Warning, "mcu-enable-delay", &[&name, "EN"], || {
+                format!("EN of {name} has no capacitor to GND: the chip may start before its supply is stable, and then hang")
             });
         }
         // an RC gets to 0.75 of its supply after ln(4) time constants
