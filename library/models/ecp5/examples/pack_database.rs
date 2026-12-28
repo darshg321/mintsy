@@ -120,7 +120,7 @@ fn place(name: &str) -> (usize, usize) {
     for (at, _) in name.match_indices('R') {
         let row = digits(&name[at + 1..]);
         let rest = &name[at + 1 + row.len()..];
-        if let (Ok(row), Some(rest)) = (row.parse(), rest.strip_prefix(C))
+        if let (Ok(row), Some(rest)) = (row.parse(), rest.strip_prefix('C'))
             && let Ok(column) = digits(rest).parse()
         {
             return (row, column);
