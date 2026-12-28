@@ -38,6 +38,7 @@ One process, one thread for the simulation. Rust only, no C or Python dependenci
 | `kicad` | netlist import, part identification by the library, harness, fault injection |
 | `cortexm` | CPU, NVIC, SysTick, SCB, DWT, FPU; in `library/cores`, for every chip with such a core |
 | `stm32f4` | a module, `library/models/stm32f4`: peripherals, `Soc` (implements `Bus`), `Stm32f4` (implements `Processor`), firmware loader |
+| `review` | judges the layout: limits of makers (`library/makers`), rules by area, common advice |
 | `physics` | what the copper does: resistance, heat, impedance, coupling, supplies over frequency and time, radiation; numbers with range, source and limits, no advice |
 | `msp` | MSP and CLI client for Betaflight over a byte stream |
 | `app` | the `boardsim` binary |
@@ -817,6 +818,27 @@ mask bridges, silkscreen, distance to the edge, slots, castellations, thickness,
 limit, fine.
 
 The review is a command (`review`, with `--maker`), a tab in the app with marks on the board, and a report as one page. It says what it cannot judge.
+
+### The crate `physics`, as built
+
+It depends on `kicad` (`Layout`) and nothing else, knows no part numbers and gives no advice. Positions are in millimetres and say so in their names, results are in SI units. Every result for people is a `Value`:
+number, range (about nine cases of ten), unit, `Method` with `title`, `source`, `limits`, `error`, and `outside` if the input lies beyond the limits. What the board file does not say is in `Copper::assumed()`.
+
+| Module | What it answers |
+|---|---|
+| `stack`, `copper` | layers with what had to be assumed; the copper sorted by net, areas as a raster of 0.1 mm; `around(track)`: planes above and below, copper beside, piece by piece; `breaks(net)`: where the return path is interrupted; `Graph`: a net as pieces between joints |
+| `direct` | network of tracks, vias and areas (finite elements, small at pads and edges), solved exactly: resistance between pads, flow, density of current, heat |
+| `heat`, `spread` | rise and capacity of tracks and vias by the curves of IPC-2152, times what planes, board and length change; a thermal pad to the air |
+| `field`, `line`, `way`, `feed` | cross-sections by the method of moments (5 ms, 0.5 %; for whole boards a quicker mesh, 2 %); lines and pairs of the board or of any stackup, width for an impedance; the way from pad to pad, skew, match of a feed line, capacitance of a net |
+| `transient`, `wiring` | nets as circuits of lines, over series parts; `answer`: what an edge of a volt does at every pad, on the neighbours, in the driver, and its magnetic moment |
+| `supply`, `rail`, `capacitor` | loops and mounting of capacitors; a supply as a network taken apart into modes: any time step exact in under a microsecond, impedance, resonances, sag; capacitance under voltage, inductance of bodies |
+| `gap`, `radiate` | the way around a gap in a plane; spectrum of an edge, field of traces, gaps and cables at 3 m, limits of CISPR 32 and FCC class B, voltage from an outside field |
+
+Proof is in the tests: Cohn's exact striplines, conformal mapping for coplanar lines (0.5 to 1 %), Hammerstad and Jensen, Kirschning and Jansen, a result of JLCPCB's calculator, the fits of Brooks and Adam to IPC-2152 with
+their 3D simulations (6 %), resistor networks and discs on sheets with known answers, ngspice 42 for a branched net and for crosstalk (`.tools/ngspice`), Maxim's measurements of capacitors under voltage.
+
+Not in it: coupling between traces on different layers, coupling of more than about a third (the victim does not act back), dispersion, resonances of plane pairs, bond wires and packages beyond one inductance, shields and cases, heat of several
+parts at once. Radiation is right within ten decibels at best.
 
 ## Fourth stage: any board, anywhere
 

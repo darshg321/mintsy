@@ -22,6 +22,7 @@ ws2812 = { path = "library/models/ws2812" }
 esp32s3 = { path = "library/models/esp32s3" }
 ice40 = { path = "library/models/ice40" }
 machine = { path = "crates/machine" }
+review = { path = "crates/review" }
 control = { path = "crates/control" }
 parts = { path = "crates/parts" }
 kit = { path = "crates/kit" }

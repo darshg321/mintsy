@@ -1,4 +1,5 @@
 //! How the app looks: colours from a theme (`themes`), one size of type, no frames where there is nothing to press.
+use crate::schematic::Inks;
 use eframe::egui;
 use egui::{
     Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, FontTweak, Margin, Shadow, Stroke, TextStyle, Vec2,
@@ -36,6 +37,8 @@ pub struct Colours {
     pub accent: Color32,
     pub error: Color32,
     pub warning: Color32,
+    /// Those of the schematic.
+    pub sheet: Inks,
 }
 
 /// The colours of a board: its own solder mask and silkscreen if the board file says them. The same by day and by night,
@@ -89,6 +92,7 @@ static NONE: Colours = Colours {
     accent: Color32::LIGHT_BLUE,
     error: Color32::LIGHT_RED,
     warning: Color32::LIGHT_YELLOW,
+    sheet: Inks::NONE,
 };
 /// Puts on a theme for the dark or the light side of the window.
 pub fn wear(ctx: &egui::Context, dark: bool, colours: Colours) {

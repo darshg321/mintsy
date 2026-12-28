@@ -48,10 +48,14 @@ pub fn main(app: &mut App, ui: &mut Ui) {
         let mut list = |ui: &mut Ui, actions: &[Action]| actions.iter().for_each(|action| deed(ui, keys, *action, &mut wanted));
         group(ui, "File", |ui| {
             list(ui, &[Action::Load]);
-            for (name, path) in app.start.recent.iter().take(6) {
-                if line(ui, name, &crate::title::short_path(path)) {
-                    to_load = Some(path.clone());
+            for project in app.start.others(app.board.as_ref()).take(6) {
+                if line(ui, &project.name, &crate::title::short_path(&project.folder)) {
+                    to_load = Some(project.folder.clone());
                 }
+            }
+            if let Some(board) = &board {
+                ui.separator();
+                list(ui, &[if board.project.is_some() { Action::ShowFiles } else { Action::Keep }]);
             }
             ui.separator();
             list(ui, &[Action::Settings, Action::Keys]);
@@ -72,6 +76,10 @@ pub fn main(app: &mut App, ui: &mut Ui) {
             if has_board {
                 list(ui, &[Action::Whole, Action::Closer, Action::Farther, Action::TurnOver]);
                 ui.separator();
+                if board.as_ref().is_some_and(|board| board.schematic.is_some()) {
+                    list(ui, &[Action::BoardView, Action::SchematicView, Action::BothViews, Action::LeaveSheet]);
+                    ui.separator();
+                }
                 list(ui, &[Action::LeftDock, Action::Layers, Action::RightDock, Action::BottomDock]);
                 ui.separator();
                 list(ui, &[Action::Highlight, Action::Units]);

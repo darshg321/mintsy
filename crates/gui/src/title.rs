@@ -25,6 +25,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         name(app, ui);
         if app.board.is_some() {
             time(app, ui);
+            crate::middle::tabs(app, ui);
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if icons::button(ui, Icon::Close, "Close the window and switch the board off", "", false).clicked() {
@@ -58,12 +59,19 @@ fn name(app: &mut App, ui: &mut Ui) {
     let button = ui.add(Button::new(RichText::new(&name).font(theme::strong())));
     button.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{name}: other boards, switch off")));
     icons::focus_ring(ui, &button);
+    if app.board.as_ref().is_some_and(|board| board.project.is_none()) {
+        let text = dim(ui, "not saved");
+        ui.label(text)
+            .on_hover_text("This board is only looked at. Its menu can make it a project, which keeps everything about it.");
+    }
     let mut wanted = None;
     let mut to_load = None;
     egui::Popup::menu(&button).gap(4.0).show(|ui| {
         ui.set_min_width(260.0);
         if app.board.is_some() {
-            for action in [Action::Restart, Action::PowerCycle, Action::SwitchOff] {
+            let folder =
+                if app.board.as_ref().is_some_and(|board| board.project.is_some()) { Action::ShowFiles } else { Action::Keep };
+            for action in [Action::Restart, Action::PowerCycle, Action::SwitchOff, folder] {
                 if entry(app, ui, action) {
                     wanted = Some(action);
                 }
@@ -73,10 +81,10 @@ fn name(app: &mut App, ui: &mut Ui) {
         if entry(app, ui, Action::Load) {
             wanted = Some(Action::Load);
         }
-        for (name, path) in app.start.recent.iter().take(8) {
-            let text = Button::new(name.as_str()).right_text(dim(ui, short_path(path)));
+        for project in app.start.others(app.board.as_ref()).take(8) {
+            let text = Button::new(project.name.as_str()).right_text(dim(ui, short_path(&project.folder)));
             if ui.add_sized(vec2(ui.available_width(), theme::ROW), text).clicked() {
-                to_load = Some(path.clone());
+                to_load = Some(project.folder.clone());
             }
         }
     });

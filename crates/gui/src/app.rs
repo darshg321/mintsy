@@ -5,15 +5,19 @@ use crate::hands::{Finger, Hands};
 use crate::keys::{Action, Keys};
 use crate::link::{Asked, Link, Wake};
 use crate::live::{Board, Now, Problem};
+use crate::looks::Looks;
+use crate::middle::Middle;
 use crate::palette::Palette;
 use crate::report::{Busy, Report};
 use crate::ruler::Ruler;
+use crate::schematic::Sheets;
 use crate::settings::{Page, Settings};
 use crate::shelf::Shelf;
-use crate::stage::{Done, Scene, Stage, Thing};
+use crate::stage::{Done, Stage, Thing};
 use crate::tools::console::Console;
 use crate::tools::faults::Faults;
 use crate::tools::programs::Programs;
+use crate::tools::review::Review;
 use crate::tools::signals::Signals;
 use crate::tools::{self, Tool};
 use crate::{chosen, layers, list, sound, start, status, theme, title};
@@ -43,6 +47,9 @@ pub struct Docks {
     pub right_size: f32,
     /// 0 until somebody has opened it: then it takes a share of the window.
     pub bottom_size: f32,
+    pub middle: Middle,
+    /// The share of the schematic when it is beside the board.
+    pub sheet_share: f32,
 }
 
 pub struct App {
@@ -52,6 +59,9 @@ pub struct App {
     pub board: Option<Arc<Board>>,
     pub now: Arc<Now>,
     pub stage: Stage,
+    pub sheets: Sheets,
+    /// The mouse was over the schematic last, so keys for looking around are for that.
+    pub on_sheets: bool,
     pub hands: Hands,
     pub chosen: Option<Thing>,
     pub docks: Docks,
@@ -74,6 +84,7 @@ pub struct App {
     pub sliders: Sliders,
     pub programs: Programs,
     pub faults: Faults,
+    pub review: Review,
     /// The part of the `consumption` that the status bar shows.
     pub supplied: Meter,
     /// Shown for a while, until something else happens or somebody closes it.
@@ -82,9 +93,11 @@ pub struct App {
     errands: Vec<Asked>,
     /// Measured in a real window, if somebody asks for it.
     pub report: Option<Report>,
-    /// Kept for each board by name: nets of the recorder, the serial port.
+    /// Kept for the window.
     pub kept: Map<String, Value>,
     saved: Map<String, Value>,
+    /// Kept with the project: how the board was looked at. Of one without a project it is only known until it is switched off.
+    pub looks: Looks,
 }
 
 /// Something that is measured again and again while somebody looks at it.
@@ -119,7 +132,8 @@ impl App {
             let ctx = ctx.clone();
             Arc::new(move || ctx.request_repaint())
         };
-        let kept = shelf.window();
+        let mut kept = shelf.window();
+        kept.retain(|name, _| !name.starts_with("board ")); // how boards were looked at is with their projects now
         let size = |name: &str, usual: f32| kept.get(name).and_then(Value::as_f64).map_or(usual, |size| size as f32);
         let is_open = |name: &str| kept.get(name).and_then(Value::as_bool).unwrap_or(false);
         let tool = |name: &str| kept.get(name).and_then(Value::as_str).and_then(Tool::named);
@@ -135,6 +149,8 @@ impl App {
             board: None,
             now: Arc::default(),
             stage: Stage::default(),
+            sheets: Sheets::default(),
+            on_sheets: false,
             hands: Hands::default(),
             chosen: None,
             docks: Docks {
@@ -146,13 +162,15 @@ impl App {
                 left_size: size("left_size", 300.0),
                 right_size: size("right_size", 370.0),
                 bottom_size: size("bottom_size", 0.0),
+                middle: Middle::Board,
+                sheet_share: size("sheet_share", 0.5),
             },
             keys: Keys::default(),
             palette: None,
             problem: None,
             list: list::List::default(),
             detail: chosen::Detail::default(),
-            start: start::Start::new(&shelf),
+            start: start::Start::new(),
             sound: sound::Sound::default(),
             console: Console::default(),
             signals: Signals::default(),
@@ -160,12 +178,14 @@ impl App {
             sliders: Sliders::default(),
             programs: Programs::default(),
             faults: Faults::default(),
+            review: Review::default(),
             supplied: Meter::default(),
             notice: None,
             errands: Vec::new(),
             report: None,
             saved: kept.clone(),
             kept,
+            looks: Looks::default(),
             settings: Settings::new(&shelf),
             opens_menu: false,
             is_about: false,
@@ -187,9 +207,17 @@ impl App {
     pub fn say(&mut self, message: impl Into<String>) {
         self.notice = Some((message.into(), Instant::now()));
     }
-    /// Loads the board of a file or folder.
+    /// Opens a project, by its folder or by the `KiCad` project it comes from. A board that has none yet gets asked for one.
     pub fn load(&mut self, path: &str) {
-        self.start.load(&self.link, path);
+        self.start.load(&self.link, path, json!({}));
+    }
+    /// Makes the project of a board in this folder and opens it.
+    pub fn load_into(&mut self, path: &str, folder: &std::path::Path) {
+        self.start.load(&self.link, path, json!({ "project": folder }));
+    }
+    /// Loads a board without keeping anything of it.
+    pub fn look(&mut self, path: &str) {
+        self.start.load(&self.link, path, json!({ "temporary": true }));
     }
 
     /// Makes something the chosen thing and shows it beside the board.
@@ -197,6 +225,7 @@ impl App {
         if let Some(Thing::Part { name, .. }) = &thing {
             self.stage.reveal = Some(name.clone());
         }
+        self.sheets.reveal.clone_from(&thing);
         self.docks.right |= thing.is_some();
         if thing != self.chosen {
             self.detail = chosen::Detail::default();
@@ -242,7 +271,10 @@ impl App {
             Action::Restart => self.tell("reset", json!({})),
             Action::PowerCycle => self.tell("power", json!({ "to": "cycle" })),
             Action::SwitchOff if board.is_some() => self.tell("stop", json!({})),
-            Action::Load => self.start.is_open = !self.start.is_open,
+            Action::Load => {
+                self.start.is_open = !self.start.is_open;
+                self.start.refresh();
+            }
             Action::LeftDock | Action::Layers => {
                 let layers = action == Action::Layers;
                 // the key for what is open already closes it
@@ -291,6 +323,14 @@ impl App {
         }
         let Some(board) = board else { return };
         match action {
+            Action::ShowFiles => match &board.project {
+                Some(folder) => self.link.show_in_files(folder),
+                None => self.say("This board is only looked at, so there is no folder of it."),
+            },
+            Action::Keep if board.project.is_none() => {
+                let from = self.start.from.clone();
+                self.start.ask_for_a_place(&from);
+            }
             Action::Usb => {
                 for plug in board.main_plugs() {
                     self.hands.plug(&self.link, &plug.name, !self.now.is_in(&plug.name));
@@ -303,16 +343,23 @@ impl App {
             }
             Action::NextProblem => self.go_to_problem(1),
             Action::LastProblem => self.go_to_problem(-1),
-            Action::Whole => self.stage.fit(&board),
-            Action::Highlight => self.stage.toggle_highlight(&board, self.chosen.as_ref()),
+            Action::BoardView => self.see(Middle::Board),
+            Action::SchematicView => self.see(Middle::Schematic),
+            Action::BothViews => self.see(Middle::Both),
+            Action::LeaveSheet => self.leave_sheet(&board),
+            Action::Whole => self.fit(&board),
+            Action::Highlight => self.toggle_highlight(&board),
+            Action::Ruler if self.middle() == Middle::Schematic => self.say("The ruler measures on the board."),
             Action::Ruler => self.stage.ruler = if self.stage.ruler.is_some() { None } else { Some(Ruler::default()) },
+            Action::Zero if self.on_sheets => {}
             Action::Zero => self.stage.zero = if self.stage.pointer.is_some() { self.stage.pointer } else { None },
-            Action::Closer => self.stage.zoom(1.3, None, &board),
-            Action::Farther => self.stage.zoom(1.0 / 1.3, None, &board),
-            Action::GoLeft => self.stage.go(vec2(STEP, 0.0), &board),
-            Action::GoRight => self.stage.go(vec2(-STEP, 0.0), &board),
-            Action::GoUp => self.stage.go(vec2(0.0, STEP), &board),
-            Action::GoDown => self.stage.go(vec2(0.0, -STEP), &board),
+            Action::Closer => self.zoom(1.3, &board),
+            Action::Farther => self.zoom(1.0 / 1.3, &board),
+            Action::GoLeft => self.go(vec2(STEP, 0.0), &board),
+            Action::GoRight => self.go(vec2(-STEP, 0.0), &board),
+            Action::GoUp => self.go(vec2(0.0, STEP), &board),
+            Action::GoDown => self.go(vec2(0.0, -STEP), &board),
+            Action::TurnOver if self.middle() == Middle::Schematic => {}
             Action::TurnOver => self.stage.turn(&board),
             _ => {}
         }
@@ -328,7 +375,7 @@ impl App {
         if self.stage.ruler.take().is_some() || self.stage.highlight.take().is_some() || self.stage.zero.take().is_some() {
             return;
         }
-        if self.start.is_open && self.board.is_some() {
+        if self.start.question.take().is_some() || self.start.is_open && self.board.is_some() {
             self.start.is_open = false;
         } else if self.chosen.is_some() || self.docks.right {
             self.chosen = None;
@@ -404,20 +451,22 @@ impl App {
     /// A board is there that was not before, or has been built again.
     fn meet(&mut self, board: Option<&Arc<Board>>) {
         let name = |board: Option<&Arc<Board>>| board.map(|board| board.name.clone());
-        if name(board) != name(self.board.as_ref()) {
+        let is_other = name(board) != name(self.board.as_ref());
+        if is_other {
             self.chosen = None;
             self.problem = None;
             self.hands = Hands::default();
             self.console = Console::default();
+            (self.programs, self.faults, self.sliders) = (Programs::default(), Faults::default(), Sliders::default());
         }
         self.detail = chosen::Detail::default();
         self.supplied.forget();
         self.power.forget();
         if let Some(board) = board {
-            // what is kept for it comes back
-            let kept = |key: &str| self.kept.get(&format!("board {}", board.spec.name)).map_or(&Value::Null, |own| &own[key]);
-            self.stage.recall(&board.spec.name, kept("layers"));
-            self.link.ignore(kept("ignored").as_array().cloned().unwrap_or_default());
+            if is_other {
+                self.look_again(board);
+            }
+            self.link.ignore(self.looks.get("ignored").as_array().cloned().unwrap_or_default());
             self.start.is_open = false;
             let is_there = |thing: &Thing| match thing {
                 Thing::Part { name, .. } => board.part(name).is_some() || board.picture.find(name).is_some(),
@@ -486,22 +535,13 @@ impl App {
                 .show(ui, |ui| tools::dock(self, ui, tool, &board, &now));
             self.docks.bottom_size = size.response.rect.height();
         }
-        CentralPanel::no_frame().show(ui, |ui| {
-            let side = board.picture.side(self.stage.back);
-            let dark = ui.visuals().dark_mode;
-            let coat = self.settings.coat(dark, side.mask_colour.as_deref(), side.silk_colour.as_deref());
-            let taste = self.settings.taste();
-            let chosen = self.chosen.as_ref();
-            let scene = Scene { board: &board, now: &now, link: &self.link, chosen, coat: &coat, taste, keys: &self.keys };
-            for done in self.stage.show(ui, &scene, &mut self.hands) {
-                self.carry_out(done);
-            }
-        });
+        self.stage.notes = if self.docks.tool == Some(Tool::Review) { self.review.notes() } else { Vec::new() };
+        self.show_middle(ui, &board, &now);
         self.finish(ui);
     }
 
     /// What somebody did on the board or in a menu.
-    fn carry_out(&mut self, done: Done) {
+    pub fn carry_out(&mut self, done: Done) {
         match done {
             Done::Chose(thing) => self.choose(thing),
             Done::Act(action) => self.act(action, true),
@@ -515,6 +555,7 @@ impl App {
             Done::Switch(part, position) => self.hands.switch(&self.link, &part, &position),
             Done::Plug(plug, into) => self.hands.plug(&self.link, &plug, into),
             Done::Copy(text) => self.ctx.copy_text(text),
+            Done::Remark(remark) => self.review.open(remark),
         }
     }
 
@@ -524,7 +565,9 @@ impl App {
         crate::palette::show(self, ui);
         crate::settings::show(self, ui);
         crate::about::show(self, ui);
+        start::drops(self, ui);
         title::borders(ui);
+        self.note_looks(ui, false);
         let mut window = self.kept.clone();
         let docks = &self.docks;
         let size = |size: f32| json!(size.round());
@@ -537,23 +580,13 @@ impl App {
             ("left_size".to_owned(), size(docks.left_size)),
             ("right_size".to_owned(), size(docks.right_size)),
             ("bottom_size".to_owned(), size(docks.bottom_size)),
+            ("sheet_share".to_owned(), json!((f64::from(docks.sheet_share) * 100.0).round() / 100.0)),
         ]);
         // not while an edge is being dragged
         if window != self.saved && !ui.input(|input| input.pointer.any_down()) {
             self.shelf.keep_window(window.clone());
             self.saved = window;
         }
-    }
-    /// What is kept for this board.
-    pub fn keep(&mut self, key: &str, value: Value) {
-        let Some(board) = &self.board else { return };
-        let own = self.kept.entry(format!("board {}", board.spec.name)).or_insert_with(|| json!({}));
-        own[key] = value;
-    }
-    pub fn kept(&self, key: &str) -> &Value {
-        static NOTHING: Value = Value::Null;
-        let own = self.board.as_ref().and_then(|board| self.kept.get(&format!("board {}", board.spec.name)));
-        own.and_then(|own| own.get(key)).unwrap_or(&NOTHING)
     }
 }
 
@@ -579,6 +612,7 @@ impl eframe::App for App {
     }
     /// The board is switched off with its window, and its USB devices leave the computer.
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.keep_looks_at_the_end();
         self.link.end();
         if let Some(report) = &self.report {
             let text = report.text();

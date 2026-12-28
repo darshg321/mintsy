@@ -68,6 +68,8 @@ pub struct Loaded {
     /// What is missing in the project's files, or was not understood.
     pub notes: Vec<String>,
     pub schematic: PathBuf,
+    /// The design variant of the schematic, if not the design as drawn.
+    pub variant: Option<String>,
     pub pcb: PathBuf,
     /// Where each plug-in sits: the connectors on the board, the one with most of its contacts first.
     pub sits_at: BTreeMap<String, Vec<String>>,
@@ -184,6 +186,7 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
         checks: built.checks,
         notes,
         schematic: harness.schematic,
+        variant: harness.variant,
         pcb: harness.pcb,
         library,
     })

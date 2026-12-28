@@ -4,11 +4,13 @@ use crate::link::Asked;
 use crate::live::{Board, Now};
 use crate::theme;
 use crate::title::short_path;
+use crate::tools::Tool;
 use crate::widgets::{dim, part_link};
 use eframe::egui;
 use egui::{Button, Key, RichText, ScrollArea, TextEdit, Ui};
 use serde_json::json;
 use std::collections::BTreeMap;
+use std::path::Path;
 
 #[derive(Default)]
 pub struct Programs {
@@ -16,6 +18,28 @@ pub struct Programs {
     typed: BTreeMap<String, String>,
     loading: Option<(String, Asked)>,
     asked: Option<(String, Asked)>,
+}
+
+/// What a program for a processor or an FPGA can end in.
+const ENDINGS: &[&str] = &["bin", "hex", "elf", "uf2", "bit"];
+
+impl App {
+    /// A file that was dropped on the window: a program is written into the field of the processor that it is most likely for. Loading
+    /// it is left to whoever dropped it. Says whether it was one.
+    pub fn offer_program(&mut self, file: &Path) -> bool {
+        let Some(board) = self.board.clone() else { return false };
+        let ending = |file: &Path| file.extension().map(|ending| ending.to_string_lossy().to_lowercase());
+        let own = ending(file);
+        if !own.as_ref().is_some_and(|own| ENDINGS.contains(&own.as_str())) {
+            return false;
+        }
+        let same = |chip: &&String| board.programs.get(*chip).is_some_and(|now| ending(Path::new(now)) == own);
+        let chips = &board.spec.processors;
+        let Some(chip) = chips.iter().find(same).or(chips.first()) else { return false };
+        self.programs.typed.insert(chip.clone(), short_path(&file.to_string_lossy()));
+        self.open(Some(Tool::Programs));
+        true
+    }
 }
 
 pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
@@ -66,7 +90,7 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
                 field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, format!("Program for {chip}")));
                 goes = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
                 if ui.add(Button::new("Choose")).on_hover_text("With the file dialog of the system").clicked() {
-                    app.programs.asked = Some((chip.clone(), app.link.pick("Firmware", &["bin", "hex", "elf", "uf2", "bit"])));
+                    app.programs.asked = Some((chip.clone(), app.link.pick("Firmware", ENDINGS)));
                 }
                 goes |= ui.add_enabled(!busy, Button::new(if busy { "Loading" } else { "Load" })).clicked();
             });
