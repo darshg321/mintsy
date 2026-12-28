@@ -178,8 +178,7 @@ pub fn release(world: &mut World, args: &Args) -> Result {
 fn move_button(world: &mut World, args: &Args, down: bool) -> Result {
     let (part, _) = wanted(world, args, "button", |grip| grip == Grip::Button)?;
     let before = Before::new(world, vec![part.clone()], args)?;
-    world.push(&part, down)?;
-    world.set(&part, "closed", json!(down))?; // so that it is still held after a restart
+    world.touch(&part, down, milliseconds(args, "least", 0.0, 0.0)?)?;
     let result = json!({ "button": part, "held": down });
     Ok(before.answer(world, table(result)))
 }
@@ -276,6 +275,12 @@ fn plug_new(world: &mut World, args: &Args) -> Result {
         };
         wires.insert(role.clone(), ends);
     }
+    if let Some(at) = args.text("at") {
+        let own = super::connect::wires(world, at, &model)?;
+        for (role, ends) in own {
+            wires.entry(role).or_insert(ends);
+        }
+    }
     if wires.is_empty() {
         // a part of the library goes by its own name or number
         let own = models::need(&model).is_err().then(|| world.loaded.library.part(&model)).flatten();
@@ -285,14 +290,22 @@ fn plug_new(world: &mut World, args: &Args) -> Result {
             Ok(known) => format!("{model} has {}", known.roles.join(", ")),
             Err(why) => format!("{why}; `plugs` lists the models"),
         };
-        return Err(format!("`wires` says where its contacts go, like {{\"GND\": \"J1.1\"}}; {hint}"));
+        return Err(format!(
+            "`at` names the connector it goes into, or `wires` where its contacts go, like {{\"GND\": \"J1.1\"}}; {hint}"
+        ));
     }
     let params = args.table("params").cloned().unwrap_or_default();
     let plug = Plug { model, value: args.text("called").unwrap_or_default().to_owned(), params, wires };
     super::act::again(world, |plan| _ = plan.changes.plugs.insert(name, Some(plug)))
 }
 
-pub fn plugs(world: &mut World, _args: &Args) -> Result {
+pub fn plugs(world: &mut World, args: &Args) -> Result {
+    if let Some(at) = args.text("at") {
+        return super::connect::at(world, at, args.text("model")).map(Answer::Now);
+    }
+    if args.text("model").is_some() {
+        return Err("`model` goes with `at`, the connector".into());
+    }
     let plugs = plugs_of(world);
     let mut all = Vec::new();
     for plug in &plugs {

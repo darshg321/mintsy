@@ -1,7 +1,8 @@
 //! The window: a thin bar above, a thin bar below, docks that open and close, and the board in all the room that is left.
 use crate::clock::Instant;
 use crate::controls::Sliders;
-use crate::hands::{Finger, Hands};
+use crate::describe::{self, Describe};
+use crate::hands::{Finger, Hands, after_a_click};
 use crate::keys::{Action, Keys};
 use crate::link::{Asked, Link, Wake};
 use crate::live::{Board, Now, Problem};
@@ -67,6 +68,8 @@ pub struct App {
     /// The mouse was over the schematic last, so keys for looking around are for that.
     pub on_sheets: bool,
     pub hands: Hands,
+    /// What the window has told too early for this picture.
+    later: Vec<egui::Event>,
     pub chosen: Option<Thing>,
     pub docks: Docks,
     pub keys: Keys,
@@ -93,6 +96,9 @@ pub struct App {
     pub harsh: Harsh,
     pub compared: Compared,
     pub feed: Feed,
+    /// The entry of a part that is being written, and whether it is what is seen in the middle.
+    pub describe: Option<Describe>,
+    pub writes: bool,
     /// The list of parts that the library lacks is to be in sight.
     pub shows_lacks: bool,
     /// The part of the `consumption` that the status bar shows.
@@ -162,6 +168,7 @@ impl App {
             sheets: Sheets::default(),
             on_sheets: false,
             hands: Hands::default(),
+            later: Vec::new(),
             chosen: None,
             docks: Docks {
                 left: is_open("left"),
@@ -193,6 +200,8 @@ impl App {
             harsh: Harsh::default(),
             compared: Compared::default(),
             feed: Feed::default(),
+            describe: None,
+            writes: false,
             shows_lacks: false,
             supplied: Meter::default(),
             notice: None,
@@ -293,7 +302,8 @@ impl App {
             Action::PowerCycle => self.tell("power", json!({ "to": "cycle" })),
             Action::SwitchOff if board.is_some() => self.tell("stop", json!({})),
             Action::Load => {
-                self.start.is_open = !self.start.is_open;
+                self.start.is_open = !self.start.is_open || self.board.is_none();
+                self.start.is_typing = self.start.is_open;
                 self.start.refresh();
             }
             Action::LeftDock | Action::Layers => {
@@ -468,6 +478,7 @@ impl App {
             self.say(trouble);
         }
         start::catch_up(self);
+        describe::catch_up(self);
         let mut failed = None;
         self.errands.retain(|errand| match errand.take() {
             None => true,
@@ -505,6 +516,7 @@ impl App {
             (self.programs, self.faults, self.sliders) = (Programs::default(), Faults::default(), Sliders::default());
             (self.radiation, self.harsh, self.compared) = (Radiation::default(), Harsh::default(), Compared::default());
             self.feed = Feed::default();
+            self.close_entry();
         }
         self.detail = chosen::Detail::default();
         self.supplied.forget();
@@ -560,7 +572,8 @@ impl App {
                 );
             self.docks.left_size = size.response.rect.width();
         }
-        if self.docks.right {
+        // an entry takes the room, and has what is needed of the part in it
+        if self.docks.right && !(self.writes && self.describe.is_some()) {
             let size = Panel::right("right")
                 .resizable(true)
                 .default_size(self.docks.right_size)
@@ -583,8 +596,12 @@ impl App {
             self.docks.bottom_size = size.response.rect.height();
         }
         self.stage.notes = if self.docks.tool == Some(Tool::Review) { self.review.notes() } else { Vec::new() };
-        crate::next::show(self, ui, &board, &now);
-        self.show_middle(ui, &board, &now);
+        if self.writes && self.describe.is_some() {
+            describe::show(self, ui);
+        } else {
+            crate::next::show(self, ui, &board, &now);
+            self.show_middle(ui, &board, &now);
+        }
         self.finish(ui);
     }
 
@@ -603,6 +620,11 @@ impl App {
             Done::Hold(part) => self.hands.hold(&self.link, &self.now, &part),
             Done::Switch(part, position) => self.hands.switch(&self.link, &part, &position),
             Done::Plug(plug, into) => self.hands.plug(&self.link, &plug, into),
+            Done::Connect(part) => {
+                self.choose(Some(Thing::part(&part)));
+                self.detail.connect = Some(crate::connect::Connect::new(&self.link, &part));
+            }
+            Done::Describe(part) => self.describe(&part),
             Done::Copy(text) => self.ctx.copy_text(text),
             Done::Remark(remark) => self.review.open(remark),
         }
@@ -642,6 +664,13 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, ctx: &Context, input: &mut egui::RawInput) {
+        input.events.splice(0..0, std::mem::take(&mut self.later));
+        if let Some(place) = after_a_click(&input.events) {
+            self.later = input.events.split_off(place);
+            ctx.request_repaint();
+        }
+    }
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         if let Some(report) = &mut self.report {
             let moves = ui.input(|input| {

@@ -42,7 +42,7 @@ pub fn command(words: &[String]) -> Option<(&'static Command, &[String])> {
 /// Gives each word its argument.
 pub fn arguments(command: &Command, words: &[String]) -> Result<Map<String, Value>, String> {
     let mut given = Map::new();
-    let mut words = words.iter();
+    let mut words = words.iter().peekable();
     let mut only_values = false;
     while let Some(word) = words.next() {
         if word == "--" && !only_values {
@@ -60,7 +60,10 @@ pub fn arguments(command: &Command, words: &[String]) -> Result<Map<String, Valu
             })?;
             let value = match (arg.kind, value) {
                 (_, Some(value)) => value,
-                (Kind::Flag, None) => "true",
+                // `--keep false`: no command takes these two words where a flag stands before them
+                (Kind::Flag, None) => {
+                    words.next_if(|next| ["true", "false"].contains(&next.as_str())).map_or("true", String::as_str)
+                }
                 (_, None) => words.next().ok_or_else(|| format!("--{name} needs a value: {}", arg.about))?,
             };
             (arg, value)
@@ -162,6 +165,8 @@ mod tests {
             ("serial read --until READY --seconds 2", "serial read", json!({ "until": "READY", "seconds": 2 })),
             ("run 0.5", "run", json!({ "seconds": 0.5 })),
             ("reset --as-new", "reset", json!({ "as_new": true })),
+            ("scope /SCL --keep false --full", "scope", json!({ "nets": ["/SCL"], "keep": false, "full": true })),
+            ("scope --full true /SCL", "scope", json!({ "nets": ["/SCL"], "full": true })),
             ("set U3 heading 31.5", "set", json!({ "part": "U3", "key": "heading", "value": 31.5 })),
             ("set U3 field [1,2,3]", "set", json!({ "part": "U3", "key": "field", "value": [1, 2, 3] })),
             ("set U3 offset -- -5", "set", json!({ "part": "U3", "key": "offset", "value": -5 })),

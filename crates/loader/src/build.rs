@@ -1,7 +1,7 @@
 //! Compiles the crates of models, all that are wanted in one go, because most of the time goes into what they share. The
 //! library's own come ready built with the program; this is for people and agents who write one, and for whoever packs a program.
 use crate::sources::{Source, Sums, program_folder};
-use crate::workshop;
+use crate::workshop::{self, Workshop};
 use serde_json::Value;
 use std::fmt;
 use std::io::{BufRead, BufReader, Read};
@@ -123,7 +123,7 @@ pub fn build(sources: &[Source], watch: Watch) -> Vec<Built> {
 }
 
 /// Modules of this program that no longer belong to the sources of their crate, and those of versions long gone.
-fn tidy(source: &Source, file: &Path) {
+pub(crate) fn tidy(source: &Source, file: &Path) {
     let (Some(folder), Some(store)) = (file.parent().filter(|_| file.is_file()), file.ancestors().nth(2)) else { return };
     let items = |folder: &Path| std::fs::read_dir(folder).into_iter().flatten().flatten().map(|item| item.path());
     let name = |path: &Path| path.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -220,13 +220,13 @@ impl Toolchain {
         let fail = |message: String| jobs.iter().map(|_| Err(error(message.clone()))).collect::<Vec<_>>();
         let first = jobs[0].source;
         let sources: Vec<&Source> = jobs.iter().map(|job| job.source).collect();
-        let place = match workshop::prepare(&sources, &self.program) {
-            Ok(place) => place,
+        let Workshop { place, target, alone: _alone } = match workshop::prepare(&sources, &self.program) {
+            Ok(workshop) => workshop,
             Err(why) => return fail(format!("cannot prepare the build: {why}")),
         };
         let mut command = self.cargo(&place);
         command.arg(if first.lto.is_some() { "rustc" } else { "build" });
-        command.args(["--profile", "module", "--lib", "--message-format=json", "--target-dir"]).arg(first.store().join("target"));
+        command.args(["--profile", "module", "--lib", "--message-format=json", "--target-dir"]).arg(target);
         // link-time optimisation takes most of the time and gives a small model nothing, so only crates that ask for it get it
         command.arg("--config").arg(format!("profile.module.lto=\"{}\"", first.lto.as_deref().unwrap_or("off")));
         if first.lto.is_some() {
@@ -338,7 +338,7 @@ fn few_at_once() -> Option<u64> {
 }
 
 /// In one step, because another `BoardSim` may be loading it.
-fn put(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn put(from: &Path, to: &Path) -> std::io::Result<()> {
     let folder = to.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(folder)?;
     let draft = folder.join(format!(".{}.new", std::process::id()));
@@ -357,12 +357,12 @@ pub struct Tested {
 /// Runs the tests that lie with a model. `library`: the folder that the entries of the crate are in, which its tests read.
 pub fn test(source: &Source, library: &Path) -> Result<Tested, BuildError> {
     let toolchain = Toolchain::find()?;
-    let place =
+    let Workshop { place, target, alone: _alone } =
         workshop::prepare(&[source], &toolchain.program).map_err(|why| error(format!("cannot prepare the tests: {why}")))?;
     let mut command = toolchain.cargo(&place);
     // with the profile of modules, so that what both need is compiled once
     command.args(["test", "--profile", "module", "--no-fail-fast", "--package", &source.name, "--target-dir"]);
-    command.arg(source.store().join("target"));
+    command.arg(target);
     let folders = std::env::var_os("BOARDSIM_LIBRARY").unwrap_or_default();
     let folders = std::env::split_paths(&folders).filter(|folder| !folder.as_os_str().is_empty()).chain([library.to_owned()]);
     command.env("BOARDSIM_LIBRARY", std::env::join_paths(folders).unwrap_or_default());

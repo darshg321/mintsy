@@ -180,6 +180,43 @@ pub fn gpio_name(function: &str) -> Option<String> {
     (is_port && matches!(digits, 1 | 2) && ends).then(|| function[..2 + digits].to_ascii_uppercase())
 }
 
+/// What the models without code of their own do, for somebody who looks for one.
+pub fn about(name: &str) -> &'static str {
+    match name {
+        "Ldo" => "Voltage regulator, linear (LDO)",
+        "Buck" => "Switching regulator, down, with its coil inside",
+        "BuckSw" => "Switching regulator, down, with a coil outside",
+        "Boost" => "Switching regulator, up",
+        "LoadSwitch" => "Switch for a supply (load switch)",
+        "Supervisor" => "Watches a supply and holds the reset",
+        "Logic" => "Logic: gates, buffers, level shifters, flip-flops",
+        "OpAmp" => "Operational amplifier",
+        "Comparator" => "Comparator",
+        "Oscillator" => "Clock with its own supply",
+        "Crystal" => "Crystal or resonator",
+        "Resistor" => "Resistor",
+        "ResistorPack" => "Several resistors in one case",
+        "Capacitor" => "Capacitor",
+        "Ferrite" => "Coil or ferrite bead",
+        "Diode" => "Diode",
+        "DiodeArray" => "Several diodes in one case, also against static electricity",
+        "Led" => "LED",
+        "NMosfet" => "MOSFET, N channel",
+        "PMosfet" => "MOSFET, P channel",
+        "Npn" => "Transistor, NPN",
+        "Pnp" => "Transistor, PNP",
+        "Switch" => "Button, switch or jumper with two contacts",
+        "Selector" => "Switch with several positions",
+        "Potentiometer" => "Potentiometer",
+        "Relay" => "Relay",
+        "Thermistor" => "Thermistor, NTC",
+        "PtcFuse" => "Fuse that comes back",
+        "Speaker" => "Speaker",
+        "UsbConnector" => "USB socket",
+        _ => "",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

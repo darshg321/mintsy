@@ -131,6 +131,10 @@ pub enum Done {
     Hold(String),
     Switch(String, Value),
     Plug(String, bool),
+    /// Something new goes into this connector.
+    Connect(String),
+    /// A part that the library lacks.
+    Describe(String),
     Copy(String),
     /// A remark of the review.
     Remark(usize),
@@ -155,11 +159,9 @@ impl Stage {
             self.board = Some(key.clone());
         }
         self.signs.update(ui, scene, area.size(), self.layers.is_on(Kind::Plugs));
-        if self.view.place.is_none() || self.view.area != Some(area) || self.signs.changed() {
-            self.view.area = Some(area);
-            if self.view.place.is_none() || self.view.home {
-                self.fit(scene.board);
-            }
+        let is_new = self.view.area != Some(area) && self.view.is_given(area, size_of(scene.board));
+        if self.view.place.is_none() || is_new || self.signs.changed() && self.view.home {
+            self.fit(scene.board);
         }
         if let Some((point, scale)) = self.first.place.take() {
             self.view.look_at(point, scale, size_of(scene.board));

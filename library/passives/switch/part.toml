@@ -57,5 +57,5 @@ params = { closed = false }
 
 [[match]]
 when = [{ symbol = ["*:JUMPER*"], pins = 2 }, { refs = ["JP"], pins = 2 }]
-assumed = "jumper taken as open: set closed = true in board.toml if it is fitted"
+assumed = "jumper taken as open: `switch` closes it"
 params = { closed = false, latching = true }

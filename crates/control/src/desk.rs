@@ -1,5 +1,5 @@
 //! Where commands go: to a running board of this program, to one of another program, or to none at all.
-use crate::args::Args;
+use crate::args::{Args, place_files};
 use crate::commands::{Command, Does, all, compile, find, plan};
 use crate::config::{Usual, use_folders};
 use crate::session::{Session, on_board};
@@ -124,7 +124,9 @@ impl Desk {
     pub fn ask(self: &Arc<Self>, name: &str, given: Map<String, Value>) -> Asked {
         let ask = || {
             let command = find(name)?;
-            let args = Args::new(command.name, command.args, given.clone()).ok()?;
+            let mut given = given.clone();
+            place_files(command.args, &mut given);
+            let args = Args::new(command.name, command.args, given).ok()?;
             let is_for_a_board = match command.does {
                 Does::Board(_) => true,
                 Does::Either(..) => args.text("board").is_none(),
@@ -136,8 +138,9 @@ impl Desk {
         ask().map_or_else(|| Asked::Now(self.call(name, given.clone())), Asked::Later)
     }
 
-    pub fn call(self: &Arc<Self>, name: &str, given: Map<String, Value>) -> Result<Value, String> {
+    pub fn call(self: &Arc<Self>, name: &str, mut given: Map<String, Value>) -> Result<Value, String> {
         let command = find(name).ok_or_else(|| unknown(name))?;
+        place_files(command.args, &mut given);
         let args = Args::new(command.name, command.args, given.clone())?;
         self.count(); // forgets boards that have ended
         match (command.does, command.name) {

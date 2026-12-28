@@ -51,14 +51,19 @@ pub fn new(args: &Args) -> Result {
         let row = if new_crate.is_some() { None } else { model.map(models::need).transpose()? };
         // the example says which figures it needs, but nobody has compiled it yet
         let needs = row.map_or_else(|| example.needs(), |row| row.needs.to_vec());
-        let file = library::new_entry(part, model.map(|name| (name, row, &needs[..])), &into)?;
+        let file = library::entry_file(part, model, &into)?;
+        if host::fs::exists(&file) {
+            result["is_there_already"] = json!(true);
+        } else {
+            library::new_entry(part, model.map(|name| (name, row, &needs[..])), &into)?;
+        }
         let id = file.parent().and_then(Path::file_name).unwrap_or_default().to_string_lossy().into_owned();
         let head =
             Library::open(&with(&into))?.head(&id).cloned().ok_or_else(|| format!("{} was not found again", file.display()))?;
-        let draft = head.draft().map_err(|problem| problem.to_string())?;
+        let problems = head.draft().map_or_else(|problem| vec![problem], |draft| draft.problems);
         result["entry"] = json!(id);
         result["file"] = json!(file);
-        result["still_to_fill_in"] = draft.problems.iter().map(brief).collect();
+        result["still_to_fill_in"] = problems.iter().map(brief).collect();
         next.push(format!("fill in {} from the datasheet, with page and quote", file.display()));
         next.push(format!("`parts fetch {id}` gets the datasheet once its `url` is there"));
         next.push(format!("`parts check {id}` says what is wrong or missing"));
@@ -120,6 +125,11 @@ pub fn guide(args: &Args) -> Result {
 }
 
 pub fn list_models(args: &Args) -> Result {
+    if let Some(part) = args.text("part") {
+        let board =
+            args.text("board").ok_or_else(|| format!("which board is {part} on? `parts models --part {part} --board BOARD`"))?;
+        return models_for(&from_board(part, Path::new(board))?);
+    }
     let like = args.text("like").unwrap_or_default().to_ascii_lowercase();
     let fits = |name: &str| name.to_ascii_lowercase().contains(&like);
     let whole = |model: &models::Model| json!({ "model": model.name, "pins": model.roles, "figures_it_needs": model.needs });
@@ -137,6 +147,96 @@ pub fn list_models(args: &Args) -> Result {
         return Err(format!("no model is called like {like}; without `like` there is a list of all"));
     }
     Ok(result)
+}
+
+/// The models without code of their own, those first that know the pins of the part. What none of them can do needs a new one.
+fn models_for(part: &Unknown) -> Result {
+    loader::refresh(None);
+    let mut fitting: Vec<(library::Fit, &models::Model)> = models::all()
+        .filter(|model| !model.external && !model.roles.is_empty())
+        .map(|model| (library::fit(part, model), model))
+        .collect();
+    // stable: the table has the usual ones first
+    fitting.sort_by_key(|(fit, _)| (fit.lacking, std::cmp::Reverse(fit.known)));
+    let of = part.pads.len();
+    let shown = |(fit, model): &(library::Fit, &models::Model)| {
+        json!({
+            "model": model.name, "about": models::about(model.name), "pins": model.roles, "figures_it_needs": model.needs, "knows_pins": fit.known, "of": of, "fits": fit.lacking == 0,
+        })
+    };
+    let own: Vec<String> = loader::all_sources().into_iter().flat_map(|source| source.models).collect();
+
+    // somebody has begun already
+    let library = loader::user_folders().into_iter().next();
+    let file = library.and_then(|library| library::entry_file(part, None, &library).ok()).filter(|file| host::fs::is_file(file));
+    let entry = file.as_deref().and_then(Path::parent).and_then(Path::file_name).map(|id| id.to_string_lossy().into_owned());
+    Ok(json!({
+        "part": part.reference, "value": part.value, "models": fitting.iter().map(shown).collect::<Vec<_>>(), "with_code": own,
+        "entry_there_already": entry,
+    }))
+}
+
+// ---- writing ------------------------------------------------------------------------------------------------------------------
+
+/// The text of an entry with what is wrong and what is missing in it. With `text` that is written first.
+pub fn edit(args: &Args) -> Result {
+    let wanted = [args.must("entry").to_owned()];
+    let mut library = open(args)?;
+    let head = chosen(&library, &wanted, false)?[0];
+    let id = head.id.clone();
+    // the copy that a project has follows the entry in the user's library, so that is the one to change
+    let is_copy = head.path.parent().is_some_and(|folder| project::original(&head.root, folder).is_some());
+    let open = || {
+        loader::refresh(None);
+        if is_copy { Library::open(&Library::users(None)) } else { open(args) }
+    };
+    if is_copy {
+        library = open()?;
+    }
+    let gone = || format!("{id} was not found again");
+    let mut written = None;
+    if let Some(text) = args.text("text") {
+        let head = library.head(&id).ok_or_else(gone)?;
+        let file = if head.user { head.path.clone() } else { place_of_own(head)? };
+        let text = if text.ends_with('\n') { text.to_owned() } else { format!("{text}\n") };
+        project::disk::write(&file, text.as_bytes())?;
+        written = Some(!head.user);
+        library = open()?;
+    }
+    let head = library.head(&id).ok_or_else(gone)?;
+    let text = host::fs::read_to_string(&head.path).map_err(|error| format!("{}: {error}", head.path.display()))?;
+    let mut result = judged(head, &mut Verifier::default(), &[], Vec::new());
+    result["file"] = json!(head.path);
+    result["is_your_own"] = json!(head.user);
+    if !head.user {
+        result["note"] = json!("it belongs to the program: with `text` an entry of your own takes its place");
+    } else if written == Some(true) {
+        result["note"] = json!("this entry of your own takes the place of the one that came with the program");
+    }
+    if let Ok(draft) = head.draft() {
+        result["datasheets"] = brief_sheets(head, &draft);
+        if let Ok(row) = models::need(&draft.entry.model) {
+            result["model"] = json!({ "name": row.name, "pins": row.roles, "figures_it_needs": row.needs });
+        }
+    }
+    result["text"] = json!(text);
+    Ok(result)
+}
+
+/// Where an entry of the user goes that takes the place of one of the program.
+fn place_of_own(head: &Head) -> Result<PathBuf> {
+    let own = loader::user_folders().into_iter().next().ok_or("there is no home folder for parts of your own")?;
+    let inside = head.path.strip_prefix(&head.root).map_err(|_| format!("{} is in no library", head.path.display()))?;
+    Ok(own.join(inside))
+}
+
+fn brief_sheets(head: &Head, draft: &Draft) -> Value {
+    let roots = roots(head);
+    let one = |sheet: &library::Datasheet| {
+        let file = sheet.path_in(&roots);
+        json!({ "title": sheet.title, "url": sheet.url, "file": host::fs::is_file(&file).then_some(file) })
+    };
+    draft.entry.datasheet.iter().map(one).collect()
 }
 
 // ---- checking -----------------------------------------------------------------------------------------------------------------
@@ -202,6 +302,11 @@ fn check_one(head: &Head, verifier: &mut Verifier) -> Value {
         .filter(|source| is_wanted(source))
         .map(|source| check_crate(head, source, &mut wrong))
         .collect();
+    judged(head, verifier, &crates, wrong)
+}
+
+/// What is wrong in an entry besides `wrong`, and what is missing. `crates`: what is known about its models by now.
+fn judged(head: &Head, verifier: &mut Verifier, crates: &[Value], mut wrong: Vec<Value>) -> Value {
     let mut result = json!({ "entry": head.id, "file": head.file, "good": false, "model": crates });
     let draft = match head.draft() {
         Ok(draft) => draft,

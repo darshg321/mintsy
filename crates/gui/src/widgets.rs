@@ -105,3 +105,11 @@ pub fn net_link(ui: &mut Ui, board: &Board, net: Option<&str>) -> Option<Thing> 
         None
     }
 }
+
+/// Keeps the mouse off the board while a window is open over it: no hints from below, and a click beside the window only closes that.
+pub fn cover(ui: &Ui) {
+    let room = ui.content_rect();
+    let below = egui::Rect::from_min_max(egui::pos2(room.left(), room.top() + theme::TITLE_HEIGHT), room.max);
+    let area = egui::Area::new(egui::Id::unique("cover")).order(egui::Order::Middle).fixed_pos(below.min);
+    area.show(ui, |ui| _ = ui.allocate_response(below.size(), egui::Sense::click_and_drag()));
+}

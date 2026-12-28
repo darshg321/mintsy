@@ -55,7 +55,12 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
                 app.keep("next", json!(false));
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                for step in steps {
+                for (index, step) in steps.into_iter().enumerate() {
+                    // in a narrow window what comes later waits until the first is done
+                    let wide = |text: &str| ui.painter().layout_no_wrap(text.to_owned(), theme::text(), c.ink).size().x;
+                    if index > 0 && wide(&step.says) + wide(step.does) + 24.0 > ui.available_width() {
+                        break;
+                    }
                     let text = dim(ui, &step.says);
                     cut_label(ui, text);
                     if link(ui, step.does).clicked() {

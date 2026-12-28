@@ -59,6 +59,24 @@ fn open(review: &Review) -> Vec<[String; 3]> {
     review.open.iter().take(MOST).map(row).collect()
 }
 
+/// Rows of the table of currents that were counted: supply, amperes, who takes the most.
+fn counted(review: &Review) -> Vec<[String; 3]> {
+    const NAMED: usize = 4;
+    let amps = |amps: f64| physics::readable(amps, physics::Unit::Ampere);
+    let row = |own: &crate::Counted| {
+        let named = own.parts.iter().take(NAMED).map(|(part, own)| format!("{part} {}", amps(*own)));
+        let mut parts: Vec<String> = named.collect();
+        if own.parts.len() > NAMED {
+            parts.push(format!("{} more", own.parts.len() - NAMED));
+        }
+        if !own.is_complete {
+            parts.push("others not known".into());
+        }
+        [own.net.clone(), amps(own.amps), parts.join(", ")]
+    };
+    review.counted.iter().map(row).collect()
+}
+
 /// What was measured against what counts, in one line; empty without numbers.
 fn numbers(remark: &Remark) -> String {
     let found = remark.found.as_ref().map(|own| format!("{}: {}", own.what, with_unit(own)));
@@ -143,6 +161,13 @@ pub fn markdown(review: &Review) -> String {
     let rows = open(review);
     if !rows.is_empty() {
         let _ = writeln!(out, "\n## Currents that nobody knows\n\n| Part | Supply | Its copper carries |\n|---|---|---|");
+        for row in rows {
+            let _ = writeln!(out, "| {} |", row.join(" | "));
+        }
+    }
+    let rows = counted(review);
+    if !rows.is_empty() {
+        let _ = writeln!(out, "\n## Currents that were counted\n\n| Supply | Current | Who takes it |\n|---|---|---|");
         for row in rows {
             let _ = writeln!(out, "| {} |", row.join(" | "));
         }
@@ -242,6 +267,14 @@ pub fn html(review: &Review) -> String {
     if !rows.is_empty() {
         out +=
             "<section><h2>Currents that nobody knows</h2><table><tr><th>Part</th><th>Supply</th><th>Its copper carries</th></tr>";
+        for row in rows {
+            let _ = write!(out, "<tr><td>{}</td></tr>", row.map(|cell| escaped(&cell)).join("</td><td>"));
+        }
+        out += "</table></section>";
+    }
+    let rows = counted(review);
+    if !rows.is_empty() {
+        out += "<section><h2>Currents that were counted</h2><table><tr><th>Supply</th><th>Current</th><th>Who takes it</th></tr>";
         for row in rows {
             let _ = write!(out, "<tr><td>{}</td></tr>", row.map(|cell| escaped(&cell)).join("</td><td>"));
         }

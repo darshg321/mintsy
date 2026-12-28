@@ -108,9 +108,13 @@ fn sags(board: &Board, seen: &Seen, is_open: bool, remarks: &mut Vec<Remark>) {
     } else {
         (Verdict::Fine, "The chips keep their supply while the board runs".to_owned())
     };
-    let why = format!("The deepest dip while the programs ran was {volts}, {:.1} % of the supply.", share * 100.0);
+    let why = if *share < 1e-3 {
+        "While the programs ran no supply of a chip dipped by a thousandth.".to_owned()
+    } else {
+        format!("The deepest dip while the programs ran was {volts}, {:.1} % of the supply.", share * 100.0)
+    };
     let mut remark = Remark::new("supply-dip", Area::Supplies, verdict, title, why)
-        .found("deepest dip of a supply", share * 100.0, "%")
+        .found("deepest dip of a supply", (share * 100.0).max(0.0), "%")
         .counts("chips allow", ALLOWED * 100.0, "%")
         .sure(Sure::Likely, Basis::Run)
         .source("the simulation with the drawn copper and the capacitors in the circuit")
@@ -126,8 +130,11 @@ fn field(seen: &Seen, remarks: &mut Vec<Remark>) {
     let Some(own) = &seen.field else { return };
     let over = own.level - own.limit;
     let megahertz = own.hertz / 1e6;
-    let (verdict, title) = if over > 0.0 {
+    let (verdict, title) = if own.low > own.limit {
         (Verdict::Worth, format!("It radiates more than homes allow, at {megahertz:.0} MHz"))
+    } else if over > 0.0 {
+        // the limit lies within what is not known
+        (Verdict::Minor, format!("It probably radiates more than homes allow, at {megahertz:.0} MHz"))
     } else if own.high > own.limit {
         (Verdict::Minor, format!("It radiates close to what homes allow, at {megahertz:.0} MHz"))
     } else {
