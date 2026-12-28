@@ -8,7 +8,6 @@ use control::{Desk, Drawn, Kind, Live};
 use serde_json::{Map, Value, json};
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, TcpListener, TcpStream};
-use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};

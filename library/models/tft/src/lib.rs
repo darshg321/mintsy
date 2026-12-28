@@ -80,15 +80,15 @@ struct Tft {
     screen: Screen,
 }
 
-fn pair(figures: &Figures, key: &str) -> [usize; 2] {
+fn pair(figures: Figures, key: &str) -> [usize; 2] {
     figures.range(key).map(|number| number.clamp(0.0, 4096.0) as usize)
 }
 
 pub fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
     let figures = Figures::new(&spec.params);
-    let memory = pair(&figures, "memory").map(|side| side.max(1));
-    let offset = pair(&figures, "offset");
-    let glass = pair(&figures, "glass");
+    let memory = pair(figures, "memory").map(|side| side.max(1));
+    let offset = pair(figures, "offset");
+    let glass = pair(figures, "glass");
     let glass = [0, 1].map(|axis| glass[axis].clamp(1, memory[axis].saturating_sub(offset[axis]).max(1)));
     // The memory comes up with random contents, which is what a display shows that is switched on before it is written.
     let mut state = spec.reference.bytes().fold(0x9E37_79B9_u32, |state, byte| state.rotate_left(5) ^ u32::from(byte)) | 1;
@@ -364,7 +364,7 @@ impl Tft {
                 if swaps {
                     pixel.reverse();
                 }
-                let pixel = if shows { pixel.map(|colour| (u32::from(colour) * brightness >> 8) as u8) } else { [0; 3] };
+                let pixel = if shows { pixel.map(|colour| ((u32::from(colour) * brightness) >> 8) as u8) } else { [0; 3] };
                 rgb[(y * wide + x) * 3..][..3].copy_from_slice(&pixel);
             }
         }

@@ -36,8 +36,11 @@ pub fn meant<'a>(module: &str, fitting: impl Iterator<Item = &'a str>) -> Result
     }
 }
 
+/// Pads with the same name, as places in the list of its pins.
+type PadsByName = BTreeMap<String, Vec<usize>>;
+
 /// The parts of the module if the component is one: nothing else has to be read from the library than what recognises it.
-fn parts_of<'a>(library: &'a Library, component: &Component) -> Option<(&'a [Inside], BTreeMap<String, Vec<usize>>)> {
+fn parts_of<'a>(library: &'a Library, component: &Component) -> Option<(&'a [Inside], PadsByName)> {
     let may_be = library.ways(identify::ids(component)).any(|way| library.head_of(way).model == MODULE);
     if !may_be {
         return None;
@@ -45,7 +48,7 @@ fn parts_of<'a>(library: &'a Library, component: &Component) -> Option<(&'a [Ins
     let identified = identify::identify(library, component);
     let part = identified.part.filter(|part| part.model == MODULE)?;
     let entry = library.entry(&identified.coverage.entry)?;
-    let mut pads: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    let mut pads = PadsByName::new();
     for (index, pin) in part.pins.iter().enumerate() {
         pads.entry(pin.name.clone()).or_default().push(index);
     }
@@ -136,7 +139,7 @@ impl Frame {
     fn of(module: &PartDrawing) -> Option<Self> {
         let place = |pad: &PadDrawing| Point::new(pad.x, pad.y).rotated(-module.degrees);
         let [left, top, right, bottom] = extent(module.pads.iter().map(place))?;
-        let middle = Point::new((left + right) / 2.0, (top + bottom) / 2.0);
+        let middle = Point::new(f64::midpoint(left, right), f64::midpoint(top, bottom));
         let first = place(module.pads.iter().find(|pad| pad.number == "1")?);
         let (across, down) = ((middle.x - first.x).signum(), (middle.y - first.y).signum());
         // from behind it is a mirror image
@@ -145,8 +148,8 @@ impl Frame {
         Some(Self { middle, matrix, degrees: module.degrees })
     }
     fn apply(&self, [x, y]: [f64; 2]) -> Point {
-        let [a, b, c, d] = self.matrix;
-        Point::new(a * x + b * y, c * x + d * y).offset(self.middle).rotated(self.degrees)
+        let m = self.matrix;
+        Point::new(m[0] * x + m[1] * y, m[2] * x + m[3] * y).offset(self.middle).rotated(self.degrees)
     }
 }
 

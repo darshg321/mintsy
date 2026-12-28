@@ -242,6 +242,9 @@ fn spawn(name: &str, does: impl FnOnce() + Send + 'static) {
 /// File and variant of a schematic, when each of its files was saved, and its drawing.
 type Sheets = ((PathBuf, Option<String>), Vec<(PathBuf, Option<SystemTime>)>, Arc<schematic::Drawn>);
 
+/// What a drawing was made from: the file, when it was saved, and the parts of modules on it.
+type Shown = (PathBuf, Option<SystemTime>, Vec<kicad::Placed>);
+
 struct Follower {
     desk: Arc<Desk>,
     seen: Arc<Mutex<Seen>>,
@@ -249,7 +252,7 @@ struct Follower {
     wake: Wake,
     end: Arc<AtomicBool>,
     /// The last picture with the file it shows, and when that was saved.
-    drawn: Option<(PathBuf, Option<SystemTime>, Vec<kicad::Placed>, Arc<Picture>)>,
+    drawn: Option<(Shown, Arc<Picture>)>,
     /// The same for the schematic, which is several files.
     sheets: Option<Sheets>,
     files: Files,
@@ -383,20 +386,18 @@ impl Follower {
 
     /// `None` when there is no board file.
     fn picture(&mut self, files: &control::Drawn) -> Option<Arc<Picture>> {
-        let (pcb, inner) = (&files.pcb, &files.inner);
-        let saved = std::fs::metadata(pcb).ok()?.modified().ok();
-        if let Some((file, when, parts, picture)) = &self.drawn
-            && (file, when, parts) == (pcb, &saved, inner)
-        {
+        let saved = std::fs::metadata(&files.pcb).ok()?.modified().ok();
+        let shown = (files.pcb.clone(), saved, files.inner.clone());
+        if let Some((_, picture)) = self.drawn.as_ref().filter(|(old, _)| *old == shown) {
             return Some(picture.clone());
         }
-        let mut drawing = kicad::draw(pcb).ok()?;
-        drawing.add_inner(inner);
+        let mut drawing = kicad::draw(&files.pcb).ok()?;
+        drawing.add_inner(&files.inner);
         if drawing.parts.is_empty() {
             return None;
         }
         let picture = Arc::new(Picture::new(&drawing));
-        self.drawn = Some((pcb.clone(), saved, inner.clone(), picture.clone()));
+        self.drawn = Some((shown, picture.clone()));
         Some(picture)
     }
 }

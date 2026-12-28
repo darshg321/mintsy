@@ -1,0 +1,33 @@
+# Two transistors in one package. Each of them is a part of its own here.
+name = "MMDT3906"
+description = "Two 40 V 200 mA PNP transistors, SOT-363"
+manufacturer = "Diodes Incorporated"
+parts = ["MMDT3906-7-F", "MMDT3906Q-7-F"]
+status = "tested"
+leaves_out = "what the entry MMBT3906 leaves out, whose figures count here"
+model = "Module"
+
+[[datasheet]]
+title = "DS30124 (MMDT3906)"
+revision = "13-2"
+url = "https://www.diodes.com/datasheet/download/MMDT3906.pdf"
+
+[[package]]
+footprint = ["*"]
+page = 1
+source = "device schematic, a picture: each transistor has its emitter and base side by side and its collector on the other side"
+quote = "Epitaxial Planar Die Construction"
+pads = { 1 = "E1", 2 = "B1", 3 = "C2", 4 = "E2", 5 = "B2", 6 = "C1" }
+
+[[inside]]
+ref = "1"
+value = "MMBT3906"
+wires = { E = "E1", B = "B1", C = "C1" }
+
+[[inside]]
+ref = "2"
+value = "MMBT3906"
+wires = { E = "E2", B = "B2", C = "C2" }
+
+[[match]]
+when = [{ id = ["MMDT3906*"] }]

@@ -315,7 +315,7 @@ fn build(
     }
     let plugs = wiring.connect_plugs()?;
 
-    placed.retain(|part| !wiring.removed.contains(&part.reference));
+    placed.retain(|part| wiring.components.iter().any(|own| own.reference == part.reference));
     let mut built = Built { merged_nets: wiring.merged_nets(), sits_at, inner: placed, ..Built::default() };
     let mut kinds = BTreeMap::new();
     let mut uncompiled: Vec<String> = Vec::new();

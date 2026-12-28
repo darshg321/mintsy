@@ -1,0 +1,38 @@
+name = "BC856 to BC858"
+description = "100 mA PNP transistors, SOT-23"
+manufacturer = "onsemi"
+parts = ["BC857BLT1G", "BC857CLT1G", "BC856BLT1G"]
+status = "tested"
+leaves_out = "amplification of small signals, switching times, temperature"
+model = "Pnp"
+functions = { B = ["BASE"], C = ["COLLECTOR"], E = ["EMITTER"] }
+
+[[datasheet]]
+title = "BC856ALT1-D"
+url = "https://www.onsemi.com/pdf/datasheet/bc856alt1-d.pdf"
+
+[rules]
+gain = { value = 125, page = 3, source = "on characteristics, minimum at 2 mA, group A", quote = "125 180 250" }
+vbe = { value = 0.66, page = 3, source = "on characteristics, at 2 mA, between minimum and maximum", quote = "−0.6 − −0.75" }
+ohms_on = { value = 6.5, page = 3, source = "on characteristics, saturation voltage, maximum", quote = "(IC = −100 mA, IB = −5.0 mA) − − −0.65", derived = "0.65 V / 100 mA = 6.5 ohms" }
+amps_max = { value = 0.1, page = 1, source = "maximum ratings", quote = "Collector Current − Continuous IC −100 mAdc" }
+
+[[package]]
+footprint = ["*SOT-23", "*SOT-23_*", "*SOT-23-3*", "*SOT23", "*SOT23-3*"]
+page = 1
+source = "SOT-23, case 318, style 6"
+quote = ["COLLECTOR", "BASE", "EMITTER"]
+pads = { 1 = "B", 2 = "E", 3 = "C" }
+
+[[match]]
+when = [{ id = ["BC856B*", "BC857B*", "BC858B*"], pins = 3 }]
+[match.rules]
+gain = { value = 220, page = 3, source = "on characteristics, minimum at 2 mA, group B", quote = "220 290 475" }
+
+[[match]]
+when = [{ id = ["BC856C*", "BC857C*", "BC858C*"], pins = 3 }]
+[match.rules]
+gain = { value = 420, page = 3, source = "on characteristics, minimum at 2 mA, group C", quote = "420 520 800" }
+
+[[match]]
+when = [{ id = ["BC856*", "BC857*", "BC858*"], pins = 3 }]

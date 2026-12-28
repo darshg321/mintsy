@@ -1,0 +1,9 @@
+# Bus Pirate 5 REV10A with the firmware of its makers. Fetch it with `tools/fetch-board.sh buspirate5`; SOURCE.md says whose it is.
+
+[board]
+name = "buspirate5"
+schematic = "../../.ref/boards/buspirate5/bus_pirate_pcb/5-REV10A/REV10a.kicad_sch"
+
+[program.U103]
+file = "../../.ref/firmware/buspirate5/bus_pirate5_rev10.uf2"
+build = "tools/build-buspirate.sh"
