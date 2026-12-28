@@ -399,7 +399,20 @@ pub fn outline(node: Node) -> Option<Outline> {
     };
     Some(match kind {
         "line" => (vec![start?, end?], false, radius),
-        "arc" => (arc(start?, point(node, "mid")?, end?), false, radius),
+        "arc" => {
+            // up to KiCad 5: the centre, the start, and how far it turns, clockwise on the screen
+            let old = || {
+                let (centre, from) = (start?, end?);
+                let turn = node.child("angle").and_then(|angle| angle.number(0))?;
+                let at = |degrees: f64| Point::new(from.x - centre.x, from.y - centre.y).rotated(-degrees).offset(centre);
+                Some(arc(from, at(turn / 2.0), at(turn)))
+            };
+            let points = match point(node, "mid") {
+                Some(mid) => arc(start?, mid, end?),
+                None => old()?,
+            };
+            (points, false, radius)
+        }
         "rect" => {
             let (a, b) = (start?, end?);
             closed(vec![a, Point::new(b.x, a.y), b, Point::new(a.x, b.y)])

@@ -99,8 +99,40 @@ fn two_pads_on_a_wide_area() {
 }
 
 #[test]
+fn an_area_smaller_than_the_largest_square() {
+    let items =
+        [zone(&[(0.0, 0.0), (2.0, 0.0), (2.0, 0.5), (0.0, 0.5)]), pad("A1", 0.0, 0.25, 0.5), pad("A2", 2.0, 0.25, 0.5)].concat();
+    // 1.5 mm between the edges of the pads, a little more because they are round: 3 to 4 squares
+    let squares = ohms(&items) / SQUARE;
+    assert!(squares > 2.9 && squares < 3.8, "{squares}");
+}
+
+#[test]
+fn a_pad_on_thin_spokes_in_a_large_area() {
+    // the area leaves 0.3 mm free around the pad, but for a spoke of 0.2 mm; its outline is drawn coarsely elsewhere, not here
+    let corners = [
+        (0.0, 0.0),
+        (120.0, 0.0),
+        (120.0, 40.0),
+        (0.0, 40.0),
+        (0.0, 20.3),
+        (20.0, 20.3),
+        (20.0, 20.1),
+        (19.4, 20.1),
+        (19.4, 19.9),
+        (20.0, 19.9),
+    ];
+    let more = [(20.0, 19.0), (18.0, 19.0), (18.0, 20.2), (0.0, 20.2)];
+    let area: Vec<_> = corners.into_iter().chain(more).collect();
+    let pads = [pad("A1", 19.2, 20.0, 0.5), pad("A2", 100.0, 20.0, 3.0)].concat();
+    let found = ohms(&[zone(&area), pads].concat()) / SQUARE;
+    // the spoke has about three squares, the 80 mm of the area behind it two, the spreading at both ends one or two
+    assert!(found > 4.0 && found < 8.0, "{found}");
+}
+
+#[test]
 fn a_large_area_in_coarse_cells() {
-    // 100 mm by 40 mm are 400 000 cells of 0.1 mm, so cells of 0.2 mm are taken
+    // 100 mm by 40 mm are 400 000 cells of 0.1 mm, so the outline is drawn in steps of 0.2 mm
     let bar = |name: &str, x: f64| pad(name, x, 20.0, 1.0).replace("circle", "rect").replace("(size 1 1)", "(size 1 40)");
     let items = [zone(&[(0.0, 0.0), (100.0, 0.0), (100.0, 40.0), (0.0, 40.0)]), bar("A1", 0.5), bar("A2", 99.5)].concat();
     near(ohms(&items), SQUARE * 98.0 / 40.0, 0.01);

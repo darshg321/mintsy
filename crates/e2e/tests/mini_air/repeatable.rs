@@ -1,6 +1,7 @@
 //! Two runs of the same board are the same to the last bit, and only the wiring decides.
 use crate::boards;
 use e2e::{Bench, Outcome, Setup, mini_air_is_here, status};
+use serde_json::Value;
 
 fn assert_same(a: &Outcome, b: &Outcome) {
     let findings = |o: &Outcome| format!("{:#?}", o.findings);
@@ -28,6 +29,20 @@ fn a_fault_that_is_undone_leaves_no_trace() {
     assert_same(healthy, board);
 }
 
+/// Every place in which two states of a board differ, with both values.
+fn differences(place: &str, a: &Value, b: &Value, found: &mut Vec<String>) {
+    match (a, b) {
+        (Value::Object(a), Value::Object(b)) if a.len() == b.len() => {
+            a.iter().for_each(|(key, value)| differences(&format!("{place}/{key}"), value, &b[key], found));
+        }
+        (Value::Array(a), Value::Array(b)) if a.len() == b.len() => {
+            a.iter().zip(b).enumerate().for_each(|(at, (a, b))| differences(&format!("{place}/{at}"), a, b, found));
+        }
+        _ if a != b => found.push(format!("{place}: {a} and {b}")),
+        _ => {}
+    }
+}
+
 /// How often somebody looks at the board must not matter. The first start saves the settings, and the core stands still
 /// for longer than any of these slices while the flash is erased.
 #[test]
@@ -41,11 +56,15 @@ fn slices_do_not_matter() {
             let left = 1_000_000_000 - bench.machine.now();
             bench.run_for(slice.min(left)).unwrap();
         }
-        (bench.machine.now(), status(&bench.machine).to_string(), bench.machine.board().describe().to_string())
+        (bench.machine.now(), status(&bench.machine), bench.machine.board().describe())
     };
     let whole = after(1_000_000_000);
     assert_eq!(whole.0, 1_000_000_000);
     for slice in [20_000_000, 97_003] {
-        assert!(after(slice) == whole, "slices of {slice} ns give another result");
+        let sliced = after(slice);
+        let mut found = Vec::new();
+        differences("chip", &whole.1, &sliced.1, &mut found);
+        differences("board", &whole.2, &sliced.2, &mut found);
+        assert!(sliced.0 == whole.0 && found.is_empty(), "slices of {slice} ns give another result:\n{}", found.join("\n"));
     }
 }

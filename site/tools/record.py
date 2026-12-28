@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""What the site shows of signals and terminals, recorded on simulated boards: `site/tools/record.py PROGRAM`, the `boardsim` to use.
+
+It writes into data/: signals, what terminals said, all tools as `boardsim mcp` lists them, the help of every command, the guides for new parts. Settings and sessions of the user are not touched.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parents[1]
+ROOT = HERE.parent
+PROGRAM = str(Path(sys.argv[1]).resolve())
+PLACE = tempfile.TemporaryDirectory(prefix="boardsim-site-")
+for name in ("config", "run"):
+    (Path(PLACE.name) / name).mkdir(mode=0o700)
+ENVIRONMENT = os.environ | {"XDG_CONFIG_HOME": f"{PLACE.name}/config", "XDG_RUNTIME_DIR": f"{PLACE.name}/run"}
+ICE = "boards/icebreaker"
+EXAMPLES = ROOT / ".ref/firmware/icebreaker"
+
+
+def boardsim(*words, full=False):
+    # Only recordings know `--full`.
+    command = [PROGRAM, *map(str, words), "--json"] + (["--full"] if full else [])
+    done = subprocess.run(command, cwd=ROOT, env=ENVIRONMENT, capture_output=True, text=True, timeout=300)
+    if done.returncode:
+        raise SystemExit(f"{' '.join(command)}\n{done.stderr or done.stdout}")
+    return json.loads(done.stdout) if done.stdout.strip() else {}
+
+
+def plain(*words):
+    done = subprocess.run([PROGRAM, *map(str, words)], cwd=ROOT, env=ENVIRONMENT, capture_output=True, text=True, timeout=300)
+    return (done.stdout + done.stderr).replace("\r", "\n")
+
+
+def load(program=None):
+    boardsim("load", ICE, "--name", "site", *(["--temporary"] if "--temporary" in plain("help", "load") else []))
+    if program:
+        boardsim("program", "U6", EXAMPLES / program)
+    boardsim("pause")
+
+
+def net_of(pin):
+    return boardsim("measure", pin)
+
+
+def edges(pin, seconds, before=()):
+    for words in before:
+        boardsim(*words)
+    return boardsim("capture", pin, "--seconds", seconds, full=True)["nets"][0]
+
+
+def cut(found, start, end):
+    """The edges between two times, and the level before the first of them."""
+    level = 1 if found["starts"] == "high" else 0
+    kept = []
+    for time, after in found["edge_list"]:
+        if time < start:
+            level = after
+        elif time <= end:
+            kept.append([time, after])
+    return {"starts": level, "edges": kept, "from": start, "to": end}
+
+
+def signals():
+    out = {}
+    load()
+    boardsim("reset")
+    boardsim("pause")
+    flash = edges("U5.2", 0.03)
+    # The first bytes after the 256 of zeros or ones that every design of an iCE40 begins with are the word that wakes it up: 7E AA 99 7E.
+    bytes_ = flash["byte_list"]
+    wake = next(at for at in range(len(bytes_) - 3) if [bytes_[at + step][2] for step in range(4)] == ["7E", "AA", "99", "7E"])
+    out["flash"] = cut(flash, bytes_[wake - 1][0], bytes_[wake + 21][1]) | {
+        "says": "U5.2, the flash memory: " + " ".join(byte[2] for byte in bytes_[wake:wake + 8]) + " ...",
+        "where": f"iCEBreaker, {bytes_[wake][0] / 1e6:.3f} ms after power-on: the FPGA reads its design", "width": 1440}
+
+    boardsim("run", 1)
+    boardsim("pause")
+    pressed = edges("SW1.1", 0.012, [("hold", "SW1", "--react", 0)])
+    times = [time for time, _ in pressed["edge_list"]]
+    out["bounce"] = cut(pressed, 0, 3_000_000) | {
+        "says": f"A button of the iCEBreaker goes down and bounces {len(times) // 2} times in {times[-1] / 1e6:.2f} ms",
+        "where": "3 ms from edge to edge", "width": 1240}
+    boardsim("release", "SW1")
+
+    # The first byte wakes the flash memory, then the FPGA waits, then it reads without a break.
+    boardsim("reset")
+    boardsim("pause")
+    clock = edges("U5.6", 0.0013)
+    first = clock["edge_list"][0][0]
+    out["clock"] = cut(clock, first - 700, first + 14_300) | {
+        "says": "U5.6, the clock of the flash memory: one byte to wake it, a pause, then the whole design",
+        "where": "12 MHz, 15 µs from edge to edge", "width": 1240}
+    boardsim("stop")
+
+    # The makers' example that sends back what it hears: a word goes in over USB, and comes out of the FPGA again.
+    load("pll_uart_mirror.bin")
+    boardsim("run", 0.3)
+    boardsim("pause")
+    boardsim("serial", "write", "boardsim", "--port", "U4 channel B")
+    answer = edges("U6.9", 0.004)
+    times = [time for time, _ in answer["edge_list"]]
+    out["serial"] = cut(answer, times[0] - 40_000, times[-1] + 40_000) | {
+        "says": 'U6.9, the serial port of the FPGA: it answers "boardsim"', "where": "115200 baud, 8 bits, no parity", "width": 1240}
+    boardsim("stop")
+    return out
+
+
+def said():
+    # Lines that are only progress are left out, everything else stays as it was printed.
+    keep = lambda text: [line for line in text.split("\n") if line.strip() and "addr 0x" not in line and "exec" not in line]
+    boardsim("load", ICE, "--name", "site")
+    found = keep(plain("exec", "--", "lsusb"))
+    wrote = keep(plain("exec", "--", "iceprog", EXAMPLES / "blink_count_shift.bin"))
+    # iceprog repeats the three bytes of the number for as long as it reads.
+    wrote = [re.sub(r"^(flash ID:(?: 0x\w\w){3}).*", r"\1", line).strip() for line in wrote]
+    if "VERIFY OK" not in wrote:
+        raise SystemExit("\n".join(wrote))
+    boardsim("stop")
+    # Two lines of the flash memory crossed, as somebody might have drawn them.
+    boardsim("load", ICE, "--name", "site", "--faults", "swap U5.2 U5.5")
+    boardsim("run", 1)
+    swapped = [line for line in plain("findings").split("\n") if line.strip()]
+    first = next(at for at, line in enumerate(swapped) if line.strip().startswith("error"))
+    ends = [at for at, line in enumerate(swapped) if re.match(r"\s+(error|warning|note) ", line)][2:3] or [len(swapped)]
+    boardsim("stop")
+    # What an agent gets as the first answer about a bare project, without anything that describes how the board is used.
+    keep = ["--temporary"] if "--temporary" in plain("help", "load") else []
+    loaded = [re.sub(r"/\S*/", "", line.rstrip()) for line in plain("load", ICE, "--name", "icebreaker", *keep).split("\n") if line.strip() and not line.startswith("page")]
+    plain("stop", "icebreaker")
+    return {"swapped": [{"typed": 'boardsim load icebreaker --faults "swap U5.2 U5.5"', "answer": []}, {"typed": "boardsim findings", "answer": swapped[first:ends[0]]}],
+            "loaded": [{"typed": "boardsim load icebreaker", "answer": loaded}],
+            "iceprog": [{"typed": "lsusb", "answer": found}, {"typed": "iceprog blink_count_shift.bin", "answer": wrote}]}
+
+
+def words():
+    """The help of every command, taken apart: what it is, how it is written, its arguments."""
+    names = re.findall(r"^  (\w+(?: \w+)?)  +\S", plain("help").split("Commands\n", 1)[1], re.M)
+    out = []
+    for name in names:
+        text = plain("help", *name.split()).split("\n\n")
+        given = re.findall(r"^  (\w+)  +(.*)$", "\n".join(text[2:]), re.M)
+        out.append({"name": name, "about": text[0].strip(), "usage": " ".join(text[1].split()), "arguments": given})
+    return out
+
+
+def guide():
+    return {about: re.sub(r"^guide\n", "", plain("parts", "guide", about)) for about in ("entry", "model", "test")}
+
+
+def table():
+    lines = [{"jsonrpc": "2.0", "id": 1, "method": "initialize",
+              "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "site", "version": "1"}}},
+             {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}]
+    done = subprocess.run([PROGRAM, "mcp"], input="".join(json.dumps(line) + "\n" for line in lines), env=ENVIRONMENT, capture_output=True, text=True, timeout=30)
+    return json.loads(done.stdout.strip().split("\n")[-1])["result"]["tools"]
+
+
+if __name__ == "__main__":
+    wanted = sys.argv[2:] or ["signals", "said", "table", "words", "guide"]
+    for name in wanted:
+        found = {"signals": signals, "said": said, "table": table, "words": words, "guide": guide}[name]()
+        (HERE / f"data/{name}.json").write_text(json.dumps(found, indent=1) + "\n")
+        print(name, len(found), flush=True)
+    PLACE.cleanup()

@@ -26,7 +26,7 @@ fn given(value: Value) -> Map<String, Value> {
 }
 fn alone(board: &str) -> Result<f64, String> {
     let desk = Desk::new(Keep::Here, None);
-    desk.call("load", given(json!({ "board": board })))?;
+    desk.call("load", given(json!({ "board": board, "temporary": true })))?;
     desk.call("speed", given(json!({ "to": "max" })))?;
     let now = || desk.session().map_or(0, |(_, session)| session.live().now);
     std::thread::sleep(Duration::from_secs_f64(LENGTH));
@@ -45,7 +45,7 @@ fn watched(board: &str) -> (f64, f64) {
     let mut harness =
         Harness::builder().with_size(vec2(1920.0, 1080.0)).with_context_setup(gui::theme::set_up).build_ui_state(draw, None);
     let mut app = App::new(&harness.ctx, Shelf::none());
-    app.load(board);
+    app.look(board);
     *harness.state_mut() = Some(app);
     let mut pictures = 0;
     let mut pass = |harness: &mut Harness<Option<App>>, seconds: f64| {

@@ -41,8 +41,10 @@ pub struct Mesh {
 
 /// Largest square, in cells of the raster.
 const LARGEST: usize = 32;
-/// A net with more cells than this gets larger ones: a ground over a whole board is wide everywhere that matters.
+/// In a net with more cells than this the outlines are drawn with coarser steps, except near its pads: a ground over a whole board is wide
+/// everywhere else that matters.
 const MANY: usize = 200_000;
+const AROUND_PADS_MM: f64 = 0.8;
 /// Copper that is not there.
 const NOTHING: u32 = u32::MAX;
 const FREE: u32 = u32::MAX - 1;
@@ -62,11 +64,12 @@ struct Window {
 impl Mesh {
     pub fn new(copper: &Copper, net: NetId, touching: &[Touch]) -> Self {
         let mut mesh = Self::default();
-        let mut coarser: Option<Raster> = None;
-        while coarser.as_ref().unwrap_or(&copper.raster).count(net) > MANY {
-            coarser = Some(coarser.as_ref().unwrap_or(&copper.raster).coarser(net));
-        }
-        let raster = coarser.as_ref().unwrap_or(&copper.raster);
+        let raster = &copper.raster;
+        let block = match raster.count(net) {
+            count if count > 4 * MANY => 4,
+            count if count > MANY => 2,
+            _ => 1,
+        };
         for layer in 0..copper.raster.layers.len() {
             let areas = copper.nets[net].areas.iter().filter(|area| copper.areas[**area].layer == layer);
             let bounds = areas.map(|area| copper.areas[*area].shape.bounds).reduce(kicad::layout::Bounds::joined);
@@ -81,6 +84,7 @@ impl Mesh {
             let mut window = Window { left, top, columns, rows, owners };
             let here = touching.iter().filter(|touch| copper.areas[touch.area].layer == layer);
             mesh.claim(&mut window, raster, layer, here);
+            window.snap(block, (AROUND_PADS_MM / raster.pitch) as u16);
             let squares = window.squares();
             mesh.elements(&window, raster, layer, &squares);
         }
@@ -251,10 +255,34 @@ impl Window {
         best.map(|(_, place)| place)
     }
 
+    /// Makes blocks of cells all copper or all empty, by the majority, unless a pad is within so many cells.
+    fn snap(&mut self, size: usize, near: u16) {
+        if size < 2 {
+            return;
+        }
+        let pads = self.distances(|owner| owner < FREE);
+        // the border stays empty
+        for row in (size..self.rows.saturating_sub(size)).step_by(size) {
+            for column in (size..self.columns.saturating_sub(size)).step_by(size) {
+                if pads[row * self.columns + column] < near + size as u16 {
+                    continue;
+                }
+                let lines = (row..row + size).map(|line| line * self.columns + column);
+                let copper =
+                    lines.clone().flat_map(|start| start..start + size).filter(|cell| self.owners[*cell] == FREE).count();
+                let owner = if 2 * copper >= size * size { FREE } else { NOTHING };
+                lines.for_each(|start| self.owners[start..start + size].fill(owner));
+            }
+        }
+    }
+
     /// Covers the free cells with squares, the larger the farther from any edge.
     fn squares(&self) -> Vec<Square> {
         // voltages change fast around a pad and little along an edge: there it is enough that the square fits
-        let (pads, edges) = (self.distances(|owner| owner < FREE), self.distances(|owner| owner == NOTHING));
+        let pads = self.distances(|owner| owner < FREE);
+        let is_free = |column: usize, row: usize, size: usize| {
+            (row..row + size).all(|line| self.owners[line * self.columns + column..][..size].iter().all(|owner| *owner == FREE))
+        };
         let mut taken = vec![false; self.owners.len()];
         // the cells under pads count as well: not all of their corners belong to the pad
         let claimed = self.owners.iter().enumerate().filter(|(_, owner)| **owner < FREE);
@@ -262,11 +290,10 @@ impl Window {
             claimed.map(|(at, _)| Square { column: at % self.columns, row: at / self.columns, size: 1 }).collect();
         let mut size = LARGEST;
         while size >= 1 {
-            for row in (0..=self.rows.saturating_sub(size)).step_by(size) {
-                for column in (0..=self.columns.saturating_sub(size)).step_by(size) {
+            for row in (0..(self.rows + 1).saturating_sub(size)).step_by(size) {
+                for column in (0..(self.columns + 1).saturating_sub(size)).step_by(size) {
                     let middle = (row + size / 2) * self.columns + column + size / 2;
-                    let fits = pads[middle] as usize >= size && edges[middle] as usize > size / 2;
-                    if !fits || self.owners[middle] != FREE || taken[middle] {
+                    if taken[middle] || (pads[middle] as usize) < size || !is_free(column, row, size) {
                         continue;
                     }
                     (row..row + size).for_each(|line| taken[line * self.columns + column..][..size].fill(true));

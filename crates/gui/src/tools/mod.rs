@@ -5,6 +5,7 @@ pub mod faults;
 mod power;
 pub mod problems;
 pub mod programs;
+pub mod review;
 pub mod signals;
 mod trace;
 
@@ -19,6 +20,7 @@ use egui::{Align, Frame, Layout, Margin, RichText, Role, ScrollArea, Sense, Stro
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Tool {
     Problems,
+    Review,
     Console,
     Signals,
     Power,
@@ -28,12 +30,13 @@ pub enum Tool {
 }
 
 impl Tool {
-    pub const ALL: [Self; 7] =
-        [Self::Problems, Self::Console, Self::Signals, Self::Power, Self::Around, Self::Programs, Self::Faults];
+    pub const ALL: [Self; 8] =
+        [Self::Problems, Self::Review, Self::Console, Self::Signals, Self::Power, Self::Around, Self::Programs, Self::Faults];
 
     pub const fn title(self) -> &'static str {
         match self {
             Self::Problems => "Problems",
+            Self::Review => "Review",
             Self::Console => "Console",
             Self::Signals => "Signals",
             Self::Power => "Power",
@@ -49,6 +52,8 @@ impl Tool {
     pub fn is_offered(self, board: &Board, now: &Now) -> bool {
         match self {
             Self::Problems => true,
+            // without a board file there is no layout to judge
+            Self::Review => !board.picture.is_sketch && control::commands::find("review").is_some(),
             Self::Console => !now.ports.is_empty(),
             Self::Signals => !board.spec.nets.is_empty(),
             Self::Power => !board.supplies.is_empty(),
@@ -98,6 +103,7 @@ pub fn dock(app: &mut App, ui: &mut Ui, tool: Tool, board: &Board, now: &Now) {
         ui.set_min_size(ui.available_size());
         match tool {
             Tool::Problems => _ = ScrollArea::vertical().auto_shrink(false).show(ui, |ui| problems::show(app, ui, board, now)),
+            Tool::Review => review::show(app, ui, board),
             Tool::Console => console::show(app, ui, now),
             Tool::Signals => signals::show(app, ui, board, now),
             Tool::Power => power::show(app, ui, board, now),
