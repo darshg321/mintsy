@@ -22,7 +22,7 @@ mod sheets;
 mod store;
 mod verify;
 
-pub use crates::{example_needs, write as new_crate};
+pub use crates::{Example, write as new_crate};
 pub use draft::Draft;
 pub use entry::{Cell, Cite, Condition, Datasheet, Entry, Figure, Kind, Match, Package, Rule, Trust, ValueOf};
 pub use figures::Figures;

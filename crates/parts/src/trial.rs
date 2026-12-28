@@ -7,6 +7,8 @@ use serde_json::{Map, Value};
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Trial {
+    /// How it is wired, for whoever wonders about an answer.
+    pub wiring: &'static str,
     /// Volts at each supply.
     pub supplies: Map<String, Value>,
     /// It counts as supplied, after half a second.
@@ -46,6 +48,10 @@ const ENOUGH_ADDRESSES: usize = 16;
 const BENCH: &str = "BENCH";
 /// What every signal is pulled up to.
 const PULL: &str = "/PULL-UP";
+/// More than the 1 k that `Ctx::joined` still counts as a wire: an address pin must not look tied to SDA.
+const PULL_OHMS: f64 = 4.7e3;
+const WIRING: &str = "supplies in the middle of their range, every other pin through 4.7 k to 3.3 V or the lowest supply; address pins are \
+     high therefore, and nothing is connected to the outputs";
 
 fn resistor(reference: String, a: &str, b: &str, ohms: f64) -> PartSpec {
     let pin = |number: &str, net: &str| PinSpec { number: number.into(), name: number.into(), net: Some(net.into()) };
@@ -99,7 +105,7 @@ fn run(model: &models::Model, params: &Map<String, Value>, usual: f64) -> Result
             sources.push((net.clone(), volts(role)));
             parts.push(resistor(format!("RL{at}"), &net, "GND", 10e3));
         } else if !is_ground(role) {
-            parts.push(resistor(format!("R{at}"), &net, PULL, 1e3));
+            parts.push(resistor(format!("R{at}"), &net, PULL, PULL_OHMS));
         }
         pins.push(PinSpec { number: (at + 1).to_string(), name: (*role).to_owned(), net: Some(net) });
     }
@@ -134,7 +140,8 @@ fn run(model: &models::Model, params: &Map<String, Value>, usual: f64) -> Result
     sources.iter().for_each(|(net, volts)| drive(&mut fabric, net, *volts));
     fabric.advance_to(HALF_A_SECOND);
 
-    let mut trial = Trial { supplies, runs: fabric.describe()["parts"]["U1"]["powered"] == true, ..Trial::default() };
+    let mut trial =
+        Trial { wiring: WIRING, supplies, runs: fabric.describe()["parts"]["U1"]["powered"] == true, ..Trial::default() };
     if let [Some(clock), Some(data)] = bus.map(|net| net.and_then(|net| at(&fabric, &net))) {
         let addresses = params.get("i2c_addresses").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_u64);
         for address in addresses.take(ENOUGH_ADDRESSES).map(|address| address as u8) {

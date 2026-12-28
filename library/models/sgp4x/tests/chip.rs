@@ -1,7 +1,7 @@
 //! The transactions of `Adafruit_SGP40.cpp` and of Sensirion's `arduino-i2c-sgp41`.
 #![allow(clippy::unwrap_used)]
 use serde_json::json;
-use testbench::{be16, Bench, MS, US, i2c, near};
+use testbench::{Bench, MS, US, be16, i2c, near};
 
 /// Checksum as the drivers compute it.
 fn crc8(data: &[u8]) -> u8 {

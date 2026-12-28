@@ -150,7 +150,9 @@ impl Registry {
     fn sources(&mut self) -> &[Source] {
         self.sources.get_or_insert_with(|| {
             let folders = self.folders.clone().unwrap_or_else(sources::standard_folders);
-            sources::find(self.beside.iter().chain(&folders))
+            let own = |folder: &PathBuf| folder.canonicalize().ok();
+            let beside = self.beside.iter().filter(|beside| !folders.iter().any(|folder| own(folder) == own(beside)));
+            sources::find(beside.chain(&folders))
         })
     }
     fn forget(&mut self) {

@@ -366,7 +366,7 @@ fn an_entry_is_compared_with_its_document() {
         folder.write("a/xy1/part.toml", text, 10);
         let library = folder.open();
         let entry = library.entry("xy1").unwrap_or_else(|| panic!("{:?}", library.problems().collect::<Vec<_>>()));
-        Verifier::default().verify(entry, &[root.clone()])
+        Verifier::default().verify(entry, std::slice::from_ref(root))
     };
     let verdict = |found: &Verified, what: &str| {
         found.facts.iter().find(|fact| fact.what == what).map(|fact| (fact.verdict, fact.why.clone())).unwrap()

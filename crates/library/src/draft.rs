@@ -41,23 +41,25 @@ impl Draft {
         models
     }
 
-    /// Writes the hash of a document that has just been fetched into the file. `number`: which `[[datasheet]]`.
-    pub fn note_hash(&self, head: &Head, number: usize, hash: &str) -> Result<(), String> {
-        let text = with_hash(&self.text, number, hash)
+    /// Writes title and hash of a document that has just been fetched into the file. `number`: which `[[datasheet]]`.
+    pub fn note(&self, head: &Head, number: usize, title: &str, hash: &str) -> Result<(), String> {
+        let old = self.entry.datasheet.get(number).map_or("", |sheet| sheet.title.as_str());
+        let titled = if old == title { None } else { with_line(&self.text, number, "title", title) };
+        let text = with_line(titled.as_ref().unwrap_or(&self.text), number, "sha256", hash)
             .ok_or_else(|| format!("write `sha256 = \"{hash}\"` into the [[datasheet]] in {}", head.path.display()))?;
         std::fs::write(&head.path, text).map_err(|error| format!("cannot write {}: {error}", head.path.display()))
     }
 }
 
-/// The text with the hash in this `[[datasheet]]`; everything else stays as somebody wrote it.
-fn with_hash(text: &str, number: usize, hash: &str) -> Option<String> {
+/// The text with this value in this `[[datasheet]]`; everything else stays as somebody wrote it.
+fn with_line(text: &str, number: usize, name: &str, value: &str) -> Option<String> {
     let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
     let is_table = |line: &String| line.trim_start().starts_with('[');
     let start = lines.iter().enumerate().filter(|(_, line)| line.trim_start().starts_with("[[datasheet]]")).nth(number)?.0;
     let end = lines[start + 1..].iter().position(is_table).map_or(lines.len(), |length| start + 1 + length);
     let key = |line: &String| line.split('=').next().map(|key| key.trim().to_owned()).unwrap_or_default();
-    let new = format!("sha256 = \"{hash}\"");
-    if let Some(at) = (start..end).find(|at| key(&lines[*at]) == "sha256") {
+    let new = format!("{name} = {}", toml::Value::from(value));
+    if let Some(at) = (start..end).find(|at| key(&lines[*at]) == name) {
         lines[at] = new;
     } else {
         let after = (start..end).rfind(|at| !lines[*at].trim().is_empty())?;
@@ -68,13 +70,17 @@ fn with_hash(text: &str, number: usize, hash: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::with_hash;
+    use super::with_line;
 
     #[test]
     fn a_hash_is_written_where_it_belongs() {
         let text = "name = \"X\"\n\n[[datasheet]]\ntitle = \"A\"\nurl = \"u\"\n\n[[datasheet]]\ntitle = \"B\"\nsha256 = \"\"  # `parts fetch`\nurl = \"v\"\n\n[rules]\n";
-        assert_eq!(with_hash(text, 0, "12").unwrap(), text.replace("url = \"u\"\n", "url = \"u\"\nsha256 = \"12\"\n"));
-        assert_eq!(with_hash(text, 1, "34").unwrap(), text.replace("sha256 = \"\"  # `parts fetch`", "sha256 = \"34\""));
-        assert_eq!(with_hash(text, 2, "56"), None);
+        assert_eq!(with_line(text, 0, "sha256", "12").unwrap(), text.replace("url = \"u\"\n", "url = \"u\"\nsha256 = \"12\"\n"));
+        assert_eq!(
+            with_line(text, 1, "sha256", "34").unwrap(),
+            text.replace("sha256 = \"\"  # `parts fetch`", "sha256 = \"34\"")
+        );
+        assert_eq!(with_line(text, 1, "title", "a \"C\"").unwrap(), text.replace("title = \"B\"", "title = 'a \"C\"'"));
+        assert_eq!(with_line(text, 2, "sha256", "56"), None);
     }
 }

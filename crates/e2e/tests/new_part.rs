@@ -39,7 +39,8 @@ fn from_an_unknown_part_to_the_right_reading() {
     assert_eq!(loaded["library_lacks"]["missing"][0]["parts"], json!(["U3"]), "{loaded}");
     agent.call("stop", json!({}));
 
-    let made = agent.call("parts new", json!({ "part": "U3", "board": board, "model": "TMP117", "into": library }));
+    let made =
+        agent.call("parts new", json!({ "part": "U3", "board": board, "model": "TMP117", "example": "words", "into": library }));
     assert_eq!(made["entry"], "tmp117");
     assert!(made["still_to_fill_in"].as_array().unwrap().len() > 5, "{made}");
     // what is not finished says so, and the example of a model works as it comes

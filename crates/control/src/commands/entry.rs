@@ -3,7 +3,7 @@ use super::sheets::{facts, roots};
 use crate::args::Args;
 use crate::progress::say;
 use kicad::Library;
-use library::{Draft, Head, Problem, Trust, Unknown, Verdict, Verified, Verifier, models};
+use library::{Draft, Head, Problem, Unknown, Verdict, Verified, Verifier, models};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -34,8 +34,9 @@ pub fn new(args: &Args) -> Result {
     // a model that is there is only named in the entry; any other gets a crate
     let known = |name: &str| models::all().any(|model| model.name == name) || loader::promised(name);
     let roles = part.as_ref().map(library::roles).unwrap_or_default();
+    let example = library::Example::choose(args.text("example"), &roles);
     let new_crate = match model.filter(|name| !known(name)) {
-        Some(name) => Some(library::new_crate(name, &roles, &into)?),
+        Some(name) => Some(library::new_crate(name, example, &roles, &into)?),
         None if part.is_none() => {
             return Err(format!("there is a model {} already: `parts models` shows it", model.unwrap_or_default()));
         }
@@ -49,8 +50,8 @@ pub fn new(args: &Args) -> Result {
         loader::refresh(Some(&into));
         let row = if new_crate.is_some() { None } else { model.map(models::need).transpose()? };
         // the example says which figures it needs, but nobody has compiled it yet
-        let needs = row.map_or_else(|| library::example_needs(&roles), |row| row.needs);
-        let file = library::new_entry(part, model.map(|name| (name, row, needs)), &into)?;
+        let needs = row.map_or_else(|| example.needs(), |row| row.needs.to_vec());
+        let file = library::new_entry(part, model.map(|name| (name, row, &needs[..])), &into)?;
         let id = file.parent().and_then(Path::file_name).unwrap_or_default().to_string_lossy().into_owned();
         let head =
             Library::open(&with(&into))?.head(&id).cloned().ok_or_else(|| format!("{} was not found again", file.display()))?;
@@ -59,7 +60,7 @@ pub fn new(args: &Args) -> Result {
         result["file"] = json!(file);
         result["still_to_fill_in"] = draft.problems.iter().map(brief).collect();
         next.push(format!("fill in {} from the datasheet, with page and quote", file.display()));
-        next.push(format!("`parts fetch {id}` gets the datasheet once its `title` and `url` are there"));
+        next.push(format!("`parts fetch {id}` gets the datasheet once its `url` is there"));
         next.push(format!("`parts check {id}` says what is wrong or missing"));
     }
     if let (Some(folder), Some(name)) = (&new_crate, model) {
@@ -68,7 +69,10 @@ pub fn new(args: &Args) -> Result {
             folder.display()
         ));
     }
-    next.push("`load` the board again: it sees new entries and models by itself".to_owned());
+    if new_crate.is_some() {
+        next.push("`parts guide` with `entry`, `model` or `test` is a short reference for each of them".to_owned());
+    }
+    next.push("`reset` a running board, or `load` it: it sees new entries and models by itself".to_owned());
     if !Library::users(None).iter().any(|shelf| shelf.folder.canonicalize().is_ok_and(|folder| folder == into)) {
         let why =
             "is not searched for every board: name it with `into`, put it beside a board as `library`, or into BOARDSIM_LIBRARY";
@@ -81,7 +85,7 @@ pub fn new(args: &Args) -> Result {
 /// The folders of the user, and this one.
 fn with(folder: &Path) -> Vec<library::Shelf> {
     let mut shelves = Library::users(None);
-    if !shelves.iter().any(|shelf| shelf.folder == folder) {
+    if !shelves.iter().any(|shelf| shelf.folder.canonicalize().is_ok_and(|own| own == folder)) {
         shelves.push(library::Shelf { folder: folder.to_owned(), user: true, index: false });
     }
     shelves
@@ -104,6 +108,15 @@ fn from_board(wanted: &str, board: &Path) -> Result<Unknown> {
         fields: part.fields.iter().map(|(name, value)| (name.clone(), value.clone())).collect(),
         pads: part.pins.iter().map(pad).collect(),
     })
+}
+
+pub fn guide(args: &Args) -> Result {
+    let text = match args.must("about") {
+        "entry" => include_str!("../../guide/entry.txt"),
+        "model" => include_str!("../../guide/model.txt"),
+        _ => include_str!("../../guide/test.txt"),
+    };
+    Ok(json!({ "guide": text }))
 }
 
 pub fn list_models(args: &Args) -> Result {
@@ -212,9 +225,19 @@ fn check_one(head: &Head, verifier: &mut Verifier) -> Value {
     }
     let verified = verifier.verify(&draft.entry, &roots(head));
     wrong.extend(facts(&verified, Verdict::Wrong));
-    result["good"] = json!(wrong.is_empty());
+    let wrong_count = wrong.len();
+    result["good"] = json!(wrong_count == 0);
     result["wrong"] = json!(wrong);
-    result["missing"] = json!(missing(&draft, &verified));
+    let missing = missing(&draft, &verified);
+    let done = wrong_count == 0 && missing.is_empty();
+    result["state"] = json!(match (wrong_count, done, draft.entry.checked.is_empty()) {
+        (0, true, true) =>
+            "done, as far as its author can take it; somebody else may compare it with the datasheet and write `checked`",
+        (0, true, false) => "done",
+        (0, ..) => "it works; what is missing keeps others from relying on it",
+        _ => "not usable before the wrong things are repaired",
+    });
+    result["missing"] = json!(missing);
     result["datasheet"] = json!({
         "agree": verified.count(Verdict::Agrees), "to_be_checked_by_eye": verified.count(Verdict::ByEye),
         "not_cited": verified.count(Verdict::NotCited), "wrong": verified.count(Verdict::Wrong),
@@ -276,8 +299,49 @@ fn missing(draft: &Draft, verified: &Verified) -> Vec<String> {
             missing.push(format!("`{name}`"));
         }
     }
-    if entry.checked.is_empty() && entry.status != Trust::Assumed {
-        missing.push("`checked`: nobody but its author has compared it with the datasheet".to_owned());
-    }
     missing
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    /// A reference that names what is not there is worse than none.
+    #[test]
+    fn the_guides_name_what_there_is() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let read = |file: &&str| std::fs::read_to_string(root.join(file)).unwrap_or_else(|why| panic!("{file}: {why}"));
+        let sources: String = [
+            "crates/kit/src/bus/shell.rs",
+            "crates/kit/src/bus/mod.rs",
+            "crates/board/src/part.rs",
+            "crates/testbench/src/lib.rs",
+        ]
+        .iter()
+        .map(read)
+        .collect();
+        let shell = read(&"crates/kit/src/bus/shell.rs");
+        let is_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        let (mut calls, mut keys) = (0, 0);
+        for text in [include_str!("../../guide/model.txt"), include_str!("../../guide/test.txt")] {
+            for (at, _) in text.match_indices('(') {
+                let name = text[..at].rsplit(|c| !is_word(c)).next().unwrap_or_default();
+                if name.starts_with(|c: char| c.is_ascii_lowercase()) {
+                    let there = ["(", "<"].iter().any(|end| sources.contains(&format!("fn {name}{end}")));
+                    assert!(there, "there is no function {name}");
+                    calls += 1;
+                }
+            }
+            for name in text.split("const ").skip(1).filter_map(|rest| rest.split(|c| !is_word(c)).next()) {
+                assert!(shell.contains(&format!("const {name}:")), "there is no {name}");
+            }
+        }
+        let entry = include_str!("../../guide/entry.txt");
+        let figures = entry.split("kit::bus::shell):").nth(1).unwrap();
+        for word in figures.split(|c| !is_word(c)).filter(|word| word.contains('_') && !word.starts_with("supply_vdd")) {
+            assert!(shell.contains(&format!("\"{word}\"")), "the shell reads no figure {word}");
+            keys += 1;
+        }
+        assert!(calls > 40 && keys > 10, "{calls} calls, {keys} figures");
+    }
 }

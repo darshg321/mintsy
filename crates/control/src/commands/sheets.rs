@@ -35,6 +35,9 @@ pub fn fetch(args: &Args) -> Result {
             }
         };
         for (number, sheet) in draft.entry.datasheet.iter().enumerate() {
+            // the number of a document stands in it, so nobody knows it yet; the name in the link will do
+            let named = (sheet.title == "?").then(|| Datasheet { title: sheet.name_in_link(), ..sheet.clone() });
+            let sheet = named.as_ref().unwrap_or(sheet);
             let path = sheet.path_in(&roots(head));
             // several entries can come from one document
             if seen.contains(&path) {
@@ -46,12 +49,13 @@ pub fn fetch(args: &Args) -> Result {
                 continue;
             }
             say(&format!("[{}/{of}] {} for {}", at + 1, sheet.title, head.id));
-            let got = if [&sheet.title, &sheet.url].iter().any(|text| *text == "?") {
-                Err(format!("`title` and `url` of its [[datasheet]] are still to be filled in, in {}", head.path.display()))
+            let got = if sheet.url == "?" {
+                Err(format!("the `url` of its [[datasheet]] is still to be filled in, in {}", head.path.display()))
             } else {
                 saved.map_or_else(|| sheet.fetch(&path), |file| sheet.accept(file, &path))
             };
-            let noted = got.and_then(|hash| if sheet.sha256.is_empty() { draft.note_hash(head, number, &hash) } else { Ok(()) });
+            let noted =
+                got.and_then(|hash| if sheet.sha256.is_empty() { draft.note(head, number, &sheet.title, &hash) } else { Ok(()) });
             match noted {
                 Ok(()) => fetched.push(json!({ "entry": head.id, "title": sheet.title, "file": path })),
                 Err(why) => failed.push(json!({ "entry": head.id, "title": sheet.title, "why": why })),

@@ -51,6 +51,12 @@ impl Datasheet {
         }
         format!("{}.pdf", name.trim_end_matches(['-', '.']))
     }
+    /// "https://www.ti.com/lit/ds/symlink/tmp117.pdf?ts=1" -> "tmp117"
+    pub fn name_in_link(&self) -> String {
+        let last = self.url.split(['?', '#']).next().and_then(|link| link.trim_end_matches('/').rsplit('/').next());
+        let name = last.unwrap_or_default().trim_end_matches(".pdf").trim_end_matches(".PDF");
+        if name.is_empty() { "datasheet".to_owned() } else { name.to_owned() }
+    }
     /// Its name in the folder of documents.
     pub fn file_name(&self) -> String {
         if self.file.is_empty() { Self::readable_name(&self.title) } else { self.file.clone() }
