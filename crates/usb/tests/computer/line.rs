@@ -216,12 +216,12 @@ impl UsbFunction for Host {
 }
 
 /// A board whose USB devices are reached over lines only.
-struct Remote {
+pub struct Remote {
     fabric: Fabric,
     ends: Vec<(&'static str, Device<UnixStream>, RefCell<Host>)>,
 }
 impl Remote {
-    fn new(fabric: Fabric, references: &[&'static str]) -> Self {
+    pub fn new(fabric: Fabric, references: &[&'static str]) -> Self {
         let end = |reference: &&'static str| {
             let (line, device) = pair();
             let host = Host {

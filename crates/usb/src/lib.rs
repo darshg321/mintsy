@@ -3,6 +3,7 @@
 //!
 //! Everything here happens in board time. Nothing waits for the clock on the wall.
 #![cfg_attr(test, allow(clippy::unwrap_used))]
+mod bridge;
 mod cdc_acm;
 mod computer;
 mod descriptors;
