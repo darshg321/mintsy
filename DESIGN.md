@@ -755,8 +755,8 @@ owner as root, which the program prints and never runs itself; afterwards it wor
 and for machines without the setup.
 
 - They come by themselves when the board runs (`control/src/plugged.rs`; setting `simulation.usb`, `load --no_usb`). What would act on the person at the computer by
-  itself stays out until `usb connect`: input devices, disks, network adapters (`usb/src/acts.rs`, by the classes in the configuration, asked before the kernel
-  sees the device). The simulated computer has these meanwhile. Nothing is said when there is no device or no setup.
+  itself stays out until `usb connect`: input devices, disks, network adapters (`usb/src/acts.rs`, by the classes in all its configurations, asked before the
+  kernel sees the device, and looked at again in everything that the kernel reads after a reset). The simulated computer has these meanwhile. Nothing is said when there is no device or no setup.
 - Before the computer sleeps they leave, because the driver of the port would keep it awake, and afterwards they come back. A watchdog on a thread of its own
   (`usb/src/watchdog.rs`) closes the lines of a board that hangs; those of one that dies close by themselves.
 - The thread that answers the kernel must never wait for the kernel: no file of a device in `/dev` is opened there, and nothing in `/sys` is read that takes the lock of the
