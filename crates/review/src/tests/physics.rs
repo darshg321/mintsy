@@ -151,12 +151,17 @@ fn a_pair_of_a_socket_is_that_of_one_way_round() {
         + &line("USB_D-", (5.0, 11.5), (40.0, 11.5), 0.2)
         + &line("USB_D-", (5.0, 10.5), (3.5, 10.5), 0.2)
         + &line("USB_D-", (3.5, 10.5), (3.5, 11.5), 0.2)
-        + &line("USB_D-", (3.5, 11.5), (5.0, 11.5), 0.2);
+        + &line("USB_D-", (3.5, 11.5), (5.0, 11.5), 0.2)
+        + &line("USB_D-", (40.0, 11.5), (40.0, 12.0), 0.2);
     let chip = part("U1", "Package:Q", (40.0, 11.0), &["USB_D+", "USB_D-"]);
     let review = see(&(ground() + &socket + &lines + &chip));
     let own = review.remarks.iter().find(|remark| remark.rule == "pair-length").unwrap();
-    assert!(own.title.contains("differ by 4."), "A6 has the straight way, A7 has 4.5 mm more: {}", own.title);
-    assert!(own.reason.contains("the other way round they differ by 1."), "B6 has 1 mm more than B7: {}", own.reason);
+    assert!(
+        own.title.contains("differ by 3.4"),
+        "A6 has the straight way, A7 has 1.9 mm to the left and back outside of the pads, 1 down and 0.5 at the chip: {}",
+        own.title
+    );
+    assert!(own.reason.contains("the other way round they differ by 0.5"), "B6 has 0.5 mm more than B7: {}", own.reason);
 }
 
 #[test]
