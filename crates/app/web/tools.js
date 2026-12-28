@@ -3,7 +3,7 @@ import { consoleTool } from "/console.js";
 import { makeControls } from "/controls.js";
 import { act, call, h } from "/dom.js";
 import { amps, plain, power, volts, words } from "/glance.js";
-import { netLink, partLink } from "/inspect.js";
+import { netLink, page, partLink } from "/inspect.js";
 import { live, partOf, voltsOf } from "/live.js";
 import { controlGroups, signalChips } from "/model.js";
 import { pathField } from "/paths.js";
@@ -15,7 +15,7 @@ export const TOOLS = [
   { name: "signals", title: "Signals", about: "Record nets: levels with decoded bytes, or voltages", when: () => live.spec.nets.length > 0, make: ({ nets = [] }) => signalsTool({ chips: signalChips(live.spec, live.supplies), wanted: nets }) },
   { name: "power", title: "Power", about: "Voltages of the supplies, and what is drawn from them", when: () => live.supplies.length > 0, make: powerTool },
   { name: "around", title: "Surroundings", about: "What the sensors feel", when: () => surroundings().length > 0, make: aroundTool },
-  { name: "programs", title: "Programs", about: "What the processors run, and giving them something else", when: () => (live.spec.processors ?? []).length > 0, make: programsTool },
+  { name: "programs", title: "Programs", about: "What the processors run, and giving them something else", when: () => (live.spec.processors ?? []).length > 0 && page.hasCommand("program"), make: programsTool },
   { name: "faults", title: "Faults", about: "Break something, and mend it", when: () => live.spec.parts.length > 0, make: faultsTool },
 ];
 
