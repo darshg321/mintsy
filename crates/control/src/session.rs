@@ -1,5 +1,6 @@
 //! A board with a thread of its own: time passes there, and commands are carried out between two stretches of it.
 use crate::commands::{Answer, Command, Does, Wait};
+use crate::config::Usual;
 use crate::serial::Terminal;
 use crate::{Args, World};
 use board::{BoardSpec, Ns, Screen};
@@ -37,6 +38,8 @@ enum Order {
     Detach {
         client: u64,
     },
+    /// The settings of the program have changed.
+    Suppose(Usual),
     End,
 }
 
@@ -119,6 +122,10 @@ impl Session {
         let (reply, answer) = mpsc::channel();
         self.orders.send(Order::Do(command, args, reply)).map_err(|_| GONE.to_owned())?;
         answer.recv().map_err(|_| GONE.to_owned())?
+    }
+    /// What counts for this board as far as nobody has chosen something else for it.
+    pub fn suppose(&self, usual: Usual) {
+        let _ = self.orders.send(Order::Suppose(usual));
     }
     pub fn end(&self) {
         let _ = self.orders.send(Order::End);
@@ -303,6 +310,7 @@ impl Runner {
                 }
             }
             Order::Detach { client } => self.world.terminals.detach(client),
+            Order::Suppose(usual) => self.world.suppose(usual),
             Order::End => self.ending = true,
         }
     }
