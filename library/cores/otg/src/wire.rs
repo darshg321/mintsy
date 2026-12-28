@@ -240,12 +240,12 @@ impl Wire {
         let mut request = self.request.take().filter(is_same).unwrap_or_else(|| Request::new(setup, data));
         request.asked = now;
         let answer = self.go_on(now, device, &mut request);
+        if answer != Control::Later {
+            self.asks_at = now + PAUSE_NS;
+        }
         match &answer {
             Control::Later => self.request = Some(request),
-            Control::Done(data) => {
-                self.asks_at = now + PAUSE_NS;
-                self.learn(setup, data);
-            }
+            Control::Done(data) => self.learn(setup, data),
             Control::Stall => {}
         }
         answer
