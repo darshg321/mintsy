@@ -1,7 +1,7 @@
 //! `Boost`: step-up converters, with their rectifier inside (a VOUT pin) or as a diode at SW.
 use crate::electrical::{Consumer, rounded, wired};
 use crate::regulator::{Mode, Output, regulated};
-use board::{Ctx, Ns, Part, PartSpec, PinId, Severity};
+use board::{Ctx, Kind, Ns, Part, PartSpec, PinId, Severity};
 use library::Figures;
 use serde_json::{Value, json};
 
@@ -103,7 +103,7 @@ impl Boost {
 #[cold]
 fn broke_down(ctx: &mut Ctx, pins: &Pins, least: f64) {
     let (name, input, net) = (ctx.reference(), ctx.net_name(pins.input), ctx.net_name(pins.out));
-    ctx.report(Severity::Error, "supply-breaks-down", &[&name, &net], || {
+    ctx.report(Severity::Error, Kind::Power, &[&name, &net], || {
         format!(
             "{net} breaks down: what hangs on it draws more than comes in at {input}, which falls below the {least:.1} V that \
              {name} needs. {name} switches off, starts again and breaks down again, and everything on {net} restarts with it"
@@ -212,7 +212,7 @@ impl Part for Boost {
         output.check(ctx, self.target.unwrap_or(0.0), pins.input);
         if let Some(vin) = self.vin.filter(|volts| !self.running && *volts > 0.5 && *volts < self.start_volts) {
             let needed = self.start_volts;
-            ctx.report(Severity::Error, "undervoltage-lockout", &[&name], || {
+            ctx.report(Severity::Error, Kind::Power, &[&name], || {
                 format!("{name} stays off: {input} is {vin:.2} V and it starts at {needed:.2} V")
             });
         }
@@ -220,16 +220,13 @@ impl Part for Boost {
         let runaway = self.vref > 0.0 && self.target.is_some_and(|volts| volts >= self.out_max) && output.mode == Mode::Holding;
         if runaway && sensed < self.vref * 0.99 {
             let volts = self.out_max;
-            ctx.report(Severity::Error, "boost-feedback", &[&name, &net], || {
-                format!(
-                    "the divider at FB asks {name} for more than it can give: {net} goes up to its limit of {volts:.1} V. Look for a \
-                     missing or wrong resistor"
-                )
+            ctx.report(Severity::Error, Kind::Power, &[&name, &net], || {
+                format!("{net} goes up to the limit of {name}, {volts:.1} V, because of what arrives at its feedback pin")
             });
         }
         if self.passing && self.target.is_some_and(|wanted| ctx.volts(pins.out).is_some_and(|out| out > wanted * 1.05)) {
             let (out, wanted) = (ctx.volts(pins.out).unwrap_or(0.0), self.target.unwrap_or(0.0));
-            ctx.report(Severity::Warning, "boost-input-high", &[&name, &net], || {
+            ctx.report(Severity::Warning, Kind::Power, &[&name, &net], || {
                 format!("{input} is higher than the {wanted:.2} V that {name} is set to, and a boost converter cannot step down: {net} is at {out:.2} V")
             });
         }

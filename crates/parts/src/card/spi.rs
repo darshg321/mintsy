@@ -4,7 +4,7 @@ use super::protocol::{Card, Pace, Reply, STANDARD_SECTORS, status};
 use super::store::{SECTOR, Store};
 use super::{fat, home, protocol::Answer};
 use crate::electrical::{Consumer, flag, wired};
-use board::{Ctx, Ns, Part, PartSpec, PinId, Setting, Severity, SpiTarget};
+use board::{Ctx, Kind, Ns, Part, PartSpec, PinId, Setting, Severity, SpiTarget};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::path::Path;
@@ -158,7 +158,7 @@ impl SdCard {
                 self.out.extend([0xFF, 0x01]);
                 return;
             }
-            ctx.report(Severity::Warning, "card-start", &[name], || {
+            ctx.report(Severity::Warning, Kind::Silent, &[name], || {
                 if index == 0 {
                     format!("{name} got its first CMD0 with checksum {sum:02X}, but only takes it with 95: it does not answer")
                 } else {
@@ -168,7 +168,7 @@ impl SdCard {
             return;
         }
         if !good && (self.check_all || index == 8) {
-            ctx.report(Severity::Warning, "card-checksum", &[name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[name], || {
                 format!("CMD{index} for {name} arrived with a wrong checksum ({sum:02X}): it is not carried out")
             });
             let answer = self.card.bad_checksum(now);
@@ -176,10 +176,8 @@ impl SdCard {
             return;
         }
         if self.card.is_busy(now) && index != 0 {
-            ctx.report(Severity::Warning, "card-busy", &[name], || {
-                format!(
-                    "CMD{index} came while {name} was still writing: it is lost. The driver has to wait until MISO is high again"
-                )
+            ctx.report(Severity::Warning, Kind::Signal, &[name], || {
+                format!("CMD{index} came while {name} was still writing, so it is lost")
             });
             return;
         }
@@ -189,16 +187,13 @@ impl SdCard {
             self.check_all = argument & 1 == 1;
         }
         if app && index == 41 && self.card.waits_for_better_host() {
-            ctx.report(Severity::Warning, "card-high-capacity", &[name], || {
-                format!(
-                    "{name} is a high capacity card and stays idle until the driver sends CMD8 and sets bit 30 (HCS) in ACMD41. A \
-                     driver without that only works with cards up to 2 GB"
-                )
+            ctx.report(Severity::Warning, Kind::Silent, &[name], || {
+                format!("{name} is a high capacity card and waits for a start-up sequence that the driver does not send")
             });
         }
         if answer.status & status::OUT_OF_RANGE != 0 && matches!(index, 17 | 18 | 24 | 25 | 32 | 33) {
             let (last, blocks) = (self.card.store.sectors() - 1, self.card.high_capacity());
-            ctx.report(Severity::Warning, "card-address", &[name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[name], || {
                 let hint = if blocks { ". It counts in blocks, not in bytes" } else { "" };
                 format!("CMD{index} asks {name} for address {argument}, past its last block {last}{hint}")
             });
@@ -247,7 +242,7 @@ impl SdCard {
         let (data, sum) = block.split_at(SECTOR);
         if self.check_all && crc16(data).to_be_bytes() != sum {
             let name = &self.reference;
-            ctx.report(Severity::Warning, "card-checksum", &[name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[name], || {
                 format!("a data block for {name} arrived with a wrong checksum: it is not written")
             });
             self.out.push_back(BAD_CHECKSUM);
@@ -289,7 +284,7 @@ impl Part for SdCard {
     fn start(&mut self, ctx: &mut Ctx) {
         let name = &self.reference;
         if let Some(why) = &self.trouble {
-            ctx.report(Severity::Error, "card-contents", &[name], || format!("{name} is blank: {why}"));
+            ctx.report(Severity::Error, Kind::Program, &[name], || format!("{name} is blank: {why}"));
         }
         let (Some(supply), Some(ground)) = (wired(ctx, "VDD"), wired(ctx, "GND")) else { return };
         ctx.require_power(supply, ground, SUPPLY[0], SUPPLY[1] + 0.05);

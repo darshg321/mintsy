@@ -275,7 +275,7 @@ fn a_flash_on_the_spi_bus() {
         bench.wait(5 * MS);
         assert_eq!(command(&mut bench, &[0x05], 1), [0]);
         assert_eq!(command(&mut bench, &[0x03, 0x01, 0x23, 0x00], 256), page);
-        assert!(!bench.found("spi-too-fast"), "{:?}", bench.fabric.findings());
+        assert!(!bench.found("limits"), "{:?}", bench.fabric.findings());
         assert!(bench.trace().1.len() > 500, "as whole bytes");
     }
 }

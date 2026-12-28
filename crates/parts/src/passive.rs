@@ -1,5 +1,5 @@
 //! Diodes, LEDs, connectors and capacitors.
-use board::{Branch, Ctx, Ns, Part, PartSpec, PinId, Severity};
+use board::{Branch, Ctx, Kind, Ns, Part, PartSpec, PinId, Severity};
 use serde_json::{Value, json};
 
 /// A junction as the solver sees it: a fixed forward voltage behind a small resistance, or open.
@@ -135,7 +135,7 @@ impl Part for Diode {
         self.lamp.look(ctx.now(), self.amps);
         if self.amps > self.amps_max {
             let (name, amps, limit, net) = (ctx.reference(), self.amps, self.amps_max, ctx.net_name(junction.pins()[0]));
-            ctx.report(Severity::Error, "overcurrent", &[&name], || {
+            ctx.report(Severity::Error, Kind::Limits, &[&name], || {
                 format!("{name} carries {amps:.2} A from {net} but is rated for {limit:.2} A: it would burn out")
             });
         }
@@ -181,8 +181,8 @@ impl Part for UsbConnector {
                 _ => continue,
             };
             let (name, label) = (ctx.reference(), ctx.pin_label(*pin));
-            ctx.report(Severity::Warning, "usb-cc", &[&name, &label], || {
-                format!("{label} {problem}: it needs 5.1k to ground, or a USB-C to USB-C cable will not switch on VBUS")
+            ctx.report(Severity::Warning, Kind::Power, &[&name, &label], || {
+                format!("{label} {problem}: a USB-C to USB-C cable will not switch on VBUS")
             });
         }
     }
@@ -218,7 +218,7 @@ impl Part for Capacitor {
         // count each time it happens, not each time the voltage wobbles
         if std::mem::replace(&mut self.over, volts > limit) != self.over && self.over {
             let (name, net) = (ctx.reference(), ctx.net_name(if va.abs() > vb.abs() { a } else { b }));
-            ctx.report(Severity::Error, "capacitor-voltage", &[&name, &net], || {
+            ctx.report(Severity::Error, Kind::Limits, &[&name, &net], || {
                 format!("{name} on {net} sees {volts:.1} V but is rated for {limit:.1} V: it can fail short")
             });
         }

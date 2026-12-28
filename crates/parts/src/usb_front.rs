@@ -1,6 +1,6 @@
 //! What every USB converter chip has in front of its logic: supply rails, the regulator inside, crystal, current
 //! reference, reset pin, and the pull-up that tells the computer it is there.
-use board::{Branch, Ctx, Level, Part, PartSpec, PinId, Severity};
+use board::{Branch, Ctx, Kind, Level, Part, PartSpec, PinId, Severity};
 use library::Figures;
 use serde_json::Value;
 
@@ -147,7 +147,7 @@ impl UsbFront {
         let clocked = self.crystal_hz <= 0.0 || hz.is_some_and(|hz| (hz / self.crystal_hz - 1.0).abs() < 0.0025);
         if !clocked && self.powered {
             let (name, needs) = (&self.reference, self.crystal_hz / 1e6);
-            ctx.report(Severity::Error, "usb-no-clock", &[name], || {
+            ctx.report(Severity::Error, Kind::Silent, &[name], || {
                 let there = hz.map_or_else(|| "none".to_string(), |hz| format!("one with {:.3} MHz", hz / 1e6));
                 format!(
                     "{name} needs a {needs:.0} MHz crystal between OSCI and OSCO and finds {there}: the computer never sees it"
@@ -189,7 +189,7 @@ impl UsbFront {
         let (ohms, wanted) = (ctx.volts(pin).unwrap_or(0.0) / ctx.amps(pin).max(1e-9), self.reference_ohms);
         if (ohms / wanted - 1.0).abs() > 0.05 {
             let (name, label) = (&self.reference, ctx.pin_label(pin));
-            ctx.report(Severity::Error, "usb-reference", &[name], || {
+            ctx.report(Severity::Error, Kind::Signal, &[name], || {
                 let there = if ohms > 1e6 { "nothing".to_string() } else { format!("{:.1}k", ohms / 1e3) };
                 format!("{label} needs {:.0}k (1 percent) to ground and has {there}: the USB levels are wrong", wanted / 1e3)
             });

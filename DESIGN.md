@@ -298,8 +298,21 @@ A wire end is `REF.PAD` or a net name. Faults, on the command line or in the UI,
 
 ## Findings
 
-Stable codes, lower-case with dashes. Always name refs, and write the message for someone holding the board:
-what is wrong and what it will do.
+The kinds and what they mean are in "Third stage". In code (`crates/board/src/finding.rs`):
+
+```rust
+ctx.report(Severity::Warning, Kind::Limits, &[&name, &net], || {
+    Story::new(format!("{net} is outside of what {label} survives")).volts(&net, volts).shows("rated for", "-0.3 V to 3.6 V")
+});
+```
+
+- `refs` are parts, nets or pin labels. One finding is kept per kind and refs; repeats are counted, and a worse one replaces the
+  sentence. So use the same refs for the same trouble, and do not put numbers into them.
+- One plain sentence for someone holding the board: that something is wrong and with what. What was measured goes into the
+  evidence, not the exact mistake or its repair. A plain `String` is a story without evidence.
+- A supply that leaves parts without power is reported by the board itself (`supplies.rs`), once per net, and every finding about
+  parts behind it gets it as its `cause`.
+- Tests ask for the kind at the right part or net: `finding.brief() == "silent U3"`.
 
 ## Processors, programs and computers (second stage)
 
@@ -567,7 +580,7 @@ code of any crate except in tests, and everything board-specific is in `boards/<
   prints readings from SHT41, SGP40, TCS3400 and QMC6309 that match what the sensors were set to, once per second, on the
   USB serial port. The NFC tag then holds what the firmware really writes: a record that a phone reads as `http://darsh.app`
   followed by the bytes FE 00 00, because it announces 13 bytes of payload for 10 and uses prefix code 03 (`https://` is 04).
-  The simulator says so (`nfc-content`).
+  The simulator shows what the phone reads.
 - Test sketches do the same for the IMU, display, port expander, card, microphone and speakers.
 - USB and battery supply, charging, and both missing: the rails and the status LEDs follow.
 - Faults act as on a bench: SDA and SCL swapped, a missing pull-up, a sensor removed.

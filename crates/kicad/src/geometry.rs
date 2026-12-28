@@ -1,6 +1,6 @@
 //! Copper shapes in millimetres. Everything is a set of straight edges with a pen radius, filled or not.
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Point {
     pub x: f64,
     pub y: f64,

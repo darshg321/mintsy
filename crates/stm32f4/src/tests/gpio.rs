@@ -94,7 +94,7 @@ fn registers_are_dead_without_their_clock() {
     rig.write(super::rig::RCC + 0x30, 0);
     rig.write(GPIOA, 0x5555_5555);
     assert_eq!(rig.read(GPIOA), 0);
-    assert!(rig.found("mcu-clock-off"));
+    assert!(rig.found("program"));
 }
 
 #[test]

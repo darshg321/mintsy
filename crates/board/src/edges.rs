@@ -135,9 +135,9 @@ impl Fabric {
             // lines also move once or twice while the board gets its supply
             link.bits.strays = link.bits.strays.saturating_add(1);
             if link.bits.strays == STRAYS && select == Level::Floating {
-                self.core.spi_select_floats(part, link.select);
+                self.core.select_floats(part, link.select);
             } else if link.bits.strays == STRAYS {
-                self.core.spi_unpowered(part);
+                self.core.unpowered(part, Severity::Error);
             }
             return;
         }
@@ -155,7 +155,10 @@ impl Fabric {
                 bits.slips = bits.slips.saturating_add(1);
                 if bits.slips == SLIPS {
                     let taken = bits.rising;
-                    self.core.spi_slips(part, taken);
+                    let edge = if taken { "rises" } else { "falls" };
+                    self.core.spi_disagrees(part, || {
+                        [format!("changes data when the clock {edge}"), format!("takes data when the clock {edge}")]
+                    });
                 }
             }
             if bits.count == 0 {
@@ -257,12 +260,12 @@ impl Fabric {
         // times are whole nanoseconds, so allow for two of them
         let (hz, limit) = (clocks * 1_000_000_000 / (elapsed + 2), target.max_hz());
         if hz > u64::from(limit) {
-            self.core.spi_too_fast(part, hz as u32, limit);
+            self.core.too_fast(part, hz as u32, limit);
         }
         if first && matches!(value, 0 | 0xFF) {
             self.core.check_spi_data(link);
         } else if bits.lanes == (Lanes { count: 1, reads: false }) && self.core.driver(link.input, part).is_some() {
-            self.core.spi_half_duplex(link, None);
+            self.core.spi_unreachable(link, [None; 3]);
         }
         target.exchange(&mut Ctx { core: &mut self.core, part }, value);
         if self.core.trace.on {
@@ -289,7 +292,7 @@ impl Fabric {
             other.part != part && other.selected && other.clock == clock && joined(other.output, output) && other.bits.driven != 0
         };
         if let Some(rival) = self.spi.iter().find(rival) {
-            self.core.spi_contention(PartId(rival.part), PartId(part));
+            self.core.both_answer(PartId(rival.part), PartId(part), "selected".to_owned());
         }
     }
 
@@ -314,7 +317,7 @@ impl Fabric {
             let start = level == Level::Low;
             if !self.core.part_info[part.0 as usize].powered {
                 if start && !std::mem::replace(&mut bits.told, true) {
-                    self.core.i2c_unpowered(part);
+                    self.core.unpowered(part, Severity::Warning);
                 }
                 return;
             }
@@ -322,7 +325,7 @@ impl Fabric {
             if bits.conditions == CONDITIONS {
                 // a chip that is wired correctly sees nine clocks or more between a start and a stop
                 if bits.clocks < 2 * CONDITIONS {
-                    self.core.i2c_swapped(part, data, clock);
+                    self.core.unreachable(part, "I2C", &[clock, data], &[]);
                 }
                 (bits.conditions, bits.clocks) = (0, 0);
             }
@@ -364,6 +367,11 @@ impl Fabric {
             (Step::Address, 8) => {
                 let (address, read) = (byte >> 1, byte & 1 != 0);
                 let taken = self.with_i2c_link(index, I2cKind::Start, |target, ctx| (target.start(ctx, address, read), byte));
+                // the clock has just been pulled low by the master; every chip on the bus says whether it answers
+                let I2cLink { part, clock, .. } = self.i2c[index];
+                if let Some(master) = self.core.driver(clock, PartId(part)).filter(|_| address != 0) {
+                    self.core.i2c_asked(master, address, taken == Some(true));
+                }
                 self.i2c_answer(index, taken.unwrap_or(false));
                 if taken == Some(true) {
                     self.check_i2c_clash(index, address);
@@ -432,7 +440,7 @@ impl Fabric {
             other.part != part && other.clock == clock && other.data == data && bits.active && bits.step == Step::Address
         };
         if let Some(other) = self.i2c.iter().find(same) {
-            self.core.i2c_clash(PartId(other.part), PartId(part), address);
+            self.core.both_answer(PartId(other.part), PartId(part), format!("at 0x{address:02X}"));
         }
     }
 }
@@ -473,17 +481,6 @@ impl Core {
         link.bits.on = false;
     }
 
-    #[cold]
-    fn spi_slips(&mut self, part: PartId, rising: bool) {
-        let name = self.part_info[part.0 as usize].reference.clone();
-        let edge = if rising { "rises" } else { "falls" };
-        self.report(Severity::Warning, "spi-mode", &[&name], || {
-            format!(
-                "{name} takes data when its clock {edge}, but the data changes right then: the wrong SPI mode, it gets garbage"
-            )
-        });
-    }
-
     /// The first byte of a transaction was all ones or zeros. Does anybody drive the line?
     #[cold]
     fn check_spi_data(&mut self, link: &SpiLink) {
@@ -491,20 +488,7 @@ impl Core {
         if self.driver(link.input, own).is_some() {
             return;
         }
-        let name = self.part_info[own.0 as usize].reference.clone();
-        let (input, net) = (self.label(link.pins[2]), self.net_name(self.net(link.pins[2])).to_string());
-        if let Some(sender) = self.driver(link.output, own) {
-            let (sender, output) = (self.label(sender), self.label(link.pins[3]));
-            self.report(Severity::Error, "spi-swapped", &[&name], || {
-                format!(
-                    "MOSI and MISO are swapped at {name}: nobody sends on {net}, where {input} listens, while {sender} sends on \
-                     the line that {output} drives. The chip never understands a command"
-                )
-            });
-            return;
-        }
-        self.report(Severity::Error, "spi-no-mosi", &[&name], || {
-            format!("{name} is selected and clocked but gets no data: {input} is on {net}, which nobody drives")
-        });
+        let port = self.driver(link.output, own);
+        self.spi_unreachable(link, [None, port, None]);
     }
 }

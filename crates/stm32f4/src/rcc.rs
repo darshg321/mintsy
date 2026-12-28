@@ -1,7 +1,7 @@
 //! RCC (RM0090 chapter 7): clock tree, peripheral clock gates and resets, reset flags. Also PWR (chapter 5).
 use crate::events::{NEVER, slot};
 use crate::soc::{Soc, Unit};
-use board::{Ns, Severity};
+use board::{Kind, Ns, Severity};
 use cortexm::{Cycles, Memory};
 
 pub(crate) const HSI_HZ: u64 = 16_000_000;
@@ -259,26 +259,26 @@ impl Soc {
     pub(crate) fn check_clocks(&mut self) {
         let (r, hz) = (&self.rcc, self.clock.hz());
         let mhz = |hz: u64| hz as f64 / 1e6;
-        let mut mistakes: Vec<(Severity, &'static str, String)> = Vec::new();
+        let mut mistakes: Vec<(Severity, Kind, String)> = Vec::new();
         if hz > 168_000_000 {
             // Betaflight's own overclocking stops at 240 MHz
             let (severity, end) =
                 if hz > 240_000_000 { (Severity::Error, "; a real chip would crash") } else { (Severity::Warning, "") };
             let text = "but is rated for 168 MHz; the crystal may not be the one the firmware expects";
-            mistakes.push((severity, "mcu-overclocked", format!("it runs at {:.1} MHz {text}{end}", mhz(hz))));
+            mistakes.push((severity, Kind::Limits, format!("it runs at {:.1} MHz {text}{end}", mhz(hz))));
         } else {
             // RM0090 table 11, 2.7 to 3.6 V: one wait state per 30 MHz
             let (needed, set) = ((hz - 1) / 30_000_000, u64::from(self.flash.wait_states()));
             if set < needed {
                 let text =
                     format!("it runs at {:.0} MHz with {set} flash wait states but needs {needed}; it will crash", mhz(hz));
-                mistakes.push((Severity::Error, "mcu-flash-latency", text));
+                mistakes.push((Severity::Error, Kind::Limits, text));
             }
             for (bus, limit) in [(0, 42), (1, 84)] {
                 let bus_hz = hz / u64::from(r.apb_div[bus]);
                 if bus_hz > limit * 1_000_000 {
                     let text = format!("its APB{} bus runs at {:.0} MHz but is rated for {limit} MHz", bus + 1, mhz(bus_hz));
-                    mistakes.push((Severity::Warning, "mcu-bus-clock", text));
+                    mistakes.push((Severity::Warning, Kind::Limits, text));
                 }
             }
         }
@@ -290,14 +290,14 @@ impl Soc {
             if vco > 540_000_000 {
                 // a quarter above its limit
                 let text = "but goes up to 432 MHz: on a real chip it never locks and the firmware does not start";
-                mistakes.push((Severity::Error, "mcu-pll-vco", format!("its PLL is asked for {:.0} MHz {text}", mhz(vco))));
+                mistakes.push((Severity::Error, Kind::Limits, format!("its PLL is asked for {:.0} MHz {text}", mhz(vco))));
             }
             if !(950_000..=2_100_000).contains(&input) {
-                let text = "outside its 1 to 2 MHz range; the crystal does not match the firmware";
-                mistakes.push((Severity::Warning, "mcu-pll-input", format!("its PLL input is {:.2} MHz, {text}", mhz(input))));
+                let text = "outside its 1 to 2 MHz range";
+                mistakes.push((Severity::Warning, Kind::Limits, format!("its PLL input is {:.2} MHz, {text}", mhz(input))));
             } else if !(100_000_000..=432_000_000).contains(&vco) {
                 let text = format!("its PLL runs at {:.0} MHz, outside its 100 to 432 MHz range", mhz(vco));
-                mistakes.push((Severity::Warning, "mcu-pll-vco", text));
+                mistakes.push((Severity::Warning, Kind::Limits, text));
             }
         }
         for (severity, code, text) in mistakes {
@@ -330,7 +330,7 @@ impl Soc {
     #[cold]
     fn report_no_crystal(&mut self) {
         let name = self.mcu_name.clone();
-        self.fabric.report(Severity::Error, "mcu-no-crystal", &[&name], || {
+        self.fabric.report(Severity::Error, Kind::Silent, &[&name], || {
             format!(
                 "the firmware switches on the external oscillator of {name}, but no crystal answers between PH0 and PH1; \
                  it stays on its slow internal clock, and USB cannot work"

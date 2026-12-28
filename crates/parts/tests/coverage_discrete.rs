@@ -29,10 +29,10 @@ fn clamps_stay_quiet_until_the_voltage_is_too_high() {
     assert!(close(volts(&fabric, "/V"), 5.0, 1e-3) && codes(&fabric).is_empty(), "{:#?}", fabric.findings());
     let fabric = board(&[&supply(12.0), clamp, "R1 Resistor 1=/IN 2=/V ohms:10"]);
     assert!(close(volts(&fabric, "/V"), 6.9, 0.02), "{:?}", volts(&fabric, "/V"));
-    assert!(message(&fabric, "clamp-conducts").contains("6.8 V"));
+    assert!(message(&fabric, "limits").contains("6.8 V"));
     // fitted the wrong way round it is a diode across the supply
     let fabric = board(&[&supply(5.0), "D1 DiodeArray K=GND A=/V volts:6.8 amps_max:5", "R1 Resistor 1=/IN 2=/V ohms:0.1"]);
-    assert!(message(&fabric, "overcurrent").contains("D1"));
+    assert!(message(&fabric, "limits").contains("D1"));
     // a Zener diode is meant to conduct
     let fabric = board(&[&supply(12.0), "D1 DiodeArray K=/V A=GND zener:5.1 ohms:10", "R1 Resistor 1=/IN 2=/V ohms:1000"]);
     assert!(close(volts(&fabric, "/V"), 5.17, 0.02) && codes(&fabric).is_empty(), "{:?}", fabric.findings());
@@ -66,7 +66,7 @@ fn an_rgb_led_lights_one_colour_at_a_time() {
     let mut fabric = board(&[B5, mcu, led, "R1 Resistor 1=/R 2=/PR ohms:0.01"]);
     fabric.drive(red, 0.0, 1.0);
     fabric.advance_to(1_000_000);
-    assert!(message(&fabric, "overcurrent").contains("LED1"));
+    assert!(message(&fabric, "limits").contains("LED1"));
 }
 
 #[test]
@@ -86,7 +86,7 @@ fn a_transistor_switches_a_load() {
     let mut fabric = board(&[&parts[..], &["R1 Resistor 1=/IN 2=/B ohms:470000"]].concat());
     fabric.drive(input, 3.3, 30.0);
     assert!(close(volts(&fabric, "/OUT"), 5.0 - 0.564, 0.03), "{:?}", volts(&fabric, "/OUT"));
-    assert!(message(&fabric, "transistor-half-on").contains("Q1"));
+    assert!(message(&fabric, "level").contains("Q1"));
 
     // collector and emitter swapped: the load never gets switched
     let fabric =
@@ -112,7 +112,7 @@ fn pnp_high_side_switch_and_emitter_follower() {
     assert_eq!(state(&fabric, "Q1")["mode"], json!("follower"));
     fabric.drive(input, 0.0, 30.0);
     assert!(close(volts(&fabric, "/OUT"), 0.0, 0.01), "{:?}", volts(&fabric, "/OUT"));
-    assert!(!codes(&fabric).contains(&"unstable"), "{:#?}", fabric.findings());
+    assert!(!common::unsettled(&fabric), "{:#?}", fabric.findings());
 }
 
 /// Two NPNs with crossed base resistors, as on every ESP32 board: only one of RTS and DTR low pulls a line down.

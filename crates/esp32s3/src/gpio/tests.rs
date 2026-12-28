@@ -260,7 +260,7 @@ fn a_signal_without_a_model_is_reported_by_name() {
     let mut rig = Rig::new(&[]);
     rig.write(OUT_SEL + 7 * 4, 172);
     let findings = rig.soc.fabric.findings();
-    assert!(findings.iter().any(|f| f.code == "mcu-unmodelled" && f.message.contains("SDHOST_CCLK_1")), "{findings:?}");
+    assert!(findings.iter().any(|f| f.code == "library" && f.message.contains("SDHOST_CCLK_1")), "{findings:?}");
 }
 
 /// `dedic_gpio_cpu_ll_write_mask` with a bundle of one output and one input: a pulse of 50 ns of core 1 arrives as such.

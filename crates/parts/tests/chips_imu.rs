@@ -313,12 +313,12 @@ fn firmware_mistakes_are_reported() {
     // talking to it right after power-up (table 4: 1 ms)
     let mut b = bench(json!({}));
     b.write_reg(0x4E, 0x0F);
-    assert_eq!(finding_codes(&b), ["imu-not-started"]);
+    assert_eq!(finding_codes(&b), ["silent"]);
     // low power accelerometer at the 1 kHz default (14.38)
     let mut b = bench(json!({}));
     b.wait(MS);
     b.write_reg(0x4E, 0x02);
-    assert_eq!(finding_codes(&b), ["imu-rate-unsupported"]);
+    assert_eq!(finding_codes(&b), ["signal"]);
     b.wait(MS);
     // gyro on for 20 ms only (14.36)
     let mut b = bench(json!({}));
@@ -326,10 +326,10 @@ fn firmware_mistakes_are_reported() {
     b.write_reg(0x4E, 0x0C);
     b.wait(20 * MS);
     b.write_reg(0x4E, 0);
-    assert_eq!(finding_codes(&b), ["imu-gyro-off-too-soon"]);
+    assert_eq!(finding_codes(&b), ["signal"]);
     // tap detection is not part of the model
     b.write_reg(0x56, 0xC2);
-    assert!(b.found("imu-not-simulated"));
+    assert!(b.found("library"));
     // interrupts routed only after the sensors run, INT_ASYNC_RESET left at 1 (12.6)
     let mut b = bench(json!({}));
     b.wait(MS);
@@ -337,7 +337,7 @@ fn firmware_mistakes_are_reported() {
     b.wait(50 * MS);
     b.write_reg(0x65, 1 << 3);
     b.wait(2 * MS);
-    assert_eq!(finding_codes(&b), ["imu-int-async-reset"]);
+    assert_eq!(finding_codes(&b), ["signal"]);
 }
 
 /// Table 9: reserved pads go to GND or nowhere.
@@ -350,7 +350,7 @@ fn a_reserved_pad_on_the_supply_is_reported() {
         b.drive("+3V3", 3.3);
         b.wait(2 * MS);
         assert_eq!(b.read_reg(0x75), 0x47);
-        b.found("imu-reserved-pin")
+        b.found("conflict")
     };
     assert!(with("+3V3") && !with("GND"));
 }
@@ -364,7 +364,7 @@ fn i2c_works_with_cs_high() {
     b.drive("+3V3", 3.3);
     b.wait(2 * MS);
     assert_eq!(b.i2c_read(0x68, 0x75, 1), None, "AP_AD0 floats");
-    assert!(b.found("imu-address-floating"));
+    assert!(b.found("level"));
     b.drive("MISO", 3.3);
     assert_eq!(b.i2c_read(0x68, 0x75, 1), None);
     assert_eq!(b.i2c_read(0x69, 0x75, 1), Some(vec![0x47]));
@@ -452,7 +452,7 @@ fn a_3v3_bus_on_1v8_io_is_reported() {
         b.drive("+3V3", 3.3);
         b.drive("+1V8", vddio);
         b.wait(5 * MS);
-        b.found("over-voltage")
+        b.found("limits")
     };
     assert!(with(1.8) && !with(3.0));
 }
@@ -467,7 +467,7 @@ fn the_wrong_spi_mode_reads_garbage() {
             b.write_reg(0x11, value);
         }
         b.mode = mode;
-        (b.read_reg(0x75), b.found("spi-mode"))
+        (b.read_reg(0x75), b.found("signal"))
     };
     assert_eq!([0, 3].map(|mode| who(mode, None)), [(0x47, false); 2]);
     assert_eq!([1, 2].map(|mode| who(mode, Some(0x10))), [(0x47, false); 2]);

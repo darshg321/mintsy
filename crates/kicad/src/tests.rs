@@ -27,7 +27,7 @@ fn netlist(components: Vec<Component>) -> Netlist {
     let mut nets: Vec<String> = components.iter().flat_map(|c| &c.pins).filter_map(|pin| pin.net.clone()).collect();
     nets.sort();
     nets.dedup();
-    Netlist { nets, components }
+    Netlist { nets, components, notes: vec![] }
 }
 
 const FLASH: Pads = &[
@@ -126,7 +126,7 @@ fn datasheet_beats_a_wrong_symbol() {
     let result = identified(&part("U2", "W25Q128JVSIQ", "x:W25Q128", "x:SOIC-8", &pads));
     let pins = result.part.unwrap().pins;
     assert_eq!((pins[1].name.as_str(), pins[4].name.as_str()), ("DO", "DI"));
-    assert_eq!(result.findings.iter().map(|f| f.code).collect::<Vec<_>>(), ["symbol-pinout"; 2]);
+    assert_eq!(result.findings.iter().map(|f| f.code).collect::<Vec<_>>(), ["library"; 2]);
 }
 
 #[test]
@@ -249,22 +249,22 @@ fn faults_on_unknown_things_are_explained() {
 fn checks_find_static_mistakes() {
     let good = built(&[]).unwrap();
     // C1 is rated 6.3 V on an 8 V battery; the flash signals go nowhere in this little board
-    assert!(good.checks.iter().any(|f| f.code == "capacitor-voltage" && f.message.contains("8.0 V")), "{:?}", good.checks);
-    assert!(!codes(&good).contains(&"supply-unconnected"), "{:?}", good.checks);
-    assert!(codes(&good).contains(&"single-pin-net"));
-    assert!(codes(&good).contains(&"no-processor"));
+    assert!(good.checks.iter().any(|f| f.code == "limits" && f.message.contains("8.0 V")), "{:?}", good.checks);
+    assert!(!codes(&good).contains(&"power"), "{:?}", good.checks);
+    assert!(codes(&good).contains(&"signal"));
+    assert!(codes(&good).contains(&"program"));
 
     let cut = built(&["cut U2.8"]).unwrap();
-    assert!(cut.checks.iter().any(|f| f.code == "supply-unconnected" && f.refs == ["U2"]));
+    assert!(cut.checks.iter().any(|f| f.code == "power" && f.refs == ["U2"]));
 
     let fight = built(&["short +3V3 J2.4", "move ESC1.CURR J2.4"]).unwrap();
-    assert!(fight.checks.iter().any(|f| f.code == "outputs-joined" && f.message.contains("ESC1.CURR and U1.OUT")));
+    assert!(fight.checks.iter().any(|f| f.code == "conflict" && f.message.contains("ESC1.CURR and U1.OUT")));
 }
 
 #[test]
 fn a_straight_cable_shorts_the_battery() {
     let short = built(&["move ESC1.VBAT J2.1", "move ESC1.GND J2.2"]).unwrap();
-    let on_battery = |f: &&Finding| f.code == "supply-short" && f.refs[0] == "BAT1";
+    let on_battery = |f: &&Finding| f.code == "power" && f.refs[0] == "BAT1";
     assert!(short.checks.iter().find(on_battery).is_some_and(|f| f.message.contains("dead short")), "{:?}", short.checks);
 }
 
@@ -309,5 +309,5 @@ fn programs_find_their_processors() {
     assert!(with_programs(&["U2"], None, &["U9"]).unwrap_err().to_string().contains("no part U9"));
 
     let none = with_programs(&[], None, &["U2"]).unwrap();
-    assert!(none.programs.is_empty() && codes(&none).contains(&"program-unused"), "{:?}", none.checks);
+    assert!(none.programs.is_empty() && codes(&none).contains(&"program"), "{:?}", none.checks);
 }

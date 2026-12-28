@@ -1,4 +1,4 @@
-//! Real projects on the author's machine. Each test is skipped when its project or `kicad-cli` is absent.
+//! Real projects on the author's machine. Each test is skipped when its project is absent.
 #![allow(clippy::unwrap_used)]
 use kicad::{CopperKind, Loaded, Source, Status, load_board};
 use std::path::{Path, PathBuf};
@@ -13,8 +13,7 @@ fn load(path: &Path, source: Source, faults: &[&str]) -> Option<Loaded> {
         Ok(loaded) => Some(loaded),
         Err(error) => {
             let text = format!("{error:#}");
-            let absent = text.contains("does not exist") || text.contains("kicad-cli not found");
-            assert!(absent, "{text}");
+            assert!(text.contains("does not exist"), "{text}");
             eprintln!("skipped: {text}");
             None
         }
@@ -104,12 +103,12 @@ fn mini_air_schematic() {
         assert!((got - value).abs() <= value * 1e-9, "{reference}.{key} = {got}, expected {value}");
     }
     // the chips' names match the datasheets, and every electrical part has a model
-    assert!(!loaded.checks.iter().any(|f| f.code == "symbol-pinout"), "{:?}", loaded.checks);
+    assert!(!loaded.checks.iter().any(|f| f.code == "library"), "{:?}", loaded.checks);
     let without: Vec<_> = loaded.coverage.iter().filter(|c| c.status == Status::Unmodelled).collect();
     assert!(without.is_empty(), "{without:?}");
     assert_eq!(loaded.coverage.iter().filter(|c| c.status == Status::Mechanical).count(), 4, "mounting holes");
     // known issue A1 in the project's ISSUES.md
-    assert!(loaded.checks.iter().any(|f| f.code == "capacitor-voltage" && f.refs[0] == "C11"), "{:?}", loaded.checks);
+    assert!(loaded.checks.iter().any(|f| f.code == "limits" && f.refs[0] == "C11"), "{:?}", loaded.checks);
     let program = loaded.programs.first().expect("its firmware");
     assert_eq!((program.processor.as_str(), program.file.extension().and_then(|e| e.to_str())), ("U4", Some("hex")));
 }
@@ -141,7 +140,7 @@ fn mini_air_routing_is_there_to_draw() {
     assert_eq!(drawn.into_iter().collect::<Vec<_>>(), ["/V_ESC", "Net-(J1-Pin_2)"]);
 }
 
-/// `kicad-cli` likes to leave files next to what it opens; we promise not to touch the project.
+/// `KiCad` leaves files next to what it opens; we promise not to touch the project.
 #[test]
 fn the_project_folder_is_not_written_to() {
     let Some(loaded) = mini_air(Source::Schematic, &[]) else { return };
@@ -164,7 +163,7 @@ fn the_project_folder_is_not_written_to() {
 fn mini_air_straight_cable_is_a_dead_short() {
     let Some(loaded) = load(&boards().join("mini-air/straight-esc-cable.toml"), Source::Schematic, &[]) else { return };
     assert_eq!(net(&loaded, "BAT1.POS"), net(&loaded, "BAT1.NEG"));
-    assert!(loaded.checks.iter().any(|f| f.code == "supply-short" && f.message.contains("dead short")));
+    assert!(loaded.checks.iter().any(|f| f.code == "power" && f.message.contains("dead short")));
 }
 
 #[test]
@@ -201,7 +200,7 @@ fn icey_uses_the_same_library() {
     assert_eq!(param(&icey, "U1", "volts"), 1.2);
     assert_eq!(param(&icey, "U5", "volts"), 3.3);
     assert_eq!(param(&icey, "X1", "hz"), 12e6);
-    assert!(!icey.checks.iter().any(|f| f.code == "symbol-pinout"), "{:?}", icey.checks);
+    assert!(!icey.checks.iter().any(|f| f.code == "library"), "{:?}", icey.checks);
     let Some(mini_air) = mini_air(Source::Schematic, &[]) else { return };
     assert_eq!(entry(&mini_air, "U7"), entry(&icey, "U4"), "the same flash chip on both boards");
     // on the first board every chip has an entry of its own
@@ -217,17 +216,9 @@ fn icey_uses_the_same_library() {
 fn ultisense_has_small_mistakes_only() {
     let path = std::env::home_dir().unwrap().join("coding/ultisense/Ultisense.kicad_sch");
     let Some(loaded) = load(&path, Source::Schematic, &[]) else { return };
-    let found = |code: &str| {
-        let mut all = loaded.checks.iter().chain(&loaded.copper.findings).filter(|f| f.code == code);
-        let first = all.next().map(|f| (f.severity, f.refs.last().cloned().unwrap_or_default(), f.message.clone())).unwrap();
-        assert!(all.next().is_none(), "more than one {code}");
-        first
-    };
-    let (severity, part, message) = found("missing-pad");
-    assert_eq!((severity, part.as_str()), (board::Severity::Warning, "J3"), "{message}");
-    assert!(message.contains("pin 9") && message.contains("shell"), "{message}");
-    let (severity, part, message) = found("single-pin-net");
-    assert_eq!((severity, part.as_str()), (board::Severity::Info, "U1"), "{message}");
-    assert!(message.contains("the pad IO6 on the board"), "{message}");
-    assert!(loaded.checks.iter().chain(&loaded.copper.findings).all(|f| f.severity != board::Severity::Error));
+    let all = || loaded.checks.iter().chain(&loaded.copper.findings);
+    let mut found: Vec<_> = all().map(|f| (f.kind.name(), f.severity, f.parts.join(" "))).collect();
+    found.sort();
+    let wanted = [("signal", board::Severity::Info, "U1"), ("signal", board::Severity::Warning, "J3")];
+    assert_eq!(found, wanted.map(|(kind, severity, part)| (kind, severity, part.to_owned())), "{:#?}", loaded.checks);
 }

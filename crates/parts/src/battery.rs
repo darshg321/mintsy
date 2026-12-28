@@ -1,6 +1,6 @@
 //! Where the power comes from: a battery or the USB port of a computer.
 use crate::passive::join_pads;
-use board::{Branch, Ctx, Part, PartSpec, PinId, Setting, Severity};
+use board::{Branch, Ctx, Kind, Part, PartSpec, PinId, Setting, Severity};
 use serde_json::{Value, json};
 
 pub(crate) struct Battery {
@@ -56,12 +56,12 @@ impl Part for Battery {
         let (name, net, cause) = (ctx.reference(), ctx.net_name(positive), ctx.where_current_goes(positive));
         let (amps, volts, full) = (self.amps, self.terminal, self.volts);
         if net == ctx.net_name(negative) {
-            ctx.report(Severity::Error, "supply-short", &[&name, &net], || {
+            ctx.report(Severity::Error, Kind::Power, &[&name, &net], || {
                 format!("{name} is shorted: plus and minus are both wired to {net}. {amps:.0} A flow, wires burn and it can catch fire")
             });
             return;
         }
-        ctx.report(Severity::Error, "supply-short", &[&name, &net], || {
+        ctx.report(Severity::Error, Kind::Power, &[&name, &net], || {
             format!(
                 "{name} is shorted: {amps:.0} A flow out of it{cause}, and {net} collapses from {full:.1} V to {volts:.1} V. \
                  Wires burn and the battery can catch fire"
@@ -151,7 +151,7 @@ impl Part for UsbHost {
         }
         let (name, net, cause) = (ctx.reference(), ctx.net_name(vbus), ctx.where_current_goes(vbus));
         let volts = ctx.volts(vbus).unwrap_or(0.0);
-        ctx.report(Severity::Error, "supply-short", &[&name, &net], || {
+        ctx.report(Severity::Error, Kind::Power, &[&name, &net], || {
             format!("{net} is shorted{cause}: it drops to {volts:.2} V and the USB port switches off")
         });
         ctx.after(1_000_000, TRIP);

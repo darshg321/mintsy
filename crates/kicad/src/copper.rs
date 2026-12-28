@@ -2,7 +2,7 @@
 use crate::finding;
 use crate::netlist::{Netlist, Pin, natural_key};
 use crate::pcb::{Item, Pcb, What};
-use board::{Finding, Severity};
+use board::{Finding, Kind, Severity};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -196,7 +196,8 @@ pub fn compare(netlist: &Netlist, pcb: &Pcb, islands: &mut Islands) -> CopperRep
         let text: Vec<_> = groups.iter().map(|pads| list(pads)).collect();
         report.findings.push(finding(
             Severity::Error,
-            "copper-open",
+            Kind::Signal,
+            &[],
             &[net],
             format!(
                 "{net} is one net in the schematic, but the copper leaves it in {} pieces: {}",
@@ -218,7 +219,8 @@ pub fn compare(netlist: &Netlist, pcb: &Pcb, islands: &mut Islands) -> CopperRep
         let refs: Vec<&str> = nets.iter().map(String::as_str).collect();
         report.findings.push(finding(
             Severity::Error,
-            "copper-short",
+            Kind::Conflict,
+            &[],
             &refs,
             format!("copper joins {}{place}", refs.join(" and ")),
         ));
@@ -272,8 +274,9 @@ fn missing(netlist: &Netlist, pcb: &Pcb, report: &mut CopperReport) {
         if !pcb.layout.footprints.iter().any(|footprint| footprint.reference == reference) {
             report.findings.push(finding(
                 Severity::Error,
-                "missing-footprint",
+                Kind::Signal,
                 &[reference],
+                &[],
                 format!("{reference} ({}) is in the schematic but not on the board", component.value),
             ));
             continue;
@@ -288,8 +291,9 @@ fn missing(netlist: &Netlist, pcb: &Pcb, report: &mut CopperReport) {
         if !shell.is_empty() {
             report.findings.push(finding(
                 Severity::Warning,
-                "missing-pad",
+                Kind::Signal,
                 &[reference],
+                &[],
                 format!(
                     "{reference} has no pad for schematic pin {}, its metal shell: the footprint numbers those pads \
                      differently, so they are not connected",
@@ -300,8 +304,9 @@ fn missing(netlist: &Netlist, pcb: &Pcb, report: &mut CopperReport) {
         if !without.is_empty() {
             report.findings.push(finding(
                 Severity::Error,
-                "missing-pad",
+                Kind::Signal,
                 &[reference],
+                &[],
                 format!("{reference} has no pad for schematic pin {}", list(&without)),
             ));
         }
@@ -419,7 +424,7 @@ mod tests {
             pins: vec![pin("1", "/A"), pin("2", "GND")],
             ..Component::default()
         };
-        Netlist { nets: vec!["/A".into(), "GND".into()], components: vec![part("R1"), part("R2")] }
+        Netlist { nets: vec!["/A".into(), "GND".into()], components: vec![part("R1"), part("R2")], notes: vec![] }
     }
 
     fn run(text: &str) -> (CopperReport, Netlist, BTreeMap<String, String>) {
@@ -472,7 +477,7 @@ mod tests {
     #[test]
     fn reports_parts_missing_from_the_board() {
         let (report, routed, _) = run(&board("").replace("\"R2\"", "\"R9\""));
-        assert!(report.findings.iter().any(|f| f.code == "missing-footprint" && f.refs == ["R2"]));
+        assert!(report.findings.iter().any(|f| f.code == "signal" && f.refs == ["R2"]));
         assert!(report.notes.iter().any(|note| note.contains("R9")));
         assert_eq!(net(&routed, 1, 0), "-");
     }
