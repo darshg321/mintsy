@@ -14,6 +14,7 @@ pub(crate) struct Fault {
 
 impl Cpu {
     /// Region protection, and the rule of the instruction bus. Returns whether plain memory is there.
+    #[inline]
     fn check(&self, mem: &Memory, address: u32, width: Width, store: bool) -> Result<bool, Fault> {
         if !allowed_data(self.dtlb[(address >> 29) as usize]) {
             let cause = if store { cause::STORE_PROHIBITED } else { cause::LOAD_PROHIBITED };

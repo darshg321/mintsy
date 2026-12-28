@@ -59,6 +59,7 @@ impl Cpu {
     }
 
     /// The level below or at which interrupts wait.
+    #[inline]
     pub(crate) fn level(&self) -> u32 {
         let masked = if self.ps & PS_EXCM != 0 { EXCM_LEVEL } else { 0 };
         masked.max(self.ps & PS_INTLEVEL)
@@ -232,6 +233,7 @@ impl Cpu {
         self.denied |= if step { need::STEP } else { 0 } | if watch { need::MEMORY } else { 0 };
     }
 
+    #[inline]
     pub(crate) fn ccount(&self, now: Cycles) -> u32 {
         (now as u32).wrapping_add(self.ccount_offset)
     }

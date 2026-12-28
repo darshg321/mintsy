@@ -301,12 +301,14 @@ impl Cpu {
     }
 
     /// The next cycle count at which something happens without the core doing it.
+    #[inline]
     fn next_event<B: Bus>(&self, bus: &B) -> Cycles {
         // a bus whose deadline does not move still gets one instruction in between
         let bus_event = bus.deadline(self.core).max(self.cycles + 1);
         self.until.min(bus_event).min(self.next_timer())
     }
 
+    #[inline]
     fn next_timer(&self) -> Cycles {
         self.timers[0].min(self.timers[1]).min(self.timers[2])
     }
@@ -391,6 +393,7 @@ impl Cpu {
         self.cycles = self.cycles.max(until);
     }
 
+    #[inline]
     pub fn core(&self) -> usize {
         self.core
     }

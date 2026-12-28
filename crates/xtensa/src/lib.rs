@@ -64,6 +64,7 @@ pub enum Width {
 }
 
 impl Width {
+    #[inline]
     pub const fn bytes(self) -> u32 {
         match self {
             Self::Byte => 1,

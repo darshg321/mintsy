@@ -89,10 +89,10 @@ impl Cpu {
                 }
             }
 
-            let mut index = 0;
-            while let Some(op) = ops.get(index) {
-                index += 1;
-                let op = *op;
+            // `op` stays a reference: only the fields that an instruction uses are loaded then
+            let mut total = ops.len();
+            while let Some((op, rest)) = ops.split_first() {
+                ops = rest;
 
                 // Registers of the instruction.
                 macro_rules! a {
@@ -125,10 +125,16 @@ impl Cpu {
                         self.f[usize::from(op.c & 15)]
                     };
                 }
+                // Number of instructions up to and including this one.
+                macro_rules! index {
+                    () => {
+                        total - ops.len()
+                    };
+                }
                 // Position and time of this instruction.
                 macro_rules! here {
                     () => {{
-                        let detail: Detail = runs.details.get(start + index - 1).copied().unwrap_or_default();
+                        let detail: Detail = runs.details.get(start + index!() - 1).copied().unwrap_or_default();
                         detail
                     }};
                 }
@@ -151,7 +157,7 @@ impl Cpu {
                         if $condition {
                             pc = pc.wrapping_add(op.imm);
                             left -= i64::from(op.a);
-                            count += index as u64;
+                            count += index!() as u64;
                             continue 'runs;
                         }
                     };
@@ -162,7 +168,7 @@ impl Cpu {
                         let here = here!();
                         pc = $enter(pc.wrapping_add(here.offset.into()));
                         left -= i64::from(here.cycles) + i64::from(timing::EXCEPTION);
-                        count += index as u64 - 1;
+                        count += index!() as u64 - 1;
                         continue 'runs;
                     }};
                 }
@@ -185,8 +191,10 @@ impl Cpu {
                             self.after_bus(mem, bus, runs);
                             left = self.aim(self.target.wrapping_sub(left as u64));
                             if end.cycles > left {
-                                let at = Self::last_before(runs, run, index, ops.len(), left);
-                                ops = ops.get(..at).unwrap_or(ops);
+                                let index = index!();
+                                let at = Self::last_before(runs, run, index, total, left);
+                                ops = ops.get(..at - index).unwrap_or(ops);
+                                total = at;
                                 end = End::at(runs, run, pc, at);
                             }
                         }
@@ -421,6 +429,8 @@ impl Cpu {
                         self.update_window();
                     }
                     Kind::Retw => {
+                        // or the compiler computes `below` at the start of every run
+                        let window = std::hint::black_box(window);
                         let back = self.ar[window % 64];
                         let size = back >> 30;
                         // the caller's frame starts where the nearest one below does, if it is still in the registers
@@ -439,6 +449,7 @@ impl Cpu {
                         jump!(pc & 0xC000_0000 | back & 0x3FFF_FFFF)
                     }
                     Kind::Movsp => {
+                        let window = std::hint::black_box(window);
                         let below = (self.window_start << 16 | self.window_start) >> (window / 4 + 13) & 7;
                         if below == 0 {
                             raise!(cause::ALLOCA, None);
@@ -470,7 +481,7 @@ impl Cpu {
                         let now = now!();
                         self.write_user(bus, op.imm as u8, a!(), now);
                     }
-                    Kind::Wsr | Kind::Xsr if index < ops.len() => {
+                    Kind::Wsr | Kind::Xsr if !ops.is_empty() => {
                         // one of those that change nothing but themselves; `runs` puts the others at the end
                         let now = now!();
                         let (new, old) = (a!(), self.read_special(op.imm as u8, now));
@@ -481,7 +492,7 @@ impl Cpu {
                     }
                     // registers outside the core belong to the debug and trace units, which are not there
                     Kind::Rer => a!() = 0,
-                    Kind::Pitlb | Kind::Pdtlb | Kind::Ritlb0 | Kind::Ritlb1 | Kind::Rdtlb0 | Kind::Rdtlb1 => self.read_tlb(op),
+                    Kind::Pitlb | Kind::Pdtlb | Kind::Ritlb0 | Kind::Ritlb1 | Kind::Rdtlb0 | Kind::Rdtlb1 => self.read_tlb(*op),
 
                     Kind::Andb
                     | Kind::Andbc
@@ -491,7 +502,7 @@ impl Cpu {
                     | Kind::Any4
                     | Kind::All4
                     | Kind::Any8
-                    | Kind::All8 => self.combine_bools(op),
+                    | Kind::All8 => self.combine_bools(*op),
 
                     Kind::Lsi => fa!() = load!(load32, Word, at_offset!()),
                     Kind::Lsx => fa!() = load!(load32, Word, at_index!()),
@@ -558,19 +569,19 @@ impl Cpu {
                         self.br = self.br & !(1 << bit) | u32::from(result) << bit;
                     }
                     Kind::MaddnS | Kind::DivnS | Kind::ConstS | Kind::Div0S | Kind::Recip0S | Kind::Sqrt0S | Kind::Rsqrt0S => {
-                        self.fp_step(op);
+                        self.fp_step(*op);
                     }
-                    Kind::Nexp01S | Kind::MksadjS | Kind::MkdadjS | Kind::AddexpS | Kind::AddexpmS => self.fp_step(op),
+                    Kind::Nexp01S | Kind::MksadjS | Kind::MkdadjS | Kind::AddexpS | Kind::AddexpmS => self.fp_step(*op),
 
-                    Kind::Pie => match self.vector_op(mem, bus, op, now!()) {
+                    Kind::Pie => match self.vector_op(mem, bus, *op, now!()) {
                         Ok(()) => after_access!(),
                         Err(crate::transfer::Failure::Fault(fault)) => fault!(fault),
                         Err(crate::transfer::Failure::Unknown) => {
                             let here = here!();
-                            let reason = format!("the instruction `{}` is not simulated", crate::disasm::text(op, pc, 3));
+                            let reason = format!("the instruction `{}` is not simulated", crate::disasm::text(*op, pc, 3));
                             pc = pc.wrapping_add(here.offset.into());
                             left -= i64::from(here.cycles);
-                            count += index as u64 - 1;
+                            count += index!() as u64 - 1;
                             break 'runs Flow::Lockup(reason);
                         }
                     },
@@ -580,7 +591,7 @@ impl Cpu {
                         let begin = self.target.wrapping_sub(left as u64);
                         let here = here!();
                         let at = pc.wrapping_add(here.offset.into());
-                        let outcome = self.system(op, at, begin + end.cycles as u64);
+                        let outcome = self.system(*op, at, begin + end.cycles as u64);
                         match outcome {
                             Outcome::Raise(cause) => raise!(cause, None),
                             Outcome::Next => left = self.aim(begin),
@@ -591,7 +602,7 @@ impl Cpu {
                             Outcome::Lockup(reason) => {
                                 pc = at;
                                 left -= i64::from(here.cycles);
-                                count += index as u64 - 1;
+                                count += index!() as u64 - 1;
                                 break 'runs Flow::Lockup(reason);
                             }
                         }
