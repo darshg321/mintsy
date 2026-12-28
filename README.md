@@ -20,7 +20,7 @@ On every other distribution of that age, without root, into `~/.local`:
 Nothing else is needed: no KiCad, no compiler, no network. The app is in the menu, `board.toml` files open with it, `.kicad_pro` files can
 be opened with it, and `boardsim` works on the command line, with completions and `man boardsim`. A new version is installed over the old
 one; projects, settings and parts of your own stay. Removing leaves only those: projects where you put them, the rest in
-`~/.config/boardsim`. The program asks nobody for updates and sends nothing anywhere.
+`~/.config/boardsim`, with notes in `~/.local/state/boardsim` and `~/.cache/boardsim` that can be deleted. The program asks nobody for updates and sends nothing anywhere.
 
 From the sources it is `cargo build --release -p boardsim -p gui`, then `target/release/boardsim parts build`, which compiles the models
 of parts.

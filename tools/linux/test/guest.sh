@@ -19,7 +19,7 @@ session() { systemd-run --user --quiet --collect "$@"; }
 within() { systemd-run --user --quiet --collect --scope "$@"; } # and wait for it
 files() {
     sudo find / -xdev \( -path /proc -o -path /sys -o -path /dev -o -path /run -o -path /tmp -o -path /var/tmp -o -path /var/log -o -path /var/lib/apt \
-        -o -path /var/lib/systemd -o -path /var/cache -o -path /home/person/boards -o -path /home/person/given \) -prune -o -print | sort
+        -o -path /home/person/.cache/mesa_shader_cache -o -path /var/lib/systemd -o -path /var/cache -o -path /home/person/boards -o -path /home/person/given \) -prune -o -print | sort
 }
 
 case $1 in
@@ -113,8 +113,9 @@ remove)
     *.deb) sudo apt-get -qy purge boardsim > /tmp/remove.log 2>&1 && sudo apt-get -qy autoremove --purge >> /tmp/remove.log 2>&1 || { tail -5 /tmp/remove.log; fail "apt"; } ;;
     *) ~/.local/lib/boardsim/install.sh --uninstall ;;
     esac
+    hash -r
     ! command -v boardsim || fail "boardsim is still there"
     ok "removed" ;;
-after) files > /tmp/after; echo "left:"; comm -13 /tmp/before /tmp/after | head -40; echo "gone:"; comm -23 /tmp/before /tmp/after | head; ok "compared" ;;
+after) files > /tmp/after; echo "left:"; comm -13 /tmp/before /tmp/after > /tmp/left; grep boardsim /tmp/left || true; echo "and $(grep -vc boardsim /tmp/left) others: $(grep -v boardsim /tmp/left | head -n 5 | tr '\n' ' ')"; echo "gone:"; comm -23 /tmp/before /tmp/after | head; ok "compared" ;;
 *) sed -n 's/^# //p' "$0"; exit 2 ;;
 esac
