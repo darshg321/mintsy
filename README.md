@@ -52,6 +52,8 @@ desktop: `boardsim-gui --desktop > ~/.local/share/applications/boardsim.desktop`
 
     boardsim check BOARD                       # without programs: missing parts, supplies, wiring, copper against schematic
     boardsim test BOARD --seconds 5            # with programs: runs and judges it; exit code 1 if something is wrong
+    boardsim review BOARD --maker pcbway       # the layout: can it be made, what matters, which usual advice does not
+    boardsim review BOARD --report board.html  # the same as one page
 
     boardsim load BOARD                        # runs it in the background, for the commands below
     boardsim projects                          # those that are known; `project` new, rename, move, copy, delete

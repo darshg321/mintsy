@@ -1,0 +1,150 @@
+//! The board under review: its layout, and what the rules want to know about it more than once.
+use crate::Facts;
+use crate::circuit::Circuit;
+use crate::pieces::Pieces;
+use kicad::Loaded;
+use kicad::layout::{Layout, NetId, Pad, Part, Sheet, Stack, Track, Via};
+
+/// 1 oz of copper on a square foot, in millimetres.
+pub const OUNCE: f64 = 0.035;
+
+#[derive(Debug)]
+pub struct Board {
+    pub name: String,
+    pub layout: Layout,
+    pub(crate) pieces: Pieces,
+    pub(crate) circuit: Circuit,
+    /// What the files do not say, and what was taken instead.
+    pub assumed: Vec<String>,
+}
+
+impl Board {
+    /// The board file alone.
+    pub fn new(name: &str, layout: Layout) -> Self {
+        Self::build(name, layout, None)
+    }
+
+    /// With what the schematic and the library say about its parts.
+    pub fn with(name: &str, layout: Layout, loaded: &Loaded) -> Self {
+        Self::build(name, layout, Some(loaded))
+    }
+
+    fn build(name: &str, layout: Layout, loaded: Option<&Loaded>) -> Self {
+        let mut assumed = layout.notes.clone();
+        if layout.stackup.is_empty() {
+            assumed.push("the file has no stackup: copper is taken as 1 oz outside and 0.5 oz inside".into());
+        }
+        if layout.thickness.is_none() {
+            assumed.push("the file has no thickness: 1.6 mm is taken".into());
+        }
+        let unfilled = layout.zones.iter().filter(|zone| zone.keepout.is_none() && zone.layers != 0 && zone.filled.is_empty());
+        let unfilled = unfilled.count();
+        if unfilled > 0 {
+            assumed.push(format!("{unfilled} copper zones have no fill in the file and are not seen"));
+        }
+        let outline_fonts = layout.texts.iter().filter(|text| text.is_outline_font).count();
+        if outline_fonts > 0 {
+            assumed.push(format!("{outline_fonts} texts use a font of the computer; the width of their lines is not known"));
+        }
+        let (pieces, circuit) = (Pieces::new(&layout), Circuit::new(&layout, loaded));
+        Self { name: name.to_owned(), pieces, circuit, layout, assumed }
+    }
+
+    pub fn layers(&self) -> usize {
+        self.layout.layers.len()
+    }
+
+    pub fn thickness(&self) -> f64 {
+        self.layout.thickness.filter(|thickness| *thickness > 0.0).unwrap_or(1.6)
+    }
+
+    pub fn is_outer(&self, layer: usize) -> bool {
+        layer == 0 || layer + 1 == self.layers()
+    }
+
+    /// Weight of the copper on a layer, to the next half ounce.
+    pub fn ounces(&self, layer: usize) -> f64 {
+        let usual = if self.is_outer(layer) { 1.0 } else { 0.5 };
+        let own = self.layout.copper_thickness(layer).filter(|thickness| *thickness > 0.0);
+        own.map_or(usual, |thickness| ((thickness / OUNCE * 2.0).round() / 2.0).max(0.5))
+    }
+
+    /// The outer copper layer of a side: 0 front, 1 back.
+    pub fn side_layer(&self, side: usize) -> usize {
+        if side == 0 { 0 } else { self.layers() - 1 }
+    }
+
+    pub fn side_name(&self, side: usize) -> &'static str {
+        if side == 0 { "F" } else { "B" }
+    }
+
+    pub fn layer_name(&self, layer: usize) -> String {
+        self.layout.layers.get(layer).map_or_else(String::new, |layer| layer.name.clone())
+    }
+
+    pub fn net(&self, net: Option<NetId>) -> Option<String> {
+        net.and_then(|net| self.layout.nets.get(net)).cloned()
+    }
+
+    /// "R12", or the name of the footprint for a part nobody has numbered.
+    pub fn part_name(&self, part: &Part) -> String {
+        let is_named = !part.reference.is_empty() && !part.reference.contains('*');
+        if is_named { part.reference.clone() } else { part.footprint.rsplit(':').next().unwrap_or_default().to_owned() }
+    }
+
+    pub fn pad_name(&self, pad: &Pad) -> String {
+        let part = self.part_name(self.layout.part_of(pad));
+        if pad.number.is_empty() { part } else { format!("{part}.{}", pad.number) }
+    }
+
+    pub fn is_net_tie(&self, pad: &Pad) -> bool {
+        self.layout.part_of(pad).is_net_tie
+    }
+
+    pub fn tracks(&self) -> &[Track] {
+        &self.layout.tracks
+    }
+
+    pub fn vias(&self) -> &[Via] {
+        &self.layout.vias
+    }
+
+    /// Parts that a machine or a person puts on.
+    pub fn fitted(&self) -> impl Iterator<Item = (usize, &Part)> {
+        let parts = self.layout.parts.iter().enumerate();
+        parts.filter(|(_, part)| part.is_fitted && !part.is_board_only && part.in_positions && part.pads > 0)
+    }
+
+    /// The box around the outline: shorter and longer side. `None` without an outline.
+    pub fn sides(&self) -> Option<[f64; 2]> {
+        let bounds = self.layout.bounds()?;
+        let (width, height) = (bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y);
+        Some([width.min(height), width.max(height)])
+    }
+
+    pub fn has_blind_vias(&self) -> bool {
+        self.layout.vias.iter().any(|via| via.kind != kicad::layout::ViaKind::Through)
+    }
+
+    pub fn has_copper_in_stackup(&self) -> bool {
+        self.layout.stackup.iter().any(|layer| matches!(layer.kind, Stack::Copper(_)))
+    }
+
+    pub(crate) fn drawn_on(&self, on: Sheet) -> impl Iterator<Item = (usize, &kicad::layout::Drawn)> {
+        self.layout.drawings.iter().enumerate().filter(move |(_, drawn)| drawn.on == on)
+    }
+
+    pub(crate) fn facts(&self) -> Facts {
+        let bounds = self.layout.bounds();
+        let round = |value: f64| (value * 100.0).round() / 100.0;
+        Facts {
+            width_mm: bounds.map_or(0.0, |bounds| round(bounds.max.x - bounds.min.x)),
+            height_mm: bounds.map_or(0.0, |bounds| round(bounds.max.y - bounds.min.y)),
+            layers: self.layers(),
+            thickness_mm: self.thickness(),
+            parts: self.fitted().count(),
+            nets: self.layout.nets.len(),
+            vias: self.layout.vias.len(),
+        }
+    }
+}

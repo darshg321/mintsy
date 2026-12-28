@@ -85,6 +85,29 @@ fn everything_is_read_with_its_numbers() {
     assert_eq!((reference.what, reference.on, reference.text.as_str()), (TextKind::Reference, Sheet::Silk(0), "J1"));
 }
 
+/// `KiCad` 5 wrote the centre, the start and the angle of an arc, and people leave small gaps.
+#[test]
+fn edges_with_old_arcs_and_small_gaps() {
+    let edge = |lines: &str| {
+        let text = format!(r#"(kicad_pcb (version 20171130) (layers (0 F.Cu signal) (31 B.Cu signal)) {lines})"#);
+        Layout::parse(&text).unwrap()
+    };
+    let line = |a: (f64, f64), b: (f64, f64)| {
+        format!("(gr_line (start {} {}) (end {} {}) (layer Edge.Cuts) (width 0.1))", a.0, a.1, b.0, b.1)
+    };
+    // a square of 10 mm whose top right corner is round: centre 8 2, from 8 0 a quarter turn clockwise to 10 2
+    let straight =
+        [line((0.0, 0.0), (8.0, 0.0)), line((10.0, 2.0), (10.0, 10.0)), line((10.0, 10.0), (0.0, 10.0)), line((0.0, 10.0), (0.0, 0.0))];
+    let round = "(gr_arc (start 8 2) (end 8 0) (angle 90) (layer Edge.Cuts) (width 0.1))";
+    let board = edge(&(straight.concat() + round));
+    assert_eq!((board.outline.len(), board.nearly_closed, board.loose_edges.len()), (1, 0, 0));
+    let area = Shape::polygon(board.outline[0].clone(), 0.0).area();
+    assert!((area - (100.0 - 4.0 + std::f64::consts::PI)).abs() < 0.01, "{area}");
+    let missed = edge(&(straight.concat() + &line((8.0, 0.05), (9.9, 2.0))));
+    assert_eq!((missed.outline.len(), missed.nearly_closed), (1, 1));
+    assert_eq!(edge(&straight.concat()).loose_edges.len(), 1);
+}
+
 #[test]
 fn gaps_between_shapes() {
     let line = |x: f64, y: f64, to_x: f64, to_y: f64, width: f64| {
@@ -92,6 +115,8 @@ fn gaps_between_shapes() {
     };
     let (gap, at) = line(0.0, 0.0, 10.0, 0.0, 0.2).gap(&line(5.0, 0.5, 5.0, 3.0, 0.2), 1.0).unwrap();
     assert!(near(gap, 0.3) && near(at.x, 5.0) && near(at.y, 0.25));
+    let (_, at) = line(0.0, 0.0, 10.0, 0.0, 2.0).gap(&line(5.0, 1.3, 5.0, 3.0, 0.2), 1.0).unwrap();
+    assert!(near(at.y, 1.1), "between the edges of the copper, 1.0 and 1.2: {}", at.y);
     assert_eq!(line(0.0, 0.0, 10.0, 0.0, 0.2).gap(&line(0.0, 2.0, 9.0, 2.0, 0.2), 1.0), None, "further away than asked");
     let (gap, at) = line(0.0, 0.0, 10.0, 0.0, 0.2).gap(&line(3.0, -1.0, 3.0, 1.0, 0.2), 1.0).unwrap();
     assert!(gap == 0.0 && near(at.x, 3.0) && near(at.y, 0.0));

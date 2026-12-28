@@ -163,10 +163,11 @@ impl Remark {
 }
 
 impl Review {
-    fn catch_up(&mut self, app_link: &Link, board: &Board) {
+    /// `kept`: who makes the boards of this project, if somebody has chosen that.
+    fn catch_up(&mut self, app_link: &Link, board: &Board, kept: &Value) {
         let key = (board.name.clone(), board.generation);
         if self.of.as_ref() != Some(&key) {
-            *self = Self { of: Some(key), ..Self::default() };
+            *self = Self { of: Some(key), maker: text(kept), ..Self::default() };
             self.makers_asked = Some(app_link.ask("makers", json!({})));
             self.ask(app_link);
         }
@@ -174,8 +175,11 @@ impl Review {
             self.makers_asked = None;
             if let Ok(answer) = answer {
                 let makers = answer["makers"].as_array().into_iter().flatten();
-                self.makers = makers.map(|maker| (text(&maker["name"]), text(&maker["title"]))).collect();
-                self.maker = text(&answer["chosen"]);
+                let usable = makers.filter(|maker| maker["title"].is_string());
+                self.makers = usable.map(|maker| (text(&maker["name"]), text(&maker["title"]))).collect();
+                if self.maker.is_empty() {
+                    self.maker = text(&answer["usual"]);
+                }
             }
         }
         if let Some(answer) = self.asked.as_ref().and_then(Asked::take) {
@@ -193,7 +197,11 @@ impl Review {
     }
     fn ask(&mut self, link: &Link) {
         self.here = None;
-        self.asked = Some(link.ask("review", json!({ "full": true })));
+        let mut given = json!({ "full": true });
+        if !self.maker.is_empty() {
+            given["maker"] = json!(self.maker);
+        }
+        self.asked = Some(link.ask("review", given));
     }
     /// What is marked on the board: every place that costs something, and those of the remark that is open.
     pub fn notes(&self) -> Vec<Note> {
@@ -231,7 +239,8 @@ enum Way {
 }
 
 pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
-    app.review.catch_up(&app.link, board);
+    let kept = app.kept("maker").clone();
+    app.review.catch_up(&app.link, board, &kept);
     let c = theme::of(ui);
     head(app, ui);
     if let Some(trouble) = &app.review.trouble {
@@ -312,7 +321,7 @@ fn head(app: &mut App, ui: &mut Ui) {
             let can = app.review.report.is_none() && app.review.reads.is_some();
             if ui.add_enabled(can, Button::new("Report")).on_hover_text("As one page, for the browser").clicked() {
                 let file = std::env::temp_dir().join(format!("{}-review.html", app.board.as_ref().map_or("board", |b| &b.name)));
-                app.review.report = Some(app.link.ask("review", json!({ "report": file })));
+                app.review.report = Some(app.link.ask("review", json!({ "report": file, "maker": app.review.maker })));
             }
             if app.review.makers.is_empty() {
                 return;
@@ -332,9 +341,9 @@ fn head(app: &mut App, ui: &mut Ui) {
         });
     });
     if let Some(maker) = to {
-        app.review.here = None;
-        app.review.asked = Some(app.link.ask("review", json!({ "maker": maker, "full": true })));
+        app.keep("maker", json!(maker));
         app.review.maker = maker;
+        app.review.ask(&app.link);
     }
 }
 
