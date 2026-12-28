@@ -31,20 +31,6 @@ pub const FAMILY_FIGURES: &[&str] = &["supply", "levels", "ohms"];
 
 pub const MODELS: &[Model] = &[
     Model {
-        name: "ICE40",
-        // I/O pads are called after the pad number, as in a .pcf file
-        roles: &[
-            "VCC", "VCCIO_0", "VCCIO_1", "VCCIO_2", "VCCIO_3", "SPI_VCC", "VCCPLL0", "VCCPLL1", "VPP_2V5", "VPP_FAST", "GND",
-            "GNDPLL0", "GNDPLL1", "CDONE", "CRESET", "NC",
-        ],
-        required: &["VCC", "GND", "CDONE", "CRESET"],
-        supplies: &[("VCC", "GND"), ("SPI_VCC", "GND"), ("VPP_2V5", "GND")],
-        processor: true,
-        numbered_io: true,
-        needs: &["clear_us", "flash_mhz", "power_on_volts", "core_volts", "core_volts_max", "io_volts_max", "vpp_min"],
-        ..CHIP
-    },
-    Model {
         name: "Ldo",
         roles: &["IN", "OUT", "EN", "GND", "PG", "NC"],
         required: &["IN", "OUT", "GND"],

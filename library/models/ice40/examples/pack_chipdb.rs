@@ -1,6 +1,6 @@
 //! Packs the text files of Project `IceStorm` into `data/chipdb.bin`. Needed only when `IceStorm` learns something new:
 //!
-//!     cargo run --release -p ice40 --example pack_chipdb -- /usr/share/fpga-icestorm/chipdb crates/ice40/data/chipdb.bin
+//!     cargo run --release -p ice40 --example pack_chipdb -- /usr/share/fpga-icestorm/chipdb library/models/ice40/data/chipdb.bin
 //!
 //! Tiles with the same wires and the same switches become one kind. For every tile there is a list with one link per
 //! wire: "a new net", or "the same net as wire w of the tile at this offset", which comes earlier in the row by row order.
