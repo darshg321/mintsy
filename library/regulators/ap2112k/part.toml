@@ -30,6 +30,7 @@ disable_volts = { value = 0.4, page = 8, source = "electrical characteristics, V
 en_float = { value = false, page = 8, source = "electrical characteristics, RPD", quote = "EN Pull Down Resistor — — 3.0 — MΩ", derived = "pulled down inside" }
 discharge_ohms = { value = 60, page = 8, source = "electrical characteristics, RDCHG", quote = "VOUT Discharge Resistor Set EN pin at Low — 60 — Ω" }
 quiescent_ua = { value = 55, page = 8, source = "electrical characteristics, 3.3 V version, typical", quote = "Quiescent Current VIN = 4.3V, IOUT = 0mA — 55 80 µA" }
+source_nh = { value = 230, page = 11, source = "load transient, read from the plot", quote = "0mA ... 600mA", derived = "7 mV for 600 mA in about 20 us with 1 uF: V / (dI/dt)" }
 
 [[package]]
 footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-353*", "*SOT-25*", "*TSOT*"]

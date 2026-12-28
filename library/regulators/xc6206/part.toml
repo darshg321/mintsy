@@ -27,6 +27,7 @@ vin_max = { value = 6.0, page = 4, source = "electrical characteristics", quote 
 vin_abs = { value = 7.0, page = 3, source = "absolute maximum ratings", quote = "Input Voltage VIN -0.3 ~ 7.0 V" }
 amps_max = { value = 0.2, page = 5, source = "characteristics chart, 3.0 V to 3.9 V, maximum output current, at least", quote = "IOUTMAX (mA) ... 75 350 250 680 200" }
 quiescent_ua = { value = 1.0, page = 4, source = "electrical characteristics, typical", quote = "Supply Current IDD - 1.0 3.0 μA" }
+source_nh = { value = 160000, page = 11, source = "load transient response of the XC6206P302, read from the plot", quote = "Load Transient Response", derived = "0.5 V for 39 mA with 1 uF: (0.5 V / 39 mA)^2 * 1 uF" }
 
 [[package]]
 footprint = ["*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*", ""]
