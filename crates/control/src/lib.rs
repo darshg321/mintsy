@@ -9,6 +9,7 @@
 mod args;
 pub mod commands;
 mod desk;
+mod line;
 mod record;
 mod serial;
 mod session;
