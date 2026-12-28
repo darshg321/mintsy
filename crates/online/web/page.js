@@ -1,7 +1,7 @@
 // The page: fetches the program once, runs it here as the window and in a worker as the simulation, and carries messages
 // between the two. Files of the visitor go from here into the worker and nowhere else.
 //
-// After # in the address: example=NAME opens one of examples/, and embed leaves out what is only for a page of its own.
+// After # in the address: NAME or example=NAME opens one of examples/. With embed nothing is kept, as inside another page.
 import init, { about, board, crashed, hear, note, open_board, open_window, picked, project } from "./program.js";
 import { pack, unpack } from "./parcel.js";
 
@@ -213,7 +213,8 @@ try {
   globalThis.boardsim = { about: () => JSON.parse(about()) };
   $("start").hidden = true;
   if (!embedded) canvas.focus();
-  const example = asked.get("example");
+  const [first] = asked.keys();
+  const example = asked.get("example") ?? (first && first !== "embed" && !asked.get(first) ? first : undefined);
   if (example) await open_example(example);
 } catch (error) {
   give_up(error.message ?? String(error));
