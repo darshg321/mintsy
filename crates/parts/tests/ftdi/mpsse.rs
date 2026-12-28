@@ -18,7 +18,9 @@ fn unknown_commands_are_sent_back() {
     let mut bench = looped();
     bench.mpsse(0);
     assert_eq!(bench.exchange(&[0xAA], 2), [0xFA, 0xAA]);
-    assert_eq!(bench.exchange(&[0xAB, 0x00, 0x9E], 6), [0xFA, 0xAB, 0xFA, 0x00, 0xFA, 0x9E], "0x9E is for the FT232H");
+    assert_eq!(bench.exchange(&[0xAB, 0x9E], 4), [0xFA, 0xAB, 0xFA, 0x9E], "0x9E is for the FT232H");
+    // AN_108, 3.1: only when bit 7 of the unknown command is high
+    assert_eq!(bench.exchange(&[0x00, 0xAA], 2), [0xFA, 0xAA]);
 }
 
 /// Every documented way to send bits, with the clock at rest at the level that goes with it: the chip at the other end takes the

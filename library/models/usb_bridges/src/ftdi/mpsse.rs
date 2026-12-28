@@ -1,9 +1,9 @@
 //! The Multi-Protocol Synchronous Serial Engine: a stream of commands from the computer that shifts data, moves pins
 //! and waits for them.
 //!
-//! Signals, speed and timing are from the FT2232H datasheet, 4.6. The commands are described in FTDI's application note
-//! `AN_108`, which could not be consulted when this was written: opcodes and their meaning are those of pyftdi, libftdi
-//! and icestorm, which work with the real chip. What they do not settle is marked "not verified".
+//! Signals, speed and timing are from the FT2232H datasheet, 4.6, the commands from FTDI's application note `AN_108`,
+//! version 1.5. What neither settles is known from pyftdi, libftdi and icestorm, which work with the real chip, or is
+//! marked "not verified".
 //!
 //! Every bit is made on the wires: data moves shortly after a clock edge, the input is sampled just before one. Whole
 //! bytes that look like SPI go through the board as bytes, which is the same thing much faster.
@@ -29,7 +29,7 @@ const MODE_SELECT: usize = 3;
 const GPIOL1: usize = 5;
 const GPIOL3: usize = 7;
 
-/// In front of an unknown command that is sent back.
+/// In front of an unknown command that is sent back, AN_108 section 3.1.
 const BAD_COMMAND: u8 = 0xFA;
 
 /// FT2232H datasheet, table 4.3, t4: data moves 1 to 7.15 ns after the clock edge.
@@ -124,8 +124,8 @@ fn length(op: u8, drive_zero: bool) -> Option<usize> {
 
 impl Mpsse {
     pub fn new(token: u32, drive_zero: bool) -> Self {
-        // Divide by 5 is on at first, so that software for the older FT2232D gets the clock it expects. Not verified;
-        // programs for the H series always choose.
+        // Divide by 5 is on at first, so that software for the older FT2232D gets the clock it expects: AN_108, 3.8.2 and
+        // 6.2. That it is on at first is not said in so many words; programs for the H series always choose.
         Self {
             token,
             drive_zero,
@@ -185,6 +185,11 @@ impl Mpsse {
     fn next_command(&mut self, ctx: &mut Ctx, pads: &mut Pads, fifo: &mut Fifo) -> bool {
         let Some(&op) = fifo.to_chip.front() else { return false };
         let Some(length) = length(op, self.drive_zero) else {
+            // section 3.1: only an unknown command with bit 7 set is answered; what the others do is not said
+            if op & 0x80 == 0 {
+                fifo.to_chip.pop_front();
+                return true;
+            }
             if fifo.room() < 2 {
                 return false;
             }
