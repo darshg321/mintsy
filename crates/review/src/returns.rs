@@ -1,7 +1,7 @@
 //! Return paths: where the current of a fast line has no copper to come back beside it.
 use crate::circuit::Role;
 use crate::numbers::Numbers;
-use crate::signals::is_clock;
+use crate::signals::{is_clock, is_debug};
 use crate::{Area, Basis, Place, Remark, Sure, Verdict};
 use kicad::layout::{NetId, Point};
 use physics::copper::{Break, Broken};
@@ -9,6 +9,8 @@ use physics::copper::{Break, Broken};
 /// Impedance of a usual trace, for the current that an edge drives along it.
 const LINE: f64 = 60.0;
 const SWING: f64 = 3.3;
+/// Edges of a usual pin of a controller or FPGA into its load; only a few are faster.
+const EDGE: f64 = 1.5e-9;
 /// Part of the swing that may stand across a gap. It is what other lines over the same gap get, and what drives cables.
 const ACROSS: f64 = 0.1;
 
@@ -86,14 +88,13 @@ fn gaps(numbers: &Numbers, out: &mut Vec<Remark>) {
         }
         lines += 1;
         all_mm += length;
-        let (edge, _) = numbers.edge(id);
-        let clock = is_clock(numbers, id);
+        let clock = is_clock(numbers, id) && !is_debug(numbers, id);
         for own in numbers.copper.breaks(id) {
             match own.what {
                 Broken::Gap { length_mm, plane, layer } => {
                     let width = own.track.map_or(0.2, |track| board.layout.tracks[track].width);
                     let detour = numbers.copper.detour(own.at, along(numbers, &own), length_mm, width, plane, layer);
-                    found.push((detour.volts(SWING, edge, LINE).value, clock, at(numbers, id, &own)));
+                    found.push((detour.volts(SWING, EDGE, LINE).value, clock, at(numbers, id, &own)));
                 }
                 Broken::None { length_mm } => bare_mm += length_mm,
                 _ => {}
@@ -148,7 +149,7 @@ fn gaps(numbers: &Numbers, out: &mut Vec<Remark>) {
         .found("voltage across the worst gap", (shown * 100.0).round() / 100.0, "V")
         .counts("across a gap may stand", ACROSS * SWING, "V")
         .sure(Sure::Rough, Basis::Computed)
-        .source("inductance of the way around the drawn gap, edges of 0.5 ns; H. Ott, Electromagnetic Compatibility Engineering, 16.3")
+        .source("inductance of the way around the drawn gap, edges of 1.5 ns; H. Ott, Electromagnetic Compatibility Engineering, 16.3")
         .places(places);
     if verdict == Verdict::Worth {
         remark = remark.improve(

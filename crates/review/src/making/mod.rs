@@ -7,7 +7,7 @@ mod parts;
 mod rules;
 mod whole;
 
-pub use parts::{chip, place};
+pub use parts::{CHIPS, chip, place};
 
 use crate::maker::{Case, Limit, Of, Standing};
 use crate::{Area, Board, Maker, Place, Remark, Verdict};

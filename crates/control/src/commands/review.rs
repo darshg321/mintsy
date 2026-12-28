@@ -2,9 +2,10 @@
 use super::Answer;
 use crate::args::Args;
 use crate::world::World;
+use board::Ns;
 use kicad::layout::Layout;
 use kicad::{Changes, Loaded, Source};
-use review::{Area, Board, Maker, Review, Verdict, Wish};
+use review::{Area, Board, Maker, Review, Run, Verdict, Wish};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
@@ -42,16 +43,54 @@ pub fn makers(_: &Args) -> Result {
 }
 
 pub fn alone(args: &Args) -> Result {
+    // switched on for a moment, with its programs: then the currents are measured and not guessed
+    let ran = World::new(super::look::plan(args)).ok().map(|mut world| {
+        let end = world.now() + WARM_UP;
+        while world.now() < end {
+            world.advance(end - world.now());
+        }
+        world
+    });
+    if let Some(mut world) = ran {
+        let run = readings(&mut world);
+        return answer(&world.loaded, Some(run), args);
+    }
+    // a board that cannot be switched on can still be looked at
     let given = Path::new(args.must("board"));
     let loaded = kicad::load_with(given, Source::Schematic, &Changes::default()).map_err(|error| format!("{error:#}"))?;
-    answer(&loaded, args)
+    answer(&loaded, None, args)
+}
+
+/// Time for supplies to come up and programs to start their work.
+const WARM_UP: Ns = 500_000_000;
+
+/// Voltages and currents of the board as it is now.
+fn readings(world: &mut World) -> Run {
+    let mut run = Run {
+        seconds: crate::session::seconds(world.now()),
+        with_programs: !world.plan.blank && !world.loaded.programs.is_empty(),
+        ..Run::default()
+    };
+    let parts = world.loaded.spec.parts.clone();
+    let meter = world.board().meter();
+    for part in parts.iter().filter(|part| !part.external) {
+        let Some(reading) = meter.read(&part.reference) else { continue };
+        for pin in &reading.pins {
+            if let Some((net, volts)) = pin.net.as_ref().zip(pin.volts) {
+                run.volts.insert(net.clone(), volts);
+            }
+        }
+        run.amps.insert(part.reference.clone(), reading.pins.into_iter().map(|pin| (pin.number, pin.amps)).collect());
+    }
+    run
 }
 
 pub fn on_board(world: &mut World, args: &Args) -> Result<Answer> {
-    answer(&world.loaded, args).map(Answer::Now)
+    let run = readings(world);
+    answer(&world.loaded, Some(run), args).map(Answer::Now)
 }
 
-fn answer(loaded: &Loaded, args: &Args) -> Result {
+fn answer(loaded: &Loaded, run: Option<Run>, args: &Args) -> Result {
     let pcb = &loaded.pcb;
     if !pcb.is_file() {
         return Err("this project has no board file (.kicad_pcb), so there is no layout to judge".into());
@@ -65,7 +104,11 @@ fn answer(loaded: &Loaded, args: &Args) -> Result {
     let maker = maker(args)?;
     let layout = Layout::load(pcb).map_err(|error| format!("{error:#}"))?;
     let name = pcb.file_stem().and_then(|name| name.to_str()).unwrap_or("board");
-    let review = review::review(&Board::with(name, layout, loaded), &maker, &wish);
+    let mut board = Board::with(name, layout, loaded);
+    if let Some(run) = run {
+        board = board.after(run);
+    }
+    let review = review::review(&board, &maker, &wish);
     let mut result = if args.flag("full") { json!(review) } else { short(&review) };
     if let Some(file) = args.text("report") {
         let file = std::path::absolute(file).map_err(|error| error.to_string())?;
@@ -80,10 +123,22 @@ fn answer(loaded: &Loaded, args: &Args) -> Result {
     Ok(result)
 }
 
+/// Verdicts that read well by themselves.
+fn word(verdict: Verdict) -> &'static str {
+    match verdict {
+        Verdict::Serious => "serious",
+        Verdict::Worth => "worth_changing",
+        Verdict::Minor => "minor",
+        Verdict::NotHere => "often_advised,_does_not_matter_here",
+        Verdict::Fine => "fine",
+    }
+}
+
 /// What matters, in few words; what is fine by its title only.
 fn short(review: &Review) -> Value {
     let brief = |remark: &review::Remark| {
-        let mut own = json!({ "verdict": remark.verdict, "title": remark.title, "area": remark.area, "reason": remark.reason });
+        let mut own =
+            json!({ "verdict": word(remark.verdict), "title": remark.title, "area": remark.area, "reason": remark.reason });
         if let Some(improve) = &remark.improve {
             own["improve"] = json!(improve);
         }

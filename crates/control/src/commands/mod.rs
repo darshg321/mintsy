@@ -143,6 +143,7 @@ static COMMANDS: &[Command] = &[
     command("review", "Judge the layout: can a maker make it and at what extra cost, what matters on this board and what of the usual advice does not, each with the number that decides", &[
         may("board", Kind::Text, "a KiCad project or its .kicad_pcb; otherwise the running board"),
         may("maker", Kind::Text, "a name from `makers`, or a .toml file in the same form; jlcpcb otherwise"),
+        FAULTS,
         may("area", Kind::Texts, "only these: supplies, heat, signals, radiation, radio, crystals, analog, protection, voltage, mechanics, test, assembly, making"),
         may("report", Kind::Text, "write the whole review as one page here: a .html or .md file"), FULL,
     ], Does::Either(review::alone, review::on_board)),

@@ -7,6 +7,9 @@ use physics::Copper;
 use physics::line::Lines;
 use std::collections::BTreeMap;
 
+/// Supply pins of one chip that are looked at.
+const MOST_PINS: usize = 6;
+
 pub struct Numbers<'a> {
     pub board: &'a Board,
     pub copper: &'a Copper<'a>,
@@ -57,13 +60,19 @@ impl<'a> Numbers<'a> {
             if pads.iter().any(|pad| layout.pads[*pad].pin_type == "power_in") {
                 pads.retain(|pad| layout.pads[*pad].pin_type == "power_in");
             }
+            // a chip with dozens of supply pins is well described by some of them
+            let step = pads.len().div_ceil(MOST_PINS);
+            let all = pads.len() as f64;
             let measured: f64 = pads.iter().map(|pad| self.amps(*pad)).sum();
             let figure = self.figure(part);
             if measured >= figure {
-                loads.extend(pads.iter().map(|pad| (*pad, self.amps(*pad))).filter(|(_, amps)| *amps > 1e-5));
+                let kept: Vec<usize> = pads.iter().copied().step_by(step).collect();
+                let scale = all / kept.len() as f64;
+                loads.extend(kept.into_iter().map(|pad| (pad, self.amps(pad) * scale)).filter(|(_, amps)| *amps > 1e-5));
             } else {
-                let share = figure / pads.len() as f64;
-                loads.extend(pads.into_iter().map(|pad| (pad, share)));
+                let kept: Vec<usize> = pads.into_iter().step_by(step).collect();
+                let share = figure / kept.len() as f64;
+                loads.extend(kept.into_iter().map(|pad| (pad, share)));
             }
         }
         loads
@@ -108,17 +117,10 @@ impl<'a> Numbers<'a> {
         self.board.circuit.classes[self.board.layout.pads[pad].part]
     }
 
-    /// Time from 0 to 100 % of the edges on a net, and why.
-    pub fn edge(&self, net: NetId) -> (f64, &'static str) {
+    /// Time from 0 to 100 % of the fastest edges to be expected on a net.
+    pub fn edge(&self, net: NetId) -> f64 {
         let name = crate::circuit::plain(&self.board.layout.nets[net]).to_uppercase();
-        let is = |words: &[&str]| words.iter().any(|word| name.contains(word));
-        if is(&["TMDS", "HDMI", "PCIE", "SATA", "SSTX", "SSRX", "MGT", "SERDES"]) {
-            (100e-12, "a line for gigabits")
-        } else if is(&["SDA", "SCL"]) {
-            // open drain: the pull resistor makes the slow edge, the chip the other
-            (20e-9, "I2C, whose drivers are made slow")
-        } else {
-            (FAST_EDGE, "taken as fast 3.3 V logic")
-        }
+        // I2C has chips that are made slow, whatever drives the other lines
+        if ["SDA", "SCL"].iter().any(|word| name.contains(word)) && !name.contains("SCLK") { 20e-9 } else { FAST_EDGE }
     }
 }

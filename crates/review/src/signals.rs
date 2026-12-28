@@ -11,9 +11,12 @@ use physics::wiring::{Pin, Wiring};
 const REFLECTED: f64 = 0.1;
 /// Difference in arrival, as part of the edge, from which a pair works as two single lines for a while.
 const APART: f64 = 0.2;
+/// Swing, and the levels between which a 3.3 V input may decide (JESD8C: 0.8 and 2.0 V).
+pub const SWING: f64 = 3.3;
+const LEVELS: (f64, f64) = (0.8, 2.0);
 /// Output resistance of a usual pin at full strength, and what an input adds.
-const DRIVER: f64 = 30.0;
-const INPUT: f64 = 4e-12;
+pub const DRIVER: f64 = 30.0;
+pub const INPUT: f64 = 4e-12;
 
 pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
     let pairs = pairs(numbers);
@@ -237,11 +240,14 @@ pub fn is_clock(numbers: &Numbers, net: NetId) -> bool {
     has(plain(name)) || board.circuit.nets[net].pads.iter().any(|pad| has(&board.layout.pads[*pad].function))
 }
 
+/// Clocks that only run while somebody has a debugger connected.
+pub fn is_debug(numbers: &Numbers, net: NetId) -> bool {
+    let name = plain(&numbers.board.layout.nets[net]).to_uppercase();
+    ["SWCLK", "SWDCLK", "TCK", "JTCK"].iter().any(|word| name.contains(word))
+}
+
 /// Clock lines as circuits: do they ring so much that a receiver sees an edge twice?
 fn clocks(numbers: &Numbers, out: &mut Vec<Remark>) {
-    /// Swing, and the levels between which a 3.3 V input may decide (JESD8C: 0.8 and 2.0 V).
-    const SWING: f64 = 3.3;
-    const LEVELS: (f64, f64) = (0.8, 2.0);
     let board = numbers.board;
     let is_active = |pad: &usize| matches!(numbers.class(*pad), Class::Chip | Class::Processor);
     let nets: Vec<NetId> = (0..board.circuit.nets.len())
@@ -264,7 +270,7 @@ fn clocks(numbers: &Numbers, out: &mut Vec<Remark>) {
         let sends = |pad: &&usize| matches!(board.layout.pads[**pad].pin_type.as_str(), "output" | "tri_state");
         let driver = pads.iter().find(sends).or_else(|| pads.iter().find(|pad| numbers.class(**pad) == Class::Processor));
         let Some(driver) = driver.or_else(|| pads.iter().find(|pad| is_active(pad))) else { continue };
-        let Some(answer) = wiring.answer(*driver, DRIVER, numbers.edge(*net).0, &[]) else { continue };
+        let Some(answer) = wiring.answer(*driver, DRIVER, numbers.edge(*net), &[]) else { continue };
         longest_mm = longest_mm.max(longest(numbers, *net).map_or(0.0, |way| way.length_mm));
         for pad in pads.iter().filter(|pad| *pad != driver && is_active(pad)) {
             let Some(seen) = answer.crossings(*pad, 0.0, SWING, LEVELS.0, LEVELS.1) else { continue };

@@ -5,14 +5,23 @@
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 mod board;
 mod circuit;
+mod converters;
+mod coupling;
+mod crystals;
+mod decoupling;
 mod folklore;
+mod heat;
 pub mod maker;
 mod making;
 mod mechanics;
+mod numbers;
 mod pieces;
 mod protection;
 mod radio;
 mod report;
+mod returns;
+mod run;
+mod signals;
 mod supplies;
 #[cfg(test)]
 mod tests;
@@ -20,6 +29,7 @@ mod tests;
 pub use board::Board;
 pub use maker::Maker;
 pub use report::{html, markdown, text};
+pub use run::Run;
 
 use kicad::layout::Point;
 use serde::Serialize;
@@ -362,7 +372,8 @@ pub struct Wish {
 pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
     let wants = |area: Area| wish.areas.is_empty() || wish.areas.contains(&area);
     let mut remarks = Vec::new();
-    if wants(Area::Making) || wants(Area::Assembly) {
+    let any = |areas: &[Area]| areas.iter().any(|area| wants(*area));
+    if any(&[Area::Making, Area::Assembly]) {
         making::look(board, maker, &mut remarks);
     }
     folklore::look(board, &mut remarks);
@@ -370,6 +381,22 @@ pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
     protection::look(board, &mut remarks);
     supplies::look(board, &mut remarks);
     radio::look(board, &mut remarks);
+    let copper = physics::Copper::new(&board.layout);
+    let lines = physics::line::Lines::new(&copper);
+    let numbers = numbers::Numbers::new(board, &lines, &copper);
+    // each of these solves the copper for its question, which takes a while on large boards
+    let rules: [(Area, fn(&numbers::Numbers, &mut Vec<Remark>)); 7] = [
+        (Area::Heat, heat::look),
+        (Area::Supplies, decoupling::look),
+        (Area::Supplies, converters::look),
+        (Area::Signals, signals::look),
+        (Area::Signals, coupling::look),
+        (Area::Radiation, returns::look),
+        (Area::Crystals, crystals::look),
+    ];
+    for (_, look) in rules.iter().filter(|(area, _)| wants(*area)) {
+        look(&numbers, &mut remarks);
+    }
     remarks.retain(|remark| wants(remark.area));
     remarks.sort_by_key(|remark| (remark.verdict, remark.area));
     Review {
@@ -378,8 +405,13 @@ pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
         decision: decide(&remarks),
         facts: board.facts(),
         remarks,
-        assumed: board.assumed.clone(),
-        not_judged: not_judged(wish),
+        assumed: board
+            .assumed
+            .iter()
+            .cloned()
+            .chain(copper.assumed().iter().map(|own| format!("{}: {} ({})", own.what, own.taken, own.why)))
+            .collect(),
+        not_judged: not_judged(board, wish),
     }
 }
 
@@ -394,14 +426,17 @@ fn decide(remarks: &[Remark]) -> Decision {
     }
 }
 
-/// Areas that have no rules yet are named, so that silence is not taken for praise.
-fn not_judged(wish: &Wish) -> Vec<String> {
-    const DONE: [Area; 7] =
-        [Area::Radio, Area::Protection, Area::Voltage, Area::Mechanics, Area::Test, Area::Assembly, Area::Making];
-    let open: Vec<_> = Area::ALL
-        .into_iter()
-        .filter(|area| !DONE.contains(area) && (wish.areas.is_empty() || wish.areas.contains(area)))
-        .map(|area| area.title().to_lowercase())
-        .collect();
-    if open.is_empty() { Vec::new() } else { vec![format!("not looked at yet: {}", open.join(", "))] }
+/// What the rules leave out is named, so that silence is not taken for praise.
+fn not_judged(board: &Board, wish: &Wish) -> Vec<String> {
+    let mut open = Vec::new();
+    if wish.areas.is_empty() || wish.areas.contains(&Area::Radiation) {
+        open.push("how much the board and its cables radiate: that depends on what it does; the running simulation shows it".to_owned());
+    }
+    if wish.areas.is_empty() {
+        open.push("what the board is for: loads and cables that are not plugged in, the case around it, laws it has to meet".to_owned());
+    }
+    if board.run.as_ref().is_none_or(|run| !run.with_programs) {
+        open.push("what its programs do: without them the currents are figures and guesses, and the clocks are taken from names".to_owned());
+    }
+    open
 }

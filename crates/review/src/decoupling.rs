@@ -27,6 +27,38 @@ struct Supply {
     /// Member of the rail to index in `placed`.
     there: Vec<usize>,
     placed: Vec<Placed>,
+    /// Of the copper, between the members.
+    ohms: Vec<Vec<f64>>,
+    henry: Vec<Vec<f64>>,
+}
+
+impl Supply {
+    fn new(
+        volts: f64,
+        loads: BTreeMap<usize, f64>,
+        there: Vec<usize>,
+        placed: Vec<Placed>,
+        ohms: Vec<Vec<f64>>,
+        henry: Vec<Vec<f64>>,
+    ) -> Option<Self> {
+        let members: Vec<Member> = there.iter().map(|own| placed[*own].member).collect();
+        Some(Self { volts, loads, rail: Rail::new(&members, &ohms, &henry)?, there, placed, ohms, henry })
+    }
+
+    /// The same without one of its members.
+    fn without(&self, row: usize) -> Option<Self> {
+        let less = |matrix: &Vec<Vec<f64>>| {
+            let mut matrix = matrix.clone();
+            matrix.remove(row);
+            matrix.iter_mut().for_each(|line| {
+                line.remove(row);
+            });
+            matrix
+        };
+        let mut there = self.there.clone();
+        there.remove(row);
+        Self::new(self.volts, self.loads.clone(), there, self.placed.clone(), less(&self.ohms), less(&self.henry))
+    }
 }
 
 struct Dip {
@@ -43,19 +75,17 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
     let (mut idle, mut all): (Vec<usize>, usize) = (Vec::new(), 0);
     for (id, net) in board.circuit.nets.iter().enumerate().filter(|(_, net)| net.role == Role::Supply) {
         let Some(volts) = net.volts.map(f64::abs).filter(|volts| *volts > 0.5) else { continue };
-        let Some(supply) = build(numbers, &supplies, id, volts, None) else { continue };
+        let Some(supply) = build(numbers, &supplies, id, volts) else { continue };
         let own = worst(numbers, &supply);
         let Some(deepest) = own.iter().map(|dip| dip.volts).reduce(f64::max) else { continue };
         // which capacitors could be left out without anybody noticing
-        let capacitors: Vec<usize> = supply.placed.iter().filter(|own| is_capacitor(&own.member)).map(|own| own.supply).collect();
+        let capacitors = supply.there.iter().enumerate().filter(|(_, own)| is_capacitor(&supply.placed[**own].member));
+        let capacitors: Vec<usize> = capacitors.map(|(row, _)| row).collect();
         all += capacitors.len();
-        if capacitors.len() < 40 {
-            for pad in capacitors {
-                let without = build(numbers, &supplies, id, volts, Some(pad)).map(|supply| worst(numbers, &supply));
-                let deeper = without.and_then(|dips| dips.iter().map(|dip| dip.volts).reduce(f64::max));
-                if deeper.is_some_and(|deeper| (deeper - deepest) < 0.02 * deepest.max(ALLOWED * volts)) {
-                    idle.push(pad);
-                }
+        for row in capacitors {
+            let deeper = supply.without(row).and_then(|less| worst(numbers, &less).iter().map(|dip| dip.volts).reduce(f64::max));
+            if deeper.is_some_and(|deeper| (deeper - deepest) < 0.02 * deepest.max(ALLOWED * volts)) {
+                idle.push(supply.placed[supply.there[row]].supply);
             }
         }
         dips.extend(own);
@@ -80,7 +110,7 @@ fn back(numbers: &Numbers, pad: usize) -> Option<usize> {
     grounds.min_by(|a, b| layout.pads[*a].at.distance(own.at).total_cmp(&layout.pads[*b].at.distance(own.at)))
 }
 
-fn build(numbers: &Numbers, supplies: &Supplies, net: NetId, volts: f64, without: Option<usize>) -> Option<Supply> {
+fn build(numbers: &Numbers, supplies: &Supplies, net: NetId, volts: f64) -> Option<Supply> {
     let board = numbers.board;
     let layout = &board.layout;
     let pads = &board.circuit.nets[net].pads;
@@ -94,7 +124,7 @@ fn build(numbers: &Numbers, supplies: &Supplies, net: NetId, volts: f64, without
     };
     let mut placed =
         vec![Placed { supply: source, ground: back(numbers, source).or_else(|| nearest_ground(source))?, member: SOURCE }];
-    for pad in pads.iter().copied().filter(|pad| *pad != source && Some(*pad) != without) {
+    for pad in pads.iter().copied().filter(|pad| *pad != source) {
         let part = layout.part_of(&layout.pads[pad]);
         let Some(ground) = back(numbers, pad).filter(|_| part.is_fitted) else { continue };
         let member = match numbers.class(pad) {
@@ -115,11 +145,11 @@ fn build(numbers: &Numbers, supplies: &Supplies, net: NetId, volts: f64, without
         };
         placed.push(Placed { supply: pad, ground, member });
     }
-    if placed.len() > 120 || !placed.iter().any(|own| is_capacitor(&own.member)) {
+    if placed.len() > 160 || !placed.iter().any(|own| is_capacitor(&own.member)) {
         return None;
     }
-    let (rail, there) = supplies.rail(net, &placed)?;
-    Some(Supply { volts, rail, there, placed, loads })
+    let (there, ohms, henry) = supplies.matrices(net, &placed)?;
+    Supply::new(volts, loads, there, placed, ohms, henry)
 }
 
 /// Steps in which the current rises.
