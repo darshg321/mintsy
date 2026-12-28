@@ -36,7 +36,6 @@ pub(crate) struct Radio {
 
 impl Soc {
     pub(crate) fn radio_read(&mut self, address: u32) -> u32 {
-        if self.now / 480 > std::env::var("RL").ok().and_then(|x| x.parse().ok()).unwrap_or(u64::MAX) { eprintln!("R {address:08x} {}", self.now / 480); }
         match address {
             0x6000_E000..=0x6000_E01C => return self.regi2c.read(),
             _ if address == self.chip.random => return self.random.next(),
@@ -52,7 +51,6 @@ impl Soc {
     }
 
     pub(crate) fn radio_write(&mut self, address: u32, value: u32) {
-        if self.now / 480 > std::env::var("RL").ok().and_then(|x| x.parse().ok()).unwrap_or(u64::MAX) { eprintln!("W {address:08x} {value:08x} {}", self.now / 480); }
         match address {
             0x6000_E000..=0x6000_E01C => return self.regi2c.write(value),
             0x6000_E040..=0x6000_E0FC | FE2_POWER | FE_POWER | NRX_POWER | BB_POWER => {}
