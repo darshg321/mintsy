@@ -1,0 +1,20 @@
+# Plug-in modules have no match: board.toml wires them to the contacts of the socket. CMD is DI, DAT0 is DO and DAT3 is CS in SPI
+# mode. Settings: connected (in the socket), save (writes the card to an image file).
+# params: folder (its files, as FAT32) or image, size_mb, sdsc (counts in bytes, up to 2 GB), serial, start_us, read_us, write_us.
+name = "SD card"
+description = "SD, SDHC or microSD card, filled from a folder or an image file"
+status = "assumed"
+leaves_out = "the 74 clocks before CMD0, write protection, locking, CPRM, wear"
+model = "SdCard"
+
+[[datasheet]]
+title = "SD Specifications Part 1, Physical Layer Simplified Specification"
+revision = "2.00"
+url = "https://users.ece.utexas.edu/~valvano/EE345M/SD_Physical_Layer_Spec.pdf"
+sha256 = "039c0138236dcbf5774b3f4c55dc434c56350a45b915cc844a6ebf7fb2d31ca8"
+
+[[datasheet]]
+title = "Microsoft FAT32 File System Specification"
+revision = "1.03"
+url = "https://academy.cba.mit.edu/classes/networking_communications/SD/FAT.pdf"
+sha256 = "c0aa36d10461d17ca4fd047a23416cf4663395a0293c506feebef668e771d677"

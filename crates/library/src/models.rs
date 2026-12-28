@@ -1,5 +1,6 @@
 //! The model table of DESIGN.md: which models there are, their pin roles and the figures they need from an entry.
 
+mod devices;
 mod power;
 
 #[derive(Debug, Clone, Copy)]
@@ -320,6 +321,7 @@ pub const MODELS: &[Model] = &[
             "oscillator_start_us",
             "vbus_threshold",
             "revision",
+            "supply_amps",
         ],
         ..CHIP
     },
@@ -384,7 +386,7 @@ pub const MODELS: &[Model] = &[
 ];
 
 pub fn all() -> impl Iterator<Item = &'static Model> {
-    MODELS.iter().chain(crate::bus_chips::MODELS).chain(power::MODELS)
+    MODELS.iter().chain(crate::bus_chips::MODELS).chain(power::MODELS).chain(devices::MODELS)
 }
 
 pub fn find(name: &str) -> Option<&'static Model> {
