@@ -58,6 +58,32 @@ pub(crate) enum Signal {
     External(u8),
 }
 
+/// The names of the datasheets.
+impl std::fmt::Display for Signal {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let channel = |n: &u8| char::from(b'A' + n);
+        match self {
+            Self::Compare(timer, n) => write!(f, "OC{timer}{}", channel(n)),
+            Self::Inverted(timer, n) => write!(f, "/OC{timer}{}", channel(n)),
+            Self::Count(timer) => write!(f, "T{timer}"),
+            Self::Capture(timer) => write!(f, "ICP{timer}"),
+            Self::Transmit(n) => write!(f, "TXD{n}"),
+            Self::Receive(n) => write!(f, "RXD{n}"),
+            Self::UsartClock(n) => write!(f, "XCK{n}"),
+            Self::SpiClock => f.write_str("SCK"),
+            Self::SpiOut => f.write_str("MOSI"),
+            Self::SpiIn => f.write_str("MISO"),
+            Self::SpiSelect => f.write_str("SS"),
+            Self::TwiClock => f.write_str("SCL"),
+            Self::TwiData => f.write_str("SDA"),
+            Self::UsiData => f.write_str("DI/SDA"),
+            Self::UsiOut => f.write_str("DO"),
+            Self::UsiClock => f.write_str("USCK/SCL"),
+            Self::External(n) => write!(f, "INT{n}"),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 struct Pad {
     pin: Option<PinId>,
@@ -492,7 +518,7 @@ impl Soc {
                 let output = self.reg(port.direction) >> bit & 1 != 0;
                 let unit = pad.signals.iter().find(|signal| self.signal_output(**signal, output, true).is_some());
                 let text = match unit {
-                    Some(signal) => format!("{signal:?}"),
+                    Some(signal) => signal.to_string(),
                     None if output => "output".to_owned(),
                     None if self.reg(port.output) >> bit & 1 != 0 => "input with pull-up".to_owned(),
                     None => continue,

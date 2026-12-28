@@ -85,3 +85,26 @@ fn says_where_a_finding_comes_from() {
     }
     println!("{:X?} {}", &trail[trail.len().saturating_sub(12)..], rig.status()["registers"]);
 }
+
+/// A tool, not a test: what a program (`AVR_PROGRAM`) sends at a pad (`AVR_SAYS`) in so many seconds (`AVR_SECONDS`), on `AVR_CHIP`.
+#[test]
+fn shows_what_a_program_says() {
+    let (Ok(program), Ok(pad)) = (std::env::var("AVR_PROGRAM"), std::env::var("AVR_SAYS")) else { return };
+    let chip = std::env::var("AVR_CHIP").unwrap_or_else(|_| "ATmega328P".into());
+    let seconds: u64 = std::env::var("AVR_SECONDS").ok().and_then(|n| n.parse().ok()).unwrap_or(5);
+    let mut rig = Rig::load(&chip, 16_000_000, &std::env::var("AVR_FUSES").unwrap_or_default(), Path::new(&program), vec![]);
+    let (wire, mut said) = (rig.pin(&pad), String::new());
+    let started = std::time::Instant::now();
+    for _ in 0..seconds * 100 {
+        rig.run(10_000_000);
+        for event in rig.events() {
+            if let PinEvent::Serial { pin, byte, .. } = event {
+                if pin == wire {
+                    said.push(char::from(byte.value));
+                }
+            }
+        }
+    }
+    println!("{said}\n--- {seconds} s in {:.2} s, {}", started.elapsed().as_secs_f64(), rig.status());
+    rig.board.findings().iter().for_each(|finding| println!("{}", finding.message));
+}
