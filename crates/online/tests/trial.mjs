@@ -9,7 +9,11 @@ new program.Simulation(); // puts the library into its memory
 const worked = () => Number(fs.readFileSync("/proc/thread-self/schedstat", "utf8").split(" ")[0]) / 1e9;
 const file = put_board(board);
 program.trial(file, 200); // the browser compiles it once more, for speed, while it runs
-const before = worked();
-const [sum, ready, , text] = program.trial(file, Number(ms));
-console.log(`${sum} ready ${Number(ready).toFixed(3)} s, ran ${(worked() - before - Number(ready)).toFixed(3)} s`);
+/** A run of this length: what came out, and the work for it with that for getting ready. */
+const cost = ms => {
+  const before = worked(), result = program.trial(file, ms);
+  return [worked() - before, result];
+};
+const [ready] = cost(0), [all, [sum, , , text]] = cost(Number(ms));
+console.log(`${sum} ready ${ready.toFixed(3)} s, ran ${(all - ready).toFixed(3)} s`);
 if (out) fs.writeFileSync(out, text);

@@ -1,4 +1,4 @@
-//! Makes the zip files of the examples: `pack OUT`. Each is a project as the installed program makes it, so that everything a
+//! Makes the zip files of the examples: `pack OUT [LIST]`, by `examples.toml` of this crate unless another list is named. Each is a project as the installed program makes it, so that everything a
 //! board needs is in it, wherever its files lie on this computer.
 use online::{bring, zip};
 use project::Known;
@@ -19,14 +19,15 @@ struct Example {
 }
 
 fn main() -> Result<(), String> {
-    let out = std::env::args().nth(1).ok_or("pack OUT")?;
+    let mut words = std::env::args().skip(1);
+    let out = words.next().ok_or("pack OUT [LIST]")?;
     let out = Path::new(&out);
     let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let failed = |what: &Path| {
         let what = what.display().to_string();
         move |error: std::io::Error| format!("{what}: {error}")
     };
-    let list = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples.toml");
+    let list = words.next().map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("examples.toml"), Into::into);
     let list: List =
         toml::from_str(&std::fs::read_to_string(&list).map_err(failed(&list))?).map_err(|error| error.to_string())?;
     let work = std::env::temp_dir().join(format!("boardsim-examples-{}", std::process::id()));

@@ -10,9 +10,13 @@ fn main() -> Result<(), String> {
     let [ms, board, rest @ ..] = &words[..] else { return Err("trial MS BOARD [FILE]".into()) };
     online::library::unpack();
     let ms = ms.parse().map_err(|error| format!("{ms}: {error}"))?;
-    let before = worked();
-    let trial = online::trial::run(board, ms)?;
-    println!("{:016x} ready {:.3} s, ran {:.3} s", trial.sum, trial.ready, worked() - before - trial.ready);
+    // a run of this length: what came out, and the work for it with that for getting ready
+    let cost = |ms| {
+        let before = worked();
+        online::trial::run(board, ms).map(|trial| (worked() - before, trial))
+    };
+    let ((ready, _), (all, trial)) = (cost(0)?, cost(ms)?);
+    println!("{:016x} ready {ready:.3} s, ran {:.3} s", trial.sum, all - ready);
     match rest {
         [file, ..] => std::fs::write(file, trial.text).map_err(|error| format!("{file}: {error}")),
         [] => Ok(()),
