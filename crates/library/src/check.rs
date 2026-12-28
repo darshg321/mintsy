@@ -292,7 +292,7 @@ fn one_match(entry: &Entry, own: &Match, index: usize) -> Checked {
 /// The parts of a module: each once, wired, and no wire that leads nowhere.
 fn inside(entry: &Entry) -> Checked {
     let is_module = entry.model == "Module";
-    if is_module != !entry.inside.is_empty() {
+    if is_module == entry.inside.is_empty() {
         let message = if is_module { "is missing: a Module consists of parts" } else { "is only for the model Module" };
         return fail(at!["inside"], message);
     }

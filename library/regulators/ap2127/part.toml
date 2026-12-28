@@ -50,7 +50,7 @@ when = [{ id = ["AP2127K-{volts}*", "AP2127R-{volts}*", "AP2127N-{volts}*", "AP2
 [[match]]
 when = [{ id = ["AP2127K-ADJ*", "AP2127-ADJ*", "AP2127", "AP2127K"], pins = 5 }]
 [match.rules]
-vref = { value = 0.8, page = 6, source = "electrical characteristics of the adjustable version, reference voltage", quote = "0.784 0.8 0.816" }
+vref = { value = 0.8, page = 5, source = "electrical characteristics of the adjustable version, reference voltage", quote = "0.784 0.8 0.816" }
 volts = { value = 5.5, page = 1, source = "description, highest adjustable output", quote = "0.8V to 5.5V adjustable" }
 
 [[match.package]]
