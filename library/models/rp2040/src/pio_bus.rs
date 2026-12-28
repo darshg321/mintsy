@@ -132,7 +132,10 @@ impl Soc {
                     }
                 }
             }
-            0x08 => pio.debug &= !value,
+            0x08 => {
+                pio.debug &= !value;
+                pio.still_stalled();
+            }
             0x10..=0x1C => {
                 pio.send((offset as usize - 0x10) / 4, value, now);
                 effects.fifos = true;

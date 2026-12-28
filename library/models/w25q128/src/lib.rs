@@ -86,6 +86,10 @@ impl Pins {
 // Timer tokens
 const JOB_DONE: u32 = 0;
 const SUSPEND_DONE: u32 = 1;
+/// Time to judge the supply. In the moment when a board is switched on nothing draws current yet, and a rail may stand higher than it
+/// ever does again.
+const JUDGE: u32 = 2;
+const SETTLED: Ns = 1_000_000;
 
 /// The figures of its entry in `library/`, times in nanoseconds.
 #[derive(Debug, Clone, Copy)]
@@ -720,12 +724,8 @@ impl Part for W25q128 {
         ctx.set_io(volts, low * volts, high * volts);
         self.supply = volts;
         self.limit_signals(ctx, pins, volts);
-        if volts > self.sheet.supply[1] + 0.05 {
-            let (name, limit) = (&self.reference, self.sheet.supply[1]);
-            ctx.report(Severity::Error, Kind::Limits, &[name], || {
-                format!("{name} runs above its {limit:.1} V limit and may be damaged")
-            });
-        }
+        ctx.cancel(JUDGE);
+        ctx.after(SETTLED, JUDGE);
         if self.filled {
             self.count_used();
         }
@@ -744,7 +744,15 @@ impl Part for W25q128 {
     }
 
     fn on_timer(&mut self, ctx: &mut Ctx, token: u32) {
-        if token == JOB_DONE {
+        if token == JUDGE {
+            let volts = self.pins.as_ref().and_then(|pins| ctx.volts(pins.vcc));
+            if ctx.powered() && volts.is_some_and(|volts| volts > self.sheet.supply[1] + 0.05) {
+                let (name, limit) = (&self.reference, self.sheet.supply[1]);
+                ctx.report(Severity::Error, Kind::Limits, &[name], || {
+                    format!("{name} runs above its {limit:.1} V limit and may be damaged")
+                });
+            }
+        } else if token == JOB_DONE {
             self.finish_job(ctx);
         } else if let Some((job, end)) = self.job.take() {
             ctx.cancel(JOB_DONE);
