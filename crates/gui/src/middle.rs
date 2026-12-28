@@ -103,7 +103,11 @@ impl App {
                 .default_size(self.docks.sheet_share * wide)
                 .size_range(LEAST..=(wide - LEAST).max(LEAST))
                 .frame(Frame::NONE)
-                .show(ui, |ui| self.view(ui, board, now, true));
+                .show(ui, |ui| {
+                    // the panel is as wide as what is in it, and a drawing takes what it gets
+                    ui.set_min_size(ui.available_size());
+                    self.view(ui, board, now, true);
+                });
             self.docks.sheet_share = (size.response.rect.width() / wide.max(1.0)).clamp(0.1, 0.9);
         }
         CentralPanel::no_frame().show(ui, |ui| self.view(ui, board, now, middle == Middle::Schematic));

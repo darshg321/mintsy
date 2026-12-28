@@ -1,4 +1,4 @@
-//! Pictures of the app without a window: `picture BOARD FILE.png [WxH] [light] [2x] [schematic] STEP...`
+//! Pictures of the app without a window: `picture BOARD FILE.png [WxH] [light] [2x] [schematic|both] STEP...`
 //!
 //! A step is `key:Ctrl+P`, `text:u5`, `click:600,300`, `move:600,300`, `zoom:600,300,4`, `menu:600,300` (a right click), `wait:0.5` (seconds), `save:other.png`
 //! or `time:20` (how long a picture takes, as the middle of so many). `projects=A,B` makes projects of other boards first, in a folder
@@ -7,6 +7,7 @@ use eframe::egui;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
 use egui_kittest::Harness;
 use gui::app::App;
+use gui::middle::Middle;
 use gui::shelf::Shelf;
 use std::time::{Duration, Instant};
 
@@ -35,7 +36,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(name) = rest.iter().find_map(|word| word.strip_prefix("theme=")) {
         app.set(&format!("appearance.{theme}"), Some(&name.replace('_', " ").into()));
     }
-    app.on_sheets = is("schematic");
+    let middle = if is("schematic") { Middle::Schematic } else { Middle::Board };
+    app.docks.middle = if is("both") { Middle::Both } else { middle };
     let place = std::env::temp_dir().join(format!("boardsim-picture-{}", std::process::id()));
     let others = rest.iter().find_map(|word| word.strip_prefix("projects=")).map(|boards| boards.split(','));
     for other in others.into_iter().flatten() {

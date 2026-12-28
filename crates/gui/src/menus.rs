@@ -76,6 +76,10 @@ pub fn main(app: &mut App, ui: &mut Ui) {
             if has_board {
                 list(ui, &[Action::Whole, Action::Closer, Action::Farther, Action::TurnOver]);
                 ui.separator();
+                if board.as_ref().is_some_and(|board| board.schematic.is_some()) {
+                    list(ui, &[Action::BoardView, Action::SchematicView, Action::BothViews, Action::LeaveSheet]);
+                    ui.separator();
+                }
                 list(ui, &[Action::LeftDock, Action::Layers, Action::RightDock, Action::BottomDock]);
                 ui.separator();
                 list(ui, &[Action::Highlight, Action::Units]);
