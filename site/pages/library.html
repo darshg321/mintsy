@@ -1,0 +1,28 @@
+title: Library
+about: Every part in the library of boardsim is written from its datasheet, and every figure says which page it is from and what is printed there.
+---
+<header class="top wide"><h1>The library</h1>
+<p class="lead">{{parts}} entries, from resistors to processors. An entry is a short text file that says what the part is, which pads it has, and what it stands and draws. Every figure in it can be checked against the document that it is from.</p></header>
+
+<article class="tell wide">
+<section><h2>What an entry looks like</h2><div>
+<p>This is part of the one for the temperature sensor TMP117. The value is what the simulator works with. The rest is there so that you do not have to believe it.</p>
+<x-part name="entry"/>
+</div></section>
+
+<section><h2>Checked three times</h2><div>
+<p><b>By a program.</b> <code>boardsim parts verify</code> opens the datasheet, looks for the quote on its page, and compares the value with it. What it cannot read, like a curve or a scanned table, it lists as to be checked by eye. It never counts it as passed.</p>
+<p><b>By somebody else.</b> An entry says who compared it with the document, and that is not its author.</p>
+<p><b>By running.</b> <code>parts check</code> puts the part alone on a bench, compares it with its own figures and runs its tests.</p>
+<p>How far each entry has come stands beside it: <b>assumed</b> has no document behind it, <b>tested</b> agrees with its document, <b>verified</b> has also run with a real driver.</p>
+</div></section>
+
+<section><h2>A part that is missing</h2><div>
+<p>The board still runs, and boardsim says what is not there. <code>parts new</code> makes the entry from the symbol in your schematic, with the pads filled in. If something in the library behaves like it, a few lines are enough. If not, its behaviour is a small program in Rust that sees pins, buses and time, and nothing else. A mistake in it costs you that part and not the board.</p>
+<p><a class="more" href="@/docs/parts.html">Adding a part</a></p>
+</div></section>
+</article>
+
+<section class="wide shelf"><h2>What is in it</h2>
+<p class="quiet">Names link to the datasheet at its maker, where the entry has one.</p>
+<x-part name="shelf"/></section>

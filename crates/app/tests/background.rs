@@ -22,7 +22,7 @@ fn program(words: &[&str]) -> Command {
     // the processor of the demo board, before anybody measures time: it takes up to a minute when it has changed
     static COMPILED: std::sync::Once = std::sync::Once::new();
     COMPILED.call_once(|| {
-        let output = bare(&["parts", "build", "stm32f4"]).output().unwrap();
+        let output = bare(&["parts", "build", "stm32"]).output().unwrap();
         assert!(output.status.success(), "{}", text(&output));
     });
     let mut command = bare(words);

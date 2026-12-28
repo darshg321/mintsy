@@ -132,7 +132,7 @@ what to do. A finding says that something is wrong with a part or net and shows 
 
 - No noise, transients, signal integrity or radio. Temperatures are estimates, good to a factor of two.
 - What a chip itself takes from its supply is not known for most parts; `consumption` names them.
-- Processors so far: STM32F405, ESP32-S3 and iCE40 FPGAs. On other boards everything else is still simulated and checked.
+- Processors so far: STM32F1 and F4 (F103, F401, F405, F407, F411, F427, F429, F446), ESP32-S3 and iCE40 FPGAs. On other boards everything else is still simulated and checked.
 - `boardsim parts missing BOARD` lists what the library does not have, or knows only roughly.
 - Compared with a real board so far: Icey, against the notes in its project. The other boards only against datasheets and firmware.
 
@@ -152,3 +152,8 @@ The version stands in `Cargo.toml`, what is new in `tools/linux/changelog`. Test
 
 Tests of whole boards skip themselves when a project, a firmware build or a tool is not on the computer. With `BOARDSIM_E2E=all` in
 the environment that is a failure.
+
+The site is in `site/`: words in `pages/` and `docs/`, the rest is made. `site/build.py` puts it together in `target/site`, which any server can
+serve from any folder. `site/tools/record.py PROGRAM` fetches the help of all commands, terminal output and signals from the program,
+`site/tools/media.py` takes the pictures and clips with the app itself, `site/tools/check.py` looks for dead links, bad contrast and pages that
+do not fit, and `site/tools/look.py FOLDER` takes pictures of the pages. The last two need `.tools/web/chrome-headless-shell-linux64`.
