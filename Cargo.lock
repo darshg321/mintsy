@@ -1538,6 +1538,7 @@ dependencies = [
  "earcut",
  "eframe",
  "egui_kittest",
+ "host",
  "image",
  "kicad",
  "linked",
@@ -1546,6 +1547,7 @@ dependencies = [
  "log",
  "png",
  "rfd",
+ "serde",
  "serde_json",
  "toml 0.9.12+spec-1.1.0",
 ]
@@ -2670,6 +2672,8 @@ version = "0.1.0"
 dependencies = [
  "board",
  "control",
+ "eframe",
+ "gui",
  "host",
  "js-sys",
  "kicad",
@@ -2677,8 +2681,13 @@ dependencies = [
  "machine",
  "miniz_oxide 0.8.9",
  "parts",
+ "project",
+ "serde",
  "serde_json",
+ "toml 0.9.12+spec-1.1.0",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]

@@ -3,14 +3,14 @@ use super::ink::point;
 use super::short;
 use crate::sexpr::Node;
 use anyhow::{Context, Result, bail};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Points per inch of a picture that does not say it.
 const USUAL: f64 = 300.0;
 /// The first format that knew what a picture says about its own size.
 const KNOWS_SIZE: u32 = 20_230_121;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Picture {
     /// Its middle.
     pub x: f64,

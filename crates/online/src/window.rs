@@ -72,3 +72,8 @@ pub fn open_board(path: &str, error: &str) {
 pub fn crashed(why: &str) {
     gui::link::crashed(why);
 }
+/// The board as it is, as JSON: for tests, and for whoever shows this page as a part of his own.
+#[wasm_bindgen]
+pub fn about() -> String {
+    gui::link::about().to_string()
+}

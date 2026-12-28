@@ -152,6 +152,23 @@ pub fn crashed(why: &str) {
     });
 }
 
+/// The board as it is, for the page around the window: name, seconds, speed, states of its parts, number of problems.
+pub fn about() -> Value {
+    state(|state| {
+        let live = state.live.as_deref();
+        json!({
+            "board": state.seen.board.as_ref().map(|board| &board.name),
+            "project": state.seen.board.as_ref().and_then(|board| board.project.as_ref()),
+            "seconds": live.map(|live| live.now as f64 / 1e9),
+            "running": live.map(|live| live.running),
+            "ratio": live.map(|live| live.ratio),
+            "parts": live.map(|live| &live.describe["parts"]),
+            "problems": state.seen.now.problems.iter().filter(|problem| !problem.ignored).count(),
+            "trouble": state.seen.trouble,
+        })
+    })
+}
+
 impl State {
     fn wake(&self) {
         if let Some(wake) = &self.wake {

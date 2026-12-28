@@ -2,7 +2,7 @@
 // between the two. Files of the visitor go from here into the worker and nowhere else.
 //
 // After # in the address: example=NAME opens one of examples/, and embed leaves out what is only for a page of its own.
-import init, { crashed, hear, open_board, open_window, picked } from "./program.js";
+import init, { about, crashed, hear, open_board, open_window, picked } from "./program.js";
 
 const asked = new URLSearchParams(location.hash.slice(1));
 /** Shown small on another page: nothing is kept, and an example starts as new every time. */
@@ -142,6 +142,15 @@ function give({ name, purpose, bytes }) {
   setTimeout(() => URL.revokeObjectURL(address), 60_000);
 }
 
+// ---- keys -------------------------------------------------------------------------------------------------------------------
+// The app has keys that browsers use for something of theirs. Copying, reloading, tabs and the tools for developers stay as they are.
+const OURS = /^(Key[BDEFGHJKLOPSU]|Digit[0-9]|Equal|Minus|Comma|Slash|Numpad(Add|Subtract|0))$/;
+addEventListener("keydown", event => {
+  const has_command = event.ctrlKey || event.metaKey;
+  const for_developers = event.shiftKey && /^Key[CIJ]$/.test(event.code);
+  if (has_command ? OURS.test(event.code) && !for_developers : ["F1", "F3", "F5", "F6", "F8", "F10"].includes(event.key)) event.preventDefault();
+}, { capture: true });
+
 // ---- the start --------------------------------------------------------------------------------------------------------------
 async function open_example(name) {
   const answer = await fetch(new URL(`examples/${encodeURIComponent(name)}.zip`, import.meta.url));
@@ -163,6 +172,7 @@ try {
   const words = examples.flatMap(({ name, title, about }) => [name, title, about]);
   await open_window(canvas, message => worker.postMessage(message, [message.buffer]), pick, name => open_example(name), words);
   has_window = true;
+  globalThis.boardsim = { about: () => JSON.parse(about()) };
   $("start").hidden = true;
   canvas.focus();
   const example = asked.get("example");

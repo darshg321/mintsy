@@ -102,7 +102,7 @@ fn the_demo_board_runs_and_answers_to_hands() {
     page.ask("press", json!({ "part": "SW1" })).unwrap();
     page.ask("run", json!({ "seconds": 0.3 })).unwrap();
     page.lit("4-about.ppm");
-    page.ask("serial write", json!({ "text": "knob\n" })).unwrap();
+    page.ask("serial write", json!({ "text": "knob" })).unwrap();
     let said = page.ask("serial read", json!({ "until": " %" })).unwrap();
     assert!(said["text"].as_str().unwrap().contains("80 %"), "{said}");
     let findings = page.ask("findings", json!({})).unwrap();
