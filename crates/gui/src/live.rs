@@ -35,14 +35,14 @@ pub struct Board {
     pub view: Map<String, Value>,
     /// The file that each processor runs.
     pub programs: BTreeMap<String, String>,
-    parts: HashMap<String, usize>,
-    nets: HashMap<String, usize>,
+    pub(crate) parts: HashMap<String, usize>,
+    pub(crate) nets: HashMap<String, usize>,
     /// Pins on each net: places in `spec.parts` and in its pins.
-    pins: Vec<Vec<(usize, usize)>>,
+    pub(crate) pins: Vec<Vec<(usize, usize)>>,
     /// Nets of the drawing as nets of the board: a fault can have joined two of them.
-    copper: Vec<Option<usize>>,
+    pub(crate) copper: Vec<Option<usize>>,
     /// Nets of the pads of each drawn part.
-    pads: Vec<Vec<Option<usize>>>,
+    pub(crate) pads: Vec<Vec<Option<usize>>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
