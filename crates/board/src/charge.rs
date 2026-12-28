@@ -71,7 +71,7 @@ pub(crate) struct Charge {
     /// What stands in the circuit for it.
     emf: f64,
     state: State,
-    /// Supplies at the other end of resistors on this wire and of the chips on it, and its own if that is not ground.
+    /// Supplies at the other end of resistors on this wire and of the chips there, and its own if that is not ground.
     pub supplies: Vec<u32>,
     /// Parts on this wire that want power.
     pub chips: Vec<u32>,
@@ -115,13 +115,23 @@ impl Charge {
         }
         let mut charges: Vec<(PartId, Self)> = wires.into_values().filter(|(_, charge)| charge.farads >= CHARGES_FROM).collect();
         for (_, charge) in &mut charges {
-            let wire = core.net(charge.wire);
-            let ends =
-                core.solver.edges.iter().filter(|edge| !edge.switched).flat_map(|edge| [(edge.a, edge.b), (edge.b, edge.a)]);
-            let beyond = ends.filter(|(near, _)| *near == wire).map(|(_, far)| far);
-            charge.supplies = beyond.chain([core.net(charge.rail)]).collect();
+            // everything that resistors join to this wire, up to the supplies
+            let mut wires = vec![core.net(charge.wire)];
+            charge.supplies.push(core.net(charge.rail));
+            let mut at = 0;
+            while let Some(wire) = wires.get(at).copied() {
+                at += 1;
+                for edge in core.solver.edges.iter().filter(|edge| !edge.switched && (edge.a == wire || edge.b == wire)) {
+                    let far = if edge.a == wire { edge.b } else { edge.a };
+                    match supply(far) {
+                        Some(true) => charge.supplies.push(far),
+                        Some(false) if !wires.contains(&far) => wires.push(far),
+                        _ => {}
+                    }
+                }
+            }
             // a chip has pull-ups and protection diodes to its own supply; a plug and a socket have not
-            let mut parts: Vec<u32> = core.pins.iter().filter(|pin| pin.net == wire).map(|pin| pin.part.0).collect();
+            let mut parts: Vec<u32> = core.pins.iter().filter(|pin| wires.contains(&pin.net)).map(|pin| pin.part.0).collect();
             parts.dedup();
             for part in parts.into_iter().filter(|part| has_model(*part)) {
                 let info = &core.part_info[part as usize];
@@ -194,6 +204,12 @@ impl Charge {
         if matches!(self.state, State::Retired) {
             return;
         }
+        // what comes from other capacitors while the board is dark, or from a chip that is just going out, charges nothing
+        let is_fed = self.supplies.iter().all(|net| ctx.core.solver.is_stiff(*net))
+            && self.chips.iter().all(|part| ctx.core.part_info[*part as usize].powered);
+        if matches!(self.state, State::Empty) && !is_fed {
+            return;
+        }
         // a supply or a strong output needs no measuring, and would not move for it
         if let (true, Some(volts)) = (ctx.core.solver.is_stiff(net), across(ctx, self.wire, self.rail)) {
             let is_supply = ctx.core.solver.source_ohms(net) < SUPPLY_OHMS;
@@ -212,10 +228,7 @@ impl Charge {
         match self.state {
             State::Retired => {}
             State::Empty => {
-                // what comes from other capacitors while the board is dark charges nothing
-                let is_fed = self.supplies.iter().all(|net| ctx.core.solver.is_stiff(*net))
-                    && self.chips.iter().all(|part| ctx.core.part_info[*part as usize].powered);
-                if is_fed && ctx.volts(self.wire).is_some() {
+                if ctx.volts(self.wire).is_some() {
                     // with the charge it has, which moves the wire and brings us back here
                     self.state = State::Known { source: Source { volts: self.volts, ohms: NOTHING_OHMS }, since: at, amps: 0.0 };
                     self.put(ctx, self.volts);
