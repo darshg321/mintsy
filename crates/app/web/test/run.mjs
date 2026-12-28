@@ -125,6 +125,10 @@ try {
   at.querySelector(".pull").fire("click");
   await until("the supply is back", () => voltsOf("+3V3") > 3 && /^Runs/.test($("says").textContent));
 
+  // the cable tells what this computer sees
+  at.querySelector(".more").fire("click");
+  await until("the USB devices of the board", () => $("beside").querySelector("h2").textContent === "PC1" && /Nothing answers so far/.test(beside()));
+
   // ---- tools ----
   const tool = $("tool");
   button($("tools"), "Signals").fire("click");

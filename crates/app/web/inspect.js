@@ -1,5 +1,5 @@
 // What stands beside the board: a part, a net, or what is wrong. Each view is {title, about, nodes, update}.
-import { call, h } from "/dom.js";
+import { act, call, h } from "/dom.js";
 import { makeControls } from "/controls.js";
 import { amps, count, facts, isDead, isSupply, level, plain, power, problems, problemsAt, volts, words } from "/glance.js";
 import { connect, hold, isHeld, isIn, pressable } from "/hands.js";
@@ -84,6 +84,51 @@ function handles(ref) {
   return nodes.length ? { node: h("div", { class: "row" }, ...nodes), update: () => updates.forEach((show) => show()) } : null;
 }
 
+/** What this computer sees of the board through a USB cable. */
+function usbSection() {
+  const list = h("ul", {});
+  const button = h("button", {});
+  let connected = false;
+  let asked = -Infinity;
+  const show = (usb) => {
+    connected = usb.connected_to_this_computer;
+    button.textContent = connected ? "Take them away from this computer" : "Let every program use them";
+    const row = (device) => h("li", {}, device.name ?? device.part, h("span", { class: "dim" }, ` ${[device.id, ...(device.files ?? device.serial_ports ?? []), device.trouble].filter(Boolean).join(", ")}`));
+    list.replaceChildren(...(usb.devices.length ? usb.devices.map(row) : [h("li", { class: "dim" }, "Nothing answers so far.")]));
+  };
+  button.addEventListener("click", async () => {
+    const usb = await act(connected ? "usb disconnect" : "usb connect");
+    if (usb) show(usb);
+    else setup.hidden = false;
+  });
+  const setup = h("button", { hidden: true, onclick: () => page.go({ command: "setup usb" }) }, "What has to be allowed once");
+  return {
+    node: h("section", {}, h("h3", {}, "USB devices of the board"), list, h("div", { class: "row" }, button, setup)),
+    update() {
+      if (performance.now() - asked < 2000 || document.hidden) return;
+      asked = performance.now();
+      call("usb").then(show, () => {});
+    },
+  };
+}
+/** Records a speaker for a moment and plays it here. */
+function listenRow(ref) {
+  const player = h("audio", { controls: true, hidden: true });
+  const button = h("button", {}, "Listen");
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    button.textContent = "Listening";
+    const sound = await act("sound", { part: ref, seconds: 2, data: true });
+    button.disabled = false;
+    button.textContent = "Listen";
+    if (!sound?.wav_base64) return;
+    player.src = `data:audio/wav;base64,${sound.wav_base64}`;
+    player.hidden = false;
+    player.play?.()?.catch?.(() => {}); // a browser may want a click on the player first
+  });
+  return h("div", { class: "row" }, button, player);
+}
+
 const MEASURE_EVERY = 1000; // milliseconds
 const HIDDEN = new Set(["pins", "cores", "console", "time_ns", "instructions", "cycles", "name", "leaves_out", "closed", "latching", "connected", "lit", "lit_ns", "lit_since", "color", "junctions", "registers", "flash", "pc", "lockup", "crash", "trouble"]);
 /** The state of a part as lines, without what is shown elsewhere. */
@@ -150,12 +195,13 @@ export function partView(ref, pad = null) {
     meter.pins = new Map((full.pins ?? []).map((pin) => [pin.pin, pin.amps]));
   }
   const runs = live.spec.processors?.includes(ref);
+  const usb = part.model === "UsbHost" ? usbSection() : null;
   let seen = null;
   let version = 0;
   return {
     title: ref,
     about: part.value,
-    nodes: [state, hands?.node, runs ? h("div", { class: "row" }, h("button", { onclick: () => page.go({ tool: "programs" }) }, "Program")) : null, wrong, controls?.node, picture, list.node, pins.length > 12 && !pad ? fold(`${pins.length} pins`, table) : table, about],
+    nodes: [state, hands?.node, runs ? h("div", { class: "row" }, h("button", { onclick: () => page.go({ tool: "programs" }) }, "Program")) : null, /Speaker/.test(part.model) ? listenRow(ref) : null, wrong, usb?.node, controls?.node, picture, list.node, pins.length > 12 && !pad ? fold(`${pins.length} pins`, table) : table, about],
     update() {
       measure();
       const out = part.external && !isIn(ref);
@@ -178,6 +224,7 @@ export function partView(ref, pad = null) {
         row.used.textContent = used[row.pin.name] ?? "";
       }
       hands?.update();
+      usb?.update();
       controls?.update();
       const [width, , newest] = live.screens[ref] ?? [];
       if (picture && width && newest !== version && picture.dataset.busy !== "1") {
