@@ -171,7 +171,7 @@ fn a_download_over_usb_may_take_its_time() {
         }
     };
     reset(&mut bench, &[(false, false), (true, false), (true, true), (false, true)]);
-    assert_eq!(bench.after(2_000).0, "waiting for a download");
+    assert_eq!(bench.after(4_000).0, "waiting for a download");
     let resets = bench.chip.status()["resets"].clone();
     assert_eq!(resets, json!({ "Chip": 1, "UsbUart": 1 }));
     // and without DTR it starts from flash again
