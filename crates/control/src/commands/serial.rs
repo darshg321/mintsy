@@ -6,6 +6,8 @@ use crate::session::seconds;
 use crate::world::World;
 use board::SerialPort;
 use serde_json::{Value, json};
+use std::process::Command;
+use usb::vhci::{Cables, Connection, Hub};
 
 type Result<T = Answer> = std::result::Result<T, String>;
 
@@ -17,6 +19,9 @@ pub fn shown(port: &Terminal) -> Value {
 }
 
 pub fn usb(world: &mut World, _args: &Args) -> Result {
+    if let Some(cables) = &world.cables {
+        return Ok(Answer::Now(connected(cables)));
+    }
     let ports = world.ports();
     let device = |(_, part, device): (usize, &str, &usb::Description)| {
         let own = ports.iter().filter(|port| port.name.split(' ').next() == Some(part)).map(|port| port.path.as_str());
@@ -24,14 +29,60 @@ pub fn usb(world: &mut World, _args: &Args) -> Result {
         json!({ "part": part, "id": id, "name": device.name, "serial_ports": own.collect::<Vec<_>>() })
     };
     let devices: Vec<Value> = world.computer.devices().map(device).collect();
-    Ok(Answer::Now(json!({ "devices": devices, "still_starting": world.computer.is_busy() })))
+    Ok(Answer::Now(
+        json!({ "connected_to_this_computer": false, "devices": devices, "still_starting": world.computer.is_busy() }),
+    ))
+}
+
+fn connected(cables: &Cables) -> Value {
+    let device = |c: Connection| json!({ "part": c.reference, "plugged_in": c.plugged, "files": c.files, "trouble": c.trouble });
+    json!({ "connected_to_this_computer": true, "devices": cables.connections().into_iter().map(device).collect::<Vec<_>>() })
+}
+
+/// Time for the kernel to find the devices and to make their files.
+const APPEAR: board::Ns = 3_000_000_000;
+
+pub fn connect(world: &mut World, _args: &Args) -> Result {
+    world.connect().map_err(|error| format!("{error}; `setup usb` says what it takes"))?;
+    let ready = |world: &mut World| {
+        let connections = world.cables.as_ref().map_or_else(Vec::new, Cables::connections);
+        connections.iter().any(|c| c.plugged)
+            && connections.iter().all(|c| !c.plugged || !c.files.is_empty() || c.trouble.is_some())
+    };
+    let then = |world: &mut World| Ok(world.cables.as_ref().map_or(Value::Null, connected));
+    Ok(Answer::Later(Wait { until: world.now() + APPEAR, early: Some(Box::new(ready)), then: Box::new(then) }))
+}
+pub fn disconnect(world: &mut World, args: &Args) -> Result {
+    world.cables = None;
+    usb(world, args)
+}
+
+pub fn setup(_args: &Args) -> Result<Value> {
+    let group = Command::new("id").arg("-gn").output().map_err(|error| format!("cannot ask for your group: {error}"))?;
+    let setup = usb::vhci::setup(String::from_utf8_lossy(&group.stdout).trim());
+    let missing = Hub::open().err();
+    let steps: Vec<Value> = setup.steps.iter().map(|(why, command)| json!({ "why": why, "command": command })).collect();
+    Ok(json!({ "ready": missing.is_none(), "missing": missing, "steps": steps, "undo": setup.undo.lines().collect::<Vec<_>>() }))
 }
 
 pub fn list(world: &mut World, _args: &Args) -> Result {
     Ok(Answer::Now(json!({ "serial_ports": world.ports().iter().map(shown).collect::<Vec<_>>() })))
 }
 
+/// While this computer has the USB devices, their serial ports are files like any other.
+fn ours(world: &World) -> Result<()> {
+    match &world.cables {
+        None => Ok(()),
+        Some(cables) => {
+            let files: Vec<String> =
+                cables.connections().iter().flat_map(|c| &c.files).map(|file| file.display().to_string()).collect();
+            Err(format!("this computer has the USB devices now: use {}, or `usb disconnect` first", files.join(", ")))
+        }
+    }
+}
+
 fn take(world: &mut World, wanted: Option<&str>, until: Option<&str>) -> Result<Value> {
+    ours(world)?;
     let port = world.terminals.find(wanted)?;
     let was_closed = !world.terminals.is_open(port);
     if was_closed {
@@ -68,6 +119,7 @@ pub fn read(world: &mut World, args: &Args) -> Result {
 }
 
 pub fn write(world: &mut World, args: &Args) -> Result {
+    ours(world)?;
     let port = world.terminals.find(args.text("port"))?;
     if !world.terminals.is_open(port) {
         world.terminals.open(port, Some(USUAL_BAUD));

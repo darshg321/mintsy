@@ -1,38 +1,77 @@
 //! The computer: it notices what is plugged in, has a serial port for everything that is one, and carries out the
 //! transfers of programs that talk to a device themselves.
+use crate::bridge::Bridge;
 use crate::cdc_acm::CdcAcm;
 use crate::descriptors::{Description, Enumeration};
 use crate::ftdi_sio::FtdiSio;
+use crate::jobs::{Ending, Jobs};
 use crate::port::Port;
-use crate::transfer::{SETTLE, Transfer, Trouble};
+use crate::transfer::{SETTLE, Transfer};
 use crate::{Board, Settings};
 use board::{Line, Ns, UsbFunction};
-use std::collections::VecDeque;
 
 enum Driver {
     Ftdi(FtdiSio),
     Cdc(CdcAcm),
-}
-
-/// The same call on whichever driver it is.
-macro_rules! each {
-    ($driver:expr, $name:ident => $call:expr) => {
-        match $driver {
-            Driver::Ftdi($name) => $call,
-            Driver::Cdc($name) => $call,
-        }
-    };
+    Bridge(Bridge),
 }
 
 impl Driver {
     fn for_device(device: &Description) -> Option<Self> {
-        FtdiSio::new(device).map(Self::Ftdi).or_else(|| CdcAcm::new(device).map(Self::Cdc))
+        let ftdi = || FtdiSio::new(device).map(Self::Ftdi);
+        let bridge = || Bridge::new(device).map(Self::Bridge);
+        ftdi().or_else(bridge).or_else(|| CdcAcm::new(device).map(Self::Cdc))
     }
     /// As Linux calls it.
     fn name(&self) -> &'static str {
         match self {
             Self::Ftdi(_) => "ftdi_sio",
             Self::Cdc(_) => "cdc_acm",
+            Self::Bridge(driver) => driver.driver(),
+        }
+    }
+    /// Serial ports of the device, and what to call each of them.
+    fn count(&self) -> usize {
+        match self {
+            Self::Ftdi(driver) => driver.count(),
+            Self::Cdc(driver) => driver.count(),
+            Self::Bridge(_) => 1,
+        }
+    }
+    fn port_name(&self, index: usize) -> String {
+        match self {
+            Self::Ftdi(driver) => driver.name(index),
+            Self::Cdc(driver) => driver.name(index),
+            Self::Bridge(_) => String::new(),
+        }
+    }
+    /// The port that an interface belongs to.
+    fn port_of(&self, interface: u8) -> Option<usize> {
+        match self {
+            Self::Ftdi(driver) => driver.port_of(interface),
+            Self::Cdc(driver) => driver.port_of(interface),
+            Self::Bridge(_) => (interface == 0).then_some(0),
+        }
+    }
+    fn is_asking(&self) -> bool {
+        match self {
+            Self::Ftdi(driver) => driver.is_asking(),
+            Self::Cdc(driver) => driver.is_asking(),
+            Self::Bridge(driver) => driver.is_asking(),
+        }
+    }
+    fn forget(&mut self, index: usize) {
+        match self {
+            Self::Ftdi(driver) => driver.forget(index),
+            Self::Cdc(driver) => driver.forget(index),
+            Self::Bridge(driver) => driver.forget(),
+        }
+    }
+    fn poll(&mut self, device: &mut dyn UsbFunction, port: &mut Port) {
+        match self {
+            Self::Ftdi(driver) => driver.poll(device, port.index, port),
+            Self::Cdc(driver) => driver.poll(device, port.index, port),
+            Self::Bridge(driver) => driver.poll(device, port),
         }
     }
 }
@@ -47,24 +86,12 @@ enum State {
     Known(Box<Description>, Option<Driver>),
 }
 
-/// A transfer of a program.
-struct Job {
-    id: u64,
-    /// Transfers on the same endpoint wait for each other. 0 stands for the control endpoint in both directions.
-    endpoint: u8,
-    transfer: Transfer,
-    /// The device knows of it.
-    begun: bool,
-}
-
 struct Device {
     reference: String,
     state: State,
-    jobs: VecDeque<Job>,
+    /// Transfers of programs.
+    jobs: Jobs,
 }
-
-/// How a transfer ended: bytes that went out, and what came in or went wrong.
-pub type Ending = (usize, Result<Vec<u8>, Trouble>);
 
 /// Drives everything on a board that a computer can drive. Call `poll` often: data moves only then.
 pub struct Computer {
@@ -89,7 +116,7 @@ impl Computer {
             Self { devices: Vec::new(), ports: Vec::new(), names: [0; 2], told: Vec::new(), finished: Vec::new(), changes: 0 };
         for reference in references {
             if board.usb(reference, &mut |_| ()) {
-                let (reference, jobs) = (reference.to_owned(), VecDeque::new());
+                let (reference, jobs) = (reference.to_owned(), Jobs::default());
                 computer.devices.push(Device { reference, state: State::Absent, jobs });
                 continue;
             }
@@ -142,19 +169,12 @@ impl Computer {
         let Some(device) = self.devices.get_mut(device).filter(|device| matches!(device.state, State::Known(..))) else {
             return false;
         };
-        let endpoint = if matches!(endpoint, 0 | 0x80) { 0 } else { endpoint };
-        device.jobs.push_back(Job { id, endpoint, transfer, begun: false });
+        device.jobs.add(id, endpoint, transfer);
         true
     }
     /// Gives a transfer up. What it did until then is its ending, together with `Trouble::Timeout`.
     pub fn cancel(&mut self, id: u64) -> Option<Ending> {
-        for device in &mut self.devices {
-            if let Some(at) = device.jobs.iter().position(|job| job.id == id) {
-                let transfer = device.jobs.remove(at)?.transfer;
-                return Some((transfer.sent(), Err(Trouble::Timeout(transfer.received()))));
-            }
-        }
-        None
+        self.devices.iter_mut().find_map(|device| device.jobs.cancel(id))
     }
     /// The transfers that ended since the last call, in order.
     pub fn take_finished(&mut self) -> Vec<(u64, Ending)> {
@@ -163,7 +183,7 @@ impl Computer {
 
     fn port_of(&self, device: usize, interface: u8) -> Option<(usize, &'static str)> {
         let State::Known(_, Some(driver)) = &self.devices.get(device)?.state else { return None };
-        let index = each!(driver, d => d.port_of(interface))?;
+        let index = driver.port_of(interface)?;
         let reference = &self.devices[device].reference;
         let port = self.ports.iter().position(|port| port.part == *reference && port.index == index)?;
         Some((port, driver.name()))
@@ -171,7 +191,7 @@ impl Computer {
     /// The interface that a serial port of a device belongs to; the first one if there are two.
     pub fn interface_of(&self, device: usize, port: usize) -> Option<u8> {
         let State::Known(description, Some(driver)) = &self.devices.get(device)?.state else { return None };
-        let own = |number: &u8| each!(driver, d => d.port_of(*number)) == Some(port);
+        let own = |number: &u8| driver.port_of(*number) == Some(port);
         description.interfaces.iter().map(|interface| interface.number).find(own)
     }
     /// The driver of the computer that has this interface.
@@ -188,7 +208,7 @@ impl Computer {
         (port.ready, port.open) = (on, false);
         port.to_board.clear();
         if let State::Known(_, Some(driver)) = &mut self.devices[device].state {
-            each!(driver, d => d.forget(port.index));
+            driver.forget(port.index);
         }
         self.changes += 1;
         true
@@ -236,7 +256,7 @@ impl Computer {
                 if !matches!(state, State::Absent) {
                     *state = State::Absent;
                     *changes += 1;
-                    finished.extend(jobs.drain(..).map(|job| (job.id, (job.transfer.sent(), Err(Trouble::Gone)))));
+                    finished.extend(jobs.drop_all());
                     for port in ports.iter_mut().filter(|port| port.part == *reference) {
                         (port.ready, port.open) = (false, false);
                     }
@@ -255,14 +275,14 @@ impl Computer {
                 State::Known(_, driver) => {
                     // one request at a time on the control endpoint
                     if let Some(driver) = driver
-                        && !jobs.iter().any(|job| job.endpoint == 0 && job.begun)
+                        && !jobs.is_asking()
                     {
                         for port in ports.iter_mut().filter(|port| port.part == *reference && port.ready) {
-                            each!(driver, d => d.poll(device, port.index, port));
+                            driver.poll(device, port);
                         }
                     }
-                    let asking = driver.as_ref().is_some_and(|driver| each!(driver, d => d.is_asking()));
-                    carry_out(jobs, device, asking, finished);
+                    let asking = driver.as_ref().is_some_and(Driver::is_asking);
+                    jobs.poll(device, asking, finished);
                 }
             }
         });
@@ -270,8 +290,8 @@ impl Computer {
             let reference = reference.clone();
             let driver = Driver::for_device(&description);
             let kind = if matches!(driver, Some(Driver::Cdc(_))) { ACM } else { USB };
-            for index in 0..driver.as_ref().map_or(0, |driver| each!(driver, d => d.count())) {
-                let name = driver.as_ref().map_or_else(String::new, |driver| each!(driver, d => d.name(index)));
+            for index in 0..driver.as_ref().map_or(0, Driver::count) {
+                let name = driver.as_ref().map_or_else(String::new, |driver| driver.port_name(index));
                 // the same device again gets its old ports
                 let old = self.ports.iter().position(|port| port.part == reference && port.index == index);
                 let port = match old {
@@ -284,27 +304,4 @@ impl Computer {
             self.changes += 1;
         }
     }
-}
-
-/// Goes on with the transfers of programs, on each endpoint with the oldest one only.
-fn carry_out(jobs: &mut VecDeque<Job>, device: &mut dyn UsbFunction, asking: bool, finished: &mut Vec<(u64, Ending)>) {
-    // bit: number of the endpoint, plus 16 for those to the computer
-    let mut taken = u32::from(asking);
-    jobs.retain_mut(|job| {
-        let place = 1 << (job.endpoint & 0x0F | (job.endpoint & 0x80) >> 3);
-        if taken & place != 0 {
-            return true;
-        }
-        job.begun = true;
-        match job.transfer.poll(device) {
-            None => {
-                taken |= place;
-                true
-            }
-            Some(result) => {
-                finished.push((job.id, (job.transfer.sent(), result)));
-                false
-            }
-        }
-    });
 }

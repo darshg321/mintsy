@@ -110,17 +110,19 @@ impl Geometry {
             let bounds = corners
                 .map(|(x, y)| [x, y, x, y])
                 .reduce(|s, p| [s[0].min(p[0]), s[1].min(p[1]), s[2].max(p[2]), s[3].max(p[3])]);
-            let [a, b, c, d] = bounds.unwrap_or([-0.5, -0.5, 0.5, 0.5]);
-            let [a, b, c, d] = [a - BODY_MARGIN, b - BODY_MARGIN, c + BODY_MARGIN, d + BODY_MARGIN];
-            let (x, y) = place.map((f64::midpoint(a, c), f64::midpoint(b, d)));
+            let bounds = bounds.unwrap_or([-0.5, -0.5, 0.5, 0.5]);
+            let low = (bounds[0] - BODY_MARGIN, bounds[1] - BODY_MARGIN);
+            let high = (bounds[2] + BODY_MARGIN, bounds[3] + BODY_MARGIN);
+            let (wide, tall) = (high.0 - low.0, high.1 - low.1);
+            let (x, y) = place.map((f64::midpoint(low.0, high.0), f64::midpoint(low.1, high.1)));
             Footprint {
                 reference: footprint.reference.clone(),
                 value: footprint.value.clone(),
                 back: footprint.back,
                 x: round(x),
                 y: round(y),
-                body: polygon([(a, b), (c, b), (c, d), (a, d)].map(|p| place.map(p))),
-                size: (round((c - a).max(d - b)), round((c - a).min(d - b))),
+                body: polygon([low, (high.0, low.1), high, (low.0, high.1)].map(|p| place.map(p))),
+                size: (round(wide.max(tall)), round(wide.min(tall))),
                 pads: pads.into_iter().map(|pad| draw_pad(pad, origin)).collect(),
             }
         });

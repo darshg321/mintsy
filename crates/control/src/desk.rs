@@ -93,13 +93,12 @@ impl Desk {
             (Does::Desk, _) => {
                 let name = args.text("name").map_or_else(|| self.current(), |name| Ok(plain(name)))?;
                 let own = self.boards().own.remove(&name);
-                match own {
-                    Some(own) => own.session.end(),
-                    None => {
-                        let remote = Remote::connect(&name)?;
-                        remote.call("stop", &Map::new())?;
-                        remote.wait_for_the_end();
-                    }
+                if let Some(own) = own {
+                    own.session.end();
+                } else {
+                    let remote = Remote::connect(&name)?;
+                    remote.call("stop", &Map::new())?;
+                    remote.wait_for_the_end();
                 }
                 self.boards().current.take_if(|current| *current == name);
                 Ok(json!({ "stopped": name }))

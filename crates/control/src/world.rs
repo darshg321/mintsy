@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use usb::Computer;
+use usb::vhci::{Cables, Hub};
 
 /// Which board, and what is different from its file.
 #[derive(Debug, Clone, Default)]
@@ -32,6 +33,8 @@ pub struct World {
     pub loaded: Loaded,
     pub machine: Machine,
     pub computer: Computer,
+    /// USB cables to the computer this program runs on. While they are there `computer` leaves the devices alone.
+    pub cables: Option<Cables>,
     pub terminals: Terminals,
     /// What the user changed on parts, to be done again after a restart.
     pub settings: BTreeMap<(String, String), Value>,
@@ -60,6 +63,7 @@ impl World {
             loaded,
             machine,
             computer,
+            cables: None,
             terminals: Terminals::default(),
             settings: BTreeMap::new(),
             due: Vec::new(),
@@ -74,6 +78,9 @@ impl World {
     pub fn rebuild(&mut self, plan: Plan) -> Result<(), String> {
         let (loaded, machine, computer) = build(&plan, true)?;
         (self.plan, self.loaded, self.machine, self.computer) = (plan, loaded, machine, computer);
+        if self.cables.take().is_some() {
+            self.connect()?; // to the devices of the new board
+        }
         self.due.clear();
         self.probes.clear();
         self.terminals.restart();
@@ -101,10 +108,14 @@ impl World {
         end = self.probes.values().filter_map(|probe| probe.next_look(start)).fold(end, Ns::min);
         while self.now() < end {
             let is_used = |port: &usb::Port| port.open && port.device.is_some();
-            let step = if self.computer.ports().iter().any(is_used) { usb::FRAME } else { IDLE_LOOK };
+            let is_busy = self.cables.is_some() || self.computer.ports().iter().any(is_used);
+            let step = if is_busy { usb::FRAME } else { IDLE_LOOK };
             // a processor that locked up does not stop the rest of the board
             self.trouble = self.machine.run_for(step.min(end - self.now())).err();
-            self.computer.poll(&mut self.machine);
+            match &mut self.cables {
+                Some(cables) => _ = cables.poll(&mut self.machine),
+                None => self.computer.poll(&mut self.machine),
+            }
         }
         let now = self.now();
         let (due, later) = std::mem::take(&mut self.due).into_iter().partition(|(at, ..)| *at <= now);
@@ -120,6 +131,14 @@ impl World {
             }
         }
         now - start
+    }
+
+    /// Plugs the USB devices of the board into this computer. Needs the setup that `setup usb` describes.
+    pub fn connect(&mut self) -> Result<(), String> {
+        let hub = Hub::open()?;
+        let references: Vec<String> = self.loaded.spec.parts.iter().map(|part| part.reference.clone()).collect();
+        self.cables = Some(Cables::new(hub, &mut self.machine, references.iter().map(String::as_str)));
+        Ok(())
     }
 
     /// Changes something about a part, and remembers it.
