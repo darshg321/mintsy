@@ -21,29 +21,9 @@ const CRATES: &[&str] = &[
     "crates/usb",
     "library/models",
 ];
-<<<<<<< HEAD
-/// Not in the page, or only behind a check: compiling models, other programs, the cables of this computer, the start of the app.
-const APART: &[&str] = &[
-    "crates/loader/src/build.rs",
-    "crates/loader/src/workshop.rs",
-    "crates/control/src/guest.rs",
-    "crates/control/src/wire.rs",
-    "crates/control/src/commands/exec.rs",
-    "crates/control/src/line.rs",
-    "crates/usb/src/exec",
-    "crates/usb/src/vhci.rs",
-    "crates/usb/src/sleep.rs",
-    "crates/usb/src/pace.rs",
-    "crates/usb/src/watchdog.rs",
-    "crates/gui/src/link.rs",
-    "crates/gui/src/main.rs",
-    "crates/gui/src/report.rs",
-];
-=======
 /// Only used behind a check: compiling models, real serial ports, the measurements of `--report`.
 const APART: &[&str] =
     &["crates/loader/src/build.rs", "crates/loader/src/workshop.rs", "crates/control/src/line.rs", "crates/gui/src/report.rs"];
->>>>>>> main
 /// With what to write instead.
 const WRONG: &[(&str, &str)] = &[
     ("std::fs::read", "host::fs"),
