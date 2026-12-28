@@ -229,9 +229,15 @@ impl Soc {
         let r = &mut self.rcc;
         let mut next: Option<Ns> = None;
         let mut settled = 0;
-        for (bit, source) in
-            [(0, &mut r.lsi), (1, &mut r.lse), (2, &mut r.hsi), (3, &mut r.hse), (4, &mut r.pll), (5, &mut r.pll_i2s), (6, &mut r.pll_sai)]
-        {
+        for (bit, source) in [
+            (0, &mut r.lsi),
+            (1, &mut r.lse),
+            (2, &mut r.hsi),
+            (3, &mut r.hse),
+            (4, &mut r.pll),
+            (5, &mut r.pll_i2s),
+            (6, &mut r.pll_sai),
+        ] {
             let Some(at) = source.ready_at.filter(|_| source.on && !source.ready) else { continue };
             if at <= now {
                 source.ready = true;

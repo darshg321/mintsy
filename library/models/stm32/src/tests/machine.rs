@@ -94,8 +94,13 @@ fn build(code: &[u8], mcu: &[(&str, &str)], more: Vec<PartSpec>) -> Machine {
     let spec = BoardSpec { name: "t".into(), processors: vec!["U1".into()], nets, parts, faults: Vec::new() };
     let mut board = Box::new(Fabric::new(&spec, models as ModelFactory).expect("board builds"));
     let part = board.processors()[0];
-    let chip =
-        Stm32::new(super::rig::chip("stm32f40x"), &mut board, part, (!code.is_empty()).then_some(&firmware(code))).expect("fits");
+    let chip = Stm32::<cortexm::V7em>::new(
+        super::rig::chip("stm32f40x"),
+        &mut board,
+        part,
+        (!code.is_empty()).then_some(&firmware(code)),
+    )
+    .expect("fits");
     let mut machine = Machine { chip, board };
     machine.run_for(1_000_000).expect("nothing runs yet");
     assert_eq!(machine.status()["state"], "no power");
@@ -267,7 +272,7 @@ fn a_bug_in_the_chip_leaves_the_board_alone() {
     let part = board.processors()[0];
     let spec = PartSpec { reference: "U1".into(), ..PartSpec::default() };
     let mut chip = board::guarded_processor(&spec, &mut board, part, None, |_, board, part, _| {
-        let mut chip = Stm32::new(super::rig::chip("stm32f40x"), board, part, None)?;
+        let mut chip = Stm32::<cortexm::V7em>::new(super::rig::chip("stm32f40x"), board, part, None)?;
         chip.supplies = vec![PinId(u32::MAX)];
         Ok(Box::new(chip))
     })

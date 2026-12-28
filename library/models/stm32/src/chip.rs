@@ -2,6 +2,7 @@
 //! belongs to it, and what each pad can carry. Nothing about a particular chip stands in the code; what a whole family has in common
 //! (registers of the clock tree, flash, DMA) does.
 use crate::signal::Signal;
+use cortexm::Identity;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -42,6 +43,14 @@ pub(crate) enum Unit {
     Backup,
     Otg,
     Rng,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Core {
+    M0,
+    M0Plus,
+    M3,
+    M4F,
 }
 
 /// What asks for interrupts. Several of these can share a line of the interrupt controller.
@@ -208,8 +217,8 @@ pub struct Chip {
     pub(crate) limits: Limits,
     /// Bits of `PWR_CR` that exist: the later F4 have scales, an over-drive and an under-drive.
     pub(crate) pwr_bits: u32,
-    /// `DBGMCU_IDCODE`.
-    pub(crate) id: u32,
+    pub(crate) core: Core,
+    pub(crate) identity: Identity,
 }
 
 #[derive(Deserialize)]
@@ -263,9 +272,13 @@ impl Chip {
     pub fn new(params: &Map<String, Value>) -> Result<Self, String> {
         let description = params.get("chip").ok_or("its entry in the library does not describe the chip ([params.chip])")?;
         let d = Description::deserialize(description).map_err(|e| format!("[params.chip]: {e}"))?;
-        if d.core != "cm4" {
-            return Err(format!("[params.chip]: core '{}' is not simulated", d.core));
-        }
+        let core = match d.core.as_str() {
+            "cm0" => Core::M0,
+            "cm0p" => Core::M0Plus,
+            "cm3" => Core::M3,
+            "cm4" => Core::M4F,
+            other => return Err(format!("[params.chip]: core '{other}' is not simulated")),
+        };
         let number = |key: &str| {
             params.get(key).and_then(Value::as_f64).ok_or_else(|| format!("its entry in the library lacks the figure '{key}'"))
         };
@@ -298,7 +311,8 @@ impl Chip {
             system: d.system,
             limits,
             pwr_bits: if d.units.get("PWR").is_some_and(|row| row.kind == "pwr_f405") { 0x43F3 } else { 0xF_FFF3 },
-            id: 0x100F_6000 | d.id,
+            core,
+            identity: Identity { interrupts: d.interrupts, device_id: 0x100F_6000 | d.id },
         };
         for (name, row) in &d.units {
             chip.add_unit(name, row).map_err(|e| format!("[params.chip.units] {name}: {e}"))?;

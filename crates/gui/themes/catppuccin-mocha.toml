@@ -1,0 +1,21 @@
+name = "Catppuccin Mocha"
+dark = true
+# Colours after Catppuccin, MIT, Copyright (c) 2021 Catppuccin
+
+[colours]
+ground = "#181825"
+panel = "#1e1e2e"
+field = "#11111b"
+hover = "#313244"
+chosen = "#45475a"
+line = "#313244"
+ink = "#cdd6f4"
+dim = "#a6adc8"
+accent = "#89b4fa"
+error = "#f38ba8"
+warning = "#f9e2af"
+
+[board]
+mask = "#1f2b3a"
+silk = "#a6adc8"
+pad = "#f5e0dc"

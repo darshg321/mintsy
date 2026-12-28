@@ -1,0 +1,21 @@
+name = "Solarized dark"
+dark = true
+# Colours after Solarized, MIT, Copyright (c) 2011 Ethan Schoonover
+
+[colours]
+ground = "#00212b"
+panel = "#002b36"
+field = "#001e27"
+hover = "#073642"
+chosen = "#0f4654"
+line = "#0b3c49"
+ink = "#93a1a1"
+dim = "#839496"
+accent = "#268bd2"
+error = "#dc322f"
+warning = "#b58900"
+
+[board]
+mask = "#0a3a33"
+silk = "#839496"
+pad = "#c9bd94"

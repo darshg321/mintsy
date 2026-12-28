@@ -1,0 +1,20 @@
+name = "Boardsim dark"
+dark = true
+
+[colours]
+ground = "#15181b"
+panel = "#1c2024"
+field = "#131618"
+hover = "#292e33"
+chosen = "#32393f"
+line = "#2c3237"
+ink = "#d8dcde"
+dim = "#8e979c"
+accent = "#5fb0c9"
+error = "#ef7468"
+warning = "#dda948"
+
+[board]
+mask = "#163129"
+silk = "#869e94"
+pad = "#b8b196"

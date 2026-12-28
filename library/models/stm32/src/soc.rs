@@ -42,7 +42,7 @@ pub struct Soc {
     pub(crate) is_stalled: bool,
     pub(crate) clock: Clock,
     pub(crate) events: Events,
-    pub(crate) irq: [u32; 3],
+    pub(crate) irq: [u32; cortexm::IRQ_WORDS],
     /// Which of the lines that share an interrupt with others want it.
     pending: [u64; line::COUNT.div_ceil(64)],
     pub(crate) gpio: Gpio,
@@ -88,7 +88,7 @@ impl Soc {
             is_stalled: false,
             clock: Clock::new(HSI_HZ),
             events: Events::new(),
-            irq: [0; 3],
+            irq: [0; _],
             pending: [0; _],
             gpio,
             exti: Exti::default(),
@@ -122,7 +122,7 @@ impl Soc {
         self.now = now;
         self.events = Events::new();
         self.board_event = None;
-        self.irq = [0; 3];
+        self.irq = [0; _];
         self.pending = [0; _];
         for n in 0..SPIS as u8 {
             self.reset_unit(mem, Unit::Spi(n));
@@ -534,7 +534,7 @@ impl Bus for Soc {
     }
 
     #[inline]
-    fn irq_lines(&self) -> [u32; 3] {
+    fn irq_lines(&self) -> [u32; cortexm::IRQ_WORDS] {
         self.irq
     }
 }

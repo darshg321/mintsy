@@ -20,7 +20,9 @@ fn part(reference: &str, model: &str, pins: &[(&str, &str)]) -> PartSpec {
 
 fn main() -> Result<(), String> {
     let mut words = std::env::args().skip(1);
-    let (Some(entry), Some(firmware)) = (words.next(), words.next()) else { return Err("usage: chip ENTRY FIRMWARE [LINE...]".into()) };
+    let (Some(entry), Some(firmware)) = (words.next(), words.next()) else {
+        return Err("usage: chip ENTRY FIRMWARE [LINE...]".into());
+    };
     let (mut hse, mut lse, mut ms, mut pulls, mut lines) = (8.0, false, 3000, Vec::new(), Vec::new());
     for word in words {
         match word.split_once('=') {
@@ -65,7 +67,11 @@ fn main() -> Result<(), String> {
     let host = [("VBUS", "VBUS"), ("DP", "PA12"), ("DM", "PA11"), ("GND", "GND")];
     let mut parts = vec![chip, battery, PartSpec { external: true, ..part("PC1", "UsbHost", &host) }];
     let osc = if pins.iter().any(|(role, _)| *role == "PH0") { ("PH0", "PH1") } else { ("PF0", "PF1") };
-    let osc = if pins.iter().any(|(role, _)| *role == "PD0") && !pins.iter().any(|(role, _)| *role == osc.0) { ("PD0", "PD1") } else { osc };
+    let osc = if pins.iter().any(|(role, _)| *role == "PD0") && !pins.iter().any(|(role, _)| *role == osc.0) {
+        ("PD0", "PD1")
+    } else {
+        osc
+    };
     for (reference, hertz, pads, on) in [("X1", hse * 1e6, osc, hse > 0.0), ("X2", 32_768.0, ("PC14", "PC15"), lse)] {
         if on {
             let mut crystal = part(reference, "Crystal", &[("OSC1", pads.0), ("OSC2", pads.1)]);
@@ -103,7 +109,8 @@ fn run(spec: &BoardSpec, programs: &[Program], ms: u64, lines: Vec<String>) -> R
     for tick in 1..=ms / 10 {
         let outcome = computer.run_for(&mut machine, 10 * MS);
         let state = &machine.status()[spec.processors[0].as_str()]["registers"];
-        *places.entry((state[14].as_u64().unwrap_or(0), state[15].as_u64().unwrap_or(0))).or_default() += u32::from(tick * 2 > ms / 10);
+        *places.entry((state[14].as_u64().unwrap_or(0), state[15].as_u64().unwrap_or(0))).or_default() +=
+            u32::from(tick * 2 > ms / 10);
         for event in machine.board().take_trace() {
             if let TraceEvent::Serial { net, byte, .. } = event {
                 let name = format!("{} at {} baud", machine.board().net_name(net), byte.baud);
@@ -150,7 +157,12 @@ fn run(spec: &BoardSpec, programs: &[Program], ms: u64, lines: Vec<String>) -> R
     let all = machine.status();
     let status = &all[spec.processors.first().ok_or("no processor")?.as_str()];
     let brief = ["state", "clock", "hclk_hz", "resets", "usb", "flash"].map(|key| format!("{key} {}", status[key]));
-    println!("{}\npc {:#x}, {:.2}x real time", brief.join(", "), status["pc"].as_u64().unwrap_or(0), ms as f64 / 1e3 / began.elapsed().as_secs_f64());
+    println!(
+        "{}\npc {:#x}, {:.2}x real time",
+        brief.join(", "),
+        status["pc"].as_u64().unwrap_or(0),
+        ms as f64 / 1e3 / began.elapsed().as_secs_f64()
+    );
     println!("pads {}", status["pins"]);
     for part in spec.parts.iter().filter(|part| part.model == "UsbHost") {
         for pin in part.pins.iter().filter_map(|pin| Some((pin.name.as_str(), pin.net.as_deref()?))) {

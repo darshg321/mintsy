@@ -36,6 +36,9 @@ pub use machine::Stm32;
 pub use rcc::ResetCause;
 pub use soc::Soc;
 
+use chip::Core;
+use cortexm::{V6m, V6mM0, V7em, V7m};
+
 use board::{Fabric, Model, PartId, PartSpec, Processor};
 use std::path::Path;
 
@@ -43,7 +46,20 @@ pub const STM32: Model = Model {
     name: "STM32",
     // and PA0..PK15
     roles: &[
-        "BOOT0", "NRST", "VBAT", "VDD", "VDDA", "VSS", "VSSA", "VREF+", "VREF-", "VCAP_1", "VCAP_2", "PDR_ON", "BYPASS_REG", "NC",
+        "BOOT0",
+        "NRST",
+        "VBAT",
+        "VDD",
+        "VDDA",
+        "VSS",
+        "VSSA",
+        "VREF+",
+        "VREF-",
+        "VCAP_1",
+        "VCAP_2",
+        "PDR_ON",
+        "BYPASS_REG",
+        "NC",
     ],
     required: &["VDD", "VSS", "NRST", "BOOT0", "PA0"],
     supplies: &[("VDD", "VSS"), ("VDDA", "VSSA"), ("VREF+", "VSSA"), ("VBAT", "VSS")],
@@ -53,7 +69,14 @@ pub const STM32: Model = Model {
 
 fn new(spec: &PartSpec, board: &mut Box<Fabric>, part: PartId, program: Option<&Path>) -> Result<Box<dyn Processor>, String> {
     let firmware = program.map(Firmware::load).transpose()?;
-    Ok(Box::new(Stm32::new(Chip::new(&spec.params)?, board, part, firmware.as_ref())?))
+    let chip = Chip::new(&spec.params)?;
+    let firmware = firmware.as_ref();
+    Ok(match chip.core {
+        Core::M4F => Box::new(Stm32::<V7em>::new(chip, board, part, firmware)?),
+        Core::M3 => Box::new(Stm32::<V7m>::new(chip, board, part, firmware)?),
+        Core::M0Plus => Box::new(Stm32::<V6m>::new(chip, board, part, firmware)?),
+        Core::M0 => Box::new(Stm32::<V6mM0>::new(chip, board, part, firmware)?),
+    })
 }
 
 board::module! { processors: { &STM32 => new } }

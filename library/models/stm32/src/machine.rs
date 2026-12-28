@@ -5,7 +5,7 @@ use crate::firmware::Firmware;
 use crate::rcc::ResetCause;
 use crate::soc::Soc;
 use board::{Fabric, Kind, Level, Ns, PartId, PinId, Processor, Severity, UsbFunction};
-use cortexm::{Cpu, Cycles, Memory, Region, Stop};
+use cortexm::{Arch, Cpu, Cycles, Memory, Region, Stop, V7em};
 use serde_json::{Value, json};
 
 pub(crate) const FLASH_BASE: u32 = 0x0800_0000;
@@ -57,8 +57,8 @@ enum Held {
 }
 
 /// An STM32 on a board.
-pub struct Stm32 {
-    cpu: Cpu,
+pub struct Stm32<A: Arch = V7em> {
+    cpu: Cpu<A>,
     mem: Memory,
     soc: Soc,
     held: Held,
@@ -129,7 +129,7 @@ pub(crate) fn regions(chip: &Chip, flash: Vec<u8>) -> Vec<Region> {
     regions
 }
 
-impl Stm32 {
+impl<A: Arch> Stm32<A> {
     /// The chip `part` on a board that has just got power. Without a firmware its flash is empty.
     pub fn new(chip: Chip, board: &mut Box<Fabric>, part: PartId, firmware: Option<&Firmware>) -> Result<Self, String> {
         let mut flash = vec![0xFF; chip.flash_bytes as usize];
@@ -142,7 +142,7 @@ impl Stm32 {
             }
         }
         let mut chip = Self {
-            cpu: Cpu::for_device(chip.id),
+            cpu: Cpu::of(chip.identity),
             mem: Memory::new(regions(&chip, flash)),
             held: Held::NoPower,
             boot: Boot::Flash,
@@ -177,7 +177,7 @@ impl Stm32 {
     fn cycle(&self) -> Cycles {
         (self.cpu.cycles() + self.soc.skew).max(self.soc.now)
     }
-    pub fn cpu(&self) -> &Cpu {
+    pub fn cpu(&self) -> &Cpu<A> {
         &self.cpu
     }
     /// Read plain memory, e.g. a variable of the firmware.
@@ -488,7 +488,7 @@ fn ratings(pin: &str) -> Option<(f64, f64)> {
     })
 }
 
-impl Processor for Stm32 {
+impl<A: Arch> Processor for Stm32<A> {
     /// `Err` means the CPU locked up. The rest of the board goes on, and switching the supply off and on helps.
     fn run_until(&mut self, board: &mut Box<Fabric>, until: Ns) -> Result<(), String> {
         self.with(board, |chip| chip.run(until))
