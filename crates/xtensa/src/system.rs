@@ -53,6 +53,7 @@ impl Cpu {
     #[inline(always)]
     pub(crate) fn sample_lines(&mut self, lines: u32) {
         if lines != self.lines {
+            self.poll.spoilt = true;
             self.latched |= lines & !self.lines & (EDGE | NMI);
             self.lines = lines;
         }
@@ -117,6 +118,7 @@ impl Cpu {
     #[cold]
     #[inline(never)]
     pub(crate) fn raise(&mut self, cause: u32, pc: u32, address: Option<u32>, now: Cycles) -> u32 {
+        self.poll.spoilt = true;
         if cause >= cause::WATCHPOINT {
             // bits 11:8 of DEBUGCAUSE say which one it was
             let debug_cause = DEBUG_DBREAK | (cause - cause::WATCHPOINT) << 8;
@@ -151,6 +153,7 @@ impl Cpu {
     #[cold]
     #[inline(never)]
     pub(crate) fn window_overflow(&mut self, needs: u8, pc: u32) -> u32 {
+        self.poll.spoilt = true;
         let base = self.window_base();
         let starts = |distance: u32| self.window_start >> ((base + distance) & 15) & 1 != 0;
         // the nearest frame in the way; the instruction reaches it
@@ -177,6 +180,7 @@ impl Cpu {
     #[cold]
     #[inline(never)]
     pub(crate) fn window_underflow(&mut self, size: u32, pc: u32) -> u32 {
+        self.poll.spoilt = true;
         self.enter_window(self.window_base().wrapping_sub(size), pc);
         self.vector_base() + 0x40 + (size - 1) * 0x80
     }
@@ -217,7 +221,7 @@ impl Cpu {
         // 64 bytes around them is looked at, which is as far as the mask in DBREAKC reaches
         let control = |index: usize| self.plain[usize::from(sr::DBREAKC0) + index];
         let block = |index: usize| self.plain[usize::from(sr::DBREAKA0) + index] & !63;
-        self.guard = match (control(0) >> 31 != 0, control(1) >> 31 != 0) {
+        let guard = match (control(0) >> 31 != 0, control(1) >> 31 != 0) {
             (false, false) => (0, 0),
             (true, false) => (block(0), 64),
             (false, true) => (block(1), 64),
@@ -226,6 +230,8 @@ impl Cpu {
                 (first, (block(0).max(block(1)) - first).saturating_add(64))
             }
         };
+        // while a loop is watched, every store has to be seen
+        self.guard = if self.poll.active { (0, u32::MAX) } else { guard };
         let watch = (control(0) | control(1)) >> 30 & 1 != 0
             // the regions that hold memory; the others are checked on the way to the bus
             || self.dtlb[1..4].iter().any(|&attribute| !allowed_data(attribute));
@@ -271,6 +277,12 @@ impl Cpu {
     }
 
     pub(crate) fn write_special(&mut self, number: u8, value: u32, now: Cycles) {
+        // the others are in `poll::State`
+        if !matches!(number, sr::LBEG | sr::LEND | sr::LCOUNT | sr::SAR | sr::BR | sr::SCOMPARE1 | sr::ACCLO | sr::ACCHI)
+            && !matches!(number, 32..=35 | sr::WINDOWBASE | sr::WINDOWSTART | sr::PS)
+        {
+            self.poll.spoilt = true;
+        }
         let index = usize::from(number);
         match number {
             sr::LBEG => self.lbeg = value,
@@ -326,6 +338,9 @@ impl Cpu {
     }
 
     pub(crate) fn write_user<B: Bus>(&mut self, bus: &mut B, number: u8, value: u32, now: Cycles) {
+        if !matches!(number, sr::THREADPTR | sr::FCR | sr::FSR) {
+            self.poll.spoilt = true;
+        }
         match number {
             sr::THREADPTR => self.threadptr = value,
             sr::FCR => self.set_fcr(value),
@@ -339,6 +354,9 @@ impl Cpu {
     #[inline(never)]
     pub(crate) fn system(&mut self, op: Op, pc: u32, now: Cycles) -> Outcome {
         let number = op.imm as u8;
+        if !matches!(op.kind, Kind::Wsr | Kind::Xsr | Kind::Rsil | Kind::Rotw) {
+            self.poll.spoilt = true;
+        }
         match op.kind {
             Kind::Wsr => self.write_special(number, self.a(op.a), now),
             Kind::Xsr => {

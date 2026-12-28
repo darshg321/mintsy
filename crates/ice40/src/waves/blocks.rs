@@ -1,6 +1,7 @@
 //! Block RAM, SPRAM and multipliers in a block of steps. They work on numbers and not on waves, so their inputs are turned
 //! into one word per step, and their outputs back.
-use super::{BlockState, Waves, bit, low};
+use super::wave::{POSITIONS, Wave};
+use super::{BlockState, Waves};
 use crate::blocks::{Model, Spram};
 
 /// What a memory takes in during a block. It gets into the memory itself when the steps are really over.
@@ -46,32 +47,34 @@ fn transpose(mut x: u64) -> u64 {
 }
 
 /// One number per position from up to 64 waves, the first of them being bit 0.
-fn numbers(waves: impl ExactSizeIterator<Item = u64>) -> [u64; 64] {
-    let mut numbers = [0; 64];
-    let mut waves = waves.peekable();
-    let mut shift = 0;
-    while waves.peek().is_some() {
-        let mut eight = [0; 8];
-        eight.iter_mut().zip(&mut waves).for_each(|(slot, wave)| *slot = wave);
-        for byte in 0..8 {
-            let square = eight.iter().enumerate().fold(0, |x, (i, wave)| x | (wave >> (8 * byte) & 0xFF) << (8 * i));
+pub(super) fn numbers(mut waves: impl Iterator<Item = Wave>) -> [u64; POSITIONS] {
+    let mut numbers = [0; POSITIONS];
+    for shift in (0..64).step_by(8) {
+        let mut eight = [Wave::LOW; 8];
+        let count = eight.iter_mut().zip(&mut waves).map(|(slot, wave)| *slot = wave).count();
+        if count == 0 {
+            break;
+        }
+        for (byte, steps) in numbers.as_chunks_mut::<8>().0.iter_mut().enumerate() {
+            let (word, at) = (byte / 8, byte % 8 * 8);
+            let square = eight.iter().enumerate().fold(0, |x, (i, wave)| x | (wave.0[word] >> at & 0xFF) << (8 * i));
             let square = transpose(square);
-            for step in 0..8 {
-                numbers[8 * byte + step] |= (square >> (8 * step) & 0xFF) << shift;
+            for (step, number) in steps.iter_mut().enumerate() {
+                *number |= (square >> (8 * step) & 0xFF) << shift;
             }
         }
-        shift += 8;
     }
     numbers
 }
 /// The other way: wave `index` holds bit `index` of all numbers.
-fn waves_of(numbers: &[u64; 64], count: usize, mut each: impl FnMut(usize, u64)) {
+pub(super) fn waves_of(numbers: &[u64; POSITIONS], count: usize, mut each: impl FnMut(usize, Wave)) {
     for group in 0..count.div_ceil(8) {
-        let mut eight = [0; 8];
-        for byte in 0..8 {
-            let square = (0..8).fold(0, |x, step| x | (numbers[8 * byte + step] >> (8 * group) & 0xFF) << (8 * step));
+        let mut eight = [Wave::LOW; 8];
+        for (byte, steps) in numbers.as_chunks::<8>().0.iter().enumerate() {
+            let (word, at) = (byte / 8, byte % 8 * 8);
+            let square = steps.iter().enumerate().fold(0, |x, (step, number)| x | (number >> (8 * group) & 0xFF) << (8 * step));
             let square = transpose(square);
-            eight.iter_mut().enumerate().for_each(|(i, wave)| *wave |= (square >> (8 * i) & 0xFF) << (8 * byte));
+            eight.iter_mut().enumerate().for_each(|(i, wave)| wave.0[word] |= (square >> (8 * i) & 0xFF) << at);
         }
         eight.iter().enumerate().take(count - 8 * group).for_each(|(i, wave)| each(8 * group + i, *wave));
     }
@@ -88,16 +91,16 @@ const INPUT: std::ops::Range<usize> = 23..39;
 const MAC_RESETS: std::ops::Range<usize> = 69..73;
 
 impl Waves {
-    fn numbers_of(&self, index: usize, range: std::ops::Range<usize>) -> [u64; 64] {
+    fn numbers_of(&self, index: usize, range: std::ops::Range<usize>) -> [u64; POSITIONS] {
         numbers(self.blocks[index].inputs[range].iter().map(|signal| self.wave[*signal as usize]))
     }
     /// Inputs of a block at one position.
     fn number_at(&self, index: usize, range: std::ops::Range<usize>, position: usize) -> u32 {
         let signals = self.blocks[index].inputs[range].iter().enumerate();
-        signals.fold(0, |number, (i, signal)| number | u32::from(bit(self.wave[*signal as usize], position)) << i)
+        signals.fold(0, |number, (i, signal)| number | u32::from(self.wave[*signal as usize].bit(position)) << i)
     }
     /// Steps at which a port of a block RAM is clocked and enabled.
-    fn enabled(&self, index: usize, port: usize) -> u64 {
+    fn enabled(&self, index: usize, port: usize) -> Wave {
         let block = &self.blocks[index];
         let enables = if port == 0 { 11..13 } else { 24..26 };
         let steps = self.domains[block.domains[port] as usize].steps;
@@ -105,28 +108,21 @@ impl Waves {
     }
 
     /// Gives the outputs what was read at the steps in `taken`; they keep it in between.
-    fn hold(&mut self, index: usize, taken: u64, numbers: &[u64; 64]) {
-        let mut known = taken << 1 | 1;
-        let mut open = [0; 6];
-        for (stage, open) in open.iter_mut().enumerate() {
-            *open = !known;
-            known |= known << (1 << stage);
-        }
+    fn hold(&mut self, index: usize, taken: Wave, numbers: &[u64; POSITIONS]) {
+        let gaps = Wave::gaps(taken.later(1) | Wave::only(0));
         let count = self.blocks[index].outputs.len();
-        let mut waves = [0; 64];
-        if taken != 0 {
+        let mut waves = [Wave::LOW; 64];
+        if !taken.is_low() {
             waves_of(numbers, count, |i, wave| waves[i] = wave);
         }
         for (i, wave) in waves.iter().enumerate().take(count) {
-            let mut wave = (wave & taken) << 1 | self.blocks[index].out >> i & 1;
-            for (stage, open) in open.iter().enumerate() {
-                wave |= wave << (1 << stage) & open;
-            }
+            let mut wave = (*wave & taken).later(1);
+            wave.0[0] |= self.blocks[index].out >> i & 1;
             let signal = self.blocks[index].outputs[i];
-            self.store_output(signal, wave);
+            self.store_output(signal, wave.fill(&gaps));
         }
     }
-    fn store_output(&mut self, signal: u32, wave: u64) {
+    fn store_output(&mut self, signal: u32, wave: Wave) {
         // outputs that nobody reads are the constant low
         if signal > 1 {
             self.store(signal, wave);
@@ -136,20 +132,17 @@ impl Waves {
     pub(super) fn read(&mut self, index: usize) {
         self.blocks[index].touched = true;
         let taken = self.enabled(index, 0);
-        let mut result = [0; 64];
+        let mut result = [0; POSITIONS];
         let mut rows = [0; 4];
-        if taken != 0 {
+        if !taken.is_low() {
             let ports = self.numbers_of(index, READ);
             let BlockState { model: Model::Ram(ram), log, .. } = &self.blocks[index] else { return };
-            let mut left = taken;
-            while left != 0 {
-                let step = left.trailing_zeros();
-                left &= left - 1;
-                let port = ports[step as usize] as u32;
+            for step in taken.positions() {
+                let port = ports[step] as u32;
                 let row = port & 0xFF;
                 rows[(row >> 6) as usize] |= 1 << (row & 63);
-                let word = log.read(step, row, ram.words[row as usize]);
-                result[step as usize] = u64::from(ram.select(port, word));
+                let word = log.read(step as u32, row, ram.words[row as usize]);
+                result[step] = u64::from(ram.select(port, word));
             }
         }
         let log = &mut self.blocks[index].log;
@@ -159,23 +152,21 @@ impl Waves {
 
     pub(super) fn write(&mut self, index: usize) {
         self.blocks[index].touched = true;
-        let mut taken = self.enabled(index, 1);
-        if taken == 0 && self.blocks[index].log.writes.is_empty() {
+        let taken = self.enabled(index, 1);
+        if taken.is_low() && self.blocks[index].log.writes.is_empty() {
             return;
         }
         let mut writes = Vec::new();
         let mut rows = [0; 4];
-        if taken != 0 {
+        if !taken.is_low() {
             let (ports, data) = (self.numbers_of(index, WRITE), self.numbers_of(index, DATA));
             let Model::Ram(ram) = &self.blocks[index].model else { return };
-            while taken != 0 {
-                let step = taken.trailing_zeros();
-                taken &= taken - 1;
-                let port = ports[step as usize] as u32;
-                let (value, mask) = ram.lanes_written(port, data[step as usize] as u32);
+            for step in taken.positions() {
+                let port = ports[step] as u32;
+                let (value, mask) = ram.lanes_written(port, data[step] as u32);
                 let row = port & 0xFF;
                 rows[(row >> 6) as usize] |= 1 << (row & 63);
-                writes.push(Write { step, address: row, value, mask });
+                writes.push(Write { step: step as u32, address: row, value, mask });
             }
         }
         let block = &mut self.blocks[index];
@@ -202,24 +193,22 @@ impl Waves {
 
     fn evaluate_spram(&mut self, index: usize) {
         let steps = self.domains[self.blocks[index].domains[0] as usize].steps;
-        let mut result = [0; 64];
-        let mut taken = 0;
+        let mut result = [0; POSITIONS];
+        let mut taken = Wave::LOW;
         let mut log = std::mem::take(&mut self.blocks[index].log);
         log.writes.clear();
-        if steps != 0 {
+        if !steps.is_low() {
             let (controls, data) = (self.numbers_of(index, CONTROL), self.numbers_of(index, INPUT));
-            let mut left = steps;
-            while left != 0 {
-                let step = left.trailing_zeros();
-                left &= left - 1;
+            for step in steps.positions() {
                 let Model::Spram(ram) = &self.blocks[index].model else { return };
-                let action = Spram::action(controls[step as usize] as u32, data[step as usize] as u32);
-                if let Some(word) = action.word(|address| log.read(step, address, ram.words[(address & 0x3FFF) as usize])) {
-                    result[step as usize] = u64::from(word);
-                    taken |= 1 << step;
+                let action = Spram::action(controls[step] as u32, data[step] as u32);
+                let at = step as u32;
+                if let Some(word) = action.word(|address| log.read(at, address, ram.words[(address & 0x3FFF) as usize])) {
+                    result[step] = u64::from(word);
+                    taken |= Wave::only(step);
                 }
                 if let Some((address, value, mask)) = action.write() {
-                    log.writes.push(Write { step, address, value, mask });
+                    log.writes.push(Write { step: at, address, value, mask });
                 }
             }
         }
@@ -233,18 +222,18 @@ impl Waves {
         let Model::Mac(base) = &self.blocks[index].model else { return };
         let is_registered = self.blocks[index].is_registered;
         let mut mac = base.clone();
-        let mut result = [0; 64];
+        let mut result = [0; POSITIONS];
         let mut fresh = true;
         for position in 0..=self.steps {
             let at = |position: usize| [0, 1, 2].map(|i| words[i][position] as u32);
             let same = !fresh && at(position) == at(position - 1);
             result[position] = if same { result[position - 1] } else { mac.outputs(at(position)) };
-            fresh = is_registered && position < self.steps && bit(steps, position) && mac.clock(at(position));
+            fresh = is_registered && position < self.steps && steps.bit(position) && mac.clock(at(position));
         }
         let last = result[self.steps];
         result[self.steps..].fill(last);
         let count = self.blocks[index].outputs.len();
-        let mut waves = [0; 64];
+        let mut waves = [Wave::LOW; 64];
         waves_of(&result, count, |i, wave| waves[i] = wave);
         for (i, wave) in waves.iter().enumerate().take(count) {
             let signal = self.blocks[index].outputs[i];
@@ -257,18 +246,16 @@ impl Waves {
     pub(super) fn commit_block(&mut self, index: usize) {
         self.blocks[index].touched = false;
         let here = self.here;
-        let steps = self.domains[self.blocks[index].domains[0] as usize].steps & low(here);
+        let steps = self.domains[self.blocks[index].domains[0] as usize].steps & Wave::first(here);
         if self.blocks[index].is_registered {
             // its resets do not wait for a clock, so they count at every position
-            let resets = self.blocks[index].inputs[MAC_RESETS].iter().fold(0, |all, signal| all | self.wave[*signal as usize]);
-            let mut left = steps | resets & low(here + 1);
-            while left != 0 {
-                let position = left.trailing_zeros() as usize;
-                left &= left - 1;
+            let resets =
+                self.blocks[index].inputs[MAC_RESETS].iter().fold(Wave::LOW, |all, signal| all | self.wave[*signal as usize]);
+            for position in (steps | resets & Wave::first(here + 1)).positions() {
                 let words = self.mac_words(index, position);
                 if let Model::Mac(mac) = &mut self.blocks[index].model {
                     mac.outputs(words);
-                    if bit(steps, position) {
+                    if steps.bit(position) {
                         mac.clock(words);
                     }
                 }
@@ -276,7 +263,7 @@ impl Waves {
         }
         let outputs = &self.blocks[index].outputs;
         let out = outputs.iter().enumerate().filter(|(_, signal)| **signal > 1);
-        let out = out.fold(0, |out, (i, signal)| out | u64::from(bit(self.wave[*signal as usize], here)) << i);
+        let out = out.fold(0, |out, (i, signal)| out | u64::from(self.wave[*signal as usize].bit(here)) << i);
         let block = &mut self.blocks[index];
         block.out = out;
         let writes = block.log.writes.drain(..).take_while(|write| (write.step as usize) < here);
@@ -313,7 +300,7 @@ impl Waves {
         let outputs = || {
             let wired = block.outputs.iter().enumerate().filter(|(_, signal)| **signal > 1);
             wired.fold((0, 0), |(all, out), (i, signal)| {
-                (all | 1_u64 << i, out | u64::from(bit(self.wave[*signal as usize], position)) << i)
+                (all | 1_u64 << i, out | u64::from(self.wave[*signal as usize].bit(position)) << i)
             })
         };
         let differs = |word: u16| {
@@ -375,11 +362,12 @@ mod tests {
 
     #[test]
     fn numbers_and_waves_are_two_views_of_the_same_bits() {
-        let waves: Vec<u64> = (0..37_u64).map(|i| (i + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15)).collect();
+        let random = |i: u64| (i + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let waves: Vec<Wave> = (0..37).map(|i| Wave(std::array::from_fn(|word| random(4 * i + word as u64)))).collect();
         let numbers = numbers(waves.iter().copied());
         for (position, number) in numbers.iter().enumerate() {
             for (index, wave) in waves.iter().enumerate() {
-                assert_eq!(number >> index & 1, wave >> position & 1);
+                assert_eq!(number >> index & 1 == 1, wave.bit(position));
             }
         }
         let mut seen = 0;
