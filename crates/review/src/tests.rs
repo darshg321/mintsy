@@ -97,7 +97,7 @@ fn a_net_in_pieces_cannot_be_ordered() {
     let loaded = kicad::load_with(&file, kicad::Source::Schematic, &kicad::Changes::default()).unwrap();
     let mut whole = Board::with("board", Layout::load(&file).unwrap(), &loaded);
     assert_eq!(whole.in_pieces.len(), loaded.copper.opens);
-    whole.in_pieces.truncate(0);
+    whole.in_pieces.clear();
     assert_eq!(of(&review(&whole, &maker("jlcpcb"), &Wish::default()), "not-connected"), None);
     whole
         .in_pieces

@@ -4,6 +4,7 @@ use crate::numbers::Numbers;
 use crate::{Area, Basis, Place, Remark, Sure, Verdict};
 use kicad::layout::NetId;
 use physics::Unit;
+use std::fmt::Write;
 
 /// The rule, for whoever has said it already in another way.
 pub const PULL_UPS: &str = "i2c-pull-ups";
@@ -48,10 +49,10 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
         physics::readable(ALLOWED, Unit::Second)
     );
     if let Some(plug) = plugs.first() {
-        why += &format!(" A module in {plug} may bring its own.");
+        let _ = write!(why, " A module in {plug} may bring its own.");
     }
     let places = bare.iter().map(|id| {
-        let at = board.circuit.nets[*id].pads.first().map(|pad| board.layout.pads[*pad].at).unwrap_or_default();
+        let at = board.circuit.nets[*id].pads.first().map_or_default(|pad| board.layout.pads[*pad].at);
         Place { nets: vec![board.layout.nets[*id].clone()], ..Place::at(at) }
     });
     out.push(

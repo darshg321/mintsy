@@ -33,6 +33,8 @@ fn distance_of_capacitors(numbers: &Numbers, out: &mut Vec<Remark>) {
     // the distance to the nearest, whether the current is known, and the pin
     let mut far: Vec<(f64, bool, Place)> = Vec::new();
     let mut none: Vec<Place> = Vec::new();
+    // all of them at the input of a regulator, which gets by with the capacitors of what feeds it, if that is near
+    let mut are_inputs = true;
     for (id, net) in board.circuit.nets.iter().enumerate().filter(|(_, net)| net.role == Role::Supply) {
         let at = |pad: &usize| board.layout.pads[*pad].at;
         let capacitors: Vec<Point> = net.pads.iter().filter(|pad| numbers.class(**pad) == Class::Capacitor).map(at).collect();
@@ -58,6 +60,11 @@ fn distance_of_capacitors(numbers: &Numbers, out: &mut Vec<Remark>) {
                 .map(|pad| board.part_name(board.layout.part_of(&board.layout.pads[*pad])))
                 .collect();
             parts.dedup();
+            are_inputs &= pads.iter().all(|pad| {
+                let part = board.layout.pads[*pad].part;
+                let known = board.circuit.known.get(&board.layout.parts[part].reference);
+                demand.through.contains(&part) || known.is_some_and(|known| known.category == "regulators")
+            });
             none.push(Place { parts, nets: vec![board.layout.nets[id].clone()], ..Place::at(board.layout.pads[*first].at) });
         }
         for pad in pads {
@@ -76,10 +83,17 @@ fn distance_of_capacitors(numbers: &Numbers, out: &mut Vec<Remark>) {
     }
     if !none.is_empty() {
         let title = format!("Supplies of chips without any capacitor: {}", none.len());
-        let why = "Between the pins of a chip and its regulator lie some hundred nanohenries: without a capacitor on the board its supply \
-                   breaks down with every jump of its current. Every datasheet asks for at least one.";
+        let (verdict, why) = if are_inputs {
+            let why = "Only regulators take from them. Their datasheets ask for a capacitor at the input, or the output can swing; a source close \
+                       by with one of its own can do.";
+            (Verdict::Minor, why)
+        } else {
+            let why = "Between the pins of a chip and its regulator lie some hundred nanohenries: without a capacitor on the board its supply \
+                       breaks down with every jump of its current. Every datasheet asks for at least one.";
+            (Verdict::Worth, why)
+        };
         out.push(
-            Remark::new("capacitor-none", Area::Supplies, Verdict::Worth, title, why)
+            Remark::new("capacitor-none", Area::Supplies, verdict, title, why)
                 .improve("Put at least 100 nF beside each chip, and 1 to 10 uF for the supply.")
                 .sure(Sure::Certain, Basis::Drawing)
                 .source("H. Ott, Electromagnetic Compatibility Engineering, 11.4; datasheets of the chips")

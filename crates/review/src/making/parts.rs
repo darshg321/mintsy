@@ -128,6 +128,9 @@ fn body(board: &Board, index: usize) -> Option<Shape> {
     Some(Shape::polygon(vec![a, Point::new(b.x, a.y), b, Point::new(a.x, b.y)], 0.0))
 }
 
+/// Parts and their placement vary by about this much, in millimetres.
+const VARIES: f64 = 0.2;
+
 /// Pairs whose bodies meet, not only the air around them. Only for parts that stand straight, whose box is their body.
 fn bodies(check: &mut Check, overlaps: &[(f64, [usize; 2], Place)]) {
     let board = check.board;
@@ -146,8 +149,6 @@ fn bodies(check: &mut Check, overlaps: &[(f64, [usize; 2], Place)]) {
         return;
     }
     hits.sort_by(|a, b| b.value.unwrap_or(0.0).total_cmp(&a.value.unwrap_or(0.0)));
-    /// Parts and their placement vary by about this much.
-    const VARIES: f64 = 0.2;
     let title = format!("Pairs of parts whose bodies overlap: {}", hits.len());
     let is_clear = hits[0].value.unwrap_or(0.0) > VARIES;
     let why = if is_clear {

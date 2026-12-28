@@ -1,6 +1,7 @@
 //! What the running board showed beats what was computed for it.
 use crate::{Area, Basis, Board, Open, Place, Remark, Seen, Sure, Verdict};
 use physics::Unit;
+use std::fmt::Write;
 
 /// Corrects the remarks that a run with the copper in the circuit has answered, and adds what only it knows.
 pub fn apply(board: &Board, open: &[Open], remarks: &mut Vec<Remark>) {
@@ -40,8 +41,10 @@ fn disturbed(board: &Board, seen: &Seen, seconds: f64, remarks: &mut Vec<Remark>
                 remarks.iter_mut().find(|old| old.rule == rule && old.verdict <= Verdict::Minor && !is_answered(old))
         {
             let by = old.places.first().and_then(|place| place.nets.first()).cloned().unwrap_or_default();
-            old.reason +=
-                &format!(" In {seconds:.1} s with its programs nothing was sent on {by}, so the run does not answer it.");
+            let _ = write!(
+                old.reason,
+                " In {seconds:.1} s with its programs nothing was sent on {by}, so the run does not answer it."
+            );
             continue;
         }
         let remark = if crossed.is_empty() {

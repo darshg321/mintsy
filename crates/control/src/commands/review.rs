@@ -114,13 +114,13 @@ fn readings(world: &mut World) -> Run {
         run.amps.insert(part.reference.clone(), reading.pins.into_iter().map(|pin| (pin.number, pin.amps)).collect());
     }
     if let Some(copper) = world.board().copper_run() {
-        see(world, copper, &mut run);
+        see(world, &copper, &mut run);
     }
     run
 }
 
 /// What the wires did: disturbed inputs, sagging supplies, clocks, and the field against the limit.
-fn see(world: &mut World, copper: board::CopperRun, run: &mut Run) {
+fn see(world: &mut World, copper: &board::CopperRun, run: &mut Run) {
     let board = world.board();
     let net = |id| board.net_name(id).to_owned();
     let disturbed = copper.disturbed.iter().map(|own| review::Disturbed {
