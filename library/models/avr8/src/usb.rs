@@ -336,9 +336,8 @@ impl Device {
         } else if driven {
             if self.next_frame.is_none() {
                 self.next_frame = Some(now + FRAME_NS);
-                if self.registers[UDINT] & SUSPI != 0 {
-                    self.registers[UDINT] = self.registers[UDINT] & !SUSPI | WAKEUPI;
-                }
+                // "as soon as there are non-idle patterns on the data lines", suspended or not
+                self.registers[UDINT] = self.registers[UDINT] & !SUSPI | WAKEUPI;
             }
             self.silent = None;
         } else if self.next_frame.is_some() || self.silent.is_none() {
@@ -520,6 +519,9 @@ impl Usb {
     pub fn is_configured(&self) -> bool {
         self.wire.is_configured()
     }
+    fn is_frozen(&self) -> bool {
+        self.device.registers[USBCON] & FRZCLK != 0
+    }
     /// The port for a computer that looks at it now.
     pub fn at(&mut self, now: Ns) -> &mut dyn UsbFunction {
         self.now = self.now.max(now);
@@ -570,7 +572,8 @@ impl Soc {
     pub fn usb_connect(&mut self, plugged: bool, vbus: bool) {
         let (now, clock) = (self.ns(), self.usb_hz());
         let Some(usb) = &mut self.usb else { return };
-        let right = clock.is_some_and(|hz| hz.abs_diff(48_000_000) < 120_000);
+        // a suspended controller has no clock, and a sleeping one has its PLL off
+        let right = usb.is_frozen() || clock.is_some_and(|hz| hz.abs_diff(48_000_000) < 120_000);
         let wrong = plugged && vbus && usb.wants_bus() && !right;
         usb.connect(plugged && right, vbus, now);
         self.usb_schedule();
