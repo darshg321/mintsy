@@ -9,10 +9,11 @@ use std::collections::VecDeque;
 pub(crate) const PLAY_TIMERS: PartId = PartId(u32::MAX - 3);
 /// Output resistance of a pin that sends.
 const OUTPUT_OHMS: f64 = 30.0;
-/// Half a clock on an I2C bus. The calls do not say how fast it runs; a byte at 400 kHz always fits between two of them.
-const I2C_HALF: Ns = 1_250;
-/// Data changes this long after the clock went low.
+/// Data on an I2C bus change this long after the clock went low, or after a quarter of a clock if that is less.
 const I2C_HOLD: Ns = 300;
+
+/// Speed of an I2C bus whose master did not name one.
+const I2C_HERTZ: u32 = 400_000;
 
 /// A pin whose characters, bursts or I2C bits are on their way over the wire.
 pub(crate) struct Play {
@@ -45,9 +46,9 @@ impl Core {
     /// Counts the pins that want anything, so that boards without one pay a single comparison.
     pub fn set_wants(&mut self, pin: PinId, change: impl FnOnce(&mut PinInfo)) {
         let info = &mut self.pin_info[pin.0 as usize];
-        let before = info.wants_edges || info.wants_bits;
+        let before = info.hears_bits();
         change(info);
-        let after = info.wants_edges || info.wants_bits;
+        let after = info.hears_bits();
         self.edge_pins = self.edge_pins + u32::from(after) - u32::from(before);
     }
     /// Somebody on this wire, other than the sender, wants to hear characters and bursts as edges.
@@ -55,8 +56,8 @@ impl Core {
         self.edge_pins > 0 && self.wanted(signal, sender, |info| info.wants_edges)
     }
     /// The same for the bytes of SPI and I2C.
-    fn bits_wanted(&self, pins: [Option<PinId>; 2]) -> bool {
-        let wanted = |pin: PinId| self.wanted(self.signal(pin), pin, |info| info.wants_edges || info.wants_bits);
+    pub fn bits_wanted(&self, pins: [Option<PinId>; 2]) -> bool {
+        let wanted = |pin: PinId| self.wanted(self.signal(pin), pin, PinInfo::hears_bits);
         self.edge_pins > 0 && pins.into_iter().flatten().any(wanted)
     }
     fn wanted(&self, signal: u32, sender: PinId, wants: impl Fn(&PinInfo) -> bool) -> bool {
@@ -81,6 +82,15 @@ impl Fabric {
     /// SPI and I2C bytes at this pin arrive bit by bit, as level changes. `want_edges` includes this.
     pub fn want_bits(&mut self, pin: PinId, on: bool) {
         self.core.set_wants(pin, |info| info.wants_bits = on);
+    }
+
+    /// Speed of the I2C bus whose master has its clock at this pin, for those who follow it edge by edge.
+    pub fn i2c_rate(&mut self, scl: Option<PinId>, hz: u32) {
+        let Some(scl) = scl.filter(|_| hz > 0) else { return };
+        match self.i2c_rates.iter_mut().find(|(clock, _)| *clock == scl) {
+            Some((_, old)) => *old = hz,
+            None => self.i2c_rates.push((scl, hz)),
+        }
     }
 
     // ---- characters, bursts and I2C, in their own time ------------------------------------------------------
@@ -108,7 +118,8 @@ impl Fabric {
         }
         let start = self.core.plays.iter().filter(|play| [scl, sda].contains(&play.sender)).filter_map(|play| play.edges.back());
         let start = start.map(|(at, _)| *at).fold(self.core.now, Ns::max);
-        let at = |half: u64| start + half * I2C_HALF;
+        let hz = self.i2c_rates.iter().find(|(clock, _)| *clock == scl).map_or(I2C_HERTZ, |(_, hz)| *hz);
+        let (at, hold) = (|half: u64| start + half * 500_000_000 / u64::from(hz), I2C_HOLD.min(250_000_000 / u64::from(hz)));
         // the clock line plays from before the first edge of the data line until after its last, see `is_played`
         let (clock, data) = match what {
             I2cMove::Start if again => (vec![(at(1), true), (at(3), false)], vec![(at(0), true), (at(2), false)]),
@@ -116,7 +127,7 @@ impl Fabric {
             I2cMove::Byte { value, taken } => {
                 let bit = |n: u64| if n < 8 { value << n & 0x80 != 0 } else { !taken };
                 let clock = (0..9).flat_map(|n| [(at(2 * n + 1), true), (at(2 * n + 2), false)]).collect();
-                (clock, (0..9).map(|n| (at(2 * n) + I2C_HOLD, bit(n))).chain([(at(18) + I2C_HOLD, true)]).collect())
+                (clock, (0..9).map(|n| (at(2 * n) + hold, bit(n))).chain([(at(18) + hold, true)]).collect())
             }
             I2cMove::Stop => (vec![(at(1), true), (at(3), true)], vec![(at(0), false), (at(2), true)]),
         };
@@ -168,12 +179,12 @@ impl Fabric {
     }
 
     // ---- SPI, at once --------------------------------------------------------------------------------------
-    /// Clocks a byte over the wires bit by bit if somebody wants that, and returns what arrived at `miso`. It all happens
+    /// Clocks a byte over the wires bit by bit, for those who want that, and returns what arrived at `miso`. It all happens
     /// within the call, because the caller needs the answer; the edges are stamped with the times they belong to, beginning
     /// with the time of the call. Bytes that are handed over faster than they travel follow each other without a gap.
     pub(crate) fn play_spi(&mut self, pins: [Option<PinId>; 3], value: u8, hz: u32, mode: u8) -> Option<u8> {
         let [sck, mosi, miso] = pins;
-        let sck = sck.filter(|_| self.core.bits_wanted([sck, mosi]))?;
+        let sck = sck?;
         let (stamp, signal) = (self.core.at, self.core.signal(sck));
         let start = self.after_spi(sck).unwrap_or(stamp);
         let time = |half: u64| start + half * 500_000_000 / u64::from(hz.max(1));
