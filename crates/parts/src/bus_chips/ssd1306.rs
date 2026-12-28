@@ -5,7 +5,7 @@
 //! module the right way up: with segments and rows remapped (`A1`, `C8`), as every driver sets them.
 use super::shell::{self, Device, Io};
 use super::unknown;
-use board::{Level, Ns, Part, PartSpec, PinId, Screen, Severity};
+use board::{Kind, Level, Ns, Part, PartSpec, PinId, Screen, Severity};
 use library::Figures;
 use serde_json::{Value, json};
 
@@ -228,8 +228,8 @@ impl Ssd1306 {
             }
             0x26 | 0x27 | 0x29 | 0x2A => {
                 if set.scroll.on {
-                    io.warn("display-scroll-setup", |name| {
-                        format!("{name}: scrolling is set up while it runs; stop it first (command 2E, datasheet 10.2.1)")
+                    io.warn(Kind::Signal, |name| {
+                        format!("{name}: scrolling is set up while it runs, which its datasheet forbids")
                     });
                 }
                 let vertical = if command[0] >= 0x29 { usize::from(command[5] & 0x3F) } else { 0 };
@@ -277,7 +277,7 @@ impl Ssd1306 {
             0xD9 => set.precharge = value,
             0xDA => (set.alternate, set.swapped) = (value & 0x10 != 0, value & 0x20 != 0),
             0xDB | 0xE3 => {}
-            other => io.tell(Severity::Info, "display-command-unknown", |name| {
+            other => io.tell(Severity::Info, Kind::Signal, |name| {
                 format!("{name} got the command 0x{other:02X}, which its datasheet does not list")
             }),
         }
@@ -287,7 +287,7 @@ impl Ssd1306 {
     fn data_byte(&mut self, io: &mut Io, value: u8) {
         let set = &mut self.settings;
         if set.scroll.on {
-            io.warn("display-written-while-scrolling", |name| {
+            io.warn(Kind::Signal, |name| {
                 format!("{name}: its memory is written while it scrolls, which the datasheet forbids (10.2.4)")
             });
         }
@@ -370,12 +370,7 @@ impl Ssd1306 {
     fn draw(&mut self, io: &mut Io) {
         let lit = self.settings.on && !self.held_in_reset && self.has_panel_voltage(io);
         if self.settings.on && !lit && !self.held_in_reset && !std::mem::replace(&mut self.dark_reported, true) {
-            io.warn("display-no-panel-voltage", |name| {
-                format!(
-                    "{name} is switched on but stays dark: nothing supplies the panel voltage. The charge pump needs the \
-                     command 8D 14 before AF"
-                )
-            });
+            io.warn(Kind::Power, |name| format!("{name} is switched on but stays dark: nothing supplies its panel voltage"));
         }
         // the light follows the current, which follows the contrast; the eye and the picture format do not (gamma 2.2)
         let brightness = 255.0 * ((f64::from(self.settings.contrast) + 1.0) / 256.0).powf(1.0 / 2.2);
@@ -485,9 +480,7 @@ impl Device for Ssd1306 {
         match self.data_command.map(|pin| io.level(pin)) {
             Some(Level::High) => self.data_byte(io, mosi),
             Some(Level::Low) => self.command_byte(io, mosi),
-            _ => io.warn("display-dc-floating", |name| {
-                format!("{name}: its D/C pin floats, so it cannot tell commands from picture data")
-            }),
+            _ => io.warn(Kind::Level, |name| format!("{name}: its D/C pin floats, so it cannot tell commands from picture data")),
         }
         0xFF
     }

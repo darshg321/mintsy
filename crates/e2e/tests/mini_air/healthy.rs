@@ -24,7 +24,7 @@ fn supplies_are_at_their_nominal_voltage() {
 fn the_only_error_is_the_capacitor_that_is_really_wrong() {
     let Some(board) = boards::healthy() else { return };
     let bad: Vec<_> = board.checks.iter().chain(&board.findings).filter(|f| f.severity > Severity::Info).collect();
-    assert!(!bad.is_empty() && bad.iter().all(|f| f.code == "capacitor-voltage" && f.refs[0] == "C11"), "{bad:#?}");
+    assert!(!bad.is_empty() && bad.iter().all(|f| f.kind == board::Kind::Limits && f.is_about("C11")), "{bad:#?}");
 }
 
 #[test]

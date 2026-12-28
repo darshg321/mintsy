@@ -48,13 +48,13 @@ impl Bench {
 #[test]
 fn an_enable_pin_without_a_pull_up_keeps_the_chip_off() {
     let (state, codes) = module(&[], None).after(50);
-    assert_eq!((state.as_str(), &codes[..]), ("enable pin floating", &["mcu-enable-floating"][..]));
+    assert_eq!((state.as_str(), &codes[..]), ("enable pin floating", &["level"][..]));
 }
 
 #[test]
 fn a_low_enable_pin_keeps_the_chip_off() {
     let (state, codes) = module(&[PULL_UP, ("EN", "GND", 100.0)], None).after(50);
-    assert_eq!((state.as_str(), &codes[..]), ("held in reset", &["mcu-disabled"][..]));
+    assert_eq!((state.as_str(), &codes[..]), ("held in reset", &["silent"][..]));
 }
 
 /// 10 kOhm and 1 uF get to 0.75 of the supply after 13.9 ms.
@@ -62,23 +62,23 @@ fn a_low_enable_pin_keeps_the_chip_off() {
 fn the_capacitor_at_the_enable_pin_delays_the_start() {
     let mut bench = module(&[PULL_UP], None);
     assert_eq!(bench.after(13).0, "starting");
-    assert_eq!(bench.after(3), ("empty".to_owned(), vec!["mcu-empty"]));
+    assert_eq!(bench.after(3), ("empty".to_owned(), vec!["program"]));
 }
 
 #[test]
 fn a_low_gpio0_is_reported_as_download_mode() {
     let firmware = Firmware::default();
     let (_, codes) = module(&[PULL_UP, ("GPIO0", "GND", 1e3)], Some(&firmware)).after(20);
-    assert!(codes.contains(&"mcu-download-mode"), "{codes:?}");
+    assert!(codes.contains(&"program"), "{codes:?}");
     let (_, codes) = module(&[PULL_UP], Some(&firmware)).after(20); // its own pull-up is enough
-    assert!(!codes.contains(&"mcu-download-mode"), "{codes:?}");
+    assert!(!codes.contains(&"program"), "{codes:?}");
 }
 
 #[test]
 fn a_high_gpio45_starves_the_flash() {
     let firmware = Firmware::default();
     let (_, codes) = module(&[PULL_UP, ("GPIO45", "3V3", 1e3)], Some(&firmware)).after(20);
-    assert!(codes.contains(&"mcu-vdd-spi"), "{codes:?}");
+    assert!(codes.contains(&"program"), "{codes:?}");
 }
 
 #[test]

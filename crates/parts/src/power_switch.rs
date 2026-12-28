@@ -1,5 +1,5 @@
 //! Load switches with a current limit, and voltage supervisors.
-use board::{Branch, Ctx, Ns, Part, PartSpec, PinId, Severity};
+use board::{Branch, Ctx, Kind, Ns, Part, PartSpec, PinId, Severity};
 use serde_json::{Value, json};
 
 const MS: f64 = 1e6;
@@ -138,7 +138,7 @@ impl Part for LoadSwitch {
         if self.mode == Mode::Limiting {
             let (limit, volts) = (self.amps_max, ctx.volts(pins.output).unwrap_or(0.0));
             let cause = ctx.where_current_goes(pins.output);
-            ctx.report(Severity::Error, "supply-short", &[&name, &net], || {
+            ctx.report(Severity::Error, Kind::Power, &[&name, &net], || {
                 format!("{net} is shorted or overloaded: {name} is in current limit ({limit:.2} A) and only reaches {volts:.2} V{cause}")
             });
         }
@@ -150,7 +150,7 @@ impl Part for LoadSwitch {
         self.waiting = false;
         if self.enable_floats(ctx) {
             let name = ctx.reference();
-            ctx.report(Severity::Warning, "enable-floating", &[&name], || {
+            ctx.report(Severity::Warning, Kind::Level, &[&name], || {
                 format!("the enable pin of {name} floats, so nothing decides whether it is on. It is taken as off here")
             });
         }
@@ -274,7 +274,7 @@ impl Part for Supervisor {
         if self.asserted && !self.counting {
             let (name, limit) = (ctx.reference(), self.volts + self.hysteresis);
             let (supply, reset) = (ctx.net_name(supply), ctx.net_name(reset));
-            ctx.report(Severity::Warning, "supervisor-holds-reset", &[&name, &supply], || {
+            ctx.report(Severity::Warning, Kind::Silent, &[&name, &supply], || {
                 format!("{name} holds {reset} in reset: {supply} is at {volts:.2} V and it waits for {limit:.2} V")
             });
         }

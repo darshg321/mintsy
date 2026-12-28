@@ -10,7 +10,7 @@ use crate::gpio::{Drive, signal};
 use crate::interrupt::source;
 use crate::memory::Memory;
 use crate::soc::{Soc, Unit};
-use board::{I2cResult, Level, PinId, Severity};
+use board::{I2cResult, Kind, Level, PinId, Severity};
 
 // I2C_CTR_REG
 const SDA_FORCE_OUT: u32 = 1;
@@ -320,10 +320,8 @@ impl Soc {
         let wrong = control & SDA_FORCE_OUT != 0 && !self.gpio.is_open_drain(signal::I2C_SDA + n * 2);
         if wrong {
             let (chip, name) = (self.name.clone(), format!("I2C{n}"));
-            self.fabric.report(Severity::Error, "i2c-push-pull", &[&chip, &name], || {
-                format!(
-                    "the firmware sets the {name} data pin of {chip} to push-pull; it must be open-drain, or no chip can answer"
-                )
+            self.fabric.report(Severity::Error, Kind::Conflict, &[&chip, &name], || {
+                format!("the {name} data pin of {chip} drives the wire high instead of letting go, so no chip can answer")
             });
         }
         wrong

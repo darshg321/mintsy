@@ -29,6 +29,13 @@ pub fn place(kind: &BlockKind, index: usize) -> (usize, usize, usize) {
 
 pub const WORDS: usize = 3;
 
+/// Whatever of these a circuit has.
+pub(crate) enum Model {
+    Ram(Ram),
+    Spram(Spram),
+    Mac(Mac),
+}
+
 pub struct Ram {
     read_mode: u8,
     write_mode: u8,
@@ -55,9 +62,13 @@ impl Ram {
         if port >> 11 & 3 != 3 {
             return None;
         }
-        let bits = self.words[(port & 0xFF) as usize] & lanes(self.read_mode, port);
+        Some(self.select(port, self.words[(port & 0xFF) as usize]))
+    }
+    /// What a read at `port` makes of the stored word.
+    pub fn select(&self, port: u32, word: u16) -> u16 {
+        let bits = word & lanes(self.read_mode, port);
         // each group of 2, 4 or 8 bits is one output, in the middle of the group
-        Some(match self.read_mode {
+        match self.read_mode {
             0 => bits,
             1 => (bits | bits >> 1) & 0x5555,
             2 => {
@@ -69,20 +80,24 @@ impl Ram {
                 let fours = pairs | pairs >> 2;
                 ((fours | fours >> 4) & 0x0101) << 3
             }
-        })
+        }
+    }
+    /// The new bits of the stored word that a write brings, and which they are.
+    pub fn lanes_written(&self, port: u32, data_and_mask: u32) -> (u16, u16) {
+        let (data, mask) = (data_and_mask as u16, (data_and_mask >> 16) as u16);
+        match self.write_mode {
+            0 => (data, !mask),
+            1 => ((data & 0x5555) * 3, lanes(1, port)),
+            2 => ((data >> 1 & 0x1111) * 15, lanes(2, port)),
+            _ => ((data >> 3 & 0x0101) * 255, lanes(3, port)),
+        }
     }
     /// True when the contents changed.
     pub fn write(&mut self, port: u32, data_and_mask: u32) -> bool {
         if port >> 11 & 3 != 3 {
             return false;
         }
-        let (data, mask) = (data_and_mask as u16, (data_and_mask >> 16) as u16);
-        let (spread, enabled) = match self.write_mode {
-            0 => (data, !mask),
-            1 => ((data & 0x5555) * 3, lanes(1, port)),
-            2 => ((data >> 1 & 0x1111) * 15, lanes(2, port)),
-            _ => ((data >> 3 & 0x0101) * 255, lanes(3, port)),
-        };
+        let (spread, enabled) = self.lanes_written(port, data_and_mask);
         let word = &mut self.words[(port & 0xFF) as usize];
         let new = *word & !enabled | spread & enabled;
         std::mem::replace(word, new) != new
@@ -100,29 +115,74 @@ impl Default for Spram {
     }
 }
 
+/// What a clock edge makes an SPRAM do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Nothing,
+    Read(u32),
+    /// Address, data, and which bits are written.
+    Write(u32, u16, u16),
+    /// The outputs are low.
+    Sleep,
+    /// The same, and nothing is left of the contents.
+    Off,
+}
+
+impl Action {
+    /// The new outputs, or `None` when they stay. `stored` is the contents.
+    pub fn word(self, stored: impl Fn(u32) -> u16) -> Option<u16> {
+        match self {
+            Self::Read(address) => Some(stored(address)),
+            Self::Sleep | Self::Off => Some(0),
+            Self::Nothing | Self::Write(..) => None,
+        }
+    }
+    /// Address, new data, and the bits that change; the address may be `Spram::EVERYWHERE`.
+    pub fn write(self) -> Option<(u32, u16, u16)> {
+        match self {
+            Self::Write(address, value, mask) => Some((address, value, mask)),
+            Self::Off => Some((Spram::EVERYWHERE, 0, u16::MAX)),
+            _ => None,
+        }
+    }
+}
+
 impl Spram {
-    /// The new outputs, or `None` when they stay.
-    pub fn clock(&mut self, control: u32, data: u32) -> Option<u16> {
+    pub const EVERYWHERE: u32 = u32::MAX;
+
+    pub fn action(control: u32, data: u32) -> Action {
         let bit = |n: u32| control >> n & 1 == 1;
         let [write, select, standby, sleep, power] = [18, 19, 20, 21, 22].map(bit);
-        if sleep || !power {
-            // "This signal when driven low, shuts down the power to the SPRAM": nothing is left
-            if !power {
-                self.words.fill(0);
+        let address = control & 0x3FFF;
+        if !power {
+            // "This signal when driven low, shuts down the power to the SPRAM"
+            Action::Off
+        } else if sleep {
+            Action::Sleep
+        } else if standby || !select {
+            // section 3.2: the outputs do not change in standby
+            Action::Nothing
+        } else if write {
+            let mask = (0..4).fold(0, |m, n| if control >> (14 + n) & 1 == 1 { m | 0xF << (4 * n) } else { m });
+            Action::Write(address, data as u16, mask)
+        } else {
+            Action::Read(address)
+        }
+    }
+
+    /// The new outputs, or `None` when they stay.
+    pub fn clock(&mut self, control: u32, data: u32) -> Option<u16> {
+        let action = Self::action(control, data);
+        let word = action.word(|address| self.words[address as usize]);
+        match action {
+            Action::Write(address, value, mask) => {
+                let word = &mut self.words[address as usize];
+                *word = *word & !mask | value & mask;
             }
-            return Some(0);
+            Action::Off => self.words.fill(0),
+            _ => {}
         }
-        // section 3.2: the outputs do not change in standby
-        if standby || !select {
-            return None;
-        }
-        let word = &mut self.words[(control & 0x3FFF) as usize];
-        if !write {
-            return Some(*word);
-        }
-        let mask = (0..4).fold(0, |m, n| if control >> (14 + n) & 1 == 1 { m | 0xF << (4 * n) } else { m });
-        *word = *word & !mask | data as u16 & mask;
-        None
+        word
     }
 }
 
@@ -197,12 +257,24 @@ impl MacSettings {
             b_signed: cell.is_set("B_SIGNED"),
         }
     }
+    /// Can a clock change what comes out? `carries`: somebody uses the carry outputs.
+    pub fn has_registers(&self, carries: bool) -> bool {
+        let halves = [&self.top, &self.bottom];
+        let adds = carries || halves.iter().any(|half| half.output == 0);
+        self.registers.contains(&true)
+            || self.top_product
+            || self.bottom_product
+            || self.middle_products
+            || self.full_product
+            || halves.iter().any(|half| half.output == 1 || adds && !half.loads)
+    }
     /// Do this one's cascade outputs go to `other`?
     pub fn feeds(&self, other: &Self) -> bool {
         self.x == other.x && self.y + 5 == other.y
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct Mac {
     settings: MacSettings,
     inputs: [u16; 4],

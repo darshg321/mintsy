@@ -1,5 +1,5 @@
 //! Operational amplifiers and comparators as ideal parts between two rails.
-use board::{Ctx, Ns, Part, PartSpec, PinId, Severity};
+use board::{Ctx, Kind, Ns, Part, PartSpec, PinId, Severity};
 use serde_json::{Value, json};
 
 /// Inputs closer together than this are equal. Above the 10 uV to which the solver keeps a rail and the signals on it.
@@ -169,7 +169,7 @@ impl Part for Amplifier {
                     continue;
                 }
                 let label = ctx.pin_label(pin);
-                ctx.report(Severity::Warning, "analog-input-floating", &[&name, &label], || {
+                ctx.report(Severity::Warning, Kind::Level, &[&name, &label], || {
                     format!("{label} floats: nothing gives it a DC level, so the output of this channel means nothing")
                 });
             }
@@ -189,7 +189,7 @@ impl Part for Amplifier {
             let limit = top - self.headroom;
             if let Some(volts) = lowest.filter(|volts| *volts > limit + 1e-3) {
                 let (label, net) = (ctx.pin_label(channel.plus), ctx.net_name(channel.plus));
-                ctx.report(Severity::Warning, "analog-input-range", &[&name, &label], || {
+                ctx.report(Severity::Warning, Kind::Limits, &[&name, &label], || {
                     format!(
                         "both inputs of channel {} of {name} are at {volts:.2} V or more ({net}), but it only works up to {limit:.2} V on \
                          this supply: its output cannot be trusted",

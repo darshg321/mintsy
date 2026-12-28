@@ -180,8 +180,14 @@ Supplies, sound, cards and USB devices. *Plug* marks a plug-in module, `[key]` a
 | `PowerPathCharger` | `IN` `OUT` `BAT` `GND` `TS` `CE` `EN1` `EN2` `ILIM` `ISET` `ITERM` `TMR` `TD` `SYSOFF` `PGOOD` `CHG` | figures of the BQ2407x entry |
 | `SdCard` (plug) | `VDD` `GND` `CLK` `CMD` `DAT0`..`DAT3`; SPI mode: `CMD` is DI, `DAT0` DO, `DAT3` CS | `folder` or `image`, `size_mb`, `sdsc`, `serial`, `start_us`, `read_us`, `write_us`, `[connected]`, `[save]` (image file to write) |
 | `UsbKeyboard` / `UsbMouse` / `UsbStick` (plugs) | `VBUS` `GND` `DP` `DM` `CC` | `low_speed`; `[type]` `[keys]` / `[move]` `[wheel]` `[buttons]` / `folder` or `image`, `size_mb`, `[save]`; `[connected]` |
+| `LinearCharger` | `VCC` `BAT` `GND` `PROG` `CE` `TEMP` `CHRG` `STDBY` | figures of the TP4056 entry; `three_state` for one status pin that also drives high |
+| `PtcFuse` | `1` `2` | `hold_amps`, `trip_amps`, `ohms_range`, `test_amps`, `test_seconds`, `volts_max`, `tripped_watts` |
 | `LiPo` (plug) | `POS` `NEG` `NTC` | `[level]` in percent, `[capacity_mah]`, `[speed]` (hours of battery life per hour), `[temperature_c]`, `[connected]`, `ohms`, `amps_max`, `protected` |
-
+| `I2sDac` | `AVDD` `DVDD` `CPVDD` `AGND` `DGND` `CPGND` `BCK` `LRCK` `DIN` `SCK` `FMT` `FLT` `DEMP` `XSMT` `OUTL` `OUTR` `LDOO` `VNEG` `CAPP` `CAPM` | figures of the PCM510xA entry |
+| `I2sAmp` | `VDD` `GND` `BCLK` `LRCLK` `DIN` `SD_MODE` `GAIN_SLOT` `OUTP` `OUTN` `NC` `EP` | figures of the MAX98357 entry, `left_justified` |
+| `SpeakerAmp` | `VDD` `PVDD` `GND` `PGND` `1IN+` `1IN-` `1OUT+` `1OUT-` `2IN+` .. `2OUT-` `SHDN` `MUTE` `VREF` | `gain` (volts per volt, both outputs together), `input_ohms`, `rest_share`, `rds_on`, `enable_pull_up`, `start_us` |
+| `PdmMic` / `I2sMic` | `VDD` `GND` `CLK` `DATA` `LR` / `VDD` `GND` `SCK` `WS` `SD` `LR` | `[sound_db]` (dB SPL, 0 = silence), `[tone_hz]`, `[sound_file]` (a WAV file instead of the tone), `[noise]` |
+| `Speaker` | `1` `2` | `ohms`, `watts`, `[connected]` |
 | `VgaMonitor` (plug) | `RED` `GREEN` `BLUE` `HSYNC` `VSYNC` `GND` | `line_khz`, `frame_hz`: ranges it takes, `[low, high]`; the picture is its `screen`, what it measures is in `describe` |
 
 Sensors, displays, expanders and memories on I2C and SPI (`crates/parts/src/bus_chips`, `crates/library/src/bus_chips.rs`).
@@ -292,8 +298,21 @@ A wire end is `REF.PAD` or a net name. Faults, on the command line or in the UI,
 
 ## Findings
 
-Stable codes, lower-case with dashes. Always name refs, and write the message for someone holding the board:
-what is wrong and what it will do.
+The kinds and what they mean are in "Third stage". In code (`crates/board/src/finding.rs`):
+
+```rust
+ctx.report(Severity::Warning, Kind::Limits, &[&name, &net], || {
+    Story::new(format!("{net} is outside of what {label} survives")).volts(&net, volts).shows("rated for", "-0.3 V to 3.6 V")
+});
+```
+
+- `refs` are parts, nets or pin labels. One finding is kept per kind and refs; repeats are counted, and a worse one replaces the
+  sentence. So use the same refs for the same trouble, and do not put numbers into them.
+- One plain sentence for someone holding the board: that something is wrong and with what. What was measured goes into the
+  evidence, not the exact mistake or its repair. A plain `String` is a story without evidence.
+- A supply that leaves parts without power is reported by the board itself (`supplies.rs`), once per net, and every finding about
+  parts behind it gets it as its `cause`.
+- Tests ask for the kind at the right part or net: `finding.brief() == "silent U3"`.
 
 ## Processors, programs and computers (second stage)
 
@@ -378,7 +397,11 @@ the byte is due; the answer comes back in `on_spi`.
 **Settings.** `Part::settings` lists what a page can offer to change: a switch, a number with its range and unit, a vector, a
 colour or a text, each a `key` of `Part::set` whose present value `describe` shows under the same name.
 
-**Sound** (`send_sound`, `on_sound`) follows wires, series resistors and coupling capacitors like video. **Displays** offer
+**Sound.** A processor hands its I2S controller's frames to `fabric.i2s_frames` in runs of a few milliseconds when they are
+over, and gets what the chips on the bus sent meanwhile; `fabric.pdm_bits` does the same for one-bit microphones. Behind a
+converter sound is a row of voltages, `ctx.send_sound` and `on_sound`: it follows wires, series resistors up to 220k and
+coupling capacitors, and `Sound::ohms` says what resistance it met. Voltages at rest are the solver's business, so an amplifier
+input without its coupling capacitor puts direct current on the speaker. Nobody plays I2S or PDM edge by edge yet. **Displays** offer
 `Part::screen`. **Voltages** that matter as such (a VGA DAC) are watched with `ctx.watch_volts`.
 
 The world outside reaches parts by reference: `fabric.set`, `usb`, `serial`, `screen`, `take_sound`, `contents`.
@@ -557,7 +580,7 @@ code of any crate except in tests, and everything board-specific is in `boards/<
   prints readings from SHT41, SGP40, TCS3400 and QMC6309 that match what the sensors were set to, once per second, on the
   USB serial port. The NFC tag then holds what the firmware really writes: a record that a phone reads as `http://darsh.app`
   followed by the bytes FE 00 00, because it announces 13 bytes of payload for 10 and uses prefix code 03 (`https://` is 04).
-  The simulator says so (`nfc-content`).
+  The simulator shows what the phone reads.
 - Test sketches do the same for the IMU, display, port expander, card, microphone and speakers.
 - USB and battery supply, charging, and both missing: the rails and the status LEDs follow.
 - Faults act as on a bench: SDA and SCL swapped, a missing pull-up, a sensor removed.

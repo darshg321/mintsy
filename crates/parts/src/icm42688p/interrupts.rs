@@ -4,7 +4,7 @@ use super::registers::{
     INTF_CONFIG5,
 };
 use super::{Icm42688p, PULSE_END, US};
-use board::{Ctx, Ns, PinId, Severity};
+use board::{Ctx, Kind, Ns, PinId, Severity};
 
 /// 14.50: longest pulse and shortest gap unless switched to the fast settings.
 const SLOW_PULSE: Ns = 100 * US;
@@ -98,8 +98,8 @@ impl Icm42688p {
         if timing & 0x10 != 0 && events & DATA_READY != 0 && used && !self.async_reset_reported {
             self.async_reset_reported = true;
             let name = &self.reference;
-            ctx.report(Severity::Warning, "imu-int-async-reset", &[name], || {
-                format!("{name}: INT_ASYNC_RESET is still 1; the datasheet asks for 0 or the interrupt pins may misbehave")
+            ctx.report(Severity::Warning, Kind::Signal, &[name], || {
+                format!("{name}: its interrupt pins may misbehave with the settings it got (INT_ASYNC_RESET is 1)")
             });
         }
     }

@@ -1,0 +1,40 @@
+name = "PAM8302A"
+description = "Mono class D speaker amplifier, 2.5 W"
+manufacturer = "Diodes Incorporated"
+parts = ["PAM8302AASCR", "PAM8302AADCR", "PAM8302A"]
+lcsc = ["C113367", "C112137"]
+status = "tested"
+leaves_out = "supply current of the sound, protection against shorts and heat, distortion, noise, corner frequency of the input capacitor"
+model = "SpeakerAmp"
+
+[[datasheet]]
+title = "PAM8302A"
+revision = "DS41333 Rev. 6-2"
+url = "https://www.diodes.com/assets/Datasheets/PAM8302A.pdf"
+sha256 = "fb2ab762c31b5fd45f352b116a5e528fa434e9f46aebbee2582e362fc64ef516"
+
+[functions]
+VDD = ["VCC"]
+"1IN+" = ["IN+"]
+"1IN-" = ["IN-"]
+"1OUT+" = ["VO+", "OUT+"]
+"1OUT-" = ["VO-", "OUT-"]
+SHDN = ["SD"]
+
+[rules]
+supply = { value = [2.0, 5.5], source = "electrical characteristics" }
+supply_max = { value = 6.0, source = "absolute maximum ratings" }
+input_volts = { value = [0.4, 1.2], source = "electrical characteristics, SHD input low and high" }
+gain = { value = 15, source = "maximum gain: 150k / 10k" }
+input_ohms = { value = 10000, source = "maximum gain: least RI" }
+rest_share = { value = 0.5, source = "functional block diagram; no value given" }
+rds_on = { value = 0.65, source = "electrical characteristics: 0.45 Ohm P and 0.20 Ohm N MOSFET, typical" }
+supply_amps = { value = 0.004, source = "electrical characteristics, quiescent current, typical" }
+start_us = { value = 10000, source = "system start-up timing recommendation: typically 10 ms" }
+
+[[package]]
+footprint = ["*SOP-8*", "*SOIC-8*", "*SO-8*", "*MSOP*8*"]
+pads = { 1 = "SHDN", 2 = "NC", 3 = "1IN+", 4 = "1IN-", 5 = "1OUT+", 6 = "VDD", 7 = "GND", 8 = "1OUT-" }
+
+[[match]]
+when = [{ id = ["PAM8302A*"] }]

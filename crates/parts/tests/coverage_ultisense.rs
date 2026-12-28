@@ -34,6 +34,12 @@ fn ultisense() -> Option<Fabric> {
 #[test]
 fn it_runs_from_usb_and_from_its_cell() {
     let Some(mut fabric) = ultisense() else { return };
+    let speakers = |fabric: &mut Fabric, connected: bool| {
+        for speaker in ["LS1", "LS2"] {
+            fabric.set(speaker, "connected", &json!(connected)).expect("setting");
+        }
+    };
+    speakers(&mut fabric, false); // see below
     let mut check = |usb: bool, cell: bool, rail5: Option<f64>| {
         fabric.set("PC1", "connected", &json!(usb)).expect("setting");
         fabric.set("BT1", "connected", &json!(cell)).expect("setting");
@@ -44,18 +50,35 @@ fn it_runs_from_usb_and_from_its_cell() {
             Some(wanted) => assert!(close(five, wanted, 0.08) && close(three, 3.3, 0.01), "{usb} {cell}: {five:?} {three:?}"),
             None => assert!(three.is_none_or(|v| v < 0.05), "{usb} {cell}: {five:?} {three:?}"),
         }
-        assert!(!common::codes(&fabric).contains(&"unstable"), "{:#?}", fabric.findings());
+        assert!(!common::unsettled(&fabric), "{:#?}", fabric.findings());
     };
     check(true, true, Some(4.95));
     check(true, false, Some(4.95));
     check(false, true, Some(4.95));
     check(false, false, None);
-    // two mistakes on this board: ILIM has no resistor, and the status LEDs hang between open-drain outputs and ground
+    // The amplifier's inputs hang on the converter without a capacitor, so its outputs are at the rails, and speakers get
+    // direct current. The USB port alone cannot feed that.
+    speakers(&mut fabric, true);
+    fabric.set("PC1", "connected", &json!(true)).expect("setting");
+    fabric.set("BT1", "connected", &json!(true)).expect("setting");
+    fabric.advance_to(fabric.now() + 500_000_000);
+    assert!(close(volts(&fabric, "+3V3"), 3.3, 0.01), "a cell and a port together can");
+    assert!(message(&fabric, "level").contains("coupling"), "{:#?}", fabric.findings());
+    assert!(message(&fabric, "limits").contains("LS"));
+    fabric.set("BT1", "connected", &json!(false)).expect("setting");
+    let short_of_power = (0..50).any(|_| {
+        fabric.advance_to(fabric.now() + 7_000_000);
+        volts(&fabric, "+3V3").is_none_or(|v| v < 3.0)
+    });
+    assert!(short_of_power, "6 W of direct current do not come out of a USB port");
+    assert!(message(&fabric, "power").contains("+5V"));
+    speakers(&mut fabric, false);
+    // two mistakes in the supply: ILIM has no resistor, and the status LEDs hang between open-drain outputs and ground
     fabric.set("PC1", "connected", &json!(true)).expect("setting");
     fabric.set("BT1", "connected", &json!(true)).expect("setting");
     fabric.advance_to(fabric.now() + 2_000_000_000);
-    assert!(message(&fabric, "charger-resistor").contains("ILIM"));
+    assert!(message(&fabric, "power").contains("ILIM"));
     assert_eq!(state(&fabric, "U3")["charge_amps"], json!(0.0));
-    assert!(message(&fabric, "open-drain-no-pull-up").contains("U3"));
+    assert!(message(&fabric, "level").contains("U3"));
     assert_eq!((state(&fabric, "D1")["lit"].clone(), state(&fabric, "D2")["lit"].clone()), (json!(false), json!(false)));
 }

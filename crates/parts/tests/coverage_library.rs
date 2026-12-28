@@ -60,7 +60,7 @@ fn linear_regulators() {
         assert!(codes(&output(max, light)).is_empty(), "{}", entry.file);
         // a dead short: the current limit holds
         let short = output(max, "R1 Resistor 1=/OUT 2=GND ohms:0.01");
-        assert!(codes(&short).contains(&"supply-short"), "{}: {:?}", entry.file, short.findings());
+        assert!(codes(&short).contains(&"power"), "{}: {:?}", entry.file, short.findings());
         assert!(volts(&short, "/OUT").is_some_and(|v| v < 0.05), "{}", entry.file);
     }
 }

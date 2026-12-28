@@ -70,12 +70,12 @@ fn a_phone_opens_the_address() {
     assert_eq!(b.state("U1")["ndef"][0]["uri"], json!("https://www.example.com/x"));
 }
 
-/// A sketch with a wrong payload length and prefix code (13 for 10 bytes, 03 for 04), and the same one put right.
+/// What a phone makes of the memory is shown as it is, also when it is not what the firmware meant. Only a message that no
+/// phone can take apart is a finding, whether a phone is there or not.
 #[test]
-fn a_wrong_record_is_reported_without_a_phone() {
-    let write = |lengths: [u8; 3]| {
+fn a_tag_shows_what_a_phone_reads() {
+    let write = |[message, payload, prefix]: [u8; 3]| {
         let mut b = tag("ST25DV04KC-IE6S3");
-        let [message, payload, prefix] = lengths;
         let mut data = vec![0xE1, 0x40, 0x40, 0x00, 0x03, message, 0xD1, 0x01, payload, 0x55, prefix];
         data.extend(b"darsh.app\xFE\0\0\0");
         for (block, bytes) in data.chunks(4).enumerate() {
@@ -86,17 +86,18 @@ fn a_wrong_record_is_reported_without_a_phone() {
         b.wait(100 * MS);
         b
     };
-    let mut b = write([0x11, 0x0D, 0x03]);
-    let found = b.fabric.findings();
-    assert_eq!((found.len(), found[0].code), (1, "nfc-content"), "{found:#?}");
-    assert!(found[0].message.starts_with("U1 holds an address") && found[0].message.contains("FE 00 00"), "{}", found[0].message);
-    b.give("phone", true);
-    assert_eq!(seen(&b), json!({ "records": [{ "type": "uri", "uri": "http://darsh.app\u{FFFD}\0\0" }] }));
-
-    let mut b = write([0x0E, 0x0A, 0x04]);
-    b.give("phone", true);
-    assert_eq!(seen(&b), json!({ "records": [{ "type": "uri", "uri": "https://darsh.app" }] }));
-    b.quiet();
+    let read = |b: &mut Bench| {
+        b.give("phone", true);
+        b.quiet();
+        seen(b)["records"][0]["uri"].clone()
+    };
+    assert_eq!(read(&mut write([0x0E, 0x0A, 0x04])), json!("https://darsh.app"));
+    // 13 bytes of payload announced for 10, and another prefix
+    assert_eq!(read(&mut write([0x11, 0x0D, 0x03])), json!("http://darsh.app\u{FFFD}\0\0"));
+    // the record is longer than the message that holds it
+    let broken = write([0x0E, 0x40, 0x04]);
+    let found: Vec<_> = broken.fabric.findings().iter().map(board::Finding::brief).collect();
+    assert_eq!(found, ["signal U1"]);
 }
 
 #[test]

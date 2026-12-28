@@ -17,6 +17,7 @@ stm32f4 = { path = "crates/stm32f4" }
 esp32s3 = { path = "crates/esp32s3" }
 ice40 = { path = "crates/ice40" }
 machine = { path = "crates/machine" }
+control = { path = "crates/control" }
 parts = { path = "crates/parts" }
 usb = { path = "crates/usb" }
 linux = { path = "crates/linux" }

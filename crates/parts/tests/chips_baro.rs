@@ -118,7 +118,7 @@ fn normal_mode_with_filter() {
     assert!((steps[0] - 101_075).abs() < 5, "a quarter of the step per sample: {steps:?}");
     assert!(steps[5] > 100_400 && steps[11] < 100_360, "{steps:?}");
     b.i2c_write(0x76, &[0xF5, 0]);
-    assert!(b.found("baro-config-ignored"));
+    assert!(b.found("signal"));
 }
 
 #[test]
@@ -146,7 +146,7 @@ fn address_pin() {
     let mut b = i2c_bench(&pins);
     b.wait(20 * MS);
     assert_eq!((b.i2c_read(0x76, 0xD0, 1), b.i2c_read(0x77, 0xD0, 1)), (None, None));
-    assert!(b.found("baro-address-floating"));
+    assert!(b.found("level"));
 }
 
 #[test]
@@ -162,7 +162,7 @@ fn csb_chooses_the_interface() {
     let mut b = i2c_bench(&pins);
     b.wait(20 * MS);
     assert_eq!(b.i2c_read(0x76, 0xD0, 1), None);
-    assert!(b.found("baro-locked-to-spi"));
+    assert!(b.found("silent"));
 }
 
 #[test]
@@ -201,7 +201,7 @@ fn it_needs_two_milliseconds_to_start() {
     let mut b = i2c_bench(&PINS);
     b.wait(1500 * US);
     assert_eq!(b.i2c_read(0x76, 0xD0, 1), None);
-    assert!(b.found("baro-not-started"));
+    assert!(b.found("silent"));
     let mut b = i2c_bench(&PINS);
     b.wait(2 * MS);
     assert_eq!(b.i2c_read(0x76, 0xD0, 1), Some(vec![0x58]));
@@ -216,7 +216,7 @@ fn a_3v3_bus_on_1v8_io_is_reported() {
     let mut b = i2c_bench(&pins);
     b.drive("+1V8", 1.8);
     b.wait(5 * MS);
-    assert!(b.found("over-voltage-weak"), "{:?}", b.fabric.findings());
+    assert!(b.found("limits"), "{:?}", b.fabric.findings());
     b.drive("SCK", 3.3);
-    assert!(b.found("over-voltage"));
+    assert!(b.found("limits"));
 }

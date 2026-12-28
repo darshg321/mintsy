@@ -130,7 +130,7 @@ fn compare(path: &Path) {
     let lock = design.specials.iter().find_map(|s| s.output("LOCK"));
     let high: Vec<String> = lock.map(|_| wire_at(&verilog, "(1, 30, 'neigh_op_tnl_1')").unwrap()).into_iter().collect();
     let cells = cell_wires(&verilog);
-    let mut probed = Design::with_probes(&image(path), |place| cells.contains_key(&place)).unwrap();
+    let mut probed = Design::with_probes(&image(path), |place| cells.contains_key(&place), true).unwrap();
     let inner: Vec<String> = probed.probes.iter().map(|p| cells[&p.0].clone()).collect();
     let mut random = Random(1);
     let steps = steps(&mut random, 40_000, inputs.len(), clocks.len(), 0.2);

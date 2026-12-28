@@ -1,8 +1,10 @@
-//! How fast the evaluator runs: `cargo run --profile fast -p ice40 --example speed -- [--cycles N] file.bin ...`.
-//! Time is processor time of this thread, so that other programs disturb less.
-//! All inputs stay high, as idle serial lines and released buttons do; every internal clock gets N cycles.
+//! How fast designs run: `cargo run --profile fast -p ice40 --example speed -- [--ms N] [--events] file.bin ...`.
+//! All pads stay high, as idle serial lines and released buttons do, except a clock of 15 MHz at pin 15 for designs that
+//! use it. `--events` takes the slower evaluator. Time is processor time of this thread, so that other programs disturb less.
 use ice40::bitstream::Bitstream;
+use ice40::clockwork::Clockwork;
 use ice40::design::Design;
+use ice40::edges::{Beat, Rate};
 use std::time::Instant;
 
 /// Seconds that this thread has run, or wall-clock time where Linux does not tell.
@@ -13,54 +15,59 @@ fn worked(since: Instant) -> f64 {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut cycles = 2_000_000;
+    let (mut ms, mut waves) = (20, true);
     let mut arguments = std::env::args().skip(1);
     while let Some(argument) = arguments.next() {
-        if argument == "--cycles" {
-            cycles = arguments.next().ok_or("--cycles needs a number")?.parse()?;
-            continue;
+        match argument.as_str() {
+            "--ms" => {
+                ms = arguments.next().ok_or("--ms needs a number")?.parse()?;
+                continue;
+            }
+            "--events" => {
+                waves = false;
+                continue;
+            }
+            _ => {}
         }
         let image = Bitstream::parse(&std::fs::read(&argument)?).map_err(|e| e.to_string())?;
         let started = Instant::now();
-        let mut design = Design::new(&image)?;
+        let mut design = Design::with_probes(&image, |_| false, waves)?;
         let ready = started.elapsed();
-        let engine = &mut design.engine;
-        for pad in &design.pads {
-            engine.set(pad.input, true);
+        let mut clocks = Clockwork::new(&design, [48_000_000, 10_000]);
+        let inputs: Vec<usize> = design.pads.iter().map(|pad| pad.input).collect();
+        for input in inputs {
+            design.engine.set(input, true);
         }
-        let clocks: Vec<usize> = design.clocks.iter().map(|c| c.input).collect();
-        let plls = design.specials.iter().filter(|s| s.cell.kind == "PLL");
-        let mut plls: Vec<usize> = plls.filter_map(|p| p.output("GLOBAL_A").or(p.output("CORE_A"))).collect();
-        for special in &design.specials {
-            special.output("LOCK").into_iter().for_each(|lock| engine.set(lock, true));
+        clocks.update(&mut design, 0);
+        let clock = design.device.package("sg48").and_then(|p| p.iter().find(|p| p.0 == "15")).and_then(|p| design.pad(p.1));
+        if let Some(input) = clock.map(|pad| pad.input) {
+            clocks.set_beat(&mut design, input, Some(Beat { start: 0, rising: true, rate: Rate::new(15_000_000, 1) }), 0);
+            clocks.update(&mut design, 0);
         }
-        plls.extend(clocks);
-        let name = argument.rsplit('/').next().unwrap_or(&argument);
-        println!("{name}: {:?} gates, flip-flops, blocks; ready in {ready:.1?}", design.size);
-        for clock in plls {
-            if engine.is_unused(clock) {
-                continue;
-            }
-            let falling = engine.needs_falling(clock);
-            engine.evaluations = 0;
-            let from = worked(started);
-            for _ in 0..cycles {
-                if falling {
-                    engine.set(clock, true);
-                    engine.set(clock, false);
-                } else {
-                    engine.pulse(clock);
+        // oscillators and PLLs start in the first 200 us
+        let (mut now, mut changes, mut from, mut evaluations) = (0, 0_u64, 0.0, 0);
+        for end in [200_000, 200_000 + ms * 1_000_000] {
+            (changes, from, evaluations) = (0, worked(started), design.engine.evaluations());
+            while now < end {
+                now = clocks.run(&mut design, end);
+                changes += 1;
+                if design.engine.take_changed() {
+                    clocks.update(&mut design, now);
+                    design.engine.take_changed();
                 }
             }
-            let seconds = worked(started) - from;
-            println!(
-                "  clock {clock}: {:.1} million cycles/s, {:.1} gates per cycle, {:.0} million gates/s{}",
-                f64::from(cycles) / seconds / 1e6,
-                engine.evaluations as f64 / f64::from(cycles),
-                engine.evaluations as f64 / seconds / 1e6,
-                if falling { ", both edges" } else { "" }
-            );
         }
+        let seconds = worked(started) - from;
+        let name = argument.rsplit('/').next().unwrap_or(&argument);
+        let per_ms = (design.engine.evaluations() - evaluations) as f64 / ms as f64;
+        println!(
+            "{name}: {:?} gates, flip-flops, blocks; ready in {ready:.0?}; {:.4} times real time, {per_ms:.0} evaluations and {:.0} \
+             visible changes per ms, {:.1} ns per evaluation",
+            design.size,
+            ms as f64 / 1e3 / seconds,
+            changes as f64 / ms as f64,
+            seconds * 1e9 / (per_ms * ms as f64).max(1.0),
+        );
     }
     Ok(())
 }

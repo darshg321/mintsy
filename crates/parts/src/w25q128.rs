@@ -2,7 +2,7 @@
 //!
 //! A master that sends whole bytes gets the bytes of dual and quad instructions like any others: on how many lines they
 //! would travel is not checked then. One that moves single pins has to use the right ones.
-use board::{Ctx, Lanes, Level, Ns, Part, PartSpec, PinId, Severity, SpiTarget};
+use board::{Ctx, Kind, Lanes, Level, Ns, Part, PartSpec, PinId, Severity, SpiTarget};
 use library::Figures;
 use serde_json::{Value, json};
 use std::fs::{File, OpenOptions};
@@ -379,7 +379,7 @@ impl W25q128 {
                 _ => {}
             }
             let name = &self.reference;
-            ctx.report(Severity::Warning, "flash-write-interrupted", &[name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[name], || {
                 format!("{name} lost power or was reset while writing; the page or sector is now corrupt")
             });
         }
@@ -392,7 +392,7 @@ impl W25q128 {
 
     fn report_trouble(&mut self, ctx: &mut Ctx) {
         if let Some(message) = self.trouble.take() {
-            ctx.report(Severity::Warning, "flash-image", &[&self.reference], || message);
+            ctx.report(Severity::Warning, Kind::Program, &[&self.reference], || message);
         }
     }
 
@@ -427,7 +427,7 @@ impl W25q128 {
             Some(Level::High) => {}
             _ => {
                 let name = &self.reference;
-                ctx.report(Severity::Warning, "flash-hold-floating", &[name], || {
+                ctx.report(Severity::Warning, Kind::Level, &[name], || {
                     format!("{name}: /HOLD floats while QE is 0, so the chip may stop listening at random")
                 });
             }
@@ -456,7 +456,7 @@ impl W25q128 {
         let busy = self.job.is_some() && !matches!(opcode, 0x05 | 0x35 | 0x15 | 0x75 | 0x66 | 0x99);
         if busy && writes {
             let name = &self.reference;
-            ctx.report(Severity::Warning, "flash-busy", &[name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[name], || {
                 format!("{name} ignored instruction {opcode:02X}h: the program or erase before it was still running")
             });
         }
@@ -625,11 +625,11 @@ impl W25q128 {
             None => false,
         };
         if !self.write_enabled {
-            ctx.report(Severity::Warning, "flash-not-write-enabled", &[name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[name], || {
                 format!("{name} ignored a program or erase at 0x{:06X}: no write enable (06h) came first", range.start)
             });
         } else if self.is_protected(&range) {
-            ctx.report(Severity::Warning, "flash-protected", &[name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[name], || {
                 format!("{name} ignored a program or erase at 0x{:06X}: that area is write-protected", range.start)
             });
         } else if !blocked {
@@ -646,7 +646,7 @@ impl W25q128 {
             let level = self.wp.map_or(Level::Floating, |pin| ctx.level(pin));
             if level != Level::High {
                 let name = &self.reference;
-                ctx.report(Severity::Warning, "flash-status-locked", &[name], || {
+                ctx.report(Severity::Warning, Kind::Signal, &[name], || {
                     format!("{name} ignored a status register write: SRP is set and /WP is not high")
                 });
                 return;
@@ -673,9 +673,7 @@ impl Part for W25q128 {
         self.report_trouble(ctx);
         let Some(pins) = Pins::find(ctx) else {
             let name = &self.reference;
-            ctx.report(Severity::Error, "part-pins-missing", &[name], || {
-                format!("{name}: supply or bus pins are not identified")
-            });
+            ctx.report(Severity::Error, Kind::Library, &[name], || format!("{name}: supply or bus pins are not identified"));
             return;
         };
         // works from the lowest operating voltage up to the absolute maximum
@@ -701,7 +699,7 @@ impl Part for W25q128 {
         self.limit_signals(ctx, pins, volts);
         if volts > self.sheet.supply[1] + 0.05 {
             let (name, limit) = (&self.reference, self.sheet.supply[1]);
-            ctx.report(Severity::Error, "supply-too-high", &[name], || {
+            ctx.report(Severity::Error, Kind::Limits, &[name], || {
                 format!("{name} runs above its {limit:.1} V limit and may be damaged")
             });
         }

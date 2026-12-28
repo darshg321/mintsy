@@ -18,9 +18,11 @@ mod processor;
 mod setting;
 mod silence;
 mod solver;
+mod sound;
 mod spec;
 mod state;
 mod trace;
+mod trouble;
 mod usb;
 
 pub use bus::I2cResult;

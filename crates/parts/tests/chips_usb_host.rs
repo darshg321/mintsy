@@ -239,7 +239,7 @@ fn a_keyboard_is_enumerated_and_typed_on() {
         host.set("keys", json!(["ctrl", "alt", "delete"]));
         assert_eq!(host.poll(&mut toggle), Some(vec![5, 0, 0x4C, 0, 0, 0, 0, 0]));
         assert_eq!(host.poll(&mut toggle), None, "nothing new: NAK");
-        for code in ["usb-device-not-simulated", "over-voltage", "output-conflict", "unstable"] {
+        for code in ["usb-device-not-simulated", "limits", "conflict"] {
             assert!(!host.bench.found(code), "{:#?}", host.bench.fabric.findings());
         }
         assert_eq!(host.bench.state("U3")["timeouts"], json!(0));
@@ -469,9 +469,9 @@ fn half_duplex() {
         answer
     };
     assert_eq!(read(&mut host, mosi), 0x13);
-    assert!(!host.bench.found("spi-half-duplex"));
+    assert!(!host.bench.found("silent"));
     assert_ne!(read(&mut host, miso), 0x13);
-    assert!(host.bench.found("spi-half-duplex"));
+    assert!(host.bench.found("silent"));
     host.wr(PINCTL, &[0x18]);
     assert_eq!(read(&mut host, miso), 0x13);
 }

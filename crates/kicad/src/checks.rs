@@ -1,7 +1,7 @@
 //! Mistakes that show without running anything.
 use crate::finding;
 use crate::netlist::natural_key;
-use board::{BoardSpec, Finding, PartSpec, PinSpec, Severity};
+use board::{BoardSpec, Finding, Kind, PartSpec, PinSpec, Severity};
 use library::models::{self, Model};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,7 +16,6 @@ pub fn run(spec: &BoardSpec, kinds: &BTreeMap<(String, String), String>) -> Vec<
     findings
 }
 
-pub const SINGLE_PIN_NET: &str = "single-pin-net";
 pub const NOWHERE: &str = "it goes nowhere";
 
 type Pins<'a> = Vec<(&'a PartSpec, &'a PinSpec)>;
@@ -67,8 +66,9 @@ impl<'a> Board<'a> {
                     if part.external { "is not connected".to_owned() } else { format!("(pad {}) is not connected", pin.number) };
                 findings.push(finding(
                     Severity::Error,
-                    "supply-unconnected",
+                    Kind::Power,
                     &[&part.reference],
+                    &[],
                     format!("{} supply pin {} {place}, so the part may not run", part.reference, pin.name),
                 ));
             }
@@ -82,8 +82,9 @@ impl<'a> Board<'a> {
                     };
                     findings.push(finding(
                         Severity::Error,
-                        "supply-short",
-                        &[&part.reference, high],
+                        Kind::Power,
+                        &[&part.reference],
+                        &[high],
                         format!("{} has {plus} and {minus} on the same net {high}: {effect}", part.reference),
                     ));
                 }
@@ -112,12 +113,12 @@ impl<'a> Board<'a> {
                 let refs: Vec<&str> = always.keys().copied().collect();
                 let names: Vec<_> = always.iter().map(|(part, pin)| format!("{part}.{pin}")).collect();
                 let message = format!("{} are outputs and all drive {net}: they fight each other", names.join(" and "));
-                findings.push(finding(Severity::Error, "outputs-joined", &refs, message));
+                findings.push(finding(Severity::Error, Kind::Conflict, &refs, &[net], message));
             }
             for (select, parts) in selected.iter().filter(|(_, parts)| parts.len() > 1) {
                 let refs: Vec<&str> = parts.iter().copied().collect();
                 let message = format!("{} share {net} and the chip select {select}: both answer at once", refs.join(" and "));
-                findings.push(finding(Severity::Error, "outputs-joined", &refs, message));
+                findings.push(finding(Severity::Error, Kind::Conflict, &refs, &[net], message));
             }
         }
     }
@@ -135,7 +136,7 @@ impl<'a> Board<'a> {
                     "{} is rated {rating} V but has {across:.1} V across it on {rail}: it can fail as a short",
                     part.reference
                 );
-                findings.push(finding(Severity::Error, "capacitor-voltage", &[&part.reference, rail], message));
+                findings.push(finding(Severity::Error, Kind::Limits, &[&part.reference], &[rail], message));
             }
         }
     }
@@ -251,7 +252,7 @@ impl<'a> Board<'a> {
                 _ => Severity::Warning,
             };
             let message = format!("net {net} only reaches {}.{} ({}): {NOWHERE}", part.reference, pin.number, pin.name);
-            findings.push(finding(severity, SINGLE_PIN_NET, &[net, &part.reference], message));
+            findings.push(finding(severity, Kind::Signal, &[&part.reference], &[net], message));
         }
     }
 }

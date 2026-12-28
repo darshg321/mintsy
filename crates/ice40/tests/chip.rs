@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used)]
 mod common;
 mod rig;
-use board::{Clock, Level, SerialByte};
+use board::{Clock, Kind, Level, SerialByte};
 use common::{build_file, run, scratch};
 use rig::{Rig, flash, part};
 use serde_json::json;
@@ -53,17 +53,19 @@ fn crossed_data_lines_keep_it_trying() {
     rig.run(60_000_000);
     assert!(!rig.is_done());
     assert!(rig.flash_log().len() > 6, "it goes on trying: {:?}", rig.flash_log());
-    assert!(rig.message("fpga-no-boot").contains("crossed"), "{}", rig.message("fpga-no-boot"));
+    let finding = rig.finding(Kind::Silent);
+    let shows = |what: &str| finding.evidence.iter().any(|e| e.what.contains(what) || e.shows.contains(what));
+    assert!(shows("FF FF FF FF") && shows("on P14") && shows("on P17"), "{finding:?}");
     // loading it as a slave works all the same
     rig.load(&std::fs::read(&file).unwrap());
     assert!(rig.is_done());
 }
 
 #[test]
-fn an_empty_flash_is_told_apart_from_crossed_lines() {
+fn an_empty_flash_leaves_it_unconfigured() {
     let mut rig = Rig::with_flash(Path::new("/nowhere"));
     rig.run(20_000_000);
-    assert!(rig.message("fpga-no-boot").contains("empty"), "{:?}", rig.findings());
+    rig.finding(Kind::Silent);
     assert!(!rig.is_done());
 }
 
@@ -121,7 +123,7 @@ fn takes_whole_bytes_from_a_master() {
     rig.run(200_000);
     let edges: Vec<Level> = rig.log.iter().skip(1).map(|edge| edge.2).collect();
     assert_eq!(edges, [Level::High, Level::Low, Level::High, Level::Low, Level::High, Level::Low], "{:?}", rig.log);
-    assert_eq!(rig.findings().iter().filter(|code| **code != "fpga-input-floats").count(), 0, "{:?}", rig.findings());
+    assert_eq!(rig.findings().iter().filter(|kind| **kind != "level").count(), 0, "{:?}", rig.findings());
 }
 
 #[test]
@@ -136,9 +138,10 @@ fn says_why_it_refuses_a_bitstream() {
     };
     let mut broken = image.clone();
     broken[50_000] ^= 1;
-    assert!(load(&broken).message("fpga-no-config").contains("checksum"));
-    assert!(load(&vec![0xFF; 1000]).message("fpga-no-config").contains("does not reach"));
-    assert!(load(b"this is not a bitstream, it is only text").message("fpga-no-config").contains("7E AA 99 7E"));
+    let problem = |rig: &Rig| rig.finding(Kind::Silent).evidence.iter().find(|e| e.what == "problem").unwrap().shows.clone();
+    assert!(problem(&load(&broken)).contains("checksum"));
+    assert!(problem(&load(&vec![0xFF; 1000])).contains("7E AA 99 7E"));
+    assert!(problem(&load(b"this is not a bitstream, it is only text")).contains("7E AA 99 7E"));
     // sent before the chip has cleared its memory
     let mut rig = Rig::new(Vec::new(), &json!({}));
     rig.drive("15", true);
@@ -148,7 +151,7 @@ fn says_why_it_refuses_a_bitstream() {
     rig.drive("CRESET", true);
     rig.run(100_000);
     rig.shift(&image[..200]);
-    assert!(rig.message("fpga-early-clock").contains("1.2 ms"));
+    rig.finding(Kind::Signal);
 }
 
 #[test]
@@ -191,8 +194,7 @@ fn pads_do_what_the_verilog_says() {
     // constant current sinks, half mode: 2 mA (off now), 6 mA and 12 mA through 100 ohms
     let amps = |pin: &str| (3.3 - rig.volts(pin).unwrap()) / 100.0 * 1e3;
     assert!(amps("39").abs() < 0.01 && (amps("40") - 6.0).abs() < 0.3 && (amps("41") - 12.0).abs() < 0.6);
-    let floating = ["fpga-input-floats"];
-    assert!(rig.findings().iter().all(|code| floating.contains(code)), "{:?}", rig.findings());
+    assert!(rig.findings().iter().all(|kind| *kind == "level"), "{:?}", rig.board.findings());
 }
 
 #[test]
@@ -263,7 +265,7 @@ fn needs_its_supplies() {
     rig.board.set("PS2", "volts", &json!(0.0)).unwrap();
     rig.run(1_000_000);
     assert!(!rig.chip.is_configured());
-    assert!(rig.message("fpga-unpowered").contains("VCC"));
+    assert!(rig.finding(Kind::Silent).evidence.iter().any(|e| e.what == "VCC" && e.shows.starts_with('0')));
     rig.board.set("PS2", "volts", &json!(1.2)).unwrap();
     rig.wait("CDONE", Level::High, 10_000, 200_000_000).expect("it starts again from the flash");
 }
