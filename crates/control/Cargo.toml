@@ -8,6 +8,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+host.workspace = true
 board.workspace = true
 kicad.workspace = true
 library.workspace = true
@@ -15,8 +16,8 @@ loader.workspace = true
 linux.workspace = true
 machine.workspace = true
 parts.workspace = true
-project.workspace = true
 review.workspace = true
+project.workspace = true
 usb.workspace = true
 serde.workspace = true
 serde_json.workspace = true

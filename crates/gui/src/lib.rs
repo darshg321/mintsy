@@ -12,12 +12,18 @@ mod hands;
 mod icons;
 mod keys;
 mod layers;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod link;
+#[cfg(target_arch = "wasm32")]
+#[path = "link/web.rs"]
 pub mod link;
 mod list;
 pub mod live;
 mod looks;
 mod menus;
 pub mod middle;
+#[cfg(target_arch = "wasm32")]
+mod online;
 mod paint;
 mod palette;
 pub mod picture;

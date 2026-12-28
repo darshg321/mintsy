@@ -20,8 +20,8 @@ pub fn new(args: &Args) -> Result {
         Some(folder) => PathBuf::from(folder),
         None => loader::user_folders().into_iter().next().ok_or("there is no home folder: name a library folder with `into`")?,
     };
-    std::fs::create_dir_all(&into).map_err(|error| format!("cannot make {}: {error}", into.display()))?;
-    let into = into.canonicalize().map_err(|error| format!("{}: {error}", into.display()))?;
+    host::fs::create_dir_all(&into).map_err(|error| format!("cannot make {}: {error}", into.display()))?;
+    let into = host::fs::canonicalize(&into).map_err(|error| format!("{}: {error}", into.display()))?;
     loader::refresh(Some(&into));
     let part = match (part, args.text("board")) {
         (Some(part), Some(board)) => Some(from_board(part, Path::new(board))?),
@@ -33,7 +33,7 @@ pub fn new(args: &Args) -> Result {
     }
     // a model that is there is only named in the entry; any other gets a crate
     let known = |name: &str| models::all().any(|model| model.name == name) || loader::promised(name);
-    let roles = part.as_ref().map(library::roles).unwrap_or_default();
+    let roles = part.as_ref().map_or_default(library::roles);
     let example = library::Example::choose(args.text("example"), &roles);
     let new_crate = match model.filter(|name| !known(name)) {
         Some(name) => Some(library::new_crate(name, example, &roles, &into)?),
@@ -73,7 +73,7 @@ pub fn new(args: &Args) -> Result {
         next.push("`parts guide` with `entry`, `model` or `test` is a short reference for each of them".to_owned());
     }
     next.push("`reset` a running board, or `load` it: it sees new entries and models by itself".to_owned());
-    if !Library::users(None).iter().any(|shelf| shelf.folder.canonicalize().is_ok_and(|folder| folder == into)) {
+    if !Library::users(None).iter().any(|shelf| host::fs::canonicalize(&shelf.folder).is_ok_and(|folder| folder == into)) {
         let why =
             "is not searched for every board: name it with `into`, put it beside a board as `library`, or into BOARDSIM_LIBRARY";
         next.push(format!("{} {why}", into.display()));
@@ -85,7 +85,7 @@ pub fn new(args: &Args) -> Result {
 /// The folders of the user, and this one.
 fn with(folder: &Path) -> Vec<library::Shelf> {
     let mut shelves = Library::users(None);
-    if !shelves.iter().any(|shelf| shelf.folder.canonicalize().is_ok_and(|own| own == folder)) {
+    if !shelves.iter().any(|shelf| host::fs::canonicalize(&shelf.folder).is_ok_and(|own| own == folder)) {
         shelves.push(library::Shelf { folder: folder.to_owned(), user: true, index: false });
     }
     shelves
@@ -176,7 +176,7 @@ pub(super) fn open(args: &Args) -> Result<Library> {
         loader::refresh(None);
         return Library::open(&Library::users(None));
     };
-    let folder = Path::new(folder).canonicalize().map_err(|error| format!("{folder}: {error}"))?;
+    let folder = host::fs::canonicalize(folder).map_err(|error| format!("{folder}: {error}"))?;
     loader::refresh(Some(&folder));
     Library::open(&with(&folder))
 }
@@ -195,7 +195,7 @@ pub fn check(args: &Args) -> Result {
 fn check_one(head: &Head, verifier: &mut Verifier) -> Value {
     let mut wrong: Vec<Value> = Vec::new();
     // its models first: the entry is held against them
-    let models = head.draft().map(|draft| draft.models()).unwrap_or_default();
+    let models = head.draft().map_or_default(|draft| draft.models());
     let is_wanted = |source: &loader::Source| source.models.iter().any(|own| models.contains(own));
     let crates: Vec<Value> = loader::all_sources()
         .iter()
@@ -248,7 +248,7 @@ fn check_one(head: &Head, verifier: &mut Verifier) -> Value {
 /// Compiles the crate if that is necessary, and runs its tests if it is one of the user's.
 fn check_crate(head: &Head, source: &loader::Source, wrong: &mut Vec<Value>) -> Value {
     let mut about = json!({ "crate": source.folder, "compiles": true });
-    if !source.file().is_file() {
+    if !host::fs::is_file(source.file()) {
         let mut compiled = super::compile(std::slice::from_ref(source));
         if compiled["good"] != true {
             wrong.push(compiled["failed"][0].take());

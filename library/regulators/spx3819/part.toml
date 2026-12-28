@@ -22,6 +22,7 @@ NC = ["NC*", "BP", "BYP"]
 [rules]
 volts = { value = 3.3, page = 4, source = "ordering information, the figure is in the part number", quote = "SPX3819M5-L-3-3/TR", derived = "3-3 stands for 3.3 V" }
 dropout = { value = 0.34, page = 2, source = "electrical specifications, at 500 mA, typical", quote = "340 550 IL = 500mA" }
+dropout_points = { value = [[0.0001, 0.01], [0.05, 0.125], [0.15, 0.18], [0.5, 0.34]], page = 2, source = "electrical specifications, typical at 25 °C: A, then V", quote = ["10 60 IL = 100µA", "125 175 IL = 50mA", "180 350 IL = 150mA", "340 550 IL = 500mA"] }
 vin_min = { value = 2.5, page = 2, source = "operating ratings", quote = "Input Voltage Range VIN ... 2.5V to 16V" }
 vin_max = { value = 16.0, page = 2, source = "operating ratings", quote = "Input Voltage Range VIN ... 2.5V to 16V" }
 vin_abs = { value = 20.0, page = 2, source = "absolute maximum ratings", quote = "VIN, EN ... -20V to +20V" }

@@ -5,6 +5,13 @@ use crate::sources::Source;
 use std::path::{Path, PathBuf};
 use toml::{Table, Value};
 
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
+#[cfg(not(unix))]
+fn symlink(_: &Path, _: &Path) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
 /// Crates whose types cross the border between program and module.
 const SHARED: &[&str] = &["serde_json", "serde", "serde_core"];
 
@@ -24,7 +31,7 @@ pub(crate) fn prepare(sources: &[&Source], program: &Path) -> Result<PathBuf> {
         let link = place.join(folder.file_name().unwrap_or_default());
         if std::fs::read_link(&link).ok().as_ref() != Some(&folder) {
             let _ = std::fs::remove_file(&link);
-            std::os::unix::fs::symlink(&folder, &link).map_err(|error| format!("{}: {error}", link.display()))?;
+            symlink(&folder, &link).map_err(|error| format!("{}: {error}", link.display()))?;
         }
     }
     let read = |name: &str| std::fs::read_to_string(program.join(name)).map_err(|error| format!("{name} of BoardSim: {error}"));

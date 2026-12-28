@@ -31,29 +31,61 @@ quote = "Polarity Indicator: Cathode Band"
 pads = { 1 = "K", 2 = "A" }
 
 [[match]]
-when = [{ id = ["SMAJ5.0CA*", "SMBJ5.0CA*"], pins = 2 }]
+when = [{ id = ["SMAJ5.0CA*"], pins = 2 }]
 params = { bidirectional = true }
 
 [match.rules]
-volts = { value = 6.8, page = 3, source = "electrical characteristics, breakdown voltage; the SMBJ5.0 has 6.40 to 7.23 V", quote = "SMAJ5.0(C)A 5.0 6.40 7.25", derived = "the middle of 6.40 V and 7.25 V is 6.83 V" }
+volts = { value = 6.8, page = 3, source = "electrical characteristics, breakdown voltage", quote = "SMAJ5.0(C)A 5.0 6.40 7.25", derived = "the middle of 6.40 V and 7.25 V is 6.83 V" }
 
 [[match]]
-when = [{ id = ["SMAJ5.0A*", "SMBJ5.0A*"], pins = 2 }]
-functions = { K = ["C", "CATHODE", "-"], A = ["ANODE", "+"] }
-
-[match.rules]
-volts = { value = 6.8, page = 3, source = "electrical characteristics, breakdown voltage; the SMBJ5.0 has 6.40 to 7.23 V", quote = "SMAJ5.0(C)A 5.0 6.40 7.25", derived = "the middle of 6.40 V and 7.25 V is 6.83 V" }
-
-[[match]]
-when = [{ id = ["SMAJ{standoff}CA*", "SMBJ{standoff}CA*"], pins = 2 }]
+when = [{ id = ["SMBJ5.0CA*"], pins = 2 }]
 params = { bidirectional = true }
 
 [match.rules]
-margin = { value = 1.17, page = 3, source = "electrical characteristics: middle of the breakdown range over the working voltage; the SMBJ have up to 1.20", quote = ["SMAJ12(C)A 12 13.3 14.7", "SMAJ24(C)A 24 26.7 29.5", "SMAJ100(C)A 100 111 123"], derived = "14.0 V / 12 V = 28.1 V / 24 V = 117 V / 100 V = 1.17" }
+watts = { value = 5.0, page = 2, source = "maximum ratings, steady state, SMBJ", quote = "PM(AV) 5.0 W", datasheet = "DS19002" }
+volts = { value = 6.8, page = 3, source = "electrical characteristics, breakdown voltage", quote = "SMBJ5.0(C)A 5.0 6.40 7.23", datasheet = "DS19002", derived = "the middle of 6.40 V and 7.23 V is 6.82 V" }
 
 [[match]]
-when = [{ id = ["SMAJ{standoff}A*", "SMBJ{standoff}A*"], pins = 2 }]
+when = [{ id = ["SMAJ5.0A*"], pins = 2 }]
 functions = { K = ["C", "CATHODE", "-"], A = ["ANODE", "+"] }
 
 [match.rules]
-margin = { value = 1.17, page = 3, source = "electrical characteristics: middle of the breakdown range over the working voltage; the SMBJ have up to 1.20", quote = ["SMAJ12(C)A 12 13.3 14.7", "SMAJ24(C)A 24 26.7 29.5", "SMAJ100(C)A 100 111 123"], derived = "14.0 V / 12 V = 28.1 V / 24 V = 117 V / 100 V = 1.17" }
+volts = { value = 6.8, page = 3, source = "electrical characteristics, breakdown voltage", quote = "SMAJ5.0(C)A 5.0 6.40 7.25", derived = "the middle of 6.40 V and 7.25 V is 6.83 V" }
+
+[[match]]
+when = [{ id = ["SMBJ5.0A*"], pins = 2 }]
+functions = { K = ["C", "CATHODE", "-"], A = ["ANODE", "+"] }
+
+[match.rules]
+watts = { value = 5.0, page = 2, source = "maximum ratings, steady state, SMBJ", quote = "PM(AV) 5.0 W", datasheet = "DS19002" }
+volts = { value = 6.8, page = 3, source = "electrical characteristics, breakdown voltage", quote = "SMBJ5.0(C)A 5.0 6.40 7.23", datasheet = "DS19002", derived = "the middle of 6.40 V and 7.23 V is 6.82 V" }
+
+[[match]]
+when = [{ id = ["SMAJ{standoff}CA*"], pins = 2 }]
+params = { bidirectional = true }
+
+[match.rules]
+margin = { value = 1.17, page = 3, source = "electrical characteristics: middle of the breakdown range over the working voltage", quote = ["SMAJ12(C)A 12 13.3 14.7", "SMAJ24(C)A 24 26.7 29.5", "SMAJ100(C)A 100 111 123"], derived = "14.0 V / 12 V = 28.1 V / 24 V = 117 V / 100 V = 1.17" }
+
+[[match]]
+when = [{ id = ["SMBJ{standoff}CA*"], pins = 2 }]
+params = { bidirectional = true }
+
+[match.rules]
+watts = { value = 5.0, page = 2, source = "maximum ratings, steady state, SMBJ", quote = "PM(AV) 5.0 W", datasheet = "DS19002" }
+margin = { value = 1.19, page = 3, source = "electrical characteristics: middle of the breakdown range over the working voltage", quote = ["SMBJ12(C)A 12.0 13.30 15.30", "SMBJ24(C)A 24.0 26.70 30.70", "SMBJ100(C)A 100.0 111.0 128.00"], datasheet = "DS19002", derived = "14.3 V / 12 V = 1.19; 28.7 V / 24 V = 119.5 V / 100 V = 1.195" }
+
+[[match]]
+when = [{ id = ["SMAJ{standoff}A*"], pins = 2 }]
+functions = { K = ["C", "CATHODE", "-"], A = ["ANODE", "+"] }
+
+[match.rules]
+margin = { value = 1.17, page = 3, source = "electrical characteristics: middle of the breakdown range over the working voltage", quote = ["SMAJ12(C)A 12 13.3 14.7", "SMAJ24(C)A 24 26.7 29.5", "SMAJ100(C)A 100 111 123"], derived = "14.0 V / 12 V = 28.1 V / 24 V = 117 V / 100 V = 1.17" }
+
+[[match]]
+when = [{ id = ["SMBJ{standoff}A*"], pins = 2 }]
+functions = { K = ["C", "CATHODE", "-"], A = ["ANODE", "+"] }
+
+[match.rules]
+watts = { value = 5.0, page = 2, source = "maximum ratings, steady state, SMBJ", quote = "PM(AV) 5.0 W", datasheet = "DS19002" }
+margin = { value = 1.19, page = 3, source = "electrical characteristics: middle of the breakdown range over the working voltage", quote = ["SMBJ12(C)A 12.0 13.30 15.30", "SMBJ24(C)A 24.0 26.70 30.70", "SMBJ100(C)A 100.0 111.0 128.00"], datasheet = "DS19002", derived = "14.3 V / 12 V = 1.19; 28.7 V / 24 V = 119.5 V / 100 V = 1.195" }

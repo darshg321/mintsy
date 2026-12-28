@@ -9,7 +9,7 @@ use crate::stage::Scene;
 use crate::theme;
 use crate::widgets::{dim, link};
 use eframe::egui;
-use egui::{CentralPanel, Frame, Panel, Role, Sense, Ui, Vec2, WidgetInfo, pos2, vec2};
+use egui::{CentralPanel, Frame, Rect, Role, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -96,21 +96,39 @@ impl App {
     /// Fills all the room that the docks leave.
     pub fn show_middle(&mut self, ui: &mut Ui, board: &Arc<Board>, now: &Now) {
         let middle = self.middle();
-        if middle == Middle::Both {
-            let wide = ui.available_width();
-            let size = Panel::right("schematic")
-                .resizable(true)
-                .default_size(self.docks.sheet_share * wide)
-                .size_range(LEAST..=(wide - LEAST).max(LEAST))
-                .frame(Frame::NONE)
-                .show(ui, |ui| {
-                    // the panel is as wide as what is in it, and a drawing takes what it gets
-                    ui.set_min_size(ui.available_size());
-                    self.view(ui, board, now, true);
-                });
-            self.docks.sheet_share = (size.response.rect.width() / wide.max(1.0)).clamp(0.1, 0.9);
+        CentralPanel::no_frame().show(ui, |ui| {
+            if middle != Middle::Both {
+                return self.view(ui, board, now, middle == Middle::Schematic);
+            }
+            // each keeps its share when a dock opens
+            let area = ui.available_rect_before_wrap();
+            let (first, last) = (area.left() + LEAST, area.right() - LEAST);
+            let split = (area.right() - self.docks.sheet_share * area.width()).round().min(last).max(first.min(last));
+            for (is_schematic, field) in [
+                (false, Rect::from_min_max(area.min, pos2(split, area.bottom()))),
+                (true, Rect::from_min_max(pos2(split, area.top()), area.max)),
+            ] {
+                let mut half = ui.new_child(egui::UiBuilder::new().id_salt(is_schematic).max_rect(field));
+                half.set_clip_rect(field.intersect(ui.clip_rect()));
+                self.view(&mut half, board, now, is_schematic);
+            }
+            self.border(ui, area, split);
+        });
+    }
+    /// The edge between the two, which can be dragged.
+    fn border(&mut self, ui: &Ui, area: Rect, split: f32) {
+        let c = theme::of(ui);
+        let handle = Rect::from_x_y_ranges(split - 4.0..=split + 4.0, area.y_range());
+        let response = ui.interact(handle, ui.scope_id().with("border"), Sense::drag());
+        let is_used = response.hovered() || response.dragged();
+        if is_used {
+            ui.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
         }
-        CentralPanel::no_frame().show(ui, |ui| self.view(ui, board, now, middle == Middle::Schematic));
+        if let Some(at) = response.interact_pointer_pos().filter(|_| response.dragged()) {
+            self.docks.sheet_share = ((area.right() - at.x) / area.width().max(1.0)).clamp(0.1, 0.9);
+        }
+        let colour = if is_used { c.accent } else { c.line };
+        ui.painter().vline(split, area.y_range(), Stroke::new(if is_used { 2.0 } else { 1.0 }, colour));
     }
     fn view(&mut self, ui: &mut Ui, board: &Arc<Board>, now: &Now, is_schematic: bool) {
         let area = ui.max_rect();

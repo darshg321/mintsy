@@ -1,0 +1,14 @@
+:root { color-scheme: dark light; --ground: #1b1d21; --text: #c9ccd2; --dim: #868b94; --bar: #5b9dd9; }
+@media (prefers-color-scheme: light) { :root { --ground: #f6f6f4; --text: #2b2d31; --dim: #6a6e76; --bar: #2f6fae; } }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ground); color: var(--text); font: 13px/1.5 system-ui, sans-serif; }
+#window { position: absolute; inset: 0; width: 100%; height: 100%; outline: none; touch-action: none; }
+#start { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); width: min(340px, 86vw); }
+#start p { margin: 0 0 8px; }
+#start[hidden] { display: none; }
+#more { color: var(--dim); }
+progress { appearance: none; width: 100%; height: 3px; border: 0; margin: 0 0 12px; background: color-mix(in srgb, var(--dim) 30%, transparent); }
+progress::-webkit-progress-bar { background: transparent; }
+progress::-webkit-progress-value { background: var(--bar); }
+progress::-moz-progress-bar { background: var(--bar); }
+progress[hidden] { display: none; }
+.alone { padding: 40px; }

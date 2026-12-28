@@ -103,7 +103,7 @@ pub fn screen(world: &mut World, args: &Args) -> Result {
         result["png_base64"] = base64(&picture).into();
     }
     if let Some(file) = file {
-        std::fs::write(&file, picture).map_err(|error| format!("{}: {error}", file.display()))?;
+        host::fs::write(&file, picture).map_err(|error| format!("{}: {error}", file.display()))?;
         result["file"] = json!(file);
     }
     Ok(Answer::Now(result))

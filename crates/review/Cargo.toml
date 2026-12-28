@@ -8,7 +8,9 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+host.workspace = true
 kicad.workspace = true
+physics.workspace = true
 library.workspace = true
 serde.workspace = true
 serde_json.workspace = true

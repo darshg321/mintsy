@@ -6,9 +6,9 @@ buses. No inductance, no transients, no EMI.
 ```
 KiCad project --(kicad)--> BoardSpec --(board + parts)--> Fabric: nets, pins, voltages, buses, findings
                                                               ^ pins
-firmware .hex --------------(stm32f4)--> Soc: F405 peripherals
+firmware .hex --------------(stm32)----> Soc: peripherals
                                                               ^ Bus trait
-                                         (cortexm)--> Cpu: ARMv7E-M interpreter
+                                         (cortexm)--> Cpu: ARMv7-M or ARMv6-M interpreter
 browser, Betaflight app <--(app)--> CLI, web UI, video, USB over TCP/WebSocket
 ```
 
@@ -37,9 +37,11 @@ One process, one thread for the simulation. Rust only, no C or Python dependenci
 | `library` | the parts library: format, checks and search of the entries in `library/`, model table |
 | `kicad` | netlist import, part identification by the library, harness, fault injection |
 | `cortexm` | CPU, NVIC, SysTick, SCB, DWT, FPU; in `library/cores`, for every chip with such a core |
-| `stm32f4` | a module, `library/models/stm32f4`: peripherals, `Soc` (implements `Bus`), `Stm32f4` (implements `Processor`), firmware loader |
+| `stm32` | a module, `library/models/stm32`: peripherals of all STM32 families, `Chip` (the description in the library entry), `Soc` (implements `Bus`), `Stm32` (implements `Processor`), firmware loader |
 | `review` | judges the layout: limits of makers (`library/makers`), rules by area, common advice |
 | `physics` | what the copper does: resistance, heat, impedance, coupling, supplies over frequency and time, radiation; numbers with range, source and limits, no advice |
+| `host` | files, time and threads of the computer, or what a browser has instead |
+| `online` | the app as a page: the simulation in a worker, storage, examples |
 | `msp` | MSP and CLI client for Betaflight over a byte stream |
 | `app` | the `boardsim` binary |
 | `gui` | the desktop app `boardsim-gui` |
@@ -69,15 +71,30 @@ impl Cpu {
 `run` calls `bus.tick` at `bus.deadline()`, takes interrupts, and jumps time forward on WFI/WFE.
 Private peripherals (0xE000_0000..0xE010_0000) are handled inside the crate and never reach `Bus`.
 
-## stm32f4
+## stm32
 
 ```rust
-impl Stm32f4 {                                                 // implements board::Processor
-    pub fn new(board: &mut Box<Fabric>, part: PartId, firmware: Option<&Firmware>) -> Result<Self, String>;
-    pub fn cpu(&self) -> &Cpu;
+impl Chip { pub fn new(params: &Map<String, Value>) -> Result<Self, String>; }        // [params.chip] of the library entry
+impl<A: Arch> Stm32<A> {                                                              // implements board::Processor
+    pub fn new(chip: Chip, board: &mut Box<Fabric>, part: PartId, firmware: Option<&Firmware>) -> Result<Self, String>;
+    pub fn cpu(&self) -> &Cpu<A>;
 }
-impl Firmware { pub fn load(path: &Path) -> Result<Self, String>; }   // .hex, .bin, .elf
+impl Firmware { pub fn load(path: &Path) -> Result<Self, String>; }                   // .hex, .bin, .elf, .bbf
 ```
+
+**A chip is data.** Its entry, `library/mcu/stm32*/part.toml`, one for each die, says which unit lies at which address with which clock gate,
+interrupts and DMA requests, what every pad can carry, the memories, the pads of every package, and the limits of the datasheet. The code
+holds what a family has in common. A unit whose kind of registers has no model is named in a finding when the firmware uses it.
+
+- `tools/stm32/describe.py` writes `[params.chip]` and the packages from the chip files of `stm32-data-generated` (Embassy, MIT or Apache-2.0) and
+  ST's CMSIS header. Above the line it writes stands what a person has looked up. `tests/description.rs` and `tests/f1.rs` compare the result with tables
+  typed from the manuals.
+- **A new chip of a known family** needs no code: run the program, write the head of the entry, run a real firmware (`cargo run --profile fast -p e2e
+  --example chip -- ENTRY FIRMWARE [LINE...]` puts it on a bare chip and talks to it over USB).
+- **A new family** needs its clock tree (`rcc`), its flash, and whatever register layouts no other family has; the kinds in `chip::unit` lead there.
+  F4 is the plain case. The F1 has other pads (`pads_f1`: no function numbers, `AFIO_MAPR` instead), DMA channels (`channels`, on top of the engine of the
+  streams), flash pages, a seconds counter, and a USB controller with packet memory (`usb_device`).
+- An image linked behind a bootloader that is not there starts at its own vector table, with a note. Raw images say where they belong by their handlers.
 
 - `Soc` holds the `Fabric` while the chip has its turn. GPIO is the only thing that drives MCU pins; peripherals ask GPIO which pad
   carries e.g. SPI1_SCK right now and pass that `PinId` (or `None`) to the fabric.
@@ -133,7 +150,7 @@ share a name.
 
 | Model | Pins | Params |
 |---|---|---|
-| `STM32F405` | `PA0`..`PH1`, `BOOT0`, `NRST`, `VBAT`, `VDD`, `VDDA`, `VSS`, `VSSA`, `VCAP_1`, `VCAP_2` | |
+| `STM32` | `PA0`..`PK15`, `VREF+`, `BOOT0`, `NRST`, `VBAT`, `VDD`, `VDDA`, `VSS`, `VSSA`, `VCAP_1`, `VCAP_2` | |
 | `ESP32S3` | module: `3V3` `GND` `EN` `GPIO0`..`GPIO48` (`TXD0` is `GPIO43`, `RXD0` `GPIO44`); bare chip: `VDD3P3` `VDD3P3_RTC` `VDD3P3_CPU` `VDDA` `VDD_SPI` `XTAL_P` `XTAL_N` `LNA_IN` too | `flash_mb`, `psram_mb`, `psram_lines` (4 or 8), `mac`, `seed` |
 | `RP2040` | `GPIO0`..`GPIO29`, `QSPI_SS` `QSPI_SCLK` `QSPI_SD0`..`QSPI_SD3`, `USB_DP` `USB_DM`, `XIN` `XOUT`, `RUN` `TESTEN` `SWCLK` `SWDIO`, `IOVDD` `DVDD` `USB_VDD` `ADC_AVDD` `VREG_VIN` `VREG_VOUT` `GND` | `flash_kb` for a module with its flash inside, `run_ma`, `sleep_ma`, `dormant_ma`, `seed` |
 | `ICE40` | `VCC` `VCCIO_0`..`VCCIO_3` `SPI_VCC` `VCCPLL0` `VCCPLL1` `VPP_2V5` `VPP_FAST` `GND` `GNDPLL0` `GNDPLL1` `CDONE` `CRESET` `NC`; I/O pads are called after the pad number, as in a `.pcf` file | `die` and `package` as in the chip database, `hfosc_hz`, `lfosc_hz`, figures of the entry |
@@ -144,7 +161,7 @@ share a name.
 | `MAX3421E` | `VCC` `VL` `GND` `SS` `SCLK` `MOSI` `MISO` `INT` `RES` `DP` `DM` `VBCOMP` `XI` `XO` `GPIN0`.. `GPOUT0`.. `GPX` | |
 | `UsbSerial` (UART bridges, CP2102, CH340..) | `VCC` `VCCIO` `VREGIN` `VREGOUT` `V3` `VBUS` `GND` `DP` `DM` `OSCI` `OSCO` `RESET` `TXD_A` `RXD_A` `RTS_A` `CTS_A` `DTR_A` .. `_B` | `rails`, `usb_id`, `product`, `regulator_input`, `regulator_volts`, `crystal_hz`, `pin_volts_max`, `pull_up_ohms`, `buffers`, `vbus_volts` (at `VBUS`, from which it takes itself for plugged in) |
 | `Ftdi` (real USB side: UART, bit-bang, MPSSE) | supplies as `UsbSerial` and `VCORE` `VPHY` `VPLL` `REF` `PWREN` `SUSPEND`; channels by bus: `ADBUS0`..`7` `ACBUS0`..`7` `BDBUS0` .. `DDBUS7`, or `DBUS0`..`7` `CBUS0`..`4` | as `UsbSerial` and `buses`, `release`, `packet`, `fifo_bytes`, `mpsse_channels`, `control_bus`, `drive_zero` |
-| `Ldo` | `IN` `OUT` `EN` `GND` `PG` `NC` | `volts`, `dropout`, `vin_min`, `vin_max`, `vin_abs` and `en_abs` (volts that destroy the pin), `amps_max`, `enable_volts` / `disable_volts` (on for sure from, off for sure up to), `en_float` (state of an open enable pin), `discharge_ohms`, `quiescent_ua` |
+| `Ldo` | `IN` `OUT` `EN` `GND` `PG` `NC` | `volts`, `dropout` at `dropout_amps` (less current needs less, in proportion; without a current it counts at any) or `dropout_points` ([[A, V], ...], for bipolar ones), `vin_min`, `vin_max`, `vin_abs` and `en_abs` (volts that destroy the pin), `amps_max`, `enable_volts` / `disable_volts` (on for sure from, off for sure up to), `en_float` (state of an open enable pin), `discharge_ohms`, `quiescent_ua` |
 | `Buck` | `VIN` `VOUT` `SW` `FB` `EN` `GND` `DNC` | `vref`, `vin_min` (starts there), `uvlo_hysteresis`, `vin_rated` (asked for), `vin_max`, `vin_abs`, `en_abs`, `fb_abs`, `ratio_min` (Vin/Vout), `duty_max`, `efficiency`, `quiescent_ua`, enable as the `Ldo`, `en_low` |
 | `Resistor` / `Capacitor` | `1` `2` | `ohms` / `farads`, `volts_max` |
 | `Ferrite` | `1` `2` | `ohms` (treat as a small resistor) |
@@ -382,7 +399,7 @@ STM32, several of them, or none. The traits are in `crates/board/src/{processor,
 | Crate | Contents |
 |---|---|
 | `machine` | `Machine`: owns the `Fabric` and the `Processor`s of a board, loads their programs, runs them; what `app` and `e2e` use |
-| `stm32f4` | module `library/models/stm32f4`; implements `Processor` |
+| `stm32` | module `library/models/stm32`; implements `Processor` |
 | `otg` | in `library/cores`: the USB controller of the STM32F405 and the ESP32-S3 as a device |
 | `ice40` | module `library/models/ice40`: iCE40 FPGAs: bitstream to netlist, evaluator, configuration logic, `Processor` |
 | `xtensa` | in `library/cores`: Xtensa LX7 CPU core of the ESP32-S3. Knows no peripherals, like `cortexm` |
@@ -785,10 +802,24 @@ sends everything once and then only what is new, ten times a second. `web/test` 
 person does, `picture.mjs` writes the board as an SVG file to look at. A new command needs nothing here: the search field and a form
 made from the table reach it.
 
-**Online, later (planned, not started).** The simulator compiled to WebAssembly in a browser tab: open a link, drop a KiCad project, run it, nothing to install. The
-same app code runs there, with the library linked in. It cannot offer USB devices to other programs, `exec`, sessions or MCP, and it will be slower. To
-keep the way open: crates of the simulation core (`board`, `kicad`, `machine`, `library`, models, processors) and `gui` use the operating system only through a few
-replaceable places (reading files, time on the wall, threads), and need no `unsafe` or C code.
+### Online
+
+The same app as a page (`crates/online`, `tools/build-online.sh`): a visitor drops a KiCad project or opens an example, and the board runs in his browser. The result is
+a folder for any web server, also below another address. Everything is computed on his computer; the page asks no other server for anything and needs no special headers.
+
+- **What a browser does not have** comes from `host`: files, time on the wall, threads. On a computer these are the ones of `std`, re-exported. In a browser files are a tree in memory, the clock is that of
+  the page, and work that several threads would share is done by one. Whatever also runs online takes them from there (models: `board::host`), never from `std`, where they compile and then
+  fail or panic. Crates that are nothing but Linux have a stand-in: `usb/src/no_vhci.rs`, `control/src/browser/`, `gui/src/link/web.rs`, `gui/src/online.rs`.
+- **One program, two instances.** The page has the window, a worker the simulation, so that the page never waits. They share no memory, which works on every server. Between them go messages
+  (`control::parcel`): commands with their arguments and results as everywhere, and `Live` with what is new since the last one. `Far` (`far.rs`) is the side of the worker; it runs in tests without a browser.
+- **Sessions without threads.** `Session` keeps its board on the caller's thread and `control::turn` lets time pass for so many milliseconds. `Desk::ask` gives a command and returns at once.
+- **Projects** are the same folders as on a disk, below `/home`. The memory notes which pieces of 64 kB were written (`host::memory::changes`), the worker puts them into the browser's database once a second
+  (`web/store.js`). A project goes out as a zip file that the installed program opens once unpacked, and comes back the same way. Shown inside another page, nothing is kept.
+- **Library**: all entries are packed into the program, all models linked in. A model that somebody wrote himself needs the installed version, and so do USB for other programs, `exec`, sessions and MCP. Each says so where one would look for it.
+- **A panic ends the simulation there**, because the standard library for browsers cannot unwind. The page says what happened, and the projects are kept. On a computer it costs one part.
+- **Examples** (`crates/online/examples.toml`): one table for each, packed as projects by `examples/pack.rs`. `#example=NAME` in the address opens one. `boards/demo` is ours: drawn for this, with its own firmware.
+
+Tests: `crates/online/tests/far.rs` (the worker's side, natively), `trial.mjs` with `examples/trial.rs` (a board gives the same to the bit in node and natively), `page.mjs` (the page in a browser without a window).
 
 ## Review: what the layout does
 

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- a board with one trace, from a pad to a light that is on -->
+  <rect x="4" y="4" width="56" height="56" rx="12" fill="#163129"/>
+  <rect x="5" y="5" width="54" height="54" rx="11" fill="none" stroke="#2f5a4c" stroke-width="2"/>
+  <path d="M18 46 H28 L44 30 V20" fill="none" stroke="#b8b196" stroke-width="6" stroke-linejoin="round"/>
+  <circle cx="18" cy="46" r="7.5" fill="#b8b196"/>
+  <circle cx="18" cy="46" r="3" fill="#163129"/>
+  <circle cx="44" cy="20" r="13" fill="#5fb0c9" opacity=".3"/>
+  <circle cx="44" cy="20" r="8.5" fill="#8fdcf2"/>
+</svg>

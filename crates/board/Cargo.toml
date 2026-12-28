@@ -8,5 +8,6 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+host.workspace = true
 serde.workspace = true
 serde_json.workspace = true

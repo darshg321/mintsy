@@ -232,10 +232,11 @@ fn dn024(last: f64) -> Design {
 fn dn024_has_the_impedance_that_was_measured() {
     // figure 5, cut at the marking: 29.6 + j11.3 Ω at 868 MHz, 136 - j65 Ω at 2.44 GHz
     let response = dn024(19.3).response(&[780e6, 830e6, 868e6, 910e6, 960e6, 2.3e9, 2.44e9, 2.6e9]);
-    let low = response.impedance(868e6);
-    assert!((17.0..35.0).contains(&low.re) && (-10.0..20.0).contains(&low.im), "{low:?}");
-    let high = response.impedance(2.44e9);
-    assert!((90.0..200.0).contains(&high.re) && (-150.0..-30.0).contains(&high.im), "{high:?}");
+    // that is 10.9 dB and 5.2 dB of return loss
+    for (hertz, measured) in [(868e6, 10.9), (2.44e9, 5.2)] {
+        let found = response.return_loss(hertz, 50.0);
+        assert!(found.holds(measured), "{hertz}: {found:?} {:?}", response.impedance(hertz));
+    }
     // table 4: an efficiency of 97.7 % at 868 MHz; a gain of 3.35 dBi at 2.44 GHz for the uncut one
     assert!(response.efficiency(868e6).holds(0.977), "{:?}", response.efficiency(868e6));
     let uncut = dn024(38.0).response(&[2.3e9, 2.44e9, 2.6e9]);

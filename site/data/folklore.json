@@ -1,0 +1,7 @@
+[
+  ["Never draw a corner of 90 degrees", "Counts when edges are so fast that the bit of extra copper reflects something that can be measured. The etchant that was said to stay in sharp corners is rinsed off today, and no maker whose page was read forbids them.", "H. Johnson, EDN 2000; T. Hubing, EMC Design Myths"],
+  ["Put three values of capacitor at every pin", "Capacitors in cases of one size have the same inductance, and at high frequency that is all that counts. Three of the largest value do more.", "Bogatin, Smith, Sandler, The Myth of Three Capacitor Values, 2020"],
+  ["End the supply plane 20 layer distances before the ground (20H)", "It does not lower what a pair of planes radiates, it only moves the resonance.", "Shim and Hubing, IEEE EMC 2001"],
+  ["Give every pad spokes in filled copper", "Counts for pins that somebody solders by hand. In an oven the whole board is hot; only for the smallest chips can one side melt later and pull the part up.", "IPC-2221, 9.1.3; IPC-7093"],
+  ["Add teardrops everywhere", "Count where the drill can wander to the place where the track meets the ring. With enough ring they change nothing.", "from the drill tolerance of the maker and your rings"]
+]

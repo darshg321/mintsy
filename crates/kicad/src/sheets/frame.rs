@@ -116,7 +116,7 @@ impl Room {
 
 impl Draft<'_> {
     pub(super) fn frame(&self, width: f64, height: f64, notes: &mut Vec<String>) -> Ink {
-        let own = self.own_frame().and_then(|path| match std::fs::read_to_string(&path) {
+        let own = self.own_frame().and_then(|path| match host::fs::read_to_string(&path) {
             Ok(text) => Some(text),
             Err(why) => {
                 let note = format!("the drawing sheet {} cannot be read ({why}); a plain one takes its place", path.display());
