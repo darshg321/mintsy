@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+# Only for an AppArmor that knows the rule: an older one would complain about the file at every start of the computer.
+if [ "$1" = configure ] && [ -e /etc/apparmor.d/abi/4.0 ]; then
+    install -m 644 /usr/lib/boardsim/apparmor /etc/apparmor.d/boardsim
+    if [ -d /sys/kernel/security/apparmor ] && command -v apparmor_parser > /dev/null; then
+        apparmor_parser -r -W /etc/apparmor.d/boardsim || true
+    fi
+fi

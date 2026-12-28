@@ -412,7 +412,11 @@ impl App {
             (None, None) => false,
             _ => true,
         };
+        let news = seen.now.kept_out.clone().filter(|text| self.now.kept_out.as_ref() != Some(text));
         self.now = seen.now;
+        if let Some(news) = news {
+            self.say(news);
+        }
         if is_new {
             self.meet(seen.board.as_ref());
         }

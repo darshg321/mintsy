@@ -2,6 +2,7 @@
 use crate::config::Usual;
 use crate::guest::Program;
 use crate::keeper::{Keeper, Memories};
+use crate::plugged::Wish;
 use crate::record::Probe;
 use crate::serial::{Terminal, Terminals};
 use board::{Fabric, Finding, Kind, Ns, PinId, SettingKind, Severity};
@@ -13,7 +14,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use usb::Computer;
-use usb::vhci::{Cables, Connection, Hub};
+use usb::vhci::{Cables, Connection};
 
 /// Which board, and what is different from its file.
 #[derive(Debug, Clone, Default)]
@@ -47,8 +48,12 @@ pub struct World {
     pub cables: Option<Cables>,
     /// Why there are none although somebody wanted them.
     pub unconnected: Option<String>,
+    /// What the user has said about them for this board.
+    pub(crate) wish: Wish,
+    /// `exec` has the devices for its program, at least until this time.
+    pub(crate) lent: Option<Ns>,
     /// Serial ports that the cables have become, with their parts, and when they were last looked for.
-    files: Vec<(String, PathBuf)>,
+    pub(crate) files: Vec<(String, PathBuf)>,
     looked: Instant,
     /// The kernel or a chip had something to say at this time.
     last_use: Ns,
@@ -79,7 +84,7 @@ pub struct World {
     pub speed: Option<f64>,
     /// Somebody has chosen it for this board.
     pub speed_is_chosen: bool,
-    usual: Usual,
+    pub(crate) usual: Usual,
     /// The project it is kept in. A board that was only loaded to look at it has none.
     pub keeper: Option<Keeper>,
 }
@@ -134,6 +139,8 @@ impl World {
             computer,
             cables: None,
             unconnected: None,
+            wish: Wish::default(),
+            lent: None,
             files: Vec::new(),
             looked: Instant::now(),
             last_use: 0,
@@ -187,8 +194,8 @@ impl World {
         if usual.bounces != before.bounces {
             self.wear_usual();
         }
-        if usual.connects && !before.connects && self.cables.is_none() {
-            self.connect_if_possible();
+        if usual.connects != before.connects && self.wish == Wish::AsUsual {
+            if usual.connects { self.join() } else { self.leave() }
         }
     }
     fn wear_usual(&mut self) {
@@ -226,9 +233,8 @@ impl World {
         self.end_program("the board was switched on again from the start");
         (self.plan, self.loaded, self.ways, self.machine, self.computer) = (plan, loaded, ways, machine, computer);
         self.last_use = 0;
-        if self.cables.take().is_some() {
-            self.connect_if_possible(); // the devices of the new board
-        }
+        self.cables = None;
+        self.join(); // the devices of the new board
         self.due.clear();
         self.probes.clear();
         self.presses.clear();
@@ -271,6 +277,9 @@ impl World {
     /// Lets this much time pass at most, and returns how much it was.
     pub fn advance(&mut self, most: Ns) -> Ns {
         let start = self.now();
+        if self.lent.is_some_and(|until| start >= until) && !self.has_program() {
+            self.join();
+        }
         self.had_supply = self.had_supply || self.has_supply();
         // a program on this computer waits for each answer, so with cables the slices are shorter
         let mut end = start + most.min(if self.cables.is_some() || self.has_program() { USB_SLICE } else { SLICE });
@@ -291,7 +300,7 @@ impl World {
             // a processor that locked up does not stop the rest of the board
             self.trouble = self.machine.run_for(step.min(end - self.now())).err();
             self.computer.poll(&mut self.machine);
-            if self.cables.as_mut().is_some_and(|cables| cables.poll(&mut self.machine)) {
+            if self.attend_cables() {
                 self.last_use = self.now();
             }
         }
@@ -314,8 +323,8 @@ impl World {
     /// While no time passes the devices still have to answer this computer: whoever opens or closes a port of a paused board
     /// would otherwise wait in the kernel, where nothing can end it.
     pub fn attend(&mut self) {
-        if let Some(cables) = &mut self.cables {
-            cables.poll(&mut self.machine);
+        if self.cables.is_some() {
+            self.attend_cables();
             self.collect();
         }
     }
@@ -333,42 +342,6 @@ impl World {
             self.files = cables.connections().into_iter().filter(|c| c.plugged).flat_map(ports).collect();
         }
         self.terminals.collect(&mut self.computer, &self.files);
-    }
-
-    /// Plugs the USB devices of the board into this computer. Needs the setup that `setup usb` describes.
-    pub fn connect(&mut self) -> Result<(), String> {
-        if self.cables.is_some() {
-            return Ok(());
-        }
-        if self.has_program() {
-            return Err(format!("{} has the devices of the board; `exec stop` ends it", self.program_name()));
-        }
-        let hub = Hub::open()?;
-        let all: Vec<String> = self.loaded.spec.parts.iter().map(|part| part.reference.clone()).collect();
-        let cables = Cables::new(hub, &mut self.machine, all.iter().map(String::as_str));
-        let taken: Vec<String> = cables.connections().into_iter().map(|connection| connection.reference).collect();
-        if taken.is_empty() {
-            return Err("this board has no USB device that can be plugged into this computer".into());
-        }
-        // a chip that is only simulated as a serial port stays with the simulated computer
-        let others = all.iter().filter(|part| !taken.contains(part)).map(String::as_str);
-        self.computer = Computer::new(&mut self.machine, others);
-        let program = std::env::current_exe().map_err(|error| format!("this program: {error}"))?;
-        (self.cables, self.unconnected) = (Some(cables), None);
-        self.terminals = Terminals::with(program);
-        Ok(())
-    }
-    /// The same, or a word about why not in `unconnected`.
-    pub fn connect_if_possible(&mut self) {
-        self.unconnected = self.connect().err();
-    }
-    /// Pulls them out of this computer. The simulated one gets them.
-    pub fn disconnect(&mut self) {
-        if self.cables.take().is_some() {
-            let all = self.loaded.spec.parts.iter().map(|part| part.reference.as_str());
-            self.computer = Computer::new(&mut self.machine, all);
-            (self.files, self.terminals) = (Vec::new(), Terminals::default());
-        }
     }
 
     /// Closes or opens a push button.
@@ -417,7 +390,7 @@ impl World {
     }
     /// The USB devices that a computer sees now, in words.
     pub fn usb_devices(&self) -> Vec<String> {
-        if let Some(cables) = &self.cables {
+        if let Some(cables) = self.cables.as_ref().filter(|_| self.is_in_this_computer()) {
             return cables.connections().into_iter().filter(|c| c.plugged).map(|c| c.reference).collect();
         }
         let known = self.computer_now().devices().map(|(_, part, device)| format!("{part} {}", device.name));

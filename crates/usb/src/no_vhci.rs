@@ -1,5 +1,5 @@
 //! In the place of `vhci` where there is none, as in a browser: no device gets out of this program.
-use crate::Board;
+use crate::{Acts, Board};
 use std::path::PathBuf;
 
 const WHY: &str = "only the installed BoardSim on Linux can plug the USB devices of a board into the computer";
@@ -20,6 +20,7 @@ pub struct Connection {
     pub plugged: bool,
     pub files: Vec<PathBuf>,
     pub trouble: Option<String>,
+    pub acts: Option<Acts>,
 }
 
 pub struct Cables(());
@@ -33,6 +34,17 @@ impl Cables {
     }
     pub fn connections(&self) -> Vec<Connection> {
         Vec::new()
+    }
+    #[must_use]
+    pub fn only_quiet(self) -> Self {
+        self
+    }
+    pub fn let_all_in(&mut self) {}
+    pub fn kept_out(&self) -> impl Iterator<Item = (&str, Acts)> {
+        std::iter::empty()
+    }
+    pub fn take_change(&mut self) -> bool {
+        false
     }
 }
 

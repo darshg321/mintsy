@@ -402,6 +402,10 @@ fn usb(app: &mut App, ui: &mut Ui) {
         let text = dim(ui, format!("Used by {program}."));
         ui.label(text);
     }
+    if let Some(why) = reads["why_not_connected"].as_str() {
+        let text = dim(ui, format!("{why}."));
+        ui.add(egui::Label::new(text).wrap());
+    }
     let connected = reads["connected_to_this_computer"] == true;
     let (says, command) = if connected {
         ("Take them away from this computer", "usb disconnect")
