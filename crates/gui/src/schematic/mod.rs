@@ -547,12 +547,17 @@ mod tests {
         let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 700.0));
         sheets.views[0].area = Some(area);
         sheets.fit_page(&drawn.pages[0]);
-        sheets.zoom(4.0, Some(pos2(120.0, 100.0)), &board);
+        let middle_of = |part: &str, place: Place| {
+            let bounds = drawn.pages[0].bounds_of_part(part, None).unwrap();
+            place.rect(bounds).center()
+        };
+        let there = middle_of("X4", sheets.views[0].place.unwrap());
+        sheets.zoom(3.0, Some(there), &board);
         let before = sheets.views[0].place.unwrap();
         // a dock opens in the same moment as something is chosen that is in sight
         let narrower = Rect::from_min_size(pos2(0.0, 0.0), vec2(700.0, 700.0));
-        sheets.reveal = Some(Thing::part("U1"));
-        let sight = before.rect(drawn.pages[0].bounds_of_part("U1", None).unwrap());
+        sheets.reveal = Some(Thing::part("X4"));
+        let sight = before.rect(drawn.pages[0].bounds_of_part("X4", None).unwrap());
         assert!(narrower.shrink(24.0).contains_rect(sight), "{sight:?}");
         sheets.go_to_reveal(&board, &drawn, narrower);
         assert_eq!(sheets.views[0].place, Some(before));
