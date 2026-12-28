@@ -111,7 +111,7 @@ fn variants_have_their_own_address_and_supply() {
         b.drive("+3V3", volts);
         b.wait(MS);
         near(measure(&mut b, 0x44, 0x39, 1100).unwrap().0, 25.0 + rise, 0.01);
-        assert!(!b.found("supply-too-high"));
+        assert!(!b.found("limits"));
     }
     let mut b = i2c_off("SHT41-AD1B-R2", &[("VDD", "+3V3")]);
     b.drive("+3V3", 5.0);
@@ -125,7 +125,7 @@ fn deaf_while_starting() {
     b.drive("+3V3", 3.3);
     b.wait(200 * US);
     assert!(!b.i2c_write(0x44, &[0xFD]));
-    assert!(b.found("chip-not-started"));
+    assert!(b.found("silent"));
     b.wait(100 * US);
     assert!(b.i2c_write(0x44, &[0xFD]));
 }

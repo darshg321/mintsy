@@ -153,13 +153,13 @@ fn the_clock_mode_and_speed_reach_the_chip() {
         rig.modify(SPI2 + USER, 1 << 9, out << 9);
         assert_eq!(rig.volts(12) > 1.0, idle == 1, "resting level of mode {mode}");
         rig.go();
-        let wrong = rig.soc.fabric.findings().iter().filter(|f| f.code == "spi-mode").map(|f| f.count).sum::<u64>();
+        let wrong = rig.soc.fabric.findings().iter().filter(|f| f.code == "signal").map(|f| f.count).sum::<u64>();
         assert_eq!(wrong, [0, 1, 2, 2][mode], "the chip takes modes 0 and 3");
     }
-    assert!(!rig.found("spi-too-fast"));
+    assert!(!rig.found("limits"));
     rig.spi(CLOCK, 1 << 31);
     rig.go();
-    assert!(rig.found("spi-too-fast")); // 80 MHz
+    assert!(rig.found("limits")); // 80 MHz
 }
 
 /// Command, address and dummy bits, then a long answer over two buffers.

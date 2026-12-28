@@ -8,8 +8,8 @@ use crate::solver::{Drive, Edge, Lists, NONE};
 use crate::state::{Command, Core, Net, PartInfo, Pin, PinInfo, level_at};
 use crate::trace::TraceEvent;
 use crate::{
-    BoardSpec, Finding, Level, NetId, Ns, PartId, PartSpec, PinId, Screen, SerialByte, SerialPort, Setting, Severity, Sound,
-    Story, Topic, UsbFunction, Wave,
+    BoardSpec, Finding, Kind, Level, NetId, Ns, PartId, PartSpec, PinId, Screen, SerialByte, SerialPort, Setting, Severity,
+    Sound, Story, Topic, UsbFunction, Wave,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -233,8 +233,8 @@ impl Fabric {
             }
             let model = models(part);
             if model.is_none() && processor == NONE && !NEED_NO_MODEL.contains(&part.model.as_str()) {
-                core.report(Severity::Info, "no-model", &[&part.reference], || {
-                    format!("{} ({}) has no simulation model; its pins float", part.reference, part.value)
+                core.report(Severity::Info, Kind::Library, &[&part.reference], || {
+                    format!("{} ({}) is not in the library: it does nothing here and its pins float", part.reference, part.value)
                 });
             }
             core.part_info.push(PartInfo {
@@ -644,8 +644,8 @@ impl Fabric {
     fn give_up(&mut self, restless: &[u32]) {
         let names: Vec<String> = restless.iter().map(|p| self.core.part_info[*p as usize].reference.clone()).collect();
         let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-        self.core.report(Severity::Error, "unstable", &refs, || {
-            format!("the board does not settle: {} keep switching each other on and off", names.join(", "))
+        self.core.report(Severity::Error, Kind::Power, &refs, || {
+            format!("the supplies do not settle: {} keep switching each other on and off", names.join(", "))
         });
         self.core.queue.clear();
         self.core.solver.abandon();

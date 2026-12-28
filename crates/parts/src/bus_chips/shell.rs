@@ -3,7 +3,7 @@
 //! A chip implements `Device` and says only what is special about it; `Shell` makes a `Part` of it. Most chips are a set
 //! of registers behind an address byte. They describe that with `FRAMING` and implement `peek`, `taken` and `poke`.
 //! Chips with commands instead leave `FRAMING` alone and get the bytes one by one.
-use board::{Branch, Ctx, I2cTarget, Level, Ns, Part, PartSpec, PinId, Screen, Setting, Severity, SpiTarget};
+use board::{Branch, Ctx, I2cTarget, Kind, Level, Ns, Part, PartSpec, PinId, Screen, Setting, Severity, SpiTarget};
 use library::{Figures, models};
 use serde_json::{Value, json};
 use std::ops::{Deref, DerefMut};
@@ -211,12 +211,12 @@ impl Io<'_, '_> {
     pub fn io_volts(&self) -> f64 {
         self.common.io_volts
     }
-    pub fn warn(&mut self, code: &'static str, message: impl FnOnce(&str) -> String) {
-        self.tell(Severity::Warning, code, message);
+    pub fn warn(&mut self, kind: Kind, message: impl FnOnce(&str) -> String) {
+        self.tell(Severity::Warning, kind, message);
     }
-    pub fn tell(&mut self, severity: Severity, code: &'static str, message: impl FnOnce(&str) -> String) {
+    pub fn tell(&mut self, severity: Severity, kind: Kind, message: impl FnOnce(&str) -> String) {
         let name = &self.common.reference;
-        self.ctx.report(severity, code, &[name], || message(name));
+        self.ctx.report(severity, kind, &[name], || message(name));
     }
 }
 
@@ -274,9 +274,7 @@ impl Common {
         self.address_pins = address_pins.iter().map(|name| ctx.pin(name)).collect();
         if !complete {
             let name = &self.reference;
-            ctx.report(Severity::Error, "part-pins-missing", &[name], || {
-                format!("{name}: supply or bus pins are not identified")
-            });
+            ctx.report(Severity::Error, Kind::Library, &[name], || format!("{name}: supply or bus pins are not identified"));
             return false;
         }
         for (number, (supply, ground)) in self.model.supplies.iter().enumerate() {
@@ -312,7 +310,7 @@ impl Common {
         for (volts, [_, highest]) in volts.iter().zip(&self.sheet.supplies) {
             if *volts > highest + 0.05 {
                 let name = &self.reference;
-                ctx.report(Severity::Error, "supply-too-high", &[name], || {
+                ctx.report(Severity::Error, Kind::Limits, &[name], || {
                     format!("{name} runs above its {highest:.1} V limit and may be damaged")
                 });
             }
@@ -349,8 +347,8 @@ impl Common {
                 Level::Floating => {
                     if self.sheet.address_open.is_none() {
                         let (name, label) = (&self.reference, ctx.pin_label(pin));
-                        ctx.report(Severity::Error, "i2c-address-floating", &[name], || {
-                            format!("{label} floats, so the I2C address of {name} is undefined; tie it to GND or the supply")
+                        ctx.report(Severity::Error, Kind::Level, &[name], || {
+                            format!("{label} floats, so the I2C address of {name} is undefined")
                         });
                     }
                     self.sheet.address_open?
@@ -366,13 +364,13 @@ impl Common {
     fn too_early(&self, ctx: &mut Ctx) {
         if let Some(pin) = self.reset_pin.filter(|pin| ctx.level(*pin) == Level::Low) {
             let (name, label) = (&self.reference, ctx.pin_label(pin));
-            ctx.report(Severity::Warning, "chip-held-in-reset", &[name], || {
+            ctx.report(Severity::Warning, Kind::Silent, &[name], || {
                 format!("{name} was addressed while {label} is low, which holds it in reset")
             });
             return;
         }
         let (name, time) = (&self.reference, self.sheet.start_up as f64 / 1e6);
-        ctx.report(Severity::Warning, "chip-not-started", &[name], || {
+        ctx.report(Severity::Warning, Kind::Silent, &[name], || {
             format!("{name} was addressed too soon after power-up or a reset, when it does not answer yet (it needs {time} ms)")
         });
     }
@@ -565,8 +563,8 @@ impl<D: Device> I2cTarget for Shell<D> {
         let deselected = self.common.select.is_none_or(|select| ctx.level(select) == Level::High);
         if !D::SPI_MODES.is_empty() && D::CS_SELECTS_SPI && (self.locked || !deselected) {
             let name = &self.common.reference;
-            ctx.report(Severity::Error, "chip-in-spi-mode", &[name], || {
-                format!("{name} is addressed over I2C, but its CS pin is or was low and that selects SPI; tie CS to the supply")
+            ctx.report(Severity::Error, Kind::Silent, &[name], || {
+                format!("{name} is addressed over I2C, but its CS pin is or was low, so it listens to SPI")
             });
             return false;
         }

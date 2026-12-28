@@ -1,7 +1,7 @@
 //! The engine through its public API, with small hand-made parts.
 use board::{
-    BoardSpec, Branch, Ctx, Fabric, I2cResult, I2cTarget, Level, Part, PartSpec, PinEvent, PinId, PinSpec, SerialByte, Severity,
-    SpiTarget, TraceEvent, VideoSignal, Wave,
+    BoardSpec, Branch, Ctx, Fabric, Finding, I2cResult, I2cTarget, Level, Part, PartSpec, PinEvent, PinId, PinSpec, SerialByte,
+    Severity, SpiTarget, TraceEvent, VideoSignal, Wave,
 };
 use serde_json::{Value, json};
 
@@ -45,12 +45,13 @@ fn models(spec: &PartSpec) -> Option<Box<dyn Part>> {
         _ => None,
     }
 }
-fn codes(fabric: &Fabric) -> Vec<&'static str> {
-    fabric.findings().iter().map(|f| f.code).collect()
+/// What is wrong where: "silent U2".
+fn codes(fabric: &Fabric) -> Vec<String> {
+    fabric.findings().iter().map(Finding::brief).collect()
 }
-fn message(fabric: &Fabric, code: &str) -> String {
-    let found = fabric.findings().iter().find(|f| f.code == code);
-    found.unwrap_or_else(|| panic!("no {code} in {:?}", fabric.findings())).message.clone()
+fn message(fabric: &Fabric, brief: &str) -> String {
+    let found = fabric.findings().iter().find(|f| f.brief() == brief);
+    found.unwrap_or_else(|| panic!("no {brief} in {:?}", fabric.findings())).text()
 }
 fn pin(fabric: &Fabric, name: &str) -> PinId {
     fabric.pin_of(fabric.processors()[0], name).expect("pin exists")
@@ -320,7 +321,7 @@ fn diodes_pick_the_higher_supply() {
 #[test]
 fn an_oscillating_board_is_reported_and_not_simulated_forever() {
     let mut fabric = board(&["U1 MCU GND=GND PA0=/LOOP", "U2 Inverter IN=/LOOP OUT=/LOOP"]);
-    assert!(message(&fabric, "unstable").contains("U2"));
+    assert_eq!(codes(&fabric), ["power U2"]);
     fabric.advance_to(1_000_000);
 }
 
@@ -341,7 +342,7 @@ fn fighting_outputs_are_reported_once_with_both_names() {
         fabric.advance_to(n * 1_000_000);
         fabric.drive(b, 3.3, 30.0);
     }
-    let text = message(&fabric, "output-conflict");
+    let text = message(&fabric, "conflict U1 /A");
     assert!(text.contains("PA0") && text.contains("PA1") && text.contains("55 mA") && text.contains("1.65 V"), "{text}");
     assert_eq!(fabric.findings().len(), 1);
     assert_eq!(fabric.findings()[0].severity, Severity::Error);
@@ -354,8 +355,8 @@ fn a_shorted_supply_sags_and_switches_chips_off() {
     assert_eq!(healthy.describe()["parts"]["U2"]["powered"], json!(true));
     let shorted = board(&[lines[0], lines[1], lines[2], "R9 Resistor 1=+3V3 2=GND ohms:0.01"]);
     assert_eq!(shorted.describe()["parts"]["U2"]["powered"], json!(false));
-    let text = message(&shorted, "supply-short");
-    assert!(text.contains("P1") && text.contains("30.0 A") && text.contains("R9") && text.contains("GND"), "{text}");
+    let text = message(&shorted, "power P1 +3V3");
+    assert!(text.contains("30.0 A") && text.contains("R9") && text.contains("GND"), "{text}");
 }
 
 #[test]
@@ -365,8 +366,8 @@ fn a_signal_tied_to_a_rail_is_reported() {
     fabric.drive(a, 3.3, 30.0);
     fabric.drive(b, 0.0, 30.0);
     fabric.advance_to(1_000_000);
-    assert_eq!(codes(&fabric), ["output-conflict", "output-conflict"]);
-    assert!(fabric.findings()[0].message.contains("110 mA"), "{}", fabric.findings()[0].message);
+    assert_eq!(codes(&fabric), ["conflict U1 GND", "conflict U1 +3V3"]);
+    assert!(fabric.findings()[0].text().contains("110 mA"), "{}", fabric.findings()[0].text());
 }
 
 #[test]
@@ -382,10 +383,10 @@ fn battery_voltage_on_a_logic_pin_is_reported() {
         let pin = pin(&fabric, name);
         fabric.limit_volts(pin, -0.3, 5.5);
     }
-    let found: Vec<_> = fabric.findings().iter().map(|f| (f.code, f.refs[0].as_str())).collect();
-    assert!(found.contains(&("over-voltage", "U1")) && found.contains(&("over-voltage", "U2")), "{found:?}");
-    assert!(found.contains(&("over-voltage-weak", "U1")));
-    assert!(message(&fabric, "over-voltage").contains("destroyed"));
+    let mut found: Vec<_> = fabric.findings().iter().map(|f| (f.brief(), f.severity)).collect();
+    found.sort();
+    let wanted = [("U1 +BATT", Severity::Error), ("U1 /WEAK", Severity::Warning), ("U2 +BATT", Severity::Error)];
+    assert_eq!(found, wanted.map(|(place, severity)| (format!("limits {place}"), severity)));
 }
 
 #[test]
@@ -395,8 +396,8 @@ fn ratings_can_follow_a_supply() {
     fabric.drive(a, 3.3, 30.0);
     assert!(codes(&fabric).is_empty(), "{:?}", fabric.findings());
     fabric.limit_volts(a, -0.3, 2.3);
-    assert_eq!(codes(&fabric), ["over-voltage"], "found without any voltage changing");
-    assert!(message(&fabric, "over-voltage").contains("2.3 V"));
+    assert_eq!(codes(&fabric), ["limits U1 /A"], "found without any voltage changing");
+    assert!(message(&fabric, "limits U1 /A").contains("2.3 V"));
 }
 
 #[test]
@@ -436,7 +437,7 @@ fn spi_reaches_the_selected_chip() {
     assert_eq!(fabric.spi_transfer(Some(sck), Some(mosi), Some(miso), 1, 1_000_000, 0), 0xFF, "not selected");
     fabric.drive(cs, 0.0, 30.0);
     fabric.spi_transfer(Some(sck), Some(mosi), Some(miso), 0x55, 24_000_000, 3);
-    assert_eq!(codes(&fabric), ["spi-mode", "spi-too-fast"]);
+    assert_eq!(codes(&fabric), ["signal U2", "limits U2"]);
     assert_eq!(fabric.describe()["parts"]["U2"]["state"]["last"], json!(0x2A), "in the wrong mode bits arrive shifted");
     assert_eq!(fabric.spi_transfer(Some(sck), Some(mosi), Some(miso), 0, 1_000_000, 3), (0x2A_u8 ^ 0x80) << 1 | 1);
 }
@@ -446,33 +447,33 @@ fn spi_mistakes_are_explained() {
     let swapped = "U2 Chip VCC=+3V3 GND=GND CS=/CS SCK=/SCK SDI=/MISO SDO=/MOSI";
     let mut fabric = board(&[SPI[0], SPI[1], swapped]);
     assert_eq!(transfer(&mut fabric, "PA5", 0x12), 0xFF);
-    assert_eq!(codes(&fabric), ["spi-swapped"]);
+    assert_eq!(codes(&fabric), ["silent U2"]);
 
     let mut fabric = board(&SPI);
     assert_eq!(transfer(&mut fabric, "PB3", 0x12), 0xFF);
-    let text = message(&fabric, "spi-no-clock");
-    assert!(text.contains("U2") && text.contains("/SCK") && text.contains("/SCK2"), "{text}");
+    let text = message(&fabric, "silent U2");
+    assert!(text.contains("/SCK,") && text.contains("/SCK2"), "{text}");
 
     let mut fabric = board(&[SPI[0], SPI[1], "U2 Chip VCC=- GND=GND CS=/CS SCK=/SCK SDI=/MOSI SDO=/MISO"]);
     transfer(&mut fabric, "PA5", 0x12);
-    assert!(message(&fabric, "chip-unpowered").contains("not connected to a supply"));
+    assert_eq!(codes(&fabric), ["silent U2"]);
 
     let mut fabric = board(&[SPI[0], "P1 Supply OUT=+3V3 volts:1", SPI[2]]);
     transfer(&mut fabric, "PA5", 0x12);
-    let text = message(&fabric, "chip-unpowered");
-    assert!(text.contains("+3V3") && text.contains("1.00 V"), "{text}");
+    let text = message(&fabric, "silent U2");
+    assert!(text.contains("VCC): 1.00 V"), "{text}");
 
     let mut fabric = board(&[SPI[0], SPI[1], "U2 Chip VCC=+3V3 GND=GND CS=- SCK=/SCK SDI=/MOSI SDO=/X"]);
     transfer(&mut fabric, "PA5", 0x12);
-    assert_eq!(codes(&fabric), ["spi-select-floating"]);
+    assert_eq!(codes(&fabric), ["level U2"]);
 
     let mut fabric = board(&[SPI[0], SPI[1], "U2 Chip VCC=+3V3 GND=GND CS=/CS SCK=/SCK SDI=/X SDO=/Y"]);
     transfer(&mut fabric, "PA5", 0x12);
-    assert_eq!(codes(&fabric), ["spi-no-mosi", "spi-no-miso"]);
+    assert_eq!(codes(&fabric), ["silent U2"]);
 
     let mut fabric = board(&[SPI[0], SPI[1], SPI[2], "U3 Chip VCC=+3V3 GND=GND CS=/CS SCK=/SCK SDI=/MOSI SDO=/MISO"]);
     transfer(&mut fabric, "PA5", 0x12);
-    assert_eq!(codes(&fabric), ["spi-contention"]);
+    assert_eq!(codes(&fabric), ["conflict U2 U3"]);
 }
 
 #[test]
@@ -488,8 +489,7 @@ fn a_select_that_only_floats_is_no_selection() {
     transfer(&mut fabric, "PA5", 0x12);
     fabric.release(select);
     fabric.drive(select, 3.3, 30.0);
-    let found: Vec<_> = fabric.findings().iter().map(|f| (f.code, f.refs.clone())).collect();
-    assert_eq!(found, [("spi-no-clock", vec!["U2".to_string()])]);
+    assert_eq!(codes(&fabric), ["silent U2"]);
     assert_eq!(fabric.describe()["parts"]["U6"]["state"]["selected"], json!([]));
 }
 
@@ -501,19 +501,19 @@ fn lines_shorted_to_a_rail_carry_nothing() {
         "U2 Chip VCC=+3V3 GND=GND CS=/CS SCK=/SCK SDI=/MOSI SDO=GND",
     ]);
     assert_eq!(transfer(&mut fabric, "PA5", 0x12), 0x00);
-    assert_eq!(codes(&fabric), ["spi-no-miso"]);
+    assert_eq!(codes(&fabric), ["silent U2"]);
     let mut fabric = board(&[
         "U1 MCU GND=GND PA4=/CS PA5=GND PA6=/MISO PA7=/MOSI",
         SPI[1],
         "U2 Chip VCC=+3V3 GND=GND CS=/CS SCK=GND SDI=/MOSI SDO=/MISO",
     ]);
     assert_eq!(transfer(&mut fabric, "PA5", 0x12), 0xFF);
-    assert_eq!(codes(&fabric), ["spi-no-clock"]);
+    assert_eq!(codes(&fabric), ["silent U2"]);
     let mut fabric = board(&["U1 MCU GND=GND PB6=+3V3 PB7=/SDA PA9=GND", SPI[1], "R1 Resistor 1=/SDA 2=+3V3 ohms:2200"]);
     let [scl, sda, tx] = ["PB6", "PB7", "PA9"].map(|n| pin(&fabric, n));
     assert_eq!(fabric.i2c_start(Some(scl), Some(sda), 0x42, false), I2cResult::Nack);
     fabric.send_serial(tx, SerialByte::new(0, 9600));
-    assert_eq!(codes(&fabric), ["signal-stuck", "signal-stuck"]);
+    assert_eq!(codes(&fabric), ["conflict U1 +3V3", "conflict U1 GND"]);
 }
 
 #[test]
@@ -576,15 +576,15 @@ fn i2c_works_and_its_mistakes_are_explained() {
 
     let mut fabric = board(&[base[0], base[1], pulls[0], chip]);
     assert_eq!(start(&mut fabric, 0x42).1, I2cResult::BusFault);
-    assert!(message(&fabric, "i2c-bus-low").contains("pull-up"));
+    assert_eq!(codes(&fabric), ["level /SCL /SDA"]);
 
     let mut fabric = board(&[base[0], base[1], pulls[0], pulls[1], "U2 Chip VCC=+3V3 GND=GND SCL=/SDA SDA=/SCL"]);
     assert_eq!(start(&mut fabric, 0x42).1, I2cResult::Nack);
-    assert_eq!(codes(&fabric), ["i2c-swapped"]);
+    assert_eq!(codes(&fabric), ["silent U2"]);
 
     let mut fabric = board(&[base[0], base[1], pulls[0], pulls[1], chip, "U3 Chip VCC=+3V3 GND=GND SCL=/SCL SDA=/SDA"]);
     assert_eq!(start(&mut fabric, 0x42).1, I2cResult::Ack);
-    assert_eq!(codes(&fabric), ["i2c-address-clash"]);
+    assert_eq!(codes(&fabric), ["conflict U2 U3"]);
 
     // the general call is for all of them
     let mut fabric = board(&[base[0], base[1], pulls[0], pulls[1], chip, "U3 Chip VCC=+3V3 GND=GND SCL=/SCL SDA=/SDA"]);
@@ -614,7 +614,7 @@ fn serial_arrives_garbles_and_collides() {
     let bytes = fabric.describe()["parts"]["X1"]["state"]["bytes"].clone();
     assert_eq!(bytes[0], json!(0x55));
     assert_ne!(bytes[1], json!(0x55));
-    assert!(message(&fabric, "uart-baud-mismatch").contains("57600"));
+    assert!(message(&fabric, "signal U1 X1").contains("57600"));
 }
 
 #[test]
@@ -624,7 +624,7 @@ fn two_transmitters_on_a_wire_are_reported() {
     fabric.drive(tx, 3.3, 30.0);
     fabric.set("X1", "drive", &json!(true)).expect("setting");
     fabric.send_serial(tx, SerialByte::new(0x55, 115_200));
-    let text = message(&fabric, "uart-two-transmitters");
+    let text = message(&fabric, "conflict U1 X1 /TX");
     assert!(text.contains("PA9") && text.contains("X1"), "{text}");
 }
 
@@ -641,7 +641,7 @@ fn waves_can_be_sampled_and_a_shorted_wire_kills_them() {
     assert!(fabric.wave_between(a, 0, 5000).is_none(), "a pin does not hear itself");
     assert_eq!(fabric.describe()["parts"]["X1"]["state"]["waves"], json!(1));
     fabric.send_wave(shorted, wave);
-    assert_eq!(codes(&fabric), ["signal-stuck"]);
+    assert_eq!(codes(&fabric), ["conflict U1 GND"]);
 }
 
 // ---- lookups, video, trace ---------------------------------------------------------------------------------

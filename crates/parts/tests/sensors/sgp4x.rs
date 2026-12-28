@@ -94,7 +94,7 @@ fn heater_and_mistakes() {
     let mut wrong = PLAIN;
     wrong[4] ^= 1;
     assert!(!b.i2c_write(0x59, &wrong));
-    assert!(b.found("sensor-checksum"));
+    assert!(b.found("signal"));
     b.wait(30 * MS);
     assert!(b.i2c_receive(0x59, 3).is_none(), "it did not measure");
     assert!(!b.i2c_write(0x59, &[0x26, 0x19]), "a command of the SGP41");
@@ -129,5 +129,5 @@ fn sgp41_measures_two_gases() {
     for _ in 0..12 {
         command(&mut b, &plain(0x12), 1000, 1).unwrap();
     }
-    assert!(b.found("gas-sensor-conditioned-too-long"));
+    assert!(b.found("limits"));
 }

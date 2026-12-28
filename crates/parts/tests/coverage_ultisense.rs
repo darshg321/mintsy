@@ -44,7 +44,7 @@ fn it_runs_from_usb_and_from_its_cell() {
             Some(wanted) => assert!(close(five, wanted, 0.08) && close(three, 3.3, 0.01), "{usb} {cell}: {five:?} {three:?}"),
             None => assert!(three.is_none_or(|v| v < 0.05), "{usb} {cell}: {five:?} {three:?}"),
         }
-        assert!(!common::codes(&fabric).contains(&"unstable"), "{:#?}", fabric.findings());
+        assert!(!common::unsettled(&fabric), "{:#?}", fabric.findings());
     };
     check(true, true, Some(4.95));
     check(true, false, Some(4.95));
@@ -54,8 +54,8 @@ fn it_runs_from_usb_and_from_its_cell() {
     fabric.set("PC1", "connected", &json!(true)).expect("setting");
     fabric.set("BT1", "connected", &json!(true)).expect("setting");
     fabric.advance_to(fabric.now() + 2_000_000_000);
-    assert!(message(&fabric, "charger-resistor").contains("ILIM"));
+    assert!(message(&fabric, "power").contains("ILIM"));
     assert_eq!(state(&fabric, "U3")["charge_amps"], json!(0.0));
-    assert!(message(&fabric, "open-drain-no-pull-up").contains("U3"));
+    assert!(message(&fabric, "level").contains("U3"));
     assert_eq!((state(&fabric, "D1")["lit"].clone(), state(&fabric, "D2")["lit"].clone()), (json!(false), json!(false)));
 }

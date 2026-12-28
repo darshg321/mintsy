@@ -260,5 +260,5 @@ fn a_signal_without_a_model_is_reported_by_name() {
     let mut rig = Rig::new(&[]);
     rig.write(OUT_SEL + 7 * 4, 154);
     let findings = rig.soc.fabric.findings();
-    assert!(findings.iter().any(|f| f.code == "mcu-unmodelled" && f.message.contains("LCD_PCLK")), "{findings:?}");
+    assert!(findings.iter().any(|f| f.code == "library" && f.message.contains("LCD_PCLK")), "{findings:?}");
 }

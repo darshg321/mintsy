@@ -39,5 +39,5 @@ fn icey_powers_up_from_its_programming_port() {
     assert_eq!(state(&fabric, "U6")["attached"], json!(true), "a computer sees it: {}", state(&fabric, "U6"));
     // USB1 is a host port: its pull-ups to VBUS on CC are right. Only the FPGA is missing
     let codes = common::codes(&fabric);
-    assert_eq!(codes, ["no-model"], "{:#?}", fabric.findings());
+    assert_eq!(codes, ["library"], "{:#?}", fabric.findings());
 }

@@ -1,8 +1,8 @@
 //! Electrical abuse: outputs fighting, shorts and voltages that would destroy a chip. Runs on the settled
 //! board and only for nets that `Fabric::raise_levels` marked as suspect.
 use crate::solver::NONE;
-use crate::state::{Core, show_amps, show_volts};
-use crate::{Fabric, Ns, PartId, PinId, Severity};
+use crate::state::Core;
+use crate::{Fabric, Kind, Ns, PartId, PinId, Severity, Story};
 
 /// Outputs may disagree this long without harm. Firmware that configures a pin as an output before it makes it open
 /// drain drives the line for a microsecond or so on every healthy board.
@@ -108,7 +108,6 @@ impl Core {
     fn check_window(&mut self, net: u32) {
         let (low, high) = self.nets[net as usize].window;
         let Some(volts) = self.net_volts(net).filter(|v| *v < low || *v > high) else { return };
-        // through a big resistor the input's protection diode copes
         let strong = self.solver.is_stiff(net)
             || self.solver.net_pins.of(net).iter().any(|p| {
                 let drive = &self.solver.drives[*p as usize];
@@ -118,22 +117,12 @@ impl Core {
             let pin = PinId(self.solver.net_pins.at(index));
             let Some((min, max)) = self.survives(pin).filter(|(min, max)| volts < *min || volts > *max) else { continue };
             let (name, label, net_name) = (self.reference(pin).to_string(), self.label(pin), self.net_name(net).to_string());
-            let refs = [name.as_str(), net_name.as_str()];
-            if !strong {
-                self.report(Severity::Warning, "over-voltage-weak", &refs, || {
-                    format!(
-                        "{net_name} would sit at {volts:.2} V but {label} is rated for {min:.1} to {max:.1} V. A resistor \
-                         limits the current, so its protection diode clamps it; do not rely on that"
-                    )
-                });
-                continue;
-            }
-            self.report(Severity::Error, "over-voltage", &refs, || {
-                if volts < min {
-                    format!("{net_name} is at {volts:.2} V, below ground: {label} is rated for {min:.1} V at worst and {name} would be destroyed")
-                } else {
-                    format!("{net_name} is at {volts:.2} V but {label} is rated for {max:.1} V: {name} would be destroyed")
-                }
+            // through a resistor the protection diode of the pin copes, though nobody should count on that
+            let severity = if strong { Severity::Error } else { Severity::Warning };
+            self.report(severity, Kind::Limits, &[&name, &net_name], || {
+                Story::new(format!("{net_name} is outside of what {label} survives"))
+                    .volts(&net_name, Some(volts))
+                    .shows("rated for", format!("{min:.1} V to {max:.1} V"))
             });
         }
     }
@@ -142,50 +131,36 @@ impl Core {
     fn overcurrent(&mut self, pin: PinId, amps: f64) {
         let net = self.net(pin);
         let drive = self.solver.drives[pin.0 as usize];
-        let supply = drive.siemens >= 1.0;
-        let volts = show_volts(self.net_volts(net));
+        let volts = self.net_volts(net);
         let (name, label, net_name) = (self.reference(pin).to_string(), self.label(pin), self.net_name(net).to_string());
-        let current = show_amps(amps);
-        if supply {
+        if drive.siemens >= 1.0 {
             let cause = self.where_current_goes(net, pin);
-            self.report(Severity::Error, "supply-short", &[&name, &net_name], || {
-                format!("{label} feeds {current} into a short: {net_name} is dragged from {:.2} V to {volts}{cause}", drive.volts)
+            self.report(Severity::Error, Kind::Power, &[&name, &net_name], || {
+                Story::new(format!("{net_name} is overloaded: far more current flows than {label} can supply{cause}"))
+                    .volts(&net_name, volts)
+                    .amps(&label, amps)
             });
             return;
         }
-        let rival = self.rival(net, pin, amps);
-        let word = |high: bool| if high { "high" } else { "low" };
-        let high = amps > 0.0;
-        match rival {
+        let fight = |story: Story| story.volts(&net_name, volts).amps(&label, amps);
+        match self.rival(net, pin, amps) {
             Some(other) if self.solver.drives[other.0 as usize].siemens < 1.0 => {
                 let (first, second) = if other.0 < pin.0 { (other, pin) } else { (pin, other) };
-                let high = high == (first == pin);
                 let names = [first, second].map(|p| self.reference(p).to_string());
                 let labels = [first, second].map(|p| self.label(p));
-                self.report(Severity::Error, "output-conflict", &[&names[0], &names[1], &net_name], || {
-                    format!(
-                        "{} drives {net_name} {} while {} drives it {}: the line sits at {volts} and {current} flows \
-                         from one output into the other. The signal is unreadable and both chips can be damaged",
-                        labels[0],
-                        word(high),
-                        labels[1],
-                        word(!high)
-                    )
+                self.report(Severity::Error, Kind::Conflict, &[&names[0], &names[1], &net_name], || {
+                    fight(Story::new(format!("{} and {} drive {net_name} in opposite directions", labels[0], labels[1])))
                 });
             }
             _ if self.solver.is_stiff(net) => {
-                self.report(Severity::Error, "output-conflict", &[&name, &net_name], || {
-                    format!(
-                        "{label} tries to drive {net_name} {} but a supply or ground holds it at {volts}: {current} flows \
-                         through the output, which can destroy it",
-                        word(high)
-                    )
+                self.report(Severity::Error, Kind::Conflict, &[&name, &net_name], || {
+                    fight(Story::new(format!("{label} drives {net_name}, but a supply or ground holds it")))
                 });
             }
             _ => {
                 let cause = self.where_current_goes(net, pin);
-                self.report(Severity::Error, "output-overload", &[&name, &net_name], || {
-                    format!("{label} has to deliver {current} on {net_name}, more than a logic output can{cause}")
+                self.report(Severity::Error, Kind::Limits, &[&name, &net_name], || {
+                    fight(Story::new(format!("{label} has to deliver more current than a logic output can{cause}")))
                 });
             }
         }

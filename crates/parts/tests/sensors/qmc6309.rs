@@ -87,12 +87,12 @@ fn mistakes() {
     b.i2c_write(ADDRESS, &[0x0B, 0x80]);
     b.i2c_write(ADDRESS, &[0x0A, 0x01]);
     b.wait(50 * MS);
-    assert!(b.found("compass-held-in-reset") && read(&mut b, 1000.0).is_none());
+    assert!(b.found("silent") && read(&mut b, 1000.0).is_none());
     b.i2c_write(ADDRESS, &[0x0B, 0x00]);
     b.i2c_write(ADDRESS, &[0x0A, 0x01]);
-    assert!(!b.found("compass-mode-switch"));
+    assert!(!b.found("signal"));
     b.i2c_write(ADDRESS, &[0x0A, 0x03]);
-    assert!(b.found("compass-mode-switch"));
+    assert!(b.found("signal"));
 
     let mut b = i2c_off("QMC6309", &PINS);
     b.drive("+3V3", 3.3);

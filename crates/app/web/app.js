@@ -285,7 +285,7 @@ function drawPath(video) {
 // When each finding last happened again, so that passing trouble can be told from lasting trouble.
 const lastSeen = new Map();
 const QUIET_NS = 3e9;
-const findingKey = (finding) => `${finding.code} ${finding.refs}`;
+const findingKey = (finding) => `${finding.kind} ${finding.refs}`;
 const isOver = (finding) => live.update && live.update.ns - (lastSeen.get(findingKey(finding))?.ns ?? 0) > QUIET_NS;
 let shownOver = "";
 function watchFindings(ns) {

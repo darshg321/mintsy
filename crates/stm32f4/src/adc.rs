@@ -5,7 +5,7 @@
 use crate::dma::{HTIE, NO_STREAM, TCIE};
 use crate::events::{NEVER, slot};
 use crate::soc::Soc;
-use board::Severity;
+use board::{Kind, Severity};
 use cortexm::{Cycles, Memory};
 
 const AWD: u32 = 1;
@@ -179,7 +179,7 @@ impl Soc {
         let hz = self.clock.hz() / self.adc_clock();
         if hz > 36_000_000 {
             let (mcu, name) = (self.mcu_name.clone(), format!("ADC{}", n + 1));
-            self.fabric.report(Severity::Warning, "adc-too-fast", &[&mcu, &name], || {
+            self.fabric.report(Severity::Warning, Kind::Limits, &[&mcu, &name], || {
                 format!("{name} of {mcu} is clocked at {:.0} MHz but rated for 36 MHz: its readings are off", hz as f64 / 1e6)
             });
         }

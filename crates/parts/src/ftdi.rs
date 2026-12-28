@@ -10,7 +10,7 @@ mod usb;
 
 use crate::usb_front::{UsbFront, wired};
 use bitbang::BitBang;
-use board::{Control, Ctx, Level, Ns, Part, PartSpec, PinId, SerialByte, Severity, UsbFunction};
+use board::{Control, Ctx, Kind, Level, Ns, Part, PartSpec, PinId, SerialByte, Severity, UsbFunction};
 use fifo::Fifo;
 use library::Figures;
 use mpsse::Mpsse;
@@ -341,7 +341,7 @@ impl Ftdi {
                 channel.set_mode(ctx, kind, mask);
                 if kind == Mode::Other {
                     let (name, letter) = (&self.front.reference, channel.letter);
-                    ctx.report(Severity::Warning, "usb-mode-not-simulated", &[name], || {
+                    ctx.report(Severity::Warning, Kind::Library, &[name], || {
                         format!(
                             "the program on the computer switched channel {letter} of {name} to mode 0x{mode:02X}, which is not \
                              simulated (or which the chip does not have on that channel): its pins are inputs"

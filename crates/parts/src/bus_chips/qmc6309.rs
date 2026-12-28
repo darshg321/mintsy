@@ -2,7 +2,7 @@
 use super::shell::{self, Device, Framing, Io, REGISTERS};
 use super::{Field, Sampler, unknown};
 use crate::bmp280::{Noise, noise_factor};
-use board::{Ns, Part, PartSpec, Setting};
+use board::{Kind, Ns, Part, PartSpec, Setting};
 use library::Figures;
 use serde_json::{Value, json};
 
@@ -155,9 +155,7 @@ impl Device for Qmc6309 {
             return true;
         }
         if address != CONTROL_2 && self.registers[CONTROL_2] & SOFT_RESET != 0 {
-            io.warn("compass-held-in-reset", |name| {
-                format!("{name}: the soft reset bit does not clear itself; write 0 to register 0x0B before anything else")
-            });
+            io.warn(Kind::Silent, |name| format!("{name} is still in its soft reset, because nothing ended it"));
             return true;
         }
         match address {
@@ -165,8 +163,8 @@ impl Device for Qmc6309 {
                 let before = self.mode();
                 self.registers[CONTROL_1] = value & 0xFB;
                 if before != Mode::Suspend && self.mode() != Mode::Suspend && before != self.mode() {
-                    io.warn("compass-mode-switch", |name| {
-                        format!("{name}: go to suspend mode between two measuring modes (datasheet 9.2.3)")
+                    io.warn(Kind::Signal, |name| {
+                        format!("{name} is switched from one measuring mode to another directly, which its datasheet forbids")
                     });
                 }
                 self.configure(io.now());

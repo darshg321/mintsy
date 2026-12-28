@@ -175,7 +175,7 @@ fn another_speed_gives_garbage_and_a_finding() {
     let mut rig = rig();
     rig.baud(9600);
     rig.hear("U");
-    assert!(rig.found("uart-mismatch"));
+    assert!(rig.found("signal"));
     assert_ne!(rig.read(FIFO), u32::from(b'U'));
 }
 

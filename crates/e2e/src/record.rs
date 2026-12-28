@@ -230,10 +230,7 @@ impl Outcome {
     }
     /// Findings of the simulation that name a part, pin or net.
     pub fn about(&self, reference: &str) -> Vec<&Finding> {
-        self.findings.iter().filter(|f| f.refs.iter().any(|r| r == reference)).collect()
-    }
-    pub fn finding(&self, code: &str) -> Option<&Finding> {
-        self.findings.iter().find(|f| f.code == code)
+        self.findings.iter().filter(|f| f.is_about(reference)).collect()
     }
     pub fn state(&self) -> &str {
         self.mcu["state"].as_str().unwrap_or("?")
@@ -287,7 +284,12 @@ impl Outcome {
             for f in findings {
                 line(format_args!(
                     "{kind} {:?} {} {:?} x{} at {} ns: {}",
-                    f.severity, f.code, f.refs, f.count, f.first_ns, f.message
+                    f.severity,
+                    f.kind.name(),
+                    [&f.parts[..], &f.nets].concat(),
+                    f.count,
+                    f.first_ns,
+                    f.text()
                 ));
             }
         }

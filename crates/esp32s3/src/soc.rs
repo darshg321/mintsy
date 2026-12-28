@@ -63,7 +63,7 @@ use crate::uart::Uart;
 pub(crate) use crate::unit::Unit;
 use crate::unit::{BLOCKS, MAP, PERIPHERALS};
 use crate::usb_serial_jtag::UsbSerialJtag;
-use board::{Fabric, Ns, PartId, PinEvent, Severity};
+use board::{Fabric, Kind, Ns, PartId, PinEvent, Severity};
 
 /// Power controls of the radio blocks, which every firmware sets before it may sleep (`soc/fe_reg.h`, `bb_reg.h`, `nrx_reg.h`).
 const FE2_POWER: u32 = 0x6000_50F0;
@@ -322,13 +322,13 @@ impl Soc {
     fn alive(&mut self, unit: Unit, address: u32) -> bool {
         let Some((register, bit)) = unit.clock_bit() else { return true };
         if self.system.clk_en[register] >> bit & 1 == 0 {
-            self.report_unit(unit, "mcu-clock-off", " is used while its clock is off, so nothing happens");
+            self.report_unit(unit, Kind::Program, " is used while its clock is off, so nothing happens");
             return false;
         }
         // UART_CLK_CONF holds the reset of the core of the UART, which the ROM and ESP-IDF set during the outer one
         let own_reset = matches!(unit, Unit::Uart(_)) && address & 0xFFF == 0x78;
         if self.system.rst_en[register] >> bit & 1 != 0 && !own_reset {
-            self.report_unit(unit, "mcu-reset-held", " is used while its reset bit is still set, so nothing happens");
+            self.report_unit(unit, Kind::Program, " is used while its reset bit is still set, so nothing happens");
             return false;
         }
         true
@@ -343,13 +343,13 @@ impl Soc {
     }
 
     #[cold]
-    fn report_unit(&mut self, unit: Unit, code: &'static str, what: &str) {
+    fn report_unit(&mut self, unit: Unit, kind: Kind, what: &str) {
         let Some(block) = MAP.iter().position(|u| *u == unit) else { return };
         self.ignored[block] = self.ignored[block].saturating_add(1);
         // the bootloader sets up the converters for its random numbers with their clock off, which is not the user's mistake
         if self.ignored[block] == IGNORED && unit != Unit::ApbAdc {
             let name = unit.name();
-            self.fabric.report(Severity::Warning, code, &[&self.name, &name], || format!("{name}{what}"));
+            self.fabric.report(Severity::Warning, kind, &[&self.name, &name], || format!("{name}{what}"));
         }
     }
 
@@ -364,7 +364,7 @@ impl Soc {
     #[cold]
     pub fn report_feature(&mut self, unit: Unit, what: &str) {
         let (chip, name) = (self.name.clone(), unit.name());
-        self.fabric.report(Severity::Warning, "mcu-unmodelled", &[&chip, &name, what], || {
+        self.fabric.report(Severity::Warning, Kind::Library, &[&chip, &name, what], || {
             format!("{name} of {chip}: not simulated: {what}")
         });
     }
@@ -374,7 +374,7 @@ impl Soc {
         let block = ((address - PERIPHERALS) >> 12) as usize;
         if self.first_report(block) {
             let place = format!("0x{:08X}", address & !0xFFF);
-            self.fabric.report(Severity::Info, "mcu-unmodelled", &[&self.name, &place], || {
+            self.fabric.report(Severity::Info, Kind::Library, &[&self.name, &place], || {
                 format!("the firmware uses the peripheral at {place}, which is not simulated")
             });
         }
@@ -423,7 +423,7 @@ impl Soc {
     fn report_radio(&mut self) {
         if !std::mem::replace(&mut self.radio_reported, true) {
             let name = self.name.clone();
-            self.fabric.report(Severity::Warning, "mcu-radio", &[&name], || {
+            self.fabric.report(Severity::Warning, Kind::Library, &[&name], || {
                 format!("the firmware of {name} starts Wi-Fi or Bluetooth, which are not simulated: it will wait for the radio or give up")
             });
         }
@@ -552,6 +552,6 @@ mod tests {
             soc.write_word(&mut mem, 0x6001_3000, 0x55).unwrap(); // I2C0: gated after reset
         }
         assert_eq!(soc.read_word(&mut mem, 0x6001_3000), Ok(0));
-        assert_eq!(soc.fabric.findings()[0].code, "mcu-clock-off");
+        assert_eq!(soc.fabric.findings()[0].code, "program");
     }
 }

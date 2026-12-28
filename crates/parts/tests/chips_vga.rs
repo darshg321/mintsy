@@ -235,7 +235,7 @@ fn trouble_with_the_sync_wires_is_reported() {
     let half = |x: u64, _| if x < 320 { [7, 7, 3] } else { [0; 3] };
     let mut bench = Bench::new("VSYNC", &json!({}));
     bench.send(&VGA, 25, half);
-    let (severity, message) = bench.finding("monitor-no-sync").unwrap();
+    let (severity, message) = bench.finding("silent").unwrap();
     assert_eq!(severity, Severity::Warning);
     assert!(message.contains("VSYNC is not connected") && !message.contains("HSYNC"), "{message}");
     assert_eq!(bench.state()["signal"], "none");
@@ -244,17 +244,17 @@ fn trouble_with_the_sync_wires_is_reported() {
     let source = Source { frame: [240, 242, 245, 262], hertz: 12.5875e6, ..VGA };
     let mut bench = Bench::started(&source, &json!({}));
     bench.send(&source, 5, half);
-    let (_, message) = bench.finding("monitor-out-of-range").unwrap();
+    let (_, message) = bench.finding("signal").unwrap();
     assert!(message.contains("15.7 kHz and 60.1 Hz") && message.contains("30 to 83 kHz"), "{message}");
     assert_eq!(bench.state()["signal"], "out of range");
     assert!(bench.fabric.screen("MON1").unwrap().rgb.iter().all(|value| *value == 0));
     let mut bench = Bench::started(&source, &json!({ "line_khz": [15.0, 40.0], "frame_hz": [50.0, 80.0] }));
     bench.send(&source, 5, half);
-    assert!(bench.finding("monitor-out-of-range").is_none(), "this one takes them");
+    assert!(bench.finding("signal").is_none(), "this one takes them");
 
     let mut quiet = Bench::new("", &json!({}));
     quiet.fabric.advance_to(3_000_000_000);
-    assert_eq!(quiet.finding("monitor-no-signal").unwrap().0, Severity::Info);
+    assert_eq!(quiet.finding("silent").unwrap().0, Severity::Info);
 }
 
 /// The picture goes when the signal goes, and comes back with it.
@@ -285,6 +285,6 @@ fn outputs_without_resistors_are_reported() {
     let out = fabric.pin_of(fabric.part("U1").unwrap(), "OUT").unwrap();
     fabric.drive(out, 3.3, OUTPUT_OHMS);
     // 3.3 V behind 30 Ohm into 75 Ohm
-    let finding = fabric.findings().iter().find(|f| f.code == "monitor-overdriven").unwrap();
+    let finding = fabric.findings().iter().find(|f| f.code == "limits").unwrap();
     assert!(finding.message.contains("MON1.RED gets 2.4 V from /RED"), "{}", finding.message);
 }

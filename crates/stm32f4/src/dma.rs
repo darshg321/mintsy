@@ -5,7 +5,7 @@
 //! counts them and raises the flags. A 14-byte SPI burst is therefore one event.
 use crate::events::{NEVER, slot};
 use crate::soc::Soc;
-use board::Severity;
+use board::{Kind, Severity};
 use cortexm::{Cycles, Memory};
 
 pub(crate) const NO_STREAM: u8 = 0xFF;
@@ -276,7 +276,7 @@ impl Soc {
     fn dma_report(&mut self, s: usize, severity: Severity, mistake: &str) {
         let (name, stream) = (self.mcu_name.clone(), format!("DMA{} stream {}", s / 8 + 1, s & 7));
         self.fabric
-            .report(severity, "mcu-dma-setup", &[&name, &stream], || format!("the firmware starts {stream}, but it {mistake}"));
+            .report(severity, Kind::Program, &[&name, &stream], || format!("the firmware starts {stream}, but it {mistake}"));
     }
 
     /// Tell the peripheral behind a stream that it came or went.

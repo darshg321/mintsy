@@ -10,6 +10,7 @@ use crate::{
     Finding, Level, NetId, Ns, PartId, PinEvent, PinId, SerialByte, Severity, Story, Topic, UsbPacket, VideoSignal, Wave,
 };
 use std::cmp::Reverse;
+use std::collections::hash_map::Entry;
 use std::collections::{BinaryHeap, HashMap, VecDeque};
 use std::hash::{BuildHasherDefault, DefaultHasher, Hasher};
 use std::rc::Rc;
@@ -163,6 +164,16 @@ pub(crate) fn show_amps(amps: f64) -> String {
     if amps >= 1.0 { format!("{amps:.1} A") } else { format!("{:.0} mA", amps * 1e3) }
 }
 
+fn finding_key(topic: Topic, refs: &[&str]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    hasher.write(topic.code().as_bytes());
+    for reference in refs {
+        hasher.write_u8(0xFF);
+        hasher.write(reference.as_bytes());
+    }
+    hasher.finish()
+}
+
 impl Core {
     pub fn new() -> Self {
         Self {
@@ -267,20 +278,6 @@ impl Core {
             format!("{} pin {} ({})", part.reference, pin.number, pin.name)
         }
     }
-    /// The rail that keeps a part off, in words.
-    pub fn power_problem(&self, part: PartId) -> String {
-        let rail = self.part_info[part.0 as usize].rails.iter().find(|r| !self.rail_ok(r));
-        let Some(Rail { supply, ground, min, .. }) = rail else { return "it has no power".into() };
-        let volts = self.volts(*supply);
-        let name = self.net_name(self.net(*supply));
-        if self.net(*supply) == NONE {
-            return format!("{} is not connected to a supply", self.label(*supply));
-        }
-        if self.net(*ground) == NONE || self.volts(*ground).is_none() {
-            return format!("its ground, {}, is not connected", self.label(*ground));
-        }
-        format!("its supply {name} is at {} and it needs {min:.2} V or more", show_volts(volts)).replace("at floating", "dead")
-    }
     pub fn rail_ok(&self, rail: &Rail) -> bool {
         let (Some(supply), Some(ground)) = (self.volts(rail.supply), self.volts(rail.ground)) else { return false };
         (rail.min..=rail.max).contains(&(supply - ground))
@@ -334,20 +331,31 @@ impl Core {
         story: impl FnOnce() -> S,
     ) {
         let topic = topic.into();
-        let mut hasher = DefaultHasher::new();
-        hasher.write(topic.code().as_bytes());
-        for reference in refs {
-            hasher.write_u8(0xFF);
-            hasher.write(reference.as_bytes());
-        }
-        let key = hasher.finish();
-        if let Some(index) = self.finding_index.get(&key) {
-            self.findings[*index].count += 1;
+        if self.known(severity, topic, refs) {
             return;
         }
-        self.finding_index.insert(key, self.findings.len());
         let finding = self.finding(severity, topic, refs, story().into());
-        self.findings.push(finding);
+        match self.finding_index.entry(finding_key(topic, refs)) {
+            // it got worse
+            Entry::Occupied(entry) => {
+                let old = &mut self.findings[*entry.get()];
+                *old = Finding { first_ns: old.first_ns, count: old.count + 1, ..finding };
+            }
+            Entry::Vacant(entry) => {
+                entry.insert(self.findings.len());
+                self.findings.push(finding);
+            }
+        }
+    }
+    /// The same was reported before and only has to be counted. Spares making a long story.
+    pub fn known(&mut self, severity: Severity, topic: impl Into<Topic>, refs: &[&str]) -> bool {
+        let old = self.finding_index.get(&finding_key(topic.into(), refs)).map(|index| &mut self.findings[*index]);
+        let known = old.filter(|old| old.severity >= severity);
+        if let Some(old) = known {
+            old.count += 1;
+            return true;
+        }
+        false
     }
     pub fn trace_net(&mut self, net: u32) {
         let Some(entry) = self.nets.get_mut(net as usize) else { return };

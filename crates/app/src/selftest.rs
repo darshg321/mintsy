@@ -7,7 +7,7 @@ use crate::motion::{Felt, Motion, Mount, Steer};
 use crate::record::snapshot;
 use crate::sim::Built;
 use crate::view;
-use board::{Finding, Ns, Severity};
+use board::{Finding, Kind, Ns, Severity};
 use msp::messages::{Attitude, BatteryState, BoardInfo, DetectedSensors, FcVariant, FcVersion, RawGps, Rc, StatusEx};
 use msp::{Client, Error, Link};
 use serde::Serialize;
@@ -183,12 +183,10 @@ pub fn run(target: &Target, seconds: f64, as_json: bool) -> Result<ExitCode, Str
     Ok(ExitCode::from(u8::from(!passed)))
 }
 
-const UART_MISMATCH: &str = "uart-mismatch";
-
 /// A UART that heard the wrong speed for a while and then not again was only searching: Betaflight tries one GPS
 /// speed after the other until it understands the module.
 fn has_passed(finding: &Finding, settled: &[Finding]) -> bool {
-    finding.code == UART_MISMATCH && settled.iter().any(|f| f.refs == finding.refs && f.count == finding.count)
+    finding.kind == Kind::Signal && settled.iter().any(|f| f.refs == finding.refs && f.count == finding.count)
 }
 
 /// Findings travel as JSON, because that is how a `Sim` describes itself.
@@ -202,12 +200,12 @@ fn findings(describe: &Value) -> Vec<Finding> {
                 Some("warning") => Severity::Warning,
                 _ => Severity::Info,
             };
-            let code = if f["code"] == UART_MISMATCH { UART_MISMATCH } else { "" };
+            let kind = Kind::ALL.into_iter().find(|kind| f["kind"] == kind.name()).unwrap_or(Kind::Program);
             Finding {
                 refs: f["refs"].as_array().map_or_default(|r| r.iter().map(text).collect()),
                 first_ns: f["first_ns"].as_u64().unwrap_or(0),
                 count: f["count"].as_u64().unwrap_or(1),
-                ..Finding::new(severity, code, &[], &[], text(&f["message"]))
+                ..Finding::new(severity, kind, &[], &[], text(&f["message"]))
             }
         })
         .collect()
