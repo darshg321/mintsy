@@ -554,6 +554,15 @@ an entry; what differs in its converter or clock fuses is in `adc.rs` and `power
 and show what a firmware sends; `poll.rs` of the core skips rounds of loops that change nothing, so a register whose value depends on the time of the read needs
 its answer in `Bus::steady_until`.
 
+**ESP32 chips.** `esp` is written after the ESP32-S3. A `Chip` (`chips/s3.rs`, `chips/c3.rs`) says what another one has: address map, boot ROM, pads, number of
+units, clock and reset bits, interrupt sources, and where registers that both have lie elsewhere (`layout.rs`; `chips/c3_registers.rs` is made from the headers of
+ESP-IDF). What the manuals describe alike is one model, so what is repaired for one chip is repaired for both. `boot` (`cargo run -p esp --example boot -- flash.bin`)
+runs a flash image on a bare chip and prints UART0. Checked for the ESP32-C3: sketches of Arduino, the releases of MicroPython and Tasmota, and esptool with its stub.
+
+**Loops that wait** (`corekit::Poll`) are skipped by whole rounds, in both cores of these chips, when a round leaves registers and memory as they were. A loop that only reads needs
+`Bus::steady`. One that gives a command in every round, such as asking a flash chip whether it is still erasing, needs a bus that knows whether that was the same command
+with the same result, and until when it will be: `Bus::again`, and `Bus::pass` for what is still under way. Nothing else may differ after that, neither time nor instructions.
+
 **Capacitors.** One between a supply and ground is only counted. One between two signals passes edges on and charges with the time constant that
 the wires around it give (`parts/src/coupling.rs`): the reset pulse of an Arduino comes from there. Capacitors from a signal to ground do nothing yet.
 
