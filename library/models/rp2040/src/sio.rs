@@ -359,7 +359,7 @@ mod tests {
         // overflow and FORCE_MSB
         lanes.write(11, (3 << 10) | (2 << 19));
         assert_eq!(lanes.read(11) >> 23, 0b101);
-        assert_eq!(lanes.read(8), 9 + 4 | 2 << 28); // 36 & 15 is 4
+        assert_eq!(lanes.read(8), (9 + 4) | (2 << 28)); // 36 & 15 is 4
     }
 
     #[test]

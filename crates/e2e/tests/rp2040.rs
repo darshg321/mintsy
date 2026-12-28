@@ -256,6 +256,56 @@ fn micropython_answers() {
     assert!(kept.contains("\r\nkept\r\n"), "{kept}");
 }
 
+/// Programs of the pico-examples, by what they print on UART0 (GPIO0) when everything they check is right.
+const EXAMPLES: &[(&str, u64, &str)] = &[
+    ("hello_world/serial/hello_serial.elf", 200, "Hello, world!\r\n"),
+    ("divider/hello_divider.elf", 200, "123456/-321 = -384 remainder 192"),
+    ("interp/hello_interp/hello_interp.elf", 300, "Affine Texture mapping (with texture wrap):\r\n0x00\r\n0x00\r\n0x01\r\n0x01\r\n0x12\r\n0x12\r\n0x13\r\n0x23"),
+    ("dma/hello_dma/hello_dma.elf", 200, "Hello, world! (from DMA)"),
+    ("dma/control_blocks/dma_control_blocks.elf", 200, "DMA finished."),
+    ("dma/sniff_crc/sniff_crc.elf", 200, "CRC32 check is good"),
+    ("multicore/multicore_runner_queue/multicore_runner_queue.elf", 300, "Factorial 10 is 3628800\r\nFibonacci 10 is 55"),
+    ("multicore/multicore_fifo_irqs/multicore_fifo_irqs.elf", 200, "core 0 got 123, core 1 got 321!"),
+    ("pio/spi/pio_spi_loopback.elf", 300, "CPHA = 1, CPOL = 1"),
+    ("pio/addition/pio_addition.elf", 200, " = "),
+    ("pio/uart_rx/pio_uart_rx.elf", 300, "Starting PIO UART RX example"),
+    ("system/narrow_io_write/narrow_io_write.elf", 200, "Should be 0xf00df00d: 0xf00df00d"),
+    ("clocks/hello_resus/hello_resus.elf", 300, "Resus event fired"),
+    ("watchdog/hello_watchdog/hello_watchdog.elf", 1000, "Rebooted by Watchdog!"),
+    ("flash/program/flash_program.elf", 700, "Programming successful!"),
+    ("flash/ssi_dma/flash_ssi_dma.elf", 200, "Data check ok"),
+    ("flash/xip_stream/flash_xip_stream.elf", 200, "Data check OK"),
+    ("rtc/hello_rtc/hello_rtc.elf", 200, "Hello RTC!"),
+    ("timer/hello_timer/hello_timer.elf", 200, "Hello Timer!"),
+];
+
+#[test]
+fn official_examples_say_what_they_should() {
+    let mut wrong = Vec::new();
+    for (name, ms, expected) in EXAMPLES {
+        let Some(file) = program(&format!("examples/{name}")) else { return };
+        let mut spec = board("SS");
+        // somebody listens at the UART
+        let bridge = [("VCC", "3V3"), ("GND", "GND"), ("DP", "DP2"), ("DM", "DM2"), ("TXD_A", "RX"), ("RXD_A", "TX")];
+        spec.parts.push(part("U9", "UsbSerial", &json!({}), &bridge));
+        let host = [("VBUS", "VBUS2"), ("DP", "DP2"), ("DM", "DM2"), ("GND", "GND")];
+        spec.parts.push(PartSpec { external: true, ..part("PC2", "UsbHost", &json!({}), &host) });
+        spec.nets.extend(["DP2", "DM2", "VBUS2"].map(String::from));
+        let program = Program { processor: "U1".into(), file, into: Some("U2".into()), ..Program::default() };
+        let mut machine = Machine::new(&spec, linked::model, &[program]).unwrap();
+        // the program waits at the button RUN until the computer has recognised the bridge
+        machine.board().set("SW2", "closed", &json!(true)).unwrap();
+        machine.run_for(500 * MS).unwrap();
+        machine.board().set("SW2", "closed", &json!(false)).unwrap();
+        machine.run_for(ms * MS).unwrap_or_default(); // some end in a breakpoint
+        let heard = machine.serial("U9", 0, |port| String::from_utf8_lossy(&port.take()).into_owned()).unwrap();
+        if !heard.contains(expected) {
+            wrong.push(format!("{name} said: {}", &heard[..heard.len().min(300)]));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// Control requests that a chip has to refuse do not upset it.
 #[test]
 fn the_rom_refuses_what_it_does_not_know() {
