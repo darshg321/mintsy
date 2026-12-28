@@ -12,8 +12,7 @@ firmware .hex --------------(stm32f4)--> Soc: F405 peripherals
 browser, Betaflight app <--(app)--> CLI, web UI, video, USB over TCP/WebSocket
 ```
 
-One process, one thread for the simulation. Rust only, no C or Python dependencies at run time
-(`kicad-cli` is called once, at import).
+One process, one thread for the simulation. Rust only, no C or Python dependencies at run time, and no KiCad.
 
 ## Rules
 
@@ -423,6 +422,14 @@ needs is loaded from the library when the board is loaded, nothing else.
 - Adding a part takes no change and no build of the base: `parts new` makes the folder from the schematic symbol, `parts check`
   tests it against its own figures.
 - Speed is a requirement: loading must cost no speed while running, and starting a board must stay well below a second.
+
+### KiCad files
+
+boardsim reads the files themselves: `.kicad_pro`, `.kicad_sch` with its sheets, `.kicad_pcb`, of KiCad 7 and every later version. KiCad does not
+have to be installed, and nothing of the program or its normal tests calls it. The `crates/kicad` reader builds the nets from the drawing
+as KiCad does, and draws the board for the page. A file newer than the versions known is read as far as possible, with a note, never
+refused for its number alone. A project may lack the schematic or the board file; what is there is used. `kicad-cli` is only a reference
+while developing: its netlist of the same project must equal ours.
 
 ### One set of commands
 
