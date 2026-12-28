@@ -137,7 +137,8 @@ mod tests {
         let net = |name: &str, nodes: &[&str]| {
             let node = |node: &&str| {
                 let (part, pin) = node.split_once('.').unwrap();
-                format!("(node (ref \"{part}\") (pin \"{pin}\") (pintype \"passive\"))")
+                let (pin, name) = pin.split_once(':').unwrap_or((pin, ""));
+                format!("(node (ref \"{part}\") (pin \"{pin}\") (pinfunction \"{name}\") (pintype \"passive\"))")
             };
             format!("(net (code \"1\") (name \"{name}\") {})", nodes.iter().map(node).collect::<String>())
         };
@@ -147,10 +148,11 @@ mod tests {
             part("SW1", "SW_Push", "Button_Switch_SMD:SW_SPST_B3U-1000P", "Switch:SW_Push"),
         ];
         let nets = [
-            net("+3V3", &["U1.5", "R1.1"]),
-            net("GND", &["U1.3", "SW1.2"]),
-            net("/IN", &["U1.2", "R1.2", "SW1.1"]),
-            net("/OUT", &["U1.4"]),
+            net("+3V3", &["U1.5:VCC", "R1.1"]),
+            net("GND", &["U1.3:GND", "SW1.2"]),
+            net("/IN", &["U1.2:A", "R1.2", "SW1.1"]),
+            net("/OUT", &["U1.4:Y"]),
+            net("unconnected-(U1-NC-Pad1)", &["U1.1:NC"]),
         ];
         let file = std::env::temp_dir().join(format!("boardsim-behind-{}.net", std::process::id()));
         std::fs::write(&file, format!("(export (version \"E\") (components {}) (nets {}))", parts.concat(), nets.concat()))
@@ -173,8 +175,8 @@ mod tests {
             world.advance(5_000_000); // the contact bounces
         }
         let changes = before.changes(&mut world, &near);
-        assert!(changes["volts"]["/IN"]["is"].as_f64().unwrap() < 0.1, "{changes}");
-        assert!(changes["volts"]["/OUT"]["is"].as_f64().unwrap() > 3.0, "{changes}");
+        let is = |net: &str| changes["volts"][net]["is"].as_f64().unwrap_or_else(|| panic!("{net}: {changes}"));
+        assert!(is("/IN") < 0.1 && is("/OUT") > 3.0, "{changes}");
         assert!(changes["volts"].get("+3V3").is_none(), "{changes}");
     }
 }
