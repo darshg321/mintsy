@@ -110,6 +110,7 @@ fn it_formats_its_flash() {
     let heard = say(&session, "y", "Storage mounted");
     assert!(heard.contains("Format success!"), "{heard}");
     say(&session, "mkdir logs", "HiZ>");
-    say(&session, "ls", "<DIR>");
+    let listed = say(&session, "ls", "1 dirs, 0 files");
+    assert!(listed.contains("logs/"), "{listed}");
     std::fs::remove_dir_all(folder).unwrap();
 }

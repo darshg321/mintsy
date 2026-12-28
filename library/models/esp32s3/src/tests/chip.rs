@@ -62,15 +62,20 @@ fn an_enable_pin_without_a_pull_up_keeps_the_chip_off() {
 
 #[test]
 fn a_low_enable_pin_keeps_the_chip_off() {
-    let (state, codes) = module(&[PULL_UP, ("EN", "GND", 100.0)], None).after(50);
-    assert_eq!((state.as_str(), &codes[..]), ("held in reset", &["silent"][..]));
+    let mut bench = module(&[PULL_UP, ("EN", "GND", 100.0)], None);
+    // it might be a finger on the button, or a large capacitor
+    assert_eq!(bench.after(50), ("held in reset".to_owned(), vec![]));
+    assert_eq!(bench.after(500), ("held in reset".to_owned(), vec!["silent"]));
+    // 10 k against 10 k is neither on nor off
+    let (state, codes) = module(&[PULL_UP, ("EN", "GND", 10e3)], None).after(600);
+    assert_eq!((state.as_str(), &codes[..]), ("held in reset", &["level"][..]));
 }
 
 /// 10 kOhm and 1 uF get to 0.75 of the supply after 13.9 ms.
 #[test]
 fn the_capacitor_at_the_enable_pin_delays_the_start() {
     let mut bench = module(&[PULL_UP], None);
-    assert_eq!(bench.after(13).0, "starting");
+    assert_eq!(bench.after(13).0, "held in reset");
     assert_eq!(bench.after(3), ("empty".to_owned(), vec!["program"]));
 }
 
