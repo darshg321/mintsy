@@ -1,5 +1,6 @@
 use crate::bus::{I2cLink, SpiLink};
 use crate::charge::Charge;
+use crate::checks::STRAY_TIMERS;
 use crate::clock::{CLOCK_TIMERS, Clock};
 use crate::ears::EAR_TIMERS;
 use crate::part::{Ctx, Part};
@@ -429,6 +430,7 @@ impl Fabric {
                 PLAY_TIMERS => self.play_due(PinId(token)),
                 WIRE_TIMERS => self.late_due(PinId(token)),
                 RAIL_TIMERS => self.rail_due(token),
+                STRAY_TIMERS => self.core.judge_stray(token),
                 _ => self.call(part.0 as usize, |p, ctx| p.on_timer(ctx, token)),
             }
             self.settle();

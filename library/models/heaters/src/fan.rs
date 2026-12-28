@@ -7,7 +7,7 @@ const TICK: u32 = 1;
 const PULSE: u32 = 2;
 const TICK_NS: Ns = 20 * MS;
 /// Below this share of its voltage a fan does not start.
-const STARTS: f64 = 0.25;
+const STARTS: f64 = 0.3;
 /// Time constant of getting up to speed, in seconds.
 const SPIN_S: f64 = 0.4;
 /// "Two pulses per revolution" is what nearly all fans with a third wire give.
@@ -23,6 +23,11 @@ pub struct Blower {
     pub blocked: bool,
     /// Share of the full speed.
     pub speed: f64,
+    /// Drive now, and its sum over time since the last look: a fan is often switched on and off some hundred times a second.
+    now: f64,
+    sum: f64,
+    since: Ns,
+    counted: Ns,
 }
 
 impl Blower {
@@ -36,6 +41,10 @@ impl Blower {
             pins: None,
             blocked: false,
             speed: 0.0,
+            now: 0.0,
+            sum: 0.0,
+            since: 0,
+            counted: 0,
         }
     }
     pub fn start(&mut self, ctx: &mut Ctx, names: [&str; 2]) {
@@ -51,9 +60,18 @@ impl Blower {
         let across = self.pins.and_then(|[plus, minus]| Some(ctx.volts(plus)? - ctx.volts(minus)?));
         (across.unwrap_or(0.0) / self.volts).clamp(0.0, 1.5)
     }
+    /// Its voltage may have changed.
+    pub fn count(&mut self, ctx: &Ctx) {
+        let now = ctx.now();
+        self.sum += self.now * (now - std::mem::replace(&mut self.counted, now)) as f64;
+        self.now = self.drive(ctx);
+    }
     /// Time passes. True while it turns or is about to.
     pub fn turn(&mut self, ctx: &Ctx, seconds: f64) -> bool {
-        let drive = self.drive(ctx);
+        self.count(ctx);
+        let passed = (ctx.now() - std::mem::replace(&mut self.since, ctx.now())) as f64;
+        let sum = std::mem::take(&mut self.sum);
+        let drive = if passed > 0.0 { sum / passed } else { self.now };
         let wanted = if self.blocked || drive < STARTS { 0.0 } else { drive };
         self.speed = wanted + (self.speed - wanted) * (-seconds / SPIN_S).exp();
         if wanted == 0.0 && self.speed < 0.01 {
@@ -96,6 +114,7 @@ impl Part for Fan {
         true
     }
     fn settle(&mut self, ctx: &mut Ctx) {
+        self.blower.count(ctx);
         if self.blower.drive(ctx) > STARTS {
             self.wake(ctx);
         }

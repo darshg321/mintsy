@@ -89,3 +89,19 @@ fn what_is_disconnected_is_open() {
     bench.wait(S / 100);
     near(bench.fabric.volts(bench.pin("SENSE")).unwrap(), 3.3, 1e-3);
 }
+
+/// As most boards do it: on and off 500 times a second, here for a quarter, a half and three quarters of the time.
+#[test]
+fn a_fan_that_is_switched_fast_gets_the_average() {
+    let mut bench = hot_end();
+    for (on_us, share) in [(500, 0.0), (1000, 0.5), (1500, 0.75)] {
+        for _ in 0..2000 {
+            on(&mut bench, "FAN", true);
+            bench.wait(on_us * 1000);
+            on(&mut bench, "FAN", false);
+            bench.wait((2000 - on_us) * 1000);
+        }
+        // a quarter of its voltage does not start it
+        near(bench.state("H1")["fan_rpm"].as_f64().unwrap(), 6000.0 * share, 60.0);
+    }
+}

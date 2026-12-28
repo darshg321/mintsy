@@ -143,6 +143,7 @@ impl Part for Block {
     }
     fn settle(&mut self, ctx: &mut Ctx) {
         self.count(ctx);
+        self.fan.count(ctx);
         if self.watts > 0.0 || self.fan.drive(ctx) > 0.0 {
             self.wake(ctx);
         }

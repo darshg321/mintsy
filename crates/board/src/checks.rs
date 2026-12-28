@@ -7,6 +7,11 @@ use crate::{Fabric, Kind, Ns, PartId, PinId, Severity, Story};
 /// Outputs may disagree this long without harm. Firmware that configures a pin as an output before it makes it open
 /// drain drives the line for a microsecond or so on every healthy board.
 const FIGHT_NS: Ns = 20_000;
+/// Owner of the timers after which a voltage that came through a resistor is looked at again; the token is the net.
+pub(crate) const STRAY_TIMERS: PartId = PartId(u32::MAX - 6);
+/// What only a resistor feeds has to stay beyond a rating for so long. A supply that has not started yet, for example, gets a little through
+/// the pull-ups of others, and its capacitors would need longer than it takes to start to rise by that.
+const STRAY_NS: Ns = 20_000_000;
 /// Ground pins sit at 0 V, give or take a diode drop.
 const GROUND_LIMITS: (f64, f64) = (-0.3, 0.3);
 
@@ -117,6 +122,9 @@ impl Core {
                 let drive = &self.solver.drives[*p as usize];
                 drive.siemens > 1e-3 && (drive.volts < low || drive.volts > high)
             });
+        if !strong && !self.has_lasted(net) {
+            return;
+        }
         for index in self.solver.net_pins.range(net) {
             let pin = PinId(self.solver.net_pins.at(index));
             let Some((min, max)) = self.survives(pin).filter(|(min, max)| volts < *min || volts > *max) else { continue };
@@ -129,6 +137,23 @@ impl Core {
                     .shows("rated for", format!("{min:.1} V to {max:.1} V"))
             });
         }
+    }
+
+    /// Whether the voltage of a net has been out of range for a while, or again and again. Otherwise it is looked at later.
+    fn has_lasted(&mut self, net: u32) -> bool {
+        if let Some((_, again)) = self.strays.iter().find(|(stray, _)| *stray == net) {
+            return *again;
+        }
+        self.strays.push((net, false));
+        self.schedule(self.now + STRAY_NS, STRAY_TIMERS, net);
+        false
+    }
+    /// It was out of range a while ago. If it still is, or whenever it is once more, that is a fault.
+    pub(crate) fn judge_stray(&mut self, net: u32) {
+        if let Some((_, again)) = self.strays.iter_mut().find(|(stray, _)| *stray == net) {
+            *again = true;
+        }
+        self.check_window(net);
     }
 
     /// More current through a driver than it can take.
