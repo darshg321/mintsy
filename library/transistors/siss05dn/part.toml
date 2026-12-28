@@ -3,9 +3,10 @@ description = "30 V P-channel MOSFET, PowerPAK 1212-8S"
 manufacturer = "Vishay"
 parts = ["SISS05DN-T1-GE3"]
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "gate charge, switching times, heat, the linear region"
 model = "PMosfet"
-functions = { S = ["S*"], D = ["D*"], G = ["G*"] }
+functions = { S = ["S", "S1", "S2", "S3", "SOURCE"], D = ["D", "D1", "D2", "D3", "D4", "DRAIN"], G = ["G", "GATE"] }
 
 [[datasheet]]
 title = "77029"
@@ -13,9 +14,18 @@ url = "https://www.vishay.com/docs/77029/siss05dn.pdf"
 sha256 = "39c56122fb670b8a958770d6fd9de7b8a6ed4fa241b87e625fdc3f5e8c347ce1"
 
 [rules]
-vgs_th = { value = 1.6, source = "electrical characteristics, threshold" }
-rds_on = { value = 0.0047, source = "electrical characteristics, on-resistance" }
-vgs_max = { value = 16.0, source = "absolute maximum ratings" }
+vgs_th = { value = 1.6, page = 2, source = "static; no typical value is given", quote = "Gate-source threshold voltage VGS(th) VDS = VGS, ID = 250 μA -1 - -2.2 V", derived = "the middle of 1 V and 2.2 V" }
+rds_on = { value = 0.00465, page = 2, source = "static, typical at VGS = -4.5 V", quote = "VGS = -4.5 V, ID = -10 A - 0.00465 0.00580" }
+amps_max = { value = 29.4, page = 1, source = "absolute maximum ratings, at TA = 25 degrees on a board, 10 s", quote = "TA = 25 °C -29.4 b, c" }
+vgs_max_off = { value = 16.0, page = 1, source = "absolute maximum ratings, gate above source", quote = "Gate-source voltage VGS +16 / -20" }
+vgs_max = { value = 20.0, page = 1, source = "absolute maximum ratings, gate below source", quote = "Gate-source voltage VGS +16 / -20" }
+
+[[package]]
+footprint = ["*1212-8*"]
+page = 1
+source = "bottom view, a picture"
+quote = "PowerPAK® 1212-8S ... Bottom View"
+pads = { 1 = "S", 2 = "S", 3 = "S", 4 = "G", 5 = "D", 6 = "D", 7 = "D", 8 = "D" }
 
 [[match]]
 when = [{ id = ["SISS05DN*"] }]

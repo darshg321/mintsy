@@ -4,7 +4,8 @@ manufacturer = "MEMSensing"
 parts = ["MSM261DGT003"]
 lcsc = ["C48227730"]
 status = "tested"
-leaves_out = "frequency response, distortion near the overload point, 1 dB more sensitivity in low-power mode, supply current; the modulator is of second instead of fourth order"
+checked = "2026-12-28, by agent facts-a"
+leaves_out = "frequency response, distortion near the overload point, 1 dB more sensitivity in low-power mode, that it takes less current asleep and in low-power mode; the modulator is of second instead of fourth order"
 model = "PdmMic"
 
 [[datasheet]]
@@ -17,20 +18,23 @@ sha256 = "30fde83006b7d32ae45d4f281d975dc9bb1be9ff1b097c866dba47db033290b7"
 LR = ["L/R", "SEL"]
 
 [rules]
-supply = { value = [1.6, 3.6], source = "general microphone specifications" }
-supply_max = { value = 4.0, source = "absolute maximum ratings" }
-input_levels = { value = [0.3, 0.7], source = "microphone interface specifications" }
-clock_hz = { value = [150000, 900000, 1100000, 4000000], source = "clock frequency range: low-power mode, standard performance mode" }
-sleep_hz = { value = 50000, source = "clock frequency range: sleep mode" }
-sensitivity_dbfs = { value = -26, source = "standard performance mode, 94 dB SPL at 1 kHz" }
-snr_db = { value = 64, source = "standard performance mode" }
-dc_offset = { value = 0.04, source = "general microphone specifications: DC output 4% of full scale" }
-wake_us = { value = 200, source = "wake-up time" }
-start_us = { value = 6000, source = "power-up time, typical" }
-supply_ua = { value = 670, page = 4, source = "IDD with a clock of 2.4 MHz", quote = "Supply Current IDD fCLOCK=2.4 MHz - 670" }
+supply = { value = [1.6, 3.6], page = 3, source = "general microphone specifications", quote = "Supply Voltage VDD 1.6 3.6 V" }
+supply_max = { value = 4.0, page = 3, source = "absolute maximum ratings", quote = "Supply Voltage −0.3 to 4.0 V" }
+input_levels = { value = [0.3, 0.7], page = 5, source = "microphone interface specifications: shares of VDD", quote = ["Logic Input Low VIL -0.3 - 0.3xVDD V", "Logic Input High VIH 0.7xVDD - 3.6 V"] }
+clock_hz = { value = [150000, 900000, 1100000, 4000000], page = 3, source = "clock frequency range: low-power mode, standard performance mode", quote = ["Low-Power Mode 150 900 KHz", "1.1 4.0 MHz"] }
+sleep_hz = { value = 50000, page = 3, source = "clock frequency range", quote = "Sleep Mode 0 50 KHz" }
+sensitivity_dbfs = { value = -26, page = 4, source = "standard performance mode, typical", quote = "Sensitivity S 94 dB SPL @ 1 kHz -27 -26 -25 dBFS" }
+snr_db = { value = 64, page = 4, source = "standard performance mode, typical", quote = "Signal to Noise Ratio SNR - 64 - dB(A)" }
+dc_offset = { value = 0.04, page = 3, source = "general microphone specifications, typical", quote = "DC Output Fullscale = ±100 - 4 - % FS", derived = "4 % of full scale" }
+wake_us = { value = 200, page = 3, source = "general microphone specifications, maximum", quote = "Wake-up Time fCLOCK ≥ 151 kHz - - 200 µs" }
+start_us = { value = 6000, page = 3, source = "general microphone specifications, typical; 20 ms at most", quote = "Power-up Time VDD ≥ V(min) - 6 20 ms" }
+supply_ua = { value = 670, page = 4, source = "standard performance mode at 1.8 V, typical", quote = "Supply Current IDD fCLOCK=2.4 MHz - 670 - µA" }
 
 [[package]]
 footprint = ["*MIC-SMD_6P*", "*LMD4020*", "*4.0x2.0*"]
+page = 9
+source = "pin function description"
+quote = ["1 VDD", "2.5 GND", "3 DATA", "4 CLK", "6 L/R"]
 pads = { 1 = "VDD", 2 = "GND", 3 = "DATA", 4 = "CLK", 5 = "GND", 6 = "LR" }
 
 [[match]]

@@ -2,6 +2,7 @@ name = "NAND gates"
 description = "74x00, 1G00, 2G00, CD4011"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random"
 model = "Logic"
 by_pad = true
@@ -74,7 +75,7 @@ when = [{ logic = ["4011"] }]
 [[match.package]]
 footprint = ["*"]
 datasheet = "SCHS021 (CD4011B)"
-page = 2
-source = "terminal assignments; the page is a picture"
+page = 1
+source = "terminal assignments and functional diagram of the CD4011B, a picture without text"
 quote = "CD4011B"
 pads = { 1 = "1A", 2 = "1B", 3 = "1Y", 4 = "2Y", 5 = "2A", 6 = "2B", 7 = "GND", 8 = "3A", 9 = "3B", 10 = "3Y", 11 = "4Y", 12 = "4A", 13 = "4B", 14 = "VCC" }

@@ -2,6 +2,7 @@ name = "Octal buffers"
 description = "74x240 (inverting), 74x244, 74x540 (inverting), 74x541"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random"
 model = "Logic"
 by_pad = true
@@ -27,6 +28,9 @@ url = "https://www.ti.com/lit/ds/symlink/sn74hc541.pdf"
 sha256 = "aa3d917b3426b9c1cc38108a7609b939560def54b5efc578ed1fadb6098b7229"
 
 [[cell]]
+page = 9
+source = "function table"
+quote = ["L H L", "L L H", "H X Z"]
 units = "12"
 bits = "1234"
 in = ["#OE", "#A*"]
@@ -38,6 +42,9 @@ when = [{ logic = ["240"] }]
 
 [[match.package]]
 footprint = ["*"]
+page = 3
+source = "pin functions"
+quote = ["1OE 1", "1A1 2", "2Y4 3", "1A2 4", "2Y3 5", "1A3 6", "2Y2 7", "1A4 8", "2Y1 9", "GND 10", "11 2A1", "12 1Y4", "13 2A2", "14 1Y3", "15 2A3", "16 1Y2", "17 2A4", "18 1Y1", "19 2OE", "20 VCC"]
 pads = { 1 = "1OE", 2 = "1A1", 3 = "2Y4", 4 = "1A2", 5 = "2Y3", 6 = "1A3", 7 = "2Y2", 8 = "1A4", 9 = "2Y1", 10 = "GND", 11 = "2A1", 12 = "1Y4", 13 = "2A2", 14 = "1Y3", 15 = "2A3", 16 = "1Y2", 17 = "2A4", 18 = "1Y1", 19 = "2OE", 20 = "VCC" }
 
 [[match]]
@@ -45,9 +52,17 @@ when = [{ logic = ["244"] }]
 
 [[match.package]]
 footprint = ["*"]
+datasheet = "SCLS130 (SN74HC244)"
+page = 3
+source = "pin functions"
+quote = ["1OE 1", "1A1 2", "2Y4 3", "1A2 4", "2Y3 5", "1A3 6", "2Y2 7", "1A4 8", "2Y1 9", "GND 10", "11 2A1", "12 1Y4", "13 2A2", "14 1Y3", "15 2A3", "16 1Y2", "17 2A4", "18 1Y1", "19 2OE", "20 VCC"]
 pads = { 1 = "1OE", 2 = "1A1", 3 = "2Y4", 4 = "1A2", 5 = "2Y3", 6 = "1A3", 7 = "2Y2", 8 = "1A4", 9 = "2Y1", 10 = "GND", 11 = "2A1", 12 = "1Y4", 13 = "2A2", 14 = "1Y3", 15 = "2A3", 16 = "1Y2", 17 = "2A4", 18 = "1Y1", 19 = "2OE", 20 = "VCC" }
 
 [[match.cell]]
+datasheet = "SCLS130 (SN74HC244)"
+page = 15
+source = "function table"
+quote = ["L L L", "L H H", "H X Z"]
 units = "12"
 bits = "1234"
 in = ["#OE", "#A*"]
@@ -59,9 +74,17 @@ when = [{ logic = ["540"] }]
 
 [[match.package]]
 footprint = ["*"]
+datasheet = "SCLS007 (SN74HC540)"
+page = 3
+source = "pin configuration, a drawing from above, a picture without text"
+quote = "20-Pin CDIP, SOIC, PDIP, SO, TSSOP"
 pads = { 1 = "OE1", 2 = "A1", 3 = "A2", 4 = "A3", 5 = "A4", 6 = "A5", 7 = "A6", 8 = "A7", 9 = "A8", 10 = "GND", 11 = "Y8", 12 = "Y7", 13 = "Y6", 14 = "Y5", 15 = "Y4", 16 = "Y3", 17 = "Y2", 18 = "Y1", 19 = "OE2", 20 = "VCC" }
 
 [[match.cell]]
+datasheet = "SCLS007 (SN74HC540)"
+page = 8
+source = "function table"
+quote = ["L L L H", "L L H L", "H X X Z", "X H X Z"]
 units = "12345678"
 in = ["OE1", "OE2", "A#"]
 out = ["Y#"]
@@ -72,9 +95,17 @@ when = [{ logic = ["541"] }]
 
 [[match.package]]
 footprint = ["*"]
+datasheet = "SCLS305 (SN74HC541)"
+page = 3
+source = "pin functions"
+quote = ["1 OE1", "2 A1", "3 A2", "4 A3", "5 A4", "6 A5", "7 A6", "8 A7", "9 A8", "10 GND", "11 Y8", "12 Y7", "13 Y6", "14 Y5", "15 Y4", "16 Y3", "17 Y2", "18 Y1", "19 OE2", "20 VCC"]
 pads = { 1 = "OE1", 2 = "A1", 3 = "A2", 4 = "A3", 5 = "A4", 6 = "A5", 7 = "A6", 8 = "A7", 9 = "A8", 10 = "GND", 11 = "Y8", 12 = "Y7", 13 = "Y6", 14 = "Y5", 15 = "Y4", 16 = "Y3", 17 = "Y2", 18 = "Y1", 19 = "OE2", 20 = "VCC" }
 
 [[match.cell]]
+datasheet = "SCLS305 (SN74HC541)"
+page = 11
+source = "function table"
+quote = ["L L L L", "L L H H", "H X X Hi-Z", "X H X Hi-Z"]
 units = "12345678"
 in = ["OE1", "OE2", "A#"]
 out = ["Y#"]

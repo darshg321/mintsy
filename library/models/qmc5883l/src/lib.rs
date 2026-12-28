@@ -4,13 +4,15 @@ use kit::uart::supply_range;
 use serde_json::{Value, json};
 
 const ADDRESS: u8 = 0x0D;
-/// Datasheet 9.2, table 13.
+/// Datasheet 9.1, table 13; the bits of the registers in 9.2.
 const STATUS: usize = 0x06;
 const CONTROL_1: usize = 0x09;
 const CONTROL_2: usize = 0x0A;
 const CHIP_ID: usize = 0x0D;
 const DATA_READY: u8 = 0x01;
 const OVERFLOW: u8 = 0x02;
+/// DOR: a sample was replaced before anybody had read it.
+const SKIPPED: u8 = 0x04;
 const SOFT_RESET: u8 = 0x80;
 const ROLL_POINTER: u8 = 0x40;
 
@@ -66,6 +68,7 @@ impl Qmc5883l {
         if sample == self.sample {
             return;
         }
+        let skipped = sample > self.sample + 1 || self.registers[STATUS] & DATA_READY != 0;
         self.sample = sample;
         // 12000 counts per gauss (100 uT) in the 2 G range, 3000 in the 8 G range
         let scale = if control & 0x30 == 0 { 120.0 } else { 30.0 };
@@ -79,7 +82,7 @@ impl Qmc5883l {
             let bytes = (counts.round().clamp(-32768.0, 32767.0) as i16).to_le_bytes();
             self.registers[axis * 2..axis * 2 + 2].copy_from_slice(&bytes);
         }
-        self.registers[STATUS] = DATA_READY | if overflow { OVERFLOW } else { 0 };
+        self.registers[STATUS] = DATA_READY | if overflow { OVERFLOW } else { 0 } | if skipped { SKIPPED } else { 0 };
     }
 }
 
@@ -157,7 +160,7 @@ impl I2cTarget for Qmc5883l {
     fn read(&mut self, _ctx: &mut Ctx) -> u8 {
         let value = self.registers.get(self.pointer).copied().unwrap_or(0);
         if self.pointer < STATUS {
-            self.registers[STATUS] &= !DATA_READY; // cleared by reading any data register
+            self.registers[STATUS] &= !(DATA_READY | SKIPPED); // cleared by reading any data register
             self.reads += u64::from(self.pointer == 0);
         }
         // with the roll-over bit the pointer goes round the data and status registers

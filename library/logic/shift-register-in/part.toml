@@ -2,6 +2,7 @@ name = "Shift registers with parallel inputs"
 description = "74x165 loads at once, 74x166 on the clock"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random"
 model = "Logic"
 by_pad = true
@@ -17,22 +18,34 @@ url = "https://www.ti.com/lit/ds/symlink/sn74lv166a.pdf"
 sha256 = "e1773479394e374e7a988438057e90154e98d869880c3f107dff746f68ca29dc"
 
 [[cell]]
+page = 13
+source = "function table: the two clocks are an OR gate"
+quote = ["L X X Parallel load", "H H X No change", "H X H No change", "H L ↑ Shift (1)", "H ↑ L Shift (1)"]
 in = ["CLK", "CLKINH"]
 out = [".clk"]
 rows = ["LD:D", "HX:H"]
 
 [[cell]]
+page = 13
+source = "function table: the two clocks are an OR gate"
+quote = ["L X X Parallel load", "H H X No change", "H X H No change", "H L ↑ Shift (1)", "H ↑ L Shift (1)"]
 in = ["SER"]
 out = [".0"]
 rows = ["D:D"]
 
 [[cell]]
+page = 13
+source = "function table: the two clocks are an OR gate"
+quote = ["L X X Parallel load", "H H X No change", "H X H No change", "H L ↑ Shift (1)", "H ↑ L Shift (1)"]
 units = "ABCDEFGH"
 in = ["SHLD", ".clk", "#", ".<"]
 out = [".#"]
 rows = ["LXDX:D", "H^XD:D", "HXXX:="]
 
 [[cell]]
+page = 13
+source = "function table: the two clocks are an OR gate"
+quote = ["L X X Parallel load", "H H X No change", "H X H No change", "H L ↑ Shift (1)", "H ↑ L Shift (1)"]
 in = [".H"]
 out = ["QH", "QHN"]
 rows = ["D:Dd"]
@@ -42,6 +55,9 @@ when = [{ logic = ["165"] }]
 
 [[match.package]]
 footprint = ["*"]
+page = 3
+source = "pin functions; pad 7 is QH inverted, QHN here"
+quote = ["SH/LD 1", "CLK 2", "E 3", "F 4", "G 5", "H 6", "GND 8", "QH 9", "SER 10", "A 11", "B 12", "C 13", "D 14", "INH 15", "VCC 16"]
 pads = { 1 = "SHLD", 2 = "CLK", 3 = "E", 4 = "F", 5 = "G", 6 = "H", 7 = "QHN", 8 = "GND", 9 = "QH", 10 = "SER", 11 = "A", 12 = "B", 13 = "C", 14 = "D", 15 = "CLKINH", 16 = "VCC" }
 
 [[match]]
@@ -49,25 +65,45 @@ when = [{ logic = ["166"] }]
 
 [[match.package]]
 footprint = ["*"]
+datasheet = "SCLS456 (SN74LV166A)"
+page = 3
+source = "pin functions"
+quote = ["SER 1", "A 2", "B 3", "C 4", "D 5", "6", "CLK 7", "GND 8", "CLR 9", "E 10", "F 11", "G 12", "QH 13", "H 14", "SH/ LD 15", "VCC 16"]
 pads = { 1 = "SER", 2 = "A", 3 = "B", 4 = "C", 5 = "D", 6 = "CLKINH", 7 = "CLK", 8 = "GND", 9 = "CLR", 10 = "E", 11 = "F", 12 = "G", 13 = "QH", 14 = "H", 15 = "SHLD", 16 = "VCC" }
 
 [[match.cell]]
+datasheet = "SCLS456 (SN74LV166A)"
+page = 10
+source = "function table, loads on the clock edge"
+quote = ["L X X X X X L L L", "H X L L X X QA0 QB0 QH0", "H L L ↑ X a...h a b h", "H H L ↑ H X H QAn QGn", "H H L ↑ L X L QAn QGn", "H X H ↑ X X QA0 QB0 QH0"]
 in = ["CLK", "CLKINH"]
 out = [".clk"]
 rows = ["LD:D", "HX:H"]
 
 [[match.cell]]
+datasheet = "SCLS456 (SN74LV166A)"
+page = 10
+source = "function table, loads on the clock edge"
+quote = ["L X X X X X L L L", "H X L L X X QA0 QB0 QH0", "H L L ↑ X a...h a b h", "H H L ↑ H X H QAn QGn", "H H L ↑ L X L QAn QGn", "H X H ↑ X X QA0 QB0 QH0"]
 in = ["SER"]
 out = [".0"]
 rows = ["D:D"]
 
 [[match.cell]]
+datasheet = "SCLS456 (SN74LV166A)"
+page = 10
+source = "function table, loads on the clock edge"
+quote = ["L X X X X X L L L", "H X L L X X QA0 QB0 QH0", "H L L ↑ X a...h a b h", "H H L ↑ H X H QAn QGn", "H H L ↑ L X L QAn QGn", "H X H ↑ X X QA0 QB0 QH0"]
 units = "ABCDEFGH"
 in = ["CLR", "SHLD", ".clk", "#", ".<"]
 out = [".#"]
 rows = ["LXXXX:L", "HL^DX:D", "HH^XD:D", "HXXXX:="]
 
 [[match.cell]]
+datasheet = "SCLS456 (SN74LV166A)"
+page = 10
+source = "function table, loads on the clock edge"
+quote = ["L X X X X X L L L", "H X L L X X QA0 QB0 QH0", "H L L ↑ X a...h a b h", "H H L ↑ H X H QAn QGn", "H H L ↑ L X L QAn QGn", "H X H ↑ X X QA0 QB0 QH0"]
 in = [".H"]
 out = ["QH"]
 rows = ["D:D"]

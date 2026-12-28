@@ -4,7 +4,8 @@ manufacturer = "ams"
 parts = ["TCS34725FN", "TCS34725", "TCS34721FN", "TCS34723FN", "TCS34727FN"]
 lcsc = []
 status = "tested"
-leaves_out = "spectra other than three LED colours, angle, temperature, spread of the gain, supply current"
+checked = "2026-12-28, by agent facts-a"
+leaves_out = "spectra other than three LED colours, angle, temperature, spread of the gain"
 model = "TCS34xx"
 
 [[datasheet]]
@@ -17,40 +18,48 @@ sha256 = "acf2584428f14e925436c0038c863041fd73a6a10efc87049fdd3da60e466295"
 command_byte = true
 
 [rules]
-supply = { value = [2.7, 3.6], source = "recommended operating conditions" }
-supply_max = { value = 3.8, source = "absolute maximum ratings" }
-signal_max = { value = 3.8, source = "absolute maximum ratings" }
-input_levels = { value = [0.3, 0.7], source = "operating characteristics, TCS34721 and TCS34725: VIL and VIH as shares of VDD" }
-i2c_addresses = { value = [41], source = "available options, TCS34725 and TCS34727" }
-start_up_us = { value = 0, source = "no figure in the datasheet" }
-chip_id = { value = 68, source = "ID register, TCS34721 and TCS34725" }
-step_us = { value = 2400, source = "RGBC characteristics, integration time step size" }
-init_us = { value = 2400, source = "figure 9, RGBC init and warm-up" }
-gains = { value = [1.0, 4.0, 16.0, 60.0], source = "RGBC characteristics, gain scaling, typical" }
-responsivity = { value = [19.5, 16.6, 13.8, 0.0], source = "optical characteristics, clear channel, red, green and blue LED, typical" }
-color_shares = { value = [0.95, 0.07, 0.145, 0.145, 0.725, 0.275, 0.075, 0.26, 0.765], source = "optical characteristics, middle of the limits: red, green, blue channel for red, then green, then blue light" }
+supply = { value = [2.7, 3.6], page = 3, source = "recommended operating conditions, TCS34721 and TCS34725", quote = "Supply voltage, VDD (TCS34721 & TCS34725) (I2C Vbus = VDD) 2.7 3 3.6 V" }
+supply_max = { value = 3.8, page = 3, source = "absolute maximum ratings", quote = "Supply voltage, VDD (Note 1) ... 3.8 V" }
+signal_max = { value = 3.8, page = 3, source = "absolute maximum ratings", quote = "Input terminal voltage ... −0.5 V to 3.8 V" }
+input_levels = { value = [0.3, 0.7], page = 4, source = "operating characteristics, TCS34721 and TCS34725: VIL and VIH as shares of VDD", quote = ["TCS34721 & TCS34725 0.3 VDD", "TCS34721 & TCS34725 0.7 VDD"] }
+i2c_addresses = { value = [41], page = 3, source = "available options, TCS34725 and TCS34727", quote = "TCS34725 0x29 FN−6 I2C Vbus = VDD Interface", derived = "29 hex = 41" }
+start_up_us = { value = 0, source = "not in the datasheet: no start-up time is given" }
+chip_id = { value = 68, page = 18, source = "ID register, TCS34721 and TCS34725", quote = "0x44 = TCS34721 and TCS34725", derived = "44 hex = 68" }
+step_us = { value = 2400, page = 4, source = "RGBC characteristics, typical", quote = "ADC integration time step size ATIME = 0xFF 2.27 2.4 2.56 ms" }
+init_us = { value = 2400, page = 10, source = "state machine", quote = "The RGBC Init state takes 2.4 ms" }
+gains = { value = [1.0, 4.0, 16.0, 60.0], page = 4, source = "RGBC characteristics, relative to the 1x setting, typical", quote = ["4× 3.8 4 4.2", "16× 15 16 16.8", "60× 58 60 63"], derived = "and 1 for the 1x setting itself" }
+responsivity = { value = [19.5, 16.6, 13.8, 0.0], page = 4, source = "optical characteristics, clear channel, red, green and blue LED, typical", quote = ["15.6 19.5 23.4", "13.2 16.6 20.0", "11.0 13.8 16.6"], derived = "0 for infrared: the chip has no such channel, and a filter keeps it out" }
+color_shares = { value = [0.95, 0.07, 0.145, 0.145, 0.725, 0.275, 0.075, 0.26, 0.765], page = 4, source = "optical characteristics: red, green, blue channel for red, then green, then blue light", quote = ["80% 110% 0% 14% 5% 24%", "4% 25% 60% 85% 10% 45%", "0% 15% 10% 42% 65% 88%"], derived = "the middle of each pair of limits" }
+measure_ua = { value = 235, page = 4, source = "operating characteristics, IDD, typical", quote = "Active 235 330" }
+wait_ua = { value = 65, page = 4, source = "operating characteristics, IDD, typical", quote = "Wait state 65 μA" }
+sleep_ua = { value = 2.5, page = 4, source = "operating characteristics, IDD, typical", quote = "Sleep state — no I2C activity 2.5 10" }
 
 [[package]]
 footprint = ["*DFN-6*", "*FN-6*", "*TCS34725*"]
+page = 3
+source = "terminal functions"
+quote = ["VDD 1", "SCL 2", "GND 3", "NC 4", "INT 5", "SDA 6"]
 pads = { 1 = "VDD", 2 = "SCL", 3 = "GND", 4 = "NC", 5 = "INT", 6 = "SDA" }
 
 [[match]]
 when = [{ id = ["TCS34721*"] }]
 [match.rules]
-i2c_addresses = { value = [57], source = "available options, TCS34721 and TCS34723" }
+i2c_addresses = { value = [57], page = 3, source = "available options", quote = "TCS34721† 0x39 FN−6 I2C Vbus = VDD Interface", derived = "39 hex = 57" }
 
 [[match]]
 when = [{ id = ["TCS34723*"] }]
 [match.rules]
-i2c_addresses = { value = [57], source = "available options, TCS34721 and TCS34723" }
-input_volts = { value = [0.54, 1.25], source = "operating characteristics, TCS34723 and TCS34727" }
-chip_id = { value = 77, source = "ID register, TCS34723 and TCS34727" }
+i2c_addresses = { value = [57], page = 3, source = "available options", quote = "TCS34723† 0x39 FN−6 I2C Vbus = 1.8 V Interface", derived = "39 hex = 57" }
+supply = { value = [2.7, 3.3], page = 3, source = "recommended operating conditions, TCS34723 and TCS34727", quote = "Supply voltage, VDD (TCS34723 & TCS34727) (I2C V bus = 1.8 V) 2.7 3 3.3 V" }
+input_volts = { value = [0.54, 1.25], page = 4, source = "operating characteristics, TCS34723 and TCS34727: VIL and VIH", quote = ["TCS34723 & TCS34727 0.54", "TCS34723 & TCS34727 1.25"] }
+chip_id = { value = 77, page = 18, source = "ID register, TCS34723 and TCS34727", quote = "0x4D = TCS34723 and TCS34727", derived = "4D hex = 77" }
 
 [[match]]
 when = [{ id = ["TCS34727*"] }]
 [match.rules]
-input_volts = { value = [0.54, 1.25], source = "operating characteristics, TCS34723 and TCS34727" }
-chip_id = { value = 77, source = "ID register, TCS34723 and TCS34727" }
+supply = { value = [2.7, 3.3], page = 3, source = "recommended operating conditions, TCS34723 and TCS34727", quote = "Supply voltage, VDD (TCS34723 & TCS34727) (I2C V bus = 1.8 V) 2.7 3 3.3 V" }
+input_volts = { value = [0.54, 1.25], page = 4, source = "operating characteristics, TCS34723 and TCS34727: VIL and VIH", quote = ["TCS34723 & TCS34727 0.54", "TCS34723 & TCS34727 1.25"] }
+chip_id = { value = 77, page = 18, source = "ID register, TCS34723 and TCS34727", quote = "0x4D = TCS34723 and TCS34727", derived = "4D hex = 77" }
 
 [[match]]
 when = [{ id = ["TCS34725*", "TCS3472"] }]

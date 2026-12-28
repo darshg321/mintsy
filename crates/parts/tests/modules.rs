@@ -194,6 +194,9 @@ fn telemetry_reaches_the_radio() {
     let telemetry = state(&fabric, "RX1")["telemetry"].clone();
     assert_eq!(telemetry["battery"], json!({ "volts": 7.4, "amps": 1.5, "mah": 300, "percent": 80 }));
     assert_eq!(telemetry["flight_mode"], json!("ANGL"));
+    // charging: the current is a signed number
+    uart.send(&mut fabric, &crsf_frame(0x08, &[0, 74, 0xFF, 0xF6, 0, 0, 0, 80]));
+    assert_eq!(state(&fabric, "RX1")["telemetry"]["battery"]["amps"], json!(-1.0));
     let roll = telemetry["attitude"]["roll_deg"].as_f64().expect("roll");
     assert!((roll - 28.65).abs() < 0.01 && telemetry["attitude"]["pitch_deg"].as_f64().expect("pitch") < 0.0);
     assert!(fabric.findings().is_empty(), "{:#?}", fabric.findings());
@@ -354,12 +357,17 @@ fn the_compass_answers_betaflights_driver() {
     write(&mut fabric, 0x09, 0x1D);
     assert_eq!(read(&mut fabric, 0x06, 1), [0], "no sample yet");
     fabric.advance_to(26 * MS);
-    assert_eq!(read(&mut fabric, 0x06, 1)[0] & 1, 1, "data ready after 5 ms");
+    assert_eq!(read(&mut fabric, 0x06, 1), [1], "data ready after 5 ms, nothing skipped");
     let data = read(&mut fabric, 0x00, 6);
     let axis = |n: usize| i16::from_le_bytes([data[2 * n], data[2 * n + 1]]);
     // facing east, north is to the left: 20 uT = 0.2 G = 600 counts
     assert!(axis(0).abs() < 5 && (axis(1) - 600).abs() < 5 && (axis(2) + 1350).abs() < 5, "{data:?}");
     assert_eq!(read(&mut fabric, 0x06, 1), [0], "reading clears data ready");
+    // DOR, table 15: a sample was lost because nobody read the one before it
+    fabric.advance_to(46 * MS);
+    assert_eq!(read(&mut fabric, 0x06, 1), [5]);
+    read(&mut fabric, 0x00, 6);
+    assert_eq!(read(&mut fabric, 0x06, 1), [0]);
     assert_eq!(fabric.i2c_start(scl, sda, 0x1E, false), I2cResult::Nack, "that would be a HMC5883L");
     assert!(fabric.findings().is_empty(), "{:#?}", fabric.findings());
 }

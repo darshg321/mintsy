@@ -100,12 +100,13 @@ pub(super) fn unsupported_rate(power: u8, gyro_config: u8, accel_config: u8) -> 
     }
 }
 
-/// Bandwidth left by the UI filter (14.40) and the anti-alias filter (5.3), for the noise level only.
+/// Noise bandwidth left by the UI filter (5.5, pages 30 to 32) and the anti-alias filter (5.3), for the noise level only.
 pub(super) fn bandwidth(period: Ns, ui_code: u8, aaf_code: u8, aaf_off: bool) -> f64 {
     let odr = 1e9 / period as f64;
     let wide = odr.max(400.0);
     let ui = match ui_code & 0x0F {
-        0 => odr / 2.0,
+        _ if odr >= 2000.0 => 0.2756 * odr, // the tables have one figure for all settings here
+        0 => 0.551 * odr,
         1 => wide / 4.0,
         2 => wide / 5.0,
         3 => wide / 8.0,
@@ -113,12 +114,13 @@ pub(super) fn bandwidth(period: Ns, ui_code: u8, aaf_code: u8, aaf_off: bool) ->
         5 => wide / 16.0,
         6 => wide / 20.0,
         7 => wide / 40.0,
-        _ => f64::INFINITY,
+        15 => 0.2756 * (8.0 * odr).max(200.0),
+        _ => 0.2756 * wide,
     };
     let code = f64::from(aaf_code & 0x3F);
-    // Fits the 5.3 table within 4 %.
+    // Fits the table of 5.3 (pages 27 and 28) within 4 %.
     let aaf = if aaf_off { f64::INFINITY } else { 42.0 * code + 0.337 * code * (code - 1.0) };
-    ui.min(aaf).min(odr / 2.0).max(1.0)
+    ui.min(aaf).max(1.0)
 }
 
 /// Two's complement offset, 5.4.
