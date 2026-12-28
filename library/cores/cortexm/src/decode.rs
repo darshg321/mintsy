@@ -28,7 +28,8 @@ pub(crate) fn decode(first: u16, second: Option<u16>) -> Op {
 /// `decode` for one architecture.
 pub(crate) fn decode_for<A: Arch>(first: u16, second: Option<u16>) -> Op {
     if !A::V6M {
-        return decode(first, second);
+        let op = decode(first, second);
+        return if A::DSP || !needs_dsp(op.kind) { op } else { Op { a: op.a, ..Op::UNDEFINED } };
     }
     let raw = (u32::from(first) << 16) | u32::from(second.unwrap_or(0));
     if !in_v6m(raw) {
@@ -39,6 +40,11 @@ pub(crate) fn decode_for<A: Arch>(first: u16, second: Option<u16>) -> Op {
         op.imm = 2; // barriers take three cycles
     }
     op
+}
+
+/// Instructions that only the DSP extension has (DDI 0403E, A5.3 marks them v7E-M).
+const fn needs_dsp(kind: Kind) -> bool {
+    matches!(kind, Kind::Dsp | Kind::Pkhbt | Kind::Pkhtb | Kind::Sxtab | Kind::Sxtah | Kind::Uxtab | Kind::Uxtah)
 }
 
 /// Whether ARMv6-M has this encoding (DDI 0419E, A5). Its CPU treats the ones that ARMv7-M added as undefined.

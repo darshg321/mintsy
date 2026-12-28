@@ -99,8 +99,8 @@ impl Bus for Stub {
 
     fn tick(&mut self, _: &mut Memory, _: Cycles) {}
 
-    fn irq_lines(&self) -> [u32; 3] {
-        [0; 3]
+    fn irq_lines(&self) -> [u32; 4] {
+        [0; 4]
     }
 }
 

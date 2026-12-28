@@ -180,7 +180,7 @@ fn a_missing_divider_resistor_lets_the_buck_run_away() {
     let fabric = modified(&["R4 REMOVED"], &["BAT1 Battery POS=/VBAT_IN NEG=GND volts:11.1"]);
     assert!(volts(&fabric, "+5V").is_some_and(|v| v > 10.0), "{:?}", volts(&fabric, "+5V"));
     assert!(message(&fabric, "power").contains("U5"));
-    let damaged: Vec<_> = fabric.findings().iter().filter(|f| f.code == "limits").map(|f| f.refs[0].clone()).collect();
+    let damaged: Vec<_> = fabric.findings().iter().filter(|f| f.kind.name() == "limits").map(|f| f.parts[0].clone()).collect();
     assert_eq!(damaged, ["U5", "U3", "U8"], "the module takes 7 V on its own output pin");
     // without the lower one the output equals the reference voltage
     let fabric = modified(&["R5 REMOVED"], &[BATTERY]);
@@ -269,7 +269,7 @@ fn a_buck_outside_its_ratings_is_reported() {
     let fabric = modified(&["R5 Resistor 1=/FB 2=GND ohms:680"], &[four_cells]);
     assert!(close(volts(&fabric, "+5V"), 9.36, 0.01), "{:?}", volts(&fabric, "+5V"));
     assert!(message(&fabric, "power").contains("9.36 V"));
-    let damaged: Vec<_> = fabric.findings().iter().filter(|f| f.code == "limits").map(|f| f.refs[0].clone()).collect();
+    let damaged: Vec<_> = fabric.findings().iter().filter(|f| f.kind.name() == "limits").map(|f| f.parts[0].clone()).collect();
     assert!(damaged.contains(&"U5".to_string()), "{damaged:?}");
 
     let fabric = mini_air(&["BAT1 Battery POS=/VBAT_IN NEG=GND volts:5.6"]);

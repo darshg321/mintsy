@@ -3,7 +3,7 @@ use crate::paths::{Carries, Join};
 use crate::solver::{Edge, NONE};
 use crate::state::{Command, Core, Rail};
 use crate::{
-    Clock, I2sFrame, I2sPins, Level, Ns, PartId, PinId, Screen, SerialByte, SerialPort, Setting, Severity, Sound, Story, Topic,
+    Clock, I2sFrame, I2sPins, Kind, Level, Ns, PartId, PinId, Screen, SerialByte, SerialPort, Setting, Severity, Sound, Story,
     UsbDevice, UsbFunction, UsbPacket, UsbReply, VideoSignal, Wave,
 };
 use serde_json::{Map, Value};
@@ -175,6 +175,12 @@ pub trait I2cTarget {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Branch(pub(crate) u32);
 
+/// Changes of current that `Ctx::is_worth` lets through, usually and when the fabric catches up with the small ones.
+const WORTH_AMPS: f64 = 1e-3;
+const WORTH_AMPS_EXACT: f64 = 1e-6;
+/// How often a part may react to small changes each time.
+const REACTIONS_EXACT: u32 = 200;
+
 /// Handed to every callback. Reads are immediate, actions are queued.
 pub struct Ctx<'a> {
     pub(crate) core: &'a mut Core,
@@ -252,6 +258,12 @@ impl Ctx<'_> {
     /// `None` when the net floats or the pad is unconnected.
     pub fn volts(&self, pin: PinId) -> Option<f64> {
         self.core.volts(pin)
+    }
+
+    /// For which share of the time the wire at this pin is high, if a processor sends a PWM there, perhaps through resistors, that is
+    /// so fast that only its average is on the wire. An LED conducts in just that share of the time.
+    pub fn pwm_share(&self, pin: PinId) -> Option<f64> {
+        self.core.pwm_share(pin)
     }
 
     /// Hear about every change of the voltage at this pin, through `on_volts`. Only for parts that need more than the level,
@@ -338,14 +350,14 @@ impl Ctx<'_> {
         let branch = self.branch(supply, pin);
         self.close_branch(branch, ohms, 0.0);
     }
-    /// What this pin drives high comes from the supply at `supply` and ends `drop` volts below it, whatever voltage `drive`
-    /// names. For chips that take little or no supply current: they would otherwise keep a dead supply up through a pull-up
-    /// at an output. Only in `start`.
-    pub fn feed(&mut self, pin: PinId, supply: PinId, drop: f64) {
-        let (net, rail) = (self.core.net(pin), self.core.net(supply));
-        if net != NONE && rail != NONE && net != rail {
-            self.core.solver.feed(pin.0 as usize, rail, net, drop, self.part);
-        }
+    /// What this pin drives high comes from the supply at `supply`, and so does its current. Only in `start`.
+    pub fn feed(&mut self, pin: PinId, supply: PinId) {
+        self.core.feed(pin, supply);
+    }
+    /// The same for every signal pin without a supply of its own. Goes without saying for a chip whose rails are all on one net.
+    /// Only in `start`.
+    pub fn feed_rest(&mut self, supply: PinId) {
+        self.core.part_info[self.part.0 as usize].io_supply = Some(supply);
     }
     /// Close a branch with a resistance and the voltage `volts(a) - volts(b)` it has at zero current.
     pub fn close_branch(&mut self, branch: Branch, ohms: f64, volts: f64) {
@@ -365,6 +377,31 @@ impl Ctx<'_> {
     /// Draw a supply current at a pin, on top of whatever it drives.
     pub fn load(&mut self, pin: PinId, amps: f64) {
         self.core.queue.push_back(Command::Load { pin, amps });
+    }
+    /// Whether a change of current is worth being passed on at once, from the output of a regulator to its input for example.
+    /// When it is not, `settle` is called again soon, and then it is: small changes come with every edge of a signal.
+    pub fn is_worth(&mut self, amps: f64) -> bool {
+        if self.core.solver.exact {
+            let reactions = &mut self.core.reactions[self.part.0 as usize];
+            *reactions += 1;
+            return amps.abs() > if *reactions <= REACTIONS_EXACT { WORTH_AMPS_EXACT } else { WORTH_AMPS };
+        }
+        if amps.abs() > WORTH_AMPS_EXACT && amps.abs() <= WORTH_AMPS {
+            self.core.solver.leftover = true;
+            if !self.core.later.contains(&self.part.0) {
+                self.core.later.push(self.part.0);
+            }
+        }
+        amps.abs() > WORTH_AMPS
+    }
+    /// What a converter or switch takes at its input for what it gives at its output: `load`, if the change is worth it.
+    pub fn pass_on(&mut self, input: PinId, amps: f64) {
+        let more = amps + self.amps(input);
+        if self.is_worth(more) {
+            // Behind a weak source each step overshoots, back and forth forever. Smaller and smaller ones get there.
+            let steps = if self.core.solver.exact { self.core.reactions[self.part.0 as usize] / 16 } else { 0 };
+            self.load(input, amps - more + more / f64::from(1 + steps));
+        }
     }
     /// Force a current into the net instead of driving a voltage: a regulator in current limit.
     pub fn inject(&mut self, pin: PinId, amps: f64) {
@@ -428,13 +465,7 @@ impl Ctx<'_> {
 
     /// Something is wrong. Told once per kind and `refs` (the parts, pins or nets it is about), counted afterwards. The
     /// story is a sentence, or a `Story` that also shows what was measured.
-    pub fn report<S: Into<Story>>(
-        &mut self,
-        severity: Severity,
-        topic: impl Into<Topic>,
-        refs: &[&str],
-        story: impl FnOnce() -> S,
-    ) {
-        self.core.report(severity, topic, refs, story);
+    pub fn report<S: Into<Story>>(&mut self, severity: Severity, kind: Kind, refs: &[&str], story: impl FnOnce() -> S) {
+        self.core.report(severity, kind, refs, story);
     }
 }

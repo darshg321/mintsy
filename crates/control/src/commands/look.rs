@@ -210,7 +210,10 @@ fn next_steps(world: &mut World) -> Vec<String> {
     let lines = lacks["missing"].as_array().into_iter().flatten();
     let unknown: Vec<&str> = lines.filter_map(|line| line["parts"].as_array()).flatten().filter_map(Value::as_str).collect();
     if !unknown.is_empty() {
-        steps.push(format!("the library does not have {}: `parts search` looks for something alike", unknown.join(", ")));
+        steps.push(format!(
+            "the library does not have {}: `parts search` looks for something alike, `parts new` makes an entry from the symbol",
+            unknown.join(", ")
+        ));
     }
     if !world.has_supply() {
         steps.push("nothing supplies the board: `plug` something in, `controls` lists what fits".into());
@@ -310,9 +313,9 @@ pub fn part(world: &mut World, args: &Args) -> Result {
     let findings: Vec<Finding> = about.collect();
     let coverage = world.loaded.coverage.iter().find(|part| part.reference == name);
     let entry = coverage.and_then(|part| world.loaded.library.entry(&part.entry)).map(|entry| {
-        let mut entry = brief(entry);
+        let mut entry = brief(&world.loaded.library, entry);
         // `parts show` has the figures
-        entry.as_object_mut().map(|entry| entry.remove("figures"));
+        entry.as_object_mut().map(|entry| (entry.remove("figures"), entry.remove("pinouts")));
         entry
     });
     let mut result = json!({

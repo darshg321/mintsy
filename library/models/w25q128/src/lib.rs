@@ -4,6 +4,7 @@
 //! A master that sends whole bytes gets the bytes of dual and quad instructions like any others: on how many lines they
 //! would travel is not checked then. One that moves single pins has to use the right ones.
 use board::{Ctx, Figures, Kind, Lanes, Level, Model, Ns, Part, PartSpec, PinId, Severity, SpiTarget};
+use kit::electrical::Appetite;
 use serde_json::{Value, json};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -171,6 +172,7 @@ pub struct W25q128 {
     volatile_enabled: bool,
     locks: [bool; 286],
     powered_down: bool,
+    appetite: Appetite,
     reset_enabled: bool,
     /// Instructions are ignored before this time.
     deaf_until: Ns,
@@ -224,6 +226,7 @@ pub fn new(spec: &PartSpec) -> Box<dyn Part> {
         volatile_enabled: false,
         locks: [true; 286],
         powered_down: false,
+        appetite: Appetite::new(&spec.params),
         reset_enabled: false,
         deaf_until: 0,
         writable_from: 0,
@@ -347,6 +350,7 @@ impl W25q128 {
     // ---- self-timed work --------------------------------------------------------------------------------
     fn begin_job(&mut self, ctx: &mut Ctx, job: Job, time: Ns) {
         self.job = Some((job, ctx.now() + time));
+        self.appetite.set(ctx, &[("write", 1.0)]);
         ctx.after(time, JOB_DONE);
     }
 
@@ -574,10 +578,12 @@ impl W25q128 {
             }
             0xB9 => {
                 self.powered_down = true;
+                self.appetite.set(ctx, &[("power_down", 1.0)]);
                 self.deaf_until = ctx.now() + self.sheet.power_down;
             }
             0xAB if self.powered_down => {
                 self.powered_down = false;
+                self.appetite.set(ctx, &[("standby", 1.0)]);
                 self.deaf_until = ctx.now() + self.sheet.wake;
             }
             0x75 if self.paused.is_none() && self.job.as_ref().is_some_and(|(job, _)| job.can_suspend()) => {
@@ -693,6 +699,7 @@ impl Part for W25q128 {
             return;
         };
         // works from the lowest operating voltage up to the absolute maximum
+        self.appetite.at(Some(pins.vcc));
         ctx.require_power(pins.vcc, pins.gnd, self.sheet.supply[0], self.sheet.supply_max);
         self.wp = ctx.pin("WP");
         self.hold = ctx.pin("HOLD");
@@ -706,8 +713,10 @@ impl Part for W25q128 {
         self.selected = false; // 4.1: CS must fall after power-up before anything is accepted
         if !on {
             self.abort_jobs(ctx);
+            self.appetite.forget();
             return;
         }
+        self.appetite.set(ctx, &[("standby", 1.0)]);
         let volts = ctx.volts(pins.vcc).unwrap_or(3.3);
         let [low, high] = self.sheet.input_levels;
         ctx.set_io(volts, low * volts, high * volts);
@@ -742,6 +751,9 @@ impl Part for W25q128 {
         } else if let Some((job, end)) = self.job.take() {
             ctx.cancel(JOB_DONE);
             self.paused = Some((job, end.saturating_sub(ctx.now())));
+        }
+        if self.job.is_none() {
+            self.appetite.set(ctx, &[("standby", 1.0)]);
         }
     }
 

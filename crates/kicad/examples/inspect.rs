@@ -30,7 +30,7 @@ fn main() -> anyhow::Result<()> {
     );
     copper.notes.iter().for_each(|note| println!("  note: {note}"));
     for finding in copper.findings.iter().chain(&loaded.checks) {
-        println!("  {:?} {}: {}", finding.severity, finding.code, finding.message);
+        println!("  {:?} {}: {}", finding.severity, finding.kind.name(), finding.message);
     }
     println!("merged nets {:?}", loaded.merged_nets);
     Ok(())

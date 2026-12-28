@@ -104,12 +104,12 @@ fn mini_air_schematic() {
         assert!((got - value).abs() <= value * 1e-9, "{reference}.{key} = {got}, expected {value}");
     }
     // the chips' names match the datasheets, and every electrical part has a model
-    assert!(!loaded.checks.iter().any(|f| f.code == "library"), "{:?}", loaded.checks);
+    assert!(!loaded.checks.iter().any(|f| f.kind.name() == "library"), "{:?}", loaded.checks);
     let without: Vec<_> = loaded.coverage.iter().filter(|c| c.status == Status::Unmodelled).collect();
     assert!(without.is_empty(), "{without:?}");
     assert_eq!(loaded.coverage.iter().filter(|c| c.status == Status::Mechanical).count(), 4, "mounting holes");
     // known issue A1 in the project's ISSUES.md
-    assert!(loaded.checks.iter().any(|f| f.code == "limits" && f.refs[0] == "C11"), "{:?}", loaded.checks);
+    assert!(loaded.checks.iter().any(|f| f.kind.name() == "limits" && f.is_about("C11")), "{:?}", loaded.checks);
     let program = loaded.programs.first().expect("its firmware");
     assert_eq!((program.processor.as_str(), program.file.extension().and_then(|e| e.to_str())), ("U4", Some("hex")));
 }
@@ -176,7 +176,7 @@ fn the_project_folder_is_not_written_to() {
 fn mini_air_straight_cable_is_a_dead_short() {
     let Some(loaded) = load(&boards().join("mini-air/straight-esc-cable.toml"), Source::Schematic, &[]) else { return };
     assert_eq!(net(&loaded, "BAT1.POS"), net(&loaded, "BAT1.NEG"));
-    assert!(loaded.checks.iter().any(|f| f.code == "power" && f.message.contains("dead short")));
+    assert!(loaded.checks.iter().any(|f| f.kind.name() == "power" && f.message.contains("dead short")));
 }
 
 #[test]
@@ -213,7 +213,7 @@ fn icey_uses_the_same_library() {
     assert_eq!(param(&icey, "U1", "volts"), 1.2);
     assert_eq!(param(&icey, "U5", "volts"), 3.3);
     assert_eq!(param(&icey, "X1", "hz"), 12e6);
-    assert!(!icey.checks.iter().any(|f| f.code == "library"), "{:?}", icey.checks);
+    assert!(!icey.checks.iter().any(|f| f.kind.name() == "library"), "{:?}", icey.checks);
     let Some(mini_air) = mini_air(Source::Schematic, &[]) else { return };
     assert_eq!(entry(&mini_air, "U7"), entry(&icey, "U4"), "the same flash chip on both boards");
     // on the first board every chip has an entry of its own

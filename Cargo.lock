@@ -358,6 +358,7 @@ version = "0.1.0"
 dependencies = [
  "board",
  "serde_json",
+ "testbench",
 ]
 
 [[package]]
@@ -491,10 +492,8 @@ version = "0.1.0"
 dependencies = [
  "board",
  "kit",
- "library",
- "linked",
- "loader",
  "serde_json",
+ "testbench",
 ]
 
 [[package]]
@@ -1661,6 +1660,7 @@ dependencies = [
  "board",
  "kit",
  "serde_json",
+ "testbench",
 ]
 
 [[package]]
@@ -1670,6 +1670,7 @@ dependencies = [
  "board",
  "kit",
  "serde_json",
+ "testbench",
 ]
 
 [[package]]
@@ -2039,6 +2040,7 @@ dependencies = [
  "st25dvxxkc",
  "stm32f4",
  "tcs34xx",
+ "tmp117",
  "usb_bridges",
  "usb_devices",
  "vga_monitor",
@@ -2124,6 +2126,7 @@ dependencies = [
  "board",
  "kit",
  "serde_json",
+ "testbench",
 ]
 
 [[package]]
@@ -2133,6 +2136,7 @@ dependencies = [
  "board",
  "kit",
  "serde_json",
+ "testbench",
 ]
 
 [[package]]
@@ -2731,7 +2735,9 @@ dependencies = [
  "linked",
  "loader",
  "sd_card",
+ "serde",
  "serde_json",
+ "testbench",
 ]
 
 [[package]]
@@ -2974,6 +2980,7 @@ dependencies = [
  "board",
  "kit",
  "serde_json",
+ "testbench",
 ]
 
 [[package]]
@@ -3202,6 +3209,7 @@ dependencies = [
  "board",
  "kit",
  "serde_json",
+ "testbench",
 ]
 
 [[package]]
@@ -3292,6 +3300,7 @@ dependencies = [
  "board",
  "kit",
  "serde_json",
+ "testbench",
 ]
 
 [[package]]
@@ -3318,6 +3327,7 @@ dependencies = [
  "board",
  "kit",
  "serde_json",
+ "testbench",
 ]
 
 [[package]]
@@ -3479,6 +3489,7 @@ dependencies = [
  "board",
  "kit",
  "serde_json",
+ "testbench",
 ]
 
 [[package]]
@@ -3488,6 +3499,7 @@ dependencies = [
  "board",
  "kit",
  "serde_json",
+ "testbench",
 ]
 
 [[package]]
@@ -3554,6 +3566,7 @@ dependencies = [
  "board",
  "kit",
  "serde_json",
+ "testbench",
 ]
 
 [[package]]
@@ -3576,6 +3589,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06794f8f6c5c898b3275aebefa6b8a1cb24cd2c6c79397ab15774837a0bc5755"
 dependencies = [
  "winapi-util",
+]
+
+[[package]]
+name = "testbench"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "library",
+ "linked",
+ "loader",
+ "parts",
+ "serde_json",
 ]
 
 [[package]]
@@ -3640,6 +3665,16 @@ checksum = "abc840c238154d58f9e86b2792261edfde565a17696e1cda1a449de27979801a"
 dependencies = [
  "displaydoc",
  "zerovec",
+]
+
+[[package]]
+name = "tmp117"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+ "testbench",
 ]
 
 [[package]]
@@ -3948,6 +3983,7 @@ dependencies = [
  "board",
  "kit",
  "serde_json",
+ "testbench",
 ]
 
 [[package]]
@@ -3955,7 +3991,9 @@ name = "w25q128"
 version = "0.1.0"
 dependencies = [
  "board",
+ "kit",
  "serde_json",
+ "testbench",
 ]
 
 [[package]]

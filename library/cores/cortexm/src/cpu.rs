@@ -4,7 +4,7 @@ use crate::exec::{Flow, Local};
 use crate::idle::Idle;
 use crate::op::{Op, OpCell};
 use crate::scs::Scs;
-use crate::{Arch, Bus, Cycles, Memory, V7em};
+use crate::{Arch, Bus, Cycles, Identity, Memory, V7em};
 
 /// Why `run` returned.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,6 +102,8 @@ pub struct Cpu<A: Arch = V7em> {
     /// Local exclusive monitor.
     pub(crate) exclusive: bool,
     pub(crate) sleep: Sleep,
+    /// Cycles that went by asleep.
+    pub(crate) slept: Cycles,
     pub(crate) event: bool,
     pub(crate) fault: Fault,
     pub(crate) reset_requested: bool,
@@ -124,6 +126,12 @@ impl<A: Arch> Default for Cpu<A> {
 }
 
 impl<A: Arch> Cpu<A> {
+    /// The core of a particular chip.
+    pub fn of(identity: Identity) -> Self {
+        let mut cpu = Self::new();
+        cpu.scs.identity = identity;
+        cpu
+    }
     pub fn new() -> Self {
         Self {
             r: [0; 16],
@@ -157,6 +165,7 @@ impl<A: Arch> Cpu<A> {
             basepri: 0,
             exclusive: false,
             sleep: Sleep::Awake,
+            slept: 0,
             event: false,
             fault: Fault::Undefined,
             reset_requested: false,
@@ -173,23 +182,39 @@ impl<A: Arch> Cpu<A> {
     /// System reset: SP and PC come from address 0, through the boot alias. Cycle and instruction counts and
     /// breakpoints survive.
     pub fn reset(&mut self, mem: &Memory) {
-        let fresh = Self::new();
+        let fresh = Self::of(self.scs.identity);
         *self = Self {
             cycles: self.cycles,
             instructions: self.instructions,
             breakpoints: std::mem::take(&mut self.breakpoints),
             ..fresh
         };
+        self.enter(mem, 0);
+    }
+
+    /// Go on with the program whose vector table lies here, as a bootloader does.
+    pub fn start_at(&mut self, mem: &Memory, table: u32) {
+        if A::MOVES_VECTORS {
+            self.scs.vtor = table;
+        }
+        self.enter(mem, table);
+    }
+
+    fn enter(&mut self, mem: &Memory, table: u32) {
         // A bad vector shows up as a fault on the first fetch, as on the real part.
-        self.r[13] = mem.read_u32(0).unwrap_or(0) & !3;
+        self.r[13] = mem.read_u32(table).unwrap_or(0) & !3;
         self.r[14] = u32::MAX;
-        let entry = mem.read_u32(4).unwrap_or(0);
+        let entry = mem.read_u32(table + 4).unwrap_or(0);
         self.pc = entry & !1;
         self.thumb = entry & 1 != 0;
     }
 
     pub fn cycles(&self) -> Cycles {
         self.cycles
+    }
+    /// How many of them the core has slept, in WFI or WFE.
+    pub fn slept(&self) -> Cycles {
+        self.slept
     }
 
     pub fn instructions(&self) -> u64 {
@@ -274,7 +299,9 @@ impl<A: Arch> Cpu<A> {
                 return stop;
             }
             if self.sleep != Sleep::Awake {
-                self.cycles = self.next_event(bus).max(self.cycles + 1);
+                let awake = self.next_event(bus).max(self.cycles + 1);
+                self.slept += awake - self.cycles;
+                self.cycles = awake;
                 continue;
             }
             self.limit = self.next_event(bus);

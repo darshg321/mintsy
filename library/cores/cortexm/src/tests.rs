@@ -1,7 +1,7 @@
 //! Whole-core tests: exceptions, time, sleep and faults, driven through `run` like the chip does.
 
 use crate::cpu::{Cpu, Stop};
-use crate::{Bus, BusError, Cycles, Memory, Region, Width};
+use crate::{Arch, Bus, BusError, Cycles, Memory, Region, V6m, V6mM0, V7em, V7m, Width};
 
 const FLASH: u32 = 0x0800_0000;
 const RAM: u32 = 0x2000_0000;
@@ -36,13 +36,19 @@ impl Bus for Line {
             self.raise_at = None;
         }
     }
-    fn irq_lines(&self) -> [u32; 3] {
-        [(self.register & 1) << 5, 0, 0]
+    fn irq_lines(&self) -> [u32; 4] {
+        [(self.register & 1) << 5, 0, 0, 0]
     }
 }
 
 /// A core out of reset with every vector pointing at `handler`.
 fn machine(thread: &[u16], handler: &[u16]) -> (Cpu, Memory) {
+    let (mut cpu, mem) = machine_of::<V7em>(thread, handler);
+    cpu.scs.cpacr = 0xF0_0000;
+    (cpu, mem)
+}
+
+fn machine_of<A: Arch>(thread: &[u16], handler: &[u16]) -> (Cpu<A>, Memory) {
     let mut mem = Memory::new(vec![
         Region { base: FLASH, data: vec![0; 0x1000], writable: false },
         Region { base: RAM, data: vec![0; 0x1000], writable: true },
@@ -50,7 +56,7 @@ fn machine(thread: &[u16], handler: &[u16]) -> (Cpu, Memory) {
     mem.set_alias(FLASH);
     mem.write_u32(FLASH, STACK).unwrap();
     mem.write_u32(FLASH + 4, THREAD | 1).unwrap();
-    for vector in 2..98 {
+    for vector in 2..16 + 128 {
         mem.write_u32(FLASH + vector * 4, HANDLER | 1).unwrap();
     }
     for (base, code) in [(THREAD, thread), (HANDLER, handler)] {
@@ -58,9 +64,8 @@ fn machine(thread: &[u16], handler: &[u16]) -> (Cpu, Memory) {
             mem.write_u16(address, halfword).unwrap();
         }
     }
-    let mut cpu: Cpu = Cpu::new();
+    let mut cpu = Cpu::<A>::new();
     cpu.reset(&mem);
-    cpu.scs.cpacr = 0xF0_0000;
     (cpu, mem)
 }
 
@@ -138,7 +143,7 @@ fn prepare(cpu: &mut Cpu) {
     write(cpu, 0xE000_E100, 1 << 5);
 }
 
-fn run(cpu: &mut Cpu, mem: &mut Memory, bus: &mut Line, cycles: Cycles) -> Stop {
+fn run<A: Arch>(cpu: &mut Cpu<A>, mem: &mut Memory, bus: &mut Line, cycles: Cycles) -> Stop {
     cpu.run(mem, bus, cpu.cycles + cycles)
 }
 
@@ -509,4 +514,80 @@ fn a_bad_exception_return_chains_into_the_fault_without_a_new_frame() {
     assert_eq!((cpu.active_exception(), cpu.scs.cfsr), (6, 1 << 18));
     assert_eq!((cpu.reg(13), cpu.reg(14)), (STACK - 0x20, 0xFFFF_FFF5));
     assert_eq!(cpu.scs.active_count(), 1, "the interrupt is over");
+}
+
+/// Which exception this code ends in and CFSR, on a core of this kind.
+fn end_of<A: Arch>(code: &[u16]) -> (u32, u32) {
+    let (mut cpu, mut mem) = machine_of::<A>(code, &[0xE7FE]);
+    cpu.scs.fault_enable = if A::V6M { 0 } else { 0x7_0000 };
+    cpu.r[1] = RAM + 1;
+    run(&mut cpu, &mut mem, &mut Line::default(), 60);
+    (cpu.exception, cpu.scs.cfsr)
+}
+
+/// What the smaller cores lack ends in a fault, as in the chips: a program for another core does not run by accident.
+#[test]
+fn smaller_cores_refuse_what_they_do_not_have() {
+    const UNDEFINED: u32 = 1 << 16;
+    const NO_COPROCESSOR: u32 = 1 << 19;
+    // ldr r0, =0xE000ED88; ldr r2, =0x00F00000; str r2, [r0]; vadd.f32 s0, s0, s0
+    let fpu = [0x4802, 0x4A03, 0x6002, 0xEE30, 0x0A00, 0xE7FE, 0xED88, 0xE000, 0x0000, 0x00F0];
+    assert_eq!(end_of::<V7em>(&fpu), (0, 0), "switched on and there");
+    assert_eq!(end_of::<V7m>(&fpu), (6, NO_COPROCESSOR), "no FPU to switch on");
+    // uadd8 r0, r0, r0
+    let dsp = [0xFA80, 0xF040, 0xE7FE];
+    assert_eq!(end_of::<V7em>(&dsp), (0, 0));
+    assert_eq!(end_of::<V7m>(&dsp), (6, UNDEFINED));
+    // movw r0, #1: ARMv7-M has it, ARMv6-M has not, and knows no other fault than the hard fault
+    let wide = [0xF240, 0x0001, 0xE7FE];
+    assert_eq!(end_of::<V7m>(&wide), (0, 0));
+    assert_eq!(end_of::<V6m>(&wide).0, 3);
+    assert_eq!(end_of::<V6mM0>(&wide).0, 3);
+    // ldr r0, [r1] at an odd address
+    let odd = [0x6808, 0xE7FE];
+    assert_eq!(end_of::<V7m>(&odd), (0, 0));
+    assert_eq!(end_of::<V6mM0>(&odd).0, 3);
+}
+
+/// A line of the fourth word, which only large chips have, and only if the chip has so many.
+#[test]
+fn an_interrupt_beyond_the_first_96() {
+    struct Late;
+    impl Bus for Late {
+        fn read(&mut self, _: &mut Memory, _: u32, _: Width, _: Cycles) -> Result<u32, BusError> {
+            Err(BusError)
+        }
+        fn write(&mut self, _: &mut Memory, _: u32, _: Width, _: u32, _: Cycles) -> Result<(), BusError> {
+            Err(BusError)
+        }
+        fn deadline(&self) -> Cycles {
+            Cycles::MAX
+        }
+        fn tick(&mut self, _: &mut Memory, _: Cycles) {}
+        fn irq_lines(&self) -> [u32; 4] {
+            [0, 0, 0, 1 << 5]
+        }
+    }
+    // ldr r0, =0xE000E100; movs r2, #32; str r2, [r0, #12]; b .
+    let code = [0x4801, 0x2220, 0x60C2, 0xE7FE, 0xE100, 0xE000];
+    for (interrupts, exception) in [(102, 16 + 101), (101, 0)] {
+        let (_, mut mem) = machine_of::<V7em>(&code, &[0xE7FE]);
+        let mut cpu = Cpu::<V7em>::of(crate::Identity { interrupts, device_id: 0x469 });
+        cpu.reset(&mem);
+        assert_eq!(cpu.run(&mut mem, &mut Late, 60), Stop::Deadline);
+        assert_eq!(cpu.exception, exception, "with {interrupts} interrupts");
+    }
+}
+
+/// An application behind a bootloader gets its own stack and vectors.
+#[test]
+fn a_program_can_start_elsewhere() {
+    let (mut cpu, mut mem) = machine_of::<V7m>(&[0xE7FE], &[0xE7FE]);
+    let table = FLASH + 0x800;
+    mem.write_u32(table, STACK - 64).unwrap();
+    mem.write_u32(table + 4, (table + 0x101) & !1 | 1).unwrap();
+    mem.write_u16(table + 0x100, 0xE7FE).unwrap();
+    cpu.start_at(&mem, table);
+    run(&mut cpu, &mut mem, &mut Line::default(), 20);
+    assert_eq!((cpu.pc(), cpu.reg(13), cpu.scs.vtor), (table + 0x100, STACK - 64, table));
 }

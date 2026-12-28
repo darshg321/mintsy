@@ -3,7 +3,7 @@
 use crate::cpu::{Cpu, Fault, Sleep, Stop};
 use crate::scs::{CCR_STKALIGN, FPCCR_ASPEN, FPCCR_LSPACT, FPCCR_LSPEN};
 use crate::softfloat::{AHP, DN, FZ, IXC, RMODE_SHIFT};
-use crate::{Arch, Bus, Cycles, Memory, Width};
+use crate::{Arch, Bus, Cycles, IRQ_WORDS, Memory, Width};
 
 pub(crate) const NMI: u32 = 2;
 pub(crate) const HARD_FAULT: u32 = 3;
@@ -60,7 +60,7 @@ impl<A: Arch> Cpu<A> {
     /// Exception numbers being handled.
     fn active_exceptions(&self) -> impl Iterator<Item = u32> {
         let system = bits(self.scs.system_active);
-        let irqs = (0..3).flat_map(|word| bits(self.scs.active[word]).map(move |bit| 16 + word as u32 * 32 + bit));
+        let irqs = (0..IRQ_WORDS).flat_map(|word| bits(self.scs.active[word]).map(move |bit| 16 + word as u32 * 32 + bit));
         system.chain(irqs)
     }
 
@@ -80,15 +80,15 @@ impl<A: Arch> Cpu<A> {
     /// The enabled pending exception that would be taken first: lowest priority value, then lowest number.
     pub(crate) fn next_exception(&self) -> Option<(u32, i32)> {
         let scs = &self.scs;
-        let irqs =
-            (0..3).flat_map(|word| bits(scs.pending[word] & scs.enabled[word]).map(move |bit| 16 + word as u32 * 32 + bit));
+        let irqs = (0..IRQ_WORDS)
+            .flat_map(|word| bits(scs.pending[word] & scs.enabled[word]).map(move |bit| 16 + word as u32 * 32 + bit));
         bits(scs.ready_system())
             .chain(irqs)
             .map(|exception| (exception, self.priority(exception)))
             .min_by_key(|&(exception, priority)| (priority, exception))
     }
 
-    pub(crate) fn set_irq_lines(&mut self, lines: [u32; 3]) {
+    pub(crate) fn set_irq_lines(&mut self, lines: [u32; IRQ_WORDS]) {
         let scs = &mut self.scs;
         for ((pending, new), old) in scs.pending.iter_mut().zip(lines).zip(scs.lines) {
             // The latch stays set even if the line drops again before the handler runs.

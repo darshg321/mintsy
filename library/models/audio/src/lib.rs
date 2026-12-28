@@ -35,6 +35,11 @@ fn declare_supplies(ctx: &mut Ctx, model: &Model, figures: &Figures) -> bool {
         return false;
     }
     let highest = figures.number("supply_max");
+    // speakers run from the power supply, everything else from the first in the row: the analog one of a converter
+    let supply = model.supplies.iter().find(|(supply, _)| *supply == "PVDD").or(model.supplies.first());
+    if let Some(supply) = supply.and_then(|(supply, _)| ctx.soldered_pin(supply)) {
+        ctx.feed_rest(supply);
+    }
     for (supply, ground) in model.supplies {
         let own = format!("supply_{}", supply.to_ascii_lowercase());
         let [min, _] = figures.range(if figures.value(&own).is_some() { &own } else { "supply" });
