@@ -72,6 +72,10 @@ pub fn refresh(library: Option<&Path>) {
     registry.beside = library.map(|library| library.join("models")).filter(|folder| folder.is_dir());
     registry.forget();
 }
+/// The same without another board: after something has been compiled.
+pub fn look_again() {
+    registry().forget();
+}
 /// The crates that were asked for since `refresh` and have not been compiled, or not since they were changed.
 pub fn unbuilt() -> Vec<Source> {
     registry().unbuilt.clone()

@@ -14,6 +14,9 @@ Start with `load`: it takes a KiCad project or a board.toml, switches the board 
 library lacks, and what is wrong. A bare project has nothing plugged in: give it supplies with `plug` and programs with `program`.
 Then let time pass with `run`, look with `state`, `findings`, `part`, `measure`, `capture` and `scope`, talk to it with \
 `serial_read` and `serial_write`, and change its surroundings with `settings` and `set`. Times are simulated seconds.
+A part that the library lacks does nothing: `parts_search` finds something alike, `parts_new` makes an entry from its symbol and, for \
+a part that needs behaviour of its own, a small crate with a working example and a test. Fill in what it marks with a question mark, \
+from the datasheet that `parts_fetch` gets, until `parts_check` has nothing left, then `load` the board again.
 A finding says that something is wrong with a part or net, and shows the evidence. Finding the cause is up to you: measure.";
 
 /// Answers until the client closes the input.

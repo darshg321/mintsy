@@ -210,7 +210,10 @@ fn next_steps(world: &mut World) -> Vec<String> {
     let lines = lacks["missing"].as_array().into_iter().flatten();
     let unknown: Vec<&str> = lines.filter_map(|line| line["parts"].as_array()).flatten().filter_map(Value::as_str).collect();
     if !unknown.is_empty() {
-        steps.push(format!("the library does not have {}: `parts search` looks for something alike", unknown.join(", ")));
+        steps.push(format!(
+            "the library does not have {}: `parts search` looks for something alike, `parts new` makes an entry from the symbol",
+            unknown.join(", ")
+        ));
     }
     if !world.has_supply() {
         steps.push("nothing supplies the board: `plug` something in, `controls` lists what fits".into());

@@ -50,7 +50,7 @@ pub(crate) fn compile(sources: &[Source]) -> Value {
         }
         told = progress.done + 1;
     });
-    loader::refresh(None);
+    loader::look_again();
     let folder = built.iter().find_map(|one| one.result.as_ref().ok()?.parent().map(std::path::Path::to_owned));
     let (mut compiled, mut ready, mut failed) = (Vec::new(), Vec::new(), Vec::new());
     for one in built {
