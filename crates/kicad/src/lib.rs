@@ -11,7 +11,6 @@ mod font;
 mod geometry;
 mod harness;
 mod identify;
-mod layout;
 mod netlist;
 mod pcb;
 mod sch;
@@ -23,7 +22,6 @@ pub use copper::CopperReport;
 pub use drawing::{Drawing, NetCopper, PadDrawing, PartDrawing, Side, draw};
 pub use harness::Plug;
 pub use identify::{Coverage, Status};
-pub use layout::{Copper, CopperKind, Footprint, Layout, Pad};
 pub use library::{Entry, Kind, Library};
 pub use netlist::{Component, Netlist, Pin};
 
@@ -57,10 +55,6 @@ pub struct Loaded {
     pub coverage: Vec<Coverage>,
     /// Copper against schematic. Independent of `Source` and of injected faults.
     pub copper: CopperReport,
-    /// Positions of footprints and pads. Empty without a board file.
-    pub layout: Layout,
-    /// Tracks, vias and filled zones. Empty without a board file. See `copper_of`.
-    pub routing: Vec<Copper>,
     /// Net names that vanished because a fault, a short or a cable joined them to another net: old name -> the
     /// name in `spec.nets`.
     pub merged_nets: BTreeMap<String, String>,
@@ -87,18 +81,6 @@ pub struct Summary {
 }
 
 impl Loaded {
-    /// The routed copper of a net of `spec`, including that of every net merged into it.
-    pub fn copper_of(&self, net: &str) -> impl Iterator<Item = &Copper> {
-        self.routing.iter().filter(move |copper| copper.net.as_deref().is_some_and(|name| self.is_part_of(name, net)))
-    }
-
-    /// Whether the net called `drawn` in the board file belongs to `net` of `spec`.
-    fn is_part_of(&self, drawn: &str, net: &str) -> bool {
-        let merged = self.merged_nets.get(drawn).map_or(drawn, String::as_str);
-        // "/SCL~2" is a piece that a gap in the copper split off from /SCL
-        merged == net || net.rsplit_once('~').is_some_and(|(whole, piece)| merged == whole && piece.parse::<u32>().is_ok())
-    }
-
     pub fn summary(&self) -> Summary {
         let mut summary = Summary::default();
         for part in &self.coverage {
@@ -156,12 +138,9 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
     };
     let notes = netlist.notes.clone();
 
-    let (mut layout, mut routing) = (Layout::default(), Vec::new());
     let (copper, routed) = if let Some((pcb, islands)) = &mut board {
         let report = copper::compare(&netlist, pcb, islands);
         let routed = (source == Source::Copper).then(|| copper::as_routed(&netlist, pcb, islands));
-        routing = pcb.routing();
-        layout = std::mem::take(&mut pcb.layout);
         (report, routed)
     } else if source == Source::Copper {
         bail!("cannot simulate the copper: {} does not exist", harness.pcb.display());
@@ -171,7 +150,7 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
     let (netlist, aliases) = routed.unwrap_or((netlist, BTreeMap::new()));
 
     let mut built = build(&library, &harness, netlist, aliases, faults)?;
-    find_test_points(&mut built, &layout);
+    find_test_points(&mut built, board.as_ref().map_or(&[], |(pcb, _)| &pcb.pads));
     drop_missing_programs(&mut built, &harness.builds);
     built.spec.name = harness.name;
     Ok(Loaded {
@@ -179,8 +158,6 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
         programs: built.programs,
         coverage: built.coverage,
         copper,
-        layout,
-        routing,
         merged_nets: built.merged_nets,
         sits_at: built.sits_at,
         checks: built.checks,
@@ -202,11 +179,11 @@ fn read_board(path: &Path) -> Result<Option<(pcb::Pcb, copper::Islands)>> {
 }
 
 /// Footprints that are only on the board are mostly test points. A net that goes to one of them goes somewhere.
-fn find_test_points(built: &mut Built, layout: &Layout) {
+fn find_test_points(built: &mut Built, pads: &[pcb::Pad]) {
     let drawn: BTreeSet<&str> = built.coverage.iter().map(|part| part.reference.as_str()).collect();
     for check in built.checks.iter_mut().filter(|check| check.message.ends_with(checks::NOWHERE)) {
-        let on_net = |pad: &&Pad| pad.net.is_some() && pad.net.as_ref() == check.nets.first();
-        let extra = layout.pads.iter().filter(on_net).find(|pad| !drawn.contains(pad.reference.as_str()));
+        let on_net = |pad: &&pcb::Pad| pad.net.is_some() && pad.net.as_ref() == check.nets.first();
+        let extra = pads.iter().filter(on_net).find(|pad| !drawn.contains(pad.reference.as_str()));
         if let Some(pad) = extra {
             check.severity = Severity::Info;
             check.message = check.message.replace(checks::NOWHERE, &format!("it goes to the pad {} on the board", pad.reference));
@@ -220,11 +197,6 @@ fn open_library(beside: &Path) -> Result<Arc<Library>> {
     let mut folders = Library::user_folders();
     folders.extend(Some(beside).filter(|folder| folder.is_dir()));
     Library::open(&folders).map(Arc::new).map_err(|why| anyhow::anyhow!(why)).context("part library")
-}
-
-/// Pad and footprint positions of a `.kicad_pcb`, without looking at the schematic.
-pub fn load_layout(pcb: &Path) -> Result<Layout> {
-    Ok(pcb::Pcb::load(pcb)?.layout)
 }
 
 #[derive(Debug, Default)]
