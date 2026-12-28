@@ -1,0 +1,59 @@
+# Pads as KiCad's symbol and footprint count them; pins of the chip after Arduino's pinout. The chip is the model AVR8.
+name = "Arduino Uno"
+description = "Board with an ATmega328P at 16 MHz as a module of another one; the regulator makes 5 V from VIN"
+manufacturer = "Arduino"
+parts = ["A000066", "Arduino Uno R3"]
+status = "assumed"
+leaves_out = "its USB socket and everything behind it: no serial port of a computer reaches the module; the LEDs, the reset button, the fuse, what the regulator takes and its heat"
+model = "AVR8"
+gpio = true
+
+[[datasheet]]
+title = "A000066"
+revision = "23/12/2026"
+url = "https://docs.arduino.cc/resources/datasheets/A000066-datasheet.pdf"
+sha256 = "a620bda89b55b5e074c72744c26e44ca6faf30483fa96ba981ea204c1fda6632"
+
+[rules]
+crystal_hz = { value = 16000000, source = "on the module" }
+fuses = { value = "FF DE FD", source = "boards.txt of the Arduino core 1.8.8: low, high, extended" }
+regulator = { value = [6.2, 5.0, 0.2], source = "LM1117 or NCP1117 with 5 V: least input, output, resistance of the output; estimates from their dropout and load regulation" }
+
+[[package]]
+footprint = ["*Arduino_UNO_R*"]
+[package.pads]
+2 = "VCC"
+3 = "PC6"
+4 = "3V3"
+5 = "VCC"
+6 = "GND"
+7 = "GND"
+8 = "VIN"
+9 = "PC0"
+10 = "PC1"
+11 = "PC2"
+12 = "PC3"
+13 = "PC4"
+14 = "PC5"
+15 = "PD0"
+16 = "PD1"
+17 = "PD2"
+18 = "PD3"
+19 = "PD4"
+20 = "PD5"
+21 = "PD6"
+22 = "PD7"
+23 = "PB0"
+24 = "PB1"
+25 = "PB2"
+26 = "PB3"
+27 = "PB4"
+28 = "PB5"
+29 = "GND"
+30 = "AREF"
+31 = "PC4"
+32 = "PC5"
+
+[[match]]
+when = [{ symbol = ["*:Arduino_UNO_R3", "*:Arduino_UNO_R2"] }, { id = ["Arduino Uno", "Arduino Uno R3", "Arduino_UNO", "Arduino_UNO_R3", "Arduino_UNO_R2", "A000066"] }]
+params = { chip = "ATmega328P" }
