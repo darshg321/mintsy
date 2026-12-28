@@ -237,9 +237,7 @@ impl App {
 
     /// Makes something the chosen thing and shows it beside the board.
     pub fn choose(&mut self, thing: Option<Thing>) {
-        if let Some(Thing::Part { name, .. }) = &thing {
-            self.stage.reveal = Some(name.clone());
-        }
+        self.stage.reveal.clone_from(&thing);
         self.sheets.reveal.clone_from(&thing);
         self.docks.right |= thing.is_some();
         if thing != self.chosen {

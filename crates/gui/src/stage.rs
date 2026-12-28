@@ -53,8 +53,8 @@ pub struct Stage {
     /// Where the last click was and what it met. A second one at the same place means the same thing, even if the board has
     /// made room for a dock meanwhile.
     clicked: Option<(Pos2, Under)>,
-    /// Bring this part into sight.
-    pub reveal: Option<String>,
+    /// Bring this into sight.
+    pub reveal: Option<Thing>,
     stands: Vec<Stand>,
     painted: Painted,
     glow: Mesh,
@@ -282,12 +282,37 @@ impl Stage {
     }
     /// Turns the board over if the part is on the other side, and moves it no farther than needed.
     fn reveal(&mut self, board: &Board) {
-        let Some(name) = self.reveal.take() else { return };
+        let name = match self.reveal.take() {
+            None => return,
+            Some(Thing::Net(name)) => return self.reveal_net(board, &name),
+            Some(Thing::Part { name, .. }) => name,
+        };
         let Some(part) = board.picture.find(&name).map(|part| &board.picture.parts[part]) else { return };
         if part.back != self.back {
             self.turn(board);
         }
         self.view.reveal(part.bounds, size_of(board));
+    }
+
+    /// The same for a net: any of its tracks will do, and the nearest one is brought in if none is in sight.
+    fn reveal_net(&mut self, board: &Board, name: &str) {
+        let Some(net) = board.net(name) else { return };
+        let tracks = |back: bool| board.picture.tracks(back).filter(|(own, _)| board.net_of_copper(*own) == Some(net));
+        if tracks(self.back).next().is_none() {
+            if tracks(!self.back).next().is_some() {
+                self.turn(board);
+            }
+            return;
+        }
+        let (Some(place), Some(area)) = (self.view.place, self.view.area) else { return };
+        let away = |bounds: [f32; 4]| {
+            let own = place.rect(bounds);
+            if own.intersects(area) { 0.0 } else { area.distance_sq_to_pos(own.center()) }
+        };
+        let nearest = tracks(self.back).map(|(_, bounds)| (away(bounds), bounds)).min_by(|(a, _), (b, _)| a.total_cmp(b));
+        if let Some((_, bounds)) = nearest.filter(|(away, _)| *away > 0.0) {
+            self.view.reveal(bounds, size_of(board));
+        }
     }
 
     // ---- drawing --------------------------------------------------------------------------------------------------------

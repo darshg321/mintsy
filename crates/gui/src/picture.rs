@@ -245,6 +245,11 @@ impl Picture {
         }
     }
 
+    /// Every track of a side: its net, by its place in `nets`, and where it is.
+    pub fn tracks(&self, back: bool) -> impl Iterator<Item = (usize, [f32; 4])> {
+        self.side(back).lines.iter().map(|line| (line.net, line.bounds))
+    }
+
     /// What is drawn topmost there. `slack` is how far a hand may miss a pad or a track, in millimetres.
     pub fn at(&self, point: Point, back: bool, slack: f32, picks: Picks) -> Option<Under> {
         let pads = |slack: f32| {
