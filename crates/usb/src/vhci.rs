@@ -304,10 +304,10 @@ pub fn setup(group: &str) -> Setup {
     const MODULE: &str = "/etc/modules-load.d/boardsim.conf";
     const RULES: &str = "/etc/udev/rules.d/70-boardsim.rules";
     let step = |why: &str, command: String| (why.to_owned(), command);
-    let port = format!(
-        "ACTION==\"bind\", SUBSYSTEM==\"platform\", KERNEL==\"vhci_hcd.0\", RUN+=\"/bin/chgrp {group} /sys%p/attach\", \
-         RUN+=\"/bin/chmod 0220 /sys%p/attach\""
-    );
+    // `detach` frees a port whose session hangs; there are no real devices on this controller
+    let files = ["attach", "detach"]
+        .map(|file| format!("RUN+=\"/bin/chgrp {group} /sys%p/{file}\", RUN+=\"/bin/chmod 0220 /sys%p/{file}\""));
+    let port = format!("ACTION==\"bind\", SUBSYSTEM==\"platform\", KERNEL==\"vhci_hcd.0\", {}", files.join(", "));
     let devices = format!("KERNELS==\"vhci_hcd.0\", SUBSYSTEM==\"usb|tty|hidraw\", GROUP=\"{group}\", MODE=\"0660\"");
     Setup {
         steps: vec![

@@ -90,6 +90,24 @@ fn a_serial_port_made_by_the_sketch() {
     assert_eq!(String::from_utf8_lossy(&heard), String::from_utf8_lossy(&text.to_ascii_uppercase()));
 }
 
+/// The control lines as esptool moves them ask the sketch for a new program: it gives the USB pads to the serial/JTAG controller and
+/// restarts into the ROM, which waits there. The computer sees one device leave and another one come.
+#[test]
+fn the_sketch_makes_way_for_a_new_program() {
+    let Some(mut bench) = Bench::new("usb_serial") else { return };
+    bench.find("ESP32S3_DEV");
+    let port = bench.computer.ports().iter().position(|port| port.ready).unwrap();
+    for (dtr, rts) in [(false, false), (false, true), (true, true), (true, false), (false, false)] {
+        bench.computer.port(port).unwrap().configure(board::Line { baud: 115_200, dtr, rts });
+        bench.run(50);
+    }
+    bench.find("USB JTAG/serial debug unit");
+    bench.run(2000);
+    let console = bench.machine.status()["U1"]["console"].to_string();
+    assert!(console.contains("boot:0x0 (DOWNLOAD(USB/UART0))") && console.contains("waiting for download"), "{console}");
+    assert_eq!(bench.machine.status()["U1"]["resets"]["RwdtSystem"], json!(null), "no watchdog guards a download");
+}
+
 /// HID usage tables, chapter 10: 4 is "a", 30 is "1", 39 is "0", 44 is the space bar.
 fn letter(modifiers: u8, key: u8) -> char {
     let small = match key {

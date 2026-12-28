@@ -479,6 +479,8 @@ know when changing it:
   back afterwards (`usb::sleep`; needs `gdbus` and `systemd-inhibit`).
 - A simulated keyboard types into whatever window has the focus, and a simulated disk may be mounted, as real ones would. Tests keep
   such devices to themselves (`crates/e2e/tests/tinyusb.rs`, `mini_air/storage.rs`) and never show them to the kernel.
+- A port is free again as soon as the process of the board has ended, whoever has the device open (tested with SIGKILL, SIGSTOP, a paused and
+  a hanging board). If one is stuck all the same, `echo PORT > /sys/devices/platform/vhci_hcd.0/detach` frees it; the setup lets the user do that.
 - Not there yet: transfers at a fixed rate (sound, cameras) and low speed.
 - ST's bootloader (DFU) is a program in the chip's ROM, which is not simulated: a firmware that starts it, or a BOOT0 pin that is held, stops the
   chip with a finding, and the device leaves. Programs that wait for a DFU device wait in vain.
