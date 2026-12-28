@@ -131,7 +131,7 @@ export function parse(markup) {
 }
 
 /** A page's document and what else its scripts expect of a window. */
-export function open(html) {
+export function open(html, width = 1000) {
   const document = new Node("document");
   document.append(...parse(html.replace(/<!doctype html>/i, "")));
   document.getElementById = (id) => document.all().find((node) => node.id === id) ?? null;
@@ -156,7 +156,7 @@ export function open(html) {
     },
     localStorage: { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, String(value)) },
     getComputedStyle: () => ({ getPropertyValue: () => "#000" }),
-    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    matchMedia: (query) => ({ matches: width <= Number(query.match(/max-width: (\d+)px/)?.[1] ?? 0), addEventListener() {}, removeEventListener() {} }),
     ResizeObserver: class { observe() {} disconnect() {} },
   });
   return document;

@@ -97,7 +97,7 @@ input[type="color"] { width: 3rem; padding: .15rem; }
 #hits { position: absolute; z-index: 5; top: 100%; right: 0; width: min(34rem, calc(100vw - 1.5rem)); max-height: min(26rem, 70dvh); margin-top: .25rem; overflow: auto; background: var(--field); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 6px 24px rgb(0 0 0 / 18%); }
 #hits li { display: grid; grid-template-columns: auto 1fr auto; gap: .75rem; align-items: baseline; padding: .4rem .75rem; cursor: pointer; }
 #hits li[aria-selected="true"], #hits li:hover { background: var(--shade); }
-#hits strong { font-weight: 600; max-width: 22rem; }
+#hits strong { font-weight: 600; max-width: min(28rem, 65vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #hits .dim { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #plugs { display: flex; gap: .5rem; }
 /* a plug and its socket: together when it is in */
@@ -244,7 +244,7 @@ pre { margin: 0; font: .8125rem/1.45 ui-monospace, "SF Mono", Menlo, Consolas, "
 .cap:focus-visible .rim, .switch:focus-visible .rim, .knob:focus-visible .rim { stroke: var(--pick); stroke-width: .3; }
 .hold:focus-visible rect, .pull:focus-visible .box, .more:focus-visible .target { stroke: var(--accent); stroke-width: 2; }
 .cables path { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; vector-effect: non-scaling-stroke; pointer-events: none; }
-.cables .off { display: none; }
+.cables .off, .tight .cables, .tight .plug { display: none; }
 .plug .box { fill: var(--field); stroke: var(--ink); stroke-width: 1.5; }
 .plug.out .box { stroke: var(--dim); stroke-dasharray: 4 3; stroke-width: 1; }
 .pull:hover .box { fill: var(--page); }

@@ -214,12 +214,15 @@ export class Board {
   }
   fit() {
     const { width, height } = this.room;
-    const signs = this.signs.map((sign) => ({ ...sign, x: this.seen(sign.x) }));
+    // in a low window the board is worth more than the signs around it
+    const tight = height < 320;
+    this.svg.classList.toggle("tight", tight);
+    const signs = tight ? [] : this.signs.map((sign) => ({ ...sign, x: this.seen(sign.x) }));
     const box = { ...this.box, left: Math.min(this.seen(this.box.left), this.seen(this.box.right)), right: Math.max(this.seen(this.box.left), this.seen(this.box.right)) };
     const { signs: places, ...home } = arrange(box, signs, width, height);
     this.home = home;
     this.look({ ...home });
-    this.place(places);
+    if (!tight) this.place(places);
   }
   look(view) {
     const { width, height } = this.room;

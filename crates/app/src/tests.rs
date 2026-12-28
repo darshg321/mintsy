@@ -1,4 +1,5 @@
 //! The three ways to the table of commands, on a small board that is written down as a netlist (`tests/demo`).
+use crate::files::Shelf;
 use crate::page::{FILES, Site, serve};
 use crate::{cli, mcp};
 use control::{Desk, Keep};
@@ -209,7 +210,7 @@ impl Bench {
         desk.call("load", given.as_object().unwrap().clone()).unwrap();
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let page = listener.local_addr().unwrap();
-        let site = Arc::new(Site { desk: desk.clone(), drawing: Mutex::default() });
+        let site = Arc::new(Site { desk: desk.clone(), drawing: Mutex::default(), shelf: Shelf::new(demo.0.join("state")) });
         std::thread::spawn(move || serve(&listener, &site));
         Self { page, desk, _demo: demo }
     }
@@ -347,11 +348,15 @@ fn the_page_runs() {
     };
     let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("web");
     let bench = Bench::new("runs");
-    for (script, argument) in
-        [("test/model.mjs", web.join("model.js").into_os_string()), ("test/run.mjs", format!("http://{}", bench.page).into())]
-    {
-        let run = std::process::Command::new(&node).arg(web.join(script)).arg(argument).output().unwrap();
+    let page = || format!("http://{}", bench.page).into();
+    let runs: [(&str, Vec<std::ffi::OsString>); 3] = [
+        ("test/model.mjs", vec![web.join("model.js").into()]),
+        ("test/run.mjs", vec![page(), "phone".into()]),
+        ("test/run.mjs", vec![page()]), // switches the board off at the end
+    ];
+    for (script, arguments) in runs {
+        let run = std::process::Command::new(&node).arg(web.join(script)).args(&arguments).output().unwrap();
         let printed = [run.stdout, run.stderr].concat();
-        assert!(run.status.success(), "{script}: {}", String::from_utf8_lossy(&printed));
+        assert!(run.status.success(), "{script} {arguments:?}: {}", String::from_utf8_lossy(&printed));
     }
 }

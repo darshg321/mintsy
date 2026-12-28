@@ -116,7 +116,7 @@ fn show(words: Vec<String>) -> Result<ExitCode, String> {
     let command = find("load").ok_or("no command load")?;
     let given = cli::arguments(command, &words)?;
     let board = given.get("board").and_then(Value::as_str).unwrap_or_default().to_owned();
-    keep(&given, None, None, |name| files::remember(name, &board))
+    keep(&given, None, None, |name| files::Shelf::usual().remember(name, &board))
 }
 
 /// Runs a board until somebody stops it. `loaded` is told its name.

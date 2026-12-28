@@ -232,7 +232,7 @@ function drawSigns(board, open, screens) {
     const hasPicture = ref in live.screens;
     const width = Math.max(name.length * 7.2 + 44, hasPicture ? PICTURE.width : 0);
     const height = 30 + (hasPicture ? PICTURE.height : 0);
-    const connector = at.map((ref) => board.middle(ref)).find(Boolean) ?? { x: board.drawing.width / 2, y: board.drawing.height };
+    const connector = at.map((ref) => board.middle(ref)).find(Boolean) ?? { x: board.drawing.width / 2, y: board.drawing.height, w: 0, h: 0 };
     const box = s("rect", { class: "box", x: -width / 2, y: height / 2 - 30, width, height: 30, rx: 4 });
     const pull = clickable(s("g", { class: "pull", role: "button", tabindex: 0 }, s("title", {}, ""), box, s("text", { x: -width / 2 + 10, y: height / 2 - 10.5 }, name)), () => (isPlug ? connect(ref, !isIn(ref)) : open(ref)));
     const more = clickable(s("g", { class: "more", role: "button", tabindex: 0, "aria-label": `About ${is}` }, s("rect", { class: "target", x: width / 2 - 26, y: height / 2 - 30, width: 26, height: 30 }), s("path", { d: `M${width / 2 - 15} ${height / 2 - 20}l5 5-5 5` })), () => open(ref));
@@ -267,7 +267,8 @@ function drawSigns(board, open, screens) {
       if (!stand) continue;
       const { x, y, right, below, out } = stand;
       const far = (out - (right ? width : height) / 2) * mm;
-      const [cx, cy, bend] = [board.seen(connector.x), connector.y, 18 * mm];
+      // from the edge of the connector on that side
+      const [cx, cy, bend] = [board.seen(connector.x) + (right * connector.w) / 2, connector.y + (below * connector.h) / 2, 18 * mm];
       const [ex, ey] = [x + right * far, y + below * far];
       cable.setAttribute("d", `M${cx.toFixed(3)} ${cy.toFixed(3)}C${(cx + right * bend).toFixed(3)} ${(cy + below * bend).toFixed(3)} ${(ex - right * bend).toFixed(3)} ${(ey - below * bend).toFixed(3)} ${ex.toFixed(3)} ${ey.toFixed(3)}`);
     }

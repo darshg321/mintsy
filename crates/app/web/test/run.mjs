@@ -1,11 +1,14 @@
-// What a person does with the page, on the demo board: node run.mjs http://127.0.0.1:8420
+// What a person does with the page, on the demo board: node run.mjs http://127.0.0.1:8420 [phone]
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { openPage } from "./page.mjs";
 
-const page = await openPage(process.argv[2]);
+const isPhone = process.argv[3] === "phone";
+const page = await openPage(process.argv[2], isPhone ? { width: 390, height: 420 } : undefined);
 const { $, document, until, sent, modules } = page;
 const { live, voltsOf } = modules.live;
 const { board } = modules.app;
+const { act } = modules.dom;
 const beside = () => ($("beside").hidden ? "" : $("beside").textContent);
 const button = (within, text) => {
   const found = within.querySelectorAll("button").find((node) => node.textContent.trim() === text);
@@ -20,9 +23,28 @@ const find = (text) => {
 const hand = (ref) => board.hands.children.find((node) => node.dataset.part === ref);
 const given = (command) => sent.filter(([name]) => name === command).map(([, args]) => args);
 
+/** On a phone there is room for the board and one more thing. */
+async function phone() {
+  await until("what is wrong", () => beside().includes("What is wrong"));
+  button($("tools"), "Signals").fire("click");
+  await until("the tool instead", () => !$("tool").hidden && $("beside").hidden);
+  const { node } = board.parts.get("U2").pads[0];
+  node.fire("pointermove", { pointerType: "touch" });
+  assert.ok($("probe").hidden, "a finger does not hover");
+  node.fire("click");
+  await until("the net instead", () => $("tool").hidden && /GND/.test(beside()));
+  assert.equal(JSON.parse(localStorage.getItem("boardsim demo")).tool, "signals", "it comes back next time");
+  assert.equal(hand("PC1").querySelector("text").textContent, "PC1", "short names for signs");
+}
+
 try {
   // ---- the board and the bar ----
   await until("the board", () => live.ns > 0 && !$("main").hidden);
+  if (isPhone) {
+    await phone();
+    await page.close();
+    process.exit(0);
+  }
   assert.equal($("name").textContent, "demo");
   assert.ok($("start").hidden);
   assert.equal(board.svg.querySelectorAll(".body").length, live.spec.parts.filter((part) => !part.external).length, "every part is drawn");
@@ -200,6 +222,18 @@ try {
   field.value = "/no/such/board";
   $("start").querySelector("form").fire("submit");
   await until("a mistake explained", () => /no\/such\/board/.test($("start").querySelector(".error").textContent));
+
+  // ---- a board dropped on the page ----
+  const demo = new URL("../../tests/demo/demo.net", import.meta.url);
+  const entry = (name, contents) => ({ name, isFile: true, file: (done) => done(new Blob([contents])) });
+  const folder = (name, entries) => ({ name, isFile: false, createReader: () => { const left = [entries, []]; return { readEntries: (done) => done(left.shift()) }; } });
+  const wires = 'wires = { VBUS = "J1.A4", GND = "J1.A1", CC = "J1.A5" }';
+  const dropped = folder("Dropped", [entry("notes.txt", "no"), folder("PCB", [entry("demo.net", await readFile(demo))]), entry("board.toml", `[board]\nname = "dropped"\nschematic = "PCB/demo.net"\n[plugs.PC1]\nmodel = "UsbHost"\n${wires}\n`)]);
+  $("start").querySelector(".drop").fire("drop", { dataTransfer: { items: [{ webkitGetAsEntry: () => dropped }] } });
+  await until("the dropped board", () => live.spec.name === "dropped" && !$("main").hidden && $("start").hidden && voltsOf("+3V3") > 3);
+  assert.equal($("name").textContent, "dropped");
+  assert.equal((await (await fetch("/start.json")).json()).boards[0].name, "dropped", "it is among the last ones");
+  await act("stop");
   console.log("the page works");
 } catch (error) {
   console.log(error.stack);

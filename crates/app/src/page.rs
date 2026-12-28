@@ -1,7 +1,8 @@
 //! The web page and its data. What it can do are the commands of the table; what it shows while the board runs comes as a
 //! stream of events.
+use crate::files::{self, Shelf};
 use crate::http::{Request, Response, reader};
-use crate::{events, files, serial_socket};
+use crate::{events, serial_socket};
 use control::commands::{all, png};
 use control::{Desk, Kind, Live};
 use serde_json::{Map, Value, json};
@@ -102,7 +103,7 @@ fn open(desk: &Arc<Desk>, listen: Listen) -> Option<String> {
     };
     touch();
     let address = listeners.first()?.local_addr().ok()?;
-    let site = Arc::new(Site { desk: desk.clone(), drawing: Mutex::default() });
+    let site = Arc::new(Site { desk: desk.clone(), drawing: Mutex::default(), shelf: Shelf::usual() });
     for listener in listeners {
         let site = site.clone();
         std::thread::spawn(move || serve(&listener, &site));
@@ -124,6 +125,7 @@ pub struct Site {
     pub desk: Arc<Desk>,
     /// The last board that was drawn: its version and the drawing as JSON.
     pub drawing: Mutex<Option<(String, Arc<Vec<u8>>)>>,
+    pub shelf: Shelf,
 }
 
 pub fn serve(listener: &TcpListener, site: &Arc<Site>) {
@@ -184,7 +186,7 @@ impl Site {
                 },
                 None if path == "/drop" => {
                     let given = |name: &str| request.param(name).unwrap_or_default();
-                    match files::keep(given("name"), given("path"), &request.body) {
+                    match self.shelf.keep(given("name"), given("path"), &request.body) {
                         Ok(folder) => Response::ok(JSON, json!({ "folder": folder }).to_string()),
                         Err(error) => Response::error(400, &error),
                     }
@@ -209,7 +211,7 @@ impl Site {
         if let Some(before) = before.filter(|before| result["name"] != before.as_str()) {
             let _ = self.desk.call("stop", Map::from_iter([("name".to_owned(), json!(before))])); // it may have ended by itself
         }
-        files::remember(result["board"].as_str().unwrap_or_default(), &path);
+        self.shelf.remember(result["board"].as_str().unwrap_or_default(), &path);
         Ok(result)
     }
 
@@ -288,7 +290,7 @@ impl Site {
         for session in running.as_array_mut().into_iter().flatten() {
             session["here"] = json!(here(&session["name"]));
         }
-        json!({ "boards": files::recent(), "running": running })
+        json!({ "boards": self.shelf.recent(), "running": running })
     }
 }
 

@@ -85,10 +85,11 @@ function handles(ref) {
 }
 
 const MEASURE_EVERY = 1000; // milliseconds
-const HIDDEN = new Set(["pins", "cores", "console", "time_ns", "instructions", "cycles", "name", "leaves_out", "closed", "latching", "connected", "lit", "lit_ns", "lit_since", "color", "junctions"]);
+const HIDDEN = new Set(["pins", "cores", "console", "time_ns", "instructions", "cycles", "name", "leaves_out", "closed", "latching", "connected", "lit", "lit_ns", "lit_since", "color", "junctions", "registers", "flash", "pc", "lockup", "crash", "trouble"]);
 /** The state of a part as lines, without what is shown elsewhere. */
 function stateLines(ref, settings) {
-  const own = Object.fromEntries(Object.entries({ ...live.status[ref], ...stateOf(ref) }).filter(([key]) => !HIDDEN.has(key) && !settings.some((setting) => setting.key === key)));
+  const { state, firmware } = live.status[ref] ?? {}; // these first
+  const own = Object.fromEntries(Object.entries({ state, firmware, ...live.status[ref], ...stateOf(ref) }).filter(([key]) => !HIDDEN.has(key) && !settings.some((setting) => setting.key === key)));
   const lamps = live.lamps[ref] ?? [];
   const light = lamps.map(({ color, share }) => [lamps.length > 1 ? color : "light", share > 0.995 ? "on" : share < 0.005 ? "off" : `${(share * 100).toFixed(share < 0.1 ? 1 : 0)} %`]);
   return [...light, ...facts("", own)];
@@ -159,7 +160,8 @@ export function partView(ref, pad = null) {
       measure();
       const out = part.external && !isIn(ref);
       const dead = isDead(ref);
-      const says = out ? "Not plugged in." : dead ? "It has no supply." : "";
+      const { lockup, crash, trouble } = live.status[ref] ?? {};
+      const says = out ? "Not plugged in." : dead ? "It has no supply." : [lockup, crash, trouble].find((text) => typeof text === "string") ?? "";
       state.hidden = !says;
       state.className = out ? "dim" : "error";
       state.textContent = says;

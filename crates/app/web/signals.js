@@ -331,7 +331,7 @@ export function signalsTool({ chips, wanted }) {
     view = { from: 0, to: capture.length };
     all.hidden = false;
   }
-  setNets(wanted.length ? [...last.nets, ...wanted] : last.nets.length ? last.nets : chips[0]?.nets.slice(0, 8) ?? []);
+  setNets(wanted.length ? [...last.nets, ...wanted] : last.nets.length ? last.nets : (chips.find((c) => c.nets.length > 1) ?? chips[0])?.nets.slice(0, 8) ?? []);
   const list = h("datalist", { id: "net-names" }, ...known().map((net) => h("option", { value: plain(net) })));
   return {
     nodes: [h("div", { class: "line" }, button, kind, length, add, chip, all, clock), trouble, place, list],

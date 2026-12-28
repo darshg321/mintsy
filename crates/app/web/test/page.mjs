@@ -32,7 +32,7 @@ export async function openPage(server, size = { width: 1000, height: 700 }) {
     }
   };
 
-  const document = open(await (await fetch("/")).text());
+  const document = open(await (await fetch("/")).text(), size.width);
   const $ = (id) => document.getElementById(id);
   $("pcb").clientWidth = size.width;
   $("pcb").clientHeight = size.height;
