@@ -181,7 +181,9 @@ fn a_supply_that_an_unknown_part_makes_is_a_gap_in_the_library() {
     };
     let mut parts = vec![part("S1 Supply POS=/5V NEG=GND volts:5")];
     parts.extend(["U1 Unmodelled VIN=/5V OUT=/2V GND=GND", "U5 Unmodelled VIN=/2V OUT=/1V2 GND=GND"].map(unknown));
-    parts.push(part("U3 Logic A=/IN Y=- VCC=/1V2 GND=GND family:LVC1G function:1G34"));
+    let mut processor = part("U4 MCU VDD=/1V2 GND=GND");
+    processor.takes = vec!["1".into()];
+    parts.push(processor);
     let mut fabric = board_of(parts);
     run(&mut fabric, 1.5);
     let finding = power(&fabric).into_iter().find(|finding| finding.nets == ["/1V2"]).expect("the supply is dead").clone();
