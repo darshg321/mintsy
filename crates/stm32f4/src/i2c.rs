@@ -241,6 +241,8 @@ impl Soc {
                 (i.waiting, i.behind, i.ended) = (None, None, false);
             }
             Step::Address(address) => {
+                let period = self.apb1() * Cycles::from(self.i2c[n].period());
+                self.fabric.i2c_rate(scl, (self.clock.hz() / period.max(1)) as u32);
                 let mut result = self.fabric.i2c_start(scl, sda, address >> 1, address & 1 != 0);
                 if result == I2cResult::Ack && self.i2c_push_pull(n, sda) {
                     result = I2cResult::Nack; // our own driver holds SDA high against the slave

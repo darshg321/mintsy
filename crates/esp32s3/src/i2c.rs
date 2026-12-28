@@ -4,7 +4,7 @@
 //! END, which pauses with SCL low until the firmware has filled the list again. Each byte is one event, at the moment its
 //! acknowledge bit is over. A wire that does not follow gives what the silicon gives: SCL stuck low ends in a time-out, SDA
 //! stuck low in a lost arbitration as soon as a one is sent.
-use crate::clock::{RC_FAST_HZ, Ticks, XTAL, ticks_of};
+use crate::clock::{RC_FAST_HZ, TICK_HZ, Ticks, XTAL, ticks_of};
 use crate::events::{NEVER, slot};
 use crate::gpio::{Drive, signal};
 use crate::interrupt::source;
@@ -390,6 +390,10 @@ impl Soc {
         let arbitrates = i.control() & ARBITRATION_EN != 0;
         let low = sda.is_some_and(|pin| self.fabric.level(pin) != Level::High);
         let deaf = self.gpio.input_pad(signal::I2C_SDA + n * 2).is_none();
+        if addressing {
+            let i = &self.i2c[n];
+            self.fabric.i2c_rate(scl, (TICK_HZ / i.cycles(i.period()).max(1)) as u32);
+        }
         let mut acknowledged = if addressing {
             self.fabric.i2c_start(scl, sda, value >> 1, value & 1 != 0) == I2cResult::Ack
         } else {
