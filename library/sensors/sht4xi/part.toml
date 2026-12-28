@@ -24,6 +24,7 @@ supply_max = { value = 6.0, page = 9, source = "table 6", quote = "Supply voltag
 signal_headroom = { value = 0.3, page = 9, source = "table 6", quote = "Max. voltage on any pin VSS −0.3 V … VDD +0.3 V" }
 input_levels = { value = [0.3, 0.7], page = 8, source = "table 4: VIL and VIH as shares of VDD", quote = ["Low level input 0.3* VIL - 0 - V - voltage VDD", "High level input 0.7* VIH - - VDD V - voltage VDD"] }
 i2c_addresses = { value = [68], page = 19, source = "table 11: the A in SHT4xI-AD1B", quote = "A I2C interface with 0x44 address", derived = "44 hex = 68" }
+i2c_max_hz = { value = 1000000, page = 10, source = "section 4.1", quote = "modes are standard, fast mode, and fast mode plus", derived = "fast mode plus is 1 MHz in the I2C specification" }
 start_up_us = { value = 300, page = 8, source = "table 5, power-up time, typical", quote = "Power-up time tPU - 0.3 1 ms" }
 measure_us = { value = [6900, 3700, 1300], page = 9, source = "table 5, high, medium and low repeatability, typical", quote = ["tMEAS,h - 6.9 8.3 ms", "tMEAS,m - 3.7 4.5 ms"], derived = "the third is on page 8: tMEAS,l 1.3 1.6 ms" }
 measure_max_us = { value = [8300, 4500, 1600], page = 9, source = "table 5, high, medium and low repeatability, maximum", quote = ["tMEAS,h - 6.9 8.3 ms", "tMEAS,m - 3.7 4.5 ms"], derived = "the third is on page 8: tMEAS,l 1.3 1.6 ms" }

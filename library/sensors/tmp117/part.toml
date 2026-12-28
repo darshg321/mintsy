@@ -22,6 +22,7 @@ supply_max = { value = 6.0, page = 5, source = "section 6.1", quote = "Supply vo
 signal_max = { value = 6.0, page = 5, source = "section 6.1, whatever the supply", quote = "Voltage at SCL, SDA, ALERT and ADD0 –0.3 6 V" }
 input_levels = { value = [0.3, 0.7], page = 6, source = "section 6.5: VIL and VIH as shares of V+", quote = ["VIL Input logic low level SCL, SDA 0.3 * (V+)", "VIH Input logic high level SCL, SDA 0.7 * (V+)"] }
 i2c_addresses = { value = [0x48, 0x49, 0x4A, 0x4B], page = 21, source = "table 7-2, ADD0 at ground, V+, SDA and SCL", quote = ["1001000x Ground", "1001001x V+", "1001010x SDA", "1001011x SCL"], derived = "binary 1001000 to 1001011 is 0x48 to 0x4B, 72 to 75" }
+i2c_max_hz = { value = 400000, page = 7, source = "two-wire interface timing", quote = "fSCL SCL operating frequency 1 400 KHz" }
 power_up_us = { value = 1500, page = 12, source = "section 7.3.1; it answers reads meanwhile, page 18", quote = "the device requires 1.5 ms to power up" }
 soft_reset_us = { value = 2000, page = 28, source = "table 7-6", quote = "triggers software reset with a duration of 2 ms" }
 conversion_us = { value = 15500, page = 6, source = "section 6.5, typical", quote = "Conversion time One-shot mode 13 15.5 17.5 ms" }

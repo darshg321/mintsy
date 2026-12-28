@@ -23,6 +23,7 @@ supply_max = { value = 5.0, page = 6, source = "table 3", quote = "VDD -0.5 5 V"
 signal_headroom = { value = 0.5, source = "not in the datasheet: the I2C specification, table 10, says VDD + 0.5 V" }
 input_levels = { value = [0.3, 0.7], page = 6, source = "table 4: VIL and VIH as shares of VDDIO", quote = ["Low Level Input Voltage VIL -0.5 0.3*VDDIO V", "High Level Input Voltage VIH 0.7*VDDIO V"] }
 i2c_addresses = { value = [124], page = 12, source = "section 5.4", quote = "There are only one I2C address available. The default value is 7CH", derived = "7C hex = 124" }
+i2c_max_hz = { value = 400000, page = 15, source = "I2C timing", quote = "SCL Clock fscl 0 100 400 kHz" }
 start_up_us = { value = 3000, page = 11, source = "table 7, POR completion time, maximum; no typical value", quote = "POR PORT Time Period After VDD at 3 mS" }
 chip_id = { value = 144, page = 17, source = "table 12", quote = "00H Chip ID R Only 90H", derived = "90 hex = 144" }
 sensitivity = { value = [1000, 2000, 4000], page = 5, source = "table 2, LSB per gauss at 32, 16 and 8 G", quote = ["Field Range = ±32G 1000 LSB/G", "Field Range = ±16G 2000 LSB/G", "Field Range = ±8G 4000 LSB/G"] }

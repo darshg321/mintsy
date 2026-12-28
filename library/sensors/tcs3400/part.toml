@@ -23,6 +23,7 @@ supply_max = { value = 3.8, page = 4, source = "figure 5", quote = "Supply volta
 signal_max = { value = 3.8, page = 4, source = "figure 5", quote = "Input terminal voltage -0.5 3.8 V" }
 input_levels = { value = [0.3, 0.7], page = 5, source = "figure 7, TCS34001 and TCS34005: VIL and VIH as shares of VDD", quote = ["TCS34001, TCS34005 0.3 VDD", "TCS34001, TCS34005 0.7 VDD"] }
 i2c_addresses = { value = [57], page = 29, source = "ordering information, TCS34001 and TCS34003", quote = "TCS34001FN 0x39 I²C VBUS = VDD Interface FN-6", derived = "39 hex = 57" }
+i2c_max_hz = { value = 400000, page = 9, source = "timing characteristics", quote = "fSCL Clock frequency (I²C only) 0 400 kHz" }
 start_up_us = { value = 0, source = "not in the datasheet: no start-up time is given" }
 chip_id = { value = 144, page = 20, source = "figure 29, TCS34001 and TCS34005: 100100 in bits 7 to 2, 00 in bits 1 and 0", quote = ["Device Identification = 100100", "00b for TCS34001 & TCS34005"], derived = "binary 10010000 = 144" }
 step_us = { value = 2780, page = 8, source = "figure 11, typical", quote = "Integration time step size 2.65 2.78 2.93 ms" }
