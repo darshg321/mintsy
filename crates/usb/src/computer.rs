@@ -169,10 +169,8 @@ impl Computer {
     // ---- programs that talk to a device themselves --------------------------------------------------------------
     /// Starts a transfer. False when the device is not there.
     pub fn submit(&mut self, device: usize, id: u64, endpoint: u8, transfer: Transfer) -> bool {
-        let Some(device) = self.devices.get_mut(device).filter(|device| matches!(device.state, State::Known(..))) else {
-            return false;
-        };
-        device.jobs.add(id, endpoint, transfer);
+        let Some(Device { state: State::Known(description, _), jobs, .. }) = self.devices.get_mut(device) else { return false };
+        jobs.add(id, endpoint, transfer, description.pause(endpoint));
         true
     }
     /// Gives a transfer up. What it did until then is its ending, together with `Trouble::Timeout`.
@@ -302,7 +300,7 @@ impl Computer {
                         }
                     }
                     let asking = driver.as_ref().is_some_and(Driver::is_asking);
-                    jobs.poll(device, asking, finished);
+                    jobs.poll(device, now, asking, finished);
                 }
             }
         });

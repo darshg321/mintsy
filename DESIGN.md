@@ -455,6 +455,8 @@ know when changing it:
 - The board has to run in steps of `usb::FRAME` while there is traffic. The programs' timeouts run on the clock on the wall.
 - A test that needs the port skips itself without the setup, takes the lock `boardsim-vhci.lock` in the temporary folder, and touches only
   devices below `vhci_hcd.0`: a real board may be plugged in. `tools/check-usb.sh` checks a whole board with real programs.
+- Whoever opens a port of the board has to be another process than the one that runs the board. A call to the driver may wait until the
+  device leaves, the device leaves when its line closes, and the line closes when the process ends, which waits for the call.
 - The kernel keeps bus resets, SET_ADDRESS and the sleep of a bus to itself. A chip that needs the first two makes them itself, when the
   first question comes (`stm32f4::otg_wire`).
 - Not there yet: transfers at a fixed rate (sound, cameras) and low speed.

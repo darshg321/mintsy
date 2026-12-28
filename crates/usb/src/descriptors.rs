@@ -1,6 +1,7 @@
 //! What a USB device says about itself. USB 2.0, chapter 9.
+use crate::FRAME;
 use crate::transfer::{Transfer, Trouble};
-use board::UsbFunction;
+use board::{Ns, UsbFunction};
 
 const ENGLISH: u16 = 0x0409;
 const DEVICE: u8 = 1;
@@ -16,6 +17,8 @@ pub struct Endpoint {
     /// 2 = bulk, 3 = interrupt.
     pub kind: u8,
     pub packet: usize,
+    /// How often an interrupt endpoint is asked, in the units of the descriptor.
+    pub interval: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,10 +53,21 @@ impl Description {
     pub fn is_high_speed(&self) -> bool {
         self.interfaces.iter().flat_map(|i| &i.endpoints).any(|e| e.kind == 2 && e.packet == 512)
     }
+    fn endpoint(&self, address: u8) -> Option<&Endpoint> {
+        self.interfaces.iter().flat_map(|i| &i.endpoints).find(|e| e.address == address)
+    }
     /// Size of an endpoint's packets, 64 when nobody knows.
     pub fn packet(&self, endpoint: u8) -> usize {
-        let all = self.interfaces.iter().flat_map(|i| &i.endpoints);
-        all.clone().find(|e| e.address == endpoint).map_or(64, |e| e.packet)
+        self.endpoint(endpoint).map_or(64, |e| e.packet)
+    }
+    /// Time between two packets of an interrupt endpoint, 0 for all others. USB 2.0, table 9-13: milliseconds at full speed,
+    /// a power of two in microframes at high speed.
+    pub fn pause(&self, endpoint: u8) -> Ns {
+        match self.endpoint(endpoint) {
+            Some(Endpoint { kind: 3, interval, .. }) if self.is_high_speed() => FRAME << interval.clamp(&1, &16).wrapping_sub(1),
+            Some(Endpoint { kind: 3, interval, .. }) => Ns::from(*interval).max(1) * 1_000_000,
+            _ => 0,
+        }
     }
 
     fn read_device(&mut self, data: &[u8]) -> [u8; 3] {
@@ -85,10 +99,10 @@ pub(crate) fn interfaces(configuration: &[u8]) -> Vec<Interface> {
                 class: [*class, *subclass, *protocol],
                 endpoints: Vec::new(),
             }),
-            (ENDPOINT, [_, _, address, attributes, low, high, ..]) => {
+            (ENDPOINT, [_, _, address, attributes, low, high, interval, ..]) => {
                 if let Some(interface) = found.last_mut() {
                     let packet = usize::from(u16::from_le_bytes([*low, *high]) & 0x7FF);
-                    interface.endpoints.push(Endpoint { address: *address, kind: attributes & 3, packet });
+                    interface.endpoints.push(Endpoint { address: *address, kind: attributes & 3, packet, interval: *interval });
                 }
             }
             _ => {}

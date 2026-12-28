@@ -185,7 +185,7 @@ impl Cables {
                     }
                 }
                 let Some(connection) = plugged else { return };
-                match connection.device.poll(device) {
+                match connection.device.poll(device, now) {
                     Ok(something) => {
                         connection.greeted |= something;
                         busy |= something || !connection.greeted;
