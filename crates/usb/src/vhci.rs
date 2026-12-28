@@ -4,8 +4,9 @@
 //! computer. It gets a connected socket and expects the device at the other end (`usbip`); here that is the simulated
 //! chip in this very process. The kernel then does what it does with real devices: it finds them, starts its drivers and
 //! makes the files in `/dev`.
-use crate::Board;
+use crate::pace::Pace;
 use crate::usbip::Device;
+use crate::{Board, FRAME};
 use board::Ns;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -192,6 +193,29 @@ fn connect(hub: &Hub, high_speed: bool) -> io::Result<Plugged> {
     ours.set_nonblocking(true)?;
     let port = hub.plug(&theirs, high_speed)?;
     Ok(Plugged { port, device: Device::new(ours) })
+}
+
+/// How long the board runs at a time while nobody uses its devices.
+const QUIET: Ns = 1_000_000;
+/// It is taken for used until nothing has happened for this long.
+const RESTS_AFTER: Ns = 20_000_000;
+
+/// Runs the board for this long, as fast as the real one or slower, with its devices plugged in.
+pub fn serve(board: &mut dyn Board, cables: &mut Cables, time: Ns) {
+    let end = board.now() + time;
+    let mut pace = Pace::new(board.now());
+    let mut last_use = board.now();
+    while board.now() < end {
+        let now = board.now();
+        if cables.poll(board) {
+            last_use = now;
+        }
+        match pace.ahead(now, false) {
+            Some(ahead) => cables.wait(ahead),
+            // a board on which no processor can go on still has power, and its USB chips work
+            None => drop(board.run_for(if now < last_use + RESTS_AFTER { FRAME } else { QUIET })),
+        }
+    }
 }
 
 /// What an administrator does once, so that a normal user can plug simulated devices in. This program only prints it.

@@ -10,6 +10,8 @@ mod descriptors;
 pub mod exec;
 mod ftdi_sio;
 mod jobs;
+#[cfg(target_os = "linux")]
+mod pace;
 mod port;
 mod program;
 mod transfer;

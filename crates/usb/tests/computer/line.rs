@@ -12,7 +12,12 @@ use usb::{Board, Computer, Settings};
 
 fn hex(text: &str) -> Vec<u8> {
     let digits: Vec<u8> = text.bytes().filter(|c| !c.is_ascii_whitespace()).collect();
-    digits.as_chunks::<2>().0.iter().map(|two| u8::from_str_radix(str::from_utf8(two).unwrap(), 16).unwrap()).collect()
+    digits
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|two| u8::from_str_radix(str::from_utf8(two).expect("text"), 16).expect("digits"))
+        .collect()
 }
 fn pair() -> (UnixStream, UnixStream) {
     let (a, b) = UnixStream::pair().expect("sockets");
@@ -151,7 +156,7 @@ impl Host {
     fn listen(&mut self) {
         self.input.extend(everything(&mut self.line));
         while self.input.len() >= 48 {
-            let word = |at: usize| u32::from_be_bytes(self.input[at..at + 4].try_into().unwrap());
+            let word = |at: usize| u32::from_be_bytes(self.input[at..at + 4].try_into().expect("four"));
             let (command, sequence, status, count) = (word(0), word(4), word(20) as i32, word(24) as usize);
             assert_eq!((command, word(8), word(12), word(16)), (3, 0, 0, 0));
             let length = if self.is_input[&sequence] { count } else { 0 };
