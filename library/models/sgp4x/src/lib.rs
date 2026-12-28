@@ -252,7 +252,12 @@ impl Device for Sgp4x {
     }
 
     fn drawing(&self) -> [(&'static str, f64); 2] {
-        [(if matches!(self.heater, Heater::Off) { "idle" } else { "measure" }, 1.0), ("", 0.0)]
+        let mode = match self.heater {
+            Heater::Off => "idle",
+            Heater::Measuring => "measure",
+            Heater::Conditioning(_) => "conditioning", // both hotplates, one of them hotter
+        };
+        [(mode, 1.0), ("", 0.0)]
     }
     fn describe(&self) -> Value {
         let mut state = json!({

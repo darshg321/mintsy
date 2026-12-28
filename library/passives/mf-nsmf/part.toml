@@ -3,6 +3,7 @@ description = "Resettable fuses in 1206"
 manufacturer = "Bourns"
 parts = ["MF-NSMF020-2", "MF-NSMF050-2", "MF-NSMF110-2"]
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "ambient temperature, ageing; the resistance is the middle between the lowest of a new part and the highest after soldering"
 model = "PtcFuse"
 
@@ -14,373 +15,373 @@ sha256 = "1e98bb9b863b43db0264681e6fd7683c0ecd033b63683fd8e3d7cab3e9c69bcb"
 [[match]]
 when = [{ id = ["MF-NSMF005/30X", "MF-NSMF005/30X-*"] }]
 [match.rules]
-hold_amps = { value = 0.05, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 0.15, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [2.8, 20.0], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 0.5, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 1.5, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 30.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 0.05, page = 1, source = "electrical characteristics, Ihold", quote = "MF-NSMF005/30X 30 40 0.05 0.15 2.80 20 0.5 1.5 0.6" }
+trip_amps = { value = 0.15, page = 1, source = "electrical characteristics, Itrip", quote = "MF-NSMF005/30X 30 40 0.05 0.15 2.80 20 0.5 1.5 0.6" }
+ohms_range = { value = [2.8, 20.0], page = 1, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF005/30X 30 40 0.05 0.15 2.80 20 0.5 1.5 0.6" }
+test_amps = { value = 0.5, page = 1, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF005/30X 30 40 0.05 0.15 2.80 20 0.5 1.5 0.6" }
+test_seconds = { value = 1.5, page = 1, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF005/30X 30 40 0.05 0.15 2.80 20 0.5 1.5 0.6" }
+volts_max = { value = 30.0, page = 1, source = "electrical characteristics, Vmax", quote = "MF-NSMF005/30X 30 40 0.05 0.15 2.80 20 0.5 1.5 0.6" }
+tripped_watts = { value = 0.6, page = 1, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF005/30X 30 40 0.05 0.15 2.80 20 0.5 1.5 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF005/60X", "MF-NSMF005/60X-*"] }]
 [match.rules]
-hold_amps = { value = 0.05, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 0.15, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [2.8, 20.0], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 0.5, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 1.5, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 60.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 0.05, page = 1, source = "electrical characteristics, Ihold", quote = "MF-NSMF005/60X 60 10 0.05 0.15 2.80 20 0.5 1.5 0.6" }
+trip_amps = { value = 0.15, page = 1, source = "electrical characteristics, Itrip", quote = "MF-NSMF005/60X 60 10 0.05 0.15 2.80 20 0.5 1.5 0.6" }
+ohms_range = { value = [2.8, 20.0], page = 1, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF005/60X 60 10 0.05 0.15 2.80 20 0.5 1.5 0.6" }
+test_amps = { value = 0.5, page = 1, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF005/60X 60 10 0.05 0.15 2.80 20 0.5 1.5 0.6" }
+test_seconds = { value = 1.5, page = 1, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF005/60X 60 10 0.05 0.15 2.80 20 0.5 1.5 0.6" }
+volts_max = { value = 60.0, page = 1, source = "electrical characteristics, Vmax", quote = "MF-NSMF005/60X 60 10 0.05 0.15 2.80 20 0.5 1.5 0.6" }
+tripped_watts = { value = 0.6, page = 1, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF005/60X 60 10 0.05 0.15 2.80 20 0.5 1.5 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF010/30X", "MF-NSMF010/30X-*"] }]
 [match.rules]
-hold_amps = { value = 0.1, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 0.25, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [1.35, 15.0], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 0.5, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 1.5, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 30.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 0.1, page = 1, source = "electrical characteristics, Ihold", quote = "MF-NSMF010/30X 30 40 0.10 0.25 1.35 15 0.5 1.5 0.6" }
+trip_amps = { value = 0.25, page = 1, source = "electrical characteristics, Itrip", quote = "MF-NSMF010/30X 30 40 0.10 0.25 1.35 15 0.5 1.5 0.6" }
+ohms_range = { value = [1.35, 15.0], page = 1, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF010/30X 30 40 0.10 0.25 1.35 15 0.5 1.5 0.6" }
+test_amps = { value = 0.5, page = 1, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF010/30X 30 40 0.10 0.25 1.35 15 0.5 1.5 0.6" }
+test_seconds = { value = 1.5, page = 1, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF010/30X 30 40 0.10 0.25 1.35 15 0.5 1.5 0.6" }
+volts_max = { value = 30.0, page = 1, source = "electrical characteristics, Vmax", quote = "MF-NSMF010/30X 30 40 0.10 0.25 1.35 15 0.5 1.5 0.6" }
+tripped_watts = { value = 0.6, page = 1, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF010/30X 30 40 0.10 0.25 1.35 15 0.5 1.5 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF010/60X", "MF-NSMF010/60X-*"] }]
 [match.rules]
-hold_amps = { value = 0.1, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 0.25, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [1.35, 15.0], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 0.5, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 1.5, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 60.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 0.1, page = 1, source = "electrical characteristics, Ihold", quote = "MF-NSMF010/60X 60 10 0.10 0.25 1.35 15 0.5 1.5 0.6" }
+trip_amps = { value = 0.25, page = 1, source = "electrical characteristics, Itrip", quote = "MF-NSMF010/60X 60 10 0.10 0.25 1.35 15 0.5 1.5 0.6" }
+ohms_range = { value = [1.35, 15.0], page = 1, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF010/60X 60 10 0.10 0.25 1.35 15 0.5 1.5 0.6" }
+test_amps = { value = 0.5, page = 1, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF010/60X 60 10 0.10 0.25 1.35 15 0.5 1.5 0.6" }
+test_seconds = { value = 1.5, page = 1, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF010/60X 60 10 0.10 0.25 1.35 15 0.5 1.5 0.6" }
+volts_max = { value = 60.0, page = 1, source = "electrical characteristics, Vmax", quote = "MF-NSMF010/60X 60 10 0.10 0.25 1.35 15 0.5 1.5 0.6" }
+tripped_watts = { value = 0.6, page = 1, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF010/60X 60 10 0.10 0.25 1.35 15 0.5 1.5 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF012", "MF-NSMF012-*"] }]
 [match.rules]
-hold_amps = { value = 0.12, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 0.29, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [1.35, 8.5], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 1.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.2, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 30.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 0.12, page = 1, source = "electrical characteristics, Ihold", quote = "MF-NSMF012 30 10 0.12 0.29 1.35 8.5 1.0 0.2 0.6" }
+trip_amps = { value = 0.29, page = 1, source = "electrical characteristics, Itrip", quote = "MF-NSMF012 30 10 0.12 0.29 1.35 8.5 1.0 0.2 0.6" }
+ohms_range = { value = [1.35, 8.5], page = 1, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF012 30 10 0.12 0.29 1.35 8.5 1.0 0.2 0.6" }
+test_amps = { value = 1.0, page = 1, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF012 30 10 0.12 0.29 1.35 8.5 1.0 0.2 0.6" }
+test_seconds = { value = 0.2, page = 1, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF012 30 10 0.12 0.29 1.35 8.5 1.0 0.2 0.6" }
+volts_max = { value = 30.0, page = 1, source = "electrical characteristics, Vmax", quote = "MF-NSMF012 30 10 0.12 0.29 1.35 8.5 1.0 0.2 0.6" }
+tripped_watts = { value = 0.6, page = 1, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF012 30 10 0.12 0.29 1.35 8.5 1.0 0.2 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF012/48X", "MF-NSMF012/48X-*"] }]
 [match.rules]
-hold_amps = { value = 0.12, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 0.29, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [1.0, 6.5], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 1.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.2, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 48.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 0.12, page = 1, source = "electrical characteristics, Ihold", quote = "MF-NSMF012/48X 48 10 0.12 0.29 1.00 6.5 1.0 0.2 0.6" }
+trip_amps = { value = 0.29, page = 1, source = "electrical characteristics, Itrip", quote = "MF-NSMF012/48X 48 10 0.12 0.29 1.00 6.5 1.0 0.2 0.6" }
+ohms_range = { value = [1.0, 6.5], page = 1, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF012/48X 48 10 0.12 0.29 1.00 6.5 1.0 0.2 0.6" }
+test_amps = { value = 1.0, page = 1, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF012/48X 48 10 0.12 0.29 1.00 6.5 1.0 0.2 0.6" }
+test_seconds = { value = 0.2, page = 1, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF012/48X 48 10 0.12 0.29 1.00 6.5 1.0 0.2 0.6" }
+volts_max = { value = 48.0, page = 1, source = "electrical characteristics, Vmax", quote = "MF-NSMF012/48X 48 10 0.12 0.29 1.00 6.5 1.0 0.2 0.6" }
+tripped_watts = { value = 0.6, page = 1, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF012/48X 48 10 0.12 0.29 1.00 6.5 1.0 0.2 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF016", "MF-NSMF016-*"] }]
 [match.rules]
-hold_amps = { value = 0.16, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 0.37, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.7, 6.0], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 1.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.3, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 30.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 0.16, page = 1, source = "electrical characteristics, Ihold", quote = "MF-NSMF016 30 10 0.16 0.37 0.70 6.0 1.0 0.3 0.6" }
+trip_amps = { value = 0.37, page = 1, source = "electrical characteristics, Itrip", quote = "MF-NSMF016 30 10 0.16 0.37 0.70 6.0 1.0 0.3 0.6" }
+ohms_range = { value = [0.7, 6.0], page = 1, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF016 30 10 0.16 0.37 0.70 6.0 1.0 0.3 0.6" }
+test_amps = { value = 1.0, page = 1, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF016 30 10 0.16 0.37 0.70 6.0 1.0 0.3 0.6" }
+test_seconds = { value = 0.3, page = 1, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF016 30 10 0.16 0.37 0.70 6.0 1.0 0.3 0.6" }
+volts_max = { value = 30.0, page = 1, source = "electrical characteristics, Vmax", quote = "MF-NSMF016 30 10 0.16 0.37 0.70 6.0 1.0 0.3 0.6" }
+tripped_watts = { value = 0.6, page = 1, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF016 30 10 0.16 0.37 0.70 6.0 1.0 0.3 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF016/48X", "MF-NSMF016/48X-*"] }]
 [match.rules]
-hold_amps = { value = 0.16, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 0.37, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.7, 5.0], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 1.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.3, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 48.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 0.16, page = 1, source = "electrical characteristics, Ihold", quote = "MF-NSMF016/48X 48 10 0.16 0.37 0.70 5.0 1.0 0.3 0.6" }
+trip_amps = { value = 0.37, page = 1, source = "electrical characteristics, Itrip", quote = "MF-NSMF016/48X 48 10 0.16 0.37 0.70 5.0 1.0 0.3 0.6" }
+ohms_range = { value = [0.7, 5.0], page = 1, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF016/48X 48 10 0.16 0.37 0.70 5.0 1.0 0.3 0.6" }
+test_amps = { value = 1.0, page = 1, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF016/48X 48 10 0.16 0.37 0.70 5.0 1.0 0.3 0.6" }
+test_seconds = { value = 0.3, page = 1, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF016/48X 48 10 0.16 0.37 0.70 5.0 1.0 0.3 0.6" }
+volts_max = { value = 48.0, page = 1, source = "electrical characteristics, Vmax", quote = "MF-NSMF016/48X 48 10 0.16 0.37 0.70 5.0 1.0 0.3 0.6" }
+tripped_watts = { value = 0.6, page = 1, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF016/48X 48 10 0.16 0.37 0.70 5.0 1.0 0.3 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF020", "MF-NSMF020-*"] }]
 [match.rules]
-hold_amps = { value = 0.2, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 0.46, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.6, 2.6], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 1.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.6, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 24.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 0.2, page = 1, source = "electrical characteristics, Ihold", quote = "MF-NSMF020 24 10 0.20 0.46 0.60 2.6 1.0 0.6 0.6" }
+trip_amps = { value = 0.46, page = 1, source = "electrical characteristics, Itrip", quote = "MF-NSMF020 24 10 0.20 0.46 0.60 2.6 1.0 0.6 0.6" }
+ohms_range = { value = [0.6, 2.6], page = 1, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF020 24 10 0.20 0.46 0.60 2.6 1.0 0.6 0.6" }
+test_amps = { value = 1.0, page = 1, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF020 24 10 0.20 0.46 0.60 2.6 1.0 0.6 0.6" }
+test_seconds = { value = 0.6, page = 1, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF020 24 10 0.20 0.46 0.60 2.6 1.0 0.6 0.6" }
+volts_max = { value = 24.0, page = 1, source = "electrical characteristics, Vmax", quote = "MF-NSMF020 24 10 0.20 0.46 0.60 2.6 1.0 0.6 0.6" }
+tripped_watts = { value = 0.6, page = 1, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF020 24 10 0.20 0.46 0.60 2.6 1.0 0.6 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF020X", "MF-NSMF020X-*"] }]
 [match.rules]
-hold_amps = { value = 0.2, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 0.4, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.6, 3.3], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 1.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.6, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 30.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 0.2, page = 1, source = "electrical characteristics, Ihold", quote = "MF-NSMF020X 30 60 0.20 0.40 0.60 3.3 1.0 0.6 0.6" }
+trip_amps = { value = 0.4, page = 1, source = "electrical characteristics, Itrip", quote = "MF-NSMF020X 30 60 0.20 0.40 0.60 3.3 1.0 0.6 0.6" }
+ohms_range = { value = [0.6, 3.3], page = 1, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF020X 30 60 0.20 0.40 0.60 3.3 1.0 0.6 0.6" }
+test_amps = { value = 1.0, page = 1, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF020X 30 60 0.20 0.40 0.60 3.3 1.0 0.6 0.6" }
+test_seconds = { value = 0.6, page = 1, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF020X 30 60 0.20 0.40 0.60 3.3 1.0 0.6 0.6" }
+volts_max = { value = 30.0, page = 1, source = "electrical characteristics, Vmax", quote = "MF-NSMF020X 30 60 0.20 0.40 0.60 3.3 1.0 0.6 0.6" }
+tripped_watts = { value = 0.6, page = 1, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF020X 30 60 0.20 0.40 0.60 3.3 1.0 0.6 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF025X", "MF-NSMF025X-*"] }]
 [match.rules]
-hold_amps = { value = 0.25, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 0.5, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.45, 2.3], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 8.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.08, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 16.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 0.25, page = 1, source = "electrical characteristics, Ihold", quote = "MF-NSMF025X 16 20 0.25 0.50 0.45 2.3 8.0 0.08 0.6" }
+trip_amps = { value = 0.5, page = 1, source = "electrical characteristics, Itrip", quote = "MF-NSMF025X 16 20 0.25 0.50 0.45 2.3 8.0 0.08 0.6" }
+ohms_range = { value = [0.45, 2.3], page = 1, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF025X 16 20 0.25 0.50 0.45 2.3 8.0 0.08 0.6" }
+test_amps = { value = 8.0, page = 1, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF025X 16 20 0.25 0.50 0.45 2.3 8.0 0.08 0.6" }
+test_seconds = { value = 0.08, page = 1, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF025X 16 20 0.25 0.50 0.45 2.3 8.0 0.08 0.6" }
+volts_max = { value = 16.0, page = 1, source = "electrical characteristics, Vmax", quote = "MF-NSMF025X 16 20 0.25 0.50 0.45 2.3 8.0 0.08 0.6" }
+tripped_watts = { value = 0.6, page = 1, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF025X 16 20 0.25 0.50 0.45 2.3 8.0 0.08 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF025/24X", "MF-NSMF025/24X-*"] }]
 [match.rules]
-hold_amps = { value = 0.25, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 0.5, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.45, 2.3], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 8.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.05, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 24.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 0.25, page = 1, source = "electrical characteristics, Ihold", quote = "MF-NSMF025/24X 24 80 0.25 0.50 0.45 2.3 8.0 0.05 0.6" }
+trip_amps = { value = 0.5, page = 1, source = "electrical characteristics, Itrip", quote = "MF-NSMF025/24X 24 80 0.25 0.50 0.45 2.3 8.0 0.05 0.6" }
+ohms_range = { value = [0.45, 2.3], page = 1, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF025/24X 24 80 0.25 0.50 0.45 2.3 8.0 0.05 0.6" }
+test_amps = { value = 8.0, page = 1, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF025/24X 24 80 0.25 0.50 0.45 2.3 8.0 0.05 0.6" }
+test_seconds = { value = 0.05, page = 1, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF025/24X 24 80 0.25 0.50 0.45 2.3 8.0 0.05 0.6" }
+volts_max = { value = 24.0, page = 1, source = "electrical characteristics, Vmax", quote = "MF-NSMF025/24X 24 80 0.25 0.50 0.45 2.3 8.0 0.05 0.6" }
+tripped_watts = { value = 0.6, page = 1, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF025/24X 24 80 0.25 0.50 0.45 2.3 8.0 0.05 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF025/30X", "MF-NSMF025/30X-*"] }]
 [match.rules]
-hold_amps = { value = 0.25, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 0.5, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.45, 2.3], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 8.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.05, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 30.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 0.25, page = 1, source = "electrical characteristics, Ihold", quote = "MF-NSMF025/30X 30 60 0.25 0.50 0.45 2.3 8.0 0.05 0.6" }
+trip_amps = { value = 0.5, page = 1, source = "electrical characteristics, Itrip", quote = "MF-NSMF025/30X 30 60 0.25 0.50 0.45 2.3 8.0 0.05 0.6" }
+ohms_range = { value = [0.45, 2.3], page = 1, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF025/30X 30 60 0.25 0.50 0.45 2.3 8.0 0.05 0.6" }
+test_amps = { value = 8.0, page = 1, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF025/30X 30 60 0.25 0.50 0.45 2.3 8.0 0.05 0.6" }
+test_seconds = { value = 0.05, page = 1, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF025/30X 30 60 0.25 0.50 0.45 2.3 8.0 0.05 0.6" }
+volts_max = { value = 30.0, page = 1, source = "electrical characteristics, Vmax", quote = "MF-NSMF025/30X 30 60 0.25 0.50 0.45 2.3 8.0 0.05 0.6" }
+tripped_watts = { value = 0.6, page = 1, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF025/30X 30 60 0.25 0.50 0.45 2.3 8.0 0.05 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF035", "MF-NSMF035-*"] }]
 [match.rules]
-hold_amps = { value = 0.35, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 0.75, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.3, 1.2], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 8.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.1, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 6.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 0.35, page = 1, source = "electrical characteristics, Ihold", quote = "MF-NSMF035 6 100 0.35 0.75 0.30 1.2 8.0 0.10 0.6" }
+trip_amps = { value = 0.75, page = 1, source = "electrical characteristics, Itrip", quote = "MF-NSMF035 6 100 0.35 0.75 0.30 1.2 8.0 0.10 0.6" }
+ohms_range = { value = [0.3, 1.2], page = 1, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF035 6 100 0.35 0.75 0.30 1.2 8.0 0.10 0.6" }
+test_amps = { value = 8.0, page = 1, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF035 6 100 0.35 0.75 0.30 1.2 8.0 0.10 0.6" }
+test_seconds = { value = 0.1, page = 1, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF035 6 100 0.35 0.75 0.30 1.2 8.0 0.10 0.6" }
+volts_max = { value = 6.0, page = 1, source = "electrical characteristics, Vmax", quote = "MF-NSMF035 6 100 0.35 0.75 0.30 1.2 8.0 0.10 0.6" }
+tripped_watts = { value = 0.6, page = 1, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF035 6 100 0.35 0.75 0.30 1.2 8.0 0.10 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF035X", "MF-NSMF035X-*"] }]
 [match.rules]
-hold_amps = { value = 0.35, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 0.75, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.3, 1.4], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 3.5, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.14, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 16.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 0.35, page = 1, source = "electrical characteristics, Ihold", quote = "MF-NSMF035X 16 20 0.35 0.75 0.30 1.4 3.5 0.14 0.6" }
+trip_amps = { value = 0.75, page = 1, source = "electrical characteristics, Itrip", quote = "MF-NSMF035X 16 20 0.35 0.75 0.30 1.4 3.5 0.14 0.6" }
+ohms_range = { value = [0.3, 1.4], page = 1, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF035X 16 20 0.35 0.75 0.30 1.4 3.5 0.14 0.6" }
+test_amps = { value = 3.5, page = 1, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF035X 16 20 0.35 0.75 0.30 1.4 3.5 0.14 0.6" }
+test_seconds = { value = 0.14, page = 1, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF035X 16 20 0.35 0.75 0.30 1.4 3.5 0.14 0.6" }
+volts_max = { value = 16.0, page = 1, source = "electrical characteristics, Vmax", quote = "MF-NSMF035X 16 20 0.35 0.75 0.30 1.4 3.5 0.14 0.6" }
+tripped_watts = { value = 0.6, page = 1, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF035X 16 20 0.35 0.75 0.30 1.4 3.5 0.14 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF035/24X", "MF-NSMF035/24X-*"] }]
 [match.rules]
-hold_amps = { value = 0.35, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 0.75, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.3, 1.4], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 8.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.1, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 24.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 0.35, page = 1, source = "electrical characteristics, Ihold", quote = "MF-NSMF035/24X 24 80 0.35 0.75 0.30 1.4 8.0 0.10 0.6" }
+trip_amps = { value = 0.75, page = 1, source = "electrical characteristics, Itrip", quote = "MF-NSMF035/24X 24 80 0.35 0.75 0.30 1.4 8.0 0.10 0.6" }
+ohms_range = { value = [0.3, 1.4], page = 1, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF035/24X 24 80 0.35 0.75 0.30 1.4 8.0 0.10 0.6" }
+test_amps = { value = 8.0, page = 1, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF035/24X 24 80 0.35 0.75 0.30 1.4 8.0 0.10 0.6" }
+test_seconds = { value = 0.1, page = 1, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF035/24X 24 80 0.35 0.75 0.30 1.4 8.0 0.10 0.6" }
+volts_max = { value = 24.0, page = 1, source = "electrical characteristics, Vmax", quote = "MF-NSMF035/24X 24 80 0.35 0.75 0.30 1.4 8.0 0.10 0.6" }
+tripped_watts = { value = 0.6, page = 1, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF035/24X 24 80 0.35 0.75 0.30 1.4 8.0 0.10 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF035/30X", "MF-NSMF035/30X-*"] }]
 [match.rules]
-hold_amps = { value = 0.35, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 0.75, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.3, 1.4], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 8.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.1, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 30.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 0.35, page = 1, source = "electrical characteristics, Ihold", quote = "MF-NSMF035/30X 30 60 0.35 0.75 0.30 1.4 8.0 0.10 0.6" }
+trip_amps = { value = 0.75, page = 1, source = "electrical characteristics, Itrip", quote = "MF-NSMF035/30X 30 60 0.35 0.75 0.30 1.4 8.0 0.10 0.6" }
+ohms_range = { value = [0.3, 1.4], page = 1, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF035/30X 30 60 0.35 0.75 0.30 1.4 8.0 0.10 0.6" }
+test_amps = { value = 8.0, page = 1, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF035/30X 30 60 0.35 0.75 0.30 1.4 8.0 0.10 0.6" }
+test_seconds = { value = 0.1, page = 1, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF035/30X 30 60 0.35 0.75 0.30 1.4 8.0 0.10 0.6" }
+volts_max = { value = 30.0, page = 1, source = "electrical characteristics, Vmax", quote = "MF-NSMF035/30X 30 60 0.35 0.75 0.30 1.4 8.0 0.10 0.6" }
+tripped_watts = { value = 0.6, page = 1, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF035/30X 30 60 0.35 0.75 0.30 1.4 8.0 0.10 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF050/8X", "MF-NSMF050/8X-*"] }]
 [match.rules]
-hold_amps = { value = 0.5, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 1.0, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.15, 0.75], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 8.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.1, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 8.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 0.5, page = 1, source = "electrical characteristics, Ihold", quote = "MF-NSMF050/8X 8 100 0.50 1.00 0.15 0.75 8.0 0.10 0.6" }
+trip_amps = { value = 1.0, page = 1, source = "electrical characteristics, Itrip", quote = "MF-NSMF050/8X 8 100 0.50 1.00 0.15 0.75 8.0 0.10 0.6" }
+ohms_range = { value = [0.15, 0.75], page = 1, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF050/8X 8 100 0.50 1.00 0.15 0.75 8.0 0.10 0.6" }
+test_amps = { value = 8.0, page = 1, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF050/8X 8 100 0.50 1.00 0.15 0.75 8.0 0.10 0.6" }
+test_seconds = { value = 0.1, page = 1, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF050/8X 8 100 0.50 1.00 0.15 0.75 8.0 0.10 0.6" }
+volts_max = { value = 8.0, page = 1, source = "electrical characteristics, Vmax", quote = "MF-NSMF050/8X 8 100 0.50 1.00 0.15 0.75 8.0 0.10 0.6" }
+tripped_watts = { value = 0.6, page = 1, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF050/8X 8 100 0.50 1.00 0.15 0.75 8.0 0.10 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF050", "MF-NSMF050-*"] }]
 [match.rules]
-hold_amps = { value = 0.5, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 1.0, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.15, 0.7], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 8.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.1, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 13.2, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 0.5, page = 1, source = "electrical characteristics, Ihold", quote = "MF-NSMF050 13.2 100 0.50 1.00 0.15 0.70 8.0 0.10 0.6" }
+trip_amps = { value = 1.0, page = 1, source = "electrical characteristics, Itrip", quote = "MF-NSMF050 13.2 100 0.50 1.00 0.15 0.70 8.0 0.10 0.6" }
+ohms_range = { value = [0.15, 0.7], page = 1, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF050 13.2 100 0.50 1.00 0.15 0.70 8.0 0.10 0.6" }
+test_amps = { value = 8.0, page = 1, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF050 13.2 100 0.50 1.00 0.15 0.70 8.0 0.10 0.6" }
+test_seconds = { value = 0.1, page = 1, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF050 13.2 100 0.50 1.00 0.15 0.70 8.0 0.10 0.6" }
+volts_max = { value = 13.2, page = 1, source = "electrical characteristics, Vmax", quote = "MF-NSMF050 13.2 100 0.50 1.00 0.15 0.70 8.0 0.10 0.6" }
+tripped_watts = { value = 0.6, page = 1, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF050 13.2 100 0.50 1.00 0.15 0.70 8.0 0.10 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF050/16X", "MF-NSMF050/16X-*"] }]
 [match.rules]
-hold_amps = { value = 0.5, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 1.0, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.15, 0.75], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 8.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.1, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 16.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 0.5, page = 1, source = "electrical characteristics, Ihold", quote = "MF-NSMF050/16X 16 100 0.50 1.00 0.15 0.75 8.0 0.10 0.6" }
+trip_amps = { value = 1.0, page = 1, source = "electrical characteristics, Itrip", quote = "MF-NSMF050/16X 16 100 0.50 1.00 0.15 0.75 8.0 0.10 0.6" }
+ohms_range = { value = [0.15, 0.75], page = 1, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF050/16X 16 100 0.50 1.00 0.15 0.75 8.0 0.10 0.6" }
+test_amps = { value = 8.0, page = 1, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF050/16X 16 100 0.50 1.00 0.15 0.75 8.0 0.10 0.6" }
+test_seconds = { value = 0.1, page = 1, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF050/16X 16 100 0.50 1.00 0.15 0.75 8.0 0.10 0.6" }
+volts_max = { value = 16.0, page = 1, source = "electrical characteristics, Vmax", quote = "MF-NSMF050/16X 16 100 0.50 1.00 0.15 0.75 8.0 0.10 0.6" }
+tripped_watts = { value = 0.6, page = 1, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF050/16X 16 100 0.50 1.00 0.15 0.75 8.0 0.10 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF050/24X", "MF-NSMF050/24X-*"] }]
 [match.rules]
-hold_amps = { value = 0.5, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 1.0, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.15, 0.75], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 8.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.1, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 24.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 0.5, page = 1, source = "electrical characteristics, Ihold", quote = "MF-NSMF050/24X 24 80 0.50 1.00 0.15 0.75 8.0 0.10 0.6" }
+trip_amps = { value = 1.0, page = 1, source = "electrical characteristics, Itrip", quote = "MF-NSMF050/24X 24 80 0.50 1.00 0.15 0.75 8.0 0.10 0.6" }
+ohms_range = { value = [0.15, 0.75], page = 1, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF050/24X 24 80 0.50 1.00 0.15 0.75 8.0 0.10 0.6" }
+test_amps = { value = 8.0, page = 1, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF050/24X 24 80 0.50 1.00 0.15 0.75 8.0 0.10 0.6" }
+test_seconds = { value = 0.1, page = 1, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF050/24X 24 80 0.50 1.00 0.15 0.75 8.0 0.10 0.6" }
+volts_max = { value = 24.0, page = 1, source = "electrical characteristics, Vmax", quote = "MF-NSMF050/24X 24 80 0.50 1.00 0.15 0.75 8.0 0.10 0.6" }
+tripped_watts = { value = 0.6, page = 1, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF050/24X 24 80 0.50 1.00 0.15 0.75 8.0 0.10 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF075", "MF-NSMF075-*"] }]
 [match.rules]
-hold_amps = { value = 0.75, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 1.5, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.1, 0.4], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 8.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.2, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 6.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 0.75, page = 1, source = "electrical characteristics, Ihold", quote = "MF-NSMF075 6 100 0.75 1.50 0.10 0.40 8.0 0.20 0.6" }
+trip_amps = { value = 1.5, page = 1, source = "electrical characteristics, Itrip", quote = "MF-NSMF075 6 100 0.75 1.50 0.10 0.40 8.0 0.20 0.6" }
+ohms_range = { value = [0.1, 0.4], page = 1, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF075 6 100 0.75 1.50 0.10 0.40 8.0 0.20 0.6" }
+test_amps = { value = 8.0, page = 1, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF075 6 100 0.75 1.50 0.10 0.40 8.0 0.20 0.6" }
+test_seconds = { value = 0.2, page = 1, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF075 6 100 0.75 1.50 0.10 0.40 8.0 0.20 0.6" }
+volts_max = { value = 6.0, page = 1, source = "electrical characteristics, Vmax", quote = "MF-NSMF075 6 100 0.75 1.50 0.10 0.40 8.0 0.20 0.6" }
+tripped_watts = { value = 0.6, page = 1, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF075 6 100 0.75 1.50 0.10 0.40 8.0 0.20 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF075/8X", "MF-NSMF075/8X-*"] }]
 [match.rules]
-hold_amps = { value = 0.75, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 1.5, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.09, 0.35], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 8.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.1, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 8.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 0.75, page = 1, source = "electrical characteristics, Ihold", quote = "MF-NSMF075/8X 8 100 0.75 1.50 0.09 0.35 8.0 0.10 0.6" }
+trip_amps = { value = 1.5, page = 1, source = "electrical characteristics, Itrip", quote = "MF-NSMF075/8X 8 100 0.75 1.50 0.09 0.35 8.0 0.10 0.6" }
+ohms_range = { value = [0.09, 0.35], page = 1, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF075/8X 8 100 0.75 1.50 0.09 0.35 8.0 0.10 0.6" }
+test_amps = { value = 8.0, page = 1, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF075/8X 8 100 0.75 1.50 0.09 0.35 8.0 0.10 0.6" }
+test_seconds = { value = 0.1, page = 1, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF075/8X 8 100 0.75 1.50 0.09 0.35 8.0 0.10 0.6" }
+volts_max = { value = 8.0, page = 1, source = "electrical characteristics, Vmax", quote = "MF-NSMF075/8X 8 100 0.75 1.50 0.09 0.35 8.0 0.10 0.6" }
+tripped_watts = { value = 0.6, page = 1, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF075/8X 8 100 0.75 1.50 0.09 0.35 8.0 0.10 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF075/13X", "MF-NSMF075/13X-*"] }]
 [match.rules]
-hold_amps = { value = 0.75, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 1.5, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.09, 0.35], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 8.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.1, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 13.2, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 0.75, page = 1, source = "electrical characteristics, Ihold", quote = "MF-NSMF075/13X 13.2 100 0.75 1.50 0.09 0.35 8.0 0.10 0.6" }
+trip_amps = { value = 1.5, page = 1, source = "electrical characteristics, Itrip", quote = "MF-NSMF075/13X 13.2 100 0.75 1.50 0.09 0.35 8.0 0.10 0.6" }
+ohms_range = { value = [0.09, 0.35], page = 1, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF075/13X 13.2 100 0.75 1.50 0.09 0.35 8.0 0.10 0.6" }
+test_amps = { value = 8.0, page = 1, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF075/13X 13.2 100 0.75 1.50 0.09 0.35 8.0 0.10 0.6" }
+test_seconds = { value = 0.1, page = 1, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF075/13X 13.2 100 0.75 1.50 0.09 0.35 8.0 0.10 0.6" }
+volts_max = { value = 13.2, page = 1, source = "electrical characteristics, Vmax", quote = "MF-NSMF075/13X 13.2 100 0.75 1.50 0.09 0.35 8.0 0.10 0.6" }
+tripped_watts = { value = 0.6, page = 1, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF075/13X 13.2 100 0.75 1.50 0.09 0.35 8.0 0.10 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF075/16X", "MF-NSMF075/16X-*"] }]
 [match.rules]
-hold_amps = { value = 0.75, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 1.5, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.09, 0.35], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 8.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.1, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 16.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 0.75, page = 1, source = "electrical characteristics, Ihold", quote = "MF-NSMF075/16X 16 100 0.75 1.50 0.09 0.35 8.0 0.10 0.6" }
+trip_amps = { value = 1.5, page = 1, source = "electrical characteristics, Itrip", quote = "MF-NSMF075/16X 16 100 0.75 1.50 0.09 0.35 8.0 0.10 0.6" }
+ohms_range = { value = [0.09, 0.35], page = 1, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF075/16X 16 100 0.75 1.50 0.09 0.35 8.0 0.10 0.6" }
+test_amps = { value = 8.0, page = 1, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF075/16X 16 100 0.75 1.50 0.09 0.35 8.0 0.10 0.6" }
+test_seconds = { value = 0.1, page = 1, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF075/16X 16 100 0.75 1.50 0.09 0.35 8.0 0.10 0.6" }
+volts_max = { value = 16.0, page = 1, source = "electrical characteristics, Vmax", quote = "MF-NSMF075/16X 16 100 0.75 1.50 0.09 0.35 8.0 0.10 0.6" }
+tripped_watts = { value = 0.6, page = 1, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF075/16X 16 100 0.75 1.50 0.09 0.35 8.0 0.10 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF110", "MF-NSMF110-*"] }]
 [match.rules]
-hold_amps = { value = 1.1, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 2.2, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.06, 0.2], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 8.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.1, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 6.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 1.1, page = 2, source = "electrical characteristics, Ihold", quote = "MF-NSMF110 6 100 1.10 2.20 0.06 0.20 8.0 0.10 0.6" }
+trip_amps = { value = 2.2, page = 2, source = "electrical characteristics, Itrip", quote = "MF-NSMF110 6 100 1.10 2.20 0.06 0.20 8.0 0.10 0.6" }
+ohms_range = { value = [0.06, 0.2], page = 2, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF110 6 100 1.10 2.20 0.06 0.20 8.0 0.10 0.6" }
+test_amps = { value = 8.0, page = 2, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF110 6 100 1.10 2.20 0.06 0.20 8.0 0.10 0.6" }
+test_seconds = { value = 0.1, page = 2, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF110 6 100 1.10 2.20 0.06 0.20 8.0 0.10 0.6" }
+volts_max = { value = 6.0, page = 2, source = "electrical characteristics, Vmax", quote = "MF-NSMF110 6 100 1.10 2.20 0.06 0.20 8.0 0.10 0.6" }
+tripped_watts = { value = 0.6, page = 2, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF110 6 100 1.10 2.20 0.06 0.20 8.0 0.10 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF110/6X", "MF-NSMF110/6X-*"] }]
 [match.rules]
-hold_amps = { value = 1.1, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 2.2, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.06, 0.24], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 8.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.1, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 6.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.8, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 1.1, page = 2, source = "electrical characteristics, Ihold", quote = "MF-NSMF110/6X 6 100 1.10 2.20 0.06 0.24 8.0 0.10 0.8" }
+trip_amps = { value = 2.2, page = 2, source = "electrical characteristics, Itrip", quote = "MF-NSMF110/6X 6 100 1.10 2.20 0.06 0.24 8.0 0.10 0.8" }
+ohms_range = { value = [0.06, 0.24], page = 2, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF110/6X 6 100 1.10 2.20 0.06 0.24 8.0 0.10 0.8" }
+test_amps = { value = 8.0, page = 2, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF110/6X 6 100 1.10 2.20 0.06 0.24 8.0 0.10 0.8" }
+test_seconds = { value = 0.1, page = 2, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF110/6X 6 100 1.10 2.20 0.06 0.24 8.0 0.10 0.8" }
+volts_max = { value = 6.0, page = 2, source = "electrical characteristics, Vmax", quote = "MF-NSMF110/6X 6 100 1.10 2.20 0.06 0.24 8.0 0.10 0.8" }
+tripped_watts = { value = 0.8, page = 2, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF110/6X 6 100 1.10 2.20 0.06 0.24 8.0 0.10 0.8" }
 
 [[match]]
 when = [{ id = ["MF-NSMF110/16X", "MF-NSMF110/16X-*"] }]
 [match.rules]
-hold_amps = { value = 1.1, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 2.2, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.06, 0.23], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 8.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.1, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 16.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.8, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 1.1, page = 2, source = "electrical characteristics, Ihold", quote = "MF-NSMF110/16X 16 100 1.10 2.20 0.06 0.23 8.0 0.10 0.8" }
+trip_amps = { value = 2.2, page = 2, source = "electrical characteristics, Itrip", quote = "MF-NSMF110/16X 16 100 1.10 2.20 0.06 0.23 8.0 0.10 0.8" }
+ohms_range = { value = [0.06, 0.23], page = 2, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF110/16X 16 100 1.10 2.20 0.06 0.23 8.0 0.10 0.8" }
+test_amps = { value = 8.0, page = 2, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF110/16X 16 100 1.10 2.20 0.06 0.23 8.0 0.10 0.8" }
+test_seconds = { value = 0.1, page = 2, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF110/16X 16 100 1.10 2.20 0.06 0.23 8.0 0.10 0.8" }
+volts_max = { value = 16.0, page = 2, source = "electrical characteristics, Vmax", quote = "MF-NSMF110/16X 16 100 1.10 2.20 0.06 0.23 8.0 0.10 0.8" }
+tripped_watts = { value = 0.8, page = 2, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF110/16X 16 100 1.10 2.20 0.06 0.23 8.0 0.10 0.8" }
 
 [[match]]
 when = [{ id = ["MF-NSMF125", "MF-NSMF125-*"] }]
 [match.rules]
-hold_amps = { value = 1.25, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 2.5, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.05, 0.14], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 8.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.2, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 6.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 1.25, page = 2, source = "electrical characteristics, Ihold", quote = "MF-NSMF125 6 100 1.25 2.50 0.05 0.14 8.0 0.20 0.6" }
+trip_amps = { value = 2.5, page = 2, source = "electrical characteristics, Itrip", quote = "MF-NSMF125 6 100 1.25 2.50 0.05 0.14 8.0 0.20 0.6" }
+ohms_range = { value = [0.05, 0.14], page = 2, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF125 6 100 1.25 2.50 0.05 0.14 8.0 0.20 0.6" }
+test_amps = { value = 8.0, page = 2, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF125 6 100 1.25 2.50 0.05 0.14 8.0 0.20 0.6" }
+test_seconds = { value = 0.2, page = 2, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF125 6 100 1.25 2.50 0.05 0.14 8.0 0.20 0.6" }
+volts_max = { value = 6.0, page = 2, source = "electrical characteristics, Vmax", quote = "MF-NSMF125 6 100 1.25 2.50 0.05 0.14 8.0 0.20 0.6" }
+tripped_watts = { value = 0.6, page = 2, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF125 6 100 1.25 2.50 0.05 0.14 8.0 0.20 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF125/8X", "MF-NSMF125/8X-*"] }]
 [match.rules]
-hold_amps = { value = 1.25, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 2.5, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.04, 0.15], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 8.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.2, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 8.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.8, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 1.25, page = 2, source = "electrical characteristics, Ihold", quote = "MF-NSMF125/8X 8 100 1.25 2.50 0.04 0.15 8.0 0.20 0.8" }
+trip_amps = { value = 2.5, page = 2, source = "electrical characteristics, Itrip", quote = "MF-NSMF125/8X 8 100 1.25 2.50 0.04 0.15 8.0 0.20 0.8" }
+ohms_range = { value = [0.04, 0.15], page = 2, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF125/8X 8 100 1.25 2.50 0.04 0.15 8.0 0.20 0.8" }
+test_amps = { value = 8.0, page = 2, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF125/8X 8 100 1.25 2.50 0.04 0.15 8.0 0.20 0.8" }
+test_seconds = { value = 0.2, page = 2, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF125/8X 8 100 1.25 2.50 0.04 0.15 8.0 0.20 0.8" }
+volts_max = { value = 8.0, page = 2, source = "electrical characteristics, Vmax", quote = "MF-NSMF125/8X 8 100 1.25 2.50 0.04 0.15 8.0 0.20 0.8" }
+tripped_watts = { value = 0.8, page = 2, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF125/8X 8 100 1.25 2.50 0.04 0.15 8.0 0.20 0.8" }
 
 [[match]]
 when = [{ id = ["MF-NSMF150", "MF-NSMF150-*"] }]
 [match.rules]
-hold_amps = { value = 1.5, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 3.0, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.03, 0.13], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 8.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.3, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 6.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.6, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 1.5, page = 2, source = "electrical characteristics, Ihold", quote = "MF-NSMF150 6 100 1.50 3.00 0.03 0.13 8.0 0.30 0.6" }
+trip_amps = { value = 3.0, page = 2, source = "electrical characteristics, Itrip", quote = "MF-NSMF150 6 100 1.50 3.00 0.03 0.13 8.0 0.30 0.6" }
+ohms_range = { value = [0.03, 0.13], page = 2, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF150 6 100 1.50 3.00 0.03 0.13 8.0 0.30 0.6" }
+test_amps = { value = 8.0, page = 2, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF150 6 100 1.50 3.00 0.03 0.13 8.0 0.30 0.6" }
+test_seconds = { value = 0.3, page = 2, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF150 6 100 1.50 3.00 0.03 0.13 8.0 0.30 0.6" }
+volts_max = { value = 6.0, page = 2, source = "electrical characteristics, Vmax", quote = "MF-NSMF150 6 100 1.50 3.00 0.03 0.13 8.0 0.30 0.6" }
+tripped_watts = { value = 0.6, page = 2, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF150 6 100 1.50 3.00 0.03 0.13 8.0 0.30 0.6" }
 
 [[match]]
 when = [{ id = ["MF-NSMF150/6X", "MF-NSMF150/6X-*"] }]
 [match.rules]
-hold_amps = { value = 1.5, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 3.0, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.03, 0.12], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 8.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 0.3, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 6.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.8, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 1.5, page = 2, source = "electrical characteristics, Ihold", quote = "MF-NSMF150/6X 6 100 1.50 3.00 0.03 0.12 8.0 0.30 0.8" }
+trip_amps = { value = 3.0, page = 2, source = "electrical characteristics, Itrip", quote = "MF-NSMF150/6X 6 100 1.50 3.00 0.03 0.12 8.0 0.30 0.8" }
+ohms_range = { value = [0.03, 0.12], page = 2, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF150/6X 6 100 1.50 3.00 0.03 0.12 8.0 0.30 0.8" }
+test_amps = { value = 8.0, page = 2, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF150/6X 6 100 1.50 3.00 0.03 0.12 8.0 0.30 0.8" }
+test_seconds = { value = 0.3, page = 2, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF150/6X 6 100 1.50 3.00 0.03 0.12 8.0 0.30 0.8" }
+volts_max = { value = 6.0, page = 2, source = "electrical characteristics, Vmax", quote = "MF-NSMF150/6X 6 100 1.50 3.00 0.03 0.12 8.0 0.30 0.8" }
+tripped_watts = { value = 0.8, page = 2, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF150/6X 6 100 1.50 3.00 0.03 0.12 8.0 0.30 0.8" }
 
 [[match]]
 when = [{ id = ["MF-NSMF175", "MF-NSMF175-*"] }]
 [match.rules]
-hold_amps = { value = 1.75, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 3.5, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.02, 0.085], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 8.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 1.0, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 6.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.7, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 1.75, page = 2, source = "electrical characteristics, Ihold", quote = "MF-NSMF175 6 100 1.75 3.50 0.02 0.085 8.0 1.0 0.7" }
+trip_amps = { value = 3.5, page = 2, source = "electrical characteristics, Itrip", quote = "MF-NSMF175 6 100 1.75 3.50 0.02 0.085 8.0 1.0 0.7" }
+ohms_range = { value = [0.02, 0.085], page = 2, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF175 6 100 1.75 3.50 0.02 0.085 8.0 1.0 0.7" }
+test_amps = { value = 8.0, page = 2, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF175 6 100 1.75 3.50 0.02 0.085 8.0 1.0 0.7" }
+test_seconds = { value = 1.0, page = 2, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF175 6 100 1.75 3.50 0.02 0.085 8.0 1.0 0.7" }
+volts_max = { value = 6.0, page = 2, source = "electrical characteristics, Vmax", quote = "MF-NSMF175 6 100 1.75 3.50 0.02 0.085 8.0 1.0 0.7" }
+tripped_watts = { value = 0.7, page = 2, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF175 6 100 1.75 3.50 0.02 0.085 8.0 1.0 0.7" }
 
 [[match]]
 when = [{ id = ["MF-NSMF200", "MF-NSMF200-*"] }]
 [match.rules]
-hold_amps = { value = 2.0, source = "electrical characteristics, Ihold" }
-trip_amps = { value = 4.0, source = "electrical characteristics, Itrip" }
-ohms_range = { value = [0.02, 0.085], source = "electrical characteristics, Rmin and R1max" }
-test_amps = { value = 8.0, source = "electrical characteristics, max. time to trip" }
-test_seconds = { value = 1.0, source = "electrical characteristics, max. time to trip" }
-volts_max = { value = 6.0, source = "electrical characteristics, Vmax" }
-tripped_watts = { value = 0.7, source = "electrical characteristics, tripped power dissipation" }
+hold_amps = { value = 2.0, page = 2, source = "electrical characteristics, Ihold", quote = "MF-NSMF200 6 100 2.00 4.00 0.02 0.085 8.0 1.0 0.7" }
+trip_amps = { value = 4.0, page = 2, source = "electrical characteristics, Itrip", quote = "MF-NSMF200 6 100 2.00 4.00 0.02 0.085 8.0 1.0 0.7" }
+ohms_range = { value = [0.02, 0.085], page = 2, source = "electrical characteristics, Rmin and R1max", quote = "MF-NSMF200 6 100 2.00 4.00 0.02 0.085 8.0 1.0 0.7" }
+test_amps = { value = 8.0, page = 2, source = "electrical characteristics, max. time to trip, amperes", quote = "MF-NSMF200 6 100 2.00 4.00 0.02 0.085 8.0 1.0 0.7" }
+test_seconds = { value = 1.0, page = 2, source = "electrical characteristics, max. time to trip, seconds", quote = "MF-NSMF200 6 100 2.00 4.00 0.02 0.085 8.0 1.0 0.7" }
+volts_max = { value = 6.0, page = 2, source = "electrical characteristics, Vmax", quote = "MF-NSMF200 6 100 2.00 4.00 0.02 0.085 8.0 1.0 0.7" }
+tripped_watts = { value = 0.7, page = 2, source = "electrical characteristics, tripped power dissipation, typical", quote = "MF-NSMF200 6 100 2.00 4.00 0.02 0.085 8.0 1.0 0.7" }

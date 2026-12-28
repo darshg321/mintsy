@@ -27,7 +27,10 @@ struct Pins {
 pub(crate) struct LoadSwitch {
     rds_on: f64,
     amps_max: f64,
-    range: [f64; 2],
+    /// Supply from which it switches.
+    volts_min: f64,
+    /// Voltage that destroys its pins.
+    volts_abs: f64,
     active_low: bool,
     /// Lowest voltage at the enable pin that counts as high.
     enable_volts: f64,
@@ -46,10 +49,11 @@ impl LoadSwitch {
         Self {
             rds_on,
             amps_max: spec.param_f64("amps_max", f64::INFINITY),
-            range: [spec.param_f64("volts_min", 2.7), spec.param_f64("volts_max", 5.5)],
+            volts_min: spec.param_f64("volts_min", 2.7),
+            volts_abs: spec.param_f64("volts_abs", spec.param_f64("volts_max", 5.5) + 0.5),
             active_low: spec.params.get("active_low").and_then(Value::as_bool).unwrap_or(false),
             enable_volts: spec.param_f64("enable_volts", 1.4),
-            discharge: spec.params.get("discharge").and_then(Value::as_f64),
+            discharge: spec.params.get("discharge").and_then(Value::as_f64).filter(|ohms| *ohms > 0.0),
             pins: None,
             mode: Mode::Off,
             ohms: rds_on,
@@ -63,7 +67,7 @@ impl LoadSwitch {
 impl LoadSwitch {
     fn enable_floats(&self, ctx: &Ctx) -> bool {
         let Some(pins) = &self.pins else { return false };
-        let supplied = ctx.volts(pins.input).is_some_and(|volts| volts > self.range[0]);
+        let supplied = ctx.volts(pins.input).is_some_and(|volts| volts > self.volts_min);
         supplied && pins.enable.is_none_or(|pin| ctx.volts(pin).is_none())
     }
 }
@@ -74,7 +78,7 @@ impl Part for LoadSwitch {
         let path = ctx.branch(input, output);
         let [ground, enable, fault] = ["GND", "EN", "FAULT"].map(|name| ctx.soldered_pin(name));
         for pin in [Some(input), Some(output), enable, fault].into_iter().flatten() {
-            ctx.limit_volts(pin, -0.3, self.range[1] + 0.5);
+            ctx.limit_volts(pin, -0.3, self.volts_abs);
         }
         self.pins = Some(Pins { input, output, ground, enable, fault, path });
     }
@@ -85,7 +89,7 @@ impl Part for LoadSwitch {
         let Some(pins) = &self.pins else { return };
         let ground = pins.ground.and_then(|pin| ctx.volts(pin));
         let supply = ctx.volts(pins.input).zip(ground).map(|(volts, ground)| volts - ground);
-        let supplied = supply.filter(|volts| *volts >= self.range[0]);
+        let supplied = supply.filter(|volts| *volts >= self.volts_min);
         // an enable pin that floats is taken as off, and reported in `check`
         let enabled =
             pins.enable.and_then(|pin| ctx.volts(pin)).is_some_and(|volts| (volts >= self.enable_volts) != self.active_low);
@@ -171,7 +175,8 @@ pub(crate) struct Supervisor {
     delay: Ns,
     active_high: bool,
     open_drain: bool,
-    supply_max: f64,
+    /// Voltage that destroys its supply pin.
+    volts_abs: f64,
     pins: Option<[PinId; 3]>,
     manual: Option<PinId>,
     /// The supply is good and the delay is running.
@@ -183,7 +188,7 @@ pub(crate) struct Supervisor {
 }
 
 const RELEASE: u32 = 0;
-/// Below this the output says nothing. MAX809 and APX803S datasheets: valid down to 1 V.
+/// Below this the output says nothing. MAX809 and APX803S datasheets: valid down to 1 V; TPS3840, VPOR: 0.95 V.
 const VALID_FROM: f64 = 1.0;
 
 impl Supervisor {
@@ -196,7 +201,7 @@ impl Supervisor {
             delay: (spec.param_f64("delay_ms", 200.0).max(0.0) * MS) as Ns,
             active_high: flag("active_high"),
             open_drain: flag("open_drain"),
-            supply_max: spec.param_f64("volts_max", 5.5),
+            volts_abs: spec.param_f64("volts_abs", spec.param_f64("volts_max", 5.5) + 0.5),
             pins: None,
             manual: None,
             counting: false,
@@ -235,7 +240,7 @@ impl Part for Supervisor {
         else {
             return;
         };
-        ctx.limit_volts(supply, -0.3, self.supply_max + 0.5);
+        ctx.limit_volts(supply, -0.3, self.volts_abs);
         self.pins = Some([supply, ground, reset]);
         self.manual = ctx.soldered_pin("MR");
     }
@@ -246,7 +251,7 @@ impl Part for Supervisor {
         let Some([supply, ground, _]) = self.pins else { return };
         self.supply = ctx.volts(supply).zip(ctx.volts(ground)).map(|(volts, ground)| volts - ground);
         let good_from = if self.asserted && !self.counting { self.volts + self.hysteresis } else { self.volts };
-        // the manual reset has a pull-up inside
+        // the manual reset has a pull-up inside, and is low up to 600 mV (TPS3840 datasheet 6.5)
         let pressed = self.manual.and_then(|pin| ctx.volts(pin)).is_some_and(|volts| volts < 0.6);
         let good = !pressed && self.supply.is_some_and(|volts| volts >= good_from);
         if !good {

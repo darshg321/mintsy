@@ -2,6 +2,7 @@ name = "Inverters with Schmitt trigger inputs"
 description = "74x14, 1G14, 2G14, 3G14, CD40106"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random"
 model = "Logic"
 by_pad = true
@@ -27,7 +28,15 @@ title = "SCHS097 (CD40106B)"
 url = "https://www.ti.com/lit/ds/symlink/cd40106b.pdf"
 sha256 = "353407f22e66d14bd0d5c2aefc798601b4a917e802bab7c31340ee550bf167c1"
 
+[[datasheet]]
+title = "SCES367 (SN74LVC3G14)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc3g14.pdf"
+sha256 = "8c5b91c144dfac265cd941f39fbaa38dce0e6ce489da10e4105abff99075ede5"
+
 [[cell]]
+page = 10
+source = "function table"
+quote = ["L H", "H L"]
 units = "123456"
 in = ["#A"]
 out = ["#Y"]
@@ -38,6 +47,9 @@ when = [{ logic = ["14", "40106"] }]
 
 [[match.package]]
 footprint = ["*"]
+page = 3
+source = "pin functions"
+quote = ["1A 1", "1Y 2", "2A 3", "2Y 4", "3A 5", "3Y 6", "GND 7", "8 4Y", "9 4A", "10 5Y", "11 5A", "12 6Y", "13 6A", "14 VCC"]
 pads = { 1 = "1A", 2 = "1Y", 3 = "2A", 4 = "2Y", 5 = "3A", 6 = "3Y", 7 = "GND", 8 = "4Y", 9 = "4A", 10 = "5Y", 11 = "5A", 12 = "6Y", 13 = "6A", 14 = "VCC" }
 
 [[match]]
@@ -45,6 +57,10 @@ when = [{ logic = ["1G14"], pins = 5 }]
 
 [[match.package]]
 footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+datasheet = "SCES218 (SN74LVC1G14)"
+page = 3
+source = "pin functions"
+quote = ["N.C. 1", "A 2", "GND 3", "4 Y", "5 VCC"]
 pads = { 1 = "NC", 2 = "1A", 3 = "GND", 4 = "1Y", 5 = "VCC" }
 
 [[match]]
@@ -52,6 +68,10 @@ when = [{ logic = ["2G14"], pins = 6 }]
 
 [[match.package]]
 footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+datasheet = "SCES200 (SN74LVC2G14)"
+page = 3
+source = "pin functions"
+quote = ["1A 1", "GND 2", "2A 3", "4 2Y", "5 VCC", "6 1Y"]
 pads = { 1 = "1A", 2 = "GND", 3 = "2A", 4 = "2Y", 5 = "VCC", 6 = "1Y" }
 
 [[match]]
@@ -59,4 +79,8 @@ when = [{ logic = ["3G14"], pins = 8 }]
 
 [[match.package]]
 footprint = ["", "*SOP-8*", "*SOP8*", "*SM8*", "*SSOP*", "*DCT*", "*DCU*"]
+datasheet = "SCES367 (SN74LVC3G14)"
+page = 1
+source = "pin functions"
+quote = ["1A 1", "3Y 2", "2A 3", "GND 4", "5 2Y", "6 3A", "7 1Y", "8 VCC"]
 pads = { 1 = "1A", 2 = "3Y", 3 = "2A", 4 = "GND", 5 = "2Y", 6 = "3A", 7 = "1Y", 8 = "VCC" }

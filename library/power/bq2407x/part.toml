@@ -5,6 +5,7 @@ description = "1.5 A linear Li-ion charger with power path, VQFN-16"
 manufacturer = "Texas Instruments"
 parts = ["BQ24075RGTR", "BQ24075RGTT", "BQ24072RGTR", "BQ24073RGTR", "BQ24074RGTR", "BQ24079RGTR"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "die temperature and the thermal loop, start-up at 100 mA, tolerances"
 model = "PowerPathCharger"
 
@@ -20,94 +21,88 @@ IN = ["VIN", "DC"]
 OUT = ["VOUT", "SYS"]
 
 [rules]
-vin_min = { value = 3.3, source = "8.5, UVLO" }
-lockout_hysteresis = { value = 0.25, source = "8.5, hysteresis on UVLO, 200 to 300 mV" }
-detect_volts = { value = 0.08, source = "8.5, VIN(DT)" }
-vin_max = { value = 6.6, source = "8.5, VOVP" }
-input_max = { value = 28.0, source = "8.1, absolute maximum ratings" }
-input_dpm_volts = { value = 4.5, source = "8.5, VIN-DPM" }
-input_ohms = { value = 0.3, source = "8.5, VDO(IN-OUT) at 1 A" }
-switch_ohms = { value = 0.05, source = "8.5, VDO(BAT-OUT) at 1 A" }
-usb_amps = { value = [0.095, 0.475], source = "8.5, IINmax with EN2 low, EN1 low and high" }
-limit_factor = { value = 1610, source = "8.5, KILIM above 500 mA" }
-charge_factor = { value = 890, source = "8.5, KISET" }
-precharge_factor = { value = 88, source = "8.5, KPRECHG" }
-done_share = { value = [0.033, 0.1], source = "8.5, ITERM in USB100 mode and in the others, share of ICHG" }
-done_factor = { value = [0.01, 0.03], source = "8.5, KITERM in USB100 mode and in the others" }
-supply_amps = { value = 0.0011, source = "8.5, ICC" }
-timer_seconds = { value = [1800, 18000], source = "8.5, tPRECHG and tMAXCHG with TMR open" }
-timer_factor = { value = 48, source = "8.5, KTMR, seconds per kiloohm" }
-volts = { value = 4.2, source = "table 6, VBAT(REG)" }
-fast_from = { value = 3.0, source = "8.5, VLOWV" }
-recharge_drop = { value = 0.1, source = "8.5, VRCH" }
+vin_min = { value = 3.3, page = 12, source = "8.5, UVLO, typical", quote = "Undervoltage lock-out VIN: 0 V → 4 V 3.2 3.3 3.4 V" }
+lockout_hysteresis = { value = 0.25, page = 12, source = "8.5, hysteresis on UVLO", quote = "Hysteresis on UVLO VIN: 4 V → 0 V 200 300 mV", derived = "the middle of 200 mV and 300 mV" }
+detect_volts = { value = 0.08, page = 12, source = "8.5, VIN(DT), typical", quote = "Input power detection threshold 55 80 130 mV" }
+vin_max = { value = 6.6, page = 12, source = "8.5, VOVP, typical", quote = "VIN: 5 V → 7 V (’72, ’73, ’75, '79) 6.4 6.6 6.8" }
+over_hysteresis = { value = 0.11, page = 12, source = "8.5, hysteresis on OVP", quote = "VIN: 7 V → 5V (’72, ’73, ’75, '79) 110 Vhys Hysteresis on OVP mV" }
+input_max = { value = 28.0, page = 10, source = "8.1, absolute maximum ratings", quote = "IN (with respect to VSS) –0.3 28 V" }
+input_dpm_volts = { value = 4.5, page = 12, source = "8.5, VIN-DPM, typical", quote = "Input voltage threshold when input current is reduced EN2 = LO, EN1 = X 4.35 4.5 4.63 V" }
+input_ohms = { value = 0.3, page = 12, source = "8.5, VDO(IN-OUT), typical", quote = "VIN = 4.3 V, IIN = 1 A, VBAT = 4.2 V 300 475 mV", derived = "300 mV / 1 A" }
+switch_ohms = { value = 0.05, page = 12, source = "8.5, VDO(BAT-OUT), typical", quote = "IOUT = 1 A, VIN = 0 V, VBAT > 3 V 50 100 mV", derived = "50 mV / 1 A" }
+usb_amps = { value = [0.095, 0.475], page = 12, source = "8.5, IINmax with EN2 low, EN1 low and high, typical", quote = "EN1 = LO, EN2 = LO 90 95 100 mA IINmax Maximum input current EN1 = HI, EN2 = LO 450 475 500" }
+limit_factor = { value = 1610, page = 12, source = "8.5, KILIM from 500 mA on, typical", quote = "ILIM = 500 mA to 1.5 A 1500 1610 1720" }
+limit_factor_low = { value = 1525, page = 12, source = "8.5, KILIM below 500 mA, typical", quote = "ILIM = 200 mA to 500 mA 1330 1525 1720" }
+charge_factor = { value = 890, page = 13, source = "8.5, KISET, typical", quote = "Fast charge current factor 797 890 975 AΩ" }
+precharge_factor = { value = 88, page = 13, source = "8.5, KPRECHG, typical", quote = "Pre-charge current factor 70 88 106 AΩ" }
+done_share = { value = [0.033, 0.1], page = 13, source = "8.5, ITERM in USB100 mode and in the others, share of ICHG, typical", quote = "0.09×ICHG 0.1×ICHG 0.11×ICHG ... 0.027×ICHG 0.033×ICHG 0.040×ICHG" }
+done_factor = { value = [0.01, 0.03], page = 13, source = "8.5, KITERM in USB100 mode and in the others, typical", quote = "0.0225 0.0300 0.0375 ... 0.008 0.0100 0.012" }
+supply_amps = { value = 0.0011, page = 12, source = "8.5, ICC, typical", quote = "Active supply current, IN pin 1.1 1.5 mA" }
+timer_seconds = { value = [1800, 18000], page = 13, source = "8.5, tPRECHG and tMAXCHG with TMR open, typical", quote = "Pre-charge safety timer value TMR = floating 1440 1800 2160 s tMAXCHG Charge safety timer value TMR = floating 14400 18000 21600 s" }
+timer_factor = { value = 48, page = 13, source = "8.5, KTMR, seconds per kiloohm, typical", quote = "Timer factor 36 48 60 s/kΩ" }
+volts = { value = 4.2, page = 13, source = "8.5, VBAT(REG), typical", quote = "('72, '73, '74, '75) 4.16 4.20 4.23 VBAT(REG) Battery charge voltage V" }
+fast_from = { value = 3.0, page = 13, source = "8.5, VLOWV, typical", quote = "Pre-charge to fast-charge transition threshold VIN > VUVLO and VIN > VBAT + VIN(DT) 2.9 3 3.1 V" }
+recharge_drop = { value = 0.1, page = 13, source = "8.5, VRCH, typical", quote = "Recharge detection threshold VIN > VUVLO and VIN > VBAT + VIN(DT) V 140mV 100mV 60mV" }
 
 [[package]]
 footprint = ["*QFN-16*", "*RGT*"]
-[package.pads]
-1 = "TS"
-2 = "BAT"
-3 = "BAT"
-4 = "CE"
-5 = "EN2"
-6 = "EN1"
-7 = "PGOOD"
-8 = "GND"
-9 = "CHG"
-10 = "OUT"
-11 = "OUT"
-12 = "ILIM"
-13 = "IN"
-14 = "TMR"
-15 = "SYSOFF"
-16 = "ISET"
-17 = "GND"
+page = 8
+source = "table 7-1, column '75, '79; the exposed pad is described on page 9, with TMR, TS and VSS"
+quote = ["BAT 2, 3 2, 3", "CE 4", "CHG 9", "EN1 6", "EN2 5", "ILIM 12", "IN 13", "ISET 16 16 16 I/O", "OUT 10, 11", "PGOOD 7", "SYSOFF – – 15"]
+derived = "1 TS, 8 VSS and 14 TMR are in figure 7-3 on the same page"
+pads = { 1 = "TS", 2 = "BAT", 3 = "BAT", 4 = "CE", 5 = "EN2", 6 = "EN1", 7 = "PGOOD", 8 = "GND", 9 = "CHG", 10 = "OUT", 11 = "OUT", 12 = "ILIM", 13 = "IN", 14 = "TMR", 15 = "SYSOFF", 16 = "ISET", 17 = "GND" }
 
 [[match]]
 when = [{ id = ["BQ24075*"] }]
-
 [match.rules]
-out_volts = { value = 5.5, source = "table 6, VOUT(REG)" }
-dppm_volts = { value = 4.3, source = "table 6, VDPPM" }
+out_volts = { value = 5.5, page = 6, source = "table 6, VOUT(REG)", quote = "BQ24075 6.6 V 4.2 V 5.5 V" }
+dppm_volts = { value = 4.3, page = 6, source = "table 6, VDPPM", quote = "BQ24075 6.6 V 4.2 V 5.5 V 4.3 V" }
 
 [[match]]
 when = [{ id = ["BQ24079*"] }]
-
 [match.rules]
-out_volts = { value = 5.5, source = "table 6, VOUT(REG)" }
-dppm_volts = { value = 4.3, source = "table 6, VDPPM" }
-volts = { value = 4.1, source = "table 6, VBAT(REG)" }
+out_volts = { value = 5.5, page = 6, source = "table 6, VOUT(REG)", quote = "BQ24079 6.6 V 4.1 V 5.5 V" }
+dppm_volts = { value = 4.3, page = 6, source = "table 6, VDPPM", quote = "BQ24079 6.6 V 4.1 V 5.5 V 4.3 V" }
+volts = { value = 4.1, page = 6, source = "table 6, VBAT(REG)", quote = "BQ24079 6.6 V 4.1 V" }
 
 [[match]]
 when = [{ id = ["BQ24072*"] }]
-
 [match.rules]
-out_above_cell = { value = 0.225, source = "table 6, VOUT(REG)" }
-out_min = { value = 3.4, source = "8.5, VO(REG) below 3.2 V at BAT" }
-dppm_below = { value = 0.1, source = "table 6, VDPPM" }
-
+out_above_cell = { value = 0.225, page = 6, source = "table 6, VOUT(REG)", quote = "BQ24072 6.6 V 4.2 V VBAT + 225 mV" }
+out_min = { value = 3.4, page = 12, source = "8.5, VO(REG) below 3.2 V at BAT, typical", quote = "VIN > VOUT + VDO(IN-OUT), VBAT < 3.2 V 3.3 3.4 3.5" }
+dppm_below = { value = 0.1, page = 6, source = "table 6, VDPPM", quote = "BQ24072 6.6 V 4.2 V VBAT + 225 mV VO(REG) – 100 mV" }
 [[match.package]]
 footprint = ["*QFN-16*", "*RGT*"]
+page = 9
+source = "table 7-1, column '72, '73; the others are on page 8"
+quote = ["TD 15", "TMR 14", "TS 1", "VSS 8"]
+derived = "all other pads are the same on all versions, page 8"
 pads = { 1 = "TS", 2 = "BAT", 3 = "BAT", 4 = "CE", 5 = "EN2", 6 = "EN1", 7 = "PGOOD", 8 = "GND", 9 = "CHG", 10 = "OUT", 11 = "OUT", 12 = "ILIM", 13 = "IN", 14 = "TMR", 15 = "TD", 16 = "ISET", 17 = "GND" }
 
 [[match]]
 when = [{ id = ["BQ24073*"] }]
-
 [match.rules]
-out_volts = { value = 4.4, source = "table 6, VOUT(REG)" }
-dppm_below = { value = 0.1, source = "table 6, VDPPM" }
-
+out_volts = { value = 4.4, page = 6, source = "table 6, VOUT(REG)", quote = "BQ24073 6.6 V 4.2 V 4.4 V" }
+dppm_below = { value = 0.1, page = 6, source = "table 6, VDPPM", quote = "BQ24073 6.6 V 4.2 V 4.4 V VO(REG) – 100 mV" }
 [[match.package]]
 footprint = ["*QFN-16*", "*RGT*"]
+page = 9
+source = "table 7-1, column '72, '73; the others are on page 8"
+quote = ["TD 15", "TMR 14", "TS 1", "VSS 8"]
+derived = "all other pads are the same on all versions, page 8"
 pads = { 1 = "TS", 2 = "BAT", 3 = "BAT", 4 = "CE", 5 = "EN2", 6 = "EN1", 7 = "PGOOD", 8 = "GND", 9 = "CHG", 10 = "OUT", 11 = "OUT", 12 = "ILIM", 13 = "IN", 14 = "TMR", 15 = "TD", 16 = "ISET", 17 = "GND" }
 
 [[match]]
 when = [{ id = ["BQ24074*"] }]
-
 [match.rules]
-out_volts = { value = 4.4, source = "table 6, VOUT(REG)" }
-dppm_below = { value = 0.1, source = "table 6, VDPPM" }
-vin_max = { value = 10.5, source = "table 6, VOVP" }
-
+out_volts = { value = 4.4, page = 6, source = "table 6, VOUT(REG)", quote = "BQ24074 10.5 V 4.2 V 4.4 V" }
+dppm_below = { value = 0.1, page = 6, source = "table 6, VDPPM", quote = "BQ24074 10.5 V 4.2 V 4.4 V VO(REG) – 100 mV" }
+vin_max = { value = 10.5, page = 6, source = "table 6, VOVP", quote = "BQ24074 10.5 V" }
+over_hysteresis = { value = 0.175, page = 12, source = "8.5, hysteresis on OVP", quote = "VIN: 11 V → 5 V (’74) 175 ... mV" }
 [[match.package]]
 footprint = ["*QFN-16*", "*RGT*"]
+page = 8
+source = "table 7-1, column '74; the others are on page 9"
+quote = ["BAT 2, 3 2, 3", "CE 4", "CHG 9", "EN1 6", "EN2 5", "ILIM 12", "IN 13", "ISET 16 16 16 I/O", "ITERM – 15", "OUT 10, 11", "PGOOD 7"]
+derived = "1 TS, 8 VSS and 14 TMR are the same on all versions, page 9"
 pads = { 1 = "TS", 2 = "BAT", 3 = "BAT", 4 = "CE", 5 = "EN2", 6 = "EN1", 7 = "PGOOD", 8 = "GND", 9 = "CHG", 10 = "OUT", 11 = "OUT", 12 = "ILIM", 13 = "IN", 14 = "TMR", 15 = "ITERM", 16 = "ISET", 17 = "GND" }

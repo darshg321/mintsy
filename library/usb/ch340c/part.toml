@@ -2,16 +2,16 @@ name = "CH340C"
 description = "USB 2.0 full speed to serial port, SOP-16 and SOP-8, with its own oscillator"
 manufacturer = "WCH"
 parts = ["CH340C", "CH340N"]
-status = "assumed"
+status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "parity, the configuration memory and the GPIO pins"
 model = "UsbSerial"
-assumed = "the datasheet at hand (1D) describes the older CH340T and CH340R with the same circuit; pads from KiCad's symbol"
 
 [[datasheet]]
-title = "CH340DS1"
-revision = "1D"
-url = "https://cdn.sparkfun.com/datasheets/Dev/Arduino/Other/CH340DS1.PDF"
-sha256 = "04c805e8242885fd1cf21f05dbfd9d16b9fa38f0439ce0d3c6d7f74ebe4cf4af"
+title = "CH340DS1-3B"
+revision = "3B"
+url = "https://cdn.sparkfun.com/assets/5/0/a/8/5/CH340DS1.PDF"
+sha256 = "f4b76c52222358bec25f328517d9801036e606d57648e62e2ac59e3027a6c050"
 
 [functions]
 DP = ["USBD+", "UD+", "D+"]
@@ -33,44 +33,29 @@ NC = ["R232", "ACT", "NOS", "TNOW*", "OUT*", "CKO"]
 GND = ["GND_EPAD", "EP"]
 
 [rules]
-rails = { value = { VCC = [3.15, 5.3] }, source = "table 6.2: 3.3 V to 3.8 V with V3 at VCC, 4.5 V to 5.3 V without; 5 percent for a 3.3 V supply at the limit" }
-usb_id = { value = [0x1A86, 0x7523], source = "Linux ch341" }
-protocol = { value = "ch34x", source = "the drivers of Linux and the BSDs" }
-release = { value = 612, source = "as lsusb shows it: 2.64" }
-crystal_hz = { value = 0, source = "pin table: it has no pins for a crystal" }
-product = { value = "USB Serial", source = "as lsusb shows it" }
+rails = { value = { VCC = [3.1, 5.3] }, page = 8, source = "tables 6.2 and 6.3: 3.1 V to 3.6 V with V3 at VCC, 4.0 V to 5.3 V without, page 7", quote = "CH340C/N/K/E/X/B 3.1 3.3 3.6", derived = "from the lowest of the one to the highest of the other; what is between the two is not told apart" }
+usb_id = { value = [0x1A86, 0x7523], page = 6, source = "section 5.2, defaults of VID and PID of the CH340B", quote = ["1A86H", "any value 7523H"] }
+protocol = { value = "ch34x", source = "not in the datasheet: the drivers of Linux and the BSDs" }
+release = { value = 612, source = "not in the datasheet: as lsusb shows it, 2.64" }
+crystal_hz = { value = 0, page = 1, source = "features", quote = "CH340C/N/K/E/X/B have integrated clock, no external crystal required", derived = "it has no pins for one" }
+product = { value = "USB Serial", source = "not in the datasheet: as lsusb shows it" }
+pull_up_ohms = { value = 47000, page = 8, source = "table 6.3, IUP, typical", quote = "Sunk current of input with integrated pull-up resistor 3 70 200 uA", derived = "3.3 V / 70 µA" }
 
 [[package]]
 footprint = ["*SO*-16*", "*SOP16*"]
-[package.pads]
-1 = "GND"
-2 = "TXD_A"
-3 = "RXD_A"
-4 = "V3"
-5 = "DP"
-6 = "DM"
-7 = "NC"
-8 = "NC"
-9 = "CTS_A"
-10 = "DSR_A"
-11 = "RI_A"
-12 = "DCD_A"
-13 = "DTR_A"
-14 = "RTS_A"
-15 = "NC"
-16 = "VCC"
+page = 3
+source = "section 4, column SOP16; pads 10 to 15 are on page 4"
+quote = ["19 16 7 5 VCC", "8 1 3, 0 3 GND", "5 4 10 8 V3", "6 5 1 1 UD+", "7 6 2 2 UD-", "3 2 8 6 TXD", "4 3 9 7 RXD", "11 9 5 NONE CTS#", "12 10 NONE NONE DSR#"]
+derived = "the columns are SSOP20, SOP16, ESSOP10, SOP8; page 4: 11 RI#, 12 DCD#, 13 DTR#, 14 RTS#, 15 R232"
+pads = { 1 = "GND", 2 = "TXD_A", 3 = "RXD_A", 4 = "V3", 5 = "DP", 6 = "DM", 7 = "NC", 8 = "NC", 9 = "CTS_A", 10 = "DSR_A", 11 = "RI_A", 12 = "DCD_A", 13 = "DTR_A", 14 = "RTS_A", 15 = "NC", 16 = "VCC" }
 
 [[package]]
 footprint = ["*SO*-8*", "*SOP8*"]
-[package.pads]
-1 = "DP"
-2 = "DM"
-3 = "GND"
-4 = "RTS_A"
-5 = "VCC"
-6 = "TXD_A"
-7 = "RXD_A"
-8 = "V3"
+page = 3
+source = "section 4, column SOP8; pad 4 is on page 4"
+quote = ["19 16 7 5 VCC", "8 1 3, 0 3 GND", "5 4 10 8 V3", "6 5 1 1 UD+", "7 6 2 2 UD-", "3 2 8 6 TXD", "4 3 9 7 RXD"]
+derived = "the columns are SSOP20, SOP16, ESSOP10, SOP8; page 4: 16 14 6 4 RTS#"
+pads = { 1 = "DP", 2 = "DM", 3 = "GND", 4 = "RTS_A", 5 = "VCC", 6 = "TXD_A", 7 = "RXD_A", 8 = "V3" }
 
 [[match]]
 when = [{ id = ["CH340C*", "CH340N*"] }]

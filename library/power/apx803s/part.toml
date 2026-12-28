@@ -3,6 +3,7 @@ description = "Open-drain reset supervisor, SOT-23"
 manufacturer = "Diodes Incorporated"
 parts = ["APX803S-29SA-7", "APX803S-31SA-7"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "tolerance of threshold and delay, reaction to short glitches"
 model = "Supervisor"
 params = { open_drain = true }
@@ -20,44 +21,124 @@ MR = ["MR*"]
 NC = ["CT", "NC*"]
 
 [rules]
-delay_ms = { value = 240, source = "electrical characteristics, reset timeout" }
+delay_ms = { value = 240, page = 3, source = "electrical characteristics, reset active timeout period, typical", quote = "APX803S-XX 140 240 280" }
+volts_max = { value = 5.5, page = 3, source = "recommended operating conditions", quote = "Supply Voltage 1.0 5.5 V" }
 
 [[package]]
 footprint = ["*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*", "", "*SC-70*", "*SOT-323*"]
+page = 2
+source = "pin descriptions, SA package; the SR package has pads 1 and 2 the other way round"
+quote = ["1 2 GND", "2 1 RESET", "3 3 VCC"]
 pads = { 1 = "GND", 2 = "RESET", 3 = "VDD" }
 
 [[match]]
-when = [{ id = ["APX803S-46*", "APX803-46*"] }]
-
+when = [{ id = ["APX803S-46SR*"] }]
 [match.rules]
-volts = { value = 4.63, source = "electrical characteristics, reset threshold at 25 C" }
+volts = { value = 4.63, page = 3, source = "electrical characteristics, reset threshold at 25 °C", quote = "APX803SXX-46 4.56 4.63 4.70" }
+[[match.package]]
+footprint = ["*SOT-23*", "*SOT23*", ""]
+page = 2
+source = "pin descriptions, SR package"
+quote = ["1 2 GND", "2 1 RESET", "3 3 VCC"]
+pads = { 1 = "RESET", 2 = "GND", 3 = "VDD" }
+
+[[match]]
+when = [{ id = ["APX803S-46*", "APX803-46*"] }]
+[match.rules]
+volts = { value = 4.63, page = 3, source = "electrical characteristics, reset threshold at 25 °C", quote = "APX803SXX-46 4.56 4.63 4.70" }
+
+[[match]]
+when = [{ id = ["APX803S-44SR*"] }]
+[match.rules]
+volts = { value = 4.38, page = 3, source = "electrical characteristics, reset threshold at 25 °C", quote = "APX803SXX-44 4.31 4.38 4.45" }
+[[match.package]]
+footprint = ["*SOT-23*", "*SOT23*", ""]
+page = 2
+source = "pin descriptions, SR package"
+quote = ["1 2 GND", "2 1 RESET", "3 3 VCC"]
+pads = { 1 = "RESET", 2 = "GND", 3 = "VDD" }
 
 [[match]]
 when = [{ id = ["APX803S-44*", "APX803-44*"] }]
-
 [match.rules]
-volts = { value = 4.38, source = "electrical characteristics, reset threshold at 25 C" }
+volts = { value = 4.38, page = 3, source = "electrical characteristics, reset threshold at 25 °C", quote = "APX803SXX-44 4.31 4.38 4.45" }
+
+[[match]]
+when = [{ id = ["APX803S-40SR*"] }]
+[match.rules]
+volts = { value = 4.0, page = 3, source = "electrical characteristics, reset threshold at 25 °C", quote = "APX803SXX-40 3.94 4.00 4.06" }
+[[match.package]]
+footprint = ["*SOT-23*", "*SOT23*", ""]
+page = 2
+source = "pin descriptions, SR package"
+quote = ["1 2 GND", "2 1 RESET", "3 3 VCC"]
+pads = { 1 = "RESET", 2 = "GND", 3 = "VDD" }
 
 [[match]]
 when = [{ id = ["APX803S-40*", "APX803-40*"] }]
-
 [match.rules]
-volts = { value = 4.0, source = "electrical characteristics, reset threshold at 25 C" }
+volts = { value = 4.0, page = 3, source = "electrical characteristics, reset threshold at 25 °C", quote = "APX803SXX-40 3.94 4.00 4.06" }
+
+[[match]]
+when = [{ id = ["APX803S-31SR*"] }]
+[match.rules]
+volts = { value = 3.08, page = 3, source = "electrical characteristics, reset threshold at 25 °C", quote = "VTH Reset Threshold APX803SXX-31 TA = +25°C 3.04 3.08 3.13 V" }
+[[match.package]]
+footprint = ["*SOT-23*", "*SOT23*", ""]
+page = 2
+source = "pin descriptions, SR package"
+quote = ["1 2 GND", "2 1 RESET", "3 3 VCC"]
+pads = { 1 = "RESET", 2 = "GND", 3 = "VDD" }
 
 [[match]]
 when = [{ id = ["APX803S-31*", "APX803-31*"] }]
-
 [match.rules]
-volts = { value = 3.08, source = "electrical characteristics, reset threshold at 25 C" }
+volts = { value = 3.08, page = 3, source = "electrical characteristics, reset threshold at 25 °C", quote = "VTH Reset Threshold APX803SXX-31 TA = +25°C 3.04 3.08 3.13 V" }
+
+[[match]]
+when = [{ id = ["APX803S-29SR*"] }]
+[match.rules]
+volts = { value = 2.93, page = 3, source = "electrical characteristics, reset threshold at 25 °C", quote = "APX803SXX-29 2.89 2.93 2.97" }
+[[match.package]]
+footprint = ["*SOT-23*", "*SOT23*", ""]
+page = 2
+source = "pin descriptions, SR package"
+quote = ["1 2 GND", "2 1 RESET", "3 3 VCC"]
+pads = { 1 = "RESET", 2 = "GND", 3 = "VDD" }
 
 [[match]]
 when = [{ id = ["APX803S-29*", "APX803-29*"] }]
-
 [match.rules]
-volts = { value = 2.93, source = "electrical characteristics, reset threshold at 25 C" }
+volts = { value = 2.93, page = 3, source = "electrical characteristics, reset threshold at 25 °C", quote = "APX803SXX-29 2.89 2.93 2.97" }
+
+[[match]]
+when = [{ id = ["APX803S-26SR*"] }]
+[match.rules]
+volts = { value = 2.63, page = 3, source = "electrical characteristics, reset threshold at 25 °C", quote = "APX803SXX-26 2.59 2.63 2.67" }
+[[match.package]]
+footprint = ["*SOT-23*", "*SOT23*", ""]
+page = 2
+source = "pin descriptions, SR package"
+quote = ["1 2 GND", "2 1 RESET", "3 3 VCC"]
+pads = { 1 = "RESET", 2 = "GND", 3 = "VDD" }
 
 [[match]]
 when = [{ id = ["APX803S-26*", "APX803-26*"] }]
-
 [match.rules]
-volts = { value = 2.63, source = "electrical characteristics, reset threshold at 25 C" }
+volts = { value = 2.63, page = 3, source = "electrical characteristics, reset threshold at 25 °C", quote = "APX803SXX-26 2.59 2.63 2.67" }
+
+[[match]]
+when = [{ id = ["APX803S-23SR*"] }]
+[match.rules]
+volts = { value = 2.25, page = 3, source = "electrical characteristics, reset threshold at 25 °C", quote = "APX803SXX-23 2.21 2.25 2.30" }
+[[match.package]]
+footprint = ["*SOT-23*", "*SOT23*", ""]
+page = 2
+source = "pin descriptions, SR package"
+quote = ["1 2 GND", "2 1 RESET", "3 3 VCC"]
+pads = { 1 = "RESET", 2 = "GND", 3 = "VDD" }
+
+[[match]]
+when = [{ id = ["APX803S-23*", "APX803-23*"] }]
+[match.rules]
+volts = { value = 2.25, page = 3, source = "electrical characteristics, reset threshold at 25 °C", quote = "APX803SXX-23 2.21 2.25 2.30" }

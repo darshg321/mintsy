@@ -52,7 +52,6 @@ pub const DMPULLDN: u8 = 1 << 6;
 pub const DPPULLDN: u8 = 1 << 7;
 // HCTL
 pub const BUSRST: u8 = 1 << 0;
-pub const FRMRST: u8 = 1 << 1;
 pub const SAMPLEBUS: u8 = 1 << 2;
 pub const SIGRSM: u8 = 1 << 3;
 // HRSL

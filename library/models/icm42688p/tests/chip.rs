@@ -205,13 +205,17 @@ fn fifo_packets() {
     b.wait(200 * MS);
     let count = b.transfer(&[0x2E | 0x80, 0, 0]);
     assert_eq!(u16::from_be_bytes([count[1], count[2]]), 2032, "6.3: 2 KB less one packet, the newest ones");
+    let lost = b.transfer(&[0x6C | 0x80, 0, 0]);
+    let lost = u16::from_le_bytes([lost[1], lost[2]]);
+    assert!((70..=76).contains(&lost), "200 packets for 127 places, low byte first (14.55, 14.56): {lost}");
 }
 
 fn finding_codes(b: &Bench) -> Vec<&'static str> {
     b.fabric.findings().iter().map(|f| f.kind.name()).collect()
 }
 
-/// 6.1 packet 4 and 6.4: 20-bit data at fixed ranges, 8192 LSB/g and 131 LSB/dps.
+/// 6.1 packet 4 (pages 36 and 38), 6.4 and 12.8 (page 58): 20-bit data at fixed ranges. The upper 18 bits are 8192 LSB/g,
+/// the upper 19 bits 131 LSB/dps, and the first 16 bits are what the data registers would say at 16 g and 2000 dps.
 #[test]
 fn high_resolution_fifo_packets() {
     let mut b = bench(json!({}));
@@ -235,8 +239,8 @@ fn high_resolution_fifo_packets() {
     for (axis, (g, dps)) in [(-7.5, -1500.0), (0.0, 0.03), (12.0, 100.0)].into_iter().enumerate() {
         let accel = wide(1 + 2 * axis, packet[17 + axis] >> 4);
         let gyro = wide(7 + 2 * axis, packet[17 + axis] & 0xF);
-        assert!((accel / 8192.0 - g).abs() < 5e-4 && accel % 4.0 == 0.0, "{accel}");
-        assert!((gyro / 131.072 - dps).abs() < 0.0077 && gyro % 2.0 == 0.0, "{gyro}");
+        assert!((accel / 4.0 / 8192.0 - g).abs() < 1e-4 && accel % 4.0 == 0.0, "{accel}");
+        assert!((gyro / 2.0 / 131.072 - dps).abs() < 0.0039 && gyro % 2.0 == 0.0, "{gyro}");
     }
     assert_eq!(i16::from_be_bytes([packet[13], packet[14]]), 1325, "16-bit temperature at 132.48 LSB per degree");
 }

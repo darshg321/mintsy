@@ -4,6 +4,7 @@ manufacturer = "Diodes Incorporated"
 parts = ["PAM8403DR", "PAM8403D", "PAM8403"]
 lcsc = ["C17337"]
 status = "tested"
+checked = "2026-12-28, by agent facts-a"
 leaves_out = "supply current of the sound, protection against shorts and heat, distortion, noise, corner frequency of the input capacitor"
 model = "SpeakerAmp"
 
@@ -24,19 +25,22 @@ VDD = ["VCC"]
 SHDN = ["SHND", "SD"]
 
 [rules]
-supply = { value = [2.5, 5.5], source = "recommended operating conditions" }
-supply_max = { value = 6.0, source = "absolute maximum ratings" }
-input_volts = { value = [0.4, 1.5], source = "electrical characteristics, enable and MUTE inputs" }
-gain = { value = 15.8, source = "maximum gain: 2 * 142k / 18k = 24 dB without resistors outside" }
-input_ohms = { value = 18000, source = "maximum gain: least RI" }
-rest_share = { value = 0.5, source = "input capacitor: quiescent voltage nominally 1/2 VDD" }
-rds_on = { value = 0.32, source = "electrical characteristics: 180 mOhm PMOS and 140 mOhm NMOS" }
-supply_amps = { value = 0.016, source = "electrical characteristics, quiescent current at 5 V" }
-enable_pull_up = { value = 100000, source = "mute and shutdown operation: internal pull-ups, no value given" }
-start_us = { value = 10000, source = "not in the data sheet, which says that the capacitor at VREF sets it; an assumption" }
+supply = { value = [2.5, 5.5], page = 4, source = "electrical characteristics", quote = "VDD Supply Voltage 2.5 5.5 V" }
+supply_max = { value = 6.0, page = 3, source = "absolute maximum ratings", quote = "Supply Voltage 6.0" }
+input_volts = { value = [0.4, 1.5], page = 4, source = "electrical characteristics, enable and MUTE inputs, the ends that hold for all", quote = ["VIL Enable Input Low Voltage VDD = 5.0V 0.7 0.4", "VIH Enable Input High Voltage VDD = 5.0V 1.5 1.4"] }
+gain = { value = 15.8, page = 7, source = "maximum gain, without resistors outside", quote = "The PAM8403 sets maximum RF =142kΩ, minimum R =18kΩ, so the maximum closed-gain is 24dB", derived = "2 x 142 k / 18 k = 15.8" }
+input_ohms = { value = 18000, page = 7, source = "maximum gain", quote = "minimum R =18kΩ" }
+rest_share = { value = 0.5, page = 8, source = "input capacitor", quote = "quiescent DC voltage (nominally 1/2 VDD)", derived = "1/2" }
+rds_on = { value = 0.32, page = 4, source = "electrical characteristics, typical", quote = ["PMOS 180", "NMOS 140"], derived = "180 + 140 mOhm, one of each in the way" }
+supply_amps = { value = 0.016, page = 4, source = "electrical characteristics at 5 V, typical", quote = ["VDD = 5.0V 16", "Quiescent Current VDD = 3.6V No Load 10 mA"], derived = "16 mA" }
+enable_pull_up = { value = 100000, page = 7, source = "mute and shutdown operation, without a figure; the ohms are an assumption", quote = ["The MUTE pin can be left floating due to the internal pull-up", "The SHDN pin can be left floating due to the internal pull-up"], derived = "no figure given, 100k taken" }
+start_us = { value = 10000, source = "not in the datasheet: it says that the capacitor at VREF sets it; an assumption" }
 
 [[package]]
 footprint = ["*SOP-16*", "*SOIC-16*", "*SO-16*"]
+page = 2
+source = "pin descriptions"
+quote = ["1 +OUT_L", "2 PGND", "3 -OUT_L", "4 PVDD", "5 MUTE", "6 VDD", "7 INL", "8 VREF", "9 NC", "10 INR", "11 GND", "12 SHND", "13 PVDD", "14 -OUT_R", "15 PGND", "16 +OUT_R"]
 pads = { 1 = "1OUT+", 2 = "PGND", 3 = "1OUT-", 4 = "PVDD", 5 = "MUTE", 6 = "VDD", 7 = "1IN+", 8 = "VREF", 9 = "NC", 10 = "2IN+", 11 = "GND", 12 = "SHDN", 13 = "PVDD", 14 = "2OUT-", 15 = "PGND", 16 = "2OUT+" }
 
 [[match]]

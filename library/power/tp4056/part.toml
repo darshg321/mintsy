@@ -4,6 +4,7 @@ manufacturer = "NanJing Top Power ASIC"
 parts = ["TP4056-42-ESOP8", "TP4056"]
 lcsc = ["C16581", "C725790"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "die temperature: with a voltage of 5 V and an empty cell it soon gives less than the set current; the voltage at PROG that shows the current"
 model = "LinearCharger"
 
@@ -18,24 +19,28 @@ VCC = ["VIN", "IN"]
 GND = ["EP", "PAD"]
 
 [rules]
-vin_min = { value = 3.7, source = "electrical characteristics, VUV" }
-lockout_hysteresis = { value = 0.2, source = "electrical characteristics, VUVHYS" }
-detect_volts = { value = 0.1, source = "electrical characteristics, VASD" }
-input_max = { value = 8.0, source = "absolute maximum ratings" }
-battery_max = { value = 7.0, source = "absolute maximum ratings, which print 0.7 V by mistake" }
-volts = { value = 4.2, source = "electrical characteristics, VFLOAT" }
-fast_from = { value = 2.9, source = "electrical characteristics, VTRIKL" }
-charge_factor = { value = 1100, source = "pin functions: IBAT = VPROG / RPROG * 1100 with VPROG = 1 V" }
-amps_max = { value = 1.0, source = "features" }
-precharge_share = { value = 0.13, source = "electrical characteristics: ITRIKL 130 mA at 1.1k" }
-done_share = { value = 0.13, source = "electrical characteristics: ITERM 130 mA at 1.1k" }
-recharge_drop = { value = 0.15, source = "electrical characteristics, VRECHRG" }
-switch_ohms = { value = 0.65, source = "electrical characteristics, RON" }
-supply_amps = { value = 0.00015, source = "electrical characteristics, ICC in charge mode" }
-temperature_share = { value = [0.45, 0.8], source = "electrical characteristics, VTEMP-L and VTEMP-H" }
+vin_min = { value = 3.7, page = 5, source = "electrical characteristics, VUV, typical", quote = "VCC UVLO Voltage VCC from low to high ● 3.5 3.7 3.9 V" }
+lockout_hysteresis = { value = 0.2, page = 5, source = "electrical characteristics, VUVHYS, typical", quote = "VCC UVLO Hysteresis ● 150 200 300 mV" }
+detect_volts = { value = 0.1, page = 5, source = "electrical characteristics, VASD, rising, typical", quote = "VCC-VBAT lockout VCC from low to high 60 100 140 mV" }
+detect_stop = { value = 0.03, page = 5, source = "electrical characteristics, VASD, falling, typical", quote = "VCC from high to low 5 30 50 mV" }
+input_max = { value = 8.0, page = 2, source = "absolute maximum ratings", quote = "Input Supply Voltage(VCC)：-0.3V～8V" }
+battery_max = { value = 7.0, page = 2, source = "absolute maximum ratings", quote = "BAT：-0.3V～0.7V", derived = "0.7 V is less than any cell has: taken as a misprint for 7 V" }
+volts = { value = 4.2, page = 5, source = "electrical characteristics, VFLOAT, typical", quote = "0℃≤TA≤85℃，IBAT=40mA 4.158 4.2 4.242 V" }
+fast_from = { value = 2.9, page = 5, source = "electrical characteristics, VTRIKL, typical", quote = "VTRIKL RPROG=1.1K, VBAT Rising 2.8 2.9 3.0 V" }
+charge_factor = { value = 1100, page = 7, source = "pin functions, PROG, with 1 V at PROG", quote = "IBAT=(VPROG/RPROG) • 1100" }
+amps_max = { value = 1.0, page = 2, source = "features", quote = "Programmable Charge Current Up to ... 1000mA" }
+precharge_share = { value = 0.13, page = 5, source = "electrical characteristics, ITRIKL, typical", quote = ["Trickle Charge Current VBAT<VTRIKL, RPROG=1.1K ● 120 130 140 mA", "RPROG=1.1K, Current Mode ● 850 1000 1150 mA"], derived = "130 mA / 1000 mA" }
+done_share = { value = 0.13, page = 5, source = "electrical characteristics, ITERM, typical; the text says one tenth", quote = ["current threshold RPROG=1.1K ● 120 130 140 mA", "RPROG=1.1K, Current Mode ● 850 1000 1150 mA"], derived = "130 mA / 1000 mA" }
+recharge_drop = { value = 0.15, page = 5, source = "electrical characteristics, VRECHRG, typical", quote = "VFLOAT-VRECHRG 100 150 200 mV" }
+switch_ohms = { value = 0.65, page = 5, source = "electrical characteristics, RON, typical", quote = "FET “ON” （between 650 mΩ" }
+supply_amps = { value = 0.00015, page = 5, source = "electrical characteristics, ICC in charge mode, typical", quote = "Charge Mode, RPROG = 1.1K ● 150 500 μA" }
+temperature_share = { value = [0.45, 0.8], page = 7, source = "pin functions, TEMP", quote = "TEMP pin’s voltage is below 45% or above ... 80% of supply voltage VIN" }
 
 [[package]]
 footprint = ["*SOP-8*", "*SOIC-8*", "*SO-8*"]
+page = 7
+source = "pin functions; the pad under the chip is not described"
+quote = ["TEMP (Pin 1)", "PROG (Pin 2)", "GND (Pin3)", "Vcc (Pin 4)", "BAT (Pin5)", "STDBY (Pin6)", "CHRG (Pin7)", "CE (Pin8)"]
 pads = { 1 = "TEMP", 2 = "PROG", 3 = "GND", 4 = "VCC", 5 = "BAT", 6 = "STDBY", 7 = "CHRG", 8 = "CE", 9 = "GND" }
 
 [[match]]

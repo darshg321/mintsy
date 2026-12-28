@@ -4,6 +4,7 @@ manufacturer = "STMicroelectronics"
 parts = ["ST25DV04KC-IE6S3", "ST25DV16KC-IE6S3", "ST25DV64KC-IE6S3", "ST25DV04KC-IE8T3"]
 lcsc = ["C3304276"]
 status = "tested"
+checked = "2026-12-28, by agent facts-a"
 leaves_out = "radio waves (a phone is a setting: it reads, writes and exchanges messages without passwords), Manage GPO, I2C timeouts, collisions between radio and I2C, 10 and 12 pin packages, wear"
 model = "ST25DVxxKC"
 
@@ -20,21 +21,24 @@ V_EH = ["VEH", "V-EH", "EH"]
 GPO = ["GPO*"]
 
 [rules]
-supply = { value = [1.8, 5.5], source = "table 246" }
-supply_max = { value = 6.5, source = "table 245" }
-signal_headroom = { value = 1.0, source = "table 249: VIH up to VCC + 1 V" }
-input_levels = { value = [0.3, 0.75], source = "table 249: VIL and VIH as shares of VCC at 3.3 V" }
-i2c_addresses = { value = [83, 87, 80, 84], source = "tables 89 and 91: user memory, system area, RFSwitchOn, RFSwitchOff" }
-start_up_us = { value = 600, source = "table 251, tbootDC" }
-write_us = { value = 5000, source = "table 251, tW, maximum; no typical value" }
-harvest_volts = { value = 3.0, source = "no figure in the datasheet: the output is not regulated" }
-revision = { value = 0, source = "table 88 leaves it open" }
-bytes = { value = 512, source = "table 5" }
-ic_reference = { value = 80, source = "tables 84 and 86" }
+supply = { value = [1.8, 5.5], page = 142, source = "table 246", quote = "VCC Supply voltage 1.8 5.5 V" }
+supply_max = { value = 6.5, page = 141, source = "table 245", quote = "VCC I2C supply voltage - 0.50 6.5 V" }
+signal_headroom = { value = 1.0, page = 144, source = "table 249, VIH", quote = "VIH Input high voltage (SDA, SCL) VCC = 3.3 V 0.75 VCC - VCC+ 1 V", derived = "1 V above VCC" }
+input_levels = { value = [0.3, 0.75], page = 143, source = "table 249: VIL and VIH as shares of VCC; 0.25 for VIL at 1.8 V, and VIH stands on page 144", quote = "VIL Input low voltage (SDA, SCL) VCC = 3.3 V -0.45 - 0.3 VCC V", derived = "page 144: VIH Input high voltage (SDA, SCL) 0.75 VCC" }
+i2c_addresses = { value = [83, 87, 81, 85], page = 69, source = "table 89 with the code 1010 and E0 = 1 of table 91: user memory, system area, RFSwitchOn, RFSwitchOff", quote = ["User memory 0 1 1/0", "System memory 1 1 1/0", "I2C RFSwitchOn 0 0 0", "I2C RFSwitchOff 1 0 0"], derived = "1010 E2 E1 E0 with E0 = 1: 1010011 = 83, 1010111 = 87, 1010001 = 81, 1010101 = 85" }
+start_up_us = { value = 600, page = 146, source = "table 251", quote = "tbootDC - RF OFF and LPD = 0(1) - 0.6 ms" }
+write_us = { value = 5000, page = 146, source = "table 251, maximum; no typical value", quote = "tW - I²C write time (9) - 5 ms" }
+harvest_volts = { value = 3.0, source = "not in the datasheet: it gives no figure, the output is not regulated" }
+revision = { value = 0, source = "not in the datasheet: table 88 leaves it open" }
+bytes = { value = 512, page = 15, source = "table 5", quote = "ST25DV04KC 007Fh 01FFh 0Fh", derived = "the last byte is 1FF hex, so 512" }
+ic_reference = { value = 80, page = 65, source = "table 84, and product code in table 86", quote = "ST25DV04KC-IE: 50h", derived = "50 hex = 80" }
 supply_ua = { value = 76, page = 143, source = "ICC1_PON at 3.3 V, typical", quote = "VCC = 3.3 V - 76 100 µA" }
 
 [[package]]
 footprint = ["*SO-8*", "*SOIC-8*", "*SOP-8*", "*DFN-8*", "*SON-8*"]
+page = 5
+source = "figure 2"
+quote = ["V_EH 1", "AC0 2", "AC1 3", "VSS 4", "5 SDA", "6 SCL", "7 GPO", "8 VCC"]
 pads = { 1 = "V_EH", 2 = "AC0", 3 = "AC1", 4 = "GND", 5 = "SDA", 6 = "SCL", 7 = "GPO", 8 = "VDD", 9 = "EP" }
 
 [[match]]
@@ -43,11 +47,11 @@ when = [{ id = ["ST25DV04KC-IE*", "ST25DV04KC"] }]
 [[match]]
 when = [{ id = ["ST25DV16KC-IE*", "ST25DV16KC"] }]
 [match.rules]
-bytes = { value = 2048, source = "table 5" }
-ic_reference = { value = 81, source = "tables 84 and 86" }
+bytes = { value = 2048, page = 15, source = "table 5", quote = "ST25DV16KC 01FFh 07FFh 3Fh", derived = "the last byte is 7FF hex, so 2048" }
+ic_reference = { value = 81, page = 65, source = "table 84, and product code in table 86", quote = "ST25DV16KC-IE: 51h", derived = "51 hex = 81" }
 
 [[match]]
 when = [{ id = ["ST25DV64KC-IE*", "ST25DV64KC"] }]
 [match.rules]
-bytes = { value = 8192, source = "table 5" }
-ic_reference = { value = 81, source = "tables 84 and 86" }
+bytes = { value = 8192, page = 15, source = "table 5", quote = "ST25DV64KC 07FFh 1FFFh FFh", derived = "the last byte is 1FFF hex, so 8192" }
+ic_reference = { value = 81, page = 65, source = "table 84, and product code in table 86", quote = "ST25DV64KC-IE: 51h", derived = "51 hex = 81" }

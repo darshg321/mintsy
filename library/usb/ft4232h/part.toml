@@ -4,6 +4,7 @@ description = "USB 2.0 high speed to four serial ports, two of them with MPSSE (
 manufacturer = "FTDI"
 parts = ["FT4232HL-REEL", "FT4232HL", "FT4232HQ-REEL", "FT4232HQ"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "the configuration EEPROM, the strobes of the bit-bang modes, received breaks, suspend and wake-up"
 model = "Ftdi"
 
@@ -12,6 +13,12 @@ title = "DS_FT4232H"
 revision = "2.6"
 url = "https://store.comet.bg/download-file.php?id=19470"
 sha256 = "19462d37a9d1e484548d09172facc361513ce4569f2a63b7b1519ebbf717bca1"
+
+[[datasheet]]
+title = "AN_108"
+revision = "1.5"
+url = "https://www.ftdichip.com/Support/Documents/AppNotes/AN_108_Command_Processor_for_MPSSE_and_MCU_Host_Bus_Emulation_Modes.pdf"
+sha256 = "328dc52a180521c1a1af152d860fc138e55212d3e7a260e4f8b99380b3eac915"
 
 [functions]
 ADBUS0 = ["TXD_A", "TXDA", "ATXD"]
@@ -48,89 +55,32 @@ DDBUS6 = ["DCD_D", "DCDD", "DDCD"]
 DDBUS7 = ["RI_D", "RID", "DRI"]
 
 [rules]
-rails = { value = { VCORE = [1.62, 1.98], VCCIO = [2.97, 3.63], VPHY = [3.0, 3.6], VPLL = [3.0, 3.6] }, source = "table 5.2, operating voltages" }
-regulator_input = { value = [3.0, 3.6], source = "table 5.2, operating voltages" }
-regulator_volts = { value = 1.8, source = "table 5.2, operating voltages" }
-crystal_hz = { value = 12000000, source = "section 4.2, UTMI PHY" }
-reference_ohms = { value = 12000, source = "pin description of REF" }
-buses = { value = [["ADBUS", ""], ["BDBUS", ""], ["CDBUS", ""], ["DDBUS", ""]], source = "table 3.1" }
-usb_id = { value = [0x0403, 0x6011], source = "table 7.1" }
-release = { value = 0x0800, source = "table 7.1" }
-manufacturer = { value = "FTDI", source = "table 7.1" }
-product = { value = "Quad RS232-HS", source = "table 7.1" }
-max_milliamps = { value = 500, source = "table 7.1" }
-packet = { value = 512, source = "USB 2.0, 5.8.3: bulk endpoints at high speed" }
-fifo_bytes = { value = [2048, 2048], source = "section 4.2, 2 Kbytes per channel each way" }
-mpsse_channels = { value = 2, source = "features: channel A and channel B" }
-pin_volts_max = { value = 5.8, source = "table 5.1, bidirectional pins" }
+rails = { value = { VCORE = [1.62, 1.98], VCCIO = [2.97, 3.63], VPHY = [3.0, 3.6], VPLL = [3.0, 3.6] }, page = 25, source = "table 5.2; VPHY and VPLL on page 26", quote = ["VCORE 1.62 1.80 1.98 V", "VCCIO* 2.97 3.30 3.63 V"], derived = "VPHY and VPLL: 3.0 3.3 3.6 V" }
+regulator_input = { value = [3.0, 3.6], page = 25, source = "table 5.2, VREGIN", quote = "VREGIN 3.00 3.30 3.60 V" }
+regulator_volts = { value = 1.8, page = 25, source = "table 5.2, VREGOUT, typical", quote = "1.71 1.80 1.89 V" }
+crystal_hz = { value = 12000000, page = 18, source = "section 4.2, UTMI PHY", quote = "A 12 MHz crystal should be connected to the OSCI" }
+usb_id = { value = [0x0403, 0x6011], page = 34, source = "table 7.1, default without EEPROM", quote = ["USB Vendor ID (VID) 0403h", "USB Product UD (PID) 6011h"] }
+release = { value = 0x0800, page = 34, source = "table 7.1", quote = "bcd Device 0800h" }
+manufacturer = { value = "FTDI", page = 34, source = "table 7.1", quote = "Manufacturer Name FTDI" }
+product = { value = "Quad RS232-HS", page = 34, source = "table 7.1", quote = "Product Description Quad RS232-HS" }
+max_milliamps = { value = 500, page = 34, source = "table 7.1", quote = "Max Bus Power Current 500mA" }
+packet = { value = 512, source = "not in the datasheet: USB 2.0, 5.8.3, bulk endpoints at high speed" }
+fifo_bytes = { value = [2048, 2048], page = 17, source = "section 4.2, per channel each way", quote = "2kbytes Tx and Rx data buffers per channel", derived = "2 * 1024" }
+buses = { value = [["ADBUS", ""], ["BDBUS", ""], ["CDBUS", ""], ["DDBUS", ""]], page = 8, source = "table 3.1", quote = ["16 ADBUS0", "26 BDBUS0", "38 CDBUS0", "48 DDBUS0"] }
+mpsse_channels = { value = 2, page = 1, source = "features", quote = "(MPSSE) on channel A and channel B", derived = "two" }
+reference_ohms = { value = 12000, page = 9, source = "pin description of REF", quote = "connect via a 12K Ohm resistor @ 1% to GND" }
+pin_volts_max = { value = 5.8, page = 25, source = "table 5.1, bidirectional pins", quote = "-0.3 to +5.8 V" }
+pull_up_ohms = { value = 75000, page = 26, source = "table 5.3, input pull-up, typical", quote = "Rpu 40 75 190 KΩ" }
+supply_vregin_ua = { value = 70000, page = 25, source = "table 5.2, core supply current Icc1, normal operation, typical", quote = "Icc1 --- 70 --- mA" }
+supply_vphy_ua = { value = 30000, page = 26, source = "PHY operating supply current, high speed, typical", quote = "Iccphy --- 30 60 mA" }
 
 [[package]]
 footprint = ["*LQFP-64*", "*LQFP64*", "*QFN-64*", "*QFN64*"]
-[package.pads]
-1 = "GND"
-2 = "OSCI"
-3 = "OSCO"
-4 = "VPHY"
-5 = "GND"
-6 = "REF"
-7 = "DM"
-8 = "DP"
-9 = "VPLL"
-10 = "GND"
-11 = "GND"
-12 = "VCORE"
-13 = "TEST"
-14 = "RESET"
-15 = "GND"
-16 = "ADBUS0"
-17 = "ADBUS1"
-18 = "ADBUS2"
-19 = "ADBUS3"
-20 = "VCCIO"
-21 = "ADBUS4"
-22 = "ADBUS5"
-23 = "ADBUS6"
-24 = "ADBUS7"
-25 = "GND"
-26 = "BDBUS0"
-27 = "BDBUS1"
-28 = "BDBUS2"
-29 = "BDBUS3"
-30 = "BDBUS4"
-31 = "VCCIO"
-32 = "BDBUS5"
-33 = "BDBUS6"
-34 = "BDBUS7"
-35 = "GND"
-36 = "SUSPEND"
-37 = "VCORE"
-38 = "CDBUS0"
-39 = "CDBUS1"
-40 = "CDBUS2"
-41 = "CDBUS3"
-42 = "VCCIO"
-43 = "CDBUS4"
-44 = "CDBUS5"
-45 = "CDBUS6"
-46 = "CDBUS7"
-47 = "GND"
-48 = "DDBUS0"
-49 = "VREGOUT"
-50 = "VREGIN"
-51 = "GND"
-52 = "DDBUS1"
-53 = "DDBUS2"
-54 = "DDBUS3"
-55 = "DDBUS4"
-56 = "VCCIO"
-57 = "DDBUS5"
-58 = "DDBUS6"
-59 = "DDBUS7"
-60 = "PWREN"
-61 = "EEDATA"
-62 = "EECLK"
-63 = "EECS"
-64 = "VCORE"
+page = 8
+source = "table 3.1; memory interface, supplies in table 3.2 and common pins in table 3.3, page 9"
+quote = ["16 ADBUS0", "17 ADBUS1", "18 ADBUS2", "19 ADBUS3", "21 ADBUS4", "22 ADBUS5", "23 ADBUS6", "24 ADBUS7", "26 BDBUS0", "27 BDBUS1", "28 BDBUS2", "29 BDBUS3", "30 BDBUS4", "32 BDBUS5", "33 BDBUS6", "34 BDBUS7", "38 CDBUS0", "39 CDBUS1", "40 CDBUS2", "41 CDBUS3", "43 CDBUS4", "44 CDBUS5", "45 CDBUS6", "46 CDBUS7", "48 DDBUS0", "52 DDBUS1", "53 DDBUS2", "54 DDBUS3", "55 DDBUS4", "57 DDBUS5", "58 DDBUS6", "59 DDBUS7", "60 PWREN#", "36 SUSPEND#"]
+derived = "page 9: VCORE 12, 37, 64; VCCIO 20, 31, 42, 56; VPLL 9; VPHY 4; VREGIN 50; VREGOUT 49; AGND 10; GND 1, 5, 11, 15, 25, 35, 47, 51; OSCI 2; OSCO 3; REF 6; DM 7; DP 8; TEST 13; RESET# 14; EECS 63; EECLK 62; EEDATA 61"
+pads = { 1 = "GND", 2 = "OSCI", 3 = "OSCO", 4 = "VPHY", 5 = "GND", 6 = "REF", 7 = "DM", 8 = "DP", 9 = "VPLL", 10 = "GND", 11 = "GND", 12 = "VCORE", 13 = "TEST", 14 = "RESET", 15 = "GND", 16 = "ADBUS0", 17 = "ADBUS1", 18 = "ADBUS2", 19 = "ADBUS3", 20 = "VCCIO", 21 = "ADBUS4", 22 = "ADBUS5", 23 = "ADBUS6", 24 = "ADBUS7", 25 = "GND", 26 = "BDBUS0", 27 = "BDBUS1", 28 = "BDBUS2", 29 = "BDBUS3", 30 = "BDBUS4", 31 = "VCCIO", 32 = "BDBUS5", 33 = "BDBUS6", 34 = "BDBUS7", 35 = "GND", 36 = "SUSPEND", 37 = "VCORE", 38 = "CDBUS0", 39 = "CDBUS1", 40 = "CDBUS2", 41 = "CDBUS3", 42 = "VCCIO", 43 = "CDBUS4", 44 = "CDBUS5", 45 = "CDBUS6", 46 = "CDBUS7", 47 = "GND", 48 = "DDBUS0", 49 = "VREGOUT", 50 = "VREGIN", 51 = "GND", 52 = "DDBUS1", 53 = "DDBUS2", 54 = "DDBUS3", 55 = "DDBUS4", 56 = "VCCIO", 57 = "DDBUS5", 58 = "DDBUS6", 59 = "DDBUS7", 60 = "PWREN", 61 = "EEDATA", 62 = "EECLK", 63 = "EECS", 64 = "VCORE" }
 
 [[match]]
 when = [{ id = ["FT4232HL*", "FT4232HQ*"] }]
