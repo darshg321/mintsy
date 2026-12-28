@@ -133,7 +133,7 @@ byitself)
     boardsim stop > /dev/null
     ok "by itself: not when it is switched off, and a disk only when somebody asks" ;;
 acts)
-    inputs() { ls /dev/input /sys/class/hidraw 2> /dev/null; }
+    inputs() { ls -d /dev/input/event* /sys/class/hidraw/* 2> /dev/null; }
     there=$(inputs) disks=$(ls /sys/block)
     within boardsim load "$2" --temporary > /tmp/load 2>&1 || fail "load: $(tail -3 /tmp/load)"
     boardsim program U1 "$3" > /dev/null
