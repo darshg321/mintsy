@@ -55,6 +55,10 @@ impl Simulation {
         crate::library::unpack();
         Self(Far::new())
     }
+    /// While nobody waits for anything: what the first board needs.
+    pub fn warm(&self) {
+        self.0.warm();
+    }
     /// A message from the window or the storage.
     pub fn order(&mut self, message: &[u8]) {
         if let Ok(parcel) = Parcel::unpack(message) {

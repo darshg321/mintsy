@@ -52,6 +52,12 @@ impl Far {
         }
     }
 
+    /// Reads the library, which the first board would have to wait for otherwise.
+    pub fn warm(&self) {
+        let given = json!({ "text": "resistor" });
+        let _ = self.desk.call("parts search", given.as_object().cloned().unwrap_or_default());
+    }
+
     /// Does what the window wants.
     pub fn order(&mut self, parcel: Parcel) {
         let head = &parcel.head;

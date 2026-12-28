@@ -74,7 +74,7 @@ async function start({ program, keep, aside }) {
   await init({ module_or_path: program });
   simulation = new Simulation();
   if (aside) return do_aside(aside);
-  if (!keep) return say({ ready: true });
+  if (!keep) return be_ready();
   try {
     // only one tab of this page at a time writes files
     const is_ours = await new Promise(resolve => {
@@ -92,7 +92,11 @@ async function start({ program, keep, aside }) {
   } catch (error) {
     say({ unsaved: String(error) });
   }
+  be_ready();
+}
+function be_ready() {
   say({ ready: true });
+  attempt(() => simulation.warm());
 }
 
 onmessage = ({ data }) => {
