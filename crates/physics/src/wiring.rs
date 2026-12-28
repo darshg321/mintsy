@@ -164,6 +164,7 @@ impl Wiring {
             }
         }
         wiring.couple(lines, &laid);
+        wiring.couple_layers(lines, &laid);
         wiring
     }
 
@@ -267,6 +268,48 @@ impl Wiring {
                     henry: henry * length,
                     delay: self.groups[one.group].circuit.wires[one.wire].delay,
                 });
+            }
+        }
+    }
+
+    /// The same for traces on different layers without an area between them.
+    fn couple_layers(&mut self, lines: &Lines, laid: &[Laid]) {
+        let mut on_track: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for (index, one) in laid.iter().enumerate() {
+            on_track.entry(one.track).or_default().push(index);
+        }
+        for (track, wires) in &on_track {
+            for company in lines.copper.along_with(*track) {
+                let Some(others) = on_track.get(&company.track) else { continue };
+                let Some((farad, henry)) = lines.mutual_behind(*track, &company) else { continue };
+                for one in wires.iter().map(|index| &laid[*index]) {
+                    let (from, to) = (one.from_mm.max(company.from_mm), one.to_mm.min(company.to_mm));
+                    if to - from < 0.1 {
+                        continue;
+                    }
+                    let middle = lines.copper.along(*track, f64::midpoint(from, to));
+                    let far = |index: &&usize| {
+                        let other = &laid[**index];
+                        lines.copper.along(company.track, f64::midpoint(other.from_mm, other.to_mm)).distance(middle)
+                            - (other.to_mm - other.from_mm) / 2.0
+                    };
+                    let nearest = others.iter().min_by(|a, b| far(a).total_cmp(&far(b))).map(|index| &laid[*index]);
+                    let Some(other) = nearest.filter(|other| other.group != one.group) else { continue };
+                    let length = (to - from) * MM;
+                    // less than half a millivolt for a fast edge of one volt
+                    if farad * length < 5e-15 && henry * length < 20e-12 {
+                        continue;
+                    }
+                    let wire = &self.groups[one.group].circuit.wires[one.wire];
+                    self.couplings.push(Coupling {
+                        one: (one.group, one.wire),
+                        other: (other.group, other.wire),
+                        turned: company.turned,
+                        farad: farad * length,
+                        henry: henry * length,
+                        delay: wire.delay * (to - from) / (one.to_mm - one.from_mm).max(1e-6),
+                    });
+                }
             }
         }
     }

@@ -1,5 +1,5 @@
 //! Traces as transmission lines: impedance, delay, coupling, from the cross-section that the board really has at each place.
-use crate::copper::{Beside, Copper, Neighbour, Stretch};
+use crate::copper::{Beside, Company, Copper, Neighbour, Stretch};
 use crate::field::{self, Conductor, Dielectric, Section, Solved, Wave};
 use crate::matter::{COPPER, MM};
 use crate::method::Method;
@@ -24,6 +24,8 @@ pub struct Cut {
     /// Gap to a ground area beside the traces on the same layer.
     pub left_ground: Option<f64>,
     pub right_ground: Option<f64>,
+    /// One more trace on another layer: that layer, its width, and how far its middle lies to the right of that of the first one.
+    pub behind: Option<(usize, f64, f64)>,
 }
 
 /// If nothing at all is near that could carry the return current, it is taken to flow this far away. The inductance grows only with
@@ -80,6 +82,12 @@ impl Stack {
             at += width + cut.gaps.get(index).copied().unwrap_or(0.0);
         }
         // three times as wide as what it guards is as good as endless
+        if let Some((layer, width, aside)) = cut.behind {
+            let foil = *self.foils.get(layer).filter(|_| layer != cut.layer)?;
+            let bottom = height(if flipped { foil.depth_mm } else { foil.depth_mm + foil.thickness_mm });
+            let left = cut.widths[0] / 2.0 + aside - width / 2.0;
+            conductors.push(Conductor { bottom, thickness: foil.thickness_mm, ..trace(left, left + width, false) });
+        }
         let ground = |gap: f64| (3.0 * (at + 2.0 * gap)).max(1.0);
         if let Some(gap) = cut.left_ground {
             conductors.push(trace(-gap - ground(gap), -gap, true));
@@ -293,8 +301,11 @@ impl<'a> Lines<'a> {
                 let sides = sides.filter(|net| nets.contains(net));
                 cuts.extend(sides.filter_map(|side| self.pair_cut(track, stretch, side)).map(|(cut, _)| cut));
             }
+            let is_named = |company: &&Company| copper.layout.tracks[company.track].net.is_some_and(|net| nets.contains(&net));
+            let company = copper.along_with(track);
+            cuts.extend(company.iter().filter(is_named).filter_map(|company| self.behind(track, company)));
             if let Ok(mut found) = found.lock() {
-                found.extend(cuts.into_iter().map(|cut| (key(&cut, cut.widths.len() > 1), cut)));
+                found.extend(cuts.into_iter().map(|cut| (key(&cut, is_rough(&cut)), cut)));
             }
             if index % 64 == 0 {
                 progress(LOOKING * index as f64 / tracks.len() as f64);
@@ -307,7 +318,7 @@ impl<'a> Lines<'a> {
         let cuts: Vec<(Vec<i64>, Cut)> = cuts.into_iter().collect();
         shared(cuts.len(), &|index| {
             let (key, cut) = &cuts[index];
-            let found = self.solve_quickly(cut, cut.widths.len() > 1);
+            let found = self.solve_quickly(cut, is_rough(cut));
             if let Ok(mut solved) = self.solved.lock() {
                 solved.insert(key.clone(), found);
             }
@@ -327,6 +338,7 @@ impl<'a> Lines<'a> {
             below: around.below.map(|plane| plane.layer),
             left_ground: beside(around.left, near),
             right_ground: beside(around.right, near),
+            behind: None,
         }
     }
 
@@ -357,6 +369,35 @@ impl<'a> Lines<'a> {
     pub fn mutual(&self, track: usize, around: &Stretch, other: NetId) -> Option<(f64, f64)> {
         let (cut, _) = self.pair_cut(track, around, other)?;
         let solved = self.solve(&cut, true)?;
+        Some((solved.capacitance[0][1].abs(), solved.inductance[0][1].abs()))
+    }
+
+    /// The section of a track with one on another layer. `None` if an area lies on the layer of the other one there: that takes the field.
+    fn behind(&self, track: usize, company: &Company) -> Option<Cut> {
+        let copper = self.copper;
+        let (own, other) = (&copper.layout.tracks[track], &copper.layout.tracks[company.track]);
+        let middle = f64::midpoint(company.from_mm, company.to_mm);
+        let around = self.around(track).iter().find(|stretch| stretch.to_mm > middle)?;
+        let at = copper.along(track, middle);
+        let layers = copper.raster.layers.len();
+        let below = (other.layer + 1..layers).find(|layer| copper.raster.net(*layer, at).is_some());
+        let single = self.cut(own.layer, own.width, around);
+        let coarse = |gap: Option<f64>| gap.map(|gap| in_steps(gap, 0.4));
+        // a third of the mean width is fine enough
+        let step = (own.width + other.width) / 6.0;
+        let aside = (company.offset_mm.abs() / step).round() * step;
+        Some(Cut {
+            below,
+            left_ground: coarse(single.left_ground),
+            right_ground: coarse(single.right_ground),
+            behind: Some((other.layer, other.width, aside)),
+            ..single
+        })
+    }
+
+    /// Mutual capacitance and inductance per metre of a track and one on another layer that runs along with it.
+    pub fn mutual_behind(&self, track: usize, company: &Company) -> Option<(f64, f64)> {
+        let solved = self.solve(&self.behind(track, company)?, true)?;
         Some((solved.capacitance[0][1].abs(), solved.inductance[0][1].abs()))
     }
 
@@ -417,6 +458,11 @@ fn shared(count: usize, work: &(dyn Fn(usize) + Sync)) {
     });
 }
 
+/// Of sections with two traces only the coupling is wanted when a whole board is prepared.
+fn is_rough(cut: &Cut) -> bool {
+    cut.widths.len() > 1 || cut.behind.is_some()
+}
+
 /// Sections with the same key are the same to a micrometre.
 fn key(cut: &Cut, rough: bool) -> Vec<i64> {
     let micro = |mm: Option<f64>| mm.map_or(-1, |mm| (mm * 1000.0).round() as i64);
@@ -430,6 +476,9 @@ fn key(cut: &Cut, rough: bool) -> Vec<i64> {
         micro(cut.right_ground),
     ];
     key.extend(cut.widths.iter().chain(&cut.gaps).map(|mm| micro(Some(*mm))));
+    if let Some((layer, width, aside)) = cut.behind {
+        key.extend([-7, layer as i64, micro(Some(width)), micro(Some(aside))]);
+    }
     key
 }
 
@@ -477,6 +526,31 @@ mod tests {
         let coplanar = Cut { left_ground: Some(30.0 * MIL), right_ground: Some(30.0 * MIL), ..single };
         let width = stack.width_for(50.0, 0.1, &coplanar).unwrap();
         assert!((width / (83.0 * MIL) - 1.0).abs() < 0.10, "{:.1} mil", width / MIL);
+    }
+
+    #[test]
+    fn traces_on_two_layers_couple_as_two_wires_over_a_plane() {
+        // thin wires at heights h1 and h2, s apart: µ0/4π · ln(((h1 + h2)² + s²) / ((h1 - h2)² + s²)) (Paul, Analysis of Multiconductor Transmission
+        // Lines, 5.2)
+        let foil = |depth_mm: f64| Foil { thickness_mm: 0.018, depth_mm };
+        let sheet = |from_mm: f64, to_mm: f64| Sheet { from_mm, to_mm, er: 4.4, loss: 0.02 };
+        let stack = Stack {
+            foils: vec![foil(0.0), foil(0.518), foil(0.836)],
+            sheets: vec![sheet(0.018, 0.518), sheet(0.536, 0.836)],
+            mask: None,
+            height_error: 0.1,
+            er_error: 0.05,
+            assumed: Vec::new(),
+        };
+        for aside in [0.0, 0.5, 1.5] {
+            let cut = Cut { layer: 0, widths: vec![0.1], below: Some(2), behind: Some((1, 0.1, aside)), ..Cut::default() };
+            let section = Section { fineness: -2, ..stack.section(&cut).unwrap() };
+            let found = section.solve().unwrap().inductance[0][1];
+            let (high, low) = (0.827, 0.309);
+            let square = |x: f64| x * x;
+            let known = 1e-7 * ((square(high + low) + square(aside)) / (square(high - low) + square(aside))).ln();
+            assert!((found / known - 1.0).abs() < 0.12, "{aside} mm: {found:.3e} {known:.3e}");
+        }
     }
 
     #[test]

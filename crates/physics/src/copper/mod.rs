@@ -5,7 +5,7 @@ mod under;
 
 pub use graph::{Graph, Joint, Kind, Piece, Touch};
 pub use raster::{Beside, Cell, Raster};
-pub use under::{Break, Broken, Neighbour, Plane, Stretch};
+pub use under::{Break, Broken, Company, Neighbour, Plane, Stretch};
 
 use crate::stack::{Assumption, Stack};
 use kicad::layout::{Bounds, Point, Shape};

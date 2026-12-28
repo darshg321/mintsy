@@ -181,6 +181,34 @@ impl Edges {
         }
     }
 
+    /// Tracks whose middle passes a point within a distance: index, the nearest point of the middle, and its direction there.
+    pub fn tracks_near(&self, at: Point, reach: f64) -> Vec<(usize, Point, Point)> {
+        let mut found: Vec<(usize, Point, Point)> = Vec::new();
+        for square in self.squares(at, at, reach) {
+            for edge in self.squares[square].iter().map(|index| &self.all[*index as usize]) {
+                let Some(track) = edge.track.map(|track| track as usize) else { continue };
+                let (x, y) = (edge.b.x - edge.a.x, edge.b.y - edge.a.y);
+                let length = x.hypot(y);
+                if length == 0.0 {
+                    continue;
+                }
+                let along = ((at.x - edge.a.x) * x + (at.y - edge.a.y) * y) / (length * length);
+                let foot = Point::new(edge.a.x + along * x, edge.a.y + along * y);
+                // only where it really runs beside the point
+                if !(0.0..=1.0).contains(&along) || foot.distance(at) > reach {
+                    continue;
+                }
+                let direction = Point::new(x / length, y / length);
+                match found.iter_mut().find(|(known, ..)| *known == track) {
+                    Some(known) if known.1.distance(at) <= foot.distance(at) => {}
+                    Some(known) => *known = (track, foot, direction),
+                    None => found.push((track, foot, direction)),
+                }
+            }
+        }
+        found
+    }
+
     /// The first copper of another net when looking from a point in a direction (of length 1).
     pub fn look(&self, from: Point, direction: Point, reach: f64, own: Option<usize>) -> Option<Seen> {
         let to = Point::new(from.x + direction.x * reach, from.y + direction.y * reach);

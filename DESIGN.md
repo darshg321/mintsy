@@ -860,7 +860,7 @@ number, range (about nine cases of ten), unit, `Method` with `title`, `source`, 
 | `direct` | network of tracks, vias and areas (finite elements, small at pads and edges), solved exactly: resistance between pads, flow, density of current, heat |
 | `heat`, `spread` | rise and capacity of tracks and vias by the curves of IPC-2152, times what planes, board and length change; a thermal pad to the air |
 | `field`, `line`, `way`, `feed` | cross-sections by the method of moments (5 ms, 0.5 %; for whole boards a quicker mesh, 2 %); lines and pairs of the board or of any stackup, width for an impedance; the way from pad to pad, skew, match of a feed line, capacitance of a net |
-| `transient`, `wiring` | nets as circuits of lines, over series parts; `answer`: what an edge of a volt does at every pad, on the neighbours, in the driver, and its magnetic moment |
+| `transient`, `wiring` | nets as circuits of lines, over series parts; `answer`: what an edge of a volt does at every pad, on the neighbours, in the driver, and its magnetic moment; traces on different layers couple too if no area lies between them; `pair_eye`: the worst eye of a pair |
 | `supply`, `rail`, `capacitor` | loops and mounting of capacitors; a supply as a network taken apart into modes: any time step exact in under a microsecond, impedance, resonances, sag; capacitance under voltage, inductance of bodies |
 | `gap`, `radiate` | the way around a gap in a plane; spectrum of an edge, field of traces, gaps and cables at 3 m, limits of CISPR 32 and FCC class B, voltage from an outside field |
 | `radio` | `Copper::antennas` finds modules, ceramic antennas, antennas drawn as copper, sockets and coils; `surroundings`: free area, nearest copper, edge, size of the ground; `response`: a drawn antenna solved over frequency (impedance, efficiency, gain); `standing`: what the board does to the antenna of a module; `coil`: inductance, resistance, own capacitance, metal beside it, tuning; `network`: matching networks with real parts; `path`, `radios`, `to_air`: from the pin to the air in dB; `range`: power at a distance and reach |
@@ -879,7 +879,7 @@ over rings, 2 % against Mohan's formulas; a plane under the coil 1 % against its
 **Figures of parts** stand in the entries under `[rules]`: `pin_pf` from data sheets, `rise_ns` of the logic families from TI's IBIS models (0.4 to 1.7 ns, faster than the 2 to 3 ns that are often assumed), `source_nh` of regulators from the load
 steps in their data sheets: 80 nH for a TLV757P, 160 µH for an XC6206, whose voltage falls by half a volt for 39 mA.
 
-Not in it: coupling between traces on different layers, coupling of more than about a third (the victim does not act back), dispersion, resonances of plane pairs, bond wires and packages beyond one inductance, shields and cases, antennas that are curved or drawn at several angles at once, chips with two
+Not in it: coupling of more than about a third (the victim does not act back), dispersion, resonances of plane pairs, bond wires and packages beyond one inductance, shields and cases, antennas that are curved or drawn at several angles at once, chips with two
 radio pins and a balun, heat of several parts at once. Radiation is right within ten decibels at best.
 
 ## Fourth stage: any board, anywhere
