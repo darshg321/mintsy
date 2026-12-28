@@ -23,6 +23,9 @@ pub(crate) struct Feed {
     /// Its high level as a share of the supply voltage: less than one for an output that drops something, for an analog one, and
     /// for one that stands for the average of a fast PWM.
     pub share: f64,
+    /// What its part calls high (`Ctx::set_io`), if that was the voltage of this supply. The supply may have moved since then, and the
+    /// output with it.
+    full: f64,
     /// The voltage that its owner asked for.
     asked: f64,
     /// What it is for its supply: a conductance to a voltage, given as the current at zero volts. Both are zero while no current
@@ -30,6 +33,8 @@ pub(crate) struct Feed {
     told: (f64, f64),
 }
 
+/// Share of a voltage by which another one may differ and still be the same.
+const SAME: f64 = 0.01;
 /// Less current than this is rounding.
 const NO_AMPS: f64 = 1e-12;
 
@@ -41,7 +46,17 @@ impl Solver {
         }
         if self.feed_of[pin as usize] == NONE {
             self.feed_of[pin as usize] = self.feeds.len() as u32;
-            self.feeds.push(Feed { pin, supply, net, part, siemens: 0.0, share: 1.0, asked: 0.0, told: (0.0, 0.0) });
+            self.feeds.push(Feed {
+                pin,
+                supply,
+                net,
+                part,
+                siemens: 0.0,
+                share: 1.0,
+                full: f64::NAN,
+                asked: 0.0,
+                told: (0.0, 0.0),
+            });
         }
     }
     /// After the last `feed`: who is fed from which net.
@@ -70,6 +85,14 @@ impl Solver {
         }
     }
 
+    /// The part of this pin calls so many volts high from now on.
+    pub fn set_full(&mut self, pin: usize, volts: f64) {
+        if let Some(feed) = self.feeds.get_mut(self.feed_of[pin] as usize) {
+            let supply = self.volts[feed.supply as usize];
+            feed.full = if (supply - volts).abs() < SAME * volts { volts } else { f64::NAN };
+        }
+    }
+
     /// Works out what a fed pin does when its owner asks for `drive`. False if it does that already.
     pub(crate) fn ask(&mut self, index: usize, drive: &mut Drive) -> bool {
         let feed = &mut self.feeds[index];
@@ -86,7 +109,7 @@ impl Solver {
         if high {
             self.gives[feed.net as usize] = true;
             let volts = if self.stiff[supply] { self.published[supply] } else { self.volts[supply] };
-            feed.share = if volts > drive.volts { drive.volts / volts } else { 1.0 };
+            feed.share = if volts > drive.volts && drive.volts != feed.full { drive.volts / volts } else { 1.0 };
             drive.volts = if volts.is_nan() { 0.0 } else { feed.share * volts };
             if feed.supply == feed.net {
                 drive.siemens = 0.0; // tied to its own supply: nothing can flow

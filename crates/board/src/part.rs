@@ -323,6 +323,7 @@ impl Ctx<'_> {
         let info = &mut self.core.part_info[self.part.0 as usize];
         info.io_volts = io_volts;
         for pin in info.pins.clone() {
+            self.core.solver.set_full(pin.0 as usize, io_volts);
             self.core.set_thresholds(pin, vil_max, vih_min);
         }
     }

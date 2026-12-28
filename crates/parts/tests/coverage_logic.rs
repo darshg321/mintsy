@@ -353,6 +353,35 @@ fn a_translator_has_levels_of_its_own_on_each_side() {
     assert!(message(&fabric, "level").contains("3.50 V"));
 }
 
+/// A supply that somebody sets, as a Bus Pirate does for what is connected to it: levels and thresholds go along, for edges to come and
+/// for an output that is high meanwhile.
+#[test]
+fn a_translator_follows_a_supply_that_moves() {
+    let chip = "U1 Logic VCCA=+1V8 VCCB=+5V GND=GND DIR=DIR A1=/A B1=/B family:LVC function:\"1T45\"";
+    let mcu = "U4 MCU VSS=GND DIR=DIR A=/A B=/B V=+1V8";
+    let mut fabric = board(&[RAILS[0], RAILS[1], mcu, chip]);
+    let (supply, dir, a, b) = (pin(&fabric, "V"), pin(&fabric, "DIR"), pin(&fabric, "A"), pin(&fabric, "B"));
+    fabric.drive(dir, 0.0, 30.0);
+    fabric.drive(b, 5.0, 30.0);
+    fabric.drive(supply, 1.8, 0.01);
+    assert!(close(fabric.volts(a), 1.8, 0.01), "{:?}", fabric.volts(a));
+    fabric.drive(supply, 3.0, 0.01);
+    assert!(close(fabric.volts(a), 3.0, 0.01), "{:?}", fabric.volts(a));
+    fabric.drive(b, 0.0, 30.0);
+    fabric.drive(b, 5.0, 30.0);
+    assert!(close(fabric.volts(a), 3.0, 0.01), "{:?}", fabric.volts(a));
+    // table 5.3: high from 1.7 V on at 2.5 V, from 2 V on at 3 V
+    fabric.release(b);
+    fabric.drive(dir, 3.0, 30.0);
+    fabric.drive(a, 0.0, 30.0);
+    fabric.drive(a, 1.85, 30.0);
+    assert!(close(fabric.volts(b), 0.0, 0.01), "{:?}", fabric.volts(b));
+    fabric.drive(supply, 2.5, 0.01);
+    fabric.drive(a, 0.0, 30.0);
+    fabric.drive(a, 1.85, 30.0);
+    assert!(close(fabric.volts(b), 5.0, 0.01), "{:?}", fabric.volts(b));
+}
+
 #[test]
 fn both_ends_driving_a_transceiver_is_a_conflict() {
     let chip = "U1 Logic OE=GND DIR=DIR A1=/A B1=/B VCC=+3V3 GND=GND family:HC function:\"245\"";
