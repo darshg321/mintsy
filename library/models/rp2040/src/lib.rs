@@ -88,6 +88,7 @@ pub const RP2040: Model = Model {
     ],
     required: &["IOVDD", "GND"],
     supplies: &[("IOVDD", "GND"), ("VREG_VIN", "GND"), ("USB_VDD", "GND"), ("ADC_AVDD", "GND")],
+    needs: &["run_ma", "sleep_ma", "dormant_ma"],
     processor: true,
     ..Model::CHIP
 };

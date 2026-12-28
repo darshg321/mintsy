@@ -17,6 +17,8 @@ pub(crate) const PERI: usize = 6;
 pub(crate) const USB: usize = 7;
 pub(crate) const ADC: usize = 8;
 pub(crate) const RTC: usize = 9;
+/// CLK_SYS_RESUS_CTRL
+const RESUS_ENABLE: u32 = 1 << 8;
 /// Bit ENABLE of CLK_x_CTRL. CLK_REF and CLK_SYS have none.
 const ENABLE: u32 = 1 << 11;
 
@@ -63,7 +65,9 @@ pub(crate) struct Clocks {
     /// COUNT of the oscillator: a delay in its own periods, counted down from here.
     xosc_count: (u32, Cycles),
     rosc: [u32; 6],
+    /// CTRL, whether it has happened, and since when nobody cleared it.
     resus: u32,
+    pub resurrected: bool,
     fc0: [u32; 7],
     gates: [u32; 4],
     enable: u32,
@@ -97,6 +101,7 @@ impl Clocks {
             // CTRL, FREQA, FREQB, DORMANT, DIV, PHASE
             rosc: [0xAA0, 0, 0, 0, 0, 8],
             resus: 0xFF,
+            resurrected: false,
             fc0: [0, 0, 0x01FF_FFFF, 1, 8, 0, 0],
             gates: [u32::MAX, 0x7FFF, u32::MAX, 0x7FFF],
             enable: 0,
@@ -108,12 +113,20 @@ impl Clocks {
         clocks
     }
 
+    /// CLK_SYS_RESUS, the only interrupt of the clocks.
+    pub fn irq(&self) -> bool {
+        (u32::from(self.resurrected) & self.enable | self.force) & 1 != 0
+    }
     pub fn hz(&self, clock: usize) -> f64 {
         self.hz[clock]
     }
 
     fn xosc_on(&self) -> bool {
         (self.xosc[0] >> 12) & 0xFFF == 0xFAB
+    }
+    /// It is switched on, and nothing will ever come of it.
+    pub fn misses_crystal(&self) -> bool {
+        self.xosc_on() && self.crystal.is_none()
     }
     fn xosc_hz(&self) -> f64 {
         self.crystal.filter(|_| self.xosc_on()).unwrap_or(0.0)
@@ -187,6 +200,13 @@ impl Clocks {
             };
             self.hz[clock] = source / divider;
         }
+        if self.hz[SYS] <= 0.0 && self.resus & RESUS_ENABLE != 0 && self.hz[REF] > 0.0 {
+            // clk_sys goes back to clk_ref by itself (2.15.5)
+            self.resurrected = true;
+            self.generators[SYS].ctrl &= !1;
+            self.resus &= !RESUS_ENABLE;
+            return self.work_out();
+        }
         if self.hz[SYS] > 0.0 {
             self.complaint = None;
         } else {
@@ -212,7 +232,7 @@ impl Clocks {
                 },
             },
             0x78 => self.resus,
-            0x7C => 0,
+            0x7C => self.resurrected.into(),
             0x80..=0x97 => self.fc0[(offset as usize - 0x80) / 4],
             // STATUS: DONE, and FAIL or PASS by the limits; the result is there at once
             0x98 => {
@@ -226,7 +246,8 @@ impl Clocks {
             0xB4 => 0x7FFF,
             0xBC => self.enable,
             0xC0 => self.force,
-            0xC4 => self.force & 1,
+            0xB8 => self.resurrected.into(),
+            0xC4 => self.irq().into(),
             _ => 0,
         }
     }
@@ -258,7 +279,10 @@ impl Clocks {
                 }
                 _ => return Change::Nothing,
             },
-            0x78 => self.resus = value & 0x11_11FF,
+            0x78 => {
+                self.resus = value & 0x1_11FF;
+                self.resurrected &= value & (1 << 16) == 0; // CLEAR
+            }
             0x80..=0x94 => self.fc0[(offset as usize - 0x80) / 4] = value,
             0xA0..=0xAC => self.gates[(offset as usize - 0xA0) / 4] = value,
             0xBC => self.enable = value & 1,

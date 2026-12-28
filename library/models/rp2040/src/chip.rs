@@ -28,6 +28,8 @@ const CORE_MAX: f64 = 1.21;
 const REGULATOR_OHMS: f64 = 0.3;
 /// Pull-up of RUN: 50 to 80 kOhm, as on the other pins.
 const RUN_OHMS: f64 = 65e3;
+/// The clock at which `run_ma` was measured: that of the ROM.
+const RUN_MHZ: f64 = 48.0;
 /// From a good supply to the first instruction: the power-on state machine, about a millisecond (2.13.2).
 const START: Ns = 1_000_000;
 
@@ -71,8 +73,8 @@ pub struct Rp2040 {
     lockup: Option<String>,
     resets: u32,
     restarts: [Option<Ns>; RESTARTS],
-    /// Supply current in milliamperes while the cores run, per MHz and at rest, from the library entry.
-    current: [f64; 2],
+    /// Supply current in milliamperes, from the library entry: running at `RUN_MHZ`, with the clocks off, and dormant.
+    current: [f64; 3],
     amps: f64,
 }
 
@@ -142,7 +144,7 @@ impl Rp2040 {
             lockup: None,
             resets: 0,
             restarts: [None; RESTARTS],
-            current: [spec.param_f64("ma_per_mhz", 0.0), spec.param_f64("idle_ma", 0.0)],
+            current: ["run_ma", "sleep_ma", "dormant_ma"].map(|key| spec.param_f64(key, 0.0)),
             amps: 0.0,
         };
         for pin in (0..PADS).filter_map(|pad| chip.soc.gpio.pins[pad]) {
@@ -243,7 +245,7 @@ impl Rp2040 {
             }
         }
         if let Some(why) = self.soc.clocks.complaint {
-            self.soc.complain(&format!("{why}: it stands still"));
+            self.soc.fail(&format!("{why}: it stands still"));
         }
     }
 
@@ -452,8 +454,14 @@ impl Rp2040 {
     /// What the chip takes from its supply: into the regulator, from there to the core.
     fn draw(&mut self) {
         let mhz = if self.held == Held::Running && !self.dormant { self.soc.clocks.hz(clocks::SYS) / 1e6 } else { 0.0 };
+        let [run, sleep, dormant] = self.current;
         let on = self.vdd.is_some();
-        let amps = if on { (self.current[1] + self.current[0] * mhz) / 1e3 } else { 0.0 };
+        // a straight line through the two figures: what switches takes current with every clock
+        let amps = match on {
+            false => 0.0,
+            true if self.dormant => dormant / 1e3,
+            true => (sleep + (run - sleep) * mhz / RUN_MHZ) / 1e3,
+        };
         if (amps - self.amps).abs() > 0.02 * self.amps.max(1e-4) || (amps == 0.0) != (self.amps == 0.0) {
             self.amps = amps;
             if let Some(pin) = self.regulator[0].or_else(|| self.supplies.first().copied()) {

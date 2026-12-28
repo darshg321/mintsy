@@ -94,9 +94,14 @@ impl Terminal {
             self.step = 0;
             return;
         }
-        let asks: [([u8; 8], &[u8]); 4] = [
+        let asks: [([u8; 8], &[u8]); 9] = [
             ([0x80, 6, 0, 1, 0, 0, 18, 0], &[]),
+            ([0x80, 6, 0, 2, 0, 0, 9, 0], &[]),
             ([0x80, 6, 0, 2, 0, 0, 255, 0], &[]),
+            ([0x80, 6, 0, 3, 0, 0, 255, 0], &[]),
+            ([0x80, 6, 1, 3, 9, 4, 255, 0], &[]),
+            ([0x80, 6, 2, 3, 9, 4, 255, 0], &[]),
+            ([0x80, 6, 3, 3, 9, 4, 255, 0], &[]),
             ([0x00, 9, 1, 0, 0, 0, 0, 0], &[]),
             // SET_CONTROL_LINE_STATE: DTR
             ([0x21, 0x22, 1, 0, 0, 0, 0, 0], &[]),
@@ -110,7 +115,7 @@ impl Terminal {
                 }
                 Control::Done(answer) => {
                     println!("usb: {setup:02x?} -> {answer:02x?}");
-                    if self.step == 1 {
+                    if self.step == 2 {
                         self.endpoints(&answer);
                     }
                     self.step += 1;

@@ -29,6 +29,8 @@ struct Slice {
     steps: Ticker,
     /// The counter, when input B drives it or nothing does.
     counter: u32,
+    /// Input B, which lets the counter run in DIVMODE 1.
+    gate: bool,
     prescale: u32,
     /// The wrap that was announced last, in steps.
     wrapped: u64,
@@ -43,12 +45,14 @@ impl Slice {
         live: (0, 0xFFFF),
         steps: Ticker::STOPPED,
         counter: 0,
+        gate: false,
         prescale: 0,
         wrapped: 0,
     };
 
+    /// The counter runs by itself.
     fn is_free(&self) -> bool {
-        self.csr & EN != 0 && (self.csr >> 4) & 3 == 0
+        self.csr & EN != 0 && ((self.csr >> 4) & 3 == 0 || (self.csr >> 4) & 3 == 1 && self.gate)
     }
     /// Steps from one wrap to the next (4.5.2.2 and 4.5.2.3).
     fn period(&self) -> u64 {
@@ -275,6 +279,22 @@ impl Soc {
         self.irq_changed();
     }
 
+    /// The gate of a slice opens or closes: the counter goes on from where it stood.
+    fn pwm_gate(&mut self, slice: usize, open: bool) {
+        self.pwm_catch_up(slice);
+        let now = self.now;
+        let unit = &mut self.pwm.slices[slice];
+        let count = unit.count(now);
+        unit.gate = open;
+        if open {
+            unit.steps.set_count(now, count.into());
+            unit.wrapped = 0;
+        } else {
+            unit.counter = count;
+        }
+        self.pwm_rate(slice);
+    }
+
     /// Input B moved, which may count: DIVMODE 2 rising edges, 3 falling ones. 1, the gate, counts only while it is high.
     pub(crate) fn pwm_inputs(&mut self, changed: u64, levels: u64) {
         for slice in 0..SLICES {
@@ -286,7 +306,7 @@ impl Soc {
             let Some(pad) = moved else { continue };
             let high = levels >> pad & 1 != 0;
             if mode == 1 {
-                self.complain("a PWM slice is gated by its input B, which is not simulated: it stands still");
+                self.pwm_gate(slice, high);
                 continue;
             }
             if high != (mode == 2) {
@@ -335,10 +355,13 @@ impl Soc {
 
     fn pwm_enable(&mut self, slice: usize, csr: u32) {
         let now = self.now;
+        let input = pads(slice, 1).fold(0, |all, pad| all | 1 << pad) & self.gpio.selected(function::PWM);
+        let high = self.gpio.inputs.at(now) & input != 0;
         let unit = &mut self.pwm.slices[slice];
         let count = unit.count(now);
         let was_free = unit.is_free();
         unit.csr = csr & 0x3F;
+        unit.gate = high;
         // PH_RET and PH_ADV shift the counter by one
         let count = match csr >> 6 & 3 {
             1 => count.saturating_sub(1),

@@ -58,6 +58,9 @@ const RESET_NS: Ns = 10 * MS;
 const RECOVERY_NS: Ns = 10 * MS;
 /// Time a device may take to start using a new address (USB 2.0, 9.2.6.3).
 const ADDRESS_NS: Ns = 2 * MS;
+/// Between two control transfers. The program that asks has to hear of the first one before it can start the next, and
+/// firmware counts on having handled the end of one when the other begins (the ROM of the RP2040 stalls otherwise).
+const PAUSE_NS: Ns = 100_000;
 /// Longest silence in a control transfer (USB 2.0, 9.2.6.4).
 const PATIENCE_NS: Ns = 500 * MS;
 /// Whoever waits for an answer asks more often than this. The same request after a longer pause is a new one.
@@ -276,6 +279,9 @@ impl Wire {
         let mut request = self.request.take().filter(is_same).unwrap_or_else(|| Request::new(setup, data));
         request.asked = now;
         let answer = self.go_on(now, device, &mut request);
+        if answer != Control::Later {
+            self.free_at = self.free_at.max(now) + PAUSE_NS;
+        }
         match &answer {
             Control::Later => self.request = Some(request),
             Control::Done(data) => self.learn(setup, data),

@@ -176,12 +176,19 @@ impl Soc {
 
     /// Something the user should know, once per text.
     pub fn complain(&mut self, text: &str) {
+        self.say(Severity::Warning, text);
+    }
+    /// The same, for what keeps the board from working.
+    pub fn fail(&mut self, text: &str) {
+        self.say(Severity::Error, text);
+    }
+    fn say(&mut self, severity: Severity, text: &str) {
         if self.complaints.iter().any(|known| known == text) || self.complaints.len() > 40 {
             return;
         }
         self.complaints.push(text.to_owned());
         let name = self.name.clone();
-        self.fabric.report(Severity::Warning, Kind::Program, &[&name], || format!("{name}: {text}"));
+        self.fabric.report(severity, Kind::Program, &[&name], || format!("{name}: {text}"));
     }
 
     // ---- time ----------------------------------------------------------------------------------------------------------------------
@@ -350,7 +357,7 @@ impl Soc {
             shared |= bit(self.spi[index].irq(), 18 + index as u32) | bit(self.uart[index].irq(), 20 + index as u32);
             shared |= bit(self.i2c[index].irq(), 23 + index as u32);
         }
-        shared |= bit(self.adc.irq(), 22) | bit(self.rtc.irq(), 25);
+        shared |= bit(self.clocks.irq(), 17) | bit(self.adc.irq(), 22) | bit(self.rtc.irq(), 25);
         self.lines = std::array::from_fn(|core| {
             shared
                 | bit(self.gpio.irq(core, false), 13)
@@ -377,6 +384,7 @@ impl Soc {
                 self.rtc_schedule();
                 self.clock_outputs();
                 self.usb_changed();
+                self.irq_changed();
             }
         }
     }
@@ -623,6 +631,9 @@ impl Soc {
             9 => {
                 let change = self.clocks.write_xosc(offset, value, now);
                 self.clocks_changed(change);
+                if self.clocks.misses_crystal() {
+                    self.fail("no crystal answers at XIN and XOUT, and its program waits for it");
+                }
             }
             10 | 11 => {
                 let (change, vco) = self.clocks.write_pll(block as usize - 10, offset, value, now);
