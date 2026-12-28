@@ -219,7 +219,7 @@ let drawn = null; // the drawing that is shown
 /** Everything on the page for a board that is new or built again. */
 function open() {
   startView(false);
-  $("main").hidden = $("status").hidden = $("run").hidden = false;
+  $("status").hidden = $("run").hidden = false;
   if (drawn !== live.drawing) board.load((drawn = live.drawing));
   board.reset();
   board.connect(new Set((live.lacks.missing ?? []).flatMap((entry) => entry.parts)));
@@ -238,7 +238,8 @@ async function receive(news) {
   if (news.none) {
     live.board = null;
     isOver = false;
-    $("main").hidden = $("status").hidden = $("run").hidden = true;
+    $("status").hidden = $("run").hidden = $("tool").hidden = true;
+    if (!("command" in placeNow())) go({});
     $("plugs").replaceChildren();
     drawBar.plugs = null;
     $("name").textContent = "boardsim";

@@ -23,19 +23,19 @@
   <button id="run" hidden>Pause</button>
 </header>
 <div id="notice" role="alert" hidden><span id="notice-text"></span><button id="notice-close" class="plain" aria-label="Close">×</button></div>
-<main id="main" hidden>
-  <section id="board" aria-label="Board">
+<main id="main">
+  <section id="start" aria-label="Load a board" hidden></section>
+  <section id="board" aria-label="Board" hidden>
     <svg id="pcb" tabindex="0" role="group" aria-label="The board. Arrow keys move it, plus and minus zoom."></svg>
     <div id="probe" hidden></div>
   </section>
   <aside id="beside" hidden></aside>
   <section id="tool" hidden></section>
-  <div id="foot">
+  <div id="foot" hidden>
     <nav id="tools" aria-label="Tools"></nav>
     <button id="whole" class="plain" hidden>Whole board</button>
     <button id="turn" class="plain">Show back</button>
   </div>
 </main>
-<main id="start" hidden></main>
 </body>
 </html>

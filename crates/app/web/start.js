@@ -7,9 +7,10 @@ const USEFUL = /\.(kicad_(pro|sch|pcb)|toml|net|bin|hex|elf|uf2)$/i;
 
 /** `alone`: there is no board to go back to. */
 export async function startView(show, alone = false) {
+  for (const id of ["board", "foot"]) $(id).hidden = show;
+  $("tool").hidden = show || !$("tool").childElementCount;
   $("start").hidden = !show;
   if (!show) return;
-  $("main").hidden = true;
   const trouble = h("p", { class: "error", role: "alert", hidden: true });
   const field = pathField({ label: "KiCad project", placeholder: "Folder or file of a KiCad project", boards: true });
   const button = h("button", { class: "primary" }, "Load");
@@ -61,7 +62,7 @@ export async function startView(show, alone = false) {
   }
   const place = h("div", { class: "drop", ondragover: (event) => { event.preventDefault(); place.classList.add("over"); }, ondragleave: () => place.classList.remove("over"), ondrop: drop },
     h("h2", {}, "Load a board"), form, h("p", { class: "dim" }, "Or drop its folder here. KiCad 7 or later, nothing else is needed."), trouble);
-  $("start").replaceChildren(place, recent, alone ? "" : h("button", { onclick: back }, `Back to ${live.name}`));
+  $("start").replaceChildren(place, recent, alone ? "" : h("button", { onclick: () => startView(false) }, `Back to ${live.name}`));
   field.input.focus();
   const { boards = [], running = [] } = await fetch("/start.json").then((response) => response.json(), () => ({}));
   const others = running.filter((other) => alone || other.name !== live.name);
@@ -69,11 +70,6 @@ export async function startView(show, alone = false) {
     ...others.map((other) => h("li", {}, h("button", { class: "link", onclick: () => (other.here ? call("use", { name: other.name }) : (location.href = other.page)) }, other.name), h("span", { class: "dim" }, "running"))),
     ...boards.map(({ name, path }) => h("li", {}, h("button", { class: "link", onclick: () => load(path) }, name), h("span", { class: "dim" }, path))));
 }
-function back() {
-  $("start").hidden = true;
-  $("main").hidden = false;
-}
-
 /** The files of a board out of what was dropped, folders included: [{path, file}]. */
 async function dropped(data) {
   const found = [];

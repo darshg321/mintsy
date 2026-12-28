@@ -185,7 +185,7 @@ pre { margin: 0; font: .8125rem/1.45 ui-monospace, "SF Mono", Menlo, Consolas, "
 .broken li + li { margin-top: .4rem; }
 
 /* ---- without a board ---- */
-#start { flex: 1; overflow: auto; display: grid; justify-content: center; align-content: start; grid-template-columns: min(38rem, calc(100% - 2rem)); gap: 1.5rem; padding: 12dvh 0 2rem; }
+#start { grid-area: board; overflow: auto; display: grid; justify-content: center; align-content: start; grid-template-columns: min(38rem, calc(100% - 2rem)); gap: 1.5rem; padding: 12dvh 0 2rem; }
 .drop { display: grid; gap: .75rem; padding: 1.5rem; border: 1px dashed var(--dim); border-radius: 6px; background: var(--field); }
 .drop.over { border: 1px solid var(--accent); outline: 2px solid var(--accent); }
 .recent li { display: flex; gap: .75rem; padding: .3rem 0; }

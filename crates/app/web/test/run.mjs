@@ -39,7 +39,7 @@ async function phone() {
 
 try {
   // ---- the board and the bar ----
-  await until("the board", () => live.ns > 0 && !$("main").hidden);
+  await until("the board", () => live.ns > 0 && !$("board").hidden);
   if (isPhone) {
     await phone();
     await page.close();
@@ -230,11 +230,19 @@ try {
   find("");
   $("name").fire("click");
   button(document.getElementById("menu"), "Switch off for good").fire("click");
-  await until("the start page", () => $("main").hidden && !$("start").hidden && /Load a board/.test($("start").textContent));
+  await until("the start page", () => $("board").hidden && !$("start").hidden && /Load a board/.test($("start").textContent));
   const field = $("start").querySelector("input");
   field.value = "/no/such/board";
   $("start").querySelector("form").fire("submit");
   await until("a mistake explained", () => /no\/such\/board/.test($("start").querySelector(".error").textContent));
+
+  // commands that need no board are there without one
+  find("parts search");
+  $("hits").children[0].fire("click");
+  await until("the form", () => $("beside").querySelector("h2")?.textContent === "parts search");
+  $("beside").querySelector("input").value = "AMS1117";
+  $("command-form").fire("submit");
+  await until("an answer", () => /ams1117/i.test($("result")?.textContent ?? ""));
 
   // ---- a board dropped on the page ----
   const demo = new URL("../../tests/demo/demo.net", import.meta.url);
@@ -243,7 +251,7 @@ try {
   const wires = 'wires = { VBUS = "J1.A4", GND = "J1.A1", CC = "J1.A5" }';
   const dropped = folder("Dropped", [entry("notes.txt", "no"), folder("PCB", [entry("demo.net", await readFile(demo))]), entry("board.toml", `[board]\nname = "dropped"\nschematic = "PCB/demo.net"\n[plugs.PC1]\nmodel = "UsbHost"\n${wires}\n`)]);
   $("start").querySelector(".drop").fire("drop", { dataTransfer: { items: [{ webkitGetAsEntry: () => dropped }] } });
-  await until("the dropped board", () => live.spec.name === "dropped" && !$("main").hidden && $("start").hidden && voltsOf("+3V3") > 3);
+  await until("the dropped board", () => live.spec.name === "dropped" && !$("board").hidden && $("start").hidden && voltsOf("+3V3") > 3);
   assert.equal($("name").textContent, "dropped");
   assert.equal((await (await fetch("/start.json")).json()).boards[0].name, "dropped", "it is among the last ones");
   await act("stop");
