@@ -497,6 +497,14 @@ What a chip drives high comes out of its supply, so a dead chip holds nothing up
 its rail (`feeds.rs`). A chip whose rails are on several nets says which of them feeds its pins (`ctx.feed_rest`, `ctx.feed`), and processors
 call `fabric.feed`. A PWM too fast to be made of edges is on the wire as its average; LEDs account for that.
 
+**AVR chips.** `chip` in the entry names a file of `library/models/avr8/chips`, which `from_atdf.py` there makes from Microchip's device files: addresses
+of the registers, their fields, interrupts, which signals can be on which pin. Units are found by the names of their registers. Another chip of the family is that file and
+an entry; what differs in its converter or clock fuses is in `adc.rs` and `power.rs`. A `.hex` file says nothing about the fuses: they come from
+`[parts.U1] params = { fuses = "FF DE FD" }` (low, high, extended), from the ELF file, or are assumed to be what fits the crystal and the boot loader, and a note says so.
+`Processor::flash` is an ELF file with flash, EEPROM and fuses. The tests in `src/tests/reference.rs` compare whole programs with another simulator edge by edge
+and show what a firmware sends; `poll.rs` of the core skips rounds of loops that change nothing, so a register whose value depends on the time of the read needs
+its answer in `Bus::steady_until`.
+
 **Capacitors.** One between a supply and ground is only counted. One between two signals passes edges on and charges with the time constant that
 the wires around it give (`parts/src/coupling.rs`): the reset pulse of an Arduino comes from there. Capacitors from a signal to ground do nothing yet.
 
