@@ -70,6 +70,7 @@ try {
   $("find").fire("keydown", { key: "Enter" });
   await until("the regulator with its pins", () => /^U2AMS1117/.test(beside()) && /3\.\d\d V/.test(beside()));
   assert.ok(board.parts.get("U2").body.classList.contains("on"), "it is marked on the board");
+  await until("what it takes", () => /power[\d.]+ .?W/.test(beside()) && /temperature, roughly2\d °C/.test(beside()) && /3\.\d\d V[\d.-]+ .?A/.test(beside()));
   button($("beside"), "+3V3").fire("click");
   await until("its net", () => $("beside").querySelector("h2").textContent === "+3V3" && beside().includes("U1"));
   assert.ok(pad("U2.2").classList.contains("on") && !board.parts.get("U2").body.classList.contains("on"));
@@ -151,6 +152,7 @@ try {
   await until("voltages over time", () => tool.querySelectorAll("button").some((node) => node.textContent === "Show all" && !node.hidden));
   button($("tools"), "Power").fire("click");
   await until("the supplies", () => /\+3V3 ?3\.\d\d V/.test(tool.textContent) && !tool.textContent.includes("BUTTON"));
+  await until("where the power comes from and goes to", () => /PC1 UsbHost5\.\d\d V[\d.]+ .?A[\d.]+ .?W/.test(tool.textContent) && /U1/.test(tool.textContent));
   assert.equal(JSON.parse(localStorage.getItem("boardsim demo")).tool, "power", "remembered for next time");
 
   // breaking something builds the board again, and everything is still there
@@ -216,7 +218,7 @@ try {
   const { shortName, facts, volts, amps } = modules.glance;
   assert.deepEqual([shortName("USB-C cable to a computer"), shortName("JHEMCU EM-40A, EX1103 7000KV"), shortName("CNHL MiniStar HV 2S 450 mAh")], ["USB-C cable", "JHEMCU EM-40A", "CNHL MiniStar HV 2S…"]);
   assert.deepEqual([volts(null), volts(3.3), volts(0.0123), volts(-0.0000001), amps(0.0596), amps(5e-9), amps(0.000012)], ["floating", "3.30 V", "12 mV", "0.00 V", "59.6 mA", "0 A", "12 µA"]);
-  assert.deepEqual(facts("", { amps: 0.5, input_volts: 5, clock_hz: 168e6, on: true, deep: { er: [1, 2] } }), [["current", "500 mA"], ["input", "5.00 V"], ["clock", "168 MHz"], ["on", "yes"], ["deep er", "1  2"]]);
+  assert.deepEqual(facts("", { amps: 0.5, input_volts: 5, volts_in: 8, clock_hz: 168e6, on: true, deep: { er: [1, 2] } }), [["current", "500 mA"], ["input", "5.00 V"], ["voltage in", "8.00 V"], ["clock", "168 MHz"], ["on", "yes"], ["deep er", "1  2"]]);
 
   // ---- the end ----
   $("run").fire("click");

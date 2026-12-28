@@ -1,10 +1,10 @@
 // The tools below the board, one open at a time, and only those that this board has a use for.
 import { consoleTool } from "/console.js";
 import { makeControls } from "/controls.js";
-import { act, h } from "/dom.js";
-import { amps, plain, volts, words } from "/glance.js";
-import { lines, netLink, partLink } from "/inspect.js";
-import { live, partOf, stateOf, voltsOf } from "/live.js";
+import { act, call, h } from "/dom.js";
+import { amps, plain, power, volts, words } from "/glance.js";
+import { netLink, partLink } from "/inspect.js";
+import { live, partOf, voltsOf } from "/live.js";
 import { controlGroups, signalChips } from "/model.js";
 import { pathField } from "/paths.js";
 import { signalsTool } from "/signals.js";
@@ -25,18 +25,37 @@ function aroundTool() {
   return { nodes: [controls.node], update: controls.update };
 }
 
+const COUNT_EVERY = 2000; // milliseconds
+/** Voltages of the supplies, and once in a while what a power meter at every part would show. */
 function powerTool() {
   const rails = live.supplies.map((net) => ({ net, value: h("td", { class: "number" }) }));
-  const feeding = () => live.spec.parts.filter((part) => typeof stateOf(part.ref).amps === "number");
-  const list = lines();
+  const [from, to, notes] = [h("tbody", {}), h("tbody", {}), h("div", {})];
+  const cell = (text) => h("td", { class: "number" }, text);
+  const row = (part, ...cells) => h("tr", {}, h("td", {}, partLink(part.part), h("span", { class: "dim" }, ` ${part.is ?? ""}`)), ...cells.map(cell));
+  const list = (title, body) => h("section", {}, h("h3", {}, title), h("table", {}, body));
+  let [asked, busy] = [-Infinity, false];
+  async function count() {
+    if (busy || document.hidden || performance.now() - asked < COUNT_EVERY) return;
+    [asked, busy] = [performance.now(), true];
+    // no time passes on a paused board because somebody looks at it
+    const sum = await call("consumption", { seconds: live.running ? 0.1 : 0 }).catch(() => null);
+    busy = false;
+    if (!sum) return;
+    from.replaceChildren(...sum.supplies.map((part) => row(part, volts(part.volts), amps(part.amps), power(part.watts))));
+    to.replaceChildren(...sum.parts.map((part) => row(part, power(part.watts), `${part.celsius} °C`)));
+    const hours = Object.entries(sum.hours_of_battery_at_this_rate ?? sum.hours_of_battery_at_most ?? {});
+    const most = "hours_of_battery_at_most" in sum ? " at most" : "";
+    notes.replaceChildren(...hours.map(([ref, time]) => h("p", {}, partLink(ref), ` lasts ${lasting(time)}${most} like this.`)), sum.not_counted ? h("p", { class: "dim" }, `${sum.not_counted}.`) : "");
+  }
   return {
-    nodes: [h("div", { class: "columns" }, h("table", {}, h("tbody", {}, ...rails.map(({ net, value }) => h("tr", {}, h("td", {}, netLink(net)), value)))), h("div", {}, list.node))],
+    nodes: [h("div", { class: "columns" }, list("Voltages", h("tbody", {}, ...rails.map(({ net, value }) => h("tr", {}, h("td", {}, netLink(net)), value)))), list("Fed by", from), list("Taken by", to)), notes],
     update() {
       for (const { net, value } of rails) value.textContent = volts(voltsOf(net));
-      list.show(feeding().map((part) => [`${part.ref} ${part.value}`.trim(), amps(stateOf(part.ref).amps)]));
+      count();
     },
   };
 }
+const lasting = (hours) => (hours < 1 ? `${Math.round(hours * 60)} min` : hours < 48 ? `${Number(hours.toPrecision(2))} h` : `${Math.round(hours / 24)} days`);
 
 function programsTool() {
   const rows = live.spec.processors.map((ref) => {

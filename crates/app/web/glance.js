@@ -88,6 +88,8 @@ export function facts(key, value) {
   // a unit at the end of a name belongs to the number
   const [name, unit] = typeof value === "number" ? [key.replace(/ ?[^ ]*$/, ""), key.split(" ").pop()] : [key, ""];
   if (unit in UNITS) return [[name || (ALONE[unit] ?? unit), UNITS[unit](value)]];
+  const [first, ...rest] = key.split(" ");
+  if (typeof value === "number" && (first === "volts" || first === "amps")) return [[`${ALONE[first]} ${rest.join(" ")}`, UNITS[first](value)]];
   return [[key, short(value)]];
 }
 function hertz(value) {
