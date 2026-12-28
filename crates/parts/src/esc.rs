@@ -1,7 +1,7 @@
 //! A 4-in-1 ESC with four motors and propellers.
 use crate::dshot::{Extended, Frame, FrameError, decode, encode_extended, encode_period, telemetry_wave};
 use crate::uart::supply_range;
-use board::{Ctx, Ns, Part, PartSpec, PinId, Severity, Wave};
+use board::{Ctx, Kind, Ns, Part, PartSpec, PinId, Severity, Wave};
 use serde_json::{Value, json};
 use std::rc::Rc;
 
@@ -200,8 +200,8 @@ impl Part for Esc4in1 {
             Err(error) => {
                 let motor = &mut self.motors[index];
                 let (code, count, what) = match error {
-                    FrameError::Shape => ("dshot-shape", &mut motor.shape_errors, "are no DShot frames"),
-                    FrameError::Checksum => ("dshot-checksum", &mut motor.checksum_errors, "fail their checksum"),
+                    FrameError::Shape => (Kind::Signal, &mut motor.shape_errors, "are no DShot frames"),
+                    FrameError::Checksum => (Kind::Signal, &mut motor.checksum_errors, "fail their checksum"),
                 };
                 *count += 1;
                 let name = ctx.reference();

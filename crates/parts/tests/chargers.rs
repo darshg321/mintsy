@@ -59,7 +59,7 @@ fn the_resistor_sets_the_current() {
     let fabric = bench(TP4056, 1100, "BT1 Battery POS=/BAT NEG=GND volts:2.6 ohms:0.1");
     assert!(close(figure(&fabric, "U1", "charge_amps"), 0.13, 0.003), "{}", state(&fabric, "U1"));
     // 330 Ohm would be 3.3 A
-    assert!(message(&bench(TP4056, 330, cell), "charger-resistor").contains("3.33 A"));
+    assert!(message(&bench(TP4056, 330, cell), "power").contains("3.33 A"));
 }
 
 #[test]
@@ -82,12 +82,12 @@ fn mistakes_around_a_charger_are_explained() {
     let cell = "BT1 LiPo POS=/BAT NEG=GND level:50 capacity_mah:2000";
     let run = |chip: &str| bench(chip, 1100, cell);
     let open = run(&TP4056.replace("PROG=/PROG", "PROG=/ELSEWHERE"));
-    assert!(message(&open, "charger-resistor").contains("never charges"));
+    assert!(message(&open, "power").contains("never charges"));
     assert_eq!(figure(&open, "U1", "charge_amps"), Some(0.0));
     let floating = run(&TP4056.replace("CE=/IN", "CE=/CE"));
-    assert!(message(&floating, "charger-enable-floating").contains("floats"));
+    assert!(message(&floating, "level").contains("floats"));
     let cold = run(&TP4056.replace("TEMP=GND", "TEMP=/IN"));
-    assert!(message(&cold, "charger-temperature").contains("TEMP"));
+    assert!(message(&cold, "power").contains("TEMP"));
     assert_eq!(figure(&cold, "U1", "charge_amps"), Some(0.0));
     let off = run(&TP4056.replace("CE=/IN", "CE=GND"));
     assert_eq!((figure(&off, "U1", "charge_amps"), lights(&off)), (Some(0.0), [false, false]));
@@ -125,7 +125,7 @@ fn a_resettable_fuse_trips_and_recovers() {
     assert!(close(volts(&calm, "/OUT"), 5.0 * 25.0 / 26.6, 0.02) && codes(&calm).is_empty(), "{:?}", volts(&calm, "/OUT"));
     let mut warm = bench(15.0); // 0.3 A
     run(&mut warm, 60 * S);
-    assert_eq!(codes(&warm), ["fuse-near-trip"]);
+    assert_eq!(codes(&warm), ["limits"]);
     assert_eq!(state(&warm, "F1")["tripped"], json!(false));
     let mut hot = bench(3.4); // 1 A
     run(&mut hot, S / 2);
@@ -133,7 +133,7 @@ fn a_resettable_fuse_trips_and_recovers() {
     run(&mut hot, S / 5);
     assert_eq!(state(&hot, "F1")["tripped"], json!(true), "{}", state(&hot, "F1"));
     assert!(volts(&hot, "/OUT").is_some_and(|v| v < 0.6), "{:?}", volts(&hot, "/OUT"));
-    assert!(message(&hot, "fuse-tripped").contains("0.46 A"));
+    assert!(message(&hot, "power").contains("0.46 A"));
     // it stays off until the supply goes away for a while
     run(&mut hot, 100 * S);
     assert_eq!(state(&hot, "F1")["tripped"], json!(true));

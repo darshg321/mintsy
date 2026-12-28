@@ -1,6 +1,6 @@
 //! `Speaker`: a coil between two wires that keeps what it plays until somebody listens.
 use crate::electrical::{flag, rounded};
-use board::{Branch, Ctx, Ns, Part, PartSpec, PinId, Setting, Severity, Sound};
+use board::{Branch, Ctx, Kind, Ns, Part, PartSpec, PinId, Setting, Severity, Sound};
 use serde_json::{Value, json};
 
 /// Samples kept for a listener who does not come: about a minute and a half at 48 kHz.
@@ -94,7 +94,7 @@ impl Part for Speaker {
         let watts = amps * amps * self.ohms;
         if watts > HARMFUL_WATTS {
             let name = ctx.reference();
-            ctx.report(Severity::Error, "dc-through-speaker", &[&name], || {
+            ctx.report(Severity::Error, Kind::Limits, &[&name], || {
                 format!(
                     "{:.2} A of direct current flow through {name} ({:.1} V, {watts:.1} W): it is pushed to one side, plays badly or \
                      not at all, and its coil can burn",
@@ -117,7 +117,7 @@ impl Part for Speaker {
         // only once the second wire has been counted, and only for whole stretches
         if self.watts > 0.0 && pin != plus && watts > self.watts * 1.5 {
             let (name, limit) = (ctx.reference(), self.watts);
-            ctx.report(Severity::Warning, "speaker-overload", &[&name], || {
+            ctx.report(Severity::Warning, Kind::Limits, &[&name], || {
                 format!("{name} gets {watts:.1} W of sound but is rated for {limit:.1} W: it rattles and may burn out")
             });
         }

@@ -41,9 +41,6 @@ pub(crate) struct I2cLink {
     pub bits: I2cBits,
 }
 
-/// Another output at least this strong on a wire drowns a UART.
-const FIGHTING_SIEMENS: f64 = 1.0 / 200.0;
-
 impl SpiLink {
     pub fn new(part: u32, pins: [PinId; 4], quad: Option<[PinId; 2]>, core: &Core) -> Self {
         let [select, clock, input, output] = pins;
@@ -90,14 +87,14 @@ impl Fabric {
             match self.core.level(link.select) {
                 Level::High => continue,
                 Level::Floating => {
-                    self.core.spi_select_floats(PartId(part as u32), link.select);
+                    self.core.select_floats(PartId(part as u32), link.select);
                     continue;
                 }
                 Level::Low => {}
             }
             heard = true;
             if !self.core.part_info[part].powered {
-                self.core.spi_unpowered(PartId(part as u32));
+                self.core.unpowered(PartId(part as u32), Severity::Error);
                 continue;
             }
             let Some(target) = self.parts[part].as_mut().and_then(|p| p.spi()) else { continue };
@@ -108,11 +105,12 @@ impl Fabric {
             link.clocked = link.clocked.saturating_add(1);
             let right_mode = target.supports_mode(mode);
             if !right_mode {
-                self.core.spi_wrong_mode(PartId(part as u32), mode);
+                let takes: Vec<u8> = (0..4).filter(|mode| target.supports_mode(*mode)).collect();
+                self.core.spi_disagrees(PartId(part as u32), || [format!("mode {mode}"), format!("modes {takes:?}")]);
             }
             let limit = target.max_hz();
             if hz > limit {
-                self.core.spi_too_fast(PartId(part as u32), hz, limit);
+                self.core.too_fast(PartId(part as u32), hz, limit);
             }
             let half_duplex = target.lanes() == Lanes { count: 1, reads: false };
             let listening = joined(output, link.input) || half_duplex;
@@ -129,18 +127,16 @@ impl Fabric {
                 let (ns, part) = (self.core.now, PartId(part as u32));
                 self.core.trace.push(TraceEvent::Spi { ns, part, mosi: sent, miso: received });
             }
-            // displays only listen: they have no output, see `SpiTarget::pins`
-            let silent = link.pins[3] == link.pins[2];
-            if half_duplex && !talking && miso.is_some() {
-                self.core.spi_half_duplex(link, miso);
-            } else if !listening || (!talking && !silent && miso.is_some()) {
-                self.core.spi_miswired(link, [mosi, miso], [output, input]);
+            // displays only listen, see `SpiTarget::pins`, and a port with one data line hears nothing but what comes there
+            let silent = link.pins[3] == link.pins[2] || joined(input, link.input);
+            if !listening || (!talking && !silent && miso.is_some()) {
+                self.core.spi_unreachable(link, [sck, mosi, miso]);
             }
             if !talking {
                 continue;
             }
             if let Some((other, _)) = answer.replace((part, received)) {
-                self.core.spi_contention(PartId(other as u32), PartId(part as u32));
+                self.core.both_answer(PartId(other as u32), PartId(part as u32), "selected".to_owned());
             }
         }
         if !heard {
@@ -183,7 +179,11 @@ impl Fabric {
             if chip.count == lanes && (lanes == 1 || chip.reads != reads) && wired {
                 continue;
             }
-            self.core.spi_lanes_differ(part, lanes, chip.count, wired);
+            self.core.spi_disagrees(part, || {
+                let way = |takes: bool| if takes { "in" } else { "out" };
+                let chip = format!("{} data lines, {}", chip.count, way(chip.reads));
+                [format!("{lanes} data lines, {}", way(reads)), if wired { chip } else { "other lines".to_owned() }]
+            });
             // too few bits reach the chip, and the master reads what the open lines say
             let clocks = u32::from(8 / lanes.max(1));
             self.spi_clocks(sck, data, clocks, hz, mode);
@@ -228,7 +228,7 @@ impl Fabric {
                 bus.bits.off = true;
             }
         } else if link.clocked == 0 && link.unheard != self.spi_unheard {
-            self.core.spi_no_clock(PartId(link.part), link.pins[1], self.spi_unheard_clock);
+            self.core.spi_unreachable(link, [self.spi_unheard_clock, None, None]);
         }
         if let Some(target) = self.parts[part].as_mut().and_then(|p| p.spi()) {
             target.select(&mut Ctx { core: &mut self.core, part: PartId(part as u32) }, selected);
@@ -256,13 +256,13 @@ impl Fabric {
             let part = PartId(link.part);
             if !joined(link.clock, clock) || !joined(link.data, data) {
                 if joined(link.clock, data) && joined(link.data, clock) {
-                    self.core.i2c_swapped(part, scl, sda);
+                    self.core.unreachable(part, "I2C", &link.pins, &[Some(scl), Some(sda)]);
                     explained = true;
                 }
                 continue;
             }
             if !self.core.part_info[link.part as usize].powered {
-                self.core.i2c_unpowered(part);
+                self.core.unpowered(part, Severity::Warning);
                 explained = true;
                 continue;
             }
@@ -275,7 +275,7 @@ impl Fabric {
                 _ if address == 0 => self.i2c_active.push((scl, link.part)),
                 Some((_, other)) => {
                     let other = PartId(std::mem::replace(other, link.part));
-                    self.core.i2c_clash(other, part, address);
+                    self.core.both_answer(other, part, format!("at 0x{address:02X}"));
                 }
                 None => self.i2c_active.push((scl, link.part)),
             }
@@ -378,7 +378,7 @@ impl Fabric {
         let (last, until) = self.talking[signal as usize];
         self.talking[signal as usize] = (sender, self.core.now + byte.duration());
         if last != sender && until > self.core.now {
-            self.core.serial_collision(last, sender, net);
+            self.core.talk_at_once(last, sender, net, Severity::Warning);
             byte.value &= 0x55; // two characters on top of each other; low wins
         }
         for index in self.core.paths.signal_pins.range(signal) {
@@ -435,7 +435,7 @@ impl Fabric {
             if self.core.part_info[part.0 as usize].powered {
                 self.call(part.0 as usize, |part, ctx| part.on_wave(ctx, listener, wave));
             } else {
-                self.core.wave_unpowered(part);
+                self.core.unpowered(part, Severity::Info);
             }
         }
         if self.core.edges_wanted(signal, sender) {
@@ -460,241 +460,5 @@ impl Fabric {
     pub fn wave_between(&self, pin: PinId, from: Ns, to: Ns) -> Option<Rc<Wave>> {
         let waves = self.waves.get(self.core.signal(pin) as usize)?;
         waves.iter().find(|(sender, w)| *sender != pin && w.start < to && w.start + w.length > from).map(|(_, w)| w.clone())
-    }
-}
-
-/// What holds a wire so that a UART cannot move it.
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum Holder {
-    Rail,
-    Output(PinId),
-}
-
-/// Findings about buses. Out of line: the callers are hot and these are not.
-impl Core {
-    fn line_held(&self, sender: PinId, net: u32) -> Option<Holder> {
-        if self.solver.is_stiff(net) {
-            return Some(Holder::Rail);
-        }
-        let others = self.solver.net_pins.of(net).iter().filter(|p| **p != sender.0);
-        let rival = others.copied().find(|p| self.solver.drives[*p as usize].siemens >= FIGHTING_SIEMENS)?;
-        Some(Holder::Output(PinId(rival)))
-    }
-    pub(crate) fn part_name(&self, part: PartId) -> String {
-        self.part_info[part.0 as usize].reference.clone()
-    }
-
-    #[cold]
-    pub(crate) fn spi_select_floats(&mut self, part: PartId, select: PinId) {
-        if !self.part_info[part.0 as usize].powered {
-            return;
-        }
-        let (name, label, net) = (self.part_name(part), self.label(select), self.net(select));
-        let why = if net == NONE {
-            "the pad is not connected to anything".to_string()
-        } else {
-            format!("nothing drives {}", self.net_name(net))
-        };
-        self.report(Severity::Warning, "spi-select-floating", &[&name], || {
-            format!(
-                "{label} floats while its bus is in use: {why}, so {name} may or may not answer and can \
-                 disturb the other chips on the bus"
-            )
-        });
-    }
-    #[cold]
-    pub(crate) fn spi_unpowered(&mut self, part: PartId) {
-        let (name, why) = (self.part_name(part), self.power_problem(part));
-        self.report(Severity::Error, "chip-unpowered", &[&name], || {
-            format!("the firmware talks to {name} but it cannot answer: {why}")
-        });
-    }
-    #[cold]
-    fn spi_wrong_mode(&mut self, part: PartId, mode: u8) {
-        let name = self.part_name(part);
-        self.report(Severity::Error, "spi-mode", &[&name], || {
-            format!("{name} does not support SPI mode {mode}: both sides read bits while they change and get garbage")
-        });
-    }
-    #[cold]
-    pub(crate) fn spi_too_fast(&mut self, part: PartId, hz: u32, limit: u32) {
-        let name = self.part_name(part);
-        self.report(Severity::Warning, "spi-too-fast", &[&name], || {
-            format!("{name} is clocked at {:.2} MHz but rated for {:.2} MHz", f64::from(hz) / 1e6, f64::from(limit) / 1e6)
-        });
-    }
-    #[cold]
-    pub(crate) fn spi_contention(&mut self, first: PartId, second: PartId) {
-        let names = [self.part_name(first), self.part_name(second)];
-        self.report(Severity::Error, "spi-contention", &[&names[0], &names[1]], || {
-            format!("{} and {} are selected together and answer on the same MISO line", names[0], names[1])
-        });
-    }
-    #[cold]
-    pub(crate) fn spi_half_duplex(&mut self, link: &SpiLink, miso: Option<PinId>) {
-        let name = self.part_name(PartId(link.part));
-        let own = self.label(link.pins[2]);
-        let problem = miso.map_or_else(
-            || "that line is still being driven from the other side".to_string(),
-            |pin| format!("the firmware listens on {}", self.label(pin)),
-        );
-        self.report(Severity::Warning, "spi-half-duplex", &[&name], || {
-            format!("{name} is in half duplex mode and answers on {own}, but {problem}: nothing arrives")
-        });
-    }
-    #[cold]
-    fn spi_lanes_differ(&mut self, part: PartId, master: u8, chip: u8, wired: bool) {
-        let name = self.part_name(part);
-        self.report(Severity::Error, "spi-lanes", &[&name], || {
-            if wired {
-                format!(
-                    "the firmware moves a byte to or from {name} on {master} data line(s), but at that point the chip uses {chip} \
-                     or sends the other way: both get garbage"
-                )
-            } else {
-                format!("the {master} data lines of the bus do not reach the same data lines of {name}: both get garbage")
-            }
-        });
-    }
-    /// Data in or data out does not reach the bus master. `master` holds MOSI and MISO, `signals` their signals.
-    #[cold]
-    fn spi_miswired(&mut self, link: &SpiLink, master: [Option<PinId>; 2], signals: [u32; 2]) {
-        let name = self.part_name(PartId(link.part));
-        let [_, _, input, output] = link.pins.map(|p| (self.label(p), self.net_name(self.net(p)).to_string()));
-        let master = master.map(|p| p.map_or_else(|| "nothing".to_string(), |p| self.label(p)));
-        if joined(link.input, signals[1]) && joined(link.output, signals[0]) {
-            self.report(Severity::Error, "spi-swapped", &[&name], || {
-                format!(
-                    "MOSI and MISO are swapped at {name}: {} is on the line {} listens to and {} on the one {} drives. The \
-                     chip never understands a command",
-                    input.0, master[1], output.0, master[0]
-                )
-            });
-            return;
-        }
-        if !joined(link.input, signals[0]) {
-            self.report(Severity::Error, "spi-no-mosi", &[&name], || {
-                format!(
-                    "{name} is selected and clocked but gets no data: {} is on {}, and the firmware sends on {}",
-                    input.0, input.1, master[0]
-                )
-            });
-        }
-        if !joined(link.output, signals[1]) {
-            self.report(Severity::Error, "spi-no-miso", &[&name], || {
-                format!(
-                    "the answers of {name} go nowhere: {} is on {}, and the firmware listens on {}",
-                    output.0, output.1, master[1]
-                )
-            });
-        }
-    }
-    #[cold]
-    fn spi_no_clock(&mut self, part: PartId, clock: PinId, used: Option<PinId>) {
-        let name = self.part_name(part);
-        let (label, net) = (self.label(clock), self.net_name(self.net(clock)).to_string());
-        let used = used.map_or_else(
-            || "an SPI port whose clock is not routed to any pin".to_string(),
-            |p| format!("{} on {}", self.label(p), self.net_name(self.net(p))),
-        );
-        self.report(Severity::Error, "spi-no-clock", &[&name], || {
-            format!("{name} was selected but never saw a clock: {label} is on {net}, while the firmware clocked {used}")
-        });
-    }
-
-    #[cold]
-    pub(crate) fn i2c_not_idle(&mut self, scl: PinId, sda: PinId) {
-        let names = [scl, sda].map(|p| self.net_name(self.net(p)).to_string());
-        let volts = [scl, sda].map(|p| crate::state::show_volts(self.volts(p)));
-        self.report(Severity::Error, "i2c-bus-low", &[&names[0], &names[1]], || {
-            format!(
-                "I2C bus {} / {} does not idle high ({} / {}): missing pull-up resistor or a shorted line",
-                names[0], names[1], volts[0], volts[1]
-            )
-        });
-    }
-    #[cold]
-    pub(crate) fn i2c_swapped(&mut self, part: PartId, scl: PinId, sda: PinId) {
-        let name = self.part_name(part);
-        let nets = [scl, sda].map(|p| self.net_name(self.net(p)).to_string());
-        self.report(Severity::Error, "i2c-swapped", &[&name], || {
-            format!("SCL and SDA are swapped at {name}: its clock is on {} and its data on {}", nets[1], nets[0])
-        });
-    }
-    #[cold]
-    pub(crate) fn i2c_unpowered(&mut self, part: PartId) {
-        let (name, why) = (self.part_name(part), self.power_problem(part));
-        self.report(Severity::Warning, "chip-unpowered", &[&name], || {
-            format!("the firmware uses the I2C bus of {name} but it cannot answer: {why}")
-        });
-    }
-    #[cold]
-    pub(crate) fn i2c_clash(&mut self, first: PartId, second: PartId, address: u8) {
-        let names = [self.part_name(first), self.part_name(second)];
-        self.report(Severity::Error, "i2c-address-clash", &[&names[0], &names[1]], || {
-            format!("{} and {} both answer at 0x{address:02X}", names[0], names[1])
-        });
-    }
-
-    #[cold]
-    fn serial_blocked(&mut self, sender: PinId, rival: Holder, net: u32) {
-        let (name, label) = (self.reference(sender).to_string(), self.label(sender));
-        let net_name = self.net_name(net).to_string();
-        match rival {
-            Holder::Rail => self.line_stuck(sender, "serial data"),
-            Holder::Output(rival) => {
-                let (other, other_label) = (self.reference(rival).to_string(), self.label(rival));
-                self.report(Severity::Error, "uart-two-transmitters", &[&name, &other, &net_name], || {
-                    format!(
-                        "{label} sends serial data on {net_name} while {other_label} drives the same wire: two outputs are \
-                         connected together (TX to TX?) and nothing readable arrives"
-                    )
-                });
-            }
-        }
-    }
-    #[cold]
-    fn serial_collision(&mut self, first: PinId, second: PinId, net: u32) {
-        let names = [first, second].map(|p| self.reference(p).to_string());
-        let labels = [first, second].map(|p| self.label(p));
-        let net = self.net_name(net).to_string();
-        self.report(Severity::Warning, "uart-collision", &[&names[0], &names[1], &net], || {
-            format!("{} and {} talk at the same time on {net}; the characters garble each other", labels[0], labels[1])
-        });
-    }
-    #[cold]
-    fn serial_mismatch(&mut self, sender: PinId, listener: PinId, byte: SerialByte, baud: u32, inverted: bool) {
-        let names = [sender, listener].map(|p| self.reference(p).to_string());
-        let labels = [sender, listener].map(|p| self.label(p));
-        let polarity = |inverted| if inverted { " inverted" } else { "" };
-        self.report(Severity::Warning, "uart-baud-mismatch", &[&names[0], &names[1]], || {
-            format!(
-                "{} sends at {} baud{} but {} is set to {baud}{}: it reads garbage",
-                labels[0],
-                byte.baud,
-                polarity(byte.inverted),
-                labels[1],
-                polarity(inverted)
-            )
-        });
-    }
-    #[cold]
-    fn wave_unpowered(&mut self, part: PartId) {
-        let (name, why) = (self.part_name(part), self.power_problem(part));
-        // normal on the bench with only USB plugged in, so not an error
-        self.report(Severity::Info, "module-unpowered", &[&name], || format!("{name} gets signals but is off: {why}"));
-    }
-    /// `pin` sends on a wire that is tied to a supply or ground.
-    #[cold]
-    pub(crate) fn line_stuck(&mut self, pin: PinId, what: &str) {
-        let net = self.net(pin);
-        if net == NONE {
-            return;
-        }
-        let (name, label) = (self.reference(pin).to_string(), self.label(pin));
-        let (net, volts) = (self.net_name(net).to_string(), crate::state::show_volts(self.net_volts(net)));
-        self.report(Severity::Error, "signal-stuck", &[&name, &net], || {
-            format!("{label} is meant to carry {what}, but {net} is tied to a supply or ground at {volts}: nothing gets through")
-        });
     }
 }
