@@ -30,6 +30,12 @@ export function problemsView() {
   const list = h("ul", { class: "findings" });
   const notes = h("div", {});
   let seen = null;
+  const needs = h("section", { hidden: true });
+  let asked = -Infinity;
+  const need = ({ next = [] }) => {
+    needs.hidden = !next.length;
+    needs.replaceChildren(h("h3", {}, "What the board still needs"), ...next.map((text) => h("p", {}, text)));
+  };
   const lacks = (title, entries) => fold(title, h("ul", { class: "lacks" }, ...entries.map((entry) => h("li", {}, spaced(entry.parts.map(refLink)), h("span", { class: "dim" }, ` ${entry.value}${entry.why ? `. ${entry.why}` : ""}`)))));
   // a part that is not simulated has nothing to open, but a place
   const refLink = (ref) => (partOf(ref) ? partLink(ref) : h("button", { class: "link", onclick: () => page.highlight({ parts: [ref], nets: [] }) }, ref));
@@ -42,8 +48,12 @@ export function problemsView() {
     roughly.length ? lacks(`${count(parts(roughly), "part")} only roughly`, roughly) : null);
   return {
     title: "What is wrong",
-    nodes: [list, notes, live.next?.length ? h("section", {}, h("h3", {}, "What the board still needs"), ...live.next.map((text) => h("p", {}, text))) : null, library],
+    nodes: [list, notes, needs, library],
     update() {
+      if (performance.now() - asked > 3000 && !document.hidden) {
+        asked = performance.now();
+        call("board").then(need, () => {});
+      }
       const key = JSON.stringify(live.findings.map((f) => [f.message, f.cause, f.evidence]));
       if (key === seen) return;
       seen = key;
@@ -141,7 +151,7 @@ function stateLines(ref, settings) {
 }
 const FIRST = 12; // lines that are shown at once
 /** A list of names and values that is written again and again. */
-export function lines() {
+function lines() {
   const [list, rest, title] = [h("dl", {}), h("dl", {}), h("summary", {})];
   const more = h("details", { hidden: true }, title, rest);
   const rows = new Map();
@@ -190,7 +200,7 @@ export function partView(ref, pad = null) {
     meter.busy = false;
     if (!full) return;
     if (first) about.replaceChildren(...libraryLines(full));
-    const { watts, celsius } = full.measured ?? full;
+    const { watts, celsius } = full;
     meter.reads = [...(typeof watts === "number" ? [["power", power(watts)]] : []), ...(typeof celsius === "number" ? [["temperature, roughly", `${Math.round(celsius)} °C`]] : [])];
     meter.pins = new Map((full.pins ?? []).map((pin) => [pin.pin, pin.amps]));
   }
@@ -240,7 +250,7 @@ export function partView(ref, pad = null) {
 
 function libraryLines({ library, note, state }) {
   const sheets = (library?.datasheets ?? []).filter((sheet) => /^https?:/.test(sheet.url ?? ""))
-    .map((sheet) => h("a", { href: sheet.url, target: "_blank", rel: "noopener noreferrer" }, sheet.title || "Datasheet"));
+    .map((sheet) => h("a", { href: sheet.url, target: "_blank", rel: "noopener noreferrer" }, `Datasheet ${sheet.title ?? ""}`.trim()));
   const figures = Object.entries(library?.figures ?? {});
   const leaves = library?.not_simulated ?? state?.leaves_out;
   return [
