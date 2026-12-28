@@ -3,7 +3,7 @@
 //! A chip implements `Device` and says only what is special about it; `Shell` makes a `Part` of it. Most chips are a set
 //! of registers behind an address byte. They describe that with `FRAMING` and implement `peek`, `taken` and `poke`.
 //! Chips with commands instead leave `FRAMING` alone and get the bytes one by one.
-use board::{Branch, Ctx, I2cTarget, Kind, Level, Ns, Part, PartSpec, PinId, Screen, Setting, Severity, SpiTarget};
+use board::{Branch, Ctx, I2cTarget, Kind, Level, Ns, Part, PartSpec, PinId, Screen, Setting, Severity, SpiTarget, Story, Topic};
 use library::{Figures, models};
 use serde_json::{Value, json};
 use std::ops::{Deref, DerefMut};
@@ -214,9 +214,9 @@ impl Io<'_, '_> {
     pub fn warn(&mut self, kind: Kind, message: impl FnOnce(&str) -> String) {
         self.tell(Severity::Warning, kind, message);
     }
-    pub fn tell(&mut self, severity: Severity, kind: Kind, message: impl FnOnce(&str) -> String) {
+    pub fn tell<S: Into<Story>>(&mut self, severity: Severity, topic: impl Into<Topic>, story: impl FnOnce(&str) -> S) {
         let name = &self.common.reference;
-        self.ctx.report(severity, kind, &[name], || message(name));
+        self.ctx.report(severity, topic, &[name], || story(name));
     }
 }
 

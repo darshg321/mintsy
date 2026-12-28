@@ -258,7 +258,41 @@ fn nothing_is_driven_without_supply() {
 #[test]
 fn a_signal_without_a_model_is_reported_by_name() {
     let mut rig = Rig::new(&[]);
-    rig.write(OUT_SEL + 7 * 4, 154);
+    rig.write(OUT_SEL + 7 * 4, 172);
     let findings = rig.soc.fabric.findings();
-    assert!(findings.iter().any(|f| f.code == "library" && f.message.contains("LCD_PCLK")), "{findings:?}");
+    assert!(findings.iter().any(|f| f.code == "library" && f.message.contains("SDHOST_CCLK_1")), "{findings:?}");
+}
+
+/// `dedic_gpio_cpu_ll_write_mask` with a bundle of one output and one input: a pulse of 50 ns of core 1 arrives as such.
+#[test]
+fn instructions_move_and_read_pads_directly() {
+    use xtensa::Bus as _;
+    let mut rig = Rig::new(&[("GPIO5", "GPIO6", 1.0)]);
+    rig.pad(5, 0);
+    rig.pad(6, 0);
+    rig.write(0x6000_4024, 1 << 5);
+    rig.route_out(5, signal::DEDICATED[1][3]);
+    rig.route_in(6, signal::DEDICATED[1][2]);
+    assert_eq!(rig.soc.gpio_in(1, 0), 0);
+    let net = rig.soc.gpio.pin(5).and_then(|pin| rig.soc.fabric.net_of(pin)).unwrap();
+    rig.soc.fabric.set_trace(true);
+    rig.soc.fabric.take_trace();
+    let cycle = rig.soc.timeline.cycle(rig.soc.now + 4_800); // 10 us from now
+    rig.soc.gpio_out(1, 1 << 3, cycle);
+    rig.soc.gpio_out(1, 0, cycle + 1);
+    rig.soc.gpio_out(1, 1 << 3, cycle + 100);
+    rig.run(20_000);
+    let edges: Vec<u64> = rig
+        .soc
+        .fabric
+        .take_trace()
+        .into_iter()
+        .filter_map(|event| match event {
+            board::TraceEvent::Level { ns, net: n, .. } if n == net => Some(ns),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(edges.len(), 3, "{edges:?}");
+    assert_eq!(edges[1] - edges[0], 1_000_000_000 / rig.soc.clocks.cpu_hz());
+    assert_eq!((rig.soc.gpio_in(1, 0), rig.soc.gpio_in(0, 0)), (1 << 2, 0));
 }

@@ -100,6 +100,8 @@ pub(crate) struct Uart {
     break_at: Ticks,
     /// Edges, and shortest low and high pulse in core clocks, for the baud rate detection.
     detected: [u32; 3],
+    /// Rising edges heard in light sleep. Sending a character sets them back (TRM 26.4.8).
+    wake_edges: u32,
 }
 
 impl Default for Uart {
@@ -124,6 +126,7 @@ impl Default for Uart {
             timeout_at: NEVER,
             break_at: NEVER,
             detected: [0, 0xFFF, 0xFFF],
+            wake_edges: 0,
         }
     }
 }
@@ -294,6 +297,7 @@ impl Soc {
         {
             let u = &mut self.uart[n];
             u.tx_moved[1] += 1;
+            u.wake_edges = 0;
             u.shifting = Some((value, self.now + u.ticks(u.frame_bits(), self.clocks.apb)));
             u.idle_at = NEVER;
             u.watermarks();
@@ -368,11 +372,25 @@ impl Soc {
 
     /// A character arrived at the pad of `RXD`.
     pub(crate) fn uart_hear(&mut self, mem: &mut Memory, n: usize, byte: SerialByte) {
+        if self.sleep.is_some() {
+            // from the low start bit to the high stop bit; the character itself is lost
+            let frame = u32::from(byte.value) << 1 | 1 << 9;
+            return self.uart_wake(n, (frame & !(frame << 1)).count_ones());
+        }
         // registers are dead without the clock, and so is the receiver
         if self.uart[n].conf0() & LOOPBACK == 0 && self.is_clocked(Unit::Uart(n as u8)) {
             self.uart_receive(mem, n, byte);
             self.uart_schedule(n);
             self.pump(mem);
+        }
+    }
+
+    /// `Wakeup_Ctrl` counts rising edges in light sleep. UART2 has none.
+    fn uart_wake(&mut self, n: usize, edges: u32) {
+        let u = &mut self.uart[n];
+        u.wake_edges += edges;
+        if n < 2 && u.wake_edges >= (u.reg(0x38) & 0x3FF) + 3 && self.sleep.is_some_and(|sleep| !sleep.deep) {
+            self.wake(crate::sleep::UART << n);
         }
     }
 
@@ -431,6 +449,9 @@ impl Soc {
         let u = &mut self.uart[n];
         match wire {
             0 => {
+                if high && self.sleep.is_some() {
+                    return self.uart_wake(n, 1);
+                }
                 let low = high == (u.conf0() & RXD_INV != 0);
                 u.break_at = if low { self.now + u.ticks(u.frame_bits(), self.clocks.apb) } else { NEVER };
             }

@@ -1,7 +1,7 @@
 //! The engine through its public API, with small hand-made parts.
 use board::{
-    BoardSpec, Branch, Ctx, Fabric, Finding, I2cResult, I2cTarget, Level, Part, PartSpec, PinEvent, PinId, PinSpec, SerialByte,
-    Severity, SpiTarget, TraceEvent, VideoSignal, Wave,
+    BoardSpec, Branch, Ctx, Fabric, Finding, I2cResult, I2cTarget, Kind, Level, Part, PartSpec, PinEvent, PinId, PinSpec,
+    SerialByte, Severity, SpiTarget, TraceEvent, VideoSignal, Wave,
 };
 use serde_json::{Value, json};
 
@@ -553,6 +553,47 @@ fn a_part_can_declare_that_signals_pass_through_it() {
     assert_eq!(fabric.i2c_start(scl, sda, 0x42, false), I2cResult::Ack);
     assert!(fabric.i2c_write(scl, 0x77));
     assert_eq!(fabric.i2c_read(scl), 0x77);
+}
+
+/// A program that counts on a chip that is not there is told so. Scans and drivers that look for a chip are none of that.
+#[test]
+fn an_address_without_a_chip_is_reported_when_a_program_insists() {
+    let parts = [
+        "U1 MCU GND=GND PB6=/SCL PB7=/SDA",
+        "P1 Supply OUT=+3V3",
+        "R1 Resistor 1=/SCL 2=+3V3 ohms:2.2e3",
+        "R2 Resistor 1=/SDA 2=+3V3 ohms:2.2e3",
+        "U2 Chip VCC=+3V3 GND=GND SCL=/SCL SDA=/SDA", // at 42h
+    ];
+    let mut fabric = board(&parts);
+    let ask = |fabric: &mut Fabric, addresses: &[u8]| {
+        let [scl, sda] = ["PB6", "PB7"].map(|n| Some(pin(fabric, n)));
+        for address in addresses {
+            fabric.i2c_start(scl, sda, *address, false);
+            fabric.i2c_stop(scl);
+        }
+    };
+    let scan: Vec<u8> = (8..120).collect();
+    let second = |n: u64| n * 1_100_000_000;
+    // a flight controller looks for its compass, restarts and looks again, and somebody lists the bus every second
+    for n in 0..6 {
+        fabric.advance_to(second(n));
+        if n < 3 {
+            ask(&mut fabric, &[0x1E, 0x1E, 0x1E, 0x42]);
+        }
+        ask(&mut fabric, &scan);
+    }
+    assert!(fabric.findings().is_empty(), "{:?}", fabric.findings());
+    // a program that does not notice: once per second, on a bus that nobody else looks at
+    let mut fabric = board(&parts);
+    for n in 0..4 {
+        assert!(fabric.findings().is_empty(), "{:?}", fabric.findings());
+        fabric.advance_to(second(n));
+        ask(&mut fabric, &[0x42, 0x70]);
+    }
+    let [found] = fabric.findings() else { panic!("{:?}", fabric.findings()) };
+    assert_eq!((found.kind, &found.nets[..]), (Kind::Silent, &["/SCL".to_string()][..]));
+    assert!(found.message.contains("U1") && found.evidence[0].shows == "0x70", "{found:?}");
 }
 
 #[test]

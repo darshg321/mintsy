@@ -10,6 +10,7 @@ use crate::gpio::{Drive, signal};
 use crate::interrupt::source;
 use crate::memory::Memory;
 use crate::soc::{Soc, Unit};
+use board::PinId;
 
 // SPI_CMD_REG
 const USR: u32 = 1 << 24;
@@ -402,6 +403,11 @@ impl Soc {
         }
     }
 
+    /// The data lines IO0 to IO3, for the modes in which they work together.
+    fn spi_wires(&self, n: usize) -> [Option<PinId>; 4] {
+        signal::SPI[n].data.map(|line| self.gpio.output_pad(line).or_else(|| self.gpio.input_pad(line)))
+    }
+
     /// Puts bytes on the wires and replaces them by what came back.
     fn spi_exchange(&mut self, n: usize, phase: Phase, bytes: &mut [u8]) {
         let s = &self.spi[n];
@@ -434,10 +440,14 @@ impl Soc {
                     *byte = reversed(answer, 23);
                 }
             }
-            Way::Idle => {}
+            Way::Idle => self.fabric.spi_clocks(sck, self.spi_wires(n), phase.clocks, hz, mode),
             Way::Out(lines) | Way::In(lines) => {
-                self.report_feature(Unit::Spi(n as u8), &format!("transfers on {lines} lines"));
-                bytes.fill(0xFF);
+                let (data, reads) = (self.spi_wires(n), matches!(phase.way, Way::In(_)));
+                for byte in bytes {
+                    let out = if reads { 0xFF } else { reversed(*byte, 25) };
+                    let answer = self.fabric.spi_lanes(sck, data, out, lines, reads, hz, mode);
+                    *byte = reversed(answer, 23);
+                }
             }
         }
     }

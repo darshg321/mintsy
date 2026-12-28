@@ -367,6 +367,11 @@ impl Fabric {
             (Step::Address, 8) => {
                 let (address, read) = (byte >> 1, byte & 1 != 0);
                 let taken = self.with_i2c_link(index, I2cKind::Start, |target, ctx| (target.start(ctx, address, read), byte));
+                // the clock has just been pulled low by the master; every chip on the bus says whether it answers
+                let I2cLink { part, clock, .. } = self.i2c[index];
+                if let Some(master) = self.core.driver(clock, PartId(part)).filter(|_| address != 0) {
+                    self.core.i2c_asked(master, address, taken == Some(true));
+                }
                 self.i2c_answer(index, taken.unwrap_or(false));
                 if taken == Some(true) {
                     self.check_i2c_clash(index, address);

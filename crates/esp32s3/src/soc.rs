@@ -35,7 +35,7 @@
 use crate::adc::Adc;
 use crate::bus::Timeline;
 use crate::cache::Cache;
-use crate::clock::{Clocks, Ticks, ns, ticks_at};
+use crate::clock::{Clocks, TICK_HZ, Ticks, ns, ticks_at};
 use crate::console::Console;
 use crate::crypto::{Aes, Rsa, Sha};
 use crate::efuse::{Efuse, Identity};
@@ -46,11 +46,13 @@ use crate::gpio::Gpio;
 use crate::i2c::I2c;
 use crate::i2s::I2s;
 use crate::interrupt::Matrix;
+use crate::lcd_cam::LcdCam;
 use crate::ledc::Ledc;
 use crate::mcpwm::Mcpwm;
 use crate::memory::{Blocks, BusError, Memory};
 use crate::pcnt::Pcnt;
 use crate::plain::{self, Random, Regi2c};
+use crate::radio::Radio;
 use crate::reset::{Request, ResetCause, ResetDepth};
 use crate::rmt::Rmt;
 use crate::rtc::Rtc;
@@ -63,17 +65,23 @@ use crate::uart::Uart;
 pub(crate) use crate::unit::Unit;
 use crate::unit::{BLOCKS, MAP, PERIPHERALS};
 use crate::usb_serial_jtag::UsbSerialJtag;
-use board::{Fabric, Kind, Ns, PartId, PinEvent, Severity};
-
-/// Power controls of the radio blocks, which every firmware sets before it may sleep (`soc/fe_reg.h`, `bb_reg.h`, `nrx_reg.h`).
-const FE2_POWER: u32 = 0x6000_50F0;
-const FE_POWER: u32 = 0x6000_6090;
-const NRX_POWER: u32 = 0x6001_CCD4;
-const BB_POWER: u32 = 0x6001_D054;
+use board::{Fabric, Kind, Ns, PartId, PinEvent, Severity, Story};
 
 /// So many lost accesses to a block that is switched off are a mistake worth telling. Drivers of ESP-IDF themselves write to a
 /// register or two too early or too late.
 const IGNORED: u8 = 20;
+
+/// Registers without a model that are read again and again, one or two in turn.
+#[derive(Debug, Clone, Copy)]
+struct Poll {
+    addresses: [u32; 2],
+    since: Ticks,
+    reads: u32,
+}
+
+/// So many reads in a row over so long a time are a loop that waits for something. Drivers that do give up are quicker.
+const POLL_READS: u32 = 1000;
+const POLL_TIME: Ticks = TICK_HZ / 10;
 
 pub(crate) struct Soc {
     /// The board while the chip runs, an empty one otherwise (see `Processor::run_until`).
@@ -108,15 +116,14 @@ pub(crate) struct Soc {
     pub aes: Aes,
     pub rsa: Rsa,
     pub regi2c: Regi2c,
-    random: Random,
+    pub random: Random,
     /// The running core has to stop before its next instruction: clock, stall or reset have changed.
     pub stop: bool,
     pub reset_request: Option<Request>,
     pub sleep: Option<Sleep>,
     /// The strapping pins chose to boot from flash, which the watchdogs guard.
     pub flash_boot: bool,
-    /// The radio was touched, and that has been said.
-    radio_reported: bool,
+    pub radio: Radio,
     pub gpio: Gpio,
     pub uart: [Uart; 3],
     pub i2c: [I2c; 2],
@@ -128,11 +135,13 @@ pub(crate) struct Soc {
     pub pcnt: Pcnt,
     pub mcpwm: [Mcpwm; 2],
     pub adc: Adc,
+    pub lcd_cam: LcdCam,
     pub usb: UsbSerialJtag,
     /// Registers of blocks without a model, so that they read back what was written.
     scratch: Vec<(u32, Box<[u32; 1024]>)>,
     /// Blocks already reported as unmodelled.
     reported: [u32; BLOCKS.div_ceil(32)],
+    poll: Poll,
     /// Accesses to blocks without clock or in reset.
     ignored: [u8; BLOCKS],
     /// Board event time the `BOARD` slot was computed from.
@@ -175,7 +184,7 @@ impl Soc {
             reset_request: None,
             sleep: None,
             flash_boot: true,
-            radio_reported: false,
+            radio: Radio::default(),
             gpio,
             uart: std::array::from_fn(|_| Uart::default()),
             i2c: std::array::from_fn(|_| I2c::default()),
@@ -187,9 +196,11 @@ impl Soc {
             pcnt: Pcnt::default(),
             mcpwm: std::array::from_fn(|_| Mcpwm::default()),
             adc: Adc::default(),
+            lcd_cam: LcdCam::default(),
             usb,
             scratch: Vec::new(),
             reported: [0; BLOCKS.div_ceil(32)],
+            poll: Poll { addresses: [0; 2], since: 0, reads: 0 },
             ignored: [0; BLOCKS],
             board_event: None,
             heard: Vec::new(),
@@ -253,6 +264,7 @@ impl Soc {
             Unit::Ledc => self.ledc_reset(mem),
             Unit::Rmt => self.rmt_reset(mem),
             Unit::Pcnt => self.pcnt_reset(mem),
+            Unit::LcdCam => self.lcd_cam_reset(),
             Unit::Systimer => self.systimer_reset(),
             Unit::TimerGroup(n) => self.timer_group_reset(usize::from(n)),
             Unit::FlashSpi(_) => self.flash_reset(mem),
@@ -311,6 +323,7 @@ impl Soc {
                 slot::MCPWM..slot::ADC => self.mcpwm_event(mem, index - slot::MCPWM),
                 slot::ADC => self.adc_event(mem),
                 slot::USB => self.usb_event(mem),
+                slot::LCD_CAM => self.lcd_cam_event(),
                 _ => {}
             }
         }
@@ -373,9 +386,31 @@ impl Soc {
     fn report_unmodelled(&mut self, address: u32) {
         let block = ((address - PERIPHERALS) >> 12) as usize;
         if self.first_report(block) {
-            let place = format!("0x{:08X}", address & !0xFFF);
-            self.fabric.report(Severity::Info, Kind::Library, &[&self.name, &place], || {
-                format!("the firmware uses the peripheral at {place}, which is not simulated")
+            let (chip, place) = (self.name.clone(), Unit::at(address).describe(address));
+            self.fabric.report(Severity::Warning, Kind::Library, &[&chip, &place], || {
+                format!("the firmware of {chip} uses {place}, which is not simulated: nothing comes out of it")
+            });
+        }
+    }
+
+    /// The firmware reads a register behind which there is nothing. If it waits for that to change, it hangs, and nobody could
+    /// tell why.
+    pub fn note_poll(&mut self, address: u32) {
+        let poll = &mut self.poll;
+        if !poll.addresses.contains(&address) {
+            *poll = Poll { addresses: [address, poll.addresses[0]], since: self.now, reads: 0 };
+            return;
+        }
+        poll.reads = poll.reads.saturating_add(1);
+        if poll.reads >= POLL_READS && self.now - poll.since >= POLL_TIME {
+            poll.since = self.now; // not at every read from now on
+            let (chip, place) = (self.name.clone(), Unit::at(address).describe(address));
+            let register = format!("0x{address:08X}");
+            self.fabric.report(Severity::Error, Kind::Program, &[&chip, &register], || {
+                Story::new(format!(
+                    "the firmware of {chip} waits for {place}, which is not simulated: this part of it does not go on"
+                ))
+                .shows("register", &register)
             });
         }
     }
@@ -396,43 +431,11 @@ impl Soc {
         }
     }
 
-    /// Radio, baseband and MAC have no model. In their address range are also the masters of the analog registers and the
-    /// random numbers, which every firmware uses.
-    fn radio_read(&mut self, address: u32) -> u32 {
-        match address {
-            0x6000_E000..=0x6000_E01C => self.regi2c.read(),
-            0x6000_E040 => self.scratch_read(address) | 1 << 24, // BBPLL_CAL_DONE
-            0x6000_E044..=0x6000_E0FC | FE2_POWER | FE_POWER | NRX_POWER | BB_POWER => self.scratch_read(address),
-            0x6003_507C => self.random.next(),
-            _ => {
-                self.report_radio();
-                self.scratch_read(address)
-            }
-        }
-    }
-    fn radio_write(&mut self, address: u32, value: u32) {
-        match address {
-            0x6000_E000..=0x6000_E01C => self.regi2c.write(value),
-            0x6000_E040..=0x6000_E0FC | FE2_POWER | FE_POWER | NRX_POWER | BB_POWER => self.scratch_write(address, value),
-            _ => {
-                self.report_radio();
-                self.scratch_write(address, value);
-            }
-        }
-    }
-    fn report_radio(&mut self) {
-        if !std::mem::replace(&mut self.radio_reported, true) {
-            let name = self.name.clone();
-            self.fabric.report(Severity::Warning, Kind::Library, &[&name], || {
-                format!("the firmware of {name} starts Wi-Fi or Bluetooth, which are not simulated: it will wait for the radio or give up")
-            });
-        }
-    }
-
     /// For blocks that have a file but no model yet.
     pub fn stub_read(&mut self, unit: Unit, offset: u32) -> u32 {
         let address = Self::address_of(unit) + offset;
         self.report_unmodelled(address);
+        self.note_poll(address);
         self.scratch_read(address)
     }
     pub fn stub_write(&mut self, unit: Unit, offset: u32, value: u32) {
@@ -466,6 +469,7 @@ impl Soc {
             Unit::RtcIo => self.rtc_io_read(mem, short),
             Unit::Sens => self.sens_read(mem, short),
             Unit::ApbAdc => self.apb_adc_read(mem, offset),
+            Unit::LcdCam => self.lcd_cam_read(offset),
             Unit::UsbSerialJtag => self.usb_read(mem, offset),
             Unit::System => self.system_read(mem, offset),
             Unit::Interrupt => self.interrupt_read(mem, offset),
@@ -485,6 +489,7 @@ impl Soc {
             Unit::None => return Err(BusError),
             _ => {
                 self.report_unmodelled(address);
+                self.note_poll(address);
                 self.scratch_read(address)
             }
         })
@@ -511,6 +516,7 @@ impl Soc {
             Unit::RtcIo => self.rtc_io_write(mem, short, value),
             Unit::Sens => self.sens_write(mem, short, value),
             Unit::ApbAdc => self.apb_adc_write(mem, offset, value),
+            Unit::LcdCam => self.lcd_cam_write(mem, offset, value),
             Unit::UsbSerialJtag => self.usb_write(mem, offset, value),
             Unit::System => self.system_write(mem, offset, value),
             Unit::Interrupt => self.interrupt_write(mem, offset, value),
@@ -542,7 +548,7 @@ impl Soc {
 mod tests {
     use crate::bench;
 
-    use super::IGNORED;
+    use super::{IGNORED, POLL_READS, POLL_TIME, Soc, TICK_HZ};
 
     #[test]
     fn a_peripheral_without_its_clock_is_dead_and_reported() {
@@ -553,5 +559,24 @@ mod tests {
         }
         assert_eq!(soc.read_word(&mut mem, 0x6001_3000), Ok(0));
         assert_eq!(soc.fabric.findings()[0].code, "program");
+    }
+
+    /// A driver without a time-out, here for the SD/MMC host.
+    #[test]
+    fn waiting_for_what_is_not_there_is_reported() {
+        let (mut soc, mut mem) = bench::bare();
+        let status = 0x6002_8044;
+        let codes = |soc: &Soc| soc.fabric.findings().iter().map(|f| f.code).collect::<Vec<_>>();
+        for n in 0..2 * POLL_READS {
+            soc.now = u64::from(n) * TICK_HZ / 1_000_000; // 2 ms
+            soc.read_word(&mut mem, status).unwrap();
+        }
+        assert_eq!(codes(&soc), ["library"], "a driver may still give up");
+        for _ in 0..3 {
+            soc.now += POLL_TIME;
+            soc.read_word(&mut mem, status).unwrap();
+        }
+        assert_eq!(codes(&soc), ["library", "program"], "once");
+        assert!(soc.fabric.findings()[1].message.contains("SD/MMC"), "{:?}", soc.fabric.findings());
     }
 }

@@ -31,7 +31,10 @@ fn memory(cs: &str) -> PartSpec {
 
 /// SPI2 on GPIO10 to GPIO13 through IO MUX, 10 MHz, mode 0.
 fn rig() -> Rig {
-    let mut rig = Rig::with(vec![memory("GPIO10")]);
+    rig_with(memory("GPIO10"))
+}
+fn rig_with(memory: PartSpec) -> Rig {
+    let mut rig = Rig::with(vec![memory]);
     rig.enable(0, 6);
     rig.enable(1, 6);
     for pad in 10..=13 {
@@ -260,4 +263,25 @@ fn a_bad_descriptor_stops_the_channel() {
     rig.go();
     assert_eq!(rig.read(GDMA + 3 * 0xC0 + 0x08), 1 << 3);
     assert_eq!(rig.read(SPI2 + INT_RAW) & 1, 1); // INFIFO_FULL_ERR
+}
+
+/// `spi_device_transmit` with `SPI_TRANS_MODE_QIO` to a flash chip: 6Bh, address and eight dummy clocks on one line, data on four.
+#[test]
+fn a_flash_chip_is_read_on_four_lines() {
+    let quad = [("CS", "GPIO10"), ("CLK", "GPIO12"), ("DI", "GPIO11"), ("DO", "GPIO13"), ("WP", "GPIO14"), ("HOLD", "GPIO9")];
+    let mut rig = rig_with(part("U2", "Memory", &quad, &json!({})));
+    for pad in [9, 14] {
+        rig.write(0x6000_9004 + pad * 4, 4 << 12 | 2 << 10 | 1 << 9);
+    }
+    rig.spi(USER2, 7 << 28 | 0x6B);
+    rig.spi(USER1, 23 << 27 | 7);
+    rig.spi(ADDR, 0x00_12_40 << 8);
+    rig.spi(DLEN, 16 * 8 - 1);
+    rig.spi(CTRL, 1 << 15); // FREAD_QUAD
+    rig.spi(USER, 1 << 31 | 1 << 30 | 1 << 29 | 1 << 28);
+    let took = rig.go();
+    // 8 + 24 + 8 clocks and two for each byte, at 10 MHz
+    assert!(took.abs_diff(7_200) < 400, "{took}");
+    assert_eq!([0, 4].map(|at| rig.read(SPI2 + W0 + at)), [0x4342_4140, 0x4746_4544]);
+    assert!(rig.soc.fabric.findings().is_empty(), "{:?}", rig.soc.fabric.findings());
 }

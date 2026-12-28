@@ -16,6 +16,7 @@ mod paths;
 mod play;
 mod processor;
 mod setting;
+mod silence;
 mod solver;
 mod spec;
 mod state;

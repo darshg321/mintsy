@@ -47,6 +47,7 @@ pub(crate) enum Unit {
     UsbSerialJtag,
     Gdma,
     ApbAdc,
+    LcdCam,
 }
 
 pub(crate) const PERIPHERALS: u32 = 0x6000_0000;
@@ -57,9 +58,9 @@ pub(crate) static MAP: [Unit; BLOCKS] = map();
 
 const fn map() -> [Unit; BLOCKS] {
     use Unit::{
-        Aes, ApbAdc, AssistDebug, DigitalSignature, Efuse, Extmem, FlashSpi, Gdma, Gpio, Hmac, I2c, I2s, Interrupt, IoMux, Ledc,
-        Mcpwm, MmuTable, None, Pcnt, PeriBackup, Radio, Rmt, Rsa, RtcCntl, Sensitive, Sha, Spi, Syscon, System, Systimer,
-        TimerGroup, Uart, Unmodelled, UsbSerialJtag, World,
+        Aes, ApbAdc, AssistDebug, DigitalSignature, Efuse, Extmem, FlashSpi, Gdma, Gpio, Hmac, I2c, I2s, Interrupt, IoMux,
+        LcdCam, Ledc, Mcpwm, MmuTable, None, Pcnt, PeriBackup, Radio, Rmt, Rsa, RtcCntl, Sensitive, Sha, Spi, Syscon, System,
+        Systimer, TimerGroup, Uart, Unmodelled, UsbSerialJtag, World,
     };
     let mut map = [None; BLOCKS];
     map[0x00] = Uart(0);
@@ -114,7 +115,7 @@ const fn map() -> [Unit; BLOCKS] {
     map[0x3E] = Hmac;
     map[0x3F] = Gdma;
     map[0x40] = ApbAdc;
-    map[0x41] = Unmodelled; // LCD and camera
+    map[0x41] = LcdCam;
     let mut n = 0x80;
     while n < 0xC0 {
         map[n] = Unmodelled; // USB OTG
@@ -169,6 +170,7 @@ impl Unit {
             Self::DigitalSignature => (1, 4),
             Self::Hmac => (1, 5),
             Self::Gdma => (1, 6),
+            Self::LcdCam => (1, 8),
             Self::Uart(_) => (1, 9),
             Self::UsbSerialJtag => (1, 10),
             _ => return None,
@@ -177,6 +179,22 @@ impl Unit {
 
     pub fn with_clock_bit(register: usize, bit: u32) -> impl Iterator<Item = Self> {
         MAP.iter().copied().filter(move |u| u.clock_bit() == Some((register, bit)))
+    }
+
+    /// For people: what the block at this address is, also when it has no model.
+    pub fn describe(self, address: u32) -> String {
+        match (self, address >> 12 & 0xFF) {
+            (Self::Radio, _) => "the radio (Wi-Fi and Bluetooth)".to_owned(),
+            (Self::Mcpwm(_), _) => format!("the motor PWM ({})", self.name()),
+            (Self::Unmodelled, 0x0B | 0x15 | 0x18) => "the SDIO slave".to_owned(),
+            (Self::Unmodelled, 0x0C | 0x14) => "DMA for the UARTs (UHCI)".to_owned(),
+            (Self::Unmodelled, 0x28) => "the SD/MMC host".to_owned(),
+            (Self::Unmodelled, 0x2B) => "the CAN controller (TWAI)".to_owned(),
+            (Self::Unmodelled, 0x39 | 0x80..0xC0) => "USB OTG".to_owned(),
+            (Self::RtcI2c, _) => "the I2C controller of the ULP".to_owned(),
+            (Self::PeriBackup, _) => "the backup of the peripheral registers".to_owned(),
+            _ => format!("{} at 0x{:08X}", self.name(), address & !0xFFF),
+        }
     }
 
     pub fn name(self) -> String {
@@ -189,6 +207,7 @@ impl Unit {
             Self::Mcpwm(n) => format!("MCPWM{n}"),
             Self::TimerGroup(n) => format!("timer group {n}"),
             Self::UsbSerialJtag => "USB serial/JTAG".to_owned(),
+            Self::LcdCam => "the LCD and camera interface".to_owned(),
             other => format!("{other:?}").to_uppercase(),
         }
     }
