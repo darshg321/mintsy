@@ -258,15 +258,11 @@ impl Limit {
         let under = |limit: Option<f64>| limit.filter(|limit| value < limit - SLACK);
         let over = |limit: Option<f64>| limit.filter(|limit| value > limit + SLACK);
         if let Some(limit) = under(self.least).or(over(self.most)) {
-            if value < limit
-                && last != Standing::Poor
-                && limit - value
-                    <= limit * if matches!(self.of, Of::Track | Of::Gap | Of::Drill | Of::Via) { WITHIN.0 } else { WITHIN.1 }
-                        + SLACK
-            {
+            let within = if matches!(self.of, Of::Track | Of::Gap | Of::Drill | Of::Via) { WITHIN.0 } else { WITHIN.1 };
+            if value < limit && last != Standing::Poor && limit - value <= limit * within + SLACK {
                 return (Standing::Near, Some(limit));
             }
-            let floor = self.risky.filter(|_| value < limit);
+            let floor = self.risky.filter(|_| value < limit).map(|floor| floor * (1.0 - within));
             let is_little = floor.map_or((value - limit).abs() <= RESERVE * limit + SLACK, |floor| value >= floor - SLACK);
             let standing = match last {
                 Standing::Refused if is_little => Standing::Risky,

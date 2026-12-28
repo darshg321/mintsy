@@ -73,7 +73,8 @@ impl Lines<'_> {
         let (mut crossed_mm, mut last) = (0.0, None::<Point>);
         while let Some(index) = best[at].1 {
             let piece = &graph.pieces[index];
-            let [near, far] = self.ends(piece.kind, if piece.b == at { [piece.to_mm, piece.from_mm] } else { [piece.from_mm, piece.to_mm] });
+            let [near, far] =
+                self.ends(piece.kind, if piece.b == at { [piece.to_mm, piece.from_mm] } else { [piece.from_mm, piece.to_mm] });
             crossed_mm += last.map_or(0.0, |last| last.distance(near));
             last = Some(far);
             match piece.kind {

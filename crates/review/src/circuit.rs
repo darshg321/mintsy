@@ -137,6 +137,14 @@ impl Circuit {
         for (id, net) in nets.iter_mut().enumerate().filter(|(_, net)| net.role == Role::Signal) {
             let is_fed = net.pads.iter().any(|pad| layout.pads[*pad].pin_type == "power_out");
             let users = net.pads.iter().filter(|pad| layout.pads[**pad].pin_type == "power_in").count();
+            // the switched side of a converter is no supply, though its pin gives power
+            let is_switched = |pad: &usize| {
+                let name = layout.pads[*pad].function.to_uppercase();
+                matches!(name.trim_end_matches(|c: char| c.is_ascii_digit()), "SW" | "LX" | "PH" | "PHASE" | "SWITCH" | "VSW")
+            };
+            if net.pads.iter().any(is_switched) {
+                continue;
+            }
             if is_supply_name(&layout.nets[id]) || is_fed && net.pads.len() > 2 || users >= 2 {
                 net.role = Role::Supply;
             }

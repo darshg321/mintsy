@@ -261,6 +261,17 @@ fn nothing_good_is_said_about_a_current_that_nobody_knows() {
 }
 
 #[test]
+fn a_pin_that_looks_at_a_supply_takes_nothing_from_it() {
+    // U2 is fed by +5V, which its schematic says; with another pin it measures VDD, which J2 feeds
+    let chip = part("U2", "Package:Q", (30.0, 9.0), &["+5V", "A", "GND"]).replace("(net 2 \"A\")", "(net 20 \"VDD\")");
+    let plug = part("J2", "Connector:X", (30.0, 25.0), &["A", "GND"]).replace("(net 2 \"A\")", "(net 20 \"VDD\")");
+    let items = r#"(net 20 "VDD")"#.to_owned() + &unknown() + &chip + &plug;
+    let open = judge(&board(&items)).open;
+    let nets: Vec<&str> = open.iter().filter(|own| own.part == "U2").map(|own| own.net.as_str()).collect();
+    assert_eq!(nets, ["+5V"]);
+}
+
+#[test]
 fn a_current_goes_on_through_a_converter() {
     // 5 V into U1, its coil L1 to 3.3 V, and U2 behind it; `NETS` has no second supply
     let nets = r#"(net 20 "+3V3") (net 21 "SW")"#;

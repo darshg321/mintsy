@@ -3,7 +3,7 @@
 use crate::circuit::{Class, Role};
 use crate::numbers::Numbers;
 use kicad::layout::NetId;
-use physics::direct::Network;
+use physics::direct::{Direct, Network};
 use physics::heat::Conductor;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -47,6 +47,8 @@ pub struct Demand {
     pub unknown: Vec<usize>,
     /// Regulators, coils and beads that pass on what such parts take.
     pub through: Vec<usize>,
+    /// Pads through which current goes on to other supplies. The capacitors behind them take its jumps.
+    pub passing: Vec<usize>,
 }
 
 impl Demand {
@@ -85,6 +87,7 @@ impl Numbers<'_> {
                 let volts = own.volts.zip(self.board.circuit.nets[net].volts).map(|(out, from)| (out / from).abs());
                 let share = if way.converts { volts.unwrap_or(1.0) / EFFICIENCY } else { 1.0 };
                 let part = self.board.layout.pads[way.pads[0]].part;
+                demand.passing.extend(&way.pads);
                 // a part that feeds others takes little for itself: what flows is what they take
                 demand.unknown.retain(|own| *own != part);
                 // from one voltage to another the current follows only if both are known
@@ -123,11 +126,12 @@ impl Numbers<'_> {
     /// The pads with which a part takes its supply from this net. A pin that is only tied to it, like an enable, takes nothing.
     pub fn supply_pads(&self, part: usize, net: NetId) -> Vec<usize> {
         let layout = &self.board.layout;
-        let mut pads: Vec<usize> = layout.parts[part].pad_range().filter(|pad| layout.pads[*pad].net == Some(net)).collect();
-        if pads.iter().any(|pad| layout.pads[*pad].pin_type == "power_in") {
-            pads.retain(|pad| layout.pads[*pad].pin_type == "power_in");
-        }
-        pads
+        let all = layout.parts[part].pad_range();
+        let is_fed = |pad: &usize| layout.pads[*pad].pin_type == "power_in";
+        let of_supply = |pad: &usize| is_fed(pad) && self.board.circuit.role(layout.pads[*pad].net) == Some(Role::Supply);
+        // a schematic that names the supply pins of a part names all of them
+        let are_named = all.clone().any(|pad| of_supply(&pad));
+        all.filter(|pad| layout.pads[*pad].net == Some(net) && (is_fed(pad) || !are_named)).collect()
     }
 
     /// The chips on a net with what each takes itself.
@@ -143,8 +147,16 @@ impl Numbers<'_> {
         parts.sort_unstable();
         parts.dedup();
         let mut demand = Demand::default();
+        // a chip alone with its capacitors, and nothing that feeds it, makes this supply itself
+        let is_other = |part: &&usize| !matches!(self.board.circuit.classes[**part], Class::Capacitor | Class::TestPoint);
+        if source.is_none() && parts.iter().filter(is_other).count() < 2 {
+            return demand;
+        }
         for part in parts.into_iter().filter(|part| layout.parts[*part].is_fitted) {
             let pads = self.supply_pads(part, net);
+            if pads.is_empty() {
+                continue;
+            }
             let is_fed = || pads.iter().any(|pad| layout.pads[*pad].pin_type == "power_in");
             let is_chip = match self.board.circuit.classes[part] {
                 Class::Chip | Class::Processor => true,
@@ -222,6 +234,9 @@ impl Numbers<'_> {
         /// For a processor whose figure is that of its radio or of its whole work.
         const LOGIC: f64 = 0.05;
         let layout = &self.board.layout;
+        if layout.pads[pad].net.is_some_and(|net| self.demand(net).passing.contains(&pad)) {
+            return 0.0;
+        }
         let known = self.board.circuit.known.get(&layout.part_of(&layout.pads[pad]).reference);
         let has = |name: &str| known.is_some_and(|known| known.params.contains_key(name));
         if has("peak_ma") && !self.board.stated.contains_key(&layout.part_of(&layout.pads[pad]).reference) {
@@ -293,9 +308,11 @@ impl Numbers<'_> {
                 continue;
             }
             let network = Network::new(self.copper, id);
+            // solving the copper is what takes time, so once for all of them
+            let direct = source.and_then(|source| network.from_pad(source));
             for (part, is_plug, pads) in sinks {
                 let own = &layout.parts[part];
-                let (carries, until) = source.and_then(|source| self.carries(&network, id, source, &pads)).unzip();
+                let (carries, until) = direct.as_ref().and_then(|direct| self.carries(direct, id, &pads)).unzip();
                 found.push(Open {
                     part: self.board.part_name(own),
                     value: own.value.clone(),
@@ -315,9 +332,8 @@ impl Numbers<'_> {
         found
     }
 
-    /// Amperes that can flow from one pad to others before the copper gets too warm or loses too much voltage.
-    fn carries(&self, network: &Network, net: NetId, source: usize, pads: &[usize]) -> Option<(f64, &'static str)> {
-        let direct = network.from_pad(source)?;
+    /// Amperes that can flow from the source to these pads before the copper gets too warm or loses too much voltage.
+    fn carries(&self, direct: &Direct, net: NetId, pads: &[usize]) -> Option<(f64, &'static str)> {
         let pads: Vec<usize> = pads.iter().copied().filter(|pad| direct.is_connected(*pad)).collect();
         let each = -1.0 / pads.len().max(1) as f64;
         let flow = direct.flow(&pads.iter().map(|pad| (*pad, each)).collect::<Vec<_>>());
