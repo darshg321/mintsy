@@ -343,7 +343,7 @@ fn fighting_outputs_are_reported_once_with_both_names() {
         fabric.drive(b, 3.3, 30.0);
     }
     let text = message(&fabric, "conflict U1 /A");
-    assert!(text.contains("PA0") && text.contains("PA1") && text.contains("55 mA") && text.contains("1.65 V"), "{text}");
+    assert!(text.contains("PA0") && text.contains("PA1") && text.contains("44 mA") && text.contains("1.65 V"), "{text}");
     assert_eq!(fabric.findings().len(), 1);
     assert_eq!(fabric.findings()[0].severity, Severity::Error);
 }

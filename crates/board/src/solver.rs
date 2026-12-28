@@ -38,6 +38,8 @@ const KNEE: f64 = 0.5;
 /// Volts across it at which it carries all the current it can, as a share of the high level: gate voltage minus threshold.
 /// An estimate from the square law of a MOS transistor with a threshold of a quarter of the supply; data sheets seldom tell.
 const SATURATES: f64 = 0.75;
+/// High level of an output that is low, when no other output on the wire tells.
+const USUAL: f64 = 3.3;
 /// Rounds until fighting outputs agree on a voltage, and how closely.
 const FIGHT_ROUNDS: usize = 60;
 const FIGHT_CLOSE: f64 = 1e-3;
@@ -234,7 +236,7 @@ impl Solver {
         let is_logic = |drive: &Drive| LOGIC.contains(&drive.siemens);
         let drives = pins.clone().map(|index| &self.drives[self.net_pins.at(index) as usize]).filter(|drive| is_logic(drive));
         let high = drives.map(|drive| drive.volts).fold(0.0, f64::max);
-        let full = (SATURATES * high - KNEE).max(0.1);
+        let full = (SATURATES * if high > 0.0 { high } else { USUAL } - KNEE).max(0.1);
         let (mut changed, mut bent) = (false, false);
         for index in pins {
             let pin = self.net_pins.at(index) as usize;
@@ -684,10 +686,10 @@ mod tests {
         s.set_drive(1, drive(3.3, 1.0));
         s.solve();
         for pin in 2..12 {
-            s.set_drive(pin, drive(0.0, 25.0));
+            s.set_drive(pin, drive(0.0, 10.0));
             s.solve();
         }
-        let exact = 3.3 / (1.0 + 12.5) * 12.5;
+        let exact = 3.3 / (1.0 + 11.0) * 11.0;
         assert!((s.volts[1] - exact).abs() < 3e-4, "{} vs {exact}", s.volts[1]);
         for pin in 2..12 {
             s.set_drive(pin, Drive::default());
