@@ -107,16 +107,10 @@ fn an_agents_journey() {
         (&missing[0]["parts"], &missing[0]["value"], missing.as_array().unwrap().len()),
         (&json!(["U3"]), &json!("XY1234"), 1)
     );
-    // its USB socket has a cable without anybody saying so; pulled out, nothing supplies the board
-    assert_eq!(board["processors"]["U1"]["state"], "starting");
-    let controls = agent.must("controls", &json!({}));
-    assert_eq!((&controls["controls"][0]["part"], &controls["controls"][0]["is"]), (&json!("SW1"), &json!("button")));
-    assert_eq!((&controls["plugs"][0]["at"], &controls["plugs"][0]["plugged_in"]), (&json!(["J1"]), &json!(true)));
-    let pulled = agent.must("unplug", &json!({ "part": "J1" }));
-    assert!(pulled["changed"]["volts"]["+3V3"]["was"].as_f64().unwrap() > 3.2, "{pulled}");
-    assert_eq!(agent.must("state", &json!({}))["processors"]["U1"]["state"], "no power");
+    assert_eq!(board["processors"]["U1"]["state"], "no power");
     let dead = agent.must("measure", &json!({ "at": "+3V3" }));
     assert!(dead["volts"].is_null() && dead["note"].as_str().unwrap().contains("floating"), "{dead}");
+    assert!(agent.tool("power", &json!({ "to": "on" })).unwrap_err().contains("`plug`"));
 
     // the part that the library lacks: an entry next to the board is enough
     std::fs::create_dir_all(demo.0.join("library/sensors")).unwrap();
@@ -157,17 +151,9 @@ fn an_agents_journey() {
     // hands and instruments
     assert_eq!(agent.must("measure", &json!({ "at": "/BUTTON" }))["volts"], json!(volts));
     let scope = json!({ "nets": ["/BUTTON"], "seconds": 0.02, "samples": 20, "full": true });
-    let pressed = agent.must("press", &json!({ "part": "SW1", "ms": 20 }));
-    assert!(pressed["while_pressed"]["volts"]["/BUTTON"]["is"].as_f64().unwrap() < 0.01, "{pressed}");
-    assert_eq!(pressed["changed"], "nothing");
-    agent.must("hold", &json!({ "part": "SW1" }));
+    agent.must("set", &json!({ "part": "SW1", "key": "closed", "value": true }));
     assert!(agent.must("scope", &scope)["nets"][0]["highest"].as_f64().unwrap() < 0.01);
-    // no time passes for somebody who does not want to wait, so there is nothing to tell either
-    let before = agent.must("state", &json!({}))["time"].clone();
-    let released = agent.must("release", &json!({ "part": "SW1", "react": 0 }));
-    assert_eq!((&released["time"], released.get("changed")), (&before, None));
-    assert!(agent.tool("press", &json!({ "part": "U1" })).unwrap_err().contains("there are: SW1"));
-    assert!(agent.tool("switch", &json!({ "part": "SW1" })).unwrap_err().contains("push button"));
+    agent.must("set", &json!({ "part": "SW1", "key": "closed", "value": false }));
     assert_eq!(agent.must("scope", &scope)["nets"][0]["volts"].as_array().unwrap().len(), 20);
     assert!(agent.tool("set", &json!({ "part": "SW1", "key": "open", "value": 1 })).unwrap_err().contains("closed"));
 
@@ -305,9 +291,10 @@ fn events_send_everything_once_and_then_changes() {
     assert!(second["ns"].as_u64() > first["ns"].as_u64());
     assert!(second["parts"]["R3"].is_null() && second["findings"].is_null(), "unchanged");
     // built again: everything once more
-    let (now, given) = (second["board"].clone(), json!({ "fault": "remove R1" }));
+    assert!(second["board"].is_null() && second["volts"].as_array().is_none_or(|volts| volts.len() < nets / 2), "{second}");
+    let given = json!({ "fault": "remove R1" });
     bench.call("fault", &given).unwrap();
-    let again = std::iter::repeat_with(next).find(|update| update["board"] != now).unwrap();
+    let again = std::iter::repeat_with(next).find(|update| update["board"].is_string()).unwrap();
     assert!(again["parts"]["U2"].is_object() && again["parts"]["R1"].is_null());
 }
 
@@ -323,7 +310,7 @@ fn the_page_runs() {
     let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("web");
     let bench = Bench::new("runs");
     for (script, argument) in
-        [("test/model.mjs", web.join("model.js").into_os_string()), ("test/page.mjs", format!("http://{}", bench.page).into())]
+        [("test/model.mjs", web.join("model.js").into_os_string()), ("test/run.mjs", format!("http://{}", bench.page).into())]
     {
         let run = std::process::Command::new(&node).arg(web.join(script)).arg(argument).output().unwrap();
         let printed = [run.stdout, run.stderr].concat();

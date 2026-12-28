@@ -1,7 +1,7 @@
 // What stands beside the board: a part, a net, or what is wrong. Each view is {title, about, nodes, update}.
 import { call, h } from "/dom.js";
 import { makeControls } from "/controls.js";
-import { count, facts, isSupply, level, plain, problems, problemsAt, volts, words } from "/glance.js";
+import { count, facts, isDead, isSupply, level, plain, problems, problemsAt, volts, words } from "/glance.js";
 import { connect, hold, isHeld, isIn, pressable } from "/hands.js";
 import { hasNet, live, partOf, pinsOn, stateOf, voltsOf } from "/live.js";
 
@@ -139,7 +139,7 @@ export function partView(ref, pad = null) {
     nodes: [state, hands?.node, runs ? h("div", { class: "row" }, h("button", { onclick: () => page.go({ tool: "programs" }) }, "Program")) : null, wrong, controls?.node, picture, list.node, pins.length > 12 && !pad ? fold(`${pins.length} pins`, table) : table, about],
     update() {
       const out = part.external && !isIn(ref);
-      const dead = live.parts[ref]?.powered === false;
+      const dead = isDead(ref);
       const says = out ? "Not plugged in." : dead ? "It has no supply." : "";
       state.hidden = !says;
       state.className = out ? "dim" : "error";

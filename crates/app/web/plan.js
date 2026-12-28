@@ -60,47 +60,52 @@ export function settle(items, length, gap = 8) {
 }
 
 const AWAY = 14; // pixels between the board and its signs
+/** The board with everything that stands out over its edge. */
+export function extent(drawing) {
+  const [left, top, right, bottom] = drawing.parts.reduce((sum, { bounds: b }) => [Math.min(sum[0], b[0]), Math.min(sum[1], b[1]), Math.max(sum[2], b[2]), Math.max(sum[3], b[3])], [0, 0, drawing.width, drawing.height]);
+  return { left, top, right, bottom };
+}
 /**
  * The scale at which the board and the signs around it fill a window of `width` x `height` pixels, and the places of the signs.
- * `signs`: {x, y (of the connector), w, h (pixels)}. Returns {mm (per pixel), x, y (of the window's corner), signs: [{x, y, side, out}]}:
- * the point of the edge a sign stands at, the side, and how many pixels away from the edge its middle is.
+ * `box`: {left, top, right, bottom}; `signs`: {x, y (of the connector), w, h (pixels)}. Returns {mm (per pixel), x, y (of the
+ * window's corner), signs: [{x, y, side, out}]}: the point of the edge a sign stands at, the side, and how many pixels away from
+ * the edge its middle is.
  */
-export function arrange(board, signs, width, height) {
+export function arrange(box, signs, width, height) {
   // on a narrow screen there is no room beside the board
   const narrow = width < 640;
   const side = ({ x, y }) => {
-    const ways = [["top", y], ["bottom", board.height - y], ...(narrow ? [] : [["left", x], ["right", board.width - x]])];
+    const ways = [["top", y - box.top], ["bottom", box.bottom - y], ...(narrow ? [] : [["left", x - box.left], ["right", box.right - x]])];
     return ways.reduce((best, way) => (way[1] < best[1] ? way : best))[0];
   };
   const groups = { top: [], bottom: [], left: [], right: [] };
   signs.forEach((sign, i) => groups[side(sign)].push({ i, sign }));
   const flat = (name) => name === "top" || name === "bottom";
-  // the depth of the signs decides the scale, and the scale where along the edge they want to be: once each is enough
+  const [wide, tall] = [box.right - box.left, box.bottom - box.top];
+  /** Signs of one side along it, for a window whose corner is at (x, y). */
+  const lay = (name, scale, x, y) => settle(
+    groups[name].map(({ sign }) => (flat(name) ? { want: (sign.x - x) * scale - 8, size: sign.w } : { want: (sign.y - y) * scale, size: sign.h })),
+    flat(name) ? width - 16 : height);
+  // how deep the signs stand decides the scale; for that it matters little where exactly along the edge they are
   const depth = {};
-  const lay = (name, scale) => {
-    const items = groups[name].map(({ sign }) => ({ want: (flat(name) ? sign.x - board.width / 2 : sign.y - board.height / 2) * scale + (flat(name) ? width : height) / 2, size: flat(name) ? sign.w : sign.h }));
-    return settle(items, flat(name) ? width - 16 : height);
-  };
   for (const name of Object.keys(groups)) {
     const deep = [];
-    lay(name, 1).forEach(({ row }, k) => { const { sign } = groups[name][k]; deep[row] = Math.max(deep[row] ?? 0, flat(name) ? sign.h : sign.w); });
+    lay(name, 1, box.left, box.top).forEach(({ row }, k) => { const { sign } = groups[name][k]; deep[row] = Math.max(deep[row] ?? 0, flat(name) ? sign.h : sign.w); });
     depth[name] = deep;
   }
-  const room = (name) => (depth[name].length ? AWAY + depth[name].reduce((sum, d) => sum + d + 8, 0) : 0) + 12;
+  const until = (name, row) => depth[name].slice(0, row).reduce((sum, d) => sum + d + 8, 0);
+  const room = (name) => (depth[name].length ? AWAY + until(name) : 0) + 12;
   const free = { w: Math.max(80, width - room("left") - room("right")), h: Math.max(80, height - room("top") - room("bottom")) };
-  const scale = Math.min(free.w / board.width, free.h / board.height);
+  const scale = Math.min(free.w / wide, free.h / tall);
   const mm = 1 / scale;
-  const x = -(room("left") + (free.w - board.width * scale) / 2) * mm;
-  const y = -(room("top") + (free.h - board.height * scale) / 2) * mm;
+  const x = box.left - (room("left") + (free.w - wide * scale) / 2) * mm;
+  const y = box.top - (room("top") + (free.h - tall * scale) / 2) * mm;
   const places = [];
-  for (const [name, own] of Object.entries(groups)) {
-    const items = own.map(({ sign }) => ({ want: (flat(name) ? sign.x - x : sign.y - y) * scale - (flat(name) ? 8 : 0), size: flat(name) ? sign.w : sign.h }));
-    settle(items, flat(name) ? width - 16 : height).forEach(({ middle, row }, k) => {
-      const before = depth[name].slice(0, row).reduce((sum, d) => sum + d + 8, 0);
-      const { i, sign } = own[k];
-      const out = AWAY + before + (flat(name) ? sign.h : sign.w) / 2;
-      const along = (middle + (flat(name) ? 8 : 0)) * mm + (flat(name) ? x : y);
-      places[i] = { side: name, out, x: flat(name) ? along : name === "left" ? 0 : board.width, y: flat(name) ? (name === "top" ? 0 : board.height) : along };
+  for (const name of Object.keys(groups)) {
+    lay(name, scale, x, y).forEach(({ middle, row }, k) => {
+      const { i, sign } = groups[name][k];
+      const out = AWAY + until(name, row) + (flat(name) ? sign.h : sign.w) / 2;
+      places[i] = { side: name, out, x: flat(name) ? x + (middle + 8) * mm : box[name], y: flat(name) ? box[name] : y + middle * mm };
     });
   }
   return { mm, x, y, signs: places };

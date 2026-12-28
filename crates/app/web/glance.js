@@ -9,7 +9,8 @@ export const count = (number, one, several = `${one}s`) => `${number} ${number =
 export function volts(value) {
   if (value === null || value === undefined) return "floating";
   const size = Math.abs(value);
-  return size >= 0.0005 && size < 0.1 ? `${(value * 1000).toFixed(size < 0.01 ? 1 : 0)} mV` : `${(value || 0).toFixed(2)} V`;
+  if (size < 0.0005) return "0.00 V"; // and never "-0.00"
+  return size < 0.1 ? `${(value * 1000).toFixed(size < 0.01 ? 1 : 0)} mV` : `${value.toFixed(2)} V`;
 }
 export function amps(value) {
   const size = Math.abs(value);
@@ -32,12 +33,13 @@ const matters = (finding) => finding.severity !== "info";
 export const problems = () => live.findings.filter((finding) => matters(finding) && (finding.cause ?? null) === null);
 export const problemsAt = (name) => live.findings.filter((finding) => matters(finding) && (finding.parts.includes(name) || finding.nets.includes(name)));
 
-const SIMPLE = new Set(["Resistor", "Capacitor", "Ferrite", "Diode", "Led", "DiodeArray", "Crystal", "Switch", "Connector", "TestPoint", "UsbConnector", "Selector", "Potentiometer", "Unmodelled"]);
+/** Nothing on the board gets a voltage. */
+export const isOff = () => live.supplies.length > 0 && !live.supplies.some((net) => Math.abs(voltsOf(net) ?? 0) > 0.5);
+export const isDead = (ref) => live.parts[ref]?.powered === false || live.status[ref]?.state === "no power";
 /** One line that says how the board is, with a sign for it: {sign, text}. */
 export function verdict() {
   const wrong = problems().length;
-  const chips = live.spec.parts.filter((part) => !part.external && !SIMPLE.has(part.model)).map((part) => live.parts[part.ref]?.powered);
-  const dead = chips.length > 0 && chips.every((powered) => powered === false);
+  const dead = isOff();
   const slow = live.ratio > 0 && live.ratio < 0.9 ? ` at ${live.ratio.toFixed(live.ratio < 0.1 ? 2 : 1)} of real speed` : "";
   const how = live.trouble ? "Stopped" : !live.running ? "Paused" : dead ? "Has no power" : `Runs${slow}`;
   return { sign: wrong || live.trouble ? "wrong" : live.running && !dead ? "good" : "still", text: `${how}, ${wrong ? count(wrong, "problem") : "nothing wrong"}` };

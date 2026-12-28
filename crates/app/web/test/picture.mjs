@@ -69,6 +69,12 @@ function write(node, mm) {
   if (style.transform) delete style.transform;
   if (pictures.has(node)) own["xlink:href"] = `data:image/png;base64,${pictures.get(node)}`;
   delete own.href;
+  // `paint-order` is not known everywhere: the edge of a text first, then the text
+  const twice = node.tagName === "text" && style.stroke ? write(node.childNodes[0], mm) : null;
+  if (twice) {
+    const text = (more) => `<text${Object.entries({ ...own, ...style, ...more }).map(([key, value]) => ` ${key}="${escape(value)}"`).join("")}>${twice}</text>`;
+    return text({}) + text({ stroke: "none" });
+  }
   const all = Object.entries({ ...own, ...style }).map(([key, text]) => ` ${key}="${escape(text)}"`).join("");
   return `<${node.tagName}${all}>${node.childNodes.map((child) => write(child, mm)).join("")}</${node.tagName}>`;
 }

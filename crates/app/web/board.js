@@ -1,7 +1,8 @@
 // The picture of the board: its parts, pads and copper, what is marked on them, and looking around in it.
 import { s } from "/dom.js";
+import { isDead, isOff } from "/glance.js";
 import { hasNet, live, netNow, partOf } from "/live.js";
-import { arrange } from "/plan.js";
+import { arrange, extent } from "/plan.js";
 
 const CLOSEST = 0.004; // millimetres per pixel: a pad of 0.2 mm fills the hand
 const LETTER = 6.4; // width of a letter on the board, in pixels
@@ -15,6 +16,7 @@ export class Board {
 
   load(drawing) {
     this.drawing = drawing;
+    this.box = extent(drawing);
     this.parts = new Map(); // ref -> {part, body, pads: [nodes], label, badge}
     this.nets = new Map(); // net -> nodes of its copper and pads
     this.fixed = []; // {node, x, y}: keeps its size on the screen
@@ -127,8 +129,9 @@ export class Board {
 
   /** What changes while the board runs: supplies, LEDs, problems. */
   update(wrong, lampOf) {
+    const off = isOff();
     for (const [ref, own] of this.parts) {
-      const dead = live.parts[ref]?.powered === false;
+      const dead = off || isDead(ref);
       if (own.dead !== dead) own.body?.classList.toggle("dead", (own.dead = dead));
       if (own.wrong !== wrong.has(ref)) this.warn(ref, own, wrong.has(ref));
       if (live.lamps[ref]) this.shine(ref, lampOf(ref));
@@ -212,7 +215,8 @@ export class Board {
   fit() {
     const { width, height } = this.room;
     const signs = this.signs.map((sign) => ({ ...sign, x: this.seen(sign.x) }));
-    const { signs: places, ...home } = arrange(this.drawing, signs, width, height);
+    const box = { ...this.box, left: Math.min(this.seen(this.box.left), this.seen(this.box.right)), right: Math.max(this.seen(this.box.left), this.seen(this.box.right)) };
+    const { signs: places, ...home } = arrange(box, signs, width, height);
     this.home = home;
     this.look({ ...home });
     this.place(places);

@@ -234,9 +234,9 @@ pre { margin: 0; font: .8125rem/1.45 ui-monospace, "SF Mono", Menlo, Consolas, "
 .rim { fill: #2a3532; stroke: #dfe7e2; stroke-width: .12; }
 .key { fill: #dfe7e2; }
 .cap:hover .key, .switch:hover .key { fill: #fff; }
-.down .key { fill: var(--pick); }
+.button.down .key { fill: var(--pick); }
 .button.down .key { transform: scale(.72); }
-.button.down .rim, .switch.down .rim { stroke: var(--pick); }
+.button.down .rim { stroke: var(--pick); }
 .mark { stroke: #14181a; stroke-width: .25; stroke-linecap: round; }
 .hold { opacity: 0; pointer-events: none; }
 .hand:hover .hold, .hand:focus-within .hold, .held .hold { opacity: 1; pointer-events: auto; }

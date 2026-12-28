@@ -30,13 +30,12 @@ const settings = {
   RV1: [number("position", "Position", 0, 1, 0.01, "")], RV2: [number("position", "Position", 0, 1, 0.01, "")],
   U2: [number("temperature_c", "Temperature", -40, 85, 0.1, "°C")],
 };
-const groups = Object.fromEntries(model.controlGroups(spec, settings, new Set(["ICM42688P"])).map((group) => [group.title, group.controls]));
-assert.deepEqual(Object.keys(groups), ["Surroundings", "Supplies", "Buttons", "RV1 10k", "RV2 10k"]);
-const [warmth, humidity] = groups.Surroundings;
-assert.deepEqual([warmth.parts, warmth.name, warmth.min, warmth.max, warmth.step], [["U11", "U17", "TH1"], "Temperature", -20, 70, 1], "one place, one temperature that all of them take");
+const groups = Object.fromEntries(model.controlGroups(spec, settings).map((group) => [group.title, group.controls]));
+assert.deepEqual(Object.keys(groups), ["", "BAT1 Cell"], "buttons and knobs are on the board itself");
+const [warmth, humidity] = groups[""];
+assert.deepEqual([warmth.parts, warmth.name, warmth.min, warmth.max, warmth.step], [["U11", "U17", "TH1", "U2"], "Temperature", -20, 70, 1], "one place, one temperature that all of them take");
 assert.deepEqual(humidity.parts, ["U11"]);
-assert.deepEqual(groups.Buttons.map((button) => button.name), ["SW1 Boot", "SW2 Reset"], "two buttons stay two buttons");
-assert.equal(groups.Supplies[0].name, "BAT1 Cell: connected");
+assert.deepEqual(groups["BAT1 Cell"].map((control) => control.key), ["level"], "whether it is plugged in shows at the plug");
 assert.deepEqual(model.controlGroups({ parts: [] }, {}), []);
 
 // ---- sliders ----

@@ -97,6 +97,7 @@ export function drawHands(board, open) {
   }
   drawPlugs(board, open);
   for (const ref of Object.keys(live.screens)) if (board.parts.has(ref)) drawScreen(board, ref);
+  board.fit(); // puts everything in its place
   update();
 }
 export function update() {
@@ -217,8 +218,10 @@ const PICTURE = { width: 136, height: 102 };
 function drawPlugs(board, open) {
   const cables = s("g", { class: "cables" });
   board.hands.append(cables);
+  const narrow = board.room.width < 640;
   const signs = live.plugs.map(({ plug, is, at }) => {
-    const name = shortName(is || plug);
+    // where there is little room its reference has to do
+    const name = narrow ? plug : shortName(is || plug);
     const hasPicture = plug in live.screens;
     const width = Math.max(name.length * 7.2 + 44, hasPicture ? PICTURE.width : 0);
     const height = 30 + (hasPicture ? PICTURE.height : 0);
@@ -276,7 +279,6 @@ function drawPlugs(board, open) {
       }
     }
   });
-  board.fit();
 }
 
 // ---- screens ----

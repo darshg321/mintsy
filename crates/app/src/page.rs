@@ -5,7 +5,7 @@ use crate::{events, files, serial_socket};
 use control::commands::{all, png};
 use control::{Desk, Kind, Live};
 use serde_json::{Map, Value, json};
-use std::io::{self, Write};
+use std::io;
 use std::net::{IpAddr, Ipv4Addr, TcpListener, TcpStream};
 use std::path::Path;
 use std::process::Command;
