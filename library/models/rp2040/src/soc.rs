@@ -332,6 +332,12 @@ impl Soc {
     pub fn irq_changed(&mut self) {
         self.lines_old = true;
     }
+    /// The cores are about to run: something outside may have changed the lines.
+    pub fn settle_lines(&mut self) {
+        if self.lines_old {
+            self.work_out_lines();
+        }
+    }
     fn work_out_lines(&mut self) {
         self.lines_old = false;
         let bit = |on: bool, line: u32| u32::from(on) << line;
@@ -507,6 +513,8 @@ impl Soc {
             return Ok(1); // lost; programs do that on purpose, to be sure that something is off
         }
         Ok(match address >> 20 {
+            // The ROM takes writes and forgets them. TinyUSB's driver relies on it: it writes through a null pointer.
+            0x000 if address < 0x4000 => 1,
             0x400 => {
                 let block = (address >> 14) & 0x3F;
                 let plain = alias == 0 || clears_with_ones(address & !0x3003);

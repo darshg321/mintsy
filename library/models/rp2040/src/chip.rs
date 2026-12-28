@@ -246,6 +246,7 @@ impl Rp2040 {
 
     fn run_cores(&mut self, until: Cycles) {
         let soc = &mut self.soc;
+        soc.settle_lines();
         let start = soc.now;
         let off = [soc.system.is_off(0), soc.system.is_off(1)];
         let mut asleep = off;

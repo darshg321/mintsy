@@ -104,8 +104,12 @@ impl Terminal {
         if let Some((setup, data)) = asks.get(self.step) {
             match port.control(*setup, data) {
                 Control::Later => {}
-                Control::Stall => self.step += 1,
+                Control::Stall => {
+                    println!("usb: {setup:02x?} stalled");
+                    self.step += 1;
+                }
                 Control::Done(answer) => {
+                    println!("usb: {setup:02x?} -> {answer:02x?}");
                     if self.step == 1 {
                         self.endpoints(&answer);
                     }
@@ -182,6 +186,11 @@ fn main() {
         println!("--- core {core}");
     }
     println!("--- {} {} usb {}", status["state"], status["clock"], status["usb"]);
+    // registers to look at in the end: RP_LOOK=50110098,50100080
+    for address in std::env::var("RP_LOOK").unwrap_or_default().split(',').filter_map(|text| u32::from_str_radix(text, 16).ok()) {
+        let value = chip.peripheral(address).or_else(|| chip.memory().read_u32(address).ok());
+        println!("--- [{address:08x}] = {:08x}", value.unwrap_or(0xDEAD_DEAD));
+    }
     if let Some(why) = failed {
         println!("--- FAILED {why}");
     }
