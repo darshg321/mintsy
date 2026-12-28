@@ -6,6 +6,7 @@ mod events;
 mod files;
 mod http;
 mod mcp;
+mod open;
 mod page;
 mod serial_socket;
 #[cfg(test)]
@@ -38,10 +39,12 @@ fn main() -> ExitCode {
 fn run(words: Vec<String>) -> Result<ExitCode, String> {
     let first = words.first().map_or("", String::as_str);
     match first {
+        "" if open::is_possible() => return open::app(&[]),
         "" | "help" | "--help" | "-h" if words.len() < 2 => {
             print!("{}", cli::overview());
             return Ok(ExitCode::SUCCESS);
         }
+        "open" => return open::app(&words[1..]),
         "--version" => {
             println!("boardsim {}", env!("CARGO_PKG_VERSION"));
             return Ok(ExitCode::SUCCESS);

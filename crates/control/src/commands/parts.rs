@@ -43,10 +43,10 @@ pub(crate) fn compile(sources: &[Source]) -> Value {
     let mut told = 0;
     let built = loader::build(sources, &mut |progress| {
         if told == 0 {
-            say(&format!("compiling models with code of their own: {}", progress.of));
+            say(&format!("compiling models with code of their own: {}", progress.total));
         }
         if progress.done > told.max(1) - 1 {
-            say(&format!("compiled {} ({} of {})", progress.now, progress.done, progress.of));
+            say(&format!("compiled {} ({} of {})", progress.now, progress.done, progress.total));
         }
         told = progress.done + 1;
     });
