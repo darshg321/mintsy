@@ -12,7 +12,7 @@ use crate::icons;
 use crate::link::Asked;
 use crate::live::{Board, Weight};
 use crate::menus;
-use crate::paint::{Place, lay};
+use crate::paint::{Place, lay_no_fainter};
 use crate::shape::Point;
 use crate::stage::{Done, Scene, Thing, tell, worst_at};
 use crate::theme;
@@ -27,8 +27,11 @@ use std::time::{Duration, Instant};
 
 /// Points by which a hand may miss a wire or a pin.
 const SLACK: f32 = 4.0;
-/// Letters lower than this many points are left out: they could not be read.
-const LEAST: f32 = 4.0;
+/// Letters lower than this many points are left out. Down to there they show at least where something is written.
+const LEAST: f32 = 2.5;
+/// How much of its colour a line keeps from far away, and a letter.
+const FAINT: f32 = 0.75;
+const FAINT_LETTERS: f32 = 0.5;
 /// Values are written this large, if there is room for it, and not at all below the second size.
 const VALUE: f32 = 13.0;
 const SMALLEST_VALUE: f32 = 7.0;
@@ -128,7 +131,8 @@ impl Painted {
                 _ if is_gone && layer.role != kicad::sheets::Role::NotFitted => theme::mix(inks.paper, usual, 0.45),
                 _ => usual,
             };
-            lay(mesh, &layer.patch, colour, place, *sight, *pixel);
+            let least = if layer.letters > 0.0 { FAINT_LETTERS } else { FAINT };
+            lay_no_fainter(mesh, &layer.patch, colour, place, *sight, *pixel, least);
         }
         self.look = Some(look);
     }

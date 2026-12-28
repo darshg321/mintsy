@@ -352,3 +352,67 @@ impl Pin {
         Self { pads: pin.pads.clone(), name: pin.name.clone(), net: pin.net, ends }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    /// A sheet with one of everything that can be drawn, from the tests of `kicad`.
+    fn drawn() -> Drawn {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kicad/tests/files/look/look.kicad_sch");
+        Drawn::new(&kicad::draw_schematic(&file, None).unwrap())
+    }
+
+    #[test]
+    fn a_hand_finds_what_is_under_it() {
+        let drawn = drawn();
+        let page = &drawn.pages[0];
+        let at = |x: f32, y: f32| page.at([x, y], 0.4);
+        // the first resistor lies from 17.78 to 22.86, its first pin begins 5.08 to the left
+        let Some(Under::Pin(symbol, pin)) = at(14.0, 167.7) else { panic!("{:?}", at(14.0, 167.7)) };
+        assert_eq!((page.symbols[symbol].name.as_str(), page.symbols[symbol].pins[pin].pads[0].as_str()), ("R1", "1"));
+        let Some(Under::Symbol(body)) = at(20.3, 167.9) else { panic!("{:?}", at(20.3, 167.9)) };
+        assert_eq!(body, symbol);
+        // a wire, and the wire that crosses it with a junction
+        let (Some(Under::Net(wire)), Some(Under::Net(other))) = (at(330.0, 83.9), at(325.0, 90.0)) else { panic!("no wires") };
+        assert_eq!(wire, other);
+        // a power symbol is its net, whether its arrow or its name is hit
+        let Some(Under::Net(net)) = at(20.32, 189.0) else { panic!("{:?}", at(20.32, 189.0)) };
+        assert_eq!(drawn.nets[net], "+3V3");
+        let Some(Under::Box(sheet)) = at(332.0, 192.0) else { panic!("{:?}", at(332.0, 192.0)) };
+        let below = page.boxes[sheet].sheet.unwrap();
+        assert_eq!(
+            (drawn.pages[below].name.as_str(), drawn.pages[below].parent, drawn.pages[below].depth),
+            ("Inside", Some(0), 1)
+        );
+        assert_eq!(at(300.0, 250.0), None);
+    }
+
+    #[test]
+    fn nets_and_parts_are_found_on_a_sheet() {
+        let drawn = drawn();
+        let page = &drawn.pages[0];
+        assert_eq!(drawn.sheets_with("U1").collect::<Vec<_>>(), [0]);
+        let pin = page.bounds_of_part("R1", Some("1")).unwrap();
+        assert!((pin[0] - 12.7).abs() < 0.01 && (pin[2] - 17.78).abs() < 0.01, "{pin:?}");
+        let whole = page.bounds_of_part("R1", None).unwrap();
+        assert!(whole[0] < pin[0] + 0.01 && whole[2] > pin[2] + 5.0);
+        assert_eq!(page.bounds_of_part("R99", None), None);
+        // the piece of a net that is in sight already is good enough
+        let net = drawn.nets.iter().position(|net| net == "+3V3").unwrap();
+        let sight = [190.0, 180.0, 205.0, 200.0];
+        let near = page.piece_of_net(net, Some(sight)).unwrap();
+        assert!(near[0] >= sight[0] && near[2] <= sight[2], "{near:?}");
+    }
+
+    #[test]
+    fn everything_has_triangles_and_letters_know_their_size() {
+        for page in &drawn().pages {
+            assert!(page.layers.iter().all(|layer| !layer.patch.triangles.is_empty()));
+            let first_line = page.layers.iter().position(|layer| !layer.role.is_ground()).unwrap();
+            assert!(page.layers[first_line..].iter().all(|layer| !layer.role.is_ground()), "grounds lie below");
+            assert!(page.layers.iter().any(|layer| layer.letters > 1.0));
+        }
+    }
+}
