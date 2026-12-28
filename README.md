@@ -36,7 +36,8 @@ DESIGN.md) or is given while it runs.
 
 `boardsim help` lists all commands, `boardsim help COMMAND` says what one takes. `--json` prints full results. Times are simulated.
 
-A tool of your own, like a flasher, sees the board and no real device: `boardsim exec BOARD -- esptool ...`.
+A tool of your own, like a flasher, sees the board and no real device: `boardsim exec -- esptool ...` with the running board, which can be
+used meanwhile, or `boardsim exec BOARD -- esptool ...` with one that is switched on just for this.
 
 Every program on the computer sees the board's USB devices after `boardsim usb connect`. That needs a setup by an administrator once,
 which `boardsim setup usb` prints. While they are connected the computer does not go to sleep; `boardsim usb disconnect` ends that.

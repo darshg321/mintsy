@@ -4,3 +4,4 @@
 /.spike
 /library/.datasheets
 /boards/*/build
+/crates/e2e/sketches/*/build

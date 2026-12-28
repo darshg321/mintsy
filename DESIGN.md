@@ -459,6 +459,11 @@ run time; those with their own copy (esptool and other packed tools, static ones
 need a preloaded library for the modem lines too, `unsafe` across some sixty functions of a C interface, and a second file next to the
 binary. The interface between libusb and the kernel is smaller, and the real libusb stays part of what is tested.
 
+**Whose board.** `exec BOARD` has one of its own that ends with the program. Without BOARD the program gets the board of the running
+session (`control::guest`): `usb::exec::Guest` does its work in steps, between which the session carries out commands, so that somebody can
+press the button the program waits for. The program has the USB devices for itself until it ends; the serial ports of the session are
+silent meanwhile. On a command line it gets the terminal it was started from, and Ctrl-C.
+
 **Time in `exec`.** The board never runs faster than the clock on the wall, except while the program sleeps or has just asked
 for a USB transfer, when there is nothing to lose (`--speed 1x` turns that off). When the simulation is slower than the real
 board, sleeping and transfers take longer; what a program measures itself (`select` with a timeout, `time.time()`) is wall
