@@ -1,7 +1,7 @@
 //! The board under review: its layout, and what the rules want to know about it more than once.
-use crate::Facts;
 use crate::circuit::Circuit;
 use crate::pieces::Pieces;
+use crate::{Facts, Run};
 use kicad::Loaded;
 use kicad::layout::{Layout, NetId, Pad, Part, Sheet, Stack, Track, Via};
 
@@ -14,6 +14,8 @@ pub struct Board {
     pub layout: Layout,
     pub(crate) pieces: Pieces,
     pub(crate) circuit: Circuit,
+    /// What happened while it ran, if it did.
+    pub run: Option<Run>,
     /// What the files do not say, and what was taken instead.
     pub assumed: Vec<String>,
 }
@@ -29,14 +31,21 @@ impl Board {
         Self::build(name, layout, Some(loaded))
     }
 
+    /// With readings from a run. They say better than names what voltage a net has.
+    #[must_use]
+    pub fn after(mut self, run: Run) -> Self {
+        for (name, net) in self.layout.nets.iter().zip(&mut self.circuit.nets) {
+            // a supply that was not plugged in still has its name
+            if let Some(volts) = run.volts.get(name).filter(|volts| volts.abs() > 0.5) {
+                net.volts = Some(*volts);
+            }
+        }
+        self.run = Some(run);
+        self
+    }
+
     fn build(name: &str, layout: Layout, loaded: Option<&Loaded>) -> Self {
         let mut assumed = layout.notes.clone();
-        if layout.stackup.is_empty() {
-            assumed.push("the file has no stackup: copper is taken as 1 oz outside and 0.5 oz inside".into());
-        }
-        if layout.thickness.is_none() {
-            assumed.push("the file has no thickness: 1.6 mm is taken".into());
-        }
         let unfilled = layout.zones.iter().filter(|zone| zone.keepout.is_none() && zone.layers != 0 && zone.filled.is_empty());
         let unfilled = unfilled.count();
         if unfilled > 0 {
@@ -47,7 +56,7 @@ impl Board {
             assumed.push(format!("{outline_fonts} texts use a font of the computer; the width of their lines is not known"));
         }
         let (pieces, circuit) = (Pieces::new(&layout), Circuit::new(&layout, loaded));
-        Self { name: name.to_owned(), pieces, circuit, layout, assumed }
+        Self { name: name.to_owned(), pieces, circuit, layout, run: None, assumed }
     }
 
     pub fn layers(&self) -> usize {

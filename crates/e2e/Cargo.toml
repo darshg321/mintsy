@@ -15,6 +15,7 @@ board.workspace = true
 circuit.workspace = true
 control.workspace = true
 kicad.workspace = true
+library.workspace = true
 msp.workspace = true
 machine.workspace = true
 linked.workspace = true
