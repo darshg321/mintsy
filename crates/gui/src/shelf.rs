@@ -30,7 +30,10 @@ fn write(file: Option<PathBuf>, value: &Value) {
 
 impl Shelf {
     pub fn usual() -> Self {
-        Self { state: folder("XDG_STATE_HOME", ".local/state"), config: folder("XDG_CONFIG_HOME", ".config") }
+        Self {
+            state: folder("XDG_STATE_HOME", ".local/state"),
+            config: control::config::usual_file().and_then(|file| file.parent().map(Path::to_path_buf)),
+        }
     }
     pub const fn none() -> Self {
         Self { state: None, config: None }
@@ -50,12 +53,36 @@ impl Shelf {
         write(self.state("window.json"), &window.into());
     }
 
-    pub fn keys(&self) -> Map<String, Value> {
-        let file = self.config.as_ref().map(|folder| folder.join("keys.json"));
-        if let Value::Object(keys) = read(file) { keys } else { Map::new() }
+    /// The settings that the command line has as well.
+    pub fn settings_file(&self) -> Option<PathBuf> {
+        Some(self.config.as_ref()?.join("settings.toml"))
     }
-    pub fn keep_keys(&self, keys: Map<String, Value>) {
-        write(self.config.as_ref().map(|folder| folder.join("keys.json")), &keys.into());
+    fn themes(&self) -> Option<PathBuf> {
+        Some(self.config.as_ref()?.join("themes"))
+    }
+    /// What the app reads again when somebody changes it.
+    pub fn watched(&self) -> Vec<PathBuf> {
+        self.settings_file().into_iter().chain(self.themes()).collect()
+    }
+    /// Themes of the user: path and contents.
+    pub fn theme_files(&self) -> Vec<(PathBuf, String)> {
+        let folder = self.themes().and_then(|folder| std::fs::read_dir(folder).ok());
+        let files = folder.into_iter().flatten().flatten().map(|entry| entry.path());
+        let mut files: Vec<PathBuf> = files.filter(|file| file.extension().is_some_and(|end| end == "toml")).collect();
+        files.sort_unstable();
+        files.into_iter().filter_map(|file| Some((file.clone(), std::fs::read_to_string(file).ok()?))).collect()
+    }
+    /// Keeps a theme under a file name made of its own, which is not taken yet.
+    pub fn keep_theme(&self, name: &str, text: &str) -> Result<PathBuf, String> {
+        let folder = self.themes().ok_or("nothing is kept here")?;
+        let plain: String = name.to_lowercase().chars().map(|c| if c.is_alphanumeric() { c } else { '-' }).collect();
+        let file =
+            (1..).map(|number| folder.join(if number == 1 { format!("{plain}.toml") } else { format!("{plain}-{number}.toml") }));
+        let file = file.take(1000).find(|file| !file.exists()).ok_or("there are too many of that name")?;
+        std::fs::create_dir_all(&folder)
+            .and_then(|()| std::fs::write(&file, text))
+            .map_err(|error| format!("{}: {error}", file.display()))?;
+        Ok(file)
     }
 
     /// Returns where it is.

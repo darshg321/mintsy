@@ -26,6 +26,9 @@ const FORGOTTEN: Duration = Duration::from_hours(4);
 const LOOK: Duration = Duration::from_millis(200);
 
 fn main() -> ExitCode {
+    if let Some(file) = control::config::usual_file() {
+        control::config::use_file(file);
+    }
     control::progress::listen(|text| eprintln!("{text}"));
     match run(std::env::args().skip(1).collect()) {
         Ok(code) => code,

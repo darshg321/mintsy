@@ -1,4 +1,5 @@
 //! A control for a setting of a part: a tick, a slider, three numbers, a colour or a line of text.
+use crate::clock::Instant;
 use crate::link::{Asked, Link};
 use crate::live::{Board, Kind, Now, Setting};
 use crate::theme;
@@ -7,7 +8,7 @@ use eframe::egui;
 use egui::{Align, Button, DragValue, Layout, Slider, TextEdit, Ui};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// What hands do to settings: the newest value wins, and one is on its way at a time.
 #[derive(Default)]

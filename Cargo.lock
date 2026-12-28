@@ -1544,6 +1544,7 @@ dependencies = [
  "png",
  "rfd",
  "serde_json",
+ "toml 0.9.12+spec-1.1.0",
 ]
 
 [[package]]
@@ -2019,7 +2020,9 @@ dependencies = [
  "chargers",
  "crsf",
  "esc",
+ "esp32s3",
  "gps_ublox",
+ "ice40",
  "icm42688p",
  "icm456xx",
  "library",
@@ -2105,8 +2108,6 @@ name = "machine"
 version = "0.1.0"
 dependencies = [
  "board",
- "esp32s3",
- "ice40",
  "kicad",
  "library",
  "linked",

@@ -2,7 +2,7 @@
 use crate::chip::Esp32s3;
 use crate::firmware::Firmware;
 use crate::rig::{models, part, resistors};
-use board::{BoardSpec, Fabric, PartSpec, Processor};
+use board::{BoardSpec, Fabric, Kind, PartSpec, PinId, Processor};
 use serde_json::json;
 
 struct Bench {
@@ -202,4 +202,23 @@ fn download_mode_lasts_and_ends_with_a_reset() {
         lines(&mut bench, value);
     }
     assert_eq!(bench.after(1).0, "running");
+}
+
+/// Whatever is wrong in here, the board comes back from the chip.
+#[test]
+fn a_bug_in_the_chip_leaves_the_board_alone() {
+    let Bench { mut board, .. } = module(&[PULL_UP], None);
+    let part = board.processors()[0];
+    let spec = PartSpec { reference: "U1".into(), ..PartSpec::default() };
+    let new: board::NewProcessor = |spec, board, part, _| {
+        let mut chip = Esp32s3::new(board, part, spec, None)?;
+        chip.supplies = vec![PinId(u32::MAX)];
+        Ok(Box::new(chip))
+    };
+    let mut chip = board::guarded_processor(&spec, &mut board, part, None, new).unwrap();
+    let until = board.now() + 5_000_000;
+    assert!(chip.run_until(&mut board, until).unwrap_err().contains("index out of bounds"));
+    assert_eq!(chip.status()["state"], "broken");
+    assert_eq!(board.part_name(part), "U1", "the real board");
+    assert!(board.findings().iter().any(|finding| finding.kind == Kind::Program && finding.text().contains("out of bounds")));
 }
