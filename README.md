@@ -17,7 +17,8 @@ On every other distribution of that age, without root, into `~/.local`:
     tar xf boardsim-0.1.0-linux-x86_64.tar.xz
     boardsim-0.1.0-linux-x86_64/install.sh           # ~/.local/lib/boardsim/install.sh --uninstall
 
-Nothing else is needed: no KiCad, no compiler, no network. The app is in the menu, `board.toml` files open with it, `.kicad_pro` files can
+Nothing else is needed: no KiCad, no compiler, no network. A board to try it with comes along: the app offers it, and it lies in
+`/usr/lib/boardsim/examples/demo` or `~/.local/lib/boardsim/examples/demo`. The app is in the menu, `board.toml` files open with it, `.kicad_pro` files can
 be opened with it, and `boardsim` works on the command line, with completions and `man boardsim`. A new version is installed over the old
 one; projects, settings and parts of your own stay. Removing leaves only those: projects where you put them, the rest in
 `~/.config/boardsim`, with notes in `~/.local/state/boardsim` and `~/.cache/boardsim` that can be deleted. The program asks nobody for updates and sends nothing anywhere.

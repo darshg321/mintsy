@@ -60,6 +60,7 @@ mkdir -p "$deb/usr/share/zsh/vendor-completions" "$deb/usr/share/lintian/overrid
 mv "$deb/usr/share/zsh/site-functions/_boardsim" "$deb/usr/share/zsh/vendor-completions/"
 rmdir "$deb/usr/share/zsh/site-functions"
 for program in boardsim boardsim-gui; do ln -s "../lib/boardsim/$program" "$deb/usr/bin/$program"; done
+ln -s ../../../lib/boardsim/examples "$deb/usr/share/doc/boardsim/examples"
 install -m 755 $linux/plug-in "$deb/usr/lib/boardsim/plug-in"
 install -m 644 $linux/apparmor "$deb/usr/lib/boardsim/apparmor"
 for step in postinst prerm; do install -m 755 $linux/$step "$deb/DEBIAN/$step"; done

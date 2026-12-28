@@ -4,6 +4,7 @@
 #
 #   boardsim, boardsim-gui   the programs
 #   library/                 the parts: entries, models with their sources, and the models compiled for these very programs
+#   examples/                a board with its program, to try it with
 #   crates/, Cargo.*         what a model of somebody is compiled against; nothing else needs them, nor a compiler
 #
 # usage: tools/package.sh FOLDER [PROFILE] [--datasheets]
@@ -55,6 +56,9 @@ done
 # shellcheck disable=SC2086
 tar cf - --exclude=target --exclude=./library/.built --exclude=./library/.index.json --exclude=./library/.datasheets $sheets \
     --exclude=build --exclude=.gitattributes --exclude=./library/cores/*/testdata $own ./library ./crates ./Cargo.toml ./Cargo.lock | tar xpf - -C "$folder"
+# a board to try it with
+mkdir "$folder/examples"
+tar cf - -C boards --exclude=build demo | tar xpf - -C "$folder/examples"
 # packages keep whole seconds only, and the index of the library goes by the time of the files
 find "$folder/library" -name part.toml -exec touch -d "@${SOURCE_DATE_EPOCH:-$(date +%s -r Cargo.lock)}" {} +
 # from the sources in the package, with the program in the package: that shows that they are complete

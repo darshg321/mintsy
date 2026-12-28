@@ -67,6 +67,8 @@ pub struct Start {
     pub is_open: bool,
     /// Used last first.
     pub projects: Vec<Project>,
+    /// A board that comes with the program, for somebody who has none at hand.
+    example: Option<PathBuf>,
     listing: Option<Asked>,
     /// The list has to be asked for again.
     is_old: bool,
@@ -88,7 +90,11 @@ pub struct Start {
 
 impl Start {
     pub fn new() -> Self {
-        Self { is_old: true, ..Self::default() }
+        // beside the library in what is installed, and in the sources
+        let around = loader::library_folder().and_then(|library| Some(library.parent()?.to_owned()));
+        let places = around.into_iter().flat_map(|folder| [folder.join("examples/demo"), folder.join("boards/demo")]);
+        let example = places.map(|folder| folder.join("board.toml")).find(|board| board.is_file());
+        Self { is_old: true, example, ..Self::default() }
     }
     /// `more`: what `load` is told besides the board.
     pub fn load(&mut self, link: &Link, path: &str, more: Value) {
@@ -359,6 +365,19 @@ fn page(app: &mut App, ui: &mut Ui) -> Option<Wish> {
         crate::online::note(ui);
     }
     if app.start.projects.is_empty() {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(example) = &app.start.example {
+            ui.add_space(18.0);
+            ui.label(RichText::new("Example").font(theme::strong()));
+            ui.add_space(2.0);
+            ui.horizontal(|ui| {
+                if ui.add(Button::new("Demo").min_size(vec2(110.0, theme::ROW))).clicked() {
+                    wish = Some(Wish::Open(example.to_string_lossy().into_owned()));
+                }
+                let about = dim(ui, "A board of ours with everything one can press, turn and read, and its program");
+                ui.add(egui::Label::new(about).truncate());
+            });
+        }
         return wish;
     }
     ui.add_space(18.0);
