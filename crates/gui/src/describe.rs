@@ -2,6 +2,7 @@
 //! while one types, in the user's own library; the board uses it from its next start.
 use crate::app::App;
 use crate::clock::Instant;
+use crate::glance::quoted;
 use crate::link::{Asked, Link};
 use crate::palette::Palette;
 use crate::theme;
@@ -299,7 +300,7 @@ fn models(app: &mut App, ui: &mut Ui, open: &mut Describe) -> bool {
             ui.vertical(|ui| {
                 ui.set_width(wide);
                 ui.label(RichText::new(format!("What does {title} do?")).font(theme::strong()));
-                let says = format!("The library does not have {part} yet. Choose what behaves like it; its figures come next, from its data sheet.");
+                let says = format!("The library does not have {part} yet. Choose what behaves like it; its figures come next, from its datasheet.");
                 let says = dim(ui, says);
                 ui.add(Label::new(says).wrap());
                 ui.add_space(8.0);
@@ -367,7 +368,7 @@ struct Wrong {
 impl Wrong {
     fn read(wrong: &Value) -> Self {
         let (field, message) = (text(&wrong["field"]), text(&wrong["message"]));
-        let says = if field.is_empty() { message.clone() } else { format!("{field}: {message}") };
+        let says = quoted(&if field.is_empty() { message.clone() } else { format!("{field}: {message}") });
         // "package[0].pads.3" and "rules.volts": what stands before it is seen in the text
         let field = match field.rsplit_once(".pads.") {
             Some((_, pad)) => format!("pad {pad}"),
@@ -403,8 +404,9 @@ fn entry(app: &mut App, ui: &mut Ui, open: &mut Describe) -> bool {
             let missing: Vec<String> = own.reads["missing"].as_array().into_iter().flatten().map(text).collect();
             let says = match () {
                 () if !is_known => "Reading it".to_owned(),
-                () if !is_good => crate::glance::count(wrong.len(), "thing") + " to fill in or repair",
-                () if missing.is_empty() => "It works, and everything has its place in the data sheet.".to_owned(),
+                () if !is_good => crate::glance::count(wrong.len(), "thing")
+                    + if wrong.iter().all(|wrong| wrong.is_open) { " to fill in" } else { " to fill in or repair" },
+                () if missing.is_empty() => "It works, and everything has its place in the datasheet.".to_owned(),
                 () => "It works.".to_owned(),
             };
             ui.label(RichText::new(says).font(theme::strong()));
@@ -472,7 +474,7 @@ fn entry(app: &mut App, ui: &mut Ui, open: &mut Describe) -> bool {
                 let text = dim(ui, "Others can rely on it once it has:");
                 ui.label(text);
                 for says in missing {
-                    ui.add(Label::new(says).wrap());
+                    ui.add(Label::new(quoted(&says)).wrap());
                 }
             }
             rule(ui);
@@ -498,7 +500,7 @@ fn entry(app: &mut App, ui: &mut Ui, open: &mut Describe) -> bool {
 
 /// The documents that the entry names.
 fn sheets(app: &App, ui: &mut Ui, own: &mut Draft) {
-    ui.label(RichText::new("Data sheet").font(theme::strong()));
+    ui.label(RichText::new("Datasheet").font(theme::strong()));
     let list = own.reads["datasheets"].as_array().cloned().unwrap_or_default();
     let mut is_missing = false;
     for sheet in &list {
@@ -532,7 +534,7 @@ fn sheets(app: &App, ui: &mut Ui, own: &mut Draft) {
                 own.fetches = Some(app.link.ask("parts fetch", json!({ "what": [own.entry] })));
             }
             if ui.add(Button::new("Choose a PDF")).on_hover_text("One that you have saved already").clicked() {
-                own.picks = Some(app.link.pick("Data sheet", &["pdf"]));
+                own.picks = Some(app.link.pick("Datasheet", &["pdf"]));
             }
         });
     } else {

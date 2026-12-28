@@ -5,8 +5,13 @@ use crate::live::{Board, Now, Plug};
 pub fn plain(net: &str) -> &str {
     net.strip_prefix('/').unwrap_or(net)
 }
+/// Names of commands and keys in a text. The marks that a command line has around them are accents in the letters here, and stick to the letter before them.
+pub fn quoted(text: &str) -> String {
+    text.replace('`', "\"")
+}
 /// What the commands say in the middle of a line stands alone here, so it begins with a capital: unless it begins with a name.
 pub fn sentence(text: &str) -> String {
+    let text = &quoted(text);
     let first = text.split([' ', ':', ',']).next().unwrap_or_default();
     if first.is_empty() || !first.chars().all(|c| c.is_ascii_lowercase()) {
         return text.to_owned();
