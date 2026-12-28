@@ -273,7 +273,7 @@ impl Numbers<'_> {
             Some(Fed { net: from, pads: self.supply_pads(part, from), converts })
         };
         match self.board.circuit.classes[part] {
-            Class::Chip => through(part, false),
+            Class::Chip => through(part, crate::converters::is_converter(self, part)),
             Class::Inductor | Class::Ferrite | Class::Resistor | Class::Diode | Class::Switch | Class::Other
                 if layout.parts[part].pads <= 8 =>
             {

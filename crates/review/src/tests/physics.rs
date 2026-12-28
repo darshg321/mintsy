@@ -359,6 +359,22 @@ fn the_input_capacitor_of_a_converter() {
     assert!(open.not_judged.iter().any(|line| line.contains("how much U1 switches is not known")), "{:?}", open.not_judged);
 }
 
+/// The coil of a converter stands where its chip is said to take the current: that is one current, not two.
+#[test]
+fn a_measured_current_is_not_counted_twice() {
+    // J2 has been measured to take 1 A, U1 is said to take 1.5 A at full work: the rest of 0.5 A comes on top
+    let items = unknown() + &part("J2", "Connector:X", (58.0, 10.0), &["+5V"]);
+    let heat = |measured: f64| {
+        let mut own = board(&items);
+        own.circuit.known.insert("U1".into(), taking(1.5));
+        let mut run = Run { seconds: 1.0, with_programs: true, ..Run::default() };
+        run.amps.insert("J1".into(), vec![("1".into(), -measured)]);
+        run.amps.insert("J2".into(), vec![("1".into(), measured)]);
+        of(&judge(&own.after(run)), "copper-heat").unwrap().2
+    };
+    assert!((heat(1.0) - heat(0.0)).abs() < 0.1 * heat(0.0), "{} and {}", heat(1.0), heat(0.0));
+}
+
 #[test]
 fn a_supply_without_any_capacitor_is_a_fault_whatever_flows() {
     let none = see(&unknown());

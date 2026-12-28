@@ -19,6 +19,23 @@ const BURNS: f64 = 200.0;
 /// Part of a supply that its copper may take; chips allow 5 to 10 % for everything together.
 pub const DROP: f64 = 0.02;
 
+/// What was measured, and on top of it what flows at full work. Both see the same current at different places, the coil of a converter and its
+/// chip for example, so the sum counts and not each pad.
+fn together(measured: BTreeMap<usize, f64>, asked: &[(usize, f64)]) -> BTreeMap<usize, f64> {
+    let there: f64 = measured.values().sum();
+    let more = asked.iter().map(|(_, amps)| amps).sum::<f64>() - there;
+    let over = |(pad, amps): &(usize, f64)| (*pad, (amps - measured.get(pad).copied().unwrap_or(0.0)).max(0.0));
+    let excess: Vec<(usize, f64)> = asked.iter().map(over).collect();
+    let all: f64 = excess.iter().map(|(_, amps)| amps).sum();
+    let mut loads = measured;
+    if more > 0.0 && all > 0.0 {
+        for (pad, amps) in excess {
+            *loads.entry(pad).or_insert(0.0) += amps * more / all;
+        }
+    }
+    loads
+}
+
 /// Tracks and vias are judged one by one. Of an area only its narrowest place is known, as amperes for each millimetre; what that heats
 /// depends on how long the narrow place is.
 fn areas(numbers: &Numbers, net: NetId, flow: &Flow, total: f64) {
@@ -58,13 +75,11 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
     for (id, net) in board.circuit.nets.iter().enumerate().filter(|(_, net)| net.role != Role::Ground) {
         // a supply as it is at full work, other lines as they were measured
         let currents: Vec<(usize, f64)> = if net.role == Role::Supply {
-            let measured = net.pads.iter().map(|pad| (*pad, numbers.amps(*pad))).filter(|(_, amps)| *amps > 1e-4);
-            let mut loads: BTreeMap<usize, f64> = measured.collect();
+            let measured: BTreeMap<usize, f64> =
+                net.pads.iter().map(|pad| (*pad, numbers.amps(*pad))).filter(|(_, amps)| *amps > 1e-4).collect();
             let demand = numbers.demand(id);
             open += usize::from(demand.is_open());
-            for (pad, amps) in demand.loads.iter().copied() {
-                loads.entry(pad).and_modify(|own| *own = own.max(amps)).or_insert(amps);
-            }
+            let loads = together(measured, &demand.loads);
             loads.into_iter().map(|(pad, amps)| (pad, -amps)).collect()
         } else {
             net.pads.iter().map(|pad| (*pad, -numbers.amps(*pad))).filter(|(_, amps)| amps.abs() > 1e-4).collect()
