@@ -1,7 +1,8 @@
 //! A board that is switched on, with everything around it: the computer at its USB plugs, hands on its buttons, probes.
+use crate::guest::Program;
 use crate::record::Probe;
 use crate::serial::{Terminal, Terminals};
-use board::{Fabric, Finding, Kind, Ns, PinId, Program, Severity};
+use board::{Fabric, Finding, Kind, Ns, PinId, Severity};
 use kicad::{Changes, Loaded, Source, load_with};
 use machine::Machine;
 use serde_json::{Value, json};
@@ -49,6 +50,10 @@ pub struct World {
     /// The kernel or a chip had something to say at this time.
     last_use: Ns,
     pub terminals: Terminals,
+    /// The last program that `exec` started here. While it runs it has the USB devices, and `computer` has none.
+    pub program: Option<Program>,
+    /// The board is not to run faster than the real one, even if a program only waits for it.
+    pub real_time: bool,
     /// What the user changed on parts, to be done again after a restart.
     pub settings: BTreeMap<(String, String), Value>,
     /// Plugs that the user put in or pulled out.
@@ -58,7 +63,7 @@ pub struct World {
     pub probes: BTreeMap<u64, Probe>,
     next_probe: u64,
     /// How each processor got its program at last, also when it has none now.
-    pub ways: Vec<Program>,
+    pub ways: Vec<board::Program>,
     /// Which button was down, from and to.
     presses: Vec<(String, Ns, Ns)>,
     /// Something that supplies the board was in at some time since it was switched on.
@@ -91,6 +96,8 @@ impl World {
             looked: Instant::now(),
             last_use: 0,
             terminals: Terminals::default(),
+            program: None,
+            real_time: false,
             settings: BTreeMap::new(),
             plugged: BTreeMap::new(),
             due: Vec::new(),
@@ -106,6 +113,7 @@ impl World {
     /// Switches the board on again from the start, with another plan. When that plan does not work, everything stays as it was.
     pub fn rebuild(&mut self, plan: Plan) -> Result<(), String> {
         let Built { loaded, ways, machine, computer } = build(&plan, true)?;
+        self.end_program("the board was switched on again from the start");
         (self.plan, self.loaded, self.ways, self.machine, self.computer) = (plan, loaded, ways, machine, computer);
         self.last_use = 0;
         if self.cables.take().is_some() {
@@ -139,10 +147,17 @@ impl World {
         let start = self.now();
         self.had_supply = self.had_supply || self.has_supply();
         // a program on this computer waits for each answer, so with cables the slices are shorter
-        let mut end = start + most.min(if self.cables.is_some() { USB_SLICE } else { SLICE });
+        let mut end = start + most.min(if self.cables.is_some() || self.has_program() { USB_SLICE } else { SLICE });
         end = self.due.iter().map(|(at, ..)| (*at).max(start + 1)).fold(end, Ns::min);
         end = self.probes.values().filter_map(|probe| probe.next_look(start)).fold(end, Ns::min);
         while self.now() < end {
+            if let Some(program) = self.program.as_mut().filter(|program| program.is_running()) {
+                let left = end - self.machine.now();
+                if let Some(computer) = program.step(&mut self.machine, left, self.real_time) {
+                    self.computer = computer;
+                }
+                continue;
+            }
             let is_used = |port: &usb::Port| port.open && port.device.is_some();
             let is_used = self.computer.ports().iter().any(is_used);
             let is_busy = is_used || self.cables.is_some() && self.now() < self.last_use + USB_REST;
@@ -198,6 +213,9 @@ impl World {
     pub fn connect(&mut self) -> Result<(), String> {
         if self.cables.is_some() {
             return Ok(());
+        }
+        if self.has_program() {
+            return Err(format!("{} has the devices of the board; `exec stop` ends it", self.program_name()));
         }
         let hub = Hub::open()?;
         let all: Vec<String> = self.loaded.spec.parts.iter().map(|part| part.reference.clone()).collect();
@@ -271,12 +289,12 @@ impl World {
         if let Some(cables) = &self.cables {
             return cables.connections().into_iter().filter(|c| c.plugged).map(|c| c.reference).collect();
         }
-        let known = self.computer.devices().map(|(_, part, device)| format!("{part} {}", device.name));
+        let known = self.computer_now().devices().map(|(_, part, device)| format!("{part} {}", device.name));
         known.chain(self.own_ports().map(|port| port.name.clone())).collect()
     }
     /// Ports of chips that are a USB device themselves and are only simulated as a serial port.
     pub fn own_ports(&self) -> impl Iterator<Item = &usb::Port> {
-        self.computer.ports().iter().filter(|port| port.device.is_none() && port.ready)
+        self.computer_now().ports().iter().filter(|port| port.device.is_none() && port.ready)
     }
 
     pub fn supplies(&self) -> Vec<String> {
@@ -416,7 +434,7 @@ fn sorted(all: &[Finding]) -> Vec<Finding> {
 
 struct Built {
     loaded: Loaded,
-    ways: Vec<Program>,
+    ways: Vec<board::Program>,
     machine: Machine,
     computer: Computer,
 }

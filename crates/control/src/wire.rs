@@ -144,7 +144,7 @@ pub fn on_board(session: &Session, name: &str, given: Map<String, Value>) -> Res
     let command = find(name).ok_or_else(|| format!("no command {name}"))?;
     let args = Args::new(command.name, command.args, given)?;
     match command.does {
-        Does::Board(_) => session.call(command, args),
+        Does::Board(_) | Does::Either(..) => session.call(command, args),
         Does::Alone(action) => action(&args),
         Does::Desk if command.name == "stop" => {
             session.end();
