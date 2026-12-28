@@ -2,7 +2,8 @@
 //!
 //! The computer at the other end of the cable sees a serial port as soon as D+ and D- reach it through the netlist. It
 //! keeps the port open and takes whatever the firmware sends. One packet of up to 64 bytes is one event. Start-of-frame
-//! and IN tokens come once per millisecond and cost nothing unless their interrupt is on. The JTAG half has no model.
+//! and IN tokens come once per millisecond and cost nothing unless their interrupt is on. The JTAG half has no model. A real
+//! driver on the computer takes the place of that simple one: see `usb_device.rs`.
 use crate::clock::{TICK_HZ, Ticks};
 use crate::console::Outlet;
 use crate::events::{NEVER, slot};
@@ -16,9 +17,9 @@ use std::collections::VecDeque;
 // Interrupts
 const SOF: u32 = 1 << 1;
 const SERIAL_OUT_RECV_PKT: u32 = 1 << 2;
-const SERIAL_IN_EMPTY: u32 = 1 << 3;
-const IN_TOKEN_REC_IN_EP1: u32 = 1 << 8;
-const USB_BUS_RESET: u32 = 1 << 9;
+pub(crate) const SERIAL_IN_EMPTY: u32 = 1 << 3;
+pub(crate) const IN_TOKEN_REC_IN_EP1: u32 = 1 << 8;
+pub(crate) const USB_BUS_RESET: u32 = 1 << 9;
 
 // CONF0
 const PHY_SEL: u32 = 1;
@@ -29,7 +30,7 @@ const DP_PULLUP: u32 = 1 << 9;
 const PULLUP_VALUE: u32 = 1 << 13;
 const USB_PAD_ENABLE: u32 = 1 << 14;
 
-const PACKET: usize = 64;
+pub(crate) const PACKET: usize = 64;
 const FRAME: Ticks = TICK_HZ / 1000;
 /// A computer debounces a new device for 100 ms before it resets the bus (USB 2.0, 7.1.7.3), then reads descriptors.
 const DEBOUNCE: Ticks = TICK_HZ / 10;
@@ -46,18 +47,18 @@ pub(crate) struct UsbSerialJtag {
     conf0: u32,
     /// `TEST`, `MISC_CONF`, `MEM_CONF`.
     others: [u32; 3],
-    raw: u32,
+    pub raw: u32,
     ena: u32,
-    tx: Vec<u8>,
+    pub tx: Vec<u8>,
     /// The packet in `tx` is complete, and when the host will have it.
-    flushed: bool,
-    tx_at: Ticks,
-    rx: VecDeque<u8>,
+    pub flushed: bool,
+    pub tx_at: Ticks,
+    pub rx: VecDeque<u8>,
     /// Length of the packet in `rx`.
     received: usize,
     rx_at: Ticks,
     /// The host resets the bus and frames begin; the serial port is there. `NEVER` without a cable.
-    frames_from: Ticks,
+    pub frames_from: Ticks,
     ready_at: Ticks,
     /// Frames seen when the firmware last cleared `SOF` and `IN_TOKEN_REC_IN_EP1`.
     seen: [u64; 2],
@@ -66,17 +67,23 @@ pub(crate) struct UsbSerialJtag {
 
     // the computer
     name: String,
-    ready: bool,
-    outgoing: VecDeque<u8>,
+    pub mac: [u8; 6],
+    pub ready: bool,
+    /// It is a real driver, which asks for what it wants.
+    pub has_driver: bool,
+    pub configuration: u8,
+    /// The driver did something that the chip has not looked at yet.
+    pub touched: bool,
+    pub outgoing: VecDeque<u8>,
     incoming: Vec<u8>,
     /// Line states it has set since the chip last looked: RTS, DTR.
-    lines: VecDeque<[bool; 2]>,
+    pub lines: VecDeque<[bool; 2]>,
     download: bool,
     reset: Option<bool>,
 }
 
 impl UsbSerialJtag {
-    pub fn new(chip: &str) -> Self {
+    pub fn new(chip: &str, mac: [u8; 6]) -> Self {
         Self {
             conf0: USB_PAD_ENABLE | DP_PULLUP,
             others: [0, 0, 2],
@@ -93,7 +100,11 @@ impl UsbSerialJtag {
             seen: [0; 2],
             otg_has_phy: false,
             name: format!("{chip} USB"),
+            mac,
             ready: false,
+            has_driver: false,
+            configuration: 0,
+            touched: false,
             outgoing: VecDeque::new(),
             incoming: Vec::new(),
             lines: VecDeque::new(),
@@ -122,7 +133,7 @@ impl UsbSerialJtag {
     }
     /// The computer did something that the chip has not looked at yet: call `Soc::usb_poke`.
     pub fn is_waiting(&self) -> bool {
-        !self.lines.is_empty() || !self.outgoing.is_empty() && self.rx_at == NEVER && self.rx.is_empty()
+        self.touched || !self.lines.is_empty() || !self.outgoing.is_empty() && self.rx_at == NEVER && self.rx.is_empty()
     }
 }
 
@@ -147,7 +158,7 @@ impl SerialPort for UsbSerialJtag {
 impl Soc {
     /// Registers and buffers. The cable stays in, and the computer keeps its serial port.
     pub(crate) fn usb_reset(&mut self, mem: &mut Memory) {
-        let new = UsbSerialJtag::new("");
+        let new = UsbSerialJtag::new("", [0; 6]);
         let u = &mut self.usb;
         (u.conf0, u.others, u.raw, u.ena) = (new.conf0, new.others, new.raw, new.ena);
         u.tx.clear();
@@ -205,6 +216,7 @@ impl Soc {
             u.ready_at = u.frames_from + ENUMERATION;
         } else {
             (u.frames_from, u.ready_at, u.tx_at, u.rx_at, u.ready) = (NEVER, NEVER, NEVER, NEVER, false);
+            (u.has_driver, u.configuration) = (false, 0);
         }
         u.seen = [0; 2];
         self.usb_schedule();
@@ -212,6 +224,7 @@ impl Soc {
 
     /// The computer used the serial port. Call it before the chip runs on when `is_waiting` says so.
     pub(crate) fn usb_poke(&mut self) {
+        self.usb.touched = false;
         while let Some([rts, dtr]) = self.usb.lines.pop_front() {
             match (rts, dtr) {
                 (false, set) => self.usb.download = set,
@@ -224,7 +237,7 @@ impl Soc {
 
     pub(crate) fn usb_event(&mut self, _mem: &mut Memory) {
         let u = &mut self.usb;
-        if u.ready_at != NEVER && !u.ready && u.ready_at <= self.now {
+        if u.ready_at != NEVER && !u.ready && !u.has_driver && u.ready_at <= self.now {
             u.ready = true;
             u.raw |= USB_BUS_RESET;
             u.seen[1] = u.frames(self.now);
@@ -247,7 +260,7 @@ impl Soc {
     fn usb_schedule(&mut self) {
         let u = &mut self.usb;
         if u.ready {
-            if u.flushed && u.tx_at == NEVER {
+            if u.flushed && u.tx_at == NEVER && !u.has_driver {
                 u.tx_at = self.now + bus_time(u.tx.len());
             }
             if u.rx.is_empty() && !u.outgoing.is_empty() && u.rx_at == NEVER {
@@ -255,7 +268,7 @@ impl Soc {
             }
         }
         let mut at = u.tx_at.min(u.rx_at);
-        if !u.ready {
+        if !u.ready && !u.has_driver {
             at = at.min(u.ready_at);
         }
         let raw = u.raw_at(self.now);

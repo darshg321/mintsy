@@ -11,7 +11,7 @@ use crate::psram::{Psram, PsramKind};
 use crate::reset::{ResetCause, ResetDepth};
 use crate::soc::Soc;
 use crate::supply::{Meter, Mode};
-use board::{Fabric, Level, Ns, PartId, PartSpec, PinId, Processor, SerialPort, Severity};
+use board::{Fabric, Level, Ns, PartId, PartSpec, PinId, Processor, SerialPort, Severity, UsbFunction};
 use serde_json::{Value, json};
 use xtensa::{Cpu, Stop};
 
@@ -543,6 +543,10 @@ impl Processor for Esp32s3 {
             "console": self.soc.console.lines().collect::<Vec<_>>(),
             "pins": self.soc.gpio.describe(),
         })
+    }
+
+    fn usb(&mut self) -> Option<&mut dyn UsbFunction> {
+        Some(&mut self.soc.usb)
     }
 
     fn serial(&mut self, index: usize) -> Option<&mut dyn SerialPort> {
