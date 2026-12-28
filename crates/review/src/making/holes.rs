@@ -1,0 +1,240 @@
+//! Holes: their size, the copper around them, and what is next to them.
+use super::{Check, Sample, copper};
+use crate::maker::{Case, Of};
+use crate::pieces::{Grid, Piece, What};
+use crate::{Board, Place};
+use kicad::layout::{Bounds, Hole, Layers, NetId, Pad, Point, Shape};
+
+/// A hole of a via or a pad.
+struct Drilled {
+    hole: Hole,
+    shape: Shape,
+    /// Index of the pad; `None` for a via.
+    pad: Option<usize>,
+    net: Option<NetId>,
+    /// Copper layers it goes through.
+    layers: Layers,
+    place: Place,
+}
+
+pub fn look(check: &mut Check) {
+    let holes = all(check.board);
+    sizes(check, &holes);
+    rings(check);
+    next_to_each_other(check, &holes);
+    next_to_copper(check, &holes);
+    half_holes(check);
+    density(check, holes.len());
+}
+
+fn all(board: &Board) -> Vec<Drilled> {
+    let through = (0..board.layers()).fold(0, |set, layer| set | 1 << layer);
+    let vias = board.vias().iter().filter(|via| via.drill > 0.0).map(|via| {
+        let hole = Hole { at: via.at, size: [via.drill; 2], degrees: 0.0, plated: true };
+        let nets = board.net(via.net).into_iter().collect();
+        Drilled {
+            hole,
+            shape: hole.shape(),
+            pad: None,
+            net: via.net,
+            layers: via.layers(),
+            place: Place { nets, ..Place::at(via.at) },
+        }
+    });
+    let pads = board.layout.pads.iter().enumerate().filter_map(|(index, pad)| {
+        let hole = pad.hole?;
+        let nets = board.net(pad.net).into_iter().collect();
+        let place = Place { nets, parts: vec![board.pad_name(pad)], ..Place::at(hole.at) };
+        Some(Drilled { hole, shape: hole.shape(), pad: Some(index), net: pad.net, layers: through, place })
+    });
+    vias.chain(pads).collect()
+}
+
+fn case(check: &Check, drill: f64) -> Case {
+    Case { drill, ..check.case(0) }
+}
+
+fn sizes(check: &mut Check, holes: &[Drilled]) {
+    let sample = |hole: &Drilled, value: f64| Sample { value, place: hole.place.clone(), case: case(check, hole.hole.width()) };
+    let some = |wanted: fn(&Hole) -> bool, value: fn(&Hole) -> f64| -> Vec<Sample> {
+        holes.iter().filter(|hole| wanted(&hole.hole)).map(|hole| sample(hole, value(&hole.hole))).collect()
+    };
+    let drills = some(|hole| hole.plated && !hole.is_slot(), Hole::width);
+    let bare = some(|hole| !hole.plated && !hole.is_slot(), Hole::width);
+    let plated_slots = some(|hole| hole.plated && hole.is_slot(), Hole::width);
+    let bare_slots = some(|hole| !hole.plated && hole.is_slot(), Hole::width);
+    let ratios = some(Hole::is_slot, |hole| hole.size[0].max(hole.size[1]) / hole.width());
+    let depth = check.board.thickness();
+    let deep: Vec<Sample> =
+        holes.iter().filter(|hole| hole.hole.plated).map(|hole| sample(hole, depth / hole.hole.width())).collect();
+    let vias = check.board.vias().iter().map(|via| Sample {
+        value: via.size,
+        place: Place { nets: check.board.net(via.net).into_iter().collect(), ..Place::at(via.at) },
+        case: case(check, via.drill),
+    });
+    let vias: Vec<Sample> = vias.collect();
+    check.judge(Of::Drill, drills);
+    check.judge(Of::DrillBare, bare);
+    check.judge(Of::SlotPlated, plated_slots);
+    check.judge(Of::SlotBare, bare_slots);
+    check.judge(Of::SlotRatio, ratios);
+    check.judge(Of::HoleRatio, deep);
+    check.judge(Of::Via, vias);
+}
+
+/// Least copper between the hole and the edge of the pad.
+pub(super) fn ring(pad: &Pad, hole: &Hole) -> f64 {
+    let half = (hole.size[0] - hole.size[1]) / 2.0;
+    let along = if half > 0.0 { Point::new(half, 0.0) } else { Point::new(0.0, half) };
+    // round the hole, or round both ends of a slot
+    let around = (0..24).flat_map(|step| {
+        let from = f64::from(step) * std::f64::consts::TAU / 24.0;
+        let rim = Point::new(from.cos() * hole.width() / 2.0, from.sin() * hole.width() / 2.0);
+        [along, Point::new(-along.x, -along.y)].map(|end| rim.offset(end).rotated(hole.degrees).offset(hole.at))
+    });
+    let depth = |p: Point| pad.shapes.iter().map(|shape| shape.depth(p)).fold(f64::NEG_INFINITY, f64::max);
+    around.map(depth).fold(f64::INFINITY, f64::min)
+}
+
+fn rings(check: &mut Check) {
+    let board = check.board;
+    let vias = board.vias().iter().filter(|via| via.drill > 0.0).map(|via| Sample {
+        value: via.ring(),
+        place: Place { nets: board.net(via.net).into_iter().collect(), ..Place::at(via.at) },
+        case: Case { drill: via.drill, ..check.case(via.from) },
+    });
+    let vias: Vec<Sample> = vias.collect();
+    let (mut plated, mut bare) = (Vec::new(), Vec::new());
+    for pad in board.layout.pads.iter().filter(|pad| pad.layers != 0 && !pad.is_castellated) {
+        let Some(hole) = pad.hole else { continue };
+        let ring = ring(pad, &hole);
+        let place = Place { parts: vec![board.pad_name(pad)], ..Place::at(hole.at) };
+        // a small negative number is rounding: the hole is as large as the pad
+        let sample = Sample { value: ring.max(0.0), place, case: case(check, hole.width()) };
+        if hole.plated {
+            plated.push(sample);
+        } else if ring > 0.01 {
+            bare.push(sample);
+        }
+    }
+    check.judge(Of::RingVia, vias);
+    check.judge(Of::RingPad, plated);
+    check.judge(Of::RingBare, bare);
+}
+
+fn next_to_each_other(check: &mut Check, holes: &[Drilled]) {
+    let grid = Grid::new(holes.iter().map(|hole| hole.shape.bounds).collect());
+    let general = case(check, 0.0);
+    let reach = |of: Of| check.reach(of, &general).unwrap_or(0.0);
+    let far = reach(Of::HolesVia).max(reach(Of::HolesPad));
+    let (mut vias, mut pads) = (Vec::new(), Vec::new());
+    for (index, one) in holes.iter().enumerate() {
+        for other in grid.near(&one.shape.bounds, far).into_iter().filter(|other| *other > index).map(|other| &holes[other]) {
+            if one.layers & other.layers == 0 {
+                continue;
+            }
+            // holes of one pad that run into each other are a slot drawn the old way
+            let is_one_part = one.pad.zip(other.pad).is_some_and(|(a, b)| {
+                let pads = &check.board.layout.pads;
+                pads[a].part == pads[b].part && pads[a].number == pads[b].number
+            });
+            let Some((gap, at)) = one.shape.gap(&other.shape, far) else { continue };
+            if gap <= 0.0 && is_one_part {
+                continue;
+            }
+            let mut place = Place { nets: one.place.nets.clone(), ..Place::at(at) };
+            place.parts = one.place.parts.iter().chain(&other.place.parts).cloned().collect();
+            place.nets.extend(other.place.nets.iter().filter(|net| !one.place.nets.contains(net)).cloned());
+            let list = if one.pad.is_none() && other.pad.is_none() { &mut vias } else { &mut pads };
+            list.push(Sample { value: gap, place, case: general });
+        }
+    }
+    check.judge(Of::HolesVia, vias);
+    check.judge(Of::HolesPad, pads);
+}
+
+/// The wall of a hole to copper of other nets. Outside, the ring usually keeps them apart.
+fn next_to_copper(check: &mut Check, holes: &[Drilled]) {
+    let (mut vias, mut pads, mut bare) = (Vec::new(), Vec::new(), Vec::new());
+    let pieces = &check.board.pieces;
+    for hole in holes {
+        let (of, list) = match hole.pad {
+            _ if !hole.hole.plated => (Of::HoleCopperBare, &mut bare),
+            Some(_) => (Of::HoleCopperPad, &mut pads),
+            None => (Of::HoleCopperVia, &mut vias),
+        };
+        for layer in (0..check.board.layers()).filter(|layer| hole.layers & 1 << layer != 0) {
+            let case = check.case(layer);
+            let Some(reach) = check.reach(of, &case) else { continue };
+            let mut nearest: Option<(f64, Point, &Piece)> = None;
+            for piece in pieces.near(layer, &hole.shape.bounds, reach).map(|index| &pieces.all[index]) {
+                let is_own = match piece.what {
+                    What::Pad(pad) => hole.pad == Some(pad) || is_same_pad(check.board, hole.pad, pad),
+                    // drawn copper without a net is part of a logo or of an antenna
+                    What::Drawing(_) => piece.net.is_none(),
+                    _ => false,
+                };
+                if is_own || hole.hole.plated && piece.net == hole.net {
+                    continue;
+                }
+                let within = nearest.map_or(reach, |(gap, ..)| gap);
+                if let Some((gap, at)) = hole.shape.gap(&piece.shape, within) {
+                    nearest = Some((gap, at, piece));
+                }
+            }
+            if let Some((gap, at, piece)) = nearest {
+                let place = copper::between(check, piece, piece, at);
+                let mut nets = hole.place.nets.clone();
+                nets.extend(place.nets.into_iter().take(1));
+                let mut parts = hole.place.parts.clone();
+                parts.extend(place.parts.into_iter().take(1));
+                list.push(Sample { value: gap, place: Place { layer: place.layer, parts, nets, ..Place::at(at) }, case });
+            }
+        }
+    }
+    check.judge(Of::HoleCopperVia, vias);
+    check.judge(Of::HoleCopperPad, pads);
+    check.judge(Of::HoleCopperBare, bare);
+}
+
+/// Pads of one part with one number are one pin: a thermal pad with its holes.
+fn is_same_pad(board: &Board, one: Option<usize>, other: usize) -> bool {
+    let pads = &board.layout.pads;
+    one.is_some_and(|one| pads[one].part == pads[other].part && pads[one].number == pads[other].number)
+}
+
+/// Plated holes that the edge of the board cuts through.
+pub(super) fn half(board: &Board) -> Vec<(&Pad, Hole)> {
+    let edges: Vec<Shape> = board.layout.outline.iter().map(|line| Shape::stroke(line.clone(), 0.0)).collect();
+    let is_cut = |hole: &Hole| edges.iter().any(|edge| edge.touches(&hole.shape(), 0.0));
+    let holes = board.layout.pads.iter().filter_map(|pad| Some((pad, pad.hole?)));
+    holes.filter(|(pad, hole)| hole.plated && (pad.is_castellated || is_cut(hole))).collect()
+}
+
+fn half_holes(check: &mut Check) {
+    let holes = half(check.board);
+    let general = case(check, 0.0);
+    let place = |pad: &Pad, hole: &Hole| Place { parts: vec![check.board.pad_name(pad)], ..Place::at(hole.at) };
+    let sizes = holes.iter().map(|(pad, hole)| Sample { value: hole.width(), place: place(pad, hole), case: general });
+    let sizes: Vec<Sample> = sizes.collect();
+    let bounds: Vec<Bounds> = holes.iter().map(|(_, hole)| hole.shape().bounds).collect();
+    let grid = Grid::new(bounds.clone());
+    let mut gaps = Vec::new();
+    for (index, (pad, hole)) in holes.iter().enumerate() {
+        for other in grid.near(&bounds[index], 1.0).into_iter().filter(|other| *other > index) {
+            if let Some((gap, _)) = hole.shape().gap(&holes[other].1.shape(), 1.0).filter(|(gap, _)| *gap > 0.0) {
+                gaps.push(Sample { value: gap, place: place(pad, hole), case: general });
+            }
+        }
+    }
+    check.judge(Of::CastellatedDrill, sizes);
+    check.judge(Of::CastellatedGap, gaps);
+}
+
+fn density(check: &mut Check, holes: usize) {
+    let area: f64 = check.board.layout.outline.first().map_or(0.0, |line| Shape::polygon(line.clone(), 0.0).area());
+    if area > 0.0 {
+        let sample = Sample { value: holes as f64 / area * 1e6, place: Place::default(), case: case(check, 0.0) };
+        check.judge(Of::HolesPerM2, vec![sample]);
+    }
+}

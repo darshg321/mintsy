@@ -1,0 +1,378 @@
+//! Judges the layout of a board by numbers: can it be made, does it work as drawn, and which of the usual advice matters here.
+//!
+//! A review is a list of `Remark`s. Each has the number that was found and the number that counts, or it is not made. What is
+//! often advised and does not matter on this board is said as plainly as what does. See "Review" in DESIGN.md.
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+mod board;
+pub mod maker;
+mod making;
+mod pieces;
+mod report;
+#[cfg(test)]
+mod tests;
+
+pub use board::Board;
+pub use maker::Maker;
+pub use report::{html, markdown, text};
+
+use kicad::layout::Point;
+use serde::Serialize;
+
+/// What a remark is about. The order is that of the report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Area {
+    Supplies,
+    Heat,
+    Signals,
+    Radiation,
+    Radio,
+    Crystals,
+    Analog,
+    Protection,
+    Voltage,
+    Mechanics,
+    Test,
+    Assembly,
+    Making,
+}
+
+impl Area {
+    pub const ALL: [Self; 13] = [
+        Self::Supplies,
+        Self::Heat,
+        Self::Signals,
+        Self::Radiation,
+        Self::Radio,
+        Self::Crystals,
+        Self::Analog,
+        Self::Protection,
+        Self::Voltage,
+        Self::Mechanics,
+        Self::Test,
+        Self::Assembly,
+        Self::Making,
+    ];
+
+    /// The word for it in commands and JSON.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Supplies => "supplies",
+            Self::Heat => "heat",
+            Self::Signals => "signals",
+            Self::Radiation => "radiation",
+            Self::Radio => "radio",
+            Self::Crystals => "crystals",
+            Self::Analog => "analog",
+            Self::Protection => "protection",
+            Self::Voltage => "voltage",
+            Self::Mechanics => "mechanics",
+            Self::Test => "test",
+            Self::Assembly => "assembly",
+            Self::Making => "making",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Supplies => "Supplies and decoupling",
+            Self::Heat => "Currents and heat",
+            Self::Signals => "Fast signals and pairs",
+            Self::Radiation => "Radiation and return paths",
+            Self::Radio => "Radio and antennas",
+            Self::Crystals => "Crystals",
+            Self::Analog => "Analog and references",
+            Self::Protection => "Protection",
+            Self::Voltage => "Voltages and distances",
+            Self::Mechanics => "Connectors and mechanics",
+            Self::Test => "Test and repair",
+            Self::Assembly => "Assembly",
+            Self::Making => "Making the board",
+        }
+    }
+
+    pub fn from_word(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|area| area.word() == word)
+    }
+}
+
+/// What a remark comes to. Worst first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    /// The board cannot be made, or will not work reliably.
+    Serious,
+    /// It costs money, margin or life; worth another look before ordering.
+    Worth,
+    Minor,
+    /// Often advised, but it does not matter on this board.
+    NotHere,
+    Fine,
+}
+
+impl Verdict {
+    pub const ALL: [Self; 5] = [Self::Serious, Self::Worth, Self::Minor, Self::NotHere, Self::Fine];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Serious => "Serious",
+            Self::Worth => "Worth changing",
+            Self::Minor => "Minor",
+            Self::NotHere => "Often advised, does not matter here",
+            Self::Fine => "Fine",
+        }
+    }
+}
+
+/// How sure the number is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Sure {
+    /// Measured on the drawing, or during a run.
+    Certain,
+    /// A formula within its limits, or something assumed that is nearly always so.
+    Likely,
+    /// The right size, not the right number.
+    Rough,
+}
+
+/// Where the number comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Basis {
+    /// The board as it is drawn.
+    Drawing,
+    /// Figures from datasheets of its parts.
+    Datasheet,
+    /// What happened while the board ran with its firmware.
+    Run,
+    /// Computed from the drawing.
+    Computed,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Number {
+    /// What it is: "narrowest track".
+    pub what: String,
+    pub value: f64,
+    /// Empty for a plain number.
+    pub unit: &'static str,
+}
+
+impl Number {
+    pub fn new(what: impl Into<String>, value: f64, unit: &'static str) -> Self {
+        Self { what: what.into(), value, unit }
+    }
+}
+
+/// Where on the board. Coordinates are those of the board file, in millimetres.
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+pub struct Place {
+    pub x: f64,
+    pub y: f64,
+    /// Copper layer or side, as the board file calls it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub layer: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub nets: Vec<String>,
+    /// The number at this place, in the unit of the remark.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<f64>,
+}
+
+impl Place {
+    pub fn at(point: Point) -> Self {
+        let round = |value: f64| (value * 1000.0).round() / 1000.0;
+        Self { x: round(point.x), y: round(point.y), ..Self::default() }
+    }
+}
+
+/// One point of the review.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Remark {
+    /// Name of the rule, the same for every board.
+    pub rule: &'static str,
+    pub area: Area,
+    pub verdict: Verdict,
+    /// What it is about, in a few words.
+    pub title: String,
+    /// One plain sentence: why it matters here, or why it does not.
+    pub reason: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub found: Option<Number>,
+    /// The number that decides.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub counts: Option<Number>,
+    /// What would improve it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub improve: Option<String>,
+    pub sure: Sure,
+    pub basis: Basis,
+    /// Who says that the number counts.
+    pub source: String,
+    /// The worst places, worst first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<Place>,
+    /// How many places there are in all.
+    pub count: usize,
+    /// How it stands to the limits of the maker, for remarks about making the board.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub standing: Option<maker::Standing>,
+}
+
+/// More places than this are only counted.
+pub const PLACES: usize = 12;
+
+impl Remark {
+    pub fn new(rule: &'static str, area: Area, verdict: Verdict, title: impl Into<String>, reason: impl Into<String>) -> Self {
+        Self {
+            rule,
+            area,
+            verdict,
+            title: title.into(),
+            reason: reason.into(),
+            found: None,
+            counts: None,
+            improve: None,
+            sure: Sure::Certain,
+            basis: Basis::Drawing,
+            source: String::new(),
+            places: Vec::new(),
+            count: 0,
+            standing: None,
+        }
+    }
+
+    #[must_use]
+    pub fn found(mut self, what: impl Into<String>, value: f64, unit: &'static str) -> Self {
+        self.found = Some(Number::new(what, value, unit));
+        self
+    }
+
+    #[must_use]
+    pub fn counts(mut self, what: impl Into<String>, value: f64, unit: &'static str) -> Self {
+        self.counts = Some(Number::new(what, value, unit));
+        self
+    }
+
+    #[must_use]
+    pub fn improve(mut self, how: impl Into<String>) -> Self {
+        self.improve = Some(how.into());
+        self
+    }
+
+    #[must_use]
+    pub fn sure(mut self, sure: Sure, basis: Basis) -> Self {
+        (self.sure, self.basis) = (sure, basis);
+        self
+    }
+
+    #[must_use]
+    pub fn source(mut self, source: impl Into<String>) -> Self {
+        self.source = source.into();
+        self
+    }
+
+    /// `places` with the worst first.
+    #[must_use]
+    pub fn places(mut self, mut places: Vec<Place>) -> Self {
+        self.count = places.len();
+        places.truncate(PLACES);
+        self.places = places;
+        self
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Decision {
+    Ready,
+    WithRisks,
+    DoNotOrder,
+}
+
+impl Decision {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Ready => "Ready to order",
+            Self::WithRisks => "Can be ordered, with these risks",
+            Self::DoNotOrder => "Do not order it like this",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Review {
+    pub board: String,
+    pub maker: String,
+    pub decision: Decision,
+    pub facts: Facts,
+    /// Worst first, then in the order of the areas.
+    pub remarks: Vec<Remark>,
+    /// What the files do not say, and what was taken instead.
+    pub assumed: Vec<String>,
+    /// What this review does not judge.
+    pub not_judged: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Facts {
+    pub width_mm: f64,
+    pub height_mm: f64,
+    pub layers: usize,
+    pub thickness_mm: f64,
+    pub parts: usize,
+    pub nets: usize,
+    pub vias: usize,
+}
+
+/// What to look at.
+#[derive(Debug, Clone, Default)]
+pub struct Wish {
+    /// Only these areas; all if empty.
+    pub areas: Vec<Area>,
+}
+
+/// Looks at everything and judges the board as a whole.
+pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
+    let wants = |area: Area| wish.areas.is_empty() || wish.areas.contains(&area);
+    let mut remarks = Vec::new();
+    if wants(Area::Making) || wants(Area::Assembly) {
+        making::look(board, maker, &mut remarks);
+    }
+    remarks.retain(|remark| wants(remark.area));
+    remarks.sort_by_key(|remark| (remark.verdict, remark.area));
+    Review {
+        board: board.name.clone(),
+        maker: maker.name.clone(),
+        decision: decide(&remarks),
+        facts: board.facts(),
+        remarks,
+        assumed: board.assumed.clone(),
+        not_judged: not_judged(wish),
+    }
+}
+
+fn decide(remarks: &[Remark]) -> Decision {
+    // a rough number alone does not stop an order
+    if remarks.iter().any(|remark| remark.verdict == Verdict::Serious && remark.sure < Sure::Rough) {
+        Decision::DoNotOrder
+    } else if remarks.iter().any(|remark| remark.verdict <= Verdict::Worth) {
+        Decision::WithRisks
+    } else {
+        Decision::Ready
+    }
+}
+
+/// Areas that have no rules yet are named, so that silence is not taken for praise.
+fn not_judged(wish: &Wish) -> Vec<String> {
+    const DONE: [Area; 2] = [Area::Assembly, Area::Making];
+    let open: Vec<_> = Area::ALL
+        .into_iter()
+        .filter(|area| !DONE.contains(area) && (wish.areas.is_empty() || wish.areas.contains(area)))
+        .map(|area| area.title().to_lowercase())
+        .collect();
+    if open.is_empty() { Vec::new() } else { vec![format!("not looked at yet: {}", open.join(", "))] }
+}

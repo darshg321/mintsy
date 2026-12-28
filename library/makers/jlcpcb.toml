@@ -1,0 +1,1055 @@
+# What JLCPCB says it can make. The format is explained in README.md beside this file.
+name = "JLCPCB"
+country = "China"
+
+[[page]]
+id = "board"
+title = "Rigid PCB Capabilities"
+url = "https://jlcpcb.com/capabilities/pcb-capabilities"
+read = "2026-12-28"
+
+[[page]]
+id = "assembly"
+title = "PCB Assembly Capabilities"
+url = "https://jlcpcb.com/capabilities/pcb-assembly-capabilities"
+read = "2026-12-28"
+
+[[page]]
+id = "extra"
+title = "In what cases will there be charged extra"
+url = "https://jlcpcb.com/help/article/in-what-cases-will-there-be-charged-extra"
+read = "2026-12-28"
+
+[[page]]
+id = "covering"
+title = "PCB via covering"
+url = "https://jlcpcb.com/help/article/pcb-via-covering"
+read = "2026-12-28"
+
+[[page]]
+id = "spacing"
+title = "Minimum Spacing Requirements for SMD Components"
+url = "https://jlcpcb.com/help/article/minimum-spacing-for-smd-components"
+read = "2026-12-28"
+
+[[page]]
+id = "rails"
+title = "How to add edge rails and fiducials for PCB assembly order"
+url = "https://jlcpcb.com/help/article/how-to-add-edge-rails-fiducials-for-pcb-assembly-order"
+read = "2026-12-28"
+
+[[page]]
+id = "stackups"
+title = "Controlled Impedance PCB Parameters and Stackup"
+url = "https://jlcpcb.com/impedance"
+read = "2026-12-28"
+
+# ---------------------------------------------------------------- the board as a whole
+
+[[limit]]
+of = "layers"
+least = 1
+most = 32
+page = "board"
+quote = "1-32 Layers"
+
+[[limit]]
+of = "board_side_short"
+least = 3.0
+normal = 30.0
+page = "extra"
+quote = "for boards whose either side is 3cm or less with a delivery format of \"Single PCB\", an additional charge will be applied"
+note = "Panels of several boards avoid the charge."
+
+[[limit]]
+of = "board_side_long"
+when = { layers = "1" }
+most = 606.0
+page = "board"
+quote = "FR4(1-layer): 606 × 510 mm"
+
+[[limit]]
+of = "board_side_long"
+when = { layers = "2" }
+most = 1020.0
+normal_most = 600.0
+page = "board"
+quote = "2-layer FR4 PCBs can reach a maximum size of 1020 × 600 mm."
+note = "From 60 cm on there is a charge per design."
+
+[[limit]]
+of = "board_side_long"
+when = { layers = "3-4" }
+most = 1016.0
+normal_most = 600.0
+page = "board"
+quote = "4-layer FR4 PCBs can reach a maximum size of 1016 × 596 mm."
+note = "From 60 cm on there is a charge per design."
+
+[[limit]]
+of = "board_side_long"
+when = { layers = ">=5" }
+most = 656.0
+normal_most = 600.0
+page = "board"
+quote = "FR4(6-layer and above): 656 × 586 mm"
+
+[[limit]]
+of = "thickness"
+when = { layers = "<=10" }
+one_of = [0.4, 0.6, 0.8, 1.0, 1.2, 1.6, 2.0]
+page = "board"
+quote = "Thickness for FR4 are: 0.4/0.6/0.8/1.0/1.2/1.6/2.0 mm"
+
+[[limit]]
+of = "thickness"
+when = { layers = ">=12" }
+least = 0.4
+most = 4.5
+page = "board"
+quote = "0.4 – 4.5 mm"
+
+[[limit]]
+of = "copper_outer"
+when = { layers = "1-2" }
+one_of = [1.0, 2.0, 2.5, 3.5, 4.5]
+page = "board"
+quote = "2-layer: 1 oz / 2 oz / 2.5 oz / 3.5 oz / 4.5oz"
+
+[[limit]]
+of = "copper_outer"
+when = { layers = ">=3" }
+one_of = [1.0, 2.0]
+page = "board"
+quote = "Multi-layer: 1 oz / 2 oz"
+
+[[limit]]
+of = "copper_inner"
+one_of = [0.5, 1.0, 2.0]
+page = "board"
+quote = "0.5 oz / 1 oz / 2 oz"
+
+# ---------------------------------------------------------------- copper
+
+[[limit]]
+of = "track"
+when = { layers = "1-2", copper = "<=1" }
+least = 0.10
+page = "board"
+quote = "1- and 2-layer: 0.10 / 0.10 mm (4 / 4 mil)"
+
+[[limit]]
+of = "gap"
+when = { layers = "1-2", copper = "<=1" }
+least = 0.10
+page = "board"
+quote = "1- and 2-layer: 0.10 / 0.10 mm (4 / 4 mil)"
+
+[[limit]]
+of = "track"
+when = { layers = ">=3", copper = "<=1" }
+least = 0.076
+normal = 0.09
+page = "extra"
+quote = "If the trace width or spacing of multi-layer boards is 3.0-3.5mil, extra cost will be charged"
+note = "20 % of the order for 4 to 8 layers, 30 % from 10 layers on; meant for the fan-out of BGAs."
+
+[[limit]]
+of = "gap"
+when = { layers = ">=3", copper = "<=1" }
+least = 0.076
+normal = 0.09
+page = "extra"
+quote = "If the trace width or spacing of multi-layer boards is 3.0-3.5mil, extra cost will be charged"
+note = "20 % of the order for 4 to 8 layers, 30 % from 10 layers on; meant for the fan-out of BGAs."
+
+[[limit]]
+of = "track"
+when = { layers = "1-2", copper = "2" }
+least = 0.16
+page = "board"
+quote = "2-layer: 0.16 / 0.16 mm (6.5 / 6.5 mil)"
+
+[[limit]]
+of = "gap"
+when = { layers = "1-2", copper = "2" }
+least = 0.16
+page = "board"
+quote = "2-layer: 0.16 / 0.16 mm (6.5 / 6.5 mil)"
+
+[[limit]]
+of = "track"
+when = { layers = ">=3", copper = "2" }
+least = 0.15
+page = "board"
+quote = "Multilayer: 0.15 / 0.15 mm (6 / 6 mil)"
+
+[[limit]]
+of = "gap"
+when = { layers = ">=3", copper = "2" }
+least = 0.15
+page = "board"
+quote = "Multilayer: 0.15 / 0.15 mm (6 / 6 mil)"
+
+[[limit]]
+of = "track"
+when = { copper = "2.5" }
+least = 0.20
+page = "board"
+quote = "2 layer: 0.2/0.2mm(8mil/8mil)"
+
+[[limit]]
+of = "gap"
+when = { copper = "2.5" }
+least = 0.20
+page = "board"
+quote = "2 layer: 0.2/0.2mm(8mil/8mil)"
+
+[[limit]]
+of = "track"
+when = { copper = "3.5" }
+least = 0.25
+page = "board"
+quote = "2 layer: 0.25/0.25mm(10mil/10mil)"
+
+[[limit]]
+of = "gap"
+when = { copper = "3.5" }
+least = 0.25
+page = "board"
+quote = "2 layer: 0.25/0.25mm(10mil/10mil)"
+
+[[limit]]
+of = "track"
+when = { copper = "4.5" }
+least = 0.30
+page = "board"
+quote = "2 layer: 0.3/0.3mm(12mil/12mil)"
+
+[[limit]]
+of = "gap"
+when = { copper = "4.5" }
+least = 0.30
+page = "board"
+quote = "2 layer: 0.3/0.3mm(12mil/12mil)"
+
+[[limit]]
+of = "smd_gap"
+least = 0.15
+page = "board"
+quote = "SMD pad to pad clearance (different nets) | 0.15mm"
+below = "poor"
+note = "It limits the solder paste and the mask between the pads, not the etching."
+
+[[limit]]
+of = "edge"
+least = 0.2
+page = "board"
+quote = "Copper clearance from routed board edges: ≧0.2 mm"
+
+[[limit]]
+of = "edge_scored"
+least = 0.4
+page = "board"
+quote = "Copper clearance from V-cut board edges: ≧0.4 mm"
+
+# ---------------------------------------------------------------- holes
+
+[[limit]]
+of = "drill"
+when = { layers = "1" }
+least = 0.3
+page = "board"
+quote = "1-layer: 0.3 – 6.3 mm"
+
+[[limit]]
+of = "drill"
+when = { layers = ">=2", thickness = "<=1.0" }
+least = 0.1
+normal = 0.2
+page = "board"
+quote = "0.1mm or 0.15mm hole size with any size via diameter, and 0.2mm or 0.25mm hole size with via diameter less than 0.45mm, will cost more."
+
+[[limit]]
+of = "drill"
+when = { layers = ">=2" }
+least = 0.15
+normal = 0.2
+page = "board"
+quote = "0.1mm or 0.15mm hole size with any size via diameter, and 0.2mm or 0.25mm hole size with via diameter less than 0.45mm, will cost more."
+
+[[limit]]
+of = "via"
+when = { drill = "<0.3" }
+least = 0.2
+normal = 0.45
+page = "board"
+quote = "0.1mm or 0.15mm hole size with any size via diameter, and 0.2mm or 0.25mm hole size with via diameter less than 0.45mm, will cost more."
+
+[[limit]]
+of = "ring_via"
+least = 0.05
+advised = 0.075
+page = "board"
+quote = "Via diameter should be 0.1mm(0.15mm preferred) larger than Via hole size."
+
+[[limit]]
+of = "ring_pad"
+when = { layers = "1-2", copper = "<=1" }
+least = 0.18
+advised = 0.25
+page = "board"
+quote = "1 oz: Recommended 0.25 mm or above; absolute minimum 0.18 mm"
+
+[[limit]]
+of = "ring_pad"
+when = { layers = ">=3", copper = "<=1" }
+least = 0.15
+advised = 0.20
+page = "board"
+quote = "1 oz: Recommended 0.20 mm or above; absolute minimum 0.15 mm"
+
+[[limit]]
+of = "ring_pad"
+when = { copper = ">=2" }
+least = 0.254
+page = "board"
+quote = "2 oz: 0.254 mm or above"
+
+[[limit]]
+of = "ring_bare"
+advised = 0.45
+page = "board"
+quote = "This is to allow a 0.2 mm ring of copper to be removed around the hole for the sealing film to attach."
+
+[[limit]]
+of = "drill_bare"
+least = 0.5
+page = "board"
+quote = "Min. Non-plated holes | 0.50mm"
+
+[[limit]]
+of = "slot_plated"
+when = { layers = "1-2" }
+least = 0.5
+page = "board"
+quote = "2-layer: 0.5mm"
+
+[[limit]]
+of = "slot_plated"
+when = { layers = ">=3" }
+least = 0.35
+page = "board"
+quote = "Multi-layer: 0.35mm"
+
+[[limit]]
+of = "slot_ratio"
+advised = 2.0
+page = "board"
+quote = "The length of the slot should be at least 2 times of the width."
+
+[[limit]]
+of = "slot_bare"
+least = 0.8
+normal = 1.0
+page = "board"
+quote = "The minimum Non-Plated Slot Width is 1.0mm"
+note = "The page about extra costs speaks of slots from 0.8 mm on."
+
+[[limit]]
+of = "holes_via"
+least = 0.2
+page = "board"
+quote = "Via Hole-to-Hole Spacing | 0.2mm"
+
+[[limit]]
+of = "holes_pad"
+least = 0.45
+page = "board"
+quote = "Pad Hole-to-Hole Spacing | 0.45mm"
+
+[[limit]]
+of = "hole_copper_via"
+when = { side = "inner" }
+least = 0.2
+page = "board"
+quote = "Inner layer via hole to copper clearance | 0.2mm"
+
+[[limit]]
+of = "hole_copper_via"
+when = { side = "outer" }
+least = 0.2
+page = "board"
+quote = "Via hole to Track | 0.2mm"
+
+[[limit]]
+of = "hole_copper_pad"
+when = { side = "inner" }
+least = 0.3
+page = "board"
+quote = "Inner layer PTH pad hole to copper clearance | 0.3mm"
+
+[[limit]]
+of = "hole_copper_pad"
+when = { side = "outer" }
+least = 0.28
+advised = 0.35
+page = "board"
+quote = "0.35mm is recommended, minimum 0.28mm"
+
+[[limit]]
+of = "hole_copper_bare"
+least = 0.2
+page = "board"
+quote = "NPTH to Track | 0.2mm"
+
+[[limit]]
+of = "holes_per_m2"
+normal_most = 150000.0
+page = "extra"
+quote = "for orders with over 150,000 drill holes per square meter, an extra cost"
+
+[[limit]]
+of = "castellated_drill"
+least = 0.5
+page = "board"
+quote = "Hole diameter (Φ): ≥ 0.5 mm"
+
+[[limit]]
+of = "castellated_gap"
+least = 0.5
+page = "board"
+quote = "Hole to hole (D): ≥ 0.5 mm"
+
+# ---------------------------------------------------------------- mask and print
+
+[[limit]]
+of = "mask_web"
+when = { copper = "<=1" }
+least = 0.10
+below = "poor"
+page = "board"
+quote = "Min. pad spacing: 0.10 mm (green, red, yellow, blue, purple)"
+note = "0.13 mm for black and white. Between narrower pads there is no mask, and solder may bridge them."
+
+[[limit]]
+of = "mask_web"
+when = { copper = ">=2" }
+least = 0.20
+below = "poor"
+page = "board"
+quote = "Min. pad spacing: 0.20 mm (any color)"
+
+[[limit]]
+of = "mask_track"
+least = 0.09
+below = "poor"
+page = "board"
+quote = "Keep at least 0.09 mm clearance between soldermask openings and neighboring traces."
+
+[[limit]]
+of = "silk_line"
+least = 0.15
+below = "poor"
+page = "board"
+quote = "Characters width less than 0.15mm will be unidentifiable."
+
+[[limit]]
+of = "silk_height"
+least = 1.0
+below = "poor"
+page = "board"
+quote = "Characters height less than 40 mil(1.0mm) will be unidentifiable."
+
+[[limit]]
+of = "silk_pad"
+least = 0.15
+below = "poor"
+page = "board"
+quote = "The Minimum Distance Between Pad and Silkscreen is 0.15mm."
+note = "The maker cuts away what is nearer."
+
+[[limit]]
+of = "bga_pad"
+least = 0.2
+normal = 0.25
+page = "board"
+quote = "0.2mm-0.25mm BGA pad diameter requires ENIG"
+
+# ---------------------------------------------------------------- special processes
+
+[[process]]
+of = "via_in_pad"
+when = { layers = "<=5" }
+cost = "extra"
+page = "board"
+quote = "Vias are filled with epoxy resin or copper paste and then plated over to achieve an opaque and smooth finish."
+note = "Order the vias filled and capped."
+
+[[process]]
+of = "via_in_pad"
+when = { layers = ">=6" }
+cost = "none"
+page = "board"
+quote = "This process is the default for 6-layer and above multilayer boards."
+
+[[process]]
+of = "blind_vias"
+cost = "extra"
+page = "board"
+quote = "Currently support (1-step / 2-step / 3-step)"
+note = "An HDI order of its own: laser vias of 0.075 to 0.125 mm for blind ones, drilled and filled ones for buried."
+
+[[process]]
+of = "castellated"
+cost = "extra"
+page = "board"
+quote = "Castellated holes are metalized half-holes on PCB edges"
+least_side = 10.0
+least_thickness = 0.6
+
+[[process]]
+of = "plated_edge"
+cost = "extra"
+page = "board"
+quote = "Plated edges are copper-plated and ENIG treated. HASL is not supported."
+least_side = 10.0
+least_thickness = 0.6
+
+[[process]]
+of = "impedance"
+when = { layers = ">=4" }
+cost = "extra"
+page = "board"
+quote = "Yes, JLCPCB offers impedance control for multi-layer boards. The standard tolerance is ±10%."
+
+[[process]]
+of = "impedance"
+when = { layers = "1-3" }
+cost = "no"
+page = "board"
+quote = "4/6/8/10/12/14/16/18/20/.../32 layers"
+note = "Lines are made as drawn, but nobody checks their impedance."
+
+# ---------------------------------------------------------------- assembly
+
+[[assembly]]
+name = "Economic PCBA"
+page = "assembly"
+layers = [2, 6]
+sides = 1
+thickness = [0.8, 1.6]
+board_least = [10.0, 10.0]
+board_most = [470.0, 500.0]
+smallest_chip = "0402"
+pin_pitch = 0.4
+bga_pitch = 0.5
+castellated = false
+blind_vias = false
+needs_rails = false
+needs_fiducials = false
+
+[[assembly]]
+name = "Standard PCBA"
+page = "assembly"
+layers = [1, 32]
+sides = 2
+board_least = [70.0, 70.0]
+board_most = [460.0, 500.0]
+panel_most = [250.0, 250.0]
+smallest_chip = "01005"
+pin_pitch = 0.35
+bga_pitch = 0.3
+castellated = true
+blind_vias = true
+needs_rails = true
+needs_fiducials = true
+note = "Smaller boards go through as a panel. The maker adds rails and fiducials if they are ordered."
+
+[fiducial]
+page = "rails"
+copper = 1.0
+opening = 2.0
+edge = 3.35
+count = 3
+quote = "The recommended diameter of a fiducial marker is 1 mm. The solder mask opening should be twice the diameter of the exposed copper pad."
+
+# Distances between parts, from pad or body to the next one, in mm.
+[spacing]
+page = "spacing"
+quote = "minimum spacing requirements to ensure reliable SMT assembly, inspection, and rework accessibility"
+kinds = ["0201", "0402", "0603", "0805", "1206", "QFN", "QFP", "SOP", "SOT", "BGA"]
+rows = [
+    [0.15, 0.15, 0.18, 0.18, 0.25, 1.0, 0.5, 0.4, 0.2, 1.0],
+    [0.15, 0.15, 0.18, 0.18, 0.25, 1.0, 0.5, 0.4, 0.2, 1.0],
+    [0.18, 0.18, 0.18, 0.18, 0.25, 1.0, 0.5, 0.4, 0.2, 1.0],
+    [0.18, 0.18, 0.18, 0.18, 0.25, 1.0, 0.5, 0.4, 0.2, 1.0],
+    [0.25, 0.25, 0.25, 0.25, 0.35, 1.0, 0.5, 0.4, 0.2, 1.0],
+    [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.5],
+    [0.5, 0.5, 0.5, 0.5, 0.5, 1.0, 1.25, 1.25, 1.0, 1.5],
+    [0.4, 0.4, 0.4, 0.4, 0.4, 1.0, 1.25, 0.5, 0.4, 1.0],
+    [0.2, 0.2, 0.2, 0.2, 0.2, 1.0, 1.0, 0.4, 0.4, 1.0],
+    [1.0, 1.0, 1.0, 1.0, 1.0, 1.5, 1.5, 1.0, 1.0, 2.0],
+]
+
+[[stackup]]
+name = "JLC04161H-7628"
+page = "stackups"
+layers = 4
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.2104, er = 4.4, kind = "7628" },
+    { mm = 1.065, er = 4.6, kind = "core" },
+    { mm = 0.2104, er = 4.4, kind = "7628" },
+]
+
+[[stackup]]
+name = "JLC04161H-3313"
+page = "stackups"
+layers = 4
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.0994, er = 4.1, kind = "3313" },
+    { mm = 1.265, er = 4.6, kind = "core" },
+    { mm = 0.0994, er = 4.1, kind = "3313" },
+]
+
+[[stackup]]
+name = "JLC04161H-1080"
+page = "stackups"
+layers = 4
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 1.265, er = 4.6, kind = "core" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+]
+
+[[stackup]]
+name = "JLC04161H-7628A"
+page = "stackups"
+layers = 4
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.218, er = 4.4, kind = "7628" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 0.865, er = 4.6, kind = "core" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 0.218, er = 4.4, kind = "7628" },
+]
+
+[[stackup]]
+name = "JLC04161H-3313A"
+page = "stackups"
+layers = 4
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.107, er = 4.1, kind = "3313" },
+    { mm = 0.0994, er = 4.1, kind = "3313" },
+    { mm = 1.065, er = 4.6, kind = "core" },
+    { mm = 0.0994, er = 4.1, kind = "3313" },
+    { mm = 0.107, er = 4.1, kind = "3313" },
+]
+
+[[stackup]]
+name = "JLC04161H-1080A"
+page = "stackups"
+layers = 4
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.084, er = 3.91, kind = "1080" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 1.065, er = 4.6, kind = "core" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 0.084, er = 3.91, kind = "1080" },
+]
+
+[[stackup]]
+name = "JLC04161H-7628B"
+page = "stackups"
+layers = 4
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.218, er = 4.4, kind = "7628" },
+    { mm = 0.218, er = 4.4, kind = "7628" },
+    { mm = 0.1164, er = 4.16, kind = "2116" },
+    { mm = 0.4, er = 4.6, kind = "core" },
+    { mm = 0.1164, er = 4.16, kind = "2116" },
+    { mm = 0.218, er = 4.4, kind = "7628" },
+    { mm = 0.218, er = 4.4, kind = "7628" },
+]
+
+[[stackup]]
+name = "JLC04161H-2116A"
+page = "stackups"
+layers = 4
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.124, er = 4.16, kind = "2116" },
+    { mm = 0.218, er = 4.4, kind = "7628" },
+    { mm = 0.1164, er = 4.16, kind = "2116" },
+    { mm = 0.6, er = 4.6, kind = "core" },
+    { mm = 0.1164, er = 4.16, kind = "2116" },
+    { mm = 0.218, er = 4.4, kind = "7628" },
+    { mm = 0.124, er = 4.16, kind = "2116" },
+]
+
+[[stackup]]
+name = "JLC04161H-2116B"
+page = "stackups"
+layers = 4
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.124, er = 4.16, kind = "2116" },
+    { mm = 0.2104, er = 4.4, kind = "7628" },
+    { mm = 0.865, er = 4.6, kind = "core" },
+    { mm = 0.2104, er = 4.4, kind = "7628" },
+    { mm = 0.124, er = 4.16, kind = "2116" },
+]
+
+[[stackup]]
+name = "JLC04161H-2116C"
+page = "stackups"
+layers = 4
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.124, er = 4.16, kind = "2116" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 1.065, er = 4.6, kind = "core" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 0.124, er = 4.16, kind = "2116" },
+]
+
+[[stackup]]
+name = "JLC04161H-1080B"
+page = "stackups"
+layers = 4
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.084, er = 3.91, kind = "1080" },
+    { mm = 0.084, er = 3.91, kind = "1080" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 1.065, er = 4.6, kind = "core" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 0.084, er = 3.91, kind = "1080" },
+    { mm = 0.084, er = 3.91, kind = "1080" },
+]
+
+[[stackup]]
+name = "JLC04161H-7628G"
+page = "stackups"
+layers = 4
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.218, er = 4.4, kind = "7628" },
+    { mm = 0.218, er = 4.4, kind = "7628" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 0.5, er = 4.6, kind = "core" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 0.218, er = 4.4, kind = "7628" },
+    { mm = 0.218, er = 4.4, kind = "7628" },
+]
+
+[[stackup]]
+name = "JLC04161H-2116"
+page = "stackups"
+layers = 4
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.1164, er = 4.16, kind = "2116" },
+    { mm = 1.265, er = 4.6, kind = "core" },
+    { mm = 0.1164, er = 4.16, kind = "2116" },
+]
+
+[[stackup]]
+name = "JLC04161H-7628E"
+page = "stackups"
+layers = 4
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.218, er = 4.4, kind = "7628" },
+    { mm = 0.2104, er = 4.4, kind = "7628" },
+    { mm = 0.6, er = 4.6, kind = "core" },
+    { mm = 0.2104, er = 4.4, kind = "7628" },
+    { mm = 0.218, er = 4.4, kind = "7628" },
+]
+
+[[stackup]]
+name = "JLC04161H-2116D"
+page = "stackups"
+layers = 4
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.124, er = 4.16, kind = "2116" },
+    { mm = 0.2104, er = 4.4, kind = "7628" },
+    { mm = 0.7, er = 4.6, kind = "core" },
+    { mm = 0.2104, er = 4.4, kind = "7628" },
+    { mm = 0.124, er = 4.16, kind = "2116" },
+]
+
+[[stackup]]
+name = "JLC04161H-7628F"
+page = "stackups"
+layers = 4
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.218, er = 4.4, kind = "7628" },
+    { mm = 0.218, er = 4.4, kind = "7628" },
+    { mm = 0.2104, er = 4.4, kind = "7628" },
+    { mm = 0.25, er = 4.6, kind = "core" },
+    { mm = 0.2104, er = 4.4, kind = "7628" },
+    { mm = 0.218, er = 4.4, kind = "7628" },
+    { mm = 0.218, er = 4.4, kind = "7628" },
+]
+
+[[stackup]]
+name = "JLC04161H-2116E"
+page = "stackups"
+layers = 4
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.124, er = 4.16, kind = "2116" },
+    { mm = 0.1164, er = 4.16, kind = "2116" },
+    { mm = 0.865, er = 4.6, kind = "core" },
+    { mm = 0.1164, er = 4.16, kind = "2116" },
+    { mm = 0.124, er = 4.16, kind = "2116" },
+]
+
+[[stackup]]
+name = "JLC06161H-3313"
+page = "stackups"
+layers = 6
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.0994, er = 4.1, kind = "3313" },
+    { mm = 0.55, er = 4.6, kind = "core" },
+    { mm = 0.1088, er = 4.16, kind = "2116" },
+    { mm = 0.55, er = 4.6, kind = "core" },
+    { mm = 0.0994, er = 4.1, kind = "3313" },
+]
+
+[[stackup]]
+name = "JLC06161H-7628"
+page = "stackups"
+layers = 6
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.2104, er = 4.4, kind = "7628" },
+    { mm = 0.4, er = 4.6, kind = "core" },
+    { mm = 0.2028, er = 4.4, kind = "7628" },
+    { mm = 0.4, er = 4.6, kind = "core" },
+    { mm = 0.2104, er = 4.4, kind = "7628" },
+]
+
+[[stackup]]
+name = "JLC06161H-7628D"
+page = "stackups"
+layers = 6
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.218, er = 4.4, kind = "7628" },
+    { mm = 0.2104, er = 4.4, kind = "7628" },
+    { mm = 0.2, er = 4.6, kind = "core" },
+    { mm = 0.2028, er = 4.4, kind = "7628" },
+    { mm = 0.2, er = 4.6, kind = "core" },
+    { mm = 0.2104, er = 4.4, kind = "7628" },
+    { mm = 0.218, er = 4.4, kind = "7628" },
+]
+
+[[stackup]]
+name = "JLC06161H-1080"
+page = "stackups"
+layers = 6
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 0.55, er = 4.6, kind = "core" },
+    { mm = 0.2028, er = 4.4, kind = "7628" },
+    { mm = 0.55, er = 4.6, kind = "core" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+]
+
+[[stackup]]
+name = "JLC06161H-1080A"
+page = "stackups"
+layers = 6
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 0.6, er = 4.6, kind = "core" },
+    { mm = 0.0918, er = 4.1, kind = "3313" },
+    { mm = 0.6, er = 4.6, kind = "core" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+]
+
+[[stackup]]
+name = "JLC06161H-3313C"
+page = "stackups"
+layers = 6
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.107, er = 4.1, kind = "3313" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 0.4, er = 4.6, kind = "core" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 0.4, er = 4.6, kind = "core" },
+    { mm = 0.0784, er = 3.91, kind = "1080" },
+    { mm = 0.107, er = 4.1, kind = "3313" },
+]
+
+[[stackup]]
+name = "JLC06161H-3313B"
+page = "stackups"
+layers = 6
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.0994, er = 4.1, kind = "3313" },
+    { mm = 0.4, er = 4.6, kind = "core" },
+    { mm = 0.2104, er = 4.4, kind = "7628" },
+    { mm = 0.2104, er = 4.4, kind = "7628" },
+    { mm = 0.4, er = 4.6, kind = "core" },
+    { mm = 0.0994, er = 4.1, kind = "3313" },
+]
+
+[[stackup]]
+name = "JLC06161H-3313A"
+page = "stackups"
+layers = 6
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.0994, er = 4.1, kind = "3313" },
+    { mm = 0.55, er = 4.6, kind = "core" },
+    { mm = 0.1088, er = 4.16, kind = "2116" },
+    { mm = 0.55, er = 4.6, kind = "core" },
+    { mm = 0.0994, er = 4.1, kind = "3313" },
+]
+
+[[stackup]]
+name = "JLC06161H-2116B"
+page = "stackups"
+layers = 6
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.1164, er = 4.16, kind = "2116" },
+    { mm = 0.5, er = 4.6, kind = "core" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 0.5, er = 4.6, kind = "core" },
+    { mm = 0.1164, er = 4.16, kind = "2116" },
+]
+
+[[stackup]]
+name = "JLC06161H-2116"
+page = "stackups"
+layers = 6
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.127, er = 4.16, kind = "2116" },
+    { mm = 0.0964, er = 4.1, kind = "2313" },
+    { mm = 0.3, er = 4.6, kind = "core" },
+    { mm = 0.2084, er = 4.4, kind = "7628" },
+    { mm = 0.2084, er = 4.4, kind = "7628" },
+    { mm = 0.3, er = 4.6, kind = "core" },
+    { mm = 0.0964, er = 4.1, kind = "2313" },
+    { mm = 0.127, er = 4.16, kind = "2116" },
+]
+
+[[stackup]]
+name = "JLC06161H-7628B"
+page = "stackups"
+layers = 6
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.218, er = 4.4, kind = "7628" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 0.35, er = 4.6, kind = "core" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 0.35, er = 4.6, kind = "core" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 0.218, er = 4.4, kind = "7628" },
+]
+
+[[stackup]]
+name = "JLC06161H-3313D"
+page = "stackups"
+layers = 6
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.107, er = 4.1, kind = "3313" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 0.25, er = 4.6, kind = "core" },
+    { mm = 0.2104, er = 4.4, kind = "7628" },
+    { mm = 0.124, er = 4.16, kind = "2116" },
+    { mm = 0.2104, er = 4.4, kind = "7628" },
+    { mm = 0.25, er = 4.6, kind = "core" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 0.107, er = 4.1, kind = "3313" },
+]
+
+[[stackup]]
+name = "JLC06161H-2116C"
+page = "stackups"
+layers = 6
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.127, er = 4.16, kind = "2116" },
+    { mm = 0.1194, er = 4.16, kind = "2116" },
+    { mm = 0.3, er = 4.6, kind = "core" },
+    { mm = 0.1194, er = 4.16, kind = "2116" },
+    { mm = 0.127, er = 4.16, kind = "2116" },
+    { mm = 0.1194, er = 4.16, kind = "2116" },
+    { mm = 0.3, er = 4.6, kind = "core" },
+    { mm = 0.1194, er = 4.16, kind = "2116" },
+    { mm = 0.127, er = 4.16, kind = "2116" },
+]
+
+[[stackup]]
+name = "JLC06161H-7628A"
+page = "stackups"
+layers = 6
+thickness = 1.6
+copper = [0.035, 0.0152, 0.0152, 0.0152, 0.0152, 0.035]
+dielectrics = [
+    { mm = 0.218, er = 4.4, kind = "7628" },
+    { mm = 0.218, er = 4.4, kind = "7628" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 0.1, er = 4.6, kind = "core" },
+    { mm = 0.1164, er = 4.16, kind = "2116" },
+    { mm = 0.1164, er = 4.16, kind = "2116" },
+    { mm = 0.1, er = 4.6, kind = "core" },
+    { mm = 0.0764, er = 3.91, kind = "1080" },
+    { mm = 0.218, er = 4.4, kind = "7628" },
+    { mm = 0.218, er = 4.4, kind = "7628" },
+]

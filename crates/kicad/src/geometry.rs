@@ -21,6 +21,10 @@ impl Point {
         Self::new(self.x + by.x, self.y + by.y)
     }
 
+    pub fn middle(self, other: Self) -> Self {
+        Self::new(f64::midpoint(self.x, other.x), f64::midpoint(self.y, other.y))
+    }
+
     pub fn distance(self, other: Self) -> f64 {
         (self.x - other.x).hypot(self.y - other.y)
     }
@@ -272,7 +276,6 @@ fn point_segment_distance(p: Point, a: Point, b: Point) -> f64 {
 
 /// Distance of two lines and the middle between their nearest points.
 fn nearest(a: Point, b: Point, c: Point, d: Point) -> (f64, Point) {
-    let middle = |p: Point, q: Point| Point::new((p.x + q.x) / 2.0, (p.y + q.y) / 2.0);
     let on = |p: Point, a: Point, b: Point| {
         let (dx, dy) = (b.x - a.x, b.y - a.y);
         let length = dx * dx + dy * dy;
@@ -287,7 +290,7 @@ fn nearest(a: Point, b: Point, c: Point, d: Point) -> (f64, Point) {
     }
     let pairs = [(a, on(a, c, d)), (b, on(b, c, d)), (c, on(c, a, b)), (d, on(d, a, b))];
     let best = pairs.into_iter().min_by(|one, other| one.0.distance(one.1).total_cmp(&other.0.distance(other.1)));
-    best.map_or((f64::INFINITY, a), |(p, q)| (p.distance(q), middle(p, q)))
+    best.map_or((f64::INFINITY, a), |(p, q)| (p.distance(q), p.middle(q)))
 }
 
 fn segment_distance(a: Point, b: Point, c: Point, d: Point) -> f64 {

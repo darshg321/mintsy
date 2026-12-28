@@ -1,0 +1,1051 @@
+# What PCBWay says it can make. The format is explained in README.md beside this file.
+#
+# Two tables of the maker are used: "Standard PCB" for what is ordered on the web page, and "Advanced PCB" for the rest. The
+# advanced one has the columns "Normal process / Medium difficulty", "High difficulty", "Non-standard review" and "Unable to
+# make": the first is `normal` here, the second `least`.
+name = "PCBWay"
+country = "China"
+
+[[page]]
+id = "board"
+title = "PCB Capabilities"
+url = "https://www.pcbway.com/capabilities.html"
+read = "2026-12-28"
+
+[[page]]
+id = "tolerances"
+title = "PCB Manufacturing tolerances"
+url = "https://www.pcbway.com/pcb_prototype/PCB_Manufacturing_tolerances.html"
+read = "2026-12-28"
+
+[[page]]
+id = "assembly"
+title = "PCB Assembly Capability"
+url = "https://www.pcbway.com/assembly-capabilities.html"
+read = "2026-12-28"
+
+[[page]]
+id = "panel"
+title = "Panel Requirements for Assembly"
+url = "https://www.pcbway.com/pcb_prototype/Panel_Requirements_for_Assembly.html"
+read = "2026-12-28"
+
+[[page]]
+id = "stackups"
+title = "Multi-layer laminated structure"
+url = "https://www.pcbway.com/multi-layer-laminated-structure.html"
+read = "2026-12-28"
+
+# ---------------------------------------------------------------- the board as a whole
+
+[[limit]]
+of = "layers"
+least = 1
+most = 24
+normal_most = 14
+page = "board"
+quote = "1-14 layers"
+note = "More layers are ordered as \"Advanced PCB\"."
+
+[[limit]]
+of = "board_side_short"
+least = 3.0
+normal = 20.0
+page = "board"
+quote = "≥20mm | 10mm≤Size<20mm | <10mm"
+
+[[limit]]
+of = "board_side_long"
+when = { layers = "1-2" }
+most = 1200.0
+normal_most = 610.0
+page = "board"
+quote = "Single-sided PCB and double-sided PCB: 600*1200mm"
+
+[[limit]]
+of = "board_side_long"
+when = { layers = ">=3" }
+most = 1150.0
+normal_most = 600.0
+page = "board"
+quote = "Multilayer PCB: 560*1150mm"
+
+[[limit]]
+of = "thickness"
+one_of = [0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.6, 2.0, 2.4, 2.6, 2.8, 3.0, 3.2]
+page = "board"
+quote = "0.2,0.4, 0.6, 0.8, 1.0, 1.2, 1.6, 2.0, 2.4, 2.6, 2.8, 3.0, 3.2mm."
+
+[[limit]]
+of = "thickness_for_layers"
+when = { layers = "4" }
+least = 0.4
+normal = 0.6
+page = "board"
+quote = "4L | ≥0.60mm | 0.40mm | <0.40mm"
+
+[[limit]]
+of = "thickness_for_layers"
+when = { layers = "6" }
+least = 0.7
+normal = 0.9
+page = "board"
+quote = "6L | ≥0.9mm | 0.70mm | <0.70mm"
+
+[[limit]]
+of = "thickness_for_layers"
+when = { layers = "8" }
+least = 1.0
+normal = 1.2
+page = "board"
+quote = "8L | ≥1.20mm | 1.00mm | <1.00mm"
+
+[[limit]]
+of = "thickness_for_layers"
+when = { layers = "10" }
+least = 1.2
+normal = 1.4
+page = "board"
+quote = "10L | ≥1.40mm | 1.20mm | <1.20mm"
+
+[[limit]]
+of = "copper_outer"
+one_of = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
+page = "board"
+quote = "1oz/2oz/3oz/4oz/5oz/6oz/7oz/8oz"
+
+[[limit]]
+of = "copper_inner"
+one_of = [0.5, 1.0, 1.5, 2.0, 3.0, 4.0]
+page = "board"
+quote = "1oz/1.5oz/2oz/3oz/4oz (35μm/50μm/70um/105um/140um)"
+note = "0.5 oz is in the table of advanced boards."
+
+# ---------------------------------------------------------------- copper
+
+[[limit]]
+of = "track"
+when = { side = "outer", copper = "<=1" }
+least = 0.10
+normal = 0.127
+page = "board"
+quote = "copper thickness 35um | ≥5/6 mil | ≥5/5 mil | | <4/4 mil"
+
+[[limit]]
+of = "gap"
+when = { side = "outer", copper = "<=1" }
+least = 0.10
+normal = 0.152
+page = "board"
+quote = "copper thickness 35um | ≥5/6 mil | ≥5/5 mil | | <4/4 mil"
+note = "The page on tolerances also advises more than 0.15 mm to save cost."
+
+[[limit]]
+of = "track"
+when = { side = "inner", copper = "<=0.5" }
+least = 0.0889
+normal = 0.10
+page = "board"
+quote = "copper thickness 18um | ≥4/4 mil | ≥4/3.5 mil | | <3.5/3 mil"
+
+[[limit]]
+of = "gap"
+when = { side = "inner", copper = "<=0.5" }
+least = 0.0762
+normal = 0.10
+page = "board"
+quote = "copper thickness 18um | ≥4/4 mil | ≥4/3.5 mil | | <3.5/3 mil"
+
+[[limit]]
+of = "track"
+when = { side = "inner", copper = "<=1" }
+least = 0.0889
+normal = 0.10
+page = "board"
+quote = "copper thickness 35um | ≥4/5 mil | ≥4/4 mil | | <3.5/4 mil"
+
+[[limit]]
+of = "gap"
+when = { side = "inner", copper = "<=1" }
+least = 0.10
+normal = 0.127
+page = "board"
+quote = "copper thickness 35um | ≥4/5 mil | ≥4/4 mil | | <3.5/4 mil"
+
+[[limit]]
+of = "track"
+when = { side = "outer", copper = "2" }
+least = 0.127
+normal = 0.178
+page = "board"
+quote = "copper thickness 70um | ≥7/8mil | ≥6/7mil | | <5/6 mil"
+
+[[limit]]
+of = "gap"
+when = { side = "outer", copper = "2" }
+least = 0.152
+normal = 0.203
+page = "board"
+quote = "copper thickness 70um | ≥7/8mil | ≥6/7mil | | <5/6 mil"
+
+[[limit]]
+of = "track"
+when = { side = "inner", copper = "2" }
+least = 0.127
+normal = 0.152
+page = "board"
+quote = "copper thickness 70um | ≥6/8mil | ≥6/7mil | | <5/6 mil"
+
+[[limit]]
+of = "gap"
+when = { side = "inner", copper = "2" }
+least = 0.152
+normal = 0.203
+page = "board"
+quote = "copper thickness 70um | ≥6/8mil | ≥6/7mil | | <5/6 mil"
+
+[[limit]]
+of = "track"
+when = { copper = "3" }
+least = 0.152
+normal = 0.254
+page = "board"
+quote = "copper thickness 105um | ≥10/12 mil | ≥8/10 mil | | <6/9 mil"
+
+[[limit]]
+of = "gap"
+when = { copper = "3" }
+least = 0.229
+normal = 0.305
+page = "board"
+quote = "copper thickness 105um | ≥10/12 mil | ≥8/10 mil | | <6/9 mil"
+
+[[limit]]
+of = "edge"
+least = 0.20
+normal = 0.25
+page = "board"
+quote = "Line to board edge distance | CNC milling | 0.25mm | 0.20mm | <0.20mm"
+
+# ---------------------------------------------------------------- holes
+
+[[limit]]
+of = "drill"
+least = 0.15
+normal = 0.2
+page = "board"
+quote = "Any holes greater than 6mm or smaller than 0.2mm will be subject to extra charges."
+
+[[limit]]
+of = "hole_ratio"
+most = 12.0
+normal_most = 8.0
+page = "board"
+quote = "Thickness to diameter ratio≤8"
+
+[[limit]]
+of = "ring_via"
+when = { copper = "<=1" }
+least = 0.0762
+normal = 0.127
+page = "board"
+quote = "copper thickness 35um | via hole | ≥5mil | ≥4mil | <3 mil"
+
+[[limit]]
+of = "ring_via"
+when = { copper = "2" }
+least = 0.127
+normal = 0.178
+page = "board"
+quote = "copper thickness 70um | via hole | ≥7mil | ≥6mil | <5 mil"
+
+[[limit]]
+of = "ring_via"
+when = { copper = ">=3" }
+least = 0.152
+normal = 0.203
+page = "board"
+quote = "copper thickness 105um | via hole | ≥8mil | ≥6mil | <6 mil"
+
+[[limit]]
+of = "ring_pad"
+when = { copper = "<=1" }
+least = 0.15
+normal = 0.203
+page = "board"
+quote = "Min width for Annular Ring is 0.15mm(6mil)."
+note = "The table of advanced boards asks 0.2 mm (8 mil) for pads of parts."
+
+[[limit]]
+of = "ring_pad"
+when = { copper = "2" }
+least = 0.254
+normal = 0.305
+page = "board"
+quote = "component hole | ≥12mil | ≥10mil | <10 mil"
+
+[[limit]]
+of = "ring_pad"
+when = { copper = ">=3" }
+least = 0.305
+normal = 0.356
+page = "board"
+quote = "component hole | ≥14mil | ≥12mil | <12 mil"
+
+[[limit]]
+of = "slot_plated"
+least = 0.5
+page = "board"
+quote = "Plated slot ≥0.5mm"
+
+[[limit]]
+of = "slot_bare"
+least = 0.8
+page = "board"
+quote = "Non-plated slot ≥0.8mm"
+
+[[limit]]
+of = "slot_ratio"
+normal = 2.0
+page = "board"
+quote = "Length to width≥2 | Length to width<2"
+
+[[limit]]
+of = "holes_via"
+normal = 0.279
+page = "board"
+quote = "via（≤0.45mm） | ≥11MIL"
+note = "The page has no smallest value; below this it wants to look at the board first."
+
+[[limit]]
+of = "holes_pad"
+least = 0.33
+normal = 0.406
+page = "board"
+quote = "component hole | ≥16MIL | 14≤Hole to hole spacing≤16 | 13≤Hole to hole spacing≤14 | <13mil"
+
+[[limit]]
+of = "hole_copper_via"
+when = { side = "inner", layers = "<=4" }
+least = 0.127
+normal = 0.178
+page = "board"
+quote = "4L | ≥7MIL | 6MIL≤isolation ring, distance<7MIL | 5MIL≤isolation ring, distance<6MIL"
+
+[[limit]]
+of = "hole_copper_via"
+when = { side = "inner", layers = "5-6" }
+least = 0.152
+normal = 0.203
+page = "board"
+quote = "6L | ≥8MIL | 6.5MIL≤isolation ring, distance<8MIL | 6MIL≤isolation ring, distance<6.5MIL"
+
+[[limit]]
+of = "hole_copper_via"
+when = { side = "inner", layers = "7-8" }
+least = 0.152
+normal = 0.229
+page = "board"
+quote = "8L | ≥9MIL | 7MIL≤isolation ring, distance<9MIL | 6MIL≤isolation ring, distance<7MIL"
+
+[[limit]]
+of = "hole_copper_via"
+when = { side = "inner", layers = ">=9" }
+least = 0.178
+normal = 0.254
+page = "board"
+quote = "≥10L | ≥10MIL"
+
+[[limit]]
+of = "hole_copper_pad"
+when = { side = "inner", layers = "<=4" }
+least = 0.127
+normal = 0.178
+page = "board"
+quote = "4L | ≥7MIL | 6MIL≤isolation ring, distance<7MIL | 5MIL≤isolation ring, distance<6MIL"
+
+[[limit]]
+of = "hole_copper_pad"
+when = { side = "inner", layers = "5-6" }
+least = 0.152
+normal = 0.203
+page = "board"
+quote = "6L | ≥8MIL | 6.5MIL≤isolation ring, distance<8MIL | 6MIL≤isolation ring, distance<6.5MIL"
+
+[[limit]]
+of = "hole_copper_pad"
+when = { side = "inner", layers = "7-8" }
+least = 0.152
+normal = 0.229
+page = "board"
+quote = "8L | ≥9MIL | 7MIL≤isolation ring, distance<9MIL | 6MIL≤isolation ring, distance<7MIL"
+
+[[limit]]
+of = "hole_copper_pad"
+when = { side = "inner", layers = ">=9" }
+least = 0.178
+normal = 0.254
+page = "board"
+quote = "≥10L | ≥10MIL"
+
+[[limit]]
+of = "castellated_drill"
+least = 0.4
+normal = 0.5
+page = "board"
+quote = "Castellated Holes diameter | ≥0.5mm | 0.5mm>diameter≥0.4mm"
+
+[[limit]]
+of = "castellated_gap"
+least = 0.2
+normal = 0.3
+page = "board"
+quote = "Castellated Holes spacing (edge to edge) | ≥0.3mm | 0.3mm>diameters≥0.2mm"
+
+# ---------------------------------------------------------------- mask and print
+
+[[limit]]
+of = "mask_web"
+when = { copper = "<2" }
+least = 0.0762
+normal = 0.1016
+below = "poor"
+page = "board"
+quote = "4（spacing between ICs is 8 mil, green oil），variegated or black oil≥4.5mil"
+note = "Between narrower pads there is no mask, and solder may bridge them."
+
+[[limit]]
+of = "mask_web"
+when = { copper = ">=2" }
+least = 0.1016
+normal = 0.127
+below = "poor"
+page = "board"
+quote = "copper thicknesss≥2OZ | 5 | 4"
+
+[[limit]]
+of = "silk_line"
+least = 0.15
+below = "poor"
+page = "board"
+quote = "Characters of less than 0.15mm wide will be too narrow to be identifiable."
+
+[[limit]]
+of = "silk_height"
+least = 0.8
+below = "poor"
+page = "board"
+quote = "Characters of less than 0.8mm high will be too small to be recognizable."
+
+[[limit]]
+of = "bga_pad"
+least = 0.152
+normal = 0.279
+page = "board"
+quote = "immersion gold (original) | diameter≥11mil | 8.0mil≤diameter<11.0mil | | <6mil"
+note = "With tinned pads (HASL) the smallest is 0.2 mm."
+
+# ---------------------------------------------------------------- special processes
+
+[[process]]
+of = "via_in_pad"
+cost = "extra"
+page = "board"
+quote = "plug hole fullness 70%"
+note = "Order the vias filled and capped (\"via in pad\")."
+
+[[process]]
+of = "blind_vias"
+cost = "extra"
+page = "board"
+quote = "Blind and Buried Vias | HDI(1+1+....+N+......+1+1)"
+
+[[process]]
+of = "castellated"
+cost = "extra"
+page = "board"
+quote = "Design Half-Holes greater than 0.4mm to ensure better connection between boards."
+
+[[process]]
+of = "impedance"
+when = { layers = ">=2" }
+cost = "extra"
+page = "board"
+quote = "Impedance control tolerance | ±10%，50Ω and below：±5Ω"
+
+# ---------------------------------------------------------------- assembly
+
+[[assembly]]
+name = "PCB Assembly"
+page = "assembly"
+layers = [1, 24]
+sides = 2
+board_least = [10.0, 10.0]
+board_most = [250.0, 500.0]
+panel_most = [330.0, 530.0]
+smallest_chip = "01005"
+pin_pitch = 0.25
+bga_pitch = 0.3
+castellated = true
+blind_vias = true
+needs_rails = true
+needs_fiducials = true
+
+[fiducial]
+page = "panel"
+copper = 1.0
+opening = 1.7
+count = 3
+quote = "Marks diameter is 1.0mm with 1.7mm soldermask opening and placed in the middle of edge rails."
+
+[[stackup]]
+name = "4 layers, 1.6 mm"
+page = "stackups"
+layers = 4
+thickness = 1.6
+copper = [0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.1785, er = 4.74, kind = "7628" },
+    { mm = 1.03, er = 4.6, kind = "core" },
+    { mm = 0.1785, er = 4.74, kind = "7628" },
+]
+
+[[stackup]]
+name = "4 layers, 2.4 mm"
+page = "stackups"
+layers = 4
+thickness = 2.4
+copper = [0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.1785, er = 4.74, kind = "7628" },
+    { mm = 1.87, er = 4.6, kind = "core" },
+    { mm = 0.1785, er = 4.74, kind = "7628" },
+]
+
+[[stackup]]
+name = "4 layers, 2 mm"
+page = "stackups"
+layers = 4
+thickness = 2
+copper = [0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.1125, er = 4.45, kind = "2116" },
+    { mm = 1.53, er = 4.6, kind = "core" },
+    { mm = 0.1125, er = 4.45, kind = "2116" },
+]
+
+[[stackup]]
+name = "4 layers, 1.2 mm"
+page = "stackups"
+layers = 4
+thickness = 1.2
+copper = [0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.1785, er = 4.74, kind = "7628" },
+    { mm = 0.63, er = 4.6, kind = "core" },
+    { mm = 0.1785, er = 4.74, kind = "7628" },
+]
+
+[[stackup]]
+name = "4 layers, 1 mm"
+page = "stackups"
+layers = 4
+thickness = 1
+copper = [0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.1785, er = 4.74, kind = "7628" },
+    { mm = 0.43, er = 4.6, kind = "core" },
+    { mm = 0.1785, er = 4.74, kind = "7628" },
+]
+
+[[stackup]]
+name = "4 layers, 0.8 mm"
+page = "stackups"
+layers = 4
+thickness = 0.8
+copper = [0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.1785, er = 4.74, kind = "7628" },
+    { mm = 0.23, er = 4.6, kind = "core" },
+    { mm = 0.1785, er = 4.74, kind = "7628" },
+]
+
+[[stackup]]
+name = "4 layers, 0.6 mm"
+page = "stackups"
+layers = 4
+thickness = 0.6
+copper = [0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.0855, er = 4.45, kind = "3313" },
+    { mm = 0.23, er = 4.6, kind = "core" },
+    { mm = 0.0855, er = 4.45, kind = "3313" },
+]
+
+[[stackup]]
+name = "4 layers, 0.4 mm"
+page = "stackups"
+layers = 4
+thickness = 0.4
+copper = [0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.0635, er = 4.21, kind = "1080" },
+    { mm = 0.065, er = 4.6, kind = "core" },
+    { mm = 0.0635, er = 4.21, kind = "1080" },
+]
+
+[[stackup]]
+name = "6 layers, 1.6 mm"
+page = "stackups"
+layers = 6
+thickness = 1.6
+copper = [0.035, 0.035, 0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.1785, er = 4.74, kind = "7628" },
+    { mm = 0.43, er = 4.6, kind = "core" },
+    { mm = 0.161, er = 4.74, kind = "7628" },
+    { mm = 0.43, er = 4.6, kind = "core" },
+    { mm = 0.1785, er = 4.74, kind = "7628" },
+]
+
+[[stackup]]
+name = "6 layers, 2.4 mm"
+page = "stackups"
+layers = 6
+thickness = 2.4
+copper = [0.035, 0.035, 0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.1785, er = 4.74, kind = "7628" },
+    { mm = 0.83, er = 4.6, kind = "core" },
+    { mm = 0.161, er = 4.74, kind = "7628" },
+    { mm = 0.83, er = 4.6, kind = "core" },
+    { mm = 0.1785, er = 4.74, kind = "7628" },
+]
+
+[[stackup]]
+name = "6 layers, 2 mm"
+page = "stackups"
+layers = 6
+thickness = 2
+copper = [0.035, 0.035, 0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.0855, er = 4.45, kind = "3313" },
+    { mm = 0.73, er = 4.6, kind = "core" },
+    { mm = 0.068, er = 4.45, kind = "3313" },
+    { mm = 0.73, er = 4.6, kind = "core" },
+    { mm = 0.0855, er = 4.45, kind = "3313" },
+]
+
+[[stackup]]
+name = "6 layers, 1.2 mm"
+page = "stackups"
+layers = 6
+thickness = 1.2
+copper = [0.035, 0.035, 0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.1785, er = 4.74, kind = "7628" },
+    { mm = 0.23, er = 4.6, kind = "core" },
+    { mm = 0.161, er = 4.74, kind = "7628" },
+    { mm = 0.23, er = 4.6, kind = "core" },
+    { mm = 0.1785, er = 4.74, kind = "7628" },
+]
+
+[[stackup]]
+name = "6 layers, 1 mm"
+page = "stackups"
+layers = 6
+thickness = 1
+copper = [0.035, 0.035, 0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.1785, er = 4.74, kind = "7628" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.161, er = 4.74, kind = "7628" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.1785, er = 4.74, kind = "7628" },
+]
+
+[[stackup]]
+name = "6 layers, 0.8 mm"
+page = "stackups"
+layers = 6
+thickness = 0.8
+copper = [0.035, 0.035, 0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.0855, er = 4.45, kind = "3313" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.0855, er = 4.45, kind = "3313" },
+]
+
+[[stackup]]
+name = "6 layers, 0.6 mm"
+page = "stackups"
+layers = 6
+thickness = 0.6
+copper = [0.035, 0.035, 0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.0635, er = 4.21, kind = "1080" },
+    { mm = 0.065, er = 4.6, kind = "core" },
+    { mm = 0.046, er = 4.21, kind = "1080" },
+    { mm = 0.065, er = 4.6, kind = "core" },
+    { mm = 0.0635, er = 4.21, kind = "1080" },
+]
+
+[[stackup]]
+name = "8 layers, 1.6 mm"
+page = "stackups"
+layers = 8
+thickness = 1.6
+copper = [0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.1125, er = 4.45, kind = "2116" },
+    { mm = 0.23, er = 4.6, kind = "core" },
+    { mm = 0.161, er = 4.74, kind = "7628" },
+    { mm = 0.23, er = 4.6, kind = "core" },
+    { mm = 0.161, er = 4.74, kind = "7628" },
+    { mm = 0.23, er = 4.6, kind = "core" },
+    { mm = 0.1125, er = 4.45, kind = "2116" },
+]
+
+[[stackup]]
+name = "8 layers, 2.4 mm"
+page = "stackups"
+layers = 8
+thickness = 2.4
+copper = [0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.1125, er = 4.45, kind = "2116" },
+    { mm = 0.53, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.53, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.53, er = 4.6, kind = "core" },
+    { mm = 0.1125, er = 4.45, kind = "2116" },
+]
+
+[[stackup]]
+name = "8 layers, 2 mm"
+page = "stackups"
+layers = 8
+thickness = 2
+copper = [0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.1785, er = 4.74, kind = "7628" },
+    { mm = 0.33, er = 4.6, kind = "core" },
+    { mm = 0.161, er = 4.74, kind = "7628" },
+    { mm = 0.33, er = 4.6, kind = "core" },
+    { mm = 0.161, er = 4.74, kind = "7628" },
+    { mm = 0.33, er = 4.6, kind = "core" },
+    { mm = 0.1785, er = 4.74, kind = "7628" },
+]
+
+[[stackup]]
+name = "8 layers, 1.2 mm"
+page = "stackups"
+layers = 8
+thickness = 1.2
+copper = [0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.1125, er = 4.45, kind = "2116" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.1125, er = 4.45, kind = "2116" },
+]
+
+[[stackup]]
+name = "8 layers, 1 mm"
+page = "stackups"
+layers = 8
+thickness = 1
+copper = [0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.0635, er = 4.21, kind = "1080" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.068, er = 4.45, kind = "3313" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.068, er = 4.45, kind = "3313" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.0635, er = 4.21, kind = "1080" },
+]
+
+[[stackup]]
+name = "10 layers, 1.6 mm"
+page = "stackups"
+layers = 10
+thickness = 1.6
+copper = [0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.0855, er = 4.45, kind = "3313" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.161, er = 4.74, kind = "7628" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.161, er = 4.74, kind = "7628" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.161, er = 4.74, kind = "7628" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.0855, er = 4.45, kind = "3313" },
+]
+
+[[stackup]]
+name = "10 layers, 2.4 mm"
+page = "stackups"
+layers = 10
+thickness = 2.4
+copper = [0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.1785, er = 4.74, kind = "7628" },
+    { mm = 0.33, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.33, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.33, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.33, er = 4.6, kind = "core" },
+    { mm = 0.1785, er = 4.74, kind = "7628" },
+]
+
+[[stackup]]
+name = "10 layers, 2 mm"
+page = "stackups"
+layers = 10
+thickness = 2
+copper = [0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.0855, er = 4.45, kind = "3313" },
+    { mm = 0.23, er = 4.6, kind = "core" },
+    { mm = 0.161, er = 4.74, kind = "7628" },
+    { mm = 0.23, er = 4.6, kind = "core" },
+    { mm = 0.161, er = 4.74, kind = "7628" },
+    { mm = 0.23, er = 4.6, kind = "core" },
+    { mm = 0.161, er = 4.74, kind = "7628" },
+    { mm = 0.23, er = 4.6, kind = "core" },
+    { mm = 0.0855, er = 4.45, kind = "3313" },
+]
+
+[[stackup]]
+name = "10 layers, 1.2 mm"
+page = "stackups"
+layers = 10
+thickness = 1.2
+copper = [0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.1125, er = 4.45, kind = "2116" },
+    { mm = 0.065, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.065, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.065, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.065, er = 4.6, kind = "core" },
+    { mm = 0.1125, er = 4.45, kind = "2116" },
+]
+
+[[stackup]]
+name = "12 layers, 1.6 mm"
+page = "stackups"
+layers = 12
+thickness = 1.6
+copper = [0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.0855, er = 4.45, kind = "3313" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.068, er = 4.45, kind = "3313" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.068, er = 4.45, kind = "3313" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.068, er = 4.45, kind = "3313" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.068, er = 4.45, kind = "3313" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.0855, er = 4.45, kind = "3313" },
+]
+
+[[stackup]]
+name = "12 layers, 2.4 mm"
+page = "stackups"
+layers = 12
+thickness = 2.4
+copper = [0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.1785, er = 4.74, kind = "7628" },
+    { mm = 0.23, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.23, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.23, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.23, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.23, er = 4.6, kind = "core" },
+    { mm = 0.1785, er = 4.74, kind = "7628" },
+]
+
+[[stackup]]
+name = "12 layers, 2 mm"
+page = "stackups"
+layers = 12
+thickness = 2
+copper = [0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.1125, er = 4.45, kind = "2116" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.161, er = 4.74, kind = "7628" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.161, er = 4.74, kind = "7628" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.161, er = 4.74, kind = "7628" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.161, er = 4.74, kind = "7628" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.1125, er = 4.45, kind = "2116" },
+]
+
+[[stackup]]
+name = "12 layers, 1.2 mm"
+page = "stackups"
+layers = 12
+thickness = 1.2
+copper = [0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.0635, er = 4.21, kind = "1080" },
+    { mm = 0.065, er = 4.6, kind = "core" },
+    { mm = 0.068, er = 4.45, kind = "3313" },
+    { mm = 0.065, er = 4.6, kind = "core" },
+    { mm = 0.068, er = 4.45, kind = "3313" },
+    { mm = 0.065, er = 4.6, kind = "core" },
+    { mm = 0.068, er = 4.45, kind = "3313" },
+    { mm = 0.065, er = 4.6, kind = "core" },
+    { mm = 0.068, er = 4.45, kind = "3313" },
+    { mm = 0.065, er = 4.6, kind = "core" },
+    { mm = 0.0635, er = 4.21, kind = "1080" },
+]
+
+[[stackup]]
+name = "14 layers, 2.4 mm"
+page = "stackups"
+layers = 14
+thickness = 2.4
+copper = [0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.1935, er = 4.21, kind = "1080" },
+    { mm = 0.13, er = 4.45, kind = "2116" },
+    { mm = 0.17, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.17, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.17, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.17, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.17, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.17, er = 4.6, kind = "core" },
+    { mm = 0.1935, er = 4.45, kind = "2116" },
+    { mm = 0.081, er = 4.21, kind = "1080" },
+]
+
+[[stackup]]
+name = "14 layers, 2 mm"
+page = "stackups"
+layers = 14
+thickness = 2
+copper = [0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.1125, er = 4.45, kind = "2116" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.1125, er = 4.45, kind = "2116" },
+]
+
+[[stackup]]
+name = "16 layers, 2.4 mm"
+page = "stackups"
+layers = 16
+thickness = 2.4
+copper = [0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.1125, er = 4.45, kind = "2116" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.176, er = 4.45, kind = "2116" },
+    { mm = 0.081, er = 4.21, kind = "1080" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.176, er = 4.21, kind = "1080" },
+    { mm = 0.13, er = 4.45, kind = "2116" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.13, er = 4.6, kind = "core" },
+    { mm = 0.1125, er = 4.45, kind = "2116" },
+]
+
+[[stackup]]
+name = "16 layers, 2 mm"
+page = "stackups"
+layers = 16
+thickness = 2
+copper = [0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.1125, er = 4.45, kind = "2116" },
+    { mm = 0.065, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.065, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.065, er = 4.6, kind = "core" },
+    { mm = 0.176, er = 4.45, kind = "2116" },
+    { mm = 0.081, er = 4.21, kind = "1080" },
+    { mm = 0.065, er = 4.6, kind = "core" },
+    { mm = 0.176, er = 4.21, kind = "1080" },
+    { mm = 0.13, er = 4.45, kind = "2116" },
+    { mm = 0.065, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.065, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.065, er = 4.6, kind = "core" },
+    { mm = 0.1125, er = 4.45, kind = "2116" },
+]
+
+[[stackup]]
+name = "18 layers, 2.4 mm"
+page = "stackups"
+layers = 18
+thickness = 2.4
+copper = [0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035, 0.035]
+dielectrics = [
+    { mm = 0.1935, er = 4.21, kind = "1080" },
+    { mm = 0.13, er = 4.45, kind = "2116" },
+    { mm = 0.081, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.081, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.081, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.081, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.081, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.081, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.081, er = 4.6, kind = "core" },
+    { mm = 0.095, er = 4.45, kind = "2116" },
+    { mm = 0.081, er = 4.6, kind = "core" },
+    { mm = 0.1935, er = 4.45, kind = "2116" },
+    { mm = 0.081, er = 4.21, kind = "1080" },
+]

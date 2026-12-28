@@ -14,7 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const PART: &str = "part.toml";
 const INDEX: &str = ".index.json";
 /// Folders of a library that hold no entries.
-const OTHERS: &[&str] = &["models", "cores", "datasheets"];
+const OTHERS: &[&str] = &["models", "cores", "datasheets", "makers"];
 /// Two versions of a file that were written within this time can bear the same time.
 const SAME_TIME_NS: u64 = 2_000_000_000;
 
