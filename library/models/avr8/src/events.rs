@@ -11,6 +11,7 @@ pub(crate) mod slot {
     pub const EEPROM: usize = 2;
     pub const PROGRAM: usize = 3;
     pub const COMPARATOR: usize = 4;
+    pub const USB: usize = 5;
     /// From here on they stand still while the clock of the I/O units does.
     pub const SPI: usize = 6;
     pub const TWI: usize = 7;

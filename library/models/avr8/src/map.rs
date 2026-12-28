@@ -69,6 +69,8 @@ pub(crate) enum Kind {
     EepromControl,
     ProgramControl,
     Pll,
+    /// Number in `usb::REGISTERS`.
+    Usb(u8),
     ExternalMemory,
 }
 
@@ -146,6 +148,9 @@ fn kind(chip: &Chip, name: &str, ports: &[char]) -> Kind {
     }
     if let Some((n, _)) = numbered(name, "UBRR") {
         return Kind::Usart(n, UsartReg::Setup);
+    }
+    if let Some(n) = crate::usb::REGISTERS.iter().position(|known| *known == name) {
+        return Kind::Usb(n as u8);
     }
     match name {
         "EICRA" | "EICRB" => Kind::Sense,

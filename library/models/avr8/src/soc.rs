@@ -11,6 +11,7 @@ use crate::spi::Spi;
 use crate::timer::Timers;
 use crate::twi::Twi;
 use crate::usart::Usart;
+use crate::usb::Usb;
 use crate::usi::Usi;
 use avr::{Bus, Cycles, Flash};
 use board::{Ahead, Fabric, Kind as Finding, Ns, PartId, PinEvent, Severity};
@@ -43,6 +44,7 @@ pub(crate) struct Soc {
     pub spi: Spi,
     pub twi: Twi,
     pub usi: Usi,
+    pub usb: Option<Usb>,
     pub adc: Adc,
     pub nonvolatile: Nonvolatile,
     pub power: Power,
@@ -77,6 +79,7 @@ impl Soc {
             spi: Spi::new(&chip),
             twi: Twi::new(&chip),
             usi: Usi::new(&chip),
+            usb: Usb::new(&chip),
             adc: Adc::new(&chip, fabric, part),
             nonvolatile: Nonvolatile::new(&chip),
             power: Power::new(&chip),
@@ -235,6 +238,7 @@ impl Soc {
                 slot::EEPROM => self.eeprom_event(),
                 slot::PROGRAM => self.program_event(),
                 slot::COMPARATOR => self.comparator_event(),
+                slot::USB => self.usb_event(),
                 slot::SPI => self.spi_event(),
                 slot::TWI => self.twi_event(),
                 slot::ADC => self.adc_event(),
@@ -262,6 +266,7 @@ impl Soc {
             Kind::Timer(n, TimerReg::CountLow) => self.timer_count(n),
             Kind::Timer(n, register) => self.timer_read(n, register, address),
             Kind::Usart(n, UsartReg::Data) => self.usart_take(n),
+            Kind::Usb(register) => self.usb_read(register),
             Kind::SpiStatus => self.spi_status(),
             Kind::SpiData => self.spi_take(),
             Kind::AdcLow | Kind::AdcHigh => self.adc_read(address),
@@ -276,6 +281,7 @@ impl Soc {
         match self.kinds[index] {
             Kind::Nothing => self.unknown(address),
             Kind::Plain | Kind::TwiStatus | Kind::Asynchronous => self.store_plain(address, value),
+            Kind::Usb(register) => self.usb_write(register, value),
             Kind::Pll => self.pll_write(address, value),
             Kind::UsiControl => self.usi_control(address, value),
             Kind::UsiStatus => self.usi_status(address, value),
@@ -373,6 +379,7 @@ impl Bus for Soc {
                 let flag = if self.kinds[usize::from(address)] == Kind::AdcControl { crate::adc::ADIF } else { crate::adc::ACI };
                 self.reg(address) & !flag & !mask | u8::from(on) << bit
             }
+            Kind::Usb(_) => self.load(address) & !mask | u8::from(on) << bit,
             _ => self.reg(address) & !mask | u8::from(on) << bit,
         };
         self.store(address, value);

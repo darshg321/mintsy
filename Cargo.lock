@@ -429,6 +429,7 @@ version = "0.1.0"
 dependencies = [
  "avr",
  "board",
+ "otg",
  "serde_json",
  "testbench",
 ]

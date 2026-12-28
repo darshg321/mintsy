@@ -43,6 +43,8 @@ pub(crate) struct Nonvolatile {
     buffer: Vec<Option<u16>>,
     /// Pages written since the program started.
     pub pages: u32,
+    /// The program has written something since `machine` last looked.
+    pub changed: bool,
 }
 
 impl Nonvolatile {
@@ -67,6 +69,7 @@ impl Nonvolatile {
             program_done: None,
             buffer: vec![None; chip.page as usize / 2],
             pages: 0,
+            changed: true,
         }
     }
     /// A fuse is programmed when its bit is 0.
@@ -106,7 +109,7 @@ impl Soc {
             let (old, new) = (self.nonvolatile.eeprom[at], self.reg(self.nonvolatile.data));
             self.nonvolatile.eeprom[at] = [new, 0xFF, old & new, new][mode];
             self.nonvolatile.eeprom_done = Some(self.ns() + EEPROM_NS[mode]);
-            self.nonvolatile.eeprom_open = 0;
+            (self.nonvolatile.eeprom_open, self.nonvolatile.changed) = (0, true);
             self.stalled += 2;
             self.nonvolatile_schedule();
         } else if value & EERE != 0 && !busy {
@@ -220,6 +223,7 @@ impl Soc {
                         old.iter().zip(&self.nonvolatile.buffer).map(|(old, new)| old & new.unwrap_or(0xFFFF)).collect()
                     };
                     flash.set(start / 2, &new);
+                    self.nonvolatile.changed = true;
                     self.nonvolatile.pages += u32::from(control & PGWRT != 0);
                 }
                 if control & PGWRT != 0 {
@@ -229,6 +233,7 @@ impl Soc {
             }
             BLBSET => {
                 self.nonvolatile.lock &= data as u8 | 0xC0;
+                self.nonvolatile.changed = true;
                 self.program_busy(self.waiting_part());
             }
             RWWSRE => {

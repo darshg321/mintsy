@@ -138,9 +138,53 @@ fn elf(file: &[u8]) -> Result<Vec<(u32, Vec<u8>)>, String> {
     Ok(segments)
 }
 
+/// All that a chip keeps without a supply, as an ELF file with the addresses of avr-gcc: `Firmware::load` and the usual tools read it.
+pub fn image(flash: &[u16], eeprom: &[u8], fuses: [u8; 3], lock: u8) -> Vec<u8> {
+    let flash: Vec<u8> = flash.iter().flat_map(|word| word.to_le_bytes()).collect();
+    let parts: [(u32, &[u8]); 4] = [(0, &flash), (EEPROM, eeprom), (FUSES, &fuses), (LOCK, &[lock])];
+    let (header, entry) = (52_u32, 32_u32);
+    let mut file = b"\x7FELF\x01\x01\x01".to_vec();
+    file.resize(16, 0);
+    for half in [2, MACHINE_AVR] {
+        file.extend(half.to_le_bytes());
+    }
+    // version, start, program headers, sections, flags
+    for word in [1, 0, header, 0, 0] {
+        file.extend(word.to_le_bytes());
+    }
+    for half in [header as u16, entry as u16, parts.len() as u16, 40, 0, 0] {
+        file.extend(half.to_le_bytes());
+    }
+    let mut offset = header + entry * parts.len() as u32;
+    for (address, data) in parts {
+        let bytes = data.len() as u32;
+        for word in [1, offset, address, address, bytes, bytes, 7, 1] {
+            file.extend(word.to_le_bytes());
+        }
+        offset += bytes;
+    }
+    parts.iter().for_each(|(_, data)| file.extend(*data));
+    file
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_image_of_a_chip_can_be_loaded_again() {
+        let chip = Chip::find("ATmega328P").unwrap();
+        let mut words = vec![0xFFFF; 0x4000];
+        (words[0], words[0x3FFF]) = (0x940C, 0x1234);
+        let mut eeprom = vec![0xFF; 1024];
+        eeprom[1023] = 7;
+        let segments = elf(&image(&words, &eeprom, [0xFF, 0xDE, 0xFD], 0xCF)).unwrap();
+        let firmware = Firmware { name: "image".into(), segments };
+        let mut other = vec![0; 1024];
+        firmware.eeprom(&mut other);
+        assert!(firmware.flash(&chip).unwrap() == words && other == eeprom);
+        assert_eq!((firmware.fuses(), firmware.lock()), (Some(vec![0xFF, 0xDE, 0xFD]), Some(0xCF)));
+    }
 
     #[test]
     fn reads_hex_files_and_says_what_is_wrong_with_them() {

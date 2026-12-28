@@ -28,6 +28,7 @@ mod timer;
 mod timer_registers;
 mod twi;
 mod usart;
+mod usb;
 mod usi;
 
 use board::{Fabric, Model, PartId, PartSpec, Processor};

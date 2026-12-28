@@ -22,6 +22,8 @@ const VCC_MAX: f64 = 6.0;
 const HYSTERESIS: f64 = 0.05;
 /// Shorter pulses at the reset pin may be missed.
 const RESET_PULSE: Ns = 2_500;
+/// The pin VBUS counts as supplied above this: Atmel-7766 names no threshold, USB 2.0 has 4.4 V as the least at a port.
+const VBUS_VOLTS: f64 = 4.0;
 /// 30k to 60k, table "DC Characteristics".
 const RESET_PULL_OHMS: f64 = 45e3;
 
@@ -72,6 +74,8 @@ pub(crate) struct Avr8 {
     fuses_from: &'static str,
     resets: [u32; 4],
     restarts: [Option<Ns>; RESTARTS],
+    /// What `flash` gave last.
+    image: Vec<u8>,
 }
 
 impl Avr8 {
@@ -136,6 +140,7 @@ impl Avr8 {
             fuses_from: "",
             resets: [0; 4],
             restarts: [None; RESTARTS],
+            image: Vec::new(),
             soc,
         };
         machine.with(board, |chip| {
@@ -248,8 +253,9 @@ impl Avr8 {
 
     // ---- running -----------------------------------------------------------------------------------------
     fn run(&mut self, end: Ns) {
-        // whatever the outside or other processors did to the board since the last call
+        // whatever the outside or other processors did to the board or the USB port since the last call
         self.soc.pump();
+        self.soc.usb_schedule();
         while self.now() < end {
             let now = self.now();
             if std::mem::take(&mut self.soc.stop) || now >= self.check_at {
@@ -278,6 +284,9 @@ impl Avr8 {
             self.soc.stop = false;
             self.check_restarts();
             self.reset(Cause::Watchdog);
+        } else if self.soc.usb.as_mut().is_some_and(crate::usb::Usb::take_cpu_reset) {
+            // RSTCPU: the core starts over, the rest of the chip goes on
+            self.begin_again();
         }
     }
 
@@ -305,6 +314,7 @@ impl Avr8 {
         soc.twi_reset();
         soc.spi_reset();
         soc.usi_reset();
+        soc.usb_reset();
         soc.usarts_reset();
         soc.timers_reset();
         soc.adc_reset();
@@ -377,10 +387,15 @@ impl Avr8 {
             let address = register.address;
             soc.set_reg(address, 0x80); // a byte of the factory; every chip has another
         }
+        self.begin_again();
+        self.check_speed();
+    }
+    /// The core starts at address 0, or in the boot section if BOOTRST says so.
+    fn begin_again(&mut self) {
+        let soc = &self.soc;
         let boot = soc.nonvolatile.is_programmed(&soc.chip, "BOOTRST") && !soc.chip.boot.is_empty();
         self.cpu.skip_to(soc.now);
         self.cpu.reset(if boot { soc.power.boot_start } else { 0 });
-        self.check_speed();
     }
     /// A program that keeps restarting looks dead from outside; say so.
     fn check_restarts(&mut self) {
@@ -506,6 +521,21 @@ impl Avr8 {
             self.check_at = self.check_at.min(at);
         }
         self.meter_supply();
+        self.check_cable();
+    }
+    /// The host sees the chip when D+ and D- arrive at the right pins of its port and it is switched on. Its pull-downs tell a plugged
+    /// cable from an open one.
+    fn check_cable(&mut self) {
+        if self.soc.usb.is_none() {
+            return;
+        }
+        let (board, part) = (&self.soc.fabric, self.soc.part);
+        let plugged = [("D+", "DP"), ("D-", "DM")].into_iter().all(|(pin, role)| {
+            let host = board.pin_of(part, pin).and_then(|pin| board.linked_pin(pin, "UsbHost", role));
+            host.is_some_and(|pin| board.level(pin) == Level::Low)
+        });
+        let vbus = board.pin_of(part, "VBUS").and_then(|pin| board.volts(pin)).is_some_and(|volts| volts > VBUS_VOLTS);
+        self.soc.usb_connect(plugged, vbus);
     }
 
     fn meter_supply(&mut self) {
@@ -552,7 +582,16 @@ impl Processor for Avr8 {
         Ok(())
     }
     fn usb(&mut self) -> Option<&mut dyn UsbFunction> {
-        None
+        let now = self.now();
+        self.soc.usb.as_mut().map(|usb| usb.at(now))
+    }
+    /// Flash, EEPROM, fuses and lock bits, in one ELF file.
+    fn flash(&mut self) -> Option<&[u8]> {
+        let kept = &mut self.soc.nonvolatile;
+        if std::mem::take(&mut kept.changed) {
+            self.image = crate::firmware::image(self.flash.words(), &kept.eeprom, kept.fuses, kept.lock);
+        }
+        Some(&self.image)
     }
     fn status(&self) -> Value {
         let state = match self.held {
@@ -595,6 +634,7 @@ impl Processor for Avr8 {
                 "lock": format!("{:02X}", self.soc.nonvolatile.lock), "from": self.fuses_from },
             "pages_written": self.soc.nonvolatile.pages,
             "pins": self.soc.describe_pads(),
+            "usb": self.soc.usb.as_ref().map(|usb| json!({ "configured": usb.is_configured() })),
         })
     }
 }
