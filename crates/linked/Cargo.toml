@@ -53,3 +53,6 @@ avr8.workspace = true
 stepper_driver.workspace = true
 stepper_motor.workspace = true
 heaters.workspace = true
+rs485.workspace = true
+i2c_switch.workspace = true
+buzzer.workspace = true

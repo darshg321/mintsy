@@ -1,0 +1,22 @@
+[package]
+name = "buzzer"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[package.metadata.boardsim]
+models = ["Buzzer"]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+board.workspace = true
+kit.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+testbench.workspace = true

@@ -64,11 +64,12 @@ impl StepDriver {
             spec.params.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_f64).collect()
         };
         let pair = |key: &str, otherwise: [f64; 2]| list(key).try_into().unwrap_or(otherwise);
+        let motor_volts = pair("supply_vm", [8.0, 35.0]);
         let shutdown = spec.param_f64("shutdown_c", 165.0);
         Self {
-            motor_volts: pair("motor_volts", [8.0, 35.0])[0],
+            motor_volts: motor_volts[0],
             motor_volts_abs: spec.param_f64("motor_volts_abs", 35.0),
-            logic_volts: pair("logic_volts", [3.0, 5.5]),
+            logic_volts: pair("supply_vdd", [3.0, 5.5]),
             levels: pair("input_levels", [0.3, 0.7]),
             gain: spec.param_f64("reference_gain", 8.0).max(0.1),
             vref_max: spec.param_f64("vref_max", 4.0),
@@ -78,7 +79,7 @@ impl StepDriver {
             pins: Pins::default(),
             fault: OpenDrain::default(),
             home: OpenDrain::default(),
-            stage: Stage::new(spec),
+            stage: Stage::new(spec, motor_volts[1]),
             pace: Pace::default(),
             sense_ohms: [f64::INFINITY; 2],
             ready: false,

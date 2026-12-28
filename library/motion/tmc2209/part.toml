@@ -24,7 +24,8 @@ STDBY = ["STANDBY"]
 VREF = ["AIN_IREF"]
 
 [rules]
-motor_volts = { value = [4.7, 29.0], page = 75, source = "operational range: from the lowest with 5VOUT bridged to the highest", quote = ["Supply voltage (using internal +5V regulator) VVS 5.5 29 V", "(internal +5V regulator bridged: V5VOUT=VVS) VVS 4.7 5.4 V"] }
+supply_vs = { value = [4.7, 29.0], page = 75, source = "operational range: from the lowest with 5VOUT bridged to the highest", quote = ["Supply voltage (using internal +5V regulator) VVS 5.5 29 V", "(internal +5V regulator bridged: V5VOUT=VVS) VVS 4.7 5.4 V"] }
+supply_vcc_io = { value = [3.0, 5.25], page = 75, source = "operational range", quote = "I/O supply voltage VVIO 3.00 5.25 V" }
 motor_volts_abs = { value = 33.0, page = 75, source = "absolute maximum ratings", quote = "Supply and bridge voltage max. *) VVMAX 33 V" }
 amps_peak = { value = 2.8, page = 75, source = "operational range, sine wave peak", quote = "Peak output current per motor coil output (sine wave peak) IOx 2.8 A" }
 rds_on_low = { value = 0.17, page = 76, source = "motor driver section, typical", quote = "RDSON lowside MOSFET RONL measure at 200mA, 0.170 0.21" }

@@ -1,0 +1,35 @@
+# The half-duplex chips of the family with eight pins. They differ in speed only, which is not simulated.
+name = "MAX3078E"
+description = "RS-485 transceiver, 3.3 V, 16 Mbps, half duplex, SO-8"
+manufacturer = "Maxim Integrated (Analog Devices)"
+parts = ["MAX3078EESA+", "MAX3078EASA+", "MAX3075EESA+", "MAX3072EESA+"]
+status = "tested"
+leaves_out = "slew rates, delays and the highest speed, foldback of a driver that is shorted, heat; the pair is a wire without length"
+model = "Rs485"
+
+[[datasheet]]
+title = "MAX3070E-MAX3079E"
+revision = ""
+url = "https://www.analog.com/media/en/technical-documentation/data-sheets/max3070e-max3079e.pdf"
+sha256 = "864232a540aeec535c5816730952b0198afea6a15199519ba258860f3b606899"
+
+[functions]
+RO = ["R"]
+RE = ["~{RE}"]
+DI = ["D"]
+
+[rules]
+supply = { value = [3.0, 3.6], page = 1, source = "general description: 3.3 V, plus or minus ten percent", quote = "3.3V", derived = "3.3 V - 10 % and 3.3 V + 10 %" }
+threshold = { value = [-0.2, -0.05], page = 3, source = "receiver, least and most", quote = "VTH -7V ≤ VCM ≤ 12V -200 -125 -50 mV" }
+input_ohms = { value = 96000, page = 3, source = "receiver, the least", quote = "Receiver Input Resistance RIN -7V ≤ VCM ≤ 12V 96 kΩ" }
+driver_ohms = { value = 17, page = 2, source = "driver: at least 1.5 V at 54 ohms; about 2 V are usual", quote = "Differential Driver Output VOD RL = 54Ω (RS485), Figure 1 1.5 VCC V", derived = "54 ohms x (3.3 V - 2 V) / 2 V / 2 outputs" }
+
+[[package]]
+footprint = ["*SO*-8*", "*SOP-8*", "*DIP-8*"]
+page = 18
+source = "pin configurations, MAX3072E/MAX3075E/MAX3078E"
+quote = "MAX3078E"
+pads = { 1 = "RO", 2 = "RE", 3 = "DE", 4 = "DI", 5 = "GND", 6 = "A", 7 = "B", 8 = "VCC" }
+
+[[match]]
+when = [{ id = ["MAX3078E*", "MAX3075E*", "MAX3072E*"], pins = 8 }]

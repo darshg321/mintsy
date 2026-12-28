@@ -47,14 +47,14 @@ volts = { value = 6.8, page = 3, source = "electrical characteristics, breakdown
 
 [[match]]
 when = [{ id = ["SMAJ5.0A*"], pins = 2 }]
-functions = { K = ["C", "CATHODE", "-"], A = ["ANODE", "+"] }
+functions = { K = ["C", "CATHODE", "-", "A1"], A = ["ANODE", "+", "A2"] }
 
 [match.rules]
 volts = { value = 6.8, page = 3, source = "electrical characteristics, breakdown voltage", quote = "SMAJ5.0(C)A 5.0 6.40 7.25", derived = "the middle of 6.40 V and 7.25 V is 6.83 V" }
 
 [[match]]
 when = [{ id = ["SMBJ5.0A*"], pins = 2 }]
-functions = { K = ["C", "CATHODE", "-"], A = ["ANODE", "+"] }
+functions = { K = ["C", "CATHODE", "-", "A1"], A = ["ANODE", "+", "A2"] }
 
 [match.rules]
 watts = { value = 5.0, page = 2, source = "maximum ratings, steady state, SMBJ", quote = "PM(AV) 5.0 W", datasheet = "DS19002" }
@@ -77,14 +77,14 @@ margin = { value = 1.19, page = 3, source = "electrical characteristics: middle 
 
 [[match]]
 when = [{ id = ["SMAJ{standoff}A*"], pins = 2 }]
-functions = { K = ["C", "CATHODE", "-"], A = ["ANODE", "+"] }
+functions = { K = ["C", "CATHODE", "-", "A1"], A = ["ANODE", "+", "A2"] }
 
 [match.rules]
 margin = { value = 1.17, page = 3, source = "electrical characteristics: middle of the breakdown range over the working voltage", quote = ["SMAJ12(C)A 12 13.3 14.7", "SMAJ24(C)A 24 26.7 29.5", "SMAJ100(C)A 100 111 123"], derived = "14.0 V / 12 V = 28.1 V / 24 V = 117 V / 100 V = 1.17" }
 
 [[match]]
 when = [{ id = ["SMBJ{standoff}A*"], pins = 2 }]
-functions = { K = ["C", "CATHODE", "-"], A = ["ANODE", "+"] }
+functions = { K = ["C", "CATHODE", "-", "A1"], A = ["ANODE", "+", "A2"] }
 
 [match.rules]
 watts = { value = 5.0, page = 2, source = "maximum ratings, steady state, SMBJ", quote = "PM(AV) 5.0 W", datasheet = "DS19002" }

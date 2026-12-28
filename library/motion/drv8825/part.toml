@@ -33,9 +33,9 @@ OUT2B = ["BOUT2"]
 VREG = ["V3P3OUT"]
 
 [rules]
-motor_volts = { value = [8.2, 45.0], page = 4, source = "recommended operating conditions", quote = "V(VMx) Motor power supply voltage range (1) 8.2 45 V" }
+supply_vm = { value = [8.2, 45.0], page = 4, source = "recommended operating conditions", quote = "V(VMx) Motor power supply voltage range (1) 8.2 45 V" }
 motor_volts_abs = { value = 47.0, page = 4, source = "absolute maximum ratings", quote = "Power supply voltage –0.3 47 V" }
-input_levels = { value = [0.7, 2.2], page = 6, source = "logic-level inputs, volts", quote = ["VIL Input low voltage 0.7 V", "VIH Input high voltage 2.2 5.25 V"] }
+input_levels = { value = [0.7, 2.2], page = 6, source = "logic-level inputs, volts", quote = ["VIL Input low voltage 0 0.7 V", "VIH Input high voltage 2.2 5.25 V"] }
 amps_peak = { value = 2.5, page = 1, source = "features, at 24 V and 25 °C", quote = "2.5-A" }
 rds_on_low = { value = 0.2, page = 6, source = "motor drivers, typical at 25 °C", quote = "TJ = 25°C 0.2" }
 rds_on_high = { value = 0.2, page = 6, source = "motor drivers, typical at 25 °C", quote = "TJ = 25°C 0.2" }

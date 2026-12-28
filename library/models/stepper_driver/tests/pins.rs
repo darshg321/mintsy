@@ -16,7 +16,7 @@ impl Machine {
         register(&stepper_driver::MODULE);
         register(&stepper_motor::MODULE);
         let figures = json!({
-            "motor_volts": [8, 35], "motor_volts_abs": 35, "logic_volts": [3, 5.5], "input_levels": [0.3, 0.7], "amps_peak": 2, "rds_on_low": 0.32,
+            "supply_vm": [8, 35], "motor_volts_abs": 35, "supply_vdd": [3, 5.5], "input_levels": [0.3, 0.7], "amps_peak": 2, "rds_on_low": 0.32,
             "rds_on_high": 0.32, "loss_ohms": 0.64, "kelvin_per_watt": 32, "microsteps": [1, 2, 4, 8, 1, 1, 1, 16], "reference_gain": 8,
         });
         let pins = [

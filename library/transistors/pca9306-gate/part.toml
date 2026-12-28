@@ -1,0 +1,26 @@
+# The transistors inside of a level translator, one for each wire: they conduct as long as one side is low.
+name = "Transistor of the PCA9306"
+description = "Pass transistor of a level translator, without a diode from side to side"
+manufacturer = "Texas Instruments"
+parts = ["transistor of a level translator"]
+status = "tested"
+leaves_out = "capacitance"
+model = "NMosfet"
+
+[[datasheet]]
+title = "SCPS113 PCA9306"
+revision = ""
+url = "https://www.ti.com/lit/ds/symlink/pca9306.pdf"
+sha256 = "1cd97c734729f2bfca26ccaa93521c04c373568e4ebe6d892267dba2571e21e6"
+
+[rules]
+rds_on = { value = 3.5, page = 6, source = "electrical characteristics, typical", quote = "EN = 4.5 V 3.5 5.5" }
+vgs_th = { value = 0.6, page = 5, source = "note to the recommended operating conditions: VREF2 has to be so much above VREF1", quote = "VREF2 must be between VREF1 + 0.6 V to 5.5 V" }
+vgs_max = { value = 7.0, page = 5, source = "absolute maximum ratings of each pin", quote = "VREF2 DC reference bias voltage range –0.5 7 V" }
+
+[params]
+amps_max = 0.128
+body_diode = false
+
+[[match]]
+when = [{ id = ["transistor of a level translator"] }]

@@ -42,6 +42,7 @@ struct Figures {
     /// Supply range that it is made for, and what destroys it.
     volts: (f64, f64),
     volts_abs: f64,
+    io_volts: [f64; 2],
     version: u32,
     stallguard: bool,
     /// Whether MS1 and MS2 are also an address.
@@ -62,8 +63,9 @@ impl Figures {
             clock_hz: spec.param_f64("clock_hz", 12e6),
             full_volts: [spec.param_f64("sense_volts", 0.325), spec.param_f64("sense_volts_high", 0.18)],
             extra_ohms: spec.param_f64("sense_extra_ohms", 0.02),
-            volts: (list("motor_volts", 0, 4.7), list("motor_volts", 1, 29.0)),
+            volts: (list("supply_vs", 0, 4.7), list("supply_vs", 1, 29.0)),
             volts_abs: spec.param_f64("motor_volts_abs", 33.0),
+            io_volts: [list("supply_vcc_io", 0, 3.0), list("supply_vcc_io", 1, 5.25)],
             version: spec.param_f64("version", 33.0) as u32,
             stallguard: spec.params.get("stallguard").and_then(Value::as_bool).unwrap_or(true),
             addressed: spec.params.get("addressed").and_then(Value::as_bool).unwrap_or(true),
@@ -122,7 +124,7 @@ impl Tmc22xx {
     pub fn new(spec: &PartSpec) -> Self {
         let figures = Figures::new(spec);
         Self {
-            stage: Stage::new(spec),
+            stage: Stage::new(spec, figures.volts.1),
             pace: Pace::default(),
             figures,
             pins: Pins::default(),
@@ -474,7 +476,7 @@ impl Part for Tmc22xx {
         if let (Some(supply), Some(io), Some(ground)) = (self.pins.supply, self.pins.io, ctx.soldered_pin("GND")) {
             ctx.require_power(supply, ground, self.figures.volts.0, self.figures.volts_abs);
             ctx.limit_volts(supply, -0.5, self.figures.volts_abs);
-            ctx.require_power(io, ground, 3.0, 5.25);
+            ctx.require_power(io, ground, self.figures.io_volts[0], self.figures.io_volts[1]);
             ctx.limit_volts(io, -0.5, 5.5);
             // the bridges are sources of their own: what they take is worked out in `digest`
             for pin in [self.pins.diag, self.pins.index, self.pins.uart].into_iter().flatten() {

@@ -1,0 +1,24 @@
+# One that needs pulses, unless its name says that it has an oscillator; `active = true` in board.toml if it has.
+name = "Buzzers"
+description = "By symbol or reference letters"
+status = "assumed"
+generic = true
+rank = 60
+leaves_out = "how loud and how pure it is"
+model = "Buzzer"
+kind = "chip"
+assumed = "taken for a buzzer that sounds as it is pulsed, with 42 Ohm at 5 V"
+params = { ohms = 42, volts = 5, hz = 2700 }
+pads = { 1 = "PLUS", 2 = "MINUS" }
+
+[functions]
+PLUS = ["+", "1"]
+MINUS = ["-", "2"]
+
+[[match]]
+when = [{ id = ["*active*buzzer*", "*buzzer*active*", "TMB12A05", "HNB09A05"], pins = 2 }]
+note = "with an oscillator of its own"
+params = { active = true, ohms = 170, volts = 5, hz = 2300 }
+
+[[match]]
+when = [{ symbol = ["*:Buzzer*", "*:BUZZER*", "*:MLT-*"], pins = 2 }, { refs = ["BZ", "BUZ", "LS"], id = ["*buzz*"], pins = 2 }, { refs = ["BZ"], pins = 2 }]

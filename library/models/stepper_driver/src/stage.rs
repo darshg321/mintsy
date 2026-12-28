@@ -64,14 +64,14 @@ pub struct Stage {
 }
 
 impl Stage {
-    pub fn new(spec: &PartSpec) -> Self {
-        let volts = spec.params.get("motor_volts").and_then(|range| range.get(1)).and_then(Value::as_f64);
+    /// `volts_max` is the highest motor supply that it is made for.
+    pub fn new(spec: &PartSpec, volts_max: f64) -> Self {
         Self {
             output: Output::new(spec.param_f64("rds_on_low", 0.2) + spec.param_f64("rds_on_high", 0.2)),
             heat: Heat::new(spec),
             supply: None,
             amps_peak: spec.param_f64("amps_peak", 2.0),
-            volts_max: volts.unwrap_or(35.0),
+            volts_max,
             idle_amps: spec.param_f64("idle_ma", 5.0) / 1e3,
             fault: None,
             too_hot: false,

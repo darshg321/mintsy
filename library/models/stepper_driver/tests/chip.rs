@@ -48,7 +48,7 @@ impl Machine {
         register(&stepper_driver::MODULE);
         register(&stepper_motor::MODULE);
         let names = json!(["ENN", "", "MS1", "MS2", "DIAG", "", "PDN_UART", "STEP", "SPREAD", "DIR"]);
-        let figures = json!({ "motor_volts": [4.7, 29.0], "motor_volts_abs": 33.0, "microsteps": [8, 32, 64, 16], "ioin": names,
+        let figures = json!({ "supply_vs": [4.7, 29.0], "motor_volts_abs": 33.0, "microsteps": [8, 32, 64, 16], "ioin": names,
             "stallguard": true, "addressed": true, "amps_peak": 2.8, "rds_on_low": 0.17, "rds_on_high": 0.17, "loss_ohms": 0.7,
             "kelvin_per_watt": 30, "version": 0x21, "sense_extra_ohms": 0.02 });
         let mut parts = vec![

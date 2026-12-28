@@ -20,20 +20,20 @@ SLEEP = ["~{SLEEP}", "SLP"]
 VREF = ["REF"]
 
 [rules]
-motor_volts = { value = [8.0, 35.0], page = 4, source = "electrical characteristics, operating", quote = "Load Supply Voltage Range VBB" }
+supply_vm = { value = [8.0, 35.0], page = 4, source = "electrical characteristics, operating", quote = ["Load Supply Voltage Range VBB", "Operating 8 – 35 V"] }
 motor_volts_abs = { value = 35.0, page = 2, source = "absolute maximum ratings", quote = "Load Supply Voltage VBB 35 V" }
-logic_volts = { value = [3.0, 5.5], page = 4, source = "electrical characteristics, operating", quote = "Logic Supply Voltage Range VDD Operating 3" }
-input_levels = { value = [0.3, 0.7], page = 4, source = "electrical characteristics, as shares of VDD", quote = ["VIN(1) VDD × 0.7", "VIN(0) VDD × 0.3"] }
+supply_vdd = { value = [3.0, 5.5], page = 4, source = "electrical characteristics, operating", quote = "Logic Supply Voltage Range VDD Operating 3 – 5.5 V" }
+input_levels = { value = [0.3, 0.7], page = 4, source = "electrical characteristics, as shares of VDD", quote = ["VIN(1) VDD × 0.7", "VIN(0) – – VDD × 0.3"] }
 amps_peak = { value = 2.0, page = 2, source = "absolute maximum ratings", quote = "Output Current IOUT ±2 A" }
-rds_on_low = { value = 0.32, page = 4, source = "electrical characteristics, typical", quote = "Sink driver, IOUT = 1.5 A 320 430 mΩ" }
-rds_on_high = { value = 0.32, page = 4, source = "electrical characteristics, typical", quote = "Source driver, IOUT = –1.5 A 320 430 mΩ" }
-loss_ohms = { value = 0.64, page = 4, source = "electrical characteristics", quote = ["Sink driver, IOUT = 1.5 A 320", "Source driver, IOUT = –1.5 A 320"], derived = "two transistors in line in each coil: 0.32 + 0.32" }
-idle_ma = { value = 2, page = 4, source = "electrical characteristics, the most", quote = "Motor Supply Current IBB Operating, outputs disabled 2 mA" }
+rds_on_low = { value = 0.32, page = 4, source = "electrical characteristics, typical", quote = "Sink driver, IOUT = 1.5 A – 320 430 mΩ" }
+rds_on_high = { value = 0.32, page = 4, source = "electrical characteristics, typical", quote = "Source driver, IOUT = –1.5 A – 320 430 mΩ" }
+loss_ohms = { value = 0.64, page = 4, source = "electrical characteristics", quote = ["Sink driver, IOUT = 1.5 A – 320", "Source driver, IOUT = –1.5 A – 320"], derived = "two transistors in line in each coil: 0.32 + 0.32" }
+idle_ma = { value = 2, page = 4, source = "electrical characteristics, the most", quote = "Motor Supply Current IBB Operating, outputs disabled – – 2 mA" }
 reference_gain = { value = 8, page = 9, source = "internal PWM current control", quote = "ITripMAX = VREF / ( 8" }
-vref_max = { value = 4.0, page = 4, source = "electrical characteristics", quote = "Reference Input Voltage Range VREF 0 4 V" }
+vref_max = { value = 4.0, page = 4, source = "electrical characteristics", quote = "Reference Input Voltage Range VREF 0 – 4 V" }
 kelvin_per_watt = { value = 32, page = 5, source = "thermal characteristics", quote = "Package Thermal Resistance RθJA Four-layer PCB, based on JEDEC standard 32" }
-shutdown_c = { value = 165, page = 4, source = "electrical characteristics, typical", quote = "Thermal Shutdown Temperature TTSD 165" }
-shutdown_hysteresis_c = { value = 15, page = 4, source = "electrical characteristics, typical", quote = "Thermal Shutdown Hysteresis TTSDHYS 15" }
+shutdown_c = { value = 165, page = 4, source = "electrical characteristics, typical", quote = "Thermal Shutdown Temperature TTSD – 165" }
+shutdown_hysteresis_c = { value = 15, page = 4, source = "electrical characteristics, typical", quote = "Thermal Shutdown Hysteresis TTSDHYS – 15" }
 pull_down_ohms = { value = 100000, page = 7, source = "microstep select; that of MS2 has 50 kΩ", quote = "MS3 pins have a 100 kΩ pull-down resistance" }
 microsteps = { value = [1, 2, 4, 8, 1, 1, 1, 16], page = 6, source = "table 1, by MS3, MS2 and MS1; three of the eight are not in it", quote = ["L L L Full Step", "H L L Half Step", "L H L Quarter Step", "H H L Eighth Step", "H H H Sixteenth Step"], derived = "full step 1, half step 2, and so on; 1 where the table says nothing" }
 

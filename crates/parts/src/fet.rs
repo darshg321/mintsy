@@ -27,7 +27,9 @@ pub(crate) struct Mosfet {
     /// source but only 16 V above it, an FDV301N 8 V and 0.3 V.
     vgs_max_off: f64,
     amps_max: f64,
-    wiring: Option<(Pins, Branch, Junction)>,
+    /// Every single transistor has a diode from source to drain; those inside a level translator have none.
+    has_body: bool,
+    wiring: Option<(Pins, Branch, Option<Junction>)>,
     channel: Channel,
     /// Voltage from drain to source while following.
     drop: f64,
@@ -41,6 +43,7 @@ impl Mosfet {
             p_channel,
             // logic-level parts: AO3401A 0.9 V, 50 mOhm, 12 V
             vgs_th: spec.param_f64("vgs_th", 1.0).abs(),
+            has_body: spec.params.get("body_diode").and_then(Value::as_bool).unwrap_or(true),
             rds_on: spec.param_f64("rds_on", 0.05).max(0.001),
             vgs_max: spec.param_f64("vgs_max", 12.0).abs(),
             vgs_max_off: spec.param_f64("vgs_max_off", spec.param_f64("vgs_max", 12.0)).abs(),
@@ -69,7 +72,7 @@ impl Part for Mosfet {
         let channel = ctx.branch(source, drain);
         let (anode, cathode) = if self.p_channel { (drain, source) } else { (source, drain) };
         // AO3401A: 0.7 V at 1 A
-        let body = Junction::new(ctx, anode, cathode, 0.65, 0.05);
+        let body = self.has_body.then(|| Junction::new(ctx, anode, cathode, 0.65, 0.05));
         self.wiring = Some((Pins { gate, source, drain }, channel, body));
     }
     fn is_electrical(&self) -> bool {
@@ -106,12 +109,14 @@ impl Part for Mosfet {
                 }
             }
         }
-        body.settle(ctx);
+        if let Some(body) = body {
+            body.settle(ctx);
+        }
     }
     fn check(&mut self, ctx: &mut Ctx) {
         self.vgs = self.overdrive(ctx).map(|v| if self.p_channel { -v } else { v });
         let Some((pins, channel, body)) = &self.wiring else { return };
-        self.amps = (ctx.branch_amps(*channel).abs() + body.amps(ctx)).abs();
+        self.amps = (ctx.branch_amps(*channel).abs() + body.as_ref().map_or(0.0, |body| body.amps(ctx))).abs();
         let name = ctx.reference();
         let gate = ctx.net_name(pins.gate);
         let in_use = ctx.volts(pins.source).is_some() && ctx.volts(pins.drain).is_some();
@@ -144,7 +149,7 @@ impl Part for Mosfet {
         }
     }
     fn describe(&self) -> Value {
-        let body = self.wiring.as_ref().is_some_and(|(_, _, body)| body.on);
+        let body = self.wiring.as_ref().is_some_and(|(_, _, body)| body.as_ref().is_some_and(|body| body.on));
         json!({ "on": self.channel != Channel::Off, "body_diode": body, "vgs": self.vgs, "amps": (self.amps * 1e3).round() / 1e3 })
     }
 }

@@ -81,6 +81,8 @@ pub struct Fabric {
     pub(crate) i2c_rates: Vec<(PinId, u32)>,
     /// Buses whose lines rise too slowly for their speed, by the master's SCL pin.
     pub(crate) i2c_slow: Vec<PinId>,
+    /// Clock and data of the bus that was last asked for, and of those behind switches on it.
+    pub(crate) i2c_buses: Vec<[u32; 2]>,
     /// Clock signal of the SPI byte that is being played as edges, `NONE` otherwise. The chips on it have heard the byte.
     pub(crate) expanding: u32,
     /// Chips that sent SPI bytes which were played as edges, and when the last edge is due. See `after_spi`.
@@ -134,6 +136,7 @@ impl Fabric {
             i2c_data: Vec::new(),
             i2c_rates: Vec::new(),
             i2c_slow: Vec::new(),
+            i2c_buses: Vec::new(),
             expanding: NONE,
             spi_free: Vec::new(),
             waves: vec![Vec::new(); nets],

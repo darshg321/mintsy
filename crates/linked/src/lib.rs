@@ -42,6 +42,9 @@ const MODULES: &[&Module] = &[
     &stepper_driver::MODULE,
     &stepper_motor::MODULE,
     &heaters::MODULE,
+    &rs485::MODULE,
+    &i2c_switch::MODULE,
+    &buzzer::MODULE,
 ];
 
 /// From here on models come from this program and not from files. Call it before a board is loaded.

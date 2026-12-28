@@ -171,6 +171,8 @@ pub trait I2cTarget {
     fn write(&mut self, ctx: &mut Ctx, value: u8) -> bool;
     fn read(&mut self, ctx: &mut Ctx) -> u8;
     fn stop(&mut self, ctx: &mut Ctx);
+    /// For a chip that connects its bus with others: clock and data of those that hear and answer now as if they were this one.
+    fn passes(&self, _to: &mut Vec<[PinId; 2]>) {}
 }
 
 /// A switchable connection between two pins, made with `Ctx::branch`.

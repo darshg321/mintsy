@@ -22,7 +22,7 @@ pub const TMC22XX: Model = Model {
     supplies: &[("VS", "GND"), ("VCC_IO", "GND")],
     outputs: &["DIAG", "INDEX"],
     needs: &[
-        "motor_volts",
+        "supply_vs",
         "motor_volts_abs",
         "amps_peak",
         "rds_on_low",
@@ -46,7 +46,7 @@ pub const STEP_DRIVER: Model = Model {
     required: &["VM", "GND", "OUT1A", "OUT1B", "OUT2A", "OUT2B"],
     supplies: &[("VM", "GND")],
     needs: &[
-        "motor_volts",
+        "supply_vm",
         "motor_volts_abs",
         "amps_peak",
         "rds_on_low",

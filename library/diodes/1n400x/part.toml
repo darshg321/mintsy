@@ -15,7 +15,8 @@ url = "https://www.onsemi.com/pdf/datasheet/1n4001-d.pdf"
 sha256 = "8a7f3f4421d38842efb5414d11ef230e673b24ccf62a3ccc5db68bc4b3314e11"
 
 [rules]
-vf = { value = 0.83, page = 2, source = "electrical characteristics, typical at 1 A", quote = "Maximum Instantaneous Forward Voltage Drop, (iF = 1.0 Amp, TJ = 25°C) vF 0.93 1.1 V", derived = "0.93 V at 1 A, less 1 A x 0.1 ohms" }
+vf = { value = 0.7, page = 2, source = "electrical characteristics, typical at 1 A; figure 1 has 0.7 V at some ten milliamperes", quote = "Maximum Instantaneous Forward Voltage Drop, (iF = 1.0 Amp, TJ = 25°C) vF 0.93 1.1 V", derived = "0.93 V at 1 A, less 1 A x 0.23 ohms" }
+ohms = { value = 0.23, page = 3, source = "figure 1, typical forward voltage", quote = "Figure 1. Typical Forward Voltage", derived = "0.7 V at some ten milliamperes and 0.93 V at 1 A" }
 amps_max = { value = 1.0, page = 2, source = "maximum ratings", quote = "Average Rectified Forward Current IO 1.0 A" }
 
 [[match]]
