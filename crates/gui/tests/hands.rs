@@ -599,6 +599,18 @@ fn board_and_schematic_show_the_same_thing() {
     // side by side, keys are for the one that the mouse is over
     bench.key(CTRL, Key::Num3);
     bench.pass(20);
+    // each keeps its share of the room when a dock opens or closes
+    let share = |bench: &Bench| {
+        let (board, dock) = (bench.app().stage.view.area.unwrap(), bench.app().docks.right_size);
+        let end = bench.harness.ctx.content_rect().right() - dock;
+        (end - board.right()) / (end - board.left())
+    };
+    let before = share(&bench);
+    bench.key(CTRL, Key::B);
+    bench.pass(20);
+    assert!((share(&bench) - before).abs() < 0.01 && (before - 0.5).abs() < 0.01, "{before}");
+    bench.key(CTRL, Key::B);
+    bench.pass(20);
     let window = bench.harness.ctx.content_rect();
     for (x, is_schematic) in [(0.45, false), (0.7, true)] {
         bench.harness.event(Event::PointerMoved(egui::pos2(window.width() * x, window.center().y)));
