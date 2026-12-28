@@ -30,7 +30,7 @@ cat /etc/resolv.conf > "$making/etc/resolv.conf"
 cp /etc/ssl/certs/ca-certificates.crt "$making/root/certificates"
 bwrap --bind "$making" / --proc /proc --dev /dev --tmpfs /tmp --unshare-all --share-net --uid 0 --gid 0 --clearenv \
     --setenv PATH /usr/sbin:/usr/bin:/sbin:/bin --setenv HOME /root --setenv DEBIAN_FRONTEND noninteractive \
-    sh -ec 'apt-get -q update; apt-get -qy install gcc libc6-dev; apt-get clean' >&2
+    sh -ec 'apt-get -q update; apt-get -qy install gcc libc6-dev xz-utils; apt-get clean' >&2
 mkdir "$making/build" # where tools/release.sh works
 mv "$making" "$root"
 trap - EXIT

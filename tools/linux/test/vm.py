@@ -20,8 +20,8 @@ PLACE = STORE.resolve() / "vm"
 APT = "apt-get -qy install --no-install-recommends weston xwayland libgl1-mesa-dri libegl1 fonts-dejavu-core picocom dbus-user-session"
 SYSTEMS = {
     # image, port for ssh, packages
-    "jammy": ("ubuntu-22.04-minimal-cloudimg-amd64.img", 22601, f"apt-get update; {APT} linux-generic"),
-    "noble": ("ubuntu-24.04-minimal-cloudimg-amd64.img", 22602, f"apt-get update; {APT} linux-generic"),
+    "jammy": ("ubuntu-22.04-minimal-cloudimg-amd64.img", 22601, f"apt-get update; {APT} linux-modules-extra-$(uname -r)"),
+    "noble": ("ubuntu-24.04-minimal-cloudimg-amd64.img", 22602, f"apt-get update; {APT} linux-modules-extra-$(uname -r)"),
     "debian": ("debian-12-genericcloud-amd64.qcow2", 22603, f"apt-get update; {APT} linux-image-amd64; apt-get -qy purge 'linux-image-*cloud*'"),
     "fedora": ("Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2", 22604,
                "dnf -qy install weston xorg-x11-server-Xwayland mesa-dri-drivers dejavu-sans-fonts picocom kernel-modules kernel-modules-extra tar xz"),
