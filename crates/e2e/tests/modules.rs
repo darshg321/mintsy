@@ -96,6 +96,9 @@ fn a_module_is_handled_by_its_name() {
     hands.ask("program", &json!({ "processor": "U5", "file": folder.join("blink.bin") }));
     hands.run(0.1);
     assert_eq!(hands.processor("U5/U1"), "running", "{}", hands.state());
+    // most pads are open, as on a breadboard: that is no mistake of the board, and neither is a supply that the module makes itself
+    let findings = hands.ask("findings", &json!({}))["findings"].to_string();
+    assert!(!findings.contains("goes nowhere") && !findings.contains("is not connected"), "{findings}");
     // it has one button, so that one is meant
     assert_eq!(hands.part("press", "U5")["pressed"], "U5/SW1");
     let two = hands.attempt("press", &json!({ "part": "U6" })).unwrap_err();

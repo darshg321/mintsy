@@ -22,8 +22,8 @@ fn main() -> Result<(), String> {
         let board = bench.machine.board();
         for event in events {
             let (ns, part, text) = match event {
-                TraceEvent::Spi { ns, part, mosi, miso } => (ns, board.part_name(part), format!("{mosi:02x}/{miso:02x}")),
-                TraceEvent::I2c { ns, part, kind, byte } => {
+                TraceEvent::Spi { ns, part, mosi, miso, .. } => (ns, board.part_name(part), format!("{mosi:02x}/{miso:02x}")),
+                TraceEvent::I2c { ns, part, kind, byte, .. } => {
                     (ns, part.map_or("nobody", |p| board.part_name(p)), format!("{kind:?} {byte:02x}"))
                 }
                 TraceEvent::Level { ns, net, level } => (ns, board.net_name(net), format!("{level:?}")),

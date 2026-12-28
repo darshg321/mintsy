@@ -22,19 +22,22 @@ pub enum TraceEvent {
         net: NetId,
         level: Level,
     },
-    /// A byte exchanged with one selected chip, as the chip saw it.
+    /// A byte exchanged with one selected chip, as the chip saw it. `ns` is its end, or that of the block it came in. `hz` is the clock the
+    /// master has set, 0 if the bits came one by one: then they are in the trace as levels.
     Spi {
         ns: Ns,
         part: PartId,
         mosi: u8,
         miso: u8,
+        hz: u32,
     },
-    /// `part` is `None` when nobody answered.
+    /// `ns` is the end of the byte or of the STOP, `hz` as with SPI. `part` is `None` when nobody answered.
     I2c {
         ns: Ns,
         part: Option<PartId>,
         kind: I2cKind,
         byte: u8,
+        hz: u32,
     },
     Serial {
         ns: Ns,

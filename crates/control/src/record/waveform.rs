@@ -1,8 +1,8 @@
 //! Turns board trace events into what a logic analyser would show: edges per net, plus the decoded bytes.
 //!
 //! The board moves SPI, I2C and UART traffic as whole bytes. The bits are drawn here, so that `PulseView` can
-//! decode the VCD file like a real capture. When each byte is over is real. How fast its bits went is not
-//! recorded, so SPI bytes share the time the chip was selected, up to 10 MHz.
+//! decode the VCD file like a real capture. When each byte is over is real, and so is the clock its bits are drawn with: it is the one the
+//! master has set. Only where a byte would begin before the last one is over it is drawn shorter.
 use board::{BoardSpec, Clock, I2cKind, Level, Ns, SerialByte, TraceEvent};
 use std::collections::{BTreeMap, HashMap};
 
@@ -40,30 +40,25 @@ struct Spi {
     /// MOSI and MISO of the bytes that ended at `block_ns`.
     block: Vec<(u8, u8)>,
     block_ns: Ns,
+    /// Their clock, 0 if their bits have been recorded as levels.
+    hz: u32,
 }
 
-/// An I2C bus, and the byte that waits for the next one to show its length.
 #[derive(Debug)]
 struct I2c {
     clock: usize,
     data: usize,
-    byte_ns: Ns,
-    pending: Option<(Ns, I2cByte)>,
-}
-#[derive(Debug, Clone, Copy)]
-struct I2cByte {
-    kind: I2cKind,
-    value: u8,
-    answered: bool,
+    /// What was drawn last ends here.
+    free_from: Ns,
 }
 
-/// 8 bits at 10 MHz.
+/// For bytes whose bits have been recorded one by one, so that only the text needs a length: 9 bits at 400 kHz.
+const I2C_BYTE_NS: Ns = 22_500;
+/// The same for SPI: 8 bits at 10 MHz.
 const SPI_BYTE_NS: Ns = 800;
 /// Edges drawn of a clock that runs by itself. After that its wire is drawn as undefined: a minute of 30 MHz would be
 /// a file of 30 GB.
 const CLOCK_EDGES: u64 = 200_000;
-/// 9 bits at 400 kHz.
-const I2C_BYTE_NS: Ns = 22_500;
 
 pub struct Decoder {
     /// By part index.
@@ -106,13 +101,14 @@ impl Decoder {
                     free_from: 0,
                     block: Vec::new(),
                     block_ns: 0,
+                    hz: 0,
                 };
                 decoder.spi.insert(index, chip);
             }
             if let (Some(clock), Some(data)) = (net(&["SCL"]), net(&["SDA"])) {
                 let known = decoder.i2c_buses.iter().position(|b| (b.clock, b.data) == (clock, data));
                 let bus = known.unwrap_or_else(|| {
-                    decoder.i2c_buses.push(I2c { clock, data, byte_ns: I2C_BYTE_NS, pending: None });
+                    decoder.i2c_buses.push(I2c { clock, data, free_from: 0 });
                     decoder.i2c_buses.len() - 1
                 });
                 decoder.i2c.insert(index, bus);
@@ -134,22 +130,21 @@ impl Decoder {
                 }
                 self.waves.edges.push(Edge { ns: *ns, net, level: *level });
             }
-            TraceEvent::Spi { ns, part, mosi, miso } => {
+            TraceEvent::Spi { ns, part, mosi, miso, hz } => {
                 if let Some(chip) = self.spi.get_mut(&(part.0 as usize)) {
                     if chip.block_ns != *ns {
                         chip.draw(&self.levels, &mut self.waves);
                     }
-                    chip.block_ns = *ns;
+                    (chip.block_ns, chip.hz) = (*ns, *hz);
                     chip.block.push((*mosi, *miso));
                 }
             }
-            TraceEvent::I2c { ns, part, kind, byte } => {
+            TraceEvent::I2c { ns, part, kind, byte, hz } => {
                 // An address nobody answered names no part: draw it when there is no doubt which bus it was.
                 let index = part.and_then(|p| self.i2c.get(&(p.0 as usize)).copied());
                 let index = index.or((self.i2c_buses.len() == 1).then_some(0));
                 if let Some(bus) = index.and_then(|i| self.i2c_buses.get_mut(i)) {
-                    let byte = I2cByte { kind: *kind, value: *byte, answered: part.is_some() };
-                    bus.advance(Some((*ns, byte)), &mut self.waves);
+                    bus.draw(*ns, *kind, *byte, part.is_some(), *hz, &mut self.waves);
                 }
             }
             TraceEvent::Serial { ns, net, byte } => {
@@ -197,11 +192,6 @@ impl Decoder {
         for chip in self.spi.values_mut().filter(|c| c.block_ns < now) {
             chip.draw(&self.levels, &mut self.waves);
         }
-        for bus in &mut self.i2c_buses {
-            if bus.pending.is_some_and(|(ns, _)| ns.saturating_add(bus.byte_ns) <= now) {
-                bus.advance(None, &mut self.waves);
-            }
-        }
     }
 }
 
@@ -213,22 +203,25 @@ impl Spi {
             return;
         }
         let room = self.block_ns.saturating_sub(self.free_from);
-        let length = (room / bytes.len() as Ns).clamp(16, SPI_BYTE_NS);
+        let real = 8_000_000_000_u64.checked_div(self.hz.into()).unwrap_or(SPI_BYTE_NS);
+        let length = (room / bytes.len() as Ns).clamp(16, real.max(16));
         let first = self.block_ns.saturating_sub(length * bytes.len() as Ns);
         for (index, (mosi, miso)) in bytes.into_iter().enumerate() {
             let start = first + index as Ns * length;
             let lines = [(self.to_chip, mosi), (self.from_chip, miso)];
             for (net, value) in lines {
                 let Some(net) = net else { continue };
-                draw_bits(net, u16::from(value), 8, start, length, waves);
+                if self.hz != 0 {
+                    draw_bits(net, u16::from(value), 8, start, length, waves);
+                }
                 waves.notes.push(Note { net, start, end: start + length, text: format!("{value:02X}") });
             }
-            if let Some(clock) = self.clock {
+            if let Some(clock) = self.clock.filter(|_| self.hz != 0) {
                 draw_clock(clock, 8, start, length, waves);
             }
         }
         // Back to what the solver says about the resting lines.
-        for net in [self.to_chip, self.from_chip, self.clock].into_iter().flatten() {
+        for net in [self.to_chip, self.from_chip, self.clock].into_iter().flatten().filter(|_| self.hz != 0) {
             let level = levels.get(net).copied().unwrap_or(Level::Floating);
             waves.edges.push(Edge { ns: self.block_ns, net, level });
         }
@@ -237,44 +230,46 @@ impl Spi {
 }
 
 impl I2c {
-    /// Draws the waiting byte now that the time until the next one is known.
-    fn advance(&mut self, next: Option<(Ns, I2cByte)>, waves: &mut Waves) {
-        let Some((start, byte)) = std::mem::replace(&mut self.pending, next) else { return };
-        if let Some((now, _)) = next {
-            let gap = now.saturating_sub(start);
-            if gap > 0 {
-                self.byte_ns = self.byte_ns.min(gap);
-            }
-        }
-        let length = self.byte_ns.max(40);
-        let step = length / 20;
-        let mut edge = |ns, net, high| waves.edges.push(Edge { ns, net, level: logic(high) });
+    /// Draws what is over at `ns`. A START comes together with the address behind it.
+    fn draw(&mut self, ns: Ns, kind: I2cKind, value: u8, answered: bool, hz: u32, waves: &mut Waves) {
+        let bits = match kind {
+            I2cKind::Start => 10,
+            I2cKind::Stop => 1,
+            _ => 9,
+        };
+        let real = 1_000_000_000_u64.checked_div(hz.into()).unwrap_or(I2C_BYTE_NS / 9);
+        // half a clock
+        let half = (ns.saturating_sub(self.free_from) / bits).clamp(4, real.max(4)) / 2;
+        let start = ns.saturating_sub(2 * half * bits);
+        self.free_from = ns;
+        let mut edge = |ns, net, high| waves.edges.extend((hz != 0).then_some(Edge { ns, net, level: logic(high) }));
         // Data moves while the clock is high only for start and stop.
-        if byte.kind == I2cKind::Stop {
+        if kind == I2cKind::Stop {
             edge(start, self.data, false);
-            edge(start + step, self.clock, true);
-            edge(start + 2 * step, self.data, true);
+            edge(start + half, self.clock, true);
+            edge(ns, self.data, true);
             return;
         }
         let mut begin = start;
-        if byte.kind == I2cKind::Start {
+        if kind == I2cKind::Start {
             edge(start, self.data, true);
             edge(start, self.clock, true);
-            edge(start + step, self.data, false);
-            begin += 2 * step;
+            edge(start + half, self.data, false);
+            begin += 2 * half;
         }
-        // The ninth bit is the acknowledge: low when somebody answered.
-        let bits = u16::from(byte.value) << 1 | u16::from(!byte.answered);
-        draw_bits(self.data, bits, 9, begin, 18 * step, waves);
-        draw_clock(self.clock, 9, begin, 18 * step, waves);
-        waves.edges.push(Edge { ns: begin + 18 * step, net: self.clock, level: Level::Low });
-        let text = if byte.kind == I2cKind::Start {
-            let direction = if byte.value & 1 == 1 { "R" } else { "W" };
-            format!("{direction} {:02X}{}", byte.value >> 1, if byte.answered { "" } else { " no answer" })
+        if hz != 0 {
+            // The ninth bit is the acknowledge: low when somebody answered.
+            draw_bits(self.data, u16::from(value) << 1 | u16::from(!answered), 9, begin, 18 * half, waves);
+            draw_clock(self.clock, 9, begin, 18 * half, waves);
+            waves.edges.push(Edge { ns: begin + 18 * half, net: self.clock, level: Level::Low });
+        }
+        let text = if kind == I2cKind::Start {
+            let direction = if value & 1 == 1 { "R" } else { "W" };
+            format!("{direction} {:02X}{}", value >> 1, if answered { "" } else { " no answer" })
         } else {
-            format!("{:02X}", byte.value)
+            format!("{value:02X}")
         };
-        waves.notes.push(Note { net: self.data, start, end: start + length, text });
+        waves.notes.push(Note { net: self.data, start, end: ns, text });
     }
 }
 
@@ -329,6 +324,7 @@ fn logic(high: bool) -> Level {
 mod tests {
     use super::*;
     use board::{NetId, PartId, PartSpec, PinSpec, Wave};
+    use std::collections::BTreeSet;
     use std::rc::Rc;
 
     fn spec() -> BoardSpec {
@@ -376,7 +372,7 @@ mod tests {
         let mut decoder = Decoder::new(&spec(), vec![Level::Low; 7]);
         decoder.feed(&TraceEvent::Level { ns: 1000, net: NetId(6), level: Level::Low });
         for (mosi, miso) in [(0xF5, 0x00), (0x00, 0x47)] {
-            decoder.feed(&TraceEvent::Spi { ns: 1800, part: PartId(1), mosi, miso }); // one DMA block
+            decoder.feed(&TraceEvent::Spi { ns: 1800, part: PartId(1), mosi, miso, hz: 10_000_000 }); // one DMA block
         }
         decoder.feed(&TraceEvent::Level { ns: 1900, net: NetId(6), level: Level::High });
         let (mosi, miso) = (sample(&decoder.waves, 0, 1), sample(&decoder.waves, 0, 2));
@@ -392,8 +388,8 @@ mod tests {
         // SPI mode 3, as Betaflight uses for the gyro: two single bytes, each with its own pause after it.
         let mut decoder = Decoder::new(&spec(), vec![Level::High; 7]);
         decoder.feed(&TraceEvent::Level { ns: 1000, net: NetId(6), level: Level::Low });
-        decoder.feed(&TraceEvent::Spi { ns: 3000, part: PartId(1), mosi: 0xF5, miso: 0xFF });
-        decoder.feed(&TraceEvent::Spi { ns: 6000, part: PartId(1), mosi: 0xFF, miso: 0x47 });
+        decoder.feed(&TraceEvent::Spi { ns: 3000, part: PartId(1), mosi: 0xF5, miso: 0xFF, hz: 10_000_000 });
+        decoder.feed(&TraceEvent::Spi { ns: 6000, part: PartId(1), mosi: 0xFF, miso: 0x47, hz: 10_000_000 });
         decoder.flush(10_000);
         let bits = sample(&decoder.waves, 0, 2);
         assert_eq!((bits.len(), byte(&bits[bits.len() - 8..])), (16, 0x47));
@@ -402,7 +398,7 @@ mod tests {
     #[test]
     fn single_spi_bytes_are_not_stretched() {
         let mut decoder = Decoder::new(&spec(), vec![Level::Low; 7]);
-        decoder.feed(&TraceEvent::Spi { ns: 1_000_000, part: PartId(1), mosi: 1, miso: 2 });
+        decoder.feed(&TraceEvent::Spi { ns: 1_000_000, part: PartId(1), mosi: 1, miso: 2, hz: 10_000_000 });
         decoder.flush(1_000_000);
         assert!(decoder.waves.notes.is_empty(), "more bytes may follow at the same moment");
         decoder.flush(1_000_001);
@@ -412,10 +408,10 @@ mod tests {
     #[test]
     fn i2c_address_and_acknowledge() {
         let mut decoder = Decoder::new(&spec(), vec![Level::High; 7]);
-        let event = |ns, part, kind, byte| TraceEvent::I2c { ns, part, kind, byte };
-        decoder.feed(&event(0, Some(PartId(2)), I2cKind::Start, 0x1A));
-        decoder.feed(&event(30_000, None, I2cKind::Start, 0x58));
-        decoder.feed(&event(60_000, None, I2cKind::Stop, 0));
+        let event = |ns, part, kind, byte| TraceEvent::I2c { ns, part, kind, byte, hz: 400_000 };
+        decoder.feed(&event(30_000, Some(PartId(2)), I2cKind::Start, 0x1A));
+        decoder.feed(&event(60_000, None, I2cKind::Start, 0x58));
+        decoder.feed(&event(62_500, None, I2cKind::Stop, 0));
         decoder.flush(1_000_000);
         let texts: Vec<&str> = decoder.waves.notes.iter().map(|n| n.text.as_str()).collect();
         assert_eq!(texts, ["W 0D", "W 2C no answer"]);
@@ -424,6 +420,40 @@ mod tests {
         let first = bits.len() - 9 - 1 - 9 - 1;
         assert_eq!(byte(&bits[first..first + 8]), 0x1A);
         assert!(!bits[first + 8], "acknowledged");
+    }
+
+    /// The clock is the one the master has set, whatever comes how soon after: a STOP takes no longer than a bit.
+    #[test]
+    fn i2c_bits_have_the_length_of_the_clock() {
+        for (hz, half) in [(400_000, 1250), (100_000, 5000)] {
+            let mut decoder = Decoder::new(&spec(), vec![Level::High; 7]);
+            let bit = 2 * half;
+            for start in [bit, 100 * bit] {
+                let ends = [(10, I2cKind::Start), (19, I2cKind::Write), (28, I2cKind::Write), (29, I2cKind::Stop)];
+                for (bits, kind) in ends {
+                    decoder.feed(&TraceEvent::I2c { ns: start + bits * bit, part: Some(PartId(2)), kind, byte: 0x55, hz });
+                }
+            }
+            let mut clock: Vec<Ns> = decoder.waves.edges.iter().filter(|e| e.net == 3).map(|e| e.ns).collect();
+            clock.dedup();
+            let halves = clock.windows(2).map(|pair| pair[1] - pair[0]).filter(|time| *time < 10 * bit);
+            assert_eq!(halves.collect::<BTreeSet<_>>(), BTreeSet::from([half, bit]), "{hz} Hz");
+            assert_eq!(decoder.waves.notes[1].end - decoder.waves.notes[1].start, 9 * bit);
+        }
+    }
+
+    /// A slow SPI bus is drawn slowly, and a fast one so that its bytes do not overlap.
+    #[test]
+    fn spi_bits_have_the_length_of_the_clock() {
+        for (hz, length) in [(1_000_000, 8000), (40_000_000, 200)] {
+            let mut decoder = Decoder::new(&spec(), vec![Level::High; 7]);
+            for _ in 0..3 {
+                decoder.feed(&TraceEvent::Spi { ns: 1_000_000, part: PartId(1), mosi: 1, miso: 2, hz });
+            }
+            decoder.flush(1_000_001);
+            let note = &decoder.waves.notes[0];
+            assert_eq!((note.start, note.end - note.start), (1_000_000 - 3 * length, length), "{hz} Hz");
+        }
     }
 
     #[test]

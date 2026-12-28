@@ -6,10 +6,10 @@
 use crate::access::Fault;
 use crate::cpu::{Cpu, NO_LOOP, PS_CALLINC_SHIFT, PS_EXCM, PS_WOE, cause};
 use crate::op::{B4CONST, B4CONSTU, Kind};
-use crate::poll::Arrival;
 use crate::runs::{Detail, Run, Runs, need};
 use crate::system::Outcome;
 use crate::{Bus, Cycles, Memory, Width, timing};
+use corekit::Arrival;
 
 /// Why the hot loop ended.
 #[derive(Debug)]
@@ -182,6 +182,14 @@ impl Cpu {
                 macro_rules! fault {
                     ($fault:expr) => {{
                         let fault: Fault = $fault;
+                        if fault.cause == cause::WAIT {
+                            let here = here!();
+                            pc = pc.wrapping_add(here.offset.into());
+                            left -= i64::from(here.cycles);
+                            count += index!() as u64 - 1;
+                            self.poll.spoil();
+                            break 'runs Flow::Limit;
+                        }
                         raise!(fault.cause, Some(fault.address))
                     }};
                 }
@@ -213,9 +221,11 @@ impl Cpu {
                                         let at = (pc, index!());
                                         if self.poll.hit(at) {
                                             let arrival = Arrival { at, value, time: now!(), count: count + index!() as u64 };
-                                            if let Some((cycles, instructions)) = self.poll(mem, arrival, left - end.cycles) {
+                                            if let Some((cycles, instructions)) = self.poll(mem, bus, arrival, left - end.cycles)
+                                            {
                                                 left -= cycles;
                                                 count += instructions;
+                                                after_access!();
                                             }
                                         }
                                     }
@@ -486,7 +496,7 @@ impl Cpu {
 
                     Kind::Nop | Kind::Memw | Kind::Extw | Kind::Isync | Kind::Rsync | Kind::Esync | Kind::Dsync | Kind::Excw => {}
                     Kind::RsrCcount => {
-                        self.poll.spoilt = true;
+                        self.poll.spoil();
                         a!() = self.ccount(now!());
                     }
                     Kind::Rsr => a!() = self.read_special(op.imm as u8, now!()),

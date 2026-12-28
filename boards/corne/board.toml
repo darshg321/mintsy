@@ -17,8 +17,18 @@ model = "UsbHost"
 value = "USB cable to a computer"
 wires = { VBUS = "J1.A4", DP = "J1.A6", DM = "J1.A7", CC = "J1.A5", GND = "J1.A1" }
 
-# the cable between the halves: supply and ground are one net on the panel already
-[plugs.CABLE]
+# the cable between the halves has three wires: supply, ground and data
+[plugs.CABLE_5V]
+model = "Resistor"
+value = "TRRS cable"
+params = { ohms = 0.1 }
+wires = { 1 = "J2.T", 2 = "rJ2.T" }
+[plugs.CABLE_GND]
+model = "Resistor"
+value = "TRRS cable"
+params = { ohms = 0.1 }
+wires = { 1 = "J2.S", 2 = "rJ2.S" }
+[plugs.CABLE_DATA]
 model = "Resistor"
 value = "TRRS cable"
 params = { ohms = 0.1 }

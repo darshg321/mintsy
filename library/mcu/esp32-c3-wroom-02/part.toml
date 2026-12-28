@@ -1,0 +1,75 @@
+# Pins from table 3-1.
+name = "ESP32-C3-WROOM-02"
+description = "Wi-Fi and Bluetooth module with ESP32-C3: one RISC-V core at 160 MHz, 400 KB of RAM, flash inside"
+manufacturer = "Espressif"
+parts = ["ESP32-C3-WROOM-02-N4", "ESP32-C3-WROOM-02-H4", "ESP32-C3-WROOM-02-N8", "ESP32-C3-WROOM-02U-N4", "ESP32-C3-WROOM-02U-H4"]
+status = "tested"
+leaves_out = "Wi-Fi and Bluetooth (they start and find nobody), TWAI, UHCI, flash encryption and secure boot, permission checks, cache timing, analog errors, supply current of single peripherals and of the flash"
+model = "ESP32C3"
+
+[[datasheet]]
+title = "ESP32-C3-WROOM-02 & WROOM-02U"
+revision = "v1.7"
+url = "https://www.espressif.com/sites/default/files/documentation/esp32-c3-wroom-02_datasheet_en.pdf"
+sha256 = "622db737a711a75e89185aed850f3854c77d515c32ddf0ba9886653663cfdabe"
+
+[functions]
+EN = ["CHIP_PU", "CHIP_EN"]
+GND = ["EP", "EPAD", "VSS"]
+3V3 = ["VDD", "VCC", "VDD33"]
+GPIO0 = ["IO0", "IO0/*", "GPIO0/*", "XTAL_32K_P"]
+GPIO1 = ["IO1", "IO1/*", "GPIO1/*", "XTAL_32K_N"]
+GPIO2 = ["IO2", "IO2/*", "GPIO2/*"]
+GPIO3 = ["IO3", "IO3/*", "GPIO3/*"]
+GPIO4 = ["IO4", "IO4/*", "GPIO4/*", "MTMS"]
+GPIO5 = ["IO5", "IO5/*", "GPIO5/*", "MTDI"]
+GPIO6 = ["IO6", "IO6/*", "GPIO6/*", "MTCK"]
+GPIO7 = ["IO7", "IO7/*", "GPIO7/*", "MTDO"]
+GPIO8 = ["IO8", "IO8/*", "GPIO8/*"]
+GPIO9 = ["IO9", "IO9/*", "GPIO9/*"]
+GPIO10 = ["IO10", "IO10/*", "GPIO10/*"]
+GPIO18 = ["IO18", "IO18/*", "GPIO18/*", "USB_D-", "USB_DM"]
+GPIO19 = ["IO19", "IO19/*", "GPIO19/*", "USB_D+", "USB_DP"]
+GPIO20 = ["IO20", "IO20/*", "GPIO20/*", "RXD0", "RXD", "U0RXD"]
+GPIO21 = ["IO21", "IO21/*", "GPIO21/*", "TXD0", "TXD", "U0TXD"]
+
+[rules]
+current_ma = { value = [[80, 13, 17, 17], [160, 16, 23, 23]], page = 22, source = "table 6-5, peripheral clocks off: MHz, then mA idle and running, twice because there is one core", quote = ["CPU is running 23 28 160 CPU is idle 16 21", "CPU is running 17 22 80 CPU is idle 13 18"], derived = "the rows of the table for 80 and 160 MHz" }
+radio_ma = { value = 82, page = 22, source = "table 6-4, receiving, peak", quote = "802.11b/g/n, HT20 82" }
+transmit_ma = { value = 345, page = 22, source = "table 6-4, transmitting, peak", quote = "802.11b, 1 Mbps, @20.5 dBm 345" }
+sleep_ua = { value = [130, 5, 1], page = 23, source = "table 6-6, typical: light sleep, deep sleep, EN low", quote = ["Light-sleep VDD_SPI and Wi-Fi are powered down, and all GPIOs are high-impedance 130", "Deep-sleep RTC timer + RTC memory 5", "Power off CHIP_EN is set to low level, the chip is powered off 1"] }
+supply = { value = [3.0, 3.6], page = 21, source = "table 6-2", quote = "VDD33 Power supply voltage 3.0 3.3 3.6 V" }
+flash_mb = { value = 4, page = 3, source = "table 1-1, when the part number names none", quote = "4 MB (Quad SPI) ESP32-C3-WROOM-02-H4" }
+pin_pf = { value = 2, page = 21, source = "DC characteristics, typical; the pads of the module come on top", quote = "CIN Pin capacitance — 2 — pF" }
+
+[[package]]
+footprint = ["", "*ESP32-C3-WROOM-02*"]
+page = 11
+source = "table 3-1, pages 10 and 11: all 19 pads compared with it"
+quote = ["IO4 3 I/O/T GPIO4", "GND 9,19 P Ground", "IO0 18 I/O/T GPIO0"]
+[package.pads]
+1 = "3V3"
+2 = "EN"
+3 = "GPIO4"
+4 = "GPIO5"
+5 = "GPIO6"
+6 = "GPIO7"
+7 = "GPIO8"
+8 = "GPIO9"
+9 = "GND"
+10 = "GPIO10"
+11 = "GPIO20"
+12 = "GPIO21"
+13 = "GPIO18"
+14 = "GPIO19"
+15 = "GPIO3"
+16 = "GPIO2"
+17 = "GPIO1"
+18 = "GPIO0"
+19 = "GND"
+
+[[match]]
+when = [{ id = ["ESP32-C3-WROOM-02-N{flash_mb}*", "ESP32-C3-WROOM-02U-N{flash_mb}*", "ESP32-C3-WROOM-02-H{flash_mb}*", "ESP32-C3-WROOM-02U-H{flash_mb}*"] }]
+
+[[match]]
+when = [{ id = ["ESP32-C3-WROOM-02", "ESP32-C3-WROOM-02U"] }]
