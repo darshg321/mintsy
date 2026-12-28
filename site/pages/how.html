@@ -6,7 +6,7 @@ about: How boardsim gets from a KiCad project and a firmware file to a board tha
 
 <article class="tell wide">
 <section><h2>The wiring comes from the drawing</h2><div>
-<p>boardsim reads the files of KiCad 7 and later by itself and builds the nets as KiCad does. We compared 792 project files with the netlist of KiCad's own command line: 763 are equal, 25 differ only in names of parts that have no number yet, and 4 belong to a test file for SPICE.</p>
+<p>boardsim reads the files of KiCad 7 and later by itself and builds the nets as KiCad does. We compared 914 schematics from KiCad's own demos and tests with the netlist of its command line: 871 are equal, 39 differ only in names of parts that have no number yet, and 4 belong to a test file for SPICE.</p>
 <p>From the board file come the pictures, the copper for the <a href="@/physics.html">physics</a>, and one more check: whether the copper really joins what the schematic says it should.</p>
 <p>The project is only read. What the simulation needs to remember goes into a folder that you choose.</p>
 </div></section>
