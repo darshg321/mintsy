@@ -39,6 +39,7 @@ One process, one thread for the simulation. Rust only, no C or Python dependenci
 | `cortexm` | CPU, NVIC, SysTick, SCB, DWT, FPU; in `library/cores`, for every chip with such a core |
 | `stm32f4` | a module, `library/models/stm32f4`: peripherals, `Soc` (implements `Bus`), `Stm32f4` (implements `Processor`), firmware loader |
 | `review` | judges the layout: limits of makers (`library/makers`), rules by area, common advice |
+| `physics` | what the copper does: resistance, heat, impedance, coupling, supplies over frequency and time, radiation; numbers with range, source and limits, no advice |
 | `msp` | MSP and CLI client for Betaflight over a byte stream |
 | `app` | the `boardsim` binary |
 | `gui` | the desktop app `boardsim-gui` |
