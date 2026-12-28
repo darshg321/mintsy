@@ -475,16 +475,20 @@ impl Stage {
         }
         true
     }
-    /// Keeps the net under the mouse bright, or the chosen one, or none any more.
-    pub fn toggle_highlight(&mut self, board: &Board, chosen: Option<&Thing>) {
+    /// The net under the mouse.
+    pub fn net_here(&self, board: &Board) -> Option<String> {
         let look = |(at, place): (Point, Place)| board.picture.at(at, self.back, SLACK / place.scale, Picks::default());
         let net = match self.pointer.zip(self.view.place).and_then(look) {
             Some(Under::Pad(part, pad)) => board.net_of_pad(part, pad),
             Some(Under::Net(net)) => board.net_of_copper(net),
             _ => None,
         };
+        net.map(|net| board.net_name(net).to_owned())
+    }
+    /// Keeps a net bright, the one under the mouse or the chosen one, or none any more.
+    pub fn toggle_highlight(&mut self, over: Option<String>, chosen: Option<&Thing>) {
         let chosen = if let Some(Thing::Net(name)) = chosen { Some(name.clone()) } else { None };
-        let net = net.map(|net| board.net_name(net).to_owned()).or(chosen);
+        let net = over.or(chosen);
         self.highlight = net.filter(|net| Some(net) != self.highlight.as_ref());
     }
     /// The layers of a board that was looked at before. Nothing is left of the last one.
@@ -586,7 +590,7 @@ impl Stage {
 }
 
 /// A small sign beside the mouse. At once, unlike a tooltip.
-fn tell(ui: &Ui, area: Rect, at: Pos2, title: &str, value: &str, more: &str, c: &Colours) {
+pub(crate) fn tell(ui: &Ui, area: Rect, at: Pos2, title: &str, value: &str, more: &str, c: &Colours) {
     let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("probe")));
     let title = painter.layout_no_wrap(title.to_owned(), theme::strong(), c.ink);
     let value = painter.layout_no_wrap(value.to_owned(), theme::mono(), c.ink);

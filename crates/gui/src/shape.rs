@@ -162,6 +162,8 @@ pub struct Patch {
     pub half: f32,
     /// Left, top, right, bottom.
     pub bounds: [f32; 4],
+    /// The same with fewer corners, for far away.
+    far: Option<Box<Self>>,
 }
 
 pub const NOWHERE: [f32; 4] = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
@@ -175,11 +177,25 @@ pub fn joined(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
 impl Patch {
     /// Areas, each by itself.
     pub fn areas(loops: &[Loop]) -> Self {
-        let mut patch = Self { bounds: NOWHERE, ..Self::default() };
-        for area in loops {
-            patch.area(&[area]);
-        }
-        patch
+        let make = |loops: &[Loop]| {
+            let mut patch = Self { bounds: NOWHERE, ..Self::default() };
+            for area in loops {
+                patch.area(&[area]);
+            }
+            patch
+        };
+        let coarse: Vec<Loop> = loops.iter().map(|area| without_small_corners(area, COARSE, 8)).collect();
+        make(loops).or_far(make(&coarse))
+    }
+    /// `far` is seen from far away, if that saves something.
+    fn or_far(self, far: Self) -> Self {
+        let is_less = far.corners.len() * 4 < self.corners.len() * 3;
+        Self { far: is_less.then(|| Box::new(far)), ..self }
+    }
+    /// The version to draw at so many pixels per millimetre.
+    pub fn at(&self, scale: f32) -> &Self {
+        let is_far = if self.half > 0.0 { self.half * scale < BLUNT } else { COARSE * scale < UNSEEN };
+        self.far.as_deref().filter(|_| is_far).unwrap_or(self)
     }
     /// One area with holes in it: the first loop is its edge.
     pub fn with_holes(loops: &[&Loop]) -> Self {
@@ -192,6 +208,16 @@ impl Patch {
         let mut patch = Self { half: width / 2.0, bounds: NOWHERE, ..Self::default() };
         for line in lines {
             patch.line(line);
+        }
+        patch.or_far(Self::thin_lines(lines, width))
+    }
+
+    /// Thin lines with square ends and pointed corners: letters, wires. They take a third of the corners of round ones, and nobody
+    /// sees the difference.
+    pub fn thin_lines(lines: &[Loop], width: f32) -> Self {
+        let mut patch = Self { half: width / 2.0, bounds: NOWHERE, ..Self::default() };
+        for line in lines {
+            patch.strips(line);
         }
         patch
     }
@@ -219,7 +245,7 @@ impl Patch {
             if corners.len() < 3 {
                 continue;
             }
-            thin_out(&mut corners);
+            corners = without_small_corners(&corners, NOTHING, 32);
             // the inside is to the left of every edge, so that the way out is the same for all
             if (doubled_area(&corners) < 0.0) == (index == 0) {
                 corners.reverse();
@@ -283,6 +309,63 @@ impl Patch {
             is_first = false;
         }
     }
+    fn strips(&mut self, points: &[Point]) {
+        let mut line = points.to_vec();
+        line.dedup();
+        if let [only] = line[..] {
+            return self.capsule(only, only, true);
+        }
+        // where a line nearly turns back, as in an N, its edges cannot follow: there it is two lines
+        let mut start = 0;
+        for index in 1..line.len().saturating_sub(1) {
+            let [a, b, c] = [line[index - 1], line[index], line[index + 1]];
+            if (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]) < -1e-6 {
+                self.strip(&line[start..=index]);
+                start = index;
+            }
+        }
+        self.strip(&line[start..]);
+    }
+    /// Two edges along a line, joined over its ends.
+    fn strip(&mut self, line: &[Point]) {
+        if line.len() < 2 {
+            return;
+        }
+        let bounds = around(line.iter().copied());
+        let half = self.half;
+        self.bounds = joined(self.bounds, [bounds[0] - half, bounds[1] - half, bounds[2] + half, bounds[3] + half]);
+        let along = |a: Point, b: Point| {
+            let length = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+            [(b[0] - a[0]) / length, (b[1] - a[1]) / length]
+        };
+        let base = self.corners.len() as u32;
+        let last = line.len() - 1;
+        for (index, at) in line.iter().enumerate() {
+            let before = (index > 0).then(|| along(line[index - 1], *at));
+            let after = (index < last).then(|| along(*at, line[index + 1]));
+            let left = |way: Point| [way[1], -way[0]];
+            // at an end both corners go on by half the width
+            let (out, on) = match (before, after) {
+                (Some(before), Some(after)) => (between(left(before), left(after)), [0.0, 0.0]),
+                (Some(before), None) => (left(before), before),
+                (None, Some(after)) => (left(after), [-after[0], -after[1]]),
+                (None, None) => return,
+            };
+            for side in [1.0, -1.0] {
+                self.corners.extend([Corner { at: *at, out: [out[0] * side + on[0], out[1] * side + on[1]] }; 2]);
+            }
+        }
+        // of each point: left inside, left outside, right inside, right outside
+        for index in 0..last as u32 {
+            let (a, b) = (base + 4 * index, base + 4 * (index + 1));
+            self.triangles.extend([a, b, a + 2, a + 2, b, b + 2]);
+            self.triangles.extend([a, a + 1, b, b, a + 1, b + 1]);
+            self.triangles.extend([a + 2, a + 3, b + 2, b + 2, a + 3, b + 3]);
+        }
+        for a in [base, base + 4 * last as u32] {
+            self.triangles.extend([a, a + 1, a + 2, a + 2, a + 1, a + 3]);
+        }
+    }
     /// A straight line with a round end, and a round start if wanted.
     fn capsule(&mut self, a: Point, b: Point, round_start: bool) {
         let base = self.corners.len() as u32;
@@ -310,14 +393,20 @@ impl Patch {
     }
 }
 
-/// Leaves out corners that nobody can see: `KiCad` writes a round edge of a plane with many more than it takes.
-fn thin_out(corners: &mut Loop) {
-    /// In millimetres.
-    const NOTHING: f32 = 0.003;
+/// In millimetres: what is nothing however near one looks, and what is nothing from far away.
+const NOTHING: f32 = 0.003;
+const COARSE: f32 = 0.03;
+/// In pixels: how large that may get, and a radius that nobody sees as round.
+const UNSEEN: f32 = 0.3;
+const BLUNT: f32 = 1.0;
+
+/// Leaves out corners that nobody can see: `KiCad` writes a round edge of a plane with many more than it takes. Areas with fewer than
+/// `least` stay as they are.
+fn without_small_corners(corners: &[Point], nothing: f32, least: usize) -> Loop {
     /// Corners in a row that may go.
     const MOST: usize = 12;
-    if corners.len() < 32 {
-        return;
+    if corners.len() < least {
+        return corners.to_vec();
     }
     // cuts to holes are found by their corners, which have to stay
     let key = |p: &Point| (p[0].to_bits(), p[1].to_bits());
@@ -328,14 +417,14 @@ fn thin_out(corners: &mut Loop) {
     for next in 2..corners.len() {
         let here = next - 1;
         let chord = [corners[last], corners[next]];
-        let is_seen = |at: usize| distance(&chord, corners[at]) > NOTHING;
+        let is_seen = |at: usize| distance(&chord, corners[at]) > nothing;
         if twice.contains(&key(&corners[here])) || here - last >= MOST || (last + 1..next).any(is_seen) {
             kept.push(corners[here]);
             last = here;
         }
     }
     kept.push(corners[corners.len() - 1]);
-    *corners = kept;
+    kept
 }
 
 fn doubled_area(corners: &[Point]) -> f32 {
@@ -388,6 +477,43 @@ pub fn distance(line: &[Point], p: Point) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn from_far_away_there_are_fewer_corners_in_the_same_place() {
+        let round: Loop = (0..60).map(|i| (i as f32 / 60.0 * std::f32::consts::TAU).sin_cos()).map(|(y, x)| [x, y]).collect();
+        let area = Patch::areas(&[round]);
+        let line = Patch::lines(&[vec![[0.0, 0.0], [4.0, 0.0], [4.0, 3.0]]], 0.2);
+        for (patch, near, far) in [(&area, 20.0, 5.0), (&line, 20.0, 5.0)] {
+            assert_eq!(patch.at(near).corners.len(), patch.corners.len());
+            let coarse = patch.at(far);
+            assert!(coarse.corners.len() * 4 < patch.corners.len() * 3, "{} of {}", coarse.corners.len(), patch.corners.len());
+            for (a, b) in patch.bounds.iter().zip(coarse.bounds) {
+                assert!((a - b).abs() <= COARSE, "{:?} {:?}", patch.bounds, coarse.bounds);
+            }
+        }
+        // a pad with four corners is as simple as it gets
+        let pad = Patch::areas(&[vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]]);
+        assert_eq!(pad.at(1.0).corners.len(), pad.corners.len());
+    }
+
+    #[test]
+    fn thin_lines_are_as_wide_everywhere() {
+        // an N: up, down across, up again
+        let letter = vec![[0.0, 0.0], [0.0, -2.0], [1.2, 0.0], [1.2, -2.0]];
+        let patch = Patch::thin_lines(&[letter], 0.2);
+        assert_eq!(patch.corners.len(), 3 * 8, "three pieces with two ends each");
+        let turned = Patch::thin_lines(&[vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]], 0.2);
+        assert_eq!(turned.corners.len(), 12, "a right angle is one piece");
+        for patch in [&patch, &turned] {
+            // both edges of a piece are the width of the line apart, measured across it
+            for [one, _, other, _] in patch.corners.as_chunks::<4>().0 {
+                assert_eq!(one.at, other.at);
+                let apart = (one.out[0] - other.out[0]).hypot(one.out[1] - other.out[1]);
+                assert!((1.99..=2.83).contains(&apart), "{apart}");
+            }
+        }
+        assert!(!Patch::thin_lines(&[vec![[1.0, 1.0], [1.0, 1.0]]], 0.2).corners.is_empty(), "a dot");
+    }
 
     fn size(patch: &Patch) -> f32 {
         // without the strips along the edges, whose triangles have odd corners
@@ -459,7 +585,7 @@ mod tests {
         let circle: Loop =
             (0..400).map(|i| (i as f32 / 400.0 * std::f32::consts::TAU).sin_cos()).map(|(y, x)| [5.0 * x, 5.0 * y]).collect();
         let mut thin = circle.clone();
-        thin_out(&mut thin);
+        thin = without_small_corners(&thin, NOTHING, 32);
         assert!(thin.len() < 150, "{}", thin.len());
         let closed: Loop = thin.iter().chain(&thin[..1]).copied().collect();
         assert!(circle.iter().all(|p| distance(&closed, *p) < 0.0035));

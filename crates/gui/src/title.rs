@@ -25,6 +25,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         name(app, ui);
         if app.board.is_some() {
             time(app, ui);
+            crate::middle::tabs(app, ui);
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if icons::button(ui, Icon::Close, "Close the window and switch the board off", "", false).clicked() {

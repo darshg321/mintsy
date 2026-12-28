@@ -1,5 +1,6 @@
 //! A board as it was built, and as it is now. Made on the thread that follows the board; the window only reads it.
 use crate::picture::Picture;
+use crate::schematic::Drawn;
 use board::{BoardSpec, Ns, PartSpec, PinSpec, Screen};
 use control::{Live, Terminal};
 use serde_json::{Map, Value, json};
@@ -15,6 +16,10 @@ pub struct Board {
     pub generation: u64,
     pub spec: Arc<BoardSpec>,
     pub picture: Arc<Picture>,
+    /// `None` for a project that is only a board.
+    pub schematic: Option<Arc<Drawn>>,
+    /// Nets of the schematic as nets of the board: a fault can have joined two of them.
+    pub sheet_nets: Vec<Option<usize>>,
     pub settings: BTreeMap<String, Vec<Setting>>,
     pub controls: Vec<Control>,
     pub plugs: Vec<Plug>,
@@ -95,7 +100,14 @@ fn texts(value: &Value) -> Vec<String> {
 
 impl Board {
     /// From the results of the commands `board`, `settings` and `controls`.
-    pub fn new(name: &str, live: &Live, picture: Arc<Picture>, about: &Value, settings: &Value, controls: &Value) -> Self {
+    pub fn new(
+        name: &str,
+        live: &Live,
+        (picture, schematic): (Arc<Picture>, Option<Arc<Drawn>>),
+        about: &Value,
+        settings: &Value,
+        controls: &Value,
+    ) -> Self {
         let spec = live.spec.clone();
         let parts: HashMap<_, _> = spec.parts.iter().enumerate().map(|(i, part)| (part.reference.clone(), i)).collect();
         let nets: HashMap<_, _> = spec.nets.iter().enumerate().map(|(i, net)| (net.clone(), i)).collect();
@@ -115,6 +127,7 @@ impl Board {
             }
             nets.get(net).copied()
         };
+        let sheet_nets = schematic.iter().flat_map(|drawn| &drawn.nets).map(|net| now(net)).collect();
         let copper = picture.nets.iter().map(|net| now(net)).collect();
         let pads = picture.parts.iter().map(|drawn| {
             let part = parts.get(&drawn.name).map(|part| &spec.parts[*part]);
@@ -151,6 +164,8 @@ impl Board {
             nets,
             spec,
             picture,
+            schematic,
+            sheet_nets,
         }
     }
 

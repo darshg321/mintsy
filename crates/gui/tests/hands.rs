@@ -7,6 +7,7 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use gui::app::App;
+use gui::middle::Middle;
 use gui::shelf::Shelf;
 use gui::stage::Thing;
 use std::path::{Path, PathBuf};
@@ -553,6 +554,60 @@ fn the_ruler_measures_and_the_bar_says_where_the_mouse_is() {
     assert!(bench.app().chosen.is_none(), "the clicks were for the ruler");
     bench.key(Modifiers::NONE, Key::Escape);
     assert!(bench.app().stage.ruler.is_none());
+}
+
+/// A small project with sheets on sheets, and a board file.
+fn with_sheets() -> Bench {
+    let mut bench = Bench::empty(Shelf::none());
+    let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kicad/tests/files/kicad10/small.kicad_sch");
+    bench.app_mut().look(&project.to_string_lossy());
+    bench.wait("the board", |app| app.board.is_some());
+    bench
+}
+#[test]
+fn board_and_schematic_show_the_same_thing() {
+    let mut bench = with_sheets();
+    assert_eq!(bench.app().middle(), Middle::Board);
+    bench.key(CTRL, Key::Num2);
+    bench.pass(20);
+    assert!(bench.app().middle() == Middle::Schematic && bench.app().on_sheets);
+    let board = bench.app().board.clone().unwrap();
+    let pages = &board.schematic.as_ref().unwrap().pages;
+    // the tree of the sheets
+    bench.key(CTRL, Key::B);
+    bench.pass(20);
+    let inner = pages.iter().position(|page| page.parent.is_some()).unwrap();
+    let names = bench.harness.query_all_by_label(&format!("Sheet {}", pages[inner].name)).next().unwrap().rect().center();
+    bench.click(names);
+    assert_eq!(pages[bench.app().sheets.now_open()].name, pages[inner].name);
+    // and back to where its box is
+    let open = bench.app().sheets.now_open();
+    bench.key(Modifiers::ALT, Key::Backspace);
+    assert_eq!(Some(bench.app().sheets.now_open()), pages[open].parent);
+    // a part that is chosen anywhere is found on its sheet
+    let (sheet, part) = pages
+        .iter()
+        .enumerate()
+        .filter(|(sheet, _)| *sheet != bench.app().sheets.now_open())
+        .find_map(|(sheet, page)| Some((sheet, page.symbols.iter().find(|symbol| symbol.is_part)?.name.clone())))
+        .unwrap();
+    let all: Vec<usize> = board.schematic.as_ref().unwrap().sheets_with(&part).collect();
+    assert!(all.contains(&sheet));
+    bench.app_mut().choose(Some(Thing::part(&part)));
+    bench.pass(20);
+    assert!(all.contains(&bench.app().sheets.now_open()), "{part} is on {all:?}");
+    // side by side, keys are for the one that the mouse is over
+    bench.key(CTRL, Key::Num3);
+    bench.pass(20);
+    let window = bench.harness.ctx.content_rect();
+    for (x, is_schematic) in [(0.45, false), (0.7, true)] {
+        bench.harness.event(Event::PointerMoved(egui::pos2(window.width() * x, window.center().y)));
+        bench.pass(20);
+        assert_eq!(bench.app().on_sheets, is_schematic, "at {x}");
+        let before = bench.app().stage.view.place.unwrap().scale;
+        bench.key(Modifiers::NONE, Key::Plus);
+        assert_eq!(bench.app().stage.view.place.unwrap().scale > before, !is_schematic);
+    }
 }
 
 #[test]

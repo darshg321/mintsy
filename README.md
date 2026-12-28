@@ -40,6 +40,10 @@ The board fills the window and is what you use. Everything else is closed until 
 - The wheel zooms to the pointer, any button drags, two fingers move. `Home` shows the whole board, `F` turns it over.
 - `` ` `` keeps the net under the mouse bright and dims the rest. `Ctrl+L` shows, dims and hides layers, and gives nets a colour.
 - `Ctrl+Shift+M` is the ruler, `Space` measures from the point under the mouse, `Ctrl+U` changes between millimetres and mils.
+- `Ctrl+1` is the board, `Ctrl+2` its schematic with the voltages at the nets and the currents at the parts, `Ctrl+3` both side by side. What is
+  chosen in one is chosen in the other. The list at the left has the sheets, a double click on a box opens its sheet, `Alt+Backspace` goes back.
+- "Review" in the dock below judges the layout and marks its places on the board: what matters here, what of the usual advice does not, and
+  whether JLCPCB, PCBWay or another maker can make it.
 - `Ctrl+F` finds parts, nets and pins, `Ctrl+Shift+P` everything that can be done, with its key.
 - `F5` runs and pauses, `F8` goes to the next problem, `Escape` closes. A right click on a problem ignores it for this project.
 - `Ctrl+B`, `Ctrl+J` and `Ctrl+Alt+B` open the docks at the left, below and at the right. `F1` opens the menu with all of this.

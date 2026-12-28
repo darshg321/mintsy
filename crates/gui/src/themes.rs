@@ -1,6 +1,7 @@
 //! Themes: tables of colours in files like those in `themes/`, which come with the program. A user copies one into
 //! `~/.config/boardsim/themes/` and changes it; it is read again as soon as it is saved. Whatever colours it has, what is
 //! written can be read: a colour that is too close to its ground is made lighter or darker until it is not.
+use crate::schematic::Inks;
 use crate::theme::{Coat, Colours, coat_of, contrast, light, mix};
 use eframe::egui::Color32;
 use serde_json::Value;
@@ -64,6 +65,12 @@ impl Theme {
         let (ground, panel, field, hover, chosen) = (own("ground")?, own("panel")?, own("field")?, own("hover")?, own("chosen")?);
         let grounds = [ground, panel, field, hover];
         let text_colour = |key: &str| own(key).map(|colour| on(colour, &grounds, light(panel) < 0.18));
+        let ink = on(own("ink")?, &[ground, panel, field, hover, chosen], light(panel) < 0.18);
+        let (dim, warning) = (text_colour("dim")?, text_colour("warning")?);
+        let of_sheet = |key: &str| match &table["sheet"][key] {
+            Value::Null => Ok(None),
+            _ => colour("sheet", key).map(Some),
+        };
         let colours = Colours {
             ground,
             panel,
@@ -71,11 +78,12 @@ impl Theme {
             hover,
             chosen,
             line: own("line")?,
-            ink: on(own("ink")?, &[ground, panel, field, hover, chosen], light(panel) < 0.18),
-            dim: text_colour("dim")?,
+            ink,
+            dim,
             accent: text_colour("accent")?,
             error: text_colour("error")?,
-            warning: text_colour("warning")?,
+            warning,
+            sheet: Inks::new(&of_sheet, [ground, panel, ink, dim, warning])?,
         };
         let board = coat_of(colour("board", "mask")?, Some(colour("board", "silk")?), Some(colour("board", "pad")?));
         Ok(Self { name, dark, colours, board, file: None, text: text.to_owned() })
@@ -132,6 +140,10 @@ mod tests {
             assert!(contrast(c.ink, c.chosen) >= READABLE, "{}", theme.name);
             // problems are told apart by their shape as well, but they should not look like links either
             assert!(c.error != c.accent && c.warning != c.accent && c.error != c.warning, "{}", theme.name);
+            for (what, ink, ground) in c.sheet.written() {
+                let ratio = contrast(ink, ground);
+                assert!(ratio >= READABLE, "{}: {what} on a sheet is {ratio:.1}", theme.name);
+            }
             let board = &theme.board;
             for (what, ink, least) in
                 [("pads", board.pad, 3.0), ("what is chosen", board.pick, 3.0), ("silkscreen", board.silk, 1.8)]
