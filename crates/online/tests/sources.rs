@@ -33,6 +33,7 @@ const APART: &[&str] = &[
     "crates/usb/src/vhci.rs",
     "crates/usb/src/sleep.rs",
     "crates/usb/src/pace.rs",
+    "crates/usb/src/watchdog.rs",
     "crates/gui/src/link.rs",
     "crates/gui/src/main.rs",
     "crates/gui/src/report.rs",
