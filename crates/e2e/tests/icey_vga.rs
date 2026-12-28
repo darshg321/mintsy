@@ -104,6 +104,7 @@ fn six_effects_from_the_crystal_of_the_usb_chip() {
         let colour = |c: &[u8]| format!("{:02x}\n", level(c[0], 7.0) << 5 | level(c[1], 7.0) << 2 | level(c[2], 3.0));
         let shot = scratch().join(format!("icey-vga/shot{presses}.hex"));
         std::fs::write(&shot, screen.rgb.chunks(3).map(colour).collect::<String>()).unwrap();
+        // it stops at a frame that is the same
         let run =
             Command::new(&bench).arg(format!("+shot={}", shot.display())).arg(format!("+presses={presses}")).output().unwrap();
         let text = String::from_utf8_lossy(&run.stdout).into_owned();

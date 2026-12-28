@@ -54,6 +54,9 @@ pub fn measure(world: &mut World, args: &Args) -> Result {
         let mut result = json!({
             "part": part, "watts": rounded(reading.watts), "celsius": reading.celsius.round(), "pins": pins, "time": now,
         });
+        if world.supplies().contains(&part) {
+            result["celsius"] = Value::Null; // the estimate is for chips on a board
+        }
         let is_unknown = |own: &str| own == part && reading.powered && reading.watts.abs() < NOTHING_WATTS;
         if !without_figures(world, is_unknown).is_empty() {
             result["note"] = json!("the library has no figure for what this chip itself takes from its supply");
@@ -139,13 +142,15 @@ pub fn consumption(world: &mut World, args: &Args) -> Result {
 fn account(world: &mut World, sums: &BTreeMap<String, Sum>, time: Ns, full: bool) -> Value {
     let value = |part: &str| world.loaded.spec.parts.iter().find(|own| own.reference == part).map(|own| own.value.clone());
     let mut sources = Vec::new();
+    let mut charged = Vec::new();
     let mut sinks = Vec::new();
     for (part, sum) in sums {
         let watts = sum.watts / sum.count;
-        if watts < 0.0 && world.supplies().contains(part) {
-            let (volts, amps) = (rounded(sum.volts / sum.count), rounded(sum.amps / sum.count));
-            sources
-                .push((part, json!({ "part": part, "is": value(part), "volts": volts, "amps": amps, "watts": rounded(-watts) })));
+        if world.supplies().contains(part) {
+            // what a battery is charged with stays in it, but not as heat
+            let (volts, amps) = (rounded(sum.volts / sum.count), rounded(sum.amps.abs() / sum.count));
+            let line = json!({ "part": part, "is": value(part), "volts": volts, "amps": amps, "watts": rounded(watts.abs()) });
+            if watts <= 0.0 { sources.push((part, line)) } else { charged.push(line) }
         } else {
             let celsius = (sum.celsius / sum.count).round();
             sinks.push((watts, json!({ "part": part, "is": value(part), "watts": rounded(watts), "celsius": celsius })));
@@ -173,6 +178,9 @@ fn account(world: &mut World, sums: &BTreeMap<String, Sum>, time: Ns, full: bool
         let names = unknown.join(", ");
         result["not_counted"] =
             json!(format!("the library has no figure for what these chips take, so the board needs more: {names}"));
+    }
+    if !charged.is_empty() {
+        result["being_charged"] = charged.into();
     }
     if !batteries.is_empty() {
         let key = if unknown.is_empty() { "hours_of_battery_at_this_rate" } else { "hours_of_battery_at_most" };

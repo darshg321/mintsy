@@ -228,14 +228,14 @@ fn merge_plug(plug: &mut Plug, table: PlugTable) -> Result<()> {
 }
 
 fn check_plug(plug: &Plug) -> Result<()> {
-    let plugs = || models::all().filter(|m| m.external).map(|m| m.name).collect::<Vec<_>>().join(", ");
     let model = match models::need(&plug.model) {
-        Ok(model) if model.external => model,
+        // also a button, a LED or a resistor that somebody holds to a header with wires
+        Ok(model) if !model.processor => model,
         // there is one, and it says why it cannot be used
         Err(why) if loader::promised(&plug.model) => bail!("{why}"),
-        _ => bail!("'{}' is not a plug-in model. There are: {}", plug.model, plugs()),
+        _ => bail!("'{}' is nothing that can be plugged in; `plugs` lists what there is", plug.model),
     };
-    if let Some(role) = plug.wires.keys().find(|role| !model.roles.contains(&role.as_str())) {
+    if let Some(role) = plug.wires.keys().find(|role| !model.roles.is_empty() && !model.roles.contains(&role.as_str())) {
         bail!("{} has no wire {role}. It has: {}", model.name, model.roles.join(", "));
     }
     Ok(())

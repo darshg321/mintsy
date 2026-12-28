@@ -37,8 +37,16 @@ struct Child {
     changed: (u16, u16),
 }
 
-/// Fills an empty card. Returns the number of files.
+/// Fills an empty card with the files of a folder. Returns their number.
 pub fn from_folder(store: &mut Store, folder: &Path) -> Result<usize, String> {
+    fill(store, &list(folder)?)
+}
+/// An empty file system, as on a card from the shop.
+pub fn format(store: &mut Store) -> Result<(), String> {
+    fill(store, &[]).map(|_| ())
+}
+
+fn fill(store: &mut Store, children: &[Child]) -> Result<usize, String> {
     let total = store.sectors().saturating_sub(PARTITION);
     // the biggest clusters that still make it a FAT32, up to the 32 kB that cards use
     let cluster = [64, 32, 16, 8, 4, 2, 1].into_iter().find(|size| total / size > CLUSTERS_MIN + 1024);
@@ -48,9 +56,8 @@ pub fn from_folder(store: &mut Store, folder: &Path) -> Result<usize, String> {
     let data = PARTITION + RESERVED + 2 * table_sectors;
     let clusters = (total - RESERVED - 2 * table_sectors) / cluster;
     let mut volume = Volume { store, cluster, data, clusters, table: vec![0x0FFF_FFF8, END], files: 0 };
-    let children = list(folder)?;
-    let root = volume.allocate(folder_bytes(&children, true))?;
-    volume.fill_folder(&children, root, None)?;
+    let root = volume.allocate(folder_bytes(children, true))?;
+    volume.fill_folder(children, root, None)?;
     let used = volume.table.len() as u64;
     let files = volume.files;
 
