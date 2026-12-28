@@ -641,15 +641,19 @@ impl Part for Logic {
         }
     }
 
-    fn on_bits(&mut self, ctx: &mut Ctx, clock: PinId, data: &[(PinId, u8)], mode: u8, out: &mut Vec<(PinId, u8)>) -> bool {
-        let Some(clock) = self.node_at(clock) else { return false };
-        if self.users.is_empty() || self.now != self.before || !self.clocks_in.is_empty() {
-            return false;
-        }
+    fn takes_bits(&mut self, _ctx: &mut Ctx, clock: PinId, mode: u8) -> bool {
+        // the first byte after a change of the mode goes edge by edge, and so does everything that a gate passes on within the bit
+        let passes_on = |node: usize| self.followers(node).iter().any(|(output, _)| self.nodes[*output].pin.is_some());
+        let inputs = self.nodes.iter().enumerate().filter(|(_, node)| node.is_input && node.pin.is_some());
+        let rests = self.now == self.before && self.clocks_in.is_empty() && !self.users.is_empty();
+        let clock = self.node_at(clock).filter(|node| self.nodes[*node].by_edge && self.now[*node] == (mode & 2 != 0));
+        rests
+            && clock.is_some()
+            && !inputs.into_iter().any(|(index, node)| (node.by_edge || Some(index) == clock) && passes_on(index))
+    }
+    fn on_bits(&mut self, ctx: &mut Ctx, clock: PinId, data: &[(PinId, u8)], mode: u8, out: &mut Vec<(PinId, u8)>) {
+        let Some(clock) = self.node_at(clock) else { return };
         let (idle, late) = (mode & 2 != 0, mode & 1 != 0);
-        if self.now[clock] != idle {
-            return false; // the first byte after a change of the mode goes edge by edge
-        }
         self.was_driven.clone_from(&self.driven);
         let outputs = self.nodes.iter().enumerate().filter(|(_, node)| node.is_output);
         let first = out.len();
@@ -689,7 +693,6 @@ impl Part for Logic {
                 self.drive(ctx, pin, node.side, level);
             }
         }
-        true
     }
 
     fn on_timer(&mut self, ctx: &mut Ctx, token: u32) {

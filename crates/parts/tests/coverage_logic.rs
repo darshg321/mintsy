@@ -182,7 +182,7 @@ fn a_byte_is_as_good_as_its_edges() {
     let second = "ABCDEFGH".chars().fold(nets, |line, bit| line.replace(&format!("Q{bit}=Q{bit}"), &format!("Q{bit}=/N{bit}")));
     let far: Vec<String> = "ABCDEFGH".chars().map(|bit| format!("/N{bit}")).collect();
     let mut words: Vec<String> =
-        ["SRCLK", "RCLK", "SER", "OE", "SRCLR", "END"].iter().chain(&OUTPUTS).map(|n| format!("{n}={n}")).collect();
+        ["SRCLK", "RCLK", "SER", "OE", "SRCLR", "QHS", "END"].iter().chain(&OUTPUTS).map(|n| format!("{n}={n}")).collect();
     words.extend(far.iter().map(|net| format!("{net}={net}")));
     words.push("EAR=SRCLK".into());
     let far: Vec<&str> = far.iter().map(String::as_str).collect();

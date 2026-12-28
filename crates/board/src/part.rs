@@ -33,13 +33,15 @@ pub trait Part {
     /// The video signal at this pin appeared, changed or vanished. Read it with `ctx.video(pin)`.
     fn on_video(&mut self, _ctx: &mut Ctx, _pin: PinId) {}
     fn on_sound(&mut self, _ctx: &mut Ctx, _pin: PinId, _sound: &Sound) {}
-    /// A byte that an SPI master clocks over the wires of this part, all at once, for a part that would otherwise hear its sixteen edges
-    /// (`want_edges`). `data` has the bits, highest first, at every pin of the part that gets any; all others keep their level. The part
-    /// adds to `out` what came out of its own pins meanwhile, as they were just before the edge at which everybody takes a bit. `false`:
-    /// it needs the edges.
-    fn on_bits(&mut self, _ctx: &mut Ctx, _clock: PinId, _data: &[(PinId, u8)], _mode: u8, _out: &mut Vec<(PinId, u8)>) -> bool {
+    /// Whether the next byte that an SPI master clocks into this pin may come through `on_bits`. Only for parts that would otherwise hear
+    /// its sixteen edges (`want_edges`), and only if nothing at their pins follows within a bit.
+    fn takes_bits(&mut self, _ctx: &mut Ctx, _clock: PinId, _mode: u8) -> bool {
         false
     }
+    /// A byte that an SPI master clocks over the wires of this part, all at once. `data` has the bits, highest first, at every pin of the
+    /// part that gets any; all others keep their level. The part adds to `out` what came out of its own pins meanwhile, as they were just
+    /// before the edge at which everybody takes a bit.
+    fn on_bits(&mut self, _ctx: &mut Ctx, _clock: PinId, _data: &[(PinId, u8)], _mode: u8, _out: &mut Vec<(PinId, u8)>) {}
     /// The voltage at a pin watched with `ctx.watch_volts` changed. Once per settled change of the board, so when pins move
     /// together `ctx.volts` gives the new voltage of all of them. Not while the part has no power.
     fn on_volts(&mut self, _ctx: &mut Ctx, _pin: PinId, _volts: Option<f64>) {}
