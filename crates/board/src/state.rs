@@ -430,22 +430,23 @@ impl Core {
             |(a, b, _): &&(u32, u32, f64)| (*a == net && self.solver.is_ground(*b)) || (*b == net && self.solver.is_ground(*a));
         self.capacitors.iter().filter(to_ground).map(|(.., farads)| farads).sum()
     }
+    /// Also behind the resistor that many designs have at the output of the amplifier, to spare the crystal.
     pub fn crystal_hz(&self, pin: PinId) -> Option<f64> {
         self.own_crystal_hz(pin).or_else(|| self.clock_at(pin).map(crate::Clock::hz))
     }
     fn own_crystal_hz(&self, pin: PinId) -> Option<f64> {
-        let net = self.net(pin);
+        let wire = self.signal(pin);
         let part = self.pins[pin.0 as usize].part;
         self.crystals.iter().find_map(|(a, b, hz)| {
-            let far = match net {
+            let far = match wire {
                 NONE => return None,
-                n if n == *a => *b,
-                n if n == *b => *a,
+                n if n == self.paths.signal_of(*a) => self.paths.signal_of(*b),
+                n if n == self.paths.signal_of(*b) => self.paths.signal_of(*a),
                 _ => return None,
             };
             // it only oscillates if the chip's amplifier sees both electrodes
-            let returns = self.solver.net_pins.of(far).iter().any(|p| *p != pin.0 && self.pins[*p as usize].part == part);
-            (far != net && returns && *hz > 0.0).then_some(*hz)
+            let returns = self.paths.signal_pins.of(far).iter().any(|p| *p != pin.0 && self.pins[*p as usize].part == part);
+            (far != wire && returns && *hz > 0.0).then_some(*hz)
         })
     }
 }

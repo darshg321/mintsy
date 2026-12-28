@@ -168,3 +168,87 @@ fn a_line_that_is_let_go_rises_by_its_resistor() {
     let loud = |held: &[(usize, f64)]| highest(&wiring.answer(pads[0], 30.0, 1e-9, held).unwrap().victims[0].volts);
     assert!(loud(&[(pads[2], 30.0)]) < 0.7 * loud(&[]));
 }
+
+#[test]
+fn a_pair_with_its_termination_has_an_open_eye() {
+    // two traces of 100 mm side by side; 100 ps edges and bits of 2 ns, first with 50 Ω at the ends and then without anything
+    let layout = board(&two(0.2));
+    let copper = Copper::new(&layout);
+    let lines = Lines::new(&copper);
+    let nets = [copper.net("A").unwrap(), copper.net("B").unwrap()];
+    let pad = |reference: &str| copper.pad(reference, "1").unwrap();
+    let pins: Vec<Pin> = ["A1", "A2", "B1", "B2"].map(|name| Pin { pad: pad(name), farad: 0.5e-12, ohms: None }).to_vec();
+    let wiring = Wiring::new(&lines, &nets, &pins, &[]);
+    let look = |held: &[(usize, f64)]| {
+        wiring.pair_eye((pad("A1"), pad("B1")), (pad("A2"), pad("B2")), 50.0, 100e-12, held, 2e-9).unwrap()
+    };
+    let ended = look(&[(pad("A2"), 50.0), (pad("B2"), 50.0)]);
+    assert!(ended.height > 0.9 && ended.width > 0.85, "{ended:?}");
+    // drivers of 10 Ω into an open end: the echoes stand against the bits
+    let bare = wiring.pair_eye((pad("A1"), pad("B1")), (pad("A2"), pad("B2")), 10.0, 100e-12, &[], 0.7e-9).unwrap();
+    assert!(bare.height < 0.5, "{bare:?}");
+}
+
+#[test]
+fn a_trace_on_the_next_layer_is_disturbed() {
+    // three layers with 0.2 mm between them, ground at the back: 60 mm of A at the front, and of B behind it, drawn the other way around
+    let head = r#"(kicad_pcb (version 20241229) (general (thickness 0.5))
+        (layers (0 "F.Cu" signal) (4 "In1.Cu" signal) (2 "B.Cu" signal)) (net 0 "") (net 1 "A") (net 2 "GND") (net 3 "B")
+        (setup (stackup (layer "F.Cu" (type "copper") (thickness 0.035)) (layer "dielectric 1" (type "core") (thickness 0.2) (epsilon_r 4.4) (loss_tangent 0.02))
+            (layer "In1.Cu" (type "copper") (thickness 0.035)) (layer "dielectric 2" (type "prepreg") (thickness 0.2) (epsilon_r 4.4) (loss_tangent 0.02))
+            (layer "B.Cu" (type "copper") (thickness 0.035))))
+        (zone (net 2) (net_name "GND") (layer "B.Cu") (polygon (pts (xy -10 -10) (xy 70 -10) (xy 70 10) (xy -10 10)))
+        (filled_polygon (layer "B.Cu") (pts (xy -10 -10) (xy 70 -10) (xy 70 10) (xy -10 10))))"#;
+    let through = |reference: &str, x: f64, y: f64, net: &str| {
+        format!(
+            r#"(footprint "P" (layer "F.Cu") (at {x} {y}) (property "Reference" "{reference}") (pad "1" thru_hole circle (at 0 0) (size 0.4 0.4) (drill 0.2) (layers "*.Cu") (net {net})))"#
+        )
+    };
+    let behind = |y: f64| format!(r#"(segment (start 61 {y}) (end -1 {y}) (width 0.2) (layer "In1.Cu") (net 3))"#);
+    let disturbance = |y: f64| {
+        let parts = [
+            pad("A1", 0.0, 0.0, "1 \"A\""),
+            pad("A2", 60.0, 0.0, "1 \"A\""),
+            through("B1", 61.0, y, "3 \"B\""),
+            through("B2", -1.0, y, "3 \"B\""),
+        ];
+        let layout =
+            Layout::parse(&format!("{head}{}{}{})", parts.concat(), track((0.0, 0.0), (60.0, 0.0), 1), behind(y))).unwrap();
+        let copper = Copper::new(&layout);
+        let lines = Lines::new(&copper);
+        let nets = [copper.net("A").unwrap(), copper.net("B").unwrap()];
+        let pads = ["A1", "A2", "B1", "B2"].map(|name| copper.pad(name, "1").unwrap());
+        let pins = pads.map(|pad| Pin { pad, farad: 1e-12, ohms: None });
+        let wiring = Wiring::new(&lines, &nets, &pins, &[]);
+        let answer = wiring.answer(pads[0], 30.0, 0.5e-9, &[(pads[2], 50.0)]).unwrap();
+        let most = |victim: &Arrival| victim.volts.iter().fold(0.0f32, |most, volts| most.max(volts.abs()));
+        answer.victims.iter().map(most).fold(0.0, f32::max)
+    };
+    // right behind it a good part of the edge, some millimetres aside next to nothing
+    let (behind, aside) = (disturbance(0.0), disturbance(3.0));
+    assert!(behind > 0.08 && behind < 0.8 && aside < 0.02, "{behind} {aside}");
+}
+
+#[test]
+#[ignore = "times the board file named by BOARD"]
+fn how_long_a_board_takes() {
+    let start = std::time::Instant::now();
+    let layout = Layout::load(std::path::Path::new(&std::env::var("BOARD").unwrap())).unwrap();
+    println!("read {:?}", start.elapsed());
+    let copper = Copper::new(&layout);
+    println!("copper {:?}", start.elapsed());
+    let lines = Lines::new(&copper);
+    // all nets without areas
+    let nets: Vec<usize> =
+        (1..layout.nets.len()).filter(|net| copper.nets[*net].areas.is_empty() && !copper.nets[*net].tracks.is_empty()).collect();
+    for net in &nets {
+        for track in &copper.nets[*net].tracks {
+            lines.around(*track);
+        }
+    }
+    println!("around, on one processor {:?}", start.elapsed());
+    lines.prepare(&nets);
+    println!("{} sections {:?}", lines.sections(), start.elapsed());
+    let wiring = Wiring::new(&lines, &nets, &[], &[]);
+    println!("{} nets, {} couplings {:?}", nets.len(), wiring.couplings.len(), start.elapsed());
+}

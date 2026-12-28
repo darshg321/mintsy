@@ -347,6 +347,70 @@ fn programs_find_their_processors() {
     assert!(none.programs.is_empty() && codes(&none).contains(&"program"), "{:?}", none.checks);
 }
 
+/// A Raspberry Pi Pico on a carrier: its parts are on the board, reached under its name.
+#[test]
+fn a_module_brings_its_parts() {
+    let pads: Pads =
+        &[("1", "GPIO0", "/TX"), ("3", "GND", "GND"), ("39", "VSYS", "+BATT"), ("36", "3V3", "+3V3"), ("8", "GND", "/OTHER")];
+    let netlist = netlist(vec![part("U5", "RaspberryPi_Pico", "MCU_Module:RaspberryPi_Pico", "", pads)]);
+    let library = Library::built_in().unwrap();
+    let build = |harness: &Harness, faults: &[&str]| {
+        let faults: Vec<String> = faults.iter().map(|text| (*text).to_owned()).collect();
+        super::build(library, harness, netlist.clone(), BTreeMap::new(), &faults)
+    };
+    let built = build(&Harness::default(), &[]).unwrap();
+    assert_eq!(built.spec.processors, ["U5/U1"]);
+    assert_eq!(net(&built, "U5/U1", "GPIO0"), "/TX");
+    assert_eq!(net(&built, "U5/U2", "VIN"), "+BATT");
+    // two pads called GND are one conductor in the module, and so are the nets that they are on
+    assert_eq!(net(&built, "U5/U1", "GND"), net(&built, "U5", "GND"));
+    assert!(!built.spec.nets.contains(&"/OTHER".to_owned()));
+    // what does not leave the module has its name
+    assert_eq!(net(&built, "U5/U1", "XIN"), "U5/XIN");
+    assert_eq!(net(&built, "U5/D2", "A"), "U5/LED_A");
+    let unknown: Vec<_> =
+        built.coverage.iter().filter(|part| part.status == Status::Unmodelled).map(|part| &part.reference).collect();
+    assert!(unknown.is_empty(), "{unknown:?}");
+    // a pad that is not soldered cuts the board off, not the module; faults reach the inside too
+    let cut = build(&Harness::default(), &["cut U5.1", "remove U5/D2"]).unwrap();
+    assert_ne!(net(&cut, "U5/U1", "GPIO0"), "/TX");
+    assert!(!cut.spec.parts.iter().any(|part| part.reference == "U5/D2"));
+    // a cable goes into the socket on the module
+    let wires = [("VBUS", "U5/J1.VBUS"), ("GND", "U5/J1.GND"), ("DP", "U5/J1.DP"), ("DM", "U5/J1.DM")];
+    let wires = wires.map(|(role, end)| (role.to_owned(), vec![end.to_owned()])).into();
+    let host = Plug { model: "UsbHost".into(), wires, ..Plug::default() };
+    let harness = Harness { plugs: [("PC1".to_owned(), host)].into(), ..Harness::default() };
+    let plugged = build(&harness, &[]).unwrap();
+    assert_eq!(net(&plugged, "PC1", "VBUS"), "U5/VBUS");
+}
+
+/// Every module of the library: its parts are all known, but for those that its entry admits, and nothing is left without a wire.
+#[test]
+fn the_parts_of_all_modules_are_known() {
+    let library = Library::built_in().unwrap();
+    let modules: Vec<_> = library.heads().filter(|head| head.model == "Module").map(|head| head.id.clone()).collect();
+    assert!(modules.len() >= 4, "{modules:?}");
+    for id in modules {
+        let entry = library.entry(&id).unwrap_or_else(|| panic!("{id} has a mistake"));
+        let pads: Vec<(String, String)> =
+            entry.package[0].pads.iter().map(|(number, name)| (number.clone(), name.clone())).collect();
+        let pads: Vec<(&str, &str, &str)> =
+            pads.iter().map(|(number, name)| (number.as_str(), name.as_str(), name.as_str())).collect();
+        let name = entry.matches[0].when[0].id[0].replace('*', "");
+        let netlist = netlist(vec![part("U1", &name, "", "", &pads)]);
+        let built = build(library, &Harness::default(), netlist, BTreeMap::new(), &[]).unwrap();
+        let unknown: Vec<_> =
+            built.coverage.iter().filter(|part| part.status == Status::Unmodelled).map(|part| part.value.as_str()).collect();
+        let admitted: &[&str] = if entry.leaves_out.contains("the radio") { &["CYW43439KUBG"] } else { &[] };
+        assert_eq!(unknown, admitted, "{id}");
+        // a pair of transistors is a module as well
+        assert_eq!(built.spec.processors.len(), usize::from(entry.category == "mcu"), "{id}");
+        let problems: Vec<_> =
+            built.checks.iter().filter(|finding| finding.severity == Severity::Error).map(|finding| &finding.message).collect();
+        assert!(problems.is_empty(), "{id}: {problems:?}");
+    }
+}
+
 /// Many people draw symbols of their own. What a part is still shows in its reference letter, its value and the names of its pins.
 #[test]
 fn parts_with_home_made_symbols_are_recognised() {
@@ -428,4 +492,36 @@ fn a_second_name_of_a_pin_is_no_contradiction() {
     let found = identified(&part("IC1", "FT232RL", "own:FT232RL", "Package_SO:SSOP-28_5.3x10.2mm_P0.65mm", &pads));
     assert_eq!(found.part.unwrap().model, "Ftdi");
     assert!(found.findings.is_empty(), "{:?}", found.findings);
+}
+
+#[test]
+fn an_led_has_the_colour_that_its_value_or_symbol_names() {
+    let pads: Pads = &[("1", "K", "GND"), ("2", "A", "/A")];
+    let color = |value: &str, symbol: &str| {
+        let found = identified(&part("D4", value, symbol, "own:LED_0603", pads)).part.unwrap();
+        assert_eq!(found.model, "Led", "{value} {symbol}");
+        found.params.get("color").and_then(serde_json::Value::as_str).map(str::to_owned)
+    };
+    for (value, symbol, wanted) in [
+        ("GRN", "own:pkl_Led_Small", "green"),
+        ("green 0603", "Device:LED", "green"),
+        ("LED", "own:LED_GREEN", "green"),
+        ("BLU", "Device:LED", "blue"),
+        ("LED_Yellow", "Device:LED", "yellow"),
+        ("WHT", "Device:LED", "white"),
+    ] {
+        assert_eq!(color(value, symbol).as_deref(), Some(wanted), "{value} {symbol}");
+    }
+    assert_eq!(color("LED", "Device:LED"), None);
+    assert_eq!(color("RED/GREEN", "Device:LED"), None, "it does not say which");
+    assert_eq!(color("KT-0603REDUCED", "Device:LED"), None, "part of another word");
+}
+
+/// Y1 of an Arduino Nano. It oscillates between its outer pads; the one in the middle is ground.
+#[test]
+fn a_resonator_with_three_legs_is_a_crystal() {
+    let pads: Pads = &[("1", "1", "/XTAL1"), ("2", "2", "GND"), ("3", "3", "/XTAL2")];
+    let found = identified(&part("Y1", "16MHz", "own:Resonator", "own:CSTCE16M0V53", pads)).part.unwrap();
+    let roles: Vec<&str> = found.pins.iter().map(|pin| pin.name.as_str()).collect();
+    assert_eq!((found.model.as_str(), found.param_f64("hz", 0.0), roles), ("Crystal", 16e6, vec!["OSC1", "GND", "OSC2"]));
 }

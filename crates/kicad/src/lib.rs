@@ -12,6 +12,7 @@ mod font;
 mod geometry;
 mod harness;
 mod identify;
+pub mod inside;
 pub mod layout;
 mod netlist;
 mod pairs;
@@ -27,6 +28,7 @@ pub use copper::CopperReport;
 pub use drawing::{Drawing, Mark, NetCopper, PadDrawing, PartDrawing, Side, draw};
 pub use harness::{Harness, Override, Plug, SOURCE, State, expand_home};
 pub use identify::{Coverage, Status};
+pub use inside::Placed;
 pub use library::{Entry, Head, Kind, Library};
 pub use netlist::{Component, Netlist, Pin};
 pub use saved::Origin;
@@ -74,6 +76,8 @@ pub struct Loaded {
     pub pcb: PathBuf,
     /// Where each plug-in sits: the connectors on the board, the one with most of its contacts first.
     pub sits_at: BTreeMap<String, Vec<String>>,
+    /// Parts of modules and where they sit there, for `Drawing::add_inner`.
+    pub inner: Vec<Placed>,
     /// Everything known about parts, with the user's own entries.
     pub library: Arc<Library>,
 }
@@ -186,6 +190,7 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
         copper,
         merged_nets: built.merged_nets,
         sits_at: built.sits_at,
+        inner: built.inner,
         checks: built.checks,
         notes,
         schematic: harness.schematic,
@@ -247,6 +252,7 @@ struct Built {
     checks: Vec<Finding>,
     merged_nets: BTreeMap<String, String>,
     sits_at: BTreeMap<String, Vec<String>>,
+    inner: Vec<Placed>,
 }
 
 fn build(
@@ -256,8 +262,12 @@ fn build(
     aliases: BTreeMap<String, String>,
     faults: &[String],
 ) -> Result<Built> {
+    // what is on the board, with the parts of its modules, before anything is changed
+    let mut whole = Wiring::new(netlist.clone(), BTreeMap::new());
+    inside::expand(library, &mut whole)?;
+    let whole = whole.components;
     for reference in harness.overrides.keys().chain(harness.plugs.keys()) {
-        let on_board = netlist.components.iter().any(|component| component.reference == *reference);
+        let on_board = whole.iter().any(|component| component.reference == *reference);
         if on_board && harness.plugs.contains_key(reference) {
             bail!("plug {reference} has the same name as a part on the board");
         }
@@ -267,40 +277,53 @@ fn build(
     }
     for program in harness.programs.values() {
         for part in [Some(&program.processor), program.into.as_ref(), program.over.as_ref()].into_iter().flatten() {
-            if !netlist.components.iter().any(|component| component.reference == *part) && !harness.plugs.contains_key(part) {
+            if !whole.iter().any(|component| component.reference == *part) && !harness.plugs.contains_key(part) {
                 bail!("[program.{}]: there is no part {part} on the board", program.processor);
             }
         }
     }
     let mut plugs = harness.plugs.clone();
     let mut pulled_out = Vec::new();
-    for fit in fits::fits(library, &netlist.components, &plugs) {
+    for fit in fits::fits(library, &whole, &plugs) {
         // a board file says what is plugged in; without one it is what the board needs to run
         if harness.is_written || !fit.supplies {
             pulled_out.push(fit.name.clone());
         }
         plugs.insert(fit.name, fit.plug);
     }
-    let sits_at = plugs.iter().map(|(name, plug)| (name.clone(), fits::sits_at(plug, &netlist.components))).collect();
+    let sits_at = plugs.iter().map(|(name, plug)| (name.clone(), fits::sits_at(plug, &whole))).collect();
     let mut wiring = Wiring::new(netlist, plugs);
     wiring.aliases = aliases;
-    for (reference, change) in &harness.overrides {
-        let part = wiring.components.iter_mut().find(|component| component.reference == *reference);
-        if let Some(component) = part {
-            component.fitted = change.fitted.unwrap_or(component.fitted);
-            if let Some(value) = &change.value {
-                component.value.clone_from(value);
+    // A module comes with its parts once its pads are as they will be; then it is the turn of what is about these parts.
+    let modules: Vec<String> =
+        whole.iter().filter_map(|part| Some(format!("{}{}", inside::split(&part.reference)?.0, inside::MARK))).collect();
+    let is_inner = |text: &str| modules.iter().any(|module| text.contains(module.as_str()));
+    let mut placed = Vec::new();
+    for inner in [false, true] {
+        if inner {
+            placed = inside::expand(library, &mut wiring)?;
+        }
+        for (reference, change) in harness.overrides.iter().filter(|(reference, _)| is_inner(reference) == inner) {
+            let part = wiring.components.iter_mut().find(|component| component.reference == *reference);
+            if let Some(component) = part {
+                component.fitted = change.fitted.unwrap_or(component.fitted);
+                if let Some(value) = &change.value {
+                    component.value.clone_from(value);
+                }
             }
         }
-    }
-    wiring.join_bridged(library);
-    for text in faults {
-        let fault = faults::Fault::parse(text)?;
-        wiring.apply(&fault).with_context(|| format!("fault '{text}'"))?;
+        if !inner {
+            wiring.join_bridged(library);
+        }
+        for text in faults.iter().filter(|text| is_inner(text) == inner) {
+            let fault = faults::Fault::parse(text)?;
+            wiring.apply(&fault).with_context(|| format!("fault '{text}'"))?;
+        }
     }
     let plugs = wiring.connect_plugs()?;
 
-    let mut built = Built { merged_nets: wiring.merged_nets(), sits_at, ..Built::default() };
+    placed.retain(|part| wiring.components.iter().any(|own| own.reference == part.reference));
+    let mut built = Built { merged_nets: wiring.merged_nets(), sits_at, inner: placed, ..Built::default() };
     let mut kinds = BTreeMap::new();
     let mut uncompiled: Vec<String> = Vec::new();
     let is_uncompiled = |model: &String| loader::unbuilt().iter().any(|source| source.models.contains(model));
@@ -389,10 +412,16 @@ fn programs(harness: &Harness, spec: &BoardSpec, checks: &mut Vec<Finding>) -> R
         checks.push(finding(Severity::Warning, board::Kind::Program, &[], &[], message.to_owned()));
     }
     let mut programs: Vec<Program> = harness.programs.values().cloned().collect();
+    // a program for a module is meant for the chip in it
+    for program in &mut programs {
+        if let Ok(only) = inside::meant(&program.processor, processors.iter().map(String::as_str)) {
+            program.processor = only.to_owned();
+        }
+    }
     if let Some(file) = &harness.firmware {
         match &processors[..] {
             [] => {}
-            [only] if harness.programs.contains_key(only) => {}
+            [only] if programs.iter().any(|program| program.processor == *only) => {}
             [only] => programs.push(Program { processor: only.clone(), file: file.clone(), ..Program::default() }),
             several => bail!(
                 "'firmware' is for a board with one processor, and this one has {}: write [program.{}] and so on",

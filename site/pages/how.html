@@ -18,6 +18,7 @@ about: How boardsim gets from a KiCad project and a firmware file to a board tha
 
 <section><h2>Chips only hear what reaches them</h2><div>
 <p>No line of boardsim says that the gyroscope is on SPI 1. The firmware chooses its pins, the netlist decides what those pins touch, and a chip answers if a signal it understands arrives at its own pins while its own supply is good.</p>
+<x-part name="follow"/>
 <p>So you can break things and see what a real board would do. Here the two data lines between the FPGA and its flash memory are swapped, which is easily drawn and hard to see:</p>
 <x-part name="swapped"/>
 </div></section>

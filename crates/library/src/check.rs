@@ -137,6 +137,7 @@ fn check(entry: &Entry, note: &mut dyn FnMut(Checked)) {
     if !entry.family.is_empty() {
         return note(family(entry));
     }
+    note(inside(entry));
     // Opening the library must not load every model there is. Entries are held against models that are at hand; `Library::rule`,
     // `parts check` and the tests load the others first.
     let external = models::known(&entry.model).is_some_and(|model| model.external);
@@ -288,12 +289,42 @@ fn one_match(entry: &Entry, own: &Match, index: usize) -> Checked {
     cells.iter().enumerate().try_for_each(|(number, cell)| one_cell(cell, number, &place("cell", !own.cell.is_empty()), model))
 }
 
+/// The parts of a module: each once, wired, and no wire that leads nowhere.
+fn inside(entry: &Entry) -> Checked {
+    let is_module = entry.model == "Module";
+    if is_module == entry.inside.is_empty() {
+        let message = if is_module { "is missing: a Module consists of parts" } else { "is only for the model Module" };
+        return fail(at!["inside"], message);
+    }
+    let pads: Vec<&String> =
+        entry.package.iter().flat_map(|package| package.pads.values()).chain(entry.functions.keys()).collect();
+    for (index, part) in entry.inside.iter().enumerate() {
+        if part.reference.is_empty() || part.reference.contains(['/', '.', ' ']) {
+            return fail(at!["inside", index, "ref"], "must be a plain name, like U1");
+        }
+        if entry.inside[..index].iter().any(|other| other.reference == part.reference) {
+            return fail(at!["inside", index, "ref"], format!("{} is there twice", part.reference));
+        }
+        for (pin, net) in part.wires.iter().filter(|(_, net)| !net.is_empty()) {
+            let ends = entry.inside.iter().flat_map(|other| other.wires.values()).filter(|other| *other == net).count();
+            if ends < 2 && !pads.contains(&net) {
+                let message = format!("{net} is neither a pad of the module nor on another part");
+                return fail(at!["inside", index, "wires", pin], message);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn step(path: &[Step], more: Vec<Step>) -> Vec<Step> {
     path.iter().cloned().chain(more).collect()
 }
 
 /// `named`: where it is written -> the role.
 fn roles(model: &Model, gpio: bool, named: &BTreeMap<&String, &String>, path: &[Step]) -> Checked {
+    if model.name == "Module" {
+        return Ok(()); // the pads of a module are called what its maker calls them
+    }
     for (key, role) in named {
         let known = model.roles.contains(&role.as_str()) || (gpio && models::gpio_name(role).is_some());
         if !known {

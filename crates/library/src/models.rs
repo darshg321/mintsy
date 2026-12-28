@@ -32,7 +32,7 @@ pub const FAMILY_FIGURES: &[&str] = &["supply", "levels", "ohms"];
 pub const MODELS: &[Model] = &[
     Model {
         name: "Ldo",
-        roles: &["IN", "OUT", "EN", "GND", "PG", "NC"],
+        roles: &["IN", "OUT", "EN", "GND", "PG", "FB", "NC"],
         required: &["IN", "OUT", "GND"],
         supplies: &[("IN", "GND")],
         outputs: &["OUT"],
@@ -75,6 +75,8 @@ pub const MODELS: &[Model] = &[
     },
     Model { name: "Connector", ..CHIP },
     Model { name: "TestPoint", ..CHIP },
+    // a small board; its entry says what is on it (`kicad::inside`)
+    Model { name: "Module", ..CHIP },
     Model { name: "Unmodelled", ..CHIP },
     Model {
         name: "Logic",

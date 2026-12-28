@@ -13,6 +13,8 @@ type Result<T = Value> = std::result::Result<T, String>;
 
 /// The maker of whom most boards of this kind are ordered.
 const USUAL: &str = "jlcpcb";
+/// Instead of a name: all of them side by side.
+const ALL: &str = "all";
 /// Places of a remark in the short form.
 const PLACES: usize = 3;
 
@@ -100,7 +102,8 @@ pub fn on_board(world: &mut World, args: &Args) -> Result<Answer> {
 /// Everything a review needs, so that it can be made away from the board.
 struct Task {
     board: Board,
-    maker: Maker,
+    /// One, or all that are known, to be compared.
+    makers: Vec<Maker>,
     wish: Wish,
     full: bool,
     report: Option<PathBuf>,
@@ -118,7 +121,12 @@ impl Task {
             Area::from_word(word).ok_or_else(|| format!("there is no area '{word}'. There are: {}", known()))
         };
         let wish = Wish { areas: areas.iter().map(area).collect::<Result<_>>()? };
-        let maker = maker(args, chosen)?;
+        let makers = if args.text("maker") == Some(ALL) {
+            let known = review::maker::known(&folders());
+            known.iter().map(|(_, path)| Maker::load(path)).collect::<std::result::Result<_, _>>().map_err(|error| format!("{error:#}"))?
+        } else {
+            vec![maker(args, chosen)?]
+        };
         let report = args.text("report").map(host::fs::absolute).transpose().map_err(|error| error.to_string())?;
         if report
             .as_ref()
@@ -130,11 +138,14 @@ impl Task {
         let name = pcb.file_stem().and_then(|name| name.to_str()).unwrap_or("board");
         let board = Board::with(name, layout, loaded);
         let board = if let Some(run) = run { board.after(run) } else { board };
-        Ok(Self { board, maker, wish, full: args.flag("full"), report })
+        Ok(Self { board, makers, wish, full: args.flag("full"), report })
     }
 
     fn done(self) -> Result {
-        let review = review::review(&self.board, &self.maker, &self.wish);
+        let [maker] = &self.makers[..] else {
+            return Ok(json!({ "board": self.board.name, "makers": review::offers(&self.board, &self.makers) }));
+        };
+        let review = review::review(&self.board, maker, &self.wish);
         let mut result = if self.full { json!(review) } else { short(&review) };
         if let Some(file) = self.report {
             let page =
@@ -175,7 +186,7 @@ fn short(review: &Review) -> Value {
     let mut result = Map::new();
     result.insert("board".into(), json!(review.board));
     result.insert("maker".into(), json!(review.maker));
-    result.insert("decision".into(), json!(review.decision.title()));
+    result.insert("decision".into(), json!(review.headline));
     let matters: Vec<Value> = review.remarks.iter().filter(|remark| remark.verdict != Verdict::Fine).map(brief).collect();
     result.insert("remarks".into(), json!(matters));
     let fine: Vec<&str> =
@@ -216,6 +227,9 @@ mod tests {
         assert!(call("review", json!({ "maker": "nobody" })).unwrap_err().contains("jlcpcb"));
         call("stop", json!({})).unwrap();
         std::fs::remove_dir_all(folder).unwrap();
+        let all = call("review", json!({ "board": board, "maker": "all" })).unwrap();
+        let names: Vec<&str> = all["makers"].as_array().unwrap().iter().filter_map(|offer| offer["maker"].as_str()).collect();
+        assert!(names.contains(&"JLCPCB") && names.contains(&"PCBWay"), "{all:#}");
         let makers = call("makers", json!({})).unwrap();
         assert!(makers["makers"].as_array().unwrap().iter().any(|maker| maker["title"] == "JLCPCB"));
     }

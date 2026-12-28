@@ -555,6 +555,18 @@ impl Fabric {
         let pins = self.core.paths.signal_pins.of(self.core.signal(pin));
         pins.iter().map(|p| self.core.pins[*p as usize].processor).any(|other| other != NONE && other != own)
     }
+    /// The other parts on the wire at this pin, also behind series resistors.
+    pub fn parts_at(&self, pin: PinId) -> Vec<PartId> {
+        let own = self.core.pins[pin.0 as usize].part;
+        let mut parts = Vec::new();
+        for other in self.core.paths.signal_pins.of(self.core.signal(pin)) {
+            let part = self.core.pins[*other as usize].part;
+            if part != own && !parts.contains(&part) {
+                parts.push(part);
+            }
+        }
+        parts
+    }
     /// First pin with this role on a part of this model that shares a signal with `pin`, e.g. does PA12 reach
     /// the `DP` of a `UsbHost`.
     pub fn linked_pin(&self, pin: PinId, model: &str, role: &str) -> Option<PinId> {
@@ -810,7 +822,8 @@ fn pack_of(part: &PartSpec) -> Vec<(&str, &str)> {
     firsts.filter_map(|first| Some((first, far(first)?))).collect()
 }
 
-const NEED_NO_MODEL: [&str; 7] = ["Resistor", "ResistorPack", "Ferrite", "Capacitor", "Crystal", "Connector", "TestPoint"];
+const NEED_NO_MODEL: [&str; 8] =
+    ["Resistor", "ResistorPack", "Ferrite", "Capacitor", "Crystal", "Connector", "TestPoint", "Module"];
 
 /// Signals do not pass through a resistor into a rail.
 fn is_supply_name(name: &str) -> bool {

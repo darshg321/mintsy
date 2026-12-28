@@ -410,3 +410,37 @@ fn random_power_circuits_settle() {
     println!("{unstable} of 400 oscillate");
     assert!(unstable < 8, "{unstable} of 400 boards oscillate");
 }
+
+/// An adjustable linear regulator holds 0.8 V at its feedback pin, so the divider sets the output, and a current into the divider moves
+/// it: this is how a laboratory supply is steered by a converter.
+#[test]
+fn a_divider_sets_a_linear_regulator() {
+    let supply = |volts_in: &str, more: &[&str]| {
+        let source = format!("BAT1 Battery POS=/IN NEG=GND volts:{volts_in} ohms:0.02");
+        let parts = [
+            &source,
+            "U1 Ldo IN=/IN EN=/IN OUT=/OUT FB=/FB GND=GND volts:5.5 vref:0.8 dropout:0.17 vin_min:2.5",
+            "R1 Resistor 1=/OUT 2=/FB ohms:22e3",
+            "R3 Resistor 1=/OUT 2=GND ohms:1e3",
+        ];
+        board(&[&parts[..], more].concat())
+    };
+    let lower = "R2 Resistor 1=/FB 2=GND ohms:10e3";
+    let plain = supply("5.0", &[lower]);
+    assert!(close(volts(&plain, "/OUT"), 0.8 * 3.2, 0.002), "{:?}", volts(&plain, "/OUT"));
+    assert!(plain.findings().is_empty(), "{:#?}", plain.findings());
+    // (OUT - 0.8) / 22k = 0.8 / 10k + (0.8 - ADJ) / 33k
+    for (adjust, expected) in [("0.001", 3.0927), ("2.0", 1.76), ("3.0", 1.0933)] {
+        let source = format!("BAT2 Battery POS=/ADJ NEG=GND volts:{adjust} ohms:0.02");
+        let steered = supply("5.0", &[lower, "R4 Resistor 1=/FB 2=/ADJ ohms:33e3", &source]);
+        assert!(close(volts(&steered, "/OUT"), expected, 0.005), "{adjust}: {:?}", volts(&steered, "/OUT"));
+    }
+    // too little at the input: it gives what is left, and says so
+    let low = supply("2.6", &[lower]);
+    assert!(close(volts(&low, "/OUT"), 2.43, 0.01), "{:?}", volts(&low, "/OUT"));
+    assert!(message(&low, "power").contains("2.56 V"), "{:#?}", low.findings());
+    // without the way back it gives all it can
+    let open = supply("5.0", &["R2 Resistor 1=/OTHER 2=GND ohms:10e3", "R5 Resistor 1=/FB 2=GND ohms:1"]);
+    assert!(volts(&open, "/OUT") > Some(4.8), "{:?}", volts(&open, "/OUT"));
+    assert!(message(&open, "power").contains("no feedback"), "{:#?}", open.findings());
+}

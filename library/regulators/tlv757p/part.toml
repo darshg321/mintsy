@@ -32,6 +32,7 @@ enable_volts = { value = 1.0, page = 6, source = "section 5.5, VHI", quote = "EN
 disable_volts = { value = 0.3, page = 6, source = "section 5.5, VLO", quote = "EN pin low voltage VLO 0.3 V" }
 discharge_ohms = { value = 95, page = 6, source = "section 5.5, version P", quote = "Pulldown resistance VIN = 3.3V (P version only) 95" }
 quiescent_ua = { value = 25, page = 5, source = "section 5.5, ground current, typical", quote = "TJ = 25°C 25 31" }
+source_nh = { value = 80, page = 8, source = "figure 5-9, read from the plot", quote = "1mA to 1A Load Transient", derived = "80 mV at 1 A/us with 1 uF: V / (dI/dt)" }
 
 [[package]]
 footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-353*", "*SOT-25*", "*TSOT*"]

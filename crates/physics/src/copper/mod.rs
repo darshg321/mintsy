@@ -5,7 +5,7 @@ mod under;
 
 pub use graph::{Graph, Joint, Kind, Piece, Touch};
 pub use raster::{Beside, Cell, Raster};
-pub use under::{Break, Broken, Neighbour, Plane, Stretch};
+pub use under::{Break, Broken, Company, Neighbour, Plane, Stretch};
 
 use crate::stack::{Assumption, Stack};
 use kicad::layout::{Bounds, Point, Shape};
@@ -69,25 +69,25 @@ impl<'a> Copper<'a> {
         let (mut raster, mut edges) = (Raster::new(bounds, layers, finest(layout)), vec![Edges::new(bounds); layers]);
         for (index, area) in areas.iter().enumerate() {
             sort(area.net, index, |net| &mut net.areas);
-            edges[area.layer].add(&area.shape, area.net, Beside::Area);
+            edges[area.layer].add(&area.shape, area.net, Beside::Area, None);
             if let Some(net) = area.net {
                 raster.fill(area.layer, &area.shape, net);
             }
         }
         for (index, track) in layout.tracks.iter().enumerate().filter(|(_, track)| track.layer < layers) {
             sort(track.net, index, |net| &mut net.tracks);
-            edges[track.layer].add(&track.shape(), track.net, Beside::Track);
+            edges[track.layer].add(&track.shape(), track.net, Beside::Track, Some(index));
         }
         for (index, via) in layout.vias.iter().enumerate() {
             sort(via.net, index, |net| &mut net.vias);
             let shape = via.shape();
-            edges[via.from..=via.to.min(layers - 1)].iter_mut().for_each(|edges| edges.add(&shape, via.net, Beside::Via));
+            edges[via.from..=via.to.min(layers - 1)].iter_mut().for_each(|edges| edges.add(&shape, via.net, Beside::Via, None));
         }
         for (index, pad) in layout.pads.iter().enumerate() {
             sort(pad.net, index, |net| &mut net.pads);
             for (layer, edges) in edges.iter_mut().enumerate().filter(|(layer, _)| pad.is_on(*layer)) {
                 let _ = layer;
-                pad.shapes.iter().for_each(|shape| edges.add(shape, pad.net, Beside::Pad));
+                pad.shapes.iter().for_each(|shape| edges.add(shape, pad.net, Beside::Pad, None));
             }
         }
         Self { layout, stack, nets, areas, raster, edges }

@@ -110,7 +110,7 @@ impl Wiring {
     }
 
     /// Finds a net by name; "SCL" also finds "/SCL".
-    fn net(&self, name: &str) -> Option<String> {
+    pub fn net(&self, name: &str) -> Option<String> {
         let known = |name: &str| self.nets.iter().any(|net| net == name) || self.aliases.contains_key(name);
         let rooted = format!("/{name}");
         let found = [name, rooted.as_str()].into_iter().find(|name| known(name))?;
@@ -169,7 +169,7 @@ impl Wiring {
     }
 
     /// Joins two nets under the name of the busier one, so shorting /SCL to GND leaves GND.
-    fn merge(&mut self, a: &str, b: &str) -> String {
+    pub fn merge(&mut self, a: &str, b: &str) -> String {
         if a == b {
             return a.to_owned();
         }

@@ -1,7 +1,7 @@
 name = "AP2127"
-description = "300 mA LDO, SOT-23, SOT-23-5 and SOT-89"
+description = "300 mA LDO, SOT-23, SOT-23-5 and SOT-89, fixed or adjustable"
 manufacturer = "Diodes Incorporated"
-parts = ["AP2127K-3.3TRG1", "AP2127K-1.2TRG1", "AP2127N-3.3TRG1"]
+parts = ["AP2127K-ADJTRG1", "AP2127K-3.3TRG1", "AP2127K-1.2TRG1", "AP2127N-3.3TRG1"]
 status = "tested"
 leaves_out = "noise, transients, foldback of the current limit, heat"
 model = "Ldo"
@@ -17,13 +17,18 @@ IN = ["VIN", "VI"]
 OUT = ["VOUT", "VO"]
 EN = ["CE", "SHUTDOWN", "SHDN"]
 GND = ["VSS", "EP", "EPAD", "PAD"]
+FB = ["ADJ", "NC/ADJ"]
 NC = ["NC*", "N/C", "DNC", "BP", "BYP"]
 
 [rules]
-dropout = { value = 0.17, source = "electrical characteristics, typical at 300 mA, 2.5 V to 4.2 V" }
-vin_min = { value = 2.5, source = "recommended operating conditions" }
-vin_max = { value = 6.0, source = "recommended operating conditions" }
-amps_max = { value = 0.4, source = "electrical characteristics, maximum output current, typical" }
+dropout = { value = 0.17, page = 5, source = "electrical characteristics, 2.5 V to 4.2 V at 300 mA, typical", quote = "— 170 300" }
+dropout_amps = { value = 0.3, page = 5, source = "electrical characteristics, current of the dropout figures", quote = "IOUT = 300mA" }
+vin_min = { value = 2.5, page = 4, source = "recommended operating conditions", quote = "VIN Input Voltage 2.5 6 V" }
+vin_max = { value = 6.0, page = 4, source = "recommended operating conditions", quote = "VIN Input Voltage 2.5 6 V" }
+vin_abs = { value = 6.5, page = 4, source = "absolute maximum ratings", quote = "VIN Input Voltage 6.5 V" }
+amps_max = { value = 0.4, page = 5, source = "electrical characteristics, maximum output current, typical", quote = "IOUT(MAX) Maximum Output Current 300 400 — mA" }
+enable_volts = { value = 1.5, page = 5, source = "electrical characteristics", quote = "Shutdown High Voltage Shutdown Input Voltage High 1.5 — — V" }
+quiescent_ua = { value = 60, page = 5, source = "electrical characteristics, typical", quote = "Quiescent Current VIN = VOUT +1V, IOUT = 0mA — 60 90 µA" }
 
 [[package]]
 footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-25*", "*TSOP-5*", "*TSOT*"]
@@ -36,7 +41,21 @@ pads = { 1 = "GND", 2 = "IN", 3 = "OUT" }
 [[match]]
 when = [{ id = ["AP2127K-1.2*", "AP2127R-1.2*", "AP2127N-1.2*"] }]
 params = { volts = 1.2 }
-rules = { dropout = { value = 1.2, source = "electrical characteristics, typical at 300 mA and 1.2 V" } }
+rules = { dropout = { value = 1.2, page = 5, source = "electrical characteristics, 1.2 V at 300 mA, typical", quote = "VOUT = 1.2V, IOUT = 300mA — 1200 1300" } }
 
 [[match]]
 when = [{ id = ["AP2127K-{volts}*", "AP2127R-{volts}*", "AP2127N-{volts}*", "AP2127-{volts}*"] }]
+
+# Without a voltage in its name it is the adjustable one: pin 4 is where the divider goes.
+[[match]]
+when = [{ id = ["AP2127K-ADJ*", "AP2127-ADJ*", "AP2127", "AP2127K"], pins = 5 }]
+[match.rules]
+vref = { value = 0.8, page = 5, source = "electrical characteristics of the adjustable version, reference voltage", quote = "0.784 0.8 0.816" }
+volts = { value = 5.5, page = 1, source = "description, highest adjustable output", quote = "0.8V to 5.5V adjustable" }
+
+[[match.package]]
+footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-25*", "*TSOP-5*", "*TSOT*"]
+page = 3
+source = "pin descriptions, SOT-23-5"
+quote = "No Connection / VOUT feedback input, connect resistor divider"
+pads = { 1 = "IN", 2 = "GND", 3 = "EN", 4 = "FB", 5 = "OUT" }

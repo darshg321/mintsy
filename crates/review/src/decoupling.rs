@@ -15,8 +15,14 @@ const ALLOWED: f64 = 0.05;
 const RISE: f64 = 2e-9;
 /// Part of its current that a chip may switch on at once.
 const JUMP: f64 = 0.5;
-/// Capacitors of one supply that are left out in turn; on large boards every second or third.
-const TRIED: usize = 16;
+/// How many capacitors of a supply with so many members are left out in turn. Each time costs the third power of the members, so on
+/// large supplies some of them speak for all.
+fn tries(members: usize) -> usize {
+    (16.0 * (50.0 / members.max(1) as f64).powi(3)).clamp(3.0, 16.0) as usize
+}
+
+/// Capacitance of a chip itself between supply and ground, all its pins together, in farads. Large processors have more.
+const DIE: f64 = 1e-9;
 /// A regulator holds its voltage behind this much; it takes microseconds to follow.
 const SOURCE: Member = Member::Source { ohms: 0.02, henry: 200e-9 };
 
@@ -72,18 +78,24 @@ struct Dip {
 
 pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
     let board = numbers.board;
-    let Some(supplies) = numbers.ground.and_then(|ground| Supplies::new(numbers.lines, ground)) else { return };
+    let Some(supplies) = numbers.supplies() else { return };
     let mut dips: Vec<Dip> = Vec::new();
     let (mut idle, mut all): (Vec<usize>, usize) = (Vec::new(), 0);
     for (id, net) in board.circuit.nets.iter().enumerate().filter(|(_, net)| net.role == Role::Supply) {
         let Some(volts) = net.volts.map(f64::abs).filter(|volts| *volts > 0.5) else { continue };
-        let Some(supply) = build(numbers, &supplies, id, volts) else { continue };
+        let Some(placed) = members(numbers, id, volts) else { continue };
+        let Some(supply) = solve(numbers, supplies, id, volts, placed) else {
+            let name = &board.layout.nets[id];
+            numbers.silent.borrow_mut().push(format!("how the supply {name} holds its voltage: its copper gave no answer"));
+            continue;
+        };
         let own = worst(numbers, &supply);
         let Some(deepest) = own.iter().map(|dip| dip.volts).reduce(f64::max) else { continue };
         // which capacitors could be left out without anybody noticing
         let capacitors = supply.there.iter().enumerate().filter(|(_, own)| is_capacitor(&supply.placed[**own].member));
         let capacitors: Vec<usize> = capacitors.map(|(row, _)| row).collect();
-        let tried: Vec<usize> = capacitors.iter().copied().step_by(capacitors.len().div_ceil(TRIED).max(1)).collect();
+        let tried: Vec<usize> =
+            capacitors.iter().copied().step_by(capacitors.len().div_ceil(tries(supply.there.len())).max(1)).collect();
         all += tried.len();
         for row in tried {
             let deeper = supply.without(row).and_then(|less| worst(numbers, &less).iter().map(|dip| dip.volts).reduce(f64::max));
@@ -113,7 +125,8 @@ fn back(numbers: &Numbers, pad: usize) -> Option<usize> {
     grounds.min_by(|a, b| layout.pads[*a].at.distance(own.at).total_cmp(&layout.pads[*b].at.distance(own.at)))
 }
 
-fn build(numbers: &Numbers, supplies: &Supplies, net: NetId, volts: f64) -> Option<Supply> {
+/// Everything between a supply and the ground that has a part in it: the source, the capacitors, the chips.
+fn members(numbers: &Numbers, net: NetId, volts: f64) -> Option<Vec<Placed>> {
     let board = numbers.board;
     let layout = &board.layout;
     let pads = &board.circuit.nets[net].pads;
@@ -143,14 +156,44 @@ fn build(numbers: &Numbers, supplies: &Supplies, net: NetId, volts: f64) -> Opti
                     henry: body_inductance(case).value * 0.5,
                 }
             }
-            Class::Processor | Class::Chip if loads.contains_key(&pad) => Member::Load { farad: 1e-9, ohms: 0.1, henry: 1e-9 },
+            Class::Processor | Class::Chip if loads.contains_key(&pad) => {
+                let part = layout.pads[pad].part;
+                let pins = loads.keys().filter(|own| layout.pads[**own].part == part).count().max(1) as f64;
+                Member::Load { farad: DIE / pins, ohms: 0.1, henry: 1e-9 }
+            }
             _ => continue,
         };
         placed.push(Placed { supply: pad, ground, member });
     }
-    if placed.len() > 160 || !placed.iter().any(|own| is_capacitor(&own.member)) {
-        return None;
+    // a supply without any capacitor is the worst of all, so it is looked at too
+    placed.iter().any(|own| is_load(&own.member)).then(|| nearest(layout, placed))
+}
+
+fn is_load(member: &Member) -> bool {
+    matches!(member, Member::Load { .. })
+}
+
+/// On large supplies those that count: the source, the chips, and the capacitors nearest to one of them.
+fn nearest(layout: &kicad::layout::Layout, mut placed: Vec<Placed>) -> Vec<Placed> {
+    /// The work grows with the third power of the members.
+    const MOST: usize = 70;
+    if placed.len() <= MOST {
+        return placed;
     }
+    let at = |own: &Placed| layout.pads[own.supply].at;
+    let chips: Vec<kicad::layout::Point> = placed.iter().filter(|own| is_load(&own.member)).map(at).collect();
+    let rank = |own: &Placed| match own.member {
+        Member::Source { .. } => -2.0,
+        Member::Load { .. } => -1.0,
+        Member::Capacitor { .. } => chips.iter().map(|chip| chip.distance(at(own))).fold(f64::INFINITY, f64::min),
+    };
+    placed.sort_by(|a, b| rank(a).total_cmp(&rank(b)));
+    placed.truncate(MOST);
+    placed
+}
+
+fn solve(numbers: &Numbers, supplies: &Supplies, net: NetId, volts: f64, placed: Vec<Placed>) -> Option<Supply> {
+    let loads: BTreeMap<usize, f64> = numbers.loads(net).into_iter().collect();
     let (there, ohms, henry) = supplies.matrices(net, &placed)?;
     Supply::new(volts, loads, there, placed, ohms, henry)
 }

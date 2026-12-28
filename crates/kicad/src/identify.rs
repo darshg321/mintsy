@@ -168,7 +168,7 @@ fn finish(
 }
 
 /// The strings that may hold a part number, best first.
-fn ids(component: &Component) -> impl Iterator<Item = &str> {
+pub(crate) fn ids(component: &Component) -> impl Iterator<Item = &str> {
     let symbol = component.symbol.split_once(':').map_or("", |(_, name)| name);
     let skipped = |name: &str| matches!(name, "Datasheet" | "Description" | "Footprint") || name.starts_with("Sim.");
     let fields = component.fields.iter().filter(move |(name, _)| !skipped(name)).map(|(_, value)| value.as_str());
@@ -177,7 +177,8 @@ fn ids(component: &Component) -> impl Iterator<Item = &str> {
 
 fn fits(condition: &Condition, component: &Component) -> Option<Captures> {
     let any = |patterns: &[String], text: &str| patterns.iter().any(|p| pattern::matches(p, text).is_some());
-    let letters = component.reference.trim_end_matches(|c: char| c.is_ascii_digit());
+    let name = component.reference.rsplit(crate::inside::MARK).next().unwrap_or_default();
+    let letters = name.trim_end_matches(|c: char| c.is_ascii_digit());
     let holds = (condition.symbol.is_empty() || any(&condition.symbol, &component.symbol))
         && (condition.footprint.is_empty() || any(&condition.footprint, &component.footprint))
         && (condition.description.is_empty() || any(&condition.description, &component.description))
@@ -261,7 +262,13 @@ fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Compon
         return Err(format!("looks like {}, but no pad could be matched to {}", model.name, missing.join(", ")));
     }
 
-    let (params, from_value, unread) = params(library, rule, captures, component)?;
+    let (mut params, from_value, unread) = params(library, rule, captures, component)?;
+    if model.name == "Led"
+        && !params.contains_key("color")
+        && let Some(color) = color_of(component)
+    {
+        params.insert("color".to_owned(), color.into());
+    }
     let mut why: Vec<String> = [&rule.note, &rule.assumed, &unread].into_iter().flatten().cloned().collect();
     if ends.is_some_and(|(_, is_guess)| is_guess) {
         why.push("pads that face each other are taken as one resistor".to_owned());
@@ -280,6 +287,25 @@ fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Compon
     identified.from_value = from_value;
     identified.findings = findings;
     Ok(identified)
+}
+
+/// The colour of an LED, from a word in its value, symbol or fields: "GRN", "`LED_GREEN`", "green 0603". `None` where two are named.
+fn color_of(component: &Component) -> Option<&'static str> {
+    const COLORS: [(&str, &[&str]); 7] = [
+        ("red", &["RED"]),
+        ("green", &["GREEN", "GRN"]),
+        ("blue", &["BLUE", "BLU"]),
+        ("yellow", &["YELLOW", "YEL"]),
+        ("orange", &["ORANGE", "ORG"]),
+        ("amber", &["AMBER"]),
+        ("white", &["WHITE", "WHT"]),
+    ];
+    let color = |word: &str| COLORS.iter().find(|(_, names)| names.iter().any(|name| word.eq_ignore_ascii_case(name)));
+    ids(component).chain([component.description.as_str()]).find_map(|text| {
+        let mut found = text.split(|c: char| !c.is_ascii_alphabetic()).filter_map(color).map(|(color, _)| *color);
+        let first = found.next()?;
+        Some(found.all(|other| other == first).then_some(first))
+    })?
 }
 
 type Params = (Map<String, Value>, Vec<String>, Option<String>);

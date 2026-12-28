@@ -20,10 +20,12 @@ GND = ["VSS", "EP", "EPAD", "PAD"]
 NC = ["NC*", "N/C", "DNC", "BP", "BYP"]
 
 [rules]
-dropout = { value = 0.125, source = "electrical characteristics, typical at 300 mA and 3.3 V" }
-vin_min = { value = 1.4, source = "electrical characteristics" }
-vin_max = { value = 5.5, source = "electrical characteristics" }
-amps_max = { value = 0.36, source = "electrical characteristics, output current limit, minimum" }
+dropout = { value = 0.125, page = 6, source = "electrical characteristics, 3.3 V, typical", quote = "VOUT = 3.3 V, –40°C ≤ TJ ≤ 85°C 125 220 mV" }
+dropout_amps = { value = 0.3, page = 6, source = "electrical characteristics, current of the dropout figures", quote = "IOUT = 300 mA" }
+vin_min = { value = 1.4, page = 6, source = "electrical characteristics", quote = "VIN Input voltage 1.4 5.5 V" }
+vin_max = { value = 5.5, page = 6, source = "electrical characteristics", quote = "VIN Input voltage 1.4 5.5 V" }
+amps_max = { value = 0.36, page = 6, source = "electrical characteristics, output current limit, lowest", quote = "ILIM Output current limit 360 700 mA" }
+quiescent_ua = { value = 34, page = 6, source = "electrical characteristics, ground pin current, typical", quote = "IGND Ground pin current IOUT = 0 mA 34 60 µA" }
 
 [[package]]
 footprint = ["*X2SON*", "*DQN*"]

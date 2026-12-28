@@ -64,8 +64,7 @@ fn sure(remark: &Remark) -> &'static str {
 
 /// For a terminal. What is fine is only counted, unless `all` is asked for.
 pub fn text(review: &Review, all: bool) -> String {
-    let mut out =
-        format!("{} for {}: {}\n{}\n{}\n", review.board, review.maker, review.decision.title(), facts(review), tally(review));
+    let mut out = format!("{} for {}\n{}\n{}\n{}\n", review.board, review.maker, review.headline, facts(review), tally(review));
     for verdict in Verdict::ALL {
         let remarks: Vec<&Remark> = review.remarks.iter().filter(|remark| remark.verdict == verdict).collect();
         if remarks.is_empty() {
@@ -103,7 +102,7 @@ pub fn markdown(review: &Review) -> String {
     let mut out = format!(
         "# {}\n\n**{}** ({})\n\n{}. {}.\n",
         review.board,
-        review.decision.title(),
+        review.headline,
         review.maker,
         facts(review),
         capital(&tally(review))
@@ -176,9 +175,9 @@ pub fn html(review: &Review) -> String {
     let title = escaped(&review.board);
     let mut out = format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\">\
-         <title>Review of {title}</title><style>{STYLE}</style></head><body><h1>{title}</h1><p class=\"lead\">{}, {}</p>\
+         <title>Review of {title}</title><style>{STYLE}</style></head><body><h1>{title}</h1><p class=\"lead\">{}</p><p>{}</p>\
          <p class=\"dim\">{}.<br>{}.</p>",
-        review.decision.title(),
+        escaped(&review.headline),
         escaped(&review.maker),
         escaped(&facts(review)),
         capital(&tally(review))

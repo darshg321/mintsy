@@ -1,12 +1,20 @@
 [
  {
   "name": "load",
-  "about": "Load a board and switch it on; says what is simulated, what is missing in the library and what is wrong",
-  "usage": "boardsim load BOARD [--faults FAULTS]... [--blank] [--name NAME] [--paused]",
+  "about": "Switch a board on, with its project; says what is simulated, what the library lacks and what is wrong",
+  "usage": "boardsim load BOARD [--project PROJECT] [--temporary] [--faults FAULTS]... [--blank] [--name NAME] [--paused]",
   "arguments": [
    [
     "board",
-    "a KiCad project: its folder, .kicad_pro, .kicad_sch, .kicad_pcb or exported .net; or a board.toml"
+    "a known project by its name, a project's folder, or a KiCad project: its folder, .kicad_pro, .kicad_sch or .kicad_pcb; or a board.toml"
+   ],
+   [
+    "project",
+    "the folder that keeps everything about this board, for its first time. The user has to choose it: ask, do not make one up. A new folder is made there if it has other things in it"
+   ],
+   [
+    "temporary",
+    "without a project: nothing is kept"
    ],
    [
     "faults",
@@ -18,7 +26,7 @@
    ],
    [
     "name",
-    "what to call it, when several run; its folder's name otherwise"
+    "what to call it; the project's name otherwise"
    ],
    [
     "paused",
@@ -51,6 +59,165 @@
    [
     "name",
     "which one; the current one otherwise"
+   ]
+  ]
+ },
+ {
+  "name": "projects",
+  "about": "List the known projects: the folders that keep all about a board, with when and how they ran last",
+  "usage": "boardsim projects",
+  "arguments": []
+ },
+ {
+  "name": "project plan",
+  "about": "Say which folder would become the project of a board, without making anything",
+  "usage": "boardsim project plan BOARD FOLDER [--name NAME]",
+  "arguments": [
+   [
+    "board",
+    "a KiCad project: its folder, .kicad_pro, .kicad_sch, .kicad_pcb or exported .net; or a board.toml"
+   ],
+   [
+    "folder",
+    "the folder that the user chose. Empty or new, it becomes the project; otherwise a new one is made in it"
+   ],
+   [
+    "name",
+    "what a new folder is called; after the board otherwise"
+   ]
+  ]
+ },
+ {
+  "name": "project new",
+  "about": "Make the project of a board without switching it on; the KiCad files are only read",
+  "usage": "boardsim project new BOARD FOLDER [--name NAME]",
+  "arguments": [
+   [
+    "board",
+    "a KiCad project: its folder, .kicad_pro, .kicad_sch, .kicad_pcb or exported .net; or a board.toml"
+   ],
+   [
+    "folder",
+    "the folder that the user chose. Empty or new, it becomes the project; otherwise a new one is made in it"
+   ],
+   [
+    "name",
+    "what a new folder is called; after the board otherwise"
+   ]
+  ]
+ },
+ {
+  "name": "project rename",
+  "about": "Give a project and its folder another name",
+  "usage": "boardsim project rename NAME TO",
+  "arguments": [
+   [
+    "name",
+    "which project; `projects` lists them"
+   ],
+   [
+    "to",
+    "the new name"
+   ]
+  ]
+ },
+ {
+  "name": "project move",
+  "about": "Move a project, also to another disk",
+  "usage": "boardsim project move NAME FOLDER",
+  "arguments": [
+   [
+    "name",
+    "which project; `projects` lists them"
+   ],
+   [
+    "folder",
+    "where to: a new folder, or one that it goes into"
+   ]
+  ]
+ },
+ {
+  "name": "project copy",
+  "about": "Copy a project with all that is in it",
+  "usage": "boardsim project copy NAME FOLDER",
+  "arguments": [
+   [
+    "name",
+    "which project; `projects` lists them"
+   ],
+   [
+    "folder",
+    "where to: a new folder, or one that it goes into"
+   ]
+  ]
+ },
+ {
+  "name": "project delete",
+  "about": "Put a project into the trash",
+  "usage": "boardsim project delete NAME",
+  "arguments": [
+   [
+    "name",
+    "which project; `projects` lists them"
+   ]
+  ]
+ },
+ {
+  "name": "project forget",
+  "about": "Take a project off the list; its folder stays as it is",
+  "usage": "boardsim project forget NAME",
+  "arguments": [
+   [
+    "name",
+    "which project; `projects` lists them"
+   ]
+  ]
+ },
+ {
+  "name": "project view",
+  "about": "What the app remembers about how the running board was looked at",
+  "usage": "boardsim project view [--set SET]...",
+  "arguments": [
+   [
+    "set",
+    "remember this instead"
+   ]
+  ]
+ },
+ {
+  "name": "runs",
+  "about": "When a board was on, for how long, and what was wrong then; newest first",
+  "usage": "boardsim runs [--board BOARD]",
+  "arguments": [
+   [
+    "board",
+    "a project by its name; the running board otherwise"
+   ]
+  ]
+ },
+ {
+  "name": "recordings",
+  "about": "What was recorded: logic, voltages, screens, sound, serial ports; newest first, with their files",
+  "usage": "boardsim recordings [--board BOARD]",
+  "arguments": [
+   [
+    "board",
+    "a project by its name; the running board otherwise"
+   ]
+  ]
+ },
+ {
+  "name": "recording",
+  "about": "One earlier recording of levels or voltages, in full",
+  "usage": "boardsim recording NAME [--board BOARD]",
+  "arguments": [
+   [
+    "name",
+    "its name from `recordings`"
+   ],
+   [
+    "board",
+    "a project by its name; the running board otherwise"
    ]
   ]
  },
@@ -91,6 +258,39 @@
     "simulated time, 5 otherwise"
    ]
   ]
+ },
+ {
+  "name": "review",
+  "about": "Judge the layout: can a maker make it and at what extra cost, what matters on this board and what of the usual advice does not, each with the number that decides",
+  "usage": "boardsim review [--board BOARD] [--maker MAKER] [--area AREA]... [--report REPORT] [--full]",
+  "arguments": [
+   [
+    "board",
+    "a KiCad project or its .kicad_pcb; otherwise the running board"
+   ],
+   [
+    "maker",
+    "a name from `makers`, or a .toml file in the same form; jlcpcb otherwise"
+   ],
+   [
+    "area",
+    "only these: supplies, heat, signals, radiation, radio, crystals, analog, protection, voltage, mechanics, test, assembly, making"
+   ],
+   [
+    "report",
+    "write the whole review as one page here: a .html or .md file"
+   ],
+   [
+    "full",
+    "everything there is, instead of the short form"
+   ]
+  ]
+ },
+ {
+  "name": "makers",
+  "about": "Makers of boards whose limits are known",
+  "usage": "boardsim makers",
+  "arguments": []
  },
  {
   "name": "exec",
@@ -293,9 +493,14 @@
  },
  {
   "name": "reset",
-  "about": "Switch the board on again from the start, with its memories as loaded",
-  "usage": "boardsim reset",
-  "arguments": []
+  "about": "Switch the board on again from the start; memories keep what they hold",
+  "usage": "boardsim reset [--as_new]",
+  "arguments": [
+   [
+    "as_new",
+    "as from the factory: memories as first loaded, nothing set, plugged or broken by you"
+   ]
+  ]
  },
  {
   "name": "power",
@@ -489,6 +694,92 @@
   ]
  },
  {
+  "name": "physics",
+  "about": "Whether the copper of the layout takes part: edges that take time, ring and couple, supplies that sag",
+  "usage": "boardsim physics [--level LEVEL]",
+  "arguments": [
+   [
+    "level",
+    "change it, and switch the board on again (real, ideal)"
+   ]
+  ]
+ },
+ {
+  "name": "spectrum",
+  "about": "What the board radiates while it runs, wire by wire, against the limits for homes at 3 m",
+  "usage": "boardsim spectrum [--ms MS] [--all]",
+  "arguments": [
+   [
+    "ms",
+    "how long to count edges, 200 otherwise"
+   ],
+   [
+    "all",
+    "all wires and the whole spectrum"
+   ]
+  ]
+ },
+ {
+  "name": "strike",
+  "about": "A discharge of static electricity into a wire that leads to a contact, and where it gets to",
+  "usage": "boardsim strike NET [--kv KV]",
+  "arguments": [
+   [
+    "net",
+    "a net like /USB_DP, or a pin like J1.A6"
+   ],
+   [
+    "kv",
+    "kilovolts, 4 otherwise; may be negative"
+   ]
+  ]
+ },
+ {
+  "name": "field",
+  "about": "Puts the board into the field of a transmitter, like a phone beside it, and shows what its wires pick up",
+  "usage": "boardsim field [--volts_per_metre VOLTS_PER_METRE] [--mhz MHZ]",
+  "arguments": [
+   [
+    "volts_per_metre",
+    "3 is what homes have to stand, 0 takes the field away; without it the present one is shown"
+   ],
+   [
+    "mhz",
+    "its frequency, 900 otherwise"
+   ]
+  ]
+ },
+ {
+  "name": "compare",
+  "about": "Runs the board afresh with ideal wires and with the copper of its layout, and shows what only one of them finds",
+  "usage": "boardsim compare [--ms MS]",
+  "arguments": [
+   [
+    "ms",
+    "how long, 500 otherwise"
+   ]
+  ]
+ },
+ {
+  "name": "edge",
+  "about": "How an edge on a net arrives at each pin and at the wires beside it",
+  "usage": "boardsim edge NET [--way WAY] [--volts]",
+  "arguments": [
+   [
+    "net",
+    "a net like /SCK, or a pin like U2.6"
+   ],
+   [
+    "way",
+    "which edge, up otherwise (up, down)"
+   ],
+   [
+    "volts",
+    "with the voltage over time"
+   ]
+  ]
+ },
+ {
   "name": "program",
   "about": "Give a processor another program and switch the board on again",
   "usage": "boardsim program PROCESSOR FILE [--into INTO] [--offset OFFSET] [--over OVER] [--pins PINS]...",
@@ -516,17 +807,6 @@
    [
     "pins",
     "what the programming tool drives there: {\"cs\": \"ADBUS3\"}"
-   ]
-  ]
- },
- {
-  "name": "save",
-  "about": "Write a board file with everything that was plugged in, programmed, set and broken; `load` brings the board back with it",
-  "usage": "boardsim save FILE",
-  "arguments": [
-   [
-    "file",
-    "a new .toml file, or a folder for a board.toml; one that this command wrote is replaced"
    ]
   ]
  },
@@ -650,7 +930,7 @@
  {
   "name": "capture",
   "about": "Logic analyser: edges, frequencies and decoded bytes of nets",
-  "usage": "boardsim capture NETS... [--seconds SECONDS] [--file FILE] [--full]",
+  "usage": "boardsim capture NETS... [--seconds SECONDS] [--file FILE] [--keep] [--full]",
   "arguments": [
    [
     "nets",
@@ -662,7 +942,11 @@
    ],
    [
     "file",
-    "write a VCD file for PulseView or GTKWave"
+    "write a VCD file for PulseView or GTKWave here; into the project otherwise"
+   ],
+   [
+    "keep",
+    "with false it is not kept in the project"
    ],
    [
     "full",
@@ -673,7 +957,7 @@
  {
   "name": "scope",
   "about": "Oscilloscope: voltages of nets over time",
-  "usage": "boardsim scope NETS... [--seconds SECONDS] [--samples SAMPLES] [--full]",
+  "usage": "boardsim scope NETS... [--seconds SECONDS] [--samples SAMPLES] [--keep] [--full]",
   "arguments": [
    [
     "nets",
@@ -688,6 +972,10 @@
     "200 otherwise"
    ],
    [
+    "keep",
+    "with false it is not kept in the project"
+   ],
+   [
     "full",
     "everything there is, instead of the short form"
    ]
@@ -696,7 +984,7 @@
  {
   "name": "screen",
   "about": "Picture on a display or monitor",
-  "usage": "boardsim screen [--part PART] [--file FILE]",
+  "usage": "boardsim screen [--part PART] [--file FILE] [--keep] [--data]",
   "arguments": [
    [
     "part",
@@ -704,14 +992,22 @@
    ],
    [
     "file",
-    "write a PNG file here; the picture itself comes back otherwise"
+    "write a PNG file here; into the project otherwise"
+   ],
+   [
+    "keep",
+    "with false it is not kept in the project"
+   ],
+   [
+    "data",
+    "give the picture itself, as a PNG file in base64"
    ]
   ]
  },
  {
   "name": "sound",
   "about": "Listen to a speaker",
-  "usage": "boardsim sound [--part PART] [--seconds SECONDS] [--file FILE] [--data]",
+  "usage": "boardsim sound [--part PART] [--seconds SECONDS] [--file FILE] [--keep] [--data]",
   "arguments": [
    [
     "part",
@@ -723,7 +1019,11 @@
    ],
    [
     "file",
-    "write a WAV file here"
+    "write a WAV file here; into the project otherwise"
+   ],
+   [
+    "keep",
+    "with false it is not kept in the project"
    ],
    [
     "data",

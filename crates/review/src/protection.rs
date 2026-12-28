@@ -75,7 +75,7 @@ fn distances(board: &Board, out: &mut Vec<Remark>) {
     if highest <= QUIET {
         let asked = distance_for(highest, true);
         let why = format!(
-            "The highest is {highest} V ({name}), which asks for {asked} mm between bare pads; the maker's own limits are about that."
+            "The highest is {highest:.1} V ({name}), which asks for {asked} mm between bare pads; the maker's own limits are about that."
         );
         let remark = Remark::new("voltage-gap", Area::Voltage, Verdict::Fine, "The voltages are too low to need distance", why);
         out.push(remark.found("highest voltage", highest, "V").sure(Sure::Likely, Basis::Drawing).source(source));
@@ -112,7 +112,7 @@ fn distances(board: &Board, out: &mut Vec<Remark>) {
             .improve("Move the copper apart, or cut a slot between.")
             .places(near.iter().map(|(.., place)| place.clone()).collect())
     } else {
-        let why = format!("The highest voltage is {highest} V ({name}), and every gap to it is as wide as the standard asks.");
+        let why = format!("The highest voltage is {highest:.1} V ({name}), and every gap to it is as wide as the standard asks.");
         Remark::new("voltage-gap", Area::Voltage, Verdict::Fine, "The gaps are wide enough for the voltages", why).found(
             "highest voltage",
             highest,
