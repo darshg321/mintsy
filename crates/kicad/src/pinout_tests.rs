@@ -12,6 +12,7 @@ struct Symbol {
     extends: Option<String>,
     fields: BTreeMap<String, String>,
     pins: Vec<Pin>,
+    arrow: Option<[String; 2]>,
 }
 
 fn tools(inside: &str) -> PathBuf {
@@ -35,6 +36,7 @@ fn symbols() -> Vec<Component> {
             while let Some(base) = symbol.extends.take().and_then(|base| read.get(&base)) {
                 symbol.extends.clone_from(&base.extends);
                 symbol.pins.clone_from(&base.pins);
+                symbol.arrow.clone_from(&base.arrow);
                 for (name, text) in &base.fields {
                     symbol.fields.entry(name.clone()).or_insert_with(|| text.clone());
                 }
@@ -52,6 +54,7 @@ fn symbols() -> Vec<Component> {
                 fitted: true,
                 pins: symbol.pins,
                 bridged: Vec::new(),
+                arrow: symbol.arrow,
             });
         }
     }
@@ -72,7 +75,8 @@ fn symbol(node: sexpr::Node) -> (String, Symbol) {
         }
         node.children("symbol").for_each(|unit| pins(unit, found));
     }
-    let mut symbol = Symbol { extends: node.text("extends").map(str::to_owned), ..Symbol::default() };
+    let extends = node.text("extends").map(str::to_owned);
+    let mut symbol = Symbol { extends, arrow: crate::sch::page::arrow_of(node), ..Symbol::default() };
     pins(node, &mut symbol.pins);
     let fields = node.children("property").filter_map(|field| Some((field.arg(0)?.to_owned(), field.arg(1)?.to_owned())));
     symbol.fields = fields.filter(|(_, text)| !text.is_empty()).collect();
@@ -261,4 +265,25 @@ fn pinouts_against_the_symbols_of_others() {
     // they are not there on every computer, but where they are, most of the library is in them
     assert!(kicad.pairs.is_empty() || kicad.pairs.len() > 800 && kicad.entries() > 120, "{} symbols", kicad.pairs.len());
     assert!(boards.pairs.is_empty() || boards.entries() > 60, "{} entries on boards", boards.entries());
+}
+
+/// Symbols of `KiCad` that are drawn with triangle and bar and have an A and a K at their pins: both must say the same.
+#[test]
+fn drawings_of_diodes_against_their_names() {
+    let (mut same, mut wrong, mut undrawn) = (0, Vec::new(), Vec::new());
+    for component in symbols() {
+        let pad = |name: &str| component.pins.iter().find(|pin| pin.function == name).map(|pin| pin.number.clone());
+        let [Some(anode), Some(cathode)] = [pad("A"), pad("K")] else { continue };
+        if component.pins.len() != 2 {
+            continue;
+        }
+        match &component.arrow {
+            None => undrawn.push(component.symbol.clone()),
+            Some(arrow) if *arrow == [anode, cathode] => same += 1,
+            Some(_) => wrong.push(component.symbol.clone()),
+        }
+    }
+    println!("{same} agree, not drawn as a diode: {undrawn:?}");
+    assert!(wrong.is_empty(), "{wrong:?}");
+    assert!(same + undrawn.len() == 0 || same > 500 && undrawn.len() * 20 < same, "{same} agree, {} are not seen", undrawn.len());
 }
