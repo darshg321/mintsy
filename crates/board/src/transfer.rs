@@ -32,7 +32,7 @@ impl Timing {
 const VALID_SHARE: f64 = 0.35;
 const SETUP_SHARE: f64 = 0.2;
 /// The master's side: from its clock to its data, and how long it needs data before it takes them. SPI of the STM32F405 (data sheet
-/// table 61): 5 ns at most and 6.5 ns at least. Masters that are used faster take their data later.
+/// page 123): 4.5 ns at most and 6.5 ns at least. Masters that are used faster take their data later.
 const MASTER_VALID: f64 = 3e-9;
 const MASTER_SETUP: f64 = 5e-9;
 /// Whatever the figures say, the transfer would work on wires without delay. So much of a period is always left for the wires.

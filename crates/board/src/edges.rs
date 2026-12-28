@@ -269,7 +269,7 @@ impl Fabric {
         }
         target.exchange(&mut Ctx { core: &mut self.core, part }, value);
         if self.core.trace.on {
-            self.core.trace.push(TraceEvent::Spi { ns: self.core.now, part, mosi: value, miso: out });
+            self.core.trace.push(TraceEvent::Spi { ns: self.core.now, part, mosi: value, miso: out, hz: 0 });
         }
     }
 
@@ -429,7 +429,7 @@ impl Fabric {
         let target = self.parts[part.0 as usize].as_mut()?.i2c()?;
         let (result, byte) = action(target, &mut Ctx { core: &mut self.core, part });
         if self.core.trace.on {
-            self.core.trace.push(TraceEvent::I2c { ns: self.core.now, part: Some(part), kind, byte });
+            self.core.trace.push(TraceEvent::I2c { ns: self.core.now, part: Some(part), kind, byte, hz: 0 });
         }
         Some(result)
     }

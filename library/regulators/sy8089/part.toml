@@ -1,0 +1,48 @@
+# SW is held at its average voltage; the inductor passes it on and the loop closes through FB.
+name = "SY8089"
+description = "2 A buck converter, 5.5 V, SOT-23-5"
+manufacturer = "Silergy"
+parts = ["SY8089AAC", "SY8089AAAC"]
+lcsc = ["C78988"]
+status = "tested"
+leaves_out = "ripple, switching noise, soft start, losses beyond a fixed efficiency; that the SY8089 stays off after a short circuit, while the SY8089A tries again"
+model = "BuckSw"
+
+[[datasheet]]
+title = "SY8089"
+revision = "0.9A"
+url = "https://datasheet.lcsc.com/datasheet/pdf/400ca014d7a690f5be0127468f87fcc6.pdf?productCode=C78988"
+sha256 = "be137413d9493bb799c498ccd012cea440803d5302202cebe6d7cdcc0f7b7c5d"
+
+[functions]
+SW = ["PH", "LX", "SWITCH"]
+FB = ["VFB", "VSENSE", "FEEDBACK"]
+EN = ["ENA", "ON", "CE", "SHDN"]
+VIN = ["IN", "PVIN", "AVIN"]
+GND = ["PGND", "AGND", "GNDPAD"]
+NC = ["NC*"]
+
+[rules]
+vref = { value = 0.6, page = 4, source = "electrical characteristics, VREF, typical", quote = "Feedback Reference Voltage VREF 0.588 0.6 0.612 V" }
+vin_min = { value = 2.5, page = 4, source = "electrical characteristics, VUVLO, highest", quote = "Input UVLO threshold VUVLO 2.5 V" }
+uvlo_hysteresis = { value = 0.2, page = 4, source = "electrical characteristics, VHYS, typical", quote = "UVLO hysteresis VHYS 0.2 V" }
+vin_rated = { value = 2.7, page = 2, source = "recommended operating conditions", quote = "2.7V to 5.5V" }
+vin_max = { value = 5.5, page = 2, source = "recommended operating conditions", quote = "2.7V to 5.5V" }
+vin_abs = { value = 6.0, page = 2, source = "absolute maximum ratings", quote = "-0.3V to 6.0V" }
+en_abs = { value = 6.1, page = 2, source = "absolute maximum ratings", quote = "-0.3V to VIN + 0.6V", derived = "5.5 V + 0.6 V" }
+fb_abs = { value = 6.1, page = 2, source = "absolute maximum ratings", quote = "-0.3V to VIN + 0.6V", derived = "5.5 V + 0.6 V" }
+enable_volts = { value = 1.5, page = 4, source = "electrical characteristics, VENH", quote = "EN rising threshold VENH 1.5 V" }
+disable_volts = { value = 0.4, page = 4, source = "electrical characteristics, VENL", quote = "EN falling threshold VENL 0.4 V" }
+en_float = { value = false, page = 2, source = "pin description", quote = "Pull high to turn on. Do not float", derived = "nothing inside decides; taken as off" }
+amps_max = { value = 3.5, page = 4, source = "electrical characteristics, PFET current limit", quote = "PFET Current Limit ILIM 3.5 A" }
+quiescent_ua = { value = 55, page = 4, source = "electrical characteristics, IQ, typical", quote = "Quiescent Current IQ IOUT=0, 55" }
+
+[[package]]
+footprint = ["", "*SOT-23-5*", "*SOT23-5*"]
+page = 2
+source = "pin table"
+quote = ["EN 1", "GND 2", "LX 3", "IN 4", "FB 5"]
+pads = { 1 = "EN", 2 = "GND", 3 = "SW", 4 = "VIN", 5 = "FB" }
+
+[[match]]
+when = [{ id = ["SY8089*"] }]

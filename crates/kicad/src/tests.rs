@@ -530,6 +530,31 @@ fn a_resonator_with_three_legs_is_a_crystal() {
     assert_eq!((found.model.as_str(), found.param_f64("hz", 0.0), roles), ("Crystal", 16e6, vec!["OSC1", "GND", "OSC2"]));
 }
 
+/// A module of the Bitaxe: its value is the name of the module, and a field says which one with how much memory.
+#[test]
+fn the_order_number_says_more_than_a_short_value() {
+    let names = ["GND", "3V3", "EN", "IO4", "IO5", "IO6", "IO7", "IO15", "IO16", "IO17", "IO18", "IO8", "IO19", "IO20", "IO3"];
+    let more =
+        ["IO46", "IO9", "IO10", "IO11", "IO12", "IO13", "IO14", "IO21", "IO47", "IO48", "IO45", "IO0", "IO35", "IO36", "IO37"];
+    let last = ["IO38", "IO39", "IO40", "IO41", "IO42", "RXD0", "TXD0", "IO2", "IO1", "GND", "GND"];
+    let numbers: Vec<String> = (1..=41).map(|number| number.to_string()).collect();
+    let pads: Vec<(&str, &str, &str)> = numbers
+        .iter()
+        .zip(names.iter().chain(&more).chain(&last))
+        .map(|(number, name)| (number.as_str(), *name, *name))
+        .collect();
+    let name = "ESP32-S3-WROOM-1";
+    let mut component = part("U4", name, "bitaxe:ESP32-S3-WROOM-1", "bitaxe:ESP32-S3-WROOM-1", &pads);
+    let sizes = |component: &Component| {
+        let params = identified(component).part.unwrap().params;
+        ["flash_mb", "psram_mb"].map(|size| params[size].as_f64())
+    };
+    let plain = sizes(&component);
+    component.fields.insert("PARTNO".into(), "ESP32-S3-WROOM-1-N16R8".into());
+    assert_eq!(sizes(&component), [Some(16.0), Some(8.0)]);
+    assert_ne!(plain, [Some(16.0), Some(8.0)]);
+}
+
 /// The value names the part. The symbol may be that of a relative with the same pins, also one that has an entry of its own.
 #[test]
 fn the_value_beats_the_name_of_the_symbol() {

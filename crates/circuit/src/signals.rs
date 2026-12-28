@@ -89,7 +89,12 @@ impl Plan {
                     Element::Resistor(part.param_f64("ohms", 0.0).max(0.1))
                 }
                 "Capacitor" if own.iter().any(|(_, signal)| signal.is_some()) => {
-                    Element::Capacitor(part.param_f64("farads", 0.0))
+                    let farads = part.param_f64("farads", 0.0);
+                    // from a wire to a supply it keeps the voltage of the wire, which the board does by itself
+                    if farads >= board::CHARGES_FROM && own.iter().any(|(_, signal)| signal.is_none()) {
+                        continue;
+                    }
+                    Element::Capacitor(farads)
                 }
                 _ => continue,
             };

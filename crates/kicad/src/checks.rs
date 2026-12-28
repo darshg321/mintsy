@@ -60,8 +60,9 @@ impl<'a> Board<'a> {
             let pairs = model(part).map_or(&[][..], |model| model.supplies);
             let roles: BTreeSet<&str> = pairs.iter().flat_map(|(plus, minus)| [*plus, *minus]).collect();
             let alone = |pin: &PinSpec| pin.net.as_deref().is_none_or(|net| self.nets.get(net).is_none_or(|on| on.len() < 2));
-            // symbols of sockets have supply pins too, but a socket needs no supply, and one for many uses leaves contacts open
-            let is_socket = matches!(part.model.as_str(), "Connector" | "UsbConnector" | "TestPoint");
+            // symbols of sockets have supply pins too, but a socket needs no supply, and one for many uses leaves contacts open; the pads
+            // of a module lead to parts that are asked themselves
+            let is_socket = matches!(part.model.as_str(), "Connector" | "UsbConnector" | "TestPoint" | crate::inside::MODULE);
             let is_supply =
                 |pin: &PinSpec| !is_socket && (roles.contains(pin.name.as_str()) || self.kind(part, pin) == "power_in");
             // a board with a supply of its own may take only the data from a USB cable
@@ -277,6 +278,10 @@ impl<'a> Board<'a> {
         lonely.sort_by_cached_key(|(net, _)| natural_key(net));
         for (net, on_net) in lonely {
             let (part, pin) = on_net[0];
+            // a pad of a module to which the board has connected nothing
+            if crate::inside::is_within(net, &part.reference) {
+                continue;
+            }
             // a landing without a cable is normal, a chip pin on a named net that goes nowhere is not
             let severity = match part.model.as_str() {
                 "Connector" | "TestPoint" | "UsbConnector" => Severity::Info,

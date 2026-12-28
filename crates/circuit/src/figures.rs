@@ -3,7 +3,7 @@
 use board::PartSpec;
 use physics::ferrite::Bead;
 
-/// Input of a CMOS chip in a small package. Data sheets give 5 pF (STM32F405, table 48, `C_IO`), 6 pF at most (W25Q128JV, section 9.2), up
+/// Input of a CMOS chip in a small package. Data sheets give 5 pF (STM32F405, table 48, `C_IO`), 6 pF at most (W25Q128JV, section 9.4), up
 /// to 10 pF for sensors on I2C (their largest).
 const CHIP_FARAD: f64 = 5e-12;
 /// A wire of a plug-in: about 10 cm of cable with 50 to 100 pF/m and an input at its end.

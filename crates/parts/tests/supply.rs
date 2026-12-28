@@ -150,7 +150,9 @@ fn a_module_that_is_not_plugged_in_is_not_talked_to() {
     parts.push(display);
     let mut fabric = board_of(parts);
     let (scl, sda) = (common::pin(&fabric, "PB6"), common::pin(&fabric, "PB7"));
-    [scl, sda].into_iter().for_each(|line| fabric.drive(line, 3.3, 45e3));
+    for line in [scl, sda] {
+        fabric.drive(line, 3.3, 45e3);
+    }
     run(&mut fabric, 0.1);
     let asked = |fabric: &mut Fabric| {
         let result = fabric.i2c_start(Some(scl), Some(sda), 0x3C, false);
