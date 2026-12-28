@@ -150,6 +150,7 @@ share a name.
 |---|---|---|
 | `STM32` | `PA0`..`PK15`, `VREF+`, `BOOT0`, `NRST`, `VBAT`, `VDD`, `VDDA`, `VSS`, `VSSA`, `VCAP_1`, `VCAP_2` | |
 | `ESP32S3` | module: `3V3` `GND` `EN` `GPIO0`..`GPIO48` (`TXD0` is `GPIO43`, `RXD0` `GPIO44`); bare chip: `VDD3P3` `VDD3P3_RTC` `VDD3P3_CPU` `VDDA` `VDD_SPI` `XTAL_P` `XTAL_N` `LNA_IN` too | `flash_mb`, `psram_mb`, `psram_lines` (4 or 8), `mac`, `seed` |
+| `ESP32C3` | module: `3V3` `GND` `EN` `GPIO0`..`GPIO21` (`TXD0` is `GPIO21`, `RXD0` `GPIO20`); bare chip: `VDD3P3` `VDD3P3_RTC` `VDD3P3_CPU` `VDDA` `VDD_SPI` `XTAL_P` `XTAL_N` | as `ESP32S3`, without PSRAM |
 | `RP2040` | `GPIO0`..`GPIO29`, `QSPI_SS` `QSPI_SCLK` `QSPI_SD0`..`QSPI_SD3`, `USB_DP` `USB_DM`, `XIN` `XOUT`, `RUN` `TESTEN` `SWCLK` `SWDIO`, `IOVDD` `DVDD` `USB_VDD` `ADC_AVDD` `VREG_VIN` `VREG_VOUT` `GND` | `flash_kb` for a module with its flash inside, `run_ma`, `sleep_ma`, `dormant_ma`, `seed` |
 | `ICE40` | `VCC` `VCCIO_0`..`VCCIO_3` `SPI_VCC` `VCCPLL0` `VCCPLL1` `VPP_2V5` `VPP_FAST` `GND` `GNDPLL0` `GNDPLL1` `CDONE` `CRESET` `NC`; I/O pads are called after the pad number, as in a `.pcf` file | `die` and `package` as in the chip database, `hfosc_hz`, `lfosc_hz`, figures of the entry |
 | `ICM42688P` | `VDD` `VDDIO` `GND` `CS` `SCLK` `SDI` `SDO` `INT1` `INT2` `RESV` | |
@@ -400,8 +401,11 @@ STM32, several of them, or none. The traits are in `crates/board/src/{processor,
 | `stm32` | module `library/models/stm32`; implements `Processor` |
 | `otg` | in `library/cores`: the USB controller of the STM32F405 and the ESP32-S3 as a device |
 | `ice40` | module `library/models/ice40`: iCE40 FPGAs: bitstream to netlist, evaluator, configuration logic, `Processor` |
+| `corekit` | in `library/cores`: what CPU cores share: `Memory` with its mappings, the `Bus` to the rest of a chip, loops that wait for a peripheral, the trait `Core` |
 | `xtensa` | in `library/cores`: Xtensa LX7 CPU core of the ESP32-S3. Knows no peripherals, like `cortexm` |
-| `esp32s3` | module `library/models/esp32s3`: memory map, boot ROM, flash cache, peripherals, two cores, `Processor` |
+| `riscv` | in `library/cores`: RISC-V core, RV32 with the extensions and habits that a `Config` names; machine and user mode, PMP, triggers |
+| `esp` | in `library/cores`: the ESP32-S3 generation around any core: boot ROM, flash cache, peripherals, pins, `Processor`. A `Chip` describes one of them |
+| `esp32s3` `esp32c3` | modules in `library/models`: the cores of the chip, put into `esp` |
 | `usb` | what the computer does: drivers for serial chips, FTDI MPSSE programming, serving USB devices to real programs |
 | `linux` | the few system calls that `exec` needs; the only crate with `unsafe` |
 
@@ -423,6 +427,12 @@ goes back, so a processor may find it up to a turn ahead; what it does is still 
 its turn earlier may lie up to 1 us in the future (handle it when the chip gets there), one from a processor that has its
 turn later is up to 1 us old. A processor whose program is missing leaves its pins as an erased chip does. `Err` from
 `run_until` means the program cannot go on; the board and the other processors do, and a new supply or a reset may help.
+
+**One family, several chips** (`library/cores/esp`). The peripherals have the registers, signals and interrupt sources of the ESP32-S3. A relative
+has the same peripherals with other numbers, so it is a table: `chips/c3.rs` says what it has and where its signals and interrupts belong,
+`chips/c3_registers.rs` where its registers and fields are in the ESP32-S3, and `layout.rs` translates at the bus. No peripheral asks which chip it is in,
+except where the hardware really differs (a field of `Chip`). The tables are made from the register headers of ESP-IDF, in which both chips have
+the same names for the same things.
 
 **Programs.** `firmware = "x.hex"` in `[board]` is short for a board with one processor. The long form:
 
