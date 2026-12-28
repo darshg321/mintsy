@@ -19,7 +19,7 @@ fn paths_are_short() {
     path.line(points(&[(10.0, 10.5), (11.25, 10.5), (11.25, 9.0), (11.0, 9.5)]), false);
     path.line(points(&[(11.0, 9.5), (12.0, 10.0)]), true);
     path.line(points(&[(11.0, 9.5)]), false);
-    assert_eq!(path.out, "M0 .5h1.25v-1.5l-.25 .5l1 .5zM1-.5h0");
+    assert_eq!(path.out, "M0 .5h1.25v-1.5l-.25 .5M1-.5l1 .5zM1-.5h0");
     assert_eq!(Pen::new([0.0; 2], COARSE).step(Point::new(1.006, -0.004)), (101, 0));
 }
 
@@ -101,8 +101,8 @@ fn every_format_is_the_same_drawing() {
     assert_eq!(copper(&board.back), [("GND".to_owned(), vec![0.6])], "only the via");
     assert_eq!(board.back.copper[0].zones, "M1 1h18v3h-18z");
     let letters = |side: &Side| side.silk.iter().map(|(_, path)| path.matches('M').count()).sum::<usize>();
-    // S m a l l and B are 1 2 1 1 1 2 strokes
-    assert_eq!((letters(&board.front), letters(&board.back)), (8, 0));
+    // S m a l l and B are 1 3 2 1 1 1 strokes
+    assert_eq!((letters(&board.front), letters(&board.back)), (9, 0));
     // references stand apart: R (2 strokes) and 1 (2), U1 on the back; that of J1 is hidden
     let marks = |name: &str| {
         part(name).marks.iter().map(|mark| (mark.back, mark.height, mark.d.matches('M').count())).collect::<Vec<_>>()
