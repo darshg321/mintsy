@@ -4,6 +4,7 @@ manufacturer = "ZHONGKEWEI"
 parts = ["AT7456E"]
 lcsc = ["C82351"]
 status = "verified"
+checked = "2026-12-28, by agent facts-a"
 leaves_out = "analog video levels, sharpness and brightness settings, the video amplifier"
 model = "AT7456E"
 functions = { NC = ["N.C.", "NC*"] }
@@ -15,24 +16,27 @@ url = "https://datasheet.lcsc.com/datasheet/pdf/05e3e037fbf1dab52895a7a9e3a9c97c
 sha256 = "bc0500dff1b12afbb80dda24d048333eabeb80d354a412cc44eb6f606230fc51"
 
 [rules]
-supply = { value = [3.15, 5.25], source = "electrical characteristics" }
-supply_max = { value = 6.0, source = "absolute maximum ratings" }
-signal_headroom = { value = 0.3, source = "absolute maximum ratings: signals up to DVDD + 0.3 V" }
-input_volts = { value = [0.8, 2.0], source = "electrical characteristics, VIL and VIH" }
-spi_max_hz = { value = 10000000, source = "timing characteristics, tCP 100 ns" }
-start_up_us = { value = 50000, source = "pin description of RESET: registers are reset after 50 ms" }
-soft_reset_us = { value = 100, source = "power-on reset section: 100 us typical" }
-clear_us = { value = 40, source = "register DMM, clear display memory" }
-nvm_write_us = { value = 4200, source = "timing characteristics, tNVW" }
-nvm_read_us = { value = 30, source = "register CMM, read from the character memory" }
-sync_us = { value = 2048, source = "pin description of LOS: 32 lines of 64 us" }
-clock_hz = { value = 27000000, source = "pin description of CLKIN" }
+supply = { value = [3.15, 5.25], page = 2, source = "electrical characteristics", quote = ["Analog Supply Voltage VAVDD 3.15 5 5.25 V", "Digital Supply Voltage VDVDD 3.15 5 5.25 V", "Driver Supply Voltage VPVDD 3.15 5 5.25 V"] }
+supply_max = { value = 6.0, page = 2, source = "absolute maximum ratings", quote = ["AVDD to AGND ... -0.3V to +6V", "DVDD to DGND ... -0.3V to +6V", "PVDD to PGND ... -0.3V to +6V"] }
+signal_headroom = { value = 0.3, page = 2, source = "absolute maximum ratings", quote = "SDIN, SCLK, CS , SDOUT to DGND ... -0.3V to (VDVDD + 0.3V)" }
+input_volts = { value = [0.8, 2.0], page = 2, source = "electrical characteristics, digital inputs, the ends that hold for all", quote = ["Input Low Voltage VIL 1.4 0.8 V", "Input High Voltage VIH 2.0 2.1 V"] }
+spi_max_hz = { value = 10000000, page = 4, source = "timing characteristics", quote = "SCLK Period tCP 100 ns", derived = "1 / 100 ns" }
+start_up_us = { value = 50000, page = 4, source = "timing characteristics; also STAT[6] on page 32 and the table on page 36", quote = "All Supplies High to CS Low tPUD Power-up delay 50 ms" }
+soft_reset_us = { value = 100, page = 20, source = "software reset, typical, after which STAT[6] may be asked; the table on page 36 says 28 us at least and 40 us typical", quote = "100us" }
+clear_us = { value = 40, page = 26, source = "register DMM, bit 2; 28 us at least on page 36", quote = "the operation requires 40μs" }
+nvm_write_us = { value = 4200, page = 4, source = "timing characteristics, the longer of the two; page 36 advises to wait 5 ms", quote = "NVM Write Busy tNVW 27MHz CLK 3.4/4.2 ms" }
+nvm_read_us = { value = 30, page = 29, source = "register CMM; 22 us at least on page 36", quote = "The character memory is busy for approximately 30us during this operation" }
+sync_us = { value = 2048, page = 32, source = "register STAT, bit 2", quote = "Asserted after 32 consecutive input video lines", derived = "32 lines of 64 us" }
+clock_hz = { value = 27000000, page = 2, source = "electrical characteristics", quote = "Clock Frequency 27 MHz" }
 supply_avdd_ua = { value = 2200, page = 2, source = "electrical characteristics, typical", quote = "Analog Supply Current IAVDD 2.0 2.2 2.5 mA" }
 supply_dvdd_ua = { value = 43100, page = 2, source = "electrical characteristics, typical", quote = "Digital Supply Current IDVDD 16 43.1 60 mA" }
 supply_pvdd_ua = { value = 6000, page = 2, source = "electrical characteristics, typical", quote = "Driver Supply Current IPVDD 4.0 6.0 10 mA" }
 
 [[package]]
 footprint = ["*TSSOP-28*"]
+page = 6
+source = "pin description, first column of numbers (page 5 has it as a picture)"
+quote = ["DVDD 3", "DGND 4", "CLKIN 5", "XFB 6", "CLKOUT 7", "CS 8", "SDIN 9", "SCLK 10", "SDOUT 11", "LOS 12", "SYNC_IN 13", "VSYNC 17", "HSYNC 18", "RESET 19", "AGND 20", "AVDD 21", "VIN 22", "PGND 23", "PVDD 24", "SAG 25", "VOUT 26"]
 pads = { 1 = "NC", 2 = "NC", 3 = "DVDD", 4 = "DGND", 5 = "CLKIN", 6 = "XFB", 7 = "CLKOUT", 8 = "CS", 9 = "SDIN", 10 = "SCLK", 11 = "SDOUT", 12 = "LOS", 13 = "SYNC_IN", 14 = "NC", 15 = "NC", 16 = "NC", 17 = "VSYNC", 18 = "HSYNC", 19 = "RESET", 20 = "AGND", 21 = "AVDD", 22 = "VIN", 23 = "PGND", 24 = "PVDD", 25 = "SAG", 26 = "VOUT", 27 = "NC", 28 = "NC", 29 = "EP" }
 
 [[match]]
