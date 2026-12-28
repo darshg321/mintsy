@@ -1,0 +1,6 @@
+boards/demo: an example board of BoardSim.
+
+The board, its library of symbols and footprints, and the firmware are part of BoardSim and under its licence.
+
+The compiled program build/demo.elf is made from firmware/main.c alone. The only work of others that can be in it are functions of libgcc
+(GCC, https://gcc.gnu.org), GPL-3.0-or-later with the GCC Runtime Library Exception 3.1, which asks for nothing in such a program.
