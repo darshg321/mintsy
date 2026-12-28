@@ -63,9 +63,57 @@ impl Enable {
     }
 }
 
+/// Voltage that a linear regulator needs between input and output, by its output current: amperes and volts in rising order, straight
+/// lines between them. A MOS transistor that is fully on is a resistor; a bipolar one needs most of the voltage at any current.
+#[derive(Debug)]
+struct Dropout(Vec<[f64; 2]>);
+
+impl Dropout {
+    /// From the figures `dropout_points`, else `dropout` at `dropout_amps` and in proportion below. A dropout whose current nobody
+    /// has named counts at every current.
+    fn new(spec: &PartSpec, usual: f64) -> Self {
+        let pair = |pair: &Value| Some([pair.get(0)?.as_f64()?, pair.get(1)?.as_f64()?]);
+        let mut points: Vec<[f64; 2]> =
+            spec.params.get("dropout_points").and_then(Value::as_array).into_iter().flatten().filter_map(pair).collect();
+        points.retain(|[amps, volts]| *amps > 0.0 && *volts >= 0.0);
+        points.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        points.dedup_by(|a, b| a[0] == b[0]);
+        let (volts, amps) = (spec.param_f64("dropout", usual), spec.param_f64("dropout_amps", 0.0));
+        let at_rest = match points[..] {
+            [[near, low], [far, high], ..] => (low - near * (high - low) / (far - near)).max(0.0),
+            _ if amps > 0.0 => {
+                points = vec![[amps, volts]];
+                0.0
+            }
+            _ => {
+                points.clear();
+                volts
+            }
+        };
+        points.insert(0, [0.0, at_rest]);
+        Self(points)
+    }
+    /// Around this current: a fixed voltage and a resistance.
+    fn at(&self, amps: f64) -> (f64, f64) {
+        let last = self.0.len() - 1;
+        if last == 0 {
+            return (self.0[0][1], 0.0);
+        }
+        let end = self.0.iter().position(|point| point[0] >= amps).unwrap_or(last).clamp(1, last);
+        let ([near, low], [far, high]) = (self.0[end - 1], self.0[end]);
+        let ohms = ((high - low) / (far - near)).max(0.0);
+        (low - near * ohms, ohms)
+    }
+}
+
+/// Resistance at the output of a linear regulator that holds its voltage.
+const HOLDING_OHMS: f64 = 0.02;
+
 pub(crate) struct Ldo {
     volts: f64,
-    dropout: f64,
+    dropout: Dropout,
+    /// The input is too low for the output voltage at this current: the output only follows it.
+    follows: bool,
     vin_min: f64,
     /// Voltage that destroys the input.
     vin_abs: f64,
@@ -90,7 +138,8 @@ impl Ldo {
         let vin_abs = spec.param_f64("vin_abs", spec.param_f64("vin_max", 6.5) + 0.5);
         Self {
             volts: spec.param_f64("volts", 3.3),
-            dropout: spec.param_f64("dropout", 0.18),
+            dropout: Dropout::new(spec, 0.18),
+            follows: false,
             vin_min: spec.param_f64("vin_min", 1.6),
             vin_abs,
             enable: Enable::new(spec, [0.3, 1.3], false, vin_abs),
@@ -119,7 +168,7 @@ impl Part for Ldo {
             ctx.limit_volts(enable, -0.3, self.enable.most);
         }
         ctx.limit_amps(output, f64::INFINITY); // `Output` has its own limit
-        let output = Output::new(output, 0.02, self.trip_amps, false);
+        let output = Output::new(output, HOLDING_OHMS, self.trip_amps, false);
         self.wiring = Some((LdoPins { input, ground, enable, good }, output));
     }
     fn is_electrical(&self) -> bool {
@@ -130,7 +179,19 @@ impl Part for Ldo {
         self.vin = ctx.volts(pins.input).zip(ctx.volts(pins.ground)).map(|(i, g)| i - g);
         self.enabled = self.enable.is_on(ctx, pins.enable);
         let supplied = self.vin.filter(|v| *v >= self.vin_min);
-        self.target = supplied.filter(|_| self.enabled).map(|v| self.volts.min(v - self.dropout)).filter(|v| *v > 0.0);
+        let (needs, ohms) = self.dropout.at(output.amps(ctx));
+        self.target = supplied.filter(|_| self.enabled).map(|vin| {
+            // what is left for the output, without the part that depends on the current
+            let most = vin - needs;
+            self.follows = if self.follows {
+                ctx.volts(output.pin).is_none_or(|out| out <= self.volts) || most <= self.volts
+            } else {
+                most - ohms * output.amps(ctx) < self.volts
+            };
+            if self.follows { most } else { self.volts }
+        });
+        self.target = self.target.filter(|volts| *volts > 0.0);
+        output.set_ohms(if self.follows { ohms.max(HOLDING_OHMS) } else { HOLDING_OHMS });
         output.discharge = supplied.map(|_| self.discharge_ohms).filter(|ohms| *ohms > 0.0);
         output.settle(ctx, self.target);
         self.amps = output.amps(ctx);
@@ -155,13 +216,14 @@ impl Part for Ldo {
         if self.vin.is_some_and(|vin| vin >= self.vin_min) {
             self.enable.check(ctx, pins.enable);
         }
-        if let (Some(vin), Some(target)) = (self.vin, self.target)
-            && target < self.volts - 0.01
+        if let (Some(vin), Some(out)) = (self.vin, ctx.volts(output.pin))
+            && self.follows
+            && out < self.volts - 0.01
             && output.mode == Mode::Holding
         {
             let (name, net, volts) = (ctx.reference(), ctx.net_name(pins.input), self.volts);
             ctx.report(Severity::Warning, Kind::Power, &[&name], || {
-                format!("{name} cannot hold {volts:.2} V: its input {net} is only {vin:.2} V, so it delivers {target:.2} V")
+                format!("{name} cannot hold {volts:.2} V: its input {net} is only {vin:.2} V, so it delivers {out:.2} V")
             });
         }
     }

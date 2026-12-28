@@ -57,7 +57,13 @@ fn linear_regulators() {
         };
         let light = "R1 Resistor 1=/OUT 2=GND ohms:1000";
         near(entry, "output", volts(&output(max, light), "/OUT"), wanted, 0.01);
-        near(entry, "output in dropout", volts(&output(wanted, light), "/OUT"), wanted - dropout, 0.02);
+        // at the current of the figure; where the document names none it counts at any current
+        let amps = rule.params.get("dropout_amps").and_then(Value::as_f64).unwrap_or_else(|| {
+            let points = rule.params.get("dropout_points").and_then(Value::as_array);
+            points.and_then(|points| points.last()?.get(0)?.as_f64()).unwrap_or(1e-3)
+        });
+        let load = format!("R1 Resistor 1=/OUT 2=GND ohms:{}", (wanted - dropout) / amps);
+        near(entry, "output in dropout", volts(&output(wanted, &load), "/OUT"), wanted - dropout, 0.02);
         assert!(codes(&output(max, light)).is_empty(), "{}", entry.file);
         // a dead short: the current limit holds
         let short = output(max, "R1 Resistor 1=/OUT 2=GND ohms:0.01");

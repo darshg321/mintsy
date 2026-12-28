@@ -21,6 +21,7 @@ NC = ["NC*", "BP", "BYP"]
 
 [rules]
 dropout = { value = 1.10, page = 12, source = "table 6, 3.3 V version, at 800 mA, typical; the 5 V version has the same", quote = "Dropout voltage IO = 500 mA 1.05 1.15 V IO = 800 mA 1.10 1.2" }
+dropout_points = { value = [[0.1, 1.0], [0.5, 1.05], [0.8, 1.1]], page = 12, source = "table 6, 3.3 V version, typical: A, then V", quote = ["IO = 100 mA 1 1.1", "IO = 500 mA 1.05 1.15 V", "IO = 800 mA 1.10 1.2"] }
 vin_min = { value = 1.1, page = 12, source = "table 6, dropout", quote = "Dropout voltage IO = 500 mA 1.05 1.15 V IO = 800 mA 1.10 1.2", derived = "there is no lockout: nothing comes out below the dropout" }
 vin_max = { value = 15.0, page = 7, source = "table 1, absolute maximum ratings", quote = "DC input voltage 15 V" }
 vin_abs = { value = 15.0, page = 7, source = "table 1, absolute maximum ratings; 18 V below 20 mA", quote = "DC input voltage 15 V" }
