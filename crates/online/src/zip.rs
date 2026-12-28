@@ -212,7 +212,9 @@ mod tests {
              b.comment = b'a comment'\n\
              [b.writestr(i.filename, a.read(i)) for i in a.infolist()]\n\
              b.close()\n";
-        let Ok(done) = Command::new("python3").args(["-I", "-c", script]).arg(&ours).arg(&theirs).output() else { return };
+        let Ok(done) = Command::new("python3").args(["-I", "-c", script]).arg(&ours).arg(&theirs).output() else {
+            return testbench::missing("python3, to compare the zip files with those of somebody else");
+        };
         assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
         let back = unpack(&std::fs::read(&theirs).unwrap()).unwrap();
         assert!(files().iter().zip(&back).all(|(a, b)| a.name == b.name && a.bytes == b.bytes));

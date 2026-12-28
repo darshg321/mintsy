@@ -38,6 +38,7 @@ rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 eframe = { version = "0.38", default-features = false, features = ["glow"] }
 
 [dev-dependencies]
+testbench.workspace = true
 linked.workspace = true
 egui_kittest = { version = "0.38", features = ["wgpu"] }
 png = "0.18"

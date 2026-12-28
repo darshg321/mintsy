@@ -18,4 +18,5 @@ serde_json.workspace = true
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 
 [dev-dependencies]
+testbench.workspace = true
 linked.workspace = true
