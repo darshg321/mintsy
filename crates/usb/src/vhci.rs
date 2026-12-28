@@ -428,6 +428,17 @@ mod tests {
         fs::write(fake.0.join("status"), table).unwrap();
         assert_eq!(hub.files(1), ["/dev/bus/usb/005/007", "/dev/ttyUSB3"].map(PathBuf::from));
         assert!(hub.files(2).is_empty());
+        // with a helper that reads what comes out of the line and notes what it was told
+        fs::write(fake.0.join("attach"), "").unwrap();
+        let script = format!("read hello; echo \"$hello $*\" > {}", fake.0.join("said").display());
+        let helper = |script: &str| Some(Helper { words: ["sh", "-c", script, "plug-in"].map(PathBuf::from).to_vec() });
+        let (line, mut other) = UnixStream::pair().unwrap();
+        other.write_all(b"hello\n").unwrap();
+        assert_eq!(Hub { helper: helper(&script), ..hub.clone() }.plug(&line, false).unwrap(), 2);
+        assert_eq!(fs::read_to_string(fake.0.join("said")).unwrap(), "hello 2 3 2\n");
+        assert_eq!(fs::read_to_string(fake.0.join("attach")).unwrap(), "");
+        let refused = Hub { helper: helper("echo Not authorized >&2; exit 127"), ..hub.clone() }.plug(&line, false);
+        assert_eq!(refused.unwrap_err().to_string(), "Not authorized");
         let table = fs::read_to_string(fake.0.join("status")).unwrap().replace(" 004 ", " 006 ");
         fs::write(fake.0.join("status"), table).unwrap();
         assert!(hub.plug(&line, true).unwrap_err().to_string().contains("in use"));

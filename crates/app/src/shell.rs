@@ -52,7 +52,7 @@ pub fn completions(shell: &str) -> Result<&'static str, String> {
     found.ok_or_else(|| format!("completions are there for {}", SHELLS.map(|(name, _)| name).join(", ")))
 }
 
-type Offer = (&'static str, &'static str);
+type Offer = (String, &'static str);
 
 /// What the last of these words could become, one per line with an explanation behind a tab. Nothing: a file, or anything else.
 pub fn complete(words: &[String]) -> String {
@@ -75,23 +75,26 @@ fn offers(typed: &str, before: &[String]) -> Vec<Offer> {
         let (first, second) = command.name.split_once(' ').unwrap_or((command.name, ""));
         match before {
             // "serial" stands for several
-            [] if found.iter().all(|(word, _)| *word != first) => {
+            [] if found.iter().all(|(word, _)| word != first) => {
                 let is_alone = second.is_empty() || all().iter().filter(|c| c.name.starts_with(first)).count() == 1;
-                found.push((first, if is_alone { command.about } else { "" }));
+                found.push((first.to_owned(), if is_alone { command.about } else { "" }));
             }
-            [word] if word == first && !second.is_empty() => found.push((second, command.about)),
+            [word] if word == first && !second.is_empty() => found.push((second.to_owned(), command.about)),
             _ => {}
         }
     }
     let Some((command, given)) = cli::command(before) else {
-        found.extend(OWN.iter().filter(|_| before.is_empty()));
+        if before.is_empty() {
+            found.extend(OWN.map(|(word, about)| (word.to_owned(), about)));
+        }
         if before == ["completions"] {
-            found = SHELLS.map(|(name, _)| (name, "")).to_vec();
+            found = SHELLS.map(|(name, _)| (name.to_owned(), "")).to_vec();
         }
         return found;
     };
-    let choices = |arg: &Arg| {
-        if let Kind::One(choices) = arg.kind { choices.iter().map(|choice| (*choice, "")).collect() } else { Vec::new() }
+    let choices = |arg: &Arg| match arg.kind {
+        Kind::One(choices) => choices.iter().map(|choice| ((*choice).to_owned(), "")).collect(),
+        _ => Vec::new(),
     };
     let named = |word: &String| command.args.iter().find(|arg| word.strip_prefix("--") == Some(arg.name));
     // its value comes next
@@ -101,17 +104,12 @@ fn offers(typed: &str, before: &[String]) -> Vec<Offer> {
     let parsed = cli::arguments(command, given).unwrap_or_default();
     let is_free = |arg: &&Arg| matches!(arg.kind, Kind::Texts | Kind::Table) || !parsed.contains_key(arg.name);
     if typed.starts_with('-') {
-        let own = command.args.iter().filter(is_free).filter_map(|arg| Some((option(arg.name)?, arg.about)));
-        return own.chain(OPTIONS).collect();
+        let own = command.args.iter().filter(is_free).map(|arg| (format!("--{}", arg.name), arg.about));
+        return own.chain(OPTIONS.map(|(word, about)| (word.to_owned(), about))).collect();
     }
     let next = command.args.iter().filter(|arg| arg.kind != Kind::Flag).find(is_free);
     found.extend(next.map(choices).unwrap_or_default());
     found
-}
-
-/// "--seconds" for "seconds", for as long as the program runs: there are few, and it ends at once.
-fn option(name: &str) -> Option<&'static str> {
-    Some(Box::leak(format!("--{name}").into_boxed_str()))
 }
 
 /// The page for `man`.
