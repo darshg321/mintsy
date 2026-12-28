@@ -1,0 +1,13 @@
+[Desktop Entry]
+# Offers boardsim at "Open with" for KiCad projects. An entry of its own, because of its name: of several programs for a kind of file
+# the first in the alphabet opens it, and these files are KiCad's (org.kicad.kicad.desktop).
+Type=Application
+Name=boardsim
+Comment=Runs KiCad boards with their real programs, without the hardware
+Exec=boardsim-gui %f
+Icon=boardsim
+Terminal=false
+NoDisplay=true
+MimeType=application/x-kicad-project;
+StartupWMClass=boardsim
+StartupNotify=true

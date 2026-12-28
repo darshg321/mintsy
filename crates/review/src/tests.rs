@@ -4,6 +4,7 @@ use kicad::layout::Layout;
 use std::path::{Path, PathBuf};
 
 mod areas;
+mod physics;
 
 fn makers() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../library/makers")
@@ -98,6 +99,22 @@ fn a_plain_board_can_be_ordered() {
         review.remarks.iter().filter(|r| r.verdict < Verdict::Fine).collect::<Vec<_>>()
     );
     assert_eq!(of(&review, "track-width"), Some((Verdict::Fine, Some(Standing::Fine), 0.25, 0)));
+}
+
+#[test]
+fn a_stackup_need_not_add_up_exactly() {
+    let maker = maker("jlcpcb");
+    let limit =
+        |of: Of, layers: usize| maker.limit(of, &Case { layers, copper: 1.0, thickness: 1.6, ..Case::default() }).unwrap();
+    let standing = |value: f64| limit(Of::Thickness, 10).judge(value).0;
+    assert_eq!([standing(1.711), standing(1.45), standing(0.72)], [Standing::Fine; 3], "within a tenth, or 0.1 mm");
+    assert_eq!(standing(1.38), Standing::Refused, "between 1.2 and 1.6 mm");
+    assert_eq!(limit(Of::CopperOuter, 2).judge(1.5).0, Standing::Refused);
+    let mut odd = board("");
+    odd.layout.thickness = Some(1.38);
+    let whole = review(&odd, &maker, &Wish::default());
+    let remark = whole.remarks.iter().find(|remark| remark.rule == "board-thickness").unwrap();
+    assert!(!remark.reason.contains("Places"), "{}", remark.reason);
 }
 
 #[test]

@@ -39,7 +39,7 @@ fn without_figures(world: &World, takes_nothing: impl Fn(&str) -> bool) -> Vec<S
     let unknown = chips.filter(|part| !known(&part.reference) && takes_nothing(&part.reference));
     unknown.map(|part| part.reference.clone()).collect()
 }
-/// Whether its entry says what it takes from its supply: "supply_ua", "active_ma", "supply_amps".
+/// Whether its entry says what it takes from its supply: "`supply_ua`", "`active_ma`", "`supply_amps`".
 fn has_figure(part: &board::PartSpec) -> bool {
     part.params.keys().any(|key| key.ends_with("_ua") || key.ends_with("_ma") || key == "supply_amps")
 }

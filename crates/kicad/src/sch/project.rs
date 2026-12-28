@@ -39,10 +39,10 @@ impl Project {
     pub fn of(schematic: &Path) -> Result<Self> {
         let path = schematic.with_extension("kicad_pro");
         let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-        if !path.is_file() {
+        if !host::fs::is_file(&path) {
             return Ok(Self { name, ..Self::default() });
         }
-        let text = std::fs::read_to_string(&path).with_context(|| format!("cannot read {}", path.display()))?;
+        let text = host::fs::read_to_string(&path).with_context(|| format!("cannot read {}", path.display()))?;
         let project = Self::parse(&text).with_context(|| format!("cannot understand {}", path.display()))?;
         Ok(Self { name, ..project })
     }

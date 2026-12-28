@@ -89,7 +89,7 @@ fn everything_is_read_with_its_numbers() {
 #[test]
 fn edges_with_old_arcs_and_small_gaps() {
     let edge = |lines: &str| {
-        let text = format!(r#"(kicad_pcb (version 20171130) (layers (0 F.Cu signal) (31 B.Cu signal)) {lines})"#);
+        let text = format!(r"(kicad_pcb (version 20171130) (layers (0 F.Cu signal) (31 B.Cu signal)) {lines})");
         Layout::parse(&text).unwrap()
     };
     let line = |a: (f64, f64), b: (f64, f64)| {
