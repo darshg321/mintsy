@@ -316,7 +316,7 @@ impl Soc {
             // the power state machine is idle, everything is powered (XPD bits) and may be woken
             reg::LOW_POWER_ST => 1 << 27 | 1 << 19 | 1 << 18 | 1 << 8 | 1 << 6 | 1 << 4 | 1 << 2 | 1,
             reg::DATE => 0x210_1271,
-            _ => self.rtc.regs[offset as usize / 4],
+            _ => self.rtc.regs.get(offset as usize / 4).copied().unwrap_or(0),
         }
     }
 
@@ -455,7 +455,11 @@ impl Soc {
             | reg::EXT_WAKEUP1_STATUS
             | reg::REJECT_CAUSE
             | reg::WAKEUP_CAUSE => {}
-            _ => self.rtc.regs[offset / 4] = value,
+            _ => {
+                if let Some(register) = self.rtc.regs.get_mut(offset / 4) {
+                    *register = value;
+                }
+            }
         }
         self.rtc_update();
     }

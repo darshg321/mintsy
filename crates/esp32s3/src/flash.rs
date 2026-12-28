@@ -178,7 +178,11 @@ impl Soc {
                     self.flash_chip(mem, n, Command::plain((codes >> 1) as u8), &mut []);
                 }
             }
-            _ => self.flash_spi[n].regs[offset / 4] = value,
+            _ => {
+                if let Some(register) = self.flash_spi[n].regs.get_mut(offset / 4) {
+                    *register = value;
+                }
+            }
         }
         let spi = &self.flash_spi[1];
         self.set_source(source::SPI1, spi.reg(INT_RAW) & spi.reg(INT_ENA) != 0);

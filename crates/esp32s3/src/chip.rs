@@ -10,7 +10,8 @@ use crate::outside::Outside;
 use crate::psram::{Psram, PsramKind};
 use crate::reset::{ResetCause, ResetDepth};
 use crate::soc::Soc;
-use board::{Fabric, Kind, Level, Ns, PartId, PartSpec, PinId, Processor, SerialPort, Severity};
+use crate::supply::{Meter, Mode};
+use board::{Fabric, Kind, Level, Ns, PartId, PartSpec, PinId, Processor, SerialPort, Severity, UsbFunction};
 use serde_json::{Value, json};
 use xtensa::{Cpu, Stop};
 

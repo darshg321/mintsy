@@ -151,13 +151,13 @@ impl Soc {
     }
 
     pub(crate) fn cache_read(&self, offset: u32) -> u32 {
-        self.cache.regs[offset as usize / 4]
+        self.cache.regs.get(offset as usize / 4).copied().unwrap_or(0)
     }
 
     pub(crate) fn cache_write(&mut self, mem: &mut Memory, offset: u32, value: u32) {
         let offset = offset as usize;
         let shown = self.cache.shown();
-        let register = &mut self.cache.regs[offset / 4];
+        let Some(register) = self.cache.regs.get_mut(offset / 4) else { return };
         match offset {
             // operations that are over at once: the enable bits fall, the done bit rises
             0x1C | 0x7C => *register = 1 << 2,
