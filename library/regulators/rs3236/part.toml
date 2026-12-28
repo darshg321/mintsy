@@ -1,16 +1,33 @@
 name = "RS3236"
-description = "500 mA LDO, UTDFN-4"
+description = "500 mA LDO, SOT-23-5 and UTDFN-4"
 manufacturer = "Runic"
-parts = ["RS3236-3.3YUTDN4"]
-status = "assumed"
+parts = ["RS3236-3.3YUTDN4", "RS3236-3.3YF5"]
+status = "tested"
 leaves_out = "noise, transients, heat"
 model = "Ldo"
 
-[params]
-dropout = 0.3
-vin_min = 2.5
-vin_max = 5.5
-amps_max = 0.5
+[[datasheet]]
+title = "RS3236"
+revision = "C.6.1"
+url = "https://www.run-ic.com/upload/goods/20240319/202403191550106713.pdf"
+sha256 = "03971504a72f6d66d2dab6447d8764ae9a5a56527b5f0f625fe5a5dcaeeaea5a"
+
+[functions]
+IN = ["VIN", "VI"]
+OUT = ["VOUT", "VO"]
+EN = ["CE"]
+GND = ["VSS", "EP"]
+NC = ["NC*", "BP"]
+
+[rules]
+dropout = { value = 0.63, page = 11, source = "electrical characteristics, at 500 mA and 1.5 V, the only output with a figure", quote = "630" }
+dropout_amps = { value = 0.5, page = 11, source = "electrical characteristics, current of the dropout", quote = "IOUT = 500mA", derived = "500 mA" }
+vin_min = { value = 2.5, page = 11, source = "electrical characteristics, input voltage", quote = "2.5(1) 7.5 V" }
+vin_max = { value = 7.5, page = 11, source = "electrical characteristics, input voltage", quote = "2.5(1) 7.5 V" }
+vin_abs = { value = 8.0, page = 10, source = "absolute maximum ratings", quote = "Input voltage -0.3 8 V" }
+amps_max = { value = 0.5, page = 11, source = "electrical characteristics, maximum output current", quote = "Maximum Output Current +25°C 500 mA", derived = "500 mA" }
+quiescent_ua = { value = 30, page = 11, source = "electrical characteristics, ground pin current, typical", quote = "Ground Pin Current IQ No load +25°C 30 40" }
+discharge_ohms = { value = 260, page = 11, source = "electrical characteristics, discharge transistor", quote = "+25°C 260" }
 
 [[match]]
 when = [{ id = ["RS3236-{volts}Y*"] }]

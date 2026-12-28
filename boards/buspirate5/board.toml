@@ -7,3 +7,8 @@ schematic = "../../.ref/boards/buspirate5/bus_pirate_pcb/5-REV10A/REV10a.kicad_s
 [program.U103]
 file = "../../.ref/firmware/buspirate5/bus_pirate5_rev10.uf2"
 build = "tools/build-buspirate.sh"
+
+[plugs.USB]
+model = "UsbHost"
+value = "USB cable to a computer"
+wires = { VBUS = "J202.A4B9", DP = "J202.A6", DM = "J202.A7", CC = "J202.A5", GND = "J202.A1B12" }

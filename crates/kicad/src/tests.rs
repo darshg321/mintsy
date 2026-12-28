@@ -399,7 +399,8 @@ fn the_parts_of_all_modules_are_known() {
             built.coverage.iter().filter(|part| part.status == Status::Unmodelled).map(|part| part.value.as_str()).collect();
         let admitted: &[&str] = if entry.leaves_out.contains("the radio") { &["CYW43439KUBG"] } else { &[] };
         assert_eq!(unknown, admitted, "{id}");
-        assert_eq!(built.spec.processors.len(), 1, "{id}");
+        // a pair of transistors is a module as well
+        assert_eq!(built.spec.processors.len(), usize::from(entry.category == "mcu"), "{id}");
         let problems: Vec<_> =
             built.checks.iter().filter(|finding| finding.severity == Severity::Error).map(|finding| &finding.message).collect();
         assert!(problems.is_empty(), "{id}: {problems:?}");

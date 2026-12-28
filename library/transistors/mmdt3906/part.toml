@@ -11,6 +11,7 @@ model = "Module"
 title = "DS30124 (MMDT3906)"
 revision = "13-2"
 url = "https://www.diodes.com/datasheet/download/MMDT3906.pdf"
+sha256 = "e6381befcdc84af59e17ee215a48c974f342ed70d98a32f534e2c2b9d8a12d1e"
 
 [[package]]
 footprint = ["*"]

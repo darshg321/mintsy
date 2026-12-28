@@ -10,6 +10,7 @@ model = "Module"
 [[datasheet]]
 title = "BCM857BS"
 url = "https://www.diodes.com/assets/Datasheets/BCM857BS.pdf"
+sha256 = "0684a83587661ef9cce7bf5bccf7cc6396d8682c7d884a40836c1f9bfae06258"
 
 [[package]]
 footprint = ["*"]
