@@ -379,11 +379,11 @@ STM32, several of them, or none. The traits are in `crates/board/src/{processor,
 | Crate | Contents |
 |---|---|
 | `machine` | `Machine`: owns the `Fabric` and the `Processor`s of a board, loads their programs, runs them; what `app` and `e2e` use |
-| `stm32f4` | a module; implements `Processor` |
-| `otg` | the USB controller of the STM32F405 and the ESP32-S3 as a device |
-| `ice40` | iCE40 FPGAs: bitstream to netlist, evaluator, configuration logic, `Processor` |
-| `xtensa` | Xtensa LX7 CPU core of the ESP32-S3. Knows no peripherals, like `cortexm` |
-| `esp32s3` | memory map, boot ROM, flash cache, peripherals, two cores, `Processor` |
+| `stm32f4` | module `library/models/stm32f4`; implements `Processor` |
+| `otg` | in `library/cores`: the USB controller of the STM32F405 and the ESP32-S3 as a device |
+| `ice40` | module `library/models/ice40`: iCE40 FPGAs: bitstream to netlist, evaluator, configuration logic, `Processor` |
+| `xtensa` | in `library/cores`: Xtensa LX7 CPU core of the ESP32-S3. Knows no peripherals, like `cortexm` |
+| `esp32s3` | module `library/models/esp32s3`: memory map, boot ROM, flash cache, peripherals, two cores, `Processor` |
 | `usb` | what the computer does: drivers for serial chips, FTDI MPSSE programming, serving USB devices to real programs |
 | `linux` | the few system calls that `exec` needs; the only crate with `unsafe` |
 
@@ -599,6 +599,10 @@ needs is loaded from the library when the board is loaded, nothing else.
   them and none of their data. What several of them share (CPU cores, a USB controller) is a crate in `library/cores/`, linked into each.
 - A bug in a model costs that part and nothing else: a panic ends in a finding of kind `program`, the part lets go of its pins, and the board
   goes on (`board::guard`, `board::chip_guard`). A processor borrows the board through `board::lend`, which brings it back in that case too.
+- What a processor module costs: nothing while running. Whole boards need as many instructions as with the chips linked in and optimised
+  with them (thin LTO): Mini-Air 6 % fewer, ESP32-S3 2 to 3 % fewer, Icey 0 to 2 % more, results the same to the bit. Chips with a core in a
+  crate of its own ask for `lto = "fat"` (`[package.metadata.boardsim]`): that is 9 % for the STM32F405 and 2 % for the ESP32-S3, for 25 to 50 s of
+  compiling with 0.3 GB. `crates/machine/examples/board_speed.rs` measures it, on any board, loaded or `--linked`.
 - After loading, the first thing shown is: which parts are simulated, which only roughly, and which are not in the library yet.
   The board still runs with the others.
 - Adding a part takes no change and no build of the base: `parts new` makes the folder from the schematic symbol, `parts check`
