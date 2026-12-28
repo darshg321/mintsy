@@ -295,6 +295,14 @@ impl Device for Tcs34xx {
         self.finish_cycle(io);
     }
 
+    fn drawing(&self) -> [(&'static str, f64); 2] {
+        let mode = match self.registers[ENABLE] & (POWER | ADC) {
+            0 | ADC => "sleep",
+            POWER => "wait",
+            _ => "measure",
+        };
+        [(mode, 1.0), ("", 0.0)]
+    }
     fn describe(&self) -> Value {
         let channels = [0, 1, 2, 3].map(|channel| self.word(DATA + 2 * channel));
         let mut state = json!({

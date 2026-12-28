@@ -423,7 +423,8 @@ impl<'a> Reading<'a> {
     }
 
     fn text(&mut self, node: Node<'a>, on: Sheet, place: &Place, part: Option<Node<'a>>) {
-        let (strokes, thickness) = text_strokes(self.title, node, place, part);
+        let written = text_strokes(self.title, node, place, part);
+        let thickness = written.width;
         let what = match (node.name(), node.arg(0)) {
             ("fp_text", Some("reference")) | ("property", Some("Reference")) => TextKind::Reference,
             ("fp_text", Some("value")) | ("property", Some("Value")) => TextKind::Value,
@@ -441,7 +442,7 @@ impl<'a> Reading<'a> {
             width: size(1),
             thickness,
             is_outline_font: font.is_some_and(|font| font.child("face").is_some()),
-            strokes: strokes.into_iter().map(|stroke| Shape::stroke(stroke, thickness / 2.0)).collect(),
+            strokes: written.strokes.into_iter().map(|stroke| Shape::stroke(stroke, thickness / 2.0)).collect(),
         });
     }
 

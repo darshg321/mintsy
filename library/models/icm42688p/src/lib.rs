@@ -7,6 +7,7 @@ mod registers;
 
 use board::{Ctx, Figures, I2cTarget, Kind, Lanes, Level, Model, Ns, Part, PartSpec, PinId, Setting, Severity, SpiTarget};
 use interrupts::IntLine;
+use kit::electrical::Appetite;
 use kit::fifo::{Fifo, Layout, Packet, Stored};
 use kit::noise::{Noise, noise_factor};
 use registers::{
@@ -124,6 +125,7 @@ impl Sheet {
 
 pub struct Icm42688p {
     sheet: Sheet,
+    appetite: Appetite,
     reference: String,
     pins: Option<Pins>,
     /// `REG_BANK_SEL` can select 0 to 7; 3 and 5 to 7 hold nothing.
@@ -172,6 +174,7 @@ pub struct Icm42688p {
 pub fn new(spec: &PartSpec) -> Box<dyn Part> {
     Box::new(Icm42688p {
         sheet: Sheet::read(spec),
+        appetite: Appetite::new(&spec.params),
         reference: spec.reference.clone(),
         pins: None,
         banks: [[0; 128]; 8],
@@ -245,6 +248,13 @@ impl Icm42688p {
         let gyro_on = power >> 2 & 3 == 3;
         let accel_on = power & 3 >= 2;
         self.clock(ctx, gyro_on, accel_on);
+        let mode = match (gyro_on, accel_on) {
+            (true, true) => "six_axes",
+            (true, false) => "gyro",
+            (false, true) => "accel",
+            (false, false) => "sleep",
+        };
+        self.appetite.set(ctx, &[(mode, 1.0)]);
 
         let filters = self.register(GYRO_ACCEL_CONFIG0);
         let gyro_bandwidth = bandwidth(self.gyro.period, filters, self.banks[1][0x0C], self.banks[1][0x0B] & 2 != 0);
@@ -553,6 +563,8 @@ impl Part for Icm42688p {
             ctx.require_power(supply, pins.gnd, self.sheet.supply[0], self.sheet.supply_max);
             ctx.limit_volts(supply, -0.5, self.sheet.supply_max);
         }
+        ctx.feed_rest(pins.vddio);
+        self.appetite.at(Some(pins.vdd));
         self.lines[0].pin = ctx.pin("INT1");
         self.lines[1].pin = ctx.pin("INT2");
         self.pins = Some(pins);
@@ -566,6 +578,7 @@ impl Part for Icm42688p {
             for token in [RESET_END, SAMPLE, PULSE_END, PULSE_END + 1] {
                 ctx.cancel(token);
             }
+            self.appetite.forget();
             return;
         }
         let volts = ctx.volts(pins.vddio).unwrap_or(3.3);

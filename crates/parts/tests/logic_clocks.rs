@@ -65,7 +65,7 @@ fn a_gate_opens_and_closes_for_a_clock() {
             fabric.drive(input, 3.3, 30.0);
             let wanted = if opposite { Level::Low } else { Level::High };
             assert_eq!((clock_at(&fabric, "1Y"), fabric.level(output)), (None, wanted), "74LVC{function} after the clock");
-            assert!(fabric.findings().iter().all(|f| f.is_about("U9") || f.refs == ["U9"]), "{:?}", fabric.findings());
+            assert!(fabric.findings().iter().all(|f| f.is_about("U9")), "{:?}", fabric.findings());
         }
     }
 }

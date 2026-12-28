@@ -43,14 +43,14 @@ pub(crate) fn compile(sources: &[Source]) -> Value {
     let mut told = 0;
     let built = loader::build(sources, &mut |progress| {
         if told == 0 {
-            say(&format!("compiling models with code of their own: {}", progress.of));
+            say(&format!("compiling models with code of their own: {}", progress.total));
         }
         if progress.done > told.max(1) - 1 {
-            say(&format!("compiled {} ({} of {})", progress.now, progress.done, progress.of));
+            say(&format!("compiled {} ({} of {})", progress.now, progress.done, progress.total));
         }
         told = progress.done + 1;
     });
-    loader::refresh(None);
+    loader::look_again();
     let folder = built.iter().find_map(|one| one.result.as_ref().ok()?.parent().map(std::path::Path::to_owned));
     let (mut compiled, mut ready, mut failed) = (Vec::new(), Vec::new(), Vec::new());
     for one in built {

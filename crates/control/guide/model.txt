@@ -1,0 +1,27 @@
+A MODEL: a crate models/<name>/ with src/lib.rs and tests/chip.rs. All numbers of the datasheet come from the entry through
+`Figures`; the row (`Model`) at the end says which it needs. You decide that list. `parts check` compiles it and runs its tests.
+
+A chip on I2C or SPI implements `Device` (crates/kit/src/bus/shell.rs); supply, levels, address pins and the bus are done for it.
+  const ADDRESS_PINS = &["ADD0"];                    lowest bit first; they number the entry's i2c_addresses
+  const FRAMING = Some(REGISTERS);                   registers of one byte behind an address of one byte. Then:
+    latch(io, address)   a read begins: bring everything up to date    peek(address) -> u8     the value, changes nothing
+    taken(io, address)   it has been read: clear flags                 poke(io, address, value) -> bool   false = NACK
+  without FRAMING the bytes come one by one, for commands or registers of 16 bits:
+    begin(io, read) -> bool    start condition; false = NACK           write(io, value) -> bool    read(io) -> u8    end(io)
+  const SPI_MODES = &[0, 3]; exchange(io, mosi) -> u8 for SPI without registers
+  const GENERAL_CALL = true: reset by the general call    const RESET_PIN = Some("RESET")
+  selects(address, read) -> Option<bool>: for addresses that no strap to ground or supply decides
+  attach(io)     once: look up pins with io.pin("INT"), Line::find(io, "INT")
+  reset(io)      state after power-up     ready(io)  the start-up time is over     power_off(io)
+  timer(io, token)   from io.after(nanoseconds, token); io.cancel(token)
+  level(io, pin, level), volts(io, pin)    an input changed
+  describe, settings, set    what a person sees and changes; names as elsewhere: temperature_c, humidity_rh, pressure_pa, light_lux
+
+`io` can: now(), after, cancel, pin, level(pin), volts(pin), drive_logic(pin, high), release(pin), io_volts(), start_up(),
+restart(time), joined(pin, pin), warn(Kind::Signal, |name| format!("{name} ..")).
+`Line` (kit::bus) is an interrupt or alert output: pull_low(io, active) for open drain, show(io, high, push_pull).
+`Kind`: Power, Limits, Level, Conflict, Silent, Signal, Program, Library. A finding says that something is wrong, not how to repair it.
+Never panic on what a program sends. Time is virtual, in nanoseconds; no clock, no random numbers but kit::noise.
+
+Any other part implements `Part` (crates/board/src/part.rs): start, on_power, on_level, on_timer, on_serial, settle... with `Ctx`.
+Models to read: sht4x (commands), qmc6309 (registers), tcs34xx (interrupt), st25dvxxkc (several addresses), chargers (power).

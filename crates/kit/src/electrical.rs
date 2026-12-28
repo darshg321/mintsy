@@ -1,6 +1,6 @@
 //! Small things that many electrical models need.
 use board::{Ctx, Kind, Ns, PinId, Severity};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 pub const MS: Ns = 1_000_000;
 /// Time a board gets to bring up what its chips expect before a missing part is reported.
@@ -23,7 +23,7 @@ pub fn wired(ctx: &Ctx, name: &str) -> Option<PinId> {
     ctx.soldered_pin(name).filter(|pin| ctx.is_soldered(*pin))
 }
 
-/// Supply current of a chip. The solver only hears of changes that matter, because every one of them solves the rails
+/// Supply current of a chip. The solver only hears of changes that show on a meter, because every one of them solves the rails
 /// again.
 #[derive(Default)]
 pub struct Consumer {
@@ -31,15 +31,16 @@ pub struct Consumer {
     amps: f64,
 }
 
-/// A change this small moves no rail by more than the solver's own tolerance.
-const NOTICE_AMPS: f64 = 5e-4;
+/// Changes below this, or below this share, are not passed on.
+const NOTICE_AMPS: f64 = 1e-7;
+const NOTICE_SHARE: f64 = 0.005;
 
 impl Consumer {
     pub fn new(pin: Option<PinId>) -> Self {
         Self { pin, amps: 0.0 }
     }
     pub fn set(&mut self, ctx: &mut Ctx, amps: f64) {
-        let done = (amps - self.amps).abs() <= NOTICE_AMPS.max(self.amps * 0.005) && (amps == 0.0) == (self.amps == 0.0);
+        let done = (amps - self.amps).abs() <= NOTICE_AMPS.max(self.amps * NOTICE_SHARE) && (amps == 0.0) == (self.amps == 0.0);
         if let Some(pin) = self.pin.filter(|_| !done) {
             self.amps = amps;
             ctx.load(pin, amps);
@@ -51,6 +52,38 @@ impl Consumer {
     }
     pub fn amps(&self) -> f64 {
         self.amps
+    }
+}
+
+/// Supply current by what a chip does, from the figures of its entry: `sleep_ua` is what it takes, in microamperes, in the mode
+/// "sleep". A mode without a figure counts as nothing.
+#[derive(Default)]
+pub struct Appetite {
+    figures: Vec<(String, f64)>,
+    consumer: Consumer,
+}
+
+impl Appetite {
+    pub fn new(params: &Map<String, Value>) -> Self {
+        let figures = params.iter().filter_map(|(key, value)| Some((key.strip_suffix("_ua")?.to_owned(), value.as_f64()? / 1e6)));
+        // those of a chip that always takes the same are the business of the fabric
+        Self { figures: figures.filter(|(key, _)| !key.starts_with("supply")).collect(), consumer: Consumer::default() }
+    }
+    /// The pin that takes it. In `start`.
+    pub fn at(&mut self, supply: Option<PinId>) {
+        self.consumer = Consumer::new(supply);
+    }
+    /// The sum of the currents in these modes, each times a factor.
+    pub fn set(&mut self, ctx: &mut Ctx, modes: &[(&str, f64)]) {
+        if !self.figures.is_empty() {
+            let figure = |mode: &str| self.figures.iter().find(|(key, _)| key == mode).map_or(0.0, |(_, amps)| *amps);
+            let amps = modes.iter().map(|(mode, factor)| figure(mode) * factor).sum();
+            self.consumer.set(ctx, amps);
+        }
+    }
+    /// The supply went away, and the fabric has let go of all pins.
+    pub fn forget(&mut self) {
+        self.consumer.forget();
     }
 }
 

@@ -1,0 +1,21 @@
+name = "Catppuccin Latte"
+dark = false
+# Colours after Catppuccin, MIT, Copyright (c) 2021 Catppuccin
+
+[colours]
+ground = "#dce0e8"
+panel = "#eff1f5"
+field = "#ffffff"
+hover = "#dce0e8"
+chosen = "#ccd0da"
+line = "#ccd0da"
+ink = "#4c4f69"
+dim = "#6c6f85"
+accent = "#1e66f5"
+error = "#d20f39"
+warning = "#df8e1d"
+
+[board]
+mask = "#1f2b3a"
+silk = "#a6adc8"
+pad = "#f5e0dc"
