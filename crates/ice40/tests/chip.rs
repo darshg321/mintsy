@@ -120,8 +120,7 @@ fn takes_whole_bytes_from_a_master() {
     rig.board.send_serial(input, byte);
     rig.run(200_000);
     let edges: Vec<Level> = rig.log.iter().skip(1).map(|edge| edge.2).collect();
-    use Level::{High, Low};
-    assert_eq!(edges, [High, Low, High, Low, High, Low], "{:?}", rig.log);
+    assert_eq!(edges, [Level::High, Level::Low, Level::High, Level::Low, Level::High, Level::Low], "{:?}", rig.log);
     assert_eq!(rig.findings().iter().filter(|code| **code != "fpga-input-floats").count(), 0, "{:?}", rig.findings());
 }
 
