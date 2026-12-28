@@ -1,22 +1,64 @@
 {
-  "The world around the board": [
-    ["Radio.", "Wi-Fi and Bluetooth firmware runs and hears nobody. There is no air and no other station."],
-    ["What a sensor feels", "is what you set: temperature, light, pressure, movement. A motor that shakes the board does not shake the gyroscope."],
-    ["Mechanics.", "Fit, stress, vibration and what a case does to heat are not looked at."]
+ "The world around the board": [
+  [
+   "Radio.",
+   "Wi-Fi and Bluetooth are not simulated, and neither is the current that a transmitter takes."
   ],
-  "The circuit": [
-    ["No transistor from the inside.", "Supplies, levels, currents and the lines between pins are solved. Amplifiers, converters and references work as their datasheets say, not as their silicon does. For analog design there is SPICE."],
-    ["Noise", "is not simulated, unless a part's datasheet gives a figure that its model uses."],
-    ["Temperatures are estimates", "for each part, good to a factor of two."],
-    ["What a chip draws", "is known where its datasheet says it. For the others the program names the part and gives no number."],
-    ["Radiated fields", "are right within ten decibels at best. They say what is worth looking at in the laboratory, not whether it will pass."]
+  [
+   "What a sensor feels",
+   "is what you set: temperature, light, pressure, movement. A motor that shakes the board does not shake the gyroscope."
   ],
-  "Making the board": [
-    ["The board counts as made well.", "Solder bridges, cold joints and wrong reels are not in a design. Add them as faults if you want to see what they would do."],
-    ["Limits of makers", "were read from their pages on the day that is written beside them. They change."]
-  ],
-  "Proof": [
-    ["Compared with real hardware so far:", "one board, against the notes that were taken when the real one was brought up. Everything else is compared with datasheets, reference manuals, the makers' own firmware and tools, and other simulators."],
-    ["Parts that are only roughly known", "are marked. boardsim names them each time it loads a board that has them."]
+  [
+   "Mechanics.",
+   "Fit, stress, vibration and what a case does to heat are not looked at."
   ]
+ ],
+ "The circuit": [
+  [
+   "No transistor from the inside.",
+   "Supplies, levels, currents and the lines between pins are solved. Amplifiers, converters and references work as their datasheets say, not as their silicon does. For analog design there is SPICE."
+  ],
+  [
+   "Noise",
+   "is not simulated, unless a part's datasheet gives a figure that its model uses."
+  ],
+  [
+   "Temperatures are estimates",
+   "for each part, good to a factor of two."
+  ],
+  [
+   "What a chip draws",
+   "is known where its datasheet says it. For the others the program names the part and gives no number."
+  ],
+  [
+   "Radiated fields",
+   "are right within ten decibels at best. They say what is worth looking at in the laboratory, not whether it will pass."
+  ]
+ ],
+ "Speed": [
+  [
+   "Not everything runs as fast as real.",
+   "The boards that are shown here do, on a laptop. An FPGA in which very much happens at once, like one that sends a picture over HDMI, is far slower. The app always shows how fast time passes."
+  ]
+ ],
+ "Making the board": [
+  [
+   "The board counts as made well.",
+   "Solder bridges, cold joints and wrong reels are not in a design. Add them as faults if you want to see what they would do."
+  ],
+  [
+   "Limits of makers",
+   "were read from their pages on the day that is written beside them. They change."
+  ]
+ ],
+ "Proof": [
+  [
+   "Compared with real hardware so far:",
+   "one board, against the notes that were taken when the real one was brought up. Everything else is compared with datasheets, reference manuals, the makers' own firmware and tools, and other simulators."
+  ],
+  [
+   "Parts that are only roughly known",
+   "are marked. boardsim names them each time it loads a board that has them."
+  ]
+ ]
 }
