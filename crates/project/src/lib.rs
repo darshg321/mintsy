@@ -41,7 +41,7 @@ impl Project {
     /// `None` when there is no project in this folder.
     pub fn at(folder: &Path) -> Option<Self> {
         let is_one = disk::read_text(&folder.join(BOARD)).is_some_and(|text| text.lines().any(|line| line.trim() == "[project]"));
-        is_one.then(|| Self { folder: std::path::absolute(folder).unwrap_or_else(|_| folder.to_owned()) })
+        is_one.then(|| Self { folder: host::fs::absolute(folder).unwrap_or_else(|_| folder.to_owned()) })
     }
     pub fn folder(&self) -> &Path {
         &self.folder
@@ -128,7 +128,9 @@ impl Project {
     pub fn keep_source(&self, harness: &Harness) -> Result {
         let copies = self.folder.join(SOURCE);
         for file in [&harness.schematic, &harness.pcb] {
-            let Some(folder) = file.parent().filter(|folder| file.is_file() && !folder.starts_with(&copies)) else { continue };
+            let Some(folder) = file.parent().filter(|folder| host::fs::is_file(file) && !folder.starts_with(&copies)) else {
+                continue;
+            };
             let mut files = Vec::new();
             // the other sheets of a schematic lie beside it or below; a board file is one file
             if file == &harness.schematic {
@@ -146,7 +148,7 @@ impl Project {
         }
         let library = harness.from.as_ref().and_then(|from| from.parent()).map(|folder| folder.join("library"));
         match library {
-            Some(library) if library.is_dir() && !library.starts_with(&self.folder) => {
+            Some(library) if host::fs::is_dir(&library) && !library.starts_with(&self.folder) => {
                 disk::copy_folder(&library, &copies.join("library"))
             }
             _ => Ok(()),
@@ -172,7 +174,7 @@ fn drawings(folder: &Path, deep: u32, found: &mut Vec<PathBuf>) {
         if name.starts_with('.') || name.starts_with("_autosave") || name.ends_with("-backups") {
             continue;
         }
-        if entry.is_dir() {
+        if host::fs::is_dir(&entry) {
             if deep > 0 && !entry.is_symlink() {
                 drawings(&entry, deep - 1, found);
             }

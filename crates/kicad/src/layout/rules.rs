@@ -43,8 +43,8 @@ pub struct NetClass {
 
 impl Rules {
     pub fn load(project: &Path) -> Result<Self> {
-        let text = std::fs::read_to_string(project).with_context(|| format!("cannot read {}", project.display()))?;
-        let custom = std::fs::read_to_string(project.with_extension("kicad_dru")).unwrap_or_default();
+        let text = host::fs::read_to_string(project).with_context(|| format!("cannot read {}", project.display()))?;
+        let custom = host::fs::read_to_string(project.with_extension("kicad_dru")).unwrap_or_default();
         let has_custom_rules = custom.lines().any(|line| line.trim_start().starts_with("(rule"));
         Ok(Self { has_custom_rules, ..Self::parse(&text)? })
     }

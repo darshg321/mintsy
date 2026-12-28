@@ -79,7 +79,7 @@ pub fn read(schematic: &Path, variant: Option<&str>) -> Result<Netlist> {
 pub fn first_page(project: &Path) -> Result<Option<PathBuf>> {
     let folder = project.parent().unwrap_or(Path::new("."));
     let pages = project::Project::of(project)?.tops.into_iter().map(|top| folder.join(top.file));
-    Ok(pages.into_iter().find(|page| page.is_file()))
+    Ok(pages.into_iter().find(|page| host::fs::is_file(page)))
 }
 
 /// The symbols that are parts.

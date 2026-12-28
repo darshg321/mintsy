@@ -6,14 +6,16 @@
 //! its own is free again as soon as the device has left, and the device leaves at the latest when the board's process ends.
 use board::Line;
 use std::io::{self, ErrorKind, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+#[cfg(target_os = "linux")]
 use std::time::Duration;
 
 /// The word on the command line of this program that starts `hold`.
 pub const HOLD: &str = "hold-port";
 /// How often the holder looks for work. Data is not lost meanwhile: the kernel keeps it.
+#[cfg(target_os = "linux")]
 const LOOK: Duration = Duration::from_millis(3);
 /// The first byte from the holder says that the port is open.
 const OPEN: u8 = b'+';
@@ -97,12 +99,13 @@ fn listen(mut holder: Child, out: &Sender<Heard>) {
 
 /// The process of its own: carries bytes between a port and its input and output, until one of them ends.
 /// `words`: PATH BAUD DTR RTS.
+#[cfg(target_os = "linux")]
 pub fn hold(words: &[String]) -> Result<(), String> {
     let [path, baud, dtr, rts] = words else { return Err(format!("{HOLD} PATH BAUD DTR RTS")) };
-    let path = PathBuf::from(path);
+    let path = Path::new(path);
     let failed = |error: io::Error| format!("{}: {error}", path.display());
     let baud = baud.parse().map_err(|_| format!("{baud} is no speed"))?;
-    let mut port = linux::SerialPort::open(&path, baud).map_err(failed)?;
+    let mut port = linux::SerialPort::open(path, baud).map_err(failed)?;
     // not every port has these lines
     let _ = port.set_lines(dtr == "1", rts == "1");
     // it has to end whenever nobody listens, or the port would stay taken

@@ -2,9 +2,9 @@
 //! decides: there is no place that is taken by itself. Only a list of their folders is kept.
 use crate::disk::{self, Result};
 use crate::{BOARD, IGNORED, LOCK, Project, now};
+use host::time::{Duration, Instant};
 use kicad::Harness;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
 /// Projects that are known by one name can hardly be told apart in this list, so nobody needs more.
 const MOST_OF_A_NAME: u32 = 10_000;
@@ -30,7 +30,7 @@ pub struct Place {
 impl Known {
     /// `~/.config/boardsim/projects.txt`, and the trash of the desktop.
     pub fn usual() -> Result<Self> {
-        let home = std::env::home_dir();
+        let home = host::home_dir();
         let folder = |variable: &str, usual: &str| {
             let set = std::env::var_os(variable).map(PathBuf::from).filter(|path| path.is_absolute());
             set.or_else(|| Some(home.as_ref()?.join(usual))).ok_or("this user has no home folder")
@@ -58,7 +58,7 @@ impl Known {
         let mut all: Vec<PathBuf> = before.iter().filter(|own| *own != folder).cloned().collect();
         if is_there {
             // one that is gone and had the same name is most likely this one, at its old place
-            all.retain(|own| own.is_dir() || own.file_name() != folder.file_name());
+            all.retain(|own| host::fs::is_dir(own) || own.file_name() != folder.file_name());
             all.push(folder.to_owned());
         }
         if all.len() == before.len() && before.iter().any(|own| own == folder) == is_there {
@@ -107,7 +107,7 @@ impl Known {
             return Ok(Some(project));
         }
         // a name that nothing has: not only a path that does not exist
-        if is_name && !path.exists() {
+        if is_name && !host::fs::exists(&path) {
             return self.must(wanted).map(Some);
         }
         let board = kicad::board_file(&path).map_err(|error| format!("{error:#}"))?;
@@ -118,8 +118,8 @@ impl Known {
     /// project itself, in one with other things it gets a folder of its own, called after the board.
     pub fn plan(&self, board: &Path, chosen: &Path, name: Option<&str>) -> Result<Place> {
         let board = kicad::board_file(board).map_err(|error| format!("{error:#}"))?;
-        let chosen = std::path::absolute(chosen).map_err(disk::at(chosen))?;
-        if chosen.exists() && !chosen.is_dir() {
+        let chosen = host::fs::absolute(chosen).map_err(disk::at(chosen))?;
+        if host::fs::exists(&chosen) && !host::fs::is_dir(&chosen) {
             return Err(format!("{} is a file; a project is a folder", chosen.display()));
         }
         if let Some(project) = Project::at(&chosen) {
@@ -138,7 +138,7 @@ impl Known {
             if Project::at(&folder).is_some_and(|project| is_from(&project, &board)) {
                 return Ok(Place { folder, is_new: false });
             }
-            if !folder.exists() || folder.is_dir() && is_empty(&folder) {
+            if !host::fs::exists(&folder) || host::fs::is_dir(&folder) && is_empty(&folder) {
                 return Ok(Place { folder, is_new: true });
             }
         }
@@ -150,8 +150,8 @@ impl Known {
         let Place { folder, is_new } = self.plan(board, chosen, name)?;
         let project = Project { folder };
         if is_new {
-            let was_there = project.folder.exists();
-            std::fs::create_dir_all(&project.folder).map_err(disk::at(&project.folder))?;
+            let was_there = host::fs::exists(&project.folder);
+            host::fs::create_dir_all(&project.folder).map_err(disk::at(&project.folder))?;
             let start = Instant::now();
             let lock = loop {
                 match project.lock(MAKER) {
@@ -161,15 +161,15 @@ impl Known {
                     Err(who) if start.elapsed() > PATIENCE => {
                         return Err(format!("{} is in use by {who}", project.folder.display()));
                     }
-                    Err(_) => std::thread::sleep(Duration::from_millis(20)),
+                    Err(_) => host::thread::sleep(Duration::from_millis(20)),
                 }
             };
             // somebody else may have made it a moment ago
             let made = if Project::at(&project.folder).is_none() { project.fill(board) } else { Ok(()) };
             if made.is_err() {
                 // nothing was in it before
-                let _ = std::fs::remove_dir_all(&project.folder);
-                let _ = was_there.then(|| std::fs::create_dir(&project.folder));
+                let _ = host::fs::remove_dir_all(&project.folder);
+                let _ = was_there.then(|| host::fs::create_dir(&project.folder));
             }
             drop(lock);
             made?;
@@ -205,7 +205,7 @@ impl Known {
     pub fn copy(&self, name: &str, place: &Path) -> Result<Project> {
         let project = self.at_rest(name)?;
         let place = new_place(&project, place)?;
-        if place.exists() {
+        if host::fs::exists(&place) {
             return Err(format!("{} is there already", place.display()));
         }
         if place.starts_with(&project.folder) {
@@ -233,7 +233,7 @@ fn in_folder(path: &Path) -> Option<Project> {
 }
 fn is_from(project: &Project, board: &Path) -> bool {
     let from = project.harness().ok().and_then(|harness| harness.from);
-    from.is_some_and(|from| from == board || from.canonicalize().is_ok_and(|from| from == board))
+    from.is_some_and(|from| from == board || host::fs::canonicalize(&from).is_ok_and(|from| from == board))
 }
 /// Nothing is in it, or somebody is making a project there at this moment.
 fn is_empty(folder: &Path) -> bool {
@@ -241,11 +241,11 @@ fn is_empty(folder: &Path) -> bool {
     disk::list(folder).iter().all(is_lock) || disk::Lock::holder(&folder.join(LOCK)).is_some_and(|who| who == MAKER)
 }
 fn new_place(project: &Project, place: &Path) -> Result<PathBuf> {
-    let place = std::path::absolute(place).map_err(disk::at(place))?;
-    let is_used = place.is_dir() && !disk::list(&place).is_empty();
+    let place = host::fs::absolute(place).map_err(disk::at(place))?;
+    let is_used = host::fs::is_dir(&place) && !disk::list(&place).is_empty();
     // an empty folder is what somebody made for it in a file dialog
-    if place.is_dir() && !is_used {
-        std::fs::remove_dir(&place).map_err(disk::at(&place))?;
+    if host::fs::is_dir(&place) && !is_used {
+        host::fs::remove_dir(&place).map_err(disk::at(&place))?;
     }
     Ok(if is_used { place.join(project.name()) } else { place })
 }
@@ -279,7 +279,7 @@ impl Project {
 }
 
 fn absolute(path: &Path) -> PathBuf {
-    if path.as_os_str().is_empty() { PathBuf::new() } else { std::path::absolute(path).unwrap_or_else(|_| path.to_owned()) }
+    if path.as_os_str().is_empty() { PathBuf::new() } else { host::fs::absolute(path).unwrap_or_else(|_| path.to_owned()) }
 }
 
 /// A name that is a folder's name everywhere, and a session's.

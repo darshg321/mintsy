@@ -37,6 +37,9 @@ mod unknown;
 mod unrest;
 mod usb;
 
+/// Where a model gets files and the time of day from, so that it also works in a browser.
+pub use host;
+
 pub use bus::I2cResult;
 pub use chip_guard::{lend, processor as guarded_processor};
 pub use clock::Clock;

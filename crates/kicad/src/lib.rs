@@ -133,14 +133,14 @@ pub fn board_file(path: &Path) -> Result<PathBuf> {
     let file = match find::find(path)? {
         find::Found::Harness(file) => file,
         find::Found::Project { schematic, pcb, .. } => {
-            if schematic.is_file() {
+            if host::fs::is_file(&schematic) {
                 schematic
             } else {
                 pcb
             }
         }
     };
-    file.canonicalize().with_context(|| format!("cannot read {}", file.display()))
+    host::fs::canonicalize(&file).with_context(|| format!("cannot read {}", file.display()))
 }
 
 pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loaded> {
@@ -148,10 +148,11 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
     harness.change(changes)?;
     let faults = &changes.faults;
     // the board file is ten times as large as the rest, so it is read meanwhile
-    let (board, drawn) = std::thread::scope(|scope| {
+    let (board, drawn) = host::thread::scope(|scope| {
         let board = scope.spawn(|| read_board(&harness.pcb));
         // a project may have no schematic; one that board.toml names has to be there
-        let has_schematic = harness.schematic.is_file() || (harness.is_written && !harness.schematic.as_os_str().is_empty());
+        let has_schematic =
+            host::fs::is_file(&harness.schematic) || (harness.is_written && !harness.schematic.as_os_str().is_empty());
         let drawn = has_schematic.then(|| Netlist::load_variant(&harness.schematic, harness.variant.as_deref())).transpose();
         let drawn = drawn.and_then(|netlist| Ok((netlist, open_library(&harness)?)));
         (board.join(), drawn)
@@ -202,7 +203,7 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
 /// The parts of a board as their symbols describe them, for somebody who wants to add one to the library.
 pub fn components(path: &Path) -> Result<Vec<Component>> {
     let harness = Harness::load(path)?;
-    if harness.schematic.is_file() {
+    if host::fs::is_file(&harness.schematic) {
         return Ok(Netlist::load_variant(&harness.schematic, harness.variant.as_deref())?.components);
     }
     Ok(pcb::Pcb::load(&harness.pcb)?.netlist().components)
@@ -210,7 +211,7 @@ pub fn components(path: &Path) -> Result<Vec<Component>> {
 
 /// A board file and which of its copper is joined, if there is one.
 fn read_board(path: &Path) -> Result<Option<(pcb::Pcb, copper::Islands)>> {
-    if !path.is_file() {
+    if !host::fs::is_file(path) {
         return Ok(None);
     }
     let pcb = pcb::Pcb::load(path)?;
@@ -234,7 +235,7 @@ fn find_test_points(built: &mut Built, pads: &[pcb::Pad]) {
 /// The library of the program, the user's own parts, those that lie beside the drawings (or their copy when these are gone), and
 /// those of the project.
 fn open_library(harness: &Harness) -> Result<Arc<Library>> {
-    let library = |folder: &Path| Some(folder.join("library")).filter(|own| own.is_dir());
+    let library = |folder: &Path| Some(folder.join("library")).filter(|own| host::fs::is_dir(own));
     let drawings = harness.from.as_ref().and_then(|from| library(from.parent()?));
     let drawings = drawings.or_else(|| library(&harness.folder.join(SOURCE)));
     let own = drawings.into_iter().chain(library(&harness.folder));
@@ -381,7 +382,8 @@ fn build(
 
 /// Takes out programs whose file is not there: the board is worth a look without them.
 fn drop_missing_programs(built: &mut Built, builds: &BTreeMap<String, String>) {
-    let (there, missing) = std::mem::take(&mut built.programs).into_iter().partition(|program: &Program| program.file.is_file());
+    let (there, missing) =
+        std::mem::take(&mut built.programs).into_iter().partition(|program: &Program| host::fs::is_file(&program.file));
     built.programs = there;
     for program in missing {
         let (name, file) = (&program.processor, program.file.display());

@@ -7,7 +7,7 @@ use crate::geometry::Point;
 use crate::pcb::{Outline, Place, outline, pad_shapes, point};
 use crate::sexpr::{self, Node};
 use anyhow::{Context, Result, bail};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -15,7 +15,7 @@ use std::path::Path;
 const FINE: f64 = 0.001;
 const COARSE: f64 = 0.01;
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Drawing {
     pub width: f64,
     pub height: f64,
@@ -31,7 +31,7 @@ pub struct Drawing {
 }
 
 /// Lines have round ends.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Side {
     pub copper: Vec<NetCopper>,
     /// Silkscreen lines and texts by their width.
@@ -39,27 +39,27 @@ pub struct Side {
     /// Silkscreen areas. Fill it.
     pub silk_areas: String,
     /// Colours of solder mask and silkscreen if the board file says them: a name of `KiCad`'s, or "#RRGGBBAA".
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mask_colour: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub silk_colour: Option<String>,
 }
 
 /// The copper of a net on one side, without its pads.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct NetCopper {
     /// As written in the board file.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub net: Option<String>,
     /// Areas. Fill it.
-    #[serde(skip_serializing_if = "String::is_empty")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub zones: String,
     /// Tracks, arcs and vias by their width.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tracks: Vec<(f64, String)>,
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PartDrawing {
     #[serde(rename = "ref")]
     pub reference: String,
@@ -78,13 +78,13 @@ pub struct PartDrawing {
     /// The same around everything that its footprint draws, on the silkscreen too: a display or a connector may stand out far.
     pub reach: [f64; 4],
     /// Its reference where that is printed on the silkscreen, which leaves it out.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub marks: Vec<Mark>,
     pub pads: Vec<PadDrawing>,
 }
 
 /// Lines with round ends.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Mark {
     pub back: bool,
     pub width: f64,
@@ -93,11 +93,11 @@ pub struct Mark {
     pub d: String,
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PadDrawing {
     pub number: String,
     /// As written in the board file.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub net: Option<String>,
     pub x: f64,
     pub y: f64,
@@ -109,7 +109,7 @@ pub struct PadDrawing {
 
 /// Reads and draws a `.kicad_pcb`.
 pub fn draw(pcb: &Path) -> Result<Drawing> {
-    let bytes = std::fs::read(pcb).with_context(|| format!("cannot read {}", pcb.display()))?;
+    let bytes = host::fs::read(pcb).with_context(|| format!("cannot read {}", pcb.display()))?;
     Drawing::parse(&String::from_utf8_lossy(&bytes)).with_context(|| format!("cannot understand {}", pcb.display()))
 }
 
