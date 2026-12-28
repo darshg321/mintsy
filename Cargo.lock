@@ -469,8 +469,11 @@ dependencies = [
  "board",
  "esp32s3",
  "ice40",
+ "kicad",
  "library",
  "linked",
+ "loader",
+ "parts",
  "serde_json",
  "stm32f4",
 ]

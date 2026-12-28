@@ -15,5 +15,8 @@ ice40.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+kicad.workspace = true
 library.workspace = true
 linked.workspace = true
+loader.workspace = true
+parts.workspace = true
