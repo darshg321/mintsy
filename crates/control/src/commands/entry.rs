@@ -316,6 +316,7 @@ mod tests {
             "crates/kit/src/bus/mod.rs",
             "crates/board/src/part.rs",
             "crates/testbench/src/lib.rs",
+            "crates/loader/src/lib.rs", // testbench::register
         ]
         .iter()
         .map(read)
