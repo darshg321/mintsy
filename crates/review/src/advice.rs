@@ -36,7 +36,11 @@ fn distance_of_capacitors(numbers: &Numbers, out: &mut Vec<Remark>) {
     for (id, net) in board.circuit.nets.iter().enumerate().filter(|(_, net)| net.role == Role::Supply) {
         let at = |pad: &usize| board.layout.pads[*pad].at;
         let capacitors: Vec<Point> = net.pads.iter().filter(|pad| numbers.class(**pad) == Class::Capacitor).map(at).collect();
-        for (pad, _) in numbers.loads(id) {
+        let demand = numbers.demand(id);
+        if !demand.unknown.is_empty() {
+            continue;
+        }
+        for (pad, _) in demand.loads.iter().copied() {
             let own = &board.layout.pads[pad];
             let nearest = capacitors.iter().map(|other| other.distance(own.at)).fold(f64::INFINITY, f64::min);
             if nearest.is_finite() && nearest > NEAR {

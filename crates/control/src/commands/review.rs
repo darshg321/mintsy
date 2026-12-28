@@ -7,6 +7,7 @@ use kicad::layout::Layout;
 use kicad::{Changes, Loaded, Source};
 use review::{Area, Board, Maker, Review, Run, Verdict, Wish};
 use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 type Result<T = Value> = std::result::Result<T, String>;
@@ -32,6 +33,25 @@ fn maker(args: &Args, chosen: Option<&str>) -> Result<Maker> {
 /// The maker that the user has chosen for this project.
 fn chosen(world: &World) -> Option<String> {
     Some(world.keeper.as_ref()?.project.view().get("maker")?.as_str()?.to_owned())
+}
+
+/// "U2=4", "/5V=300mA": amperes by name, `None` for one to forget.
+fn stated(args: &Args) -> Result<Vec<(String, Option<f64>)>> {
+    let one = |text: &String| {
+        // the name of a net may have an "=" in it, a number has not
+        let (name, amps) = text.rsplit_once('=').ok_or_else(|| format!("'{text}' is no current: write it like U2=1.5"))?;
+        let amps = amps.trim();
+        if amps.is_empty() {
+            return Ok((name.trim().to_owned(), None));
+        }
+        let bare = amps.trim_end_matches(['a', 'A']).trim_end();
+        let (bare, scale) = bare.strip_suffix('m').map_or((bare, 1.0), |bare| (bare, 1e-3));
+        match bare.trim_end().parse::<f64>() {
+            Ok(value) if value.is_finite() && value >= 0.0 => Ok((name.trim().to_owned(), Some(value * scale))),
+            _ => Err(format!("'{amps}' is no current: write it in amperes like 1.5, or like 300mA")),
+        }
+    };
+    args.texts("amps").iter().map(one).collect()
 }
 
 pub fn makers(_: &Args) -> Result {
@@ -61,12 +81,12 @@ pub fn alone(args: &Args) -> Result {
     });
     if let Some(mut world) = ran {
         let run = readings(&mut world);
-        return Task::new(&world.loaded, Some(run), chosen(&world).as_deref(), args)?.done();
+        return Task::new(&world.loaded, Some(run), chosen(&world).as_deref(), &BTreeMap::new(), args)?.done();
     }
     // a board that cannot be switched on can still be looked at
     let given = super::look::plan(args).path;
     let loaded = kicad::load_with(&given, Source::Schematic, &Changes::default()).map_err(|error| format!("{error:#}"))?;
-    Task::new(&loaded, None, None, args)?.done()
+    Task::new(&loaded, None, None, &BTreeMap::new(), args)?.done()
 }
 
 /// Time for supplies to come up and programs to start their work.
@@ -95,13 +115,20 @@ fn readings(world: &mut World) -> Run {
 
 pub fn on_board(world: &mut World, args: &Args) -> Result<Answer> {
     let run = readings(world);
-    let task = Task::new(&world.loaded, Some(run), chosen(world).as_deref(), args)?;
+    let project = world.keeper.as_ref().map(|keeper| &keeper.project);
+    let kept = project.map(|project| project.currents()).unwrap_or_default();
+    let task = Task::new(&world.loaded, Some(run), chosen(world).as_deref(), &kept, args)?;
+    if let Some(project) = project.filter(|_| task.amps != kept) {
+        project.write_currents(&task.amps)?;
+    }
     Ok(Answer::Aside(Box::new(move || task.done())))
 }
 
 /// Everything a review needs, so that it can be made away from the board.
 struct Task {
     board: Board,
+    /// Amperes that somebody has stated, now or earlier.
+    amps: BTreeMap<String, f64>,
     /// One, or all that are known, to be compared.
     makers: Vec<Maker>,
     wish: Wish,
@@ -110,7 +137,13 @@ struct Task {
 }
 
 impl Task {
-    fn new(loaded: &Loaded, run: Option<Run>, chosen: Option<&str>, args: &Args) -> Result<Self> {
+    fn new(
+        loaded: &Loaded,
+        run: Option<Run>,
+        chosen: Option<&str>,
+        kept: &BTreeMap<String, f64>,
+        args: &Args,
+    ) -> Result<Self> {
         let pcb = &loaded.pcb;
         if !host::fs::is_file(pcb) {
             return Err("this project has no board file (.kicad_pcb), so there is no layout to judge".into());
@@ -142,7 +175,17 @@ impl Task {
         let name = pcb.file_stem().and_then(|name| name.to_str()).unwrap_or("board");
         let board = Board::with(name, layout, loaded);
         let board = if let Some(run) = run { board.after(run) } else { board };
-        Ok(Self { board, makers, wish, full: args.flag("full"), report })
+        // a part that is gone since then must not stop the review
+        let mut amps: BTreeMap<String, f64> = kept.clone();
+        amps.retain(|name, _| board.has(name));
+        for (name, own) in stated(args)? {
+            match own {
+                Some(own) => drop(amps.insert(name, own)),
+                None => drop(amps.remove(&name)),
+            }
+        }
+        let board = board.stating(amps.clone())?;
+        Ok(Self { board, amps, makers, wish, full: args.flag("full"), report })
     }
 
     fn done(self) -> Result {
@@ -196,6 +239,9 @@ fn short(review: &Review) -> Value {
     let fine: Vec<&str> =
         review.remarks.iter().filter(|remark| remark.verdict == Verdict::Fine).map(|remark| remark.title.as_str()).collect();
     result.insert("fine".into(), json!(fine));
+    if !review.stated.is_empty() {
+        result.insert("stated_amps".into(), json!(review.stated));
+    }
     for (key, lines) in [("assumed", &review.assumed), ("not_judged", &review.not_judged)] {
         if !lines.is_empty() {
             result.insert(key.into(), json!(lines));
@@ -208,6 +254,11 @@ fn short(review: &Review) -> Value {
 mod tests {
     use crate::{Desk, Keep};
     use serde_json::{Value, json};
+
+    /// Any part that is on the board.
+    fn board_part(board: &Value) -> String {
+        board["parts"][0]["part"].as_str().or(board["parts"][0]["reference"].as_str()).unwrap().to_owned()
+    }
 
     #[test]
     fn a_review_is_made_beside_the_board() {
@@ -229,6 +280,12 @@ mod tests {
         assert!(report("a.pdf").unwrap_err().contains(".html"));
         assert!(call("review", json!({ "area": ["taste"] })).unwrap_err().contains("mechanics"));
         assert!(call("review", json!({ "maker": "nobody" })).unwrap_err().contains("jlcpcb"));
+        // what somebody has stated counts from then on
+        let part = board_part(&call("board", json!({ "full": true })).unwrap());
+        let stated = |amps: &str| call("review", json!({ "area": ["heat"], "full": true, "amps": [amps] }));
+        assert_eq!(stated(&format!("{part}=300mA")).unwrap()["stated"][&part], 0.3);
+        assert!(stated("U999=1").unwrap_err().contains("U999") && stated(&format!("{part}=much")).unwrap_err().contains("300mA"));
+        assert!(stated(&format!("{part}=")).unwrap()["stated"].as_object().unwrap().is_empty());
         call("stop", json!({})).unwrap();
         std::fs::remove_dir_all(folder).unwrap();
         let all = call("review", json!({ "board": board, "maker": "all" })).unwrap();

@@ -131,6 +131,34 @@ fn lines_of_a_pair_that_differ() {
     assert_eq!(verdict(&pair("HDMI_CK_P", "HDMI_CK_N", "Connector:HDMI"), "pair-length"), Some(Verdict::Worth));
 }
 
+/// The socket of the Bitaxe: D+ and D- lie B6, A7, A6, B7 below each other, so that A6 is as near to B7 as to A7.
+#[test]
+fn a_pair_of_a_socket_is_that_of_one_way_round() {
+    let pads = [("B6", 0.0, 6), ("A7", 0.5, 7), ("A6", 1.0, 6), ("B7", 1.5, 7)].map(|(name, y, net)| {
+        format!(
+            r#"(pad "{name}" smd rect (at 0 {y}) (size 1.1 0.3) (layers "F.Cu") (net {net} "{}") (pintype "passive"))"#,
+            NETS[net]
+        )
+    });
+    let socket = format!(
+        r#"(footprint "Connector_USB:USB_C" (layer "F.Cu") (at 5 10) (property "Reference" "J1" (at 0 0 0) (layer "F.Fab")) (attr smd) {})"#,
+        pads.concat()
+    );
+    // D+ joins behind the socket, D- in front of it: A6 to A7 has 3 mm more on one side, B6 to B7 has none
+    let lines = line("USB_D+", (5.0, 11.0), (40.0, 11.0), 0.2)
+        + &line("USB_D+", (5.0, 10.0), (6.0, 10.0), 0.2)
+        + &line("USB_D+", (6.0, 10.0), (6.0, 11.0), 0.2)
+        + &line("USB_D-", (5.0, 11.5), (40.0, 11.5), 0.2)
+        + &line("USB_D-", (5.0, 10.5), (3.5, 10.5), 0.2)
+        + &line("USB_D-", (3.5, 10.5), (3.5, 11.5), 0.2)
+        + &line("USB_D-", (3.5, 11.5), (5.0, 11.5), 0.2);
+    let chip = part("U1", "Package:Q", (40.0, 11.0), &["USB_D+", "USB_D-"]);
+    let review = see(&(ground() + &socket + &lines + &chip));
+    let own = review.remarks.iter().find(|remark| remark.rule == "pair-length").unwrap();
+    assert!(own.title.contains("differ by 4."), "A6 has the straight way, A7 has 4.5 mm more: {}", own.title);
+    assert!(own.reason.contains("the other way round they differ by 1."), "B6 has 1 mm more than B7: {}", own.reason);
+}
+
 #[test]
 fn a_clock_over_a_slit() {
     let at = |y: f64, net: &str, plane: &str| {
@@ -186,6 +214,80 @@ fn fed(distance: f64, farads: f64) -> Review {
     judge(&board)
 }
 
+/// A chip at the end of 55 mm of trace, with a plug that feeds it.
+fn unknown() -> String {
+    ground()
+        + &part("J1", "Connector:X", (5.0, 10.0), &["+5V", "GND"])
+        + &part("U1", "Package:Q", (60.0, 10.0), &["+5V", "GND", "A"])
+        + &line("+5V", (5.0, 10.0), (60.0, 10.0), 0.3)
+        + &down(5.0, 11.0)
+        + &down(60.0, 11.0)
+}
+
+fn taking(amps: f64) -> Known {
+    Known { params: json!({ "supply_amps": amps }).as_object().unwrap().clone(), ..Known::default() }
+}
+
+fn stating(items: &str, name: &str, amps: f64) -> Review {
+    judge(&board(items).stating([(name.to_owned(), amps)].into()).unwrap())
+}
+
+#[test]
+fn nothing_good_is_said_about_a_current_that_nobody_knows() {
+    let review = see(&unknown());
+    let good = ["copper-heat", "supply-drop", "supply-dip", "spare-capacitors", "capacitor-distance"];
+    assert_eq!(good.map(|rule| verdict(&review, rule)), [None; 5]);
+    let said = review.not_judged.join("\n");
+    assert!(said.contains("U1") && said.contains("--amps") && said.contains("heat"), "{said}");
+    // 55 mm of 0.3 by 0.035 mm have 0.09 ohm, and 2 % of 5 V are 0.1 V
+    let carries = review.open[0].carries.unwrap();
+    assert!((carries - 1.1).abs() < 0.1 && review.open[0].until.contains("voltage"), "{carries}");
+    // stated, by part or by net, it is judged
+    for name in ["U1", "+5V"] {
+        let little = stating(&unknown(), name, 0.5);
+        assert_eq!(
+            (verdict(&little, "copper-heat"), verdict(&little, "supply-drop")),
+            (Some(Verdict::Fine), Some(Verdict::Fine))
+        );
+        assert!(little.open.is_empty() && !little.not_judged.join("").contains("U1"));
+        assert_eq!(verdict(&stating(&unknown(), name, 6.0), "copper-heat"), Some(Verdict::Serious));
+    }
+    assert!(board("").stating([("U99".to_owned(), 1.0)].into()).unwrap_err().contains("U99"));
+}
+
+#[test]
+fn a_current_goes_on_through_a_converter() {
+    // 5 V into U1, its coil L1 to 3.3 V, and U2 behind it; `NETS` has no second supply
+    let nets = r#"(net 20 "+3V3") (net 21 "SW")"#;
+    let on = |text: String, from: &str, to: &str| text.replace(from, to);
+    let coil = on(part("L1", "Inductor_SMD:L_1210", (40.0, 20.0), &["A", "B"]), "(net 2 \"A\")", "(net 21 \"SW\")");
+    let coil = on(coil, "(net 3 \"B\")", "(net 20 \"+3V3\")");
+    let chip = on(part("U1", "Package:Q", (30.0, 10.0), &["+5V", "GND", "A"]), "(net 2 \"A\")", "(net 21 \"SW\")");
+    let load = on(part("U2", "Package:Q", (60.0, 21.0), &["+5V", "GND"]), "(net 5 \"+5V\")", "(net 20 \"+3V3\")");
+    let copper = line("+5V", (5.0, 10.0), (30.0, 10.0), 0.5)
+        + &line("A", (30.0, 12.0), (40.0, 20.0), 0.5).replace("(net 2)", "(net 21)")
+        + &line("B", (40.0, 21.0), (60.0, 21.0), 0.5).replace("(net 3)", "(net 20)")
+        + &down(5.0, 11.0)
+        + &down(30.0, 11.0)
+        + &down(60.0, 22.0);
+    let items =
+        nets.to_owned() + &ground() + &part("J1", "Connector:X", (5.0, 10.0), &["+5V", "GND"]) + &chip + &coil + &load + &copper;
+    let with = |known: &[(&str, f64)]| {
+        let mut own = board(&items);
+        own.circuit.known.extend(known.iter().map(|(name, amps)| ((*name).to_owned(), taking(*amps))));
+        own
+    };
+    let open = |own: &Board| judge(own).open.into_iter().map(|own| format!("{} {}", own.part, own.net)).collect::<Vec<_>>();
+    let mut unknown = open(&with(&[("U1", 0.001)]));
+    unknown.sort();
+    assert_eq!(unknown, ["U1 +5V", "U2 +3V3"], "what U2 takes comes through U1");
+    let known = with(&[("U1", 0.001), ("U2", 2.0)]);
+    assert!(open(&known).is_empty());
+    // 2 A at 3.3 V are 1.55 A at 5 V: 25 mm of 0.5 mm take 0.0246 ohm times that
+    let (_, _, share, _) = of(&judge(&known), "supply-drop").unwrap();
+    assert!((share - 1.2).abs() < 0.25, "{share} %");
+}
+
 #[test]
 fn a_supply_dips_without_a_capacitor_near() {
     let share = |review: &Review| of(review, "supply-dip").map(|(verdict, _, share, _)| (verdict, share)).unwrap();
@@ -193,13 +295,9 @@ fn a_supply_dips_without_a_capacitor_near() {
     // the worse verdict comes first
     assert!(near > far && small < large, "{near:?} {small} %, {far:?} {large} %");
     assert!(large > 5.0 && far <= Verdict::Minor, "{large} %: 50 mm of thin trace have about 30 nH");
-    let none = see(&(ground()
-        + &part("J1", "Connector:X", (5.0, 10.0), &["+5V", "GND"])
-        + &part("U1", "Package:Q", (60.0, 10.0), &["+5V", "GND", "A"])
-        + &line("+5V", (5.0, 10.0), (60.0, 10.0), 0.3)
-        + &down(5.0, 11.0)
-        + &down(60.0, 11.0)));
-    assert!(share(&none).1 > 0.0, "a supply without capacitors is judged as well");
+    let mut none = board(&unknown());
+    none.circuit.known.insert("U1".into(), taking(0.4));
+    assert!(share(&judge(&none)).1 > 0.0, "a supply without capacitors is judged as well");
     let (_, tiny) = share(&fed(2.0, 1e-9));
     assert!(tiny > small, "a nanofarad holds nothing for long: {tiny} against {small}");
 }

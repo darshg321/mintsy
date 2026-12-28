@@ -31,7 +31,7 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
         let Some((input, ground)) = supply.max_by(|a, b| volts(a).total_cmp(&volts(b))).zip(ground) else { continue };
         let Some(net) = board.layout.pads[input].net else { continue };
         if let Some((henry, capacitor)) = nearest(numbers, supplies, net, input, ground) {
-            out.push(remark(numbers, index, volts(&input), henry, capacitor));
+            out.extend(remark(numbers, index, net, volts(&input), henry, capacitor));
         }
     }
 }
@@ -58,14 +58,31 @@ fn nearest(numbers: &Numbers, supplies: &Supplies, net: NetId, input: usize, gro
     found.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(henry, pad)| (henry + 0.5e-9, pad))
 }
 
-fn remark(numbers: &Numbers, chip: usize, volts: f64, henry: f64, capacitor: usize) -> Remark {
+fn remark(numbers: &Numbers, chip: usize, net: NetId, volts: f64, henry: f64, capacitor: usize) -> Option<Remark> {
     let board = numbers.board;
     let name = board.part_name(&board.layout.parts[chip]);
     let known = board.circuit.known.get(&board.layout.parts[chip].reference);
     let most = known.and_then(|known| known.params.get("amps_max")).and_then(serde_json::Value::as_f64);
-    let amps = most.unwrap_or(1.0);
-    let ring = henry * amps / SWITCH;
     let volts = if volts > 0.0 { volts } else { 5.0 };
+    let demand = numbers.demand(net);
+    let drawn = || {
+        let pads = board.layout.parts[chip].pad_range();
+        let own: f64 = demand.loads.iter().filter(|(pad, _)| pads.contains(pad)).map(|(_, amps)| amps).sum();
+        (own > 0.0 && !demand.unknown.contains(&chip)).then_some(own)
+    };
+    // what flows in the coil, which jumps in the loop, is no less than what the input gives
+    let Some(amps) = most.or_else(drawn) else {
+        let until = RING * volts * SWITCH / henry;
+        let part = board.part_name(board.layout.part_of(&board.layout.pads[capacitor]));
+        numbers.silent.borrow_mut().push(format!(
+            "whether the input capacitor of converter {name} stands near enough: the loop through {part} has {:.1} nH, which is enough for {} \
+             switched at once; how much {name} switches is not known",
+            henry * 1e9,
+            physics::readable(until, physics::Unit::Ampere)
+        ));
+        return None;
+    };
+    let ring = henry * amps / SWITCH;
     let share = ring / volts;
     let capacitor = board.part_name(board.layout.part_of(&board.layout.pads[capacitor]));
     let place = crate::making::place(board, chip);
@@ -89,9 +106,9 @@ fn remark(numbers: &Numbers, chip: usize, volts: f64, henry: f64, capacitor: usi
         .sure(Sure::Rough, Basis::Computed)
         .source("inductance of the drawn copper; TI SLYT614, Five steps to a great PCB layout for a step-down converter: the input capacitor comes first")
         .places(vec![place]);
-    if matters {
+    Some(if matters {
         remark.improve("Put a ceramic capacitor right across its input and ground pins, on the same side of the board.")
     } else {
         remark
-    }
+    })
 }

@@ -1,5 +1,5 @@
 //! Widths of copper and gaps between nets.
-use super::{Check, Sample};
+use super::{Check, GIVEN, Sample};
 use crate::circuit::Role;
 use crate::maker::{Of, Standing};
 use crate::pieces::{Piece, What};
@@ -67,15 +67,8 @@ fn gaps(check: &Check) -> (Vec<Sample>, Vec<Sample>, Vec<Place>) {
     let (mut gaps, mut pads, mut touching) = (Vec::new(), Vec::new(), Vec::new());
     let board = check.board;
     let pieces = &board.pieces;
-    let is_tie = |piece: &Piece| match piece.what {
-        What::Pad(pad) => board.is_net_tie(&board.layout.pads[pad]),
-        What::Drawing(index) => {
-            let part = board.layout.drawings[index].part.and_then(|part| board.layout.parts.get(part));
-            // copper drawn without a net belongs to whatever it touches
-            piece.net.is_none() || part.is_some_and(|part| part.is_net_tie)
-        }
-        _ => false,
-    };
+    // copper drawn without a net belongs to whatever it touches
+    let is_loose = |piece: &Piece| matches!(piece.what, What::Drawing(_)) && piece.net.is_none();
     let is_smd = |piece: &Piece| matches!(piece.what, What::Pad(pad) if board.layout.pads[pad].is_smd);
     for layer in 0..board.layers() {
         let case = check.case(layer);
@@ -84,11 +77,14 @@ fn gaps(check: &Check) -> (Vec<Sample>, Vec<Sample>, Vec<Place>) {
         for (index, one) in pieces.all.iter().enumerate().filter(|(_, piece)| piece.layer == layer) {
             for other_index in pieces.near(layer, &one.shape.bounds, wide).filter(|other| *other > index) {
                 let other = &pieces.all[other_index];
-                if one.net == other.net || one.what == other.what || is_tie(one) || is_tie(other) {
+                if one.net == other.net || one.what == other.what || is_loose(one) || is_loose(other) {
                     continue;
                 }
                 let are_pads = is_smd(one) && is_smd(other);
                 let Some((gap, at)) = one.shape.gap(&other.shape, if are_pads { wide } else { reach }) else { continue };
+                if board.is_joined(one, other, at) {
+                    continue;
+                }
                 let place = between(check, one, other, at);
                 if gap <= 0.0 {
                     if one.net.is_some() && other.net.is_some() {
@@ -116,6 +112,7 @@ fn edge(check: &Check) -> (Vec<Sample>, Vec<(f64, Place)>) {
         for layer in 0..board.layers() {
             let case = check.case(layer);
             let Some(reach) = check.reach(Of::Edge, &case) else { continue };
+            let back = check.limit(Of::Edge, &case).and_then(|limit| limit.least).unwrap_or(reach);
             for index in board.pieces.near(layer, &edge.bounds, reach) {
                 let piece = &board.pieces.all[index];
                 let is_part_of_edge = matches!(piece.what, What::Pad(pad) if is_at_edge(check, pad, &edge));
@@ -131,7 +128,9 @@ fn edge(check: &Check) -> (Vec<Sample>, Vec<(f64, Place)>) {
                     // a socket that is let into the edge has its pads there
                     let is_given =
                         matches!(piece.what, What::Pad(pad) if sits_at_edge(check, board.layout.pads[pad].part, &edge));
-                    samples.push(Sample { is_given, ..Sample::new(gap, place, case) });
+                    let can_be_cut = stays(check, piece, back - gap);
+                    let eased = is_given.then_some(GIVEN);
+                    samples.push(Sample { eased, can_be_cut, ..Sample::new(gap, place, case) });
                 } else if check.limit(Of::Edge, &case).is_some_and(|limit| limit.judge(gap).0 >= Standing::Risky) {
                     areas.push((gap, Place { value: Some(super::round(gap)), ..place }));
                 }
@@ -140,6 +139,21 @@ fn edge(check: &Check) -> (Vec<Sample>, Vec<(f64, Place)>) {
     }
     areas.sort_by(|a, b| a.0.total_cmp(&b.0));
     (samples, areas)
+}
+
+/// Whether enough of this copper is left if so much of its side is cut away.
+pub(super) fn stays(check: &Check, piece: &Piece, cut: f64) -> bool {
+    /// About what any maker can etch.
+    const LEAST: f64 = 0.1;
+    match piece.what {
+        What::Track(track) => {
+            let width = check.board.tracks()[track].width;
+            width - cut >= LEAST.max(width / 2.0) - 1e-6
+        }
+        What::Via(_) => false,
+        What::Pad(pad) => check.board.layout.pads[pad].hole.is_none(),
+        What::Zone(_) | What::Drawing(_) => true,
+    }
 }
 
 fn is_at_edge(check: &Check, pad: usize, edge: &Shape) -> bool {

@@ -69,7 +69,10 @@ impl Kind {
 pub struct Pair {
     pub nets: [NetId; 2],
     kind: Kind,
+    /// Of the contacts that differ most.
     ways: [Way; 2],
+    /// By how many millimetres the lines differ with the plug the other way round, for a socket that has the pair twice.
+    turned: Option<f64>,
 }
 
 /// The name of the other line of a pair: "D+" and "D-", "DP" and "DM", and the like.
@@ -149,18 +152,48 @@ fn pairs(numbers: &Numbers) -> Vec<Pair> {
     for (id, name) in layout.nets.iter().enumerate() {
         let other = partner(name).and_then(|other| layout.nets.iter().position(|own| *own == other));
         let Some(other) = other.filter(|_| numbers.board.circuit.nets[id].role == Role::Signal) else { continue };
-        let Some(ways) = longest(numbers, id).zip(longest(numbers, other)).map(|(a, b)| [a, b]) else { continue };
+        // each contact of one line with the contact of the other that carries the pair with it
+        let ways = together_at(numbers, id, other);
         // two names that look alike and never run beside each other are no pair
-        let apart = numbers.lines.skew(&ways[0], &ways[1]);
-        if apart.coupled_mm > 0.3 * ways[0].length_mm.min(ways[1].length_mm) {
-            found.push(Pair { nets: [id, other], kind: kind(numbers, id), ways });
+        let skews = ways.into_iter().map(|ways| (numbers.lines.skew(&ways[0], &ways[1]), ways));
+        let mut skews: Vec<_> =
+            skews.filter(|(own, ways)| own.coupled_mm > 0.3 * ways[0].length_mm.min(ways[1].length_mm)).collect();
+        skews.sort_by(|a, b| b.0.length_mm.abs().total_cmp(&a.0.length_mm.abs()));
+        let turned = skews.get(1).map(|(own, _)| own.length_mm.abs());
+        if let Some((_, ways)) = skews.into_iter().next() {
+            found.push(Pair { nets: [id, other], kind: kind(numbers, id), ways, turned });
         }
     }
     found
 }
 
-/// The way between the two parts of a net that are farthest apart, of those that send or receive.
-fn longest(numbers: &Numbers, net: NetId) -> Option<Way> {
+/// The ways of both lines from part to part. A USB-C socket has the pair twice, one for each way round of the plug: A6 goes with A7 and B6
+/// with B7, though A6 is as near to B7.
+fn together_at(numbers: &Numbers, net: NetId, other: NetId) -> Vec<[Way; 2]> {
+    let layout = &numbers.board.layout;
+    let Some((one, two)) = farthest(numbers, net) else { return Vec::new() };
+    let row = |pad: usize| layout.pads[pad].number.chars().take_while(char::is_ascii_alphabetic).collect::<String>();
+    let contacts = |part: usize, net: NetId| -> Vec<usize> {
+        numbers.board.circuit.nets[net].pads.iter().copied().filter(|pad| layout.pads[*pad].part == part).collect()
+    };
+    let beside = |pad: usize| {
+        let far = |own: &usize| (row(*own) != row(pad), layout.pads[*own].at.distance(layout.pads[pad].at));
+        let others = contacts(layout.pads[pad].part, other).into_iter();
+        others.min_by(|a, b| far(a).0.cmp(&far(b).0).then(far(a).1.total_cmp(&far(b).1)))
+    };
+    let mut ways = Vec::new();
+    for from in contacts(layout.pads[one].part, net) {
+        for to in contacts(layout.pads[two].part, net) {
+            let own = numbers.lines.way(net, from, to);
+            let theirs = beside(from).zip(beside(to)).and_then(|(from, to)| numbers.lines.way(other, from, to));
+            ways.extend(own.zip(theirs).map(|(a, b)| [a, b]));
+        }
+    }
+    ways
+}
+
+/// The two pads of a net that are farthest apart, of the parts that send or receive.
+fn farthest(numbers: &Numbers, net: NetId) -> Option<(usize, usize)> {
     let layout = &numbers.board.layout;
     let pads: Vec<usize> = numbers.board.circuit.nets[net]
         .pads
@@ -170,7 +203,12 @@ fn longest(numbers: &Numbers, net: NetId) -> Option<Way> {
         .collect();
     let far = |one: usize, other: usize| layout.pads[one].at.distance(layout.pads[other].at);
     let ends = pads.iter().flat_map(|one| pads.iter().map(move |other| (*one, *other))).filter(|(one, other)| one < other);
-    let (one, other) = ends.max_by(|a, b| far(a.0, a.1).total_cmp(&far(b.0, b.1)))?;
+    ends.max_by(|a, b| far(a.0, a.1).total_cmp(&far(b.0, b.1)))
+}
+
+/// The way between them.
+fn longest(numbers: &Numbers, net: NetId) -> Option<Way> {
+    let (one, other) = farthest(numbers, net)?;
     numbers.lines.way(net, one, other)
 }
 
@@ -258,8 +296,10 @@ fn skew(numbers: &Numbers, pair: &Pair) -> Remark {
     } else {
         format!("The lines of pair {name} differ by {longer:.1} mm")
     };
+    let turned = pair.turned.filter(|turned| longer - turned > 0.5);
+    let turned = turned.map_or_else(String::new, |mm| format!(" With the plug the other way round they differ by {mm:.1} mm."));
     let why = format!(
-        "One arrives {} later, {:.1} % of an edge of {} ({}).",
+        "One arrives {} later, {:.1} % of an edge of {} ({}).{turned}",
         physics::readable(late, Unit::Second),
         share * 100.0,
         physics::readable(pair.kind.edge, Unit::Second),

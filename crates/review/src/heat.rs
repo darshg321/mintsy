@@ -10,11 +10,11 @@ use std::collections::BTreeMap;
 /// Currents below this warm nothing on any board.
 const SMALL: f64 = 0.02;
 /// Rise of a trace that designers allow it; IPC-2152 has its curves from 1 to 100 K.
-const WARM: f64 = 20.0;
+pub const WARM: f64 = 20.0;
 /// With 50 °C around it this comes to the temperature that usual FR-4 stands for years (its RTI is 130 °C).
 const HOT: f64 = 70.0;
 /// Part of a supply that its copper may take; chips allow 5 to 10 % for everything together.
-const DROP: f64 = 0.02;
+pub const DROP: f64 = 0.02;
 
 pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
     let board = numbers.board;
@@ -22,13 +22,17 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
     let mut warm: Vec<(f64, f64, Place)> = Vec::new();
     // share of the supply, volts, place
     let mut drops: Vec<(f64, f64, Place)> = Vec::new();
+    // supplies with a part whose current nobody knows: nothing good can be said about them
+    let mut open = 0;
     let mut looked = 0;
     for (id, net) in board.circuit.nets.iter().enumerate().filter(|(_, net)| net.role != Role::Ground) {
         // a supply as it is at full work, other lines as they were measured
         let currents: Vec<(usize, f64)> = if net.role == Role::Supply {
             let measured = net.pads.iter().map(|pad| (*pad, numbers.amps(*pad))).filter(|(_, amps)| *amps > 1e-4);
             let mut loads: BTreeMap<usize, f64> = measured.collect();
-            for (pad, amps) in numbers.loads(id) {
+            let demand = numbers.demand(id);
+            open += usize::from(!demand.unknown.is_empty());
+            for (pad, amps) in demand.loads.iter().copied() {
                 loads.entry(pad).and_modify(|own| *own = own.max(amps)).or_insert(amps);
             }
             loads.into_iter().map(|(pad, amps)| (pad, -amps)).collect()
@@ -78,6 +82,7 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
     if looked == 0 {
         return;
     }
+    let known = if open > 0 { ", as far as the currents are known" } else { "" };
     warm.sort_by(|a, b| b.0.total_cmp(&a.0));
     if let Some((rise, amps, worst)) = warm.first() {
         let count = warm.iter().filter(|(rise, ..)| *rise > WARM).count();
@@ -96,9 +101,9 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
         } else {
             (
                 if *rise < 0.1 {
-                    "The copper stays cool: less than 0.1 °C warmer".to_owned()
+                    format!("The copper stays cool{known}: less than 0.1 °C warmer")
                 } else {
-                    format!("The copper stays cool: at most {rise:.1} °C warmer")
+                    format!("The copper stays cool{known}: at most {rise:.1} °C warmer")
                 },
                 format!(
                     "The most loaded place carries {amps:.2} A; the currents are {how}. Every trace that is wider than it needs to be is only wide."
@@ -127,7 +132,7 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
     let count = drops.iter().filter(|(share, ..)| *share > DROP).count();
     let shown = physics::readable(*volts, Unit::Volt);
     let (verdict, title) = if count == 0 {
-        (Verdict::Fine, format!("The copper of the supplies takes at most {shown}"))
+        (Verdict::Fine, format!("The copper of the supplies takes at most {shown}{known}"))
     } else {
         let verdict = if *share > 2.5 * DROP { Verdict::Worth } else { Verdict::Minor };
         (verdict, format!("The copper of a supply takes {shown} on the way"))

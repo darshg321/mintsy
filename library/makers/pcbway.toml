@@ -36,6 +36,60 @@ title = "Multi-layer laminated structure"
 url = "https://www.pcbway.com/multi-layer-laminated-structure.html"
 read = "2026-12-28"
 
+[[page]]
+id = "parameters"
+title = "The parameters in gerber files are different from the order details online"
+url = "https://www.pcbway.com/helpcenter/Engineering_Questions/The_parameters_in_gerber_files_are_different_from_the_order_details_online_.html"
+read = "2026-12-28"
+
+[[page]]
+id = "outline"
+title = "The distance between the trace and board outline is less than 0.20mm"
+url = "https://www.pcbway.com/helpcenter/board_outline_issues/The_distance_between_the_trace_and_board_outline_is_less_than_0_20mm.html"
+read = "2026-12-28"
+
+[[page]]
+id = "slots"
+title = "Slots standard size"
+url = "https://www.pcbway.com/helpcenter/drill_hole_or_via_issues/Slots_standard_size___Limited_to_Quick_turn_PCB.html"
+read = "2026-12-28"
+
+[[page]]
+id = "barehole"
+title = "Min non-plated holes"
+url = "https://www.pcbway.com/helpcenter/drill_hole_or_via_issues/min_non_plated_holes.html"
+read = "2026-12-28"
+
+[[page]]
+id = "holetrace"
+title = "The spacing from hole to trace"
+url = "https://www.pcbway.com/helpcenter/Engineering_Questions/the_spacing_from_hole_to_trace.html"
+read = "2026-12-28"
+
+[[page]]
+id = "half"
+title = "Requirement about castellated holes"
+url = "https://www.pcbway.com/helpcenter/drill_hole_or_via_issues/Requirement_about_castellated_holes.html"
+read = "2026-12-28"
+
+[[page]]
+id = "print"
+title = "Silkscreen standard size"
+url = "https://www.pcbway.com/helpcenter/Engineering_Questions/Silkscreen_standard_size.html"
+read = "2026-12-28"
+
+[[page]]
+id = "printpads"
+title = "Spacing between silkscreen and openings"
+url = "https://www.pcbway.com/helpcenter/Engineering_Questions/Spacing_between_silkscreen_and_openings.html"
+read = "2026-12-28"
+
+[[page]]
+id = "bridge"
+title = "Soldermask bridge"
+url = "https://www.pcbway.com/helpcenter/soldermask_issues/Soldermask_bridge.html"
+read = "2026-12-28"
+
 # `risky` is not on the pages. It is what the tolerances on them leave: holes sit within 0.075 mm, the mill holds 0.1 mm.
 
 # ---------------------------------------------------------------- the board as a whole
@@ -75,8 +129,11 @@ quote = "Multilayer PCB: 560*1150mm"
 [[limit]]
 of = "thickness"
 one_of = [0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.6, 2.0, 2.4, 2.6, 2.8, 3.0, 3.2]
+beyond = "order"
 page = "board"
 quote = "0.2,0.4, 0.6, 0.8, 1.0, 1.2, 1.6, 2.0, 2.4, 2.6, 2.8, 3.0, 3.2mm."
+beyond_page = "parameters"
+beyond_quote = "PCBway will send email to customers and check which one is right. [...] PCBWay suggest to use the parameters in order details online."
 
 [[limit]]
 of = "thickness_for_layers"
@@ -113,15 +170,21 @@ quote = "10L | ≥1.40mm | 1.20mm | <1.20mm"
 [[limit]]
 of = "copper_outer"
 one_of = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
+beyond = "order"
 page = "board"
 quote = "1oz/2oz/3oz/4oz/5oz/6oz/7oz/8oz"
+beyond_page = "parameters"
+beyond_quote = "PCBway will send email to customers and check which one is right. [...] PCBWay suggest to use the parameters in order details online."
 
 [[limit]]
 of = "copper_inner"
 one_of = [0.5, 1.0, 1.5, 2.0, 3.0, 4.0]
+beyond = "order"
 page = "board"
 quote = "1oz/1.5oz/2oz/3oz/4oz (35μm/50μm/70um/105um/140um)"
 note = "0.5 oz is in the table of advanced boards."
+beyond_page = "parameters"
+beyond_quote = "PCBway will send email to customers and check which one is right. [...] PCBWay suggest to use the parameters in order details online."
 
 # ---------------------------------------------------------------- copper
 
@@ -229,6 +292,9 @@ risky = 0.1
 normal = 0.25
 page = "board"
 quote = "Line to board edge distance | CNC milling | 0.25mm | 0.20mm | <0.20mm"
+beyond = "asks"
+beyond_page = "outline"
+beyond_quote = "If the size is smaller than 0.20mm, we will cut the copper."
 
 # ---------------------------------------------------------------- holes
 
@@ -251,62 +317,87 @@ of = "ring_via"
 when = { copper = "<=1" }
 least = 0.0762
 normal = 0.127
+beyond = "asks"
+risky = 0.0
 page = "board"
 quote = "copper thickness 35um | via hole | ≥5mil | ≥4mil | <3 mil"
+beyond_quote = "Non-standard review"
 
 [[limit]]
 of = "ring_via"
 when = { copper = "2" }
 least = 0.127
 normal = 0.178
+beyond = "asks"
+risky = 0.0
 page = "board"
 quote = "copper thickness 70um | via hole | ≥7mil | ≥6mil | <5 mil"
+beyond_quote = "Non-standard review"
 
 [[limit]]
 of = "ring_via"
 when = { copper = ">=3" }
 least = 0.152
 normal = 0.203
+beyond = "asks"
+risky = 0.0
 page = "board"
 quote = "copper thickness 105um | via hole | ≥8mil | ≥6mil | <6 mil"
+beyond_quote = "Non-standard review"
 
 [[limit]]
 of = "ring_pad"
 when = { copper = "<=1" }
 least = 0.15
-risky = 0.075
+risky = 0.03
 normal = 0.203
+beyond = "asks"
 page = "board"
 quote = "Min width for Annular Ring is 0.15mm(6mil)."
 note = "The table of advanced boards asks 0.2 mm (8 mil) for pads of parts."
+beyond_quote = "Non-standard review"
 
 [[limit]]
 of = "ring_pad"
 when = { copper = "2" }
 least = 0.254
 normal = 0.305
+beyond = "asks"
+risky = 0.03
 page = "board"
 quote = "component hole | ≥12mil | ≥10mil | <10 mil"
+beyond_quote = "Non-standard review"
 
 [[limit]]
 of = "ring_pad"
 when = { copper = ">=3" }
 least = 0.305
 normal = 0.356
+beyond = "asks"
+risky = 0.03
 page = "board"
 quote = "component hole | ≥14mil | ≥12mil | <12 mil"
+beyond_quote = "Non-standard review"
 
 [[limit]]
 of = "slot_plated"
 least = 0.5
+beyond = "asks"
+risky = 0.3
 page = "board"
 quote = "Plated slot ≥0.5mm"
+beyond_page = "slots"
+beyond_quote = "If you really can not modify it ,you can contact your sales to let PCBWay fix it."
 
 [[limit]]
 of = "slot_bare"
 least = 0.8
+beyond = "asks"
+risky = 0.45
 page = "board"
 quote = "Non-plated slot ≥0.8mm"
+beyond_page = "slots"
+beyond_quote = "If you really can not modify it ,you can contact your sales to let PCBWay fix it."
 
 [[limit]]
 of = "slot_ratio"
@@ -333,6 +424,8 @@ of = "hole_copper_via"
 when = { side = "inner", layers = "<=4" }
 least = 0.127
 normal = 0.178
+beyond = "asks"
+risky = 0.1
 page = "board"
 quote = "4L | ≥7MIL | 6MIL≤isolation ring, distance<7MIL | 5MIL≤isolation ring, distance<6MIL"
 
@@ -341,6 +434,8 @@ of = "hole_copper_via"
 when = { side = "inner", layers = "5-6" }
 least = 0.152
 normal = 0.203
+beyond = "asks"
+risky = 0.1
 page = "board"
 quote = "6L | ≥8MIL | 6.5MIL≤isolation ring, distance<8MIL | 6MIL≤isolation ring, distance<6.5MIL"
 
@@ -349,6 +444,8 @@ of = "hole_copper_via"
 when = { side = "inner", layers = "7-8" }
 least = 0.152
 normal = 0.229
+beyond = "asks"
+risky = 0.1
 page = "board"
 quote = "8L | ≥9MIL | 7MIL≤isolation ring, distance<9MIL | 6MIL≤isolation ring, distance<7MIL"
 
@@ -357,6 +454,8 @@ of = "hole_copper_via"
 when = { side = "inner", layers = ">=9" }
 least = 0.178
 normal = 0.254
+beyond = "asks"
+risky = 0.1
 page = "board"
 quote = "≥10L | ≥10MIL"
 
@@ -365,6 +464,8 @@ of = "hole_copper_pad"
 when = { side = "inner", layers = "<=4" }
 least = 0.127
 normal = 0.178
+beyond = "asks"
+risky = 0.1
 page = "board"
 quote = "4L | ≥7MIL | 6MIL≤isolation ring, distance<7MIL | 5MIL≤isolation ring, distance<6MIL"
 
@@ -373,6 +474,8 @@ of = "hole_copper_pad"
 when = { side = "inner", layers = "5-6" }
 least = 0.152
 normal = 0.203
+beyond = "asks"
+risky = 0.1
 page = "board"
 quote = "6L | ≥8MIL | 6.5MIL≤isolation ring, distance<8MIL | 6MIL≤isolation ring, distance<6.5MIL"
 
@@ -381,6 +484,8 @@ of = "hole_copper_pad"
 when = { side = "inner", layers = "7-8" }
 least = 0.152
 normal = 0.229
+beyond = "asks"
+risky = 0.1
 page = "board"
 quote = "8L | ≥9MIL | 7MIL≤isolation ring, distance<9MIL | 6MIL≤isolation ring, distance<7MIL"
 
@@ -389,6 +494,8 @@ of = "hole_copper_pad"
 when = { side = "inner", layers = ">=9" }
 least = 0.178
 normal = 0.254
+beyond = "asks"
+risky = 0.1
 page = "board"
 quote = "≥10L | ≥10MIL"
 
@@ -396,6 +503,7 @@ quote = "≥10L | ≥10MIL"
 of = "castellated_drill"
 least = 0.4
 normal = 0.5
+beyond = "asks"
 page = "board"
 quote = "Castellated Holes diameter | ≥0.5mm | 0.5mm>diameter≥0.4mm"
 
@@ -403,8 +511,11 @@ quote = "Castellated Holes diameter | ≥0.5mm | 0.5mm>diameter≥0.4mm"
 of = "castellated_gap"
 least = 0.2
 normal = 0.3
+beyond = "asks"
 page = "board"
 quote = "Castellated Holes spacing (edge to edge) | ≥0.3mm | 0.3mm>diameters≥0.2mm"
+beyond_page = "half"
+beyond_quote = "If the gap is only 0.5mm and you can not enlarge it, the board can be made in our high-precision line for production."
 
 # ---------------------------------------------------------------- mask and print
 
@@ -413,33 +524,41 @@ of = "mask_web"
 when = { copper = "<2" }
 least = 0.0762
 normal = 0.1016
-below = "poor"
+beyond = "poor"
 page = "board"
 quote = "4（spacing between ICs is 8 mil, green oil），variegated or black oil≥4.5mil"
 note = "Between narrower pads there is no mask, and solder may bridge them."
+beyond_page = "bridge"
+beyond_quote = "Just do as your file and accept no soldermask bridge between IC pads."
 
 [[limit]]
 of = "mask_web"
 when = { copper = ">=2" }
 least = 0.1016
 normal = 0.127
-below = "poor"
+beyond = "poor"
 page = "board"
 quote = "copper thicknesss≥2OZ | 5 | 4"
+beyond_page = "bridge"
+beyond_quote = "Just do as your file and accept no soldermask bridge between IC pads."
 
 [[limit]]
 of = "silk_line"
 least = 0.15
-below = "poor"
+beyond = "poor"
 page = "board"
 quote = "Characters of less than 0.15mm wide will be too narrow to be identifiable."
+beyond_page = "print"
+beyond_quote = "You can accept vague silkscreen if this won't affect your use of PCB."
 
 [[limit]]
 of = "silk_height"
 least = 0.8
-below = "poor"
+beyond = "poor"
 page = "board"
 quote = "Characters of less than 0.8mm high will be too small to be recognizable."
+beyond_page = "print"
+beyond_quote = "You can accept vague silkscreen if this won't affect your use of PCB."
 
 [[limit]]
 of = "bga_pad"
@@ -448,6 +567,37 @@ normal = 0.279
 page = "board"
 quote = "immersion gold (original) | diameter≥11mil | 8.0mil≤diameter<11.0mil | | <6mil"
 note = "With tinned pads (HASL) the smallest is 0.2 mm."
+
+[[limit]]
+of = "drill_bare"
+least = 0.45
+beyond = "asks"
+page = "barehole"
+quote = "for non-plated holes, the min size should be 0.45 mm"
+beyond_quote = "you can ask us to expand them to 0.45 mm directly"
+
+[[limit]]
+of = "hole_copper_bare"
+least = 0.2
+risky = 0.1
+page = "holetrace"
+quote = "the spacing from non-plated hole to trace is smaller than our min 0.2 mm need"
+note = "The copper is taken back from the hole by about 0.2 mm, so that it stays bare."
+
+[[limit]]
+of = "hole_copper_pad"
+when = { side = "outer" }
+normal = 0.35
+page = "holetrace"
+quote = "min 0.35 mm need from plated hole to trace"
+note = "Its table speaks of inner layers only; there it goes down to 0.13 to 0.18 mm after a look at the board."
+
+[[limit]]
+of = "silk_pad"
+least = 0.15
+beyond = "poor"
+page = "printpads"
+quote = "The spacing from lengend to openings is requireed to be 0.15mm,otherwise,the legends might not be printed or be cut during production."
 
 # ---------------------------------------------------------------- special processes
 

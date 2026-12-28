@@ -47,23 +47,31 @@ pub struct Limit {
     pub most: Option<f64>,
     pub normal_most: Option<f64>,
     pub one_of: Option<Vec<f64>>,
-    #[serde(default)]
-    pub below: Below,
+    #[serde(default, alias = "below")]
+    pub beyond: Beyond,
     pub page: String,
     pub quote: String,
+    /// Where the maker says what he does with a board beyond the limit.
+    pub beyond_page: Option<String>,
+    #[serde(default)]
+    pub beyond_quote: String,
     #[serde(default)]
     pub note: String,
 }
 
-/// What happens beyond the last limit.
+/// What the maker does with a board beyond the last limit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Below {
-    /// The maker does not make it.
+pub enum Beyond {
+    /// He does not make it, or what comes out does not work.
     #[default]
     Refused,
+    /// He looks at it first: asks, or changes it by himself.
+    Asks,
     /// It is made, but not well.
     Poor,
+    /// It is chosen in the order; what the board file says does not decide it.
+    Order,
 }
 
 /// What is limited. Each is measured in one way, described in the README of the makers.
@@ -204,7 +212,13 @@ pub enum Standing {
     Near,
     /// Made, but not well.
     Poor,
+    /// Offered in other sizes, and chosen in the order.
+    Order,
+    /// Beyond what the maker states, but without harm here.
+    Passes,
     Extra,
+    /// The maker asks first, or changes it by himself.
+    Asks,
     /// Less than the maker states, but only a little. Such boards are often made; nobody promises it.
     Risky,
     Refused,
@@ -217,25 +231,44 @@ const RESERVE: f64 = 0.2;
 /// Rounding in the file must not decide.
 const SLACK: f64 = 0.0005;
 
+/// Part of a limit by which a drawing may miss it. Drills wander by 0.075 mm and etching by a fifth of the width, so 0.194 mm come out as
+/// 0.2 mm do.
+const WITHIN: f64 = 0.05;
+
 impl Limit {
     /// How a measured number stands, and the number of the limit that decides it.
     pub fn judge(&self, value: f64) -> (Standing, Option<f64>) {
-        let last = if self.below == Below::Poor { Standing::Poor } else { Standing::Refused };
+        let last = match self.beyond {
+            Beyond::Refused => Standing::Refused,
+            Beyond::Asks => Standing::Asks,
+            Beyond::Poor => Standing::Poor,
+            Beyond::Order => Standing::Order,
+        };
         if let Some(offered) = &self.one_of {
             let nearest = offered.iter().copied().min_by(|a, b| (a - value).abs().total_cmp(&(b - value).abs()));
             // the sheets of a stackup add up to more or less than the thickness it is sold by; makers deliver within a tenth
             let room = |nearest: f64| if self.of == Of::Thickness { (0.1 * nearest).max(0.1) } else { 0.05 * nearest };
             let is_offered = nearest.is_some_and(|nearest| (nearest - value).abs() <= room(nearest) + SLACK);
+            // more copper than was asked for does no harm; a board thinner or thicker than all that are offered cannot be ordered
+            let is_within =
+                offered.iter().any(|own| *own > value) && (self.of != Of::Thickness || offered.iter().any(|own| *own < value));
+            let last = if last == Standing::Order && !is_within { Standing::Refused } else { last };
             return (if is_offered { Standing::Fine } else { last }, nearest);
         }
         let under = |limit: Option<f64>| limit.filter(|limit| value < limit - SLACK);
         let over = |limit: Option<f64>| limit.filter(|limit| value > limit + SLACK);
         if let Some(limit) = under(self.least).or(over(self.most)) {
-            let is_little = match self.risky.filter(|_| value < limit) {
-                Some(floor) => value >= floor - SLACK,
-                None => (value - limit).abs() <= RESERVE * limit + SLACK,
+            if value < limit && last != Standing::Poor && limit - value <= WITHIN * limit {
+                return (Standing::Near, Some(limit));
+            }
+            let floor = self.risky.filter(|_| value < limit);
+            let is_little = floor.map_or((value - limit).abs() <= RESERVE * limit + SLACK, |floor| value >= floor - SLACK);
+            let standing = match last {
+                Standing::Refused if is_little => Standing::Risky,
+                Standing::Asks if floor.is_some() && !is_little => Standing::Refused,
+                other => other,
             };
-            return (if is_little && last == Standing::Refused { Standing::Risky } else { last }, Some(limit));
+            return (standing, Some(limit));
         }
         if let Some(limit) = under(self.normal).or(over(self.normal_most)) {
             return (Standing::Extra, Some(limit));
@@ -369,6 +402,7 @@ impl Maker {
         let maker: Self = toml::from_str(text)?;
         let pages: Vec<&str> = maker.pages.iter().map(|page| page.id.as_str()).collect();
         let used = maker.limits.iter().map(|limit| &limit.page).chain(maker.processes.iter().map(|process| &process.page));
+        let used = used.chain(maker.limits.iter().filter_map(|limit| limit.beyond_page.as_ref()));
         let used =
             used.chain(maker.assembly.iter().map(|service| &service.page)).chain(maker.stackups.iter().map(|own| &own.page));
         for page in used.chain(maker.fiducial.iter().map(|own| &own.page)).chain(maker.spacing.iter().map(|own| &own.page)) {

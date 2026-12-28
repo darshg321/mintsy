@@ -10,6 +10,7 @@ mod coils;
 mod converters;
 mod coupling;
 mod crystals;
+mod currents;
 mod decoupling;
 mod evidence;
 mod folklore;
@@ -28,14 +29,17 @@ mod signals;
 mod supplies;
 #[cfg(test)]
 mod tests;
+mod ties;
 
 pub use board::Board;
+pub use currents::Open;
 pub use maker::Maker;
 pub use report::{html, markdown, text};
 pub use run::{Disturbed, Field, Run, Sag, Seen};
 
 use kicad::layout::Point;
 use serde::Serialize;
+use std::collections::BTreeMap;
 
 /// What a remark is about. The order is that of the report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
@@ -358,6 +362,8 @@ pub enum Decision {
     Ready,
     WithRisks,
     DoNotOrder,
+    /// Only some areas were looked at, and nothing there stops an order: no verdict on the board.
+    Partial,
 }
 
 impl Decision {
@@ -366,6 +372,7 @@ impl Decision {
             Self::Ready => "Ready to order",
             Self::WithRisks => "Can be ordered, with these risks",
             Self::DoNotOrder => "Do not order it like this",
+            Self::Partial => "Only a part was looked at",
         }
     }
 }
@@ -384,6 +391,10 @@ pub struct Review {
     pub assumed: Vec<String>,
     /// What this review does not judge.
     pub not_judged: Vec<String>,
+    /// Currents that nobody knows, with what the copper to them can carry.
+    pub open: Vec<Open>,
+    /// Those that somebody has stated.
+    pub stated: BTreeMap<String, f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -440,14 +451,15 @@ pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
     for (_, look) in rules.iter().filter(|(areas, _)| any(areas)) {
         look(&numbers, &mut remarks);
     }
+    let open = if any(&[Area::Heat, Area::Supplies]) { numbers.open() } else { Vec::new() };
     evidence::apply(board, &mut remarks);
     remarks.retain(|remark| wants(remark.area));
     remarks.sort_by_key(|remark| (remark.verdict, remark.area));
     Review {
         board: board.name.clone(),
         maker: maker.name.clone(),
-        decision: decide(&remarks),
-        headline: headline(&remarks),
+        decision: decide(&remarks, wish),
+        headline: headline(&remarks, wish),
         facts: board.facts(),
         remarks,
         assumed: board
@@ -456,7 +468,9 @@ pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
             .cloned()
             .chain(copper.assumed().iter().map(|own| format!("{}: {} ({})", own.what, own.taken, own.why)))
             .collect(),
-        not_judged: not_judged(board, wish).into_iter().chain(numbers.silent.take()).collect(),
+        not_judged: open_currents(&open).into_iter().chain(numbers.silent.take()).chain(not_judged(board, wish)).collect(),
+        open,
+        stated: board.stated.clone(),
     }
 }
 
@@ -466,6 +480,8 @@ pub struct Offer {
     pub maker: String,
     pub says: &'static str,
     pub cannot: Vec<String>,
+    /// He looks at it or asks first.
+    pub asks_first: Vec<String>,
     pub at_your_risk: Vec<String>,
     pub costs_extra: Vec<String>,
 }
@@ -478,44 +494,104 @@ pub fn offers(board: &Board, makers: &[Maker]) -> Vec<Offer> {
         let titles = |standing: maker::Standing| -> Vec<String> {
             remarks.iter().filter(|remark| remark.standing == Some(standing)).map(Remark::short).collect()
         };
-        let [cannot, at_your_risk, costs_extra] =
-            [maker::Standing::Refused, maker::Standing::Risky, maker::Standing::Extra].map(titles);
-        let says = match (cannot.is_empty(), at_your_risk.is_empty(), costs_extra.is_empty()) {
-            (false, ..) => "does not make it like this",
-            (_, false, _) => "makes it at your risk",
-            (.., false) => "makes it, with extra cost",
-            _ => "makes it",
+        use maker::Standing;
+        let [cannot, asks_first, at_your_risk, costs_extra] =
+            [Standing::Refused, Standing::Asks, Standing::Risky, Standing::Extra].map(titles);
+        let says = if !cannot.is_empty() {
+            "does not make it like this"
+        } else if !at_your_risk.is_empty() {
+            "makes it at your risk"
+        } else if !asks_first.is_empty() {
+            "asks first"
+        } else if !costs_extra.is_empty() {
+            "makes it, with extra cost"
+        } else {
+            "makes it"
         };
-        Offer { maker: maker.name.clone(), says, cannot, at_your_risk, costs_extra }
+        Offer { maker: maker.name.clone(), says, cannot, asks_first, at_your_risk, costs_extra }
     };
     let mut offers: Vec<Offer> = makers.iter().map(of).collect();
-    offers.sort_by_key(|offer| (offer.cannot.len(), offer.at_your_risk.len(), offer.costs_extra.len()));
+    offers.sort_by_key(|offer| (offer.cannot.len(), offer.at_your_risk.len(), offer.asks_first.len(), offer.costs_extra.len()));
     offers
 }
 
 /// "Do not order it like this: narrowest gap between nets: 0.01 mm at U11.1 (SCL, SDA)".
-fn headline(remarks: &[Remark]) -> String {
+fn headline(remarks: &[Remark], wish: &Wish) -> String {
     /// More are read below.
     const NAMED: usize = 3;
-    let decision = decide(remarks);
+    let decision = decide(remarks, wish);
     let wanted = if decision == Decision::DoNotOrder { Verdict::Serious } else { Verdict::Worth };
     let own: Vec<&Remark> = remarks.iter().filter(|remark| remark.verdict == wanted).collect();
     let mut points: Vec<String> = own.iter().take(NAMED).map(|remark| remark.short()).collect();
     if own.len() > NAMED {
         points.push(format!("{} more", own.len() - NAMED));
     }
+    if decision == Decision::Partial {
+        let areas: Vec<String> = wish.areas.iter().map(|area| area.title().to_lowercase()).collect();
+        let found = if points.is_empty() { "nothing there needs a change".to_owned() } else { points.join("; ") };
+        return format!("Only looked at {}: {found}", areas.join(", "));
+    }
     if points.is_empty() { decision.title().to_owned() } else { format!("{}: {}", decision.title(), points.join("; ")) }
 }
 
-fn decide(remarks: &[Remark]) -> Decision {
+fn decide(remarks: &[Remark], wish: &Wish) -> Decision {
     // a rough number alone does not stop an order
     if remarks.iter().any(|remark| remark.verdict == Verdict::Serious && remark.sure < Sure::Rough) {
         Decision::DoNotOrder
+    } else if !wish.areas.is_empty() {
+        Decision::Partial
     } else if remarks.iter().any(|remark| remark.verdict <= Verdict::Worth) {
         Decision::WithRisks
     } else {
         Decision::Ready
     }
+}
+
+/// What cannot be said because nobody knows what some parts take, and what would settle it.
+fn open_currents(open: &[Open]) -> Vec<String> {
+    /// More are in the list of the report.
+    const NAMED: usize = 4;
+    let named = |own: &[&Open]| {
+        let mut parts: Vec<(&str, String)> = Vec::new();
+        for one in own {
+            let carries = one.carries.map_or_else(String::new, |amps| {
+                format!(", copper for {} on {}", physics::readable(amps, physics::Unit::Ampere), one.net)
+            });
+            if !parts.iter().any(|(part, _)| *part == one.part) {
+                let value = if one.value.is_empty() || one.is_plug { String::new() } else { format!(" ({})", one.value) };
+                parts.push((&one.part, format!("{}{value}{carries}", one.part)));
+            }
+        }
+        let rest = parts.len().saturating_sub(NAMED);
+        let mut words: Vec<String> = parts.into_iter().take(NAMED).map(|(_, words)| words).collect();
+        if rest > 0 {
+            words.push(format!("{rest} more"));
+        }
+        words.join("; ")
+    };
+    let nets = |own: &[&Open]| {
+        let mut nets: Vec<&str> = own.iter().map(|one| one.net.as_str()).collect();
+        nets.sort_unstable();
+        nets.dedup();
+        let rest = nets.len().saturating_sub(NAMED);
+        nets.truncate(NAMED);
+        if rest > 0 { format!("{} and {rest} more", nets.join(", ")) } else { nets.join(", ") }
+    };
+    let (plugs, chips): (Vec<&Open>, Vec<&Open>) = open.iter().partition(|own| own.is_plug);
+    let mut lines = Vec::new();
+    if !chips.is_empty() {
+        lines.push(format!(
+            "heat, lost voltage, dips and the need for capacitors on {}: nobody knows what these parts take: {}. State it (--amps \"{}=1.5\") or \
+             add the part to the library",
+            nets(&chips),
+            named(&chips),
+            chips[0].part
+        ));
+    }
+    if !plugs.is_empty() {
+        lines.push(format!("what is plugged in and takes current from the board: {}", named(&plugs)));
+    }
+    lines
 }
 
 /// What the rules leave out is named, so that silence is not taken for praise.
@@ -526,6 +602,11 @@ fn not_judged(board: &Board, wish: &Wish) -> Vec<String> {
         open.push(
             "how much the board and its cables radiate: that depends on what it does; the running simulation shows it".to_owned(),
         );
+    }
+    if !wish.areas.is_empty() {
+        let areas: Vec<String> =
+            Area::ALL.into_iter().filter(|area| !wish.areas.contains(area)).map(|area| area.title().to_lowercase()).collect();
+        open.push(format!("whether the board can be ordered: this review left out {}", areas.join(", ")));
     }
     if wish.areas.is_empty() {
         open.push(
