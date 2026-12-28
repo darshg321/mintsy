@@ -4,6 +4,7 @@ description = "2 A buck converter, 5.5 V, SOT-23-5"
 manufacturer = "Texas Instruments"
 parts = ["TLV62569DBVR"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "ripple, switching noise, soft start, losses beyond a fixed efficiency"
 model = "BuckSw"
 
@@ -22,13 +23,25 @@ GND = ["PGND", "AGND", "GNDPAD"]
 NC = ["BST", "BOOT", "VBST", "SS*", "COMP", "PG", "MODE*", "VOS", "NC*"]
 
 [rules]
-vref = { value = 0.6, source = "electrical characteristics, VFB" }
-vin_min = { value = 2.5, source = "electrical characteristics" }
-vin_max = { value = 5.5, source = "electrical characteristics" }
-amps_max = { value = 3.0, source = "electrical characteristics, ILIM" }
+vref = { value = 0.6, page = 4, source = "electrical characteristics, VFB, typical", quote = "Feedback regulation voltage 0.588 0.6 0.612 V" }
+vin_min = { value = 2.4, page = 4, source = "electrical characteristics, undervoltage lockout, typical", quote = ["Under voltage lock out VIN falling 2.3 2.45 V", "Under voltage lock out hysteresis 100 mV"], derived = "2.3 V falling + 0.1 V hysteresis" }
+uvlo_hysteresis = { value = 0.1, page = 4, source = "electrical characteristics, typical", quote = "Under voltage lock out hysteresis 100 mV" }
+vin_rated = { value = 2.5, page = 4, source = "recommended operating conditions", quote = "VIN Input voltage 2.5 5.5 V" }
+vin_max = { value = 5.5, page = 4, source = "recommended operating conditions", quote = "VIN Input voltage 2.5 5.5 V" }
+vin_abs = { value = 6.0, page = 3, source = "absolute maximum ratings", quote = "VIN, EN, PG –0.3 6 V" }
+en_abs = { value = 6.0, page = 3, source = "absolute maximum ratings", quote = "VIN, EN, PG –0.3 6 V" }
+fb_abs = { value = 5.5, page = 3, source = "absolute maximum ratings", quote = "FB –0.3 5.5 V" }
+enable_volts = { value = 1.2, page = 4, source = "electrical characteristics, VIH, highest", quote = "High-level threshold at EN pin 2.5 V ≤ VIN ≤ 5.5 V 0.95 1.2 V" }
+disable_volts = { value = 0.4, page = 4, source = "electrical characteristics, VIL, lowest", quote = "Low-level threshold at EN pin 2.5 V ≤ VIN ≤ 5.5 V 0.4 0.85 V" }
+en_float = { value = false, page = 3, source = "pin functions", quote = "disables the device and turns it into shutdown. Do not leave floating", derived = "nothing inside decides; taken as off" }
+amps_max = { value = 3.0, page = 5, source = "electrical characteristics, high-side current limit of the DBV version", quote = "TLV62569DBV, TLV62569PDDC 3 ILIM High-side FET current limit A" }
+quiescent_ua = { value = 35, page = 4, source = "electrical characteristics, not switching", quote = "Quiescent current into VIN pin Not switching 35 uA" }
 
 [[package]]
 footprint = ["", "*SOT-23-5*", "*SOT23-5*"]
+page = 3
+source = "pin functions, column SOT23-5"
+quote = ["EN 1", "GND 2", "SW 3", "VIN 4", "FB 5"]
 pads = { 1 = "EN", 2 = "GND", 3 = "SW", 4 = "VIN", 5 = "FB" }
 
 [[match]]
