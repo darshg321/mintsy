@@ -15,7 +15,7 @@ use std::path::Path;
 #[derive(Default)]
 pub struct Programs {
     /// What was typed, by processor.
-    typed: BTreeMap<String, String>,
+    pub typed: BTreeMap<String, String>,
     loading: Option<(String, Asked)>,
     asked: Option<(String, Asked)>,
 }
