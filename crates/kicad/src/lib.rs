@@ -22,7 +22,7 @@ mod wiring;
 
 pub use copper::CopperReport;
 pub use drawing::{Drawing, Mark, NetCopper, PadDrawing, PartDrawing, Side, draw};
-pub use harness::{Plug, State};
+pub use harness::{Physics, Plug, State};
 pub use identify::{Coverage, Status};
 pub use library::{Entry, Head, Kind, Library};
 pub use netlist::{Component, Netlist, Pin};
@@ -67,6 +67,8 @@ pub struct Loaded {
     pub notes: Vec<String>,
     pub schematic: PathBuf,
     pub pcb: PathBuf,
+    /// Whether the copper is a part of the circuit that runs.
+    pub physics: Physics,
     /// Where each plug-in sits: the connectors on the board, the one with most of its contacts first.
     pub sits_at: BTreeMap<String, Vec<String>>,
     /// Everything known about parts, with the user's own entries.
@@ -168,6 +170,7 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
         notes,
         schematic: harness.schematic,
         pcb: harness.pcb,
+        physics: harness.physics,
         library,
     })
 }

@@ -17,11 +17,15 @@ fn boards() {
     linked::register();
     for (name, seconds) in [("mini-air", 6), ("ultisense", 4), ("icey", 3)] {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boards").join(name);
-        let loaded = kicad::load_board(&folder, kicad::Source::Schematic, &[]).unwrap();
+        let mut loaded = kicad::load_board(&folder, kicad::Source::Schematic, &[]).unwrap();
+        if std::env::var("BOARDSIM_PHYSICS").is_ok_and(|physics| physics == "ideal") {
+            loaded.physics = kicad::Physics::Ideal;
+        }
         let mut best = f64::INFINITY;
         for _ in 0..3 {
             let start = Instant::now();
             let mut machine = Machine::new(&loaded.spec, linked::model, &loaded.programs).unwrap();
+            circuit::lay(&loaded, machine.board());
             let on = start.elapsed().as_secs_f64();
             machine.run_for(1_000_000_000).unwrap();
             let before = cpu_seconds();

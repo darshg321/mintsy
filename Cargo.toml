@@ -11,6 +11,7 @@ publish = false
 board = { path = "crates/board" }
 kicad = { path = "crates/kicad" }
 physics = { path = "crates/physics" }
+circuit = { path = "crates/circuit" }
 library = { path = "crates/library" }
 cortexm = { path = "library/cores/cortexm" }
 xtensa = { path = "library/cores/xtensa" }

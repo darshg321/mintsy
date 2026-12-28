@@ -1,7 +1,7 @@
 //! Transfers that go over the wires in one piece, as the copper lets them through. How a clock, a byte or a character arrives is worked
 //! out once for each kind of transfer (which pins, how fast, which mode) from the answers to single edges, and kept: which of its bits a
 //! chip takes at each clock that it sees, and which of the chip's bits the other side takes. Then only the bits are put together anew.
-use crate::copper::{Curve, Reply, train};
+use crate::copper::{Curve, Reply, changes, train};
 use crate::finding::Story;
 use crate::part::Ctx;
 use crate::state::Core;
@@ -140,8 +140,7 @@ impl Core {
         // the first edge launches a bit in modes 1 and 3 and takes one in modes 0 and 2
         let first = if late { 0.0 } else { half };
         let edges: Vec<f64> = (0..2 * clocks).map(|edge| first + edge as f64 * half).collect();
-        let course = train(&clock.0, &arrival.volts, (0.0, clock.1), rests_high, &edges);
-        let changes = self.input(pins[1]).changes(clock.0.step, course.iter().copied());
+        let changes = changes(self.input(pins[1]), &clock.0, &arrival.volts, (0.0, clock.1), rests_high, &edges);
         let takes = |high: bool| high == (rests_high == late);
         let ideal = clock.0.rise / 2.0;
 
@@ -178,6 +177,7 @@ impl Core {
             return None;
         }
         let (part, net) = (self.part_info[kind.part as usize].reference.clone(), self.net_name(self.net(pins[1])).to_owned());
+        let course = train(&clock.0, &arrival.volts, (0.0, clock.1), rests_high, &edges[..2]);
         let curve = Curve::new(self.label(pins[1]), clock.0.step * 1e9, &course.iter().map(|v| *v as f32).collect::<Vec<_>>());
         let edges = sent.len();
         self.report(Severity::Error, Kind::Signal, &[&part, &net], || {
@@ -293,15 +293,14 @@ impl Core {
         let arrival = reply.0.pins.iter().find(|arrival| arrival.pin == listener)?;
         let half = 0.5 / clock.hz();
         let edges: Vec<f64> = (0..2 * PERIODS).map(|n| n as f64 * half).collect();
-        let course = train(&reply.0, &arrival.volts, (0.0, reply.1), !clock.rising, &edges);
-        let changes = self.input(listener).changes(reply.0.step, course.iter().copied());
+        let changes = changes(self.input(listener), &reply.0, &arrival.volts, (0.0, reply.1), !clock.rising, &edges);
         let count = (changes.len() / 2).div_ceil(PERIODS) as u32;
         if count == 1 && changes.len() >= PERIODS {
             return Some(count);
         }
         let (at, net) = (self.label(listener), self.net_name(self.net(listener)).to_owned());
-        let shown = course.len() / (PERIODS / 2);
-        let curve = Curve::new(at.clone(), reply.0.step * 1e9, &course[..shown].iter().map(|v| *v as f32).collect::<Vec<_>>());
+        let course = train(&reply.0, &arrival.volts, (0.0, reply.1), !clock.rising, &edges[..4]);
+        let curve = Curve::new(at.clone(), reply.0.step * 1e9, &course.iter().map(|v| *v as f32).collect::<Vec<_>>());
         self.report(Severity::Error, Kind::Signal, &[&at, &net], || {
             let seen = changes.len() / 2;
             Story::new(format!(

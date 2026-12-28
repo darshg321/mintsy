@@ -9,6 +9,17 @@ use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+/// Whether the copper of the layout is a part of the circuit that runs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Physics {
+    /// Edges take time, ring and get over to neighbours, supplies sag: what the real board does.
+    #[default]
+    Real,
+    /// Wires without any length.
+    Ideal,
+}
+
 #[derive(Debug, Default)]
 pub struct Harness {
     pub name: String,
@@ -19,6 +30,7 @@ pub struct Harness {
     pub pcb: PathBuf,
     /// Design variant of the schematic, if not the design as drawn.
     pub variant: Option<String>,
+    pub physics: Physics,
     /// It comes from a file that says what is plugged in, not from a bare project.
     pub is_written: bool,
     /// The program of a board with one processor, whichever that is.
@@ -111,6 +123,7 @@ struct BoardTable {
     pcb: Option<String>,
     variant: Option<String>,
     firmware: Option<String>,
+    physics: Option<Physics>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -194,6 +207,7 @@ impl Harness {
             bail!("[board] needs a schematic, or a pcb if there is no schematic");
         }
         harness.variant = file.board.variant.or(harness.variant.take());
+        harness.physics = file.board.physics.unwrap_or(harness.physics);
         if let Some(firmware) = &file.board.firmware {
             harness.firmware = Some(place(firmware));
         }

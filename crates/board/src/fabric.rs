@@ -520,6 +520,11 @@ impl Fabric {
         let net = self.core.net(pin);
         (net != NONE).then_some(NetId(net))
     }
+    /// The signal a pin is part of: one net for all that are joined by small resistors. `None` for supplies and open pins.
+    pub fn signal_of(&self, pin: PinId) -> Option<NetId> {
+        let signal = self.core.signal(pin);
+        (signal != NONE).then_some(NetId(signal))
+    }
     /// How a person would point at a pin: "U2 pin 13 (SCLK)".
     pub fn pin_label(&self, pin: PinId) -> String {
         self.core.label(pin)

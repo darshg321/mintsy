@@ -138,6 +138,28 @@ pub(crate) fn train(reply: &Reply, volts: &[f32], (low, high): (f64, f64), rests
     sum
 }
 
+/// The changes that an input sees for such edges. When each edge has settled before the next one, every one looks the same.
+pub(crate) fn changes(
+    input: Input,
+    reply: &Reply,
+    volts: &[f32],
+    (low, high): (f64, f64),
+    rests_high: bool,
+    edges: &[f64],
+) -> Vec<(f64, bool)> {
+    let settles = volts.len() as f64 * reply.step;
+    if edges.windows(2).any(|pair| pair[1] - pair[0] < settles) {
+        return input.changes(reply.step, train(reply, volts, (low, high), rests_high, edges).into_iter());
+    }
+    let single = |up: bool| input.changes(reply.step, train(reply, volts, (low, high), !up, &[0.0]).into_iter());
+    let (up, down) = (single(true), single(false));
+    let of = |(index, edge): (usize, &f64)| {
+        let changes = if rests_high == (index % 2 == 0) { &down } else { &up };
+        changes.iter().map(move |(at, level)| (at + edge, *level)).collect::<Vec<_>>()
+    };
+    edges.iter().enumerate().flat_map(of).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -177,5 +199,15 @@ mod tests {
         };
         assert_eq!(clocks(400e-9), 16);
         assert!(clocks(5e-9) < 4);
+        // slow enough to look at each edge alone
+        let all = |half: f64| {
+            let edges: Vec<f64> = (0..16).map(|n| f64::from(n) * half).collect();
+            changes(input, &reply, &volts, (0.0, 3.3), false, &edges)
+        };
+        let (apart, together) = (all(2.1e-6), all(1.9e-6));
+        assert_eq!((apart.len(), together.len()), (16, 16));
+        for (index, (one, other)) in apart.iter().zip(&together).enumerate() {
+            assert!((one.0 - other.0 - 0.2e-6 * index as f64).abs() < 2e-9 && one.1 == other.1);
+        }
     }
 }

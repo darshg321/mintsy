@@ -476,6 +476,7 @@ fn build(plan: &Plan, loads: bool) -> Result<Built, String> {
         loaded.programs.clear();
     }
     let mut machine = Machine::new(&loaded.spec, parts::model, &loaded.programs)?;
+    circuit::lay(&loaded, machine.board());
     if loads {
         usb::load_programs(&mut machine);
     }

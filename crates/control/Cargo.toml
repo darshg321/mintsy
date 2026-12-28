@@ -9,6 +9,7 @@ workspace = true
 
 [dependencies]
 board.workspace = true
+circuit.workspace = true
 kicad.workspace = true
 library.workspace = true
 loader.workspace = true
