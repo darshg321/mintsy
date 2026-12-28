@@ -52,6 +52,7 @@ fn pdf(text: &str) -> String {
 
 #[test]
 fn from_an_unknown_part_to_the_right_reading() {
+    control::keep_apart();
     linked::register();
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
     let source = here.join("boards/thermometer");
@@ -65,7 +66,7 @@ fn from_an_unknown_part_to_the_right_reading() {
     let board = folder.join("thermometer.net");
     let agent = Agent(Desk::new(Keep::Here, None));
 
-    let loaded = agent.call("load", json!({ "board": board }));
+    let loaded = agent.call("load", json!({ "board": board, "temporary": true }));
     assert_eq!(loaded["library_lacks"]["missing"][0]["parts"], json!(["U3"]), "{loaded}");
     agent.call("stop", json!({}));
 
@@ -80,7 +81,7 @@ fn from_an_unknown_part_to_the_right_reading() {
     for known in ["name = \"NB4711\"", "\"Nobody\"", "nb4711.pdf", "\"5\" = \"VDD\"", "*WSON-6*", "NB4711-DRV"] {
         assert!(entry.contains(known), "{known} is not in\n{entry}");
     }
-    let loaded = agent.call("load", json!({ "board": board }));
+    let loaded = agent.call("load", json!({ "board": board, "temporary": true }));
     let why = loaded["library_lacks"]["missing"][0]["why"].as_str().unwrap();
     assert!(why.contains("part.toml") && why.contains("still to be filled in"), "{why}");
     agent.call("stop", json!({}));
@@ -109,7 +110,7 @@ fn from_an_unknown_part_to_the_right_reading() {
     assert_eq!((&trial["runs"], &trial["answers_at"], &trial["findings"]), (&json!(true), &json!([73]), &json!([])));
 
     // the same program, without a restart, knows the part
-    let loaded = agent.call("load", json!({ "board": board }));
+    let loaded = agent.call("load", json!({ "board": board, "temporary": true }));
     assert_eq!(loaded["library_lacks"]["missing"], json!([]), "{loaded}");
     let firmware = here.join("../../.tools/sketches/thermometer/thermometer.ino.merged.bin");
     if !firmware.is_file() {
