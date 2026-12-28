@@ -71,6 +71,8 @@ pub struct Fabric {
     pub(crate) ears: Vec<(PinId, Ears)>,
     /// The master's SDA pin by its SCL pin, for transactions that are played as edges.
     pub(crate) i2c_data: Vec<(PinId, PinId)>,
+    /// Bits per second by the master's SCL pin.
+    pub(crate) i2c_rates: Vec<(PinId, u32)>,
     /// Clock signal of the SPI byte that is being played as edges, `NONE` otherwise. The chips on it have heard the byte.
     pub(crate) expanding: u32,
     /// Chips that sent SPI bytes which were played as edges, and when the last edge is due. See `after_spi`.
@@ -151,6 +153,7 @@ impl Fabric {
             samples: Vec::new(),
             ears: Vec::new(),
             i2c_data: Vec::new(),
+            i2c_rates: Vec::new(),
             expanding: NONE,
             spi_free: Vec::new(),
             waves: vec![Vec::new(); nets],
@@ -244,11 +247,6 @@ impl Fabric {
                 core.crystals.push((net_of("OSC1"), net_of("OSC2"), part.param_f64("hz", 0.0)));
             }
             let model = models(part);
-            if model.is_none() && processor == NONE && !NEED_NO_MODEL.contains(&part.model.as_str()) {
-                core.report(Severity::Info, Kind::Library, &[&part.reference], || {
-                    format!("{} ({}) is not in the library: it does nothing here and its pins float", part.reference, part.value)
-                });
-            }
             core.part_info.push(PartInfo {
                 reference: part.reference.clone(),
                 model: part.model.clone(),
@@ -258,8 +256,14 @@ impl Fabric {
                 io_volts: 3.3,
                 rails: Vec::new(),
                 powered: false,
+                ran: false,
                 electrical: model.as_ref().is_some_and(|m| m.is_electrical()),
             });
+            if model.is_none() && processor == NONE && !NEED_NO_MODEL.contains(&part.model.as_str()) {
+                core.report(Severity::Info, Kind::Library, &[&part.reference], || {
+                    format!("{} ({}) is not in the library: it does nothing here and its pins float", part.reference, part.value)
+                });
+            }
             parts.push(model);
         }
         let mut fabric = Self::bare(core, parts, spec.name.clone());
@@ -280,6 +284,8 @@ impl Fabric {
             fabric.update_power(index);
         }
         fabric.settle();
+        fabric.core.lacking = vec![None; fabric.core.nets.len()];
+        fabric.core.find_causes();
         Ok(fabric)
     }
 
@@ -399,7 +405,8 @@ impl Fabric {
     fn move_pin(&mut self, pin: PinId, change: impl FnOnce(&mut Core) -> bool) {
         let stamp = self.core.at;
         self.core.at = self.after_spi(pin).unwrap_or(stamp);
-        if change(&mut self.core) {
+        // a clock that ended here may have set something going, although the pin itself stays as it was
+        if change(&mut self.core) || !self.core.queue.is_empty() {
             self.settle_one();
         }
         self.core.at = stamp;
@@ -757,6 +764,7 @@ impl Fabric {
             return;
         }
         self.core.part_info[index].powered = on;
+        self.core.part_info[index].ran |= on;
         self.reset_bits(index);
         if !on {
             for at in 0..self.core.part_info[index].pins.len() {
@@ -765,6 +773,9 @@ impl Fabric {
             }
         }
         self.call(index, |part, ctx| part.on_power(ctx, on));
+        if on && !self.core.clocks.is_empty() {
+            self.tell_clocks(index);
+        }
     }
 
     fn raise_levels(&mut self, net: u32) {
@@ -773,7 +784,8 @@ impl Fabric {
         }
         let volts = self.core.solver.volts[net as usize];
         let (low, high) = self.core.nets[net as usize].window;
-        let mut suspect = volts < low || volts > high || !self.core.electrical_on.range(net).is_empty();
+        let mut suspect =
+            volts < low || volts > high || !self.core.electrical_on.range(net).is_empty() || self.core.solver.is_fought_over(net);
         for index in self.core.solver.net_pins.range(net) {
             let id = self.core.solver.net_pins.at(index);
             let drive = &self.core.solver.drives[id as usize];

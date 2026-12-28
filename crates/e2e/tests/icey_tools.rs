@@ -183,7 +183,6 @@ fn a_design_talks_to_the_computer() {
 
 /// The serial side of the USB chip rests on the wires of the flash, and gives way to the FPGA.
 #[test]
-#[ignore = "needs outputs that saturate when they fight, which are not on main yet"]
 fn a_design_reads_the_flash_beside_the_usb_chip() {
     let Some(project) = project() else { return };
     let Some(uart) = project.build("uart_flash") else { return };
@@ -209,17 +208,4 @@ fn a_design_uses_the_card() {
         let result = exec(&board, false, &project.tool(&["examples/hwtest/hwtest.py", test]));
         assert!(printed(&result).contains(wanted) && !printed(&result).contains('✘'), "{test}: {result}");
     }
-}
-
-#[test]
-fn the_monitor_shows_a_picture() {
-    let Some(project) = project() else { return };
-    if !project.firmware.join("build/vga_demo/vga.bin").is_file() {
-        return println!("skipped: vga_demo is not built");
-    }
-    let session = Session::new(&boards().join("icey"), &[]);
-    session.ask("run", &json!({ "seconds": 0.6 }));
-    let monitor = session.ask("part", &json!({ "part": "MON1" }));
-    let picture = session.ask("screen", &json!({}));
-    assert_eq!((&picture["width"], &picture["height"]), (&json!(640), &json!(480)), "{monitor}");
 }

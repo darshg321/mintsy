@@ -11,6 +11,8 @@ use std::path::Path;
 /// How long one of several processors runs before it is the next one's turn. What one does to a pin reaches those that
 /// had their turn before it this much late.
 const TURN: Ns = 1_000;
+/// How often the board as a whole is looked at.
+const LOOK: Ns = 100_000_000;
 
 struct Slot {
     reference: String,
@@ -65,7 +67,8 @@ impl Machine {
         let end = self.now + ns;
         let turn = if self.processors.len() > 1 { TURN } else { Ns::MAX };
         while self.now < end {
-            let until = end.min(self.now.saturating_add(turn));
+            let look = (self.now / LOOK + 1) * LOOK;
+            let until = end.min(self.now.saturating_add(turn)).min(look);
             let mut running = self.processors.is_empty();
             let mut trouble = None;
             for Slot { chip, .. } in &mut self.processors {
@@ -76,6 +79,9 @@ impl Machine {
             }
             self.board.advance_to(until);
             self.now = until;
+            if until == look {
+                self.board.inspect();
+            }
             if let Some(reason) = trouble.filter(|_| !running) {
                 return Err(reason);
             }

@@ -155,6 +155,15 @@ impl Fabric {
             }
         }
     }
+    /// A part got its supply and does not know yet of the clocks on its wires.
+    pub(crate) fn tell_clocks(&mut self, part: usize) {
+        for at in 0..self.core.part_info[part].pins.len() {
+            let pin = self.core.part_info[part].pins[at];
+            if let Some(clock) = self.core.clock_at(pin).copied() {
+                self.call(part, |part, ctx| part.on_clock(ctx, pin, Some(&clock)));
+            }
+        }
+    }
     pub(crate) fn set_wants_edges(&mut self, pin: PinId, on: bool) {
         self.core.set_wants(pin, |info| info.wants_edges = on);
         if self.core.clocks.is_empty() {
