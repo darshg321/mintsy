@@ -46,7 +46,7 @@ fn a_zener_has_its_voltage_at_the_test_current() {
         let zener = "D1 DiodeArray K=/V A=GND zener:3.3 zeners:[[2.4,5,100],[3.3,5,95],[5.1,5,60]] watts:0.37";
         volts(&board(&["B1 Battery POS=/IN NEG=GND volts:12", zener, &resistor]), "/V").unwrap()
     };
-    assert!(close(at((12.0 - 3.3) / 0.005), 3.3, 0.01), "{}", at(1740.0));
+    assert!(close(Some(at((12.0 - 3.3) / 0.005)), 3.3, 0.01), "{}", at(1740.0));
     assert!(at(9000.0) < 3.0);
 }
 

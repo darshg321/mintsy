@@ -2,6 +2,7 @@ name = "Translating bus transceivers"
 description = "1T45, 2T45, 8T245, 16T245: a supply for each side"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random"
 model = "Logic"
 by_pad = true
@@ -33,6 +34,9 @@ url = "https://www.ti.com/lit/ds/symlink/sn74lvch16t245.pdf"
 sha256 = "faaa5018b8a37d6725ec8dfb2d5b5a03f8ea16767eae391744035753781e62a1"
 
 [[cell]]
+page = 14
+source = "function table"
+quote = ["L B data to A bus", "H A data to B bus"]
 units = "12"
 in = ["DIR", "A#", "B#"]
 out = ["A#", "B#"]
@@ -43,6 +47,9 @@ when = [{ logic = ["1T45"], pins = 6 }]
 
 [[match.package]]
 footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+page = 2
+source = "pin functions, DBV, DCK, DRL, DPK; A and B are A1 and B1 here"
+quote = ["VCCA 1", "GND 2", "A 3", "B 4", "DIR 5", "VCCB 6"]
 pads = { 1 = "VCCA", 2 = "GND", 3 = "A1", 4 = "B1", 5 = "DIR", 6 = "VCCB" }
 
 [[match]]
@@ -50,6 +57,10 @@ when = [{ logic = ["2T45"], pins = 8 }]
 
 [[match.package]]
 footprint = ["", "*SOP-8*", "*SOP8*", "*SM8*", "*SSOP*", "*DCT*", "*DCU*"]
+datasheet = "SCES516 (SN74LVC2T45)"
+page = 2
+source = "drawing from above, DCT and DCU"
+quote = ["VCCA 1", "A1 2", "A2 3", "GND 4", "5 DIR", "6 B2", "7 B1", "8 VCCB"]
 pads = { 1 = "VCCA", 2 = "A1", 3 = "A2", 4 = "GND", 5 = "DIR", 6 = "B2", 7 = "B1", 8 = "VCCB" }
 
 [[match]]
@@ -57,19 +68,35 @@ when = [{ logic = ["8T245"], id = ["*AXC8T245*"] }]
 
 [[match.package]]
 footprint = ["*QFN*", "*RJW*"]
+datasheet = "SCES875 (SN74AXC8T245)"
+page = 3
+source = "figure 4-3, RJW package, and the second column of table 4-1"
+quote = ["DIR1 ... 1", "A1 ... 2", "A2 ... 3", "A3 ... 4", "A4 ... 5", "A5 ... 6", "A6 ... 7", "A7 ... 8", "A8 ... 9", "DIR2 ... 10", "B1 ... 20", "B2 ... 19", "B3 ... 18", "B4 ... 17", "B5 ... 16", "B6 ... 15", "B7 ... 14", "B8 ... 13"]
 pads = { 1 = "DIR1", 2 = "A1", 3 = "A2", 4 = "A3", 5 = "A4", 6 = "A5", 7 = "A6", 8 = "A7", 9 = "A8", 10 = "DIR2", 11 = "GND", 12 = "GND", 13 = "B8", 14 = "B7", 15 = "B6", 16 = "B5", 17 = "B4", 18 = "B3", 19 = "B2", 20 = "B1", 21 = "OE", 22 = "VCCB", 23 = "VCCB", 24 = "VCCA" }
 
 [[match.package]]
 footprint = ["*"]
+datasheet = "SCES875 (SN74AXC8T245)"
+page = 3
+source = "table 4-1, first column: PW and RHL"
+quote = ["VCCA 1", "DIR1 2", "A1 3", "A2 4", "A3 5", "A4 6", "A5 7", "A6 8", "A7 9", "A8 10", "DIR2 11", "B1 21", "B2 20", "B3 19", "B4 18", "B5 17", "B6 16", "B7 15", "B8 14", "OE 22"]
 pads = { 1 = "VCCA", 2 = "DIR1", 3 = "A1", 4 = "A2", 5 = "A3", 6 = "A4", 7 = "A5", 8 = "A6", 9 = "A7", 10 = "A8", 11 = "DIR2", 12 = "GND", 13 = "GND", 14 = "B8", 15 = "B7", 16 = "B6", 17 = "B5", 18 = "B4", 19 = "B3", 20 = "B2", 21 = "B1", 22 = "OE", 23 = "VCCB", 24 = "VCCB" }
 
 [[match.cell]]
+datasheet = "SCES875 (SN74AXC8T245)"
+page = 20
+source = "function table"
+quote = ["H X X Disabled (Hi-Z)", "L L L B to A", "L L H B to A A to B", "L H L A to B", "L H H A to B B to A"]
 units = "1234"
 in = ["OE", "DIR1", "A#", "B#"]
 out = ["A#", "B#"]
 rows = ["HXXX:ZZ", "LHDX:ZD", "LLXD:DZ"]
 
 [[match.cell]]
+datasheet = "SCES875 (SN74AXC8T245)"
+page = 20
+source = "function table"
+quote = ["H X X Disabled (Hi-Z)", "L L L B to A", "L L H B to A A to B", "L H L A to B", "L H H A to B B to A"]
 units = "5678"
 in = ["OE", "DIR1", "DIR2", "A#", "B#"]
 out = ["A#", "B#"]
@@ -80,9 +107,17 @@ when = [{ logic = ["8T245"] }]
 
 [[match.package]]
 footprint = ["*"]
+datasheet = "SCES584 (SN74LVC8T245)"
+page = 5
+source = "pin functions"
+quote = ["VCCA 1", "DIR 2", "A1 3", "A2 4", "A3 5", "A4 6", "A5 7", "A6 8", "A7 9", "A8 10", "GND 11, 12, 13", "B1 21", "B2 20", "B3 19", "B4 18", "B5 17", "B6 16", "B7 15", "B8 14", "OE 22", "VCCB 23, 24"]
 pads = { 1 = "VCCA", 2 = "DIR", 3 = "A1", 4 = "A2", 5 = "A3", 6 = "A4", 7 = "A5", 8 = "A6", 9 = "A7", 10 = "A8", 11 = "GND", 12 = "GND", 13 = "GND", 14 = "B8", 15 = "B7", 16 = "B6", 17 = "B5", 18 = "B4", 19 = "B3", 20 = "B2", 21 = "B1", 22 = "OE", 23 = "VCCB", 24 = "VCCB" }
 
 [[match.cell]]
+datasheet = "SCES584 (SN74LVC8T245)"
+page = 15
+source = "function table"
+quote = ["L L Enabled Hi-Z B data to A bus", "L H Hi-Z Enabled A data to B bus", "H X Hi-Z Hi-Z Isolation"]
 units = "12345678"
 in = ["OE", "DIR", "A#", "B#"]
 out = ["A#", "B#"]
@@ -93,6 +128,11 @@ when = [{ logic = ["16T245"], pins = 48 }]
 
 [[match.package]]
 footprint = ["*"]
+datasheet = "SCES635 (SN74LVCH16T245)"
+page = 4
+source = "drawing from above, DGG and DGV"
+quote = ["1DIR 1", "1B1 2", "1B2 3", "GND 4", "1B3 5", "1B4 6", "VCCB 7", "1B5 8", "1B6 9", "GND 10", "1B7 11", "1B8 12", "2B1 13", "2B2 14", "GND 15", "2B3 16", "2B4 17", "VCCB 18", "2B5 19", "2B6 20", "GND 21", "2B7 22", "2B8 23", "2DIR 24", "25 2OE", "26 2A8", "27 2A7", "28 GND", "29 2A6", "30 2A5", "31 VCCA", "32 2A4", "33 2A3", "34 GND", "35 2A2", "36 2A1", "37 1A8", "38 1A7", "39 GND", "40 1A6", "41 1A5", "42 VCCA", "43 1A4", "44 1A3", "45 GND", "46 1A2", "47 1A1", "48 1OE"]
+
 [match.package.pads]
 1 = "1DIR"
 2 = "1B1"
@@ -144,6 +184,10 @@ footprint = ["*"]
 48 = "1OE"
 
 [[match.cell]]
+datasheet = "SCES635 (SN74LVCH16T245)"
+page = 15
+source = "function table"
+quote = ["L L Enabled Hi-Z B data to A bus", "L H Hi-Z Enabled A data to B bus", "H X Hi-Z Hi-Z Isolation"]
 units = "12"
 bits = "12345678"
 in = ["#OE", "#DIR", "#A*", "#B*"]

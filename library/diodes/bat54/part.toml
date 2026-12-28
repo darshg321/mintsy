@@ -91,4 +91,4 @@ footprint = ["", "*SOT-23", "*SOT-23_*", "*SOT-23-3*", "*SOT23", "*SOT23-3*"]
 page = 1
 source = "drawing BAT54, top view; pad 2 is not connected"
 quote = "BAT54"
-pads = { 1 = "A", 2 = "NC", 3 = "K" }
+pads = { 1 = "A", 3 = "K" }

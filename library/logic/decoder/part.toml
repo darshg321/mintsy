@@ -2,6 +2,7 @@ name = "Decoders"
 description = "74x138 and 74x238 (3 to 8), 74x139 (twice 2 to 4)"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random"
 model = "Logic"
 by_pad = true
@@ -22,6 +23,9 @@ url = "https://www.ti.com/lit/ds/symlink/sn74hc139.pdf"
 sha256 = "9afdf384474e16f098556ece85436b7475d202e0e94eb798634beaf5f1b9eb66"
 
 [[cell]]
+page = 10
+source = "function table"
+quote = ["X H X X X X H H H H H H H H", "X X H X X X H H H H H H H H", "L X X X X X H H H H H H H H", "H L L L L L L H H H H H H H", "H L L L L H H L H H H H H H", "H L L L H L H H L H H H H H", "H L L L H H H H H L H H H H", "H L L H L L H H H H L H H H", "H L L H L H H H H H H L H H", "H L L H H L H H H H H H L H", "H L L H H H H H H H H H H L"]
 in = ["G1", "G2A", "G2B", "C", "B", "A"]
 out = ["Y0", "Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "Y7"]
 rows = [
@@ -43,6 +47,9 @@ when = [{ logic = ["138"] }]
 
 [[match.package]]
 footprint = ["*"]
+page = 3
+source = "pin functions"
+quote = ["A 1", "B 2", "C 3", "G2A 4", "G2B 5", "G1 6", "Y7 7", "GND 8", "Y6 9", "Y5 10", "Y4 11", "Y3 12", "Y2 13", "Y1 14", "Y0 15", "VCC 16"]
 pads = { 1 = "A", 2 = "B", 3 = "C", 4 = "G2A", 5 = "G2B", 6 = "G1", 7 = "Y7", 8 = "GND", 9 = "Y6", 10 = "Y5", 11 = "Y4", 12 = "Y3", 13 = "Y2", 14 = "Y1", 15 = "Y0", 16 = "VCC" }
 
 [[match]]
@@ -50,9 +57,17 @@ when = [{ logic = ["238"] }]
 
 [[match.package]]
 footprint = ["*"]
+datasheet = "SCHS147 (CD74HC238)"
+page = 3
+source = "pin functions; A0, A1, A2 are A, B, C, and G0, G1, G2 are G2A, G2B, G1 here"
+quote = ["7 Y7", "8 GND", "9 Y6", "10 Y5", "11 Y4", "12 Y3", "13 Y2", "14 Y1", "15 Y0", "16 VCC"]
 pads = { 1 = "A", 2 = "B", 3 = "C", 4 = "G2A", 5 = "G2B", 6 = "G1", 7 = "Y7", 8 = "GND", 9 = "Y6", 10 = "Y5", 11 = "Y4", 12 = "Y3", 13 = "Y2", 14 = "Y1", 15 = "Y0", 16 = "VCC" }
 
 [[match.cell]]
+datasheet = "SCHS147 (CD74HC238)"
+page = 11
+source = "function table 7-2; its G2, G1, G0 are G1, G2B, G2A here"
+quote = ["H L L L L L H L L L L L L L", "H L L L L H L H L L L L L L", "H L L L H L L L H L L L L L", "H L L L H H L L L H L L L L", "H L L H L L L L L L H L L L", "H L L H L H L L L L L H L L", "H L L H H L L L L L L L H L", "H L L H H H L L L L L L L H"]
 in = ["G1", "G2A", "G2B", "C", "B", "A"]
 out = ["Y0", "Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "Y7"]
 rows = [
@@ -74,9 +89,17 @@ when = [{ logic = ["139"] }]
 
 [[match.package]]
 footprint = ["*"]
+datasheet = "SCLS108 (SN74HC139)"
+page = 3
+source = "pin configuration, a drawing from above, a picture without text"
+quote = "16-Pin CDIP, CFP, SOIC, SSOP, PDIP, SO, TSSOP"
 pads = { 1 = "1G", 2 = "1A", 3 = "1B", 4 = "1Y0", 5 = "1Y1", 6 = "1Y2", 7 = "1Y3", 8 = "GND", 9 = "2Y3", 10 = "2Y2", 11 = "2Y1", 12 = "2Y0", 13 = "2B", 14 = "2A", 15 = "2G", 16 = "VCC" }
 
 [[match.cell]]
+datasheet = "SCLS108 (SN74HC139)"
+page = 7
+source = "functional modes"
+quote = ["H X X H H H H", "L L L L H H H", "L L H H L H H", "L H L H H L H", "L H H H H H L"]
 units = "12"
 in = ["#G", "#B", "#A"]
 out = ["#Y0", "#Y1", "#Y2", "#Y3"]

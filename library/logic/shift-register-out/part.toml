@@ -2,6 +2,7 @@ name = "Shift registers with parallel outputs"
 description = "74x595 with output latch, 74x164"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random"
 model = "Logic"
 by_pad = true
@@ -17,29 +18,44 @@ url = "https://www.ti.com/lit/ds/symlink/sn74hc164.pdf"
 sha256 = "09212e5d0fc061aac881c0f8579e0fce0b71526f9616b7a3b1098c6329844960"
 
 [[cell]]
+page = 12
+source = "function table"
+quote = ["X X X X H Outputs QA – QH are disabled", "X X X X L Outputs QA – QH are enabled", "X X L X X Shift register is cleared", "X X X ↑ X Shift-register data is stored in the storage register"]
 in = ["SER"]
 out = [".0"]
 rows = ["D:D"]
 
 [[cell]]
+page = 12
+source = "function table"
+quote = ["X X X X H Outputs QA – QH are disabled", "X X X X L Outputs QA – QH are enabled", "X X L X X Shift register is cleared", "X X X ↑ X Shift-register data is stored in the storage register"]
 units = "ABCDEFGH"
 in = ["SRCLR", "SRCLK", ".<"]
 out = [".#"]
 rows = ["LXX:L", "H^D:D", "HXX:="]
 
 [[cell]]
+page = 12
+source = "function table"
+quote = ["X X X X H Outputs QA – QH are disabled", "X X X X L Outputs QA – QH are enabled", "X X L X X Shift register is cleared", "X X X ↑ X Shift-register data is stored in the storage register"]
 units = "ABCDEFGH"
 in = ["RCLK", ".#"]
 out = [".q#"]
 rows = ["^D:D", "XX:="]
 
 [[cell]]
+page = 12
+source = "function table"
+quote = ["X X X X H Outputs QA – QH are disabled", "X X X X L Outputs QA – QH are enabled", "X X L X X Shift register is cleared", "X X X ↑ X Shift-register data is stored in the storage register"]
 units = "ABCDEFGH"
 in = ["OE", ".q#"]
 out = ["Q#"]
 rows = ["LD:D", "HX:Z"]
 
 [[cell]]
+page = 12
+source = "function table"
+quote = ["X X X X H Outputs QA – QH are disabled", "X X X X L Outputs QA – QH are enabled", "X X L X X Shift register is cleared", "X X X ↑ X Shift-register data is stored in the storage register"]
 in = [".H"]
 out = ["QHS"]
 rows = ["D:D"]
@@ -49,6 +65,10 @@ when = [{ logic = ["595"] }]
 
 [[match.package]]
 footprint = ["*"]
+page = 3
+source = "pin functions; the second QH, inverted comma, is QHS here"
+derived = "QH’ on 9; pad 16 is VCC in the drawing above the table"
+quote = ["QB 1", "QC 2", "QD 3", "QE 4", "QF 5", "QG 6", "QH 7", "GND 8", "QH’ 9", "SRCLR 10", "SRCLK 11", "RCLK 12", "OE 13", "SER 14", "QA 15"]
 pads = { 1 = "QB", 2 = "QC", 3 = "QD", 4 = "QE", 5 = "QF", 6 = "QG", 7 = "QH", 8 = "GND", 9 = "QHS", 10 = "SRCLR", 11 = "SRCLK", 12 = "RCLK", 13 = "OE", 14 = "SER", 15 = "QA", 16 = "VCC" }
 
 [[match]]
@@ -56,20 +76,36 @@ when = [{ logic = ["164"] }]
 
 [[match.package]]
 footprint = ["*"]
+datasheet = "SCLS115 (SN74HC164)"
+page = 4
+source = "pin functions"
+quote = ["A 1", "B 2", "QA 3", "QB 4", "QC 5", "QD 6", "GND 7", "8 CLK", "9 CLR", "10 QE", "11 QF", "12 QG", "13 QH", "14 VCC"]
 pads = { 1 = "A", 2 = "B", 3 = "QA", 4 = "QB", 5 = "QC", 6 = "QD", 7 = "GND", 8 = "CLK", 9 = "CLR", 10 = "QE", 11 = "QF", 12 = "QG", 13 = "QH", 14 = "VCC" }
 
 [[match.cell]]
+datasheet = "SCLS115 (SN74HC164)"
+page = 14
+source = "function table"
+quote = ["L X X X L L L", "H L X X QA0 QB0 QH0", "H ↑ H H H QAn QGn", "H ↑ L X L QAn QGn", "H ↑ X L L QAn QGn"]
 in = ["A", "B"]
 out = [".0"]
 rows = ["HD:D", "LX:L"]
 
 [[match.cell]]
+datasheet = "SCLS115 (SN74HC164)"
+page = 14
+source = "function table"
+quote = ["L X X X L L L", "H L X X QA0 QB0 QH0", "H ↑ H H H QAn QGn", "H ↑ L X L QAn QGn", "H ↑ X L L QAn QGn"]
 units = "ABCDEFGH"
 in = ["CLR", "CLK", ".<"]
 out = [".#"]
 rows = ["LXX:L", "H^D:D", "HXX:="]
 
 [[match.cell]]
+datasheet = "SCLS115 (SN74HC164)"
+page = 14
+source = "function table"
+quote = ["L X X X L L L", "H L X X QA0 QB0 QH0", "H ↑ H H H QAn QGn", "H ↑ L X L QAn QGn", "H ↑ X L L QAn QGn"]
 units = "ABCDEFGH"
 in = [".#"]
 out = ["Q#"]
