@@ -3,6 +3,8 @@
 use crate::args::Args;
 use crate::commands::{Does, find};
 use crate::session::Session;
+use project::Known;
+pub use project::plain;
 use serde_json::{Map, Value, json};
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
@@ -45,11 +47,10 @@ fn folder() -> Result<PathBuf, String> {
     Ok(folder)
 }
 
-/// Letters, digits and dashes: it becomes a file name.
-pub fn plain(name: &str) -> String {
-    let name: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
-    let name = name.trim_matches('-');
-    if name.is_empty() { "board".into() } else { name.chars().take(60).collect() }
+/// The projects of this computer. Tests have a list of their own, so that they never touch the user's.
+pub fn known() -> Result<Known, String> {
+    let is_apart = cfg!(test) || APART.get().is_some() || std::env::var_os(SESSIONS).is_some();
+    if is_apart { Ok(Known::at(&folder()?.join("projects"))) } else { Known::usual() }
 }
 
 /// Names of the boards that answer. Sockets left behind by a program that died are removed.

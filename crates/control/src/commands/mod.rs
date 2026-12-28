@@ -12,7 +12,7 @@ mod record;
 mod serial;
 mod time;
 
-pub use look::plan;
+pub use look::{is_good, listed, plan};
 pub use record::png;
 
 use crate::World;

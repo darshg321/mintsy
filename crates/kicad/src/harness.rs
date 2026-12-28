@@ -1,15 +1,16 @@
 //! `boards/<name>/board.toml`: which project, which firmware, what is plugged in and how it is wired.
 use crate::Changes;
 use crate::find::{Found, find};
+use crate::saved::Origin;
 use anyhow::{Context, Result, bail};
 use board::Program;
 use library::models;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Harness {
     pub name: String,
     /// Where the harness file or the project is. A `library` folder there belongs to the board.
@@ -30,11 +31,22 @@ pub struct Harness {
     pub overrides: BTreeMap<String, Override>,
     pub plugs: BTreeMap<String, Plug>,
     pub state: State,
+    /// Where the programs came from, by processor.
+    pub origins: BTreeMap<String, Origin>,
+    /// The board that a project was made from.
+    pub from: Option<PathBuf>,
+    pub made: String,
+    /// What was not found and what was taken instead.
+    pub notes: Vec<String>,
 }
 
 /// How a board is to be when it is switched on, beyond what is on it and in it.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct State {
+    /// Simulated per real time; as fast as possible is 0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speed: Option<f64>,
     /// What is broken.
     pub faults: Vec<String>,
     /// Part -> setting -> value.
@@ -82,6 +94,16 @@ struct File {
     /// `[set.U11]`: as the command `set` does after the board was switched on.
     #[serde(default)]
     set: BTreeMap<String, Map<String, Value>>,
+    /// Only the board file of a project has it.
+    project: Option<ProjectTable>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProjectTable {
+    from: String,
+    #[serde(default)]
+    made: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -96,6 +118,11 @@ struct ProgramTable {
     over: Option<String>,
     #[serde(default)]
     pins: BTreeMap<String, String>,
+    /// Which file this is a copy of, and since when.
+    #[serde(default)]
+    from: String,
+    #[serde(default)]
+    loaded: String,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -106,6 +133,8 @@ struct BoardTable {
     faults: Option<Vec<String>>,
     /// Which plugs are in, unlike at the start.
     plugged: Option<BTreeMap<String, bool>>,
+    /// Every connector has what fits it, as with a bare project.
+    fitting: Option<bool>,
     name: Option<String>,
     schematic: Option<String>,
     pcb: Option<String>,
@@ -129,6 +158,9 @@ enum Ends {
     One(String),
     Many(Vec<String>),
 }
+
+/// The folder of a project with the copy of its drawings.
+pub const SOURCE: &str = "source";
 
 impl Harness {
     /// Loads a harness file, any file of a `KiCad` project, or the folder either is in.
@@ -177,6 +209,9 @@ impl Harness {
         let mut harness = base.unwrap_or_default();
         // whatever fits a bare project is still plugged into it when a file only adds to it
         harness.is_written |= !is_overlay;
+        if let Some(fitting) = file.board.fitting {
+            harness.is_written = !fitting;
+        }
         if let Some(schematic) = &file.board.schematic {
             harness.schematic = place(schematic);
             harness.pcb = harness.schematic.with_extension("kicad_pcb");
@@ -217,14 +252,33 @@ impl Harness {
             if table.offset != 0 && table.into.is_none() {
                 bail!("[program.{processor}]: 'offset' is a place in the memory that 'into' names");
             }
-            let ProgramTable { file, build, into, offset, over, pins } = table;
+            let ProgramTable { file, build, into, offset, over, pins, from, loaded } = table;
+            if !from.is_empty() {
+                harness.origins.insert(processor.clone(), Origin { from, loaded });
+            }
             if let Some(build) = build {
                 harness.builds.insert(processor.clone(), build);
             }
             let program = Program { processor: processor.clone(), file: place(&file), into, offset, over, pins };
             harness.programs.insert(processor, program);
         }
+        if let Some(project) = file.project {
+            (harness.from, harness.made) = (Some(place(&project.from)), project.made);
+            harness.use_copies(dir);
+        }
         Ok(harness)
+    }
+
+    /// A project keeps a copy of the drawings it was made from. It is used when they are gone.
+    fn use_copies(&mut self, folder: &Path) {
+        for path in [&mut self.schematic, &mut self.pcb] {
+            let Some(name) = path.file_name() else { continue };
+            let copy = folder.join(SOURCE).join(name);
+            if !path.exists() && copy.is_file() {
+                self.notes.push(format!("{} is not there; this is the copy that the project keeps", path.display()));
+                *path = copy;
+            }
+        }
     }
 }
 
@@ -272,7 +326,8 @@ fn stem(path: &Path) -> String {
     path.file_stem().map_or_default(|stem| stem.to_string_lossy().into_owned())
 }
 
-fn expand_home(text: &str) -> PathBuf {
+/// "~" at the start of a path is the home folder.
+pub fn expand_home(text: &str) -> PathBuf {
     match (text.strip_prefix("~/"), std::env::home_dir()) {
         (Some(rest), Some(home)) => home.join(rest),
         _ => PathBuf::from(text),

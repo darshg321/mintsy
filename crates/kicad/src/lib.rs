@@ -21,15 +21,14 @@ mod wiring;
 
 pub use copper::CopperReport;
 pub use drawing::{Drawing, NetCopper, PadDrawing, PartDrawing, Side, draw};
-pub use harness::{Plug, State};
+pub use harness::{Harness, Override, Plug, SOURCE, State, expand_home};
 pub use identify::{Coverage, Status};
 pub use library::{Entry, Kind, Library};
 pub use netlist::{Component, Netlist, Pin};
-pub use saved::{save, state};
+pub use saved::Origin;
 
 use anyhow::{Context, Result, bail};
 use board::{BoardSpec, Finding, PartSpec, Program, Severity};
-use harness::{Harness, Override};
 use identify::Identified;
 use library::models;
 use std::collections::{BTreeMap, BTreeSet};
@@ -118,6 +117,21 @@ pub fn load_board(path: &Path, source: Source, faults: &[String]) -> Result<Load
     load_with(path, source, &Changes { faults: faults.to_vec(), ..Changes::default() })
 }
 
+/// The file that says which board is at this path: a board file, or the schematic or board of a `KiCad` project.
+pub fn board_file(path: &Path) -> Result<PathBuf> {
+    let file = match find::find(path)? {
+        find::Found::Harness(file) => file,
+        find::Found::Project { schematic, pcb, .. } => {
+            if schematic.is_file() {
+                schematic
+            } else {
+                pcb
+            }
+        }
+    };
+    file.canonicalize().with_context(|| format!("cannot read {}", file.display()))
+}
+
 pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loaded> {
     let mut harness = Harness::load(path)?;
     harness.change(changes)?;
@@ -128,7 +142,7 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
         // a project may have no schematic; one that board.toml names has to be there
         let has_schematic = harness.schematic.is_file() || (harness.is_written && !harness.schematic.as_os_str().is_empty());
         let drawn = has_schematic.then(|| Netlist::load_variant(&harness.schematic, harness.variant.as_deref())).transpose();
-        let drawn = drawn.and_then(|netlist| Ok((netlist, open_library(&harness.folder)?)));
+        let drawn = drawn.and_then(|netlist| Ok((netlist, open_library(&harness)?)));
         (board.join(), drawn)
     });
     let (netlist, library) = drawn?;
@@ -138,7 +152,7 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
         (None, Some((pcb, _))) => pcb.netlist(),
         (None, None) => bail!("{} does not exist", harness.schematic.display()),
     };
-    let notes = netlist.notes.clone();
+    let notes = [&harness.notes[..], &netlist.notes].concat();
 
     let (copper, routed) = if let Some((pcb, islands)) = &mut board {
         let report = copper::compare(&netlist, pcb, islands);
@@ -194,10 +208,12 @@ fn find_test_points(built: &mut Built, pads: &[pcb::Pad]) {
 }
 
 /// The part library for a board: built in, then the user's folders, then `library/` next to its harness file.
-fn open_library(beside: &Path) -> Result<Arc<Library>> {
-    let beside = beside.join("library");
+/// The user's own parts, then those that lie beside the drawings or were copied from there, then those of the project.
+fn open_library(harness: &Harness) -> Result<Arc<Library>> {
+    let drawings = harness.from.as_ref().and_then(|from| from.parent()).map(Path::to_owned);
+    let own = [Some(harness.folder.join(SOURCE)), drawings, Some(harness.folder.clone())];
     let mut folders = Library::user_folders();
-    folders.extend(Some(beside).filter(|folder| folder.is_dir()));
+    folders.extend(own.into_iter().flatten().map(|own| own.join("library")).filter(|own| own.is_dir()));
     Library::open(&folders).map(Arc::new).map_err(|why| anyhow::anyhow!(why)).context("part library")
 }
 

@@ -10,6 +10,7 @@ mod args;
 pub mod commands;
 mod desk;
 mod guest;
+mod keeper;
 mod line;
 mod record;
 mod serial;

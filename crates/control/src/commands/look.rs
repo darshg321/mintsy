@@ -45,7 +45,7 @@ pub fn check(args: &Args) -> Result<Value> {
     Ok(result)
 }
 
-fn is_good(findings: &[Finding]) -> bool {
+pub fn is_good(findings: &[Finding]) -> bool {
     findings.iter().all(|finding| finding.severity < Severity::Error)
 }
 

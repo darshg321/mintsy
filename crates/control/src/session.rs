@@ -124,6 +124,11 @@ impl Session {
         let _ = self.orders.send(Order::End);
     }
 
+    /// Waits until it has ended and everything is on the disk, but not longer than this.
+    pub fn wait_for_the_end(&self, most: Duration) {
+        let guard = lock(&self.shared.live);
+        drop(self.shared.changed.wait_timeout_while(guard, most, |live| !live.ended));
+    }
     pub fn live(&self) -> Arc<Live> {
         lock(&self.shared.live).clone()
     }
@@ -150,7 +155,6 @@ struct Runner {
     world: World,
     shared: Arc<Shared>,
     running: bool,
-    speed: Option<f64>,
     pace: Pace,
     waiting: Vec<(Wait, Reply)>,
     /// Results since the last publication.
@@ -169,7 +173,6 @@ impl Runner {
             world,
             shared,
             running,
-            speed: Some(1.0),
             pace: Pace::new(0),
             waiting: Vec::new(),
             answers: Vec::new(),
@@ -188,7 +191,7 @@ impl Runner {
             let hurry = !self.running && !self.waiting.is_empty();
             // a program that has the board plugged in sets the pace itself
             let has_program = self.world.has_program();
-            let wait = match (self.running || hurry, self.speed) {
+            let wait = match (self.running || hurry, self.world.speed) {
                 (false, _) if self.world.cables.is_some() => IDLE_WITH_CABLES,
                 (false, _) => IDLE,
                 (true, Some(speed)) if !hurry && !has_program => self.pace.until_due(self.world.now(), speed),
@@ -205,6 +208,7 @@ impl Runner {
                     while let Ok(order) = inbox.try_recv() {
                         self.take(order);
                     }
+                    self.world.keep(false);
                     self.publish();
                     continue;
                 }
@@ -213,6 +217,7 @@ impl Runner {
             }
             if self.running || hurry {
                 self.pass_time();
+                self.world.keep(false);
                 if self.last_publish.elapsed() >= PUBLISH_EVERY || !self.answers.is_empty() {
                     self.publish();
                 }
@@ -223,6 +228,9 @@ impl Runner {
                 }
             }
         }
+        // whoever sees that it has ended finds everything on the disk, and can open the project
+        self.world.keep_now();
+        self.world.keeper = None;
         self.ended = true;
         for (_, reply) in self.waiting.drain(..) {
             let _ = reply.send(Err(GONE.into()));
@@ -232,7 +240,7 @@ impl Runner {
 
     fn pass_time(&mut self) {
         let now = self.world.now();
-        self.world.real_time = self.running && self.speed.is_some();
+        self.world.real_time = self.running && self.world.speed.is_some();
         let nearest = self.waiting.iter().map(|(wait, _)| wait.until.saturating_sub(now).max(1)).min();
         self.world.advance(nearest.unwrap_or(Ns::MAX));
         self.pace.ran(self.world.now());
@@ -301,16 +309,16 @@ impl Runner {
             "run" if args.number("seconds").is_none() => self.running = true,
             "pause" => self.running = false,
             "speed" => match args.value("to") {
-                Some(Value::String(word)) if word == "max" => self.speed = None,
+                Some(Value::String(word)) if word == "max" => self.world.speed = None,
                 Some(value) if value.as_f64().is_some_and(|speed| speed > 0.0 && speed.is_finite()) => {
-                    self.speed = value.as_f64();
+                    self.world.speed = value.as_f64();
                 }
                 _ => return Some(Err("speed is \"max\", or how many simulated seconds pass per second, like 1 or 0.1".into())),
             },
             _ => return None,
         }
         self.pace = Pace::new(self.world.now());
-        let speed = self.speed.map_or(json!("max"), |speed| json!(speed));
+        let speed = self.world.speed.map_or(json!("max"), |speed| json!(speed));
         Some(Ok(json!({ "running": self.running, "speed": speed, "time": seconds(self.world.now()) })))
     }
 
@@ -336,7 +344,7 @@ impl Runner {
             generation: self.generation,
             now: world.now(),
             running: self.running,
-            speed: self.speed,
+            speed: self.world.speed,
             ratio: self.pace.ratio,
             trouble: world.trouble.clone(),
             spec: self.spec.clone(),

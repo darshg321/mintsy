@@ -576,6 +576,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "project"
+version = "0.1.0"
+dependencies = [
+ "kicad",
+ "linux",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
 name = "qmc5883l"
 version = "0.1.0"
 dependencies = [

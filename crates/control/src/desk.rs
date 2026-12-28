@@ -2,8 +2,9 @@
 use crate::args::Args;
 use crate::commands::{Command, Does, all, find, plan};
 use crate::session::Session;
-use crate::wire::{Remote, Served, on_board, plain, running};
+use crate::wire::{Remote, Served, known, on_board, plain, running as running_boards};
 use crate::world::World;
+use project::Project;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -44,7 +45,7 @@ pub struct Desk {
 }
 
 /// A board in the middle of something gets this long to end.
-const END_LIMIT: Duration = Duration::from_secs(3);
+const END_LIMIT: Duration = Duration::from_secs(20);
 /// The time a background program gets to load its board.
 const START_LIMIT: Duration = Duration::from_secs(120);
 
@@ -117,6 +118,7 @@ impl Desk {
                 let own = self.boards().own.remove(&name);
                 if let Some(own) = own {
                     own.session.end();
+                    own.session.wait_for_the_end(END_LIMIT);
                 } else {
                     let remote = Remote::connect(&name)?;
                     remote.call("stop", &Map::new())?;
@@ -140,7 +142,7 @@ impl Desk {
         if let Some(gone) = &boards.gone {
             return Err(format!("{gone} has been switched off; `load` a board, or choose a running one with `use`"));
         }
-        let mut names = running();
+        let mut names = running_boards();
         let more: Vec<String> = boards.own.keys().filter(|name| !names.contains(name)).cloned().collect();
         names.extend(more);
         match &names[..] {
@@ -162,7 +164,7 @@ impl Desk {
     fn sessions(&self) -> Value {
         let current = self.current().ok();
         let mut listed: Vec<Value> = Vec::new();
-        for name in running() {
+        for name in running_boards() {
             let is_current = current.as_ref() == Some(&name);
             listed.push(match Remote::about(&name) {
                 Some(about) => json!({ "name": name, "current": is_current, "board": about["board"], "page": about["page"] }),
@@ -173,15 +175,21 @@ impl Desk {
     }
 
     fn load(self: &Arc<Self>, args: &Args, given: Map<String, Value>) -> Result<Value, String> {
-        let wanted = args.text("name").map(plain);
-        let name = match &self.keep {
-            Keep::Here => self.load_here(args, wanted)?,
-            Keep::Apart(program) => load_apart(program, args, given, wanted)?,
+        let target = target(args)?;
+        let name = match (&target, &self.keep) {
+            (Target::Running(name), _) => name.clone(),
+            (_, Keep::Here) => self.start_here(args, &target)?,
+            (_, Keep::Apart(program)) => load_apart(program, given, &target)?,
         };
         self.choose(&name);
         let mut result = Map::new();
         result.insert("name".into(), json!(name));
         result.insert("page".into(), Remote::about(&name).unwrap_or_default()["page"].take());
+        match target {
+            Target::Running(_) => _ = result.insert("attached".into(), json!(true)),
+            Target::Project { is_new, .. } => _ = result.insert("is_new_project".into(), json!(is_new)),
+            Target::Temporary(_) => {}
+        }
         let board = find("board").ok_or("no command board")?;
         if let Value::Object(board) = self.on_current(board, &Map::new())? {
             result.extend(board);
@@ -190,13 +198,30 @@ impl Desk {
     }
 
     /// Runs a board in this program. Returns its name.
-    pub fn load_here(self: &Arc<Self>, args: &Args, wanted: Option<String>) -> Result<String, String> {
-        let plan = plan(args);
-        let session = Session::start(move || World::new(plan), !args.flag("paused"))?;
-        let first = wanted.unwrap_or_else(|| plain(&session.live().spec.name));
+    pub fn load_here(self: &Arc<Self>, args: &Args) -> Result<String, String> {
+        match target(args)? {
+            Target::Running(name) => Err(format!("it is running already as {name}: `stop` it first")),
+            target => self.start_here(args, &target),
+        }
+    }
+
+    fn start_here(self: &Arc<Self>, args: &Args, target: &Target) -> Result<String, String> {
+        let running = !args.flag("paused");
+        let session = match target {
+            Target::Project { project, name, .. } => {
+                let lock = project.lock(name).map_err(|who| format!("{} is running already as {who}", project.name()))?;
+                let (project, faults, blank) = (project.clone(), args.texts("faults"), args.flag("blank"));
+                Session::start(move || World::open(project, lock, faults, blank), running)?
+            }
+            Target::Temporary(_) | Target::Running(_) => {
+                let plan = plan(args);
+                Session::start(move || World::new(plan), running)?
+            }
+        };
+        let first = target.name().map_or_else(|| plain(&session.live().spec.name), str::to_owned);
         let name = {
             let mut boards = self.boards();
-            let others = running();
+            let others = running_boards();
             let name = free(first, |name| boards.own.contains_key(name) || others.iter().any(|other| other == name));
             boards.own.insert(name.clone(), Own { session: session.clone(), served: None });
             boards.current = Some(name.clone());
@@ -220,15 +245,69 @@ fn free(first: String, taken: impl Fn(&str) -> bool) -> String {
     (2..10_000).map(|number| format!("{first}-{number}")).find(|name| !taken(name)).unwrap_or(first)
 }
 
+/// What `load` is asked for.
+enum Target {
+    /// Its project, and what to call the session.
+    Project { project: Project, name: String, is_new: bool },
+    /// Nothing is kept of it. With a name or without.
+    Temporary(Option<String>),
+    /// Somebody runs it already, under this name.
+    Running(String),
+}
+
+impl Target {
+    fn name(&self) -> Option<&str> {
+        match self {
+            Self::Project { name, .. } | Self::Running(name) => Some(name),
+            Self::Temporary(name) => name.as_deref(),
+        }
+    }
+}
+
+/// Finds the project of a board, or makes one.
+fn target(args: &Args) -> Result<Target, String> {
+    let wanted = args.text("name").map(plain);
+    if args.flag("temporary") {
+        return Ok(Target::Temporary(wanted));
+    }
+    let (known, board) = (known()?, args.must("board"));
+    let (project, is_new) = match (known.find(board)?, args.text("project")) {
+        (Some(project), None) => (project, false),
+        (_, Some(folder)) => {
+            let (board, folder) = (kicad::expand_home(board), kicad::expand_home(folder));
+            let place = known.plan(&board, &folder, wanted.as_deref())?;
+            (known.make(&board, &folder, wanted.as_deref())?, place.is_new)
+        }
+        (None, None) => {
+            return Err(format!(
+                "no project yet for {board}. Its folder is for the user to choose: `project` with a folder keeps everything there, \
+                 `temporary` keeps nothing"
+            ));
+        }
+    };
+    if let Some(session) = project.running() {
+        return match Remote::connect(&session) {
+            Ok(_) => Ok(Target::Running(session)),
+            Err(_) => Err(format!("{} is in use by a program that does not answer", project.folder().display())),
+        };
+    }
+    let name = wanted.unwrap_or_else(|| project.name());
+    Ok(Target::Project { project, name, is_new })
+}
+
 /// Starts a program that keeps the board, and waits until it answers.
-fn load_apart(program: &PathBuf, args: &Args, mut given: Map<String, Value>, wanted: Option<String>) -> Result<String, String> {
-    let path = std::path::absolute(args.must("board")).map_err(|error| error.to_string())?;
-    let folder = if path.is_dir() { Some(path.as_path()) } else { path.parent() };
-    let first =
-        wanted.unwrap_or_else(|| plain(&folder.and_then(|folder| folder.file_name()).unwrap_or_default().to_string_lossy()));
-    let taken = running();
+fn load_apart(program: &PathBuf, mut given: Map<String, Value>, target: &Target) -> Result<String, String> {
+    let board = match target {
+        Target::Project { project, .. } => project.folder().to_owned(),
+        _ => std::path::absolute(kicad::expand_home(given["board"].as_str().unwrap_or_default())).map_err(|error| error.to_string())?,
+    };
+    let folder = if board.is_dir() { Some(board.as_path()) } else { board.parent() };
+    let of_folder = || plain(&folder.and_then(|folder| folder.file_name()).unwrap_or_default().to_string_lossy());
+    let first = target.name().map_or_else(of_folder, str::to_owned);
+    let taken = running_boards();
     let name = free(first, |name| taken.iter().any(|other| other == name));
-    given.insert("board".into(), json!(path));
+    given.insert("board".into(), json!(board));
+    given.insert("name".into(), json!(name));
     let said = std::env::temp_dir().join(format!("boardsim-{}-{name}.txt", std::process::id()));
     let failed = |error: std::io::Error| format!("cannot start {}: {error}", program.display());
     let log = std::fs::File::create(&said).map_err(failed)?;
