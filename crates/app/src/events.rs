@@ -6,8 +6,8 @@ use std::net::TcpStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Ten times a second: numbers that change faster cannot be read.
-const UPDATE_EVERY: Duration = Duration::from_millis(100);
+/// The least time between two updates. The board publishes itself ten times a second and after every command.
+const UPDATE_EVERY: Duration = Duration::from_millis(60);
 const KEEP_ALIVE: Duration = Duration::from_secs(2);
 /// Between two looks for a board while there is none.
 const LOOK: Duration = Duration::from_millis(200);

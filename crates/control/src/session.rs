@@ -10,7 +10,8 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-const PUBLISH_EVERY: Duration = Duration::from_millis(33);
+/// The page shows ten states a second. Putting one together takes about a millisecond.
+const PUBLISH_EVERY: Duration = Duration::from_millis(100);
 /// Wait for orders while nothing runs.
 const IDLE: Duration = Duration::from_millis(250);
 /// When the simulation falls further behind its speed than this, the lost time is given up.
