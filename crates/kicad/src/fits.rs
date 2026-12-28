@@ -1,5 +1,7 @@
 //! What goes into the connectors of a board: a USB socket takes the cable of a computer, a battery connector a battery, a card
 //! socket a card, a VGA or HDMI socket a monitor. So a board without a `board.toml` can be plugged in, and every other one has all its plugs.
+mod inlet;
+
 use crate::faults::PadRef;
 use crate::harness::Plug;
 use crate::identify::identify;
@@ -43,7 +45,9 @@ pub fn fits(library: &Library, components: &[Component], taken: &BTreeMap<String
             .or_else(|| card(component))
             .or_else(|| monitor(component))
             .or_else(|| digital_monitor(component))
-            .or_else(|| battery(component))?;
+            .or_else(|| battery(component))
+            .or_else(|| inlet::supply(library, component, components))
+            .or_else(|| display(component))?;
         let (kind, plug, supplies) = found;
         let name = format!("{kind}-{}", component.reference);
         (!taken.contains_key(&name)).then_some(Fit { name, plug, supplies })
@@ -180,6 +184,30 @@ fn digital_monitor(component: &Component) -> Option<Found> {
     (is_socket && whole).then(|| ("MONITOR", plug("HdmiMonitor", "HDMI monitor", wires), false))
 }
 
+/// The four pins of a small display board: a header with the two wires of an I2C bus, ground and a supply.
+fn display(component: &Component) -> Option<Found> {
+    let pins: Vec<&Pin> = component.pins.iter().filter(|pin| pin.net.is_some()).collect();
+    let is_header =
+        ["J", "P", "CN", "CON", "DISP", "OLED", "LCD"].contains(&component.reference.trim_end_matches(char::is_numeric));
+    let contact = |names: &[&str]| -> Vec<String> {
+        let says = |text: &str| {
+            let text = text.to_uppercase();
+            text.split(['/', '_', '-', '.', ' ']).any(|word| names.contains(&word.trim_end_matches(|c: char| c.is_ascii_digit())))
+        };
+        let called = |pin: &&&Pin| says(&pin.function) || says(pin.net.as_deref().unwrap_or_default());
+        pins.iter().find(called).map(|pin| format!("{}.{}", component.reference, pin.number)).into_iter().collect()
+    };
+    let supply = |pin: &&&Pin| {
+        let net = pin.net.as_deref().unwrap_or_default().trim_start_matches('/').to_uppercase();
+        ["+3", "3V3", "3.3V", "+5V", "5V", "VCC", "VDD"].iter().any(|start| net.starts_with(start))
+    };
+    let supply = pins.iter().find(supply).map(|pin| format!("{}.{}", component.reference, pin.number)).into_iter().collect();
+    let wires = [("VDD", supply), ("GND", contact(&["GND", "VSS"])), ("SCL", contact(&["SCL"])), ("SDA", contact(&["SDA"]))];
+    let whole = wires.iter().all(|(_, ends): &(_, Vec<String>)| !ends.is_empty());
+    (is_header && whole && (4..=8).contains(&pins.len()))
+        .then(|| ("DISPLAY", plug("oled-module", "OLED display, 128 x 64", wires), false))
+}
+
 /// Two contacts, one on ground and one on something that is called after a battery; or the drawing of a battery itself.
 fn battery(component: &Component) -> Option<Found> {
     let symbol = component.symbol.to_lowercase();
@@ -257,6 +285,41 @@ mod tests {
         assert_eq!(found(&["J3 Connector:Conn_01x02 1=+3V3 2=GND"]), []);
         assert_eq!(found(&["J3 Connector:Conn_01x02 1=/VBAT 2=/OUT"]), [], "no return for the current");
         assert_eq!(found(&["U3 Power:TP4056 1:BAT=/VBAT 2:GND=GND"]), [], "a charger is no connector");
+    }
+
+    #[test]
+    fn a_supply_goes_into_a_jack_or_terminal_that_feeds_something() {
+        let buck = "U1 Regulator_Linear:AMS1117-3.3 1:GND=GND 2:VO=+3V3 3:VI=/5V";
+        let jack = "J1 Connector:Barrel_Jack_Switch 1=/5V 2=GND 3=GND";
+        // a jack for a known voltage is there to be used
+        assert_eq!(found(&[jack, buck]), one("SUPPLY-J1", "Supply", true));
+        // its voltage comes from the name of the net, or from what the parts behind it take
+        let volts = |lines: &[&str]| {
+            let components: Vec<Component> = lines.iter().map(|line| component(line)).collect();
+            let found = fits(&Library::open(&[]).unwrap(), &components, &BTreeMap::new());
+            found.first().map(|fit| (fit.plug.params["volts"].as_f64().unwrap(), fit.supplies))
+        };
+        assert_eq!(volts(&[jack, buck]), Some((5.0, true)));
+        let nameless = |line: &str| line.replace("/5V", "Net-(J1-Pad1)");
+        assert_eq!(volts(&[&nameless(jack), &nameless(buck)]), Some((12.0, false)));
+        let fused = [&nameless(jack), "F1 Device:Fuse 1=Net-(J1-Pad1) 2=VIN", &buck.replace("/5V", "VIN")];
+        assert_eq!(volts(&fused), Some((12.0, false)));
+        let terminal = "J1 Connector_Generic:Conn_01x02 1=+24V 2=GND";
+        let buck = "U1 Regulator_Switching:TPS5430DDA 7:VIN=+24V 6:GND=GND 8:PH=/SW 4:VSENSE=/FB 5:ENA=- 1:BOOT=/B";
+        assert_eq!(volts(&[terminal, buck]), Some((24.0, false)));
+        // the output of a regulator, a net that feeds nothing, and a signal are no places for a supply
+        let made = "U1 Regulator_Linear:AMS1117-3.3 1:GND=GND 2:VO=+3V3 3:VI=+5V";
+        assert_eq!(found(&["J1 Connector_Generic:Conn_01x02 1=+3V3 2=GND", made]), []);
+        assert_eq!(found(&["J1 Connector_Generic:Conn_01x02 1=+12V 2=GND"]), []);
+        assert_eq!(found(&["J1 Connector_Generic:Conn_01x02 1=/TX 2=GND", made]), []);
+    }
+
+    #[test]
+    fn a_header_with_an_i2c_bus_takes_a_display() {
+        let header = "J3 Connector_Generic:Conn_01x04 1=GND 2=+3V3 3=/SCL 4=/I2C_SDA";
+        assert_eq!(found(&[header]), one("DISPLAY-J3", "oled-module", false));
+        assert_eq!(found(&[&header.replace("/SCL", "/TX")]), []);
+        assert_eq!(found(&[&header.replace("J3", "U3")]), []);
     }
 
     #[test]

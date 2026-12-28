@@ -171,7 +171,7 @@ impl<'a> Board<'a> {
         let mut volts: BTreeMap<&str, f64> = BTreeMap::new();
         let mut grounds: BTreeSet<&str> = BTreeSet::new();
         for part in &self.spec.parts {
-            grounds.extend(net_of(part, "NEG").filter(|_| matches!(part.model.as_str(), "Battery" | "LiPo")));
+            grounds.extend(net_of(part, "NEG").filter(|_| matches!(part.model.as_str(), "Battery" | "LiPo" | "Supply")));
             grounds.extend(net_of(part, "GND").filter(|_| matches!(part.model.as_str(), "UsbHost" | "Ldo" | "Buck" | "BuckSw")));
         }
         volts.extend(grounds.iter().map(|net| (*net, 0.0)));
@@ -200,7 +200,7 @@ impl<'a> Board<'a> {
         let through = |from, to, drop: f64| net(to).zip(at(from)).map(|(net, v)| (net, v - drop)).filter(|(_, v)| *v > 0.0);
         let both = |a, b| [through(a, b, 0.0), through(b, a, 0.0)].into_iter().flatten().collect();
         match part.model.as_str() {
-            "Battery" => net("POS").map(|net| (net, part.param_f64("volts", 0.0))).into_iter().collect(),
+            "Battery" | "Supply" => net("POS").map(|net| (net, part.param_f64("volts", 0.0))).into_iter().collect(),
             "LiPo" => net("POS").map(|net| (net, 4.2)).into_iter().collect(),
             "PowerPathCharger" => {
                 let limit = Some(part.param_f64("out_volts", 0.0)).filter(|volts| *volts > 0.0).unwrap_or(4.4);

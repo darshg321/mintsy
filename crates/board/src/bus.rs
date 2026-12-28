@@ -310,6 +310,7 @@ impl Fabric {
         let mut explained = clock == NONE || data == NONE; // why nobody answers has been said already
         let sent = address << 1 | u8::from(read);
         let slow = self.core.wires.is_on() && self.core.i2c_way(scl, sda, self.i2c_hz(scl));
+        self.core.judge_pulls([scl, sda], self.i2c_hz(scl), slow);
         self.i2c_slow.retain(|bus| *bus != scl);
         let (address, read) = if slow {
             self.i2c_slow.push(scl);

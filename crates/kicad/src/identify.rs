@@ -8,7 +8,7 @@ use crate::values::{self, Unit};
 use board::{Finding, Gives, PartSpec, PinSpec, Severity, Story};
 use library::models::{self, Model};
 use library::pattern::{self, Captures};
-use library::{Condition, Kind, Library, Package, Rule, ValueOf, Way, logic};
+use library::{Condition, Head, Kind, Library, Package, Rule, ValueOf, Way, logic};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -78,6 +78,18 @@ pub fn identify(library: &Library, component: &Component) -> Identified {
             let kind = rule.kind;
             return without_part(component, Status::Mechanical, kind, "has no pads");
         }
+        // a part with a number that the library does not know, drawn as another one
+        let stand_in = match texts.get(*at) {
+            Some((Says::Symbol, symbol)) if library.head_of(way).rank == 0 && names::is_another(&component.value, symbol) => {
+                if !works_alike(library.head_of(way), &library.params(rule, captures), &component.value) {
+                    let why = format!("no model for {}, and its symbol {symbol} is another part", component.value);
+                    near_miss = near_miss.or(Some(why));
+                    continue;
+                }
+                Some(format!("the library does not know {}: simulated as {symbol}, its symbol", component.value))
+            }
+            _ => None,
+        };
         if let Err(why) = models::need(&rule.model) {
             return Identified { useless: Some(rule.model.clone()), ..useless(component, entry, &why) };
         }
@@ -89,6 +101,13 @@ pub fn identify(library: &Library, component: &Component) -> Identified {
                 identified.coverage.entry.clone_from(entry);
                 if library.head_of(way).rank == 0 {
                     identified.findings.extend(disagreement(library, component, &texts, &all, (entry, captures, *at)));
+                }
+                if let Some(why) = stand_in {
+                    let known = std::mem::take(&mut identified.coverage.why);
+                    identified.coverage.why = if known.is_empty() { why } else { format!("{why}; {known}") };
+                    if identified.coverage.status == Status::Modelled {
+                        identified.coverage.status = Status::Assumed;
+                    }
                 }
                 return identified;
             }
@@ -144,6 +163,7 @@ fn unmodelled(component: &Component, why: String) -> Identified {
     let mut identified = finish(component, "Unmodelled", Kind::Chip, Status::Unmodelled, why, Map::new(), pins);
     if let Some(part) = &mut identified.part {
         part.gives = component.pins.iter().filter_map(|pin| Some((pin.number.clone(), gives(&pin.kind)?))).collect();
+        part.takes = component.pins.iter().filter(|pin| pin.kind == "power_in").map(|pin| pin.number.clone()).collect();
     }
     identified
 }
@@ -243,26 +263,26 @@ fn disagreement(
     let counts = |(at, (says, text)): &(usize, (Says, &str))| {
         *at != chosen_at(texts, chosen) && !text.is_empty() && *says != Says::Other && is_another(*says, text)
     };
-    let other = texts.iter().copied().enumerate().find(counts);
-    let (severity, sentence) = if let Some((_, (other, text))) = other {
-        // the wrong symbol shows in its pins, the wrong order number only when the parts are on the board
-        let severity = if other == Says::Order || says == Says::Order { Severity::Warning } else { Severity::Info };
-        let story = format!(
-            "two different parts are named for {name}: {} is {chosen}, {} {text}. It is simulated as the first",
-            called(says),
-            called(other)
-        );
-        (severity, story)
-    } else if says == Says::Symbol && names::is_another(&component.value, chosen) {
-        let story = format!(
-            "the library does not know {}, the value of {name}: it is simulated as {chosen}, its symbol",
-            component.value
-        );
-        (Severity::Info, story)
-    } else {
-        return None;
-    };
+    let (_, (other, text)) = texts.iter().copied().enumerate().find(counts)?;
+    // a wrong symbol shows in its pins, a wrong order number only when the parts are on the board
+    let severity = if other == Says::Order || says == Says::Order { Severity::Warning } else { Severity::Info };
+    let sentence = format!(
+        "two different parts are named for {name}: {} is {chosen}, {} {text}. It is simulated as the first",
+        called(says),
+        called(other)
+    );
     Some(finding(severity, board::Kind::Library, &[name], &[], sentence))
+}
+
+/// Whether a part that is drawn as this one can stand in for it: a diode, a gate or a regulator does the same whoever makes it. A
+/// memory, a sensor or a processor of another name answers in another way, and a regulator can be made for another voltage.
+fn works_alike(drawn_as: &Head, figures: &Map<String, Value>, value: &str) -> bool {
+    const ALIKE: &[&str] = &["analog", "connectors", "diodes", "leds", "logic", "passives", "power", "regulators", "transistors"];
+    let same_volts = || match (figures.get("volts").and_then(Value::as_f64), values::volts_of(value)) {
+        (Some(drawn), Some(own)) => (drawn - own).abs() < 0.05,
+        _ => true,
+    };
+    ALIKE.contains(&drawn_as.category.split('/').next().unwrap_or_default()) && same_volts()
 }
 
 fn chosen_at(texts: &Texts, chosen: &str) -> usize {
@@ -346,6 +366,10 @@ fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Compon
     };
     let mut identified = finish(component, model.name, rule.kind, status, why.join("; "), params, pins);
     (identified.from_value, identified.unread) = (from_value, unread);
+    if let Some(part) = identified.part.as_mut().filter(|_| model.processor) {
+        let is_supply = |pin: &&PinSpec| model.supplies.iter().any(|(plus, _)| pin.name == *plus);
+        part.takes = part.pins.iter().filter(is_supply).map(|pin| pin.number.clone()).collect();
+    }
     identified.findings.extend(contradiction(component, &wrong));
     Ok(identified)
 }

@@ -146,6 +146,7 @@ pub const MODELS: &[Model] = &[
     Model { name: "Selector", roles: &["COM", "T1", "T2", "T3", "T4"], required: &["COM", "T1"], ..CHIP },
     Model { name: "Relay", roles: &["COIL1", "COIL2", "COM", "NO", "NC"], required: &["COIL1", "COIL2", "COM"], ..CHIP },
     Model { name: "Battery", roles: &["POS", "NEG"], supplies: &[("POS", "NEG")], ..PLUG },
+    Model { name: "Supply", roles: &["POS", "NEG"], supplies: &[("POS", "NEG")], ..PLUG },
     Model { name: "UsbHost", roles: &["VBUS", "DP", "DM", "CC", "GND"], supplies: &[("VBUS", "GND")], ..PLUG },
 ];
 

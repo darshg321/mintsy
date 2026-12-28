@@ -4,6 +4,7 @@
 use crate::copper::{Curve, Reply, changes, train};
 use crate::finding::Story;
 use crate::part::Ctx;
+use crate::pulls::rise_allowed;
 use crate::state::Core;
 use crate::{Clock, Fabric, Kind, Lanes, PartId, PinId, Rate, SerialByte, Severity, SpiTarget};
 use serde_json::{Map, Value};
@@ -169,6 +170,13 @@ fn settled(core: &Core, reply: &(Rc<Reply>, f64), pin: PinId) -> Option<f64> {
     Some(seen(core, reply, pin, true)?.1.max(seen(core, reply, pin, false)?.1).max(0.0))
 }
 
+/// Seconds from 0.3 to 0.7 of where it ends.
+fn rise(volts: &[f32], step: f64) -> Option<f64> {
+    let last = volts.last().copied()?;
+    let at = |share: f32| volts.iter().position(|volts| *volts >= share * last).map(|n| n as f64 * step);
+    Some(at(0.7)? - at(0.3)?)
+}
+
 impl Core {
     /// How a transfer of this kind arrives, by its number; `None` if as sent.
     pub fn spi_way(&mut self, kind: SpiKind, pins: [PinId; 4], max_hz: u32) -> (u32, Option<Rc<SpiBent>>) {
@@ -303,17 +311,11 @@ impl Core {
         let (data, pin, reply) = slowest(self, sda)?;
         // masters wait until the clock is really high, so a slow clock only makes the bus slower
         let late = I2C_HOLD.min(half / 2.0) + data > half + clock - I2C_SETUP.min(half / 4.0);
-        // from 0.3 to 0.7 of the supply
         let arrival = reply.0.pins.iter().find(|arrival| arrival.pin == pin)?;
-        let last = arrival.volts.last().copied()?;
-        let at = |share: f32| arrival.volts.iter().position(|volts| *volts >= share * last).map(|n| n as f64 * reply.0.step);
-        let rise = at(0.7)? - at(0.3)?;
-        let allowed = match hz {
-            0..=100_000 => 1000e-9,
-            100_001..=400_000 => 300e-9,
-            _ => 120e-9,
-        };
-        if late || rise > allowed {
+        let rise = rise(&arrival.volts, reply.0.step)?;
+        let allowed = rise_allowed(hz);
+        // a board without resistors of its own gets a finding that says so
+        if (late || rise > allowed) && self.has_pull_ups([scl, sda]) {
             let (at, net) = (self.label(pin), self.net_name(self.net(pin)).to_owned());
             let severity = if late { Severity::Error } else { Severity::Warning };
             let curve =
@@ -326,6 +328,15 @@ impl Core {
             });
         }
         Some(late)
+    }
+
+    /// Seconds that the slowest pin on a line needs from 0.3 to 0.7 of the supply once everybody has let go of it. Only with copper.
+    pub fn rise_after_pull(&mut self, line: PinId) -> Option<f64> {
+        if !self.wires.is_on() {
+            return None;
+        }
+        let reply = self.pull_reply(line)?.0;
+        reply.pins.iter().filter_map(|arrival| rise(&arrival.volts, reply.step)).max_by(f64::total_cmp)
     }
 
     /// A clock as a listener gets it: with twice the frequency if every edge rings, not at all if it never gets to the threshold.

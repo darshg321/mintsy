@@ -242,6 +242,7 @@ impl Fabric {
             if part.model == "Crystal" {
                 core.crystals.push((net_of("OSC1"), net_of("OSC2"), part.param_f64("hz", 0.0)));
             }
+            core.note_takers(id.0, part, &pins);
             let model = models(part);
             core.part_info.push(PartInfo {
                 reference: part.reference.clone(),
@@ -326,6 +327,7 @@ impl Fabric {
             .iter()
             .enumerate()
             .flat_map(|(part, info)| info.rails.iter().flat_map(move |r| [(r.supply, part as u32), (r.ground, part as u32)]));
+        core.takers.sort_unstable_by_key(|taker| (taker.net, taker.part));
         let rails: Vec<_> = rails.map(|(pin, part)| (core.net(pin), part)).filter(|(net, _)| *net != NONE).collect();
         core.supplied_by = Lists::new(count, rails.iter().copied());
         for net in 0..count as u32 {
@@ -636,6 +638,7 @@ impl Fabric {
         if !self.core.part_info[index].external {
             return Err(format!("{reference} is soldered on"));
         }
+        self.core.judged_pulls.clear();
         self.move_plug(part, plugged)?;
         self.settle();
         Ok(())

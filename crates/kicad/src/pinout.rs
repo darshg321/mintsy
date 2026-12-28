@@ -23,7 +23,8 @@ pub fn contradictions(
     pins: &[PinSpec],
     other_names: &BTreeMap<String, Vec<String>>,
 ) -> Vec<Contradiction> {
-    let roles: BTreeSet<&str> = pins.iter().map(|pin| pin.name.as_str()).collect();
+    // a pin without a function of its own goes by its pad number, which says nothing: pad D3 is not the pin called D3
+    let roles: BTreeSet<&str> = pins.iter().filter(|pin| pin.name != pin.number).map(|pin| pin.name.as_str()).collect();
     let drawn: Vec<Vec<String>> = symbol.iter().map(|(_, name)| names(name)).collect();
     let shifts = shifted(&drawn, &roles);
     let drawn: Vec<Vec<String>> = drawn.iter().map(|names| names.iter().map(|name| shifts.apply(name)).collect()).collect();

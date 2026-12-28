@@ -21,6 +21,7 @@ mod pcb;
 mod pinout;
 #[cfg(test)]
 mod pinout_tests;
+mod plugin;
 mod saved;
 mod sch;
 mod sexpr;
@@ -299,6 +300,9 @@ fn build(
             pulled_out.push(fit.name.clone());
         }
         plugs.insert(fit.name, fit.plug);
+    }
+    for (name, plug) in &mut plugs {
+        plugin::resolve(library, plug).with_context(|| format!("plug {name}"))?;
     }
     let sits_at = plugs.iter().map(|(name, plug)| (name.clone(), fits::sits_at(plug, &whole))).collect();
     let mut wiring = Wiring::new(netlist, plugs);

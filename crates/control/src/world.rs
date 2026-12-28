@@ -5,7 +5,7 @@ use crate::keeper::{Keeper, Memories};
 use crate::plugged::Wish;
 use crate::record::Probe;
 use crate::serial::{Terminal, Terminals};
-use board::{Fabric, Finding, Kind, Ns, PinId, SettingKind, Severity};
+use board::{Fabric, Finding, Kind, Ns, PartSpec, PinId, SettingKind, Severity};
 use host::time::{Duration, Instant};
 use kicad::{Changes, Harness, Loaded, Source, State, load_with};
 use machine::Machine;
@@ -39,7 +39,7 @@ const FILES_EVERY: Duration = Duration::from_millis(200);
 /// How long supplies stay off in a power cycle: long enough for every rail and chip to notice.
 const POWER_OFF: Ns = 100_000_000;
 /// Plugs that supply the board.
-pub const SUPPLIES: [&str; 3] = ["Battery", "LiPo", "UsbHost"];
+pub const SUPPLIES: [&str; 4] = ["Battery", "LiPo", "UsbHost", "Supply"];
 
 pub struct World {
     pub plan: Plan,
@@ -404,8 +404,11 @@ impl World {
     }
 
     pub fn supplies(&self) -> Vec<String> {
+        // a USB cable without its supply contact only carries data
+        let gives =
+            |part: &&PartSpec| part.pins.iter().any(|pin| matches!(pin.name.as_str(), "POS" | "VBUS") && pin.net.is_some());
         let supplies = self.loaded.spec.parts.iter().filter(|part| SUPPLIES.contains(&part.model.as_str()));
-        supplies.map(|part| part.reference.clone()).collect()
+        supplies.filter(gives).map(|part| part.reference.clone()).collect()
     }
     fn is_wanted(&self, supply: &str) -> bool {
         let from_start = || !self.loaded.spec.parts.iter().any(|part| part.pulled_out && part.reference == supply);
@@ -497,7 +500,7 @@ impl World {
             }
         }
         if !self.had_supply && !self.has_supply() {
-            blame_missing_supply(&mut all);
+            blame_missing_supply(&mut all, &self.supplies());
         }
         // a chip that somebody holds in reset is silent, but nothing is wrong with it
         let by_hand = |at: Ns| self.presses.iter().any(|(_, from, to)| (*from..=*to).contains(&at));
@@ -534,12 +537,15 @@ fn blame_the_library(all: &mut [Finding]) {
 }
 
 /// On a board that never had a supply every chip is without one. That is one finding, and explains the others.
-fn blame_missing_supply(all: &mut Vec<Finding>) {
+fn blame_missing_supply(all: &mut Vec<Finding>, plugs: &[String]) {
     let cause = all.len();
     let follows =
         |f: &&mut Finding| f.cause.is_none() && matches!(f.kind, Kind::Power | Kind::Silent | Kind::Level | Kind::Program);
     all.iter_mut().filter(follows).for_each(|finding| finding.cause = Some(cause));
-    let message = "nothing powers this board: plug something in that supplies it";
+    let message = match plugs {
+        [] => "nothing powers this board: plug something in that supplies it".to_owned(),
+        plugs => format!("nothing powers this board: plug in {}", plugs.join(" or ")),
+    };
     all.push(Finding::new(Severity::Error, Kind::Power, &[], &[], message));
 }
 
@@ -592,7 +598,7 @@ mod tests {
     fn a_board_without_supply_says_so_once() {
         let finding = |kind, part: &str| Finding::new(Severity::Warning, kind, &[part], &[], "x");
         let mut all = vec![finding(Kind::Power, "U1"), finding(Kind::Silent, "U2"), finding(Kind::Library, "U3")];
-        blame_missing_supply(&mut all);
+        blame_missing_supply(&mut all, &[]);
         let sorted = sorted(&all);
         assert!(sorted[0].message.contains("nothing powers this board"));
         assert_eq!(sorted.iter().map(|f| f.cause).collect::<Vec<_>>(), [None, Some(0), Some(0), None]);

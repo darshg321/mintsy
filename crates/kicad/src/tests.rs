@@ -1,6 +1,7 @@
 use super::*;
 use crate::harness::Plug;
 use crate::netlist::{Component, Pin};
+use board::PinSpec;
 
 type Pads<'a> = &'a [(&'a str, &'a str, &'a str)];
 
@@ -589,8 +590,8 @@ fn a_level_shifter_has_the_pins_of_its_own_package() {
     // the family of the value: an AVC chip would not survive 5 V
     assert_eq!(chip.param_str("family", ""), "LVC1G");
     assert!(chip.params["supply"][1].as_f64().unwrap() >= 5.5, "{:?}", chip.params["supply"]);
-    let [(Severity::Info, text)] = said(&found)[..] else { panic!("{:?}", found.findings) };
-    assert!(text.contains("74LVC8245") && text.contains("SN74AVC8T245PW"), "{text}");
+    assert!(said(&found).is_empty() && found.coverage.status == Status::Assumed, "{found:?}");
+    assert!(found.coverage.why.contains("does not know 74LVC8245: simulated as SN74AVC8T245PW"), "{:?}", found.coverage);
     // the one with two DIR pins, in its two packages
     let other = part("U1", "SN74AXC8T245", "x:SN74AXC8T245", "Package_DFN_QFN:Texas_RJW_UQFN-24", &pads);
     assert!(matches!(said(&identified(&other))[..], [(Severity::Error, _)]), "a symbol with the pins of the other package");
@@ -643,4 +644,26 @@ fn a_usb_cable_only_for_data_is_no_mistake() {
     let mut no_ground = whole.clone();
     no_ground.wires.remove("GND");
     assert_eq!((about(&whole), about(&no_ground)), (0, 1));
+}
+
+/// A number that the library does not know, drawn as something that it knows: another memory is another part, and so is a regulator for
+/// another voltage. A diode or gate of another maker can stand in, and the report says so.
+#[test]
+fn a_symbol_does_not_make_an_unknown_part_into_a_known_one() {
+    let memory = identified(&part("U5", "APS6404L-3SQN-SN", "Memory_Flash:W25Q32JVSS", "x:SOIC-8", FLASH)).coverage;
+    assert!(memory.status == Status::Unmodelled && memory.why.contains("APS6404L-3SQN-SN"), "{memory:?}");
+    let ldo: Pads = &[("1", "VIN", "+5V"), ("2", "GND", "GND"), ("3", "EN", "+5V"), ("4", "NC", "-"), ("5", "VOUT", "+3V3")];
+    let regulator = |value: &str| identified(&part("U1", value, "Regulator_Linear:AP2127K-1.2", "x:SOT-23-5", ldo)).coverage;
+    assert_ne!(regulator("CL9293A33L5M").entry, "ap2127");
+    let same = regulator("CL9293A12L5M");
+    assert!(same.entry == "ap2127" && same.status == Status::Assumed && same.why.contains("CL9293A12L5M"), "{same:?}");
+}
+
+/// Balls of a large package go by their numbers; a function can bear the number of another ball.
+#[test]
+fn a_function_called_like_a_ball_is_no_contradiction() {
+    let pins = [("N7", "D3/IO3", "N7"), ("D3", "PT4B", "D3"), ("A1", "GND", "GND")];
+    let roles = pins.map(|(pad, _, role)| PinSpec { number: pad.into(), name: role.into(), net: None });
+    let drawn = pins.map(|(pad, name, _)| (pad, name));
+    assert_eq!(pinout::contradictions(&drawn, &roles, &BTreeMap::new()), []);
 }

@@ -64,6 +64,19 @@ pub fn frequency_in(text: &str) -> Option<f64> {
     best.and_then(|(_, hertz)| hertz).filter(|hertz| (10e3..=2e9).contains(hertz))
 }
 
+/// The output voltage in the part number of a regulator: "3.3", "3V3" or "33" behind a letter or a dash.
+pub fn volts_of(number: &str) -> Option<f64> {
+    let mut words = number.split(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | 'V' | 'v'))).filter(|word| !word.is_empty());
+    // the first number is that of the part itself
+    words.next()?;
+    words.find_map(|word| {
+        let text = word.trim_matches(['V', 'v', '.']).replace(['V', 'v'], ".");
+        let volts: f64 = text.parse().ok()?;
+        let volts = if text.contains('.') { volts } else { volts / 10.0 };
+        (text.len() > 1 && (0.6..=9.9).contains(&volts)).then_some(volts)
+    })
+}
+
 /// So many decimals has only a frequency, "12.000000": sizes and voltages in part numbers have one or two.
 const FULL: usize = 4;
 
@@ -249,6 +262,21 @@ mod tests {
                 ("Crystal", None),
             ],
         );
+    }
+
+    #[test]
+    fn voltages_in_part_numbers() {
+        for (text, volts) in [
+            ("CL9293A33L5M", Some(3.3)),
+            ("CL9293A12L5M", Some(1.2)),
+            ("TLV77525DRL", None),
+            ("AP7361C", None),
+            ("AP2112K-3.3TRG1", Some(3.3)),
+            ("XC6206P332MR", None),
+            ("LP5912-1V8", Some(1.8)),
+        ] {
+            assert_eq!(volts_of(text), volts, "{text}");
+        }
     }
 
     /// Order numbers of Abracon, CTS, NDK, Murata, TXC, `SiTime` and Epson.

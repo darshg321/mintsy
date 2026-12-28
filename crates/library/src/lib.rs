@@ -23,6 +23,7 @@ mod store;
 mod verify;
 mod words;
 
+pub use board::Model;
 pub use crates::{Example, write as new_crate};
 pub use draft::Draft;
 pub use entry::{Cell, Cite, Condition, Datasheet, Entry, Figure, Inside, Kind, Match, Package, Rule, Trust, ValueOf};
@@ -190,6 +191,19 @@ impl Library {
     }
     fn changed(&self, index: usize) -> Problem {
         Problem { file: self.items[index].head.file.clone(), message: "was changed just now".to_owned(), ..Problem::default() }
+    }
+
+    /// A part by the name of its entry, or by a part number whatever its package and pins are.
+    pub fn part(&self, name: &str) -> Option<(&Entry, Rule, pattern::Captures)> {
+        if let Some(index) = self.items.iter().position(|item| item.head.id.eq_ignore_ascii_case(name)) {
+            // as the entry describes it, without what is different in some version
+            let entry = self.full(index).ok()?;
+            return Some((entry, entry.resolve(&Match::default()), Vec::new()));
+        }
+        let read = |condition: &Condition| condition.id.iter().find_map(|id| pattern::matches(id, name));
+        let mut numbered = self.ways.iter().filter(|way| !self.head_of(way).generic);
+        let (way, captures) = numbered.find_map(|way| Some((way, self.when(way).iter().find_map(read)?)))?;
+        Some((self.full(way.item).ok()?, self.rule(way).ok()?.clone(), captures))
     }
 
     /// All params of a part recognised by this rule: the figures of its entry, those of its logic family, and what the

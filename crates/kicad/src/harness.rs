@@ -4,7 +4,6 @@ use crate::find::{Found, find};
 use crate::saved::Origin;
 use anyhow::{Context, Result, bail};
 use board::Program;
-use library::models;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -202,7 +201,6 @@ impl Harness {
         for (reference, plug) in &changes.plugs {
             match plug {
                 Some(plug) => {
-                    check_plug(plug).with_context(|| format!("plug {reference}"))?;
                     self.plugs.insert(reference.clone(), plug.clone());
                 }
                 None => _ = self.plugs.remove(reference),
@@ -259,7 +257,7 @@ impl Harness {
         }
         for (reference, table) in file.plugs {
             let plug = harness.plugs.entry(reference.clone()).or_default();
-            merge_plug(plug, table).with_context(|| format!("plug {reference}"))?;
+            merge_plug(plug, table);
         }
         harness.state.faults = file.board.faults.unwrap_or(std::mem::take(&mut harness.state.faults));
         harness.state.plugged = file.board.plugged.unwrap_or(std::mem::take(&mut harness.state.plugged));
@@ -311,7 +309,7 @@ fn merge_override(into: &mut Override, change: Override) {
     into.pins.extend(change.pins);
 }
 
-fn merge_plug(plug: &mut Plug, table: PlugTable) -> Result<()> {
+fn merge_plug(plug: &mut Plug, table: PlugTable) {
     if let Some(model) = table.model {
         plug.model = model;
     }
@@ -326,21 +324,6 @@ fn merge_plug(plug: &mut Plug, table: PlugTable) -> Result<()> {
         };
         plug.wires = wires.into_iter().map(|(role, places)| (role, ends(places))).collect();
     }
-    check_plug(plug)
-}
-
-fn check_plug(plug: &Plug) -> Result<()> {
-    let model = match models::need(&plug.model) {
-        // also a button, a LED or a resistor that somebody holds to a header with wires
-        Ok(model) if !model.processor => model,
-        // there is one that cannot be used: that is a finding, and the board runs without it
-        Err(_) if loader::promised(&plug.model) => return Ok(()),
-        _ => bail!("'{}' is nothing that can be plugged in; `plugs` lists what there is", plug.model),
-    };
-    if let Some(role) = plug.wires.keys().find(|role| !model.roles.is_empty() && !model.roles.contains(&role.as_str())) {
-        bail!("{} has no wire {role}. It has: {}", model.name, model.roles.join(", "));
-    }
-    Ok(())
 }
 
 fn stem(path: &Path) -> String {
@@ -401,8 +384,6 @@ mod tests {
         assert!(parse("[board]").contains("needs a schematic"));
         let only_board = Harness::parse("[board]\npcb = \"a.kicad_pcb\"", Path::new("/x/board.toml"), 0).unwrap();
         assert_eq!((only_board.pcb.as_path(), only_board.schematic.as_os_str().len()), (Path::new("/x/a.kicad_pcb"), 0));
-        assert!(parse("[board]\nschematic = \"a\"\n[plugs.X]\nmodel = \"Toaster\"").contains("nothing that can be plugged in"));
-        assert!(parse(&MAIN.replace("GND = ", "GROUND = ")).contains("has no wire GROUND"));
         assert!(parse(&MAIN.replace("wires = ", "wire = ")).contains("unknown field `wire`"));
         let program = |text: &str| parse(&format!("{MAIN}\n[program.U2]\nfile = \"top.bin\"\n{text}"));
         assert!(program("into = \"U4\"\nover = \"U6\"").contains("choose one"));
