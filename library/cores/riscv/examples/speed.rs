@@ -1,5 +1,5 @@
-//! Runs a program linked for 0x8000_0000 with 16 MB of RAM until it writes to 0x1000_0008, and says how long that took on the
-//! simulated core and here. Bytes written to 0x1000_0000 go to the terminal.
+//! Runs a program linked for `0x8000_0000` with 16 MB of RAM until it writes to `0x1000_0008`, and says how long that took on the
+//! simulated core and here. Bytes written to `0x1000_0000` go to the terminal.
 //!
 //! `cargo run --profile fast -p riscv --example speed -- PROGRAM.bin [c3]`
 //! `TIMING=1,1,1,1,0` tries other figures: branch, jump, jump to a register, load, multiplication.

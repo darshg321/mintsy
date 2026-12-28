@@ -164,7 +164,7 @@ fn the_cpu_moves_pins_directly() {
     let mut bench = Bench::new(&[]);
     bench.write(GPIO + 0x554 + 4 * 10, 28 + 3); // cpu_gpio_out3
     bench.write(0x6000_9004 + 4 * 10, 1 << 12 | 1 << 9);
-    bench.write(GPIO + 0x154 + 4 * 28, 1 << 6 | 10); // cpu_gpio_in0
+    bench.write(GPIO + 0x154 + 4 * 28, 1 << 6 | 0xA); // cpu_gpio_in0
     let Bench(soc, mem) = &mut bench;
     assert!(soc.csr_write(mem, 0, 0x805, 1 << 3, 0) && soc.csr_write(mem, 0, 0x803, 1 << 3, 0));
     bench.run(1);

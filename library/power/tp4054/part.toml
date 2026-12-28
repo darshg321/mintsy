@@ -1,0 +1,47 @@
+name = "TP4054"
+description = "800 mA linear Li-ion charger, SOT-23-5"
+manufacturer = "NanJing Top Power ASIC"
+parts = ["TP4054-42-SOT25-R", "TP4054-42-SOT25R", "TP4054"]
+lcsc = ["C32574"]
+status = "tested"
+leaves_out = "die temperature: with an empty cell a hot chip gives less than the set current; the voltage at PROG that shows the current; the 20 uA at CHRG after charging"
+model = "LinearCharger"
+
+[[datasheet]]
+title = "TP4054"
+url = "https://datasheet.lcsc.com/datasheet/pdf/0b076ddf91114449998aff7a9f06b7d9.pdf?productCode=C32574"
+sha256 = "89bb8e97428a70bc38908bdc1d761ab90c92fdbef8072b96556a6f77ebc1692a"
+
+[functions]
+VCC = ["VIN", "IN"]
+GND = ["VSS"]
+BAT = ["VBAT"]
+CHRG = ["STAT", "CHRGb"]
+
+[rules]
+vin_min = { value = 3.6, page = 3, source = "electrical characteristics, VUV, typical", quote = "VUV VCC 欠压闭锁门限 从 VCC 低至高 ● 3.4 3.6 3.8 V" }
+lockout_hysteresis = { value = 0.2, page = 3, source = "electrical characteristics, VUVHYS, typical", quote = "VCC 欠压闭锁迟滞 ● 150 200 300 mV" }
+detect_volts = { value = 0.1, page = 3, source = "electrical characteristics, VASD, rising, typical", quote = "VCC-VBAT 闭锁门限电压 VCC 从低到高 60 100 140 mV" }
+detect_stop = { value = 0.03, page = 3, source = "electrical characteristics, VASD, falling, typical", quote = "VCC 从高到低 5 30 50 mV" }
+input_max = { value = 10.0, page = 2, source = "absolute maximum ratings", quote = "-0.3V～10V" }
+battery_max = { value = 7.0, page = 2, source = "absolute maximum ratings", quote = "BAT：-0.3V～7V" }
+volts = { value = 4.2, page = 2, source = "features", quote = "4.2V 预设充电电压" }
+fast_from = { value = 2.9, page = 3, source = "electrical characteristics, VTRIKL, typical", quote = "VBAT 上升 2.8 2.9 3.0 V" }
+charge_factor = { value = 1000, page = 4, source = "electrical characteristics, start-up time", quote = "IBAT=1000V/RPROG" }
+amps_max = { value = 0.8, page = 2, source = "features", quote = "高达 800mA 的可编程充电电流" }
+program_off = { value = 1080000, page = 6, source = "pin functions, PROG", quote = ["2.5μA 电流", "2.70V"], derived = "2.70 V / 2.5 uA: a larger resistor lets PROG rise to the voltage that switches the charger off" }
+precharge_share = { value = 0.25, page = 3, source = "electrical characteristics, ITRIKL, typical", quote = ["VBAT<VTRIKL,RPROG=10K ● 15 25 35 mA", "RPROG=10K，电流模式 ● 90 100 110 mA"], derived = "25 mA / 100 mA" }
+done_share = { value = 0.1, page = 3, source = "electrical characteristics, ITERM, typical", quote = "RPROG=10K ● 8 10 12 mA", derived = "10 mA of 100 mA" }
+recharge_drop = { value = 0.15, page = 4, source = "electrical characteristics, typical", quote = "VFLOAT-VRECHRG 100 150 200 mV" }
+switch_ohms = { value = 0.65, page = 4, source = "electrical characteristics, RON, typical", quote = "650", derived = "650 mΩ" }
+supply_amps = { value = 0.00015, page = 3, source = "electrical characteristics, ICC while charging, typical", quote = "RPROG=10K ● 150 500 μA" }
+
+[[package]]
+footprint = ["*SOT-23-5*", "*SOT23-5*", "*SOT-25*"]
+page = 6
+source = "pin functions"
+quote = ["CHRG（引脚 1）", "GND（（引脚 2））", "BAT（（引脚 3）", "VCC（引脚 4）", "（引脚 5）"]
+pads = { 1 = "CHRG", 2 = "GND", 3 = "BAT", 4 = "VCC", 5 = "PROG" }
+
+[[match]]
+when = [{ id = ["TP4054*"] }]

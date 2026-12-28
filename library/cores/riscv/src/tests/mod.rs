@@ -76,6 +76,6 @@ impl Bus for Device {
     }
     // the highest number first, to tell it from the default
     fn claim(&mut self, _: usize, pending: u32) -> u32 {
-        31 - pending.leading_zeros()
+        pending.ilog2()
     }
 }

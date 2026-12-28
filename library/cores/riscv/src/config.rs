@@ -25,6 +25,7 @@ impl Isa {
     /// More compressed instructions.
     pub const ZCB: Self = Self(1 << 8);
 
+    #[must_use]
     pub const fn with(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }
