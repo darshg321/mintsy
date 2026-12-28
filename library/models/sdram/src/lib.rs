@@ -307,7 +307,7 @@ fn report(ctx: &mut Ctx, fault: Fault) {
         Fault::Open => "opens a row in a bank that still has one open".to_string(),
         Fault::Busy => "refreshes it or sets its mode while a row is open".to_string(),
         Fault::NoMode => "reads or writes before its mode register has been set".to_string(),
-        Fault::BadMode(value) => format!("sets a mode that it does not have, {value:03X}"),
+        Fault::BadMode(value) => format!("reads or writes in a mode that it does not have, {value:03X}"),
     };
     ctx.report(Severity::Error, Kind::Signal, &[&name], || format!("the controller of {name} {what}"));
 }

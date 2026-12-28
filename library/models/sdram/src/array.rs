@@ -92,6 +92,8 @@ pub struct Array {
     cells: BTreeMap<(usize, u32), Box<[u16]>>,
     open: [Option<u32>; 4],
     pub mode: Option<Mode>,
+    /// What was written to the mode register last, if that is no mode of this chip.
+    bad_mode: Option<u32>,
     read: Option<Burst>,
     write: Option<Burst>,
     /// Words on their way to the outputs: what shows after the last edge, after the next one, and so on.
@@ -102,7 +104,17 @@ pub struct Array {
 
 impl Array {
     pub fn new(shape: Shape) -> Self {
-        Self { shape, cells: BTreeMap::new(), open: [None; 4], mode: None, read: None, write: None, pipe: [None; 4], mask: 0 }
+        Self {
+            shape,
+            cells: BTreeMap::new(),
+            open: [None; 4],
+            mode: None,
+            bad_mode: None,
+            read: None,
+            write: None,
+            pipe: [None; 4],
+            mask: 0,
+        }
     }
     pub fn open_rows(&self) -> [Option<u32>; 4] {
         self.open
@@ -130,7 +142,7 @@ impl Array {
             }
             Command::Read | Command::Write => {
                 if self.mode.is_none() {
-                    fault(Fault::NoMode);
+                    fault(self.bad_mode.map_or(Fault::NoMode, Fault::BadMode));
                 }
                 // either one ends a burst that is under way
                 (self.read, self.write) = (None, None);
@@ -162,7 +174,7 @@ impl Array {
                     fault(Fault::Busy);
                 }
                 if sample.command == Command::Mode {
-                    self.set_mode(sample.address, &mut fault);
+                    self.set_mode(sample.address);
                 }
             }
             Command::Stop => (self.read, self.write) = (None, None),
@@ -211,7 +223,8 @@ impl Array {
         }
         None
     }
-    fn set_mode(&mut self, value: u32, fault: &mut impl FnMut(Fault)) {
+    /// A wrong one is no fault as long as nobody relies on it: a controller may set the right one afterwards.
+    fn set_mode(&mut self, value: u32) {
         let length = match value & 7 {
             code @ 0..=3 => Some(1 << code),
             7 => Some(self.shape.columns),
@@ -219,7 +232,7 @@ impl Array {
         };
         let latency = Some((value >> 4 & 7) as usize).filter(|latency| LATENCIES.contains(latency));
         let (Some(length), Some(latency)) = (length, latency) else {
-            fault(Fault::BadMode(value));
+            (self.mode, self.bad_mode) = (None, Some(value));
             return;
         };
         let (interleaved, single_writes) = (value >> 3 & 1 == 1, value >> 9 & 1 == 1);
@@ -334,6 +347,9 @@ mod tests {
             send(Command::Read, 0, 1 << 10, 0),
             send(Command::Read, 0, 0, 0),
             send(Command::Mode, 0, 0x55, 0),
+            send(Command::Mode, 0, 0x55, 0),
+            send(Command::Activate, 0, 1, 0),
+            send(Command::Write, 0, 0, 0),
         ] {
             array.edge(&sample, |fault| faults.push(fault));
         }

@@ -103,8 +103,47 @@ impl Walker {
             stride,
         }
     }
+    /// Do its edges go up and down in turn, or only up?
+    pub(crate) fn is_double(&self) -> bool {
+        self.stride == 1
+    }
     pub fn goes_up(&self) -> bool {
         self.index.is_multiple_of(2) == self.beat.rising
+    }
+    /// Leaves out the edges up to `last`.
+    fn leave_out(&mut self, last: Ns) {
+        if self.step_rest == 0 && self.next <= last {
+            let count = (last - self.next) / self.step.max(1) + 1;
+            self.next += count * self.step;
+            self.index += count * self.stride;
+        }
+        while self.next <= last {
+            self.advance();
+        }
+    }
+    /// Goes through the edges up to `last`, as many as there is room for in `times`, and returns how many.
+    pub(crate) fn fill(&mut self, times: &mut [Ns], last: Ns) -> usize {
+        if self.step_rest != 0 {
+            let mut count = 0;
+            for time in times {
+                if self.next > last {
+                    break;
+                }
+                *time = self.next;
+                count += 1;
+                self.advance();
+            }
+            return count;
+        }
+        // whole nanoseconds from one to the next
+        let left = last.checked_sub(self.next).map_or(0, |left| left / self.step.max(1) + 1);
+        let count = left.min(times.len() as u64) as usize;
+        for (index, time) in times[..count].iter_mut().enumerate() {
+            *time = self.next + index as Ns * self.step;
+        }
+        self.next += count as Ns * self.step;
+        self.index += count as u64 * self.stride;
+        count
     }
     #[inline]
     pub fn advance(&mut self) {
@@ -245,8 +284,8 @@ impl Sources {
         for source in &mut self.list {
             let was_planned = std::mem::take(&mut source.is_planned);
             let (Some(walker), Some(last)) = (&mut source.walker, last) else { continue };
-            while was_planned && walker.next <= last {
-                walker.advance();
+            if was_planned {
+                walker.leave_out(last);
             }
         }
     }
@@ -282,14 +321,15 @@ impl Sources {
         self.ticks.clear();
         let mut steps = 0;
         // one clock alone, as it is with most designs
-        if let [(input, walker)] = &mut self.heads[..] {
-            let input = *input as u32;
-            while steps < waves.length() && walker.next <= known {
-                self.ticks.push(Tick { time: walker.next, input, up: walker.goes_up() });
-                walker.advance();
-                steps += 1;
+        if let [(input, walker)] = &mut self.heads[..]
+            && waves.can_lay_one(*input, walker)
+        {
+            if !waves.lay_one(*input, walker, known) {
+                return None;
             }
-            self.heads.clear();
+            lay(waves);
+            waves.compute(&self.left_out);
+            return waves.last_time();
         }
         while let Some(time) = self.heads.iter().map(|(_, walker)| walker.next).min() {
             if steps == waves.length() || time > known {
@@ -418,6 +458,31 @@ mod tests {
     }
 
     /// 25.125 MHz has a period of 39.8 ns: after a million periods the walk must still be on the exact time.
+    #[test]
+    fn many_edges_at_once_are_the_same_as_one_after_the_other() {
+        // 40 ns, 4 ns and 39.7 ns, both edges and only the rising ones
+        for (hertz, divider) in [(25_000_000, 1), (250_000_000, 1), (25_175_000, 1), (1_000_000_000, 7)] {
+            for (rising, rising_only) in [(true, true), (true, false), (false, true), (false, false)] {
+                let beat = Beat { start: 1_003, rising, rate: Rate::new(hertz, divider) };
+                let mut slow = Walker::new(beat, 5_000, rising_only);
+                let (mut fast, mut gone) = (slow, slow);
+                for (room, last) in [(255, 9_000), (10, 20_000), (255, Ns::MAX), (3, 5_000)] {
+                    let mut times = vec![0; room];
+                    let count = fast.fill(&mut times, last);
+                    for time in &times[..count] {
+                        assert_eq!((slow.next, slow.goes_up()), (*time, if rising_only { true } else { slow.goes_up() }));
+                        slow.advance();
+                    }
+                    assert!(count == room || slow.next > last, "{count} of {room}");
+                    assert_eq!((fast.next, fast.goes_up(), fast.rest), (slow.next, slow.goes_up(), slow.rest));
+                    if count > 0 {
+                        gone.leave_out(times[count - 1]);
+                    }
+                    assert_eq!((gone.next, gone.goes_up(), gone.rest), (slow.next, slow.goes_up(), slow.rest));
+                }
+            }
+        }
+    }
     #[test]
     fn walking_never_drifts() {
         for (hertz, divider) in [(48_000_000, 1), (25_125_000, 1), (10_000, 1), (12_000_000 * 67, 8 * 4), (1_000_000_007, 13)] {

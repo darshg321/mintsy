@@ -21,6 +21,7 @@ mod plan;
 mod wave;
 
 use crate::circuit::Role;
+use crate::edges::Walker;
 use crate::model::Model;
 use crate::streams::Streams;
 use board::Ns;
@@ -663,6 +664,48 @@ impl<M: Model> Waves<M> {
     pub fn plan(&mut self, ticks: &[Tick], left_out: &[u32]) {
         self.lay(ticks);
         self.compute(left_out);
+    }
+    /// Can `lay_one` do this clock? Its level has to be the one before its next edge.
+    pub(crate) fn can_lay_one(&self, input: usize, clock: &Walker) -> bool {
+        let Input { signal, clock: edges, is_read, .. } = self.inputs[input];
+        let is_heard = is_read || edges.falling.is_some();
+        !is_heard || (clock.is_double() && self.wave[signal as usize].bit(self.here) != clock.goes_up())
+    }
+    /// The same as `lay` for one clock alone, up to this time, without a look at each of its edges. False without any.
+    pub(crate) fn lay_one(&mut self, input: usize, clock: &mut Walker, until: Ns) -> bool {
+        if self.here >= self.steps {
+            self.length = (self.length * 2).min(STEPS);
+        }
+        self.commit();
+        let (first_up, is_double) = (clock.goes_up(), clock.is_double());
+        self.steps = clock.fill(&mut self.times[..self.length], until);
+        if self.steps == 0 {
+            return false;
+        }
+        self.is_planned = true;
+        self.last_step = None;
+        let steps = Wave::first(self.steps);
+        // every second one from the first or from the second on
+        let ups = match (is_double, first_up) {
+            (false, _) => steps,
+            (true, true) => steps & Wave::HIGH.flipped(0xAAAA_AAAA_AAAA_AAAA),
+            (true, false) => steps & Wave::HIGH.flipped(0x5555_5555_5555_5555),
+        };
+        if self.streams.clock == Some(input) {
+            self.stream_steps = steps;
+        }
+        let Input { signal, clock, is_read, .. } = self.inputs[input];
+        if is_read || clock.falling.is_some() {
+            self.ticked.push(input as u32);
+            self.store(signal, Wave::toggle(!first_up, steps));
+        }
+        for (domain, own) in [(clock.rising, ups), (clock.falling, steps & !ups)] {
+            if let Some(domain) = domain.filter(|_| !own.is_low()) {
+                self.domains[domain as usize].steps = own;
+                self.started.push(domain);
+            }
+        }
+        true
     }
     /// The first half of `plan`: the steps and the clocks.
     pub(crate) fn lay(&mut self, ticks: &[Tick]) {
