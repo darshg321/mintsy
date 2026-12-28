@@ -9,7 +9,7 @@ fn main() -> Result<(), String> {
     for board in std::env::args().skip(1) {
         let desk = Desk::new(Keep::Here, None);
         let given = |value: Value| if let Value::Object(map) = value { map } else { Map::new() };
-        desk.call("load", given(json!({ "board": board })))?;
+        desk.call("load", given(json!({ "board": board, "temporary": true })))?;
         desk.call("run", given(json!({ "seconds": 0.5 })))?;
         let live = desk.session().ok_or("no session")?.1.live();
         for part in &live.spec.parts {

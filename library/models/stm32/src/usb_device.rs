@@ -6,7 +6,7 @@ use crate::chip::line;
 use crate::events::{NEVER, slot};
 use crate::soc::Soc;
 use board::{Control, Ns, UsbFunction};
-use otg::{Controller, Token, Wire};
+use otg::wire::{Gadget, Token, Wire};
 
 const ENDPOINTS: usize = 8;
 const FRAME_NS: Ns = 1_000_000;
@@ -122,7 +122,7 @@ impl Device {
     }
 }
 
-impl Controller for Device {
+impl Gadget for Device {
     fn pulled_up(&self) -> bool {
         self.is_pulled && self.cntr & (FRES | PDWN) == 0
     }

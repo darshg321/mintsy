@@ -129,7 +129,7 @@ fn a_program_goes_into_the_memory_it_is_meant_for() {
     assert_eq!(machine.board().contents("U3").unwrap()[0xFFF..0x1005], [0xFF, 1, 2, 3, 4, 0xFF]);
     machine.run_for(1_000).unwrap();
     let error = Machine::new(&board, models, &[into("U3", 0xFF_FFFE)]).err().unwrap();
-    assert!(error.contains("U3 has only 16777216"), "{error}");
+    assert!(error.contains("U3: ") && error.contains("only 16777216"), "{error}");
     let mut machine = Machine::new(&board, models, &[into("U9", 0)]).unwrap();
     assert!(codes(&mut machine).contains(&"program"));
     let missing = Program { file: "/nowhere/x.bin".into(), ..into("U3", 0) };

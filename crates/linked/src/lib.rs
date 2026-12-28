@@ -28,6 +28,7 @@ const MODULES: &[&Module] = &[
     &analog_video::MODULE,
     &vga_monitor::MODULE,
     &stm32::MODULE,
+    &rp2040::MODULE,
     &esp32s3::MODULE,
     &ice40::MODULE,
 ];
