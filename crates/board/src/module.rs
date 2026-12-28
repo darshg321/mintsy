@@ -77,7 +77,7 @@ impl Module {
 macro_rules! module {
     ($(parts: { $($part:expr => $new_part:expr),* $(,)? })? $(,)? $(processors: { $($chip:expr => $new_chip:expr),* $(,)? })? $(,)?) => {
         /// What the loader looks for. The name ends in that of the crate, because tests link several of them into one program.
-        // Not in the tests of the crate itself: they may link it a second time, among all models, and two of a name do not link.
+        /// The unit tests of a module get no such name: they may link all modules, and with them this one a second time.
         #[allow(unsafe_code)]
         #[cfg_attr(not(test), unsafe(export_name = concat!("boardsim_module_", env!("CARGO_PKG_NAME"))))]
         pub static MODULE: $crate::Module = $crate::Module::new(
