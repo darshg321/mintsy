@@ -486,6 +486,10 @@ impl Fabric {
         self.settle();
     }
     /// What happened to the pins of a processor since it last asked, in the order it happened.
+    /// Highest voltage that an input reads as low, and lowest that it reads as high. Without it they are those of 3.3 V logic.
+    pub fn set_thresholds(&mut self, pin: PinId, vil_max: f64, vih_min: f64) {
+        self.core.set_thresholds(pin, vil_max, vih_min);
+    }
     pub fn take_events(&mut self, processor: PartId) -> Vec<PinEvent> {
         self.core.events_of(processor).map_or_default(std::mem::take)
     }
@@ -744,7 +748,9 @@ impl Fabric {
         for index in self.core.solver.net_pins.range(net) {
             let id = self.core.solver.net_pins.at(index);
             let Pin { watched, part, net: own, .. } = self.core.pins[id as usize];
-            if watched && own == net && self.core.part_info[part.0 as usize].powered {
+            let part_info = &self.core.part_info[part.0 as usize];
+            // a capacitor has no supply that it could lack
+            if watched && own == net && (part_info.powered || part_info.rails.is_empty()) {
                 self.call(part.0 as usize, |part, ctx| part.on_volts(ctx, PinId(id), volts));
             }
         }
