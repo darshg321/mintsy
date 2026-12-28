@@ -297,7 +297,7 @@ mod tests {
         assert!(parse("[board]").contains("needs a schematic"));
         let only_board = Harness::parse("[board]\npcb = \"a.kicad_pcb\"", Path::new("/x/board.toml"), 0).unwrap();
         assert_eq!((only_board.pcb.as_path(), only_board.schematic.as_os_str().len()), (Path::new("/x/a.kicad_pcb"), 0));
-        assert!(parse("[board]\nschematic = \"a\"\n[plugs.X]\nmodel = \"Toaster\"").contains("not a plug-in model"));
+        assert!(parse("[board]\nschematic = \"a\"\n[plugs.X]\nmodel = \"Toaster\"").contains("nothing that can be plugged in"));
         assert!(parse(&MAIN.replace("GND = ", "GROUND = ")).contains("has no wire GROUND"));
         assert!(parse(&MAIN.replace("wires = ", "wire = ")).contains("unknown field `wire`"));
         let program = |text: &str| parse(&format!("{MAIN}\n[program.U2]\nfile = \"top.bin\"\n{text}"));
