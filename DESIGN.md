@@ -402,6 +402,10 @@ ctx.report(Severity::Warning, Kind::Limits, &[&name, &net], || {
   evidence, not the exact mistake or its repair. A plain `String` is a story without evidence.
 - A supply that leaves parts without power is reported by the board itself (`supplies.rs`), once per net, and every finding about
   parts behind it gets it as its `cause`.
+- **Good boards take their time.** Capacitors on enable pins, gates and resets are simulated, so these voltages rise slowly, and gates float until the firmware has set up its pins. A state
+  that every start passes through is judged only after it has lasted (half a second for supplies and enable pins, a second for gates and inputs).
+- A supply that a working chip keeps switched off is a note, not a warning: `Part::held_off_by` names the gate or enable pin that holds a part off, and `Fabric::inspect` follows it, over
+  resistors and further transistors, to a processor or an output. A supply that is off because of the wiring stays a warning.
 - Tests ask for the kind at the right part or net: `finding.brief() == "silent U3"`.
 - What an unknown part might do is no mistake of the board. A finding about a supply that such a part may make, or a pin that it may hold,
   gets the note "not in the library" as its `cause`, and only that note is shown (`board/src/unknown.rs`). It goes by the pin types of the
@@ -472,6 +476,7 @@ and bit-banging firmware move single pins. The fabric translates both ways, so t
   start again, stop, ACK) and for UART: a pin that `listen`s hears characters from edges.
 - A byte transfer, a character or a burst turns into edges at the right times on wires where a pin asked for them with
   `want_edges` (everything) or `want_bits` (only SPI and I2C bytes): a processor's plain input pin, an FPGA, a logic chip.
+  A shift register that says so (`Part::takes_bits`) gets a byte of an SPI master in one piece through `on_bits`, also behind another one, unless somebody else on its wires has to hear the edges.
   Boards without such pins pay one comparison.
 - Bytes and characters are handed over when they end, so their edges come one byte late, at the pace of the bus, and what the
   same chip does next (raise a chip select) comes behind them. `PinEvent::at` may therefore lie ahead, by a byte or, when a
