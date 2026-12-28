@@ -1,7 +1,7 @@
 //! What lines do to their neighbours: crosstalk, on digital inputs and on analog ones.
 use crate::circuit::{Class, Role, plain};
 use crate::numbers::Numbers;
-use crate::signals::{DRIVER, INPUT, SWING};
+use crate::signals::{DRIVER, INPUT, SWING, is_clock};
 use crate::{Area, Basis, Place, Remark, Sure, Verdict};
 use kicad::layout::NetId;
 use physics::wiring::{Pin, Wiring};
@@ -28,6 +28,42 @@ struct Hit {
     victim: usize,
     from: NetId,
     is_analog: bool,
+    /// Whether each edge at the input does something by itself.
+    is_trigger: bool,
+}
+
+/// Lines that run beside others for less than this, in millimetres, cannot give them a tenth of their swing.
+const LONG: f64 = 8.0;
+
+/// Over what length other signal lines run close beside a net on the same layer.
+fn beside(numbers: &Numbers, net: NetId) -> f64 {
+    const CLOSE: f64 = 0.5;
+    let board = numbers.board;
+    let mut length = 0.0;
+    for track in board.circuit.nets[net].tracks.iter().map(|track| &board.layout.tracks[*track]) {
+        let shape = track.shape();
+        let near = board.pieces.near(track.layer, &shape.bounds, CLOSE).map(|index| &board.pieces.all[index]);
+        let others = near.filter(|piece| {
+            let is_line =
+                matches!(piece.what, crate::pieces::What::Track(_)) && board.circuit.role(piece.net) == Some(Role::Signal);
+            is_line && piece.net != Some(net) && piece.shape.gap(&shape, CLOSE).is_some()
+        });
+        let longest = others
+            .map(|piece| {
+                let (from, to) = (piece.shape.points()[0], piece.shape.points()[piece.shape.points().len() - 1]);
+                from.distance(to)
+            })
+            .fold(0.0, f64::max);
+        length += longest.min(track.length());
+    }
+    length
+}
+
+/// Clocks, resets, interrupts and selects act on every edge; data is only read when it has settled.
+fn is_trigger(numbers: &Numbers, net: NetId) -> bool {
+    const WORDS: [&str; 10] = ["RST", "RESET", "NRST", "IRQ", "INT", "CS", "NSS", "SS", "LATCH", "EN"];
+    let name = plain(&numbers.board.layout.nets[net]).to_uppercase();
+    is_clock(numbers, net) || name.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| WORDS.contains(&word))
 }
 
 pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
@@ -36,31 +72,36 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
     let nets: Vec<NetId> = (0..board.circuit.nets.len())
         .filter(|net| board.circuit.nets[*net].role == Role::Signal && !board.circuit.nets[*net].tracks.is_empty())
         .collect();
-    let pins = nets.iter().flat_map(|net| &board.circuit.nets[*net].pads).map(|pad| Pin { pad: *pad, farad: INPUT, ohms: None });
+    // every line but the one that jumps is held by the pin that drives it, or by its pull resistor
+    let driver = |net: NetId| board.circuit.nets[net].pads.iter().copied().find(|pad| is_active(pad));
+    let holds = |net: NetId| if numbers.edge(net) > EDGE * 5.0 { PULLED } else { HELD };
+    let pins = nets.iter().flat_map(|net| {
+        let driver = driver(*net);
+        let pads = board.circuit.nets[*net].pads.iter();
+        pads.map(move |pad| Pin { pad: *pad, farad: INPUT, ohms: (Some(*pad) == driver).then(|| holds(*net)) })
+    });
     let pins: Vec<Pin> = pins.collect();
     if pins.is_empty() {
         return;
     }
     let wiring = Wiring::new(numbers.lines, &nets, &pins, &[]);
     let mut hits: Vec<Hit> = Vec::new();
-    // every other line is held by the pin that drives it, or by its pull resistor
-    let held = nets.iter().filter_map(|net| {
-        let pad = board.circuit.nets[*net].pads.iter().find(|pad| is_active(pad))?;
-        Some((*net, *pad, if numbers.edge(*net) > EDGE * 5.0 { PULLED } else { HELD }))
-    });
-    let held: Vec<(NetId, usize, f64)> = held.collect();
     for net in &nets {
-        let pads = &board.circuit.nets[*net].pads;
         // a line whose value counts does not jump by itself
-        if is_analog(numbers, *net) || numbers.edge(*net) > EDGE * 5.0 {
+        if is_analog(numbers, *net) || numbers.edge(*net) > EDGE * 5.0 || beside(numbers, *net) < LONG {
             continue;
         }
-        let Some(driver) = pads.iter().find(|pad| is_active(pad)) else { continue };
-        let others: Vec<(usize, f64)> = held.iter().filter(|own| own.0 != *net).map(|own| (own.1, own.2)).collect();
-        let Some(answer) = wiring.answer(*driver, DRIVER, EDGE, &others) else { continue };
+        let Some(driver) = driver(*net) else { continue };
+        let Some(answer) = wiring.answer(driver, DRIVER, EDGE, &[]) else { continue };
         for victim in answer.victims.iter().filter(|victim| is_active(&victim.pad)) {
             let volts = victim.volts.iter().map(|volts| f64::from(volts.abs())).fold(0.0, f64::max) * SWING;
-            hits.push(Hit { volts, victim: victim.pad, from: *net, is_analog: is_analog(numbers, victim.net) });
+            hits.push(Hit {
+                volts,
+                victim: victim.pad,
+                from: *net,
+                is_analog: is_analog(numbers, victim.net),
+                is_trigger: is_trigger(numbers, victim.net),
+            });
         }
     }
     for (is_analog, room) in [(false, DIGITAL), (true, ANALOG)] {
@@ -79,7 +120,10 @@ fn remark(numbers: &Numbers, hits: &[&Hit], worst: &Hit, is_analog: bool, room: 
         let nets = [Some(hit.from), pad.net].into_iter().filter_map(|net| board.net(net)).collect();
         Place { parts: vec![board.pad_name(pad)], nets, value: Some((hit.volts * 1e3).round() / 1e3), ..Place::at(pad.at) }
     };
-    let over = hits.iter().filter(|hit| hit.volts > room).count();
+    // what is too much only matters at once where an edge does something
+    let strong = hits.iter().filter(|hit| hit.volts > room);
+    let triggers = strong.clone().filter(|hit| hit.is_trigger).count();
+    let over = strong.count();
     let from = &board.layout.nets[worst.from];
     let area = if is_analog { Area::Analog } else { Area::Signals };
     let (rule, kind) = if is_analog { ("analog-coupling", "analog inputs") } else { ("crosstalk", "inputs") };
@@ -99,11 +143,16 @@ fn remark(numbers: &Numbers, hits: &[&Hit], worst: &Hit, is_analog: bool, room: 
             format!(
                 "An edge on {from} puts {shown} on the input for some nanoseconds; a reading taken just then is wrong by that much."
             )
+        } else if triggers > 0 {
+            format!(
+                "An edge on {from} puts {shown} on an input. Inputs that act on every edge (clocks, resets, selects) are among them, {triggers} in \
+                 all: with a little noise beside it that is an edge nobody has sent."
+            )
         } else {
-            format!("An edge on {from} puts {shown} on the input; with a little noise beside it that is an edge nobody has sent.")
+            format!("An edge on {from} puts {shown} on an input. All of them are data lines, which settle before they are read.")
         };
         // an analog input is read rarely and mostly has a capacitor; whether it matters is for the owner to say
-        Remark::new(rule, area, if is_analog { Verdict::Minor } else { Verdict::Worth }, title, why).improve(
+        Remark::new(rule, area, if is_analog || triggers == 0 { Verdict::Minor } else { Verdict::Worth }, title, why).improve(
             "Move the lines apart where they run side by side, put ground between or right below, or make the edges slower.",
         )
     };
@@ -112,5 +161,14 @@ fn remark(numbers: &Numbers, hits: &[&Hit], worst: &Hit, is_analog: bool, room: 
         .counts(if is_analog { "a step of 10 bits" } else { "room of an input" }, room, "V")
         .sure(Sure::Rough, Basis::Computed)
         .source("coupled lines of the drawn copper, edges of 1 ns from a pin of 30 ohm; LearnEMC (T. Hubing), EMC Design Myths, on the 3W rule")
-        .places(hits.iter().take(over.max(1)).map(|hit| place(hit)).collect())
+        .places(shown_first(hits, over.max(1), triggers > 0).into_iter().map(place).collect())
+}
+
+/// Those that count first, each by strength.
+fn shown_first<'a>(hits: &[&'a Hit], over: usize, triggers: bool) -> Vec<&'a Hit> {
+    let mut shown: Vec<&Hit> = hits.iter().take(over).copied().collect();
+    if triggers {
+        shown.sort_by_key(|hit| !hit.is_trigger);
+    }
+    shown
 }

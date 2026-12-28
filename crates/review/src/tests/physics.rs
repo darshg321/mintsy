@@ -156,9 +156,9 @@ fn neighbours_that_couple() {
                 + &part(&format!("U{name}2"), "Package:Q", (70.0, y), &[net, "", ""])
         };
         see(&(ground()
-            + &ends("A", "1", 20.0)
+            + &ends("SCK", "1", 20.0)
             + &ends("B", "2", 20.0 + distance)
-            + &line("A", (10.0, 20.0), (70.0, 20.0), 0.2)
+            + &line("SCK", (10.0, 20.0), (70.0, 20.0), 0.2)
             + &line("B", (10.0, 20.0 + distance), (70.0, 20.0 + distance), 0.2)))
     };
     assert_eq!(verdict(&beside(0.35), "crosstalk"), Some(Verdict::Worth), "0.15 mm apart for 60 mm, 1.5 mm above the ground");
