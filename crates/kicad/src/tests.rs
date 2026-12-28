@@ -290,7 +290,7 @@ fn harness_overrides_win_over_the_library() {
 fn with_programs(chips: &[&str], firmware: Option<&str>, programs: &[&str]) -> Result<Built> {
     let (mut harness, netlist) = demo();
     let model = |model: &str| Override { model: Some(model.to_owned()), ..Override::default() };
-    harness.overrides.extend(chips.iter().map(|chip| ((*chip).to_owned(), model("STM32F405"))));
+    harness.overrides.extend(chips.iter().map(|chip| ((*chip).to_owned(), model("STM32"))));
     harness.firmware = firmware.map(PathBuf::from);
     let program =
         |chip: &&str| ((*chip).to_owned(), Program { processor: (*chip).into(), file: "own.bin".into(), ..Program::default() });

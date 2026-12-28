@@ -47,6 +47,8 @@ pub(crate) struct Scs {
     pub fpcar: u32,
     pub fpdscr: u32,
     pub systick: SysTick,
+    /// What the maker of the chip has put at 0xE004_2000.
+    pub device_id: u32,
     actlr: u32,
     demcr: u32,
     dwt_control: u32,
@@ -86,6 +88,7 @@ impl Scs {
             fpcar: 0,
             fpdscr: 0,
             systick: SysTick::new(),
+            device_id: 0,
             actlr: 0,
             demcr: 0,
             dwt_control: 0,
@@ -243,8 +246,7 @@ impl Cpu {
             0xE000_EF3C => scs.fpdscr,
             0xE000_EF40 => 0x1011_0021,
             0xE000_EF44 => 0x1100_0011,
-            // DBGMCU, on ST parts. IDCODE is that of an STM32F405 revision 1.
-            0xE004_2000 => 0x100F_6413,
+            0xE004_2000 => scs.device_id, // DBGMCU_IDCODE of ST
             0xE004_2004..=0xE004_200C => scs.storage[index + 2],
             _ => 0,
         }

@@ -26,7 +26,7 @@ const MODULES: &[&Module] = &[
     &qmc5883l::MODULE,
     &analog_video::MODULE,
     &vga_monitor::MODULE,
-    &stm32f4::MODULE,
+    &stm32::MODULE,
 ];
 
 /// From here on models come from this program and not from files. Call it before a board is loaded.

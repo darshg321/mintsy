@@ -1,6 +1,6 @@
 //! ARMv7E-M (Cortex-M4F) core. Knows nothing about any particular chip.
 //!
-//! The signatures here are the contract with `stm32f4`; see `DESIGN.md`.
+//! The signatures here are the contract with `stm32`; see `DESIGN.md`.
 //!
 //! How it is fast: flash is decoded once into 8-byte [`op::Op`]s next to the memory it came from, the hot loop
 //! in `exec` dispatches on those, plain memory is found with one table lookup, and time, interrupts and

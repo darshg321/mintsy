@@ -121,6 +121,12 @@ impl Default for Cpu {
 }
 
 impl Cpu {
+    /// A core in a chip that says this about itself at 0xE004_2000, `DBGMCU_IDCODE` of ST.
+    pub fn for_device(id: u32) -> Self {
+        let mut cpu = Self::new();
+        cpu.scs.device_id = id;
+        cpu
+    }
     pub fn new() -> Self {
         Self {
             r: [0; 16],
@@ -168,17 +174,27 @@ impl Cpu {
     /// System reset: SP and PC come from address 0, through the boot alias. Cycle and instruction counts and
     /// breakpoints survive.
     pub fn reset(&mut self, mem: &Memory) {
-        let fresh = Self::new();
+        let fresh = Self::for_device(self.scs.device_id);
         *self = Self {
             cycles: self.cycles,
             instructions: self.instructions,
             breakpoints: std::mem::take(&mut self.breakpoints),
             ..fresh
         };
+        self.enter(mem, 0);
+    }
+
+    /// Go on with the program that has its vector table here, as a bootloader does.
+    pub fn start_at(&mut self, mem: &Memory, table: u32) {
+        self.scs.vtor = table;
+        self.enter(mem, table);
+    }
+
+    fn enter(&mut self, mem: &Memory, table: u32) {
         // A bad vector shows up as a fault on the first fetch, as on the real part.
-        self.r[13] = mem.read_u32(0).unwrap_or(0) & !3;
+        self.r[13] = mem.read_u32(table).unwrap_or(0) & !3;
         self.r[14] = u32::MAX;
-        let entry = mem.read_u32(4).unwrap_or(0);
+        let entry = mem.read_u32(table + 4).unwrap_or(0);
         self.pc = entry & !1;
         self.thumb = entry & 1 != 0;
     }

@@ -3,7 +3,7 @@ use board::{Part, PartSpec, PinEvent, PinSpec};
 use serde_json::json;
 use std::path::PathBuf;
 
-/// "U1 STM32F405 PA5=/SCK VSS=GND volts:3.3"
+/// "U1 STM32 PA5=/SCK VSS=GND volts:3.3"
 fn part(line: &str) -> PartSpec {
     let mut words = line.split_whitespace();
     let mut next = || words.next().unwrap().to_owned();
@@ -16,6 +16,10 @@ fn part(line: &str) -> PartSpec {
             spec.params.insert(key.into(), serde_json::from_str(value).unwrap_or(json!(value)));
         }
     }
+    if spec.model == "STM32" {
+        linked::register();
+        spec.params.extend(library::Library::built_in().unwrap().entry("stm32f40x").unwrap().defaults());
+    }
     spec
 }
 
@@ -24,7 +28,7 @@ fn spec(lines: &[&str]) -> BoardSpec {
     let mut nets: Vec<String> = parts.iter().flat_map(|p| &p.pins).filter_map(|p| p.net.clone()).collect();
     nets.sort();
     nets.dedup();
-    let runs = |part: &&PartSpec| matches!(part.model.as_str(), "STM32F405" | "Mystery");
+    let runs = |part: &&PartSpec| matches!(part.model.as_str(), "STM32" | "Mystery");
     let processors = parts.iter().filter(runs).map(|part| part.reference.clone()).collect();
     BoardSpec { name: "test".into(), processors, nets, parts, faults: Vec::new() }
 }
@@ -56,7 +60,7 @@ impl Drop for Image {
 }
 
 const POWER: &str = "B1 Battery POS=+3V3 NEG=GND volts:3.3 ohms:0.01";
-const CHIP: &str = "STM32F405 VDD=+3V3 VDDA=+3V3 VSS=GND BOOT0=GND PB2=GND";
+const CHIP: &str = "STM32 VDD=+3V3 VDDA=+3V3 VSS=GND BOOT0=GND PB2=GND";
 const FLASH: &str = "U3 W25Q128 VCC=+3V3 GND=GND CS=/CS CLK=/SCK DI=/MOSI DO=/MISO WP=+3V3 HOLD=+3V3";
 /// Every figure the flash needs, from its library entry.
 fn flash() -> PartSpec {
