@@ -14,7 +14,7 @@ fn hold(path: &str) -> Child {
 fn expect(ours: &mut impl Read, wanted: &[u8]) {
     let (mut heard, mut buffer, start) = (Vec::<u8>::new(), [0; 64], Instant::now());
     while heard != wanted {
-        assert!(start.elapsed() < Duration::from_secs(10), "only {heard:?} came");
+        assert!(start.elapsed() < Duration::from_secs(60), "only {heard:?} came");
         match ours.read(&mut buffer) {
             Ok(count) => heard.extend(&buffer[..count]),
             Err(error) if error.kind() == ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(1)),

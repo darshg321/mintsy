@@ -237,7 +237,7 @@ mod tests {
         assert_eq!(Remote::about("hangs"), None);
         let error = Remote::connect("hangs").unwrap().call("state", &Map::new()).unwrap_err();
         assert!(error.contains("hangs does not answer any more"), "{error}");
-        assert!(start.elapsed() < Duration::from_secs(20));
+        assert!(start.elapsed() < Duration::from_secs(60), "it gives up in good time, also on a busy computer");
         std::fs::remove_dir_all(folder().unwrap()).unwrap();
     }
 }

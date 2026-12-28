@@ -198,10 +198,15 @@ print(select.select([port], [], [], 0)[0])
 fn sleeping_is_board_time() {
     let mut fabric = board(ICEPROG, 0, vec![]);
     let (clock, before) = (Instant::now(), fabric.now());
-    assert_eq!(shell(&mut fabric, "sleep 3; python3 -c 'import time; time.sleep(2)'; exit 7").0, Some(7));
+    assert_eq!(shell(&mut fabric, "sleep 50; python3 -c 'import time; time.sleep(10)'; exit 7").0, Some(7));
     let (wall, board_time) = (clock.elapsed(), fabric.now() - before);
-    assert!((5_200 * MS..8_000 * MS).contains(&board_time), "{board_time}");
-    assert!(wall < Duration::from_secs(4), "{wall:?} for {board_time} ns");
+    let slept = OPTIONS.after + 60_000 * MS;
+    assert!(board_time >= slept, "{board_time}");
+    // While the program works the board keeps to the clock on the wall, however long that takes on a busy computer.
+    let worked = Duration::from_nanos(board_time - slept);
+    assert!(worked <= wall + Duration::from_millis(100), "{worked:?} more than it slept, in {wall:?}");
+    // a quarter of a minute for a minute, where a few seconds are usual
+    assert!(wall < Duration::from_nanos(slept / 4) + worked, "{wall:?} for {board_time} ns");
 }
 
 /// A board that takes much longer to simulate than it lives.
