@@ -339,8 +339,10 @@ fn diodes_and_clamps() {
     for (entry, rule) in rules(&["DiodeArray"]).into_iter().filter(|(_, rule)| !rule.params.contains_key("junctions")) {
         let named = |key: &str| rule.when[0].id.iter().any(|id| id.contains(&format!("{{{key}}}")));
         let extra: Vec<(&str, f64)> = ["standoff", "zener"].into_iter().filter(|key| named(key)).map(|key| (key, 12.0)).collect();
+        // the middle of the breakdown range: SMAJ12 13.3 to 14.7 V (Diodes, SMAJ5.0(C)A-SMAJ200(C)A, page 3), SMBJ12 13.3 to 15.3 V
+        // (DS19002, page 3)
         let limit = if named("standoff") {
-            14.0
+            if rule.when[0].id.iter().all(|id| id.starts_with("SMBJ")) { 14.3 } else { 14.0 }
         } else if named("zener") {
             12.0
         } else {
@@ -349,7 +351,7 @@ fn diodes_and_clamps() {
         let supply = "B1 Battery POS=/V NEG=GND volts:40 ohms:0.001";
         let others = [supply, "U4 MCU VSS=GND", "R1 Resistor 1=/V 2=/OUT ohms:10000"];
         let fabric = bench(rule, &extra, &[("K", "/OUT"), ("A", "GND")], &others);
-        near(entry, "clamped", volts(&fabric, "/OUT"), limit, 0.2);
+        near(entry, "clamped", volts(&fabric, "/OUT"), limit, 0.1);
     }
 }
 
