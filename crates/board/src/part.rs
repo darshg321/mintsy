@@ -26,7 +26,8 @@ pub trait Part {
     fn on_wave(&mut self, _ctx: &mut Ctx, _pin: PinId, _wave: &Rc<Wave>) {}
     /// The byte that came back for `ctx.send_spi`.
     fn on_spi(&mut self, _ctx: &mut Ctx, _answer: u8) {}
-    /// A clock that runs by itself arrived at this pin, changed, or ended (`None`). Its edges do not come through
+    /// A clock that runs by itself arrived at this pin, changed, or ended (`None`); also right after `on_power` for those that
+    /// run already. Its edges do not come through
     /// `on_level`, unless the part asked for them with `ctx.want_edges`.
     fn on_clock(&mut self, _ctx: &mut Ctx, _pin: PinId, _clock: Option<&Clock>) {}
     /// The video signal at this pin appeared, changed or vanished. Read it with `ctx.video(pin)`.

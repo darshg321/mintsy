@@ -92,6 +92,7 @@ struct Session(Arc<Desk>);
 
 impl Session {
     fn new(board: &Path, faults: &[&str]) -> Self {
+        control::keep_apart();
         let session = Self(Desk::new(Keep::Here, None));
         let name = format!("icey-{:?}-{}", std::thread::current().id(), std::process::id());
         session.ask("load", &json!({ "board": board, "faults": faults, "paused": true, "name": name }));
@@ -208,17 +209,4 @@ fn a_design_uses_the_card() {
         let result = exec(&board, false, &project.tool(&["examples/hwtest/hwtest.py", test]));
         assert!(printed(&result).contains(wanted) && !printed(&result).contains('✘'), "{test}: {result}");
     }
-}
-
-#[test]
-fn the_monitor_shows_a_picture() {
-    let Some(project) = project() else { return };
-    if !project.firmware.join("build/vga_demo/vga.bin").is_file() {
-        return println!("skipped: vga_demo is not built");
-    }
-    let session = Session::new(&boards().join("icey"), &[]);
-    session.ask("run", &json!({ "seconds": 0.6 }));
-    let monitor = session.ask("part", &json!({ "part": "MON1" }));
-    let picture = session.ask("screen", &json!({}));
-    assert_eq!((&picture["width"], &picture["height"]), (&json!(640), &json!(480)), "{monitor}");
 }

@@ -135,8 +135,11 @@ impl Desk {
         let current = self.current().ok();
         let mut listed: Vec<Value> = Vec::new();
         for name in running() {
-            let about = about(&name);
-            listed.push(json!({ "name": name, "current": current.as_ref() == Some(&name), "board": about["board"], "page": about["page"] }));
+            let is_current = current.as_ref() == Some(&name);
+            listed.push(match Remote::about(&name) {
+                Some(about) => json!({ "name": name, "current": is_current, "board": about["board"], "page": about["page"] }),
+                None => json!({ "name": name, "current": is_current, "trouble": "its program does not answer" }),
+            });
         }
         json!({ "sessions": listed })
     }
@@ -150,7 +153,7 @@ impl Desk {
         self.choose(&name);
         let mut result = Map::new();
         result.insert("name".into(), json!(name));
-        result.insert("page".into(), about(&name)["page"].take());
+        result.insert("page".into(), Remote::about(&name).unwrap_or_default()["page"].take());
         let board = find("board").ok_or("no command board")?;
         if let Value::Object(board) = self.on_current(board, &Map::new())? {
             result.extend(board);
@@ -179,11 +182,6 @@ impl Desk {
         }
         Ok(name)
     }
-}
-
-/// What a running board says about itself: its board and its page.
-fn about(name: &str) -> Value {
-    Remote::connect(name).and_then(|remote| remote.call("sessions", &Map::new())).unwrap_or_default()
 }
 
 /// This name, or the first free one with a number.

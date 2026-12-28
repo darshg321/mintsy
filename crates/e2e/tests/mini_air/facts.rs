@@ -117,7 +117,8 @@ pub fn assert_blamed(o: &Outcome, culprits: &[&str], kind: Kind) {
     let new = new_findings(o);
     let list: Vec<String> = new.iter().map(|f| format!("{:?} {}: {}", f.severity, f.brief(), f.text())).collect();
     assert!(new.iter().any(|f| f.kind == kind && f.is_about(culprits[0])), "no {kind:?} about {}: {list:#?}", culprits[0]);
-    let blamed = |f: &Finding| culprits.iter().any(|culprit| f.is_about(culprit));
+    // what follows from another finding is shown below it
+    let blamed = |f: &Finding| f.cause.is_some() || culprits.iter().any(|culprit| f.is_about(culprit));
     let stray: Vec<_> = new.iter().zip(&list).filter(|(f, _)| !blamed(f)).map(|(_, text)| text).collect();
     assert!(stray.is_empty(), "findings that blame something else than {culprits:?}: {stray:#?}");
 }

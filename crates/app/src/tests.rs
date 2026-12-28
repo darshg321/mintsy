@@ -68,6 +68,7 @@ struct Agent {
 
 impl Agent {
     fn new() -> Self {
+        control::keep_apart();
         Self { desk: Desk::new(Keep::Here, None), id: 0 }
     }
     fn ask(&mut self, method: &str, params: &Value) -> Value {
@@ -187,6 +188,9 @@ fn an_agents_journey() {
     assert!(findings["findings"].as_array().unwrap().iter().all(|f| f["severity"] != "error"), "{findings}");
     agent.must("stop", &json!({}));
     let left = agent.must("sessions", &json!({}));
+    // boards that somebody runs on this computer are not there: all of these are of tests in this program
+    let own = |session: &Value| ["test-", "demo"].iter().any(|start| session["name"].as_str().unwrap().starts_with(start));
+    assert!(left["sessions"].as_array().unwrap().iter().all(own), "{left}");
     assert!(left["sessions"].as_array().unwrap().iter().all(|session| session["name"] != board["name"]), "{left}");
 }
 
@@ -199,6 +203,7 @@ struct Bench {
 
 impl Bench {
     fn new(name: &str) -> Self {
+        control::keep_apart();
         let demo = Demo::new(name);
         let file = "[board]\nname = \"demo\"\nschematic = \"demo.net\"\n[program.U1]\nfile = \"blink.bin\"\n\
                     [plugs.PC1]\nmodel = \"UsbHost\"\n\

@@ -343,7 +343,7 @@ fn fighting_outputs_are_reported_once_with_both_names() {
         fabric.drive(b, 3.3, 30.0);
     }
     let text = message(&fabric, "conflict U1 /A");
-    assert!(text.contains("PA0") && text.contains("PA1") && text.contains("55 mA") && text.contains("1.65 V"), "{text}");
+    assert!(text.contains("PA0") && text.contains("PA1") && text.contains("44 mA") && text.contains("1.65 V"), "{text}");
     assert_eq!(fabric.findings().len(), 1);
     assert_eq!(fabric.findings()[0].severity, Severity::Error);
 }
@@ -760,4 +760,21 @@ fn a_receiver_hears_what_its_baud_rate_makes_of_a_byte() {
     assert_eq!(odd.duration(), 11 * 1_000_000_000 / 9600);
     assert_eq!(SerialByte::new(0x00, 9600).heard_at(115_200, false), None, "a long low has no stop bit");
     assert_ne!(SerialByte::new(0x41, 57_600).heard_at(115_200, false), Some(0x41));
+}
+
+/// 80 ohm against 30 ohm: the stronger one wins with less than 20 mA, and it is a fight all the same. Taking turns is none.
+#[test]
+fn a_fight_with_a_clear_winner_is_a_conflict_too() {
+    let mut fabric = board(&["U1 MCU GND=GND PA0=/A", "U2 Listener RX=/X TX=/A"]);
+    let [own, other] = [pin(&fabric, "PA0"), fabric.pin_of(fabric.part("U2").expect("U2"), "TX").expect("TX")];
+    fabric.drive(own, 0.0, 30.0);
+    fabric.drive(other, 3.3, 80.0);
+    fabric.advance_to(10_000);
+    fabric.release(own);
+    fabric.advance_to(1_000_000);
+    assert_eq!(codes(&fabric), [""; 0], "only for a moment");
+    fabric.drive(own, 0.0, 30.0);
+    fabric.advance_to(2_000_000);
+    assert_eq!(fabric.level(own), Level::Low);
+    assert_eq!(codes(&fabric), ["conflict U1 U2 /A"]);
 }

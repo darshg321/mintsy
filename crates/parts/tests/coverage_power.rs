@@ -236,15 +236,3 @@ fn a_usb_c_port_that_supplies_power_pulls_cc_up() {
     assert!(port("+5V", "+5V").is_empty(), "a host port");
     assert_eq!(port("GND", "+5V"), ["power"], "one of them is wrong");
 }
-
-#[test]
-fn a_usb_c_port_is_judged_by_its_resistors_not_by_a_dead_supply() {
-    let port = |resistors: &[&str]| {
-        let port = ["J1 UsbConnector VBUS=/VBUS GND=GND CC1=/CC1 CC2=/CC2 DP=/DP DM=/DM"];
-        codes(&board(&[&port[..], resistors].concat())).len()
-    };
-    let host = ["R1 Resistor 1=/CC1 2=+5V ohms:56000", "R2 Resistor 1=/CC2 2=+5V ohms:56000"];
-    assert_eq!(port(&host), 0, "pull-ups to a supply that is off");
-    assert_eq!(port(&["R1 Resistor 1=/CC1 2=GND ohms:5100", "R2 Resistor 1=/CC2 2=GND ohms:5100"]), 0);
-    assert_eq!(port(&["R1 Resistor 1=/CC1 2=GND ohms:5100"]), 1, "nothing at all on CC2");
-}

@@ -123,7 +123,7 @@ impl Fabric {
     // ---- SPI ---------------------------------------------------------------------------------------------
     fn spi_edge(&mut self, index: usize, level: Level) {
         let link = &mut self.spi[index];
-        if level == Level::Floating || link.clock == self.expanding {
+        if level == Level::Floating || (link.clock == self.expanding && !link.by_bits) {
             return;
         }
         let part = PartId(link.part);
@@ -458,6 +458,17 @@ impl Core {
     /// open line reads as one, as in `idle_byte`.
     fn takes_one(&self, pin: Option<PinId>) -> bool {
         pin.is_none_or(|pin| self.pins[pin.0 as usize].last_level != Level::Low)
+    }
+    /// The clock of this chip is on the wire of the master, but one of its data lines goes through a buffer or a gate, which
+    /// passes on levels and not bytes. `signals` are those of MOSI and MISO.
+    pub fn behind_logic(&self, link: &SpiLink, [output, input]: [u32; 2]) -> bool {
+        let own = PartId(link.part);
+        let hears = |signal: u32| {
+            let pins = self.paths.signal_pins.of(signal).iter();
+            pins.copied().any(|pin| self.pins[pin as usize].processor == NONE && self.pin_info[pin as usize].hears_bits())
+        };
+        let sent = !joined(output, link.input) && hears(output) && self.driver(link.input, own).is_some();
+        sent || (input != NONE && !joined(input, link.output) && hears(link.output))
     }
     /// A pin of another part that drives this wire.
     fn driver(&self, signal: u32, own: PartId) -> Option<PinId> {
