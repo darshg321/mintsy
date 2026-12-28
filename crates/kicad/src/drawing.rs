@@ -4,7 +4,6 @@
 //! They are written with short relative steps, because a ground plane has thousands of corners.
 use crate::font;
 use crate::geometry::Point;
-use crate::layout::Copper;
 use crate::pcb::{Outline, Place, outline, pad_shapes, point};
 use crate::sexpr::{self, Node};
 use anyhow::{Context, Result, bail};
@@ -20,7 +19,7 @@ const COARSE: f64 = 0.01;
 pub struct Drawing {
     pub width: f64,
     pub height: f64,
-    /// The top left corner in the coordinates of the board file, for `Copper::path`.
+    /// The top left corner in the coordinates of the board file.
     pub origin: [f64; 2],
     /// The board's edge and its cut-outs: fill it by the even-odd rule.
     pub outline: String,
@@ -89,15 +88,6 @@ pub struct PadDrawing {
 pub fn draw(pcb: &Path) -> Result<Drawing> {
     let bytes = std::fs::read(pcb).with_context(|| format!("cannot read {}", pcb.display()))?;
     Drawing::parse(&String::from_utf8_lossy(&bytes)).with_context(|| format!("cannot understand {}", pcb.display()))
-}
-
-impl Copper {
-    /// Its path in a drawing with this origin. Fill it, or draw it `width` wide with round ends.
-    pub fn path(&self, origin: [f64; 2]) -> String {
-        let mut path = Pen::new(origin, FINE);
-        path.line(self.points.iter().map(|p| Point::new(p[0], p[1])), self.filled);
-        path.out
-    }
 }
 
 /// Writes a path.

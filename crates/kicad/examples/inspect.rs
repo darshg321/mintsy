@@ -31,9 +31,6 @@ fn main() -> anyhow::Result<()> {
     for finding in copper.findings.iter().chain(&loaded.checks) {
         println!("  {:?} {}: {}", finding.severity, finding.code, finding.message);
     }
-    let layout = &loaded.layout;
-    println!("layout: {} footprints, {} pads, extent {:?}", layout.footprints.len(), layout.pads.len(), layout.extent());
-    let points: usize = loaded.routing.iter().map(|copper| copper.points.len()).sum();
-    println!("routing: {} pieces, {points} points, merged nets {:?}", loaded.routing.len(), loaded.merged_nets);
+    println!("merged nets {:?}", loaded.merged_nets);
     Ok(())
 }
