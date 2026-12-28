@@ -43,7 +43,7 @@ class Reader(HTMLParser):
         self.loads += [part.split()[0] for part in given.get("srcset", "").split(",") if part.strip()]
         for name, value in given.items():
             if name.startswith("data-film"):
-                self.loads += [value + ".webm", value + ".mp4"]
+                self.loads.append(value)
         if tag == "img" and not given.get("alt"):
             self.bare.append(given.get("src"))
         if re.fullmatch("h[1-6]", tag):

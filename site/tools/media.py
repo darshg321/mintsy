@@ -5,6 +5,7 @@ target/debug/examples/film otherwise. Each one is made dark and light, and those
 Everything that the site shows of the app comes from the list SHOTS. After a change of the app: run this, look at the result, commit site/media.
 """
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -38,8 +39,13 @@ SHOTS = {
 }
 
 
+# A real graphics chip, if there is one: the tests of the app like the slow one of the processor better.
+DRIVERS = [str(file) for file in Path("/usr/share/vulkan/icd.d").glob("*.json") if "lvp" not in file.name]
+ENVIRONMENT = ({"VK_DRIVER_FILES": ":".join(sorted(DRIVERS))} if DRIVERS else {}) | os.environ
+
+
 def run(*words):
-    subprocess.run([str(word) for word in words], check=True, cwd=ROOT)
+    subprocess.run([str(word) for word in words], check=True, cwd=ROOT, env=ENVIRONMENT)
 
 
 def measure(file):
@@ -60,7 +66,7 @@ def clip(film, name):
     # The same colours as the picture that it takes the place of: said to be sRGB, and turned into the numbers of BT.709.
     fine = "fps=30,scale='trunc(iw*3/8)*2':-2:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p"
     said = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "iec61966-2-1", "-an"]
-    run("ffmpeg", "-y", "-loglevel", "error", "-i", film, "-vf", fine, "-c:v", "libsvtav1", "-crf", "38", "-preset", "4", "-g", "600", *said, MEDIA / f"{name}.webm")
+    # H.264 is played everywhere, and for these flat pictures AV1 came out larger.
     run("ffmpeg", "-y", "-loglevel", "error", "-i", film, "-vf", fine, "-c:v", "libx264", "-crf", "25", "-preset", "veryslow", "-g", "600", *said, "-movflags", "+faststart", MEDIA / f"{name}.mp4")
 
 
