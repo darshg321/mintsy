@@ -688,7 +688,9 @@ Every part must be checkable against its datasheet, by a person, an agent and a 
 
 boardsim reads the files themselves: `.kicad_pro`, `.kicad_sch` with its sheets, `.kicad_pcb`, of KiCad 7 and every later version. KiCad does not
 have to be installed, and nothing of the program or its normal tests calls it. The `crates/kicad` reader builds the nets from the drawing
-as KiCad does, and draws the board for the page. A file newer than the versions known is read as far as possible, with a note, never
+as KiCad does, and draws the board for the page. `kicad::draw_schematic` draws the sheets: paths and texts with
+what each of them is, for its colour, and what it belongs to (part and pad, net, sheet), with free places for voltages and currents. Letters are our own, as wide as
+KiCad's (`font.rs`). `tests/files/look` has one of everything beside what KiCad plots of it. A file newer than the versions known is read as far as possible, with a note, never
 refused for its number alone. A project may lack the schematic or the board file; what is there is used. `kicad-cli` is only a reference
 while developing: its netlist of the same project must equal ours.
 
