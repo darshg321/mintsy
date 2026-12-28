@@ -8,6 +8,7 @@ mod capture;
 mod catalog;
 mod check;
 mod console;
+mod exec;
 mod fake;
 mod geometry;
 mod http;
@@ -33,6 +34,7 @@ use console::Script;
 use machine::Target;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use std::ffi::OsString;
 use std::net::IpAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -126,6 +128,25 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Run a program on this computer with the simulated board plugged in: "boardsim exec my-board -- iceprog x.bin"
+    ///
+    /// The program finds the USB devices and serial ports of the board and none of the real ones. The exit code is that
+    /// of the program.
+    Exec {
+        #[command(flatten)]
+        board: Board,
+        /// Simulated seconds from power-on to the start of the program
+        #[arg(long, default_value_t = 1.0)]
+        after: f64,
+        #[arg(long, value_enum, default_value = "max")]
+        speed: Speed,
+        /// Leave out the programs that the board file loads over USB
+        #[arg(long)]
+        blank: bool,
+        /// The program and its arguments [default: a shell]
+        #[arg(last = true)]
+        program: Vec<OsString>,
+    },
     /// Record signals to a VCD file for PulseView or GTKWave
     Trace {
         #[command(flatten)]
@@ -178,6 +199,11 @@ fn run(command: Command) -> Result<ExitCode, String> {
             serve::run(board.target()?, options)
         }
         Command::Test { board, seconds, json } => selftest::run(&board.target()?, seconds, json),
+        Command::Exec { board, after, speed, blank, program } => {
+            let after = (after.clamp(0.0, 1e6) * 1e9) as ::board::Ns;
+            let options = ::usb::exec::Options { after, real_time: speed == Speed::Real };
+            exec::run(&board.board, &board.faults, !blank, options, program)
+        }
         Command::Trace { board, seconds, after, output, nets } => record::trace(&board.target()?, &nets, after, seconds, &output),
         Command::Video { board, png, seconds, camera, fake } => {
             record::video(&board.target()?, seconds, camera.as_deref(), &png, fake)

@@ -38,7 +38,7 @@ fn chips_become_serial_ports() {
     ];
     assert_eq!(paths(&computer), expected);
     let names: Vec<_> =
-        computer.devices().map(|(part, device)| (part, device.vendor, device.product, device.name.clone())).collect();
+        computer.devices().map(|(_, part, device)| (part, device.vendor, device.product, device.name.clone())).collect();
     assert_eq!(
         names,
         [("U6", 0x0403, 0x6010, "Dual RS232-HS".to_owned()), ("U8", 0x0483, 0x5740, "Virtual COM Port".to_owned()),]
