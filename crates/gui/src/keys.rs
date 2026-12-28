@@ -1,0 +1,273 @@
+//! What the app itself can do, by name, and the keys for it. Everyone can have other keys: they are kept in a file.
+use crate::tools::Tool;
+use eframe::egui;
+use egui::{Event, Key, Modifiers};
+use serde_json::{Map, Value};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Action {
+    Commands,
+    Find,
+    Close,
+    RunPause,
+    Step,
+    Usb,
+    Restart,
+    PowerCycle,
+    Load,
+    SwitchOff,
+    LeftDock,
+    BottomDock,
+    RightDock,
+    Open(Tool),
+    NextProblem,
+    LastProblem,
+    Press,
+    Hold,
+    Record,
+    Whole,
+    Closer,
+    Farther,
+    GoLeft,
+    GoRight,
+    GoUp,
+    GoDown,
+    TurnOver,
+    Larger,
+    Smaller,
+    UsualSize,
+    Theme,
+    Settings,
+    Keys,
+    Menu,
+    Copy,
+    About,
+    Quit,
+}
+
+pub struct Deed {
+    pub action: Action,
+    /// What it is called in the palette, in tooltips and in the file with the keys.
+    pub name: &'static str,
+    pub about: &'static str,
+    keys: &'static [&'static str],
+}
+const fn deed(action: Action, name: &'static str, about: &'static str, keys: &'static [&'static str]) -> Deed {
+    Deed { action, name, about, keys }
+}
+
+pub static DEEDS: &[Deed] = &[
+    deed(Action::Commands, "Commands", "Everything that can be done, by name", &["Ctrl+Shift+P"]),
+    deed(Action::Find, "Find a part or net", "Parts, nets, pins, problems and settings of the board", &["Ctrl+P", "/"]),
+    deed(Action::Close, "Close", "Closes what is open: the list, what is chosen, the tool", &["Escape"]),
+    deed(Action::RunPause, "Run or pause", "Lets time pass on the board, or stops it", &["F5"]),
+    deed(Action::Step, "Step", "Lets a millisecond pass while the board is paused", &["F10"]),
+    deed(Action::Usb, "Plug USB in or out", "Puts the USB cable into the board or pulls it out", &["Ctrl+U"]),
+    deed(
+        Action::Restart,
+        "Switch on from the start",
+        "As when it was loaded, with the memories as they were then",
+        &["Ctrl+Shift+R"],
+    ),
+    deed(Action::PowerCycle, "Take all power away and back", "Memories keep what is in them", &[]),
+    deed(Action::Load, "Load a board", "Another KiCad project", &["Ctrl+O"]),
+    deed(Action::SwitchOff, "Switch off", "Ends this board", &["Ctrl+W"]),
+    deed(Action::LeftDock, "Parts and nets", "The dock at the left: a list of what is on the board", &["Ctrl+B"]),
+    deed(Action::BottomDock, "Tools", "The dock at the bottom", &["Ctrl+J"]),
+    deed(Action::RightDock, "What is chosen", "The dock at the right: the part or net that was clicked", &["Ctrl+Alt+B"]),
+    deed(Action::Open(Tool::Problems), "Problems", "What is wrong with the board", &["Ctrl+Shift+M"]),
+    deed(Action::Open(Tool::Console), "Console", "What the board prints, and a line to answer", &["Ctrl+`"]),
+    deed(Action::Open(Tool::Signals), "Signals", "Record nets: levels with decoded bytes, or voltages", &["Ctrl+Shift+S"]),
+    deed(Action::Open(Tool::Power), "Power", "Voltages of the supplies, and what is drawn from them", &["Ctrl+Shift+W"]),
+    deed(Action::Open(Tool::Around), "Surroundings", "What the sensors feel", &["Ctrl+Shift+E"]),
+    deed(Action::Open(Tool::Programs), "Programs", "What the processors run, and giving them something else", &["Ctrl+Shift+G"]),
+    deed(Action::Open(Tool::Faults), "Faults", "Break something, and mend it", &["Ctrl+Shift+F"]),
+    deed(Action::NextProblem, "Next problem", "Goes to the part or net that it is about", &["F8"]),
+    deed(Action::LastProblem, "Last problem", "One back", &["Shift+F8"]),
+    deed(Action::Press, "Press the chosen button", "It is down for as long as the key is", &["B"]),
+    deed(Action::Hold, "Hold the chosen button, or let it go", "It stays down while others are pressed", &["H"]),
+    deed(Action::Record, "Record", "Takes the nets of the signals tool for a moment", &["Ctrl+R"]),
+    deed(Action::Whole, "Show the whole board", "As large as fits", &["Home", "0"]),
+    deed(Action::Closer, "Closer", "Zooms in", &["+", "="]),
+    deed(Action::Farther, "Farther", "Zooms out", &["-"]),
+    deed(Action::GoLeft, "Look left", "Moves the view", &["Left"]),
+    deed(Action::GoRight, "Look right", "Moves the view", &["Right"]),
+    deed(Action::GoUp, "Look up", "Moves the view", &["Up"]),
+    deed(Action::GoDown, "Look down", "Moves the view", &["Down"]),
+    deed(Action::TurnOver, "Turn the board over", "Front and back", &["F"]),
+    deed(Action::Larger, "Larger text", "Makes text, bars and signs larger", &["Ctrl++", "Ctrl+="]),
+    deed(Action::Smaller, "Smaller text", "Makes text, bars and signs smaller", &["Ctrl+-"]),
+    deed(Action::UsualSize, "Usual text size", "Text, bars and signs as they were at first", &["Ctrl+0"]),
+    deed(Action::Theme, "Dark, light, or as the system", "Changes the colours", &[]),
+    deed(Action::Settings, "Settings", "Theme, sizes, mouse and keys", &["Ctrl+,"]),
+    deed(Action::Keys, "Change the keys", "Shows every key, to give it another one", &["Ctrl+K"]),
+    deed(Action::Menu, "Menu", "Everything in its usual order", &["F1"]),
+    deed(Action::Copy, "Copy the name", "Of the part or net that is chosen", &["Ctrl+C"]),
+    deed(Action::About, "About boardsim", "Version, licences, and what it does not simulate", &[]),
+    deed(Action::Quit, "Quit", "Switches the board off and closes the window", &["Ctrl+Q"]),
+];
+
+/// A key with what is held down meanwhile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Press {
+    pub key: Key,
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+}
+
+/// Those that some keyboards only have together with shift.
+const fn is_sign(key: Key) -> bool {
+    matches!(key, Key::Plus | Key::Equals | Key::Minus | Key::Slash | Key::Questionmark | Key::Backtick | Key::Quote | Key::Comma)
+}
+const SIGNS: [(&str, Key); 7] = [
+    ("+", Key::Plus),
+    ("=", Key::Equals),
+    ("-", Key::Minus),
+    ("/", Key::Slash),
+    ("`", Key::Backtick),
+    ("?", Key::Questionmark),
+    (",", Key::Comma),
+];
+
+impl Press {
+    pub const fn new(key: Key, held: Modifiers) -> Self {
+        Self { key, ctrl: held.ctrl || held.command, shift: held.shift && !is_sign(key), alt: held.alt }
+    }
+    /// From words like "Ctrl+Shift+P".
+    pub fn read(words: &str) -> Option<Self> {
+        let mut press = Self { key: Key::Space, ctrl: false, shift: false, alt: false };
+        let mut rest = words.trim();
+        // the last one may be a plus itself
+        while let Some((held, more)) = rest.split_once('+').filter(|(held, more)| !held.is_empty() && !more.is_empty()) {
+            match held.trim().to_ascii_lowercase().as_str() {
+                "ctrl" => press.ctrl = true,
+                "shift" => press.shift = true,
+                "alt" => press.alt = true,
+                _ => return None,
+            }
+            rest = more.trim();
+        }
+        let sign = SIGNS.iter().find(|(sign, _)| *sign == rest).map(|(_, key)| *key);
+        press.key = sign.or_else(|| Key::from_name(rest))?;
+        Some(press)
+    }
+    pub fn words(self) -> String {
+        let name = SIGNS.iter().find(|(_, key)| *key == self.key).map_or_else(|| self.key.name(), |(sign, _)| sign);
+        let held = [(self.ctrl, "Ctrl+"), (self.alt, "Alt+"), (self.shift, "Shift+")];
+        held.iter().filter(|(on, _)| *on).map(|(_, name)| *name).chain([name]).collect()
+    }
+    /// Means the same while a text is being typed.
+    fn is_no_text(self) -> bool {
+        self.ctrl || self.alt || self.key == Key::Escape || (Key::F1..=Key::F35).contains(&self.key)
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Keys(BTreeMap<Action, Vec<Press>>);
+
+impl Keys {
+    /// The usual ones, changed as `own` says: `{"Run or pause": ["F5"]}`. What cannot be understood there is left out.
+    pub fn new(own: &Map<String, Value>) -> Self {
+        let keys = DEEDS.iter().map(|deed| {
+            let given = own.get(deed.name).and_then(Value::as_array);
+            let read = |list: &mut dyn Iterator<Item = &str>| list.filter_map(Press::read).collect();
+            let keys = given
+                .map_or_else(|| read(&mut deed.keys.iter().copied()), |list| read(&mut list.iter().filter_map(Value::as_str)));
+            (deed.action, keys)
+        });
+        Self(keys.collect())
+    }
+    /// What is different from the usual ones, for the file.
+    pub fn own(&self) -> Map<String, Value> {
+        let usual = Self::new(&Map::new());
+        let changed = DEEDS.iter().filter(|deed| self.0.get(&deed.action) != usual.0.get(&deed.action));
+        let words = |action: &Action| self.0[action].iter().map(|press| Value::from(press.words())).collect::<Vec<_>>();
+        changed.map(|deed| (deed.name.to_owned(), words(&deed.action).into())).collect()
+    }
+    /// Gives an action this key only, and takes it away from any other.
+    pub fn set(&mut self, action: Action, press: Option<Press>) {
+        self.0.values_mut().for_each(|keys| keys.retain(|key| Some(*key) != press));
+        self.0.insert(action, press.into_iter().collect());
+    }
+    pub fn reset(&mut self) {
+        *self = Self::new(&Map::new());
+    }
+
+    /// The first key of an action, as it is written next to its name.
+    pub fn words(&self, action: Action) -> String {
+        self.0.get(&action).and_then(|keys| keys.first()).map_or_else(String::new, |press| press.words())
+    }
+    pub fn all(&self, action: Action) -> String {
+        let keys = self.0.get(&action).map_or(&[][..], Vec::as_slice);
+        keys.iter().map(|press| press.words()).collect::<Vec<_>>().join(", ")
+    }
+
+    /// Takes the keys with a meaning out of the input: what has been pressed, and what has been let go.
+    pub fn take(&self, ctx: &egui::Context) -> Vec<(Action, bool)> {
+        let typing = ctx.egui_wants_keyboard_input();
+        let mut found = Vec::new();
+        ctx.input_mut(|input| {
+            input.events.retain(|event| {
+                let Event::Key { key, pressed, modifiers, repeat, .. } = event else { return true };
+                let press = Press::new(*key, *modifiers);
+                let fits = |keys: &Vec<Press>| {
+                    // a key that comes up ends what it began, whatever else is held by then
+                    keys.iter().any(|own| *own == press || (!pressed && own.key == *key)) && (press.is_no_text() || !typing)
+                };
+                let Some((action, _)) = self.0.iter().find(|(_, keys)| fits(keys)) else { return true };
+                let again = matches!(
+                    action,
+                    Action::GoLeft | Action::GoRight | Action::GoUp | Action::GoDown | Action::Closer | Action::Farther
+                );
+                if !repeat || again {
+                    found.push((*action, *pressed));
+                }
+                !pressed
+            });
+        });
+        found
+    }
+}
+
+pub fn deed_of(action: Action) -> &'static Deed {
+    DEEDS.iter().find(|deed| deed.action == action).unwrap_or(&DEEDS[0])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn every_key_is_readable_and_means_one_thing() {
+        let mut seen = BTreeMap::new();
+        for deed in DEEDS {
+            for words in deed.keys {
+                let press = Press::read(words).unwrap_or_else(|| panic!("{words} of {}", deed.name));
+                assert_eq!(press.words(), *words);
+                assert_eq!(seen.insert(press.words(), deed.name), None, "{words}");
+            }
+            assert_eq!(DEEDS.iter().filter(|other| other.name == deed.name).count(), 1, "{}", deed.name);
+        }
+        assert_eq!(Press::read("Ctrl++").map(Press::words), Some("Ctrl++".into()));
+        assert!(Press::read("Hyper+X").is_none() && Press::read("").is_none() && Press::read("Ctrl+Nothing").is_none());
+    }
+
+    #[test]
+    fn own_keys_replace_the_usual_ones() {
+        let own = json!({ "Run or pause": ["Space"], "No such thing": ["X"], "Step": [] });
+        let mut keys = Keys::new(own.as_object().unwrap());
+        assert_eq!(
+            (keys.words(Action::RunPause), keys.words(Action::Step), keys.words(Action::Find)),
+            ("Space".into(), String::new(), "Ctrl+P".into())
+        );
+        assert_eq!(Value::from(keys.own()), json!({ "Run or pause": ["Space"], "Step": [] }));
+        // a key can only have one meaning
+        keys.set(Action::Step, Press::read("Space"));
+        assert_eq!((keys.words(Action::RunPause), keys.words(Action::Step)), (String::new(), "Space".into()));
+        keys.reset();
+        assert!(keys.own().is_empty());
+    }
+}

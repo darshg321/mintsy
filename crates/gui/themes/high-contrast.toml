@@ -1,0 +1,20 @@
+name = "High contrast"
+dark = true
+
+[colours]
+ground = "#000000"
+panel = "#000000"
+field = "#000000"
+hover = "#2b2b2b"
+chosen = "#44444c"
+line = "#8a8a8a"
+ink = "#ffffff"
+dim = "#d0d0d0"
+accent = "#ffd84d"
+error = "#ff8f85"
+warning = "#ffb84d"
+
+[board]
+mask = "#0b1a14"
+silk = "#d8e4de"
+pad = "#efe6bf"

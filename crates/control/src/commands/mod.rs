@@ -246,6 +246,11 @@ static COMMANDS: &[Command] = &[
         may("file", Kind::Text, "write a WAV file here"),
         may("data", Kind::Flag, "give the recording itself, as a WAV file in base64"),
     ], Does::Board(record::sound)),
+    // ---- the program itself
+    command("config", "What is set in this program: everything, or one setting; with a value, sets it", &[
+        may("key", Kind::Text, "which one, like appearance.theme; all otherwise"), may("value", Kind::Any, "its new value"),
+        may("reset", Kind::Flag, "make it as usual again"),
+    ], Does::Alone(crate::config::command)),
     // ---- parts library
     command("parts list", "Everything in the parts library", &[may("category", Kind::Text, "only this one, like sensors")], Does::Alone(library::list)),
     command("parts search", "Find library entries by name, part number or description", &[need("text", Kind::Text, "what to look for")], Does::Alone(library::search)),
