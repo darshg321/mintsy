@@ -20,6 +20,9 @@ pub fn run(path: &str, ms: u64) -> Result<Trial, String> {
     let start = Instant::now();
     let loaded = kicad::load_board(Path::new(path), kicad::Source::Schematic, &[]).map_err(|error| format!("{error:#}"))?;
     let mut machine = Machine::new(&loaded.spec, parts::model, &loaded.programs)?;
+    if let Some(copper) = circuit::lay(&loaded, machine.board()) {
+        copper.wait();
+    }
     let ready = start.elapsed().as_secs_f64();
     let start = Instant::now();
     let end = machine.run_for(ms * 1_000_000);

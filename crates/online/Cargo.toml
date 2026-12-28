@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 board.workspace = true
+circuit.workspace = true
 host.workspace = true
 kicad.workspace = true
 linked.workspace = true

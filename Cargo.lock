@@ -690,6 +690,7 @@ name = "circuit"
 version = "0.1.0"
 dependencies = [
  "board",
+ "host",
  "kicad",
  "linked",
  "physics",
@@ -2717,6 +2718,7 @@ name = "online"
 version = "0.1.0"
 dependencies = [
  "board",
+ "circuit",
  "control",
  "eframe",
  "gui",

@@ -68,6 +68,11 @@ pub fn picked(number: f64, path: Option<String>) {
 pub fn open_board(path: &str, error: &str, hint: &str) {
     gui::link::brought(if error.is_empty() { Ok(path.into()) } else { Err(error.to_owned()) }, hint);
 }
+/// How far the simulation is with something that takes long.
+#[wasm_bindgen]
+pub fn progress(text: &str) {
+    control::progress::say(text);
+}
 /// Something that the visitor should know.
 #[wasm_bindgen]
 pub fn note(text: &str) {

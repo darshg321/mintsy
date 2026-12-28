@@ -14,6 +14,9 @@ let simulation, store, timer, kept = 0, saving = Promise.resolve();
 const again = new MessageChannel();
 again.port1.onmessage = go;
 
+/** Called from inside the program, while it is busy. */
+globalThis.boardsim_progress = text => say({ progress: text });
+
 const say = message => postMessage(message);
 function send(messages) {
   for (const bytes of messages) postMessage(bytes, [bytes.buffer]);

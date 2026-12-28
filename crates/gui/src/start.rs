@@ -93,6 +93,7 @@ impl Start {
     /// `more`: what `load` is told besides the board.
     pub fn load(&mut self, link: &Link, path: &str, more: Value) {
         (self.failed, self.elsewhere, self.question) = (None, None, None);
+        control::progress::forget();
         let path = expand(path.trim()).to_string_lossy().into_owned();
         let mut given = more;
         given["board"] = json!(path);
@@ -284,6 +285,10 @@ fn progress(app: &App, ui: &mut Ui) {
         ui.add(egui::ProgressBar::new(share).desired_height(4.0).fill(theme::of(ui).accent));
         let now = progress.now.replace('_', " ");
         let text = dim(ui, format!("Now {now}, for {} s. This is needed once, and after an update.", since.elapsed().as_secs()));
+        ui.label(text);
+    }
+    if let Some(now) = control::progress::now() {
+        let text = dim(ui, now);
         ui.label(text);
     }
     ui.request_repaint_after(std::time::Duration::from_millis(250));

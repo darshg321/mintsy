@@ -591,8 +591,9 @@ fn build(plan: &Plan, memories: &Memories, loads: bool) -> Result<Built, String>
     }
     memories.prepare(&mut loaded.spec, &mut loaded.programs, plan.blank);
     let mut machine = Machine::new(&loaded.spec, parts::model, &loaded.programs)?;
-    if let Some(work) = circuit::lay(&loaded, machine.board()) {
-        work.wait(|percent| crate::progress::say(&format!("Working out the copper of the board, {percent} %")));
+    let tell = |percent| crate::progress::say(&format!("Working out the copper of the board, {percent} %"));
+    if let Some(work) = circuit::lay_and_tell(&loaded, machine.board(), tell) {
+        work.wait();
     }
     memories.fill(machine.board());
     if loads {

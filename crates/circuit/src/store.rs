@@ -24,13 +24,17 @@ pub(crate) struct Kept {
 pub(crate) fn key(parts: &[&[u8]]) -> u64 {
     let mut hasher = DefaultHasher::new();
     (VERSION, env!("CARGO_PKG_VERSION")).hash(&mut hasher);
-    parts.hash(&mut hasher);
+    for part in parts {
+        // the same number on every computer, also where a length has 32 bits: what was worked out can be passed on
+        hasher.write_u64(part.len() as u64);
+        hasher.write(part);
+    }
     hasher.finish()
 }
 
 fn folder() -> Option<PathBuf> {
     let cache = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|folder| folder.is_absolute());
-    let cache = cache.or_else(|| std::env::home_dir().map(|home| home.join(".cache")))?;
+    let cache = cache.or_else(|| host::home_dir().map(|home| home.join(".cache")))?;
     Some(cache.join("boardsim").join("copper"))
 }
 
@@ -38,7 +42,7 @@ fn folder() -> Option<PathBuf> {
 pub(crate) fn kept(key: u64, make: impl FnOnce() -> Kept) -> Kept {
     let Some(folder) = folder() else { return make() };
     let file = folder.join(format!("{key:016x}.json"));
-    let old = std::fs::read(&file).ok().and_then(|text| serde_json::from_slice(&text).ok());
+    let old = host::fs::read(&file).ok().and_then(|text| serde_json::from_slice(&text).ok());
     old.unwrap_or_else(|| {
         // read back like a kept one, so that not even the last digit depends on where it comes from
         let made = as_kept(make());
@@ -53,17 +57,17 @@ fn as_kept(made: Kept) -> Kept {
 }
 
 fn keep(folder: &Path, file: &Path, made: &Kept) -> std::io::Result<()> {
-    std::fs::create_dir_all(folder)?;
-    let unfinished = file.with_extension(format!("{}.tmp", std::process::id()));
-    std::fs::write(&unfinished, serde_json::to_vec(made)?)?;
-    std::fs::rename(&unfinished, file)?;
-    let mut files: Vec<_> = std::fs::read_dir(folder)?
+    host::fs::create_dir_all(folder)?;
+    let unfinished = file.with_extension(format!("{}.tmp", host::process_id()));
+    host::fs::write(&unfinished, serde_json::to_vec(made)?)?;
+    host::fs::rename(&unfinished, file)?;
+    let mut files: Vec<_> = host::fs::read_dir(folder)?
         .flatten()
         .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
         .collect();
     files.sort();
     for (_, old) in files.iter().rev().skip(MOST) {
-        std::fs::remove_file(old)?;
+        host::fs::remove_file(old)?;
     }
     Ok(())
 }

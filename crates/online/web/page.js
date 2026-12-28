@@ -2,7 +2,7 @@
 // between the two. Files of the visitor go from here into the worker and nowhere else.
 //
 // After # in the address: NAME or example=NAME opens one of examples/. With embed nothing is kept, as inside another page.
-import init, { about, board, crashed, hear, note, open_board, open_window, picked, project } from "./program.js";
+import init, { about, board, crashed, hear, note, open_board, open_window, picked, progress, project } from "./program.js";
 import { pack, unpack } from "./parcel.js";
 
 const asked = new URLSearchParams(location.hash.slice(1));
@@ -55,6 +55,7 @@ worker.onmessage = ({ data }) => {
   else if (data.ready) is_ready();
   else if (data.crashed) give_up(data.crashed);
   else if (data.unsaved) unsaved(data.unsaved);
+  else if (data.progress) has_window && progress(data.progress);
   else if (data.brought) {
     brought.get(data.brought)(data);
     brought.delete(data.brought);
@@ -74,6 +75,7 @@ function do_aside(messages) {
   helper.onmessage = ({ data }) => {
     if (data.crashed) end(`a mistake in BoardSim: ${data.crashed}`);
     else if (data.done) end();
+    else if (data.progress) return;
     else if (unpack(data).head.file) worker.postMessage(data, [data.buffer]);
     else hear(data);
   };
