@@ -3,7 +3,7 @@
 use board::{BoardSpec, Ctx, Fabric, Part, PartSpec, PinId, PinSpec};
 use serde_json::{Value, json};
 
-/// Within this many amperes, once the board has had 10 ms to catch up with small changes.
+/// Within this many amperes.
 const CLOSE: f64 = 5e-6;
 const MS: u64 = 1_000_000;
 
@@ -182,14 +182,22 @@ fn what_flows_into_a_net_flows_out_of_it() {
             for regulator in ["U1", "U2"] {
                 board.set(regulator, "again", &json!(true)).unwrap();
             }
-            now += 11 * MS;
-            board.advance_to(now);
+            let what = format!("circuit {circuit_number}, step {step}, {part} {key} {value}");
             // two of these simple regulators can keep each other busy forever; nothing is known about such a board
             if board.findings().iter().any(|finding| finding.message.contains("not settle")) {
                 break;
             }
             checked += 1;
-            check(&board, &spec, &format!("circuit {circuit_number}, step {step}, {part} {key} {value}"));
+            check(&board, &spec, &what);
+            // small changes at the output of a regulator reach its input after 10 ms
+            now += 11 * MS;
+            board.advance_to(now);
+            check(&board, &spec, &what);
+            for regulator in ["U1", "U2"] {
+                let [input, output] = [0, 1].map(|pin| board.measure(regulator).unwrap().pins[pin].amps);
+                let is_wrong = output < 0.0 && (input + output).abs() > CLOSE;
+                assert!(!is_wrong, "{what}: {regulator} takes {input} A and gives {} A", -output);
+            }
         }
     }
     assert!(checked > 1500, "only {checked} of 2400");

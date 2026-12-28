@@ -54,8 +54,9 @@ impl Solver {
         self.drawn.resize(nets, (0.0, 0.0));
         self.draws.resize(nets, false);
         self.gives.resize(nets, false);
+        self.feeds_pins.resize(nets, false);
         for feed in &self.feeds {
-            self.gives[feed.net as usize] = true;
+            self.feeds_pins[feed.supply as usize] = true;
             self.signal_only[feed.supply as usize] = false;
         }
         self.find_plain();
@@ -85,6 +86,7 @@ impl Solver {
         let siemens = if high { drive.siemens * self.bends[pin] } else { 0.0 };
         let was = std::mem::replace(&mut feed.siemens, siemens);
         if high {
+            self.gives[feed.net as usize] = true;
             let volts = if self.stiff[supply] { self.published[supply] } else { self.volts[supply] };
             feed.share = if volts > drive.volts { drive.volts / volts } else { 1.0 };
             drive.volts = if volts.is_nan() { 0.0 } else { feed.share * volts };

@@ -25,7 +25,7 @@ impl Fabric {
             if info.external || info.pins.len() > 100 {
                 continue;
             }
-            let Some(reading) = self.read_part(index).filter(|reading| reading.warming() / 2.0 > TOO_HOT) else { continue };
+            let Some(reading) = self.estimate(index).filter(|reading| reading.warming() / 2.0 > TOO_HOT) else { continue };
             let name = self.core.part_info[index].reference.clone();
             self.core.report(Severity::Error, Kind::Limits, &[&name], || {
                 Story::new(format!("{name} gets far too hot"))

@@ -80,7 +80,7 @@ impl Edge {
 }
 
 /// Lists of ids per net, flattened.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Lists {
     start: Vec<u32>,
     items: Vec<u32>,
@@ -118,7 +118,7 @@ impl Lists {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Solver {
     /// NaN = floating.
     pub volts: Vec<f64>,
@@ -134,7 +134,9 @@ pub(crate) struct Solver {
     pub feeds_from: Lists,
     /// Conductance, and current at zero volts, of all pins together that are fed from a stiff net and give or take current.
     pub(crate) drawn: Vec<(f64, f64)>,
-    /// Wires with a fed pin, and those with one that gave or took current when it was last looked at.
+    /// Nets that have fed pins, those with one that has been high, and those with one that gave or took current when it was
+    /// last looked at.
+    pub(crate) feeds_pins: Vec<bool>,
     pub(crate) gives: Vec<bool>,
     pub(crate) draws: Vec<bool>,
     /// Share of its conductance that is left to a pin, see `SATURATES`. And the nets with a pin that has lost some.
@@ -477,10 +479,17 @@ impl Solver {
     pub fn catch_up(&mut self) {
         (self.exact, self.leftover) = (true, false);
         for net in 0..self.volts.len() {
-            if self.stiff[net] && (self.pending[net] != 0.0 || (self.volts[net] - self.published[net]).abs() > NOTICE) {
+            if self.lags(net) {
                 self.touch(net as u32);
             }
         }
+    }
+    fn lags(&self, net: usize) -> bool {
+        self.stiff[net] && (self.pending[net].abs() > EXACT_AMPS || (self.volts[net] - self.published[net]).abs() > NOTICE)
+    }
+    /// Nothing is left for `catch_up`.
+    pub fn is_exact(&self) -> bool {
+        self.dirty.is_empty() && (0..self.volts.len()).all(|net| !self.lags(net))
     }
 
     fn find_stiff(&mut self) {
@@ -535,7 +544,7 @@ impl Solver {
         while let Some(net) = self.block.get(next).copied() {
             next += 1;
             self.is_dirty[net as usize] = false;
-            if !stiff {
+            if !stiff && (self.gives[net as usize] || self.feeds_pins[net as usize]) {
                 self.join_fed(net);
             }
             for index in self.net_edges.range(net) {
@@ -628,10 +637,12 @@ impl Solver {
                 }
                 total += edge.siemens;
             }
-            let (siemens, amps, held) = self.fed_terms(net, row);
-            total += siemens;
-            current += amps;
-            anchored |= held;
+            if self.gives[net as usize] || self.feeds_pins[net as usize] {
+                let (siemens, amps, held) = self.fed_terms(net, row);
+                total += siemens;
+                current += amps;
+                anchored |= held;
+            }
             self.matrix[row * size + row] += total;
             self.rhs[row] = current;
         }
@@ -659,7 +670,9 @@ impl Solver {
             }
             self.published[net as usize] = new;
         }
-        self.publish_feeds(net, seen, new);
+        if self.gives[net as usize] || self.feeds_pins[net as usize] {
+            self.publish_feeds(net, seen, new);
+        }
         for index in self.net_edges.range(net) {
             let edge = &self.edges[self.net_edges.at(index) as usize];
             let (siemens, other) = (edge.siemens, if edge.a == net { edge.b } else { edge.a });

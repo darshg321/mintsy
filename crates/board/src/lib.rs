@@ -33,7 +33,7 @@ pub use bus::I2cResult;
 pub use clock::Clock;
 pub use fabric::{Fabric, ModelFactory, PinEvent};
 pub use finding::{Evidence, Finding, Kind, Story, Topic};
-pub use measure::{PartReading, PinReading};
+pub use measure::{Meter, PartReading, PinReading};
 pub use media::{I2sFrame, I2sPins, Screen, Sound};
 pub use part::{Branch, Ctx, I2cTarget, I2sTarget, Lanes, Part, PdmTarget, SpiTarget};
 pub use processor::{Ahead, Control, Line, Processor, SerialPort, UsbFunction};

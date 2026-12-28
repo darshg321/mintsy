@@ -445,6 +445,11 @@ impl Stm32f4 {
 
     fn power_lost(&mut self) {
         self.held = Held::NoPower;
+        for name in ["VCAP_1", "VCAP_2"] {
+            if let Some(pin) = self.pin(name) {
+                self.soc.fabric.release(pin);
+            }
+        }
         let now = self.cycle();
         self.soc.reset(&mut self.mem, now, ResetCause::PowerOn);
         for (base, bytes) in [(SRAM_BASE, 0x2_0000_u32), (0x1000_0000, 0x1_0000)] {
