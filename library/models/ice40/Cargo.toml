@@ -6,7 +6,6 @@ publish.workspace = true
 
 [package.metadata.boardsim]
 models = ["ICE40"]
-lto = "fat"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
