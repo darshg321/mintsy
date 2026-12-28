@@ -524,6 +524,9 @@ impl Processor for Stm32f4 {
         self.with(board, |chip| chip.run(until))
     }
 
+    fn flash(&mut self) -> Option<&[u8]> {
+        self.mem.region(FLASH_BASE)
+    }
     fn usb(&mut self) -> Option<&mut dyn UsbFunction> {
         let now = self.now();
         Some(self.soc.otg.at(now))
