@@ -486,8 +486,9 @@ fn board_and_schematic_show_the_same_thing() {
 fn a_problem_that_is_ignored_is_not_counted_but_still_shown() {
     let mut bench = Bench::new();
     bench.app_mut().tell("fault", serde_json::json!({ "fault": "short +3V3 GND" }));
-    bench.wait("a problem", |app| app.now.serious().next().is_some());
-    bench.pass(300);
+    // the short, and the regulator that gets hot of it
+    bench.wait("both problems", |app| app.now.serious().count() >= 2);
+    bench.pass(100);
     bench.key(CTRL_SHIFT, Key::D);
     let count = bench.app().now.serious().count();
     let message = bench.app().now.serious().next().unwrap().message.clone();

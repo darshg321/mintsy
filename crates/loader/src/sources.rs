@@ -115,7 +115,11 @@ impl Source {
     pub fn take_from(&self, other: &Self) {
         let mut sums = Sums::default();
         let (own, there) = (self.file_by(&mut sums), other.file_by(&mut sums));
-        if own.file_name() == there.file_name() && there.is_file() && !own.is_file() && crate::build::put(&there, &own).is_ok() {
+        if own.file_name() == there.file_name()
+            && host::fs::is_file(&there)
+            && !host::fs::is_file(&own)
+            && crate::build::put(&there, &own).is_ok()
+        {
             crate::build::tidy(self, &own);
         }
     }
