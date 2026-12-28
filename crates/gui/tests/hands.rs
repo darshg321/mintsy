@@ -565,6 +565,18 @@ fn with_sheets() -> Bench {
     bench
 }
 #[test]
+fn nothing_overlaps_in_the_title_bar_of_a_narrow_window() {
+    let mut bench = with_sheets();
+    for (width, has_tabs) in [(1366.0, true), (700.0, true), (560.0, false)] {
+        bench.harness.set_size(vec2(width, 500.0));
+        bench.pass(30);
+        let tab = bench.harness.query_all_by_label("See both").next().map(|tab| tab.rect());
+        assert_eq!(tab.is_some(), has_tabs, "{width}");
+        let find = bench.harness.query_all_by_label_contains("Find anything").next().unwrap().rect();
+        assert!(tab.is_none_or(|tab| tab.right() <= find.left()), "{width}: {tab:?} {find:?}");
+    }
+}
+#[test]
 fn board_and_schematic_show_the_same_thing() {
     let mut bench = with_sheets();
     assert_eq!(bench.app().middle(), Middle::Board);
@@ -598,6 +610,18 @@ fn board_and_schematic_show_the_same_thing() {
     assert!(all.contains(&bench.app().sheets.now_open()), "{part} is on {all:?}");
     // side by side, keys are for the one that the mouse is over
     bench.key(CTRL, Key::Num3);
+    bench.pass(20);
+    // each keeps its share of the room when a dock opens or closes
+    let share = |bench: &Bench| {
+        let (board, dock) = (bench.app().stage.view.area.unwrap(), bench.app().docks.right_size);
+        let end = bench.harness.ctx.content_rect().right() - dock;
+        (end - board.right()) / (end - board.left())
+    };
+    let before = share(&bench);
+    bench.key(CTRL, Key::B);
+    bench.pass(20);
+    assert!((share(&bench) - before).abs() < 0.01 && (before - 0.5).abs() < 0.01, "{before}");
+    bench.key(CTRL, Key::B);
     bench.pass(20);
     let window = bench.harness.ctx.content_rect();
     for (x, is_schematic) in [(0.45, false), (0.7, true)] {
@@ -812,4 +836,116 @@ fn the_console_shows_what_a_real_board_prints() {
         assert!(start.elapsed() < PATIENCE * 2, "nothing printed");
         bench.pass(100);
     }
+}
+
+/// A two-pin connector, a resistor and an LED: nothing that anybody could plug in by itself.
+const LAMP: &str = r#"(export (version "E")
+  (components
+    (comp (ref "J1") (value "Conn_01x02") (footprint "Connector_JST:JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical") (libsource (lib "Connector_Generic") (part "Conn_01x02") (description "")))
+    (comp (ref "R1") (value "1k") (footprint "Resistor_SMD:R_0402_1005Metric") (libsource (lib "Device") (part "R") (description "")))
+    (comp (ref "D1") (value "LED") (footprint "LED_SMD:LED_0603_1608Metric") (libsource (lib "Device") (part "LED") (description ""))))
+  (nets
+    (net (code "1") (name "+12V") (node (ref "J1") (pin "2") (pintype "passive")) (node (ref "R1") (pin "1") (pintype "passive")))
+    (net (code "2") (name "/A") (node (ref "R1") (pin "2") (pintype "passive")) (node (ref "D1") (pin "2") (pintype "passive")))
+    (net (code "3") (name "GND") (node (ref "J1") (pin "1") (pintype "passive")) (node (ref "D1") (pin "1") (pintype "passive")))))
+"#;
+
+#[test]
+fn a_board_that_nothing_feeds_gets_a_supply_on_the_bench() {
+    let mut bench = Bench::empty(Shelf::none());
+    let board = bench.folder.join("lamp.net");
+    std::fs::write(&board, LAMP).unwrap();
+    bench.app_mut().look(&board.to_string_lossy());
+    bench.wait("the board", |app| app.board.is_some());
+    // the line over the board says what it needs, and leads there
+    bench.wait_for("Nothing feeds this board.");
+    bench.click_on("Give it power");
+    // the pins and the voltage have been guessed from the names
+    bench.wait_for("J1.2  +12V");
+    assert!(bench.is_there("J1.1  GND"));
+    bench.click_on("Connect");
+    bench.wait("12 V", |app| volts(app, "+12V").is_some_and(|volts| (volts - 12.0).abs() < 0.1));
+    bench.wait("the lamp", |app| app.now.lamps.get("D1").is_some_and(|lamps| lamps[0].share > 0.5));
+    bench.pass(100);
+    assert!(!bench.is_there("Nothing feeds this board."));
+}
+
+#[test]
+fn the_copper_of_a_layout_can_be_asked_and_left_out() {
+    let mut bench = Bench::empty(Shelf::none());
+    let board = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boards/long-clock/board.toml");
+    bench.app_mut().look(&board.to_string_lossy());
+    bench.wait("the board with its copper", |app| app.board.as_ref().is_some_and(|board| board.laid));
+    // without its firmware only what is in the chip runs, which moves a few wires or none
+    bench.key(CTRL_SHIFT, Key::A);
+    assert_eq!(bench.app().docks.tool, Some(gui::tools::Tool::Radiation));
+    bench.click_on("Listen");
+    bench.wait_for("Listen again");
+    assert!(bench.is_there("nothing is radiated") || bench.is_there("The strongest wires"));
+    // one sentence: with the firmware, which is not in git, it comes from the layout, and without it nothing does
+    bench.key(CTRL_SHIFT, Key::D);
+    bench.click_on("Is it the layout?");
+    bench.wait_for("comes from the layout");
+    // a supply has no edges, and that is said
+    bench.app_mut().show_edge("+3V3");
+    bench.wait_for("Nothing is known about edges on +3V3");
+    // whoever chooses a net by its name sees one of its tracks, also from close up somewhere else
+    let board = bench.app().board.clone().unwrap();
+    let is_in_sight = |app: &App| {
+        let window = Rect::from_min_max(egui::pos2(0.0, 40.0), egui::pos2(990.0, 530.0));
+        let mut tracks = board.picture.tracks(false).filter(|(net, _)| board.picture.nets[*net] == "CLK");
+        tracks.any(|(_, [left, top, right, bottom])| {
+            let ends = [[left, top], [right, bottom]].map(|end| app.stage.on_screen(end).unwrap());
+            Rect::from_two_pos(ends[0], ends[1]).intersects(window)
+        })
+    };
+    bench.app_mut().stage.go_to([1.0, 1.0], None, &board);
+    bench.pass(30);
+    assert!(!is_in_sight(bench.app()), "looking at a corner");
+    bench.app_mut().choose(Some(Thing::Net("CLK".into())));
+    bench.pass(30);
+    assert!(is_in_sight(bench.app()));
+    // with ideal wires there is nothing to listen to
+    bench.command("Copper of the layout or ideal wires");
+    bench.wait("ideal wires", |app| app.board.as_ref().is_some_and(|board| !board.laid));
+    bench.key(CTRL_SHIFT, Key::D);
+    bench.wait_for("Its wires are ideal.");
+    bench.click_on("Use the copper");
+    bench.wait("the copper again", |app| app.board.as_ref().is_some_and(|board| board.laid));
+}
+
+/// A Raspberry Pi Pico with an LED on one of its pins.
+const PICO: &str = r#"(export (version "E")
+  (components
+    (comp (ref "U1") (value "RaspberryPi_Pico") (footprint "Module:RaspberryPi_Pico_Common_THT") (libsource (lib "MCU_Module") (part "RaspberryPi_Pico") (description "")))
+    (comp (ref "D1") (value "LED") (footprint "LED_SMD:LED_0603_1608Metric") (libsource (lib "Device") (part "LED") (description ""))))
+  (nets
+    (net (code "1") (name "/A") (node (ref "U1") (pin "4") (pintype "bidirectional")) (node (ref "D1") (pin "2") (pintype "passive")))
+    (net (code "2") (name "GND") (node (ref "U1") (pin "3") (pintype "power_in")) (node (ref "D1") (pin "1") (pintype "passive")))))
+"#;
+
+#[test]
+fn what_is_on_a_module_can_be_chosen_like_everything_else() {
+    let mut bench = Bench::empty(Shelf::none());
+    let board = bench.folder.join("pico.net");
+    std::fs::write(&board, PICO).unwrap();
+    bench.app_mut().look(&board.to_string_lossy());
+    bench.wait("the board", |app| app.board.is_some());
+    bench.app_mut().choose(Some(Thing::part("U1")));
+    bench.wait_for("On this module");
+    assert!(bench.is_there("RP2040") && bench.is_there("small parts"));
+    bench.click_on("SW1");
+    assert_eq!(bench.app().chosen, Some(Thing::part("U1/SW1")));
+    // and back
+    bench.pass(50);
+    bench.click_on("U1");
+    assert_eq!(bench.app().chosen, Some(Thing::part("U1")));
+}
+
+#[test]
+fn a_part_that_the_library_lacks_is_not_called_good() {
+    let mut bench = Bench::new();
+    bench.app_mut().choose(Some(Thing::part("U3")));
+    bench.wait_for("It is not simulated, so it does nothing here.");
+    assert!(!bench.is_there("Nothing is wrong with it."));
 }

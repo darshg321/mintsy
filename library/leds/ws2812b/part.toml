@@ -1,0 +1,41 @@
+# The order of the pads is that of the 5050 package; other packages go by the names of their symbol.
+name = "WS2812B"
+description = "RGB LED with a controller, driven over one wire"
+manufacturer = "Worldsemi"
+parts = ["WS2812B", "WS2812B-V5", "SK6812"]
+lcsc = ["C114586"]
+status = "tested"
+leaves_out = "transmission delay from one LED to the next, brightness and colour, the white channel of RGBW types"
+model = "Ws2812"
+
+[[datasheet]]
+title = "WS2812B"
+revision = ""
+url = "https://cdn-shop.adafruit.com/datasheets/WS2812B.pdf"
+sha256 = "670517e400d01f76e91187e173c9bb105e5470741604f81243364c5f13d37448"
+
+[functions]
+VDD = ["VCC", "+5V", "5V", "VDD*"]
+GND = ["VSS"]
+DIN = ["DI", "IN"]
+DOUT = ["DO", "OUT"]
+
+[rules]
+supply = { value = [3.5, 5.3], page = 2, source = "absolute maximum ratings, power supply voltage", quote = "+3.5~+5.3" }
+high_share = { value = 0.7, page = 3, source = "electrical characteristics, VIH", quote = "0.7VDD" }
+high_ns = { value = [400, 800], page = 4, source = "data transfer time, T0H and T1H", quote = ["0.4us ±150ns", "0.8us ±150ns"] }
+reset_us = { value = 50, page = 4, source = "data transfer time, RES", quote = "Above 50µs" }
+
+[params]
+channel_ma = 12
+idle_ma = 0.6
+
+[[package]]
+footprint = ["*WS2812B*", "*5050*"]
+page = 2
+source = "pin function"
+quote = ["1 VDD", "2 DOUT", "3 VSS", "4 DIN"]
+pads = { 1 = "VDD", 2 = "DOUT", 3 = "GND", 4 = "DIN" }
+
+[[match]]
+when = [{ id = ["WS2812*", "SK6812*", "NeoPixel*"] }]

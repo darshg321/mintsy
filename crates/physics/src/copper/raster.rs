@@ -121,6 +121,17 @@ struct Edge {
     radius: f64,
     net: Option<usize>,
     kind: Beside,
+    track: Option<u32>,
+}
+
+/// What is met first when looking in a direction.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Seen {
+    pub distance: f64,
+    pub net: Option<usize>,
+    pub kind: Beside,
+    /// Index into the tracks, if it is one.
+    pub track: Option<usize>,
 }
 
 /// Edges of all copper of one layer, sorted into squares.
@@ -152,14 +163,14 @@ impl Edges {
         rows.flat_map(move |row| columns.clone().map(move |column| row * width + column))
     }
 
-    pub fn add(&mut self, shape: &Shape, net: Option<usize>, kind: Beside) {
+    pub fn add(&mut self, shape: &Shape, net: Option<usize>, kind: Beside, track: Option<usize>) {
         let points = shape.points();
         let mut add = |a: Point, b: Point| {
             let index = self.all.len() as u32;
             for square in self.squares(a, b, shape.radius()) {
                 self.squares[square].push(index);
             }
-            self.all.push(Edge { a, b, radius: shape.radius(), net, kind });
+            self.all.push(Edge { a, b, radius: shape.radius(), net, kind, track: track.map(|track| track as u32) });
         };
         if points.len() == 1 {
             add(points[0], points[0]);
@@ -170,10 +181,38 @@ impl Edges {
         }
     }
 
-    /// The first copper of another net when looking from a point in a direction (of length 1): distance, net, kind.
-    pub fn look(&self, from: Point, direction: Point, reach: f64, own: Option<usize>) -> Option<(f64, Option<usize>, Beside)> {
+    /// Tracks whose middle passes a point within a distance: index, the nearest point of the middle, and its direction there.
+    pub fn tracks_near(&self, at: Point, reach: f64) -> Vec<(usize, Point, Point)> {
+        let mut found: Vec<(usize, Point, Point)> = Vec::new();
+        for square in self.squares(at, at, reach) {
+            for edge in self.squares[square].iter().map(|index| &self.all[*index as usize]) {
+                let Some(track) = edge.track.map(|track| track as usize) else { continue };
+                let (x, y) = (edge.b.x - edge.a.x, edge.b.y - edge.a.y);
+                let length = x.hypot(y);
+                if length == 0.0 {
+                    continue;
+                }
+                let along = ((at.x - edge.a.x) * x + (at.y - edge.a.y) * y) / (length * length);
+                let foot = Point::new(edge.a.x + along * x, edge.a.y + along * y);
+                // only where it really runs beside the point
+                if !(0.0..=1.0).contains(&along) || foot.distance(at) > reach {
+                    continue;
+                }
+                let direction = Point::new(x / length, y / length);
+                match found.iter_mut().find(|(known, ..)| *known == track) {
+                    Some(known) if known.1.distance(at) <= foot.distance(at) => {}
+                    Some(known) => *known = (track, foot, direction),
+                    None => found.push((track, foot, direction)),
+                }
+            }
+        }
+        found
+    }
+
+    /// The first copper of another net when looking from a point in a direction (of length 1).
+    pub fn look(&self, from: Point, direction: Point, reach: f64, own: Option<usize>) -> Option<Seen> {
         let to = Point::new(from.x + direction.x * reach, from.y + direction.y * reach);
-        let mut best: Option<(f64, Option<usize>, Beside)> = None;
+        let mut best: Option<Seen> = None;
         for square in self.squares(from, to, 0.0) {
             for edge in self.squares[square].iter().map(|index| &self.all[*index as usize]) {
                 if edge.net == own && own.is_some() {
@@ -181,9 +220,9 @@ impl Edges {
                 }
                 if let Some(distance) = edge.hit(from, direction)
                     && distance <= reach
-                    && best.is_none_or(|(least, ..)| distance < least)
+                    && best.is_none_or(|best| distance < best.distance)
                 {
-                    best = Some((distance, edge.net, edge.kind));
+                    best = Some(Seen { distance, net: edge.net, kind: edge.kind, track: edge.track.map(|track| track as usize) });
                 }
             }
         }

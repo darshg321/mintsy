@@ -28,6 +28,7 @@ vin_max = { value = 6.0, page = 3, source = "DC characteristics", quote = "Input
 vin_abs = { value = 6.5, page = 3, source = "absolute maximum ratings", quote = "VDD ... +6.5V" }
 amps_max = { value = 0.25, page = 3, source = "DC characteristics, 2.5 V and up, maximum output current, at least; into a short 408 mA for a moment", quote = "Maximum Output IOUT_mA 250 — — mA" }
 quiescent_ua = { value = 1.6, page = 3, source = "DC characteristics, typical", quote = "Input Quiescent Iq — 1.6 4 µA" }
+source_nh = { value = 6000, page = 9, source = "figure 2-19, read from the plot, within a factor of two", quote = "Dynamic Load Step", derived = "0.25 V for 100 mA with 1 uF: (V / I)^2 * C" }
 
 [[package]]
 footprint = ["*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*"]

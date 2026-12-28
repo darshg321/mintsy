@@ -252,8 +252,8 @@ fn next_to_copper(check: &mut Check, holes: &[Drilled]) {
                 let within = nearest.map_or(reach, |(gap, ..)| gap);
                 let Some((gap, at)) = hole.shape.gap(&piece.shape, within) else { continue };
                 // a maker keeps the areas off his bare holes himself, and only them
-                // a via that has lost its net is on the net of what it stands in
-                if hole.net.is_none() && hole.hole.plated && gap <= 0.0 {
+                // copper that has lost its net is on the net of what it touches
+                if (hole.net.is_none() || piece.net.is_none()) && hole.hole.plated && gap <= 0.0 {
                     continue;
                 }
                 if !hole.hole.plated && matches!(piece.what, What::Zone(_)) {

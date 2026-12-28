@@ -25,7 +25,7 @@ mod words;
 
 pub use crates::{Example, write as new_crate};
 pub use draft::Draft;
-pub use entry::{Cell, Cite, Condition, Datasheet, Entry, Figure, Kind, Match, Package, Rule, Trust, ValueOf};
+pub use entry::{Cell, Cite, Condition, Datasheet, Entry, Figure, Inside, Kind, Match, Package, Rule, Trust, ValueOf};
 pub use figures::Figures;
 pub use head::{Head, Problem};
 pub use new::{Pad, Unknown, Wanted, roles, write as new_entry};
@@ -106,7 +106,7 @@ impl Library {
         let shelf = |folder, index| Shelf { folder, user: true, index };
         let own = loader::user_folders().into_iter().map(|folder| shelf(folder, true));
         let beside = board.map(|board| shelf(board.join("library"), false));
-        own.chain(beside).filter(|shelf| shelf.folder.is_dir()).collect()
+        own.chain(beside).filter(|shelf| host::fs::is_dir(&shelf.folder)).collect()
     }
 
     fn new(mut heads: Vec<Head>) -> Self {
@@ -257,7 +257,7 @@ impl Head {
         if let Some(problem) = &self.problem {
             return Err(problem.clone());
         }
-        let text = std::fs::read_to_string(&self.path).map_err(|error| Problem {
+        let text = host::fs::read_to_string(&self.path).map_err(|error| Problem {
             file: self.file.clone(),
             message: format!("cannot be read: {error}"),
             ..Problem::default()

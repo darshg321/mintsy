@@ -157,12 +157,23 @@ fn settle(items: &[(f32, f32)], length: f32) -> Vec<(f32, usize)> {
 
 /// `extent`: left, top, right and bottom of the board with everything that stands out over its edge.
 pub fn arrange(extent: [f32; 4], signs: &[Sign], width: f32, height: f32) -> Plan {
+    /// The board may get so much smaller for every sign to be at the edge that it belongs to.
+    const WORTH: f32 = 0.75;
+    let usual = arrange_at(extent, signs, width, height, &Edge::ALL);
+    // in a narrow window they stand above and below, in a low one beside the board
+    let others = [&[Edge::Top, Edge::Bottom], &[Edge::Left, Edge::Right]];
+    let others = others.map(|edges| arrange_at(extent, signs, width, height, edges));
+    let best = others.into_iter().max_by(|a, b| a.scale.total_cmp(&b.scale));
+    best.filter(|best| usual.scale < WORTH * best.scale).unwrap_or(usual)
+}
+/// With signs only along these edges.
+fn arrange_at(extent: [f32; 4], signs: &[Sign], width: f32, height: f32, edges: &[Edge]) -> Plan {
     let [left, top, right, bottom] = extent;
     let (wide, tall) = ((right - left).max(0.1), (bottom - top).max(0.1));
     let edge = |sign: &Sign| {
         let far = [sign.y - top, bottom - sign.y, sign.x - left, right - sign.x];
-        let nearest = (0..4).min_by(|a, b| far[*a].total_cmp(&far[*b])).unwrap_or(1);
-        Edge::ALL[nearest]
+        let nearest = edges.iter().min_by(|a, b| far[**a as usize].total_cmp(&far[**b as usize]));
+        nearest.copied().unwrap_or(Edge::Bottom)
     };
     let mut groups: [Vec<usize>; 4] = Default::default();
     for (i, sign) in signs.iter().enumerate() {
@@ -255,6 +266,18 @@ mod tests {
                 plan.x >= 0.0 && plan.y >= 0.0 && plan.x + 40.0 * plan.scale <= width && plan.y + 40.0 * plan.scale <= height
             );
         }
+    }
+
+    #[test]
+    fn in_a_narrow_window_the_board_stays_large() {
+        let sign = |x: f32, y: f32| Sign { x, y, w: 180.0, h: 27.0 };
+        let signs = [sign(0.5, 10.0), sign(0.5, 20.0), sign(39.5, 12.0), sign(39.5, 30.0)];
+        let board = [0.0, 0.0, 40.0, 40.0];
+        let wide = arrange(board, &signs, 1200.0, 700.0);
+        assert!(wide.stands.iter().all(|stand| !stand.edge.is_flat()), "each beside its connector");
+        let narrow = arrange(board, &signs, 480.0, 700.0);
+        assert!(narrow.stands.iter().all(|stand| stand.edge.is_flat()));
+        assert!(narrow.scale * 40.0 > 400.0, "{} points", narrow.scale * 40.0);
     }
 
     #[test]

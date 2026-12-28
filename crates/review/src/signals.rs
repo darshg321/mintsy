@@ -189,7 +189,8 @@ fn impedance(numbers: &Numbers, pair: &Pair) -> Option<Remark> {
     let way = &pair.ways[0];
     // reflections of all pieces, each as long as it lasts against the edge
     let (mut weighted, mut delay, mut back) = (0.0, 0.0, 0.0_f64);
-    let mut run: (f64, f64) = (0.0, 0.0);
+    // of neighbouring pieces that are off to the same side, and the largest one of them
+    let (mut run, mut most) = (0.0_f64, 0.0_f64);
     for part in &way.parts {
         let physics::copper::Kind::Track(track) = part.kind else { continue };
         let Some(around) = &part.around else { continue };
@@ -200,8 +201,12 @@ fn impedance(numbers: &Numbers, pair: &Pair) -> Option<Remark> {
         weighted += ohms * part.delay.value;
         delay += part.delay.value;
         let miss = (ohms - pair.kind.ohms) / (ohms + pair.kind.ohms);
-        run = if miss * run.0 > 0.0 { (miss, run.1 + part.delay.value) } else { (miss, part.delay.value) };
-        back = back.max(miss.abs() * (2.0 * run.1 / pair.kind.edge).min(1.0));
+        if miss * run < 0.0 {
+            (run, most) = (0.0, 0.0);
+        }
+        run += miss * part.delay.value;
+        most = most.max(miss.abs());
+        back = back.max((2.0 * run.abs() / pair.kind.edge).min(most));
     }
     if delay <= 0.0 {
         return None;

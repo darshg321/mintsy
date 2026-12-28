@@ -2,7 +2,7 @@
 use crate::layers::Picks;
 use crate::shape::{Loop, NOWHERE, Patch, Point, around, distance, is_inside, is_within, joined, pieces};
 use kicad::{Drawing, NetCopper, PartDrawing};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// What a patch is, which decides its colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +92,8 @@ pub struct Picture {
     pub front: Sheets,
     pub back: Sheets,
     pub parts: Vec<Part>,
+    /// Their places in that list. Of two with the same name it is the first.
+    pub(crate) names: HashMap<String, usize>,
     /// Made from a schematic: there is no board file.
     pub is_sketch: bool,
 }
@@ -118,6 +120,41 @@ fn by_place(loops: Vec<Loop>) -> Vec<Vec<Loop>> {
     cells.into_values().collect()
 }
 
+/// Lines that go on from each other as one: every piece of a track is a line of its own in the file, and each has two ends to draw.
+/// Where three meet, all of them end.
+fn chained(lines: &[Loop]) -> Vec<Loop> {
+    let key = |p: &Point| (p[0].to_bits(), p[1].to_bits());
+    let mut meets: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
+    for (index, line) in lines.iter().enumerate().filter(|(_, line)| line.len() > 1) {
+        line.first().into_iter().chain(line.last()).for_each(|end| meets.entry(key(end)).or_default().push(index));
+    }
+    let mut is_done = vec![false; lines.len()];
+    let mut chains = Vec::new();
+    for start in 0..lines.len() {
+        if std::mem::replace(&mut is_done[start], true) {
+            continue;
+        }
+        let mut chain = lines[start].clone();
+        // on from its end, then turned around and on from its start
+        for _ in 0..2 {
+            while let Some([a, b]) = chain.last().and_then(|end| meets.get(&key(end))).map(Vec::as_slice)
+                && let Some(next) = [*a, *b].into_iter().find(|next| !is_done[*next])
+            {
+                is_done[next] = true;
+                let own = &lines[next];
+                if own.first().map(key) == chain.last().map(key) {
+                    chain.extend(&own[1..]);
+                } else {
+                    chain.extend(own.iter().rev().skip(1));
+                }
+            }
+            chain.reverse();
+        }
+        chains.push(chain);
+    }
+    chains
+}
+
 impl Picture {
     pub fn new(drawing: &Drawing) -> Self {
         let mut picture = Self {
@@ -128,6 +165,9 @@ impl Picture {
             parts: drawing.parts.iter().map(part).collect(),
             ..Self::default()
         };
+        for (index, part) in picture.parts.iter().enumerate() {
+            picture.names.entry(part.name.clone()).or_insert(index);
+        }
         let holes = by_place(pieces(&drawing.holes)).iter().map(|holes| Patch::areas(holes)).collect::<Vec<_>>();
         picture.front = picture.sheets(drawing, false, &holes);
         picture.back = picture.sheets(drawing, true, &holes);
@@ -147,7 +187,7 @@ impl Picture {
         if back { &self.back } else { &self.front }
     }
     pub fn find(&self, name: &str) -> Option<usize> {
-        self.parts.iter().position(|part| part.name == name)
+        self.names.get(name).copied()
     }
 
     fn sheets(&mut self, drawing: &Drawing, back: bool, holes: &[Patch]) -> Sheets {
@@ -194,13 +234,20 @@ impl Picture {
         for (width, lines) in &copper.tracks {
             let half = *width as f32 / 2.0;
             let lines = pieces(lines);
-            sheets.copper.push((Ink::Track(net), Patch::lines(&lines, *width as f32)));
+            for near in by_place(chained(&lines)) {
+                sheets.copper.push((Ink::Track(net), Patch::lines(&near, *width as f32)));
+            }
             let Some(net) = net else { continue };
             sheets.lines.extend(lines.into_iter().map(|points| {
                 let b = around(points.iter().copied());
                 Line { net, half, bounds: [b[0] - half, b[1] - half, b[2] + half, b[3] + half], points }
             }));
         }
+    }
+
+    /// Every track of a side: its net, by its place in `nets`, and where it is.
+    pub fn tracks(&self, back: bool) -> impl Iterator<Item = (usize, [f32; 4])> {
+        self.side(back).lines.iter().map(|line| (line.net, line.bounds))
     }
 
     /// What is drawn topmost there. `slack` is how far a hand may miss a pad or a track, in millimetres.
@@ -331,6 +378,17 @@ mod tests {
         assert_eq!(only(Picks { pads: false, parts: false, nets: true }), None, "no copper there but the pad");
         // from the other side none of it can be touched
         assert_eq!(picture.at([4.5, 5.0], true, 0.05, Picks::default()), None);
+    }
+
+    #[test]
+    fn pieces_of_a_track_are_drawn_as_one_line_up_to_where_three_meet() {
+        let [start, bend, fork, up, down, dot]: [Point; 6] =
+            [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [2.0, 2.0], [0.0, 2.0], [9.0, 9.0]];
+        // the second one is written the other way round
+        let found = chained(&[vec![bend, fork], vec![bend, start], vec![fork, up], vec![fork, down], vec![dot, dot]]);
+        assert_eq!(found, [vec![start, bend, fork], vec![fork, up], vec![fork, down], vec![dot, dot]]);
+        // a ring ends somewhere
+        assert_eq!(chained(&[vec![start, bend], vec![bend, up], vec![up, start]]), [vec![start, bend, up, start]]);
     }
 
     #[test]

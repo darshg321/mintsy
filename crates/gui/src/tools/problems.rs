@@ -1,4 +1,5 @@
 //! What is wrong with the board, worst first, and what the library does not know about it.
+use super::{Tool, compared, feed};
 use crate::app::App;
 use crate::glance::count;
 use crate::icons::{self, Icon};
@@ -14,6 +15,9 @@ use serde_json::Value;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reply {
     Go(Thing),
+    Open(Tool),
+    /// The form of a command, filled in for this part.
+    Describe(String),
     /// Do not count it for this board any more, or count it again.
     Ignore(Value, bool),
     Copy(String),
@@ -23,6 +27,11 @@ impl App {
         match reply {
             None => {}
             Some(Reply::Go(thing)) => self.choose(Some(thing)),
+            Some(Reply::Open(tool)) => self.open(Some(tool)),
+            Some(Reply::Describe(part)) => {
+                let board = self.start.from.clone();
+                self.palette = Some(crate::palette::Palette::form("parts new").with("part", &part).with("board", &board));
+            }
             Some(Reply::Copy(text)) => self.ctx.copy_text(text),
             Some(Reply::Ignore(problem, yes)) => {
                 let mut list = self.kept("ignored").as_array().cloned().unwrap_or_default();
@@ -39,13 +48,19 @@ impl App {
 }
 
 pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
-    let mut to = None;
     let mut reply = None;
     let serious: Vec<&Problem> = now.serious().collect();
-    if serious.is_empty() {
-        let text = dim(ui, "Nothing wrong so far.");
-        ui.label(text);
-    }
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            compared::button(app, ui, board);
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                let says = if serious.is_empty() { "Nothing wrong so far.".into() } else { count(serious.len(), "problem") };
+                let text = dim(ui, says);
+                ui.label(text);
+            });
+        });
+    });
+    compared::show(app, ui, board);
     for problem in &serious {
         reply = one(ui, board, now, problem, None, app.problem.as_ref().is_some_and(|last| problem.is_still(last))).or(reply);
     }
@@ -79,28 +94,41 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
         (&board.roughly, format!("{} only roughly", count(parts(&board.roughly), "part")), false),
     ] {
         if !lacks.is_empty() {
-            egui::CollapsingHeader::new(title)
+            let list = egui::CollapsingHeader::new(title)
                 .id_salt(open)
                 .default_open(open)
-                .show(ui, |ui| to = lacking(ui, lacks).or(to.take()));
+                .show(ui, |ui| reply = lacking(ui, lacks, open).or(reply.take()));
+            if open && std::mem::take(&mut app.shows_lacks) {
+                list.header_response.scroll_to_me(Some(egui::Align::TOP));
+            }
         }
     }
-    app.answer(reply.or(to.map(Reply::Go)));
+    app.answer(reply);
 }
 
-fn lacking(ui: &mut Ui, lacks: &[Lack]) -> Option<Thing> {
+/// `is_missing`: the library has nothing for them, so somebody has to describe them.
+fn lacking(ui: &mut Ui, lacks: &[Lack], is_missing: bool) -> Option<Reply> {
     let mut to = None;
+    let mut describe = None;
+    if is_missing {
+        let text = dim(ui, "They do nothing on this board. Everything else runs around them.");
+        ui.label(text);
+    }
     for lack in lacks {
         ui.horizontal_wrapped(|ui| {
             for part in &lack.parts {
                 to = part_link(ui, part).or(to.take());
             }
-            let why = if lack.why.is_empty() { String::new() } else { format!(". {}", lack.why) };
-            let text = dim(ui, format!("{}{why}", lack.value));
+            let text = dim(ui, lack.says());
             ui.label(text);
+            if let Some(first) = lack.parts.first().filter(|_| is_missing)
+                && link(ui, "Describe it").on_hover_text("Makes an entry for it in your own library, from its symbol").clicked()
+            {
+                describe = Some(Reply::Describe(first.clone()));
+            }
         });
     }
-    to
+    describe.or(to.map(Reply::Go))
 }
 
 /// A problem with what was measured, and links to the parts and nets it names. `own` is the one that is looked at already.
@@ -138,6 +166,18 @@ pub fn one(ui: &mut Ui, board: &Board, now: &Now, problem: &Problem, own: Option
             for (what, shows) in &problem.evidence {
                 let text = dim(ui, format!("{what}: {shows}"));
                 ui.add(egui::Label::new(text).wrap());
+            }
+            for course in &problem.courses {
+                let title = format!("Voltage at {}", course.at);
+                egui::CollapsingHeader::new(&title).id_salt((&problem.message, &course.at)).default_open(own.is_some()).show(
+                    ui,
+                    |ui| {
+                        crate::plot::course(ui, course.step_ns, &course.volts, &title);
+                    },
+                );
+            }
+            if feed::is_unfed(problem) && link(ui, "Give it power").clicked() {
+                reply = Some(Reply::Open(Tool::Power));
             }
             let parts: Vec<&String> = problem.parts.iter().filter(|part| Some(part.as_str()) != own).collect();
             let nets: Vec<&String> =

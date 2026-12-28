@@ -1,0 +1,44 @@
+name = "TLV755P"
+description = "500 mA LDO with enable, SOT-23-5, X2SON-4 and WSON-6"
+manufacturer = "Texas Instruments"
+parts = ["TLV75533PDBVR", "TLV75533PDRVR", "TLV75512PDQNR"]
+status = "tested"
+leaves_out = "noise, transients, foldback of the current limit, heat"
+model = "Ldo"
+
+[[datasheet]]
+title = "SBVS320"
+revision = "D"
+url = "https://www.ti.com/lit/ds/symlink/tlv755p.pdf"
+sha256 = "9e9603a160ab1570d859064f676abad2f168d905bbbb23c4879d1582534651bb"
+
+[functions]
+IN = ["VIN", "VI"]
+OUT = ["VOUT", "VO"]
+EN = ["CE", "SHUTDOWN", "SHDN"]
+GND = ["VSS", "EP", "EPAD", "PAD"]
+NC = ["NC*", "N/C", "DNC", "BP", "BYP"]
+
+[rules]
+dropout = { value = 0.15, page = 6, source = "section 5.5, 3.3 V to 5 V, at 500 mA up to 85 °C, typical", quote = "3.3V ≤ VOUT < 5.0V 150 215" }
+dropout_amps = { value = 0.5, page = 6, source = "section 5.5, current of the dropout figures", quote = "500mA," }
+vin_min = { value = 1.45, page = 4, source = "section 5.3", quote = "VIN Input voltage 1.45 5.5 V" }
+vin_max = { value = 5.5, page = 4, source = "section 5.3", quote = "VIN Input voltage 1.45 5.5 V" }
+amps_max = { value = 0.72, page = 5, source = "section 5.5, output current limit, typical", quote = "0.25V VOUT = 0.9 x VOUT, 1.5V < VOUT ≤ 4.5V 560 720 865" }
+enable_volts = { value = 1.0, page = 6, source = "section 5.5, VHI", quote = "VHI EN pin high voltage (enabled) 1 V" }
+
+# table 4-1
+[[package]]
+footprint = ["*WSON-6*", "*DRV*"]
+pads = { 1 = "OUT", 2 = "NC", 3 = "GND", 4 = "EN", 5 = "NC", 6 = "IN", 7 = "GND" }
+
+[[package]]
+footprint = ["*X2SON*", "*DQN*"]
+pads = { 1 = "OUT", 2 = "GND", 3 = "EN", 4 = "IN", 5 = "GND" }
+
+[[package]]
+footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-25*", "*TSOP-5*", "*TSOT*"]
+pads = { 1 = "IN", 2 = "GND", 3 = "EN", 4 = "NC", 5 = "OUT" }
+
+[[match]]
+when = [{ id = ["TLV755{volts}P*"] }]

@@ -5,10 +5,15 @@ use crate::{Basis, Board, Sure};
 use kicad::layout::NetId;
 use physics::Copper;
 use physics::line::Lines;
+use physics::supply::Supplies;
+use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
 
 /// Supply pins of one chip that are looked at.
 const MOST_PINS: usize = 6;
+/// On a supply with so many pads fewer of them will do, because the work grows with the third power.
+const CROWDED: usize = 80;
+const FEW_PINS: usize = 2;
 
 pub struct Numbers<'a> {
     pub board: &'a Board,
@@ -16,13 +21,21 @@ pub struct Numbers<'a> {
     pub lines: &'a Lines<'a>,
     /// The ground with the most pads.
     pub ground: Option<NetId>,
+    /// The ground solved once for all who ask about supplies.
+    supplies: OnceCell<Option<Supplies<'a>>>,
+    /// Questions that found no answer, for the end of the report.
+    pub silent: RefCell<Vec<String>>,
 }
 
 impl<'a> Numbers<'a> {
     pub fn new(board: &'a Board, lines: &'a Lines<'a>, copper: &'a Copper<'a>) -> Self {
         let grounds = board.circuit.nets.iter().enumerate().filter(|(_, net)| net.role == Role::Ground);
         let ground = grounds.max_by_key(|(_, net)| net.pads.len()).map(|(id, _)| id);
-        Self { board, copper, lines, ground }
+        Self { board, copper, lines, ground, supplies: OnceCell::new(), silent: RefCell::default() }
+    }
+
+    pub fn supplies(&self) -> Option<&Supplies<'a>> {
+        self.supplies.get_or_init(|| Supplies::new(self.lines, self.ground?)).as_ref()
     }
 
     /// Current out of the copper into a pad, in amperes.
@@ -61,7 +74,8 @@ impl<'a> Numbers<'a> {
                 pads.retain(|pad| layout.pads[*pad].pin_type == "power_in");
             }
             // a chip with dozens of supply pins is well described by some of them
-            let step = pads.len().div_ceil(MOST_PINS);
+            let most = if self.board.circuit.nets[net].pads.len() > CROWDED { FEW_PINS } else { MOST_PINS };
+            let step = pads.len().div_ceil(most);
             let all = pads.len() as f64;
             let measured: f64 = pads.iter().map(|pad| self.amps(*pad)).sum();
             let figure = self.figure(part);

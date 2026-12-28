@@ -219,8 +219,10 @@ impl Check<'_> {
         let place = |sample: &Sample| Place { value: Some(round(sample.value)), ..sample.place.clone() };
         let beyond: Vec<Place> =
             judged.iter().filter(|(own, ..)| *own != Standing::Fine).map(|(.., sample, _)| place(sample)).collect();
-        // of several standings the worst speaks, and only its places are counted in words
-        let same = judged.iter().filter(|(own, ..)| own == standing).count();
+        // of several standings the worst speaks. What is over the stated limit counts together: a pair of things is one place.
+        let is_over = |own: Standing| own >= Standing::Risky;
+        let same = judged.iter().filter(|(own, ..)| own == standing || is_over(*own) && is_over(*standing)).count();
+        let far = judged.iter().filter(|(own, ..)| *own == Standing::Refused).count();
         let shown = |value: Option<f64>| value.map_or_else(String::new, |value| with_unit(value, words.unit));
         let maker = &self.maker.name;
         let (many, short) = (words.many, words.beyond);
@@ -228,7 +230,13 @@ impl Check<'_> {
         let number_shown = shown(*number);
         // a remark about the whole board has one place, which is none
         let is_whole = worst.place.to_string().is_empty();
-        let places = if is_whole { String::new() } else { format!(" Places on this board: {same}.") };
+        let places = if is_whole {
+            String::new()
+        } else if *standing == Standing::Refused && far < same {
+            format!(" Places on this board: {same}, {far} of them far beyond the limit.")
+        } else {
+            format!(" Places on this board: {same}.")
+        };
         let reason = match standing {
             Standing::Refused => {
                 format!("{maker} does not make {many} {short} {number_shown}.{places}{note}")

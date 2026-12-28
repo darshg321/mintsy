@@ -6,13 +6,13 @@ use crate::link::{Asked, Link};
 use crate::live::Board;
 use crate::palette::Palette;
 use crate::place::{self, Decision, Question};
-use crate::shelf::expand;
+use crate::shelf::{self, expand};
 use crate::theme;
 use crate::thumbs::{Paper, Thumbs};
 use crate::title::short_path;
-use crate::widgets::{cut_label, dim};
+use crate::widgets::{cut_label, dim, link};
 use eframe::egui;
-use egui::{Align, Button, Layout, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, vec2};
+use egui::{Align, Button, Layout, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, vec2};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -72,9 +72,12 @@ pub struct Start {
     is_old: bool,
     /// Something lay over the page that may have changed the list.
     was_covered: bool,
+    #[cfg(not(target_arch = "wasm32"))]
     path: String,
     loading: Option<Loading>,
     failed: Option<String>,
+    /// Boards that come with the program.
+    examples: Vec<(String, PathBuf)>,
     /// The board that runs in another program: path, and the name of its session.
     elsewhere: Option<(String, String)>,
     /// The file dialog of the system is open.
@@ -87,11 +90,12 @@ pub struct Start {
 
 impl Start {
     pub fn new() -> Self {
-        Self { is_old: true, ..Self::default() }
+        Self { is_old: true, examples: shelf::examples(), ..Self::default() }
     }
     /// `more`: what `load` is told besides the board.
     pub fn load(&mut self, link: &Link, path: &str, more: Value) {
         (self.failed, self.elsewhere, self.question) = (None, None, None);
+        crate::link::forget_work();
         let path = expand(path.trim()).to_string_lossy().into_owned();
         let mut given = more;
         given["board"] = json!(path);
@@ -106,6 +110,16 @@ impl Start {
         let is_other = move |project: &&Project| own.as_ref().is_none_or(|own| own.as_path() != Path::new(&project.folder));
         self.projects.iter().filter(|project| project.trouble.is_none()).filter(is_other)
     }
+    pub fn fail(&mut self, error: String) {
+        (self.failed, self.is_open) = (Some(error), true);
+    }
+    pub fn is_choosing(&self) -> bool {
+        self.asked.is_some()
+    }
+    /// The answer is what to open.
+    pub fn choose(&mut self, asked: Asked) {
+        self.asked = Some(asked);
+    }
     pub fn refresh(&mut self) {
         self.is_old = true;
     }
@@ -117,6 +131,8 @@ impl Start {
 
 /// Sees what has come of loading a board or choosing a file, whether or not anybody looks at this page.
 pub fn catch_up(app: &mut App) {
+    #[cfg(target_arch = "wasm32")]
+    crate::online::catch_up(app);
     if let Some(answer) = app.start.loading.as_ref().and_then(|loading| loading.asked.take())
         && let Some(loading) = app.start.loading.take()
     {
@@ -170,6 +186,12 @@ fn loaded(app: &mut App, loading: Loading, answer: Result<Value, String>) {
                 app.start.thumbs.forget(drawing);
             }
         }
+        #[cfg(target_arch = "wasm32")]
+        Err(error) if error.starts_with("no project yet") => {
+            let project = crate::online::place(&path);
+            app.start.load(&app.link, &path, json!({ "project": project }));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         Err(error) if error.starts_with("no project yet") => app.start.ask_for_a_place(&path),
         Err(error) => {
             app.start.failed = Some(error);
@@ -178,9 +200,18 @@ fn loaded(app: &mut App, loading: Loading, answer: Result<Value, String>) {
     }
 }
 
+/// The files among which somebody has to choose, if that is all that is wrong.
+fn several(failed: &str) -> Vec<&str> {
+    let is_so = failed.starts_with("there are several projects");
+    let list = failed.split_once("name one of them: ").filter(|_| is_so).map(|(_, list)| list.split(", ").collect());
+    list.unwrap_or_default()
+}
+
 /// What was chosen on the page.
 enum Wish {
     Open(String),
+    /// Without a project of its own.
+    Look(String),
     Pick,
     Show(PathBuf),
     Form(&'static str, String),
@@ -229,6 +260,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     match wish {
         None => {}
         Some(Wish::Open(path)) => app.load(&path),
+        Some(Wish::Look(path)) => app.look(&path),
         Some(Wish::Pick) => {
             app.start.asked = Some(app.link.pick("KiCad project", &["kicad_pro", "kicad_sch", "kicad_pcb", "toml"]));
         }
@@ -266,20 +298,33 @@ fn progress(app: &App, ui: &mut Ui) {
         let now = progress.now.replace('_', " ");
         let text = dim(ui, format!("Now {now}, for {} s. This is needed once, and after an update.", since.elapsed().as_secs()));
         ui.label(text);
+    } else if let Some((says, done)) = crate::link::work() {
+        ui.label(says);
+        if let Some(done) = done {
+            ui.add(egui::ProgressBar::new(done).desired_height(4.0).fill(theme::of(ui).accent));
+            let text = dim(ui, "How its traces delay, ring and couple. This is needed once for a layout.");
+            ui.label(text);
+            // only where it is worth a thought, and where the work can go on beside the board
+            if since.elapsed().as_secs() >= 8 && !host::IN_BROWSER {
+                ui.add_space(6.0);
+                let about = "The board starts at once and works as on paper. Its copper is worked out meanwhile, and takes part from the next start";
+                if ui.add(Button::new("Go on with ideal wires")).on_hover_text(about).clicked() {
+                    crate::link::skip_work();
+                }
+            }
+        }
     }
     ui.request_repaint_after(std::time::Duration::from_millis(250));
 }
 
-fn page(app: &mut App, ui: &mut Ui) -> Option<Wish> {
+/// A path to type, and the dialog of the system.
+#[cfg(not(target_arch = "wasm32"))]
+fn path_field(app: &mut App, ui: &mut Ui) -> Option<Wish> {
     let c = theme::of(ui);
     let mut wish = None;
-    ui.label(RichText::new("Open a KiCad project").font(theme::strong()));
-    let text = dim(ui, "Drop its folder here, or choose one of its files. KiCad 7 or later, nothing else is needed.");
-    ui.add(egui::Label::new(text).wrap());
-    ui.add_space(6.0);
     ui.horizontal(|ui| {
         let field = ui.add(
-            TextEdit::singleline(&mut app.start.path)
+            egui::TextEdit::singleline(&mut app.start.path)
                 .hint_text("Folder or file")
                 .desired_width(ui.available_width() - 156.0)
                 .background_color(c.panel)
@@ -296,12 +341,45 @@ fn page(app: &mut App, ui: &mut Ui) -> Option<Wish> {
             wish = Some(Wish::Pick);
         }
     });
-    if let Some(failed) = &app.start.failed {
+    wish
+}
+
+fn page(app: &mut App, ui: &mut Ui) -> Option<Wish> {
+    let c = theme::of(ui);
+    let mut wish = None;
+    ui.label(RichText::new("Open a KiCad project").font(theme::strong()));
+    let says = if host::IN_BROWSER {
+        "Drop its folder here. It stays in this browser: nothing is sent anywhere. KiCad 7 or later."
+    } else {
+        "Drop its folder here, or choose one of its files. KiCad 7 or later, nothing else is needed."
+    };
+    let text = dim(ui, says);
+    ui.add(egui::Label::new(text).wrap());
+    ui.add_space(6.0);
+    #[cfg(target_arch = "wasm32")]
+    if crate::online::ways(app, ui) {
+        wish = Some(Wish::Pick);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(found) = path_field(app, ui) {
+        wish = Some(found);
+    }
+    let several = app.start.failed.as_deref().map_or_default(several);
+    if !several.is_empty() {
+        ui.add_space(6.0);
+        ui.label("There are several projects in this folder. Which one?");
+        for file in several {
+            let name = Path::new(file).file_stem().map_or_default(|name| name.to_string_lossy().into_owned());
+            if link(ui, &name).on_hover_text(file).clicked() {
+                wish = Some(Wish::Open(file.to_owned()));
+            }
+        }
+    } else if let Some(failed) = &app.start.failed {
         ui.add_space(4.0);
         ui.horizontal_top(|ui| {
             let (field, _) = ui.allocate_exact_size(vec2(18.0, 21.0), Sense::hover());
             icons::draw(ui.painter(), field, Icon::Error, c.error);
-            ui.add(egui::Label::new(failed).wrap().selectable(true));
+            ui.add(egui::Label::new(crate::glance::sentence(failed)).wrap().selectable(true));
         });
     }
     if let Some((_, session)) = &app.start.elsewhere {
@@ -313,7 +391,29 @@ fn page(app: &mut App, ui: &mut Ui) -> Option<Wish> {
             }
         });
     }
+    #[cfg(target_arch = "wasm32")]
+    {
+        ui.add_space(18.0);
+        crate::online::note(ui);
+    }
     if app.start.projects.is_empty() {
+        ui.add_space(18.0);
+        let about = "The board is switched on here as it would be on the bench: its processors run their real firmware, you press, plug and \
+                     measure on its picture, and it says what is wrong with it.";
+        ui.add(egui::Label::new(about).wrap());
+        // in a browser they are above
+        if !host::IN_BROWSER && !app.start.examples.is_empty() {
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                let text = dim(ui, "Nothing at hand? Look at an example:");
+                ui.label(text);
+                for (name, folder) in &app.start.examples {
+                    if link(ui, &crate::glance::sentence(name)).clicked() {
+                        wish = Some(Wish::Look(folder.to_string_lossy().into_owned()));
+                    }
+                }
+            });
+        }
         return wish;
     }
     ui.add_space(18.0);
@@ -387,7 +487,7 @@ fn line(app: &mut App, ui: &mut Ui, project: &Project) -> Option<Wish> {
         let form = |command| Wish::Form(command, project.name.clone());
         if project.trouble.is_none() {
             entry(ui, "Open", Wish::Open(project.folder.clone()));
-            entry(ui, "Show in files", Wish::Show(PathBuf::from(&project.folder)));
+            entry(ui, crate::keys::SHOW, Wish::Show(PathBuf::from(&project.folder)));
             if !project.from.is_empty() {
                 entry(ui, "Show its KiCad files", Wish::Show(PathBuf::from(&project.from)));
             }
@@ -404,4 +504,16 @@ fn line(app: &mut App, ui: &mut Ui, project: &Project) -> Option<Wish> {
         wish = Some(Wish::Open(project.folder.clone()));
     }
     wish
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_with_several_projects_is_a_question_and_no_error() {
+        let says = "there are several projects in /a; name one of them: /a/one.kicad_pro, /a/two.kicad_pro";
+        assert_eq!(several(says), ["/a/one.kicad_pro", "/a/two.kicad_pro"]);
+        assert_eq!(several("there is no board.toml and no KiCad project in /a, /b"), [""; 0]);
+    }
 }

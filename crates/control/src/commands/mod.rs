@@ -3,7 +3,12 @@
 #![allow(clippy::unnecessary_wraps)]
 mod act;
 mod change;
+mod copper;
 mod entry;
+#[cfg(target_os = "linux")]
+pub mod exec;
+#[cfg(not(target_os = "linux"))]
+#[path = "../browser/exec.rs"]
 pub mod exec;
 mod hands;
 mod library;
@@ -101,6 +106,11 @@ const BOARD: Arg = need(
     Kind::Text,
     "a KiCad project: its folder, .kicad_pro, .kicad_sch, .kicad_pcb or exported .net; or a board.toml",
 );
+const PHYSICS: Arg = may(
+    "physics",
+    Kind::One(&["real", "ideal"]),
+    "\"ideal\" leaves the copper of the layout out this time: working it out takes some seconds when a board is new",
+);
 const FAULTS: Arg = may(
     "faults",
     Kind::Texts,
@@ -143,9 +153,11 @@ static COMMANDS: &[Command] = &[
         may("project", Kind::Text, "the folder that keeps everything about this board, for its first time. The user has to choose it: ask, do not make one up. A new folder is made there if it has other things in it"),
         may("temporary", Kind::Flag, "without a project: nothing is kept"),
         FAULTS,
+        PHYSICS,
         may("blank", Kind::Flag, "leave the processors without their programs"),
         may("name", Kind::Text, "what to call it; the project's name otherwise"),
         may("paused", Kind::Flag, "let no time pass until `run`"),
+        may("no_usb", Kind::Flag, "keep its USB devices out of this computer, for the commands here only"),
     ], Does::Desk),
     command("sessions", "List the boards that are running on this computer", &[], Does::Desk),
     command("use", "Choose the running board that the next commands are for", &[need("name", Kind::Text, "name from `sessions`")], Does::Desk),
@@ -172,12 +184,12 @@ static COMMANDS: &[Command] = &[
         BOARD, FAULTS, FULL,
     ], Does::Alone(look::check)),
     command("test", "Run a board with its programs for a while and judge it: supplies, processors, what they print, findings", &[
-        BOARD, FAULTS,
+        BOARD, FAULTS, PHYSICS,
         may("seconds", Kind::Number, "simulated time, 5 otherwise"),
     ], Does::Alone(look::test)),
     command("review", "Judge the layout: can a maker make it and at what extra cost, what matters on this board and what of the usual advice does not, each with the number that decides", &[
         may("board", Kind::Text, "a KiCad project or its .kicad_pcb; otherwise the running board"),
-        may("maker", Kind::Text, "a name from `makers`, or a .toml file in the same form; jlcpcb otherwise"),
+        may("maker", Kind::Text, "a name from `makers`, `all` to compare them, or a .toml file in the same form; the one of the project or jlcpcb otherwise"),
         FAULTS,
         may("area", Kind::Texts, "only these: supplies, heat, signals, radiation, radio, crystals, analog, protection, voltage, mechanics, test, assembly, making"),
         may("report", Kind::Text, "write the whole review as one page here: a .html or .md file"), FULL,
@@ -189,7 +201,7 @@ static COMMANDS: &[Command] = &[
         may("background", Kind::Flag, "answer when it has started; `exec read` has its output, and the board can be used meanwhile. Not with a board of its own"),
         may("after", Kind::Number, "simulated seconds until the program starts; otherwise 1 with a board of its own, or when the running one has its devices"),
         may("blank", Kind::Flag, "with a board of its own: do not load the programs that the board file loads over USB"),
-        may("real_time", Kind::Flag, "with a board of its own: never faster than the real one"), FAULTS,
+        may("real_time", Kind::Flag, "with a board of its own: never faster than the real one"), FAULTS, PHYSICS,
         may("from", Kind::Table, "where it is started: `folder`, `environment`, `terminal`; a command line gives its own"),
     ], Does::Either(exec::run, exec::on_board)),
     command("exec read", "What the program that `exec` started has printed since the last read, and how it ended", &[
@@ -245,7 +257,7 @@ static COMMANDS: &[Command] = &[
         need("part", Kind::Text, "the connector or the plug, from `controls`; for something new a name of its own, like CARD1"),
         may("model", Kind::Text, "something new: what it is; `plugs` lists the models. The board starts again with it"),
         may("wires", Kind::Table, "its contacts and where they go: {\"VBUS\": \"J1.A4\", \"GND\": [\"J1.A1\", \"J1.A12\"]}"),
-        may("params", Kind::Table, "its figures, like {\"volts\": 5}"), REACT,
+        may("params", Kind::Table, "its figures, like {\"volts\": 5}"), may("called", Kind::Text, "something new: what it is called, like Bench supply"), REACT,
     ], Does::Board(hands::plug)),
     command("unplug", "Pull a cable, battery, card or module out of its connector while the board runs", &[
         need("part", Kind::Text, "the connector or the plug, from `controls`"), REACT,
@@ -254,6 +266,27 @@ static COMMANDS: &[Command] = &[
     command("fault", "Break something, and switch the board on again with it", &[need("fault", Kind::Text, "like \"cut U2.1\" or \"short /SCL GND\"")], Does::Board(act::fault)),
     command("faults", "What has been broken", &[], Does::Board(act::faults)),
     command("repair", "Undo a fault and switch the board on again", &[may("fault", Kind::Text, "which one; all otherwise")], Does::Board(act::repair)),
+    command("physics", "Whether the copper of the layout takes part: edges that take time, ring and couple, supplies that sag", &[
+        may("level", Kind::One(&["real", "ideal"]), "change it, and switch the board on again"),
+    ], Does::Board(copper::physics)),
+    command("spectrum", "What the board radiates while it runs, wire by wire, against the limits for homes at 3 m", &[
+        may("ms", Kind::Number, "how long to count edges, 200 otherwise"), may("all", Kind::Flag, "all wires and the whole spectrum"),
+    ], Does::Board(copper::spectrum)),
+    command("strike", "A discharge of static electricity into a wire that leads to a contact, and where it gets to", &[
+        need("net", Kind::Text, "a net like /USB_DP, or a pin like J1.A6"), may("kv", Kind::Number, "kilovolts, 4 otherwise; may be negative"),
+    ], Does::Board(copper::strike)),
+    command("field", "Puts the board into the field of a transmitter, like a phone beside it, and shows what its wires pick up", &[
+        may("volts_per_metre", Kind::Number, "3 is what homes have to stand, 0 takes the field away; without it the present one is shown"),
+        may("mhz", Kind::Number, "its frequency, 900 otherwise"),
+    ], Does::Board(copper::field)),
+    command("compare", "Runs the board afresh with ideal wires and with the copper of its layout, and shows what only one of them finds", &[
+        may("ms", Kind::Number, "how long, 500 otherwise"),
+    ], Does::Board(copper::compare)),
+    command("edge", "How an edge on a net arrives at each pin and at the wires beside it", &[
+        need("net", Kind::Text, "a net like /SCK, or a pin like U2.6"),
+        may("way", Kind::One(&["up", "down"]), "which edge, up otherwise"),
+        may("volts", Kind::Flag, "with the voltage over time"),
+    ], Does::Board(copper::edge)),
     command("program", "Give a processor another program and switch the board on again", &[
         need("processor", Kind::Text, "its reference"), need("file", Kind::Text, "firmware or bitstream"),
         may("into", Kind::Text, "put it into this memory chip before power-on; as before if nothing is said here or at `over`, \"\" for none"),
@@ -267,8 +300,8 @@ static COMMANDS: &[Command] = &[
     ], Does::Board(act::memory)),
     // ---- serial ports and USB
     command("usb", "USB devices of the board that a computer sees, with their serial ports", &[], Does::Board(serial::usb)),
-    command("usb connect", "Plug the USB devices of the board into this computer, where every program finds them; the computer does not go to sleep meanwhile", &[], Does::Board(serial::connect)),
-    command("usb disconnect", "Take them out again; the serial ports are then for the commands here", &[], Does::Board(serial::disconnect)),
+    command("usb connect", "Plug all USB devices of the board into this computer, also keyboards, mice, disks and network adapters, which do not come by themselves like the others", &[], Does::Board(serial::connect)),
+    command("usb disconnect", "Take them out again, for as long as this board runs; the serial ports are then for the commands here", &[], Does::Board(serial::disconnect)),
     command("setup usb", "What an administrator has to allow once for `usb connect`, as commands to run; nothing is run", &[], Does::Alone(serial::setup)),
     command("serial list", "Serial ports of the board", &[], Does::Board(serial::list)),
     command("serial read", "What a serial port received since the last read", &[
@@ -277,6 +310,7 @@ static COMMANDS: &[Command] = &[
     ], Does::Board(serial::read)),
     command("serial write", "Send a line to the board", &[
         need("text", Kind::Text, "a line end is added"), PORT, may("raw", Kind::Flag, "add no line end"),
+        may("end", Kind::One(&["lf", "cr", "crlf"]), "what ends the line, lf otherwise; the prompt of MicroPython and most command lines want cr"),
     ], Does::Board(serial::write)),
     command("serial open", "Open a serial port, which can reset some boards, or change its speed", &[
         PORT, may("baud", Kind::Whole, "115200 otherwise"),

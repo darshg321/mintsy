@@ -13,7 +13,7 @@ const RING: f64 = 0.3;
 
 pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
     let board = numbers.board;
-    let Some(supplies) = numbers.ground.and_then(|ground| Supplies::new(numbers.lines, ground)) else { return };
+    let Some(supplies) = numbers.supplies() else { return };
     for (index, _) in board.fitted().filter(|(index, _)| board.circuit.classes[*index] == Class::Chip) {
         let pads = board.layout.parts[index].pad_range();
         // a coil on a line of its own with this chip makes it a converter; one in a supply is a filter
@@ -30,7 +30,7 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
         let volts = |pad: &usize| board.circuit.net(board.layout.pads[*pad].net).and_then(|net| net.volts).unwrap_or(0.0);
         let Some((input, ground)) = supply.max_by(|a, b| volts(a).total_cmp(&volts(b))).zip(ground) else { continue };
         let Some(net) = board.layout.pads[input].net else { continue };
-        if let Some((henry, capacitor)) = nearest(numbers, &supplies, net, input, ground) {
+        if let Some((henry, capacitor)) = nearest(numbers, supplies, net, input, ground) {
             out.push(remark(numbers, index, volts(&input), henry, capacitor));
         }
     }
@@ -41,9 +41,14 @@ fn nearest(numbers: &Numbers, supplies: &Supplies, net: NetId, input: usize, gro
     let layout = &numbers.board.layout;
     let load = Member::Load { farad: 1e-9, ohms: 0.1, henry: 1e-9 };
     let mut placed = vec![Placed { supply: input, ground, member: load }];
-    for pad in numbers.board.circuit.nets[net].pads.iter().copied().filter(|pad| numbers.class(*pad) == Class::Capacitor) {
+    // the one with the smallest loop is among the nearest
+    let away = |pad: usize| layout.pads[pad].at.distance(layout.pads[input].at);
+    let pads = numbers.board.circuit.nets[net].pads.iter().copied().filter(|pad| numbers.class(*pad) == Class::Capacitor);
+    let mut pads: Vec<usize> = pads.filter(|pad| away(*pad) < 25.0).collect();
+    pads.sort_by(|a, b| away(*a).total_cmp(&away(*b)));
+    for pad in pads.into_iter().take(5) {
         let other = layout.part_of(&layout.pads[pad]).pad_range().find(|other| layout.pads[*other].net == numbers.ground);
-        if let Some(ground) = other.filter(|_| layout.pads[pad].at.distance(layout.pads[input].at) < 25.0) {
+        if let Some(ground) = other {
             placed.push(Placed { supply: pad, ground, member: load });
         }
     }

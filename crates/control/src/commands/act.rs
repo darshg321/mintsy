@@ -3,10 +3,10 @@ use super::Answer;
 use crate::args::Args;
 use crate::world::{Plan, World};
 use board::{Program, Setting};
+use host::fs::File;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
-use std::fs::File;
-use std::os::unix::fs::FileExt;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 
 type Result<T = Answer> = std::result::Result<T, String>;
@@ -94,8 +94,10 @@ pub fn repair(world: &mut World, args: &Args) -> Result {
 }
 
 pub fn program(world: &mut World, args: &Args) -> Result {
-    let processor = reference(world, args.must("processor"))?;
     let processors = &world.loaded.spec.processors;
+    let named = args.must("processor");
+    let of_module = kicad::inside::meant(named, processors.iter().map(String::as_str));
+    let processor = of_module.map_or_else(|_| reference(world, named), |only| Ok(only.to_owned()))?;
     if !processors.contains(&processor) {
         let who = if processors.is_empty() {
             "nothing on this board does".to_owned()
@@ -104,8 +106,8 @@ pub fn program(world: &mut World, args: &Args) -> Result {
         };
         return Err(format!("{processor} runs no program; {who}"));
     }
-    let file = std::path::absolute(PathBuf::from(args.must("file"))).map_err(|error| error.to_string())?;
-    if !file.exists() {
+    let file = host::fs::absolute(PathBuf::from(args.must("file"))).map_err(|error| error.to_string())?;
+    if !host::fs::exists(&file) {
         return Err(format!("there is no {}", file.display()));
     }
     if args.text("into").is_some() && args.text("over").is_some() {
@@ -145,7 +147,7 @@ pub fn memory(world: &mut World, args: &Args) -> Result {
     }
     let Some(contents) = world.board().contents(&part) else { return Err(format!("{part} has no memory to read")) };
     if let Some(file) = args.text("file") {
-        std::fs::write(file, &*contents).map_err(|error| format!("{file}: {error}"))?;
+        host::fs::write(file, &*contents).map_err(|error| format!("{file}: {error}"))?;
         return Ok(Answer::Now(json!({ "part": part, "bytes": contents.len(), "file": file })));
     }
     let end = offset.saturating_add(length).min(contents.len());
@@ -155,21 +157,21 @@ pub fn memory(world: &mut World, args: &Args) -> Result {
 
 /// A card is too big to be kept in one piece, but it can be saved, with holes where nothing is.
 fn card(world: &mut World, part: &str, file: Option<String>, offset: usize, length: usize) -> Result {
-    let passing = std::env::temp_dir().join(format!("boardsim-card-{}-{part}.img", std::process::id()));
+    let passing = host::temp_dir().join(format!("boardsim-card-{}-{part}.img", host::process_id()));
     let path = file.as_ref().map_or_else(|| passing.clone(), PathBuf::from);
-    let saved = std::path::absolute(&path).map_err(|error| error.to_string())?;
+    let saved = host::fs::absolute(&path).map_err(|error| error.to_string())?;
     let done = world.board().set(part, "save", &json!(saved));
     done.map_err(|why| if why.contains("card image") { why } else { format!("{part} has no memory to read") })?;
     let read = || {
-        let image = File::open(&path)?;
-        let mut shown = vec![0; length];
-        let count = image.read_at(&mut shown, offset as u64)?;
-        shown.truncate(count);
+        let mut image = File::open(&path)?;
+        image.seek(SeekFrom::Start(offset as u64))?;
+        let mut shown = Vec::new();
+        Read::by_ref(&mut image).take(length as u64).read_to_end(&mut shown)?;
         Ok((image.metadata()?.len(), shown))
     };
     let read: std::io::Result<(u64, Vec<u8>)> = read();
     if file.is_none() {
-        let _ = std::fs::remove_file(&passing);
+        let _ = host::fs::remove_file(&passing);
     }
     let (bytes, shown) = read.map_err(|error| format!("{}: {error}", path.display()))?;
     Ok(Answer::Now(match file {

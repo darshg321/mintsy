@@ -30,7 +30,7 @@ fn ratings(board: &Board, out: &mut Vec<Remark>) {
         let pads = board.layout.pads_of(index);
         let Some(volts) = across(board, pads).filter(|volts| *volts > LOW) else { continue };
         let nets = pads.iter().filter_map(|pad| board.net(pad.net)).collect();
-        let place = Place { nets, value: Some(volts), ..crate::making::place(board, index) };
+        let place = Place { nets, value: Some((volts * 100.0).round() / 100.0), ..crate::making::place(board, index) };
         match board.circuit.value(part, "volts_max") {
             Some(rating) if volts > rating * SHARE => tight.push((volts / rating, rating, place)),
             Some(_) => {}
@@ -44,7 +44,7 @@ fn ratings(board: &Board, out: &mut Vec<Remark>) {
         let verdict = if share > 1.0 { Verdict::Serious } else { Verdict::Worth };
         let title = format!("Capacitors rated close to or below their voltage: {}", tight.len());
         let why = format!(
-            "One for {rating} V has {volts} V across it. Plugging in and load steps go above that, and a ceramic capacitor that breaks down \
+            "One for {rating} V has {volts:.1} V across it. Plugging in and load steps go above that, and a ceramic capacitor that breaks down \
              is a short; near its rating it also has lost most of its capacitance."
         );
         let places = tight.into_iter().map(|(.., place)| place).collect();
@@ -65,7 +65,7 @@ fn ratings(board: &Board, out: &mut Vec<Remark>) {
         let highest = silent[0].0;
         let title = format!("Capacitors that do not say what voltage they stand: {}", silent.len());
         let why = format!(
-            "They have up to {highest} V across them, and the schematic does not say what they must stand. Whoever orders the parts can pick \
+            "They have up to {highest:.1} V across them, and the schematic does not say what they must stand. Whoever orders the parts can pick \
              one for 6.3 V, which is usual for small sizes."
         );
         out.push(

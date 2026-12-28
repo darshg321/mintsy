@@ -40,9 +40,9 @@ fn all(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut found = BTreeMap::new();
     for entry in fs::read_dir(folder).unwrap().flatten() {
         if entry.path().is_dir() {
-            found.extend(all(&entry.path()))
+            found.extend(all(&entry.path()));
         } else {
-            _ = found.insert(entry.path(), fs::read(entry.path()).unwrap())
+            _ = found.insert(entry.path(), fs::read(entry.path()).unwrap());
         }
     }
     found
@@ -65,7 +65,7 @@ fn the_user_chooses_the_folder() {
         assert!(!own.at(wanted).join("board.toml").exists(), "a plan writes nothing");
     }
     assert!(known.plan(&board, &board, None).unwrap_err().contains("is a file"));
-    assert!(known.folders().is_empty());
+    assert_eq!(known.folders(), [] as [std::path::PathBuf; 0]);
 
     let project = known.make(&board, &own.at("full"), None).unwrap();
     assert_eq!((project.folder(), project.name().as_str()), (own.at("full/blinky-2").as_path(), "blinky-2"));
@@ -169,6 +169,15 @@ fn state_view_memories_and_records() {
     assert_eq!(project.memories().keys().collect::<Vec<_>>(), ["SD1", "U4"]);
     project.forget_memory(Some("U4")).unwrap();
     assert_eq!(project.memories().len(), 1);
+    // the flash and the program of a module lie beside the others, not in a folder of its own
+    let disk = Writer::new();
+    disk.write(project.memory_file("U5/U3", RAW), vec![7; 100]);
+    drop(disk);
+    assert_eq!(project.memories().keys().collect::<Vec<_>>(), ["SD1", "U5/U3"]);
+    let program = project.keep_program("U5/U1", &own.schematic()).unwrap();
+    assert_eq!(program.parent(), project.keep_program("U1", &own.schematic()).unwrap().parent());
+    project.clear_programs(&[]);
+    assert!(!program.exists());
 
     let run = Run { when: "2026-12-28 01:15:30".into(), seconds: 1.5, errors: 2, ..Run::default() };
     fs::create_dir_all(own.at("one/runs")).unwrap();

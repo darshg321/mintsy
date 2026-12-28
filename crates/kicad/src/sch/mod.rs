@@ -64,7 +64,8 @@ pub fn read(schematic: &Path, variant: Option<&str>) -> Result<Netlist> {
             let Some(own) = library.map(|library| &library.pins[pin.pin]) else { continue };
             let (function, kind) = own.function(placed);
             let pads = text::pads(&own.number).into_iter();
-            let pins = pads.map(|number| Pin { number, function: function_name(function), kind: kind.to_owned(), net: None });
+            let (function, kind, unit) = (function_name(function), kind.to_owned(), own.unit);
+            let pins = pads.map(|number| Pin { number, function: function.clone(), kind: kind.clone(), net: None, unit });
             nets.entry(name).or_default().extend(pins.map(|pin| (*part, pin)));
         }
     }
@@ -78,7 +79,7 @@ pub fn read(schematic: &Path, variant: Option<&str>) -> Result<Netlist> {
 pub fn first_page(project: &Path) -> Result<Option<PathBuf>> {
     let folder = project.parent().unwrap_or(Path::new("."));
     let pages = project::Project::of(project)?.tops.into_iter().map(|top| folder.join(top.file));
-    Ok(pages.into_iter().find(|page| page.is_file()))
+    Ok(pages.into_iter().find(|page| host::fs::is_file(page)))
 }
 
 /// The symbols that are parts.
@@ -143,7 +144,7 @@ impl Parts {
             description: if own_description.is_empty() { of_library.unwrap_or_default() } else { own_description },
             fields,
             fitted: !design.attributes(sheet, symbol).dnp,
-            pins: Vec::new(),
+            ..Component::default()
         });
     }
 }

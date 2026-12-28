@@ -7,7 +7,7 @@ use crate::session::seconds;
 use crate::wire::known;
 use crate::world::{Plan, World};
 use board::{Finding, Kind, Ns, PartSpec, Severity};
-use kicad::Changes;
+use kicad::{Changes, Physics};
 use library::models;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
@@ -23,22 +23,37 @@ pub fn board_path(board: &str) -> PathBuf {
 }
 
 pub fn plan(args: &Args) -> Plan {
-    let changes = Changes { faults: args.texts("faults"), ..Changes::default() };
-    Plan { path: board_path(args.must("board")), changes, blank: args.flag("blank") }
+    let usual = || (crate::config::current().text("simulation.copper") == "ideal").then_some("ideal");
+    let physics = args.text("physics").or_else(usual).map(|level| if level == "ideal" { Physics::Ideal } else { Physics::Real });
+    let changes = Changes { faults: args.texts("faults"), physics, ..Changes::default() };
+    Plan { path: board_path(args.must("board")), changes, blank: args.flag("blank"), ..Plan::default() }
 }
 
 /// Time to come up without programs: supplies, oscillators, and whatever a chip notices about its surroundings.
 const LOOK_OVER: Ns = 1_500_000_000;
 
 pub fn check(args: &Args) -> Result<Value> {
-    let mut world = World::new(Plan { blank: true, ..plan(args) })?;
+    // nothing runs here that could send an edge, so the copper is not worth waiting for
+    let mut plan = Plan { blank: true, ..plan(args) };
+    plan.changes.physics = Some(Physics::Ideal);
+    let mut world = World::new(plan)?;
     let end = world.now() + LOOK_OVER;
     while world.now() < end {
         world.advance(end - world.now());
     }
     // the processors have no programs on purpose here
     let processors = world.loaded.spec.processors.clone();
-    let on_purpose = |f: &Finding| f.kind == Kind::Program && f.parts.iter().any(|part| processors.contains(part));
+    // an FPGA without its design looks for one again and again, on wires that others drive meanwhile
+    let status = world.machine.status();
+    let waits = |part: &String| !matches!(status[part]["state"].as_str(), None | Some("held in reset" | "no power"));
+    let on_purpose = |f: &Finding| {
+        let is_about = |of: &dyn Fn(&String) -> bool| f.parts.iter().any(|part| processors.contains(part) && of(part));
+        match f.kind {
+            Kind::Program => is_about(&|_| true),
+            Kind::Silent | Kind::Conflict => is_about(&waits),
+            _ => false,
+        }
+    };
     let findings: Vec<Finding> = world.findings().into_iter().filter(|f| !on_purpose(f)).collect();
     let copper = &world.loaded.copper;
     let compared = json!({ "opens": copper.opens, "shorts": copper.shorts, "notes": copper.notes });
@@ -195,7 +210,7 @@ pub fn overview(world: &mut World, full: bool) -> Value {
     let mut result = json!({
         "board": spec.name, "simulated": simulated(world), "library_lacks": missing_in(&world.loaded), "processors": status,
         "programs": programs, "plugs": plugs, "faults": spec.faults, "supplies": rails(spec), "screens": screens, "findings": findings,
-        "notes": world.loaded.notes, "usb_in_this_computer": world.cables.is_some(),
+        "notes": world.loaded.notes, "usb_in_this_computer": world.is_in_this_computer(),
     });
     if let Some(keeper) = &world.keeper {
         result["project"] = json!({ "name": keeper.project.name(), "folder": keeper.project.folder() });
@@ -206,7 +221,7 @@ pub fn overview(world: &mut World, full: bool) -> Value {
     if !next.is_empty() {
         result["next"] = json!(next);
     }
-    if let Some(why) = &world.unconnected {
+    if let Some(why) = world.not_in_this_computer() {
         result["why_not_in_this_computer"] = json!(why);
     }
     if full {
@@ -272,6 +287,9 @@ pub(super) fn brief_state(world: &mut World, describe: &Value) -> Value {
     });
     if let Some(why) = unsaved {
         state["unsaved"] = json!(why);
+    }
+    if let Some(why) = world.not_in_this_computer() {
+        state["why_not_in_this_computer"] = json!(why);
     }
     state
 }
@@ -347,6 +365,11 @@ pub fn part(world: &mut World, args: &Args) -> Result {
     }
     if status.is_object() {
         result["processor"] = status;
+    }
+    let parts = world.loaded.spec.parts.iter().map(|part| part.reference.as_str());
+    let inside: Vec<&str> = parts.filter(|part| kicad::inside::split(part).is_some_and(|(module, _)| module == name)).collect();
+    if !inside.is_empty() {
+        result["made_of"] = json!(inside);
     }
     if let Some(why) = coverage.map(|part| &part.why).filter(|why| !why.is_empty()) {
         result["note"] = json!(why);

@@ -5,6 +5,14 @@ use crate::live::{Board, Now, Plug};
 pub fn plain(net: &str) -> &str {
     net.strip_prefix('/').unwrap_or(net)
 }
+/// What the commands say in the middle of a line stands alone here, so it begins with a capital: unless it begins with a name.
+pub fn sentence(text: &str) -> String {
+    let first = text.split([' ', ':', ',']).next().unwrap_or_default();
+    if first.is_empty() || !first.chars().all(|c| c.is_ascii_lowercase()) {
+        return text.to_owned();
+    }
+    text[..1].to_ascii_uppercase() + &text[1..]
+}
 pub fn count(number: usize, one: &str) -> String {
     if number == 1 { format!("1 {one}") } else { format!("{number} {one}s") }
 }
@@ -122,9 +130,10 @@ const KINDS: [(&str, &str); 19] = [
 ];
 /// What a plug is, then which product: ("Battery", "CNHL `MiniStar` HV 2S 450 mAh").
 pub fn plug_name(plug: &Plug) -> (String, String) {
-    let both = format!("{} {}", plug.is, plug.model).to_lowercase();
+    let kind_in = |text: &str| KINDS.iter().find(|(word, _)| text.to_lowercase().contains(word));
     let start = short_name(&plug.is, 60);
-    let Some((word, kind)) = KINDS.iter().find(|(word, _)| both.contains(word)) else { return (start, String::new()) };
+    // what somebody called it says more than its model: a supply on the bench is simulated like a battery
+    let Some((word, kind)) = kind_in(&plug.is).or_else(|| kind_in(&plug.model)) else { return (start, String::new()) };
     // "USB-C cable to a computer" is no product, and "compass" is said already
     let is_general = plug.is.to_lowercase().split([' ', '-']).any(|own| own == "cable") || start.eq_ignore_ascii_case(kind);
     let words = start.split_whitespace().filter(|own| !own.eq_ignore_ascii_case(word) && !own.eq_ignore_ascii_case(kind));
@@ -164,6 +173,16 @@ pub fn hand_name(board: &Board, part: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sentence_begins_with_a_capital_and_a_name_stays_as_it_is() {
+        let says = ["nothing powers this board: plug", "esp32 has no program", "/SCL is low", "U2 sees 3 clocks", "no: why"]
+            .map(sentence);
+        assert_eq!(
+            says,
+            ["Nothing powers this board: plug", "esp32 has no program", "/SCL is low", "U2 sees 3 clocks", "No: why"]
+        );
+    }
 
     #[test]
     fn numbers_as_on_a_meter() {

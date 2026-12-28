@@ -2,9 +2,9 @@
 //! that are no logic.
 use crate::clockwork::Clockwork;
 use crate::design::Design;
-use crate::edges::Beat;
 use crate::pins::{Pins, Pull};
 use board::{Clock, Fabric, Level, Ns};
+use fpga::edges::Beat;
 
 /// "Enabling the mixed signal control block takes 100 us to reach a stable reference current value" (FPGA-TN-02026,
 /// `SB_RGBA_DRV`).

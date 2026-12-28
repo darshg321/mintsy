@@ -6,6 +6,7 @@ mod inks;
 pub use drawn::{Drawn, Page, Under};
 pub use inks::Inks;
 
+use crate::clock::Instant;
 use crate::glance::{amps, is_off, is_supply, level, plain, volts};
 use crate::hands::Hands;
 use crate::icons;
@@ -25,7 +26,7 @@ use egui::{
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Points by which a hand may miss a wire or a pin.
 const SLACK: f32 = 4.0;
@@ -36,7 +37,9 @@ const READABLE: f32 = 4.0;
 const BAR_SHARE: f32 = 0.35;
 /// Below this height nobody sees that curves are made of fewer pieces.
 const SMALL: f32 = 13.0;
-/// How much of its colour a line keeps from far away, and a letter.
+/// How much of its colour everything else keeps while a net is chosen: it steps back, but can still be read.
+const DIMMED: f32 = 0.6;
+/// How much of its colour a line keeps from far away, and a small letter.
 const FAINT: f32 = 0.75;
 const FAINT_LETTERS: f32 = 0.5;
 /// Values are written this large, if there is room for it, and not at all below the second size.
@@ -86,7 +89,7 @@ impl Currents {
             self.asked = None;
             let parts = answer.ok().map(|answer| answer["parts"].clone());
             let read = |line: &Value| Some((line["part"].as_str()?.to_owned(), line["amps"].as_f64()?));
-            self.amps = parts.iter().flat_map(|parts| parts.as_array()).flatten().filter_map(read).collect();
+            self.amps = parts.iter().filter_map(Value::as_array).flatten().filter_map(read).collect();
         }
         if !scene.now.running {
             return;
@@ -136,12 +139,12 @@ impl Painted {
             let is_gone = layer.symbol.is_some_and(|symbol| page.symbols[symbol].not_fitted);
             let colour = match net {
                 Some(net) if layer.net == Some(*net) => inks.pick,
-                Some(_) if !is_ground => theme::mix(inks.paper, usual, 0.4),
+                Some(_) if !is_ground => theme::mix(inks.paper, usual, DIMMED),
                 _ if is_gone && layer.role != kicad::sheets::Role::NotFitted => theme::mix(inks.paper, usual, 0.45),
                 _ => usual,
             };
-            let least = if layer.letters > 0.0 { FAINT_LETTERS } else { FAINT };
             let height = layer.letters * place.scale;
+            let least = if layer.letters > 0.0 && height < SMALL { FAINT_LETTERS } else { FAINT };
             let small = if height < READABLE { &layer.bars } else { &layer.rough };
             let patch = small.as_ref().filter(|_| height < SMALL).unwrap_or(&layer.patch);
             let colour =
@@ -196,7 +199,7 @@ impl Sheets {
         let of = (scene.board.name.clone(), scene.board.generation);
         self.pictures(ui, &painter, page, &place, &inks);
         self.painted.update(Look { of, sheet: self.open, place, sight: area, pixel, inks, net }, page);
-        painter.add(Shape::Mesh(self.painted.mesh.clone()));
+        crate::paint::add_alone(&painter, &self.painted.mesh);
         edges(&painter, scene, page, &place, &inks, c);
         self.currents.update(ui, scene);
         self.flows(&painter, page, &place, &inks);
@@ -222,13 +225,12 @@ impl Sheets {
         let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         for (picture, texture) in page.pictures.iter().zip(&self.textures) {
             let field = place.rect(picture.bounds);
+            // made for white paper; on a dark one it is not to shine
+            let light = Color32::from_gray(if inks.is_dark() { 200 } else { 255 });
             match texture {
-                // made for white paper; on a dark one it is not to shine
-                Some(texture) => {
-                    _ = painter.image(texture.id(), field, whole, Color32::from_gray(if inks.is_dark() { 200 } else { 255 }))
-                }
-                None => _ = painter.rect_stroke(field, 0.0, Stroke::new(1.0, inks.value), egui::StrokeKind::Inside),
-            }
+                Some(texture) => painter.image(texture.id(), field, whole, light),
+                None => painter.rect_stroke(field, 0.0, Stroke::new(1.0, inks.value), egui::StrokeKind::Inside),
+            };
         }
     }
 
@@ -307,8 +309,9 @@ impl Sheets {
             self.open(index);
         }
         let page = &drawn.pages[index];
-        if self.views[index].place.is_none() || self.views[index].area != Some(area) {
-            self.views[index].area = Some(area);
+        // the window may have changed in the same moment, because something opened beside the sheet
+        self.views[index].area = Some(area);
+        if self.views[index].place.is_none() || self.views[index].home {
             self.fit_page(page);
         }
         self.views[index].reveal(bounds, size_of(page));
@@ -392,7 +395,7 @@ impl Sheets {
         }
         if response.clicked() {
             let is_near = |at: Pos2| pointer.is_some_and(|now| now.distance(at) < 2.0);
-            let again = self.clicked.filter(|(at, own)| is_near(*at) && Some(*own) == under).is_some();
+            let again = self.clicked.is_some_and(|(at, own)| is_near(at) && Some(own) == under);
             self.clicked = pointer.zip(under).filter(|_| !again);
             done.push(Done::Chose(match under {
                 // as on the board: a pin stands for its net, and a second click goes on to its part
@@ -521,5 +524,64 @@ fn write_value(painter: &Painter, text: &str, room: [f32; 4], side: i8, upright:
             1.. => field.right() - own.x,
         };
         painter.galley(pos2(x, field.center().y - own.y / 2.0), galley, colour);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sheets() -> (Board, Arc<Drawn>, Sheets) {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../kicad/tests/files/look/look.kicad_sch");
+        let drawn = Arc::new(Drawn::new(&kicad::draw_schematic(&file, None).unwrap()));
+        let board = Board { name: "look".into(), schematic: Some(drawn.clone()), ..Board::default() };
+        let mut sheets = Sheets::default();
+        sheets.follow(&board, &drawn);
+        (board, drawn, sheets)
+    }
+
+    #[test]
+    fn what_is_chosen_comes_into_sight_and_the_rest_stays_where_it_was() {
+        let (board, drawn, mut sheets) = sheets();
+        let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 700.0));
+        sheets.views[0].area = Some(area);
+        sheets.fit_page(&drawn.pages[0]);
+        let middle_of = |part: &str, place: Place| {
+            let bounds = drawn.pages[0].bounds_of_part(part, None).unwrap();
+            place.rect(bounds).center()
+        };
+        let there = middle_of("X4", sheets.views[0].place.unwrap());
+        sheets.zoom(3.0, Some(there), &board);
+        let before = sheets.views[0].place.unwrap();
+        // a dock opens in the same moment as something is chosen that is in sight
+        let narrower = Rect::from_min_size(pos2(0.0, 0.0), vec2(700.0, 700.0));
+        sheets.reveal = Some(Thing::part("X4"));
+        let sight = before.rect(drawn.pages[0].bounds_of_part("X4", None).unwrap());
+        assert!(narrower.shrink(24.0).contains_rect(sight), "{sight:?}");
+        sheets.go_to_reveal(&board, &drawn, narrower);
+        assert_eq!(sheets.views[0].place, Some(before));
+        // something far away moves the sheet, but does not change how large it is
+        sheets.reveal = Some(Thing::part("R8"));
+        sheets.go_to_reveal(&board, &drawn, narrower);
+        let after = sheets.views[0].place.unwrap();
+        assert!((after.scale - before.scale).abs() < 1e-4 && after != before);
+        assert!(narrower.contains_rect(after.rect(drawn.pages[0].bounds_of_part("R8", None).unwrap())));
+    }
+
+    #[test]
+    fn every_sheet_stays_where_it_was_looked_at() {
+        let (board, drawn, mut sheets) = sheets();
+        let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 700.0));
+        for (index, page) in drawn.pages.iter().enumerate() {
+            sheets.open(index);
+            sheets.views[index].area = Some(area);
+            sheets.fit_page(page);
+        }
+        sheets.zoom(3.0, None, &board);
+        let there = sheets.views[1].place;
+        sheets.open(0);
+        sheets.zoom(2.0, None, &board);
+        sheets.open(1);
+        assert_eq!((sheets.now_open(), sheets.views[1].place), (1, there));
     }
 }

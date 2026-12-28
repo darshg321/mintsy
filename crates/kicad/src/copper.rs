@@ -66,13 +66,35 @@ impl Islands {
                 islands.join(a, b);
             }
         }
-        for ((a, b), at) in contacts(&pcb.items, &other_net) {
+        // A track that ends at a pad of a bridge may lie over the pads joined with it. It belongs to the one on its own net.
+        let meant = |item: usize, touched: usize| {
+            let bridge = pcb.items[touched].bridge.map(|bridge| &pcb.bridges[bridge])?;
+            let pads = bridge.pads.iter().map(|pad| islands.pad_items[*pad]);
+            pads.into_iter().find(|pad| pcb.items[*pad].net == pcb.items[item].net)
+        };
+        let found = contacts(&pcb.items, &other_net).into_iter();
+        let found: Vec<_> =
+            found.map(|((a, b), at)| (a, b, meant(a, b).map(|pad| (a, pad)).or(meant(b, a).map(|pad| (b, pad))), at)).collect();
+        for (item, pad) in found.iter().filter_map(|(.., meant, _)| *meant) {
+            islands.join(item, pad);
+        }
+        for (a, b, _, at) in found.into_iter().filter(|(.., meant, _)| meant.is_none()) {
             if islands.root(a) != islands.root(b) {
                 islands.join(a, b);
                 islands.contacts.push(Contact { items: (a, b), at });
             }
         }
         islands
+    }
+
+    /// Copper that was left out as the inside of a part turned out to join nets.
+    pub fn short(&mut self, contacts: &[Touch]) {
+        for (items, at) in contacts {
+            if self.root(items.0) != self.root(items.1) {
+                self.join(items.0, items.1);
+                self.contacts.push(Contact { items: *items, at: *at });
+            }
+        }
     }
 
     fn join(&mut self, a: usize, b: usize) {
@@ -113,14 +135,14 @@ fn near_pairs(items: &[Item]) -> Vec<(usize, usize)> {
             }
         }
     }
-    let ties = |a: usize, b: usize| items[a].net_tie.is_some() && items[a].net_tie == items[b].net_tie;
-    let bridge = |at: usize| items[at].net_tie.is_some() && items[at].what == What::Drawing;
+    let ties = |a: usize, b: usize| items[a].bridge.is_some() && items[a].bridge == items[b].bridge;
+    let bridge = |at: usize| items[at].bridge.is_some() && items[at].what == What::Drawing;
     let near = |a: usize, b: usize| {
         let close = match (&bounds[a], &bounds[b]) {
             (Some(first), Some(second)) => first.overlaps(second, TOUCH),
             _ => false,
         };
-        // the copper of a net tie is a component, not a connection
+        // the copper of a jumper is a component, not a connection
         close && items[a].layers & items[b].layers != 0 && !ties(a, b) && !bridge(a) && !bridge(b)
     };
     let mut pairs = Vec::new();
@@ -139,7 +161,9 @@ fn near_pairs(items: &[Item]) -> Vec<(usize, usize)> {
     pairs
 }
 
-type Contacts = Vec<((usize, usize), (f64, f64))>;
+/// Two items that touch, and where.
+pub type Touch = ((usize, usize), (f64, f64));
+type Contacts = Vec<Touch>;
 
 /// The pairs that touch, in the same order. On a good board there are none, and finding that out is most of the work here: every
 /// track has to be compared with the edges of the ground plane around it. Several threads share it.
@@ -152,7 +176,7 @@ fn contacts(items: &[Item], pairs: &[(usize, usize)]) -> Contacts {
     };
     let share = pairs.len().div_ceil(THREADS).max(SHARE);
     let (first, rest) = pairs.split_at(share.min(pairs.len()));
-    std::thread::scope(|scope| {
+    host::thread::scope(|scope| {
         let others: Vec<_> = rest.chunks(share).map(|pairs| scope.spawn(move || of(pairs))).collect();
         let mut found = of(first);
         for (other, pairs) in others.into_iter().zip(rest.chunks(share)) {
@@ -161,6 +185,12 @@ fn contacts(items: &[Item], pairs: &[(usize, usize)]) -> Contacts {
         }
         found
     })
+}
+
+/// Where two items of one footprint touch.
+pub fn touching(a: &Item, b: &Item) -> Option<(f64, f64)> {
+    let close = a.bounds()?.overlaps(&b.bounds()?, TOUCH) && a.layers & b.layers != 0;
+    close.then(|| contact(a, b)).flatten()
 }
 
 /// Where two items touch.
@@ -215,11 +245,25 @@ pub fn compare(netlist: &Netlist, pcb: &Pcb, islands: &mut Islands) -> CopperRep
     report.islands = nets_of.len();
 
     for (net, parts) in &pieces {
+        // the part itself joins pads that have the same number, like the tab of a regulator and its middle pin
+        let mut parts_joined: Vec<BTreeSet<String>> = Vec::new();
+        for pads in parts.values() {
+            let mut pads = pads.clone();
+            parts_joined.retain(|other| {
+                let is_joined = !other.is_disjoint(&pads);
+                if is_joined {
+                    pads.extend(other.iter().cloned());
+                }
+                !is_joined
+            });
+            parts_joined.push(pads);
+        }
+        let parts = parts_joined;
         if parts.len() < 2 {
             continue;
         }
         report.opens += 1;
-        let mut groups: Vec<_> = parts.values().collect();
+        let mut groups: Vec<_> = parts.iter().collect();
         groups.sort_by_key(|pads| std::cmp::Reverse(pads.len()));
         let text: Vec<_> = groups.iter().map(|pads| list(pads)).collect();
         report.findings.push(finding(
@@ -300,8 +344,10 @@ fn missing(netlist: &Netlist, pcb: &Pcb, report: &mut CopperReport) {
     for component in netlist.components.iter().filter(|component| component.fitted && !component.pins.is_empty()) {
         let reference = component.reference.as_str();
         if !pcb.footprints.iter().any(|footprint| footprint == reference) {
+            // the board works without a place for a probe
+            let is_test_point = component.symbol.contains("TestPoint") || component.footprint.contains("TestPoint");
             report.findings.push(finding(
-                Severity::Error,
+                if is_test_point { Severity::Warning } else { Severity::Error },
                 Kind::Signal,
                 &[reference],
                 &[],
@@ -480,6 +526,21 @@ mod tests {
         assert_eq!((report.opens, report.shorts), (1, 0));
         assert!(report.findings[0].message.contains("R1.1 | R2.1"), "{}", report.findings[0].message);
         assert_eq!((net(&routed, 0, 0), net(&routed, 1, 0)), ("/A", "/A~2"));
+    }
+
+    /// The tab of a regulator has the number of its middle pin. Nobody has to draw a track between two pads that the part joins.
+    #[test]
+    fn a_part_joins_its_pads_with_the_same_number() {
+        let broken = board("").replace("(at 13 11)", "(at 13 12.5)");
+        let bridge = r#"(footprint "x" (layer "F.Cu") (at 0 0) (property "Reference" "R1" (at 0 0))
+            (pad "1" smd rect (at 15 12) (size 0.4 0.4) (layers "F.Cu") (net 1 "/A")))"#;
+        assert_eq!(run(&broken).0.opens, 1);
+        let joined = broken.replacen(
+            "(segment",
+            &format!("{bridge} (segment (start 15 12) (end 15 11) (width 0.2) (layer \"F.Cu\") (net 1)) (segment"),
+            1,
+        );
+        assert_eq!(run(&joined).0.opens, 0);
     }
 
     #[test]

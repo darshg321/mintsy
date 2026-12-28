@@ -137,6 +137,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
+name = "analog_switch"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+ "testbench",
+]
+
+[[package]]
 name = "analog_video"
 version = "0.1.0"
 dependencies = [
@@ -420,6 +430,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
+name = "avr"
+version = "0.1.0"
+
+[[package]]
+name = "avr8"
+version = "0.1.0"
+dependencies = [
+ "avr",
+ "board",
+ "otg",
+ "serde_json",
+ "testbench",
+]
+
+[[package]]
 name = "bit-set"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -500,6 +525,7 @@ dependencies = [
 name = "board"
 version = "0.1.0"
 dependencies = [
+ "host",
  "serde",
  "serde_json",
 ]
@@ -660,6 +686,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "circuit"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "host",
+ "kicad",
+ "linked",
+ "physics",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "clipboard-win"
 version = "5.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -708,12 +747,15 @@ name = "control"
 version = "0.1.0"
 dependencies = [
  "board",
+ "circuit",
+ "host",
  "kicad",
  "library",
  "linux",
  "loader",
  "machine",
  "parts",
+ "physics",
  "png",
  "project",
  "review",
@@ -906,6 +948,7 @@ name = "e2e"
 version = "0.1.0"
 dependencies = [
  "board",
+ "circuit",
  "control",
  "kicad",
  "library",
@@ -933,6 +976,15 @@ checksum = "ad0cd7b06ea90f9f9dc0170e86e3965fbef8361954f934dd1eefb0d966e75da5"
 dependencies = [
  "bytemuck",
  "emath",
+]
+
+[[package]]
+name = "ecp5"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "fpga",
+ "serde_json",
 ]
 
 [[package]]
@@ -1346,6 +1398,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fpga"
+version = "0.1.0"
+dependencies = [
+ "board",
+]
+
+[[package]]
 name = "futures-core"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1561,6 +1620,7 @@ dependencies = [
  "earcut",
  "eframe",
  "egui_kittest",
+ "host",
  "image",
  "kicad",
  "linked",
@@ -1569,6 +1629,7 @@ dependencies = [
  "log",
  "png",
  "rfd",
+ "serde",
  "serde_json",
  "toml 0.9.12+spec-1.1.0",
 ]
@@ -1637,6 +1698,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hdmi_monitor"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+]
+
+[[package]]
 name = "hermit-abi"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1647,6 +1717,14 @@ name = "hex"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
+
+[[package]]
+name = "host"
+version = "0.1.0"
+dependencies = [
+ "js-sys",
+ "web-time",
+]
 
 [[package]]
 name = "http"
@@ -1678,6 +1756,7 @@ name = "ice40"
 version = "0.1.0"
 dependencies = [
  "board",
+ "fpga",
  "serde_json",
 ]
 
@@ -1946,6 +2025,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "board",
+ "host",
  "library",
  "linked",
  "loader",
@@ -2011,6 +2091,7 @@ name = "library"
 version = "0.1.0"
 dependencies = [
  "board",
+ "host",
  "linked",
  "loader",
  "serde",
@@ -2040,17 +2121,21 @@ checksum = "d4a5ff6bcca6c4867b1c4fd4ef63e4db7436ef363e0ad7531d1558856bae64f4"
 name = "linked"
 version = "0.1.0"
 dependencies = [
+ "analog_switch",
  "analog_video",
  "at7456e",
  "audio",
+ "avr8",
  "bmp280",
  "board",
  "chargers",
  "crsf",
+ "ecp5",
  "esc",
  "esp32c3",
  "esp32s3",
  "gps_ublox",
+ "hdmi_monitor",
  "ice40",
  "icm42688p",
  "icm456xx",
@@ -2063,17 +2148,21 @@ dependencies = [
  "qmc6309",
  "rp2040",
  "sd_card",
+ "sdram",
  "sgp4x",
  "sht4x",
+ "spi_nand",
  "ssd1306",
  "st25dvxxkc",
  "stm32",
  "tcs34xx",
+ "tft",
  "tmp117",
  "usb_bridges",
  "usb_devices",
  "vga_monitor",
  "w25q128",
+ "ws2812",
 ]
 
 [[package]]
@@ -2113,6 +2202,7 @@ version = "0.1.0"
 dependencies = [
  "bmp280",
  "board",
+ "host",
  "libloading",
  "library",
  "serde_json",
@@ -2139,6 +2229,7 @@ name = "machine"
 version = "0.1.0"
 dependencies = [
  "board",
+ "host",
  "kicad",
  "kit",
  "library",
@@ -2677,6 +2768,32 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "online"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "circuit",
+ "control",
+ "eframe",
+ "gui",
+ "host",
+ "js-sys",
+ "kicad",
+ "linked",
+ "machine",
+ "miniz_oxide 0.8.9",
+ "parts",
+ "project",
+ "serde",
+ "serde_json",
+ "toml 0.9.12+spec-1.1.0",
+ "usb",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
 name = "orbclient"
 version = "0.3.55"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2999,6 +3116,7 @@ checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 name = "project"
 version = "0.1.0"
 dependencies = [
+ "host",
  "kicad",
  "linux",
  "serde",
@@ -3154,6 +3272,7 @@ name = "review"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "host",
  "kicad",
  "library",
  "physics",
@@ -3278,6 +3397,15 @@ dependencies = [
  "kit",
  "serde_json",
  "testbench",
+]
+
+[[package]]
+name = "sdram"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
 ]
 
 [[package]]
@@ -3542,6 +3670,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "spi_nand"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+ "testbench",
+]
+
+[[package]]
 name = "spirv"
 version = "0.4.0+sdk-1.4.341.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3672,6 +3810,16 @@ dependencies = [
  "loader",
  "parts",
  "serde_json",
+]
+
+[[package]]
+name = "tft"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+ "testbench",
 ]
 
 [[package]]
@@ -4801,6 +4949,16 @@ name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
+
+[[package]]
+name = "ws2812"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+ "testbench",
+]
 
 [[package]]
 name = "x11-dl"

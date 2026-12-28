@@ -6,8 +6,11 @@ contrast of every theme, valid HTML (with html5lib, if it is there), the weight 
 nothing that jumps while loading, no errors, everything readable without scripts, and what can be reached with the keyboard.
 """
 import gzip
+import html
+import json
 import re
 import sys
+import time
 import tomllib
 from html.parser import HTMLParser
 from pathlib import Path
@@ -43,7 +46,7 @@ class Reader(HTMLParser):
         self.loads += [part.split()[0] for part in given.get("srcset", "").split(",") if part.strip()]
         for name, value in given.items():
             if name.startswith("data-film"):
-                self.loads += [value + ".webm", value + ".mp4"]
+                self.loads.append(value)
         if tag == "img" and not given.get("alt"):
             self.bare.append(given.get("src"))
         if re.fullmatch("h[1-6]", tag):
@@ -99,6 +102,22 @@ def links():
         if file.is_file() and file not in used and file not in read and file.relative_to(SITE).parts[0] != "try":
             wrong(file.relative_to(SITE), "nothing leads here")
     return read
+
+
+def commands():
+    """Whether everything that the pages tell people to type exists in the program (data/words.json), with the options that are named."""
+    known = {one["name"]: one["usage"] for one in json.loads((build.HERE / "data/words.json").read_text())}
+    own = {"open", "run", "page", "mcp", "help"}
+    for file in pages():
+        for block in re.findall(r"<(?:pre|code)[^>]*>(.*?)</(?:pre|code)>", file.read_text(), re.S):
+            for line in re.findall(r"(?:^|\$ )boardsim ([a-z].*)$", re.sub(r"<[^>]+>", "", html.unescape(block)), re.M):
+                words = line.split(" -- ")[0].split()
+                name = next((name for name in (" ".join(words[:2]), words[0]) if name in known or name in own), None)
+                if name is None:
+                    wrong(file.relative_to(SITE), f"there is no command: boardsim {line}")
+                for option in re.findall(r"--([a-z_-]+)", " ".join(words)) if name in known and name not in own else ():
+                    if f"--{option.replace('-', '_')}" not in known[name] and option not in ("json", "on"):
+                        wrong(file.relative_to(SITE), f"boardsim {name} has no --{option}")
 
 
 def light(colour):
@@ -170,6 +189,25 @@ def in_browser():
             page.close()
 
 
+def live():
+    """Whether the board at the end of the front page starts when somebody asks for it."""
+    from browser import Browser, served
+    if not (SITE / "try").exists():
+        print("note: no online version here, the live board was not tried")
+        return
+    with served(SITE) as address, Browser(webgl=True) as browser:
+        page = browser.page(1280, 900)
+        page.open(f"{address}/index.html")
+        page.run("document.querySelector('.live a.button').click()")
+        for _ in range(60):
+            time.sleep(1)
+            seconds = page.run("document.querySelector('.live iframe').contentWindow.boardsim?.about?.()?.seconds ?? 0")
+            if seconds > 1:
+                print(f"the live board has run for {seconds:.1f} s")
+                return
+        wrong("index.html", "the live board does not start: " + page.run("document.querySelector('.live iframe').contentDocument.body.innerText")[:200])
+
+
 def weight():
     """What a visitor loads before he scrolls: the page, style, script, type and the first picture."""
     text = (SITE / "index.html").read_text()
@@ -183,10 +221,12 @@ def weight():
 
 if __name__ == "__main__":
     links()
+    commands()
     colours()
     valid()
     weight()
     in_browser()
+    live()
     for line in WRONG:
         print("wrong:", line)
     print(f"{len(pages())} pages, {len(WRONG)} faults")

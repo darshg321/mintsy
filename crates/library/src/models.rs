@@ -32,7 +32,7 @@ pub const FAMILY_FIGURES: &[&str] = &["supply", "levels", "ohms"];
 pub const MODELS: &[Model] = &[
     Model {
         name: "Ldo",
-        roles: &["IN", "OUT", "EN", "GND", "PG", "NC"],
+        roles: &["IN", "OUT", "EN", "GND", "PG", "FB", "NC"],
         required: &["IN", "OUT", "GND"],
         supplies: &[("IN", "GND")],
         outputs: &["OUT"],
@@ -48,6 +48,16 @@ pub const MODELS: &[Model] = &[
         needs: &["vref", "vin_min", "vin_max"],
         ..CHIP
     },
+    Model {
+        // the ends of the first resistor are 1.1 and 1.2; an array with one common pad has 1.1, 2.1 and COM
+        name: "ResistorPack",
+        roles: &[
+            "COM", "1.1", "1.2", "2.1", "2.2", "3.1", "3.2", "4.1", "4.2", "5.1", "5.2", "6.1", "6.2", "7.1", "7.2", "8.1",
+            "8.2", "9.1", "9.2",
+        ],
+        required: &["1.1", "2.1"],
+        ..CHIP
+    },
     Model { name: "Resistor", roles: &["1", "2"], required: &["1", "2"], ..CHIP },
     Model { name: "Capacitor", roles: &["1", "2"], required: &["1", "2"], ..CHIP },
     Model { name: "Ferrite", roles: &["1", "2"], required: &["1", "2"], ..CHIP },
@@ -59,12 +69,14 @@ pub const MODELS: &[Model] = &[
     Model { name: "Crystal", roles: &["OSC1", "OSC2", "GND"], required: &["OSC1", "OSC2"], ..CHIP },
     Model {
         name: "UsbConnector",
-        roles: &["VBUS", "DP", "DM", "CC1", "CC2", "GND", "SBU1", "SBU2", "SHIELD"],
+        roles: &["VBUS", "DP", "DM", "ID", "CC1", "CC2", "GND", "SBU1", "SBU2", "SHIELD"],
         required: &["VBUS", "GND"], // some sockets are only there for the supply
         ..CHIP
     },
     Model { name: "Connector", ..CHIP },
     Model { name: "TestPoint", ..CHIP },
+    // a small board; its entry says what is on it (`kicad::inside`)
+    Model { name: "Module", ..CHIP },
     Model { name: "Unmodelled", ..CHIP },
     Model {
         name: "Logic",
@@ -104,6 +116,13 @@ pub const MODELS: &[Model] = &[
         required: &["VDD", "GND", "RESET"],
         supplies: &[("VDD", "GND")],
         needs: &["volts", "delay_ms"],
+        ..CHIP
+    },
+    Model {
+        name: "Oscillator",
+        roles: &["VDD", "GND", "OUT", "OE", "NC"],
+        required: &["VDD", "GND", "OUT"],
+        supplies: &[("VDD", "GND")],
         ..CHIP
     },
     Model {
@@ -155,7 +174,7 @@ pub fn known(name: &str) -> Option<&'static Model> {
 pub fn gpio_name(function: &str) -> Option<String> {
     let bytes = function.as_bytes();
     let digits = bytes.get(2..)?.iter().take_while(|b| b.is_ascii_digit()).count();
-    let is_port = bytes[0].eq_ignore_ascii_case(&b'P') && matches!(bytes[1].to_ascii_uppercase(), b'A'..=b'K');
+    let is_port = bytes[0].eq_ignore_ascii_case(&b'P') && matches!(bytes[1].to_ascii_uppercase(), b'A'..=b'L');
     let ends = bytes.get(2 + digits).is_none_or(|b| !b.is_ascii_alphanumeric());
     (is_port && matches!(digits, 1 | 2) && ends).then(|| function[..2 + digits].to_ascii_uppercase())
 }
@@ -169,6 +188,7 @@ mod tests {
         assert_eq!(gpio_name("PA0_WKUP").as_deref(), Some("PA0"));
         assert_eq!(gpio_name("PC14-OSC32_IN").as_deref(), Some("PC14"));
         assert_eq!(gpio_name("PH0").as_deref(), Some("PH0"));
+        assert_eq!(gpio_name("PL7").as_deref(), Some("PL7"));
         for other in ["PG", "P1", "PAD", "VDD", "PB1X", ""] {
             assert_eq!(gpio_name(other), None, "{other}");
         }

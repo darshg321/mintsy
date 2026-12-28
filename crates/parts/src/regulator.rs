@@ -1,5 +1,5 @@
 //! Linear and buck regulators.
-use board::{Ctx, Kind, Part, PartSpec, PinId, Severity};
+use board::{Ctx, Kind, Ns, Part, PartSpec, PinId, Severity};
 use kit::output::{Mode, Output, regulated};
 use serde_json::{Value, json};
 
@@ -8,13 +8,27 @@ struct LdoPins {
     ground: PinId,
     enable: Option<PinId>,
     good: Option<PinId>,
+    feedback: Option<PinId>,
 }
+
+/// With a capacitor at its enable pin a regulator starts late: the voltage may take this long on its way from low to high.
+const PATIENCE: Ns = 500_000_000;
+/// Timer of the enable pin. The output uses 0.
+const LOOK_AGAIN: u32 = 1;
+/// Between switching on and off there is at least this much, also where a datasheet gives one threshold for both. Otherwise a chip
+/// whose start pulls its supply down a little, and with it the divider at this pin, would switch for ever.
+const GAP: f64 = 0.05;
 
 /// The pin that switches a regulator on.
 struct Enable {
-    /// On for sure from here, off for sure up to there. What is in between counts as off.
+    /// On for sure from here, off for sure up to there. In between it stays as it is, and is off at first.
     on_volts: f64,
     off_volts: f64,
+    /// The pin counts as high.
+    high: bool,
+    /// The pin is in between, and this was looked at again after `PATIENCE`.
+    between: bool,
+    waited: bool,
     /// State when the pin is not connected.
     floating_on: bool,
     /// On while the pin is low, as the ON/OFF of the LM2596.
@@ -30,13 +44,36 @@ impl Enable {
         Self {
             on_volts,
             off_volts: spec.param_f64("disable_volts", off_volts.min(on_volts)),
+            high: false,
+            between: false,
+            waited: false,
             floating_on: flag("en_float").unwrap_or(floating_on),
             low: flag("en_low").unwrap_or(false),
             most: spec.param_f64("en_abs", most),
         }
     }
-    fn is_on(&self, ctx: &Ctx, pin: Option<PinId>) -> bool {
-        pin.is_none_or(|pin| ctx.volts(pin).map_or(self.floating_on, |volts| (volts >= self.on_volts) != self.low))
+    /// Whether the regulator is switched on now. Without a supply it forgets what it was.
+    fn is_on(&mut self, ctx: &mut Ctx, pin: Option<PinId>, supplied: bool) -> bool {
+        let Some(pin) = pin else { return true };
+        let volts = ctx.volts(pin);
+        self.high = match volts {
+            None => self.floating_on != self.low,
+            Some(volts) if volts >= self.on_volts => true,
+            Some(volts) if volts <= self.off_volts.min(self.on_volts - GAP) => false,
+            Some(_) => self.high && supplied,
+        };
+        let between = supplied && volts.is_some_and(|volts| self.is_between(volts));
+        if between && !self.between {
+            ctx.after(PATIENCE, LOOK_AGAIN);
+        } else if self.between && !between {
+            ctx.cancel(LOOK_AGAIN);
+            self.waited = false;
+        }
+        self.between = between;
+        self.high != self.low
+    }
+    fn is_between(&self, volts: f64) -> bool {
+        volts > self.off_volts && volts < self.on_volts
     }
     /// With power at the input: what keeps the regulator off without anybody having meant it.
     fn check(&self, ctx: &mut Ctx, pin: Option<PinId>) {
@@ -48,7 +85,9 @@ impl Enable {
                     format!("{name} stays off: its enable pin is not connected, and nothing inside pulls it up")
                 });
             }
-            Some(volts) if volts > self.off_volts && volts < self.on_volts => {
+            // on its way, if there is a capacitor that takes its time
+            Some(volts) if self.is_between(volts) && !self.waited && ctx.capacitance_to_ground(pin) > 0.0 => {}
+            Some(volts) if self.is_between(volts) => {
                 let (high, low) = (self.on_volts, self.off_volts);
                 let (above, below) = if self.low { ("off", "on") } else { ("on", "off") };
                 ctx.report(Severity::Warning, Kind::Level, &[&name], || {
@@ -110,7 +149,12 @@ impl Dropout {
 const HOLDING_OHMS: f64 = 0.02;
 
 pub(crate) struct Ldo {
+    /// Its output, or the highest one if a divider at FB sets it.
     volts: f64,
+    /// What it regulates FB to, against ground. 0 for a fixed output.
+    vref: f64,
+    /// Its output now, as FB asks for it.
+    wanted: f64,
     dropout: Dropout,
     /// The input is too low for the output voltage at this current: the output only follows it.
     follows: bool,
@@ -138,6 +182,8 @@ impl Ldo {
         let vin_abs = spec.param_f64("vin_abs", spec.param_f64("vin_max", 6.5) + 0.5);
         Self {
             volts: spec.param_f64("volts", 3.3),
+            vref: spec.param_f64("vref", 0.0),
+            wanted: 0.0,
             dropout: Dropout::new(spec, 0.18),
             follows: false,
             vin_min: spec.param_f64("vin_min", 1.6),
@@ -163,13 +209,14 @@ impl Part for Ldo {
             return;
         };
         let (enable, good) = (ctx.soldered_pin("EN"), ctx.soldered_pin("PG"));
+        let feedback = if self.vref > 0.0 { ctx.soldered_pin("FB") } else { None };
         ctx.limit_volts(input, -0.3, self.vin_abs);
         if let Some(enable) = enable {
             ctx.limit_volts(enable, -0.3, self.enable.most);
         }
         ctx.limit_amps(output, f64::INFINITY); // `Output` has its own limit
         let output = Output::new(output, HOLDING_OHMS, self.trip_amps, false);
-        self.wiring = Some((LdoPins { input, ground, enable, good }, output));
+        self.wiring = Some((LdoPins { input, ground, enable, good, feedback }, output));
     }
     fn is_electrical(&self) -> bool {
         true
@@ -177,18 +224,28 @@ impl Part for Ldo {
     fn settle(&mut self, ctx: &mut Ctx) {
         let Some((pins, output)) = &mut self.wiring else { return };
         self.vin = ctx.volts(pins.input).zip(ctx.volts(pins.ground)).map(|(i, g)| i - g);
-        self.enabled = self.enable.is_on(ctx, pins.enable);
         let supplied = self.vin.filter(|v| *v >= self.vin_min);
+        self.enabled = self.enable.is_on(ctx, pins.enable, supplied.is_some());
+        self.wanted = match pins.feedback {
+            Some(_) if output.mode == Mode::Tripped => self.wanted,
+            Some(feedback) => {
+                let sensed = ctx.volts(feedback).unwrap_or(0.0);
+                let now = self.target.filter(|_| output.mode == Mode::Holding && !self.follows);
+                regulated(self.vref, ctx.volts(output.pin).unwrap_or(0.0), sensed, now).min(self.volts)
+            }
+            None => self.volts,
+        };
+        let wanted = self.wanted;
         let (needs, ohms) = self.dropout.at(output.amps(ctx));
         self.target = supplied.filter(|_| self.enabled).map(|vin| {
             // what is left for the output, without the part that depends on the current
             let most = vin - needs;
             self.follows = if self.follows {
-                ctx.volts(output.pin).is_none_or(|out| out <= self.volts) || most <= self.volts
+                ctx.volts(output.pin).is_none_or(|out| out <= wanted) || most <= wanted
             } else {
-                most - ohms * output.amps(ctx) < self.volts
+                most - ohms * output.amps(ctx) < wanted
             };
-            if self.follows { most } else { self.volts }
+            if self.follows { most } else { wanted }
         });
         self.target = self.target.filter(|volts| *volts > 0.0);
         output.set_ohms(if self.follows { ohms.max(HOLDING_OHMS) } else { HOLDING_OHMS });
@@ -198,30 +255,42 @@ impl Part for Ldo {
         ctx.pass_on(pins.input, if self.target.is_some() { self.amps + self.own_amps } else { 0.0 });
         if let Some(good) = pins.good {
             // open drain, released above 94 percent of the nominal voltage
-            if self.target.is_some() && ctx.volts(output.pin).is_some_and(|v| v > self.volts * 0.94) {
+            if self.target.is_some() && ctx.volts(output.pin).is_some_and(|v| v > wanted * 0.94) {
                 ctx.release(good);
             } else if supplied.is_some() {
                 ctx.drive(good, 0.0, 50.0);
             }
         }
     }
-    fn on_timer(&mut self, ctx: &mut Ctx, _token: u32) {
-        if self.wiring.as_mut().is_some_and(|(_, output)| output.retry()) {
+    fn on_timer(&mut self, ctx: &mut Ctx, token: u32) {
+        if token == LOOK_AGAIN {
+            self.enable.waited = true;
+            self.enable.check(ctx, self.wiring.as_ref().and_then(|(pins, _)| pins.enable));
+        } else if self.wiring.as_mut().is_some_and(|(_, output)| output.retry()) {
             self.settle(ctx);
         }
     }
     fn check(&mut self, ctx: &mut Ctx) {
         let Some((pins, output)) = &self.wiring else { return };
-        output.check(ctx, self.volts, pins.input);
+        output.check(ctx, if pins.feedback.is_some() { self.target.unwrap_or(0.0) } else { self.volts }, pins.input);
         if self.vin.is_some_and(|vin| vin >= self.vin_min) {
             self.enable.check(ctx, pins.enable);
         }
+        if let (Some(feedback), Some(_), Mode::Holding) = (pins.feedback, self.target, output.mode)
+            && ctx.volts(feedback).unwrap_or(0.0) < self.vref * 0.3
+        {
+            let (name, net, volts) = (ctx.reference(), ctx.net_name(output.pin), ctx.volts(output.pin).unwrap_or(0.0));
+            ctx.report(Severity::Error, Kind::Power, &[&name, &net], || {
+                format!("{name} gets no feedback from {net}, so it runs up to {volts:.1} V and takes everything on {net} with it")
+            });
+            return;
+        }
         if let (Some(vin), Some(out)) = (self.vin, ctx.volts(output.pin))
             && self.follows
-            && out < self.volts - 0.01
+            && out < self.wanted - 0.01
             && output.mode == Mode::Holding
         {
-            let (name, net, volts) = (ctx.reference(), ctx.net_name(pins.input), self.volts);
+            let (name, net, volts) = (ctx.reference(), ctx.net_name(pins.input), self.wanted);
             ctx.report(Severity::Warning, Kind::Power, &[&name], || {
                 format!("{name} cannot hold {volts:.2} V: its input {net} is only {vin:.2} V, so it delivers {out:.2} V")
             });
@@ -341,7 +410,7 @@ impl Part for Buck {
         let Some((pins, output)) = &mut self.wiring else { return };
         self.vin = ctx.volts(pins.input).zip(ctx.volts(pins.ground)).map(|(i, g)| i - g);
         let lockout = if self.running { self.vin_min - self.uvlo_hysteresis } else { self.vin_min };
-        let enabled = self.enable.is_on(ctx, pins.enable);
+        let enabled = self.enable.is_on(ctx, pins.enable, self.vin.is_some_and(|v| v >= lockout));
         self.running = enabled && self.vin.is_some_and(|v| v >= lockout);
         self.target = self.vin.filter(|_| self.running).map(|vin| {
             let limit = vin * self.duty_max;
@@ -360,8 +429,11 @@ impl Part for Buck {
         self.input_amps = self.vin.map_or(0.0, |vin| watts / vin.max(1.0) / self.efficiency) + own;
         ctx.pass_on(pins.input, self.input_amps);
     }
-    fn on_timer(&mut self, ctx: &mut Ctx, _token: u32) {
-        if self.wiring.as_mut().is_some_and(|(_, output)| output.retry()) {
+    fn on_timer(&mut self, ctx: &mut Ctx, token: u32) {
+        if token == LOOK_AGAIN {
+            self.enable.waited = true;
+            self.enable.check(ctx, self.wiring.as_ref().and_then(|(pins, _)| pins.enable));
+        } else if self.wiring.as_mut().is_some_and(|(_, output)| output.retry()) {
             self.settle(ctx);
         }
     }

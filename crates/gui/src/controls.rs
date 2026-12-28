@@ -60,6 +60,31 @@ fn digits(step: f64) -> usize {
     (-step.log10() - 1e-9).ceil().clamp(0.0, 6.0) as usize
 }
 
+/// A number with its slider: lowest, highest and the step between. Returns another value if a hand has changed it.
+pub fn number(ui: &mut Ui, name: &str, unit: &str, (min, max, step): (f64, f64, f64), now: f64) -> Option<f64> {
+    let mut value = now;
+    ui.horizontal(|ui| {
+        let name = dim(ui, name);
+        ui.label(name);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.add(
+                DragValue::new(&mut value).range(min..=max).speed(step).fixed_decimals(digits(step)).suffix(if unit.is_empty() {
+                    String::new()
+                } else {
+                    format!(" {unit}")
+                }),
+            );
+        });
+    });
+    // over a wide range the steps grow with the value, as eyes and ears take it
+    let is_wide = min <= step && max / step > 5000.0;
+    ui.spacing_mut().slider_width = ui.available_width();
+    let slider = Slider::new(&mut value, min..=max).step_by(step).show_value(false).logarithmic(is_wide).smallest_positive(step);
+    let response = ui.add(slider);
+    response.widget_info(|| egui::WidgetInfo::slider(true, now, name));
+    ((value - now).abs() > step / 2.0).then_some(value)
+}
+
 /// `parts`: all that get the value; the first one says what it is now.
 pub fn show(sliders: &mut Sliders, link: &Link, ui: &mut Ui, now: &Now, parts: &[String], setting: &Setting) {
     let Some(first) = parts.first() else { return };
@@ -75,34 +100,7 @@ pub fn show(sliders: &mut Sliders, link: &Link, ui: &mut Ui, now: &Now, parts: &
             }
         }
         Kind::Number { min, max, step, unit } => {
-            let mut value = shown.as_f64().unwrap_or(*min);
-            let before = value;
-            ui.horizontal(|ui| {
-                let name = dim(ui, setting.name.as_str());
-                ui.label(name);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.add(
-                        DragValue::new(&mut value)
-                            .range(*min..=*max)
-                            .speed(*step)
-                            .fixed_decimals(digits(*step))
-                            .suffix(if unit.is_empty() { String::new() } else { format!(" {unit}") }),
-                    );
-                });
-            });
-            // over a wide range the steps grow with the value, as eyes and ears take it
-            let is_wide = *min == 0.0 && *max / *step > 5000.0;
-            ui.spacing_mut().slider_width = ui.available_width();
-            let slider = Slider::new(&mut value, *min..=*max)
-                .step_by(*step)
-                .show_value(false)
-                .logarithmic(is_wide)
-                .smallest_positive(*step);
-            let response = ui.add(slider);
-            response.widget_info(|| egui::WidgetInfo::slider(true, before, &setting.name));
-            if (value - before).abs() > step / 2.0 {
-                to = Some(json!(value));
-            }
+            to = number(ui, &setting.name, unit, (*min, *max, *step), shown.as_f64().unwrap_or(*min)).map(Value::from);
         }
         Kind::Vector { min, max, step, unit } => {
             let mut values: Vec<f64> = (0..3).map(|i| shown[i].as_f64().unwrap_or(0.0)).collect();

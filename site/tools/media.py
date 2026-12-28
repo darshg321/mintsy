@@ -5,40 +5,74 @@ target/debug/examples/film otherwise. Each one is made dark and light, and those
 Everything that the site shows of the app comes from the list SHOTS. After a change of the app: run this, look at the result, commit site/media.
 """
 import json
+import os
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
 ROOT = HERE.parent
 MEDIA = HERE / "media"
 ICE = "boards/icebreaker"
+DEMO = "boards/demo"
 WIDE = "1240x775"
 
-# board, size, steps of `film`; `phone` is another size with its own steps; `then` are the steps of the clip, which begins with the picture.
+# board, size, steps of `film`; `then` are the steps of the clip, which begins with the picture. `phone` is another size with its own steps.
 SHOTS = {
+    # The demo board: the knob sets the row of lights; NEXT chooses a little game, GO starts the ball, the knob moves the bat.
     "hero": {
-        "board": ICE, "size": WIDE,
-        "steps": ["wait:2.5", "go:620,690,0", "wait:0.2"],
-        "then": ["wait:0.5", "go:Button SW1,0.9", "wait:0.2", "down", "wait:1.3", "up", "wait:0.6", "go:Button SW2,1.1", "down", "wait:0.9", "up", "wait:0.4", "go:620,690,1.0", "wait:0.5"],
-        "phone": {"size": "400x500", "steps": ["wait:2", "go:Button SW1,0", "zoom:3.2", "wait:0.3"], "then": ["wait:0.6", "down", "wait:1.3", "up", "wait:0.9"]},
+        "board": DEMO, "size": WIDE,
+        "steps": ["wait:3", "go:180,640,0", "wait:0.2"],
+        "then": ["wait:0.4", "go:Knob RV1,0.8", "down", "by:0,-60,0.8", "by:0,75,0.9", "by:0,-20,0.5", "up", "wait:0.3", "go:Button SW1,0.8", "wait:0.1", "click", "wait:0.8",
+                 "go:Button SW2,0.6", "click", "go:Knob RV1,0.5", "down", "by:0,18,0.5", "by:0,-30,0.7", "by:0,14,0.7", "up", "wait:0.3"],
+        "phone": {"size": "520x560", "steps": ["wait:3", "go:Knob RV1,0", "wait:0.2"],
+                  "then": ["wait:0.4", "down", "by:0,-60,0.8", "by:0,75,0.9", "by:0,-20,0.5", "up", "wait:0.6"]},
     },
     "hands": {
         "board": ICE, "size": "860x560",
         "steps": ["wait:2", "go:Button SW1,0", "wait:0.2"],
-        "then": ["wait:0.4", "down:Shift", "wait:0.1", "up", "wait:0.9", "go:Button SW3,1.0", "down", "wait:1.2", "up", "wait:0.7", "go:Button SW1,1.0", "click", "wait:0.7"],
+        "then": ["wait:0.4", "down:Shift", "wait:0.1", "up:Shift", "wait:0.9", "go:Button SW3,1.0", "down", "wait:1.2", "up", "wait:0.7", "go:Button SW1,1.0", "click", "wait:0.7"],
+        "phone": {"size": "520x500", "steps": ["wait:2", "go:Button SW1,0", "zoom:2.6", "wait:0.3"], "then": ["wait:0.6", "down", "wait:1.2", "up", "wait:0.9"]},
     },
-    "measure": {"board": ICE, "size": WIDE, "steps": ["wait:1.5", "bottom:330", "record:/iCE_SCK,/FLASH_MOSI|IO0,/FLASH_MISO|IO1", "wait:2"]},
-    "both": {"board": ICE, "size": "1100x720", "also": ["both"], "steps": ["wait:2"]},
-    "physics": {"board": ICE, "size": WIDE, "steps": ["wait:2"]},
-    "review": {"board": ICE, "size": WIDE, "steps": ["wait:2"]},
-    "board-icebreaker": {"board": ICE, "size": "860x560", "steps": ["wait:2"]},
+    "measure": {
+        "board": ICE, "size": WIDE,
+        "steps": ["wait:1", "do:pause", "bottom:330", "record:/iCE_SCK,/FLASH_CS,/FLASH_MOSI|IO0,/FLASH_MISO|IO1", "wait:0.3", "do:reset", "do:pause", "go:Record,0", "click",
+                  "wait:2", "go:480.9,600,0", "zoom:40", "wait:0.2", "zoom:12", "wait:0.5", "away", "wait:0.3"],
+        "phone": {"size": "560x640", "steps": [
+            "wait:1", "do:pause", "bottom:330", "record:/iCE_SCK,/FLASH_CS,/FLASH_MOSI|IO0,/FLASH_MISO|IO1", "wait:0.3", "do:reset", "do:pause", "go:Record,0", "click",
+            "wait:2", "go:284.9,490,0", "zoom:40", "wait:0.2", "zoom:18", "wait:0.4", "away", "wait:0.3"]},
+    },
+    "both": {
+        "board": DEMO, "size": "920x620",
+        "steps": ["wait:3", "key:Ctrl+3", "wait:0.5", "key:Ctrl+F", "text:SCL", "key:Enter", "wait:0.6", "right:0", "wait:0.5", "go:826,276,0", "zoom:5", "wait:0.3",
+                  "away", "wait:0.6"],
+    },
+    "review": {"board": DEMO, "size": WIDE, "steps": ["wait:2", "bottom:330", "tool:Review", "wait:3"]},
+    # The clock line that is too long: what is wrong, the waveform, and the answer of the button that runs the board once more with ideal wires.
+    "layout": {
+        "board": "boards/long-clock", "size": WIDE,
+        "steps": ["wait:4", "key:Ctrl+Shift+D", "wait:0.5", "go:Is it the layout?,0", "click", "until:comes from the layout", "away", "wait:0.5"],
+    },
+    "radiation": {
+        "board": DEMO, "size": WIDE,
+        "steps": ["wait:4", "key:Ctrl+Shift+A", "wait:0.5", "go:Listen,0", "click", "until:Listen again", "away", "wait:0.5"],
+    },
+    "demo": {"board": DEMO, "size": WIDE, "steps": ["wait:2.5"]},
 }
+# One portrait of every board in data/boards.json.
+for board in json.loads((HERE / "data/boards.json").read_text()):
+    SHOTS.setdefault(board["picture"], {"board": f"boards/{board['folder']}", "size": "860x560", "steps": ["wait:3"]})
+
+
+# A real graphics chip, if there is one: the tests of the app like the slow one of the processor better.
+DRIVERS = [str(file) for file in Path("/usr/share/vulkan/icd.d").glob("*.json") if "lvp" not in file.name]
+ENVIRONMENT = ({"VK_DRIVER_FILES": ":".join(sorted(DRIVERS))} if DRIVERS else {}) | os.environ
 
 
 def run(*words):
-    subprocess.run([str(word) for word in words], check=True, cwd=ROOT)
+    subprocess.run([str(word) for word in words], check=True, cwd=ROOT, env=ENVIRONMENT)
 
 
 def measure(file):
@@ -59,17 +93,44 @@ def clip(film, name):
     # The same colours as the picture that it takes the place of: said to be sRGB, and turned into the numbers of BT.709.
     fine = "fps=30,scale='trunc(iw*3/8)*2':-2:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p"
     said = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "iec61966-2-1", "-an"]
-    run("ffmpeg", "-y", "-loglevel", "error", "-i", film, "-vf", fine, "-c:v", "libsvtav1", "-crf", "38", "-preset", "4", "-g", "600", *said, MEDIA / f"{name}.webm")
+    # H.264 is played everywhere, and for these flat pictures AV1 came out larger.
     run("ffmpeg", "-y", "-loglevel", "error", "-i", film, "-vf", fine, "-c:v", "libx264", "-crf", "25", "-preset", "veryslow", "-g", "600", *said, "-movflags", "+faststart", MEDIA / f"{name}.mp4")
 
 
+def strips(film, work, sizes):
+    """One picture of the app, cut into upright strips, each in another theme."""
+    themes = [tomllib.loads(file.read_text()) for file in sorted((ROOT / "crates/gui/themes").glob("*.toml"))]
+    # Dark and light by turns, ours in front.
+    themes.sort(key=lambda theme: not theme["name"].startswith("Boardsim"))
+    dark, light = ([theme for theme in themes if theme["dark"] == is_dark] for is_dark in (True, False))
+    chosen = [theme for pair in zip(dark, light) for theme in pair][:8]
+    files = []
+    for at, theme in enumerate(chosen):
+        files.append(Path(work) / f"theme-{at}.png")
+        kind = [] if theme["dark"] else ["light"]
+        run(film, ICE, "1240x640@2", *kind, f"theme={theme['name']}", "wait:1.5", f"save:{files[-1]}")
+    wide = 2480 // len(files)
+    cut = ";".join(f"[{at}]crop={wide}:ih:{at * wide}:0[s{at}]" for at in range(len(files)))
+    whole = Path(work) / "themes.png"
+    run("ffmpeg", "-y", "-loglevel", "error", *(word for file in files for word in ("-i", file)), "-filter_complex",
+        f"{cut};{''.join(f'[s{at}]' for at in range(len(files)))}hstack={len(files)}[all]", "-map", "[all]", whole)
+    still(whole, "themes", sizes)
+
+
 def main():
+    MEDIA.mkdir(exist_ok=True)
     words = sys.argv[1:]
     film = Path(words.pop(0)).resolve() if words and Path(words[0]).is_file() else ROOT / "target/debug/examples/film"
     sizes = json.loads((MEDIA / "media.json").read_text()) if (MEDIA / "media.json").exists() else {}
-    wanted = words or list(SHOTS)
+    switches = tomllib.loads((HERE / "site.toml").read_text())["switches"]
+    off = {board["picture"] for board in json.loads((HERE / "data/boards.json").read_text()) if not switches.get(board.get("when", ""), True)}
+    wanted = words or [*(name for name in SHOTS if name not in off), "themes"]
     with tempfile.TemporaryDirectory(prefix="boardsim-site-") as work:
         for name in wanted:
+            if name == "themes":
+                strips(film, work, sizes)
+                (MEDIA / "media.json").write_text(json.dumps(dict(sorted(sizes.items())), indent=1) + "\n")
+                continue
             shot = SHOTS[name]
             forms = [("", shot)] + ([("-phone", shot | {"then": None} | shot["phone"])] if "phone" in shot else [])
             for form, given in forms:
@@ -88,4 +149,5 @@ def main():
                     (MEDIA / "media.json").write_text(json.dumps(dict(sorted(sizes.items())), indent=1) + "\n")
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -3,10 +3,10 @@
 //! All pads stay high, as idle serial lines and released buttons do, except a clock of 15 MHz at pin 15 for designs that
 //! use it. `--events` takes the slower evaluator, `--uart` sends characters at 3 Mbaud to a pin of the SG48, and `--first` sends a
 //! file there before the measurement. Time is processor time of this thread, so that other programs disturb less.
+use fpga::edges::{Beat, Rate};
 use ice40::bitstream::Bitstream;
 use ice40::clockwork::Clockwork;
 use ice40::design::Design;
-use ice40::edges::{Beat, Rate};
 use std::time::Instant;
 
 /// Seconds that this thread has run, or wall-clock time where Linux does not tell.

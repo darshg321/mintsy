@@ -31,6 +31,9 @@ pub struct Signals {
     board: String,
     pub nets: Vec<String>,
     is_volts: bool,
+    /// The shape of an edge is shown instead of a recording.
+    pub shows_edge: bool,
+    pub edge: super::edge::Edge,
     length: usize,
     add: String,
     asked: Option<(Asked, bool)>,
@@ -220,6 +223,12 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
     prepare(app, board);
     let before = app.signals.nets.clone();
     app.signals.take(&app.link, board);
+    app.signals.shows_edge &= board.laid;
+    if app.signals.shows_edge {
+        ui.horizontal(|ui| edge_head(app, ui, board));
+        super::edge::show(app, ui, board);
+        return;
+    }
     head(app, ui, board, now);
     let c = theme::of(ui);
     if let Some(says) = &app.signals.says {
@@ -276,6 +285,41 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
     }
 }
 
+/// What is shown of the nets.
+fn what(signals: &mut Signals, ui: &mut Ui, board: &Board) {
+    const EDGE: &str = "Shape of an edge";
+    let was = signals.is_volts;
+    let now = match (signals.shows_edge, was) {
+        (true, _) => EDGE,
+        (_, true) => "Voltages",
+        _ => "Levels and bytes",
+    };
+    ComboBox::from_id_salt("what").selected_text(now).width(140.0).show_ui(ui, |ui| {
+        for (is_volts, name) in [(false, "Levels and bytes"), (true, "Voltages")] {
+            if ui.selectable_label(!signals.shows_edge && was == is_volts, name).clicked() {
+                (signals.shows_edge, signals.is_volts) = (false, is_volts);
+            }
+        }
+        if board.laid {
+            ui.selectable_value(&mut signals.shows_edge, true, EDGE);
+        }
+    });
+    if was != signals.is_volts {
+        signals.trace = None;
+    }
+}
+fn edge_head(app: &mut App, ui: &mut Ui, board: &Board) {
+    let signals = &mut app.signals;
+    what(signals, ui, board);
+    for (falls, name) in [(false, "Rises"), (true, "Falls")] {
+        if ui.selectable_label(signals.edge.falls == falls, name).clicked() {
+            signals.edge.falls = falls;
+        }
+    }
+    let text = dim(ui, "Click a trace on the board to see its edges here.");
+    cut_label(ui, text);
+}
+
 fn head(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
     let c = theme::of(ui);
     let key = app.keys.words(crate::keys::Action::Record);
@@ -297,17 +341,7 @@ fn head(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
                 signals.record(&app.link);
             }
         }
-        let was = signals.is_volts;
-        ComboBox::from_id_salt("what").selected_text(if was { "Voltages" } else { "Levels and bytes" }).width(140.0).show_ui(
-            ui,
-            |ui| {
-                ui.selectable_value(&mut signals.is_volts, false, "Levels and bytes");
-                ui.selectable_value(&mut signals.is_volts, true, "Voltages");
-            },
-        );
-        if was != signals.is_volts {
-            signals.trace = None;
-        }
+        what(signals, ui, board);
         ComboBox::from_id_salt("length").selected_text(LENGTHS[signals.length].1).width(80.0).show_ui(ui, |ui| {
             for (index, (_, name)) in LENGTHS.iter().enumerate() {
                 ui.selectable_value(&mut signals.length, index, *name);

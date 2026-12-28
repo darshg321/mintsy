@@ -1,0 +1,52 @@
+# Boards that come with the online version. One table for each; `folder` has its board.toml, seen from the top of the sources. Everything
+# that belongs to it goes along: drawings, programs, parts of its own. What stands here is public, so a board of somebody else needs
+# his licence, and `notice` for the words that it asks for.
+[[example]]
+name = "demo"
+folder = "boards/demo"
+title = "Demo board"
+about = "A display with a small game, a sensor, a knob, buttons and lights."
+hint = "Turn the knob, press GO"
+
+[[example]]
+name = "pico"
+folder = "boards/pico"
+title = "Python on a Pico"
+about = "A Raspberry Pi Pico with MicroPython: type into it, and see its display and lights."
+hint = "Type say(\"hi\") below, turn the knob"
+first = "first.txt"
+notice = """
+The board (drawings, main.py) is of boardsim. The program in it, programs/U1-micropython.uf2, is MicroPython v1.27.0 for the Raspberry Pi Pico
+as its makers publish it (https://micropython.org/download/RPI_PICO/), unchanged:
+
+The MIT License (MIT)
+
+Copyright (c) 2013-2025 Damien P. George
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the
+following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+"""
+
+[[example]]
+name = "icebreaker"
+folder = "boards/icebreaker-lights"
+title = "iCEBreaker"
+about = "An FPGA board of 1BitSquared with a small design of ours: running lights, a die, a serial line."
+hint = "Press BTN1, BTN2 or BTN3, or type 1, 2 or 3 into the Console"
+waits = "it works, but at a twentieth of its real speed (Dec 28); take this line away when FPGAs are simulated faster"
+notice = """
+The board is the iCEBreaker v1.0e: 2019 (C) 1BitSquared <info@1bitsquared.com>, 2019 (C) Piotr Esden-Tempski <piotr@esden.net>, licensed under
+Creative Commons Attribution-ShareAlike 4.0 International, https://creativecommons.org/licenses/by-sa/4.0/. Its drawings in the folder source are
+from https://github.com/icebreaker-fpga/icebreaker, commit 7ac3d6c14d49333f3d588c4c2785ff4d2ee8614a, folder hardware/v1.0e, and are unchanged; the
+same licence holds for them here. The design in programs/U6-lights.bin and everything else is of boardsim. Neither 1BitSquared nor Piotr
+Esden-Tempski has anything to do with boardsim or endorses it.
+"""

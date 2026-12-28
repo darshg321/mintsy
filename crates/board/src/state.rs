@@ -5,10 +5,13 @@ use crate::ears::Ear;
 use crate::paths::{Join, Paths};
 use crate::play::Play;
 use crate::probe::Probes;
-use crate::solver::{Drive, Lists, NONE, Solver};
+use crate::solver::{Drive, Lists, Mover, NONE, Solver};
 use crate::trace::{Trace, TraceEvent};
+use crate::transfer::Timing;
+use crate::wires::Wires;
 use crate::{
-    Finding, Kind, Level, NetId, Ns, PartId, PinEvent, PinId, SerialByte, Severity, Sound, Story, UsbPacket, VideoSignal, Wave,
+    Finding, Kind, Level, NetId, Ns, PartId, PinEvent, PinId, SerialByte, Severity, Sound, Story, Stream, UsbPacket, VideoSignal,
+    Wave,
 };
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry;
@@ -24,6 +27,8 @@ pub(crate) enum Command {
     Branch { edge: u32, state: Option<(f64, f64)> },
     Serial { pin: PinId, byte: SerialByte },
     Wave { pin: PinId, wave: Rc<Wave> },
+    Stream { pin: PinId, bits: Rc<Stream> },
+    TakeStream { pin: PinId, on: bool },
     Clock { pin: PinId, volts: f64, clock: Clock },
     WantEdges { pin: PinId, on: bool },
     WantBits { pin: PinId, on: bool },
@@ -48,6 +53,8 @@ pub(crate) struct Net {
     pub left_alone: bool,
     /// An oscilloscope has a probe on it.
     pub probed: bool,
+    /// Whose edges arrive here as if the wire were ideal: a pin that lets go, and one that drives. See `wires.rs`.
+    pub calm: [Mover; 2],
 }
 
 pub(crate) struct Pin {
@@ -70,6 +77,8 @@ pub(crate) struct Pin {
     pub processor: u32,
     /// The part wants to hear about the voltage, not only about the level.
     pub watched: bool,
+    /// The last edge has not arrived yet: it still sees `last_level`.
+    pub late: bool,
 }
 
 /// The parts of a pin that are only read on slow paths.
@@ -83,10 +92,14 @@ pub(crate) struct PinInfo {
     pub wants_edges: bool,
     /// SPI and I2C bytes do.
     pub wants_bits: bool,
+    /// The bits of a fast link arrive in pieces.
+    pub takes_stream: bool,
     /// Absolute maximum ratings, when known.
     pub survives: Option<(f64, f64)>,
     /// The net it belongs to, while the plug-in it is a contact of is pulled out.
     pub home: u32,
+    /// Seconds its output needs from 0 to 100 %, 0 when nobody said.
+    pub rise: f64,
 }
 
 impl PinInfo {
@@ -114,6 +127,7 @@ pub(crate) struct PartInfo {
     /// And it has lost it again.
     pub lost: bool,
     pub electrical: bool,
+    pub timing: Timing,
 }
 
 #[derive(Clone, Copy)]
@@ -141,6 +155,8 @@ pub(crate) struct Core {
     pub depths: Vec<u32>,
     /// Since when each net leaves parts without the supply they need.
     pub lacking: Vec<Option<Ns>>,
+    /// Parts that do nothing here, though they do on the real board.
+    pub unknown: Vec<crate::unknown::Unknown>,
     /// Collected until all parts have started, then built into `paths`.
     pub joins: Vec<Join>,
     /// Parts to call when a net moves: those with `settle`, and those supplied from it.
@@ -153,6 +169,8 @@ pub(crate) struct Core {
     timers: BinaryHeap<Reverse<(Ns, u64, PartId, u32)>>,
     timer_sequence: u64,
     pub findings: Vec<Finding>,
+    /// For each finding the nets of the single pins it is about.
+    pub found_at: Vec<Vec<u32>>,
     /// Keyed by a hash of code and refs, so that counting a repeat allocates nothing.
     finding_index: HashMap<u64, usize, BuildHasherDefault<DefaultHasher>>,
     /// Nets to look at for electrical abuse once everything has settled.
@@ -177,6 +195,7 @@ pub(crate) struct Core {
     pub plays: Vec<Play>,
     pub trace: Trace,
     pub probes: Probes,
+    pub wires: Wires,
 }
 
 pub(crate) fn level_at(volts: f64, vil_max: f64, vih_min: f64) -> Level {
@@ -223,6 +242,7 @@ impl Core {
             paths: Paths::default(),
             depths: Vec::new(),
             lacking: Vec::new(),
+            unknown: Vec::new(),
             joins: Vec::new(),
             electrical_on: Lists::default(),
             supplied_by: Lists::default(),
@@ -231,6 +251,7 @@ impl Core {
             timers: BinaryHeap::new(),
             timer_sequence: 0,
             findings: Vec::new(),
+            found_at: Vec::new(),
             finding_index: HashMap::default(),
             suspects: Vec::new(),
             later: Vec::new(),
@@ -246,6 +267,7 @@ impl Core {
             plays: Vec::new(),
             trace: Trace::default(),
             probes: Probes::default(),
+            wires: Wires::default(),
         }
     }
 
@@ -285,6 +307,9 @@ impl Core {
     }
     pub fn level(&self, pin: PinId) -> Level {
         let pin = &self.pins[pin.0 as usize];
+        if pin.late {
+            return pin.last_level;
+        }
         let volts = self.solver.volts.get(pin.net as usize).copied().unwrap_or(f64::NAN);
         level_at(volts, pin.vil_max, pin.vih_min)
     }
@@ -321,7 +346,7 @@ impl Core {
     }
     pub fn rail_ok(&self, rail: &Rail) -> bool {
         let (Some(supply), Some(ground)) = (self.volts(rail.supply), self.volts(rail.ground)) else { return false };
-        (rail.min..=rail.max).contains(&(supply - ground))
+        (rail.min..=rail.max).contains(&(supply + self.dip(rail.supply) - ground))
     }
 
     // ---- actions -------------------------------------------------------------------------------------------
@@ -337,6 +362,9 @@ impl Core {
         self.solver.set_drive(pin.0 as usize, Drive::default())
     }
     pub fn load(&mut self, pin: PinId, amps: f64) {
+        if self.wires.is_on() {
+            self.rail_load(pin, amps.max(0.0));
+        }
         let load = self.volts(pin).map_or(0.0, |v| amps.max(0.0) / v.abs().max(0.5));
         let drive = Drive { load, ..self.solver.drives[pin.0 as usize] };
         self.solver.set_drive(pin.0 as usize, drive);
@@ -369,6 +397,7 @@ impl Core {
             return;
         }
         let finding = self.finding(severity, kind, refs, story().into());
+        let pins = self.nets_at_pins(refs);
         match self.finding_index.entry(finding_key(kind, refs)) {
             // it got worse
             Entry::Occupied(entry) => {
@@ -378,6 +407,7 @@ impl Core {
             Entry::Vacant(entry) => {
                 entry.insert(self.findings.len());
                 self.findings.push(finding);
+                self.found_at.push(pins);
             }
         }
         self.find_causes();
@@ -417,19 +447,23 @@ impl Core {
             |(a, b, _): &&(u32, u32, f64)| (*a == net && self.solver.is_ground(*b)) || (*b == net && self.solver.is_ground(*a));
         self.capacitors.iter().filter(to_ground).map(|(.., farads)| farads).sum()
     }
+    /// Also behind the resistor that many designs have at the output of the amplifier, to spare the crystal.
     pub fn crystal_hz(&self, pin: PinId) -> Option<f64> {
-        let net = self.net(pin);
+        self.own_crystal_hz(pin).or_else(|| self.clock_at(pin).map(crate::Clock::hz))
+    }
+    fn own_crystal_hz(&self, pin: PinId) -> Option<f64> {
+        let wire = self.signal(pin);
         let part = self.pins[pin.0 as usize].part;
         self.crystals.iter().find_map(|(a, b, hz)| {
-            let far = match net {
+            let far = match wire {
                 NONE => return None,
-                n if n == *a => *b,
-                n if n == *b => *a,
+                n if n == self.paths.signal_of(*a) => self.paths.signal_of(*b),
+                n if n == self.paths.signal_of(*b) => self.paths.signal_of(*a),
                 _ => return None,
             };
             // it only oscillates if the chip's amplifier sees both electrodes
-            let returns = self.solver.net_pins.of(far).iter().any(|p| *p != pin.0 && self.pins[*p as usize].part == part);
-            (far != net && returns && *hz > 0.0).then_some(*hz)
+            let returns = self.paths.signal_pins.of(far).iter().any(|p| *p != pin.0 && self.pins[*p as usize].part == part);
+            (far != wire && returns && *hz > 0.0).then_some(*hz)
         })
     }
 }

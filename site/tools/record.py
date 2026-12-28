@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""What the site shows of signals and terminals, recorded on simulated boards: `site/tools/record.py PROGRAM`, the `boardsim` to use.
+"""What the site shows of signals and terminals, recorded on simulated boards: `site/tools/record.py PROGRAM [WHAT...]`, the `boardsim` to use, with
+its models compiled (`boardsim parts build`).
 
 It writes into data/: signals, what terminals said, all tools as `boardsim mcp` lists them, the help of every command, the guides for new parts. Settings and sessions of the user are not touched.
 """
+import atexit
 import json
 import os
 import re
@@ -36,15 +38,22 @@ def plain(*words):
     return (done.stdout + done.stderr).replace("\r", "\n")
 
 
+@atexit.register
+def leave():
+    """No board of ours goes on running, also after a mistake."""
+    if sessions := re.findall(r"^\s*(site\S*|icebreaker\S*)\s", plain("sessions"), re.M):
+        for name in sessions:
+            plain("stop", name)
+    PLACE.cleanup()
+
+
 def load(program=None):
-    boardsim("load", ICE, "--name", "site", *(["--temporary"] if "--temporary" in plain("help", "load") else []))
+    answer = boardsim("load", ICE, "--name", "site", "--temporary")
+    if "have not been compiled" in json.dumps(answer):
+        raise SystemExit(f"first: {PROGRAM} parts build")
     if program:
         boardsim("program", "U6", EXAMPLES / program)
     boardsim("pause")
-
-
-def net_of(pin):
-    return boardsim("measure", pin)
 
 
 def edges(pin, seconds, before=()):
@@ -80,7 +89,11 @@ def signals():
 
     boardsim("run", 1)
     boardsim("pause")
-    pressed = edges("SW1.1", 0.012, [("hold", "SW1", "--react", 0)])
+    boardsim("hold", "SW1", "--react", 0)
+    both = boardsim("capture", "SW1.1", "D4.C", "--seconds", 0.012, full=True)["nets"]
+    pressed = both[0]
+    # The same press, followed to the light: the button at its net, and the pin of the LED that the FPGA pulls down.
+    out["follow"] = {"to": 2_000_000, "rows": [cut(net, 0, 2_000_000) for net in both]}
     times = [time for time, _ in pressed["edge_list"]]
     out["bounce"] = cut(pressed, 0, 3_000_000) | {
         "says": f"A button of the iCEBreaker goes down and bounces {len(times) // 2} times in {times[-1] / 1e6:.2f} ms",
@@ -113,7 +126,7 @@ def signals():
 def said():
     # Lines that are only progress are left out, everything else stays as it was printed.
     keep = lambda text: [line for line in text.split("\n") if line.strip() and "addr 0x" not in line and "exec" not in line]
-    boardsim("load", ICE, "--name", "site")
+    boardsim("load", ICE, "--name", "site", "--temporary")
     found = keep(plain("exec", "--", "lsusb"))
     wrote = keep(plain("exec", "--", "iceprog", EXAMPLES / "blink_count_shift.bin"))
     # iceprog repeats the three bytes of the number for as long as it reads.
@@ -122,19 +135,73 @@ def said():
         raise SystemExit("\n".join(wrote))
     boardsim("stop")
     # Two lines of the flash memory crossed, as somebody might have drawn them.
-    boardsim("load", ICE, "--name", "site", "--faults", "swap U5.2 U5.5")
+    boardsim("load", ICE, "--name", "site", "--temporary", "--faults", "swap U5.2 U5.5")
     boardsim("run", 1)
     swapped = [line for line in plain("findings").split("\n") if line.strip()]
     first = next(at for at, line in enumerate(swapped) if line.strip().startswith("error"))
     ends = [at for at, line in enumerate(swapped) if re.match(r"\s+(error|warning|note) ", line)][2:3] or [len(swapped)]
     boardsim("stop")
     # What an agent gets as the first answer about a bare project, without anything that describes how the board is used.
-    keep = ["--temporary"] if "--temporary" in plain("help", "load") else []
-    loaded = [re.sub(r"/\S*/", "", line.rstrip()) for line in plain("load", ICE, "--name", "icebreaker", *keep).split("\n") if line.strip() and not line.startswith("page")]
+    loaded = [re.sub(r"/\S*/", "", line.rstrip()) for line in plain("load", ICE, "--name", "icebreaker", "--temporary").split("\n") if line.strip() and not line.startswith("page")]
     plain("stop", "icebreaker")
     return {"swapped": [{"typed": 'boardsim load icebreaker --faults "swap U5.2 U5.5"', "answer": []}, {"typed": "boardsim findings", "answer": swapped[first:ends[0]]}],
             "loaded": [{"typed": "boardsim load icebreaker", "answer": loaded}],
             "iceprog": [{"typed": "lsusb", "answer": found}, {"typed": "iceprog blink_count_shift.bin", "answer": wrote}]}
+
+
+def physics():
+    """A flash memory at the end of a long clock line, three times: with ideal wires, with the copper as it is drawn, and with a resistor in the line."""
+    long, runs, edge = "boards/long-clock", [], None
+    for title, words in (("With ideal wires", ["physics", "ideal"]), ("With the copper as it is drawn", []), ("With 100 ohms in the line", ["fault", "value R1 100"])):
+        boardsim("load", long, "--name", "site", "--temporary")
+        if words:
+            boardsim(*words)
+        boardsim("run", 2)
+        line = [line.strip() for line in plain("serial", "read").split("\n") if "flash:" in line][-1]
+        found = re.findall(r"^\s+(?:error|warning)\s+(.*?)(?: \(since .*)?$", plain("findings"), re.M)
+        runs.append({"title": title, "said": line, "finding": next(iter(found), None)})
+        if not words:
+            arrived = json.loads(plain("edge", "CLK", "--volts", "--json"))
+            at = max(arrived["arrives"], key=lambda at: len(at["sees"]))
+            end = round(60 / at["step_ns"])
+            edge = {"high": arrived["volts"], "step_ns": at["step_ns"], "volts": [round(volts, 3) for volts in at["volts"][:end]], "pin": at["pin"], "from": arrived["from"],
+                    "net": at["net"], "sees": at["sees"], "lowest": at["lowest"], "highest": at["highest"],
+                    "says": f"One edge of the clock as it arrives at {at['pin']}: it swings between {at['lowest']} and {at['highest']} volts and is seen as {len(at['sees'])} changes."}
+        boardsim("stop")
+
+    # What our demo board radiates while its program runs.
+    boardsim("load", "boards/demo", "--name", "site", "--temporary")
+    boardsim("run", 1)
+    spectrum = boardsim("spectrum", "--all")
+    boardsim("stop")
+    return {"runs": runs, "edge": edge,
+            "spectrum": {"rows": spectrum["spectrum"], "worst": {key: spectrum[key] for key in ("mhz", "dbuv_per_m", "between", "limit", "verdict")}, "wire": spectrum["wires"][0]}}
+
+
+# What the front page shows of the review of our own demo board: of each kind the first three of these rules that it has something to say about.
+RULES = {
+    "matters": ("via-in-pad", "return-gap", "crosstalk", "kicad-rules", "fiducials", "pad-ring"),
+    "fine": ("supply-dip", "static-discharge", "pair-length", "drill", "track-width"),
+    "not here": ("spare-capacitors", "crosstalk", "right-angles", "crystal-way", "20h", "teardrops"),
+}
+
+
+def verdicts():
+    remarks = boardsim("review", "boards/demo", full=True)["remarks"]
+    kinds = {"worth": "matters", "must": "matters", "minor": "matters", "fine": "fine", "not_here": "not here"}
+    out = {}
+    for kind, rules in RULES.items():
+        have = {one["rule"]: one for one in remarks if kinds.get(one["verdict"], "matters") == kind}
+        found = [have[rule] for rule in rules if rule in have][:3]
+        # The first sentences of the program, whole, until there is enough to read.
+        out[kind] = []
+        for one in found:
+            sentences = re.split(r"(?<=[a-z\d)]\.) (?=[A-Z])", one["reason"])
+            why = sentences.pop(0)
+            while sentences and len(why) + len(sentences[0]) < 190:
+                why += " " + sentences.pop(0)
+            out[kind].append({"what": one["title"], "why": why})
+    return out
 
 
 def words():
@@ -161,9 +228,11 @@ def table():
 
 
 if __name__ == "__main__":
-    wanted = sys.argv[2:] or ["signals", "said", "table", "words", "guide"]
+    # What runs here is nobody else's business: no board of it is plugged into this computer.
+    if "simulation.usb" in plain("config"):
+        plain("config", "simulation.usb", "false")
+    wanted = sys.argv[2:] or ["signals", "said", "table", "words", "guide", "verdicts", "physics"]
     for name in wanted:
-        found = {"signals": signals, "said": said, "table": table, "words": words, "guide": guide}[name]()
+        found = {"signals": signals, "said": said, "table": table, "words": words, "guide": guide, "verdicts": verdicts, "physics": physics}[name]()
         (HERE / f"data/{name}.json").write_text(json.dumps(found, indent=1) + "\n")
         print(name, len(found), flush=True)
-    PLACE.cleanup()

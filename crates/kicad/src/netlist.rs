@@ -16,6 +16,8 @@ pub struct Component {
     /// False for "do not populate" and for symbols kept off the board.
     pub fitted: bool,
     pub pins: Vec<Pin>,
+    /// Numbers of pads that the footprint joins with copper of its own.
+    pub bridged: Vec<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -26,6 +28,8 @@ pub struct Pin {
     /// Electrical type from the symbol, e.g. `power_in`.
     pub kind: String,
     pub net: Option<String>,
+    /// Unit of the symbol it is drawn on, 0 when that is not known or it is on all of them.
+    pub unit: u32,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -50,7 +54,7 @@ impl Netlist {
         if let Some(variant) = variant {
             bail!("an exported netlist has no variants, so there is no '{variant}' in {}", path.display());
         }
-        let text = std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+        let text = host::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
         Self::parse(&text).with_context(|| format!("cannot understand the netlist of {}", path.display()))
     }
 
@@ -71,7 +75,7 @@ impl Netlist {
                 let exported = node.text("pinfunction").unwrap_or_default();
                 let function = without_pad(exported, number);
                 let kind = node.text("pintype").unwrap_or_default().trim_end_matches("+no_connect").to_owned();
-                let pin = Pin { number: number.to_owned(), function: function_name(function), kind, net: None };
+                let pin = Pin { number: number.to_owned(), function: function_name(function), kind, ..Pin::default() };
                 Some((*index.get(reference)?, pin))
             });
             nets.push((net.text("name").unwrap_or_default().to_owned(), pins.collect()));
@@ -131,7 +135,7 @@ fn component(node: sexpr::Node) -> Component {
             .filter(|(_, value)| !value.is_empty())
             .collect(),
         fitted: !has_property("dnp") && !has_property("exclude_from_board"),
-        pins: Vec::new(),
+        ..Component::default()
     }
 }
 

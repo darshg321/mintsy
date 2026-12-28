@@ -36,7 +36,7 @@ Every key can be changed in the settings.
 
 ## Looks
 
-Twelve themes come with the app. A theme of your own is a file in `~/.config/boardsim/themes`. Copy one and change its colours:
+The app comes with {{themes}} themes. A theme of your own is a file in `~/.config/boardsim/themes`. Copy one and change its colours:
 
 ```
 name = "Mine"

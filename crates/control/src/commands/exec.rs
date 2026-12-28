@@ -65,12 +65,10 @@ pub fn on_board(world: &mut World, args: &Args) -> Result<Answer> {
     if world.has_program() {
         return Err(format!("{} is still running; `exec stop` ends it", world.program_name()));
     }
-    if world.cables.is_some() {
-        return Err("the board is plugged into this computer, where every program finds it: start this one as usual".into());
-    }
+    let after = args.nanoseconds("after")?;
+    world.lend_devices(after)?;
     let (words, from) = (args.texts("program"), args.table("from").cloned());
     let background = args.flag("background");
-    let after = args.nanoseconds("after")?;
     let there = move |world: &mut World| after.is_none() && !world.computer.is_busy() && !world.usb_devices().is_empty();
     let then = move |world: &mut World| {
         world.start_program(&words, from.as_ref())?;

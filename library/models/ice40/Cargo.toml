@@ -12,6 +12,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 board.workspace = true
+fpga.workspace = true
 serde_json.workspace = true
 
 [lints]

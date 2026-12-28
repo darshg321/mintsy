@@ -10,6 +10,17 @@ use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+/// Whether the copper of the layout is a part of the circuit that runs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Physics {
+    /// Edges take time, ring and get over to neighbours, supplies sag: what the real board does.
+    #[default]
+    Real,
+    /// Wires without any length.
+    Ideal,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Harness {
     pub name: String,
@@ -20,6 +31,7 @@ pub struct Harness {
     pub pcb: PathBuf,
     /// Design variant of the schematic, if not the design as drawn.
     pub variant: Option<String>,
+    pub physics: Physics,
     /// It comes from a file that says what is plugged in, not from a bare project.
     pub is_written: bool,
     /// The program of a board with one processor, whichever that is.
@@ -140,6 +152,7 @@ struct BoardTable {
     pcb: Option<String>,
     variant: Option<String>,
     firmware: Option<String>,
+    physics: Option<Physics>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -182,6 +195,7 @@ impl Harness {
     }
 
     pub fn change(&mut self, changes: &Changes) -> Result<()> {
+        self.physics = changes.physics.unwrap_or(self.physics);
         for program in &changes.programs {
             self.programs.insert(program.processor.clone(), program.clone());
         }
@@ -198,7 +212,7 @@ impl Harness {
     }
 
     fn read(path: &Path, depth: u32) -> Result<Self> {
-        let text = std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+        let text = host::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
         Self::parse(&text, path, depth).with_context(|| format!("in {}", path.display()))
     }
 
@@ -229,6 +243,7 @@ impl Harness {
             bail!("[board] needs a schematic, or a pcb if there is no schematic");
         }
         harness.variant = file.board.variant.or(harness.variant.take());
+        harness.physics = file.board.physics.unwrap_or(harness.physics);
         if let Some(firmware) = &file.board.firmware {
             harness.firmware = Some(place(firmware));
         }
@@ -280,7 +295,7 @@ impl Harness {
         for path in [&mut self.schematic, &mut self.pcb] {
             let Some(name) = path.file_name() else { continue };
             let copy = folder.join(SOURCE).join(name);
-            if !path.exists() && copy.is_file() {
+            if !host::fs::exists(&path) && host::fs::is_file(&copy) {
                 self.notes.push(format!("{} is not there; this is the copy that the project keeps", path.display()));
                 *path = copy;
             }
@@ -334,7 +349,7 @@ fn stem(path: &Path) -> String {
 
 /// "~" at the start of a path is the home folder.
 pub fn expand_home(text: &str) -> PathBuf {
-    match (text.strip_prefix("~/"), std::env::home_dir()) {
+    match (text.strip_prefix("~/"), host::home_dir()) {
         (Some(rest), Some(home)) => home.join(rest),
         _ => PathBuf::from(text),
     }

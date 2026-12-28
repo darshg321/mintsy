@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 pub struct Unknown {
     pub reference: String,
     pub value: String,
-    /// "Sensor_Temperature:TMP117"
+    /// "`Sensor_Temperature:TMP117`"
     pub symbol: String,
     pub footprint: String,
     pub description: String,
@@ -24,7 +24,7 @@ pub struct Pad {
     pub number: String,
     /// Name of the pin in the symbol.
     pub name: String,
-    /// "power_in", "bidirectional"...
+    /// "`power_in`", "bidirectional"...
     pub kind: String,
 }
 
@@ -167,7 +167,7 @@ pub fn text(part: &Unknown, model: Option<Wanted>) -> String {
     line(format_args!("description = {}", or_open(Some(&part.description))));
     line(format_args!("manufacturer = {}", or_open(part.maker())));
     line(format_args!("parts = [{}]", quoted(number)));
-    line(format_args!("lcsc = [{}]", part.lcsc().map(quoted).unwrap_or_default()));
+    line(format_args!("lcsc = [{}]", part.lcsc().map_or_default(quoted)));
     line(format_args!(
         "status = \"assumed\"                       # \"tested\" once `parts verify` and tests agree with the datasheet"
     ));
@@ -268,11 +268,11 @@ pub fn write(part: &Unknown, model: Option<Wanted>, into: &Path) -> Result<PathB
     let id = id_of(name.ok_or_else(|| format!("{} has no value, part number or symbol to call it by", part.reference))?);
     let folder = into.join(&id);
     let file = folder.join(PART);
-    if file.exists() {
+    if host::fs::exists(&file) {
         return Err(format!("{} is there already: edit it, `parts check {}` says what is missing", file.display(), id));
     }
     let failed = |error: std::io::Error| format!("cannot write {}: {error}", file.display());
-    std::fs::create_dir_all(&folder).map_err(failed)?;
-    std::fs::write(&file, text(part, model)).map_err(failed)?;
+    host::fs::create_dir_all(&folder).map_err(failed)?;
+    host::fs::write(&file, text(part, model)).map_err(failed)?;
     Ok(file)
 }

@@ -162,7 +162,7 @@ impl Soc {
     }
 
     /// One conversion of converter 0 or 1.
-    pub(crate) fn adc_convert(&self, unit: usize, channel: u32, attenuation: u32) -> u32 {
+    pub(crate) fn adc_convert(&mut self, unit: usize, channel: u32, attenuation: u32) -> u32 {
         // channels 0 to 9 are GPIO1 to GPIO10 and GPIO11 to GPIO20 (TRM table 6.13-2)
         let grounded = self.regi2c.value(I2C_SAR_ADC, 7) >> [5, 7][unit] & 1 != 0;
         let volts = if grounded || channel >= self.chip.adc.channels[unit] {

@@ -25,9 +25,9 @@ Unpack it and run `./install.sh`. It needs no administrator and puts everything 
 The app, the command `boardsim`, its library of parts with the models ready to run, a menu entry, and the file type of its
 projects. Boards that you open get a folder that you choose. Your settings are in `~/.config/boardsim`.
 
-With the .deb, whoever sits at the computer can plug a simulated board into it: flashing tools and serial terminals then find it like a
-real one. The driver for that is part of Linux and is loaded when you first use it. With the archive, an administrator allows it once;
-`boardsim setup usb` prints the commands.
+With the .deb, a running board is there for every program of whoever sits at the computer: flashing tools and serial terminals find it like
+a real one. Keyboards, mice, disks and network adapters wait until you plug them in yourself. The driver for that is part of Linux and is
+loaded when it is first used. With the archive, an administrator allows it once; `boardsim setup usb` prints the commands.
 
 It does not call home, look for updates, or need an account.
 

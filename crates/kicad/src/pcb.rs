@@ -1,4 +1,5 @@
 //! Reads the copper out of a `.kicad_pcb`: tracks, arcs, vias, pads, filled zones and drawings on copper.
+use crate::bridges::{self, Bridge};
 use crate::geometry::{Bounds, Point, Shape, arc, bezier};
 use crate::netlist::{Component, Netlist, Pin, function_name, natural_key, without_pad};
 use crate::sexpr::{self, Node};
@@ -34,8 +35,8 @@ pub struct Item {
     pub net: String,
     /// Index into `Pcb::pads`.
     pub pad: Option<usize>,
-    /// Footprint it belongs to, if that footprint is a net tie: its copper joins nets on purpose.
-    pub net_tie: Option<usize>,
+    /// Index into `Pcb::bridges`, for copper with which a footprint joins its own pads.
+    pub bridge: Option<usize>,
 }
 
 impl Item {
@@ -62,6 +63,8 @@ pub struct Pcb {
     /// References of all footprints.
     pub footprints: Vec<String>,
     pub layer_names: Vec<String>,
+    /// Footprints that join pads of their own.
+    pub bridges: Vec<Bridge>,
     /// The footprints, with what their pads say about pins and nets.
     parts: Vec<Component>,
     /// Texts drawn on copper.
@@ -72,7 +75,7 @@ pub struct Pcb {
 
 impl Pcb {
     pub fn load(path: &Path) -> Result<Self> {
-        let text = std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+        let text = host::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
         Self::parse(&text).with_context(|| format!("cannot understand {}", path.display()))
     }
 
@@ -102,7 +105,7 @@ impl Pcb {
                 "via" => reader.via(node, &mut pcb),
                 "zone" => unfilled += usize::from(!reader.zone(node, &mut pcb)),
                 "footprint" | "module" => unfilled += reader.footprint(node, &mut pcb),
-                name if name.starts_with("gr_") => reader.drawing(node, &Place::default(), None, &mut pcb),
+                name if name.starts_with("gr_") => reader.drawing(node, &Place::default(), &mut pcb),
                 _ => {}
             }
         }
@@ -226,7 +229,7 @@ impl Reader {
         };
         let shapes = vec![Shape::stroke(points, width(node) / 2.0)];
         let (net, layers) = (self.net(node), self.layers_of(node));
-        pcb.items.push(Item { what: What::Track, layers, shapes, net, pad: None, net_tie: None });
+        pcb.items.push(Item { what: What::Track, layers, shapes, net, pad: None, bridge: None });
     }
 
     fn via(&self, node: Node, pcb: &mut Pcb) {
@@ -240,7 +243,7 @@ impl Reader {
             _ => self.all_layers(),
         };
         let shapes = vec![Shape::stroke(vec![at], radius)];
-        pcb.items.push(Item { what: What::Via, layers, shapes, net: self.net(node), pad: None, net_tie: None });
+        pcb.items.push(Item { what: What::Via, layers, shapes, net: self.net(node), pad: None, bridge: None });
     }
 
     /// Adds the filled areas. False if the zone should have copper but was never filled.
@@ -253,7 +256,7 @@ impl Reader {
             // before KiCad 6 a zone had one layer, written on the zone itself
             let layers = if area.child("layer").is_some() { self.layers_of(area) } else { self.layers_of(node) };
             let shapes = vec![Shape::polygon(points(area), 0.0)];
-            pcb.items.push(Item { what: What::Zone, layers, shapes, net: net.clone(), pad: None, net_tie: None });
+            pcb.items.push(Item { what: What::Zone, layers, shapes, net: net.clone(), pad: None, bridge: None });
         }
         filled || node.child("keepout").is_some() || self.layers_of(node) == 0
     }
@@ -265,7 +268,6 @@ impl Reader {
         let property = |name: &str| node.children("property").find(|p| p.arg(0) == Some(name)).and_then(|p| p.arg(1));
         let reference = property("Reference").or_else(|| old_style("reference")).unwrap_or_default();
         let value = property("Value").or_else(|| old_style("value")).unwrap_or_default();
-        let index = pcb.footprints.len();
         pcb.footprints.push(reference.to_owned());
         let fields = node.children("property").filter_map(|property| Some((property.arg(0)?, property.arg(1)?)));
         let fields = fields.filter(|(name, text)| !matches!(*name, "Reference" | "Value") && !text.is_empty());
@@ -278,22 +280,23 @@ impl Reader {
             description: property("Description").or(node.text("descr")).unwrap_or_default().to_owned(),
             fields: fields.map(|(name, text)| (name.to_owned(), text.to_owned())).collect(),
             fitted: !words.any(|word| word == "dnp"),
-            pins: Vec::new(),
+            ..Component::default()
         });
-        let net_tie = node.child("net_tie_pad_groups").is_some().then_some(index);
+        let first = pcb.items.len();
         let mut unfilled = 0;
         for child in node.args() {
             match child.name() {
-                "pad" => self.pad(child, &place, reference, net_tie, pcb),
+                "pad" => self.pad(child, &place, reference, pcb),
                 "zone" => unfilled += usize::from(!self.zone(child, pcb)),
-                name if name.starts_with("fp_") => self.drawing(child, &place, net_tie, pcb),
+                name if name.starts_with("fp_") => self.drawing(child, &place, pcb),
                 _ => {}
             }
         }
+        bridges::find(pcb, first, reference, node.child("net_tie_pad_groups").is_some());
         unfilled
     }
 
-    fn pad(&self, node: Node, place: &Place, reference: &str, net_tie: Option<usize>, pcb: &mut Pcb) {
+    fn pad(&self, node: Node, place: &Place, reference: &str, pcb: &mut Pcb) {
         let layers = self.layers_of(node);
         if layers == 0 || node.arg(1) == Some("np_thru_hole") {
             return;
@@ -313,7 +316,7 @@ impl Reader {
         if node.child("padstack").is_some() {
             pcb.notes.push(format!("{reference} has pads that differ per layer; the front shape is used on all"));
         }
-        let item = Item { what: What::Pad, layers, shapes, net: self.net(node), pad: Some(pcb.pads.len()), net_tie };
+        let item = Item { what: What::Pad, layers, shapes, net: self.net(node), pad: Some(pcb.pads.len()), bridge: None };
         // an item without copper would leave its pad pointing at nothing
         if item.bounds().is_none() {
             return;
@@ -328,12 +331,13 @@ impl Reader {
                 function: function_name(without_pad(function, number)),
                 kind: node.text("pintype").unwrap_or_default().trim_end_matches("+no_connect").to_owned(),
                 net,
+                unit: 0,
             });
         }
         pcb.items.push(item);
     }
 
-    fn drawing(&self, node: Node, place: &Place, net_tie: Option<usize>, pcb: &mut Pcb) {
+    fn drawing(&self, node: Node, place: &Place, pcb: &mut Pcb) {
         let layers = self.layers_of(node);
         if layers == 0 {
             return;
@@ -344,7 +348,7 @@ impl Reader {
         }
         let shapes = outline(node).into_iter().map(|outline| placed(outline, place)).collect();
         let net = self.net(node);
-        pcb.items.push(Item { what: What::Drawing, layers, shapes, net, pad: None, net_tie });
+        pcb.items.push(Item { what: What::Drawing, layers, shapes, net, pad: None, bridge: None });
     }
 }
 

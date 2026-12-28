@@ -6,7 +6,7 @@ use crate::shape::{Patch, Point};
 use crate::theme::{Coat, mix};
 use eframe::egui;
 use egui::epaint::{Mesh, Vertex, WHITE_UV};
-use egui::{Color32, Pos2, Rect, pos2};
+use egui::{Color32, Painter, Pos2, Rect, Shape, pos2};
 use std::sync::Arc;
 
 /// From millimetres on the board to points on the screen.
@@ -33,6 +33,13 @@ impl Place {
     pub fn rect(self, [left, top, right, bottom]: [f32; 4]) -> Rect {
         Rect::from_two_pos(self.to_screen([left, top]), self.to_screen([right, bottom]))
     }
+}
+
+/// Adds a large mesh. `egui` joins everything that has the same clip, and copies a mesh of a hundred thousand corners again whenever the
+/// joined one grows.
+pub(crate) fn add_alone(painter: &Painter, mesh: &Arc<Mesh>) {
+    // a hundredth of a point less is another clip for it, and nothing that anybody could see
+    painter.with_clip_rect(painter.clip_rect().shrink(0.01)).add(Shape::Mesh(mesh.clone()));
 }
 
 /// Adds the triangles of a patch if any of it is in sight. `pixel` is the size of one in points.
@@ -62,9 +69,20 @@ pub(crate) fn lay_no_fainter(out: &mut Mesh, patch: &Patch, colour: Color32, pla
         uv: WHITE_UV,
         color,
     };
-    out.vertices.extend(
-        patch.corners.as_chunks::<2>().0.iter().flat_map(|[a, b]| [put(a, inner, colour), put(b, outer, Color32::TRANSPARENT)]),
-    );
+    if patch.is_hair {
+        let clear = Color32::TRANSPARENT;
+        out.vertices
+            .extend(patch.corners.iter().flat_map(|a| [put(a, 0.0, colour), put(a, outer, clear), put(a, -outer, clear)]));
+    } else {
+        out.vertices.extend(
+            patch
+                .corners
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .flat_map(|[a, b]| [put(a, inner, colour), put(b, outer, Color32::TRANSPARENT)]),
+        );
+    }
     out.indices.extend(patch.triangles.iter().map(|corner| base + corner));
 }
 
@@ -108,7 +126,7 @@ impl Painted {
         let put = |out: &mut Mesh, patch: &Patch, colour: Color32| lay(out, patch, colour, &look.place, look.sight, look.pixel);
         picture.outline.iter().for_each(|patch| put(under, patch, coat.mask));
         let chosen = |net: Option<usize>| look.net.is_some() && net.and_then(|net| board.net_of_copper(net)) == look.net;
-        let faded = |colour: Color32| if look.net.is_some() { mix(coat.mask, colour, 0.55) } else { colour };
+        let faded = |colour: Color32| if look.net.is_some() { mix(coat.mask, colour, 0.7) } else { colour };
         let layers = &look.layers;
         // nets with a colour of their own, by their place in the picture
         let colour_of = |net: usize| layers.colours.get(board.net_name(board.net_of_copper(net)?)).copied();

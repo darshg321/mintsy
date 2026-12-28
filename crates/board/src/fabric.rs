@@ -4,15 +4,18 @@ use crate::ears::EAR_TIMERS;
 use crate::part::{Ctx, Part};
 use crate::paths::{Carries, Join, Paths, joins_by_itself};
 use crate::play::PLAY_TIMERS;
+use crate::rails::RAIL_TIMERS;
 use crate::settle::Waiting;
-use crate::solver::{Drive, Edge, Lists, NONE};
+use crate::solver::{Drive, Edge, Lists, Mover, NONE};
 use crate::sound::{Ears, I2sLink, PdmLink};
 use crate::state::{Command, Core, Net, PartInfo, Pin, PinInfo};
 use crate::trace::TraceEvent;
+use crate::transfer::Timing;
 use crate::unrest::Unrest;
+use crate::wires::WIRE_TIMERS;
 use crate::{
     BoardSpec, Finding, Kind, Level, NetId, Ns, PartId, PartSpec, PinId, Screen, SerialByte, SerialPort, Setting, Severity,
-    Sound, Story, UsbFunction, Wave,
+    Sound, Story, Stream, UsbFunction, Wave,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -62,6 +65,7 @@ pub struct Fabric {
     /// SPI bytes that no chip received, ever. Explains a chip that was selected but never clocked.
     pub(crate) spi_unheard: u32,
     pub(crate) spi_unheard_clock: Option<PinId>,
+    pub(crate) spi_answered: bool,
     pub(crate) i2c: Vec<I2cLink>,
     /// The chip answering on each bus, by the master's SCL pin.
     pub(crate) i2c_active: Vec<(PinId, u32)>,
@@ -75,6 +79,8 @@ pub struct Fabric {
     pub(crate) i2c_data: Vec<(PinId, PinId)>,
     /// Bits per second by the master's SCL pin.
     pub(crate) i2c_rates: Vec<(PinId, u32)>,
+    /// Buses whose lines rise too slowly for their speed, by the master's SCL pin.
+    pub(crate) i2c_slow: Vec<PinId>,
     /// Clock signal of the SPI byte that is being played as edges, `NONE` otherwise. The chips on it have heard the byte.
     pub(crate) expanding: u32,
     /// Chips that sent SPI bytes which were played as edges, and when the last edge is due. See `after_spi`.
@@ -118,6 +124,7 @@ impl Fabric {
             spi_on: Lists::default(),
             spi_unheard: 0,
             spi_unheard_clock: None,
+            spi_answered: false,
             i2c: Vec::new(),
             i2c_active: Vec::new(),
             i2s: Vec::new(),
@@ -126,6 +133,7 @@ impl Fabric {
             ears: Vec::new(),
             i2c_data: Vec::new(),
             i2c_rates: Vec::new(),
+            i2c_slow: Vec::new(),
             expanding: NONE,
             spi_free: Vec::new(),
             waves: vec![Vec::new(); nets],
@@ -151,6 +159,7 @@ impl Fabric {
                 watched: false,
                 left_alone: false,
                 probed: false,
+                calm: [Mover::default(); 2],
             })
             .collect();
         let mut parts = Vec::new();
@@ -182,6 +191,7 @@ impl Fabric {
                     ear: NONE,
                     processor,
                     watched: false,
+                    late: false,
                 });
                 core.pin_info.push(PinInfo {
                     number: pin.number.clone(),
@@ -190,29 +200,38 @@ impl Fabric {
                     listens: None,
                     wants_edges: false,
                     wants_bits: false,
+                    takes_stream: false,
                     survives: None,
                     home: NONE,
+                    rise: 0.0,
                 });
             }
             let net_of =
                 |name: &str| part.pins.iter().position(|p| p.name == name).map_or(NONE, |i| core.pins[pins[i].0 as usize].net);
+            let ohms = part.param_f64("ohms", 0.0).max(0.01);
+            let resistors: Vec<(u32, u32, f64)> = match (part.model.as_str(), &pins[..]) {
+                ("Resistor" | "Ferrite", [a, b]) => vec![(core.net(*a), core.net(*b), ohms)],
+                // a shunt has two pads at each end, one for the current and one to measure at
+                ("Resistor", pins) => {
+                    let ends = part.pins.iter().zip(pins).map(|(pad, pin)| (net_of(&pad.name), core.net(*pin), 0.01));
+                    let sensing = ends.filter(|(end, net, _)| end != net && *end != NONE && *net != NONE);
+                    sensing.chain([(net_of("1"), net_of("2"), ohms)]).collect()
+                }
+                ("ResistorPack", _) => pack_of(part).into_iter().map(|(a, b)| (net_of(a), net_of(b), ohms)).collect(),
+                _ => Vec::new(),
+            };
+            for (a, b, ohms) in resistors {
+                core.solver.edges.push(Edge::new(a, b, 1.0 / ohms, id));
+                let carries = Carries::through_resistor(ohms);
+                core.joins.extend(carries.map(|carries| Join { a, b, part: id, carries, ohms }));
+            }
             if let [a, b] = pins[..] {
                 let (a, b) = (core.net(a), core.net(b));
                 if part.model == "Capacitor" {
-                    core.capacitors.push((a, b, part.param_f64("farads", 0.0)));
-                }
-                match part.model.as_str() {
-                    "Resistor" | "Ferrite" => {
-                        let ohms = part.param_f64("ohms", 0.0).max(0.01);
-                        core.solver.edges.push(Edge::new(a, b, 1.0 / ohms, id));
-                        let carries = Carries::through_resistor(ohms);
-                        core.joins.extend(carries.map(|carries| Join { a, b, part: id, carries, ohms }));
-                    }
-                    "Capacitor" => {
-                        let carries = Carries::through_capacitor(part.param_f64("farads", 0.0));
-                        core.joins.extend(carries.map(|carries| Join { a, b, part: id, carries, ohms: 0.0 }));
-                    }
-                    _ => {}
+                    let farads = part.param_f64("farads", 0.0);
+                    core.capacitors.push((a, b, farads));
+                    let carries = Carries::through_capacitor(farads);
+                    core.joins.extend(carries.map(|carries| Join { a, b, part: id, carries, ohms: 0.0 }));
                 }
             }
             if let Some((a, b)) = joins_by_itself(part)
@@ -238,7 +257,14 @@ impl Fabric {
                 ran: false,
                 lost: false,
                 electrical: model.as_ref().is_some_and(|m| m.is_electrical()),
+                timing: Timing::of(&part.params),
             });
+            if !part.gives.is_empty() {
+                let pads = part.pins.iter().zip(&core.part_info[id.0 as usize].pins);
+                let gives = pads.filter_map(|(pad, pin)| Some((*part.gives.get(&pad.number)?, core.net(*pin))));
+                let gives = gives.filter(|(_, net)| *net != NONE).collect();
+                core.unknown.push(crate::unknown::Unknown { part: id, gives });
+            }
             if model.is_none() && processor == NONE && !NEED_NO_MODEL.contains(&part.model.as_str()) {
                 core.report(Severity::Info, Kind::Library, &[&part.reference], || {
                     format!("{} ({}) is not in the library: it does nothing here and its pins float", part.reference, part.value)
@@ -380,6 +406,8 @@ impl Fabric {
                 CLOCK_TIMERS => self.clock_edge(token),
                 EAR_TIMERS => self.ear_due(token as usize),
                 PLAY_TIMERS => self.play_due(PinId(token)),
+                WIRE_TIMERS => self.late_due(PinId(token)),
+                RAIL_TIMERS => self.rail_due(token),
                 _ => self.call(part.0 as usize, |p, ctx| p.on_timer(ctx, token)),
             }
             self.settle();
@@ -436,6 +464,15 @@ impl Fabric {
         self.core.queue.push_back(Command::Wave { pin, wave: Rc::new(wave) });
         self.settle();
     }
+    /// Bits of a fast link, when they are over. Only for a pin of which `takes_stream` is true.
+    pub fn send_stream(&mut self, pin: PinId, bits: Stream) {
+        self.core.queue.push_back(Command::Stream { pin, bits: Rc::new(bits) });
+        self.settle();
+    }
+    /// Somebody on the wire of this pin takes its bits in pieces, and nobody wants to see the edges.
+    pub fn takes_stream(&self, pin: PinId) -> bool {
+        self.core.takes_stream(pin)
+    }
     /// What these pins drive high comes from the supply at `supply`, and so does its current: a dead supply gives nothing. For
     /// processors, which say so before they first run; every other part has `Ctx::feed`.
     pub fn feed(&mut self, pins: &[PinId], supply: PinId) {
@@ -461,6 +498,10 @@ impl Fabric {
         self.settle();
     }
     /// What happened to the pins of a processor since it last asked, in the order it happened.
+    /// Highest voltage that an input reads as low, and lowest that it reads as high. Without it they are those of 3.3 V logic.
+    pub fn set_thresholds(&mut self, pin: PinId, vil_max: f64, vih_min: f64) {
+        self.core.set_thresholds(pin, vil_max, vih_min);
+    }
     pub fn take_events(&mut self, processor: PartId) -> Vec<PinEvent> {
         self.core.events_of(processor).map_or_default(std::mem::take)
     }
@@ -477,8 +518,9 @@ impl Fabric {
     pub fn level(&self, pin: PinId) -> Level {
         self.core.level(pin)
     }
+    /// With what the supply lacks at this pin for the moment.
     pub fn volts(&self, pin: PinId) -> Option<f64> {
-        self.core.volts(pin)
+        self.core.volts(pin).map(|volts| volts + self.core.dip(pin))
     }
 
     // ---- lookups -----------------------------------------------------------------------------------------
@@ -510,6 +552,15 @@ impl Fabric {
         let net = self.core.net(pin);
         (net != NONE).then_some(NetId(net))
     }
+    /// A processor or a part with a model is on the signal of this pin, so that something can move it or hear it.
+    pub fn is_used(&self, pin: PinId) -> bool {
+        !self.core.paths.signal_pins.range(self.core.signal(pin)).is_empty()
+    }
+    /// The signal a pin is part of: one net for all that are joined by small resistors. `None` for supplies and open pins.
+    pub fn signal_of(&self, pin: PinId) -> Option<NetId> {
+        let signal = self.core.signal(pin);
+        (signal != NONE).then_some(NetId(signal))
+    }
     /// How a person would point at a pin: "U2 pin 13 (SCLK)".
     pub fn pin_label(&self, pin: PinId) -> String {
         self.core.label(pin)
@@ -519,7 +570,8 @@ impl Fabric {
     pub fn capacitance_to_ground(&self, pin: PinId) -> f64 {
         self.core.capacitance_to_ground(pin)
     }
-    /// Frequency of the crystal between this pin and another pin of the same chip, `None` if it cannot start.
+    /// Frequency of the crystal between this pin and another pin of the same chip, or of a clock that arrives there; `None` if there is
+    /// neither.
     pub fn crystal_hz(&self, pin: PinId) -> Option<f64> {
         self.core.crystal_hz(pin)
     }
@@ -528,6 +580,18 @@ impl Fabric {
         let own = self.core.pins[pin.0 as usize].processor;
         let pins = self.core.paths.signal_pins.of(self.core.signal(pin));
         pins.iter().map(|p| self.core.pins[*p as usize].processor).any(|other| other != NONE && other != own)
+    }
+    /// The other parts on the wire at this pin, also behind series resistors.
+    pub fn parts_at(&self, pin: PinId) -> Vec<PartId> {
+        let own = self.core.pins[pin.0 as usize].part;
+        let mut parts = Vec::new();
+        for other in self.core.paths.signal_pins.of(self.core.signal(pin)) {
+            let part = self.core.pins[*other as usize].part;
+            if part != own && !parts.contains(&part) {
+                parts.push(part);
+            }
+        }
+        parts
     }
     /// First pin with this role on a part of this model that shares a signal with `pin`, e.g. does PA12 reach
     /// the `DP` of a `UsbHost`.
@@ -545,6 +609,7 @@ impl Fabric {
             for net in 0..self.core.nets.len() as u32 {
                 self.core.trace_net(net);
             }
+            self.core.trace_clocks();
         }
     }
     pub fn take_trace(&mut self) -> Vec<TraceEvent> {
@@ -696,7 +761,9 @@ impl Fabric {
         for index in self.core.solver.net_pins.range(net) {
             let id = self.core.solver.net_pins.at(index);
             let Pin { watched, part, net: own, .. } = self.core.pins[id as usize];
-            if watched && own == net && self.core.part_info[part.0 as usize].powered {
+            let part_info = &self.core.part_info[part.0 as usize];
+            // a capacitor has no supply that it could lack
+            if watched && own == net && (part_info.powered || part_info.rails.is_empty()) {
                 self.call(part.0 as usize, |part, ctx| part.on_volts(ctx, PinId(id), volts));
             }
         }
@@ -732,6 +799,8 @@ impl Fabric {
             }
             Command::Serial { pin, byte } => self.carry_serial(pin, byte),
             Command::Wave { pin, wave } => self.carry_wave(pin, &wave),
+            Command::Stream { pin, bits } => self.carry_stream(pin, &bits),
+            Command::TakeStream { pin, on } => self.core.pin_info[pin.0 as usize].takes_stream = on,
             Command::Clock { pin, volts, clock } => self.carry_clock(pin, volts, clock),
             Command::UsbPacket { lines, packet } => {
                 let reply = self.usb_transaction(lines, &packet);
@@ -773,7 +842,16 @@ impl Fabric {
 }
 
 /// Parts the fabric handles itself or that have nothing to simulate.
-const NEED_NO_MODEL: [&str; 6] = ["Resistor", "Ferrite", "Capacitor", "Crystal", "Connector", "TestPoint"];
+/// Names of the two ends of each resistor in an array.
+fn pack_of(part: &PartSpec) -> Vec<(&str, &str)> {
+    let end = |name: &str| part.pins.iter().map(|pin| pin.name.as_str()).find(|own| *own == name);
+    let far = |first: &str| end(&format!("{}2", first.strip_suffix('1')?)).or_else(|| end("COM"));
+    let firsts = part.pins.iter().map(|pin| pin.name.as_str()).filter(|name| name.ends_with(".1"));
+    firsts.filter_map(|first| Some((first, far(first)?))).collect()
+}
+
+const NEED_NO_MODEL: [&str; 8] =
+    ["Resistor", "ResistorPack", "Ferrite", "Capacitor", "Crystal", "Connector", "TestPoint", "Module"];
 
 /// Signals do not pass through a resistor into a rail.
 fn is_supply_name(name: &str) -> bool {

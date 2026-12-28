@@ -76,6 +76,23 @@ pub struct Link {
     ignored: Arc<Mutex<Option<Vec<Value>>>>,
 }
 
+/// What `control` says while something takes long, like "Working out the copper of the board, 40 %".
+static WORK: Mutex<String> = Mutex::new(String::new());
+/// The words, and how much of it is done if they say so.
+pub fn work() -> Option<(String, Option<f32>)> {
+    let says = lock(&WORK).clone();
+    let done = says.strip_suffix('%').and_then(|says| says.trim_end().rsplit(' ').next()?.parse::<f32>().ok());
+    (!says.is_empty()).then_some((says, done.map(|percent| percent / 100.0)))
+}
+/// Nobody wants to wait for it: the board goes on without.
+pub fn skip_work() {
+    control::progress::skip();
+}
+/// Something new begins.
+pub fn forget_work() {
+    lock(&WORK).clear();
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -86,6 +103,7 @@ fn table(given: Value) -> Map<String, Value> {
 impl Link {
     /// `watched`: files and folders that the window reads again when somebody changes them.
     pub fn new(wake: Wake, watched: Vec<PathBuf>) -> Self {
+        control::progress::listen(|text| text.clone_into(&mut lock(&WORK)));
         let desk = Desk::new(Keep::Here, None);
         desk.compile_models(); // the start page shows how far it is
         let (hands, errands) = mpsc::channel::<Errand>();
@@ -242,6 +260,9 @@ fn spawn(name: &str, does: impl FnOnce() + Send + 'static) {
 /// File and variant of a schematic, when each of its files was saved, and its drawing.
 type Sheets = ((PathBuf, Option<String>), Vec<(PathBuf, Option<SystemTime>)>, Arc<schematic::Drawn>);
 
+/// What a drawing was made from: the file, when it was saved, and the parts of modules on it.
+type Shown = (PathBuf, Option<SystemTime>, Vec<kicad::Placed>);
+
 struct Follower {
     desk: Arc<Desk>,
     seen: Arc<Mutex<Seen>>,
@@ -249,7 +270,7 @@ struct Follower {
     wake: Wake,
     end: Arc<AtomicBool>,
     /// The last picture with the file it shows, and when that was saved.
-    drawn: Option<(PathBuf, Option<SystemTime>, Arc<Picture>)>,
+    drawn: Option<(Shown, Arc<Picture>)>,
     /// The same for the schematic, which is several files.
     sheets: Option<Sheets>,
     files: Files,
@@ -356,7 +377,7 @@ impl Follower {
     fn meet(&mut self, name: &str, live: &Live) -> Result<Board, String> {
         let ask = |command: &str| self.desk.call(command, Map::new());
         let (about, settings, controls) = (ask("board")?, ask("settings")?, ask("controls")?);
-        let picture = self.picture(&live.drawn.pcb).unwrap_or_else(|| {
+        let picture = self.picture(&live.drawn).unwrap_or_else(|| {
             let sketch = Picture::new(&plan::sketch(&live.spec));
             Arc::new(Picture { is_sketch: true, ..sketch })
         });
@@ -382,19 +403,19 @@ impl Follower {
     }
 
     /// `None` when there is no board file.
-    fn picture(&mut self, pcb: &Path) -> Option<Arc<Picture>> {
-        let saved = std::fs::metadata(pcb).ok()?.modified().ok();
-        if let Some((file, when, picture)) = &self.drawn
-            && (file.as_path(), when) == (pcb, &saved)
-        {
+    fn picture(&mut self, files: &control::Drawn) -> Option<Arc<Picture>> {
+        let saved = std::fs::metadata(&files.pcb).ok()?.modified().ok();
+        let shown = (files.pcb.clone(), saved, files.inner.clone());
+        if let Some((_, picture)) = self.drawn.as_ref().filter(|(old, _)| *old == shown) {
             return Some(picture.clone());
         }
-        let drawing = kicad::draw(pcb).ok()?;
+        let mut drawing = kicad::draw(&files.pcb).ok()?;
+        drawing.add_inner(&files.inner);
         if drawing.parts.is_empty() {
             return None;
         }
         let picture = Arc::new(Picture::new(&drawing));
-        self.drawn = Some((pcb.to_owned(), saved, picture.clone()));
+        self.drawn = Some((shown, picture.clone()));
         Some(picture)
     }
 }

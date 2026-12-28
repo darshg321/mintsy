@@ -40,6 +40,8 @@ One process, one thread for the simulation. Rust only, no C or Python dependenci
 | `stm32` | a module, `library/models/stm32`: peripherals of all STM32 families, `Chip` (the description in the library entry), `Soc` (implements `Bus`), `Stm32` (implements `Processor`), firmware loader |
 | `review` | judges the layout: limits of makers (`library/makers`), rules by area, common advice |
 | `physics` | what the copper does: resistance, heat, impedance, coupling, supplies over frequency and time, radiation; numbers with range, source and limits, no advice |
+| `host` | files, time and threads of the computer, or what a browser has instead |
+| `online` | the app as a page: the simulation in a worker, storage, examples |
 | `msp` | MSP and CLI client for Betaflight over a byte stream |
 | `app` | the `boardsim` binary |
 | `gui` | the desktop app `boardsim-gui` |
@@ -152,6 +154,10 @@ share a name.
 | `ESP32S3` | module: `3V3` `GND` `EN` `GPIO0`..`GPIO48` (`TXD0` is `GPIO43`, `RXD0` `GPIO44`); bare chip: `VDD3P3` `VDD3P3_RTC` `VDD3P3_CPU` `VDDA` `VDD_SPI` `XTAL_P` `XTAL_N` `LNA_IN` too | `flash_mb`, `psram_mb`, `psram_lines` (4 or 8), `mac`, `seed` |
 | `ESP32C3` | module: `3V3` `GND` `EN` `GPIO0`..`GPIO21` (`TXD0` is `GPIO21`, `RXD0` `GPIO20`); bare chip: `VDD3P3` `VDD3P3_RTC` `VDD3P3_CPU` `VDDA` `VDD_SPI` `XTAL_P` `XTAL_N` | as `ESP32S3`, without PSRAM |
 | `RP2040` | `GPIO0`..`GPIO29`, `QSPI_SS` `QSPI_SCLK` `QSPI_SD0`..`QSPI_SD3`, `USB_DP` `USB_DM`, `XIN` `XOUT`, `RUN` `TESTEN` `SWCLK` `SWDIO`, `IOVDD` `DVDD` `USB_VDD` `ADC_AVDD` `VREG_VIN` `VREG_VOUT` `GND` | `flash_kb` for a module with its flash inside, `run_ma`, `sleep_ma`, `dormant_ma`, `seed` |
+| `Ws2812` | `VDD` `GND` `DIN` `DOUT` | `count` LEDs in the part, `supply`, `high_ns`, `reset_us`, `high_share` |
+| `Tft` | `VDD` `GND` `SCK` `SDI` `SDO` `CS` `DC` `RES`, `LEDA` `LEDK` (the LEDs behind the glass) or `BL` (a module's switch) | `memory` and `glass` ([columns, rows]), `offset` of the glass in the memory, `normally_dark` (IPS: right colours only with the inversion), `blue_first`, `frame_hz`, `identity`, `light_volts` `light_ohms` `light_amps` |
+| `SpiNand` | `VDD` `GND` `SCK` `SDI` `SDO` `CS` `WP` `HOLD` | `page_bytes` `spare_bytes` `pages_per_block` `blocks`, `id`, times in `_us`, `programs_per_page`; `image` and the setting `save` as with a card |
+| `AnalogSwitch` | `VCC` `GND`, any of `COM` `COM1`..`COM4`, `Y0`..`Y15`, `1Y0`..`4Y0`, `S0`..`S3`, `EN` `EN1`..`EN4` | `groups` = [{ common, channels, selects (lowest bit first), enable }], `ohms`, `supply`, `input_levels`, `enabled_high` |
 | `ICE40` | `VCC` `VCCIO_0`..`VCCIO_3` `SPI_VCC` `VCCPLL0` `VCCPLL1` `VPP_2V5` `VPP_FAST` `GND` `GNDPLL0` `GNDPLL1` `CDONE` `CRESET` `NC`; I/O pads are called after the pad number, as in a `.pcf` file | `die` and `package` as in the chip database, `hfosc_hz`, `lfosc_hz`, figures of the entry |
 | `ICM42688P` | `VDD` `VDDIO` `GND` `CS` `SCLK` `SDI` `SDO` `INT1` `INT2` `RESV` | |
 | `BMP280` | `VDD` `VDDIO` `GND` `CSB` `SCK` `SDI` `SDO` | |
@@ -160,7 +166,7 @@ share a name.
 | `MAX3421E` | `VCC` `VL` `GND` `SS` `SCLK` `MOSI` `MISO` `INT` `RES` `DP` `DM` `VBCOMP` `XI` `XO` `GPIN0`.. `GPOUT0`.. `GPX` | |
 | `UsbSerial` (UART bridges, CP2102, CH340..) | `VCC` `VCCIO` `VREGIN` `VREGOUT` `V3` `VBUS` `GND` `DP` `DM` `OSCI` `OSCO` `RESET` `TXD_A` `RXD_A` `RTS_A` `CTS_A` `DTR_A` .. `_B` | `rails`, `usb_id`, `product`, `regulator_input`, `regulator_volts`, `crystal_hz`, `pin_volts_max`, `pull_up_ohms`, `buffers`, `vbus_volts` (at `VBUS`, from which it takes itself for plugged in) |
 | `Ftdi` (real USB side: UART, bit-bang, MPSSE) | supplies as `UsbSerial` and `VCORE` `VPHY` `VPLL` `REF` `PWREN` `SUSPEND`; channels by bus: `ADBUS0`..`7` `ACBUS0`..`7` `BDBUS0` .. `DDBUS7`, or `DBUS0`..`7` `CBUS0`..`4` | as `UsbSerial` and `buses`, `release`, `packet`, `fifo_bytes`, `mpsse_channels`, `control_bus`, `drive_zero` |
-| `Ldo` | `IN` `OUT` `EN` `GND` `PG` `NC` | `volts`, `dropout` at `dropout_amps` (less current needs less, in proportion; without a current it counts at any) or `dropout_points` ([[A, V], ...], for bipolar ones), `vin_min`, `vin_max`, `vin_abs` and `en_abs` (volts that destroy the pin), `amps_max`, `enable_volts` / `disable_volts` (on for sure from, off for sure up to), `en_float` (state of an open enable pin), `discharge_ohms`, `quiescent_ua` |
+| `Ldo` | `IN` `OUT` `EN` `GND` `PG` `FB` `NC` | `volts` (the highest output, if `vref` at `FB` sets it), `dropout` at `dropout_amps` (less current needs less, in proportion; without a current it counts at any) or `dropout_points` ([[A, V], ...], for bipolar ones), `vin_min`, `vin_max`, `vin_abs` and `en_abs` (volts that destroy the pin), `amps_max`, `enable_volts` / `disable_volts` (on for sure from, off for sure up to), `en_float` (state of an open enable pin), `discharge_ohms`, `quiescent_ua` |
 | `Buck` | `VIN` `VOUT` `SW` `FB` `EN` `GND` `DNC` | `vref`, `vin_min` (starts there), `uvlo_hysteresis`, `vin_rated` (asked for), `vin_max`, `vin_abs`, `en_abs`, `fb_abs`, `ratio_min` (Vin/Vout), `duty_max`, `efficiency`, `quiescent_ua`, enable as the `Ldo`, `en_low` |
 | `Resistor` / `Capacitor` | `1` `2` | `ohms` / `farads`, `volts_max` |
 | `Ferrite` | `1` `2` | `ohms` (treat as a small resistor) |
@@ -168,6 +174,8 @@ share a name.
 | `PMosfet` / `NMosfet` | `G` `S` `D` | `vgs_th`, `rds_on`, `vgs_max` |
 | `Switch` | `1` `2` (pads of one pole share a name) | `closed` |
 | `Crystal` | `OSC1` `OSC2` `GND` | `hz` |
+| `Oscillator` (clock module) | `VDD` `GND` `OUT` `OE` `NC` | `hz`, `start_ms`, `vin_min`, `vin_max` |
+| `ResistorPack` | `1.1` `1.2` `2.1` `2.2` ..: the ends of each resistor; `COM` for a common end | `ohms` |
 | `UsbConnector` | `VBUS` `DP` `DM` `CC1` `CC2` `GND` `SBU1` `SBU2` `SHIELD` | |
 | `Connector` / `TestPoint` | pad numbers | |
 | `Logic` | names of its function tables: `1A`, `QH`, `SRCLK`; `VCC` or `VCCA` `VCCB`, `GND` | from entry and family: `cells`, `supply`, `levels`, `ohms` |
@@ -257,6 +265,12 @@ a mistake does not keep the board from loading: its part does nothing, and a fin
 not there at all is an error. `library/models/` has the models with code, `library/datasheets/` the documents.
 `boardsim parts list` lists the entries, `boardsim parts show BMP280` shows one.
 
+**Modules made of parts.** An entry with the model `Module` lists under `[[inside]]` what is on it (`ref`, `value`, `symbol`, `wires` to its pads or to
+nets of its own, `at` and `size` in millimetres seen from above with pad 1 at the top left). When a board is loaded these parts take their place
+beside it, as "U5/U1", and are parts like all others: found in the library, measured, pressed, broken, drawn on the board. Where only one of
+them can be meant the name of the module does (`press U5`, `program U5`, `[program.U5]`). A cut pad cuts the module off as on a bench.
+Two transistors in one case are such a module too. Files of a project write "U5~U1", because "/" would be a folder.
+
 **Compiled models.** `library/models/<crate>` compiles to `library/.built/<fingerprint>/<crate>-<number>.so`. The fingerprint stands for the
 compiler and the `board` crate, the number for all sources of the crate and of the path crates it uses, so a file that does not fit is
 never loaded. Loading a board never compiles: a model without its file does nothing there, and one finding names all such parts.
@@ -303,7 +317,8 @@ when = [{ id = ["AMS1117-{volts}*"] }]     # value, symbol name or any field; {v
 - **status**: `verified` = tested against its datasheet and with a real driver talking to it (the Mini-Air chips under
   Betaflight), `tested` = against its datasheet only, `assumed` = typical figures. Only entries with a datasheet may claim
   more than `assumed`.
-- **`when`** holds any of `id`, `logic`, `symbol`, `footprint`, `description`, `refs`, `pins`; all that are given must fit,
+- **`when`** holds any of `id`, `logic`, `symbol`, `footprint`, `description`, `refs`, `pins`, `named` (pins the symbol must have, one pattern
+  each), `bridged` (pads that the copper of the footprint joins); all that are given must fit,
   and any one of the list is enough. `*` is any text.
 - **A `[[match]]` may override** every field from `model` down (`model`, `package`, `functions`, `rules`, `params`...), for
   variants with another voltage or pinout.
@@ -389,6 +404,11 @@ ctx.report(Severity::Warning, Kind::Limits, &[&name, &net], || {
 - A supply that leaves parts without power is reported by the board itself (`supplies.rs`), once per net, and every finding about
   parts behind it gets it as its `cause`.
 - Tests ask for the kind at the right part or net: `finding.brief() == "silent U3"`.
+- What an unknown part might do is no mistake of the board. A finding about a supply that such a part may make, or a pin that it may hold,
+  gets the note "not in the library" as its `cause`, and only that note is shown (`board/src/unknown.rs`). It goes by the pin types of the
+  symbol (`PartSpec::gives`), and only if the part has an input that is alive.
+- Copper of a footprint that joins its own pads (closed solder jumpers, net ties, shunts) belongs to the part. It is a short where the part
+  is something else, like a resistor (`kicad/src/bridges.rs`).
 
 ## Processors, programs and computers (second stage)
 
@@ -400,12 +420,16 @@ STM32, several of them, or none. The traits are in `crates/board/src/{processor,
 | `machine` | `Machine`: owns the `Fabric` and the `Processor`s of a board, loads their programs, runs them; what `app` and `e2e` use |
 | `stm32` | module `library/models/stm32`; implements `Processor` |
 | `otg` | in `library/cores`: the USB controller of the STM32F405 and the ESP32-S3 as a device |
-| `ice40` | module `library/models/ice40`: iCE40 FPGAs: bitstream to netlist, evaluator, configuration logic, `Processor` |
+| `fpga` | in `library/cores`: runs the circuit in any FPGA: optimiser, two evaluators, clock edges, clocks and PLLs. Memories and multipliers are a trait (`fpga::model::Model`) that the crate of a chip implements |
+| `ice40` | module `library/models/ice40`: iCE40 FPGAs: bitstream to netlist, configuration logic, `Processor` |
+| `ecp5` | module `library/models/ecp5`: Lattice ECP5 FPGAs, the same: bit database of Project Trellis, routing, cells, configuration from a flash, over JTAG and as SPI slave |
 | `corekit` | in `library/cores`: what CPU cores share: `Memory` with its mappings, the `Bus` to the rest of a chip, loops that wait for a peripheral, the trait `Core` |
 | `xtensa` | in `library/cores`: Xtensa LX7 CPU core of the ESP32-S3. Knows no peripherals, like `cortexm` |
 | `riscv` | in `library/cores`: RISC-V core, RV32 with the extensions and habits that a `Config` names; machine and user mode, PMP, triggers |
 | `esp` | in `library/cores`: the ESP32-S3 generation around any core: boot ROM, flash cache, peripherals, pins, `Processor`. A `Chip` describes one of them |
 | `esp32s3` `esp32c3` | modules in `library/models`: the cores of the chip, put into `esp` |
+| `avr` | in `library/cores`: the 8-bit AVR core (AVRe, AVRe+), checked against simavr instruction by instruction |
+| `avr8` | module `library/models/avr8`: Microchip's AVR chips; what is in each says a file made from Microchip's device descriptions (`chips/*.json`), so a chip with the same units is a file and a library entry |
 | `usb` | what the computer does: drivers for serial chips, FTDI MPSSE programming, serving USB devices to real programs |
 | `linux` | the few system calls that `exec` needs; the only crate with `unsafe` |
 
@@ -478,6 +502,23 @@ phase exactly, without drift. A pin that needs every edge calls `ctx.want_edges(
 level changes while the clock runs; everybody else pays nothing. `level` of a clocked wire is its resting level unless
 somebody wants edges; `sample(pin, time)` is always right.
 
+**How a design in an FPGA is run** (`library/cores/fpga`). `waves` computes a block of up to 255 clock steps at once: the value of a wire is a word
+of 256 bits, one for each step. What is slow about that is not the logic but looking after it, so there are two ways through a block: keeping
+track of what has to be computed again when little moves, and `waves::dense`, which computes everything without asking, when much does.
+`waves::plan` lays the second one out: gates are taken apart into those of three inputs, of which each kind has a loop of its own (`kernels`);
+flip-flops that depend on themselves are solved for the whole block; larger loops are cut at a few wires, assumed, and computed again until
+the assumption holds. Only what cannot be cut open, such as a processor, is tried step by step; `Runner` has the event evaluator (`engine`) for
+that and for inputs that never rest. A circuit with several clocks comes apart where one part only looks at another at its own clock
+(`split`, `fleet`): the parts run ahead separately, so a slow one is not computed in the steps of a fast one. All ways give the same to the bit:
+`tests/equal.rs` compares them with a plain evaluator on random circuits (`EQUAL_ROUNDS=20000` for a long run), and the chips' tests with
+the original Verilog.
+
+**Bits of a fast link** (the lanes of HDMI or DVI) come in pieces of a few hundred: `fabric.send_stream(pin, Stream { clock, first, count, words })`
+to pins that asked for them with `ctx.take_stream`, which hear `on_stream`. Bit `n` lasts from edge `n` of the clock to the next, so lanes with
+the same clock fit together. `fabric.takes_stream(pin)` tells the sender whether anybody does, and nobody else on the wire wants edges;
+otherwise it sends them. Streams, and clocks for such pins, cross coupling capacitors. An FPGA finds out by itself which of its pads
+are such lanes, and announces a pad that does what a clock does as a clock (`ecp5::user`, `fpga::streams`).
+
 **A part as SPI master** (an FTDI chip) sends whole bytes too: `ctx.send_spi(wires, value, hz, mode)` when the last clock of
 the byte is due; the answer comes back in `on_spi`.
 
@@ -504,6 +545,17 @@ transistor, so the stronger one wins as it does on a bench. The figures for that
 What a chip drives high comes out of its supply, so a dead chip holds nothing up and the current of an LED at an output is part of the current of
 its rail (`feeds.rs`). A chip whose rails are on several nets says which of them feeds its pins (`ctx.feed_rest`, `ctx.feed`), and processors
 call `fabric.feed`. A PWM too fast to be made of edges is on the wire as its average; LEDs account for that.
+
+**AVR chips.** `chip` in the entry names a file of `library/models/avr8/chips`, which `from_atdf.py` there makes from Microchip's device files: addresses
+of the registers, their fields, interrupts, which signals can be on which pin. Units are found by the names of their registers. Another chip of the family is that file and
+an entry; what differs in its converter or clock fuses is in `adc.rs` and `power.rs`. A `.hex` file says nothing about the fuses: they come from
+`[parts.U1] params = { fuses = "FF DE FD" }` (low, high, extended), from the ELF file, or are assumed to be what fits the crystal and the boot loader, and a note says so.
+`Processor::flash` is an ELF file with flash, EEPROM and fuses. The tests in `src/tests/reference.rs` compare whole programs with another simulator edge by edge
+and show what a firmware sends; `poll.rs` of the core skips rounds of loops that change nothing, so a register whose value depends on the time of the read needs
+its answer in `Bus::steady_until`.
+
+**Capacitors.** One between a supply and ground is only counted. One between two signals passes edges on and charges with the time constant that
+the wires around it give (`parts/src/coupling.rs`): the reset pulse of an Arduino comes from there. Capacitors from a signal to ground do nothing yet.
 
 **Sound.** A processor hands its I2S controller's frames to `fabric.i2s_frames` in runs of a few milliseconds when they are
 over, and gets what the chips on the bus sent meanwhile; `fabric.pdm_bits` does the same for one-bit microphones. Behind a
@@ -688,11 +740,14 @@ The owner, Dec 28: "once its done also make it easy to install on linux". The la
   the projects, which the user has put where they are.
 - **What is in it:** `boardsim`, `boardsim-gui`, the library with all modules ready built, the menu entry with icon and file type, shell completions, licences of
   everything used. The datasheets are not in it (size, copyright): `parts fetch` gets the one that is asked for.
-- **Virtual USB** is set up by the `.deb` (udev rule and module loading, the same text as `setup usb`); the archive prints it, as today. The installer says in one line what it allows.
+- **Virtual USB** works with the `.deb` for whoever sits at the computer, see "Other programs see a real board"; the archive prints the setup, as today.
 - **Own parts with code** need Rust; the sources of the interface come along, and `parts build` says what is missing.
 - **Old systems:** built against an old enough glibc (the one of Ubuntu 22.04), graphics through what the system has, X11 and Wayland.
 - **Updates:** a new version keeps projects and own parts; formats carry a version and are converted, with the old file kept.
-- Checked in clean containers or virtual machines of at least three distributions: install, open the example, run a board, remove.
+- Checked in clean virtual machines of five distributions: install, run a board, the app with Wayland and X11, USB, sleep, a newer version, remove.
+- How: `tools/release.sh` builds both in a closed-off Ubuntu 22.04 (`tools/build-root.sh`, `bwrap`, no root, no network), the same bytes for the same commit and programs of examples;
+  `tools/linux/` has what belongs to a desktop, `tools/linux/make.sh` puts it together, `tools/test-release.sh` tries it in `qemu`. The version stands in `Cargo.toml` only.
+  KiCad keeps its files: boardsim offers itself for `.kicad_pro`, but in an entry of its own (`run-in-boardsim.desktop`) that comes after KiCad's.
 - Nothing is uploaded or published without the owner's word.
 
 ### Datasheets
@@ -759,6 +814,16 @@ program can use them, a browser included. The kernel's own virtual USB port (`vh
 owner as root, which the program prints and never runs itself; afterwards it works as a normal user. `exec` stays for closed-off runs
 and for machines without the setup.
 
+- They come by themselves when the board runs (`control/src/plugged.rs`; setting `simulation.usb`, `load --no_usb`). What would act on the person at the computer by
+  itself stays out until `usb connect`: input devices, disks, network adapters (`usb/src/acts.rs`, by the classes in all its configurations, asked before the
+  kernel sees the device, and looked at again in everything that the kernel reads after a reset). The simulated computer has these meanwhile. Nothing is said when there is no device or no setup.
+- Before the computer sleeps they leave, because the driver of the port would keep it awake, and afterwards they come back. A watchdog on a thread of its own
+  (`usb/src/watchdog.rs`) closes the lines of a board that hangs; those of one that dies close by themselves.
+- The thread that answers the kernel must never wait for the kernel: no file of a device in `/dev` is opened there, and nothing in `/sys` is read that takes the lock of the
+  device (`uevent` does on some kernels, and then the USB of the whole computer stands still).
+- With the `.deb`, whoever sits at the computer needs no setup: polkit lets him start `/usr/lib/boardsim/plug-in` as root, twenty lines that load the driver and hand
+  it a socket, and udev gives him the devices (`uaccess`). Nobody has to be put into a group or to log in again. Over ssh the setup is needed.
+
 ### The app
 
 The owner, Dec 27: "get the existing work done as a rust gui app but keep online version in the plan for the future". So the main interface is a
@@ -785,6 +850,15 @@ board as built (`Board`) and as it is (`Now`), `picture.rs` and `shape.rs` turn 
 screen, `stage.rs` is the board with the mouse on it, `hands.rs` and `signs.rs` what can be touched. Files are touched in `shelf.rs`, `link.rs` and
 `sound.rs` only. `cargo run -p gui --example picture -- BOARD out.png 1366x768 key:F8` draws any state of it without a window.
 
+What the copper does is there for whoever asks, and out of sight until then. A problem with a waveform shows it below its words (`plot.rs` draws all curves). "Is it the layout?" over the problems runs `compare` and
+answers in one sentence. Signals has "Shape of an edge": what each pin and each neighbour of the net that was clicked gets. Radiation listens for half a second and shows the field with its uncertainty, the limits, and the strongest
+wires, which lead to their place on the board. Surroundings has static electricity and a transmitter. "Copper of the layout or ideal wires" is in the menu Board for this board and in the settings for all.
+
+A board that cannot show anything yet says so in one line over it, as KiCad does (`next.rs`): no power, no program, parts that the library lacks, each with a word that leads to where it is given. A board without a plug that the program
+knows gets a supply as on a bench (`tools/feed.rs`): two contacts and a voltage, guessed from the names of the nets.
+
+Large boards: `shape.rs` keeps every shape with fewer and fewer corners for farther away (none is off by more than a third of a pixel), lines thinner than a pixel as one row of corners, and tracks that go on from each other as one line.
+
 **Zed's looks, KiCad's ways** (the owner, Dec 28: "kind of like zed combined with kicad ... the aesthetic and intuitiveness of zed with the similar functionality
 style of kicad; stuff like settings menu for the app etc should also exist where things like zoom and theme etc would be changable"). Who knows KiCad finds his way without learning:
 
@@ -810,10 +884,28 @@ sends everything once and then only what is new, ten times a second. `web/test` 
 person does, `picture.mjs` writes the board as an SVG file to look at. A new command needs nothing here: the search field and a form
 made from the table reach it.
 
-**Online, later (planned, not started).** The simulator compiled to WebAssembly in a browser tab: open a link, drop a KiCad project, run it, nothing to install. The
-same app code runs there, with the library linked in. It cannot offer USB devices to other programs, `exec`, sessions or MCP, and it will be slower. To
-keep the way open: crates of the simulation core (`board`, `kicad`, `machine`, `library`, models, processors) and `gui` use the operating system only through a few
-replaceable places (reading files, time on the wall, threads), and need no `unsafe` or C code.
+### Online
+
+The same app as a page (`crates/online`, `tools/build-online.sh`): a visitor drops a KiCad project or opens an example, and the board runs in his browser. The result is
+a folder for any web server, also below another address. Everything is computed on his computer; the page asks no other server for anything and needs no special headers.
+
+- **What a browser does not have** comes from `host`: files, time on the wall, threads. On a computer these are the ones of `std`, re-exported. In a browser files are a tree in memory, the clock is that of
+  the page, and work that several threads would share is done by one. Whatever also runs online takes them from there (models: `board::host`), never from `std`, where they compile and then
+  fail or panic. Crates that are nothing but Linux have a stand-in: `usb/src/no_vhci.rs`, `control/src/browser/`, `gui/src/link/web.rs`, `gui/src/online.rs`.
+- **One program, two instances.** The page has the window, a worker the simulation, so that the page never waits. They share no memory, which works on every server. Between them go messages
+  (`control::parcel`): commands with their arguments and results as everywhere, and `Live` with what is new since the last one. `Far` (`far.rs`) is the side of the worker; it runs in tests without a browser.
+- **Sessions without threads.** `Session` keeps its board on the caller's thread and `control::turn` lets time pass for so many milliseconds. `Desk::ask` gives a command and returns at once.
+- **Projects** are the same folders as on a disk, below `/home`. The memory notes which pieces of 64 kB were written (`host::memory::changes`), the worker puts them into the browser's database once a second
+  (`web/store.js`). A project goes out as a zip file that the installed program opens once unpacked, and comes back the same way. Shown inside another page, nothing is kept.
+- **Library**: all entries are packed into the program, all models linked in. A model that somebody wrote himself needs the installed version, and so do USB for other programs, `exec`, sessions and MCP. Each says so where one would look for it.
+- **A panic ends the simulation there**, because the standard library for browsers cannot unwind. The page says what happened, and the projects are kept. On a computer it costs one part.
+- **What takes seconds** does not hold the board up. A review goes to a worker of its own with a copy of the files (`LONG` in `far.rs`), which ends with it. The copper of a board is worked out in the worker of the
+  simulation, because the first signal needs it: the page says how far it is (`control::progress`), and the result is kept with the files of the page, under a key that is the same on every computer.
+- **Examples** (`crates/online/examples.toml`): one table for each, packed as projects by `examples/pack.rs`; `#NAME` in the address opens one. Each is switched on for half a second first and left out if it does not come up;
+  it can be given commands before (`first`), so that it arrives in that state, and it brings its copper with it. `boards/demo` and `boards/pico` are ours, drawn for this: one with its own firmware, one with MicroPython on a
+  Raspberry Pi Pico. A board or program of somebody else needs his licence, and `notice` goes along with it.
+
+Tests: `crates/online/tests/far.rs` (the worker's side, natively), `trial.mjs` with `examples/trial.rs` (a board gives the same to the bit in node and natively), `page.mjs` (the page in a browser without a window).
 
 ## Review: what the layout does
 
@@ -854,15 +946,71 @@ number, range (about nine cases of ten), unit, `Method` with `title`, `source`, 
 | `direct` | network of tracks, vias and areas (finite elements, small at pads and edges), solved exactly: resistance between pads, flow, density of current, heat |
 | `heat`, `spread` | rise and capacity of tracks and vias by the curves of IPC-2152, times what planes, board and length change; a thermal pad to the air |
 | `field`, `line`, `way`, `feed` | cross-sections by the method of moments (5 ms, 0.5 %; for whole boards a quicker mesh, 2 %); lines and pairs of the board or of any stackup, width for an impedance; the way from pad to pad, skew, match of a feed line, capacitance of a net |
-| `transient`, `wiring` | nets as circuits of lines, over series parts; `answer`: what an edge of a volt does at every pad, on the neighbours, in the driver, and its magnetic moment |
+| `transient`, `wiring` | nets as circuits of lines, over series parts; `answer`: what an edge of a volt does at every pad, on the neighbours, in the driver, and its magnetic moment; traces on different layers couple too if no area lies between them; `pair_eye`: the worst eye of a pair |
 | `supply`, `rail`, `capacitor` | loops and mounting of capacitors; a supply as a network taken apart into modes: any time step exact in under a microsecond, impedance, resonances, sag; capacitance under voltage, inductance of bodies |
 | `gap`, `radiate` | the way around a gap in a plane; spectrum of an edge, field of traces, gaps and cables at 3 m, limits of CISPR 32 and FCC class B, voltage from an outside field |
+| `radio` | `Copper::antennas` finds modules, ceramic antennas, antennas drawn as copper, sockets and coils; `surroundings`: free area, nearest copper, edge, size of the ground; `response`: a drawn antenna solved over frequency (impedance, efficiency, gain); `standing`: what the board does to the antenna of a module; `coil`: inductance, resistance, own capacitance, metal beside it, tuning; `network`: matching networks with real parts; `path`, `radios`, `to_air`: from the pin to the air in dB; `range`: power at a distance and reach |
+| `converter` | the switched loop of a converter from its pads (inductance, how the capacitors share it, moment), ringing, spike, ripple at every place of the output, field near and far |
+| `ferrite` | a bead from its name, with what is left of it under current |
 
 Proof is in the tests: Cohn's exact striplines, conformal mapping for coplanar lines (0.5 to 1 %), Hammerstad and Jensen, Kirschning and Jansen, a result of JLCPCB's calculator, the fits of Brooks and Adam to IPC-2152 with
 their 3D simulations (6 %), resistor networks and discs on sheets with known answers, ngspice 42 for a branched net and for crosstalk (`.tools/ngspice`), Maxim's measurements of capacitors under voltage.
 
-Not in it: coupling between traces on different layers, coupling of more than about a third (the victim does not act back), dispersion, resonances of plane pairs, bond wires and packages beyond one inductance, shields and cases, heat of several
-parts at once. Radiation is right within ten decibels at best.
+**Antennas** are cut into plates along their edges and solved with the full field (partial elements, up to 480 plates, 0.1 to 0.5 s of processor time for a frequency). The board is a wide sheet by image charges; what
+is missing beyond its edge is taken away in first order, with a factor from a boundary element solution. Against designs of makers with measurements (TI DN023 and DN024 with the ground they give, Cypress AN91445 with an assumed one) the resonance comes out 1 to 6 % too low, 3 % in
+the mean; that is corrected, and 4 % are given as the doubt. DN024 has 19 + j1 Ω at 868 MHz where 30 + j11 Ω was measured, and 92 % efficiency where 98 % were. How deep a match is cannot be compared for boards that are small against the
+wave: the cable of the measurement sends too. **The antenna of a module is not drawn anywhere**, so a stand-in of the same size says what the board adds; that was not compared with measurements. **Coils**: 1 % against sums
+over rings, 2 % against Mohan's formulas; a plane under the coil 1 % against its mirror image.
+
+**Figures of parts** stand in the entries under `[rules]`: `pin_pf` from data sheets, `rise_ns` of the logic families from TI's IBIS models (0.4 to 1.7 ns for CMOS, 3.2 for LS, 4.8 for LV-A), `source_nh` of regulators from the load
+steps in their data sheets: 80 nH for a TLV757P, 160 µH for an XC6206, whose voltage falls by half a volt for 39 mA.
+
+Not in it: coupling of more than about a third (the victim does not act back), dispersion, resonances of plane pairs, bond wires and packages beyond one inductance, shields and cases, antennas that are curved or drawn at several angles at once, chips with two
+radio pins and a balun, heat of several parts at once. Radiation is right within ten decibels at best.
+
+### The copper in the running circuit
+
+`board` runs the circuit and knows no layout, `physics` knows copper and no circuit; `crates/circuit` makes the one for the other. `circuit::lay(&loaded, fabric)` gives the
+fabric a `board::Copper`, worked out on a thread of its own and kept in `~/.cache/boardsim/copper` (by a hash of the board file, the parts and what feeds the supplies). Without a layout, or with
+`physics = "ideal"` under `[board]`, wires are ideal and none of this costs anything.
+
+- **Edges** (`wires.rs`). Who drives a wire, how strongly, and whether it was driven or let go decides what arrives. That is asked once and kept (`Way`): for each listening pin the delay and the further changes, for each
+  neighbour what it sees while its wire rests low or high, held by an output or by a resistor only. A wire where nobody could tell the difference costs one comparison per edge (`Net::calm`). Up to 5 ns
+  an edge is told at once with its own time stamp; later ones come by a timer, and are forgotten if the wire goes back before.
+- **An input** switches in the middle between its two limits with 0.2 V of hysteresis and does not see pulses under 1 ns (`copper::Input`). That is a usual chip, not the worst one of the data sheet.
+- **Transfers in one piece** (`transfer.rs`). For each kind (pins, clock, mode, data lines) the clock is played through the wires once. The result says which bit is on the wire at each clock that the chip sees, and which of the
+  chip's bits the master takes. If that is not one for one, bytes are put together from it: a clock that rings gives the chip a byte for every eight clocks it sees. UART characters and I2C bytes: ones (or zeros)
+  that come later than the middle of a bit are lost. Clocks that run by themselves arrive with the number of periods that a listener sees.
+- **Supplies** (`rails.rs`). A supply net is a linear network of regulator, capacitors as mounted, copper, and chips with their die. It is on top of the solver, which has the voltages at rest. When a chip takes another current
+  it is advanced, and if no chip can come near its limit that was all. Otherwise the dip is shown to `rail_ok` (power on or off), `Fabric::volts` and `Fabric::lowest_volts` (for processors, which look at their supply every half millisecond), at the
+  moment it is deepest and until it is over; never to the solver. A chip's current changes within 0.1 µs. `Fabric::volts_now` is what a converter samples: with every dip and the ripple of switching regulators.
+- **Ground bounce** (`bounce.rs`): counted only for chips whose outputs together could lift their ground by half a volt.
+- **Radiation** (`noise.rs`). Edges are counted per wire and kind of transfer. `Fabric::spectrum` makes a spectrum of them when somebody asks: waveform of the edge, loop of the wire, and the cables that are plugged in, in dBµV/m at 3 m with its range.
+- **The scope** (`probe.rs`) shows an edge as it arrives at a listening pin, to the nanosecond, when the board has its copper.
+- **From outside** (`shock.rs`). A field that wires and cables pick up, and discharges into contacts, which reach the chips on the wire and, by coupling, its neighbours.
+
+The first start of a board takes some seconds and says how far it is (`circuit::Work`, `control::progress`); `--physics ideal` leaves the copper out for one run, and `check` never waits for it. What is kept on
+disk is read back before its first use too, so a result never depends on where it came from. When a formula changes, `store::VERSION` counts up. Without threads (in a browser) wires stay ideal until somebody
+puts `Circuit::signals` in.
+
+`boards/long-clock` is the example: an ESP32-S3 reads a flash chip over a clock line of 33 cm, which works with ideal wires, fails really, and works with 100 Ω behind the processor.
+
+Commands: `physics [real|ideal]`, `compare` (what goes wrong only ideally, only really), `edge NET`, `spectrum`, `strike NET`, `field`. Findings of it are of the kinds `signal`, `power` and `limits`, with the waveform as evidence (`Evidence::curve`). `cargo run -p e2e --example compare -- boards/x`
+runs a board with and without copper and shows what only one of them finds.
+
+What a pin is like is asked from the entry first; usual values with their source are in `circuit::figures`. All are optional figures under `[rules]`:
+
+| Figure | Meaning | Without it |
+|---|---|---|
+| `pin_pf` | capacitance of an input | 5 pF, plug-ins 12 pF with their wire |
+| `rise_ns` | an output's edge from 0 to 100 % without load | processors 3 ns, chips with a clock limit 0.15 of its period, at most 10 ns, logic 0.6 ns |
+| `setup_ns`, `valid_ns` | data before the clock, clock to output of a bus | 0.2 and 0.35 of the shortest period |
+| `die_nf`, `pin_nh` | capacitance behind the supply pins, inductance of a ground pin | 10 nF processors, 1 nF others; by package |
+| `source_nh` | output of a regulator as an inductance above its bandwidth | 300 nH for LDOs, 1000 nH for converters |
+| `switching_hz`, `coil_uh` | converter | 1 MHz, 2.2 µH or the value of the coil |
+| `cable_m` | cable of a plug-in | 1 m for USB and monitors, else 0.1 m |
+
+Not in it: traces on different layers do not couple; where more than about a third couples, the neighbour gets some tenths too much; USB data, I2S and PDM are not checked and not in the spectrum; inrush when the board is switched on; heat.
 
 ## Fourth stage: any board, anywhere
 

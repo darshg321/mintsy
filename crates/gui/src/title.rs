@@ -1,8 +1,9 @@
 //! The bar above: the board, its time, its USB plug, and the window itself, which has no frame of the system.
 use crate::app::App;
-use crate::glance::{clock, main_plug_name};
+use crate::glance::{clock, main_plug_name, sentence};
 use crate::icons::{self, Icon};
 use crate::keys::Action;
+use crate::live::{Board, Plug};
 use crate::theme;
 use crate::widgets::dim;
 use eframe::egui;
@@ -14,32 +15,31 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let bar = ui.max_rect().expand2(vec2(8.0, 0.0));
     ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, egui::Stroke::new(1.0, c.line));
     let hold = ui.interact(bar, ui.scope_id().with("move"), Sense::click_and_drag());
-    if hold.drag_started_by(egui::PointerButton::Primary) {
+    if !host::IN_BROWSER && hold.drag_started_by(egui::PointerButton::Primary) {
         ui.send_viewport_cmd(ViewportCommand::StartDrag);
     }
-    if hold.double_clicked() {
+    if !host::IN_BROWSER && hold.double_clicked() {
         larger(ui);
     }
+    let end = bar.right() - at_the_right(app, ui);
     ui.horizontal_centered(|ui| {
         crate::menus::main(app, ui);
-        name(app, ui);
+        name(app, ui, end);
         if app.board.is_some() {
-            time(app, ui);
-            crate::middle::tabs(app, ui);
+            time(app, ui, end);
+            if ui.cursor().left() + TABS <= end {
+                crate::middle::tabs(app, ui);
+            }
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if icons::button(ui, Icon::Close, "Close the window and switch the board off", "", false).clicked() {
-                ui.send_viewport_cmd(ViewportCommand::Close);
+            // a page has those of its browser
+            if !host::IN_BROWSER {
+                window(ui);
+                ui.add_space(10.0);
             }
-            if icons::button(ui, Icon::Larger, "Fill the screen", "", false).clicked() {
-                larger(ui);
-            }
-            if icons::button(ui, Icon::Smaller, "Put the window away", "", false).clicked() {
-                ui.send_viewport_cmd(ViewportCommand::Minimized(true));
-            }
-            ui.add_space(10.0);
             if app.board.is_some() {
                 plugs(app, ui);
+                computer(app, ui);
                 let key = app.keys.words(Action::Commands);
                 if icons::button(ui, Icon::Search, "Find anything", &key, false).clicked() {
                     app.act(Action::Commands, true);
@@ -48,21 +48,47 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         });
     });
 }
+fn window(ui: &mut Ui) {
+    if icons::button(ui, Icon::Close, "Close the window and switch the board off", "", false).clicked() {
+        ui.send_viewport_cmd(ViewportCommand::Close);
+    }
+    if icons::button(ui, Icon::Larger, "Fill the screen", "", false).clicked() {
+        larger(ui);
+    }
+    if icons::button(ui, Icon::Smaller, "Put the window away", "", false).clicked() {
+        ui.send_viewport_cmd(ViewportCommand::Minimized(true));
+    }
+}
+
+/// Points that the words for board and schematic take, and what stands before them at most.
+const TABS: f32 = 226.0;
+const TIME: f32 = 150.0;
+/// What the buttons and plugs at the right take. In a narrow window everything at the left ends before that.
+fn at_the_right(app: &App, ui: &Ui) -> f32 {
+    let Some(board) = &app.board else { return 120.0 };
+    let plugs = board.main_plugs();
+    let words = plugs.iter().map(|plug| main_plug_name(plug, plugs.len() > 1));
+    let wide = words.map(|text| ui.painter().layout_no_wrap(text, theme::text(), egui::Color32::WHITE).size().x + 46.0);
+    166.0 + theme::BUTTON.x + wide.sum::<f32>()
+}
 fn larger(ui: &Ui) {
     let is_large = ui.input(|input| input.viewport().maximized.unwrap_or(false));
     ui.send_viewport_cmd(ViewportCommand::Maximized(!is_large));
 }
 
 /// The board's name opens the last boards, and what is done to this one as a whole.
-fn name(app: &mut App, ui: &mut Ui) {
+fn name(app: &mut App, ui: &mut Ui, end: f32) {
     let name = app.board.as_ref().map_or_else(|| "boardsim".to_owned(), |board| board.name.clone());
     let button = ui.add(Button::new(RichText::new(&name).font(theme::strong())));
     button.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{name}: other boards, switch off")));
     icons::focus_ring(ui, &button);
-    if app.board.as_ref().is_some_and(|board| board.project.is_none()) {
+    let has_room = ui.cursor().left() + 80.0 + TIME + TABS <= end;
+    if has_room && app.board.as_ref().is_some_and(|board| board.project.is_none()) {
         let text = dim(ui, "not saved");
         ui.label(text)
             .on_hover_text("This board is only looked at. Its menu can make it a project, which keeps everything about it.");
+    } else if has_room && let Some(why) = &app.now.unsaved {
+        ui.label(RichText::new("cannot be saved").color(theme::of(ui).warning)).on_hover_text(crate::glance::sentence(why));
     }
     let mut wanted = None;
     let mut to_load = None;
@@ -98,7 +124,12 @@ fn name(app: &mut App, ui: &mut Ui) {
 }
 /// "~/coding/icey"
 pub fn short_path(path: &str) -> String {
-    let home = std::env::home_dir().map_or_default(|home| home.to_string_lossy().into_owned());
+    // a page has files from the visitor in one place, which he has not chosen
+    let own = crate::shelf::DROPPED.iter().find_map(|folder| path.strip_prefix(folder)).filter(|_| host::IN_BROWSER);
+    if let Some(name) = own {
+        return name.to_owned();
+    }
+    let home = host::home_dir().map_or_default(|home| home.to_string_lossy().into_owned());
     match path.strip_prefix(&home) {
         Some(rest) if !home.is_empty() => format!("~{rest}"),
         _ => path.to_owned(),
@@ -110,7 +141,7 @@ fn entry(app: &App, ui: &mut Ui, action: Action) -> bool {
 }
 
 /// Run or pause, what has passed on the board, and how fast.
-fn time(app: &mut App, ui: &mut Ui) {
+fn time(app: &mut App, ui: &mut Ui, end: f32) {
     let c = theme::of(ui);
     let now = app.now.clone();
     let (icon, says) = if now.running { (Icon::Pause, "Pause") } else { (Icon::Run, "Run") };
@@ -119,7 +150,7 @@ fn time(app: &mut App, ui: &mut Ui) {
         app.act(Action::RunPause, true);
     }
     ui.label(RichText::new(clock(now.ns, now.running)).font(theme::mono())).on_hover_text("What has passed on the board");
-    if now.running && now.ratio > 0.0 {
+    if now.running && now.ratio > 0.0 && ui.cursor().left() + 60.0 + TABS <= end {
         let wanted = now.speed.unwrap_or(f64::INFINITY);
         let is_slow = now.ratio < 0.9 * wanted && now.speed.is_some();
         let text = if (now.ratio - 1.0).abs() < 0.03 { "1×".to_owned() } else { format!("{:.2}×", now.ratio) };
@@ -158,9 +189,36 @@ fn plugs(app: &mut App, ui: &mut Ui) {
     }
 }
 
+/// Whether the USB devices of the board are in this computer, and one click to change that. Those that would act here by themselves,
+/// like a keyboard, wait for the click.
+fn computer(app: &mut App, ui: &mut Ui) {
+    let has_usb = |board: &Board| {
+        let is_usb =
+            |plug: &&Plug| app.now.is_in(&plug.name) && board.part(&plug.name).is_some_and(|part| part.model == "UsbHost");
+        board.main_plugs().iter().any(is_usb)
+    };
+    if host::IN_BROWSER || !app.board.as_deref().is_some_and(has_usb) {
+        return;
+    }
+    let is_in = app.now.in_computer;
+    let says = match &app.now.kept_out {
+        // some of them can be in while another one waits
+        Some(why) => format!("{}. A click plugs it in", sentence(why).trim_end_matches('.')),
+        None if is_in => "In this computer: every program finds it like a real board. A click takes it out".to_owned(),
+        None => "Not in this computer. A click plugs it in, and every program finds it like a real board".to_owned(),
+    };
+    if icons::button(ui, Icon::Computer, &says, "", is_in).clicked() {
+        let takes_out = is_in && app.now.kept_out.is_none();
+        app.tell(if takes_out { "usb disconnect" } else { "usb connect" }, serde_json::json!({}));
+    }
+}
+
 /// The window has no frame of the system, so its edges are here.
 pub fn borders(ui: &Ui) {
     const WIDE: f32 = 5.0;
+    if host::IN_BROWSER {
+        return;
+    }
     let window = ui.content_rect();
     let is_large = ui.input(|input| input.viewport().maximized.unwrap_or(false) || input.viewport().fullscreen.unwrap_or(false));
     let Some(at) = ui.input(|input| input.pointer.hover_pos()).filter(|at| !is_large && window.contains(*at)) else { return };

@@ -1,6 +1,6 @@
 [
  {
-  "description": "Load a board and switch it on; says what is simulated, what is missing in the library and what is wrong",
+  "description": "Switch a board on, with its project; says what is simulated, what the library lacks and what is wrong",
   "inputSchema": {
    "additionalProperties": false,
    "properties": {
@@ -9,7 +9,7 @@
      "type": "boolean"
     },
     "board": {
-     "description": "a KiCad project: its folder, .kicad_pro, .kicad_sch, .kicad_pcb or exported .net; or a board.toml",
+     "description": "a known project by its name, a project's folder, or a KiCad project: its folder, .kicad_pro, .kicad_sch or .kicad_pcb; or a board.toml",
      "type": "string"
     },
     "faults": {
@@ -20,11 +20,31 @@
      "type": "array"
     },
     "name": {
-     "description": "what to call it, when several run; its folder's name otherwise",
+     "description": "what to call it; the project's name otherwise",
      "type": "string"
+    },
+    "no_usb": {
+     "description": "keep its USB devices out of this computer, for the commands here only",
+     "type": "boolean"
     },
     "paused": {
      "description": "let no time pass until `run`",
+     "type": "boolean"
+    },
+    "physics": {
+     "description": "\"ideal\" leaves the copper of the layout out this time: working it out takes some seconds when a board is new",
+     "enum": [
+      "real",
+      "ideal"
+     ],
+     "type": "string"
+    },
+    "project": {
+     "description": "the folder that keeps everything about this board, for its first time. The user has to choose it: ask, do not make one up. A new folder is made there if it has other things in it",
+     "type": "string"
+    },
+    "temporary": {
+     "description": "without a project: nothing is kept",
      "type": "boolean"
     }
    },
@@ -78,6 +98,234 @@
   "name": "stop"
  },
  {
+  "description": "List the known projects: the folders that keep all about a board, with when and how they ran last",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {},
+   "required": [],
+   "type": "object"
+  },
+  "name": "projects"
+ },
+ {
+  "description": "Say which folder would become the project of a board, without making anything",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "board": {
+     "description": "a KiCad project: its folder, .kicad_pro, .kicad_sch, .kicad_pcb or exported .net; or a board.toml",
+     "type": "string"
+    },
+    "folder": {
+     "description": "the folder that the user chose. Empty or new, it becomes the project; otherwise a new one is made in it",
+     "type": "string"
+    },
+    "name": {
+     "description": "what a new folder is called; after the board otherwise",
+     "type": "string"
+    }
+   },
+   "required": [
+    "board",
+    "folder"
+   ],
+   "type": "object"
+  },
+  "name": "project_plan"
+ },
+ {
+  "description": "Make the project of a board without switching it on; the KiCad files are only read",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "board": {
+     "description": "a KiCad project: its folder, .kicad_pro, .kicad_sch, .kicad_pcb or exported .net; or a board.toml",
+     "type": "string"
+    },
+    "folder": {
+     "description": "the folder that the user chose. Empty or new, it becomes the project; otherwise a new one is made in it",
+     "type": "string"
+    },
+    "name": {
+     "description": "what a new folder is called; after the board otherwise",
+     "type": "string"
+    }
+   },
+   "required": [
+    "board",
+    "folder"
+   ],
+   "type": "object"
+  },
+  "name": "project_new"
+ },
+ {
+  "description": "Give a project and its folder another name",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "description": "which project; `projects` lists them",
+     "type": "string"
+    },
+    "to": {
+     "description": "the new name",
+     "type": "string"
+    }
+   },
+   "required": [
+    "name",
+    "to"
+   ],
+   "type": "object"
+  },
+  "name": "project_rename"
+ },
+ {
+  "description": "Move a project, also to another disk",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "folder": {
+     "description": "where to: a new folder, or one that it goes into",
+     "type": "string"
+    },
+    "name": {
+     "description": "which project; `projects` lists them",
+     "type": "string"
+    }
+   },
+   "required": [
+    "name",
+    "folder"
+   ],
+   "type": "object"
+  },
+  "name": "project_move"
+ },
+ {
+  "description": "Copy a project with all that is in it",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "folder": {
+     "description": "where to: a new folder, or one that it goes into",
+     "type": "string"
+    },
+    "name": {
+     "description": "which project; `projects` lists them",
+     "type": "string"
+    }
+   },
+   "required": [
+    "name",
+    "folder"
+   ],
+   "type": "object"
+  },
+  "name": "project_copy"
+ },
+ {
+  "description": "Put a project into the trash",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "description": "which project; `projects` lists them",
+     "type": "string"
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "type": "object"
+  },
+  "name": "project_delete"
+ },
+ {
+  "description": "Take a project off the list; its folder stays as it is",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "description": "which project; `projects` lists them",
+     "type": "string"
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "type": "object"
+  },
+  "name": "project_forget"
+ },
+ {
+  "description": "What the app remembers about how the running board was looked at",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "set": {
+     "description": "remember this instead",
+     "type": "object"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "project_view"
+ },
+ {
+  "description": "When a board was on, for how long, and what was wrong then; newest first",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "board": {
+     "description": "a project by its name; the running board otherwise",
+     "type": "string"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "runs"
+ },
+ {
+  "description": "What was recorded: logic, voltages, screens, sound, serial ports; newest first, with their files",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "board": {
+     "description": "a project by its name; the running board otherwise",
+     "type": "string"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "recordings"
+ },
+ {
+  "description": "One earlier recording of levels or voltages, in full",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "board": {
+     "description": "a project by its name; the running board otherwise",
+     "type": "string"
+    },
+    "name": {
+     "description": "its name from `recordings`",
+     "type": "string"
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "type": "object"
+  },
+  "name": "recording"
+ },
+ {
   "description": "Look a board over without its programs: parts missing in the library, supplies, wiring, copper against schematic",
   "inputSchema": {
    "additionalProperties": false,
@@ -121,6 +369,14 @@
      },
      "type": "array"
     },
+    "physics": {
+     "description": "\"ideal\" leaves the copper of the layout out this time: working it out takes some seconds when a board is new",
+     "enum": [
+      "real",
+      "ideal"
+     ],
+     "type": "string"
+    },
     "seconds": {
      "description": "simulated time, 5 otherwise",
      "type": "number"
@@ -132,6 +388,57 @@
    "type": "object"
   },
   "name": "test"
+ },
+ {
+  "description": "Judge the layout: can a maker make it and at what extra cost, what matters on this board and what of the usual advice does not, each with the number that decides",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "area": {
+     "description": "only these: supplies, heat, signals, radiation, radio, crystals, analog, protection, voltage, mechanics, test, assembly, making",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "board": {
+     "description": "a KiCad project or its .kicad_pcb; otherwise the running board",
+     "type": "string"
+    },
+    "faults": {
+     "description": "break something first: \"cut U2.1\", \"swap U2.13 U2.14\", \"short /SCL GND\", \"value R23 10k\", \"remove R19\", \"move ESC1.M1 J2.4\"",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "full": {
+     "description": "everything there is, instead of the short form",
+     "type": "boolean"
+    },
+    "maker": {
+     "description": "a name from `makers`, `all` to compare them, or a .toml file in the same form; the one of the project or jlcpcb otherwise",
+     "type": "string"
+    },
+    "report": {
+     "description": "write the whole review as one page here: a .html or .md file",
+     "type": "string"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "review"
+ },
+ {
+  "description": "Makers of boards whose limits are known",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {},
+   "required": [],
+   "type": "object"
+  },
+  "name": "makers"
  },
  {
   "description": "Run a program on this computer, like a flasher or a script, with a board plugged in: the running one, or one of its own; it finds no real devices",
@@ -164,6 +471,14 @@
     "from": {
      "description": "where it is started: `folder`, `environment`, `terminal`; a command line gives its own",
      "type": "object"
+    },
+    "physics": {
+     "description": "\"ideal\" leaves the copper of the layout out this time: working it out takes some seconds when a board is new",
+     "enum": [
+      "real",
+      "ideal"
+     ],
+     "type": "string"
     },
     "program": {
      "description": "the program and its arguments; on a command line after --",
@@ -408,10 +723,15 @@
   "name": "speed"
  },
  {
-  "description": "Switch the board on again from the start, with its memories as loaded",
+  "description": "Switch the board on again from the start; memories keep what they hold",
   "inputSchema": {
    "additionalProperties": false,
-   "properties": {},
+   "properties": {
+    "as_new": {
+     "description": "as from the factory: memories as first loaded, nothing set, plugged or broken by you",
+     "type": "boolean"
+    }
+   },
    "required": [],
    "type": "object"
   },
@@ -586,6 +906,10 @@
   "inputSchema": {
    "additionalProperties": false,
    "properties": {
+    "called": {
+     "description": "something new: what it is called, like Bench supply",
+     "type": "string"
+    },
     "model": {
      "description": "something new: what it is; `plugs` lists the models. The board starts again with it",
      "type": "string"
@@ -688,6 +1012,128 @@
   "name": "repair"
  },
  {
+  "description": "Whether the copper of the layout takes part: edges that take time, ring and couple, supplies that sag",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "level": {
+     "description": "change it, and switch the board on again",
+     "enum": [
+      "real",
+      "ideal"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "physics"
+ },
+ {
+  "description": "What the board radiates while it runs, wire by wire, against the limits for homes at 3 m",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "all": {
+     "description": "all wires and the whole spectrum",
+     "type": "boolean"
+    },
+    "ms": {
+     "description": "how long to count edges, 200 otherwise",
+     "type": "number"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "spectrum"
+ },
+ {
+  "description": "A discharge of static electricity into a wire that leads to a contact, and where it gets to",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "kv": {
+     "description": "kilovolts, 4 otherwise; may be negative",
+     "type": "number"
+    },
+    "net": {
+     "description": "a net like /USB_DP, or a pin like J1.A6",
+     "type": "string"
+    }
+   },
+   "required": [
+    "net"
+   ],
+   "type": "object"
+  },
+  "name": "strike"
+ },
+ {
+  "description": "Puts the board into the field of a transmitter, like a phone beside it, and shows what its wires pick up",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "mhz": {
+     "description": "its frequency, 900 otherwise",
+     "type": "number"
+    },
+    "volts_per_metre": {
+     "description": "3 is what homes have to stand, 0 takes the field away; without it the present one is shown",
+     "type": "number"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "field"
+ },
+ {
+  "description": "Runs the board afresh with ideal wires and with the copper of its layout, and shows what only one of them finds",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "ms": {
+     "description": "how long, 500 otherwise",
+     "type": "number"
+    }
+   },
+   "required": [],
+   "type": "object"
+  },
+  "name": "compare"
+ },
+ {
+  "description": "How an edge on a net arrives at each pin and at the wires beside it",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "net": {
+     "description": "a net like /SCK, or a pin like U2.6",
+     "type": "string"
+    },
+    "volts": {
+     "description": "with the voltage over time",
+     "type": "boolean"
+    },
+    "way": {
+     "description": "which edge, up otherwise",
+     "enum": [
+      "up",
+      "down"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "net"
+   ],
+   "type": "object"
+  },
+  "name": "edge"
+ },
+ {
   "description": "Give a processor another program and switch the board on again",
   "inputSchema": {
    "additionalProperties": false,
@@ -725,23 +1171,6 @@
    "type": "object"
   },
   "name": "program"
- },
- {
-  "description": "Write a board file with everything that was plugged in, programmed, set and broken; `load` brings the board back with it",
-  "inputSchema": {
-   "additionalProperties": false,
-   "properties": {
-    "file": {
-     "description": "a new .toml file, or a folder for a board.toml; one that this command wrote is replaced",
-     "type": "string"
-    }
-   },
-   "required": [
-    "file"
-   ],
-   "type": "object"
-  },
-  "name": "save"
  },
  {
   "description": "Read a memory chip or card, or save it to a file",
@@ -785,7 +1214,7 @@
   "name": "usb"
  },
  {
-  "description": "Plug the USB devices of the board into this computer, where every program finds them; the computer does not go to sleep meanwhile",
+  "description": "Plug all USB devices of the board into this computer, also keyboards, mice, disks and network adapters, which do not come by themselves like the others",
   "inputSchema": {
    "additionalProperties": false,
    "properties": {},
@@ -795,7 +1224,7 @@
   "name": "usb_connect"
  },
  {
-  "description": "Take them out again; the serial ports are then for the commands here",
+  "description": "Take them out again, for as long as this board runs; the serial ports are then for the commands here",
   "inputSchema": {
    "additionalProperties": false,
    "properties": {},
@@ -913,11 +1342,15 @@
    "additionalProperties": false,
    "properties": {
     "file": {
-     "description": "write a VCD file for PulseView or GTKWave",
+     "description": "write a VCD file for PulseView or GTKWave here; into the project otherwise",
      "type": "string"
     },
     "full": {
      "description": "everything there is, instead of the short form",
+     "type": "boolean"
+    },
+    "keep": {
+     "description": "with false it is not kept in the project",
      "type": "boolean"
     },
     "nets": {
@@ -946,6 +1379,10 @@
    "properties": {
     "full": {
      "description": "everything there is, instead of the short form",
+     "type": "boolean"
+    },
+    "keep": {
+     "description": "with false it is not kept in the project",
      "type": "boolean"
     },
     "nets": {
@@ -977,9 +1414,17 @@
   "inputSchema": {
    "additionalProperties": false,
    "properties": {
+    "data": {
+     "description": "give the picture itself, as a PNG file in base64",
+     "type": "boolean"
+    },
     "file": {
-     "description": "write a PNG file here; the picture itself comes back otherwise",
+     "description": "write a PNG file here; into the project otherwise",
      "type": "string"
+    },
+    "keep": {
+     "description": "with false it is not kept in the project",
+     "type": "boolean"
     },
     "part": {
      "description": "which one, if there are several",
@@ -1001,8 +1446,12 @@
      "type": "boolean"
     },
     "file": {
-     "description": "write a WAV file here",
+     "description": "write a WAV file here; into the project otherwise",
      "type": "string"
+    },
+    "keep": {
+     "description": "with false it is not kept in the project",
+     "type": "boolean"
     },
     "part": {
      "description": "which one, if there are several",

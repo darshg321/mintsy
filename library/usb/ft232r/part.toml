@@ -29,6 +29,8 @@ VREGIN = ["VCC"]
 VREGOUT = ["3V3OUT"]
 GND = ["AGND"]
 PWREN = ["CBUS3"]
+# it has an oscillator of its own; the pins for a crystal stay open
+NC = ["NC*", "OSCI", "OSCO"]
 
 [rules]
 rails = { value = { VREGIN = [3.15, 5.25], VCCIO = [1.8, 5.25] }, page = 16, source = "table 6", quote = ["VCC Operating Supply Voltage 3.3 - 5.25 V", "VCCIO Operating Supply Voltage 1.8 - 5.25 V"], derived = "3.15 V: 5 percent for a 3.3 V supply, which is right at the limit" }

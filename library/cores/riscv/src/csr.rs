@@ -244,7 +244,7 @@ impl Cpu {
             }
             0 if self.config.counters == Counters::Espressif => {}
             0x7E0..=0x7E2 | 0x800..=0x802 if self.config.counters == Counters::Espressif => {
-                self.counts.write_own(number, value, at)
+                self.counts.write_own(number, value, at);
             }
             0x306 => self.mcounteren = value & 7,
             _ if self.config.counters == Counters::Architecture && self.counts.read(number, at).is_some() => {

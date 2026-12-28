@@ -69,7 +69,11 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
                 }
             });
         }
-        let says = if board.spec.faults.is_empty() { "The board is as it was designed. " } else { "" };
+        let says = if board.spec.faults.is_empty() {
+            "The board is as it was designed. Break something here, and see what becomes of it. "
+        } else {
+            ""
+        };
         let text = dim(ui, format!("{says}After a change it is switched on again from the start."));
         ui.label(text);
     });

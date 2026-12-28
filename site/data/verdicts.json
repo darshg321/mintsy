@@ -1,14 +1,44 @@
 {
-  "matters": [
-    {"what": "Bare holes stand 0.165 mm from copper", "why": "JLCPCB states 0.2 mm as its limit. Often made all the same, but at your risk."},
-    {"what": "Two sockets lead straight into chips", "why": "A hand can bring 8 kV to a socket. A diode array behind it takes that."}
-  ],
-  "fine": [
-    {"what": "Narrowest track, 0.15 mm", "why": "JLCPCB makes it at no extra cost."},
-    {"what": "Narrowest ring of a via, 0.1 mm", "why": "At the limit, and inside it."}
-  ],
-  "not here": [
-    {"what": "A corner of 90 degrees", "why": "It reflects 0.04 % of an edge of 0.5 ns and radiates no more than a straight piece."},
-    {"what": "The supply plane reaches as far as the ground", "why": "Drawing it back does not lower what the pair of planes radiates."}
-  ]
+ "matters": [
+  {
+   "what": "Soldered pads with open vias in them: 4",
+   "why": "Unless the vias are ordered filled and capped, they can take so much of the solder printed on the pad that joints come out thin or open."
+  },
+  {
+   "what": "KiCad's rules are looser than JLCPCB in 5 of 10 points",
+   "why": "KiCad's check (DRC) stays silent about: wall between holes 0 mm instead of 0.2 mm; hole to copper 0 mm instead of 0.2 mm; height of print 0 mm instead of 1 mm; line width of print 0 mm instead of 0.15 mm; print to pads 0 mm instead of 0.15 mm."
+  },
+  {
+   "what": "The board has no marks of its own for the machines",
+   "why": "The finest pins are 0.5 mm apart. JLCPCB puts marks on the rails it adds, which is enough for a single board; on a panel they are far from the part."
+  }
+ ],
+ "fine": [
+  {
+   "what": "The chips keep their supply when their current jumps",
+   "why": "When half of its current (43.5 mA) comes on within 2.00 ns, the deepest dip is 44.4 mV; it follows from the capacitors, their value at this voltage, and the copper between."
+  },
+  {
+   "what": "The lines from sockets are protected",
+   "why": "Each has an array or diodes against static discharge on its net."
+  },
+  {
+   "what": "Narrowest plated hole: 0.3 mm",
+   "why": "JLCPCB asks for 0.2 mm."
+  }
+ ],
+ "not here": [
+  {
+   "what": "Capacitors at the supplies that change nothing by themselves: 8 of 11 tried",
+   "why": "A capacitor for every supply pin, and a large one for every chip, is a rule of thumb from boards without planes. Here each of these can be missing without a supply dipping visibly deeper."
+  },
+  {
+   "what": "Lines nearer to each other than three times their width (3W rule)",
+   "why": "The strongest reaches 111 mV at an input, from /LED3. Distance counts against the height over the ground, not against the width of the line, and here all of them are far enough."
+  },
+  {
+   "what": "Crystal Y1 does not stand right at its chip (8.2 mm of copper)",
+   "why": "The copper adds 0.8 pF on both sides together, 3 % of what the crystal works into; that shifts the frequency by a few millionths."
+  }
+ ]
 }

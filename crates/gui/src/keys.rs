@@ -28,6 +28,8 @@ pub enum Action {
     Press,
     Hold,
     Record,
+    Copper,
+    Compare,
     Whole,
     Closer,
     Farther,
@@ -68,6 +70,9 @@ const fn deed(action: Action, name: &'static str, about: &'static str, keys: &'s
     Deed { action, name, about, keys }
 }
 
+/// What the folder of a project can do for its owner: be opened by the program for files, or be handed over by a page.
+pub const SHOW: &str = if host::IN_BROWSER { "Download" } else { "Show in files" };
+
 pub static DEEDS: &[Deed] = &[
     deed(Action::Commands, "Commands", "Everything that can be done, by name", &["Ctrl+Shift+P"]),
     deed(Action::Find, "Find a part or net", "Parts, nets, pins, problems and settings of the board", &["Ctrl+P", "Ctrl+F", "/"]),
@@ -83,7 +88,7 @@ pub static DEEDS: &[Deed] = &[
     ),
     deed(Action::PowerCycle, "Take all power away and back", "Memories keep what is in them", &[]),
     deed(Action::Load, "Open", "A project, or a board of KiCad", &["Ctrl+O"]),
-    deed(Action::ShowFiles, "Show in files", "The folder of this project", &[]),
+    deed(Action::ShowFiles, SHOW, "The folder of this project", &[]),
     deed(Action::Keep, "Make it a project", "Everything about this board is kept from now on, in a folder that you choose", &[]),
     deed(Action::SwitchOff, "Switch off", "Ends this board", &["Ctrl+W"]),
     deed(Action::LeftDock, "Parts and nets", "The dock at the left: a list of what is on the board", &["Ctrl+B"]),
@@ -99,7 +104,18 @@ pub static DEEDS: &[Deed] = &[
     deed(Action::Open(Tool::Console), "Console", "What the board prints, and a line to answer", &["Ctrl+`"]),
     deed(Action::Open(Tool::Signals), "Signals", "Record nets: levels with decoded bytes, or voltages", &["Ctrl+Shift+S"]),
     deed(Action::Open(Tool::Power), "Power", "Voltages of the supplies, and what is drawn from them", &["Ctrl+Shift+W"]),
-    deed(Action::Open(Tool::Around), "Surroundings", "What the sensors feel", &["Ctrl+Shift+E"]),
+    deed(
+        Action::Open(Tool::Radiation),
+        "Radiation",
+        "The radio noise that the board makes while it runs, against the limits for homes",
+        &["Ctrl+Shift+A"],
+    ),
+    deed(
+        Action::Open(Tool::Around),
+        "Surroundings",
+        "What the sensors feel, static electricity, and transmitters beside the board",
+        &["Ctrl+Shift+E"],
+    ),
     deed(Action::Open(Tool::Programs), "Programs", "What the processors run, and giving them something else", &["Ctrl+Shift+G"]),
     deed(Action::Open(Tool::Faults), "Faults", "Break something, and mend it", &["Ctrl+Shift+F"]),
     deed(Action::NextProblem, "Next problem", "Goes to the part or net that it is about", &["F8"]),
@@ -107,6 +123,18 @@ pub static DEEDS: &[Deed] = &[
     deed(Action::Press, "Press the chosen button", "It is down for as long as the key is", &["B"]),
     deed(Action::Hold, "Hold the chosen button, or let it go", "It stays down while others are pressed", &["H"]),
     deed(Action::Record, "Record", "Takes the nets of the signals tool for a moment", &["Ctrl+R"]),
+    deed(
+        Action::Copper,
+        "Copper of the layout or ideal wires",
+        "Whether edges take time and ring, and supplies sag. The board is switched on again",
+        &[],
+    ),
+    deed(
+        Action::Compare,
+        "Is it the layout?",
+        "Runs the board afresh with ideal wires and with its copper, and says what only one of them finds",
+        &[],
+    ),
     deed(Action::Whole, "Show the whole board", "As large as fits", &["Home", "0"]),
     deed(Action::Closer, "Closer", "Zooms in", &["+", "="]),
     deed(Action::Farther, "Farther", "Zooms out", &["-"]),

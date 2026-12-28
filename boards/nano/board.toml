@@ -1,0 +1,19 @@
+# Arduino Nano V3.3: ATmega328P with an FT232RL. Fetch it with `tools/fetch-board.sh nano`; SOURCE.md says whose it is.
+
+[board]
+name = "nano"
+schematic = "../../.ref/boards/nano/NanoV3.3.kicad_sch"
+
+# The boot loader, as on a new board. avrdude or the Arduino IDE put a sketch beside it over USB.
+[program.IC3]
+file = "../../.tools/avr/e2e/optiboot_atmega328.hex"
+
+# Low, high and extended fuses of the Nano (boards.txt of the Arduino AVR core 1.8.8, nano.menu.cpu.atmega328): 16 MHz crystal, start
+# in the boot section, which is 2 KB here, reset below 2.7 V.
+[parts.IC3]
+params = { fuses = "FF DA FD" }
+
+[plugs.USB]
+model = "UsbHost"
+value = "USB cable to a computer"
+wires = { VBUS = "J3.5", DM = "J3.4", DP = "J3.3", GND = "J3.1" }

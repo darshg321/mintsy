@@ -5,14 +5,19 @@ use crate::signals::{is_clock, is_debug};
 use crate::{Area, Basis, Place, Remark, Sure, Verdict};
 use kicad::layout::{NetId, Point};
 use physics::copper::{Break, Broken};
+use physics::gap::Detour;
+use physics::radiate::{Standard, limit};
+use std::f64::consts::{PI, SQRT_2};
 
 /// Impedance of a usual trace, for the current that an edge drives along it.
 const LINE: f64 = 60.0;
 const SWING: f64 = 3.3;
 /// Edges of a usual pin of a controller or FPGA into its load; only a few are faster.
 const EDGE: f64 = 1.5e-9;
-/// Part of the swing that may stand across a gap. It is what other lines over the same gap get, and what drives cables.
-const ACROSS: f64 = 0.1;
+/// A clock whose frequency nobody has told.
+const CLOCK: f64 = 10e6;
+/// So far apart, in decibels, two measurements of one board are.
+const ROOM: f64 = 6.0;
 
 pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
     grounds(numbers, out);
@@ -77,8 +82,8 @@ fn along(numbers: &Numbers, own: &Break) -> Point {
 
 fn gaps(numbers: &Numbers, out: &mut Vec<Remark>) {
     let board = numbers.board;
-    // volts across the gap, whether each edge counts, place
-    let mut found: Vec<(f64, bool, Place)> = Vec::new();
+    // volts across the gap, field against the limit in decibels if it is a clock, place
+    let mut found: Vec<(f64, Option<f64>, Place)> = Vec::new();
     let (mut bare_mm, mut all_mm) = (0.0, 0.0);
     let mut lines = 0;
     for (id, net) in board.circuit.nets.iter().enumerate().filter(|(_, net)| net.role == Role::Signal && net.pads.len() > 1) {
@@ -93,8 +98,9 @@ fn gaps(numbers: &Numbers, out: &mut Vec<Remark>) {
             match own.what {
                 Broken::Gap { length_mm, plane, layer } => {
                     let width = own.track.map_or(0.2, |track| board.layout.tracks[track].width);
-                    let detour = numbers.copper.detour(own.at, along(numbers, &own), length_mm, width, plane, layer);
-                    found.push((detour.volts(SWING, EDGE, LINE).value, clock, at(numbers, id, &own)));
+                    let detour = detour_of(numbers.copper.detour(own.at, along(numbers, &own), length_mm, width, plane, layer));
+                    let field = clock.then(|| over_limit(numbers, id, &detour));
+                    found.push((detour.volts(SWING, EDGE, LINE).value, field, at(numbers, id, &own)));
                 }
                 Broken::None { length_mm } => bare_mm += length_mm,
                 _ => {}
@@ -110,7 +116,7 @@ fn gaps(numbers: &Numbers, out: &mut Vec<Remark>) {
         let why = "Their current comes back far away, so every line is a loop that couples into others and radiates. On slow boards this is \
                    heard only by sensitive inputs; with a radio, a sensor or a camera on the board it counts.";
         out.push(
-            Remark::new("no-plane", Area::Radiation, Verdict::Worth, title, why)
+            Remark::new("no-plane", Area::Radiation, Verdict::Minor, title, why)
                 .found("length without a plane", (bare * 100.0).round(), "%")
                 .counts("matters from", 30.0, "%")
                 .improve("Fill one layer with ground and keep long lines off it, or take four layers.")
@@ -118,43 +124,95 @@ fn gaps(numbers: &Numbers, out: &mut Vec<Remark>) {
                 .source("Bogatin, Signal and Power Integrity Simplified, 7: signal and return path belong together"),
         );
     }
-    found.sort_by(|a, b| b.1.cmp(&a.1).then(b.0.total_cmp(&a.0)));
     if found.is_empty() {
         let why = "Every line has copper beside it for its return current, all the way.";
         out.push(Remark::new("return-gap", Area::Radiation, Verdict::Fine, "The return paths have no gaps", why));
         return;
     }
-    let worst = found.iter().map(|(volts, ..)| *volts).fold(0.0, f64::max);
-    let counted: Vec<&(f64, bool, Place)> = found.iter().filter(|(volts, clock, _)| *clock && *volts > ACROSS * SWING).collect();
-    let (verdict, title, why) = if counted.is_empty() {
-        let why = format!(
-            "Lines cross gaps in the area below them, but no clock does with more than {:.0} % of its swing across the gap; single edges of data \
-             lines do not add up at one frequency.",
-            ACROSS * 100.0
-        );
-        (Verdict::NotHere, format!("Lines over gaps in the ground: {}", found.len()), why)
-    } else {
-        let why = "The return current of a clock has to go round the gap. The voltage across it couples into every other line over the same gap \
-                   and drives cables, again and again at the same frequencies."
-            .to_owned();
-        (Verdict::Worth, format!("Clock lines over gaps in the ground: {}", counted.len()), why)
+    let level = |own: &(f64, Option<f64>, Place)| own.1.unwrap_or(f64::NEG_INFINITY);
+    found.sort_by(|a, b| level(b).total_cmp(&level(a)).then(b.0.total_cmp(&a.0)));
+    out.push(gap_remark(&found));
+}
+
+/// Lines over gaps: clocks by the field that comes out of the gap, the others by nothing but their number.
+fn gap_remark(found: &[(f64, Option<f64>, Place)]) -> Remark {
+    let worst = found[0].1;
+    let clocks = found.iter().filter(|own| own.1.is_some_and(|over| over > -ROOM)).count();
+    let hertz = CLOCK / 1e6;
+    let all = format!("Lines over gaps in the ground: {}", found.len());
+    let (verdict, title, why) = match worst {
+        Some(over) if over > -ROOM => {
+            let why = format!(
+                "The return current of a clock has to go round the gap, which then works as an antenna. With {hertz:.0} MHz the worst one \
+                 comes to {:.0} dB {} the limit for homes; other lines over the same gap get its voltage as well.",
+                over.abs(),
+                if over > 0.0 { "above" } else { "below" }
+            );
+            // within what two measurements differ nobody can say more
+            let verdict = if over > ROOM { Verdict::Worth } else { Verdict::Minor };
+            (verdict, format!("Clock lines over gaps in the ground: {clocks}"), why)
+        }
+        Some(over) => {
+            let why = format!(
+                "Clocks cross gaps in the area below them, but the worst stays {:.0} dB below the limit for homes at {hertz:.0} MHz.",
+                -over
+            );
+            (Verdict::NotHere, all, why)
+        }
+        None => {
+            let why = "No clock crosses a gap; single edges of data lines do not add up at one frequency.".to_owned();
+            (Verdict::NotHere, all, why)
+        }
     };
-    let places = if counted.is_empty() {
-        found.iter().map(|own| own.2.clone()).collect()
-    } else {
-        counted.iter().map(|own| own.2.clone()).collect()
-    };
-    let shown = if counted.is_empty() { worst } else { counted.iter().map(|own| own.0).fold(0.0, f64::max) };
+    let count = if verdict == Verdict::NotHere { found.len() } else { clocks };
     let mut remark = Remark::new("return-gap", Area::Radiation, verdict, title, why)
-        .found("voltage across the worst gap", (shown * 100.0).round() / 100.0, "V")
-        .counts("across a gap may stand", ACROSS * SWING, "V")
         .sure(Sure::Rough, Basis::Computed)
-        .source("inductance of the way around the drawn gap, edges of 1.5 ns; H. Ott, Electromagnetic Compatibility Engineering, 16.3")
-        .places(places);
-    if verdict == Verdict::Worth {
+        .source(
+            "the way around the drawn gap as a slot antenna at 3 m, the charge of the line as its current, edges of 1.5 ns; FCC 15.109 \
+             class B; H. Ott, Electromagnetic Compatibility Engineering, 16.3",
+        )
+        .places(found.iter().take(count).map(|own| own.2.clone()).collect());
+    if let Some(over) = worst.filter(|over| over.is_finite()) {
+        remark = remark.found("field against the limit", over, "dB").counts("two measurements differ by up to", ROOM, "dB");
+    }
+    if verdict <= Verdict::Minor {
         remark = remark.improve(
             "Move the line, close the gap, or join both sides of it with copper on another layer right beside the line.",
         );
     }
-    out.push(remark);
+    remark
+}
+
+/// Where the area is not joined again within reach, the current changes over to another area through the next capacitor or via. That is
+/// taken as this far away, in millimetres.
+const NEXT: f64 = 10.0;
+
+fn detour_of(own: Detour) -> Detour {
+    /// As far as `Copper::detour` looks.
+    const LOOKED: f64 = 60.0;
+    if own.aside_mm.is_some() {
+        return own;
+    }
+    Detour { aside_mm: Some(NEXT), inductance: own.inductance.times(NEXT / LOOKED, physics::Unit::Henry) }
+}
+
+/// How far the field of a gap is above the limit at its worst harmonic, in decibels.
+fn over_limit(numbers: &Numbers, net: NetId, detour: &Detour) -> f64 {
+    let pads = numbers.board.circuit.nets[net].pads.len() as f64;
+    let charge = (numbers.lines.farad(net).value + pads * crate::signals::INPUT) * SWING;
+    let name = &numbers.board.layout.nets[net];
+    // a bus with pull resistors is slow in both
+    let is_slow = numbers.edge(net) > 5e-9;
+    let (usual, edge) = if is_slow { (400e3, 100e-9) } else { (CLOCK, EDGE) };
+    let clock =
+        numbers.board.run.as_ref().and_then(|run| run.clocks.get(name)).copied().filter(|hertz| *hertz > 1e5).unwrap_or(usual);
+    let odd = (0..).map(|step| f64::from(2 * step + 1) * clock).take_while(|hertz| *hertz < 1e9);
+    let levels = odd.filter_map(|hertz| {
+        let limit = limit(Standard::FccB, hertz)?;
+        // a charge there and back with every period, spread over the length of an edge
+        let turn = PI * hertz * edge;
+        let amps = 2.0 * SQRT_2 * clock * charge * (turn.sin() / turn).abs();
+        Some(detour.field(amps, hertz, 3.0).value - limit)
+    });
+    levels.fold(f64::NEG_INFINITY, f64::max)
 }

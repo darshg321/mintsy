@@ -8,13 +8,16 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+host.workspace = true
 board.workspace = true
+circuit.workspace = true
 kicad.workspace = true
 library.workspace = true
 loader.workspace = true
 linux.workspace = true
 machine.workspace = true
 parts.workspace = true
+physics.workspace = true
 review.workspace = true
 project.workspace = true
 usb.workspace = true

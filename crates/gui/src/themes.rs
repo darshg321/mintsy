@@ -144,6 +144,10 @@ mod tests {
                 let ratio = contrast(ink, ground);
                 assert!(ratio >= READABLE, "{}: {what} on a sheet is {ratio:.1}", theme.name);
             }
+            for (ink, ground) in c.sheet.on_coloured_grounds() {
+                let ratio = contrast(ink, ground);
+                assert!(ratio >= 3.0, "{}: {ink:?} on {ground:?} of a file is {ratio:.1}", theme.name);
+            }
             let board = &theme.board;
             for (what, ink, least) in
                 [("pads", board.pad, 3.0), ("what is chosen", board.pick, 3.0), ("silkscreen", board.silk, 1.8)]

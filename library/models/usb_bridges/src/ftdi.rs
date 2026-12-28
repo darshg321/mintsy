@@ -10,7 +10,7 @@ mod usb;
 
 use crate::usb_front::{UsbFront, wired};
 use bitbang::BitBang;
-use board::{Control, Ctx, Figures, Kind, Level, Ns, Part, PartSpec, PinId, SerialByte, Severity, UsbFunction};
+use board::{Clock, Control, Ctx, Figures, Kind, Level, Ns, Part, PartSpec, PinId, SerialByte, Severity, UsbFunction};
 use fifo::Fifo;
 use mpsse::Mpsse;
 use pads::Pads;
@@ -432,7 +432,16 @@ impl Part for Ftdi {
             }
         }
     }
+    fn on_clock(&mut self, ctx: &mut Ctx, pin: PinId, _clock: Option<&Clock>) {
+        if self.front.is_clock(pin) {
+            self.front.update(ctx);
+            self.follow_host(ctx);
+        }
+    }
     fn on_timer(&mut self, ctx: &mut Ctx, token: u32) {
+        if self.front.on_timer(ctx, token) {
+            return;
+        }
         if let Some(channel) = self.channels.get_mut((token / TIMERS) as usize) {
             channel.on_timer(ctx, token % TIMERS);
         }

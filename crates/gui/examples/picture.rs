@@ -1,11 +1,13 @@
 //! Pictures of the app without a window: `picture BOARD FILE.png [WxH] [light] [2x] [schematic|both] STEP...`
 //!
-//! A step is `key:Ctrl+P`, `text:u5`, `click:600,300`, `move:600,300`, `zoom:600,300,4`, `menu:600,300` (a right click), `wait:0.5` (seconds), `save:other.png`
+//! A step is `key:Ctrl+P`, `text:u5`, `click:600,300`, `on:Record` (a click on whatever says that), `until:Listen again` (waits for the words), `move:600,300`, `zoom:600,300,4`, `menu:600,300` (a right click), `drag:100,100,300,200`,
+//! `clip:FOLDER,60,30` (60 pictures at 30 in a second), `wait:0.5` (seconds), `save:other.png`
 //! or `time:20` (how long a picture takes, as the middle of so many). `projects=A,B` makes projects of other boards first, in a folder
-//! that is gone afterwards, and `ask` opens the board as somebody who has no project of it yet. BOARD can be `-`.
+//! that is gone afterwards, `ideal` leaves the copper of the layout out, and `ask` opens the board as somebody who has no project of it yet. BOARD can be `-`.
 use eframe::egui;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
 use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable as _;
 use gui::app::App;
 use gui::middle::Middle;
 use gui::shelf::Shelf;
@@ -52,8 +54,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let begin = Instant::now();
     if board != "-" && !is("ask") {
-        harness.state_mut().as_mut().ok_or("no app")?.look(board);
-        while harness.state().as_ref().is_some_and(|app| app.board.is_none()) && begin.elapsed() < Duration::from_secs(60) {
+        let app = harness.state_mut().as_mut().ok_or("no app")?;
+        let physics = if is("ideal") { "ideal" } else { "real" };
+        app.start.load(&app.link, board, serde_json::json!({ "temporary": true, "physics": physics }));
+        while harness.state().as_ref().is_some_and(|app| app.board.is_none()) && begin.elapsed() < Duration::from_secs(400) {
             pass(&mut harness, 0.02);
         }
         println!("the board was there after {:.0?}", begin.elapsed());
@@ -65,19 +69,54 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ("key", words) => press(&mut harness, words)?,
             ("text", text) => harness.event(Event::Text(text.to_owned())),
             ("move", _) => harness.event(Event::PointerMoved(point(&numbers)?)),
-            ("click", _) => {
-                let at = point(&numbers)?;
-                harness.event(Event::PointerMoved(at));
-                harness.step();
-                for pressed in [true, false] {
-                    harness.event(Event::PointerButton {
-                        pos: at,
-                        button: PointerButton::Primary,
-                        pressed,
-                        modifiers: Modifiers::NONE,
-                    });
-                    harness.step();
+            ("click", _) => click(&mut harness, point(&numbers)?),
+            ("on", words) => {
+                let at = found(&harness, words).ok_or_else(|| format!("nothing says {words}"))?;
+                click(&mut harness, at);
+            }
+            ("until", words) => {
+                let begin = Instant::now();
+                while found(&harness, words).is_none() {
+                    if begin.elapsed() > Duration::from_secs(60) {
+                        save(&mut harness, file)?;
+                        return Err(format!("waited in vain for {words}").into());
+                    }
+                    pass(&mut harness, 0.05);
                 }
+            }
+            // with the button down all the way, in steps that a hand makes
+            ("drag", _) => {
+                let [from, to] = [point(&numbers)?, point(numbers.get(2..).unwrap_or_default())?];
+                let button = |pos, pressed| Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                };
+                harness.event(Event::PointerMoved(from));
+                harness.event(button(from, true));
+                harness.step();
+                for step in 1..=20 {
+                    harness.event(Event::PointerMoved(from.lerp(to, step as f32 / 20.0)));
+                    pass(&mut harness, 0.016);
+                }
+                harness.event(button(to, false));
+                harness.step();
+            }
+            // so many pictures, at so many in a second, as folder/0001.png and so on
+            ("clip", _) => {
+                let mut parts = step.1.split(',');
+                let (Some(folder), Some(count), Some(rate)) = (parts.next(), parts.next(), parts.next()) else {
+                    return Err("clip:FOLDER,COUNT,PER_SECOND".into());
+                };
+                let (count, rate) = (count.parse::<u32>()?, rate.parse::<f64>()?);
+                std::fs::create_dir_all(folder)?;
+                let begin = Instant::now();
+                for number in 1..=count {
+                    pass(&mut harness, (f64::from(number) / rate - begin.elapsed().as_secs_f64()).max(0.001));
+                    save(&mut harness, &format!("{folder}/{number:04}.png"))?;
+                }
+                println!("{count} pictures in {:.1?}, {:.1?} wanted", begin.elapsed(), f64::from(count) / rate);
             }
             ("menu", _) => {
                 let at = point(&numbers)?;
@@ -113,6 +152,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+fn click(harness: &mut Harness<State>, at: Pos2) {
+    harness.event(Event::PointerMoved(at));
+    harness.step();
+    for pressed in [true, false] {
+        harness.event(Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+        harness.step();
+    }
+}
+/// The middle of what is called so, or else of the first thing that has these words in it.
+fn found(harness: &Harness<State>, words: &str) -> Option<Pos2> {
+    let exact = harness.query_all_by_label(words).next();
+    exact.or_else(|| harness.query_all_by_label_contains(words).next()).map(|node| node.rect().center())
+}
 /// In the whole window: the harness leaves an edge free.
 fn draw(ui: &mut egui::Ui, app: &mut State) {
     let mut whole = ui.new_child(egui::UiBuilder::new().max_rect(ui.content_rect()));
@@ -156,43 +208,40 @@ fn save(harness: &mut Harness<State>, file: &str) -> Result<(), Box<dyn std::err
     println!("{file}");
     Ok(())
 }
-/// What the processor does for one picture: when nothing moves, and when everything does.
+/// What the processor does for one picture: when nothing moves, and when everything does. Counted is the time that this thread had a
+/// processor, because others may be busy too. The system adds it up in steps of milliseconds, so only a sum is right.
 fn time(harness: &mut Harness<State>, count: usize) {
-    let middle = |mut times: Vec<Duration>| {
-        times.sort();
-        times[times.len() / 2]
+    let own = || -> Duration {
+        let text = std::fs::read_to_string("/proc/thread-self/schedstat").unwrap_or_default();
+        Duration::from_nanos(text.split(' ').next().and_then(|own| own.parse().ok()).unwrap_or(0))
     };
-    let clock = |harness: &mut Harness<State>, zoom: bool| {
-        let times = (0..count).map(|index| {
-            if zoom {
-                harness.event(Event::Zoom(if index % 2 == 0 { 1.05 } else { 1.0 / 1.05 }));
-            }
-            let start = Instant::now();
+    let mut clock = |what: &str, change: &dyn Fn(usize) -> Option<Event>| {
+        let mut sum = [Duration::ZERO; 2];
+        for index in 0..count {
+            harness.input_mut().events.extend(change(index));
+            let start = own();
             harness.step();
+            let made = own();
             let shapes = harness.output().shapes.clone();
             let _ = harness.ctx.tessellate(shapes, harness.ctx.pixels_per_point());
-            start.elapsed()
-        });
-        middle(times.collect())
+            sum = [sum[0] + made.saturating_sub(start), sum[1] + own().saturating_sub(made)];
+        }
+        let [made, triangles] = sum.map(|sum| sum / count.max(1) as u32);
+        println!("a picture takes {made:.1?} and {triangles:.1?} for its triangles {what}");
     };
+    clock("standing still", &|_| None);
+    clock("while zooming", &|index| Some(Event::Zoom(if index % 2 == 0 { 1.05 } else { 1.0 / 1.05 })));
     let shapes = harness.output().shapes.clone();
-    let count = shapes.len();
-    let start = Instant::now();
     let meshes = harness.ctx.tessellate(shapes, harness.ctx.pixels_per_point());
-    let took = start.elapsed();
-    let corners: Vec<usize> = meshes
-        .iter()
-        .filter_map(
-            |mesh| if let egui::epaint::Primitive::Mesh(mesh) = &mesh.primitive { Some(mesh.vertices.len()) } else { None },
-        )
-        .collect();
-    println!(
-        "{count} shapes became {} meshes in {took:.2?}, with {} corners, the largest {:?}",
-        corners.len(),
-        corners.iter().sum::<usize>(),
-        corners.iter().max()
-    );
-    println!("a picture takes {:.2?} standing still, {:.2?} while zooming", clock(harness, false), clock(harness, true));
+    let sizes = meshes.iter().filter_map(|mesh| {
+        if let egui::epaint::Primitive::Mesh(mesh) = &mesh.primitive {
+            Some((mesh.vertices.len(), mesh.indices.len() / 3))
+        } else {
+            None
+        }
+    });
+    let (corners, triangles) = sizes.fold((0, 0), |sum, own| (sum.0 + own.0, sum.1 + own.1));
+    println!("{} meshes of {corners} corners and {triangles} triangles", meshes.len());
 }
 /// Single pixels that are much lighter than all around them: faults of triangles that are thinner than a pixel.
 fn bright(harness: &mut Harness<State>) -> Result<(), Box<dyn std::error::Error>> {

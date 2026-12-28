@@ -4,7 +4,7 @@ use crate::solver::{Edge, NONE};
 use crate::state::{Command, Core, Rail};
 use crate::{
     Clock, I2sFrame, I2sPins, Kind, Level, Ns, PartId, PinId, Screen, SerialByte, SerialPort, Setting, Severity, Sound, Story,
-    UsbDevice, UsbFunction, UsbPacket, UsbReply, VideoSignal, Wave,
+    Stream, UsbDevice, UsbFunction, UsbPacket, UsbReply, VideoSignal, Wave,
 };
 use serde_json::{Map, Value};
 use std::rc::Rc;
@@ -24,6 +24,8 @@ pub trait Part {
     fn on_timer(&mut self, _ctx: &mut Ctx, _token: u32) {}
     fn on_serial(&mut self, _ctx: &mut Ctx, _pin: PinId, _byte: SerialByte) {}
     fn on_wave(&mut self, _ctx: &mut Ctx, _pin: PinId, _wave: &Rc<Wave>) {}
+    /// Bits of a fast link, for a pin that asked for them with `ctx.take_stream`. Another sender may still make edges.
+    fn on_stream(&mut self, _ctx: &mut Ctx, _pin: PinId, _bits: &Rc<Stream>) {}
     /// The byte that came back for `ctx.send_spi`.
     fn on_spi(&mut self, _ctx: &mut Ctx, _answer: u8) {}
     /// A clock that runs by itself arrived at this pin, changed, or ended (`None`); also right after `on_power` for those that
@@ -34,7 +36,7 @@ pub trait Part {
     fn on_video(&mut self, _ctx: &mut Ctx, _pin: PinId) {}
     fn on_sound(&mut self, _ctx: &mut Ctx, _pin: PinId, _sound: &Sound) {}
     /// The voltage at a pin watched with `ctx.watch_volts` changed. Once per settled change of the board, so when pins move
-    /// together `ctx.volts` gives the new voltage of all of them. Not while the part has no power.
+    /// together `ctx.volts` gives the new voltage of all of them. Not while the part has no power, if it ever asked for some.
     fn on_volts(&mut self, _ctx: &mut Ctx, _pin: PinId, _volts: Option<f64>) {}
     /// Somebody used `usb` or `serial`: get to work on what they queued.
     fn on_usb(&mut self, _ctx: &mut Ctx) {}
@@ -243,11 +245,21 @@ impl Ctx<'_> {
         self.core.behind(pin, model, from, to)
     }
 
+    /// The pin is on the net that all voltages are measured from. Not in `start`.
+    pub fn is_ground(&self, pin: PinId) -> bool {
+        self.core.solver.is_ground(self.core.net(pin))
+    }
+    /// An output on the net of this pin holds it, with less than 1 kOhm: not only a pull-up, a bias or a resistor to another net.
+    pub fn is_driven(&self, pin: PinId) -> bool {
+        let solver = &self.core.solver;
+        solver.net_pins.of(self.core.net(pin)).iter().any(|pin| solver.drives[*pin as usize].siemens > 1e-3)
+    }
     /// Sum of the capacitors directly between this pin's net and ground, in farads.
     pub fn capacitance_to_ground(&self, pin: PinId) -> f64 {
         self.core.capacitance_to_ground(pin)
     }
-    /// Frequency of the crystal between this pin and another pin of this part, `None` if there is none.
+    /// Frequency of the crystal between this pin and another pin of this part, or of the clock that another part sends to this pin.
+    /// `None` if there is neither. A clock module needs some milliseconds to start; `on_clock` tells when it does.
     pub fn crystal_hz(&self, pin: PinId) -> Option<f64> {
         self.core.crystal_hz(pin)
     }
@@ -440,6 +452,10 @@ impl Ctx<'_> {
     /// answer.
     pub fn send_spi(&mut self, wires: [Option<PinId>; 3], value: u8, hz: u32, mode: u8) {
         self.core.queue.push_back(Command::Spi { part: self.part, wires, value, hz, mode });
+    }
+    /// This pin takes the bits of a fast link in pieces, see `on_stream`.
+    pub fn take_stream(&mut self, pin: PinId, on: bool) {
+        self.core.queue.push_back(Command::TakeStream { pin, on });
     }
     pub fn send_wave(&mut self, pin: PinId, wave: Wave) {
         self.core.queue.push_back(Command::Wave { pin, wave: Rc::new(wave) });
