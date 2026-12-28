@@ -30,4 +30,6 @@ build sdram sdram/memtest/memtest.sv sdram/memtest/ecp5pll.sv sdram/memtest/sdra
 build sdram_uart sdram/uart_rw/uart.sv sdram/uart_rw/uart_rx.sv sdram/uart_rw/uart_tx.sv
 build usbmouse usb/usbmouse/usbmouse.sv usb/usbmouse/vga2tmds.sv usb/usbmouse/pll.v usb/usbmouse/pll1.v usb/usbmouse/tmds_encoder.sv \
   usb/usbmouse/vga.sv usb/external/usb_hid_host.v usb/external/usb_hid_host_rom.v
+# our own: asks the card who it is
+build card "$root/boards/icepi-zero/designs/card.v"
 top=top build memtest third-party/memtest/*.v third-party/memtest/ecp5pll.sv

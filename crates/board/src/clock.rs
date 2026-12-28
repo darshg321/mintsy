@@ -108,6 +108,13 @@ impl Core {
         self.drive(sender, if clock.level_after(next) { high_volts } else { 0.0 }, 30.0);
         timer
     }
+    /// A trace that has just begun gets the clocks that run already.
+    pub fn trace_clocks(&mut self) {
+        for index in 0..self.clocks.len() {
+            let Running { sender, clock, .. } = self.clocks[index];
+            self.trace.push(TraceEvent::Clock { ns: self.now, net: NetId(self.net(sender)), clock: Some(clock) });
+        }
+    }
 }
 
 impl Fabric {

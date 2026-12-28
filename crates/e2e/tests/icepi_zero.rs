@@ -13,6 +13,9 @@ wires = { VBUS = ["J5.A4", "J5.B4"], GND = ["J5.A1", "J5.B1"], DP = "J5.A6", DM 
 [plugs.MON1]
 model = "HdmiMonitor"
 wires = { "D2+" = "J2.2", "D2-" = "J2.3", "D1+" = "J2.5", "D1-" = "J2.6", "D0+" = "J2.8", "D0-" = "J2.9", "CK+" = "J2.11", "CK-" = "J2.12", HPD = "J2.19", "+5V" = "J2.18", GND = "J2.13" }
+[plugs.SD1]
+model = "SdCard"
+wires = { DAT2 = "J6.1", DAT3 = "J6.2", CMD = "J6.3", VDD = "J6.4", CLK = "J6.5", VSS = "J6.6", DAT0 = "J6.7", DAT1 = "J6.8" }
 "#;
 
 fn root() -> PathBuf {
@@ -125,6 +128,16 @@ fn the_sdram_gives_back_what_was_written() {
     }
     assert!(numbers.windows(2).all(|two| two[1] == two[0] + 1), "{numbers:?}");
     assert!(!session.has_finding("signal", "U11"), "{:#?}", session.findings("U11"));
+}
+
+/// `boards/icepi-zero/designs/card.v`, our own, asks the card in the socket over SPI who it is.
+#[test]
+fn the_card_answers() {
+    let Some(session) = board(Some("card"), "card") else { return };
+    configured(&session);
+    let heard = session.ask("serial read", &json!({ "until": "done", "seconds": 2 }));
+    // SD Physical Layer Specification, 7.3.2: idle, and the voltage range and pattern of CMD8 come back
+    assert!(heard["text"].as_str().unwrap().contains("01 01000001AA done"), "{heard}");
 }
 
 /// `openFPGALoader`, unmodified, finds the board on USB, and loads the FPGA through the FT231X, bit by bit.
