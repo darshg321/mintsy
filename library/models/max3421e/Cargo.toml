@@ -1,0 +1,19 @@
+[package]
+name = "max3421e"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[package.metadata.boardsim]
+models = ["MAX3421E"]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+board.workspace = true
+kit.workspace = true
+serde_json.workspace = true

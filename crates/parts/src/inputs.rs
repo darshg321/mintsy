@@ -1,5 +1,6 @@
 //! Things that people, weather and coils move: thermistors, potentiometers, change-over switches and relays.
 use board::{Branch, Ctx, Kind, Part, PartSpec, PinId, Setting, Severity};
+use kit::values::whole;
 use serde_json::{Value, json};
 
 fn number(key: &str, value: &Value) -> Result<f64, String> {
@@ -97,11 +98,6 @@ impl Part for Potentiometer {
         self.apply(ctx);
         Ok(())
     }
-}
-
-/// A count that may come as `3` or as `3.0`.
-pub(crate) fn whole(value: &Value, most: usize) -> Option<usize> {
-    value.as_f64().filter(|n| n.fract() == 0.0 && (0.0..=most as f64).contains(n)).map(|n| n as usize)
 }
 
 const CONTACT_OHMS: f64 = 0.05;

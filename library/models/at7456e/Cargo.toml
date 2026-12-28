@@ -1,0 +1,18 @@
+[package]
+name = "at7456e"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[package.metadata.boardsim]
+models = ["AT7456E"]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+board.workspace = true
+serde_json.workspace = true

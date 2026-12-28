@@ -34,6 +34,7 @@ fn complaint(from: &str, to: &str) -> String {
 
 #[test]
 fn every_built_in_entry_is_complete() {
+    linked::register();
     let library = Library::built_in().unwrap_or_else(|why| panic!("{why}"));
     assert!(library.entries().len() > 100, "{}", library.entries().len());
     for entry in library.entries() {

@@ -1,7 +1,7 @@
 //! `Boost`: step-up converters, with their rectifier inside (a VOUT pin) or as a diode at SW.
-use crate::electrical::{Consumer, rounded, wired};
-use crate::regulator::{Mode, Output, regulated};
 use board::{Ctx, Kind, Ns, Part, PartSpec, PinId, Severity};
+use kit::electrical::{Consumer, rounded, wired};
+use kit::output::{Mode, Output, regulated};
 use library::Figures;
 use serde_json::{Value, json};
 

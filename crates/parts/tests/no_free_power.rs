@@ -36,7 +36,7 @@ fn after_power_loss(model: &str, params: &serde_json::Map<String, serde_json::Va
     nets.sort();
     nets.dedup();
     let spec = BoardSpec { name: "test".into(), processors: vec!["U4".into()], nets, parts, faults: Vec::new() };
-    let mut fabric = Fabric::new(&spec, parts::model).unwrap();
+    let mut fabric = Fabric::new(&spec, linked::model).unwrap();
     let source = pin(&fabric, "PA0");
     fabric.drive(source, rail, 0.05);
     fabric.advance_to(500_000_000);
@@ -50,6 +50,7 @@ fn after_power_loss(model: &str, params: &serde_json::Map<String, serde_json::Va
 
 #[test]
 fn no_part_feeds_the_rail_it_runs_from() {
+    linked::register();
     let library = Library::built_in().unwrap();
     let (mut ran, mut guilty) = (0, Vec::new());
     for rule in library.rules() {

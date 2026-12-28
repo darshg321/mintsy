@@ -8,6 +8,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+loader.workspace = true
 control.workspace = true
 kicad.workspace = true
 linux.workspace = true

@@ -77,7 +77,7 @@ fn models(spec: &PartSpec) -> Option<Box<dyn Part>> {
             video: None,
         })),
         "Screen" => Some(Box::new(Screen(None, Value::Null))),
-        _ => parts::model(spec),
+        _ => linked::model(spec),
     }
 }
 

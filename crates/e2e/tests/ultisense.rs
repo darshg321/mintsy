@@ -14,6 +14,7 @@ impl Bench {
         }
         let board = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boards/ultisense");
         control::keep_apart();
+        linked::register();
         let bench = Self(Desk::new(Keep::Here, None));
         let name = format!("ultisense-{:?}-{}", std::thread::current().id(), std::process::id());
         bench.ask("load", &json!({ "board": board, "faults": faults, "paused": true, "name": name }));

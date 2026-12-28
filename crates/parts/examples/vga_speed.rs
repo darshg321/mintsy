@@ -44,7 +44,7 @@ fn board(monitor: bool) -> Result<(Fabric, Vec<PinId>), Box<dyn Error>> {
     nets.sort();
     nets.dedup();
     let spec = BoardSpec { name: "speed".into(), processors: vec!["U1".into()], nets, parts, faults: Vec::new() };
-    let fabric = Fabric::new(&spec, parts::model)?;
+    let fabric = Fabric::new(&spec, linked::model)?;
     let chip = fabric.part("U1").ok_or("no source")?;
     let pins = fabric.pins(chip).map(|(pin, _)| pin).collect();
     Ok((fabric, pins))

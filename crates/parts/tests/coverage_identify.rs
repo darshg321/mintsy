@@ -19,6 +19,7 @@ fn load(name: &str, rows: &[(&str, &str, usize, &str)]) -> Loaded {
     }
     let path = std::env::temp_dir().join(format!("boardsim-{name}-{}.net", std::process::id()));
     std::fs::write(&path, format!(r#"(export (version "E") (components {parts}) (nets {nets}))"#)).unwrap();
+    linked::register();
     let loaded = load_board(&path, Source::Schematic, &[]);
     std::fs::remove_file(&path).unwrap();
     loaded.unwrap()
@@ -32,9 +33,9 @@ fn check(name: &str, rows: &[(&str, &str, usize, &str)]) {
         assert_eq!(line.model, *model, "{value} in {footprint}: {line:?}");
         assert!(matches!(line.status, Status::Modelled | Status::Assumed), "{line:?}");
         let spec = loaded.spec.parts.iter().find(|part| part.reference == reference).unwrap();
-        assert!(parts::model(spec).is_some(), "{value}: no model called {model} for {:?}", spec.params);
+        assert!(linked::model(spec).is_some(), "{value}: no model called {model} for {:?}", spec.params);
     }
-    let fabric = Fabric::new(&loaded.spec, parts::model).unwrap();
+    let fabric = Fabric::new(&loaded.spec, linked::model).unwrap();
     let wrong: Vec<_> = fabric.findings().iter().filter(|f| f.kind == board::Kind::Library).collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
 }

@@ -16,4 +16,4 @@ serde_json.workspace = true
 [dev-dependencies]
 linux.workspace = true
 library.workspace = true
-parts.workspace = true
+linked.workspace = true

@@ -20,6 +20,7 @@ fn chips_become_serial_ports() {
     let host = [("VBUS", "VBUS2"), ("DP", "DP2"), ("DM", "DM2"), ("GND", "GND")];
     let mut second = part("PC2", "UsbHost", &json!({}), &host);
     second.external = true;
+    linked::register();
     let library = library::Library::built_in().expect("library");
     let cp2102 = serde_json::Value::Object(library.entry("cp2102").expect("entry").defaults());
     let extra = vec![part("U7", "UsbSerial", &cp2102, &bridge), second, part("U8", "VirtualPort", &json!({}), &[("X", "GND")])];
