@@ -20,12 +20,15 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     if !host::IN_BROWSER && hold.double_clicked() {
         larger(ui);
     }
+    let end = bar.right() - at_the_right(app, ui);
     ui.horizontal_centered(|ui| {
         crate::menus::main(app, ui);
-        name(app, ui);
+        name(app, ui, end);
         if app.board.is_some() {
-            time(app, ui);
-            crate::middle::tabs(app, ui);
+            time(app, ui, end);
+            if ui.cursor().left() + TABS <= end {
+                crate::middle::tabs(app, ui);
+            }
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             // a page has those of its browser
@@ -54,18 +57,31 @@ fn window(ui: &mut Ui) {
         ui.send_viewport_cmd(ViewportCommand::Minimized(true));
     }
 }
+
+/// Points that the words for board and schematic take, and what stands before them at most.
+const TABS: f32 = 226.0;
+const TIME: f32 = 150.0;
+/// What the buttons and plugs at the right take. In a narrow window everything at the left ends before that.
+fn at_the_right(app: &App, ui: &Ui) -> f32 {
+    let Some(board) = &app.board else { return 120.0 };
+    let plugs = board.main_plugs();
+    let words = plugs.iter().map(|plug| main_plug_name(plug, plugs.len() > 1));
+    let wide = words.map(|text| ui.painter().layout_no_wrap(text, theme::text(), egui::Color32::WHITE).size().x + 46.0);
+    166.0 + wide.sum::<f32>()
+}
 fn larger(ui: &Ui) {
     let is_large = ui.input(|input| input.viewport().maximized.unwrap_or(false));
     ui.send_viewport_cmd(ViewportCommand::Maximized(!is_large));
 }
 
 /// The board's name opens the last boards, and what is done to this one as a whole.
-fn name(app: &mut App, ui: &mut Ui) {
+fn name(app: &mut App, ui: &mut Ui, end: f32) {
     let name = app.board.as_ref().map_or_else(|| "boardsim".to_owned(), |board| board.name.clone());
     let button = ui.add(Button::new(RichText::new(&name).font(theme::strong())));
     button.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{name}: other boards, switch off")));
     icons::focus_ring(ui, &button);
-    if app.board.as_ref().is_some_and(|board| board.project.is_none()) {
+    let has_room = ui.cursor().left() + 80.0 + TIME + TABS <= end;
+    if has_room && app.board.as_ref().is_some_and(|board| board.project.is_none()) {
         let text = dim(ui, "not saved");
         ui.label(text)
             .on_hover_text("This board is only looked at. Its menu can make it a project, which keeps everything about it.");
@@ -116,7 +132,7 @@ fn entry(app: &App, ui: &mut Ui, action: Action) -> bool {
 }
 
 /// Run or pause, what has passed on the board, and how fast.
-fn time(app: &mut App, ui: &mut Ui) {
+fn time(app: &mut App, ui: &mut Ui, end: f32) {
     let c = theme::of(ui);
     let now = app.now.clone();
     let (icon, says) = if now.running { (Icon::Pause, "Pause") } else { (Icon::Run, "Run") };
@@ -125,7 +141,7 @@ fn time(app: &mut App, ui: &mut Ui) {
         app.act(Action::RunPause, true);
     }
     ui.label(RichText::new(clock(now.ns, now.running)).font(theme::mono())).on_hover_text("What has passed on the board");
-    if now.running && now.ratio > 0.0 {
+    if now.running && now.ratio > 0.0 && ui.cursor().left() + 60.0 + TABS <= end {
         let wanted = now.speed.unwrap_or(f64::INFINITY);
         let is_slow = now.ratio < 0.9 * wanted && now.speed.is_some();
         let text = if (now.ratio - 1.0).abs() < 0.03 { "1×".to_owned() } else { format!("{:.2}×", now.ratio) };
