@@ -488,6 +488,9 @@ impl UsbFunction for Ftdi {
     fn attached(&self) -> bool {
         self.linked
     }
+    fn is_high_speed(&self) -> bool {
+        self.identity.is_high_speed()
+    }
     fn control(&mut self, setup: [u8; 8], _data: &[u8]) -> Control {
         match self.identity.answer(setup, self.configured) {
             Reply::Now(control) => control,

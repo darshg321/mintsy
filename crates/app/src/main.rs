@@ -15,6 +15,7 @@ mod http;
 mod knobs;
 mod machine;
 mod motion;
+mod plug;
 mod record;
 mod runner;
 mod selftest;
@@ -147,6 +148,16 @@ enum Command {
         #[arg(last = true)]
         program: Vec<OsString>,
     },
+    /// Run a board and plug its USB devices into this computer, for every program on it, until Ctrl-C
+    Plug {
+        #[command(flatten)]
+        board: Board,
+    },
+    /// Print the commands that an administrator runs once for something that needs more rights
+    Setup {
+        #[command(subcommand)]
+        what: SetupAction,
+    },
     /// Record signals to a VCD file for PulseView or GTKWave
     Trace {
         #[command(flatten)]
@@ -181,6 +192,12 @@ enum Command {
 }
 
 #[derive(Subcommand)]
+enum SetupAction {
+    /// To plug the USB devices of a board into this computer
+    Usb,
+}
+
+#[derive(Subcommand)]
 enum PartsAction {
     /// Show everything about a part: datasheet, rules, and what is not simulated
     Show {
@@ -204,6 +221,8 @@ fn run(command: Command) -> Result<ExitCode, String> {
             let options = ::usb::exec::Options { after, real_time: speed == Speed::Real };
             exec::run(&board.board, &board.faults, !blank, options, program)
         }
+        Command::Plug { board } => plug::run(&board.board, &board.faults),
+        Command::Setup { what: SetupAction::Usb } => plug::print_setup(),
         Command::Trace { board, seconds, after, output, nets } => record::trace(&board.target()?, &nets, after, seconds, &output),
         Command::Video { board, png, seconds, camera, fake } => {
             record::video(&board.target()?, seconds, camera.as_deref(), &png, fake)

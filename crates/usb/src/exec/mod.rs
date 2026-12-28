@@ -9,6 +9,7 @@ mod files;
 mod tty;
 mod usbfs;
 
+use crate::pace::{AHEAD, Pace};
 use crate::{Board, Computer, FRAME};
 use board::Ns;
 use caller::{Caller, long};
@@ -20,7 +21,6 @@ use std::os::unix::fs::MetadataExt;
 use std::process::{Child, Command, ExitStatus};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::time::{Duration, Instant};
 use tty::Tty;
 use usbfs::{Context, Handle};
 
@@ -28,10 +28,6 @@ use usbfs::{Context, Handle};
 const TERMINALS: usize = 32;
 /// How long the board runs at a time while no program uses a device.
 const QUIET: Ns = 1_000_000;
-/// The board may be this much ahead of the clock on the wall before it waits.
-const AHEAD: Duration = Duration::from_millis(1);
-/// When it is further behind than this, the lost time is given up.
-const BEHIND: Duration = Duration::from_millis(20);
 /// A read that found nothing for this long is one that listens. It is no reason to hurry.
 const LISTENING: Ns = 50_000_000;
 /// What is still in the buffers when the program ends has this long to go out.
@@ -386,26 +382,4 @@ fn sleep_time(call: &Call) -> Option<Ns> {
         return Some(time.saturating_sub(linux::clock(call.args[0] as i32)?));
     }
     Some(time)
-}
-
-/// Keeps the board from running ahead of the clock on the wall.
-struct Pace {
-    start: Instant,
-    start_ns: Ns,
-}
-
-impl Pace {
-    fn new(now: Ns) -> Self {
-        Self { start: Instant::now(), start_ns: now }
-    }
-    /// How long to wait, if at all.
-    fn ahead(&mut self, now: Ns, hurry: bool) -> Option<Duration> {
-        let (board, wall) = (Duration::from_nanos(now - self.start_ns), self.start.elapsed());
-        // time that was saved or lost is not made up for later
-        if (hurry && board > wall) || wall > board + BEHIND {
-            *self = Self::new(now);
-            return None;
-        }
-        board.checked_sub(wall).filter(|ahead| *ahead > AHEAD)
-    }
 }
