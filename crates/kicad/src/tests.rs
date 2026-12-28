@@ -129,7 +129,9 @@ fn datasheet_beats_a_wrong_symbol() {
     let result = identified(&part("U2", "W25Q128JVSIQ", "x:W25Q128", "x:SOIC-8", &pads));
     let pins = result.part.unwrap().pins;
     assert_eq!((pins[1].name.as_str(), pins[4].name.as_str()), ("DO", "DI"));
-    assert_eq!(result.findings.iter().map(|f| f.kind.name()).collect::<Vec<_>>(), ["library"; 2]);
+    let [finding] = &result.findings[..] else { panic!("{:?}", result.findings) };
+    let pads: Vec<&str> = finding.evidence.iter().map(|evidence| evidence.what.as_str()).collect();
+    assert_eq!((finding.kind.name(), finding.severity, pads), ("library", Severity::Error, vec!["pad 2", "pad 5"]));
 }
 
 #[test]
@@ -187,7 +189,8 @@ fn a_symbol_with_other_pins_than_the_datasheet_is_found() {
         [("2N7002", "Device:Q_NMOS_GDS", gds), ("AO3401A", "Device:Q_PMOS_GDS", gds), ("MMBT3904", "Own:NPN", cbe)]
     {
         let found = identified(&part("Q1", value, symbol, sot, pads));
-        assert!(found.findings.iter().any(|finding| finding.message.contains("pad 2")), "{value}: {:?}", found.findings);
+        let evidence = || found.findings.iter().flat_map(|finding| &finding.evidence);
+        assert!(evidence().any(|evidence| evidence.what == "pad 2"), "{value}: {:?}", found.findings);
     }
     // two pins: KiCad's footprints have the band at pad 1
     let (right, reversed): (Pads, Pads) = (&[("1", "K", "A"), ("2", "A", "B")], &[("1", "A", "A"), ("2", "K", "B")]);
@@ -198,7 +201,7 @@ fn a_symbol_with_other_pins_than_the_datasheet_is_found() {
         ("LED", "Own:LED", "LED_SMD:LED_0603_1608Metric"),
     ] {
         let findings = |pads| identified(&part("D1", value, symbol, footprint, pads)).findings;
-        assert_eq!((findings(right).len(), findings(reversed).len()), (0, 2), "{value}: {:?}", findings(reversed));
+        assert_eq!((findings(right).len(), findings(reversed).len()), (0, 1), "{value}: {:?}", findings(reversed));
     }
     let gsd: Pads = &[("1", "G", "A"), ("2", "S", "B"), ("3", "D", "C")];
     assert_eq!(identified(&part("Q1", "2N7002", "Device:Q_NMOS_GSD", sot, gsd)).findings, [] as [board::Finding; 0]);
@@ -537,4 +540,107 @@ fn the_value_beats_the_name_of_the_symbol() {
     assert_eq!(model("LMV331", "Amplifier:LMV321"), "Comparator");
     // a value that says nothing leaves it to the symbol
     assert_eq!(model("comparator", "Amplifier:LMV331"), "Comparator");
+}
+
+fn said(found: &Identified) -> Vec<(Severity, &str)> {
+    found.findings.iter().map(|finding| (finding.severity, finding.message.as_str())).collect()
+}
+
+/// Many flash chips are drawn with the symbol of another size. What was ordered counts too, and a contradiction is said.
+#[test]
+fn value_and_order_number_beat_the_symbol() {
+    let flash = |value: &str, fields: &[(&str, &str)]| {
+        let mut component = part("U2", value, "Memory_Flash:W25Q128JVS", "x:SOIC-8", FLASH);
+        component.fields = fields.iter().map(|(name, text)| ((*name).to_owned(), (*text).to_owned())).collect();
+        identified(&component)
+    };
+    let small = flash("W25Q16JVUXIQ", &[]);
+    assert_eq!(small.coverage.entry, "w25q16");
+    assert_eq!(small.part.as_ref().unwrap().param_f64("capacity_kb", 0.0), 2048.0);
+    let [(Severity::Info, text)] = said(&small)[..] else { panic!("{:?}", small.findings) };
+    assert!(text.contains("W25Q16JVUXIQ") && text.contains("W25Q128JVS"), "{text}");
+    // a value that names no part leaves it to the order number, and that to the symbol
+    assert_eq!(flash("Flash", &[("MPN", "W25Q32JVSSIQ")]).coverage.entry, "w25q32");
+    let plain = flash("Flash", &[]);
+    assert_eq!((plain.coverage.entry.as_str(), said(&plain).len()), ("w25q128", 0));
+    let same = flash("W25Q128JVSIQ", &[("MPN", "W25Q128JVSIQ TR"), ("Substitution", "W25Q64JVSSIQ")]);
+    assert_eq!((same.coverage.entry.as_str(), said(&same).len()), ("w25q128", 0));
+    let ordered = flash("W25Q128JVSIQ", &[("LCSC", "C179173"), ("MPN", "W25Q64JVSSIQ")]);
+    assert!(matches!(said(&ordered)[..], [(Severity::Warning, _)]), "{:?}", ordered.findings);
+    // an order number that says more than the value belongs to it
+    let long = part("U1", "ESP32-S3-WROOM-1", "x:ESP32-S3-WROOM-1", "", &[("1", "GND", "GND"), ("2", "3V3", "+3V3")]);
+    let long = Component { fields: BTreeMap::from([("MPN".to_owned(), "ESP32-S3-WROOM-1-N16R8".to_owned())]), ..long };
+    let texts: Vec<&str> = identify::ids(&long).collect();
+    assert_eq!(texts, ["ESP32-S3-WROOM-1-N16R8", "ESP32-S3-WROOM-1", "ESP32-S3-WROOM-1"]);
+}
+
+/// An 8-bit level shifter in a package of 3.5 x 5.5 mm: the pads of its relative with two DIR pins are others, and so are those of the
+/// 2 x 4 mm package. TI SCES584 and SCES517, tables of pins.
+#[test]
+fn a_level_shifter_has_the_pins_of_its_own_package() {
+    let names = "VCCA DIR A1 A2 A3 A4 A5 A6 A7 A8 GND GND GND B8 B7 B6 B5 B4 B3 B2 B1 ~{OE} VCCB VCCB GND";
+    let pads: Vec<(String, &str)> = names.split(' ').enumerate().map(|(at, name)| ((at + 1).to_string(), name)).collect();
+    let pads: Vec<(&str, &str, &str)> = pads.iter().map(|(number, name)| (number.as_str(), *name, *name)).collect();
+    let footprint = "Own:DHVQFN24_L5.5-W3.5-P0.50-BL-EP";
+    let found = identified(&part("U10", "74LVC8245", "Logic_LevelTranslator:SN74AVC8T245PW", footprint, &pads));
+    let chip = found.part.as_ref().unwrap();
+    let roles: Vec<&str> = chip.pins.iter().map(|pin| pin.name.as_str()).collect();
+    assert_eq!((&roles[..4], &roles[20..24]), (&["VCCA", "DIR", "A1", "A2"][..], &["B1", "OE", "VCCB", "VCCB"][..]));
+    // the family of the value: an AVC chip would not survive 5 V
+    assert_eq!(chip.param_str("family", ""), "LVC1G");
+    assert!(chip.params["supply"][1].as_f64().unwrap() >= 5.5, "{:?}", chip.params["supply"]);
+    let [(Severity::Info, text)] = said(&found)[..] else { panic!("{:?}", found.findings) };
+    assert!(text.contains("74LVC8245") && text.contains("SN74AVC8T245PW"), "{text}");
+    // the one with two DIR pins, in its two packages
+    let other = part("U1", "SN74AXC8T245", "x:SN74AXC8T245", "Package_DFN_QFN:Texas_RJW_UQFN-24", &pads);
+    assert!(matches!(said(&identified(&other))[..], [(Severity::Error, _)]), "a symbol with the pins of the other package");
+}
+
+/// A footprint with a name of somebody's own: then the pins of the symbol tell which package it is.
+#[test]
+fn an_unknown_footprint_is_the_package_with_the_pins_of_the_symbol() {
+    let names: Pads =
+        &[("1", "VCCA", "A"), ("2", "GND", "B"), ("3", "A", "C"), ("4", "B", "D"), ("5", "DIR", "E"), ("6", "VCCB", "F")];
+    let found = identified(&part("U1", "SN74LVC1T45", "x:SN74LVC1T45", "Own:HAND_SOLDERED", names));
+    let roles: Vec<String> = found.part.as_ref().unwrap().pins.iter().map(|pin| pin.name.clone()).collect();
+    assert_eq!((roles.join(" ").as_str(), said(&found)), ("VCCA GND A1 B1 DIR VCCB", vec![]));
+    // no package has these pins
+    let mut wrong = names.to_vec();
+    (wrong[0].1, wrong[1].1) = ("GND", "VCCA");
+    let coverage = identified(&part("U1", "SN74LVC1T45", "x:SN74LVC1T45", "Own:HAND_SOLDERED", &wrong)).coverage;
+    assert!(coverage.status == Status::Assumed && coverage.why.contains("no pinout for this footprint"), "{coverage:?}");
+}
+
+#[test]
+fn a_frequency_that_somebody_sets_needs_no_remark() {
+    let can: Pads = &[("1", "", "A"), ("2", "", "B")];
+    let crystal = |value: &str| part("Y1", value, "Device:Crystal", "Crystal:Crystal_SMD_3225", can);
+    assert_eq!(identified(&crystal("ABM3-12.000MHZ-D2Y-T")).part.unwrap().param_f64("hz", 0.0), 12e6);
+    let mut unread = identified(&crystal("FNETHE025"));
+    assert_eq!(unread.coverage.status, Status::Assumed);
+    let change = Override { params: serde_json::from_str(r#"{"hz": 25e6}"#).unwrap(), ..Override::default() };
+    override_part(&mut unread, &change, false).unwrap();
+    assert_eq!((unread.coverage.status, unread.coverage.why.as_str()), (Status::Modelled, ""));
+}
+
+fn checked(components: Vec<Component>, plugs: BTreeMap<String, Plug>) -> Vec<(Severity, String)> {
+    linked::register();
+    let harness = Harness { plugs, ..Harness::default() };
+    let built = build(Library::built_in().unwrap(), &harness, netlist(components), BTreeMap::new(), &[]).unwrap();
+    built.checks.into_iter().map(|finding| (finding.severity, finding.message)).collect()
+}
+
+/// A board with a supply of its own takes only the data from USB. Without ground nothing would arrive.
+#[test]
+fn a_usb_cable_only_for_data_is_no_mistake() {
+    let header = |pins: &[(&str, &str, &str)]| part("J9", "", "Connector_Generic:Conn_01x08", "", pins);
+    let all = [("1", "", "GND"), ("2", "", "DP"), ("3", "", "DM"), ("4", "", "GND"), ("5", "", "DP"), ("6", "", "DM")];
+    let whole = plug("UsbHost", &[("GND", &["J9.1"]), ("DP", &["J9.2"]), ("DM", &["J9.3"])]);
+    let about = |plug: &Plug| {
+        let found = checked(vec![header(&all)], BTreeMap::from([("CABLE-J9".to_owned(), plug.clone())]));
+        found.into_iter().filter(|(severity, text)| *severity == Severity::Error && text.contains("CABLE-J9")).count()
+    };
+    let mut no_ground = whole.clone();
+    no_ground.wires.remove("GND");
+    assert_eq!((about(&whole), about(&no_ground)), (0, 1));
 }

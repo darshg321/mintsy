@@ -19,6 +19,54 @@ pub fn parse_explicit(text: &str, unit: Unit) -> Option<f64> {
     explicit(&tokens(text), unit)
 }
 
+/// The frequency in the part number of a crystal or oscillator. Makers write it with its unit, "ABM3-12.000MHZ-D2Y-T", with an M
+/// for the point, "CSTNE16M0V53" and "445C25D12M00000", or without a unit but with all its decimals, "SIT8008BC-23-33E-12.000000G".
+/// Of several the one with the most decimals counts; a range like that of a programmable oscillator says nothing.
+pub fn frequency_in(text: &str) -> Option<f64> {
+    let bytes = text.as_bytes();
+    let digits = |from: usize| bytes[from..].iter().take_while(|byte| byte.is_ascii_digit()).count();
+    // decimals and frequency; none if two are written alike
+    let mut best: Option<(usize, Option<f64>)> = None;
+    let mut at = 0;
+    while at < bytes.len() {
+        let whole = digits(at);
+        if whole == 0 {
+            // ".327" in the middle of a word is no number of its own
+            at += 1;
+            continue;
+        }
+        let point = bytes.get(at + whole) == Some(&b'.');
+        let decimals = if point { digits(at + whole + 1) } else { 0 };
+        let end = at + whole + if decimals > 0 { 1 + decimals } else { 0 };
+        let rest = text.get(end..).unwrap_or_default();
+        let unit = rest.trim_start().get(..3).map_or_default(str::to_ascii_lowercase);
+        let after_m = if rest.starts_with(['M', 'm']) { digits(end + 1) } else { 0 };
+        let number =
+            |exponent: &str| text[at..end].parse().ok().and_then(|_: f64| format!("{}e{exponent}", &text[at..end]).parse().ok());
+        let hertz: Option<f64> = match unit.as_str() {
+            "mhz" => number("6"),
+            "khz" => number("3"),
+            _ if whole > 3 => None,
+            _ if decimals == 0 && after_m > 0 => format!("{}.{}e6", &text[at..end], &text[end + 1..=end + after_m]).parse().ok(),
+            _ if decimals > 1 && rest.starts_with(['M', 'm']) || decimals >= FULL => number("6"),
+            _ => None,
+        };
+        if let Some(hertz) = hertz {
+            let exact = decimals + after_m;
+            best = match best {
+                Some((other, _)) if other > exact => best,
+                Some((other, known)) if other == exact => Some((exact, known.filter(|known| *known == hertz))),
+                _ => Some((exact, Some(hertz))),
+            };
+        }
+        at = end + after_m.max(1);
+    }
+    best.and_then(|(_, hertz)| hertz).filter(|hertz| (10e3..=2e9).contains(hertz))
+}
+
+/// So many decimals has only a frequency, "12.000000": sizes and voltages in part numbers have one or two.
+const FULL: usize = 4;
+
 fn tokens(text: &str) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     let digit = |at: Option<&char>| at.is_some_and(char::is_ascii_digit);
@@ -113,6 +161,8 @@ fn bare(token: &str, unit: Unit) -> Option<f64> {
         }
         Unit::Farad if number > 0.0 && number < 1.0 => format!("{token}e-6").parse().ok(),
         Unit::Hertz if number >= 10_000.0 => Some(number),
+        // of all crystals only the one of clocks is called by its kHz alone
+        Unit::Hertz if token == "32.768" => Some(32_768.0),
         _ => None,
     }
 }
@@ -194,10 +244,38 @@ mod tests {
                 ("32.768kHz", Some(32_768.0)),
                 ("16M", Some(16e6)),
                 ("12.000 MHz", Some(12e6)),
+                ("32.768", Some(32_768.0)),
                 ("X322527MSB4SI", None),
                 ("Crystal", None),
             ],
         );
+    }
+
+    /// Order numbers of Abracon, CTS, NDK, Murata, TXC, `SiTime` and Epson.
+    #[test]
+    fn frequencies_in_part_numbers() {
+        for (text, hertz) in [
+            ("ABM3-12.000MHZ-D2Y-T", Some(12e6)),
+            ("ABS07-32.768KHZ-T", Some(32_768.0)),
+            ("445C25D12M00000", Some(12e6)),
+            ("NX3225GA-16.000M-STD-CRG-1", Some(16e6)),
+            ("CSTNE16M0V530000R0", Some(16e6)),
+            ("CSTCE8M00G52-R0", Some(8e6)),
+            ("XRCGB25M000F3M00R0", Some(25e6)),
+            ("7M-12.000MAAJ-T", Some(12e6)),
+            ("SIT8008BC-23-33E-12.000000G", Some(12e6)),
+            ("SG-8018CG 50.000000MHz", Some(50e6)),
+            ("Osc60MHz", Some(60e6)),
+            ("CRYSTAL 12.0000MHZ 8PF SMD", Some(12e6)),
+            ("programmable oscillator, 1MHz to 110MHz, 2.5x2.0mm", None),
+            ("ASE-xxxMHz", None),
+            ("Crystal_SMD_3225-4Pin_3.2x2.5mm", None),
+            ("X1E0000210128", None),
+            ("FNETHE025", None),
+            ("12µ", None),
+        ] {
+            assert_eq!(frequency_in(text), hertz, "{text}");
+        }
     }
 
     #[test]

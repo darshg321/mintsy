@@ -14,9 +14,13 @@ mod harness;
 mod identify;
 pub mod inside;
 pub mod layout;
+mod names;
 mod netlist;
 mod pairs;
 mod pcb;
+mod pinout;
+#[cfg(test)]
+mod pinout_tests;
 mod saved;
 mod sch;
 mod sexpr;
@@ -473,6 +477,12 @@ fn override_part(identified: &mut Identified, change: &Override, revalued: bool)
     for (key, value) in &change.params {
         if !(revalued && identified.from_value.contains(key)) {
             part.params.insert(key.clone(), value.clone());
+        }
+        if let Some((_, remark)) = identified.unread.take_if(|(missed, _)| missed == key) {
+            // it is known now, so there is nothing more to say about it
+            let rest: Vec<&str> = identified.coverage.why.split("; ").filter(|part| *part != remark).collect();
+            identified.coverage.status = if rest.is_empty() { Status::Modelled } else { identified.coverage.status };
+            identified.coverage.why = rest.join("; ");
         }
     }
     Ok(())

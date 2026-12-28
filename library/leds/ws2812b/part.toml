@@ -1,8 +1,9 @@
-# The order of the pads is that of the 5050 package; other packages go by the names of their symbol.
+# A WS2812B has its pads in another order in the 5050 and in the 2020 package, and an SK6812 of 5050 size has a third order. Those
+# without a pinout here go by the names of their symbol.
 name = "WS2812B"
 description = "RGB LED with a controller, driven over one wire"
 manufacturer = "Worldsemi"
-parts = ["WS2812B", "WS2812B-V5", "SK6812"]
+parts = ["WS2812B", "WS2812B-V5", "WS2812B-2020", "SK6812"]
 lcsc = ["C114586"]
 status = "tested"
 leaves_out = "transmission delay from one LED to the next, brightness and colour, the white channel of RGBW types"
@@ -20,6 +21,12 @@ GND = ["VSS"]
 DIN = ["DI", "IN"]
 DOUT = ["DO", "OUT"]
 
+[[datasheet]]
+title = "WS2812B-2020"
+revision = "V1.3"
+url = "https://cdn-shop.adafruit.com/product-files/4684/4684_WS2812B-2020_V1.3_EN.pdf"
+sha256 = "4af8693e601ffee4a361e4a6f5f6815efba0b580541a1321bbf83ed7fb090e3f"
+
 [rules]
 supply = { value = [3.5, 5.3], page = 2, source = "absolute maximum ratings, power supply voltage", quote = "+3.5~+5.3" }
 high_share = { value = 0.7, page = 3, source = "electrical characteristics, VIH", quote = "0.7VDD" }
@@ -30,7 +37,27 @@ reset_us = { value = 50, page = 4, source = "data transfer time, RES", quote = "
 channel_ma = 12
 idle_ma = 0.6
 
-[[package]]
+[[match]]
+when = [{ id = ["WS2812B-2020*"] }]
+
+[match.rules]
+supply = { value = [3.7, 5.3], datasheet = "WS2812B-2020", page = 3, source = "absolute maximum ratings, power supply voltage", quote = "+3.7~+5.3" }
+high_share = { value = 0.54, datasheet = "WS2812B-2020", page = 3, source = "electrical characteristics at 5 V, VIH", quote = "VIH 2.7V", derived = "2.7 V / 5 V = 0.54" }
+high_ns = { value = [300, 790], datasheet = "WS2812B-2020", page = 4, source = "data transfer time, T0H and T1H", quote = ["220ns~380ns", "580ns~1µs"], derived = "the middle of each range" }
+reset_us = { value = 280, datasheet = "WS2812B-2020", page = 4, source = "data transfer time, RES", quote = ">280µs" }
+
+[[match.package]]
+footprint = ["*2020*", "*2.0x2.0*"]
+datasheet = "WS2812B-2020"
+page = 2
+source = "pin function"
+quote = ["1 DO", "2 GND", "3 DI", "4 VDD"]
+pads = { 1 = "DOUT", 2 = "GND", 3 = "DIN", 4 = "VDD" }
+
+[[match]]
+when = [{ id = ["WS2812B*"] }]
+
+[[match.package]]
 footprint = ["*WS2812B*", "*5050*"]
 page = 2
 source = "pin function"

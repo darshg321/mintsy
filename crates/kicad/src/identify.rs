@@ -1,13 +1,20 @@
 //! Decides which simulation model a component is, and says so honestly in the coverage report.
 use crate::finding;
+use crate::names::{self, Says};
 use crate::netlist::Component;
 use crate::pairs;
+use crate::pinout::{self, Contradiction};
 use crate::values::{self, Unit};
-use board::{Finding, Gives, PartSpec, PinSpec, Severity};
+use board::{Finding, Gives, PartSpec, PinSpec, Severity, Story};
+use library::models::{self, Model};
 use library::pattern::{self, Captures};
-use library::{Condition, Kind, Library, Rule, ValueOf, Way, logic, models};
+use library::{Condition, Kind, Library, Package, Rule, ValueOf, Way, logic};
 use serde::Serialize;
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
+
+/// Pads in the evidence of a finding.
+const MOST_SHOWN: usize = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -45,6 +52,8 @@ pub struct Identified {
     pub part: Option<PartSpec>,
     /// Params read from the value string or part number.
     pub from_value: Vec<String>,
+    /// The param that its value should have told and did not, and what `coverage.why` says about it.
+    pub unread: Option<(&'static str, String)>,
     pub coverage: Coverage,
     pub findings: Vec<Finding>,
     /// The model that the library names for it, if that cannot be used.
@@ -57,18 +66,9 @@ pub fn identify(library: &Library, component: &Component) -> Identified {
         return without_part(component, Status::NotFitted, Kind::Chip, "marked do not populate");
     }
     let mut near_miss = None;
-    let fit = |way: &Way| library.when(way).iter().find_map(|condition| fits(condition, component));
-    let mut ways: Vec<&Way> = library.ways(ids(component)).collect();
-    // Many draw a part with the symbol of a relative: an LMV321 with that of an LMV331. What the value says comes first.
-    let by_value = |way: &&Way| !library.head_of(way).generic && fit(way).is_some_and(|(_, text)| text == 0);
-    let first = ways.iter().position(|way| fit(way).is_some());
-    if let Some(first) = first.filter(|first| fit(ways[*first]).is_some_and(|(_, text)| text > 0))
-        && let Some(better) = ways.iter().position(by_value)
-    {
-        ways[first..=better].rotate_right(1);
-    }
-    for way in ways {
-        let Some((captures, _)) = fit(way) else { continue };
+    let texts = names::texts(component);
+    let all = fitting(library, component, &texts);
+    for Fit { way, captures, at } in &all {
         let entry = &library.head_of(way).id;
         let rule = match library.rule(way) {
             Ok(rule) => rule,
@@ -81,11 +81,15 @@ pub fn identify(library: &Library, component: &Component) -> Identified {
         if let Err(why) = models::need(&rule.model) {
             return Identified { useless: Some(rule.model.clone()), ..useless(component, entry, &why) };
         }
-        match apply(library, rule, &captures, component) {
+        let captures = &logic::in_family_of(&component.value, captures);
+        match apply(library, rule, captures, component) {
             // a rule for whatever else looks like this must not hide why the right one does not fit
             Ok(identified) if near_miss.is_some() && identified.coverage.status == Status::Unmodelled => break,
             Ok(mut identified) => {
                 identified.coverage.entry.clone_from(entry);
+                if library.head_of(way).rank == 0 {
+                    identified.findings.extend(disagreement(library, component, &texts, &all, (entry, captures, *at)));
+                }
                 return identified;
             }
             Err(why) => near_miss = near_miss.or(Some(why)),
@@ -121,7 +125,7 @@ fn without_part(component: &Component, status: Status, kind: Kind, why: &str) ->
         why: why.to_owned(),
         entry: String::new(),
     };
-    Identified { part: None, from_value: Vec::new(), coverage, findings: Vec::new(), useless: None }
+    Identified { part: None, from_value: Vec::new(), unread: None, coverage, findings: Vec::new(), useless: None }
 }
 
 /// The library knows the part, but its entry or model cannot be used.
@@ -174,19 +178,99 @@ fn finish(
         entry: String::new(),
     };
     let part = PartSpec { reference, value, model, params, pins, ..PartSpec::default() };
-    Identified { part: Some(part), from_value: Vec::new(), coverage, findings: Vec::new(), useless: None }
+    Identified { part: Some(part), from_value: Vec::new(), unread: None, coverage, findings: Vec::new(), useless: None }
 }
 
 /// The strings that may hold a part number, best first.
 pub(crate) fn ids(component: &Component) -> impl Iterator<Item = &str> {
-    let symbol = component.symbol.split_once(':').map_or("", |(_, name)| name);
-    let skipped = |name: &str| matches!(name, "Datasheet" | "Description" | "Footprint") || name.starts_with("Sim.");
-    let fields = component.fields.iter().filter(move |(name, _)| !skipped(name)).map(|(_, value)| value.as_str());
-    [component.value.as_str(), symbol].into_iter().chain(fields)
+    names::texts(component).into_iter().map(|(_, text)| text)
 }
 
-/// With the place of the text in `ids` that it was: 0 for the value, and for conditions that ask for no part number.
-fn fits(condition: &Condition, component: &Component) -> Option<(Captures, usize)> {
+type Texts<'a> = [(Says, &'a str)];
+
+/// A way that fits, with what it reads in the part number, and which of the texts that was.
+struct Fit<'a> {
+    way: &'a Way,
+    captures: Captures,
+    at: usize,
+}
+
+/// Best first: real parts before whatever looks like one, and among those by the text that says it.
+fn fitting<'a>(library: &'a Library, component: &Component, texts: &Texts) -> Vec<Fit<'a>> {
+    let fit = |way: &'a Way| {
+        let found = library.when(way).iter().filter_map(|condition| fits(condition, component, texts));
+        let (captures, at) = found.min_by_key(|(_, at)| *at)?;
+        Some(Fit { way, captures, at })
+    };
+    let mut all: Vec<Fit> = library.ways(texts.iter().map(|(_, text)| *text)).filter_map(fit).collect();
+    all.sort_by_key(|fit| {
+        let rank = library.head_of(fit.way).rank;
+        (rank, if rank == 0 { fit.at } else { 0 })
+    });
+    all
+}
+
+/// Says so when the texts of a part name different parts. `chosen` is the entry it got, what was read, and in which text.
+fn disagreement(
+    library: &Library,
+    component: &Component,
+    texts: &Texts,
+    all: &[Fit],
+    (entry, captures, at): (&str, &Captures, usize),
+) -> Option<Finding> {
+    let (says, chosen) = *texts.get(at)?;
+    let name = &component.reference;
+    let called = |says: Says| match says {
+        Says::Value => "its value",
+        Says::Order => "its order number",
+        Says::Symbol | Says::Other => "its symbol",
+    };
+    let is_another = |says: Says, text: &str| {
+        let mut real = all.iter().filter(|fit| library.head_of(fit.way).rank == 0);
+        let alone = |fit: &Fit| library.when(fit.way).iter().find_map(|when| fits(when, component, &[(says, text)]));
+        let by_text = real.find_map(|fit| Some((library.head_of(fit.way), alone(fit)?.0)));
+        let by_shop = || library.heads().find(|head| head.lcsc.iter().any(|number| number == text));
+        match by_text {
+            // the family of a logic chip is often another one in the symbol, with the same pins
+            Some((head, read)) => {
+                let counts = |key: &str| says != Says::Symbol || !matches!(key, "family" | "chip");
+                let other = |(key, value): &(String, Value)| counts(key) && captures.iter().any(|(k, v)| k == key && v != value);
+                head.id != entry || read.iter().any(other)
+            }
+            None => says == Says::Order && by_shop().is_some_and(|head| head.id != entry),
+        }
+    };
+    let counts = |(at, (says, text)): &(usize, (Says, &str))| {
+        *at != chosen_at(texts, chosen) && !text.is_empty() && *says != Says::Other && is_another(*says, text)
+    };
+    let other = texts.iter().copied().enumerate().find(counts);
+    let (severity, sentence) = if let Some((_, (other, text))) = other {
+        // the wrong symbol shows in its pins, the wrong order number only when the parts are on the board
+        let severity = if other == Says::Order || says == Says::Order { Severity::Warning } else { Severity::Info };
+        let story = format!(
+            "two different parts are named for {name}: {} is {chosen}, {} {text}. It is simulated as the first",
+            called(says),
+            called(other)
+        );
+        (severity, story)
+    } else if says == Says::Symbol && names::is_another(&component.value, chosen) {
+        let story = format!(
+            "the library does not know {}, the value of {name}: it is simulated as {chosen}, its symbol",
+            component.value
+        );
+        (Severity::Info, story)
+    } else {
+        return None;
+    };
+    Some(finding(severity, board::Kind::Library, &[name], &[], sentence))
+}
+
+fn chosen_at(texts: &Texts, chosen: &str) -> usize {
+    texts.iter().position(|(_, text)| *text == chosen).unwrap_or(usize::MAX)
+}
+
+/// With the place in `texts` of the one that it was. A condition that asks for no part number goes by the symbol.
+fn fits(condition: &Condition, component: &Component, texts: &Texts) -> Option<(Captures, usize)> {
     let any = |patterns: &[String], text: &str| patterns.iter().any(|p| pattern::matches(p, text).is_some());
     let name = component.reference.rsplit(crate::inside::MARK).next().unwrap_or_default();
     let letters = name.trim_end_matches(|c: char| c.is_ascii_digit());
@@ -201,14 +285,15 @@ fn fits(condition: &Condition, component: &Component) -> Option<(Captures, usize
     if !holds {
         return None;
     }
-    if !condition.logic.is_empty() {
-        return ids(component).enumerate().find_map(|(at, text)| Some((logic::matches(&condition.logic, text)?, at)));
+    if condition.id.is_empty() && condition.logic.is_empty() {
+        let symbol = texts.iter().position(|(says, _)| *says == Says::Symbol);
+        return Some((Captures::new(), symbol.unwrap_or(texts.len())));
     }
-    if condition.id.is_empty() {
-        return Some((Captures::new(), 0));
-    }
-    let holds = |text: &str| condition.id.iter().find_map(|p| pattern::matches(p, text));
-    ids(component).enumerate().find_map(|(at, text)| Some((holds(text)?, at)))
+    let named = |text: &str| condition.id.iter().find_map(|p| pattern::matches(p, text));
+    texts.iter().enumerate().find_map(|(at, (_, text))| {
+        let captures = if condition.logic.is_empty() { named(text)? } else { logic::matches(&condition.logic, text)? };
+        (condition.id.is_empty() || named(text).is_some()).then_some((captures, at))
+    })
 }
 
 /// Builds the part, or says why this rule cannot be used after all.
@@ -217,58 +302,18 @@ fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Compon
     if model.name == "Unmodelled" {
         return Ok(unmodelled(component, rule.note.clone().unwrap_or_default()));
     }
-    let package =
-        rule.package.iter().find(|package| package.footprint.iter().any(|p| pattern::matches(p, &component.footprint).is_some()));
     let ends = match (model.name == "ResistorPack").then(|| pairs::of(component)) {
         Some(None) => return Err("looks like an array of resistors, but which pads belong together is not known".to_owned()),
         Some(Some(ends)) => Some(ends),
         None => None,
     };
-    let mut pins = Vec::with_capacity(component.pins.len());
-    let mut nameless = Vec::new();
-    let mut findings = Vec::new();
-    for pin in &component.pins {
-        let by_symbol = if rule.by_pad { None } else { role_of(rule, model.roles, &pin.function) };
-        let by_datasheet = package.and_then(|package| package.pads.get(&pin.number)).cloned();
-        // CBUS3 of an FT232R is also its PWREN: the entry knows both names
-        let is_same = |datasheet: &String| {
-            let names = rule.functions.get(datasheet).into_iter().flatten();
-            names.into_iter().any(|name| pattern::matches(name, &clean(&pin.function)).is_some())
-        };
-        if let (Some(symbol), Some(datasheet)) = (&by_symbol, &by_datasheet)
-            && symbol != datasheet
-            && !is_same(datasheet)
-        {
-            findings.push(finding(
-                Severity::Error,
-                board::Kind::Library,
-                &[&component.reference],
-                &[],
-                format!(
-                    "{} pad {} is {datasheet} on the {} in this package, but the schematic symbol calls it {}. \
-                         The simulation follows the datasheet.",
-                    component.reference, pin.number, component.value, pin.function
-                ),
-            ));
-        }
-        // A pin with a name we do not know is not what its pad number suggests: pad 1 of a crystal is OSC1, but
-        // the "EN" on pad 1 of a powered oscillator is not. Two-pin parts leave no room for that mistake.
-        let unnamed = pin.function.is_empty() || pin.function == pin.number || component.pins.len() == 2;
-        let by_datasheet = by_datasheet.or_else(|| ends.as_ref()?.0.get(&pin.number).cloned());
-        let role = by_datasheet.or(by_symbol).or_else(|| rule.pads.get(&pin.number).filter(|_| unnamed).cloned());
-        let name = role.unwrap_or_else(|| {
-            let plain = clean(&pin.function);
-            let harmless = model.roles.is_empty() || matches!(plain.as_str(), "EP" | "EH" | "NC" | "PAD");
-            if model.numbered_io && !harmless {
-                return pin.number.clone();
-            }
-            if !harmless {
-                nameless.push(pin.number.as_str());
-            }
-            if plain.is_empty() || model.roles.is_empty() { pin.number.clone() } else { plain }
-        });
-        pins.push(PinSpec { number: pin.number.clone(), name, net: pin.net.clone() });
-    }
+    let named = |package| name_pins(rule, model, component, package, ends.as_ref().map(|(ends, _)| ends));
+    let by_footprint = package_of(rule, component);
+    // everybody names footprints as he likes: then it is the package with the pins of the symbol
+    let by_symbol = || rule.package.iter().map(|package| named(Some(package))).find(|named| named.fits(component));
+    let found = if by_footprint.is_some() { Some(named(by_footprint)) } else { by_symbol() };
+    let is_open = found.is_none() && !rule.package.is_empty();
+    let NamedPins { pins, nameless, wrong } = found.unwrap_or_else(|| named(None));
     let missing: Vec<_> = model.required.iter().copied().filter(|role| !pins.iter().any(|pin| pin.name == *role)).collect();
     if !missing.is_empty() {
         return Err(format!("looks like {}, but no pad could be matched to {}", model.name, missing.join(", ")));
@@ -281,7 +326,11 @@ fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Compon
     {
         params.insert("color".to_owned(), color.into());
     }
-    let mut why: Vec<String> = [&rule.note, &rule.assumed, &unread].into_iter().flatten().cloned().collect();
+    let missed = unread.as_ref().map(|(_, text)| text);
+    let mut why: Vec<String> = [rule.note.as_ref(), rule.assumed.as_ref(), missed].into_iter().flatten().cloned().collect();
+    if is_open {
+        why.push("the library has no pinout for this footprint: the pins are taken as they are drawn".to_owned());
+    }
     if ends.is_some_and(|(_, is_guess)| is_guess) {
         why.push("pads that face each other are taken as one resistor".to_owned());
     }
@@ -292,13 +341,114 @@ fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Compon
     }
     let status = match rule.kind {
         Kind::Mechanical => Status::Mechanical,
-        _ if rule.assumed.is_some() || unread.is_some() => Status::Assumed,
+        _ if rule.assumed.is_some() || unread.is_some() || is_open => Status::Assumed,
         _ => Status::Modelled,
     };
     let mut identified = finish(component, model.name, rule.kind, status, why.join("; "), params, pins);
-    identified.from_value = from_value;
-    identified.findings = findings;
+    (identified.from_value, identified.unread) = (from_value, unread);
+    identified.findings.extend(contradiction(component, &wrong));
     Ok(identified)
+}
+
+/// The pinout for the footprint. Patterns like "*QFN*" fit several packages; then the number of pads tells which one it is.
+fn package_of<'a>(rule: &'a Rule, component: &Component) -> Option<&'a Package> {
+    let fits = |package: &&Package| package.footprint.iter().any(|p| pattern::matches(p, &component.footprint).is_some());
+    let differs = |package: &&Package| {
+        let missing = component.pins.iter().filter(|pin| !package.pads.contains_key(&pin.number)).count();
+        let more = package.pads.keys().filter(|pad| component.pins.iter().all(|pin| pin.number != **pad)).count();
+        (missing, more)
+    };
+    rule.package.iter().filter(fits).min_by_key(differs)
+}
+
+/// The pads of a part by their roles.
+struct NamedPins {
+    pins: Vec<PinSpec>,
+    /// Pads without a role.
+    nameless: Vec<String>,
+    /// Where the symbol says something else.
+    wrong: Vec<Contradiction>,
+}
+
+impl NamedPins {
+    /// The symbol gives most pads the same name, and none another one. A name like "A" for a pad called A1 is neither.
+    fn fits(&self, component: &Component) -> bool {
+        let named = |(drawn, pin): (&crate::netlist::Pin, &PinSpec)| pinout::is_same(&drawn.function, &pin.name);
+        let same = component.pins.iter().zip(&self.pins).filter(|pair| named(*pair)).count();
+        self.wrong.is_empty() && same > 2 && same * 2 > component.pins.len()
+    }
+}
+
+fn name_pins(
+    rule: &Rule,
+    model: &Model,
+    component: &Component,
+    package: Option<&Package>,
+    ends: Option<&BTreeMap<String, String>>,
+) -> NamedPins {
+    let mut pins = Vec::with_capacity(component.pins.len());
+    let mut nameless = Vec::new();
+    let mut wrong = Vec::new();
+    for pin in &component.pins {
+        let by_symbol = if rule.by_pad { None } else { role_of(rule, model.roles, &pin.function) };
+        let by_datasheet = package.and_then(|package| package.pads.get(&pin.number)).cloned();
+        // CBUS3 of an FT232R is also its PWREN: the entry knows both names
+        let is_same = |datasheet: &String| {
+            let names = rule.functions.get(datasheet).into_iter().flatten();
+            names.into_iter().any(|name| pattern::matches(name, &clean(&pin.function)).is_some())
+        };
+        if let (Some(symbol), Some(datasheet)) = (&by_symbol, &by_datasheet)
+            && symbol != datasheet
+            && !is_same(datasheet)
+        {
+            wrong.push(Contradiction { pad: pin.number.clone(), symbol: pin.function.clone(), library: datasheet.clone() });
+        }
+        // A pin with a name we do not know is not what its pad number suggests: pad 1 of a crystal is OSC1, but
+        // the "EN" on pad 1 of a powered oscillator is not. Two-pin parts leave no room for that mistake.
+        let unnamed = pin.function.is_empty() || pin.function == pin.number || component.pins.len() == 2;
+        let by_datasheet = by_datasheet.or_else(|| ends?.get(&pin.number).cloned());
+        let role = by_datasheet.or(by_symbol).or_else(|| rule.pads.get(&pin.number).filter(|_| unnamed).cloned());
+        let name = role.unwrap_or_else(|| {
+            let plain = clean(&pin.function);
+            let harmless = model.roles.is_empty() || matches!(plain.as_str(), "EP" | "EH" | "NC" | "PAD");
+            if model.numbered_io && !harmless {
+                return pin.number.clone();
+            }
+            if !harmless {
+                nameless.push(pin.number.clone());
+            }
+            if plain.is_empty() || model.roles.is_empty() { pin.number.clone() } else { plain }
+        });
+        pins.push(PinSpec { number: pin.number.clone(), name, net: pin.net.clone() });
+    }
+    let drawn: Vec<(&str, &str)> = component.pins.iter().map(|pin| (pin.number.as_str(), pin.function.as_str())).collect();
+    for more in pinout::contradictions(&drawn, &pins, &rule.functions) {
+        if wrong.iter().all(|known| known.pad != more.pad) {
+            wrong.push(more);
+        }
+    }
+    NamedPins { pins, nameless, wrong }
+}
+
+/// One of the two has the pinout of another part or package, and which one it is cannot be known here.
+fn contradiction(component: &Component, wrong: &[Contradiction]) -> Option<Finding> {
+    let first = wrong.first()?;
+    let name = &component.reference;
+    let more = match wrong.len() - 1 {
+        0 => String::new(),
+        1 => ", and one more pad differs".to_owned(),
+        count => format!(", and {count} more pads differ"),
+    };
+    let sentence = format!(
+        "the symbol of {name} and the library do not agree about its pins: pad {} is {} in the symbol and {} on the {} in this \
+         package{more}. The simulation follows the library",
+        first.pad, first.symbol, first.library, component.value
+    );
+    let shown = wrong.iter().take(MOST_SHOWN);
+    let story = shown.fold(Story::new(sentence), |story, w| {
+        story.shows(format!("pad {}", w.pad), format!("{} in the symbol, {} in the library", w.symbol, w.library))
+    });
+    Some(Finding::new(Severity::Error, board::Kind::Library, &[name], &[], story))
 }
 
 /// The colour of an LED, from a word in its value, symbol or fields: "GRN", "`LED_GREEN`", "green 0603". `None` where two are named.
@@ -320,7 +470,7 @@ fn color_of(component: &Component) -> Option<&'static str> {
     })?
 }
 
-type Params = (Map<String, Value>, Vec<String>, Option<String>);
+type Params = (Map<String, Value>, Vec<String>, Option<(&'static str, String)>);
 
 fn params(library: &Library, rule: &Rule, captures: &Captures, component: &Component) -> Result<Params, String> {
     let mut params = library.params(rule, captures);
@@ -335,13 +485,20 @@ fn params(library: &Library, rule: &Rule, captures: &Captures, component: &Compo
     };
     let anywhere =
         |unit| ids(component).chain([component.description.as_str()]).find_map(|text| values::parse_explicit(text, unit));
-    match values::parse(&component.value, unit).or_else(|| anywhere(unit)) {
+    // a crystal is often called by its order number, and more often has one in a field
+    let in_number = |text: &str| values::frequency_in(text).filter(|_| unit == Unit::Hertz);
+    let in_value = values::parse(&component.value, unit).or_else(|| in_number(&component.value));
+    let elsewhere = || {
+        let mut texts = ids(component).chain([component.description.as_str()]);
+        if unit == Unit::Hertz { texts.find_map(in_number) } else { anywhere(unit) }
+    };
+    match in_value.or_else(elsewhere) {
         Some(number) => {
             params.insert(key.to_owned(), number.into());
             from_value.push(key.to_owned());
         }
         None => match &rule.value_optional {
-            Some(text) => unread = Some(format!("cannot read '{}': {text}", component.value)),
+            Some(text) => unread = Some((key, format!("cannot read '{}': {text}", component.value))),
             None => return Err(format!("value '{}' is not understood", component.value)),
         },
     }
