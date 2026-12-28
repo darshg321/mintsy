@@ -73,6 +73,8 @@ pub(crate) struct Charge {
     state: State,
     /// Supplies at the other end of resistors on this wire, and its own if that is not ground.
     pub supplies: Vec<u32>,
+    /// Parts on this wire that want power.
+    pub chips: Vec<u32>,
 }
 
 impl Charge {
@@ -88,8 +90,17 @@ impl Charge {
                 _ => continue,
             };
             let farads = part.param_f64("farads", 0.0);
-            let new =
-                Self { farads: 0.0, wire, rail, branch: None, volts: 0.0, emf: 0.0, state: State::Empty, supplies: Vec::new() };
+            let new = Self {
+                farads: 0.0,
+                wire,
+                rail,
+                branch: None,
+                volts: 0.0,
+                emf: 0.0,
+                state: State::Empty,
+                supplies: vec![],
+                chips: vec![],
+            };
             wires.entry(core.net(wire)).or_insert((PartId(index as u32), new)).1.farads += farads;
         }
         for (a, b, _) in &core.crystals {
@@ -106,12 +117,11 @@ impl Charge {
             charge.supplies = beyond.chain([core.net(charge.rail)]).filter(is_fed).collect();
             charge.supplies.sort_unstable();
             charge.supplies.dedup();
+            let parts = core.pins.iter().filter(|pin| pin.net == wire).map(|pin| pin.part.0);
+            charge.chips = parts.filter(|part| !core.part_info[*part as usize].rails.is_empty()).collect();
+            charge.chips.dedup();
         }
         charges
-    }
-
-    pub fn net(&self, core: &Core) -> u32 {
-        core.net(self.wire)
     }
 
     fn put(&mut self, ctx: &mut Ctx, emf: f64) {
@@ -189,8 +199,10 @@ impl Charge {
         match self.state {
             State::Retired => {}
             State::Empty => {
-                let has_supplies = self.supplies.iter().all(|net| ctx.core.solver.is_stiff(*net));
-                if ctx.volts(self.wire).is_some() && has_supplies {
+                // what comes from other capacitors while the board is dark charges nothing
+                let is_fed = self.supplies.iter().all(|net| ctx.core.solver.is_stiff(*net))
+                    && self.chips.iter().all(|part| ctx.core.part_info[*part as usize].powered);
+                if is_fed && ctx.volts(self.wire).is_some() {
                     // with the charge it has, which moves the wire and brings us back here
                     self.state = State::Known { source: Source { volts: self.volts, ohms: NOTHING_OHMS }, since: at, amps: 0.0 };
                     self.put(ctx, self.volts);
@@ -240,8 +252,11 @@ impl Part for Charge {
     fn settle(&mut self, ctx: &mut Ctx) {
         self.look(ctx);
     }
-    /// Called with `false` when a supply behind the wire is gone or a chip on it has none any more.
+    /// A supply behind the wire is gone, or a chip on it has lost its power or has it back.
     fn on_power(&mut self, ctx: &mut Ctx, on: bool) {
+        if on {
+            self.look(ctx);
+        }
         if let (false, Some(branch), State::Known { .. } | State::Measuring { .. }) = (on, self.branch, self.state) {
             (self.state, self.volts) = (State::Empty, 0.0);
             ctx.cancel(MOVE);

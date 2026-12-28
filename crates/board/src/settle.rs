@@ -86,7 +86,7 @@ impl Fabric {
                     self.give_up_voltages();
                 }
                 while let Some(net) = self.core.solver.softened.pop() {
-                    self.drop_charges(net, true);
+                    self.drop_charges(net);
                 }
                 while let Some(net) = self.core.solver.next_changed() {
                     self.moved.push(net);
@@ -182,12 +182,16 @@ impl Fabric {
         }
     }
 
-    /// The capacitors on signal wires that hang on this supply net, or on wires of this part, do not feed what has no power.
-    fn drop_charges(&mut self, at: u32, is_net: bool) {
-        let on = |core: &Core| if is_net { core.charges_by_supply.range(at) } else { core.charges_by_part.range(at) };
-        for index in on(&self.core) {
-            let lists = if is_net { &self.core.charges_by_supply } else { &self.core.charges_by_part };
-            self.call(lists.at(index) as usize, |part, ctx| part.on_power(ctx, false));
+    /// The capacitors on signal wires with a pull-up to this supply net do not feed it.
+    fn drop_charges(&mut self, net: u32) {
+        for index in self.core.charges_by_supply.range(net) {
+            self.call(self.core.charges_by_supply.at(index) as usize, |part, ctx| part.on_power(ctx, false));
+        }
+    }
+    /// Neither do those on the wires of a chip feed the chip.
+    fn tell_charges(&mut self, part: u32, on: bool) {
+        for index in self.core.charges_by_part.range(part) {
+            self.call(self.core.charges_by_part.at(index) as usize, |part, ctx| part.on_power(ctx, on));
         }
     }
 
@@ -201,8 +205,8 @@ impl Fabric {
         self.core.part_info[index].lost |= !on;
         self.core.part_info[index].ran |= on;
         self.reset_bits(index);
+        self.tell_charges(index as u32, on);
         if !on {
-            self.drop_charges(index as u32, false);
             for at in 0..self.core.part_info[index].pins.len() {
                 let pin = self.core.part_info[index].pins[at];
                 self.core.queue.push_back(Command::Release { pin });
