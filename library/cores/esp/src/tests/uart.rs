@@ -243,6 +243,22 @@ fn the_other_side_holds_the_transmitter() {
     assert_eq!(rig.state("T1")["heard"], "wait");
 }
 
+/// `uart_ll_force_xoff` and `uart_ll_force_xon`, which every light sleep of ESP-IDF calls (TRM 26.4.10.2).
+#[test]
+fn the_transmitter_can_be_held() {
+    let mut rig = rig();
+    rig.write(UART1 + 0x34, 1 << 3 | 1);
+    rig.print("later");
+    rig.run(1_000_000);
+    assert_eq!(rig.state("T1")["heard"], "");
+    for value in [1, 1 << 2 | 1, 0] {
+        rig.write(UART1 + 0x34, value);
+    }
+    rig.run(1_000_000);
+    assert_eq!(rig.state("T1")["heard"], "later");
+    assert!(rig.soc.fabric.findings().is_empty());
+}
+
 /// UART0 on its usual pads needs no matrix (IO MUX function 0).
 #[test]
 fn uart0_works_after_reset() {

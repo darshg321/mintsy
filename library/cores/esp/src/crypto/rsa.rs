@@ -14,7 +14,9 @@ pub(crate) struct Rsa {
     m_dash: u32,
     length: usize,
     options: [u32; 3],
-    /// `QUERY_INTERRUPT`: the last operation is done.
+    /// `RSA_IDLE_REG`: 0 after a reset, then 1 whenever nothing is computed, which is always as an operation takes no time.
+    idle: bool,
+    /// The interrupt of the last operation, until it is cleared.
     done: bool,
     ena: bool,
 }
@@ -26,7 +28,7 @@ const X: usize = 3 * WORDS;
 
 impl Rsa {
     pub fn new() -> Self {
-        Self { memory: Box::new([0; 4 * WORDS]), m_dash: 0, length: 0, options: [1, 0, 0], done: false, ena: true }
+        Self { memory: Box::new([0; 4 * WORDS]), m_dash: 0, length: 0, options: [1, 0, 0], idle: false, done: false, ena: true }
     }
     fn put(&mut self, result: &[u32]) {
         let to = &mut self.memory[Z..Z + WORDS];
@@ -51,7 +53,7 @@ impl Rsa {
             _ => multiply(&block(X, n / 2), &block(Z + n / 2, n / 2)),
         };
         self.put(&result);
-        self.done = true;
+        (self.idle, self.done) = (true, true);
     }
 }
 
@@ -68,7 +70,7 @@ impl Soc {
             0x800 => r.m_dash,
             0x804 => r.length as u32,
             0x808 => 1, // QUERY_CLEAN: the memory is ready
-            0x818 => u32::from(r.done),
+            0x818 => u32::from(r.idle),
             0x820..=0x828 => r.options[(offset as usize - 0x820) / 4],
             0x82C => u32::from(r.ena),
             0x830 => 0x2020_0618,
@@ -111,6 +113,9 @@ mod tests {
         for (offset, value) in [(0x804, 0), (0x000, 101), (0x400, 13), (0x600, 7), (0x80C, 1)] {
             soc.write_word(&mut mem, RSA + offset, value).unwrap();
         }
+        assert_eq!(soc.read_word(&mut mem, RSA + 0x818), Ok(1));
+        // the handler of ESP-IDF clears the interrupt, and the task looks afterwards whether the unit is idle (TRM 20.7)
+        soc.write_word(&mut mem, RSA + 0x81C, 1).unwrap();
         assert_eq!(soc.read_word(&mut mem, RSA + 0x818), Ok(1));
         assert_eq!(soc.read_word(&mut mem, RSA + 0x200), Ok(7_u64.pow(13).rem_euclid(101) as u32));
         // 0xFFFFFFFF * 0xFFFFFFFF, a product of two words

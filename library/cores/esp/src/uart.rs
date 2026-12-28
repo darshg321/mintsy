@@ -56,6 +56,9 @@ const RX_TOUT_EN: u32 = 1 << 23;
 const CLKDIV: usize = 0x14;
 const CONF0: usize = 0x20;
 const CONF1: usize = 0x24;
+/// `UART_FLOW_CONF_REG`, and what holds the transmitter there: `UART_FORCE_XOFF` with `UART_SW_FLOW_CON_EN`.
+const FLOW_CONF: usize = 0x34;
+const FORCE_XOFF: u32 = 1 << 3 | 1;
 const IDLE_CONF: usize = 0x48;
 const MEM_CONF: usize = 0x60;
 const CLK_CONF: usize = 0x78;
@@ -276,9 +279,13 @@ impl Soc {
         }
     }
 
-    /// `ctsn`, or our own `rtsn` in a loop.
+    /// `UART_FORCE_XOFF` holds the transmitter: so ESP-IDF does while the chip is in light sleep. Else `ctsn`, or our own `rtsn` in a
+    /// loop.
     fn uart_may_send(&self, n: usize) -> bool {
         let u = &self.uart[n];
+        if u.reg(FLOW_CONF) & FORCE_XOFF == FORCE_XOFF {
+            return false;
+        }
         let conf = u.conf0();
         if conf & TX_FLOW_EN == 0 {
             return true;
@@ -568,14 +575,15 @@ impl Soc {
                     self.report_feature(Unit::Uart(n as u8), "IrDA");
                 }
             }
-            0x34 if value & 1 != 0 => self.report_feature(Unit::Uart(n as u8), "software flow control"),
+            // XONOFF_DEL, SEND_XON, SEND_XOFF: the characters themselves
+            FLOW_CONF if value & 0x32 != 0 => self.report_feature(Unit::Uart(n as u8), "software flow control"),
             0x4C if value & 1 != 0 => self.report_feature(Unit::Uart(n as u8), "RS485 mode"),
             // UART_RST_CORE: the transmitter and the receiver, not the registers
             CLK_CONF if value & 1 << 23 != 0 => (u.shifting, u.breaking) = (None, None),
             _ => {}
         }
         self.uart[n].watermarks();
-        if matches!(offset, CONF0 | CONF1 | MEM_CONF) {
+        if matches!(offset, CONF0 | CONF1 | MEM_CONF | FLOW_CONF) {
             self.uart_lines(mem, n);
             self.uart_load(mem, n);
         }

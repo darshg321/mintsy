@@ -4,7 +4,7 @@ description = "Wi-Fi and Bluetooth chip: one RISC-V core at 160 MHz, 400 KB of R
 manufacturer = "Espressif"
 parts = ["ESP32-C3", "ESP32-C3FN4", "ESP32-C3FH4", "ESP32-C3FH4X", "ESP32-C3FH8X", "ESP32-C3FH4AZ"]
 status = "assumed"
-leaves_out = "Wi-Fi and Bluetooth (they start and find nobody), TWAI, UHCI, flash encryption and secure boot, permission checks, cache timing, analog errors, supply current of single peripherals, of the flash and of the transmitter"
+leaves_out = "Wi-Fi and Bluetooth (they start and find nobody), TWAI, UHCI, flash encryption and secure boot, permission checks, cache timing, analog errors, supply current of single peripherals and of the flash"
 model = "ESP32C3"
 
 [[datasheet]]
@@ -42,9 +42,11 @@ GPIO21 = ["IO21", "IO21/*", "GPIO21/*", "TXD0", "TXD", "U0TXD"]
 [rules]
 current_ma = { value = [[80, 13, 17, 17], [160, 16, 23, 23]], page = 58, source = "table 5-8, peripheral clocks off: MHz, then mA idle and running, twice because there is one core", quote = ["CPU is running 23 28 160 CPU is idle 16 21", "CPU is running 17 22 80 CPU is idle 13 18"], derived = "the rows of the table for 80 and 160 MHz" }
 radio_ma = { value = 84, page = 57, source = "table 5-7, receiving, peak", quote = "802.11b/g/n, HT20 84" }
+transmit_ma = { value = 335, page = 57, source = "table 5-7, transmitting, peak", quote = "802.11b, 1 Mbps, @21 dBm 335" }
 sleep_ua = { value = [130, 5, 1], page = 58, source = "table 5-9, typical: light sleep, deep sleep, EN low", quote = ["Light-sleep VDD_SPI and Wi-Fi are powered down, and all GPIOs are high-impedance 130", "Deep-sleep RTC timer + RTC memory 5", "Power off CHIP_EN is set to low level, the chip is powered off 1"] }
 supply = { value = [3.0, 3.6], page = 55, source = "table 5-2, all supply pins", quote = "VDDA, VDD3P3, VDD3P3_RTC Recommended input voltage 3.0 3.3 3.6 V" }
 flash_mb = { value = 0, page = 12, source = "table 1-1: none in the package", quote = "ESP32-C3 5 —", derived = "no flash in the package" }
+pin_pf = { value = 2, page = 56, source = "DC characteristics, typical, without the package", quote = "CIN Pin capacitance — 2 — pF" }
 
 [[package]]
 footprint = ["*QFN-32*", "*QFN32*"]

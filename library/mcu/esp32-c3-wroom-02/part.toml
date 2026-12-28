@@ -4,7 +4,7 @@ description = "Wi-Fi and Bluetooth module with ESP32-C3: one RISC-V core at 160 
 manufacturer = "Espressif"
 parts = ["ESP32-C3-WROOM-02-N4", "ESP32-C3-WROOM-02-H4", "ESP32-C3-WROOM-02-N8", "ESP32-C3-WROOM-02U-N4", "ESP32-C3-WROOM-02U-H4"]
 status = "assumed"
-leaves_out = "Wi-Fi and Bluetooth (they start and find nobody), TWAI, UHCI, flash encryption and secure boot, permission checks, cache timing, analog errors, supply current of single peripherals, of the flash and of the transmitter"
+leaves_out = "Wi-Fi and Bluetooth (they start and find nobody), TWAI, UHCI, flash encryption and secure boot, permission checks, cache timing, analog errors, supply current of single peripherals and of the flash"
 model = "ESP32C3"
 
 [[datasheet]]
@@ -36,9 +36,11 @@ GPIO21 = ["IO21", "IO21/*", "GPIO21/*", "TXD0", "TXD", "U0TXD"]
 [rules]
 current_ma = { value = [[80, 13, 17, 17], [160, 16, 23, 23]], page = 22, source = "table 6-5, peripheral clocks off: MHz, then mA idle and running, twice because there is one core", quote = ["CPU is running 23 28 160 CPU is idle 16 21", "CPU is running 17 22 80 CPU is idle 13 18"], derived = "the rows of the table for 80 and 160 MHz" }
 radio_ma = { value = 82, page = 22, source = "table 6-4, receiving, peak", quote = "802.11b/g/n, HT20 82" }
+transmit_ma = { value = 345, page = 22, source = "table 6-4, transmitting, peak", quote = "802.11b, 1 Mbps, @20.5 dBm 345" }
 sleep_ua = { value = [130, 5, 1], page = 23, source = "table 6-6, typical: light sleep, deep sleep, EN low", quote = ["Light-sleep VDD_SPI and Wi-Fi are powered down, and all GPIOs are high-impedance 130", "Deep-sleep RTC timer + RTC memory 5", "Power off CHIP_EN is set to low level, the chip is powered off 1"] }
 supply = { value = [3.0, 3.6], page = 21, source = "table 6-2", quote = "VDD33 Power supply voltage 3.0 3.3 3.6 V" }
 flash_mb = { value = 4, page = 3, source = "table 1-1, when the part number names none", quote = "4 MB (Quad SPI) ESP32-C3-WROOM-02-H4" }
+pin_pf = { value = 2, page = 21, source = "DC characteristics, typical; the pads of the module come on top", quote = "CIN Pin capacitance — 2 — pF" }
 
 [[package]]
 footprint = ["*ESP32-C3-WROOM-02*"]
