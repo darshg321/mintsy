@@ -3,6 +3,7 @@ description = "3.7 A boost converter with true load disconnect, 0.5 to 5.5 V in,
 manufacturer = "Texas Instruments"
 parts = ["TPS61023DRLR", "TPS61023DRLT"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "ripple, soft start, light-load modes, losses beyond a fixed efficiency"
 model = "Boost"
 
@@ -18,24 +19,29 @@ VOUT = ["OUT"]
 SW = ["LX"]
 
 [rules]
-vref = { value = 0.595, source = "6.5, VREF in PWM mode" }
-vin_min = { value = 1.7, source = "6.5, VIN_UVLO rising" }
-vin_stop = { value = 0.4, source = "6.5, VIN_UVLO falling" }
-vin_max = { value = 5.5, source = "6.3, recommended operating conditions" }
-out_max = { value = 5.7, source = "6.5, VOVP" }
-switch_amps = { value = 3.7, source = "6.5, ILIM_SW" }
-short_amps = { value = 0.35, source = "6.5, ILIM_CHG below 0.4 V at the output" }
-enable_volts = { value = 1.2, source = "6.5, VEN_H" }
-pass_ohms = { value = 0.068, source = "6.5, high-side RDS(on)" }
-efficiency = { value = 0.9, source = "7.3.4, equation 2" }
-start_us = { value = 700, source = "6.5, tSS" }
-idle_amps = { value = 0.000021, source = "6.5, IQ into VIN and VOUT" }
+vref = { value = 0.595, page = 5, source = "section 6.5, PWM mode, typical", quote = "PWM mode 580 595 610 mV VREF Reference voltage at the FB pin" }
+vin_min = { value = 1.7, page = 5, source = "section 6.5, VIN_UVLO rising, typical", quote = "VIN rising 1.7 1.8 V" }
+vin_stop = { value = 0.4, page = 5, source = "section 6.5, VIN_UVLO falling, typical", quote = "VIN falling 0.4 0.5 V" }
+vin_max = { value = 5.5, page = 4, source = "section 6.3", quote = "Input voltage range 0.5 5.5 V" }
+vin_abs = { value = 7.0, page = 4, source = "section 6.1", quote = "VIN, EN, FB, SW, VOUT –0.3 7 V" }
+out_max = { value = 5.7, page = 5, source = "section 6.5, VOVP, typical", quote = "Output over-voltage protection threshold VOUT rising 5.5 5.7 6.0 V" }
+out_abs = { value = 7.0, page = 4, source = "section 6.1", quote = "VIN, EN, FB, SW, VOUT –0.3 7 V" }
+switch_amps = { value = 3.7, page = 5, source = "section 6.5, valley current limit, typical", quote = "Valley current limit VIN = 3.6 V, VOUT = 5.0 V 2.7 3.7 A" }
+short_amps = { value = 0.35, page = 5, source = "section 6.5, pre-charge current below 0.4 V at the output, typical", quote = "VIN = 1.8 - 5.5 V, VOUT < 0.4 V 200 350 mA" }
+enable_volts = { value = 1.2, page = 5, source = "section 6.5, VEN_H", quote = "EN logic high threshold VIN > 1.8 V or VOUT > 2.2 V 1.2" }
+pass_ohms = { value = 0.068, page = 5, source = "section 6.5", quote = "High-side MOSFET on resistance VOUT = 5.0 V 68 mΩ" }
+efficiency = { value = 0.9, page = 9, source = "section 7.3.4, for equation 2", quote = "η is the efficiency of the converter, use 90% for most applications" }
+start_us = { value = 700, page = 5, source = "section 6.5, tSS, typical", quote = "VIN = 2.5 V, VOUT = 5.0 V, COUT_EFF = 700 μs" }
+idle_amps = { value = 0.0000209, page = 5, source = "section 6.5, IQ into VIN and into VOUT, typical", quote = ["1.8 V to 5.5 V, VFB = VREF + 0.1 V, TJ up 0.9 3.0 µA", "2.2 V to 5.5 V, VFB = VREF + 0.1 V, TJ up 20 30 µA"], derived = "0.9 µA + 20 µA" }
 
 [params]
 pass_through = true
 
 [[package]]
 footprint = ["*SOT-563*", "*DRL*"]
+page = 3
+source = "pin functions"
+quote = ["1 FB", "2 EN", "3 VIN", "4 GND", "5 SW", "6 VOUT"]
 pads = { 1 = "FB", 2 = "EN", 3 = "VIN", 4 = "GND", 5 = "SW", 6 = "VOUT" }
 
 [[match]]

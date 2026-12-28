@@ -38,6 +38,7 @@ One process, one thread for the simulation. Rust only, no C or Python dependenci
 | `kicad` | netlist import, part identification by the library, harness, fault injection |
 | `cortexm` | CPU, NVIC, SysTick, SCB, DWT, FPU; in `library/cores`, for every chip with such a core |
 | `stm32f4` | a module, `library/models/stm32f4`: peripherals, `Soc` (implements `Bus`), `Stm32f4` (implements `Processor`), firmware loader |
+| `physics` | what the copper does: resistance, heat, impedance, coupling, supplies over frequency and time, radiation; numbers with range, source and limits, no advice |
 | `msp` | MSP and CLI client for Betaflight over a byte stream |
 | `app` | the `boardsim` binary |
 | `gui` | the desktop app `boardsim-gui` |
@@ -139,10 +140,10 @@ share a name.
 | `W25Q128` | `VCC` `GND` `CS` `CLK` `DI` `DO` `WP` `HOLD` | |
 | `AT7456E` | `DVDD` `AVDD` `PVDD` `DGND` `AGND` `PGND` `CS` `SCLK` `SDIN` `SDOUT` `RESET` `VIN` `VOUT` `SAG` `LOS` `VSYNC` `HSYNC` `SYNC_IN` `CLKIN` `XFB` `CLKOUT` `EP` `NC` | |
 | `MAX3421E` | `VCC` `VL` `GND` `SS` `SCLK` `MOSI` `MISO` `INT` `RES` `DP` `DM` `VBCOMP` `XI` `XO` `GPIN0`.. `GPOUT0`.. `GPX` | |
-| `UsbSerial` (UART bridges, CP2102, CH340..) | `VCC` `VCCIO` `VREGIN` `VREGOUT` `V3` `VBUS` `GND` `DP` `DM` `OSCI` `OSCO` `RESET` `TXD_A` `RXD_A` `RTS_A` `CTS_A` `DTR_A` .. `_B` | `rails`, `usb_id`, `product`, `regulator_input`, `regulator_volts`, `crystal_hz`, `pin_volts_max` |
+| `UsbSerial` (UART bridges, CP2102, CH340..) | `VCC` `VCCIO` `VREGIN` `VREGOUT` `V3` `VBUS` `GND` `DP` `DM` `OSCI` `OSCO` `RESET` `TXD_A` `RXD_A` `RTS_A` `CTS_A` `DTR_A` .. `_B` | `rails`, `usb_id`, `product`, `regulator_input`, `regulator_volts`, `crystal_hz`, `pin_volts_max`, `pull_up_ohms`, `buffers`, `vbus_volts` (at `VBUS`, from which it takes itself for plugged in) |
 | `Ftdi` (real USB side: UART, bit-bang, MPSSE) | supplies as `UsbSerial` and `VCORE` `VPHY` `VPLL` `REF` `PWREN` `SUSPEND`; channels by bus: `ADBUS0`..`7` `ACBUS0`..`7` `BDBUS0` .. `DDBUS7`, or `DBUS0`..`7` `CBUS0`..`4` | as `UsbSerial` and `buses`, `release`, `packet`, `fifo_bytes`, `mpsse_channels`, `control_bus`, `drive_zero` |
-| `Ldo` | `IN` `OUT` `EN` `GND` `PG` `NC` | `volts`, `dropout`, `vin_min`, `vin_max` |
-| `Buck` | `VIN` `VOUT` `SW` `FB` `EN` `GND` `DNC` | `vref`, `vin_min`, `vin_max`, `ratio_min` (Vin/Vout) |
+| `Ldo` | `IN` `OUT` `EN` `GND` `PG` `NC` | `volts`, `dropout`, `vin_min`, `vin_max`, `vin_abs` and `en_abs` (volts that destroy the pin), `amps_max`, `enable_volts` / `disable_volts` (on for sure from, off for sure up to), `en_float` (state of an open enable pin), `discharge_ohms`, `quiescent_ua` |
+| `Buck` | `VIN` `VOUT` `SW` `FB` `EN` `GND` `DNC` | `vref`, `vin_min` (starts there), `uvlo_hysteresis`, `vin_rated` (asked for), `vin_max`, `vin_abs`, `en_abs`, `fb_abs`, `ratio_min` (Vin/Vout), `duty_max`, `efficiency`, `quiescent_ua`, enable as the `Ldo`, `en_low` |
 | `Resistor` / `Capacitor` | `1` `2` | `ohms` / `farads`, `volts_max` |
 | `Ferrite` | `1` `2` | `ohms` (treat as a small resistor) |
 | `Diode` / `Led` | `A` `K` | `vf`, `amps_max` / `vf`, `color` |
@@ -153,8 +154,8 @@ share a name.
 | `Connector` / `TestPoint` | pad numbers | |
 | `Logic` | names of its function tables: `1A`, `QH`, `SRCLK`; `VCC` or `VCCA` `VCCB`, `GND` | from entry and family: `cells`, `supply`, `levels`, `ohms` |
 | `BuckSw` (buck without an output pin) | `VIN` `SW` `FB` `EN` `GND` `NC` | as `Buck` |
-| `LoadSwitch` | `IN` `OUT` `EN` `GND` `FAULT` `NC` | `rds_on`, `amps_max`, `volts_min`, `volts_max`, `enable_volts`, `active_low`, `discharge` |
-| `Supervisor` | `VDD` `GND` `RESET` `MR` `NC` | `volts`, `hysteresis`, `delay_ms`, `active_high`, `open_drain` |
+| `LoadSwitch` | `IN` `OUT` `EN` `GND` `FAULT` `NC` | `rds_on`, `amps_max`, `volts_min` (lockout), `volts_max`, `volts_abs` (destroys it), `enable_volts`, `active_low`, `discharge` |
+| `Supervisor` | `VDD` `GND` `RESET` `MR` `NC` | `volts`, `hysteresis`, `delay_ms`, `volts_abs`, `active_high`, `open_drain` |
 | `OpAmp` / `Comparator` | `V+` `V-` `1IN+` `1IN-` `1OUT` .. `4OUT` | `volts_min`, `volts_max`, `drop_high`, `drop_low`, `headroom` / `open_drain`, `ohms` |
 | `Npn` / `Pnp` | `B` `C` `E` | `gain`, `vbe`, `ohms_on`, `amps_max` |
 | `DiodeArray` (pairs, clamps, RGB LEDs) | `A` `K` `COM` `A1` `K2` `R` `G` `B` `IO1` .. | `junctions`, or `volts` / `standoff` / `zener` |
@@ -182,7 +183,7 @@ Supplies, sound, cards and USB devices. *Plug* marks a plug-in module, `[key]` a
 
 | Model | Pins | Params |
 |---|---|---|
-| `Boost` | `VIN` `SW` `VOUT` `FB` `EN` `GND` `NC`; without `VOUT` the diode at `SW` leads to the output | `vref` or `volts`, `vin_min`, `vin_stop`, `vin_max`, `out_max`, `switch_amps`, `short_amps`, `pass_through`, `pass_ohms`, `efficiency` |
+| `Boost` | `VIN` `SW` `VOUT` `FB` `EN` `GND` `NC`; without `VOUT` the diode at `SW` leads to the output | `vref` or `volts`, `vin_min`, `vin_stop`, `vin_max`, `vin_abs`, `out_max`, `out_abs`, `switch_amps`, `short_amps`, `pass_through`, `pass_ohms`, `efficiency` |
 | `PowerPathCharger` | `IN` `OUT` `BAT` `GND` `TS` `CE` `EN1` `EN2` `ILIM` `ISET` `ITERM` `TMR` `TD` `SYSOFF` `PGOOD` `CHG` | figures of the BQ2407x entry |
 | `SdCard` (plug) | `VDD` `GND` `CLK` `CMD` `DAT0`..`DAT3`; SPI mode: `CMD` is DI, `DAT0` DO, `DAT3` CS | `folder` or `image`, `size_mb`, `sdsc`, `serial`, `start_us`, `read_us`, `write_us`, `[connected]`, `[save]` (image file to write) |
 | `UsbKeyboard` / `UsbMouse` / `UsbStick` (plugs) | `VBUS` `GND` `DP` `DM` `CC` | `low_speed`; `[type]` `[keys]` / `[move]` `[wheel]` `[buttons]` / `folder` or `image`, `size_mb`, `[save]`; `[connected]` |
@@ -278,7 +279,7 @@ quote = ["1- Ground/Adjust", "2- VOUT", "3- VIN"]
 pads = { 1 = "GND", 2 = "OUT", 3 = "IN", 4 = "OUT" }
 
 [[match]]                                  # one or more ways to recognise it
-when = [{ id = ["AMS1117-{volts}*"] }]     # value, symbol name or any field; {volts} becomes a param
+when = [{ id = ["AMS1117-{volts}*"] }]     # value, symbol name or any field; {volts} becomes a param; {volts<3.3} only below
 ```
 
 - **status**: `verified` = tested against its datasheet and with a real driver talking to it (the Mini-Air chips under
@@ -339,8 +340,8 @@ temperature_c = 31.5
 ```
 
 `[board]` may also have `extends = "other/board.toml"` (or a bare project) to start from, `faults = ["cut U2.1"]`, and
-`plugged = { USB1 = false }` for plugs that are not in at first. `boardsim save FILE` writes such a file: `extends` with the board as it was
-loaded, and everything that was plugged in, programmed, set and broken since. It never writes over a file that somebody wrote by hand.
+`plugged = { USB1 = false }` for plugs that are not in at first. The board file of a project (see "Projects") has the same form, with
+`[project]` for where it comes from; what was set, plugged and broken is in its `state.toml`.
 
 A plug may also be a base part on two wires, as a hand holds it to a header: a `Switch`, `Led`, `Resistor` or `Capacitor`.
 
@@ -644,6 +645,13 @@ dragging in kicad files or opening them also prompt for a dir the user picks"). 
 - A project folder is complete: copied to another computer or put into git (with a `.gitignore` for the large files) it works there.
 - Tests and examples of this repository (`boards/`) are read-only templates: running one of them makes no files in the repository.
 
+How it is made: the crate `project` knows what lies where (`Known`: the list, plan, make, find, move; `Project`: one folder; `disk`: everything that
+is asked of the operating system, the only file that a version for the browser has to replace). `control::keeper` keeps a running board in it: the
+state after every command and once per second, memories every four seconds if a sum over their bytes has changed, all of it at the end, on a thread of its
+own. A processor's flash comes from `Processor::flash` and goes back as its program (`memory/U1.bin`); a memory chip through `Part::contents`; a card has
+the setting `save` and the parameter `image`. A program is flashed once, when it is given to the board, and copied into `programs/`; a file that was
+built anew since then is a note, not a new program. The lock `.running` tells a second program which session has the project.
+
 ### Installing on Linux
 
 The owner, Dec 28: "once its done also make it easy to install on linux". The last step, when the rest stands; until then nothing may be built that stands in its way.
@@ -679,7 +687,9 @@ Every part must be checkable against its datasheet, by a person, an agent and a 
 
 boardsim reads the files themselves: `.kicad_pro`, `.kicad_sch` with its sheets, `.kicad_pcb`, of KiCad 7 and every later version. KiCad does not
 have to be installed, and nothing of the program or its normal tests calls it. The `crates/kicad` reader builds the nets from the drawing
-as KiCad does, and draws the board for the page. A file newer than the versions known is read as far as possible, with a note, never
+as KiCad does, and draws the board for the page. `kicad::draw_schematic` draws the sheets: paths and texts with
+what each of them is, for its colour, and what it belongs to (part and pad, net, sheet), with free places for voltages and currents. Letters are our own, as wide as
+KiCad's (`font.rs`). `tests/files/look` has one of everything beside what KiCad plots of it. A file newer than the versions known is read as far as possible, with a note, never
 refused for its number alone. A project may lack the schematic or the board file; what is there is used. `kicad-cli` is only a reference
 while developing: its netlist of the same project must equal ours.
 

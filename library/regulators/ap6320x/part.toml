@@ -4,6 +4,7 @@ description = "2 A buck converters, 32 V, TSOT-23-6: AP63203 fixed 3.3 V, AP6320
 manufacturer = "Diodes Incorporated"
 parts = ["AP63200WU-7", "AP63201WU-7", "AP63203WU-7", "AP63205WU-7"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "ripple, switching noise, soft start, losses beyond a fixed efficiency"
 model = "BuckSw"
 
@@ -21,28 +22,43 @@ GND = ["PGND", "AGND", "GNDPAD"]
 NC = ["BST", "BOOT", "VBST", "SS*", "COMP", "PG", "MODE*", "VOS", "NC*"]
 
 [rules]
-vin_min = { value = 3.8, source = "recommended operating conditions" }
-vin_max = { value = 32.0, source = "recommended operating conditions" }
-amps_max = { value = 2.8, source = "electrical characteristics, peak limit" }
+vin_min = { value = 3.5, page = 5, source = "electrical characteristics, UVLO rising, typical", quote = "VIN Under Voltage Threshold (Rising) — 3.30 3.50 3.70 V" }
+uvlo_hysteresis = { value = 0.44, page = 5, source = "electrical characteristics, UVLO, typical", quote = "VIN Under Voltage Threshold Hysteresis — — 440 — mV" }
+vin_rated = { value = 3.8, page = 4, source = "recommended operating conditions", quote = "VIN Supply Voltage 3.8 32 V" }
+vin_max = { value = 32.0, page = 4, source = "recommended operating conditions", quote = "VIN Supply Voltage 3.8 32 V" }
+vin_abs = { value = 35.0, page = 4, source = "absolute maximum ratings, DC", quote = "-0.3 to +35.0 (DC) V VIN Supply Voltage" }
+fb_abs = { value = 6.0, page = 4, source = "absolute maximum ratings", quote = "Feedback Voltage -0.3V to +6.0 V" }
+en_abs = { value = 35.0, page = 4, source = "absolute maximum ratings", quote = "Enable/UVLO Voltage -0.3V to +35.0 V" }
+enable_volts = { value = 1.23, page = 5, source = "electrical characteristics, VEN_H, highest", quote = "EN Logic High — 1.15 1.18 1.23 V" }
+disable_volts = { value = 1.05, page = 5, source = "electrical characteristics, VEN_L, lowest", quote = "EN Logic Low — 1.05 1.10 1.15 V" }
+en_float = { value = true, page = 2, source = "pin descriptions", quote = "Attach to VIN or leave open for automatic startup", derived = "on when it is open" }
+amps_max = { value = 2.8, page = 5, source = "electrical characteristics, IPEAK_LIMIT, typical", quote = "HS Peak Current Limit (Note 8) — 2.5 2.8 3.1 A" }
+quiescent_ua = { value = 22, page = 5, source = "electrical characteristics, IQ, all but the AP63201", quote = "AP63200/AP63203/AP63205: — 22 — µA" }
 
 [[package]]
 footprint = ["", "*TSOT*", "*SOT-23*"]
+page = 2
+source = "pin descriptions, TSOT26; pad 5 also in the drawing on page 1"
+quote = ["1 FB", "2 EN", "3 VIN", "4 GND Power Ground", "Power Switching Output. SW is the switching node that supplies power to the output. Connect the output LC filter 5 SW", "High-Side Gate Drive Boost Input. BST supplies ... 6 BST"]
 pads = { 1 = "FB", 2 = "EN", 3 = "VIN", 4 = "GND", 5 = "SW", 6 = "NC" }
 
 [[match]]
 when = [{ id = ["AP63203*"] }]
-
 [match.rules]
-vref = { value = 3.3, source = "electrical characteristics, VFB" }
+vref = { value = 3.3, page = 5, source = "electrical characteristics, VFB, typical", quote = "CCM, AP63203 3.27 3.30 3.33 V" }
 
 [[match]]
 when = [{ id = ["AP63205*"] }]
-
 [match.rules]
-vref = { value = 5.0, source = "electrical characteristics, VFB" }
+vref = { value = 5.0, page = 5, source = "electrical characteristics, VFB, typical", quote = "CCM, AP63205 4.95 5.00 5.05 V" }
 
 [[match]]
-when = [{ id = ["AP63200*", "AP63201*"] }]
-
+when = [{ id = ["AP63200*"] }]
 [match.rules]
-vref = { value = 0.8, source = "electrical characteristics, VFB" }
+vref = { value = 0.8, page = 5, source = "electrical characteristics, VFB, typical", quote = "CCM, AP63200/AP63201 792 800 808 mV" }
+
+[[match]]
+when = [{ id = ["AP63201*"] }]
+[match.rules]
+vref = { value = 0.8, page = 5, source = "electrical characteristics, VFB, typical", quote = "CCM, AP63200/AP63201 792 800 808 mV" }
+quiescent_ua = { value = 258, page = 5, source = "electrical characteristics, IQ", quote = "AP63201: — 258 — µA" }

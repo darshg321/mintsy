@@ -4,6 +4,7 @@ manufacturer = "Texas Instruments"
 parts = ["LP5912-3.3DRVR", "LP5912-1.8DRVR"]
 lcsc = ["C524780"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "noise, transients, foldback of the current limit, heat"
 model = "Ldo"
 
@@ -14,14 +15,30 @@ url = "https://datasheet.lcsc.com/datasheet/pdf/34f3b3a5862afa9e0fc22e2580ffdb24
 sha256 = "a34beb53ff37def27afc9432b912dde074d0299e89453db290bfc16bfbefbe2f"
 
 [rules]
-dropout = { value = 0.095, source = "section 7.5, at 500 mA for 3.3 V and up" }
-vin_min = { value = 1.6, source = "section 7.3" }
-vin_max = { value = 6.5, source = "section 7.3" }
-quiescent_ua = { value = 35, page = 5, source = "section 6.5, ground current without load, typical", quote = "Ground current (7) VEN = 1.3 V, IOUT = 0 mA 35 µA" }
+dropout = { value = 0.095, page = 5, source = "section 7.5, at 500 mA for 3.3 V and up, typical", quote = "IOUT = 500 mA, 3.3 V ≤ VOUT(NOM) ≤ 5.5 V 95 180 mV" }
+vin_min = { value = 1.6, page = 4, source = "section 7.3", quote = "Input supply voltage 1.6 6.5" }
+vin_max = { value = 6.5, page = 4, source = "section 7.3", quote = "Input supply voltage 1.6 6.5" }
+vin_abs = { value = 7.0, page = 4, source = "section 7.1", quote = "Input voltage –0.3 7 V" }
+en_abs = { value = 7.0, page = 4, source = "section 7.1", quote = "Enable input voltage -0.3 7 V" }
+amps_max = { value = 0.9, page = 5, source = "section 7.5, short-circuit current limit, typical", quote = "Short-circuit current limit TJ = 25°C, see (4) 700 900 1100 mA" }
+enable_volts = { value = 1.3, page = 6, source = "section 7.5, logic input thresholds", quote = "ON Threshold 1.3 VEN rising until device is enabled" }
+disable_volts = { value = 0.3, page = 6, source = "section 7.5, logic input thresholds", quote = "OFF Threshold 0.3 VEN falling until device is disabled" }
+en_float = { value = false, page = 3, source = "pin functions", quote = "logic low = device is OFF, with internal 3-MΩ 4 EN I pulldown", derived = "pulled down inside" }
+discharge_ohms = { value = 100, page = 7, source = "section 7.5, output auto discharge rate", quote = "Output discharge pull-down RAD VEN = 0 V, VIN = 3.6 V 100 Ω" }
+quiescent_ua = { value = 35, page = 5, source = "section 7.5, ground current without load, typical", quote = "Ground current (7) VEN = 1.3 V, IOUT = 0 mA 35 µA" }
 
 [[package]]
 footprint = ["*WSON-6*"]
+page = 3
+source = "pin functions"
+quote = ["1 OUT", "2 NC", "3 PG", "Enable input. Logic high = device is ON, logic low = device is OFF, with internal 3-MΩ 4 EN", "5 GND", "6 IN"]
 pads = { 1 = "OUT", 2 = "NC", 3 = "PG", 4 = "EN", 5 = "GND", 6 = "IN" }
+
+# The versions with a low output drop more.
+[[match]]
+when = [{ id = ["LP5912-{volts<3.3}*"] }]
+[match.rules]
+dropout = { value = 0.17, page = 5, source = "section 7.5, at 500 mA below 3.3 V, typical", quote = "IOUT = 500 mA, 1.6 V ≤ VOUT(NOM) < 3.3 V 170 250 mV" }
 
 [[match]]
 when = [{ id = ["LP5912-{volts}*"] }]

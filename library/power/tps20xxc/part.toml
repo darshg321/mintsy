@@ -1,8 +1,9 @@
 name = "TPS20xxC"
-description = "USB power switches with current limit, SOT-23-5"
+description = "USB power switches with current limit, SOT-23-5 and MSOP-8"
 manufacturer = "Texas Instruments"
-parts = ["TPS2051CDBVR", "TPS2041CDBVR", "TPS2065CDBVR", "TPS2061CDBVR", "TPS2069CDBVR", "TPS2068CDBVR"]
+parts = ["TPS2051CDBVR", "TPS2041CDBVR", "TPS2065CDBVR", "TPS2061CDBVR", "TPS2069CDBVR", "TPS2068CDGNR", "TPS2065CDBVR-2"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "soft start, delay of the fault output, thermal shutdown, reverse current blocking"
 model = "LoadSwitch"
 
@@ -20,56 +21,76 @@ FAULT = ["FLT", "OC", "FLG", "FAULT*"]
 NC = ["NC*", "CT", "QOD"]
 
 [rules]
-volts_min = { value = 4.5, source = "recommended operating conditions" }
-volts_max = { value = 5.5, source = "recommended operating conditions" }
-enable_volts = { value = 1.4, source = "between VIL and VIH" }
-discharge = { value = 470.0, source = "electrical characteristics, output pull-down" }
+volts_min = { value = 3.75, page = 8, source = "section 6.7, undervoltage lockout, rising, typical", quote = "Rising threshold VIN↑ 3.5 3.75 4 V" }
+volts_max = { value = 5.5, page = 5, source = "section 6.3", quote = "Input voltage, IN 4.5 5.5 V" }
+volts_abs = { value = 6.0, page = 5, source = "section 6.1", quote = "Voltage on IN, OUT, EN or EN, FLT (4) –0.3 6 V" }
+enable_volts = { value = 1.45, page = 8, source = "section 6.7, threshold, rising, typical", quote = "Threshold Input rising 1 1.45 2 V" }
+discharge = { value = 470.0, page = 7, source = "section 6.6, output pulldown resistance, typical", quote = "Output pulldown resistance(2) VIN = VOUT = 5 V, disabled TPS20xxC 400 470 600 Ω" }
 
 [[package]]
 footprint = ["", "*SOT-23*", "*SOT23*"]
+page = 4
+source = "table 5-2"
+quote = ["OUT 1", "GND 2", "FLT 3", "EN/ EN 4", "IN 5"]
 pads = { 1 = "OUT", 2 = "GND", 3 = "FAULT", 4 = "EN", 5 = "IN" }
+
+[[package]]
+footprint = ["*MSOP-8*", "*VSSOP-8*"]
+page = 3
+source = "table 5-1, 8 pins; pad 9 is the PowerPAD of the DGN package"
+quote = ["EN/ EN 4", "FLT 5", "GND 1", "2, 3 PWR", "OUT 6, 7, 8"]
+derived = "IN 2, 3"
+pads = { 1 = "GND", 2 = "IN", 3 = "IN", 4 = "EN", 5 = "FAULT", 6 = "OUT", 7 = "OUT", 8 = "OUT", 9 = "GND" }
+
+[[match]]
+when = [{ id = ["TPS2065C*-2*"] }]
+[match.rules]
+rds_on = { value = 0.096, page = 7, source = "section 6.6, DBV package, 25 °C, typical", quote = "DBV 96 110 1-A rated output, 25°C mΩ" }
+amps_max = { value = 1.53, page = 7, source = "section 6.6, current limit, typical", quote = "TPS20xxC-2 1.18 1.53 1.88" }
+discharge = { value = 0, page = 3, source = "device comparison table, output discharge", quote = "1 N High TPS2065C-2", derived = "it does not discharge its output" }
+
+[[match]]
+when = [{ id = ["TPS2069C*-2*"] }]
+[match.rules]
+rds_on = { value = 0.076, page = 7, source = "section 6.6, DBV package, 25 °C, typical", quote = "DBV 76 91 mΩ 1.5-A rated output, 25°C" }
+amps_max = { value = 2.23, page = 7, source = "section 6.6, current limit, typical", quote = "TPS20xxC-2 1.71 2.23 2.75" }
+discharge = { value = 0, page = 3, source = "device comparison table, output discharge", quote = "1.5 N High TPS2069C-2", derived = "it does not discharge its output" }
 
 [[match]]
 when = [{ id = ["TPS2051C*"] }]
-
 [match.rules]
-rds_on = { value = 0.097, source = "electrical characteristics" }
-amps_max = { value = 0.85, source = "electrical characteristics, short-circuit current" }
+rds_on = { value = 0.097, page = 7, source = "section 6.6, DBV package, 25 °C, typical", quote = "0.5-A rated output, 25°C DBV 97 110 mΩ" }
+amps_max = { value = 0.85, page = 7, source = "section 6.6, current limit, typical", quote = "0.5-A rated output TPS20xxC 0.67 0.85 1.01" }
 
 [[match]]
 when = [{ id = ["TPS2041C*"] }]
 params = { active_low = true }
-
 [match.rules]
-rds_on = { value = 0.097, source = "electrical characteristics" }
-amps_max = { value = 0.85, source = "electrical characteristics, short-circuit current" }
+rds_on = { value = 0.097, page = 7, source = "section 6.6, DBV package, 25 °C, typical", quote = "0.5-A rated output, 25°C DBV 97 110 mΩ" }
+amps_max = { value = 0.85, page = 7, source = "section 6.6, current limit, typical", quote = "0.5-A rated output TPS20xxC 0.67 0.85 1.01" }
 
 [[match]]
 when = [{ id = ["TPS2065C*"] }]
-
 [match.rules]
-rds_on = { value = 0.096, source = "electrical characteristics" }
-amps_max = { value = 1.55, source = "electrical characteristics, short-circuit current" }
+rds_on = { value = 0.096, page = 7, source = "section 6.6, DBV package, 25 °C, typical", quote = "DBV 96 110 1-A rated output, 25°C mΩ" }
+amps_max = { value = 1.55, page = 7, source = "section 6.6, current limit, typical", quote = "TPS20xxC 1.3 1.55 1.8 1-A rated output" }
 
 [[match]]
 when = [{ id = ["TPS2061C*"] }]
 params = { active_low = true }
-
 [match.rules]
-rds_on = { value = 0.096, source = "electrical characteristics" }
-amps_max = { value = 1.55, source = "electrical characteristics, short-circuit current" }
+rds_on = { value = 0.096, page = 7, source = "section 6.6, DBV package, 25 °C, typical", quote = "DBV 96 110 1-A rated output, 25°C mΩ" }
+amps_max = { value = 1.55, page = 7, source = "section 6.6, current limit, typical", quote = "TPS20xxC 1.3 1.55 1.8 1-A rated output" }
 
 [[match]]
 when = [{ id = ["TPS2069C*"] }]
-
 [match.rules]
-rds_on = { value = 0.076, source = "electrical characteristics" }
-amps_max = { value = 2.15, source = "electrical characteristics, short-circuit current" }
+rds_on = { value = 0.076, page = 7, source = "section 6.6, DBV package, 25 °C, typical", quote = "DBV 76 91 mΩ 1.5-A rated output, 25°C" }
+amps_max = { value = 2.15, page = 7, source = "section 6.6, current limit, typical", quote = "TPS20xxC 1.7 2.15 2.5 1.5-A rated output" }
 
 [[match]]
 when = [{ id = ["TPS2068C*"] }]
 params = { active_low = true }
-
 [match.rules]
-rds_on = { value = 0.076, source = "electrical characteristics" }
-amps_max = { value = 2.15, source = "electrical characteristics, short-circuit current" }
+rds_on = { value = 0.076, page = 7, source = "section 6.6, DBV package, 25 °C, typical", quote = "DBV 76 91 mΩ 1.5-A rated output, 25°C" }
+amps_max = { value = 2.15, page = 7, source = "section 6.6, current limit, typical", quote = "TPS20xxC 1.7 2.15 2.5 1.5-A rated output" }

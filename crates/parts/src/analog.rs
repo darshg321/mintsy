@@ -31,6 +31,8 @@ pub(crate) struct Amplifier {
     drops: [f64; 2],
     /// The inputs must stay this far below the positive rail.
     headroom: f64,
+    /// And this far above the negative one, for chips that do not see ground.
+    footroom: f64,
     ohms: f64,
     range: [f64; 2],
     supply: Option<(PinId, PinId)>,
@@ -46,6 +48,7 @@ impl Amplifier {
             open_drain: spec.params.get("open_drain").and_then(Value::as_bool).unwrap_or(false),
             drops: [spec.param_f64("drop_high", 0.0), spec.param_f64("drop_low", 0.0)],
             headroom: spec.param_f64("headroom", 0.0),
+            footroom: spec.param_f64("headroom_low", f64::NEG_INFINITY),
             ohms: spec.param_f64("ohms", 50.0).max(1.5),
             range: [spec.param_f64("volts_min", 2.7), spec.param_f64("volts_max", 5.5)],
             supply: None,
@@ -176,7 +179,7 @@ impl Part for Amplifier {
         }
     }
     fn check(&mut self, ctx: &mut Ctx) {
-        let Some([top, _]) = self.rails(ctx).filter(|_| self.on) else { return };
+        let Some([top, bottom]) = self.rails(ctx).filter(|_| self.on) else { return };
         let name = ctx.reference();
         for channel in &self.channels {
             if !ctx.is_soldered(channel.out) {
@@ -185,14 +188,17 @@ impl Part for Amplifier {
             if channel.inputs().any(|pin| ctx.volts(pin).is_none()) && !std::mem::replace(&mut self.waiting, true) {
                 ctx.after(PATIENCE, 0);
             }
-            let lowest = channel.inputs().filter_map(|pin| ctx.volts(pin)).reduce(f64::min);
-            let limit = top - self.headroom;
-            if let Some(volts) = lowest.filter(|volts| *volts > limit + 1e-3) {
+            let inputs = || channel.inputs().filter_map(|pin| ctx.volts(pin));
+            let (limit, floor) = (top - self.headroom, bottom + self.footroom);
+            let (above, below) = (inputs().reduce(f64::min), inputs().reduce(f64::max));
+            let beyond = above.filter(|volts| *volts > limit + 1e-3).map(|volts| (volts, "more", "up to", limit));
+            let beyond = beyond.or(below.filter(|volts| *volts < floor - 1e-3).map(|volts| (volts, "less", "from", floor)));
+            if let Some((volts, side, way, limit)) = beyond {
                 let (label, net) = (ctx.pin_label(channel.plus), ctx.net_name(channel.plus));
                 ctx.report(Severity::Warning, Kind::Limits, &[&name, &label], || {
                     format!(
-                        "both inputs of channel {} of {name} are at {volts:.2} V or more ({net}), but it only works up to {limit:.2} V on \
-                         this supply: its output cannot be trusted",
+                        "both inputs of channel {} of {name} are at {volts:.2} V or {side} ({net}), but it only works {way} {limit:.2} V \
+                         on this supply: its output cannot be trusted",
                         channel.name
                     )
                 });

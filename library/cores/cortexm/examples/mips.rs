@@ -99,8 +99,8 @@ impl Bus for Stub {
 
     fn tick(&mut self, _: &mut Memory, _: Cycles) {}
 
-    fn irq_lines(&self) -> [u32; 3] {
-        [0; 3]
+    fn irq_lines(&self) -> [u32; 4] {
+        [0; 4]
     }
 }
 
@@ -136,7 +136,7 @@ fn board() -> Memory {
 }
 
 fn measure(name: &str, memory: &mut Memory, cycles: Cycles) {
-    let (mut cpu, mut bus) = (Cpu::new(), Stub::new());
+    let (mut cpu, mut bus) = (Cpu::<cortexm::V7em>::new(), Stub::new());
     cpu.reset(memory);
     let start = Instant::now();
     let mut resets = 0;

@@ -45,6 +45,17 @@ pub fn clock(id: i32) -> Option<u64> {
     Some(time.tv_sec as u64 * 1_000_000_000 + time.tv_nsec as u64)
 }
 
+/// Year, month, day, hour, minute and second of now, where this computer stands.
+pub fn local_time() -> [i32; 6] {
+    // SAFETY: a null pointer is allowed and means that only the result counts.
+    let now = unsafe { libc::time(std::ptr::null_mut()) };
+    // SAFETY: a struct of integers and a pointer that may be null, for which zeros are values.
+    let mut time: libc::tm = unsafe { std::mem::zeroed() };
+    // SAFETY: both pointers are valid for the call. When it fails `time` stays zero.
+    unsafe { libc::localtime_r(&raw const now, &raw mut time) };
+    [time.tm_year + 1900, time.tm_mon + 1, time.tm_mday, time.tm_hour, time.tm_min, time.tm_sec]
+}
+
 /// Waits until one of these files has something to read or was closed, but not longer than this.
 pub fn wait_for_data<'a, F: AsRawFd + 'a>(files: impl Iterator<Item = &'a F>, time: Duration) {
     let poll = |file: &F| libc::pollfd { fd: file.as_raw_fd(), events: libc::POLLIN, revents: 0 };

@@ -3,8 +3,9 @@
 use std::rc::Rc;
 
 use crate::decode;
+use crate::lines::Lines;
 use crate::op::{Op, OpCell};
-use crate::{BusError, Region};
+use crate::{Arch, BusError, Region};
 
 /// Regions are found by the top 12 address bits. Two regions in the same megabyte still work, but the second
 /// one takes the slow path.
@@ -70,6 +71,8 @@ pub struct Memory {
     writable: [u8; GRANULES],
     slots: [Slot; SLOTS],
     alias: Option<u32>,
+    /// Code behind a cache, for ARMv6-M only.
+    pub(crate) lines: Lines,
 }
 
 impl Default for Memory {
@@ -87,7 +90,7 @@ impl Clone for Memory {
             .filter(|slot| !slot.data.is_empty())
             .map(|slot| Region { base: slot.base, data: slot.data.clone(), writable: slot.writable })
             .collect();
-        Self { alias: self.alias, ..Self::new(regions) }
+        Self { alias: self.alias, lines: self.lines.clone(), ..Self::new(regions) }
     }
 }
 
@@ -147,8 +150,13 @@ impl Memory {
     /// With more than 15 regions. The memory map is written by us, not by the firmware.
     pub fn new(regions: Vec<Region>) -> Self {
         assert!(regions.len() < SLOTS, "too many memory regions");
-        let mut memory =
-            Self { readable: [EMPTY; GRANULES], writable: [EMPTY; GRANULES], slots: Default::default(), alias: None };
+        let mut memory = Self {
+            readable: [EMPTY; GRANULES],
+            writable: [EMPTY; GRANULES],
+            slots: Default::default(),
+            alias: None,
+            lines: Lines::default(),
+        };
         for (index, region) in regions.into_iter().enumerate() {
             if region.data.is_empty() {
                 continue;
@@ -186,6 +194,11 @@ impl Memory {
             let target = self.alias.filter(|_| address < ALIAS_END)?;
             self.find_direct(target.wrapping_add(address))
         })
+    }
+
+    /// All of the region that this address is in, from its start.
+    pub fn region(&self, address: u32) -> Option<&[u8]> {
+        self.find(address).map(|(index, _)| &self.slots[index].data[..])
     }
 
     pub fn read(&self, mut address: u32, mut out: &mut [u8]) -> Result<(), BusError> {
@@ -256,7 +269,7 @@ impl Memory {
     /// Decoded code around `pc`, and the address its first entry stands for. `None` when nothing executable is
     /// there.
     pub(crate) fn code(&mut self, pc: u32) -> Option<(Code, u32)> {
-        let (index, offset) = self.find(pc)?;
+        let Some((index, offset)) = self.find(pc) else { return self.lines.code(pc) };
         let slot = &mut self.slots[index];
         let len = slot.data.len() / 2;
         let code = slot.code.get_or_insert_with(|| std::iter::repeat_with(|| OpCell::new(Op::UNDECODED)).take(len).collect());
@@ -266,15 +279,15 @@ impl Memory {
     /// Decode the instruction at `pc` into the cache.
     #[cold]
     #[inline(never)]
-    pub(crate) fn decode(&mut self, pc: u32) -> Op {
-        let Some((index, offset)) = self.find(pc) else { return Op::UNDEFINED };
+    pub(crate) fn decode<A: Arch>(&mut self, pc: u32) -> Op {
+        let Some((index, offset)) = self.find(pc) else { return self.lines.decode::<A>(pc) };
         let slot = &mut self.slots[index];
         let half = |at: usize| {
             let bytes = slot.data.get(at..at + 2)?;
             Some(u16::from_le_bytes(bytes.try_into().ok()?))
         };
         let Some(first) = half(offset) else { return Op::UNDEFINED };
-        let op = decode::decode(first, half(offset + 2));
+        let op = decode::decode_for::<A>(first, half(offset + 2));
         if let Some(cell) = slot.code.as_ref().and_then(|code| code.get(offset / 2)) {
             cell.set(op);
             let start = (offset & !1) as u32;
@@ -339,7 +352,7 @@ mod tests {
         memory.write_u16(0x2000_0010, 0xBF00).unwrap();
         let (code, base) = memory.code(0x2000_0010).unwrap();
         assert_eq!(base, 0x2000_0000);
-        assert_eq!(memory.decode(0x2000_0010).kind, Kind::Nop);
+        assert_eq!(memory.decode::<crate::V7em>(0x2000_0010).kind, Kind::Nop);
         assert_eq!(code[8].get().kind, Kind::Nop);
         assert!(memory.store16(0x2000_0012, 0)); // could have been the second half of the instruction
         assert_eq!(code[8].get().kind, Kind::Undecoded);

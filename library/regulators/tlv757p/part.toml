@@ -3,6 +3,7 @@ description = "1 A LDO with enable, SOT-23-5"
 manufacturer = "Texas Instruments"
 parts = ["TLV75733PDBVR", "TLV75718PDBVR"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "noise, transients, foldback of the current limit, heat"
 model = "Ldo"
 
@@ -20,14 +21,39 @@ GND = ["VSS"]
 NC = ["NC*", "BP", "BYP"]
 
 [rules]
-dropout = { value = 0.3, source = "electrical characteristics, at 1 A and 3.3 V" }
-vin_min = { value = 1.45, source = "features" }
-vin_max = { value = 5.5, source = "recommended operating conditions" }
-amps_max = { value = 1.55, source = "electrical characteristics, output current limit" }
+dropout = { value = 0.3, page = 6, source = "section 5.5, 3.3 V to 5 V, at 1 A up to 85 °C, typical", quote = "3.3V ≤ VOUT < 5.0V 300 425" }
+vin_min = { value = 1.45, page = 4, source = "section 5.3", quote = "VIN Input voltage 1.45 5.5 V" }
+vin_max = { value = 5.5, page = 4, source = "section 5.3", quote = "VIN Input voltage 1.45 5.5 V" }
+vin_abs = { value = 6.0, page = 4, source = "section 5.1", quote = "Supply voltage,VIN –0.3 6.0 V" }
+en_abs = { value = 6.0, page = 4, source = "section 5.1", quote = "Enable voltage, VEN –0.3 6.0 V" }
+amps_max = { value = 1.55, page = 5, source = "section 5.5, output current limit, typical", quote = "Output current limit VIN = VOUT + VDO(MAX) + 0.25V VOUT = 0.9 x VOUT, 1.2 1.55 1.78 A" }
+enable_volts = { value = 1.0, page = 6, source = "section 5.5, VHI", quote = "EN pin high voltage VHI 1 V" }
+disable_volts = { value = 0.3, page = 6, source = "section 5.5, VLO", quote = "EN pin low voltage VLO 0.3 V" }
+discharge_ohms = { value = 95, page = 6, source = "section 5.5, version P", quote = "Pulldown resistance VIN = 3.3V (P version only) 95" }
+quiescent_ua = { value = 25, page = 5, source = "section 5.5, ground current, typical", quote = "TJ = 25°C 25 31" }
 
 [[package]]
 footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-353*", "*SOT-25*", "*TSOT*"]
+page = 3
+source = "table 4-1, column DBV"
+quote = ["IN 1", "GND 2", "EN 3", "NC 4", "OUT 5"]
 pads = { 1 = "IN", 2 = "GND", 3 = "EN", 4 = "NC", 5 = "OUT" }
+
+# The versions with a low output drop more.
+[[match]]
+when = [{ id = ["TLV757{volts<1.5}PDBV*"] }]
+[match.rules]
+dropout = { value = 1.0, page = 6, source = "section 5.5, 1.2 V to 1.5 V, at 1 A up to 85 °C, typical", quote = "1.2V ≤ VOUT < 1.5V 1000 1050" }
+
+[[match]]
+when = [{ id = ["TLV757{volts<2.5}PDBV*"] }]
+[match.rules]
+dropout = { value = 0.65, page = 6, source = "section 5.5, 1.8 V to 2.5 V, at 1 A up to 85 °C, typical; 1.5 V 700 mV", quote = "1.8V ≤ VOUT < 2.5V 650 750" }
+
+[[match]]
+when = [{ id = ["TLV757{volts<3.3}PDBV*"] }]
+[match.rules]
+dropout = { value = 0.5, page = 6, source = "section 5.5, 2.5 V to 3.3 V, at 1 A up to 85 °C, typical", quote = "2.5V ≤ VOUT < 3.3V 500 600" }
 
 [[match]]
 when = [{ id = ["TLV757{volts}PDBV*"] }]
