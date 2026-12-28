@@ -206,7 +206,7 @@ fn a_design_uses_the_card() {
     let board = with_design("card", &bridge);
     for (test, wanted) in [("sd", "FAT32"), ("sdwrite", "✔")] {
         let result = exec(&board, false, &project.tool(&["examples/hwtest/hwtest.py", test]));
-        assert!(printed(&result).contains(wanted) && !printed(&result).contains(✘), "{test}: {result}");
+        assert!(printed(&result).contains(wanted) && !printed(&result).contains('✘'), "{test}: {result}");
     }
 }
 
