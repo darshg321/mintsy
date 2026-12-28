@@ -22,13 +22,13 @@ use crate::exec::{Flow, Local};
 use crate::op::{FLAG1, Kind, Op};
 use crate::{Arch, Bus, Cycles, Memory};
 
-/// Instructions of the longest loop that is recognised.
-const LONGEST: u32 = 1_000;
-/// After a failure it is not looked at for so long, and for twice as long after each further one, up to 2^n times.
+/// Instructions that are watched in vain before it is given up. Two rounds and the way to the first one have to fit.
+const BUDGET: u32 = 1_500;
+/// After that it is not looked at for so long, and for twice as long after each further failure, up to 2^n times.
 const PAUSE: Cycles = 500;
-const PATIENCE: u32 = 7;
-/// Rounds that may differ before that counts as a failure. A bus with a FIFO needs one to notice it, and one to get into the rhythm.
-const ROUNDS: u32 = 4;
+const PATIENCE: u32 = 8;
+/// Instructions that a loop inside of the loop may take until another place is tried.
+const INNER: u32 = 200;
 /// Different words a round may store to.
 const STORES: usize = 48;
 
@@ -58,9 +58,13 @@ pub(crate) struct Idle {
     /// Bus loads of this round give the same until then.
     steady: Cycles,
     start: u32,
-    /// Instructions since the start of the round, and rounds without success.
+    /// Instructions since the start of the round, rounds without success, and all instructions that were watched since the last one.
     steps: u32,
     rounds: u32,
+    spent: u32,
+    /// The lowest and the highest instruction of the last round. For how many more a place outside is looked for to begin at.
+    range: (u32, u32),
+    seeks: u32,
     /// When the round started, and how many instructions there had been.
     since: Cycles,
     instructions: u64,
@@ -77,7 +81,7 @@ impl Idle {
 
     /// The instruction that was announced last is not executed yet.
     pub fn unwatch(&mut self) {
-        self.steps -= 1;
+        self.steps = self.steps.saturating_sub(1);
     }
 
     /// Something happened that `State` does not cover.
@@ -98,6 +102,7 @@ impl<A: Arch> Cpu<A> {
     pub(crate) fn run_watched<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B) -> Flow {
         if !self.idle.active {
             (self.idle.active, self.idle.steps, self.idle.rounds) = (true, 0, 0);
+            (self.idle.spent, self.idle.seeks) = (0, 0);
         }
         let flow = self.run_instructions::<B, true>(mem, bus);
         if !self.idle.active {
@@ -112,7 +117,7 @@ impl<A: Arch> Cpu<A> {
         let instructions = self.instructions + (now - self.cycles).wrapping_sub(self.extra_cycles);
         let idle = &mut self.idle;
         idle.state = state;
-        (idle.start, idle.steps, idle.steady) = (local.pc, 0, Cycles::MAX);
+        (idle.start, idle.range, idle.steps, idle.steady) = (local.pc, (local.pc, local.pc), 0, Cycles::MAX);
         (idle.spoilt, idle.used_bus, idle.stored) = (false, false, false);
         (idle.since, idle.instructions) = (now, instructions);
         idle.stores.clear();
@@ -121,23 +126,38 @@ impl<A: Arch> Cpu<A> {
 
     /// Before every instruction while watching. False when there is nothing to be gained by watching any longer.
     pub(crate) fn watch<B: Bus>(&mut self, mem: &Memory, bus: &mut B, local: &mut Local) -> bool {
+        self.idle.spent += 1;
+        if self.idle.spent > BUDGET {
+            (self.idle.active, self.idle.idling) = (false, false);
+            return false;
+        }
+        let (low, high) = self.idle.range;
         if self.idle.steps == 0 {
+            if self.idle.seeks > 0 && (low..=high).contains(&local.pc) {
+                self.idle.seeks -= 1;
+                return true;
+            }
             self.begin_round(bus, *local);
         } else if local.pc == self.idle.start {
             self.idle.idling = self.is_the_same(mem, bus, self.now(*local));
             if self.idle.idling {
                 self.skip_rounds(bus, local);
-                (self.idle.rounds, self.idle.failures) = (0, 0);
+                (self.idle.rounds, self.idle.failures, self.idle.spent) = (0, 0, 0);
             } else {
                 self.idle.rounds += 1;
-                self.idle.active = self.idle.rounds < ROUNDS;
+                if self.idle.rounds.is_multiple_of(2) {
+                    // Twice is no accident. This place lies in a loop inside of the loop, or in the middle of something on the bus: one
+                    // behind the inner loop may do, or any other.
+                    (self.idle.seeks, self.idle.steps) = (2 * self.idle.steps + INNER + self.idle.rounds, 0);
+                    return true;
+                }
             }
             self.begin_round(bus, *local);
-        } else if self.idle.steps > LONGEST {
-            (self.idle.active, self.idle.idling) = (false, false);
         }
+        let (low, high) = self.idle.range;
+        self.idle.range = (low.min(local.pc), high.max(local.pc));
         self.idle.steps += 1;
-        self.idle.active
+        true
     }
 
     /// The round that is over has left everything as it was, and the next one will find it so.
