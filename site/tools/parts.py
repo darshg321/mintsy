@@ -72,24 +72,23 @@ def verdicts(facts):
 def trial(facts):
     """Every call of the agent at its time."""
     calls = data(facts, "trial")
-    begin = calls[0][0]
-    end = 460.0 - begin
+    begin, end = calls[0][0], calls[-1][0] - calls[0][0]
     wide, line = 1240, 122
 
     def x(second):
-        return 6 + second / 450 * (wide - 12)
+        return 6 + second / 432 * (wide - 12)
 
     ticks = "".join(f'<path class="call" d="M{x(at - begin):.1f} {line - (20 if not wrong else 8)}V{line}"><title>{at - begin:.0f} s: {html.escape(name.replace("_", " "))}'
                     f'{", refused with the reason" if wrong else ""}</title></path>' for at, name, wrong in calls)
     minutes = "".join(f'<text x="{x(minute * 60):.0f}" y="{line + 22}"{" text-anchor=middle" if minute else ""}>{minute}:00</text>' for minute in range(8))
     # Later words stand higher, so that no line crosses them.
-    words = [(12, 1, "loads the board: one part is unknown"), (30, 2, "makes an entry from its symbol"),
-             (146, 2, "gets the datasheet and writes the model"), (347, 2, "the entry passes its checks"), (377, 1, "firmware reports 21.5 °C"), (437 - begin, 0, "done")]
-    notes = "".join(f'<path class="axis" d="M{x(at):.0f} {10 + row * 27}V{line - 24}"/><text class="said" x="{x(at) + (8 if at < 400 else -8):.0f}" y="{21 + row * 27}"'
-                    f'{"" if at < 400 else " text-anchor=end"}>{text}</text>' for at, row, text in words)
-    return (f'<figure class="shot"><div class="trial" tabindex="0"><svg viewBox="0 0 {wide} {line + 28}" role="img" aria-label="Timeline of {len(calls)} calls in {end / 60:.0f} minutes">'
+    words = [(0, 1, "loads the board: one part is unknown"), (18.5, 2, "makes an entry from its symbol"), (135, 2, "gets the datasheet and writes the model"),
+             (335.5, 1, "the entry passes its checks"), (404.6, 0, "firmware reports 21.5 °C")]
+    notes = "".join(f'<path class="axis" d="M{x(at):.0f} {10 + row * 27}V{line - 24}"/><text class="said" x="{x(at) + (8 if at < 360 else -8):.0f}" y="{21 + row * 27}"'
+                    f'{"" if at < 360 else " text-anchor=end"}>{text}</text>' for at, row, text in words)
+    return (f'<figure class="shot"><div class="trial" tabindex="0"><svg viewBox="0 0 {wide} {line + 28}" role="img" aria-label="Timeline of {len(calls)} calls in {end // 60:.0f} minutes and {end % 60:.0f} seconds">'
             f'{notes}{ticks}<path class="axis" d="M0 {line}.5H{wide}"/>{minutes}</svg></div>'
-            f'<figcaption>Each stroke is a call to boardsim. Between them the agent thinks, reads and writes. Short strokes were refused, with a sentence that says what to do instead.</figcaption></figure>')
+            f'<figcaption>{len(calls)} calls to boardsim, {end // 60:.0f} minutes and {end % 60:.0f} seconds from the first to the last. Each stroke is one. Between them the agent thinks, reads and writes. Short strokes were refused, with a sentence that says what to do instead.</figcaption></figure>')
 
 
 def gaps(facts):
@@ -132,6 +131,9 @@ def fits(when, board):
 def makers(facts):
     """A few limits of every maker for the usual board: four layers, 1 oz of copper, 1.6 mm."""
     files = sorted((facts["root"] / "library/makers").glob("*.toml"))
+    if not files:
+        print("note: library/makers is not there, the review page goes without its table")
+        return ""
     every = [tomllib.loads(file.read_text()) for file in files]
     board = {"layers": 4, "copper": 1, "thickness": 1.6, "side": "outer", "drill": 0.3}
     names = {"track": "Narrowest track", "gap": "Smallest gap", "drill": "Smallest drill", "ring_via": "Ring around a via", "ring_pad": "Ring around a pad",
@@ -252,7 +254,8 @@ def sizes(facts):
 
 
 def shown(facts):
-    return [board for board in data(facts, "boards") if facts.get(board.get("when", "always"), True)]
+    return [board for board in data(facts, "boards")
+            if facts.get(board.get("when", "always"), True) and (facts["root"] / f"boards/{board['folder']}/SOURCE.md").exists()]
 
 
 def source(facts, board):

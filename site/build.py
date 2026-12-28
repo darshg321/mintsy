@@ -95,7 +95,8 @@ class Site:
 
     def shot(self, up, name, alt, caption, inner=""):
         if name not in self.media:
-            raise SystemExit(f"no picture {name}: site/tools/media.py makes it")
+            print(f"note: no picture {name}, its place stays empty; site/tools/media.py makes it")
+            return ""
         wide, tall = self.media[name]
         self.used.add(name + ".webp")
         late = "" if self.first else ' loading="lazy"'
@@ -177,6 +178,7 @@ class Site:
 <meta name="color-scheme" content="dark light">
 <link rel="icon" href="{page.up}mark.svg" type="image/svg+xml">
 <link rel="preload" href="{page.up}type/park.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{page.up}type/plex.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{page.up}style.css">
 <script src="{page.up}site.js" defer></script>
 </head>
@@ -226,7 +228,7 @@ class Site:
 
 if __name__ == "__main__":
     place = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "target/site"
-    if place.exists() and any(place.iterdir()) and not (place / "style.css").exists():
+    if place != ROOT / "target/site" and place.exists() and any(place.iterdir()) and not (place / "style.css").exists():
         raise SystemExit(f"{place} holds something else; an empty folder, please")
     Site(place).build()
     files = [file for file in place.rglob("*") if file.is_file()]

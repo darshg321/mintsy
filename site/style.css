@@ -87,6 +87,8 @@ img, video, svg { display: block; max-width: 100%; height: auto; }
 
 /* One idea at a time */
 .idea { padding-block: var(--room); }
+/* Without a signal between them two ideas stand closer. */
+.idea + .idea { padding-top: calc(var(--room) * .4); }
 .idea > * + * { margin-top: clamp(32px, 4vw, 60px); }
 .say { display: grid; gap: 1.2rem; }
 .idea .say { grid-template-columns: minmax(0, 8fr) minmax(0, 5fr); column-gap: clamp(32px, 5vw, 80px); align-items: end; }

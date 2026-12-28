@@ -87,8 +87,25 @@ def signals():
         "where": "3 ms from edge to edge", "width": 1240}
     boardsim("release", "SW1")
 
-    lights = edges("U6.23", 0.5)
-    print("lights", lights["edges"])
+    # The first byte wakes the flash memory, then the FPGA waits, then it reads without a break.
+    boardsim("reset")
+    boardsim("pause")
+    clock = edges("U5.6", 0.0013)
+    first = clock["edge_list"][0][0]
+    out["clock"] = cut(clock, first - 700, first + 14_300) | {
+        "says": "U5.6, the clock of the flash memory: one byte to wake it, a pause, then the whole design",
+        "where": "12 MHz, 15 µs from edge to edge", "width": 1240}
+    boardsim("stop")
+
+    # The makers' example that sends back what it hears: a word goes in over USB, and comes out of the FPGA again.
+    load("pll_uart_mirror.bin")
+    boardsim("run", 0.3)
+    boardsim("pause")
+    boardsim("serial", "write", "boardsim", "--port", "U4 channel B")
+    answer = edges("U6.9", 0.004)
+    times = [time for time, _ in answer["edge_list"]]
+    out["serial"] = cut(answer, times[0] - 40_000, times[-1] + 40_000) | {
+        "says": 'U6.9, the serial port of the FPGA: it answers "boardsim"', "where": "115200 baud, 8 bits, no parity", "width": 1240}
     boardsim("stop")
     return out
 

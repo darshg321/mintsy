@@ -46,13 +46,13 @@ about: boardsim runs your KiCad board with its real firmware on your computer. P
   <x-part name="iceprog"/>
   <div class="say">
     <h2>Every program sees a real board.</h2>
-    <p class="quiet">Plug the simulated cable into your computer and Linux finds a USB device, loads its usual driver and gives it its usual name in <code>/dev</code>.</p>
+    <p class="quiet">Install boardsim on Linux and the simulated USB plug goes into your real computer. It finds a device, loads the usual driver, and gives it the usual name in <code>/dev</code>.</p>
     <p class="quiet">So the tools that you have already work: the maker's flasher, a serial terminal, your own test script. None of them knows about boardsim.</p>
     <p><a class="more" href="@/docs/usb.html">USB and other programs</a></p>
   </div>
 </section>
 
-<x-signal name="lights"/>
+<x-signal name="clock"/>
 
 <section class="idea wide">
   <div class="say">
@@ -70,8 +70,6 @@ about: boardsim runs your KiCad board with its real firmware on your computer. P
   <x-shot name="both" alt="The board and one sheet of its schematic side by side. The same net is highlighted in both.">One net, seen from both sides.</x-shot>
 </section>
 
-<x-signal name="rail"/>
-
 <section class="idea wide">
   <div class="say">
     <h2>Copper is a part.</h2>
@@ -80,7 +78,7 @@ about: boardsim runs your KiCad board with its real firmware on your computer. P
       <p><a class="more" href="@/physics.html">Physics of the copper</a></p>
     </div>
   </div>
-  <x-shot name="physics" alt="A supply net on the board, coloured by its voltage.">&nbsp;</x-shot>
+  <x-shot name="physics" alt="A supply net on the board, coloured by its voltage."></x-shot>
 </section>
 
 <section class="idea wide">
@@ -108,7 +106,7 @@ about: boardsim runs your KiCad board with its real firmware on your computer. P
   <div class="say">
     <h2>An unknown sensor, running in seven minutes.</h2>
     <div>
-      <p class="quiet">Everything in boardsim is a command, and every command is a tool for AI agents. This one was given a board with a sensor that the library did not have. It read the datasheet, wrote the model, had it checked, and got the firmware on the board to report the right temperature.</p>
+      <p class="quiet">Everything in boardsim is a command, and every command is a tool for AI agents. This one was given a board with a sensor that the library did not have. It read the datasheet, wrote the model and had it checked. After 6 minutes and 45 seconds the firmware on the board reported the right temperature.</p>
       <p><a class="more" href="@/agents.html">What it did, call by call</a></p>
     </div>
   </div>
@@ -129,6 +127,7 @@ about: boardsim runs your KiCad board with its real firmware on your computer. P
     <h2>Yours to look at all day.</h2>
     <p class="quiet">Twelve themes come with the app, and your own is a short file. Choose one here and this page wears it.</p>
   </div>
+  <x-shot name="themes" alt="The board in the app, cut into strips, each in another theme."></x-shot>
   <fieldset class="themes"><legend class="unseen">Theme of this page</legend><x-part name="themes"/></fieldset>
 </section>
 
