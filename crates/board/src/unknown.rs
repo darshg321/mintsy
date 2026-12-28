@@ -21,6 +21,12 @@ impl Core {
     fn could_supply(&self) -> Vec<Option<usize>> {
         let mut by = vec![None; self.nets.len()];
         let mut alive: Vec<bool> = self.solver.volts[..self.nets.len()].iter().map(|volts| volts.abs() > ALIVE_VOLTS).collect();
+        // what is at the output of an unknown supply now comes from leaks
+        for (gives, net) in self.unknown.iter().flat_map(|unknown| &unknown.gives) {
+            if *gives == Gives::Power && *net != NONE {
+                alive[*net as usize] = false;
+            }
+        }
         let mut waiting: Vec<(Gives, usize)> =
             [Gives::Power, Gives::Perhaps].iter().flat_map(|gives| (0..self.unknown.len()).map(|at| (*gives, at))).collect();
         loop {
@@ -53,10 +59,15 @@ impl Core {
             self.findings.iter().position(|finding| finding.kind == Kind::Library && finding.parts == [name.as_str()])
         };
         let explain = |finding: &Finding| {
+            let pins = self.pins_in(finding);
+            let nets = self.supplies_in(finding, pins.clone());
+            let by_supply = nets.iter().find_map(|net| supplied_by[*net as usize]);
+            if finding.kind == Kind::Limits {
+                return by_supply.and_then(note_of);
+            }
             if !matches!(finding.kind, Kind::Power | Kind::Level | Kind::Silent | Kind::Program) {
                 return None;
             }
-            let pins = self.pins_in(finding);
             // whoever is most likely to hold the pin
             let holds = pins.iter().flat_map(|net| {
                 let gives = move |(_, given): &&(Gives, u32)| given == net;
@@ -64,7 +75,7 @@ impl Core {
                 all.filter_map(move |(at, unknown)| Some((unknown.gives.iter().filter(gives).map(|(how, _)| *how).min()?, at)))
             });
             let at_pin = holds.min().map(|(_, at)| at);
-            at_pin.or_else(|| self.supplies_in(finding, pins).iter().find_map(|net| supplied_by[*net as usize])).and_then(note_of)
+            at_pin.or(by_supply).and_then(note_of)
         };
         self.findings.iter().map(explain).collect()
     }

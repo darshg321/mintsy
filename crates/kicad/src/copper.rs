@@ -243,11 +243,25 @@ pub fn compare(netlist: &Netlist, pcb: &Pcb, islands: &mut Islands) -> CopperRep
     report.islands = nets_of.len();
 
     for (net, parts) in &pieces {
+        // the part itself joins pads that have the same number, like the tab of a regulator and its middle pin
+        let mut parts_joined: Vec<BTreeSet<String>> = Vec::new();
+        for pads in parts.values() {
+            let mut pads = pads.clone();
+            parts_joined.retain(|other| {
+                let is_joined = !other.is_disjoint(&pads);
+                if is_joined {
+                    pads.extend(other.iter().cloned());
+                }
+                !is_joined
+            });
+            parts_joined.push(pads);
+        }
+        let parts = parts_joined;
         if parts.len() < 2 {
             continue;
         }
         report.opens += 1;
-        let mut groups: Vec<_> = parts.values().collect();
+        let mut groups: Vec<_> = parts.iter().collect();
         groups.sort_by_key(|pads| std::cmp::Reverse(pads.len()));
         let text: Vec<_> = groups.iter().map(|pads| list(pads)).collect();
         report.findings.push(finding(
@@ -508,6 +522,17 @@ mod tests {
         assert_eq!((report.opens, report.shorts), (1, 0));
         assert!(report.findings[0].message.contains("R1.1 | R2.1"), "{}", report.findings[0].message);
         assert_eq!((net(&routed, 0, 0), net(&routed, 1, 0)), ("/A", "/A~2"));
+    }
+
+    /// The tab of a regulator has the number of its middle pin. Nobody has to draw a track between two pads that the part joins.
+    #[test]
+    fn a_part_joins_its_pads_with_the_same_number() {
+        let broken = board("").replace("(at 13 11)", "(at 13 12.5)");
+        let bridge = r#"(footprint "x" (layer "F.Cu") (at 0 0) (property "Reference" "R1" (at 0 0))
+            (pad "1" smd rect (at 15 12) (size 0.4 0.4) (layers "F.Cu") (net 1 "/A")))"#;
+        assert_eq!(run(&broken).0.opens, 1);
+        let joined = broken.replacen("(segment", &format!("{bridge} (segment (start 15 12) (end 15 11) (width 0.2) (layer \"F.Cu\") (net 1)) (segment"), 1);
+        assert_eq!(run(&joined).0.opens, 0);
     }
 
     #[test]

@@ -77,6 +77,19 @@ fn a_dead_supply_stays_a_fault_when_unknown_parts_only_use_it() {
     assert!(found.contains(&(Kind::Power, None)), "{found:?}");
 }
 
+/// What an unknown regulator would hold at 3.3 V, leaks pull up to 5 V here.
+#[test]
+fn too_much_voltage_on_the_output_of_an_unknown_regulator_is_not_known_to_be_true() {
+    let leak = || part("R1", "Resistor", &[("1", "+5V"), ("2", "+3V3")]);
+    let regulator = unknown("U2", &[("IN", "+5V"), ("GND", "GND"), ("OUT", "+3V3")], &[("OUT", Gives::Power)]);
+    let limits = |parts| blamed(parts).into_iter().filter(|(kind, _)| *kind == Kind::Limits).map(|(_, cause)| cause).collect::<Vec<_>>();
+    assert_eq!(limits(vec![leak(), regulator]), [Some("U2".into())]);
+    // one that gets nothing itself is not to blame, so this is a mistake of the board
+    let dead = unknown("U2", &[("IN", "/VIN"), ("GND", "GND"), ("OUT", "+3V3")], &[("OUT", Gives::Power)]);
+    let found = limits(vec![leak(), dead]);
+    assert!(found.len() == 1 && found[0].as_deref() != Some("U2"), "{found:?}");
+}
+
 #[test]
 fn a_pin_that_an_unknown_part_holds_does_not_float_for_sure() {
     let found = blamed(vec![unknown("U4", &[("OUT", "/EN")], &[("OUT", Gives::Signal)])]);

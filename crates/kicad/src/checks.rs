@@ -67,8 +67,10 @@ impl<'a> Board<'a> {
             for pin in part.pins.iter().filter(|pin| is_supply(pin) && alone(pin)) {
                 let place =
                     if part.external { "is not connected".to_owned() } else { format!("(pad {}) is not connected", pin.number) };
+                // the symbol alone may be wrong: outputs of regulators inside a chip are often drawn as supplies
+                let is_certain = roles.contains(pin.name.as_str());
                 findings.push(finding(
-                    Severity::Error,
+                    if is_certain { Severity::Error } else { Severity::Warning },
                     Kind::Power,
                     &[&part.reference],
                     &[],

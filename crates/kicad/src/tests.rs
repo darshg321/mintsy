@@ -356,3 +356,37 @@ fn a_field_can_say_that_a_part_is_left_out() {
     assert!(with("DNP", "YES") && with("DNP", "1"));
     assert!(!with("DNP", "NO") && !with("DNP", "") && !with("Source", "yes"));
 }
+
+/// The footprint of a socket may count its contacts from the other side; then the symbol does too, and both are right.
+#[test]
+fn an_older_usb_socket_is_wired_as_its_symbol_says() {
+    let roles = |pads: Pads| {
+        let found = identified(&part("J3", "", "own:Mini_USB", "own:USB_Mini-B_Lumberg", pads));
+        assert!(found.findings.is_empty(), "{:?}", found.findings);
+        let part = found.part.unwrap();
+        (part.model.clone(), part.pins.iter().map(|pin| pin.name.clone()).collect::<Vec<_>>().join(" "))
+    };
+    let turned: Pads = &[("1", "GND", "G"), ("2", "ID", "-"), ("3", "D+", "/P"), ("4", "D-", "/M"), ("5", "VBUS", "/V")];
+    assert_eq!(roles(turned), ("UsbConnector".into(), "GND ID DP DM VBUS".into()));
+    // a board file alone has no names: then the numbers of the USB specification count
+    let nameless: Pads = &[("1", "", "/V"), ("2", "", "/M"), ("3", "", "/P"), ("4", "", "-"), ("5", "", "G")];
+    assert_eq!(roles(nameless), ("UsbConnector".into(), "VBUS DM DP ID GND".into()));
+}
+
+/// Only what the library knows to be a supply has to be connected for sure.
+#[test]
+fn a_supply_pin_by_its_symbol_alone_is_no_certain_mistake() {
+    let severity = |component: Component| {
+        let library = Library::built_in().unwrap();
+        let built = build(library, &Harness::default(), netlist(vec![component]), BTreeMap::new(), &[]).unwrap();
+        let about = |finding: &&Finding| finding.message.contains("supply pin");
+        built.checks.iter().find(about).map(|finding| finding.severity)
+    };
+    linked::register();
+    let mut unknown = part("U3", "XYZ", "own:XYZ", "", &[("1", "VCCD", "-"), ("2", "A", "/A")]);
+    unknown.pins[0].kind = "power_in".into();
+    assert_eq!(severity(unknown), Some(Severity::Warning));
+    let mut pads = FLASH.to_vec();
+    pads[7].2 = "-";
+    assert_eq!(severity(part("U2", "W25Q128JVSIQ", "x:W25Q128", "x:SOIC-8", &pads)), Some(Severity::Error));
+}

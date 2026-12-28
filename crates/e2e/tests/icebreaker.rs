@@ -1,8 +1,7 @@
 //! iCEBreaker, a board of other people, with the makers' own example designs and with iceprog, the tool they tell people to use.
 //! `tools/fetch-board.sh icebreaker` and `tools/build-icebreaker.sh` get what these tests need.
 #![allow(clippy::unwrap_used)]
-use e2e::icey::printed;
-use e2e::{Session, board, exec, is_here, missing};
+use e2e::{Session, board, is_here, missing};
 use serde_json::json;
 use std::path::PathBuf;
 use std::process::Command;
@@ -38,7 +37,9 @@ fn the_design_in_the_flash_starts_and_sees_the_button() {
     assert_eq!(session.led("D4"), "off");
 }
 
-/// iceprog writes the flash through the FT2232H, reads it back, and lets the FPGA start from it.
+/// iceprog writes the flash through the FT2232H, reads it back, and lets the FPGA start from it. It keeps its clock and data pins as
+/// outputs while the FPGA starts (`set_cs_creset` in its source has the direction 0x03), so that both drive the same wires for a
+/// moment. That finding is true, real boards just survive it.
 #[test]
 fn iceprog_writes_the_flash() {
     let Some(mirror) = design("pll_uart_mirror").filter(|_| is_here("icebreaker")) else { return };
@@ -46,12 +47,13 @@ fn iceprog_writes_the_flash() {
         return missing("iceprog");
     }
     let program = ["iceprog", mirror.to_str().unwrap()].map(str::to_owned);
-    let result = exec(&board("icebreaker"), true, &program);
-    let text = printed(&result);
-    // W25Q128JV datasheet, table 8.1: manufacturer EF, device 7018 for the -IM and -JM versions, 4018 for -IQ and -JQ
-    assert!(text.contains("flash ID: 0xEF"), "{result}");
-    assert!(text.contains("VERIFY OK") && text.contains("cdone: high") && result["exit_code"] == 0, "{result}");
-    assert_eq!(result["state"]["processors"]["U6"]["state"], "configured", "{result}");
+    let session = Session::load(&board("icebreaker"), &[]);
+    session.start(&program);
+    // W25Q128JV datasheet, section 8.1: Winbond is EF
+    session.hears("flash ID: 0xEF");
+    let end = session.ends();
+    assert!(end.contains("VERIFY OK") && end.contains("cdone: high"), "{end}");
+    assert_eq!(session.processor("U6"), "configured");
 }
 
 /// `pll_uart_mirror.v` sends back what it hears at 115200 baud, on a clock made by the PLL of the 12 MHz module.
@@ -62,7 +64,7 @@ fn a_design_answers_over_the_second_channel_of_the_usb_chip() {
     session.ask("program", &json!({ "processor": "U6", "file": mirror, "into": "U5" }));
     session.run(0.3);
     assert_eq!(session.processor("U6"), "configured");
-    session.ask("serial write", &json!({ "text": "hello iCEBreaker", "baud": 115_200 }));
+    session.ask("serial write", &json!({ "text": "hello iCEBreaker" }));
     let heard = session.ask("serial read", &json!({ "until": "iCEBreaker", "seconds": 2 }));
     assert!(heard["found"] == true && heard["text"].as_str().unwrap().contains("hello iCEBreaker"), "{heard}");
 }

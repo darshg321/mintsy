@@ -219,13 +219,19 @@ impl Fabric {
             }
             let net_of =
                 |name: &str| part.pins.iter().position(|p| p.name == name).map_or(NONE, |i| core.pins[pins[i].0 as usize].net);
-            let resistors: Vec<(u32, u32)> = match (part.model.as_str(), &pins[..]) {
-                ("Resistor" | "Ferrite", [a, b]) => vec![(core.net(*a), core.net(*b))],
-                ("ResistorPack", _) => pack_of(part).into_iter().map(|(a, b)| (net_of(a), net_of(b))).collect(),
+            let ohms = part.param_f64("ohms", 0.0).max(0.01);
+            let resistors: Vec<(u32, u32, f64)> = match (part.model.as_str(), &pins[..]) {
+                ("Resistor" | "Ferrite", [a, b]) => vec![(core.net(*a), core.net(*b), ohms)],
+                // a shunt has two pads at each end, one for the current and one to measure at
+                ("Resistor", pins) => {
+                    let ends = part.pins.iter().zip(pins).map(|(pad, pin)| (net_of(&pad.name), core.net(*pin), 0.01));
+                    let sensing = ends.filter(|(end, net, _)| end != net && *end != NONE && *net != NONE);
+                    sensing.chain([(net_of("1"), net_of("2"), ohms)]).collect()
+                }
+                ("ResistorPack", _) => pack_of(part).into_iter().map(|(a, b)| (net_of(a), net_of(b), ohms)).collect(),
                 _ => Vec::new(),
             };
-            let ohms = part.param_f64("ohms", 0.0).max(0.01);
-            for (a, b) in resistors {
+            for (a, b, ohms) in resistors {
                 core.solver.edges.push(Edge::new(a, b, 1.0 / ohms, id));
                 let carries = Carries::through_resistor(ohms);
                 core.joins.extend(carries.map(|carries| Join { a, b, part: id, carries, ohms }));

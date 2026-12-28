@@ -21,19 +21,18 @@ SHIELD = ["SHIELD*", "SHELL*", "EH*", "SH*", "MP*"]
 footprint = ["*TYPE-C*", "*USB-C*", "*USB_C*"]
 pads = { A1 = "GND", A12 = "GND", B1 = "GND", B12 = "GND", A4 = "VBUS", A9 = "VBUS", B4 = "VBUS", B9 = "VBUS", A5 = "CC1", B5 = "CC2", A6 = "DP", B6 = "DP", A7 = "DM", B7 = "DM", A8 = "SBU1", B8 = "SBU2" }
 
-[[package]]
-footprint = ["*USB*Micro*", "*Micro*USB*", "*USB*Mini*", "*Mini*USB*"]
-pads = { 1 = "VBUS", 2 = "DM", 3 = "DP", 4 = "ID", 5 = "GND" }
-
-[[package]]
-footprint = ["*USB_A*", "*USB-A*", "*USB_B*", "*USB-B*"]
-pads = { 1 = "VBUS", 2 = "DM", 3 = "DP", 4 = "GND" }
-
 [[match]]
 when = [
   { symbol = ["Connector:USB_*"] },
   { id = ["*TYPE-C*", "*USB-C*", "USB4*", "*MICRO-USB*", "U-F-M5DD*"] },
   { footprint = ["*TYPE-C*", "*USB-C*", "*USB_C*", "*MICRO-USB*"], refs = ["J", "P", "U", "USB", "CN", "CON"] },
-  { footprint = ["*USB*Micro*", "*Micro*USB*", "*USB*Mini*", "*Mini*USB*"], refs = ["J", "P", "X", "USB", "CN", "CON", "CONN"] },
-  { footprint = ["*USB_A*", "*USB-A*", "*USB_B*", "*USB-B*"], refs = ["J", "P", "X", "USB", "CN", "CON", "CONN"] },
 ]
+
+# projects have footprints of their own that count the pads from the other side, so the numbers are only for pads without a name
+[[match]]
+when = [{ footprint = ["*USB*Micro*", "*Micro*USB*", "*USB*Mini*", "*Mini*USB*"], refs = ["J", "P", "X", "USB", "CN", "CON", "CONN"] }]
+pads = { 1 = "VBUS", 2 = "DM", 3 = "DP", 4 = "ID", 5 = "GND" }
+
+[[match]]
+when = [{ footprint = ["*USB_A*", "*USB-A*", "*USB_B*", "*USB-B*"], refs = ["J", "P", "X", "USB", "CN", "CON", "CONN"] }]
+pads = { 1 = "VBUS", 2 = "DM", 3 = "DP", 4 = "GND" }

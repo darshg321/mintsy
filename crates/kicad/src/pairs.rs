@@ -11,7 +11,10 @@ pub fn of(component: &Component) -> Option<(BTreeMap<String, String>, bool)> {
     }
     let pairs = by_unit(pins).or_else(|| by_name(pins));
     let is_guess = pairs.is_none();
-    let pairs = pairs.or_else(|| across(pins))?;
+    // four pads without a word may also be a shunt with two pads to measure at
+    let is_array =
+        pins.len() > 4 || ["PACK", "ARRAY", "NETWORK"].iter().any(|word| component.symbol.to_uppercase().contains(word));
+    let pairs = pairs.or_else(|| is_array.then(|| across(pins)).flatten())?;
     let ends = pairs.iter().enumerate().flat_map(|(at, (a, b))| {
         let place = at + 1;
         [(a.number.clone(), format!("{place}.1")), (b.number.clone(), format!("{place}.2"))]
@@ -91,6 +94,9 @@ mod tests {
     fn a_plain_symbol_means_pads_that_face_each_other() {
         assert_eq!(pairs("1::1 2::1 3::1 4::1 5::1 6::1 7::1 8::1").unwrap(), "1-8 2-7 3-6 4-5");
         assert_eq!(pairs("1::1 2::1 3::1 4::1 5::1"), None);
+        // four pads may be a shunt with two more to measure at
+        assert_eq!(pairs("1::1 2::1 3::1 4::1"), None);
+        assert_eq!(pairs("1::1 2::1 3::2 4::2").unwrap(), "1-2 3-4");
     }
     #[test]
     fn a_common_pad_is_an_end_of_every_resistor() {
