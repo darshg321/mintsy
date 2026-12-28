@@ -266,7 +266,8 @@ impl<K: Core> Esp<K> {
     fn run_cores(&mut self, until: Ticks) -> Result<(), String> {
         let soc = &mut self.soc;
         let single = self.cpus.len() == 1;
-        let runs = [!soc.rtc.stalls(0), !single && !soc.rtc.stalls(1) && soc.system.core_1_runs()];
+        let runs =
+            [!soc.rtc.stalls(0) && !soc.held[0], !single && !soc.rtc.stalls(1) && !soc.held[1] && soc.system.core_1_runs()];
         let before = soc.now;
         let start = soc.timeline.cycle(before);
         for cpu in &mut self.cpus {
@@ -343,6 +344,7 @@ impl<K: Core> Esp<K> {
         }
         for (core, cpu) in self.cpus.iter_mut().enumerate().filter(|(core, _)| cores[*core]) {
             cpu.reset();
+            self.soc.held[core] = false;
             if self.soc.rtc.starts_from_rtc(core) {
                 cpu.set_pc(0x5000_0000);
             }

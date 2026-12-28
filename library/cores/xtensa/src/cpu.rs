@@ -31,6 +31,8 @@ pub(crate) mod cause {
     /// Plus the number of the coprocessor.
     pub const COPROCESSOR_DISABLED: u32 = 32;
     /// No number for EXCCAUSE: a store hit a watchpoint, whose number is added. That is a debug exception.
+    /// Not a cause of the core either: the access has to wait, see `Bus::waits`.
+    pub const WAIT: u32 = 128;
     pub const WATCHPOINT: u32 = 256;
 }
 
@@ -327,6 +329,9 @@ impl Cpu {
             && bus.read(mem, self.core, self.pc & !3, Width::Word, self.cycles).is_ok()
             && mem.code(self.pc).is_some()
         {
+            return;
+        }
+        if bus.waits(self.core) {
             return;
         }
         let cause = if allowed_fetch(allowed) { cause::FETCH_PIF_ADDRESS } else { cause::FETCH_PROHIBITED };

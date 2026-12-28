@@ -119,6 +119,13 @@ pub trait Bus {
         false
     }
 
+    /// Asked after an access or a fetch that failed: it has not been refused, the core has to wait with it. The instruction has not been
+    /// executed then and is tried again when the core runs next. `stop` has to be true as well. Only `xtensa` asks: no other
+    /// core shares its caches yet.
+    fn waits(&self, _core: usize) -> bool {
+        false
+    }
+
     /// Whether reading this address again gives the same value and changes nothing, for as long as nobody writes to the bus
     /// and the time stays before `deadline`. Asked only about loops that keep reading, so it may take a few comparisons.
     ///

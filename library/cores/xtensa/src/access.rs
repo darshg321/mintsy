@@ -44,6 +44,11 @@ impl Cpu {
         }
     }
 
+    /// What becomes of an access that has failed.
+    fn refused<B: Bus>(&self, bus: &B, address: u32) -> Fault {
+        Fault { cause: if bus.waits(self.core()) { cause::WAIT } else { cause::LOAD_STORE_PIF_ADDRESS }, address }
+    }
+
     #[cold]
     #[inline(never)]
     pub(crate) fn load_slow<B: Bus>(
@@ -72,7 +77,7 @@ impl Cpu {
             }
             bus.read(mem, self.core(), address, width, now)
         };
-        value.map_err(|_| Fault { cause: cause::LOAD_STORE_PIF_ADDRESS, address })
+        value.map_err(|_| self.refused(bus, address))
     }
 
     /// The hardware takes the words around the address and cuts out what was asked for (XCHAL_UNALIGNED_LOAD_HW).
@@ -134,7 +139,7 @@ impl Cpu {
         } else {
             bus.write(mem, self.core(), address, width, value, now)
         };
-        done.map_err(|_| Fault { cause: cause::LOAD_STORE_PIF_ADDRESS, address })
+        done.map_err(|_| self.refused(bus, address))
     }
 
     /// Any load; for everything that is not in the hot loop.

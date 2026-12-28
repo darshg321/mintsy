@@ -91,7 +91,7 @@ impl Bus for Soc {
         let value = if address >= PERIPHERALS {
             self.read_word(mem, address & !3)
         } else if self.in_windows(address) {
-            Ok(self.cache_fault(address, false))
+            self.cache_fault(address, false)
         } else {
             Err(BusError)
         };
@@ -117,8 +117,7 @@ impl Bus for Soc {
             let old = if keep { self.read_word(mem, address & !3)? } else { 0 };
             self.write_word(mem, address & !3, old & !(mask << shift) | (value & mask) << shift)
         } else if self.in_windows(address) {
-            self.cache_fault(address, true);
-            Ok(())
+            self.cache_fault(address, true).map(|_| ())
         } else {
             Err(BusError)
         };
@@ -134,6 +133,10 @@ impl Bus for Soc {
     fn tick(&mut self, mem: &mut Memory, core: usize, now: Cycles) {
         self.arrive(mem, core, now);
         self.note_deadline();
+    }
+
+    fn waits(&self, core: usize) -> bool {
+        self.held[core]
     }
 
     fn steady(&self, _core: usize, address: u32) -> bool {

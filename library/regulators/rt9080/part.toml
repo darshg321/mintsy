@@ -1,0 +1,54 @@
+name = "RT9080"
+description = "600 mA LDO with enable, 2 uA of its own, TSOT-23-5 and ZQFN 1x1"
+manufacturer = "Richtek"
+parts = ["RT9080-33GJ5", "RT9080-18GJ5", "RT9080-33GQZ"]
+lcsc = ["C841192"]
+status = "tested"
+leaves_out = "noise, transients, foldback of the current limit, heat"
+model = "Ldo"
+
+[[datasheet]]
+title = "DS9080"
+revision = "09"
+url = "https://www.richtek.com/content/dam/richtek/data/en/resources/product-specifications/rt90/rt9080/product-data-sheets/pdf/DS9080-09.pdf"
+sha256 = "52d09967ef32672003df93d1382bc249715365406f59d110d9ebad6d618017d4"
+
+[functions]
+IN = ["VIN", "VI"]
+OUT = ["VOUT", "VO"]
+EN = ["1EN", "CE"]
+GND = ["SGND", "EP", "VSS"]
+NC = ["NC*"]
+
+[rules]
+dropout = { value = 0.31, page = 6, source = "electrical characteristics, 600 mA, outputs of 3 V and more, typical", quote = "-- 0.31 0.53" }
+dropout_amps = { value = 0.6, page = 6, source = "electrical characteristics, current of the dropout figure", quote = "(ILOAD = 600mA)" }
+vin_min = { value = 1.2, page = 5, source = "recommended operating conditions", quote = "Input Voltage, VIN ... 1.2V to 5.5V" }
+vin_max = { value = 5.5, page = 5, source = "recommended operating conditions", quote = "Input Voltage, VIN ... 1.2V to 5.5V" }
+vin_abs = { value = 6.5, page = 5, source = "absolute maximum ratings", quote = "VIN, VOUT, SNS, EN to GND ... 6.5V" }
+en_abs = { value = 6.5, page = 5, source = "absolute maximum ratings", quote = "VIN, VOUT, SNS, EN to GND ... 6.5V" }
+amps_max = { value = 1.1, page = 6, source = "electrical characteristics, current limit, typical", quote = "Current Limit ILIM ... 610 1100", derived = "1100 mA" }
+enable_volts = { value = 0.9, page = 6, source = "electrical characteristics, EN rising threshold", quote = "0.9 -- --" }
+disable_volts = { value = 0.4, page = 6, source = "electrical characteristics, EN falling threshold", quote = "-- -- 0.4" }
+quiescent_ua = { value = 2, page = 6, source = "electrical characteristics, typical", quote = "Quiescent Current IQ ... 2 4" }
+
+[[package]]
+footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-25*", "*TSOT*"]
+page = 4
+source = "functional pin description, column TSOT-23-5"
+quote = ["1 4 VIN", "2 2 GND", "5 1 VOUT", "No internal connection"]
+pads = { 1 = "IN", 2 = "GND", 3 = "EN", 4 = "NC", 5 = "OUT" }
+
+[[package]]
+footprint = ["*QFN*", "*DFN*"]
+page = 4
+source = "functional pin description, column ZQFN-4L 1x1"
+quote = ["1 4 VIN", "2 2 GND", "5 1 VOUT", "5 (Exposed"]
+pads = { 1 = "OUT", 2 = "GND", 3 = "EN", 4 = "IN", 5 = "GND" }
+
+[[match]]
+when = [{ id = ["RT9080-{volts<3.0}G*"] }]
+rules = { dropout = { value = 0.57, page = 6, source = "electrical characteristics, 600 mA, outputs of 1.5 to 2.1 V, typical; more below, less above", quote = "-- 0.57 0.93" } }
+
+[[match]]
+when = [{ id = ["RT9080-{volts}G*"] }]

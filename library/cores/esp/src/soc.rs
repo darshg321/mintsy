@@ -124,6 +124,8 @@ pub(crate) struct Soc {
     pub random: Random,
     /// The running core has to stop before its next instruction: clock, stall or reset have changed.
     pub stop: bool,
+    /// These cores wait for the cache, which the other one has frozen.
+    pub held: [bool; 2],
     pub reset_request: Option<Request>,
     pub sleep: Option<Sleep>,
     /// The strapping pins chose to boot from flash, which the watchdogs guard.
@@ -203,6 +205,7 @@ impl Soc {
             regi2c: Regi2c::new(),
             random: Random::new(seed),
             stop: false,
+            held: [false; 2],
             reset_request: None,
             sleep: None,
             flash_boot: true,

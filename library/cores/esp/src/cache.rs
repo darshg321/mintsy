@@ -6,7 +6,7 @@
 //! cache is off or no page is there.
 use crate::chips::{Chip, Values};
 use crate::interrupt::source;
-use crate::memory::{CODE_WINDOW, DATA_WINDOW, Memory, PAGE};
+use crate::memory::{BusError, CODE_WINDOW, DATA_WINDOW, Memory, PAGE};
 use crate::soc::Soc;
 use board::{Kind, Severity};
 use corekit::Access;
@@ -69,6 +69,8 @@ pub(crate) struct Cache {
     /// As many entries as the chip has pages, a power of two.
     table: Vec<u32>,
     single: bool,
+    /// The core that has frozen the data and the instruction cache, so that whoever misses has to wait.
+    frozen_by: [Option<usize>; 2],
 }
 
 impl Cache {
@@ -77,7 +79,7 @@ impl Cache {
         for (offset, value) in chip.cache_reset {
             regs[offset / 4] = *value;
         }
-        Self { regs, table: vec![INVALID; chip.pages], single: chip.single_cache }
+        Self { regs, table: vec![INVALID; chip.pages], single: chip.single_cache, frozen_by: [None; 2] }
     }
     /// The data and the code window are switched on.
     fn shown(&self) -> [bool; 2] {
@@ -186,7 +188,11 @@ impl Soc {
             0x34 | 0x88 => *register = 1 << 1,
             0x40 | 0x94 => *register = value & 1 << 2 | 1 << 1,
             0x4C | 0xA0 => *register = value & !(1 << 3) | 1 << 3,
-            DCACHE_FREEZE | ICACHE_FREEZE => *register = value & 3 | (value & 1) << 2,
+            DCACHE_FREEZE | ICACHE_FREEZE => {
+                *register = value & 3 | (value & 1) << 2;
+                // FREEZE_MODE: "0: assert busy if CPU miss 1: assert hit if CPU miss"
+                self.cache.frozen_by[(offset - DCACHE_FREEZE) / 4] = (value & 3 == 1).then_some(self.core);
+            }
             0xE0 | 0xEC | 0xF8 => {
                 self.cache.regs[offset / 4 + 1] &= !value;
                 self.cache_interrupts();
@@ -200,6 +206,11 @@ impl Soc {
             _ => *register = value,
         }
         let after = self.cache.shown();
+        if after != shown && self.held != [false; 2] {
+            // whoever waits tries again
+            self.held = [false; 2];
+            self.stop = true;
+        }
         for (n, window) in [DATA_WINDOW, CODE_WINDOW].into_iter().enumerate() {
             if after[n] != shown[n] {
                 mem.show(window, self.window(), after[n]);
@@ -214,12 +225,19 @@ impl Soc {
     }
 
     /// A core reached for an address of the windows that shows nothing, or wrote to flash. The access is over with a
-    /// meaningless value and an interrupt, which ESP-IDF turns into a panic (`Cache error`).
+    /// meaningless value and an interrupt, which ESP-IDF turns into a panic (`Cache error`). Or the core has to wait: while the other
+    /// one has frozen the cache, to change the MMU table for example, only what lies in the cache is to be had. As no cache lines
+    /// are modelled, the core waits with whatever it wants from there.
     #[cold]
-    pub(crate) fn cache_fault(&mut self, address: u32, write: bool) -> u32 {
+    pub(crate) fn cache_fault(&mut self, address: u32, write: bool) -> Result<u32, BusError> {
         let code = address >= CODE_WINDOW;
         let on = self.cache.shown()[usize::from(code)];
         let core = self.core;
+        if !on && self.cache.frozen_by[usize::from(code)].is_some_and(|by| by != core) {
+            self.held[core] = true;
+            self.stop = true;
+            return Err(BusError);
+        }
         let what = if on {
             let entry = self.cache.table[(address / PAGE) as usize % self.chip.pages];
             if entry & INVALID != 0 {
@@ -247,7 +265,7 @@ impl Soc {
             format!("the firmware of {name} {verb} 0x{address:08X} on core {core}, {what}; it will crash")
         });
         self.cache_interrupts();
-        0xBAD0_0BAD
+        Ok(0xBAD0_0BAD)
     }
 }
 
@@ -283,6 +301,30 @@ mod tests {
         assert_eq!(mem.read_u32(0x3C05_0000), Err(BusError));
     }
 
+    /// ESP-IDF 6 freezes the caches with one core and lets the other one run on. `Cache_Freeze_ICache_Enable(CACHE_FREEZE_ACK_BUSY)`.
+    #[test]
+    fn the_other_core_waits_while_the_caches_are_frozen() {
+        let (mut soc, mut mem) = with_caches();
+        for (offset, address) in [(0x154, 0x4205_0000), (0x150, 0x3C05_0000)] {
+            soc.core = 0;
+            soc.write_word(&mut mem, EXTMEM + offset, 1).unwrap();
+            assert_eq!(mem.read_u32(address), Err(BusError));
+            soc.core = 1;
+            assert_eq!((soc.cache_fault(address, false), soc.held), (Err(BusError), [false, true]));
+            soc.core = 0;
+            soc.write_word(&mut mem, EXTMEM + offset, 0).unwrap();
+            assert_eq!((mem.read_u32(address), soc.held), (Ok(0x0403_0201), [false; 2]));
+        }
+        assert_eq!(soc.fabric.findings().len(), 0);
+        // the core that has frozen it would wait for itself; and a miss gives anything if the mode says so
+        soc.write_word(&mut mem, EXTMEM + 0x154, 1).unwrap();
+        assert!(soc.cache_fault(0x4205_0000, false).is_ok());
+        soc.write_word(&mut mem, EXTMEM + 0x154, 3).unwrap();
+        soc.core = 1;
+        assert!(soc.cache_fault(0x4205_0000, false).is_ok());
+        assert_eq!(soc.fabric.findings().len(), 1);
+    }
+
     #[test]
     fn operations_report_that_they_are_done() {
         let (mut soc, mut mem) = with_caches();
@@ -298,7 +340,7 @@ mod tests {
         soc.write_word(&mut mem, EXTMEM + 0xF4, 0x1F).unwrap(); // CORE1_ACS_CACHE_INT_ENA
         soc.write_word(&mut mem, EXTMEM, 0).unwrap();
         soc.core = 1;
-        soc.cache_fault(0x3C05_0000, false);
+        soc.cache_fault(0x3C05_0000, false).unwrap();
         assert!(soc.matrix.level(source::CACHE_CORE + 1) && !soc.matrix.level(source::CACHE_CORE));
         assert_eq!(soc.fabric.findings()[0].kind.name(), "program");
         soc.write_word(&mut mem, EXTMEM + 0xF8, 0x1F).unwrap();

@@ -182,6 +182,14 @@ impl Cpu {
                 macro_rules! fault {
                     ($fault:expr) => {{
                         let fault: Fault = $fault;
+                        if fault.cause == cause::WAIT {
+                            let here = here!();
+                            pc = pc.wrapping_add(here.offset.into());
+                            left -= i64::from(here.cycles);
+                            count += index!() as u64 - 1;
+                            self.poll.spoil();
+                            break 'runs Flow::Limit;
+                        }
                         raise!(fault.cause, Some(fault.address))
                     }};
                 }
