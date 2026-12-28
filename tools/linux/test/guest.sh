@@ -9,6 +9,8 @@
 # guest.sh setup                     does what `setup usb` tells an administrator to do, where no .deb has done it; `unset` undoes it
 # guest.sh usb BOARD WORD            the board as a USB device of this system, with a serial terminal that knows nothing of boardsim
 # guest.sh byitself BOARD WORD DISK  a running board is there for every program without a word; DISK, a board that is a USB disk, is not
+# guest.sh acts BOARD KEYBOARD DISK PYTHON   what would act by itself waits: the sketch usb_keyboard of crates/e2e on the board, and
+#                                    MicroPython for the Pico, a serial port that is told to come back as a disk
 # guest.sh asleep BOARD             plugs the board in and puts this system to sleep; `awake`, after waking it, looks whether it is back
 # guest.sh upgrade FILE NETLIST WORD  a newer version over this one: the project, settings and a part of the user's own stay as they were
 # guest.sh remove FILE               and `after` says what is left
@@ -130,6 +132,33 @@ byitself)
     within_ten_seconds '[ "$(ls /sys/block)" != "$disks" ]' || fail "the disk does not come: $(boardsim usb)"
     boardsim stop > /dev/null
     ok "by itself: not when it is switched off, and a disk only when somebody asks" ;;
+acts)
+    inputs() { ls /dev/input /sys/class/hidraw 2> /dev/null; }
+    there=$(inputs) disks=$(ls /sys/block)
+    within boardsim load "$2" --temporary > /tmp/load 2>&1 || fail "load: $(tail -3 /tmp/load)"
+    boardsim program U1 "$3" > /dev/null
+    within_ten_seconds 'boardsim usb | grep -q "is a keyboard"' || fail "nothing is said about the keyboard: $(boardsim usb)"
+    boardsim state | grep "is a keyboard" || fail "state says nothing"
+    sleep 3
+    [ "$(inputs)" = "$there" ] || fail "a keyboard came by itself: $(inputs)"
+    boardsim usb connect > /dev/null
+    within_ten_seconds '[ "$(inputs)" != "$there" ]' || fail "the keyboard does not come: $(boardsim usb)"
+    boardsim stop > /dev/null
+    within_ten_seconds '[ "$(inputs)" = "$there" ]' || fail "the keyboard stays"
+    ok "a keyboard comes only when somebody asks"
+    within boardsim load "$4" --temporary > /dev/null
+    boardsim program U1 "$5" --into U3 > /dev/null
+    within_ten_seconds '[ -n "$(ports)" ]' || fail "MicroPython has no port: $(boardsim usb)"
+    port=$(ports)
+    within sh -c "stty -F $port raw -echo; sleep 1; printf 'import machine; machine.bootloader()\\r' > $port"
+    within_ten_seconds '[ -z "$(ports)" ]' || fail "it did not leave"
+    within_ten_seconds 'boardsim usb | grep -q "is a disk"' || fail "nothing is said about the disk: $(boardsim usb)"
+    sleep 4
+    [ "$(ls /sys/block)" = "$disks" ] || fail "it came back as a disk by itself"
+    boardsim usb connect > /dev/null
+    within_ten_seconds '[ "$(ls /sys/block)" != "$disks" ]' || fail "the disk does not come: $(boardsim usb)"
+    boardsim stop > /dev/null
+    ok "a serial port that comes back as a disk goes out again and waits" ;;
 asleep)
     within boardsim load "$2" --temporary > /tmp/load 2>&1 && boardsim usb connect > /tmp/usb 2>&1 || fail "$(tail -3 /tmp/load /tmp/usb)"
     ls /dev/ttyACM* /dev/ttyUSB* > /tmp/ports 2> /dev/null || [ -s /tmp/ports ] || fail "no serial port"
