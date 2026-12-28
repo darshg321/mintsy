@@ -124,6 +124,11 @@ fn name(app: &mut App, ui: &mut Ui, end: f32) {
 }
 /// "~/coding/icey"
 pub fn short_path(path: &str) -> String {
+    // a page has files from the visitor in one place, which he has not chosen
+    let own = crate::shelf::DROPPED.iter().find_map(|folder| path.strip_prefix(folder)).filter(|_| host::IN_BROWSER);
+    if let Some(name) = own {
+        return name.to_owned();
+    }
     let home = host::home_dir().map_or_default(|home| home.to_string_lossy().into_owned());
     match path.strip_prefix(&home) {
         Some(rest) if !home.is_empty() => format!("~{rest}"),

@@ -172,6 +172,11 @@ fn what_was_written_can_be_carried_away_once() {
     assert_eq!(read("/carried-to/image").unwrap(), read("/carried/image").unwrap());
     assert!(!exists("/carried-to/short"));
 
+    let paths = |all: Vec<(PathBuf, Change)>| all.into_iter().map(|(path, _)| path).collect::<Vec<_>>();
+    let all =
+        ["", "empty", "image", "with-the-program"].map(|name| if name.is_empty() { here.to_owned() } else { here.join(name) });
+    assert_eq!(paths(everything(&[here])), all);
+
     image.set_len(10).unwrap();
     rename("/carried/image", "/carried/other").unwrap();
     carry(here, there);

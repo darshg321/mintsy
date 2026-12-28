@@ -616,6 +616,8 @@ impl App {
         crate::about::show(self, ui);
         start::drops(self, ui);
         title::borders(ui);
+        #[cfg(target_arch = "wasm32")]
+        crate::online::hint(self, ui);
         self.note_looks(ui, false);
         let mut window = self.kept.clone();
         let docks = &self.docks;

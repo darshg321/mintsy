@@ -10,12 +10,15 @@ pub fn listen(listener: fn(&str)) {
 }
 
 pub(crate) fn say(text: &str) {
+    SAID.store(!text.is_empty(), Ordering::Relaxed);
     if let Some(listener) = LISTENER.get() {
         listener(text);
     }
 }
 
 static SKIPPED: AtomicBool = AtomicBool::new(false);
+/// Something was said since `begin`.
+static SAID: AtomicBool = AtomicBool::new(false);
 
 /// Nobody wants to wait for what is being told about, if the board can run without it.
 pub fn skip() {
@@ -24,6 +27,13 @@ pub fn skip() {
 /// Something new begins, which nobody has skipped yet.
 pub(crate) fn begin() {
     SKIPPED.store(false, Ordering::Relaxed);
+    SAID.store(false, Ordering::Relaxed);
+}
+/// It is over, for whoever has heard of it.
+pub(crate) fn end() {
+    if SAID.swap(false, Ordering::Relaxed) {
+        say("");
+    }
 }
 pub(crate) fn is_skipped() -> bool {
     SKIPPED.load(Ordering::Relaxed)

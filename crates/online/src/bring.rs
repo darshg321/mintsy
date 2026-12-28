@@ -26,6 +26,9 @@ const USEFUL: &[&str] = &[
     "txt",
 ];
 const PROJECT: &str = "board.toml";
+/// A folder of an example with what was worked out about its copper, for the place where `circuit` looks for that. It would take the
+/// browser some seconds.
+pub const COPPER: &str = "copper";
 
 fn ending(name: &str) -> String {
     Path::new(name).extension().map_or_else(String::new, |own| own.to_string_lossy().to_lowercase())
@@ -73,7 +76,8 @@ pub fn bring(home: &Path, name: &str, files: Vec<Packed>) -> Result<PathBuf, Str
         files.len() == 1 || project.is_some() || DRAWINGS.contains(&&*ending) || USEFUL.contains(&&*ending)
     };
     for file in files.iter().filter(|file| is_wanted(&file.name)) {
-        let place = folder.join(&file.name);
+        let kept = Path::new(&file.name).strip_prefix(COPPER).ok().filter(|_| project.is_some() && host::IN_BROWSER);
+        let place = kept.and_then(|name| Some(circuit::kept_in()?.join(name))).unwrap_or_else(|| folder.join(&file.name));
         let failed = |error: std::io::Error| format!("{}: {error}", place.display());
         if file.name.ends_with('/') {
             fs::create_dir_all(&place).map_err(failed)?;

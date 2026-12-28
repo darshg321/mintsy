@@ -87,6 +87,8 @@ pub struct Example {
     pub name: String,
     pub title: String,
     pub about: String,
+    /// What to try first.
+    pub hint: String,
 }
 
 type Make = Box<dyn FnOnce(&Picture) -> ColorImage>;
@@ -110,6 +112,9 @@ struct State {
     examples: Vec<Example>,
     brought: Option<Result<PathBuf, String>>,
     note: Option<String>,
+    /// What takes long, while it does.
+    work: String,
+    hint: Option<String>,
     /// The simulation has ended for good, and why.
     crashed: Option<String>,
 }
@@ -126,10 +131,11 @@ fn state<R>(does: impl FnOnce(&mut State) -> R) -> R {
 pub fn plug(page: Box<dyn Page>, examples: Vec<Example>) {
     state(|state| (state.page, state.examples) = (Some(page), examples));
 }
-/// Files were dropped on the page, or an example has arrived: what to open, or why it cannot be.
-pub fn brought(what: Result<PathBuf, String>) {
+/// Files were dropped on the page, or an example has arrived: what to open, or why it cannot be, and one line about it.
+pub fn brought(what: Result<PathBuf, String>, hint: &str) {
     state(|state| {
         state.brought = Some(what);
+        state.hint = Some(hint.to_owned()).filter(|hint| !hint.is_empty());
         state.wake();
     });
 }
@@ -153,13 +159,25 @@ pub fn note(text: String) {
 pub fn board() -> Option<String> {
     state(|state| state.seen.board.as_ref().map(|board| board.name.clone()))
 }
-/// What takes long is told in the page itself.
-pub fn work() -> Option<(String, Option<f32>)> {
-    None
+/// What the simulation says while something takes long, like "Working out the copper of the board, 40 %".
+pub fn told(text: &str) {
+    state(|state| {
+        text.clone_into(&mut state.work);
+        state.wake();
+    });
 }
+/// The words, and how much of it is done if they say so.
+pub fn work() -> Option<(String, Option<f32>)> {
+    let says = state(|state| state.work.clone());
+    let done = says.strip_suffix('%').and_then(|says| says.trim_end().rsplit(' ').next()?.parse::<f32>().ok());
+    (!says.is_empty()).then_some((says, done.map(|percent| percent / 100.0)))
+}
+/// The worker hears nothing before it is done.
 pub fn skip_work() {}
 /// Something new begins.
-pub fn forget_work() {}
+pub fn forget_work() {
+    state(|state| state.work.clear());
+}
 
 /// The simulation has ended by a mistake in the program: nothing will be answered any more.
 pub fn crashed(why: &str) {
@@ -404,6 +422,12 @@ impl Link {
         state(|state| state.brought.take())
     }
 
+    pub fn hint(&self) -> Option<String> {
+        state(|state| state.hint.clone())
+    }
+    pub fn forget_hint(&self) {
+        state(|state| state.hint = None);
+    }
     /// What the visitor should know, once.
     pub fn note(&self) -> Option<String> {
         state(|state| state.note.take())

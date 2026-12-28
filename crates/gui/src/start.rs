@@ -304,8 +304,8 @@ fn progress(app: &App, ui: &mut Ui) {
             ui.add(egui::ProgressBar::new(done).desired_height(4.0).fill(theme::of(ui).accent));
             let text = dim(ui, "How its traces delay, ring and couple. This is needed once for a layout.");
             ui.label(text);
-            // only where it is worth a thought
-            if since.elapsed().as_secs() >= 8 {
+            // only where it is worth a thought, and where the work can go on beside the board
+            if since.elapsed().as_secs() >= 8 && !host::IN_BROWSER {
                 ui.add_space(6.0);
                 let about = "The board starts at once and works as on paper. Its copper is worked out meanwhile, and takes part from the next start";
                 if ui.add(Button::new("Go on with ideal wires")).on_hover_text(about).clicked() {

@@ -566,17 +566,11 @@ fn build(plan: &mut Plan, memories: &Memories, loads: bool) -> Result<Built, Str
     }
     memories.prepare(&mut loaded.spec, &mut loaded.programs, plan.blank);
     let mut machine = Machine::new(&loaded.spec, parts::model, &loaded.programs)?;
-    if let Some(work) = circuit::lay(&loaded, machine.board()) {
-        crate::progress::begin();
-        let goes_on = || !plan.skips_copper && !crate::progress::is_skipped();
-        let is_told = std::cell::Cell::new(false);
-        let is_done = work.wait(goes_on, |percent| {
-            is_told.set(true);
-            crate::progress::say(&format!("Working out the copper of the board, {percent} %"));
-        });
-        if is_told.get() {
-            crate::progress::say("");
-        }
+    crate::progress::begin();
+    let tell = |percent| crate::progress::say(&format!("Working out the copper of the board, {percent} %"));
+    if let Some(work) = circuit::lay_and_tell(&loaded, machine.board(), tell) {
+        let is_done = work.wait(|| !plan.skips_copper && !crate::progress::is_skipped());
+        crate::progress::end();
         if !is_done {
             plan.skips_copper = true;
             machine.board().lay(None);

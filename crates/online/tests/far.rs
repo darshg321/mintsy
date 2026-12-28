@@ -71,7 +71,7 @@ impl Page {
 /// The program of the demo is built by `boards/demo/firmware/build.sh`, which needs a compiler for Arm.
 fn demo() -> Option<PathBuf> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boards/demo");
-    folder.join("firmware/demo.elf").is_file().then_some(folder)
+    folder.join("build/demo.elf").is_file().then_some(folder)
 }
 
 #[test]
@@ -91,20 +91,20 @@ fn the_demo_board_runs_and_answers_to_hands() {
     page.ask("speed", json!({ "to": "max" })).unwrap();
     page.ask("serial read", json!({ "until": "ready" })).unwrap();
     page.ask("run", json!({ "seconds": 1.0 })).unwrap();
-    let weather = page.lit("1-weather.ppm");
-    assert!(weather > 300, "{weather}");
     page.ask("set", json!({ "part": "RV1", "key": "position", "value": 0.8 })).unwrap();
-    page.ask("press", json!({ "part": "SW1" })).unwrap();
     page.ask("run", json!({ "seconds": 0.3 })).unwrap();
-    let wall = page.lit("2-game.ppm");
+    let wall = page.lit("1-game.ppm");
     assert!(wall > 1000, "the wall of the game is most of the picture: {wall}");
     page.ask("press", json!({ "part": "SW2" })).unwrap();
     page.ask("run", json!({ "seconds": 3.0 })).unwrap();
-    let later = page.lit("3-later.ppm");
+    let later = page.lit("2-later.ppm");
     assert!(later < wall, "the ball has hit something: {later}");
-    page.ask("press", json!({ "part": "SW1" })).unwrap();
-    page.ask("run", json!({ "seconds": 0.3 })).unwrap();
-    page.lit("4-about.ppm");
+    for (name, least) in [("3-weather.ppm", 300), ("4-about.ppm", 300)] {
+        page.ask("press", json!({ "part": "SW1" })).unwrap();
+        page.ask("run", json!({ "seconds": 0.3 })).unwrap();
+        let lit = page.lit(name);
+        assert!((least..wall).contains(&lit), "{name}: {lit}");
+    }
     page.ask("serial write", json!({ "text": "knob" })).unwrap();
     let said = page.ask("serial read", json!({ "until": " %" })).unwrap();
     assert!(said["text"].as_str().unwrap().contains("80 %"), "{said}");
@@ -113,6 +113,42 @@ fn the_demo_board_runs_and_answers_to_hands() {
     page.ask("stop", json!({})).unwrap();
     page.turn();
     assert!(page.live.spec.parts.is_empty(), "the window hears that there is no board any more");
+}
+
+#[test]
+fn a_review_of_a_project_is_for_another_worker() {
+    let Some(demo) = demo() else { return };
+    let mut page = Page::new();
+    let folder = std::env::temp_dir().join(format!("boardsim-far-{}", std::process::id()));
+    page.ask("load", json!({ "board": demo, "project": folder })).unwrap();
+    page.far.order(Parcel::new(json!({ "ask": 77, "command": "review", "arguments": { "full": true } })));
+    let aside = page.far.aside(&[]);
+    assert_eq!(aside.len(), 1);
+    let head = &aside[0].head;
+    assert_eq!((&head["ask"], &head["arguments"]["full"]), (&json!(77), &json!(true)));
+    assert_eq!(head["arguments"]["board"].as_str().map(Path::new), Some(folder.as_path()));
+    // one that is only for a running board brings the order to switch it on
+    page.far.order(Parcel::new(json!({ "ask": 78, "command": "compare", "arguments": { "ms": 20 } })));
+    let both = page.far.aside(&[]);
+    assert_eq!(both.iter().map(|order| order.head["command"].as_str().unwrap()).collect::<Vec<_>>(), ["load", "compare"]);
+    page.ask("stop", json!({})).unwrap();
+    let mut third = Page::new();
+    both.into_iter().for_each(|order| third.far.order(order));
+    let compared = (0..1000).find_map(|_| {
+        third.far.turn(Duration::from_millis(5));
+        third.far.take().into_iter().find(|answer| answer.head["is"] == "answer" && answer.head["number"] == 78)
+    });
+    let compared = compared.unwrap();
+    assert!(compared.head["result"].is_object(), "{}", compared.head["error"]);
+    third.ask("stop", json!({})).unwrap();
+    // the other one has the files and only this order
+    let mut other = Page::new();
+    other.far.order(aside.into_iter().next().unwrap());
+    let answers = other.far.take();
+    let answer = answers.iter().find(|answer| answer.head["is"] == "answer").unwrap();
+    assert_eq!(answer.head["number"], 77);
+    assert!(answer.head["result"]["decision"].is_string(), "{}", answer.head["error"]);
+    std::fs::remove_dir_all(folder).unwrap();
 }
 
 #[test]

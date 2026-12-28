@@ -23,7 +23,13 @@ export function put_board(board) {
   for (const [, named] of fs.readFileSync(file, "utf8").matchAll(/"((?:~\/|\.{0,2}\/)[^"]+|[^"\s]+\.\w+)"/g)) {
     const full = named.startsWith("~") ? home + named.slice(1) : path.resolve(path.dirname(file), named);
     if (!fs.existsSync(full)) continue;
-    if (/\.kicad_\w+$/.test(full)) put_all(path.dirname(full), /\.kicad_(sch|pcb|pro|dru|wks)$/);
+    if (full.endsWith("board.toml")) { // `extends`: another board with files of its own
+      put_board(full);
+      continue;
+    }
+    // a sheet can lie anywhere in a project that was fetched
+    const top = /^.*\/\.ref\/boards\/[^/]+/.exec(full)?.[0] ?? path.dirname(full);
+    if (/\.kicad_\w+$/.test(full)) put_all(top, /\.kicad_(sch|pcb|pro|dru|wks)$/);
     else if (fs.statSync(full).isFile()) put_all(path.dirname(full), /\.(bin|hex|elf|uf2|bit|csv|img|wav|toml)$/);
   }
   return there(file);

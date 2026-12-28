@@ -11,6 +11,11 @@ use std::collections::VecDeque;
 
 const SPEEDS: [u32; 9] = [9600, 57_600, 115_200, 230_400, 460_800, 921_600, 1_000_000, 2_000_000, 3_000_000];
 const USUAL: u32 = 115_200;
+/// What can end a line that is sent: as `serial write` calls it, and as it is shown.
+const ENDS: [(&str, &str); 3] = [("lf", "LF"), ("cr", "CR"), ("crlf", "CR LF")];
+/// Points for the button that changes it.
+const END_WIDE: f32 = 58.0;
+
 /// Lines that are kept.
 const KEPT: usize = 5000;
 /// A line without an end is broken here.
@@ -247,13 +252,14 @@ pub fn show(app: &mut App, ui: &mut Ui, now: &Now) {
         return;
     }
     ui.add_space(2.0);
+    let end = app.kept("line_end").as_str().map(str::to_owned);
     ui.horizontal(|ui| {
         ui.label(RichText::new(">").font(theme::mono()).color(c.dim));
         let console = &mut app.console;
         let field = TextEdit::singleline(&mut console.text)
             .hint_text("Type a line for the board")
             .font(theme::mono())
-            .desired_width(ui.available_width() - 64.0);
+            .desired_width(ui.available_width() - 64.0 - END_WIDE);
         let field = ui.add(field);
         field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Type a line for the board"));
         if field.has_focus() {
@@ -269,14 +275,23 @@ pub fn show(app: &mut App, ui: &mut Ui, now: &Now) {
             }
         }
         let entered = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-        if ui.add(Button::new("Send")).clicked() || entered {
+        let sends = ui.add(Button::new("Send")).clicked() || entered;
+        let end = ENDS.iter().position(|(word, _)| end.as_deref() == Some(*word)).unwrap_or(0);
+        let button = ui.add(Button::new(dim(ui, ENDS[end].1)).min_size(vec2(END_WIDE - 8.0, theme::ROW)));
+        let next =
+            button.on_hover_text("What ends a line. LF suits most programs, CR the prompt of MicroPython and many command lines");
+        let next = next.clicked().then(|| ENDS[(end + 1) % ENDS.len()].0);
+        if sends {
             let text = std::mem::take(&mut console.text);
             console.at = None;
             if !text.is_empty() && console.sent.last() != Some(&text) {
                 console.sent.push(text.clone());
             }
-            app.tell("serial write", json!({ "port": index.to_string(), "text": text }));
+            app.tell("serial write", json!({ "port": index.to_string(), "text": text, "end": ENDS[end].0 }));
             field.request_focus();
+        }
+        if let Some(next) = next {
+            app.keep("line_end", json!(next));
         }
     });
 }

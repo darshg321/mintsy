@@ -8,10 +8,12 @@ mod store;
 mod supply;
 
 pub use signals::{Places, Signals};
+pub use store::folder as kept_in;
 pub use supply::{Holder, RailData};
 
 use board::{Air, BoardSpec, Copper, Fabric, Feeder, Field, NetId, PartId, PartSpec, PinId, Rate, Reply, Source, Supply};
 use emission::Emitter;
+use host::time::{Duration, Instant};
 use kicad::layout::Layout;
 use kicad::{Loaded, Physics};
 use physics::line::Lines;
@@ -21,23 +23,32 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
 
 /// How far the copper of a board is, for whoever shows it.
-#[derive(Clone, Default)]
-pub struct Work(Arc<AtomicU32>);
+#[derive(Clone)]
+pub struct Work {
+    percent: Arc<AtomicU32>,
+    tell: fn(u32),
+}
 
 impl Work {
+    fn new(tell: fn(u32)) -> Self {
+        Self { percent: Arc::default(), tell }
+    }
     /// Of a hundred.
     pub fn percent(&self) -> u32 {
-        self.0.load(Ordering::Acquire).min(100)
+        self.percent.load(Ordering::Acquire).min(100)
     }
     fn add(&self, percent: u32) {
-        self.0.fetch_add(percent, Ordering::AcqRel);
+        self.percent.fetch_add(percent, Ordering::AcqRel);
+        // without threads nobody can look meanwhile
+        if host::IN_BROWSER && self.percent() < 100 {
+            (self.tell)(self.percent());
+        }
     }
-    /// Returns when it is done, or when it takes longer than an instant and nobody wants to wait any more: whether it is done. `tell`
-    /// hears how far it is, but also only after that instant. The work itself goes on, and its result is kept for the next time.
-    pub fn wait(&self, goes_on: impl Fn() -> bool, mut tell: impl FnMut(u32)) -> bool {
+    /// Returns when it is done, or when it takes longer than an instant and nobody wants to wait any more: whether it is done. Whoever is to
+    /// be told hears how far it is, but also only after that instant. The work itself goes on, and its result is kept for the next time.
+    pub fn wait(&self, goes_on: impl Fn() -> bool) -> bool {
         const INSTANT: Duration = Duration::from_millis(400);
         const LOOK: Duration = Duration::from_millis(20);
         let start = Instant::now();
@@ -49,10 +60,10 @@ impl Work {
                 }
                 if told != Some(self.percent()) {
                     told = Some(self.percent());
-                    tell(self.percent());
+                    (self.tell)(self.percent());
                 }
             }
-            std::thread::sleep(LOOK);
+            host::thread::sleep(LOOK);
         }
         true
     }
@@ -68,17 +79,21 @@ impl Drop for Ends {
 
 /// Gives a board that was just switched on the copper of its layout, unless its file says that it is to be ideal or it has no layout.
 /// The copper is worked out on a thread of its own; the board waits for it when the first signal moves. `None` if there is nothing to do.
-/// Where there are no threads, wires stay ideal: `Circuit::signals` does the same at once.
+/// Where there are no threads, as in a browser, it is done when this returns.
 pub fn lay(loaded: &Loaded, fabric: &mut Fabric) -> Option<Work> {
+    lay_and_tell(loaded, fabric, |_| ())
+}
+/// The same. `tell` hears how far it is, in percent.
+pub fn lay_and_tell(loaded: &Loaded, fabric: &mut Fabric, tell: fn(u32)) -> Option<Work> {
     fabric.lay(None);
-    if loaded.physics == Physics::Ideal || !loaded.pcb.is_file() {
+    if loaded.physics == Physics::Ideal || !host::fs::is_file(&loaded.pcb) {
         return None;
     }
     let (pcb, circuit) = (loaded.pcb.clone(), Circuit::new(&loaded.spec, fabric, &loaded.sits_at));
-    let progress = Work::default();
+    let progress = Work::new(tell);
     let ends = Ends(progress.clone());
-    let work = std::thread::Builder::new().name("copper".into()).spawn(move || {
-        let text = std::fs::read(&pcb).ok()?;
+    let work = move || {
+        let text = host::fs::read(&pcb).ok()?;
         let layout = Layout::load(&pcb).ok()?;
         ends.0.add(5);
         let places = Places::new(&circuit, &layout);
@@ -88,8 +103,14 @@ pub fn lay(loaded: &Loaded, fabric: &mut Fabric) -> Option<Work> {
         let input = serde_json::to_vec(&(&plan, held_at, &circuit.holders, &circuit.ground, &circuit.spec.parts)).ok()?;
         let kept = store::kept(store::key(&[&text, &input]), || circuit.work_out(&layout, &places, &plan, &ends.0));
         Some(circuit.finish(kept, places))
-    });
-    fabric.lay(Some(Box::new(Later { work: Cell::new(Some(work.ok()?)), done: OnceCell::new() })));
+    };
+    let later = if host::IN_BROWSER {
+        Later { work: Cell::new(None), done: OnceCell::from(work()) }
+    } else {
+        let thread = std::thread::Builder::new().name("copper".into()).spawn(work);
+        Later { work: Cell::new(Some(thread.ok()?)), done: OnceCell::new() }
+    };
+    fabric.lay(Some(Box::new(later)));
     Some(progress)
 }
 
@@ -133,7 +154,7 @@ impl Circuit {
     pub fn signals(&self, layout: &Layout) -> Signals {
         let places = Places::new(self, layout);
         let plan = Plan::new(self, layout, &places);
-        self.finish(self.work_out(layout, &places, &plan, &Work::default()), places)
+        self.finish(self.work_out(layout, &places, &plan, &Work::new(|_| ())), places)
     }
     fn work_out(&self, layout: &Layout, places: &Places, plan: &Plan, progress: &Work) -> store::Kept {
         let copper = physics::Copper::new(layout);
@@ -141,7 +162,7 @@ impl Circuit {
         progress.add(15);
         // tells that this much is done when it is
         let step = |percent: u32| progress.add(percent);
-        std::thread::scope(|scope| {
+        host::thread::scope(|scope| {
             let rails = scope.spawn(|| {
                 let rails = supply::rails(self, layout, places, &lines);
                 step(25);
