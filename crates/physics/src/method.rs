@@ -56,6 +56,12 @@ methods! {
         limits: "still air, one trace at a time; other warm parts are not counted",
         error: (0.65, 1.45)
     }
+    ViaHeat {
+        title: "temperature of a via above the board around it",
+        source: "heat flow from a cylinder into the board (Incropera and DeWitt, Fundamentals of Heat and Mass Transfer, 3.3); 20 µm on the wall (IPC-6012, class 2)",
+        limits: "one via alone; the board around it is warm by itself, from everything that is on it",
+        error: (0.4, 1.8)
+    }
     Fusing {
         title: "current that melts a trace",
         source: "Onderdonk's equation, as derived by Adam and Brooks, In Search of Preece and Onderdonk (2015)",

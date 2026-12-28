@@ -146,6 +146,7 @@ impl<'a> Charges<'a> {
     /// For a line in air: the integral of the current density squared over all copper, divided by the current squared, in
     /// 1/m. Current flows where charge would sit.
     pub fn crowding(&self, driven: usize) -> f64 {
+        const PER_METRE: f64 = 1000.0;
         let densities = &self.densities[driven];
         let (mut total, mut squares) = (0.0, 0.0);
         let (mut left, mut right, mut top) = (f64::INFINITY, f64::NEG_INFINITY, 0.0_f64);
@@ -172,7 +173,6 @@ impl<'a> Charges<'a> {
                 squares += density * density * step;
             }
         }
-        const PER_METRE: f64 = 1000.0;
         squares / (total * total) * PER_METRE
     }
 }

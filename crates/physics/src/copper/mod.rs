@@ -3,12 +3,12 @@ mod graph;
 mod raster;
 mod under;
 
-pub use graph::{Graph, Joint, Kind, Piece};
-pub use raster::{Beside, Raster};
+pub use graph::{Graph, Joint, Kind, Piece, Touch};
+pub use raster::{Beside, Cell, Raster};
 pub use under::{Break, Broken, Neighbour, Plane, Stretch};
 
 use crate::stack::{Assumption, Stack};
-use kicad::geometry::{Bounds, Point, Shape};
+use kicad::layout::{Bounds, Point, Shape};
 use kicad::layout::{Layout, NetId, Sheet};
 use raster::Edges;
 

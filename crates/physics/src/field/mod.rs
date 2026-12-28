@@ -108,8 +108,9 @@ impl Solved {
     }
 
     fn mode(&self, sign: f64) -> Wave {
-        let mean = |matrix: &[Vec<f64>]| (matrix[0][0] + matrix[1][1]) / 2.0 + sign * (matrix[0][1] + matrix[1][0]) / 2.0;
-        let crowding = (self.crowding[0] + self.crowding[1]) / 2.0;
+        let mean =
+            |matrix: &[Vec<f64>]| f64::midpoint(matrix[0][0], matrix[1][1]) + sign * f64::midpoint(matrix[0][1], matrix[1][0]);
+        let crowding = f64::midpoint(self.crowding[0], self.crowding[1]);
         Wave::new(mean(&self.capacitance), mean(&self.inductance), mean(&self.lossy), crowding)
     }
 
@@ -124,4 +125,5 @@ impl Solved {
 const TWO_PI_EPS: f64 = 2.0 * PI * EPS_0;
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests;

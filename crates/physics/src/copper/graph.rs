@@ -1,7 +1,7 @@
 //! A net as pieces of track and via between points where something branches, ends or is connected.
 use super::Copper;
-use kicad::geometry::{Point, Shape};
 use kicad::layout::NetId;
+use kicad::layout::{Point, Shape};
 use serde::Serialize;
 
 /// Where pieces meet.
@@ -40,8 +40,18 @@ impl Piece {
 pub struct Graph {
     pub joints: Vec<Joint>,
     pub pieces: Vec<Piece>,
-    /// Joints that touch a filled area: joint, area. Only if areas are left out of the joints.
-    pub touching: Vec<(usize, usize)>,
+    /// Where a filled area is joined. Only if areas are left out of the joints.
+    pub touching: Vec<Touch>,
+    /// Joint of each pad of the net.
+    pads: Vec<(usize, usize)>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Touch {
+    pub joint: usize,
+    pub area: usize,
+    /// What lies on the area.
+    pub shape: Shape,
 }
 
 /// Copper that takes in the tracks that reach it.
@@ -67,8 +77,8 @@ impl Graph {
     }
 
     /// Joint of a pad.
-    pub fn of_pad(&self, pad: usize) -> Option<usize> {
-        self.joints.iter().position(|joint| joint.pad == Some(pad))
+    pub fn joint_of(&self, pad: usize) -> Option<usize> {
+        self.pads.iter().find(|(known, _)| *known == pad).map(|(_, joint)| *joint)
     }
 }
 
@@ -80,7 +90,7 @@ struct Builder<'a> {
     /// Joints that are the same point.
     same: Vec<usize>,
     vias: Vec<Shape>,
-    touching: Vec<(usize, usize)>,
+    touching: Vec<Touch>,
 }
 
 /// Where a track passes a joint.
@@ -195,9 +205,9 @@ impl<'a> Builder<'a> {
             for area in &copper.nets[self.net].areas {
                 let shape = &copper.areas[*area];
                 for anchor in anchors.iter().filter(|anchor| anchor.layers.contains(&shape.layer)) {
-                    if anchor.shapes.iter().any(|one| one.touches(&shape.shape, TOUCH_MM)) {
-                        self.touching.push((anchor.joint + anchor.step * (shape.layer - anchor.layers.start()), *area));
-                    }
+                    let joint = anchor.joint + anchor.step * (shape.layer - anchor.layers.start());
+                    let touching = anchor.shapes.iter().filter(|one| one.touches(&shape.shape, TOUCH_MM));
+                    self.touching.extend(touching.map(|one| Touch { joint, area: *area, shape: (*one).clone() }));
                 }
             }
         }
@@ -233,7 +243,10 @@ impl<'a> Builder<'a> {
                 }
                 for (from, to) in inside(&points, &shape.shape) {
                     let ends = [from, to].map(|mm| self.joint(along(&points, mm), track.layer, None));
-                    self.touching.extend(ends.map(|joint| (joint, *area)));
+                    self.touching.extend(ends.map(|joint| {
+                        let shape = Shape::stroke(vec![self.joints[joint].at], track.width / 2.0);
+                        Touch { joint, area: *area, shape }
+                    }));
                     passes.push(Pass { from, to, joints: (ends[0], ends[1]) });
                 }
             }
@@ -284,7 +297,8 @@ impl<'a> Builder<'a> {
 
     fn meet(&mut self, passes: &mut [Vec<Pass>], one: (usize, f64), other: (usize, f64), layer: usize, at: Point) {
         let find = |passes: &[Pass], mm: f64| passes.iter().find(|pass| pass.from <= mm + 1e-6 && pass.to >= mm - 1e-6).copied();
-        let joint = |pass: Pass, mm: f64| if (mm - pass.from).abs() < (mm - pass.to).abs() { pass.joints.0 } else { pass.joints.1 };
+        let joint =
+            |pass: Pass, mm: f64| if (mm - pass.from).abs() < (mm - pass.to).abs() { pass.joints.0 } else { pass.joints.1 };
         let found = [(one, find(&passes[one.0], one.1)), (other, find(&passes[other.0], other.1))];
         let known = found.iter().find_map(|((_, mm), pass)| pass.map(|pass| joint(pass, *mm)));
         let shared = known.unwrap_or_else(|| self.joint(at, layer, None));
@@ -303,7 +317,6 @@ impl<'a> Builder<'a> {
         let mut numbers = vec![usize::MAX; self.joints.len()];
         let mut joints = Vec::new();
         for joint in 0..self.joints.len() {
-            // pads keep a joint each, even if they touch: nothing of a pad may get lost
             if self.root(joint) == joint {
                 numbers[joint] = joints.len();
                 joints.push(self.joints[joint]);
@@ -312,10 +325,9 @@ impl<'a> Builder<'a> {
         let number = |joint: usize| numbers[self.root(joint)];
         let pieces = pieces.into_iter().map(|piece| Piece { a: number(piece.a), b: number(piece.b), ..piece });
         let pieces = pieces.filter(|piece| piece.a != piece.b).collect();
-        let mut touching: Vec<_> = self.touching.iter().map(|(joint, area)| (number(*joint), *area)).collect();
-        touching.sort_unstable();
-        touching.dedup();
-        Graph { joints, pieces, touching }
+        let touching = self.touching.iter().map(|touch| Touch { joint: number(touch.joint), ..touch.clone() }).collect();
+        let pads = self.joints.iter().enumerate().filter_map(|(at, joint)| Some((joint.pad?, number(at)))).collect();
+        Graph { joints, pieces, touching, pads }
     }
 }
 
@@ -376,8 +388,11 @@ fn inside(points: &[Point], shape: &Shape) -> Vec<(f64, f64)> {
     let mut walked = 0.0;
     for pair in points.windows(2) {
         let length = pair[0].distance(pair[1]);
-        let (min, max) = (Point::new(pair[0].x.min(pair[1].x), pair[0].y.min(pair[1].y)), Point::new(pair[0].x.max(pair[1].x), pair[0].y.max(pair[1].y)));
-        if length <= 0.0 || !shape.bounds.overlaps(&kicad::geometry::Bounds { min, max }, 0.0) {
+        let (min, max) = (
+            Point::new(pair[0].x.min(pair[1].x), pair[0].y.min(pair[1].y)),
+            Point::new(pair[0].x.max(pair[1].x), pair[0].y.max(pair[1].y)),
+        );
+        if length <= 0.0 || !shape.bounds.overlaps(&kicad::layout::Bounds { min, max }, 0.0) {
             walked += length;
             continue;
         }

@@ -131,7 +131,7 @@ fn coplanar_line_without_a_plane_below() {
     };
     let line = section.solve().unwrap().line(0);
     let k = a / b * ((1.0 - (b / c).powi(2)) / (1.0 - (a / c).powi(2))).sqrt();
-    near(line.permittivity(), 2.7, 0.012);
+    near(line.permittivity(), 2.7, 0.006);
     near(line.z0, 30.0 * PI / 2.7_f64.sqrt() * ratio(k), 0.01);
 }
 
@@ -146,8 +146,8 @@ fn microstrip_as_by_hammerstad_and_jensen() {
         };
         let line = section.solve().unwrap().line(0);
         let (z0, permittivity) = hammerstad::line(u, 0.0, er);
-        near(line.z0, z0, 0.007);
-        near(line.permittivity(), permittivity, 0.012);
+        near(line.z0, z0, 0.005);
+        near(line.permittivity(), permittivity, 0.008);
     }
     // with real copper their correction for the thickness is an approximation
     let section = Section {
@@ -226,27 +226,4 @@ fn nonsense_is_refused() {
     let overlapping =
         Section { plane: true, conductors: vec![strip(0.0, 1.0, 0.5, 0.1), strip(0.5, 1.0, 0.5, 0.1)], ..Section::default() };
     assert!(overlapping.solve().is_none());
-}
-#[test]
-fn zz_convergence() {
-    for far in [0.0005, 0.005, 0.05] {
-        for fineness in 0..3 {
-            let section = Section {
-                plane: true,
-                dielectrics: vec![layer(0.0, 1.0, 4.4)],
-                conductors: vec![strip(0.0, 0.3, 1.0, far)],
-                fineness,
-                ..Section::default()
-            };
-            let start = std::time::Instant::now();
-            let line = section.solve().unwrap().line(0);
-            println!(
-                "t {far} fine {fineness}: z0 {:.3} eps {:.4} in {:?} HJ {:?}",
-                line.z0,
-                line.permittivity(),
-                start.elapsed(),
-                hammerstad::line(0.3, far, 4.4)
-            );
-        }
-    }
 }

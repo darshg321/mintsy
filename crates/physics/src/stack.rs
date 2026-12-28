@@ -81,7 +81,12 @@ impl Stack {
                         continue;
                     };
                     let er = layer.epsilon_r.filter(|er| *er >= 1.0).unwrap_or(FR4.0);
-                    sheets.push(Sheet { from_mm: depth, to_mm: depth + thickness, er, loss: layer.loss_tangent.unwrap_or(FR4.1) });
+                    sheets.push(Sheet {
+                        from_mm: depth,
+                        to_mm: depth + thickness,
+                        er,
+                        loss: layer.loss_tangent.unwrap_or(FR4.1),
+                    });
                     depth += thickness;
                 }
                 _ => {}
@@ -92,7 +97,11 @@ impl Stack {
             let thickness = layout.thickness.filter(|t| *t > 0.1).unwrap_or(1.6);
             (foils, sheets) = usual(count, thickness);
             let taken = format!("{count} layers in {thickness} mm: distances {}", distances(&foils));
-            assume("the layers of the board and their distances", taken, "the board file has no complete stackup; this is what makers commonly deliver");
+            assume(
+                "the layers of the board and their distances",
+                taken,
+                "the board file has no complete stackup; this is what makers commonly deliver",
+            );
             height_error = if count > 2 { 0.4 } else { HEIGHT_ERROR };
         } else if count > 2 && is_untouched(&sheets) {
             let why = "these are the values KiCad writes by itself; the prepreg of common stackups is 0.1 to 0.21 mm thick";

@@ -54,7 +54,9 @@ impl Matrix {
                 for column in 0..size {
                     self.cells.swap(best * size + column, pivot * size + column);
                 }
-                sides.iter_mut().for_each(|side| side.swap(best, pivot));
+                for side in sides.iter_mut() {
+                    side.swap(best, pivot);
+                }
             }
             let (above, below) = self.cells.split_at_mut((pivot + 1) * size);
             let head = &above[pivot * size..];

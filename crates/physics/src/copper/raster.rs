@@ -1,5 +1,5 @@
 //! Areas of copper as a grid of small cells per layer: which net lies here? And their edges, for exact distances.
-use kicad::geometry::{Bounds, Point, Shape};
+use kicad::layout::{Bounds, Point, Shape};
 
 /// Nothing here, or the number of the net plus one.
 pub type Cell = u16;
@@ -25,7 +25,7 @@ impl Raster {
         let cells = |size: f64| (size / pitch).ceil() as usize + 3;
         let (columns, rows) = (cells(width), cells(height));
         // a cell around everything, so that neighbours can be looked at without a check
-        let origin = Point::new(bounds.min.x - 1.5 * pitch, bounds.min.y - 1.5 * pitch);
+        let origin = Point::new(bounds.min.x - pitch, bounds.min.y - pitch);
         Self { pitch, origin, columns, rows, layers: vec![vec![0; columns * rows]; layers] }
     }
 
@@ -76,7 +76,7 @@ impl Raster {
             }
             for (offset, mut line) in crossings.into_iter().enumerate() {
                 line.sort_by(f64::total_cmp);
-                for pair in line.chunks_exact(2) {
+                for pair in line.as_chunks::<2>().0 {
                     columns(pair[0], pair[1]).for_each(|column| visit(column, first + offset));
                 }
             }
@@ -124,7 +124,7 @@ pub struct Edges {
     origin: Point,
     columns: usize,
     rows: usize,
-    edges: Vec<Edge>,
+    all: Vec<Edge>,
     squares: Vec<Vec<u32>>,
 }
 
@@ -134,7 +134,7 @@ impl Edges {
     pub fn new(bounds: Bounds) -> Self {
         let cells = |size: f64| (size / SQUARE).ceil() as usize + 1;
         let (columns, rows) = (cells(bounds.max.x - bounds.min.x), cells(bounds.max.y - bounds.min.y));
-        Self { origin: bounds.min, columns, rows, edges: Vec::new(), squares: vec![Vec::new(); columns * rows] }
+        Self { origin: bounds.min, columns, rows, all: Vec::new(), squares: vec![Vec::new(); columns * rows] }
     }
 
     fn squares(&self, a: Point, b: Point, margin: f64) -> impl Iterator<Item = usize> + use<> {
@@ -150,11 +150,11 @@ impl Edges {
     pub fn add(&mut self, shape: &Shape, net: Option<usize>, kind: Beside) {
         let points = shape.points();
         let mut add = |a: Point, b: Point| {
-            let index = self.edges.len() as u32;
+            let index = self.all.len() as u32;
             for square in self.squares(a, b, shape.radius()) {
                 self.squares[square].push(index);
             }
-            self.edges.push(Edge { a, b, radius: shape.radius(), net, kind });
+            self.all.push(Edge { a, b, radius: shape.radius(), net, kind });
         };
         if points.len() == 1 {
             add(points[0], points[0]);
@@ -170,7 +170,7 @@ impl Edges {
         let to = Point::new(from.x + direction.x * reach, from.y + direction.y * reach);
         let mut best: Option<(f64, Option<usize>, Beside)> = None;
         for square in self.squares(from, to, 0.0) {
-            for edge in self.squares[square].iter().map(|index| &self.edges[*index as usize]) {
+            for edge in self.squares[square].iter().map(|index| &self.all[*index as usize]) {
                 if edge.net == own && own.is_some() {
                     continue;
                 }

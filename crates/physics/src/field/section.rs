@@ -293,13 +293,8 @@ impl Grade {
             Self::Even => part,
             Self::Start => part.powi(POWER),
             Self::End => 1.0 - (1.0 - part).powi(POWER),
-            Self::Both => {
-                if part < 0.5 {
-                    (2.0 * part).powi(3) / 2.0
-                } else {
-                    1.0 - (2.0 - 2.0 * part).powi(3) / 2.0
-                }
-            }
+            Self::Both if part < 0.5 => (2.0 * part).powi(CORNER) / 2.0,
+            Self::Both => 1.0 - (2.0 - 2.0 * part).powi(CORNER) / 2.0,
         }
     }
 }

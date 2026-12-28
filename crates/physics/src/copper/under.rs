@@ -1,8 +1,8 @@
 //! What lies beside and under a trace: where its current returns, and where that is interrupted.
 use super::raster::Beside;
 use super::{Copper, Graph, Kind};
-use kicad::geometry::Point;
 use kicad::layout::NetId;
+use kicad::layout::Point;
 use serde::Serialize;
 
 /// Copper areas above or below a trace that can carry its return current.
@@ -122,7 +122,7 @@ impl Copper<'_> {
             }
         }
         let (net, sum) = nets.into_iter().max_by(|a, b| a.1.total_cmp(&b.1))?;
-        (sum >= LEAST_COVER * total).then(|| Plane { net, layer: other, distance_mm, cover: sum / total })
+        (sum >= LEAST_COVER * total).then_some(Plane { net, layer: other, distance_mm, cover: sum / total })
     }
 }
 
@@ -181,7 +181,9 @@ impl Copper<'_> {
             let Kind::Via(via) = piece.kind else { continue };
             let plane = |joint: usize, layer: usize| {
                 let track = graph.pieces.iter().find_map(|other| match other.kind {
-                    Kind::Track(track) if (other.a == joint || other.b == joint) && self.layout.tracks[track].layer == layer => Some((track, other)),
+                    Kind::Track(track) if (other.a == joint || other.b == joint) && self.layout.tracks[track].layer == layer => {
+                        Some((track, other))
+                    }
                     _ => None,
                 });
                 let (track, other) = track?;
@@ -196,7 +198,12 @@ impl Copper<'_> {
             {
                 let at = self.layout.vias[via].at;
                 let joined_mm = if from.net == to.net { self.joined(from, to, at) } else { None };
-                breaks.push(Break { at, layer: graph.joints[piece.a].layer, track: None, what: Broken::LayerChange { via, from, to, joined_mm } });
+                breaks.push(Break {
+                    at,
+                    layer: graph.joints[piece.a].layer,
+                    track: None,
+                    what: Broken::LayerChange { via, from, to, joined_mm },
+                });
             }
         }
         breaks
@@ -205,7 +212,8 @@ impl Copper<'_> {
     /// Distance to the nearest via or plated hole that joins two planes of a net.
     fn joined(&self, from: Plane, to: Plane, at: Point) -> Option<f64> {
         let vias = self.nets[from.net].vias.iter().map(|via| &self.layout.vias[*via]);
-        let vias = vias.filter(|via| via.from <= from.layer.min(to.layer) && via.to >= from.layer.max(to.layer)).map(|via| via.at);
+        let vias =
+            vias.filter(|via| via.from <= from.layer.min(to.layer) && via.to >= from.layer.max(to.layer)).map(|via| via.at);
         let pads = self.nets[from.net].pads.iter().map(|pad| &self.layout.pads[*pad]);
         let pads = pads.filter(|pad| pad.hole.as_ref().is_some_and(|hole| hole.plated)).map(|pad| pad.at);
         vias.chain(pads).map(|p| p.distance(at)).min_by(f64::total_cmp)
