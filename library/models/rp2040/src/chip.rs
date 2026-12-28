@@ -273,7 +273,11 @@ impl Rp2040 {
             asleep[index] |= core.cpu.is_waiting() && soc.events[index].is_none();
         }
         let turn = match asleep {
-            [false, false] => start + SHARED_TURN,
+            [false, false] => {
+                let idling = self.cores.iter().flatten().all(|core| core.cpu.is_idling());
+                // what an interrupt sets going is seen by the other one as soon as ever
+                if idling { (start + LONE_TURN).min(soc.loud().max(start) + SHARED_TURN) } else { start + SHARED_TURN }
+            }
             // nothing but an event of the calendar or a SysTick wakes them
             [true, true] => NEVER,
             _ => start + LONE_TURN,

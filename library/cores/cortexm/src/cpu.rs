@@ -250,6 +250,11 @@ impl<A: Arch> Cpu<A> {
         self.check_exceptions = true;
     }
 
+    /// The core goes round in a loop that changes nothing, as far as was seen.
+    pub fn is_idling(&self) -> bool {
+        self.idle.idling
+    }
+
     /// The core sleeps in WFI or WFE.
     pub fn is_waiting(&self) -> bool {
         self.sleep != Sleep::Awake
@@ -308,6 +313,7 @@ impl<A: Arch> Cpu<A> {
                     return Stop::Held { at: self.cycles };
                 }
                 let awake = self.next_event(bus).min(held).max(self.cycles + 1);
+                self.idle.spoil();
                 self.slept += awake - self.cycles;
                 self.cycles = awake;
                 continue;
@@ -320,7 +326,7 @@ impl<A: Arch> Cpu<A> {
                 }
                 self.limit = self.cycles + 1;
             }
-            let watch = A::V6M && self.idle.is_due(self.limit.saturating_sub(self.cycles));
+            let watch = A::V6M && self.idle.is_due(self.cycles);
             let flow = if watch { self.run_watched(mem, bus) } else { self.run_instructions::<B, false>(mem, bus) };
             let handled = match flow {
                 // an IT block left halfway resumes from `it`

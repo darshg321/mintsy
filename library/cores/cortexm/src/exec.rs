@@ -56,7 +56,7 @@ impl<A: Arch> Cpu<A> {
                 if local.left <= 0 {
                     break 'region Flow::Next;
                 }
-                if WATCH && !self.watch(mem, &mut local) {
+                if WATCH && !self.watch(mem, bus, &mut local) {
                     break 'region Flow::Next;
                 }
                 let index = local.pc.wrapping_sub(base) >> 1;
@@ -78,6 +78,9 @@ impl<A: Arch> Cpu<A> {
                     other => {
                         if matches!((other, self.fault), (Flow::Fault, Fault::Held(_))) {
                             local.left += 1; // as if it had not begun
+                            if WATCH {
+                                self.idle.unwatch();
+                            }
                         }
                         break 'region other;
                     }

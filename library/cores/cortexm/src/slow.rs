@@ -287,10 +287,11 @@ impl<A: Arch> Cpu<A> {
         if address % 4 != 0 {
             return Err(Fault::Unaligned(address));
         }
-        if A::V6M
-            && let Some(held) = Self::held(bus, now)
-        {
-            return Err(held);
+        if A::V6M {
+            if let Some(held) = Self::held(bus, now) {
+                return Err(held);
+            }
+            self.idle.spoil(); // only single accesses are looked at
         }
         for (index, word) in (0..).zip(words) {
             let address = address.wrapping_add(index * 4);
@@ -316,10 +317,11 @@ impl<A: Arch> Cpu<A> {
         if address % 4 != 0 {
             return Err(Fault::Unaligned(address));
         }
-        if A::V6M
-            && let Some(held) = Self::held(bus, now)
-        {
-            return Err(held);
+        if A::V6M {
+            if let Some(held) = Self::held(bus, now) {
+                return Err(held);
+            }
+            self.idle.spoil(); // only single accesses are looked at
         }
         for (index, &word) in (0..).zip(words) {
             let address = address.wrapping_add(index * 4);
@@ -464,7 +466,11 @@ impl<A: Arch> Cpu<A> {
         if let Some(held) = Self::held(bus, now).filter(|_| !is_private(address)) {
             return Err(held);
         }
-        self.idle.spoil();
+        if is_private(address) {
+            self.idle.spoil();
+        } else if WATCH {
+            self.watch_bus_store();
+        }
         self.write_slow(mem, bus, address, width, value, now)?;
         Ok(if is_private(address) { 1 } else { bus.extra_cycles() })
     }

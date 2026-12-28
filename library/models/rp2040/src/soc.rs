@@ -10,6 +10,7 @@ use crate::i2c::I2c;
 use crate::nor::Nor;
 use crate::pio::Pio;
 use crate::pwm::{Pwm, SLICES};
+use crate::rounds::Round;
 use crate::sio::Sio;
 use crate::spi::Spi;
 use crate::ssi::Ssi;
@@ -119,6 +120,9 @@ pub(crate) struct Soc {
     clear: Cycles,
     /// While it runs ahead: the time of the core whose turn it is. See `Bus::held_from`.
     held_from: Cycles,
+    /// Loops of the two cores, and how often outputs have changed, see `rounds.rs`.
+    pub rounds: [Round; 2],
+    pub moves: u64,
 }
 
 /// How far the core on the bench may run ahead in its memory. Interrupts reach it so much later at most.
@@ -180,6 +184,8 @@ impl Soc {
             other: None,
             clear: NEVER,
             held_from: NEVER,
+            rounds: Default::default(),
+            moves: 0,
         }
     }
 
@@ -205,6 +211,10 @@ impl Soc {
     #[inline]
     pub fn due(&self, slot: usize) -> Cycles {
         self.due[slot]
+    }
+    /// When something may call an interrupt next.
+    pub fn loud(&self) -> Cycles {
+        self.loud
     }
     pub fn due_without(&self, slot: usize) -> Cycles {
         self.due.iter().enumerate().filter(|(index, _)| *index != slot).map(|(_, at)| *at).fold(NEVER, Cycles::min)
@@ -818,6 +828,7 @@ impl Other {
 impl Bus for Soc {
     fn read(&mut self, mem: &mut Memory, address: u32, width: Width, now: Cycles) -> Result<u32, BusError> {
         self.sync(mem, now);
+        self.round_read(address);
         let (word, waited) = self.io_word(mem, address)?;
         self.waited = waited;
         if self.lines_old {
@@ -827,6 +838,7 @@ impl Bus for Soc {
     }
     fn write(&mut self, mem: &mut Memory, address: u32, width: Width, value: u32, now: Cycles) -> Result<(), BusError> {
         self.sync(mem, now);
+        self.round_write(address);
         self.waited = self.io_store(mem, address, width, value)?;
         if self.lines_old {
             self.work_out_lines();
@@ -868,6 +880,15 @@ impl Bus for Soc {
         self.sync(mem, now);
         self.xip_code(mem, address)
     }
+    fn begin_round(&mut self, now: Cycles) {
+        self.round_begins(now);
+    }
+    fn came_round(&mut self, _stored: bool, now: Cycles) -> Cycles {
+        self.round_ends(now)
+    }
+    fn pass(&mut self, cycles: Cycles) {
+        self.round_repeats(cycles);
+    }
     fn send_event(&mut self) {
         self.events[self.core ^ 1] = Some(self.now);
     }
@@ -875,6 +896,8 @@ impl Bus for Soc {
         let offset = address & 0xFFC;
         match address >> 20 {
             0xD00 => self.sio_steady(offset),
+            // memory by another name; what the other core writes to memory is seen a turn later anyway
+            0x210 | 0x150..=0x15F => NEVER,
             0x500 => self.dma_steady(),
             0x502 | 0x503 => self.pio_steady((address >> 20 & 1) as usize, offset),
             0x180..=0x18F => self.ssi_steady(offset & 0xFF),

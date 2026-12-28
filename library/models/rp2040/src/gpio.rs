@@ -302,6 +302,7 @@ impl Soc {
 
     /// Put these pads into the state they should be in.
     fn gpio_touch(&mut self, mut pads: u64) {
+        self.moves += 1;
         self.at_board();
         while pads != 0 {
             let pad = pads.trailing_zeros() as usize;

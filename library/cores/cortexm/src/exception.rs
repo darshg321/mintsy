@@ -143,6 +143,7 @@ impl<A: Arch> Cpu<A> {
     }
 
     fn enter_exception<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, mut exception: u32) -> Result<(), Stop> {
+        self.idle.spoil();
         if self.push_frame(mem, bus).is_err() {
             // No usable stack. The hard fault handler still gets to run, on whatever SP is left.
             self.record(Fault::Stacking);

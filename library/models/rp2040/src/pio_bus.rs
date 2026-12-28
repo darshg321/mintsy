@@ -41,11 +41,11 @@ impl Soc {
         }
     }
     /// Whether what happens in the block can be seen at its interrupt lines.
-    fn pio_is_heard(&self, block: usize) -> bool {
+    pub(crate) fn pio_is_heard(&self, block: usize) -> bool {
         self.pio_may_interrupt(block) || self.pio[block].force != [0; 2]
     }
 
-    fn pio_schedule(&mut self, block: usize) {
+    pub(crate) fn pio_schedule(&mut self, block: usize) {
         self.set_due(slot::PIO + block, self.pio[block].next());
     }
 

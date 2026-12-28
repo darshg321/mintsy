@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 
 pub(crate) const MACHINES: usize = 4;
 /// From an output of a machine back to its own input, with the synchronisers and without (3.5.6.1). All of it is counted at the input.
-const SYNC: Cycles = 4;
+pub(crate) const SYNC: Cycles = 4;
 const BYPASSED: Cycles = 2;
 
 // SMx_EXECCTRL
@@ -80,7 +80,7 @@ pub(crate) struct Machine {
 
 /// Until something happens that it can notice, or a counter runs out, this machine goes round and round without an effect. Its registers
 /// are those at the start of the first of these rounds; `Pio::rouse` works out where it really is.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Parked {
     /// Length of a round.
     ticks: u64,
@@ -676,7 +676,80 @@ fn is_exec(word: u32) -> bool {
     word >> 13 == 3 && (word >> 5) & 7 == 7 || word >> 13 == 5 && (word >> 5) & 7 == 4
 }
 
+/// Where a machine is, counted from a certain cycle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Beat {
+    parked: Option<Parked>,
+    registers: [u32; 7],
+    forced: Option<u16>,
+    stall: Option<Stall>,
+    /// Its clock as it is, and since the last tick in 1/256 of a cycle; that only counts within a tick.
+    clock: (Cycles, u32),
+    phase: u64,
+    /// Until its next instruction.
+    next: Cycles,
+    transmit: ([u32; 8], usize),
+    received: usize,
+}
+impl Beat {
+    fn of(machine: &Machine, now: Cycles) -> Self {
+        let mut transmit = [0; 8];
+        for (place, word) in transmit.iter_mut().zip(&machine.tx) {
+            *place = *word;
+        }
+        let Machine { pc, x, y, isr, osr, isr_count, osr_count, forced, stall, parked, tick, fraction, next, .. } = *machine;
+        // the clock may be ahead of the core that asks
+        let since = (now + (1 << 40)).wrapping_sub(tick).wrapping_mul(256).wrapping_sub(fraction.into());
+        Self {
+            parked,
+            registers: [pc, x, y, isr, osr, isr_count, osr_count],
+            forced,
+            stall,
+            clock: (tick, fraction),
+            phase: since % machine.divisor(),
+            next: if next == NEVER { NEVER } else { next.wrapping_sub(now) },
+            transmit: (transmit, machine.tx.len()),
+            received: machine.rx.len(),
+        }
+    }
+    fn is_like(&self, now: &Self) -> bool {
+        if self.next == NEVER && self.clock == now.clock {
+            // nothing has happened to it: it stands or goes round where it was
+            Self { phase: now.phase, ..*self } == *now
+        } else {
+            // for all others the time counts from the beginning of the round
+            self.parked.is_none() && Self { clock: now.clock, ..*self } == *now
+        }
+    }
+}
+/// A block at one moment, to find out whether it does the same again and again.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Rhythm {
+    machines: [Beat; MACHINES],
+    pins: (u32, u32),
+    flags: u8,
+    debug: u32,
+}
+
 impl Pio {
+    pub fn rhythm(&self, now: Cycles) -> Rhythm {
+        let machines = self.machines.each_ref().map(|machine| Beat::of(machine, now));
+        Rhythm { machines, pins: (self.out, self.oe), flags: self.flags, debug: self.debug }
+    }
+    /// Everything is as it was then, but later.
+    pub fn goes_on_like(&self, before: &Rhythm, now: Cycles) -> bool {
+        let rhythm = self.rhythm(now);
+        (rhythm.pins, rhythm.flags, rhythm.debug) == (before.pins, before.flags, before.debug)
+            && before.machines.iter().zip(&rhythm.machines).all(|(before, now)| before.is_like(now))
+    }
+    /// What went on in the rhythm of somebody outside goes on in it for so long.
+    pub fn pass(&mut self, cycles: Cycles) {
+        for machine in self.machines.iter_mut().filter(|machine| machine.parked.is_none() && machine.next != NEVER) {
+            machine.next += cycles;
+            machine.tick += cycles;
+        }
+    }
+
     pub fn new() -> Self {
         Self {
             machines: std::array::from_fn(|_| Machine::new()),

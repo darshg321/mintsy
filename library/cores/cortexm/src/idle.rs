@@ -10,10 +10,12 @@
 //! - all registers have to hold what they held (`State`);
 //! - every word in memory that was stored to has to hold its old value again;
 //! - every load from the bus has to be one the bus calls steady, and only until then (`Bus::steady`);
-//! - nothing else may have happened, which `spoilt` records: stores to the bus, SEV, the system control space.
+//! - the bus has to say that the stores to it have left it as it was, and until when they would do so again (`Bus::came_round`):
+//!   a lock is taken and given back, a FIFO gets the same word and somebody takes it out;
+//! - nothing else may have happened, which `spoilt` records: SEV, sleep, exceptions, the system control space.
 //!
-//! A core that turns out to be busy is left alone for longer and longer. The hot loop knows nothing about this: watching is a
-//! second copy of it.
+//! Other cores and the ends of turns may come between: a round is watched over several calls of `run`. A core that turns out to be busy
+//! is left alone for longer and longer. The hot loop knows nothing about this: watching is a second copy of it.
 
 use crate::cpu::Cpu;
 use crate::exec::{Flow, Local};
@@ -21,13 +23,14 @@ use crate::op::{FLAG1, Kind, Op};
 use crate::{Arch, Bus, Cycles, Memory};
 
 /// Instructions of the longest loop that is recognised.
-const LONGEST: u32 = 400;
-/// A stretch of time shorter than this is not worth looking at.
-const WORTH_IT: Cycles = 48;
-/// After so many failures in a row, only every 2^n-th stretch is tried.
-const PATIENCE: u32 = 6;
+const LONGEST: u32 = 1_000;
+/// After a failure it is not looked at for so long, and for twice as long after each further one, up to 2^n times.
+const PAUSE: Cycles = 500;
+const PATIENCE: u32 = 7;
+/// Rounds that may differ before that counts as a failure. A bus with a FIFO needs one to notice it, and one to get into the rhythm.
+const ROUNDS: u32 = 4;
 /// Different words a round may store to.
-const STORES: usize = 24;
+const STORES: usize = 48;
 
 #[derive(Debug, Clone, PartialEq, Default)]
 struct State {
@@ -40,36 +43,39 @@ struct State {
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Idle {
+    /// It is being watched.
+    active: bool,
+    /// The last round changed nothing.
+    pub idling: bool,
     failures: u32,
-    waited: u32,
+    retry_at: Cycles,
     spoilt: bool,
+    /// The bus was used in this round, and for stores.
+    used_bus: bool,
+    stored: bool,
     /// Bus loads of this round give the same until then.
     steady: Cycles,
     start: u32,
     /// Instructions since the start of the round, and rounds without success.
     steps: u32,
     rounds: u32,
-    /// `Local::left` and `Cpu::target` when the round started, as a time.
+    /// When the round started, and how many instructions there had been.
     since: Cycles,
-    extra: u64,
+    instructions: u64,
     state: State,
     /// Address and old value of the words stored to in this round.
     stores: Vec<(u32, u32)>,
-    succeeded: bool,
 }
 
 impl Idle {
-    /// The core is about to run for `room` cycles. True if it should be watched.
-    pub fn is_due(&mut self, room: Cycles) -> bool {
-        if room < WORTH_IT {
-            return false;
-        }
-        self.waited += 1;
-        if self.waited < 1 << self.failures.min(PATIENCE) {
-            return false;
-        }
-        self.waited = 0;
-        true
+    /// True if the core should be watched.
+    pub fn is_due(&self, now: Cycles) -> bool {
+        self.active || now >= self.retry_at
+    }
+
+    /// The instruction that was announced last is not executed yet.
+    pub fn unwatch(&mut self) {
+        self.steps -= 1;
     }
 
     /// Something happened that `State` does not cover.
@@ -88,64 +94,89 @@ impl<A: Arch> Cpu<A> {
     }
 
     pub(crate) fn run_watched<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B) -> Flow {
-        self.idle.steps = 0;
-        self.idle.rounds = 0;
-        self.idle.succeeded = false;
-        self.idle.start = self.pc;
+        if !self.idle.active {
+            (self.idle.active, self.idle.steps, self.idle.rounds) = (true, 0, 0);
+        }
         let flow = self.run_instructions::<B, true>(mem, bus);
-        self.idle.failures = if self.idle.succeeded { 0 } else { self.idle.failures + 1 };
+        if !self.idle.active {
+            self.idle.retry_at = self.cycles + (PAUSE << self.idle.failures.min(PATIENCE));
+            self.idle.failures += 1;
+        }
         flow
     }
 
-    fn begin_round(&mut self, local: Local) {
-        let state = self.state();
+    fn begin_round<B: Bus>(&mut self, bus: &mut B, local: Local) {
+        let (state, now) = (self.state(), self.now(local));
+        let instructions = self.instructions + (now - self.cycles).wrapping_sub(self.extra_cycles);
         let idle = &mut self.idle;
         idle.state = state;
-        (idle.start, idle.steps, idle.spoilt, idle.steady) = (local.pc, 0, false, Cycles::MAX);
-        (idle.since, idle.extra) = (self.target.wrapping_sub(local.left as u64), self.extra_cycles);
+        (idle.start, idle.steps, idle.steady) = (local.pc, 0, Cycles::MAX);
+        (idle.spoilt, idle.used_bus, idle.stored) = (false, false, false);
+        (idle.since, idle.instructions) = (now, instructions);
         idle.stores.clear();
+        bus.begin_round(now);
     }
 
     /// Before every instruction while watching. False when there is nothing to be gained by watching any longer.
-    pub(crate) fn watch(&mut self, mem: &Memory, local: &mut Local) -> bool {
+    pub(crate) fn watch<B: Bus>(&mut self, mem: &Memory, bus: &mut B, local: &mut Local) -> bool {
         if self.idle.steps == 0 {
-            self.begin_round(*local);
+            self.begin_round(bus, *local);
         } else if local.pc == self.idle.start {
-            let same = !self.idle.spoilt
-                && self.state() == self.idle.state
-                && self.idle.stores.iter().all(|&(address, old)| mem.read_u32(address) == Ok(old));
-            if same {
-                self.skip_rounds(local);
-                self.idle.rounds = 0;
+            self.idle.idling = self.is_the_same(mem, bus, self.now(*local));
+            if self.idle.idling {
+                self.skip_rounds(bus, local);
+                (self.idle.rounds, self.idle.failures) = (0, 0);
             } else {
                 self.idle.rounds += 1;
-                if self.idle.rounds > 2 {
-                    return false;
-                }
+                self.idle.active = self.idle.rounds < ROUNDS;
             }
-            self.begin_round(*local);
+            self.begin_round(bus, *local);
         } else if self.idle.steps > LONGEST {
-            return false;
+            (self.idle.active, self.idle.idling) = (false, false);
         }
         self.idle.steps += 1;
-        true
+        self.idle.active
     }
 
-    fn skip_rounds(&mut self, local: &mut Local) {
+    /// The round that is over has left everything as it was, and the next one will find it so.
+    fn is_the_same<B: Bus>(&mut self, mem: &Memory, bus: &mut B, now: Cycles) -> bool {
+        let same = !self.idle.spoilt
+            && self.state() == self.idle.state
+            && self.idle.stores.iter().all(|&(address, old)| mem.read_u32(address) == Ok(old));
+        if same && self.idle.used_bus {
+            self.idle.steady = self.idle.steady.min(bus.came_round(self.idle.stored, now));
+        }
+        same && self.idle.steady > now
+    }
+
+    fn skip_rounds<B: Bus>(&mut self, bus: &mut B, local: &mut Local) {
         let now = self.now(*local);
-        let period = now.wrapping_sub(self.idle.since);
-        let extra = self.extra_cycles - self.idle.extra;
+        let period = now - self.idle.since;
+        let instructions = self.instructions + (now - self.cycles).wrapping_sub(self.extra_cycles) - self.idle.instructions;
+        let mut room = (local.left as u64).min(self.idle.steady - now);
+        if self.idle.used_bus {
+            room = room.min(bus.held_from().saturating_sub(now));
+        }
         // A load at the very end of the last round still has to come before the bus changes its mind.
-        let room = (local.left as u64).min(self.idle.steady.saturating_sub(now)).saturating_sub(1);
-        let rounds = room.checked_div(period).unwrap_or(0);
-        local.left -= (rounds * period) as i64;
-        self.extra_cycles += rounds * extra;
-        self.idle.succeeded = true;
+        let rounds = room.saturating_sub(1).checked_div(period).unwrap_or(0);
+        if rounds > 0 {
+            local.left -= (rounds * period) as i64;
+            self.extra_cycles += rounds * (period - instructions);
+            if self.idle.used_bus {
+                bus.pass(rounds * period);
+            }
+        }
     }
 
     /// A load from the bus that would give the same until `steady`.
     pub(crate) fn watch_load(&mut self, steady: Cycles) {
+        self.idle.used_bus = true;
         self.idle.steady = self.idle.steady.min(steady);
+    }
+
+    /// A store to the bus, which judges it itself.
+    pub(crate) fn watch_bus_store(&mut self) {
+        (self.idle.used_bus, self.idle.stored) = (true, true);
     }
 
     /// Before a store: remember what the word held.
@@ -156,7 +187,8 @@ impl<A: Arch> Cpu<A> {
         }
         match mem.read_u32(word) {
             Ok(old) if self.idle.stores.len() < STORES => self.idle.stores.push((word, old)),
-            _ => self.idle.spoilt = true,
+            Ok(_) => self.idle.spoilt = true,
+            Err(_) => {} // it goes to the bus, see `watch_bus_store`
         }
     }
 
