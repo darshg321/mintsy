@@ -11,7 +11,7 @@ use crate::{Board, FRAME};
 use board::{Control, Ns};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -123,7 +123,7 @@ impl Hub {
         let device = port + 1;
         let speed = if high_speed { HIGH_SPEED } else { FULL_SPEED };
         if let Some(helper) = &self.helper {
-            helper.run(line.try_clone()?.into(), &[port, device, speed].map(|number| number.to_string()))?;
+            helper.run(OwnedFd::from(line.try_clone()?).into(), &[port, device, speed].map(|number| number.to_string()))?;
             return Ok(port);
         }
         let order = format!("{port} {} {device} {speed}", line.as_raw_fd());

@@ -7,13 +7,13 @@ get() { # URL FILE
 }
 signed() { gpgv --keyring "$@" 2>&1 | grep -q 'Good signature' || { echo "a signature is not good: $*" >&2; exit 1; }; }
 
-ubuntu=https://cloud-images.ubuntu.com
-for name in jammy noble; do
-    file=$name-server-cloudimg-amd64.img
-    get $ubuntu/$name/current/SHA256SUMS $name.sums
-    get $ubuntu/$name/current/SHA256SUMS.gpg $name.sums.gpg
+ubuntu=https://cloud-images.ubuntu.com/minimal/releases
+for name in jammy:22.04 noble:24.04; do
+    file=ubuntu-${name#*:}-minimal-cloudimg-amd64.img name=${name%:*}
+    get $ubuntu/$name/release/SHA256SUMS $name.sums
+    get $ubuntu/$name/release/SHA256SUMS.gpg $name.sums.gpg
     signed /usr/share/keyrings/ubuntu-cloudimage-keyring.gpg $name.sums.gpg $name.sums
-    get $ubuntu/$name/current/$file $file
+    get $ubuntu/$name/release/$file $file
     grep "\*$file\$" $name.sums | sha256sum -c -
 done
 debian=https://cloud.debian.org/images/cloud/bookworm/latest
