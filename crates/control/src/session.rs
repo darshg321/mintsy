@@ -276,8 +276,9 @@ impl Runner {
             }
             Order::Attach { client, port, output } => self.world.terminals.attach(client, port, output),
             Order::Data { client, data } => {
-                if let Some(port) = self.world.terminals.port_of(client).and_then(|port| self.world.computer.port(port)) {
-                    board::SerialPort::send(port, &data);
+                if let Some(port) = self.world.terminals.port_of(client) {
+                    // a device that is not there hears nothing, as in reality
+                    let _ = self.world.terminals.send(&mut self.world.computer, port, &data);
                 }
             }
             Order::Detach { client } => self.world.terminals.detach(client),

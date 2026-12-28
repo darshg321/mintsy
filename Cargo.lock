@@ -84,6 +84,7 @@ dependencies = [
  "board",
  "kicad",
  "library",
+ "linux",
  "machine",
  "parts",
  "png",

@@ -8,6 +8,7 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::{Command as Process, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -39,6 +40,8 @@ pub struct Desk {
     keep: Keep,
     boards: Mutex<Boards>,
     page: Option<Page>,
+    /// Boards get plugged into this computer as soon as they are loaded, if it has been set up for that.
+    connects: AtomicBool,
 }
 
 /// The time a background program gets to load its board.
@@ -46,7 +49,12 @@ const START_LIMIT: Duration = Duration::from_secs(120);
 
 impl Desk {
     pub fn new(keep: Keep, page: Option<Page>) -> Arc<Self> {
-        Arc::new(Self { keep, boards: Mutex::default(), page })
+        Arc::new(Self { keep, boards: Mutex::default(), page, connects: AtomicBool::new(false) })
+    }
+    /// From now on the USB devices of boards that are loaded here appear on this computer. Not for tests: other programs, and
+    /// the person at the computer, would see them.
+    pub fn connect_usb(&self) {
+        self.connects.store(true, Ordering::Relaxed);
     }
     fn boards(&self) -> MutexGuard<'_, Boards> {
         self.boards.lock().unwrap_or_else(PoisonError::into_inner)
@@ -161,7 +169,15 @@ impl Desk {
     /// Runs a board in this program. Returns its name.
     pub fn load_here(self: &Arc<Self>, args: &Args, wanted: Option<String>) -> Result<String, String> {
         let plan = plan(args);
-        let session = Session::start(move || World::new(plan), !args.flag("paused"))?;
+        let connects = self.connects.load(Ordering::Relaxed) && !args.flag("no_usb");
+        let build = move || {
+            let mut world = World::new(plan)?;
+            if connects {
+                world.connect_if_possible();
+            }
+            Ok(world)
+        };
+        let session = Session::start(build, !args.flag("paused"))?;
         let first = wanted.unwrap_or_else(|| plain(&session.live().spec.name));
         let name = {
             let mut boards = self.boards();

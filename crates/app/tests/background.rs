@@ -41,7 +41,7 @@ fn a_board_in_the_background() {
         json(&words.iter().map(String::as_str).collect::<Vec<_>>())
     };
 
-    let loaded = json(&["load", demo, "--name", &name, "--paused", "--json"]);
+    let loaded = json(&["load", demo, "--name", &name, "--paused", "--no_usb", "--json"]);
     assert_eq!(
         (loaded["name"].as_str(), &loaded["library_lacks"]["missing"][0]["value"]),
         (Some(name.as_str()), &"XY1234".into())
@@ -55,7 +55,7 @@ fn a_board_in_the_background() {
     assert!(page.starts_with("http://"), "{page}");
 
     // a second one of the same name gets a number, and ends like the first
-    let second = json(&["load", demo, "--name", &name, "--paused", "--json"]);
+    let second = json(&["load", demo, "--name", &name, "--paused", "--no_usb", "--json"]);
     let other = second["name"].as_str().unwrap().to_owned();
     assert_eq!(other, format!("{name}-2"));
     for board in [&name, &other] {
@@ -66,7 +66,7 @@ fn a_board_in_the_background() {
     assert!(after.status.code() == Some(2) && text(&after).contains(&format!("no board called {name}")), "{}", text(&after));
 
     // a board that cannot be loaded leaves nothing behind and says why
-    let bad = boardsim(&["load", "/nowhere/x.kicad_sch", "--name", &name]);
+    let bad = boardsim(&["load", "/nowhere/x.kicad_sch", "--no_usb", "--name", &name]);
     assert!(bad.status.code() == Some(2) && text(&bad).contains("/nowhere/x.kicad_sch"), "{}", text(&bad));
     assert_eq!(alive(&name), 0);
 }

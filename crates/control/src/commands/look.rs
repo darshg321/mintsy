@@ -171,8 +171,11 @@ pub fn overview(world: &mut World, full: bool) -> Value {
     let mut result = json!({
         "board": spec.name, "simulated": simulated(world), "library_lacks": missing_in(&world.loaded), "processors": status,
         "programs": programs, "plugs": plugs, "faults": spec.faults, "supplies": rails(spec), "screens": screens, "findings": findings,
-        "notes": world.loaded.notes,
+        "notes": world.loaded.notes, "usb_in_this_computer": world.cables.is_some(),
     });
+    if let Some(why) = &world.unconnected {
+        result["why_not_in_this_computer"] = json!(why);
+    }
     if full {
         let part =
             |part: &PartSpec| json!({ "part": part.reference, "value": part.value, "model": part.model, "plug": part.external });

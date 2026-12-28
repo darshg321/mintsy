@@ -49,6 +49,7 @@ fn run(words: Vec<String>) -> Result<ExitCode, String> {
         }
         "mcp" => {
             let desk = Desk::new(Keep::Here, Some(page::start));
+            desk.connect_usb();
             mcp::serve(&desk, std::io::stdin().lock(), std::io::stdout().lock()).map_err(|error| error.to_string())?;
             return Ok(ExitCode::SUCCESS);
         }
@@ -104,6 +105,7 @@ fn show(words: Vec<String>) -> Result<ExitCode, String> {
 /// Runs a board until somebody stops it.
 fn keep(given: &Map<String, Value>, name: Option<String>, patience: Option<Duration>) -> Result<ExitCode, String> {
     let desk = Desk::new(Keep::Here, Some(page::start));
+    desk.connect_usb();
     let command = find("load").ok_or("no command load")?;
     let args = Args::new(command.name, command.args, given.clone())?;
     let own = args.text("name").map(str::to_owned);
