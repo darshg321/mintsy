@@ -104,7 +104,7 @@ fn a_board_file_loads_a_bitstream_through_a_usb_chip() {
         let mut machine = Machine::new(&spec(OTHER, data.len(), vec![]), models, &[program(pins)]).expect("machine");
         power(machine.board());
         usb::load_programs(&mut machine);
-        let missing = machine.board().findings().iter().find(|f| f.code == "program-not-loaded").map(|f| f.message.clone());
+        let missing = machine.board().findings().iter().find(|f| f.kind == board::Kind::Program).map(|f| f.message.clone());
         let done = machine.board().processors()[0];
         let done = machine.board().pin_of(done, OTHER[2]).expect("pin");
         results.push((
