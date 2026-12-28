@@ -36,6 +36,8 @@ const READABLE: f32 = 4.0;
 const BAR_SHARE: f32 = 0.35;
 /// Below this height nobody sees that curves are made of fewer pieces.
 const SMALL: f32 = 13.0;
+/// How much of its colour everything else keeps while a net is chosen: it steps back, but can still be read.
+const DIMMED: f32 = 0.6;
 /// How much of its colour a line keeps from far away, and a letter.
 const FAINT: f32 = 0.75;
 const FAINT_LETTERS: f32 = 0.5;
@@ -86,7 +88,7 @@ impl Currents {
             self.asked = None;
             let parts = answer.ok().map(|answer| answer["parts"].clone());
             let read = |line: &Value| Some((line["part"].as_str()?.to_owned(), line["amps"].as_f64()?));
-            self.amps = parts.iter().flat_map(|parts| parts.as_array()).flatten().filter_map(read).collect();
+            self.amps = parts.iter().filter_map(Value::as_array).flatten().filter_map(read).collect();
         }
         if !scene.now.running {
             return;
@@ -136,7 +138,7 @@ impl Painted {
             let is_gone = layer.symbol.is_some_and(|symbol| page.symbols[symbol].not_fitted);
             let colour = match net {
                 Some(net) if layer.net == Some(*net) => inks.pick,
-                Some(_) if !is_ground => theme::mix(inks.paper, usual, 0.4),
+                Some(_) if !is_ground => theme::mix(inks.paper, usual, DIMMED),
                 _ if is_gone && layer.role != kicad::sheets::Role::NotFitted => theme::mix(inks.paper, usual, 0.45),
                 _ => usual,
             };
@@ -222,13 +224,12 @@ impl Sheets {
         let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         for (picture, texture) in page.pictures.iter().zip(&self.textures) {
             let field = place.rect(picture.bounds);
+            // made for white paper; on a dark one it is not to shine
+            let light = Color32::from_gray(if inks.is_dark() { 200 } else { 255 });
             match texture {
-                // made for white paper; on a dark one it is not to shine
-                Some(texture) => {
-                    _ = painter.image(texture.id(), field, whole, Color32::from_gray(if inks.is_dark() { 200 } else { 255 }))
-                }
-                None => _ = painter.rect_stroke(field, 0.0, Stroke::new(1.0, inks.value), egui::StrokeKind::Inside),
-            }
+                Some(texture) => painter.image(texture.id(), field, whole, light),
+                None => painter.rect_stroke(field, 0.0, Stroke::new(1.0, inks.value), egui::StrokeKind::Inside),
+            };
         }
     }
 
@@ -392,7 +393,7 @@ impl Sheets {
         }
         if response.clicked() {
             let is_near = |at: Pos2| pointer.is_some_and(|now| now.distance(at) < 2.0);
-            let again = self.clicked.filter(|(at, own)| is_near(*at) && Some(*own) == under).is_some();
+            let again = self.clicked.is_some_and(|(at, own)| is_near(at) && Some(own) == under);
             self.clicked = pointer.zip(under).filter(|_| !again);
             done.push(Done::Chose(match under {
                 // as on the board: a pin stands for its net, and a second click goes on to its part
