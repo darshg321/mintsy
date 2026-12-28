@@ -25,8 +25,7 @@ const FORGOTTEN: Duration = Duration::from_hours(4);
 const LOOK: Duration = Duration::from_millis(200);
 
 fn main() -> ExitCode {
-    // a model that is missing or has been changed is compiled when a board needs it
-    loader::allow_building(true);
+    control::progress::listen(|text| eprintln!("{text}"));
     match run(std::env::args().skip(1).collect()) {
         Ok(code) => code,
         Err(error) => {
@@ -201,6 +200,9 @@ fn keep(given: &Map<String, Value>, patience: Option<Duration>) -> Result<ExitCo
     let args = Args::new(command.name, command.args, given.clone())?;
     // before anybody can see the board: from now on it ends in order
     let end = linux::catch_end();
+    if patience.is_none() {
+        desk.compile_models(); // somebody is watching
+    }
     let name = desk.load_here(&args)?;
     let sessions = desk.call("sessions", Map::new())?;
     let page = sessions["sessions"].as_array().into_iter().flatten().find(|session| session["name"] == name.as_str());

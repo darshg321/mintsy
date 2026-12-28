@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 fn rules(models: &[&str]) -> Vec<(&'static Entry, &'static Rule)> {
     linked::register();
     let library = Library::built_in().unwrap();
-    let all = library.rules().iter().map(|rule| (&library.entries()[rule.entry], rule));
+    let all = library.rules();
     let found: Vec<_> = all.filter(|(entry, rule)| !entry.generic && models.contains(&rule.model.as_str())).collect();
     assert!(!found.is_empty(), "{models:?}");
     found

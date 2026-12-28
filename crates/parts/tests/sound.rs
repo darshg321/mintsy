@@ -34,7 +34,7 @@ fn with_figures(line: &str) -> String {
     };
     linked::register();
     let library = library::Library::built_in().expect("library");
-    let entry = library.entries().iter().find(|found| found.name == entry).expect("entry");
+    let entry = library.entries().find(|found| found.name == entry).expect("entry");
     entry.rules.iter().fold(line.into(), |line, (key, figure)| format!("{line} {key}:{}", figure.value))
 }
 

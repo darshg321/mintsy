@@ -1,6 +1,6 @@
 //! Where commands go: to a running board of this program, to one of another program, or to none at all.
 use crate::args::Args;
-use crate::commands::{Command, Does, all, find, plan};
+use crate::commands::{Command, Does, all, compile, find, plan};
 use crate::session::Session;
 use crate::wire::{Remote, Served, known, on_board, plain, running as running_boards};
 use crate::world::World;
@@ -9,6 +9,7 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::{Command as Process, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -42,6 +43,7 @@ pub struct Desk {
     keep: Keep,
     boards: Mutex<Boards>,
     page: Option<Page>,
+    compiles: AtomicBool,
 }
 
 /// A board in the middle of something gets this long to end.
@@ -53,7 +55,12 @@ const START_LIMIT: Duration = Duration::from_secs(120);
 
 impl Desk {
     pub fn new(keep: Keep, page: Option<Page>) -> Arc<Self> {
-        Arc::new(Self { keep, boards: Mutex::default(), page })
+        Arc::new(Self { keep, boards: Mutex::default(), page, compiles: AtomicBool::new(false) })
+    }
+    /// Models that a board needs and that have not been compiled are compiled when it is loaded, which can take a minute. Only
+    /// for programs that show `progress`; otherwise a finding says which command does it.
+    pub fn compile_models(&self) {
+        self.compiles.store(true, Ordering::Relaxed);
     }
     fn boards(&self) -> MutexGuard<'_, Boards> {
         self.boards.lock().unwrap_or_else(PoisonError::into_inner)
@@ -216,18 +223,14 @@ impl Desk {
     }
 
     fn start_here(self: &Arc<Self>, args: &Args, target: &Target) -> Result<String, String> {
-        let running = !args.flag("paused");
-        let session = match target {
-            Target::Project { project, name, .. } => {
-                let lock = project.lock(name).map_err(|who| format!("{} is running already as {who}", project.name()))?;
-                let (project, faults, blank) = (project.clone(), args.texts("faults"), args.flag("blank"));
-                Session::start(move || World::open(project, lock, faults, blank), running)?
-            }
-            Target::Temporary(_) | Target::Running(_) => {
-                let plan = plan(args);
-                Session::start(move || World::new(plan), running)?
-            }
-        };
+        let mut session = start(args, target)?;
+        let unbuilt = loader::unbuilt();
+        if self.compiles.load(Ordering::Relaxed) && !unbuilt.is_empty() && loader::can_build().is_ok() {
+            session.end();
+            session.wait_for_the_end(END_LIMIT);
+            compile(&unbuilt);
+            session = start(args, target)?;
+        }
         let first = target.name().map_or_else(|| plain(&session.live().spec.name), str::to_owned);
         let name = {
             let mut boards = self.boards();
@@ -272,6 +275,18 @@ impl Target {
             Self::Temporary(name) => name.as_deref(),
         }
     }
+}
+
+/// Switches the board on, on a thread of its own.
+fn start(args: &Args, target: &Target) -> Result<Session, String> {
+    let running = !args.flag("paused");
+    if let Target::Project { project, name, .. } = target {
+        let lock = project.lock(name).map_err(|who| format!("{} is running already as {who}", project.name()))?;
+        let (project, faults, blank) = (project.clone(), args.texts("faults"), args.flag("blank"));
+        return Session::start(move || World::open(project, lock, faults, blank), running);
+    }
+    let plan = plan(args);
+    Session::start(move || World::new(plan), running)
 }
 
 /// Finds the project of a board, or makes one.

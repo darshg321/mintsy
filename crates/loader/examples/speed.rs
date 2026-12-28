@@ -3,7 +3,7 @@ use board::{BoardSpec, Fabric, NewPart, Part, PartSpec, PinId, PinSpec};
 use std::time::Instant;
 
 fn bench(new: NewPart) -> Fabric {
-    let entry = library::Library::built_in().expect("library").entries().iter().find(|e| e.model == "BMP280").expect("entry");
+    let entry = library::Library::built_in().expect("library").of_model("BMP280").expect("entry");
     let pin = |(name, net): (&str, &str)| PinSpec { number: name.into(), name: name.into(), net: Some(net.into()) };
     let part = |reference: &str, model: &str, pins: &[(&str, &str)]| PartSpec {
         reference: reference.into(),
@@ -62,12 +62,22 @@ fn plain(spec: &PartSpec) -> Option<Box<dyn Part>> {
 
 fn main() {
     let start = Instant::now();
-    let library = library::Library::built_in().expect("library").entries().len();
+    let library = library::Library::built_in().expect("library").heads().count();
     println!("{library} entries read in {:?}", start.elapsed());
-    loader::allow_building(true);
+    loader::build(&loader::all_sources(), &mut |_| {});
+    loader::refresh(None);
+    let start = Instant::now();
+    let sources = loader::all_sources();
+    println!("{} crates with models found in {:?}", sources.len(), start.elapsed());
+    let start = Instant::now();
+    let files = sources.iter().filter(|source| source.file().is_file()).count();
+    println!("files that belong to their sources: {files}, found in {:?}", start.elapsed());
+    let start = Instant::now();
+    let loaded = sources.iter().flat_map(|source| &source.models).filter(|model| loader::find(model).is_ok()).count();
+    println!("{loaded} models loaded in {:?}", start.elapsed());
     let start = Instant::now();
     let found = loader::find("BMP280");
-    println!("found and loaded in {:?} (compiled first if it had to be)", start.elapsed());
+    println!("found and loaded in {:?}", start.elapsed());
     let Ok(Some((_, loader::Make::Part(loaded)))) = found else { panic!("no model: {:?}", found.err()) };
     let mut boards = [plain as NewPart, bmp280::MODULE.parts()[0].1, loaded].map(bench);
     let names = ["linked, no guard", "linked, guarded", "loaded, guarded"];

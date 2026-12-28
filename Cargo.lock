@@ -81,6 +81,7 @@ version = "0.1.0"
 dependencies = [
  "control",
  "kicad",
+ "linked",
  "linux",
  "loader",
  "serde",
@@ -134,6 +135,7 @@ dependencies = [
  "kicad",
  "library",
  "linux",
+ "loader",
  "machine",
  "parts",
  "png",
@@ -432,6 +434,7 @@ dependencies = [
  "sht4x",
  "ssd1306",
  "st25dvxxkc",
+ "stm32f4",
  "tcs34xx",
  "usb_bridges",
  "usb_devices",
@@ -471,10 +474,12 @@ dependencies = [
  "board",
  "esp32s3",
  "ice40",
+ "kicad",
  "library",
  "linked",
+ "loader",
+ "parts",
  "serde_json",
- "stm32f4",
 ]
 
 [[package]]

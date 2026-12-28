@@ -42,11 +42,13 @@ impl Machine {
             let reference = board.part_name(part).to_owned();
             let own = programs.iter().find(|p| p.processor == reference && p.into.is_none() && p.over.is_none());
             let Some(entry) = spec.parts.get(part.0 as usize) else { continue };
-            let model = &entry.model;
-            match chips::start(entry, &mut board, part, own.map(|program| program.file.as_path()))? {
-                Some(chip) => processors.push(Slot { reference, chip }),
-                None => board.report(Severity::Error, Kind::Library, &[&reference], || {
-                    format!("BoardSim has no CPU for {reference} ({model}): its program does not run and its pins float")
+            match chips::find(&entry.model) {
+                Ok(new) => {
+                    let chip = new(entry, &mut board, part, own.map(|program| program.file.as_path()))?;
+                    processors.push(Slot { reference, chip });
+                }
+                Err(why) => board.report(Severity::Error, Kind::Library, &[&reference], || {
+                    format!("{reference} runs no program and its pins float: {why}")
                 }),
             }
         }

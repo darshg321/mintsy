@@ -10,10 +10,18 @@ It reads projects of KiCad 7 and later by itself; KiCad does not have to be inst
 
     cargo build --release -p boardsim          # cargo is in ~/.cargo/bin
     alias boardsim=$PWD/target/release/boardsim
+    boardsim parts build                       # compiles the models of parts, a minute the first time
 
-    boardsim run ~/coding/ultisense            # switches the board on and shows its page, until Ctrl-C
+`tools/package.sh FOLDER` puts the program, its library and the compiled models into a folder that can be moved anywhere and needs no
+compiler.
 
-BOARD is the folder of a project, one of its files, or a `board.toml`. A bare project has a cable in its USB socket and a battery at
+    boardsim run ~/coding/ultisense --project ~/sim/ultisense   # switches the board on and shows its page, until Ctrl-C
+
+Every board has a project: a folder that you choose, where everything about its simulation is kept by itself: programs, contents of its
+memories, what was set, plugged in and broken, recordings and a note about each run. `--project` is needed the first time only; afterwards
+the KiCad project, the folder or its name lead there (`boardsim run ultisense`). `--temporary` keeps nothing. The KiCad project is only read.
+
+BOARD is the folder of a KiCad project, one of its files, or a `board.toml`. A bare project has a cable in its USB socket and a battery at
 its battery connector. What else is plugged in, and which programs the chips run, stands in a `board.toml` (see `boards/` and
 DESIGN.md) or is given while it runs.
 
@@ -23,6 +31,7 @@ DESIGN.md) or is given while it runs.
     boardsim test BOARD --seconds 5            # with programs: runs and judges it; exit code 1 if something is wrong
 
     boardsim load BOARD                        # runs it in the background, for the commands below
+    boardsim projects                          # those that are known; `project` new, rename, move, copy, delete
     boardsim program U1 firmware.bin
     boardsim findings                          # what is wrong, worst first
     boardsim serial read --until ready
@@ -32,7 +41,8 @@ DESIGN.md) or is given while it runs.
     boardsim consumption                       # which parts take the power, how long the battery lasts
     boardsim capture /SCL /SDA --file i2c.vcd  # for PulseView or GTKWave; also scope, screen, sound
     boardsim fault "swap U2.13 U2.14"          # breaks something; `repair` undoes it
-    boardsim save my-board.toml                # what was plugged in, programmed, set and broken, for the next `load`
+    boardsim recordings                        # what was captured, photographed and heard, and the logs of the serial ports
+    boardsim reset --as-new                    # as from the factory: memories, settings and faults forgotten
     boardsim stop
 
 `boardsim help` lists all commands, `boardsim help COMMAND` says what one takes. `--json` prints full results. Times are simulated.

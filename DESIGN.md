@@ -36,8 +36,8 @@ One process, one thread for the simulation. Rust only, no C or Python dependenci
 | `parts` | chip models, passives, power parts, plug-in modules; `pub fn model(&PartSpec) -> Option<Box<dyn Part>>` |
 | `library` | the parts library: format, checks and search of the entries in `library/`, model table |
 | `kicad` | netlist import, part identification by the library, harness, fault injection |
-| `cortexm` | CPU, NVIC, SysTick, SCB, DWT, FPU |
-| `stm32f4` | peripherals, `Soc` (implements `Bus`), `Stm32f4` (implements `Processor`), firmware loader, `otg.rs` |
+| `cortexm` | CPU, NVIC, SysTick, SCB, DWT, FPU; in `library/cores`, for every chip with such a core |
+| `stm32f4` | a module, `library/models/stm32f4`: peripherals, `Soc` (implements `Bus`), `Stm32f4` (implements `Processor`), firmware loader |
 | `msp` | MSP and CLI client for Betaflight over a byte stream |
 | `app` | the `boardsim` binary |
 
@@ -220,11 +220,33 @@ has `phone` (`true` while one lies on the antenna), `phone_writes` (a web addres
 
 ## Parts library
 
-Everything known about a part is one file, `library/<category>/<id>.toml`: how to recognise it, its pads, its
-datasheet and the figures taken from it, how far to trust it, and which model simulates it. The entries are built into
-the binary and serve every board. A user's own entries go into `~/.config/boardsim/library` (or the folders in
-`$BOARDSIM_LIBRARY`) or `library/` next to a `board.toml`; they add parts, or replace the entry of the same name, without
-compiling anything. `boardsim parts` lists them, `boardsim parts show BMP280` shows one.
+Everything known about a part is one folder, `library/<category>/<id>/`, with a `part.toml`: how to recognise it, its pads, its
+datasheet and the figures taken from it, how far to trust it, and which model simulates it. Tests and notes lie beside it. Entries
+are read from disk when a board is loaded, from these folders, where a later one adds parts or replaces the entry of the same name:
+
+1. `library/` of the program: beside the program or above it, in `share/boardsim/`, or in `$BOARDSIM_HOME`,
+2. `~/.config/boardsim/library`, for a user's own parts,
+3. every folder in `$BOARDSIM_LIBRARY`,
+4. `library/` next to the `board.toml` or the project.
+
+All entries together would take most of the time that loading takes. So what is needed to list them and to recognise a part (`Head`)
+is kept in an index, `.index.json` in the library folder, and only the entries that a board needs are read in full. The index is
+made anew for every file whose size, time or content has changed; it is never needed, and never written beside a board. An entry with
+a mistake does not keep the board from loading: its part does nothing, and a finding names file, line and field. A library that is
+not there at all is an error. `library/models/` has the models with code, `library/datasheets/` the documents.
+`boardsim parts list` lists the entries, `boardsim parts show BMP280` shows one.
+
+**Compiled models.** `library/models/<crate>` compiles to `library/.built/<fingerprint>/<crate>-<number>.so`. The fingerprint stands for the
+compiler and the `board` crate, the number for all sources of the crate and of the path crates it uses, so a file that does not fit is
+never loaded. Loading a board never compiles: a model without its file does nothing there, and one finding names all such parts.
+`boardsim parts build [MODEL..]` compiles what is missing or changed, all in one call of cargo; `boardsim run` and the app do that by
+themselves and show how far they are. A program that runs for long, like the app and the MCP server, sees new entries and models with
+the next `load`. A crate asks for link-time optimisation with `lto = "fat"` in `[package.metadata.boardsim]`; that pays for processors
+only, and cargo leaves it out silently for a crate that is built as a Rust library at the same time, so `loader::build` compiles these alone.
+A crate in a user's `models/` is written exactly like those of the library (`board.workspace = true`) and needs no workspace of its own.
+
+`tools/package.sh FOLDER` packs an installed program: `boardsim`, `library/` with its compiled models and index, and the sources that
+somebody needs who writes a model. It starts without a compiler and never writes outside the caches in `library/`.
 
 ```toml
 name = "AMS1117"
@@ -269,15 +291,15 @@ when = [{ id = ["AMS1117-{volts}*"] }]     # value, symbol name or any field; {v
 - **Logic chips** need no code: `[[cell]]` holds the function table as printed, inputs `L H X ^ v D`, outputs
   `L H Z = ! D d` (see `library::logic::Row`), and `when = [{ logic = ["595"] }]` recognises the function in every family.
   Levels and drive of a family are entries of their own in `library/logic/families/`.
-- Mistakes are refused with file, line and field: `library/x.toml:18: package[0].pads.3: model Ldo has no pin VOUT`.
+- Mistakes are refused with file, line and field: `library/x/part.toml:18: package[0].pads.3: model Ldo has no pin VOUT`.
 
 How to add a part:
 
 1. Get the datasheet, and `sha256sum` it. Copy an entry of the same model and change the header.
 2. Copy the pinout table into `[[package]]` and the figures into `[rules]`, each with its table. An entry that lacks a
    figure its model needs is refused and the message names it.
-3. Put it into `~/.config/boardsim/library/` and run `boardsim check` on a board that has the part.
-4. To keep it, move it into `library/<category>/`. `cargo test -p library -p parts` then compares it with its own figures.
+3. Put it into `~/.config/boardsim/library/<id>/part.toml` and run `boardsim check` on a board that has the part.
+4. To keep it, move its folder into `library/<category>/`. `cargo test -p library -p parts` then compares it with its own figures.
 5. A chip that needs code gets a file in `crates/parts/src`, a line in `parts::model`, and a row in
    `crates/library/src/models.rs` with its pins and the figures it `needs`. Its numbers stay in the entry; the model reads
    them with `library::Figures`.
@@ -302,8 +324,8 @@ temperature_c = 31.5
 ```
 
 `[board]` may also have `extends = "other/board.toml"` (or a bare project) to start from, `faults = ["cut U2.1"]`, and
-`plugged = { USB1 = false }` for plugs that are not in at first. `boardsim save FILE` writes such a file: `extends` with the board as it was
-loaded, and everything that was plugged in, programmed, set and broken since. It never writes over a file that somebody wrote by hand.
+`plugged = { USB1 = false }` for plugs that are not in at first. The board file of a project (see "Projects") has the same form, with
+`[project]` for where it comes from; what was set, plugged and broken is in its `state.toml`.
 
 A plug may also be a base part on two wires, as a hand holds it to a header: a `Switch`, `Led`, `Resistor` or `Capacitor`.
 
@@ -342,7 +364,7 @@ STM32, several of them, or none. The traits are in `crates/board/src/{processor,
 | Crate | Contents |
 |---|---|
 | `machine` | `Machine`: owns the `Fabric` and the `Processor`s of a board, loads their programs, runs them; what `app` and `e2e` use |
-| `stm32f4` | implements `Processor` |
+| `stm32f4` | a module; implements `Processor` |
 | `otg` | the USB controller of the STM32F405 and the ESP32-S3 as a device |
 | `ice40` | iCE40 FPGAs: bitstream to netlist, evaluator, configuration logic, `Processor` |
 | `xtensa` | Xtensa LX7 CPU core of the ESP32-S3. Knows no peripherals, like `cortexm` |
@@ -549,6 +571,10 @@ needs is loaded from the library when the board is loaded, nothing else.
   entries may share one model.
 - A module only sees the `board` crate. Its interface is a list of constructors and a fingerprint of compiler and `board` version; a
   module with another fingerprint is rebuilt or refused, never loaded. The loader is the one more place where `unsafe` is allowed.
+- Processors are modules like any other: `machine` asks the loader for the model of each part that runs a program, and the base has no list of
+  them and none of their data. What several of them share (CPU cores, a USB controller) is a crate in `library/cores/`, linked into each.
+- A bug in a model costs that part and nothing else: a panic ends in a finding of kind `program`, the part lets go of its pins, and the board
+  goes on (`board::guard`, `board::chip_guard`). A processor borrows the board through `board::lend`, which brings it back in that case too.
 - After loading, the first thing shown is: which parts are simulated, which only roughly, and which are not in the library yet.
   The board still runs with the others.
 - Adding a part takes no change and no build of the base: `parts new` makes the folder from the schematic symbol, `parts check`
@@ -583,6 +609,13 @@ Every board is a project: one folder that holds all that belongs to its simulati
   project; a second one attaches to it. Old runs and recordings are never deleted unasked; their size is shown.
 - A project folder is complete: copied to another computer or put into git (with a `.gitignore` for the large files) it works there.
 - Tests and examples of this repository (`boards/`) are read-only templates: running one of them makes no files in the repository.
+
+How it is made: the crate `project` knows what lies where (`Known`: the list, plan, make, find, move; `Project`: one folder; `disk`: everything that
+is asked of the operating system, the only file that a version for the browser has to replace). `control::keeper` keeps a running board in it: the
+state after every command and once per second, memories every four seconds if a sum over their bytes has changed, all of it at the end, on a thread of its
+own. A processor's flash comes from `Processor::flash` and goes back as its program (`memory/U1.bin`); a memory chip through `Part::contents`; a card has
+the setting `save` and the parameter `image`. A program is flashed once, when it is given to the board, and copied into `programs/`; a file that was
+built anew since then is a note, not a new program. The lock `.running` tells a second program which session has the project.
 
 ### Installing on Linux
 

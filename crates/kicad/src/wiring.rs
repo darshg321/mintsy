@@ -99,8 +99,10 @@ impl Wiring {
         let Some(plug) = self.plugs.get_mut(&wire.part) else {
             bail!("{} is not a plug-in module. There are: {names}", wire.part)
         };
-        let roles = models::find(&plug.model).map_or(&[][..], |model| model.roles);
-        if !roles.contains(&wire.pad.as_str()) {
+        if let Some(model) = models::find(&plug.model)
+            && !model.roles.contains(&wire.pad.as_str())
+        {
+            let roles = model.roles;
             bail!("{} has no wire {}: it has {}", wire.part, wire.pad, roles.join(", "));
         }
         Ok(plug.wires.entry(wire.pad.clone()).or_default())
@@ -233,7 +235,9 @@ impl Wiring {
 
         let mut parts = Vec::new();
         for (reference, plug) in &self.plugs {
-            let roles = models::find(&plug.model).map_or(&[][..], |model| model.roles);
+            // a model that cannot be used now is wired as somebody wrote it down: he knows it, and the board runs without it
+            let wires = || plug.wires.keys().map(String::as_str).collect();
+            let roles: Vec<&str> = models::find(&plug.model).map_or_else(wires, |model| model.roles.to_vec());
             let net = |role: &str| {
                 let at = index.get(&format!("{reference}.{role}"))?;
                 self.net(nets.get(&conductor[*at])?)

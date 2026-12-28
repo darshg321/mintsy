@@ -5,6 +5,7 @@
 //! faults show up as the behaviour they would cause.
 mod bus;
 mod checks;
+mod chip_guard;
 mod clock;
 mod ears;
 mod edges;
@@ -32,11 +33,12 @@ mod trouble;
 mod usb;
 
 pub use bus::I2cResult;
+pub use chip_guard::{lend, processor as guarded_processor};
 pub use clock::Clock;
 pub use fabric::{Fabric, ModelFactory, PinEvent};
 pub use figures::Figures;
 pub use finding::{Evidence, Finding, Kind, Story, Topic};
-pub use guard::{guarded, part as guarded_part};
+pub use guard::part as guarded_part;
 pub use measure::{PartReading, PinReading};
 pub use media::{I2sFrame, I2sPins, Screen, Sound};
 pub use model::Model;
