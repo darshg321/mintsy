@@ -71,7 +71,6 @@ Private peripherals (0xE000_0000..0xE010_0000) are handled inside the crate and 
 ```rust
 impl Stm32f4 {                                                 // implements board::Processor
     pub fn new(board: &mut Box<Fabric>, part: PartId, firmware: Option<&Firmware>) -> Result<Self, String>;
-    pub fn otg(&mut self) -> &mut OtgFs;
     pub fn cpu(&self) -> &Cpu;
 }
 impl Firmware { pub fn load(path: &Path) -> Result<Self, String>; }   // .hex, .bin, .elf
