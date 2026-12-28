@@ -30,8 +30,8 @@ sha256 = "4af8693e601ffee4a361e4a6f5f6815efba0b580541a1321bbf83ed7fb090e3f"
 [rules]
 supply = { value = [3.5, 5.3], page = 2, source = "absolute maximum ratings, power supply voltage", quote = "+3.5~+5.3" }
 high_share = { value = 0.7, page = 3, source = "electrical characteristics, VIH", quote = "0.7VDD" }
-high_ns = { value = [400, 800], page = 4, source = "data transfer time, T0H and T1H", quote = ["0.4us ±150ns", "0.8us ±150ns"] }
-reset_us = { value = 50, page = 4, source = "data transfer time, RES", quote = "Above 50µs" }
+high_ns = { value = [400, 800], page = 3, source = "data transfer time, T0H and T1H", quote = ["0.4us ±150ns", "0.8us ±150ns"] }
+reset_us = { value = 50, page = 3, source = "data transfer time, RES", quote = "Above 50µs" }
 
 [params]
 channel_ma = 12

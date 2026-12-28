@@ -1,7 +1,7 @@
 //! Decides which simulation model a component is, and says so honestly in the coverage report.
 use crate::finding;
 use crate::names::{self, Says};
-use crate::netlist::Component;
+use crate::netlist::{Component, Pin};
 use crate::pairs;
 use crate::pinout::{self, Contradiction};
 use crate::values::{self, Unit};
@@ -80,7 +80,10 @@ pub fn identify(library: &Library, component: &Component) -> Identified {
         }
         // a part with a number that the library does not know, drawn as another one
         let stand_in = match texts.get(*at) {
-            Some((Says::Symbol, symbol)) if library.head_of(way).rank == 0 && names::is_another(&component.value, symbol) => {
+            Some((Says::Symbol, symbol))
+                if library.head_of(way).rank == 0
+                    && names::is_another(&component.value, &[symbol, entry, &library.head_of(way).name]) =>
+            {
                 if !works_alike(library.head_of(way), &library.params(rule, captures), &component.value) {
                     let why = format!("no model for {}, and its symbol {symbol} is another part", component.value);
                     near_miss = near_miss.or(Some(why));
@@ -170,7 +173,8 @@ fn unmodelled(component: &Component, why: String) -> Identified {
     let mut identified = finish(component, "Unmodelled", Kind::Chip, Status::Unmodelled, why, Map::new(), pins);
     if let Some(part) = &mut identified.part {
         part.gives = component.pins.iter().filter_map(|pin| Some((pin.number.clone(), gives(&pin.kind)?))).collect();
-        part.takes = component.pins.iter().filter(|pin| pin.kind == "power_in").map(|pin| pin.number.clone()).collect();
+        let takes = |pin: &&Pin| pin.kind == "power_in" && !pinout::is_ground(&pin.function);
+        part.takes = component.pins.iter().filter(takes).map(|pin| pin.number.clone()).collect();
     }
     identified
 }
@@ -340,10 +344,20 @@ fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Compon
     let by_symbol = || rule.package.iter().map(|package| named(Some(package))).find(|named| named.fits(component));
     let found = if by_footprint.is_some() { Some(named(by_footprint)) } else { by_symbol() };
     let is_open = found.is_none() && !rule.package.is_empty();
-    let NamedPins { pins, nameless, wrong } = found.unwrap_or_else(|| named(None));
+    // or else, if nothing speaks against it, the only one with as many pads
+    let by_count = || {
+        let mut same = rule.package.iter().filter(|package| has_pads(package, component) == (0, 0));
+        let only = same.next().filter(|first| same.all(|other| other.pads == first.pads));
+        only.map(|package| named(Some(package))).filter(|named| named.wrong.is_empty())
+    };
+    let NamedPins { pins, nameless, wrong } = found.or_else(by_count).unwrap_or_else(|| named(None));
     let missing: Vec<_> = model.required.iter().copied().filter(|role| !pins.iter().any(|pin| pin.name == *role)).collect();
     if !missing.is_empty() {
         return Err(format!("looks like {}, but no pad could be matched to {}", model.name, missing.join(", ")));
+    }
+    if is_open && !model.roles.is_empty() && !pins.iter().any(|pin| model.roles.contains(&pin.name.as_str())) {
+        let footprint = component.footprint.rsplit(':').next().unwrap_or_default();
+        return Err(format!("looks like {}, but the library has no pinout for the footprint '{footprint}'", model.name));
     }
 
     let (mut params, from_value, unread) = params(library, rule, captures, component)?;
@@ -356,7 +370,10 @@ fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Compon
     let missed = unread.as_ref().map(|(_, text)| text);
     let mut why: Vec<String> = [rule.note.as_ref(), rule.assumed.as_ref(), missed].into_iter().flatten().cloned().collect();
     if is_open {
-        why.push("the library has no pinout for this footprint: the pins are taken as they are drawn".to_owned());
+        why.push(
+            "the library has no pinout for a footprint of this name: the pins are taken from the symbol or the number of pads"
+                .to_owned(),
+        );
     }
     if ends.is_some_and(|(_, is_guess)| is_guess) {
         why.push("pads that face each other are taken as one resistor".to_owned());
@@ -384,12 +401,14 @@ fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Compon
 /// The pinout for the footprint. Patterns like "*QFN*" fit several packages; then the number of pads tells which one it is.
 fn package_of<'a>(rule: &'a Rule, component: &Component) -> Option<&'a Package> {
     let fits = |package: &&Package| package.footprint.iter().any(|p| pattern::matches(p, &component.footprint).is_some());
-    let differs = |package: &&Package| {
-        let missing = component.pins.iter().filter(|pin| !package.pads.contains_key(&pin.number)).count();
-        let more = package.pads.keys().filter(|pad| component.pins.iter().all(|pin| pin.number != **pad)).count();
-        (missing, more)
-    };
-    rule.package.iter().filter(fits).min_by_key(differs)
+    rule.package.iter().filter(fits).min_by_key(|package| has_pads(package, component))
+}
+
+/// How many pads of the part the package does not have, and how many of the package the part does not have.
+fn has_pads(package: &Package, component: &Component) -> (usize, usize) {
+    let missing = component.pins.iter().filter(|pin| !package.pads.contains_key(&pin.number)).count();
+    let more = package.pads.keys().filter(|pad| component.pins.iter().all(|pin| pin.number != **pad)).count();
+    (missing, more)
 }
 
 /// The pads of a part by their roles.
@@ -404,7 +423,7 @@ struct NamedPins {
 impl NamedPins {
     /// The symbol gives most pads the same name, and none another one. A name like "A" for a pad called A1 is neither.
     fn fits(&self, component: &Component) -> bool {
-        let named = |(drawn, pin): (&crate::netlist::Pin, &PinSpec)| pinout::is_same(&drawn.function, &pin.name);
+        let named = |(drawn, pin): (&Pin, &PinSpec)| pinout::is_same(&drawn.function, &pin.name);
         let same = component.pins.iter().zip(&self.pins).filter(|pair| named(*pair)).count();
         self.wrong.is_empty() && same > 2 && same * 2 > component.pins.len()
     }

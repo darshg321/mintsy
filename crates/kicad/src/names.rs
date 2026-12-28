@@ -61,12 +61,12 @@ fn looks_like_a_number(text: &str) -> bool {
         && count(u8::is_ascii_alphabetic) >= 1
 }
 
-/// Whether the value is a part number of its own, and not the name that something else has with a bit more or less at its ends.
-pub fn is_another(value: &str, name: &str) -> bool {
+/// Whether the value is a part number of its own, and none of these names with a bit more or less at its ends.
+pub fn is_another(value: &str, names: &[&str]) -> bool {
     let plain =
         |text: &str| -> String { text.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_uppercase() };
-    let (one, other) = (plain(value), plain(name));
-    looks_like_a_number(value) && !one.contains(&other) && !other.contains(&one)
+    let one = plain(value);
+    looks_like_a_number(value) && !names.iter().map(|name| plain(name)).any(|other| one.contains(&other) || other.contains(&one))
 }
 
 #[cfg(test)]
@@ -91,9 +91,10 @@ mod tests {
 
     #[test]
     fn a_value_with_a_bit_more_is_no_other_part() {
-        assert!(is_another("74LVC8245", "SN74AVC8T245PW"));
-        assert!(!is_another("LMV321IDBVR", "LMV321"));
-        assert!(!is_another("TPS2051C", "TPS2051CDBV"));
-        assert!(!is_another("flash", "W25Q16"));
+        assert!(is_another("74LVC8245", &["SN74AVC8T245PW"]));
+        assert!(!is_another("LMV321IDBVR", &["LMV321"]));
+        assert!(!is_another("TPS2051C", &["TPS2051CDBV"]));
+        assert!(!is_another("flash", &["W25Q16"]));
+        assert!(!is_another("ECP5-CABGA256", &["LFE5U-25F-6BG256x", "ecp5"]));
     }
 }

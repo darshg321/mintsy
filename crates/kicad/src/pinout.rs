@@ -55,6 +55,11 @@ pub fn is_same(symbol: &str, role: &str) -> bool {
     names(symbol).iter().any(|name| is_name_of(name, role, &BTreeMap::new()))
 }
 
+/// "GND", "AGND", "VSS2", "EP": no supply that a part has to be given.
+pub fn is_ground(name: &str) -> bool {
+    names(name).iter().any(|name| GROUNDS.contains(&name.trim_end_matches(|c: char| c.is_ascii_digit())))
+}
+
 fn is_name_of(name: &str, role: &str, other_names: &BTreeMap<String, Vec<String>>) -> bool {
     let plain = plain(role);
     let both_ground = || GROUNDS.contains(&name) && GROUNDS.contains(&plain.as_str());

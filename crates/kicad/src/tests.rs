@@ -605,11 +605,19 @@ fn an_unknown_footprint_is_the_package_with_the_pins_of_the_symbol() {
     let found = identified(&part("U1", "SN74LVC1T45", "x:SN74LVC1T45", "Own:HAND_SOLDERED", names));
     let roles: Vec<String> = found.part.as_ref().unwrap().pins.iter().map(|pin| pin.name.clone()).collect();
     assert_eq!((roles.join(" ").as_str(), said(&found)), ("VCCA GND A1 B1 DIR VCCB", vec![]));
+    // names that say something else: the only package with as many pads
+    let others: Pads =
+        &[("1", "C", "A"), ("2", "GND", "B"), ("3", "D", "C"), ("4", "Q", "D"), ("5", "VCC", "E"), ("6", "~{R}", "F")];
+    let found = identified(&part("U2", "74LVC1G175", "74xGxx:74LVC1G175", "Own:HAND_SOLDERED", others)).part.unwrap();
+    assert_eq!((found.pins[0].name.as_str(), found.pins[5].name.as_str()), ("1CLK", "1CLR"));
     // no package has these pins
     let mut wrong = names.to_vec();
     (wrong[0].1, wrong[1].1) = ("GND", "VCCA");
     let coverage = identified(&part("U1", "SN74LVC1T45", "x:SN74LVC1T45", "Own:HAND_SOLDERED", &wrong)).coverage;
-    assert!(coverage.status == Status::Assumed && coverage.why.contains("no pinout for this footprint"), "{coverage:?}");
+    assert!(
+        coverage.status == Status::Assumed && coverage.why.contains("no pinout for a footprint of this name"),
+        "{coverage:?}"
+    );
 }
 
 #[test]
@@ -683,4 +691,17 @@ fn memories_are_taken_by_their_whole_number() {
     let mut component = part("U2", "16 MB flash", "Memory_Flash:W25Q128JVS", "x:SOIC-8", FLASH);
     component.fields = BTreeMap::from([("MPN".to_owned(), "W25Q128JVSIM".to_owned())]);
     assert_eq!(identified(&component).part.unwrap().param_str("part_number", ""), "W25Q128JVSIM");
+}
+
+/// A gate in a package of 6 pads without leads has its supply at pad 6. Symbols leave out pad 5, which goes nowhere.
+#[test]
+fn a_gate_with_six_pads_has_its_supply_at_the_last() {
+    let gate = |vcc: &str, footprint: &str| {
+        let pads = [("1", "", "/A"), ("2", "", "/B"), ("3", "GND", "GND"), ("4", "", "/Y"), (vcc, "VCC", "+3V3")];
+        let found = identified(&part("U7", "74LVC1G32", "74xGxx:74LVC1G32", footprint, &pads));
+        found.part.unwrap().pins.iter().map(|pin| pin.name.clone()).collect::<Vec<_>>().join(" ")
+    };
+    assert_eq!(gate("6", "Own:USON-6_L1.5-W1.0-P0.50-BL"), "1A 1B GND 1Y VCC");
+    assert_eq!(gate("5", "Package_TO_SOT_SMD:SOT-353_SC-70-5"), "1A 1B GND 1Y VCC");
+    assert_eq!(gate("5", "Own:SMALL"), "1A 1B GND 1Y VCC");
 }

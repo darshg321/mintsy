@@ -96,37 +96,111 @@ fn may_have(footprint: &str, pads: usize) -> bool {
 const EXPLAINED: &[(&str, &str)] = &[
     // SLVSAQ5E, pin functions: pad 4 is EN_hys. KiCad draws the TPS62125 with the pins of the TPS62170
     ("tps62125", "Regulator_Switching:TPS62125DSG"),
+    // SCLS081 and SCLS078: these pads are the outputs of the gates. KiCad's IEEE symbols call some or all of them inputs
+    ("and", "74xx_IEEE:7408"),
+    ("inverter", "74xx_IEEE:7404"),
 ];
 
-#[test]
-fn pinouts_against_the_symbols_of_kicad() {
+/// What came out of holding symbols against the library.
+#[derive(Default)]
+struct Compared {
+    /// Entry and symbol.
+    pairs: BTreeSet<(String, String)>,
+    /// Pinouts that a symbol with names has agreed with, and all others.
+    confirmed: BTreeSet<String>,
+    /// What differs, and in which footprint.
+    wrong: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl Compared {
+    fn add(&mut self, component: &Component) {
+        let Some((coverage, part)) = known(component) else { return };
+        let drawn: Vec<(&str, &str)> = component.pins.iter().map(|pin| (pin.number.as_str(), pin.function.as_str())).collect();
+        let wrong = pinout::contradictions(&drawn, &part.pins, &BTreeMap::new());
+        let kinds = if part.model == "Logic" { wrong_kinds(component, &part) } else { None };
+        let is_explained = EXPLAINED.contains(&(coverage.entry.as_str(), component.symbol.as_str()));
+        if let Some(wrong) = kinds.as_ref().filter(|wrong| !wrong.is_empty() && !is_explained) {
+            let what = format!("{} {} {wrong:?}", coverage.entry, component.symbol);
+            self.wrong.entry(what).or_default().insert(component.footprint.clone());
+        }
+        if wrong.is_empty() {
+            let named = drawn.iter().filter(|(pad, name)| !name.is_empty() && name != pad).count();
+            let of_entry = library().rules().filter(|(entry, _)| entry.id == coverage.entry).flat_map(|(_, rule)| &rule.package);
+            let is_there = |pad: &String| part.pins.iter().any(|pin| pin.number == *pad);
+            let same = |package: &&library::Package| {
+                package.pads.iter().all(|(pad, role)| is_there(pad) || matches!(role.as_str(), "NC" | "GND" | "EP" | "DNC"))
+                    && part.pins.iter().all(|pin| package.pads.get(&pin.number).is_none_or(|role| *role == pin.name))
+            };
+            if named * 2 > drawn.len() || kinds.is_some_and(|wrong| wrong.is_empty()) {
+                self.confirmed.extend(of_entry.filter(same).map(|package| format!("{:?}", package.pads)));
+            }
+        } else if !is_explained {
+            let pads: Vec<String> = wrong.iter().map(|w| format!("{}: {} is {}", w.pad, w.symbol, w.library)).collect();
+            let what = format!("{} {} [{}]", coverage.entry, component.symbol, pads.join(", "));
+            self.wrong.entry(what).or_default().insert(component.footprint.clone());
+        }
+        self.pairs.insert((coverage.entry, component.symbol.clone()));
+    }
+    fn entries(&self) -> usize {
+        self.pairs.iter().map(|(entry, _)| entry).collect::<BTreeSet<_>>().len()
+    }
+}
+
+/// Most gates have pins without names, but with their electrical types: they must be those of the function tables.
+fn wrong_kinds(component: &Component, part: &board::PartSpec) -> Option<Vec<String>> {
+    let cells = part.params.get("cells")?.as_array()?;
+    let is_in = |side: &str, role: &str| {
+        let names = cells.iter().filter_map(|cell| cell.get(side)?.as_array()).flatten().filter_map(|name| name.as_str());
+        names.map(|name| name.replace(['#', '<'], "*")).any(|name| pattern::matches(&name, role).is_some())
+    };
+    let is_supply = |role: &str| role.starts_with("VCC") || role == "GND";
+    let is_wrong = |pin: &&Pin| {
+        let role = part.pins.iter().find(|other| other.number == pin.number).map_or("", |pin| pin.name.as_str());
+        match pin.kind.as_str() {
+            "output" | "tri_state" | "open_collector" => !is_in("out", role),
+            "input" => !is_in("in", role),
+            "power_in" => !is_supply(role),
+            _ => false,
+        }
+    };
+    let typed =
+        component.pins.iter().filter(|pin| matches!(pin.kind.as_str(), "output" | "tri_state" | "open_collector" | "input"));
+    (typed.count() > 1)
+        .then(|| component.pins.iter().filter(is_wrong).map(|pin| format!("{} {}", pin.number, pin.kind)).collect())
+}
+
+fn library() -> &'static Library {
     linked::register();
-    let library = Library::built_in().unwrap();
+    Library::built_in().unwrap()
+}
+
+/// What a component is if it is one of the real parts of the library.
+fn known(component: &Component) -> Option<(identify::Coverage, board::PartSpec)> {
+    let found = identify::identify(library(), component);
+    let is_real =
+        found.coverage.status != Status::Unmodelled && library().head(&found.coverage.entry).is_some_and(|head| !head.generic);
+    found.part.filter(|_| is_real).map(|part| (found.coverage, part))
+}
+
+/// Every symbol of `KiCad` in every sort of footprint that it is meant for.
+fn with_kicad() -> Compared {
     let footprints = footprints();
     // what an entry looks at in the name of a footprint
     let mut asks: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    for (entry, rule) in library.rules() {
+    for (entry, rule) in library().rules() {
         let packages = rule.package.iter().flat_map(|package| &package.footprint);
         let all = packages.chain(rule.when.iter().flat_map(|when| &when.footprint));
         asks.entry(&entry.id).or_default().extend(all.map(String::as_str));
     }
-    let mut seen: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    let mut checked = BTreeSet::new();
-    let mut confirmed = BTreeSet::new();
+    let mut compared = Compared::default();
     for component in symbols() {
+        let Some((coverage, _)) = known(&component) else { continue };
         let filters = component.fields.get("ki_fp_filters").cloned().unwrap_or_default();
         let filters: Vec<&str> = filters.split_whitespace().collect();
         let fits = |name: &&String| {
             let own = name.split_once(':').map_or("", |(_, own)| own);
             filters.iter().any(|filter| pattern::matches(filter, if filter.contains(':') { name } else { own }).is_some())
         };
-        let known = |component: &Component| {
-            let found = identify::identify(library, component);
-            let is_real = found.coverage.status != Status::Unmodelled
-                && library.head(&found.coverage.entry).is_some_and(|head| !head.generic);
-            found.part.filter(|_| is_real).map(|part| (found.coverage, part))
-        };
-        let Some((coverage, _)) = known(&component) else { continue };
         let asks = asks.get(coverage.entry.as_str()).cloned().unwrap_or_default();
         // one footprint of each sort is enough
         let sort = |name: &str| -> Vec<bool> { asks.iter().map(|ask| pattern::matches(ask, name).is_some()).collect() };
@@ -137,34 +211,54 @@ fn pinouts_against_the_symbols_of_kicad() {
             }
         }
         for footprint in all.into_values() {
-            let component = Component { footprint, ..component.clone() };
-            let Some((coverage, part)) = known(&component) else { continue };
-            if let Some(rule) = library.rules().find(|(entry, _)| entry.id == coverage.entry) {
-                let same = |package: &&library::Package| {
-                    let is_there = |pad: &String| part.pins.iter().any(|pin| pin.number == *pad);
-                    package.pads.iter().all(|(pad, role)| is_there(pad) || matches!(role.as_str(), "NC" | "GND" | "EP" | "DNC"))
-                        && part.pins.iter().all(|pin| package.pads.get(&pin.number).is_none_or(|role| *role == pin.name))
-                };
-                let all = library.rules().filter(|(entry, _)| entry.id == rule.0.id).flat_map(|(_, rule)| &rule.package);
-                confirmed.extend(all.filter(same).map(|package| format!("{:?}", package.pads)));
-            }
-            checked.insert((coverage.entry.clone(), component.symbol.clone()));
-            let drawn: Vec<(&str, &str)> =
-                component.pins.iter().map(|pin| (pin.number.as_str(), pin.function.as_str())).collect();
-            let wrong = pinout::contradictions(&drawn, &part.pins, &BTreeMap::new());
-            if !wrong.is_empty() && !EXPLAINED.contains(&(coverage.entry.as_str(), component.symbol.as_str())) {
-                let pads: Vec<String> = wrong.iter().map(|w| format!("{}: {} is {}", w.pad, w.symbol, w.library)).collect();
-                let what = format!("{} {} [{}]", coverage.entry, component.symbol, pads.join(", "));
-                seen.entry(what).or_default().insert(component.footprint);
+            compared.add(&Component { footprint, ..component.clone() });
+        }
+    }
+    compared
+}
+
+/// The symbols on the boards of others that lie in `.ref`, and on those of the owner of this project.
+fn with_boards() -> Compared {
+    fn schematics(folder: &Path, depth: u32, found: &mut Vec<PathBuf>) {
+        for item in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            let path = item.path();
+            if path.is_dir() && depth > 0 {
+                schematics(&path, depth - 1, found);
+            } else if path.extension().is_some_and(|extension| extension == "kicad_pro") {
+                found.push(path.with_extension("kicad_sch"));
             }
         }
     }
-    let entries: BTreeSet<&String> = checked.iter().map(|(entry, _)| entry).collect();
-    let open = library.rules().flat_map(|(entry, rule)| rule.package.iter().map(move |package| (entry, package)));
-    let open = open.filter(|(_, package)| !confirmed.contains(&format!("{:?}", package.pads)));
+    let mut all = Vec::new();
+    schematics(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.ref/boards"), 8, &mut all);
+    let home = std::env::var_os("HOME").map_or_default(PathBuf::from).join("coding");
+    for own in ["icey", "ultisense", "mini-air"] {
+        schematics(&home.join(own), 3, &mut all);
+    }
+    let mut compared = Compared::default();
+    for schematic in all.iter().filter(|schematic| schematic.is_file()) {
+        let Ok(netlist) = crate::sch::read(schematic, None) else { continue };
+        netlist.components.iter().filter(|component| !component.pins.is_empty()).for_each(|component| compared.add(component));
+    }
+    compared
+}
+
+#[test]
+fn pinouts_against_the_symbols_of_others() {
+    let (kicad, boards) = (with_kicad(), with_boards());
+    let open = library().rules().flat_map(|(entry, rule)| rule.package.iter().map(move |package| (entry, package)));
+    let open = open.filter(|(_, package)| {
+        let pads = format!("{:?}", package.pads);
+        !kicad.confirmed.contains(&pads) && !boards.confirmed.contains(&pads)
+    });
     let open: BTreeSet<String> =
         open.map(|(entry, package)| format!("{} {:?} {} pads", entry.id, package.footprint, package.pads.len())).collect();
-    println!("{} symbols of {} entries; without a symbol: {open:#?}", checked.len(), entries.len());
-    assert!(seen.is_empty(), "the pinout of the library and the symbol of KiCad differ: {seen:#?}");
-    assert!(checked.is_empty() || checked.len() > 800 && entries.len() > 120, "{} symbols compared", checked.len());
+    println!("KiCad: {} symbols of {} entries", kicad.pairs.len(), kicad.entries());
+    println!("boards: {} symbols of {} entries", boards.pairs.len(), boards.entries());
+    println!("no symbol for {open:#?}");
+    assert!(kicad.wrong.is_empty(), "the pinout of the library and the symbol of KiCad differ: {:#?}", kicad.wrong);
+    assert!(boards.wrong.is_empty(), "the pinout of the library and the symbol of a board differ: {:#?}", boards.wrong);
+    // they are not there on every computer, but where they are, most of the library is in them
+    assert!(kicad.pairs.is_empty() || kicad.pairs.len() > 800 && kicad.entries() > 120, "{} symbols", kicad.pairs.len());
+    assert!(boards.pairs.is_empty() || boards.entries() > 60, "{} entries on boards", boards.entries());
 }
