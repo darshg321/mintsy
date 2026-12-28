@@ -58,23 +58,26 @@ impl Islands {
             }
         }
         let mut islands = Self { parent: (0..pcb.items.len()).collect(), pad_items, contacts: Vec::new() };
-        let pairs = near_pairs(&pcb.items);
+        let (same_net, other_net): (Vec<_>, Vec<_>) =
+            near_pairs(&pcb.items).into_iter().partition(|(a, b)| pcb.items[*a].net == pcb.items[*b].net);
         // Copper on the same net first: then every contact between nets that is found joins two finished pieces.
-        for same_net in [true, false] {
-            for &(a, b) in &pairs {
-                let (first, second) = (&pcb.items[a], &pcb.items[b]);
-                if (first.net == second.net) != same_net || islands.root(a) == islands.root(b) {
-                    continue;
-                }
-                let Some(at) = contact(first, second) else { continue };
-                let (from, to) = (islands.root(a), islands.root(b));
-                islands.parent[from.max(to)] = from.min(to);
-                if !same_net {
-                    islands.contacts.push(Contact { items: (a, b), at });
-                }
+        for (a, b) in same_net {
+            if islands.root(a) != islands.root(b) && contact(&pcb.items[a], &pcb.items[b]).is_some() {
+                islands.join(a, b);
+            }
+        }
+        for ((a, b), at) in contacts(&pcb.items, &other_net) {
+            if islands.root(a) != islands.root(b) {
+                islands.join(a, b);
+                islands.contacts.push(Contact { items: (a, b), at });
             }
         }
         islands
+    }
+
+    fn join(&mut self, a: usize, b: usize) {
+        let (from, to) = (self.root(a), self.root(b));
+        self.parent[from.max(to)] = from.min(to);
     }
 
     fn root(&mut self, mut item: usize) -> usize {
@@ -94,7 +97,7 @@ impl Islands {
 fn near_pairs(items: &[Item]) -> Vec<(usize, usize)> {
     let bounds: Vec<_> = items.iter().map(Item::bounds).collect();
     let cell = |v: f64| (v / CELL).floor() as i64;
-    let mut cells: BTreeMap<(i64, i64), Vec<usize>> = BTreeMap::new();
+    let mut cells: Vec<((i64, i64), usize)> = Vec::with_capacity(items.len() * 2);
     let mut large = Vec::new();
     for (at, bounds) in bounds.iter().enumerate() {
         let Some(b) = bounds else { continue };
@@ -106,7 +109,7 @@ fn near_pairs(items: &[Item]) -> Vec<(usize, usize)> {
         }
         for column in columns {
             for row in rows.clone() {
-                cells.entry((column, row)).or_default().push(at);
+                cells.push(((column, row), at));
             }
         }
     }
@@ -121,9 +124,10 @@ fn near_pairs(items: &[Item]) -> Vec<(usize, usize)> {
         close && items[a].layers & items[b].layers != 0 && !ties(a, b) && !bridge(a) && !bridge(b)
     };
     let mut pairs = Vec::new();
-    for members in cells.values() {
-        for (index, a) in members.iter().enumerate() {
-            pairs.extend(members[index + 1..].iter().filter(|b| near(*a, **b)).map(|b| (*a, *b)));
+    cells.sort_unstable();
+    for members in cells.chunk_by(|a, b| a.0 == b.0) {
+        for (index, (_, a)) in members.iter().enumerate() {
+            pairs.extend(members[index + 1..].iter().filter(|(_, b)| near(*a, *b)).map(|(_, b)| (*a, *b)));
         }
     }
     for (index, a) in large.iter().enumerate() {
@@ -133,6 +137,30 @@ fn near_pairs(items: &[Item]) -> Vec<(usize, usize)> {
     pairs.sort_unstable();
     pairs.dedup();
     pairs
+}
+
+type Contacts = Vec<((usize, usize), (f64, f64))>;
+
+/// The pairs that touch, in the same order. On a good board there are none, and finding that out is most of the work here: every
+/// track has to be compared with the edges of the ground plane around it. Several threads share it.
+fn contacts(items: &[Item], pairs: &[(usize, usize)]) -> Contacts {
+    /// Fewer are not worth a thread.
+    const SHARE: usize = 2000;
+    const THREADS: usize = 6;
+    let of = |pairs: &[(usize, usize)]| -> Contacts {
+        pairs.iter().filter_map(|(a, b)| Some(((*a, *b), contact(&items[*a], &items[*b])?))).collect()
+    };
+    let share = pairs.len().div_ceil(THREADS).max(SHARE);
+    let (first, rest) = pairs.split_at(share.min(pairs.len()));
+    std::thread::scope(|scope| {
+        let others: Vec<_> = rest.chunks(share).map(|pairs| scope.spawn(move || of(pairs))).collect();
+        let mut found = of(first);
+        for (other, pairs) in others.into_iter().zip(rest.chunks(share)) {
+            // a thread that failed is no reason to miss a short
+            found.extend(other.join().unwrap_or_else(|_| of(pairs)));
+        }
+        found
+    })
 }
 
 /// Where two items touch.

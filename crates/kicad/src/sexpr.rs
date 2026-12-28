@@ -79,7 +79,8 @@ impl<'a> Node<'a> {
     }
 
     pub fn number(self, index: usize) -> Option<f64> {
-        self.arg(index)?.parse().ok().filter(|number: &f64| number.is_finite())
+        let text = self.arg(index)?;
+        decimal(text).or_else(|| text.parse().ok().filter(|number: &f64| number.is_finite()))
     }
 
     pub fn children(self, name: &str) -> impl Iterator<Item = Node<'a>> {
@@ -140,6 +141,30 @@ impl Tree<'_> {
     }
 }
 
+/// "-12.345", as nearly every number in these files is written. With at most 15 digits both parts of the division are exact, so
+/// the result is the same as that of the slower general way.
+fn decimal(text: &str) -> Option<f64> {
+    const POWERS: [f64; 16] = [1.0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15];
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    if digits.is_empty() || digits.len() > 16 {
+        return None;
+    }
+    let (mut value, mut count, mut point) = (0_u64, 0, None);
+    for byte in digits.bytes() {
+        match byte {
+            b'0'..=b'9' => {
+                value = value * 10 + u64::from(byte - b'0');
+                count += 1;
+            }
+            b'.' if point.is_none() => point = Some(count),
+            _ => return None,
+        }
+    }
+    let decimals = point.map_or(0, |point| count - point);
+    let value = (count > 0 && count <= 15).then(|| value as f64 / POWERS[decimals])?;
+    Some(if digits.len() < text.len() { -value } else { value })
+}
+
 fn line(text: &str, at: usize) -> usize {
     text.as_bytes().iter().take(at).filter(|byte| **byte == b'\n').count() + 1
 }
@@ -176,6 +201,13 @@ pub fn parse(text: &str) -> Result<Tree<'_>> {
                 }
                 at += 1;
                 if open.is_empty() {
+                    // never leave out the rest of a file without a word
+                    if let Some(more) = text[at..].find(|c: char| !c.is_whitespace() && c != '\0') {
+                        bail!(
+                            "line {}: the file goes on after its last bracket: there is a ')' too many before",
+                            line(text, at + more)
+                        );
+                    }
                     return Ok(Tree { text, entries, strings });
                 }
             }
@@ -193,6 +225,11 @@ pub fn parse(text: &str) -> Result<Tree<'_>> {
             }
             _ => {
                 let start = at;
+                if bytes[at - 1] == b')' {
+                    // KiCad 9 wrote "(curved_edges no)filter_ratio 0.9)" for a while: the bracket is missing, and it reads that too
+                    open.push(entries.len());
+                    entries.push(Entry::List(at as u32, 0));
+                }
                 while at < bytes.len() && !bytes[at].is_ascii_whitespace() && !matches!(bytes[at], b'(' | b')' | b'"') {
                     at += 1;
                 }
@@ -265,10 +302,36 @@ mod tests {
     }
 
     #[test]
+    fn numbers_are_the_same_the_fast_way() {
+        let mut state = 1_u64;
+        for _ in 0..20_000 {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            let (value, decimals) = ((state >> 20) as i64 % 1_000_000_000_000, (state >> 8) % 10);
+            let text =
+                format!("{}.{:0width$}", value / 1_000_000, value.abs() % 10_i64.pow(decimals as u32), width = decimals as usize);
+            assert_eq!(decimal(&text), text.parse().ok(), "{text}");
+        }
+        for text in ["-0.05", ".5", "7", "-3.", "123456789012345"] {
+            assert_eq!(decimal(text), text.parse().ok(), "{text}");
+        }
+        for other in ["", "-", ".", "1e3", "--1", "1.2.3", "+1", "nan", "1234567890.1234567", "12 "] {
+            assert_eq!(decimal(other), None, "{other}");
+        }
+    }
+
+    #[test]
     fn reads_every_spelling_of_a_switch() {
         let tree = parse(r#"(pin hide (a yes) (b no) (c) "d" (e false))"#).unwrap();
         let flags = ["hide", "a", "b", "c", "d", "e", "f"].map(|name| tree.root().flag(name));
         assert_eq!(flags, [Some(true), Some(true), Some(false), Some(true), None, Some(false), None]);
+    }
+
+    #[test]
+    fn a_bracket_that_kicad_forgot_is_put_back() {
+        let tree = parse("(a (b (c no)d 0.9)) (e 1))\n\0").unwrap();
+        let node = tree.root();
+        assert_eq!(node.child("b").and_then(|b| b.child("d")).and_then(|d| d.number(0)), Some(0.9));
+        assert_eq!(node.text("e"), Some("1"));
     }
 
     #[test]
@@ -281,6 +344,7 @@ mod tests {
             ("(a\n\"b", "starts in line 2"),
             ("(a \"b\\", "never ends"),
             (&"(".repeat(10_000), "deeper"),
+            ("(a (b))\n\n(c)", "line 3: the file goes on"),
         ] {
             let error = parse(bad).unwrap_err().to_string();
             assert!(error.contains(why), "{bad:.20}: {error}");

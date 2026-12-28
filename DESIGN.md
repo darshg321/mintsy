@@ -281,7 +281,8 @@ How to add a part:
 
 ```toml
 [board]
-schematic = "~/coding/mini-air/PCB/Mini-Air-FC.kicad_sch"
+schematic = "~/coding/mini-air/PCB/Mini-Air-FC.kicad_sch"   # or pcb = "x.kicad_pcb" for a board without one
+# variant = "Cheap"                                         # a design variant, KiCad 10 and later
 firmware = "~/coding/mini-air/firmware/build/betaflight_2026.12.2_STM32F405_MINIAIR.hex"
 
 [parts.X3]               # override what the library guessed
