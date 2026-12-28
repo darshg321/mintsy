@@ -4,7 +4,7 @@ import { Lamps, Printed } from "/model.js";
 export const live = {
   /** Name and number of the board as built; changes when it is built again. */
   board: null,
-  name: "", spec: { name: null, parts: [], nets: [] }, supplies: [], lacks: {}, settings: {}, merged: {}, controls: [], plugs: [], drawing: null,
+  name: "", spec: { name: null, parts: [], nets: [] }, supplies: [], lacks: {}, settings: {}, merged: {}, controls: [], plugs: [], next: [], drawing: null,
   ns: 0, running: false, ratio: 0, trouble: null,
   volts: [], parts: {}, status: {}, findings: [], ports: [], screens: {},
   lamps: {}, printed: [],
@@ -27,6 +27,8 @@ export function built(about) {
 }
 /** What is new since the last time. */
 export function changed({ volts = [], parts = {}, ports, ...rest }) {
+  // what is empty may be left out
+  if (rest.findings) rest.findings = rest.findings.map((finding) => ({ parts: [], nets: [], evidence: [], cause: null, ...finding }));
   Object.assign(live, rest);
   for (const [net, value] of volts) live.volts[net] = value;
   Object.assign(live.parts, parts);

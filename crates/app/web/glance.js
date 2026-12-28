@@ -31,7 +31,7 @@ export function level(net) {
 // ---- how it is ----
 const matters = (finding) => finding.severity !== "info";
 /** Findings that count: no small notes, and no consequences of others. */
-export const problems = () => live.findings.filter((finding) => matters(finding) && (finding.cause ?? null) === null);
+export const problems = () => live.findings.filter((finding) => matters(finding) && finding.cause === null);
 export const problemsAt = (name) => live.findings.filter((finding) => matters(finding) && (finding.parts.includes(name) || finding.nets.includes(name)));
 
 /** Nothing on the board gets a voltage. */

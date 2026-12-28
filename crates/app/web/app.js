@@ -229,7 +229,7 @@ function open() {
   if (!kept.seen) {
     // the first thing to know about a board: what is wrong, and what is simulated
     remember({ seen: true });
-    if (!location.hash && (problems().length || live.lacks.missing?.length)) return go({ problems: "" });
+    if (!location.hash && (problems().length || live.lacks.missing?.length || live.next?.length)) return go({ problems: "" });
   }
   arrive();
 }

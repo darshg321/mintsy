@@ -46,7 +46,7 @@ export function consoleTool() {
     choice.hidden = ports.length < 2;
     speed.hidden = !port || port.path.includes("ttyACM"); // a device that is a serial port itself has no speed
     if (port?.baud && document.activeElement !== speed) speed.value = port.baud;
-    state.textContent = !port ? "" : port.taken ? "Another program has this port." : port.ready ? port.path : "The computer does not see this port.";
+    state.textContent = !port ? "" : port.trouble ? port.trouble : port.taken ? "Another program has this port." : port.ready ? port.path : "The computer does not see this port.";
     typing.hidden = !port?.baud || port.taken;
     output.hidden = !port;
     const text = live.printed[chosen];

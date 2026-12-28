@@ -20,7 +20,7 @@ function findingRow(finding, own = null) {
   const after = finding.cause === undefined ? [] : live.findings.filter((other) => other.cause !== null && live.findings[other.cause] === finding);
   return h("li", { class: finding.severity, onpointerenter: over(true), onpointerleave: over(false) },
     h("p", {}, finding.message),
-    ...(finding.evidence ?? []).map(({ what, shows }) => h("p", { class: "dim" }, `${what}: ${shows}`)),
+    ...finding.evidence.map(({ what, shows }) => h("p", { class: "dim" }, `${what}: ${shows}`)),
     names.length ? h("p", {}, spaced(names)) : null,
     after.length ? h("details", {}, h("summary", {}, `${after.length} more because of this`), h("ul", { class: "findings" }, ...after.map((f) => findingRow(f)))) : null);
 }
@@ -42,13 +42,13 @@ export function problemsView() {
     roughly.length ? lacks(`${count(parts(roughly), "part")} only roughly`, roughly) : null);
   return {
     title: "What is wrong",
-    nodes: [list, notes, library],
+    nodes: [list, notes, live.next?.length ? h("section", {}, h("h3", {}, "What the board still needs"), ...live.next.map((text) => h("p", {}, text))) : null, library],
     update() {
       const key = JSON.stringify(live.findings.map((f) => [f.message, f.cause, f.evidence]));
       if (key === seen) return;
       seen = key;
       const serious = problems();
-      const small = live.findings.filter((f) => f.severity === "info" && (f.cause ?? null) === null);
+      const small = live.findings.filter((f) => f.severity === "info" && f.cause === null);
       list.replaceChildren(...(serious.length ? serious.map((f) => findingRow(f)) : [h("li", {}, "Nothing so far.")]));
       notes.replaceChildren(...(small.length ? [fold(count(small.length, "small note"), h("ul", { class: "findings" }, ...small.map((f) => findingRow(f))))] : []));
     },
