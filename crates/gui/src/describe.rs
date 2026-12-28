@@ -404,8 +404,10 @@ fn entry(app: &mut App, ui: &mut Ui, open: &mut Describe) -> bool {
             let missing: Vec<String> = own.reads["missing"].as_array().into_iter().flatten().map(text).collect();
             let says = match () {
                 () if !is_known => "Reading it".to_owned(),
-                () if !is_good => crate::glance::count(wrong.len(), "thing")
-                    + if wrong.iter().all(|wrong| wrong.is_open) { " to fill in" } else { " to fill in or repair" },
+                () if !is_good => {
+                    crate::glance::count(wrong.len(), "thing")
+                        + if wrong.iter().all(|wrong| wrong.is_open) { " to fill in" } else { " to fill in or repair" }
+                }
                 () if missing.is_empty() => "It works, and everything has its place in the datasheet.".to_owned(),
                 () => "It works.".to_owned(),
             };
