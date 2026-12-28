@@ -98,7 +98,7 @@ fn gaps(numbers: &Numbers, out: &mut Vec<Remark>) {
             match own.what {
                 Broken::Gap { length_mm, plane, layer } => {
                     let width = own.track.map_or(0.2, |track| board.layout.tracks[track].width);
-                    let detour = numbers.copper.detour(own.at, along(numbers, &own), length_mm, width, plane, layer);
+                    let detour = detour_of(numbers.copper.detour(own.at, along(numbers, &own), length_mm, width, plane, layer));
                     let field = clock.then(|| over_limit(numbers, id, &detour));
                     found.push((detour.volts(SWING, EDGE, LINE).value, field, at(numbers, id, &own)));
                 }
@@ -180,6 +180,19 @@ fn gap_remark(found: &[(f64, Option<f64>, Place)]) -> Remark {
         );
     }
     remark
+}
+
+/// Where the area is not joined again within reach, the current changes over to another area through the next capacitor or via. That is
+/// taken as this far away, in millimetres.
+const NEXT: f64 = 10.0;
+
+fn detour_of(own: Detour) -> Detour {
+    /// As far as `Copper::detour` looks.
+    const LOOKED: f64 = 60.0;
+    if own.aside_mm.is_some() {
+        return own;
+    }
+    Detour { aside_mm: Some(NEXT), inductance: own.inductance.times(NEXT / LOOKED, physics::Unit::Henry) }
 }
 
 /// How far the field of a gap is above the limit at its worst harmonic, in decibels.

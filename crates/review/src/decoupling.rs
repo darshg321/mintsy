@@ -21,6 +21,8 @@ fn tries(members: usize) -> usize {
     (16.0 * (50.0 / members.max(1) as f64).powi(3)).clamp(3.0, 16.0) as usize
 }
 
+/// Capacitance of a chip itself between supply and ground, all its pins together, in farads. Large processors have more.
+const DIE: f64 = 1e-9;
 /// A regulator holds its voltage behind this much; it takes microseconds to follow.
 const SOURCE: Member = Member::Source { ohms: 0.02, henry: 200e-9 };
 
@@ -154,7 +156,11 @@ fn members(numbers: &Numbers, net: NetId, volts: f64) -> Option<Vec<Placed>> {
                     henry: body_inductance(case).value * 0.5,
                 }
             }
-            Class::Processor | Class::Chip if loads.contains_key(&pad) => Member::Load { farad: 1e-9, ohms: 0.1, henry: 1e-9 },
+            Class::Processor | Class::Chip if loads.contains_key(&pad) => {
+                let part = layout.pads[pad].part;
+                let pins = loads.keys().filter(|own| layout.pads[**own].part == part).count().max(1) as f64;
+                Member::Load { farad: DIE / pins, ohms: 0.1, henry: 1e-9 }
+            }
             _ => continue,
         };
         placed.push(Placed { supply: pad, ground, member });
