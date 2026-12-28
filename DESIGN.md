@@ -603,18 +603,31 @@ program can use them, a browser included. The kernel's own virtual USB port (`vh
 owner as root, which the program prints and never runs itself; afterwards it works as a normal user. `exec` stays for closed-off runs
 and for machines without the setup.
 
-### The page
+### The app
 
-Few things at a time: the board, what is wrong, and the part that is selected. Everything else is one obvious step away: click a part or net to
-measure or change it, search to find anything. Panels appear only if the board has something for them. Nothing in the page is
-special to flight controllers.
+The owner, Dec 27: "get the existing work done as a rust gui app but keep online version in the plan for the future". So the main interface is a
+desktop app, all in Rust (`crates/gui`, egui/eframe), in a window of its own, with no browser and no web view.
 
+- Few things at a time: the board fills the window and is the interface; around it only its name, how it is in one line, the USB plug button, run/pause
+  and search. Everything else is one obvious step away: click a part or net to measure or change it, search to find anything. Tools open one at a time
+  and only if the board has something for them. Nothing is special to flight controllers.
+- The app is a program of its own, `boardsim-gui`, so that `boardsim` (command line, MCP) stays small. `boardsim` without arguments opens it. The simulation
+  runs in the app's process on its own thread; the board is a session like any other, so command line and agents see and use the same one.
+- Everything it does goes through the table of commands. The test that compares command line and MCP includes the app.
+- It draws only when something changes, never slows the board, starts in well under a second and works in light and dark.
+
+**The page** (`crates/app/web`) stays as it is for looking at a board from a phone or another computer. It gets repairs, no new features.
 How it is made: plain modules in `crates/app/web`, no framework, nothing from elsewhere, under 160 kB in all. `live.js` holds the board as
 it is now and `glance.js` puts it into words; `board.js` draws `kicad::draw`, or a sketch of the schematic when there is no board file;
 `hands.js` is everything that can be touched; `inspect.js` is what stands beside the board, `tools.js` what opens below it. `events.rs`
 sends everything once and then only what is new, ten times a second. `web/test` runs all of it without a browser: `run.mjs` does what a
 person does, `picture.mjs` writes the board as an SVG file to look at. A new command needs nothing here: the search field and a form
 made from the table reach it.
+
+**Online, later (planned, not started).** The simulator compiled to WebAssembly in a browser tab: open a link, drop a KiCad project, run it, nothing to install. The
+same app code runs there, with the library linked in. It cannot offer USB devices to other programs, `exec`, sessions or MCP, and it will be slower. To
+keep the way open: crates of the simulation core (`board`, `kicad`, `machine`, `library`, models, processors) and `gui` use the operating system only through a few
+replaceable places (reading files, time on the wall, threads), and need no `unsafe` or C code.
 
 ## Acceptance
 
