@@ -1,6 +1,6 @@
-//! Copper and silkscreen drawings of the board, plotted once by `kicad-cli`.
-use kicad::run_kicad;
-use std::ffi::OsStr;
+//! Copper and silkscreen of the board as four layers of SVG for the page.
+use kicad::{Drawing, Side};
+use std::fmt::Write as _;
 use std::path::Path;
 
 /// SVG fragments in board millimetres. They use `currentColor` for ink and `--hole` for holes, so the page
@@ -10,49 +10,52 @@ pub struct Artwork {
     layers: Vec<(&'static str, String)>,
 }
 
-const LAYERS: [(&str, &str); 4] =
-    [("front-copper", "F.Cu"), ("front-silk", "F.SilkS"), ("back-copper", "B.Cu"), ("back-silk", "B.SilkS")];
-
-const PLOT: [&str; 8] =
-    ["pcb", "export", "svg", "--mode-single", "--page-size-mode", "2", "--exclude-drawing-sheet", "--black-and-white"];
-
 impl Artwork {
-    /// Works on a copy, because `kicad-cli` may write next to the file it opens.
     pub fn plot(pcb: &Path) -> Result<Self, String> {
-        let folder = std::env::temp_dir().join(format!("boardsim-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-        let result = plot_layers(pcb, &folder);
-        let _ = std::fs::remove_dir_all(&folder); // best effort, it is only a temp folder
-        result.map(|layers| Self { layers })
+        kicad::draw(pcb).map(|board| Self::of(&board)).map_err(|e| format!("{e:#}"))
     }
+
+    fn of(board: &Drawing) -> Self {
+        let copper = |side: &Side, is_front: bool| {
+            let mut svg = String::from("<g fill=\"currentColor\">");
+            for net in &side.copper {
+                area(&mut svg, &net.zones, "");
+                lines(&mut svg, &net.tracks);
+            }
+            let pads = board.parts.iter().flat_map(|part| &part.pads);
+            pads.filter(|pad| if is_front { pad.front } else { pad.back }).for_each(|pad| area(&mut svg, &pad.d, ""));
+            area(&mut svg, &board.holes, " style=\"fill:var(--hole)\"");
+            svg + "</g>"
+        };
+        let silk = |side: &Side| {
+            let mut svg = String::from("<g fill=\"currentColor\">");
+            area(&mut svg, &side.silk_areas, "");
+            lines(&mut svg, &side.silk);
+            svg + "</g>"
+        };
+        let (front, back) = (&board.front, &board.back);
+        let copper = [("front-copper", copper(front, true)), ("back-copper", copper(back, false))];
+        Self { layers: copper.into_iter().chain([("front-silk", silk(front)), ("back-silk", silk(back))]).collect() }
+    }
+
     pub fn layer(&self, name: &str) -> Option<&str> {
         self.layers.iter().find(|(n, _)| *n == name).map(|(_, svg)| svg.as_str())
     }
 }
 
-fn plot_layers(pcb: &Path, folder: &Path) -> Result<Vec<(&'static str, String)>, String> {
-    let copy = folder.join("board.kicad_pcb");
-    std::fs::copy(pcb, &copy).map_err(|e| format!("{}: {e}", pcb.display()))?;
-    let mut layers = Vec::new();
-    for (name, layer) in LAYERS {
-        let svg = folder.join(format!("{name}.svg"));
-        // Drill marks belong to the copper; on silkscreen they would be ink.
-        let drills = if layer.ends_with(".Cu") { "2" } else { "0" };
-        let mut arguments: Vec<&OsStr> = PLOT.iter().map(OsStr::new).collect();
-        arguments.extend(["--drill-shape-opt", drills, "--layers", layer, "--output"].map(OsStr::new));
-        arguments.extend([svg.as_os_str(), copy.as_os_str()]);
-        run_kicad(&arguments, folder).map_err(|e| format!("{e:#}"))?;
-        let text = std::fs::read_to_string(&svg).map_err(|e| format!("{}: {e}", svg.display()))?;
-        layers.push((name, fragment(&text)));
+fn area(svg: &mut String, d: &str, style: &str) {
+    if !d.is_empty() {
+        let _ = write!(svg, "<path{style} d=\"{d}\"/>");
     }
-    Ok(layers)
 }
 
-/// The drawing inside the `<svg>` element, with black and white replaced by page colours.
-fn fragment(svg: &str) -> String {
-    let start = svg.find("<g").unwrap_or(svg.len());
-    let end = svg.rfind("</svg>").unwrap_or(svg.len()).max(start);
-    svg[start..end].replace("#000000", "currentColor").replace("#FFFFFF", "var(--hole)").replace("#ffffff", "var(--hole)")
+fn lines(svg: &mut String, lines: &[(f64, String)]) {
+    for (width, d) in lines {
+        let _ = write!(
+            svg,
+            "<path fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-width=\"{width}\" d=\"{d}\"/>"
+        );
+    }
 }
 
 #[cfg(test)]
@@ -60,9 +63,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn takes_the_drawing_and_recolours_it() {
-        let svg = "<?xml?><svg viewBox=\"0 0 4 4\"><title>x</title><g style=\"fill:#000000\"><path style=\"fill:#FFFFFF\"/></g>\n</svg>";
-        assert_eq!(fragment(svg), "<g style=\"fill:currentColor\"><path style=\"fill:var(--hole)\"/></g>\n");
-        assert_eq!(fragment("nonsense"), "");
+    fn a_board_file_becomes_four_layers() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kicad/tests/files/kicad10/board.kicad_pcb");
+        let art = Artwork::plot(&path).unwrap();
+        let layer = |name: &str| art.layer(name).unwrap();
+        // four pads, tracks of two nets and a via on the front; four pads, the via and an area on the back; holes on both
+        assert_eq!(["front-copper", "back-copper"].map(|name| layer(name).matches("<path").count()), [4 + 3 + 1, 4 + 1 + 1 + 1]);
+        assert!(layer("front-copper").contains("var(--hole)") && !layer("front-silk").contains("var(--hole)"));
+        assert!(layer("back-silk").contains("stroke-width=\"0.15\""));
+        assert!(Artwork::plot(Path::new("/no/board")).is_err() && art.layer("x").is_none());
     }
 }

@@ -8,7 +8,8 @@ First board: Mini-Air, an STM32F405 flight controller running Betaflight.
 
 ## Use
 
-Needs `kicad-cli` on PATH (on this machine: `export PATH=$HOME/.local/bin:$PATH`).
+Reads KiCad projects of version 7 and later by itself; KiCad does not have to be installed. BOARD is a `board.toml`, any file of a
+project, or its folder. A project may have only a schematic or only a board.
 
     cargo build --release -p boardsim          # cargo is in ~/.cargo/bin
     B=target/release/boardsim
