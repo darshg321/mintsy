@@ -328,4 +328,56 @@ mod tests {
         // on the axis of a loop of 1 mm² with 1 A, 10 mm away: 0.2 µT
         assert!((fast.near_field(1.0, 0.01) - 2e-7).abs() < 1e-9);
     }
+
+    #[test]
+    #[ignore = "reads the board file named by BOARD"]
+    fn loops_of_a_real_board() {
+        use crate::copper::Copper;
+        use crate::line::Lines;
+        let layout = kicad::layout::Layout::load(std::path::Path::new(&std::env::var("BOARD").unwrap())).unwrap();
+        let copper = Copper::new(&layout);
+        let lines = Lines::new(&copper);
+        let ground =
+            (0..copper.nets.len()).max_by_key(|net| copper.nets[*net].areas.len() + copper.nets[*net].pads.len()).unwrap();
+        let supplies = Supplies::new(&lines, ground).unwrap();
+        for (part, about) in layout.parts.iter().enumerate() {
+            let pads = || about.pad_range().filter(|pad| layout.pads[*pad].net.is_some());
+            let named = |names: &[&str]| {
+                pads().find(|pad| names.iter().any(|name| layout.pads[*pad].function.to_uppercase().starts_with(name)))
+            };
+            let (Some(input), Some(_)) = (named(&["VIN", "IN", "PVIN", "VCC"]), named(&["SW", "LX"])) else { continue };
+            let Some(back) = pads().find(|pad| layout.pads[*pad].net == Some(ground)) else { continue };
+            let supply = layout.pads[input].net.unwrap();
+            let mut capacitors = Vec::new();
+            for other in layout.parts.iter().filter(|other| other.reference.starts_with("C") && other.pads == 2) {
+                let (a, b) = (other.first_pad, other.first_pad + 1);
+                let nets = (layout.pads[a].net, layout.pads[b].net);
+                let member = Member::Capacitor { farad: 10e-6, ohms: 0.005, henry: 0.5e-9 };
+                if nets == (Some(supply), Some(ground)) {
+                    capacitors.push((other.reference.clone(), Placed { supply: a, ground: b, member }));
+                } else if nets == (Some(ground), Some(supply)) {
+                    capacitors.push((other.reference.clone(), Placed { supply: b, ground: a, member }));
+                }
+            }
+            let names: Vec<&str> = capacitors.iter().map(|(name, _)| name.as_str()).collect();
+            let switched = Switched {
+                supply,
+                pads: (input, back),
+                capacitors: capacitors.iter().map(|(_, placed)| placed.clone()).collect(),
+                between: None,
+            };
+            let found = supplies.fast_loop(&switched);
+            println!("{} {} {}: {names:?}", part, about.reference, about.value);
+            if let Some(found) = found {
+                println!(
+                    "  {} {:?} moment {:.2e} shares {:.2?}",
+                    found.inductance,
+                    (found.inductance.low, found.inductance.high),
+                    found.moment,
+                    found.shares
+                );
+                println!("  {:?}", found.ringing(&WORKING, 100e-12, 0.1, 0.5e-9).frequency);
+            }
+        }
+    }
 }
