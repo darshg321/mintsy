@@ -199,16 +199,8 @@ impl Desk {
             if let Some(answer) = usbfs::answer_address(call, node.address) {
                 return Some(answer);
             }
-            // from now on the program has a file of its own
-            let handle = Gate::new().and_then(|(gate, theirs)| {
-                let file = std::fs::File::from(theirs);
-                let identity = file.metadata()?;
-                listener.replace_file(call.id, call.args[0] as u32, file.as_fd())?;
-                Ok(Handle::new(node.device, node.address, (identity.dev(), identity.ino()), gate))
-            });
-            match handle {
-                Ok(handle) => self.handles.push(handle),
-                Err(_) => return Some(Answer::Error(EIO)),
+            if self.hand_over(call, call.args[0], listener).is_err() {
+                return Some(Answer::Error(EIO));
             }
             let last = self.handles.len() - 1;
             return self.ask(last, call, now);
@@ -220,6 +212,19 @@ impl Desk {
             Some(tty) => tty.answer(call, self.computer.port(tty.port?)?, now),
             None => Some(Answer::Proceed),
         }
+    }
+    /// If this is the file of a device, the program gets one of its own in its place, which it can wait for. What lies in `/dev` are only
+    /// the descriptors, to be read before that; the kernel says "always ready" about it, or refuses to watch it at all.
+    fn hand_over(&mut self, call: &Call, number: u64, listener: &Listener) -> std::io::Result<()> {
+        let Some(file) = Caller(call.thread).file(number) else { return Ok(()) };
+        let identity = (file.dev(), file.ino());
+        let Some(node) = self.nodes.iter().find(|node| node.file == identity) else { return Ok(()) };
+        let (gate, theirs) = Gate::new()?;
+        let file = std::fs::File::from(theirs);
+        let identity = file.metadata()?;
+        listener.replace_file(call.id, number as u32, file.as_fd())?;
+        self.handles.push(Handle::new(node.device, node.address, (identity.dev(), identity.ino()), gate));
+        Ok(())
     }
     fn ask(&mut self, at: usize, call: &Call, now: Ns) -> Option<Answer> {
         let device = self.handles[at].device;
@@ -412,6 +417,10 @@ impl Guest {
                 }
                 None => Wait::Since(now),
             }
+        } else if call.number == linux::call::EPOLL_CTL {
+            // tokio, libuv and nusb wait like this, and register a device before they ask it anything
+            let done = self.desk.hand_over(&call, call.args[2], &self.listener);
+            return self.listener.answer(call.id, done.map_or(Answer::Error(EIO), |()| Answer::Proceed));
         } else {
             match sleep {
                 Some(Sleep { time, left_at }) => {
@@ -460,7 +469,7 @@ fn lost(met: (Instant, Ns), left_at: Instant, now: Ns) -> Ns {
 
 /// How long a program wants to sleep: `nanosleep(time, rest)` or `clock_nanosleep(clock, flags, time, rest)`.
 fn sleep_time(call: &Call) -> Option<Sleep> {
-    if call.number == linux::call::IOCTL {
+    if matches!(call.number, linux::call::IOCTL | linux::call::EPOLL_CTL) {
         return None;
     }
     const ABSOLUTE: u64 = 1;

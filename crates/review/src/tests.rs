@@ -4,6 +4,7 @@ use kicad::layout::Layout;
 use std::path::{Path, PathBuf};
 
 mod areas;
+mod limits;
 mod physics;
 
 fn makers() -> PathBuf {
@@ -89,6 +90,23 @@ fn ranges() {
     assert!(Range::parse("a few").is_none());
 }
 
+/// A real board of the tests of the crate `kicad`, one track of which is missing.
+#[test]
+fn a_net_in_pieces_cannot_be_ordered() {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kicad/tests/files/kicad9/board.kicad_pcb");
+    let loaded = kicad::load_with(&file, kicad::Source::Schematic, &kicad::Changes::default()).unwrap();
+    let mut whole = Board::with("board", Layout::load(&file).unwrap(), &loaded);
+    assert_eq!(whole.in_pieces.len(), loaded.copper.opens);
+    whole.in_pieces.clear();
+    assert_eq!(of(&review(&whole, &maker("jlcpcb"), &Wish::default()), "not-connected"), None);
+    whole
+        .in_pieces
+        .push(("/A".into(), "/A is one net in the schematic, but the copper leaves it in 2 pieces: U1.1 | U2.1".into()));
+    let review = review(&whole, &maker("jlcpcb"), &Wish::default());
+    let own = review.remarks.iter().find(|remark| remark.rule == "not-connected").unwrap();
+    assert!(own.verdict <= Verdict::Worth && own.reason.contains("in 2 pieces"));
+}
+
 #[test]
 fn a_plain_board_can_be_ordered() {
     let review = judged(&(track(5.0, 0.25, 2) + &track(6.0, 0.25, 3) + &via(10.0, 10.0, 0.6, 0.3, 1)), "jlcpcb");
@@ -108,8 +126,9 @@ fn a_stackup_need_not_add_up_exactly() {
         |of: Of, layers: usize| maker.limit(of, &Case { layers, copper: 1.0, thickness: 1.6, ..Case::default() }).unwrap();
     let standing = |value: f64| limit(Of::Thickness, 10).judge(value).0;
     assert_eq!([standing(1.711), standing(1.45), standing(0.72)], [Standing::Fine; 3], "within a tenth, or 0.1 mm");
-    assert_eq!(standing(1.38), Standing::Refused, "between 1.2 and 1.6 mm");
-    assert_eq!(limit(Of::CopperOuter, 2).judge(1.5).0, Standing::Refused);
+    assert_eq!([standing(1.38), standing(0.2), standing(3.0)], [Standing::Order, Standing::Refused, Standing::Refused]);
+    assert_eq!(limit(Of::CopperOuter, 2).judge(1.5).0, Standing::Order, "the order says 1 or 2 oz, not the file");
+    assert_eq!(limit(Of::CopperOuter, 2).judge(6.0).0, Standing::Refused, "more than any that is offered");
     let mut odd = board("");
     odd.layout.thickness = Some(1.38);
     let whole = review(&odd, &maker, &Wish::default());
@@ -148,7 +167,9 @@ fn what_costs_extra_differs_between_makers() {
 fn holes_beside_each_other_and_beside_copper() {
     let near = judged(&(via(10.0, 10.0, 0.5, 0.3, 1) + &via(10.45, 10.0, 0.5, 0.3, 1)), "jlcpcb");
     let (verdict, _, wall, _) = of(&near, "via-hole-gap").unwrap();
-    assert!(verdict == Verdict::Serious && (wall - 0.15).abs() < 1e-6);
+    assert!(verdict == Verdict::Minor && (wall - 0.15).abs() < 1e-6, "a wall that breaks joins GND with GND");
+    let nets = judged(&(via(10.0, 10.0, 0.4, 0.3, 1) + &via(10.45, 10.0, 0.4, 0.3, 2)), "jlcpcb");
+    assert_eq!(of(&nets, "via-hole-gap").unwrap().1, Some(Standing::Asks));
     // the ring is 0.1 mm, the track 0.05 mm from it
     let track = r#"(segment (start 10.45 5) (end 10.45 20) (width 0.2) (layer "B.Cu") (net 2))"#;
     let beside = judged(&(via(10.0, 10.0, 0.5, 0.3, 1) + track), "jlcpcb");
@@ -169,7 +190,7 @@ fn rings_of_pads_with_moved_holes() {
     assert!((ring("1 (offset 0.2 0)") - 0.1).abs() < 0.005);
     assert!((ring("oval 0.8 1.5") - 0.25).abs() < 0.005, "a slot reaches further along");
     let verdict = |drill: &str| of(&judged(&pad(drill), "jlcpcb"), "pad-ring").unwrap().0;
-    assert_eq!([verdict("1 (offset 0.2 0)"), verdict("1 (offset 0.27 0)")], [Verdict::Worth, Verdict::Serious]);
+    assert_eq!([verdict("1 (offset 0.2 0)"), verdict("1 (offset 0.28 0)")], [Verdict::Worth, Verdict::Serious]);
 }
 
 /// Two pads on two nets with this gap between their copper and this margin of the mask.
@@ -197,8 +218,9 @@ fn copper_at_the_edge_but_not_half_holes() {
         let track = format!(r#"(segment (start {x} 5) (end {x} 20) (width 0.3) (layer "F.Cu") (net {net}))"#);
         of(&judged(&track, "jlcpcb"), "copper-edge").map(|(verdict, _, gap, _)| (verdict, (gap * 1e3).round()))
     };
-    assert_eq!(near(0.3, 2), Some((Verdict::Worth, 150.0)), "the mill misses it if it holds its tolerance");
-    assert_eq!(near(0.2, 2), Some((Verdict::Serious, 50.0)));
+    assert_eq!(near(0.3, 2), Some((Verdict::Minor, 150.0)), "more than half of it stays wherever the mill goes");
+    assert_eq!(near(0.2, 2), Some((Verdict::Worth, 50.0)), "half of the track stays when 0.15 mm are cut from its side");
+    assert_eq!(near(0.16, 2), Some((Verdict::Serious, 10.0)));
     assert_eq!(near(0.2, 1), None, "ground at the edge joins nothing");
     let half = r#"(footprint "L:M" (layer "F.Cu") (at 0 15) (attr through_hole)
         (pad "1" thru_hole circle (at 0 0) (size 1 1) (drill 0.6) (layers "*.Cu" "*.Mask") (net 1 "GND")))"#;
@@ -255,10 +277,21 @@ fn how_a_place_is_written() {
 }
 
 #[test]
+fn a_fault_in_one_area_still_stops_the_order() {
+    let wish = Wish { areas: vec![Area::Making] };
+    let review = review(&board(&track(5.0, 0.05, 2)), &maker("jlcpcb"), &wish);
+    assert_eq!(review.decision, Decision::DoNotOrder);
+}
+
+#[test]
 fn only_the_areas_that_are_asked_for() {
     let wish = Wish { areas: vec![Area::Assembly] };
     let review = review(&board(&two_pads(0.05, 0.0)), &maker("jlcpcb"), &wish);
     assert!(!review.remarks.is_empty() && review.remarks.iter().all(|remark| remark.area == Area::Assembly));
+    // it says what it looked at and gives no verdict on the board
+    assert_eq!(review.decision, Decision::Partial);
+    assert!(review.headline.starts_with("Only looked at assembly") && !review.headline.contains("order"), "{}", review.headline);
+    assert!(review.not_judged.iter().any(|line| line.contains("whether the board can be ordered")));
 }
 
 #[test]

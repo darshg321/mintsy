@@ -421,13 +421,22 @@ pub fn chained(lines: Vec<Vec<Point>>) -> Vec<Vec<Point>> {
 
 /// The same for ends that miss each other by more.
 pub fn chained_within(mut lines: Vec<Vec<Point>>, gap: f64) -> Vec<Vec<Point>> {
-    let meet = |a: Option<&Point>, b: Option<&Point>| a.zip(b).is_some_and(|(a, b)| (a.x - b.x).hypot(a.y - b.y) < gap);
+    let away = |a: Option<&Point>, b: Option<&Point>| a.zip(b).map_or(f64::INFINITY, |(a, b)| (a.x - b.x).hypot(a.y - b.y));
+    let length = |line: &[Point]| line.windows(2).map(|ends| (ends[0].x - ends[1].x).hypot(ends[0].y - ends[1].y)).sum::<f64>();
+    // points that somebody has drawn as lines join nothing
+    lines.retain(|line| length(line) > 1e-4);
     let mut chains = Vec::new();
     while let Some(mut chain) = lines.pop() {
-        while !meet(chain.first(), chain.last()) || chain.len() < 3 {
-            let next = lines.iter().position(|line| meet(line.first(), chain.last()) || meet(line.last(), chain.last()));
-            let Some(mut next) = next.map(|index| lines.swap_remove(index)) else { break };
-            if !meet(next.first(), chain.last()) {
+        // drawn curves have pieces shorter than the gap: they come back to their start only after some way, of several ends the
+        // nearest is meant, and as long as one is nearer than the start it is not closed
+        loop {
+            let back = away(chain.first(), chain.last());
+            let is_closed = back < gap && chain.len() >= 3 && length(&chain) >= 4.0 * gap;
+            let gap = if is_closed { back - 1e-6 } else { gap };
+            let far = |line: &Vec<Point>| away(line.first(), chain.last()).min(away(line.last(), chain.last()));
+            let next = lines.iter().map(far).enumerate().filter(|(_, far)| *far < gap).min_by(|a, b| a.1.total_cmp(&b.1));
+            let Some(mut next) = next.map(|(index, _)| lines.swap_remove(index)) else { break };
+            if away(next.first(), chain.last()) > away(next.last(), chain.last()) {
                 next.reverse();
             }
             chain.extend(next.into_iter().skip(1));

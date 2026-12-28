@@ -26,16 +26,48 @@ pub fn radiation(numbers: &Numbers, out: &mut Vec<Remark>) {
 fn distance_of_capacitors(numbers: &Numbers, out: &mut Vec<Remark>) {
     /// Nearer than this nobody complains.
     const NEAR: f64 = 3.0;
-    // whether distance matters has been answered by the dip: if chips keep their supply, it does not
-    if !out.iter().any(|remark| remark.rule == "supply-dip" && remark.verdict == Verdict::Fine) {
-        return;
-    }
+    const LONELY: f64 = 25.0;
     let board = numbers.board;
-    let mut far: Vec<(f64, Place)> = Vec::new();
+    // whether distance matters has been answered by the dip: if chips keep their supply, it does not
+    let keeps = out.iter().any(|remark| remark.rule == "supply-dip" && remark.verdict == Verdict::Fine);
+    // the distance to the nearest, whether the current is known, and the pin
+    let mut far: Vec<(f64, bool, Place)> = Vec::new();
+    let mut none: Vec<Place> = Vec::new();
+    // all of them at the input of a regulator, which gets by with the capacitors of what feeds it, if that is near
+    let mut are_inputs = true;
     for (id, net) in board.circuit.nets.iter().enumerate().filter(|(_, net)| net.role == Role::Supply) {
         let at = |pad: &usize| board.layout.pads[*pad].at;
         let capacitors: Vec<Point> = net.pads.iter().filter(|pad| numbers.class(**pad) == Class::Capacitor).map(at).collect();
-        for (pad, _) in numbers.loads(id) {
+        let demand = numbers.demand(id);
+        let source = numbers.source(id).map(|source| board.layout.pads[source].part);
+        let chips = demand.unknown.iter().chain(&demand.through).filter(|part| Some(**part) != source);
+        let chips = chips.filter(|part| matches!(board.circuit.classes[**part], Class::Chip | Class::Processor));
+        let unknown = chips.flat_map(|part| numbers.supply_pads(*part, id).into_iter().take(1));
+        let pads: Vec<usize> = demand.loads.iter().map(|(pad, _)| *pad).chain(unknown).collect();
+        // a module has its own
+        let is_bare = |pad: &usize| {
+            let part = board.layout.part_of(&board.layout.pads[*pad]);
+            let known = board.circuit.known.get(&part.reference);
+            let is_board = known.is_some_and(|known| known.category == "modules" || known.about.to_uppercase().contains("BOARD"));
+            board.layout.pads[*pad].pin_type == "power_in" && !is_board
+        };
+        if capacitors.is_empty()
+            && let Some(first) = pads.iter().find(|pad| is_bare(pad))
+        {
+            let mut parts: Vec<String> = pads
+                .iter()
+                .filter(|pad| is_bare(pad))
+                .map(|pad| board.part_name(board.layout.part_of(&board.layout.pads[*pad])))
+                .collect();
+            parts.dedup();
+            are_inputs &= pads.iter().all(|pad| {
+                let part = board.layout.pads[*pad].part;
+                let known = board.circuit.known.get(&board.layout.parts[part].reference);
+                demand.through.contains(&part) || known.is_some_and(|known| known.category == "regulators")
+            });
+            none.push(Place { parts, nets: vec![board.layout.nets[id].clone()], ..Place::at(board.layout.pads[*first].at) });
+        }
+        for pad in pads {
             let own = &board.layout.pads[pad];
             let nearest = capacitors.iter().map(|other| other.distance(own.at)).fold(f64::INFINITY, f64::min);
             if nearest.is_finite() && nearest > NEAR {
@@ -45,12 +77,48 @@ fn distance_of_capacitors(numbers: &Numbers, out: &mut Vec<Remark>) {
                     value: Some((nearest * 10.0).round() / 10.0),
                     ..Place::at(own.at)
                 };
-                far.push((nearest, place));
+                far.push((nearest, !demand.is_open(), place));
             }
         }
     }
+    if !none.is_empty() {
+        let title = format!("Supplies of chips without any capacitor: {}", none.len());
+        let (verdict, why) = if are_inputs {
+            let why = "Only regulators take from them. Their datasheets ask for a capacitor at the input, or the output can swing; a source close \
+                       by with one of its own can do.";
+            (Verdict::Minor, why)
+        } else {
+            let why = "Between the pins of a chip and its regulator lie some hundred nanohenries: without a capacitor on the board its supply \
+                       breaks down with every jump of its current. Every datasheet asks for at least one.";
+            (Verdict::Worth, why)
+        };
+        out.push(
+            Remark::new("capacitor-none", Area::Supplies, verdict, title, why)
+                .improve("Put at least 100 nF beside each chip, and 1 to 10 uF for the supply.")
+                .sure(Sure::Certain, Basis::Drawing)
+                .source("H. Ott, Electromagnetic Compatibility Engineering, 11.4; datasheets of the chips")
+                .places(none),
+        );
+    }
     far.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let Some((worst, _)) = far.first() else { return };
+    // over this distance it is no longer the capacitor of this pin
+    let lonely = far.iter().filter(|(mm, ..)| *mm > LONELY).count();
+    if lonely > 0 {
+        let why = "A chip draws its current from what is near, and a regulator needs a capacitor at its input to stay stable, whatever flows.";
+        let title = format!("Supply pins without any capacitor near: {lonely}");
+        out.push(
+            Remark::new("capacitor-missing", Area::Supplies, Verdict::Minor, title, why)
+                .found("to the nearest capacitor, the worst pin", far[0].0, "mm")
+                .counts("no longer near from", LONELY, "mm")
+                .improve("Put a capacitor of 1 uF or what the datasheet of the chip asks for beside it.")
+                .sure(Sure::Likely, Basis::Drawing)
+                .source("datasheets of regulators such as AMS1117 and MCP1700: input capacitor near the pin")
+                .places(far.drain(..lonely).map(|(.., place)| place).collect()),
+        );
+    }
+    // nothing good about pins whose current nobody knows
+    far.retain(|(_, is_known, _)| *is_known && keeps);
+    let Some((worst, ..)) = far.first() else { return };
     let why = format!(
         "The farthest has its nearest capacitor {worst:.1} mm away. Between areas of supply and ground a centimetre adds less inductance \
          than the capacitor and its own vias have, and the supplies were found to stay within their limits."
@@ -62,7 +130,7 @@ fn distance_of_capacitors(numbers: &Numbers, out: &mut Vec<Remark>) {
             .counts("near enough for everybody", NEAR, "mm")
             .sure(Sure::Rough, Basis::Computed)
             .source("the dip of the supplies; Hubing et al., Power Bus Decoupling on Multilayer Printed Circuit Boards, IEEE Trans. EMC 1995")
-            .places(far.into_iter().map(|(_, place)| place).collect()),
+            .places(far.into_iter().map(|(.., place)| place).collect()),
     );
 }
 

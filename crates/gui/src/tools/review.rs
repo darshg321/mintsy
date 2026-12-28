@@ -12,6 +12,7 @@ use crate::widgets::{dim, link, mono, net_link, part_link};
 use eframe::egui;
 use egui::{Align, Button, CollapsingHeader, ComboBox, Label, Layout, Rect, RichText, ScrollArea, Sense, Ui, vec2};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +71,26 @@ struct Reads {
     remarks: Vec<Remark>,
     assumed: Vec<String>,
     not_judged: Vec<String>,
+    open: Vec<Open>,
+    /// Amperes that somebody has stated, by part or net.
+    stated: Vec<(String, f64)>,
+}
+
+/// A part whose current nobody knows.
+#[derive(Debug, Clone, PartialEq)]
+struct Open {
+    part: String,
+    net: String,
+    /// "carries 2.1 A"
+    carries: String,
+}
+impl Open {
+    fn read(own: &Value) -> Self {
+        let carries = own["carries"]
+            .as_f64()
+            .map(|amps| format!("copper for {} A", if amps < 10.0 { format!("{amps:.1}") } else { format!("{amps:.0}") }));
+        Self { part: text(&own["part"]), net: text(&own["net"]), carries: carries.unwrap_or_default() }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -86,6 +107,8 @@ pub struct Review {
     report: Option<Asked>,
     /// The remark that is open.
     here: Option<usize>,
+    /// What somebody is typing for a part, in amperes.
+    typed: BTreeMap<String, String>,
 }
 
 fn texts(list: &Value) -> Vec<String> {
@@ -191,15 +214,27 @@ impl Review {
                     let remarks = answer["remarks"].as_array().into_iter().flatten();
                     let remarks = remarks.map(|remark| Remark::read(remark, board.picture.origin)).collect();
                     let (assumed, not_judged) = (texts(&answer["assumed"]), texts(&answer["not_judged"]));
-                    (Some(Reads { decision: text(&answer["decision"]), remarks, assumed, not_judged }), None)
+                    let open = answer["open"].as_array().into_iter().flatten();
+                    // what a regulator passes on is known as soon as the others are
+                    let open = open.filter(|own| own["passes_on"] != true).map(Open::read).collect();
+                    let stated = answer["stated"].as_object().into_iter().flatten();
+                    let stated = stated.filter_map(|(name, amps)| Some((name.clone(), amps.as_f64()?))).collect();
+                    (Some(Reads { decision: text(&answer["decision"]), remarks, assumed, not_judged, open, stated }), None)
                 }
                 Err(error) => (None, Some(error)),
             };
         }
     }
     fn ask(&mut self, link: &Link) {
+        self.ask_with(link, None);
+    }
+    /// `amps`: a current that somebody has stated just now, like "U2=4". The project keeps it.
+    fn ask_with(&mut self, link: &Link, amps: Option<String>) {
         self.here = None;
         let mut given = json!({ "full": true });
+        if let Some(amps) = amps {
+            given["amps"] = json!([amps]);
+        }
         if !self.maker.is_empty() {
             given["maker"] = json!(self.maker);
         }
@@ -256,6 +291,8 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
     };
     let here = app.review.here;
     let mut way = None;
+    let mut states = None;
+    let mut typed = std::mem::take(&mut app.review.typed);
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         let of = |wanted: fn(Verdict) -> bool| {
             reads.remarks.iter().enumerate().filter(move |(_, remark)| wanted(remark.verdict)).collect::<Vec<_>>()
@@ -281,6 +318,11 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
                 });
             }
         }
+        if !(reads.open.is_empty() && reads.stated.is_empty()) {
+            CollapsingHeader::new("Currents that nobody knows").default_open(true).show(ui, |ui| {
+                states = currents(ui, reads, &mut typed, &mut way);
+            });
+        }
         for (title, list) in [("What was assumed", &reads.assumed), ("What is not judged", &reads.not_judged)] {
             if !list.is_empty() {
                 CollapsingHeader::new(title).show(ui, |ui| {
@@ -292,12 +334,50 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
             }
         }
     });
+    app.review.typed = typed;
+    if let Some(amps) = states {
+        app.review.ask_with(&app.link, Some(amps));
+    }
     match way {
         None => {}
         Some(Way::Toggle(index)) => app.review.here = (here != Some(index)).then_some(index),
         Some(Way::To(at, back)) => app.stage.go_to(at, back, board),
         Some(Way::Thing(thing)) => app.choose(Some(thing)),
     }
+}
+
+/// Parts whose current nobody knows, each with a field to state it. Gives what was stated, like "U2=4".
+fn currents(ui: &mut Ui, reads: &Reads, typed: &mut BTreeMap<String, String>, way: &mut Option<Way>) -> Option<String> {
+    /// Boards with many plugs have dozens.
+    const MOST: usize = 12;
+    let mut states = None;
+    for (name, amps) in &reads.stated {
+        ui.horizontal(|ui| {
+            ui.label(mono(format!("{name}  {amps} A")));
+            if link(ui, "Forget").clicked() {
+                states = Some(format!("{name}="));
+            }
+        });
+    }
+    for own in reads.open.iter().take(MOST) {
+        ui.horizontal(|ui| {
+            *way = part_link(ui, &own.part).map(Way::Thing).or(way.take());
+            let text = dim(ui, format!("at {}  {}", plain(&own.net), own.carries));
+            ui.label(text);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.label("A");
+                let name = format!("{}:{}", own.part, own.net);
+                let field = typed.entry(name.clone()).or_default();
+                let edit = ui.add(egui::TextEdit::singleline(field).desired_width(48.0));
+                edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, format!("Amperes of {}", own.part)));
+                if edit.lost_focus() && field.trim().parse::<f64>().is_ok_and(|amps| amps >= 0.0) {
+                    states = Some(format!("{name}={}", field.trim()));
+                    field.clear();
+                }
+            });
+        });
+    }
+    states
 }
 
 /// What it comes to, who makes the board, and the report.
@@ -315,6 +395,8 @@ fn head(app: &mut App, ui: &mut Ui) {
         let (says, colour) = match app.review.reads.as_ref().map(|reads| reads.decision.as_str()) {
             Some("ready") => ("Ready to order", c.ink),
             Some("with_risks") => ("Can be ordered, with these risks", c.warning),
+            Some("unsure") => ("No fault found, but not all could be judged", c.ink),
+            Some("partial") => ("Only a part was looked at", c.ink),
             Some("do_not_order") => ("Do not order it like this", c.error),
             _ => ("", c.ink),
         };

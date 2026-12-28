@@ -1,0 +1,40 @@
+name = "NCP114"
+description = "300 mA low-dropout regulator with enable, 1.7 to 5.5 V, UDFN4 1x1 mm"
+manufacturer = "onsemi"
+parts = ["NCP114AMX330TCG", "NCP114AMX330TBG"]
+lcsc = ["C133056"]
+status = "tested"
+leaves_out = "noise, transients, heat, discharge of the output"
+model = "Ldo"
+
+[[datasheet]]
+title = "NCP114/D"
+revision = "31"
+url = "https://www.onsemi.com/pdf/datasheet/ncp114-d.pdf"
+sha256 = "a8f926af00475d6f9356709eba3d1996e76f8e4a613d892441e2b0bdc6beb026"
+
+[rules]
+volts = { value = 3.3, page = 15, source = "ordering information", quote = "NCP114AMX330TCG 3.3 V" }
+dropout = { value = 0.135, page = 1, source = "features, typical at 300 mA", quote = "Low Dropout: 135 mV Typical at 300 mA" }
+dropout_amps = { value = 0.3, page = 1, source = "features", quote = "Low Dropout: 135 mV Typical at 300 mA" }
+vin_min = { value = 1.7, page = 3, source = "electrical characteristics", quote = "Operating Input Voltage VIN 1.7 5.5 V" }
+vin_max = { value = 5.5, page = 3, source = "electrical characteristics", quote = "Operating Input Voltage VIN 1.7 5.5 V" }
+vin_abs = { value = 6.0, page = 2, source = "absolute maximum ratings", quote = "Input Voltage (Note 1) VIN −0.3 V to 6 V" }
+amps_max = { value = 0.6, page = 3, source = "output current limit, typical", quote = "Output Current Limit VOUT = 90% VOUT(nom) ICL 300 600 mA" }
+quiescent_ua = { value = 50, page = 1, source = "features, typical", quote = "Very Low Quiescent Current of Typ. 50" }
+
+[[package]]
+footprint = ["*XDFN4*", "*UDFN4*"]
+page = 2
+source = "pin function description"
+quote = ["EPAD Exposed pad should be connected directly to the GND pin"]
+derived = "columns UDFN4: 1 OUT, 2 GND, 3 EN, 4 IN; the exposed pad, 5 in the footprint of KiCad, is GND"
+[package.pads]
+"1" = "OUT"
+"2" = "GND"
+"3" = "EN"
+"4" = "IN"
+"5" = "GND"
+
+[[match]]
+when = [{ id = ["NCP114AMX330*"] }]

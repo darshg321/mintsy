@@ -40,6 +40,7 @@ GPIO20 = ["IO20", "IO20/*", "GPIO20/*", "RXD0", "RXD", "U0RXD"]
 GPIO21 = ["IO21", "IO21/*", "GPIO21/*", "TXD0", "TXD", "U0TXD"]
 
 [rules]
+peak_ma = { value = 335.0, page = 57, source = "table on current consumption, active mode, while the radio sends", quote = "802.11b, 1 Mbps, @21 dBm 335" }
 current_ma = { value = [[80, 13, 17, 17], [160, 16, 23, 23]], page = 58, source = "table 5-8, peripheral clocks off: MHz, then mA idle and running, twice because there is one core", quote = ["CPU is running 23 28 160 CPU is idle 16 21", "CPU is running 17 22 80 CPU is idle 13 18"], derived = "the rows of the table for 80 and 160 MHz" }
 radio_ma = { value = 84, page = 57, source = "table 5-7, receiving, peak", quote = "802.11b/g/n, HT20 84" }
 transmit_ma = { value = 335, page = 57, source = "table 5-7, transmitting, peak", quote = "802.11b, 1 Mbps, @21 dBm 335" }

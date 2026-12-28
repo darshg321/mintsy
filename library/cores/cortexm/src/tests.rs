@@ -412,7 +412,7 @@ fn random_code_never_panics() {
                     assert!(reason.contains("PC"), "{reason}");
                     break;
                 }
-                Stop::Breakpoint { .. } => panic!("no breakpoints were set"),
+                Stop::Breakpoint { .. } | Stop::Held { .. } => panic!("no breakpoints were set"),
             }
         }
     }
@@ -590,4 +590,66 @@ fn a_program_can_start_elsewhere() {
     cpu.start_at(&mem, table);
     run(&mut cpu, &mut mem, &mut Line::default(), 20);
     assert_eq!((cpu.pc(), cpu.reg(13), cpu.scs.vtor), (table + 0x100, STACK - 64, table));
+}
+
+/// A bus that somebody else has from a certain cycle on, and that remembers every access.
+struct Shared {
+    held_from: Cycles,
+    seen: Vec<(Cycles, u32)>,
+}
+impl Bus for Shared {
+    fn read(&mut self, _: &mut Memory, address: u32, _: Width, now: Cycles) -> Result<u32, BusError> {
+        assert!(now <= self.held_from); // the second word of a block comes a cycle after the first
+        self.seen.push((now, address));
+        Ok(now as u32)
+    }
+    fn write(&mut self, _: &mut Memory, address: u32, _: Width, value: u32, now: Cycles) -> Result<(), BusError> {
+        assert!(now <= self.held_from); // the second word of a block comes a cycle after the first
+        self.seen.push((now, address ^ value));
+        Ok(())
+    }
+    fn deadline(&self) -> Cycles {
+        Cycles::MAX
+    }
+    fn tick(&mut self, _: &mut Memory, _: Cycles) {}
+    fn held_from(&self) -> Cycles {
+        self.held_from
+    }
+    fn irq_lines(&self) -> [u32; 4] {
+        [0; 4]
+    }
+}
+
+/// A core that has to wait with every access until its turn does what one does that has the bus for itself, in the same cycles.
+#[test]
+fn a_held_bus_changes_nothing() {
+    // r0 = 0x4000_0000, r1 = RAM; loop: ldr r2,[r0]; adds r3,r3,r2; str r3,[r1]; str r3,[r0,#4]; ldmia r0!,{r4,r5}; subs r0,#8; muls; b loop
+    let program = [0x2001, 0x0780, 0x2101, 0x0749, 0x6802, 0x189B, 0x600B, 0x6043, 0xC830, 0x3808, 0x4363, 0xE7F7];
+    let run = |step: Option<Cycles>| {
+        let (mut cpu, mut mem) = machine_of::<V6m>(&program, &[0xE7FE]);
+        let mut bus = Shared { held_from: Cycles::MAX, seen: Vec::new() };
+        if let Some(step) = step {
+            let mut held = 0;
+            for until in (0..2_000).step_by(step as usize) {
+                bus.held_from = until;
+                while let Stop::Held { at } = cpu.run(&mut mem, &mut bus, 2_000) {
+                    assert!(at >= bus.held_from && cpu.cycles() <= at);
+                    held += 1;
+                    if at >= until + step {
+                        break;
+                    }
+                    bus.held_from = at + 1;
+                }
+            }
+            assert!(held > 200, "{held}");
+        }
+        bus.held_from = Cycles::MAX;
+        assert_eq!(cpu.run(&mut mem, &mut bus, 2_000), Stop::Deadline);
+        (cpu.cycles(), cpu.pc(), cpu.instructions(), cpu.r, mem.read_u32(RAM), bus.seen)
+    };
+    let alone = run(None);
+    assert!(alone.5.len() > 400);
+    for step in [1, 3, 10, 250] {
+        assert_eq!(run(Some(step)), alone, "{step}");
+    }
 }

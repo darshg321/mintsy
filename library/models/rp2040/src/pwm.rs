@@ -229,9 +229,11 @@ impl Soc {
         let unit = &self.pwm.slices[slice];
         let selected =
             (0..2).flat_map(|channel| pads(slice, channel)).any(|pad| self.gpio.selected(function::PWM) >> pad & 1 != 0);
+        // on a pad that shows the average, a wrap is no more than on one that shows nothing
+        let selected = selected && self.pwm_show(slice) == Show::Edges;
         let next = if !unit.is_free() {
             NEVER
-        } else if selected && self.pwm_show(slice) == Show::Edges {
+        } else if selected {
             unit.steps.when(unit.next_step(self.now))
         } else {
             // the wrap: for the interrupt, the DMA, and new values of CC and TOP

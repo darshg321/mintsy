@@ -10,6 +10,7 @@ use crate::i2c::I2c;
 use crate::nor::Nor;
 use crate::pio::Pio;
 use crate::pwm::{Pwm, SLICES};
+use crate::rounds::Round;
 use crate::sio::Sio;
 use crate::spi::Spi;
 use crate::ssi::Ssi;
@@ -114,8 +115,18 @@ pub(crate) struct Soc {
     /// The flash of a module that has it inside.
     pub nor: Option<Nor>,
     /// The core that does not run right now. It is brought up to date before anything happens on the bus.
-    pub other: Option<Box<Other>>,
+    other: Option<Box<Other>>,
+    /// Until then the other core has nothing to do on the bus. Never, if there is none.
+    clear: Cycles,
+    /// While it runs ahead: the time of the core whose turn it is. See `Bus::held_from`.
+    held_from: Cycles,
+    /// Loops of the two cores, and how often outputs have changed, see `rounds.rs`.
+    pub rounds: [Round; 2],
+    pub moves: u64,
 }
+
+/// How far the core on the bench may run ahead in its memory. Interrupts reach it so much later at most.
+const AHEAD: Cycles = 100;
 
 /// A core on the bench while the other one runs.
 pub(crate) struct Other {
@@ -171,6 +182,10 @@ impl Soc {
             xip: Xip::new(),
             nor: None,
             other: None,
+            clear: NEVER,
+            held_from: NEVER,
+            rounds: Default::default(),
+            moves: 0,
         }
     }
 
@@ -197,34 +212,53 @@ impl Soc {
     pub fn due(&self, slot: usize) -> Cycles {
         self.due[slot]
     }
+    /// When something may call an interrupt next.
+    pub fn loud(&self) -> Cycles {
+        self.loud
+    }
     pub fn due_without(&self, slot: usize) -> Cycles {
         self.due.iter().enumerate().filter(|(index, _)| *index != slot).map(|(_, at)| *at).fold(NEVER, Cycles::min)
     }
+    /// When something happens next.
+    #[inline]
+    pub fn earliest(&self) -> Cycles {
+        self.earliest
+    }
     pub fn set_due(&mut self, slot: usize, at: Cycles) {
-        if std::mem::replace(&mut self.due[slot], at) != at {
+        let old = std::mem::replace(&mut self.due[slot], at);
+        if old == at {
+            return;
+        }
+        if at <= self.earliest {
+            self.earliest = at;
+        } else if old == self.earliest {
             self.earliest = self.due.iter().copied().fold(NEVER, Cycles::min);
+        }
+        if self.is_quiet(slot) {
+        } else if at <= self.loud {
+            self.loud = at;
+        } else if old == self.loud {
             self.find_loud();
         }
     }
-    fn find_loud(&mut self) {
-        let mut loud = NEVER;
-        for (slot, at) in self.due.iter().enumerate() {
-            let quiet = match slot {
-                slot::PIO | 2 => !self.pio_may_interrupt(slot - slot::PIO),
-                slot::DMA => true,
-                _ => false,
-            };
-            if !quiet {
-                loud = loud.min(*at);
-            }
+    /// What happens there cannot change an interrupt line.
+    #[inline]
+    fn is_quiet(&self, slot: usize) -> bool {
+        match slot {
+            slot::PIO | 2 => !self.pio_may_interrupt(slot - slot::PIO),
+            slot::DMA => true,
+            _ => false,
         }
-        self.loud = loud;
+    }
+    fn find_loud(&mut self) {
+        let loud = self.due.iter().enumerate().filter(|(slot, _)| !self.is_quiet(*slot)).map(|(_, at)| *at);
+        self.loud = loud.fold(NEVER, Cycles::min);
     }
 
     /// Everything that is due up to `now`, in order.
     #[inline]
     pub fn sync(&mut self, mem: &mut Memory, now: Cycles) {
-        if self.other.as_ref().is_some_and(|other| other.cpu.cycles() < now) {
+        if self.clear < now {
             self.catch_up(mem, now);
         }
         if self.earliest <= now {
@@ -233,20 +267,33 @@ impl Soc {
         self.now = self.now.max(now);
     }
     /// The other core goes first where it lags behind: what the two do on the bus happens in the order of time. In plain memory
-    /// they may be apart by as much as a turn, see `chip.rs`.
+    /// they may be apart by as much as a turn, see `chip.rs`. So it goes on until it needs the bus itself, or else two busy cores would
+    /// take turns with every access.
     #[inline(never)]
     fn catch_up(&mut self, mem: &mut Memory, until: Cycles) {
-        let Some(mut other) = self.other.take() else { return };
+        let Some(mut other) = self.unseat() else { return };
         let me = std::mem::replace(&mut self.core, other.index);
         let waited = self.waited;
-        if other.stop.is_none() {
-            other.go(mem, self, until);
-        }
-        if other.cpu.cycles() < until {
+        self.held_from = until;
+        let held = if other.stop.is_none() { other.go(mem, self, (until + AHEAD).min(self.loud.max(until))) } else { None };
+        self.held_from = NEVER;
+        if other.stop.is_some() {
             other.cpu.stall(until);
         }
         (self.core, self.waited) = (me, waited);
-        self.other = Some(other);
+        self.seat(Some(other));
+        if let Some(at) = held {
+            self.clear = at;
+        }
+    }
+    /// The core that has to wait while the other one runs.
+    pub fn seat(&mut self, other: Option<Box<Other>>) {
+        self.clear = other.as_ref().map_or(NEVER, |other| other.cpu.cycles());
+        self.other = other;
+    }
+    pub fn unseat(&mut self) -> Option<Box<Other>> {
+        self.clear = NEVER;
+        self.other.take()
     }
     #[inline(never)]
     fn run_events(&mut self, mem: &mut Memory, now: Cycles) {
@@ -387,6 +434,12 @@ impl Soc {
                 self.irq_changed();
             }
         }
+    }
+    /// The clocks run again after they stood still.
+    pub fn wake_up(&mut self) {
+        self.clocks_changed(Change::Rates);
+        self.board_event = None;
+        self.pump();
     }
     /// clk_sys has another frequency: what lies ahead in time stays there, in new cycles. What runs on clk_sys itself keeps its count.
     fn change_speed(&mut self, hz: u64) {
@@ -764,8 +817,9 @@ fn store(mem: &mut Memory, address: u32, width: Width, value: u32) -> Result<Cyc
 }
 
 impl Other {
-    /// Runs the core, which is `soc.core`, and keeps the reason if it did not get there.
-    pub fn go(&mut self, mem: &mut Memory, soc: &mut Soc, until: Cycles) {
+    /// Runs the core, which is `soc.core`, and keeps the reason if it did not get there. Returns when it needs the bus, if it has to wait
+    /// for that.
+    pub fn go(&mut self, mem: &mut Memory, soc: &mut Soc, until: Cycles) -> Option<Cycles> {
         if let Some(at) = soc.events[self.index].take() {
             if self.cpu.is_waiting() {
                 self.cpu.stall(at);
@@ -774,14 +828,17 @@ impl Other {
         }
         match self.cpu.run(mem, soc, until) {
             Stop::Deadline => {}
+            Stop::Held { at } => return Some(at),
             stop => self.stop = Some(stop),
         }
+        None
     }
 }
 
 impl Bus for Soc {
     fn read(&mut self, mem: &mut Memory, address: u32, width: Width, now: Cycles) -> Result<u32, BusError> {
         self.sync(mem, now);
+        self.round_read(address);
         let (word, waited) = self.io_word(mem, address)?;
         self.waited = waited;
         if self.lines_old {
@@ -791,6 +848,7 @@ impl Bus for Soc {
     }
     fn write(&mut self, mem: &mut Memory, address: u32, width: Width, value: u32, now: Cycles) -> Result<(), BusError> {
         self.sync(mem, now);
+        self.round_write(address);
         self.waited = self.io_store(mem, address, width, value)?;
         if self.lines_old {
             self.work_out_lines();
@@ -799,8 +857,17 @@ impl Bus for Soc {
     }
     #[inline]
     fn deadline(&self) -> Cycles {
-        // a reset or a sleep ends the turn at once
-        if self.wants_reset || self.wants_sleep { 0 } else { self.loud }
+        if self.wants_reset || self.wants_sleep {
+            0 // ends the turn at once
+        } else if self.loud < self.held_from {
+            self.loud
+        } else {
+            NEVER // not before the other core is there
+        }
+    }
+    #[inline]
+    fn held_from(&self) -> Cycles {
+        self.held_from
     }
     fn is_stalled(&self) -> bool {
         self.wants_reset || self.wants_sleep || self.clocks.complaint.is_some()
@@ -823,6 +890,15 @@ impl Bus for Soc {
         self.sync(mem, now);
         self.xip_code(mem, address)
     }
+    fn begin_round(&mut self, now: Cycles) {
+        self.round_begins(now);
+    }
+    fn came_round(&mut self, _stored: bool, now: Cycles) -> Cycles {
+        self.round_ends(now)
+    }
+    fn pass(&mut self, cycles: Cycles) {
+        self.round_repeats(cycles);
+    }
     fn send_event(&mut self) {
         self.events[self.core ^ 1] = Some(self.now);
     }
@@ -830,9 +906,11 @@ impl Bus for Soc {
         let offset = address & 0xFFC;
         match address >> 20 {
             0xD00 => self.sio_steady(offset),
+            // Memory by another name: what the other core writes to memory is seen a turn later anyway. And the interface to the flash:
+            // `rounds.rs` looks whether it rests before and after.
+            0x210 | 0x150..=0x15F | 0x180..=0x18F => NEVER,
             0x500 => self.dma_steady(),
             0x502 | 0x503 => self.pio_steady((address >> 20 & 1) as usize, offset),
-            0x180..=0x18F => self.ssi_steady(offset & 0xFF),
             0x400 => match (address >> 14) & 0x3F {
                 0..=4 | 7 | 8 | 12 | 22 | 25 | 27 => NEVER,
                 5 | 6 => self.gpio_steady(),
