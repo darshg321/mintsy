@@ -152,7 +152,7 @@ fn contacts(items: &[Item], pairs: &[(usize, usize)]) -> Contacts {
     };
     let share = pairs.len().div_ceil(THREADS).max(SHARE);
     let (first, rest) = pairs.split_at(share.min(pairs.len()));
-    std::thread::scope(|scope| {
+    host::thread::scope(|scope| {
         let others: Vec<_> = rest.chunks(share).map(|pairs| scope.spawn(move || of(pairs))).collect();
         let mut found = of(first);
         for (other, pairs) in others.into_iter().zip(rest.chunks(share)) {

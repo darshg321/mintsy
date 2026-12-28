@@ -3,10 +3,10 @@
 //!
 //! A master that sends whole bytes gets the bytes of dual and quad instructions like any others: on how many lines they
 //! would travel is not checked then. One that moves single pins has to use the right ones.
+use board::host::fs::{File, OpenOptions};
 use board::{Ctx, Figures, Kind, Lanes, Level, Model, Ns, Part, PartSpec, PinId, Severity, SpiTarget};
 use kit::electrical::Appetite;
 use serde_json::{Value, json};
-use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 

@@ -55,6 +55,8 @@ gps_ublox = { path = "library/models/gps_ublox" }
 qmc5883l = { path = "library/models/qmc5883l" }
 analog_video = { path = "library/models/analog_video" }
 vga_monitor = { path = "library/models/vga_monitor" }
+host = { path = "crates/host" }
+gui = { path = "crates/gui" }
 usb = { path = "crates/usb" }
 linux = { path = "crates/linux" }
 msp = { path = "crates/msp" }
@@ -118,3 +120,54 @@ panic = "unwind"
 lto = "off"
 debug = false
 strip = true
+
+# the online version. Every visitor downloads it, so what does not run all the time is made small; board, models and processors are
+# made fast. Optimised across crates in a way that a small computer can do as well
+[profile.online]
+inherits = "release"
+lto = "thin"
+codegen-units = 16
+debug = false
+
+[profile.online.package.control]
+opt-level = "s"
+[profile.online.package.eframe]
+opt-level = "s"
+[profile.online.package.egui]
+opt-level = "s"
+[profile.online.package.egui_glow]
+opt-level = "s"
+[profile.online.package.epaint_default_fonts]
+opt-level = "s"
+[profile.online.package.gui]
+opt-level = "s"
+[profile.online.package.harfrust]
+opt-level = "s"
+[profile.online.package.image]
+opt-level = "s"
+[profile.online.package.kicad]
+opt-level = "s"
+[profile.online.package.kurbo]
+opt-level = "s"
+[profile.online.package.library]
+opt-level = "s"
+[profile.online.package.png]
+opt-level = "s"
+[profile.online.package.project]
+opt-level = "s"
+[profile.online.package.read-fonts]
+opt-level = "s"
+[profile.online.package.review]
+opt-level = "s"
+[profile.online.package.serde_json]
+opt-level = "s"
+[profile.online.package.skrifa]
+opt-level = "s"
+[profile.online.package.toml]
+opt-level = "s"
+[profile.online.package.toml_parser]
+opt-level = "s"
+[profile.online.package.vello_common]
+opt-level = "s"
+[profile.online.package.vello_cpu]
+opt-level = "s"

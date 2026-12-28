@@ -40,6 +40,8 @@ One process, one thread for the simulation. Rust only, no C or Python dependenci
 | `stm32` | a module, `library/models/stm32`: peripherals of all STM32 families, `Chip` (the description in the library entry), `Soc` (implements `Bus`), `Stm32` (implements `Processor`), firmware loader |
 | `review` | judges the layout: limits of makers (`library/makers`), rules by area, common advice |
 | `physics` | what the copper does: resistance, heat, impedance, coupling, supplies over frequency and time, radiation; numbers with range, source and limits, no advice |
+| `host` | files, time and threads of the computer, or what a browser has instead |
+| `online` | the app as a page: the simulation in a worker, storage, examples |
 | `msp` | MSP and CLI client for Betaflight over a byte stream |
 | `app` | the `boardsim` binary |
 | `gui` | the desktop app `boardsim-gui` |
@@ -813,10 +815,24 @@ sends everything once and then only what is new, ten times a second. `web/test` 
 person does, `picture.mjs` writes the board as an SVG file to look at. A new command needs nothing here: the search field and a form
 made from the table reach it.
 
-**Online, later (planned, not started).** The simulator compiled to WebAssembly in a browser tab: open a link, drop a KiCad project, run it, nothing to install. The
-same app code runs there, with the library linked in. It cannot offer USB devices to other programs, `exec`, sessions or MCP, and it will be slower. To
-keep the way open: crates of the simulation core (`board`, `kicad`, `machine`, `library`, models, processors) and `gui` use the operating system only through a few
-replaceable places (reading files, time on the wall, threads), and need no `unsafe` or C code.
+### Online
+
+The same app as a page (`crates/online`, `tools/build-online.sh`): a visitor drops a KiCad project or opens an example, and the board runs in his browser. The result is
+a folder for any web server, also below another address. Everything is computed on his computer; the page asks no other server for anything and needs no special headers.
+
+- **What a browser does not have** comes from `host`: files, time on the wall, threads. On a computer these are the ones of `std`, re-exported. In a browser files are a tree in memory, the clock is that of
+  the page, and work that several threads would share is done by one. Whatever also runs online takes them from there (models: `board::host`), never from `std`, where they compile and then
+  fail or panic. Crates that are nothing but Linux have a stand-in: `usb/src/no_vhci.rs`, `control/src/browser/`, `gui/src/link/web.rs`, `gui/src/online.rs`.
+- **One program, two instances.** The page has the window, a worker the simulation, so that the page never waits. They share no memory, which works on every server. Between them go messages
+  (`control::parcel`): commands with their arguments and results as everywhere, and `Live` with what is new since the last one. `Far` (`far.rs`) is the side of the worker; it runs in tests without a browser.
+- **Sessions without threads.** `Session` keeps its board on the caller's thread and `control::turn` lets time pass for so many milliseconds. `Desk::ask` gives a command and returns at once.
+- **Projects** are the same folders as on a disk, below `/home`. The memory notes which pieces of 64 kB were written (`host::memory::changes`), the worker puts them into the browser's database once a second
+  (`web/store.js`). A project goes out as a zip file that the installed program opens once unpacked, and comes back the same way. Shown inside another page, nothing is kept.
+- **Library**: all entries are packed into the program, all models linked in. A model that somebody wrote himself needs the installed version, and so do USB for other programs, `exec`, sessions and MCP. Each says so where one would look for it.
+- **A panic ends the simulation there**, because the standard library for browsers cannot unwind. The page says what happened, and the projects are kept. On a computer it costs one part.
+- **Examples** (`crates/online/examples.toml`): one table for each, packed as projects by `examples/pack.rs`. `#example=NAME` in the address opens one. `boards/demo` is ours: drawn for this, with its own firmware.
+
+Tests: `crates/online/tests/far.rs` (the worker's side, natively), `trial.mjs` with `examples/trial.rs` (a board gives the same to the bit in node and natively), `page.mjs` (the page in a browser without a window).
 
 ## Review: what the layout does
 

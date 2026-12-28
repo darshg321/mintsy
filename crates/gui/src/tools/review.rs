@@ -327,7 +327,7 @@ fn head(app: &mut App, ui: &mut Ui) {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let can = app.review.report.is_none() && app.review.reads.is_some();
             if ui.add_enabled(can, Button::new("Report")).on_hover_text("As one page, for the browser").clicked() {
-                let file = std::env::temp_dir().join(format!("{}-review.html", app.board.as_ref().map_or("board", |b| &b.name)));
+                let file = host::temp_dir().join(format!("{}-review.html", app.board.as_ref().map_or("board", |b| &b.name)));
                 app.review.report = Some(app.link.ask("review", json!({ "report": file, "maker": app.review.maker })));
             }
             if app.review.makers.is_empty() {

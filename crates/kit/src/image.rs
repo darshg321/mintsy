@@ -64,7 +64,7 @@ fn elf(file: &[u8]) -> Option<Segments> {
 /// Puts a program file into a memory. `offset` is where a plain file begins; the others know better.
 pub fn place(file: &Path, memory: &mut [u8], offset: usize) -> Result<(), String> {
     let name = file.display();
-    let data = std::fs::read(file).map_err(|error| format!("cannot read {name}: {error}"))?;
+    let data = board::host::fs::read(file).map_err(|error| format!("cannot read {name}: {error}"))?;
     let segments = if data.starts_with(b"UF2\n") {
         uf2(&data).map_err(|why| format!("{name}: {why}"))?
     } else if data.starts_with(b"\x7FELF") {
