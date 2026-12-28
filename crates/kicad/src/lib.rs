@@ -5,6 +5,7 @@ mod checks;
 mod cli;
 mod copper;
 mod faults;
+mod find;
 mod geometry;
 mod harness;
 mod identify;
@@ -62,6 +63,8 @@ pub struct Loaded {
     pub merged_nets: BTreeMap<String, String>,
     /// Mistakes visible without simulating, with the injected faults in place.
     pub checks: Vec<Finding>,
+    /// What is missing in the project's files, or was not understood.
+    pub notes: Vec<String>,
     pub schematic: PathBuf,
     pub pcb: PathBuf,
     /// Everything known about parts, with the user's own entries.
@@ -114,11 +117,17 @@ impl Loaded {
 pub fn load_board(path: &Path, source: Source, faults: &[String]) -> Result<Loaded> {
     let library = open_library(path)?;
     let harness = Harness::load(path)?;
-    let netlist = Netlist::load(&harness.schematic)?;
+    let pcb = if harness.pcb.is_file() { Some(pcb::Pcb::load(&harness.pcb)?) } else { None };
+    let has_schematic = !harness.schematic.as_os_str().is_empty();
+    let netlist = match &pcb {
+        // a project may have no schematic; one that board.toml names has to be there
+        Some(pcb) if !has_schematic || (!harness.schematic.is_file() && harness.is_bare) => pcb.netlist(),
+        _ => Netlist::load(&harness.schematic)?,
+    };
+    let notes = netlist.notes.clone();
 
     let (mut layout, mut routing) = (Layout::default(), Vec::new());
-    let (copper, routed) = if harness.pcb.is_file() {
-        let mut pcb = pcb::Pcb::load(&harness.pcb)?;
+    let (copper, routed) = if let Some(mut pcb) = pcb {
         let mut islands = copper::Islands::find(&pcb);
         let report = copper::compare(&netlist, &pcb, &mut islands);
         let routed = (source == Source::Copper).then(|| copper::as_routed(&netlist, &pcb, &mut islands));
@@ -144,6 +153,7 @@ pub fn load_board(path: &Path, source: Source, faults: &[String]) -> Result<Load
         routing,
         merged_nets: built.merged_nets,
         checks: built.checks,
+        notes,
         schematic: harness.schematic,
         pcb: harness.pcb,
         library,

@@ -16,7 +16,7 @@ use anyhow::Result;
 use design::Design;
 use islands::Island;
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The netlist of a schematic, as drawn or in one of its design variants.
 pub fn read(schematic: &Path, variant: Option<&str>) -> Result<Netlist> {
@@ -44,6 +44,13 @@ pub fn read(schematic: &Path, variant: Option<&str>) -> Result<Netlist> {
     nets.sort_by(|(a, _), (b, _)| text::compare(a, b, false));
     parts.notes.splice(..0, design.notes.iter().cloned());
     Ok(Netlist { notes: parts.notes, ..Netlist::assemble(parts.components, nets) })
+}
+
+/// The first page of a project whose schematic has another name than the project.
+pub fn first_page(project: &Path) -> Result<Option<PathBuf>> {
+    let folder = project.parent().unwrap_or(Path::new("."));
+    let pages = project::Project::of(project)?.tops.into_iter().map(|top| folder.join(top.file));
+    Ok(pages.into_iter().find(|page| page.is_file()))
 }
 
 /// The symbols that are parts.
@@ -77,7 +84,9 @@ impl Parts {
         for (sheet, symbol) in places.iter().copied() {
             let (placed, library) = design.symbol(sheet, symbol);
             match library {
-                None => self.notes.push(format!("{reference} is left out: its symbol {} is not in the schematic file", placed.id)),
+                None => {
+                    self.notes.push(format!("{reference} is left out: its symbol {} is not in the schematic file", placed.id));
+                }
                 Some(library) if library.power.is_some() || design.attributes(sheet, symbol).off_board => {}
                 Some(library) => on_board.push((sheet, symbol, library.units)),
             }
@@ -112,12 +121,7 @@ impl Parts {
 }
 
 /// The fields of a part. Each unit has its own; the first unit that says something counts.
-fn texts(
-    design: &Design,
-    main: (usize, usize),
-    places: &[(usize, usize)],
-    units: u32,
-) -> BTreeMap<String, String> {
+fn texts(design: &Design, main: (usize, usize), places: &[(usize, usize)], units: u32) -> BTreeMap<String, String> {
     let unit_of = |(sheet, symbol): (usize, usize)| design.sheets[sheet].symbols[symbol].1;
     let mut lowest = unit_of(main);
     let mut texts: BTreeMap<String, String> = BTreeMap::new();

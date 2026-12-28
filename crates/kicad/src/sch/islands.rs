@@ -92,7 +92,7 @@ impl Union {
 
 /// Finds the lines that pass a point, without looking at all of them.
 struct Lines<'a> {
-    lines: &'a [[Point; 2]],
+    all: &'a [[Point; 2]],
     /// Place across its direction, and index: vertical lines by x, horizontal ones by y.
     vertical: Vec<(i32, usize)>,
     horizontal: Vec<(i32, usize)>,
@@ -101,19 +101,19 @@ struct Lines<'a> {
 
 impl<'a> Lines<'a> {
     fn new(lines: &'a [[Point; 2]]) -> Self {
-        let mut all = Self { lines, vertical: vec![], horizontal: vec![], slanted: vec![] };
+        let mut sorted = Self { all: lines, vertical: vec![], horizontal: vec![], slanted: vec![] };
         for (index, [a, b]) in lines.iter().enumerate() {
             if a.0 == b.0 {
-                all.vertical.push((a.0, index));
+                sorted.vertical.push((a.0, index));
             } else if a.1 == b.1 {
-                all.horizontal.push((a.1, index));
+                sorted.horizontal.push((a.1, index));
             } else {
-                all.slanted.push(index);
+                sorted.slanted.push(index);
             }
         }
-        all.vertical.sort_unstable();
-        all.horizontal.sort_unstable();
-        all
+        sorted.vertical.sort_unstable();
+        sorted.horizontal.sort_unstable();
+        sorted
     }
 
     /// Lines no further from `at` than `distance`, in the order of the page.
@@ -126,18 +126,18 @@ impl<'a> Lines<'a> {
         let mut found = self.slanted.clone();
         near(&self.vertical, at.0, &mut found);
         near(&self.horizontal, at.1, &mut found);
-        found.retain(|index| is_near(self.lines[*index], at, distance));
+        found.retain(|index| is_near(self.all[*index], at, distance));
         found.sort_unstable();
         found
     }
 }
 
-fn is_near([a, b]: [Point; 2], p: Point, distance: i64) -> bool {
-    let apart = |a: Point, b: Point| ((i64::from(b.0) - i64::from(a.0)) as f64, (i64::from(b.1) - i64::from(a.1)) as f64);
-    let ((x, y), (px, py)) = (apart(a, b), apart(a, p));
+fn is_near([start, end]: [Point; 2], place: Point, distance: i64) -> bool {
+    let from_start = |to: Point| ((i64::from(to.0) - i64::from(start.0)) as f64, (i64::from(to.1) - i64::from(start.1)) as f64);
+    let ((x, y), (to_x, to_y)) = (from_start(end), from_start(place));
     let length = x * x + y * y;
-    let along = if length > 0.0 { ((px * x + py * y) / length).clamp(0.0, 1.0) } else { 0.0 };
-    (px - along * x).hypot(py - along * y) <= distance as f64
+    let along = if length > 0.0 { ((to_x * x + to_y * y) / length).clamp(0.0, 1.0) } else { 0.0 };
+    (to_x - along * x).hypot(to_y - along * y) <= distance as f64
 }
 
 /// The islands of one sheet. `below` finds the sheet that a box on the page stands for.
@@ -173,7 +173,9 @@ pub fn of_sheet(design: &Design, sheet: usize, below: &HashMap<(usize, usize), u
     points.sort_unstable();
 
     let mut union = Union::new(items.len());
-    jumpers.into_iter().for_each(|(a, b)| union.join(a, b));
+    for (one, other) in jumpers {
+        union.join(one, other);
+    }
     for here in points.chunk_by(|a, b| a.0 == b.0) {
         join_at(page, &items, here, (&wires, &buses), &mut union);
     }
@@ -185,11 +187,14 @@ fn joined_inside(library: &super::page::Symbol, items: &[Item], first: usize) ->
     if library.jumpers.is_empty() && !library.same_numbers_are_joined {
         return Vec::new();
     }
-    let numbers: Vec<(usize, &str)> = items[first..]
-        .iter()
-        .enumerate()
-        .filter_map(|(index, item)| if let Item::Pin(pin) = item { Some((first + index, library.pins[pin.pin].number.as_str())) } else { None })
-        .collect();
+    let numbers: Vec<(usize, &str)> =
+        items[first..]
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| {
+                if let Item::Pin(pin) = item { Some((first + index, library.pins[pin.pin].number.as_str())) } else { None }
+            })
+            .collect();
     let mut joined = Vec::new();
     for group in &library.jumpers {
         let is_in = |number: &str| group.iter().any(|own| own == number || super::text::pads(number).contains(own));
@@ -226,15 +231,22 @@ fn join_at(page: &Page, items: &[Item], here: &[(Point, usize)], (wires, buses):
             }
         }
     }
-    let bus_labels = |index: usize| page.labels[index].text.contains(['[', '{']) && Bus::parse(&page.labels[index].text, &super::bus::Aliases::new()).is_some();
+    let bus_labels = |index: usize| {
+        page.labels[index].text.contains(['[', '{'])
+            && Bus::parse(&page.labels[index].text, &super::bus::Aliases::new()).is_some()
+    };
     let on_bus = !trunks.is_empty() || has(|item| item == Item::Entry) && !buses.at(at, NEAR_BUS).is_empty();
     let (mut net, mut trunk) = (None, None);
     let mut join = |hub: &mut Option<usize>, item: usize| match hub {
         Some(hub) => union.join(*hub, item),
         None => *hub = Some(item),
     };
-    nets.iter().for_each(|item| join(&mut net, *item));
-    trunks.iter().for_each(|item| join(&mut trunk, *item));
+    for item in nets.iter().copied() {
+        join(&mut net, item);
+    }
+    for item in trunks.iter().copied() {
+        join(&mut trunk, item);
+    }
     for (index, item) in kinds() {
         match item {
             Item::Wire(_) | Item::Bus(_) => {}

@@ -56,7 +56,9 @@ fn vague(netlist: &Netlist) -> BTreeSet<String> {
 fn clear(netlist: &Netlist, vague: &BTreeSet<String>) -> Netlist {
     let is_vague = |net: &str| {
         let own = net.split_once('(').map_or("", |(_, rest)| rest);
-        vague.iter().any(|part| own.strip_prefix(part.as_str()).is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_digit())))
+        vague
+            .iter()
+            .any(|part| own.strip_prefix(part.as_str()).is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_digit())))
     };
     let mut clear = netlist.clone();
     clear.nets.retain(|net| !is_vague(net));
@@ -151,7 +153,10 @@ fn main() {
             (own, Err(_)) => {
                 row[3] += 1;
                 if verbose {
-                    println!("{name}: no netlist from KiCad; ours: {}", own.map_or_else(|why| format!("{why:#}"), |_| "read".to_owned()));
+                    println!(
+                        "{name}: no netlist from KiCad; ours: {}",
+                        own.map_or_else(|why| format!("{why:#}"), |_| "read".to_owned())
+                    );
                 }
             }
         }

@@ -156,7 +156,7 @@ impl Loader {
     fn old_number(&self, uuids: &str, root: usize) -> Option<String> {
         let (page, root) = (&self.pages[self.sheets[root].page], &self.sheets[root].uuids);
         let below = uuids.strip_prefix(root.as_str())?;
-        page.page_numbers.iter().find(|(path, _)| path == below || path == uuids).map(|(_, number)| number.clone())
+        page.numbers.iter().find(|(path, _)| path == below || path == uuids).map(|(_, number)| number.clone())
     }
 }
 
@@ -171,7 +171,12 @@ impl Design {
         let mut tops = vec![(file.clone(), None)];
         let declared: Vec<PathBuf> = project.tops.iter().map(|top| plain(&folder.join(&top.file))).collect();
         if declared.len() > 1 && declared.contains(&file) {
-            tops = declared.into_iter().enumerate().filter(|(_, file)| file.is_file()).map(|(top, file)| (file, Some(top))).collect();
+            tops = declared
+                .into_iter()
+                .enumerate()
+                .filter(|(_, file)| file.is_file())
+                .map(|(top, file)| (file, Some(top)))
+                .collect();
         }
         let mut loader = Loader { project, pages: vec![], files: HashMap::new(), sheets: vec![], notes: vec![] };
         for (file, top) in tops {
@@ -252,10 +257,10 @@ impl Design {
                 };
                 let (mut reference, unit) = from_root.or_else(own).or_else(any).unwrap_or((String::new(), symbol.unit));
                 if reference.is_empty() {
-                    reference = symbol.fields.get("Reference").to_owned();
+                    symbol.fields.get("Reference").clone_into(&mut reference);
                 }
                 if reference.is_empty() {
-                    reference = "U?".to_owned();
+                    "U?".clone_into(&mut reference);
                 }
                 sheet.symbols.push((reference, unit));
             }
@@ -331,7 +336,8 @@ impl Design {
     pub fn field(&self, sheet: usize, symbol: usize, name: &str) -> String {
         let (placed, _) = self.symbol(sheet, symbol);
         let changed = self.variant_of(&placed.instances, &self.sheets[sheet].uuids);
-        let changed = changed.and_then(|variant| variant.fields.iter().find(|(own, _)| own == name)).map(|(_, text)| text.as_str());
+        let changed =
+            changed.and_then(|variant| variant.fields.iter().find(|(own, _)| own == name)).map(|(_, text)| text.as_str());
         self.shown(Scope::Symbol(sheet, symbol), changed.unwrap_or_else(|| placed.fields.get(name)))
     }
 
@@ -376,7 +382,8 @@ impl Design {
         let mut found = None;
         for (index, sheet) in self.sheets.iter().enumerate() {
             for (symbol, placed) in self.pages[sheet.page].symbols.iter().enumerate() {
-                let by_uuid = placed.uuid.eq_ignore_ascii_case(uuid) && (above.is_empty() || sheet.uuids.eq_ignore_ascii_case(above));
+                let by_uuid =
+                    placed.uuid.eq_ignore_ascii_case(uuid) && (above.is_empty() || sheet.uuids.eq_ignore_ascii_case(above));
                 if by_uuid || sheet.symbols[symbol].0 == place {
                     found = Some((index, symbol));
                 }
@@ -402,7 +409,7 @@ impl Design {
             "UNIT" => self.project.unit_name(self.sheets[sheet].symbols[symbol].1),
             "SYMBOL_LIBRARY" => library_name.to_owned(),
             "SYMBOL_NAME" => own_name.to_owned(),
-            "SYMBOL_DESCRIPTION" => library.map(|library| library.description.clone()).unwrap_or_default(),
+            "SYMBOL_DESCRIPTION" => library.map_or_default(|library| library.description.clone()),
             "FOOTPRINT_LIBRARY" => footprint().split(':').next().unwrap_or_default().to_owned(),
             "FOOTPRINT_NAME" => footprint().split(':').nth(1).unwrap_or_default().to_owned(),
             _ => return None,
@@ -437,7 +444,9 @@ impl Design {
         }
         let file = |path: Option<&std::ffi::OsStr>| path.unwrap_or_default().to_string_lossy().into_owned();
         match name {
-            "SHEETNAME" => Some(self.project.tops.get(sheet.drawn).map_or_else(|| "Root".to_owned(), |top: &Top| top.name.clone())),
+            "SHEETNAME" => {
+                Some(self.project.tops.get(sheet.drawn).map_or_else(|| "Root".to_owned(), |top: &Top| top.name.clone()))
+            }
             "FILENAME" => Some(file(self.file.file_name())),
             "FILEPATH" => Some(file(Some(self.file.as_os_str()))),
             "VARIANT" | "VARIANTNAME" => Some(self.variant.clone().unwrap_or_default()),
@@ -458,8 +467,8 @@ impl Loader {
         let uuid = own.filter(|uuid| !is_nil(uuid)).unwrap_or_else(|| self.pages[page].uuid.clone());
         // the first files had no identifier for the root
         let uuid = if uuid.is_empty() { "root".to_owned() } else { uuid };
-        let numbers = &self.pages[page].page_numbers;
-        let number = numbers.iter().find(|(path, _)| path.is_empty()).map(|(_, number)| number.clone()).unwrap_or_default();
+        let numbers = &self.pages[page].numbers;
+        let number = numbers.iter().find(|(path, _)| path.is_empty()).map_or_default(|(_, number)| number.clone());
         self.sheets.push(Sheet {
             page,
             parent: None,

@@ -1,6 +1,7 @@
 //! Reads the copper out of a `.kicad_pcb`: tracks, arcs, vias, pads, filled zones and drawings on copper.
 use crate::geometry::{Bounds, Point, Shape, arc, bezier};
 use crate::layout::{Copper, CopperKind, Footprint, Layout, Pad};
+use crate::netlist::{Component, Netlist, Pin, function_name, natural_key, without_pad};
 use crate::sexpr::{self, Node};
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
@@ -44,6 +45,8 @@ pub struct Pcb {
     pub items: Vec<Item>,
     pub layout: Layout,
     pub layer_names: Vec<String>,
+    /// The footprints, with what their pads say about pins and nets.
+    parts: Vec<Component>,
     /// Texts drawn on copper.
     texts: usize,
     /// Things that were not understood or limit the comparison.
@@ -83,6 +86,26 @@ impl Pcb {
         }
         pcb.items.retain(|item| item.layers != 0 && item.bounds().is_some());
         Ok(pcb)
+    }
+
+    /// What the board says about its parts, for a project without a schematic.
+    pub fn netlist(&self) -> Netlist {
+        // holes and logos that nobody has numbered are "REF**"
+        let has_name = |part: &&Component| !part.reference.is_empty() && !part.reference.contains('*');
+        let mut nets: BTreeMap<String, Vec<(usize, Pin)>> = BTreeMap::new();
+        let mut components: Vec<Component> = self.parts.iter().filter(has_name).cloned().collect();
+        for (index, part) in components.iter_mut().enumerate() {
+            let (on_net, alone): (Vec<Pin>, Vec<Pin>) =
+                std::mem::take(&mut part.pins).into_iter().partition(|pin| pin.net.is_some());
+            part.pins = alone;
+            for pin in on_net {
+                nets.entry(pin.net.clone().unwrap_or_default()).or_default().push((index, pin));
+            }
+        }
+        let mut nets: Vec<_> = nets.into_iter().collect();
+        nets.sort_by_cached_key(|(name, _)| natural_key(name));
+        let notes = vec!["there is no schematic: parts, pins and nets are those of the board file".to_owned()];
+        Netlist { notes, ..Netlist::assemble(components, nets) }
     }
 
     /// All copper except the pads, for drawing.
@@ -241,17 +264,31 @@ impl Reader {
     /// Returns how many of its zones are unfilled.
     fn footprint(&self, node: Node, pcb: &mut Pcb) -> usize {
         let place = Place::of(node);
-        let old_style = || node.children("fp_text").find(|text| text.arg(0) == Some("reference"))?.arg(1);
+        let old_style = |kind: &str| node.children("fp_text").find(|text| text.arg(0) == Some(kind))?.arg(1);
         let property = |name: &str| node.children("property").find(|p| p.arg(0) == Some(name)).and_then(|p| p.arg(1));
-        let reference = property("Reference").or_else(old_style).unwrap_or_default();
+        let reference = property("Reference").or_else(|| old_style("reference")).unwrap_or_default();
+        let value = property("Value").or_else(|| old_style("value")).unwrap_or_default();
         let index = pcb.layout.footprints.len();
         pcb.layout.footprints.push(Footprint {
             reference: reference.to_owned(),
-            value: property("Value").unwrap_or_default().to_owned(),
+            value: value.to_owned(),
             x: place.at.x,
             y: place.at.y,
             degrees: place.degrees,
             back: node.text("layer") == Some("B.Cu"),
+        });
+        let fields = node.children("property").filter_map(|property| Some((property.arg(0)?, property.arg(1)?)));
+        let fields = fields.filter(|(name, text)| !matches!(*name, "Reference" | "Value") && !text.is_empty());
+        let mut words = node.children("attr").flat_map(Node::args).filter_map(Node::as_atom);
+        pcb.parts.push(Component {
+            reference: reference.to_owned(),
+            value: if value == "~" { String::new() } else { value.to_owned() },
+            footprint: node.arg(0).unwrap_or_default().to_owned(),
+            symbol: ":".to_owned(),
+            description: property("Description").or(node.text("descr")).unwrap_or_default().to_owned(),
+            fields: fields.map(|(name, text)| (name.to_owned(), text.to_owned())).collect(),
+            fitted: !words.any(|word| word == "dnp"),
+            pins: Vec::new(),
         });
         let net_tie = node.child("net_tie_pad_groups").is_some().then_some(index);
         let mut unfilled = 0;
@@ -306,6 +343,16 @@ impl Reader {
             layers: names(&self.layers, layers),
             net: Some(item.net.clone()).filter(|net| !net.is_empty()),
         });
+        let number = node.arg(0).unwrap_or_default();
+        if let Some(part) = pcb.parts.last_mut().filter(|_| !number.is_empty()) {
+            let function = node.text("pinfunction").unwrap_or_default();
+            part.pins.push(Pin {
+                number: number.to_owned(),
+                function: function_name(without_pad(function, number)),
+                kind: node.text("pintype").unwrap_or_default().trim_end_matches("+no_connect").to_owned(),
+                net: Some(item.net.clone()).filter(|net| !net.is_empty()),
+            });
+        }
         pcb.items.push(item);
     }
 

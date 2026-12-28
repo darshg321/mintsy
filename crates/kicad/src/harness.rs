@@ -1,4 +1,5 @@
 //! `boards/<name>/board.toml`: which project, which firmware, what is plugged in and how it is wired.
+use crate::find::{Found, find};
 use anyhow::{Context, Result, bail};
 use board::Program;
 use library::models;
@@ -10,8 +11,11 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Default)]
 pub struct Harness {
     pub name: String,
+    /// Empty for a board file without a schematic.
     pub schematic: PathBuf,
     pub pcb: PathBuf,
+    /// Only a project, without a harness file.
+    pub is_bare: bool,
     /// The program of a board with one processor, whichever that is.
     pub firmware: Option<PathBuf>,
     /// By processor.
@@ -99,20 +103,11 @@ enum Ends {
 }
 
 impl Harness {
-    /// Loads a harness file, a directory holding `board.toml`, or a bare `KiCad` project.
+    /// Loads a harness file, any file of a `KiCad` project, or the folder either is in.
     pub fn load(path: &Path) -> Result<Self> {
-        if path.is_dir() {
-            return Self::load(&path.join("board.toml"));
-        }
-        match path.extension().and_then(|extension| extension.to_str()) {
-            Some("toml") => Self::read(path, 0),
-            Some("kicad_sch" | "kicad_pro" | "kicad_pcb" | "net") => {
-                let schematic =
-                    if path.extension().is_some_and(|e| e == "net") { path.to_owned() } else { path.with_extension("kicad_sch") };
-                let name = stem(path);
-                Ok(Self { name, pcb: path.with_extension("kicad_pcb"), schematic, ..Self::default() })
-            }
-            _ => bail!("{} is neither a board.toml nor a KiCad project", path.display()),
+        match find(path)? {
+            Found::Harness(path) => Self::read(&path, 0),
+            Found::Project { name, schematic, pcb } => Ok(Self { name, schematic, pcb, is_bare: true, ..Self::default() }),
         }
     }
 
@@ -136,11 +131,11 @@ impl Harness {
             harness.schematic = place(schematic);
             harness.pcb = harness.schematic.with_extension("kicad_pcb");
         }
-        if harness.schematic.as_os_str().is_empty() {
-            bail!("[board] needs a schematic");
-        }
         if let Some(pcb) = &file.board.pcb {
             harness.pcb = place(pcb);
+        }
+        if harness.schematic.as_os_str().is_empty() && harness.pcb.as_os_str().is_empty() {
+            bail!("[board] needs a schematic, or a pcb if there is no schematic");
         }
         if let Some(firmware) = &file.board.firmware {
             harness.firmware = Some(place(firmware));
@@ -260,6 +255,8 @@ mod tests {
     fn explains_mistakes() {
         let parse = |text: &str| format!("{:#}", Harness::parse(text, Path::new("board.toml"), 0).unwrap_err());
         assert!(parse("[board]").contains("needs a schematic"));
+        let only_board = Harness::parse("[board]\npcb = \"a.kicad_pcb\"", Path::new("/x/board.toml"), 0).unwrap();
+        assert_eq!((only_board.pcb.as_path(), only_board.schematic.as_os_str().len()), (Path::new("/x/a.kicad_pcb"), 0));
         assert!(parse("[board]\nschematic = \"a\"\n[plugs.X]\nmodel = \"Toaster\"").contains("not a plug-in model"));
         assert!(parse(&MAIN.replace("GND = ", "GROUND = ")).contains("has no wire GROUND"));
         assert!(parse(&MAIN.replace("wires = ", "wire = ")).contains("unknown field `wire`"));

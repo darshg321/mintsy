@@ -30,7 +30,7 @@ pub struct Page {
     pub areas: Vec<Area>,
     pub aliases: Vec<(String, Vec<String>)>,
     /// Page numbers of all sheets, in the root page of older files: path and number.
-    pub page_numbers: Vec<(String, String)>,
+    pub numbers: Vec<(String, String)>,
     /// References of all symbols, in the root page of files before `KiCad` 7. The path ends with the symbol.
     pub references: Vec<(Instance, [String; 2])>,
     pub notes: Vec<String>,
@@ -84,7 +84,9 @@ impl Pin {
 
     /// Name and electrical type of the function somebody has chosen for it on the page, or its own.
     pub fn function<'a>(&'a self, placed: &'a Placed) -> (&'a str, &'a str) {
-        let Some(chosen) = placed.alternates.get(&self.number).filter(|name| !name.is_empty()) else { return (&self.name, &self.kind) };
+        let Some(chosen) = placed.alternates.get(&self.number).filter(|name| !name.is_empty()) else {
+            return (&self.name, &self.kind);
+        };
         let kind = self.alternates.iter().find(|(name, _)| name == chosen).map_or("", |(_, kind)| kind.as_str());
         (chosen, kind)
     }
@@ -197,9 +199,7 @@ pub struct Area {
 }
 
 fn coordinate(node: Node, index: usize) -> Result<i32> {
-    let Some(millimetres) = node.number(index) else {
-        bail!("line {}: '{}' needs numbers", node.line(), node.name())
-    };
+    let Some(millimetres) = node.number(index) else { bail!("line {}: '{}' needs numbers", node.line(), node.name()) };
     Ok((millimetres * 10_000.0).round() as i32)
 }
 
@@ -332,7 +332,7 @@ impl Reader {
                         number: self.plain(item.text("number").unwrap_or_default()).to_owned(),
                         name: self.plain(item.text("name").unwrap_or_default()).to_owned(),
                         // KiCad 6 renamed it
-                        kind: item.arg(0).map(|kind| if kind == "unconnected" { "no_connect" } else { kind }).map(owned_str).unwrap_or_default(),
+                        kind: owned(item.arg(0).map(|kind| if kind == "unconnected" { "no_connect" } else { kind })),
                         hidden: item.flag("hide") == Some(true),
                         at: place,
                         unit,
@@ -385,7 +385,7 @@ impl Reader {
             attributes,
             fields: self.fields(node, &SYMBOL_FIELDS),
             alternates: BTreeMap::new(),
-            instances: self.instances(node, attributes),
+            instances: Self::instances(node, attributes),
         };
         for pin in node.children("pin") {
             if let (Some(number), Some(function)) = (pin.arg(0), pin.text("alternate")) {
@@ -393,7 +393,7 @@ impl Reader {
             }
         }
         // some versions of the development of KiCad 7 wrote value and footprint here
-        let places = node.children("instances").flat_map(|all| all.args()).flat_map(|project| project.args());
+        let places = node.children("instances").flat_map(Node::args).flat_map(Node::args);
         for place in places.filter(|place| place.is_list()).chain(node.child("default_instance")) {
             for (name, field) in [("value", "Value"), ("footprint", "Footprint")] {
                 if let Some(text) = place.text(name) {
@@ -404,18 +404,20 @@ impl Reader {
         Ok(placed)
     }
 
-    fn instances(&self, node: Node, attributes: Attributes) -> Vec<Instance> {
-        let projects = node.children("instances").flat_map(|all| all.args()).filter(|project| project.is_list());
+    fn instances(node: Node, attributes: Attributes) -> Vec<Instance> {
+        let projects = node.children("instances").flat_map(Node::args).filter(|project| project.is_list());
         projects
             .flat_map(|project| {
                 let name = project.arg(0).unwrap_or_default();
-                project.children("path").map(move |place| Instance { project: name.to_owned(), ..self.instance(place, attributes) })
+                project
+                    .children("path")
+                    .map(move |place| Instance { project: name.to_owned(), ..Self::instance(place, attributes) })
             })
             .collect()
     }
 
     /// `(path "/uuid" (reference "R1") (unit 1))`, or with a page number for a sheet.
-    fn instance(&self, node: Node, attributes: Attributes) -> Instance {
+    fn instance(node: Node, attributes: Attributes) -> Instance {
         let variant = |node: Node| Variant {
             name: owned(node.text("name")),
             attributes: Attributes {
@@ -451,9 +453,7 @@ impl Reader {
             bail!("line {}: a sheet without the name of its file", node.line());
         }
         let attributes = Self::attributes(node);
-        let pin = |pin: Node| {
-            Ok(SheetPin { name: owned(pin.arg(0)), at: at(pin)?, is_output: pin.arg(1) == Some("output") })
-        };
+        let pin = |pin: Node| Ok(SheetPin { name: owned(pin.arg(0)), at: at(pin)?, is_output: pin.arg(1) == Some("output") });
         Ok(Sheet {
             uuid: owned(node.text("uuid")).to_ascii_lowercase(),
             at: at(node)?,
@@ -462,7 +462,7 @@ impl Reader {
             fields,
             attributes,
             pins: node.children("pin").map(pin).collect::<Result<_>>()?,
-            instances: self.instances(node, attributes),
+            instances: Self::instances(node, attributes),
         })
     }
 }
@@ -473,7 +473,11 @@ fn owned_str(text: &str) -> String {
 
 fn group(node: Node) -> Vec<String> {
     // the first word of a group is a pin like the others
-    std::iter::once(node.name()).chain(node.args().filter_map(Node::as_atom)).filter(|pin| !pin.is_empty()).map(str::to_owned).collect()
+    std::iter::once(node.name())
+        .chain(node.args().filter_map(Node::as_atom))
+        .filter(|pin| !pin.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 impl Page {
@@ -488,7 +492,9 @@ impl Page {
         let mut page = Self { version, uuid: owned(root.text("uuid")).to_ascii_lowercase(), ..Self::default() };
         if version > NEWEST {
             let by = root.text("generator_version").map_or(String::new(), |version| format!(" by KiCad {version}"));
-            page.notes.push(format!("written{by} in a newer format ({version}) than BoardSim knows ({NEWEST}); what is new in it is not seen"));
+            page.notes.push(format!(
+                "written{by} in a newer format ({version}) than BoardSim knows ({NEWEST}); what is new in it is not seen"
+            ));
         } else if version < OLDEST {
             page.notes.push(format!("written in the format {version}, from before KiCad 6; open and save it with a newer KiCad if something is missing"));
         }
@@ -527,11 +533,13 @@ impl Page {
                 }
                 "sheet_instances" => {
                     let number = |node: Node| (path(node.arg(0).unwrap_or_default()), owned(node.text("page")));
-                    page.page_numbers = node.children("path").map(number).collect();
+                    page.numbers = node.children("path").map(number).collect();
                 }
                 "symbol_instances" => {
-                    let texts = |node: Node| ["value", "footprint"].map(|name| reader.plain(node.text(name).unwrap_or_default()).to_owned());
-                    let instance = |node: Node| (reader.instance(node, Attributes::default()), texts(node));
+                    let texts = |node: Node| {
+                        ["value", "footprint"].map(|name| reader.plain(node.text(name).unwrap_or_default()).to_owned())
+                    };
+                    let instance = |node: Node| (Reader::instance(node, Attributes::default()), texts(node));
                     page.references = node.children("path").map(instance).collect();
                 }
                 _ => {}
@@ -578,10 +586,10 @@ impl Page {
 
 impl Placed {
     /// Where a point of its drawing is on the page.
-    pub fn place(&self, (x, y): Point) -> Point {
-        let turned = |a: i32, b: i32| a.saturating_mul(x).saturating_add(b.saturating_mul(y));
-        let [a, b, c, d] = self.matrix;
-        (self.at.0.saturating_add(turned(a, b)), self.at.1.saturating_add(turned(c, d)))
+    pub fn place(&self, own: Point) -> Point {
+        let turned = |x: i32, y: i32| x.saturating_mul(own.0).saturating_add(y.saturating_mul(own.1));
+        let [x_by_x, x_by_y, y_by_x, y_by_y] = self.matrix;
+        (self.at.0.saturating_add(turned(x_by_x, x_by_y)), self.at.1.saturating_add(turned(y_by_x, y_by_y)))
     }
 }
 

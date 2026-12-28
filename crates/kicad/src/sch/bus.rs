@@ -166,7 +166,8 @@ mod tests {
         assert_eq!(names("{A ~{B} C[0..1]}"), ["A", "~{B}", "C0", "C1"]);
         assert_eq!(names("MEM{SPI,X}"), ["MEM.SCK", "MEM.CS0", "MEM.CS1", "MEM.X"]);
         assert_eq!(names("B{IN{slash}OUT}"), ["B.IN{slash}OUT"]);
-        for net in ["D3", "~{RESET}", "D[3]", "D[1..1]", "A{slash}B", "D[1..x]", "D[1..2]X", "X{A", "D[0..99999999]", "A B[0..1]"] {
+        for net in ["D3", "~{RESET}", "D[3]", "D[1..1]", "A{slash}B", "D[1..x]", "D[1..2]X", "X{A", "D[0..99999999]", "A B[0..1]"]
+        {
             assert_eq!(Bus::parse(net, &Aliases::new()), None, "{net}");
         }
     }

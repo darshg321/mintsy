@@ -229,12 +229,13 @@ impl Net<'_> {
             let bus = from_bus.get(&self.on_sheet.find(index)).filter(|_| driver.rank < Rank::GlobalPower);
             let name = bus.cloned().unwrap_or_else(|| self.full_name(island, driver.rank, &driver.name));
             let merit = self.merit(island, &driver, name);
-            match best.get_mut(&net) {
-                Some(best) => *best = merit.min(best.clone()),
-                None => {
-                    best.insert(net, merit);
-                    order.push(net);
+            if let Some(best) = best.get_mut(&net) {
+                if merit < *best {
+                    *best = merit;
                 }
+            } else {
+                best.insert(net, merit);
+                order.push(net);
             }
             nets.push(Some(net));
         }
@@ -275,7 +276,7 @@ fn number(best: &mut HashMap<usize, Merit>, order: &[usize]) {
         let Some((Reverse(rank), _, name)) = best.get_mut(net) else { continue };
         let Some(count) = uses.get_mut(name.as_str()).filter(|count| *rank <= Rank::SheetPin && **count > 1) else { continue };
         *count -= 1;
-        let free = (1..).map(|number| format!("{name}_{number}")).find(|name| !taken.contains(name));
+        let free = (1..=taken.len() + 1).map(|number| format!("{name}_{number}")).find(|name| !taken.contains(name));
         if let Some(free) = free {
             taken.insert(free.clone());
             *name = free;

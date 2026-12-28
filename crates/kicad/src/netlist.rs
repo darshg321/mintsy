@@ -61,8 +61,7 @@ impl Netlist {
             let pins = net.children("node").filter_map(|node| {
                 let (reference, number) = (node.text("ref")?, node.text("pin")?);
                 let exported = node.text("pinfunction").unwrap_or_default();
-                // KiCad 9 and later export "PA5" on pad 21 as "PA5_21"
-                let function = exported.strip_suffix(number).and_then(|name| name.strip_suffix('_')).unwrap_or(exported);
+                let function = without_pad(exported, number);
                 let kind = node.text("pintype").unwrap_or_default().trim_end_matches("+no_connect").to_owned();
                 let pin = Pin { number: number.to_owned(), function: function_name(function), kind, net: None };
                 Some((*index.get(reference)?, pin))
@@ -128,6 +127,11 @@ fn component(node: sexpr::Node) -> Component {
     }
 }
 
+/// `KiCad` 9 and later export "PA5" on pad 21 as "`PA5_21`".
+pub fn without_pad<'a>(exported: &'a str, number: &str) -> &'a str {
+    exported.strip_suffix(number).and_then(|name| name.strip_suffix('_')).unwrap_or(exported)
+}
+
 /// Name of a pin as people read it.
 pub fn function_name(name: &str) -> String {
     let name = name.replace("{slash}", "/");
@@ -187,9 +191,7 @@ pub(crate) mod tests {
         for (exported, pad, name) in
             [("VCAP_1_31", "31", "VCAP_1"), ("VCAP_1", "31", "VCAP_1"), ("PC1", "1", "PC1"), ("CS{slash}DAT3_2", "2", "CS/DAT3")]
         {
-            let text = SAMPLE.replace("SDI_3", exported).replace("(pin \"3\")", &format!("(pin \"{pad}\")"));
-            let netlist = Netlist::parse(&text).unwrap();
-            assert!(netlist.components[3].pins.iter().any(|pin| pin.number == pad && pin.function == name), "{exported}");
+            assert_eq!(function_name(without_pad(exported, pad)), name);
         }
     }
 
