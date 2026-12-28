@@ -6,6 +6,8 @@ contrast of every theme, valid HTML (with html5lib, if it is there), the weight 
 nothing that jumps while loading, no errors, everything readable without scripts, and what can be reached with the keyboard.
 """
 import gzip
+import html
+import json
 import re
 import sys
 import time
@@ -100,6 +102,22 @@ def links():
         if file.is_file() and file not in used and file not in read and file.relative_to(SITE).parts[0] != "try":
             wrong(file.relative_to(SITE), "nothing leads here")
     return read
+
+
+def commands():
+    """Whether everything that the pages tell people to type exists in the program (data/words.json), with the options that are named."""
+    known = {one["name"]: one["usage"] for one in json.loads((build.HERE / "data/words.json").read_text())}
+    own = {"open", "run", "page", "mcp", "help"}
+    for file in pages():
+        for block in re.findall(r"<(?:pre|code)[^>]*>(.*?)</(?:pre|code)>", file.read_text(), re.S):
+            for line in re.findall(r"(?:^|\$ )boardsim ([a-z].*)$", re.sub(r"<[^>]+>", "", html.unescape(block)), re.M):
+                words = line.split(" -- ")[0].split()
+                name = next((name for name in (" ".join(words[:2]), words[0]) if name in known or name in own), None)
+                if name is None:
+                    wrong(file.relative_to(SITE), f"there is no command: boardsim {line}")
+                for option in re.findall(r"--([a-z_-]+)", " ".join(words)) if name in known and name not in own else ():
+                    if f"--{option.replace('-', '_')}" not in known[name] and option not in ("json", "on"):
+                        wrong(file.relative_to(SITE), f"boardsim {name} has no --{option}")
 
 
 def light(colour):
@@ -203,6 +221,7 @@ def weight():
 
 if __name__ == "__main__":
     links()
+    commands()
     colours()
     valid()
     weight()
