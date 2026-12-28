@@ -1,5 +1,6 @@
 //! Flags, adders and shifters.
 
+use crate::Arch;
 use crate::cpu::Cpu;
 use crate::op::{ASR, LSL, LSR, ROR};
 
@@ -41,7 +42,7 @@ pub(crate) fn ror(value: u32, amount: u32) -> (u32, bool) {
     (result, result >> 31 != 0)
 }
 
-impl Cpu {
+impl<A: Arch> Cpu<A> {
     #[inline(always)]
     pub(crate) fn set_nz(&mut self, result: u32) {
         self.n = result;

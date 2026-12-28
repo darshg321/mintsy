@@ -177,7 +177,7 @@ pub(crate) fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
         family: Family::read(&params),
         text: serde_json::from_value(params.get("cells")?.clone()).ok()?,
         schmitt: flag("schmitt"),
-        two_supplies: flag("two_supplies"),
+        two_supplies: flag("two_supplies") || ["VCCA", "VCCB"].iter().all(|name| spec.pins.iter().any(|pin| pin.name == *name)),
         nodes: Vec::new(),
         cells: Vec::new(),
         first_pin: 0,

@@ -7,6 +7,7 @@
 
 #![allow(clippy::enum_glob_use)] // a decoder is a table of kinds
 
+use crate::Arch;
 use crate::decode32;
 use crate::op::{FLAG0, FLAG1, Kind, Op};
 
@@ -22,6 +23,49 @@ pub(crate) fn decode(first: u16, second: Option<u16>) -> Op {
         op = Op { kind: Kind::WriteSp, imm: raw, ..op };
     }
     op
+}
+
+/// `decode` for one architecture.
+pub(crate) fn decode_for<A: Arch>(first: u16, second: Option<u16>) -> Op {
+    if !A::V6M {
+        let op = decode(first, second);
+        return if A::DSP || !needs_dsp(op.kind) { op } else { Op { a: op.a, ..Op::UNDEFINED } };
+    }
+    let raw = (u32::from(first) << 16) | u32::from(second.unwrap_or(0));
+    if !in_v6m(raw) {
+        return Op { a: decode_raw(raw).a, ..Op::UNDEFINED };
+    }
+    let mut op = decode(first, second);
+    if op.kind == Kind::Nop && op.len() == 4 {
+        op.imm = 2; // barriers take three cycles
+    }
+    op
+}
+
+/// Instructions that only the DSP extension has (DDI 0403E, A5.3 marks them v7E-M).
+const fn needs_dsp(kind: Kind) -> bool {
+    matches!(kind, Kind::Dsp | Kind::Pkhbt | Kind::Pkhtb | Kind::Sxtab | Kind::Sxtah | Kind::Uxtab | Kind::Uxtah)
+}
+
+/// Whether ARMv6-M has this encoding (DDI 0419E, A5). Its CPU treats the ones that ARMv7-M added as undefined.
+const fn in_v6m(raw: u32) -> bool {
+    let first = raw >> 16;
+    match first >> 11 {
+        // BL; MSR; MRS, DSB, DMB, ISB
+        0b11110 => {
+            raw & 0xD000 == 0xD000
+                || first & 0xFFF0 == 0xF380
+                || first == 0xF3BF && matches!((raw >> 4) & 0xF, 4..=6)
+                || first == 0xF3EF
+        }
+        0b11101 | 0b11111 => false,
+        0b10110 | 0b10111 => {
+            !matches!((first >> 8) & 15, 1 | 3 | 9 | 11) // CBZ, CBNZ
+            && !(first >> 8 == 0xBF && first & 15 != 0) // IT
+            && !(first >> 5 == 0xB66 >> 1 && first & 0xF != 2)
+        } // CPS takes only PRIMASK
+        _ => true,
+    }
 }
 
 /// First halfword in the top half, whatever the length.
