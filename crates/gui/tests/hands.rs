@@ -655,9 +655,13 @@ fn a_new_board_is_asked_for_its_folder_and_comes_back_as_it_was_left() {
     bench.app_mut().choose(Some(Thing::part("U2")));
     bench.key(CTRL, Key::L);
     bench.key(Modifiers::NONE, Key::Plus);
+    bench.app_mut().stage.highlight = Some("/BUTTON".into());
+    bench.pass(20);
     let scale = bench.app().stage.view.place.unwrap().scale;
     let view = wanted.join("view.toml");
-    let is_kept = |_: &App| std::fs::read_to_string(&view).is_ok_and(|text| text.contains("U2") && text.contains("place"));
+    let is_kept = |_: &App| {
+        std::fs::read_to_string(&view).is_ok_and(|text| ["U2", "place", "BUTTON"].iter().all(|word| text.contains(word)))
+    };
     bench.wait("the view to be kept", is_kept);
     drop(bench);
 
@@ -669,7 +673,7 @@ fn a_new_board_is_asked_for_its_folder_and_comes_back_as_it_was_left() {
     bench.wait("the board", |app| app.board.is_some());
     let app = bench.app();
     assert!(app.docks.left && app.docks.layers && app.docks.right);
-    assert_eq!(app.chosen, Some(Thing::part("U2")));
+    assert_eq!((&app.chosen, app.stage.highlight.as_deref()), (&Some(Thing::part("U2")), Some("/BUTTON")));
     assert!((app.stage.view.place.unwrap().scale - scale).abs() < 0.1);
     drop(bench);
     let _ = (std::fs::remove_dir_all(source), std::fs::remove_dir_all(place));

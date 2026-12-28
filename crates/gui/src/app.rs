@@ -446,7 +446,6 @@ impl App {
             if is_other {
                 self.look_again(board);
             }
-            self.stage.recall(&board.name, self.looks.get("layers"));
             self.link.ignore(self.looks.get("ignored").as_array().cloned().unwrap_or_default());
             self.start.is_open = false;
             let is_there = |thing: &Thing| match thing {

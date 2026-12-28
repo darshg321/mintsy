@@ -62,8 +62,6 @@ pub struct Stage {
     /// The part under the mouse, by its place in the picture.
     pointed: Option<usize>,
     pub layers: Layers,
-    /// The board whose layers these are.
-    layers_of: String,
     /// A net that stays bright whatever else is chosen.
     pub highlight: Option<String>,
     /// Measuring, while the ruler is out.
@@ -489,13 +487,10 @@ impl Stage {
         let net = net.map(|net| board.net_name(net).to_owned()).or(chosen);
         self.highlight = net.filter(|net| Some(net) != self.highlight.as_ref());
     }
-    /// The layers of a board that was looked at before.
-    pub fn recall(&mut self, board: &str, layers: &Value) {
-        if self.layers_of != board {
-            board.clone_into(&mut self.layers_of);
-            self.layers = Layers::read(layers);
-            (self.highlight, self.ruler, self.zero) = (None, None, None);
-        }
+    /// The layers of a board that was looked at before. Nothing is left of the last one.
+    pub fn recall(&mut self, layers: &Value) {
+        self.layers = Layers::read(layers);
+        (self.highlight, self.ruler, self.zero) = (None, None, None);
     }
 
     /// The net or part under the mouse, with its voltage, as a probe would show it.

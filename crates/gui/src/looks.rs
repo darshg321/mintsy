@@ -70,6 +70,7 @@ impl App {
     /// Everything as it was when this project was looked at last.
     pub fn look_again(&mut self, board: &Board) {
         self.looks = Looks::of(board);
+        self.stage.recall(self.looks.get("layers"));
         let looks = &self.looks;
         let is = |key: &str| looks.get(key) == true;
         let text = |key: &str| looks.get(key).as_str();
