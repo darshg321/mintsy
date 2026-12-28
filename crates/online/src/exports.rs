@@ -76,6 +76,10 @@ impl Simulation {
         let home = Path::new(if keep { KEPT } else { "/tmp" });
         Ok(crate::bring::bring(home, name, files)?.display().to_string())
     }
+    /// Messages for another worker, which does what takes long and answers in the place of this one.
+    pub fn aside(&mut self) -> Vec<Uint8Array> {
+        packed(self.0.aside(&[Path::new(KEPT), Path::new("/tmp")]))
+    }
     /// Files for the visitor.
     pub fn gifts(&mut self) -> Vec<Gift> {
         self.0.gifts().into_iter().map(|(file, purpose)| Gift { file, purpose }).collect()

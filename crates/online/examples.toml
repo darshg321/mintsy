@@ -5,4 +5,4 @@
 name = "demo"
 folder = "boards/demo"
 title = "Demo board"
-about = "A display, a sensor, a knob, buttons and lights. Its processor runs the real program."
+about = "A display with a small game, a sensor, a knob, buttons and lights."

@@ -49,6 +49,8 @@ function go() {
   const wait = attempt(() => simulation.turn(TURN));
   if (!simulation) return;
   send(simulation.take());
+  const aside = simulation.aside();
+  if (aside.length) postMessage({ aside }, aside.map(bytes => bytes.buffer));
   for (const gift of simulation.gifts()) {
     say({ gift: { name: gift.name(), purpose: gift.purpose(), bytes: gift.bytes() } });
     gift.free();
@@ -59,9 +61,19 @@ function go() {
   else timer = setTimeout(go, wait);
 }
 
-async function start({ program, keep }) {
+/** One order for a worker of its own: it gets the files, answers, and tells what it has written. */
+function do_aside(messages) {
+  attempt(() => messages.forEach(message => simulation.order(message)));
+  if (!simulation) return;
+  send(simulation.files());
+  send(simulation.take());
+  say({ done: true });
+}
+
+async function start({ program, keep, aside }) {
   await init({ module_or_path: program });
   simulation = new Simulation();
+  if (aside) return do_aside(aside);
   if (!keep) return say({ ready: true });
   try {
     // only one tab of this page at a time writes files

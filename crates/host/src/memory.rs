@@ -598,24 +598,29 @@ pub fn changes(folders: &[&Path]) -> Vec<(PathBuf, Change)> {
     let mut tree = tree();
     let changed = std::mem::take(&mut tree.changed);
     let kept = changed.into_iter().filter(|(path, _)| folders.iter().any(|folder| path.starts_with(folder)));
-    let now = |(path, news): (PathBuf, News)| {
-        let change = match tree.entries.get(&path) {
-            None => Change::Gone,
-            Some(Node::Folder(_)) => Change::Folder,
-            Some(Node::File(contents)) => {
-                let contents = lock(contents);
-                let wanted = contents.pieces.iter().filter(|(number, _)| news.all || news.pieces.contains(number));
-                Change::File {
-                    new: news.all,
-                    length: contents.length,
-                    saved: since_1970(contents.saved),
-                    pieces: wanted.map(|(number, piece)| (*number, piece.to_vec())).collect(),
-                }
-            }
-        };
+    kept.map(|(path, news)| {
+        let change = tree.entries.get(&path).map_or(Change::Gone, |node| tell(node, &news));
         (path, change)
-    };
-    kept.map(now).collect()
+    })
+    .collect()
+}
+fn tell(node: &Node, news: &News) -> Change {
+    let Node::File(contents) = node else { return Change::Folder };
+    let contents = lock(contents);
+    let wanted = contents.pieces.iter().filter(|(number, _)| news.all || news.pieces.contains(number));
+    Change::File {
+        new: news.all,
+        length: contents.length,
+        saved: since_1970(contents.saved),
+        pieces: wanted.map(|(number, piece)| (*number, piece.to_vec())).collect(),
+    }
+}
+
+/// Everything in these folders, as if it were new.
+pub fn everything(folders: &[&Path]) -> Vec<(PathBuf, Change)> {
+    let tree = tree();
+    let entries = tree.entries.iter().filter(|(path, _)| folders.iter().any(|folder| path.starts_with(folder)));
+    entries.map(|(path, node)| (path.clone(), tell(node, &News { all: true, ..News::default() }))).collect()
 }
 
 /// Does what `changes` of another program, or of this one before the page was opened again, has told. It is not a change.

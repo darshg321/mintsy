@@ -3,13 +3,14 @@
 //
 // After # in the address: example=NAME opens one of examples/, and embed leaves out what is only for a page of its own.
 import init, { about, board, crashed, hear, note, open_board, open_window, picked, project } from "./program.js";
+import { pack, unpack } from "./parcel.js";
 
 const asked = new URLSearchParams(location.hash.slice(1));
 /** Shown small on another page: nothing is kept, and an example starts as new every time. */
 const embedded = window.parent !== window || asked.has("embed");
 const $ = id => document.getElementById(id);
 const canvas = $("window");
-let has_window = false;
+let program, has_window = false;
 
 function say(text, more, share) {
   $("says").textContent = text;
@@ -58,7 +59,26 @@ worker.onmessage = ({ data }) => {
     brought.get(data.brought)(data);
     brought.delete(data.brought);
   } else if (data.gift) give(data.gift);
+  else if (data.aside) do_aside(data.aside);
 };
+
+/** What takes seconds has a worker of its own, which ends with it. Files that it writes go to the first one. */
+function do_aside(messages) {
+  const { ask } = unpack(messages.at(-1)).head;
+  const helper = new Worker(new URL("worker.js", import.meta.url), { type: "module" });
+  const end = why => {
+    helper.terminate();
+    if (why) hear(pack({ is: "answer", number: ask, error: why }));
+  };
+  helper.onerror = event => end(event.message ?? "it could not be started");
+  helper.onmessage = ({ data }) => {
+    if (data.crashed) end(`a mistake in BoardSim: ${data.crashed}`);
+    else if (data.done) end();
+    else if (unpack(data).head.file) worker.postMessage(data, [data.buffer]);
+    else hear(data);
+  };
+  helper.postMessage({ program, aside: messages }, messages.map(bytes => bytes.buffer));
+}
 
 /** Said once: what somebody does here is gone when he closes the page. */
 let is_said = false;
@@ -179,7 +199,7 @@ try {
   if (!document.createElement("canvas").getContext("webgl2")) {
     throw new Error("This browser has no WebGL 2, which boardsim draws with");
   }
-  const program = await fetch_program();
+  program = await fetch_program();
   say("Starting boardsim");
   worker.postMessage({ program, keep: !embedded });
   await Promise.all([init({ module_or_path: program }), ready]);
