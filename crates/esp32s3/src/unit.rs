@@ -45,6 +45,10 @@ pub(crate) enum Unit {
     Mcpwm(u8),
     Spi(u8),
     UsbSerialJtag,
+    /// `USB_WRAP`, the pads of USB OTG.
+    UsbWrap,
+    /// 256 KB, most of it for the FIFOs.
+    UsbOtg,
     Gdma,
     ApbAdc,
     LcdCam,
@@ -60,7 +64,7 @@ const fn map() -> [Unit; BLOCKS] {
     use Unit::{
         Aes, ApbAdc, AssistDebug, DigitalSignature, Efuse, Extmem, FlashSpi, Gdma, Gpio, Hmac, I2c, I2s, Interrupt, IoMux,
         LcdCam, Ledc, Mcpwm, MmuTable, None, Pcnt, PeriBackup, Radio, Rmt, Rsa, RtcCntl, Sensitive, Sha, Spi, Syscon, System,
-        Systimer, TimerGroup, Uart, Unmodelled, UsbSerialJtag, World,
+        Systimer, TimerGroup, Uart, Unmodelled, UsbOtg, UsbSerialJtag, UsbWrap, World,
     };
     let mut map = [None; BLOCKS];
     map[0x00] = Uart(0);
@@ -107,7 +111,7 @@ const fn map() -> [Unit; BLOCKS] {
     map[0x34] = Radio;
     map[0x35] = Radio; // WDEV
     map[0x38] = UsbSerialJtag;
-    map[0x39] = Unmodelled; // USB_WRAP, the pads of USB OTG
+    map[0x39] = UsbWrap;
     map[0x3A] = Aes;
     map[0x3B] = Sha;
     map[0x3C] = Rsa;
@@ -118,7 +122,7 @@ const fn map() -> [Unit; BLOCKS] {
     map[0x41] = LcdCam;
     let mut n = 0x80;
     while n < 0xC0 {
-        map[n] = Unmodelled; // USB OTG
+        map[n] = UsbOtg;
         n += 1;
     }
     map[0xC0] = System;
@@ -162,6 +166,7 @@ impl Unit {
             Self::Mcpwm(_) => (0, 20),
             Self::I2s(_) => (0, 21),
             Self::ApbAdc => (0, 28),
+            Self::UsbOtg | Self::UsbWrap => (0, 23),
             Self::Systimer => (0, 29),
             Self::PeriBackup => (1, 0),
             Self::Aes => (1, 1),
@@ -190,7 +195,6 @@ impl Unit {
             (Self::Unmodelled, 0x0C | 0x14) => "DMA for the UARTs (UHCI)".to_owned(),
             (Self::Unmodelled, 0x28) => "the SD/MMC host".to_owned(),
             (Self::Unmodelled, 0x2B) => "the CAN controller (TWAI)".to_owned(),
-            (Self::Unmodelled, 0x39 | 0x80..0xC0) => "USB OTG".to_owned(),
             (Self::RtcI2c, _) => "the I2C controller of the ULP".to_owned(),
             (Self::PeriBackup, _) => "the backup of the peripheral registers".to_owned(),
             _ => format!("{} at 0x{:08X}", self.name(), address & !0xFFF),
@@ -207,6 +211,7 @@ impl Unit {
             Self::Mcpwm(n) => format!("MCPWM{n}"),
             Self::TimerGroup(n) => format!("timer group {n}"),
             Self::UsbSerialJtag => "USB serial/JTAG".to_owned(),
+            Self::UsbOtg | Self::UsbWrap => "USB OTG".to_owned(),
             Self::LcdCam => "the LCD and camera interface".to_owned(),
             other => format!("{other:?}").to_uppercase(),
         }
@@ -242,7 +247,10 @@ mod tests {
             (0x6002_7000, Unit::I2c(1)),
             (0x6002_D000, Unit::I2s(1)),
             (0x6003_8000, Unit::UsbSerialJtag),
+            (0x6003_9000, Unit::UsbWrap),
             (0x6003_F000, Unit::Gdma),
+            (0x6008_0000, Unit::UsbOtg),
+            (0x6008_7000, Unit::UsbOtg),
             (0x600C_2800, Unit::Interrupt),
             (0x600C_5000, Unit::MmuTable),
             (0x600D_0000, Unit::World),

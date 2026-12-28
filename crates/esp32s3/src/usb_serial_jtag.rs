@@ -35,6 +35,9 @@ const FRAME: Ticks = TICK_HZ / 1000;
 /// A computer debounces a new device for 100 ms before it resets the bus (USB 2.0, 7.1.7.3), then reads descriptors.
 const DEBOUNCE: Ticks = TICK_HZ / 10;
 const ENUMERATION: Ticks = TICK_HZ / 50;
+/// The pull-up has to be there for this long before the device counts as plugged in. Computers look every millisecond or so,
+/// and must not miss that another device had the pads before (USB OTG), or that this one left and came back.
+const STEADY: Ticks = TICK_HZ / 500;
 /// A computer that has not asked for data for this long does not have the port open.
 const ASKS_AGAIN: Ticks = TICK_HZ / 500;
 /// From one packet to the next: the host is not the fastest.
@@ -62,10 +65,12 @@ pub(crate) struct UsbSerialJtag {
     /// The host resets the bus and frames begin; the serial port is there. `NEVER` without a cable.
     frames_from: Ticks,
     ready_at: Ticks,
+    steady_at: Ticks,
+    is_steady: bool,
     /// Frames seen when the firmware last cleared `SOF` and `IN_TOKEN_REC_IN_EP1`.
     seen: [u64; 2],
     /// RTC control gives the transceiver to USB OTG (`RTC_CNTL_SW_USB_PHY_SEL`).
-    otg_has_phy: bool,
+    pub(crate) otg_has_phy: bool,
 
     // the computer
     name: String,
@@ -103,6 +108,8 @@ impl UsbSerialJtag {
             rx_at: NEVER,
             frames_from: NEVER,
             ready_at: NEVER,
+            steady_at: NEVER,
+            is_steady: false,
             seen: [0; 2],
             otg_has_phy: false,
             name: format!("{chip} USB"),
@@ -129,7 +136,7 @@ impl UsbSerialJtag {
         self.ready && (!self.transfers || now < self.asked_at + ASKS_AGAIN)
     }
     pub(crate) fn is_plugged(&self) -> bool {
-        self.frames_from != NEVER
+        self.is_steady
     }
     pub(crate) fn set_lines(&mut self, line: Line) {
         self.lines.push_back([line.rts, line.dtr]);
@@ -194,12 +201,20 @@ impl Soc {
     }
 
     /// What the transceiver does to the two pads. Its pull-up tells the computer that there is a device.
-    fn usb_pads(&mut self, mem: &mut Memory) {
+    pub(crate) fn usb_pads(&mut self, mem: &mut Memory) {
         let u = &self.usb;
+        if u.otg_has_phy {
+            let (is_on, pull_up, is_swapped) = self.otg.pads();
+            let plus = pull_up.map_or(Pad::Floats, |ohms| Pad::Drives(3.3, ohms));
+            let pads = if is_swapped { [plus, Pad::Floats] } else { [Pad::Floats, plus] };
+            self.gpio_usb(mem, is_on.then_some(pads));
+            self.usb_wires();
+            return;
+        }
         if u.conf0 & USB_PAD_ENABLE == 0 {
             self.gpio_usb(mem, None);
         } else {
-            let ours = u.conf0 & PHY_SEL == 0 && !u.otg_has_phy;
+            let ours = u.conf0 & PHY_SEL == 0;
             let pull_up = ours && u.conf0 & (PAD_PULL_OVERRIDE | DP_PULLUP) != PAD_PULL_OVERRIDE;
             let ohms = if u.conf0 & PULLUP_VALUE != 0 { 1.1e3 } else { 2.2e3 };
             let plus = if pull_up { Pad::Drives(3.3, ohms) } else { Pad::Floats };
@@ -212,7 +227,8 @@ impl Soc {
     /// Is there a computer? Its 15 k pull-downs (USB 2.0, 7.1.5) tell a plugged cable from an open one.
     pub(crate) fn usb_wires(&mut self) {
         let [minus, plus] = USB_PADS.map(|pad| self.gpio.pin(pad));
-        let ours = self.usb.conf0 & (USB_PAD_ENABLE | PHY_SEL) == USB_PAD_ENABLE && !self.usb.otg_has_phy;
+        let otg = self.usb.otg_has_phy;
+        let ours = if otg { self.otg.pads().0 } else { self.usb.conf0 & (USB_PAD_ENABLE | PHY_SEL) == USB_PAD_ENABLE };
         let mut attached = false;
         if let (true, Some(minus), Some(plus)) = (ours, minus, plus) {
             let board = &self.fabric;
@@ -228,6 +244,9 @@ impl Soc {
                 });
             }
         }
+        self.otg.core.set_cable(attached && otg);
+        self.otg_schedule();
+        let attached = attached && !otg;
         if attached == (self.usb.frames_from != NEVER) {
             return;
         }
@@ -235,9 +254,11 @@ impl Soc {
         if attached {
             u.frames_from = self.now + DEBOUNCE;
             u.ready_at = u.frames_from + ENUMERATION;
+            u.steady_at = self.now + STEADY;
         } else {
             (u.frames_from, u.ready_at, u.tx_at, u.rx_at, u.ready) = (NEVER, NEVER, NEVER, NEVER, false);
             (u.transfers, u.asked) = (false, false);
+            (u.steady_at, u.is_steady) = (NEVER, false);
             u.incoming.clear();
             u.packets.clear();
             u.outgoing.clear();
@@ -263,6 +284,9 @@ impl Soc {
 
     pub(crate) fn usb_event(&mut self, _mem: &mut Memory) {
         let u = &mut self.usb;
+        if u.steady_at <= self.now {
+            (u.steady_at, u.is_steady) = (NEVER, true);
+        }
         if u.ready_at != NEVER && !u.ready && u.ready_at <= self.now {
             u.ready = true;
             u.raw |= USB_BUS_RESET;
@@ -295,7 +319,7 @@ impl Soc {
                 u.rx_at = self.now + bus_time(u.outgoing.len().min(PACKET));
             }
         }
-        let mut at = u.tx_at.min(u.rx_at);
+        let mut at = u.tx_at.min(u.rx_at).min(u.steady_at);
         if !u.ready {
             at = at.min(u.ready_at);
         }

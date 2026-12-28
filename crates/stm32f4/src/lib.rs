@@ -16,7 +16,6 @@ mod gpio;
 mod i2c;
 mod machine;
 mod misc;
-mod otg;
 mod paced;
 mod pwm;
 mod rcc;
@@ -32,6 +31,5 @@ mod watchdog;
 
 pub use firmware::Firmware;
 pub use machine::Stm32f4;
-pub use otg::OtgFs;
 pub use rcc::ResetCause;
 pub use soc::Soc;
