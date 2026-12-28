@@ -21,6 +21,7 @@ NC = ["NC*", "BP", "BYP"]
 
 [rules]
 dropout = { value = 0.275, page = 3, source = "table 4, TSOT-23-5, 3.3 V to 4.9 V, at 300 mA, typical", quote = "3.3 V – 4.9 V 275 440" }
+dropout_amps = { value = 0.3, page = 3, source = "table 4, current of the dropout figures", quote = "IOUT = 300 mA (Note 4)" }
 vin_min = { value = 2.5, page = 3, source = "table 4", quote = "Operating Input Voltage VIN 2.5 24 V" }
 vin_max = { value = 24.0, page = 3, source = "table 4", quote = "Operating Input Voltage VIN 2.5 24 V" }
 vin_abs = { value = 24.0, page = 2, source = "table 2, absolute maximum ratings", quote = "Input Voltage (Note 1) VIN −0.3 to 24 V" }

@@ -131,3 +131,8 @@ DESIGN.md has the structure, the board file format and how to add a part. Tests:
 
 Tests of whole boards skip themselves when a project, a firmware build or a tool is not on the computer. With `BOARDSIM_E2E=all` in
 the environment that is a failure.
+
+The site is in `site/`: words in `pages/` and `docs/`, the rest is made. `site/build.py` puts it together in `target/site`, which any server can
+serve from any folder. `site/tools/record.py PROGRAM` fetches the help of all commands, terminal output and signals from the program,
+`site/tools/media.py` takes the pictures and clips with the app itself, `site/tools/check.py` looks for dead links, bad contrast and pages that
+do not fit, and `site/tools/look.py FOLDER` takes pictures of the pages. The last two need `.tools/web/chrome-headless-shell-linux64`.
