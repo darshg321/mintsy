@@ -76,6 +76,8 @@ pub(crate) struct PortState {
     pub words: Range<usize>,
     /// The node of the part that follows without a clock.
     pub node: Option<u32>,
+    /// The unit of the part with one.
+    pub unit: u32,
     /// It shows a place of a memory without a clock.
     pub looks: bool,
 }
@@ -85,6 +87,8 @@ pub(crate) struct BlockState<M> {
     /// The units and nodes that have to look again after a write.
     pub units: Vec<u32>,
     pub nodes: Vec<u32>,
+    /// Number of write ports.
+    pub writers: usize,
 }
 
 /// The units clocked by the two edges of a wire, as words of the hot map.
@@ -491,9 +495,13 @@ impl<M: Model> Engine<M> {
         self.writes.sort_unstable();
         for port in self.writes.drain(..) {
             let port = &self.ports[port as usize];
-            let BlockState { model, units, nodes } = &mut self.blocks[port.block as usize];
-            let write = model.change(port.number as usize, self.live.words[port.words.start]);
-            if write.is_some_and(|write| model.store(&write)) {
+            let BlockState { model, units, nodes, writers } = &mut self.blocks[port.block as usize];
+            let Some(write) = model.change(port.number as usize, self.live.words[port.words.start]) else { continue };
+            // a write that makes no difference now may do so when another port writes at the same moment
+            if *writers > 1 {
+                self.live.heat(port.unit as usize);
+            }
+            if model.store(&write) {
                 for unit in units {
                     self.live.heat(*unit as usize);
                 }

@@ -304,9 +304,8 @@ impl<'a> Plain<'a> {
             for clock in (0..CLOCKS).filter(|clock| times[*clock] == time) {
                 let up = self.beats[clock].is_some_and(|beat| self.next[clock].is_multiple_of(2) == beat.rising);
                 self.next[clock] += 1;
-                if self.at(inputs[clock]) != up {
-                    moves.push((inputs[clock], up));
-                }
+                // the first edge of a clock counts, whatever the level was before
+                moves.push((inputs[clock], up));
             }
             self.step(&moves);
         }
@@ -336,11 +335,11 @@ fn compare(circuit: &Circuit, inputs: &[Signal], watched: &[Signal], random: &mu
     let ports = circuit.blocks.iter().flat_map(|block| &block.ports).filter_map(|port| port.clock).map(|clock| clock.0);
     let clocks_inside = circuit.ffs.iter().map(|ff| ff.clock).chain(ports).any(is_inside);
     let mut plain = (!clocks_inside).then(|| Plain::new(circuit));
-    let check_plain = |plain: &Plain, events: &fpga::engine::Engine<Toy>, when: &dyn Fn() -> String| {
-        match (0..watched.len()).find(|i| plain.at(watched[*i]) != events.watched(*i)) {
-            Some(i) => Err(format!("{}: signal {}: the plain evaluator has {}", when(), watched[i], plain.at(watched[i]))),
-            None => Ok(()),
-        }
+    let check_plain = |plain: &Plain, events: &fpga::engine::Engine<Toy>, when: &dyn Fn() -> String| match (0..watched.len())
+        .find(|i| plain.at(watched[*i]) != events.watched(*i))
+    {
+        Some(i) => Err(format!("{}: signal {}: the plain evaluator has {}", when(), watched[i], plain.at(watched[i]))),
+        None => Ok(()),
     };
     let check = |waves: &Runner<Toy>, events: &fpga::engine::Engine<Toy>, when: &dyn Fn() -> String| {
         let differ = (0..watched.len()).filter(|i| waves.watched(*i) != events.watched(*i));

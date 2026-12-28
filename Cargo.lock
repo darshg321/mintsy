@@ -216,6 +216,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ecp5"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "fpga",
+ "serde_json",
+]
+
+[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

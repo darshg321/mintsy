@@ -96,8 +96,7 @@ pub fn compile<M: Model>(circuit: &Circuit<M>, inputs: &[Signal], watched: &[Sig
         for (number, port) in block.ports.iter().enumerate() {
             let index = ports.len();
             let (unit, node) = (unit_of_port[index], node_of_port[index]);
-            // with a second write port, a write that made no difference may do so now
-            if port.role == Role::Read || port.role == Role::Write && writers > 1 {
+            if port.role == Role::Read {
                 units.push(unit);
             } else if port.role == Role::Look {
                 nodes.extend(node);
@@ -125,10 +124,11 @@ pub fn compile<M: Model>(circuit: &Circuit<M>, inputs: &[Signal], watched: &[Sig
                 spans,
                 words: first..live.words.len(),
                 node,
+                unit,
                 looks: port.role == Role::Look,
             });
         }
-        blocks.push(BlockState { model: block.model.clone(), units, nodes });
+        blocks.push(BlockState { model: block.model.clone(), units, nodes, writers });
     }
 
     live.watched = vec![0; watched.len().div_ceil(64)];

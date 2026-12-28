@@ -354,6 +354,10 @@ impl<M: Model> Waves<M> {
             }
             Role::Write => {
                 block.model.change(number, self.number_at(port, 0, position)).is_some_and(|write| {
+                    // it may matter as soon as another port writes at the same moment
+                    if block.writers > 1 {
+                        return true;
+                    }
                     if write.row == EVERY_ROW {
                         // a wipe counts as a change after any write
                         return !block.model.is_blank() || !block.log.writes.is_empty();

@@ -18,6 +18,7 @@ otg = { path = "library/cores/otg" }
 stm32f4 = { path = "library/models/stm32f4" }
 esp32s3 = { path = "library/models/esp32s3" }
 ice40 = { path = "library/models/ice40" }
+ecp5 = { path = "library/models/ecp5" }
 machine = { path = "crates/machine" }
 control = { path = "crates/control" }
 parts = { path = "crates/parts" }

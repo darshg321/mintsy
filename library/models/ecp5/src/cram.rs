@@ -1,0 +1,105 @@
+//! The configuration memory: the bits of a bitstream by frame, and what they say about each tile.
+use crate::database::{Bits, Choice, Database, Device, Mux, Tile, TileKind};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cram {
+    frames: usize,
+    bits: usize,
+    words: Vec<u64>,
+}
+
+impl Cram {
+    pub fn new(device: &Device) -> Self {
+        let words = device.bits.div_ceil(64);
+        Self { frames: device.frames, bits: device.bits, words: vec![0; words * device.frames] }
+    }
+    pub fn set(&mut self, frame: usize, bit: usize, level: bool) {
+        let place = frame * self.bits.div_ceil(64) + bit / 64;
+        if frame < self.frames
+            && bit < self.bits
+            && let Some(word) = self.words.get_mut(place)
+        {
+            *word = *word & !(1 << (bit % 64)) | u64::from(level) << (bit % 64);
+        }
+    }
+    pub fn bit(&self, frame: usize, bit: usize) -> bool {
+        let place = frame * self.bits.div_ceil(64) + bit / 64;
+        bit < self.bits && self.words.get(place).is_some_and(|word| word >> (bit % 64) & 1 == 1)
+    }
+    pub fn is_blank(&self) -> bool {
+        self.words.iter().all(|word| *word == 0)
+    }
+}
+
+/// The settings of one tile.
+#[derive(Clone, Copy)]
+pub struct Settings<'a> {
+    pub cram: &'a Cram,
+    pub tile: &'a Tile,
+    pub kind: &'a TileKind,
+}
+
+impl<'a> Settings<'a> {
+    pub fn new(database: &'a Database, cram: &'a Cram, tile: &'a Tile) -> Option<Self> {
+        Some(Self { cram, tile, kind: database.kinds.get(usize::from(tile.kind))? })
+    }
+    fn matches(&self, bits: &Bits) -> bool {
+        bits.iter().all(|bit| {
+            let (frame, place, inverted) = (usize::from(bit & 0xFF), usize::from(bit >> 8 & 0x7F), bit >> 15 == 1);
+            self.cram.bit(usize::from(self.tile.frame) + frame, usize::from(self.tile.bit) + place) != inverted
+        })
+    }
+    /// Of all that match the one with the most bits, the later one if there are two (`EnumSettingBits::get_value`).
+    fn best<'b>(&self, options: &'b [(u16, Bits)]) -> Option<&'b (u16, Bits)> {
+        options.iter().filter(|option| self.matches(&option.1)).max_by_key(|option| option.1.len())
+    }
+    /// The source that a mux has chosen, and whether any bit chose it.
+    pub fn source(&self, mux: &Mux) -> Option<(u16, bool)> {
+        self.best(&mux.arcs).map(|(source, bits)| (*source, !bits.is_empty()))
+    }
+    pub fn option(&self, choice: &Choice) -> Option<u16> {
+        self.best(&choice.options).map(|option| option.0)
+    }
+    /// The setting `name` of this tile. `None` if it does not have it, or if its bits make no sense.
+    pub fn choice(&self, database: &'a Database, name: &str) -> Option<&'a str> {
+        let name = database.number(name)?;
+        let choice = self.kind.choices.iter().find(|choice| choice.name == name)?;
+        self.option(choice).map(|option| database.name(option))
+    }
+    pub fn word(&self, database: &Database, name: &str) -> Option<u64> {
+        let name = database.number(name)?;
+        let word = self.kind.words.iter().find(|word| word.name == name)?;
+        Some(word.bits.iter().take(64).enumerate().fold(0, |value, (i, bits)| value | u64::from(self.matches(bits)) << i))
+    }
+}
+
+/// Tiles that hold the settings of one block together.
+pub struct Group<'a>(pub Vec<Settings<'a>>);
+
+impl<'a> Group<'a> {
+    /// The option that fits the bits of all tiles which have the setting, and of several the one with the most bits.
+    pub fn choice(&self, database: &'a Database, name: &str) -> Option<&'a str> {
+        let name = database.number(name)?;
+        let find = |settings: &Settings<'a>| settings.kind.choices.iter().find(|choice| choice.name == name);
+        let mut tiles = self.0.iter().filter_map(|settings| Some((settings, find(settings)?)));
+        let (first, choice) = tiles.next()?;
+        let mut best: Option<(usize, u16)> = None;
+        for (option, bits) in choice.options.iter().filter(|option| first.matches(&option.1)) {
+            let more = tiles.clone().try_fold(bits.len(), |sum, (settings, other)| {
+                let own = other.options.iter().find(|own| own.0 == *option).filter(|own| settings.matches(&own.1))?;
+                Some(sum + own.1.len())
+            });
+            if let Some(count) = more.filter(|count| best.is_none_or(|(most, _)| *count >= most)) {
+                best = Some((count, *option));
+            }
+        }
+        best.map(|(_, option)| database.name(option))
+    }
+    pub fn word(&self, database: &Database, name: &str) -> Option<u64> {
+        self.0.iter().find_map(|settings| settings.word(database, name))
+    }
+    /// Is the setting `name` this option?
+    pub fn is(&self, database: &'a Database, name: &str, option: &str) -> bool {
+        self.choice(database, name) == Some(option)
+    }
+}
