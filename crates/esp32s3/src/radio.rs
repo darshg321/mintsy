@@ -94,6 +94,6 @@ mod tests {
         let (mut soc, mut mem) = bench::bare();
         assert_eq!(soc.read_word(&mut mem, 0x6000_E040).unwrap() >> 24 & 1, 1);
         assert_ne!(soc.read_word(&mut mem, 0x6003_507C), soc.read_word(&mut mem, 0x6003_507C));
-        assert!(soc.fabric.findings().is_empty());
+        assert_eq!(soc.fabric.findings().len(), 0);
     }
 }

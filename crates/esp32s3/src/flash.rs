@@ -70,7 +70,7 @@ const PE: u32 = 1 << 17;
 pub(crate) struct FlashSpi {
     regs: [u32; 0x100],
     /// The command bits stay set until then.
-    done_at: Ticks,
+    pub done_at: Ticks,
 }
 
 impl FlashSpi {
@@ -150,7 +150,7 @@ impl Soc {
         match offset {
             CMD if self.now >= spi.done_at => 0,
             INT_ST => spi.reg(INT_RAW) & spi.reg(INT_ENA),
-            _ => spi.regs[offset / 4],
+            _ => spi.regs.get(offset / 4).copied().unwrap_or(0),
         }
     }
 
@@ -178,7 +178,11 @@ impl Soc {
                     self.flash_chip(mem, n, Command::plain((codes >> 1) as u8), &mut []);
                 }
             }
-            _ => self.flash_spi[n].regs[offset / 4] = value,
+            _ => {
+                if let Some(register) = self.flash_spi[n].regs.get_mut(offset / 4) {
+                    *register = value;
+                }
+            }
         }
         let spi = &self.flash_spi[1];
         self.set_source(source::SPI1, spi.reg(INT_RAW) & spi.reg(INT_ENA) != 0);
@@ -192,6 +196,7 @@ impl Soc {
         let clock = self.flash_clock(n);
         let spi = &mut self.flash_spi[n];
         spi.done_at = self.now + clock * Ticks::from(clocks);
+        self.events.set(crate::events::slot::FLASH, spi.done_at); // nothing to do then, but whoever waits looks again
         spi.regs[INT_RAW / 4] |= 1 << 2; // TOTAL_TRANS_END
     }
 

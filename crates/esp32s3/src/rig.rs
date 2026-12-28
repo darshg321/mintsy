@@ -47,6 +47,7 @@ pub(crate) fn models(spec: &PartSpec) -> Option<Box<dyn Part>> {
         "UsbHost" => Box::new(Host),
         "Pixel" => Box::new(Pixel::default()),
         "Memory" => Box::new(SpiMemory::default()),
+        "Converter" | "Microphone" => crate::tests::i2s::model(spec),
         _ => return None,
     })
 }

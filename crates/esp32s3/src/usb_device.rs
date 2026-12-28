@@ -43,8 +43,8 @@ impl UsbSerialJtag {
             (3, 1) => Some(text("Espressif")),
             (3, 2) => Some(text("USB JTAG/serial debug unit")),
             (3, 3) => {
-                let [a, b, c, d, e, f] = self.mac;
-                Some(text(&format!("{a:02X}:{b:02X}:{c:02X}:{d:02X}:{e:02X}:{f:02X}")))
+                let pairs = self.mac.map(|byte| format!("{byte:02X}"));
+                Some(text(&pairs.join(":")))
             }
             _ => None,
         }
@@ -65,7 +65,8 @@ impl UsbFunction for UsbSerialJtag {
         match (kind, request) {
             // standard requests: status, features, descriptors, configuration, interface
             (0x80..=0x82, 0) => give(vec![0, 0]),
-            (0x00..=0x02, 1 | 3) | (0x00, 5) | (0x01, 11) => Control::Done(Vec::new()),
+            // and the class request for a break, on a line that is not there (PSTN 1.2, 6.3.13)
+            (0x00..=0x02, 1 | 3) | (0x00, 5) | (0x01, 11) | (0x21, 0x23) => Control::Done(Vec::new()),
             (0x80, 6) => self.descriptor(high, low).map_or(Control::Stall, give),
             (0x80, 8) => give(vec![1]),
             (0x00, 9) => {
@@ -86,7 +87,6 @@ impl UsbFunction for UsbSerialJtag {
                 self.set_lines(Line { baud, dtr: low & 1 != 0, rts: low & 2 != 0 });
                 Control::Done(Vec::new())
             }
-            (0x21, 0x23) => Control::Done(Vec::new()),
             _ => Control::Stall,
         }
     }
