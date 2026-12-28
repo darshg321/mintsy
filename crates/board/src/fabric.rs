@@ -1,4 +1,5 @@
 use crate::bus::{I2cLink, SpiLink};
+use crate::charge::Charge;
 use crate::clock::{CLOCK_TIMERS, Clock};
 use crate::ears::EAR_TIMERS;
 use crate::part::{Ctx, Part};
@@ -263,6 +264,14 @@ impl Fabric {
         for index in 0..fabric.parts.len() {
             fabric.call(index, |part, ctx| part.start(ctx));
         }
+        // now that all chips have said what supplies them
+        let is_supply = supply_nets(&fabric.core, find_ground(&fabric.core));
+        for (part, charge) in Charge::all(&fabric.core, spec, &is_supply) {
+            let index = part.0 as usize;
+            fabric.parts[index] = Some(Box::new(charge));
+            fabric.core.part_info[index].electrical = true;
+            fabric.call(index, |part, ctx| part.start(ctx));
+        }
         for (index, part) in spec.parts.iter().enumerate() {
             fabric.core.part_info[index].draws = fabric.core.constant_draws(PartId(index as u32), &part.params);
         }
@@ -294,16 +303,9 @@ impl Fabric {
         core.feed_from_rails();
         core.solver.build(count, pin_net.clone(), ground);
 
-        let mut supply: Vec<bool> = (0..count as u32).map(|n| Some(n) == ground || is_supply_name(core.net_name(n))).collect();
-        for rail in core.part_info.iter().flat_map(|p| &p.rails) {
-            for pin in [rail.supply, rail.ground] {
-                if let Some(flag) = supply.get_mut(core.net(pin) as usize) {
-                    *flag = true;
-                }
-            }
-        }
+        let supply = supply_nets(core, ground);
         let listening: Vec<bool> =
-            core.pins.iter().map(|p| p.processor != NONE || self.parts[p.part.0 as usize].is_some()).collect();
+            core.pins.iter().map(|p| p.processor != NONE || is_listener(core, &self.parts, p.part)).collect();
         core.paths = Paths::new(std::mem::take(&mut core.joins), &pin_net, &listening, &supply);
 
         let electrical = core.pins.iter().filter(|p| p.net != NONE && core.part_info[p.part.0 as usize].electrical);
@@ -809,6 +811,25 @@ fn pack_of(part: &PartSpec) -> Vec<(&str, &str)> {
 
 const NEED_NO_MODEL: [&str; 8] =
     ["Resistor", "ResistorPack", "Ferrite", "Capacitor", "Crystal", "Connector", "TestPoint", "Module"];
+
+/// Ground, and what feeds a chip or is called like a supply.
+fn supply_nets(core: &Core, ground: Option<u32>) -> Vec<bool> {
+    let mut supply: Vec<bool> =
+        (0..core.nets.len() as u32).map(|n| Some(n) == ground || is_supply_name(core.net_name(n))).collect();
+    for rail in core.part_info.iter().flat_map(|p| &p.rails) {
+        for pin in [rail.supply, rail.ground] {
+            if let Some(flag) = supply.get_mut(core.net(pin) as usize) {
+                *flag = true;
+            }
+        }
+    }
+    supply
+}
+
+/// Whether somebody cares for signals there. A capacitor only for voltages.
+fn is_listener<T>(core: &Core, parts: &[Option<T>], part: PartId) -> bool {
+    parts[part.0 as usize].is_some() && core.part_info[part.0 as usize].model != "Capacitor"
+}
 
 /// Signals do not pass through a resistor into a rail.
 fn is_supply_name(name: &str) -> bool {

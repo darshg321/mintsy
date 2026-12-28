@@ -4,6 +4,7 @@
 //! from the solved net, and bus traffic only reaches a chip if the netlist really connects it, so wiring
 //! faults show up as the behaviour they would cause.
 mod bus;
+mod charge;
 mod checks;
 mod chip_guard;
 mod clock;
@@ -41,6 +42,7 @@ mod usb;
 pub use host;
 
 pub use bus::I2cResult;
+pub use charge::CHARGES_FROM;
 pub use chip_guard::{lend, processor as guarded_processor};
 pub use clock::Clock;
 pub use fabric::{Fabric, ModelFactory, PinEvent};
