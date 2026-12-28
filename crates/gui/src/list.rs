@@ -3,6 +3,7 @@ use crate::app::App;
 use crate::glance::{plain, volts};
 use crate::live::{Board, Now, Weight};
 use crate::middle::Middle;
+use crate::schematic::Page;
 use crate::stage::{Thing, worst_at};
 use crate::theme;
 use crate::widgets::{cut_label, dim, mono, row};
@@ -168,7 +169,7 @@ impl List {
         nets.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| by_number(plain(board.net_name(*a)), plain(board.net_name(*b)))));
         // one sheet alone needs no tree
         let pages = board.schematic.as_ref().map(|drawn| &drawn.pages[..]).filter(|pages| pages.len() > 1).unwrap_or_default();
-        let sheets = (0..pages.len()).filter(|page| fits(&[&pages[*page].name])).map(Line::Sheet).collect();
+        let sheets = tree(pages).into_iter().filter(|page| fits(&[&pages[*page].name])).map(Line::Sheet).collect();
         let sections = [sheets, plugs, parts, nets.into_iter().map(Line::Net).collect()];
         self.lines.clear();
         for (section, lines) in sections.into_iter().enumerate().filter(|(_, lines)| !lines.is_empty()) {
@@ -179,6 +180,16 @@ impl List {
             }
         }
     }
+}
+/// Every sheet right below the one that it is drawn on. Their page numbers are often in another order.
+fn tree(pages: &[Page]) -> Vec<usize> {
+    let mut found = Vec::new();
+    let mut waiting: Vec<usize> = (0..pages.len()).rev().filter(|page| pages[*page].parent.is_none()).collect();
+    while let Some(page) = waiting.pop() {
+        found.push(page);
+        waiting.extend((0..pages.len()).rev().filter(|below| pages[*below].parent == Some(page) && !found.contains(below)));
+    }
+    found
 }
 fn is_nameless(net: &str) -> bool {
     ["Net-(", "unconnected-("].iter().any(|start| plain(net).starts_with(start))
