@@ -20,6 +20,10 @@ const ROUNDS_AGAIN: u32 = 100;
 const WATCHED_AGAIN: u32 = 50;
 /// Settling within settling, from edges that are played while something else is carried out. Deeper than this it is a loop.
 const DEPTH_MAX: u32 = 100;
+/// Levels that processors may hear of at one moment, at first and once there is a circuit without rest on the board. An FPGA has at
+/// most some hundred pins.
+const HEARD_MAX: u32 = 20_000;
+const HEARD_AGAIN: u32 = 2000;
 /// It is left alone for this long, twice as long the next time, and so on up to the longest.
 const REST: Ns = 1_000_000;
 const REST_MAX: Ns = 16_000_000;
@@ -53,6 +57,9 @@ pub(crate) struct Unrest {
     again: bool,
     /// Time of what the rounds follow from: edges that are played come one after the other, although all at once.
     at: Ns,
+    /// Levels that processors have heard of at one moment.
+    heard: u32,
+    heard_at: Ns,
     swings: Vec<Swing>,
     busy: Vec<u32>,
     /// Nets and electrical parts that are left alone now.
@@ -107,20 +114,45 @@ impl Fabric {
             self.watch_round(part, limit);
         }
     }
+    /// A processor hears of a level. An FPGA answers at the same moment, which can go on forever too: each answer is a change of its
+    /// own from outside.
+    #[inline]
+    pub(crate) fn count_heard(&mut self, net: u32) {
+        if self.unrest.heard_at != self.core.at {
+            (self.unrest.heard_at, self.unrest.heard) = (self.core.at, 0);
+        }
+        self.unrest.heard += 1;
+        if self.unrest.heard > HEARD_AGAIN - WATCHED_AGAIN {
+            self.watch_heard(net);
+        }
+    }
+    #[cold]
+    fn watch_heard(&mut self, net: u32) {
+        let limit = if self.unrest.told.is_empty() { HEARD_MAX } else { HEARD_AGAIN };
+        if self.unrest.heard <= limit - WATCHED_AGAIN {
+            return;
+        }
+        self.watch_net(net);
+        if self.unrest.heard > limit {
+            self.leave_alone();
+            self.unrest.heard = 0;
+        }
+    }
+    fn watch_net(&mut self, net: u32) {
+        let volts = self.core.net_volts(net).unwrap_or(0.0);
+        match self.unrest.swings.iter_mut().find(|swing| swing.net == net) {
+            Some(swing) => (swing.low, swing.high, swing.count) = (swing.low.min(volts), swing.high.max(volts), swing.count + 1),
+            None => self.unrest.swings.push(Swing { net, count: 1, low: volts, high: volts }),
+        }
+    }
     #[cold]
     fn watch_round(&mut self, part: Option<usize>, limit: u32) {
         match part {
             Some(part) if !self.unrest.busy.contains(&(part as u32)) => self.unrest.busy.push(part as u32),
             Some(_) => {}
             None => {
-                for net in &self.moved {
-                    let volts = self.core.net_volts(*net).unwrap_or(0.0);
-                    match self.unrest.swings.iter_mut().find(|swing| swing.net == *net) {
-                        Some(swing) => {
-                            (swing.low, swing.high, swing.count) = (swing.low.min(volts), swing.high.max(volts), swing.count + 1);
-                        }
-                        None => self.unrest.swings.push(Swing { net: *net, count: 1, low: volts, high: volts }),
-                    }
+                for at in 0..self.moved.len() {
+                    self.watch_net(self.moved[at]);
                 }
             }
         }

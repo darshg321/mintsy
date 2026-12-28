@@ -230,6 +230,7 @@ impl Fabric {
             }
             if processor != NONE {
                 self.core.events[processor as usize].push(PinEvent::Level { at: self.core.at, pin, level });
+                self.count_heard(net);
             } else if self.core.part_info[part.0 as usize].powered {
                 self.call(part.0 as usize, |part, ctx| part.on_level(ctx, pin, level));
             }

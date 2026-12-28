@@ -128,3 +128,34 @@ fn an_honest_clock_is_left_alone() {
     board.advance_to(20 * MS);
     assert!(board.findings().is_empty() && board.work() > 2_000_000, "{:?}", board.findings());
 }
+
+/// An FPGA whose design joins two pins by an inverter, with a wire between them on the board: it answers every level at once.
+#[test]
+fn a_processor_that_answers_without_end() {
+    let pin = |name: &str| PinSpec { number: name.into(), name: name.into(), net: Some("A".into()) };
+    let chip =
+        PartSpec { reference: "U1".into(), model: "FPGA".into(), pins: vec![pin("IN"), pin("OUT")], ..PartSpec::default() };
+    let spec = BoardSpec {
+        name: "ring".into(),
+        nets: ["GND", "A"].map(String::from).to_vec(),
+        parts: vec![chip],
+        processors: vec!["U1".into()],
+        ..BoardSpec::default()
+    };
+    let mut board = Fabric::new(&spec, models).unwrap();
+    let chip = board.processors()[0];
+    let [input, output] = ["IN", "OUT"].map(|name| board.pin_of(chip, name).unwrap());
+    board.drive(output, 3.3, 30.0);
+    let mut answers = 0;
+    for microsecond in 0..100_000 {
+        board.advance_to(microsecond * 1000);
+        while board.has_events(chip) {
+            board.take_events(chip);
+            answers += 1;
+            assert!(answers < 300_000, "no end after {microsecond} us");
+            board.drive(output, if board.level(input) == board::Level::High { 0.0 } else { 3.3 }, 30.0);
+        }
+    }
+    let found: Vec<_> = board.findings().iter().filter(|finding| finding.message.contains("without end")).collect();
+    assert!(found.len() == 1 && found[0].is_about("A") && found[0].is_about("U1"), "{:#?}", board.findings());
+}
