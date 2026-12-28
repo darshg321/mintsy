@@ -66,6 +66,7 @@ fn table(given: Value) -> Map<String, Value> {
 impl Link {
     pub fn new(wake: Wake) -> Self {
         let desk = Desk::new(Keep::Here, None);
+        desk.compile_models(); // the start page shows how far it is
         let (hands, errands) = mpsc::channel::<Errand>();
         let link = Self {
             desk: desk.clone(),

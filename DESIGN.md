@@ -221,11 +221,33 @@ has `phone` (`true` while one lies on the antenna), `phone_writes` (a web addres
 
 ## Parts library
 
-Everything known about a part is one file, `library/<category>/<id>.toml`: how to recognise it, its pads, its
-datasheet and the figures taken from it, how far to trust it, and which model simulates it. The entries are built into
-the binary and serve every board. A user's own entries go into `~/.config/boardsim/library` (or the folders in
-`$BOARDSIM_LIBRARY`) or `library/` next to a `board.toml`; they add parts, or replace the entry of the same name, without
-compiling anything. `boardsim parts` lists them, `boardsim parts show BMP280` shows one.
+Everything known about a part is one folder, `library/<category>/<id>/`, with a `part.toml`: how to recognise it, its pads, its
+datasheet and the figures taken from it, how far to trust it, and which model simulates it. Tests and notes lie beside it. Entries
+are read from disk when a board is loaded, from these folders, where a later one adds parts or replaces the entry of the same name:
+
+1. `library/` of the program: beside the program or above it, in `share/boardsim/`, or in `$BOARDSIM_HOME`,
+2. `~/.config/boardsim/library`, for a user's own parts,
+3. every folder in `$BOARDSIM_LIBRARY`,
+4. `library/` next to the `board.toml` or the project.
+
+All entries together would take most of the time that loading takes. So what is needed to list them and to recognise a part (`Head`)
+is kept in an index, `.index.json` in the library folder, and only the entries that a board needs are read in full. The index is
+made anew for every file whose size, time or content has changed; it is never needed, and never written beside a board. An entry with
+a mistake does not keep the board from loading: its part does nothing, and a finding names file, line and field. A library that is
+not there at all is an error. `library/models/` has the models with code, `library/datasheets/` the documents.
+`boardsim parts list` lists the entries, `boardsim parts show BMP280` shows one.
+
+**Compiled models.** `library/models/<crate>` compiles to `library/.built/<fingerprint>/<crate>-<number>.so`. The fingerprint stands for the
+compiler and the `board` crate, the number for all sources of the crate and of the path crates it uses, so a file that does not fit is
+never loaded. Loading a board never compiles: a model without its file does nothing there, and one finding names all such parts.
+`boardsim parts build [MODEL..]` compiles what is missing or changed, all in one call of cargo; `boardsim run` and the app do that by
+themselves and show how far they are. A program that runs for long, like the app and the MCP server, sees new entries and models with
+the next `load`. A crate asks for link-time optimisation with `lto = "fat"` in `[package.metadata.boardsim]`; that pays for processors
+only, and cargo leaves it out silently for a crate that is built as a Rust library at the same time, so `loader::build` compiles these alone.
+A crate in a user's `models/` is written exactly like those of the library (`board.workspace = true`) and needs no workspace of its own.
+
+`tools/package.sh FOLDER` packs an installed program: `boardsim`, `library/` with its compiled models and index, and the sources that
+somebody needs who writes a model. It starts without a compiler and never writes outside the caches in `library/`.
 
 ```toml
 name = "AMS1117"
@@ -270,15 +292,15 @@ when = [{ id = ["AMS1117-{volts}*"] }]     # value, symbol name or any field; {v
 - **Logic chips** need no code: `[[cell]]` holds the function table as printed, inputs `L H X ^ v D`, outputs
   `L H Z = ! D d` (see `library::logic::Row`), and `when = [{ logic = ["595"] }]` recognises the function in every family.
   Levels and drive of a family are entries of their own in `library/logic/families/`.
-- Mistakes are refused with file, line and field: `library/x.toml:18: package[0].pads.3: model Ldo has no pin VOUT`.
+- Mistakes are refused with file, line and field: `library/x/part.toml:18: package[0].pads.3: model Ldo has no pin VOUT`.
 
 How to add a part:
 
 1. Get the datasheet, and `sha256sum` it. Copy an entry of the same model and change the header.
 2. Copy the pinout table into `[[package]]` and the figures into `[rules]`, each with its table. An entry that lacks a
    figure its model needs is refused and the message names it.
-3. Put it into `~/.config/boardsim/library/` and run `boardsim check` on a board that has the part.
-4. To keep it, move it into `library/<category>/`. `cargo test -p library -p parts` then compares it with its own figures.
+3. Put it into `~/.config/boardsim/library/<id>/part.toml` and run `boardsim check` on a board that has the part.
+4. To keep it, move its folder into `library/<category>/`. `cargo test -p library -p parts` then compares it with its own figures.
 5. A chip that needs code gets a file in `crates/parts/src`, a line in `parts::model`, and a row in
    `crates/library/src/models.rs` with its pins and the figures it `needs`. Its numbers stay in the entry; the model reads
    them with `library::Figures`.

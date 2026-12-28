@@ -8,11 +8,13 @@ mod hands;
 mod library;
 mod look;
 mod meter;
+mod parts;
 mod record;
 mod serial;
 mod time;
 
 pub use look::plan;
+pub(crate) use parts::compile;
 pub use record::png;
 
 use crate::World;
@@ -248,6 +250,9 @@ static COMMANDS: &[Command] = &[
     command("parts list", "Everything in the parts library", &[may("category", Kind::Text, "only this one, like sensors")], Does::Alone(library::list)),
     command("parts search", "Find library entries by name, part number or description", &[need("text", Kind::Text, "what to look for")], Does::Alone(library::search)),
     command("parts show", "One library entry: datasheet, figures, what is not simulated", &[need("entry", Kind::Text, "its name from `parts search`")], Does::Alone(library::show)),
+    command("parts build", "Compile the models of parts that have code of their own; a program that came ready built has them", &[
+        may("what", Kind::Texts, "only these: a model, or a library entry that uses it"),
+    ], Does::Alone(parts::build)),
     command("parts missing", "Parts of a board that the library does not have, or only roughly", &[BOARD], Does::Alone(library::missing)),
 ];
 

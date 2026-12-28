@@ -10,7 +10,10 @@ fn load(file: &str) -> Option<BoardSpec> {
     match kicad::load_board(&path, kicad::Source::Schematic, &[]) {
         Ok(loaded) => Some(loaded.spec),
         Err(error) => {
-            println!("skipped: {error:#}");
+            // a library or model that is missing is no reason to skip
+            let text = format!("{error:#}");
+            assert!(text.contains("does not exist"), "{text}");
+            println!("skipped: {text}");
             None
         }
     }

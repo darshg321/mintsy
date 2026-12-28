@@ -53,8 +53,7 @@ fn no_part_feeds_the_rail_it_runs_from() {
     linked::register();
     let library = Library::built_in().unwrap();
     let (mut ran, mut guilty) = (0, Vec::new());
-    for rule in library.rules() {
-        let entry = &library.entries()[rule.entry];
+    for (entry, rule) in library.rules() {
         let Some(model) = models::find(&rule.model).filter(|m| !m.supplies.is_empty() && !m.external && !m.processor) else {
             continue;
         };

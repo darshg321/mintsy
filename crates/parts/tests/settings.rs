@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 fn parts() -> Vec<(String, PartSpec)> {
     linked::register();
     let library = Library::built_in().unwrap();
-    let specs = library.rules().iter().map(|rule| {
+    let specs = library.rules().map(|(entry, rule)| {
         let roles = library::models::find(&rule.model).map_or(&[][..], |model| model.roles);
         let pins = roles.iter().enumerate().map(|(at, role)| PinSpec {
             number: (at + 1).to_string(),
@@ -24,7 +24,7 @@ fn parts() -> Vec<(String, PartSpec)> {
             pins: pins.collect(),
             ..PartSpec::default()
         };
-        (library.entries()[rule.entry].file.clone(), spec)
+        (entry.file.clone(), spec)
     });
     let plugs = library::models::all().filter(|model| model.external).map(|model| {
         let pins = model.roles.iter().map(|role| PinSpec {

@@ -137,7 +137,13 @@ impl Harness {
     }
     fn load_at(path: &Path, depth: u32) -> Result<Self> {
         let folder = |file: &Path| file.parent().unwrap_or(Path::new(".")).to_owned();
-        match find(path)? {
+        let found = find(path)?;
+        if depth == 0 {
+            // from here on models are asked for, and a board may have some of its own
+            let (Found::Harness(file) | Found::Project { pcb: file, .. }) = &found;
+            loader::refresh(Some(&folder(file).join("library")));
+        }
+        match found {
             Found::Harness(path) => Ok(Self { folder: folder(&path), ..Self::read(&path, depth)? }),
             Found::Project { name, schematic, pcb } => Ok(Self { name, folder: folder(&pcb), schematic, pcb, ..Self::default() }),
         }
@@ -201,7 +207,6 @@ impl Harness {
                 merge_override(harness.overrides.entry(reference.to_owned()).or_default(), change.clone());
             }
         }
-        loader::prepare(file.plugs.values().filter_map(|table| table.model.as_deref()));
         for (reference, table) in file.plugs {
             let plug = harness.plugs.entry(reference.clone()).or_default();
             merge_plug(plug, table).with_context(|| format!("plug {reference}"))?;
@@ -259,8 +264,8 @@ fn check_plug(plug: &Plug) -> Result<()> {
     let model = match models::need(&plug.model) {
         // also a button, a LED or a resistor that somebody holds to a header with wires
         Ok(model) if !model.processor => model,
-        // there is one, and it says why it cannot be used
-        Err(why) if loader::promised(&plug.model) => bail!("{why}"),
+        // there is one that cannot be used: that is a finding, and the board runs without it
+        Err(_) if loader::promised(&plug.model) => return Ok(()),
         _ => bail!("'{}' is nothing that can be plugged in; `plugs` lists what there is", plug.model),
     };
     if let Some(role) = plug.wires.keys().find(|role| !model.roles.is_empty() && !model.roles.contains(&role.as_str())) {

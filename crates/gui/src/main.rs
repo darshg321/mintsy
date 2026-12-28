@@ -37,7 +37,6 @@ fn main() -> ExitCode {
         }
         _ => {}
     }
-    loader::allow_building(true);
     let window = egui::ViewportBuilder::default()
         .with_app_id("boardsim")
         .with_title("boardsim")

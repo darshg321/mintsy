@@ -124,16 +124,16 @@ macro_rules! entry_structs {
         #[derive(Debug, Clone, Deserialize, Serialize)]
         #[serde(deny_unknown_fields)]
         pub struct Entry {
-            /// File name without ".toml".
+            /// Name of its folder.
             #[serde(skip_deserializing)]
             pub id: String,
-            /// Folder below `library/`.
+            /// The folders between that one and `library/`.
             #[serde(skip_deserializing)]
             pub category: String,
-            /// Path for people: "library/sensors/bmp280.toml".
+            /// Path for people: "library/sensors/bmp280/part.toml".
             #[serde(skip_deserializing)]
             pub file: String,
-            /// From a user's folder rather than built in.
+            /// From a folder of the user or of a board rather than from the library of the program.
             #[serde(skip_deserializing)]
             pub user: bool,
 
@@ -222,8 +222,6 @@ entry_structs! {
 /// A `Match` with everything it takes over from its entry.
 #[derive(Debug, Clone, Default)]
 pub struct Rule {
-    /// Index into `Library::entries`.
-    pub entry: usize,
     pub model: String,
     pub kind: Kind,
     pub when: Vec<Condition>,
@@ -259,8 +257,8 @@ impl Entry {
         params
     }
 
-    /// `own` with everything it takes over from this entry, which has the number `entry`.
-    pub fn resolve(&self, own: &Match, entry: usize) -> Rule {
+    /// `own` with everything it takes over from this entry.
+    pub fn resolve(&self, own: &Match) -> Rule {
         let mut params = self.defaults();
         params.extend(plain(&own.rules));
         params.extend(own.params.clone());
@@ -268,7 +266,6 @@ impl Entry {
         let mut functions = self.functions.clone();
         functions.extend(own.functions.clone());
         Rule {
-            entry,
             model: if own.model.is_empty() { self.model.clone() } else { own.model.clone() },
             kind: own.kind.or(self.kind).unwrap_or_default(),
             when: own.when.clone(),

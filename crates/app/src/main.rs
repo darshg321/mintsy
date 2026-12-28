@@ -26,8 +26,7 @@ const FORGOTTEN: Duration = Duration::from_hours(4);
 const LOOK: Duration = Duration::from_millis(200);
 
 fn main() -> ExitCode {
-    // a model that is missing or has been changed is compiled when a board needs it
-    loader::allow_building(true);
+    control::progress::listen(|text| eprintln!("{text}"));
     match run(std::env::args().skip(1).collect()) {
         Ok(code) => code,
         Err(error) => {
@@ -209,6 +208,9 @@ fn keep(
     let command = find("load").ok_or("no command load")?;
     let args = Args::new(command.name, command.args, given.clone())?;
     let own = args.text("name").map(str::to_owned);
+    if patience.is_none() {
+        desk.compile_models(); // somebody is watching
+    }
     let name = desk.load_here(&args, name.or(own))?;
     loaded(&name);
     let sessions = desk.call("sessions", Map::new())?;
