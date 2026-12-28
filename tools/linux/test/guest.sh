@@ -22,6 +22,8 @@ ok() { echo "ok      $*"; }
 session() { systemd-run --user --quiet --collect "$@"; }
 within() { systemd-run --user --quiet --collect --scope "$@"; } # and wait for it
 ports() { ls /dev/ttyACM* /dev/ttyUSB* 2> /dev/null || true; }
+# some boards speak when they are spoken to, once they and their port are there
+ask() { sleep 2; within_ten_seconds 'boardsim serial write help > /dev/null 2>&1' || fail "nothing takes a word: $(boardsim usb)"; }
 within_ten_seconds() { for _ in $(seq 40); do ! eval "$1" || return 0; sleep 0.25; done; return 1; }
 files() {
     sudo find / /home/person -xdev \( -path /proc -o -path /sys -o -path /dev -o -path /run -o -path /tmp -o -path /var/tmp -o -path /var/log -o -path /var/lib/apt \
@@ -56,8 +58,7 @@ check)
 board)
     rm -rf ~/boards/kept && mkdir -p ~/boards
     boardsim load "$2" --project ~/boards/kept > /tmp/load 2>&1 || fail "load: $(tail -3 /tmp/load)"
-    # some boards speak when they are spoken to
-    boardsim serial write help > /dev/null 2>&1 || true
+    ask
     boardsim serial read --until "$3" --seconds 8 > /tmp/serial 2>&1 || fail "serial: $(tail -3 /tmp/serial)"
     grep -q "$3" /tmp/serial || fail "the port does not say $3: $(tail -3 /tmp/serial)"
     boardsim findings > /tmp/findings
@@ -188,7 +189,7 @@ upgrade)
     [ "$(sha256sum < "$(command -v boardsim)")" != "$old" ] || fail "it is still the old program"
     boardsim parts show xy1234 2>&1 | grep -q xy1234 || fail "the part of his own is gone"
     boardsim load kept > /tmp/load 2>&1 || fail "the project does not open: $(tail -3 /tmp/load)"
-    boardsim serial write help > /dev/null 2>&1 || true
+    ask
     boardsim serial read --until "$4" --seconds 8 | grep -q "$4" || fail "the port does not say $4"
     boardsim stop > /dev/null
     ok "upgrade: $(wc -l < /tmp/sums) files of the user as before, the project runs" ;;
