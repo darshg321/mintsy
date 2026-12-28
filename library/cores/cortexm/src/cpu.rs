@@ -11,6 +11,8 @@ use crate::{Arch, Bus, Cycles, Identity, Memory, V7em};
 pub enum Stop {
     /// `until` was reached.
     Deadline,
+    /// The next instruction uses the bus in cycle `at`, and `Bus::held_from` does not allow that yet. Or the core sleeps until then.
+    Held { at: Cycles },
     /// The firmware asked for a system reset (AIRCR.SYSRESETREQ).
     ResetRequested,
     /// The core locked up: a fault that nothing could handle.
@@ -49,6 +51,8 @@ pub(crate) enum Fault {
     Unstacking,
     VectorTable,
     Breakpoint,
+    /// None at all: the instruction has to wait, see `Bus::held_from`.
+    Held(Cycles),
 }
 
 /// A Cortex-M4F, or what `A` says.
@@ -246,6 +250,17 @@ impl<A: Arch> Cpu<A> {
         self.check_exceptions = true;
     }
 
+    /// Executes every instruction of every loop from now on, to compare with.
+    pub fn set_plain(&mut self, plain: bool) {
+        self.idle = Idle::default();
+        self.idle.is_off = plain;
+    }
+
+    /// The core goes round in a loop that changes nothing, as far as was seen.
+    pub fn is_idling(&self) -> bool {
+        self.idle.idling
+    }
+
     /// The core sleeps in WFI or WFE.
     pub fn is_waiting(&self) -> bool {
         self.sleep != Sleep::Awake
@@ -299,7 +314,12 @@ impl<A: Arch> Cpu<A> {
                 return stop;
             }
             if self.sleep != Sleep::Awake {
-                let awake = self.next_event(bus).max(self.cycles + 1);
+                let held = bus.held_from();
+                if self.cycles >= held {
+                    return Stop::Held { at: self.cycles };
+                }
+                let awake = self.next_event(bus).min(held).max(self.cycles + 1);
+                self.idle.spoil();
                 self.slept += awake - self.cycles;
                 self.cycles = awake;
                 continue;
@@ -312,13 +332,16 @@ impl<A: Arch> Cpu<A> {
                 }
                 self.limit = self.cycles + 1;
             }
-            let watch = A::V6M && self.idle.is_due(self.limit.saturating_sub(self.cycles));
+            let watch = A::V6M && self.idle.is_due(self.cycles);
             let flow = if watch { self.run_watched(mem, bus) } else { self.run_instructions::<B, false>(mem, bus) };
             let handled = match flow {
                 // an IT block left halfway resumes from `it`
                 Flow::Next | Flow::ItBlock => Ok(()),
                 Flow::Svc => self.supervisor_call(mem, bus),
-                Flow::Fault => self.take_fault(mem, bus),
+                Flow::Fault => match self.fault {
+                    Fault::Held(at) => return Stop::Held { at },
+                    _ => self.take_fault(mem, bus),
+                },
                 Flow::Outside => self.leave_code(mem, bus),
             };
             if let Err(stop) = handled {

@@ -78,6 +78,8 @@ pub(crate) struct Usb {
     pub device: Device,
     pub wire: Wire,
     pulls: bool,
+    /// A computer has looked at the port, and may have done something to it.
+    pub touched: bool,
 }
 
 impl Device {
@@ -300,7 +302,7 @@ impl Gadget for Device {
 
 impl Usb {
     pub fn new() -> Self {
-        Self { device: Device::new(), wire: Wire::new(), pulls: false }
+        Self { device: Device::new(), wire: Wire::new(), pulls: false, touched: false }
     }
     pub fn status(&self) -> serde_json::Value {
         serde_json::json!({ "attached": self.wire.is_attached(), "configured": self.wire.is_configured() })
@@ -312,6 +314,7 @@ impl Usb {
     /// The port for a computer that looks at it now.
     pub fn at(&mut self, now: Ns) -> &mut dyn UsbFunction {
         self.device.now = self.device.now.max(now);
+        self.touched = true;
         self
     }
 }

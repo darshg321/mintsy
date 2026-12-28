@@ -1,0 +1,17 @@
+# PicoROM-28 with the firmware of its maker. Fetch it with `tools/fetch-board.sh picorom`; SOURCE.md says whose it is.
+
+[board]
+name = "picorom"
+schematic = "../../.ref/boards/picorom/hardware/PicoROM-28/PicoROM-28.kicad_sch"
+
+[program.U3]
+file = "../../.ref/firmware/picorom/PicoROM-P28_27C512_100ns-2_1.uf2"
+build = "tools/get-picorom.sh"
+
+[plugs.USB]
+model = "UsbHost"
+value = "USB cable to a computer"
+wires = { VBUS = "J1.A4", DP = "J1.A6", DM = "J1.A7", CC = "J1.A5", GND = "J1.A1" }
+
+[parts.Y1]
+params = { hz = 12e6 }

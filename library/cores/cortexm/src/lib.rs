@@ -76,6 +76,11 @@ pub trait Bus {
     fn is_stalled(&self) -> bool {
         false
     }
+    /// From this cycle on the core has to leave the bus alone, because somebody else goes first. `run` ends with `Stop::Held` before an
+    /// instruction that would touch it. What only needs memory goes on.
+    fn held_from(&self) -> Cycles {
+        Cycles::MAX
+    }
     /// Bring peripherals up to `now`. DMA goes through `mem`.
     fn tick(&mut self, mem: &mut Memory, now: Cycles);
     /// ARMv6-M: cycles that the access just made took beyond the first one. 0 at the single-cycle I/O port, 1 at a bus without
@@ -93,6 +98,15 @@ pub trait Bus {
     fn steady(&self, _address: u32, _now: Cycles) -> Cycles {
         0
     }
+    /// ARMv6-M: a round of a loop begins that may turn out to change nothing.
+    fn begin_round(&mut self, _now: Cycles) {}
+    /// ARMv6-M: the round is over, and the core is as it was. Until when would the same accesses in the same rhythm go on to change nothing?
+    /// `now` or less if this round already did, or if that is not known. `stored`: there were stores among them.
+    fn came_round(&mut self, stored: bool, _now: Cycles) -> Cycles {
+        if stored { 0 } else { Cycles::MAX }
+    }
+    /// ARMv6-M: the core goes through that round again and again for so many cycles, and is where it was.
+    fn pass(&mut self, _cycles: Cycles) {}
     /// SEV: whoever listens to this core's events hears one.
     fn send_event(&mut self) {}
     /// Interrupt lines, bit n of word n/32 = IRQn, level sensitive. Sampled after `tick` and every bus access.

@@ -65,7 +65,8 @@ impl Fabric {
         let mut found: Vec<(PinId, f64, Rate)> = Vec::new();
         for (signal, moves) in core.solver.moves.iter_mut().enumerate().filter(|(_, moves)| **moves > 0) {
             let edges = std::mem::take(moves) as f64 / seconds;
-            let Some(Mover { pin, siemens }) = core.solver.movers.get(signal).copied().filter(|mover| mover.pin != NONE) else {
+            let Some(Mover { pin, siemens, .. }) = core.solver.movers.get(signal).copied().filter(|mover| mover.pin != NONE)
+            else {
                 continue;
             };
             let ohms = if siemens > 0.0 { 1.0 / f64::from(siemens) } else { USUAL_OHMS };

@@ -17,6 +17,7 @@ mod nor;
 mod pio;
 mod pio_bus;
 mod pwm;
+mod rounds;
 mod sio;
 mod soc;
 mod spi;
