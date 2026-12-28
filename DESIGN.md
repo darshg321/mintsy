@@ -439,6 +439,21 @@ for a USB transfer, when there is nothing to lose (`--speed 1x` turns that off).
 board, sleeping and transfers take longer; what a program measures itself (`select` with a timeout, `time.time()`) is wall
 time, so a short timeout may run out too early on a slow board.
 
+**The virtual USB port** (`usb::vhci`, `usb::usbip`). The kernel's `vhci-hcd` gets one end of a socket pair for each USB device of
+the board, and plays the host controller: it sends its transfers as USB/IP messages, and the simulated chip answers them
+when it has something (a NAK is a transfer that waits). Enumeration, drivers and `/dev` names are then the kernel's own. What to
+know when changing it:
+
+- A device is plugged in as long as `UsbFunction::attached` is true, which every chip decides by the levels on D+ and D-. When that
+  ends the socket closes and the kernel sees the device leave; a program that holds the port gets an error, as with a real cable.
+- Devices come one after the other, and only on a port whose last device has gone from `/sys`. The driver calls a port free a moment
+  before the kernel has cleared it up, and would take the new device for the old one.
+- The board has to run in steps of `usb::FRAME` while there is traffic. The programs' timeouts run on the clock on the wall.
+- A test that needs the port skips itself without the setup, takes the lock `boardsim-vhci.lock` in the temporary folder, and touches only
+  devices below `vhci_hcd.0`: a real board may be plugged in. `tools/check-usb.sh` checks a whole board with real programs.
+- Not there yet: transfers at a fixed rate (sound, cameras), low speed, and the STM32, whose model has a computer of its own built in
+  (`stm32f4::otg_host`) and no `UsbFunction`.
+
 **What `exec` leaves out:** isochronous transfers, messages about devices that come and go while a program waits for them
 (looking again finds them), 32-bit programs (they find no device that answers). It keeps programs from finding real hardware, not from breaking
 out on purpose. System calls need `unsafe`; all of it is in the crate `linux`, a few hundred lines, each call behind a safe function and

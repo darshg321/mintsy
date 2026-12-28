@@ -1,5 +1,5 @@
 #!/bin/bash
-# Are the USB devices of a simulated board real for this computer? Run it after the commands of `boardsim usb setup`.
+# Are the USB devices of a simulated board real for this computer? Run it after the commands of `boardsim setup usb`.
 #
 #   tools/check-usb.sh BOARD [BITSTREAM]
 #
@@ -27,7 +27,7 @@ for id in /sys/bus/usb/devices/*/idVendor; do
 done
 
 [ -w "$hub/attach" ]; result "the virtual USB port can be used" $?
-[ $failed = 0 ] || { "$boardsim" usb setup; exit 1; }
+[ $failed = 0 ] || { "$boardsim" setup usb; exit 1; }
 
 "$boardsim" run "$board" --name check-usb > "$log" 2>&1 &
 simulation=$!
