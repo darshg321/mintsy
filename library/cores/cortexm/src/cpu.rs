@@ -1,9 +1,10 @@
 //! The core's state and the outer loop: time, interrupts, sleep and stops. Instructions run in `exec`.
 
 use crate::exec::{Flow, Local};
+use crate::idle::Idle;
 use crate::op::{Op, OpCell};
 use crate::scs::Scs;
-use crate::{Bus, Cycles, Memory};
+use crate::{Arch, Bus, Cycles, Memory, V7em};
 
 /// Why `run` returned.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,9 +51,9 @@ pub(crate) enum Fault {
     Breakpoint,
 }
 
-/// A Cortex-M4F.
+/// A Cortex-M4F, or what `A` says.
 #[derive(Debug, Clone)]
-pub struct Cpu {
+pub struct Cpu<A: Arch = V7em> {
     pub(crate) r: [u32; 16],
     /// Flags, unpacked. N and V are bit 31 of their word, Z is set when `z` is zero.
     pub(crate) n: u32,
@@ -112,15 +113,17 @@ pub struct Cpu {
     /// Breakpoint already reported; the next instruction runs regardless.
     stepping_over: Option<u32>,
     pub(crate) last_fault: Option<String>,
+    pub(crate) arch: std::marker::PhantomData<A>,
+    pub(crate) idle: Idle,
 }
 
-impl Default for Cpu {
+impl<A: Arch> Default for Cpu<A> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl Cpu {
+impl<A: Arch> Cpu<A> {
     pub fn new() -> Self {
         Self {
             r: [0; 16],
@@ -158,10 +161,12 @@ impl Cpu {
             fault: Fault::Undefined,
             reset_requested: false,
             check_exceptions: false,
-            scs: Scs::new(),
+            scs: Scs::new::<A>(),
             breakpoints: Vec::new(),
             stepping_over: None,
             last_fault: None,
+            arch: std::marker::PhantomData,
+            idle: Idle::default(),
         }
     }
 
@@ -210,6 +215,38 @@ impl Cpu {
         self.last_fault.as_deref()
     }
 
+    /// Another core executed SEV.
+    pub fn send_event(&mut self) {
+        self.event = true;
+        self.check_exceptions = true;
+    }
+
+    /// The core sleeps in WFI or WFE.
+    pub fn is_waiting(&self) -> bool {
+        self.sleep != Sleep::Awake
+    }
+
+    /// When SysTick next reaches zero.
+    pub fn next_alarm(&self) -> Cycles {
+        self.scs.systick.next_event()
+    }
+
+    /// The clock stood still for this core, or it was not started yet, until `now`.
+    pub fn stall(&mut self, now: Cycles) {
+        self.cycles = self.cycles.max(now);
+    }
+
+    /// Cycles per tick of the external clock that SysTick can count, and what SYST_CALIB reads.
+    pub fn set_reference(&mut self, cycles: Cycles, calibration: u32) {
+        self.scs.systick.set_reference(cycles, calibration, self.cycles);
+    }
+
+    /// Start with these, as code that has the core does (a debugger, a boot program).
+    pub fn set_pc(&mut self, pc: u32) {
+        self.pc = pc & !1;
+        self.thumb = true;
+    }
+
     pub fn set_breakpoint(&mut self, pc: u32, on: bool) {
         let pc = pc & !1;
         self.breakpoints.retain(|&other| other != pc);
@@ -248,7 +285,8 @@ impl Cpu {
                 }
                 self.limit = self.cycles + 1;
             }
-            let flow = self.run_instructions(mem, bus);
+            let watch = A::V6M && self.idle.is_due(self.limit - self.cycles);
+            let flow = if watch { self.run_watched(mem, bus) } else { self.run_instructions::<B, false>(mem, bus) };
             let handled = match flow {
                 // an IT block left halfway resumes from `it`
                 Flow::Next | Flow::ItBlock => Ok(()),
@@ -297,7 +335,7 @@ impl Cpu {
 
     pub(crate) fn fetch(mem: &mut Memory, code: &[OpCell], base: u32, pc: u32) -> Option<Op> {
         let op = code.get((pc.wrapping_sub(base) >> 1) as usize)?.get();
-        Some(if op.kind == crate::op::Kind::Undecoded { mem.decode(pc) } else { op })
+        Some(if op.kind == crate::op::Kind::Undecoded { mem.decode::<A>(pc) } else { op })
     }
 
     /// Aim the countdown at `limit`; returns the cycles left from `now`.
