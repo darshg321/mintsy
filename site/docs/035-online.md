@@ -9,6 +9,8 @@ Drop the folder of a KiCad project on the page, or open the example. Add `#examp
 
 Programs come from a file on your computer, as in the installed app.
 
+A part that the library does not have can be described in the page, as in the app: with a model that is there, and the figures from its datasheet. It is in the project when you download that.
+
 ## Where projects are
 
 In the storage of your browser, on this computer. If you clear the data of the site, they are gone. Download a project from the menu to keep it: you get a zip file. Unpacked, the installed app opens it as it is, and dropped on the page it is a project there again.
@@ -17,6 +19,6 @@ In the storage of your browser, on this computer. If you clear the data of the s
 
 - plug the board into your computer, so that other programs find it
 - run your tools with `exec`, or serve AI agents over MCP
-- simulate parts whose models you have written yourself
+- compile models that you have written yourself in Rust
 
 It is slower than the installed app. If a model fails, the whole simulation ends and not only that part. The page says so, and the projects are kept.
