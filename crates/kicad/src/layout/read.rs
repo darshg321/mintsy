@@ -452,8 +452,7 @@ impl<'a> Reading<'a> {
     fn edges(&mut self, root: Node) {
         let (mut closed, loose): (Vec<_>, Vec<_>) = chained(edges(root)).into_iter().partition(|line| closes(line, 0.02));
         // what misses by a little is meant to meet
-        let (nearly, loose): (Vec<_>, Vec<_>) =
-            chained_within(loose, MISSES).into_iter().partition(|line| closes(line, MISSES));
+        let (nearly, loose): (Vec<_>, Vec<_>) = chained_within(loose, MISSES).into_iter().partition(|line| closes(line, MISSES));
         self.layout.nearly_closed = nearly.len();
         closed.extend(nearly);
         closed.sort_by(|a, b| area(b).total_cmp(&area(a)));

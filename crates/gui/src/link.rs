@@ -350,7 +350,10 @@ impl Follower {
     fn meet(&mut self, name: &str, live: &Live) -> Result<Board, String> {
         let ask = |command: &str| self.desk.call(command, Map::new());
         let (about, settings, controls) = (ask("board")?, ask("settings")?, ask("controls")?);
-        let picture = self.picture(&live.drawn.pcb).unwrap_or_else(|| Arc::new(Picture::new(&plan::sketch(&live.spec))));
+        let picture = self.picture(&live.drawn.pcb).unwrap_or_else(|| {
+            let sketch = Picture::new(&plan::sketch(&live.spec));
+            Arc::new(Picture { is_sketch: true, ..sketch })
+        });
         Ok(Board::new(name, live, picture, &about, &settings, &controls))
     }
 
