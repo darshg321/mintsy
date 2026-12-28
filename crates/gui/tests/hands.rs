@@ -941,3 +941,11 @@ fn what_is_on_a_module_can_be_chosen_like_everything_else() {
     bench.click_on("U1");
     assert_eq!(bench.app().chosen, Some(Thing::part("U1")));
 }
+
+#[test]
+fn a_part_that_the_library_lacks_is_not_called_good() {
+    let mut bench = Bench::new();
+    bench.app_mut().choose(Some(Thing::part("U3")));
+    bench.wait_for("It is not simulated, so it does nothing here.");
+    assert!(!bench.is_there("Nothing is wrong with it."));
+}
