@@ -34,9 +34,7 @@ pub(crate) fn key(parts: &[&[u8]]) -> u64 {
 
 /// Where it is kept.
 pub fn folder() -> Option<PathBuf> {
-    let cache = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|folder| folder.is_absolute());
-    let cache = cache.or_else(|| host::home_dir().map(|home| home.join(".cache")))?;
-    Some(cache.join("boardsim").join("copper"))
+    Some(host::cache_dir()?.join("copper"))
 }
 
 /// From the disk, or from `make`, which is kept then. Without a place to keep it, it is made every time.

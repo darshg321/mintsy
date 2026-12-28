@@ -89,7 +89,7 @@ pub fn identify(library: &Library, component: &Component) -> Identified {
     unmodelled(component, why)
 }
 
-fn is_dnp(value: &str) -> bool {
+pub fn is_dnp(value: &str) -> bool {
     value
         .split(|c: char| !c.is_ascii_alphanumeric())
         .any(|word| ["DNP", "DNF", "DNI", "DNM", "NOFIT"].iter().any(|mark| word.eq_ignore_ascii_case(mark)))

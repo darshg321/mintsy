@@ -28,7 +28,7 @@ pub use draft::Draft;
 pub use entry::{Cell, Cite, Condition, Datasheet, Entry, Figure, Inside, Kind, Match, Package, Rule, Trust, ValueOf};
 pub use figures::Figures;
 pub use head::{Head, Problem};
-pub use new::{Pad, Unknown, Wanted, roles, write as new_entry};
+pub use new::{Fit, Pad, Unknown, Wanted, file_of as entry_file, fit, roles, write as new_entry};
 pub use sheets::State;
 pub use store::{PART, Shelf};
 pub use verify::{Fact, Verdict, Verified, Verifier};

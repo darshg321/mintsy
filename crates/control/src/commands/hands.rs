@@ -178,8 +178,7 @@ pub fn release(world: &mut World, args: &Args) -> Result {
 fn move_button(world: &mut World, args: &Args, down: bool) -> Result {
     let (part, _) = wanted(world, args, "button", |grip| grip == Grip::Button)?;
     let before = Before::new(world, vec![part.clone()], args)?;
-    world.push(&part, down)?;
-    world.set(&part, "closed", json!(down))?; // so that it is still held after a restart
+    world.touch(&part, down, milliseconds(args, "least", 0.0, 0.0)?)?;
     let result = json!({ "button": part, "held": down });
     Ok(before.answer(world, table(result)))
 }

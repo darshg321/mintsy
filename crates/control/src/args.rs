@@ -5,6 +5,10 @@ use serde_json::{Map, Value, json};
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Kind {
     Text,
+    /// A file or folder. One without the way to it is meant from the folder that the user is in, wherever the board runs.
+    File,
+    /// The same, or a name that is known here.
+    NameOrFile,
     Number,
     /// Not negative.
     Whole,
@@ -38,7 +42,7 @@ impl Kind {
     /// JSON Schema of a value of this kind.
     pub fn schema(self) -> Value {
         match self {
-            Self::Text => json!({ "type": "string" }),
+            Self::Text | Self::File | Self::NameOrFile => json!({ "type": "string" }),
             Self::Number => json!({ "type": "number" }),
             Self::Whole => json!({ "type": "integer", "minimum": 0 }),
             Self::Flag => json!({ "type": "boolean" }),
@@ -51,7 +55,7 @@ impl Kind {
 
     fn accepts(self, value: &Value) -> bool {
         match self {
-            Self::Text => value.is_string(),
+            Self::Text | Self::File | Self::NameOrFile => value.is_string(),
             Self::Number => value.is_number(),
             Self::Whole => value.is_u64(),
             Self::Flag => value.is_boolean(),
@@ -66,6 +70,8 @@ impl Kind {
     fn words(self) -> String {
         match self {
             Self::Text => "a text".into(),
+            Self::File => "the name of a file".into(),
+            Self::NameOrFile => "a name or a file".into(),
             Self::Number => "a number".into(),
             Self::Whole => "a whole number".into(),
             Self::Flag => "true or false".into(),
@@ -80,9 +86,20 @@ impl Kind {
     pub fn read(self, word: &str) -> Value {
         let parsed = || serde_json::from_str(word).ok();
         match self {
-            Self::Text | Self::One(_) => word.into(),
+            Self::Text | Self::File | Self::NameOrFile | Self::One(_) => word.into(),
             Self::Texts => json!([word]),
             Self::Number | Self::Whole | Self::Flag | Self::Any | Self::Table => parsed().unwrap_or_else(|| word.into()),
+        }
+    }
+}
+
+/// Writes out where the files are. The board may run in another program, started from another folder.
+pub fn place_files(wanted: &[Arg], given: &mut Map<String, Value>) {
+    for arg in wanted.iter().filter(|arg| matches!(arg.kind, Kind::File | Kind::NameOrFile)) {
+        let Some(Value::String(file)) = given.get_mut(arg.name).filter(|file| **file != "") else { continue };
+        let Ok(whole) = host::fs::absolute(kicad::expand_home(file)) else { continue };
+        if arg.kind == Kind::File || host::fs::is_file(&whole) {
+            *file = whole.to_string_lossy().into_owned();
         }
     }
 }
@@ -188,6 +205,20 @@ mod tests {
         assert_eq!((given.must("net"), given.nanoseconds("seconds"), given.text("mode")), ("+3V3", Ok(Some(250_000_000)), None));
         assert_eq!(given.texts("faults"), ["cut U1.1"]);
         assert!(args(&json!({ "net": "A", "seconds": -1 })).unwrap().nanoseconds("seconds").is_err());
+    }
+
+    #[test]
+    fn files_are_meant_from_where_somebody_is() {
+        const WANTED: &[Arg] =
+            &[need("file", Kind::File, "which"), may("other", Kind::File, "more"), may("text", Kind::Text, "no file")];
+        let mut given = json!({ "file": "a/b.bin", "other": "~/c.bin", "text": "a/b.bin" }).as_object().unwrap().clone();
+        place_files(WANTED, &mut given);
+        let here = std::env::current_dir().unwrap();
+        assert_eq!((&given["file"], &given["text"]), (&json!(here.join("a/b.bin")), &json!("a/b.bin")));
+        assert_eq!(given["other"], json!(host::home_dir().unwrap().join("c.bin")));
+        let before = given.clone();
+        place_files(WANTED, &mut given); // the program that runs the board does it again
+        assert_eq!(given, before);
     }
 
     #[test]

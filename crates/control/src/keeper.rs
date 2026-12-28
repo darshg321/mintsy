@@ -7,7 +7,7 @@ use crate::session::seconds;
 use crate::world::World;
 use board::Severity;
 use host::time::{Duration, Instant};
-use kicad::{Harness, Origin, State};
+use kicad::{Harness, Loaded, Origin, State};
 use project::{IMAGE, Lock, Project, RAW, Run, Writer};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -38,6 +38,30 @@ pub struct Keeper {
     looked_at_memories: Instant,
     /// What went wrong at the start.
     pub notes: Vec<String>,
+}
+
+/// The folders of the user's own library that a board uses: its entries, and the crates that simulate them. Each with the library it is in.
+fn own_parts(loaded: &Loaded) -> Vec<(PathBuf, PathBuf)> {
+    let mut libraries = loader::user_folders();
+    libraries.extend(loader::user_folders().iter().filter_map(|folder| host::fs::canonicalize(folder).ok()));
+    let place = |folder: &Path| {
+        let library = libraries.iter().find(|library| folder.starts_with(library))?;
+        Some((library.clone(), folder.strip_prefix(library).ok()?.to_owned()))
+    };
+    let modules = loaded.spec.parts.iter().filter(|part| part.external).filter_map(|part| loaded.library.of_model(&part.model));
+    let entries = loaded.coverage.iter().map(|part| part.entry.as_str()).chain(modules.map(|entry| entry.id.as_str()));
+    let heads: BTreeMap<&Path, &library::Head> = entries
+        .filter_map(|id| loaded.library.head(id).filter(|head| head.user))
+        .filter_map(|head| Some((head.path.parent()?, head)))
+        .collect();
+    let mut used: Vec<(PathBuf, PathBuf)> = heads.keys().filter_map(|folder| place(folder)).collect();
+    let models: Vec<&str> = loaded.spec.parts.iter().map(|part| part.model.as_str()).collect();
+    let is_used = |source: &loader::Source| source.models.iter().any(|model| models.contains(&model.as_str()));
+    let crates = loader::all_sources().into_iter().filter(|source| place(&source.folder).is_some() && is_used(source));
+    for folder in crates.flat_map(|source| source.with_what_it_uses()) {
+        used.extend(place(&folder).filter(|place| !used.contains(place)));
+    }
+    used
 }
 
 /// FNV-1a over words of eight bytes: 8 GB per second.
@@ -107,6 +131,30 @@ impl Keeper {
             self.project.clear_programs(&used);
         }
         Ok(())
+    }
+
+    /// Copies of the user's own parts follow what he has changed in his library. Before the board is built.
+    pub fn refresh_parts(&mut self) {
+        match self.project.refresh_parts() {
+            Ok(copies) => {
+                let source = |folder: &PathBuf| loader::Source::at(folder);
+                for (own, original) in copies.iter().filter_map(|(from, own)| Some((source(own)?, source(from)?))) {
+                    own.take_from(&original);
+                }
+            }
+            Err(why) => self.notes.push(format!("the parts of your library were not copied into the project: {why}")),
+        }
+    }
+    /// What the board uses of the user's own library goes into the project, which is complete with it.
+    pub fn keep_parts(&mut self, loaded: &Loaded) {
+        let used = own_parts(loaded);
+        if used.is_empty() {
+            return;
+        }
+        match self.project.keep_parts(&used) {
+            Ok(()) => self.refresh_parts(), // with what was compiled
+            Err(why) => self.notes.push(format!("the parts of your library were not copied into the project: {why}")),
+        }
     }
 
     /// Programs whose file has been made anew since it was copied. On a bench a build does not change the board either.

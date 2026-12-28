@@ -68,7 +68,7 @@ pub struct State {
 }
 
 /// Replaces what the library worked out for one part.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Override {
     pub model: Option<String>,
@@ -199,6 +199,12 @@ impl Harness {
         for program in &changes.programs {
             self.programs.insert(program.processor.clone(), program.clone());
         }
+        for (reference, part) in &changes.parts {
+            match part {
+                Some(change) => self.overrides.entry(reference.clone()).or_default().take(change.clone()),
+                None => _ = self.overrides.remove(reference),
+            }
+        }
         for (reference, plug) in &changes.plugs {
             match plug {
                 Some(plug) => {
@@ -254,7 +260,7 @@ impl Harness {
         });
         for (key, change) in file.parts {
             for reference in key.split_whitespace() {
-                merge_override(harness.overrides.entry(reference.to_owned()).or_default(), change.clone());
+                harness.overrides.entry(reference.to_owned()).or_default().take(change.clone());
             }
         }
         for (reference, table) in file.plugs {
@@ -303,12 +309,15 @@ impl Harness {
     }
 }
 
-fn merge_override(into: &mut Override, change: Override) {
-    into.model = change.model.or(into.model.take());
-    into.value = change.value.or(into.value.take());
-    into.fitted = change.fitted.or(into.fitted);
-    into.params.extend(change.params);
-    into.pins.extend(change.pins);
+impl Override {
+    /// What `change` says counts, the rest stays.
+    pub fn take(&mut self, change: Self) {
+        self.model = change.model.or(self.model.take());
+        self.value = change.value.or(self.value.take());
+        self.fitted = change.fitted.or(self.fitted);
+        self.params.extend(change.params);
+        self.pins.extend(change.pins);
+    }
 }
 
 fn merge_plug(plug: &mut Plug, table: PlugTable) -> Result<()> {

@@ -3,10 +3,12 @@
 //! This crate knows what lies where, and writes it safely. What a board does and when it is saved is the business of `control`.
 pub mod disk;
 mod known;
+mod parts;
 mod records;
 
 pub use disk::{Lock, Result, Writer, now};
 pub use known::{Known, Place, plain};
+pub use parts::original;
 pub use records::{Recording, Run, with_ending};
 
 use kicad::{Harness, SOURCE, State};
@@ -21,11 +23,12 @@ const PROGRAMS: &str = "programs";
 /// For the "/" in the name of a part that sits in a module, "U5/U3", which would be a folder.
 const INSIDE: &str = "~";
 const MEMORY: &str = "memory";
+const LIBRARY: &str = "library";
 const LOCK: &str = ".running";
 /// Folders below that of the drawings that are looked at for more sheets.
 const DEEP: u32 = 3;
 /// What is too large for git, or of no use to others.
-const IGNORED: &str = "/memory/\n/recordings/\n/runs/\n/.running\n.*.new\n";
+const IGNORED: &str = "/memory/\n/recordings/\n/runs/\n/library/.built/\n/.running\n.*.new\n";
 
 /// A project on the disk. It is only a place: nothing is kept open.
 #[derive(Debug, Clone, PartialEq, Eq)]

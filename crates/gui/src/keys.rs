@@ -90,7 +90,8 @@ pub static DEEDS: &[Deed] = &[
     deed(Action::Load, "Open", "A project, or a board of KiCad", &["Ctrl+O"]),
     deed(Action::ShowFiles, SHOW, "The folder of this project", &[]),
     deed(Action::Keep, "Make it a project", "Everything about this board is kept from now on, in a folder that you choose", &[]),
-    deed(Action::SwitchOff, "Switch off", "Ends this board", &["Ctrl+W"]),
+    // a browser closes the page with that key, whatever the page says
+    deed(Action::SwitchOff, "Switch off", "Ends this board", if host::IN_BROWSER { &[] } else { &["Ctrl+W"] }),
     deed(Action::LeftDock, "Parts and nets", "The dock at the left: a list of what is on the board", &["Ctrl+B"]),
     deed(Action::BottomDock, "Tools", "The dock at the bottom", &["Ctrl+J"]),
     deed(Action::RightDock, "What is chosen", "The dock at the right: the part or net that was clicked", &["Ctrl+Alt+B"]),

@@ -74,6 +74,8 @@ pub struct Start {
     was_covered: bool,
     #[cfg(not(target_arch = "wasm32"))]
     path: String,
+    /// Somebody wants to type a path now.
+    pub is_typing: bool,
     loading: Option<Loading>,
     failed: Option<String>,
     /// Boards that come with the program.
@@ -331,6 +333,9 @@ fn path_field(app: &mut App, ui: &mut Ui) -> Option<Wish> {
                 .margin(vec2(6.0, 4.0)),
         );
         field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Folder or file"));
+        if std::mem::take(&mut app.start.is_typing) {
+            field.request_focus();
+        }
         let entered = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
         let size = vec2(68.0, theme::ROW);
         if (ui.add(Button::new("Open").min_size(size)).clicked() || entered) && !app.start.path.trim().is_empty() {

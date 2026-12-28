@@ -43,6 +43,7 @@ impl App {
         if middle != Middle::Board && self.board.as_ref().is_none_or(|board| board.schematic.is_none()) {
             return self.say("This project has no schematic that can be drawn.");
         }
+        self.writes = false;
         let was = std::mem::replace(&mut self.docks.middle, middle);
         self.on_sheets = middle == Middle::Schematic;
         // what is chosen is looked for in the view that has just been opened
@@ -193,10 +194,10 @@ impl App {
 
 /// The words in the title bar that change between them.
 pub fn tabs(app: &mut App, ui: &mut Ui) {
-    if app.board.as_ref().is_none_or(|board| board.schematic.is_none()) || app.start.is_open {
+    let has_schematic = app.board.as_ref().is_some_and(|board| board.schematic.is_some());
+    if !has_schematic && app.describe.is_none() || app.start.is_open {
         return;
     }
-    let c = theme::of(ui);
     ui.add_space(16.0);
     ui.spacing_mut().item_spacing.x = 2.0;
     let all = [
@@ -204,20 +205,36 @@ pub fn tabs(app: &mut App, ui: &mut Ui) {
         (Middle::Schematic, "Schematic", Action::SchematicView),
         (Middle::Both, "Both", Action::BothViews),
     ];
-    for (middle, text, action) in all {
-        let is_open = app.docks.middle == middle;
-        let galley = ui.painter().layout_no_wrap(text.to_owned(), theme::text(), if is_open { c.ink } else { c.dim });
-        let (field, response) = ui.allocate_exact_size(vec2(galley.size().x + 18.0, theme::BUTTON.y), Sense::click());
-        response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_open, format!("See {}", middle.word())));
-        if is_open || response.hovered() {
-            ui.painter().rect_filled(field, 4.0, if is_open { c.chosen } else { c.hover });
-        }
-        ui.painter().galley(field.center() - galley.size() / 2.0, galley, c.ink);
-        icons::focus_ring(ui, &response);
+    for (middle, text, action) in all.into_iter().take(if has_schematic { 3 } else { 1 }) {
+        let response = tab(ui, text, app.middle() == middle && !app.writes, &format!("See {}", middle.word()));
         if response.clicked() {
             app.act(action, true);
         }
         let key = app.keys.words(action);
         response.on_hover_ui(|ui| icons::hint(ui, deed_of(action).about, &key));
     }
+    // the entry of a part that is being written, like a file in an editor
+    if let Some(title) = app.describe.as_ref().map(|open| open.title.clone()) {
+        let response = tab(ui, &title, app.writes, &format!("See the entry {title}"));
+        if response.clicked() {
+            app.writes = true;
+        }
+        response.on_hover_ui(|ui| icons::hint(ui, "What the library knows about this part", ""));
+        if icons::button(ui, icons::Icon::Close, "Close the entry; it is kept", "", false).clicked() {
+            app.close_entry();
+        }
+    }
+}
+
+fn tab(ui: &mut Ui, text: &str, is_open: bool, says: &str) -> egui::Response {
+    let c = theme::of(ui);
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), theme::text(), if is_open { c.ink } else { c.dim });
+    let (field, response) = ui.allocate_exact_size(vec2(galley.size().x + 18.0, theme::BUTTON.y), Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_open, says));
+    if is_open || response.hovered() {
+        ui.painter().rect_filled(field, 4.0, if is_open { c.chosen } else { c.hover });
+    }
+    ui.painter().galley(field.center() - galley.size() / 2.0, galley, c.ink);
+    icons::focus_ring(ui, &response);
+    response
 }

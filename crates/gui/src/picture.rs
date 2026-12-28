@@ -1,4 +1,5 @@
 //! The drawing of a board, made ready once: triangles for every sheet of it, and shapes to find what is under the mouse.
+use crate::cut::Edge;
 use crate::layers::Picks;
 use crate::shape::{Loop, NOWHERE, Patch, Point, around, distance, is_inside, is_within, joined, pieces};
 use kicad::{Drawing, NetCopper, PartDrawing};
@@ -168,9 +169,10 @@ impl Picture {
         for (index, part) in picture.parts.iter().enumerate() {
             picture.names.entry(part.name.clone()).or_insert(index);
         }
+        let edge = Edge::new(pieces(&drawing.outline));
         let holes = by_place(pieces(&drawing.holes)).iter().map(|holes| Patch::areas(holes)).collect::<Vec<_>>();
-        picture.front = picture.sheets(drawing, false, &holes);
-        picture.back = picture.sheets(drawing, true, &holes);
+        picture.front = picture.sheets(drawing, false, &holes, &edge);
+        picture.back = picture.sheets(drawing, true, &holes, &edge);
         // connectors stand out over the edge; a part that somebody has put far away from the board does not count
         let far = 0.5 * picture.width.max(picture.height);
         let near = [-far, -far, picture.width + far, picture.height + far];
@@ -190,7 +192,7 @@ impl Picture {
         self.names.get(name).copied()
     }
 
-    fn sheets(&mut self, drawing: &Drawing, back: bool, holes: &[Patch]) -> Sheets {
+    fn sheets(&mut self, drawing: &Drawing, back: bool, holes: &[Patch], edge: &Edge) -> Sheets {
         let side = if back { &drawing.back } else { &drawing.front };
         let mut sheets =
             Sheets { mask_colour: side.mask_colour.clone(), silk_colour: side.silk_colour.clone(), ..Sheets::default() };
@@ -204,15 +206,20 @@ impl Picture {
                 sheets.pads.push((Ink::Pad(index, number), Patch::areas(&pad.outline)));
             }
         }
-        let areas = pieces(&side.silk_areas);
+        let areas = edge.areas(pieces(&side.silk_areas));
         if !areas.is_empty() {
             sheets.pads.push((Ink::Silk, Patch::areas(&areas)));
         }
-        let silk = side.silk.iter().flat_map(|(width, lines)| by_place(pieces(lines)).into_iter().map(|lines| (*width, lines)));
+        let silk = side
+            .silk
+            .iter()
+            .flat_map(|(width, lines)| by_place(edge.lines(pieces(lines))).into_iter().map(|lines| (*width, lines)));
         sheets.pads.extend(silk.map(|(width, lines)| (Ink::Silk, Patch::lines(&lines, width as f32))));
         for (index, part) in drawing.parts.iter().enumerate() {
             let marks = part.marks.iter().filter(|mark| mark.back == back);
-            sheets.pads.extend(marks.map(|mark| (Ink::Mark(index), Patch::lines(&pieces(&mark.d), mark.width as f32))));
+            sheets
+                .pads
+                .extend(marks.map(|mark| (Ink::Mark(index), Patch::lines(&edge.lines(pieces(&mark.d)), mark.width as f32))));
         }
         sheets.pads.extend(holes.iter().map(|holes| (Ink::Hole, holes.clone())));
         sheets

@@ -16,5 +16,11 @@ pub use browser::{fs, home_dir, process_id, temp_dir, thread, time};
 #[cfg(not(target_arch = "wasm32"))]
 pub use computer::{fs, home_dir, process_id, temp_dir, thread, time};
 
+/// Where a program keeps what it can make again: nothing is lost with it.
+pub fn cache_dir() -> Option<std::path::PathBuf> {
+    let named = std::env::var_os("XDG_CACHE_HOME").map(std::path::PathBuf::from).filter(|folder| folder.is_absolute());
+    Some(named.or_else(|| Some(home_dir()?.join(".cache")))?.join("boardsim"))
+}
+
 /// Whether this program runs in a browser.
 pub const IN_BROWSER: bool = cfg!(target_arch = "wasm32");

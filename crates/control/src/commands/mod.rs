@@ -119,17 +119,22 @@ const FAULTS: Arg = may(
 const PROJECT: Arg = need("name", Kind::Text, "which project; `projects` lists them");
 const CHOSEN: Arg = need(
     "folder",
-    Kind::Text,
+    Kind::File,
     "the folder that the user chose. Empty or new, it becomes the project; otherwise a new one is made in it",
 );
 const CALLED: Arg = may("name", Kind::Text, "what a new folder is called; after the board otherwise");
-const NEW_PLACE: Arg = need("folder", Kind::Text, "where to: a new folder, or one that it goes into");
+const NEW_PLACE: Arg = need("folder", Kind::File, "where to: a new folder, or one that it goes into");
 const OF: Arg = may("board", Kind::Text, "a project by its name; the running board otherwise");
 const KEEP: Arg = may("keep", Kind::Flag, "with false it is not kept in the project");
-const INTO: Arg = may("into", Kind::Text, "the library folder that is meant; ~/.config/boardsim/library otherwise");
+const INTO: Arg = may("into", Kind::File, "the library folder that is meant; ~/.config/boardsim/library otherwise");
 const PART: Arg = need("part", Kind::Text, "reference of a part or plug, like U1");
 const REACT: Arg =
     may("react", Kind::Number, "milliseconds the board gets to react before the answer, 200 otherwise; with 0 no time passes");
+const LEAST: Arg = may(
+    "least",
+    Kind::Number,
+    "milliseconds since the button was moved last, if fewer have passed: for a hand that is quicker than the board; 0 otherwise",
+);
 const PORT: Arg = may("port", Kind::Text, "which serial port: its number, or a part of its name; needed if several are open");
 
 const fn library_examples() -> &'static [&'static str] {
@@ -150,7 +155,7 @@ static COMMANDS: &[Command] = &[
     // ---- running boards
     command("load", "Switch a board on, with its project; says what is simulated, what the library lacks and what is wrong", &[
         need("board", Kind::Text, "a known project by its name, a project's folder, or a KiCad project: its folder, .kicad_pro, .kicad_sch or .kicad_pcb; or a board.toml"),
-        may("project", Kind::Text, "the folder that keeps everything about this board, for its first time. The user has to choose it: ask, do not make one up. A new folder is made there if it has other things in it"),
+        may("project", Kind::File, "the folder that keeps everything about this board, for its first time. The user has to choose it: ask, do not make one up. A new folder is made there if it has other things in it"),
         may("temporary", Kind::Flag, "without a project: nothing is kept"),
         FAULTS,
         PHYSICS,
@@ -189,10 +194,10 @@ static COMMANDS: &[Command] = &[
     ], Does::Alone(look::test)),
     command("review", "Judge the layout: can a maker make it and at what extra cost, what matters on this board and what of the usual advice does not, each with the number that decides", &[
         may("board", Kind::Text, "a KiCad project or its .kicad_pcb; otherwise the running board"),
-        may("maker", Kind::Text, "a name from `makers`, `all` to compare them, or a .toml file in the same form; the one of the project or jlcpcb otherwise"),
+        may("maker", Kind::NameOrFile, "a name from `makers`, `all` to compare them, or a .toml file in the same form; the one of the project or jlcpcb otherwise"),
         FAULTS,
         may("area", Kind::Texts, "only these: supplies, heat, signals, radiation, radio, crystals, analog, protection, voltage, mechanics, test, assembly, making"),
-        may("report", Kind::Text, "write the whole review as one page here: a .html or .md file"), FULL,
+        may("report", Kind::File, "write the whole review as one page here: a .html or .md file"), FULL,
     ], Does::Either(review::alone, review::on_board)),
     command("makers", "Makers of boards whose limits are known", &[], Does::Alone(review::makers)),
     command("exec", "Run a program on this computer, like a flasher or a script, with a board plugged in: the running one, or one of its own; it finds no real devices", &[
@@ -248,8 +253,8 @@ static COMMANDS: &[Command] = &[
     command("press", "Press a push button and let it go; says what changed meanwhile and afterwards", &[
         PART, may("ms", Kind::Number, "how long, in milliseconds; 100 otherwise"), REACT,
     ], Does::Board(hands::press)),
-    command("hold", "Press a push button and keep it down until `release`, for example to press another one meanwhile", &[PART, REACT], Does::Board(hands::hold)),
-    command("release", "Let a held button go", &[PART, REACT], Does::Board(hands::release)),
+    command("hold", "Press a push button and keep it down until `release`, for example to press another one meanwhile", &[PART, REACT, LEAST], Does::Board(hands::hold)),
+    command("release", "Let a held button go", &[PART, REACT, LEAST], Does::Board(hands::release)),
     command("switch", "Move a switch, jumper or knob, which stays there", &[
         PART, may("position", Kind::Any, "on or off, a number from `controls`, or 0 to 1 for a knob; the other position otherwise"), REACT,
     ], Does::Board(hands::switch)),
@@ -266,6 +271,12 @@ static COMMANDS: &[Command] = &[
     command("fault", "Break something, and switch the board on again with it", &[need("fault", Kind::Text, "like \"cut U2.1\" or \"short /SCL GND\"")], Does::Board(act::fault)),
     command("faults", "What has been broken", &[], Does::Board(act::faults)),
     command("repair", "Undo a fault and switch the board on again", &[may("fault", Kind::Text, "which one; all otherwise")], Does::Board(act::repair)),
+    command("value", "Say what a part is where the drawing does not, like the frequency of a crystal, and switch the board on again; the KiCad files stay as they are", &[
+        PART, may("value", Kind::Any, "as it would be written on the schematic: 12MHz, 4k7, 100n. Without anything: what is known now"),
+        may("figures", Kind::Table, "figures that no value says, by the names in the answer: {\"volts_max\": 16}"),
+        may("fitted", Kind::Flag, "whether it is on the board at all, whatever the drawing says"),
+        may("as_drawn", Kind::Flag, "forget what was said here"),
+    ], Does::Board(act::value)),
     command("physics", "Whether the copper of the layout takes part: edges that take time, ring and couple, supplies that sag", &[
         may("level", Kind::One(&["real", "ideal"]), "change it, and switch the board on again"),
     ], Does::Board(copper::physics)),
@@ -288,7 +299,7 @@ static COMMANDS: &[Command] = &[
         may("volts", Kind::Flag, "with the voltage over time"),
     ], Does::Board(copper::edge)),
     command("program", "Give a processor another program and switch the board on again", &[
-        need("processor", Kind::Text, "its reference"), need("file", Kind::Text, "firmware or bitstream"),
+        need("processor", Kind::Text, "its reference"), need("file", Kind::File, "firmware or bitstream"),
         may("into", Kind::Text, "put it into this memory chip before power-on; as before if nothing is said here or at `over`, \"\" for none"),
         may("offset", Kind::Whole, "bytes from the start of that chip"),
         may("over", Kind::Text, "load it through this USB chip after power-on"),
@@ -296,7 +307,7 @@ static COMMANDS: &[Command] = &[
     ], Does::Board(act::program)),
     command("memory", "Read a memory chip or card, or save it to a file", &[
         PART, may("offset", Kind::Whole, "first byte"), may("length", Kind::Whole, "bytes to show, 256 otherwise"),
-        may("file", Kind::Text, "write all of it here"),
+        may("file", Kind::File, "write all of it here"),
     ], Does::Board(act::memory)),
     // ---- serial ports and USB
     command("usb", "USB devices of the board that a computer sees, with their serial ports", &[], Does::Board(serial::usb)),
@@ -319,19 +330,19 @@ static COMMANDS: &[Command] = &[
     // ---- instruments
     command("capture", "Logic analyser: edges, frequencies and decoded bytes of nets", &[
         need("nets", Kind::Texts, "nets or pins"), may("seconds", Kind::Number, "0.005 otherwise"),
-        may("file", Kind::Text, "write a VCD file for PulseView or GTKWave here; into the project otherwise"), KEEP, FULL,
+        may("file", Kind::File, "write a VCD file for PulseView or GTKWave here; into the project otherwise"), KEEP, FULL,
     ], Does::Board(record::capture)),
     command("scope", "Oscilloscope: voltages of nets over time", &[
         need("nets", Kind::Texts, "nets or pins"), may("seconds", Kind::Number, "0.01 otherwise"),
         may("samples", Kind::Whole, "200 otherwise"), KEEP, FULL,
     ], Does::Board(record::scope)),
     command("screen", "Picture on a display or monitor", &[
-        may("part", Kind::Text, "which one, if there are several"), may("file", Kind::Text, "write a PNG file here; into the project otherwise"), KEEP,
+        may("part", Kind::Text, "which one, if there are several"), may("file", Kind::File, "write a PNG file here; into the project otherwise"), KEEP,
         may("data", Kind::Flag, "give the picture itself, as a PNG file in base64"),
     ], Does::Board(record::screen)),
     command("sound", "Listen to a speaker", &[
         may("part", Kind::Text, "which one, if there are several"), may("seconds", Kind::Number, "1 otherwise"),
-        may("file", Kind::Text, "write a WAV file here; into the project otherwise"), KEEP,
+        may("file", Kind::File, "write a WAV file here; into the project otherwise"), KEEP,
         may("data", Kind::Flag, "give the recording itself, as a WAV file in base64"),
     ], Does::Board(record::sound)),
     // ---- the program itself
@@ -353,15 +364,20 @@ static COMMANDS: &[Command] = &[
     command("parts check", "Say what is wrong and what is missing in entries; compiles their models, runs their tests, and tries each part on a bench", &[
         may("what", Kind::Texts, "names of entries; all of your own otherwise"), INTO,
     ], Does::Alone(entry::check)),
+    command("parts edit", "The text of an entry, with what is wrong and what is missing in it; with `text`, writes it first", &[
+        need("entry", Kind::Text, "its name from `parts search`; one that belongs to the program gets one of your own in its place"),
+        may("text", Kind::Text, "all of part.toml as it is to be; `parts guide entry` explains it"), INTO,
+    ], Does::Alone(entry::edit)),
     command("parts models", "What can simulate a part, with pins and the figures an entry has to give", &[
         may("like", Kind::Text, "only those with this in their name; the others are shown by name only"),
+        may("part", Kind::Text, "for this part of `board`: those first that know its pins"), may("board", Kind::Text, "the board that the part is on, as for `load`"),
     ], Does::Alone(entry::list_models)),
     command("parts guide", "Short reference for whoever writes an entry, a model or its test: every key, what a chip can hear and do, the test bench", &[
         need("about", Kind::One(&["entry", "model", "test"]), "which of them"),
     ], Does::Alone(entry::guide)),
     command("parts fetch", "Get datasheets from their links; one that is not the document an entry was written from is refused", &[
         may("what", Kind::Texts, "names of entries; the whole library otherwise"),
-        may("file", Kind::Text, "take this PDF, saved by hand, instead of the link; for one entry"), INTO,
+        may("file", Kind::File, "take this PDF, saved by hand, instead of the link; for one entry"), INTO,
     ], Does::Alone(sheets::fetch)),
     command("parts verify", "Compare entries with their datasheets: document, page, quote and value; says what somebody has to check by eye", &[
         may("what", Kind::Texts, "names of entries; the whole library otherwise"), FULL, INTO,

@@ -6,6 +6,8 @@ pub mod app;
 mod chosen;
 mod clock;
 mod controls;
+mod cut;
+mod describe;
 mod glance;
 mod grips;
 mod hands;

@@ -70,6 +70,10 @@ fn button(
         (input.modifiers.shift, down, input.pointer.any_pressed())
     });
     let on_it = response.is_pointer_button_down_on();
+    // pressed and let go since the last picture
+    if response.clicked() && !on_it && !focus_down && hands.is_new(part) {
+        hands.tap(scene.link, scene.now, part, Finger::Pointer, shift);
+    }
     if on_it && begins && shift {
         hands.hold_by_click(scene.link, scene.now, part);
     } else {
