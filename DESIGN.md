@@ -871,12 +871,12 @@ Proof is in the tests: Cohn's exact striplines, conformal mapping for coplanar l
 their 3D simulations (6 %), resistor networks and discs on sheets with known answers, ngspice 42 for a branched net and for crosstalk (`.tools/ngspice`), Maxim's measurements of capacitors under voltage.
 
 **Antennas** are cut into plates along their edges and solved with the full field (partial elements, up to 480 plates, 0.1 to 0.5 s of processor time for a frequency). The board is a wide sheet by image charges; what
-is missing beyond its edge is taken away in first order, with a factor from a boundary element solution. Against designs of makers with measurements (TI DN023 and DN024, Cypress AN91445) the resonance comes out 1 to 6 % too low, 3 % in
+is missing beyond its edge is taken away in first order, with a factor from a boundary element solution. Against designs of makers with measurements (TI DN023 and DN024 with the ground they give, Cypress AN91445 with an assumed one) the resonance comes out 1 to 6 % too low, 3 % in
 the mean; that is corrected, and 4 % are given as the doubt. DN024 has 19 + j1 Ω at 868 MHz where 30 + j11 Ω was measured, and 92 % efficiency where 98 % were. How deep a match is cannot be compared for boards that are small against the
 wave: the cable of the measurement sends too. **The antenna of a module is not drawn anywhere**, so a stand-in of the same size says what the board adds; that was not compared with measurements. **Coils**: 1 % against sums
 over rings, 2 % against Mohan's formulas; a plane under the coil 1 % against its mirror image.
 
-**Figures of parts** stand in the entries under `[rules]`: `pin_pf` from data sheets, `rise_ns` of the logic families from TI's IBIS models (0.4 to 1.7 ns, faster than the 2 to 3 ns that are often assumed), `source_nh` of regulators from the load
+**Figures of parts** stand in the entries under `[rules]`: `pin_pf` from data sheets, `rise_ns` of the logic families from TI's IBIS models (0.4 to 1.7 ns for CMOS, 3.2 for LS, 4.8 for LV-A), `source_nh` of regulators from the load
 steps in their data sheets: 80 nH for a TLV757P, 160 µH for an XC6206, whose voltage falls by half a volt for 39 mA.
 
 Not in it: coupling of more than about a third (the victim does not act back), dispersion, resonances of plane pairs, bond wires and packages beyond one inductance, shields and cases, antennas that are curved or drawn at several angles at once, chips with two
