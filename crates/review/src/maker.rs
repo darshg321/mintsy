@@ -223,8 +223,9 @@ impl Limit {
         let last = if self.below == Below::Poor { Standing::Poor } else { Standing::Refused };
         if let Some(offered) = &self.one_of {
             let nearest = offered.iter().copied().min_by(|a, b| (a - value).abs().total_cmp(&(b - value).abs()));
-            // a stackup adds up to a little more or less than the thickness it is sold by
-            let is_offered = nearest.is_some_and(|nearest| (nearest - value).abs() <= 0.05 * nearest.max(1.0));
+            // the sheets of a stackup add up to more or less than the thickness it is sold by; makers deliver within a tenth
+            let room = |nearest: f64| if self.of == Of::Thickness { (0.1 * nearest).max(0.1) } else { 0.05 * nearest };
+            let is_offered = nearest.is_some_and(|nearest| (nearest - value).abs() <= room(nearest) + SLACK);
             return (if is_offered { Standing::Fine } else { last }, nearest);
         }
         let under = |limit: Option<f64>| limit.filter(|limit| value < limit - SLACK);

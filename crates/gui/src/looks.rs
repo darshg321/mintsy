@@ -113,7 +113,9 @@ impl App {
         let round = |number: f32| json!((f64::from(number) * 100.0).round() / 100.0);
         let place = place.map_or(Value::Null, |([x, y], scale)| json!([round(x), round(y), round(scale)]));
         let pages = self.board.as_ref().and_then(|board| board.schematic.as_ref()).map(|drawn| &drawn.pages);
-        let sheet = pages.and_then(|pages| pages.get(self.sheets.now_open())).map(|page| &page.path);
+        // the first one is open unless somebody has opened another
+        let sheet = Some(self.sheets.now_open()).filter(|sheet| *sheet > 0);
+        let sheet = sheet.and_then(|sheet| Some(&pages?.get(sheet)?.path));
         let now = [
             ("left", yes(self.docks.left)),
             ("layers_open", yes(self.docks.layers)),

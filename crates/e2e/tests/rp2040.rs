@@ -17,8 +17,9 @@ const SECOND: Ns = 1_000 * MS;
 /// takes IO_BANK0 and PADS_BANK0 out of reset, sets GPIO25_CTRL to SIO, then writes to GPIO_OUT_XOR after every 100000 rounds of
 /// a loop of three cycles. Assembled with GNU as.
 const BLINK: [u16; 32] = [
-    0x4809, 0x490A, 0x6001, 0x480A, 0x6802, 0x400A, 0x428A, 0xD1FB, 0x4808, 0x2105, 0x6001, 0x4808, 0x2101, 0x0649, 0x6241, 0x61C1,
-    0x4A06, 0x3A01, 0xD1FD, 0xE7FA, 0xF000, 0x4000, 0x0120, 0x0000, 0xC008, 0x4000, 0x40CC, 0x4001, 0x0000, 0xD000, 0x86A0, 0x0001,
+    0x4809, 0x490A, 0x6001, 0x480A, 0x6802, 0x400A, 0x428A, 0xD1FB, 0x4808, 0x2105, 0x6001, 0x4808, 0x2101, 0x0649, 0x6241,
+    0x61C1, 0x4A06, 0x3A01, 0xD1FD, 0xE7FA, 0xF000, 0x4000, 0x0120, 0x0000, 0xC008, 0x4000, 0x40CC, 0x4001, 0x0000, 0xD000,
+    0x86A0, 0x0001,
 ];
 
 fn part(reference: &str, model: &str, params: &Value, pins: &[(&str, &str)]) -> PartSpec {
@@ -31,13 +32,38 @@ fn part(reference: &str, model: &str, params: &Value, pins: &[(&str, &str)]) -> 
 /// The parts of the minimal design in "Hardware design with RP2040". `flash_select` is the net at the select line of the flash.
 fn board(flash_select: &str) -> BoardSpec {
     let chip = [
-        ("IOVDD", "3V3"), ("USB_VDD", "3V3"), ("ADC_AVDD", "3V3"), ("VREG_VIN", "3V3"), ("VREG_VOUT", "1V1"), ("DVDD", "1V1"),
-        ("GND", "GND"), ("TESTEN", "GND"), ("RUN", "RUN"), ("XIN", "XIN"), ("XOUT", "XOUT"), ("USB_DP", "DP"), ("USB_DM", "DM"),
-        ("QSPI_SS", "SS"), ("QSPI_SCLK", "SCK"), ("QSPI_SD0", "SD0"), ("QSPI_SD1", "SD1"), ("QSPI_SD2", "SD2"), ("QSPI_SD3", "SD3"),
-        ("GPIO0", "TX"), ("GPIO1", "RX"), ("GPIO25", "LED"),
+        ("IOVDD", "3V3"),
+        ("USB_VDD", "3V3"),
+        ("ADC_AVDD", "3V3"),
+        ("VREG_VIN", "3V3"),
+        ("VREG_VOUT", "1V1"),
+        ("DVDD", "1V1"),
+        ("GND", "GND"),
+        ("TESTEN", "GND"),
+        ("RUN", "RUN"),
+        ("XIN", "XIN"),
+        ("XOUT", "XOUT"),
+        ("USB_DP", "DP"),
+        ("USB_DM", "DM"),
+        ("QSPI_SS", "SS"),
+        ("QSPI_SCLK", "SCK"),
+        ("QSPI_SD0", "SD0"),
+        ("QSPI_SD1", "SD1"),
+        ("QSPI_SD2", "SD2"),
+        ("QSPI_SD3", "SD3"),
+        ("GPIO0", "TX"),
+        ("GPIO1", "RX"),
+        ("GPIO25", "LED"),
     ];
     let flash = [
-        ("VCC", "3V3"), ("GND", "GND"), ("CS", flash_select), ("CLK", "SCK"), ("DI", "SD0"), ("DO", "SD1"), ("WP", "SD2"), ("HOLD", "SD3"),
+        ("VCC", "3V3"),
+        ("GND", "GND"),
+        ("CS", flash_select),
+        ("CLK", "SCK"),
+        ("DI", "SD0"),
+        ("DO", "SD1"),
+        ("WP", "SD2"),
+        ("HOLD", "SD3"),
     ];
     let parts = vec![
         part("U1", "RP2040", &json!({ "run_ma": 9.0, "sleep_ma": 0.39, "dormant_ma": 0.18 }), &chip),
@@ -50,7 +76,10 @@ fn board(flash_select: &str) -> BoardSpec {
         part("SW1", "Switch", &json!({}), &[("1", "BOOTSEL"), ("2", "GND")]),
         part("R2", "Resistor", &json!({ "ohms": 1000 }), &[("1", "BOOTSEL"), ("2", "SS")]),
         part("SW2", "Switch", &json!({}), &[("1", "RUN"), ("2", "GND")]),
-        PartSpec { external: true, ..part("PC1", "UsbHost", &json!({}), &[("VBUS", "VBUS"), ("DP", "DP"), ("DM", "DM"), ("GND", "GND")]) },
+        PartSpec {
+            external: true,
+            ..part("PC1", "UsbHost", &json!({}), &[("VBUS", "VBUS"), ("DP", "DP"), ("DM", "DM"), ("GND", "GND")])
+        },
     ];
     let mut nets: Vec<String> = parts.iter().flat_map(|part| part.pins.iter().filter_map(|pin| pin.net.clone())).collect();
     nets.sort();
@@ -59,7 +88,8 @@ fn board(flash_select: &str) -> BoardSpec {
 }
 
 fn start(program: Option<&Path>) -> Machine {
-    let program = program.map(|file| Program { processor: "U1".into(), file: file.into(), into: Some("U2".into()), ..Program::default() });
+    let program =
+        program.map(|file| Program { processor: "U1".into(), file: file.into(), into: Some("U2".into()), ..Program::default() });
     Machine::new(&board("SS"), linked::model, program.as_slice()).unwrap()
 }
 
@@ -260,7 +290,11 @@ fn micropython_answers() {
 const EXAMPLES: &[(&str, u64, &str)] = &[
     ("hello_world/serial/hello_serial.elf", 200, "Hello, world!\r\n"),
     ("divider/hello_divider.elf", 200, "123456/-321 = -384 remainder 192"),
-    ("interp/hello_interp/hello_interp.elf", 300, "Affine Texture mapping (with texture wrap):\r\n0x00\r\n0x00\r\n0x01\r\n0x01\r\n0x12\r\n0x12\r\n0x13\r\n0x23"),
+    (
+        "interp/hello_interp/hello_interp.elf",
+        300,
+        "Affine Texture mapping (with texture wrap):\r\n0x00\r\n0x00\r\n0x01\r\n0x01\r\n0x12\r\n0x12\r\n0x13\r\n0x23",
+    ),
     ("dma/hello_dma/hello_dma.elf", 200, "Hello, world! (from DMA)"),
     ("dma/control_blocks/dma_control_blocks.elf", 200, "DMA finished."),
     ("dma/sniff_crc/sniff_crc.elf", 200, "CRC32 check is good"),

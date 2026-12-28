@@ -40,11 +40,8 @@ fn a_board_runs_without_models_that_are_not_compiled() {
     assert_eq!((unknown.status, unknown.entry.as_str()), (Status::Unmodelled, "xy1234"));
     let about: Vec<_> = loaded.checks.iter().filter(|check| check.kind == Kind::Library).collect();
     assert_eq!(about.len(), 1, "{about:#?}");
-    // the processor of this board is a compiled model too, and may not be there either
-    assert!(
-        [unknown.reference.as_str(), "GHOST1"].iter().all(|name| about[0].parts.iter().any(|part| part == name)),
-        "{about:?}"
-    );
+    // before them the processor of the demo board, where nobody has compiled that either
+    assert!(about[0].parts.ends_with(&[unknown.reference.clone(), "GHOST1".to_owned()]), "{:?}", about[0].parts);
     assert!(about[0].message.contains("parts build"), "{}", about[0].message);
     let ghost = loaded.spec.parts.iter().find(|part| part.reference == "GHOST1").unwrap();
     let wires: Vec<_> = ghost.pins.iter().map(|pin| (pin.name.as_str(), pin.net.as_deref())).collect();

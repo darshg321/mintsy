@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <!-- the same on the grid of 16 pixels -->
+  <rect x="0" y="0" width="16" height="16" rx="3" fill="#1d4437"/>
+  <path d="M4 12 H7.5 L11 8.5 V5" fill="none" stroke="#d3ccb0" stroke-width="2" stroke-linejoin="round"/>
+  <rect x="2" y="10" width="4" height="4" rx="1" fill="#d3ccb0"/>
+  <circle cx="11" cy="5" r="3" fill="#8fe3fa"/>
+</svg>
