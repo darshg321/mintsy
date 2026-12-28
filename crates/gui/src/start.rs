@@ -1,64 +1,126 @@
-//! Without a board: the last ones, and a way to another one.
+//! Without a board: the projects, and a way to another one.
 use crate::app::App;
 use crate::clock::Instant;
 use crate::icons::{self, Icon};
 use crate::link::{Asked, Link};
-use crate::shelf::{Shelf, expand};
+use crate::live::Board;
+use crate::palette::Palette;
+use crate::place::{self, Decision, Question};
+use crate::shelf::expand;
 use crate::theme;
+use crate::thumbs::{Paper, Thumbs};
 use crate::title::short_path;
-use crate::widgets::{cut_label, dim, row};
+use crate::widgets::{cut_label, dim};
 use eframe::egui;
-use egui::{Align, Button, Layout, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, vec2};
-use serde_json::json;
+use egui::{Align, Button, Layout, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, vec2};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-#[derive(Debug, Default)]
+/// Of a project in the list, and of its small picture.
+const HIGH: f32 = 72.0;
+const PICTURE: egui::Vec2 = vec2(88.0, 60.0);
+
+/// A line of the list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Project {
+    pub name: String,
+    pub folder: String,
+    /// The `KiCad` project it comes from.
+    from: String,
+    drawing: Option<PathBuf>,
+    /// "2026-12-28 01:15"
+    used: String,
+    errors: Option<u64>,
+    running: Option<String>,
+    trouble: Option<String>,
+}
+impl Project {
+    fn read(line: &Value) -> Self {
+        let text = |key: &str| line[key].as_str().map(str::to_owned);
+        let run = &line["last_run"];
+        Self {
+            name: text("name").unwrap_or_default(),
+            folder: text("folder").unwrap_or_default(),
+            from: text("from").unwrap_or_default(),
+            drawing: text("drawing").map(PathBuf::from),
+            used: text("last_used").unwrap_or_default(),
+            errors: run["errors"].as_u64(),
+            running: text("running"),
+            trouble: text("trouble"),
+        }
+    }
+}
+
+#[derive(Debug)]
+struct Loading {
+    asked: Asked,
+    path: String,
+    since: Instant,
+    /// A board of another program is being switched off, to be loaded here.
+    is_stopping: bool,
+}
+
+#[derive(Default)]
 pub struct Start {
     /// Shown although there is a board.
     pub is_open: bool,
-    /// Name and path, newest first.
-    pub recent: Vec<(String, String)>,
+    /// Used last first.
+    pub projects: Vec<Project>,
+    listing: Option<Asked>,
+    /// The list has to be asked for again.
+    is_old: bool,
+    /// Something lay over the page that may have changed the list.
+    was_covered: bool,
     path: String,
-    loading: Option<(Asked, String, Instant)>,
+    loading: Option<Loading>,
     failed: Option<String>,
+    /// The board that runs in another program: path, and the name of its session.
+    elsewhere: Option<(String, String)>,
     /// The file dialog of the system is open.
     asked: Option<Asked>,
+    pub question: Option<Question>,
+    thumbs: Thumbs,
+    /// What the board that is shown was loaded from.
+    pub from: String,
 }
 
 impl Start {
-    pub fn new(shelf: &Shelf) -> Self {
-        Self { recent: shelf.recent(), ..Self::default() }
+    pub fn new() -> Self {
+        Self { is_old: true, ..Self::default() }
     }
-    pub fn load(&mut self, link: &Link, path: &str) {
-        self.failed = None;
+    /// `more`: what `load` is told besides the board.
+    pub fn load(&mut self, link: &Link, path: &str, more: Value) {
+        (self.failed, self.elsewhere, self.question) = (None, None, None);
         let path = expand(path.trim()).to_string_lossy().into_owned();
-        self.loading = Some((link.ask("load", json!({ "board": path, "temporary": true })), path, Instant::now()));
+        let mut given = more;
+        given["board"] = json!(path);
+        self.loading = Some(Loading { asked: link.ask("load", given), path, since: Instant::now(), is_stopping: false });
     }
     pub const fn is_loading(&self) -> bool {
         self.loading.is_some()
+    }
+    /// The projects besides the one that is open.
+    pub fn others<'a>(&'a self, board: &Option<Arc<Board>>) -> impl Iterator<Item = &'a Project> {
+        let own = board.as_ref().and_then(|board| board.project.clone());
+        let is_other = move |project: &&Project| own.as_ref().is_none_or(|own| own.as_path() != Path::new(&project.folder));
+        self.projects.iter().filter(|project| project.trouble.is_none()).filter(is_other)
+    }
+    pub fn refresh(&mut self) {
+        self.is_old = true;
+    }
+    pub fn ask_for_a_place(&mut self, board: &str) {
+        self.question = Some(Question::about(board));
+        self.is_open = true;
     }
 }
 
 /// Sees what has come of loading a board or choosing a file, whether or not anybody looks at this page.
 pub fn catch_up(app: &mut App) {
-    let done = app.start.loading.as_ref().and_then(|(asked, path, _)| Some((asked.take()?, path.clone())));
-    if let Some((answer, path)) = done {
-        app.start.loading = None;
-        match answer {
-            Ok(board) => {
-                // the window shows one board, and what nobody sees should not go on running
-                if let Some(old) = app.board.as_ref().map(|board| board.name.clone()).filter(|old| board["name"] != old.as_str())
-                {
-                    app.tell("stop", json!({ "name": old }));
-                }
-                app.shelf.remember(board["name"].as_str().unwrap_or_default(), &path);
-                app.start.recent = app.shelf.recent();
-                app.start.is_open = false;
-            }
-            Err(error) => {
-                app.start.failed = Some(error);
-                app.start.is_open = true;
-            }
-        }
+    if let Some(answer) = app.start.loading.as_ref().and_then(|loading| loading.asked.take())
+        && let Some(loading) = app.start.loading.take()
+    {
+        loaded(app, loading, answer);
     }
     if let Some(answer) = app.start.asked.as_ref().and_then(Asked::take) {
         app.start.asked = None;
@@ -67,57 +129,168 @@ pub fn catch_up(app: &mut App) {
             Err(error) => app.start.failed = Some(error),
         }
     }
+    if let Some(answer) = app.start.listing.as_ref().and_then(Asked::take) {
+        app.start.listing = None;
+        match answer {
+            Ok(list) => {
+                app.start.projects = list["projects"].as_array().into_iter().flatten().map(Project::read).collect();
+            }
+            Err(error) => app.start.failed = Some(error),
+        }
+    }
+    if app.start.is_old && app.start.listing.is_none() {
+        app.start.is_old = false;
+        app.start.listing = Some(app.link.ask("projects", json!({})));
+    }
+}
+fn loaded(app: &mut App, loading: Loading, answer: Result<Value, String>) {
+    let Loading { path, is_stopping, .. } = loading;
+    match answer {
+        Ok(_) if is_stopping => app.start.load(&app.link, &path, json!({})),
+        Ok(board) if board["attached"] == true && board["name"] != app.board.as_ref().map_or("", |own| own.name.as_str()) => {
+            let session = board["name"].as_str().unwrap_or_default().to_owned();
+            app.start.elsewhere = Some((path, session));
+            // the one that is here stays the one that commands are for
+            if let Some(own) = app.board.as_ref().map(|board| board.name.clone()) {
+                app.tell("use", json!({ "name": own }));
+            }
+            app.start.is_open = true;
+        }
+        Ok(board) => {
+            // the window shows one board, and what nobody sees should not go on running
+            if let Some(old) = app.board.as_ref().map(|board| board.name.clone()).filter(|old| board["name"] != old.as_str()) {
+                app.tell("stop", json!({ "name": old }));
+            }
+            app.start.from = path;
+            app.start.is_open = false;
+            app.start.refresh();
+            // it has been read again, so its small picture may be an old one
+            let drawings: Vec<PathBuf> = app.start.projects.iter().filter_map(|project| project.drawing.clone()).collect();
+            drawings.iter().for_each(|drawing| app.start.thumbs.forget(drawing));
+        }
+        Err(error) if error.starts_with("no project yet") => app.start.ask_for_a_place(&path),
+        Err(error) => {
+            app.start.failed = Some(error);
+            app.start.is_open = true;
+        }
+    }
+}
+
+/// What was chosen on the page.
+enum Wish {
+    Open(String),
+    Pick,
+    Show(PathBuf),
+    Form(&'static str, String),
+    /// The board of another program is to be switched off and loaded here.
+    TakeOver,
 }
 
 pub fn show(app: &mut App, ui: &mut Ui) {
     let c = theme::of(ui);
     let area = ui.max_rect();
     ui.painter().rect_filled(area, 0.0, c.ground);
-    let wide = 600.0_f32.min(area.width() - 40.0);
-    let column = egui::Rect::from_min_size(
-        egui::pos2(area.center().x - wide / 2.0, area.top() + (area.height() * 0.18).min(150.0)),
-        vec2(wide, area.height()),
+    let is_covered = app.palette.is_some();
+    if std::mem::replace(&mut app.start.was_covered, is_covered) && !is_covered {
+        app.start.refresh();
+    }
+    let wide = 660.0_f32.min(area.width() - 40.0);
+    let top = area.top() + (area.height() * 0.1).min(72.0);
+    let column = Rect::from_min_max(
+        egui::pos2(area.center().x - wide / 2.0, top),
+        egui::pos2(area.center().x + wide / 2.0, area.bottom() - 8.0),
     );
-    let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(column).layout(Layout::top_down(Align::Min)));
-    let ui = &mut ui;
-    let mut wanted = None;
-    if let Some((_, path, since)) = &app.start.loading {
-        ui.label(RichText::new(format!("Loading {}", short_path(path))).font(theme::strong()));
-        if let Some(progress) = loader::progress() {
-            ui.label(format!("Building {} of the library, {} done", crate::glance::count(progress.total, "part"), progress.done));
-            let share = progress.done as f32 / progress.total.max(1) as f32;
-            ui.add(egui::ProgressBar::new(share).desired_height(4.0).fill(c.accent));
-            let text = dim(
-                ui,
-                format!(
-                    "Now {}, for {} s. This is needed once, and after an update.",
-                    progress.now.replace('_', " "),
-                    since.elapsed().as_secs()
-                ),
-            );
-            ui.label(text);
-        }
-        ui.request_repaint_after(std::time::Duration::from_millis(250));
+    let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(column).layout(Layout::top_down(Align::Min)));
+    if app.start.is_loading() {
+        progress(app, &mut inner);
         return;
     }
-    ui.label(RichText::new("Load a board").font(theme::strong()));
-    let text = dim(ui, "Drop the folder of a KiCad project here, or choose it. KiCad 7 or later, nothing else is needed.");
+    if app.start.question.is_some() {
+        if let Some((board, decision)) = place::show(app, &mut inner) {
+            let more = match decision {
+                // back to where one came from
+                Decision::Cancel => {
+                    app.start.is_open = false;
+                    return;
+                }
+                Decision::Look => json!({ "temporary": true }),
+                Decision::Create(folder, next) => {
+                    app.kept.insert("projects".into(), json!(next));
+                    json!({ "project": folder })
+                }
+            };
+            app.start.load(&app.link, &board, more);
+        }
+        return;
+    }
+    let wish = page(app, &mut inner);
+    match wish {
+        None => {}
+        Some(Wish::Open(path)) => app.load(&path),
+        Some(Wish::Pick) => {
+            app.start.asked = Some(app.link.pick("KiCad project", &["kicad_pro", "kicad_sch", "kicad_pcb", "toml"]));
+        }
+        Some(Wish::Show(folder)) => app.link.show_in_files(&folder),
+        Some(Wish::Form(command, name)) => app.palette = Some(Palette::form(command).with("name", &name)),
+        Some(Wish::TakeOver) => {
+            if let Some((path, session)) = app.start.elsewhere.take() {
+                let asked = app.link.ask("stop", json!({ "name": session }));
+                app.start.loading = Some(Loading { asked, path, since: Instant::now(), is_stopping: true });
+            }
+        }
+    }
+}
+
+/// Files can be dropped anywhere on the window.
+pub fn drops(app: &mut App, ui: &Ui) {
+    let (hovers, dropped) = ui
+        .input(|input| (!input.raw.hovered_files.is_empty(), input.raw.dropped_files.first().map(|file| file.path().to_owned())));
+    if hovers {
+        let room = ui.content_rect().shrink(8.0);
+        ui.painter().rect_stroke(room, 6.0, Stroke::new(2.0, theme::of(ui).accent), StrokeKind::Inside);
+    }
+    if let Some(path) = dropped.filter(|_| !app.start.is_loading()) {
+        app.load(&path.to_string_lossy());
+    }
+}
+
+fn progress(app: &App, ui: &mut Ui) {
+    let Some(Loading { path, since, .. }) = &app.start.loading else { return };
+    ui.label(RichText::new(format!("Loading {}", short_path(path))).font(theme::strong()));
+    if let Some(progress) = loader::progress() {
+        ui.label(format!("Building {} of the library, {} done", crate::glance::count(progress.total, "part"), progress.done));
+        let share = progress.done as f32 / progress.total.max(1) as f32;
+        ui.add(egui::ProgressBar::new(share).desired_height(4.0).fill(theme::of(ui).accent));
+        let now = progress.now.replace('_', " ");
+        let text = dim(ui, format!("Now {now}, for {} s. This is needed once, and after an update.", since.elapsed().as_secs()));
+        ui.label(text);
+    }
+    ui.request_repaint_after(std::time::Duration::from_millis(250));
+}
+
+fn page(app: &mut App, ui: &mut Ui) -> Option<Wish> {
+    let c = theme::of(ui);
+    let mut wish = None;
+    ui.label(RichText::new("Open a KiCad project").font(theme::strong()));
+    let text = dim(ui, "Drop its folder here, or choose one of its files. KiCad 7 or later, nothing else is needed.");
     ui.add(egui::Label::new(text).wrap());
     ui.add_space(6.0);
     ui.horizontal(|ui| {
         let field = ui.add(
             TextEdit::singleline(&mut app.start.path)
                 .hint_text("Folder or file")
-                .desired_width(ui.available_width() - 130.0)
+                .desired_width(ui.available_width() - 156.0)
                 .margin(vec2(6.0, 4.0)),
         );
         field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Folder or file"));
         let entered = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-        if (ui.add(Button::new("Load")).clicked() || entered) && !app.start.path.trim().is_empty() {
-            wanted = Some(app.start.path.clone());
+        let size = vec2(68.0, theme::ROW);
+        if (ui.add(Button::new("Open").min_size(size)).clicked() || entered) && !app.start.path.trim().is_empty() {
+            wish = Some(Wish::Open(app.start.path.clone()));
         }
-        if ui.add(Button::new("Choose")).on_hover_text("With the file dialog of the system").clicked() {
-            app.start.asked = Some(app.link.pick("KiCad project", &["kicad_pro", "kicad_sch", "kicad_pcb", "toml"]));
+        let choose = ui.add_enabled(app.start.asked.is_none(), Button::new("Choose").min_size(size));
+        if choose.on_hover_text("With the dialog of the system").clicked() {
+            wish = Some(Wish::Pick);
         }
     });
     if let Some(failed) = &app.start.failed {
@@ -128,27 +301,104 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             ui.add(egui::Label::new(failed).wrap().selectable(true));
         });
     }
-    if !app.start.recent.is_empty() {
-        ui.add_space(14.0);
-        ui.label(RichText::new("Last boards").font(theme::strong()));
-        ui.spacing_mut().item_spacing.y = 0.0;
-        for (name, path) in &app.start.recent {
-            let response = row(ui, &format!("{name} {path}"), false, |ui| {
-                ui.label(name);
-                let path = dim(ui, short_path(path));
-                cut_label(ui, path);
-            });
-            if response.clicked() {
-                wanted = Some(path.clone());
+    if let Some((_, session)) = &app.start.elsewhere {
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(format!("{session} runs already in another program, a terminal or an agent."));
+            if ui.add(Button::new("Switch it off there and open it here")).clicked() {
+                wish = Some(Wish::TakeOver);
             }
+        });
+    }
+    if app.start.projects.is_empty() {
+        return wish;
+    }
+    ui.add_space(18.0);
+    ui.label(RichText::new("Projects").font(theme::strong()));
+    ui.add_space(2.0);
+    ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        for project in app.start.projects.clone() {
+            wish = line(app, ui, &project).or(wish.take());
         }
+    });
+    wish
+}
+
+/// A project in the list: its picture, what it is called and where it is, and how it was the last time.
+fn line(app: &mut App, ui: &mut Ui, project: &Project) -> Option<Wish> {
+    let c = theme::of(ui);
+    let mut wish = None;
+    let (field, response) = ui.allocate_exact_size(vec2(ui.available_width(), HIGH), Sense::click());
+    let says = format!("{} {}", project.name, project.folder);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &says));
+    if response.hovered() {
+        ui.painter().rect_filled(field, 5.0, c.hover);
     }
-    let (hovers, dropped) = ui
-        .input(|input| (!input.raw.hovered_files.is_empty(), input.raw.dropped_files.first().map(|file| file.path().to_owned())));
-    if hovers {
-        ui.painter().rect_stroke(area.shrink(8.0), 6.0, Stroke::new(2.0, c.accent), StrokeKind::Inside);
+    let room = Rect::from_min_size(field.min + vec2(8.0, (HIGH - PICTURE.y) / 2.0), PICTURE);
+    if let Some(drawing) = &project.drawing
+        && ui.is_rect_visible(field)
+    {
+        let dark = ui.visuals().dark_mode;
+        let coat = app.settings.coat(dark, None, None);
+        let paper = Paper { coat, is_own: app.settings.config.is("appearance.board", "theme"), ground: c.ground };
+        app.start.thumbs.show(ui, &app.link, drawing, paper, room);
     }
-    if let Some(path) = wanted.or_else(|| dropped.map(|path| path.to_string_lossy().into_owned())) {
-        app.load(&path);
+    let text = Rect::from_min_max(egui::pos2(room.right() + 14.0, field.top() + 11.0), field.max - vec2(12.0, 8.0));
+    let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(text).layout(Layout::top_down(Align::Min)));
+    inner.spacing_mut().item_spacing.y = 3.0;
+    let ink = if project.trouble.is_some() { c.dim } else { c.ink };
+    inner.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let (says, colour) = match (&project.running, project.errors) {
+                (Some(_), _) => ("Running".to_owned(), c.accent),
+                (None, Some(0)) => ("No errors".to_owned(), c.dim),
+                (None, Some(errors)) => (crate::glance::count(errors as usize, "error"), c.error),
+                (None, None) => (String::new(), c.dim),
+            };
+            ui.label(RichText::new(says).color(colour));
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                cut_label(ui, RichText::new(&project.name).color(ink).font(theme::strong()));
+            });
+        });
+    });
+    inner.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let used = dim(ui, &project.used).font(theme::small());
+            ui.label(used);
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                let text = project.trouble.clone().unwrap_or_else(|| short_path(&project.folder));
+                let text = RichText::new(text).color(if project.trouble.is_some() { c.warning } else { c.dim });
+                cut_label(ui, text);
+            });
+        });
+    });
+    icons::focus_ring(ui, &response);
+    response.context_menu(|ui| {
+        ui.set_min_width(230.0);
+        let mut entry = |ui: &mut Ui, says: &str, does: Wish| {
+            if ui.add_sized(vec2(ui.available_width(), theme::ROW), Button::new(says).right_text("")).clicked() {
+                wish = Some(does);
+            }
+        };
+        let form = |command| Wish::Form(command, project.name.clone());
+        if project.trouble.is_none() {
+            entry(ui, "Open", Wish::Open(project.folder.clone()));
+            entry(ui, "Show in files", Wish::Show(PathBuf::from(&project.folder)));
+            if !project.from.is_empty() {
+                entry(ui, "Show its KiCad files", Wish::Show(PathBuf::from(&project.from)));
+            }
+            ui.separator();
+            entry(ui, "Rename", form("project rename"));
+            entry(ui, "Move", form("project move"));
+            entry(ui, "Copy", form("project copy"));
+            ui.separator();
+            entry(ui, "Put into the trash", form("project delete"));
+        }
+        entry(ui, "Take off this list", form("project forget"));
+    });
+    if response.clicked() && project.trouble.is_none() {
+        wish = Some(Wish::Open(project.folder.clone()));
     }
+    wish
 }

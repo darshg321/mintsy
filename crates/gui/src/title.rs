@@ -63,7 +63,8 @@ fn name(app: &mut App, ui: &mut Ui) {
     egui::Popup::menu(&button).gap(4.0).show(|ui| {
         ui.set_min_width(260.0);
         if app.board.is_some() {
-            for action in [Action::Restart, Action::PowerCycle, Action::SwitchOff] {
+            let folder = if app.board.as_ref().is_some_and(|board| board.project.is_some()) { Action::ShowFiles } else { Action::Keep };
+            for action in [Action::Restart, Action::PowerCycle, Action::SwitchOff, folder] {
                 if entry(app, ui, action) {
                     wanted = Some(action);
                 }
@@ -73,10 +74,10 @@ fn name(app: &mut App, ui: &mut Ui) {
         if entry(app, ui, Action::Load) {
             wanted = Some(Action::Load);
         }
-        for (name, path) in app.start.recent.iter().take(8) {
-            let text = Button::new(name.as_str()).right_text(dim(ui, short_path(path)));
+        for project in app.start.others(&app.board).take(8) {
+            let text = Button::new(project.name.as_str()).right_text(dim(ui, short_path(&project.folder)));
             if ui.add_sized(vec2(ui.available_width(), theme::ROW), text).clicked() {
-                to_load = Some(path.clone());
+                to_load = Some(project.folder.clone());
             }
         }
     });

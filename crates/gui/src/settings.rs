@@ -3,8 +3,9 @@
 use crate::app::App;
 use crate::icons::{self, Icon};
 use crate::keys::{Action, DEEDS, Keys, Press};
+use crate::link::Asked;
 use crate::ruler::Unit;
-use crate::shelf::Shelf;
+use crate::shelf::{Shelf, expand};
 use crate::theme::{self, Coat};
 use crate::themes::{self, Theme};
 use crate::view::Ways;
@@ -55,12 +56,14 @@ pub struct Settings {
     is_new: bool,
     /// The action that gets the next key.
     waiting: Option<Action>,
+    /// The dialog for the folder of a setting.
+    dialog: Option<(&'static str, Asked)>,
 }
 
 impl Settings {
     pub fn new(shelf: &Shelf) -> Self {
         let config = shelf.settings_file().map_or_else(Config::none, Config::at);
-        Self { config, themes: themes::all(Vec::new()).0, page: None, search: String::new(), is_new: false, waiting: None }
+        Self { config, themes: themes::all(Vec::new()).0, page: None, search: String::new(), is_new: false, waiting: None, dialog: None }
     }
     pub fn open(&mut self, page: Page) {
         (self.page, self.is_new) = (Some(page), true);
@@ -132,6 +135,7 @@ impl App {
         });
         ctx.set_zoom_factor(config.number("appearance.size") as f32);
         self.keys = Keys::new(&config.keys());
+        self.link.suppose();
     }
     /// Changes one, or makes it as usual again, and lets it act.
     pub fn set(&mut self, key: &str, value: Option<&Value>) {
@@ -144,6 +148,12 @@ impl App {
 }
 
 pub fn show(app: &mut App, ui: &mut Ui) {
+    if let Some((key, answer)) = app.settings.dialog.as_ref().and_then(|(key, asked)| Some((*key, asked.take()?))) {
+        app.settings.dialog = None;
+        if let Ok(Value::String(folder)) = answer {
+            app.set(key, Some(&json!(folder)));
+        }
+    }
     let Some(page) = app.settings.page else { return };
     let c = theme::of(ui);
     let window = ui.content_rect();
@@ -286,7 +296,7 @@ fn setting(app: &mut App, ui: &mut Ui, entry: &'static Entry) {
 }
 
 /// The control for a setting. Returns the new value.
-fn control(app: &App, ui: &mut Ui, entry: &Entry, now: &Value) -> Option<Value> {
+fn control(app: &mut App, ui: &mut Ui, entry: &Entry, now: &Value) -> Option<Value> {
     let mut to = None;
     let named =
         |response: &egui::Response| response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, entry.name));
@@ -320,6 +330,17 @@ fn control(app: &App, ui: &mut Ui, entry: &Entry, now: &Value) -> Option<Value> 
                 }
             });
             named(&list.response);
+        }
+        Kind::Folder(_) => {
+            let folder = expand(now.as_str().unwrap_or_default());
+            if ui.add_enabled(app.settings.dialog.is_none(), Button::new("Choose")).clicked() {
+                app.settings.dialog = Some((entry.key, app.link.pick_folder(folder.clone())));
+            }
+            if ui.add_enabled(folder.is_dir(), Button::new("Show")).on_hover_text("In the program for files").clicked() {
+                app.link.show_in_files(&folder);
+            }
+            let text = mono(crate::title::short_path(&folder.to_string_lossy()));
+            cut_label(ui, text).on_hover_text(folder.to_string_lossy());
         }
         Kind::Number { min, max, step, unit, .. } => {
             let mut value = now.as_f64().unwrap_or(min);

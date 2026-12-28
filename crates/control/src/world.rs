@@ -1,4 +1,5 @@
 //! A board that is switched on, with everything around it: the computer at its USB plugs, hands on its buttons, probes.
+use crate::config::Usual;
 use crate::guest::Program;
 use crate::keeper::{Keeper, Memories};
 use crate::record::Probe;
@@ -78,9 +79,13 @@ pub struct World {
     pub speed: Option<f64>,
     /// Somebody has chosen it for this board.
     pub speed_is_chosen: bool,
+    usual: Usual,
     /// The project it is kept in. A board that was only loaded to look at it has none.
     pub keeper: Option<Keeper>,
 }
+
+/// The setting of buttons and switches whether they do.
+const BOUNCE: &str = "bounce";
 
 impl World {
     pub fn new(plan: Plan) -> Result<Self, String> {
@@ -146,6 +151,7 @@ impl World {
             generation: 1,
             speed: state.speed.map_or(Some(1.0), |speed| (speed > 0.0).then_some(speed)),
             speed_is_chosen: state.speed.is_some(),
+            usual: Usual::default(),
             keeper: None,
         };
         for (part, own) in state.settings {
@@ -170,6 +176,30 @@ impl World {
             .map(|program| program.into.clone().unwrap_or_else(|| program.processor.clone()))
             .collect();
         self.build_again(plan, &filled)
+    }
+    /// The settings of the program. They count as far as nobody has chosen something else for this board, and they are not
+    /// written into its project.
+    pub fn suppose(&mut self, usual: Usual) {
+        let before = std::mem::replace(&mut self.usual, usual);
+        if !self.speed_is_chosen {
+            self.speed = usual.speed;
+        }
+        if usual.bounces != before.bounces {
+            self.wear_usual();
+        }
+        if usual.connects && !before.connects && self.cables.is_none() {
+            self.connect_if_possible();
+        }
+    }
+    fn wear_usual(&mut self) {
+        let board = self.machine.board();
+        let parts: Vec<String> = self.loaded.spec.parts.iter().map(|part| part.reference.clone()).collect();
+        for part in parts {
+            let bounces = |setting: &board::Setting| setting.key == BOUNCE;
+            if !self.settings.contains_key(&(part.clone(), BOUNCE.into())) && board.settings(&part).iter().any(bounces) {
+                let _ = board.set(&part, BOUNCE, &json!(self.usual.bounces));
+            }
+        }
     }
     /// The board as it came from the factory, with its programs.
     pub fn renew(&mut self) -> Result<(), String> {
@@ -205,6 +235,9 @@ impl World {
         self.terminals.restart();
         (self.trouble, self.had_supply) = (None, false);
         self.generation += 1;
+        if !self.usual.bounces {
+            self.wear_usual();
+        }
         for ((part, key), value) in &self.settings {
             // a fault may have removed the part; the setting waits for it to come back
             let _ = self.machine.board().set(part, key, value);

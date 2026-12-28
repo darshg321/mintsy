@@ -5,6 +5,7 @@ use crate::live::{Board, Now, Watcher};
 use crate::picture::Picture;
 use crate::plan;
 use control::{Desk, Keep, Live};
+use eframe::egui::ColorImage;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -32,6 +33,18 @@ impl Asked {
     }
 }
 
+/// A small picture that is being made.
+#[derive(Debug, Clone, Default)]
+pub struct Drawn(Arc<Mutex<Option<ColorImage>>>);
+
+impl Drawn {
+    /// The picture, once.
+    pub fn take(&self) -> Option<ColorImage> {
+        lock(&self.0).take()
+    }
+}
+type Job = Box<dyn FnOnce() + Send>;
+
 struct Errand {
     command: &'static str,
     given: Map<String, Value>,
@@ -53,6 +66,8 @@ pub struct Link {
     /// The part that is shown with all its numbers.
     open: Arc<Mutex<Option<String>>>,
     hands: Sender<Errand>,
+    /// Small pictures, one after the other.
+    pictures: Sender<Job>,
     wake: Wake,
     end: Arc<AtomicBool>,
     /// A watched file is another one than before.
@@ -73,11 +88,14 @@ impl Link {
         let desk = Desk::new(Keep::Here, None);
         desk.compile_models(); // the start page shows how far it is
         let (hands, errands) = mpsc::channel::<Errand>();
+        let (pictures, jobs) = mpsc::channel::<Job>();
+        spawn("pictures", move || jobs.into_iter().for_each(|job| job()));
         let link = Self {
             desk: desk.clone(),
             seen: Arc::default(),
             open: Arc::default(),
             hands,
+            pictures,
             wake: wake.clone(),
             end: Arc::default(),
             changed: Arc::default(),
@@ -123,6 +141,10 @@ impl Link {
         });
         asked
     }
+    /// Carries out a command while the caller waits. Only for the end, when there is no window any more.
+    pub fn call(&self, command: &'static str, given: Value) -> Answer {
+        self.desk.call(command, table(given))
+    }
     /// The same for what a hand does: in the order in which it happens, and without time passing on the board for the answer.
     pub fn touch(&self, command: &'static str, mut given: Value) -> Asked {
         given["react"] = json!(0);
@@ -134,6 +156,10 @@ impl Link {
     /// Problems that are not counted from now on.
     pub fn ignore(&self, problems: Vec<Value>) {
         *lock(&self.ignored) = Some(problems);
+    }
+    /// The settings may be others than before, also those for boards.
+    pub fn suppose(&self) {
+        self.desk.suppose();
     }
     /// Whether somebody has changed a watched file, once.
     pub fn files_changed(&self) -> bool {
@@ -148,12 +174,37 @@ impl Link {
         });
     }
 
+    /// Opens a file with the program that the system has for it.
+    pub fn show_file(&self, file: &Path) {
+        let file = file.to_owned();
+        spawn("files", move || _ = std::process::Command::new("xdg-open").arg(file).status());
+    }
+    /// Makes something of the drawing of a board file.
+    pub fn draw(&self, file: &Path, make: impl FnOnce(&Picture) -> ColorImage + Send + 'static) -> Drawn {
+        let drawn = Drawn::default();
+        let (file, wake, answer) = (file.to_owned(), self.wake.clone(), drawn.clone());
+        let _ = self.pictures.send(Box::new(move || {
+            // without one there is only its name in the list
+            let Ok(drawing) = kicad::draw(&file) else { return };
+            *lock(&answer.0) = Some(make(&Picture::new(&drawing)));
+            wake();
+        }));
+        drawn
+    }
+
+    /// Lets somebody choose a folder with the dialog of the system. The answer is its path, or nothing.
+    pub fn pick_folder(&self, start: PathBuf) -> Asked {
+        self.dialog(move || rfd::FileDialog::new().set_directory(start).pick_folder())
+    }
     /// Lets somebody choose a file with the dialog of the system. The answer is its path, or nothing.
     pub fn pick(&self, what: &'static str, endings: &'static [&'static str]) -> Asked {
+        self.dialog(move || rfd::FileDialog::new().add_filter(what, endings).pick_file())
+    }
+    fn dialog(&self, ask: impl FnOnce() -> Option<PathBuf> + Send + 'static) -> Asked {
         let asked = Asked::default();
         let (wake, answer) = (self.wake.clone(), asked.clone());
         spawn("dialog", move || {
-            let file = rfd::FileDialog::new().add_filter(what, endings).pick_file();
+            let file = ask();
             *lock(&answer.0) = Some(Ok(file.map_or(Value::Null, |file| json!(file))));
             wake();
         });

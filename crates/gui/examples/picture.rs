@@ -13,6 +13,7 @@ type State = Option<App>;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     linked::register();
+    control::keep_apart();
     let words: Vec<String> = std::env::args().skip(1).collect();
     let [board, file, rest @ ..] = &words[..] else { return Err("picture BOARD FILE.png [WxH] [light] [2x] STEP...".into()) };
     let is = |word: &str| rest.iter().any(|other| other == word);
@@ -36,7 +37,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     *harness.state_mut() = Some(app);
     let begin = Instant::now();
     if board != "-" {
-        harness.state_mut().as_mut().ok_or("no app")?.load(board);
+        harness.state_mut().as_mut().ok_or("no app")?.look(board);
         while harness.state().as_ref().is_some_and(|app| app.board.is_none()) && begin.elapsed() < Duration::from_secs(60) {
             pass(&mut harness, 0.02);
         }

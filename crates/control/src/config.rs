@@ -23,6 +23,8 @@ pub enum Kind {
     },
     /// The name of something that the program does not know beforehand, and the usual one.
     Name(&'static str),
+    /// A folder, and the usual one.
+    Folder(&'static str),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -37,8 +39,10 @@ pub struct Entry {
 
 const LOOKS: &str = "Appearance";
 const MOUSE: &str = "Mouse and keys";
+const BOARDS: &str = "Simulation";
+const FOLDERS: &str = "Library";
 /// In the order in which they are shown.
-pub const GROUPS: [&str; 2] = [LOOKS, MOUSE];
+pub const GROUPS: [&str; 4] = [LOOKS, MOUSE, BOARDS, FOLDERS];
 
 const fn entry(key: &'static str, group: &'static str, name: &'static str, about: &'static str, kind: Kind) -> Entry {
     Entry { key, group, name, about, kind }
@@ -66,6 +70,14 @@ pub static TABLE: &[Entry] = &[
         Kind::One(&[("zoom", "Zooms to the pointer, as in KiCad"), ("move", "Moves up and down")])),
     entry("mouse.zoom_speed", MOUSE, "Speed of zooming", "How much one turn of the wheel zooms",
         Kind::Number { usual: 1.0, min: 0.25, max: 4.0, step: 0.05, unit: "" }),
+    entry("simulation.speed", BOARDS, "Speed", "Of boards for which nobody has chosen one",
+        Kind::One(&[("real", "As the real board"), ("half", "Half as fast"), ("tenth", "A tenth"), ("max", "As fast as this computer can")])),
+    entry("simulation.bounce", BOARDS, "Contacts bounce", "Buttons and switches close several times within a few milliseconds, as real ones do",
+        Kind::Flag(true)),
+    entry("simulation.usb", BOARDS, "Plug USB into this computer", "Every program finds the USB devices of a board as soon as it is on. An administrator has to allow that once: `boardsim setup usb`",
+        Kind::Flag(true)),
+    entry("library.folder", FOLDERS, "Your own parts", "Parts that you have made, for all boards",
+        Kind::Folder("~/.config/boardsim/library")),
 ];
 
 pub fn find(key: &str) -> Option<&'static Entry> {
@@ -78,7 +90,7 @@ impl Kind {
             Self::Flag(usual) => json!(usual),
             Self::One(choices) => json!(choices.first().map(|(word, _)| *word)),
             Self::Number { usual, .. } => json!(usual),
-            Self::Name(usual) => json!(usual),
+            Self::Name(usual) | Self::Folder(usual) => json!(usual),
         }
     }
     /// The value as it is kept, or what would be right instead.
@@ -96,6 +108,10 @@ impl Kind {
             Self::Name(_) => {
                 let name = value.as_str().filter(|name| !name.trim().is_empty());
                 name.map(Value::from).ok_or_else(|| "a name".into())
+            }
+            Self::Folder(_) => {
+                let folder = value.as_str().map(str::trim).filter(|path| path.starts_with('/') || path.starts_with("~/"));
+                folder.map(Value::from).ok_or_else(|| "the whole path of a folder".into())
             }
         }
     }
@@ -273,6 +289,43 @@ pub fn current() -> Config {
     FILE.get().map_or_else(Config::none, |file| Config::at(file.clone()))
 }
 
+/// What the settings say about every board, as far as nobody has chosen something else for that board.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Usual {
+    /// Simulated per real time; `None` is as fast as possible.
+    pub speed: Option<f64>,
+    pub bounces: bool,
+    /// Its USB devices are plugged into this computer.
+    pub connects: bool,
+}
+impl Default for Usual {
+    /// For tests and examples, which leave the computer alone.
+    fn default() -> Self {
+        Self { speed: Some(1.0), bounces: true, connects: false }
+    }
+}
+impl Usual {
+    pub fn now() -> Self {
+        let config = current();
+        if config.file().is_none() { Self::default() } else { Self::of(&config) }
+    }
+    fn of(config: &Config) -> Self {
+        let speed = match config.text("simulation.speed").as_str() {
+            "half" => Some(0.5),
+            "tenth" => Some(0.1),
+            "max" => None,
+            _ => Some(1.0),
+        };
+        Self { speed, bounces: config.flag("simulation.bounce"), connects: config.flag("simulation.usb") }
+    }
+}
+/// The library is opened by crates that know nothing of settings, so they are told where the user's parts are.
+pub fn use_folders() {
+    let config = current();
+    let own = Some("library.folder").filter(|key| !config.is_usual(key));
+    loader::use_own_folder(own.map(|key| kicad::expand_home(&config.text(key))));
+}
+
 /// The command `config`.
 pub fn command(args: &Args) -> Result<Value, String> {
     let mut config = current();
@@ -307,7 +360,7 @@ fn one(config: &mut Config, key: &str, value: Option<&Value>, reset: bool) -> Re
             result["one_of"] = words.collect::<Map<_, _>>().into();
         }
         Kind::Number { min, max, .. } => (result["from"], result["to"]) = (json!(min), json!(max)),
-        Kind::Flag(_) | Kind::Name(_) => {}
+        Kind::Flag(_) | Kind::Name(_) | Kind::Folder(_) => {}
     }
     Ok(result)
 }
@@ -315,6 +368,21 @@ fn one(config: &mut Config, key: &str, value: Option<&Value>, reset: bool) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_usual_for_a_board() {
+        let folder = Folder::new("usual");
+        let mut config = Config::at(folder.file());
+        assert_eq!(Usual::of(&config), Usual { speed: Some(1.0), bounces: true, connects: true });
+        config.set("simulation.speed", Some(&json!("max"))).unwrap();
+        config.set("simulation.bounce", Some(&json!(false))).unwrap();
+        assert_eq!(Usual::of(&config), Usual { speed: None, bounces: false, connects: true });
+        assert!(config.set("library.folder", Some(&json!("parts"))).is_err(), "nobody knows where that would be");
+        config.set("library.folder", Some(&json!("~/parts"))).unwrap();
+        assert_eq!(config.text("library.folder"), "~/parts");
+        // a program that keeps no settings, as a test, leaves the computer alone
+        assert!(!Usual::now().connects);
+    }
 
     struct Folder(PathBuf);
     impl Folder {

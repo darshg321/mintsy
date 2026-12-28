@@ -71,8 +71,32 @@ pub struct Stage {
     /// Where the mouse is on the board, and the point that distances are told from.
     pub pointer: Option<Point>,
     pub zero: Option<Point>,
+    /// Marks of the review, while it is open.
+    pub notes: Vec<Note>,
+    /// Where to look at first when a board comes.
+    first: Spot,
     /// What the right click was on whose menu is open.
     menu: Vec<Thing>,
+}
+
+/// A place that a remark of the review is about.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Note {
+    pub at: Point,
+    /// Its side, if it is only on one.
+    pub back: Option<bool>,
+    /// The remark is open.
+    pub is_here: bool,
+    pub is_serious: bool,
+    pub says: String,
+    pub remark: usize,
+}
+
+/// Where somebody looks: the side, and the point in the middle of the window with the scale unless all of it is in sight.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Spot {
+    pub back: bool,
+    pub place: Option<(Point, f32)>,
 }
 
 fn size_of(board: &Board) -> Vec2 {
@@ -107,6 +131,8 @@ pub enum Done {
     Switch(String, Value),
     Plug(String, bool),
     Copy(String),
+    /// A remark of the review.
+    Remark(usize),
 }
 
 impl Stage {
@@ -123,7 +149,7 @@ impl Stage {
         let key = (scene.board.name.clone(), scene.board.generation);
         if self.board.as_ref() != Some(&key) {
             if self.board.as_ref().is_none_or(|(name, _)| *name != key.0) {
-                (self.back, self.view) = (false, View::default());
+                (self.back, self.view) = (self.first.back, View::default());
             }
             self.board = Some(key.clone());
         }
@@ -133,6 +159,9 @@ impl Stage {
             if self.view.place.is_none() || self.view.home {
                 self.fit(scene.board);
             }
+        }
+        if let Some((point, scale)) = self.first.place.take() {
+            self.view.look_at(point, scale, size_of(scene.board));
         }
         self.reveal(scene.board);
         self.view.look_around(ui, &response, scene.taste.ways, size_of(scene.board));
@@ -185,6 +214,7 @@ impl Stage {
         if self.layers.is_on(Kind::Marks) {
             self.marks(ui, scene, c, &mut done);
         }
+        self.notes(ui, scene, c, &mut done);
         let pointer = response.hover_pos().map(|at| place.to_board(at));
         if pointer != std::mem::replace(&mut self.pointer, pointer) {
             // the bar below has been drawn already, with where it was before
@@ -226,6 +256,21 @@ impl Stage {
     pub fn turn(&mut self, board: &Board) {
         self.back = !self.back;
         self.fit(board);
+    }
+    /// Brings a point to the middle, large enough to see a track there.
+    pub fn go_to(&mut self, at: Point, back: Option<bool>, board: &Board) {
+        const LARGE: f32 = 40.0;
+        if back.is_some_and(|back| back != self.back) {
+            self.turn(board);
+        }
+        let scale = self.view.place.map_or(LARGE, |place| place.scale.max(LARGE));
+        self.view.look_at(at, scale, size_of(board));
+    }
+    pub fn begin(&mut self, spot: Spot) {
+        self.first = spot;
+    }
+    pub fn spot(&self) -> Spot {
+        Spot { back: self.back, place: self.view.spot() }
     }
     /// Moves the view by points.
     pub fn go(&mut self, by: Vec2, board: &Board) {
@@ -386,6 +431,32 @@ impl Stage {
                     ui.label(&problem.message);
                 }
             });
+        }
+    }
+
+    /// Rings around the places that the review speaks of.
+    fn notes(&self, ui: &mut Ui, scene: &Scene, c: &Colours, done: &mut Vec<Done>) {
+        let Some(place) = self.view.place else { return };
+        for (index, note) in self.notes.iter().enumerate().filter(|(_, note)| note.back.is_none_or(|back| back == self.back)) {
+            let at = place.to_screen(note.at);
+            if !ui.clip_rect().contains(at) {
+                continue;
+            }
+            let colour = match note {
+                Note { is_here: true, .. } => scene.coat.pick,
+                Note { is_serious: true, .. } => c.error,
+                _ => c.warning,
+            };
+            let radius = if note.is_here { 11.0 } else { 6.0 };
+            ui.painter().circle_stroke(at, radius, Stroke::new(4.0, c.ground.gamma_multiply(0.7)));
+            ui.painter().circle_stroke(at, radius, Stroke::new(2.0, colour));
+            let response = ui.interact(Rect::from_center_size(at, vec2(20.0, 20.0)), ui.scope_id().with(("note", index)), Sense::click());
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &note.says));
+            icons::focus_ring(ui, &response);
+            if response.clicked() {
+                done.push(Done::Remark(note.remark));
+            }
+            response.on_hover_text(&note.says);
         }
     }
 

@@ -74,6 +74,16 @@ impl Palette {
     }
 }
 
+impl Palette {
+    /// With something filled in already.
+    pub fn with(mut self, arg: &'static str, text: &str) -> Self {
+        if let Self::Form(form) = &mut self {
+            form.texts.insert(arg, text.to_owned());
+        }
+        self
+    }
+}
+
 /// Draws what is open, over everything else.
 pub fn show(app: &mut App, ui: &mut Ui) {
     let Some(mut palette) = app.palette.take() else { return };
@@ -368,10 +378,12 @@ impl Form {
             cut_label(ui, about).on_hover_text(self.command.about);
         });
         ui.add_space(4.0);
-        let mut goes = std::mem::take(&mut self.is_new) && is_question(self.command);
-        let is_first = !goes && self.texts.is_empty();
+        let is_new = std::mem::take(&mut self.is_new);
+        let mut goes = is_new && is_question(self.command);
+        // the first field that is still empty gets the keyboard
+        let mut is_waiting = is_new && !goes;
         Frame::NONE.inner_margin(Margin::symmetric(4, 0)).show(ui, |ui| {
-            for (index, arg) in self.command.args.iter().enumerate() {
+            for arg in self.command.args {
                 if arg.kind == Kind::Flag {
                     ui.checkbox(self.flags.entry(arg.name).or_default(), arg.name.replace('_', " ")).on_hover_text(arg.about);
                     continue;
@@ -398,8 +410,9 @@ impl Form {
                     };
                     let field = ui.add(TextEdit::singleline(typed).hint_text(hint).desired_width(f32::INFINITY));
                     field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, arg.name));
-                    if is_first && index == 0 {
+                    if is_waiting && typed.is_empty() {
                         field.request_focus();
+                        is_waiting = false;
                     }
                     if field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter)) {
                         goes = true;
