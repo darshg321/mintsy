@@ -162,7 +162,12 @@ fn account(world: &mut World, sums: &BTreeMap<String, Sum>, time: Ns, full: bool
             }
         } else {
             let celsius = (!is_plug(world, part)).then(|| (sum.celsius / sum.count).round());
-            sinks.push((watts, json!({ "part": part, "is": value(part), "watts": rounded(watts), "celsius": celsius })));
+            let mut line = json!({ "part": part, "is": value(part), "watts": rounded(watts), "celsius": celsius });
+            if full {
+                // into the pin with the highest voltage
+                line["amps"] = json!(rounded(sum.amps.abs() / sum.count));
+            }
+            sinks.push((watts, line));
         }
     }
     sinks.sort_by(|a, b| b.0.total_cmp(&a.0));

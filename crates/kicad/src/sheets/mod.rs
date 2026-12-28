@@ -25,7 +25,7 @@ use ink::{Painter, Shape, Stroke};
 use looks::{Classes, Looks};
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const MIL: f64 = 0.0254;
 /// Lines of texts, pins and marks have this width, whatever the project says about others.
@@ -43,6 +43,9 @@ pub struct Schematic {
     /// What is missing or was not understood.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// What it was read from.
+    #[serde(skip)]
+    pub files: Vec<PathBuf>,
 }
 
 /// One sheet. A page that is used several times is there several times, each with its own references and nets.
@@ -375,7 +378,8 @@ pub fn draw_schematic(schematic: &Path, variant: Option<&str>) -> Result<Schemat
         spots::find(&mut sheet);
         sheets.push(sheet);
     }
-    Ok(Schematic { sheets, nets, notes })
+    let files = connected.design.files.iter().map(|file| file.path.clone()).collect();
+    Ok(Schematic { sheets, nets, notes, files })
 }
 
 /// A sheet that is being drawn.
