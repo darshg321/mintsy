@@ -111,7 +111,10 @@ impl Known {
             return self.must(wanted).map(Some);
         }
         let board = kicad::board_file(&path).map_err(|error| format!("{error:#}"))?;
-        Ok(self.all().into_iter().find(|project| is_from(project, &board)))
+        // a board may have several projects: the one that somebody has open is meant
+        let mut own: Vec<Project> = self.all().into_iter().filter(|project| is_from(project, &board)).collect();
+        let open = own.iter().position(|project| project.running().is_some()).unwrap_or(0);
+        Ok((open < own.len()).then(|| own.swap_remove(open)))
     }
 
     /// Where the project of a board would be if the user chose this folder. Writes nothing. An empty or a new folder becomes the

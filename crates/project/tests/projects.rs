@@ -110,6 +110,13 @@ fn it_moves_and_goes() {
     assert!(known.must("second-name").unwrap_err().contains("from its new place"));
     assert!(known.find(own.at("elsewhere").to_str().unwrap()).unwrap().is_some());
 
+    // two projects of one board: the one that somebody has open is meant
+    let found = || known.find(own.schematic().to_str().unwrap()).unwrap().unwrap();
+    for project in [&copy, &Project::at(&own.at("elsewhere")).unwrap()] {
+        let _open = project.lock("a session").unwrap();
+        assert_eq!(found().folder(), project.folder());
+    }
+
     // while it runs it stays where it is
     let lock = copy.lock("a session").unwrap();
     assert_eq!((copy.running().as_deref(), copy.lock("another").unwrap_err().as_str()), (Some("a session"), "a session"));
