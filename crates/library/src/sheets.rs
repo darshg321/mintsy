@@ -10,6 +10,24 @@ pub const FOLDER: &str = "datasheets";
 /// Some makers serve nothing to programs that do not look like a browser.
 const AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36";
 
+/// Followed by a link: that page as it was in the year closest to this one.
+const ARCHIVE: &str = "https://web.archive.org/web/2024id_/";
+
+fn download(link: &str, to: &Path) -> Result<(), String> {
+    let output = Command::new("curl")
+        .args(["--silent", "--show-error", "--location", "--fail", "--max-time", "120", "--user-agent", AGENT])
+        .args(["--header", "Accept: */*", "--header", "Accept-Language: en-US,en;q=0.9", "--output"])
+        .arg(to)
+        .arg("--")
+        .arg(link)
+        .output()
+        .map_err(|_| "fetching needs the program curl, which is not here".to_owned())?;
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(format!("{link} does not give it: {}", String::from_utf8_lossy(&output.stderr).trim()))
+}
+
 /// How a document is on this computer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum State {
@@ -51,36 +69,27 @@ impl Datasheet {
         }
     }
 
-    /// Gets it from its link with `curl`, and keeps it only if it is the document that the entry was written from. An entry
-    /// without a hash takes what comes: the hash is returned, to be written down.
+    /// Gets it from its link with `curl`, and keeps it only if it is the document that the entry was written from. If the maker no
+    /// longer gives that one, the Internet Archive may: the hash tells whether it is the same. An entry without a hash takes what
+    /// its link gives, and the hash is returned to be written down.
     pub fn fetch(&self, path: &Path) -> Result<String, String> {
         let folder = path.parent().unwrap_or(Path::new("."));
         std::fs::create_dir_all(folder).map_err(|error| format!("cannot make {}: {error}", folder.display()))?;
         let draft = folder.join(format!(".{}.new", std::process::id()));
-        let status = Command::new("curl")
-            .args(["--silent", "--show-error", "--location", "--fail", "--max-time", "120", "--user-agent", AGENT])
-            .args(["--header", "Accept: */*", "--header", "Accept-Language: en-US,en;q=0.9", "--output"])
-            .arg(&draft)
-            .arg("--")
-            .arg(&self.url)
-            .output();
-        let result = match status {
-            Err(_) => Err(format!("fetching needs the program curl, which is not here. Save {} as {}", self.url, path.display())),
-            Ok(output) if !output.status.success() => {
-                let why = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-                Err(format!("{} does not give it: {why}. Save it by hand as {}", self.url, path.display()))
-            }
-            Ok(_) => self.accept(&draft, path),
-        };
+        let get = |link: &str| download(link, &draft).and_then(|()| self.accept(&draft, path));
+        let result = get(&self.url).or_else(|why| match self.sha256.is_empty() {
+            true => Err(why),
+            false => get(&format!("{ARCHIVE}{}", self.url)).map_err(|_| why),
+        });
         let _ = std::fs::remove_file(&draft);
-        result
+        result.map_err(|why| format!("{why}. Or save it by hand and give it to `parts fetch` with `file`"))
     }
 
     /// Takes a file that somebody has saved.
     pub fn accept(&self, from: &Path, to: &Path) -> Result<String, String> {
         let bytes = std::fs::read(from).map_err(|error| format!("cannot read {}: {error}", from.display()))?;
         if !bytes.starts_with(b"%PDF") {
-            return Err(format!("what comes from {} is no PDF. Save the document by hand as {}", self.url, to.display()));
+            return Err(format!("what comes from {} is no PDF", self.url));
         }
         let hash = sha256::hex(&bytes);
         if !self.sha256.is_empty() && hash != self.sha256 {

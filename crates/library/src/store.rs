@@ -1,7 +1,7 @@
 //! Finds the entries of a library folder. Reading and checking all of them for every board would take most of the time that
 //! loading takes, so what `Head` holds is kept in an index, `.index.json` in that folder. It holds as long as size and time of
-//! a `part.toml` are those written down; when only the time is another one, the content decides. Without the index, or where
-//! it cannot be written, everything works, only slower.
+//! a `part.toml` are those written down; when only the time is another one, the content decides. A library that belongs to the
+//! system cannot be written to: then the index is kept in the user's cache. Without any, everything works, only slower.
 use crate::head::{Head, Problem};
 use crate::read;
 use serde::{Deserialize, Serialize};
@@ -66,9 +66,10 @@ pub(crate) fn heads(shelf: &Shelf) -> Result<Vec<Head>, String> {
     .map_err(|error| format!("cannot read the library folder {}: {error}", root.display()))?;
 
     let made_by = format!("{} {}", board::FINGERPRINT, env!("LIBRARY_SOURCES"));
-    let place = root.join(INDEX);
-    let old = std::fs::read(&place).ok().filter(|_| shelf.index).and_then(|text| serde_json::from_slice::<Index>(&text).ok());
-    let mut old = old.filter(|index| index.made_by == made_by).unwrap_or_default();
+    let places = if shelf.index { places(root) } else { Vec::new() };
+    let read = |place: &PathBuf| serde_json::from_slice::<Index>(&std::fs::read(place).ok()?).ok();
+    let old = places.iter().filter_map(read).filter(|index| index.made_by == made_by).max_by_key(|index| index.written);
+    let mut old = old.unwrap_or_default();
     let mut index = Index { made_by, written: nanoseconds(SystemTime::now()), entries: BTreeMap::new() };
     let mut outdated = false;
     for file in found {
@@ -89,8 +90,9 @@ pub(crate) fn heads(shelf: &Shelf) -> Result<Vec<Head>, String> {
         };
         index.entries.insert(file.inside, known);
     }
-    if shelf.index && (outdated || !old.entries.is_empty()) {
-        write(&place, &index);
+    if outdated || !old.entries.is_empty() {
+        // the first place that can be written to
+        let _ = places.iter().any(|place| write(place, &index));
     }
     heads.extend(index.entries.into_iter().map(|(inside, known)| {
         let file = format!("{shown}/{inside}/{PART}");
@@ -145,14 +147,27 @@ fn walk(folder: &Path, inside: &str, found: &mut Vec<Found>, loose: &mut dyn FnM
     Ok(())
 }
 
-/// In one step, because another BoardSim may be reading it. The index is only there to save time: a folder that cannot be
-/// written to is no mistake.
-fn write(place: &Path, index: &Index) {
-    let Ok(text) = serde_json::to_vec(index) else { return };
+/// Where the index of a library folder can be: in it, or in the user's cache.
+fn places(root: &Path) -> Vec<PathBuf> {
+    let cache = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|folder| folder.is_absolute());
+    let cache = cache.or_else(|| std::env::home_dir().map(|home| home.join(".cache")));
+    let mut hasher = DefaultHasher::new();
+    hasher.write(root.as_os_str().as_encoded_bytes());
+    let own = cache.map(|cache| cache.join(format!("boardsim/library-{:016x}.json", hasher.finish())));
+    std::iter::once(root.join(INDEX)).chain(own).collect()
+}
+
+/// In one step, because another `BoardSim` may be reading it. False where nothing can be written.
+fn write(place: &Path, index: &Index) -> bool {
+    let Ok(text) = serde_json::to_vec(index) else { return false };
     let draft = place.with_extension(format!("{}.new", std::process::id()));
-    if std::fs::write(&draft, text).and_then(|()| std::fs::rename(&draft, place)).is_err() {
+    let folder = place.parent().unwrap_or(Path::new("."));
+    let written = std::fs::create_dir_all(folder).and_then(|()| std::fs::write(&draft, text));
+    let done = written.and_then(|()| std::fs::rename(&draft, place)).is_ok();
+    if !done {
         let _ = std::fs::remove_file(&draft);
     }
+    done
 }
 
 fn nanoseconds(time: SystemTime) -> u64 {

@@ -35,6 +35,12 @@ pub(crate) fn plain(text: &str) -> String {
 /// `page` in the form of `plain`.
 pub(crate) fn is_on(page: &str, quote: &str) -> bool {
     let quote = plain(quote);
+    // a table may have "1s" where people write "1 s", and "0.7 * (V+)" where they write "0.7*(V+)"
+    let dense = |text: &str| text.replace(' ', "");
+    has(page, &quote) || has(&dense(page), &dense(&quote))
+}
+
+fn has(page: &str, quote: &str) -> bool {
     let parts: Vec<&str> = quote.split(GAP).map(str::trim).filter(|part| !part.is_empty()).collect();
     let Some((first, rest)) = parts.split_first() else { return false };
     page.match_indices(first).any(|(at, _)| {
@@ -270,7 +276,14 @@ mod tests {
         let page = plain(
             "Supply  Voltage\n\u{2212}0.3 to 4.25\u{a0}V   Start\u{2011}up time   tstartup \u{2264}  2 ms  90 \u{b5}A con\u{fb01}g",
         );
-        for quote in ["Supply Voltage -0.3 to 4.25 V", "start-up TIME ... 2 ms", "90 \u{3bc}A config", "Supply...4.25 V...2 ms"] {
+        for quote in [
+            "Supply Voltage -0.3 to 4.25 V",
+            "start-up TIME ... 2 ms",
+            "90 \u{3bc}A config",
+            "Supply...4.25 V...2 ms",
+            "4.25V",
+            "Supply Voltage -0.3 to 4.25V",
+        ] {
             assert!(is_on(&page, quote), "{quote}");
         }
         for quote in ["Supply Voltage 4.25", "2 ms ... Supply", "", "...", "0.3 to 4.26 V"] {
