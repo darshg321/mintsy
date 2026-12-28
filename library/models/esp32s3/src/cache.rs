@@ -277,7 +277,7 @@ mod tests {
         soc.core = 1;
         soc.cache_fault(0x3C05_0000, false);
         assert!(soc.matrix.level(source::CACHE_CORE + 1) && !soc.matrix.level(source::CACHE_CORE));
-        assert_eq!(soc.fabric.findings()[0].code, "program");
+        assert_eq!(soc.fabric.findings()[0].kind.name(), "program");
         soc.write_word(&mut mem, EXTMEM + 0xF8, 0x1F).unwrap();
         assert!(!soc.matrix.level(source::CACHE_CORE + 1));
     }

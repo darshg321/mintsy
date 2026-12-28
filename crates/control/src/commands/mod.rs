@@ -3,6 +3,7 @@
 #![allow(clippy::unnecessary_wraps)]
 mod act;
 mod change;
+mod entry;
 pub mod exec;
 mod hands;
 mod library;
@@ -12,6 +13,7 @@ mod parts;
 mod project;
 mod record;
 mod serial;
+mod sheets;
 mod time;
 
 pub use look::{is_good, listed, plan};
@@ -89,8 +91,11 @@ const fn command(name: &'static str, about: &'static str, args: &'static [Arg], 
 }
 
 const FULL: Arg = may("full", Kind::Flag, "everything there is, instead of the short form");
-const BOARD: Arg =
-    need("board", Kind::Text, "a KiCad project: its folder, .kicad_pro, .kicad_sch or .kicad_pcb; or a board.toml");
+const BOARD: Arg = need(
+    "board",
+    Kind::Text,
+    "a KiCad project: its folder, .kicad_pro, .kicad_sch, .kicad_pcb or exported .net; or a board.toml",
+);
 const FAULTS: Arg = may(
     "faults",
     Kind::Texts,
@@ -106,10 +111,15 @@ const CALLED: Arg = may("name", Kind::Text, "what a new folder is called; after 
 const NEW_PLACE: Arg = need("folder", Kind::Text, "where to: a new folder, or one that it goes into");
 const OF: Arg = may("board", Kind::Text, "a project by its name; the running board otherwise");
 const KEEP: Arg = may("keep", Kind::Flag, "with false it is not kept in the project");
+const INTO: Arg = may("into", Kind::Text, "the library folder that is meant; ~/.config/boardsim/library otherwise");
 const PART: Arg = need("part", Kind::Text, "reference of a part or plug, like U1");
 const REACT: Arg =
     may("react", Kind::Number, "milliseconds the board gets to react before the answer, 200 otherwise; with 0 no time passes");
 const PORT: Arg = may("port", Kind::Text, "which serial port: its number, or a part of its name; needed if several are open");
+
+const fn library_examples() -> &'static [&'static str] {
+    ::library::Example::NAMES
+}
 
 pub fn all() -> &'static [Command] {
     COMMANDS
@@ -286,6 +296,29 @@ static COMMANDS: &[Command] = &[
     command("parts list", "Everything in the parts library", &[may("category", Kind::Text, "only this one, like sensors")], Does::Alone(library::list)),
     command("parts search", "Find library entries by name, part number or description", &[need("text", Kind::Text, "what to look for")], Does::Alone(library::search)),
     command("parts show", "One library entry: datasheet, figures, what is not simulated", &[need("entry", Kind::Text, "its name from `parts search`")], Does::Alone(library::show)),
+    command("parts new", "Add a part: an entry made from its symbol on a board, and with a new name at `model` a crate that simulates it, with a working example", &[
+        may("part", Kind::Text, "reference of the part, like U3, or its symbol, like Sensor:TMP117"),
+        may("board", Kind::Text, "the board that it is on, as for `load`"),
+        may("model", Kind::Text, "what simulates it: one from `parts models`, or a new name"),
+        may("example", Kind::One(library_examples()), "for a new name: registers of one byte or 16-bit words on I2C, or any other part; by its pins otherwise"),
+        INTO,
+    ], Does::Alone(entry::new)),
+    command("parts check", "Say what is wrong and what is missing in entries; compiles their models, runs their tests, and tries each part on a bench", &[
+        may("what", Kind::Texts, "names of entries; all of your own otherwise"), INTO,
+    ], Does::Alone(entry::check)),
+    command("parts models", "What can simulate a part, with pins and the figures an entry has to give", &[
+        may("like", Kind::Text, "only those with this in their name; the others are shown by name only"),
+    ], Does::Alone(entry::list_models)),
+    command("parts guide", "Short reference for whoever writes an entry, a model or its test: every key, what a chip can hear and do, the test bench", &[
+        need("about", Kind::One(&["entry", "model", "test"]), "which of them"),
+    ], Does::Alone(entry::guide)),
+    command("parts fetch", "Get datasheets from their links; one that is not the document an entry was written from is refused", &[
+        may("what", Kind::Texts, "names of entries; the whole library otherwise"),
+        may("file", Kind::Text, "take this PDF, saved by hand, instead of the link; for one entry"), INTO,
+    ], Does::Alone(sheets::fetch)),
+    command("parts verify", "Compare entries with their datasheets: document, page, quote and value; says what somebody has to check by eye", &[
+        may("what", Kind::Texts, "names of entries; the whole library otherwise"), FULL, INTO,
+    ], Does::Alone(sheets::verify)),
     command("parts build", "Compile the models of parts that have code of their own; a program that came ready built has them", &[
         may("what", Kind::Texts, "only these: a model, or a library entry that uses it"),
     ], Does::Alone(parts::build)),

@@ -295,7 +295,7 @@ fn main() -> Result<(), String> {
             println!("{ms:>6} ms  reset number {resets}");
         }
         for finding in machine.board().findings().iter().skip(findings) {
-            println!("{ms:>6} ms  {:?} {}: {}", finding.severity, finding.code, finding.message);
+            println!("{ms:>6} ms  {:?} {}: {}", finding.severity, finding.kind.name(), finding.message);
         }
         findings = machine.board().findings().len();
         if ms % step == 0 {

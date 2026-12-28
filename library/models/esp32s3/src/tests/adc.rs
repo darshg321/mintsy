@@ -123,5 +123,5 @@ fn a_touch_pad_reads_as_untouched_and_that_is_reported() {
         rig.modify(SENS + 0x5C, 3 << 16, kind << 16);
         assert_eq!(rig.read(SENS + 0xB0), 25_000);
     }
-    assert!(rig.soc.fabric.findings().iter().any(|f| f.code == "library" && f.message.contains("touch")));
+    assert!(rig.soc.fabric.findings().iter().any(|f| f.kind.name() == "library" && f.message.contains("touch")));
 }

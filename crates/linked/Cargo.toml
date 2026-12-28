@@ -25,6 +25,7 @@ sht4x.workspace = true
 sgp4x.workspace = true
 qmc6309.workspace = true
 tcs34xx.workspace = true
+tmp117.workspace = true
 st25dvxxkc.workspace = true
 icm456xx.workspace = true
 mcp23xxx.workspace = true

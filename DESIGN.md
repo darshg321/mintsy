@@ -205,6 +205,7 @@ Sensors, displays, expanders and memories on I2C and SPI (`crates/parts/src/bus_
 | `SGP4x` | `VDD` `VDDH` `GND` `SCL` `SDA` `NC` |
 | `QMC6309` | `VDD` `GND` `SCL` `SDA` |
 | `TCS34xx` | `VDD` `GND` `SCL` `SDA` `INT` `NC` |
+| `TMP117` | `VDD` `GND` `SCL` `SDA` `ALERT` `ADD0` `EP` |
 | `ST25DVxxKC` | `VDD` `GND` `SCL` `SDA` `GPO` `V_EH` `AC0` `AC1` `EP` |
 | `ICM456xx` | `VDD` `VDDIO` `GND` `CS` `SCL` `SDA` `SDO` `INT1` `INT2` `RESV` |
 | `MCP23xxx` | `VDD` `GND` `SCL` `SDA` `SDO` `CS` `A0`..`A2` `RESET` `INTA` `INTB` `GPA0`..`GPB7`; the small ones have `GPA` and `INTA` |
@@ -263,15 +264,17 @@ model = "Ldo"                              # from the table above
 title = "DS1117"
 revision = ""
 url = "http://www.advanced-monolithic.com/pdf/ds1117.pdf"
-sha256 = "189a26..."                       # of the PDF. PDFs themselves stay out of the project
+sha256 = "189a26..."                       # of the PDF, which is library/datasheets/<title>.pdf and stays out of git
 
-[rules]                                    # figures, each with its table or page; the model reads them as params
-dropout = { value = 1.1, source = "electrical characteristics, at 0.8 A" }
-vin_min = { value = 1.5, source = "dropout only; no lockout" }
-vin_max = { value = 15.0, source = "absolute maximum ratings" }
+[rules]                                    # figures, each with the place where it stands; the model reads them as params
+dropout = { value = 1.1, page = 3, source = "electrical characteristics, at 0.8 A", quote = "1%, IOUT = 0.8A (Note 4) 1.1 1.3" }
+vin_max = { value = 15.0, page = 2, source = "absolute maximum ratings", quote = "Input Voltage 15V" }
 
 [[package]]                                # datasheet pinout; it beats the schematic symbol, and a difference is reported
 footprint = ["*SOT-223*"]
+page = 1
+source = "pin connections"
+quote = ["1- Ground/Adjust", "2- VOUT", "3- VIN"]
 pads = { 1 = "GND", 2 = "OUT", 3 = "IN", 4 = "OUT" }
 
 [[match]]                                  # one or more ways to recognise it
@@ -294,16 +297,27 @@ when = [{ id = ["AMS1117-{volts}*"] }]     # value, symbol name or any field; {v
   Levels and drive of a family are entries of their own in `library/logic/families/`.
 - Mistakes are refused with file, line and field: `library/x/part.toml:18: package[0].pads.3: model Ldo has no pin VOUT`.
 
-How to add a part:
+- **Where something stands**: `page` counts from the first page of the PDF file, `source` is the table or section, `quote` the few words and
+  numbers as printed there; `...` leaves something out. `datasheet = "title"` names another document than the first, and
+  `derived = "0.17 V / 4 mA"` says how a value follows from its quote. `checked = "2026-12-28, by ..."` says who has compared the entry with
+  its documents, other than its author.
 
-1. Get the datasheet, and `sha256sum` it. Copy an entry of the same model and change the header.
-2. Copy the pinout table into `[[package]]` and the figures into `[rules]`, each with its table. An entry that lacks a
-   figure its model needs is refused and the message names it.
-3. Put it into `~/.config/boardsim/library/<id>/part.toml` and run `boardsim check` on a board that has the part.
-4. To keep it, move its folder into `library/<category>/`. `cargo test -p library -p parts` then compares it with its own figures.
-5. A chip that needs code gets a file in `crates/parts/src`, a line in `parts::model`, and a row in
-   `crates/library/src/models.rs` with its pins and the figures it `needs`. Its numbers stay in the entry; the model reads
-   them with `library::Figures`.
+How to add a part, by hand or by an agent. Every step is a command, on the command line, in MCP and in the app:
+
+1. `parts new U3 BOARD` makes the entry from the symbol of U3: pads, names, maker's number, link of the datasheet. What only the datasheet knows
+   is a `?`. `--model Ldo` names what simulates it (`parts models` lists them) and with it the figures that are needed. A name that nobody
+   has makes a crate in `models/<name>/`: a small example that works, with a test. It goes into `~/.config/boardsim/library`, or `--into FOLDER`.
+2. `parts fetch NAME` gets the datasheet and writes down its hash. If the maker no longer gives the document of an entry, the Internet Archive is
+   asked for it; another hash is refused.
+3. Fill in the figures and the pinout, each with page and quote, and turn the example into the chip. A model reads all its numbers from the entry.
+4. `parts check NAME` says what is wrong and what is missing: every open place with its line, whether the crate compiles, its tests, whether the
+   part runs and answers alone on a bench (`parts::trial`), and what `parts verify` finds. Repeat until it is good.
+5. `load` the board: entries and models are found by themselves, also by a program that has been running all the time.
+6. To keep it for everybody, move the folders into `library/<category>/` and `library/models/`. Nothing in them has to change for that.
+
+`crates/testbench` is what tests of a model stand on: a board around one chip, with a master on its SPI and I2C pins.
+`crates/e2e/tests/new_part.rs` goes this way with an invented thermometer and an ESP32-S3 whose program reads it.
+
 
 ## Harness and faults (`boards/<name>/board.toml`)
 
@@ -445,14 +459,23 @@ colour or a text, each a `key` of `Part::set` whose present value `describe` sho
 A buffer or gate in one data line of an SPI chip makes that chip hear the bytes bit by bit, a gate passes a clock on while it is
 open, and where two clocks meet in a gate every edge counts. Nobody has to declare any of this.
 
-**Measurements.** `fabric.measure("U3")` gives volts and amps at every pin of a part, its power and an estimate of its
-temperature (`crates/board/src/measure.rs`), worked out when asked. `fabric.inspect()`, called by `Machine` every 100 ms of board
-time, reports supplies that leave parts without power for half a second and parts that get far too hot. Supply currents are
-as good as the models: a part that never calls `ctx.load` shows none.
+**Measurements.** `fabric.meter()` is the board at one moment, and `meter.read("U3")` gives volts and amps at every pin of a part, its power and
+an estimate of its temperature with the range it can be in (`crates/board/src/measure.rs`), worked out when asked; `fabric.measure("U3")` is
+the short form for one part. The currents of every net add up to within a few microamperes, at any moment. While the board runs, changes below
+about 0.4 mA wait: they come with every edge of a signal, and would make each cost as much as solving the power supply. The meter works them
+in on a copy, and every 10 ms the board does so too; until then a regulator can take up to 1 mA more or less than it gives.
+`fabric.inspect()`, called by `Machine` every 100 ms of board time, reports supplies that leave parts without power for half a second and parts
+that get far too hot. `fabric.probe(net, true)` and `take_samples()` are an oscilloscope: every voltage with its time, in steps.
+
+**Supply currents** are figures of an entry, in microamperes. A chip that always takes about the same needs no code: `supply_ua` is taken at its
+first rail, `supply_dvdd_ua` at its pin `DVDD`. A model that has modes names them, and `kit::electrical::Appetite` looks up the figure: `sleep_ua`,
+`measure_ua`. Regulators have `quiescent_ua`. What a mode without a figure takes counts as nothing.
 
 **Outputs.** A logic output is a resistor, up to the point where it fights another one: then both follow the square law of a MOS
 transistor, so the stronger one wins as it does on a bench. The figures for that are an estimate, see `SATURATES` in `solver.rs`.
-What a pin declared with `ctx.feed` drives high comes out of its supply.
+What a chip drives high comes out of its supply, so a dead chip holds nothing up and the current of an LED at an output is part of the current of
+its rail (`feeds.rs`). A chip whose rails are on several nets says which of them feeds its pins (`ctx.feed_rest`, `ctx.feed`), and processors
+call `fabric.feed`. A PWM too fast to be made of edges is on the wire as its average; LEDs account for that.
 
 **Sound.** A processor hands its I2S controller's frames to `fabric.i2s_frames` in runs of a few milliseconds when they are
 over, and gets what the chips on the bus sent meanwhile; `fabric.pdm_bits` does the same for one-bit microphones. Behind a
@@ -646,7 +669,7 @@ Every part must be checkable against its datasheet, by a person, an agent and a 
 
 - The library holds the document itself, in `library/datasheets/`, once even if several parts use it, under a readable name. The entry has its
   title, revision, link and sha256. The files are part of the library on disk but not of the git history (size, and they are the makers' own).
-  `parts fetch` gets missing ones from their links and refuses a file with another hash.
+  `parts fetch` gets missing ones from their links, or by the same hash from the Internet Archive, and refuses a file with another hash.
 - Every figure in `[rules]`, every pinout and every other fact taken from a document says where: `page` (of the PDF file), `source` (table
   or section) and `quote` (the few words or numbers as printed there). Models with code cite the same way at their constants.
 - `parts verify [PART]` checks this without judgement: document there, hash right, quote found on that page, value in agreement with the quote.
@@ -757,6 +780,34 @@ made from the table reach it.
 same app code runs there, with the library linked in. It cannot offer USB devices to other programs, `exec`, sessions or MCP, and it will be slower. To
 keep the way open: crates of the simulation core (`board`, `kicad`, `machine`, `library`, models, processors) and `gui` use the operating system only through a few
 replaceable places (reading files, time on the wall, threads), and need no `unsafe` or C code.
+
+## Review: what the layout does
+
+The owner, Dec 28: "also add consideration for stuff like trace width and inductange and emi and decoupling caps and differential pairs and rf whatever other stuff matters; and stuff like 90 deg traces etc, it
+should not only function as simulation simulating all of these but also a very comprehensive pcb review; it should also be able to see stuff that is common conventional pcb advice but doesnt really matter anymore like certain
+things related to bulk decoupling caps etc. also presets for jlcpcb and pcbway, to see if manufacturing will be an issue".
+
+**Physics (`crates/physics`).** From the copper as it is drawn and the stackup: resistance, inductance (with its return path), capacitance and impedance of every trace, via, plane and pair. With it
+- direct current: voltage drop and heating of traces, vias, planes and pads at the currents the simulation measures (IPC-2152 with its limits, not the old IPC-2221 curves alone);
+- supplies: impedance of every rail over frequency from its capacitors (value under bias, ESR, ESL), their mounting and the planes, against what the chips draw in how short a time; ringing and drop as a waveform;
+- fast signals: rise time against length, impedance along the path, reflections, crosstalk to neighbours, skew and coupling of pairs, return path over gaps, plane changes and layer changes;
+- switching supplies: the loops that carry the fast current, their inductance and ringing;
+- radiation: estimated field at 3 m of loops and cables from the currents and edges that really occur, against the limits of CISPR 32 / FCC class B, always with its uncertainty;
+- radio: feed line impedance and match, keep-out and ground around antennas, crystals.
+Numbers come from formulas with a named source and from a small field solver (2D cross-sections), checked against published values. The simulation uses them where they change the result: series resistance and inductance of rails and
+signals, drop at the pins, delay. What the real firmware does (which clock, which edges, which currents) is the input; that is what other checkers do not have.
+
+**Review (`crates/review`).** One list for a board, worst first, each point with: what it is about, the number found, the number that counts, how sure that is, where on the board (jump there), and whether it
+**matters here**, **is fine**, or **does not matter here although it is often advised**. The last group is as important as the first: the review knows the common advice, says plainly when it does not apply to this board, and proves it
+with the number (corners of 90 degrees at these edges, three sizes of capacitor per pin, bulk capacitors by rule of thumb, split ground planes, matching lengths of slow signals, thermal reliefs, stitching everywhere...). No point without a number or a reason; no
+advice "because one does it so". Rules are general and few in kind; every rule names its source and its limits, and is tested on boards that are known to be good and on ones with the fault put in.
+Areas: supplies and decoupling, currents and heat, fast signals and pairs, radiation and return paths, radio and antennas, crystals, analog and references, protection (ESD, surge, polarity), voltages and distances, connectors and mechanics, test and repair, assembly, manufacturing.
+
+**Makers (`library/makers/*.toml`).** What a manufacturer can do, as data with link and date of the page it was read from: JLCPCB and PCBWay, each with its service levels (layers, copper, standard and advanced), and any other a user adds. Lines and gaps, drills, rings,
+mask bridges, silkscreen, distance to the edge, slots, castellations, thickness, sizes, stackups with their impedance, special processes; for assembly the smallest parts, spacing, sides, fiducials. A board is checked against the chosen maker: cannot be made, costs extra, near the
+limit, fine.
+
+The review is a command (`review`, with `--maker`), a tab in the app with marks on the board, and a report as one page. It says what it cannot judge.
 
 ## Fourth stage: any board, anywhere
 

@@ -26,6 +26,14 @@ pub struct Mistake {
     pub line: usize,
     pub message: String,
 }
+impl BuildError {
+    /// The last lines of what the compiler had to say, where a failure is.
+    pub fn end(&self) -> String {
+        const LINES: usize = 30;
+        let lines: Vec<&str> = self.output.lines().collect();
+        lines[lines.len().saturating_sub(LINES)..].join("\n")
+    }
+}
 impl fmt::Display for BuildError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.message)
@@ -190,6 +198,20 @@ impl Toolchain {
         Ok(Self { cargo, release: wanted, program })
     }
 
+    fn cargo(&self, place: &Path) -> Command {
+        let mut command = Command::new(&self.cargo);
+        command.current_dir(place);
+        // what cargo tells programs that it runs itself is not meant for this one
+        let told = ["CARGO_MANIFEST_", "CARGO_PKG_", "CARGO_BIN_", "CARGO_CRATE_", "CARGO_PRIMARY_", "CARGO_TARGET_TMPDIR"];
+        for (key, _) in std::env::vars_os().filter(|(key, _)| told.iter().any(|told| key.to_string_lossy().starts_with(told))) {
+            command.env_remove(key);
+        }
+        if let Some(release) = &self.release {
+            command.env("RUSTUP_TOOLCHAIN", release);
+        }
+        command
+    }
+
     /// `seen` hears of every crate that is finished, and whether it is one of those wanted.
     fn compile(&self, jobs: &[Job], seen: &mut dyn FnMut(&str, bool)) -> Vec<Result<PathBuf, BuildError>> {
         let fail = |message: String| jobs.iter().map(|_| Err(error(message.clone()))).collect::<Vec<_>>();
@@ -199,8 +221,8 @@ impl Toolchain {
             Ok(place) => place,
             Err(why) => return fail(format!("cannot prepare the build: {why}")),
         };
-        let mut command = Command::new(&self.cargo);
-        command.current_dir(&place).arg(if first.lto.is_some() { "rustc" } else { "build" });
+        let mut command = self.cargo(&place);
+        command.arg(if first.lto.is_some() { "rustc" } else { "build" });
         command.args(["--profile", "module", "--lib", "--message-format=json", "--target-dir"]).arg(first.store().join("target"));
         // link-time optimisation takes most of the time and gives a small model nothing, so only crates that ask for it get it
         command.arg("--config").arg(format!("profile.module.lto=\"{}\"", first.lto.as_deref().unwrap_or("off")));
@@ -215,14 +237,6 @@ impl Toolchain {
         }
         for source in sources {
             command.arg("--package").arg(&source.name);
-        }
-        // what cargo tells programs that it runs itself is not meant for this one
-        let told = ["CARGO_MANIFEST_", "CARGO_PKG_", "CARGO_BIN_", "CARGO_CRATE_", "CARGO_PRIMARY_", "CARGO_TARGET_TMPDIR"];
-        for (key, _) in std::env::vars_os().filter(|(key, _)| told.iter().any(|told| key.to_string_lossy().starts_with(told))) {
-            command.env_remove(key);
-        }
-        if let Some(release) = &self.release {
-            command.env("RUSTUP_TOOLCHAIN", release);
         }
         let wanted: Vec<&str> = jobs.iter().map(|job| job.source.name.as_str()).collect();
         let heard = match Heard::from(command, &mut |name| seen(name, wanted.contains(&name))) {
@@ -327,4 +341,44 @@ fn put(from: &Path, to: &Path) -> std::io::Result<()> {
     let draft = folder.join(format!(".{}.new", std::process::id()));
     std::fs::copy(from, &draft)?;
     std::fs::rename(&draft, to)
+}
+
+/// What came of the tests of a crate.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Tested {
+    pub passed: u32,
+    pub failed: Vec<String>,
+    pub output: String,
+}
+
+/// Runs the tests that lie with a model. `library`: the folder that the entries of the crate are in, which its tests read.
+pub fn test(source: &Source, library: &Path) -> Result<Tested, BuildError> {
+    let toolchain = Toolchain::find()?;
+    let place =
+        workshop::prepare(&[source], &toolchain.program).map_err(|why| error(format!("cannot prepare the tests: {why}")))?;
+    let mut command = toolchain.cargo(&place);
+    // with the profile of modules, so that what both need is compiled once
+    command.args(["test", "--profile", "module", "--no-fail-fast", "--package", &source.name, "--target-dir"]);
+    command.arg(source.store().join("target"));
+    let folders = std::env::var_os("BOARDSIM_LIBRARY").unwrap_or_default();
+    let folders = std::env::split_paths(&folders).filter(|folder| !folder.as_os_str().is_empty()).chain([library.to_owned()]);
+    command.env("BOARDSIM_LIBRARY", std::env::join_paths(folders).unwrap_or_default());
+    command.env("BOARDSIM_HOME", &toolchain.program);
+    let output =
+        command.stdin(Stdio::null()).output().map_err(|why| error(format!("the Rust compiler does not start: {why}")))?;
+    let (said, wrong) = (String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    let lines = || said.lines();
+    let failed: Vec<String> =
+        lines().filter_map(|line| Some(line.strip_prefix("test ")?.strip_suffix(" ... FAILED")?.to_owned())).collect();
+    let passed = lines().filter(|line| line.starts_with("test ") && line.ends_with(" ... ok")).count() as u32;
+    let output_of_all = format!("{said}{wrong}");
+    if !output.status.success() && failed.is_empty() {
+        let first = wrong.lines().find(|line| line.starts_with("error")).unwrap_or("the compiler gave no reason").to_owned();
+        return Err(BuildError {
+            message: format!("the tests of {} do not run: {first}", source.name),
+            output: output_of_all,
+            ..BuildError::default()
+        });
+    }
+    Ok(Tested { passed, failed, output: output_of_all })
 }

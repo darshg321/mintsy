@@ -156,7 +156,7 @@ fn the_clock_mode_and_speed_reach_the_chip() {
         rig.modify(SPI2 + USER, 1 << 9, out << 9);
         assert_eq!(rig.volts(12) > 1.0, idle == 1, "resting level of mode {mode}");
         rig.go();
-        let wrong = rig.soc.fabric.findings().iter().filter(|f| f.code == "signal").map(|f| f.count).sum::<u64>();
+        let wrong = rig.soc.fabric.findings().iter().filter(|f| f.kind.name() == "signal").map(|f| f.count).sum::<u64>();
         assert_eq!(wrong, [0, 1, 2, 2][mode], "the chip takes modes 0 and 3");
     }
     assert!(!rig.found("limits"));
