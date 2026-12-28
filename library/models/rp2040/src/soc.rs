@@ -583,7 +583,10 @@ impl Soc {
     /// Blocks on the slow bus, by their place: 16 KB each from 0x4000_0000.
     fn apb_read(&mut self, block: u32, offset: u32) -> Option<u32> {
         if let Some(what) = self.system.in_reset(block) {
-            self.held_in_reset(what);
+            // the SDK looks whether a PLL runs already before it takes it out of reset
+            if !matches!(block, 10 | 11) {
+                self.held_in_reset(what);
+            }
             return Some(0);
         }
         let now = self.now;
