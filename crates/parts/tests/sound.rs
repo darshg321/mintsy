@@ -339,7 +339,7 @@ fn i2s_microphones_send_24_bits_in_their_half_of_the_frame() {
 fn a_microphone_hears_a_sound_file() {
     let file = std::env::temp_dir().join(format!("boardsim-sound-{}.wav", std::process::id()));
     let samples: Vec<f32> = (0..8_000).map(|n| (TAU as f32 * 500.0 * n as f32 / 8_000.0).sin() * 0.5).collect();
-    std::fs::write(&file, parts::sound::wav::write(8_000, &samples)).expect("file");
+    std::fs::write(&file, audio::wav::write(8_000, &samples)).expect("file");
     let mut rig = Rig::new(&[&["U3 I2sMic VDD=/3V3 GND=GND SCK=/BCK WS=/WS SD=/BACK LR=GND"]]);
     rig.play(40, [SILENT; 2]);
     rig.fabric.set("U3", "sound_file", &json!(file.to_str())).expect("setting");

@@ -292,6 +292,7 @@ mod tests {
 
     #[test]
     fn explains_mistakes() {
+        linked::register();
         let parse = |text: &str| format!("{:#}", Harness::parse(text, Path::new("board.toml"), 0).unwrap_err());
         assert!(parse("[board]").contains("needs a schematic"));
         let only_board = Harness::parse("[board]\npcb = \"a.kicad_pcb\"", Path::new("/x/board.toml"), 0).unwrap();

@@ -2,7 +2,6 @@
 
 pub use board::Model;
 
-mod devices;
 mod power;
 mod sound;
 
@@ -72,85 +71,6 @@ pub const MODELS: &[Model] = &[
         supplies: &[("3V3", "GND"), ("VDD3P3", "GND"), ("VDD3P3_RTC", "GND"), ("VDD3P3_CPU", "GND"), ("VDDA", "GND")],
         processor: true,
         needs: &["supply", "flash_mb", "psram_mb", "psram_lines"],
-        ..CHIP
-    },
-    Model {
-        name: "ICM42688P",
-        roles: &["VDD", "VDDIO", "GND", "CS", "SCLK", "SDI", "SDO", "INT1", "INT2", "RESV"],
-        required: &["VDD", "VDDIO", "GND", "CS", "SCLK", "SDI", "SDO"],
-        supplies: &[("VDD", "GND"), ("VDDIO", "GND")],
-        shared_output: Some(("SDO", "CS")),
-        needs: &[
-            "supply",
-            "supply_max",
-            "signal_headroom",
-            "input_levels",
-            "spi_max_hz",
-            "i2c_addresses",
-            "reset_us",
-            "gyro_start_us",
-            "accel_start_us",
-            "mode_settle_us",
-            "gyro_min_on_us",
-            "gyro_noise_dps",
-            "accel_noise_g",
-            "temperature_lsb",
-        ],
-        ..CHIP
-    },
-    Model {
-        name: "W25Q128",
-        roles: &["VCC", "GND", "CS", "CLK", "DI", "DO", "WP", "HOLD"],
-        required: &["VCC", "GND", "CS", "CLK", "DI", "DO"],
-        supplies: &[("VCC", "GND")],
-        shared_output: Some(("DO", "CS")),
-        needs: &[
-            "supply",
-            "supply_max",
-            "signal_headroom",
-            "input_levels",
-            "max_hz",
-            "max_hz_low_supply",
-            "max_hz_read",
-            "first_select_us",
-            "first_write_us",
-            "power_down_us",
-            "wake_us",
-            "suspend_us",
-            "reset_us",
-            "write_status_us",
-            "page_program_us",
-            "erase_4k_us",
-            "erase_32k_us",
-            "erase_64k_us",
-            "erase_chip_us",
-        ],
-        ..CHIP
-    },
-    Model {
-        name: "AT7456E",
-        roles: &[
-            "DVDD", "AVDD", "PVDD", "DGND", "AGND", "PGND", "CS", "SCLK", "SDIN", "SDOUT", "RESET", "VIN", "VOUT", "SAG", "LOS",
-            "VSYNC", "HSYNC", "SYNC_IN", "CLKIN", "XFB", "CLKOUT", "EP", "NC",
-        ],
-        required: &["DVDD", "AVDD", "PVDD", "DGND", "AGND", "PGND", "CS", "SCLK", "SDIN", "SDOUT", "VIN", "VOUT", "CLKIN", "XFB"],
-        supplies: &[("DVDD", "DGND"), ("AVDD", "AGND"), ("PVDD", "PGND")],
-        outputs: &["VOUT", "CLKOUT"],
-        shared_output: Some(("SDOUT", "CS")),
-        needs: &[
-            "supply",
-            "supply_max",
-            "signal_headroom",
-            "input_volts",
-            "spi_max_hz",
-            "start_up_us",
-            "soft_reset_us",
-            "clear_us",
-            "nvm_write_us",
-            "nvm_read_us",
-            "sync_us",
-            "clock_hz",
-        ],
         ..CHIP
     },
     Model {
@@ -249,95 +169,13 @@ pub const MODELS: &[Model] = &[
     Model { name: "Potentiometer", roles: &["1", "W", "3"], required: &["1", "W", "3"], ..CHIP },
     Model { name: "Selector", roles: &["COM", "T1", "T2", "T3", "T4"], required: &["COM", "T1"], ..CHIP },
     Model { name: "Relay", roles: &["COIL1", "COIL2", "COM", "NO", "NC"], required: &["COIL1", "COIL2", "COM"], ..CHIP },
-    Model {
-        name: "MAX3421E",
-        roles: &[
-            "VCC", "VL", "GND", "SS", "SCLK", "MOSI", "MISO", "INT", "GPX", "RES", "DP", "DM", "VBCOMP", "XI", "XO", "GPIN0",
-            "GPIN1", "GPIN2", "GPIN3", "GPIN4", "GPIN5", "GPIN6", "GPIN7", "GPOUT0", "GPOUT1", "GPOUT2", "GPOUT3", "GPOUT4",
-            "GPOUT5", "GPOUT6", "GPOUT7",
-        ],
-        required: &["VCC", "VL", "GND", "SS", "SCLK", "MOSI", "MISO", "XI", "XO"],
-        supplies: &[("VCC", "GND"), ("VL", "GND")],
-        shared_output: Some(("MISO", "SS")),
-        needs: &[
-            "supply",
-            "supply_vl",
-            "supply_max",
-            "input_low_volts",
-            "input_high_share",
-            "spi_max_hz",
-            "crystal_hz",
-            "oscillator_start_us",
-            "vbus_threshold",
-            "revision",
-            "supply_amps",
-        ],
-        ..CHIP
-    },
-    Model {
-        name: "UsbSerial",
-        roles: &[
-            "VCCIO", "VCC", "VCORE", "VPHY", "VPLL", "VREGIN", "VREGOUT", "V3", "VBUS", "GND", "DP", "DM", "OSCI", "OSCO", "REF",
-            "RESET", "TXD_A", "RXD_A", "RTS_A", "CTS_A", "DTR_A", "DSR_A", "DCD_A", "RI_A", "TXD_B", "RXD_B", "RTS_B", "CTS_B",
-            "DTR_B", "DSR_B", "DCD_B", "RI_B", "NC",
-        ],
-        required: &["GND", "DP", "DM", "TXD_A", "RXD_A"],
-        supplies: &[("VCCIO", "GND"), ("VCC", "GND"), ("VREGIN", "GND")],
-        needs: &["rails", "usb_id", "product", "crystal_hz"],
-        ..CHIP
-    },
-    Model {
-        name: "Ftdi",
-        roles: &[
-            "VCCIO", "VCC", "VCORE", "VPHY", "VPLL", "VREGIN", "VREGOUT", "GND", "DP", "DM", "OSCI", "OSCO", "REF", "RESET",
-            "PWREN", "SUSPEND", "TEST", "EECS", "EECLK", "EEDATA", "NC", "ADBUS0", "ADBUS1", "ADBUS2", "ADBUS3", "ADBUS4",
-            "ADBUS5", "ADBUS6", "ADBUS7", "ACBUS0", "ACBUS1", "ACBUS2", "ACBUS3", "ACBUS4", "ACBUS5", "ACBUS6", "ACBUS7",
-            "BDBUS0", "BDBUS1", "BDBUS2", "BDBUS3", "BDBUS4", "BDBUS5", "BDBUS6", "BDBUS7", "BCBUS0", "BCBUS1", "BCBUS2",
-            "BCBUS3", "BCBUS4", "BCBUS5", "BCBUS6", "BCBUS7", "CDBUS0", "CDBUS1", "CDBUS2", "CDBUS3", "CDBUS4", "CDBUS5",
-            "CDBUS6", "CDBUS7", "DDBUS0", "DDBUS1", "DDBUS2", "DDBUS3", "DDBUS4", "DDBUS5", "DDBUS6", "DDBUS7", "DBUS0", "DBUS1",
-            "DBUS2", "DBUS3", "DBUS4", "DBUS5", "DBUS6", "DBUS7", "CBUS0", "CBUS1", "CBUS2", "CBUS3", "CBUS4",
-        ],
-        required: &["VCCIO", "GND", "DP", "DM"],
-        supplies: &[("VCCIO", "GND"), ("VCC", "GND"), ("VCORE", "GND"), ("VPHY", "GND"), ("VPLL", "GND"), ("VREGIN", "GND")],
-        needs: &[
-            "rails",
-            "usb_id",
-            "release",
-            "manufacturer",
-            "product",
-            "max_milliamps",
-            "packet",
-            "fifo_bytes",
-            "mpsse_channels",
-            "crystal_hz",
-        ],
-        ..CHIP
-    },
     Model { name: "Battery", roles: &["POS", "NEG"], supplies: &[("POS", "NEG")], ..PLUG },
     Model { name: "UsbHost", roles: &["VBUS", "DP", "DM", "CC", "GND"], supplies: &[("VBUS", "GND")], ..PLUG },
-    Model {
-        name: "Esc4in1",
-        roles: &["VBAT", "GND", "M1", "M2", "M3", "M4", "CURR"],
-        supplies: &[("VBAT", "GND")],
-        outputs: &["CURR"],
-        ..PLUG
-    },
-    Model { name: "CrsfReceiver", roles: &["VCC", "GND", "TX", "RX"], supplies: &[("VCC", "GND")], outputs: &["TX"], ..PLUG },
-    Model { name: "GpsUblox", roles: &["VCC", "GND", "TX", "RX"], supplies: &[("VCC", "GND")], outputs: &["TX"], ..PLUG },
-    Model { name: "Qmc5883l", roles: &["VCC", "GND", "SCL", "SDA"], supplies: &[("VCC", "GND")], ..PLUG },
-    Model {
-        name: "AnalogCamera",
-        roles: &["VCC", "GND", "VIDEO", "OSD"],
-        supplies: &[("VCC", "GND")],
-        outputs: &["VIDEO"],
-        ..PLUG
-    },
-    Model { name: "VtxTramp", roles: &["VCC", "GND", "VIDEO", "DATA"], supplies: &[("VCC", "GND")], ..PLUG },
 ];
 
 /// Models in the base. The others are in modules, see `loader`.
 pub fn all() -> impl Iterator<Item = &'static Model> {
-    MODELS.iter().chain(crate::bus_chips::MODELS).chain(power::MODELS).chain(devices::MODELS).chain(sound::MODELS)
+    MODELS.iter().chain(power::MODELS).chain(sound::MODELS)
 }
 
 /// Loads the module of a model that is not in the base.

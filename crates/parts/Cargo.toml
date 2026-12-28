@@ -15,5 +15,7 @@ loader.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+audio.workspace = true
+sd_card.workspace = true
 kicad.workspace = true
 linked.workspace = true

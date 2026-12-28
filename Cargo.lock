@@ -9,10 +9,36 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "analog_video"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+]
+
+[[package]]
 name = "anyhow"
 version = "1.0.105"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
+
+[[package]]
+name = "at7456e"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "serde_json",
+]
+
+[[package]]
+name = "audio"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+]
 
 [[package]]
 name = "bitflags"
@@ -86,6 +112,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "chargers"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+]
+
+[[package]]
 name = "const-oid"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -127,6 +162,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fd9ae8fcb3ea71b0b26338b4ffb13006bb175de8fd07921089a906ce7e5e6945"
 dependencies = [
  "cfg-if",
+]
+
+[[package]]
+name = "crsf"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
 ]
 
 [[package]]
@@ -176,6 +220,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
+name = "esc"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+]
+
+[[package]]
 name = "esp32s3"
 version = "0.1.0"
 dependencies = [
@@ -219,6 +272,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gps_ublox"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -258,6 +320,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "icm42688p"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+]
+
+[[package]]
+name = "icm456xx"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -291,6 +371,7 @@ dependencies = [
 name = "kit"
 version = "0.1.0"
 dependencies = [
+ "board",
  "serde_json",
 ]
 
@@ -315,6 +396,7 @@ name = "library"
 version = "0.1.0"
 dependencies = [
  "board",
+ "linked",
  "loader",
  "serde",
  "serde_json",
@@ -325,11 +407,34 @@ dependencies = [
 name = "linked"
 version = "0.1.0"
 dependencies = [
+ "analog_video",
+ "at7456e",
+ "audio",
  "bmp280",
  "board",
+ "chargers",
+ "crsf",
+ "esc",
+ "gps_ublox",
+ "icm42688p",
+ "icm456xx",
  "library",
  "loader",
+ "max3421e",
+ "mcp23xxx",
  "parts",
+ "qmc5883l",
+ "qmc6309",
+ "sd_card",
+ "sgp4x",
+ "sht4x",
+ "ssd1306",
+ "st25dvxxkc",
+ "tcs34xx",
+ "usb_bridges",
+ "usb_devices",
+ "vga_monitor",
+ "w25q128",
 ]
 
 [[package]]
@@ -368,6 +473,24 @@ dependencies = [
  "linked",
  "serde_json",
  "stm32f4",
+]
+
+[[package]]
+name = "max3421e"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+]
+
+[[package]]
+name = "mcp23xxx"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
 ]
 
 [[package]]
@@ -419,12 +542,14 @@ dependencies = [
 name = "parts"
 version = "0.1.0"
 dependencies = [
+ "audio",
  "board",
  "kicad",
  "kit",
  "library",
  "linked",
  "loader",
+ "sd_card",
  "serde_json",
 ]
 
@@ -448,6 +573,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "34611df00ec4384840ce3db3961b9140195898b223594a99760834a95c39a2b0"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "qmc5883l"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+]
+
+[[package]]
+name = "qmc6309"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
 ]
 
 [[package]]
@@ -481,6 +624,15 @@ name = "rand_core"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
+
+[[package]]
+name = "sd_card"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+]
 
 [[package]]
 name = "serde"
@@ -535,6 +687,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sgp4x"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+]
+
+[[package]]
 name = "sha1"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -546,10 +707,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "sht4x"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+]
+
+[[package]]
 name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
+
+[[package]]
+name = "ssd1306"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+]
+
+[[package]]
+name = "st25dvxxkc"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+]
 
 [[package]]
 name = "stm32f4"
@@ -572,6 +760,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "tcs34xx"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
 ]
 
 [[package]]
@@ -670,6 +867,42 @@ dependencies = [
  "linked",
  "linux",
  "machine",
+ "serde_json",
+]
+
+[[package]]
+name = "usb_bridges"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+]
+
+[[package]]
+name = "usb_devices"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "sd_card",
+ "serde_json",
+]
+
+[[package]]
+name = "vga_monitor"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+]
+
+[[package]]
+name = "w25q128"
+version = "0.1.0"
+dependencies = [
+ "board",
  "serde_json",
 ]
 

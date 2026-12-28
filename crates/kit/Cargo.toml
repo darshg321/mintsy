@@ -9,4 +9,5 @@ description = "What several models have in common. Linked into each of them; not
 workspace = true
 
 [dependencies]
+board.workspace = true
 serde_json.workspace = true

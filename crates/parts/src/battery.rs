@@ -1,6 +1,6 @@
 //! Where the power comes from: a battery or the USB port of a computer.
-use crate::passive::join_pads;
 use board::{Branch, Ctx, Kind, Part, PartSpec, PinId, Setting, Severity};
+use kit::passive::join_pads;
 use serde_json::{Value, json};
 
 pub(crate) struct Battery {

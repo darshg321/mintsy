@@ -1,7 +1,32 @@
 //! Every model of the library linked into one program, for tests. The program itself loads them from files.
 use board::{Module, Part, PartSpec};
 
-const MODULES: &[&Module] = &[&bmp280::MODULE];
+const MODULES: &[&Module] = &[
+    &bmp280::MODULE,
+    &icm42688p::MODULE,
+    &at7456e::MODULE,
+    &w25q128::MODULE,
+    &max3421e::MODULE,
+    &usb_bridges::MODULE,
+    &sd_card::MODULE,
+    &usb_devices::MODULE,
+    &sht4x::MODULE,
+    &sgp4x::MODULE,
+    &qmc6309::MODULE,
+    &tcs34xx::MODULE,
+    &st25dvxxkc::MODULE,
+    &icm456xx::MODULE,
+    &mcp23xxx::MODULE,
+    &ssd1306::MODULE,
+    &chargers::MODULE,
+    &audio::MODULE,
+    &esc::MODULE,
+    &crsf::MODULE,
+    &gps_ublox::MODULE,
+    &qmc5883l::MODULE,
+    &analog_video::MODULE,
+    &vga_monitor::MODULE,
+];
 
 /// From here on models come from this program and not from files. Call it before a board is loaded.
 pub fn register() {

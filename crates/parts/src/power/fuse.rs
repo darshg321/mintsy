@@ -1,7 +1,7 @@
 //! `PtcFuse`: a resettable fuse. It warms up with the square of its current, and beyond a temperature its resistance
 //! jumps up and stays there as long as somebody heats it.
-use crate::electrical::rounded;
 use board::{Branch, Ctx, Kind, Ns, Part, PartSpec, PinId, Severity};
+use kit::electrical::rounded;
 use library::Figures;
 use serde_json::{Value, json};
 

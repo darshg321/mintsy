@@ -1,0 +1,19 @@
+[package]
+name = "audio"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[package.metadata.boardsim]
+models = ["I2sDac", "I2sAmp", "SpeakerAmp", "PdmMic", "I2sMic"]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+board.workspace = true
+kit.workspace = true
+serde_json.workspace = true
