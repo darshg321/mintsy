@@ -63,7 +63,8 @@ pub fn connect(world: &mut World, _args: &Args) -> Result {
     let ready = |world: &mut World| {
         let connections = world.cables.as_ref().map_or_else(Vec::new, Cables::connections);
         connections.iter().any(|c| c.plugged)
-            && connections.iter().all(|c| !c.plugged || !c.files.is_empty() || c.trouble.is_some())
+            // the file of the whole device comes first, then those of its drivers, like /dev/ttyACM0; some devices have none
+            && connections.iter().all(|c| !c.plugged || c.files.len() > 1 || c.trouble.is_some())
     };
     let then = |world: &mut World| usb(world, &Args::default());
     Ok(Answer::Later(Wait { until: world.now() + APPEAR, early: Some(Box::new(ready)), then: Box::new(then) }))

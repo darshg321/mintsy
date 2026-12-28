@@ -10,3 +10,4 @@
 /crates/e2e/sketches/*/build
 # compiled models
 library/.built/
+__pycache__/

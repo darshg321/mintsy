@@ -22,6 +22,7 @@ NC = ["NC*", "BP", "BYP"]
 
 [rules]
 dropout = { value = 0.26, page = 8, source = "ME6211C33, at 200 mA, the highest current with a figure", quote = "VDIF2 IOUT =200mA 260 mV" }
+dropout_amps = { value = 0.2, page = 8, source = "current of the dropout figures, all versions", quote = "VDIF2 IOUT =200mA" }
 vin_min = { value = 2.0, page = 1, source = "features", quote = "Operating Voltage Range: 2V～6.0V" }
 vin_max = { value = 6.0, page = 1, source = "features", quote = "Operating Voltage Range: 2V～6.0V" }
 vin_abs = { value = 6.5, page = 5, source = "absolute maximum ratings", quote = "Input Voltage VIN 6.5 V" }
