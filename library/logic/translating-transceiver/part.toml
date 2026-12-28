@@ -33,6 +33,12 @@ title = "SCES635 (SN74LVCH16T245)"
 url = "https://www.ti.com/lit/ds/symlink/sn74lvch16t245.pdf"
 sha256 = "faaa5018b8a37d6725ec8dfb2d5b5a03f8ea16767eae391744035753781e62a1"
 
+[[datasheet]]
+title = "SCES576 (SN74AVC4T245)"
+revision = "I"
+url = "https://www.ti.com/lit/ds/symlink/sn74avc4t245.pdf"
+sha256 = "0e444348317dd91eacea721074488361cae2a74dbfa70ed1102191b9630e382e"
+
 [[cell]]
 page = 14
 source = "function table"
@@ -190,6 +196,28 @@ source = "function table"
 quote = ["L L Enabled Hi-Z B data to A bus", "L H Hi-Z Enabled A data to B bus", "H X Hi-Z Hi-Z Isolation"]
 units = "12"
 bits = "12345678"
+in = ["#OE", "#DIR", "#A*", "#B*"]
+out = ["#A*", "#B*"]
+rows = ["HXXX:ZZ", "LHDX:ZD", "LLXD:DZ"]
+
+[[match]]
+when = [{ logic = ["4T245"], pins = 16 }]
+
+[[match.package]]
+footprint = ["*"]
+datasheet = "SCES576 (SN74AVC4T245)"
+page = 5
+source = "table 4-1, column D, DGV, PW, RGY"
+quote = ["VCCA 1", "1DIR 2", "2DIR 3", "1A1 4", "1A2 5", "2A1 6", "2A2 7", "GND 8, 9", "2B2 10", "2B1 11", "1B2 12", "1B1 13", "2 OE 14", "1 OE 15", "VCCB 16"]
+pads = { 1 = "VCCA", 2 = "1DIR", 3 = "2DIR", 4 = "1A1", 5 = "1A2", 6 = "2A1", 7 = "2A2", 8 = "GND", 9 = "GND", 10 = "2B2", 11 = "2B1", 12 = "1B2", 13 = "1B1", 14 = "2OE", 15 = "1OE", 16 = "VCCB" }
+
+[[match.cell]]
+datasheet = "SCES576 (SN74AVC4T245)"
+page = 16
+source = "function table, for each section of two bits"
+quote = ["L L Enabled Hi-Z B data to A bus", "L H Hi-Z Enabled A data to B bus", "H X Hi-Z Hi-Z Isolation"]
+units = "12"
+bits = "12"
 in = ["#OE", "#DIR", "#A*", "#B*"]
 out = ["#A*", "#B*"]
 rows = ["HXXX:ZZ", "LHDX:ZD", "LLXD:DZ"]

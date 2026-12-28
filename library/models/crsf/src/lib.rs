@@ -1,10 +1,12 @@
 //! An ExpressLRS/Crossfire receiver: RC channels and link statistics to the flight controller, telemetry back.
 //!
+//! Compared with the specification of the maker, https://github.com/tbs-fpv/tbs-crsf-spec (crsf.md), by the numbers of the frame types.
 //! Frame: address or sync byte, length of the rest, type, payload, CRC-8 (polynomial 0xD5) over type and payload.
 use board::{Ctx, Model, Ns, Part, PartSpec, PinId, SerialByte, Setting};
 use kit::uart::{Transmitter, supply_range};
 use serde_json::{Map, Value, json};
 
+/// `ExpressLRS`. The specification says 416666 baud, one percent less, which no receiver of serial data minds.
 const BAUD: u32 = 420_000;
 const SYNC: u8 = 0xC8;
 const TYPE_LINK_STATISTICS: u8 = 0x14;
@@ -121,7 +123,7 @@ impl CrsfReceiver {
             ),
             0x08 => (
                 "battery",
-                json!({ "volts": int(0, 2) as f64 / 10.0, "amps": int(2, 2) as f64 / 10.0, "mah": int(4, 3), "percent": int(7, 1) }),
+                json!({ "volts": signed(0, 2) as f64 / 10.0, "amps": signed(2, 2) as f64 / 10.0, "mah": int(4, 3), "percent": int(7, 1) }),
             ),
             0x1E => {
                 let degrees = |at| (signed(at, 2) as f64 / 1e4).to_degrees();

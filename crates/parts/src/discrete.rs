@@ -64,7 +64,8 @@ impl DiodeArray {
         if volts > 0.0 {
             let clamp = zener == 0.0;
             let both_ways = spec.params.get("bidirectional").and_then(Value::as_bool).unwrap_or(false);
-            let (ohms, amps_max) = (spec.param_f64("ohms", 0.2), spec.param_f64("amps_max", spec.param_f64("watts", WATTS) / volts));
+            let (ohms, amps_max) =
+                (spec.param_f64("ohms", 0.2), spec.param_f64("amps_max", spec.param_f64("watts", WATTS) / volts));
             let forward = if both_ways { volts } else { spec.param_f64("vf", 0.8) };
             let backward = zener_of(spec, zener).unwrap_or((volts, ohms));
             let ways = [("A", "K", (forward, ohms), both_ways && clamp), ("K", "A", backward, clamp)];
