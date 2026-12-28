@@ -35,6 +35,7 @@ GND = ["GND_EPAD", "EP"]
 [rules]
 rails = { value = { VCC = [3.0, 5.5], VCCIO = [1.7, 5.5] }, source = "section 7.2: VDD5 from 3.0 V with V3 tied to it, VIO" }
 usb_id = { value = [0x1A86, 0x55D3], source = "Linux ch343, which it uses unless the standard cdc_acm driver takes it" }
+crystal_hz = { value = 0, source = "features: integrated 12 MHz clock" }
 product = { value = "USB Single Serial", source = "as lsusb shows it" }
 vbus_volts_max = { value = 6.5, source = "section 7.1, VBUS voltage" }
 

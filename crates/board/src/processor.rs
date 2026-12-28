@@ -49,7 +49,8 @@ pub trait UsbFunction {
     fn control(&mut self, setup: [u8; 8], data: &[u8]) -> Control;
     /// Bytes accepted, 0 for NAK.
     fn bulk_out(&mut self, endpoint: u8, data: &[u8]) -> usize;
-    /// `None` for NAK.
+    /// Whole packets, `None` for NAK. A packet shorter than the endpoint's size ends the transfer, also an empty one;
+    /// after full packets only, the computer goes on asking until it has `limit` bytes.
     fn bulk_in(&mut self, endpoint: u8, limit: usize) -> Option<Vec<u8>>;
 }
 

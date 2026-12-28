@@ -18,9 +18,12 @@ pub(crate) struct Row {
     pub word: &'static str,
 }
 
+/// Position, width, and whether it is signed.
+pub(crate) type Place = (u8, u8, bool);
+
 /// Where each operand goes in the decoded [`Op`]: position and width there, counted over `b`, `c` and `imm`, and
 /// whether it is signed. Operands that never occur together share a place.
-const fn place(field: &str) -> (u8, u8, bool) {
+pub(crate) const fn place(field: &str) -> Place {
     match field.as_bytes() {
         // the core register that holds an address, and the other core register
         b"as" => (0, 4, false),
@@ -44,7 +47,7 @@ const fn place(field: &str) -> (u8, u8, bool) {
 }
 
 /// VRELU has two core operands and no address: its `ax` takes the place of that.
-const fn place_in(row: &Row, field: &str) -> (u8, u8, bool) {
+const fn place_in(row: &Row, field: &str) -> Place {
     if matches!(row.operands.as_bytes(), b"qs, ax, ay") && matches!(field.as_bytes(), b"ax") {
         return place("as");
     }
@@ -61,7 +64,8 @@ impl Operands {
         Self(u64::from(op.b) | (u64::from(op.c) << 8) | (u64::from(op.imm) << 16))
     }
 
-    fn get(self, (at, width, signed): (u8, u8, bool)) -> u32 {
+    #[inline(always)]
+    pub fn get(self, (at, width, signed): Place) -> u32 {
         let value = (self.0 >> at) as u32 & ((1 << width) - 1);
         if signed { value as u8 as i8 as u32 } else { value }
     }
@@ -188,4 +192,18 @@ pub(crate) fn transfer(op: Op) -> Option<(u8, u32, bool)> {
         16
     };
     moves.then_some((op.b & 15, bytes, store))
+}
+
+/// Machine code of an instruction. Operands that are not given are zero.
+#[cfg(test)]
+pub(crate) fn encode(name: &str, operands: &[(&str, u32)]) -> Vec<u8> {
+    let index = TABLE.iter().position(|row| row.name == name).unwrap();
+    let pattern = &PATTERNS[index];
+    let mut fields = 0u64;
+    for (field, value) in operands.iter().filter(|(field, _)| TABLE[index].operands.split(", ").any(|name| name == *field)) {
+        fields |= u64::from(*value) << place_in(&TABLE[index], field).0;
+    }
+    let bits = pattern.moves.iter().map(|&(from, to)| ((fields >> to & 1) as u32) << from);
+    let word = bits.fold(pattern.value, |word, bit| word | bit);
+    word.to_le_bytes()[..pattern.length as usize].to_vec()
 }
