@@ -33,6 +33,9 @@ pub enum Event {
     Stop,
 }
 
+/// What an image that the chip fetched itself came from.
+pub const FLASH: &str = "its flash";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Failure {
     pub fault: Fault,
@@ -284,7 +287,7 @@ impl Config {
             Step::Fault(fault) => fault,
         };
         self.attempts = self.attempts.saturating_add(1);
-        let failure = self.failure(fault, "its flash");
+        let failure = self.failure(fault, FLASH);
         self.release_flash(pins, board);
         self.refuse(fault, pins, board);
         Some(Event::Failed(failure))

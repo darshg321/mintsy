@@ -153,12 +153,18 @@ impl Fabric {
         self.settle();
         let wanted = self.core.edge_pins > 0 && (by_bits || self.core.bits_wanted([sck, mosi]));
         let played = if wanted { self.play_spi([sck, mosi, miso], value, hz, mode) } else { None };
+        self.spi_answered = answer.is_some() || played.is_some();
         match answer {
             Some((_, byte)) => byte,
             // data in and out on one wire: the master hears itself
             None if joined(output, input) => value,
             None => played.unwrap_or_else(|| self.core.idle_byte(miso)),
         }
+    }
+
+    /// Did a chip put out the byte that `spi_transfer` returned last, or was it only what an idle line reads as?
+    pub fn spi_answered(&self) -> bool {
+        self.spi_answered
     }
 
     /// One SPI byte on `lanes` data lines (1, 2 or 4) in one direction: `reads` when the master listens. `data` holds IO0

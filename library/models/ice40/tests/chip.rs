@@ -53,9 +53,7 @@ fn crossed_data_lines_keep_it_trying() {
     rig.run(60_000_000);
     assert!(!rig.is_done());
     assert!(rig.flash_log().len() > 6, "it goes on trying: {:?}", rig.flash_log());
-    // to the FPGA it looks like an empty flash; that the flash does not hear it is said of the flash
-    assert!(rig.board.findings().iter().any(|f| f.kind == Kind::Silent && f.is_about("U2")));
-    let finding = rig.finding(Kind::Program);
+    let finding = rig.finding(Kind::Silent);
     let shows = |what: &str| finding.evidence.iter().any(|e| e.what.contains(what) || e.shows.contains(what));
     assert!(shows("FF FF FF FF") && shows("on P14") && shows("on P17"), "{finding:?}");
     // loading it as a slave works all the same

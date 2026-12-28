@@ -62,6 +62,7 @@ pub struct Fabric {
     /// SPI bytes that no chip received, ever. Explains a chip that was selected but never clocked.
     pub(crate) spi_unheard: u32,
     pub(crate) spi_unheard_clock: Option<PinId>,
+    pub(crate) spi_answered: bool,
     pub(crate) i2c: Vec<I2cLink>,
     /// The chip answering on each bus, by the master's SCL pin.
     pub(crate) i2c_active: Vec<(PinId, u32)>,
@@ -118,6 +119,7 @@ impl Fabric {
             spi_on: Lists::default(),
             spi_unheard: 0,
             spi_unheard_clock: None,
+            spi_answered: false,
             i2c: Vec::new(),
             i2c_active: Vec::new(),
             i2s: Vec::new(),

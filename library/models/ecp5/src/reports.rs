@@ -1,7 +1,7 @@
 //! What the chip tells about itself: that something is wrong, and what it measured. The mistake behind it is left to the
 //! reader.
 use crate::chip::Ecp5;
-use crate::config::Failure;
+use crate::config::{FLASH, Failure};
 use crate::design::Design;
 use crate::io::Pull;
 use crate::pins::{AUX, BANK_8, Port, SUPPLIES, VCC};
@@ -43,8 +43,15 @@ impl Ecp5 {
     pub(crate) fn explain(&mut self, failure: &Failure, board: &mut Fabric) {
         let Failure { fault, bytes, from, first } = failure;
         let name = &self.name;
+        // no fault of the board, if it is the flash that says so
+        let is_empty = *from == FLASH && board.spi_answered() && !first.is_empty() && first.iter().all(|byte| *byte == 0xFF);
         let first: Vec<String> = first.iter().map(|byte| format!("{byte:02X}")).collect();
-        let mut story = Story::new(format!("{name} stays unconfigured: it gets no usable bitstream from {from}"))
+        let sentence = if is_empty {
+            format!("{name} stays unconfigured: it finds no bitstream in {from}, only FF, as in an empty one")
+        } else {
+            format!("{name} stays unconfigured: it gets no usable bitstream from {from}")
+        };
+        let mut story = Story::new(sentence)
             .shows("first bytes", first.join(" "))
             .shows("bytes read", bytes.to_string())
             .shows("problem", fault.to_string());
@@ -53,7 +60,8 @@ impl Ecp5 {
         }
         self.failure = Some(story.sentence.clone());
         let story = self.with_supply(story, BANK_8);
-        board.report(Severity::Error, Kind::Silent, &[name], || story);
+        let kind = if is_empty { Kind::Program } else { Kind::Silent };
+        board.report(Severity::Error, kind, &[name], || story);
     }
     pub(crate) fn report_design(&self, design: &Design, board: &mut Fabric) {
         let name = &self.name;

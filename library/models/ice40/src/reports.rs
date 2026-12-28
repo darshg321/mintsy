@@ -75,7 +75,8 @@ impl Ice40 {
     pub(crate) fn explain(&mut self, failure: &Failure, board: &mut Fabric) {
         let Failure { fault, bytes, master, first } = failure;
         let name = &self.name;
-        let is_empty = *master && !first.is_empty() && first.iter().all(|byte| *byte == 0xFF);
+        // no fault of the board, if it is the flash that says so
+        let is_empty = *master && board.spi_answered() && !first.is_empty() && first.iter().all(|byte| *byte == 0xFF);
         let sentence = if is_empty {
             format!("{name} stays unconfigured: it finds no bitstream in its flash, only FF, as in an empty one")
         } else if *master {
