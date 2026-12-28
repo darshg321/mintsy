@@ -146,6 +146,8 @@ pub(crate) struct Soc {
     /// Blocks already reported as unmodelled.
     reported: [u32; BLOCKS.div_ceil(32)],
     poll: Poll,
+    /// Blocks without clock or in reset, one bit each: kept up to date by `gates_changed`, asked at every access.
+    dead: [u64; BLOCKS.div_ceil(64)],
     /// Accesses to blocks without clock or in reset.
     ignored: [u8; BLOCKS],
     /// Board event time the `BOARD` slot was computed from.
@@ -207,6 +209,7 @@ impl Soc {
             scratch: Vec::new(),
             reported: [0; BLOCKS.div_ceil(32)],
             poll: Poll { addresses: [0; 2], since: 0, reads: 0 },
+            dead: [0; BLOCKS.div_ceil(64)],
             ignored: [0; BLOCKS],
             board_event: None,
             heard: Vec::new(),
@@ -336,9 +339,23 @@ impl Soc {
         self.now = self.now.max(now);
     }
 
-    /// False if the firmware forgot to switch the peripheral on or left it in reset; its registers are dead then.
+    /// `PERIP_CLK_EN` or `PERIP_RST_EN` was written.
+    pub fn gates_changed(&mut self) {
+        let mut dead = [0; BLOCKS.div_ceil(64)];
+        for (block, unit) in MAP.iter().enumerate() {
+            dead[block / 64] |= u64::from(!self.is_clocked(*unit)) << (block % 64);
+        }
+        self.dead = dead;
+    }
     #[inline]
     fn alive(&mut self, unit: Unit, address: u32) -> bool {
+        let block = (address.wrapping_sub(PERIPHERALS) >> 12) as usize;
+        self.dead.get(block / 64).is_none_or(|word| word >> (block % 64) & 1 == 0) || self.is_alive(unit, address)
+    }
+
+    /// False if the firmware forgot to switch the peripheral on or left it in reset; its registers are dead then.
+    #[cold]
+    fn is_alive(&mut self, unit: Unit, address: u32) -> bool {
         let Some((register, bit)) = unit.clock_bit() else { return true };
         if self.system.clk_en[register] >> bit & 1 == 0 {
             self.report_unit(unit, "mcu-clock-off", " is used while its clock is off, so nothing happens");

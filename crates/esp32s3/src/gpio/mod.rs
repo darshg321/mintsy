@@ -185,6 +185,7 @@ impl Gpio {
         if pad < PADS && self.listens(pad) { self.pins[pad] } else { None }
     }
     /// Level of an input signal, inversion in the matrix included.
+    #[inline]
     pub fn input(&self, number: usize) -> bool {
         let level = match self.sources[number] {
             CONSTANT_HIGH => true,

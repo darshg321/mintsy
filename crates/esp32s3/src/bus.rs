@@ -30,10 +30,12 @@ impl Timeline {
             self.tick.saturating_sub((self.cycle - cycle) * self.step) // a core that lags behind the change
         }
     }
+    #[inline]
     pub fn tick_or_never(&self, cycle: Cycles) -> Ticks {
         if cycle == Cycles::MAX { NEVER } else { self.tick(cycle) }
     }
     /// The first cycle at or after a tick.
+    #[inline]
     pub fn cycle(&self, tick: Ticks) -> Cycles {
         if tick == NEVER { Cycles::MAX } else { self.cycle + tick.saturating_sub(self.tick).div_ceil(self.step) }
     }
