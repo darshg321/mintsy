@@ -5,7 +5,7 @@ use crate::pairs;
 use crate::values::{self, Unit};
 use board::{Finding, Gives, PartSpec, PinSpec, Severity};
 use library::pattern::{self, Captures};
-use library::{Condition, Kind, Library, Rule, ValueOf, logic, models};
+use library::{Condition, Kind, Library, Rule, ValueOf, Way, logic, models};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -57,8 +57,18 @@ pub fn identify(library: &Library, component: &Component) -> Identified {
         return without_part(component, Status::NotFitted, Kind::Chip, "marked do not populate");
     }
     let mut near_miss = None;
-    for way in library.ways(ids(component)) {
-        let Some(captures) = library.when(way).iter().find_map(|condition| fits(condition, component)) else { continue };
+    let fit = |way: &Way| library.when(way).iter().find_map(|condition| fits(condition, component));
+    let mut ways: Vec<&Way> = library.ways(ids(component)).collect();
+    // Many draw a part with the symbol of a relative: an LMV321 with that of an LMV331. What the value says comes first.
+    let by_value = |way: &&Way| !library.head_of(way).generic && fit(way).is_some_and(|(_, text)| text == 0);
+    let first = ways.iter().position(|way| fit(way).is_some());
+    if let Some(first) = first.filter(|first| fit(ways[*first]).is_some_and(|(_, text)| text > 0))
+        && let Some(better) = ways.iter().position(by_value)
+    {
+        ways[first..=better].rotate_right(1);
+    }
+    for way in ways {
+        let Some((captures, _)) = fit(way) else { continue };
         let entry = &library.head_of(way).id;
         let rule = match library.rule(way) {
             Ok(rule) => rule,
@@ -175,7 +185,8 @@ pub(crate) fn ids(component: &Component) -> impl Iterator<Item = &str> {
     [component.value.as_str(), symbol].into_iter().chain(fields)
 }
 
-fn fits(condition: &Condition, component: &Component) -> Option<Captures> {
+/// With the place of the text in `ids` that it was: 0 for the value, and for conditions that ask for no part number.
+fn fits(condition: &Condition, component: &Component) -> Option<(Captures, usize)> {
     let any = |patterns: &[String], text: &str| patterns.iter().any(|p| pattern::matches(p, text).is_some());
     let name = component.reference.rsplit(crate::inside::MARK).next().unwrap_or_default();
     let letters = name.trim_end_matches(|c: char| c.is_ascii_digit());
@@ -191,12 +202,13 @@ fn fits(condition: &Condition, component: &Component) -> Option<Captures> {
         return None;
     }
     if !condition.logic.is_empty() {
-        return ids(component).find_map(|text| logic::matches(&condition.logic, text));
+        return ids(component).enumerate().find_map(|(at, text)| Some((logic::matches(&condition.logic, text)?, at)));
     }
     if condition.id.is_empty() {
-        return Some(Captures::new());
+        return Some((Captures::new(), 0));
     }
-    ids(component).find_map(|text| condition.id.iter().find_map(|p| pattern::matches(p, text)))
+    let holds = |text: &str| condition.id.iter().find_map(|p| pattern::matches(p, text));
+    ids(component).enumerate().find_map(|(at, text)| Some((holds(text)?, at)))
 }
 
 /// Builds the part, or says why this rule cannot be used after all.
