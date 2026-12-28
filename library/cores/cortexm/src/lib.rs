@@ -1,4 +1,4 @@
-//! ARMv7E-M (Cortex-M4F) and ARMv6-M (Cortex-M0+) cores. Knows nothing about any particular chip.
+//! ARMv7E-M (Cortex-M4F), ARMv7-M (Cortex-M3) and ARMv6-M (Cortex-M0 and M0+) cores. Knows nothing about any particular chip.
 //!
 //! The signatures here are the contract with `stm32f4`; see `DESIGN.md`.
 //!
@@ -36,7 +36,7 @@ mod systick;
 mod tests;
 mod timing;
 
-pub use arch::{Arch, V6m, V7em};
+pub use arch::{Arch, V6m, V6mM0, V7em, V7m};
 pub use cpu::{Cpu, Stop};
 pub use memory::Memory;
 
@@ -96,7 +96,32 @@ pub trait Bus {
     /// SEV: whoever listens to this core's events hears one.
     fn send_event(&mut self) {}
     /// Interrupt lines, bit n of word n/32 = IRQn, level sensitive. Sampled after `tick` and every bus access.
-    fn irq_lines(&self) -> [u32; 3];
+    fn irq_lines(&self) -> [u32; IRQ_WORDS];
+}
+
+/// Interrupts a core can have here, in words of 32.
+pub const IRQ_WORDS: usize = 4;
+
+/// What the chip around the core decides about it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Identity {
+    /// Number of interrupts.
+    pub interrupts: u8,
+    /// What reads at 0xE004_2000, `DBGMCU_IDCODE` of ST.
+    pub device_id: u32,
+}
+impl Identity {
+    /// The interrupts that exist in word `index`.
+    pub(crate) fn irq_mask(self, index: usize) -> u32 {
+        let left = u32::from(self.interrupts).saturating_sub(index as u32 * 32);
+        if left >= 32 { u32::MAX } else { (1 << left) - 1 }
+    }
+}
+impl Default for Identity {
+    /// The STM32F405, revision 1.
+    fn default() -> Self {
+        Self { interrupts: 82, device_id: 0x100F_6413 }
+    }
 }
 
 /// A block of plain memory. Writes from the CPU to a read-only region go to the `Bus` instead.
