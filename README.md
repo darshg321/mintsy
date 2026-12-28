@@ -40,15 +40,26 @@ DESIGN.md) or is given while it runs.
 
 ## The app
 
-The board fills the window and is what you use. Everything else is closed until you want it.
+`boardsim` without arguments opens it. Drop the folder of a KiCad project on the window. The first time it asks where the project of this
+board should live: one folder, which you choose, keeps what is plugged in, programs, memories, recordings and how you looked at it. The KiCad files are
+only read. After that the board is in the list at the start (`Ctrl+O`). "Just look, save nothing" runs a board without any of that.
 
-- Point at a pad or trace: net and voltage. Click it to measure or record it; click again for its part.
-- Press buttons with the mouse, or with space when the keyboard is at them. Shift and a click, or "Hold", keeps one down while you press another.
-  Switches move where you click. The plug beside a name, and `Ctrl+U` for USB, puts a cable in or pulls it out.
-- `Ctrl+P` finds parts, nets and pins, `Ctrl+Shift+P` everything that can be done, with its key. `Ctrl+K` changes keys.
-- `F5` runs and pauses, `F8` goes to the next problem, `Escape` closes, `0` shows the whole board, `T` turns it over.
-- `Ctrl` with `+`, `-` and `0` makes text and signs larger or smaller; the wheel and two fingers zoom and move the board.
-- `Ctrl+B`, `Ctrl+J` and `Ctrl+Alt+B` open the lists at the left, below and at the right.
+The board fills the window and is what you use. Everything else is closed until you want it. Who knows KiCad knows most keys.
+
+- Point at a pad or track: net and voltage. Click it to measure or record it; click again for its part. A right click gives what fits.
+- Press buttons with the mouse, or the chosen one with `B`. Shift and a click, or `H`, keeps one down while you press another.
+  Switches move where you click. The plug beside a name, and `P` for USB, puts a cable in or pulls it out.
+- The wheel zooms to the pointer, any button drags, two fingers move. `Home` shows the whole board, `F` turns it over.
+- `` ` `` keeps the net under the mouse bright and dims the rest. `Ctrl+L` shows, dims and hides layers, and gives nets a colour.
+- `Ctrl+Shift+M` is the ruler, `Space` measures from the point under the mouse, `Ctrl+U` changes between millimetres and mils.
+- `Ctrl+1` is the board, `Ctrl+2` its schematic with the voltages at the nets and the currents at the parts, `Ctrl+3` both side by side. What is
+  chosen in one is chosen in the other. The list at the left has the sheets, a double click on a box opens its sheet, `Alt+Backspace` goes back.
+- "Review" in the dock below judges the layout and marks its places on the board: what matters here, what of the usual advice does not, and
+  whether JLCPCB, PCBWay or another maker can make it.
+- `Ctrl+F` finds parts, nets and pins, `Ctrl+Shift+P` everything that can be done, with its key.
+- `F5` runs and pauses, `F8` goes to the next problem, `Escape` closes. A right click on a problem ignores it for this project.
+- `Ctrl+B`, `Ctrl+J` and `Ctrl+Alt+B` open the docks at the left, below and at the right. `F1` opens the menu with all of this.
+- `Ctrl+,` opens the settings: theme, sizes, mouse, keys, speed, folders. `boardsim config` has the same.
 
 Closing the window switches the board off. While it is open, the commands below and AI agents use the same board.
 
@@ -56,6 +67,8 @@ Closing the window switches the board off. While it is open, the commands below 
 
     boardsim check BOARD                       # without programs: missing parts, supplies, wiring, copper against schematic
     boardsim test BOARD --seconds 5            # with programs: runs and judges it; exit code 1 if something is wrong
+    boardsim review BOARD --maker pcbway       # the layout: can it be made, what matters, which usual advice does not
+    boardsim review BOARD --report board.html  # the same as one page
 
     boardsim load BOARD                        # runs it in the background, for the commands below
     boardsim projects                          # those that are known; `project` new, rename, move, copy, delete

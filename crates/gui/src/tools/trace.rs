@@ -16,7 +16,7 @@ enum Level {
 
 #[derive(Debug, Clone)]
 pub struct Row {
-    net: String,
+    pub net: String,
     what: What,
 }
 #[derive(Debug, Clone)]

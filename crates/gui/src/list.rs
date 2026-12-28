@@ -2,6 +2,8 @@
 use crate::app::App;
 use crate::glance::{plain, volts};
 use crate::live::{Board, Now, Weight};
+use crate::middle::Middle;
+use crate::schematic::Page;
 use crate::stage::{Thing, worst_at};
 use crate::theme;
 use crate::widgets::{cut_label, dim, mono, row};
@@ -12,7 +14,7 @@ use std::cmp::Ordering;
 #[derive(Debug, Default)]
 pub struct List {
     pub filter: String,
-    shut: [bool; 3],
+    shut: [bool; 4],
     /// For the filter and the board that it was made for.
     made: Option<(String, String, u64)>,
     lines: Vec<Line>,
@@ -20,10 +22,12 @@ pub struct List {
 #[derive(Debug, Clone)]
 enum Line {
     Title(usize, usize),
+    /// A sheet of the schematic, by its place in the drawing.
+    Sheet(usize),
     Part(String, String),
     Net(usize),
 }
-const TITLES: [&str; 3] = ["Plugs", "Parts", "Nets"];
+const TITLES: [&str; 4] = ["Sheets", "Plugs", "Parts", "Nets"];
 
 pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
     let c = theme::of(ui);
@@ -35,6 +39,7 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
     app.list.make(board);
     let mut to = None;
     let mut turn = None;
+    let mut sheet = None;
     let lines = std::mem::take(&mut app.list.lines);
     let total = lines.len();
     ui.spacing_mut().item_spacing.y = 0.0;
@@ -58,6 +63,21 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
                     });
                     if response.clicked() {
                         turn = Some(*section);
+                    }
+                }
+                Line::Sheet(index) => {
+                    let Some(page) = board.schematic.as_ref().and_then(|drawn| drawn.pages.get(*index)) else { continue };
+                    let is_open = app.docks.middle != Middle::Board && app.sheets.now_open() == *index;
+                    let response = row(ui, &format!("Sheet {}", page.name), is_open, |ui| {
+                        ui.add_space(14.0 + 14.0 * page.depth as f32);
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let number = dim(ui, &page.number);
+                            ui.label(number);
+                            ui.with_layout(Layout::left_to_right(Align::Center), |ui| cut_label(ui, page.name.as_str().into()));
+                        });
+                    });
+                    if response.clicked() {
+                        sheet = Some(*index);
                     }
                 }
                 Line::Part(name, value) => {
@@ -114,6 +134,9 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
     if to.is_some() {
         app.choose(to);
     }
+    if let Some(sheet) = sheet {
+        app.open_sheet(sheet);
+    }
 }
 
 impl List {
@@ -144,7 +167,10 @@ impl List {
         // names that somebody gave come before those that KiCad made up
         let rank = |net: &usize| (!board.supplies.contains(net), is_nameless(board.net_name(*net)));
         nets.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| by_number(plain(board.net_name(*a)), plain(board.net_name(*b)))));
-        let sections = [plugs, parts, nets.into_iter().map(Line::Net).collect()];
+        // one sheet alone needs no tree
+        let pages = board.schematic.as_ref().map(|drawn| &drawn.pages[..]).filter(|pages| pages.len() > 1).unwrap_or_default();
+        let sheets = tree(pages).into_iter().filter(|page| fits(&[&pages[*page].name])).map(Line::Sheet).collect();
+        let sections = [sheets, plugs, parts, nets.into_iter().map(Line::Net).collect()];
         self.lines.clear();
         for (section, lines) in sections.into_iter().enumerate().filter(|(_, lines)| !lines.is_empty()) {
             self.lines.push(Line::Title(section, lines.len()));
@@ -154,6 +180,16 @@ impl List {
             }
         }
     }
+}
+/// Every sheet right below the one that it is drawn on. Their page numbers are often in another order.
+fn tree(pages: &[Page]) -> Vec<usize> {
+    let mut found = Vec::new();
+    let mut waiting: Vec<usize> = (0..pages.len()).rev().filter(|page| pages[*page].parent.is_none()).collect();
+    while let Some(page) = waiting.pop() {
+        found.push(page);
+        waiting.extend((0..pages.len()).rev().filter(|below| pages[*below].parent == Some(page) && !found.contains(below)));
+    }
+    found
 }
 fn is_nameless(net: &str) -> bool {
     ["Net-(", "unconnected-("].iter().any(|start| plain(net).starts_with(start))

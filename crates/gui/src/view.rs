@@ -1,6 +1,7 @@
 //! Looking around in a drawing: where it is in the window, and how wheel, touchpad, drag and keys move it. The board and the
 //! sheets of the schematic both use it.
 use crate::paint::Place;
+use crate::shape::Point;
 use eframe::egui;
 use egui::{CursorIcon, Event, MouseWheelUnit, PointerButton, Pos2, Rect, Response, Ui, Vec2, vec2};
 
@@ -35,6 +36,20 @@ impl View {
     pub fn go_home(&mut self, place: Place) {
         self.place = Some(place);
         self.home = true;
+    }
+    /// The point in the middle and the scale, unless all of it is in sight.
+    pub fn spot(&self) -> Option<(Point, f32)> {
+        let (place, area) = (self.place?, self.area?);
+        (!self.home).then(|| (place.to_board(area.center()), place.scale))
+    }
+    /// Brings a point to the middle, at a scale.
+    pub fn look_at(&mut self, point: Point, scale: f32, size: Vec2) {
+        let (Some(place), Some(area)) = (&mut self.place, self.area) else { return };
+        if scale.is_finite() && scale > 0.0 {
+            place.scale = scale.min(CLOSEST);
+        }
+        let by = area.center() - place.to_screen(point);
+        self.go(by, size);
     }
     /// `size`: width and height of the drawing. Its middle stays in the window.
     fn keep_in_sight(&mut self, size: Vec2) {
@@ -144,6 +159,9 @@ mod tests {
         assert!(!view.home && (view.place.unwrap().scale - 17.0).abs() < 1e-3);
         view.zoom(1e9, None, SIZE);
         assert_eq!(view.place.unwrap().scale, CLOSEST);
+        view.look_at([10.0, 20.0], 30.0, SIZE);
+        let (point, scale) = view.spot().unwrap();
+        assert!((point[0] - 10.0).abs() < 1e-3 && (point[1] - 20.0).abs() < 1e-3 && scale == 30.0, "{point:?} {scale}");
         view.zoom(1e-9, None, SIZE);
         assert!((view.place.unwrap().scale - 6.0).abs() < 1e-3, "it never gets lost");
     }

@@ -96,6 +96,10 @@ fn array(list: &[Value], indent: usize, out: &mut String) {
         }
         return;
     }
+    if maps.iter().all(|map| map.contains_key("verdict") && map.contains_key("title")) {
+        remarks(&maps, &margin, out);
+        return;
+    }
     // texts of several lines, like commands to copy, do not fit into a table
     let is_long = |value: &Value| value.as_str().is_some_and(|text| text.trim_end().contains('\n'));
     if maps.iter().any(|map| map.values().any(is_long)) {
@@ -128,6 +132,42 @@ fn array(list: &[Value], indent: usize, out: &mut String) {
         let line: Vec<String> = row.iter().zip(&widths).map(|(cell, width)| format!("{cell:<width$}")).collect();
         *out += &format!("{margin}{}\n", line.join("  ").trim_end());
     }
+}
+
+/// Points of a review: under the word for how bad they are, each a short paragraph.
+fn remarks(maps: &[&Map<String, Value>], margin: &str, out: &mut String) {
+    let text = |map: &Map<String, Value>, key: &str| map.get(key).filter(|own| !own.is_null()).map_or_else(String::new, short);
+    let mut before = String::new();
+    for map in maps {
+        let verdict = text(map, "verdict");
+        if verdict != before {
+            *out += &format!("{margin}{}\n", words(&verdict));
+            before = verdict;
+        }
+        *out += &format!("{margin}  {} ({})\n", text(map, "title"), text(map, "area"));
+        for own in ["reason", "improve", "where"].map(|key| text(map, key)).iter().filter(|own| !own.is_empty()) {
+            for line in wrapped(own) {
+                *out += &format!("{margin}      {line}\n");
+            }
+        }
+    }
+}
+
+/// Broken between words, so that a terminal need not do it in the middle of one.
+fn wrapped(text: &str) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    for word in text.split_whitespace() {
+        let line = lines.last_mut().filter(|line| line.is_empty() || line.chars().count() + word.chars().count() < LINE);
+        match line {
+            Some(line) if line.is_empty() => line.push_str(word),
+            Some(line) => {
+                line.push(' ');
+                line.push_str(word);
+            }
+            None => lines.push(word.to_owned()),
+        }
+    }
+    lines
 }
 
 #[cfg(test)]
@@ -163,6 +203,16 @@ mod tests {
         assert_eq!(render(&value).lines().collect::<Vec<_>>(), wanted);
         assert_eq!(render(&json!({ "findings": [] })), "findings  none\n");
         assert_eq!(render(&json!({ "library_lacks": { "missing": [], "roughly": [] } })), "library lacks  none\n");
+        let long = "word ".repeat(30);
+        let review = json!({ "remarks": [
+            { "verdict": "worth", "area": "making", "title": "A thin ring", "reason": long, "where": "J1 at 1.0, 2.0" },
+            { "verdict": "not_here", "area": "signals", "title": "Corners", "reason": "Too small.", "improve": null },
+        ] });
+        let lines = render(&review);
+        let lines: Vec<&str> = lines.lines().collect();
+        assert_eq!(lines[..3], ["remarks", "  worth", "    A thin ring (making)"]);
+        assert!(lines[3].starts_with("        word word") && lines[3].len() <= LINE + 8 && lines[4].starts_with("        word"));
+        assert_eq!(lines[5..], ["        J1 at 1.0, 2.0", "  not here", "    Corners (signals)", "        Too small."]);
         // commands can be copied as they are
         let steps = json!({ "steps": [{ "why": "a rule", "command": "tee x << END\n  a\nEND" }, { "why": "a driver", "command": "modprobe y" }] });
         assert_eq!(render(&steps), "steps\n  a rule\ntee x << END\n  a\nEND\n\n  modprobe y\n  a driver\n");
