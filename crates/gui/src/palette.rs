@@ -106,8 +106,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         input.pointer.any_pressed() && input.pointer.interact_pos().is_some_and(|at| !shown.response.rect.contains(at))
     });
     let has_popup = egui::Popup::is_any_open(ui);
+    let is_left = elsewhere && !has_popup;
     if app.palette.is_none() {
-        app.palette = next.or_else(|| (stays && !(elsewhere && !has_popup)).then_some(palette));
+        app.palette = next.or_else(|| (stays && !is_left).then_some(palette));
     }
 }
 
@@ -197,12 +198,11 @@ impl Search {
 
 fn all_commands(app: &App) -> Vec<Hit> {
     let (board, now) = (app.board.as_ref(), &app.now);
+    let always = [Action::Load, Action::Theme, Action::Keys, Action::Larger, Action::Smaller, Action::UsualSize];
     let fits = |action: Action| match (action, board) {
         (Action::Commands | Action::Close, _) => false,
         (Action::Open(tool), Some(board)) => tool.is_offered(board, now),
-        (Action::Load | Action::Theme | Action::Keys | Action::Larger | Action::Smaller | Action::UsualSize, None) => true,
-        (_, None) => false,
-        _ => true,
+        _ => board.is_some() || always.contains(&action),
     };
     let deeds = DEEDS.iter().filter(|deed| fits(deed.action));
     let deeds = deeds.map(|deed| Hit {
@@ -540,7 +540,7 @@ mod tests {
         assert_eq!(order("spiclk", &["SPI1_MISO", "SPI1_CLK", "Net-(U4-VDDA)"]), ["SPI1_CLK"]);
         assert_eq!(order("scl", &["DISCHARGE_LINE", "I2C1_SCL", "SCL"]), ["SCL", "I2C1_SCL", "DISCHARGE_LINE"]);
         assert_eq!(order("tbo", &["Turn the board over", "Take all power away and back"]), ["Turn the board over"]);
-        assert!(order("xyz", &["U1"]).is_empty());
+        assert_eq!(order("xyz", &["U1"]), [] as [std::string::String; 0]);
     }
 
     #[test]

@@ -287,9 +287,7 @@ fn every_command_is_found_and_has_a_form() {
         if bench.app().palette.is_some() {
             bench.key(Modifiers::NONE, Key::Escape);
         }
-        if bench.app().board.is_none() {
-            panic!("{} has switched the board off without a click", command.name);
-        }
+        assert!(bench.app().board.is_some(), "{} has switched the board off without a click", command.name);
     }
 }
 

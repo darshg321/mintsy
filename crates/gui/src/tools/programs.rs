@@ -47,7 +47,7 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
         for chip in &board.spec.processors {
             ui.horizontal(|ui| {
                 to = part_link(ui, chip).or(to.take());
-                let is = dim(ui, board.part(chip).map(|part| part.value.clone()).unwrap_or_default());
+                let is = dim(ui, board.part(chip).map_or_default(|part| part.value.clone()));
                 ui.label(is);
                 let state = now.status(chip)["state"].as_str().unwrap_or("no program").replace('_', " ");
                 ui.label(RichText::new(state).color(theme::of(ui).ink));

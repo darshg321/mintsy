@@ -262,7 +262,7 @@ pub fn show(app: &mut App, ui: &mut Ui, now: &Now) {
                 console.at = console.at.map(|at| at + 1).filter(|at| *at < count);
             }
             if up || down {
-                console.text = console.at.map(|at| console.sent[at].clone()).unwrap_or_default();
+                console.text = console.at.map_or_default(|at| console.sent[at].clone());
             }
         }
         let entered = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));

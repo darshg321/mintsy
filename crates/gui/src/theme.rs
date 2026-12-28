@@ -101,7 +101,7 @@ pub fn of(ui: &egui::Ui) -> &'static Colours {
     colours(ui.visuals().dark_mode)
 }
 
-/// From what the board file says: a name of KiCad's list, or "#RRGGBBAA".
+/// From what the board file says: a name of `KiCad`'s list, or "#RRGGBBAA".
 pub fn coat(mask: Option<&str>, silk: Option<&str>) -> Coat {
     let read = |name: &str| {
         let known = [

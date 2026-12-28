@@ -88,12 +88,11 @@ pub fn part_link(ui: &mut Ui, name: &str) -> Option<Thing> {
     link(ui, name).clicked().then(|| Thing::part(name))
 }
 pub fn net_link(ui: &mut Ui, board: &Board, net: Option<&str>) -> Option<Thing> {
-    match net.filter(|net| board.net(net).is_some()) {
-        Some(net) => link(ui, plain(net)).clicked().then(|| Thing::Net(net.to_owned())),
-        None => {
-            let text = dim(ui, "not connected");
-            ui.label(text);
-            None
-        }
+    if let Some(net) = net.filter(|net| board.net(net).is_some()) {
+        link(ui, plain(net)).clicked().then(|| Thing::Net(net.to_owned()))
+    } else {
+        let text = dim(ui, "not connected");
+        ui.label(text);
+        None
     }
 }

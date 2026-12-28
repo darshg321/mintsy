@@ -163,7 +163,7 @@ fn walk(key: &str, value: &Value, out: &mut Vec<Fact>) {
             out.push(Fact { name: capital(name), value, is_clear: sign.is_some() && !is_raw });
         }
         Value::Object(fields) => {
-            fields.iter().for_each(|(name, value)| walk(format!("{key} {}", name.replace('_', " ")).trim(), value, out))
+            fields.iter().for_each(|(name, value)| walk(format!("{key} {}", name.replace('_', " ")).trim(), value, out));
         }
         _ => {
             let mut fact = fact(key, value);

@@ -90,8 +90,12 @@ pub fn one(ui: &mut Ui, board: &Board, now: &Now, problem: &Problem, own: Option
                 problem.nets.iter().filter(|net| Some(net.as_str()) != own && board.net(net).is_some()).collect();
             if !parts.is_empty() || !nets.is_empty() {
                 ui.horizontal_wrapped(|ui| {
-                    parts.iter().for_each(|part| to = part_link(ui, part).or(to.take()));
-                    nets.iter().for_each(|net| to = net_link(ui, board, Some(net)).or(to.take()));
+                    for part in parts {
+                        to = part_link(ui, part).or(to.take());
+                    }
+                    for net in nets {
+                        to = net_link(ui, board, Some(net)).or(to.take());
+                    }
                 });
             }
             let index = now.problems.iter().position(|other| std::ptr::eq(other, problem));

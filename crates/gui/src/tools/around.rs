@@ -24,7 +24,9 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
             .collect();
         ui.spacing_mut().item_spacing.x = 28.0;
         ui.columns(count, |columns| {
-            columns.iter_mut().for_each(|column| column.spacing_mut().item_spacing.x = 9.0);
+            for column in columns.iter_mut() {
+                column.spacing_mut().item_spacing.x = 9.0;
+            }
             for (group, column) in groups.iter().zip(places) {
                 let ui = &mut columns[column];
                 ui.label(RichText::new(&group.title).font(theme::strong()));

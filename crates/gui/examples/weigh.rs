@@ -11,7 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let (triangles, corners) = picture.weight();
         println!(
             "{file}: read {drawn:.0?}, made ready {:.0?}, {triangles} triangles, {corners} corners",
-            start.elapsed() - drawn
+            start.elapsed().saturating_sub(drawn)
         );
         let zones = [&drawing.front, &drawing.back]
             .into_iter()

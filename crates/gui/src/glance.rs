@@ -120,7 +120,7 @@ const KINDS: [(&str, &str); 19] = [
     ("motor", "Motor"),
     ("phone", "Phone"),
 ];
-/// What a plug is, then which product: ("Battery", "CNHL MiniStar HV 2S 450 mAh").
+/// What a plug is, then which product: ("Battery", "CNHL `MiniStar` HV 2S 450 mAh").
 pub fn plug_name(plug: &Plug) -> (String, String) {
     let both = format!("{} {}", plug.is, plug.model).to_lowercase();
     let start = short_name(&plug.is, 60);

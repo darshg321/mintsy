@@ -58,6 +58,13 @@ impl Shelf {
         write(self.config.as_ref().map(|folder| folder.join("keys.json")), &keys.into());
     }
 
+    /// Returns where it is.
+    pub fn keep_report(&self, text: &str) -> Option<PathBuf> {
+        let file = self.state("report.txt")?;
+        std::fs::create_dir_all(file.parent()?).and_then(|()| std::fs::write(&file, text)).ok()?;
+        Some(file)
+    }
+
     /// The last boards that are still there, newest first: name and path. The page has the same list.
     pub fn recent(&self) -> Vec<(String, String)> {
         let known = read(self.state("recent.json"));

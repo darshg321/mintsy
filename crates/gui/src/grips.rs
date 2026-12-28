@@ -33,7 +33,7 @@ pub fn draw(ui: &mut Ui, place: &Place, scene: &Scene, hands: &mut Hands, back: 
         match &control.is {
             Grip::Button => button(ui, &control.part, own.center(), small * 0.3, reach(small * 0.4), scene, hands, done),
             Grip::Switch(positions) => {
-                switch(ui, &control.part, own, reach(small * 0.5).max(own.size() * 0.7), positions, scene, hands, done)
+                switch(ui, &control.part, own, reach(small * 0.5).max(own.size() * 0.7), positions, scene, hands, done);
             }
             Grip::Knob => knob(ui, &control.part, own.center(), small * 0.36, reach(small * 0.45), scene, hands, done),
         }
@@ -113,7 +113,7 @@ fn button(ui: &mut Ui, part: &str, at: Pos2, size: f32, reach: Vec2, scene: &Sce
             hands.hold(scene.link, scene.now, part);
         }
         chip.on_hover_ui(|ui| {
-            icons::hint(ui, if keep { "Let it go" } else { "Keep it down while you press another one" }, "Shift+click")
+            icons::hint(ui, if keep { "Let it go" } else { "Keep it down while you press another one" }, "Shift+click");
         });
     }
     if response.double_clicked() {

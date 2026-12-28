@@ -1536,6 +1536,7 @@ dependencies = [
  "linked",
  "linux",
  "loader",
+ "log",
  "png",
  "rfd",
  "serde_json",

@@ -23,6 +23,8 @@ eframe = { version = "0.38", default-features = false, features = ["accesskit", 
 earcut = "0.4"
 # the file dialog of the system, asked for over D-Bus: no GTK
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+# only to hear for --report what the libraries complain about
+log = "0.4"
 
 [dev-dependencies]
 linked.workspace = true

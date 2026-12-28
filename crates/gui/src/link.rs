@@ -133,6 +133,16 @@ impl Link {
         asked
     }
 
+    /// Waits on a thread of its own until somebody wants the program to end, as with Ctrl-C.
+    pub fn watch(end: &'static AtomicBool, does: impl FnOnce() + Send + 'static) {
+        spawn("end", move || {
+            while !end.load(Ordering::Relaxed) {
+                std::thread::sleep(PATIENCE);
+            }
+            does();
+        });
+    }
+
     /// Boards that run in this program.
     pub fn count(&self) -> usize {
         self.desk.count()

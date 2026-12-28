@@ -21,15 +21,15 @@ pub struct Place {
 }
 
 impl Place {
-    pub fn to_screen(&self, [x, y]: Point) -> Pos2 {
+    pub fn to_screen(self, [x, y]: Point) -> Pos2 {
         let x = if self.back { self.width - x } else { x };
         pos2(self.x + x * self.scale, self.y + y * self.scale)
     }
-    pub fn to_board(&self, at: Pos2) -> Point {
+    pub fn to_board(self, at: Pos2) -> Point {
         let x = (at.x - self.x) / self.scale;
         [if self.back { self.width - x } else { x }, (at.y - self.y) / self.scale]
     }
-    pub fn rect(&self, [left, top, right, bottom]: [f32; 4]) -> Rect {
+    pub fn rect(self, [left, top, right, bottom]: [f32; 4]) -> Rect {
         Rect::from_two_pos(self.to_screen([left, top]), self.to_screen([right, bottom]))
     }
 }
@@ -56,7 +56,7 @@ fn lay(out: &mut Mesh, patch: &Patch, colour: Color32, place: &Place, sight: Rec
         color,
     };
     out.vertices.extend(
-        patch.corners.chunks_exact(2).flat_map(|pair| [put(&pair[0], inner, colour), put(&pair[1], outer, Color32::TRANSPARENT)]),
+        patch.corners.as_chunks::<2>().0.iter().flat_map(|[a, b]| [put(a, inner, colour), put(b, outer, Color32::TRANSPARENT)]),
     );
     out.indices.extend(patch.triangles.iter().map(|corner| base + corner));
 }

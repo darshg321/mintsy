@@ -176,7 +176,9 @@ impl Patch {
     /// Areas, each by itself.
     pub fn areas(loops: &[Loop]) -> Self {
         let mut patch = Self { bounds: NOWHERE, ..Self::default() };
-        loops.iter().for_each(|area| patch.area(&[area]));
+        for area in loops {
+            patch.area(&[area]);
+        }
         patch
     }
     /// One area with holes in it: the first loop is its edge.
@@ -188,7 +190,9 @@ impl Patch {
     /// Lines with round ends and corners.
     pub fn lines(lines: &[Loop], width: f32) -> Self {
         let mut patch = Self { half: width / 2.0, bounds: NOWHERE, ..Self::default() };
-        lines.iter().for_each(|line| patch.line(line));
+        for line in lines {
+            patch.line(line);
+        }
         patch
     }
 
@@ -196,7 +200,7 @@ impl Patch {
     pub fn covered(loops: &[&Loop]) -> (f32, f32) {
         let patch = Self::with_holes(loops);
         let at = |i: u32| patch.corners[i as usize].at;
-        let inner = patch.triangles.chunks_exact(3).filter(|t| t.iter().all(|i| i % 2 == 0));
+        let inner = patch.triangles.as_chunks::<3>().0.iter().filter(|t| t.iter().all(|i| i % 2 == 0));
         let covered = inner.map(|t| doubled_area(&[at(t[0]), at(t[1]), at(t[2])]).abs() / 2.0).sum();
         let size = loops.iter().enumerate().map(|(i, area)| doubled_area(area).abs() / 2.0 * if i == 0 { 1.0 } else { -1.0 });
         (covered, size.sum())
@@ -207,7 +211,7 @@ impl Patch {
         let mut holes: Vec<u32> = Vec::new();
         let base = self.corners.len() as u32;
         for (index, corners) in loops.iter().enumerate() {
-            let mut corners: Vec<Point> = corners.to_vec();
+            let mut corners: Vec<Point> = (*corners).clone();
             corners.dedup();
             while corners.len() > 1 && corners.first() == corners.last() {
                 corners.pop();

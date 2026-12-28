@@ -122,11 +122,8 @@ impl Press {
     pub fn read(words: &str) -> Option<Self> {
         let mut press = Self { key: Key::Space, ctrl: false, shift: false, alt: false };
         let mut rest = words.trim();
-        loop {
-            // the last one may be a plus itself
-            let Some((held, more)) = rest.split_once('+').filter(|(held, more)| !held.is_empty() && !more.is_empty()) else {
-                break;
-            };
+        // the last one may be a plus itself
+        while let Some((held, more)) = rest.split_once('+').filter(|(held, more)| !held.is_empty() && !more.is_empty()) {
             match held.trim().to_ascii_lowercase().as_str() {
                 "ctrl" => press.ctrl = true,
                 "shift" => press.shift = true,

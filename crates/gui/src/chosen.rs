@@ -66,7 +66,7 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
     };
     let mut to = None;
     let (title, about) = match &thing {
-        Thing::Part { name, .. } => (name.clone(), board.part(name).map(|part| part.value.clone()).unwrap_or_default()),
+        Thing::Part { name, .. } => (name.clone(), board.part(name).map_or_default(|part| part.value.clone())),
         Thing::Net(name) => (
             plain(name).to_owned(),
             if board.net(name).is_some_and(|net| is_supply(board, net)) { "supply".into() } else { "net".into() },
@@ -221,7 +221,9 @@ fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: O
         let more: Vec<(String, String)> = more.collect();
         if !more.is_empty() {
             egui::CollapsingHeader::new(format!("{} more", more.len())).id_salt("more").show(ui, |ui| {
-                more.iter().for_each(|(name, value)| line(ui, name, value));
+                for (name, value) in &more {
+                    line(ui, name, value);
+                }
             });
         }
     }
@@ -258,7 +260,7 @@ fn sentence(board: &Board, now: &Now, name: &str) -> (String, bool) {
 fn pins(ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: Option<&str>, reads: &Value) -> Option<Thing> {
     let c = theme::of(ui);
     let mut to = None;
-    let Some(spec) = board.part(name) else { return None };
+    let spec = board.part(name)?;
     let amps_of = |pin: &str| {
         reads["pins"].as_array().into_iter().flatten().find(|read| read["pin"] == pin).and_then(|read| read["amps"].as_f64())
     };
@@ -334,7 +336,7 @@ fn handles(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str) {
                     ui,
                     &format!("{} is down for as long as you press", hand_name(board, name)),
                     &app.keys.words(crate::keys::Action::Press),
-                )
+                );
             });
             let keep = held && !app.hands.is_pressed(name);
             let hold = ui.add(Button::new(if keep { "Let go" } else { "Hold down" }).selected(keep));
@@ -342,7 +344,7 @@ fn handles(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str) {
                 app.hands.hold(&app.link, now, name);
             }
             hold.on_hover_ui(|ui| {
-                icons::hint(ui, "It stays down while you press another one", &app.keys.words(crate::keys::Action::Hold))
+                icons::hint(ui, "It stays down while you press another one", &app.keys.words(crate::keys::Action::Hold));
             });
         }
         for plug in plugs {

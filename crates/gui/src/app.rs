@@ -5,6 +5,7 @@ use crate::keys::{Action, Keys};
 use crate::link::{Asked, Link, Wake};
 use crate::live::{Board, Now};
 use crate::palette::Palette;
+use crate::report::{Busy, Report};
 use crate::shelf::Shelf;
 use crate::stage::{Done, Scene, Stage, Thing};
 use crate::tools::console::Console;
@@ -71,6 +72,8 @@ pub struct App {
     pub notice: Option<(String, Instant)>,
     /// Commands whose answer only matters if they fail.
     errands: Vec<Asked>,
+    /// Measured in a real window, if somebody asks for it.
+    pub report: Option<Report>,
     /// Kept for each board by name: nets of the recorder, the serial port.
     pub kept: Map<String, Value>,
     saved: Map<String, Value>,
@@ -158,6 +161,7 @@ impl App {
             supplied: Meter::default(),
             notice: None,
             errands: Vec::new(),
+            report: None,
             saved: kept.clone(),
             kept,
             shelf,
@@ -246,7 +250,7 @@ impl App {
             }
             Action::Larger => self.size = theme::SIZES.into_iter().find(|size| *size > self.size + 0.01).unwrap_or(self.size),
             Action::Smaller => {
-                self.size = theme::SIZES.into_iter().rev().find(|size| *size < self.size - 0.01).unwrap_or(self.size)
+                self.size = theme::SIZES.into_iter().rev().find(|size| *size < self.size - 0.01).unwrap_or(self.size);
             }
             Action::UsualSize => self.size = 1.0,
             Action::Keys => self.palette = Some(Palette::keys()),
@@ -328,7 +332,7 @@ impl App {
         };
         self.now = seen.now;
         if is_new {
-            self.meet(seen.board.clone());
+            self.meet(seen.board.as_ref());
         }
         self.board = seen.board;
         self.console.update(&self.now);
@@ -363,9 +367,9 @@ impl App {
         self.link.look_at(open);
     }
     /// A board is there that was not before, or has been built again.
-    fn meet(&mut self, board: Option<Arc<Board>>) {
-        let name = |board: &Option<Arc<Board>>| board.as_ref().map(|board| board.name.clone());
-        if name(&board) != name(&self.board) {
+    fn meet(&mut self, board: Option<&Arc<Board>>) {
+        let name = |board: Option<&Arc<Board>>| board.map(|board| board.name.clone());
+        if name(board) != name(self.board.as_ref()) {
             self.chosen = None;
             self.problem = None;
             self.hands = Hands::default();
@@ -374,7 +378,7 @@ impl App {
         self.detail = chosen::Detail::default();
         self.supplied.forget();
         self.power.forget();
-        if let Some(board) = &board {
+        if let Some(board) = board {
             self.start.is_open = false;
             let is_there = |thing: &Thing| match thing {
                 Thing::Part { name, .. } => board.part(name).is_some() || board.picture.find(name).is_some(),
@@ -495,7 +499,20 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        if let Some(report) = &mut self.report {
+            let moves = ui.input(|input| {
+                input.pointer.is_moving() && input.pointer.any_down()
+                    || input.smooth_scroll_delta() != Vec2::ZERO
+                    || input.zoom_delta() != 1.0
+            });
+            let busy = match self.now.running {
+                _ if moves => Busy::Moving,
+                true => Busy::Running,
+                false => Busy::Idle,
+            };
+            report.picture(ui.ctx(), busy, self.board.is_some(), frame.info().cpu_usage);
+        }
         self.show(ui);
     }
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
@@ -504,6 +521,13 @@ impl eframe::App for App {
     /// The board is switched off with its window, and its USB devices leave the computer.
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.link.end();
+        if let Some(report) = &self.report {
+            let text = report.text();
+            println!("\n{text}");
+            if let Some(file) = self.shelf.keep_report(&text) {
+                println!("Kept in {}", file.display());
+            }
+        }
     }
     fn persist_egui_memory(&self) -> bool {
         false

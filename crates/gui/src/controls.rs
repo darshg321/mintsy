@@ -146,7 +146,9 @@ pub fn show(sliders: &mut Sliders, link: &Link, ui: &mut Ui, now: &Now, parts: &
                 let entered = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
                 if (ui.add(Button::new("Send")).clicked() || entered) && !text.is_empty() {
                     let text = std::mem::take(text);
-                    parts.iter().for_each(|part| _ = link.ask("set", json!({ "part": part, "key": setting.key, "value": text })));
+                    for part in parts {
+                        link.ask("set", json!({ "part": part, "key": setting.key, "value": text }));
+                    }
                 }
             });
         }

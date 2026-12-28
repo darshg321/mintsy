@@ -8,14 +8,29 @@ It reads projects of KiCad 7 and later by itself; KiCad does not have to be inst
 
 ## Start
 
-    cargo build --release -p boardsim          # cargo is in ~/.cargo/bin
+    cargo build --release -p boardsim -p gui   # cargo is in ~/.cargo/bin
     alias boardsim=$PWD/target/release/boardsim
 
-    boardsim run ~/coding/ultisense            # switches the board on and shows its page, until Ctrl-C
+    boardsim open ~/coding/ultisense           # the app with this board; `boardsim` alone offers the last ones
 
 BOARD is the folder of a project, one of its files, or a `board.toml`. A bare project has a cable in its USB socket and a battery at
 its battery connector. What else is plugged in, and which programs the chips run, stands in a `board.toml` (see `boards/` and
 DESIGN.md) or is given while it runs.
+
+## The app
+
+The board fills the window and is what you use. Everything else is closed until you want it.
+
+- Point at a pad or trace: net and voltage. Click it to measure or record it; click again for its part.
+- Press buttons with the mouse, or with space when the keyboard is at them. Shift and a click, or "Hold", keeps one down while you press another.
+  Switches move where you click. The plug beside a name, and `Ctrl+U` for USB, puts a cable in or pulls it out.
+- `Ctrl+P` finds parts, nets and pins, `Ctrl+Shift+P` everything that can be done, with its key. `Ctrl+K` changes keys.
+- `F5` runs and pauses, `F8` goes to the next problem, `Escape` closes, `0` shows the whole board, `T` turns it over.
+- `Ctrl` with `+`, `-` and `0` makes text and signs larger or smaller; the wheel and two fingers zoom and move the board.
+- `Ctrl+B`, `Ctrl+J` and `Ctrl+Alt+B` open the lists at the left, below and at the right.
+
+Closing the window switches the board off. While it is open, the commands below and AI agents use the same board. For the menu of the
+desktop: `boardsim-gui --desktop > ~/.local/share/applications/boardsim.desktop`.
 
 ## On a command line
 
@@ -43,7 +58,7 @@ which `boardsim setup usb` prints. While they are connected the computer does no
 
 ## The page
 
-`boardsim run BOARD` prints its address; `boardsim page` opens it without a board, to load one there by its path, from the last ones, or
+For a phone or another computer. `boardsim run BOARD` prints its address; `boardsim page` opens it without a board, to load one there by its path, from the last ones, or
 by dropping its folder. It also answers in the Tailscale network, on a phone as well.
 
 There is no password: whoever is in your Tailscale network can use the page. From another computer or a phone a board can be loaded by

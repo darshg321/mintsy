@@ -89,7 +89,7 @@ fn name(app: &mut App, ui: &mut Ui) {
 }
 /// "~/coding/icey"
 pub fn short_path(path: &str) -> String {
-    let home = std::env::home_dir().map(|home| home.to_string_lossy().into_owned()).unwrap_or_default();
+    let home = std::env::home_dir().map_or_default(|home| home.to_string_lossy().into_owned());
     match path.strip_prefix(&home) {
         Some(rest) if !home.is_empty() => format!("~{rest}"),
         _ => path.to_owned(),

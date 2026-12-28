@@ -166,8 +166,7 @@ pub fn prepare(app: &mut App, board: &Board) {
             .find(|(_, nets)| is_bus(nets))
             .or_else(|| chips.iter().find(|(_, nets)| nets.len() > 1))
             .or(chips.first())
-            .map(|(_, nets)| nets.iter().take(FIRST).cloned().collect())
-            .unwrap_or_default();
+            .map_or_default(|(_, nets)| nets.iter().take(FIRST).cloned().collect());
     }
     app.signals = Signals { board: board.spec.name.clone(), nets, length: 2, ..Signals::default() };
 }

@@ -93,8 +93,8 @@ fn press(harness: &mut Harness<State>, words: &str) -> Result<(), String> {
     while let Some((before, after)) = name.split_once('+').filter(|(before, after)| !before.is_empty() && !after.is_empty()) {
         match before {
             "Ctrl" => held = held | Modifiers::CTRL | Modifiers::COMMAND,
-            "Shift" => held = held | Modifiers::SHIFT,
-            _ => held = held | Modifiers::ALT,
+            "Shift" => held |= Modifiers::SHIFT,
+            _ => held |= Modifiers::ALT,
         }
         name = after;
     }

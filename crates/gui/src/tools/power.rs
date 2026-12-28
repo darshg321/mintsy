@@ -30,7 +30,9 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
         let count = ((ui.available_width() / COLUMN) as usize).clamp(1, 3);
         ui.spacing_mut().item_spacing.x = 28.0;
         ui.columns(count, |columns| {
-            columns.iter_mut().for_each(|column| column.spacing_mut().item_spacing.x = 9.0);
+            for column in columns.iter_mut() {
+                column.spacing_mut().item_spacing.x = 9.0;
+            }
             let last = count - 1;
             voltages(&mut columns[0], board, now, &mut to);
             let fed = |reads: &Value| {

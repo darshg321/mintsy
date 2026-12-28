@@ -21,7 +21,9 @@ fn main() -> Result<(), String> {
         println!("{plugs:#}");
         desk.end();
     }
-    seen.iter().for_each(|(key, value)| println!("{key} = {value}"));
+    for (key, value) in &seen {
+        println!("{key} = {value}");
+    }
     Ok(())
 }
 fn walk(model: &str, key: &str, value: &Value, seen: &mut BTreeMap<String, String>) {

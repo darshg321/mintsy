@@ -72,17 +72,17 @@ impl Signs {
                 value,
                 product,
                 is_plug: true,
-                ..self.blank(connector(&plug.at), board)
+                ..Self::blank(connector(&plug.at), board)
             });
         }
         for name in scene.now.screens.keys().filter(|name| board.plug(name).is_none() && own_place(scene, name).is_none()) {
-            let value = board.part(name).map(|part| part.value.clone()).unwrap_or_default();
+            let value = board.part(name).map_or_default(|part| part.value.clone());
             let at = board.picture.find(name);
             labels.push(Label {
                 name: name.clone(),
                 is: format!("Display {name} {value}"),
                 kind: format!("Display {name}"),
-                ..self.blank(at, board)
+                ..Self::blank(at, board)
             });
         }
         for label in &mut labels {
@@ -106,7 +106,7 @@ impl Signs {
         self.changed |= !same;
         self.labels = labels;
     }
-    fn blank(&self, connector: Option<usize>, board: &Board) -> Label {
+    fn blank(connector: Option<usize>, board: &Board) -> Label {
         let bounds = connector.map(|part| board.picture.parts[part].bounds);
         let none = String::new;
         Label {
