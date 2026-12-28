@@ -32,6 +32,8 @@ pub(crate) struct Net {
     pub traced: Level,
     /// Voltages every pin on the net survives.
     pub window: (f64, f64),
+    /// A pin on it is watched for its voltage.
+    pub watched: bool,
 }
 
 pub(crate) struct Pin {
@@ -47,6 +49,8 @@ pub(crate) struct Pin {
     pub selects: u32,
     /// Index of the processor this pin belongs to, `NONE` for all other parts.
     pub processor: u32,
+    /// The part wants to hear about the voltage, not only about the level.
+    pub watched: bool,
 }
 
 /// The parts of a pin that are only read on slow paths.

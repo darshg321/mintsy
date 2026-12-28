@@ -2,7 +2,7 @@
 //!
 //! The model is given a pressure and a temperature and looks for the raw ADC words that Bosch's own compensation
 //! formula turns back into them, so the firmware's maths is exercised for real.
-use board::{Ctx, I2cTarget, Level, Ns, Part, PartSpec, PinId, Severity, SpiTarget};
+use board::{Ctx, I2cTarget, Level, Ns, Part, PartSpec, PinId, Setting, Severity, SpiTarget};
 use library::Figures;
 use serde_json::{Value, json};
 
@@ -466,6 +466,12 @@ impl Part for Bmp280 {
         })
     }
 
+    fn settings(&self) -> Vec<Setting> {
+        vec![
+            Setting::number("pressure_pa", "Air pressure", [30e3, 110e3], 10.0, "Pa"),
+            Setting::number("temperature_c", "Temperature", [-40.0, 85.0], 0.1, "°C"),
+        ]
+    }
     fn set(&mut self, _ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         if key == "noise" {
             self.noise_factor = noise_factor(Some(value));

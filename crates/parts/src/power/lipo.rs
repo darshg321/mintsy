@@ -1,7 +1,7 @@
 //! `LiPo`: one lithium polymer cell with its protection circuit, on two or three wires.
 use crate::electrical::{MS, flag, number, rounded, wired};
 use crate::passive::join_pads;
-use board::{Branch, Ctx, Ns, Part, PartSpec, PinId, Severity};
+use board::{Branch, Ctx, Ns, Part, PartSpec, PinId, Setting, Severity};
 use serde_json::{Value, json};
 
 /// Voltage without load over the charge in percent: a common table for lithium polymer cells at room temperature, with the steep end
@@ -256,6 +256,13 @@ impl Part for LiPo {
             "capacity_mah": self.milliamp_hours, "speed": self.speed, "temperature_c": self.celsius,
             "leaves_out": "ageing, self-discharge, voltage at low temperature, slow recovery after a load",
         })
+    }
+    fn settings(&self) -> Vec<Setting> {
+        vec![
+            Setting::switch("connected", "Connected"),
+            Setting::number("level", "Charge", [0.0, 100.0], 1.0, "%"),
+            Setting::number("temperature_c", "Temperature", [-20.0, 70.0], 1.0, "°C"),
+        ]
     }
     fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         self.count(ctx.now());

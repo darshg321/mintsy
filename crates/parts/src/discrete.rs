@@ -1,5 +1,5 @@
 //! Discrete semiconductors in one package: diode pairs, clamps, multicolour LEDs and bipolar transistors.
-use crate::passive::Junction;
+use crate::passive::{Junction, Lamp};
 use board::{Branch, Ctx, Part, PartSpec, PinId, Severity};
 use serde_json::{Value, json};
 
@@ -16,6 +16,7 @@ struct Diode {
     breakdown: bool,
     junction: Option<Junction>,
     amps: f64,
+    lamp: Lamp,
 }
 
 /// Continuous power of a small Zener diode: 500 mW for the BZT52C series.
@@ -42,6 +43,7 @@ impl DiodeArray {
                 breakdown: entry.get("breakdown").and_then(Value::as_bool).unwrap_or(false),
                 junction: None,
                 amps: 0.0,
+                lamp: Lamp::default(),
             })
             .collect();
         // a plain clamp: `volts` is its breakdown voltage. In some part names it is the working voltage, `standoff`, and
@@ -55,7 +57,8 @@ impl DiodeArray {
             let forward = if both_ways { volts } else { spec.param_f64("vf", 0.8) };
             for (anode, cathode, vf, breakdown) in [("A", "K", forward, both_ways && clamp), ("K", "A", volts, clamp)] {
                 let (anode, cathode) = (anode.to_string(), cathode.to_string());
-                diodes.push(Diode { anode, cathode, vf, ohms, amps_max, color: None, breakdown, junction: None, amps: 0.0 });
+                let (junction, lamp) = (None, Lamp::default());
+                diodes.push(Diode { anode, cathode, vf, ohms, amps_max, color: None, breakdown, junction, amps: 0.0, lamp });
             }
         }
         Self { diodes }
@@ -80,6 +83,7 @@ impl Part for DiodeArray {
         for diode in &mut self.diodes {
             let Some(junction) = &diode.junction else { continue };
             diode.amps = junction.amps(ctx);
+            diode.lamp.look(ctx.now(), diode.amps);
             let (name, amps, limit) = (ctx.reference(), diode.amps, diode.amps_max);
             if amps > limit {
                 let net = ctx.net_name(junction.pins()[0]);
@@ -107,7 +111,7 @@ impl Part for DiodeArray {
             let milliamps = (diode.amps * 1e5).round() / 100.0;
             let from_to = format!("{}-{}", diode.anode, diode.cathode);
             match &diode.color {
-                Some(color) => json!({ "color": color, "lit": diode.amps > 2e-4, "milliamps": milliamps }),
+                Some(color) => diode.lamp.describe(color, diode.amps),
                 None => json!({ "from_to": from_to, "conducting": diode.amps > 1e-6, "milliamps": milliamps }),
             }
         };

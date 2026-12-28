@@ -4,7 +4,7 @@ use super::Plug;
 use super::engine::{Engine, Function, Setup, configuration_descriptor, device_descriptor};
 use crate::card::{Store, fill_from_folder, home};
 use crate::electrical::flag;
-use board::{Ctx, Ns, Part, PartSpec, PinId, Severity, UsbDevice, UsbPacket, UsbReply};
+use board::{Ctx, Ns, Part, PartSpec, PinId, Setting, Severity, UsbDevice, UsbPacket, UsbReply};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -261,6 +261,9 @@ impl Part for Stick {
             "size_mb": self.disk.store.sectors() / 2048, "blocks_read": self.disk.reads, "blocks_written": self.disk.writes,
             "leaves_out": "access times, suspend",
         })
+    }
+    fn settings(&self) -> Vec<Setting> {
+        vec![Setting::switch("connected", "Plugged in")]
     }
     fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         match key {

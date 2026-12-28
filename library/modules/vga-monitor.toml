@@ -1,0 +1,6 @@
+# Plug-in modules have no match: board.toml wires them up. params: line_khz and frame_hz, the ranges the monitor takes, as [low, high].
+name = "VGA monitor"
+description = "Monitor with an analog input: red, green, blue, HSYNC, VSYNC"
+status = "assumed"
+leaves_out = "blur, noise, colour correction, power saving, interlaced signals, sync on green"
+model = "VgaMonitor"
