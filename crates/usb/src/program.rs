@@ -4,7 +4,7 @@
 //! the reset, wait, send the bitstream.
 use crate::transfer::{self, Trouble};
 use crate::{Board, Description};
-use board::{Ns, Program, Severity};
+use board::{Kind, Ns, Program, Severity};
 use machine::Machine;
 use std::collections::BTreeMap;
 
@@ -54,7 +54,7 @@ pub fn load_programs(machine: &mut Machine) {
     for program in machine.take_over_usb() {
         if let Err(why) = load(machine, &program) {
             let (processor, chip) = (program.processor.as_str(), program.over.as_deref().unwrap_or_default());
-            machine.board().report(Severity::Error, "program-not-loaded", &[processor, chip], || {
+            machine.board().report(Severity::Error, Kind::Program, &[processor, chip], || {
                 format!("{} was not loaded into {processor}: {why}", program.file.display())
             });
         }
