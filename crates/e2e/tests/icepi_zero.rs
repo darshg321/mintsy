@@ -98,6 +98,8 @@ fn the_monitor_shows_the_picture_of_the_dvi_example() {
 fn the_serial_port_echoes() {
     let Some(session) = board(Some("uart"), "uart") else { return };
     configured(&session);
+    // the computer takes its time to look at a new USB device
+    session.run(0.3);
     session.ask("serial write", &json!({ "text": "hello Icepi" }));
     let heard = session.ask("serial read", &json!({ "until": "Icepi", "seconds": 2 }));
     assert_eq!(heard["found"], true, "{heard}");

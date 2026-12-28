@@ -179,6 +179,62 @@ fn random_circuit(random: &mut Random) -> (Circuit, Vec<Signal>) {
     (circuit, inputs)
 }
 
+/// Counters as they are in real designs: bit after bit with a carry, back to zero at some number, with an enable from the one before,
+/// up or down, reset in every way there is, and gates that mix some of their bits.
+fn random_counters(random: &mut Random) -> (Circuit, Vec<Signal>) {
+    let mut circuit = Circuit::default();
+    let inputs: Vec<Signal> = (0..INPUTS).map(|_| circuit.new_signal()).collect();
+    let pin = |random: &mut Random| inputs[CLOCKS + random.below(INPUTS - CLOCKS)];
+    let mut enable = HIGH;
+    let mut seen: Vec<Signal> = Vec::new();
+    for _ in 0..1 + random.below(3) {
+        let width = 1 + random.below(18);
+        let clock = inputs[random.below(8) / 7];
+        let bits: Vec<Signal> = (0..width).map(|_| circuit.new_signal()).collect();
+        // it is compared with a small number, so that it gets there in a short test
+        let last = random.below(1 << width.min(6));
+        let is_last = bits.chunks(3).enumerate().fold(HIGH, |all, (group, bits)| {
+            let wanted = last >> (3 * group) & 7;
+            let at = (wanted & ((1 << bits.len()) - 1)) << 1 | 1;
+            circuit.gate(&[&[all][..], bits].concat(), 1 << at)
+        });
+        let has_enable = random.below(2) == 0;
+        let steps = if has_enable && enable != HIGH { enable } else { HIGH };
+        // three ways to start over: in the gates, with the reset pin of the flip-flops, or not at all
+        let start_over = random.below(4);
+        let (reset, is_async) = match (random.below(3), start_over) {
+            (_, 1) => (circuit.gate(&[is_last, steps], 0b1000), false),
+            (0, _) => (pin(random), true),
+            (1, _) => (pin(random), false),
+            _ => (LOW, false),
+        };
+        // the enable is in the gates or at the flip-flops
+        let at_pins = random.below(2) == 0;
+        let direction = if random.below(4) == 0 { pin(random) } else { LOW };
+        let mut carry = if at_pins { HIGH } else { steps };
+        for q in &bits {
+            let sum = circuit.gate(&[*q, carry], 0b0110);
+            let d = if start_over == 0 { circuit.gate(&[sum, is_last, steps], 0b0010_1010) } else { sum };
+            carry = circuit.gate(&[carry, *q, direction], 0b0010_1000);
+            let enable = if at_pins { steps } else { HIGH };
+            circuit.ffs.push(Ff { d, q: *q, clock, enable, reset, is_async, set: random.below(5) == 0, ..Ff::default() });
+        }
+        enable = is_last;
+        seen.extend(&bits);
+        seen.push(is_last);
+    }
+    for _ in 0..random.below(20) {
+        let picked: Vec<Signal> = (0..4).map(|_| seen[random.below(seen.len())]).collect();
+        let out = circuit.gate(&picked, random.next() & 0xFFFF);
+        seen.push(out);
+        if random.below(3) == 0 {
+            let q = circuit.ff(out, inputs[0], false, HIGH);
+            seen.push(q);
+        }
+    }
+    (circuit, inputs)
+}
+
 /// The plainest evaluator there is: it computes everything again until nothing changes. It cannot do clocks that the circuit
 /// makes itself.
 struct Plain<'a> {
@@ -316,14 +372,21 @@ impl<'a> Plain<'a> {
 #[derive(Default)]
 struct Round {
     has_loop: bool,
+    /// Loops that the wave evaluator can only try.
+    tried: usize,
     changes: u64,
     long: bool,
 }
 
 fn compare(circuit: &Circuit, inputs: &[Signal], watched: &[Signal], random: &mut Random) -> Result<Round, String> {
-    let Some(waves) = waves::compile(circuit, inputs, watched) else {
+    let Some(mut waves) = waves::compile(circuit, inputs, watched) else {
         return Ok(Round { has_loop: true, ..Round::default() });
     };
+    // in half of the rounds every block is computed without keeping track, however little there is to do
+    if random.below(2) == 0 {
+        waves.never_track();
+    }
+    let tried = waves.tried_loops();
     let mut events = compile(circuit, inputs, watched);
     let mut waves = Runner::new(compile(circuit, inputs, watched), Some(waves));
     // in half of the rounds the two evaluators take turns
@@ -361,7 +424,7 @@ fn compare(circuit: &Circuit, inputs: &[Signal], watched: &[Signal], random: &mu
         plain.iter_mut().for_each(|plain| plain.set_beat(input, beat, 0));
     }
     let mut now = 0;
-    let mut round = Round::default();
+    let mut round = Round { tried, ..Round::default() };
     for _ in 0..30 {
         let end = now + [3, 20, 400, 3_000][random.below(4)];
         // both stop at each change of a watched signal
@@ -462,17 +525,28 @@ fn shrink(mut circuit: Circuit, differs: impl Fn(&Circuit) -> Option<String>) ->
     }
 }
 
-#[test]
-fn random_circuits_run_the_same_in_blocks_and_edge_by_edge() {
+/// What came out of many circuits: how many there were, had loops of gates, and got to long blocks; loops that are only tried, and
+/// changes of watched wires.
+#[derive(Debug, Default)]
+struct Total {
+    rounds: u32,
+    loops: u32,
+    long: u32,
+    tried: usize,
+    changes: u64,
+}
+
+fn compare_many(make: fn(&mut Random) -> (Circuit, Vec<Signal>), rounds: u32) -> Total {
     let mut random = Random(11);
-    let (mut loops, mut changes, mut long) = (0, 0, 0);
+    let mut total = Total::default();
     let mut failures = 0;
     let mut smallest: Option<(Circuit, String)> = None;
     // `EQUAL_ROUNDS` for a longer run
-    let rounds = std::env::var("EQUAL_ROUNDS").map_or(1_500, |rounds| rounds.parse().unwrap());
+    let rounds = std::env::var("EQUAL_ROUNDS").map_or(rounds, |rounds| rounds.parse().unwrap());
+    total.rounds = rounds;
     let only = std::env::var("EQUAL_ONLY").ok().map(|number| number.parse::<u32>().unwrap());
     for number in 0..rounds {
-        let (mut circuit, inputs) = random_circuit(&mut random);
+        let (mut circuit, inputs) = make(&mut random);
         // all signals, or so few that clocks can be left out of a block
         let watched: Vec<Signal> = if random.below(2) == 0 {
             (0..circuit.signals).collect()
@@ -488,9 +562,10 @@ fn random_circuits_run_the_same_in_blocks_and_edge_by_edge() {
         }
         match compare(&circuit, &inputs, &watched, &mut Random(seed)) {
             Ok(round) => {
-                loops += u32::from(round.has_loop);
-                changes += round.changes;
-                long += u32::from(round.long);
+                total.loops += u32::from(round.has_loop);
+                total.changes += round.changes;
+                total.long += u32::from(round.long);
+                total.tried += round.tried;
             }
             Err(_) if failures > 20 => failures += 1,
             Err(_) => {
@@ -509,6 +584,19 @@ fn random_circuits_run_the_same_in_blocks_and_edge_by_edge() {
         let parts: Vec<String> = gates.chain(ffs).chain(blocks).collect();
         panic!("{failures} circuits differ, the smallest is {why}\n{}", parts.join("\n"));
     }
-    assert!(loops < rounds / 2 && changes > 40_000, "{loops} circuits with loops, {changes} changes");
-    assert!(long > rounds / 8, "{long} circuits got to long blocks");
+    total
+}
+
+#[test]
+fn random_circuits_run_the_same_in_blocks_and_edge_by_edge() {
+    let total = compare_many(random_circuit, 1_500);
+    assert!(total.loops < total.rounds / 2 && total.changes > 40_000 && total.long > total.rounds / 8, "{total:?}");
+}
+
+#[test]
+fn counters_run_the_same_in_blocks_and_edge_by_edge() {
+    let total = compare_many(random_counters, 1_000);
+    assert!(total.loops == 0 && total.changes > 40_000 && total.long > total.rounds / 8, "{total:?}");
+    // hardly any of them needs more than a few cuts
+    assert!(total.tried < total.rounds as usize / 20, "{total:?}");
 }

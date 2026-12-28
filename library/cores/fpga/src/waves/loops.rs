@@ -55,6 +55,9 @@ impl Loop {
                 _ => return None,
             }
         }
+        if places.is_empty() || places.len() > KEY_BITS {
+            return None;
+        }
         let own: Vec<u32> = places.iter().map(|place| ff_out[*place as usize]).collect();
         let mut outside: Vec<u32> = Vec::new();
         let mut meet = |signal: u32| {
@@ -119,6 +122,19 @@ impl Loop {
         Some(Self { outside, domains, members, gates, next: vec![0; size], is_known: vec![false; size >> 8] })
     }
 
+    /// The outputs of its flip-flops.
+    pub fn outputs(&self) -> impl Iterator<Item = u32> {
+        self.members.iter().map(|member| member.out)
+    }
+    /// What it has to know from outside.
+    pub fn inputs(&self) -> impl Iterator<Item = u32> {
+        self.outside.iter().copied()
+    }
+    /// The signals get other numbers.
+    pub fn rename(&mut self, name: impl Fn(u32) -> u32) {
+        self.outside.iter_mut().chain(self.members.iter_mut().map(|member| &mut member.out)).for_each(|own| *own = name(*own));
+    }
+
     /// Puts what is outside and the states in front of the gates and computes these.
     fn compute(&self, locals: &mut Vec<Wave>, tables: &[[u64; 16]], states: impl Iterator<Item = Wave>) {
         locals.truncate(2 + self.outside.len() + self.domains.len());
@@ -126,7 +142,7 @@ impl Loop {
         for gate in &self.gates {
             let [a, b, c, d] = gate.inputs;
             let inputs = [&locals[a as usize], &locals[b as usize], &locals[c as usize], &locals[d as usize]];
-            let wave = look_up::<4>(&tables[gate.table as usize], inputs);
+            let wave = look_up(&tables[gate.table as usize], inputs);
             locals.push(wave);
         }
     }

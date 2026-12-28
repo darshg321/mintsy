@@ -4,8 +4,21 @@ use std::ops::{BitAnd, BitAndAssign, BitOr, BitOrAssign, BitXor, BitXorAssign, N
 const WORDS: usize = 4;
 /// Positions in a wave.
 pub const POSITIONS: usize = 64 * WORDS;
-/// Doublings that lead from one position to all of them.
-pub const STAGES: usize = POSITIONS.ilog2() as usize;
+/// Doublings that lead from one position of a word to all of them.
+const STAGES: usize = 6;
+
+/// Positions that have no value of their own, for `Wave::fill`: those left after each doubling, and those that get none from their
+/// own word.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Gaps {
+    stages: [Wave; STAGES],
+    left: Wave,
+}
+impl Gaps {
+    pub fn is_none(&self) -> bool {
+        self.stages[0].is_low()
+    }
+}
 
 /// Bit `k` is the level at position `k`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -77,6 +90,11 @@ impl Wave {
     pub fn is_low(self) -> bool {
         self == Self::LOW
     }
+    /// The same everywhere.
+    #[inline]
+    pub fn is_level(self) -> bool {
+        self == Self::splat(self.0[0] & 1 == 1)
+    }
     /// The first high position from this one on.
     #[inline]
     pub fn next(self, from: usize) -> Option<usize> {
@@ -109,17 +127,6 @@ impl Wave {
         let [a, b, c, d] = self.0;
         Self([a << count, b << count | a >> (64 - count), c << count | b >> (64 - count), d << count | c >> (64 - count)])
     }
-    /// `later` by 1, 2, 4 .. 128 positions.
-    #[inline(always)]
-    #[allow(clippy::inline_always)]
-    pub fn later_by_stage(self, stage: usize) -> Self {
-        let [a, b, c, _] = self.0;
-        match stage {
-            0..6 => self.later(1 << stage),
-            6 => Self([0, a, b, c]),
-            _ => Self([0, 0, a, b]),
-        }
-    }
     /// Everything one position earlier; low at the end.
     #[inline]
     pub fn earlier(self) -> Self {
@@ -137,23 +144,48 @@ impl Wave {
         (self ^ self.earlier()) & Self::first(POSITIONS - 1)
     }
 
-    /// Which positions have no value of their own, stage by stage, when only those in `known` have one: for `fill`.
-    pub fn gaps(mut known: Self) -> [Self; STAGES] {
-        std::array::from_fn(|stage| {
+    /// The opposite where `flip` is high, which is the same for all positions.
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    pub fn flipped(self, flip: u64) -> Self {
+        Self(self.0.map(|word| word ^ flip))
+    }
+    /// Every word by itself `count` positions later.
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    fn within(self, count: u32) -> Self {
+        Self(self.0.map(|word| word << count))
+    }
+    /// The output of a flip-flop that takes this in at every step.
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    pub fn next_from(self, start: bool) -> Self {
+        let mut wave = self.later(1);
+        wave.0[0] |= u64::from(start);
+        wave
+    }
+
+    /// The positions without a value of their own when only those in `known` have one.
+    pub fn gaps(mut known: Self) -> Gaps {
+        let stages = std::array::from_fn(|stage| {
             let gaps = !known;
-            known |= known.later_by_stage(stage);
+            known |= known.within(1 << stage);
             gaps
-        })
+        });
+        Gaps { stages, left: !known }
     }
     /// Every position without a value of its own takes that of the one before. The gaps must be low.
     #[inline]
     #[must_use]
-    pub fn fill(mut self, gaps: &[Self; STAGES]) -> Self {
-        if gaps[0].is_low() {
+    pub fn fill(mut self, gaps: &Gaps) -> Self {
+        if gaps.is_none() {
             return self;
         }
-        for (stage, gaps) in gaps.iter().enumerate() {
-            self |= self.later_by_stage(stage) & *gaps;
+        for (stage, gaps) in gaps.stages.iter().enumerate() {
+            self |= self.within(1 << stage) & *gaps;
+        }
+        for word in 1..WORDS {
+            self.0[word] |= gaps.left.0[word] & (self.0[word - 1] >> 63).wrapping_neg();
         }
         self
     }
@@ -162,14 +194,30 @@ impl Wave {
     #[inline]
     pub fn recur(start: bool, low: Self, high: Self) -> Self {
         // q[k] = sets[k] ^ keeps[k] & q[k - 1]; two such steps in a row are one of the same form
-        let mut sets = low.later(1);
-        sets.0[0] |= u64::from(start);
+        let mut sets = low.next_from(start);
         let mut keeps = (low ^ high).later(1);
         for stage in 0..STAGES {
-            sets ^= keeps & sets.later_by_stage(stage);
-            keeps &= keeps.later_by_stage(stage);
+            let count = 1 << stage;
+            sets ^= keeps & sets.within(count);
+            keeps &= keeps.within(count) | Self([(1 << count) - 1; WORDS]);
+        }
+        // now q[k] = sets[k] ^ keeps[k] & the last one of the word before
+        for word in 1..WORDS {
+            sets.0[word] ^= keeps.0[word] & (sets.0[word - 1] >> 63).wrapping_neg();
         }
         sets
+    }
+    /// The same for a flip-flop that changes where `moves` is high.
+    #[inline]
+    pub fn toggle(start: bool, moves: Self) -> Self {
+        let mut wave = moves.next_from(start);
+        for stage in 0..STAGES {
+            wave ^= wave.within(1 << stage);
+        }
+        for word in 1..WORDS {
+            wave.0[word] ^= (wave.0[word - 1] >> 63).wrapping_neg();
+        }
+        wave
     }
 }
 
@@ -193,9 +241,6 @@ mod tests {
             let a = random(seed) & random(seed + 100) & random(seed + 200);
             for count in [1, 2, 31, 63] {
                 assert_eq!(a.later(count), wave(|k| k >= count as usize && a.bit(k - count as usize)));
-            }
-            for stage in 0..STAGES {
-                assert_eq!(a.later_by_stage(stage), wave(|k| k >= 1 << stage && a.bit(k - (1 << stage))));
             }
             assert_eq!(a.earlier(), wave(|k| k + 1 < POSITIONS && a.bit(k + 1)));
             for from in [0, 5, 64, 255] {
@@ -237,6 +282,16 @@ mod tests {
                     })
                     .collect();
                 assert_eq!(Wave::recur(start, low, high), wave(|k| expected[k]));
+                let mut level = start;
+                let expected: Vec<bool> = (0..POSITIONS)
+                    .map(|k| {
+                        let now = level;
+                        level ^= low.bit(k);
+                        now
+                    })
+                    .collect();
+                assert_eq!(Wave::toggle(start, low), wave(|k| expected[k]));
+                assert_eq!(low.next_from(start), wave(|k| if k == 0 { start } else { low.bit(k - 1) }));
             }
         }
     }

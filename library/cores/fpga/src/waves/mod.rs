@@ -2,30 +2,41 @@
 //!
 //! The value of a wire is a word of 256 bits: bit `k` is its level at position `k` of a block, and step `k` is the clock edge
 //! between the positions `k` and `k + 1`. A gate does its up to 255 steps at once with a few logical operations, and a
-//! flip-flop is a shift by one. What depends on itself, a counter for example, is solved in `loops` if it is small. Large
-//! loops are computed again until nothing changes any more. That is exact: whatever is right up to position `k` makes everything right up to `k + 1`, and there is only one solution.
-//! Gates and flip-flops are in an order in which everything comes after what it depends on, except in loops, so that a loop
-//! has settled before anything that only listens to it is computed.
+//! flip-flop is a shift by one. What depends on itself, a counter for example, is solved at once if it can be; the other loops are
+//! computed again until nothing changes any more. That is exact: whatever is right up to position `k` makes everything right up
+//! to `k + 1`, and there is only one solution. Gates and flip-flops are in an order in which everything comes after what it
+//! depends on, except in loops, so that a loop has settled before anything that only listens to it is computed.
+//!
+//! There are two ways through a block. When little changes, only what has to be computed again is (`propagate`). When much does,
+//! everything is, without asking (`dense`), which is ten times less work for each gate.
 //!
 //! A block looks into the future on the assumption that no input moves. The caller goes through its positions one
 //! visible change after the other (`advance`), and when it moves an input the rest of the block is forgotten.
 mod blocks;
+mod dense;
+mod kernels;
 mod layout;
 mod loops;
+mod plan;
 mod wave;
 
 use crate::circuit::Role;
 use crate::model::Model;
 use crate::streams::Streams;
 use board::Ns;
+use dense::Dense;
 pub use layout::compile;
 use loops::Loop;
-use wave::{POSITIONS, STAGES, Wave};
+use wave::{Gaps, POSITIONS, Wave};
 
 /// Steps of the longest block.
 pub const STEPS: usize = POSITIONS - 1;
 /// A block of so many steps is a short one.
 const SHORT: usize = 24;
+/// Computing a gate and keeping track of what follows from it is so much more work than just computing it.
+const TRACKING: u64 = 12;
+/// Blocks without keeping track after which it is looked whether that is still better: at first, and at most.
+const TRUST: [u32; 2] = [64, 4096];
 /// With so few steps of a block used on average the other evaluator is faster.
 const INTERRUPTED: usize = 24;
 
@@ -49,18 +60,6 @@ enum Node {
     Port(u32),
 }
 
-/// Neighbours in the order that can be computed in one go.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Run {
-    /// Gates that do not depend on each other, as a range of `Waves::gates`, with at most 2, 3 or 4 inputs.
-    Gates2(u32, u32),
-    Gates3(u32, u32),
-    Gates4(u32, u32),
-    /// Other nodes outside of loops.
-    Others(u32, u32),
-    Loop(u32, u32),
-}
-
 /// Up to 64 flip-flops with the same clock edge, enable and reset.
 #[derive(Debug, Clone, Default)]
 struct Unit {
@@ -82,7 +81,7 @@ struct Unit {
     takes: Wave,
     resets: Wave,
     /// Positions at which they keep what they have, see `Wave::fill`.
-    gaps: [Wave; STAGES],
+    gaps: Gaps,
 }
 
 /// One edge direction of one clock wire.
@@ -115,6 +114,8 @@ struct Derived {
 #[derive(Debug, Clone, Copy)]
 struct Input {
     signal: u32,
+    /// What the circuit calls it.
+    name: u32,
     clock: ClockInput,
     /// It is more than a clock: a gate reads it, or somebody outside sees it.
     is_read: bool,
@@ -170,14 +171,16 @@ pub struct Waves<M> {
     /// For every place in the order the end of the loop that it is in, or the next place.
     loop_end: Vec<u32>,
     loop_start: Vec<u32>,
-    runs: Vec<Run>,
+    /// The same circuit for blocks in which nearly everything moves.
+    dense: Dense,
     /// Loops that can be solved, and which of them each place in the order belongs to, or `u32::MAX`.
     loops: Vec<Loop>,
     loop_of: Vec<u32>,
-    /// Places that are in a loop, as a bit map.
+    /// Places that are in a loop, and those in one that cannot be solved, as bit maps.
     in_loop: Vec<u64>,
-    /// Listeners of each signal: range in `listeners`, which holds places in the order. Those in loops come first; the
-    /// second list has only them.
+    in_tried_loop: Vec<u64>,
+    /// Listeners of each signal: range in `listeners`, which holds places in the order. Those in loops that cannot be solved come
+    /// first; the second list has only them.
     spans: [Vec<(u32, u32)>; 2],
     listeners: Vec<u32>,
     /// By unit and bit.
@@ -186,7 +189,11 @@ pub struct Waves<M> {
     ff_rank: Vec<u32>,
     inputs: Vec<Input>,
     watched_signals: Vec<u32>,
+    /// The number that each signal of the circuit has here: in the order in which a block computes them, so that neighbours in
+    /// time are neighbours in memory.
+    names: Vec<u32>,
     // ---- what moves ----
+    /// By signal, and behind them the wires inside of gates that `dense` takes apart.
     wave: Vec<Wave>,
     /// Signals that are not the same at all positions, or were computed to be so at some time in this block.
     is_active: Vec<bool>,
@@ -195,14 +202,18 @@ pub struct Waves<M> {
     all_active: bool,
     dirty: Vec<u64>,
     summary: Vec<u64>,
-    /// So much is going on that everything outside of loops is computed in this block, without keeping track. Then only the
-    /// places in loops are marked.
+    /// So much is going on that everything is computed in this block, without keeping track. Then only the places in loops that
+    /// cannot be solved are marked.
     is_dense: bool,
-    was_busy: bool,
+    /// Places computed in the last block that kept track, and its steps.
+    tracked: (u64, usize),
+    never_tracks: bool,
+    evaluations_before: u64,
+    /// Blocks without keeping track until the next one that does, and how many they were the last time.
+    blocks_to_trust: u32,
+    trust: u32,
     /// Something was marked that may have been passed already.
     goes_back: bool,
-    /// Signals that got another wave in this block.
-    stored: usize,
     units: Vec<Unit>,
     touched_units: Vec<u32>,
     domains: Vec<Domain>,
@@ -249,21 +260,15 @@ pub struct Waves<M> {
 /// `1 ^ a&x ^ b&y ^ a&b&z` with factors for each; the other two inputs choose among them.
 #[inline(always)]
 #[allow(clippy::inline_always, clippy::many_single_char_names)]
-fn look_up<const INPUTS: usize>(table: &[u64; 16], [a, b, c, d]: [&Wave; 4]) -> Wave {
+fn look_up(table: &[u64; 16], [a, b, c, d]: [&Wave; 4]) -> Wave {
     let mut wave = Wave::LOW;
     for (word, out) in wave.0.iter_mut().enumerate() {
         let (a, b) = (a.0[word], b.0[word]);
         let both = a & b;
         let part = |i: usize| table[i] ^ table[4 + i] & a ^ table[8 + i] & b ^ table[12 + i] & both;
         let choose = |low: u64, high: u64, by: u64| low ^ (low ^ high) & by;
-        *out = match INPUTS {
-            0..=2 => part(0),
-            3 => choose(part(0), part(1), c.0[word]),
-            _ => {
-                let c = c.0[word];
-                choose(choose(part(0), part(1), c), choose(part(2), part(3), c), d.0[word])
-            }
-        };
+        let c = c.0[word];
+        *out = choose(choose(part(0), part(1), c), choose(part(2), part(3), c), d.0[word]);
     }
     wave
 }
@@ -349,6 +354,15 @@ impl<M: Model> Waves<M> {
         }
     }
 
+    /// Every block is computed without keeping track of what changes, however little there is to do. For tests.
+    pub fn never_track(&mut self) {
+        self.never_tracks = true;
+    }
+    /// How many loops can only be tried, step by step, which is slow.
+    pub fn tried_loops(&self) -> usize {
+        self.dense.tried_loops()
+    }
+
     // ---- handing over ----------------------------------------------------------------------------------------
     /// Inputs move so often that most of what is computed in advance is thrown away.
     pub(crate) fn is_interrupted(&self) -> bool {
@@ -359,27 +373,28 @@ impl<M: Model> Waves<M> {
         self.blocks_done > 100
     }
     pub(crate) fn signals(&self) -> usize {
-        self.wave.len()
+        self.names.len()
     }
     /// Writes down the levels of all signals. Between two blocks.
     pub(crate) fn export(&self, levels: &mut Vec<bool>) {
         levels.clear();
-        levels.extend(self.wave.iter().map(|wave| wave.bit(0)));
+        levels.extend(self.names.iter().map(|name| self.wave[*name as usize].bit(0)));
         // a wire that is nothing but a clock has no wave
         for (input, level) in self.inputs.iter().zip(&self.levels) {
-            levels[input.signal as usize] = *level;
+            levels[input.name as usize] = *level;
         }
     }
     /// Goes on from these levels, which must be settled.
     pub(crate) fn adopt(&mut self, levels: &[bool]) {
         self.commit();
-        for (wave, level) in self.wave.iter_mut().zip(levels) {
-            *wave = Wave::splat(*level);
+        for (name, level) in self.names.iter().zip(levels) {
+            self.wave[*name as usize] = Wave::splat(*level);
         }
+        let level_of = |waves: &[Wave], signal: u32| waves[signal as usize].bit(0);
         for (index, unit) in self.units.iter_mut().enumerate() {
             (unit.q, unit.pending) = (0, 0);
             for at in (0..64).filter(|at| unit.used >> at & 1 == 1) {
-                let level = |list: &[u32]| u64::from(levels[list[index << 6 | at] as usize]);
+                let level = |list: &[u32]| u64::from(level_of(&self.wave, list[index << 6 | at]));
                 let (data, out) = (level(&self.ff_data), level(&self.ff_out));
                 unit.q |= out << at;
                 unit.pending |= (data ^ out) << at;
@@ -389,14 +404,14 @@ impl<M: Model> Waves<M> {
             self.commit_block(index);
         }
         for clock in &mut self.derived {
-            clock.level = levels[clock.signal as usize];
+            clock.level = level_of(&self.wave, clock.signal);
         }
         for (input, level) in self.inputs.iter().zip(&mut self.levels) {
-            *level = levels[input.signal as usize];
+            *level = level_of(&self.wave, input.signal);
         }
         self.look_at_watched();
         self.watched_changed = false;
-        (self.used_steps, self.blocks_done, self.was_busy, self.last_step) = (8 * STEPS, 0, false, None);
+        (self.used_steps, self.blocks_done, self.last_step) = (8 * STEPS, 0, None);
     }
     pub(crate) fn models(&mut self) -> impl Iterator<Item = &mut M> {
         self.blocks.iter_mut().map(|block| &mut block.model)
@@ -428,7 +443,7 @@ impl<M: Model> Waves<M> {
             return;
         }
         self.levels[input] = level;
-        let Input { signal, clock, is_read } = self.inputs[input];
+        let Input { signal, clock, is_read, .. } = self.inputs[input];
         let domain = if level { clock.rising } else { clock.falling };
         if domain.is_none() && !is_read {
             self.wave[signal as usize] = Wave::splat(level);
@@ -516,6 +531,26 @@ impl<M: Model> Waves<M> {
         !self.is_idle(input)
     }
 
+    /// Is keeping track more work than it saves, as far as one can tell from the last block in which that was done?
+    fn is_busy(&mut self) -> bool {
+        if self.never_tracks {
+            return true;
+        }
+        let (evaluations, steps) = self.tracked;
+        let longer = (self.steps / steps.max(1)).clamp(1, 4) as u64;
+        if evaluations * longer * TRACKING <= self.dense.size() as u64 {
+            (self.trust, self.blocks_to_trust) = (TRUST[0], TRUST[0]);
+            return false;
+        }
+        if self.blocks_to_trust == 0 {
+            self.trust = (2 * self.trust).min(TRUST[1]);
+            self.blocks_to_trust = self.trust;
+            return false;
+        }
+        self.blocks_to_trust -= 1;
+        true
+    }
+
     /// Computes a new block with these edges, which are in the order of time. Edges at the same time are one step. Clocks
     /// that run but were found idle are named in `left_out`; the block ends when something begins to wait for one of them.
     pub fn plan(&mut self, ticks: &[Tick], left_out: &[u32]) {
@@ -559,7 +594,8 @@ impl<M: Model> Waves<M> {
             }
         }
         self.limit = self.steps;
-        self.is_dense = self.was_busy && self.steps == STEPS;
+        self.evaluations_before = self.evaluations;
+        self.is_dense = self.is_busy();
         for domain in started.drain(..) {
             self.start_domain(domain);
         }
@@ -588,10 +624,10 @@ impl<M: Model> Waves<M> {
             }
             self.used_steps = self.used_steps - self.used_steps / 8 + here;
             self.blocks_done += 1;
-            // with a third of all signals moving, keeping track costs more than it saves
-            self.was_busy = here == STEPS && self.stored * 3 > self.gates.len();
+            if !self.all_active {
+                self.tracked = (self.evaluations - self.evaluations_before, self.steps);
+            }
         }
-        self.stored = 0;
         while let Some(index) = self.touched_units.pop() {
             let first = (index as usize) << 6;
             let unit = &mut self.units[index as usize];
@@ -617,7 +653,8 @@ impl<M: Model> Waves<M> {
             clock.level = self.wave[clock.signal as usize].bit(here);
         }
         if std::mem::take(&mut self.all_active) {
-            self.wave.iter_mut().for_each(|wave| *wave = Wave::splat(wave.bit(here)));
+            // the wires inside of gates are computed anew before anybody looks at them
+            self.wave[..self.names.len()].iter_mut().for_each(|wave| *wave = Wave::splat(wave.bit(here)));
         }
         while let Some(signal) = self.active.pop() {
             let wave = &mut self.wave[signal as usize];
@@ -691,7 +728,6 @@ impl<M: Model> Waves<M> {
             return;
         }
         self.wave[index] = wave;
-        self.stored += 1;
         if !self.is_active[index] {
             self.is_active[index] = true;
             self.active.push(signal);
@@ -702,27 +738,6 @@ impl<M: Model> Waves<M> {
         }
     }
 
-    /// Computes everything once in its order, loops until they have settled. Something may be left for `propagate`: a
-    /// memory that has to be read again because of what was written.
-    fn compute_all(&mut self) {
-        self.all_active = true;
-        for (word, in_loop) in self.in_loop.iter().enumerate() {
-            self.dirty[word] &= in_loop;
-            let bit = 1 << (word & 63);
-            self.summary[word >> 6] = self.summary[word >> 6] & !bit | if self.dirty[word] == 0 { 0 } else { bit };
-        }
-        for index in 0..self.runs.len() {
-            match self.runs[index] {
-                Run::Gates2(start, end) => self.gates::<2>(start as usize, end as usize),
-                Run::Gates3(start, end) => self.gates::<3>(start as usize, end as usize),
-                Run::Gates4(start, end) => self.gates::<4>(start as usize, end as usize),
-                Run::Others(start, end) => (start as usize..end as usize).for_each(|rank| self.evaluate(rank)),
-                Run::Loop(start, end) => self.settle_loop(start as usize, end as usize),
-            }
-        }
-        self.is_dense = false;
-    }
-
     #[inline(always)]
     #[allow(clippy::inline_always)]
     fn inputs_of(&self, gate: &Gate) -> [&Wave; 4] {
@@ -730,24 +745,6 @@ impl<M: Model> Waves<M> {
         let [a, b, c, d] = gate.inputs;
         [&self.wave[a as usize], &self.wave[b as usize], &self.wave[c as usize], &self.wave[d as usize]]
     }
-    /// A run of gates, without keeping track.
-    fn gates<const INPUTS: usize>(&mut self, start: usize, end: usize) {
-        self.evaluations += (end - start) as u64;
-        for index in start..end {
-            let gate = &self.gates[index];
-            let wave = look_up::<INPUTS>(&self.tables[gate.table as usize], self.inputs_of(gate));
-            let out = gate.out as usize;
-            if self.wave[out] != wave {
-                self.wave[out] = wave;
-                self.stored += 1;
-                let (start, count) = self.spans[1][out];
-                for at in start as usize..(start + count) as usize {
-                    self.mark(self.listeners[at]);
-                }
-            }
-        }
-    }
-
     /// Computes until all waves fit each other. It always goes on with the first place that has to look again, but a loop is
     /// gone through to its end before it starts over: otherwise every flip-flop in it would send it back to the beginning.
     fn propagate(&mut self) {
@@ -824,7 +821,7 @@ impl<M: Model> Waves<M> {
         match self.order[rank] {
             Node::Gate(index) => {
                 let gate = &self.gates[index as usize];
-                let wave = look_up::<4>(&self.tables[gate.table as usize], self.inputs_of(gate));
+                let wave = look_up(&self.tables[gate.table as usize], self.inputs_of(gate));
                 self.store(gate.out, wave);
             }
             Node::Ff(place) => self.evaluate_ff(place),
@@ -837,7 +834,7 @@ impl<M: Model> Waves<M> {
                     let rank = self.ff_rank[(index << 6 | again.trailing_zeros()) as usize];
                     again &= again - 1;
                     // the others come later in any case
-                    if !self.is_dense || self.in_loop[(rank >> 6) as usize] >> (rank & 63) & 1 == 1 {
+                    if !self.is_dense || self.in_tried_loop[(rank >> 6) as usize] >> (rank & 63) & 1 == 1 {
                         self.mark(rank);
                     }
                 }

@@ -1,7 +1,8 @@
 //! Puts a circuit into the order in which the wave evaluator goes through it.
 use super::blocks::{Log, Rows};
+use super::plan::{Build, Plan, Planned};
 use super::wave::Wave;
-use super::{BlockState, ClockInput, Derived, Domain, Gate, Input, Loop, NONE, Node, PortState, Run, STEPS, Unit, Waves};
+use super::{BlockState, ClockInput, Derived, Domain, Gate, Input, Loop, NONE, Node, PortState, STEPS, TRUST, Unit, Waves};
 use crate::circuit::{Circuit, HIGH, LOW, Port, Role, Signal};
 use crate::model::Model;
 use crate::streams::Streams;
@@ -97,7 +98,7 @@ pub fn compile<M: Model>(circuit: &Circuit<M>, inputs: &[Signal], watched: &[Sig
         (ff_data[*place], ff_out[*place]) = (ff.d, ff.q);
     }
     let graph = Graph::new(circuit, &all_ports, &units, &ff_place);
-    let (order, loops) = graph.order(circuit, &all_ports, &units, &ff_data)?;
+    let (order, loops, after) = graph.order(circuit, &all_ports, &units, &ff_data)?;
 
     let mut listeners_of: Vec<Vec<u32>> = vec![Vec::new(); count];
     let mut ff_rank = vec![0; units.len() * 64];
@@ -115,29 +116,88 @@ pub fn compile<M: Model>(circuit: &Circuit<M>, inputs: &[Signal], watched: &[Sig
             }
         }
     }
-    let mut listeners: Vec<u32> = Vec::new();
-    let mut spans = [Vec::with_capacity(count), Vec::with_capacity(count)];
-    for list in &listeners_of {
-        let start = listeners.len() as u32;
-        let (looped, straight): (Vec<u32>, Vec<u32>) = list.iter().partition(|rank| loops.has(**rank as usize));
-        listeners.extend(&looped);
-        listeners.extend(&straight);
-        spans[0].push((start, list.len() as u32));
-        spans[1].push((start, looped.len() as u32));
-    }
-
-    let (gates, tables, order) = gates(circuit, order);
-    let runs = runs(&order, &loops, &gates);
+    let (mut gates, tables, order) = gates(circuit, order);
     let mut solved = Vec::new();
     let mut loop_of = vec![NONE; order.len()];
     let mut loop_start: Vec<u32> = (0..order.len() as u32).collect();
-    for run in &runs {
-        let Run::Loop(start, end) = *run else { continue };
-        loop_start[start as usize..end as usize].fill(start);
-        if let Some(own) = Loop::new(&order[start as usize..end as usize], &gates, &units, &ff_data, &ff_out) {
-            loop_of[start as usize] = solved.len() as u32;
-            solved.push(own);
+    let words = order.len().div_ceil(64);
+    let (mut in_loop, mut in_tried_loop) = (vec![0_u64; words], vec![0_u64; words]);
+    let mut start = 0;
+    while start < order.len() {
+        let end = loops.end[start] as usize;
+        if loops.has(start) {
+            loop_start[start..end].fill(start as u32);
+            let own = Loop::new(&order[start..end], &gates, &units, &ff_data, &ff_out);
+            for rank in start..end {
+                in_loop[rank >> 6] |= 1 << (rank & 63);
+            }
+            if let Some(own) = own {
+                loop_of[start] = solved.len() as u32;
+                solved.push(own);
+            }
         }
+        start = end;
+    }
+    let plan = Plan {
+        order: &order,
+        loop_end: &loops.end,
+        is_loop: &loops.is_loop,
+        loop_of: &loop_of,
+        loops: &mut solved,
+        after: &after,
+        listeners: &listeners_of,
+        gates: &gates,
+        tables: &tables,
+        units: &units,
+        ports: &ports,
+        ff_data: &ff_data,
+        ff_out: &ff_out,
+        build: Build::new(circuit.signals),
+    };
+    let Planned { mut dense, made, tried } = plan.lay_out();
+    for start in tried {
+        for rank in start as usize..loops.end[start as usize] as usize {
+            in_tried_loop[rank >> 6] |= 1 << (rank & 63);
+        }
+    }
+
+    // From here on every signal has another number: first the constants and what comes from outside, then the others as they are
+    // made. The wires that only `dense` knows do the same among themselves.
+    let mut names = vec![NONE; count + dense.inner as usize];
+    for signal in &made {
+        names[*signal as usize] = 0;
+    }
+    let (mut next, mut next_inner) = (0, count as u32);
+    let others: Vec<u32> = (0..names.len() as u32).filter(|signal| names[*signal as usize] == NONE).collect();
+    for signal in others.iter().chain(&made) {
+        let next = if (*signal as usize) < count { &mut next } else { &mut next_inner };
+        names[*signal as usize] = *next;
+        *next += 1;
+    }
+    let name = |signal: u32| names[signal as usize];
+    dense.rename(name);
+    solved.iter_mut().for_each(|own| own.rename(name));
+    for gate in &mut gates {
+        (gate.inputs, gate.out) = (gate.inputs.map(name), name(gate.out));
+    }
+    for unit in &mut units {
+        (unit.enable, unit.reset) = (name(unit.enable), name(unit.reset));
+    }
+    for signal in ports.iter_mut().flat_map(|port| port.inputs.iter_mut().chain(&mut port.outputs)) {
+        *signal = name(*signal);
+    }
+    ff_data.iter_mut().chain(&mut ff_out).for_each(|signal| *signal = name(*signal));
+
+    let mut listeners: Vec<u32> = Vec::new();
+    let mut spans = [vec![(0, 0); count], vec![(0, 0); count]];
+    for (signal, list) in listeners_of.iter().enumerate() {
+        let start = listeners.len() as u32;
+        let is_tried = |rank: &&u32| in_tried_loop[(**rank >> 6) as usize] >> (**rank & 63) & 1 == 1;
+        let (tried, others): (Vec<u32>, Vec<u32>) = list.iter().partition(is_tried);
+        listeners.extend(&tried);
+        listeners.extend(&others);
+        let own = names[signal] as usize;
+        (spans[0][own], spans[1][own]) = ((start, list.len() as u32), (start, tried.len() as u32));
     }
     let clock_of = |signal: Signal| ClockInput {
         rising: domains.numbers.get(&(signal, false)).copied(),
@@ -145,28 +205,25 @@ pub fn compile<M: Model>(circuit: &Circuit<M>, inputs: &[Signal], watched: &[Sig
     };
     let mut derived: Vec<Derived> = Vec::new();
     for (signal, _) in domains.numbers.keys() {
-        if *signal > HIGH && !inputs.contains(signal) && derived.last().is_none_or(|d| d.signal != *signal) {
-            derived.push(Derived { signal: *signal, edges: clock_of(*signal), level: false });
+        if *signal > HIGH && !inputs.contains(signal) && derived.last().is_none_or(|d| d.signal != name(*signal)) {
+            derived.push(Derived { signal: name(*signal), edges: clock_of(*signal), level: false });
         }
     }
     let inputs: Vec<Input> = inputs
         .iter()
         .map(|signal| Input {
-            signal: *signal,
+            signal: name(*signal),
+            name: *signal,
             clock: clock_of(*signal),
             is_read: !listeners_of[*signal as usize].is_empty() || watched.contains(signal),
         })
         .collect();
-    let mut wave = vec![Wave::LOW; count];
+    let mut wave = vec![Wave::LOW; names.len()];
+    names.truncate(count);
     wave[HIGH as usize] = Wave::HIGH;
-    let words = order.len().div_ceil(64);
-    let mut in_loop = vec![0; words];
-    for rank in (0..order.len()).filter(|rank| loops.has(*rank)) {
-        in_loop[rank >> 6] |= 1 << (rank & 63);
-    }
     let mut waves = Waves {
         gates,
-        tables,
+        tables: tables.into_iter().map(split).collect(),
         spans,
         listeners,
         ff_data,
@@ -174,7 +231,8 @@ pub fn compile<M: Model>(circuit: &Circuit<M>, inputs: &[Signal], watched: &[Sig
         ff_rank,
         levels: vec![false; inputs.len()],
         inputs,
-        watched_signals: watched.to_vec(),
+        watched_signals: watched.iter().map(|signal| names[*signal as usize]).collect(),
+        names,
         wave,
         is_active: vec![false; count],
         active: Vec::new(),
@@ -213,12 +271,16 @@ pub fn compile<M: Model>(circuit: &Circuit<M>, inputs: &[Signal], watched: &[Sig
         loops: solved,
         loop_of,
         locals: Vec::new(),
-        runs,
+        dense,
         in_loop,
+        in_tried_loop,
         is_dense: false,
-        was_busy: false,
+        tracked: (0, 1),
+        never_tracks: false,
+        evaluations_before: 0,
+        blocks_to_trust: TRUST[0],
+        trust: TRUST[0],
         goes_back: false,
-        stored: 0,
         all_active: false,
     };
     // everything is low; one look at everything makes it true
@@ -253,9 +315,8 @@ impl Domains {
     }
 }
 
-/// The gates in their order, their tables in the form that `look_up` takes, each table once, and the order with the new
-/// numbers of the gates.
-fn gates<M>(circuit: &Circuit<M>, mut order: Vec<Node>) -> (Vec<Gate>, Vec<[u64; 16]>, Vec<Node>) {
+/// The gates in their order, their tables, each table once, and the order with the new numbers of the gates.
+fn gates<M>(circuit: &Circuit<M>, mut order: Vec<Node>) -> (Vec<Gate>, Vec<u16>, Vec<Node>) {
     let mut numbers: BTreeMap<u16, u32> = BTreeMap::new();
     let mut tables = Vec::new();
     let mut gates = Vec::with_capacity(circuit.gates.len());
@@ -266,7 +327,7 @@ fn gates<M>(circuit: &Circuit<M>, mut order: Vec<Node>) -> (Vec<Gate>, Vec<[u64;
         // inputs that are not there make no difference
         let table = (0..16).fold(0_u16, |table, i| table | ((gate.table >> (i & used) & 1) as u16) << i);
         let number = *numbers.entry(table).or_insert_with(|| {
-            tables.push(split(table));
+            tables.push(table);
             tables.len() as u32 - 1
         });
         let mut inputs = [LOW; 4];
@@ -275,36 +336,6 @@ fn gates<M>(circuit: &Circuit<M>, mut order: Vec<Node>) -> (Vec<Gate>, Vec<[u64;
         gates.push(Gate { inputs, out: gate.out, table: number });
     }
     (gates, tables, order)
-}
-fn runs(order: &[Node], loops: &Loops, gates: &[Gate]) -> Vec<Run> {
-    let mut runs = Vec::new();
-    let mut rank = 0;
-    while rank < order.len() {
-        let (start, end) = (rank as u32, loops.end[rank]);
-        let gate = |index: u32| match gates[index as usize].inputs {
-            [_, _, LOW, LOW] => Run::Gates2(index, index + 1),
-            [_, _, _, LOW] => Run::Gates3(index, index + 1),
-            _ => Run::Gates4(index, index + 1),
-        };
-        let run = match order[rank] {
-            _ if loops.has(rank) => Run::Loop(start, end),
-            Node::Gate(index) => gate(index),
-            _ => Run::Others(start, end),
-        };
-        match (runs.last_mut(), run) {
-            (Some(Run::Gates2(_, last)), Run::Gates2(from, to))
-            | (Some(Run::Gates3(_, last)), Run::Gates3(from, to))
-            | (Some(Run::Gates4(_, last)), Run::Gates4(from, to))
-            | (Some(Run::Others(_, last)), Run::Others(from, to))
-                if *last == from =>
-            {
-                *last = to;
-            }
-            _ => runs.push(run),
-        }
-        rank = end as usize;
-    }
-    runs
 }
 /// See `look_up`: for each of the four values of the inputs 2 and 3 the factors of 1, a, b and a&b.
 fn split(table: u16) -> [u64; 16] {
@@ -353,14 +384,14 @@ impl Graph {
     }
 
     /// Everything after what it depends on, and the members of a loop side by side: gates first, as they depend on each
-    /// other, then the flip-flops.
+    /// other, then the flip-flops. And for each place the places that depend on it.
     fn order<M>(
         mut self,
         circuit: &Circuit<M>,
         ports: &[&Port],
         units: &[Unit],
         ff_data: &[Signal],
-    ) -> Option<(Vec<Node>, Loops)> {
+    ) -> Option<(Vec<Node>, Loops, Vec<Vec<u32>>)> {
         let follows = |port: u32| matches!(ports[port as usize].role, Role::Look | Role::Logic);
         let control = circuit.gates.len() as u32;
         // what each node needs at once, without a clock in between
@@ -392,6 +423,7 @@ impl Graph {
         let depth = depths(&at_once)?;
         let mut order = Vec::with_capacity(self.nodes.len());
         let mut loops = Loops::default();
+        let (mut numbers, mut rank_of) = (Vec::with_capacity(self.nodes.len()), vec![0; self.nodes.len()]);
         for mut group in self.by_level(circuit, groups(&self.after)) {
             group.sort_by_key(|index| {
                 let class = match self.nodes[*index as usize] {
@@ -402,13 +434,18 @@ impl Graph {
                 };
                 (class, depth[*index as usize], *index)
             });
-            order.extend(group.iter().map(|index| self.nodes[*index as usize]));
+            for index in &group {
+                rank_of[*index as usize] = order.len() as u32;
+                numbers.push(*index);
+                order.push(self.nodes[*index as usize]);
+            }
             // a memory may feed its own address
             let is_loop = group.len() > 1 || self.after[group[0] as usize].contains(&group[0]);
             loops.end.resize(order.len(), order.len() as u32);
             loops.is_loop.resize(order.len(), is_loop);
         }
-        Some((order, loops))
+        let after = numbers.iter().map(|index| self.after[*index as usize].iter().map(|next| rank_of[*next as usize]).collect());
+        Some((order, loops, after.collect()))
     }
 }
 
@@ -463,7 +500,7 @@ fn depths(needs: &[Vec<u32>]) -> Option<Vec<u32>> {
 }
 
 /// The strongly connected groups of a graph, each after all those that lead to it (Tarjan's algorithm, without recursion).
-fn groups(after: &[Vec<u32>]) -> Vec<Vec<u32>> {
+pub(super) fn groups(after: &[Vec<u32>]) -> Vec<Vec<u32>> {
     let count = after.len();
     let (mut number, mut lowest) = (vec![NONE; count], vec![0; count]);
     let mut is_open = vec![false; count];
