@@ -3,7 +3,8 @@ description = "VOC and NOx gas sensor, I2C"
 manufacturer = "Sensirion"
 parts = ["SGP41-D-R4", "SGP41"]
 status = "tested"
-leaves_out = "level of the raw signals in clean air (typical values), size of the humidity effect, warm-up, response time, ageing, supply current"
+checked = "2026-12-28, by agent facts-a"
+leaves_out = "level of the raw signals in clean air (typical values), size of the humidity effect, warm-up, response time, ageing"
 model = "SGP4x"
 
 [[datasheet]]
@@ -20,26 +21,32 @@ NC = ["N/A", "R"]
 nox = true
 
 [rules]
-supply = { value = [1.7, 3.6], source = "table 2" }
-supply_max = { value = 3.9, source = "table 5 says 3.6 V, the end of the operating range; plus 0.3 V" }
-signal_headroom = { value = 0.5, source = "section 4.3 refers to the I2C specification, table 10: VDD + 0.5 V" }
-input_levels = { value = [0.3, 0.7], source = "section 4.3 refers to the I2C specification, table 10" }
-i2c_addresses = { value = [89], source = "section 4.2" }
-start_up_us = { value = 400, source = "table 3, power-up and soft reset, typical" }
-measure_us = { value = 45000, source = "table 8, typical" }
-measure_max_us = { value = 50000, source = "table 8, maximum" }
-self_test_us = { value = 300000, source = "table 8, typical" }
-command_us = { value = 100, source = "table 8, heater off and serial number, typical" }
-feature_set = { value = 64, source = "command 0x202F is not in the datasheet; value from the sgp4x driver of ESPHome" }
-voc_clean = { value = 30000, source = "not in the datasheet; middle of what Sensirion's gas index algorithm takes for clean air" }
-voc_per_doubling = { value = -870, source = "table 1, sensitivity to ethanol" }
-nox_clean = { value = 15000, source = "not in the datasheet; a typical reading" }
-nox_per_doubling = { value = 1480, source = "table 1, sensitivity to nitrogen dioxide" }
-humidity_per_doubling = { value = -500, source = "not in the datasheet, which only says that humidity needs compensation; an assumption" }
-voc_noise = { value = 40, source = "table 1, footnote 5: a third of the change at the limit of detection" }
+supply = { value = [1.7, 3.6], page = 5, source = "table 2", quote = "Supply voltage, hotplate supply VDD, 1.7 3.3 3.6 V" }
+supply_max = { value = 3.6, page = 7, source = "table 5", quote = ["Supply voltage VDD −0.3 to +3.6 V", "Supply voltage VDDH −0.3 to +3.6 V"] }
+signal_headroom = { value = 0.5, source = "not in the datasheet: section 4.3 refers to the I2C specification, table 10: VDD + 0.5 V" }
+input_levels = { value = [0.3, 0.7], source = "not in the datasheet: section 4.3 refers to the I2C specification, table 10" }
+i2c_addresses = { value = [89], page = 12, source = "section 4.2", quote = "I2C address is 89 (decimal; hex.: 0x59)" }
+start_up_us = { value = 400, page = 5, source = "table 3, power-up and soft reset, typical", quote = ["Power-up time tPU After hard reset, VDD ≥ VPOR – 0.4 0.6 ms", "Soft reset time tSR After soft reset – 0.4 0.6 ms"] }
+measure_us = { value = 45000, page = 13, source = "table 8, typical", quote = "sgp41_measure_raw_signals 0x26 0x19 6 6 45 50", derived = "45 ms" }
+measure_max_us = { value = 50000, page = 13, source = "table 8, maximum", quote = "sgp41_measure_raw_signals 0x26 0x19 6 6 45 50", derived = "50 ms" }
+self_test_us = { value = 300000, page = 13, source = "table 8, typical", quote = "sgp41_execute_self_test 0x28 0x0E – 3 300 320", derived = "300 ms" }
+command_us = { value = 100, page = 13, source = "table 8, heater off and serial number, typical", quote = ["sgp4x_turn_heater_off 0x36 0x15 – – 0.1 1", "sgp4x_get_serial_number 0x36 0x82 – 9 0.1 1"], derived = "0.1 ms" }
+feature_set = { value = 64, source = "not in the datasheet: command 0x202F; value from the sgp4x driver of ESPHome" }
+voc_clean = { value = 30000, source = "not in the datasheet: middle of what Sensirion's gas index algorithm takes for clean air" }
+voc_per_doubling = { value = -870, page = 4, source = "table 1, sensitivity to ethanol, typical", quote = "5’000 to 10’000 −710 −870 −1’030 ticks" }
+nox_clean = { value = 15000, source = "not in the datasheet: a typical reading" }
+nox_per_doubling = { value = 1480, page = 4, source = "table 1, sensitivity to nitrogen dioxide, typical", quote = "150 to 300 ppb of +950 +1’480 +2’010 ticks", derived = "printed as 1’480" }
+humidity_per_doubling = { value = -500, source = "not in the datasheet: it only says that humidity needs compensation; an assumption" }
+voc_noise = { value = 40, page = 3, source = "table 1, limit of detection and footnote 5", quote = ["<10 % of concentration setpoint", "raw signal change 3 times higher than the noise"], derived = "870 ticks x log2(1.1) / 3 = 40" }
+idle_ua = { value = 34, page = 5, source = "table 2, typical", quote = "Idle current IDD – 34 105" }
+measure_ua = { value = 3000, page = 5, source = "table 2, VOC+NOx measurement mode at 3.3 V, typical; 4300 at 1.8 V", quote = "3.0 3.4 mA" }
+conditioning_ua = { value = 4200, page = 5, source = "table 2, conditioning mode at 3.3 V, typical; 6500 at 1.8 V", quote = "4.2 4.6 mA" }
 
 [[package]]
 footprint = ["*DFN-6*"]
+page = 7
+source = "table 6; the die pad is not numbered and is connected to GND"
+quote = ["1 VDD", "2 VSS", "3 SDA", "4 n/a", "5 VDDH", "6 SCL", "The die pad or center pad is electrically connected to GND"]
 pads = { 1 = "VDD", 2 = "GND", 3 = "SDA", 4 = "NC", 5 = "VDDH", 6 = "SCL", 7 = "GND" }
 
 [[match]]

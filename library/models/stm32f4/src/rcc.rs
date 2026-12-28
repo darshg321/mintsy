@@ -6,13 +6,13 @@ use cortexm::{Cycles, Memory};
 
 pub(crate) const HSI_HZ: u64 = 16_000_000;
 pub(crate) const LSI_HZ: u64 = 32_000;
-/// DS8626 table 38: 2 ms typical. Kept shorter because start-up loops count iterations, and the core model
+/// DS8626 table 38 (page 101): 2 ms typical. Kept shorter because start-up loops count iterations, and the core model
 /// does not charge flash wait states for them.
 const HSE_START: Ns = 500_000;
 /// DS8626 table 43: 75 to 200 us.
 const PLL_LOCK: Ns = 100_000;
-/// DS8626 table 39: 2 s typical.
-const LSE_START: Ns = 200_000_000;
+/// DS8626 table 39 (page 102): 2 s typical.
+const LSE_START: Ns = 2_000_000_000;
 const LSI_START: Ns = 15_000;
 
 /// Why the chip restarted; each sets its own bit in `RCC_CSR`.
