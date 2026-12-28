@@ -47,6 +47,8 @@ const PAUSE: Ns = 1_000_000_000;
 #[derive(Debug, Clone)]
 pub struct Hub {
     folder: PathBuf,
+    /// `/dev`
+    dev: PathBuf,
     /// Plugs devices in for this process, which may not do it itself.
     helper: Option<Helper>,
 }
@@ -80,13 +82,13 @@ impl Hub {
     /// `Err` says what is missing, in words for a user.
     pub fn open() -> Result<Self, String> {
         Self::at(Path::new(HUB)).or_else(|why| {
-            let hub = Self { folder: HUB.into(), helper: Some(Helper::find().ok_or_else(|| why.clone())?) };
+            let hub = Self { folder: HUB.into(), dev: "/dev".into(), helper: Some(Helper::find().ok_or_else(|| why.clone())?) };
             hub.helper.as_ref().map_or(Ok(()), |helper| helper.run(Stdio::null(), &[])).map_err(|_| why)?;
             Ok(hub)
         })
     }
     fn at(folder: &Path) -> Result<Self, String> {
-        let hub = Self { folder: folder.to_owned(), helper: None };
+        let hub = Self { folder: folder.to_owned(), dev: "/dev".into(), helper: None };
         let how = "\"boardsim setup usb\" prints the commands for that";
         match OpenOptions::new().write(true).open(folder.join("attach")) {
             Ok(_) => Ok(hub),
@@ -148,22 +150,27 @@ impl Hub {
         let buses = fs::read_dir(&self.folder).into_iter().flatten().flatten().map(|entry| entry.path());
         let mut found: Vec<PathBuf> = Vec::new();
         for bus in buses.filter(|path| path.join(&name).is_dir()) {
-            collect(&bus.join(&name), &mut found);
+            collect(&bus.join(&name), &self.dev, &mut found);
         }
         found.sort();
         found
     }
 }
 
-/// Names below `/dev` that the kernel gives the parts of a device: its `uevent` files say so.
-fn collect(folder: &Path, found: &mut Vec<PathBuf>) {
-    let event = fs::read_to_string(folder.join("uevent")).unwrap_or_default();
-    if let Some(name) = event.lines().find_map(|line| line.strip_prefix("DEVNAME=")) {
-        found.push(Path::new("/dev").join(name));
+/// Files that lead to a device and its parts. The kernel has their numbers in files called `dev`, and udev makes a link by number
+/// once it has set the rights.
+///
+/// The files `uevent` beside them have the names too, but must not be read here: some kernels (5.15 of Ubuntu 22.04) make the reader
+/// wait until the device is set up, which in turn waits for an answer from the device, that is from this very thread. Nothing
+/// ends that, and no other USB device of the computer is set up any more.
+fn collect(folder: &Path, dev: &Path, found: &mut Vec<PathBuf>) {
+    if let Ok(number) = fs::read_to_string(folder.join("dev")) {
+        let kind = if folder.iter().any(|name| name == "block") { "block" } else { "char" };
+        found.extend(dev.join(kind).join(number.trim()).canonicalize());
     }
     for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
         if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            collect(&entry.path(), found);
+            collect(&entry.path(), dev, found);
         }
     }
 }
@@ -473,8 +480,15 @@ mod tests {
             let folder = std::env::temp_dir().join(format!("boardsim-vhci-{}-{name}", std::process::id()));
             let tty = folder.join("usb5/5-2/5-2:1.0/ttyUSB3/tty/ttyUSB3");
             fs::create_dir_all(&tty).unwrap();
-            fs::write(folder.join("usb5/5-2/uevent"), "MAJOR=189\nDEVNAME=bus/usb/005/007\nDEVTYPE=usb_device\n").unwrap();
-            fs::write(tty.join("uevent"), "MAJOR=188\nMINOR=3\nDEVNAME=ttyUSB3\n").unwrap();
+            let dev = folder.join("dev");
+            fs::create_dir_all(dev.join("char")).unwrap();
+            for (part, number, name) in [(&folder.join("usb5/5-2"), "189:518", "usb-005-007"), (&tty, "188:3", "ttyUSB3")] {
+                fs::write(part.join("dev"), format!("{number}\n")).unwrap();
+                fs::write(dev.join(name), "").unwrap();
+                std::os::unix::fs::symlink(dev.join(name), dev.join("char").join(number)).unwrap();
+                // whoever reads this waits for ever
+                assert!(Command::new("mkfifo").arg(part.join("uevent")).status().unwrap().success());
+            }
             fs::write(folder.join("attach"), "").unwrap();
             let table = "hub port sta spd dev      sockfd local_busid\n\
                          hs  0000 006 003 00000001 000009 5-1\n\
@@ -521,8 +535,12 @@ mod tests {
         assert_eq!(hub.plug(&line, true).unwrap(), 2);
         assert_eq!(fs::read_to_string(fake.0.join("attach")).unwrap(), format!("2 {} 3 3", line.as_raw_fd()));
         fs::write(fake.0.join("status"), table).unwrap();
-        assert_eq!(hub.files(1), ["/dev/bus/usb/005/007", "/dev/ttyUSB3"].map(PathBuf::from));
-        assert!(hub.files(2).is_empty());
+        let (tell, told) = std::sync::mpsc::channel();
+        let here = Hub { dev: fake.0.join("dev"), ..hub.clone() };
+        std::thread::spawn(move || tell.send([here.files(1), here.files(2)]));
+        let files = told.recv_timeout(Duration::from_secs(20)).expect("no file that makes its reader wait is read");
+        let dev = fake.0.join("dev").canonicalize().unwrap();
+        assert_eq!(files, [vec![dev.join("ttyUSB3"), dev.join("usb-005-007")], Vec::new()]);
         // with a helper that reads what comes out of the line and notes what it was told
         fs::write(fake.0.join("attach"), "").unwrap();
         let script = format!("read hello; echo \"$hello $*\" > {}", fake.0.join("said").display());
