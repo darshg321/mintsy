@@ -116,7 +116,7 @@ fn a_loop_that_asks_again_and_again_is_skipped() {
         let (mut cpu, mut mem, _) = machine(Config::GENERIC, ASK);
         let mut device = Asked { ready_at: 3_000_017, skips, ..Asked::default() };
         for turn in 1..=turns {
-            cpu.run(&mut mem, &mut device, 3_000_500 / turns * turn);
+            cpu.run(&mut mem, &mut device, 3_000_500 * turn / turns);
         }
         let state = (cpu.cycles(), cpu.instructions(), cpu.pc(), cpu.reg(A0 + 2), mem.read_u32(RAM + 0x3000));
         (state, device.questions, device.wait)

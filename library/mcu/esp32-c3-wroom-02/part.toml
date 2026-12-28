@@ -43,7 +43,7 @@ flash_mb = { value = 4, page = 3, source = "table 1-1, when the part number name
 pin_pf = { value = 2, page = 21, source = "DC characteristics, typical; the pads of the module come on top", quote = "CIN Pin capacitance — 2 — pF" }
 
 [[package]]
-footprint = ["*ESP32-C3-WROOM-02*"]
+footprint = ["", "*ESP32-C3-WROOM-02*"]
 page = 11
 source = "table 3-1, pages 10 and 11: all 19 pads compared with it"
 quote = ["IO4 3 I/O/T GPIO4", "GND 9,19 P Ground", "IO0 18 I/O/T GPIO0"]

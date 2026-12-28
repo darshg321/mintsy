@@ -71,6 +71,8 @@ pub struct Poll<S> {
     round: Option<Box<Watch<S>>>,
     misses: u32,
     rest: u32,
+    /// `round` has heard of this arrival, so it is no try in vain for the other kind of loop.
+    heard: bool,
 }
 
 impl<S> Watch<S> {
@@ -105,6 +107,7 @@ impl<S> Default for Poll<S> {
             round: None,
             misses: 0,
             rest: 0,
+            heard: false,
         }
     }
 }
@@ -158,7 +161,8 @@ impl<S> Poll<S> {
             return false;
         }
         self.rest = self.rest.saturating_sub(1);
-        self.rest == 0
+        self.heard = self.rest == 0;
+        self.heard
     }
 
     /// So much was skipped after `round`.
@@ -206,6 +210,7 @@ impl<S: PartialEq + Clone> Poll<S> {
     pub fn arrive(&mut self, state: &S, mem: &Memory, arrival: Arrival, room: i64) -> Option<(i64, u64)> {
         let was_active = std::mem::replace(&mut self.active, true);
         let spoilt = std::mem::replace(&mut self.spoilt, false);
+        let heard = std::mem::take(&mut self.heard);
         let watch = self
             .watch
             .get_or_insert_with(|| Box::new(Watch { state: state.clone(), arrival, stores: Vec::with_capacity(STORES) }));
@@ -230,7 +235,7 @@ impl<S: PartialEq + Clone> Poll<S> {
             return Some((cycles * rounds, instructions));
         }
         watch.state.clone_from(state);
-        self.tries += u32::from(was_active);
+        self.tries += u32::from(was_active && !heard);
         if self.tries > TRIES {
             // it makes progress, or does something that cannot be skipped
             let patience = (self.patience * 2).min(PATIENCE.1);
