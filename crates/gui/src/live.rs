@@ -2,7 +2,7 @@
 use crate::picture::Picture;
 use board::{BoardSpec, Ns, PartSpec, PinSpec, Screen};
 use control::{Live, Terminal};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
@@ -251,11 +251,20 @@ pub struct Problem {
     pub evidence: Vec<(String, String)>,
     /// Place in the list of the one that explains it.
     pub cause: Option<usize>,
+    /// Somebody has looked at it and does not want it counted for this board. It is still shown, as ignored.
+    pub ignored: bool,
 }
 impl Problem {
     /// The same problem as before, though what was measured may be different by now.
     pub fn is_still(&self, other: &Self) -> bool {
         (&self.kind, &self.parts, &self.nets) == (&other.kind, &other.parts, &other.nets)
+    }
+    /// For the list of those that are ignored.
+    pub fn write(&self) -> Value {
+        json!({ "kind": self.kind, "parts": self.parts, "nets": self.nets, "says": self.message })
+    }
+    pub fn is_written(&self, entry: &Value) -> bool {
+        entry["kind"] == self.kind.as_str() && texts(&entry["parts"]) == self.parts && texts(&entry["nets"]) == self.nets
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -300,12 +309,12 @@ impl Now {
     }
     /// Findings that count: no small notes, and nothing that follows from another one.
     pub fn serious(&self) -> impl Iterator<Item = &Problem> {
-        self.problems.iter().filter(|problem| problem.weight > Weight::Note && problem.cause.is_none())
+        self.problems.iter().filter(|problem| problem.weight > Weight::Note && problem.cause.is_none() && !problem.ignored)
     }
     /// Those about a part or a net.
     pub fn problems_at<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Problem> {
         let names = move |problem: &&Problem| problem.parts.iter().chain(&problem.nets).any(|other| other == name);
-        self.problems.iter().filter(|problem| problem.weight > Weight::Note).filter(names)
+        self.problems.iter().filter(|problem| problem.weight > Weight::Note && !problem.ignored).filter(names)
     }
 
     /// Whether a window that shows the part `open` looks the same with both. Counters that nobody sees do not count.
@@ -341,9 +350,14 @@ fn same_to_a_hand(a: &Value, b: &Value) -> bool {
 pub struct Watcher {
     /// By LED: board time, and how long it had been lit until then.
     lit: HashMap<(String, usize), (Ns, u64)>,
+    /// Problems that are not counted, as `Problem::write` puts them.
+    pub ignored: Vec<Value>,
 }
 
 impl Watcher {
+    pub fn new(ignored: Vec<Value>) -> Self {
+        Self { ignored, ..Self::default() }
+    }
     pub fn look(&mut self, live: &Live) -> Now {
         let volts = |net: &String| {
             let volts = live.describe["nets"][net]["volts"].as_f64()?;
@@ -357,13 +371,19 @@ impl Watcher {
             ratio: live.ratio,
             trouble: live.trouble.clone(),
             volts: live.spec.nets.iter().map(volts).collect(),
-            problems: live.describe["findings"].as_array().into_iter().flatten().map(problem).collect(),
+            problems: live.describe["findings"].as_array().into_iter().flatten().map(|finding| self.problem(finding)).collect(),
             lamps: self.lamps(live.now, &parts),
             screens: live.screens.clone(),
             ports: live.terminals.clone(),
             status: live.status.clone(),
             parts,
         }
+    }
+
+    fn problem(&self, finding: &Value) -> Problem {
+        let mut problem = problem(finding);
+        problem.ignored = self.ignored.iter().any(|entry| problem.is_written(entry));
+        problem
     }
 
     /// Firmware dims LEDs by switching them, so their brightness is the share of the time since the last look.
@@ -415,6 +435,7 @@ fn problem(finding: &Value) -> Problem {
         parts: texts(&finding["parts"]),
         nets: texts(&finding["nets"]),
         evidence: evidence.map(|e| (text(&e["what"]), text(&e["shows"]))).collect(),
+        ignored: false,
         cause: finding["cause"].as_u64().and_then(|cause| usize::try_from(cause).ok()),
     }
 }
@@ -422,7 +443,6 @@ fn problem(finding: &Value) -> Problem {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn live(now: Ns, lamp: &Value) -> Live {
         let spec = BoardSpec { nets: vec!["A".into(), "B".into()], ..BoardSpec::default() };
@@ -457,5 +477,10 @@ mod tests {
         assert!(!watcher.look(&live(1_000_000_000, &state(2))).looks_like(&b, None), "the clock shows another second");
         assert_eq!((a.volts(0), a.volts(1), a.volts(2)), (Some(3.3), None, None));
         assert_eq!((a.serious().count(), a.problems_at("D1").count(), a.problems_at("D2").count()), (1, 1, 0));
+        // one that somebody ignores is not counted, but it is still there
+        watcher.ignored = vec![a.problems[0].write()];
+        let ignored = watcher.look(&live(1_000_000_000, &state(2)));
+        assert_eq!((ignored.serious().count(), ignored.problems.len()), (0, 1));
+        assert!(ignored.problems[0].ignored && !ignored.looks_like(&a, None));
     }
 }
