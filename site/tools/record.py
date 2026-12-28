@@ -17,9 +17,10 @@ HERE = Path(__file__).resolve().parents[1]
 ROOT = HERE.parent
 PROGRAM = str(Path(sys.argv[1]).resolve())
 PLACE = tempfile.TemporaryDirectory(prefix="boardsim-site-")
-for name in ("config", "run"):
+for name in ("config", "run", "cache", "state"):
     (Path(PLACE.name) / name).mkdir(mode=0o700)
-ENVIRONMENT = os.environ | {"XDG_CONFIG_HOME": f"{PLACE.name}/config", "XDG_RUNTIME_DIR": f"{PLACE.name}/run"}
+ENVIRONMENT = os.environ | {"XDG_CONFIG_HOME": f"{PLACE.name}/config", "XDG_RUNTIME_DIR": f"{PLACE.name}/run",
+                            "XDG_CACHE_HOME": f"{PLACE.name}/cache", "XDG_STATE_HOME": f"{PLACE.name}/state"}
 ICE = "boards/icebreaker"
 EXAMPLES = ROOT / ".ref/firmware/icebreaker"
 

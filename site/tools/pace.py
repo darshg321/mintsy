@@ -39,9 +39,10 @@ def main():
     file = HERE / "data/pace.json"
     paces = json.loads(file.read_text()) if file.exists() else {}
     with tempfile.TemporaryDirectory(prefix="boardsim-pace-") as place:
-        for name in ("config", "run"):
+        for name in ("config", "run", "cache", "state"):
             (Path(place) / name).mkdir(mode=0o700)
-        environment = os.environ | {"XDG_CONFIG_HOME": f"{place}/config", "XDG_RUNTIME_DIR": f"{place}/run"}
+        environment = os.environ | {"XDG_CONFIG_HOME": f"{place}/config", "XDG_RUNTIME_DIR": f"{place}/run",
+                                    "XDG_CACHE_HOME": f"{place}/cache", "XDG_STATE_HOME": f"{place}/state"}
 
         def boardsim(*words):
             done = subprocess.run([PROGRAM, *map(str, words)], cwd=ROOT, env=environment, capture_output=True, text=True, timeout=1200)
