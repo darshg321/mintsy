@@ -439,14 +439,14 @@ mod tests {
 
     #[test]
     fn a_figure_may_stand_alone() {
-        let entry = |rules: &str| Entry::parse(&format!("name = \"X\"\nmodel = \"Ldo\"\n[rules]\n{rules}\n"), "x/part.toml");
+        let entry = |rules: &str| Entry::parse(&format!("name = \"X\"\ndescription = \"Y\"\nstatus = \"assumed\"\nmodel = \"Ldo\"\n[rules]\n{rules}\n"), "x/part.toml");
         let read =
             entry("volts = 3.3\nsteps = 4\nsupply = [1.8, 5.5]\nvin_max = { value = 6, page = 3, quote = \"6 V\" }").unwrap();
         let value = |name: &str| read.rules[name].value.clone();
         assert_eq!((value("volts"), value("steps"), value("supply")), (3.3.into(), 4.into(), serde_json::json!([1.8, 5.5])));
         assert_eq!((read.rules["volts"].page, read.rules["vin_max"].page), (None, Some(3)));
         // a mistake is named, with its line
-        for (rules, line, says) in [("volts = { page = 3 }", 4, "value"), ("a = 1\nvolts = { value = 3, pages = 3 }", 5, "pages")]
+        for (rules, line, says) in [("volts = { page = 3 }", 6, "value"), ("a = 1\nvolts = { value = 3, pages = 3 }", 7, "pages")]
         {
             let problem = entry(rules).unwrap_err();
             assert!(problem.line == line && problem.message.contains(says), "{problem}");

@@ -128,7 +128,7 @@ try {
     await browser.pause(300);
     await browser.key("a", { code: "KeyA", modifiers: 2 });
     await browser.pause(300);
-    const entry = `name = "XQ9200"\ndescription = "Regulator"\nmodel = "Ldo"\n[rules]\nvolts = 3.3\ndropout = 0.25\nvin_min = 2.5\nvin_max = 6.0
+    const entry = `name = "XQ9200"\ndescription = "Regulator"\nstatus = "assumed"\nmodel = "Ldo"\n[rules]\nvolts = 3.3\ndropout = 0.25\nvin_min = 2.5\nvin_max = 6.0
 [[package]]\nfootprint = ["*SOT-23-5*"]\n[package.pads]\n1 = "IN"\n2 = "GND"\n3 = "EN"\n4 = "NC"\n5 = "OUT"\n[[match]]\nwhen = [{ id = ["XQ9200*"] }]\n`;
     await browser.run(`{
       const data = new DataTransfer();
