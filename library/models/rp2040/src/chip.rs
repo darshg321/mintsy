@@ -95,8 +95,8 @@ impl Rp2040 {
         let name = spec.reference.clone();
         let empty = Fabric::new(&board::BoardSpec::default(), |_| None)?;
         let mut soc = Soc::new(Box::new(empty), part, name.clone());
-        for pad in 0..30 {
-            soc.gpio.pins[pad] = board.pin_of(part, &format!("GPIO{pad}"));
+        for (pad, pin) in soc.gpio.pins.iter_mut().take(30).enumerate() {
+            *pin = board.pin_of(part, &format!("GPIO{pad}"));
         }
         for (line, role) in ["QSPI_SCLK", "QSPI_SS", "QSPI_SD0", "QSPI_SD1", "QSPI_SD2", "QSPI_SD3"].into_iter().enumerate() {
             soc.gpio.pins[QSPI + line] = board.pin_of(part, role);

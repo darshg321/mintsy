@@ -4,6 +4,8 @@
 //! Time inside is counted in cycles of clk_sys (`time`). `soc` holds the parts together and has the address map, `chip` is the part
 //! on the board. Each peripheral is a file: its state, and its registers as methods of `Soc`, because most of them reach
 //! pins, interrupts or the DMA.
+#![allow(clippy::doc_markdown)] // names of registers and signals, as the datasheet writes them
+#![allow(clippy::verbose_bit_mask)] // register fields read better as masks
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 mod adc;
 mod chip;

@@ -588,7 +588,7 @@ impl Soc {
         }
         let now = self.now;
         Some(match block {
-            0 | 1 | 3 | 4 | 12 | 25 | 27 => self.system_read(block, offset)?,
+            0 | 1 | 3 | 4 | 12 | 25 | 27 => self.system_read(block, offset),
             2 => self.clocks.read(offset),
             5 => self.io_read(false, offset),
             6 => self.io_read(true, offset),
@@ -619,7 +619,7 @@ impl Soc {
         }
         let now = self.now;
         match block {
-            0 | 1 | 3 | 4 | 12 | 25 | 27 => self.system_write(block, offset, value)?,
+            0 | 1 | 3 | 4 | 12 | 25 | 27 => self.system_write(block, offset, value),
             2 => {
                 let change = self.clocks.write(offset, value);
                 self.clocks_changed(change);
@@ -736,7 +736,7 @@ fn combine(old: Option<u32>, value: u32, alias: u32) -> u32 {
 fn unstriped(address: u32) -> Option<u32> {
     let offset = address & 0xF_FFFF;
     let (bank, within) = (offset >> 16, offset & 0xFFFF);
-    (bank < 4).then(|| 0x2000_0000 | (within & !3) << 2 | bank << 2 | within & 3)
+    (bank < 4).then_some(0x2000_0000 | (within & !3) << 2 | bank << 2 | within & 3)
 }
 
 fn narrow(word: u32, address: u32, width: Width) -> u32 {

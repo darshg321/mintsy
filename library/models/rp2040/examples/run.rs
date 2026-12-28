@@ -174,10 +174,11 @@ fn main() {
         }
         if let Some(port) = chip.usb() {
             terminal.look(port);
-            if step == ms * 2 && !send.is_empty() {
-                if let Some(out) = terminal.out {
-                    println!("sent {} bytes", port.bulk_out(out, send.as_bytes()));
-                }
+            if step == ms * 2
+                && !send.is_empty()
+                && let Some(out) = terminal.out
+            {
+                println!("sent {} bytes", port.bulk_out(out, send.as_bytes()));
             }
         }
     }

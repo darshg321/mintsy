@@ -123,15 +123,14 @@ impl Soc {
         let baud = self.uart_baud(index);
         let (now, hz) = (self.now, self.line.hz());
         let uart = &mut self.uart[index];
-        if uart.sending.is_none() && uart.ctrl & (UARTEN | TXE) == UARTEN | TXE && baud > 0 {
-            if let Some(value) = uart.tx.pop_front() {
-                let length = uart.character(value, baud).duration();
-                let cycles = (u128::from(length) * u128::from(hz) / 1_000_000_000) as Cycles;
-                uart.sending = Some((value, now + cycles.max(1)));
-                // the level is passed on the way down (4.2.6.3)
-                if uart.tx.len() == uart.level(uart.levels) || uart.line & FEN == 0 {
-                    uart.raised |= TX;
-                }
+        let may_send = uart.sending.is_none() && uart.ctrl & (UARTEN | TXE) == UARTEN | TXE && baud > 0;
+        if may_send && let Some(value) = uart.tx.pop_front() {
+            let length = uart.character(value, baud).duration();
+            let cycles = (u128::from(length) * u128::from(hz) / 1_000_000_000) as Cycles;
+            uart.sending = Some((value, now + cycles.max(1)));
+            // the level is passed on the way down (4.2.6.3)
+            if uart.tx.len() == uart.level(uart.levels) || uart.line & FEN == 0 {
+                uart.raised |= TX;
             }
         }
         self.uart_schedule(index);

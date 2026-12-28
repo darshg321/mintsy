@@ -103,9 +103,9 @@ impl System {
 
 impl Soc {
     /// SYSINFO 0, SYSCFG 1, RESETS 3, PSM 4, BUSCTRL 12, VREG_AND_CHIP_RESET 25, TBMAN 27.
-    pub(crate) fn system_read(&mut self, block: u32, offset: u32) -> Option<u32> {
+    pub(crate) fn system_read(&mut self, block: u32, offset: u32) -> u32 {
         let system = &self.system;
-        Some(match (block, offset) {
+        match (block, offset) {
             // revision 2 (B2), part 2, Raspberry Pi
             (0, 0x00) => 0x2000_2927,
             (0, 0x04) => 2, // PLATFORM: ASIC
@@ -128,10 +128,10 @@ impl Soc {
             (25, 0x08) => system.chip_reset,
             (27, 0x00) => 1,
             _ => 0,
-        })
+        }
     }
 
-    pub(crate) fn system_write(&mut self, block: u32, offset: u32, value: u32) -> Option<()> {
+    pub(crate) fn system_write(&mut self, block: u32, offset: u32, value: u32) {
         let system = &mut self.system;
         match (block, offset) {
             (1, 0x00..=0x18) => system.syscfg[(offset / 4) as usize] = value,
@@ -163,7 +163,6 @@ impl Soc {
             (25, 0x08) => system.chip_reset = system.chip_reset & !(value & (1 << 24)) | value & (1 << 24),
             _ => {}
         }
-        Some(())
     }
 }
 
