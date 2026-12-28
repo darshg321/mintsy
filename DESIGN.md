@@ -970,7 +970,8 @@ fabric a `board::Copper`, worked out on a thread of its own and kept in `~/.cach
 - **An input** switches in the middle between its two limits with 0.2 V of hysteresis and does not see pulses under 1 ns (`copper::Input`). That is a usual chip, not the worst one of the data sheet.
 - **Transfers in one piece** (`transfer.rs`). For each kind (pins, clock, mode, data lines) the clock is played through the wires once. The result says which bit is on the wire at each clock that the chip sees, and which of the
   chip's bits the master takes. If that is not one for one, bytes are put together from it: a clock that rings gives the chip a byte for every eight clocks it sees. UART characters and I2C bytes: ones (or zeros)
-  that come later than the middle of a bit are lost. Clocks that run by themselves arrive with the number of periods that a listener sees.
+  that come later than the middle of a bit are lost. What was worked out is kept under all that it
+  depends on, how strongly the pins drive and who pulls among it: many a program clocks a chip before its pins are set up. Clocks that run by themselves arrive with the number of periods that a listener sees.
 - **Supplies** (`rails.rs`). A supply net is a linear network of regulator, capacitors as mounted, copper, and chips with their die. It is on top of the solver, which has the voltages at rest. When a chip takes another current
   it is advanced, and if no chip can come near its limit that was all. Otherwise the dip is shown to `rail_ok` (power on or off), `Fabric::volts` and `Fabric::lowest_volts` (for processors, which look at their supply every half millisecond), at the
   moment it is deepest and until it is over; never to the solver. A chip's current changes within 0.1 µs. `Fabric::volts_now` is what a converter samples: with every dip and the ripple of switching regulators.

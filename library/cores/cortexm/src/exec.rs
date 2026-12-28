@@ -400,7 +400,7 @@ impl<A: Arch> Cpu<A> {
             Undecoded => {
                 if A::V6M {
                     while let Some(line) = mem.missing_code(pc) {
-                        if let Some(held) = self.held(bus, self.now(*local)) {
+                        if let Some(held) = Self::held(bus, self.now(*local)) {
                             fault!(held);
                         }
                         let cycles = bus.fetch(mem, line, self.now(*local));
@@ -797,7 +797,7 @@ impl<A: Arch> Cpu<A> {
             }
             Sev => {
                 if A::V6M
-                    && let Some(held) = self.held(bus, self.now(*local))
+                    && let Some(held) = Self::held(bus, self.now(*local))
                 {
                     fault!(held);
                 }

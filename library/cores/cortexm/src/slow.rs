@@ -288,7 +288,7 @@ impl<A: Arch> Cpu<A> {
             return Err(Fault::Unaligned(address));
         }
         if A::V6M
-            && let Some(held) = self.held(bus, now)
+            && let Some(held) = Self::held(bus, now)
         {
             return Err(held);
         }
@@ -317,7 +317,7 @@ impl<A: Arch> Cpu<A> {
             return Err(Fault::Unaligned(address));
         }
         if A::V6M
-            && let Some(held) = self.held(bus, now)
+            && let Some(held) = Self::held(bus, now)
         {
             return Err(held);
         }
@@ -419,7 +419,7 @@ impl<A: Arch> Cpu<A> {
 impl<A: Arch> Cpu<A> {
     /// Whether the bus is somebody else's in this cycle, as the "fault" that ends the instruction before it did anything.
     #[inline]
-    pub(crate) fn held<B: Bus>(&self, bus: &B, now: Cycles) -> Option<Fault> {
+    pub(crate) fn held<B: Bus>(bus: &B, now: Cycles) -> Option<Fault> {
         (now >= bus.held_from()).then_some(Fault::Held(now))
     }
     /// A read that plain memory did not answer: the value and the cycles beyond the first.
@@ -435,7 +435,7 @@ impl<A: Arch> Cpu<A> {
         if let Some(value) = mem.lines.load(address, width.bytes() as usize) {
             return Ok((value, 1));
         }
-        if let Some(held) = self.held(bus, now).filter(|_| !is_private(address)) {
+        if let Some(held) = Self::held(bus, now).filter(|_| !is_private(address)) {
             return Err(held);
         }
         let value = self.read_slow(mem, bus, address, width, now)?;
@@ -461,7 +461,7 @@ impl<A: Arch> Cpu<A> {
         value: u32,
         now: Cycles,
     ) -> Result<Cycles, Fault> {
-        if let Some(held) = self.held(bus, now).filter(|_| !is_private(address)) {
+        if let Some(held) = Self::held(bus, now).filter(|_| !is_private(address)) {
             return Err(held);
         }
         self.idle.spoil();
