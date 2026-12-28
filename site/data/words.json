@@ -274,7 +274,7 @@
  {
   "name": "review",
   "about": "Judge the layout: can a maker make it and at what extra cost, what matters on this board and what of the usual advice does not, each with the number that decides",
-  "usage": "boardsim review [--board BOARD] [--maker MAKER] [--faults FAULTS]... [--area AREA]... [--report REPORT] [--full]",
+  "usage": "boardsim review [--board BOARD] [--maker MAKER] [--faults FAULTS]... [--area AREA]... [--amps AMPS]... [--report REPORT] [--full]",
   "arguments": [
    [
     "board",
@@ -291,6 +291,10 @@
    [
     "area",
     "only these: supplies, heat, signals, radiation, radio, crystals, analog, protection, voltage, mechanics, test, assembly, making"
+   ],
+   [
+    "amps",
+    "what a part takes or a net carries where nobody knows it: \"U2=4\", \"U2:/5V=300mA\" at one of its supplies, \"/5V=2\"; \"U2=\" forgets it. The project of a running board keeps it"
    ],
    [
     "report",
@@ -591,7 +595,7 @@
  {
   "name": "hold",
   "about": "Press a push button and keep it down until `release`, for example to press another one meanwhile",
-  "usage": "boardsim hold PART [--react REACT]",
+  "usage": "boardsim hold PART [--react REACT] [--least LEAST]",
   "arguments": [
    [
     "part",
@@ -600,13 +604,17 @@
    [
     "react",
     "milliseconds the board gets to react before the answer, 200 otherwise; with 0 no time passes"
+   ],
+   [
+    "least",
+    "milliseconds since the button was moved last, if fewer have passed: for a hand that is quicker than the board; 0 otherwise"
    ]
   ]
  },
  {
   "name": "release",
   "about": "Let a held button go",
-  "usage": "boardsim release PART [--react REACT]",
+  "usage": "boardsim release PART [--react REACT] [--least LEAST]",
   "arguments": [
    [
     "part",
@@ -615,6 +623,10 @@
    [
     "react",
     "milliseconds the board gets to react before the answer, 200 otherwise; with 0 no time passes"
+   ],
+   [
+    "least",
+    "milliseconds since the button was moved last, if fewer have passed: for a hand that is quicker than the board; 0 otherwise"
    ]
   ]
  },
@@ -639,8 +651,8 @@
  },
  {
   "name": "plug",
-  "about": "Put a cable, battery, card or module into its connector while the board runs; with `model`, something new",
-  "usage": "boardsim plug PART [--model MODEL] [--wires WIRES]... [--params PARAMS]... [--called CALLED] [--react REACT]",
+  "about": "Put a cable, supply, battery, card or module into its connector while the board runs; with `model`, something new",
+  "usage": "boardsim plug PART [--model MODEL] [--at AT] [--wires WIRES]... [--params PARAMS]... [--called CALLED] [--react REACT]",
   "arguments": [
    [
     "part",
@@ -649,6 +661,10 @@
    [
     "model",
     "something new: what it is; `plugs` lists the models. The board starts again with it"
+   ],
+   [
+    "at",
+    "something new: the connector it goes into. Contacts that are called alike meet, `wires` says the others"
    ],
    [
     "wires",
@@ -686,8 +702,17 @@
  {
   "name": "plugs",
   "about": "What is plugged in or fits, and what else there is to plug in",
-  "usage": "boardsim plugs",
-  "arguments": []
+  "usage": "boardsim plugs [--at AT] [--model MODEL]",
+  "arguments": [
+   [
+    "at",
+    "a connector: its pins, and what could go in there"
+   ],
+   [
+    "model",
+    "with `at`: which of its contacts would meet which pin"
+   ]
+  ]
  },
  {
   "name": "fault",
@@ -714,6 +739,33 @@
    [
     "fault",
     "which one; all otherwise"
+   ]
+  ]
+ },
+ {
+  "name": "value",
+  "about": "Say what a part is where the drawing does not, like the frequency of a crystal, and switch the board on again; the KiCad files stay as they are",
+  "usage": "boardsim value PART [--value VALUE] [--figures FIGURES]... [--fitted] [--as_drawn]",
+  "arguments": [
+   [
+    "part",
+    "reference of a part or plug, like U1"
+   ],
+   [
+    "value",
+    "as it would be written on the schematic: 12MHz, 4k7, 100n. Without anything: what is known now"
+   ],
+   [
+    "figures",
+    "figures that no value says, by the names in the answer: {\"volts_max\": 16}"
+   ],
+   [
+    "fitted",
+    "whether it is on the board at all, whatever the drawing says"
+   ],
+   [
+    "as_drawn",
+    "forget what was said here"
    ]
   ]
  },
@@ -909,7 +961,7 @@
  {
   "name": "serial write",
   "about": "Send a line to the board",
-  "usage": "boardsim serial write TEXT [--port PORT] [--raw]",
+  "usage": "boardsim serial write TEXT [--port PORT] [--raw] [--end END]",
   "arguments": [
    [
     "text",
@@ -922,6 +974,10 @@
    [
     "raw",
     "add no line end"
+   ],
+   [
+    "end",
+    "what ends the line, lf otherwise; the prompt of MicroPython and most command lines want cr (lf, cr, crlf)"
    ]
   ]
  },
@@ -1150,13 +1206,40 @@
   ]
  },
  {
+  "name": "parts edit",
+  "about": "The text of an entry, with what is wrong and what is missing in it; with `text`, writes it first",
+  "usage": "boardsim parts edit ENTRY [--text TEXT] [--into INTO]",
+  "arguments": [
+   [
+    "entry",
+    "its name from `parts search`; one that belongs to the program gets one of your own in its place"
+   ],
+   [
+    "text",
+    "all of part.toml as it is to be; `parts guide entry` explains it"
+   ],
+   [
+    "into",
+    "the library folder that is meant; ~/.config/boardsim/library otherwise"
+   ]
+  ]
+ },
+ {
   "name": "parts models",
   "about": "What can simulate a part, with pins and the figures an entry has to give",
-  "usage": "boardsim parts models [--like LIKE]",
+  "usage": "boardsim parts models [--like LIKE] [--part PART] [--board BOARD]",
   "arguments": [
    [
     "like",
     "only those with this in their name; the others are shown by name only"
+   ],
+   [
+    "part",
+    "for this part of `board`: those first that know its pins"
+   ],
+   [
+    "board",
+    "the board that the part is on, as for `load`"
    ]
   ]
  },

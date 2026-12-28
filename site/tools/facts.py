@@ -22,6 +22,14 @@ def words(number):
     return names[number] if number < len(names) else str(number)
 
 
+def slower(times):
+    """How many times slower, no finer than it can be measured."""
+    if times < 1.4:
+        return "hardly slower" if times < 1.15 else "a little slower"
+    step = 1 if times < 12 else 5 if times < 100 else 10 ** (len(str(int(times))) - 1)
+    return f"about {words(round(times / step) * step)} times slower"
+
+
 def all(root, here):
     settings = tomllib.loads((here / "site.toml").read_text())
     facts = dict(settings["words"]) | dict(settings["switches"])
@@ -36,6 +44,13 @@ def all(root, here):
     facts["version"] = version
     facts["entries"], facts["root"], facts["here"] = entries, root, here
     facts["commands"] = len(read(here / "data/table.json", []))
+    # How fast boards ran on a quiet laptop, from tools/pace.py: as a figure, and for slow ones how many times slower than real.
+    for name, pace in read(here / "data/pace.json", {}).items():
+        name = name.replace("-", "_")
+        facts[f"pace_{name}"] = f"{pace:.1f}" if pace < 10 else f"{pace:.0f}"
+        facts[f"slower_{name}"] = slower(1 / pace)
+    others = read(here / "data/others.json", {})
+    facts["others"], facts["others_good"] = len(others), sum(others.values())
     # Packages and the online version are there only after somebody has built them.
     packages = {}
     folder = Path(os.environ.get("PACKAGES", root / ".tools/linux/out"))

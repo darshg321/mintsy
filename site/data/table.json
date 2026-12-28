@@ -394,6 +394,13 @@
   "inputSchema": {
    "additionalProperties": false,
    "properties": {
+    "amps": {
+     "description": "what a part takes or a net carries where nobody knows it: \"U2=4\", \"U2:/5V=300mA\" at one of its supplies, \"/5V=2\"; \"U2=\" forgets it. The project of a running board keeps it",
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
     "area": {
      "description": "only these: supplies, heat, signals, radiation, radio, crystals, analog, protection, voltage, mechanics, test, assembly, making",
      "items": {
@@ -840,6 +847,10 @@
   "inputSchema": {
    "additionalProperties": false,
    "properties": {
+    "least": {
+     "description": "milliseconds since the button was moved last, if fewer have passed: for a hand that is quicker than the board; 0 otherwise",
+     "type": "number"
+    },
     "part": {
      "description": "reference of a part or plug, like U1",
      "type": "string"
@@ -861,6 +872,10 @@
   "inputSchema": {
    "additionalProperties": false,
    "properties": {
+    "least": {
+     "description": "milliseconds since the button was moved last, if fewer have passed: for a hand that is quicker than the board; 0 otherwise",
+     "type": "number"
+    },
     "part": {
      "description": "reference of a part or plug, like U1",
      "type": "string"
@@ -902,10 +917,14 @@
   "name": "switch"
  },
  {
-  "description": "Put a cable, battery, card or module into its connector while the board runs; with `model`, something new",
+  "description": "Put a cable, supply, battery, card or module into its connector while the board runs; with `model`, something new",
   "inputSchema": {
    "additionalProperties": false,
    "properties": {
+    "at": {
+     "description": "something new: the connector it goes into. Contacts that are called alike meet, `wires` says the others",
+     "type": "string"
+    },
     "called": {
      "description": "something new: what it is called, like Bench supply",
      "type": "string"
@@ -963,7 +982,16 @@
   "description": "What is plugged in or fits, and what else there is to plug in",
   "inputSchema": {
    "additionalProperties": false,
-   "properties": {},
+   "properties": {
+    "at": {
+     "description": "a connector: its pins, and what could go in there",
+     "type": "string"
+    },
+    "model": {
+     "description": "with `at`: which of its contacts would meet which pin",
+     "type": "string"
+    }
+   },
    "required": [],
    "type": "object"
   },
@@ -1010,6 +1038,38 @@
    "type": "object"
   },
   "name": "repair"
+ },
+ {
+  "description": "Say what a part is where the drawing does not, like the frequency of a crystal, and switch the board on again; the KiCad files stay as they are",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "as_drawn": {
+     "description": "forget what was said here",
+     "type": "boolean"
+    },
+    "figures": {
+     "description": "figures that no value says, by the names in the answer: {\"volts_max\": 16}",
+     "type": "object"
+    },
+    "fitted": {
+     "description": "whether it is on the board at all, whatever the drawing says",
+     "type": "boolean"
+    },
+    "part": {
+     "description": "reference of a part or plug, like U1",
+     "type": "string"
+    },
+    "value": {
+     "description": "as it would be written on the schematic: 12MHz, 4k7, 100n. Without anything: what is known now"
+    }
+   },
+   "required": [
+    "part"
+   ],
+   "type": "object"
+  },
+  "name": "value"
  },
  {
   "description": "Whether the copper of the layout takes part: edges that take time, ring and couple, supplies that sag",
@@ -1281,6 +1341,15 @@
   "inputSchema": {
    "additionalProperties": false,
    "properties": {
+    "end": {
+     "description": "what ends the line, lf otherwise; the prompt of MicroPython and most command lines want cr",
+     "enum": [
+      "lf",
+      "cr",
+      "crlf"
+     ],
+     "type": "string"
+    },
     "port": {
      "description": "which serial port: its number, or a part of its name; needed if several are open",
      "type": "string"
@@ -1597,12 +1666,45 @@
   "name": "parts_check"
  },
  {
+  "description": "The text of an entry, with what is wrong and what is missing in it; with `text`, writes it first",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "entry": {
+     "description": "its name from `parts search`; one that belongs to the program gets one of your own in its place",
+     "type": "string"
+    },
+    "into": {
+     "description": "the library folder that is meant; ~/.config/boardsim/library otherwise",
+     "type": "string"
+    },
+    "text": {
+     "description": "all of part.toml as it is to be; `parts guide entry` explains it",
+     "type": "string"
+    }
+   },
+   "required": [
+    "entry"
+   ],
+   "type": "object"
+  },
+  "name": "parts_edit"
+ },
+ {
   "description": "What can simulate a part, with pins and the figures an entry has to give",
   "inputSchema": {
    "additionalProperties": false,
    "properties": {
+    "board": {
+     "description": "the board that the part is on, as for `load`",
+     "type": "string"
+    },
     "like": {
      "description": "only those with this in their name; the others are shown by name only",
+     "type": "string"
+    },
+    "part": {
+     "description": "for this part of `board`: those first that know its pins",
      "type": "string"
     }
    },

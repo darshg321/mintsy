@@ -1,5 +1,5 @@
 title: Library
-about: Every part in the library of boardsim is written from its datasheet, and every figure says which page it is from and what is printed there.
+about: The parts that boardsim knows, what an entry looks like, and how its figures are compared with the page of the datasheet that they are from.
 ---
 <header class="top wide"><h1>The library</h1>
 <p class="lead">{{parts}} entries, from resistors to processors. An entry is a short text file that says what the part is, which pads it has, and what it stands and draws. A figure that is from a document says which one, and where.</p></header>
@@ -18,11 +18,11 @@ about: Every part in the library of boardsim is written from its datasheet, and 
 </div></section>
 
 <section><h2>A part that is missing</h2><div>
-<p>The board still runs, and boardsim says what is not there. <code>parts new</code> makes the entry from the symbol in your schematic, with the pads filled in. If something in the library behaves like it, a few lines are enough. If not, its behaviour is a small program in Rust that sees pins, buses and time, and nothing else. A mistake in it costs you that part and not the board.</p>
+<p>The board still runs, and boardsim says what is not there. <code>parts new</code> makes the entry from the symbol in your schematic, with the pads filled in. If something in the library behaves like it, a few lines are enough. If not, its behaviour is a small program in Rust that sees pins, buses and time, and nothing else. A mistake in it costs you that part and not the board, but in the browser it ends the simulation.</p>
 <p><a class="more" href="@/docs/parts.html">Adding a part</a></p>
 </div></section>
 </article>
 
 <section class="wide shelf"><h2>What is in it</h2>
-<p class="quiet">Names link to the datasheet at its maker, where the entry has one.</p>
+<p class="quiet">Names link to the datasheet at its maker, where the entry has one. Makers move their files now and then; the entry has the number of the document as well.</p>
 <x-part name="shelf"/></section>

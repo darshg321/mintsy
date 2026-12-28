@@ -9,11 +9,20 @@ In the app it is the tab "Review" in the dock below. Each remark has its places 
 
 ## What an answer says
 
-- **decision**: whether the board can be ordered from this maker, and with which risks or extra cost
+- **decision**: whether the board can be ordered from this maker, with which risks or extra cost, or that not enough is known to say so
 - **remarks**, worst first: what was found, the number, the limit or the reason, and the places
 - **not here**: advice that is often given and does not matter on this board, with the reason
 - **fine**: what was looked at and is good
 - **not judged**: what the review could not know, for example because the file has no stackup
+- **unknown currents**: parts whose datasheet or entry does not say what they draw, with the current that the copper to them can carry
+
+## Currents that you know
+
+```
+boardsim review my-board --amps U2=4 --amps U2:/5V=300mA
+```
+
+says what a part takes, in all or at one of its supplies. A whole net is `--amps /5V=2`. In the app there is a field for each of them in the review. The project keeps it, and `--amps U2=` forgets it.
 
 ## Only some of it
 
@@ -21,7 +30,7 @@ In the app it is the tab "Review" in the dock below. Each remark has its places 
 boardsim review my-board --area supplies --area radiation
 ```
 
-The areas are supplies, heat, signals, radiation, radio, crystals, analog, protection, voltage, mechanics, test, assembly and making.
+Then there is no verdict on the board, only on these. The areas are supplies, heat, signals, radiation, radio, crystals, analog, protection, voltage, mechanics, test, assembly and making.
 
 ## Another maker
 

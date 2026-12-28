@@ -5,7 +5,6 @@
 own_boards = false
 # The LumenPnP motherboard shows names and a logo that belong to Opulo. Only after they were asked.
 lumenpnp = false
-icepi = false
 
 [words]
 about = "Runs KiCad boards with their real firmware, without the hardware."

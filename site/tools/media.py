@@ -61,6 +61,8 @@ SHOTS = {
     },
     "demo": {"board": DEMO, "size": WIDE, "steps": ["wait:2.5"]},
 }
+# With a sketch: an Arduino that has only its boot loader runs into the empty flash, here as on a desk, and that is a finding.
+SHOTS["board-nano"] = {"board": "boards/nano", "size": "860x560", "steps": ['do:program {"processor":"IC3","file":".tools/avr/e2e/uno/avr_serial.ino.hex"}', "wait:3"]}
 # One portrait of every board in data/boards.json.
 for board in json.loads((HERE / "data/boards.json").read_text()):
     SHOTS.setdefault(board["picture"], {"board": f"boards/{board['folder']}", "size": "860x560", "steps": ["wait:3"]})

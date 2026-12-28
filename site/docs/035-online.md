@@ -15,6 +15,12 @@ A part that the library does not have can be described in the page, as in the ap
 
 In the storage of your browser, on this computer. If you clear the data of the site, they are gone. Download a project from the menu to keep it: you get a zip file. Unpacked, the installed app opens it as it is, and dropped on the page it is a project there again.
 
+## What it needs
+
+A browser with WebGL 2, which means every one of the last years on a computer whose graphics work. Without a graphics chip it still draws, but slowly. It was tested in Chrome; Firefox and Safari were not tried from beginning to end.
+
+A page that did not come over https keeps nothing. The page says so.
+
 ## What it cannot do
 
 - plug the board into your computer, so that other programs find it

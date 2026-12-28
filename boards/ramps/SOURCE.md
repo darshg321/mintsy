@@ -8,7 +8,7 @@ three thermistors, six end switches. Redrawn in KiCad from the original by Matth
 - Folder: ramps
 - Files: /RAMPS_1-41.kicad_pcb /RAMPS_1-41.sch /RAMPS_1-41.pro /README.md
 - Upgrade: RAMPS_1-41.kicad_pcb
-- Licence: the repository names none; RAMPS itself is free under the GPL (https://reprap.org/wiki/RAMPS_1.4)
+- Licence: GPL 3 or later, as the manual of RAMPS says that lies in the repository, and https://reprap.org/wiki/RAMPS_1.4. For the drawing in KiCad the repository names none of its own
 
 `tools/fetch-board.sh ramps` fetches it into `.ref/boards`; nothing of it is kept in this repository. The files are of KiCad 5, so the script has `kicad-cli`
 bring the board to the present format. Only the board is used: there are no pins with functions, the pads are called after them.
