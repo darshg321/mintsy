@@ -2,3 +2,7 @@
 boardsim: package-contains-documentation-outside-usr-share-doc
 # the rule is about a virtual port that every computer has, not about a device that a software centre could offer this for
 boardsim: appstream-metadata-missing-modalias-provide
+# the program of the example board, for the processor on that board
+boardsim: binary-from-other-architecture [usr/lib/boardsim/examples/*]
+boardsim: statically-linked-binary [usr/lib/boardsim/examples/*]
+boardsim: unstripped-binary-or-object [usr/lib/boardsim/examples/*]
