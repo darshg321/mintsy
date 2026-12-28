@@ -169,6 +169,15 @@ fn state_view_memories_and_records() {
     assert_eq!(project.memories().keys().collect::<Vec<_>>(), ["SD1", "U4"]);
     project.forget_memory(Some("U4")).unwrap();
     assert_eq!(project.memories().len(), 1);
+    // the flash and the program of a module lie beside the others, not in a folder of its own
+    let disk = Writer::new();
+    disk.write(project.memory_file("U5/U3", RAW), vec![7; 100]);
+    drop(disk);
+    assert_eq!(project.memories().keys().collect::<Vec<_>>(), ["SD1", "U5/U3"]);
+    let program = project.keep_program("U5/U1", &own.schematic()).unwrap();
+    assert_eq!(program.parent(), project.keep_program("U1", &own.schematic()).unwrap().parent());
+    project.clear_programs(&[]);
+    assert!(!program.exists());
 
     let run = Run { when: "2026-12-28 01:15:30".into(), seconds: 1.5, errors: 2, ..Run::default() };
     fs::create_dir_all(own.at("one/runs")).unwrap();

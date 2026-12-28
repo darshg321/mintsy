@@ -4,7 +4,7 @@ use crate::files::{self, Shelf};
 use crate::http::{Request, Response, reader};
 use crate::{callers, events, serial_socket};
 use control::commands::{all, png};
-use control::{Desk, Kind, Live};
+use control::{Desk, Drawn, Kind, Live};
 use serde_json::{Map, Value, json};
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, TcpListener, TcpStream};
@@ -248,7 +248,7 @@ impl Site {
                 Ok(board) => Response::ok(JSON, board.to_string()),
                 Err(error) => Response::error(500, &error),
             },
-            "/drawing.json" => match self.drawing(&live.drawn.pcb) {
+            "/drawing.json" => match self.drawing(&live.drawn) {
                 Ok(drawing) => Response::ok(JSON, drawing.as_slice()),
                 Err(error) => Response::error(404, &error),
             },
@@ -266,13 +266,14 @@ impl Site {
     }
 
     /// Drawn when somebody asks for it first. Whoever comes meanwhile waits.
-    fn drawing(&self, pcb: &Path) -> Result<Arc<Vec<u8>>, String> {
-        let version = version(pcb);
+    fn drawing(&self, files: &Drawn) -> Result<Arc<Vec<u8>>, String> {
+        let version = version(files);
         let mut known = self.drawing.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((_, drawing)) = known.as_ref().filter(|(old, _)| *old == version) {
             return Ok(drawing.clone());
         }
-        let drawing = kicad::draw(pcb).map_err(|error| format!("{error:#}"))?;
+        let mut drawing = kicad::draw(&files.pcb).map_err(|error| format!("{error:#}"))?;
+        drawing.add_inner(&files.inner);
         let drawing = Arc::new(serde_json::to_vec(&drawing).map_err(|error| error.to_string())?);
         *known = Some((version, drawing.clone()));
         Ok(drawing)
@@ -284,7 +285,7 @@ impl Site {
         let (mut about, mut settings, mut controls) = (ask("board")?, ask("settings")?, ask("controls")?);
         Ok(json!({
             "name": name, "board": format!("{name} {}", live.generation), "spec": *live.spec, "merged": live.drawn.merged_nets,
-            "drawn": version(&live.drawn.pcb), "settings": settings["settings"].take(), "controls": controls["controls"].take(),
+            "drawn": version(&live.drawn), "settings": settings["settings"].take(), "controls": controls["controls"].take(),
             "plugs": controls["plugs"].take(), "supplies": about["supplies"].take(), "lacks": about["library_lacks"].take(),
             "simulated": about["simulated"].take(), "programs": about["programs"].take(), "next": about["next"].take(),
         }))
@@ -304,11 +305,12 @@ impl Site {
     }
 }
 
-/// Changes when the board file is another one, or was saved again.
-fn version(pcb: &Path) -> String {
-    let changed = std::fs::metadata(pcb).and_then(|meta| meta.modified()).ok();
+/// Changes when the board file is another one or was saved again, and when parts of modules come or go.
+fn version(files: &Drawn) -> String {
+    let changed = std::fs::metadata(&files.pcb).and_then(|meta| meta.modified()).ok();
     let changed = changed.and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok()).unwrap_or_default();
-    format!("{} {}", pcb.display(), changed.as_millis())
+    let inner: Vec<&str> = files.inner.iter().map(|part| part.reference.as_str()).collect();
+    format!("{} {} {}", files.pcb.display(), changed.as_millis(), inner.join(" "))
 }
 
 /// The table of commands, for the page to make forms of. A caller from elsewhere gets those that he may give.

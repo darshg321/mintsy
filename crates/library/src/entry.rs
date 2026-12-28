@@ -197,6 +197,9 @@ pub struct Inside {
     /// Where it sits, in millimetres from the middle of the module, x to the right and y down with pad 1 at the top left.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<[f64; 2]>,
+    /// Its width and height there in millimetres.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<[f64; 2]>,
 }
 
 macro_rules! entry_structs {

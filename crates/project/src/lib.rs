@@ -18,6 +18,8 @@ pub const BOARD: &str = "board.toml";
 const STATE: &str = "state.toml";
 const VIEW: &str = "view.toml";
 const PROGRAMS: &str = "programs";
+/// For the "/" in the name of a part that sits in a module, "U5/U3", which would be a folder.
+const INSIDE: &str = "~";
 const MEMORY: &str = "memory";
 const LOCK: &str = ".running";
 /// Folders below that of the drawings that are looked at for more sheets.
@@ -94,13 +96,13 @@ impl Project {
         for file in disk::list(&self.folder.join(MEMORY)) {
             let is_memory = file.extension().is_some_and(|own| own == RAW || own == IMAGE);
             if let (true, Some(part)) = (is_memory, file.file_stem()) {
-                found.insert(part.to_string_lossy().into_owned(), file);
+                found.insert(part.to_string_lossy().replace(INSIDE, "/"), file);
             }
         }
         found
     }
     pub fn memory_file(&self, part: &str, extension: &str) -> PathBuf {
-        self.folder.join(MEMORY).join(format!("{part}.{extension}"))
+        self.folder.join(MEMORY).join(format!("{}.{extension}", part.replace('/', INSIDE)))
     }
     /// The memory of this part, or of all of them, is as new next time.
     pub fn forget_memory(&self, part: Option<&str>) -> Result {
@@ -111,7 +113,7 @@ impl Project {
     /// Copies a program into the project. Returns the copy.
     pub fn keep_program(&self, processor: &str, file: &Path) -> Result<PathBuf> {
         let name = file.file_name().unwrap_or_default().to_string_lossy();
-        let copy = self.folder.join(PROGRAMS).join(format!("{processor}-{name}"));
+        let copy = self.folder.join(PROGRAMS).join(format!("{}-{name}", processor.replace('/', INSIDE)));
         disk::copy_file(file, &copy)?;
         Ok(copy)
     }

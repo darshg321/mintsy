@@ -4,10 +4,12 @@
 //!
 //! What hangs on a pad of the module is on the net that the pad is on, so a pad that is cut off leaves the inside alone, as it
 //! does on a bench. Nets that never leave the module are called "U5/NAME".
+use crate::drawing::{Drawing, PadDrawing, PartDrawing, Pen, extent, rounded};
+use crate::geometry::Point;
 use crate::identify;
 use crate::netlist::{Component, Pin};
 use crate::wiring::Wiring;
-use anyhow::{Result, bail};
+use anyhow::bail;
 use library::{Inside, Library};
 use std::collections::BTreeMap;
 
@@ -16,9 +18,22 @@ pub(crate) const MARK: char = '/';
 /// The model that such an entry names.
 pub(crate) const MODULE: &str = "Module";
 
+/// Size of a small part that an entry says nothing about: an 0603.
+const SMALL: [f64; 2] = [1.6, 0.8];
+
 /// The module that a part sits in, and its name there.
 pub fn split(reference: &str) -> Option<(&str, &str)> {
     reference.split_once(MARK)
+}
+
+/// What is meant by the name of a module where one of its parts has to be named: that part if it is the only one of
+/// `fitting`, else all that could be meant.
+pub fn meant<'a>(module: &str, fitting: impl Iterator<Item = &'a str>) -> Result<&'a str, Vec<&'a str>> {
+    let of_it = |name: &&str| split(name).is_some_and(|(whole, _)| whole.eq_ignore_ascii_case(module));
+    match fitting.filter(of_it).collect::<Vec<_>>()[..] {
+        [only] => Ok(only),
+        ref several => Err(several.to_vec()),
+    }
 }
 
 /// The parts of the module if the component is one: nothing else has to be read from the library than what recognises it.
@@ -37,8 +52,19 @@ fn parts_of<'a>(library: &'a Library, component: &Component) -> Option<(&'a [Ins
     Some((&entry.inside, pads))
 }
 
-/// Puts the parts of every module on the board beside it.
-pub fn expand(library: &Library, wiring: &mut Wiring) -> Result<()> {
+/// A part of a module that has a place on it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Placed {
+    pub reference: String,
+    pub value: String,
+    /// As `library::Inside::at`.
+    pub at: [f64; 2],
+    pub size: [f64; 2],
+}
+
+/// Puts the parts of every module on the board beside it, and says where they can be seen.
+pub fn expand(library: &Library, wiring: &mut Wiring) -> anyhow::Result<Vec<Placed>> {
+    let mut placed = Vec::new();
     for index in 0..wiring.components.len() {
         let component = wiring.components[index].clone();
         let Some((inside, pads)) = parts_of(library, &component) else { continue };
@@ -74,6 +100,10 @@ pub fn expand(library: &Library, wiring: &mut Wiring) -> Result<()> {
             if wiring.components.iter().any(|other| other.reference == reference) {
                 bail!("{reference} is there twice: the entry of {module} in the library lists it more than once");
             }
+            if let (Some(at), true) = (part.at, component.fitted) {
+                let (reference, value) = (reference.clone(), part.value.clone());
+                placed.push(Placed { reference, value, at, size: part.size.unwrap_or(SMALL) });
+            }
             let part = Component {
                 reference,
                 value: part.value.clone(),
@@ -90,5 +120,62 @@ pub fn expand(library: &Library, wiring: &mut Wiring) -> Result<()> {
             wiring.components.push(part);
         }
     }
-    Ok(())
+    Ok(placed)
+}
+
+/// Turns and flips a module as it lies on the board. The entry shows it upright, with pad 1 at the top left.
+struct Frame {
+    middle: Point,
+    /// x' = m[0] x + m[1] y, y' = m[2] x + m[3] y.
+    matrix: [f64; 4],
+    degrees: f64,
+}
+
+impl Frame {
+    /// From its pads, because footprints are drawn upright by some and lying by others.
+    fn of(module: &PartDrawing) -> Option<Self> {
+        let place = |pad: &PadDrawing| Point::new(pad.x, pad.y).rotated(-module.degrees);
+        let [left, top, right, bottom] = extent(module.pads.iter().map(place))?;
+        let middle = Point::new((left + right) / 2.0, (top + bottom) / 2.0);
+        let first = place(module.pads.iter().find(|pad| pad.number == "1")?);
+        let (across, down) = ((middle.x - first.x).signum(), (middle.y - first.y).signum());
+        // from behind it is a mirror image
+        let is_mirrored = across * down < 0.0;
+        let matrix = if is_mirrored == module.back { [across, 0.0, 0.0, down] } else { [0.0, across, down, 0.0] };
+        Some(Self { middle, matrix, degrees: module.degrees })
+    }
+    fn apply(&self, [x, y]: [f64; 2]) -> Point {
+        let [a, b, c, d] = self.matrix;
+        Point::new(a * x + b * y, c * x + d * y).offset(self.middle).rotated(self.degrees)
+    }
+}
+
+impl Drawing {
+    /// Draws the parts of modules, of which a board file knows nothing, on top of their modules.
+    pub fn add_inner(&mut self, inner: &[Placed]) {
+        for part in inner {
+            let module = split(&part.reference).and_then(|(module, _)| self.parts.iter().find(|own| own.reference == module));
+            let Some((module, frame)) = module.and_then(|module| Some((module, Frame::of(module)?))) else { continue };
+            let ([x, y], [wide, high]) = (part.at, part.size.map(|size| size / 2.0));
+            let middle = frame.apply(part.at);
+            let corners =
+                [[-wide, -high], [wide, -high], [wide, high], [-wide, high]].map(|[dx, dy]| frame.apply([x + dx, y + dy]));
+            let mut pen = Pen::fine();
+            pen.line(corners, true);
+            let bounds = extent(corners.into_iter()).unwrap_or_default().map(rounded);
+            let part = PartDrawing {
+                reference: part.reference.clone(),
+                value: part.value.clone(),
+                back: module.back,
+                x: rounded(middle.x),
+                y: rounded(middle.y),
+                degrees: module.degrees,
+                body: pen.out,
+                bounds,
+                reach: bounds,
+                ..PartDrawing::default()
+            };
+            self.parts.push(part);
+        }
+    }
 }

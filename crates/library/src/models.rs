@@ -32,7 +32,7 @@ pub const FAMILY_FIGURES: &[&str] = &["supply", "levels", "ohms"];
 pub const MODELS: &[Model] = &[
     Model {
         name: "Ldo",
-        roles: &["IN", "OUT", "EN", "GND", "PG", "NC"],
+        roles: &["IN", "OUT", "EN", "GND", "PG", "FB", "NC"],
         required: &["IN", "OUT", "GND"],
         supplies: &[("IN", "GND")],
         outputs: &["OUT"],

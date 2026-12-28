@@ -26,6 +26,7 @@ pub use copper::CopperReport;
 pub use drawing::{Drawing, Mark, NetCopper, PadDrawing, PartDrawing, Side, draw};
 pub use harness::{Harness, Override, Plug, SOURCE, State, expand_home};
 pub use identify::{Coverage, Status};
+pub use inside::Placed;
 pub use library::{Entry, Head, Kind, Library};
 pub use netlist::{Component, Netlist, Pin};
 pub use saved::Origin;
@@ -73,6 +74,8 @@ pub struct Loaded {
     pub pcb: PathBuf,
     /// Where each plug-in sits: the connectors on the board, the one with most of its contacts first.
     pub sits_at: BTreeMap<String, Vec<String>>,
+    /// Parts of modules and where they sit there, for `Drawing::add_inner`.
+    pub inner: Vec<Placed>,
     /// Everything known about parts, with the user's own entries.
     pub library: Arc<Library>,
 }
@@ -183,6 +186,7 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
         copper,
         merged_nets: built.merged_nets,
         sits_at: built.sits_at,
+        inner: built.inner,
         checks: built.checks,
         notes,
         schematic: harness.schematic,
@@ -244,6 +248,7 @@ struct Built {
     checks: Vec<Finding>,
     merged_nets: BTreeMap<String, String>,
     sits_at: BTreeMap<String, Vec<String>>,
+    inner: Vec<Placed>,
 }
 
 fn build(
@@ -289,9 +294,10 @@ fn build(
     let modules: Vec<String> =
         whole.iter().filter_map(|part| Some(format!("{}{}", inside::split(&part.reference)?.0, inside::MARK))).collect();
     let is_inner = |text: &str| modules.iter().any(|module| text.contains(module.as_str()));
+    let mut placed = Vec::new();
     for inner in [false, true] {
         if inner {
-            inside::expand(library, &mut wiring)?;
+            placed = inside::expand(library, &mut wiring)?;
         }
         for (reference, change) in harness.overrides.iter().filter(|(reference, _)| is_inner(reference) == inner) {
             let part = wiring.components.iter_mut().find(|component| component.reference == *reference);
@@ -309,7 +315,8 @@ fn build(
     }
     let plugs = wiring.connect_plugs()?;
 
-    let mut built = Built { merged_nets: wiring.merged_nets(), sits_at, ..Built::default() };
+    placed.retain(|part| !wiring.removed.contains(&part.reference));
+    let mut built = Built { merged_nets: wiring.merged_nets(), sits_at, inner: placed, ..Built::default() };
     let mut kinds = BTreeMap::new();
     let mut uncompiled: Vec<String> = Vec::new();
     let is_uncompiled = |model: &String| loader::unbuilt().iter().any(|source| source.models.contains(model));
@@ -399,10 +406,8 @@ fn programs(harness: &Harness, spec: &BoardSpec, checks: &mut Vec<Finding>) -> R
     let mut programs: Vec<Program> = harness.programs.values().cloned().collect();
     // a program for a module is meant for the chip in it
     for program in &mut programs {
-        let mut inner =
-            processors.iter().filter(|name| inside::split(name).is_some_and(|(module, _)| module == program.processor));
-        if let (Some(only), None) = (inner.next(), inner.next()) {
-            program.processor.clone_from(only);
+        if let Ok(only) = inside::meant(&program.processor, processors.iter().map(String::as_str)) {
+            program.processor = only.to_owned();
         }
     }
     if let Some(file) = &harness.firmware {

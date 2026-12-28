@@ -30,6 +30,9 @@ const MODULES: &[&Module] = &[
     &stm32f4::MODULE,
     &rp2040::MODULE,
     &ws2812::MODULE,
+    &spi_nand::MODULE,
+    &analog_switch::MODULE,
+    &tft::MODULE,
     &esp32s3::MODULE,
     &ice40::MODULE,
 ];

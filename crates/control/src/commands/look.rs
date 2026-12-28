@@ -348,6 +348,11 @@ pub fn part(world: &mut World, args: &Args) -> Result {
     if status.is_object() {
         result["processor"] = status;
     }
+    let parts = world.loaded.spec.parts.iter().map(|part| part.reference.as_str());
+    let inside: Vec<&str> = parts.filter(|part| kicad::inside::split(part).is_some_and(|(module, _)| module == name)).collect();
+    if !inside.is_empty() {
+        result["made_of"] = json!(inside);
+    }
     if let Some(why) = coverage.map(|part| &part.why).filter(|why| !why.is_empty()) {
         result["note"] = json!(why);
     }

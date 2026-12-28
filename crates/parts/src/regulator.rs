@@ -8,6 +8,7 @@ struct LdoPins {
     ground: PinId,
     enable: Option<PinId>,
     good: Option<PinId>,
+    feedback: Option<PinId>,
 }
 
 /// The pin that switches a regulator on.
@@ -64,7 +65,10 @@ impl Enable {
 }
 
 pub(crate) struct Ldo {
+    /// Its output, or the highest one if a divider at FB sets it.
     volts: f64,
+    /// What it regulates FB to, against ground. 0 for a fixed output.
+    vref: f64,
     dropout: f64,
     vin_min: f64,
     /// Voltage that destroys the input.
@@ -90,6 +94,7 @@ impl Ldo {
         let vin_abs = spec.param_f64("vin_abs", spec.param_f64("vin_max", 6.5) + 0.5);
         Self {
             volts: spec.param_f64("volts", 3.3),
+            vref: spec.param_f64("vref", 0.0),
             dropout: spec.param_f64("dropout", 0.18),
             vin_min: spec.param_f64("vin_min", 1.6),
             vin_abs,
@@ -114,13 +119,14 @@ impl Part for Ldo {
             return;
         };
         let (enable, good) = (ctx.soldered_pin("EN"), ctx.soldered_pin("PG"));
+        let feedback = if self.vref > 0.0 { ctx.soldered_pin("FB") } else { None };
         ctx.limit_volts(input, -0.3, self.vin_abs);
         if let Some(enable) = enable {
             ctx.limit_volts(enable, -0.3, self.enable.most);
         }
         ctx.limit_amps(output, f64::INFINITY); // `Output` has its own limit
         let output = Output::new(output, 0.02, self.trip_amps, false);
-        self.wiring = Some((LdoPins { input, ground, enable, good }, output));
+        self.wiring = Some((LdoPins { input, ground, enable, good, feedback }, output));
     }
     fn is_electrical(&self) -> bool {
         true
@@ -130,14 +136,23 @@ impl Part for Ldo {
         self.vin = ctx.volts(pins.input).zip(ctx.volts(pins.ground)).map(|(i, g)| i - g);
         self.enabled = self.enable.is_on(ctx, pins.enable);
         let supplied = self.vin.filter(|v| *v >= self.vin_min);
-        self.target = supplied.filter(|_| self.enabled).map(|v| self.volts.min(v - self.dropout)).filter(|v| *v > 0.0);
+        let wanted = match pins.feedback {
+            Some(_) if output.mode == Mode::Tripped => self.target.unwrap_or(self.volts),
+            Some(feedback) => {
+                let sensed = ctx.volts(feedback).unwrap_or(0.0);
+                let now = self.target.filter(|_| output.mode == Mode::Holding);
+                regulated(self.vref, ctx.volts(output.pin).unwrap_or(0.0), sensed, now).min(self.volts)
+            }
+            None => self.volts,
+        };
+        self.target = supplied.filter(|_| self.enabled).map(|v| wanted.min(v - self.dropout)).filter(|v| *v > 0.0);
         output.discharge = supplied.map(|_| self.discharge_ohms).filter(|ohms| *ohms > 0.0);
         output.settle(ctx, self.target);
         self.amps = output.amps(ctx);
         ctx.pass_on(pins.input, if self.target.is_some() { self.amps + self.own_amps } else { 0.0 });
         if let Some(good) = pins.good {
             // open drain, released above 94 percent of the nominal voltage
-            if self.target.is_some() && ctx.volts(output.pin).is_some_and(|v| v > self.volts * 0.94) {
+            if self.target.is_some() && ctx.volts(output.pin).is_some_and(|v| v > wanted * 0.94) {
                 ctx.release(good);
             } else if supplied.is_some() {
                 ctx.drive(good, 0.0, 50.0);
@@ -151,9 +166,23 @@ impl Part for Ldo {
     }
     fn check(&mut self, ctx: &mut Ctx) {
         let Some((pins, output)) = &self.wiring else { return };
-        output.check(ctx, self.volts, pins.input);
+        let set = if pins.feedback.is_some() { self.target.unwrap_or(0.0) } else { self.volts };
+        output.check(ctx, set, pins.input);
         if self.vin.is_some_and(|vin| vin >= self.vin_min) {
             self.enable.check(ctx, pins.enable);
+        }
+        if let (Some(feedback), Some(vin), Some(target), Mode::Holding) = (pins.feedback, self.vin, self.target, output.mode) {
+            let sensed = ctx.volts(feedback).unwrap_or(0.0);
+            if sensed < self.vref * 0.97 {
+                let (name, net) = (ctx.reference(), ctx.net_name(output.pin));
+                ctx.report(Severity::Warning, Kind::Power, &[&name, &net], || {
+                    format!(
+                        "{name} cannot bring {net} to what its feedback pin asks for: it delivers {target:.2} V from {vin:.2} V, and the                          pin gets {sensed:.2} V instead of {:.2} V",
+                        self.vref
+                    )
+                });
+            }
+            return;
         }
         if let (Some(vin), Some(target)) = (self.vin, self.target)
             && target < self.volts - 0.01

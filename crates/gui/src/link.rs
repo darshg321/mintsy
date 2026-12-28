@@ -249,7 +249,7 @@ struct Follower {
     wake: Wake,
     end: Arc<AtomicBool>,
     /// The last picture with the file it shows, and when that was saved.
-    drawn: Option<(PathBuf, Option<SystemTime>, Arc<Picture>)>,
+    drawn: Option<(PathBuf, Option<SystemTime>, Vec<kicad::Placed>, Arc<Picture>)>,
     /// The same for the schematic, which is several files.
     sheets: Option<Sheets>,
     files: Files,
@@ -356,7 +356,7 @@ impl Follower {
     fn meet(&mut self, name: &str, live: &Live) -> Result<Board, String> {
         let ask = |command: &str| self.desk.call(command, Map::new());
         let (about, settings, controls) = (ask("board")?, ask("settings")?, ask("controls")?);
-        let picture = self.picture(&live.drawn.pcb).unwrap_or_else(|| {
+        let picture = self.picture(&live.drawn).unwrap_or_else(|| {
             let sketch = Picture::new(&plan::sketch(&live.spec));
             Arc::new(Picture { is_sketch: true, ..sketch })
         });
@@ -382,19 +382,21 @@ impl Follower {
     }
 
     /// `None` when there is no board file.
-    fn picture(&mut self, pcb: &Path) -> Option<Arc<Picture>> {
+    fn picture(&mut self, files: &control::Drawn) -> Option<Arc<Picture>> {
+        let (pcb, inner) = (&files.pcb, &files.inner);
         let saved = std::fs::metadata(pcb).ok()?.modified().ok();
-        if let Some((file, when, picture)) = &self.drawn
-            && (file.as_path(), when) == (pcb, &saved)
+        if let Some((file, when, parts, picture)) = &self.drawn
+            && (file, when, parts) == (pcb, &saved, inner)
         {
             return Some(picture.clone());
         }
-        let drawing = kicad::draw(pcb).ok()?;
+        let mut drawing = kicad::draw(pcb).ok()?;
+        drawing.add_inner(inner);
         if drawing.parts.is_empty() {
             return None;
         }
         let picture = Arc::new(Picture::new(&drawing));
-        self.drawn = Some((pcb.to_owned(), saved, picture.clone()));
+        self.drawn = Some((pcb.clone(), saved, inner.clone(), picture.clone()));
         Some(picture)
     }
 }

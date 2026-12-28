@@ -75,6 +75,8 @@ pub struct Drawn {
     /// As `kicad::Loaded::merged_nets`.
     pub merged_nets: BTreeMap<String, String>,
     pub pcb: PathBuf,
+    /// As `kicad::Loaded::inner`.
+    pub inner: Vec<kicad::Placed>,
     pub schematic: PathBuf,
     /// The design variant of the schematic, if not the design as drawn.
     pub variant: Option<String>,
@@ -348,6 +350,7 @@ impl Runner {
             self.drawn = Arc::new(Drawn {
                 merged_nets: loaded.merged_nets.clone(),
                 pcb: loaded.pcb.clone(),
+                inner: loaded.inner.clone(),
                 schematic: loaded.schematic.clone(),
                 variant: loaded.variant.clone(),
             });

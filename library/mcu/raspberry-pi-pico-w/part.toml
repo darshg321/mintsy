@@ -103,6 +103,7 @@ ref = "J1"
 value = "Micro USB"
 symbol = "Connector:USB_B_Micro"
 at = [0.0, -23.5]
+size = [7.5, 5.6]
 wires = { VBUS = "VBUS", DM = "USB_DM", DP = "USB_DP", GND = "GND" }
 
 [[inside]]
@@ -110,6 +111,7 @@ ref = "D1"
 value = "MBR120VLSFT1G"
 symbol = "Device:D_Schottky"
 at = [6.0, -19.0]
+size = [1.8, 3.6]
 wires = { A = "VBUS", K = "VSYS" }
 
 [[inside]]
@@ -126,6 +128,7 @@ wires = { 1 = "WL_GPIO2", 2 = "GND" }
 ref = "U2"
 value = "RT6150B-33GQW"
 at = [2.2, -14.5]
+size = [3.0, 3.0]
 wires = { VIN = "VSYS", EN = "3V3_EN", VOUT = "3V3", FB = "3V3", SW = "LX1", NC = "LX2", GND = "GND" }
 
 [[inside]]
@@ -157,6 +160,7 @@ wires = { 1 = "3V3", 2 = "GND" }
 ref = "U1"
 value = "RP2040"
 at = [0.0, -1.5]
+size = [7.0, 7.0]
 [inside.wires]
 IOVDD = "3V3"
 USB_VDD = "3V3"
@@ -215,6 +219,7 @@ GPIO29 = "VSYS_SENSE"
 ref = "U19"
 value = "CYW43439KUBG"
 at = [-0.2, 12.2]
+size = [10.0, 14.0]
 [inside.wires]
 VDD = "3V3"
 GND = "GND"
@@ -230,6 +235,7 @@ WL_GPIO2 = "WL_GPIO2"
 ref = "U3"
 value = "W25Q16JVUXIQ"
 at = [-3.2, -8.7]
+size = [3.0, 2.0]
 wires = { VCC = "3V3", GND = "GND", CS = "QSPI_SS", CLK = "QSPI_SCLK", DI = "QSPI_SD0", DO = "QSPI_SD1", WP = "QSPI_SD2", HOLD = "QSPI_SD3" }
 
 [[inside]]
@@ -237,6 +243,7 @@ ref = "X1"
 value = "12MHz"
 symbol = "Device:Crystal"
 at = [-4.7, 4.9]
+size = [3.2, 2.5]
 wires = { 1 = "XIN", 2 = "XR" }
 
 [[inside]]
@@ -259,6 +266,7 @@ ref = "SW1"
 value = "BOOTSEL"
 symbol = "Switch:SW_Push"
 at = [-3.5, -13.5]
+size = [4.2, 3.2]
 wires = { 1 = "GND", 2 = "BOOTSEL" }
 
 [[inside]]

@@ -137,6 +137,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
+name = "analog_switch"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+ "testbench",
+]
+
+[[package]]
 name = "analog_video"
 version = "0.1.0"
 dependencies = [
@@ -2015,6 +2025,7 @@ checksum = "d4a5ff6bcca6c4867b1c4fd4ef63e4db7436ef363e0ad7531d1558856bae64f4"
 name = "linked"
 version = "0.1.0"
 dependencies = [
+ "analog_switch",
  "analog_video",
  "at7456e",
  "audio",
@@ -2039,10 +2050,12 @@ dependencies = [
  "sd_card",
  "sgp4x",
  "sht4x",
+ "spi_nand",
  "ssd1306",
  "st25dvxxkc",
  "stm32f4",
  "tcs34xx",
+ "tft",
  "tmp117",
  "usb_bridges",
  "usb_devices",
@@ -3509,6 +3522,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "spi_nand"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+ "testbench",
+]
+
+[[package]]
 name = "spirv"
 version = "0.4.0+sdk-1.4.341.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3636,6 +3659,16 @@ dependencies = [
  "loader",
  "parts",
  "serde_json",
+]
+
+[[package]]
+name = "tft"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+ "testbench",
 ]
 
 [[package]]

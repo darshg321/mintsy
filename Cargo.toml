@@ -19,6 +19,9 @@ otg = { path = "library/cores/otg" }
 stm32f4 = { path = "library/models/stm32f4" }
 rp2040 = { path = "library/models/rp2040" }
 ws2812 = { path = "library/models/ws2812" }
+spi_nand = { path = "library/models/spi_nand" }
+analog_switch = { path = "library/models/analog_switch" }
+tft = { path = "library/models/tft" }
 esp32s3 = { path = "library/models/esp32s3" }
 ice40 = { path = "library/models/ice40" }
 machine = { path = "crates/machine" }
