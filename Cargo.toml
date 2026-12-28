@@ -142,8 +142,6 @@ opt-level = "s"
 opt-level = "s"
 [profile.page.package.egui_glow]
 opt-level = "s"
-[profile.page.package.epaint_default_fonts]
-opt-level = "s"
 [profile.page.package.gui]
 opt-level = "s"
 [profile.page.package.harfrust]
