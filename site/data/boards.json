@@ -63,5 +63,23 @@
   "alt": "Mini-Air from above, a small flight controller.",
   "about": "A flight controller for small drones: STM32F405, gyroscope, barometer, video overlay.",
   "runs": "Betaflight flies it on simulated motors."
+ },
+ {
+  "folder": "demo",
+  "picture": "demo",
+  "ours": true,
+  "name": "The demo board",
+  "alt": "The demo board: a display that shows a temperature, eight lights, three buttons and a knob.",
+  "about": "STM32F405, a display, a pressure sensor, a knob, buttons and eight lights.",
+  "runs": "Drawn to have something of everything that one can press, turn and read. It comes with boardsim, and with the online version."
+ },
+ {
+  "folder": "long-clock",
+  "picture": "board-long-clock",
+  "ours": true,
+  "name": "A clock line that is too long",
+  "alt": "A small board on which one line runs to and fro many times between a radio module and a memory chip.",
+  "about": "An ESP32-S3 and a flash memory, 33 cm of trace apart.",
+  "runs": "Right in the schematic, right for every check of KiCad, and it reads nonsense. The physics of the copper says why."
  }
 ]

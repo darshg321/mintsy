@@ -152,12 +152,14 @@ def said():
 def physics():
     """A flash memory at the end of a long clock line, three times: with ideal wires, with the copper as it is drawn, and with a resistor in the line."""
     long, runs, edge = "boards/long-clock", [], None
-    for title, words in (("Ideal wires", ["--physics", "ideal"]), ("The copper as it is drawn", []), ("The same, with 100 ohms at the processor", ["--faults", "value R1 100"])):
-        boardsim("load", long, "--name", "site", "--temporary", *words)
-        said = plain("serial", "read", "--seconds", 3)
-        line = next(line.strip() for line in said.split("\n") if "flash" in line.lower())
-        found = [one["text"] for one in boardsim("findings")["findings"] if one["severity"] in ("error", "warning")]
-        runs.append({"title": title, "said": line, "finding": next((text for text in found if "clocks" in text), None)})
+    for title, words in (("With ideal wires", ["physics", "ideal"]), ("With the copper as it is drawn", []), ("With 100 ohms in the line", ["fault", "value R1 100"])):
+        boardsim("load", long, "--name", "site", "--temporary")
+        if words:
+            boardsim(*words)
+        boardsim("run", 2)
+        line = [line.strip() for line in plain("serial", "read").split("\n") if "flash:" in line][-1]
+        found = re.findall(r"^\s+(?:error|warning)\s+(.*?)(?: \(since .*)?$", plain("findings"), re.M)
+        runs.append({"title": title, "said": line, "finding": next(iter(found), None)})
         if not words:
             arrived = json.loads(plain("edge", "CLK", "--volts", "--json"))
             at = max(arrived["arrives"], key=lambda at: len(at["sees"]))

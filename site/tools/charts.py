@@ -33,7 +33,7 @@ def edge(data):
     ideal = f'<path class="other" d="M{x(0):.1f} {y(0):.1f}V{y(data["high"]):.1f}H{x(end):.1f}"/>'
     real = f'<path class="line" d="{path([(x(at * step), y(value)) for at, value in enumerate(volts)])}"/>'
     top = max(range(len(volts)), key=lambda at: volts[at])
-    words = (f'<text class="said" x="{x(end) - 8:.0f}" y="{y(data["high"]) + 20:.0f}" text-anchor="end">ideal wire</text>'
+    words = (f'<text class="said" x="{x(end) - 8:.0f}" y="{y(data["high"]) + 46:.0f}" text-anchor="end">grey: with an ideal wire</text>'
              f'<circle class="dot" cx="{x(top * step):.1f}" cy="{y(volts[top]):.1f}" r="4"/>'
              f'<text class="said" x="{x(top * step) + 12:.0f}" y="{y(volts[top]) + 5:.0f}">as it arrives at {html.escape(data["pin"])}: up to {volts[top]:.1f} V</text>')
     marks_x = [(at, f"{at:g}") for at in ticks(0, end, 6)]
@@ -51,14 +51,15 @@ def ticks(low, high, count):
 
 def spectrum(data):
     """The estimated field at 3 m with its range, and the limit for homes."""
-    rows = [row for row in data["rows"] if 30 <= row[0] <= 1000]
-    top = max(60, max(row[3] for row in rows) + 4)
+    # Where nothing is radiated the program says -100.
+    rows = [row for row in data["rows"] if 30 <= row[0] <= 1000 and row[3] > -90]
+    top, bottom = max(60, max(row[3] for row in rows) + 4), -20
 
     def x(mhz):
         return LEFT + math.log(mhz / 30) / math.log(1000 / 30) * (WIDE - LEFT - RIGHT)
 
     def y(level):
-        return TALL - BOTTOM - max(level, 0) / top * (TALL - BOTTOM - TOP)
+        return TALL - BOTTOM - (max(level, bottom) - bottom) / (top - bottom) * (TALL - BOTTOM - TOP)
 
     band = path([(x(mhz), y(high)) for mhz, _, _, high in rows]) + "L" + path([(x(mhz), y(low)) for mhz, low, _, _ in reversed(rows)])[1:] + "Z"
     line = path([(x(mhz), y(level)) for mhz, _, level, _ in rows])
@@ -66,5 +67,5 @@ def spectrum(data):
     level = data["limit"][-1][1]
     words = (f'<text class="said" x="{WIDE - RIGHT - 6}" y="{y(level) - 9:.0f}" text-anchor="end">{html.escape(data["limit_name"])}</text>')
     marks_x = [(at, f"{at}") for at in (30, 50, 100, 200, 300, 500, 1000)]
-    marks_y = [(at, f"{at:g}") for at in ticks(0, top, 4)]
+    marks_y = [(at, f"{at:g}") for at in ticks(bottom, top, 4)]
     return frame(marks_x, marks_y, x, y, "MHz", "dBµV/m at 3 m", f'<path class="range" d="{band}"/><path class="line" d="{line}"/><path class="limit" d="{limit}"/>{words}', data["says"])

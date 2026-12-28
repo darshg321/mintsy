@@ -54,7 +54,7 @@ SHOTS = {
 }
 # One portrait of every board in data/boards.json.
 for board in json.loads((HERE / "data/boards.json").read_text()):
-    SHOTS[board["picture"]] = {"board": f"boards/{board['folder']}", "size": "860x560", "steps": ["wait:3"]}
+    SHOTS.setdefault(board["picture"], {"board": f"boards/{board['folder']}", "size": "860x560", "steps": ["wait:3"]})
 
 
 # A real graphics chip, if there is one: the tests of the app like the slow one of the processor better.

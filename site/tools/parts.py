@@ -271,16 +271,18 @@ def source(facts, board):
     return f' <a href="{address}">Source</a>, <a href="{board["licence_url"]}">{html.escape(board["licence"])}</a>.'
 
 
-def boards(facts):
-    out = []
+def boards(facts, ours=False):
+    out, head = [], "h3" if ours else "h2"
     for board in shown(facts):
-        out.append(f'<section><x-shot name="{board["picture"]}" alt="{html.escape(board["alt"])}"></x-shot><div><h2>{html.escape(board["name"])}</h2>'
-                   f'<p>{html.escape(board["about"])} {html.escape(board["runs"])}</p><p class="small quiet">Designed by {html.escape(board["by"])}.{source(facts, board)}</p></div></section>')
+        if board.get("ours", False) != ours:
+            continue
+        out.append(f'<section><x-shot name="{board["picture"]}" alt="{html.escape(board["alt"])}"></x-shot><div><{head}>{html.escape(board["name"])}</{head}>'
+                   f'<p>{html.escape(board["about"])} {html.escape(board["runs"])}</p>{"" if ours else f"""<p class="small quiet">Designed by {html.escape(board["by"])}.{source(facts, board)}</p>"""}</div></section>')
     return "".join(out)
 
 
 def credits(facts):
-    rows = "".join(f'<li><b>{html.escape(board["name"])}</b> by {html.escape(board["by"])}.{source(facts, board)}</li>' for board in shown(facts))
+    rows = "".join(f'<li><b>{html.escape(board["name"])}</b> by {html.escape(board["by"])}.{source(facts, board)}</li>' for board in shown(facts) if not board.get("ours"))
     return (f'<ul class="points">{rows}</ul><p>The pictures show these designs as boardsim draws them: its own colours, its labels and marks, no parts in three dimensions. '
             "The design itself was not changed. Pictures and clips of a board under CC BY-SA 4.0 are under the same licence.</p>")
 
@@ -319,7 +321,7 @@ def clock(facts):
     if not (facts["here"] / "data/physics.json").exists():
         return ""
     columns = "".join(f'<div><h3>{html.escape(run["title"])}</h3><p class="heard">{html.escape(run["said"])}</p>'
-                      f'{"<p>" + html.escape(run["finding"]) + "</p>" if run["finding"] else ""}</div>' for run in data(facts, "physics")["runs"])
+                      f'<p>{html.escape(run["finding"] or "No findings.")}</p></div>' for run in data(facts, "physics")["runs"])
     return (f'<div class="rows">{columns}</div><p class="under">What the firmware wrote to the serial port, and what boardsim found. A flash memory hangs on 33 cm of clock line. '
             "Computed from the copper as it is drawn, with usual values for what the datasheets leave out.</p>")
 
@@ -347,7 +349,7 @@ def spectrum(facts):
     return f'<figure class="figure">{drawn}<figcaption>{html.escape(says)}</figcaption></figure>'
 
 
-PARTS = {"clock": clock, "follow": lambda facts: signals.follow(facts["here"] / "data/signals.json"), "edge": edge, "spectrum": spectrum, "boards": boards, "credits": credits, "theme_credits": theme_credits, "processors": processors, "commands": commands, "tools": tools, "guide_entry": guide("entry"), "guide_model": guide("model"), "guide_test": guide("test"), "sizes": sizes,
+PARTS = {"ours": lambda facts: boards(facts, True), "clock": clock, "follow": lambda facts: signals.follow(facts["here"] / "data/signals.json"), "edge": edge, "spectrum": spectrum, "boards": boards, "credits": credits, "theme_credits": theme_credits, "processors": processors, "commands": commands, "tools": tools, "guide_entry": guide("entry"), "guide_model": guide("model"), "guide_test": guide("test"), "sizes": sizes,
          "themes": choices, "iceprog": said("iceprog"), "swapped": said("swapped"), "loaded": said("loaded"), "quote": quote, "verdicts": verdicts, "trial": trial,
          "gaps": gaps, "entry": entry, "proofs": proofs, "makers": makers, "folklore": folklore, "shelf": shelf, "limits": limits}
 

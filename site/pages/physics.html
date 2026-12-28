@@ -8,6 +8,7 @@ about: Edges that ring, supplies that sag, neighbours that couple and boards tha
 <section><h2>A clock that rings is more than one clock</h2><div>
 <p>When a pin switches, the edge runs along the trace, comes back from its end, and rings. boardsim works out what arrives at each input, from the trace as it is drawn, what drives it, and what hangs on it. If the ringing crosses the threshold of the input once more, the chip has seen one clock too many. It shifts one bit too many and answers with nonsense, and your firmware has to live with that.</p>
 <p>This small board was drawn to show it. An ESP32-S3 asks a flash memory at the end of a long line for its number.</p>
+<x-shot name="board-long-clock" alt="The board in the app: a radio module at the left, a small memory chip at the lower right with a red mark, and between them a line that runs to and fro six times.">The clock takes the way to and fro in the middle. The mark at the memory is the finding.</x-shot>
 </div></section>
 <x-part name="clock"/>
 <x-part name="edge"/>
