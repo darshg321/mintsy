@@ -945,6 +945,18 @@ limit, fine.
 
 The review is a command (`review`, with `--maker`), a tab in the app with marks on the board, and a report as one page. It says what it cannot judge.
 
+**What the verdict rests on.** "Do not order it like this" stands only for what the maker refuses or what will not work, and never for a rough number. Every limit in `library/makers` says what the maker does beyond it
+(`beyond`: refused, asks, poor, chosen in the order), with his words where a page has them. "Ready to order" needs that all currents of the chips are known; else it is "No fault found, but not all could be judged". A review of some areas gives no
+verdict on the board, only what it looked at; a fault found there still stops the order.
+
+**Currents that nobody knows** (`currents.rs`). A chip's current is stated by somebody (`--amps "U2=4"`, a field in the tab; the project keeps it in `currents.toml`), measured in the run, or a figure of its entry (`run_ma`, `peak_ma`,
+`supply_amps`); kinds of chips that take milliamperes (logic, memories, sensors) count with 5 mA. Every other one is not known, and so is what regulators, coils and beads pass on to it. Nothing good is said about such a supply: heat, lost voltage, dips
+and spare capacitors stand under "not judged", with the parts and with what the drawn copper carries to each until it is 20 °C warmer or takes 2 % of the voltage, so that a person can answer at once. Faults that known currents already make are said all the same, and
+so is a supply without any capacitor.
+
+**What the run answers.** With programs and the copper in the circuit (`Fabric::copper_run()`), inputs that took a false edge, dips and the field replace the estimates, but only for lines on which something was sent. Radiation from
+the drawing alone is at most a minor remark: the estimate is wrong by ten decibels at best.
+
 ### The crate `physics`, as built
 
 It depends on `kicad` (`Layout`) and nothing else, knows no part numbers and gives no advice. Positions are in millimetres and say so in their names, results are in SI units. Every result for people is a `Value`:
@@ -1012,6 +1024,7 @@ What a pin is like is asked from the entry first; usual values with their source
 
 | Figure | Meaning | Without it |
 |---|---|---|
+| `peak_ma` | what a processor takes from its supply at full work, its radio included; the review asks for it | the current counts as not known |
 | `pin_pf` | capacitance of an input | 5 pF, plug-ins 12 pF with their wire |
 | `rise_ns` | an output's edge from 0 to 100 % without load | processors 3 ns, chips with a clock limit 0.15 of its period, at most 10 ns, logic 0.6 ns |
 | `setup_ns`, `valid_ns` | data before the clock, clock to output of a bus | 0.2 and 0.35 of the shortest period |

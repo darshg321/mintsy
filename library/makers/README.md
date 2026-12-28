@@ -18,16 +18,30 @@ read = "2026-12-28"            # the day somebody read it
 of = "track"                   # what, from the list below
 when = { layers = "1-2", copper = "<=1" }   # only then; the first limit that fits counts
 least = 0.10                   # narrower cannot be made
-risky = 0.09                   # optional: down to here it is often made all the same; a fifth below `least` if left out
+risky = 0.09                   # optional: down to here it is your risk, below it is refused; a fifth below `least` if left out
 normal = 0.15                  # narrower costs extra or needs a look by the maker
 advised = 0.20                 # narrower is made, but the maker advises more
 page = "board"
 quote = "0.10 / 0.10 mm"       # the words of the page
 note = "..."                   # one sentence for the user
+beyond = "asks"                # what the maker does with a board beyond `least` or `most`; "refused" if left out
+beyond_page = "help"           # optional: the page where he says so, and his words
+beyond_quote = "..."
 ```
 
-`most` and `normal_most` are the same for upper limits, `one_of` lists the only values offered. `below = "poor"` says that the maker makes it
-anyway, but not well (print that cannot be read, no mask between pads).
+`most` and `normal_most` are the same for upper limits, `one_of` lists the only values offered.
+
+"Do not order it like this" is only for what is refused or will not work, so ask of every limit what the maker does with a board that breaks it:
+
+| `beyond` | What the maker does | The review calls it |
+|---|---|---|
+| `refused` | does not make it, or what comes out does not work: a gap that closes when it is etched, a drill he does not have | serious; between `risky` and `least` worth changing |
+| `asks` | looks at the board, asks, or changes it by himself: narrow rings, narrow slots, holes close to each other | worth changing; with `risky`, serious below that |
+| `poor` | makes it, but not well: print that cannot be read, no mask between pads | minor |
+| `order` | makes what the order says, not what the board file says: thickness, weight of the copper | minor; serious only if nothing as thick is offered |
+
+A drawing that misses a limit by less than drills and etching vary by counts as being at the limit. What lies within one footprint, like the peg of a USB socket, was
+chosen by whoever made the part, and boards with it are made: that is a remark, not a reason to change the board.
 
 `when` knows `layers`, `copper` (weight of that layer), `side` (`inner`, `outer`), `thickness` (of the board) and `drill`. Values are `"2"`, `"1-2"`, `">=4"`,
 `"<0.3"`.

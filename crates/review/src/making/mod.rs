@@ -9,6 +9,8 @@ mod whole;
 
 pub use parts::{CHIPS, chip, place};
 
+use std::fmt::Write;
+
 use crate::maker::{Case, Limit, Of, Standing};
 use crate::{Area, Board, Maker, Place, Remark, Verdict};
 
@@ -35,14 +37,32 @@ struct Sample {
     value: f64,
     place: Place,
     case: Case,
-    /// Both sides belong to one part, or the part is made to sit there: its maker has chosen the distance, and boards with it are
-    /// made. Then nothing worse than a risk is said about it.
-    is_given: bool,
+    /// Why it does less harm here than the number says, as a sentence.
+    eased: Option<&'static str>,
+    /// The maker may cut the copper back to his limit, and enough of it stays.
+    can_be_cut: bool,
 }
+
+/// Both sides belong to one part, or the part is made to sit there.
+const GIVEN: &str = "It lies within one footprint: whoever made the part chose it, and boards with that part are made.";
+/// What he does about copper that is too near, where enough of it is left.
+const CUT: &str = "The maker takes the copper back from a bare hole himself, and enough of this one stays.";
+const STAYS: &str = "If the mill runs into this copper, more than half of it stays.";
+const ONE_NET: &str = "Both are on one net, so a wall that breaks joins nothing.";
 
 impl Sample {
     fn new(value: f64, place: Place, case: Case) -> Self {
-        Self { value, place, case, is_given: false }
+        Self { value, place, case, eased: None, can_be_cut: false }
+    }
+
+    /// The standing by the number alone, with what is known about the place.
+    fn stands(&self, by_number: Standing) -> Standing {
+        match by_number {
+            // far beyond, but whoever chose it had it made
+            Standing::Refused if self.eased.is_some() || self.can_be_cut => Standing::Risky,
+            Standing::Asks | Standing::Risky if self.eased.is_some() => Standing::Passes,
+            other => other,
+        }
     }
 }
 
@@ -58,6 +78,23 @@ struct Words {
     unit: &'static str,
     /// What to do about it.
     improve: &'static str,
+}
+
+/// What comes of it when it is made all the same.
+fn risk(of: Of) -> &'static str {
+    match of {
+        Of::Track => " A track that narrow can break where it is etched.",
+        Of::Gap => " A gap that narrow can stay closed where it is etched.",
+        Of::Edge | Of::EdgeScored => " The mill holds 0.2 mm, so it can cut into the copper.",
+        Of::RingVia | Of::RingPad => " The drill wanders by up to 0.075 mm: then the hole breaks out of its ring on one side.",
+        Of::HolesVia | Of::HolesPad => " A wall that narrow can break when the second hole is drilled.",
+        Of::HoleCopperVia | Of::HoleCopperPad => {
+            " The drill wanders by up to 0.075 mm and comes that much closer to the other net."
+        }
+        Of::HoleCopperBare => " The copper beside the hole can be cut.",
+        Of::SlotPlated | Of::SlotBare | Of::DrillBare => " Expect a wider one, or a question.",
+        _ => "",
+    }
 }
 
 fn words(of: Of) -> Words {
@@ -206,7 +243,7 @@ impl Check<'_> {
         for sample in samples {
             if let Some(limit) = self.maker.limit(of, &sample.case) {
                 let (standing, number) = limit.judge(sample.value);
-                let standing = if sample.is_given { standing.min(Standing::Risky) } else { standing };
+                let standing = sample.stands(standing);
                 judged.push((standing, number, sample, limit));
             }
         }
@@ -237,25 +274,47 @@ impl Check<'_> {
         } else {
             format!(" Places on this board: {same}.")
         };
+        let risk = risk(of);
         let reason = match standing {
+            Standing::Refused if limit.one_of.is_some() => format!("{maker} offers {}.{note}", offered(limit, words.unit)),
             Standing::Refused => {
-                format!("{maker} does not make {many} {short} {number_shown}.{places}{note}")
+                format!("{maker} does not make {many} {short} {number_shown}.{risk}{places}{note}")
             }
-            Standing::Risky => format!(
-                "{maker} states {number_shown} as the limit for {many}. What is a little beyond it is often made all the same, but at your \
-                 risk.{places}{note}"
+            Standing::Risky => {
+                format!("{maker} states {number_shown} as the limit for {many}: beyond it, it is your risk.{risk}{places}{note}")
+            }
+            Standing::Asks => {
+                format!(
+                    "{maker} states {number_shown} as the limit for {many}, and looks at the board or asks first.{risk}{places}{note}"
+                )
+            }
+            Standing::Passes => format!(
+                "{maker} states {number_shown} as the limit for {many}. {}{places}{note}",
+                worst.eased.unwrap_or_default()
+            ),
+            Standing::Order => format!(
+                "{maker} offers {} and makes what the order says, not what the board file says. Choose there; the numbers here are \
+                 computed for the board file.{note}",
+                offered(limit, words.unit)
             ),
             Standing::Poor => {
                 format!("{maker} makes {many} {short} {number_shown}, but not well.{places}{note}")
             }
             Standing::Extra => format!("{many} {short} {number_shown} cost extra at {maker} or need a look first.{places}{note}"),
+            Standing::Near if limit.least.is_some_and(|least| worst.value < least) => {
+                format!(
+                    "{maker} states {number_shown} as the limit for {many}; what is missing is less than what drills and etching vary by.{places}"
+                )
+            }
             Standing::Near if number.is_some_and(|number| worst.value >= number) => {
                 format!("At the limit of {maker} for {many}, {number_shown}: made, but with no margin.{places}")
             }
             Standing::Near => {
                 format!("{maker} makes them, but advises at least {number_shown}.{places}{note}")
             }
-            Standing::Fine => format!("{maker} asks for {number_shown}."),
+            Standing::Fine if limit.one_of.is_some() => format!("{maker} offers {}.", offered(limit, words.unit)),
+            Standing::Fine if limit.most.or(limit.normal_most).is_some() => format!("{maker} goes up to {number_shown}."),
+            Standing::Fine => format!("{maker} goes down to {number_shown}."),
         };
         // advice without a limit behind it: every board with a usual USB socket goes against some of it
         let is_advice = *standing == Standing::Near && limit.least.is_none() && limit.normal.is_none();
@@ -268,7 +327,7 @@ impl Check<'_> {
             capital(&reason),
         )
         .found(words.extreme, round(worst.value), words.unit)
-        .source(format!("{}: \"{}\"", self.maker.source(&limit.page), limit.quote));
+        .source(source(self.maker, limit, *standing));
         if let Some(number) = number {
             remark = remark.counts(format!("limit of {maker}"), *number, words.unit);
         }
@@ -277,7 +336,7 @@ impl Check<'_> {
             remark.count = 0;
         } else {
             remark = remark.places(beyond);
-            if !words.improve.is_empty() {
+            if !words.improve.is_empty() && !matches!(standing, Standing::Order | Standing::Passes) {
                 remark = remark.improve(capital(words.improve) + ".");
             }
         }
@@ -286,11 +345,28 @@ impl Check<'_> {
     }
 }
 
+/// "1, 2 or 2.5 oz"
+fn offered(limit: &Limit, unit: &str) -> String {
+    let sizes: Vec<String> = limit.one_of.iter().flatten().map(|own| format!("{own}")).collect();
+    let (last, others) = sizes.split_last().map_or(("", &[][..]), |(last, others)| (last.as_str(), others));
+    if others.is_empty() { format!("{last} {unit}") } else { format!("{} or {last} {unit}", others.join(", ")) }
+}
+
+/// The words of the maker about the limit, and about what he does beyond it.
+fn source(maker: &Maker, limit: &Limit, standing: Standing) -> String {
+    let mut text = format!("{}: \"{}\"", maker.source(&limit.page), limit.quote);
+    if standing > Standing::Near && !limit.beyond_quote.is_empty() {
+        let page = limit.beyond_page.as_ref().map_or_else(String::new, |page| format!("{}: ", maker.source(page)));
+        let _ = write!(text, "; beyond it: {page}\"{}\"", limit.beyond_quote);
+    }
+    text
+}
+
 fn verdict(standing: Standing) -> Verdict {
     match standing {
         Standing::Refused => Verdict::Serious,
-        Standing::Risky => Verdict::Worth,
-        Standing::Poor | Standing::Extra | Standing::Near => Verdict::Minor,
+        Standing::Risky | Standing::Asks => Verdict::Worth,
+        Standing::Poor | Standing::Order | Standing::Passes | Standing::Extra | Standing::Near => Verdict::Minor,
         Standing::Fine => Verdict::Fine,
     }
 }

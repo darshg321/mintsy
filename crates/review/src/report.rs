@@ -47,6 +47,18 @@ fn tally(review: &Review) -> String {
     words.collect::<Vec<_>>().join(", ")
 }
 
+/// Rows of the table of currents that nobody knows: part, supply, what its copper carries.
+fn open(review: &Review) -> Vec<[String; 3]> {
+    /// Beyond these it is a list of all plugs.
+    const MOST: usize = 16;
+    let row = |own: &crate::Open| {
+        let name = if own.value.is_empty() || own.is_plug { own.part.clone() } else { format!("{} ({})", own.part, own.value) };
+        let carries = own.carries.map(|amps| format!("{} until {}", physics::readable(amps, physics::Unit::Ampere), own.until));
+        [name, own.net.clone(), carries.unwrap_or_else(|| "no way found to it".into())]
+    };
+    review.open.iter().take(MOST).map(row).collect()
+}
+
 /// What was measured against what counts, in one line; empty without numbers.
 fn numbers(remark: &Remark) -> String {
     let found = remark.found.as_ref().map(|own| format!("{}: {}", own.what, with_unit(own)));
@@ -128,6 +140,13 @@ pub fn markdown(review: &Review) -> String {
             }
         }
     }
+    let rows = open(review);
+    if !rows.is_empty() {
+        let _ = writeln!(out, "\n## Currents that nobody knows\n\n| Part | Supply | Its copper carries |\n|---|---|---|");
+        for row in rows {
+            let _ = writeln!(out, "| {} |", row.join(" | "));
+        }
+    }
     out
 }
 
@@ -168,6 +187,7 @@ details{border-top:1px solid var(--line);padding:.55rem 0}summary{cursor:pointer
 summary::-webkit-details-marker{display:none}summary b{font-weight:600}.area{color:var(--dim);white-space:nowrap;font-size:.85rem}p{margin:.35rem 0}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:.15rem .9rem;margin:.4rem 0;font-size:.9rem}dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
 .serious h2{color:var(--serious)}.worth h2{color:var(--worth)}.minor h2{color:var(--minor)}.fine h2{color:var(--fine)}.not h2{color:var(--not)}
+table{border-collapse:collapse;font-size:.9rem}td,th{text-align:left;font-weight:400;padding:.2rem 1rem .2rem 0;border-top:1px solid var(--line)}th{color:var(--dim);border:0}
 @media print{details{break-inside:avoid}}";
 
 /// One page that needs nothing else.
@@ -217,6 +237,15 @@ pub fn html(review: &Review) -> String {
             let items = lines.iter().map(|line| escaped(line)).collect::<Vec<_>>().join("</li><li>");
             let _ = write!(out, "<section><h2>{title}</h2><ul><li>{items}</li></ul></section>");
         }
+    }
+    let rows = open(review);
+    if !rows.is_empty() {
+        out +=
+            "<section><h2>Currents that nobody knows</h2><table><tr><th>Part</th><th>Supply</th><th>Its copper carries</th></tr>";
+        for row in rows {
+            let _ = write!(out, "<tr><td>{}</td></tr>", row.map(|cell| escaped(&cell)).join("</td><td>"));
+        }
+        out += "</table></section>";
     }
     out + "</body></html>\n"
 }

@@ -18,6 +18,7 @@ url = "https://www.st.com/resource/en/datasheet/stm32f103rc.pdf"
 sha256 = "c61db5e362b62f2fa8307d6bd07728e8a6adab0f453653aa7eace4b1cfc848bc"
 
 [rules]
+peak_ma = { value = 70.0, page = 47, source = "table 14, maximum in run mode at 72 MHz with all peripherals", quote = "72 MHz 69 70" }
 hclk_mhz = { value = 72, page = 44, source = "table 10, fHCLK" }
 apb1_mhz = { value = 36, page = 44, source = "table 10, fPCLK1" }
 apb2_mhz = { value = 72, page = 44, source = "table 10, fPCLK2" }

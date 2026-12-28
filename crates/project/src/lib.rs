@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 pub const BOARD: &str = "board.toml";
 const STATE: &str = "state.toml";
 const VIEW: &str = "view.toml";
+const CURRENTS: &str = "currents.toml";
 const PROGRAMS: &str = "programs";
 /// For the "/" in the name of a part that sits in a module, "U5/U3", which would be a folder.
 const INSIDE: &str = "~";
@@ -88,6 +89,15 @@ impl Project {
     pub fn write_view(&self, view: &Map<String, Value>) -> Result {
         let text = toml::to_string(view).map_err(|error| format!("this view cannot be kept: {error}"))?;
         disk::write(&self.folder.join(VIEW), text.as_bytes())
+    }
+
+    /// Amperes that somebody has stated for parts and nets of which the library does not know them.
+    pub fn currents(&self) -> BTreeMap<String, f64> {
+        disk::read_text(&self.folder.join(CURRENTS)).and_then(|text| toml::from_str(&text).ok()).unwrap_or_default()
+    }
+    pub fn write_currents(&self, amps: &BTreeMap<String, f64>) -> Result {
+        let text = toml::to_string(amps).map_err(|error| format!("these currents cannot be kept: {error}"))?;
+        disk::write(&self.folder.join(CURRENTS), text.as_bytes())
     }
 
     /// Contents of memories after the last run, by part, with their files.

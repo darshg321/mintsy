@@ -17,6 +17,7 @@ url = "https://www.st.com/resource/en/datasheet/stm32f446re.pdf"
 sha256 = "5cea36b6dc2b623dbe7710b7b75bcb628043aa3bca0f981b7d493c46cc4e6327"
 
 [rules]
+peak_ma = { value = 110.0, page = 82, source = "table 23, maximum in run mode at 180 MHz", quote = "180 72 83.0(5) 100.0 110.0(5)" }
 hclk_mhz = { value = 180, page = 75, source = "table 16, fHCLK with over-drive" }
 apb1_mhz = { value = 45, page = 75, source = "table 16, fPCLK1 with over-drive" }
 apb2_mhz = { value = 90, page = 75, source = "table 16, fPCLK2 with over-drive" }
