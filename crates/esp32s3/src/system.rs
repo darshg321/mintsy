@@ -84,6 +84,7 @@ impl System {
 impl Soc {
     pub(crate) fn system_reset(&mut self) {
         self.system = System::new();
+        self.gates_changed();
         self.set_clocks(Clocks::RESET);
     }
 
@@ -125,11 +126,15 @@ impl Soc {
 
     pub(crate) fn system_write(&mut self, mem: &mut Memory, offset: u32, value: u32) {
         match offset {
-            CLK_EN | 0x1C => self.system.clk_en[(offset - CLK_EN) as usize / 4] = value,
+            CLK_EN | 0x1C => {
+                self.system.clk_en[(offset - CLK_EN) as usize / 4] = value;
+                self.gates_changed();
+            }
             RST_EN | 0x24 => {
                 let register = (offset - RST_EN) as usize / 4;
                 let set = value & !self.system.rst_en[register];
                 self.system.rst_en[register] = value;
+                self.gates_changed();
                 for bit in (0..32).filter(|b| set >> b & 1 != 0) {
                     for unit in Unit::with_clock_bit(register, bit) {
                         self.reset_unit(mem, unit);

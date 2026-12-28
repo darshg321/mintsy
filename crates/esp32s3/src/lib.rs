@@ -45,6 +45,7 @@ mod rtc;
 mod sleep;
 mod soc;
 mod spi;
+mod supply;
 mod system;
 mod systimer;
 mod timer_group;

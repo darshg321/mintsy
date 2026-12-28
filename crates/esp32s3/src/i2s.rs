@@ -193,8 +193,9 @@ impl I2s {
     fn frame_time(&self, direction: usize) -> Option<(u64, u64)> {
         let (ticks, denominator) = self.master_clock(direction)?;
         let conf1 = u64::from(self.reg(CONF1, direction));
-        // a period of WS has HALF_SAMPLE_BITS twice; a microphone gets WS as its clock, two of BCK each
-        let clocks = if direction == RX && self.is_pdm() { self.pdm_bytes() as u64 * 16 } else { (conf1 >> 18 & 0x3F) * 2 + 2 };
+        // a period of WS has HALF_SAMPLE_BITS twice; the clock of a microphone is as fast as BCK, 64 or 128 per sample
+        // ("PDM clock frequency is equal to BCK frequency", TRM 28.10.1.2)
+        let clocks = if direction == RX && self.is_pdm() { self.pdm_bytes() as u64 * 8 } else { (conf1 >> 18 & 0x3F) * 2 + 2 };
         Some((ticks * ((conf1 >> 7 & 0x3F) + 1) * clocks, denominator))
     }
     fn format(&self, direction: usize) -> Format {
@@ -409,7 +410,7 @@ impl Soc {
         let (mut answers, mut bytes) = (std::mem::take(&mut i.answers), Vec::new());
         answers.clear();
         answers.resize(frames.len(), [0; 2]);
-        self.board_i2s(n, pins, input, frames, &mut answers);
+        self.fabric.i2s_frames(pins, input, frames, &mut answers);
         if keeps {
             let i = &self.i2s[n];
             let (format, enabled) = (i.format(RX), i.channels(RX));
@@ -450,7 +451,7 @@ impl Soc {
         let (mut samples, mut bits) = (vec![[0; 2]; count], vec![0; count * size]);
         for channel in (0..2).filter(|c| enabled[*c]) {
             // channel 0 takes the microphone whose select pin is high, which sends on the rising edge (`i2s_types.h`)
-            self.board_pdm(n, clock, data, hz, channel == 0, &mut bits);
+            self.fabric.pdm_bits(clock, data, hz, channel == 0, &mut bits);
             let window = &mut self.i2s[n].windows[channel];
             for (sample, bits) in samples.iter_mut().zip(bits.chunks_exact(size)) {
                 sample[channel] = pdm::sample(window, bits);
@@ -461,23 +462,6 @@ impl Soc {
             (0..2).filter(|c| enabled[*c]).for_each(|c| format.store(sample[c], &mut bytes));
         }
         self.i2s_give(mem, n, &bytes);
-    }
-
-    /// Stands in for `Fabric::i2s_frames` until the board has it.
-    #[allow(clippy::needless_pass_by_ref_mut)]
-    fn board_i2s(&mut self, n: usize, _: [Option<PinId>; 3], _: Option<PinId>, frames: &[I2sFrame], answers: &mut [[i32; 2]]) {
-        #[cfg(test)]
-        crate::tests::i2s::carry(frames, answers);
-        let _ = (frames, answers);
-        self.report_feature(Unit::I2s(n as u8), "sound on the wires");
-    }
-    /// Stands in for `Fabric::pdm_bits`.
-    fn board_pdm(&mut self, n: usize, _: Option<PinId>, _: Option<PinId>, hz: u32, rising: bool, bits: &mut [u8]) {
-        bits.fill(0x55);
-        #[cfg(test)]
-        crate::tests::i2s::microphone(hz, rising, bits);
-        let _ = (hz, rising);
-        self.report_feature(Unit::I2s(n as u8), "sound on the wires");
     }
 
     pub(crate) fn i2s_read(&mut self, _mem: &mut Memory, n: usize, offset: u32) -> u32 {
