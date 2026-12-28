@@ -13,6 +13,8 @@ const JACKS: &[&str] = &["barrel", "dcjack", "powerjack", "jackdc", "dc00", "xt3
 const USUAL: &[f64] = &[12.0, 5.0, 24.0, 9.0, 3.3];
 /// What a bare adapter gives.
 const AMPS: f64 = 3.0;
+/// A supply with more branches than this is not followed to its end.
+const MOST_NETS: usize = 64;
 
 struct Inlet {
     found: Found,
@@ -46,9 +48,9 @@ fn supply(library: &Library, component: &Component, all: &[Component]) -> Option
         || matches!(letters.as_str(), "J" | "P" | "CN" | "CON" | "X" | "K" | "TB" | "JP" | "PWR")
             && ["conn", "terminal", "header", "jst", "phoenix", "faston", "screw"].iter().any(|word| plain.contains(word));
     let pins: Vec<(&Pin, &str)> = component.pins.iter().filter_map(|pin| Some((pin, pin.net.as_deref()?))).collect();
-    // two single terminals are one place too: the other one is on the ground of the board
-    let single = pins.len() == 1;
-    let minus = pins.iter().map(|(_, net)| *net).find(|net| is_ground(net)).or_else(|| ground_of(all).filter(|_| single))?;
+    // two single terminals are one place too, and so are the two rows of a socket: then ground is somewhere else on the board
+    let own_ground = pins.iter().map(|(_, net)| *net).find(|net| is_ground(net));
+    let minus = own_ground.or_else(|| ground_of(all))?;
     let mut others: Vec<&str> = pins.iter().map(|(_, net)| *net).filter(|net| *net != minus && !is_ground(net)).collect();
     others.sort_unstable();
     others.dedup();
@@ -58,7 +60,7 @@ fn supply(library: &Library, component: &Component, all: &[Component]) -> Option
     // the switch of a jack has a contact of its own, which mostly goes to ground or nowhere
     let feeds = |net: &str| feeds(library, all, &component.reference, net);
     let plus = match others[..] {
-        [only] if single && !is_supply_name(only) && volts_in(only).is_none() => return None,
+        [only] if own_ground.is_none() && !is_supply_name(only) && volts_in(only).is_none() => return None,
         [only] => only,
         _ if is_jack => others.iter().copied().find(|net| feeds(net).is_some())?,
         // among signals it is a contact that is called after a supply, if there is one such only
@@ -68,14 +70,14 @@ fn supply(library: &Library, component: &Component, all: &[Component]) -> Option
             inlets.next().filter(|_| inlets.next().is_none())?
         }
     };
-    let (nets, fed) = feeds(plus)?;
+    let Fed { nets, limits, others: has_others } = feeds(plus)?;
     let own = pins.iter().map(|(pin, _)| pin.function.as_str()).chain([component.value.as_str()]);
     // behind its fuse the supply often has a better name
     let volts = std::iter::once(plus).chain(own).chain(nets.iter().map(String::as_str)).find_map(volts_in);
-    let fits = |volts: &&f64| fed.iter().all(|[low, high]| (*low..=*high).contains(*volts));
+    let fits = |volts: &&f64| limits.iter().all(|[low, high]| (*low..=*high).contains(*volts));
     let (volts, says) = match (volts, USUAL.iter().find(fits)) {
         (Some(volts), _) => (volts, format!("{volts} V supply")),
-        (None, Some(volts)) if !fed.is_empty() => {
+        (None, Some(volts)) if !limits.is_empty() => {
             (*volts, format!("supply, set to {volts} V because the parts behind it take that"))
         }
         _ => (5.0, "supply; nothing tells its voltage, so it is set to 5 V".to_owned()),
@@ -83,7 +85,7 @@ fn supply(library: &Library, component: &Component, all: &[Component]) -> Option
     let pads = |wanted: &str| -> Vec<String> {
         pins.iter().filter(|(_, net)| *net == wanted).map(|(pin, _)| format!("{}.{}", component.reference, pin.number)).collect()
     };
-    let negative = if single { vec![minus.to_owned()] } else { pads(minus) };
+    let negative = if own_ground.is_none() { vec![minus.to_owned()] } else { pads(minus) };
     let mut plug = plug("Supply", &says, [("POS", pads(plus)), ("NEG", negative)]);
     plug.params.insert("volts".into(), Value::from(volts));
     plug.params.insert("amps_max".into(), Value::from(AMPS));
@@ -91,6 +93,8 @@ fn supply(library: &Library, component: &Component, all: &[Component]) -> Option
     let rank = match others.len() {
         _ if is_jack => 0,
         1 => 1,
+        // more often such a contact gives the supply to something else
+        _ if has_others => return None,
         _ => 2,
     };
     Some(Inlet { found: ("SUPPLY", plug, is_jack && says.ends_with("V supply")), rank, nets })
@@ -105,12 +109,23 @@ fn ground_of(all: &[Component]) -> Option<&str> {
     count.into_iter().max_by_key(|(_, pins)| *pins).map(|(net, _)| net)
 }
 
+/// What hangs on a net.
+#[derive(Default)]
+struct Fed {
+    /// The net itself and those behind a fuse or inductor.
+    nets: Vec<String>,
+    /// What each part takes, in volts.
+    limits: Vec<[f64; 2]>,
+    /// Behind a diode or switch there is another source, like a USB socket.
+    others: bool,
+}
+
 /// The net with those behind its fuse, and what the parts on them and behind diodes and switches can take, if they feed anything. `None` also when a
 /// part of the board makes its voltage: then the connector is an outlet.
-fn feeds(library: &Library, all: &[Component], own: &str, net: &str) -> Option<(Vec<String>, Vec<[f64; 2]>)> {
+fn feeds(library: &Library, all: &[Component], own: &str, net: &str) -> Option<Fed> {
     // with whether it is the same supply: behind a fuse or inductor it is, behind a diode or switch others may feed it too
     let mut nets = vec![(net.to_owned(), true)];
-    let mut limits = Vec::new();
+    let mut fed = Fed::default();
     let mut takes = false;
     let mut at = 0;
     while let Some((net, is_same)) = nets.get(at).cloned() {
@@ -128,9 +143,10 @@ fn feeds(library: &Library, all: &[Component], own: &str, net: &str) -> Option<(
             match part.model.as_str() {
                 "Resistor" if part.param_f64("ohms", f64::INFINITY) > 1.0 => {}
                 "Resistor" | "Ferrite" | "Diode" | "PMosfet" | "NMosfet" | "Switch" => {
-                    let is_same = is_same && matches!(part.model.as_str(), "Resistor" | "Ferrite");
+                    let is_closed = part.params.get("closed").and_then(Value::as_bool) == Some(true);
+                    let is_same = is_same && (matches!(part.model.as_str(), "Resistor" | "Ferrite") || is_closed);
                     for next in part.pins.iter().filter(|pin| pin.name != "G").filter_map(|pin| pin.net.clone()) {
-                        if !is_ground(&next) && nets.iter().all(|(net, _)| *net != next) && nets.len() < 8 {
+                        if !is_ground(&next) && nets.iter().all(|(net, _)| *net != next) && nets.len() < MOST_NETS {
                             nets.push((next, is_same));
                         }
                     }
@@ -143,23 +159,35 @@ fn feeds(library: &Library, all: &[Component], own: &str, net: &str) -> Option<(
                 }
                 _ => {
                     let Some(model) = model else { continue };
-                    // the inductor of a boost converter leads from its supply to its switch
-                    let is_boost = part.model == "Boost";
-                    let outputs: Vec<&str> = model.outputs.iter().copied().filter(|role| !is_boost || *role != "SW").collect();
-                    if is_same && (has(&outputs) || part.model == "UsbConnector") {
-                        return None;
+                    if has(made_by(&part.model)) || part.model == "UsbConnector" {
+                        if is_same {
+                            return None;
+                        }
+                        fed.others = true;
                     }
                     let supplies: Vec<&str> = model.supplies.iter().map(|(plus, _)| *plus).collect();
                     if has(&supplies) {
                         takes = true;
-                        limits.extend(range(&part));
+                        fed.limits.extend(range(&part));
                     }
                 }
             }
         }
     }
-    let same = nets.into_iter().filter(|(_, is_same)| *is_same).map(|(net, _)| net).collect();
-    takes.then_some((same, limits))
+    fed.nets = nets.into_iter().filter(|(_, is_same)| *is_same).map(|(net, _)| net).collect();
+    takes.then_some(fed)
+}
+
+/// The pins at which a part makes a supply. The inductor of a boost converter leads from its supply to its switch, which is no output then.
+fn made_by(model: &str) -> &'static [&'static str] {
+    match model {
+        "Ldo" | "PowerPathCharger" | "LoadSwitch" => &["OUT"],
+        "Buck" => &["VOUT", "SW"],
+        "BuckSw" => &["SW"],
+        "Boost" => &["VOUT"],
+        "LinearCharger" => &["BAT"],
+        _ => &[],
+    }
 }
 
 /// The supply voltages that the entry of a part names.

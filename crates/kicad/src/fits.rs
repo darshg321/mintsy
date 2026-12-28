@@ -327,6 +327,12 @@ mod tests {
         let inductor = "L1 Device:L 1=/SW 2=+3V3";
         let user = "U2 Regulator_Linear:AMS1117-1.8 1:GND=GND 2:VO=+1V8 3:VI=+3V3";
         assert_eq!(found(&["J1 Connector_Generic:Conn_01x02 1=+3V3 2=GND", converter, inductor, user]), []);
+        // a header with signals on a board that USB feeds through a diode is where something gets its supply
+        let usb = "J2 Connector:USB_B_Micro 1:VBUS=VBUS 2:D-=/DM 3:D+=/DP 5:GND=GND";
+        let diode = "D1 Device:D_Schottky 1:K=/5V 2:A=VBUS";
+        let probe = "J7 Connector_Generic:Conn_01x03 1=/PROBE 2=/5V 3=GND";
+        let regulator = "U1 Regulator_Linear:AMS1117-3.3 1:GND=GND 2:VO=+3V3 3:VI=/5V";
+        assert_eq!(found(&[usb, diode, probe, regulator]), one("CABLE-J2", "UsbHost", true));
         // one supply for a net: the jack, not the header of the fan beside it, whichever comes first
         let fan = "J0 Connector_Generic:Conn_01x04 1=GND 2=/5V 3=/TACH 4=/PWM";
         let buck = "U1 Regulator_Linear:AMS1117-3.3 1:GND=GND 2:VO=+3V3 3:VI=/5V";
