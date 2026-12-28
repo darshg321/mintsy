@@ -1,14 +1,15 @@
 //! The board in the middle of the window: moving it, what is under the mouse, and everything that is drawn on it.
 use crate::glance::{level, plain, volts};
+use crate::grips;
 use crate::hands::Hands;
 use crate::icons;
 use crate::link::Link;
 use crate::live::{Board, Lamp, Now, Problem, Weight};
-use crate::paint::{Look, Painted, Place};
+use crate::paint::{LEGIBLE, Look, Painted, Place};
 use crate::picture::Under;
 use crate::plan::{self, Stand};
-use crate::signs::{self, Signs};
-use crate::theme::{self, Colours};
+use crate::signs::Signs;
+use crate::theme::{self, Coat, Colours};
 use eframe::egui;
 use egui::epaint::Mesh;
 use egui::{Color32, CursorIcon, Event, MouseWheelUnit, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2, pos2, vec2};
@@ -34,6 +35,8 @@ impl Thing {
 const CLOSEST: f32 = 250.0;
 /// Points by which a hand may miss a pad or a track.
 const SLACK: f32 = 2.0;
+/// Size of the references in the parts.
+const LABEL: f32 = 12.5;
 
 #[derive(Default)]
 pub struct Stage {
@@ -54,6 +57,8 @@ pub struct Stage {
     /// The wheel of a mouse zooms, two fingers on a touchpad move.
     is_wheel: bool,
     signs: Signs,
+    /// The part under the mouse, by its place in the picture.
+    pointed: Option<usize>,
 }
 
 /// Everything that is needed to draw the board.
@@ -62,6 +67,8 @@ pub struct Scene<'a> {
     pub now: &'a Now,
     pub link: &'a Link,
     pub chosen: Option<&'a Thing>,
+    /// The colours of the side that is seen.
+    pub coat: &'a Coat,
 }
 
 /// What somebody did on the board that the rest of the window has to know.
@@ -88,7 +95,7 @@ impl Stage {
             }
             self.board = Some(key.clone());
         }
-        self.signs.update(ui, scene);
+        self.signs.update(ui, scene, area.width());
         if self.place.is_none() || self.area != Some(area) || self.signs.changed() {
             self.area = Some(area);
             if self.place.is_none() || self.home {
@@ -110,23 +117,24 @@ impl Stage {
         };
         let pixel = 1.0 / ui.pixels_per_point();
         let look = Look { place, sight: area, pixel, dark: ui.visuals().dark_mode, net, pad, board: key };
-        self.painted.update(look, scene.board, c);
+        self.painted.update(look, scene.board, c, scene.coat);
         painter.add(Shape::Mesh(self.painted.under.clone()));
-        self.bodies(&painter, scene, c, pixel);
+        self.signs.lines_below(&painter, &place, &self.stands, scene);
+        self.bodies(&painter, scene, pixel);
         painter.add(Shape::Mesh(self.painted.over.clone()));
         self.edges(&painter, scene, c);
         self.lamps(&painter, scene);
-        self.labels(&painter, scene, c);
-        signs::draw_controls(ui, &place, scene, hands, self.back, &mut done);
-        self.signs.draw(ui, &place, &self.stands, scene, hands, &mut done);
+        self.labels(&painter, scene);
+        grips::draw(ui, &place, scene, hands, self.back, &mut done);
+        self.signs.draw(ui, &place, &self.stands, scene, hands, self.pointed, &mut done);
         self.marks(ui, scene, c, &mut done);
         self.probe(ui, &response, scene, c, &mut done);
         icons::focus_ring(ui, &response);
         done
     }
 
-    pub fn picture(&self, name: &str) -> Option<&egui::TextureHandle> {
-        self.signs.picture(name)
+    pub fn has_picture(&self, name: &str) -> bool {
+        self.signs.has_picture(name)
     }
     pub fn show_picture(&self, ui: &Ui, name: &str, room: Rect) {
         self.signs.show(ui, name, room);
@@ -220,8 +228,8 @@ impl Stage {
     }
 
     // ---- drawing --------------------------------------------------------------------------------------------------------
-    fn bodies(&self, painter: &Painter, scene: &Scene, c: &Colours, pixel: f32) {
-        let Some(place) = self.place else { return };
+    fn bodies(&self, painter: &Painter, scene: &Scene, pixel: f32) {
+        let (Some(place), coat) = (self.place, scene.coat) else { return };
         let sight = painter.clip_rect();
         let is_off = crate::glance::is_off(scene.board, scene.now);
         for part in scene.board.picture.parts.iter().filter(|part| part.back == self.back) {
@@ -233,12 +241,12 @@ impl Stage {
             let is_there = scene.board.part(&part.name).is_some();
             let dead = is_off || scene.now.is_dead(&part.name);
             let fill = if is_missing || !is_there { 0.0 } else if dead { 0.3 } else { 0.72 };
-            let edge = Stroke::new(pixel.max(0.75), if is_there { c.edge } else { c.edge.gamma_multiply(0.5) });
-            painter.add(Shape::convex_polygon(points.clone(), c.body.gamma_multiply(fill), if is_missing { Stroke::NONE } else { edge }));
+            let edge = Stroke::new(pixel.max(0.75), if is_there { coat.edge } else { coat.edge.gamma_multiply(0.5) });
+            painter.add(Shape::convex_polygon(points.clone(), coat.body.gamma_multiply(fill), if is_missing { Stroke::NONE } else { edge }));
             if is_missing {
                 // broken lines: nothing stands there as far as the simulation goes
                 let closed: Vec<Pos2> = points.iter().chain(points.first()).copied().collect();
-                painter.extend(Shape::dashed_line(&closed, Stroke::new(1.25, c.silk), 5.0, 3.0));
+                painter.extend(Shape::dashed_line(&closed, Stroke::new(1.5, coat.silk), 5.0, 3.0));
             }
         }
     }
@@ -248,7 +256,7 @@ impl Stage {
         for part in scene.board.picture.parts.iter().filter(|part| part.back == self.back) {
             let is_chosen = matches!(scene.chosen, Some(Thing::Part { name, .. }) if *name == part.name);
             let edge = match worst_at(scene.now, &part.name) {
-                _ if is_chosen => Stroke::new(2.0, c.pick),
+                _ if is_chosen => Stroke::new(2.0, scene.coat.pick),
                 Some(weight) => Stroke::new(1.5, if weight == Weight::Error { c.error } else { c.warning }),
                 None => continue,
             };
@@ -256,23 +264,35 @@ impl Stage {
         }
     }
 
-    fn labels(&self, painter: &Painter, scene: &Scene, c: &Colours) {
-        let Some(place) = self.place else { return };
+    /// References in the parts, where there is room for them and they are not printed beside it already.
+    fn labels(&self, painter: &Painter, scene: &Scene) {
+        let (Some(place), coat) = (self.place, scene.coat) else { return };
         for part in scene.board.picture.parts.iter().filter(|part| part.back == self.back) {
             let own = place.rect(part.bounds);
             // a rough look first: laying out text takes longer
-            if own.width() < 14.0 || own.height() < 12.0 || !own.intersects(painter.clip_rect()) {
+            if own.width() < 24.0 || own.height() < 16.0 || !own.intersects(painter.clip_rect()) || scene.board.control(&part.name).is_some() {
                 continue;
             }
-            let text = painter.layout_no_wrap(part.name.clone(), egui::FontId::monospace(10.5), Color32::WHITE);
-            if text.size().x + 4.0 > own.width() || scene.board.control(&part.name).is_some() {
+            if part.mark.is_some_and(|height| height * place.scale >= LEGIBLE) {
                 continue;
             }
-            let at = own.center() - text.size() / 2.0;
-            for (x, y) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
-                painter.galley_with_override_text_color(at + vec2(x, y), text.clone(), c.body);
+            let text = painter.layout_no_wrap(part.name.clone(), egui::FontId::monospace(LABEL), coat.pad);
+            let plate = Rect::from_center_size(own.center(), text.size() + vec2(8.0, 2.0));
+            if !own.shrink(1.0).contains_rect(plate) {
+                continue;
             }
-            painter.galley(at, text, Color32::WHITE);
+            let mut ink = theme::mix(coat.silk, Color32::WHITE, 0.45);
+            let mut pads = part.pads.iter().filter(|pad| if self.back { pad.back } else { pad.front }).map(|pad| place.rect(pad.bounds));
+            if let Some(pad) = pads.find(|pad| pad.intersects(plate)) {
+                if pad.contains_rect(plate) {
+                    ink = coat.body; // written on the metal
+                } else if own.width() > 3.0 * plate.width() && own.height() > 2.0 * plate.height() {
+                    painter.rect_filled(plate, 3.0, coat.body);
+                } else {
+                    continue;
+                }
+            }
+            painter.galley_with_override_text_color(plate.center() - text.size() / 2.0, text, ink);
         }
     }
 
@@ -311,7 +331,7 @@ impl Stage {
             }
             icons::mark(ui.painter(), at, worst == Weight::Error, c);
             let id = ui.scope_id().with(("problem", &part.name));
-            let response = ui.interact(Rect::from_center_size(at, vec2(16.0, 16.0)), id, Sense::click());
+            let response = ui.interact(Rect::from_center_size(at, vec2(22.0, 22.0)), id, Sense::click());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Problem at {}", part.name)));
             icons::focus_ring(ui, &response);
             if response.clicked() {
@@ -356,11 +376,18 @@ impl Stage {
                 None => None,
             }));
         }
+        let over = match under {
+            Some(Under::Pad(part, _) | Under::Part(part)) => Some(part),
+            _ => None,
+        };
+        if over != std::mem::replace(&mut self.pointed, over) {
+            ui.request_repaint();
+        }
         let (Some(at), Some(under)) = (pointer, under) else { return };
         ui.set_cursor_icon(CursorIcon::PointingHand);
         if let Under::Part(part) = under {
             let points = picture.parts[part].body.iter().map(|corner| place.to_screen(*corner)).collect();
-            ui.painter_at(response.rect).add(Shape::closed_line(points, Stroke::new(1.5, c.pick)));
+            ui.painter_at(response.rect).add(Shape::closed_line(points, Stroke::new(1.5, scene.coat.pick)));
         }
         let place_of = |part: usize, pad: usize| {
             let (part, pad) = (&picture.parts[part], &picture.parts[part].pads[pad]);
@@ -389,11 +416,11 @@ fn tell(ui: &Ui, area: Rect, at: Pos2, title: &str, value: &str, more: &str, c: 
     let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("probe")));
     let title = painter.layout_no_wrap(title.to_owned(), theme::strong(), c.ink);
     let value = painter.layout_no_wrap(value.to_owned(), theme::mono(), c.ink);
-    let more = painter.layout(more.to_owned(), theme::small(), c.dim, 320.0);
+    let more = painter.layout(more.to_owned(), theme::small(), c.dim, 380.0);
     let gap = if value.is_empty() { 0.0 } else { 10.0 };
     let first = title.size().y.max(value.size().y);
     let size = vec2((title.size().x + gap + value.size().x).max(more.size().x), first + if more.is_empty() { 0.0 } else { more.size().y });
-    let outer = size + vec2(16.0, 10.0);
+    let outer = size + vec2(18.0, 12.0);
     let mut from = at + vec2(16.0, 18.0);
     if from.x + outer.x > area.right() {
         from.x = at.x - outer.x - 10.0;
@@ -403,7 +430,7 @@ fn tell(ui: &Ui, area: Rect, at: Pos2, title: &str, value: &str, more: &str, c: 
     }
     let field = Rect::from_min_size(from, outer);
     painter.rect(field, 5.0, c.panel, Stroke::new(1.0, c.line), egui::StrokeKind::Inside);
-    let inner = from + vec2(8.0, 5.0);
+    let inner = from + vec2(9.0, 6.0);
     painter.galley(pos2(inner.x + title.size().x + gap, inner.y + (first - value.size().y) / 2.0), value, c.ink);
     painter.galley(inner, title, c.ink);
     painter.galley(inner + vec2(0.0, first), more, c.dim);

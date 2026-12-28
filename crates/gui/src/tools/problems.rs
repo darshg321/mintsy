@@ -66,13 +66,13 @@ pub fn one(ui: &mut Ui, board: &Board, now: &Now, problem: &Problem, own: Option
     let start = ui.cursor().min;
     let back = ui.painter().add(egui::Shape::Noop);
     ui.horizontal_top(|ui| {
-        let (field, _) = ui.allocate_exact_size(vec2(16.0, 18.0), Sense::hover());
+        let (field, _) = ui.allocate_exact_size(vec2(18.0, 21.0), Sense::hover());
         let (icon, colour) = match problem.weight {
             Weight::Error => (Icon::Error, c.error),
             Weight::Warning => (Icon::Warning, c.warning),
             Weight::Note => (Icon::Good, c.dim),
         };
-        icons::draw(ui.painter(), Rect::from_center_size(field.center(), vec2(15.0, 15.0)), icon, colour);
+        icons::draw(ui.painter(), Rect::from_center_size(field.center(), vec2(17.0, 17.0)), icon, colour);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
             ui.add(egui::Label::new(&problem.message).wrap().selectable(true));

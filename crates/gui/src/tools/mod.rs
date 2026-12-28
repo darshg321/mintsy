@@ -46,7 +46,7 @@ impl Tool {
 /// The dock at the bottom: a tab for every tool, and the open one.
 pub fn dock(app: &mut App, ui: &mut Ui, tool: Tool, board: &Board, now: &Now) {
     let c = theme::of(ui);
-    let bar = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover()).0;
+    let bar = ui.allocate_exact_size(vec2(ui.available_width(), 33.0), Sense::hover()).0;
     ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0, c.line));
     let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(bar.shrink2(vec2(6.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
     inner.spacing_mut().item_spacing.x = 0.0;
@@ -54,7 +54,7 @@ pub fn dock(app: &mut App, ui: &mut Ui, tool: Tool, board: &Board, now: &Now) {
         let is_open = other == tool;
         let text = RichText::new(other.title()).color(if is_open { c.ink } else { c.dim });
         let galley = egui::WidgetText::from(text).into_galley(&inner, None, f32::INFINITY, egui::FontSelection::Default);
-        let (field, response) = inner.allocate_exact_size(vec2(galley.size().x + 20.0, 28.0), Sense::click());
+        let (field, response) = inner.allocate_exact_size(vec2(galley.size().x + 24.0, 33.0), Sense::click());
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_open, other.title()));
         if response.hovered() && !is_open {
             inner.painter().rect_filled(field.shrink2(vec2(2.0, 3.0)), 4.0, c.hover);

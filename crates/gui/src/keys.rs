@@ -34,6 +34,9 @@ pub enum Action {
     GoUp,
     GoDown,
     TurnOver,
+    Larger,
+    Smaller,
+    UsualSize,
     Theme,
     Keys,
 }
@@ -83,6 +86,9 @@ pub static DEEDS: &[Deed] = &[
     deed(Action::GoUp, "Look up", "Moves the view", &["ArrowUp"]),
     deed(Action::GoDown, "Look down", "Moves the view", &["ArrowDown"]),
     deed(Action::TurnOver, "Turn the board over", "Front and back", &["T"]),
+    deed(Action::Larger, "Larger text", "Makes text, bars and signs larger", &["Ctrl++", "Ctrl+="]),
+    deed(Action::Smaller, "Smaller text", "Makes text, bars and signs smaller", &["Ctrl+-"]),
+    deed(Action::UsualSize, "Usual text size", "Text, bars and signs as they were at first", &["Ctrl+0"]),
     deed(Action::Theme, "Dark, light, or as the system", "Changes the colours", &[]),
     deed(Action::Keys, "Change the keys", "Shows every key, to give it another one", &["Ctrl+K"]),
 ];

@@ -48,6 +48,7 @@ pub fn sketch(spec: &BoardSpec) -> Drawing {
             y: y + h / 2.0,
             body: format!("M{x} {y}h{w}v{h}h{}z", -w),
             bounds: [x, y, x + w, y + h],
+            reach: [x, y, x + w, y + h],
             pads: pads.collect(),
             ..PartDrawing::default()
         });
@@ -78,7 +79,7 @@ pub enum Edge {
 }
 impl Edge {
     const ALL: [Self; 4] = [Self::Top, Self::Bottom, Self::Left, Self::Right];
-    const fn is_flat(self) -> bool {
+    pub const fn is_flat(self) -> bool {
         matches!(self, Self::Top | Self::Bottom)
     }
     /// The way out of the board, to the right and down.
@@ -110,8 +111,8 @@ pub struct Plan {
 }
 
 /// Points between the board and its signs, and between two of them.
-const AWAY: f32 = 18.0;
-const GAP: f32 = 8.0;
+const AWAY: f32 = 22.0;
+const GAP: f32 = 9.0;
 /// Points between everything and the edge of the window.
 const MARGIN: f32 = 16.0;
 

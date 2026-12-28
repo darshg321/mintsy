@@ -38,6 +38,11 @@ pub struct Side {
     pub silk: Vec<(f64, String)>,
     /// Silkscreen areas. Fill it.
     pub silk_areas: String,
+    /// Colours of solder mask and silkscreen if the board file says them: a name of `KiCad`'s, or "#RRGGBBAA".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mask_colour: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub silk_colour: Option<String>,
 }
 
 /// The copper of a net on one side, without its pads.
@@ -67,7 +72,22 @@ pub struct PartDrawing {
     pub body: String,
     /// Left, top, right and bottom of that.
     pub bounds: [f64; 4],
+    /// The same around everything that its footprint draws, on the silkscreen too: a display or a connector may stand out far.
+    pub reach: [f64; 4],
+    /// Its reference where that is printed on the silkscreen, which leaves it out.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<Mark>,
     pub pads: Vec<PadDrawing>,
+}
+
+/// Lines with round ends.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Mark {
+    pub back: bool,
+    pub width: f64,
+    /// Of its letters.
+    pub height: f64,
+    pub d: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -279,7 +299,7 @@ impl<'a> Paint<'a> {
             zones: zones.out,
             tracks: lines(tracks),
         });
-        Side { copper: copper.collect(), silk: lines(self.silk), silk_areas: self.silk_areas.out }
+        Side { copper: copper.collect(), silk: lines(self.silk), silk_areas: self.silk_areas.out, ..Side::default() }
     }
 }
 
@@ -355,11 +375,20 @@ impl Drawing {
             nets,
             title: root.child("title_block"),
             parts: Vec::new(),
+            marks: Vec::new(),
         };
         for node in root.args().filter(|node| node.is_list()) {
             painter.item(node);
         }
-        let [front, back] = painter.sides.map(Paint::finish);
+        let [mut front, mut back] = painter.sides.map(Paint::finish);
+        let layers = || root.child("setup")?.child("stackup").map(|stack| stack.children("layer"));
+        let colour = |name: &str| {
+            let layer = layers()?.find(|layer| layer.arg(0) == Some(name))?;
+            layer.text("color").filter(|colour| !colour.is_empty()).map(str::to_owned)
+        };
+        for (side, mask, silk) in [(&mut front, "F.Mask", "F.SilkS"), (&mut back, "B.Mask", "B.SilkS")] {
+            (side.mask_colour, side.silk_colour) = (colour(mask), colour(silk));
+        }
         Ok(Self {
             width: rounded(right - left),
             height: rounded(bottom - top),
@@ -399,6 +428,17 @@ struct Painter<'a> {
     nets: BTreeMap<&'a str, &'a str>,
     title: Option<Node<'a>>,
     parts: Vec<PartDrawing>,
+    /// References on the silkscreen of the footprint that is being drawn.
+    marks: Vec<Mark>,
+}
+
+/// Strokes of a text, how wide they are, and how high its letters.
+struct Text {
+    strokes: Vec<Vec<Point>>,
+    width: f64,
+    height: f64,
+    /// It is the reference of its part, nothing else.
+    is_reference: bool,
 }
 
 const FRONT_AND_BACK: [usize; 2] = [0, 1];
@@ -480,7 +520,13 @@ impl<'a> Painter<'a> {
         }
         let origin = self.origin;
         if matches!(node.name(), "gr_text" | "fp_text" | "property") {
-            let (strokes, width) = self.text(node, place, part);
+            let Text { strokes, width, height, is_reference } = self.text(node, place, part);
+            if let Some(side) = silk.filter(|_| is_reference) {
+                let mut pen = Pen::new(origin, COARSE);
+                strokes.into_iter().for_each(|stroke| pen.line(stroke, false));
+                self.marks.push(Mark { back: side == 1, width: rounded(width), height: rounded(height), d: pen.out });
+                return;
+            }
             for side in FRONT_AND_BACK {
                 for stroke in strokes.iter().filter(|_| on_copper[side]) {
                     line(&mut self.sides[side].net("").1, origin, width, stroke.iter().copied());
@@ -516,8 +562,7 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// Strokes of a text and how wide they are.
-    fn text(&self, node: Node<'a>, place: &Place, part: Option<Node<'a>>) -> (Vec<Vec<Point>>, f64) {
+    fn text(&self, node: Node<'a>, place: &Place, part: Option<Node<'a>>) -> Text {
         // a property has a name before its text, an fp_text what it is for
         let text = node.arg(usize::from(node.name() != "gr_text")).unwrap_or_default();
         let effects = node.child("effects");
@@ -541,7 +586,12 @@ impl<'a> Painter<'a> {
         let on_board = Place { at: place.apply(own.at), degrees };
         let strokes = font::write(&shown, (size(1), size(0)), (side("left", "right"), side("top", "bottom")));
         let flip = |p: Point| on_board.apply(Point::new(if mirrored { -p.x } else { p.x }, p.y));
-        (strokes.into_iter().map(|stroke| stroke.into_iter().map(flip).collect()).collect(), thickness.unwrap_or(size(0) / 8.0))
+        Text {
+            strokes: strokes.into_iter().map(|stroke| stroke.into_iter().map(flip).collect()).collect(),
+            width: thickness.unwrap_or(size(0) / 8.0),
+            height: size(0),
+            is_reference: part.is_some() && self.variable("Reference", part).as_deref() == Some(shown.trim()),
+        }
     }
 
     fn variable(&self, name: &str, part: Option<Node<'a>>) -> Option<String> {
@@ -582,11 +632,18 @@ impl<'a> Painter<'a> {
                 _ => {}
             }
         }
+        part.marks = std::mem::take(&mut self.marks);
+        let lines = node.args().filter(|child| child.name().starts_with("fp_") && !is_hidden(*child));
+        let lines = lines.filter(|child| child.text("layer").is_some_and(|layer| layer.ends_with("Fab") || Self::silk(*child).is_some()));
+        let lines = lines.filter_map(|child| shape(child, &place)).flat_map(|(points, ..)| points);
+        let reach = extent(lines.chain(around.iter().copied()));
         if let Some(body) = body(node, &place, around) {
             let mut pen = Pen::new(self.origin, FINE);
             let [left, top] = self.origin;
             let [x1, y1, x2, y2] = extent(body.iter().copied()).unwrap_or_default();
             part.bounds = [x1 - left, y1 - top, x2 - left, y2 - top].map(rounded);
+            let [a1, b1, a2, b2] = reach.unwrap_or([x1, y1, x2, y2]);
+            part.reach = [a1.min(x1) - left, b1.min(y1) - top, a2.max(x2) - left, b2.max(y2) - top].map(rounded);
             pen.line(body, true);
             part.body = pen.out;
         }

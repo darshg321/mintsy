@@ -15,7 +15,7 @@ use egui::{Align, Button, ComboBox, Frame, Key, Layout, Margin, RichText, Scroll
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 
-const WIDE: f32 = 600.0;
+const WIDE: f32 = 700.0;
 /// Lines that are in sight at once, and those that are kept at all.
 const LINES: f32 = 13.0;
 const MOST: usize = 200;
@@ -188,7 +188,7 @@ fn all_commands(app: &App) -> Vec<Hit> {
     let fits = |action: Action| match (action, board) {
         (Action::Commands | Action::Close, _) => false,
         (Action::Open(tool), Some(board)) => tool.is_offered(board, now),
-        (Action::Load | Action::Theme | Action::Keys, None) => true,
+        (Action::Load | Action::Theme | Action::Keys | Action::Larger | Action::Smaller | Action::UsualSize, None) => true,
         (_, None) => false,
         _ => true,
     };
@@ -314,7 +314,7 @@ impl Form {
                 }
                 ui.horizontal(|ui| {
                     let name = RichText::new(arg.name.replace('_', " ")).color(if arg.needed { c.ink } else { c.dim });
-                    let (field, _) = ui.allocate_exact_size(vec2(84.0, theme::ROW), egui::Sense::hover());
+                    let (field, _) = ui.allocate_exact_size(vec2(100.0, theme::ROW), egui::Sense::hover());
                     ui.put(field, egui::Label::new(name).halign(Align::Min)).on_hover_text(arg.about);
                     let typed = self.texts.entry(arg.name).or_default();
                     if let Kind::One(choices) = arg.kind {

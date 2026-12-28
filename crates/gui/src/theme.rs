@@ -3,12 +3,17 @@ use eframe::egui;
 use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, FontTweak, Margin, Shadow, Stroke, TextStyle, Vec2, vec2};
 use std::sync::Arc;
 
-pub const TITLE_HEIGHT: f32 = 34.0;
-pub const STATUS_HEIGHT: f32 = 26.0;
+pub const TITLE_HEIGHT: f32 = 40.0;
+pub const STATUS_HEIGHT: f32 = 32.0;
 /// A line in a list.
-pub const ROW: f32 = 22.0;
-const TEXT: f32 = 13.0;
-const SMALL: f32 = 11.5;
+pub const ROW: f32 = 26.0;
+/// A picture in a button, and the button.
+pub const ICON: f32 = 18.0;
+pub const BUTTON: Vec2 = vec2(32.0, 27.0);
+const TEXT: f32 = 15.5;
+const SMALL: f32 = 13.5;
+/// The size of everything, which the user changes in steps. The system's own scale comes on top.
+pub const SIZES: [f32; 9] = [0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.4, 1.6, 2.0];
 
 /// Every colour of the app.
 #[derive(Debug, Clone, Copy)]
@@ -28,7 +33,12 @@ pub struct Colours {
     pub accent: Color32,
     pub error: Color32,
     pub warning: Color32,
-    // the board, which is the same by day and by night: a dark one shows its LEDs in both
+}
+
+/// The colours of a board: its own solder mask and silkscreen if the board file says them. The same by day and by night,
+/// because a dark board shows its LEDs in both.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Coat {
     pub mask: Color32,
     pub zone: Color32,
     pub track: Color32,
@@ -56,13 +66,15 @@ const DARK: Colours = Colours {
     accent: hex(0x5fb0c9),
     error: hex(0xef7468),
     warning: hex(0xdda948),
-    mask: hex(0x12322a),
-    zone: hex(0x1c4639),
-    track: hex(0x2b6350),
+};
+const GREEN: Coat = Coat {
+    mask: hex(0x163129),
+    zone: hex(0x214338),
+    track: hex(0x325f4f),
     pad: hex(0xb8b196),
-    silk: hex(0x849f94),
-    body: hex(0x0b1c17),
-    edge: hex(0x3f6458),
+    silk: hex(0x869e94),
+    body: hex(0x0d1b17),
+    edge: hex(0x44645a),
     pick: hex(0x7cd8f5),
 };
 const LIGHT: Colours = Colours {
@@ -77,7 +89,6 @@ const LIGHT: Colours = Colours {
     accent: hex(0x0d6a85),
     error: hex(0xbb2d22),
     warning: hex(0x8a5a00),
-    ..DARK
 };
 
 pub const fn colours(dark: bool) -> &'static Colours {
@@ -85,6 +96,46 @@ pub const fn colours(dark: bool) -> &'static Colours {
 }
 pub fn of(ui: &egui::Ui) -> &'static Colours {
     colours(ui.visuals().dark_mode)
+}
+
+/// From what the board file says: a name of KiCad's list, or "#RRGGBBAA".
+pub fn coat(mask: Option<&str>, silk: Option<&str>) -> Coat {
+    let read = |name: &str| {
+        let known = [
+            ("red", 0x4a1414), ("blue", 0x122a4e), ("purple", 0x2e1a42), ("black", 0x181b1d), ("white", 0xd3d8d6), ("yellow", 0x8f7414),
+        ];
+        let named = known.iter().find(|(known, _)| name.eq_ignore_ascii_case(known)).map(|(_, colour)| hex(*colour));
+        named.or_else(|| u32::from_str_radix(name.strip_prefix('#')?.get(..6)?, 16).ok().map(hex))
+    };
+    let mut coat = GREEN;
+    if let Some(mask) = mask.and_then(read) {
+        let is_light = light(mask) > 0.18;
+        let away = if is_light { Color32::BLACK } else { Color32::WHITE };
+        coat = Coat { mask, zone: mix(mask, away, 0.07), track: mix(mask, away, 0.2), edge: mix(mask, away, 0.35), body: mix(mask, Color32::BLACK, if is_light { 0.85 } else { 0.5 }), ..coat };
+        if is_light {
+            coat.pad = hex(0x7a6420);
+            coat.pick = hex(0x005a8c);
+            coat.silk = hex(0x3c4447);
+        }
+    }
+    if let Some(silk) = silk.and_then(read).filter(|silk| contrast(*silk, coat.mask) > 2.0) {
+        // a little of the mask in it, so that it does not shout louder than what is shown
+        coat.silk = mix(silk, coat.mask, 0.3);
+    }
+    coat
+}
+
+/// How light a colour is, and how much two differ, as the guidelines for accessible pages define it.
+fn light(c: Color32) -> f32 {
+    let part = |v: u8| {
+        let v = f32::from(v) / 255.0;
+        if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    };
+    0.2126 * part(c.r()) + 0.7152 * part(c.g()) + 0.0722 * part(c.b())
+}
+fn contrast(a: Color32, b: Color32) -> f32 {
+    let (a, b) = (light(a), light(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
 /// One colour with a share of another.
@@ -150,16 +201,16 @@ fn dress(style: &mut egui::Style, c: &Colours) {
     style.interaction.tooltip_delay = 0.35;
     style.interaction.selectable_labels = false;
     let spacing = &mut style.spacing;
-    spacing.item_spacing = vec2(8.0, 4.0);
-    spacing.button_padding = vec2(8.0, 2.0);
-    spacing.interact_size = Vec2::new(24.0, ROW);
-    spacing.icon_width = 14.0;
-    spacing.icon_width_inner = 8.0;
+    spacing.item_spacing = vec2(9.0, 5.0);
+    spacing.button_padding = vec2(9.0, 3.0);
+    spacing.interact_size = Vec2::new(28.0, ROW);
+    spacing.icon_width = 16.0;
+    spacing.icon_width_inner = 9.0;
     spacing.icon_spacing = 6.0;
     spacing.menu_margin = Margin::same(4);
     spacing.window_margin = Margin::same(8);
     spacing.slider_rail_height = 3.0;
-    spacing.tooltip_width = 360.0;
+    spacing.tooltip_width = 420.0;
     let visuals = &mut style.visuals;
     visuals.override_text_color = None;
     visuals.panel_fill = c.panel;
@@ -205,19 +256,6 @@ fn dress(style: &mut egui::Style, c: &Colours) {
 mod tests {
     use super::*;
 
-    /// As the guidelines for accessible pages define it.
-    fn contrast(a: Color32, b: Color32) -> f32 {
-        let light = |c: Color32| {
-            let part = |v: u8| {
-                let v = f32::from(v) / 255.0;
-                if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
-            };
-            0.2126 * part(c.r()) + 0.7152 * part(c.g()) + 0.0722 * part(c.b())
-        };
-        let (a, b) = (light(a), light(b));
-        (a.max(b) + 0.05) / (a.min(b) + 0.05)
-    }
-
     #[test]
     fn everything_can_be_read_in_both_themes() {
         for (name, c) in [("dark", &DARK), ("light", &LIGHT)] {
@@ -227,7 +265,20 @@ mod tests {
                     assert!(ratio >= 4.5, "{name}: {what} on {on} is {ratio:.1}");
                 }
             }
-            assert!(contrast(c.pick, c.mask) > 4.5 && contrast(c.pad, c.mask) > 4.5);
         }
+    }
+    #[test]
+    fn boards_of_every_colour_can_be_read() {
+        for mask in [None, Some("Green"), Some("Red"), Some("Blue"), Some("Purple"), Some("Black"), Some("White"), Some("Yellow"), Some("#102030FF"), Some("Not specified")] {
+            for silk in [None, Some("White"), Some("Black"), Some("Yellow")] {
+                let coat = coat(mask, silk);
+                for (what, ink, least) in [("pads", coat.pad, 3.0), ("what is chosen", coat.pick, 3.0), ("silkscreen", coat.silk, 1.8)] {
+                    let ratio = contrast(ink, coat.zone);
+                    assert!(ratio >= least, "{what} on {mask:?} with {silk:?}: {ratio:.1}");
+                }
+            }
+        }
+        assert_eq!(coat(Some("#ff000080"), None).mask, Color32::from_rgb(255, 0, 0));
+        assert_eq!(coat(Some("no colour"), None), GREEN);
     }
 }

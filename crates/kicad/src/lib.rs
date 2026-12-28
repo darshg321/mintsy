@@ -19,7 +19,7 @@ mod values;
 mod wiring;
 
 pub use copper::CopperReport;
-pub use drawing::{Drawing, NetCopper, PadDrawing, PartDrawing, Side, draw};
+pub use drawing::{Drawing, Mark, NetCopper, PadDrawing, PartDrawing, Side, draw};
 pub use harness::Plug;
 pub use identify::{Coverage, Status};
 pub use library::{Entry, Kind, Library};

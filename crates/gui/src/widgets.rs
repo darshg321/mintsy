@@ -22,9 +22,10 @@ pub fn link_in(ui: &mut Ui, text: &str, font: FontId) -> Response {
         ui.set_cursor_icon(egui::CursorIcon::PointingHand);
         ui.painter().hline(field.x_range(), field.bottom() - 1.0, Stroke::new(1.0, c.accent));
     }
+    let is_cut = galley.elided;
     ui.painter().galley(field.min, galley, c.accent);
     icons::focus_ring(ui, &response);
-    response
+    if is_cut { response.on_hover_text(text) } else { response }
 }
 /// One line that ends in dots where the room does.
 fn cut(text: &str, galley: &egui::Galley, room: f32, colour: egui::Color32) -> egui::text::LayoutJob {

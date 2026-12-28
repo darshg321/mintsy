@@ -7,7 +7,7 @@ use std::collections::HashSet;
 pub type Point = [f32; 2];
 
 /// How far a circle made of straight pieces may be from a true one, in millimetres.
-const ROUND: f32 = 0.002;
+const ROUND: f32 = 0.004;
 /// Corners sharper than this are cut off instead of getting a long tip.
 const LONGEST_TIP: f32 = 2.0;
 

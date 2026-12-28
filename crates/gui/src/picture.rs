@@ -1,6 +1,6 @@
 //! The drawing of a board, made ready once: triangles for every sheet of it, and shapes to find what is under the mouse.
 use crate::shape::{Loop, NOWHERE, Patch, Point, around, distance, is_inside, is_within, joined, pieces};
-use kicad::{Drawing, NetCopper, PartDrawing, Side};
+use kicad::{Drawing, NetCopper, PartDrawing};
 
 /// What a patch is, which decides its colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -12,6 +12,8 @@ pub enum Ink {
     /// By part and pad.
     Pad(usize, usize),
     Silk,
+    /// The reference of a part as it is printed.
+    Mark(usize),
     Hole,
 }
 
@@ -22,6 +24,9 @@ pub struct Sheets {
     pub pads: Vec<(Ink, Patch)>,
     lines: Vec<Line>,
     areas: Vec<Area>,
+    /// As the board file calls them.
+    pub mask_colour: Option<String>,
+    pub silk_colour: Option<String>,
 }
 #[derive(Debug)]
 struct Line {
@@ -46,6 +51,10 @@ pub struct Part {
     pub body: Loop,
     /// Left, top, right and bottom of that.
     pub bounds: [f32; 4],
+    /// The same with everything that its footprint draws: a display may stand out far over its pins.
+    pub reach: [f32; 4],
+    /// Height of the letters of its reference where that is printed beside it.
+    pub mark: Option<f32>,
     pub pads: Vec<Pad>,
 }
 #[derive(Debug)]
@@ -55,7 +64,7 @@ pub struct Pad {
     pub front: bool,
     pub back: bool,
     outline: Vec<Loop>,
-    bounds: [f32; 4],
+    pub bounds: [f32; 4],
 }
 
 impl Part {
@@ -101,16 +110,14 @@ impl Picture {
             parts: drawing.parts.iter().map(part).collect(),
             ..Self::default()
         };
-        let bounds = picture.parts.iter().map(|part| part.bounds).fold([0.0, 0.0, picture.width, picture.height], joined);
         let holes = Patch::areas(&pieces(&drawing.holes));
-        picture.front = picture.sheets(&drawing.front, false, &holes);
-        picture.back = picture.sheets(&drawing.back, true, &holes);
-        // connectors stand out over the edge in the silkscreen; notes far away from the board do not count
-        let (wide, tall) = (0.35 * picture.width, 0.35 * picture.height);
-        let near = [-wide, -tall, picture.width + wide, picture.height + tall];
-        let silk = [&picture.front, &picture.back].into_iter().flat_map(|side| &side.pads).filter(|(ink, _)| *ink == Ink::Silk);
-        let silk = silk.flat_map(|(_, patch)| patch.corners.iter().map(|corner| corner.at)).filter(|at| is_within(near, *at, 0.0));
-        picture.extent = joined(bounds, around(silk));
+        picture.front = picture.sheets(drawing, false, &holes);
+        picture.back = picture.sheets(drawing, true, &holes);
+        // connectors stand out over the edge; a part that somebody has put far away from the board does not count
+        let far = 0.5 * picture.width.max(picture.height);
+        let near = [-far, -far, picture.width + far, picture.height + far];
+        let reach = picture.parts.iter().map(|part| part.reach).filter(|[a, b, c, d]| is_within(near, [*a, *b], 0.0) && is_within(near, [*c, *d], 0.0));
+        picture.extent = reach.fold([0.0, 0.0, picture.width, picture.height], joined);
         picture
     }
 
@@ -121,8 +128,9 @@ impl Picture {
         self.parts.iter().position(|part| part.name == name)
     }
 
-    fn sheets(&mut self, side: &Side, back: bool, holes: &Patch) -> Sheets {
-        let mut sheets = Sheets::default();
+    fn sheets(&mut self, drawing: &Drawing, back: bool, holes: &Patch) -> Sheets {
+        let side = if back { &drawing.back } else { &drawing.front };
+        let mut sheets = Sheets { mask_colour: side.mask_colour.clone(), silk_colour: side.silk_colour.clone(), ..Sheets::default() };
         for copper in &side.copper {
             self.copper(&mut sheets, copper);
         }
@@ -138,6 +146,10 @@ impl Picture {
             sheets.pads.push((Ink::Silk, Patch::areas(&areas)));
         }
         sheets.pads.extend(side.silk.iter().map(|(width, lines)| (Ink::Silk, Patch::lines(&pieces(lines), *width as f32))));
+        for (index, part) in drawing.parts.iter().enumerate() {
+            let marks = part.marks.iter().filter(|mark| mark.back == back);
+            sheets.pads.extend(marks.map(|mark| (Ink::Mark(index), Patch::lines(&pieces(&mark.d), mark.width as f32))));
+        }
         sheets.pads.push((Ink::Hole, holes.clone()));
         sheets
     }
@@ -221,6 +233,8 @@ fn part(part: &PartDrawing) -> Part {
         back: part.back,
         body: pieces(&part.body).into_iter().next().unwrap_or_default(),
         bounds: part.bounds.map(|value| value as f32),
+        reach: part.reach.map(|value| value as f32),
+        mark: part.marks.iter().filter(|mark| mark.back == part.back).map(|mark| mark.height as f32).reduce(f32::max),
         pads: pads.collect(),
     }
 }
@@ -240,7 +254,7 @@ fn outline(loops: &[Loop]) -> Vec<Patch> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kicad::PadDrawing;
+    use kicad::{PadDrawing, Side};
 
     fn drawing() -> Drawing {
         let copper = |net: &str, zones: &str, tracks: &[(f64, &str)]| NetCopper {
@@ -258,6 +272,7 @@ mod tests {
                 reference: "R1".into(),
                 body: "M4 4h4v2h-4z".into(),
                 bounds: [4.0, 4.0, 8.0, 6.0],
+                reach: [4.0, 4.0, 24.0, 6.0],
                 pads: vec![pad("1", 4.5, "M4 4h1v2h-1z"), pad("2", 7.5, "M7 4h1v2h-1z")],
                 ..PartDrawing::default()
             }],
@@ -281,5 +296,7 @@ mod tests {
         let picture = Picture::new(&drawing());
         let [board] = &picture.outline[..] else { panic!("one board, not {}", picture.outline.len()) };
         assert_eq!(board.corners.len(), 2 * 8);
+        // a part that stands out over the edge is part of the picture
+        assert_eq!(picture.extent, [0.0, 0.0, 24.0, 10.0]);
     }
 }

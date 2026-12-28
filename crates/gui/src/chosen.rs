@@ -1,13 +1,14 @@
 //! The dock at the right: the part or net that was clicked, with everything a bench would show about it.
 use crate::app::{App, Meter};
 use crate::controls::{self, Sliders};
-use crate::glance::{amps, count, facts, hand_name, is_supply, level, number, plain, volts, watts};
+use crate::glance::{amps, count, hand_name, is_supply, level, plain, volts, watts};
 use crate::hands::Finger;
 use crate::icons::{self, Icon};
 use crate::live::{Board, Grip, Now};
 use crate::stage::Thing;
 use crate::theme;
 use crate::tools::Tool;
+use crate::words::{facts, number, ranges};
 use crate::widgets::{cut_label, dim, line, link, mono, net_link, part_link, rule};
 use eframe::egui;
 use egui::{Align, Button, Grid, Layout, RichText, ScrollArea, Ui};
@@ -19,9 +20,10 @@ const EVERY: Duration = Duration::from_secs(1);
 /// Lines of a state that are shown at once.
 const FIRST: usize = 14;
 /// What is shown elsewhere, or says nothing to somebody at a bench.
-const HIDDEN: [&str; 25] = [
+const HIDDEN: [&str; 27] = [
     "pins", "cores", "console", "time_ns", "instructions", "cycles", "name", "leaves_out", "closed", "latching", "connected", "lit",
-    "lit_ns", "lit_since", "color", "junctions", "registers", "flash", "pc", "lockup", "crash", "trouble", "position", "loose", "state",
+    "lit_ns", "lit_since", "color", "junctions", "registers", "flash", "pc", "lockup", "crash", "trouble", "position", "loose", "powered",
+    "resets", "supplies",
 ];
 
 /// What was asked about the chosen thing.
@@ -83,7 +85,7 @@ fn net(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str) -> Opti
         return None;
     };
     ui.horizontal(|ui| {
-        ui.label(RichText::new(volts(now.volts(net))).font(egui::FontId::monospace(20.0)));
+        ui.label(RichText::new(volts(now.volts(net))).font(egui::FontId::monospace(23.0)));
         let text = dim(ui, level(board, now, net));
         ui.label(text);
         if Tool::Signals.is_offered(board, now) {
@@ -118,17 +120,9 @@ fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: O
         ui.label(says);
         return None;
     };
+    let (says, is_bad) = sentence(board, now, name);
     let c = theme::of(ui);
-    let status = now.status(name);
-    let says = [&status["lockup"], &status["crash"], &status["trouble"]].into_iter().find_map(Value::as_str);
-    if spec.external && !now.is_in(name) {
-        let text = dim(ui, "Not plugged in.");
-        ui.label(text);
-    } else if now.is_dead(name) {
-        ui.label(RichText::new("It has no supply.").color(c.warning));
-    } else if let Some(says) = says {
-        ui.label(RichText::new(says).color(c.error));
-    }
+    ui.add(egui::Label::new(RichText::new(says).color(if is_bad { c.warning } else { c.dim })).wrap());
     handles(app, ui, board, now, name);
     let mut to = problems(ui, board, now, name);
     if spec.model == "UsbHost" {
@@ -144,11 +138,11 @@ fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: O
             }
         }
     }
-    if app.stage.picture(name).is_some() {
+    if app.stage.has_picture(name) {
         ui.add_space(4.0);
         let wide = ui.available_width();
         let (field, _) = ui.allocate_exact_size(egui::vec2(wide, wide * 0.75), egui::Sense::hover());
-        ui.painter().rect_filled(field, 2.0, egui::Color32::BLACK);
+        ui.painter().rect_filled(field, 4.0, crate::signs::SCREEN);
         app.stage.show_picture(ui, name, field);
     }
     let reads = app.detail.part.look(&app.link, if now.running { EVERY } else { EVERY * 5 }, "part", || json!({ "part": name })).cloned();
@@ -166,23 +160,27 @@ fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: O
         lines.push((if several { lamp.colour.clone() } else { "light".into() }, light));
     }
     let own_settings = board.settings.get(name).map_or(&[][..], Vec::as_slice);
-    if let Some(state) = status["state"].as_str() {
-        lines.push(("state".into(), state.replace('_', " ")));
-    }
-    for source in [status, now.state(name)] {
+    let mut state = serde_json::Map::new();
+    for source in [now.status(name), now.state(name)] {
         for (key, value) in source.as_object().into_iter().flatten() {
             if !HIDDEN.contains(&key.as_str()) && !own_settings.iter().any(|setting| setting.key == *key) {
-                facts(&key.replace('_', " "), value, &mut lines);
+                state.insert(key.clone(), value.clone());
             }
         }
     }
+    let facts = facts(&state.into());
+    let (clear, rest) = facts.split_at(facts.iter().position(|fact| !fact.is_clear).unwrap_or(facts.len()));
+    let clear_lines = clear.iter().map(|fact| (fact.name.clone(), fact.value.clone()));
+    lines.extend(clear_lines);
     if !lines.is_empty() {
         rule(ui);
         let first = if lines.len() > FIRST + 2 { FIRST } else { lines.len() };
         lines[..first].iter().for_each(|(name, value)| line(ui, name, value));
-        if first < lines.len() {
-            egui::CollapsingHeader::new(format!("{} more", lines.len() - first)).id_salt("more").show(ui, |ui| {
-                lines[first..].iter().for_each(|(name, value)| line(ui, name, value));
+        let more = lines[first..].iter().cloned().chain(rest.iter().map(|fact| (fact.name.clone(), fact.value.clone())));
+        let more: Vec<(String, String)> = more.collect();
+        if !more.is_empty() {
+            egui::CollapsingHeader::new(format!("{} more", more.len())).id_salt("more").show(ui, |ui| {
+                more.iter().for_each(|(name, value)| line(ui, name, value));
             });
         }
     }
@@ -194,6 +192,33 @@ fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: O
     to
 }
 
+/// How the part is, in one sentence, and whether that is bad.
+fn sentence(board: &Board, now: &Now, name: &str) -> (String, bool) {
+    let Some(spec) = board.part(name) else { return (String::new(), false) };
+    let (state, status) = (now.state(name), now.status(name));
+    let trouble = ["lockup", "crash", "trouble"].iter().find_map(|key| status[*key].as_str());
+    let is_wrong = now.problems_at(name).next().is_some();
+    let powered = now.is_powered(name);
+    let says = match () {
+        () if spec.external && !now.is_in(name) => return ("Not plugged in.".into(), false),
+        () if now.is_dead(name) => return ("It has no supply.".into(), true),
+        () if trouble.is_some() => return (trouble.unwrap_or_default().to_owned(), true),
+        () if is_wrong && powered => "It has its supply, but something is wrong with it.",
+        () if is_wrong => "Something is wrong with it.",
+        () => "",
+    };
+    if !says.is_empty() {
+        return (says.to_owned(), true);
+    }
+    if let Some(program) = status["firmware"].as_str().filter(|_| status["state"] == "running") {
+        return (format!("Runs {program}."), false);
+    }
+    if let Some(target) = state["target"].as_f64().filter(|_| state["mode"] == "holding") {
+        return (format!("Works, and holds {}.", volts(Some(target as f32))), false);
+    }
+    (if powered { "Has its supply, and nothing is wrong with it." } else { "Nothing is wrong with it." }.to_owned(), false)
+}
+
 fn pins(ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: Option<&str>, reads: &Value) -> Option<Thing> {
     let c = theme::of(ui);
     let mut to = None;
@@ -202,15 +227,16 @@ fn pins(ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: Option<&str>, re
     let used = &now.status(name)["pins"];
     let wide = ui.available_width();
     let names = spec.pins.iter().filter(|pin| pin.name != pin.number).map(|pin| ui.painter().layout_no_wrap(pin.name.clone(), theme::text(), c.ink).size().x);
-    let names = names.fold(0.0_f32, f32::max).min(0.24 * wide) + 34.0;
-    for pin in &spec.pins {
+    let names = names.fold(0.0_f32, f32::max).min(0.24 * wide) + 36.0;
+    let loose: Vec<&str> = spec.pins.iter().filter(|pin| pin.net.is_none()).map(|pin| pin.number.as_str()).collect();
+    for pin in spec.pins.iter().filter(|pin| pin.net.is_some() || Some(pin.number.as_str()) == pad) {
         let is_chosen = Some(pin.number.as_str()) == pad;
-        let (field, _) = ui.allocate_exact_size(egui::vec2(wide, 20.0), egui::Sense::hover());
+        let (field, _) = ui.allocate_exact_size(egui::vec2(wide, 24.0), egui::Sense::hover());
         if is_chosen {
             ui.painter().rect_filled(field.expand2(egui::vec2(4.0, 0.0)), 4.0, c.chosen);
         }
         let column = |from: f32, to: f32| egui::Rect::from_min_max(egui::pos2(field.left() + from, field.top()), egui::pos2(field.left() + to, field.bottom()));
-        let (value, current) = (74.0, 66.0);
+        let (value, current) = (84.0, 80.0);
         let left = wide - value - current;
         let cell = |ui: &mut Ui, from: f32, to: f32, right: bool, add: &mut dyn FnMut(&mut Ui)| {
             let layout = if right { Layout::right_to_left(Align::Center) } else { Layout::left_to_right(Align::Center) };
@@ -218,8 +244,8 @@ fn pins(ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: Option<&str>, re
             inner.set_clip_rect(inner.clip_rect().intersect(column(from, to + 1.0)));
             add(&mut inner);
         };
-        cell(ui, 0.0, 34.0, false, &mut |ui| _ = ui.label(mono(&pin.number).color(c.dim)));
-        cell(ui, 34.0, names, false, &mut |ui| {
+        cell(ui, 0.0, 36.0, false, &mut |ui| _ = ui.label(mono(&pin.number).color(c.dim)));
+        cell(ui, 36.0, names, false, &mut |ui| {
             if pin.name != pin.number {
                 cut_label(ui, pin.name.as_str().into()).on_hover_text(used[&pin.name].as_str().map_or_else(|| pin.name.clone(), |used| format!("{}: {used}", pin.name)));
             }
@@ -233,6 +259,9 @@ fn pins(ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: Option<&str>, re
                 cell(ui, left + value, wide, true, &mut |ui| _ = ui.label(mono(amps(through)).color(c.dim)));
             }
         }
+    }
+    if !loose.is_empty() {
+        ui.add(egui::Label::new(dim(ui, format!("{} not connected", ranges(&loose)))).wrap());
     }
     to
 }

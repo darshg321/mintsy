@@ -125,6 +125,17 @@ fn time(harness: &mut Harness<State>, count: usize) {
             }
             let start = Instant::now();
             harness.step();
+            if std::env::var_os("MARKS").is_some() {
+                eprintln!("step {:?}", start.elapsed());
+                let mut each: Vec<(Duration, String)> = shapes_of(harness).into_iter().map(|shape| {
+                    let name = format!("{:?}", shape.shape).chars().take(90).collect();
+                    let start = Instant::now();
+                    let _ = harness.ctx.tessellate(vec![shape], 1.0);
+                    (start.elapsed(), name)
+                }).collect();
+                each.sort_by(|a, b| b.0.cmp(&a.0));
+                eprintln!("shapes {} {:#?}", each.len(), &each[..5]);
+            }
             let shapes = harness.output().shapes.clone();
             let _ = harness.ctx.tessellate(shapes, harness.ctx.pixels_per_point());
             start.elapsed()
@@ -132,4 +143,8 @@ fn time(harness: &mut Harness<State>, count: usize) {
         middle(times.collect())
     };
     println!("a picture takes {:.2?} standing still, {:.2?} while zooming", clock(harness, false), clock(harness, true));
+}
+
+fn shapes_of(harness: &Harness<State>) -> Vec<egui::epaint::ClippedShape> {
+    harness.output().shapes.clone()
 }

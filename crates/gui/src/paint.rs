@@ -2,7 +2,7 @@
 use crate::live::Board;
 use crate::picture::{Ink, Sheets};
 use crate::shape::{Patch, Point};
-use crate::theme::{Colours, mix};
+use crate::theme::{Coat, Colours, mix};
 use eframe::egui;
 use egui::epaint::{Mesh, Vertex, WHITE_UV};
 use egui::{Color32, Pos2, Rect, pos2};
@@ -70,6 +70,8 @@ pub struct Look {
     pub pad: Option<(usize, usize)>,
     pub board: (String, u64),
 }
+/// Letters of this height in points can be read.
+pub const LEGIBLE: f32 = 8.0;
 
 /// The board under the bodies of its parts, and what is over them.
 #[derive(Debug, Default)]
@@ -81,7 +83,7 @@ pub struct Painted {
 
 impl Painted {
     /// Lays the sheets again if anything about them is different.
-    pub fn update(&mut self, look: Look, board: &Board, c: &Colours) {
+    pub fn update(&mut self, look: Look, board: &Board, c: &Colours, coat: &Coat) {
         if self.look.as_ref() == Some(&look) {
             return;
         }
@@ -91,15 +93,15 @@ impl Painted {
         over.clear();
         let picture = &board.picture;
         let put = |out: &mut Mesh, patch: &Patch, colour: Color32| lay(out, patch, colour, &look.place, look.sight, look.pixel);
-        picture.outline.iter().for_each(|patch| put(under, patch, c.mask));
+        picture.outline.iter().for_each(|patch| put(under, patch, coat.mask));
         let chosen = |net: Option<usize>| look.net.is_some() && net.and_then(|net| board.net_of_copper(net)) == look.net;
-        let faded = |colour: Color32| if look.net.is_some() { mix(c.mask, colour, 0.55) } else { colour };
+        let faded = |colour: Color32| if look.net.is_some() { mix(coat.mask, colour, 0.55) } else { colour };
         let Sheets { copper, pads, .. } = picture.side(look.place.back);
         for (ink, patch) in copper {
             match *ink {
-                Ink::Zone(net) if chosen(net) => put(under, patch, mix(c.mask, c.pick, 0.42)),
-                Ink::Zone(_) => put(under, patch, faded(c.zone)),
-                Ink::Track(net) if !chosen(net) => put(under, patch, faded(c.track)),
+                Ink::Zone(net) if chosen(net) => put(under, patch, mix(coat.mask, coat.pick, 0.42)),
+                Ink::Zone(_) => put(under, patch, faded(coat.zone)),
+                Ink::Track(net) if !chosen(net) => put(under, patch, faded(coat.track)),
                 _ => {}
             }
         }
@@ -107,12 +109,12 @@ impl Painted {
             // tracks on the other side shine through, and those on this side are on top of everything
             for (ink, patch) in &picture.side(!look.place.back).copper {
                 if matches!(*ink, Ink::Track(net) if chosen(net)) {
-                    put(under, patch, mix(c.mask, c.pick, 0.6));
+                    put(under, patch, mix(coat.mask, coat.pick, 0.6));
                 }
             }
             for (ink, patch) in copper {
                 if matches!(*ink, Ink::Track(net) if chosen(net)) {
-                    put(under, patch, c.pick);
+                    put(under, patch, coat.pick);
                 }
             }
         }
@@ -120,9 +122,11 @@ impl Painted {
             let colour = match *ink {
                 Ink::Pad(part, pad) => {
                     let is_chosen = look.pad == Some((part, pad)) || look.net.is_some() && board.net_of_pad(part, pad) == look.net;
-                    if is_chosen { c.pick } else { c.pad }
+                    if is_chosen { coat.pick } else { coat.pad }
                 }
-                Ink::Silk => c.silk,
+                // what is too small to read is only dirt, and the label in the part says the same
+                Ink::Mark(part) if picture.parts[part].mark.is_some_and(|height| height * look.place.scale < LEGIBLE) => continue,
+                Ink::Silk | Ink::Mark(_) => coat.silk,
                 _ => c.ground,
             };
             put(over, patch, colour);

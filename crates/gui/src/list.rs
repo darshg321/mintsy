@@ -44,9 +44,9 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
                 Line::Title(section, count) => {
                     let is_shut = app.list.shut[*section];
                     let response = row(ui, TITLES[*section], false, |ui| {
-                        let (field, _) = ui.allocate_exact_size(egui::vec2(10.0, 16.0), egui::Sense::hover());
+                        let (field, _) = ui.allocate_exact_size(egui::vec2(12.0, 18.0), egui::Sense::hover());
                         let icon = if is_shut { crate::icons::Icon::Shut } else { crate::icons::Icon::Open };
-                        crate::icons::draw(ui.painter(), egui::Rect::from_center_size(field.center(), egui::vec2(14.0, 14.0)), icon, c.dim);
+                        crate::icons::draw(ui.painter(), egui::Rect::from_center_size(field.center(), egui::vec2(16.0, 16.0)), icon, c.dim);
                         ui.label(RichText::new(TITLES[*section]).font(theme::strong()));
                         let count = dim(ui, count.to_string());
                         ui.label(count);

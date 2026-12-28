@@ -1,9 +1,8 @@
 //! The bar above: the board, its time, its USB plug, and the window itself, which has no frame of the system.
 use crate::app::App;
-use crate::glance::clock;
+use crate::glance::{clock, main_plug_name};
 use crate::icons::{self, Icon};
 use crate::keys::Action;
-use crate::signs::main_plug_name;
 use crate::theme;
 use crate::widgets::dim;
 use eframe::egui;
@@ -12,7 +11,7 @@ use egui::{Align, Button, CursorIcon, Layout, Rect, RichText, Sense, Ui, WidgetI
 
 pub fn show(app: &mut App, ui: &mut Ui) {
     let c = theme::of(ui);
-    let bar = ui.max_rect().expand2(vec2(6.0, 0.0));
+    let bar = ui.max_rect().expand2(vec2(8.0, 0.0));
     ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, egui::Stroke::new(1.0, c.line));
     let hold = ui.interact(bar, ui.scope_id().with("move"), Sense::click_and_drag());
     if hold.drag_started_by(egui::PointerButton::Primary) {
@@ -126,15 +125,15 @@ fn plugs(app: &mut App, ui: &mut Ui) {
     let plugs = board.main_plugs();
     for plug in plugs.iter().rev() {
         let is_in = app.now.is_in(&plug.name);
-        let text = main_plug_name(&board, plug, plugs.len() > 1);
+        let text = main_plug_name(plug, plugs.len() > 1);
         let c = theme::of(ui);
         let galley = ui.painter().layout_no_wrap(text.clone(), theme::text(), if is_in { c.ink } else { c.dim });
-        let (field, response) = ui.allocate_exact_size(vec2(galley.size().x + 34.0, 22.0), Sense::click());
+        let (field, response) = ui.allocate_exact_size(vec2(galley.size().x + 40.0, theme::BUTTON.y), Sense::click());
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_in, format!("{text} {}", if is_in { "in" } else { "out" })));
         if response.hovered() {
             ui.painter().rect_filled(field, 4.0, c.hover);
         }
-        let icon = Rect::from_min_size(pos2(field.left() + 6.0, field.center().y - 8.0), vec2(16.0, 16.0));
+        let icon = Rect::from_min_size(pos2(field.left() + 7.0, field.center().y - theme::ICON / 2.0), egui::Vec2::splat(theme::ICON));
         icons::draw(ui.painter(), icon, if is_in { Icon::Plug } else { Icon::Unplugged }, if is_in { c.accent } else { c.dim });
         ui.painter().galley(pos2(icon.right() + 6.0, field.center().y - galley.size().y / 2.0), galley, c.ink);
         icons::focus_ring(ui, &response);

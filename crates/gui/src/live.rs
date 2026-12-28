@@ -282,6 +282,10 @@ impl Now {
     pub fn is_dead(&self, part: &str) -> bool {
         self.part(part)["powered"] == false || self.status(part)["state"] == "no power"
     }
+    /// It is known to have its supply. Parts without one say nothing.
+    pub fn is_powered(&self, part: &str) -> bool {
+        self.part(part)["powered"] == true
+    }
     pub fn is_closed(&self, part: &str) -> bool {
         self.state(part)["closed"] == true
     }

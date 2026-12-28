@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 const NOTICE: Duration = Duration::from_secs(12);
 /// Points that an arrow key moves the board by.
 const STEP: f32 = 60.0;
-const PANEL: Frame = Frame { inner_margin: Margin { left: 10, right: 10, top: 6, bottom: 6 }, ..Frame::NONE };
+const PANEL: Frame = Frame { inner_margin: Margin { left: 12, right: 12, top: 8, bottom: 8 }, ..Frame::NONE };
 
 /// Which docks are open, and how large.
 #[derive(Debug, Clone, PartialEq)]
@@ -47,6 +47,8 @@ pub struct App {
     /// Which of the serious problems F8 went to last.
     pub problem: Option<usize>,
     pub theme: ThemePreference,
+    /// Of text, bars and signs, on top of the system's own scale. The board only has its zoom.
+    pub size: f32,
     pub list: list::List,
     pub detail: chosen::Detail,
     pub start: start::Start,
@@ -105,7 +107,11 @@ impl App {
         };
         ctx.set_theme(theme);
         // a system that says nothing gets the dark one
-        ctx.options_mut(|options| options.fallback_theme = Theme::Dark);
+        ctx.options_mut(|options| {
+            options.fallback_theme = Theme::Dark;
+            // the keys for the size of the interface are among those of the app
+            options.zoom_with_keyboard = false;
+        });
         Self {
             link: Link::new(wake),
             board: None,
@@ -118,14 +124,15 @@ impl App {
                 right: is_open("right"),
                 tool: tool("tool"),
                 last_tool: tool("last_tool").unwrap_or(Tool::Problems),
-                left_size: size("left_size", 260.0),
-                right_size: size("right_size", 320.0),
-                bottom_size: size("bottom_size", 260.0),
+                left_size: size("left_size", 300.0),
+                right_size: size("right_size", 370.0),
+                bottom_size: size("bottom_size", 290.0),
             },
             keys: Keys::new(&shelf.keys()),
             palette: None,
             problem: None,
             theme,
+            size: size("size", 1.0).clamp(theme::SIZES[0], theme::SIZES[theme::SIZES.len() - 1]),
             list: list::List::default(),
             detail: chosen::Detail::default(),
             start: start::Start::new(&shelf),
@@ -207,6 +214,9 @@ impl App {
                     self.hands.hold(&self.link, &self.now, &name);
                 }
             }
+            Action::Larger => self.size = theme::SIZES.into_iter().find(|size| *size > self.size + 0.01).unwrap_or(self.size),
+            Action::Smaller => self.size = theme::SIZES.into_iter().rev().find(|size| *size < self.size - 0.01).unwrap_or(self.size),
+            Action::UsualSize => self.size = 1.0,
             Action::Keys => self.palette = Some(Palette::keys()),
             Action::Theme => {
                 self.theme = match self.theme {
@@ -339,13 +349,16 @@ impl App {
         if ctx.options(|options| options.theme_preference) != self.theme {
             ctx.set_theme(self.theme);
         }
+        if (ctx.zoom_factor() - self.size).abs() > 0.001 {
+            ctx.set_zoom_factor(self.size);
+        }
         if self.palette.is_none() || ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
             for (action, down) in self.keys.take(&ctx) {
                 self.act(action, down);
             }
         }
         let c = theme::of(ui);
-        let bar = Frame::NONE.fill(c.panel).inner_margin(Margin::symmetric(6, 0));
+        let bar = Frame::NONE.fill(c.panel).inner_margin(Margin::symmetric(8, 0));
         Panel::top("title").exact_size(theme::TITLE_HEIGHT).frame(bar).show(ui, |ui| title::show(self, ui));
         Panel::bottom("status").exact_size(theme::STATUS_HEIGHT).frame(bar).show(ui, |ui| status::show(self, ui));
         let board = self.board.clone().filter(|_| !self.start.is_open);
@@ -357,11 +370,11 @@ impl App {
         let now = self.now.clone();
         let fill = PANEL.fill(c.panel);
         if self.docks.left {
-            let size = Panel::left("left").resizable(true).default_size(self.docks.left_size).size_range(160.0..=480.0).frame(fill).show(ui, |ui| list::show(self, ui, &board, &now));
+            let size = Panel::left("left").resizable(true).default_size(self.docks.left_size).size_range(180.0..=560.0).frame(fill).show(ui, |ui| list::show(self, ui, &board, &now));
             self.docks.left_size = size.response.rect.width();
         }
         if self.docks.right {
-            let size = Panel::right("right").resizable(true).default_size(self.docks.right_size).size_range(220.0..=640.0).frame(fill).show(ui, |ui| chosen::show(self, ui, &board, &now));
+            let size = Panel::right("right").resizable(true).default_size(self.docks.right_size).size_range(260.0..=720.0).frame(fill).show(ui, |ui| chosen::show(self, ui, &board, &now));
             self.docks.right_size = size.response.rect.width();
         }
         if let Some(tool) = self.docks.tool.filter(|tool| tool.is_offered(&board, &now)) {
@@ -370,7 +383,9 @@ impl App {
             self.docks.bottom_size = size.response.rect.height();
         }
         CentralPanel::no_frame().show(ui, |ui| {
-            let scene = Scene { board: &board, now: &now, link: &self.link, chosen: self.chosen.as_ref() };
+            let side = board.picture.side(self.stage.back);
+            let coat = theme::coat(side.mask_colour.as_deref(), side.silk_colour.as_deref());
+            let scene = Scene { board: &board, now: &now, link: &self.link, chosen: self.chosen.as_ref(), coat: &coat };
             for done in self.stage.show(ui, &scene, &mut self.hands) {
                 match done {
                     Done::Chose(thing) => self.choose(thing),
@@ -402,6 +417,7 @@ impl App {
             ("right_size".to_owned(), size(docks.right_size)),
             ("bottom_size".to_owned(), size(docks.bottom_size)),
             ("theme".to_owned(), json!(theme)),
+            ("size".to_owned(), json!((f64::from(self.size) * 100.0).round() / 100.0)),
         ]);
         // not while an edge is being dragged
         if window != self.saved && !ui.input(|input| input.pointer.any_down()) {

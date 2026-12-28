@@ -1,6 +1,5 @@
 //! What the app says about a board in a few words.
-use crate::live::{Board, Now};
-use serde_json::Value;
+use crate::live::{Board, Now, Plug};
 
 /// Nets of the top sheet start with a slash, which says nothing to a reader.
 pub fn plain(net: &str) -> &str {
@@ -99,6 +98,49 @@ pub fn short_name(name: &str, longest: usize) -> String {
     let cut: String = start.chars().take(longest - 1).collect();
     format!("{}…", cut.trim_end())
 }
+/// What somebody at a bench calls it, by words in the names of its model and of the thing itself.
+const KINDS: [(&str, &str); 19] = [
+    ("usbhost", "USB cable"),
+    ("keyboard", "Keyboard"),
+    ("mouse", "Mouse"),
+    ("stick", "USB stick"),
+    ("monitor", "Monitor"),
+    ("compass", "Compass"),
+    ("gps", "GPS"),
+    ("microsd", "microSD card"),
+    ("card", "Memory card"),
+    ("lipo", "Battery"),
+    ("battery", "Battery"),
+    ("supply", "Power supply"),
+    ("receiver", "Receiver"),
+    ("camera", "Camera"),
+    ("vtx", "Video transmitter"),
+    ("esc", "Speed controller"),
+    ("speaker", "Speaker"),
+    ("motor", "Motor"),
+    ("phone", "Phone"),
+];
+/// What a plug is, then which product: ("Battery", "CNHL MiniStar HV 2S 450 mAh").
+pub fn plug_name(plug: &Plug) -> (String, String) {
+    let both = format!("{} {}", plug.is, plug.model).to_lowercase();
+    let start = short_name(&plug.is, 60);
+    let Some((word, kind)) = KINDS.iter().find(|(word, _)| both.contains(word)) else { return (start, String::new()) };
+    // "USB-C cable to a computer" is no product, and "compass" is said already
+    let is_general = plug.is.to_lowercase().split([' ', '-']).any(|own| own == "cable") || start.eq_ignore_ascii_case(kind);
+    let words = start.split_whitespace().filter(|own| !own.eq_ignore_ascii_case(word) && !own.eq_ignore_ascii_case(kind));
+    let product = words.collect::<Vec<_>>().join(" ");
+    let has_name = product.chars().any(|c| c.is_ascii_digit()) || product.split(' ').count() > 1;
+    ((*kind).to_owned(), if is_general || !has_name { String::new() } else { product })
+}
+/// The same for the button in the bar that pulls the plug.
+pub fn main_plug_name(plug: &Plug, several: bool) -> String {
+    match plug.model.as_str() {
+        "UsbHost" if several => format!("USB {}", plug.name),
+        "UsbHost" => "USB".into(),
+        _ => plug_name(plug).0,
+    }
+}
+
 /// What a hand would call it: "SW2 RESET", by the signal it is on, or else by its value.
 pub fn hand_name(board: &Board, part: &str) -> String {
     let Some(spec) = board.part(part) else { return part.to_owned() };
@@ -115,116 +157,30 @@ pub fn hand_name(board: &Board, part: &str) -> String {
     }
 }
 
-// ---- a state as lines ---------------------------------------------------------------------------------------------------
-/// Units that stand at the end of a name.
-fn with_unit(unit: &str, value: f64) -> Option<String> {
-    Some(match unit {
-        "volts" => volts(Some(value as f32)),
-        "amps" => amps(value),
-        "milliamps" => amps(value / 1000.0),
-        "watts" => watts(value),
-        "hz" => hertz(value),
-        "ns" => format!("{} ms", number(value / 1e6)),
-        "ms" | "bytes" | "rpm" => format!("{} {unit}", number(value)),
-        "c" => format!("{} °C", number(value)),
-        "pa" => format!("{} Pa", number(value)),
-        "lux" => format!("{} lx", number(value)),
-        "mah" => format!("{} mAh", number(value)),
-        "mhz" => format!("{} MHz", number(value)),
-        "mw" => format!("{} mW", number(value)),
-        _ => return None,
-    })
-}
-fn alone(unit: &str) -> &str {
-    match unit {
-        "volts" => "voltage",
-        "amps" | "milliamps" => "current",
-        "watts" => "power",
-        "hz" => "frequency",
-        "rpm" => "speed",
-        other => other,
-    }
-}
-fn hertz(value: f64) -> String {
-    let (factor, unit) = if value >= 1e6 { (1e-6, "MHz") } else if value >= 1e3 { (1e-3, "kHz") } else { (1.0, "Hz") };
-    let text = format!("{:.3}", value * factor);
-    format!("{} {unit}", text.trim_end_matches('0').trim_end_matches('.'))
-}
-/// "1 234 567", "0.1235"
-pub fn number(value: f64) -> String {
-    if value.fract() != 0.0 || value.abs() > 1e15 {
-        let digits = (3 - value.abs().max(1e-9).log10().floor() as i32).clamp(0, 9) as usize;
-        let text = format!("{value:.digits$}");
-        return if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.').to_owned() } else { text };
-    }
-    let digits = format!("{:.0}", value.abs());
-    let groups: Vec<&str> = digits.as_bytes().rchunks(3).rev().filter_map(|group| std::str::from_utf8(group).ok()).collect();
-    format!("{}{}", if value < 0.0 { "-" } else { "" }, if digits.len() > 4 { groups.join("\u{a0}") } else { digits })
-}
-fn short(value: &Value) -> String {
-    match value {
-        Value::Bool(yes) => if *yes { "yes" } else { "no" }.into(),
-        Value::Number(n) => number(n.as_f64().unwrap_or(0.0)),
-        Value::String(text) => text.clone(),
-        other => other.to_string(),
-    }
-}
-
-/// A state as lines of name and value; long lists are left out.
-pub fn facts(key: &str, value: &Value, out: &mut Vec<(String, String)>) {
-    match value {
-        Value::Null => {}
-        Value::String(text) if text.is_empty() => {}
-        Value::Array(list) if list.len() > 16 => {}
-        Value::Array(list) if list.iter().any(|value| value.is_object() || value.is_array()) => {
-            list.iter().enumerate().for_each(|(i, value)| facts(&format!("{key} {}", i + 1), value, out));
-        }
-        Value::Array(list) if list.is_empty() => {}
-        Value::Array(list) => out.push((key.into(), list.iter().map(short).collect::<Vec<_>>().join("  "))),
-        Value::Object(fields) => {
-            fields.iter().for_each(|(name, value)| facts(format!("{key} {}", name.replace('_', " ")).trim(), value, out));
-        }
-        _ => out.push(fact(key, value)),
-    }
-}
-fn fact(key: &str, value: &Value) -> (String, String) {
-    let Some(size) = value.as_f64() else { return (key.into(), short(value)) };
-    // a unit at the end of a name belongs to the number
-    let (name, unit) = key.rsplit_once(' ').unwrap_or(("", key));
-    if let Some(text) = with_unit(unit, size) {
-        return (if name.is_empty() { alone(unit) } else { name }.into(), text);
-    }
-    if let Some((first @ ("volts" | "amps"), rest)) = key.split_once(' ') {
-        return (format!("{} {rest}", alone(first)), with_unit(first, size).unwrap_or_default());
-    }
-    (key.into(), short(value))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn numbers_as_on_a_meter() {
         assert_eq!([Some(3.3), Some(0.0), Some(-0.0002), Some(0.0421), Some(0.0042), None].map(volts), ["3.30 V", "0.00 V", "0.00 V", "42 mV", "4.2 mV", "floating"]);
         assert_eq!([1.234, 0.00904, 0.000_012, 0.0, -0.5].map(amps), ["1.23 A", "9.04 mA", "12 µA", "0 A", "-500 mA"]);
-        assert_eq!([12.0, 1234.0, 1_234_567.0, 0.123_45, -2.5].map(number), ["12", "1234", "1\u{a0}234\u{a0}567", "0.1235", "-2.5"]);
         assert_eq!((clock(7_900_000_000, true), clock(3_725_000_001_000, false)), ("0:07".into(), "1:02:05.000001".into()));
-    }
-
-    #[test]
-    fn a_state_becomes_lines_with_units() {
-        let mut lines = Vec::new();
-        facts("", &json!({ "volts_in": 5.0, "input_amps": 0.012, "mode": "holding", "on": true, "nothing": null, "hz": 48_000.0, "list": [1, 2.5], "cells": [{ "volts": 4.1 }] }), &mut lines);
-        let mut lines: Vec<String> = lines.iter().map(|(name, value)| format!("{name}: {value}")).collect();
-        lines.sort();
-        assert_eq!(lines, ["cells 1: 4.10 V", "frequency: 48 kHz", "input: 12 mA", "list: 1  2.5", "mode: holding", "on: yes", "voltage in: 5.00 V"]);
     }
 
     #[test]
     fn names_that_fit_on_a_sign() {
         assert_eq!(short_name("USB-C cable to a computer", 20), "USB-C cable");
         assert_eq!(short_name("SoloGood M10-180C compass", 20), "SoloGood M10-180C c…");
+        let name = |is: &str, model: &str| {
+            let (kind, product) = plug_name(&Plug { name: "X1".into(), is: is.into(), model: model.into(), at: Vec::new() });
+            format!("{kind}|{product}")
+        };
+        assert_eq!(name("USB-C cable to a computer", "UsbHost"), "USB cable|");
+        assert_eq!(name("SoloGood M10-180C compass", "Anything"), "Compass|SoloGood M10-180C");
+        assert_eq!(name("LiPo cell, 1000 mAh", "LiPo"), "Battery|");
+        assert_eq!(name("CNHL MiniStar HV 2S 450 mAh", "Battery"), "Battery|CNHL MiniStar HV 2S 450 mAh");
+        assert_eq!(name("microSD card", "SdCard"), "microSD card|");
+        assert_eq!(name("Something new", "Thing"), "Something new|");
     }
 }

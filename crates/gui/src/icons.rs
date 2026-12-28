@@ -115,7 +115,7 @@ pub fn focus_ring(ui: &Ui, response: &Response) {
 
 /// A button that is only a picture. `says` is its name for the tooltip and for screen readers, `key` what does the same.
 pub fn button(ui: &mut Ui, icon: Icon, says: &str, key: &str, is_on: bool) -> Response {
-    let (field, response) = ui.allocate_exact_size(vec2(26.0, 22.0), Sense::click());
+    let (field, response) = ui.allocate_exact_size(theme::BUTTON, Sense::click());
     paint_button(ui, field, &response, icon, is_on);
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, says));
     response.on_hover_ui(|ui| hint(ui, says, key))
@@ -132,7 +132,7 @@ pub fn paint_button(ui: &Ui, field: Rect, response: &Response, icon: Icon, is_on
     } else {
         c.dim
     };
-    draw(ui.painter(), Rect::from_center_size(field.center(), vec2(16.0, 16.0)), icon, colour);
+    draw(ui.painter(), Rect::from_center_size(field.center(), egui::Vec2::splat(theme::ICON)), icon, colour);
     focus_ring(ui, response);
 }
 
@@ -148,16 +148,16 @@ pub fn hint(ui: &mut Ui, says: &str, key: &str) {
 
 /// A mark for a problem on the board, where it is told apart by its shape as well.
 pub fn mark(painter: &egui::Painter, at: Pos2, is_error: bool, c: &theme::Colours) {
-    let (r, colour) = (6.0, if is_error { c.error } else { c.warning });
-    let edge = Stroke::new(1.5, c.body);
+    let (r, colour, dark) = (7.5, if is_error { c.error } else { c.warning }, Color32::from_rgb(20, 14, 12));
+    let edge = Stroke::new(1.5, dark);
     if is_error {
         painter.circle(at, r, colour, edge);
     } else {
-        let points = vec![at + vec2(0.0, -r - 0.5), at + vec2(r + 0.5, r - 0.5), at + vec2(-r - 0.5, r - 0.5)];
+        let points = vec![at + vec2(0.0, -r - 1.0), at + vec2(r + 1.0, r - 0.5), at + vec2(-r - 1.0, r - 0.5)];
         painter.add(Shape::convex_polygon(points, colour, edge));
     }
-    let ink = Stroke::new(1.6, c.body);
-    let down = if is_error { 0.0 } else { 0.8 };
-    painter.line_segment([at + vec2(0.0, -3.2 + down), at + vec2(0.0, 0.6 + down)], ink);
-    painter.circle_filled(at + vec2(0.0, 2.9 + down * 0.5), 0.95, c.body);
+    let ink = Stroke::new(1.9, dark);
+    let down = if is_error { 0.0 } else { 1.0 };
+    painter.line_segment([at + vec2(0.0, -4.0 + down), at + vec2(0.0, 0.8 + down)], ink);
+    painter.circle_filled(at + vec2(0.0, 3.7 + down * 0.4), 1.2, dark);
 }

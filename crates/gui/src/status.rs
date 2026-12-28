@@ -18,7 +18,7 @@ const EVERY: Duration = Duration::from_secs(2);
 
 pub fn show(app: &mut App, ui: &mut Ui) {
     let c = theme::of(ui);
-    let bar = ui.max_rect().expand2(vec2(6.0, 0.0));
+    let bar = ui.max_rect().expand2(vec2(8.0, 0.0));
     ui.painter().hline(bar.x_range(), bar.top() + 0.5, Stroke::new(1.0, c.line));
     let Some(board) = app.board.clone() else { return };
     let now = app.now.clone();
@@ -65,8 +65,8 @@ fn problems(app: &mut App, ui: &mut Ui, now: &Now) {
         shown.push((Icon::Good, c.dim, String::new()));
     }
     let galleys: Vec<_> = shown.iter().map(|(_, colour, text)| ui.painter().layout_no_wrap(text.clone(), theme::mono(), *colour)).collect();
-    let wide: f32 = galleys.iter().map(|galley| 16.0 + if galley.size().x > 0.0 { galley.size().x + 4.0 } else { 0.0 } + 6.0).sum();
-    let (field, response) = ui.allocate_exact_size(vec2(wide + 6.0, 22.0), Sense::click());
+    let wide: f32 = galleys.iter().map(|galley| 18.0 + if galley.size().x > 0.0 { galley.size().x + 5.0 } else { 0.0 } + 8.0).sum();
+    let (field, response) = ui.allocate_exact_size(vec2(wide + 8.0, theme::BUTTON.y), Sense::click());
     let says = match (errors, warnings) {
         (0, 0) => "Nothing wrong so far".to_owned(),
         _ => format!("{} and {}", crate::glance::count(errors, "error"), crate::glance::count(warnings, "warning")),
@@ -75,13 +75,13 @@ fn problems(app: &mut App, ui: &mut Ui, now: &Now) {
     if response.hovered() || app.docks.tool == Some(Tool::Problems) {
         ui.painter().rect_filled(field, 4.0, c.hover);
     }
-    let mut x = field.left() + 6.0;
+    let mut x = field.left() + 7.0;
     for ((icon, colour, _), galley) in shown.iter().zip(galleys) {
-        icons::draw(ui.painter(), Rect::from_min_size(pos2(x, field.center().y - 7.5), vec2(15.0, 15.0)), *icon, *colour);
-        x += 19.0;
+        icons::draw(ui.painter(), Rect::from_min_size(pos2(x, field.center().y - 9.0), vec2(18.0, 18.0)), *icon, *colour);
+        x += 23.0;
         let size = galley.size();
         ui.painter().galley(pos2(x, field.center().y - size.y / 2.0), galley, *colour);
-        x += if size.x > 0.0 { size.x + 7.0 } else { 3.0 };
+        x += if size.x > 0.0 { size.x + 8.0 } else { 3.0 };
     }
     icons::focus_ring(ui, &response);
     if response.clicked() {
@@ -134,7 +134,7 @@ pub fn notice(app: &mut App, ui: &mut Ui) {
             Frame::NONE.fill(c.panel).stroke(Stroke::new(1.0, c.line)).corner_radius(6).inner_margin(Margin::symmetric(10, 8)).show(ui, |ui| {
                 ui.set_max_width(420.0);
                 ui.horizontal_top(|ui| {
-                    let (field, _) = ui.allocate_exact_size(vec2(16.0, 18.0), Sense::hover());
+                    let (field, _) = ui.allocate_exact_size(vec2(18.0, 21.0), Sense::hover());
                     icons::draw(ui.painter(), field, Icon::Warning, c.warning);
                     ui.add(egui::Label::new(&message).wrap().selectable(true));
                     close = icons::button(ui, Icon::Close, "Close this message", "", false).clicked();

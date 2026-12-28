@@ -84,7 +84,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     if let Some(failed) = &app.start.failed {
         ui.add_space(4.0);
         ui.horizontal_top(|ui| {
-            let (field, _) = ui.allocate_exact_size(vec2(16.0, 18.0), Sense::hover());
+            let (field, _) = ui.allocate_exact_size(vec2(18.0, 21.0), Sense::hover());
             icons::draw(ui.painter(), field, Icon::Error, c.error);
             ui.add(egui::Label::new(failed).wrap().selectable(true));
         });
