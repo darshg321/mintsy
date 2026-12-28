@@ -32,12 +32,11 @@ fn boards_that_work_on_the_bench_work_with_their_copper() {
         // the edges were counted, and each wire radiates something
         let spectrum = machine.board().spectrum().unwrap();
         assert!(!spectrum.wires.is_empty(), "{name}");
-        // edges of a wire that was in use, with a delay that fits a small board
+        // an edge of a wire that was in use arrives once
         let net = spectrum.wires[0].traffic.net;
         let edge = machine.board().edge(net, true).unwrap();
         for at in edge.pins.iter().filter(|at| at.pin != edge.from) {
-            let changes = at.changes.iter().filter(|(ns, _)| (-3.0..200.0).contains(ns)).count();
-            assert_eq!(changes, 1, "{name} {}: {:?}", machine.board().net_name(net), at.changes);
+            assert_eq!(at.changes.len(), 1, "{name} {}: {:?}", machine.board().net_name(net), at.changes);
         }
     }
 }
