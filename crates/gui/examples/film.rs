@@ -83,7 +83,8 @@ fn main() -> Result<(), Fault> {
     }
     studio.app()?.docks.middle = middle;
     studio.pass(0.5)?;
-    for word in rest.iter().filter(|word| !matches!(word.as_str(), "light" | "both" | "schematic") && !word.starts_with("theme=")) {
+    for word in rest.iter().filter(|word| !matches!(word.as_str(), "light" | "both" | "schematic") && !word.starts_with("theme="))
+    {
         let (step, given) = word.split_once(':').unwrap_or((word, ""));
         studio.step(step, given).map_err(|why| format!("{word}: {why}"))?;
     }
@@ -168,7 +169,8 @@ impl Studio {
                 self.app()?.record(&nets);
             }
             "do" => {
-                let (command, given) = given.split_once(" {").map_or((given, "{}".to_owned()), |(name, rest)| (name, format!("{{{rest}")));
+                let (command, given) =
+                    given.split_once(" {").map_or((given, "{}".to_owned()), |(name, rest)| (name, format!("{{{rest}")));
                 // The table of commands wants names that stay; there are only a few in a film.
                 let command: &'static str = Box::leak(command.to_owned().into_boxed_str());
                 self.app()?.link.call(command, serde_json::from_str(&given)?)?;
@@ -181,7 +183,18 @@ impl Studio {
             "film" => {
                 let picture = self.harness.render()?;
                 let mut ffmpeg = Command::new("ffmpeg")
-                    .args(["-y", "-loglevel", "error", "-use_wallclock_as_timestamps", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-s"])
+                    .args([
+                        "-y",
+                        "-loglevel",
+                        "error",
+                        "-use_wallclock_as_timestamps",
+                        "1",
+                        "-f",
+                        "rawvideo",
+                        "-pix_fmt",
+                        "rgba",
+                        "-s",
+                    ])
                     .arg(format!("{}x{}", picture.width(), picture.height()))
                     .args(["-i", "-", "-fps_mode", "vfr", "-c:v", "libx264rgb", "-qp", "0", "-preset", "ultrafast", given])
                     .stdin(Stdio::piped())
@@ -260,7 +273,8 @@ impl Studio {
     }
 
     fn key(&mut self, words: &str) -> Result<(), Fault> {
-        let (held, name) = words.rsplit_once('+').filter(|(before, after)| !before.is_empty() && !after.is_empty()).unwrap_or(("", words));
+        let (held, name) =
+            words.rsplit_once('+').filter(|(before, after)| !before.is_empty() && !after.is_empty()).unwrap_or(("", words));
         let key = Key::from_name(name).ok_or("no such key")?;
         self.harness.key_press_modifiers(modifiers(held.split('+')), key);
         self.pass(0.0)
