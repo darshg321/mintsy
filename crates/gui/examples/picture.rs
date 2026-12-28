@@ -68,7 +68,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 harness.event(Event::PointerMoved(at));
                 harness.step();
                 for pressed in [true, false] {
-                    harness.event(Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE });
+                    harness.event(Event::PointerButton {
+                        pos: at,
+                        button: PointerButton::Secondary,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    });
                     harness.step();
                 }
             }
