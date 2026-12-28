@@ -6,6 +6,7 @@
 use crate::edges::{Beat, Rate, Sources};
 use crate::model::Model;
 use crate::runner::Runner;
+use crate::streams::Streams;
 use board::Ns;
 
 const SECOND: u64 = 1_000_000_000;
@@ -177,6 +178,11 @@ impl Clockwork {
             self.lock(engine, at);
         }
         reached
+    }
+
+    /// See `Runner::stream`.
+    pub fn stream<M: Model>(&mut self, engine: &mut Runner<M>, streams: Streams) {
+        engine.stream(&mut self.sources, streams);
     }
 
     fn update_pll<M: Model>(&mut self, engine: &mut Runner<M>, index: usize, now: Ns) {

@@ -23,7 +23,7 @@ pub struct PadPort {
     pub input: Signal,
     pub output: Signal,
     pub enable: Signal,
-    /// LVCMOS33 and the like; empty for a pad that the design does not use.
+    /// LVCMOS33 and the like for an output, else empty: what an input is made for says nothing here.
     pub standard: &'static str,
     pub pull: Pull,
     pub open_drain: bool,
@@ -64,11 +64,23 @@ impl<'a> Builder<'a> {
         let database = self.database;
         let [pad, cell] = self.pad_tiles(pio);
         let setting = |name: &str| pad.choice(database, &format!("PIO{letter}.{name}")).unwrap_or_default();
-        // several standards have the same bits; the common ones say more
-        let bases = pad.choices(database, &format!("PIO{letter}.BASE_TYPE"));
-        let known = |name: &str| bases.iter().find(|base| base.contains(name)).copied();
-        let base = known("LVCMOS33").or(known("LVCMOS")).or(bases.first().copied()).unwrap_or_default();
-        let (direction, standard) = base.split_once('_').unwrap_or(("", ""));
+        // The tile with the registers has bits that switch the output on, alone or as a pair. Those of the pad itself share
+        // bits with its other settings. Several standards have the same bits; the common ones say more.
+        let apart = ["PULLMODE", "HYSTERESIS", "SLEWRATE", "DRIVE", "CLAMP", "OPENDRAIN"];
+        let bases = cell.choices(
+            database,
+            &format!("PIO{letter}.BASE_TYPE"),
+            &apart.map(|setting| format!("PIO{letter}.{setting}")),
+        );
+        // an option without bits fits every pad
+        let is_output = !bases.contains(&"NONE") && bases.iter().any(|base| !base.starts_with("INPUT_"));
+        let standard = bases
+            .iter()
+            .filter_map(|base| base.split_once('_'))
+            .map(|(_, standard)| standard)
+            .min_by_key(|standard| (!standard.starts_with("LVCMOS33"), !standard.starts_with("LVCMOS")))
+            .filter(|_| is_output)
+            .unwrap_or("");
         let port = PadPort {
             pio,
             input: LOW,
@@ -87,7 +99,7 @@ impl<'a> Builder<'a> {
         let from_cell = |name: &str| cell.choice(database, &format!("PIO{letter}.{name}"));
         let registered = ["DATAMUX_ODDR", "DATAMUX_OREG", "DATAMUX_MDDR"].map(|name| from_cell(name) == Some("IOLDO"));
         let tristate = from_cell("TRIMUX_TSREG") == Some("IOLTO");
-        if !matches!(direction, "OUTPUT" | "BIDIR") {
+        if !is_output {
             self.circuit.pads.push(port);
             return;
         }

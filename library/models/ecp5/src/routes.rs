@@ -20,6 +20,8 @@ pub struct Routes<'a> {
     pub cram: &'a Cram,
     /// Tiles by kind, to find muxes of wires of the whole chip.
     of_kind: BTreeMap<u16, Vec<&'a Tile>>,
+    /// The outputs of the wide multiplexers of a slice, and which slice that is.
+    wide: BTreeMap<Name, u8>,
 }
 
 impl<'a> Routes<'a> {
@@ -28,7 +30,9 @@ impl<'a> Routes<'a> {
         for tile in &device.tiles {
             of_kind.entry(tile.kind).or_default().push(tile);
         }
-        Self { database, device, cram, of_kind }
+        let names = (0..4_u8).flat_map(|z| ["F5", "FX"].map(|kind| (format!("{kind}{}_SLICE", char::from(b'A' + z)), z)));
+        let wide = names.filter_map(|(name, z)| Some((database.number(&name)?, z))).collect();
+        Self { database, device, cram, of_kind, wide }
     }
     pub fn net(&self, row: u8, column: u8, name: &str) -> Option<Net> {
         Some(Net { row, column, name: self.database.number(name)? })
@@ -57,6 +61,17 @@ impl<'a> Routes<'a> {
 
     /// The wire that drives this one, if it is no output of a cell.
     pub fn source(&self, net: Net) -> Option<Net> {
+        let source = self.selected(net)?;
+        // In a slice that makes carries, the bits which would choose a wide multiplexer cut the carry instead, and the output is
+        // that of the table (`ecp_vlog.py` of Project Trellis).
+        let Some(z) = self.wide.get(&source.name) else { return Some(source) };
+        let setting = format!("SLICE{}.MODE", char::from(b'A' + z));
+        if !self.group(source.row, source.column, 1).is(self.database, &setting, "CCU2") {
+            return Some(source);
+        }
+        self.net(source.row, source.column, &format!("{}_SLICE", self.database.name(net.name)))
+    }
+    fn selected(&self, net: Net) -> Option<Net> {
         let (mut joined, mut default) = (None, None);
         for (kind, way, driver) in self.database.drivers(net.name) {
             let mut look = |tile: &'a Tile| -> Option<Net> {

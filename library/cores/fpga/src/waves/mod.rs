@@ -16,6 +16,7 @@ mod wave;
 
 use crate::circuit::Role;
 use crate::model::Model;
+use crate::streams::Streams;
 use board::Ns;
 pub use layout::compile;
 use loops::Loop;
@@ -234,6 +235,9 @@ pub struct Waves<M> {
     last_step: Option<Ns>,
     watched: Vec<u64>,
     watched_changed: bool,
+    pub(crate) streams: Streams,
+    /// Steps of this block that count for the streams.
+    stream_steps: Wave,
     pub oscillates: bool,
     pub evaluations: u64,
 }
@@ -397,6 +401,11 @@ impl<M: Model> Waves<M> {
     pub(crate) fn blocks(&self) -> impl Iterator<Item = &M> {
         self.blocks.iter().map(|block| &block.model)
     }
+    /// Between two blocks.
+    pub(crate) fn stream(&mut self, streams: Streams) {
+        self.streams = streams;
+        self.look_at_watched();
+    }
     pub(crate) fn note_change(&mut self) {
         self.watched_changed = true;
     }
@@ -513,6 +522,9 @@ impl<M: Model> Waves<M> {
                 self.steps += 1;
             }
             let step = self.steps - 1;
+            if self.streams.clock == Some(tick.input as usize) {
+                self.stream_steps |= Wave::only(step);
+            }
             let Input { signal, clock, .. } = self.inputs[tick.input as usize];
             if self.needs_falling(tick.input as usize) {
                 self.ticked.push(tick.input);
@@ -558,6 +570,9 @@ impl<M: Model> Waves<M> {
             if here > 0 {
                 self.last_step = Some(self.times[here - 1]);
             }
+            if !self.stream_steps.is_low() {
+                self.collect_streams();
+            }
             self.used_steps = self.used_steps - self.used_steps / 8 + here;
             self.blocks_done += 1;
             // with a third of all signals moving, keeping track costs more than it saves
@@ -601,6 +616,32 @@ impl<M: Model> Waves<M> {
         }
         (self.here, self.steps, self.limit, self.changes) = (0, 0, 0, Wave::LOW);
         self.changing.clear();
+    }
+
+    /// The bits that the streams had after each step of their clock up to the present position.
+    fn collect_streams(&mut self) {
+        let steps = std::mem::take(&mut self.stream_steps) & Wave::first(self.here);
+        let Some(first) = steps.next(0) else { return };
+        self.streams.begin(self.times[first]);
+        let count = steps.0.iter().map(|word| word.count_ones()).sum::<u32>();
+        // as a rule every step is one of them
+        let is_dense = steps == Wave::first(count as usize);
+        for index in 0..self.streams.wires.len() {
+            let signal = self.watched_signals[self.streams.wires[index] as usize];
+            let after = self.wave[signal as usize].earlier();
+            if is_dense {
+                for (number, word) in after.0.iter().enumerate().take(count.div_ceil(64) as usize) {
+                    let already = number as u32 * 64;
+                    let part = (count - already).min(64);
+                    self.streams.push(index, word & (u64::MAX >> (64 - part)), part, already);
+                }
+            } else {
+                for (already, step) in steps.positions().enumerate() {
+                    self.streams.push(index, u64::from(after.bit(step)), 1, already as u32);
+                }
+            }
+        }
+        self.streams.count += count;
     }
 
     /// The clock of these units runs in this block: marks what will change.
@@ -901,7 +942,7 @@ impl<M: Model> Waves<M> {
         for (index, signal) in self.watched_signals.iter().enumerate() {
             if self.all_active || self.is_active[*signal as usize] {
                 let moves = self.wave[*signal as usize].moves() & Wave::first(self.steps);
-                if !moves.is_low() {
+                if !moves.is_low() && !(self.streams.is_on() && self.streams.has(index)) {
                     self.changes |= moves;
                     self.changing.push((index as u32, moves));
                 }
@@ -915,7 +956,7 @@ impl<M: Model> Waves<M> {
             let word = &mut self.watched[index >> 6];
             if *word >> (index & 63) & 1 != level {
                 *word ^= 1 << (index & 63);
-                self.watched_changed = true;
+                self.watched_changed |= !(self.streams.is_on() && self.streams.has(index));
             }
         }
     }

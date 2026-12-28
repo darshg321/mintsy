@@ -8,6 +8,7 @@
 //! edges are skipped at once.
 use crate::circuit::HIGH;
 use crate::model::{Access, Model};
+use crate::streams::Streams;
 use std::ops::Range;
 
 /// Who listens to a wire: gates first, then everything else.
@@ -130,6 +131,8 @@ pub(crate) struct Live {
     pub resets: Vec<u32>,
     pub watched: Vec<u64>,
     pub watched_changed: bool,
+    /// Watched wires that nobody hears about at once, see `streams`.
+    pub quiet: Vec<u64>,
 }
 
 /// The signals of the circuit behind everything here, for handing over.
@@ -164,6 +167,7 @@ pub struct Engine<M> {
     writes: Vec<u32>,
     /// Levels of the inputs.
     pub(crate) levels: Vec<bool>,
+    pub(crate) streams: Streams,
     /// The gates kept changing and were stopped.
     pub oscillates: bool,
     pub evaluations: u64,
@@ -235,7 +239,7 @@ impl Live {
             }
             _ => {
                 self.watched[rest >> 6] ^= 1 << (rest & 63);
-                self.watched_changed = true;
+                self.watched_changed |= self.quiet[rest >> 6] >> (rest & 63) & 1 == 0;
             }
         }
     }
@@ -261,6 +265,7 @@ impl<M: Model> Engine<M> {
             flips: start,
             writes: Vec::new(),
             levels,
+            streams: Streams::default(),
             oscillates: false,
             evaluations: 0,
         };
@@ -346,6 +351,13 @@ impl<M: Model> Engine<M> {
     }
     pub(crate) fn models(&mut self) -> impl Iterator<Item = &mut M> {
         self.blocks.iter_mut().map(|block| &mut block.model)
+    }
+    pub(crate) fn stream(&mut self, streams: Streams) {
+        self.live.quiet.fill(0);
+        for wire in &streams.wires {
+            self.live.quiet[(wire >> 6) as usize] |= 1 << (wire & 63);
+        }
+        self.streams = streams;
     }
     pub(crate) fn note_change(&mut self) {
         self.live.watched_changed = true;

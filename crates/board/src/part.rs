@@ -4,7 +4,7 @@ use crate::solver::{Edge, NONE};
 use crate::state::{Command, Core, Rail};
 use crate::{
     Clock, I2sFrame, I2sPins, Level, Ns, PartId, PinId, Screen, SerialByte, SerialPort, Setting, Severity, Sound, Story, Topic,
-    UsbDevice, UsbFunction, UsbPacket, UsbReply, VideoSignal, Wave,
+    UsbDevice, UsbFunction, UsbPacket, UsbReply, Stream, VideoSignal, Wave,
 };
 use serde_json::{Map, Value};
 use std::rc::Rc;
@@ -24,6 +24,8 @@ pub trait Part {
     fn on_timer(&mut self, _ctx: &mut Ctx, _token: u32) {}
     fn on_serial(&mut self, _ctx: &mut Ctx, _pin: PinId, _byte: SerialByte) {}
     fn on_wave(&mut self, _ctx: &mut Ctx, _pin: PinId, _wave: &Rc<Wave>) {}
+    /// Bits of a fast link, for a pin that asked for them with `ctx.take_stream`. Another sender may still make edges.
+    fn on_stream(&mut self, _ctx: &mut Ctx, _pin: PinId, _bits: &Rc<Stream>) {}
     /// The byte that came back for `ctx.send_spi`.
     fn on_spi(&mut self, _ctx: &mut Ctx, _answer: u8) {}
     /// A clock that runs by itself arrived at this pin, changed, or ended (`None`); also right after `on_power` for those that
@@ -403,6 +405,10 @@ impl Ctx<'_> {
     /// answer.
     pub fn send_spi(&mut self, wires: [Option<PinId>; 3], value: u8, hz: u32, mode: u8) {
         self.core.queue.push_back(Command::Spi { part: self.part, wires, value, hz, mode });
+    }
+    /// This pin takes the bits of a fast link in pieces, see `on_stream`.
+    pub fn take_stream(&mut self, pin: PinId, on: bool) {
+        self.core.queue.push_back(Command::TakeStream { pin, on });
     }
     pub fn send_wave(&mut self, pin: PinId, wave: Wave) {
         self.core.queue.push_back(Command::Wave { pin, wave: Rc::new(wave) });

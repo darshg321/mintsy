@@ -60,6 +60,14 @@ impl Core {
         let wanted = |pin: PinId| self.wanted(self.signal(pin), pin, PinInfo::hears_bits);
         self.edge_pins > 0 && pins.into_iter().flatten().any(wanted)
     }
+    /// Somebody takes the bits of this sender in pieces, and neither a pin nor the trace wants edges.
+    pub fn takes_stream(&self, sender: PinId) -> bool {
+        let signal = self.signal(sender);
+        !self.trace.on
+            && signal != NONE
+            && self.wanted(signal, sender, |info| info.takes_stream)
+            && !self.edges_wanted(signal, sender)
+    }
     fn wanted(&self, signal: u32, sender: PinId, wants: impl Fn(&PinInfo) -> bool) -> bool {
         self.paths.signal_pins.of(signal).iter().any(|pin| *pin != sender.0 && wants(&self.pin_info[*pin as usize]))
     }

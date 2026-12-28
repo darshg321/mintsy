@@ -10,7 +10,7 @@ use crate::state::{Command, Core, Net, PartInfo, Pin, PinInfo, level_at};
 use crate::trace::TraceEvent;
 use crate::{
     BoardSpec, Finding, Kind, Level, NetId, Ns, PartId, PartSpec, PinId, Screen, SerialByte, SerialPort, Setting, Severity,
-    Sound, Story, Topic, UsbFunction, Wave,
+    Sound, Story, Stream, Topic, UsbFunction, Wave,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -213,6 +213,7 @@ impl Fabric {
                     listens: None,
                     wants_edges: false,
                     wants_bits: false,
+                    takes_stream: false,
                     survives: None,
                     home: NONE,
                 });
@@ -434,6 +435,15 @@ impl Fabric {
     pub fn send_wave(&mut self, pin: PinId, wave: Wave) {
         self.core.queue.push_back(Command::Wave { pin, wave: Rc::new(wave) });
         self.settle();
+    }
+    /// Bits of a fast link, when they are over. Only for a pin of which `takes_stream` is true.
+    pub fn send_stream(&mut self, pin: PinId, bits: Stream) {
+        self.core.queue.push_back(Command::Stream { pin, bits: Rc::new(bits) });
+        self.settle();
+    }
+    /// Somebody on the wire of this pin takes its bits in pieces, and nobody wants to see the edges.
+    pub fn takes_stream(&self, pin: PinId) -> bool {
+        self.core.takes_stream(pin)
     }
     /// Absolute maximum ratings of a pin against ground; exceeding them is reported. Processors declare them for every pin
     /// before they first run.
@@ -865,6 +875,8 @@ impl Fabric {
             }
             Command::Serial { pin, byte } => self.carry_serial(pin, byte),
             Command::Wave { pin, wave } => self.carry_wave(pin, &wave),
+            Command::Stream { pin, bits } => self.carry_stream(pin, &bits),
+            Command::TakeStream { pin, on } => self.core.pin_info[pin.0 as usize].takes_stream = on,
             Command::Clock { pin, volts, clock } => self.carry_clock(pin, volts, clock),
             Command::UsbPacket { lines, packet } => {
                 let reply = self.usb_transaction(lines, &packet);

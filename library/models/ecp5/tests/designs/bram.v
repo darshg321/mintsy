@@ -2,8 +2,9 @@
 module ram #(parameter W = 18, A = 10, MODE = 0, REG = 0, SEED = 7) (
     input clk, clk2, we, re, re2, rst, input [A-1:0] wa, ra, input [W-1:0] d, output [W-1:0] q, q2);
     reg [W-1:0] mem [0:(1<<A)-1];
-    integer i;
-    initial for (i = 0; i < (1 << A); i = i + 1) mem[i] = i * SEED + (i >> 3);
+    integer i, j;
+    // in two loops, because Yosys refuses long ones
+    initial for (j = 0; j < (1 << (A-9)); j = j + 1) for (i = 0; i < 512; i = i + 1) mem[j*512+i] = (j*512+i) * SEED + (i >> 3);
     reg [W-1:0] a = 0, b = 0, b2 = 0;
     generate
         if (MODE == 0) begin always @(posedge clk) if (we) mem[wa] <= d; else if (re) a <= mem[wa]; end

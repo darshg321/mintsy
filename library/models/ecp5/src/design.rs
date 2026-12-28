@@ -74,8 +74,12 @@ impl Design {
         Ok(Self::from_circuit(Circuit::new(image)?, wanted, waves))
     }
 
-    fn from_circuit(circuit: Circuit, wanted: impl Fn([u8; 3]) -> bool, waves: bool) -> Self {
+    fn from_circuit(mut circuit: Circuit, wanted: impl Fn([u8; 3]) -> bool, waves: bool) -> Self {
         let (mut inputs, mut watched) = (Numbers::default(), Numbers::default());
+        // a pad that nobody reads has a wire of its own all the same
+        for pad in circuit.pads.iter_mut().filter(|pad| pad.input == LOW) {
+            pad.input = circuit.logic.new_signal();
+        }
         let mut pads: Vec<Pad> = circuit
             .pads
             .iter()
@@ -144,8 +148,7 @@ impl Design {
         for pad in &mut pads {
             pad.is_output = watched[pad.enable] != LOW;
             let is_reference = references.contains(&Reference::Input(pad.input));
-            pad.is_input = inputs.0[pad.input] != LOW
-                && (is_reference || !engine.is_unused(pad.input) || watched.contains(&inputs.0[pad.input]));
+            pad.is_input = is_reference || !engine.is_unused(pad.input) || watched.contains(&inputs.0[pad.input]);
         }
         let machines = plls
             .iter()

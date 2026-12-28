@@ -185,6 +185,10 @@ impl Circuit {
         builder.run();
         builder.lutrams();
         builder.jtag();
+        let logic = &builder.circuit.logic;
+        let ports = logic.blocks.iter().flat_map(|block| &block.ports).flat_map(|port| &port.outputs);
+        let driven = logic.gates.iter().map(|gate| gate.out).chain(logic.ffs.iter().map(|ff| ff.q)).chain(ports.copied());
+        debug_assert!(!driven.into_iter().any(|signal| signal <= HIGH), "something drives a constant");
         Ok(builder.circuit)
     }
 }
@@ -288,7 +292,16 @@ impl<'a> Builder<'a> {
     }
     pub fn read(&mut self, net: Net) -> Signal {
         let end = self.routes.follow(net, |net| self.outs.contains_key(&net.name));
-        if self.outs.contains_key(&end.name) { self.signal(Key::Net(end)) } else { self.rest(end) }
+        match self.outs.get(&end.name) {
+            // constants come out of tables that are all 0 or all 1
+            Some(Out::Table(n)) if self.mode(end.row, end.column, n / 2) == "LOGIC" => match self.init(end.row, end.column, *n) {
+                0 => LOW,
+                u16::MAX => HIGH,
+                _ => self.signal(Key::Net(end)),
+            },
+            Some(_) => self.signal(Key::Net(end)),
+            None => self.rest(end),
+        }
     }
     /// The level of a wire that nothing drives: high, unless the bitstream ties it low. Clock and reset wires can only be
     /// tied high (`tie_cib_signal` in `ecp5/bitstream.cc` of nextpnr).
@@ -522,6 +535,10 @@ impl<'a> Builder<'a> {
         let Some(net) = self.routes.net(row, column, wire) else { return (LOW, 0, false) };
         let [first, second] = [0, 1].map(|n| self.routes.net(row, column, &format!("{kind}{n}")));
         let passed = self.routes.follow(net, |net| Some(net) == first || Some(net) == second);
+        // with neither of the two chosen there is no reset and no clock
+        if Some(passed) != first && Some(passed) != second {
+            return (LOW, 0, false);
+        }
         let number = usize::from(Some(passed) == second);
         let is_inverted = self.setting(row, column, &format!("{kind}{number}.{kind}MUX")) == "INV";
         (self.read(net), number, is_inverted)
@@ -588,7 +605,10 @@ impl<'a> Builder<'a> {
     fn lutrams(&mut self) {
         for ((write, clock, look), bits) in std::mem::take(&mut self.lutrams) {
             for bits in bits.chunks(LUTRAM_WIDTH) {
+                // the address lines go to D, B, C and A of the table, the lowest first
+                let place = |row: usize| row >> 3 & 1 | row & 0b0110 | (row & 1) << 3;
                 let word = |row: usize| {
+                    let row = place(row);
                     bits.iter().enumerate().fold(0, |word, (bit, (_, _, init))| word | u64::from(init >> row & 1) << bit)
                 };
                 let write = write.iter().copied().chain(bits.iter().map(|bit| bit.0)).collect();
@@ -605,14 +625,12 @@ impl<'a> Builder<'a> {
         if !self.built.insert((row, column, 0)) {
             return;
         }
-        // four of them begin at different columns of the same nine tiles
-        let Some((z, first)) = (0..8).find_map(|z| {
-            let first = column.checked_sub(z % 4)?;
-            let mode = self.routes.group(row, first, 1).choice(self.database, &format!("MULT18_{}.MODE", z - z % 4));
-            (z % 4 < 2 && mode.is_some()).then_some((z, first))
-        }) else {
-            return;
-        };
+        // four of them share nine tiles
+        let kinds = [("MIB_DSP0", 0), ("MIB_DSP1", 1), ("MIB_DSP4", 4), ("MIB_DSP5", 5)];
+        let here = self.routes.group(row, column, 1);
+        let names: Vec<&str> = here.0.iter().map(|tile| self.database.name(tile.kind.name)).collect();
+        let Some((_, z)) = kinds.into_iter().find(|(kind, _)| names.contains(kind)) else { return };
+        let first = column - z % 4;
         let group = self.routes.group(row, first, 5);
         let database = self.database;
         let setting = |name: &str| group.choice(database, &format!("MULT18_{z}.{name}")).unwrap_or_default();

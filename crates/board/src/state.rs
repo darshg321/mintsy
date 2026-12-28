@@ -7,7 +7,7 @@ use crate::play::Play;
 use crate::solver::{Drive, Lists, NONE, Solver};
 use crate::trace::{Trace, TraceEvent};
 use crate::{
-    Finding, Level, NetId, Ns, PartId, PinEvent, PinId, SerialByte, Severity, Sound, Story, Topic, UsbPacket, VideoSignal, Wave,
+    Finding, Level, NetId, Ns, PartId, PinEvent, PinId, SerialByte, Severity, Sound, Story, Topic, UsbPacket, Stream, VideoSignal, Wave,
 };
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry;
@@ -23,6 +23,8 @@ pub(crate) enum Command {
     Branch { edge: u32, state: Option<(f64, f64)> },
     Serial { pin: PinId, byte: SerialByte },
     Wave { pin: PinId, wave: Rc<Wave> },
+    Stream { pin: PinId, bits: Rc<Stream> },
+    TakeStream { pin: PinId, on: bool },
     Clock { pin: PinId, volts: f64, clock: Clock },
     WantEdges { pin: PinId, on: bool },
     WantBits { pin: PinId, on: bool },
@@ -78,6 +80,8 @@ pub(crate) struct PinInfo {
     pub wants_edges: bool,
     /// SPI and I2C bytes do.
     pub wants_bits: bool,
+    /// The bits of a fast link arrive in pieces.
+    pub takes_stream: bool,
     /// Absolute maximum ratings, when known.
     pub survives: Option<(f64, f64)>,
     /// The net it belongs to, while the plug-in it is a contact of is pulled out.

@@ -132,6 +132,7 @@ pub fn compile<M: Model>(circuit: &Circuit<M>, inputs: &[Signal], watched: &[Sig
     }
 
     live.watched = vec![0; watched.len().div_ceil(64)];
+    live.quiet = vec![0; watched.len().div_ceil(64)];
     for (index, signal) in watched.iter().enumerate() {
         live.watched[index >> 6] |= u64::from(*signal == HIGH) << (index & 63);
         to.listen(*signal, listener::WATCH, index);

@@ -4,7 +4,7 @@ use crate::media::{I2sFrame, I2sPins, Screen, Sound};
 use crate::part::{Ctx, I2cTarget, I2sTarget, Lanes, Part, PdmTarget, SpiTarget};
 use crate::{
     Clock, Kind, Level, NewPart, Ns, PartSpec, PinId, SerialByte, SerialPort, Setting, Severity, UsbDevice, UsbFunction,
-    UsbPacket, UsbReply, Wave,
+    Stream, UsbPacket, UsbReply, Wave,
 };
 use serde_json::{Value, json};
 use std::any::Any;
@@ -128,6 +128,7 @@ impl Part for Guard {
         on_timer(token: u32);
         on_serial(pin: PinId, byte: SerialByte);
         on_wave(pin: PinId, wave: &Rc<Wave>);
+        on_stream(pin: PinId, bits: &Rc<Stream>);
         on_spi(answer: u8);
         on_clock(pin: PinId, clock: Option<&Clock>);
         on_video(pin: PinId);

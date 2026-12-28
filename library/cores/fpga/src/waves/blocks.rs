@@ -309,7 +309,8 @@ impl<M: Model> Waves<M> {
         for port in ports.map(|port| port as usize) {
             self.ports[port].waits = if self.ports[port].is_registered {
                 let words = self.words_at(port, here);
-                self.blocks[index].model.clone().clock(&words)
+                let count = self.ports[port].inputs.len().div_ceil(64).min(WORDS_MAX);
+                self.blocks[index].model.clone().clock(&words[..count])
             } else {
                 self.waits_at(port, here)
             };
@@ -322,17 +323,41 @@ impl<M: Model> Waves<M> {
         // its resets do not wait for a clock, so they count at every position
         let resets = &state.inputs[self.blocks[index].model.resets()];
         let resets = resets.iter().fold(Wave::LOW, |all, signal| all | self.wave[*signal as usize]);
-        for position in (steps | resets & Wave::first(here + 1)).positions() {
-            let words = self.words_at(port, position);
+        let positions = steps | resets & Wave::first(here + 1);
+        let count = state.inputs.len().div_ceil(64).min(WORDS_MAX);
+        if positions.0.iter().map(|word| word.count_ones()).sum::<u32>() > FEW {
+            let mut all = [[0; POSITIONS]; WORDS_MAX];
+            for (word, all) in all.iter_mut().enumerate().take(count) {
+                *all = self.numbers_of(port, 64 * word);
+            }
+            self.replay(index, count, steps, positions, |_, position| std::array::from_fn(|word| all[word][position]));
+        } else {
+            self.replay(index, count, steps, positions, |waves, position| waves.words_at(port, position));
+        }
+    }
+    /// Goes through the steps with the model itself.
+    #[inline]
+    fn replay(
+        &mut self,
+        index: usize,
+        count: usize,
+        steps: Wave,
+        positions: Wave,
+        words: impl Fn(&Self, usize) -> [u64; WORDS_MAX],
+    ) {
+        for position in positions.positions() {
+            let words = words(self, position);
             let model = &mut self.blocks[index].model;
-            model.outputs(&words);
+            model.outputs(&words[..count]);
             if steps.bit(position) {
-                model.clock(&words);
+                model.clock(&words[..count]);
             }
         }
     }
-    fn words_at(&self, port: usize, position: usize) -> Vec<u64> {
-        (0..self.ports[port].inputs.len()).step_by(64).map(|first| self.number_at(port, first, position)).collect()
+    fn words_at(&self, port: usize, position: usize) -> [u64; WORDS_MAX] {
+        std::array::from_fn(|word| {
+            if 64 * word < self.ports[port].inputs.len() { self.number_at(port, 64 * word, position) } else { 0 }
+        })
     }
 
     /// Would a clock after this position change anything?
@@ -391,6 +416,8 @@ impl<M: Model> Waves<M> {
 
 /// Input words of the largest multiplier.
 const WORDS_MAX: usize = 4;
+/// Up to so many positions it is faster to look at the inputs one by one.
+const FEW: u32 = 4;
 
 #[cfg(test)]
 mod tests {

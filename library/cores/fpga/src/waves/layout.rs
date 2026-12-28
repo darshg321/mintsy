@@ -4,6 +4,7 @@ use super::wave::Wave;
 use super::{BlockState, ClockInput, Derived, Domain, Gate, Input, Loop, NONE, Node, PortState, Run, STEPS, Unit, Waves};
 use crate::circuit::{Circuit, HIGH, LOW, Port, Role, Signal};
 use crate::model::Model;
+use crate::streams::Streams;
 use std::collections::BTreeMap;
 
 /// For every place in the order whether it is in a loop, and where the loop ends; without one that is the next place.
@@ -200,6 +201,8 @@ pub fn compile<M: Model>(circuit: &Circuit<M>, inputs: &[Signal], watched: &[Sig
         last_step: None,
         watched: vec![0; watched.len().div_ceil(64)],
         watched_changed: true,
+        streams: Streams::default(),
+        stream_steps: Wave::LOW,
         oscillates: false,
         evaluations: 0,
         order,

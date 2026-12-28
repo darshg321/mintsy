@@ -6,6 +6,7 @@
 use crate::edges::Sources;
 use crate::engine::Engine;
 use crate::model::Model;
+use crate::streams::Streams;
 use crate::waves::Waves;
 use board::Ns;
 
@@ -115,10 +116,15 @@ impl<M: Model> Runner<M> {
             swap_models(waves.models(), events.models());
             waves.adopt(&self.levels);
         }
+        if self.by_waves {
+            events.stream(std::mem::take(&mut waves.streams));
+        } else {
+            waves.stream(std::mem::take(&mut events.streams));
+        }
         self.by_waves = !self.by_waves;
         self.calm = 0;
         if has_changed {
-            at_work!(mut self, runner => runner.note_change());
+            self.note_change();
         }
     }
 
@@ -129,6 +135,19 @@ impl<M: Model> Runner<M> {
         }
     }
 
+    /// From now on these outputs are collected and not announced, or those of before no longer.
+    pub fn stream(&mut self, sources: &mut Sources, streams: Streams) {
+        self.halt(sources);
+        at_work!(mut self, runner => runner.stream(streams));
+        self.note_change();
+    }
+    /// The bits that the streams have had since the last time.
+    pub fn take_bits(&mut self) -> Option<Streams> {
+        at_work!(mut self, runner => runner.streams.take())
+    }
+    fn note_change(&mut self) {
+        at_work!(mut self, runner => runner.note_change());
+    }
     /// Moves an input and lets the circuit settle.
     pub fn set(&mut self, input: usize, level: bool) {
         self.calm = 0;

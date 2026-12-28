@@ -12,4 +12,5 @@ pub mod engine;
 pub mod model;
 pub mod optimise;
 pub mod runner;
+pub mod streams;
 pub mod waves;

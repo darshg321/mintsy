@@ -297,6 +297,16 @@ impl Sources {
                 }
             }
             engine.tick(&self.batch);
+            if engine.streams.clock.is_some_and(|clock| self.batch.iter().any(|edge| edge.0 == clock)) {
+                let mut streams = std::mem::take(&mut engine.streams);
+                streams.begin(time);
+                for index in 0..streams.wires.len() {
+                    let level = engine.watched(streams.wires[index] as usize);
+                    streams.push(index, u64::from(level), 1, 0);
+                }
+                streams.count += 1;
+                engine.streams = streams;
+            }
             edges += 1;
             if engine.has_changed() || edges >= most {
                 self.past = self.past.max(time);

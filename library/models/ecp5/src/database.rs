@@ -186,7 +186,7 @@ impl Database {
             .collect();
         let mut drivers: Vec<Vec<(u16, Way, Driver)>> = vec![Vec::new(); names.len()];
         let count = reader.u16();
-        let kinds = (0..count).map(|kind| read_kind(&mut reader, kind, &ways, &mut drivers)).collect();
+        let kinds = (0..count).map(|kind| read_kind(&mut reader, &names, kind, &ways, &mut drivers)).collect();
         let count = u16::from(reader.u8());
         let devices = reader.many(count, |reader| read_device(reader, &names));
         Self { names, numbers, ways, kinds, drivers, devices }
@@ -265,7 +265,13 @@ fn way(name: &'static str) -> (Way, &'static str) {
     (way, wire)
 }
 
-fn read_kind(reader: &mut Reader, kind: u16, ways: &[Way], drivers: &mut [Vec<(u16, Way, Driver)>]) -> TileKind {
+fn read_kind(
+    reader: &mut Reader,
+    names: &[&'static str],
+    kind: u16,
+    ways: &[Way],
+    drivers: &mut [Vec<(u16, Way, Driver)>],
+) -> TileKind {
     let mut drive = |sink: Name, driver: Driver| {
         if let Some(way) = ways.get(usize::from(sink))
             && let Some(list) = drivers.get_mut(usize::from(way.name))
@@ -300,7 +306,10 @@ fn read_kind(reader: &mut Reader, kind: u16, ways: &[Way], drivers: &mut [Vec<(u
     });
     for _ in 0..reader.u16() {
         let (sink, source) = (reader.u16(), reader.u16());
-        drive(sink, Driver::Fixed(source));
+        // the test cell that sits at every place drives nothing in use
+        if !names.get(usize::from(source)).is_some_and(|name| name.ends_with("_CIBTEST")) {
+            drive(sink, Driver::Fixed(source));
+        }
     }
     TileKind { name, muxes, words, choices }
 }

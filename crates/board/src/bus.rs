@@ -5,7 +5,7 @@ use crate::play::I2cMove;
 use crate::solver::NONE;
 use crate::state::{Core, Pin};
 use crate::trace::{I2cKind, TraceEvent};
-use crate::{Fabric, Lanes, Level, Ns, PartId, PinEvent, PinId, SerialByte, Severity, Wave};
+use crate::{Fabric, Lanes, Level, Ns, PartId, PinEvent, PinId, SerialByte, Severity, Stream, Wave};
 use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -448,6 +448,20 @@ impl Fabric {
         }
         if self.core.edges_wanted(signal, sender) {
             self.play_wave(sender, wave);
+        }
+    }
+    pub(crate) fn carry_stream(&mut self, sender: PinId, bits: &Rc<Stream>) {
+        let signal = self.core.signal(sender);
+        if signal == NONE {
+            return;
+        }
+        for index in self.core.paths.signal_pins.range(signal) {
+            let listener = PinId(self.core.paths.signal_pins.at(index));
+            let part = self.core.pins[listener.0 as usize].part;
+            let hears = listener != sender && self.core.pin_info[listener.0 as usize].takes_stream;
+            if hears && self.core.part_info[part.0 as usize].powered {
+                self.call(part.0 as usize, |part, ctx| part.on_stream(ctx, listener, bits));
+            }
         }
     }
     /// Level at an absolute time, including bursts and clocks other pins on this net send.

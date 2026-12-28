@@ -79,22 +79,36 @@ pub struct Group<'a>(pub Vec<Settings<'a>>);
 impl<'a> Group<'a> {
     /// The option that fits the bits of all tiles which have the setting, and of several the one with the most bits.
     pub fn choice(&self, database: &Database, name: &str) -> Option<&'static str> {
-        self.choices(database, name).last().copied()
+        self.choices(database, name, &[]).last().copied()
     }
-    /// The same, with all options that have the same bits.
-    pub fn choices(&self, database: &Database, name: &str) -> Vec<&'static str> {
-        self.matching(database, name).unwrap_or_default().into_iter().map(|option| database.name(option)).collect()
+    /// The same, with all options that have the same bits. Bits that also belong to one of the settings `apart` do not count.
+    pub fn choices(&self, database: &Database, name: &str, apart: &[String]) -> Vec<&'static str> {
+        self.matching(database, name, apart).unwrap_or_default().into_iter().map(|option| database.name(option)).collect()
     }
-    fn matching(&self, database: &Database, name: &str) -> Option<Vec<u16>> {
+    fn matching(&self, database: &Database, name: &str, apart: &[String]) -> Option<Vec<u16>> {
+        let apart: Vec<u16> = apart.iter().filter_map(|name| database.number(name)).collect();
+        // which bits of a tile belong to others too
+        let shared = |settings: &Settings<'a>| -> Vec<u16> {
+            let others = settings.kind.choices.iter().filter(|choice| apart.contains(&choice.name));
+            others.flat_map(|choice| &choice.options).flat_map(|option| option.1.iter()).map(|bit| bit & 0x7FFF).collect()
+        };
+        let own = |shared: &[u16], bits: &Bits| -> Bits {
+            bits.iter().copied().filter(|bit| !shared.contains(&(bit & 0x7FFF))).collect()
+        };
         let name = database.number(name)?;
         let find = |settings: &Settings<'a>| settings.kind.choices.iter().find(|choice| choice.name == name);
         let mut tiles = self.0.iter().filter_map(|settings| Some((settings, find(settings)?)));
         let (first, choice) = tiles.next()?;
         let (mut most, mut best) = (0, Vec::new());
-        for (option, bits) in choice.options.iter().filter(|option| first.matches(&option.1)) {
+        let shared_here = shared(first);
+        for (option, bits) in &choice.options {
+            let bits = own(&shared_here, bits);
+            if !first.matches(&bits) {
+                continue;
+            }
             let more = tiles.clone().try_fold(bits.len(), |sum, (settings, other)| {
-                let own = other.options.iter().find(|own| own.0 == *option).filter(|own| settings.matches(&own.1))?;
-                Some(sum + own.1.len())
+                let bits = own(&shared(settings), &other.options.iter().find(|other| other.0 == *option)?.1);
+                settings.matches(&bits).then_some(sum + bits.len())
             });
             if let Some(count) = more.filter(|count| *count >= most) {
                 if count > most {
