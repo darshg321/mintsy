@@ -456,13 +456,23 @@ impl Esp32s3 {
                     "EN is not connected to anything, so the chip does not start; it needs a pull-up of 10 kOhm and 1 uF to GND";
                 self.hold(Held::Undefined, Severity::Error, Kind::Level, text);
             }
-            Some(volts) if volts < vdd * ENABLE_LOW => {
+            // below the lower threshold it is off; between the two it stays as it is, and cannot start there
+            Some(volts)
+                if volts < vdd * ENABLE_LOW
+                    || volts < vdd * ENABLE_HIGH && matches!(self.held, Held::NoPower | Held::Disabled | Held::Undefined) =>
+            {
                 let now = self.now();
                 if self.held != Held::Disabled {
                     (self.held, self.disabled_since) = (Held::Disabled, now);
-                } else if now - self.disabled_since >= PATIENCE {
+                } else if now - self.disabled_since < PATIENCE {
+                    // on its way
+                } else if volts < vdd * ENABLE_LOW {
                     self.soc.fabric.report(Severity::Warning, Kind::Silent, &[&name], || {
                         format!("{name}: EN is low, so the chip is switched off")
+                    });
+                } else {
+                    self.soc.fabric.report(Severity::Error, Kind::Level, &[&name], || {
+                        format!("{name}: EN has {volts:.2} V, which is neither on nor off; the chip does not start")
                     });
                 }
             }
@@ -470,11 +480,6 @@ impl Esp32s3 {
                 if matches!(self.held, Held::NoPower | Held::Disabled | Held::Undefined) {
                     self.held = Held::Starting(self.now() + self.start_delay());
                 }
-            }
-            // between the thresholds the chip stays as it is, but it cannot start there
-            Some(volts) if matches!(self.held, Held::NoPower) => {
-                let text = format!("EN has {volts:.2} V, which is neither on nor off; the chip does not start");
-                self.hold(Held::Undefined, Severity::Error, Kind::Level, &text);
             }
             Some(_) => {}
         }
