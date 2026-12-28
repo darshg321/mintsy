@@ -171,7 +171,7 @@ impl Soc {
 
     /// The offset that the registers of the unit at this address have here. The first one, if the register is split.
     pub(crate) fn offset_here(&self, unit: Unit, address: u32) -> u32 {
-        let rows = (self.chip.layout)(unit).map_or(&[][..], |layout| layout.rows(address & 0xFFC));
+        let rows = self.chip.layout.and_then(|layout| layout(unit)).map_or(&[][..], |layout| layout.rows(address & 0xFFC));
         rows.first().map_or(address & 0xFFC, |row| u32::from(row.1))
     }
 }

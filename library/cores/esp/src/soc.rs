@@ -574,7 +574,7 @@ impl Soc {
         if !self.alive(unit, address) {
             return Ok(0);
         }
-        match (self.chip.layout)(unit) {
+        match self.chip.layout.and_then(|layout| layout(unit)) {
             Some(layout) => self.read_translated(mem, layout, unit, address),
             None => self.read_unit(mem, unit, address),
         }
@@ -635,7 +635,7 @@ impl Soc {
         if !self.alive(unit, address) {
             return Ok(());
         }
-        match (self.chip.layout)(unit) {
+        match self.chip.layout.and_then(|layout| layout(unit)) {
             Some(layout) => self.write_translated(mem, layout, unit, address, value),
             None => self.write_unit(mem, unit, address, value),
         }

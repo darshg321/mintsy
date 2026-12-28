@@ -14,7 +14,7 @@ pub static C3: Chip = Chip {
     map: map(),
     rtc_block: [Unit::RtcCntl, Unit::RtcCntl, Unit::Efuse, Unit::Efuse],
     clock_bit,
-    layout,
+    layout: Some(layout),
     signals: Some(&SIGNALS),
     sources: Some(&SOURCES),
     function,

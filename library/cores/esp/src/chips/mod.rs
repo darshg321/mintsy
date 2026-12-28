@@ -26,7 +26,7 @@ pub struct Chip {
     /// Register (0 or 1) and bit in `SYSTEM_PERIP_CLK_EN` and `SYSTEM_PERIP_RST_EN`. `None`: always clocked.
     pub(crate) clock_bit: fn(Unit) -> Option<(usize, u32)>,
     /// Peripherals with registers that are elsewhere or look different, signals and interrupt sources with other numbers.
-    pub(crate) layout: fn(Unit) -> Option<&'static Layout>,
+    pub(crate) layout: Option<fn(Unit) -> Option<&'static Layout>>,
     pub(crate) signals: Option<&'static Signals>,
     /// The number of each of our interrupt sources. With it comes a matrix with priorities, for RISC-V cores.
     pub(crate) sources: Option<&'static [u8; source::COUNT]>,
@@ -96,7 +96,7 @@ pub static S3: Chip = Chip {
     map: unit::s3(),
     rtc_block: [Unit::RtcCntl, Unit::RtcIo, Unit::Sens, Unit::RtcI2c],
     clock_bit: Unit::clock_bit,
-    layout: |_| None,
+    layout: None,
     signals: None,
     sources: None,
     function: signal::function,

@@ -80,6 +80,8 @@ pub(crate) struct Rounds {
     spi: Option<Box<[FlashSpi; 2]>>,
     /// Something else has been going on since.
     pub others: bool,
+    /// The latest `done_at`.
+    over: Ticks,
 }
 
 impl FlashSpi {
@@ -155,6 +157,10 @@ impl Soc {
     /// When the command that is under way is over. Nothing is to be done then, so it is no event, but whoever waits looks again.
     #[inline]
     pub(crate) fn flash_done(&self) -> Ticks {
+        // asked after every access of a core, and nearly always there is nothing under way
+        if self.now >= self.rounds.over {
+            return NEVER;
+        }
         let after = |at: Ticks| if at > self.now { at } else { NEVER };
         after(self.flash_spi[0].done_at).min(after(self.flash_spi[1].done_at))
     }
@@ -182,6 +188,7 @@ impl Soc {
         for spi in self.flash_spi.iter_mut().filter(|spi| spi.done_at > self.now) {
             spi.done_at += time;
         }
+        self.rounds.over += time;
         self.now += time;
     }
 
@@ -240,6 +247,7 @@ impl Soc {
         let clock = self.flash_clock(n);
         let spi = &mut self.flash_spi[n];
         spi.done_at = self.now + clock * Ticks::from(clocks);
+        self.rounds.over = self.rounds.over.max(spi.done_at);
         spi.regs[INT_RAW / 4] |= 1 << 2; // TOTAL_TRANS_END
     }
 
