@@ -12,3 +12,8 @@ The controller of an open pick-and-place machine, which runs the 3D printer firm
 `tools/fetch-board.sh lumenpnp` fetches it into `.ref/boards`; nothing of it is kept in this repository. The firmware goes to
 `.ref/firmware/lumenpnp/`; it is Marlin, GPL v3, as the makers built it:
 `v4-lumenpnp-firmware-00.bin` of the release v4.1.0.
+
+https://github.com/opulo-inc/lumenpnp/releases/download/v4.1.0/v4-lumenpnp-firmware-00.bin,
+SHA-256 9413435912d5adb37c7f6086d1d48afadfb8ad9587c89ea8ae33fd3ea53d1e99
+
+The Opulo logo is not free, and "Opulo" and "LumenPnP" are trademarks: LICENSE, points 4 and 5. Mind that before showing this board in public.
