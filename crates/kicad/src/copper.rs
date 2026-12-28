@@ -424,7 +424,7 @@ mod tests {
             pins: vec![pin("1", "/A"), pin("2", "GND")],
             ..Component::default()
         };
-        Netlist { nets: vec!["/A".into(), "GND".into()], components: vec![part("R1"), part("R2")] }
+        Netlist { nets: vec!["/A".into(), "GND".into()], components: vec![part("R1"), part("R2")], notes: vec![] }
     }
 
     fn run(text: &str) -> (CopperReport, Netlist, BTreeMap<String, String>) {

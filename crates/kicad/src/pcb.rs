@@ -1,10 +1,14 @@
 //! Reads the copper out of a `.kicad_pcb`: tracks, arcs, vias, pads, filled zones and drawings on copper.
 use crate::geometry::{Bounds, Point, Shape, arc, bezier};
 use crate::layout::{Copper, CopperKind, Footprint, Layout, Pad};
+use crate::netlist::{Component, Netlist, Pin, function_name, natural_key, without_pad};
 use crate::sexpr::{self, Node};
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
 use std::path::Path;
+
+/// The newest format this was written for: `KiCad` 10.0.
+const NEWEST: u32 = 20260206;
 
 /// One bit per copper layer, F.Cu first and B.Cu last.
 pub type Layers = u64;
@@ -44,6 +48,8 @@ pub struct Pcb {
     pub items: Vec<Item>,
     pub layout: Layout,
     pub layer_names: Vec<String>,
+    /// The footprints, with what their pads say about pins and nets.
+    parts: Vec<Component>,
     /// Texts drawn on copper.
     texts: usize,
     /// Things that were not understood or limit the comparison.
@@ -57,12 +63,20 @@ impl Pcb {
     }
 
     pub fn parse(text: &str) -> Result<Self> {
-        let root = sexpr::parse(text)?;
+        let tree = sexpr::parse(text)?;
+        let root = tree.root();
         if root.name() != "kicad_pcb" {
             bail!("not a KiCad board (starts with '{}')", root.name());
         }
-        let reader = Reader::new(&root)?;
+        let reader = Reader::new(root)?;
         let mut pcb = Self { layer_names: reader.layers.clone(), ..Self::default() };
+        let version = root.child("version").and_then(|version| version.number(0)).unwrap_or(0.0) as u32;
+        if version > NEWEST {
+            let note = format!(
+                "the board file has a newer format ({version}) than BoardSim knows ({NEWEST}); what is new in it is not seen"
+            );
+            pcb.notes.push(note);
+        }
         let mut unfilled = 0;
         for node in root.args() {
             match node.name() {
@@ -82,6 +96,26 @@ impl Pcb {
         }
         pcb.items.retain(|item| item.layers != 0 && item.bounds().is_some());
         Ok(pcb)
+    }
+
+    /// What the board says about its parts, for a project without a schematic.
+    pub fn netlist(&self) -> Netlist {
+        // holes and logos that nobody has numbered are "REF**"
+        let has_name = |part: &&Component| !part.reference.is_empty() && !part.reference.contains('*');
+        let mut nets: BTreeMap<String, Vec<(usize, Pin)>> = BTreeMap::new();
+        let mut components: Vec<Component> = self.parts.iter().filter(has_name).cloned().collect();
+        for (index, part) in components.iter_mut().enumerate() {
+            let (on_net, alone): (Vec<Pin>, Vec<Pin>) =
+                std::mem::take(&mut part.pins).into_iter().partition(|pin| pin.net.is_some());
+            part.pins = alone;
+            for pin in on_net {
+                nets.entry(pin.net.clone().unwrap_or_default()).or_default().push((index, pin));
+            }
+        }
+        let mut nets: Vec<_> = nets.into_iter().collect();
+        nets.sort_by_cached_key(|(name, _)| natural_key(name));
+        let notes = vec!["there is no schematic: parts, pins and nets are those of the board file".to_owned()];
+        Netlist { notes, ..Netlist::assemble(components, nets) }
     }
 
     /// All copper except the pads, for drawing.
@@ -118,9 +152,9 @@ fn names(all: &[String], set: Layers) -> Vec<String> {
 
 /// Where a footprint sits.
 #[derive(Debug, Clone, Copy)]
-struct Place {
-    at: Point,
-    degrees: f64,
+pub struct Place {
+    pub at: Point,
+    pub degrees: f64,
 }
 
 impl Default for Place {
@@ -130,12 +164,12 @@ impl Default for Place {
 }
 
 impl Place {
-    fn of(node: &Node) -> Self {
+    pub fn of(node: Node) -> Self {
         let number = |index| node.child("at").and_then(|at| at.number(index)).unwrap_or(0.0);
         Self { at: Point::new(number(0), number(1)), degrees: number(2) }
     }
 
-    fn apply(&self, p: Point) -> Point {
+    pub fn apply(&self, p: Point) -> Point {
         p.rotated(self.degrees).offset(self.at)
     }
 }
@@ -148,11 +182,11 @@ struct Reader {
 }
 
 impl Reader {
-    fn new(root: &Node) -> Result<Self> {
+    fn new(root: Node) -> Result<Self> {
         let mut layers: Vec<String> = root
             .child("layers")
             .into_iter()
-            .flat_map(super::sexpr::Node::args)
+            .flat_map(Node::args)
             .filter_map(|layer| layer.arg(0))
             .filter(|name| name.ends_with(".Cu"))
             .map(str::to_owned)
@@ -170,7 +204,7 @@ impl Reader {
         Ok(Self { layers, nets: nets.collect() })
     }
 
-    fn net(&self, node: &Node) -> String {
+    fn net(&self, node: Node) -> String {
         let named = node.text("net").unwrap_or_default();
         self.nets.get(named).cloned().unwrap_or_else(|| named.to_owned())
     }
@@ -184,7 +218,7 @@ impl Reader {
     }
 
     /// Copper layers named by `(layer ..)` or `(layers ..)`.
-    fn layers_of(&self, node: &Node) -> Layers {
+    fn layers_of(&self, node: Node) -> Layers {
         let mut set = 0;
         for name in ["layer", "layers"].into_iter().flat_map(|list| node.children(list)).flat_map(Node::args) {
             let name = name.as_atom().unwrap_or_default();
@@ -197,7 +231,7 @@ impl Reader {
         set
     }
 
-    fn track(&self, node: &Node, pcb: &mut Pcb) {
+    fn track(&self, node: Node, pcb: &mut Pcb) {
         let (Some(start), Some(end)) = (point(node, "start"), point(node, "end")) else { return };
         let points = match point(node, "mid") {
             Some(mid) => arc(start, mid, end),
@@ -208,7 +242,7 @@ impl Reader {
         pcb.items.push(Item { what: What::Track, layers, shapes, net, pad: None, net_tie: None });
     }
 
-    fn via(&self, node: &Node, pcb: &mut Pcb) {
+    fn via(&self, node: Node, pcb: &mut Pcb) {
         let Some(at) = point(node, "at") else { return };
         let radius = node.child("size").and_then(|size| size.number(0)).unwrap_or(0.0) / 2.0;
         let ends: Vec<usize> =
@@ -223,7 +257,7 @@ impl Reader {
     }
 
     /// Adds the filled areas. False if the zone should have copper but was never filled.
-    fn zone(&self, node: &Node, pcb: &mut Pcb) -> bool {
+    fn zone(&self, node: Node, pcb: &mut Pcb) -> bool {
         // KiCad 10 calls it "net", earlier versions repeat the name in "net_name"
         let net = node.text("net_name").map_or_else(|| self.net(node), str::to_owned);
         let mut filled = false;
@@ -238,19 +272,33 @@ impl Reader {
     }
 
     /// Returns how many of its zones are unfilled.
-    fn footprint(&self, node: &Node, pcb: &mut Pcb) -> usize {
+    fn footprint(&self, node: Node, pcb: &mut Pcb) -> usize {
         let place = Place::of(node);
-        let old_style = || node.children("fp_text").find(|text| text.arg(0) == Some("reference"))?.arg(1);
+        let old_style = |kind: &str| node.children("fp_text").find(|text| text.arg(0) == Some(kind))?.arg(1);
         let property = |name: &str| node.children("property").find(|p| p.arg(0) == Some(name)).and_then(|p| p.arg(1));
-        let reference = property("Reference").or_else(old_style).unwrap_or_default();
+        let reference = property("Reference").or_else(|| old_style("reference")).unwrap_or_default();
+        let value = property("Value").or_else(|| old_style("value")).unwrap_or_default();
         let index = pcb.layout.footprints.len();
         pcb.layout.footprints.push(Footprint {
             reference: reference.to_owned(),
-            value: property("Value").unwrap_or_default().to_owned(),
+            value: value.to_owned(),
             x: place.at.x,
             y: place.at.y,
             degrees: place.degrees,
             back: node.text("layer") == Some("B.Cu"),
+        });
+        let fields = node.children("property").filter_map(|property| Some((property.arg(0)?, property.arg(1)?)));
+        let fields = fields.filter(|(name, text)| !matches!(*name, "Reference" | "Value") && !text.is_empty());
+        let mut words = node.children("attr").flat_map(Node::args).filter_map(Node::as_atom);
+        pcb.parts.push(Component {
+            reference: reference.to_owned(),
+            value: if value == "~" { String::new() } else { value.to_owned() },
+            footprint: node.arg(0).unwrap_or_default().to_owned(),
+            symbol: ":".to_owned(),
+            description: property("Description").or(node.text("descr")).unwrap_or_default().to_owned(),
+            fields: fields.map(|(name, text)| (name.to_owned(), text.to_owned())).collect(),
+            fitted: !words.any(|word| word == "dnp"),
+            pins: Vec::new(),
         });
         let net_tie = node.child("net_tie_pad_groups").is_some().then_some(index);
         let mut unfilled = 0;
@@ -265,7 +313,7 @@ impl Reader {
         unfilled
     }
 
-    fn pad(&self, node: &Node, place: &Place, reference: &str, net_tie: Option<usize>, pcb: &mut Pcb) {
+    fn pad(&self, node: Node, place: &Place, reference: &str, net_tie: Option<usize>, pcb: &mut Pcb) {
         let layers = self.layers_of(node);
         if layers == 0 || node.arg(1) == Some("np_thru_hole") {
             return;
@@ -305,10 +353,20 @@ impl Reader {
             layers: names(&self.layers, layers),
             net: Some(item.net.clone()).filter(|net| !net.is_empty()),
         });
+        let number = node.arg(0).unwrap_or_default();
+        if let Some(part) = pcb.parts.last_mut().filter(|_| !number.is_empty()) {
+            let function = node.text("pinfunction").unwrap_or_default();
+            part.pins.push(Pin {
+                number: number.to_owned(),
+                function: function_name(without_pad(function, number)),
+                kind: node.text("pintype").unwrap_or_default().trim_end_matches("+no_connect").to_owned(),
+                net: Some(item.net.clone()).filter(|net| !net.is_empty()),
+            });
+        }
         pcb.items.push(item);
     }
 
-    fn drawing(&self, node: &Node, place: &Place, net_tie: Option<usize>, pcb: &mut Pcb) {
+    fn drawing(&self, node: Node, place: &Place, net_tie: Option<usize>, pcb: &mut Pcb) {
         if node.children("layer").any(|layer| layer.arg(0) == Some("Edge.Cuts")) {
             let edge = outline(node).map(|(points, ..)| points.into_iter().map(|p| place.apply(p)).map(|p| [p.x, p.y]).collect());
             pcb.layout.outline.extend(edge);
@@ -328,27 +386,27 @@ impl Reader {
 }
 
 /// Points, filled, pen radius.
-type Outline = (Vec<Point>, bool, f64);
+pub type Outline = (Vec<Point>, bool, f64);
 
 fn placed((points, filled, radius): Outline, place: &Place) -> Shape {
     let points = points.into_iter().map(|p| place.apply(p)).collect();
     if filled { Shape::polygon(points, radius) } else { Shape::stroke(points, radius) }
 }
 
-fn point(node: &Node, name: &str) -> Option<Point> {
+pub fn point(node: Node, name: &str) -> Option<Point> {
     let child = node.child(name)?;
     Some(Point::new(child.number(0)?, child.number(1)?))
 }
 
-fn width(node: &Node) -> f64 {
+fn width(node: Node) -> f64 {
     let stroke = node.child("stroke").and_then(|stroke| stroke.child("width"));
     stroke.or_else(|| node.child("width")).and_then(|width| width.number(0)).unwrap_or(0.0)
 }
 
 /// The corner list of a polygon, with any arcs in it flattened.
-fn points(node: &Node) -> Vec<Point> {
+pub fn points(node: Node) -> Vec<Point> {
     let mut points = Vec::new();
-    for corner in node.child("pts").into_iter().flat_map(super::sexpr::Node::args) {
+    for corner in node.child("pts").into_iter().flat_map(Node::args) {
         if corner.name() == "arc" {
             if let (Some(a), Some(b), Some(c)) = (point(corner, "start"), point(corner, "mid"), point(corner, "end")) {
                 points.extend(arc(a, b, c));
@@ -361,7 +419,7 @@ fn points(node: &Node) -> Vec<Point> {
 }
 
 /// Shape of a `gr_*`, `fp_*` or custom pad primitive, in its own coordinates.
-fn outline(node: &Node) -> Option<Outline> {
+pub fn outline(node: Node) -> Option<Outline> {
     let kind = node.name().split_once('_')?.1;
     let filled = node.text("fill").is_some_and(|fill| !matches!(fill, "no" | "none" | "false"));
     let radius = width(node) / 2.0;
@@ -396,7 +454,7 @@ fn outline(node: &Node) -> Option<Outline> {
 }
 
 /// Shapes of a pad around its centre, before rotation.
-fn pad_shapes(node: &Node) -> Vec<Outline> {
+pub fn pad_shapes(node: Node) -> Vec<Outline> {
     let size = |index| node.child("size").and_then(|size| size.number(index)).unwrap_or(0.0);
     let (w, h) = (size(0), size(1));
     let rect = |w: f64, h: f64| {
@@ -416,14 +474,14 @@ fn pad_shapes(node: &Node) -> Vec<Outline> {
             let anchor = node.child("options").and_then(|options| options.text("anchor"));
             let anchor =
                 if anchor == Some("rect") { (rect(w, h), true, 0.0) } else { (vec![Point::new(0.0, 0.0)], false, w / 2.0) };
-            let primitives = node.child("primitives").into_iter().flat_map(super::sexpr::Node::args);
+            let primitives = node.child("primitives").into_iter().flat_map(Node::args);
             std::iter::once(anchor).chain(primitives.filter_map(outline)).collect()
         }
         _ => vec![(rect(w, h), true, 0.0)],
     }
 }
 
-fn round_rect(node: &Node, w: f64, h: f64) -> Outline {
+fn round_rect(node: Node, w: f64, h: f64) -> Outline {
     let ratio = |name| node.child(name).and_then(|ratio| ratio.number(0)).unwrap_or(0.0);
     let short = w.min(h);
     let radius = ratio("roundrect_rratio") * short;
@@ -458,8 +516,8 @@ mod tests {
     use super::*;
 
     fn pad(text: &str) -> Shape {
-        let node = sexpr::parse(text).unwrap();
-        let (points, filled, radius) = pad_shapes(&node).remove(0);
+        let tree = sexpr::parse(text).unwrap();
+        let (points, filled, radius) = pad_shapes(tree.root()).remove(0);
         if filled { Shape::polygon(points, radius) } else { Shape::stroke(points, radius) }
     }
 
