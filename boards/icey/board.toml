@@ -1,0 +1,42 @@
+# Icey rev 1: iCE40UP5K with an FT2232H, flash, card socket, USB host port and VGA output (~/coding/icey).
+
+[board]
+name = "icey"
+schematic = "~/coding/icey/PCB/Icey.kicad_sch"
+
+# Loaded over USB after power-on with the project's own tool, firmware/tools/iceyprog.py, which drives these pins.
+[program.U2]
+file = "~/coding/icey/firmware/build/vga_demo/vga.bin"
+over = "U6"
+pins = { cs = "ADBUS3", creset = "ADBUS4", cdone = "ADBUS5" }
+
+# Figures from JLC_BOM.csv: Bourns MF-NSMF020-2, Sunlord GZ2012D601TF, KENTO KT-0603R.
+[parts.F1]
+params = { ohms = 0.6 }
+[parts."L1 L2"]
+params = { ohms = 0.3 }
+[parts."LED1 LED2 LED3"]
+params = { vf = 2.0, color = "red" }
+
+# The programming port. A USB-C plug has only one pair of data contacts (row A here).
+[plugs.PC1]
+model = "UsbHost"
+value = "USB-C cable to a computer"
+wires = { VBUS = ["USB2.A4B9", "USB2.B4A9"], GND = ["USB2.A1B12", "USB2.B1A12"], DP = "USB2.A6", DM = "USB2.A7", CC = "USB2.A5" }
+
+[plugs.MON1]
+model = "VgaMonitor"
+value = "VGA monitor"
+wires = { RED = "DSub1.1", GREEN = "DSub1.2", BLUE = "DSub1.3", HSYNC = "DSub1.13", VSYNC = "DSub1.14", GND = "DSub1.5" }
+
+# Keychron C3 Pro in the project's tests: a full-speed keyboard
+[plugs.KEY1]
+model = "UsbKeyboard"
+value = "USB keyboard"
+wires = { VBUS = ["USB1.A4B9", "USB1.B4A9"], GND = ["USB1.A1B12", "USB1.B1A12"], DP = "USB1.A6", DM = "USB1.A7", CC = "USB1.A5" }
+
+[plugs.SD1]
+model = "SdCard"
+value = "microSD card"
+params = { size_mb = 64 }
+wires = { DAT2 = "Card1.1", DAT3 = "Card1.2", CMD = "Card1.3", VDD = "Card1.4", CLK = "Card1.5", GND = "Card1.6", DAT0 = "Card1.7", DAT1 = "Card1.8" }

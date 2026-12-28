@@ -55,7 +55,7 @@ fn random_circuits_keep_their_function() {
         let before = random_circuit(&mut random, gates);
         let keep: Vec<Signal> = (0..4).map(|_| random.below(before.signals as usize) as Signal).collect();
         let mut after = before.clone();
-        let same = optimise(&mut after, &keep);
+        let same = optimise(&mut after, &keep, INPUTS_MAX);
         assert!(after.gates.iter().all(|g| g.inputs.len() <= INPUTS_MAX));
         for inputs in 0..1 << INPUTS {
             let (old, new) = (evaluate(&before, inputs), evaluate(&after, inputs));

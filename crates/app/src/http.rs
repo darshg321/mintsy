@@ -77,6 +77,13 @@ impl Request {
         let host = origin.split_once("://").map_or(origin, |(_, rest)| rest);
         Some(strip_port(host))
     }
+    /// Asked for by an address, as this computer, or by a name of the Tailscale network. Programs may leave the name out.
+    pub fn is_known_host(&self) -> bool {
+        self.header("host").is_none_or(|host| {
+            let host = strip_port(host).trim_matches(['[', ']']);
+            host == "localhost" || !host.contains('.') || host.ends_with(".ts.net") || host.parse::<std::net::IpAddr>().is_ok()
+        })
+    }
     pub fn is_same_host(&self) -> bool {
         self.origin_host().is_none_or(|origin| self.header("host").is_some_and(|h| strip_port(h) == origin))
     }

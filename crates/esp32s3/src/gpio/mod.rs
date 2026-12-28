@@ -10,11 +10,14 @@ pub(crate) mod signal;
 #[cfg(test)]
 mod tests;
 
+use crate::clock::Ticks;
+use crate::events::{NEVER, slot};
 use crate::memory::Memory;
 use crate::soc::{Soc, Unit};
 use board::{Clock, Fabric, Level, PartId, PinId, SerialByte, Wave};
 use registers::Registers;
 use rtc_io::RtcIo;
+use std::collections::VecDeque;
 
 /// Pad numbers go to 48; 22 to 25 do not exist.
 pub(crate) const PADS: usize = 49;
@@ -104,6 +107,8 @@ pub(crate) struct Gpio {
     usb: Option<[Pad; 2]>,
     /// Supply of the pads, 0 when the chip is off.
     vdd: f64,
+    /// What instructions have done to the dedicated outputs: when, which core, and all eight levels.
+    dedicated: VecDeque<(Ticks, usize, u8)>,
 }
 
 impl Gpio {
@@ -135,6 +140,7 @@ impl Gpio {
             held: 0,
             usb: None,
             vdd: 3.3,
+            dedicated: VecDeque::new(),
         };
         gpio.reset();
         gpio
@@ -453,7 +459,8 @@ impl Soc {
         self.gpio_see(mem, pad);
         self.gpio_listeners_changed(mem);
         let number = usize::from(self.gpio.carries[pad]);
-        if number != signal::NONE && !signal::is_simulated(number) {
+        // the display and camera interface speaks for its many pins itself
+        if number != signal::NONE && !signal::is_simulated(number) && !matches!(number, 132..=154) {
             self.report_feature(Unit::Gpio, &format!("the output {} at GPIO{pad}", signal::output_name(number)));
         }
     }
@@ -567,5 +574,27 @@ impl Soc {
         }
     }
 
-    pub(crate) fn gpio_event(&mut self, _mem: &mut Memory) {}
+    /// Moves the dedicated outputs, each change at its time.
+    pub(crate) fn gpio_event(&mut self, mem: &mut Memory) {
+        while let Some((_, core, levels)) = self.gpio.dedicated.pop_front_if(|(at, ..)| *at <= self.now) {
+            self.fabric.advance_to(self.ns());
+            for (bit, number) in signal::DEDICATED[core].into_iter().enumerate() {
+                self.gpio_drive(mem, number, Some(Drive::from(levels >> bit & 1 != 0)));
+            }
+            self.pump(mem);
+        }
+        self.events.set(slot::GPIO, self.gpio.dedicated.front().map_or(NEVER, |(at, ..)| *at));
+    }
+
+    /// `EE.SET_BIT_GPIO_OUT` and its likes.
+    pub(crate) fn gpio_dedicate(&mut self, core: usize, levels: u8, at: Ticks) {
+        // the two cores take turns, so one of them may be earlier than what the other has left here
+        let place = self.gpio.dedicated.iter().rposition(|(before, ..)| *before <= at).map_or(0, |index| index + 1);
+        self.gpio.dedicated.insert(place, (at, core, levels));
+        self.events.set(slot::GPIO, self.gpio.dedicated.front().map_or(NEVER, |(at, ..)| *at));
+    }
+    /// `EE.GET_GPIO_IN`
+    pub(crate) fn gpio_dedicated_inputs(&self, core: usize) -> u8 {
+        signal::DEDICATED[core].iter().enumerate().fold(0, |bits, (bit, number)| bits | u8::from(self.gpio.input(*number)) << bit)
+    }
 }

@@ -2,7 +2,7 @@
 //! (version 1.0) differs in its commands and has a second pixel for nitrogen oxides.
 //!
 //! The datasheet gives the slope of the raw signals and leaves their level open, so clean air reads a typical value.
-use super::sensirion::{Answer, crc, serial};
+use super::sensirion::{Answer, Wait, crc, serial};
 use super::shell::{self, Device, Io, MS};
 use super::{Air, number_in, unknown};
 use crate::bmp280::{Noise, noise_factor};
@@ -62,6 +62,7 @@ enum Heater {
 struct Sgp4x {
     with_nox: bool,
     measure_time: Ns,
+    measure_max: Ns,
     self_test_time: Ns,
     short_time: Ns,
     /// Raw signals in clean air, and how they change when the concentration doubles.
@@ -86,6 +87,7 @@ struct Sgp4x {
     busy: Option<(Command, [u16; 2])>,
     heater: Heater,
     answer: Answer,
+    wait: Wait,
     raw: [u16; 2],
     measurements: u64,
 }
@@ -95,6 +97,7 @@ pub(super) fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
     let device = Sgp4x {
         with_nox: figures.value("nox").and_then(Value::as_bool).unwrap_or(false),
         measure_time: figures.micros("measure_us"),
+        measure_max: figures.micros("measure_max_us"),
         self_test_time: figures.micros("self_test_us"),
         short_time: figures.micros("command_us"),
         voc_clean: figures.number("voc_clean"),
@@ -115,6 +118,7 @@ pub(super) fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
         busy: None,
         heater: Heater::Off,
         answer: Answer::default(),
+        wait: Wait::default(),
         raw: [0; 2],
         measurements: 0,
     };
@@ -168,6 +172,11 @@ impl Sgp4x {
             (Command::Condition, _) => Heater::Conditioning(io.now()),
             _ => self.heater,
         };
+        if matches!(command, Command::Measure | Command::MeasureBoth) {
+            self.wait.begin(io, self.measure_max);
+        } else {
+            self.wait = Wait::default();
+        }
         self.busy = Some((command, parameters));
         self.answer = Answer::default();
         io.after(time, DONE);
@@ -186,8 +195,11 @@ impl Device for Sgp4x {
     }
 
     /// 4.5: no communication while a command runs.
-    fn begin(&mut self, _io: &mut Io, read: bool) -> bool {
+    fn begin(&mut self, io: &mut Io, read: bool) -> bool {
         self.count = 0;
+        if read {
+            self.wait.asked(io, self.busy.is_none());
+        }
         self.busy.is_none() && (!read || self.answer.open())
     }
 

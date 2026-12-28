@@ -1,8 +1,8 @@
 //! Lays out a circuit for the evaluator: numbers the gates by depth, puts flip-flops with the same clock, enable and reset
 //! into units, and lists for every wire who listens to it.
-use crate::blocks::{self, Mac, Ram, Spram, WORDS};
+use crate::blocks::{self, Mac, Model, Ram, Spram, WORDS};
 use crate::circuit::{BlockKind, Circuit, HIGH, LOW, Signal};
-use crate::engine::{BlockState, ClockNet, ENABLED, Engine, Live, Model, Node, RESETTING, Span, Unit, Wiring, listener};
+use crate::engine::{BlockState, ClockNet, ENABLED, Engine, Live, Node, RESETTING, Span, Unit, Wiring, listener};
 use std::collections::BTreeMap;
 
 const NONE: u32 = u32::MAX;

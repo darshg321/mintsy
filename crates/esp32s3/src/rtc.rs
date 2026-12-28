@@ -382,7 +382,9 @@ impl Soc {
                 }
             }
             reg::STATE0 => {
-                self.rtc.set_reg(offset, value & !3);
+                // SLEEP_EN is over when the chip wakes: ESP-IDF sets it anew for each sleep, never clears it, and changes other
+                // bits of the register in between
+                self.rtc.set_reg(offset, value & !(1 << 31 | 3));
                 if value & 2 != 0 {
                     self.rtc.set_reg(reg::REJECT_CAUSE, 0);
                 }

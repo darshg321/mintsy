@@ -153,13 +153,13 @@ fn pixels(rig: &Rig, hertz: f64, count: usize) -> (Ns, Vec<u16>) {
     (start, samples)
 }
 
-/// The visible part of a frame that starts with VSYNC: 33 + 2 lines later, 144 clocks into the line.
+/// The visible part of a frame that starts with VSYNC: 33 + 2 lines later. HSYNC begins at clock 656 of a line.
 fn save(name: &str, samples: &[u16], line: usize) {
     let mut picture = String::from("P3\n640 480\n255\n");
     let hsync = samples.windows(2).position(|w| w[0] >> 9 == 1 && w[1] >> 9 == 0).unwrap() + 1;
     for y in 0..480 {
         for x in 0..640 {
-            let at = hsync + (y + 34) * line + 144 + x;
+            let at = hsync + (y + 34) * line + (line - 656) + x;
             let pixel = samples[at];
             let (red, green, blue) = (pixel >> 5 & 7, pixel >> 2 & 7, pixel & 3);
             writeln!(picture, "{} {} {}", red * 255 / 7, green * 255 / 7, blue * 85).unwrap();
@@ -204,8 +204,7 @@ fn vga_from_the_clock_of_the_usb_chip() {
     rig.run(1_000_000);
     rig.clock("15", Clock { start: rig.now, rising: true, hertz: 15_000_000, divider: 1 });
     let hertz = 25.3125e6;
-    // the other four effects take minutes with an evaluator that goes from event to event
-    for name in ["plasma", "xor"] {
+    for name in ["plasma", "xor", "interference", "colours", "starfield", "rotozoom"] {
         rig.record(&VGA);
         rig.run(36_000_000);
         let (_, samples) = pixels(&rig, hertz, 804 * 526);
@@ -222,8 +221,8 @@ fn vga_from_the_clock_of_the_usb_chip() {
         // the button shows the next effect
         rig.record(&[]);
         rig.drive("6", false);
-        rig.run(60_000_000);
+        rig.run(25_000_000);
         rig.drive("6", true);
-        rig.run(60_000_000);
+        rig.run(25_000_000);
     }
 }

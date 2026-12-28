@@ -1,0 +1,43 @@
+name = "PAM8403"
+description = "Stereo class D speaker amplifier, 3 W"
+manufacturer = "Diodes Incorporated"
+parts = ["PAM8403DR", "PAM8403D", "PAM8403"]
+lcsc = ["C17337"]
+status = "tested"
+leaves_out = "supply current of the sound, protection against shorts and heat, distortion, noise, corner frequency of the input capacitor"
+model = "SpeakerAmp"
+
+[[datasheet]]
+title = "PAM8403"
+revision = "DS36439 Rev. 2-3"
+url = "https://www.diodes.com/assets/Datasheets/PAM8403.pdf"
+sha256 = "9d853d04cace827e5349bd89cbf412292b855089669c7910cf0c062940c735b1"
+
+[functions]
+VDD = ["VCC"]
+"1IN+" = ["INL"]
+"2IN+" = ["INR"]
+"1OUT+" = ["LOUT+", "+OUT_L", "OUT_L+", "OUTL+"]
+"1OUT-" = ["LOUT-", "-OUT_L", "OUT_L-", "OUTL-"]
+"2OUT+" = ["ROUT+", "+OUT_R", "OUT_R+", "OUTR+"]
+"2OUT-" = ["ROUT-", "-OUT_R", "OUT_R-", "OUTR-"]
+SHDN = ["SHND", "SD"]
+
+[rules]
+supply = { value = [2.5, 5.5], source = "recommended operating conditions" }
+supply_max = { value = 6.0, source = "absolute maximum ratings" }
+input_volts = { value = [0.4, 1.5], source = "electrical characteristics, enable and MUTE inputs" }
+gain = { value = 15.8, source = "maximum gain: 2 * 142k / 18k = 24 dB without resistors outside" }
+input_ohms = { value = 18000, source = "maximum gain: least RI" }
+rest_share = { value = 0.5, source = "input capacitor: quiescent voltage nominally 1/2 VDD" }
+rds_on = { value = 0.32, source = "electrical characteristics: 180 mOhm PMOS and 140 mOhm NMOS" }
+supply_amps = { value = 0.016, source = "electrical characteristics, quiescent current at 5 V" }
+enable_pull_up = { value = 100000, source = "mute and shutdown operation: internal pull-ups, no value given" }
+start_us = { value = 10000, source = "not in the data sheet, which says that the capacitor at VREF sets it; an assumption" }
+
+[[package]]
+footprint = ["*SOP-16*", "*SOIC-16*", "*SO-16*"]
+pads = { 1 = "1OUT+", 2 = "PGND", 3 = "1OUT-", 4 = "PVDD", 5 = "MUTE", 6 = "VDD", 7 = "1IN+", 8 = "VREF", 9 = "NC", 10 = "2IN+", 11 = "GND", 12 = "SHDN", 13 = "PVDD", 14 = "2OUT-", 15 = "PGND", 16 = "2OUT+" }
+
+[[match]]
+when = [{ id = ["PAM8403*"] }]

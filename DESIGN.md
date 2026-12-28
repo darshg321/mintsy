@@ -180,8 +180,14 @@ Supplies, sound, cards and USB devices. *Plug* marks a plug-in module, `[key]` a
 | `PowerPathCharger` | `IN` `OUT` `BAT` `GND` `TS` `CE` `EN1` `EN2` `ILIM` `ISET` `ITERM` `TMR` `TD` `SYSOFF` `PGOOD` `CHG` | figures of the BQ2407x entry |
 | `SdCard` (plug) | `VDD` `GND` `CLK` `CMD` `DAT0`..`DAT3`; SPI mode: `CMD` is DI, `DAT0` DO, `DAT3` CS | `folder` or `image`, `size_mb`, `sdsc`, `serial`, `start_us`, `read_us`, `write_us`, `[connected]`, `[save]` (image file to write) |
 | `UsbKeyboard` / `UsbMouse` / `UsbStick` (plugs) | `VBUS` `GND` `DP` `DM` `CC` | `low_speed`; `[type]` `[keys]` / `[move]` `[wheel]` `[buttons]` / `folder` or `image`, `size_mb`, `[save]`; `[connected]` |
+| `LinearCharger` | `VCC` `BAT` `GND` `PROG` `CE` `TEMP` `CHRG` `STDBY` | figures of the TP4056 entry; `three_state` for one status pin that also drives high |
+| `PtcFuse` | `1` `2` | `hold_amps`, `trip_amps`, `ohms_range`, `test_amps`, `test_seconds`, `volts_max`, `tripped_watts` |
 | `LiPo` (plug) | `POS` `NEG` `NTC` | `[level]` in percent, `[capacity_mah]`, `[speed]` (hours of battery life per hour), `[temperature_c]`, `[connected]`, `ohms`, `amps_max`, `protected` |
-
+| `I2sDac` | `AVDD` `DVDD` `CPVDD` `AGND` `DGND` `CPGND` `BCK` `LRCK` `DIN` `SCK` `FMT` `FLT` `DEMP` `XSMT` `OUTL` `OUTR` `LDOO` `VNEG` `CAPP` `CAPM` | figures of the PCM510xA entry |
+| `I2sAmp` | `VDD` `GND` `BCLK` `LRCLK` `DIN` `SD_MODE` `GAIN_SLOT` `OUTP` `OUTN` `NC` `EP` | figures of the MAX98357 entry, `left_justified` |
+| `SpeakerAmp` | `VDD` `PVDD` `GND` `PGND` `1IN+` `1IN-` `1OUT+` `1OUT-` `2IN+` .. `2OUT-` `SHDN` `MUTE` `VREF` | `gain` (volts per volt, both outputs together), `input_ohms`, `rest_share`, `rds_on`, `enable_pull_up`, `start_us` |
+| `PdmMic` / `I2sMic` | `VDD` `GND` `CLK` `DATA` `LR` / `VDD` `GND` `SCK` `WS` `SD` `LR` | `[sound_db]` (dB SPL, 0 = silence), `[tone_hz]`, `[sound_file]` (a WAV file instead of the tone), `[noise]` |
+| `Speaker` | `1` `2` | `ohms`, `watts`, `[connected]` |
 | `VgaMonitor` (plug) | `RED` `GREEN` `BLUE` `HSYNC` `VSYNC` `GND` | `line_khz`, `frame_hz`: ranges it takes, `[low, high]`; the picture is its `screen`, what it measures is in `describe` |
 
 Sensors, displays, expanders and memories on I2C and SPI (`crates/parts/src/bus_chips`, `crates/library/src/bus_chips.rs`).
@@ -378,7 +384,11 @@ the byte is due; the answer comes back in `on_spi`.
 **Settings.** `Part::settings` lists what a page can offer to change: a switch, a number with its range and unit, a vector, a
 colour or a text, each a `key` of `Part::set` whose present value `describe` shows under the same name.
 
-**Sound** (`send_sound`, `on_sound`) follows wires, series resistors and coupling capacitors like video. **Displays** offer
+**Sound.** A processor hands its I2S controller's frames to `fabric.i2s_frames` in runs of a few milliseconds when they are
+over, and gets what the chips on the bus sent meanwhile; `fabric.pdm_bits` does the same for one-bit microphones. Behind a
+converter sound is a row of voltages, `ctx.send_sound` and `on_sound`: it follows wires, series resistors up to 220k and
+coupling capacitors, and `Sound::ohms` says what resistance it met. Voltages at rest are the solver's business, so an amplifier
+input without its coupling capacitor puts direct current on the speaker. Nobody plays I2S or PDM edge by edge yet. **Displays** offer
 `Part::screen`. **Voltages** that matter as such (a VGA DAC) are watched with `ctx.watch_volts`.
 
 The world outside reaches parts by reference: `fabric.set`, `usb`, `serial`, `screen`, `take_sound`, `contents`.
@@ -499,6 +509,21 @@ them is a bug, and a test compares them.
 A running board is a session. `boardsim run` starts one; other `boardsim` calls and agents attach to it and see the same
 board as the page. Results are short by default, complete on request, and errors say what to do next, so that an AI agent can load
 a board, see what is missing, add parts, program, run, measure and judge it without a person.
+
+### Hands on the board
+
+Whatever a hand can do to the real board can be done to this one, on its picture, with the same effect on the circuit, the firmware and other programs.
+
+- **Buttons** are pressed by pressing them on the board: closed while the mouse button, finger or key is down, open when it is let go. A second way holds one
+  down (to hold BOOT while pressing RESET). **Switches** toggle or move to the position clicked, and stay. Jumpers open and close, potentiometers turn.
+  The part's entry says what it is (`momentary`, `latching`, positions); an unknown button counts as momentary. Contacts bounce as real
+  ones do, repeatable from the seed, and can be told not to.
+- **Cables**: every connector has what fits it, plugged in or not. A click on it, or the one plug button that is always in sight, puts the USB cable in or
+  pulls it out; the same for batteries, cards and modules. Pulling USB takes the supply and the data away: the board loses power if nothing else
+  feeds it, and the device disappears from the computer. Connectors work without a `board.toml`: a USB socket gets a cable, a battery connector a battery.
+- What can be touched looks touchable and shows its state (pressed, position, plugged in) at the place where it is. The keyboard works too.
+- Commands, for the command line, MCP and page alike: `press PART [--ms N]`, `hold PART`, `release PART`, `switch PART POSITION`, `plug PART`,
+  `unplug PART`. They act at once in a running session and answer with what changed.
 
 ### What a bench would show
 

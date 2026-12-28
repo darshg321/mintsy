@@ -3,7 +3,7 @@
 #
 #   tools/check-usb.sh BOARD [BITSTREAM]
 #
-# BOARD is what `boardsim plug` takes. With a BITSTREAM the FPGA programmers iceyprog.py and iceprog are tried as well.
+# BOARD is what `boardsim run` takes. With a BITSTREAM the FPGA programmers iceyprog.py and iceprog are tried as well.
 # Nothing here needs root. Only devices on the virtual port are used: a real board that is plugged in is left alone.
 board=$1 bitstream=$2
 [ -n "$board" ] || { sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 2; }
@@ -29,8 +29,9 @@ done
 [ -w "$hub/attach" ]; result "the virtual USB port can be used" $?
 [ $failed = 0 ] || { "$boardsim" usb setup; exit 1; }
 
-"$boardsim" plug "$board" > "$log" 2>&1 &
+"$boardsim" run "$board" --name check-usb > "$log" 2>&1 &
 simulation=$!
+until "$boardsim" --on check-usb usb connect >> "$log" 2>&1; do kill -0 $simulation 2>/dev/null || break; sleep 0.5; done
 trap 'kill $simulation 2>/dev/null; wait $simulation 2>/dev/null; rm -f "$log"' EXIT
 
 # until the kernel has found what there is: nothing new for two seconds, thirty at most
