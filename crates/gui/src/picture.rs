@@ -102,10 +102,15 @@ impl Picture {
             ..Self::default()
         };
         let bounds = picture.parts.iter().map(|part| part.bounds).fold([0.0, 0.0, picture.width, picture.height], joined);
-        picture.extent = bounds;
         let holes = Patch::areas(&pieces(&drawing.holes));
         picture.front = picture.sheets(&drawing.front, false, &holes);
         picture.back = picture.sheets(&drawing.back, true, &holes);
+        // connectors stand out over the edge in the silkscreen; notes far away from the board do not count
+        let (wide, tall) = (0.35 * picture.width, 0.35 * picture.height);
+        let near = [-wide, -tall, picture.width + wide, picture.height + tall];
+        let silk = [&picture.front, &picture.back].into_iter().flat_map(|side| &side.pads).filter(|(ink, _)| *ink == Ink::Silk);
+        let silk = silk.flat_map(|(_, patch)| patch.corners.iter().map(|corner| corner.at)).filter(|at| is_within(near, *at, 0.0));
+        picture.extent = joined(bounds, around(silk));
         picture
     }
 

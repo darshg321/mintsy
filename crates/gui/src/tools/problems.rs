@@ -80,14 +80,14 @@ pub fn one(ui: &mut Ui, board: &Board, now: &Now, problem: &Problem, own: Option
                 let text = dim(ui, format!("{what}: {shows}"));
                 ui.add(egui::Label::new(text).wrap());
             }
-            ui.horizontal_wrapped(|ui| {
-                for part in problem.parts.iter().filter(|part| Some(part.as_str()) != own) {
-                    to = part_link(ui, part).or(to.take());
-                }
-                for net in problem.nets.iter().filter(|net| Some(net.as_str()) != own && board.net(net).is_some()) {
-                    to = net_link(ui, board, Some(net)).or(to.take());
-                }
-            });
+            let parts: Vec<&String> = problem.parts.iter().filter(|part| Some(part.as_str()) != own).collect();
+            let nets: Vec<&String> = problem.nets.iter().filter(|net| Some(net.as_str()) != own && board.net(net).is_some()).collect();
+            if !parts.is_empty() || !nets.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    parts.iter().for_each(|part| to = part_link(ui, part).or(to.take()));
+                    nets.iter().for_each(|net| to = net_link(ui, board, Some(net)).or(to.take()));
+                });
+            }
             let index = now.problems.iter().position(|other| std::ptr::eq(other, problem));
             let after: Vec<&Problem> = now.problems.iter().filter(|other| other.cause.is_some() && other.cause == index).collect();
             if own.is_none() && !after.is_empty() {

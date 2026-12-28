@@ -42,8 +42,9 @@ pub struct Stage {
     /// The whole board is in sight, and stays so when the window changes.
     pub home: bool,
     area: Option<Rect>,
-    /// The next change of the area moves nothing: somebody has just clicked there, and may click again.
-    pub keep_still: bool,
+    /// Where the last click was and what it met. A second one at the same place means the same thing, even if the board has
+    /// made room for a dock meanwhile.
+    clicked: Option<(Pos2, Under)>,
     /// Bring this part into sight.
     pub reveal: Option<String>,
     stands: Vec<Stand>,
@@ -89,8 +90,8 @@ impl Stage {
         }
         self.signs.update(ui, scene);
         if self.place.is_none() || self.area != Some(area) || self.signs.changed() {
-            let moved = self.area.replace(area).is_some_and(|old| old != area);
-            if self.place.is_none() || self.home && !(moved && std::mem::take(&mut self.keep_still)) {
+            self.area = Some(area);
+            if self.place.is_none() || self.home {
                 self.fit(scene.board);
             }
         }
@@ -113,6 +114,7 @@ impl Stage {
         painter.add(Shape::Mesh(self.painted.under.clone()));
         self.bodies(&painter, scene, c, pixel);
         painter.add(Shape::Mesh(self.painted.over.clone()));
+        self.edges(&painter, scene, c);
         self.lamps(&painter, scene);
         self.labels(&painter, scene, c);
         signs::draw_controls(ui, &place, scene, hands, self.back, &mut done);
@@ -227,23 +229,30 @@ impl Stage {
                 continue;
             }
             let points: Vec<Pos2> = part.body.iter().map(|corner| place.to_screen(*corner)).collect();
-            let is_chosen = matches!(scene.chosen, Some(Thing::Part { name, .. }) if *name == part.name);
-            let worst = worst_at(scene.now, &part.name);
             let is_missing = scene.board.missing.iter().any(|lack| lack.parts.contains(&part.name));
             let is_there = scene.board.part(&part.name).is_some();
             let dead = is_off || scene.now.is_dead(&part.name);
             let fill = if is_missing || !is_there { 0.0 } else if dead { 0.3 } else { 0.72 };
-            let edge = match worst {
-                _ if is_chosen => Stroke::new(2.0, c.pick),
-                Some(weight) => Stroke::new(1.5, if weight == Weight::Error { c.error } else { c.warning }),
-                None => Stroke::new(pixel.max(0.75), if is_there { c.edge } else { c.edge.gamma_multiply(0.5) }),
-            };
+            let edge = Stroke::new(pixel.max(0.75), if is_there { c.edge } else { c.edge.gamma_multiply(0.5) });
             painter.add(Shape::convex_polygon(points.clone(), c.body.gamma_multiply(fill), if is_missing { Stroke::NONE } else { edge }));
             if is_missing {
                 // broken lines: nothing stands there as far as the simulation goes
                 let closed: Vec<Pos2> = points.iter().chain(points.first()).copied().collect();
-                painter.extend(Shape::dashed_line(&closed, Stroke::new(edge.width.max(1.25), if is_chosen { c.pick } else { c.silk }), 5.0, 3.0));
+                painter.extend(Shape::dashed_line(&closed, Stroke::new(1.25, c.silk), 5.0, 3.0));
             }
+        }
+    }
+    /// Lines around parts with a problem and the chosen one, over everything that belongs to them.
+    fn edges(&self, painter: &Painter, scene: &Scene, c: &Colours) {
+        let Some(place) = self.place else { return };
+        for part in scene.board.picture.parts.iter().filter(|part| part.back == self.back) {
+            let is_chosen = matches!(scene.chosen, Some(Thing::Part { name, .. }) if *name == part.name);
+            let edge = match worst_at(scene.now, &part.name) {
+                _ if is_chosen => Stroke::new(2.0, c.pick),
+                Some(weight) => Stroke::new(1.5, if weight == Weight::Error { c.error } else { c.warning }),
+                None => continue,
+            };
+            painter.add(Shape::closed_line(part.body.iter().map(|corner| place.to_screen(*corner)).collect(), edge));
         }
     }
 
@@ -317,7 +326,7 @@ impl Stage {
     }
 
     /// The net or part under the mouse, with its voltage, as a probe would show it.
-    fn probe(&self, ui: &Ui, response: &Response, scene: &Scene, c: &Colours, done: &mut Vec<Done>) {
+    fn probe(&mut self, ui: &Ui, response: &Response, scene: &Scene, c: &Colours, done: &mut Vec<Done>) {
         let Some(place) = self.place else { return };
         let (board, picture) = (scene.board, &scene.board.picture);
         let pointer = response.hover_pos().filter(|_| response.hovered() && !response.dragged());
@@ -328,6 +337,12 @@ impl Stage {
             _ => None,
         };
         if response.clicked() {
+            let again = self.clicked.filter(|(at, _)| pointer.is_some_and(|now| now.distance(*at) < 2.0)).map(|(_, under)| under);
+            let (under, net) = match again {
+                Some(Under::Pad(part, pad)) => (again, board.net_of_pad(part, pad)),
+                _ => (under, net),
+            };
+            self.clicked = pointer.zip(under);
             let chosen = scene.chosen;
             let is_chosen = |net: usize| matches!(chosen, Some(Thing::Net(name)) if name == board.net_name(net));
             done.push(Done::Chose(match under {

@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 const NOTICE: Duration = Duration::from_secs(12);
 /// Points that an arrow key moves the board by.
 const STEP: f32 = 60.0;
-const PANEL: Frame = Frame { inner_margin: Margin { left: 10, right: 6, top: 6, bottom: 6 }, ..Frame::NONE };
+const PANEL: Frame = Frame { inner_margin: Margin { left: 10, right: 10, top: 6, bottom: 6 }, ..Frame::NONE };
 
 /// Which docks are open, and how large.
 #[derive(Debug, Clone, PartialEq)]
@@ -152,15 +152,12 @@ impl App {
         self.start.load(&self.link, path);
     }
 
-    /// Makes something the chosen thing and shows it beside the board. The board stays where it is under the hand.
+    /// Makes something the chosen thing and shows it beside the board.
     pub fn choose(&mut self, thing: Option<Thing>) {
         if let Some(Thing::Part { name, .. }) = &thing {
             self.stage.reveal = Some(name.clone());
         }
-        if thing.is_some() && !self.docks.right {
-            self.docks.right = true;
-            self.stage.keep_still = true;
-        }
+        self.docks.right |= thing.is_some();
         if thing != self.chosen {
             self.detail = chosen::Detail::default();
         }

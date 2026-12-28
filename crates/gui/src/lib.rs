@@ -15,7 +15,7 @@ mod paint;
 mod palette;
 pub mod picture;
 mod plan;
-mod shape;
+pub mod shape;
 pub mod shelf;
 mod signs;
 mod sound;

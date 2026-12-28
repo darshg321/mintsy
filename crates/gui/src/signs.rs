@@ -73,7 +73,7 @@ fn button(ui: &mut Ui, part: &str, at: Pos2, size: f32, reach: Vec2, scene: &Sce
     painter.circle_filled(at, if pressed { size * 0.75 } else { size }, if pressed { c.pick } else if response.hovered() { Color32::WHITE } else { c.pad });
     // while one hangs there, it says so where it is
     let keep = held && !hands.is_pressed(part);
-    if response.hovered() || response.has_focus() || keep {
+    if response.hovered() || response.has_focus() || hands.is_kept(scene.now, part) || ui.ctx().read_response(ui.scope_id().with(("keep", part))).is_some_and(|chip| chip.hovered()) {
         let text = if keep { "Let go" } else { "Hold" };
         let galley = ui.painter().layout_no_wrap(text.to_owned(), theme::small(), if keep { c.body } else { c.ink });
         let field = Rect::from_center_size(at + vec2(0.0, size * 1.35 + 14.0), galley.size() + vec2(12.0, 4.0));
@@ -298,10 +298,12 @@ impl Signs {
                 let line = |width: f32, colour: Color32| {
                     Shape::CubicBezier(CubicBezierShape::from_points_stroke([from, from + way, to - way, to], false, Color32::TRANSPARENT, Stroke::new(width, colour)))
                 };
-                // dark around it, so that it stands out from copper and silkscreen
-                ui.painter().add(line(4.5, c.body.gamma_multiply(0.6)));
-                ui.painter().add(line(2.0, theme::mix(c.ground, c.ink, 0.72)));
-                ui.painter().circle_filled(from, 3.0, theme::mix(c.ground, c.ink, 0.72));
+                // dark around it on the board, so that it stands out from copper and silkscreen
+                let board = place.rect([0.0, 0.0, scene.board.picture.width, scene.board.picture.height]);
+                let light = if ui.visuals().dark_mode { theme::mix(c.ground, c.ink, 0.72) } else { theme::mix(c.ground, c.ink, 0.4) };
+                ui.painter().with_clip_rect(board.intersect(ui.clip_rect())).add(line(4.5, c.body.gamma_multiply(0.6)));
+                ui.painter().add(line(2.0, light));
+                ui.painter().circle_filled(from, 3.0, light);
             }
             if ui.clip_rect().intersects(field) {
                 self.sign(ui, field, label, is_in, scene, hands, done);

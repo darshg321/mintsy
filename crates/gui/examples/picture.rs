@@ -1,9 +1,9 @@
 //! Pictures of the app without a window: `picture BOARD FILE.png [WxH] [light] [2x] STEP...`
 //!
-//! A step is `key:Ctrl+P`, `text:u5`, `click:600,300`, `move:600,300`, `drag:600,300,50,0`, `wait:0.5` (seconds), `save:other.png`
+//! A step is `key:Ctrl+P`, `text:u5`, `click:600,300`, `move:600,300`, `zoom:600,300,4`, `wait:0.5` (seconds), `save:other.png`
 //! or `time:20` (how long a picture takes, as the middle of so many).
 use eframe::egui;
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Theme, pos2, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, ThemePreference, pos2, vec2};
 use egui_kittest::Harness;
 use gui::app::App;
 use gui::shelf::Shelf;
@@ -22,10 +22,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut harness: Harness<State> = Harness::builder()
         .with_size(vec2(w, h) / scale)
         .with_pixels_per_point(scale)
-        .with_theme(if is("light") { Theme::Light } else { Theme::Dark })
         .with_context_setup(gui::theme::set_up)
         .wgpu()
-        .build_ui_state(|ui, app: &mut State| app.get_or_insert_with(|| App::new(ui.ctx(), Shelf::none())).show(ui), None);
+        .build_ui_state(draw, None);
+    let mut app = App::new(&harness.ctx, Shelf::none());
+    app.theme = if is("light") { ThemePreference::Light } else { ThemePreference::Dark };
+    *harness.state_mut() = Some(app);
     let begin = Instant::now();
     if board != "-" {
         harness.state_mut().as_mut().ok_or("no app")?.load(board);
@@ -50,6 +52,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     harness.step();
                 }
             }
+            ("zoom", _) => {
+                harness.event(Event::PointerMoved(point(&numbers)?));
+                harness.step();
+                harness.event(Event::Zoom(numbers.get(2).copied().unwrap_or(2.0)));
+                harness.step();
+                harness.remove_cursor();
+            }
             ("wait", _) => pass(&mut harness, numbers.first().copied().unwrap_or(0.0).into()),
             ("save", file) => save(&mut harness, file)?,
             ("time", _) => time(&mut harness, numbers.first().copied().unwrap_or(20.0) as usize),
@@ -60,6 +69,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     save(&mut harness, file)
 }
 
+/// In the whole window: the harness leaves an edge free.
+fn draw(ui: &mut egui::Ui, app: &mut State) {
+    let mut whole = ui.new_child(egui::UiBuilder::new().max_rect(ui.content_rect()));
+    whole.set_clip_rect(ui.content_rect());
+    if let Some(app) = app {
+        app.show(&mut whole);
+    }
+}
 fn point(numbers: &[f32]) -> Result<Pos2, String> {
     if let [x, y, ..] = numbers { Ok(pos2(*x, *y)) } else { Err("a point is X,Y".into()) }
 }

@@ -1,6 +1,6 @@
 //! How the app looks: two sets of colours, one size of type, no frames where there is nothing to press.
 use eframe::egui;
-use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, Shadow, Stroke, TextStyle, Vec2, vec2};
+use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, FontTweak, Margin, Shadow, Stroke, TextStyle, Vec2, vec2};
 use std::sync::Arc;
 
 pub const TITLE_HEIGHT: f32 = 34.0;
@@ -115,7 +115,10 @@ fn fonts() -> FontDefinitions {
         ("mono", include_bytes!("../fonts/IBMPlexMono-Regular.ttf")),
     ];
     for (name, file) in files {
-        fonts.font_data.insert(name.into(), Arc::new(FontData::from_static(file)));
+        // the mono stands lower than the sans beside it
+        let up = if name == "mono" { -0.06 } else { 0.0 };
+        let tweak = FontTweak { y_offset_factor: up, ..FontTweak::default() };
+        fonts.font_data.insert(name.into(), Arc::new(FontData::from_static(file).tweak(tweak)));
     }
     let families = [
         (FontFamily::Proportional, vec!["sans"]),

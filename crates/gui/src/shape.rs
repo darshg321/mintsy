@@ -38,6 +38,10 @@ pub fn pieces(path: &str) -> Vec<Loop> {
             }
             b'z' | b'Z' => {
                 at = open.first().copied().unwrap_or(at);
+                // an arc may have led back to the start: a corner that is there twice has no way out
+                while open.len() > 1 && open.last().is_some_and(|last| (last[0] - at[0]).hypot(last[1] - at[1]) < 1e-4) {
+                    open.pop();
+                }
                 if !open.is_empty() {
                     found.push(std::mem::take(&mut open));
                 }
@@ -186,6 +190,16 @@ impl Patch {
         let mut patch = Self { half: width / 2.0, bounds: NOWHERE, ..Self::default() };
         lines.iter().for_each(|line| patch.line(line));
         patch
+    }
+
+    /// How much of the area its triangles cover, and how large it is: they are the same unless something is wrong.
+    pub fn covered(loops: &[&Loop]) -> (f32, f32) {
+        let patch = Self::with_holes(loops);
+        let at = |i: u32| patch.corners[i as usize].at;
+        let inner = patch.triangles.chunks_exact(3).filter(|t| t.iter().all(|i| i % 2 == 0));
+        let covered = inner.map(|t| doubled_area(&[at(t[0]), at(t[1]), at(t[2])]).abs() / 2.0).sum();
+        let size = loops.iter().enumerate().map(|(i, area)| doubled_area(area).abs() / 2.0 * if i == 0 { 1.0 } else { -1.0 });
+        (covered, size.sum())
     }
 
     fn area(&mut self, loops: &[&Loop]) {
@@ -349,6 +363,7 @@ mod tests {
         let circle = &pieces("M-1 0a1 1 0 0 1 2 0a1 1 0 0 1-2 0z")[0];
         assert!(circle.iter().all(|p| (p[0].hypot(p[1]) - 1.0).abs() < 1e-4), "{circle:?}");
         assert!(circle.iter().any(|p| p[1] < -0.99) && circle.iter().any(|p| p[1] > 0.99));
+        assert!(circle[0] != circle[circle.len() - 1], "no corner is there twice");
         assert!(pieces("what is this").is_empty() && pieces("M1").is_empty());
     }
 

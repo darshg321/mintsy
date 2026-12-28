@@ -201,6 +201,8 @@ fn pins(ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: Option<&str>, re
     let amps_of = |pin: &str| reads["pins"].as_array().into_iter().flatten().find(|read| read["pin"] == pin).and_then(|read| read["amps"].as_f64());
     let used = &now.status(name)["pins"];
     let wide = ui.available_width();
+    let names = spec.pins.iter().filter(|pin| pin.name != pin.number).map(|pin| ui.painter().layout_no_wrap(pin.name.clone(), theme::text(), c.ink).size().x);
+    let names = names.fold(0.0_f32, f32::max).min(0.24 * wide) + 34.0;
     for pin in &spec.pins {
         let is_chosen = Some(pin.number.as_str()) == pad;
         let (field, _) = ui.allocate_exact_size(egui::vec2(wide, 20.0), egui::Sense::hover());
@@ -217,12 +219,13 @@ fn pins(ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: Option<&str>, re
             add(&mut inner);
         };
         cell(ui, 0.0, 34.0, false, &mut |ui| _ = ui.label(mono(&pin.number).color(c.dim)));
-        cell(ui, 34.0, left * 0.52, false, &mut |ui| {
+        cell(ui, 34.0, names, false, &mut |ui| {
             if pin.name != pin.number {
                 cut_label(ui, pin.name.as_str().into()).on_hover_text(used[&pin.name].as_str().map_or_else(|| pin.name.clone(), |used| format!("{}: {used}", pin.name)));
             }
         });
-        cell(ui, left * 0.52 + 6.0, left, false, &mut |ui| to = net_link(ui, board, pin.net.as_deref()).or(to.take()));
+        let end = if pin.net.is_some() { left } else { wide };
+        cell(ui, names + 10.0, end - 6.0, false, &mut |ui| to = net_link(ui, board, pin.net.as_deref()).or(to.take()));
         let net = pin.net.as_ref().and_then(|net| board.net(net));
         if let Some(net) = net {
             cell(ui, left, left + value, true, &mut |ui| _ = ui.label(mono(volts(now.volts(net)))));

@@ -1,4 +1,5 @@
-//! What the picture of a board costs: `weigh FILE.kicad_pcb`.
+//! What the picture of a board costs, and whether its areas are filled as they should be: `weigh FILE.kicad_pcb`.
+use gui::shape::{Patch, pieces};
 use std::time::Instant;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -9,6 +10,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let picture = gui::picture::Picture::new(&drawing);
         let (triangles, corners) = picture.weight();
         println!("{file}: read {drawn:.0?}, made ready {:.0?}, {triangles} triangles, {corners} corners", start.elapsed() - drawn);
+        let zones = [&drawing.front, &drawing.back].into_iter().flat_map(|side| &side.copper).map(|copper| (copper.net.clone(), &copper.zones));
+        let areas = zones.chain([(Some("outline".into()), &drawing.outline), (Some("silk".into()), &drawing.front.silk_areas)]);
+        for (name, path) in areas {
+            for area in pieces(path) {
+                let (covered, size) = Patch::covered(&[&area]);
+                if (covered - size).abs() > 0.001 * size.max(1.0) {
+                    println!("  {}: {} corners, {covered:.2} of {size:.2} mm2 from {:?}", name.clone().unwrap_or_default(), area.len(), area[0]);
+                }
+            }
+        }
     }
     Ok(())
 }

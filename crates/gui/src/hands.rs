@@ -2,7 +2,7 @@
 use crate::link::{Asked, Link};
 use crate::live::{Board, Grip, Now};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What can keep a button down at the same time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +21,8 @@ pub enum Finger {
 pub struct Hands {
     /// Fingers on each button, as bits.
     down: BTreeMap<String, u8>,
+    /// Buttons that stay down until somebody lets them go here.
+    kept: BTreeSet<String>,
     /// What a part was last told, until the board shows it.
     told: BTreeMap<String, Value>,
     asked: Vec<(String, Asked)>,
@@ -33,6 +35,10 @@ impl Hands {
     /// Held by a finger right now, not only kept down.
     pub fn is_pressed(&self, part: &str) -> bool {
         self.down.get(part).is_some_and(|fingers| *fingers != 0)
+    }
+    /// Kept down from here, with no finger on it.
+    pub fn is_kept(&self, now: &Now, part: &str) -> bool {
+        self.kept.contains(part) && self.is_held(now, part) && !self.is_pressed(part)
     }
     /// The position of a switch among its own, or of a knob from 0 to 1.
     pub fn position<'a>(&'a self, now: &'a Now, part: &str) -> &'a Value {
@@ -56,6 +62,7 @@ impl Hands {
         }
         if after == 0 {
             self.down.remove(part);
+            self.kept.remove(part);
             self.close(link, part, false);
         } else {
             if before == 0 && !self.is_held(now, part) {
@@ -68,6 +75,7 @@ impl Hands {
     pub fn hold(&mut self, link: &Link, now: &Now, part: &str) {
         let held = self.is_held(now, part);
         self.down.remove(part);
+        if held { self.kept.remove(part) } else { self.kept.insert(part.to_owned()) };
         self.close(link, part, !held);
     }
     fn close(&mut self, link: &Link, part: &str, closed: bool) {
