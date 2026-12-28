@@ -173,6 +173,7 @@ fn discretes_and_power() {
         rows.push((value, sod, 2, "Diode"));
     }
     rows.push(("USBLC6-2SC6", "Package_TO_SOT_SMD:SOT-23-6", 6, "DiodeArray"));
+    rows.push(("USBLC6-2P6", "Package_TO_SOT_SMD:SOT-666", 6, "DiodeArray"));
     rows.push(("PRTR5V0U2X", "Package_TO_SOT_SMD:SOT-143", 4, "DiodeArray"));
     rows.push(("TPD4E05U06QDQARQ1", "x:USON-10", 10, "DiodeArray"));
     rows.push(("S4-3528RGBTA-A", "easyeda2kicad:LED-SMD_4P", 4, "DiodeArray"));

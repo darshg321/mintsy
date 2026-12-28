@@ -1,6 +1,6 @@
 //! `Speaker`: a coil between two wires that keeps what it plays until somebody listens.
 use crate::electrical::{flag, rounded};
-use board::{Branch, Ctx, Ns, Part, PartSpec, PinId, Severity, Sound};
+use board::{Branch, Ctx, Ns, Part, PartSpec, PinId, Setting, Severity, Sound};
 use serde_json::{Value, json};
 
 /// Samples kept for a listener who does not come: about a minute and a half at 48 kHz.
@@ -131,6 +131,9 @@ impl Part for Speaker {
             "connected": self.connected, "ohms": self.ohms, "rms_volts": rounded(self.rms), "dc_volts": rounded(self.direct),
             "watts": rounded(self.rms * self.rms / self.ohms),
         })
+    }
+    fn settings(&self) -> Vec<Setting> {
+        vec![Setting::switch("connected", "Connected")]
     }
     fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         if key != "connected" {

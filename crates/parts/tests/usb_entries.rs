@@ -44,7 +44,7 @@ impl Bench {
         let mut host = part("PC1", "UsbHost", &json!({}), &HOST);
         host.external = true;
         parts.push(host);
-        if let Some(hz) = rule.params.get("crystal_hz") {
+        if let Some(hz) = rule.params.get("crystal_hz").filter(|hz| hz.as_f64() != Some(0.0)) {
             parts.push(part("X1", "Crystal", &json!({ "hz": hz }), &[("OSC1", "OSCI"), ("OSC2", "OSCO")]));
         }
         if let Some(ohms) = rule.params.get("reference_ohms") {
@@ -157,6 +157,8 @@ fn bridges_with_a_serial_port() {
 fn converter(id: &str, rule: &Rule, mut bench: Bench) {
     let name = bench.name.clone();
     bench.wait(200 * MS);
+    // a chip without a crystal must not wait for one
+    assert_eq!(bench.fabric.usb("U1", |chip| chip.attached()), Some(true), "{name}");
     let id_words = |device: &[u8]| [8, 10, 12].map(|at| u64::from(u16::from_le_bytes([device[at], device[at + 1]])));
     let device = match bench.fabric.usb("U1", |chip| chip.control([0x80, 6, 0, 1, 0, 0, 18, 0], &[])) {
         Some(board::Control::Done(device)) => device,

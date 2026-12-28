@@ -1,6 +1,6 @@
 //! What a microphone hears: a tone or a sound file, at a loudness set from outside.
 use super::wav;
-use board::Ns;
+use board::{Ns, Setting};
 use serde_json::{Value, json};
 use std::f64::consts::{SQRT_2, TAU};
 use std::path::Path;
@@ -79,6 +79,12 @@ impl Heard {
             self.decibels = FILE_DECIBELS;
         }
         Ok(())
+    }
+    pub fn settings() -> Vec<Setting> {
+        vec![
+            Setting::number("sound_db", "Loudness", [0.0, 130.0], 1.0, "dB"),
+            Setting::number("tone_hz", "Tone", [20.0, 20_000.0], 1.0, "Hz"),
+        ]
     }
     pub fn describe(&self) -> Value {
         let file = self.file.as_ref().map_or("", |file| file.name.as_str());

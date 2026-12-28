@@ -111,3 +111,17 @@ fn the_die_is_a_little_warmer_than_a_room() {
     let celsius = 0.4386 * f64::from(value & 0xFF) - 20.52;
     assert!((celsius - 35.0).abs() < 0.5, "{celsius}");
 }
+
+/// The driver compares readings with a benchmark, and divides by it: zero would be a broken pad, not an untouched one.
+#[test]
+fn a_touch_pad_reads_as_untouched_and_that_is_reported() {
+    let mut rig = Rig::new(&[]);
+    rig.write(0x6000_8108, 500 << 16 | 4); // RTC_CNTL_TOUCH_CTRL1: 500 cycles
+    rig.write(SENS + 0x70, 2000); // threshold of pad 4
+    assert_eq!(rig.read(SENS + 0x9C) >> 31, 1, "measured");
+    for kind in [0, 2, 3] {
+        rig.modify(SENS + 0x5C, 3 << 16, kind << 16);
+        assert_eq!(rig.read(SENS + 0xB0), 25_000);
+    }
+    assert!(rig.soc.fabric.findings().iter().any(|f| f.code == "mcu-unmodelled" && f.message.contains("touch")));
+}

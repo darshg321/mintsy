@@ -22,7 +22,7 @@ const BOARD: [&str; 19] = [
     "R4 Resistor 1=/SYS 2=/A2 ohms:1000",
     "D2 Led A=/A2 K=/CHG vf:2",
     "L1 Ferrite 1=/SYS 2=/SW ohms:0.05",
-    "U2 Boost VIN=/SYS SW=/SW VOUT=/5V FB=/FB EN=/SYS GND=GND",
+    "U2 Boost VIN=/SYS SW=/SW VOUT=/5V FB=/FB EN=/SYS GND=GND vref:0.595 vin_stop:0.4 pass_through:true",
     "R5 Resistor 1=/5V 2=/FB ohms:732000",
     "R6 Resistor 1=/FB 2=GND ohms:100000",
     "U3 Ldo IN=/5V OUT=/3V3 EN=/5V GND=GND volts:3.3 dropout:0.25 vin_min:2.5 vin_max:6",

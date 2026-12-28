@@ -7,7 +7,7 @@ mod radio;
 use super::sensirion::serial;
 use super::shell::{self, Device, Io, MS};
 use super::{Line, ndef, unknown};
-use board::{Ns, Part, PartSpec, PinId};
+use board::{Ns, Part, PartSpec, PinId, Setting};
 use library::Figures;
 use radio::{Mailbox, Phone};
 use serde_json::{Value, json};
@@ -54,6 +54,9 @@ const LONGEST_WRITE: usize = 256;
 const PROGRAMMED: u32 = 0;
 const PULSE_END: u32 = 1;
 const WATCHDOG: u32 = 2;
+/// Nothing has been written for a while: what a phone would find now is what the firmware meant to write.
+const SETTLED: u32 = 3;
+const SETTLING: Ns = 100 * MS;
 
 /// Table 89: what the bits E2 and E1 of the device select code choose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -287,7 +290,11 @@ impl St25dv {
         let Some(Programming { space, address, data, by_radio }) = self.programming.take() else { return };
         self.writes += 1;
         match space {
-            Space::User => self.memory[address..address + data.len()].copy_from_slice(&data),
+            Space::User => {
+                self.memory[address..address + data.len()].copy_from_slice(&data);
+                io.cancel(SETTLED);
+                io.after(SETTLING, SETTLED);
+            }
             _ if address >= usize::from(PASSWORD) => self.password.copy_from_slice(&data),
             _ => {
                 self.system[address] = data[0];
@@ -354,7 +361,7 @@ impl Device for St25dv {
     }
 
     fn reset(&mut self, io: &mut Io) {
-        for token in [PROGRAMMED, PULSE_END, WATCHDOG] {
+        for token in [PROGRAMMED, PULSE_END, WATCHDOG, SETTLED] {
             io.cancel(token);
         }
         self.programming = None;
@@ -440,6 +447,7 @@ impl Device for St25dv {
         match token {
             PROGRAMMED => self.finish_programming(io),
             PULSE_END => self.gpo.pull_low(io, false),
+            SETTLED => self.proofread(io),
             _ => self.mailbox.time_out(),
         }
     }
@@ -459,6 +467,9 @@ impl Device for St25dv {
         })
     }
 
+    fn settings(&self) -> Vec<Setting> {
+        vec![Setting::switch("phone", "Phone on the antenna"), Setting::text("phone_writes", "Phone writes a web address")]
+    }
     fn set(&mut self, io: &mut Io, key: &str, value: &Value) -> Result<(), String> {
         match key {
             "phone" => self.bring_phone(io, value.as_bool().ok_or("phone is true while a phone lies on the antenna")?),

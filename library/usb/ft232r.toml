@@ -33,6 +33,7 @@ PWREN = ["CBUS3"]
 rails = { value = { VREGIN = [3.15, 5.25], VCCIO = [1.8, 5.25] }, source = "table 5: Vcc1 from 3.3 V, with 5 percent for a 3.3 V supply at that limit, Vcc2" }
 regulator_input = { value = [3.15, 5.25], source = "as rails" }
 regulator_volts = { value = 3.3, source = "pin description of 3V3OUT" }
+crystal_hz = { value = 0, source = "features: fully integrated clock, a crystal is optional and left out here" }
 buses = { value = [["DBUS", "CBUS"]], source = "table 1, UART interface and CBUS groups" }
 usb_id = { value = [0x0403, 0x6001], source = "table 18" }
 release = { value = 0x0600, source = "not in the datasheet: bcdDevice every driver knows the chip by" }

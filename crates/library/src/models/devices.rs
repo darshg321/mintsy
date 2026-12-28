@@ -14,4 +14,5 @@ pub(super) const MODELS: &[Model] = &[
         shared_output: Some(("DAT0", "DAT3")),
         ..PLUG
     },
+    Model { name: "VgaMonitor", roles: &["RED", "GREEN", "BLUE", "HSYNC", "VSYNC", "GND"], ..PLUG },
 ];

@@ -2,7 +2,7 @@
 use super::heard::{Heard, Noise};
 use super::{Inputs, declare_supplies, from_decibels};
 use crate::electrical::wired;
-use board::{Ctx, I2sFrame, I2sPins, I2sTarget, Level, Ns, Part, PartSpec, PdmTarget, PinId, Severity};
+use board::{Ctx, I2sFrame, I2sPins, I2sTarget, Level, Ns, Part, PartSpec, PdmTarget, PinId, Setting, Severity};
 use library::Figures;
 use serde_json::{Map, Value};
 use std::f64::consts::SQRT_2;
@@ -192,6 +192,9 @@ impl Part for PdmMic {
     fn describe(&self) -> Value {
         self.body.describe("clock_hz", self.clock_hz)
     }
+    fn settings(&self) -> Vec<Setting> {
+        Heard::settings()
+    }
     fn set(&mut self, _ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         self.body.set(key, value)
     }
@@ -301,6 +304,9 @@ impl Part for I2sMic {
     }
     fn describe(&self) -> Value {
         self.body.describe("sample_rate", self.judged.map_or(0, |(rate, ..)| rate))
+    }
+    fn settings(&self) -> Vec<Setting> {
+        Heard::settings()
     }
     fn set(&mut self, _ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         self.body.set(key, value)

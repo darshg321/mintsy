@@ -3,7 +3,7 @@ use super::Plug;
 use super::engine::{Engine, Function, Setup, configuration_descriptor, device_descriptor};
 use super::keys;
 use crate::electrical::{MS, flag};
-use board::{Ctx, Ns, Part, PartSpec, PinId, UsbDevice, UsbPacket, UsbReply};
+use board::{Ctx, Ns, Part, PartSpec, PinId, Setting, UsbDevice, UsbPacket, UsbReply};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 
@@ -193,6 +193,9 @@ impl Part for Keyboard {
             "num_lock": led(0), "caps_lock": led(1), "scroll_lock": led(2), "typed": self.typed, "waiting": self.typing.len(),
             "leaves_out": "suspend and remote wake-up, media keys",
         })
+    }
+    fn settings(&self) -> Vec<Setting> {
+        vec![Setting::switch("connected", "Plugged in"), Setting::text("type", "Type")]
     }
     fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         match key {

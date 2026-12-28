@@ -1,6 +1,6 @@
 //! Works out which pads the copper really joins, and compares that with the schematic.
 use crate::finding;
-use crate::netlist::{Netlist, natural_key};
+use crate::netlist::{Netlist, Pin, natural_key};
 use crate::pcb::{Item, Pcb, What};
 use board::{Finding, Severity};
 use serde::Serialize;
@@ -278,8 +278,25 @@ fn missing(netlist: &Netlist, pcb: &Pcb, report: &mut CopperReport) {
             ));
             continue;
         }
-        let without = component.pins.iter().map(|pin| &pin.number).filter(|number| !pads.contains(&(reference, number)));
-        let without: BTreeSet<String> = without.cloned().collect();
+        let without = component.pins.iter().filter(|pin| !pads.contains(&(reference, &pin.number)));
+        // the metal shell of a connector works without a connection, only not as a shield
+        let (shell, without): (Vec<_>, Vec<_>) = without.partition(|pin| {
+            matches!(pin.function.to_ascii_uppercase().as_str(), "SHIELD" | "SHELL" | "SHLD" | "MP" | "MOUNTPIN")
+        });
+        let numbers = |pins: Vec<&Pin>| pins.into_iter().map(|pin| pin.number.clone()).collect::<BTreeSet<String>>();
+        let (shell, without) = (numbers(shell), numbers(without));
+        if !shell.is_empty() {
+            report.findings.push(finding(
+                Severity::Warning,
+                "missing-pad",
+                &[reference],
+                format!(
+                    "{reference} has no pad for schematic pin {}, its metal shell: the footprint numbers those pads \
+                     differently, so they are not connected",
+                    list(&shell)
+                ),
+            ));
+        }
         if !without.is_empty() {
             report.findings.push(finding(
                 Severity::Error,

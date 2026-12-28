@@ -70,6 +70,35 @@ fn a_phone_opens_the_address() {
     assert_eq!(b.state("U1")["ndef"][0]["uri"], json!("https://www.example.com/x"));
 }
 
+/// A sketch with a wrong payload length and prefix code (13 for 10 bytes, 03 for 04), and the same one put right.
+#[test]
+fn a_wrong_record_is_reported_without_a_phone() {
+    let write = |lengths: [u8; 3]| {
+        let mut b = tag("ST25DV04KC-IE6S3");
+        let [message, payload, prefix] = lengths;
+        let mut data = vec![0xE1, 0x40, 0x40, 0x00, 0x03, message, 0xD1, 0x01, payload, 0x55, prefix];
+        data.extend(b"darsh.app\xFE\0\0\0");
+        for (block, bytes) in data.chunks(4).enumerate() {
+            assert!(b.i2c_write(USER, &at(4 * block as u16, bytes)));
+            b.wait(6 * MS);
+        }
+        b.quiet(); // the message is still being written
+        b.wait(100 * MS);
+        b
+    };
+    let mut b = write([0x11, 0x0D, 0x03]);
+    let found = b.fabric.findings();
+    assert_eq!((found.len(), found[0].code), (1, "nfc-content"), "{found:#?}");
+    assert!(found[0].message.starts_with("U1 holds an address") && found[0].message.contains("FE 00 00"), "{}", found[0].message);
+    b.give("phone", true);
+    assert_eq!(seen(&b), json!({ "records": [{ "type": "uri", "uri": "http://darsh.app\u{FFFD}\0\0" }] }));
+
+    let mut b = write([0x0E, 0x0A, 0x04]);
+    b.give("phone", true);
+    assert_eq!(seen(&b), json!({ "records": [{ "type": "uri", "uri": "https://darsh.app" }] }));
+    b.quiet();
+}
+
 #[test]
 fn a_phone_needs_the_coil() {
     let mut b = i2c("ST25DV04KC-IE6S3", &PINS);

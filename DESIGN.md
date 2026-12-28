@@ -188,6 +188,7 @@ Supplies, sound, cards and USB devices. *Plug* marks a plug-in module, `[key]` a
 | `SpeakerAmp` | `VDD` `PVDD` `GND` `PGND` `1IN+` `1IN-` `1OUT+` `1OUT-` `2IN+` .. `2OUT-` `SHDN` `MUTE` `VREF` | `gain` (volts per volt, both outputs together), `input_ohms`, `rest_share`, `rds_on`, `enable_pull_up`, `start_us` |
 | `PdmMic` / `I2sMic` | `VDD` `GND` `CLK` `DATA` `LR` / `VDD` `GND` `SCK` `WS` `SD` `LR` | `[sound_db]` (dB SPL, 0 = silence), `[tone_hz]`, `[sound_file]` (a WAV file instead of the tone), `[noise]` |
 | `Speaker` | `1` `2` | `ohms`, `watts`, `[connected]` |
+| `VgaMonitor` (plug) | `RED` `GREEN` `BLUE` `HSYNC` `VSYNC` `GND` | `line_khz`, `frame_hz`: ranges it takes, `[low, high]`; the picture is its `screen`, what it measures is in `describe` |
 
 Sensors, displays, expanders and memories on I2C and SPI (`crates/parts/src/bus_chips`, `crates/library/src/bus_chips.rs`).
 `SCL` and `SDA` are also the clock and data input of SPI on chips that have both. Their figures are those of the entries:
@@ -370,6 +371,9 @@ somebody wants edges; `sample(pin, time)` is always right.
 **A part as SPI master** (an FTDI chip) sends whole bytes too: `ctx.send_spi(wires, value, hz, mode)` when the last clock of
 the byte is due; the answer comes back in `on_spi`.
 
+**Settings.** `Part::settings` lists what a page can offer to change: a switch, a number with its range and unit, a vector, a
+colour or a text, each a `key` of `Part::set` whose present value `describe` shows under the same name.
+
 **Sound.** A processor hands its I2S controller's frames to `fabric.i2s_frames` in runs of a few milliseconds when they are
 over, and gets what the chips on the bus sent meanwhile; `fabric.pdm_bits` does the same for one-bit microphones. Behind a
 converter sound is a row of voltages, `ctx.send_sound` and `on_sound`: it follows wires, series resistors up to 220k and
@@ -404,7 +408,9 @@ code of any crate except in tests, and everything board-specific is in `boards/<
 
 - `firmware/firmware.ino`, built unmodified with arduino-cli, boots through the real boot ROM and second stage bootloader and
   prints readings from SHT41, SGP40, TCS3400 and QMC6309 that match what the sensors were set to, once per second, on the
-  USB serial port. The NFC tag then holds `https://darsh.app`.
+  USB serial port. The NFC tag then holds what the firmware really writes: a record that a phone reads as `http://darsh.app`
+  followed by the bytes FE 00 00, because it announces 13 bytes of payload for 10 and uses prefix code 03 (`https://` is 04).
+  The simulator says so (`nfc-content`).
 - Test sketches do the same for the IMU, display, port expander, card, microphone and speakers.
 - USB and battery supply, charging, and both missing: the rails and the status LEDs follow.
 - Faults act as on a bench: SDA and SCL swapped, a missing pull-up, a sensor removed.

@@ -1,6 +1,6 @@
 //! Where the power comes from: a battery or the USB port of a computer.
 use crate::passive::join_pads;
-use board::{Branch, Ctx, Part, PartSpec, PinId, Severity};
+use board::{Branch, Ctx, Part, PartSpec, PinId, Setting, Severity};
 use serde_json::{Value, json};
 
 pub(crate) struct Battery {
@@ -70,6 +70,10 @@ impl Part for Battery {
     }
     fn describe(&self) -> Value {
         json!({ "connected": self.connected, "volts": self.volts, "terminal_volts": self.terminal, "amps": self.amps })
+    }
+    fn settings(&self) -> Vec<Setting> {
+        let most = (self.volts * 1.25).ceil().max(1.0);
+        vec![Setting::switch("connected", "Connected"), Setting::number("volts", "Voltage", [0.0, most], 0.05, "V")]
     }
     fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         match (key, value.as_f64(), value.as_bool()) {
@@ -160,6 +164,9 @@ impl Part for UsbHost {
     }
     fn describe(&self) -> Value {
         json!({ "connected": self.connected, "tripped": self.tripped, "volts": self.volts, "amps": self.amps })
+    }
+    fn settings(&self) -> Vec<Setting> {
+        vec![Setting::switch("connected", "Plugged in")]
     }
     fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         match (key, value.as_bool()) {

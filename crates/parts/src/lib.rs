@@ -31,6 +31,7 @@ mod uart;
 mod usb_device;
 mod usb_front;
 mod usb_serial;
+mod vga;
 pub mod w25q128;
 
 use board::{Part, PartSpec};
@@ -80,6 +81,7 @@ pub fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
         "Qmc5883l" => Box::new(compass::Qmc5883l::new(spec)),
         "AnalogCamera" => Box::new(camera::AnalogCamera::new(spec)),
         "VtxTramp" => Box::new(camera::VtxTramp::new(spec)),
+        "VgaMonitor" => Box::new(vga::VgaMonitor::new(spec)),
         _ => {
             return bus_chips::model(spec)
                 .or_else(|| power::model(spec))
