@@ -30,8 +30,8 @@ for system in "$@"; do
             "$vm" run "$system" "mkdir -p given" && "$vm" put "$system" "$board" && "$vm" run "$system" "mv $name $file demo.net given/" &&
             guest before && "$vm" run "$system" "cd given && sh ../guest.sh install $file" &&
             guest check given/demo.net && guest board "given/$name" "$word" &&
-            guest app "given/$name" && "$vm" picture "$system" "$folder/tests/$system-wayland.png" &&
-            guest app "given/$name" x11 && "$vm" picture "$system" "$folder/tests/$system-x11.png" &&
+            guest app boards/kept && "$vm" picture "$system" "$folder/tests/$system-wayland.png" &&
+            guest app boards/kept x11 && "$vm" picture "$system" "$folder/tests/$system-x11.png" &&
             case $file in *.deb) guest usb "given/$name" "$word" ;; esac &&
             guest remove "$file" && guest after
     } > "$folder/tests/$system.log" 2>&1; then echo "$system: all well"; else failed="$failed $system"; fi
