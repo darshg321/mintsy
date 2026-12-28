@@ -1,0 +1,307 @@
+//! The line between the window and the boards. The window never waits: a board is followed on a thread of its own, and every
+//! command is carried out on another one. Nothing else in the app starts threads.
+use crate::clock::Instant;
+use crate::live::{Board, Now, Watcher};
+use crate::picture::Picture;
+use crate::plan;
+use control::{Desk, Keep, Live};
+use serde_json::{Map, Value, json};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, SystemTime};
+
+pub type Answer = Result<Value, String>;
+/// Has the window drawn again. Works from any thread.
+pub type Wake = Arc<dyn Fn() + Send + Sync>;
+
+/// Between two looks for a board while there is none.
+const LOOK: Duration = Duration::from_millis(100);
+/// The longest wait for news from a paused board.
+const PATIENCE: Duration = Duration::from_millis(250);
+
+/// A command on its way.
+#[derive(Debug, Clone, Default)]
+pub struct Asked(Arc<Mutex<Option<Answer>>>);
+
+impl Asked {
+    /// The answer, once.
+    pub fn take(&self) -> Option<Answer> {
+        lock(&self.0).take()
+    }
+}
+
+struct Errand {
+    command: &'static str,
+    given: Map<String, Value>,
+    asked: Asked,
+}
+
+/// What the thread that follows the board has seen last.
+#[derive(Debug, Default, Clone)]
+pub struct Seen {
+    pub board: Option<Arc<Board>>,
+    pub now: Arc<Now>,
+    /// Why the board cannot be shown.
+    pub trouble: Option<String>,
+}
+
+pub struct Link {
+    desk: Arc<Desk>,
+    seen: Arc<Mutex<Seen>>,
+    /// The part that is shown with all its numbers.
+    open: Arc<Mutex<Option<String>>>,
+    hands: Sender<Errand>,
+    wake: Wake,
+    end: Arc<AtomicBool>,
+    /// A watched file is another one than before.
+    changed: Arc<AtomicBool>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+fn table(given: Value) -> Map<String, Value> {
+    if let Value::Object(table) = given { table } else { Map::new() }
+}
+
+impl Link {
+    /// `watched`: files and folders that the window reads again when somebody changes them.
+    pub fn new(wake: Wake, watched: Vec<PathBuf>) -> Self {
+        let desk = Desk::new(Keep::Here, None);
+        desk.compile_models(); // the start page shows how far it is
+        let (hands, errands) = mpsc::channel::<Errand>();
+        let link = Self {
+            desk: desk.clone(),
+            seen: Arc::default(),
+            open: Arc::default(),
+            hands,
+            wake: wake.clone(),
+            end: Arc::default(),
+            changed: Arc::default(),
+        };
+        // one after the other: a button is never let go before it was pressed
+        spawn("hands", {
+            let (desk, wake) = (desk.clone(), wake.clone());
+            move || {
+                for errand in errands {
+                    *lock(&errand.asked.0) = Some(desk.call(errand.command, errand.given));
+                    wake();
+                }
+            }
+        });
+        let files = Files { stamps: stamps(&watched), watched, looked: Instant::now(), changed: link.changed.clone() };
+        let (seen, open, end) = (link.seen.clone(), link.open.clone(), link.end.clone());
+        let mut follower = Follower { desk, seen, open, wake, end, drawn: None, files };
+        spawn("follower", move || follower.run());
+        link
+    }
+
+    pub fn seen(&self) -> Seen {
+        lock(&self.seen).clone()
+    }
+    /// Which part is looked at closely, so that its counters are news as well.
+    pub fn look_at(&self, part: Option<&str>) {
+        let mut open = lock(&self.open);
+        if open.as_deref() != part {
+            *open = part.map(str::to_owned);
+        }
+    }
+
+    /// Carries out a command. `given` is a table of its arguments.
+    pub fn ask(&self, command: &'static str, given: Value) -> Asked {
+        debug_assert!(control::commands::find(command).is_some(), "no command {command}");
+        let asked = Asked::default();
+        let (desk, wake, answer) = (self.desk.clone(), self.wake.clone(), asked.clone());
+        spawn("command", move || {
+            *lock(&answer.0) = Some(desk.call(command, table(given)));
+            wake();
+        });
+        asked
+    }
+    /// The same for what a hand does: in the order in which it happens, and without time passing on the board for the answer.
+    pub fn touch(&self, command: &'static str, mut given: Value) -> Asked {
+        given["react"] = json!(0);
+        let asked = Asked::default();
+        let _ = self.hands.send(Errand { command, given: table(given), asked: asked.clone() });
+        asked
+    }
+
+    /// Whether somebody has changed a watched file, once.
+    pub fn files_changed(&self) -> bool {
+        self.changed.swap(false, Ordering::Relaxed)
+    }
+    /// Opens the folder of a file with the program that the system has for folders.
+    pub fn show_in_files(&self, file: &Path) {
+        let folder = if file.is_dir() { file } else { file.parent().unwrap_or(file) }.to_owned();
+        spawn("files", move || {
+            // without one there is nothing to show; the path is in the settings as well
+            let _ = std::process::Command::new("xdg-open").arg(folder).status();
+        });
+    }
+
+    /// Lets somebody choose a file with the dialog of the system. The answer is its path, or nothing.
+    pub fn pick(&self, what: &'static str, endings: &'static [&'static str]) -> Asked {
+        let asked = Asked::default();
+        let (wake, answer) = (self.wake.clone(), asked.clone());
+        spawn("dialog", move || {
+            let file = rfd::FileDialog::new().add_filter(what, endings).pick_file();
+            *lock(&answer.0) = Some(Ok(file.map_or(Value::Null, |file| json!(file))));
+            wake();
+        });
+        asked
+    }
+
+    /// Waits on a thread of its own until somebody wants the program to end, as with Ctrl-C.
+    pub fn watch(end: &'static AtomicBool, does: impl FnOnce() + Send + 'static) {
+        spawn("end", move || {
+            while !end.load(Ordering::Relaxed) {
+                std::thread::sleep(PATIENCE);
+            }
+            does();
+        });
+    }
+
+    /// Boards that run in this program.
+    pub fn count(&self) -> usize {
+        self.desk.count()
+    }
+
+    /// Switches the boards of this program off, and waits until their USB devices have left the computer.
+    pub fn end(&self) {
+        self.end.store(true, Ordering::Relaxed);
+        self.desk.end();
+    }
+}
+
+fn spawn(name: &str, does: impl FnOnce() + Send + 'static) {
+    // a computer that has no thread left for this has worse problems than a command without an answer
+    let _ = std::thread::Builder::new().name(name.into()).spawn(does);
+}
+
+struct Follower {
+    desk: Arc<Desk>,
+    seen: Arc<Mutex<Seen>>,
+    open: Arc<Mutex<Option<String>>>,
+    wake: Wake,
+    end: Arc<AtomicBool>,
+    /// The last picture with the file it shows, and when that was saved.
+    drawn: Option<(PathBuf, Option<SystemTime>, Arc<Picture>)>,
+    files: Files,
+}
+
+/// Files that somebody may change with another program.
+struct Files {
+    watched: Vec<PathBuf>,
+    stamps: Vec<Option<SystemTime>>,
+    looked: Instant,
+    changed: Arc<AtomicBool>,
+}
+/// Between two looks at the files.
+const FILES_EVERY: Duration = Duration::from_secs(1);
+
+/// When each was saved, and everything in it if it is a folder.
+fn stamps(watched: &[PathBuf]) -> Vec<Option<SystemTime>> {
+    let when = |file: &Path| std::fs::metadata(file).and_then(|meta| meta.modified()).ok();
+    let inside = |folder: &PathBuf| {
+        let mut files: Vec<PathBuf> =
+            std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()).collect();
+        files.sort_unstable();
+        files
+    };
+    watched.iter().flat_map(|file| std::iter::once(file.clone()).chain(inside(file))).map(|file| when(&file)).collect()
+}
+impl Files {
+    fn look(&mut self, wake: &Wake) {
+        if self.looked.elapsed() < FILES_EVERY {
+            return;
+        }
+        self.looked = Instant::now();
+        let stamps = stamps(&self.watched);
+        if stamps != self.stamps {
+            self.stamps = stamps;
+            self.changed.store(true, Ordering::Relaxed);
+            wake();
+        }
+    }
+}
+
+impl Follower {
+    fn run(&mut self) {
+        let mut watcher = Watcher::default();
+        let mut last = 0;
+        while !self.end.load(Ordering::Relaxed) {
+            self.files.look(&self.wake);
+            let session = self.desk.session().filter(|(_, session)| !session.live().ended);
+            let Some((name, session)) = session else {
+                if std::mem::take(&mut *lock(&self.seen)).board.is_some() {
+                    (self.wake)();
+                }
+                std::thread::sleep(LOOK);
+                continue;
+            };
+            let live = session.live();
+            let shown = lock(&self.seen).board.clone();
+            if shown.is_some_and(|board| board.name == name && board.generation == live.generation) {
+                let Some(live) = session.next(last, PATIENCE) else { continue };
+                last = live.sequence;
+                self.follow(&mut watcher, &live);
+                continue;
+            }
+            watcher = Watcher::default();
+            last = live.sequence;
+            let now = Arc::new(watcher.look(&live));
+            let (board, trouble) = match self.meet(&name, &live) {
+                Ok(board) => (Some(Arc::new(board)), None),
+                Err(trouble) => (None, Some(trouble)),
+            };
+            let failed = board.is_none();
+            *lock(&self.seen) = Seen { board, now, trouble };
+            (self.wake)();
+            if failed {
+                std::thread::sleep(LOOK);
+            }
+        }
+    }
+
+    fn follow(&self, watcher: &mut Watcher, live: &Live) {
+        let mut seen = lock(&self.seen);
+        if seen.board.as_ref().is_none_or(|board| board.generation != live.generation) {
+            return; // built again meanwhile, so its nets and parts may be others
+        }
+        let now = watcher.look(live);
+        let open = lock(&self.open).clone();
+        let is_news = !now.looks_like(&seen.now, open.as_deref());
+        if is_news {
+            seen.now = Arc::new(now);
+            drop(seen);
+            (self.wake)();
+        }
+    }
+
+    /// Asks everything about a board that is new or has been built again.
+    fn meet(&mut self, name: &str, live: &Live) -> Result<Board, String> {
+        let ask = |command: &str| self.desk.call(command, Map::new());
+        let (about, settings, controls) = (ask("board")?, ask("settings")?, ask("controls")?);
+        let picture = self.picture(&live.drawn.pcb).unwrap_or_else(|| Arc::new(Picture::new(&plan::sketch(&live.spec))));
+        Ok(Board::new(name, live, picture, &about, &settings, &controls))
+    }
+
+    /// `None` when there is no board file.
+    fn picture(&mut self, pcb: &Path) -> Option<Arc<Picture>> {
+        let saved = std::fs::metadata(pcb).ok()?.modified().ok();
+        if let Some((file, when, picture)) = &self.drawn
+            && (file.as_path(), when) == (pcb, &saved)
+        {
+            return Some(picture.clone());
+        }
+        let drawing = kicad::draw(pcb).ok()?;
+        if drawing.parts.is_empty() {
+            return None;
+        }
+        let picture = Arc::new(Picture::new(&drawing));
+        self.drawn = Some((pcb.to_owned(), saved, picture.clone()));
+        Some(picture)
+    }
+}

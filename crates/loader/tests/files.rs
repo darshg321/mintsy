@@ -50,11 +50,23 @@ fn write(models: &Path, name: &str, more: &str, source: &str) {
     fs::write(folder.join("Cargo.toml"), manifest).expect("manifest");
     fs::write(folder.join("src/lib.rs"), source).expect("source");
 }
+/// What somebody on another thread sees meanwhile.
+fn from_elsewhere() -> Option<loader::Progress> {
+    let builder = std::thread::spawn(build);
+    let mut seen = None;
+    while !builder.is_finished() {
+        seen = loader::progress().or(seen);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    builder.join().expect("no panic");
+    assert_eq!(loader::progress(), None, "it is over");
+    seen
+}
 /// Everything that has not been built, and what the watcher saw.
 fn build() -> (Vec<loader::Built>, Vec<String>) {
     let mut seen = Vec::new();
     let built = loader::build(&loader::all_sources(), &mut |progress| {
-        seen.push(format!("{} {}/{}", progress.now, progress.done, progress.of));
+        seen.push(format!("{} {}/{}", progress.now, progress.done, progress.total));
     });
     loader::refresh(None);
     (built, seen)
@@ -109,7 +121,9 @@ fn a_model_is_compiled_loaded_and_survived() {
     loader::refresh(None);
     let why = loader::find("Probe").err().expect("its sources are newer");
     assert!(why.contains("changed"), "{why}");
-    assert!(build().0.iter().any(|built| built.name == "probe" && built.new && built.result.is_ok()));
+    let seen = from_elsewhere().expect("progress");
+    assert_eq!((seen.total, seen.done <= 1), (1, true), "{seen:?}");
+    assert!(loader::all_sources().iter().all(|source| source.file().is_file()));
     loader::find("Probe").unwrap_or_else(|why| panic!("{why}")).expect("the model");
     assert_eq!(count(&mut board("U7"), 100_500), 200);
     assert_eq!(count(&mut fabric, 600_500), 600);
