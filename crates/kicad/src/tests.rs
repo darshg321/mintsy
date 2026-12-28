@@ -625,6 +625,8 @@ fn a_frequency_that_somebody_sets_needs_no_remark() {
     let can: Pads = &[("1", "", "A"), ("2", "", "B")];
     let crystal = |value: &str| part("Y1", value, "Device:Crystal", "Crystal:Crystal_SMD_3225", can);
     assert_eq!(identified(&crystal("ABM3-12.000MHZ-D2Y-T")).part.unwrap().param_f64("hz", 0.0), 12e6);
+    // "ECX-53B, part numbering guide: 200 = 20.000 MHz"
+    assert_eq!(identified(&crystal("ECS-250-20-30B-AGL-TR")).part.unwrap().param_f64("hz", 0.0), 25e6);
     let mut unread = identified(&crystal("FNETHE025"));
     assert_eq!(unread.coverage.status, Status::Assumed);
     let change = Override { params: serde_json::from_str(r#"{"hz": 25e6}"#).unwrap(), ..Override::default() };

@@ -525,7 +525,7 @@ type Params = (Map<String, Value>, Vec<String>, Option<(&'static str, String)>);
 fn params(library: &Library, rule: &Rule, captures: &Captures, component: &Component) -> Result<Params, String> {
     let mut params = library.params(rule, captures);
     let mut from_value: Vec<String> =
-        captures.iter().map(|(name, _)| if name == "mhz" { "hz".to_owned() } else { name.clone() }).collect();
+        captures.iter().map(|(name, _)| if name.starts_with("mhz") { "hz".to_owned() } else { name.clone() }).collect();
     let mut unread = None;
     let (key, unit) = match rule.value {
         None => return Ok((params, from_value, None)),

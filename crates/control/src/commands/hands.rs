@@ -277,7 +277,10 @@ fn plug_new(world: &mut World, args: &Args) -> Result {
         wires.insert(role.clone(), ends);
     }
     if wires.is_empty() {
-        let hint = match models::need(&model) {
+        // a part of the library goes by its own name or number
+        let own = models::need(&model).is_err().then(|| world.loaded.library.part(&model)).flatten();
+        let known = own.map_or_else(|| model.clone(), |(_, rule, _)| rule.model);
+        let hint = match models::need(&known) {
             Ok(known) if known.roles.is_empty() => format!("{model} has contacts with numbers"),
             Ok(known) => format!("{model} has {}", known.roles.join(", ")),
             Err(why) => format!("{why}; `plugs` lists the models"),

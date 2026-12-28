@@ -218,6 +218,8 @@ impl Library {
         for (name, value) in captures {
             match value.as_f64() {
                 Some(mhz) if name == "mhz" => params.insert("hz".to_owned(), (mhz * 1e6).into()),
+                // "ECS-250-20": 25.0 MHz
+                Some(tenths) if name == "mhz_tenths" => params.insert("hz".to_owned(), (tenths * 1e5).into()),
                 _ => params.insert(name.clone(), value.clone()),
             };
         }
