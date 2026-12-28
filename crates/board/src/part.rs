@@ -128,6 +128,11 @@ pub trait SpiTarget {
     fn next_out(&self, _ctx: &Ctx) -> u8 {
         0xFF
     }
+    /// The last selection, made again, would get the same answers and change nothing, until something else happens on the board: a memory that
+    /// was asked for its state. Programs ask that thousands of times while they wait, and a processor may leave out what is alike.
+    fn is_same_again(&self) -> bool {
+        false
+    }
     /// How the next byte travels. Only chips with dual or quad modes need it.
     fn lanes(&self) -> Lanes {
         Lanes::default()

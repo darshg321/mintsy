@@ -250,7 +250,7 @@ impl<A: Arch> Stm32<A> {
         let until = soc.clock.cycles_at(until).min(watchdog).saturating_sub(soc.skew).max(self.cpu.cycles() + 1);
         soc.is_stalled = false;
         match self.cpu.run(&mut self.mem, soc, until) {
-            Stop::Deadline => {}
+            Stop::Deadline | Stop::Held { .. } => {}
             Stop::ResetRequested => {
                 self.reset(ResetCause::Software);
                 return Ok(());

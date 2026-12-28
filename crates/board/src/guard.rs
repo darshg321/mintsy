@@ -215,6 +215,9 @@ impl SpiTarget for Guard {
     fn next_out(&self, ctx: &Ctx) -> u8 {
         self.ask(|part| part.spi().map(|spi| spi.next_out(ctx))).flatten().unwrap_or(0xFF)
     }
+    fn is_same_again(&self) -> bool {
+        self.ask(|part| part.spi().map(|spi| spi.is_same_again())).flatten().unwrap_or(false)
+    }
     fn lanes(&self) -> Lanes {
         self.ask(|part| part.spi().map(|spi| spi.lanes())).flatten().unwrap_or_default()
     }

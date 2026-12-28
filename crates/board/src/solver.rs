@@ -95,10 +95,12 @@ impl Edge {
 pub(crate) struct Mover {
     pub pin: u32,
     pub siemens: f32,
+    /// After it has let go: the strongest of those that are left, which move the wire then. `Core::with_holder` fills it in.
+    pub held: f32,
 }
 impl Default for Mover {
     fn default() -> Self {
-        Self { pin: NONE, siemens: 0.0 }
+        Self { pin: NONE, siemens: 0.0, held: 0.0 }
     }
 }
 
@@ -154,6 +156,8 @@ pub(crate) struct Solver {
     pub feeds: Vec<Feed>,
     /// Who moved each signal last, and how often it was moved. Empty while the wires are ideal, as is the signal of each net.
     pub movers: Vec<Mover>,
+    /// Counts up when the resistance between two nets changes.
+    pub rewired: u32,
     pub moves: Vec<u64>,
     signals: Vec<u32>,
     pub(crate) feed_of: Vec<u32>,
@@ -430,7 +434,7 @@ impl Solver {
         if let Some(signal) = self.signals.get(net as usize)
             && let Some(mover) = self.movers.get_mut(*signal as usize)
         {
-            *mover = Mover { pin: pin as u32, siemens: drive.siemens as f32 };
+            *mover = Mover { pin: pin as u32, siemens: drive.siemens as f32, held: 0.0 };
             self.moves[*signal as usize] += 1;
         }
         let strong = old.siemens.max(drive.siemens) >= STIFF;
@@ -478,8 +482,9 @@ impl Solver {
         if (edge.siemens, edge.emf) == (siemens, emf) {
             return;
         }
-        if edge.siemens != siemens && edge.siemens.max(siemens) >= STRONG {
-            self.stiffness_changed = true;
+        if edge.siemens != siemens {
+            self.stiffness_changed |= edge.siemens.max(siemens) >= STRONG;
+            self.rewired = self.rewired.wrapping_add(1);
         }
         (edge.siemens, edge.emf) = (siemens, emf);
         for net in [edge.a, edge.b] {

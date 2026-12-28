@@ -22,7 +22,7 @@ fn started(program: &[u16], set_up: impl FnOnce(&mut Machine)) -> Pio {
 /// Output levels and when they changed, up to a cycle.
 fn trace(pio: &mut Pio, until: Cycles, past: &Past) -> Vec<(Cycles, u32)> {
     let mut trace = Vec::new();
-    while let Ok((at, effects)) = pio.run(until, past) {
+    while let Ok((at, effects)) = pio.run(until, ALL, past) {
         if effects.pins {
             trace.push((at, pio.out));
         }
@@ -59,10 +59,11 @@ fn every_instruction_does_what_another_simulator_makes_of_it() {
             machine.tx.extend(list(fields[10]));
         });
         let past = still(start[3]);
+        pio.plain = true; // its steps are counted
         let from = pio.machines[0].ticks;
         for _ in 0..u32::from_str_radix(fields[12], 16).unwrap() {
             let at = pio.next();
-            let _ = pio.run(at, &past);
+            let _ = pio.run(at, ALL, &past);
         }
         let machine = &pio.machines[0];
         let end = [
@@ -154,7 +155,7 @@ fn a_machine_sees_its_own_output_after_four_cycles() {
     let mut past = Past::default();
     while pio.next() <= 9 {
         let at = pio.next();
-        if let Ok((at, _)) = pio.run(at, &past) {
+        if let Ok((at, _)) = pio.run(at, ALL, &past) {
             past.push(pio.out.into(), at);
         }
     }
@@ -181,55 +182,89 @@ fn two_machines_meet_at_a_flag() {
     assert_eq!(pio.machines[1].x, 5);
 }
 
-/// Loops that only count are not executed round by round. Whatever the horizon, the result has to be the same.
+/// Somebody listens to everything.
+const ALL: Effects = Effects { pins: true, fifos: true, flags: true };
+
+/// Loops whose rounds are all alike are not executed round by round. Four machines with random programs that share flags, pins that move,
+/// a processor that fills and empties the FIFOs: whatever happens, the result has to be the same as without that shortcut.
 #[test]
 fn shortcuts_change_nothing() {
-    let mut random = 0x1234_5678_u32;
-    let mut next = move || {
-        random = random.wrapping_mul(0x915F_77F5).wrapping_add(0x6C07_8965);
-        random ^ (random >> 15)
+    let mut random = 0x1234_5678_9ABC_DEF1_u64;
+    let mut next = move |below: u32| {
+        random ^= random << 13;
+        random ^= random >> 7;
+        random ^= random << 17;
+        (random >> 20) as u32 % below
     };
-    let mut skipped = 0;
-    for _ in 0..3_000 {
-        let length = 2 + next() % 5;
-        let program: Vec<u16> = (0..length)
-            .map(|_| {
-                let (delay, target) = ((next() % 4) << 8, next() % length);
-                (match next() % 8 {
-                    0..=3 => ((next() % 8) << 5) | target,
-                    4 => 0xA042,
-                    5 => 0xE020 | ((next() % 2) << 6) | (next() % 32),
-                    6 => 0xE000 | (next() % 2),
-                    _ => 0xA020 | (next() % 3),
-                } | delay) as u16
-            })
-            .collect();
-        let (x, y, inputs, divider) = (next() % 300, next() % 300, next(), 1 << 16 | (next() % 3) << 14);
-        let machine = |machine: &mut Machine| {
-            (machine.x, machine.y, machine.clkdiv, machine.pinctrl) = (x, y, divider, 1 << 26);
-        };
-        let (mut fast, mut slow) = (started(&program, machine), started(&program, machine));
-        let past = still(inputs);
-        let until = 2_000;
-        let quick = trace(&mut fast, until, &past);
-        let mut careful = Vec::new();
-        let mut steps = 0;
-        while slow.next() <= until {
-            let at = slow.next();
-            steps += 1;
-            if let Ok((at, effects)) = slow.run(at, &past)
-                && effects.pins
-            {
-                careful.push((at, slow.out));
+    let (mut parked, mut looked) = (0, 0);
+    for round in 0..4_000 {
+        let mut pio = Pio::new();
+        let length = 2 + next(9);
+        for word in &mut pio.memory[..length as usize] {
+            let instruction = match next(16) {
+                0..=6 => next(8) << 5 | next(length),
+                7 => 0xA042,
+                8 => 0xE000 | [1, 2, 0, 4][next(4) as usize] << 5 | next(32),
+                9 => 0xA000 | next(3) << 5 | [0, 1, 2, 5, 7][next(5) as usize],
+                10 => 0x6000 | [0, 1, 2][next(3) as usize] << 5 | next(32),
+                11 => 0x4000 | next(3) << 5 | next(32),
+                12 => 0x8000 | next(8) << 5,
+                13 => 0x2000 | next(8) << 5 | next(4),
+                14 => 0xC000 | next(4) << 5 | next(4),
+                _ => 0xA0A0,
+            };
+            *word = (instruction | if next(3) == 0 { next(8) << 8 } else { 0 }) as u16;
+        }
+        for machine in &mut pio.machines[..=next(4) as usize] {
+            machine.execctrl = next(2) << 4 | next(3) | (length - 1) << 12 | next(length) << 7 | next(32) << 24;
+            machine.shiftctrl = next(16) << 16 | next(8) << 20 | next(8) << 25;
+            machine.pinctrl = next(4) << 26 | next(8) << 20 | next(3) << 29 | next(32) << 15;
+            machine.clkdiv = 1 << 16 | [0, 0, 1 << 15, 3 << 14][next(4) as usize];
+            (machine.x, machine.y, machine.pc) = ([0, 5, 200][next(3) as usize], next(9), next(length));
+            machine.enabled = true;
+            machine.wake(1);
+        }
+        let mut past = still(next(4));
+        let mut plain = pio.clone();
+        plain.plain = true;
+        let mut now = 0;
+        for _ in 0..12 {
+            now += Cycles::from([1 + next(6), next(100), next(3_000)][next(3) as usize]);
+            let both = [&mut pio, &mut plain].map(|pio| {
+                let mut trace = Vec::new();
+                while let Ok((at, _)) = pio.run(now, ALL, &past) {
+                    trace.push((at, pio.out, pio.oe, pio.flags));
+                }
+                trace
+            });
+            assert_eq!(both[0], both[1], "round {round}: {:04x?}", pio.memory);
+            looked += 1;
+            parked += pio.machines.iter().filter(|machine| machine.parked.is_some()).count();
+            let (what, index, value) = (next(6), next(4) as usize, next(u32::MAX));
+            if what == 0 {
+                past.push((value & 15).into(), now);
+            }
+            for pio in [&mut pio, &mut plain] {
+                match what {
+                    0 => pio.inputs_changed(15, now, &past),
+                    1 | 2 => _ = pio.send(index, value, now, &past),
+                    3 => _ = pio.receive(index, now, &past),
+                    4 => pio.set_flags(value as u8 & 15, now, &past),
+                    _ => pio.rouse_all(now, &past),
+                }
+            }
+            if what == 5 {
+                let state = |pio: &Pio| {
+                    let of = |m: &Machine| {
+                        let fifos = (m.tx.clone(), m.rx.clone());
+                        (m.pc, [m.x, m.y, m.isr, m.osr, m.isr_count, m.osr_count], m.stall, m.forced, m.next, m.ticks, fifos)
+                    };
+                    (pio.machines.each_ref().map(of), pio.debug, pio.flags, pio.next())
+                };
+                assert_eq!(state(&pio), state(&plain), "round {round}: {:04x?}", pio.memory);
             }
         }
-        skipped += steps;
-        assert_eq!(quick, careful, "{program:04x?} x {x} y {y}");
-        let state = |pio: &Pio| {
-            let machine = &pio.machines[0];
-            (machine.pc, machine.x, machine.y, machine.next, machine.ticks, machine.osr, machine.isr)
-        };
-        assert_eq!(state(&fast), state(&slow), "{program:04x?} x {x} y {y}");
     }
-    assert!(skipped > 100_000);
+    // many loops are short enough to be recognised
+    assert!(parked * 2 > looked, "{parked} of {looked}");
 }

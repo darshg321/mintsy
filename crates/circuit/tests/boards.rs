@@ -101,6 +101,9 @@ fn is_told(fabric: &Fabric, kind: Kind, about: &str) -> bool {
 
 /// A flash chip at the end of a clock line of 30 cm, with a resistor right behind the driver.
 fn flash(ohms: f64) -> Drawing {
+    flash_at(300.0, ohms)
+}
+fn flash_at(x: f64, ohms: f64) -> Drawing {
     let mut board = Drawing::new(1.5);
     board.part(
         "U1",
@@ -116,7 +119,6 @@ fn flash(ohms: f64) -> Drawing {
         ],
     );
     board.part("R1", "Resistor", json!({ "ohms": ohms }), &[("1", "CK_A", 2.0, 0.0), ("2", "CK", 3.0, 0.0)]);
-    let x = 300.0;
     let pads = [
         ("CS", "CS", x, 30.0),
         ("DO", "MISO", x, 20.0),
@@ -245,6 +247,76 @@ fn a_weak_pull_up_is_too_slow_for_fast_characters() {
     assert_eq!(pulled(100_000.0, 9_600), Some(0x55));
     assert_eq!(pulled(100_000.0, 115_200), Some(0));
     assert_eq!(pulled(4_700.0, 115_200), Some(0x55));
+}
+
+/// Before a program has set up its pins they hang on pull-ups, and it changes their strength when it likes. What was found out about a
+/// transfer then must not stay: the boot ROM of the RP2040 clocks its flash with the data lines on pull-ups before it reads it.
+#[test]
+fn a_transfer_is_judged_by_what_the_pins_are_now() {
+    let mut fabric = flash_at(20.0, 0.1).on(true);
+    let [cs, sck, mosi, miso] = ["CS", "CK", "DO", "DI"].map(|role| pin(&fabric, "U1", role));
+    fabric.drive(cs, 0.0, 30.0);
+    fabric.drive(sck, 0.0, 20.0);
+    fabric.drive(mosi, 3.3, 50e3);
+    for _ in 0..4 {
+        fabric.spi_transfer(Some(sck), Some(mosi), Some(miso), 0xFF, 1_100_000, 0);
+    }
+    assert_eq!(identify(&mut fabric, 20.0, 1_100_000), JEDEC);
+    let told: Vec<String> = fabric.findings().iter().filter(|f| f.kind == Kind::Signal).map(|f| f.text()).collect();
+    assert_eq!(told, [""; 0]);
+    // a stronger output makes the same wire ring
+    let mut fabric = flash(0.1).on(true);
+    assert_eq!(identify(&mut fabric, 80.0, 10_000_000), JEDEC);
+    assert_ne!(identify(&mut fabric, 10.0, 10_000_000), JEDEC);
+    assert!(is_told(&fabric, Kind::Signal, "U2"));
+}
+
+#[test]
+fn pull_ups_count_as_they_are_now() {
+    let mut board = Drawing::new(1.5);
+    let pins = [
+        ("GND", "GND", 0.0, -10.0),
+        ("VCC", "VCC", 0.0, -5.0),
+        ("SCL", "SCL", 0.0, 0.0),
+        ("SDA", "SDA", 0.0, 10.0),
+        ("TX", "TX", 0.0, 20.0),
+        ("RX", "TX", 50.0, 20.0),
+    ];
+    board.part("U1", "MCU", json!({}), &pins);
+    for (index, (net, y)) in [("SCL", 0.0), ("SDA", 10.0), ("TX", 20.0)].into_iter().enumerate() {
+        let pads = [("1", net, 20.0, y), ("2", "GND", 20.0, y + 3.0)];
+        board.part(&format!("C{index}"), "Capacitor", json!({ "farads": 100e-12 }), &pads);
+        board.track(net, &[(0.0, y), (20.0, y), (50.0, y)]);
+    }
+    let mut fabric = board.on(true);
+    let [scl, sda, tx, rx] = ["SCL", "SDA", "TX", "RX"].map(|role| pin(&fabric, "U1", role));
+    // the pull-ups in a processor are far too weak for this bus, one kiloohm is not
+    let mut slow = |ohms: f64| {
+        for line in [scl, sda] {
+            fabric.drive(line, 3.3, ohms);
+        }
+        fabric.advance_to(fabric.now() + 1_000_000);
+        fabric.i2c_rate(Some(scl), 400_000);
+        fabric.i2c_start(Some(scl), Some(sda), 0x3C, false);
+        fabric.i2c_stop(Some(scl));
+        is_told(&fabric, Kind::Signal, "SDA") || is_told(&fabric, Kind::Signal, "SCL")
+    };
+    assert!(!slow(1e3));
+    assert!(slow(45e3));
+    // an open output, which the other end pulls up: weakly first, then better
+    let mut heard = |ohms: f64| {
+        fabric.release(tx);
+        fabric.drive(rx, 3.3, ohms);
+        fabric.advance_to(fabric.now() + 1_000_000);
+        fabric.send_serial(tx, SerialByte::new(0x55, 115_200));
+        let events = fabric.take_events(fabric.part("U1").unwrap());
+        events.iter().find_map(|event| match event {
+            PinEvent::Serial { pin, byte, .. } if *pin == rx => Some(byte.value),
+            _ => None,
+        })
+    };
+    assert_eq!(heard(100e3), Some(0));
+    assert_eq!(heard(4.7e3), Some(0x55));
 }
 
 /// A flash chip 12 cm from its supply, with or without a capacitor beside it, and something in it that suddenly takes half an ampere.
