@@ -87,7 +87,10 @@ impl Bench {
     fn wait(&mut self, what: &str, is_so: impl Fn(&App) -> bool) {
         let start = Instant::now();
         while !is_so(self.app()) {
-            assert!(start.elapsed() < PATIENCE, "waited in vain for {what}; the app says: {:?}", self.app().notice);
+            assert!(start.elapsed() < PATIENCE, "waited in vain for {what}; the app says: {:?}; down: {:?}; at {:?}",
+                self.app().notice,
+                ["SW1", "SW2"].map(|part| self.app().now.is_closed(part)),
+                ["/BOOT0", "/BUTTON", "+3V3"].map(|net| volts(self.app(), net)));
             self.harness.step();
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -311,12 +314,14 @@ fn problems_are_marked_listed_and_visited() {
     let mut bench = Bench::new();
     bench.app_mut().tell("fault", serde_json::json!({ "fault": "short +3V3 GND" }));
     bench.wait("a problem", |app| app.now.serious().next().is_some());
+    bench.pass(300);
     bench.key(CTRL_SHIFT, Key::M);
     let message = bench.app().now.serious().next().unwrap().message.clone();
     assert!(bench.is_there(&message), "{message}");
     bench.key(Modifiers::NONE, Key::F8);
     let app = bench.app();
-    let first = app.now.serious().find(|problem| Some(&problem.message) == app.problem.as_ref()).unwrap();
+    let is_first = |problem: &&gui::live::Problem| app.problem.as_ref().is_some_and(|last| problem.is_still(last));
+    let first = app.now.serious().find(is_first).unwrap_or_else(|| panic!("{:?} is none of {:?}", app.problem, app.now.problems));
     assert_eq!(app.chosen.as_ref().map(gui::stage::Thing::name), first.parts.first().or(first.nets.first()).map(String::as_str));
     // a part that the library does not have is said to be missing
     assert!(bench.is_there("not in the library yet"));

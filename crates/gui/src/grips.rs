@@ -7,7 +7,7 @@ use crate::paint::Place;
 use crate::stage::{Done, Scene, Thing};
 use crate::theme::{self, Coat};
 use eframe::egui;
-use egui::{Color32, Key, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2};
+use egui::{Color32, Key, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, vec2};
 use serde_json::Value;
 
 /// Points around the middle of a button that a finger may miss it by.
@@ -16,22 +16,19 @@ const FINGER: f32 = 16.0;
 pub fn draw(ui: &mut Ui, place: &Place, scene: &Scene, hands: &mut Hands, back: bool, done: &mut Vec<Done>) {
     let picture = &scene.board.picture;
     let find = |name: &str| picture.find(name).map(|part| &picture.parts[part]);
-    let middles: Vec<Pos2> = scene
-        .board
-        .controls
-        .iter()
-        .filter_map(|control| find(&control.part))
-        .map(|part| place.to_screen(part.middle()))
-        .collect();
+    let on_side = scene.board.controls.iter().filter_map(|control| find(&control.part)).filter(|part| part.back == back);
+    let all: Vec<Rect> = on_side.map(|part| place.rect(part.bounds)).collect();
     for control in &scene.board.controls {
         let Some(part) = find(&control.part).filter(|part| part.back == back) else { continue };
         let own = place.rect(part.bounds);
-        let nearest = middles.iter().map(|other| other.distance(own.center())).filter(|gap| *gap > 0.5).fold(f32::MAX, f32::min);
+        let others: Vec<Rect> = all.iter().filter(|other| **other != own).copied().collect();
+        let nearest =
+            others.iter().map(|other| other.center().distance(own.center())).filter(|gap| *gap > 0.5).fold(f32::MAX, f32::min);
         // easier to hit than what is drawn, but never into the next one
         let reach = |size: f32| Vec2::splat(2.0 * size.max(FINGER.min(nearest / 2.0)));
         let small = own.width().min(own.height());
         match &control.is {
-            Grip::Button => button(ui, &control.part, own.center(), small * 0.3, reach(small * 0.4), scene, hands, done),
+            Grip::Button => button(ui, &control.part, own.center(), small * 0.3, reach(small * 0.4), &others, scene, hands, done),
             Grip::Switch(positions) => {
                 switch(ui, &control.part, own, reach(small * 0.5).max(own.size() * 0.7), positions, scene, hands, done);
             }
@@ -53,7 +50,17 @@ fn rim(coat: &Coat, response: &Response, chosen: bool) -> Stroke {
 }
 
 #[expect(clippy::too_many_arguments)]
-fn button(ui: &mut Ui, part: &str, at: Pos2, size: f32, reach: Vec2, scene: &Scene, hands: &mut Hands, done: &mut Vec<Done>) {
+fn button(
+    ui: &mut Ui,
+    part: &str,
+    at: Pos2,
+    size: f32,
+    reach: Vec2,
+    others: &[Rect],
+    scene: &Scene,
+    hands: &mut Hands,
+    done: &mut Vec<Done>,
+) {
     let (c, coat) = (theme::of(ui), scene.coat);
     let name = hand_name(scene.board, part);
     let response = ui.interact(Rect::from_center_size(at, reach), ui.scope_id().with(("hand", part)), Sense::click_and_drag());
@@ -62,9 +69,11 @@ fn button(ui: &mut Ui, part: &str, at: Pos2, size: f32, reach: Vec2, scene: &Sce
         (input.modifiers.shift, down, input.pointer.any_pressed())
     });
     let on_it = response.is_pointer_button_down_on();
-    if (on_it && begins && shift) || response.secondary_clicked() {
+    if on_it && begins && shift {
+        hands.hold_by_click(scene.link, scene.now, part);
+    } else if response.secondary_clicked() {
         hands.hold(scene.link, scene.now, part);
-    } else if !(on_it && shift) {
+    } else {
         hands.finger(scene.link, scene.now, part, Finger::Pointer, on_it && !ui.input(|input| input.pointer.secondary_down()));
     }
     hands.finger(scene.link, scene.now, part, Finger::Focus, response.has_focus() && focus_down);
@@ -94,11 +103,8 @@ fn button(ui: &mut Ui, part: &str, at: Pos2, size: f32, reach: Vec2, scene: &Sce
     {
         let text = if keep { "Let go" } else { "Hold" };
         let galley = ui.painter().layout_no_wrap(text.to_owned(), theme::small(), if keep { c.panel } else { c.ink });
-        // right below what counts as the button: neither covers the other, and the way from one to the other has no gap
-        let edge = at.y + (reach.y / 2.0).max(size * 1.35);
-        let chip_size = galley.size() + vec2(12.0, 4.0);
-        let field = Rect::from_min_size(pos2(at.x - chip_size.x / 2.0, edge + 4.0), chip_size);
-        let bridge = Rect::from_min_max(pos2(field.left(), edge), field.right_bottom());
+        let (field, bridge) =
+            beside(at, (reach.y / 2.0).max(size * 1.35), galley.size() + vec2(12.0, 4.0), others, ui.clip_rect());
         let chip = ui.interact(bridge, ui.scope_id().with(("keep", part)), Sense::click());
         chip.widget_info(|| WidgetInfo::selected(Role::Button, true, keep, format!("Keep {name} down")));
         let fill = if keep {
@@ -124,6 +130,24 @@ fn button(ui: &mut Ui, part: &str, at: Pos2, size: f32, reach: Vec2, scene: &Sce
     if !pressed {
         response.on_hover_ui(|ui| icons::hint(ui, &name, "Double-click to open"));
     }
+}
+
+/// Where the word beside a button stands, and the way to it from the button, which has no gap. Below if there is nothing, and
+/// where it covers no other control: BOOT is held to press RESET, and they are often neighbours.
+fn beside(at: Pos2, edge: f32, size: Vec2, others: &[Rect], sight: Rect) -> (Rect, Rect) {
+    let spot = |way: Vec2| {
+        let field = Rect::from_center_size(at + way * (edge + 4.0) + way * size / 2.0, size);
+        let start = Rect::from_center_size(at + way * edge, if way.x == 0.0 { vec2(size.x, 0.0) } else { vec2(0.0, size.y) });
+        (field, field.union(start))
+    };
+    let area = |rect: Rect| rect.width().max(0.0) * rect.height().max(0.0);
+    let covered = |bridge: Rect| {
+        let hidden = area(bridge) - area(bridge.intersect(sight));
+        hidden + others.iter().map(|other| area(other.intersect(bridge))).sum::<f32>()
+    };
+    let ways = [vec2(0.0, 1.0), vec2(0.0, -1.0), vec2(1.0, 0.0), vec2(-1.0, 0.0)];
+    let best = ways.into_iter().map(spot).min_by(|a, b| covered(a.1).total_cmp(&covered(b.1)));
+    best.unwrap_or_else(|| spot(ways[0]))
 }
 
 /// A slot with a knob that stands at one of its positions.
@@ -248,4 +272,30 @@ fn step(ui: &Ui) -> Option<i32> {
         let pressed = |keys: [Key; 2]| keys.iter().any(|key| input.key_pressed(*key));
         if pressed([Key::ArrowUp, Key::ArrowRight]) { Some(1) } else { pressed([Key::ArrowDown, Key::ArrowLeft]).then_some(-1) }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::pos2;
+
+    #[test]
+    fn a_button_that_is_held_does_not_cover_its_neighbour() {
+        let sight = Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 400.0));
+        let neighbour = |x: f32, y: f32| Rect::from_center_size(pos2(x, y), vec2(40.0, 24.0));
+        let at = pos2(200.0, 200.0);
+        for others in [
+            vec![],
+            vec![neighbour(200.0, 230.0)],
+            vec![neighbour(200.0, 230.0), neighbour(200.0, 170.0)],
+            vec![neighbour(245.0, 200.0), neighbour(200.0, 230.0)],
+        ] {
+            let (field, bridge) = beside(at, 14.0, vec2(48.0, 20.0), &others, sight);
+            assert!(others.iter().all(|other| !other.shrink(0.5).intersects(bridge)), "{others:?}: {bridge:?}");
+            assert!(bridge.contains_rect(field) && !bridge.contains(at));
+            assert!((bridge.distance_to_pos(at) - 14.0).abs() < 0.01, "the way starts where the button ends");
+        }
+        // at the lower edge of the window it goes up
+        assert!(beside(pos2(200.0, 390.0), 14.0, vec2(48.0, 20.0), &[], sight).0.bottom() < 390.0);
+    }
 }

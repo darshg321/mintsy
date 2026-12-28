@@ -17,7 +17,7 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
         ui.label(text);
     }
     for problem in &serious {
-        to = one(ui, board, now, problem, None, app.problem.as_ref() == Some(&problem.message)).or(to);
+        to = one(ui, board, now, problem, None, app.problem.as_ref().is_some_and(|last| problem.is_still(last))).or(to);
     }
     let notes: Vec<&Problem> =
         now.problems.iter().filter(|problem| problem.weight == Weight::Note && problem.cause.is_none()).collect();

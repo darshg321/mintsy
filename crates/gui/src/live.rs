@@ -241,6 +241,8 @@ pub struct Now {
 /// A finding, as the board reports it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Problem {
+    /// One of the kinds of findings, like "power".
+    pub kind: String,
     pub weight: Weight,
     pub message: String,
     pub parts: Vec<String>,
@@ -249,6 +251,12 @@ pub struct Problem {
     pub evidence: Vec<(String, String)>,
     /// Place in the list of the one that explains it.
     pub cause: Option<usize>,
+}
+impl Problem {
+    /// The same problem as before, though what was measured may be different by now.
+    pub fn is_still(&self, other: &Self) -> bool {
+        (&self.kind, &self.parts, &self.nets) == (&other.kind, &other.parts, &other.nets)
+    }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Weight {
@@ -401,6 +409,7 @@ fn problem(finding: &Value) -> Problem {
     };
     let evidence = finding["evidence"].as_array().into_iter().flatten();
     Problem {
+        kind: text(&finding["kind"]),
         weight,
         message: text(&finding["message"]),
         parts: texts(&finding["parts"]),

@@ -3,7 +3,7 @@ use crate::controls::Sliders;
 use crate::hands::{Finger, Hands};
 use crate::keys::{Action, Keys};
 use crate::link::{Asked, Link, Wake};
-use crate::live::{Board, Now};
+use crate::live::{Board, Now, Problem};
 use crate::palette::Palette;
 use crate::report::{Busy, Report};
 use crate::shelf::Shelf;
@@ -50,8 +50,8 @@ pub struct App {
     pub docks: Docks,
     pub keys: Keys,
     pub palette: Option<Palette>,
-    /// The problem that F8 went to last, by its sentence: the list changes while the board runs.
-    pub problem: Option<String>,
+    /// The problem that F8 went to last.
+    pub problem: Option<Problem>,
     pub theme: ThemePreference,
     /// Of text, bars and signs, on top of the system's own scale. The board only has its zoom.
     pub size: f32,
@@ -315,10 +315,10 @@ impl App {
             return self.say("Nothing is wrong so far.");
         }
         let count = serious.len() as isize;
-        let last = self.problem.as_ref().and_then(|last| serious.iter().position(|problem| problem.message == *last));
+        let last = self.problem.as_ref().and_then(|last| serious.iter().position(|problem| problem.is_still(last)));
         let next = last.map_or(if by > 0 { 0 } else { count - 1 }, |last| (last as isize + by).rem_euclid(count));
         let problem = serious[next as usize];
-        self.problem = Some(problem.message.clone());
+        self.problem = Some(problem.clone());
         let thing = problem.parts.first().map(|part| Thing::part(part)).or_else(|| problem.nets.first().cloned().map(Thing::Net));
         self.choose(thing);
     }

@@ -11,7 +11,7 @@ mod icons;
 mod keys;
 pub mod link;
 mod list;
-mod live;
+pub mod live;
 mod paint;
 mod palette;
 pub mod picture;

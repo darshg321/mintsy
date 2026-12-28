@@ -23,6 +23,9 @@ pub struct Hands {
     down: BTreeMap<String, u8>,
     /// Buttons that stay down until somebody lets them go here.
     kept: BTreeSet<String>,
+    /// The button whose click has just kept it down or let it go. The finger that did it does nothing more until it has left,
+    /// whether or not shift is still held.
+    settled: Option<String>,
     /// What a part was last told, until the board shows it.
     told: BTreeMap<String, Value>,
     asked: Vec<(String, Asked)>,
@@ -58,6 +61,12 @@ impl Hands {
 
     /// A finger is on a button, or has left it. One that is held already lets go when the finger comes up.
     pub fn finger(&mut self, link: &Link, now: &Now, part: &str, finger: Finger, on: bool) {
+        if finger == Finger::Pointer && self.settled.as_deref() == Some(part) {
+            if !on {
+                self.settled = None;
+            }
+            return;
+        }
         let before = self.down.get(part).copied().unwrap_or(0);
         let after = if on { before | finger as u8 } else { before & !(finger as u8) };
         if before == after {
@@ -73,6 +82,11 @@ impl Hands {
             }
             self.down.insert(part.to_owned(), after);
         }
+    }
+    /// The same with the mouse, whose button is still down.
+    pub fn hold_by_click(&mut self, link: &Link, now: &Now, part: &str) {
+        self.hold(link, now, part);
+        self.settled = Some(part.to_owned());
     }
     /// Keeps a button down until somebody lets it go.
     pub fn hold(&mut self, link: &Link, now: &Now, part: &str) {
