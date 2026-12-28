@@ -972,7 +972,7 @@ the mean; that is corrected, and 4 % are given as the doubt. DN024 has 19 + j1 Î
 wave: the cable of the measurement sends too. **The antenna of a module is not drawn anywhere**, so a stand-in of the same size says what the board adds; that was not compared with measurements. **Coils**: 1 % against sums
 over rings, 2 % against Mohan's formulas; a plane under the coil 1 % against its mirror image.
 
-**Figures of parts** stand in the entries under `[rules]`: `pin_pf` from data sheets, `rise_ns` of the logic families from TI's IBIS models (0.4 to 1.7 ns for CMOS, 3.2 for LS, 4.8 for LV-A), `source_nh` of regulators from the load
+**Figures of parts** stand in the entries under `[rules]`: `i2c_max_hz`, the fastest clock, which the board compares with what the master has set (SPI chips have `spi_max_hz` in their models); `pin_pf` from data sheets, `rise_ns` of the logic families from TI's IBIS models (0.4 to 1.7 ns for CMOS, 3.2 for LS, 4.8 for LV-A), `source_nh` of regulators from the load
 steps in their data sheets: 80 nH for a TLV757P, 160 ÂµH for an XC6206, whose voltage falls by half a volt for 39 mA.
 
 Not in it: coupling of more than about a third (the victim does not act back), dispersion, resonances of plane pairs, bond wires and packages beyond one inductance, shields and cases, antennas that are curved or drawn at several angles at once, chips with two
