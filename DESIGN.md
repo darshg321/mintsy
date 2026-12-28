@@ -114,8 +114,10 @@ same to the nanosecond, which `chip_tests.rs` and `pio_tests.rs` compare with a 
 
 - **A state machine** whose loop comes back to the same registers without an effect is `Parked`: it has no events until pins, flags, its FIFOs, a pin
   that it writes to or a register changes. Then `Pio::rouse` brings it to where it would be. A counter in such a loop only counts on.
-- **A core** in a loop of up to 1000 instructions is watched (`cortexm/src/idle.rs`). A round may use the bus if `Bus::came_round` says that it left it as it was:
-  a lock taken and given back, a division, the same word into a FIFO that a state machine takes out again (`rounds.rs`).
+- **A core** in a loop of up to some hundred instructions is watched (`cortexm/src/idle.rs`). A round may use the bus if `Bus::came_round` says that it left it as it
+  was: a lock taken and given back, a division, the same word into a FIFO that a state machine takes out again, a flash asked whether it is still busy (`rounds.rs`).
+  The flash itself says that its answer stays (`SpiTarget::is_same_again`). Questions that were left out are not on the wires, so the spectrum misses them; while
+  somebody records or follows the clock, none is left out.
 - **Two busy cores** keep the order of time on the bus, and only there. The core on the bench runs on in its memory until it needs the bus
   (`Bus::held_from`, `Stop::Held`), at most 100 cycles ahead, or the cores would take turns with every access.
 - An event belongs into the calendar (`Soc::set_due`) only if somebody hears it: a PWM whose pads show the average has none.
