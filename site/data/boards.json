@@ -74,7 +74,7 @@
   "alt": "Both halves of the Corne keyboard from above, each with its rows of key switches and three keys for the thumb.",
   "about": "A keyboard in two halves, each with an RP2040.",
   "runs": "Both halves run QMK. The one with the USB cable finds out that it speaks for both, asks the other over a single wire, and types what is pressed on either.",
-  "lacks": "The two knobs that one can add are not in the library. boardsim says that two of its lights drive the same wire, which is how the board is drawn.",
+  "lacks": "The two knobs that one can add are not in the library. boardsim warns that both halves sometimes drive the wire between them against each other.",
   "pace": "corne"
  },
  {
