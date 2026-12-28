@@ -226,7 +226,7 @@ impl Check<'_> {
         };
         // advice without a limit behind it: every board with a usual USB socket goes against some of it
         let is_advice = *standing == Standing::Near && limit.least.is_none() && limit.normal.is_none();
-        let verdict = if is_advice { Verdict::NotHere } else { verdict(*standing, of) };
+        let verdict = if is_advice { Verdict::NotHere } else { verdict(*standing) };
         let mut remark = Remark::new(
             words.rule,
             Area::Making,
@@ -253,12 +253,10 @@ impl Check<'_> {
     }
 }
 
-fn verdict(standing: Standing, of: Of) -> Verdict {
+fn verdict(standing: Standing) -> Verdict {
     match standing {
         Standing::Refused => Verdict::Serious,
         Standing::Risky => Verdict::Worth,
-        // solder that bridges two pins is more than a blemish
-        Standing::Poor if matches!(of, Of::MaskWeb | Of::MaskTrack) => Verdict::Worth,
         Standing::Poor | Standing::Extra | Standing::Near => Verdict::Minor,
         Standing::Fine => Verdict::Fine,
     }

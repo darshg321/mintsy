@@ -18,6 +18,7 @@ read = "2026-12-28"            # the day somebody read it
 of = "track"                   # what, from the list below
 when = { layers = "1-2", copper = "<=1" }   # only then; the first limit that fits counts
 least = 0.10                   # narrower cannot be made
+risky = 0.09                   # optional: down to here it is often made all the same; a fifth below `least` if left out
 normal = 0.15                  # narrower costs extra or needs a look by the maker
 advised = 0.20                 # narrower is made, but the maker advises more
 page = "board"

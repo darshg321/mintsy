@@ -8,6 +8,8 @@ use kicad::layout::{Bounds, Hole, Layers, NetId, Pad, Point, Shape};
 /// A hole of a via or a pad.
 struct Drilled {
     hole: Hole,
+    /// A via, or a hole in a larger pad that does what a via does.
+    is_via: bool,
     shape: Shape,
     /// Index of the pad; `None` for a via.
     pad: Option<usize>,
@@ -34,6 +36,7 @@ fn all(board: &Board) -> Vec<Drilled> {
         let nets = board.net(via.net).into_iter().collect();
         Drilled {
             hole,
+            is_via: true,
             shape: hole.shape(),
             pad: None,
             net: via.net,
@@ -45,14 +48,35 @@ fn all(board: &Board) -> Vec<Drilled> {
         let hole = pad.hole.map(|hole| Hole { plated: hole.plated && !is_without_copper(pad, &hole), ..hole })?;
         let nets = board.net(pad.net).into_iter().collect();
         let place = Place { nets, parts: vec![board.pad_name(pad)], ..Place::at(hole.at) };
-        Some(Drilled { hole, shape: hole.shape(), pad: Some(index), net: pad.net, layers: through, place })
+        let larger = larger_pad(board, index).filter(|_| hole.plated);
+        let is_via = larger.is_some();
+        Some(Drilled {
+            hole,
+            is_via,
+            shape: hole.shape(),
+            pad: Some(index),
+            net: pad.net.or(larger.and_then(|own| own.net)),
+            layers: through,
+            place,
+        })
     });
     vias.chain(pads).collect()
 }
 
-/// A hole "with plating" and no copper around it, on no net: a peg of a connector, drawn carelessly.
+/// A hole "with plating" and no copper around it to speak of, on no net: a peg of a connector, drawn carelessly.
 fn is_without_copper(pad: &Pad, hole: &Hole) -> bool {
-    hole.plated && pad.net.is_none() && ring(pad, hole) < 0.005
+    // a ring that a drill within its tolerance can cut open; with a number it is meant to be soldered
+    let least = if pad.number.is_empty() { 0.075 } else { 0.005 };
+    hole.plated && pad.net.is_none() && ring(pad, hole) < least
+}
+
+/// Vias below a chip or round a screw, drawn as pads with the number of the large pad they are in.
+fn larger_pad(board: &Board, index: usize) -> Option<&Pad> {
+    let pad = &board.layout.pads[index];
+    let own = pad.size[0].max(pad.size[1]);
+    let others = board.layout.pads_of(pad.part).iter().filter(|other| other.number == pad.number && !pad.number.is_empty());
+    let mut others = others.filter(|other| other.size[0].min(other.size[1]) > own);
+    others.find(|other| other.shapes.iter().any(|shape| shape.covers(pad.at)))
 }
 
 fn case(check: &Check, drill: f64) -> Case {
@@ -110,7 +134,8 @@ fn rings(check: &mut Check) {
     });
     let vias: Vec<Sample> = vias.collect();
     let (mut plated, mut bare, mut careless) = (Vec::new(), Vec::new(), Vec::new());
-    for pad in board.layout.pads.iter().filter(|pad| pad.layers != 0 && !pad.is_castellated) {
+    let pads = board.layout.pads.iter().enumerate().filter(|(_, pad)| pad.layers != 0 && !pad.is_castellated);
+    for (index, pad) in pads {
         let Some(hole) = pad.hole else { continue };
         let ring = ring(pad, &hole);
         let place = Place { parts: vec![board.pad_name(pad)], ..Place::at(hole.at) };
@@ -120,6 +145,9 @@ fn rings(check: &mut Check) {
         }
         // a small negative number is rounding: the hole is as large as the pad
         let sample = Sample { value: ring.max(0.0), place, case: case(check, hole.width()) };
+        if hole.plated && larger_pad(board, index).is_some() {
+            continue;
+        }
         if hole.plated {
             plated.push(sample);
         } else if ring > 0.01 {
@@ -142,7 +170,7 @@ fn next_to_each_other(check: &mut Check, holes: &[Drilled]) {
     let general = case(check, 0.0);
     let reach = |of: Of| check.reach(of, &general).unwrap_or(0.0);
     let far = reach(Of::HolesVia).max(reach(Of::HolesPad));
-    let (mut vias, mut pads) = (Vec::new(), Vec::new());
+    let (mut vias, mut pads, mut merged, mut cut) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for (index, one) in holes.iter().enumerate() {
         for other in grid.near(&one.shape.bounds, far).into_iter().filter(|other| *other > index).map(|other| &holes[other]) {
             if one.layers & other.layers == 0 {
@@ -160,12 +188,32 @@ fn next_to_each_other(check: &mut Check, holes: &[Drilled]) {
             let mut place = Place { nets: one.place.nets.clone(), ..Place::at(at) };
             place.parts = one.place.parts.iter().chain(&other.place.parts).cloned().collect();
             place.nets.extend(other.place.nets.iter().filter(|net| !one.place.nets.contains(net)).cloned());
-            let list = if one.pad.is_none() && other.pad.is_none() { &mut vias } else { &mut pads };
+            if gap <= 0.0 {
+                if one.net == other.net { &mut merged } else { &mut cut }.push(place);
+                continue;
+            }
+            // the wider wall is asked for where pins are soldered in
+            let are_pins = [one, other].iter().all(|own| own.hole.plated && !own.is_via);
+            let list = if are_pins { &mut pads } else { &mut vias };
             list.push(Sample { value: gap, place, case: general });
         }
     }
     check.judge(Of::HolesVia, vias);
     check.judge(Of::HolesPad, pads);
+    for (places, verdict, why) in [
+        (cut, Verdict::Serious, "Drilled into each other, they join two nets and can break the drill."),
+        (
+            merged,
+            Verdict::Minor,
+            "They are on one net, so nothing is lost, but the second hole can break the drill; some makers ask.",
+        ),
+    ] {
+        if !places.is_empty() {
+            let title = format!("{} pairs of holes run into each other", places.len());
+            let remark = Remark::new("holes-overlap", Area::Making, verdict, title, why);
+            check.out.push(remark.improve("Remove one of each pair.").places(places));
+        }
+    }
 }
 
 /// The wall of a hole to copper of other nets. Outside, the ring usually keeps them apart.
@@ -175,8 +223,8 @@ fn next_to_copper(check: &mut Check, holes: &[Drilled]) {
     for hole in holes {
         let (of, list) = match hole.pad {
             _ if !hole.hole.plated => (Of::HoleCopperBare, &mut bare),
-            Some(_) => (Of::HoleCopperPad, &mut pads),
-            None => (Of::HoleCopperVia, &mut vias),
+            Some(_) if !hole.is_via => (Of::HoleCopperPad, &mut pads),
+            _ => (Of::HoleCopperVia, &mut vias),
         };
         for layer in (0..check.board.layers()).filter(|layer| hole.layers & 1 << layer != 0) {
             let case = check.case(layer);
@@ -185,7 +233,10 @@ fn next_to_copper(check: &mut Check, holes: &[Drilled]) {
             let own_part = hole.pad.map(|pad| check.board.layout.pads[pad].part);
             for piece in pieces.near(layer, &hole.shape.bounds, reach).map(|index| &pieces.all[index]) {
                 let is_own = match piece.what {
-                    What::Pad(pad) => hole.pad == Some(pad) || is_same_pad(check.board, hole.pad, pad),
+                    What::Pad(pad) => {
+                        let is_ring = !hole.hole.plated && own_part == Some(check.board.layout.pads[pad].part);
+                        is_same_pad(check.board, hole.pad, pad) || is_ring && piece.shape.touches(&hole.shape, 0.01)
+                    }
                     // drawn copper without a net is part of a logo or of an antenna
                     What::Drawing(_) => piece.net.is_none(),
                     _ => false,

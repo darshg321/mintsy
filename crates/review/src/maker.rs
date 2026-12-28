@@ -40,6 +40,8 @@ pub struct Limit {
     #[serde(default)]
     pub when: When,
     pub least: Option<f64>,
+    /// Between this and `least` boards are often made at the customer's risk.
+    pub risky: Option<f64>,
     pub normal: Option<f64>,
     pub advised: Option<f64>,
     pub most: Option<f64>,
@@ -228,7 +230,10 @@ impl Limit {
         let under = |limit: Option<f64>| limit.filter(|limit| value < limit - SLACK);
         let over = |limit: Option<f64>| limit.filter(|limit| value > limit + SLACK);
         if let Some(limit) = under(self.least).or(over(self.most)) {
-            let is_little = (value - limit).abs() <= RESERVE * limit;
+            let is_little = match self.risky.filter(|_| value < limit) {
+                Some(floor) => value >= floor - SLACK,
+                None => (value - limit).abs() <= RESERVE * limit + SLACK,
+            };
             return (if is_little && last == Standing::Refused { Standing::Risky } else { last }, Some(limit));
         }
         if let Some(limit) = under(self.normal).or(over(self.normal_most)) {
@@ -376,7 +381,11 @@ impl Maker {
                 bail!("the limit of {:?} has no number", limit.of);
             }
             let rises = |low: Option<f64>, high: Option<f64>| low.zip(high).is_none_or(|(low, high)| low <= high);
-            if !rises(limit.least, limit.normal) || !rises(limit.normal, limit.advised) || !rises(limit.normal_most, limit.most) {
+            if !rises(limit.risky, limit.least)
+                || !rises(limit.least, limit.normal)
+                || !rises(limit.normal, limit.advised)
+                || !rises(limit.normal_most, limit.most)
+            {
                 bail!("the numbers of the limit of {:?} are in the wrong order", limit.of);
             }
         }

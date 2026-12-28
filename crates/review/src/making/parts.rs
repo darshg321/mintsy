@@ -40,6 +40,9 @@ pub fn place(board: &Board, index: usize) -> Place {
     Place { layer: board.side_name(usize::from(part.back)).into(), parts: vec![board.part_name(part)], ..Place::at(part.at) }
 }
 
+/// Air between a part and its courtyard.
+const AIR: f64 = 0.25;
+
 fn courtyards(check: &mut Check) {
     let board = check.board;
     let mut missing = Vec::new();
@@ -57,20 +60,44 @@ fn courtyards(check: &mut Check) {
     for (index, (part, side, shape)) in areas.iter().enumerate() {
         for other in grid.near(&shape.bounds, 0.0).into_iter().filter(|other| *other > index) {
             let (other_part, other_side, other_shape) = &areas[other];
-            if part != other_part && side == other_side && overlap(shape, other_shape) {
-                let mut place_ = place(board, *part);
-                place_.parts.extend(place(board, *other_part).parts);
-                overlaps.push(place_);
+            if part == other_part || side != other_side {
+                continue;
+            }
+            let depth = overlap(shape, other_shape);
+            if depth > 0.01 {
+                let names = place(board, *part).parts.into_iter().chain(place(board, *other_part).parts).collect();
+                overlaps.push((
+                    depth,
+                    [*part, *other_part],
+                    Place { value: Some(round(depth)), parts: names, ..place(board, *part) },
+                ));
             }
         }
     }
-    if !overlaps.is_empty() {
-        let title = format!("{} pairs of parts claim the same place", overlaps.len());
-        let why = "Their courtyards overlap: the parts may collide, or one cannot be soldered or removed without the other.";
-        let remark = Remark::new("parts-overlap", Area::Assembly, Verdict::Worth, title, why).sure(Sure::Likely, Basis::Drawing);
+    overlaps.sort_by(|a, b| b.0.total_cmp(&a.0));
+    bodies(check, &overlaps);
+    let overlaps: Vec<(f64, Place)> = overlaps.into_iter().map(|(depth, _, place)| (depth, place)).collect();
+    if let Some((worst, _)) = overlaps.first() {
+        let (worst, all) = (round(*worst), overlaps.len());
+        // both courtyards end a quarter of a millimetre outside of their parts
+        let deep = overlaps.iter().filter(|(depth, _)| *depth > 2.0 * AIR).count();
+        let (verdict, title, why) = if deep > 0 {
+            let why = "Their courtyards overlap by more than the air that is in them: hard to solder or to remove one without the other, or \
+                       no room for its plug.";
+            (Verdict::Minor, format!("{deep} pairs of parts stand in each other's way"), why)
+        } else {
+            let why = "Their courtyards overlap, but by less than the air that is in them.";
+            (Verdict::NotHere, format!("{all} pairs of courtyards overlap a little"), why)
+        };
+        let kept = if deep > 0 { deep } else { all };
+        let remark = Remark::new("parts-overlap", Area::Assembly, verdict, title, why)
+            .found("deepest overlap", worst, "mm")
+            .counts("air in both courtyards together", 2.0 * AIR, "mm")
+            .sure(Sure::Likely, Basis::Drawing)
+            .source("IPC-7351B, courtyards of density level B: 0.25 mm around the part");
         let remark =
-            remark.source("IPC-7351B, courtyards").improve("Move them apart, unless one is meant to sit over the other.");
-        check.out.push(remark.places(overlaps));
+            if deep > 0 { remark.improve("Move them apart, unless one is meant to sit over the other.") } else { remark };
+        check.out.push(remark.places(overlaps.into_iter().take(kept).map(|(_, place)| place).collect()));
     }
     if !missing.is_empty() {
         let title = format!("{} parts have no courtyard", missing.len());
@@ -80,27 +107,66 @@ fn courtyards(check: &mut Check) {
     }
 }
 
-/// Whether two areas share more than an edge: parts put side by side on purpose touch.
-fn overlap(one: &Shape, other: &Shape) -> bool {
-    const MARGIN: f64 = 0.01;
-    let is_inside = |of: &Shape, by: &Shape| of.points().iter().any(|p| by.depth(*p) > MARGIN);
-    one.touches(other, 0.0) && (is_inside(one, other) || is_inside(other, one) || cross(one, other, MARGIN))
+/// The outline of a part's body as its footprint draws it for assembly.
+fn body(board: &Board, index: usize) -> Option<Shape> {
+    let on = Sheet::Fab(usize::from(board.layout.parts[index].back));
+    let drawn = board.drawn_on(on).filter(|(_, drawn)| drawn.part == Some(index)).map(|(_, drawn)| drawn.shape.bounds);
+    let bounds = drawn.reduce(Bounds::joined)?;
+    let (a, b) = (bounds.min, bounds.max);
+    Some(Shape::polygon(vec![a, Point::new(b.x, a.y), b, Point::new(a.x, b.y)], 0.0))
 }
 
-/// Edges that cross in the middle, as of two bars laid crosswise or of two equal areas moved a little.
-fn cross(one: &Shape, other: &Shape, margin: f64) -> bool {
-    let edges = |shape: &Shape| -> Vec<(Point, Point)> {
-        let points = shape.points();
-        points.iter().copied().zip(points.iter().copied().cycle().skip(1)).collect()
+/// Pairs whose bodies meet, not only the air around them. Only for parts that stand straight, whose box is their body.
+fn bodies(check: &mut Check, overlaps: &[(f64, [usize; 2], Place)]) {
+    let board = check.board;
+    let is_straight = |index: usize| board.layout.parts[index].degrees.rem_euclid(90.0).abs() < 0.1;
+    let mut hits: Vec<Place> = Vec::new();
+    for (_, [one, other], place) in overlaps.iter().filter(|(_, pair, _)| pair.iter().all(|index| is_straight(*index))) {
+        let (Some(a), Some(b)) = (body(board, *one), body(board, *other)) else { continue };
+        let depth = overlap(&a, &b);
+        // one inside the other is a part below a display or a module, and meant
+        let is_inside = |a: &Shape, b: &Shape| a.points().iter().all(|p| b.depth(*p) > 0.0);
+        if depth > 0.1 && !is_inside(&a, &b) && !is_inside(&b, &a) {
+            hits.push(Place { value: Some(round(depth)), ..place.clone() });
+        }
+    }
+    if hits.is_empty() {
+        return;
+    }
+    hits.sort_by(|a, b| b.value.unwrap_or(0.0).total_cmp(&a.value.unwrap_or(0.0)));
+    let title = format!("The bodies of {} pairs of parts overlap", hits.len());
+    let why = "As their footprints draw them, both cannot be there, unless one is lower and fits below the other.";
+    let remark = Remark::new("bodies-overlap", Area::Assembly, Verdict::Worth, title, why)
+        .found("deepest overlap", hits[0].value.unwrap_or(0.0), "mm")
+        .sure(Sure::Likely, Basis::Drawing)
+        .source("the outlines on the Fab layers of the footprints")
+        .improve("Move them apart, or make sure that one fits below the other.");
+    check.out.push(remark.places(hits));
+}
+
+/// How deep two areas reach into each other, in millimetres. 0 for parts put side by side.
+fn overlap(one: &Shape, other: &Shape) -> f64 {
+    /// Points along the edges are tried this far apart.
+    const STEP: f64 = 0.1;
+    if !one.touches(other, 0.0) {
+        return 0.0;
+    }
+    let deepest = |of: &Shape, by: &Shape| {
+        let corners = of.points();
+        let mut most = 0.0_f64;
+        for (a, b) in corners.iter().zip(corners.iter().cycle().skip(1)) {
+            let steps = (a.distance(*b) / STEP).ceil().clamp(1.0, 400.0) as u32;
+            for step in 0..steps {
+                let share = f64::from(step) / f64::from(steps);
+                let p = Point::new(a.x + (b.x - a.x) * share, a.y + (b.y - a.y) * share);
+                if by.bounds.overlaps(&Bounds { min: p, max: p }, 0.0) {
+                    most = most.max(by.depth(p));
+                }
+            }
+        }
+        most
     };
-    let side =
-        |(a, b): (Point, Point), p: Point| ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / a.distance(b).max(1e-9);
-    let is_cut = |edge: (Point, Point), by: (Point, Point)| {
-        let (from, to) = (side(edge, by.0), side(edge, by.1));
-        from.min(to) < -margin && from.max(to) > margin
-    };
-    let others = edges(other);
-    edges(one).into_iter().any(|edge| others.iter().any(|by| is_cut(edge, *by) && is_cut(*by, edge)))
+    deepest(one, other).max(deepest(other, one))
 }
 
 /// Words in the names of footprints and the kind they mean in a maker's table of distances.

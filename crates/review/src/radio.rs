@@ -48,7 +48,6 @@ fn at_the_edge(board: &Board, antenna: &Antenna, out: &mut Vec<Remark>) {
     let Some(line) = board.layout.outline.first() else { return };
     let ground = Shape::polygon(line.clone(), 0.0);
     let Some(bounds) = antenna.clear.iter().map(|shape| shape.bounds).reduce(Bounds::joined) else { return };
-    let middle = bounds.min.middle(bounds.max);
     // copper of others within the distance that the antenna wants free
     let mut near: Option<(f64, Place)> = None;
     let around = Bounds {
@@ -73,12 +72,20 @@ fn at_the_edge(board: &Board, antenna: &Antenna, out: &mut Vec<Remark>) {
         }
     }
     let name = board.part_name(&board.layout.parts[antenna.part]);
-    let beyond = -ground.depth(middle);
-    let over = beyond >= -(bounds.max.x - bounds.min.x).min(bounds.max.y - bounds.min.y) / 2.0 - 0.5;
+    // how much of the area the antenna wants free lies over the board at all
+    let steps = (0..10).flat_map(|x| (0..10).map(move |y| (f64::from(x) + 0.5, f64::from(y) + 0.5)));
+    let (width, height) = (bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y);
+    let spots = steps.map(|(x, y)| Point::new(bounds.min.x + width * x / 10.0, bounds.min.y + height * y / 10.0));
+    let inside = spots.filter(|spot| ground.covers(*spot)).count();
     let source =
         "Espressif, ESP hardware design guidelines, PCB layout: antenna at or over the edge, 15 mm clear in all directions";
     let remark = match near {
-        Some((gap, place)) if gap < 5.0 && !over => {
+        _ if inside <= 20 => {
+            let why = "The area it wants free lies beyond the edge of the board, which is the best place for it.";
+            Remark::new("antenna-clear", Area::Radio, Verdict::Fine, format!("The antenna of {name} looks over the edge"), why)
+                .found("its free area over the board", inside as f64, "%")
+        }
+        Some((gap, place)) if gap < 5.0 && inside > 80 => {
             let why = "Copper this near takes part of the antenna's field and shifts its frequency; range suffers first.";
             Remark::new("antenna-clear", Area::Radio, Verdict::Worth, format!("Copper near the antenna of {name}"), why)
                 .found("nearest copper", (gap * 10.0).round() / 10.0, "mm")

@@ -77,10 +77,12 @@ fn screws(board: &Board, out: &mut Vec<Remark>) {
             for piece in board.pieces.near(layer, &head.bounds, 0.0).map(|index| &board.pieces.all[index]) {
                 let crate::pieces::What::Pad(other) = piece.what else { continue };
                 let other_pad = &board.layout.pads[other];
-                if other == index || other_pad.part == pad.part || !piece.shape.touches(&head, 0.0) {
+                // a mark for the machine may be covered
+                let is_used = other_pad.net.is_some_and(|net| board.circuit.nets[net].pads.len() > 1);
+                if other == index || other_pad.part == pad.part || !is_used || !piece.shape.touches(&head, 0.0) {
                     continue;
                 }
-                worst = worst.max(piece.shape.gap(&head, 1.0).map_or(0.0, |_| hole.width() * 1.9));
+                worst = worst.max(hole.width() * 1.9);
                 let place = Place {
                     layer: board.layer_name(layer),
                     parts: vec![board.pad_name(other_pad), board.part_name(part)],

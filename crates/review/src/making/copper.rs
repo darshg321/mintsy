@@ -1,6 +1,7 @@
 //! Widths of copper and gaps between nets.
 use super::{Check, Sample};
-use crate::maker::Of;
+use crate::circuit::Role;
+use crate::maker::{Of, Standing};
 use crate::pieces::{Piece, What};
 use crate::{Area, Place, Remark, Sure, Verdict};
 use kicad::layout::{Point, Shape};
@@ -22,8 +23,16 @@ pub fn look(check: &mut Check) {
         let remark = remark.sure(Sure::Likely, crate::Basis::Drawing).source("the board file").places(touching);
         check.out.push(remark);
     }
-    let edge = edge(check);
+    let (edge, areas) = edge(check);
     check.judge(Of::Edge, edge);
+    if let Some((gap, _)) = areas.first() {
+        let title = format!("Copper areas and ground come closer to the edge than {} asks", check.maker.name);
+        let why = "Makers take areas back from the edge themselves. Where an area is narrow there, look at what is left of it.";
+        let remark =
+            Remark::new("area-edge", Area::Making, Verdict::Minor, title, why).found("nearest area", super::round(*gap), "mm");
+        let remark = remark.improve("Set the clearance to the edge in Board Setup and fill the zones again.");
+        check.out.push(remark.places(areas.into_iter().map(|(_, place)| place).collect()));
+    }
 }
 
 fn tracks(check: &Check) -> Vec<Sample> {
@@ -98,9 +107,10 @@ fn gaps(check: &Check) -> (Vec<Sample>, Vec<Sample>, Vec<Place>) {
 }
 
 /// Copper to the edge of the board. Pads that reach over the edge are meant to: half holes and edge connectors.
-fn edge(check: &Check) -> Vec<Sample> {
+/// Areas are apart, because a maker can move their border.
+fn edge(check: &Check) -> (Vec<Sample>, Vec<(f64, Place)>) {
     let board = check.board;
-    let mut samples = Vec::new();
+    let (mut samples, mut areas) = (Vec::new(), Vec::new());
     for line in &board.layout.outline {
         let edge = Shape::stroke(line.clone(), 0.0);
         for layer in 0..board.layers() {
@@ -112,15 +122,21 @@ fn edge(check: &Check) -> Vec<Sample> {
                 let Some((gap, at)) = piece.shape.gap(&edge, reach).filter(|_| !is_part_of_edge) else { continue };
                 let nets = board.net(piece.net).into_iter().collect();
                 let parts = owner(check, piece);
-                samples.push(Sample {
-                    value: gap,
-                    place: Place { layer: board.layer_name(layer), nets, parts, ..Place::at(at) },
-                    case,
-                });
+                let place = Place { layer: board.layer_name(layer), nets, parts, ..Place::at(at) };
+                // a burr of ground at the edge, or of a logo, joins nothing that matters
+                let is_harmless = matches!(piece.what, What::Zone(_))
+                    || board.circuit.role(piece.net) == Some(Role::Ground)
+                    || piece.net.is_none() && matches!(piece.what, What::Drawing(_));
+                if !is_harmless {
+                    samples.push(Sample { value: gap, place, case });
+                } else if check.limit(Of::Edge, &case).is_some_and(|limit| limit.judge(gap).0 >= Standing::Risky) {
+                    areas.push((gap, Place { value: Some(super::round(gap)), ..place }));
+                }
             }
         }
     }
-    samples
+    areas.sort_by(|a, b| a.0.total_cmp(&b.0));
+    (samples, areas)
 }
 
 fn is_at_edge(check: &Check, pad: usize, edge: &Shape) -> bool {

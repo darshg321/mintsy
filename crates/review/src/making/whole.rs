@@ -10,6 +10,7 @@ pub fn look(check: &mut Check) {
     let one = |value: f64| vec![Sample { value, place: Place::default(), case }];
     check.judge(Of::Layers, one(board.layers() as f64));
     outline(check);
+    small_gaps(check);
     if let Some([short, long]) = board.sides() {
         check.judge(Of::BoardSideShort, one(short));
         check.judge(Of::BoardSideLong, one(long));
@@ -42,6 +43,16 @@ fn outline(check: &mut Check) {
         let why = "The maker mills along closed lines; what a loose line means is a guess.";
         let remark = Remark::new("open-outline", Area::Making, verdict, "Lines on the edge layer do not close", why);
         check.out.push(remark.improve("Close the outline, or move the line to another layer.").places(places));
+    }
+}
+
+/// Ends that miss each other by a hair.
+fn small_gaps(check: &mut Check) {
+    if check.board.layout.nearly_closed > 0 {
+        let title = "The edge of the board has gaps of up to 0.25 mm";
+        let why = "KiCad calls such an outline malformed. Makers usually close it, some ask first.";
+        let remark = Remark::new("outline-gaps", Area::Making, Verdict::Minor, title, why);
+        check.out.push(remark.improve("Let the lines end on each other: KiCad's tool Heal Shapes does it."));
     }
 }
 

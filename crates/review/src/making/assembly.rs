@@ -200,8 +200,8 @@ fn fiducials(check: &mut Check, needs: &Needs) {
     check.out.push(remark);
 }
 
-/// A joint that misses more than this share of its solder can be seen to lack it.
-const LACK: f64 = 0.33;
+/// A joint that may lose more than this share of its solder comes out thin.
+const LACK: f64 = 0.5;
 /// The large pad below a chip holds and cools; half of it may stay without solder (IPC-7093), so it can spare this much.
 const LACK_BELOW: f64 = 1.0;
 

@@ -36,6 +36,8 @@ title = "Multi-layer laminated structure"
 url = "https://www.pcbway.com/multi-layer-laminated-structure.html"
 read = "2026-12-28"
 
+# `risky` is not on the pages. It is what the tolerances on them leave: holes sit within 0.075 mm, the mill holds 0.1 mm.
+
 # ---------------------------------------------------------------- the board as a whole
 
 [[limit]]
@@ -223,6 +225,7 @@ quote = "copper thickness 105um | ≥10/12 mil | ≥8/10 mil | | <6/9 mil"
 [[limit]]
 of = "edge"
 least = 0.20
+risky = 0.1
 normal = 0.25
 page = "board"
 quote = "Line to board edge distance | CNC milling | 0.25mm | 0.20mm | <0.20mm"
@@ -271,6 +274,7 @@ quote = "copper thickness 105um | via hole | ≥8mil | ≥6mil | <6 mil"
 of = "ring_pad"
 when = { copper = "<=1" }
 least = 0.15
+risky = 0.075
 normal = 0.203
 page = "board"
 quote = "Min width for Annular Ring is 0.15mm(6mil)."

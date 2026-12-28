@@ -44,6 +44,8 @@ title = "Controlled Impedance PCB Parameters and Stackup"
 url = "https://jlcpcb.com/impedance"
 read = "2026-12-28"
 
+# `risky` is not on the pages. It is what the tolerances on them leave: holes sit within 0.075 mm, the mill holds 0.1 mm.
+
 # ---------------------------------------------------------------- the board as a whole
 
 [[limit]]
@@ -244,6 +246,7 @@ note = "It limits the solder paste and the mask between the pads, not the etchin
 [[limit]]
 of = "edge"
 least = 0.2
+risky = 0.1
 page = "board"
 quote = "Copper clearance from routed board edges: ≧0.2 mm"
 
@@ -297,6 +300,7 @@ quote = "Via diameter should be 0.1mm(0.15mm preferred) larger than Via hole siz
 of = "ring_pad"
 when = { layers = "1-2", copper = "<=1" }
 least = 0.18
+risky = 0.075
 advised = 0.25
 page = "board"
 quote = "1 oz: Recommended 0.25 mm or above; absolute minimum 0.18 mm"
@@ -305,6 +309,7 @@ quote = "1 oz: Recommended 0.25 mm or above; absolute minimum 0.18 mm"
 of = "ring_pad"
 when = { layers = ">=3", copper = "<=1" }
 least = 0.15
+risky = 0.075
 advised = 0.20
 page = "board"
 quote = "1 oz: Recommended 0.20 mm or above; absolute minimum 0.15 mm"
@@ -372,6 +377,7 @@ quote = "Pad Hole-to-Hole Spacing | 0.45mm"
 of = "hole_copper_via"
 when = { side = "inner" }
 least = 0.2
+risky = 0.15
 page = "board"
 quote = "Inner layer via hole to copper clearance | 0.2mm"
 
@@ -379,6 +385,7 @@ quote = "Inner layer via hole to copper clearance | 0.2mm"
 of = "hole_copper_via"
 when = { side = "outer" }
 least = 0.2
+risky = 0.15
 page = "board"
 quote = "Via hole to Track | 0.2mm"
 
@@ -393,6 +400,7 @@ quote = "Inner layer PTH pad hole to copper clearance | 0.3mm"
 of = "hole_copper_pad"
 when = { side = "outer" }
 least = 0.28
+risky = 0.2
 advised = 0.35
 page = "board"
 quote = "0.35mm is recommended, minimum 0.28mm"
@@ -400,6 +408,7 @@ quote = "0.35mm is recommended, minimum 0.28mm"
 [[limit]]
 of = "hole_copper_bare"
 least = 0.2
+risky = 0.15
 page = "board"
 quote = "NPTH to Track | 0.2mm"
 

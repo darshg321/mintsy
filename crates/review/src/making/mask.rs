@@ -1,8 +1,8 @@
 //! The mask and the print.
 use super::{Check, Sample, copper};
-use crate::Place;
 use crate::maker::Of;
 use crate::pieces::{Grid, What};
+use crate::{Area, Place, Remark, Verdict};
 use kicad::layout::{NetId, Pad, Shape, Sheet, TextKind};
 
 /// Lines of print below this width in millimetres may not show at all.
@@ -82,7 +82,7 @@ fn is_unused(opening: &Opening) -> bool {
 
 /// Copper of another net that an opening nearly or really lays bare.
 fn next_to_copper(check: &mut Check, sides: &[Vec<Opening>; 2]) {
-    let mut samples = Vec::new();
+    let (mut samples, mut bared) = (Vec::new(), Vec::new());
     let pieces = &check.board.pieces;
     for (side, openings) in sides.iter().enumerate() {
         let layer = check.board.side_layer(side);
@@ -100,9 +100,19 @@ fn next_to_copper(check: &mut Check, sides: &[Vec<Opening>; 2]) {
                 let mut place = copper::between(check, piece, piece, at);
                 place.nets = [opening.net, piece.net].into_iter().filter_map(|net| check.board.net(net)).collect();
                 place.parts = opening.pad.iter().map(|(_, pad)| check.board.pad_name(pad)).collect();
-                samples.push(Sample { value: (gap - opening.margin).max(0.0), place, case });
+                if gap - opening.margin < -0.005 {
+                    bared.push(place);
+                } else {
+                    samples.push(Sample { value: (gap - opening.margin).max(0.0), place, case });
+                }
             }
         }
+    }
+    if !bared.is_empty() {
+        let title = format!("{} openings in the mask lay copper of another net bare", bared.len());
+        let why = "Solder can run from the pad onto it; what is bare beside a soldered pad is a short waiting to happen.";
+        let remark = Remark::new("mask-bares-copper", Area::Making, Verdict::Worth, title, why);
+        check.out.push(remark.improve("Make the openings smaller, or move the copper away.").places(bared));
     }
     check.judge(Of::MaskTrack, samples);
 }
