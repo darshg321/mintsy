@@ -48,7 +48,7 @@ ioin = ["ENN", "", "MS1", "MS2", "DIAG", "", "PDN_UART", "STEP", "1", "DIR"] # t
 footprint = ["*QFN-28*", "*TQFN-28*"]
 page = 9
 source = "section 2.2; the pad under the chip is ground"
-quote = ["OB2 1 Motor coil B output 2", "GND 3, 18", "DIAG 11", "INDEX 12"]
+quote = ["ENN 2", "GND 3, 18", "DIAG 11", "INDEX 12"]
 pads = { 1 = "OB2", 2 = "ENN", 3 = "GND", 4 = "CPO", 5 = "CPI", 6 = "VCP", 7 = "NC", 8 = "5VOUT", 9 = "MS1", 10 = "MS2", 11 = "DIAG", 12 = "INDEX", 13 = "CLK", 14 = "PDN_UART", 15 = "VCC_IO", 16 = "STEP", 17 = "VREF", 18 = "GND", 19 = "DIR", 20 = "NC", 21 = "OA2", 22 = "VS", 23 = "BRA", 24 = "OA1", 25 = "NC", 26 = "OB1", 27 = "BRB", 28 = "VS", 29 = "GND", "EP" = "GND" }
 
 [[match]]

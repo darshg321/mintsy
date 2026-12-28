@@ -33,8 +33,9 @@ const COOLING_NS: Ns = 100 * MS;
 /// The supply hears of a new current so often, and when it has changed by this share.
 const SUPPLY_NS: Ns = 10 * MS;
 const SUPPLY_SHARE: f64 = 0.03;
-/// Current with which the sense resistors are measured at power-on.
-const PROBE_AMPS: f64 = 0.01;
+/// With this voltage behind this resistance the sense resistors are measured at power-on.
+const PROBE_VOLTS: f64 = 1.0;
+const PROBE_OHMS: f64 = 100.0;
 /// More than this at a sense pin is no sense resistor.
 const NO_SENSE_OHMS: f64 = 20.0;
 /// "standstill indicator: 2^20 clocks after the last step pulse", section 5.5.3.
@@ -529,7 +530,8 @@ impl Tmc22xx {
     fn begin(&mut self, ctx: &mut Ctx) {
         for (ohms, pin) in self.sense_ohms.iter_mut().zip(self.pins.sense) {
             let Some(pin) = pin else { continue };
-            *ohms = ctx.volts(pin).map_or(f64::INFINITY, |volts| volts / PROBE_AMPS);
+            let volts = ctx.volts(pin).unwrap_or(PROBE_VOLTS);
+            *ohms = PROBE_OHMS * volts / (PROBE_VOLTS - volts).max(1e-9);
             ctx.release(pin);
         }
         if self.sense_ohms.iter().any(|ohms| *ohms >= NO_SENSE_OHMS) {
@@ -628,7 +630,7 @@ impl Part for Tmc22xx {
         }
         self.hold_reference(ctx);
         for pin in self.pins.sense.into_iter().flatten() {
-            ctx.inject(pin, PROBE_AMPS);
+            ctx.drive(pin, PROBE_VOLTS, PROBE_OHMS);
         }
         for pin in [self.pins.diag, self.pins.index].into_iter().flatten() {
             ctx.drive_logic(pin, false);

@@ -35,7 +35,7 @@ sense_volts = { value = 0.325, page = 78, source = "sense resistor voltage level
 sense_volts_high = { value = 0.18, page = 78, source = "sense resistor voltage levels, vsense=1", quote = "VSRTH vsense=1 180 mV" }
 sense_extra_ohms = { value = 0.02, page = 78, source = "sense resistor voltage levels", quote = "RBRxy 20 mΩ" }
 loss_ohms = { value = 0.7, page = 80, source = "thermal characteristics", quote = "Typical power dissipation PD StealthChop or SpreadCycle, 1.0A RMS 1.4 W", derived = "1.4 W / (1.0 A * 1.414)^2; the 2.8 W at 1.4 A of the same table give the same" }
-kelvin_per_watt = { value = 30, page = 80, source = "thermal characteristics, board with four layers", quote = "Thermal resistance junction to RTMJA Dual signal and two internal power" }
+kelvin_per_watt = { value = 30, page = 80, source = "thermal characteristics, board with four layers", quote = "A thermal resistance of 30K/W for a typical board" }
 microsteps = { value = [8, 32, 64, 16], page = 14, source = "section 3.4, by MS2 and MS1", quote = ["GND GND 8 microsteps", "GND VCC_IO 32 microsteps", "VCC_IO GND 64 microsteps", "VCC_IO VCC_IO 16 microsteps"] }
 version = { value = 0x21, page = 25, source = "table 5.1, IOIN", quote = "VERSION: 0x21=first version of the IC" }
 
@@ -46,7 +46,7 @@ ioin = ["ENN", "", "MS1", "MS2", "DIAG", "", "PDN_UART", "STEP", "SPREAD", "DIR"
 footprint = ["*QFN-28*", "*TQFN-28*"]
 page = 9
 source = "section 2.2; the pad under the chip is ground"
-quote = ["OB2 1 Motor coil B output 2", "GND 3, 18", "5VOUT 8", "DIAG 11", "INDEX 12"]
+quote = ["ENN 2", "GND 3, 18", "5VOUT 8", "DIAG 11", "INDEX 12"]
 pads = { 1 = "OB2", 2 = "ENN", 3 = "GND", 4 = "CPO", 5 = "CPI", 6 = "VCP", 7 = "SPREAD", 8 = "5VOUT", 9 = "MS1", 10 = "MS2", 11 = "DIAG", 12 = "INDEX", 13 = "CLK", 14 = "PDN_UART", 15 = "VCC_IO", 16 = "STEP", 17 = "VREF", 18 = "GND", 19 = "DIR", 20 = "STDBY", 21 = "OA2", 22 = "VS", 23 = "BRA", 24 = "OA1", 25 = "NC", 26 = "OB1", 27 = "BRB", 28 = "VS", 29 = "GND", "EP" = "GND" }
 
 [[match]]

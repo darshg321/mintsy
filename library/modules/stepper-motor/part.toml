@@ -21,4 +21,6 @@ amps = { value = 1.68, page = 1, source = "specifications, both coils on", quote
 ohms = { value = 1.65, page = 1, source = "specifications, at 25 °C", quote = "Resistance Per Phase ( ±10% Ω) 1.65" }
 henry = { value = 0.0032, page = 1, source = "specifications", quote = "Inductance Per Phase ( ±20% mH) 3.2" }
 holding_nm = { value = 0.36, page = 1, source = "specifications", quote = "Holding torque(N.cm) 36" }
-rotor_gcm2 = { value = 54, page = 1, source = "specifications", quote = "Rotor Inertia(g.cm" }
+
+[params]
+rotor_gcm2 = 54 # not in the data sheet: what makers give for a motor of this size
