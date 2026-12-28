@@ -359,6 +359,19 @@ fn the_input_capacitor_of_a_converter() {
     assert!(open.not_judged.iter().any(|line| line.contains("how much U1 switches is not known")), "{:?}", open.not_judged);
 }
 
+/// Two supplies that feed each other through a switch: the current is counted once, however long the way round is.
+#[test]
+fn supplies_that_feed_each_other() {
+    let second = |text: String| text.replace("(net 2 \"A\")", "(net 20 \"VBAT\")");
+    let switch =
+        |name: &str, x: f64| second(part(name, "Package:SOT-23", (x, 20.0), &["+5V", "A"])).replace("bidirectional", "power_out");
+    let items = r#"(net 20 "VBAT")"#.to_owned() + &unknown() + &switch("Q1", 20.0) + &switch("Q2", 40.0);
+    let mut own = board(&items);
+    own.circuit.known.insert("U1".into(), taking(0.5));
+    let review = judge(&own);
+    assert!(review.counted.iter().all(|own| own.amps < 0.51), "{:?}", review.counted);
+}
+
 /// The coil of a converter stands where its chip is said to take the current: that is one current, not two.
 #[test]
 fn a_measured_current_is_not_counted_twice() {
@@ -484,9 +497,11 @@ fn a_run_beats_the_estimate() {
     let quiet = seen(0.3, false, 0.05, 20.0);
     let all = |review: &Review| ["crosstalk", "supply-dip", "radiated"].map(|rule| verdict(review, rule).unwrap());
     assert_eq!(all(&quiet), [Verdict::NotHere, Verdict::Fine, Verdict::Fine]);
-    let loud = seen(1.8, true, 0.6, 45.0);
+    let loud = seen(1.8, true, 0.6, 50.0);
     assert_eq!(all(&loud), [Verdict::Serious, Verdict::Worth, Verdict::Worth]);
     let crosstalk = loud.remarks.iter().find(|remark| remark.rule == "crosstalk").unwrap();
     assert_eq!((crosstalk.basis, crosstalk.places[0].parts[0].as_str()), (crate::Basis::Run, "U1.1"));
-    assert_eq!(verdict(&seen(0.3, false, 0.05, 36.0), "radiated"), Some(Verdict::Minor), "within what is not known");
+    for level in [36.0, 44.0] {
+        assert_eq!(verdict(&seen(0.3, false, 0.05, level), "radiated"), Some(Verdict::Minor), "within what is not known");
+    }
 }

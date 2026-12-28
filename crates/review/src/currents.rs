@@ -18,7 +18,7 @@ const FEW_PINS: usize = 2;
 const EFFICIENCY: f64 = 0.85;
 /// Less than this is no reading.
 const NOTHING: f64 = 1e-5;
-/// A supply behind more regulators than this goes round in a circle.
+/// Nobody puts more regulators behind each other.
 const DEEP: usize = 6;
 
 /// A current that nobody knows, and what the copper to it can carry.
@@ -36,6 +36,22 @@ pub struct Open {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub carries: Option<f64>,
     pub until: &'static str,
+}
+
+/// A supply with the currents that were counted there.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Counted {
+    pub net: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub volts: Option<f64>,
+    pub amps: f64,
+    /// The pad where it comes from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// Who takes how much, the largest first; regulators with what they pass on.
+    pub parts: Vec<(String, f64)>,
+    /// Whether the currents of all parts are known.
+    pub is_complete: bool,
 }
 
 /// What the parts on a supply take.
@@ -70,20 +86,29 @@ enum Takes {
 impl Numbers<'_> {
     /// What the parts on a supply take, with what flows on through regulators, coils and beads to other supplies.
     pub fn demand(&self, net: NetId) -> Rc<Demand> {
-        self.demand_within(net, 0)
+        self.demand_within(net, &mut Vec::new()).0
     }
 
-    fn demand_within(&self, net: NetId, depth: usize) -> Rc<Demand> {
+    /// `on_the_way`: supplies that this one feeds in the end. One that is fed by a supply that it feeds itself, through a switch or two diodes,
+    /// is left out there, and what was found on such a way is not kept. The second value says whether that has happened.
+    fn demand_within(&self, net: NetId, on_the_way: &mut Vec<NetId>) -> (Rc<Demand>, bool) {
         if let Some(own) = self.demands.borrow().get(&net) {
-            return own.clone();
+            return (own.clone(), false);
         }
+        let mut is_cut = false;
+        on_the_way.push(net);
         let mut demand = self.chips(net);
-        if depth < DEEP {
+        if on_the_way.len() < DEEP {
             for (fed, own) in
                 self.board.circuit.nets.iter().enumerate().filter(|(id, own)| *id != net && own.role == Role::Supply)
             {
                 let Some(way) = self.fed_through(fed).filter(|way| way.net == net) else { continue };
-                let behind = self.demand_within(fed, depth + 1);
+                if on_the_way.contains(&fed) {
+                    is_cut = true;
+                    continue;
+                }
+                let (behind, was_cut) = self.demand_within(fed, on_the_way);
+                is_cut |= was_cut;
                 let volts = own.volts.zip(self.board.circuit.nets[net].volts).map(|(out, from)| (out / from).abs());
                 let share = if way.converts { volts.unwrap_or(1.0) / EFFICIENCY } else { 1.0 };
                 let part = self.board.layout.pads[way.pads[0]].part;
@@ -118,9 +143,37 @@ impl Numbers<'_> {
             demand.unknown.clear();
             demand.through.clear();
         }
+        on_the_way.pop();
         let demand = Rc::new(demand);
-        self.demands.borrow_mut().insert(net, demand.clone());
-        demand
+        if !is_cut || on_the_way.is_empty() {
+            self.demands.borrow_mut().insert(net, demand.clone());
+        }
+        (demand, is_cut)
+    }
+
+    /// The currents that this review counted with, for whoever wants to check them.
+    pub fn counted(&self) -> Vec<Counted> {
+        let layout = &self.board.layout;
+        let supplies = self.board.circuit.nets.iter().enumerate().filter(|(_, net)| net.role == Role::Supply);
+        let counted = supplies.map(|(id, net)| {
+            let demand = self.demand(id);
+            let mut parts: BTreeMap<String, f64> = BTreeMap::new();
+            for (pad, amps) in &demand.loads {
+                *parts.entry(self.board.part_name(layout.part_of(&layout.pads[*pad]))).or_default() += amps;
+            }
+            let mut parts: Vec<(String, f64)> = parts.into_iter().collect();
+            parts.sort_by(|a, b| b.1.total_cmp(&a.1));
+            let from = self.source(id).map(|pad| self.board.pad_name(&layout.pads[pad]));
+            Counted {
+                net: layout.nets[id].clone(),
+                volts: net.volts,
+                amps: demand.amps(),
+                from,
+                parts,
+                is_complete: !demand.is_open(),
+            }
+        });
+        counted.filter(|own| own.amps > NOTHING).collect()
     }
 
     /// The pads with which a part takes its supply from this net. A pin that is only tied to it, like an enable, takes nothing.

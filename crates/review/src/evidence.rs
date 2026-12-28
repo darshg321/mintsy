@@ -130,8 +130,11 @@ fn field(seen: &Seen, remarks: &mut Vec<Remark>) {
     let Some(own) = &seen.field else { return };
     let over = own.level - own.limit;
     let megahertz = own.hertz / 1e6;
-    let (verdict, title) = if over > 0.0 {
+    let (verdict, title) = if own.low > own.limit {
         (Verdict::Worth, format!("It radiates more than homes allow, at {megahertz:.0} MHz"))
+    } else if over > 0.0 {
+        // the limit lies within what is not known
+        (Verdict::Minor, format!("It probably radiates more than homes allow, at {megahertz:.0} MHz"))
     } else if own.high > own.limit {
         (Verdict::Minor, format!("It radiates close to what homes allow, at {megahertz:.0} MHz"))
     } else {
