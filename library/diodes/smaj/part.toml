@@ -42,7 +42,7 @@ when = [{ id = ["SMBJ5.0CA*"], pins = 2 }]
 params = { bidirectional = true }
 
 [match.rules]
-watts = { value = 5.0, page = 2, source = "maximum ratings, steady state, SMBJ", quote = "Steady State Power Dissipation @ TL = +75°C PM(AV) 5.0 W", datasheet = "DS19002" }
+watts = { value = 5.0, page = 2, source = "maximum ratings, steady state, SMBJ", quote = "PM(AV) 5.0 W", datasheet = "DS19002" }
 volts = { value = 6.8, page = 3, source = "electrical characteristics, breakdown voltage", quote = "SMBJ5.0(C)A 5.0 6.40 7.23", datasheet = "DS19002", derived = "the middle of 6.40 V and 7.23 V is 6.82 V" }
 
 [[match]]
@@ -57,7 +57,7 @@ when = [{ id = ["SMBJ5.0A*"], pins = 2 }]
 functions = { K = ["C", "CATHODE", "-"], A = ["ANODE", "+"] }
 
 [match.rules]
-watts = { value = 5.0, page = 2, source = "maximum ratings, steady state, SMBJ", quote = "Steady State Power Dissipation @ TL = +75°C PM(AV) 5.0 W", datasheet = "DS19002" }
+watts = { value = 5.0, page = 2, source = "maximum ratings, steady state, SMBJ", quote = "PM(AV) 5.0 W", datasheet = "DS19002" }
 volts = { value = 6.8, page = 3, source = "electrical characteristics, breakdown voltage", quote = "SMBJ5.0(C)A 5.0 6.40 7.23", datasheet = "DS19002", derived = "the middle of 6.40 V and 7.23 V is 6.82 V" }
 
 [[match]]
@@ -72,7 +72,7 @@ when = [{ id = ["SMBJ{standoff}CA*"], pins = 2 }]
 params = { bidirectional = true }
 
 [match.rules]
-watts = { value = 5.0, page = 2, source = "maximum ratings, steady state, SMBJ", quote = "Steady State Power Dissipation @ TL = +75°C PM(AV) 5.0 W", datasheet = "DS19002" }
+watts = { value = 5.0, page = 2, source = "maximum ratings, steady state, SMBJ", quote = "PM(AV) 5.0 W", datasheet = "DS19002" }
 margin = { value = 1.19, page = 3, source = "electrical characteristics: middle of the breakdown range over the working voltage", quote = ["SMBJ12(C)A 12.0 13.30 15.30", "SMBJ24(C)A 24.0 26.70 30.70", "SMBJ100(C)A 100.0 111.0 128.00"], datasheet = "DS19002", derived = "14.3 V / 12 V = 1.19; 28.7 V / 24 V = 119.5 V / 100 V = 1.195" }
 
 [[match]]
@@ -87,5 +87,5 @@ when = [{ id = ["SMBJ{standoff}A*"], pins = 2 }]
 functions = { K = ["C", "CATHODE", "-"], A = ["ANODE", "+"] }
 
 [match.rules]
-watts = { value = 5.0, page = 2, source = "maximum ratings, steady state, SMBJ", quote = "Steady State Power Dissipation @ TL = +75°C PM(AV) 5.0 W", datasheet = "DS19002" }
+watts = { value = 5.0, page = 2, source = "maximum ratings, steady state, SMBJ", quote = "PM(AV) 5.0 W", datasheet = "DS19002" }
 margin = { value = 1.19, page = 3, source = "electrical characteristics: middle of the breakdown range over the working voltage", quote = ["SMBJ12(C)A 12.0 13.30 15.30", "SMBJ24(C)A 24.0 26.70 30.70", "SMBJ100(C)A 100.0 111.0 128.00"], datasheet = "DS19002", derived = "14.3 V / 12 V = 1.19; 28.7 V / 24 V = 119.5 V / 100 V = 1.195" }
