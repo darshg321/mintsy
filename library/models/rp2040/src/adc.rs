@@ -104,9 +104,9 @@ impl Soc {
     fn adc_sample(&mut self, input: u32) -> u32 {
         self.at_board();
         let reference =
-            self.adc_supply.and_then(|pin| self.fabric.volts(pin)).filter(|volts| *volts > 1.0).unwrap_or(self.gpio.vdd);
+            self.adc_supply.and_then(|pin| self.fabric.volts_now(pin)).filter(|volts| *volts > 1.0).unwrap_or(self.gpio.vdd);
         let volts = match input {
-            0..=3 => self.gpio.pins[26 + input as usize].and_then(|pin| self.fabric.volts(pin)).unwrap_or(0.0),
+            0..=3 => self.gpio.pins[26 + input as usize].and_then(|pin| self.fabric.volts_now(pin)).unwrap_or(0.0),
             // 4.9.5: 0.706 V at 27 degrees, 1.721 mV less per degree
             4 if self.adc.cs & TS_EN != 0 => 0.706 - (DEGREES - 27.0) * 0.001_721,
             _ => 0.0,
