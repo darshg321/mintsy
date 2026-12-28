@@ -177,30 +177,34 @@ impl Net<'_> {
     /// it gives them its own; those are in the second map, by their place in `union`.
     fn names_from_buses(&mut self) -> (HashMap<usize, String>, HashMap<usize, String>) {
         let wires = self.wire_names();
-        let mut on: BTreeMap<usize, (usize, Vec<&Wire>)> = BTreeMap::new();
+        let mut on: BTreeMap<usize, (usize, Vec<usize>)> = BTreeMap::new();
+        let mut places_on: HashMap<usize, Vec<usize>> = HashMap::new();
         for link in std::mem::take(&mut self.links) {
-            let place = self.on_sheet.find(link.place);
-            on.entry(place).or_insert((link.sheet, vec![])).1.extend(wires.get(&self.trunks.find(link.wire)));
+            let (place, trunk) = (self.on_sheet.find(link.place), self.trunks.find(link.wire));
+            on.entry(place).or_insert((link.sheet, vec![])).1.push(trunk);
+            places_on.entry(trunk).or_default().push(place);
         }
-        let mut renamed: HashMap<String, String> = HashMap::new();
-        let (mut own, mut joined) = (HashMap::new(), HashMap::new());
-        for (place, (here, wires)) in on {
+        let mut own: HashMap<usize, String> = HashMap::new();
+        for (place, (here, trunks)) in &on {
+            let there = || trunks.iter().filter_map(|trunk| wires.get(trunk));
             // what the bus is called where it comes from holds more than its name here
-            let Some(best) = wires.iter().min_by_key(|wire| (wire.sheet == here, &wire.merit)) else { continue };
+            let Some(best) = there().min_by_key(|wire| (wire.sheet == *here, &wire.merit)) else { continue };
             // wires of one bus that are shorted: the name wanders to the last one where the bus has its name, and stays with
             // the first one on the sheets below
-            let same = wires.iter().filter(|wire| wire.merit == best.merit).map(|wire| &wire.name);
-            let Some(name) = (if best.sheet == here { same.max() } else { same.min() }) else { continue };
-            own.insert(place, name.clone());
-            if wires.iter().all(|wire| wire.name == *name) {
-                continue;
-            }
-            joined.insert(self.union.find(place), name.clone());
-            let name = newest(&renamed, name).to_owned();
-            for wire in wires {
-                let old = newest(&renamed, &wire.name).to_owned();
+            let same = there().filter(|wire| wire.merit == best.merit).map(|wire| &wire.name);
+            let name = if best.sheet == *here { same.max() } else { same.min() };
+            own.extend(name.map(|name| (*place, name.clone())));
+        }
+        let mut renamed: HashMap<String, String> = HashMap::new();
+        let mut joined = HashMap::new();
+        for (place, (_, trunks)) in &on {
+            let Some(name) = own.get(place).map(|name| newest(&renamed, name).to_owned()) else { continue };
+            for trunk in trunks {
+                let Some(old) = wires.get(trunk).map(|wire| newest(&renamed, &wire.name).to_owned()) else { continue };
                 if old != name {
                     renamed.insert(old, name.clone());
+                    own.extend(places_on[trunk].iter().map(|place| (*place, name.clone())));
+                    joined.insert(self.union.find(*place), name.clone());
                 }
             }
         }
