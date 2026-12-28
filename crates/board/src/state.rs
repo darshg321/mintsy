@@ -146,6 +146,8 @@ pub(crate) struct Core {
     finding_index: HashMap<u64, usize, BuildHasherDefault<DefaultHasher>>,
     /// Nets to look at for electrical abuse once everything has settled.
     pub suspects: Vec<u32>,
+    /// Electrical parts with a change of current that was too small to pass on at once.
+    pub later: Vec<u32>,
     /// Nets whose fight between outputs is looked at again before it is reported.
     pub fights: Vec<u32>,
     /// Which addresses have answered on each I2C bus.
@@ -217,6 +219,7 @@ impl Core {
             findings: Vec::new(),
             finding_index: HashMap::default(),
             suspects: Vec::new(),
+            later: Vec::new(),
             fights: Vec::new(),
             i2c_buses: Vec::new(),
             processors: Vec::new(),

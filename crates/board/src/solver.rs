@@ -8,20 +8,20 @@
 //! solved again when the current drawn from them moved enough to matter. The two halves repeat until both
 //! agree to within `TOLERANCE`, which takes an extra round or two because their coupling is weak.
 //!
-//! A high output does not make current, it passes on what its chip gets from its supply. Where that matters the pin is *fed*:
-//! an edge from the supply net carries what it drives high, so that no chip can keep its own dead supply up.
+//! A high output does not make current, it passes on what its chip gets from its supply: see `feeds`.
 //!
 //! A logic output is a resistor only near its rail. With volts across it, because another output pulls the other way, its
 //! transistor saturates, and the stronger of the two wins more clearly than two resistors would say.
 //!
 //! Most wires between chips have nothing on them but pins. They need no equations: their voltage follows at once when a
 //! pin changes.
+use crate::feeds::Feed;
 use crate::{PartId, PinId};
 use std::collections::BTreeMap;
 
 pub(crate) const NONE: u32 = u32::MAX;
 /// A driver at least this strong makes its net stiff.
-const STIFF: f64 = 1.0;
+pub(crate) const STIFF: f64 = 1.0;
 /// Stiffness spreads through connections at least this good.
 const STRONG: f64 = 0.1;
 /// Insulation of a net with a diode or FET on it. Decides which way "no current" leans, so that a diode does
@@ -31,7 +31,7 @@ const LEAK: f64 = 1e-9;
 /// rail, so this must not happen on every edge of a signal: 3.3 V / 10k into 50 mOhm is 16 uV.
 const TOLERANCE: f64 = 200e-6;
 /// The rail alone is cheap: solve it again when the current drawn from it moves it by this share of the above.
-const RAIL_SHARE: f64 = 0.1;
+pub(crate) const RAIL_SHARE: f64 = 0.1;
 /// Conductance of logic outputs: transistors, unlike pull-ups and supplies.
 const LOGIC: std::ops::Range<f64> = 1.0 / 250.0..STIFF;
 /// Up to this many volts across it an output is as good as a resistor. Data sheets give its resistance at 0.4 to 0.5 V.
@@ -44,6 +44,8 @@ const USUAL: f64 = 3.3;
 /// Rounds until fighting outputs agree on a voltage, and how closely.
 const FIGHT_ROUNDS: usize = 60;
 const FIGHT_CLOSE: f64 = 1e-3;
+/// Current that is worth solving a rail again for when it has to be exact.
+pub(crate) const EXACT_AMPS: f64 = 1e-7;
 /// Smaller moves are not worth waking anybody.
 const NOTICE: f64 = 1e-7;
 
@@ -69,15 +71,11 @@ pub(crate) struct Edge {
     pub part: PartId,
     /// Set for branches, clear for resistors.
     pub switched: bool,
-    /// Leads from a supply (`a`) to an output that it feeds.
-    pub feed: bool,
-    /// Current through a feed that its supply was last told about.
-    pub told: f64,
 }
 
 impl Edge {
     pub fn new(a: u32, b: u32, siemens: f64, part: PartId) -> Self {
-        Self { a, b, siemens, emf: 0.0, part, switched: false, feed: false, told: 0.0 }
+        Self { a, b, siemens, emf: 0.0, part, switched: false }
     }
 }
 
@@ -128,42 +126,52 @@ pub(crate) struct Solver {
     pub edges: Vec<Edge>,
     pub net_pins: Lists,
     pub net_edges: Lists,
-    /// The edge that feeds a pin while it is high, `NONE` for pins that are sources of their own.
-    feeds: Vec<u32>,
+    /// Outputs that get what they drive high from a supply net. By pin (`NONE` for pins that are sources of their own), by the
+    /// net of the pin and by supply.
+    pub feeds: Vec<Feed>,
+    pub(crate) feed_of: Vec<u32>,
+    pub feeds_on: Lists,
+    pub feeds_from: Lists,
+    /// Conductance, and current at zero volts, of all pins together that are fed from a stiff net and give or take current.
+    pub(crate) drawn: Vec<(f64, f64)>,
+    /// Wires with a fed pin, and those with one that gave or took current when it was last looked at.
+    pub(crate) gives: Vec<bool>,
+    pub(crate) draws: Vec<bool>,
     /// Share of its conductance that is left to a pin, see `SATURATES`. And the nets with a pin that has lost some.
-    bends: Vec<f64>,
+    pub(crate) bends: Vec<f64>,
     bent: Vec<bool>,
     pin_net: Vec<u32>,
     /// The 0 V reference, or `NONE`.
-    ground: u32,
+    pub(crate) ground: u32,
     leaky: Vec<bool>,
-    /// Nets with an output that is fed.
-    fed: Vec<bool>,
-    stiff: Vec<bool>,
-    /// Nets without edges, except ground.
-    plain: Vec<bool>,
+    pub(crate) stiff: Vec<bool>,
+    /// Nets that are not part of a circuit: no edges, no output whose supply is weak, and not ground.
+    pub(crate) plain: Vec<bool>,
     /// Plain nets whose voltage matters to nobody but the logic levels of their pins.
-    signal_only: Vec<bool>,
+    pub(crate) signal_only: Vec<bool>,
     /// Rail voltage the signal nets were last solved with.
-    published: Vec<f64>,
+    pub(crate) published: Vec<f64>,
     /// Change of current drawn from a rail since it was last solved.
-    pending: Vec<f64>,
+    pub(crate) pending: Vec<f64>,
     /// Resistance between a stiff net and what holds it, along one path: at least the true source resistance.
-    source_ohms: Vec<f64>,
+    pub(crate) source_ohms: Vec<f64>,
     dirty: Vec<u32>,
     is_dirty: Vec<bool>,
     stiffness_changed: bool,
     /// `TOLERANCE`, except in tests that want to see the exact solution.
-    tolerance: f64,
+    pub(crate) tolerance: f64,
+    /// Every change counts, however small: see `catch_up`. And something small has been left alone since.
+    pub exact: bool,
+    pub leftover: bool,
     /// Nets whose voltage or drivers moved since the list was last taken.
     changed: Vec<u32>,
     is_changed: Vec<bool>,
     /// What pins and edges of plug-ins that are pulled out would do if they were in.
     loose_pins: BTreeMap<usize, Drive>,
     loose_edges: BTreeMap<usize, (f64, f64)>,
-    block: Vec<u32>,
-    slot: Vec<u32>,
-    matrix: Vec<f64>,
+    pub(crate) block: Vec<u32>,
+    pub(crate) slot: Vec<u32>,
+    pub(crate) matrix: Vec<f64>,
     rhs: Vec<f64>,
 }
 
@@ -175,7 +183,7 @@ impl Solver {
         let ends = self.edges.iter().enumerate().filter(|(_, e)| e.a != e.b && e.a != NONE && e.b != NONE);
         self.net_edges = Lists::new(nets, ends.flat_map(|(i, e)| [(e.a, i as u32), (e.b, i as u32)]));
         self.drives.resize(pin_net.len(), Drive::default());
-        self.feeds.resize(pin_net.len(), NONE);
+        self.feed_of.resize(pin_net.len(), NONE);
         self.bends = vec![1.0; pin_net.len()];
         self.bent = vec![false; nets];
         self.pin_net = pin_net;
@@ -185,10 +193,6 @@ impl Solver {
             self.volts[ground as usize] = 0.0;
         }
         self.leaky = vec![false; nets];
-        self.fed = vec![false; nets];
-        for edge in self.edges.iter().filter(|e| e.feed) {
-            self.fed[edge.b as usize] = true;
-        }
         for edge in self.edges.iter().filter(|e| e.switched) {
             for net in [edge.a, edge.b] {
                 if net != NONE {
@@ -196,7 +200,7 @@ impl Solver {
                 }
             }
         }
-        self.plain = (0..nets as u32).map(|net| Some(net) != ground && self.net_edges.range(net).is_empty()).collect();
+        self.plain = (0..nets as u32).map(|net| self.is_bare(net)).collect();
         self.signal_only = self.plain.clone();
         self.stiff = vec![false; nets];
         self.published = vec![f64::NAN; nets];
@@ -209,25 +213,17 @@ impl Solver {
         self.slot = vec![NONE; nets];
         self.stiffness_changed = true;
         self.tolerance = TOLERANCE;
+        self.list_feeds();
     }
 
-    /// What `pin` drives high comes from the net `supply` and stays `drop` volts below it. For logic outputs, which are never
-    /// strong enough to make a net stiff. Before `build`.
-    pub fn feed(&mut self, pin: usize, supply: u32, net: u32, drop: f64, part: PartId) {
-        if self.feeds.len() <= pin {
-            self.feeds.resize(pin + 1, NONE);
-        }
-        self.feeds[pin] = self.edges.len() as u32;
-        self.edges.push(Edge { emf: drop, feed: true, ..Edge::new(supply, net, 0.0, part) });
-    }
-    /// The pin is high and its supply carries the current.
-    fn is_fed(&self, pin: usize) -> bool {
-        self.edges.get(self.feeds[pin] as usize).is_some_and(|edge| edge.siemens > 0.0)
+    /// A wire with nothing on it but pins.
+    pub(crate) fn is_bare(&self, net: u32) -> bool {
+        net != self.ground && self.net_edges.range(net).is_empty()
     }
     /// What a pin itself puts into its net: a conductance and the current at zero volts.
     fn own(&self, pin: usize) -> (f64, f64) {
         let drive = &self.drives[pin];
-        if self.is_fed(pin) {
+        if self.passes_on(pin) {
             (drive.load, drive.amps)
         } else {
             let siemens = drive.siemens * self.bends[pin];
@@ -242,26 +238,28 @@ impl Solver {
     pub fn is_bent(&self, pin: usize) -> bool {
         self.bends.get(pin).is_some_and(|bend| *bend < 1.0)
     }
+    /// A push-pull output of a chip with a supply worth the name. Without one its transistors do what they like.
+    fn is_logic(&self, pin: usize) -> bool {
+        LOGIC.contains(&self.drives[pin].siemens) && !self.passes_on(pin)
+    }
     /// Lowest and highest voltage that the logic outputs on a net drive.
     fn logic_range(&self, net: u32) -> (f64, f64) {
-        let drives = self.net_pins.of(net).iter().map(|pin| &self.drives[*pin as usize]);
-        let volts = drives.filter(|drive| LOGIC.contains(&drive.siemens)).map(|drive| drive.volts);
-        volts.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), volts| (low.min(volts), high.max(volts)))
+        let pins = self.net_pins.of(net).iter().map(|pin| *pin as usize).filter(|pin| self.is_logic(*pin));
+        pins.map(|pin| self.drives[pin].volts)
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), volts| (low.min(volts), high.max(volts)))
     }
     /// Bends the outputs on a net to what they carry at this voltage while they fight; into resistors alone the figures of
     /// the data sheets hold as they are. True if that changed anything.
     fn saturate(&mut self, net: u32, volts: f64, fight: bool) -> bool {
         let pins = self.net_pins.range(net);
-        let is_logic = |drive: &Drive| LOGIC.contains(&drive.siemens);
-        let drives = pins.clone().map(|index| &self.drives[self.net_pins.at(index) as usize]).filter(|drive| is_logic(drive));
-        let high = drives.map(|drive| drive.volts).fold(0.0, f64::max);
+        let high = self.logic_range(net).1.max(0.0);
         let full = (SATURATES * if high > 0.0 { high } else { USUAL } - KNEE).max(0.1);
         let (mut changed, mut bent) = (false, false);
         for index in pins {
             let pin = self.net_pins.at(index) as usize;
             let drive = &self.drives[pin];
             let drop = (drive.volts - volts).abs();
-            let wanted = if fight && is_logic(drive) && drop > KNEE {
+            let wanted = if fight && self.is_logic(pin) && drop > KNEE {
                 let over = (drop - KNEE).min(full);
                 (KNEE + over - over * over / (2.0 * full)) / drop
             } else {
@@ -272,8 +270,8 @@ impl Solver {
             if (wanted - old).abs() > FIGHT_CLOSE || (wanted == 1.0 && old != 1.0) {
                 changed = true;
                 self.bends[pin] = if wanted == 1.0 { 1.0 } else { f64::midpoint(old, wanted) };
-                if self.is_fed(pin) {
-                    self.edges[self.feeds[pin] as usize].siemens = self.drives[pin].siemens * self.bends[pin];
+                if let Some(feed) = self.feeds.get_mut(self.feed_of[pin] as usize).filter(|feed| feed.siemens > 0.0) {
+                    feed.siemens = self.drives[pin].siemens * self.bends[pin];
                 }
             }
         }
@@ -291,7 +289,7 @@ impl Solver {
         if total > 0.0 { current / total } else { f64::NAN }
     }
 
-    fn touch(&mut self, net: u32) {
+    pub(crate) fn touch(&mut self, net: u32) {
         if let Some(flag) = self.is_dirty.get_mut(net as usize)
             && !std::mem::replace(flag, true)
         {
@@ -348,20 +346,14 @@ impl Solver {
             *kept = drive;
             return false;
         }
-        let old = std::mem::replace(&mut self.drives[pin], drive);
-        if old == drive {
+        let feed = self.feed_of[pin];
+        let mut drive = drive;
+        if feed == NONE && self.drives[pin] == drive || feed != NONE && !self.ask(feed as usize, &mut drive) {
             return false;
         }
+        let old = std::mem::replace(&mut self.drives[pin], drive);
         let net = self.pin_net.get(pin).copied().unwrap_or(NONE);
-        let feed = self.feeds[pin];
-        if let Some(edge) = self.edges.get_mut(feed as usize) {
-            let siemens = if drive.volts > 0.0 { drive.siemens * self.bends[pin] } else { 0.0 };
-            let supply = edge.a;
-            if std::mem::replace(&mut edge.siemens, siemens) != siemens && !self.is_stiff(supply) {
-                self.touch(supply); // solved together with the pin until now, or from now on
-            }
-        }
-        let strong = feed == NONE && old.siemens.max(drive.siemens) >= STIFF;
+        let strong = old.siemens.max(drive.siemens) >= STIFF;
         if !strong && self.plain.get(net as usize) == Some(&true) && !self.is_dirty[net as usize] {
             let (mut total, mut current) = (0.0, 0.0);
             let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
@@ -384,6 +376,10 @@ impl Solver {
                 }
             }
             self.volts[net as usize] = volts;
+            // no current flows out of an output that alone decides
+            if self.gives[net as usize] && (self.draws[net as usize] || (volts - high).abs() > NOTICE) {
+                self.tell(net);
+            }
         } else {
             self.stiffness_changed |= strong && old.siemens != drive.siemens;
             self.touch(net);
@@ -414,8 +410,7 @@ impl Solver {
 
     /// Takes pins and what is between them out of the circuit, or puts them back in as they are by then.
     pub fn plug(&mut self, pins: &[PinId], part: PartId, plugged: bool) {
-        let own: Vec<usize> =
-            self.edges.iter().enumerate().filter(|(_, e)| e.part == part && !e.feed).map(|(at, _)| at).collect();
+        let own: Vec<usize> = self.edges.iter().enumerate().filter(|(_, e)| e.part == part).map(|(at, _)| at).collect();
         for index in own {
             if plugged {
                 let Some((siemens, emf)) = self.loose_edges.remove(&index) else { continue };
@@ -431,7 +426,7 @@ impl Solver {
                 let Some(drive) = self.loose_pins.remove(&pin) else { continue };
                 self.set_drive(pin, drive);
             } else if !self.loose_pins.contains_key(&pin) {
-                let kept = self.drives[pin];
+                let kept = self.asked(pin);
                 self.set_drive(pin, Drive::default());
                 self.loose_pins.insert(pin, kept);
             }
@@ -448,12 +443,6 @@ impl Solver {
         let across = self.volts[edge.a as usize] - self.volts[edge.b as usize];
         if across.is_nan() { 0.0 } else { (across - edge.emf) * edge.siemens }
     }
-    /// The same without what comes out of the supply of the chip through an edge.
-    pub fn own_amps(&self, pin: usize) -> f64 {
-        let volts = self.volts.get(self.pin_net[pin] as usize).copied().unwrap_or(f64::NAN);
-        let (siemens, amps) = self.own(pin);
-        if volts.is_nan() { 0.0 } else { amps - volts * siemens }
-    }
     /// Current a pin pushes into its net.
     pub fn pin_amps(&self, pin: usize) -> f64 {
         let volts = self.volts.get(self.pin_net[pin] as usize).copied().unwrap_or(f64::NAN);
@@ -461,17 +450,35 @@ impl Solver {
             return 0.0;
         }
         let (siemens, amps) = self.own(pin);
-        let fed = if self.is_fed(pin) { self.edge_amps(self.feeds[pin] as usize) } else { 0.0 };
+        let fed = if self.passes_on(pin) { self.feed_amps(self.feed_of[pin] as usize) } else { 0.0 };
         amps - volts * siemens + fed
     }
 
-    pub fn solve(&mut self) {
+    /// False if the voltages chase each other without end.
+    pub fn solve(&mut self) -> bool {
         if std::mem::take(&mut self.stiffness_changed) {
             self.find_stiff();
         }
+        let mut left = 1000 * (self.volts.len() + 10);
         while let Some(net) = self.dirty.pop() {
             if self.is_dirty[net as usize] {
                 self.solve_block(net);
+                left -= 1;
+                if left == 0 {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// Has everything solved again that was left alone because it was small. After the next `solve` what flows into a net flows
+    /// out of it, to within `EXACT_AMPS` or so. Counts until `exact` is cleared.
+    pub fn catch_up(&mut self) {
+        (self.exact, self.leftover) = (true, false);
+        for net in 0..self.volts.len() {
+            if self.stiff[net] && (self.pending[net] != 0.0 || (self.volts[net] - self.published[net]).abs() > NOTICE) {
+                self.touch(net as u32);
             }
         }
     }
@@ -480,8 +487,7 @@ impl Solver {
         let mut stack = std::mem::take(&mut self.block);
         stack.clear();
         for net in 0..self.volts.len() as u32 {
-            let source = |pin: &u32| if self.feeds[*pin as usize] == NONE { self.drives[*pin as usize].siemens } else { 0.0 };
-            let strongest = self.net_pins.of(net).iter().map(source).fold(0.0, f64::max);
+            let strongest = self.net_pins.of(net).iter().map(|pin| self.drives[*pin as usize].siemens).fold(0.0, f64::max);
             if net == self.ground || strongest >= STIFF {
                 self.source_ohms[net as usize] = if net == self.ground { 0.0 } else { 1.0 / strongest };
                 self.slot[net as usize] = 0;
@@ -492,7 +498,7 @@ impl Solver {
             for index in self.net_edges.range(net) {
                 let edge = &self.edges[self.net_edges.at(index) as usize];
                 let other = if edge.a == net { edge.b } else { edge.a };
-                if edge.siemens >= STRONG && !edge.feed && self.slot[other as usize] == NONE {
+                if edge.siemens >= STRONG && self.slot[other as usize] == NONE {
                     self.source_ohms[other as usize] = self.source_ohms[net as usize] + 1.0 / edge.siemens;
                     self.slot[other as usize] = 0;
                     stack.push(other);
@@ -506,8 +512,10 @@ impl Solver {
                 self.published[net] = f64::NAN;
                 self.pending[net] = 0.0;
                 self.touch(net as u32);
+                self.change_sides(net as u32);
             }
         }
+        self.find_plain();
         self.block = stack;
     }
 
@@ -517,6 +525,7 @@ impl Solver {
         self.is_dirty[start as usize] = false;
         if start == self.ground {
             self.publish(start, f64::NAN);
+            self.tell(start);
             return;
         }
         self.block.clear();
@@ -526,6 +535,9 @@ impl Solver {
         while let Some(net) = self.block.get(next).copied() {
             next += 1;
             self.is_dirty[net as usize] = false;
+            if !stiff {
+                self.join_fed(net);
+            }
             for index in self.net_edges.range(net) {
                 let edge = &self.edges[self.net_edges.at(index) as usize];
                 let other = if edge.a == net { edge.b } else { edge.a };
@@ -571,14 +583,9 @@ impl Solver {
             if moved || stiff {
                 self.publish(net, old);
             }
-            // the current of a feed can change while the voltage stays
-            if self.fed[net as usize] {
-                for index in self.net_edges.range(net) {
-                    let index = self.net_edges.at(index) as usize;
-                    if self.edges[index].feed {
-                        self.publish_feed(index, net);
-                    }
-                }
+            // the current of an output can change while the voltage stays
+            if self.gives[net as usize] {
+                self.tell(net);
             }
         }
     }
@@ -621,6 +628,10 @@ impl Solver {
                 }
                 total += edge.siemens;
             }
+            let (siemens, amps, held) = self.fed_terms(net, row);
+            total += siemens;
+            current += amps;
+            anchored |= held;
             self.matrix[row * size + row] += total;
             self.rhs[row] = current;
         }
@@ -641,20 +652,16 @@ impl Solver {
         if stiff {
             self.pending[net as usize] = 0.0;
             seen = self.published[net as usize];
-            if seen.is_nan() == new.is_nan() && (new.is_nan() || (new - seen).abs() <= self.tolerance) {
+            let limit = if self.exact { NOTICE } else { self.tolerance };
+            if seen.is_nan() == new.is_nan() && (new.is_nan() || (new - seen).abs() <= limit) {
+                self.leftover |= !self.exact && (new - seen).abs() > NOTICE;
                 return;
             }
             self.published[net as usize] = new;
         }
+        self.publish_feeds(net, seen, new);
         for index in self.net_edges.range(net) {
-            let index = self.net_edges.at(index);
-            if self.edges[index as usize].feed {
-                if self.edges[index as usize].a == net {
-                    self.publish_feed(index as usize, net);
-                }
-                continue;
-            }
-            let edge = &self.edges[index as usize];
+            let edge = &self.edges[self.net_edges.at(index) as usize];
             let (siemens, other) = (edge.siemens, if edge.a == net { edge.b } else { edge.a });
             if siemens == 0.0 || other == self.ground {
                 continue;
@@ -666,32 +673,10 @@ impl Solver {
                 let far = if edge.a == net { far + edge.emf } else { far - edge.emf };
                 let before = if seen.is_nan() { far } else { seen };
                 let after = if new.is_nan() { far } else { new };
-                let pending = &mut self.pending[other as usize];
-                *pending += if far.is_nan() { 0.0 } else { siemens * (after - before) };
-                if pending.abs() * self.source_ohms[other as usize] > self.tolerance * RAIL_SHARE {
-                    self.touch(other);
-                }
+                self.ask_for(other, if far.is_nan() { 0.0 } else { siemens * (after - before) });
             } else if stiff {
                 self.touch(other);
             }
-        }
-    }
-    /// One end of a feed moved. Its conductance changes with every edge of the signal, so the other end is told about the
-    /// change of the current itself and not of a voltage.
-    fn publish_feed(&mut self, index: usize, net: u32) {
-        let amps = self.edge_amps(index);
-        let edge = &mut self.edges[index];
-        let more = amps - std::mem::replace(&mut edge.told, amps);
-        let on = edge.siemens > 0.0;
-        let (other, more) = if net == edge.a { (edge.b, more) } else { (edge.a, -more) };
-        if self.stiff[other as usize] {
-            let pending = &mut self.pending[other as usize];
-            *pending += more;
-            if pending.abs() * self.source_ohms[other as usize] > self.tolerance * RAIL_SHARE {
-                self.touch(other);
-            }
-        } else if on && self.stiff[net as usize] {
-            self.touch(other);
         }
     }
 }
@@ -719,183 +704,5 @@ fn eliminate(matrix: &mut [f64], rhs: &mut [f64]) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn resistor(a: u32, b: u32, ohms: f64) -> Edge {
-        Edge::new(a, b, 1.0 / ohms, PartId(0))
-    }
-    fn drive(volts: f64, ohms: f64) -> Drive {
-        Drive { volts, siemens: 1.0 / ohms, ..Drive::default() }
-    }
-    /// One pin on every net, net 0 is ground.
-    fn solver(nets: usize, edges: Vec<Edge>) -> Solver {
-        let mut solver = Solver { edges, ..Solver::default() };
-        solver.build(nets, (0..nets as u32).collect(), Some(0));
-        solver.solve();
-        solver
-    }
-
-    #[test]
-    fn a_ladder_matches_the_textbook() {
-        // 10 V - 1k - [1] - 1k - [2] - 1k - ground, with 2k from [1] to ground
-        let mut s = solver(4, vec![resistor(3, 1, 1e3), resistor(1, 2, 1e3), resistor(2, 0, 1e3), resistor(1, 0, 2e3)]);
-        assert!(s.volts[1].is_nan() || s.volts[1] == 0.0);
-        s.set_drive(3, drive(10.0, 1e-6));
-        s.solve();
-        assert!((s.volts[1] - 5.0).abs() < 1e-4, "{}", s.volts[1]);
-        assert!((s.volts[2] - 2.5).abs() < 1e-4);
-    }
-
-    #[test]
-    fn a_rail_sags_when_signals_draw_current() {
-        // 3.3 V behind 1 ohm feeding ten 100 ohm resistors that end in outputs
-        let mut s = solver(12, (2..12).map(|n| resistor(1, n, 100.0)).collect());
-        s.set_drive(1, drive(3.3, 1.0));
-        s.solve();
-        for pin in 2..12 {
-            s.set_drive(pin, drive(0.0, 10.0));
-            s.solve();
-        }
-        let exact = 3.3 / (1.0 + 11.0) * 11.0;
-        assert!((s.volts[1] - exact).abs() < 3e-4, "{} vs {exact}", s.volts[1]);
-        for pin in 2..12 {
-            s.set_drive(pin, Drive::default());
-            s.solve();
-        }
-        assert!((s.volts[1] - 3.3).abs() < 1e-3);
-    }
-
-    #[test]
-    fn islands_float_until_something_drives_them() {
-        let mut s = solver(4, vec![resistor(1, 2, 10e3)]);
-        assert!(s.volts[1].is_nan() && s.volts[2].is_nan() && s.volts[3].is_nan());
-        s.set_drive(1, drive(3.3, 30.0));
-        s.solve();
-        assert!((s.volts[2] - 3.3).abs() < 1e-6);
-        assert!(s.volts[3].is_nan());
-        s.set_drive(1, Drive::default());
-        s.solve();
-        assert!(s.volts[1].is_nan() && s.volts[2].is_nan());
-    }
-
-    /// Every node at once, as a check on the incremental solution.
-    fn whole(s: &Solver) -> Vec<f64> {
-        let nets = s.volts.len();
-        let mut matrix = vec![0.0; nets * nets];
-        let mut rhs = vec![0.0; nets];
-        for net in 1..nets {
-            let drive = &s.drives[net];
-            if s.volts[net].is_nan() {
-                let driven = drive.load > 0.0 || drive.siemens > 0.0 && !s.is_fed(net);
-                assert!(!driven, "net {net} is driven and must not float");
-                matrix[net * nets + net] = 1.0;
-                continue;
-            }
-            let (siemens, amps) = s.own(net);
-            matrix[net * nets + net] = siemens + if s.leaky[net] { LEAK } else { 0.0 };
-            rhs[net] = amps;
-        }
-        for e in s.edges.iter().filter(|e| e.a != e.b && e.siemens > 0.0) {
-            let floats = [e.a, e.b].map(|net| s.volts[net as usize].is_nan());
-            assert_eq!(floats[0], floats[1], "connected nets float together");
-            if floats[0] {
-                continue;
-            }
-            for (net, other, emf) in [(e.a as usize, e.b as usize, e.emf), (e.b as usize, e.a as usize, -e.emf)] {
-                if net != 0 {
-                    matrix[net * nets + net] += e.siemens;
-                    matrix[net * nets + other] -= e.siemens;
-                    rhs[net] += e.siemens * emf;
-                }
-            }
-        }
-        matrix[0] = 1.0;
-        eliminate(&mut matrix, &mut rhs);
-        rhs
-    }
-
-    #[test]
-    fn many_small_changes_agree_with_solving_everything_at_once() {
-        // the method is exact; the tolerance that keeps signals from waking the rails costs a few of its own size in
-        // these circuits, whose rails are fed through many ohms
-        check_random_circuits(1e-9, 1e-5);
-        check_random_circuits(TOLERANCE, 10.0 * TOLERANCE);
-    }
-
-    fn check_random_circuits(tolerance: f64, error_max: f64) {
-        let mut seed = 0x1234_5678_u32;
-        let mut random = |below: u32| {
-            seed ^= seed << 13;
-            seed ^= seed >> 17;
-            seed ^= seed << 5;
-            seed % below
-        };
-        for _ in 0..200 {
-            let nets = 3 + random(20);
-            let mut edges = Vec::new();
-            for n in 0..nets + random(20) {
-                let ohms = [0.01, 0.5, 5.0, 33.0, 1e3, 1e4, 1e5][random(7) as usize];
-                let mut edge = resistor(random(nets), random(nets), ohms);
-                edge.switched = n % 4 == 0;
-                edges.push(edge);
-            }
-            let mut s = Solver { edges, ..Solver::default() };
-            // some of the pins are outputs of a chip that runs from net 1
-            for net in (2..nets).filter(|net| net % 3 == 0) {
-                s.feed(net as usize, 1, net, f64::from(net % 2) * 0.7, PartId(0));
-            }
-            s.build(nets as usize, (0..nets).collect(), Some(0));
-            s.solve();
-            s.tolerance = tolerance;
-            for _ in 0..60 {
-                let net = random(nets) as usize;
-                match random(6) {
-                    0 => _ = s.set_drive(net, Drive::default()),
-                    1 => {
-                        let ohms = if s.feeds[net] == NONE { 0.05 } else { 15.0 };
-                        s.set_drive(net, drive(f64::from(random(50)) / 10.0, ohms));
-                    }
-                    2 => _ = s.set_drive(net, Drive { load: f64::from(random(100)) / 50.0, ..s.drives[net] }),
-                    3 => {
-                        let index = random(s.edges.iter().filter(|edge| !edge.feed).count() as u32) as usize;
-                        let siemens = [0.0, 0.02, 20.0][random(3) as usize];
-                        s.set_edge(index, siemens, f64::from(random(10)) / 10.0);
-                    }
-                    _ => _ = s.set_drive(net, drive(f64::from(random(2)) * 3.3, 30.0)),
-                }
-                s.solve();
-                for (net, (got, exact)) in s.volts.iter().zip(whole(&s)).enumerate() {
-                    assert!(got.is_nan() || (got - exact).abs() < error_max, "net {net}: {got} but {exact}");
-                }
-            }
-        }
-    }
-
-    /// Two outputs of 3.3 V on one wire, 80 ohm up and 30 ohm down, as at 0.4 V in their data sheets. As resistors they would
-    /// meet at 0.90 V, between the levels of LVCMOS33 (0.8 V and 2.0 V). The transistor of the weaker one saturates at about
-    /// 19 mA, which the other sinks at 0.56 V.
-    #[test]
-    fn the_stronger_of_two_outputs_wins() {
-        for by_edge in [false, true] {
-            let edges = if by_edge { vec![resistor(1, 2, 0.001)] } else { vec![resistor(2, 0, 1e9)] };
-            let mut s = Solver { edges, ..Solver::default() };
-            s.build(3, if by_edge { vec![1, 2] } else { vec![1, 1] }, Some(0));
-            s.set_drive(0, drive(3.3, 80.0));
-            s.solve();
-            assert!((s.volts[1] - 3.3).abs() < 1e-6);
-            s.set_drive(1, drive(0.0, 30.0));
-            s.solve();
-            assert!((0.5..0.6).contains(&s.volts[1]), "{}", s.volts[1]);
-            assert!((s.pin_amps(0) - 0.0187).abs() < 0.001 && (s.pin_amps(0) + s.pin_amps(1)).abs() < 2e-4, "{}", s.pin_amps(0));
-            // nothing stays behind
-            s.set_drive(0, Drive::default());
-            s.solve();
-            assert!(s.volts[1].abs() < 1e-6);
-            s.set_drive(1, Drive::default());
-            s.set_drive(0, drive(3.3, 80.0));
-            s.solve();
-            assert!((s.volts[1] - 3.3).abs() < 1e-6 && s.bends.iter().all(|bend| (bend - 1.0).abs() < 2.0 * FIGHT_CLOSE));
-        }
-    }
-}
+#[path = "solver_tests.rs"]
+mod tests;

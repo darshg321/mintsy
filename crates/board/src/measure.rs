@@ -58,7 +58,7 @@ impl Fabric {
         let mut seen = Vec::new();
         let read = |pin: &crate::PinId| {
             let (index, net) = (pin.0 as usize, core.net(*pin));
-            let mut amps = -solver.own_amps(index);
+            let mut amps = -solver.pin_amps(index);
             // what runs through the part from net to net enters at the first of its pins there
             if net != NONE && !seen.contains(&net) {
                 seen.push(net);
@@ -69,6 +69,9 @@ impl Fabric {
                         amps += if through.a == net { current } else { -current };
                     }
                 }
+                // and what its outputs give, at its supply
+                let outputs = solver.feeds_from.of(net).iter().filter(|feed| solver.feeds[**feed as usize].part == part);
+                amps += outputs.map(|feed| solver.feed_amps(*feed as usize)).sum::<f64>();
             }
             let pin = &core.pin_info[index];
             PinReading {
@@ -79,7 +82,12 @@ impl Fabric {
                 amps,
             }
         };
-        let pins: Vec<PinReading> = info.pins.iter().map(read).collect();
+        let mut pins: Vec<PinReading> = info.pins.iter().map(read).collect();
+        // what does not come out anywhere else goes back through the ground pin
+        let rest: f64 = pins.iter().map(|pin| pin.amps).sum();
+        if let Some(at) = info.pins.iter().position(|pin| solver.is_ground(core.net(*pin))) {
+            pins[at].amps -= rest;
+        }
         let watts: f64 = pins.iter().map(|pin| pin.volts.unwrap_or(0.0) * pin.amps).sum();
         let celsius = AMBIENT + watts.max(0.0) * kelvin_per_watt(pins.len());
         Some(PartReading { powered: info.powered, pins, watts, celsius })
