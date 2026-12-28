@@ -340,8 +340,8 @@ temperature_c = 31.5
 ```
 
 `[board]` may also have `extends = "other/board.toml"` (or a bare project) to start from, `faults = ["cut U2.1"]`, and
-`plugged = { USB1 = false }` for plugs that are not in at first. `boardsim save FILE` writes such a file: `extends` with the board as it was
-loaded, and everything that was plugged in, programmed, set and broken since. It never writes over a file that somebody wrote by hand.
+`plugged = { USB1 = false }` for plugs that are not in at first. The board file of a project (see "Projects") has the same form, with
+`[project]` for where it comes from; what was set, plugged and broken is in its `state.toml`.
 
 A plug may also be a base part on two wires, as a hand holds it to a header: a `Switch`, `Led`, `Resistor` or `Capacitor`.
 
@@ -644,6 +644,13 @@ dragging in kicad files or opening them also prompt for a dir the user picks"). 
   project; a second one attaches to it. Old runs and recordings are never deleted unasked; their size is shown.
 - A project folder is complete: copied to another computer or put into git (with a `.gitignore` for the large files) it works there.
 - Tests and examples of this repository (`boards/`) are read-only templates: running one of them makes no files in the repository.
+
+How it is made: the crate `project` knows what lies where (`Known`: the list, plan, make, find, move; `Project`: one folder; `disk`: everything that
+is asked of the operating system, the only file that a version for the browser has to replace). `control::keeper` keeps a running board in it: the
+state after every command and once per second, memories every four seconds if a sum over their bytes has changed, all of it at the end, on a thread of its
+own. A processor's flash comes from `Processor::flash` and goes back as its program (`memory/U1.bin`); a memory chip through `Part::contents`; a card has
+the setting `save` and the parameter `image`. A program is flashed once, when it is given to the board, and copied into `programs/`; a file that was
+built anew since then is a note, not a new program. The lock `.running` tells a second program which session has the project.
 
 ### Installing on Linux
 
