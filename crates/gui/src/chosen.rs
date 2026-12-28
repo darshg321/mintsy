@@ -482,7 +482,7 @@ fn handles(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str) {
     });
     // below what is made for it, and quieter
     if is_free && connect == crate::connect::ELSE {
-        let quiet = Button::new(dim(ui, connect)).frame(false);
+        let quiet = Button::new(dim(ui, connect));
         if ui.add(quiet).on_hover_text(modules).clicked() {
             app.detail.connect = Some(crate::connect::Connect::new(&app.link, name));
         }
