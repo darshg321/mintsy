@@ -1,4 +1,4 @@
-//! How the app looks: two sets of colours, one size of type, no frames where there is nothing to press.
+//! How the app looks: colours from a theme (`themes`), one size of type, no frames where there is nothing to press.
 use eframe::egui;
 use egui::{
     Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, FontTweak, Margin, Shadow, Stroke, TextStyle, Vec2,
@@ -57,19 +57,6 @@ const fn hex(rgb: u32) -> Color32 {
     Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
 }
 
-const DARK: Colours = Colours {
-    ground: hex(0x15181b),
-    panel: hex(0x1c2024),
-    field: hex(0x131618),
-    hover: hex(0x292e33),
-    chosen: hex(0x32393f),
-    line: hex(0x2c3237),
-    ink: hex(0xd8dcde),
-    dim: hex(0x8e979c),
-    accent: hex(0x5fb0c9),
-    error: hex(0xef7468),
-    warning: hex(0xdda948),
-};
 const GREEN: Coat = Coat {
     mask: hex(0x163129),
     zone: hex(0x214338),
@@ -80,43 +67,61 @@ const GREEN: Coat = Coat {
     edge: hex(0x44645a),
     pick: hex(0x7cd8f5),
 };
-const LIGHT: Colours = Colours {
-    ground: hex(0xe9ecec),
-    panel: hex(0xf7f8f8),
-    field: hex(0xffffff),
-    hover: hex(0xe6eaea),
-    chosen: hex(0xd8dfe0),
-    line: hex(0xd5dadb),
-    ink: hex(0x1d2326),
-    dim: hex(0x5c676c),
-    accent: hex(0x0d6a85),
-    error: hex(0xbb2d22),
-    warning: hex(0x8a5a00),
-};
-
-pub const fn colours(dark: bool) -> &'static Colours {
-    if dark { &DARK } else { &LIGHT }
-}
+/// The colours that a window has now, for its dark and its light side. A theme lives as long as the program: there are few, and
+/// somebody who tries colours leaves some bytes behind with each.
 pub fn of(ui: &egui::Ui) -> &'static Colours {
-    colours(ui.visuals().dark_mode)
+    let known = ui.data(|data| data.get_temp::<&'static Colours>(place(ui.visuals().dark_mode)));
+    known.unwrap_or(&NONE)
+}
+fn place(dark: bool) -> egui::Id {
+    egui::Id::unique(if dark { "dark colours" } else { "light colours" })
+}
+/// Before there is a theme, in the first moment.
+static NONE: Colours = Colours {
+    ground: Color32::DARK_GRAY,
+    panel: Color32::DARK_GRAY,
+    field: Color32::BLACK,
+    hover: Color32::GRAY,
+    chosen: Color32::GRAY,
+    line: Color32::GRAY,
+    ink: Color32::WHITE,
+    dim: Color32::LIGHT_GRAY,
+    accent: Color32::LIGHT_BLUE,
+    error: Color32::LIGHT_RED,
+    warning: Color32::LIGHT_YELLOW,
+};
+/// Puts on a theme for the dark or the light side of the window.
+pub fn wear(ctx: &egui::Context, dark: bool, colours: Colours) {
+    let theme = if dark { egui::Theme::Dark } else { egui::Theme::Light };
+    let colours: &'static Colours = Box::leak(Box::new(colours));
+    ctx.data_mut(|data| data.insert_temp(place(dark), colours));
+    ctx.style_mut_of(theme, |style| dress(style, colours));
 }
 
-/// From what the board file says: a name of `KiCad`'s list, or "#RRGGBBAA".
-pub fn coat(mask: Option<&str>, silk: Option<&str>) -> Coat {
+/// The colours of a board: from its file, as names of `KiCad`'s list or "#RRGGBBAA", and from the theme where that says nothing.
+pub fn coat(mask: Option<&str>, silk: Option<&str>, usual: &Coat) -> Coat {
     let read = |name: &str| {
         let known = [
-            ("red", 0x4a1414),
-            ("blue", 0x122a4e),
-            ("purple", 0x2e1a42),
-            ("black", 0x181b1d),
-            ("white", 0xd3d8d6),
-            ("yellow", 0x5f4b0e),
+            ("green", GREEN.mask),
+            ("red", hex(0x4a1414)),
+            ("blue", hex(0x122a4e)),
+            ("purple", hex(0x2e1a42)),
+            ("black", hex(0x181b1d)),
+            ("white", hex(0xd3d8d6)),
+            ("yellow", hex(0x5f4b0e)),
         ];
-        let named = known.iter().find(|(known, _)| name.eq_ignore_ascii_case(known)).map(|(_, colour)| hex(*colour));
+        let named = known.iter().find(|(known, _)| name.eq_ignore_ascii_case(known)).map(|(_, colour)| *colour);
         named.or_else(|| u32::from_str_radix(name.strip_prefix('#')?.get(..6)?, 16).ok().map(hex))
     };
+    match (mask.and_then(read), silk.and_then(read)) {
+        (None, None) => *usual,
+        (mask, silk) => coat_of(mask.unwrap_or(usual.mask), silk.or_else(|| mask.is_none().then_some(usual.silk)), None),
+    }
+}
+/// Everything that is drawn on a board, from the colour of its solder mask. `silk` and `pad` are the usual ones otherwise.
+pub fn coat_of(mask: Color32, silk: Option<Color32>, pad: Option<Color32>) -> Coat {
     let mut coat = GREEN;
-    if let Some(mask) = mask.and_then(read) {
+    if mask != GREEN.mask {
         let is_light = light(mask) > 0.25;
         let away = if is_light { Color32::BLACK } else { Color32::WHITE };
         coat = Coat {
@@ -133,7 +138,8 @@ pub fn coat(mask: Option<&str>, silk: Option<&str>) -> Coat {
             coat.silk = hex(0x3c4447);
         }
     }
-    if let Some(silk) = silk.and_then(read).filter(|silk| contrast(*silk, coat.zone) > 2.0) {
+    coat.pad = pad.unwrap_or(coat.pad);
+    if let Some(silk) = silk.filter(|silk| *silk != GREEN.silk && contrast(*silk, coat.zone) > 2.0) {
         // a little of the mask in it, so that it does not shout louder than what is shown
         let quiet = mix(silk, coat.mask, 0.3);
         coat.silk = if contrast(quiet, coat.zone) > 2.0 { quiet } else { silk };
@@ -144,6 +150,11 @@ pub fn coat(mask: Option<&str>, silk: Option<&str>) -> Coat {
     coat.silk = readable(coat.silk, coat.zone, 1.8);
     coat
 }
+impl Default for Coat {
+    fn default() -> Self {
+        GREEN
+    }
+}
 /// This colour, or as much lighter or darker as it takes to stand out from the ground.
 fn readable(colour: Color32, ground: Color32, least: f32) -> Color32 {
     let away = if light(ground) > 0.18 { Color32::BLACK } else { Color32::WHITE };
@@ -152,14 +163,14 @@ fn readable(colour: Color32, ground: Color32, least: f32) -> Color32 {
 }
 
 /// How light a colour is, and how much two differ, as the guidelines for accessible pages define it.
-fn light(c: Color32) -> f32 {
+pub fn light(c: Color32) -> f32 {
     let part = |v: u8| {
         let v = f32::from(v) / 255.0;
         if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
     };
     0.2126 * part(c.r()) + 0.7152 * part(c.g()) + 0.0722 * part(c.b())
 }
-fn contrast(a: Color32, b: Color32) -> f32 {
+pub fn contrast(a: Color32, b: Color32) -> f32 {
     let (a, b) = (light(a), light(b));
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
@@ -207,11 +218,9 @@ fn fonts() -> FontDefinitions {
     fonts
 }
 
+/// Before the first picture.
 pub fn set_up(ctx: &egui::Context) {
     ctx.set_fonts(fonts());
-    for theme in [egui::Theme::Dark, egui::Theme::Light] {
-        ctx.style_mut_of(theme, |style| dress(style, colours(theme == egui::Theme::Dark)));
-    }
 }
 
 fn dress(style: &mut egui::Style, c: &Colours) {
@@ -289,18 +298,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn everything_can_be_read_in_both_themes() {
-        for (name, c) in [("dark", &DARK), ("light", &LIGHT)] {
-            for (what, ink) in [("ink", c.ink), ("dim", c.dim), ("accent", c.accent), ("error", c.error), ("warning", c.warning)]
-            {
-                for (on, ground) in [("ground", c.ground), ("panel", c.panel), ("field", c.field), ("hover", c.hover)] {
-                    let ratio = contrast(ink, ground);
-                    assert!(ratio >= 4.5, "{name}: {what} on {on} is {ratio:.1}");
-                }
-            }
-        }
-    }
-    #[test]
     fn boards_of_every_colour_can_be_read() {
         for mask in [
             None,
@@ -317,7 +314,7 @@ mod tests {
             Some("Not specified"),
         ] {
             for silk in [None, Some("White"), Some("Black"), Some("Yellow")] {
-                let coat = coat(mask, silk);
+                let coat = coat(mask, silk, &GREEN);
                 for (what, ink, least) in
                     [("pads", coat.pad, 3.0), ("what is chosen", coat.pick, 3.0), ("silkscreen", coat.silk, 1.8)]
                 {
@@ -326,7 +323,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(coat(Some("#ff000080"), None).mask, Color32::from_rgb(255, 0, 0));
-        assert_eq!(coat(Some("no colour"), None), GREEN);
+        assert_eq!(coat(Some("#ff000080"), None, &GREEN).mask, Color32::from_rgb(255, 0, 0));
+        assert_eq!(coat(Some("no colour"), None, &GREEN), GREEN);
     }
 }

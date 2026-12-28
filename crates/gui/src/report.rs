@@ -1,10 +1,11 @@
 //! `--report`: how the app does in a real window, measured while somebody uses it, for whoever works on it. A short text with no
 //! names and no paths, which stays on this computer.
+use crate::clock::Instant;
 use eframe::egui;
 use egui::Context;
 use std::fmt::Write as _;
 use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Two pictures farther apart than this were not made because something moved.
 const PAUSE: Duration = Duration::from_millis(100);

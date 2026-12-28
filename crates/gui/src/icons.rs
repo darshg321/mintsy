@@ -19,6 +19,7 @@ pub enum Icon {
     Warning,
     Good,
     Close,
+    Menu,
     Smaller,
     Larger,
     Open,
@@ -97,6 +98,7 @@ pub fn draw(painter: &egui::Painter, field: Rect, icon: Icon, colour: Color32) {
             line(&[(4.0, 4.0), (12.0, 12.0)]);
             line(&[(12.0, 4.0), (4.0, 12.0)]);
         }
+        Icon::Menu => [4.5, 8.0, 11.5].iter().for_each(|y| line(&[(2.5, *y), (13.5, *y)])),
         Icon::Smaller => line(&[(4.0, 8.5), (12.0, 8.5)]),
         Icon::Larger => {
             painter.rect_stroke(Rect::from_min_max(at(4.0, 4.0), at(12.0, 12.0)), 1.0 * scale, pen, StrokeKind::Middle);

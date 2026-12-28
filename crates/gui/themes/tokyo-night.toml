@@ -1,0 +1,21 @@
+name = "Tokyo Night"
+dark = true
+# Colours after Tokyo Night, MIT, Copyright (c) 2018-present Enkia
+
+[colours]
+ground = "#16161e"
+panel = "#1a1b26"
+field = "#14141b"
+hover = "#292e42"
+chosen = "#33384f"
+line = "#292e42"
+ink = "#c0caf5"
+dim = "#787c99"
+accent = "#7aa2f7"
+error = "#f7768e"
+warning = "#e0af68"
+
+[board]
+mask = "#1a2b33"
+silk = "#787c99"
+pad = "#cfc9c2"
