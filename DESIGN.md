@@ -152,6 +152,9 @@ share a name.
 | `ESP32S3` | module: `3V3` `GND` `EN` `GPIO0`..`GPIO48` (`TXD0` is `GPIO43`, `RXD0` `GPIO44`); bare chip: `VDD3P3` `VDD3P3_RTC` `VDD3P3_CPU` `VDDA` `VDD_SPI` `XTAL_P` `XTAL_N` `LNA_IN` too | `flash_mb`, `psram_mb`, `psram_lines` (4 or 8), `mac`, `seed` |
 | `RP2040` | `GPIO0`..`GPIO29`, `QSPI_SS` `QSPI_SCLK` `QSPI_SD0`..`QSPI_SD3`, `USB_DP` `USB_DM`, `XIN` `XOUT`, `RUN` `TESTEN` `SWCLK` `SWDIO`, `IOVDD` `DVDD` `USB_VDD` `ADC_AVDD` `VREG_VIN` `VREG_VOUT` `GND` | `flash_kb` for a module with its flash inside, `run_ma`, `sleep_ma`, `dormant_ma`, `seed` |
 | `Ws2812` | `VDD` `GND` `DIN` `DOUT` | `count` LEDs in the part, `supply`, `high_ns`, `reset_us`, `high_share` |
+| `Tft` | `VDD` `GND` `SCK` `SDI` `SDO` `CS` `DC` `RES`, `LEDA` `LEDK` (the LEDs behind the glass) or `BL` (a module's switch) | `memory` and `glass` ([columns, rows]), `offset` of the glass in the memory, `normally_dark` (IPS: right colours only with the inversion), `blue_first`, `frame_hz`, `identity`, `light_volts` `light_ohms` `light_amps` |
+| `SpiNand` | `VDD` `GND` `SCK` `SDI` `SDO` `CS` `WP` `HOLD` | `page_bytes` `spare_bytes` `pages_per_block` `blocks`, `id`, times in `_us`, `programs_per_page`; `image` and the setting `save` as with a card |
+| `AnalogSwitch` | `VCC` `GND`, any of `COM` `COM1`..`COM4`, `Y0`..`Y15`, `1Y0`..`4Y0`, `S0`..`S3`, `EN` `EN1`..`EN4` | `groups` = [{ common, channels, selects (lowest bit first), enable }], `ohms`, `supply`, `input_levels`, `enabled_high` |
 | `ICE40` | `VCC` `VCCIO_0`..`VCCIO_3` `SPI_VCC` `VCCPLL0` `VCCPLL1` `VPP_2V5` `VPP_FAST` `GND` `GNDPLL0` `GNDPLL1` `CDONE` `CRESET` `NC`; I/O pads are called after the pad number, as in a `.pcf` file | `die` and `package` as in the chip database, `hfosc_hz`, `lfosc_hz`, figures of the entry |
 | `ICM42688P` | `VDD` `VDDIO` `GND` `CS` `SCLK` `SDI` `SDO` `INT1` `INT2` `RESV` | |
 | `BMP280` | `VDD` `VDDIO` `GND` `CSB` `SCK` `SDI` `SDO` | |
@@ -160,7 +163,7 @@ share a name.
 | `MAX3421E` | `VCC` `VL` `GND` `SS` `SCLK` `MOSI` `MISO` `INT` `RES` `DP` `DM` `VBCOMP` `XI` `XO` `GPIN0`.. `GPOUT0`.. `GPX` | |
 | `UsbSerial` (UART bridges, CP2102, CH340..) | `VCC` `VCCIO` `VREGIN` `VREGOUT` `V3` `VBUS` `GND` `DP` `DM` `OSCI` `OSCO` `RESET` `TXD_A` `RXD_A` `RTS_A` `CTS_A` `DTR_A` .. `_B` | `rails`, `usb_id`, `product`, `regulator_input`, `regulator_volts`, `crystal_hz`, `pin_volts_max`, `pull_up_ohms`, `buffers`, `vbus_volts` (at `VBUS`, from which it takes itself for plugged in) |
 | `Ftdi` (real USB side: UART, bit-bang, MPSSE) | supplies as `UsbSerial` and `VCORE` `VPHY` `VPLL` `REF` `PWREN` `SUSPEND`; channels by bus: `ADBUS0`..`7` `ACBUS0`..`7` `BDBUS0` .. `DDBUS7`, or `DBUS0`..`7` `CBUS0`..`4` | as `UsbSerial` and `buses`, `release`, `packet`, `fifo_bytes`, `mpsse_channels`, `control_bus`, `drive_zero` |
-| `Ldo` | `IN` `OUT` `EN` `GND` `PG` `NC` | `volts`, `dropout` at `dropout_amps` (less current needs less, in proportion; without a current it counts at any) or `dropout_points` ([[A, V], ...], for bipolar ones), `vin_min`, `vin_max`, `vin_abs` and `en_abs` (volts that destroy the pin), `amps_max`, `enable_volts` / `disable_volts` (on for sure from, off for sure up to), `en_float` (state of an open enable pin), `discharge_ohms`, `quiescent_ua` |
+| `Ldo` | `IN` `OUT` `EN` `GND` `PG` `FB` `NC` | `volts` (the highest output, if `vref` at `FB` sets it), `dropout` at `dropout_amps` (less current needs less, in proportion; without a current it counts at any) or `dropout_points` ([[A, V], ...], for bipolar ones), `vin_min`, `vin_max`, `vin_abs` and `en_abs` (volts that destroy the pin), `amps_max`, `enable_volts` / `disable_volts` (on for sure from, off for sure up to), `en_float` (state of an open enable pin), `discharge_ohms`, `quiescent_ua` |
 | `Buck` | `VIN` `VOUT` `SW` `FB` `EN` `GND` `DNC` | `vref`, `vin_min` (starts there), `uvlo_hysteresis`, `vin_rated` (asked for), `vin_max`, `vin_abs`, `en_abs`, `fb_abs`, `ratio_min` (Vin/Vout), `duty_max`, `efficiency`, `quiescent_ua`, enable as the `Ldo`, `en_low` |
 | `Resistor` / `Capacitor` | `1` `2` | `ohms` / `farads`, `volts_max` |
 | `Ferrite` | `1` `2` | `ohms` (treat as a small resistor) |
@@ -256,6 +259,12 @@ made anew for every file whose size, time or content has changed; it is never ne
 a mistake does not keep the board from loading: its part does nothing, and a finding names file, line and field. A library that is
 not there at all is an error. `library/models/` has the models with code, `library/datasheets/` the documents.
 `boardsim parts list` lists the entries, `boardsim parts show BMP280` shows one.
+
+**Modules made of parts.** An entry with the model `Module` lists under `[[inside]]` what is on it (`ref`, `value`, `symbol`, `wires` to its pads or to
+nets of its own, `at` and `size` in millimetres seen from above with pad 1 at the top left). When a board is loaded these parts take their place
+beside it, as "U5/U1", and are parts like all others: found in the library, measured, pressed, broken, drawn on the board. Where only one of
+them can be meant the name of the module does (`press U5`, `program U5`, `[program.U5]`). A cut pad cuts the module off as on a bench.
+Two transistors in one case are such a module too. Files of a project write "U5~U1", because "/" would be a folder.
 
 **Compiled models.** `library/models/<crate>` compiles to `library/.built/<fingerprint>/<crate>-<number>.so`. The fingerprint stands for the
 compiler and the `board` crate, the number for all sources of the crate and of the path crates it uses, so a file that does not fit is
