@@ -6,6 +6,6 @@ mod bench;
 mod pilot;
 mod record;
 
-pub use bench::{ANALOG_OSD, Bench, Setup, cli_lines, mini_air_is_here, status};
+pub use bench::{ANALOG_OSD, Bench, Setup, cli_lines, is_here, mini_air_is_here, status};
 pub use pilot::{FirmwareView, Port};
 pub use record::{Outcome, SLIDERS, TILT_DEG, Traffic, run};
