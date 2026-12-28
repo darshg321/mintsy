@@ -130,6 +130,8 @@ pub(crate) struct Core {
     pub depths: Vec<u32>,
     /// Since when each net leaves parts without the supply they need.
     pub lacking: Vec<Option<Ns>>,
+    /// Parts that do nothing here, though they do on the real board.
+    pub unknown: Vec<crate::unknown::Unknown>,
     /// Collected until all parts have started, then built into `paths`.
     pub joins: Vec<Join>,
     /// Parts to call when a net moves: those with `settle`, and those supplied from it.
@@ -207,6 +209,7 @@ impl Core {
             paths: Paths::default(),
             depths: Vec::new(),
             lacking: Vec::new(),
+            unknown: Vec::new(),
             joins: Vec::new(),
             electrical_on: Lists::default(),
             supplied_by: Lists::default(),

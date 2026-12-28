@@ -12,15 +12,15 @@ model = "Unmodelled"
 note = "voltage clamps are not simulated"
 
 [[match]]
-when = [{ symbol = ["*:D_Schottky*"], pins = 2 }, { symbol = ["Diode:*"], description = ["*Schottky*"], pins = 2 }]
+when = [{ symbol = ["*:D_Schottky*", "*:*Schottky*"], pins = 2 }, { refs = ["D"], id = ["*schottky*"], pins = 2 }, { symbol = ["Diode:*"], description = ["*Schottky*"], pins = 2 }]
 model = "Diode"
 assumed = "generic Schottky figures, not taken from this part's datasheet"
 params = { vf = 0.35, amps_max = 1.0 }
-pads = { 1 = "K", 2 = "A" }
+pads = { 1 = "K", 2 = "A", A = "A", K = "K", C = "K" }
 
 [[match]]
-when = [{ symbol = ["*:D", "*:D_Small*", "*:D_Filled"], pins = 2 }, { symbol = ["Diode:*"], pins = 2 }]
+when = [{ symbol = ["*:D", "*:D_Small*", "*:D_Filled", "*:*Diode*"], pins = 2 }, { symbol = ["Diode:*"], pins = 2 }]
 model = "Diode"
 assumed = "generic silicon diode figures, not taken from this part's datasheet"
 params = { vf = 0.7, amps_max = 0.15 }
-pads = { 1 = "K", 2 = "A" }
+pads = { 1 = "K", 2 = "A", A = "A", K = "K", C = "K" }

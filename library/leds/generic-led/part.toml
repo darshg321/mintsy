@@ -14,5 +14,7 @@ functions = { A = ["ANODE", "+"], K = ["CATHODE", "C", "-"] }
 when = [
   { symbol = ["*:LED", "*:LED_Small*", "*:LED_Filled"], pins = 2 },
   { symbol = ["LED:*"], pins = 2 },
+  { symbol = ["*:LED_*", "*:*_LED", "*:*_LED_*"], pins = 2 },
   { refs = ["LED", "D"], footprint = ["*LED*"], pins = 2 },
+  { refs = ["LED", "D"], id = ["RED", "GREEN", "GRN", "BLUE", "BLU", "YELLOW", "YEL", "WHITE", "WHT", "ORANGE", "ORG", "AMBER"], pins = 2 },
 ]

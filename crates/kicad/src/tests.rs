@@ -11,6 +11,7 @@ fn part(reference: &str, value: &str, symbol: &str, footprint: &str, pads: Pads)
         function: (*function).into(),
         kind: String::new(),
         net: (*net != "-").then(|| (*net).to_owned()),
+        unit: 0,
     };
     Component {
         reference: reference.into(),
@@ -314,4 +315,41 @@ fn programs_find_their_processors() {
 
     let none = with_programs(&[], None, &["U2"]).unwrap();
     assert!(none.programs.is_empty() && codes(&none).contains(&"program"), "{:?}", none.checks);
+}
+
+/// Many people draw symbols of their own. What a part is still shows in its reference letter, its value and the names of its pins.
+#[test]
+fn parts_with_home_made_symbols_are_recognised() {
+    let model = |component: &Component| {
+        let part = identified(component).part.unwrap();
+        let roles: Vec<String> = part.pins.iter().map(|pin| pin.name.clone()).collect();
+        (part.model.clone(), roles.join(" "), part)
+    };
+    let five: Pads = &[("1", "IN", "/A"), ("2", "GND", "GND"), ("3", "EN", "/A"), ("4", "BYP", "/B"), ("5", "OUT", "/C")];
+    for (value, volts) in [("3.3V", 3.3), ("1V2", 1.2)] {
+        let (name, roles, part) = model(&part("U2", value, "own:VREG_5PIN", "own:SOT-23-5", five));
+        assert_eq!((name.as_str(), roles.as_str(), part.param_f64("volts", 0.0)), ("Ldo", "IN GND EN NC OUT", volts));
+    }
+    // the same box without a voltage says nothing about what it does
+    assert_eq!(model(&part("U2", "XYZ", "own:VREG_5PIN", "own:SOT-23-5", five)).0, "Unmodelled");
+
+    let clock: Pads = &[("1", "GND", "GND"), ("2", "NC", "-"), ("3", "OE/~{ST}/NC", "-"), ("4", "VDD", "/A"), ("5", "OUT", "/B")];
+    let (name, roles, module) = model(&part("U7", "12MHz", "own:oscillator_5", "own:SOT-23-5", clock));
+    assert_eq!((name.as_str(), roles.as_str(), module.param_f64("hz", 0.0)), ("Oscillator", "GND NC OE VDD OUT", 12e6));
+
+    let two: Pads = &[("A", "A", "/A"), ("C", "C", "/B")];
+    assert_eq!(model(&part("D1", "GRN", "own:pkl_Led_Small", "own:D_0603", two)).0, "Led");
+    let (name, roles, _) = model(&part("D2", "BAT", "own:pkl_Diode_Small", "own:D_SOD-523", two));
+    assert_eq!((name.as_str(), roles.as_str()), ("Diode", "A K"));
+}
+
+#[test]
+fn a_field_can_say_that_a_part_is_left_out() {
+    let with = |name: &str, text: &str| {
+        let mut resistor = part("R1", "10k", "Device:R", "", &[("1", "", "/A"), ("2", "", "/B")]);
+        resistor.fields.insert(name.into(), text.into());
+        identified(&resistor).part.is_none()
+    };
+    assert!(with("DNP", "YES") && with("DNP", "1"));
+    assert!(!with("DNP", "NO") && !with("DNP", "") && !with("Source", "yes"));
 }

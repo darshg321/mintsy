@@ -13,7 +13,15 @@ IN = ["VIN", "VI"]
 OUT = ["VOUT", "VO"]
 EN = ["CE"]
 GND = ["VSS"]
-NC = ["NC*"]
+NC = ["NC*", "BP", "BYP", "NR"]
+
+# a box called "3.3V" with pins IN, OUT and GND
+[[match]]
+when = [
+  { id = ["{volts}", "{volts}V"], named = ["IN", "OUT", "GND"] },
+  { id = ["{volts}", "{volts}V"], named = ["VIN", "VOUT", "GND"] },
+  { id = ["{volts}", "{volts}V"], named = ["VI", "VO", "GND"] },
+]
 
 [[match]]
 when = [{ id = ["AP2112K-{volts}*", "ME6211C{volts}*", "RT9013-{volts}*", "XC6206P{volts}2*", "TLV757{volts}*"] }]

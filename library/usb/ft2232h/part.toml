@@ -123,4 +123,4 @@ footprint = ["*LQFP-64*", "*LQFP64*", "*QFN-64*", "*QFN64*"]
 64 = "VCORE"
 
 [[match]]
-when = [{ id = ["FT2232HL*", "FT2232HQ*"] }]
+when = [{ id = ["FT2232H", "FT2232HL*", "FT2232HQ*"] }]

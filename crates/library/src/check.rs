@@ -184,6 +184,8 @@ fn one_match(entry: &Entry, own: &Match, index: usize) -> Checked {
             && condition.logic.is_empty()
             && condition.symbol.is_empty()
             && condition.refs.is_empty()
+            && condition.named.is_empty()
+            && condition.bridged.is_empty()
             && condition.description.is_empty();
         if nothing {
             return fail(at!["match", index, "when", number], "would match every part");

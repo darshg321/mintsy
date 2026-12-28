@@ -91,6 +91,12 @@ pub struct Condition {
     /// Exact number of pads.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pins: Option<usize>,
+    /// Names that pins of the symbol must have, one pattern for each.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub named: Vec<String>,
+    /// Pads that the copper of the footprint joins, on boards that have a board file.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bridged: Vec<String>,
 }
 
 /// Pad number -> role for a package, recognised by its footprint name.

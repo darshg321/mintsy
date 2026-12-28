@@ -66,13 +66,35 @@ impl Islands {
                 islands.join(a, b);
             }
         }
-        for ((a, b), at) in contacts(&pcb.items, &other_net) {
+        // A track that ends at a pad of a bridge may lie over the pads joined with it. It belongs to the one on its own net.
+        let meant = |item: usize, touched: usize| {
+            let bridge = pcb.items[touched].bridge.map(|bridge| &pcb.bridges[bridge])?;
+            let pads = bridge.pads.iter().map(|pad| islands.pad_items[*pad]);
+            pads.into_iter().find(|pad| pcb.items[*pad].net == pcb.items[item].net)
+        };
+        let found = contacts(&pcb.items, &other_net).into_iter();
+        let found: Vec<_> =
+            found.map(|((a, b), at)| (a, b, meant(a, b).map(|pad| (a, pad)).or(meant(b, a).map(|pad| (b, pad))), at)).collect();
+        for (item, pad) in found.iter().filter_map(|(.., meant, _)| *meant) {
+            islands.join(item, pad);
+        }
+        for (a, b, _, at) in found.into_iter().filter(|(.., meant, _)| meant.is_none()) {
             if islands.root(a) != islands.root(b) {
                 islands.join(a, b);
                 islands.contacts.push(Contact { items: (a, b), at });
             }
         }
         islands
+    }
+
+    /// Copper that was left out as the inside of a part turned out to join nets.
+    pub fn short(&mut self, contacts: &[((usize, usize), (f64, f64))]) {
+        for (items, at) in contacts {
+            if self.root(items.0) != self.root(items.1) {
+                self.join(items.0, items.1);
+                self.contacts.push(Contact { items: *items, at: *at });
+            }
+        }
     }
 
     fn join(&mut self, a: usize, b: usize) {
@@ -113,14 +135,14 @@ fn near_pairs(items: &[Item]) -> Vec<(usize, usize)> {
             }
         }
     }
-    let ties = |a: usize, b: usize| items[a].net_tie.is_some() && items[a].net_tie == items[b].net_tie;
-    let bridge = |at: usize| items[at].net_tie.is_some() && items[at].what == What::Drawing;
+    let ties = |a: usize, b: usize| items[a].bridge.is_some() && items[a].bridge == items[b].bridge;
+    let bridge = |at: usize| items[at].bridge.is_some() && items[at].what == What::Drawing;
     let near = |a: usize, b: usize| {
         let close = match (&bounds[a], &bounds[b]) {
             (Some(first), Some(second)) => first.overlaps(second, TOUCH),
             _ => false,
         };
-        // the copper of a net tie is a component, not a connection
+        // the copper of a jumper is a component, not a connection
         close && items[a].layers & items[b].layers != 0 && !ties(a, b) && !bridge(a) && !bridge(b)
     };
     let mut pairs = Vec::new();
@@ -161,6 +183,12 @@ fn contacts(items: &[Item], pairs: &[(usize, usize)]) -> Contacts {
         }
         found
     })
+}
+
+/// Where two items of one footprint touch.
+pub fn touching(a: &Item, b: &Item) -> Option<(f64, f64)> {
+    let close = a.bounds()?.overlaps(&b.bounds()?, TOUCH) && a.layers & b.layers != 0;
+    close.then(|| contact(a, b)).flatten()
 }
 
 /// Where two items touch.

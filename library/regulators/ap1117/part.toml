@@ -1,0 +1,31 @@
+name = "AP1117"
+description = "1 A LDO, fixed voltage"
+manufacturer = "Diodes Incorporated"
+parts = ["AP1117-33", "AP1117E33G-13", "AP1117E50G-13"]
+status = "tested"
+leaves_out = "noise, transients, foldback of the current limit, heat"
+model = "Ldo"
+
+[[datasheet]]
+title = "DS31009"
+revision = "24-3"
+url = "https://www.diodes.com/assets/Datasheets/AP1117.pdf"
+sha256 = "102b3e3e42ab8cd5fe8ee89420706a2b33d8a0093358945b8fc68459929c90b2"
+
+[functions]
+IN = ["VIN", "VI"]
+OUT = ["VOUT", "VO", "TAB"]
+GND = ["VSS", "ADJ", "ADJ/GND", "GND/ADJ"]
+
+[rules]
+dropout = { value = 1.2, source = "electrical characteristics, typical at 0.8 A" }
+vin_min = { value = 1.5, source = "dropout only; no lockout" }
+vin_max = { value = 18.0, source = "absolute maximum ratings" }
+amps_max = { value = 1.1, source = "electrical characteristics, current limit" }
+
+[[package]]
+footprint = ["*SOT-223*", "*SOT223*", "*SOT-89*", "*TO-252*"]
+pads = { 1 = "GND", 2 = "OUT", 3 = "IN", 4 = "OUT" }
+
+[[match]]
+when = [{ id = ["AP1117-{volts}*", "AP1117E{volts}*", "AP1117Y{volts}*", "AP1117D{volts}*"] }]
