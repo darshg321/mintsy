@@ -7,7 +7,8 @@ fn collect(folder: &Path, found: &mut Vec<PathBuf>) -> std::io::Result<()> {
     for item in std::fs::read_dir(folder)? {
         let path = item?.path();
         // models are crates, not entries
-        let hidden = path.file_name().is_some_and(|name| name == "models" || name.to_string_lossy().starts_with('.'));
+        let hidden =
+            path.file_name().is_some_and(|name| name == "models" || name == "cores" || name.to_string_lossy().starts_with('.'));
         if path.is_dir() && !hidden {
             collect(&path, found)?;
         } else if !hidden && path.extension().is_some_and(|extension| extension == "toml") {

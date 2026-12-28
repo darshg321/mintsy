@@ -33,3 +33,22 @@ pub use firmware::Firmware;
 pub use machine::Stm32f4;
 pub use rcc::ResetCause;
 pub use soc::Soc;
+
+use board::{Fabric, Model, PartId, PartSpec, Processor};
+use std::path::Path;
+
+pub const STM32F405: Model = Model {
+    name: "STM32F405",
+    roles: &["BOOT0", "NRST", "VBAT", "VDD", "VDDA", "VSS", "VSSA", "VCAP_1", "VCAP_2"], // and PA0..PI15
+    required: &["VDD", "VSS", "NRST", "BOOT0", "PA0"],
+    supplies: &[("VDD", "VSS"), ("VDDA", "VSSA"), ("VBAT", "VSS")],
+    processor: true,
+    ..Model::CHIP
+};
+
+fn new(_: &PartSpec, board: &mut Box<Fabric>, part: PartId, program: Option<&Path>) -> Result<Box<dyn Processor>, String> {
+    let firmware = program.map(Firmware::load).transpose()?;
+    Ok(Box::new(Stm32f4::new(board, part, firmware.as_ref())?))
+}
+
+board::module! { processors: { &STM32F405 => new } }

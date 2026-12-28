@@ -91,7 +91,7 @@ fn mistakes_are_explained_with_file_line_and_field() {
             "3 = \"VOUT\"",
             "library/test/xy1.toml:18: package[0].pads.3: model Ldo has no pin VOUT. It has: IN, OUT",
         ),
-        ("\"Ldo\"", "\"Lod\"", "library/test/xy1.toml:4: model: there is no model Lod. There are: STM32F405"),
+        ("\"Ldo\"", "\"Lod\"", "library/test/xy1.toml:4: model: there is no model Lod. There are: "),
         (
             "dropout = { value = 0.2, source = \"7.5\" }\n",
             "",

@@ -430,6 +430,7 @@ dependencies = [
  "sht4x",
  "ssd1306",
  "st25dvxxkc",
+ "stm32f4",
  "tcs34xx",
  "usb_bridges",
  "usb_devices",
@@ -475,7 +476,6 @@ dependencies = [
  "loader",
  "parts",
  "serde_json",
- "stm32f4",
 ]
 
 [[package]]

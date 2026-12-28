@@ -69,7 +69,7 @@ pub struct Stm32f4 {
     resets: Vec<(ResetCause, u32)>,
     /// The latest restarts that nobody outside caused, oldest first.
     restarts: [Option<Ns>; RESTARTS],
-    supplies: Vec<PinId>,
+    pub(crate) supplies: Vec<PinId>,
     grounds: Vec<PinId>,
     analog: Option<PinId>,
     reset_pin: Option<PinId>,

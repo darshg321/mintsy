@@ -9,7 +9,7 @@ workspace = true
 
 [dependencies]
 board.workspace = true
-stm32f4.workspace = true
+loader.workspace = true
 esp32s3.workspace = true
 ice40.workspace = true
 serde_json.workspace = true
@@ -18,5 +18,4 @@ serde_json.workspace = true
 kicad.workspace = true
 library.workspace = true
 linked.workspace = true
-loader.workspace = true
 parts.workspace = true
