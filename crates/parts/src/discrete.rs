@@ -229,6 +229,9 @@ impl Part for Bipolar {
     fn is_electrical(&self) -> bool {
         true
     }
+    fn held_off_by(&self) -> Option<PinId> {
+        self.wiring.as_ref().filter(|_| self.mode == Mode::Off).map(|wiring| wiring.base)
+    }
     fn settle(&mut self, ctx: &mut Ctx) {
         let Some(mut wiring) = self.wiring.take() else { return };
         wiring.diode.settle(ctx);

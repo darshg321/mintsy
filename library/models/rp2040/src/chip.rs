@@ -400,7 +400,10 @@ impl Rp2040 {
         let core = if self.core_supplies.is_empty() {
             Some(1.1)
         } else {
-            self.worst(&self.core_supplies, f64::min).map(|volts| volts - ground)
+            // the brown-out detector looks at this one all the time, and sees a dip between two looks of this program
+            let fabric = &mut self.soc.fabric;
+            let volts = self.core_supplies.iter().map(|pin| fabric.lowest_volts(*pin)).collect::<Option<Vec<_>>>();
+            volts.and_then(|volts| volts.into_iter().reduce(f64::min)).map(|volts| volts - ground)
         };
         if let Some(volts) = core.filter(|volts| *volts > CORE_MAX) {
             self.report(

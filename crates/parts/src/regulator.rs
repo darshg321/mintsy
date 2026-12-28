@@ -221,6 +221,9 @@ impl Part for Ldo {
     fn is_electrical(&self) -> bool {
         true
     }
+    fn held_off_by(&self) -> Option<PinId> {
+        self.wiring.as_ref().filter(|_| !self.enabled).and_then(|(pins, _)| pins.enable)
+    }
     fn settle(&mut self, ctx: &mut Ctx) {
         let Some((pins, output)) = &mut self.wiring else { return };
         self.vin = ctx.volts(pins.input).zip(ctx.volts(pins.ground)).map(|(i, g)| i - g);
@@ -405,6 +408,9 @@ impl Part for Buck {
     }
     fn is_electrical(&self) -> bool {
         true
+    }
+    fn held_off_by(&self) -> Option<PinId> {
+        self.wiring.as_ref().filter(|_| self.enable.high == self.enable.low).and_then(|(pins, _)| pins.enable)
     }
     fn settle(&mut self, ctx: &mut Ctx) {
         let Some((pins, output)) = &mut self.wiring else { return };

@@ -309,6 +309,10 @@ impl Solver {
     fn is_logic(&self, pin: usize) -> bool {
         LOGIC.contains(&self.drives[pin].siemens) && !self.passes_on(pin)
     }
+    /// An output holds this net, not only resistors.
+    pub fn is_driven_by_logic(&self, net: u32) -> bool {
+        self.net_pins.of(net).iter().any(|pin| self.is_logic(*pin as usize))
+    }
     /// Lowest and highest voltage that the logic outputs on a net drive.
     fn logic_range(&self, net: u32) -> (f64, f64) {
         let pins = self.net_pins.of(net).iter().map(|pin| *pin as usize).filter(|pin| self.is_logic(*pin));
