@@ -10,6 +10,7 @@ mod args;
 pub mod commands;
 pub mod config;
 mod desk;
+pub mod file;
 #[cfg(target_os = "linux")]
 mod guest;
 #[cfg(not(target_os = "linux"))]
@@ -17,7 +18,6 @@ mod guest;
 mod guest;
 mod keeper;
 mod line;
-pub mod file;
 pub mod parcel;
 pub mod progress;
 mod record;
@@ -38,6 +38,6 @@ pub use line::HOLD;
 #[cfg(target_os = "linux")]
 pub use line::hold;
 pub use serial::Terminal;
-pub use session::{turn, Drawn, Live, Session};
+pub use session::{Drawn, Live, Session, turn};
 pub use wire::{Remote, keep_apart};
 pub use world::{Plan, World};

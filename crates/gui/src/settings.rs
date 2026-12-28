@@ -350,7 +350,8 @@ fn control(app: &mut App, ui: &mut Ui, entry: &Entry, now: &Value) -> Option<Val
             if ui.add_enabled(app.settings.dialog.is_none(), Button::new("Choose")).clicked() {
                 app.settings.dialog = Some((entry.key, app.link.pick_folder(folder.clone())));
             }
-            if ui.add_enabled(host::fs::is_dir(&folder), Button::new("Show")).on_hover_text("In the program for files").clicked() {
+            if ui.add_enabled(host::fs::is_dir(&folder), Button::new("Show")).on_hover_text("In the program for files").clicked()
+            {
                 app.link.show_in_files(&folder);
             }
         }

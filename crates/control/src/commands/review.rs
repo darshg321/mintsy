@@ -53,7 +53,7 @@ pub fn on_board(world: &mut World, args: &Args) -> Result<Answer> {
 
 fn answer(loaded: &Loaded, args: &Args) -> Result {
     let pcb = &loaded.pcb;
-    if !host::fs::is_file(&pcb) {
+    if !host::fs::is_file(pcb) {
         return Err("this project has no board file (.kicad_pcb), so there is no layout to judge".into());
     }
     let areas = args.texts("area");

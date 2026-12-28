@@ -2,11 +2,11 @@
 //! (`usb::Computer`), or a real file of this computer, while the USB devices of the board are plugged into it.
 use crate::line::RealLine;
 use board::{Line, SerialPort};
+use host::time::{Duration, Instant};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
-use host::time::{Duration, Instant};
 use usb::Computer;
 
 /// Bytes kept of each port.

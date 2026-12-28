@@ -2,10 +2,10 @@
 //! `~/.config/boardsim/settings.toml`, and only those that differ from the usual ones, so that the file stays short and can be
 //! written by hand. What belongs to one board is kept with the board, not here.
 use crate::args::Args;
+use host::time::SystemTime;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use host::time::SystemTime;
 
 /// What a setting can be.
 #[derive(Debug, Clone, Copy, PartialEq)]

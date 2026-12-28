@@ -2,7 +2,10 @@
 use std::path::PathBuf;
 
 pub mod fs {
-    pub use std::fs::{DirEntry, File, Metadata, OpenOptions, ReadDir, TryLockError, copy, create_dir, create_dir_all, metadata, read, read_dir, read_to_string, remove_dir, remove_dir_all, remove_file, rename, symlink_metadata, write};
+    pub use std::fs::{
+        DirEntry, File, Metadata, OpenOptions, ReadDir, TryLockError, copy, create_dir, create_dir_all, metadata, read, read_dir,
+        read_to_string, remove_dir, remove_dir_all, remove_file, rename, symlink_metadata, write,
+    };
     pub use std::path::absolute;
     use std::path::{Path, PathBuf};
 

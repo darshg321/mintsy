@@ -5,13 +5,13 @@ use crate::keeper::{Keeper, Memories};
 use crate::record::Probe;
 use crate::serial::{Terminal, Terminals};
 use board::{Fabric, Finding, Kind, Ns, PinId, SettingKind, Severity};
+use host::time::{Duration, Instant};
 use kicad::{Changes, Harness, Loaded, Source, State, load_with};
 use machine::Machine;
 use project::{Lock, Project};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use host::time::{Duration, Instant};
 use usb::Computer;
 use usb::vhci::{Cables, Connection, Hub};
 
@@ -212,7 +212,7 @@ impl World {
     }
     /// `filled`: parts whose memory starts anew.
     fn build_again(&mut self, mut plan: Plan, filled: &[String]) -> Result<(), String> {
-        let mut memories = Memories(self.keeper.as_ref().map(|keeper| keeper.project.memories()).unwrap_or_default());
+        let mut memories = Memories(self.keeper.as_ref().map_or_default(|keeper| keeper.project.memories()));
         memories.0.retain(|part, _| !filled.contains(part));
         let Built { loaded, ways, machine, computer } = build(&plan, &memories, true)?;
         if let Some(keeper) = &mut self.keeper {

@@ -79,7 +79,7 @@ impl Question {
 
 /// The folder that the dialog begins in: where one was chosen last, the first time beside the `KiCad` project.
 fn beginning(app: &App, board: &str) -> PathBuf {
-    let last = app.kept.get("projects").and_then(Value::as_str).map(PathBuf::from).filter(|folder| host::fs::is_dir(&folder));
+    let last = app.kept.get("projects").and_then(Value::as_str).map(PathBuf::from).filter(|folder| host::fs::is_dir(folder));
     last.unwrap_or_else(|| {
         let board = Path::new(board);
         let own = if host::fs::is_dir(board) { board } else { board.parent().unwrap_or(board) };

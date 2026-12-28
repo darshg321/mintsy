@@ -227,7 +227,7 @@ fn find_test_points(built: &mut Built, pads: &[pcb::Pad]) {
 /// The library of the program, the user's own parts, those that lie beside the drawings (or their copy when these are gone), and
 /// those of the project.
 fn open_library(harness: &Harness) -> Result<Arc<Library>> {
-    let library = |folder: &Path| Some(folder.join("library")).filter(|own| host::fs::is_dir(&own));
+    let library = |folder: &Path| Some(folder.join("library")).filter(|own| host::fs::is_dir(own));
     let drawings = harness.from.as_ref().and_then(|from| library(from.parent()?));
     let drawings = drawings.or_else(|| library(&harness.folder.join(SOURCE)));
     let own = drawings.into_iter().chain(library(&harness.folder));

@@ -59,7 +59,7 @@ pub fn list(folder: &Path) -> Vec<PathBuf> {
 /// What a file or a folder with all in it takes on the disk. Holes of card images do not count.
 pub fn bytes(path: &Path) -> u64 {
     let Ok(about) = fs::symlink_metadata(path) else { return 0 };
-    if host::fs::is_dir(&about) { list(path).iter().map(|entry| bytes(entry)).sum() } else { fs::space(&about) }
+    if about.is_dir() { list(path).iter().map(|entry| bytes(entry)).sum() } else { fs::space(&about) }
 }
 
 /// Copies a folder with all in it. Files with holes keep them.
@@ -101,7 +101,7 @@ pub fn copy_file(from: &Path, to: &Path) -> Result {
 }
 /// Moves a folder, by copying it when the new place is on another disk.
 pub fn move_folder(from: &Path, to: &Path) -> Result {
-    if fs::exists(&to) {
+    if fs::exists(to) {
         return Err(format!("{} is there already", to.display()));
     }
     let parent = to.parent().unwrap_or(Path::new("."));
@@ -121,7 +121,7 @@ pub fn trash(folder: &Path, trash: &Path) -> Result<PathBuf> {
     fs::create_dir_all(&about).map_err(at(&about))?;
     let free = |number: &u32| {
         let name = if *number == 1 { name.clone() } else { format!("{name}.{number}") };
-        (!fs::exists(&files.join(&name)) && !fs::exists(&about.join(format!("{name}.trashinfo")))).then_some(name)
+        (!fs::exists(files.join(&name)) && !fs::exists(about.join(format!("{name}.trashinfo")))).then_some(name)
     };
     let name = (1..10_000).find_map(|number| free(&number)).ok_or("the trash is full of boards of this name")?;
     let is_plain = |byte: u8| byte.is_ascii_alphanumeric() || b"/-_.~".contains(&byte);

@@ -6,6 +6,7 @@ mod inks;
 pub use drawn::{Drawn, Page, Under};
 pub use inks::Inks;
 
+use crate::clock::Instant;
 use crate::glance::{amps, is_off, is_supply, level, plain, volts};
 use crate::hands::Hands;
 use crate::icons;
@@ -25,7 +26,6 @@ use egui::{
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use crate::clock::Instant;
 use std::time::Duration;
 
 /// Points by which a hand may miss a wire or a pin.
@@ -87,7 +87,7 @@ impl Currents {
             self.asked = None;
             let parts = answer.ok().map(|answer| answer["parts"].clone());
             let read = |line: &Value| Some((line["part"].as_str()?.to_owned(), line["amps"].as_f64()?));
-            self.amps = parts.iter().flat_map(|parts| parts.as_array()).flatten().filter_map(read).collect();
+            self.amps = parts.iter().filter_map(|parts| parts.as_array()).flatten().filter_map(read).collect();
         }
         if !scene.now.running {
             return;
@@ -226,7 +226,7 @@ impl Sheets {
             match texture {
                 // made for white paper; on a dark one it is not to shine
                 Some(texture) => {
-                    _ = painter.image(texture.id(), field, whole, Color32::from_gray(if inks.is_dark() { 200 } else { 255 }))
+                    _ = painter.image(texture.id(), field, whole, Color32::from_gray(if inks.is_dark() { 200 } else { 255 }));
                 }
                 None => _ = painter.rect_stroke(field, 0.0, Stroke::new(1.0, inks.value), egui::StrokeKind::Inside),
             }
@@ -393,7 +393,7 @@ impl Sheets {
         }
         if response.clicked() {
             let is_near = |at: Pos2| pointer.is_some_and(|now| now.distance(at) < 2.0);
-            let again = self.clicked.filter(|(at, own)| is_near(*at) && Some(*own) == under).is_some();
+            let again = self.clicked.as_ref().is_some_and(|(at, own)| is_near(*at) && Some(*own) == under);
             self.clicked = pointer.zip(under).filter(|_| !again);
             done.push(Done::Chose(match under {
                 // as on the board: a pin stands for its net, and a second click goes on to its part

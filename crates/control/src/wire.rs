@@ -1,6 +1,7 @@
 //! Running boards are found through sockets in a folder of the user, one per board. Over a socket goes one JSON object per
 //! line: `{"command": "measure", "arguments": {"at": "+3V3"}}`, answered by `{"result": ...}` or `{"error": "..."}`.
 use crate::session::{Session, on_board};
+use host::time::{Duration, Instant};
 use project::Known;
 pub use project::plain;
 use serde_json::{Map, Value, json};
@@ -10,7 +11,6 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use host::time::{Duration, Instant};
 
 /// Names a folder of one's own for sessions, apart from all others on this computer.
 const SESSIONS: &str = "BOARDSIM_SESSIONS";
@@ -26,7 +26,7 @@ pub fn keep_apart() {
 /// Only this user can enter it.
 fn folder() -> Result<PathBuf, String> {
     let me = host::fs::metadata("/proc/self").map_err(|error| format!("/proc/self: {error}"))?.uid();
-    let folder = |name: &str| std::env::var_os(name).map(PathBuf::from).filter(|folder| host::fs::is_dir(&folder));
+    let folder = |name: &str| std::env::var_os(name).map(PathBuf::from).filter(|folder| host::fs::is_dir(folder));
     let folder = if cfg!(test) {
         // tests must not depend on the boards that somebody runs on this computer, nor on each other
         host::temp_dir().join(format!("boardsim-test-{}-{:?}", host::process_id(), std::thread::current().id()))

@@ -6,12 +6,12 @@ use crate::commands::{is_good, listed};
 use crate::session::seconds;
 use crate::world::World;
 use board::Severity;
+use host::time::{Duration, Instant};
 use kicad::{Harness, Origin, State};
 use project::{IMAGE, Lock, Project, RAW, Run, Writer};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use host::time::{Duration, Instant};
 
 /// Between two looks at the memories, on the clock on the wall. Reading 16 MB takes about two milliseconds.
 const MEMORIES_EVERY: Duration = Duration::from_secs(4);

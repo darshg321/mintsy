@@ -2,9 +2,9 @@
 //! decides: there is no place that is taken by itself. Only a list of their folders is kept.
 use crate::disk::{self, Result};
 use crate::{BOARD, IGNORED, LOCK, Project, now};
+use host::time::{Duration, Instant};
 use kicad::Harness;
 use std::path::{Path, PathBuf};
-use host::time::{Duration, Instant};
 
 /// Projects that are known by one name can hardly be told apart in this list, so nobody needs more.
 const MOST_OF_A_NAME: u32 = 10_000;
@@ -58,7 +58,7 @@ impl Known {
         let mut all: Vec<PathBuf> = before.iter().filter(|own| *own != folder).cloned().collect();
         if is_there {
             // one that is gone and had the same name is most likely this one, at its old place
-            all.retain(|own| host::fs::is_dir(&own) || own.file_name() != folder.file_name());
+            all.retain(|own| host::fs::is_dir(own) || own.file_name() != folder.file_name());
             all.push(folder.to_owned());
         }
         if all.len() == before.len() && before.iter().any(|own| own == folder) == is_there {

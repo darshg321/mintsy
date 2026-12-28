@@ -15,7 +15,9 @@ fn folder(variable: &str, usual: &str) -> Option<PathBuf> {
     Some(set.or_else(|| Some(host::home_dir()?.join(usual)))?.join("boardsim"))
 }
 fn read(file: Option<PathBuf>) -> Value {
-    file.and_then(|file| host::fs::read_to_string(file).ok()).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+    file.and_then(|file| host::fs::read_to_string(file).ok())
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
 }
 /// In one step, so that two windows never leave half a file.
 fn write(file: Option<PathBuf>, value: &Value) {

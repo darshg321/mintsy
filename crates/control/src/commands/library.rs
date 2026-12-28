@@ -55,7 +55,7 @@ pub fn show(args: &Args) -> Result {
 }
 
 pub fn brief(library: &Library, entry: &Entry) -> Value {
-    let roots = library.head(&entry.id).map(super::sheets::roots).unwrap_or_default();
+    let roots = library.head(&entry.id).map_or_default(super::sheets::roots);
     let place = |cite: &library::Cite| super::sheets::place(cite, &entry.datasheet, &roots);
     let figure = |(name, figure): (&String, &library::Figure)| {
         let mut shown = place(&figure.cite());

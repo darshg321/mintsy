@@ -41,7 +41,7 @@ impl Parcel {
         bytes
     }
     pub fn unpack(bytes: &[u8]) -> Result<Self, String> {
-        fn length<'a>(bytes: &mut &'a [u8]) -> Result<usize, String> {
+        fn length(bytes: &mut &[u8]) -> Result<usize, String> {
             let (number, rest) = bytes.split_first_chunk().ok_or(TORN)?;
             *bytes = rest;
             Ok(u32::from_le_bytes(*number) as usize)
@@ -184,7 +184,8 @@ mod tests {
 
     #[test]
     fn a_board_is_the_same_on_the_other_side_and_large_things_travel_once() {
-        let spec = BoardSpec { name: "x".into(), nets: vec!["GND".into()], parts: vec![PartSpec::default()], ..BoardSpec::default() };
+        let spec =
+            BoardSpec { name: "x".into(), nets: vec!["GND".into()], parts: vec![PartSpec::default()], ..BoardSpec::default() };
         let screen = Arc::new(Screen { width: 2, height: 1, rgb: vec![1, 2, 3, 4, 5, 6], version: 7 });
         let port = Terminal { name: "U1".into(), baud: Some(9600), received: 3, tail: Arc::from(*b"abc"), ..Terminal::default() };
         let mut live = Live {

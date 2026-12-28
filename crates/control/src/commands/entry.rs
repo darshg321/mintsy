@@ -33,7 +33,7 @@ pub fn new(args: &Args) -> Result {
     }
     // a model that is there is only named in the entry; any other gets a crate
     let known = |name: &str| models::all().any(|model| model.name == name) || loader::promised(name);
-    let roles = part.as_ref().map(library::roles).unwrap_or_default();
+    let roles = part.as_ref().map_or_default(library::roles);
     let example = library::Example::choose(args.text("example"), &roles);
     let new_crate = match model.filter(|name| !known(name)) {
         Some(name) => Some(library::new_crate(name, example, &roles, &into)?),
@@ -195,7 +195,7 @@ pub fn check(args: &Args) -> Result {
 fn check_one(head: &Head, verifier: &mut Verifier) -> Value {
     let mut wrong: Vec<Value> = Vec::new();
     // its models first: the entry is held against them
-    let models = head.draft().map(|draft| draft.models()).unwrap_or_default();
+    let models = head.draft().map_or_default(|draft| draft.models());
     let is_wanted = |source: &loader::Source| source.models.iter().any(|own| models.contains(own));
     let crates: Vec<Value> = loader::all_sources()
         .iter()
@@ -248,7 +248,7 @@ fn check_one(head: &Head, verifier: &mut Verifier) -> Value {
 /// Compiles the crate if that is necessary, and runs its tests if it is one of the user's.
 fn check_crate(head: &Head, source: &loader::Source, wrong: &mut Vec<Value>) -> Value {
     let mut about = json!({ "crate": source.folder, "compiles": true });
-    if !host::fs::is_file(&source.file()) {
+    if !host::fs::is_file(source.file()) {
         let mut compiled = super::compile(std::slice::from_ref(source));
         if compiled["good"] != true {
             wrong.push(compiled["failed"][0].take());

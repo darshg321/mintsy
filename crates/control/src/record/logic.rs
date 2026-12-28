@@ -2,8 +2,8 @@
 use super::vcd::VcdWriter;
 use super::waveform::{Decoder, Edge, Note};
 use board::{BoardSpec, Level, Ns, TraceEvent};
-use serde_json::{Value, json};
 use host::fs::File;
+use serde_json::{Value, json};
 use std::io::BufWriter;
 use std::path::Path;
 

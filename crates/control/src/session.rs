@@ -4,6 +4,7 @@ use crate::config::Usual;
 use crate::serial::Terminal;
 use crate::{Args, World};
 use board::{BoardSpec, Ns, Screen};
+use host::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::cell::RefCell;
@@ -11,7 +12,6 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use host::time::{Duration, Instant};
 
 /// The page shows ten states a second. Putting one together takes about a millisecond.
 const PUBLISH_EVERY: Duration = Duration::from_millis(100);

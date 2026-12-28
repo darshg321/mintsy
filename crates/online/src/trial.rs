@@ -18,8 +18,7 @@ pub struct Trial {
 /// Runs the board at `path` for `ms`.
 pub fn run(path: &str, ms: u64) -> Result<Trial, String> {
     let start = Instant::now();
-    let loaded =
-        kicad::load_board(Path::new(path), kicad::Source::Schematic, &[]).map_err(|error| format!("{error:#}"))?;
+    let loaded = kicad::load_board(Path::new(path), kicad::Source::Schematic, &[]).map_err(|error| format!("{error:#}"))?;
     let mut machine = Machine::new(&loaded.spec, parts::model, &loaded.programs)?;
     let ready = start.elapsed().as_secs_f64();
     let start = Instant::now();

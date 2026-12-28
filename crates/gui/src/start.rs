@@ -12,7 +12,7 @@ use crate::thumbs::{Paper, Thumbs};
 use crate::title::short_path;
 use crate::widgets::{cut_label, dim};
 use eframe::egui;
-use egui::{Align, Button, Layout, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, vec2};
+use egui::{Align, Button, Layout, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, vec2};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -295,7 +295,7 @@ fn path_field(app: &mut App, ui: &mut Ui) -> Option<Wish> {
     let mut wish = None;
     ui.horizontal(|ui| {
         let field = ui.add(
-            TextEdit::singleline(&mut app.start.path)
+            egui::TextEdit::singleline(&mut app.start.path)
                 .hint_text("Folder or file")
                 .desired_width(ui.available_width() - 156.0)
                 .background_color(c.panel)

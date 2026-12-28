@@ -1,13 +1,30 @@
 //! What a visitor drops on the page or chooses becomes files of the page. A browser gives names and contents and no path, so the
-//! place is decided here: KiCad projects in `~/boards`, saved projects of `BoardSim` in `~/projects`, everything else in `~/files`.
+//! place is decided here: `KiCad` projects in `~/boards`, saved projects of `BoardSim` in `~/projects`, everything else in `~/files`.
 use crate::zip::{self, Packed};
 use host::fs;
 use std::path::{Path, PathBuf};
 
 const DRAWINGS: &[&str] = &["kicad_pro", "kicad_sch", "kicad_pcb"];
 /// What a board needs of a folder, besides its drawings.
-const USEFUL: &[&str] =
-    &["kicad_dru", "kicad_wks", "net", "toml", "bin", "hex", "elf", "uf2", "bit", "rbt", "axf", "img", "csv", "wav", "raw", "md", "txt"];
+const USEFUL: &[&str] = &[
+    "kicad_dru",
+    "kicad_wks",
+    "net",
+    "toml",
+    "bin",
+    "hex",
+    "elf",
+    "uf2",
+    "bit",
+    "rbt",
+    "axf",
+    "img",
+    "csv",
+    "wav",
+    "raw",
+    "md",
+    "txt",
+];
 const PROJECT: &str = "board.toml";
 
 fn ending(name: &str) -> String {
@@ -46,7 +63,9 @@ pub fn bring(home: &Path, name: &str, files: Vec<Packed>) -> Result<PathBuf, Str
         }
         (None, None) => match &files[..] {
             [only] => (home.join("files"), Some(only.name.clone())),
-            _ => return Err(format!("there is no KiCad project in {name}, that is no file .kicad_pro, .kicad_sch or .kicad_pcb")),
+            _ => {
+                return Err(format!("there is no KiCad project in {name}, that is no file .kicad_pro, .kicad_sch or .kicad_pcb"));
+            }
         },
     };
     let is_wanted = |name: &str| {

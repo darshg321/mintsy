@@ -1,9 +1,9 @@
 //! Commands that change the parts library or what belongs to it.
 use crate::args::Args;
 use crate::progress::say;
+use host::time::Instant;
 use loader::Source;
 use serde_json::{Value, json};
-use host::time::Instant;
 
 type Result<T = Value> = std::result::Result<T, String>;
 

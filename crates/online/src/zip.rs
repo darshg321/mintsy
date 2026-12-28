@@ -95,7 +95,7 @@ pub fn pack(files: &[Packed], saved: [i32; 6]) -> Result<Vec<u8>, String> {
     const LEVEL: u8 = 6;
     let [year, month, day, hour, minute, second] = saved.map(|number| number.max(0) as u16);
     // 4.4.6: as MS-DOS has them
-    let (time, date) = (hour << 11 | minute << 5 | second / 2, year.saturating_sub(1980) << 9 | month << 5 | day);
+    let (time, date) = (hour << 11 | minute << 5 | (second / 2), year.saturating_sub(1980) << 9 | month << 5 | day);
     let (mut archive, mut central) = (Vec::new(), Vec::new());
     for file in files {
         let smaller = Some(compress_to_vec(&file.bytes, LEVEL)).filter(|packed| packed.len() < file.bytes.len());

@@ -22,9 +22,9 @@ pub mod live;
 mod looks;
 mod menus;
 pub mod middle;
-mod paint;
 #[cfg(target_arch = "wasm32")]
 mod online;
+mod paint;
 mod palette;
 pub mod picture;
 mod place;

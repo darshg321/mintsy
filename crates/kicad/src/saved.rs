@@ -127,8 +127,7 @@ pub(crate) fn short(path: &Path, folder: &Path) -> String {
         return inside.display().to_string();
     }
     let path = host::fs::absolute(path).unwrap_or_else(|_| path.to_owned());
-    let below_home =
-        host::home_dir().and_then(|home| path.strip_prefix(home).ok().map(|rest| format!("~/{}", rest.display())));
+    let below_home = host::home_dir().and_then(|home| path.strip_prefix(home).ok().map(|rest| format!("~/{}", rest.display())));
     below_home.unwrap_or_else(|| path.display().to_string())
 }
 

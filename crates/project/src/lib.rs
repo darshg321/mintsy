@@ -126,7 +126,9 @@ impl Project {
     pub fn keep_source(&self, harness: &Harness) -> Result {
         let copies = self.folder.join(SOURCE);
         for file in [&harness.schematic, &harness.pcb] {
-            let Some(folder) = file.parent().filter(|folder| host::fs::is_file(&file) && !folder.starts_with(&copies)) else { continue };
+            let Some(folder) = file.parent().filter(|folder| host::fs::is_file(file) && !folder.starts_with(&copies)) else {
+                continue;
+            };
             let mut files = Vec::new();
             // the other sheets of a schematic lie beside it or below; a board file is one file
             if file == &harness.schematic {

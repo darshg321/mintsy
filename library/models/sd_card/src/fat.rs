@@ -1,10 +1,10 @@
 //! Puts the files of a folder on a card as a FAT32 file system in one partition, the way cards come from the shop.
 //! Section names are those of Microsoft's "FAT File System Specification", version 1.03.
 use super::store::{SECTOR, Store};
-use std::collections::BTreeSet;
 use board::host::fs;
-use std::path::{Path, PathBuf};
 use board::host::time::UNIX_EPOCH;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
 /// Cards leave some room before the partition so that clusters fall on erase blocks.
 const PARTITION: u64 = 8192;

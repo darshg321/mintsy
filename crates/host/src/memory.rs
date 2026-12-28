@@ -348,7 +348,11 @@ impl Metadata {
 }
 
 fn about(contents: &Contents) -> Metadata {
-    Metadata { size: Some(contents.length), space: contents.pieces.values().map(|piece| piece.len() as u64).sum(), saved: contents.saved }
+    Metadata {
+        size: Some(contents.length),
+        space: contents.pieces.values().map(|piece| piece.len() as u64).sum(),
+        saved: contents.saved,
+    }
 }
 
 pub fn metadata(path: impl AsRef<Path>) -> Result<Metadata> {

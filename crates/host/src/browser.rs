@@ -3,7 +3,11 @@ use std::path::PathBuf;
 
 /// The names of `std::fs`, on the tree in memory.
 pub mod fs {
-    pub use crate::memory::{absolute, canonicalize, exists, is_dir, is_file, space, DirEntry, File, Metadata, OpenOptions, ReadDir, TryLockError, copy, create_dir, create_dir_all, metadata, read, read_dir, read_to_string, remove_dir, remove_dir_all, remove_file, rename, symlink_metadata, write};
+    pub use crate::memory::{
+        DirEntry, File, Metadata, OpenOptions, ReadDir, TryLockError, absolute, canonicalize, copy, create_dir, create_dir_all,
+        exists, is_dir, is_file, metadata, read, read_dir, read_to_string, remove_dir, remove_dir_all, remove_file, rename,
+        space, symlink_metadata, write,
+    };
 }
 
 pub mod time {
