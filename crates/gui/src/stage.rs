@@ -3,18 +3,22 @@ use crate::glance::{level, plain, volts};
 use crate::grips;
 use crate::hands::Hands;
 use crate::icons;
+use crate::keys::{Action, Keys};
 use crate::link::Link;
 use crate::live::{Board, Lamp, Now, Problem, Weight};
+use crate::menus;
 use crate::paint::{LEGIBLE, Look, Painted, Place};
 use crate::picture::Under;
 use crate::plan::{self, Stand};
+use crate::settings::{Labels, Taste};
 use crate::signs::Signs;
 use crate::theme::{self, Coat, Colours};
+use crate::view::View;
 use eframe::egui;
 use egui::epaint::Mesh;
-use egui::{
-    Color32, CursorIcon, Event, MouseWheelUnit, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2, pos2, vec2,
-};
+use egui::{Color32, CursorIcon, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2, pos2, vec2};
+
+use serde_json::Value;
 
 /// Something that can be chosen. By name, because the board may be built again.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,8 +37,6 @@ impl Thing {
     }
 }
 
-/// Points per millimetre at most: a pad of 0.2 mm fills the hand.
-const CLOSEST: f32 = 250.0;
 /// Points by which a hand may miss a pad or a track.
 const SLACK: f32 = 2.0;
 /// Size of the references in the parts.
@@ -43,10 +45,7 @@ const LABEL: f32 = 12.5;
 #[derive(Default)]
 pub struct Stage {
     pub back: bool,
-    place: Option<Place>,
-    /// The whole board is in sight, and stays so when the window changes.
-    pub home: bool,
-    area: Option<Rect>,
+    pub view: View,
     /// Where the last click was and what it met. A second one at the same place means the same thing, even if the board has
     /// made room for a dock meanwhile.
     clicked: Option<(Pos2, Under)>,
@@ -56,11 +55,15 @@ pub struct Stage {
     painted: Painted,
     glow: Mesh,
     board: Option<(String, u64)>,
-    /// The wheel of a mouse zooms, two fingers on a touchpad move.
-    is_wheel: bool,
     signs: Signs,
     /// The part under the mouse, by its place in the picture.
     pointed: Option<usize>,
+    /// What the right click was on whose menu is open.
+    menu: Vec<Thing>,
+}
+
+fn size_of(board: &Board) -> Vec2 {
+    vec2(board.picture.width, board.picture.height)
 }
 
 /// Everything that is needed to draw the board.
@@ -71,12 +74,26 @@ pub struct Scene<'a> {
     pub chosen: Option<&'a Thing>,
     /// The colours of the side that is seen.
     pub coat: &'a Coat,
+    /// What the settings say about the picture.
+    pub taste: Taste,
+    pub keys: &'a Keys,
 }
 
 /// What somebody did on the board that the rest of the window has to know.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Done {
     Chose(Option<Thing>),
+    Act(Action),
+    /// A command with its arguments.
+    Tell(&'static str, Value),
+    /// A net for the recorder.
+    Record(String),
+    /// A net that is to be joined with another one.
+    Join(String),
+    Hold(String),
+    Switch(String, Value),
+    Plug(String, bool),
+    Copy(String),
 }
 
 impl Stage {
@@ -93,20 +110,20 @@ impl Stage {
         let key = (scene.board.name.clone(), scene.board.generation);
         if self.board.as_ref() != Some(&key) {
             if self.board.as_ref().is_none_or(|(name, _)| *name != key.0) {
-                (self.back, self.home, self.place) = (false, true, None);
+                (self.back, self.view) = (false, View::default());
             }
             self.board = Some(key.clone());
         }
         self.signs.update(ui, scene, area.size());
-        if self.place.is_none() || self.area != Some(area) || self.signs.changed() {
-            self.area = Some(area);
-            if self.place.is_none() || self.home {
+        if self.view.place.is_none() || self.view.area != Some(area) || self.signs.changed() {
+            self.view.area = Some(area);
+            if self.view.place.is_none() || self.view.home {
                 self.fit(scene.board);
             }
         }
         self.reveal(scene.board);
-        self.look_around(ui, &response, scene.board);
-        let Some(place) = self.place else { return done };
+        self.view.look_around(ui, &response, scene.taste.ways, size_of(scene.board));
+        let Some(place) = self.view.place else { return done };
 
         let (net, pad) = match scene.chosen {
             Some(Thing::Net(name)) => (scene.board.net(name), None),
@@ -120,8 +137,8 @@ impl Stage {
             _ => (None, None),
         };
         let pixel = 1.0 / ui.pixels_per_point();
-        let look = Look { place, sight: area, pixel, dark: ui.visuals().dark_mode, net, pad, board: key };
-        self.painted.update(look, scene.board, c, scene.coat);
+        let look = Look { place, sight: area, pixel, ground: c.ground, coat: *scene.coat, net, pad, board: key };
+        self.painted.update(look, scene.board);
         painter.add(Shape::Mesh(self.painted.under.clone()));
         self.signs.lines_below(&painter, &place, &self.stands, scene);
         self.bodies(&painter, scene, pixel);
@@ -132,14 +149,14 @@ impl Stage {
         grips::draw(ui, &place, scene, hands, self.back, &mut done);
         self.signs.draw(ui, &place, &self.stands, scene, hands, self.pointed, &mut done);
         self.marks(ui, scene, c, &mut done);
-        self.probe(ui, &response, scene, c, &mut done);
+        self.probe(ui, &response, scene, hands, c, &mut done);
         icons::focus_ring(ui, &response);
         done
     }
 
     /// Where a point of the board is in the window.
     pub fn on_screen(&self, point: crate::shape::Point) -> Option<Pos2> {
-        self.place.map(|place| place.to_screen(point))
+        self.view.place.map(|place| place.to_screen(point))
     }
     pub fn has_picture(&self, name: &str) -> bool {
         self.signs.has_picture(name)
@@ -151,7 +168,7 @@ impl Stage {
     // ---- looking around -------------------------------------------------------------------------------------------------
     /// Shows the whole board, with what stands around it.
     pub fn fit(&mut self, board: &Board) {
-        let Some(area) = self.area else { return };
+        let Some(area) = self.view.area else { return };
         let [left, top, right, bottom] = board.picture.extent;
         let width = board.picture.width;
         let seen = |x: f32| if self.back { width - x } else { x };
@@ -160,39 +177,18 @@ impl Stage {
         let signs: Vec<plan::Sign> = self.signs.places().map(|sign| plan::Sign { x: seen(sign.x), ..sign }).collect();
         let plan = plan::arrange(extent, &signs, area.width(), area.height());
         self.stands = plan.stands;
-        self.place = Some(Place { scale: plan.scale, x: area.left() + plan.x, y: area.top() + plan.y, back: self.back, width });
-        self.home = true;
+        self.view.go_home(Place { scale: plan.scale, x: area.left() + plan.x, y: area.top() + plan.y, back: self.back, width });
     }
     pub fn turn(&mut self, board: &Board) {
         self.back = !self.back;
         self.fit(board);
     }
-    fn keep_in_sight(&mut self, board: &Board) {
-        let (Some(place), Some(area)) = (&mut self.place, self.area) else { return };
-        let (wide, tall) = (board.picture.width * place.scale, board.picture.height * place.scale);
-        let middle = area.center();
-        place.x = place.x.clamp(middle.x - wide, middle.x);
-        place.y = place.y.clamp(middle.y - tall, middle.y);
-    }
     /// Moves the view by points.
     pub fn go(&mut self, by: Vec2, board: &Board) {
-        if let Some(place) = &mut self.place {
-            (place.x, place.y) = (place.x + by.x, place.y + by.y);
-            self.home = false;
-        }
-        self.keep_in_sight(board);
+        self.view.go(by, size_of(board));
     }
     pub fn zoom(&mut self, factor: f32, around: Option<Pos2>, board: &Board) {
-        let (Some(place), Some(area)) = (&mut self.place, self.area) else { return };
-        let around = around.unwrap_or_else(|| area.center());
-        let [left, top, right, bottom] = board.picture.extent;
-        let smallest = 0.4 * (area.width() / (right - left)).min(area.height() / (bottom - top));
-        let scale = (place.scale * factor).clamp(smallest.min(CLOSEST), CLOSEST);
-        let share = scale / place.scale;
-        (place.x, place.y) = (around.x - (around.x - place.x) * share, around.y - (around.y - place.y) * share);
-        place.scale = scale;
-        self.home = false;
-        self.keep_in_sight(board);
+        self.view.zoom(factor, around, size_of(board));
     }
     /// Turns the board over if the part is on the other side, and moves it no farther than needed.
     fn reveal(&mut self, board: &Board) {
@@ -201,54 +197,12 @@ impl Stage {
         if part.back != self.back {
             self.turn(board);
         }
-        let (Some(place), Some(area)) = (self.place, self.area) else { return };
-        let (own, room) = (place.rect(part.bounds), area.shrink(24.0));
-        let step = |low: f32, high: f32, from: f32, to: f32| {
-            if low < from {
-                from - low
-            } else if high > to {
-                (to - high).max(from - low)
-            } else {
-                0.0
-            }
-        };
-        let by = vec2(
-            step(own.left(), own.right(), room.left(), room.right()),
-            step(own.top(), own.bottom(), room.top(), room.bottom()),
-        );
-        if by != Vec2::ZERO {
-            let home = self.home;
-            self.go(by, board);
-            self.home = home;
-        }
-    }
-    fn look_around(&mut self, ui: &Ui, response: &Response, board: &Board) {
-        if response.dragged() {
-            ui.set_cursor_icon(CursorIcon::Grabbing);
-            self.go(response.drag_delta(), board);
-        }
-        if !response.contains_pointer() {
-            return;
-        }
-        let (scroll, zoom, pointer) = ui.input(|input| {
-            for event in &input.events {
-                if let Event::MouseWheel { unit, .. } = event {
-                    self.is_wheel = *unit != MouseWheelUnit::Point;
-                }
-            }
-            (input.smooth_scroll_delta(), input.zoom_delta(), input.pointer.hover_pos())
-        });
-        let factor = if self.is_wheel { (scroll.y * 0.005).exp() } else { 1.0 };
-        if zoom != 1.0 || factor != 1.0 {
-            self.zoom(zoom * factor, pointer, board);
-        } else if !self.is_wheel && scroll != Vec2::ZERO {
-            self.go(scroll, board);
-        }
+        self.view.reveal(part.bounds, size_of(board));
     }
 
     // ---- drawing --------------------------------------------------------------------------------------------------------
     fn bodies(&self, painter: &Painter, scene: &Scene, pixel: f32) {
-        let (Some(place), coat) = (self.place, scene.coat) else { return };
+        let (Some(place), coat) = (self.view.place, scene.coat) else { return };
         let sight = painter.clip_rect();
         let is_off = crate::glance::is_off(scene.board, scene.now);
         for part in scene.board.picture.parts.iter().filter(|part| part.back == self.back) {
@@ -281,7 +235,7 @@ impl Stage {
     }
     /// Lines around parts with a problem and the chosen one, over everything that belongs to them.
     fn edges(&self, painter: &Painter, scene: &Scene, c: &Colours) {
-        let Some(place) = self.place else { return };
+        let Some(place) = self.view.place else { return };
         for part in scene.board.picture.parts.iter().filter(|part| part.back == self.back) {
             let is_chosen = matches!(scene.chosen, Some(Thing::Part { name, .. }) if *name == part.name);
             let edge = match worst_at(scene.now, &part.name) {
@@ -295,7 +249,10 @@ impl Stage {
 
     /// References in the parts, where there is room for them and they are not printed beside it already.
     fn labels(&self, painter: &Painter, scene: &Scene) {
-        let (Some(place), coat) = (self.place, scene.coat) else { return };
+        let (Some(place), coat) = (self.view.place, scene.coat) else { return };
+        if scene.taste.labels == Labels::None {
+            return;
+        }
         for part in scene.board.picture.parts.iter().filter(|part| part.back == self.back) {
             let own = place.rect(part.bounds);
             // a rough look first: laying out text takes longer
@@ -310,30 +267,37 @@ impl Stage {
             if part.mark.is_some_and(|height| height * place.scale >= LEGIBLE) {
                 continue;
             }
-            let text = painter.layout_no_wrap(part.name.clone(), egui::FontId::monospace(LABEL), coat.pad);
-            let plate = Rect::from_center_size(own.center(), text.size() + vec2(8.0, 2.0));
-            if !own.shrink(1.0).contains_rect(plate) {
-                continue;
-            }
-            let mut ink = theme::mix(coat.silk, Color32::WHITE, 0.45);
-            let mut pads =
-                part.pads.iter().filter(|pad| if self.back { pad.back } else { pad.front }).map(|pad| place.rect(pad.bounds));
-            if let Some(pad) = pads.find(|pad| pad.intersects(plate)) {
-                if pad.contains_rect(plate) {
-                    ink = coat.body; // written on the metal
-                } else if own.width() > 3.0 * plate.width() && own.height() > 3.0 * plate.height() {
-                    painter.rect_filled(plate, 3.0, coat.body);
-                } else {
+            let is_on_side = |pad: &&crate::picture::Pad| if self.back { pad.back } else { pad.front };
+            let pads: Vec<Rect> = part.pads.iter().filter(is_on_side).map(|pad| place.rect(pad.bounds)).collect();
+            let with_value = (scene.taste.labels == Labels::Values && !part.value.is_empty())
+                .then(|| format!("{}\n{}", part.name, part.value));
+            for text in with_value.into_iter().chain([part.name.clone()]) {
+                let mut job = egui::text::LayoutJob::simple(text, egui::FontId::monospace(LABEL), coat.pad, f32::INFINITY);
+                job.halign = egui::Align::Center;
+                let text = painter.layout_job(job);
+                let plate = Rect::from_center_size(own.center(), text.size() + vec2(8.0, 2.0));
+                if !own.shrink(1.0).contains_rect(plate) {
                     continue;
                 }
+                let mut ink = theme::mix(coat.silk, Color32::WHITE, 0.45);
+                if let Some(pad) = pads.iter().find(|pad| pad.intersects(plate)) {
+                    if pad.contains_rect(plate) {
+                        ink = coat.body; // written on the metal
+                    } else if own.width() > 3.0 * plate.width() && own.height() > 3.0 * plate.height() {
+                        painter.rect_filled(plate, 3.0, coat.body);
+                    } else {
+                        continue;
+                    }
+                }
+                painter.galley_with_override_text_color(pos2(plate.center().x, plate.top() + 1.0), text, ink);
+                break;
             }
-            painter.galley_with_override_text_color(plate.center() - text.size() / 2.0, text, ink);
         }
     }
 
     /// LEDs shine: light is added to what is there, and the eye sees a tenth of it as a third of the brightness.
     fn lamps(&mut self, painter: &Painter, scene: &Scene) {
-        let Some(place) = self.place else { return };
+        let Some(place) = self.view.place else { return };
         self.glow.clear();
         for (name, lamps) in &scene.now.lamps {
             let Some(part) = scene.board.picture.find(name).map(|part| &scene.board.picture.parts[part]) else { continue };
@@ -356,7 +320,7 @@ impl Stage {
 
     /// A mark at every part with a problem, which says what it is.
     fn marks(&self, ui: &mut Ui, scene: &Scene, c: &Colours, done: &mut Vec<Done>) {
-        let Some(place) = self.place else { return };
+        let Some(place) = self.view.place else { return };
         for part in scene.board.picture.parts.iter().filter(|part| part.back == self.back) {
             let Some(worst) = worst_at(scene.now, &part.name) else { continue };
             let own = place.rect(part.bounds);
@@ -381,8 +345,8 @@ impl Stage {
     }
 
     /// The net or part under the mouse, with its voltage, as a probe would show it.
-    fn probe(&mut self, ui: &Ui, response: &Response, scene: &Scene, c: &Colours, done: &mut Vec<Done>) {
-        let Some(place) = self.place else { return };
+    fn probe(&mut self, ui: &Ui, response: &Response, scene: &Scene, hands: &Hands, c: &Colours, done: &mut Vec<Done>) {
+        let Some(place) = self.view.place else { return };
         let (board, picture) = (scene.board, &scene.board.picture);
         let pointer = response.hover_pos().filter(|_| response.hovered() && !response.dragged());
         let under = pointer.and_then(|at| picture.at(place.to_board(at), self.back, SLACK / place.scale));
@@ -391,6 +355,31 @@ impl Stage {
             Some(Under::Net(net)) => board.net_of_copper(net),
             _ => None,
         };
+        if response.secondary_clicked() {
+            // a pad is a part and a net at once
+            let part = match under {
+                Some(Under::Pad(part, pad)) => Some((part, Some(picture.parts[part].pads[pad].number.clone()))),
+                Some(Under::Part(part)) => Some((part, None)),
+                _ => None,
+            };
+            let part = part.map(|(part, pad)| Thing::Part { name: picture.parts[part].name.clone(), pad });
+            self.menu = part.into_iter().chain(net.map(|net| Thing::Net(board.net_name(net).to_owned()))).collect();
+        }
+        let is_open = response.context_menu(|ui| {
+            let mut things: Vec<Option<&Thing>> = self.menu.iter().map(Some).collect();
+            if things.is_empty() {
+                things.push(None);
+            }
+            for (index, thing) in things.into_iter().enumerate() {
+                if index > 0 {
+                    ui.separator();
+                }
+                done.extend(menus::thing(ui, board, scene.now, hands, scene.keys, thing));
+            }
+        });
+        if is_open.is_some() {
+            return;
+        }
         if response.clicked() {
             let again = self.clicked.filter(|(at, _)| pointer.is_some_and(|now| now.distance(*at) < 2.0)).map(|(_, under)| under);
             let (under, net) = match again {
