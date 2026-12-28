@@ -17,7 +17,7 @@ fn module(resistor: &[(&str, &str, f64)], firmware: Option<&Firmware>) -> Bench 
     let nets = ["3V3", "GND", "EN", "GPIO0", "GPIO3", "GPIO45", "GPIO46"];
     let pins: Vec<(&str, &str)> = nets.iter().map(|n| (*n, *n)).collect();
     let mut parts = vec![
-        part("U1", "ESP32S3", &pins, &json!({ "flash_mb": 4 })),
+        part("U1", "ESP32S3", &pins, &json!({ "flash_mb": 4, "current_ma": [[40, 13.2, 16.2, 18.7]], "sleep_ua": [240, 8, 1] })),
         part("PS1", "Supply", &[("OUT", "3V3"), ("GND", "GND")], &json!({})),
         part("C1", "Capacitor", &[("1", "EN"), ("2", "GND")], &json!({ "farads": 1e-6 })),
     ];
@@ -63,6 +63,18 @@ fn the_capacitor_at_the_enable_pin_delays_the_start() {
     let mut bench = module(&[PULL_UP], None);
     assert_eq!(bench.after(13).0, "starting");
     assert_eq!(bench.after(3), ("empty".to_owned(), vec!["mcu-empty"]));
+}
+
+/// Datasheet tables 5-9 and 5-10: 1 uA switched off, 13.2 mA with idle cores and the crystal as clock.
+#[test]
+fn the_supply_current_follows_the_enable_pin() {
+    let mut bench = module(&[PULL_UP], None);
+    let amps = |bench: &Bench| bench.chip.status()["supply_amps"].as_f64().unwrap();
+    bench.after(50);
+    assert!((amps(&bench) - 0.0132).abs() < 1e-6, "{}", amps(&bench));
+    let mut off = module(&[PULL_UP, ("EN", "GND", 100.0)], None);
+    off.after(50);
+    assert!((amps(&off) - 1e-6).abs() < 1e-9, "{}", amps(&off));
 }
 
 #[test]

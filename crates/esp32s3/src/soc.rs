@@ -58,6 +58,7 @@ use crate::rmt::Rmt;
 use crate::rtc::Rtc;
 use crate::sleep::Sleep;
 use crate::spi::Spi;
+use crate::supply::Meter;
 use crate::system::System;
 use crate::systimer::Systimer;
 use crate::timer_group::TimerGroup;
@@ -65,7 +66,7 @@ use crate::uart::Uart;
 pub(crate) use crate::unit::Unit;
 use crate::unit::{BLOCKS, MAP, PERIPHERALS};
 use crate::usb_serial_jtag::UsbSerialJtag;
-use board::{Fabric, Kind, Ns, PartId, PinEvent, Severity, Story};
+use board::{Fabric, Kind, Ns, PartId, PinEvent, PinId, Severity, Story};
 
 /// So many lost accesses to a block that is switched off are a mistake worth telling. Drivers of ESP-IDF themselves write to a
 /// register or two too early or too late.
@@ -124,6 +125,9 @@ pub(crate) struct Soc {
     /// The strapping pins chose to boot from flash, which the watchdogs guard.
     pub flash_boot: bool,
     pub radio: Radio,
+    pub meter: Meter,
+    /// The pin that the supply current goes into; a bare chip has several and draws it all here.
+    pub supply_pin: Option<PinId>,
     pub gpio: Gpio,
     pub uart: [Uart; 3],
     pub i2c: [I2c; 2],
@@ -185,6 +189,8 @@ impl Soc {
             sleep: None,
             flash_boot: true,
             radio: Radio::default(),
+            meter: Meter::default(),
+            supply_pin: None,
             gpio,
             uart: std::array::from_fn(|_| Uart::default()),
             i2c: std::array::from_fn(|_| I2c::default()),

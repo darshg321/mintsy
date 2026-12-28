@@ -10,6 +10,7 @@ use crate::outside::Outside;
 use crate::psram::{Psram, PsramKind};
 use crate::reset::{ResetCause, ResetDepth};
 use crate::soc::Soc;
+use crate::supply::{Meter, Mode};
 use board::{Fabric, Level, Ns, PartId, PartSpec, PinId, Processor, SerialPort, Severity};
 use serde_json::{Value, json};
 use xtensa::{Cpu, Stop};
@@ -154,6 +155,8 @@ impl Esp32s3 {
             download: false,
             soc: Soc::new(std::mem::take(board), part, blocks, memories, &identity, seed),
         };
+        chip.soc.meter = Meter::new(spec);
+        chip.soc.supply_pin = chip.supplies.first().copied();
         chip.check_board();
         std::mem::swap(&mut chip.soc.fabric, board);
         Ok(chip)
@@ -206,6 +209,7 @@ impl Esp32s3 {
             let now = self.now();
             if now >= self.check_at {
                 self.check_board();
+                self.soc.meter_update(self.mode());
                 self.check_at = now + HOUSEKEEPING;
             }
             let until = ticks_at(end.min(self.check_at));
@@ -228,11 +232,22 @@ impl Esp32s3 {
         self.lockup.clone().map_or(Ok(()), Err)
     }
 
+    /// What an ammeter in the supply sees the chip do.
+    fn mode(&self) -> Mode {
+        match (self.held, self.soc.sleep) {
+            (Held::NoPower | Held::Disabled | Held::Undefined, _) => Mode::Off,
+            (Held::Running, Some(sleep)) if sleep.deep => Mode::DeepSleep,
+            (Held::Running, Some(_)) => Mode::LightSleep,
+            _ => Mode::Active([0.0; 2]),
+        }
+    }
+
     /// Both cores take their turns, up to the same cycle. Ends early when something happened that concerns both.
     fn run_cores(&mut self, until: Ticks) -> Result<(), String> {
         let soc = &mut self.soc;
         let runs = [!soc.rtc.stalls(0), !soc.rtc.stalls(1) && soc.system.core_1_runs()];
-        let start = soc.timeline.cycle(soc.now);
+        let before = soc.now;
+        let start = soc.timeline.cycle(before);
         for cpu in &mut self.cpus {
             cpu.stall(start); // the time that has passed without them
         }
@@ -270,6 +285,8 @@ impl Esp32s3 {
             }
         }
         let reached = soc.timeline.tick(goal);
+        let ran = std::array::from_fn(|core| (!idle[core], runs[core] && !self.cpus[core].waiting()));
+        soc.meter_cores(reached.saturating_sub(before), ran);
         soc.run_events(&mut self.mem, reached);
         Ok(())
     }
@@ -514,6 +531,7 @@ impl Processor for Esp32s3 {
             "lockup": self.lockup,
             "crash": self.soc.console.reason,
             "vdd": self.vdd,
+            "supply_amps": self.soc.meter.amps,
             "time_ns": self.now(),
             "clock": { "source": format!("{:?}", self.soc.clocks.source), "cpu_hz": self.soc.clocks.cpu_hz(), "apb_hz": self.soc.clocks.apb_hz() },
             "hclk_hz": self.soc.clocks.cpu_hz(),
