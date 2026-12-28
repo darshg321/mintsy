@@ -70,7 +70,15 @@ struct Fade {
     change: i32,
     /// Ticks per step.
     every: Ticks,
-    at: Ticks,
+    /// When the last step that has been made was due.
+    since: Ticks,
+}
+
+impl Fade {
+    /// When the next steps are due, as many as fit into `FADE_STEP`.
+    fn at(&self) -> Ticks {
+        self.since + self.every * (FADE_STEP / self.every).clamp(1, u64::from(self.steps))
+    }
 }
 
 #[derive(Debug)]
@@ -188,7 +196,7 @@ impl Soc {
     fn ledc_schedule(&mut self) {
         let (now, apb) = (self.now, self.clocks.apb);
         let l = &self.ledc;
-        let fades = l.channels.iter().map(|c| c.fade.map_or(NEVER, |f| f.at));
+        let fades = l.channels.iter().map(|c| c.fade.as_ref().map_or(NEVER, Fade::at));
         let mut at = l.channels.iter().map(|c| c.edge_at).chain(fades).fold(NEVER, Ticks::min);
         let raw = l.raw_at(now, apb);
         for timer in (0..TIMERS).filter(|t| l.ena & !raw & 1 << t != 0) {
@@ -204,14 +212,14 @@ impl Soc {
     pub(crate) fn ledc_event(&mut self, mem: &mut Memory) {
         for channel in 0..CHANNELS {
             if let Some(mut fade) = self.ledc.channels[channel].fade
-                && fade.at <= self.now
+                && fade.at() <= self.now
             {
-                let steps = ((self.now - fade.at) / fade.every + 1).min(u64::from(fade.steps)) as u32;
+                let steps = ((self.now - fade.since) / fade.every).min(u64::from(fade.steps)) as u32;
                 let live = &mut self.ledc.channels[channel].live[2];
                 let duty = i64::from(*live) + i64::from(fade.change) * i64::from(steps);
                 *live = duty.clamp(0, 0x7_FFFF) as u32;
                 fade.steps -= steps;
-                fade.at = self.now + fade.every.max(FADE_STEP.min(fade.every * u64::from(fade.steps.max(1))));
+                fade.since += fade.every * u64::from(steps);
                 self.ledc.channels[channel].fade = (fade.steps > 0).then_some(fade);
                 if fade.steps == 0 {
                     self.ledc.raw |= 1 << (4 + channel); // DUTY_CHNG_END
@@ -239,12 +247,8 @@ impl Soc {
             let change = (scale << 4) as i32 * if c.conf1 & DUTY_INC != 0 { 1 } else { -1 };
             c.fade = period.map(|period| {
                 let every = period * u64::from(periods.max(1));
-                let first = every.max(FADE_STEP.min(every * u64::from(steps.max(1))));
-                Fade { steps: steps.max(1), change, every, at: now + first }
+                Fade { steps: steps.max(1), change, every, since: now }
             });
-            if let Some(fade) = &mut c.fade {
-                fade.at -= fade.at.saturating_sub(now) % fade.every;
-            }
         }
         if c.conf0 & OVF_CNT_EN != 0 {
             self.report_feature(Unit::Ledc, "counting overflows");

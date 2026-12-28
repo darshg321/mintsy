@@ -507,8 +507,10 @@ impl UsbFunction for Ftdi {
         }
     }
     fn bulk_out(&mut self, endpoint: u8, data: &[u8]) -> usize {
+        // a request sent before it comes first: a reset would empty the buffer again
+        let ready = self.configured && self.orders.is_empty();
         let channel = channel_of(endpoint, false).and_then(|index| self.channels.get_mut(index));
-        channel.filter(|_| self.configured).map_or(0, |channel| channel.fifo.bulk_out(data))
+        channel.filter(|_| ready).map_or(0, |channel| channel.fifo.bulk_out(data))
     }
     fn bulk_in(&mut self, endpoint: u8, limit: usize) -> Option<Vec<u8>> {
         let high_speed = self.identity.is_high_speed();

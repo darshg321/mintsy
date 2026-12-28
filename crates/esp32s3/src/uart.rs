@@ -216,13 +216,14 @@ impl Uart {
         format!("{}{parity}{}", self.data_bits(), if conf >> 4 & 3 >= 2 { 2 } else { 1 })
     }
 
-    /// The two FIFO interrupts last as long as their reason.
+    /// The two FIFO interrupts last as long as their reason. "Less than" the threshold, says TRM 26.4.2, but an empty FIFO
+    /// counts at threshold 0 too: that is how the boot ROM leaves UART0, no driver changes it, and they wait for it.
     fn watermarks(&mut self) {
         let conf = self.reg(CONF1);
         if self.rx.len() as u32 >= (conf & 0x3FF).max(1) {
             self.raw |= RXFIFO_FULL;
         }
-        if (self.tx.len() as u32) < conf >> 10 & 0x3FF {
+        if (self.tx.len() as u32) < (conf >> 10 & 0x3FF).max(1) {
             self.raw |= TXFIFO_EMPTY;
         }
     }

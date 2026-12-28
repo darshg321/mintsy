@@ -1,0 +1,172 @@
+//! What a USB device says about itself. USB 2.0, chapter 9.
+use crate::transfer::{Transfer, Trouble};
+use board::UsbFunction;
+
+const ENGLISH: u16 = 0x0409;
+const DEVICE: u8 = 1;
+const CONFIGURATION: u8 = 2;
+const STRING: u8 = 3;
+const INTERFACE: u8 = 4;
+const ENDPOINT: u8 = 5;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Endpoint {
+    /// Bit 7 set: to the computer.
+    pub address: u8,
+    /// 2 = bulk, 3 = interrupt.
+    pub kind: u8,
+    pub packet: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Interface {
+    pub number: u8,
+    pub alternate: u8,
+    pub class: [u8; 3],
+    pub endpoints: Vec<Endpoint>,
+}
+
+/// A device that has been configured.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Description {
+    pub vendor: u16,
+    pub product: u16,
+    pub release: u16,
+    pub class: [u8; 3],
+    pub configurations: u8,
+    pub manufacturer: String,
+    pub name: String,
+    pub serial: String,
+    /// The first configuration, as the device sends it, and its number.
+    pub configuration: Vec<u8>,
+    pub active: u8,
+    pub interfaces: Vec<Interface>,
+}
+
+impl Description {
+    /// Bulk packets of 512 bytes exist at high speed only.
+    pub fn is_high_speed(&self) -> bool {
+        self.interfaces.iter().flat_map(|i| &i.endpoints).any(|e| e.kind == 2 && e.packet == 512)
+    }
+    /// Size of an endpoint's packets, 64 when nobody knows.
+    pub fn packet(&self, endpoint: u8) -> usize {
+        let all = self.interfaces.iter().flat_map(|i| &i.endpoints);
+        all.clone().find(|e| e.address == endpoint).map_or(64, |e| e.packet)
+    }
+
+    fn read_device(&mut self, data: &[u8]) -> [u8; 3] {
+        let byte = |at: usize| data.get(at).copied().unwrap_or(0);
+        let word = |at: usize| u16::from_le_bytes([byte(at), byte(at + 1)]);
+        self.class = [4, 5, 6].map(byte);
+        (self.vendor, self.product, self.release) = (word(8), word(10), word(12));
+        self.configurations = byte(17);
+        [14, 15, 16].map(byte)
+    }
+    fn read_configuration(&mut self, data: Vec<u8>) {
+        self.active = data.get(5).copied().unwrap_or(0);
+        self.interfaces.clear();
+        let mut rest = data.as_slice();
+        // every descriptor starts with its length and kind
+        while let [length, kind, ..] = *rest {
+            let Some(item) = rest.get(..usize::from(length)).filter(|_| length >= 2) else { break };
+            match (kind, item) {
+                (INTERFACE, [_, _, number, alternate, _, class, subclass, protocol, ..]) => self.interfaces.push(Interface {
+                    number: *number,
+                    alternate: *alternate,
+                    class: [*class, *subclass, *protocol],
+                    endpoints: Vec::new(),
+                }),
+                (ENDPOINT, [_, _, address, attributes, low, high, ..]) => {
+                    if let Some(interface) = self.interfaces.last_mut() {
+                        let packet = usize::from(u16::from_le_bytes([*low, *high]) & 0x7FF);
+                        interface.endpoints.push(Endpoint { address: *address, kind: attributes & 3, packet });
+                    }
+                }
+                _ => {}
+            }
+            rest = &rest[usize::from(length)..];
+        }
+        self.configuration = data;
+    }
+}
+
+fn get(kind: u8, index: u8, language: u16, length: u16) -> Transfer {
+    let ([a, b], [c, d]) = (language.to_le_bytes(), length.to_le_bytes());
+    Transfer::Control { setup: [0x80, 6, index, kind, a, b, c, d], data: Vec::new() }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Question {
+    Device,
+    /// Its length first, then all of it.
+    Header,
+    Configuration,
+    /// 0 to 2: manufacturer, product, serial number.
+    Text(usize),
+    Configure,
+}
+
+/// The questions a computer asks a new device, one after the other.
+#[derive(Debug)]
+pub(crate) struct Enumeration {
+    question: Question,
+    transfer: Transfer,
+    texts: [u8; 3],
+    found: Description,
+}
+
+impl Enumeration {
+    pub fn new() -> Self {
+        let transfer = get(DEVICE, 0, 0, 18);
+        Self { question: Question::Device, transfer, texts: [0; 3], found: Description::default() }
+    }
+    fn ask(&mut self, question: Question, transfer: Transfer) {
+        (self.question, self.transfer) = (question, transfer);
+    }
+    /// The next text that the device has, else the last step.
+    fn ask_text(&mut self, from: usize) {
+        if let Some(which) = (from..3).find(|which| self.texts[*which] != 0) {
+            self.ask(Question::Text(which), get(STRING, self.texts[which], ENGLISH, 255));
+        } else {
+            let setup = [0x00, 9, self.found.active, 0, 0, 0, 0, 0];
+            self.ask(Question::Configure, Transfer::Control { setup, data: Vec::new() });
+        }
+    }
+
+    pub fn poll(&mut self, device: &mut dyn UsbFunction) -> Option<Result<Description, Trouble>> {
+        loop {
+            let answer = match (self.transfer.poll(device)?, self.question) {
+                (Ok(data), _) => data,
+                // a device without a text is no broken device
+                (Err(Trouble::Stall), Question::Text(_)) => Vec::new(),
+                (Err(trouble), _) => return Some(Err(trouble)),
+            };
+            match self.question {
+                Question::Device => {
+                    self.texts = self.found.read_device(&answer);
+                    self.ask(Question::Header, get(CONFIGURATION, 0, 0, 9));
+                }
+                Question::Header => {
+                    let length = answer.get(2..4).map_or(9, |total| u16::from_le_bytes([total[0], total[1]]));
+                    self.ask(Question::Configuration, get(CONFIGURATION, 0, 0, length));
+                }
+                Question::Configuration => {
+                    self.found.read_configuration(answer);
+                    self.ask_text(0);
+                }
+                Question::Text(which) => {
+                    let (units, _) = answer.get(2..).unwrap_or_default().as_chunks::<2>();
+                    let units: Vec<u16> = units.iter().map(|unit| u16::from_le_bytes(*unit)).collect();
+                    let text = String::from_utf16_lossy(&units);
+                    match which {
+                        0 => self.found.manufacturer = text,
+                        1 => self.found.name = text,
+                        _ => self.found.serial = text,
+                    }
+                    self.ask_text(which + 1);
+                }
+                Question::Configure => return Some(Ok(std::mem::take(&mut self.found))),
+            }
+        }
+    }
+}

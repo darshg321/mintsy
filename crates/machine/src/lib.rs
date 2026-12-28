@@ -49,12 +49,6 @@ impl Machine {
             }
         }
         let over_usb: Vec<Program> = programs.iter().filter(|program| program.over.is_some()).cloned().collect();
-        for Program { processor, over, .. } in &over_usb {
-            let chip = over.as_deref().unwrap_or_default();
-            board.report(Severity::Warning, "program-not-loaded", &[processor, chip], || {
-                format!("loading the program of {processor} through {chip} is not simulated, so {processor} starts without it")
-            });
-        }
         let mut machine = Self { board, processors, ports: Vec::new(), over_usb, now: 0 };
         for part in &spec.parts {
             while machine.serial(&part.reference, machine.ports_of(&part.reference), |_| ()).is_some() {
@@ -129,7 +123,7 @@ impl Machine {
         }
     }
     /// Programs that a tool on the computer loads through a USB chip once the board has power (`Program::over`). Whoever
-    /// plays that tool takes them from here.
+    /// plays that tool takes them from here: `usb::load_programs`.
     pub fn take_over_usb(&mut self) -> Vec<Program> {
         std::mem::take(&mut self.over_usb)
     }

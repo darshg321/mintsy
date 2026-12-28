@@ -36,6 +36,7 @@ rails = { value = { VREGOUT = [3.0, 3.6], VCCIO = [1.71, 3.6] }, source = "recom
 regulator_input = { value = [3.0, 5.25], source = "table 3.6, input voltage range; below 4.1 V its output is really a little lower" }
 regulator_volts = { value = 3.3, source = "table 3.6" }
 usb_id = { value = [0x10C4, 0xEA60], source = "Linux cp210x" }
+crystal_hz = { value = 0, source = "features: integrated clock, no external crystal" }
 product = { value = "CP2102N USB to UART Bridge Controller", source = "as lsusb shows a new chip" }
 pin_volts_max = { value = 5.8, source = "table 3.10, UART pins with VIO above 3.3 V" }
 vbus_volts_max = { value = 5.8, source = "table 3.10, VBUS" }

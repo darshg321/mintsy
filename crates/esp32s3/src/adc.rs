@@ -42,6 +42,10 @@ const GROUP: Ticks = TICK_HZ / 1000;
 /// Temperature of the die: some degrees above a room.
 const DIE_CELSIUS: f64 = 35.0;
 
+/// Counts per charge and discharge of a touch pad that nobody touches. Real boards show some 25000 for the usual 500 cycles;
+/// the manual has no figure, because it depends on the copper.
+const TOUCH_COUNTS: u32 = 50;
+
 // SENS_SAR_MEASn_CTRL2_REG
 const START_FORCE: u32 = 1 << 18;
 const START_SAR: u32 = 1 << 17;
@@ -241,6 +245,8 @@ impl Soc {
         match offset {
             0x50 => self.adc.sens[0x50 / 4] & !0x1FF | self.temperature(),
             0x9C => 1 << 31 | self.adc.sens[0x9C / 4], // TOUCH_MEAS_DONE
+            // raw, smoothed and benchmark are the same: SENS_TOUCH_PADn_DATA after RTC_CNTL_TOUCH_MEAS_NUM cycles
+            0xA4..=0xD8 => (self.rtc.reg(crate::rtc::reg::TOUCH_CTRL1) >> 16) * TOUCH_COUNTS,
             0x1FC => 0x210_1180,
             _ => self.adc.sens[offset as usize / 4],
         }

@@ -174,6 +174,10 @@ impl Esp32s3 {
     pub fn flash(&self) -> &[u8] {
         self.mem.block(self.soc.blocks.flash)
     }
+    /// A register of a peripheral, read as a debugger does, with whatever reading does to it. `None` where there is none.
+    pub fn peripheral(&mut self, address: u32) -> Option<u32> {
+        self.soc.read_word(&mut self.mem, address & !3).ok()
+    }
     pub fn set_breakpoint(&mut self, address: u32, on: bool) {
         for cpu in &mut self.cpus {
             cpu.set_breakpoint(address, on);
