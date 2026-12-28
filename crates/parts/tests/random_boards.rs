@@ -91,7 +91,9 @@ fn no_board_can_stop_the_program() {
     let rules: Vec<&Rule> = library.rules().map(|(_, rule)| rule).collect();
     let mut random = Random(0x5EED_CAFE);
     let (mut most, mut alone, mut restless) = (0, 0, 0);
-    for number in 0..120 {
+    // RANDOM_BOARDS=5000 looks further than there is time for every day
+    let count = std::env::var("RANDOM_BOARDS").ok().and_then(|count| count.parse().ok()).unwrap_or(120);
+    for number in 0..count {
         let spec = any_board(&mut random, &rules);
         let mut board = Fabric::new(&spec, linked::model).unwrap();
         let hands: Vec<PinId> = board.pins(board.processors()[0]).map(|(pin, _)| pin).collect();

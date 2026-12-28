@@ -565,6 +565,18 @@ fn with_sheets() -> Bench {
     bench
 }
 #[test]
+fn nothing_overlaps_in_the_title_bar_of_a_narrow_window() {
+    let mut bench = with_sheets();
+    for (width, has_tabs) in [(1366.0, true), (700.0, true), (560.0, false)] {
+        bench.harness.set_size(vec2(width, 500.0));
+        bench.pass(30);
+        let tab = bench.harness.query_all_by_label("See both").next().map(|tab| tab.rect());
+        assert_eq!(tab.is_some(), has_tabs, "{width}");
+        let find = bench.harness.query_all_by_label_contains("Find anything").next().unwrap().rect();
+        assert!(tab.is_none_or(|tab| tab.right() <= find.left()), "{width}: {tab:?} {find:?}");
+    }
+}
+#[test]
 fn board_and_schematic_show_the_same_thing() {
     let mut bench = with_sheets();
     assert_eq!(bench.app().middle(), Middle::Board);

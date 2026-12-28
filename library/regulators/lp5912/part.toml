@@ -16,6 +16,7 @@ sha256 = "a34beb53ff37def27afc9432b912dde074d0299e89453db290bfc16bfbefbe2f"
 
 [rules]
 dropout = { value = 0.095, page = 5, source = "section 7.5, at 500 mA for 3.3 V and up, typical", quote = "IOUT = 500 mA, 3.3 V ≤ VOUT(NOM) ≤ 5.5 V 95 180 mV" }
+dropout_amps = { value = 0.5, page = 5, source = "section 7.5, current of the dropout figures", quote = "IOUT = 500 mA, 3.3 V ≤ VOUT(NOM) ≤ 5.5 V 95 180 mV" }
 vin_min = { value = 1.6, page = 4, source = "section 7.3", quote = "Input supply voltage 1.6 6.5" }
 vin_max = { value = 6.5, page = 4, source = "section 7.3", quote = "Input supply voltage 1.6 6.5" }
 vin_abs = { value = 7.0, page = 4, source = "section 7.1", quote = "Input voltage –0.3 7 V" }

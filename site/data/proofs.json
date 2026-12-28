@@ -1,0 +1,7 @@
+[
+  ["Impedance of striplines", "Cohn's exact solution", "1 %"],
+  ["Coplanar lines", "conformal mapping", "0.5 to 1 %"],
+  ["Heating of tracks", "the published fits to IPC-2152 by Brooks and Adam", "6 %"],
+  ["A branched net, and crosstalk", "ngspice 42", ""],
+  ["Capacitors that lose capacitance under voltage", "measurements by Maxim", ""]
+]
