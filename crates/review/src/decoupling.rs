@@ -1,0 +1,233 @@
+//! Whether chips keep their supply when their current jumps, and which of the capacitors have a part in it.
+use crate::circuit::{Class, Role};
+use crate::numbers::Numbers;
+use crate::{Area, Place, Remark, Sure, Verdict};
+use kicad::layout::NetId;
+use physics::Unit;
+use physics::capacitor::{Case, Dielectric, body_inductance, series_resistance, under_voltage};
+use physics::rail::{Member, Rail};
+use physics::supply::{Placed, Supplies};
+use std::collections::BTreeMap;
+
+/// Part of a supply that a jump of the current may take: chips allow 5 % and more.
+const ALLOWED: f64 = 0.05;
+/// How fast the current of a chip rises at its pins; what is faster comes from the chip itself.
+const RISE: f64 = 2e-9;
+/// Part of its current that a chip may switch on at once.
+const JUMP: f64 = 0.5;
+/// A regulator holds its voltage behind this much; it takes microseconds to follow.
+const SOURCE: Member = Member::Source { ohms: 0.02, henry: 200e-9 };
+
+/// A supply with its members in the order of the rail.
+struct Supply {
+    volts: f64,
+    /// Pads with their amperes.
+    loads: BTreeMap<usize, f64>,
+    rail: Rail,
+    /// Member of the rail to index in `placed`.
+    there: Vec<usize>,
+    placed: Vec<Placed>,
+}
+
+struct Dip {
+    volts: f64,
+    share: f64,
+    amps: f64,
+    pad: usize,
+}
+
+pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
+    let board = numbers.board;
+    let Some(supplies) = numbers.ground.and_then(|ground| Supplies::new(numbers.lines, ground)) else { return };
+    let mut dips: Vec<Dip> = Vec::new();
+    let (mut idle, mut all): (Vec<usize>, usize) = (Vec::new(), 0);
+    for (id, net) in board.circuit.nets.iter().enumerate().filter(|(_, net)| net.role == Role::Supply) {
+        let Some(volts) = net.volts.map(f64::abs).filter(|volts| *volts > 0.5) else { continue };
+        let Some(supply) = build(numbers, &supplies, id, volts, None) else { continue };
+        let own = worst(numbers, &supply);
+        let Some(deepest) = own.iter().map(|dip| dip.volts).reduce(f64::max) else { continue };
+        // which capacitors could be left out without anybody noticing
+        let capacitors: Vec<usize> = supply.placed.iter().filter(|own| is_capacitor(&own.member)).map(|own| own.supply).collect();
+        all += capacitors.len();
+        if capacitors.len() < 40 {
+            for pad in capacitors {
+                let without = build(numbers, &supplies, id, volts, Some(pad)).map(|supply| worst(numbers, &supply));
+                let deeper = without.and_then(|dips| dips.iter().map(|dip| dip.volts).reduce(f64::max));
+                if deeper.is_some_and(|deeper| (deeper - deepest) < 0.02 * deepest.max(ALLOWED * volts)) {
+                    idle.push(pad);
+                }
+            }
+        }
+        dips.extend(own);
+    }
+    if dips.is_empty() {
+        return;
+    }
+    dips.sort_by(|a, b| b.share.total_cmp(&a.share));
+    jumps(numbers, &dips, out);
+    spare(numbers, &idle, all, dips[0].share, out);
+}
+
+fn is_capacitor(member: &Member) -> bool {
+    matches!(member, Member::Capacitor { .. })
+}
+
+/// The ground pad of a part that is nearest to one of its supply pads.
+fn back(numbers: &Numbers, pad: usize) -> Option<usize> {
+    let layout = &numbers.board.layout;
+    let own = &layout.pads[pad];
+    let grounds = layout.part_of(own).pad_range().filter(|other| layout.pads[*other].net == numbers.ground);
+    grounds.min_by(|a, b| layout.pads[*a].at.distance(own.at).total_cmp(&layout.pads[*b].at.distance(own.at)))
+}
+
+fn build(numbers: &Numbers, supplies: &Supplies, net: NetId, volts: f64, without: Option<usize>) -> Option<Supply> {
+    let board = numbers.board;
+    let layout = &board.layout;
+    let pads = &board.circuit.nets[net].pads;
+    let source = numbers.source(net)?;
+    let loads: BTreeMap<usize, f64> = numbers.loads(net).into_iter().collect();
+    // a source without a ground of its own, like a coil, stands on the ground next to it
+    let nearest_ground = |pad: usize| {
+        let at = layout.pads[pad].at;
+        let grounds = numbers.ground.map(|ground| &board.circuit.nets[ground].pads)?;
+        grounds.iter().copied().min_by(|a, b| layout.pads[*a].at.distance(at).total_cmp(&layout.pads[*b].at.distance(at)))
+    };
+    let mut placed =
+        vec![Placed { supply: source, ground: back(numbers, source).or_else(|| nearest_ground(source))?, member: SOURCE }];
+    for pad in pads.iter().copied().filter(|pad| *pad != source && Some(*pad) != without) {
+        let part = layout.part_of(&layout.pads[pad]);
+        let Some(ground) = back(numbers, pad).filter(|_| part.is_fitted) else { continue };
+        let member = match numbers.class(pad) {
+            Class::Capacitor => {
+                let Some(farad) = board.circuit.value(part, "farads") else { continue };
+                let code = crate::making::chip(part).map_or("0805", |size| crate::making::CHIPS[size]);
+                let Some(case) = Case::imperial(code).or_else(|| Case::imperial("0805")) else { continue };
+                // large values are never made of the ceramic that does not change
+                let kind = if farad > 2e-9 { Dielectric::Ferroelectric } else { Dielectric::Stable };
+                Member::Capacitor {
+                    farad: under_voltage(farad, volts, kind, case).value,
+                    ohms: series_resistance(farad).value,
+                    henry: body_inductance(case).value * 0.5,
+                }
+            }
+            Class::Processor | Class::Chip if loads.contains_key(&pad) => Member::Load { farad: 1e-9, ohms: 0.1, henry: 1e-9 },
+            _ => continue,
+        };
+        placed.push(Placed { supply: pad, ground, member });
+    }
+    if placed.len() > 120 || !placed.iter().any(|own| is_capacitor(&own.member)) {
+        return None;
+    }
+    let (rail, there) = supplies.rail(net, &placed)?;
+    Some(Supply { volts, rail, there, placed, loads })
+}
+
+/// Steps in which the current rises.
+const PARTS: u32 = 16;
+
+/// The deepest point at each chip when all its pins of this supply draw more at once.
+fn worst(numbers: &Numbers, supply: &Supply) -> Vec<Dip> {
+    let layout = &numbers.board.layout;
+    let loads: Vec<usize> = supply.rail.loads().iter().map(|member| supply.placed[supply.there[*member]].supply).collect();
+    let mut parts: Vec<usize> = loads.iter().map(|pad| layout.pads[*pad].part).collect();
+    parts.dedup();
+    let mut dips = Vec::new();
+    for part in parts {
+        let own: Vec<(usize, f64)> = loads
+            .iter()
+            .enumerate()
+            .filter(|(_, pad)| layout.pads[**pad].part == part)
+            .map(|(load, pad)| (load, supply.loads.get(pad).copied().unwrap_or(0.0) * JUMP))
+            .collect();
+        let amps: f64 = own.iter().map(|(_, amps)| amps).sum();
+        let mut state = supply.rail.start();
+        let mut deepest = (0.0_f64, own[0].0);
+        let mut see = |state: &physics::rail::State| {
+            for (load, _) in &own {
+                let dip = -supply.rail.volts(state, *load);
+                if dip > deepest.0 {
+                    deepest = (dip, *load);
+                }
+            }
+        };
+        for step in 0..PARTS {
+            for (load, amps) in &own {
+                supply.rail.load(&mut state, *load, amps * (f64::from(step) + 0.5) / f64::from(PARTS));
+            }
+            supply.rail.advance(&mut state, RISE / f64::from(PARTS));
+            see(&state);
+        }
+        // evenly in the logarithm up to where the regulator has taken over
+        let mut step = RISE / 8.0;
+        let mut time = 0.0;
+        while time < 20e-6 {
+            supply.rail.advance(&mut state, step);
+            time += step;
+            step *= 1.12;
+            see(&state);
+        }
+        dips.push(Dip { volts: deepest.0, share: deepest.0 / supply.volts, amps, pad: loads[deepest.1] });
+    }
+    dips
+}
+
+fn jumps(numbers: &Numbers, dips: &[Dip], out: &mut Vec<Remark>) {
+    let board = numbers.board;
+    let (sure, basis) = numbers.basis();
+    let place = |dip: &Dip| {
+        let pad = &board.layout.pads[dip.pad];
+        Place {
+            parts: vec![board.pad_name(pad)],
+            nets: board.net(pad.net).into_iter().collect(),
+            value: Some((dip.share * 1000.0).round() / 10.0),
+            ..Place::at(pad.at)
+        }
+    };
+    let deep = dips.iter().filter(|dip| dip.share > ALLOWED).count();
+    let (verdict, title) = match (deep, dips[0].share > 2.0 * ALLOWED) {
+        (0, _) => (Verdict::Fine, "The chips keep their supply when their current jumps".to_owned()),
+        (_, true) => (Verdict::Worth, format!("Chips whose supply dips when their current jumps: {deep}")),
+        _ => (Verdict::Minor, format!("Chips whose supply dips a little when their current jumps: {deep}")),
+    };
+    let why = format!(
+        "When half of its current ({}) comes on within {}, the deepest dip is {}; it follows from the capacitors, their value at this \
+         voltage, and the copper between. Currents are {}.",
+        physics::readable(dips[0].amps, Unit::Ampere),
+        physics::readable(RISE, Unit::Second),
+        physics::readable(dips[0].volts, Unit::Volt),
+        numbers.currents()
+    );
+    let mut remark = Remark::new("supply-dip", Area::Supplies, verdict, title, why)
+        .found("deepest dip of a supply", (dips[0].share * 1000.0).round() / 10.0, "%")
+        .counts("chips allow", ALLOWED * 100.0, "%")
+        // how a chip switches its current is a guess even if the current is measured
+        .sure(sure.max(Sure::Rough), basis)
+        .source("inductance and resistance of the drawn copper, capacitors under voltage; Hubing et al., power bus decoupling, IEEE Trans. EMC 1995")
+        .places(dips.iter().take(deep.max(1)).map(place).collect());
+    if deep > 0 {
+        remark = remark
+            .improve("Bring a capacitor with short, wide connections to both the supply pin and the ground pin of this chip.");
+    }
+    out.push(remark);
+}
+
+/// Capacitors by rule of thumb: how many of them do nothing here.
+fn spare(numbers: &Numbers, idle: &[usize], all: usize, deepest: f64, out: &mut Vec<Remark>) {
+    if idle.len() < 3 || deepest > ALLOWED {
+        return;
+    }
+    let layout = &numbers.board.layout;
+    let place = |pad: &usize| crate::making::place(numbers.board, layout.pads[*pad].part);
+    let title = format!("Capacitors at the supplies that change nothing by themselves: {} of {all}", idle.len());
+    let why = "A capacitor for every supply pin, and a large one for every chip, is a rule of thumb from boards without planes. Here each of \
+               these can be missing without a supply dipping visibly deeper. They do no harm; do not add more, and do not bend traces to \
+               bring them closer. What a regulator asks for by itself stays.";
+    out.push(
+        Remark::new("spare-capacitors", Area::Supplies, Verdict::NotHere, title, why)
+            .found("deepest dip with all of them", (deepest * 1000.0).round() / 10.0, "%")
+            .counts("chips allow", ALLOWED * 100.0, "%")
+            .sure(Sure::Rough, numbers.basis().1)
+            .source("each left out in turn; LearnEMC (T. Hubing), EMC Design Myths")
+            .places(idle.iter().map(place).collect()),
+    );
+}
