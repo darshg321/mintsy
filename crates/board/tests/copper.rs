@@ -249,3 +249,39 @@ fn a_probe_shows_the_shape_of_an_edge() {
     let rest = seen(&mut fabric);
     assert!(rest.iter().all(|(ns, volts)| *ns >= 1_005 && *volts == 0), "{rest:?}");
 }
+
+#[test]
+fn a_run_is_summed_up_for_the_review() {
+    let mut fabric = board();
+    let mut copper = drawn(
+        &fabric,
+        "SCK",
+        |ns| {
+            if ns < 1.0 {
+                0.0
+            } else if ns < 3.0 {
+                1.4
+            } else {
+                1.0
+            }
+        },
+        20.0,
+    );
+    copper.beside = vec![at(&fabric, "U2", "TX"), at(&fabric, "U2", "MOSI")];
+    copper.beside_course = |ns| if (2.0..6.0).contains(&ns) { 0.1 } else { 0.0 };
+    fabric.lay(Some(Box::new(copper)));
+    assert!(fabric.copper_run().unwrap().disturbed.is_empty());
+    let sck = at(&fabric, "U1", "SCK");
+    fabric.drive(sck, 3.3, 30.0);
+    fabric.advance_to(5_000);
+    let run = fabric.copper_run().unwrap();
+    // 40 % of 3.3 V too much on its own wire, a tenth beside it, and nobody took either for an edge
+    let of = |coupled: bool| {
+        run.disturbed.iter().filter(move |seen| seen.coupled == coupled).map(|seen| seen.volts).collect::<Vec<_>>()
+    };
+    assert!(of(false).iter().all(|volts| (volts - 1.32).abs() < 0.01) && of(false).len() == 2, "{:?}", of(false));
+    assert!(of(true).iter().all(|volts| (volts - 0.33).abs() < 0.01) && of(true).len() == 2);
+    assert!(run.disturbed.iter().all(|seen| !seen.crossed && seen.by == sck));
+    fabric.lay(None);
+    assert!(fabric.copper_run().is_none());
+}

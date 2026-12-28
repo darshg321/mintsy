@@ -8,7 +8,7 @@ use crate::rails::Rails;
 use crate::solver::{Mover, NONE};
 use crate::state::Core;
 use crate::transfer::Transfers;
-use crate::{Air, Fabric, Field, Kind, Level, NetId, Ns, PartId, PinEvent, PinId, Rate, Severity, Supply};
+use crate::{Air, Disturbed, Fabric, Field, Kind, Level, NetId, Ns, PartId, PinEvent, PinId, Rate, Severity, Supply};
 use std::rc::Rc;
 
 /// Owner of the timers that deliver late edges; the token is the pin.
@@ -284,6 +284,35 @@ impl Core {
             told: false,
         });
         hits.filter(|hit| hit.held.iter().chain(&hit.free).any(|changes| !changes.is_empty())).collect()
+    }
+
+    /// What every edge that was ever looked at does beside its purpose.
+    pub fn disturbances(&self) -> Vec<Disturbed> {
+        let mut found = Vec::new();
+        for way in &self.wires.ways {
+            let by = PinId(way.mover.pin);
+            let is_told = |pin: PinId, hits: bool| {
+                [&way.up, &way.down].iter().any(|course| {
+                    course.hits.iter().any(|hit| hits && hit.pin == pin.0 && hit.told)
+                        || course.bent.iter().any(|bent| !hits && bent.pin == pin.0 && bent.told)
+                })
+            };
+            let mut add = |pin: PinId, coupled: bool, volts: f64| {
+                let net = NetId(self.net(pin));
+                found.push(Disturbed { pin, net, by, coupled, volts, crossed: is_told(pin, coupled) });
+            };
+            for arrival in &way.reply.neighbours {
+                add(arrival.pin, true, way.high * arrival.volts.iter().fold(0.0_f64, |most, v| most.max(f64::from(*v).abs())));
+            }
+            for arrival in way.reply.pins.iter().filter(|arrival| arrival.pin != by) {
+                let end = f64::from(arrival.volts.last().copied().unwrap_or(1.0));
+                let most = arrival.volts.iter().fold(0.0_f64, |most, v| most.max(f64::from(*v)));
+                if end > 0.2 {
+                    add(arrival.pin, false, way.high * (most / end - 1.0).max(0.0));
+                }
+            }
+        }
+        found
     }
 
     /// Voltages beyond what the inputs survive.

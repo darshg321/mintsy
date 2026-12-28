@@ -6,7 +6,7 @@ use crate::copper::Curve;
 use crate::finding::Story;
 use crate::solver::NONE;
 use crate::state::Core;
-use crate::{Fabric, Kind, Ns, PartId, PinId, Severity};
+use crate::{Fabric, Kind, NetId, Ns, PartId, PinId, Sag, Severity};
 
 /// Owner of the timers that follow a dip; the token is the number of the rail.
 pub(crate) const RAIL_TIMERS: PartId = PartId(u32::MAX - 5);
@@ -56,6 +56,8 @@ struct Rail {
     low: bool,
     /// The deepest dip that each chip will have until then: whoever looks at a moment would miss it.
     worst: Vec<f64>,
+    /// The deepest dip of each chip since the board is on.
+    ever: Vec<f64>,
 }
 
 #[derive(Default)]
@@ -86,6 +88,7 @@ impl Core {
         };
         for mut supply in supplies {
             let mut amps = Vec::new();
+            let ever = vec![0.0; supply.chips().len()];
             for (chip, pins) in supply.chips().iter().enumerate() {
                 for pin in pins {
                     rails.of[pin.0 as usize] = (rails.list.len() as u32, chip as u32);
@@ -104,9 +107,20 @@ impl Core {
                 next: Ns::MAX,
                 low: false,
                 worst: Vec::new(),
+                ever,
             });
         }
         self.wires.rails = rails;
+    }
+    pub fn sags(&self) -> Vec<Sag> {
+        let of = |rail: &Rail| -> Vec<Sag> {
+            let chips = rail.supply.chips().iter().zip(&rail.ever);
+            let sag = |(pins, dip): (&Vec<PinId>, &f64)| {
+                pins.first().map(|pin| Sag { pin: *pin, net: NetId(self.net(*pin)), volts: -dip })
+            };
+            chips.filter_map(sag).collect()
+        };
+        self.wires.rails.list.iter().flat_map(of).collect()
     }
     /// A chip takes another current from now on.
     pub fn rail_load(&mut self, pin: PinId, amps: f64) {
@@ -153,6 +167,14 @@ impl Core {
                 && next.is_none_or(|(first, ..)| after < first)
             {
                 next = Some((after, chip, dip));
+            }
+        }
+        let entry = &mut self.wires.rails.list[rail as usize];
+        for chip in 0..entry.ever.len() {
+            // only what is clearly deeper than before is worth working out
+            let worth = SHOWN.max(-1.05 * entry.ever[chip]);
+            if let Some((dip, _)) = entry.supply.deepest(chip, worth) {
+                entry.ever[chip] = dip;
             }
         }
         let Some((after, chip, dip)) = next else { return };
