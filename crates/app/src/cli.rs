@@ -52,7 +52,9 @@ pub fn arguments(command: &Command, words: &[String]) -> Result<Map<String, Valu
         let option = word.strip_prefix("--").filter(|_| !only_values);
         let (arg, value) = if let Some(option) = option {
             let (name, value) = option.split_once('=').map_or((option, None), |(name, value)| (name, Some(value)));
-            let arg = command.args.iter().find(|arg| arg.name == name).ok_or_else(|| {
+            // `--as-new` is what fingers type, and what the README says
+            let plain = name.replace('-', "_");
+            let arg = command.args.iter().find(|arg| arg.name == plain).ok_or_else(|| {
                 let known: Vec<String> = command.args.iter().map(|arg| format!("--{}", arg.name)).collect();
                 format!("{} has no option --{name}; it has {}", command.name, known.join(", "))
             })?;
@@ -159,6 +161,7 @@ mod tests {
             ("measure +3V3 GND", "measure", json!({ "at": "+3V3", "against": "GND" })),
             ("serial read --until READY --seconds 2", "serial read", json!({ "until": "READY", "seconds": 2 })),
             ("run 0.5", "run", json!({ "seconds": 0.5 })),
+            ("reset --as-new", "reset", json!({ "as_new": true })),
             ("set U3 heading 31.5", "set", json!({ "part": "U3", "key": "heading", "value": 31.5 })),
             ("set U3 field [1,2,3]", "set", json!({ "part": "U3", "key": "field", "value": [1, 2, 3] })),
             ("set U3 offset -- -5", "set", json!({ "part": "U3", "key": "offset", "value": -5 })),
