@@ -31,6 +31,7 @@ clock_hz = { value = 27000000, page = 2, source = "electrical characteristics", 
 supply_avdd_ua = { value = 2200, page = 2, source = "electrical characteristics, typical", quote = "Analog Supply Current IAVDD 2.0 2.2 2.5 mA" }
 supply_dvdd_ua = { value = 43100, page = 2, source = "electrical characteristics, typical", quote = "Digital Supply Current IDVDD 16 43.1 60 mA" }
 supply_pvdd_ua = { value = 6000, page = 2, source = "electrical characteristics, typical", quote = "Driver Supply Current IPVDD 4.0 6.0 10 mA" }
+pin_pf = { value = 5, page = 2, source = "electrical characteristics, typical", quote = "Input Capacitance CIN 5 pF" }
 
 [[package]]
 footprint = ["*TSSOP-28*"]

@@ -22,3 +22,5 @@ levels = { value = [{ from = 0, volts = [0.8, 2.0] }], page = 5, source = "Recom
 ohms = { value = 45, page = 6, source = "VOL at most at 8 mA and 25 degrees, as a resistance", quote = "IOL = 8 mA 0.36 0.44 0.44", derived = "0.36 V / 8 mA = 45 ohms" }
 input_max = { value = 7.0, page = 5, source = "absolute maximum ratings, whatever the supply is", quote = "VI Input voltage range(2) –0.5 7 V" }
 schmitt_volts = { value = [1.0, 1.4], page = 5, source = "thresholds of Schmitt trigger inputs, lower and upper, at 4.5 V; no typical values are given", quote = ["VT+ 4.5 V 0.9 1.9", "VT– 4.5 V 0.5 1.5"], datasheet = "SCLS246 (SN74AHCT14)", derived = "the middle of 0.5 V and 1.5 V, and of 0.9 V and 1.9 V" }
+pin_pf = { value = 4, page = 6, source = "electrical characteristics, typical", quote = "Ci VI = VCC or GND 5V 4 10 10 pF" }
+rise_ns = { value = 0.69, source = "TI's IBIS model SCLM019 of the SN74AHCT1G126, AHCT1G126_OUT, typical at 5 V, https://www.ti.com/lit/zip/sclm019", quote = "dV/dt_r 1.89E+00/4.14E-10", derived = "the faster edge from 20 to 80 %, over 0.6 for 0 to 100 %" }
