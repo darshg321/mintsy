@@ -1,4 +1,5 @@
 //! The window: a thin bar above, a thin bar below, docks that open and close, and the board in all the room that is left.
+use crate::clock::Instant;
 use crate::controls::Sliders;
 use crate::hands::{Finger, Hands};
 use crate::keys::{Action, Keys};
@@ -6,6 +7,7 @@ use crate::link::{Asked, Link, Wake};
 use crate::live::{Board, Now, Problem};
 use crate::palette::Palette;
 use crate::report::{Busy, Report};
+use crate::settings::{Page, Settings};
 use crate::shelf::Shelf;
 use crate::stage::{Done, Scene, Stage, Thing};
 use crate::tools::console::Console;
@@ -15,10 +17,10 @@ use crate::tools::signals::Signals;
 use crate::tools::{self, Tool};
 use crate::{chosen, list, sound, start, status, theme, title};
 use eframe::egui;
-use egui::{CentralPanel, Context, Frame, Margin, Panel, Theme, ThemePreference, Ui, Vec2, vec2};
+use egui::{CentralPanel, Context, Frame, Margin, Panel, Theme, Ui, Vec2, vec2};
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How long a message stays.
 const NOTICE: Duration = Duration::from_secs(12);
@@ -36,10 +38,12 @@ pub struct Docks {
     pub last_tool: Tool,
     pub left_size: f32,
     pub right_size: f32,
+    /// 0 until somebody has opened it: then it takes a share of the window.
     pub bottom_size: f32,
 }
 
 pub struct App {
+    pub ctx: Context,
     pub link: Link,
     pub shelf: Shelf,
     pub board: Option<Arc<Board>>,
@@ -52,9 +56,10 @@ pub struct App {
     pub palette: Option<Palette>,
     /// The problem that F8 went to last.
     pub problem: Option<Problem>,
-    pub theme: ThemePreference,
-    /// Of text, bars and signs, on top of the system's own scale. The board only has its zoom.
-    pub size: f32,
+    pub settings: Settings,
+    /// The key for the menu was pressed.
+    pub opens_menu: bool,
+    pub is_about: bool,
     pub list: list::List,
     pub detail: chosen::Detail,
     pub start: start::Start,
@@ -115,20 +120,15 @@ impl App {
         let size = |name: &str, usual: f32| kept.get(name).and_then(Value::as_f64).map_or(usual, |size| size as f32);
         let is_open = |name: &str| kept.get(name).and_then(Value::as_bool).unwrap_or(false);
         let tool = |name: &str| kept.get(name).and_then(Value::as_str).and_then(Tool::named);
-        let theme = match kept.get("theme").and_then(Value::as_str) {
-            Some("dark") => ThemePreference::Dark,
-            Some("light") => ThemePreference::Light,
-            _ => ThemePreference::System,
-        };
-        ctx.set_theme(theme);
-        // a system that says nothing gets the dark one
         ctx.options_mut(|options| {
+            // a system that says nothing gets the dark theme
             options.fallback_theme = Theme::Dark;
             // the keys for the size of the interface are among those of the app
             options.zoom_with_keyboard = false;
         });
-        Self {
-            link: Link::new(wake),
+        let mut app = Self {
+            ctx: ctx.clone(),
+            link: Link::new(wake, shelf.watched()),
             board: None,
             now: Arc::default(),
             stage: Stage::default(),
@@ -141,13 +141,11 @@ impl App {
                 last_tool: tool("last_tool").unwrap_or(Tool::Problems),
                 left_size: size("left_size", 300.0),
                 right_size: size("right_size", 370.0),
-                bottom_size: size("bottom_size", 290.0),
+                bottom_size: size("bottom_size", 0.0),
             },
-            keys: Keys::new(&shelf.keys()),
+            keys: Keys::default(),
             palette: None,
             problem: None,
-            theme,
-            size: size("size", 1.0).clamp(theme::SIZES[0], theme::SIZES[theme::SIZES.len() - 1]),
             list: list::List::default(),
             detail: chosen::Detail::default(),
             start: start::Start::new(&shelf),
@@ -164,8 +162,13 @@ impl App {
             report: None,
             saved: kept.clone(),
             kept,
+            settings: Settings::new(&shelf),
+            opens_menu: false,
+            is_about: false,
             shelf,
-        }
+        };
+        app.wear_settings();
+        app
     }
 
     // ---- what happens -----------------------------------------------------------------------------------------------------
@@ -248,19 +251,29 @@ impl App {
                     self.hands.hold(&self.link, &self.now, &name);
                 }
             }
-            Action::Larger => self.size = theme::SIZES.into_iter().find(|size| *size > self.size + 0.01).unwrap_or(self.size),
-            Action::Smaller => {
-                self.size = theme::SIZES.into_iter().rev().find(|size| *size < self.size - 0.01).unwrap_or(self.size);
+            Action::Larger | Action::Smaller => {
+                let size = json!(self.settings.size_after(action == Action::Larger));
+                self.set("appearance.size", Some(&size));
             }
-            Action::UsualSize => self.size = 1.0,
-            Action::Keys => self.palette = Some(Palette::keys()),
+            Action::UsualSize => self.set("appearance.size", None),
             Action::Theme => {
-                self.theme = match self.theme {
-                    ThemePreference::System => ThemePreference::Dark,
-                    ThemePreference::Dark => ThemePreference::Light,
-                    ThemePreference::Light => ThemePreference::System,
+                let next = match self.settings.config.text("appearance.theme").as_str() {
+                    "system" => "dark",
+                    "dark" => "light",
+                    _ => "system",
                 };
+                self.set("appearance.theme", Some(&json!(next)));
             }
+            Action::Copy => {
+                if let Some(thing) = &self.chosen {
+                    self.ctx.copy_text(crate::glance::plain(thing.name()).to_owned());
+                }
+            }
+            Action::Quit => self.ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Action::Settings => self.settings.open(Page::Group(0)),
+            Action::Keys => self.settings.open(Page::Keys),
+            Action::Menu => self.opens_menu = true,
+            Action::About => self.is_about = true,
             _ => {}
         }
         let Some(board) = board else { return };
@@ -290,6 +303,9 @@ impl App {
     }
     /// One thing after the other, from the top.
     fn close(&mut self) {
+        if std::mem::take(&mut self.is_about) || self.settings.page.take().is_some() {
+            return;
+        }
         if self.palette.take().is_some() || self.notice.take().is_some() {
             return;
         }
@@ -392,13 +408,12 @@ impl App {
     pub fn show(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         self.catch_up(&ctx);
-        if ctx.options(|options| options.theme_preference) != self.theme {
-            ctx.set_theme(self.theme);
+        if self.link.files_changed() {
+            self.wear_settings();
         }
-        if (ctx.zoom_factor() - self.size).abs() > 0.001 {
-            ctx.set_zoom_factor(self.size);
-        }
-        if self.palette.is_none() || ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+        // whoever types into a window over the others means that one
+        let is_typing = self.palette.is_some() || self.settings.page.is_some();
+        if !is_typing || ctx.input(|input| input.key_pressed(egui::Key::Escape)) && !self.settings.waits_for_a_key() {
             for (action, down) in self.keys.take(&ctx) {
                 self.act(action, down);
             }
@@ -435,6 +450,9 @@ impl App {
         }
         if let Some(tool) = self.docks.tool.filter(|tool| tool.is_offered(&board, &now)) {
             let most = (ui.available_height() - 120.0).max(120.0);
+            if self.docks.bottom_size == 0.0 {
+                self.docks.bottom_size = (0.3 * ui.available_height()).clamp(180.0, 300.0);
+            }
             let size = Panel::bottom("bottom")
                 .resizable(true)
                 .default_size(self.docks.bottom_size)
@@ -445,29 +463,45 @@ impl App {
         }
         CentralPanel::no_frame().show(ui, |ui| {
             let side = board.picture.side(self.stage.back);
-            let coat = theme::coat(side.mask_colour.as_deref(), side.silk_colour.as_deref());
-            let scene = Scene { board: &board, now: &now, link: &self.link, chosen: self.chosen.as_ref(), coat: &coat };
+            let dark = ui.visuals().dark_mode;
+            let coat = self.settings.coat(dark, side.mask_colour.as_deref(), side.silk_colour.as_deref());
+            let taste = self.settings.taste();
+            let chosen = self.chosen.as_ref();
+            let scene = Scene { board: &board, now: &now, link: &self.link, chosen, coat: &coat, taste, keys: &self.keys };
             for done in self.stage.show(ui, &scene, &mut self.hands) {
-                match done {
-                    Done::Chose(thing) => self.choose(thing),
-                }
+                self.carry_out(done);
             }
         });
         self.finish(ui);
+    }
+
+    /// What somebody did on the board or in a menu.
+    fn carry_out(&mut self, done: Done) {
+        match done {
+            Done::Chose(thing) => self.choose(thing),
+            Done::Act(action) => self.act(action, true),
+            Done::Tell(command, given) => self.tell(command, given),
+            Done::Record(net) => self.record(&[net]),
+            Done::Join(net) => {
+                self.faults.join(&net);
+                self.open(Some(Tool::Faults));
+            }
+            Done::Hold(part) => self.hands.hold(&self.link, &self.now, &part),
+            Done::Switch(part, position) => self.hands.switch(&self.link, &part, &position),
+            Done::Plug(plug, into) => self.hands.plug(&self.link, &plug, into),
+            Done::Copy(text) => self.ctx.copy_text(text),
+        }
     }
 
     /// What lies over everything else, and keeping what has changed.
     fn finish(&mut self, ui: &mut Ui) {
         status::notice(self, ui);
         crate::palette::show(self, ui);
+        crate::settings::show(self, ui);
+        crate::about::show(self, ui);
         title::borders(ui);
         let mut window = self.kept.clone();
         let docks = &self.docks;
-        let theme = match self.theme {
-            ThemePreference::Dark => "dark",
-            ThemePreference::Light => "light",
-            ThemePreference::System => "system",
-        };
         let size = |size: f32| json!(size.round());
         window.extend([
             ("left".to_owned(), json!(docks.left)),
@@ -477,8 +511,6 @@ impl App {
             ("left_size".to_owned(), size(docks.left_size)),
             ("right_size".to_owned(), size(docks.right_size)),
             ("bottom_size".to_owned(), size(docks.bottom_size)),
-            ("theme".to_owned(), json!(theme)),
-            ("size".to_owned(), json!((f64::from(self.size) * 100.0).round() / 100.0)),
         ]);
         // not while an edge is being dragged
         if window != self.saved && !ui.input(|input| input.pointer.any_down()) {

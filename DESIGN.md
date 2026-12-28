@@ -205,6 +205,7 @@ Sensors, displays, expanders and memories on I2C and SPI (`crates/parts/src/bus_
 | `SGP4x` | `VDD` `VDDH` `GND` `SCL` `SDA` `NC` |
 | `QMC6309` | `VDD` `GND` `SCL` `SDA` |
 | `TCS34xx` | `VDD` `GND` `SCL` `SDA` `INT` `NC` |
+| `TMP117` | `VDD` `GND` `SCL` `SDA` `ALERT` `ADD0` `EP` |
 | `ST25DVxxKC` | `VDD` `GND` `SCL` `SDA` `GPO` `V_EH` `AC0` `AC1` `EP` |
 | `ICM456xx` | `VDD` `VDDIO` `GND` `CS` `SCL` `SDA` `SDO` `INT1` `INT2` `RESV` |
 | `MCP23xxx` | `VDD` `GND` `SCL` `SDA` `SDO` `CS` `A0`..`A2` `RESET` `INTA` `INTB` `GPA0`..`GPB7`; the small ones have `GPA` and `INTA` |
@@ -263,15 +264,17 @@ model = "Ldo"                              # from the table above
 title = "DS1117"
 revision = ""
 url = "http://www.advanced-monolithic.com/pdf/ds1117.pdf"
-sha256 = "189a26..."                       # of the PDF. PDFs themselves stay out of the project
+sha256 = "189a26..."                       # of the PDF, which is library/datasheets/<title>.pdf and stays out of git
 
-[rules]                                    # figures, each with its table or page; the model reads them as params
-dropout = { value = 1.1, source = "electrical characteristics, at 0.8 A" }
-vin_min = { value = 1.5, source = "dropout only; no lockout" }
-vin_max = { value = 15.0, source = "absolute maximum ratings" }
+[rules]                                    # figures, each with the place where it stands; the model reads them as params
+dropout = { value = 1.1, page = 3, source = "electrical characteristics, at 0.8 A", quote = "1%, IOUT = 0.8A (Note 4) 1.1 1.3" }
+vin_max = { value = 15.0, page = 2, source = "absolute maximum ratings", quote = "Input Voltage 15V" }
 
 [[package]]                                # datasheet pinout; it beats the schematic symbol, and a difference is reported
 footprint = ["*SOT-223*"]
+page = 1
+source = "pin connections"
+quote = ["1- Ground/Adjust", "2- VOUT", "3- VIN"]
 pads = { 1 = "GND", 2 = "OUT", 3 = "IN", 4 = "OUT" }
 
 [[match]]                                  # one or more ways to recognise it
@@ -294,16 +297,27 @@ when = [{ id = ["AMS1117-{volts}*"] }]     # value, symbol name or any field; {v
   Levels and drive of a family are entries of their own in `library/logic/families/`.
 - Mistakes are refused with file, line and field: `library/x/part.toml:18: package[0].pads.3: model Ldo has no pin VOUT`.
 
-How to add a part:
+- **Where something stands**: `page` counts from the first page of the PDF file, `source` is the table or section, `quote` the few words and
+  numbers as printed there; `...` leaves something out. `datasheet = "title"` names another document than the first, and
+  `derived = "0.17 V / 4 mA"` says how a value follows from its quote. `checked = "2026-12-28, by ..."` says who has compared the entry with
+  its documents, other than its author.
 
-1. Get the datasheet, and `sha256sum` it. Copy an entry of the same model and change the header.
-2. Copy the pinout table into `[[package]]` and the figures into `[rules]`, each with its table. An entry that lacks a
-   figure its model needs is refused and the message names it.
-3. Put it into `~/.config/boardsim/library/<id>/part.toml` and run `boardsim check` on a board that has the part.
-4. To keep it, move its folder into `library/<category>/`. `cargo test -p library -p parts` then compares it with its own figures.
-5. A chip that needs code gets a file in `crates/parts/src`, a line in `parts::model`, and a row in
-   `crates/library/src/models.rs` with its pins and the figures it `needs`. Its numbers stay in the entry; the model reads
-   them with `library::Figures`.
+How to add a part, by hand or by an agent. Every step is a command, on the command line, in MCP and in the app:
+
+1. `parts new U3 BOARD` makes the entry from the symbol of U3: pads, names, maker's number, link of the datasheet. What only the datasheet knows
+   is a `?`. `--model Ldo` names what simulates it (`parts models` lists them) and with it the figures that are needed. A name that nobody
+   has makes a crate in `models/<name>/`: a small example that works, with a test. It goes into `~/.config/boardsim/library`, or `--into FOLDER`.
+2. `parts fetch NAME` gets the datasheet and writes down its hash. If the maker no longer gives the document of an entry, the Internet Archive is
+   asked for it; another hash is refused.
+3. Fill in the figures and the pinout, each with page and quote, and turn the example into the chip. A model reads all its numbers from the entry.
+4. `parts check NAME` says what is wrong and what is missing: every open place with its line, whether the crate compiles, its tests, whether the
+   part runs and answers alone on a bench (`parts::trial`), and what `parts verify` finds. Repeat until it is good.
+5. `load` the board: entries and models are found by themselves, also by a program that has been running all the time.
+6. To keep it for everybody, move the folders into `library/<category>/` and `library/models/`. Nothing in them has to change for that.
+
+`crates/testbench` is what tests of a model stand on: a board around one chip, with a master on its SPI and I2C pins.
+`crates/e2e/tests/new_part.rs` goes this way with an invented thermometer and an ESP32-S3 whose program reads it.
+
 
 ## Harness and faults (`boards/<name>/board.toml`)
 
@@ -445,14 +459,23 @@ colour or a text, each a `key` of `Part::set` whose present value `describe` sho
 A buffer or gate in one data line of an SPI chip makes that chip hear the bytes bit by bit, a gate passes a clock on while it is
 open, and where two clocks meet in a gate every edge counts. Nobody has to declare any of this.
 
-**Measurements.** `fabric.measure("U3")` gives volts and amps at every pin of a part, its power and an estimate of its
-temperature (`crates/board/src/measure.rs`), worked out when asked. `fabric.inspect()`, called by `Machine` every 100 ms of board
-time, reports supplies that leave parts without power for half a second and parts that get far too hot. Supply currents are
-as good as the models: a part that never calls `ctx.load` shows none.
+**Measurements.** `fabric.meter()` is the board at one moment, and `meter.read("U3")` gives volts and amps at every pin of a part, its power and
+an estimate of its temperature with the range it can be in (`crates/board/src/measure.rs`), worked out when asked; `fabric.measure("U3")` is
+the short form for one part. The currents of every net add up to within a few microamperes, at any moment. While the board runs, changes below
+about 0.4 mA wait: they come with every edge of a signal, and would make each cost as much as solving the power supply. The meter works them
+in on a copy, and every 10 ms the board does so too; until then a regulator can take up to 1 mA more or less than it gives.
+`fabric.inspect()`, called by `Machine` every 100 ms of board time, reports supplies that leave parts without power for half a second and parts
+that get far too hot. `fabric.probe(net, true)` and `take_samples()` are an oscilloscope: every voltage with its time, in steps.
+
+**Supply currents** are figures of an entry, in microamperes. A chip that always takes about the same needs no code: `supply_ua` is taken at its
+first rail, `supply_dvdd_ua` at its pin `DVDD`. A model that has modes names them, and `kit::electrical::Appetite` looks up the figure: `sleep_ua`,
+`measure_ua`. Regulators have `quiescent_ua`. What a mode without a figure takes counts as nothing.
 
 **Outputs.** A logic output is a resistor, up to the point where it fights another one: then both follow the square law of a MOS
 transistor, so the stronger one wins as it does on a bench. The figures for that are an estimate, see `SATURATES` in `solver.rs`.
-What a pin declared with `ctx.feed` drives high comes out of its supply.
+What a chip drives high comes out of its supply, so a dead chip holds nothing up and the current of an LED at an output is part of the current of
+its rail (`feeds.rs`). A chip whose rails are on several nets says which of them feeds its pins (`ctx.feed_rest`, `ctx.feed`), and processors
+call `fabric.feed`. A PWM too fast to be made of edges is on the wire as its average; LEDs account for that.
 
 **Sound.** A processor hands its I2S controller's frames to `fabric.i2s_frames` in runs of a few milliseconds when they are
 over, and gets what the chips on the bus sent meanwhile; `fabric.pdm_bits` does the same for one-bit microphones. Behind a
@@ -586,10 +609,11 @@ needs is loaded from the library when the board is loaded, nothing else.
 
 The owner, Dec 28: "each board should be a project and have its own dir with its files for the simulation and everything saved".
 
-Every board is a project: one folder that holds all that belongs to its simulation. The default place is `~/boardsim/<name>/`; it can be anywhere.
+Every board is a project: one folder that holds all that belongs to its simulation. Where it is, the user decides ("dont pick a home directory by default, when
+dragging in kicad files or opening them also prompt for a dir the user picks"). There is no default place and none is made up.
 
 ```
-~/boardsim/ultisense/
+<the folder the user chose>/
   board.toml        what it is: the KiCad project it comes from, programs, plugs, parts with other values. Made by the program, readable, may be edited
   programs/         firmware and bitstreams loaded into it, with where each came from and when
   library/          parts made for this board (they can be moved into the user's library later)
@@ -600,8 +624,13 @@ Every board is a project: one folder that holds all that belongs to its simulati
   view.toml         what was open in the app, chosen nets, zoom
 ```
 
-- Opening a KiCad folder or file for the first time makes the project; opening it again, from the app, the command line or MCP, finds the same one by the
-  path of the KiCad project. `projects` lists them, `project new/rename/move/copy/delete` handle them; a deleted one goes to the trash.
+- Opening or dropping a KiCad folder or file for the first time asks for the folder of the project, before anything is written. The dialog starts where the user
+  last chose one, the first time beside the KiCad project; it shows the exact path that will be made. An empty or new folder becomes the project; in a folder with other things
+  a new one named after the board is made in it, and that is said. Cancel leaves nothing behind.
+- The command line and MCP have nobody to ask in a window: `load` of a KiCad project without a project ends with what is missing and how to say it
+  (`--project DIR`); an agent then asks its user or uses what it was told. `--temporary` runs a board without saving anything, and says so. `check` needs no project.
+- Opening the same KiCad project again, from anywhere, finds its project: the program keeps a list of the known project folders in `~/.config/boardsim`, paths only. A
+  project that was moved is asked for once; opening a project folder itself always works. `projects` lists them, `project new/rename/move/copy/delete` handle them; a deleted one goes to the trash.
 - Saving happens by itself, there is no save button. What a real board would remember after losing power is remembered, no more and no less: memories and the
   positions of switches, not the RAM. `reset --as-new` gives a board as it comes from the factory.
 - The KiCad project itself is only read, never written, and stays where it is. It is read again when it changes. If it is gone, the project says so and
@@ -617,7 +646,7 @@ The owner, Dec 28: "once its done also make it easy to install on linux". The la
 
 - **One download, one step, no compiler, no Rust, no KiCad.** A `.deb` for Pop!_OS, Ubuntu and Debian (double click or `apt install ./boardsim.deb`), and for every
   other distribution one archive with an install script that needs no root and puts everything under `~/.local`. Both can be removed without a trace, apart from
-  the projects in `~/boardsim`.
+  the projects, which the user has put where they are.
 - **What is in it:** `boardsim`, `boardsim-gui`, the library with all modules ready built, the menu entry with icon and file type, shell completions, licences of
   everything used. The datasheets are not in it (size, copyright): `parts fetch` gets the one that is asked for.
 - **Virtual USB** is set up by the `.deb` (udev rule and module loading, the same text as `setup usb`); the archive prints it, as today. The installer says in one line what it allows.
@@ -633,7 +662,7 @@ Every part must be checkable against its datasheet, by a person, an agent and a 
 
 - The library holds the document itself, in `library/datasheets/`, once even if several parts use it, under a readable name. The entry has its
   title, revision, link and sha256. The files are part of the library on disk but not of the git history (size, and they are the makers' own).
-  `parts fetch` gets missing ones from their links and refuses a file with another hash.
+  `parts fetch` gets missing ones from their links, or by the same hash from the Internet Archive, and refuses a file with another hash.
 - Every figure in `[rules]`, every pinout and every other fact taken from a document says where: `page` (of the PDF file), `source` (table
   or section) and `quote` (the few words or numbers as printed there). Models with code cite the same way at their constants.
 - `parts verify [PART]` checks this without judgement: document there, hash right, quote found on that page, value in agreement with the quote.
@@ -715,6 +744,23 @@ board as built (`Board`) and as it is (`Now`), `picture.rs` and `shape.rs` turn 
 screen, `stage.rs` is the board with the mouse on it, `hands.rs` and `signs.rs` what can be touched. Files are touched in `shelf.rs`, `link.rs` and
 `sound.rs` only. `cargo run -p gui --example picture -- BOARD out.png 1366x768 key:F8` draws any state of it without a window.
 
+**Zed's looks, KiCad's ways** (the owner, Dec 28: "kind of like zed combined with kicad ... the aesthetic and intuitiveness of zed with the similar functionality
+style of kicad; stuff like settings menu for the app etc should also exist where things like zoom and theme etc would be changable"). Who knows KiCad finds his way without learning:
+
+- The same habits: wheel zooms to the pointer, middle or right button drags, `Home` fits, `F` flips the board, a key highlights the whole net and dims the rest, `Ctrl+F`
+  finds, `M`-like tools only where they make sense here. KiCad's keys are the default where both programs have the function; all can be changed.
+- The same views: the board, and the schematic with its sheets, side by side or as tabs. What is chosen in one is chosen in the other (cross-probing), and both are
+  live: voltages at the nets, currents at the parts, dead supplies visible.
+- An appearance panel as in KiCad: layers and kinds of things (copper front and back, silkscreen, labels, cables, marks, LEDs) shown, dimmed or hidden; nets by name with a
+  colour; a choice of what a click selects.
+- Properties of the chosen thing at the right; the ruler; coordinates and distance under the pointer, zoom and units in the status bar (mm or mil).
+- Problems as in ERC and DRC: a list with severity, click to jump there, right click to ignore one for this project (kept in the project, always shown as ignored).
+- One menu button at the top left holds everything in the usual order (File, Edit, View, Board, Tools, Help) with its keys, beside the command palette; right click
+  gives what fits the thing under the pointer.
+- **Settings** (`Ctrl+,`, and in the menu): a window with a search field and few groups. Appearance: theme (system, dark, light), size of the interface, colours of the board (from KiCad
+  or ours), what labels show. Mouse and keys: zoom and drag as in KiCad or as on a touchpad, all keys. Simulation: speed, contact bounce, plugging USB into this computer
+  by itself. Library and projects: folders. Everything acts at once, has a "back to default", is kept in `~/.config/boardsim/settings.toml` and can be reached by command (`config`).
+
 **The page** (`crates/app/web`) stays as it is for looking at a board from a phone or another computer. It gets repairs, no new features.
 How it is made: plain modules in `crates/app/web`, no framework, nothing from elsewhere, under 160 kB in all. `live.js` holds the board as
 it is now and `glance.js` puts it into words; `board.js` draws `kicad::draw`, or a sketch of the schematic when there is no board file;
@@ -727,6 +773,58 @@ made from the table reach it.
 same app code runs there, with the library linked in. It cannot offer USB devices to other programs, `exec`, sessions or MCP, and it will be slower. To
 keep the way open: crates of the simulation core (`board`, `kicad`, `machine`, `library`, models, processors) and `gui` use the operating system only through a few
 replaceable places (reading files, time on the wall, threads), and need no `unsafe` or C code.
+
+## Review: what the layout does
+
+The owner, Dec 28: "also add consideration for stuff like trace width and inductange and emi and decoupling caps and differential pairs and rf whatever other stuff matters; and stuff like 90 deg traces etc, it
+should not only function as simulation simulating all of these but also a very comprehensive pcb review; it should also be able to see stuff that is common conventional pcb advice but doesnt really matter anymore like certain
+things related to bulk decoupling caps etc. also presets for jlcpcb and pcbway, to see if manufacturing will be an issue".
+
+**Physics (`crates/physics`).** From the copper as it is drawn and the stackup: resistance, inductance (with its return path), capacitance and impedance of every trace, via, plane and pair. With it
+- direct current: voltage drop and heating of traces, vias, planes and pads at the currents the simulation measures (IPC-2152 with its limits, not the old IPC-2221 curves alone);
+- supplies: impedance of every rail over frequency from its capacitors (value under bias, ESR, ESL), their mounting and the planes, against what the chips draw in how short a time; ringing and drop as a waveform;
+- fast signals: rise time against length, impedance along the path, reflections, crosstalk to neighbours, skew and coupling of pairs, return path over gaps, plane changes and layer changes;
+- switching supplies: the loops that carry the fast current, their inductance and ringing;
+- radiation: estimated field at 3 m of loops and cables from the currents and edges that really occur, against the limits of CISPR 32 / FCC class B, always with its uncertainty;
+- radio: feed line impedance and match, keep-out and ground around antennas, crystals.
+Numbers come from formulas with a named source and from a small field solver (2D cross-sections), checked against published values. The simulation uses them where they change the result: series resistance and inductance of rails and
+signals, drop at the pins, delay. What the real firmware does (which clock, which edges, which currents) is the input; that is what other checkers do not have.
+
+**Review (`crates/review`).** One list for a board, worst first, each point with: what it is about, the number found, the number that counts, how sure that is, where on the board (jump there), and whether it
+**matters here**, **is fine**, or **does not matter here although it is often advised**. The last group is as important as the first: the review knows the common advice, says plainly when it does not apply to this board, and proves it
+with the number (corners of 90 degrees at these edges, three sizes of capacitor per pin, bulk capacitors by rule of thumb, split ground planes, matching lengths of slow signals, thermal reliefs, stitching everywhere...). No point without a number or a reason; no
+advice "because one does it so". Rules are general and few in kind; every rule names its source and its limits, and is tested on boards that are known to be good and on ones with the fault put in.
+Areas: supplies and decoupling, currents and heat, fast signals and pairs, radiation and return paths, radio and antennas, crystals, analog and references, protection (ESD, surge, polarity), voltages and distances, connectors and mechanics, test and repair, assembly, manufacturing.
+
+**Makers (`library/makers/*.toml`).** What a manufacturer can do, as data with link and date of the page it was read from: JLCPCB and PCBWay, each with its service levels (layers, copper, standard and advanced), and any other a user adds. Lines and gaps, drills, rings,
+mask bridges, silkscreen, distance to the edge, slots, castellations, thickness, sizes, stackups with their impedance, special processes; for assembly the smallest parts, spacing, sides, fiducials. A board is checked against the chosen maker: cannot be made, costs extra, near the
+limit, fine.
+
+The review is a command (`review`, with `--maker`), a tab in the app with marks on the board, and a report as one page. It says what it cannot judge.
+
+## Fourth stage: any board, anywhere
+
+The owner, Dec 28: "go as far as you can ... i'd like it to fully work. as a last step add to the plan to also create the online version, multiple themes, and a site explaining
+this app (in the same style as zed's site, with graphics etc from the gui). and also add a few more boards like the icepi-zero and a 3d printer motherboard and a few more online, to
+see if it simulates those properly and if it cant add the functionality. test everything end to end finally from the site and the online version to install to a new board it hasnt seen yet to
+all the things to a differnet program that would detect that board plugged in". It holds for all of it: general parts and models, never a case for one board.
+
+1. **Boards of other people** (`boards/<name>/`, open hardware in KiCad, source and licence noted, files fetched and not committed). They are the test whether the simulator is general: Icepi Zero (ECP5 FPGA),
+   iCEBreaker (iCE40, FT2232H), a 3D printer motherboard with its real firmware (STM32F4, TMC drivers, heaters, thermistors), an RP2040 board, an AVR board. For each: loads without a
+   word from us, what the library lacks is added in the general way, real public firmware runs, its USB device is there for other programs, faults act as they should.
+2. **What they need**: processors ECP5, RP2040 and other Cortex-M chips (more STM32 families from one common base), AVR; HDMI/DVI pictures, SDRAM, stepper drivers with motors, heaters and
+   thermistors that belong together, SD over SDIO, common sensors and supplies.
+3. **Themes**: several, all from one table of colours that a user can copy and change (`~/.config/boardsim/themes/*.toml`): two of our own, dark and light, some known free palettes with
+   their licence, high contrast. The board follows its own colours or the theme's.
+4. **Installing** as described above.
+5. **Online version**: the app compiled to WebAssembly, the library linked in, everything computed in the visitor's browser, nothing sent anywhere. Drop a KiCad project or open an example; programs from a
+   file; projects live in the browser's storage and can be downloaded as a folder that the installed app opens. Left out and said so: USB for other programs, `exec`, MCP.
+6. **The site** (`site/`, static, small, no tracking, nothing from other servers): what it is, shown rather than told, in the manner of zed.dev, that is large calm type, much room, one idea at a time, real pictures and short
+   clips of the app instead of drawings of it; our own words, colours, type and pictures, nothing copied. Try it online, download, how it works, the boards that run, for AI agents, the honest list of what is not simulated, documentation. It is served locally for
+   the owner to look at; it goes on the internet only by his word.
+7. **End to end, last of all**, by somebody who has built none of it, on a clean system without our sources: from the site, by the online version and by the installer, with a board nobody here has seen; add what the library
+   lacks as a user or an agent would, run real firmware, press, plug, measure, record; then other programs that know nothing of boardsim (flasher, serial terminal, the maker's own tool) must find the
+   board as they find a real one; close, open again, everything is there; remove it without a trace. What fails is repaired and the whole run is repeated.
 
 ## Acceptance
 

@@ -1,0 +1,44 @@
+name = "NB4711"
+description = "Digital thermometer that exists only in this test, I2C"
+manufacturer = "Nobody"
+parts = ["NB4711-DRV"]
+status = "tested"
+leaves_out = "nothing: this is all it does"
+model = "NB4711"
+
+[[datasheet]]
+title = "?"
+url = "https://example.com/documents/nb4711.pdf"
+sha256 = ""
+
+[rules]
+supply = { value = [1.8, 5.5], page = 2, source = "table 2", quote = "Supply voltage V+ 1.8 3.3 5.5 V" }
+supply_max = { value = 6, page = 2, source = "table 2", quote = "Absolute maximum voltage at V+ 6 V" }
+signal_max = { value = 6, page = 2, source = "table 2", quote = "Absolute maximum voltage at SCL, SDA, ADD0 6 V" }
+input_levels = { value = [0.3, 0.7], page = 2, source = "table 2", quote = ["Input low level, share of V+ 30 %", "Input high level, share of V+ 70 %"] }
+i2c_addresses = { value = [0x48, 0x49], page = 3, source = "table 4", quote = ["ADD0 at ground 48h", "ADD0 at V+ 49h"] }
+start_up_us = { value = 1500, page = 2, source = "table 2", quote = "Power-up time 1.5 ms" }
+chip_id = { value = 0x4711, page = 3, source = "table 3", quote = "0Fh Identification 4711h" }
+step_c = { value = 0.0078125, page = 3, source = "table 3", quote = "0.0078125 degrees per count" }
+first_result_us = { value = 125000, page = 2, source = "table 2", quote = "Time of a conversion 125 ms" }
+cycle_us = { value = 1000000, page = 2, source = "table 2", quote = "Time from one conversion to the next 1 s" }
+
+[[package]]
+footprint = ["*WSON-6*"]
+page = 1
+source = "table 1"
+quote = ["SCL 1", "GND 2", "ALERT 3", "ADD0 4", "V+ 5", "SDA 6"]
+[package.pads]
+1 = "SCL"
+2 = "GND"
+3 = "ALERT"
+4 = "ADD0"
+5 = "VDD"
+6 = "SDA"
+7 = "EP"
+
+[functions]
+VDD = ["V+"]
+
+[[match]]
+when = [{ id = ["NB4711*"] }]

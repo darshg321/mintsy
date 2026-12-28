@@ -172,6 +172,15 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
     })
 }
 
+/// The parts of a board as their symbols describe them, for somebody who wants to add one to the library.
+pub fn components(path: &Path) -> Result<Vec<Component>> {
+    let harness = Harness::load(path)?;
+    if harness.schematic.is_file() {
+        return Ok(Netlist::load_variant(&harness.schematic, harness.variant.as_deref())?.components);
+    }
+    Ok(pcb::Pcb::load(&harness.pcb)?.netlist().components)
+}
+
 /// A board file and which of its copper is joined, if there is one.
 fn read_board(path: &Path) -> Result<Option<(pcb::Pcb, copper::Islands)>> {
     if !path.is_file() {

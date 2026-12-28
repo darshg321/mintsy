@@ -1,5 +1,6 @@
 //! Without a board: the last ones, and a way to another one.
 use crate::app::App;
+use crate::clock::Instant;
 use crate::icons::{self, Icon};
 use crate::link::{Asked, Link};
 use crate::shelf::{Shelf, expand};
@@ -9,7 +10,6 @@ use crate::widgets::{cut_label, dim, row};
 use eframe::egui;
 use egui::{Align, Button, Layout, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, vec2};
 use serde_json::json;
-use std::time::Instant;
 
 #[derive(Debug, Default)]
 pub struct Start {

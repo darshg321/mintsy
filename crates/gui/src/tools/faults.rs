@@ -23,6 +23,14 @@ pub struct Faults {
     typed: [String; 2],
 }
 
+impl Faults {
+    /// Gets ready to join this net with another one.
+    pub fn join(&mut self, net: &str) {
+        self.kind = FAULTS.iter().position(|(verb, ..)| *verb == "short").unwrap_or(0);
+        self.typed = [plain(net).to_owned(), String::new()];
+    }
+}
+
 pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
     let mut goes = false;
     ui.horizontal_wrapped(|ui| {

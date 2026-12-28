@@ -603,6 +603,7 @@ impl Part for At7456e {
         let [reset, los, sag, vsync, sync_in] = ["RESET", "LOS", "SAG", "VSYNC", "SYNC_IN"].map(|name| ctx.pin(name));
         self.extra = ExtraPins { reset, los, sag, vsync, sync_in };
         self.pins = Some(pins);
+        ctx.feed_rest(pins.supplies[0].0);
         pins.limit_signals(ctx, self.sheet.supply[1] + self.sheet.signal_headroom);
     }
 

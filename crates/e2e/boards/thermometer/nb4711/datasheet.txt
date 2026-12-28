@@ -1,0 +1,25 @@
+NB4711 Digital thermometer
+An invented part: it exists only in the tests of BoardSim, so that nobody ever has to leave a real one out of the library.
+Table 1. Pins of the WSON-6 package
+SCL 1 Serial clock
+GND 2 Ground
+ALERT 3 Not connected inside
+ADD0 4 Address select
+V+ 5 Supply voltage
+SDA 6 Serial data, open drain
+Table 2. Electrical characteristics
+Supply voltage V+ 1.8 3.3 5.5 V
+Absolute maximum voltage at V+ 6 V
+Absolute maximum voltage at SCL, SDA, ADD0 6 V
+Input low level, share of V+ 30 %
+Input high level, share of V+ 70 %
+Power-up time 1.5 ms
+Time of a conversion 125 ms
+Time from one conversion to the next 1 s
+Table 3. Registers of 16 bits, high byte first, behind a pointer that stays
+00h Temperature, two's complement, 0.0078125 degrees per count, 8000h until the first conversion is complete
+01h Configuration, 0220h after power-up, bit 13 is set by a new result and cleared by reading it or this register
+0Fh Identification 4711h
+Table 4. Address
+ADD0 at ground 48h
+ADD0 at V+ 49h

@@ -27,6 +27,9 @@ nvm_write_us = { value = 4200, source = "timing characteristics, tNVW" }
 nvm_read_us = { value = 30, source = "register CMM, read from the character memory" }
 sync_us = { value = 2048, source = "pin description of LOS: 32 lines of 64 us" }
 clock_hz = { value = 27000000, source = "pin description of CLKIN" }
+supply_avdd_ua = { value = 2200, page = 2, source = "electrical characteristics, typical", quote = "Analog Supply Current IAVDD 2.0 2.2 2.5 mA" }
+supply_dvdd_ua = { value = 43100, page = 2, source = "electrical characteristics, typical", quote = "Digital Supply Current IDVDD 16 43.1 60 mA" }
+supply_pvdd_ua = { value = 6000, page = 2, source = "electrical characteristics, typical", quote = "Driver Supply Current IPVDD 4.0 6.0 10 mA" }
 
 [[package]]
 footprint = ["*TSSOP-28*"]

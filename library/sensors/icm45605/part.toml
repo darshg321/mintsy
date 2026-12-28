@@ -4,7 +4,7 @@ manufacturer = "TDK InvenSense"
 parts = ["ICM-45605"]
 lcsc = ["C38673635"]
 status = "tested"
-leaves_out = "motion functions and self-test (eDMP), FIFO compression, external sensors, I3C, 3-wire SPI, FSYNC, trimming tolerances, supply current"
+leaves_out = "motion functions and self-test (eDMP), FIFO compression, external sensors, I3C, 3-wire SPI, FSYNC, trimming tolerances"
 model = "ICM456xx"
 
 [[datasheet]]
@@ -38,6 +38,8 @@ gyro_start_us = { value = 35000, source = "table 1, gyro start-up time, typical"
 accel_start_us = { value = 10000, source = "table 2, from sleep to valid data" }
 gyro_noise_dps = { value = 0.0038, source = "table 1, per root hertz" }
 accel_noise_g = { value = 7e-05, source = "table 2, per root hertz, up to 8 g" }
+six_axes_ua = { value = 420, page = 19, source = "supply currents, typical", quote = "6-Axis Gyroscope + Accelerometer (1600Hz ODR) 420 µA" }
+sleep_ua = { value = 2.2, page = 19, source = "supply currents, typical", quote = "Full-Chip Sleep Mode At 25ºC 2.2 µA" }
 
 [[package]]
 footprint = ["*LGA-14*"]

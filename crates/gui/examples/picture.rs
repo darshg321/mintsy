@@ -1,9 +1,9 @@
 //! Pictures of the app without a window: `picture BOARD FILE.png [WxH] [light] [2x] STEP...`
 //!
-//! A step is `key:Ctrl+P`, `text:u5`, `click:600,300`, `move:600,300`, `zoom:600,300,4`, `wait:0.5` (seconds), `save:other.png`
+//! A step is `key:Ctrl+P`, `text:u5`, `click:600,300`, `move:600,300`, `zoom:600,300,4`, `menu:600,300` (a right click), `wait:0.5` (seconds), `save:other.png`
 //! or `time:20` (how long a picture takes, as the middle of so many).
 use eframe::egui;
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, ThemePreference, pos2, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
 use egui_kittest::Harness;
 use gui::app::App;
 use gui::shelf::Shelf;
@@ -28,7 +28,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .wgpu()
         .build_ui_state(draw, None);
     let mut app = App::new(&harness.ctx, Shelf::none());
-    app.theme = if is("light") { ThemePreference::Light } else { ThemePreference::Dark };
+    let theme = if is("light") { "light" } else { "dark" };
+    app.set("appearance.theme", Some(&theme.into()));
+    if let Some(name) = rest.iter().find_map(|word| word.strip_prefix("theme=")) {
+        app.set(&format!("appearance.{theme}"), Some(&name.replace('_', " ").into()));
+    }
     *harness.state_mut() = Some(app);
     let begin = Instant::now();
     if board != "-" {
@@ -53,6 +57,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     harness.event(Event::PointerButton {
                         pos: at,
                         button: PointerButton::Primary,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    });
+                    harness.step();
+                }
+            }
+            ("menu", _) => {
+                let at = point(&numbers)?;
+                harness.event(Event::PointerMoved(at));
+                harness.step();
+                for pressed in [true, false] {
+                    harness.event(Event::PointerButton {
+                        pos: at,
+                        button: PointerButton::Secondary,
                         pressed,
                         modifiers: Modifiers::NONE,
                     });

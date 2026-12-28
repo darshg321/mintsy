@@ -1,42 +1,49 @@
 #!/bin/sh
-# Makes a folder with everything that BoardSim needs, to be moved to where it is to stay, or to another computer:
+# Makes a folder with everything that BoardSim needs. It can be moved to any place and to any computer of the same kind, and can be
+# read-only there, like /usr/lib/boardsim:
 #
 #   boardsim, boardsim-gui   the programs
 #   library/                 the parts: entries, models with their sources, and the models compiled for these very programs
 #   crates/, Cargo.*         sources for somebody who writes a model of his own; nothing else needs them, nor a compiler
 #
 # usage: tools/package.sh FOLDER [PROFILE] [--datasheets]
-#   PROFILE is one of Cargo.toml, release if none is given. The datasheets are half a gigabyte; `boardsim parts fetch` gets them too.
+#   FOLDER is new or empty. PROFILE is one of Cargo.toml, release if none is given. The datasheets are half a gigabyte;
+#   `boardsim parts fetch` gets them too.
 set -eu
 folder=${1:-} profile=release sheets="--exclude=./library/datasheets"
 [ -n "$folder" ] || { sed -n 's/^# usage: /usage: /p' "$0"; exit 1; }
 shift
 for word in "$@"; do
-    case $word in --datasheets) sheets= ;; *) profile=$word ;; esac
+    case $word in --datasheets) sheets='' ;; *) profile=$word ;; esac
 done
 mkdir -p "$folder"
 folder=$(cd "$folder" && pwd)
-mark=$folder/library/.packaged
-[ -z "$(ls -A "$folder")" ] || [ -f "$mark" ] || { echo "$folder has something else in it" >&2; exit 1; }
+[ -z "$(ls -A "$folder")" ] || { echo "$folder is not empty" >&2; exit 1; }
 cd "$(dirname "$0")/.."
+home=$(pwd)
 
-made=target/$profile
-[ "$profile" != dev ] || made=target/debug
-gui=
+# The programs must not know where they were made: not where their library was, and no folders in the places of errors.
+export BOARDSIM_PACKED=1 CARGO_TARGET_DIR="$home/target/package"
+RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$home=boardsim --remap-path-prefix=$folder=boardsim"
+export RUSTFLAGS="$RUSTFLAGS --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo"
+gui=''
 [ ! -d crates/gui ] || gui="-p gui"
 # shellcheck disable=SC2086
 cargo build --profile "$profile" -p boardsim $gui
-built=$("$made/boardsim" --json parts build | sed -n 's/^ *"folder": "\(.*\)",*$/\1/p')
-[ -d "$built" ] || { echo "the models have not been compiled" >&2; exit 1; }
-
-rm -rf "$folder/crates" "$folder/library"
-# with the exact times of the files, so that the index of the library holds
-# shellcheck disable=SC2086
-tar cf - --format=posix --exclude=target --exclude=./library/.built --exclude=./library/.datasheets $sheets --exclude=./crates/e2e \
-    ./library ./crates ./Cargo.toml ./Cargo.lock | tar xpf - -C "$folder"
-mkdir -p "$folder/library/.built"
-cp -a "$built" "$folder/library/.built/"
+made=$CARGO_TARGET_DIR/$profile
+[ "$profile" != dev ] || made=$CARGO_TARGET_DIR/debug
 for program in boardsim ${gui:+boardsim-gui}; do cp "$made/$program" "$folder/"; done
-: > "$mark"
+
+# shellcheck disable=SC2086
+tar cf - --exclude=target --exclude=./library/.built --exclude=./library/.index.json --exclude=./library/.datasheets $sheets \
+    --exclude=./crates/e2e --exclude=build ./library ./crates ./Cargo.toml ./Cargo.lock | tar xpf - -C "$folder"
+# packages keep whole seconds only, and the index of the library goes by the time of the files
+find "$folder/library" -name part.toml -exec touch -d "@$(date +%s -r Cargo.lock)" {} +
+# from the sources in the package, with the program in the package: that shows that they are complete
+unset CARGO_TARGET_DIR BOARDSIM_LIBRARY
+export BOARDSIM_HOME="$folder"
+"$folder/boardsim" parts build
+rm -r "${folder:?}/library/.built/target"
+"$folder/boardsim" parts list > /dev/null # writes the index
 echo "$folder:"
 (cd "$folder" && du -sh boardsim* library library/.built crates)

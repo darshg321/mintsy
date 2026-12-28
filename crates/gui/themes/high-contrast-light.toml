@@ -1,0 +1,20 @@
+name = "High contrast light"
+dark = false
+
+[colours]
+ground = "#ffffff"
+panel = "#ffffff"
+field = "#ffffff"
+hover = "#dedede"
+chosen = "#c4cbd6"
+line = "#5f5f5f"
+ink = "#000000"
+dim = "#333333"
+accent = "#003f8a"
+error = "#8f0000"
+warning = "#5c3a00"
+
+[board]
+mask = "#0b1a14"
+silk = "#d8e4de"
+pad = "#efe6bf"

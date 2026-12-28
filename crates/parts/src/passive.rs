@@ -10,24 +10,39 @@ pub(crate) struct Junction {
     vf: f64,
     ohms: f64,
     pub on: bool,
+    /// Share of the time in which there is a voltage across it.
+    share: f64,
 }
 
 impl Junction {
     /// Call in `Part::start`.
     pub fn new(ctx: &mut Ctx, anode: PinId, cathode: PinId, vf: f64, ohms: f64) -> Self {
-        Self { branch: ctx.branch(anode, cathode), anode, cathode, vf, ohms, on: false }
+        Self { branch: ctx.branch(anode, cathode), anode, cathode, vf, ohms, on: false, share: 1.0 }
     }
     pub fn settle(&mut self, ctx: &mut Ctx) {
         // A floating side counts as 0 V, where its insulation would pull it. While conducting, the sign of the
         // current decides; the solver's leakage keeps that meaningful even when nothing else is connected.
         let volts = |pin| ctx.volts(pin).unwrap_or(0.0);
-        let on = if self.on { self.amps(ctx) > 0.0 } else { volts(self.anode) - volts(self.cathode) > self.vf + 1e-6 };
+        let vf = self.vf * self.share;
+        let on = if self.on { self.amps(ctx) > 0.0 } else { volts(self.anode) - volts(self.cathode) > vf + 1e-6 };
         if on != self.on {
             self.on = on;
             if on {
-                ctx.close_branch(self.branch, self.ohms, self.vf);
+                ctx.close_branch(self.branch, self.ohms, vf);
             } else {
                 ctx.open_branch(self.branch);
+            }
+        }
+    }
+    /// A fast PWM is on the wires as its average, `share` of the supply. The junction conducts for just this share of the time, and
+    /// the average of its current is that of a junction with the same share of the forward voltage.
+    pub fn follow_pwm(&mut self, ctx: &mut Ctx) {
+        let low = |pin| ctx.pwm_share(pin).map(|share| 1.0 - share);
+        let share = ctx.pwm_share(self.anode).or_else(|| low(self.cathode)).unwrap_or(1.0);
+        if share != self.share {
+            self.share = share;
+            if self.on {
+                ctx.close_branch(self.branch, self.ohms, self.vf * share);
             }
         }
     }
@@ -57,10 +72,16 @@ pub(crate) struct Lamp {
     /// Up to when it last went out.
     lit: Ns,
     flashes: u32,
+    /// Charge that went through it until `at`; since then it is `amps`.
+    coulombs: f64,
+    at: Ns,
+    amps: f64,
 }
 
 impl Lamp {
     pub fn look(&mut self, now: Ns, amps: f64) {
+        self.coulombs += self.amps * now.saturating_sub(self.at) as f64 / 1e9;
+        (self.at, self.amps) = (now, amps);
         match (self.since, amps > LIT_AMPS) {
             (None, true) => {
                 self.since = Some(now);
@@ -74,11 +95,13 @@ impl Lamp {
         }
     }
     /// `lit_ns` is the time it has been lit until it last went out, and `lit_since` when it went on again: from two looks
-    /// follows for which share of the time between them it was lit.
+    /// follows for which share of the time between them it was lit. In the same way `coulombs`, the charge until `at_ns`, gives the
+    /// average current, which is what the eye takes for brightness.
     pub fn describe(&self, color: &str, amps: f64) -> Value {
         json!({
             "lit": self.since.is_some(), "milliamps": (amps * 1e5).round() / 100.0, "color": color,
             "lit_ns": self.lit, "lit_since": self.since, "flashes": self.flashes,
+            "coulombs": self.coulombs, "at_ns": self.at,
         })
     }
 }
@@ -111,6 +134,9 @@ impl Part for Diode {
     }
     fn settle(&mut self, ctx: &mut Ctx) {
         if let Some(junction) = &mut self.junction {
+            if self.led.is_some() {
+                junction.follow_pwm(ctx);
+            }
             junction.settle(ctx);
         }
     }

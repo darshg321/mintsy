@@ -4,6 +4,7 @@ use crate::grips::is_chosen;
 use crate::hands::Hands;
 use crate::icons::{self, Icon};
 use crate::live::{Board, Weight};
+use crate::menus;
 use crate::paint::Place;
 use crate::plan::{Sign, Stand};
 use crate::stage::{Done, Scene, Thing, serious_at, worst_at};
@@ -47,7 +48,7 @@ struct Label {
 pub struct Signs {
     labels: Vec<Label>,
     changed: bool,
-    pictures: BTreeMap<String, (u64, TextureHandle, bool)>,
+    pictures: BTreeMap<String, (u64, TextureHandle, Empty)>,
     /// The one under the mouse in the last picture, whose line is bright.
     pointed: Option<String>,
 }
@@ -64,7 +65,11 @@ impl Signs {
             let is_in = scene.now.is_in(&plug.name);
             let feeds = kind == "Battery" || kind == "Power supply";
             let value = if feeds && is_in { feed(scene, &plug.name).unwrap_or_default() } else { String::new() };
-            let product = if room.x < NARROW || product.chars().count() > LONGEST { String::new() } else { product };
+            let product = if room.x < NARROW || !scene.taste.products || product.chars().count() > LONGEST {
+                String::new()
+            } else {
+                product
+            };
             labels.push(Label {
                 name: plug.name.clone(),
                 is: plug.is.clone(),
@@ -128,15 +133,22 @@ impl Signs {
             if !is_new || screen.width == 0 {
                 continue;
             }
-            let is_dark = screen.rgb.iter().all(|part| *part < 8);
+            let pixels = screen.rgb.as_chunks::<3>().0;
+            let empty = match pixels.first() {
+                _ if screen.rgb.iter().all(|part| *part < 8) => Empty::Off,
+                Some(first) if pixels.iter().all(|pixel| pixel == first) => {
+                    Empty::OneColour(first.iter().map(|part| u32::from(*part)).sum::<u32>() > 380)
+                }
+                _ => Empty::No,
+            };
             let image = ColorImage::from_rgb([screen.width as usize, screen.height as usize], &screen.rgb);
             let sharp = if screen.width < 400 { TextureOptions::NEAREST } else { TextureOptions::LINEAR };
-            if let Some((version, texture, dark)) = self.pictures.get_mut(name) {
+            if let Some((version, texture, old)) = self.pictures.get_mut(name) {
                 texture.set(image, sharp);
-                (*version, *dark) = (screen.version, is_dark);
+                (*version, *old) = (screen.version, empty);
             } else {
                 let texture = ui.ctx().load_texture(format!("screen {name}"), image, sharp);
-                self.pictures.insert(name.clone(), (screen.version, texture, is_dark));
+                self.pictures.insert(name.clone(), (screen.version, texture, empty));
             }
         }
         self.pictures.retain(|name, _| scene.now.screens.contains_key(name));
@@ -280,6 +292,8 @@ impl Signs {
         if open.clicked() {
             done.push(Done::Chose(Some(Thing::part(&label.name))));
         }
+        let thing = Thing::part(&label.name);
+        open.context_menu(|ui| done.extend(menus::thing(ui, scene.board, scene.now, hands, scene.keys, Some(&thing))));
         let mut is_under = open.hovered();
         open.on_hover_ui(|ui| {
             icons::hint(ui, &label.is, "");
@@ -331,12 +345,12 @@ impl Signs {
         }
     }
     fn shows_nothing(&self, name: &str) -> bool {
-        self.pictures.get(name).is_none_or(|(_, _, dark)| *dark)
+        self.pictures.get(name).is_none_or(|(_, _, empty)| *empty == Empty::Off)
     }
     /// The picture of a display as large as fits into `room`, in its own proportions. One that shows nothing says so.
     pub fn show(&self, ui: &Ui, name: &str, room: Rect) {
         let texture = self.pictures.get(name).filter(|_| !self.shows_nothing(name));
-        let Some((_, texture, _)) = texture else {
+        let Some((_, texture, empty)) = texture else {
             let text = if room.width() > 130.0 { "Display, off" } else { "Off" };
             ui.painter().with_clip_rect(room.intersect(ui.clip_rect())).text(
                 room.center(),
@@ -351,7 +365,23 @@ impl Signs {
         let scale = (room.width() / size.x).min(room.height() / size.y);
         let whole = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
         ui.painter().image(texture.id(), Rect::from_center_size(room.center(), size * scale), whole, Color32::WHITE);
+        if let Empty::OneColour(is_light) = empty {
+            let ink = if *is_light { Color32::BLACK } else { Color32::WHITE };
+            let painter = ui.painter().with_clip_rect(room.intersect(ui.clip_rect()));
+            let text = if room.width() > 160.0 { "Nothing in the picture" } else { "Empty" };
+            painter.text(room.center(), Align2::CENTER_CENTER, text, theme::small(), ink);
+        }
     }
+}
+
+/// Whether there is something to see in a picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Empty {
+    No,
+    /// All black: the display is off.
+    Off,
+    /// The same colour everywhere, and whether it is a light one.
+    OneColour(bool),
 }
 
 /// Behind a picture, and the words on a display that is off. A dark display is grey, not black.
