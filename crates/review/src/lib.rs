@@ -13,6 +13,7 @@ mod pieces;
 mod protection;
 mod radio;
 mod report;
+mod supplies;
 #[cfg(test)]
 mod tests;
 
@@ -367,6 +368,7 @@ pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
     folklore::look(board, &mut remarks);
     mechanics::look(board, &mut remarks);
     protection::look(board, &mut remarks);
+    supplies::look(board, &mut remarks);
     radio::look(board, &mut remarks);
     remarks.retain(|remark| wants(remark.area));
     remarks.sort_by_key(|remark| (remark.verdict, remark.area));

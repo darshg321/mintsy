@@ -83,7 +83,7 @@ fn answer(loaded: &Loaded, args: &Args) -> Result {
 /// What matters, in few words; what is fine by its title only.
 fn short(review: &Review) -> Value {
     let brief = |remark: &review::Remark| {
-        let mut own = json!({ "title": remark.title, "area": remark.area, "reason": remark.reason });
+        let mut own = json!({ "verdict": remark.verdict, "title": remark.title, "area": remark.area, "reason": remark.reason });
         if let Some(improve) = &remark.improve {
             own["improve"] = json!(improve);
         }
@@ -98,17 +98,8 @@ fn short(review: &Review) -> Value {
     result.insert("board".into(), json!(review.board));
     result.insert("maker".into(), json!(review.maker));
     result.insert("decision".into(), json!(review.decision.title()));
-    for (key, verdict) in [
-        ("serious", Verdict::Serious),
-        ("worth_changing", Verdict::Worth),
-        ("minor", Verdict::Minor),
-        ("does_not_matter_here", Verdict::NotHere),
-    ] {
-        let own: Vec<Value> = review.remarks.iter().filter(|remark| remark.verdict == verdict).map(brief).collect();
-        if !own.is_empty() {
-            result.insert(key.into(), json!(own));
-        }
-    }
+    let matters: Vec<Value> = review.remarks.iter().filter(|remark| remark.verdict != Verdict::Fine).map(brief).collect();
+    result.insert("remarks".into(), json!(matters));
     let fine: Vec<&str> =
         review.remarks.iter().filter(|remark| remark.verdict == Verdict::Fine).map(|remark| remark.title.as_str()).collect();
     result.insert("fine".into(), json!(fine));
