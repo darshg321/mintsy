@@ -32,10 +32,10 @@ impl Section {
             return None;
         }
         let mesh = self.mesh();
-        let capacitance = Charges::solve(&mesh, 0.0)?.capacitance();
-        // a dielectric with the loss tangent d has ε(1 - jd): the slope of C along ε·d is the lossy part of C
         let bare = mesh.emptied();
-        let empty = Charges::solve(&bare, 0.0)?;
+        let (full, empty) = Charges::both(&mesh, &bare)?;
+        let capacitance = full.capacitance();
+        // a dielectric with the loss tangent d has ε(1 - jd): the slope of C along ε·d is the lossy part of C
         let lossy = match self.main_dielectric() {
             None => Matrix::new(signals),
             Some((er, loss)) if self.fineness < 0 => {
@@ -47,8 +47,9 @@ impl Section {
             Some(_) => Charges::solve(&mesh, STEP)?.capacitance().minus(&capacitance).scaled(1.0 / STEP),
         };
         // in the empty line waves travel at the speed of light, which gives the inductance from the capacitance
+        let points = if self.fineness < 0 { 60 } else { 200 };
         let inductance = empty.capacitance().inverse()?.scaled(1.0 / (LIGHT * LIGHT));
-        let crowding = (0..signals).map(|line| empty.crowding(line)).collect();
+        let crowding = (0..signals).map(|line| empty.crowding(line, points)).collect();
         let rows = |matrix: &Matrix| (0..signals).map(|row| matrix.row(row).to_vec()).collect::<Vec<_>>();
         Some(Solved { capacitance: rows(&capacitance), inductance: rows(&inductance), lossy: rows(&lossy), crowding })
     }

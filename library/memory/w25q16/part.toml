@@ -43,6 +43,7 @@ erase_32k_us = { value = 120000, source = "section 9.6, tBE1 typical" }
 erase_64k_us = { value = 150000, source = "section 9.6, tBE2 typical" }
 erase_chip_us = { value = 5000000, source = "section 9.6, tCE typical" }
 capacity_kb = { value = 2048, source = "section 1: 16M-bit" }
+pin_pf = { value = 6, page = 60, source = "AC measurement, at most", quote = "Input Capacitance(1) CIN VIN = 0V 6 pF" }
 
 [[package]]
 footprint = ["*SOIC-8*", "*SOP-8*", "*WSON-8*"]

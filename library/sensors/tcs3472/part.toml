@@ -33,6 +33,7 @@ color_shares = { value = [0.95, 0.07, 0.145, 0.145, 0.725, 0.275, 0.075, 0.26, 0
 measure_ua = { value = 235, page = 4, source = "operating characteristics, IDD, typical", quote = "Active 235 330" }
 wait_ua = { value = 65, page = 4, source = "operating characteristics, IDD, typical", quote = "Wait state 65 μA" }
 sleep_ua = { value = 2.5, page = 4, source = "operating characteristics, IDD, typical", quote = "Sleep state — no I2C activity 2.5 10" }
+pin_pf = { value = 10, page = 5, source = "electrical characteristics, at most", quote = "Ci Input pin capacitance 10 pF" }
 
 [[package]]
 footprint = ["*DFN-6*", "*FN-6*", "*TCS34725*"]

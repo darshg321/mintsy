@@ -1,17 +1,11 @@
 title: USB and other programs
 about: How flashing tools, serial terminals and any other program on the computer find a simulated board as a USB device, or see it in a closed-off run.
 ---
-A board with a USB socket can be plugged into the computer that simulates it. Linux then finds a USB device, loads the driver that it would load for the real one, and every program can use it.
+While a board runs, every program on the computer finds its USB devices as if the real board was plugged in. Linux loads the driver that it would load for the real one, and gives the device its usual name in `/dev`.
 
-## Plug it in
+## Who may do it
 
-```
-boardsim usb connect
-```
-
-The device is in `lsusb`, its serial port in `/dev`. `boardsim usb disconnect` pulls the plug, and so does closing the board.
-
-This uses a part of Linux called `vhci-hcd`, a virtual USB port. The `.deb` sets it up. With the archive an administrator allows it once:
+This uses a part of Linux called `vhci-hcd`, a virtual USB port. With the `.deb` it works for whoever sits at the computer. For the archive, and over ssh, an administrator allows it once:
 
 ```
 boardsim setup usb
@@ -19,7 +13,13 @@ boardsim setup usb
 
 prints the commands and what they do. It does not run them.
 
-While a board is connected, the computer does not go to sleep, because the USB port would not survive it.
+## In and out
+
+The boards plug themselves in. `boardsim usb disconnect` takes one out, `boardsim usb connect` puts it back, and `boardsim config simulation.usb false` ends all of it. Closing the board pulls the plug as well.
+
+Keyboards, mice, disks and network adapters would do something by themselves as soon as they are there. A board that is one of these waits for `usb connect`.
+
+When the computer goes to sleep the devices leave, as if somebody pulled the cable. They come back when it wakes, and a program that had the port open has to open it again.
 
 ## Or only for one program
 

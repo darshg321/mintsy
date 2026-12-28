@@ -80,7 +80,7 @@ impl Lines<'_> {
                 }
                 Kind::Track(track) => {
                     let mut found: Vec<Part> = Vec::new();
-                    for stretch in self.copper.around(track) {
+                    for stretch in self.around(track).iter().copied() {
                         let (from_mm, to_mm) = (stretch.from_mm.max(piece.from_mm), stretch.to_mm.min(piece.to_mm));
                         if to_mm <= from_mm {
                             continue;

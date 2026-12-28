@@ -153,6 +153,10 @@ share a name.
 | `STM32` | `PA0`..`PK15`, `VREF+`, `BOOT0`, `NRST`, `VBAT`, `VDD`, `VDDA`, `VSS`, `VSSA`, `VCAP_1`, `VCAP_2` | |
 | `ESP32S3` | module: `3V3` `GND` `EN` `GPIO0`..`GPIO48` (`TXD0` is `GPIO43`, `RXD0` `GPIO44`); bare chip: `VDD3P3` `VDD3P3_RTC` `VDD3P3_CPU` `VDDA` `VDD_SPI` `XTAL_P` `XTAL_N` `LNA_IN` too | `flash_mb`, `psram_mb`, `psram_lines` (4 or 8), `mac`, `seed` |
 | `RP2040` | `GPIO0`..`GPIO29`, `QSPI_SS` `QSPI_SCLK` `QSPI_SD0`..`QSPI_SD3`, `USB_DP` `USB_DM`, `XIN` `XOUT`, `RUN` `TESTEN` `SWCLK` `SWDIO`, `IOVDD` `DVDD` `USB_VDD` `ADC_AVDD` `VREG_VIN` `VREG_VOUT` `GND` | `flash_kb` for a module with its flash inside, `run_ma`, `sleep_ma`, `dormant_ma`, `seed` |
+| `Ws2812` | `VDD` `GND` `DIN` `DOUT` | `count` LEDs in the part, `supply`, `high_ns`, `reset_us`, `high_share` |
+| `Tft` | `VDD` `GND` `SCK` `SDI` `SDO` `CS` `DC` `RES`, `LEDA` `LEDK` (the LEDs behind the glass) or `BL` (a module's switch) | `memory` and `glass` ([columns, rows]), `offset` of the glass in the memory, `normally_dark` (IPS: right colours only with the inversion), `blue_first`, `frame_hz`, `identity`, `light_volts` `light_ohms` `light_amps` |
+| `SpiNand` | `VDD` `GND` `SCK` `SDI` `SDO` `CS` `WP` `HOLD` | `page_bytes` `spare_bytes` `pages_per_block` `blocks`, `id`, times in `_us`, `programs_per_page`; `image` and the setting `save` as with a card |
+| `AnalogSwitch` | `VCC` `GND`, any of `COM` `COM1`..`COM4`, `Y0`..`Y15`, `1Y0`..`4Y0`, `S0`..`S3`, `EN` `EN1`..`EN4` | `groups` = [{ common, channels, selects (lowest bit first), enable }], `ohms`, `supply`, `input_levels`, `enabled_high` |
 | `ICE40` | `VCC` `VCCIO_0`..`VCCIO_3` `SPI_VCC` `VCCPLL0` `VCCPLL1` `VPP_2V5` `VPP_FAST` `GND` `GNDPLL0` `GNDPLL1` `CDONE` `CRESET` `NC`; I/O pads are called after the pad number, as in a `.pcf` file | `die` and `package` as in the chip database, `hfosc_hz`, `lfosc_hz`, figures of the entry |
 | `ICM42688P` | `VDD` `VDDIO` `GND` `CS` `SCLK` `SDI` `SDO` `INT1` `INT2` `RESV` | |
 | `BMP280` | `VDD` `VDDIO` `GND` `CSB` `SCK` `SDI` `SDO` | |
@@ -161,7 +165,7 @@ share a name.
 | `MAX3421E` | `VCC` `VL` `GND` `SS` `SCLK` `MOSI` `MISO` `INT` `RES` `DP` `DM` `VBCOMP` `XI` `XO` `GPIN0`.. `GPOUT0`.. `GPX` | |
 | `UsbSerial` (UART bridges, CP2102, CH340..) | `VCC` `VCCIO` `VREGIN` `VREGOUT` `V3` `VBUS` `GND` `DP` `DM` `OSCI` `OSCO` `RESET` `TXD_A` `RXD_A` `RTS_A` `CTS_A` `DTR_A` .. `_B` | `rails`, `usb_id`, `product`, `regulator_input`, `regulator_volts`, `crystal_hz`, `pin_volts_max`, `pull_up_ohms`, `buffers`, `vbus_volts` (at `VBUS`, from which it takes itself for plugged in) |
 | `Ftdi` (real USB side: UART, bit-bang, MPSSE) | supplies as `UsbSerial` and `VCORE` `VPHY` `VPLL` `REF` `PWREN` `SUSPEND`; channels by bus: `ADBUS0`..`7` `ACBUS0`..`7` `BDBUS0` .. `DDBUS7`, or `DBUS0`..`7` `CBUS0`..`4` | as `UsbSerial` and `buses`, `release`, `packet`, `fifo_bytes`, `mpsse_channels`, `control_bus`, `drive_zero` |
-| `Ldo` | `IN` `OUT` `EN` `GND` `PG` `NC` | `volts`, `dropout` at `dropout_amps` (less current needs less, in proportion; without a current it counts at any) or `dropout_points` ([[A, V], ...], for bipolar ones), `vin_min`, `vin_max`, `vin_abs` and `en_abs` (volts that destroy the pin), `amps_max`, `enable_volts` / `disable_volts` (on for sure from, off for sure up to), `en_float` (state of an open enable pin), `discharge_ohms`, `quiescent_ua` |
+| `Ldo` | `IN` `OUT` `EN` `GND` `PG` `FB` `NC` | `volts` (the highest output, if `vref` at `FB` sets it), `dropout` at `dropout_amps` (less current needs less, in proportion; without a current it counts at any) or `dropout_points` ([[A, V], ...], for bipolar ones), `vin_min`, `vin_max`, `vin_abs` and `en_abs` (volts that destroy the pin), `amps_max`, `enable_volts` / `disable_volts` (on for sure from, off for sure up to), `en_float` (state of an open enable pin), `discharge_ohms`, `quiescent_ua` |
 | `Buck` | `VIN` `VOUT` `SW` `FB` `EN` `GND` `DNC` | `vref`, `vin_min` (starts there), `uvlo_hysteresis`, `vin_rated` (asked for), `vin_max`, `vin_abs`, `en_abs`, `fb_abs`, `ratio_min` (Vin/Vout), `duty_max`, `efficiency`, `quiescent_ua`, enable as the `Ldo`, `en_low` |
 | `Resistor` / `Capacitor` | `1` `2` | `ohms` / `farads`, `volts_max` |
 | `Ferrite` | `1` `2` | `ohms` (treat as a small resistor) |
@@ -169,6 +173,8 @@ share a name.
 | `PMosfet` / `NMosfet` | `G` `S` `D` | `vgs_th`, `rds_on`, `vgs_max` |
 | `Switch` | `1` `2` (pads of one pole share a name) | `closed` |
 | `Crystal` | `OSC1` `OSC2` `GND` | `hz` |
+| `Oscillator` (clock module) | `VDD` `GND` `OUT` `OE` `NC` | `hz`, `start_ms`, `vin_min`, `vin_max` |
+| `ResistorPack` | `1.1` `1.2` `2.1` `2.2` ..: the ends of each resistor; `COM` for a common end | `ohms` |
 | `UsbConnector` | `VBUS` `DP` `DM` `CC1` `CC2` `GND` `SBU1` `SBU2` `SHIELD` | |
 | `Connector` / `TestPoint` | pad numbers | |
 | `Logic` | names of its function tables: `1A`, `QH`, `SRCLK`; `VCC` or `VCCA` `VCCB`, `GND` | from entry and family: `cells`, `supply`, `levels`, `ohms` |
@@ -258,6 +264,12 @@ a mistake does not keep the board from loading: its part does nothing, and a fin
 not there at all is an error. `library/models/` has the models with code, `library/datasheets/` the documents.
 `boardsim parts list` lists the entries, `boardsim parts show BMP280` shows one.
 
+**Modules made of parts.** An entry with the model `Module` lists under `[[inside]]` what is on it (`ref`, `value`, `symbol`, `wires` to its pads or to
+nets of its own, `at` and `size` in millimetres seen from above with pad 1 at the top left). When a board is loaded these parts take their place
+beside it, as "U5/U1", and are parts like all others: found in the library, measured, pressed, broken, drawn on the board. Where only one of
+them can be meant the name of the module does (`press U5`, `program U5`, `[program.U5]`). A cut pad cuts the module off as on a bench.
+Two transistors in one case are such a module too. Files of a project write "U5~U1", because "/" would be a folder.
+
 **Compiled models.** `library/models/<crate>` compiles to `library/.built/<fingerprint>/<crate>-<number>.so`. The fingerprint stands for the
 compiler and the `board` crate, the number for all sources of the crate and of the path crates it uses, so a file that does not fit is
 never loaded. Loading a board never compiles: a model without its file does nothing there, and one finding names all such parts.
@@ -304,7 +316,8 @@ when = [{ id = ["AMS1117-{volts}*"] }]     # value, symbol name or any field; {v
 - **status**: `verified` = tested against its datasheet and with a real driver talking to it (the Mini-Air chips under
   Betaflight), `tested` = against its datasheet only, `assumed` = typical figures. Only entries with a datasheet may claim
   more than `assumed`.
-- **`when`** holds any of `id`, `logic`, `symbol`, `footprint`, `description`, `refs`, `pins`; all that are given must fit,
+- **`when`** holds any of `id`, `logic`, `symbol`, `footprint`, `description`, `refs`, `pins`, `named` (pins the symbol must have, one pattern
+  each), `bridged` (pads that the copper of the footprint joins); all that are given must fit,
   and any one of the list is enough. `*` is any text.
 - **A `[[match]]` may override** every field from `model` down (`model`, `package`, `functions`, `rules`, `params`...), for
   variants with another voltage or pinout.
@@ -390,6 +403,11 @@ ctx.report(Severity::Warning, Kind::Limits, &[&name, &net], || {
 - A supply that leaves parts without power is reported by the board itself (`supplies.rs`), once per net, and every finding about
   parts behind it gets it as its `cause`.
 - Tests ask for the kind at the right part or net: `finding.brief() == "silent U3"`.
+- What an unknown part might do is no mistake of the board. A finding about a supply that such a part may make, or a pin that it may hold,
+  gets the note "not in the library" as its `cause`, and only that note is shown (`board/src/unknown.rs`). It goes by the pin types of the
+  symbol (`PartSpec::gives`), and only if the part has an input that is alive.
+- Copper of a footprint that joins its own pads (closed solder jumpers, net ties, shunts) belongs to the part. It is a short where the part
+  is something else, like a resistor (`kicad/src/bridges.rs`).
 
 ## Processors, programs and computers (second stage)
 
@@ -860,15 +878,27 @@ number, range (about nine cases of ten), unit, `Method` with `title`, `source`, 
 | `direct` | network of tracks, vias and areas (finite elements, small at pads and edges), solved exactly: resistance between pads, flow, density of current, heat |
 | `heat`, `spread` | rise and capacity of tracks and vias by the curves of IPC-2152, times what planes, board and length change; a thermal pad to the air |
 | `field`, `line`, `way`, `feed` | cross-sections by the method of moments (5 ms, 0.5 %; for whole boards a quicker mesh, 2 %); lines and pairs of the board or of any stackup, width for an impedance; the way from pad to pad, skew, match of a feed line, capacitance of a net |
-| `transient`, `wiring` | nets as circuits of lines, over series parts; `answer`: what an edge of a volt does at every pad, on the neighbours, in the driver, and its magnetic moment |
+| `transient`, `wiring` | nets as circuits of lines, over series parts; `answer`: what an edge of a volt does at every pad, on the neighbours, in the driver, and its magnetic moment; traces on different layers couple too if no area lies between them; `pair_eye`: the worst eye of a pair |
 | `supply`, `rail`, `capacitor` | loops and mounting of capacitors; a supply as a network taken apart into modes: any time step exact in under a microsecond, impedance, resonances, sag; capacitance under voltage, inductance of bodies |
 | `gap`, `radiate` | the way around a gap in a plane; spectrum of an edge, field of traces, gaps and cables at 3 m, limits of CISPR 32 and FCC class B, voltage from an outside field |
+| `radio` | `Copper::antennas` finds modules, ceramic antennas, antennas drawn as copper, sockets and coils; `surroundings`: free area, nearest copper, edge, size of the ground; `response`: a drawn antenna solved over frequency (impedance, efficiency, gain); `standing`: what the board does to the antenna of a module; `coil`: inductance, resistance, own capacitance, metal beside it, tuning; `network`: matching networks with real parts; `path`, `radios`, `to_air`: from the pin to the air in dB; `range`: power at a distance and reach |
+| `converter` | the switched loop of a converter from its pads (inductance, how the capacitors share it, moment), ringing, spike, ripple at every place of the output, field near and far |
+| `ferrite` | a bead from its name, with what is left of it under current |
 
 Proof is in the tests: Cohn's exact striplines, conformal mapping for coplanar lines (0.5 to 1 %), Hammerstad and Jensen, Kirschning and Jansen, a result of JLCPCB's calculator, the fits of Brooks and Adam to IPC-2152 with
 their 3D simulations (6 %), resistor networks and discs on sheets with known answers, ngspice 42 for a branched net and for crosstalk (`.tools/ngspice`), Maxim's measurements of capacitors under voltage.
 
-Not in it: coupling between traces on different layers, coupling of more than about a third (the victim does not act back), dispersion, resonances of plane pairs, bond wires and packages beyond one inductance, shields and cases, heat of several
-parts at once. Radiation is right within ten decibels at best.
+**Antennas** are cut into plates along their edges and solved with the full field (partial elements, up to 480 plates, 0.1 to 0.5 s of processor time for a frequency). The board is a wide sheet by image charges; what
+is missing beyond its edge is taken away in first order, with a factor from a boundary element solution. Against designs of makers with measurements (TI DN023 and DN024 with the ground they give, Cypress AN91445 with an assumed one) the resonance comes out 1 to 6 % too low, 3 % in
+the mean; that is corrected, and 4 % are given as the doubt. DN024 has 19 + j1 Ω at 868 MHz where 30 + j11 Ω was measured, and 92 % efficiency where 98 % were. How deep a match is cannot be compared for boards that are small against the
+wave: the cable of the measurement sends too. **The antenna of a module is not drawn anywhere**, so a stand-in of the same size says what the board adds; that was not compared with measurements. **Coils**: 1 % against sums
+over rings, 2 % against Mohan's formulas; a plane under the coil 1 % against its mirror image.
+
+**Figures of parts** stand in the entries under `[rules]`: `pin_pf` from data sheets, `rise_ns` of the logic families from TI's IBIS models (0.4 to 1.7 ns for CMOS, 3.2 for LS, 4.8 for LV-A), `source_nh` of regulators from the load
+steps in their data sheets: 80 nH for a TLV757P, 160 µH for an XC6206, whose voltage falls by half a volt for 39 mA.
+
+Not in it: coupling of more than about a third (the victim does not act back), dispersion, resonances of plane pairs, bond wires and packages beyond one inductance, shields and cases, antennas that are curved or drawn at several angles at once, chips with two
+radio pins and a balun, heat of several parts at once. Radiation is right within ten decibels at best.
 
 ## Fourth stage: any board, anywhere
 

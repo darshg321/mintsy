@@ -50,6 +50,21 @@ pub struct PartSpec {
     #[serde(default)]
     pub params: Map<String, Value>,
     pub pins: Vec<PinSpec>,
+    /// Of a part without a model: what its pads may do to the rest of the board.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub gives: BTreeMap<String, Gives>,
+}
+
+/// What a pad of a part without a model may do, as far as its symbol tells. The likeliest to hold a net at a voltage comes first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Gives {
+    /// It is the output of a supply.
+    Power,
+    /// It drives a signal.
+    Signal,
+    /// Its symbol does not say.
+    Perhaps,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

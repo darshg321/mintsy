@@ -25,7 +25,7 @@ mod words;
 
 pub use crates::{Example, write as new_crate};
 pub use draft::Draft;
-pub use entry::{Cell, Cite, Condition, Datasheet, Entry, Figure, Kind, Match, Package, Rule, Trust, ValueOf};
+pub use entry::{Cell, Cite, Condition, Datasheet, Entry, Figure, Inside, Kind, Match, Package, Rule, Trust, ValueOf};
 pub use figures::Figures;
 pub use head::{Head, Problem};
 pub use new::{Pad, Unknown, Wanted, roles, write as new_entry};

@@ -33,6 +33,9 @@ fn tokens(text: &str) -> Vec<String> {
             c => plain.push(*c),
         }
     }
+    // a tolerance is no part of the value: "20m 1%"
+    let plain: Vec<&str> = plain.split_whitespace().filter(|word| !word.ends_with('%')).collect();
+    let plain = plain.join(" ");
     plain.split_whitespace().map(str::to_owned).collect()
 }
 
@@ -132,6 +135,9 @@ mod tests {
             &[
                 ("5.1K", Some(5100.0)),
                 ("4k7", Some(4700.0)),
+                ("20m 1%", Some(0.02)),
+                ("0.02±1%", Some(0.02)),
+                ("1% 10k", Some(10_000.0)),
                 ("2R2", Some(2.2)),
                 ("0", Some(0.0)),
                 ("0R", Some(0.0)),

@@ -146,6 +146,12 @@ pub struct Condition {
     /// Exact number of pads.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pins: Option<usize>,
+    /// Names that pins of the symbol must have, one pattern for each.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub named: Vec<String>,
+    /// Pads that the copper of the footprint joins, on boards that have a board file.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bridged: Vec<String>,
 }
 
 cited! {
@@ -177,6 +183,29 @@ cited! {
         outputs: Vec<String>,
         rows: Vec<String>,
     }
+}
+
+/// A part that a module consists of, for modules that are small boards: `[[inside]]`.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Inside {
+    /// Its name on the module, "U1".
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// What a schematic would say: "RP2040", "470", "12MHz". By this and the symbol it is found in the library.
+    pub value: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub symbol: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub footprint: String,
+    /// Pin, by its role or number, and what it is wired to: a pad of the module, a net that stays inside, or "" for nothing.
+    pub wires: BTreeMap<String, String>,
+    /// Where it sits, in millimetres from the middle of the module, x to the right and y down with pad 1 at the top left.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<[f64; 2]>,
+    /// Its width and height there in millimetres.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<[f64; 2]>,
 }
 
 macro_rules! entry_structs {
@@ -225,6 +254,9 @@ macro_rules! entry_structs {
             /// This entry describes a logic family, "HC", and not a part.
             #[serde(default)]
             pub family: String,
+            /// The parts of a module, with the model `Module`.
+            #[serde(default, skip_serializing_if = "Vec::is_empty")]
+            pub inside: Vec<Inside>,
             #[serde(default, rename = "match")]
             pub matches: Vec<Match>,
             $($(#[$note])* #[serde(default)] pub $field: $type,)*
