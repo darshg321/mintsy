@@ -117,11 +117,7 @@ impl Core {
         let Some(volts) = self.aims.get(&net).copied().or_else(|| self.net_volts(net)).filter(|v| *v < low || *v > high) else {
             return;
         };
-        let strong = self.solver.is_stiff(net)
-            || self.solver.net_pins.of(net).iter().any(|p| {
-                let drive = &self.solver.drives[*p as usize];
-                drive.siemens > 1e-3 && (drive.volts < low || drive.volts > high)
-            });
+        let strong = self.solver.is_pushed_beyond(net, low, high);
         if !strong && !self.has_lasted(net) {
             return;
         }
