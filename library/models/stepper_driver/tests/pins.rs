@@ -6,6 +6,8 @@ use testbench::{Bench, near, part, register, resistor};
 
 const MS: Ns = 1_000_000;
 const HALF: Ns = 250_000;
+/// A motor without a load swings for a while when it has got to its place.
+const SWINGS: Ns = 200 * MS;
 
 struct Machine(Bench);
 
@@ -35,7 +37,7 @@ impl Machine {
         }
         let supply = bench.pin("12V");
         bench.fabric.drive(supply, 12.0, 0.05);
-        bench.wait(20 * MS);
+        bench.wait(SWINGS);
         Self(bench)
     }
     fn steps(&mut self, count: u32) {
@@ -45,7 +47,7 @@ impl Machine {
             self.0.drive("STEP", 0.0);
             self.0.wait(HALF);
         }
-        self.0.wait(10 * MS);
+        self.0.wait(SWINGS);
     }
     fn full_steps(&self) -> f64 {
         self.0.state("M1")["full_steps"].as_f64().unwrap()
