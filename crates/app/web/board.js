@@ -222,6 +222,7 @@ export class Board {
     const box = { ...this.box, left: Math.min(this.seen(this.box.left), this.seen(this.box.right)), right: Math.max(this.seen(this.box.left), this.seen(this.box.right)) };
     const { signs: places, ...home } = arrange(box, signs, width, height);
     this.home = home;
+    this.settled = null; // there can be new things, or the other side
     this.look({ ...home });
     if (!tight) this.place(places);
   }
@@ -232,8 +233,12 @@ export class Board {
     const within = (at, size, whole) => (mm >= this.home.mm ? null : Math.max(-size / 2, Math.min(whole - size / 2, at)));
     this.view = { mm, x: within(view.x, width * mm, this.drawing.width) ?? this.home.x, y: within(view.y, height * mm, this.drawing.height) ?? this.home.y };
     this.svg.setAttribute("viewBox", `${this.view.x.toFixed(3)} ${this.view.y.toFixed(3)} ${(width * mm).toFixed(3)} ${(height * mm).toFixed(3)}`);
-    this.fixed.forEach((item) => this.settle(item));
-    this.sized.forEach((resize) => resize(mm));
+    if (this.settled !== mm) {
+      // moving sideways changes none of this
+      this.fixed.forEach((item) => this.settle(item));
+      this.sized.forEach((resize) => resize(mm));
+      this.settled = mm;
+    }
     this.onLook?.(mm < this.home.mm * 0.98);
   }
   zoom(factor, at) {
