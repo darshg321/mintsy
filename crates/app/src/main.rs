@@ -73,6 +73,10 @@ fn run(words: Vec<String>) -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
     let given = cli::arguments(command, rest)?;
+    if command.name == "exec" && !options.json {
+        let args = Args::new(command.name, command.args, given)?;
+        return Ok(ExitCode::from(control::commands::exec::attended(&args)? as u8));
+    }
     let program = std::env::current_exe().map_err(|error| error.to_string())?;
     let desk = Desk::new(Keep::Apart(program), None);
     if let Some(name) = &options.on {

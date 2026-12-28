@@ -222,6 +222,10 @@ impl Rig {
     fn pin_of(&self, reference: &str, name: &str) -> PinId {
         self.board.pin_of(self.board.part(reference).unwrap(), name).unwrap()
     }
+    /// The pin of U9 on the wire of this pad.
+    pub fn hand(&self, pin: &str) -> PinId {
+        self.pin_of("U9", pin)
+    }
     /// By hand, as a strong output would.
     pub fn drive(&mut self, pin: &str, high: bool) {
         let pin = self.pin_of("U9", pin);

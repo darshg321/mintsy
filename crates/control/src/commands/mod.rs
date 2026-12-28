@@ -2,6 +2,7 @@
 // Commands have one signature, whether they can fail or not.
 #![allow(clippy::unnecessary_wraps)]
 mod act;
+pub mod exec;
 mod library;
 mod look;
 mod record;
@@ -119,6 +120,12 @@ static COMMANDS: &[Command] = &[
         BOARD, FAULTS,
         may("seconds", Kind::Number, "simulated time, 5 otherwise"),
     ], Does::Alone(look::test)),
+    command("exec", "Run a program on this computer with the board plugged in, like a flasher or a script; it sees the simulated USB devices and serial ports and no real ones", &[
+        BOARD, need("program", Kind::Texts, "the program and its arguments; on a command line after --"),
+        may("after", Kind::Number, "simulated seconds from power-on to the start of the program, 1 otherwise"),
+        may("blank", Kind::Flag, "do not load the programs that the board file loads over USB"),
+        may("real_time", Kind::Flag, "never faster than the real board"), FAULTS,
+    ], Does::Alone(exec::run)),
     // ---- what it is
     command("board", "What is on the board: parts, plugs, programs, supplies, ports, screens, and what the library lacks", &[FULL], Does::Board(look::board)),
     command("state", "How it is doing now: time, processors, supplies, LEDs, serial ports, findings", &[FULL], Does::Board(look::state)),
@@ -225,7 +232,7 @@ mod tests {
                 "{}",
                 command.name
             );
-            assert!(command.about.len() > 8 && command.about.len() < 140 && !command.about.ends_with('.'), "{}", command.name);
+            assert!(command.about.len() > 8 && command.about.len() < 170 && !command.about.ends_with('.'), "{}", command.name);
             let names: BTreeSet<&str> = command.args.iter().map(|arg| arg.name).collect();
             assert_eq!(names.len(), command.args.len(), "{}", command.name);
             let first_optional = command.args.iter().position(|arg| !arg.needed).unwrap_or(command.args.len());

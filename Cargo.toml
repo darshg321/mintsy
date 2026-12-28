@@ -20,6 +20,7 @@ machine = { path = "crates/machine" }
 control = { path = "crates/control" }
 parts = { path = "crates/parts" }
 usb = { path = "crates/usb" }
+linux = { path = "crates/linux" }
 msp = { path = "crates/msp" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

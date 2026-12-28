@@ -18,7 +18,7 @@ pub fn shown(port: &Terminal) -> Value {
 
 pub fn usb(world: &mut World, _args: &Args) -> Result {
     let ports = world.ports();
-    let device = |(part, device): (&str, &usb::Description)| {
+    let device = |(_, part, device): (usize, &str, &usb::Description)| {
         let own = ports.iter().filter(|port| port.name.split(' ').next() == Some(part)).map(|port| port.path.as_str());
         let id = format!("{:04x}:{:04x}", device.vendor, device.product);
         json!({ "part": part, "id": id, "name": device.name, "serial_ports": own.collect::<Vec<_>>() })

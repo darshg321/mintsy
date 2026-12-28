@@ -6,12 +6,14 @@
 mod cdc_acm;
 mod computer;
 mod descriptors;
+#[cfg(all(target_os = "linux", target_endian = "little", target_pointer_width = "64"))]
+pub mod exec;
 mod ftdi_sio;
 mod port;
 mod program;
 mod transfer;
 
-pub use computer::Computer;
+pub use computer::{Computer, Ending};
 pub use descriptors::{Description, Endpoint, Interface};
 pub use port::{Flow, Modem, Parity, Port, Settings};
 pub use program::{Pins, Programmer, load_programs};

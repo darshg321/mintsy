@@ -64,6 +64,8 @@ pub struct Port {
     /// The device is there and its driver runs.
     pub ready: bool,
     pub settings: Settings,
+    /// The chip has the settings. Whoever changes them clears this.
+    pub settled: bool,
     /// A program uses it. A closed port hears nothing.
     pub open: bool,
     pub modem: Modem,
@@ -84,6 +86,7 @@ impl Port {
             device: None,
             ready: false,
             settings: Settings::default(),
+            settled: false,
             open: false,
             modem: Modem::default(),
             to_board: VecDeque::new(),

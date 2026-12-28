@@ -47,7 +47,14 @@ pub struct World {
 
 impl World {
     pub fn new(plan: Plan) -> Result<Self, String> {
-        let (loaded, machine, computer) = build(&plan)?;
+        Self::with(plan, true)
+    }
+    /// Without the programs that a tool on the computer loads through a USB chip.
+    pub fn unloaded(plan: Plan) -> Result<Self, String> {
+        Self::with(plan, false)
+    }
+    fn with(plan: Plan, loads: bool) -> Result<Self, String> {
+        let (loaded, machine, computer) = build(&plan, loads)?;
         Ok(Self {
             plan,
             loaded,
@@ -65,7 +72,7 @@ impl World {
 
     /// Switches the board on again from the start, with another plan. When that plan does not work, everything stays as it was.
     pub fn rebuild(&mut self, plan: Plan) -> Result<(), String> {
-        let (loaded, machine, computer) = build(&plan)?;
+        let (loaded, machine, computer) = build(&plan, true)?;
         (self.plan, self.loaded, self.machine, self.computer) = (plan, loaded, machine, computer);
         self.due.clear();
         self.probes.clear();
@@ -236,13 +243,15 @@ fn sorted(all: &[Finding]) -> Vec<Finding> {
     order.iter().map(|at| Finding { cause: all[*at].cause.and_then(place), ..all[*at].clone() }).collect()
 }
 
-fn build(plan: &Plan) -> Result<(Loaded, Machine, Computer), String> {
+fn build(plan: &Plan, loads: bool) -> Result<(Loaded, Machine, Computer), String> {
     let mut loaded = load_with(&plan.path, Source::Schematic, &plan.changes).map_err(|error| format!("{error:#}"))?;
-    if plan.blank {
+    if plan.blank && loads {
         loaded.programs.clear();
     }
     let mut machine = Machine::new(&loaded.spec, parts::model, &loaded.programs)?;
-    usb::load_programs(&mut machine);
+    if loads {
+        usb::load_programs(&mut machine);
+    }
     let computer = Computer::new(&mut machine, loaded.spec.parts.iter().map(|part| part.reference.as_str()));
     Ok((loaded, machine, computer))
 }
