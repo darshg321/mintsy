@@ -165,7 +165,7 @@
   "picture": "demo",
   "ours": true,
   "name": "The demo board",
-  "alt": "The demo board: a display that shows a temperature, eight lights, three buttons and a knob.",
+  "alt": "The demo board: a display with a small game, eight lights, three buttons and a knob.",
   "about": "STM32F405, a display, a pressure sensor, a knob, buttons and eight lights.",
   "runs": "Drawn to have something of everything that one can press, turn and read. It comes with boardsim, and with the online version."
  },
