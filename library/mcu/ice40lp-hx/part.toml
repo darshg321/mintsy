@@ -5,6 +5,7 @@ description = "FPGAs with 384 to 7680 logic cells, block RAM and up to two PLLs"
 manufacturer = "Lattice"
 parts = ["ICE40HX1K-TQ144", "ICE40HX1K-VQ100", "ICE40HX1K-CB132", "ICE40HX4K-TQ144", "ICE40HX4K-CB132", "ICE40HX4K-BG121", "ICE40HX8K-CT256", "ICE40HX8K-BG121", "ICE40HX8K-CB132", "ICE40HX8K-CM225", "ICE40LP1K-QN84", "ICE40LP1K-CM36", "ICE40LP1K-CM49", "ICE40LP1K-CM81", "ICE40LP1K-CB81", "ICE40LP1K-CM121", "ICE40LP1K-CB121", "ICE40LP4K-CM81", "ICE40LP4K-CM121", "ICE40LP4K-CM225", "ICE40LP8K-CM81", "ICE40LP8K-CM121", "ICE40LP8K-CM225", "ICE40LP384-SG32", "ICE40LP384-CM36", "ICE40LP384-CM49"]
 status = "tested"
+checked = "2026-12-28, by agent facts-a"
 leaves_out = "gate delays, setup and hold times, metastability, contention inside the fabric, power consumption, differential inputs, delays that the PLL adjusts while running, programming of the one-time memory"
 model = "ICE40"
 
@@ -26,23 +27,24 @@ GNDPLL0 = ["GNDPLL"]
 CRESET = ["CRESET_B", "CRESETB", "CRESET_N"]
 
 [rules]
-clear_us = { value = 1200, source = "sysCONFIG Port Timing Specifications, tCR_SCK and tMCLK" }
-flash_mhz = { value = [7.5, 24.0, 40.0], source = "sysCONFIG Port Timing Specifications, fMCLK typical at low, medium and high frequency" }
-power_on_volts = { value = [0.75, 1.29, 1.33, 1.29], source = "Power-On-Reset Voltage Levels: VCC, VCC_SPI, VPP_2V5, VCCIO_2, highest" }
-core_volts = { value = [1.14, 1.26], source = "Recommended Operating Conditions" }
-core_volts_max = { value = 1.42, source = "Absolute Maximum Ratings" }
-io_volts_max = { value = 3.60, source = "Absolute Maximum Ratings" }
-vpp_min = { value = 2.30, source = "Recommended Operating Conditions, SPI master configuration" }
-hfosc_hz = { value = 48000000, source = "these chips have no oscillator for the design" }
-lfosc_hz = { value = 10000, source = "these chips have no oscillator for the design" }
+clear_us = { value = 1200, page = 36, source = "tCR_SCK of the 4K and 8K; tMCLK on page 37 is the same", quote = "iCE40LP/HX4K 1200 — — us" }
+flash_mhz = { value = [7.5, 24.0, 40.0], page = 37, source = "fMCLK, typical at low, medium and high frequency", quote = ["Low Frequency (Default) — 7.5 — MHz", "Medium Frequency3 — 24 — MHz", "High Frequency3 — 40 — MHz"] }
+power_on_volts = { value = [0.75, 1.29, 1.33, 1.29], page = 22, source = "table 4.4, all but the LP384: VCC, VCC_SPI, VPP_2V5, VCCIO_2, highest", quote = ["VCC 0.55 0.75 V", "VCC_SPI 0.86 1.29 V", "VPP_2V5 0.86 1.33 V", "VCCIO_2 0.86 1.29 V"] }
+core_volts = { value = [1.14, 1.26], page = 21, source = "recommended operating conditions", quote = "VCC1 Core Supply Voltage 1.14 1.26 V" }
+core_volts_max = { value = 1.42, page = 21, source = "absolute maximum ratings", quote = "Supply Voltage VCC –0.5 1.42 V" }
+io_volts_max = { value = 3.60, page = 21, source = "absolute maximum ratings", quote = "Output Supply Voltage VCCIO –0.5 3.60 V" }
+vpp_min = { value = 2.30, page = 21, source = "recommended operating conditions, SPI master configuration; 1.71 V as an SPI slave", quote = "Master SPI Configuration 2.30 3.46 V" }
+hfosc_hz = { value = 48000000, source = "not in the datasheet: these chips have no oscillator for the design" }
+lfosc_hz = { value = 10000, source = "not in the datasheet: these chips have no oscillator for the design" }
 
 [[match]]
 when = [{ id = ["ICE40HX1K*TQ144*"] }]
 params = { die = "1k", package = "tq144" }
 [match.rules]
-clear_us = { value = 800, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 1K" }
+clear_us = { value = 800, page = 36, source = "table 4.29, tCR_SCK of the LP640 and the 1K; tMCLK on page 37 is the same", quote = "iCE40LP640, iCE40LP/HX1K 800 — — us" }
 [[match.package]]
 footprint = ["*QFP-144*", "*QFP144*"]
+source = "not in the datasheet: Lattice has it in a pinout file of its own; agrees with the symbol of KiCad"
 [match.package.pads]
 5 = "GND"
 6 = "VCCIO_3"
@@ -78,6 +80,7 @@ when = [{ id = ["ICE40HX4K*TQ144*"] }]
 params = { die = "8k", package = "tq144:4k" }
 [[match.package]]
 footprint = ["*QFP-144*", "*QFP144*"]
+source = "not in the datasheet: Lattice has it in a pinout file of its own; agrees with the symbol of KiCad"
 [match.package.pads]
 5 = "GND"
 6 = "VCCIO_3"
@@ -114,55 +117,55 @@ footprint = ["*QFP-144*", "*QFP144*"]
 when = [{ id = ["ICE40HX1K*VQ100*"] }]
 params = { die = "1k", package = "vq100" }
 [match.rules]
-clear_us = { value = 800, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 1K" }
+clear_us = { value = 800, page = 36, source = "table 4.29, tCR_SCK of the LP640 and the 1K; tMCLK on page 37 is the same", quote = "iCE40LP640, iCE40LP/HX1K 800 — — us" }
 
 [[match]]
 when = [{ id = ["ICE40HX1K*CB132*"] }]
 params = { die = "1k", package = "cb132" }
 [match.rules]
-clear_us = { value = 800, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 1K" }
+clear_us = { value = 800, page = 36, source = "table 4.29, tCR_SCK of the LP640 and the 1K; tMCLK on page 37 is the same", quote = "iCE40LP640, iCE40LP/HX1K 800 — — us" }
 
 [[match]]
 when = [{ id = ["ICE40LP1K*QN84*"] }]
 params = { die = "1k", package = "qn84" }
 [match.rules]
-clear_us = { value = 800, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 1K" }
+clear_us = { value = 800, page = 36, source = "table 4.29, tCR_SCK of the LP640 and the 1K; tMCLK on page 37 is the same", quote = "iCE40LP640, iCE40LP/HX1K 800 — — us" }
 
 [[match]]
 when = [{ id = ["ICE40LP1K*CM36*"] }]
 params = { die = "1k", package = "cm36" }
 [match.rules]
-clear_us = { value = 800, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 1K" }
+clear_us = { value = 800, page = 36, source = "table 4.29, tCR_SCK of the LP640 and the 1K; tMCLK on page 37 is the same", quote = "iCE40LP640, iCE40LP/HX1K 800 — — us" }
 
 [[match]]
 when = [{ id = ["ICE40LP1K*CM49*"] }]
 params = { die = "1k", package = "cm49" }
 [match.rules]
-clear_us = { value = 800, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 1K" }
+clear_us = { value = 800, page = 36, source = "table 4.29, tCR_SCK of the LP640 and the 1K; tMCLK on page 37 is the same", quote = "iCE40LP640, iCE40LP/HX1K 800 — — us" }
 
 [[match]]
 when = [{ id = ["ICE40LP1K*CM81*"] }]
 params = { die = "1k", package = "cm81" }
 [match.rules]
-clear_us = { value = 800, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 1K" }
+clear_us = { value = 800, page = 36, source = "table 4.29, tCR_SCK of the LP640 and the 1K; tMCLK on page 37 is the same", quote = "iCE40LP640, iCE40LP/HX1K 800 — — us" }
 
 [[match]]
 when = [{ id = ["ICE40LP1K*CB81*"] }]
 params = { die = "1k", package = "cb81" }
 [match.rules]
-clear_us = { value = 800, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 1K" }
+clear_us = { value = 800, page = 36, source = "table 4.29, tCR_SCK of the LP640 and the 1K; tMCLK on page 37 is the same", quote = "iCE40LP640, iCE40LP/HX1K 800 — — us" }
 
 [[match]]
 when = [{ id = ["ICE40LP1K*CM121*"] }]
 params = { die = "1k", package = "cm121" }
 [match.rules]
-clear_us = { value = 800, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 1K" }
+clear_us = { value = 800, page = 36, source = "table 4.29, tCR_SCK of the LP640 and the 1K; tMCLK on page 37 is the same", quote = "iCE40LP640, iCE40LP/HX1K 800 — — us" }
 
 [[match]]
 when = [{ id = ["ICE40LP1K*CB121*"] }]
 params = { die = "1k", package = "cb121" }
 [match.rules]
-clear_us = { value = 800, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 1K" }
+clear_us = { value = 800, page = 36, source = "table 4.29, tCR_SCK of the LP640 and the 1K; tMCLK on page 37 is the same", quote = "iCE40LP640, iCE40LP/HX1K 800 — — us" }
 
 [[match]]
 when = [{ id = ["ICE40HX4K*CB132*"] }]
@@ -216,16 +219,19 @@ params = { die = "8k", package = "cm225" }
 when = [{ id = ["ICE40LP384*SG32*"] }]
 params = { die = "384", package = "qn32" }
 [match.rules]
-clear_us = { value = 600, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 384" }
+clear_us = { value = 600, page = 37, source = "table 4.29, tMCLK of the LP384; tCR_SCK on page 36 is the same", quote = "iCE40LP384 - Low Frequency (Default) 600 — — us" }
+power_on_volts = { value = [0.99, 1.59, 1.59, 1.59], page = 22, source = "table 4.4, LP384: VCC, VCC_SPI, VPP_2V5, VCCIO_2, highest", quote = ["VCC 0.67 0.99 V", "VCC_SPI 0.70 1.59 V", "VPP_2V5 0.70 1.59 V", "VCCIO_2 0.70 1.59 V"] }
 
 [[match]]
 when = [{ id = ["ICE40LP384*CM36*"] }]
 params = { die = "384", package = "cm36" }
 [match.rules]
-clear_us = { value = 600, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 384" }
+clear_us = { value = 600, page = 37, source = "table 4.29, tMCLK of the LP384; tCR_SCK on page 36 is the same", quote = "iCE40LP384 - Low Frequency (Default) 600 — — us" }
+power_on_volts = { value = [0.99, 1.59, 1.59, 1.59], page = 22, source = "table 4.4, LP384: VCC, VCC_SPI, VPP_2V5, VCCIO_2, highest", quote = ["VCC 0.67 0.99 V", "VCC_SPI 0.70 1.59 V", "VPP_2V5 0.70 1.59 V", "VCCIO_2 0.70 1.59 V"] }
 
 [[match]]
 when = [{ id = ["ICE40LP384*CM49*"] }]
 params = { die = "384", package = "cm49" }
 [match.rules]
-clear_us = { value = 600, source = "sysCONFIG Port Timing Specifications, tCR_SCK of the 384" }
+clear_us = { value = 600, page = 37, source = "table 4.29, tMCLK of the LP384; tCR_SCK on page 36 is the same", quote = "iCE40LP384 - Low Frequency (Default) 600 — — us" }
+power_on_volts = { value = [0.99, 1.59, 1.59, 1.59], page = 22, source = "table 4.4, LP384: VCC, VCC_SPI, VPP_2V5, VCCIO_2, highest", quote = ["VCC 0.67 0.99 V", "VCC_SPI 0.70 1.59 V", "VPP_2V5 0.70 1.59 V", "VCCIO_2 0.70 1.59 V"] }
