@@ -6,6 +6,7 @@
 # guest.sh check NETLIST             what needs no program
 # guest.sh board FOLDER WORD         a board with its program: the serial port has to say WORD, a project keeps what happened
 # guest.sh app BOARD [x11]           opens the app on the screen, with Wayland or X11
+# guest.sh setup                     does what `setup usb` tells an administrator to do, where no .deb has done it; `unset` undoes it
 # guest.sh usb BOARD WORD            the board as a USB device of this system, with a serial terminal that knows nothing of boardsim
 # guest.sh asleep BOARD             plugs the board in and puts this system to sleep; `awake`, after waking it, looks whether it is back
 # guest.sh upgrade FILE NETLIST WORD  a newer version over this one: the project, settings and a part of the user's own stay as they were
@@ -85,6 +86,14 @@ usb)
     sleep 1
     ! [ -e "$port" ] || fail "$port is still there"
     boardsim stop > /dev/null; ok "usb: unplugged, the port is gone" ;;
+setup | unset)
+    [ "$1" = unset ] || boardsim --json setup usb > /tmp/setup.json
+    python3 -c 'import json, sys
+told = json.load(open("/tmp/setup.json"))
+print("\n".join([step["command"] for step in told["steps"]] if sys.argv[1] == "setup" else told["undo"]))' "$1" > /tmp/setup.sh
+    sh -e /tmp/setup.sh || fail "$(cat /tmp/setup.sh)"
+    boardsim --json setup usb | grep -q "\"ready\": $([ "$1" = setup ] && echo true || echo false)" || fail "$(boardsim setup usb | head -3)"
+    ok "$1: $(grep -c sudo /tmp/setup.sh) commands of an administrator" ;;
 asleep)
     within boardsim load "$2" --temporary > /tmp/load 2>&1 && boardsim usb connect > /tmp/usb 2>&1 || fail "$(tail -3 /tmp/load /tmp/usb)"
     ls /dev/ttyACM* /dev/ttyUSB* > /tmp/ports 2> /dev/null || [ -s /tmp/ports ] || fail "no serial port"
