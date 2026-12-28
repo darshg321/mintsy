@@ -11,6 +11,11 @@ use std::net::TcpStream;
 const FOR_EVERYBODY: &[&str] = &[
     "load",
     "sessions",
+    "projects",
+    "project view",
+    "runs",
+    "recordings",
+    "recording",
     "use",
     "stop",
     "check",
@@ -61,8 +66,8 @@ const FOR_EVERYBODY: &[&str] = &[
     "parts show",
     "parts missing",
 ];
-/// The argument with which those commands write a file.
-const WRITES: &str = "file";
+/// The arguments with which those commands write a file, or make a folder.
+const WRITES: [&str; 2] = ["file", "project"];
 
 /// Whether the caller sits at this computer: he comes from it, by whatever address, and not through a proxy on it.
 pub fn is_here(stream: &TcpStream, request: &Request) -> bool {
@@ -77,7 +82,7 @@ pub fn offers(command: &Command) -> bool {
 }
 /// Whether one of its arguments is.
 pub fn takes(argument: &str) -> bool {
-    argument != WRITES
+    !WRITES.contains(&argument)
 }
 
 /// Says no to a caller from elsewhere, or nothing.
@@ -88,7 +93,7 @@ pub fn check(name: &str, given: &Map<String, Value>) -> Result<(), String> {
         return Err(format!("`{}` works only on the computer that runs boardsim, not from another one", command.name));
     }
     match given.keys().find(|argument| !takes(argument)) {
-        Some(argument) => Err(format!("`{argument}` writes a file, which only the computer that runs boardsim may do")),
+        Some(argument) => Err(format!("`{argument}` writes to the disk, which only the computer that runs boardsim may do")),
         None => Ok(()),
     }
 }

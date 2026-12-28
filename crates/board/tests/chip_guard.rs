@@ -72,6 +72,10 @@ impl Processor for Chip {
             },
         )
     }
+    fn flash(&mut self) -> Option<&[u8]> {
+        self.break_down("flash");
+        Some(self.fails.as_bytes())
+    }
     fn status(&self) -> Value {
         self.break_down("status");
         json!({ "state": "running", "runs": self.runs })
@@ -168,6 +172,7 @@ fn a_chip_without_bugs_is_as_it_would_be_without_the_guard() {
     assert!(chip.usb().is_some_and(|usb| usb.attached() && usb.control([0; 8], &[]) == Control::Done(vec![1])));
     assert!(chip.serial(0).is_some_and(|port| port.ready() && port.name() == "console" && port.take() == [3]));
     assert!(chip.serial(1).is_none());
+    assert_eq!(chip.flash(), Some(&b""[..]));
     assert_eq!(board.findings().len(), 0);
 }
 
@@ -193,7 +198,8 @@ fn a_bug_while_somebody_asks_costs_only_the_chip() {
     let status: Ask = |chip| assert_eq!(chip.status()["state"], "broken");
     let control: Ask = |chip| assert_eq!(chip.usb().expect("usb").control([0; 8], &[]), Control::Stall);
     let send: Ask = |chip| chip.serial(0).expect("port").send(b"x");
-    for (place, ask) in [("status", status), ("control", control), ("send", send)] {
+    let flash: Ask = |chip| assert_eq!(chip.flash(), None);
+    for (place, ask) in [("status", status), ("control", control), ("send", send), ("flash", flash)] {
         let mut board = board();
         let mut chip = chip(&mut board, place).expect("chip");
         chip.run_until(&mut board, 5_000_000).expect("runs");

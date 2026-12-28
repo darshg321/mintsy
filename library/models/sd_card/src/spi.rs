@@ -333,7 +333,7 @@ impl Part for SdCard {
         })
     }
     fn settings(&self) -> Vec<Setting> {
-        vec![Setting::switch("connected", "In the socket")]
+        vec![Setting::switch("connected", "In the socket"), Setting::text("save", "Save its contents to a file")]
     }
     fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         match key {
