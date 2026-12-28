@@ -889,6 +889,21 @@ fn the_copper_of_a_layout_can_be_asked_and_left_out() {
     // a supply has no edges, and that is said
     bench.app_mut().show_edge("+3V3");
     bench.wait_for("Nothing is known about edges on +3V3");
+    // whoever chooses a net by its name sees one of its tracks, also from close up somewhere else
+    let board = bench.app().board.clone().unwrap();
+    let is_in_sight = |app: &App| {
+        let tracks = board.picture.tracks(false).filter(|(net, _)| board.picture.nets[*net] == "CLK");
+        let middles = tracks.map(|(_, [a, b, c, d])| [f32::midpoint(a, c), f32::midpoint(b, d)]);
+        middles
+            .filter_map(|middle| app.stage.on_screen(middle))
+            .any(|at| at.x > 0.0 && at.x < 990.0 && at.y > 40.0 && at.y < 530.0)
+    };
+    bench.app_mut().stage.go_to([1.0, 1.0], None, &board);
+    bench.pass(30);
+    assert!(!is_in_sight(bench.app()), "looking at a corner");
+    bench.app_mut().choose(Some(Thing::Net("CLK".into())));
+    bench.pass(30);
+    assert!(is_in_sight(bench.app()));
     // with ideal wires there is nothing to listen to
     bench.command("Copper of the layout or ideal wires");
     bench.wait("ideal wires", |app| app.board.as_ref().is_some_and(|board| !board.laid));
