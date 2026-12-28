@@ -9,6 +9,7 @@ use ice40::compile::compile;
 use ice40::design::Design;
 use ice40::edges::{Beat, Rate, Sources};
 use ice40::optimise::optimise;
+use ice40::runner::Runner;
 use ice40::waves;
 
 const INPUTS: usize = 6;
@@ -103,14 +104,17 @@ struct Round {
 }
 
 fn compare(circuit: &Circuit, inputs: &[Signal], watched: &[Signal], random: &mut Random) -> Result<Round, String> {
-    let Some(mut waves) = waves::compile(circuit, inputs, watched) else {
+    let Some(waves) = waves::compile(circuit, inputs, watched) else {
         return Ok(Round { has_loop: true, ..Round::default() });
     };
     let mut events = compile(circuit, inputs, watched);
+    let mut waves = Runner::new(compile(circuit, inputs, watched), Some(waves));
+    // in half of the rounds the two evaluators take turns
+    let takes_turns = random.below(2) == 0;
     if events.oscillates {
         return Err("the wave evaluator should have seen a loop".into());
     }
-    let check = |waves: &waves::Waves, events: &ice40::engine::Engine, when: &dyn Fn() -> String| {
+    let check = |waves: &Runner, events: &ice40::engine::Engine, when: &dyn Fn() -> String| {
         let differ = (0..watched.len()).filter(|i| waves.watched(*i) != events.watched(*i));
         let list: Vec<String> =
             differ.map(|i| format!("signal {}: {} instead of {}", watched[i], waves.watched(i), events.watched(i))).collect();
@@ -139,11 +143,11 @@ fn compare(circuit: &Circuit, inputs: &[Signal], watched: &[Signal], random: &mu
             let (mut a, mut b) = (now, now);
             while a < end && waves.watched_words() == before {
                 waves.take_changed();
-                a = ours.run_waves(&mut waves, end);
+                a = waves.run_on(&mut ours, end);
             }
             while b < end && events.watched_words() == before {
                 events.take_changed();
-                b = theirs.run_events(&mut events, end);
+                (b, _) = theirs.run_events(&mut events, end);
             }
             check(&waves, &events, &|| format!("from {now} to {a} or {b} ns"))?;
             if a != b {
@@ -154,6 +158,10 @@ fn compare(circuit: &Circuit, inputs: &[Signal], watched: &[Signal], random: &mu
             now = a;
             round.changes += 1;
         }
+        if takes_turns && random.below(3) == 0 {
+            waves.hand_over(&mut ours);
+            check(&waves, &events, &|| format!("after handing over at {now} ns"))?;
+        }
         let input = CLOCKS + random.below(INPUTS - CLOCKS);
         let level = random.below(2) == 0;
         waves.set(input, level);
@@ -163,7 +171,7 @@ fn compare(circuit: &Circuit, inputs: &[Signal], watched: &[Signal], random: &mu
         events.take_changed();
         if random.below(8) == 0 {
             let beat = (random.below(3) > 0).then(|| Beat { start: now + random.below(20) as Ns, rising: true, rate: rates[1] });
-            ours.halt(&mut waves);
+            waves.halt(&mut ours);
             ours.set(1, beat, now, true);
             theirs.set(1, beat, now, true);
             if beat.is_none() {
@@ -175,10 +183,10 @@ fn compare(circuit: &Circuit, inputs: &[Signal], watched: &[Signal], random: &mu
             events.take_changed();
         }
     }
-    if waves.oscillates || events.oscillates {
-        return Err(format!("no end of ticks: {} {}", waves.oscillates, events.oscillates));
+    if waves.oscillates() || events.oscillates {
+        return Err(format!("no end of ticks: {} {}", waves.oscillates(), events.oscillates));
     }
-    round.long = waves.length() == waves::STEPS;
+    round.long = waves.reach() == waves::STEPS;
     Ok(round)
 }
 
@@ -271,7 +279,7 @@ fn real_bitstreams_run_the_same() {
     for path in &paths {
         let image = image(path);
         let [mut ours, mut theirs] = [true, false].map(|waves| Design::with_probes(&image, |_| true, waves).unwrap());
-        assert!(matches!(ours.engine, ice40::design::Runner::Waves(_)), "{path:?} has a loop");
+        assert!(ours.engine.has_waves(), "{path:?} has a loop");
         let [mut clocks, mut reference] =
             [&ours, &theirs].map(|design| ice40::clockwork::Clockwork::new(design, [48_000_000, 10_000]));
         let mut random = Random(5);
