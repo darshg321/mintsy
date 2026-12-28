@@ -4,6 +4,11 @@
 #![allow(clippy::unwrap_used)]
 use e2e::{Session, board};
 use serde_json::json;
+use std::path::{Path, PathBuf};
+
+fn tools() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.tools")
+}
 
 fn on(faults: &[&str]) -> Option<Session> {
     e2e::is_here("olimex-esp32-c3").then(|| Session::load(&board("olimex-esp32-c3"), faults))
@@ -60,4 +65,46 @@ fn the_boot_button_asks_for_a_download() {
     session.run(1.0);
     assert_eq!(session.processor("U3"), "waiting for a download");
     assert!(session.has_finding("program", "U3"));
+}
+
+/// `crates/e2e/sketches/button_and_led`, built by
+/// `arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc --output-dir .tools/sketches/S crates/e2e/sketches/S`, and the packed
+/// esptool that comes with the same installation.
+fn esptool(session: &Session, arguments: &[&str]) -> Option<String> {
+    let folder = tools().join("arduino/data/packages/esp32/tools/esptool_py");
+    let Some(program) = std::fs::read_dir(&folder).ok().and_then(|versions| versions.flatten().next()) else {
+        e2e::missing(folder.display());
+        return None;
+    };
+    let words = [program.path().join("esptool").to_str().unwrap(), "--port", "/dev/ttyACM0"].map(str::to_owned);
+    session.start(&words.into_iter().chain(arguments.iter().map(|word| (*word).to_owned())).collect::<Vec<_>>());
+    Some(session.ends())
+}
+
+/// The way of everybody with such a board: esptool finds the chip that runs MicroPython at its USB port, brings it into its boot ROM,
+/// writes another program, reads it back and starts it. Nothing is prepared for that, on either side.
+#[test]
+fn esptool_puts_another_program_on_the_running_board() {
+    let sketch = tools().join("sketches/button_and_led/button_and_led.ino.merged.bin");
+    if !sketch.is_file() {
+        return e2e::missing(sketch.display());
+    }
+    let Some(session) = on(&[]) else { return };
+    session.run(2.0);
+    let Some(about) = esptool(&session, &["flash-id"]) else { return };
+    for words in ["ESP32-C3 (QFN32) (revision v0.", "USB mode: ", "USB-Serial/JTAG", "Detected flash size: 4MB"] {
+        assert!(about.contains(words), "{words}: {about}");
+    }
+    // 4 MB, of which only the front is not empty
+    let written = esptool(&session, &["write-flash", "--flash-size", "keep", "0", sketch.to_str().unwrap()]).unwrap();
+    assert!(written.contains("Hash of data verified"), "{written}");
+    session.run(1.0);
+    let text = heard(&session);
+    assert!(text.contains("released, start 1 of ESP32-C3, 160 MHz"), "{text}");
+    assert_eq!(session.led("LED1"), "off");
+    session.ask("hold", &json!({ "part": "BUT1" }));
+    session.run(0.1);
+    assert_eq!(session.led("LED1"), "green");
+    assert!(heard(&session).contains("pressed"));
+    assert_eq!(session.findings("U3"), Vec::<serde_json::Value>::new());
 }
