@@ -5,6 +5,8 @@ use crate::world::{Plan, World};
 use board::{Program, Setting};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
+use std::fs::File;
+use std::os::unix::fs::FileExt;
 use std::path::PathBuf;
 
 type Result<T = Answer> = std::result::Result<T, String>;
@@ -134,9 +136,18 @@ pub fn program(world: &mut World, args: &Args) -> Result {
     })
 }
 
+pub fn save(world: &mut World, args: &Args) -> Result {
+    let file = world.save(&PathBuf::from(args.must("file")))?;
+    Ok(Answer::Now(json!({ "file": file, "next": format!("load {}", file.display()) })))
+}
+
 pub fn memory(world: &mut World, args: &Args) -> Result {
     let part = reference(world, args.must("part"))?;
     let (offset, length) = (args.whole("offset").unwrap_or(0), args.whole("length").unwrap_or(256).min(1 << 16));
+    let whole = args.text("file").map(str::to_owned);
+    if world.board().contents(&part).is_none() {
+        return card(world, &part, whole, offset, length);
+    }
     let Some(contents) = world.board().contents(&part) else { return Err(format!("{part} has no memory to read")) };
     if let Some(file) = args.text("file") {
         std::fs::write(file, &*contents).map_err(|error| format!("{file}: {error}"))?;
@@ -144,11 +155,39 @@ pub fn memory(world: &mut World, args: &Args) -> Result {
     }
     let end = offset.saturating_add(length).min(contents.len());
     let shown = contents.get(offset..end).ok_or_else(|| format!("{part} has only {} bytes", contents.len()))?;
+    Ok(Answer::Now(json!({ "part": part, "bytes": contents.len(), "offset": offset, "contents": dump(shown, offset) })))
+}
+
+/// A card is too big to be kept in one piece, but it can be saved, with holes where nothing is.
+fn card(world: &mut World, part: &str, file: Option<String>, offset: usize, length: usize) -> Result {
+    let passing = std::env::temp_dir().join(format!("boardsim-card-{}-{part}.img", std::process::id()));
+    let path = file.as_ref().map_or_else(|| passing.clone(), PathBuf::from);
+    let saved = std::path::absolute(&path).map_err(|error| error.to_string())?;
+    let done = world.board().set(part, "save", &json!(saved));
+    done.map_err(|why| if why.contains("card image") { why } else { format!("{part} has no memory to read") })?;
+    let read = || {
+        let image = File::open(&path)?;
+        let mut shown = vec![0; length];
+        let count = image.read_at(&mut shown, offset as u64)?;
+        shown.truncate(count);
+        Ok((image.metadata()?.len(), shown))
+    };
+    let read: std::io::Result<(u64, Vec<u8>)> = read();
+    if file.is_none() {
+        let _ = std::fs::remove_file(&passing);
+    }
+    let (bytes, shown) = read.map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(Answer::Now(match file {
+        Some(file) => json!({ "part": part, "bytes": bytes, "file": file }),
+        None => json!({ "part": part, "bytes": bytes, "offset": offset, "contents": dump(&shown, offset) }),
+    }))
+}
+
+fn dump(bytes: &[u8], offset: usize) -> Vec<String> {
     let line = |(index, bytes): (usize, &[u8])| {
         let hex: Vec<String> = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
         let text: String = bytes.iter().map(|b| if (0x20..0x7F).contains(b) { char::from(*b) } else { '.' }).collect();
         format!("{:06x}  {:<47}  {text}", offset + index * 16, hex.join(" "))
     };
-    let lines: Vec<String> = shown.chunks(16).enumerate().map(line).collect();
-    Ok(Answer::Now(json!({ "part": part, "bytes": contents.len(), "offset": offset, "contents": lines })))
+    bytes.chunks(16).enumerate().map(line).collect()
 }

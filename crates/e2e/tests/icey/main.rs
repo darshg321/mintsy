@@ -24,7 +24,7 @@ const MS: u64 = 1_000_000;
 fn icey(file: &str) -> Option<PathBuf> {
     let path = std::env::home_dir()?.join("coding/icey").join(file);
     if !path.exists() {
-        eprintln!("SKIPPED: there is no {}", path.display());
+        e2e::missing(path.display());
         return None;
     }
     Some(path)
@@ -40,7 +40,6 @@ fn switch_on(program: Program, faults: &[&str]) -> Option<Machine> {
     linked::register();
     let loaded = match kicad::load_board(&folder, kicad::Source::Schematic, &faults) {
         Ok(loaded) => loaded,
-        Err(error) if format!("{error:#}").contains("kicad-cli not found") => return None,
         Err(error) => panic!("{error:#}"),
     };
     Some(Machine::new(&loaded.spec, linked::model, &[program]).unwrap())
@@ -166,7 +165,7 @@ fn the_monitor_shows_what_the_gateware_draws() {
 
     // every colour of the source is one colour on the screen, and brighter there means brighter here
     let Some(frames) = verilog_frames(&source, 6) else {
-        eprintln!("SKIPPED: needs verilator");
+        e2e::missing("verilator");
         return;
     };
     let level = |value: u8, steps: f64| (f64::from(value) / 248.0 * steps).round() as u8;
