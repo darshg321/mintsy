@@ -102,9 +102,11 @@ lto = "off"
 codegen-units = 16
 incremental = true
 
-# models with code of their own, compiled to files. They catch their own panics, which `abort` would not let them.
+# models with code of their own, compiled to files. They catch their own panics, which `abort` would not let them. `loader::build`
+# decides about link-time optimisation: only for crates that ask for it, because it takes most of the time.
 [profile.module]
 inherits = "release"
 panic = "unwind"
+lto = "off"
 debug = false
 strip = true

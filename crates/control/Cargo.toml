@@ -11,6 +11,7 @@ workspace = true
 board.workspace = true
 kicad.workspace = true
 library.workspace = true
+loader.workspace = true
 linux.workspace = true
 machine.workspace = true
 parts.workspace = true

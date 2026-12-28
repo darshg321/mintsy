@@ -81,6 +81,7 @@ version = "0.1.0"
 dependencies = [
  "control",
  "kicad",
+ "linked",
  "linux",
  "loader",
  "serde",
@@ -134,6 +135,7 @@ dependencies = [
  "kicad",
  "library",
  "linux",
+ "loader",
  "machine",
  "parts",
  "png",

@@ -3,6 +3,7 @@
 /.ref
 /.spike
 /library/.datasheets
+/library/.index.json
 /boards/*/build
 # compiled models
 library/.built/

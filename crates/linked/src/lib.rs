@@ -44,7 +44,7 @@ pub fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
     }
     let library = library::Library::built_in().unwrap_or_else(|why| panic!("{why}"));
     let mut spec = spec.clone();
-    let entry = library.entries().iter().find(|entry| entry.model == spec.model);
+    let entry = library.entries().find(|entry| entry.model == spec.model);
     for (name, value) in entry.map(library::Entry::defaults).into_iter().flatten() {
         spec.params.entry(name).or_insert(value);
     }
