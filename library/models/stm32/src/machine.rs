@@ -551,6 +551,9 @@ impl<A: Arch> Processor for Stm32<A> {
         self.with(board, |chip| chip.run(until))
     }
 
+    fn flash(&mut self) -> Option<&[u8]> {
+        self.mem.region(FLASH_BASE)
+    }
     fn usb(&mut self) -> Option<&mut dyn UsbFunction> {
         let now = self.now();
         Some(if self.soc.chip.has_usb_device { self.soc.usb_device.at(now) } else { self.soc.otg.at(now) })
