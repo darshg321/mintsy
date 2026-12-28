@@ -3,7 +3,7 @@
 use super::wave::{POSITIONS, Wave};
 use super::{NONE, PortState, Waves};
 use crate::circuit::Role;
-use crate::model::{Access, EVERY_ROW, Model, Write};
+use crate::model::{Access, EVERY_ROW, KEEP, Model, NO_ROW, Write};
 
 /// Rows of a memory, one bit each; in a memory with more rows several share a bit.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -48,6 +48,56 @@ impl Log {
         before
             .filter(|write| write.row == row || write.row == EVERY_ROW)
             .fold(stored, |word, write| word & !write.mask | write.value & write.mask)
+    }
+}
+
+/// Rows of a memory with what a log has written into them so far, while reads go forward in time.
+#[derive(Default)]
+struct Changed {
+    /// Writes of the log that are in, and the last of them that wiped all rows.
+    done: usize,
+    wipe: Option<Write>,
+    words: Vec<(u32, u64)>,
+    /// Where in `words` a row may be: the last one with these low bits, counted from 1, and for each word the one before it.
+    last: Option<Box<[u16; 256]>>,
+    before: Vec<u16>,
+}
+
+impl Changed {
+    /// The word of `row` as a read at `step` sees it, if it is not as in the memory. The steps must not go back.
+    fn word<M: Model>(&mut self, log: &Log, model: &M, step: u32, row: u32) -> Option<u64> {
+        while let Some(entry) = log.writes.get(self.done).filter(|entry| entry.step < step) {
+            self.done += 1;
+            let write = entry.write;
+            if write.row == EVERY_ROW {
+                self.words.iter_mut().for_each(|(_, word)| *word = *word & !write.mask | write.value & write.mask);
+                self.wipe = Some(write);
+                continue;
+            }
+            let at = self.find(write.row).unwrap_or_else(|| {
+                let word = self.wiped(model.word(write.row));
+                self.words.push((write.row, word));
+                let last = &mut self.last.get_or_insert_with(|| Box::new([0; 256]))[(write.row & 255) as usize];
+                self.before.push(std::mem::replace(last, self.words.len() as u16));
+                self.words.len() - 1
+            });
+            let word = &mut self.words[at].1;
+            *word = *word & !write.mask | write.value & write.mask;
+        }
+        match self.find(row) {
+            Some(at) => Some(self.words[at].1),
+            None => self.wipe.map(|_| self.wiped(model.word(row))),
+        }
+    }
+    fn wiped(&self, word: u64) -> u64 {
+        self.wipe.map_or(word, |write| word & !write.mask | write.value & write.mask)
+    }
+    fn find(&self, row: u32) -> Option<usize> {
+        let mut at = usize::from(self.last.as_ref()?[(row & 255) as usize]);
+        while at > 0 && self.words[at - 1].0 != row {
+            at = usize::from(self.before[at - 1]);
+        }
+        at.checked_sub(1)
     }
 }
 
@@ -189,56 +239,57 @@ impl<M: Model> Waves<M> {
         let steps = self.enabled(port);
         let mut result = [0; POSITIONS];
         let mut taken = Wave::LOW;
-        let mut rows = Rows::default();
-        if !steps.is_low() {
+        if steps.is_low() {
+            (self.ports[port].rows, self.ports[port].is_computed) = (Rows::default(), true);
+        } else {
             let inputs = self.numbers_of(port, 0);
-            let (number, block) = (self.ports[port].number as usize, &self.blocks[self.ports[port].block as usize]);
-            for step in steps.positions() {
-                result[step] = match block.model.access(number, inputs[step]) {
-                    Access::Keep => continue,
-                    Access::Fixed(value) => value,
-                    Access::Row(row) => {
-                        rows.add(row);
-                        let word = block.log.read(step as u32, row, block.model.word(row));
-                        block.model.select(number, inputs[step], word)
-                    }
-                };
-                taken |= Wave::only(step);
-            }
+            taken = self.look_up(port, steps, &inputs, &mut result);
         }
-        (self.ports[port].rows, self.ports[port].is_computed) = (rows, true);
         self.hold(port, taken, &result);
     }
-
     fn look(&mut self, port: usize) {
         let inputs = self.numbers_of(port, 0);
         let mut result = [0; POSITIONS];
-        let mut rows = Rows::default();
+        // it always shows some row or other
+        self.look_up(port, Wave::first(self.steps + 1), &inputs, &mut result);
+        self.follow(port, &result);
+    }
+    /// What a port reads with these inputs at some positions, and those at which it does read.
+    fn look_up(&mut self, port: usize, at: Wave, inputs: &[u64; POSITIONS], result: &mut [u64; POSITIONS]) -> Wave {
         let (number, block) = (self.ports[port].number as usize, &self.blocks[self.ports[port].block as usize]);
-        // `Keep` has no meaning here
-        let mut last = (None, 0);
-        for position in 0..=self.steps {
-            let input = inputs[position];
-            let row = match block.model.access(number, input) {
-                Access::Row(row) => row,
-                Access::Fixed(value) => {
-                    (result[position], last) = (value, (None, value));
-                    continue;
+        let (mut places, mut asked) = ([0_u8; POSITIONS], [0; POSITIONS]);
+        let mut count = 0;
+        for position in at.positions() {
+            (places[count], asked[count]) = (position as u8, inputs[position]);
+            count += 1;
+        }
+        let (places, asked) = (&places[..count], &asked[..count]);
+        let (mut found, mut words) = ([0; POSITIONS], [0; POSITIONS]);
+        block.model.read_all(number, asked, &mut found[..count], &mut words[..count]);
+        let (mut rows, mut taken) = (Rows::default(), Wave::LOW);
+        for ((place, row), word) in places.iter().zip(&found).zip(&words) {
+            if *row != KEEP {
+                taken.0[usize::from(place >> 6)] |= 1 << (place & 63);
+                result[usize::from(*place)] = *word;
+                if *row != NO_ROW {
+                    rows.add(*row);
                 }
-                Access::Keep => {
-                    result[position] = last.1;
-                    continue;
-                }
-            };
-            if last.0 != Some(input) || block.log.rows.has(row) {
-                rows.add(row);
-                let word = block.log.read(position as u32, row, block.model.word(row));
-                last = (Some(input), block.model.select(number, input, word));
             }
-            result[position] = last.1;
+        }
+        if rows.meets(&block.log.rows) {
+            // some of these rows are written in this block
+            let mut changed = Changed::default();
+            for ((place, row), asked) in places.iter().zip(&found).zip(asked) {
+                if *row < NO_ROW
+                    && block.log.rows.has(*row)
+                    && let Some(word) = changed.word(&block.log, &block.model, u32::from(*place), *row)
+                {
+                    result[usize::from(*place)] = block.model.select(number, *asked, word);
+                }
+            }
         }
         (self.ports[port].rows, self.ports[port].is_computed) = (rows, true);
-        self.follow(port, &result);
+        taken
     }
 
     fn write(&mut self, port: usize) {

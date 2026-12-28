@@ -177,7 +177,7 @@ fn clocks_and_fast_bits_leave_as_such() {
     // the pattern of the Verilog, whose highest two bits leave first
     let tail = &bits[bits.len() - 700..];
     let start = tail.find("0010111").unwrap();
-    assert!(tail[start..].as_bytes().chunks(7).all(|seven| "0010111".as_bytes().starts_with(seven)), "{tail}");
+    assert!(tail.as_bytes()[start..].chunks(7).all(|seven| "0010111".as_bytes().starts_with(seven)), "{tail}");
     // a plain flip-flop has a bit per period, which are two here, and every second one of the same row
     let halved: Vec<u8> = "0010111".repeat(2).bytes().step_by(2).collect();
     let bits = single["bits"].as_str().unwrap();

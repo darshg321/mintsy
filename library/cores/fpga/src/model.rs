@@ -23,6 +23,10 @@ pub struct Write {
 
 pub const EVERY_ROW: u32 = u32::MAX;
 
+/// Instead of a row, in `Model::read_all`: the outputs stay as they are, or do not come from the memory.
+pub const KEEP: u32 = u32::MAX;
+pub const NO_ROW: u32 = u32::MAX - 1;
+
 /// The memories and multipliers of a chip, usually an enum. `port` is the number of the port in its block, `inputs` holds the
 /// levels of its inputs, the first one being bit 0. All functions but `store`, `outputs` and `clock` must change nothing.
 pub trait Model: Clone {
@@ -33,6 +37,17 @@ pub trait Model: Clone {
     /// The outputs of a port that reads `word`.
     fn select(&self, _port: usize, _inputs: u64, word: u64) -> u64 {
         word
+    }
+    /// `access` and `select` for many inputs: which row each of them reads, and what the outputs are with the contents as they are now.
+    /// A chip can do better than one after the other, as the kind of memory is the same for all.
+    fn read_all(&self, port: usize, inputs: &[u64], rows: &mut [u32], outputs: &mut [u64]) {
+        for ((inputs, row), output) in inputs.iter().zip(rows).zip(outputs) {
+            (*row, *output) = match self.access(port, *inputs) {
+                Access::Keep => (KEEP, 0),
+                Access::Fixed(value) => (NO_ROW, value),
+                Access::Row(row) => (row, self.select(port, *inputs, self.word(row))),
+            };
+        }
     }
     fn change(&self, _port: usize, _inputs: u64) -> Option<Write> {
         None

@@ -1,6 +1,6 @@
 //! The memories and multipliers of the chip, as the evaluators see them.
 use fpga::circuit::{Block, Port, Role, Signal};
-use fpga::model::{Access, Model, Write};
+use fpga::model::{Access, KEEP, Model, NO_ROW, Write};
 
 #[derive(Debug, Clone)]
 pub enum Cell {
@@ -56,7 +56,41 @@ pub struct Ebr {
     pub sides: Vec<Side>,
 }
 
+impl Ebr {
+    fn read_all<const WIDTH: u8>(&self, side: Side, inputs: &[u64], rows: &mut [u32], outputs: &mut [u64]) {
+        let side = Side { width: WIDTH, ..side };
+        for ((inputs, row), output) in inputs.iter().zip(rows).zip(outputs) {
+            (*row, *output) = match side.access(*inputs) {
+                Access::Keep => (KEEP, 0),
+                Access::Fixed(value) => (NO_ROW, value),
+                Access::Row(row) => (row, side.shown(*inputs, self.rows[(row & 0x1FF) as usize])),
+            };
+        }
+    }
+}
+
 impl Side {
+    #[inline]
+    fn access(self, inputs: u64) -> Access {
+        if inputs >> RESET & 1 == 1 {
+            Access::Fixed(0)
+        } else if !self.is_selected(inputs) || self.writes(inputs) && self.mode == WriteMode::Normal {
+            Access::Keep
+        } else {
+            Access::Row((inputs >> 5 & 0x1FF) as u32)
+        }
+    }
+    /// What it shows of a row that it reads.
+    #[inline]
+    fn shown(self, inputs: u64, word: u64) -> u64 {
+        let word = if self.mode == WriteMode::WriteThrough && self.writes(inputs) {
+            let (value, mask) = self.write(inputs);
+            word & !mask | value & mask
+        } else {
+            word
+        };
+        word >> self.shift(inputs) & self.mask()
+    }
     fn mask(self) -> u64 {
         (1 << self.width) - 1
     }
@@ -97,30 +131,36 @@ impl Model for Cell {
     fn access(&self, port: usize, inputs: u64) -> Access {
         match self {
             Self::Lutram(_) => Access::Row(inputs as u32 & 15),
-            Self::Ebr(ram) => {
-                let side = ram.sides.get(port).copied().unwrap_or_default();
-                if inputs >> RESET & 1 == 1 {
-                    Access::Fixed(0)
-                } else if !side.is_selected(inputs) || side.writes(inputs) && side.mode == WriteMode::Normal {
-                    Access::Keep
-                } else {
-                    Access::Row((inputs >> 5 & 0x1FF) as u32)
-                }
-            }
+            Self::Ebr(ram) => ram.sides.get(port).copied().unwrap_or_default().access(inputs),
             Self::Multiplier => Access::Keep,
         }
     }
     #[inline]
     fn select(&self, port: usize, inputs: u64, word: u64) -> u64 {
         let Self::Ebr(ram) = self else { return word };
-        let side = ram.sides.get(port).copied().unwrap_or_default();
-        let word = if side.mode == WriteMode::WriteThrough && side.writes(inputs) {
-            let (value, mask) = side.write(inputs);
-            word & !mask | value & mask
-        } else {
-            word
-        };
-        word >> side.shift(inputs) & side.mask()
+        ram.sides.get(port).copied().unwrap_or_default().shown(inputs, word)
+    }
+    fn read_all(&self, port: usize, inputs: &[u64], rows: &mut [u32], outputs: &mut [u64]) {
+        match self {
+            Self::Lutram(words) => {
+                for ((inputs, row), output) in inputs.iter().zip(rows).zip(outputs) {
+                    *row = *inputs as u32 & 15;
+                    *output = words[*row as usize];
+                }
+            }
+            Self::Ebr(ram) => {
+                let side = ram.sides.get(port).copied().unwrap_or_default();
+                match side.width {
+                    36 => ram.read_all::<36>(side, inputs, rows, outputs),
+                    18 => ram.read_all::<18>(side, inputs, rows, outputs),
+                    9 => ram.read_all::<9>(side, inputs, rows, outputs),
+                    4 => ram.read_all::<4>(side, inputs, rows, outputs),
+                    2 => ram.read_all::<2>(side, inputs, rows, outputs),
+                    _ => ram.read_all::<1>(side, inputs, rows, outputs),
+                }
+            }
+            Self::Multiplier => rows.fill(KEEP),
+        }
     }
     #[inline]
     fn change(&self, port: usize, inputs: u64) -> Option<Write> {
@@ -156,15 +196,25 @@ impl Model for Cell {
         let new = *word & !write.mask | write.value & write.mask;
         std::mem::replace(word, new) != new
     }
-    /// A 18, B 18, whether each has a sign.
     fn outputs(&mut self, inputs: &[u64]) -> u64 {
-        let inputs = inputs.first().copied().unwrap_or(0);
-        let factor = |at: u32, sign: u32| {
-            let value = (inputs >> at & 0x3_FFFF) as i64;
-            if inputs >> sign & 1 == 1 && value >> 17 == 1 { value - (1 << 18) } else { value }
-        };
-        (factor(0, 36) * factor(18, 37)) as u64 & 0xF_FFFF_FFFF
+        inputs.first().map_or(0, |inputs| product(*inputs))
     }
+    fn run(&mut self, inputs: &[&[u64]], _edges: &[u64], _wired: u64, outputs: &mut [u64]) -> bool {
+        let (Self::Multiplier, [inputs, ..]) = (self, inputs) else { return false };
+        outputs.iter_mut().zip(*inputs).for_each(|(output, inputs)| *output = product(*inputs));
+        true
+    }
+}
+
+/// A 18, B 18, whether each has a sign.
+#[inline]
+fn product(inputs: u64) -> u64 {
+    let factor = |at: u32, sign: u32| {
+        let value = (inputs >> at & 0x3_FFFF) as i64;
+        // with a sign the highest bit counts down instead of up
+        value - ((value >> 17 & (inputs >> sign) as i64 & 1) << 18)
+    };
+    (factor(0, 36) * factor(18, 37)) as u64 & 0xF_FFFF_FFFF
 }
 
 impl Cell {

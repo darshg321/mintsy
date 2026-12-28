@@ -3,7 +3,7 @@
 //! `Cell` is what the evaluators see of them (`fpga::model`).
 use crate::netlist::Special;
 use fpga::circuit::{Block, HIGH, LOW, Port, Role, Signal};
-use fpga::model::{Access, EVERY_ROW, Model, Write};
+use fpga::model::{Access, EVERY_ROW, KEEP, Model, NO_ROW, Write};
 use std::ops::Range;
 
 /// Any of these, as the evaluators take them.
@@ -59,6 +59,25 @@ impl Model for Cell {
     #[inline]
     fn select(&self, _port: usize, inputs: u64, word: u64) -> u64 {
         if let Self::Ram(ram) = self { u64::from(ram.select(inputs as u32, word as u16)) } else { word }
+    }
+    fn read_all(&self, port: usize, inputs: &[u64], rows: &mut [u32], outputs: &mut [u64]) {
+        match self {
+            Self::Ram(ram) => match ram.read_mode {
+                0 => ram.read_all::<0>(inputs, rows, outputs),
+                1 => ram.read_all::<1>(inputs, rows, outputs),
+                2 => ram.read_all::<2>(inputs, rows, outputs),
+                _ => ram.read_all::<3>(inputs, rows, outputs),
+            },
+            _ => {
+                for ((inputs, row), output) in inputs.iter().zip(rows).zip(outputs) {
+                    (*row, *output) = match self.access(port, *inputs) {
+                        Access::Keep => (KEEP, 0),
+                        Access::Fixed(value) => (NO_ROW, value),
+                        Access::Row(row) => (row, self.word(row)),
+                    };
+                }
+            }
+        }
     }
     #[inline]
     fn change(&self, _port: usize, inputs: u64) -> Option<Write> {
@@ -136,6 +155,7 @@ pub struct Ram {
 
 /// The bits of a word that an address of a narrow port reaches: bit 0, 1 .. of each group (`cells_sim.v` of Yosys and
 /// Lattice FPGA-TN-02002, "`SB_RAM40_4K`").
+#[inline]
 fn lanes(mode: u8, address: u32) -> u16 {
     match mode {
         0 => 0xFFFF,
@@ -149,11 +169,23 @@ impl Ram {
     pub fn new(read_mode: u8, write_mode: u8, words: Box<[u16; 256]>) -> Self {
         Self { read_mode, write_mode, words }
     }
+    fn read_all<const MODE: u8>(&self, inputs: &[u64], rows: &mut [u32], outputs: &mut [u64]) {
+        for ((inputs, row), output) in inputs.iter().zip(rows).zip(outputs) {
+            let address = *inputs as u32 & 0xFF;
+            *row = if inputs >> 11 & 3 == 3 { address } else { KEEP };
+            *output = u64::from(Self::selected(MODE, *inputs as u32, self.words[address as usize]));
+        }
+    }
     /// What a read at `port` makes of the stored word.
     pub fn select(&self, port: u32, word: u16) -> u16 {
-        let bits = word & lanes(self.read_mode, port);
+        Self::selected(self.read_mode, port, word)
+    }
+    #[inline(always)]
+    #[allow(clippy::inline_always)] // where the mode is known only its own way is left
+    fn selected(mode: u8, port: u32, word: u16) -> u16 {
+        let bits = word & lanes(mode, port);
         // each group of 2, 4 or 8 bits is one output, in the middle of the group
-        match self.read_mode {
+        match mode {
             0 => bits,
             1 => (bits | bits >> 1) & 0x5555,
             2 => {
