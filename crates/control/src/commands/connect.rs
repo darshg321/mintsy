@@ -125,18 +125,21 @@ pub fn wires(world: &World, part: &str, model: &str) -> Result<BTreeMap<String, 
 /// The pins of a connector and what there is to plug in; with a model, which of its contacts would meet which pin.
 pub fn at(world: &World, part: &str, model: Option<&str>) -> Result<Value, String> {
     let (part, pins) = pins_of(world, part)?;
-    // modules go by their model, displays that are sold on a board of their own by the name of their entry
-    let mut things: Vec<(u8, &str, &str)> = world
-        .loaded
-        .library
+    // what most connectors are for comes first
+    let library = &world.loaded.library;
+    let mut things: Vec<(u8, &str, &str)> = library
         .heads()
         .filter(|entry| entry.problem.is_none())
-        .filter_map(|entry| match entry.category.as_str() {
-            "modules" => Some((entry.name.as_str(), entry.model.as_str())),
-            "displays" if entry.name != entry.model => Some((entry.name.as_str(), entry.id.as_str())),
+        .filter_map(|entry| match (entry.category.as_str(), entry.model.as_str()) {
+            ("modules", SUPPLY) => Some((0, entry.name.as_str(), SUPPLY)),
+            // one that is recognised on a schematic is soldered on, and may be a board with parts and a program of its own
+            ("modules", model) if entry.when.is_empty() => {
+                Some((if SUPPLIES.contains(&model) { 1 } else { 3 }, entry.name.as_str(), model))
+            }
+            // displays that are sold on a board of their own go by the name of their entry
+            ("displays", model) if entry.name != model => Some((2, entry.name.as_str(), entry.id.as_str())),
             _ => None,
         })
-        .map(|(name, model)| (if model == SUPPLY { 0 } else { 2 - u8::from(SUPPLIES.contains(&model)) }, name, model))
         .collect();
     things.sort_unstable();
     let shown: Vec<Value> = pins.iter().map(|pin| json!({ "pin": pin.place, "name": pin.name, "net": pin.net })).collect();
