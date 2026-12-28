@@ -1,6 +1,8 @@
 //! A UP5K on a small board: supplies, pull-ups at CRESET and CDONE, and a flash that answers bytes.
 #![allow(dead_code, clippy::unwrap_used)]
-use board::{BoardSpec, Ctx, Fabric, Level, NetId, Ns, Part, PartSpec, PinId, PinSpec, Processor, SpiTarget, TraceEvent};
+use board::{
+    BoardSpec, Ctx, Fabric, Finding, Kind, Level, NetId, Ns, Part, PartSpec, PinId, PinSpec, Processor, SpiTarget, TraceEvent,
+};
 use ice40::Ice40;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -259,16 +261,15 @@ impl Rig {
     }
 
     pub fn findings(&self) -> Vec<&str> {
-        self.board.findings().iter().map(|f| f.code).collect()
+        self.board.findings().iter().map(|f| f.kind.name()).collect()
     }
-    pub fn message(&self, code: &str) -> &str {
-        &self
-            .board
+    /// What is wrong with the chip.
+    pub fn finding(&self, kind: Kind) -> &Finding {
+        self.board
             .findings()
             .iter()
-            .find(|f| f.code == code)
-            .unwrap_or_else(|| panic!("no {code} in {:?}", self.findings()))
-            .message
+            .find(|f| f.kind == kind && f.is_about("U1"))
+            .unwrap_or_else(|| panic!("no {kind:?} in {:?}", self.board.findings()))
     }
     pub fn flash_log(&self) -> Vec<String> {
         let state = &self.board.describe()["parts"]["U2"]["state"]["log"];

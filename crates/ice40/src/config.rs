@@ -35,8 +35,8 @@ pub struct Failure {
     pub fault: Fault,
     pub bytes: usize,
     pub master: bool,
-    /// All bytes were this one.
-    pub only: Option<u8>,
+    /// The first bytes that came in.
+    pub first: Vec<u8>,
 }
 
 enum Phase {
@@ -93,8 +93,6 @@ pub struct Config {
     /// Bits of the byte that is coming in.
     shift: u8,
     bits: u8,
-    /// All bytes so far are equal to this one.
-    only: Option<u8>,
     /// Where the master starts to read.
     address: u32,
     /// Boots from the flash that failed since the last reset.
@@ -134,7 +132,6 @@ impl Config {
             bytes: 0,
             shift: 0,
             bits: 0,
-            only: None,
             address: 0,
             attempts: 0,
             inside,
@@ -172,7 +169,7 @@ impl Config {
     fn forget(&mut self) {
         self.loader = Loader::default();
         self.head.clear();
-        (self.bytes, self.shift, self.bits, self.only) = (0, 0, 0, None);
+        (self.bytes, self.shift, self.bits) = (0, 0, 0);
     }
 
     /// When `step` wants to be called.
@@ -216,7 +213,12 @@ impl Config {
                     }
                     Err(fault) => {
                         self.phase = Phase::Refused;
-                        Event::Failed(Failure { fault, bytes: image.len(), master: false, only: None })
+                        Event::Failed(Failure {
+                            fault,
+                            bytes: image.len(),
+                            master: false,
+                            first: image.iter().copied().take(4).collect(),
+                        })
                     }
                 })
             }
@@ -306,7 +308,7 @@ impl Config {
             }
             Step::Fault(fault) => fault,
         };
-        let failure = Failure { fault, bytes: reader.bytes, master: true, only: self.only };
+        let failure = Failure { fault, bytes: reader.bytes, master: true, first: self.first() };
         // "attempts to restart the configuration process from the very beginning". The note speaks of six attempts; the
         // UP5K on a real board with crossed data lines went on and on.
         self.attempts = self.attempts.saturating_add(1);
@@ -318,8 +320,10 @@ impl Config {
         Some(Event::Failed(failure))
     }
 
+    fn first(&self) -> Vec<u8> {
+        self.head.iter().copied().take(4).collect()
+    }
     fn push(&mut self, byte: u8) -> Step {
-        self.only = if self.bytes == 0 { Some(byte) } else { self.only.filter(|only| *only == byte) };
         self.bytes += 1;
         if !self.loader.synchronised() {
             self.head.push(byte);
@@ -374,13 +378,13 @@ impl Config {
             return None;
         }
         let fault = if self.loader.synchronised() { Fault::Short(self.bytes) } else { Fault::NoSync };
-        let failure = Failure { fault, bytes: self.bytes, master: false, only: self.only };
+        let failure = Failure { fault, bytes: self.bytes, master: false, first: self.first() };
         // more may follow: the chip itself does not care
         Some(Event::Failed(failure))
     }
     fn refuse(&mut self, fault: Fault) -> Event {
         self.phase = Phase::Refused;
-        Event::Failed(Failure { fault, bytes: self.bytes, master: false, only: self.only })
+        Event::Failed(Failure { fault, bytes: self.bytes, master: false, first: self.first() })
     }
     /// It is clearing its memory as a slave: whatever is clocked in now is lost.
     pub fn is_deaf(&self) -> bool {
