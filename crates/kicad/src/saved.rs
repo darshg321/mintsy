@@ -1,5 +1,5 @@
 //! Writes a harness as a board file that stands on its own: everything that other files gave to it is in there.
-use crate::harness::{Harness, State};
+use crate::harness::{Harness, Physics, State};
 use anyhow::Result;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -26,6 +26,9 @@ impl Harness {
         }
         if let Some(variant) = &self.variant {
             board["variant"] = json!(variant);
+        }
+        if self.physics != Physics::default() {
+            board["physics"] = json!(self.physics);
         }
         if let Some(firmware) = &self.firmware {
             board["firmware"] = json!(short(firmware, folder));

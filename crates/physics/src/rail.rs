@@ -197,6 +197,11 @@ impl Rail {
         }
     }
 
+    /// The longest time constant, seconds.
+    pub fn slowest(&self) -> f64 {
+        self.rates.iter().map(|rate| 1.0 / rate.abs()).fold(0.0, f64::max)
+    }
+
     /// Lets so many seconds pass with the loads as they are.
     pub fn advance(&self, state: &mut State, seconds: f64) {
         let mut at = 0;

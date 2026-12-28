@@ -368,13 +368,13 @@ impl<A: Arch> Stm32<A> {
     }
 
     /// Volts between VDD and VSS. Every pad must be connected; the worst one counts.
-    fn supply(&self) -> Option<f64> {
-        let worst = |pins: &[PinId], pick: fn(f64, f64) -> f64| -> Option<f64> {
-            let volts = pins.iter().map(|p| self.soc.fabric.volts(*p)).collect::<Option<Vec<_>>>()?;
-            volts.into_iter().reduce(pick)
-        };
-        let top = worst(&self.supplies, f64::min)?.min(self.soc.fabric.volts(self.analog?)?);
-        Some(top - worst(&self.grounds, f64::max)?)
+    fn supply(&mut self) -> Option<f64> {
+        let fabric = &mut self.soc.fabric;
+        let supplies = self.supplies.iter().chain(&self.analog);
+        let supplies = supplies.map(|pin| fabric.lowest_volts(*pin)).collect::<Option<Vec<_>>>()?;
+        let grounds = self.grounds.iter().map(|pin| fabric.volts(*pin)).collect::<Option<Vec<_>>>()?;
+        self.analog?;
+        Some(supplies.into_iter().reduce(f64::min)? - grounds.into_iter().reduce(f64::max)?)
     }
 
     /// Supply, reset pin and USB cable. Decides whether the CPU may run.

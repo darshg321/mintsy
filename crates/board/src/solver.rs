@@ -88,6 +88,18 @@ impl Edge {
     }
 }
 
+/// The pin that last changed what it does to a wire, and how strongly it drives since: zero siemens if it has let go.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Mover {
+    pub pin: u32,
+    pub siemens: f32,
+}
+impl Default for Mover {
+    fn default() -> Self {
+        Self { pin: NONE, siemens: 0.0 }
+    }
+}
+
 /// Lists of ids per net, flattened.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Lists {
@@ -138,6 +150,10 @@ pub(crate) struct Solver {
     /// Outputs that get what they drive high from a supply net. By pin (`NONE` for pins that are sources of their own), by the
     /// net of the pin and by supply.
     pub feeds: Vec<Feed>,
+    /// Who moved each signal last, and how often it was moved. Empty while the wires are ideal, as is the signal of each net.
+    pub movers: Vec<Mover>,
+    pub moves: Vec<u64>,
+    signals: Vec<u32>,
     pub(crate) feed_of: Vec<u32>,
     pub feeds_on: Lists,
     pub feeds_from: Lists,
@@ -356,6 +372,16 @@ impl Solver {
     }
 
     /// Returns false when nothing changed.
+    /// Notes from now on who moves which signal. Without signals it does not.
+    pub fn follow_movers(&mut self, signals: Vec<u32>) {
+        self.movers = vec![Mover::default(); signals.len()];
+        self.moves = vec![0; signals.len()];
+        self.signals = signals;
+    }
+    pub fn mover_of(&self, net: u32) -> Option<Mover> {
+        let signal = *self.signals.get(net as usize)?;
+        self.movers.get(signal as usize).copied().filter(|mover| mover.pin != NONE)
+    }
     pub fn set_drive(&mut self, pin: usize, drive: Drive) -> bool {
         if !self.loose_pins.is_empty()
             && let Some(kept) = self.loose_pins.get_mut(&pin)
@@ -370,6 +396,12 @@ impl Solver {
         }
         let old = std::mem::replace(&mut self.drives[pin], drive);
         let net = self.pin_net.get(pin).copied().unwrap_or(NONE);
+        if let Some(signal) = self.signals.get(net as usize)
+            && let Some(mover) = self.movers.get_mut(*signal as usize)
+        {
+            *mover = Mover { pin: pin as u32, siemens: drive.siemens as f32 };
+            self.moves[*signal as usize] += 1;
+        }
         let strong = old.siemens.max(drive.siemens) >= STIFF;
         if !strong && self.plain.get(net as usize) == Some(&true) && !self.is_dirty[net as usize] {
             let (mut total, mut current) = (0.0, 0.0);

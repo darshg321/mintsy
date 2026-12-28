@@ -1,7 +1,7 @@
 //! What is wrong with a board: eight kinds that hold for every board, the parts and nets, one plain sentence and what was
 //! measured. A finding says that something is wrong and shows it; the exact mistake and its repair are left to the reader.
 use crate::state::{Core, show_amps, show_volts};
-use crate::{Ns, Severity};
+use crate::{Curve, Ns, Severity};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -49,6 +49,9 @@ pub struct Evidence {
     pub what: String,
     /// "2.10 V", "on /MISO", "0x76"
     pub shows: String,
+    /// The voltage over time that shows it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub curve: Option<Curve>,
 }
 
 /// A sentence and its evidence. A plain string is one without evidence.
@@ -75,8 +78,25 @@ impl Story {
     }
     #[must_use]
     pub fn shows(mut self, what: impl Into<String>, shows: impl Into<String>) -> Self {
-        self.evidence.push(Evidence { what: what.into(), shows: shows.into() });
+        self.evidence.push(Evidence { what: what.into(), shows: shows.into(), curve: None });
         self
+    }
+    /// What an oscilloscope would show there.
+    #[must_use]
+    pub fn curve(mut self, curve: Curve) -> Self {
+        let (low, high) =
+            curve.volts.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(low, high), v| (low.min(*v), high.max(*v)));
+        let time = curve.step_ns * curve.volts.len() as f64;
+        let shows = format!("{low:.1} to {high:.1} V within {time:.0} ns");
+        self.evidence.push(Evidence { what: curve.at.clone(), shows, curve: Some(curve) });
+        self
+    }
+    #[must_use]
+    pub(crate) fn curves(self, curve: Option<Curve>) -> Self {
+        match curve {
+            Some(curve) => self.curve(curve),
+            None => self,
+        }
     }
     /// `None` floats.
     #[must_use]

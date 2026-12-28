@@ -105,8 +105,9 @@ impl Bench {
     pub fn new(setup: &Setup) -> Result<Self, String> {
         let loaded: Loaded =
             registered_board(&workspace().join(setup.file), Source::Schematic, &setup.faults).map_err(|e| format!("{e:#}"))?;
-        let Loaded { spec, programs, checks, .. } = loaded;
-        let mut machine = Machine::new(&spec, linked::model, &programs)?;
+        let mut machine = Machine::new(&loaded.spec, linked::model, &loaded.programs)?;
+        circuit::lay(&loaded, machine.board());
+        let Loaded { spec, checks, .. } = loaded;
         let computer = Computer::new(&mut machine, spec.parts.iter().map(|part| part.reference.as_str()));
         Ok(Self { machine, computer, spec, checks })
     }

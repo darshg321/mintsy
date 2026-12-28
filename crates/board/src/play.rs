@@ -13,7 +13,7 @@ const OUTPUT_OHMS: f64 = 30.0;
 const I2C_HOLD: Ns = 300;
 
 /// Speed of an I2C bus whose master did not name one.
-const I2C_HERTZ: u32 = 400_000;
+pub(crate) const I2C_HERTZ: u32 = 400_000;
 
 /// A pin whose characters, bursts or I2C bits are on their way over the wire.
 pub(crate) struct Play {
@@ -118,7 +118,7 @@ impl Fabric {
         }
         let start = self.core.plays.iter().filter(|play| [scl, sda].contains(&play.sender)).filter_map(|play| play.edges.back());
         let start = start.map(|(at, _)| *at).fold(self.core.now, Ns::max);
-        let hz = self.i2c_rates.iter().find(|(clock, _)| *clock == scl).map_or(I2C_HERTZ, |(_, hz)| *hz);
+        let hz = self.i2c_hz(scl);
         let (at, hold) = (|half: u64| start + half * 500_000_000 / u64::from(hz), I2C_HOLD.min(250_000_000 / u64::from(hz)));
         // the clock line plays from before the first edge of the data line until after its last, see `is_played`
         let (clock, data) = match what {

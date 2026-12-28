@@ -1,0 +1,27 @@
+boards/long-clock: an example board of BoardSim.
+
+The board (long-clock.kicad_pcb, make.py), its board file and the sketch long_clock/long_clock.ino are part of BoardSim and under its licence.
+
+The compiled program build/long_clock.ino.* is made from that sketch by the Arduino core for the ESP32 and contains parts of the following.
+Names, versions and licences are those of the installed packages: the SPDX lines and notices in their files, and package.json of the core.
+
+  Arduino core for the ESP32 4.0.0           LGPL-2.1-or-later, some files Apache-2.0
+      https://github.com/espressif/arduino-esp32
+  ESP-IDF v6.1.1 (051e4c4eb20)               Apache-2.0; parts of the heap and of the ROM headers BSD-3-Clause, parts of the C library
+      https://github.com/espressif/esp-idf   layer BSD-2-Clause, soc headers Apache-2.0 OR MIT
+      with the prebuilt libraries of the radio (esp-phy-lib, esp-coex-lib, and the Bluetooth controller), Apache-2.0
+      https://github.com/espressif/esp-phy-lib  https://github.com/espressif/esp-coex-lib
+  FreeRTOS kernel, in ESP-IDF                MIT, changes by Espressif Apache-2.0
+      https://www.freertos.org
+  Mbed TLS and TF-PSA-Crypto, in ESP-IDF     Apache-2.0 OR GPL-2.0-or-later; used here under Apache-2.0
+      https://github.com/Mbed-TLS/mbedtls
+  Xtensa HAL of Cadence, in ESP-IDF          MIT
+  esp_diagnostics                            Apache-2.0
+      https://github.com/espressif/esp-insights
+  C library of the compiler (newlib)         several licences in the manner of BSD, see COPYING.NEWLIB of newlib
+      https://sourceware.org/newlib
+  libgcc and libstdc++ of GCC 15.2.0         GPL-3.0-or-later with the GCC Runtime Library Exception 3.1
+      https://gcc.gnu.org
+
+The LGPL gives you the right to exchange the Arduino core in the program for one of your own. All that is needed is here: the sketch, and
+the command that makes the program from it, which stands at `build` in board.toml.

@@ -3,10 +3,12 @@
 //! A pin either floats or drives its net as a voltage behind a resistance. Logic levels are always read back
 //! from the solved net, and bus traffic only reaches a chip if the netlist really connects it, so wiring
 //! faults show up as the behaviour they would cause.
+mod bounce;
 mod bus;
 mod checks;
 mod chip_guard;
 mod clock;
+mod copper;
 mod ears;
 mod edges;
 mod fabric;
@@ -19,23 +21,29 @@ mod measure;
 mod media;
 mod model;
 mod module;
+mod noise;
 mod part;
 mod paths;
 mod play;
 mod probe;
 mod processor;
+mod rails;
 mod setting;
 mod settle;
+mod shock;
 mod silence;
 mod solver;
 mod sound;
 mod spec;
 mod state;
+mod summary;
 mod trace;
+mod transfer;
 mod trouble;
 mod unknown;
 mod unrest;
 mod usb;
+mod wires;
 
 /// Where a model gets files and the time of day from, so that it also works in a browser.
 pub use host;
@@ -43,6 +51,7 @@ pub use host;
 pub use bus::I2cResult;
 pub use chip_guard::{lend, processor as guarded_processor};
 pub use clock::Clock;
+pub use copper::{Arrival, Copper, Curve, Reply, Source};
 pub use fabric::{Fabric, ModelFactory, PinEvent};
 pub use figures::Figures;
 pub use finding::{Evidence, Finding, Kind, Story};
@@ -51,13 +60,18 @@ pub use measure::{Meter, PartReading, PinReading};
 pub use media::{I2sFrame, I2sPins, Screen, Sound};
 pub use model::Model;
 pub use module::{FINGERPRINT, Module, NewPart, NewProcessor};
+pub use noise::{Field, Radiator, Rate, Spectrum, Traffic};
 pub use part::{Branch, Ctx, I2cTarget, I2sTarget, Lanes, Part, PdmTarget, SpiTarget};
 pub use probe::VoltSample;
 pub use processor::{Ahead, Control, Line, Processor, SerialPort, UsbFunction};
+pub use rails::Supply;
 pub use setting::{Setting, SettingKind};
+pub use shock::{Air, Struck};
 pub use spec::{BoardSpec, Gives, PartSpec, PinSpec, Program};
+pub use summary::{CopperRun, Disturbed, Sag};
 pub use trace::{I2cKind, TraceEvent};
 pub use usb::{UsbDevice, UsbPacket, UsbReply, UsbToken};
+pub use wires::{EdgeAt, EdgeLook, Feeder};
 
 /// Virtual time in nanoseconds since power-on.
 pub type Ns = u64;
