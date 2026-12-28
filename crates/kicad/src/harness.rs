@@ -1,4 +1,5 @@
 //! `boards/<name>/board.toml`: which project, which firmware, what is plugged in and how it is wired.
+use crate::Changes;
 use anyhow::{Context, Result, bail};
 use board::Program;
 use library::models;
@@ -116,6 +117,22 @@ impl Harness {
         }
     }
 
+    pub fn change(&mut self, changes: &Changes) -> Result<()> {
+        for program in &changes.programs {
+            self.programs.insert(program.processor.clone(), program.clone());
+        }
+        for (reference, plug) in &changes.plugs {
+            match plug {
+                Some(plug) => {
+                    check_plug(plug).with_context(|| format!("plug {reference}"))?;
+                    self.plugs.insert(reference.clone(), plug.clone());
+                }
+                None => _ = self.plugs.remove(reference),
+            }
+        }
+        Ok(())
+    }
+
     fn read(path: &Path, depth: u32) -> Result<Self> {
         let text = std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
         Self::parse(&text, path, depth).with_context(|| format!("in {}", path.display()))
@@ -197,6 +214,10 @@ fn merge_plug(plug: &mut Plug, table: PlugTable) -> Result<()> {
         };
         plug.wires = wires.into_iter().map(|(role, places)| (role, ends(places))).collect();
     }
+    check_plug(plug)
+}
+
+fn check_plug(plug: &Plug) -> Result<()> {
     let plugs = || models::all().filter(|m| m.external).map(|m| m.name).collect::<Vec<_>>().join(", ");
     let Some(model) = models::find(&plug.model).filter(|model| model.external) else {
         bail!("'{}' is not a plug-in model. There are: {}", plug.model, plugs());

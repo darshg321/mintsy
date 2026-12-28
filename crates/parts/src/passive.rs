@@ -213,8 +213,9 @@ impl Part for UsbConnector {
         true
     }
     fn check(&mut self, ctx: &mut Ctx) {
-        // Both contacts pulled up by the board itself: a port that supplies power (table 4-24). A cable reaches only one.
-        let pulled_up = |pin: &PinId| ctx.volts(*pin).is_some_and(|volts| volts > 2.04);
+        // A cable reaches only one contact. When both have a voltage the board itself pulls them up, as a port that supplies
+        // power has to (table 4-24), and a device that is plugged in pulls one of them part of the way down.
+        let pulled_up = |pin: &PinId| ctx.volts(*pin).is_some_and(|volts| volts > 0.2);
         if self.cc.len() == 2 && self.cc.iter().all(pulled_up) {
             return;
         }
