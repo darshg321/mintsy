@@ -137,6 +137,15 @@ impl Desk {
         }
         self.seen = Some(self.computer.changes());
         let Self { computer, files, nodes, handles, ttys, .. } = self;
+        // first the files: a program that notices the end of a port finds everything gone
+        nodes.retain(|node| {
+            let here = computer.devices().any(|(number, ..)| number == node.device);
+            if !here {
+                files.remove_device(node.address);
+                handles.iter_mut().filter(|handle| handle.device == node.device).for_each(Handle::unplug);
+            }
+            here
+        });
         let is_ready = |port: usize| computer.ports().get(port).is_some_and(|port| port.ready);
         ttys.retain_mut(|tty| {
             let Some(port) = tty.port.filter(|port| !is_ready(*port)) else { return true };
@@ -145,14 +154,6 @@ impl Desk {
             files.remove_port(&tty.name, &tty.terminal.path, again);
             tty.port = (!again).then_some(port);
             again
-        });
-        nodes.retain(|node| {
-            let here = computer.devices().any(|(number, ..)| number == node.device);
-            if !here {
-                files.remove_device(node.address);
-                handles.iter_mut().filter(|handle| handle.device == node.device).for_each(Handle::unplug);
-            }
-            here
         });
         for (device, _, description) in computer.devices() {
             if !nodes.iter().any(|node| node.device == device) {

@@ -394,7 +394,7 @@ other programs notice:
    disks do not exist for it. Without namespaces `exec` refuses to start rather than run without this.
 2. A seccomp filter hands us the system calls that files cannot answer: the USB requests of `/dev/bus/usb` (`exec/usbfs.rs`),
    and speed, modem lines, breaks and draining of serial ports (`exec/tty.rs`). A serial port is a pseudo terminal, a USB
-   device a named pipe that polls as ready when a transfer is over. Everything else goes to the kernel as always.
+   device a pipe that polls as ready when a transfer is over. Everything else goes to the kernel as always.
 3. Sleeping comes to us as well, and lasts until that much time has passed on the board.
 
 The other way would have been a libusb of our own, loaded into the program. It would serve only programs that load libusb at

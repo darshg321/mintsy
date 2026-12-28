@@ -1,7 +1,7 @@
 //! Real programs with the bench plugged in. They are ones that every Linux has, and those of FTDI boards where they are
 //! installed.
 use crate::bench::{ICEPROG, MS, OTHER, bitstream, board, drive, state};
-use board::{Fabric, Ns, SerialPort, UsbFunction};
+use board::{Fabric, Level, Ns, SerialPort, UsbFunction};
 use serde_json::json;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -258,7 +258,7 @@ print(names())
     assert_eq!((code, text.as_str()), (Some(0), all));
 }
 
-/// icestorm's own tool, on a board that is made for it and on one with other pins, where it cannot reset the FPGA.
+/// icestorm's own tool, on a board that is made for it and on one with other pins, where it cannot configure the FPGA.
 #[test]
 fn iceprog_loads_an_fpga() {
     if !installed("iceprog") {
@@ -273,9 +273,11 @@ fn iceprog_loads_an_fpga() {
         let (code, text) = exec(&mut fabric, command);
         let log = state(&fabric, "U2").to_string();
         assert_eq!(code, Some(0), "{text}");
-        assert_eq!(log.contains("creset 0"), accepted, "{log}");
-        assert_eq!(log.contains("104090 bytes"), accepted, "{log}");
-        assert_eq!(fabric.contents("U2").map(|got| *got == data), Some(accepted));
+        // it sends a few empty bytes too
+        let got = fabric.contents("U2").expect("memory");
+        assert_eq!(got.windows(data.len()).any(|part| part == data), accepted, "{log}");
+        let done = fabric.pin_of(fabric.processors()[0], lines[2]).expect("pin");
+        assert_eq!(fabric.level(done) == Level::High, accepted);
     }
 }
 

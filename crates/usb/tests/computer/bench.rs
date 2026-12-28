@@ -21,7 +21,8 @@ pub fn part(reference: &str, model: &str, params: &Value, pins: &[(&str, &str)])
 }
 
 /// An iCE40 while it is being configured as an SPI slave: notes what happens on its pins, and says CDONE when it was
-/// selected at the end of the reset and got as many bytes as its `size`, with `0xFF 0x00 0x00 0xFF` in front.
+/// selected at the end of the reset and got as many bytes as its `size` from `0xFF 0x00 0x00 0xFF` on. Like the real one it
+/// does not mind others before and after them.
 #[derive(Default)]
 struct Fpga {
     pins: Vec<PinId>,
@@ -54,7 +55,8 @@ impl Part for Fpga {
         } else if pin == self.pins[0] {
             if high && !self.data.is_empty() {
                 self.note(ctx, format!("{} bytes", self.data.len()));
-                if self.slave && self.data.len() == self.size && self.data.starts_with(&[0xFF, 0x00, 0x00, 0xFF]) {
+                let start = self.data.windows(4).position(|four| four == [0xFF, 0x00, 0x00, 0xFF]);
+                if self.slave && start.is_some_and(|start| self.data.len() >= start + self.size) {
                     ctx.release(self.pins[5]);
                 }
             }
