@@ -1,0 +1,910 @@
+[
+ {
+  "name": "load",
+  "about": "Load a board and switch it on; says what is simulated, what is missing in the library and what is wrong",
+  "usage": "boardsim load BOARD [--faults FAULTS]... [--blank] [--name NAME] [--paused]",
+  "arguments": [
+   [
+    "board",
+    "a KiCad project: its folder, .kicad_pro, .kicad_sch, .kicad_pcb or exported .net; or a board.toml"
+   ],
+   [
+    "faults",
+    "break something first: \"cut U2.1\", \"swap U2.13 U2.14\", \"short /SCL GND\", \"value R23 10k\", \"remove R19\", \"move ESC1.M1 J2.4\""
+   ],
+   [
+    "blank",
+    "leave the processors without their programs"
+   ],
+   [
+    "name",
+    "what to call it, when several run; its folder's name otherwise"
+   ],
+   [
+    "paused",
+    "let no time pass until `run`"
+   ]
+  ]
+ },
+ {
+  "name": "sessions",
+  "about": "List the boards that are running on this computer",
+  "usage": "boardsim sessions",
+  "arguments": []
+ },
+ {
+  "name": "use",
+  "about": "Choose the running board that the next commands are for",
+  "usage": "boardsim use NAME",
+  "arguments": [
+   [
+    "name",
+    "name from `sessions`"
+   ]
+  ]
+ },
+ {
+  "name": "stop",
+  "about": "Switch a running board off for good",
+  "usage": "boardsim stop [--name NAME]",
+  "arguments": [
+   [
+    "name",
+    "which one; the current one otherwise"
+   ]
+  ]
+ },
+ {
+  "name": "check",
+  "about": "Look a board over without its programs: parts missing in the library, supplies, wiring, copper against schematic",
+  "usage": "boardsim check BOARD [--faults FAULTS]... [--full]",
+  "arguments": [
+   [
+    "board",
+    "a KiCad project: its folder, .kicad_pro, .kicad_sch, .kicad_pcb or exported .net; or a board.toml"
+   ],
+   [
+    "faults",
+    "break something first: \"cut U2.1\", \"swap U2.13 U2.14\", \"short /SCL GND\", \"value R23 10k\", \"remove R19\", \"move ESC1.M1 J2.4\""
+   ],
+   [
+    "full",
+    "everything there is, instead of the short form"
+   ]
+  ]
+ },
+ {
+  "name": "test",
+  "about": "Run a board with its programs for a while and judge it: supplies, processors, what they print, findings",
+  "usage": "boardsim test BOARD [--faults FAULTS]... [--seconds SECONDS]",
+  "arguments": [
+   [
+    "board",
+    "a KiCad project: its folder, .kicad_pro, .kicad_sch, .kicad_pcb or exported .net; or a board.toml"
+   ],
+   [
+    "faults",
+    "break something first: \"cut U2.1\", \"swap U2.13 U2.14\", \"short /SCL GND\", \"value R23 10k\", \"remove R19\", \"move ESC1.M1 J2.4\""
+   ],
+   [
+    "seconds",
+    "simulated time, 5 otherwise"
+   ]
+  ]
+ },
+ {
+  "name": "exec",
+  "about": "Run a program on this computer, like a flasher or a script, with a board plugged in: the running one, or one of its own; it finds no real devices",
+  "usage": "boardsim exec [--board BOARD] PROGRAM... [--background] [--after AFTER] [--blank] [--real_time] [--faults FAULTS]... [--from FROM]...",
+  "arguments": [
+   [
+    "board",
+    "a KiCad project or board.toml, switched on just for this program; otherwise the running board"
+   ],
+   [
+    "program",
+    "the program and its arguments; on a command line after --"
+   ],
+   [
+    "background",
+    "answer when it has started; `exec read` has its output, and the board can be used meanwhile. Not with a board of its own"
+   ],
+   [
+    "after",
+    "simulated seconds until the program starts; otherwise 1 with a board of its own, or when the running one has its devices"
+   ],
+   [
+    "blank",
+    "with a board of its own: do not load the programs that the board file loads over USB"
+   ],
+   [
+    "real_time",
+    "with a board of its own: never faster than the real one"
+   ],
+   [
+    "faults",
+    "break something first: \"cut U2.1\", \"swap U2.13 U2.14\", \"short /SCL GND\", \"value R23 10k\", \"remove R19\", \"move ESC1.M1 J2.4\""
+   ],
+   [
+    "from",
+    "where it is started: `folder`, `environment`, `terminal`; a command line gives its own"
+   ]
+  ]
+ },
+ {
+  "name": "exec read",
+  "about": "What the program that `exec` started has printed since the last read, and how it ended",
+  "usage": "boardsim exec read [--seconds SECONDS] [--until UNTIL]",
+  "arguments": [
+   [
+    "seconds",
+    "wait at most this long, in simulated time, for its end"
+   ],
+   [
+    "until",
+    "wait until it has printed this"
+   ]
+  ]
+ },
+ {
+  "name": "exec stop",
+  "about": "End that program, as Ctrl-C does",
+  "usage": "boardsim exec stop",
+  "arguments": []
+ },
+ {
+  "name": "board",
+  "about": "What is on the board: parts, plugs, programs, supplies, ports, screens, and what the library lacks",
+  "usage": "boardsim board [--full]",
+  "arguments": [
+   [
+    "full",
+    "everything there is, instead of the short form"
+   ]
+  ]
+ },
+ {
+  "name": "state",
+  "about": "How it is doing now: time, processors, supplies, LEDs, serial ports, findings",
+  "usage": "boardsim state [--full]",
+  "arguments": [
+   [
+    "full",
+    "everything there is, instead of the short form"
+   ]
+  ]
+ },
+ {
+  "name": "findings",
+  "about": "What is wrong, worst first",
+  "usage": "boardsim findings [--all] [--about ABOUT]",
+  "arguments": [
+   [
+    "all",
+    "small notes too"
+   ],
+   [
+    "about",
+    "only those that name this part or net"
+   ]
+  ]
+ },
+ {
+  "name": "part",
+  "about": "Everything about one part: state, settings, pins with nets and voltages, library entry",
+  "usage": "boardsim part PART",
+  "arguments": [
+   [
+    "part",
+    "reference of a part or plug, like U1"
+   ]
+  ]
+ },
+ {
+  "name": "nets",
+  "about": "List nets with their voltages",
+  "usage": "boardsim nets [--like LIKE]",
+  "arguments": [
+   [
+    "like",
+    "only those whose name contains this"
+   ]
+  ]
+ },
+ {
+  "name": "net",
+  "about": "One net: voltage and every pin on it",
+  "usage": "boardsim net NET",
+  "arguments": [
+   [
+    "net",
+    "a net, or a pin like U1.5"
+   ]
+  ]
+ },
+ {
+  "name": "measure",
+  "about": "Multimeter: voltage at a net, with the current at a pin, or everything about a part with its power and temperature",
+  "usage": "boardsim measure AT [--against AGAINST]",
+  "arguments": [
+   [
+    "at",
+    "a net, a pin like U1.5, or a part like U1"
+   ],
+   [
+    "against",
+    "the other probe, a net or pin; ground otherwise"
+   ]
+  ]
+ },
+ {
+  "name": "consumption",
+  "about": "Where the power goes: what supplies deliver, which parts take most and get warm, how long a battery lasts",
+  "usage": "boardsim consumption [--seconds SECONDS] [--full]",
+  "arguments": [
+   [
+    "seconds",
+    "average over this simulated time, 0.1 otherwise; with 0 no time passes"
+   ],
+   [
+    "full",
+    "everything there is, instead of the short form"
+   ]
+  ]
+ },
+ {
+  "name": "run",
+  "about": "Let time pass: for some seconds, or on and on",
+  "usage": "boardsim run [--seconds SECONDS]",
+  "arguments": [
+   [
+    "seconds",
+    "simulated time to run now; the answer comes afterwards"
+   ]
+  ]
+ },
+ {
+  "name": "pause",
+  "about": "Stop time",
+  "usage": "boardsim pause",
+  "arguments": []
+ },
+ {
+  "name": "step",
+  "about": "Let a short time pass while paused",
+  "usage": "boardsim step [--seconds SECONDS]",
+  "arguments": [
+   [
+    "seconds",
+    "0.001 otherwise"
+   ]
+  ]
+ },
+ {
+  "name": "speed",
+  "about": "How fast time passes while running",
+  "usage": "boardsim speed TO",
+  "arguments": [
+   [
+    "to",
+    "\"max\", or simulated seconds per second: 1 is real time"
+   ]
+  ]
+ },
+ {
+  "name": "reset",
+  "about": "Switch the board on again from the start, with its memories as loaded",
+  "usage": "boardsim reset",
+  "arguments": []
+ },
+ {
+  "name": "power",
+  "about": "Take all supplies away, give them back, or both one after the other; memories keep their contents",
+  "usage": "boardsim power TO",
+  "arguments": [
+   [
+    "to",
+    "what to do (on, off, cycle)"
+   ]
+  ]
+ },
+ {
+  "name": "settings",
+  "about": "What can be changed about parts: buttons, supplies, what sensors feel, plugs",
+  "usage": "boardsim settings [--part PART]",
+  "arguments": [
+   [
+    "part",
+    "only this part"
+   ]
+  ]
+ },
+ {
+  "name": "set",
+  "about": "Change a setting of a part",
+  "usage": "boardsim set PART KEY VALUE",
+  "arguments": [
+   [
+    "part",
+    "reference of a part or plug, like U1"
+   ],
+   [
+    "key",
+    "name from `settings`"
+   ],
+   [
+    "value",
+    "new value: a number, true, a text, [x, y, z]"
+   ]
+  ]
+ },
+ {
+  "name": "controls",
+  "about": "What a hand can do on the board: buttons, switches, knobs and plugs, with their state",
+  "usage": "boardsim controls",
+  "arguments": []
+ },
+ {
+  "name": "press",
+  "about": "Press a push button and let it go; says what changed meanwhile and afterwards",
+  "usage": "boardsim press PART [--ms MS] [--react REACT]",
+  "arguments": [
+   [
+    "part",
+    "reference of a part or plug, like U1"
+   ],
+   [
+    "ms",
+    "how long, in milliseconds; 100 otherwise"
+   ],
+   [
+    "react",
+    "milliseconds the board gets to react before the answer, 200 otherwise; with 0 no time passes"
+   ]
+  ]
+ },
+ {
+  "name": "hold",
+  "about": "Press a push button and keep it down until `release`, for example to press another one meanwhile",
+  "usage": "boardsim hold PART [--react REACT]",
+  "arguments": [
+   [
+    "part",
+    "reference of a part or plug, like U1"
+   ],
+   [
+    "react",
+    "milliseconds the board gets to react before the answer, 200 otherwise; with 0 no time passes"
+   ]
+  ]
+ },
+ {
+  "name": "release",
+  "about": "Let a held button go",
+  "usage": "boardsim release PART [--react REACT]",
+  "arguments": [
+   [
+    "part",
+    "reference of a part or plug, like U1"
+   ],
+   [
+    "react",
+    "milliseconds the board gets to react before the answer, 200 otherwise; with 0 no time passes"
+   ]
+  ]
+ },
+ {
+  "name": "switch",
+  "about": "Move a switch, jumper or knob, which stays there",
+  "usage": "boardsim switch PART [--position POSITION] [--react REACT]",
+  "arguments": [
+   [
+    "part",
+    "reference of a part or plug, like U1"
+   ],
+   [
+    "position",
+    "on or off, a number from `controls`, or 0 to 1 for a knob; the other position otherwise"
+   ],
+   [
+    "react",
+    "milliseconds the board gets to react before the answer, 200 otherwise; with 0 no time passes"
+   ]
+  ]
+ },
+ {
+  "name": "plug",
+  "about": "Put a cable, battery, card or module into its connector while the board runs; with `model`, something new",
+  "usage": "boardsim plug PART [--model MODEL] [--wires WIRES]... [--params PARAMS]... [--react REACT]",
+  "arguments": [
+   [
+    "part",
+    "the connector or the plug, from `controls`; for something new a name of its own, like CARD1"
+   ],
+   [
+    "model",
+    "something new: what it is; `plugs` lists the models. The board starts again with it"
+   ],
+   [
+    "wires",
+    "its contacts and where they go: {\"VBUS\": \"J1.A4\", \"GND\": [\"J1.A1\", \"J1.A12\"]}"
+   ],
+   [
+    "params",
+    "its figures, like {\"volts\": 5}"
+   ],
+   [
+    "react",
+    "milliseconds the board gets to react before the answer, 200 otherwise; with 0 no time passes"
+   ]
+  ]
+ },
+ {
+  "name": "unplug",
+  "about": "Pull a cable, battery, card or module out of its connector while the board runs",
+  "usage": "boardsim unplug PART [--react REACT]",
+  "arguments": [
+   [
+    "part",
+    "the connector or the plug, from `controls`"
+   ],
+   [
+    "react",
+    "milliseconds the board gets to react before the answer, 200 otherwise; with 0 no time passes"
+   ]
+  ]
+ },
+ {
+  "name": "plugs",
+  "about": "What is plugged in or fits, and what else there is to plug in",
+  "usage": "boardsim plugs",
+  "arguments": []
+ },
+ {
+  "name": "fault",
+  "about": "Break something, and switch the board on again with it",
+  "usage": "boardsim fault FAULT",
+  "arguments": [
+   [
+    "fault",
+    "like \"cut U2.1\" or \"short /SCL GND\""
+   ]
+  ]
+ },
+ {
+  "name": "faults",
+  "about": "What has been broken",
+  "usage": "boardsim faults",
+  "arguments": []
+ },
+ {
+  "name": "repair",
+  "about": "Undo a fault and switch the board on again",
+  "usage": "boardsim repair [--fault FAULT]",
+  "arguments": [
+   [
+    "fault",
+    "which one; all otherwise"
+   ]
+  ]
+ },
+ {
+  "name": "program",
+  "about": "Give a processor another program and switch the board on again",
+  "usage": "boardsim program PROCESSOR FILE [--into INTO] [--offset OFFSET] [--over OVER] [--pins PINS]...",
+  "arguments": [
+   [
+    "processor",
+    "its reference"
+   ],
+   [
+    "file",
+    "firmware or bitstream"
+   ],
+   [
+    "into",
+    "put it into this memory chip before power-on; as before if nothing is said here or at `over`, \"\" for none"
+   ],
+   [
+    "offset",
+    "bytes from the start of that chip"
+   ],
+   [
+    "over",
+    "load it through this USB chip after power-on"
+   ],
+   [
+    "pins",
+    "what the programming tool drives there: {\"cs\": \"ADBUS3\"}"
+   ]
+  ]
+ },
+ {
+  "name": "save",
+  "about": "Write a board file with everything that was plugged in, programmed, set and broken; `load` brings the board back with it",
+  "usage": "boardsim save FILE",
+  "arguments": [
+   [
+    "file",
+    "a new .toml file, or a folder for a board.toml; one that this command wrote is replaced"
+   ]
+  ]
+ },
+ {
+  "name": "memory",
+  "about": "Read a memory chip or card, or save it to a file",
+  "usage": "boardsim memory PART [--offset OFFSET] [--length LENGTH] [--file FILE]",
+  "arguments": [
+   [
+    "part",
+    "reference of a part or plug, like U1"
+   ],
+   [
+    "offset",
+    "first byte"
+   ],
+   [
+    "length",
+    "bytes to show, 256 otherwise"
+   ],
+   [
+    "file",
+    "write all of it here"
+   ]
+  ]
+ },
+ {
+  "name": "usb",
+  "about": "USB devices of the board that a computer sees, with their serial ports",
+  "usage": "boardsim usb",
+  "arguments": []
+ },
+ {
+  "name": "usb connect",
+  "about": "Plug the USB devices of the board into this computer, where every program finds them; the computer does not go to sleep meanwhile",
+  "usage": "boardsim usb connect",
+  "arguments": []
+ },
+ {
+  "name": "usb disconnect",
+  "about": "Take them out again; the serial ports are then for the commands here",
+  "usage": "boardsim usb disconnect",
+  "arguments": []
+ },
+ {
+  "name": "setup usb",
+  "about": "What an administrator has to allow once for `usb connect`, as commands to run; nothing is run",
+  "usage": "boardsim setup usb",
+  "arguments": []
+ },
+ {
+  "name": "serial list",
+  "about": "Serial ports of the board",
+  "usage": "boardsim serial list",
+  "arguments": []
+ },
+ {
+  "name": "serial read",
+  "about": "What a serial port received since the last read",
+  "usage": "boardsim serial read [--port PORT] [--seconds SECONDS] [--until UNTIL]",
+  "arguments": [
+   [
+    "port",
+    "which serial port: its number, or a part of its name; needed if several are open"
+   ],
+   [
+    "seconds",
+    "wait at most this long, in simulated time"
+   ],
+   [
+    "until",
+    "wait until this text has come"
+   ]
+  ]
+ },
+ {
+  "name": "serial write",
+  "about": "Send a line to the board",
+  "usage": "boardsim serial write TEXT [--port PORT] [--raw]",
+  "arguments": [
+   [
+    "text",
+    "a line end is added"
+   ],
+   [
+    "port",
+    "which serial port: its number, or a part of its name; needed if several are open"
+   ],
+   [
+    "raw",
+    "add no line end"
+   ]
+  ]
+ },
+ {
+  "name": "serial open",
+  "about": "Open a serial port, which can reset some boards, or change its speed",
+  "usage": "boardsim serial open [--port PORT] [--baud BAUD]",
+  "arguments": [
+   [
+    "port",
+    "which serial port: its number, or a part of its name; needed if several are open"
+   ],
+   [
+    "baud",
+    "115200 otherwise"
+   ]
+  ]
+ },
+ {
+  "name": "serial close",
+  "about": "Close a serial port",
+  "usage": "boardsim serial close [--port PORT]",
+  "arguments": [
+   [
+    "port",
+    "which serial port: its number, or a part of its name; needed if several are open"
+   ]
+  ]
+ },
+ {
+  "name": "capture",
+  "about": "Logic analyser: edges, frequencies and decoded bytes of nets",
+  "usage": "boardsim capture NETS... [--seconds SECONDS] [--file FILE] [--full]",
+  "arguments": [
+   [
+    "nets",
+    "nets or pins"
+   ],
+   [
+    "seconds",
+    "0.005 otherwise"
+   ],
+   [
+    "file",
+    "write a VCD file for PulseView or GTKWave"
+   ],
+   [
+    "full",
+    "everything there is, instead of the short form"
+   ]
+  ]
+ },
+ {
+  "name": "scope",
+  "about": "Oscilloscope: voltages of nets over time",
+  "usage": "boardsim scope NETS... [--seconds SECONDS] [--samples SAMPLES] [--full]",
+  "arguments": [
+   [
+    "nets",
+    "nets or pins"
+   ],
+   [
+    "seconds",
+    "0.01 otherwise"
+   ],
+   [
+    "samples",
+    "200 otherwise"
+   ],
+   [
+    "full",
+    "everything there is, instead of the short form"
+   ]
+  ]
+ },
+ {
+  "name": "screen",
+  "about": "Picture on a display or monitor",
+  "usage": "boardsim screen [--part PART] [--file FILE]",
+  "arguments": [
+   [
+    "part",
+    "which one, if there are several"
+   ],
+   [
+    "file",
+    "write a PNG file here; the picture itself comes back otherwise"
+   ]
+  ]
+ },
+ {
+  "name": "sound",
+  "about": "Listen to a speaker",
+  "usage": "boardsim sound [--part PART] [--seconds SECONDS] [--file FILE] [--data]",
+  "arguments": [
+   [
+    "part",
+    "which one, if there are several"
+   ],
+   [
+    "seconds",
+    "1 otherwise"
+   ],
+   [
+    "file",
+    "write a WAV file here"
+   ],
+   [
+    "data",
+    "give the recording itself, as a WAV file in base64"
+   ]
+  ]
+ },
+ {
+  "name": "config",
+  "about": "What is set in this program: everything, or one setting; with a value, sets it",
+  "usage": "boardsim config [--key KEY] [--value VALUE] [--reset]",
+  "arguments": [
+   [
+    "key",
+    "which one, like appearance.theme; all otherwise"
+   ],
+   [
+    "value",
+    "its new value"
+   ],
+   [
+    "reset",
+    "make it as usual again"
+   ]
+  ]
+ },
+ {
+  "name": "parts list",
+  "about": "Everything in the parts library",
+  "usage": "boardsim parts list [--category CATEGORY]",
+  "arguments": [
+   [
+    "category",
+    "only this one, like sensors"
+   ]
+  ]
+ },
+ {
+  "name": "parts search",
+  "about": "Find library entries by name, part number or description",
+  "usage": "boardsim parts search TEXT",
+  "arguments": [
+   [
+    "text",
+    "what to look for"
+   ]
+  ]
+ },
+ {
+  "name": "parts show",
+  "about": "One library entry: datasheet, figures, what is not simulated",
+  "usage": "boardsim parts show ENTRY",
+  "arguments": [
+   [
+    "entry",
+    "its name from `parts search`"
+   ]
+  ]
+ },
+ {
+  "name": "parts new",
+  "about": "Add a part: an entry made from its symbol on a board, and with a new name at `model` a crate that simulates it, with a working example",
+  "usage": "boardsim parts new [--part PART] [--board BOARD] [--model MODEL] [--example EXAMPLE] [--into INTO]",
+  "arguments": [
+   [
+    "part",
+    "reference of the part, like U3, or its symbol, like Sensor:TMP117"
+   ],
+   [
+    "board",
+    "the board that it is on, as for `load`"
+   ],
+   [
+    "model",
+    "what simulates it: one from `parts models`, or a new name"
+   ],
+   [
+    "example",
+    "for a new name: registers of one byte or 16-bit words on I2C, or any other part; by its pins otherwise (bytes, words, plain)"
+   ],
+   [
+    "into",
+    "the library folder that is meant; ~/.config/boardsim/library otherwise"
+   ]
+  ]
+ },
+ {
+  "name": "parts check",
+  "about": "Say what is wrong and what is missing in entries; compiles their models, runs their tests, and tries each part on a bench",
+  "usage": "boardsim parts check [--what WHAT]... [--into INTO]",
+  "arguments": [
+   [
+    "what",
+    "names of entries; all of your own otherwise"
+   ],
+   [
+    "into",
+    "the library folder that is meant; ~/.config/boardsim/library otherwise"
+   ]
+  ]
+ },
+ {
+  "name": "parts models",
+  "about": "What can simulate a part, with pins and the figures an entry has to give",
+  "usage": "boardsim parts models [--like LIKE]",
+  "arguments": [
+   [
+    "like",
+    "only those with this in their name; the others are shown by name only"
+   ]
+  ]
+ },
+ {
+  "name": "parts guide",
+  "about": "Short reference for whoever writes an entry, a model or its test: every key, what a chip can hear and do, the test bench",
+  "usage": "boardsim parts guide ABOUT",
+  "arguments": [
+   [
+    "about",
+    "which of them (entry, model, test)"
+   ]
+  ]
+ },
+ {
+  "name": "parts fetch",
+  "about": "Get datasheets from their links; one that is not the document an entry was written from is refused",
+  "usage": "boardsim parts fetch [--what WHAT]... [--file FILE] [--into INTO]",
+  "arguments": [
+   [
+    "what",
+    "names of entries; the whole library otherwise"
+   ],
+   [
+    "file",
+    "take this PDF, saved by hand, instead of the link; for one entry"
+   ],
+   [
+    "into",
+    "the library folder that is meant; ~/.config/boardsim/library otherwise"
+   ]
+  ]
+ },
+ {
+  "name": "parts verify",
+  "about": "Compare entries with their datasheets: document, page, quote and value; says what somebody has to check by eye",
+  "usage": "boardsim parts verify [--what WHAT]... [--full] [--into INTO]",
+  "arguments": [
+   [
+    "what",
+    "names of entries; the whole library otherwise"
+   ],
+   [
+    "full",
+    "everything there is, instead of the short form"
+   ],
+   [
+    "into",
+    "the library folder that is meant; ~/.config/boardsim/library otherwise"
+   ]
+  ]
+ },
+ {
+  "name": "parts build",
+  "about": "Compile the models of parts that have code of their own; a program that came ready built has them",
+  "usage": "boardsim parts build [--what WHAT]...",
+  "arguments": [
+   [
+    "what",
+    "only these: a model, or a library entry that uses it"
+   ]
+  ]
+ },
+ {
+  "name": "parts missing",
+  "about": "Parts of a board that the library does not have, or only roughly",
+  "usage": "boardsim parts missing BOARD",
+  "arguments": [
+   [
+    "board",
+    "a KiCad project: its folder, .kicad_pro, .kicad_sch, .kicad_pcb or exported .net; or a board.toml"
+   ]
+  ]
+ }
+]

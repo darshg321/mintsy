@@ -22,6 +22,7 @@ NC = ["NC*", "BP", "BYP"]
 
 [rules]
 dropout = { value = 0.25, page = 5, source = "characteristics chart, 3.0 V to 3.9 V, at 100 mA, typical", quote = "Vdif1 (mV) Vdif2 (mV) ... 75 350 250 680 200" }
+dropout_amps = { value = 0.1, page = 4, source = "electrical characteristics, current of Vdif2 above 1.8 V", quote = "VOUT(T)>1.8V, IOUT=100mA" }
 vin_min = { value = 1.8, page = 4, source = "electrical characteristics", quote = "Input Voltage VIN 1.8 - 6.0 V" }
 vin_max = { value = 6.0, page = 4, source = "electrical characteristics", quote = "Input Voltage VIN 1.8 - 6.0 V" }
 vin_abs = { value = 7.0, page = 3, source = "absolute maximum ratings", quote = "Input Voltage VIN -0.3 ~ 7.0 V" }
@@ -40,12 +41,14 @@ pads = { 1 = "GND", 2 = "OUT", 3 = "IN" }
 when = [{ id = ["XC6206P{volts<1.5}2MR*"] }]
 [match.rules]
 dropout = { value = 0.7, page = 5, source = "characteristics chart, 1.2 V, at 60 mA, typical", quote = "1.2 460 760 700 960" }
+dropout_amps = { value = 0.06, page = 4, source = "electrical characteristics, current of Vdif2 up to 1.8 V", quote = "VOUT(T)≦1.8V, IOUT=60mA" }
 amps_max = { value = 0.06, page = 5, source = "characteristics chart, 1.2 V to 1.5 V, maximum output current, at least", quote = "IOUTMAX (mA) ... 60" }
 
 [[match]]
 when = [{ id = ["XC6206P{volts<2}2MR*"] }]
 [match.rules]
 dropout = { value = 0.35, page = 5, source = "characteristics chart, 1.8 V, at 60 mA, typical", quote = "Vdif2 (mV) ... 350" }
+dropout_amps = { value = 0.06, page = 4, source = "electrical characteristics, current of Vdif2 up to 1.8 V", quote = "VOUT(T)≦1.8V, IOUT=60mA" }
 amps_max = { value = 0.08, page = 5, source = "characteristics chart, 1.6 V to 1.9 V, maximum output current, at least", quote = "IOUTMAX (mA) ... 80" }
 
 [[match]]

@@ -2,13 +2,27 @@
 //! never one that the same process plays: see `control::hold`.
 #![allow(clippy::unwrap_used)]
 use std::io::{ErrorKind, Read, Write};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 fn hold(path: &str) -> Child {
     let mut command = Command::new(env!("CARGO_BIN_EXE_boardsim"));
     command.args(["hold-port", path, "9600", "0", "0"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     command.spawn().unwrap()
+}
+/// A holder that does not end keeps its port: this must not take long.
+fn end(holder: &mut Child) -> ExitStatus {
+    let start = Instant::now();
+    loop {
+        if let Some(status) = holder.try_wait().unwrap() {
+            return status;
+        }
+        if start.elapsed() > Duration::from_secs(60) {
+            holder.kill().unwrap();
+            panic!("it does not end");
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
 }
 /// Reads from our end of the terminal, which never blocks, until this has come.
 fn expect(ours: &mut impl Read, wanted: &[u8]) {
@@ -42,7 +56,7 @@ fn it_carries_bytes_both_ways_and_ends_with_its_input() {
     expect(&mut terminal.ours, data);
 
     drop(input);
-    assert!(holder.wait().unwrap().success());
+    assert!(end(&mut holder).success());
 }
 
 #[test]
@@ -51,9 +65,12 @@ fn it_ends_when_nobody_listens_and_says_why_it_cannot_open() {
     let mut holder = hold(terminal.path.to_str().unwrap());
     let (_input, mut output) = (holder.stdin.take().unwrap(), holder.stdout.take().unwrap());
     output.read_exact(&mut [0]).unwrap();
-    drop(output);
+    // it has said what there is to say before the reader goes: no later write can tell it
     terminal.ours.write_all(b"for nobody").unwrap();
-    holder.wait().unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(holder.try_wait().unwrap().is_none());
+    drop(output);
+    assert!(end(&mut holder).success());
 
     let output = hold("/dev/ttyNotThere").wait_with_output().unwrap();
     assert!(!output.status.success() && output.stdout.is_empty());

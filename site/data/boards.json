@@ -1,0 +1,12 @@
+[
+  {"folder": "icebreaker", "picture": "board-icebreaker", "name": "iCEBreaker v1.0e", "by": "Piotr Esden-Tempski, 1BitSquared", "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+   "alt": "The iCEBreaker from above, green, with an FPGA standing on its corner in the middle and three buttons at the right.",
+   "about": "An FPGA board for learning: iCE40UP5K, FT2232H, flash memory.",
+   "runs": "Two example designs of its makers, loaded by the FPGA from the flash on the board. The stock iceprog writes and verifies them over USB, and a serial terminal gets its text back."},
+  {"folder": "icepi-zero", "picture": "board-icepi-zero", "name": "Icepi Zero v1.3", "by": "Cheng Yao", "licence": "Solderpad Hardware License v2.1",
+   "licence_url": "https://solderpad.org/licenses/SHL-2.1/", "when": "icepi",
+   "alt": "The Icepi Zero from above, a long narrow board with an FPGA, a memory chip and sockets along its lower edge.",
+   "about": "An FPGA board of the size of a Raspberry Pi Zero: ECP5, SDRAM, mini HDMI, microSD.",
+   "runs": "The maker's example design draws its picture on an HDMI monitor."}
+]
