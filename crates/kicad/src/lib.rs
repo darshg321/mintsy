@@ -16,6 +16,7 @@ mod pcb;
 mod saved;
 mod sch;
 mod sexpr;
+pub mod sheets;
 mod values;
 mod wiring;
 
@@ -26,6 +27,7 @@ pub use identify::{Coverage, Status};
 pub use library::{Entry, Kind, Library};
 pub use netlist::{Component, Netlist, Pin};
 pub use saved::{save, state};
+pub use sheets::{Schematic, draw_schematic};
 
 use anyhow::{Context, Result, bail};
 use board::{BoardSpec, Finding, PartSpec, Program, Severity};

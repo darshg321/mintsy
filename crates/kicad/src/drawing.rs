@@ -92,8 +92,8 @@ pub fn draw(pcb: &Path) -> Result<Drawing> {
 
 /// Writes a path.
 #[derive(Debug, Clone, Default)]
-struct Pen {
-    out: String,
+pub(crate) struct Pen {
+    pub out: String,
     origin: Point,
     /// Steps per millimetre.
     steps: f64,
@@ -103,6 +103,11 @@ struct Pen {
 }
 
 impl Pen {
+    /// For drawings that start at 0.
+    pub fn fine() -> Self {
+        Self::new([0.0, 0.0], FINE)
+    }
+
     fn new(origin: [f64; 2], rounding: f64) -> Self {
         let decimals = if rounding == FINE { 3 } else { 2 };
         Self { origin: Point::new(origin[0], origin[1]), steps: 1.0 / rounding, decimals, ..Self::default() }
@@ -181,7 +186,7 @@ impl Pen {
         self.at = None;
     }
 
-    fn line(&mut self, points: impl IntoIterator<Item = Point>, closed: bool) {
+    pub fn line(&mut self, points: impl IntoIterator<Item = Point>, closed: bool) {
         let mut points = points.into_iter();
         let Some(first) = points.next() else { return };
         self.move_to(first);
@@ -203,6 +208,27 @@ impl Pen {
         self.number(to.0 - from.0);
         self.number(to.1 - from.1);
         self.at = Some(to);
+    }
+
+    pub fn circle(&mut self, centre: Point, radius: f64) {
+        self.swollen(&[centre], radius);
+    }
+
+    /// From `start` through `mid` to `end`. It is written clockwise whichever way it goes.
+    pub fn arc(&mut self, start: Point, mid: Point, end: Point) {
+        let mut points = crate::geometry::arc(start, mid, end);
+        let turn = (mid.x - start.x) * (end.y - mid.y) - (mid.y - start.y) * (end.x - mid.x);
+        if points.len() < 4 || turn.abs() < 1e-9 {
+            return self.line([start, mid, end], false);
+        }
+        let sides = [(start, mid), (mid, end), (end, start)].map(|(a, b)| (a.x - b.x).hypot(a.y - b.y));
+        let radius = sides[0] * sides[1] * sides[2] / (2.0 * turn.abs());
+        if turn < 0.0 {
+            points.reverse();
+        }
+        self.move_to(points[0]);
+        self.arc_to(radius, points[points.len() / 2]);
+        self.arc_to(radius, points[points.len() - 1]);
     }
 
     /// An area with everything nearer than `radius` to it: a pad with round corners, an oval, a circle.
@@ -245,6 +271,49 @@ impl Pen {
         self.arc_to(radius, a.offset(Point::new((b.y - a.y) / length * radius, (a.x - b.x) / length * radius)));
         self.close();
     }
+}
+
+/// The straight lines of a path that `Pen` wrote.
+pub(crate) fn straight_pieces(path: &str) -> impl Iterator<Item = [Point; 2]> {
+    let mut rest = path;
+    let mut at = Point::new(0.0, 0.0);
+    std::iter::from_fn(move || {
+        loop {
+            let command = rest.chars().next()?;
+            let end = rest[1..].find(|c: char| c.is_ascii_alphabetic()).map_or(rest.len(), |end| end + 1);
+            let mut numbers = numbers(&rest[1..end]);
+            rest = &rest[end..];
+            let from = at;
+            let mut next = || numbers.next().unwrap_or(0.0);
+            match command {
+                'M' => at = Point::new(next(), next()),
+                'h' => at.x += next(),
+                'v' => at.y += next(),
+                'l' => at = at.offset(Point::new(next(), next())),
+                'a' => at = at.offset(Point::new(numbers.nth(5).unwrap_or(0.0), numbers.next().unwrap_or(0.0))),
+                _ => {}
+            }
+            if matches!(command, 'h' | 'v' | 'l') {
+                return Some([from, at]);
+            }
+        }
+    })
+}
+
+/// ".5-1.25 3" are three numbers.
+fn numbers(text: &str) -> impl Iterator<Item = f64> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        rest = rest.trim_start();
+        let mut dots = 0;
+        let end = rest.char_indices().position(|(at, c)| {
+            dots += usize::from(c == '.');
+            !(c.is_ascii_digit() || c == '.' && dots < 2 || c == '-' && at == 0)
+        });
+        let (number, after) = rest.split_at(end.unwrap_or(rest.len()));
+        rest = after;
+        number.parse().ok()
+    })
 }
 
 fn cross(a: Point, b: Point) -> f64 {
@@ -539,9 +608,12 @@ impl<'a> Painter<'a> {
         let degrees = if !is_free && turned > 90.0 && turned <= 270.0 { turned - 180.0 } else { turned };
         let mirrored = words.contains(&"mirror");
         let on_board = Place { at: place.apply(own.at), degrees };
-        let strokes = font::write(&shown, (size(1), size(0)), (side("left", "right"), side("top", "bottom")));
+        let pen = thickness.unwrap_or(size(0) / 8.0);
+        let side = (side("left", "right"), side("top", "bottom"));
+        let italic = font.and_then(|font| font.flag("italic")) == Some(true);
+        let strokes = font::write(&shown, font::Style { size: (size(1), size(0)), side, italic, pen });
         let flip = |p: Point| on_board.apply(Point::new(if mirrored { -p.x } else { p.x }, p.y));
-        (strokes.into_iter().map(|stroke| stroke.into_iter().map(flip).collect()).collect(), thickness.unwrap_or(size(0) / 8.0))
+        (strokes.into_iter().map(|stroke| stroke.into_iter().map(flip).collect()).collect(), pen)
     }
 
     fn variable(&self, name: &str, part: Option<Node<'a>>) -> Option<String> {
