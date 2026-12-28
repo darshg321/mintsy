@@ -58,7 +58,9 @@ fn run(project: &Project, commands: Option<&Path>) -> Result<(), String> {
         project::disk::copy_folder(&kept, &project.folder().join(bring::COPPER))?;
     }
     // it was not the visitor who ran it
-    let _ = std::fs::remove_dir_all(project.folder().join("runs"));
+    for folder in ["runs", "recordings"] {
+        let _ = std::fs::remove_dir_all(project.folder().join(folder));
+    }
     Ok(())
 }
 

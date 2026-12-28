@@ -112,6 +112,20 @@ try {
     await picture("7-review");
   });
 
+  if (fs.existsSync(path.join(folder, "examples/pico.zip"))) await step("Python is typed into a board", async () => {
+    await browser.open(`${site.address}?python#pico`);
+    await browser.until("globalThis.boardsim?.about().board === 'pico'", 40);
+    await browser.until("boardsim.about().parts.DS1.state.lit_pixels > 1000", 60);
+    const before = await lights();
+    // the line at the bottom, which the example has open
+    await browser.click(600, 724);
+    await browser.pause(700);
+    await browser.type('say("I am a Pico")');
+    await browser.key("Enter", { number: 13 });
+    await browser.until(`JSON.stringify(boardsim.about().parts.DS1) !== ${JSON.stringify(before)}`, 40);
+    await picture("9-python");
+  });
+
   await step("projects are there after the page was loaded again", async () => {
     await browser.pause(1500);
     await browser.open(site.address + "?again");

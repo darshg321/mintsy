@@ -12,6 +12,7 @@ leds = [Pin(number, Pin.OUT) for number in range(10, 16)]
 knob = ADC(26)
 left, right = Pin(16, Pin.IN, Pin.PULL_UP), Pin(17, Pin.IN, Pin.PULL_UP)
 words = ""
+drawn = None
 
 
 def lights(count):
@@ -27,7 +28,12 @@ def say(text):
 
 
 def draw(_=None):
+    global drawn
     look = (knob.read_u16() - 32768) * 11 // 32768
+    now = look, left.value(), right.value(), words
+    if now == drawn:
+        return
+    drawn = now
     screen.fill(0)
     for x, button in (38, left), (90, right):
         if button.value():
