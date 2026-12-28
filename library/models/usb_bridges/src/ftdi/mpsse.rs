@@ -29,7 +29,7 @@ const MODE_SELECT: usize = 3;
 const GPIOL1: usize = 5;
 const GPIOL3: usize = 7;
 
-/// In front of an unknown command that is sent back, AN_108 section 3.1.
+/// In front of an unknown command that is sent back, `AN_108` section 3.1.
 const BAD_COMMAND: u8 = 0xFA;
 
 /// FT2232H datasheet, table 4.3, t4: data moves 1 to 7.15 ns after the clock edge.
