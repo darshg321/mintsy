@@ -57,6 +57,24 @@ impl Bench {
     fn rails(&mut self) -> Vec<(String, f64)> {
         self.volts(|capacitors| capacitors > 1).into_iter().map(|(net, volts)| (net.to_owned(), volts)).collect()
     }
+    /// Sources and the biggest consumers: milliamperes at their highest voltage, averaged over a second.
+    fn consumption(&mut self) -> String {
+        let mut sums = vec![(0.0, 0.0); self.spec.parts.len()];
+        for _ in 0..50 {
+            self.run(20);
+            let meter = self.machine.board().meter();
+            for (part, sum) in self.spec.parts.iter().zip(&mut sums) {
+                let reading = meter.read(&part.reference).unwrap();
+                let top = reading.pins.iter().max_by(|a, b| a.volts.unwrap_or(0.0).total_cmp(&b.volts.unwrap_or(0.0)));
+                *sum = (sum.0 + reading.watts * 20.0, sum.1 + top.map_or(0.0, |pin| pin.amps) * 20.0);
+            }
+        }
+        let mut lines: Vec<_> = self.spec.parts.iter().zip(sums).collect();
+        lines.sort_by(|a, b| b.1.0.abs().total_cmp(&a.1.0.abs()));
+        let lines =
+            lines.iter().take(14).map(|(part, (mw, ma))| format!("{} {} {mw:.1} mW {ma:.2} mA", part.reference, part.value));
+        lines.collect::<Vec<_>>().join("; ")
+    }
     fn restless(&mut self) -> Vec<String> {
         let findings = self.machine.board().findings();
         findings.iter().map(|finding| finding.message.clone()).filter(|message| message.contains("not settle")).collect()
@@ -102,6 +120,7 @@ fn pull_and_put_back(name: &str, project: &str) {
         let what = alone.map_or("everything back".to_owned(), |alone| format!("{alone} alone"));
         check_currents(&bench.spec, bench.machine.board(), &what);
         println!("{name}, {what}: {:.3?}", bench.rails());
+        println!("{}", bench.consumption());
         assert_eq!(bench.restless(), Vec::<String>::new());
     }
     for ((net, was), (_, is)) in before.iter().zip(bench.rails()) {
