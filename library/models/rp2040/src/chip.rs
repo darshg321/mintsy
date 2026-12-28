@@ -61,6 +61,8 @@ pub struct Rp2040 {
     held: Held,
     /// In DORMANT, and since when.
     dormant: bool,
+    /// The end of the last turn, up to which both cores have run.
+    turned: Cycles,
     supplies: Vec<PinId>,
     grounds: Vec<PinId>,
     core_supplies: Vec<PinId>,
@@ -146,6 +148,7 @@ impl Rp2040 {
             soc,
             held: Held::NoPower,
             dormant: false,
+            turned: 0,
             supplies: all("IOVDD"),
             grounds: all("GND"),
             core_supplies: all("DVDD"),
@@ -268,7 +271,8 @@ impl Rp2040 {
         for (index, core) in self.cores.iter_mut().enumerate() {
             let Some(core) = core else { continue };
             core.cpu.set_reference(soc.reference.max(1), 0);
-            if off[index] || core.cpu.cycles() < start {
+            // The last access of the turn before may have been a cycle or two after its end; that costs the other core nothing.
+            if off[index] || core.cpu.cycles() < self.turned {
                 core.cpu.stall(start);
             }
             asleep[index] |= core.cpu.is_waiting() && soc.events[index].is_none();
@@ -304,6 +308,7 @@ impl Rp2040 {
         }
         self.cores[first] = Some(runner);
         soc.sync(&mut self.mem, reached);
+        self.turned = reached;
         soc.line.follow(soc.now);
     }
 
@@ -534,3 +539,7 @@ impl Processor for Rp2040 {
         Some(self.soc.usb.at(now))
     }
 }
+
+#[cfg(test)]
+#[path = "chip_tests.rs"]
+mod tests;

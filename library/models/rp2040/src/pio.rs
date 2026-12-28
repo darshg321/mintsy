@@ -732,6 +732,10 @@ pub(crate) struct Rhythm {
 }
 
 impl Pio {
+    #[cfg(test)]
+    pub fn set_plain(&mut self, plain: bool) {
+        self.plain = plain;
+    }
     pub fn rhythm(&self, now: Cycles) -> Rhythm {
         let machines = self.machines.each_ref().map(|machine| Beat::of(machine, now));
         Rhythm { machines, pins: (self.out, self.oe), flags: self.flags, debug: self.debug }

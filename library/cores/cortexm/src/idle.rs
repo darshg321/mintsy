@@ -45,6 +45,8 @@ struct State {
 pub(crate) struct Idle {
     /// It is being watched.
     active: bool,
+    /// Nobody is to watch it.
+    pub is_off: bool,
     /// The last round changed nothing.
     pub idling: bool,
     failures: u32,
@@ -70,7 +72,7 @@ pub(crate) struct Idle {
 impl Idle {
     /// True if the core should be watched.
     pub fn is_due(&self, now: Cycles) -> bool {
-        self.active || now >= self.retry_at
+        !self.is_off && (self.active || now >= self.retry_at)
     }
 
     /// The instruction that was announced last is not executed yet.

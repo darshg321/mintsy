@@ -250,6 +250,12 @@ impl<A: Arch> Cpu<A> {
         self.check_exceptions = true;
     }
 
+    /// Executes every instruction of every loop from now on, to compare with.
+    pub fn set_plain(&mut self, plain: bool) {
+        self.idle = Idle::default();
+        self.idle.is_off = plain;
+    }
+
     /// The core goes round in a loop that changes nothing, as far as was seen.
     pub fn is_idling(&self) -> bool {
         self.idle.idling
