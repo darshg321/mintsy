@@ -452,3 +452,12 @@ fn an_led_has_the_colour_that_its_value_or_symbol_names() {
     assert_eq!(color("RED/GREEN", "Device:LED"), None, "it does not say which");
     assert_eq!(color("KT-0603REDUCED", "Device:LED"), None, "part of another word");
 }
+
+/// Y1 of an Arduino Nano. It oscillates between its outer pads; the one in the middle is ground.
+#[test]
+fn a_resonator_with_three_legs_is_a_crystal() {
+    let pads: Pads = &[("1", "1", "/XTAL1"), ("2", "2", "GND"), ("3", "3", "/XTAL2")];
+    let found = identified(&part("Y1", "16MHz", "own:Resonator", "own:CSTCE16M0V53", pads)).part.unwrap();
+    let roles: Vec<&str> = found.pins.iter().map(|pin| pin.name.as_str()).collect();
+    assert_eq!((found.model.as_str(), found.param_f64("hz", 0.0), roles), ("Crystal", 16e6, vec!["OSC1", "GND", "OSC2"]));
+}
