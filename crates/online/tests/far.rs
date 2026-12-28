@@ -127,7 +127,20 @@ fn a_review_of_a_project_is_for_another_worker() {
     let head = &aside[0].head;
     assert_eq!((&head["ask"], &head["arguments"]["full"]), (&json!(77), &json!(true)));
     assert_eq!(head["arguments"]["board"].as_str().map(Path::new), Some(folder.as_path()));
+    // one that is only for a running board brings the order to switch it on
+    page.far.order(Parcel::new(json!({ "ask": 78, "command": "compare", "arguments": { "ms": 20 } })));
+    let both = page.far.aside(&[]);
+    assert_eq!(both.iter().map(|order| order.head["command"].as_str().unwrap()).collect::<Vec<_>>(), ["load", "compare"]);
     page.ask("stop", json!({})).unwrap();
+    let mut third = Page::new();
+    both.into_iter().for_each(|order| third.far.order(order));
+    let compared = (0..1000).find_map(|_| {
+        third.far.turn(Duration::from_millis(5));
+        third.far.take().into_iter().find(|answer| answer.head["is"] == "answer" && answer.head["number"] == 78)
+    });
+    let compared = compared.unwrap();
+    assert!(compared.head["result"].is_object(), "{}", compared.head["error"]);
+    third.ask("stop", json!({})).unwrap();
     // the other one has the files and only this order
     let mut other = Page::new();
     other.far.order(aside.into_iter().next().unwrap());

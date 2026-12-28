@@ -6,6 +6,7 @@
 //! is built again, after its first "live"), "gone" (no board any more), "trouble", and files that the program has written.
 use crate::bring;
 use crate::zip::{self, Packed};
+use control::commands::{Does, find};
 use control::file;
 use control::parcel::{Parcel, Teller};
 use control::{Asked, Desk, Keep, Live, turn};
@@ -17,7 +18,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 
 /// These take seconds in which the board would stand still. So another worker does them, with a copy of the files: it switches the
 /// same project on for a moment.
-const LONG: &[&str] = &["review"];
+const LONG: &[&str] = &["review", "compare"];
 
 pub struct Far {
     desk: Arc<Desk>,
@@ -66,7 +67,13 @@ impl Far {
             let is_long = head["command"].as_str().is_some_and(|name| LONG.contains(&name)) && !given.contains_key("board");
             if let Some(project) = is_long.then(|| self.project()).flatten() {
                 let mut order = parcel;
-                order.head["arguments"]["board"] = project;
+                let command = order.head["command"].as_str().and_then(find);
+                if command.is_some_and(|command| matches!(command.does, Does::Either(..))) {
+                    order.head["arguments"]["board"] = project;
+                } else {
+                    // it is about a board that runs, so there has to be one
+                    self.aside.push(Parcel::new(json!({ "ask": 0, "command": "load", "arguments": { "board": project } })));
+                }
                 return self.aside.push(order);
             }
             match self.desk.ask(head["command"].as_str().unwrap_or_default(), given) {

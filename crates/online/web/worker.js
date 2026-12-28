@@ -66,10 +66,23 @@ function go() {
 
 /** One order for a worker of its own: it gets the files, answers, and tells what it has written. */
 function do_aside(messages) {
-  attempt(() => messages.forEach(message => simulation.order(message)));
-  if (!simulation) return;
+  const { ask } = unpack(messages.at(-1)).head;
+  const is_answer = message => {
+    const { head } = unpack(message);
+    return head.is === "answer" && head.number === ask;
+  };
+  const answer = attempt(() => {
+    messages.forEach(message => simulation.order(message));
+    for (;;) {
+      const answer = simulation.take().find(is_answer);
+      if (answer) return answer;
+      if (simulation.turn(50) === undefined) return pack({ is: "answer", number: ask, error: "the board does not start" });
+    }
+  });
+  if (!answer) return;
+  // of the board that was on for this the page need not know
   send(simulation.files());
-  send(simulation.take());
+  send([answer]);
   say({ done: true });
 }
 
