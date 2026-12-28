@@ -401,11 +401,14 @@ impl Device for Tft {
         self.light_switch = io.pin("BL").filter(|pin| io.is_soldered(*pin));
         if let (Some(anode), Some(cathode)) = (io.pin("LEDA"), io.pin("LEDK")) {
             self.light = Some((anode, cathode, io.branch(anode, cathode)));
+            io.watch_volts(anode);
+            io.watch_volts(cathode);
         }
     }
     fn reset(&mut self, io: &mut Io) {
         self.held_in_reset = self.reset_pin.is_some_and(|pin| io.level(pin) == Level::Low);
         self.frame_due = false;
+        self.settle_light(io);
         self.initialize(io);
     }
     fn power_off(&mut self, _io: &mut Io) {

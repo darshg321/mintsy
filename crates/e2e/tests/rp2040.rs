@@ -264,36 +264,38 @@ fn micropython_answers() {
 }
 
 /// Programs of the pico-examples, by what they print on UART0 (GPIO0) when everything they check is right.
-const EXAMPLES: &[(&str, u64, &str)] = &[
-    ("hello_world/serial/hello_serial.elf", 200, "Hello, world!\r\n"),
-    ("divider/hello_divider.elf", 200, "123456/-321 = -384 remainder 192"),
+const EXAMPLES: &[(&str, &str)] = &[
+    ("hello_world/serial/hello_serial.elf", "Hello, world!\r\n"),
+    ("divider/hello_divider.elf", "123456/-321 = -384 remainder 192"),
     (
         "interp/hello_interp/hello_interp.elf",
-        300,
         "Affine Texture mapping (with texture wrap):\r\n0x00\r\n0x00\r\n0x01\r\n0x01\r\n0x12\r\n0x12\r\n0x13\r\n0x23",
     ),
-    ("dma/hello_dma/hello_dma.elf", 200, "Hello, world! (from DMA)"),
-    ("dma/control_blocks/dma_control_blocks.elf", 200, "DMA finished."),
-    ("dma/sniff_crc/sniff_crc.elf", 200, "CRC32 check is good"),
-    ("multicore/multicore_runner_queue/multicore_runner_queue.elf", 300, "Factorial 10 is 3628800\r\nFibonacci 10 is 55"),
-    ("multicore/multicore_fifo_irqs/multicore_fifo_irqs.elf", 200, "core 0 got 123, core 1 got 321!"),
-    ("pio/spi/pio_spi_loopback.elf", 300, "CPHA = 1, CPOL = 1"),
-    ("pio/addition/pio_addition.elf", 200, " = "),
-    ("pio/uart_rx/pio_uart_rx.elf", 300, "Starting PIO UART RX example"),
-    ("system/narrow_io_write/narrow_io_write.elf", 200, "Should be 0xf00df00d: 0xf00df00d"),
-    ("clocks/hello_resus/hello_resus.elf", 300, "Resus event fired"),
-    ("watchdog/hello_watchdog/hello_watchdog.elf", 1000, "Rebooted by Watchdog!"),
-    ("flash/program/flash_program.elf", 700, "Programming successful!"),
-    ("flash/ssi_dma/flash_ssi_dma.elf", 200, "Data check ok"),
-    ("flash/xip_stream/flash_xip_stream.elf", 600, "Data check OK"),
-    ("rtc/hello_rtc/hello_rtc.elf", 200, "Hello RTC!"),
-    ("timer/hello_timer/hello_timer.elf", 200, "Hello Timer!"),
+    ("dma/hello_dma/hello_dma.elf", "Hello, world! (from DMA)"),
+    ("dma/control_blocks/dma_control_blocks.elf", "DMA finished."),
+    ("dma/sniff_crc/sniff_crc.elf", "CRC32 check is good"),
+    ("multicore/multicore_runner_queue/multicore_runner_queue.elf", "Factorial 10 is 3628800\r\nFibonacci 10 is 55"),
+    ("multicore/multicore_fifo_irqs/multicore_fifo_irqs.elf", "core 0 got 123, core 1 got 321!"),
+    ("pio/spi/pio_spi_loopback.elf", "CPHA = 1, CPOL = 1"),
+    ("pio/addition/pio_addition.elf", " = "),
+    ("pio/uart_rx/pio_uart_rx.elf", "Starting PIO UART RX example"),
+    ("system/narrow_io_write/narrow_io_write.elf", "Should be 0xf00df00d: 0xf00df00d"),
+    ("clocks/hello_resus/hello_resus.elf", "Resus event fired"),
+    ("watchdog/hello_watchdog/hello_watchdog.elf", "Rebooted by Watchdog!"),
+    ("flash/program/flash_program.elf", "Programming successful!"),
+    ("flash/ssi_dma/flash_ssi_dma.elf", "Data check ok"),
+    ("flash/xip_stream/flash_xip_stream.elf", "Data check OK"),
+    ("rtc/hello_rtc/hello_rtc.elf", "Hello RTC!"),
+    ("timer/hello_timer/hello_timer.elf", "Hello Timer!"),
 ];
+
+/// All of them are done long before. How long each takes is a matter of its serial port: `flash_xip_stream` prints 9 kB at 115200 baud.
+const PATIENCE: Ns = 10 * SECOND;
 
 #[test]
 fn official_examples_say_what_they_should() {
     let mut wrong = Vec::new();
-    for (name, ms, expected) in EXAMPLES {
+    for (name, expected) in EXAMPLES {
         let Some(file) = program(&format!("examples/{name}")) else { return };
         let mut spec = board("SS");
         // somebody listens at the UART
@@ -308,10 +310,18 @@ fn official_examples_say_what_they_should() {
         machine.board().set("SW2", "closed", &json!(true)).unwrap();
         machine.run_for(500 * MS).unwrap();
         machine.board().set("SW2", "closed", &json!(false)).unwrap();
-        machine.run_for(ms * MS).unwrap_or_default(); // some end in a breakpoint
-        let heard = machine.serial("U9", 0, |port| String::from_utf8_lossy(&port.take()).into_owned()).unwrap();
+        let mut heard = String::new();
+        let start = machine.now();
+        while !heard.contains(expected) && machine.now() - start < PATIENCE {
+            let goes_on = machine.run_for(10 * MS).is_ok(); // some end in a breakpoint
+            heard += &machine.serial("U9", 0, |port| String::from_utf8_lossy(&port.take()).into_owned()).unwrap();
+            if !goes_on {
+                break;
+            }
+        }
         if !heard.contains(expected) {
-            wrong.push(format!("{name} said: {}", &heard[..heard.len().min(300)]));
+            let end = heard.len().saturating_sub(300);
+            wrong.push(format!("{name} said at last: {}", heard.get(end..).unwrap_or(&heard)));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
