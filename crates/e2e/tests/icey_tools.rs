@@ -183,7 +183,6 @@ fn a_design_talks_to_the_computer() {
 
 /// The serial side of the USB chip rests on the wires of the flash, and gives way to the FPGA.
 #[test]
-#[ignore = "needs outputs that saturate when they fight, which are not on main yet"]
 fn a_design_reads_the_flash_beside_the_usb_chip() {
     let Some(project) = project() else { return };
     let Some(uart) = project.build("uart_flash") else { return };
