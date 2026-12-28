@@ -83,6 +83,41 @@ fn part_numbers_lead_to_their_entry() {
     }
 }
 
+/// The shortcut must give what trying everything gives.
+#[test]
+fn no_way_is_overlooked() {
+    let library = Library::built_in().unwrap();
+    let mut texts: Vec<&str> = library.heads().flat_map(|head| &head.parts).map(String::as_str).collect();
+    texts.extend([
+        "",
+        "?",
+        "10k",
+        "Crystal_16MHz",
+        "OLED 128x64",
+        "sn74hc595pw",
+        "74LVC1G08",
+        "CD4017",
+        "x",
+        "SSD1306",
+        "ams1117-3.3",
+    ]);
+    let fits = |way: &Way, text: &str| {
+        library.when(way).iter().any(|c| {
+            let by_logic = logic::matches(&c.logic, text).is_some();
+            by_logic || c.logic.is_empty() && (c.id.is_empty() || c.id.iter().any(|p| pattern::matches(p, text).is_some()))
+        })
+    };
+    let mut tried = 0;
+    for text in &texts {
+        let ways: Vec<_> = library.ways([*text].into_iter()).map(|way| (way.item, way.number)).collect();
+        let all = library.ways.iter().filter(|way| fits(way, text)).map(|way| (way.item, way.number));
+        let short = library.ways([*text].into_iter()).filter(|way| fits(way, text)).map(|way| (way.item, way.number));
+        assert_eq!(short.collect::<Vec<_>>(), all.collect::<Vec<_>>(), "{text}");
+        tried += ways.len();
+    }
+    assert!(tried < texts.len() * library.ways.len() / 3, "{tried} of {}", texts.len() * library.ways.len());
+}
+
 #[test]
 fn mistakes_are_explained_with_file_line_and_field() {
     assert!(read_text(GOOD).is_ok());
@@ -176,7 +211,7 @@ fn a_mistake_is_kept_with_its_entry() {
         assert!(problem("loose").message.contains("b/loose/part.toml"), "{}", problem("loose"));
         assert_eq!(library.problems().count(), 4);
         // it still says which part it is for
-        let way = library.ways().iter().find(|way| library.head_of(way).id == "ams1117").unwrap();
+        let way = library.ways(["AMS1117-3.3"].into_iter()).find(|way| library.head_of(way).id == "ams1117").unwrap();
         assert_eq!(library.when(way)[0].id, ["AMS1117-3.3*"]);
         assert!(library.rule(way).is_err());
     }

@@ -8,6 +8,7 @@
 mod check;
 mod entry;
 mod figures;
+mod finder;
 mod head;
 pub mod logic;
 pub mod models;
@@ -30,6 +31,7 @@ pub struct Library {
     items: Vec<Item>,
     /// Every `[[match]]` of every entry. The first one that fits wins, so real parts come before generic symbols.
     ways: Vec<Way>,
+    finder: finder::Finder,
 }
 
 #[derive(Debug)]
@@ -97,8 +99,12 @@ impl Library {
         let mut order: Vec<usize> = (0..heads.len()).collect();
         order.sort_by_key(|index| (heads[*index].rank, !heads[*index].user, *index));
         let ways = |item: usize| (0..heads[item].when.len()).map(move |number| Way { item, number, rule: OnceLock::new() });
-        let ways = order.into_iter().flat_map(ways).collect();
-        Self { ways, items: heads.into_iter().map(|head| Item { head, entry: OnceLock::new() }).collect() }
+        let ways: Vec<Way> = order.into_iter().flat_map(ways).collect();
+        let mut finder = finder::Finder::default();
+        for (number, way) in ways.iter().enumerate() {
+            finder.add(number, &heads[way.item].when[way.number]);
+        }
+        Self { ways, finder, items: heads.into_iter().map(|head| Item { head, entry: OnceLock::new() }).collect() }
     }
 
     /// Everything there is, sorted by category and id.
@@ -132,9 +138,9 @@ impl Library {
         self.full(index).ok()
     }
 
-    /// What to try on a component, in this order.
-    pub fn ways(&self) -> &[Way] {
-        &self.ways
+    /// What to try on a component, in this order. `texts` are those that may hold its part number.
+    pub fn ways<'a>(&self, texts: impl Iterator<Item = &'a str>) -> impl Iterator<Item = &Way> {
+        self.finder.candidates(texts).into_iter().map(|number| &self.ways[number])
     }
     /// Any one of these must fit.
     pub fn when(&self, way: &Way) -> &[Condition] {

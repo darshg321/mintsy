@@ -54,7 +54,7 @@ pub fn identify(library: &Library, component: &Component) -> Identified {
         return without_part(component, Status::NotFitted, Kind::Chip, "marked do not populate");
     }
     let mut near_miss = None;
-    for way in library.ways() {
+    for way in library.ways(ids(component)) {
         let Some(captures) = library.when(way).iter().find_map(|condition| fits(condition, component)) else { continue };
         let entry = &library.head_of(way).id;
         let rule = match library.rule(way) {
