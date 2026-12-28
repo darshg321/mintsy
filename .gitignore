@@ -7,5 +7,6 @@
 /library/datasheets
 /library/.index.json
 /boards/*/build
+/crates/e2e/sketches/*/build
 # compiled models
 library/.built/

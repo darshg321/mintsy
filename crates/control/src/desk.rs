@@ -107,7 +107,8 @@ impl Desk {
         self.count(); // forgets boards that have ended
         match (command.does, command.name) {
             (Does::Alone(action), _) => action(&args),
-            (Does::Board(_), _) => self.on_current(command, &given),
+            (Does::Either(action, _), _) if args.text("board").is_some() => action(&args),
+            (Does::Board(_) | Does::Either(..), _) => self.on_current(command, &given),
             (Does::Desk, "load") => self.load(&args, given),
             (Does::Desk, "sessions") => Ok(self.sessions()),
             (Does::Desk, "use") => {

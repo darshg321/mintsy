@@ -7,6 +7,7 @@ use std::fmt;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, PoisonError};
 
 /// Modules of other versions of this program that are kept: whoever works on it goes back and forth.
 const VERSIONS_KEPT: usize = 4;
@@ -39,14 +40,26 @@ impl fmt::Display for BuildError {
     }
 }
 
-/// How far a build has come. `done` counts models, `now` is the crate that has just been finished.
-#[derive(Debug, Clone, Copy)]
-pub struct Progress<'a> {
+/// How far a build has come.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Progress {
+    /// Models that are finished, of `total`.
     pub done: usize,
-    pub of: usize,
-    pub now: &'a str,
+    pub total: usize,
+    /// The crate that has just been finished.
+    pub now: String,
 }
-pub type Watch<'a> = &'a mut dyn FnMut(Progress);
+pub type Watch<'a> = &'a mut dyn FnMut(&Progress);
+
+static PROGRESS: Mutex<Option<Progress>> = Mutex::new(None);
+
+/// How far compiling is, for whoever waits for it on another thread. `None`: nothing is being compiled.
+pub fn progress() -> Option<Progress> {
+    PROGRESS.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+fn tell(progress: Option<Progress>) {
+    *PROGRESS.lock().unwrap_or_else(PoisonError::into_inner) = progress;
+}
 
 /// What became of one crate.
 #[derive(Debug)]
@@ -81,7 +94,8 @@ pub fn build(sources: &[Source], watch: Watch) -> Vec<Built> {
             return built;
         }
     };
-    let of = waiting.len();
+    let mut progress = Progress { total: waiting.len(), ..Progress::default() };
+    tell(Some(progress.clone()));
     // one call for all that lie in the same place and want no optimisation across crates, one call for each of the others
     let mut calls: Vec<Vec<Job>> = Vec::new();
     for job in waiting {
@@ -93,15 +107,17 @@ pub fn build(sources: &[Source], watch: Watch) -> Vec<Built> {
             None => calls.push(vec![job]),
         }
     }
-    let mut done = 0;
     for call in calls {
         let results = toolchain.compile(&call, &mut |name, finished| {
-            done += usize::from(finished);
-            watch(Progress { done, of, now: name });
+            progress.done += usize::from(finished);
+            name.clone_into(&mut progress.now);
+            tell(Some(progress.clone()));
+            watch(&progress);
         });
         built.extend(call.iter().zip(results).map(|(job, result)| Built { name: job.source.name.clone(), result, new: true }));
     }
     let mut sums = Sums::default();
+    tell(None);
     sources.iter().for_each(|source| tidy(source, &source.file_by(&mut sums)));
     built
 }

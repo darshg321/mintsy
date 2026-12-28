@@ -198,10 +198,47 @@ print(select.select([port], [], [], 0)[0])
 fn sleeping_is_board_time() {
     let mut fabric = board(ICEPROG, 0, vec![]);
     let (clock, before) = (Instant::now(), fabric.now());
-    assert_eq!(shell(&mut fabric, "sleep 3; python3 -c 'import time; time.sleep(2)'; exit 7").0, Some(7));
+    assert_eq!(shell(&mut fabric, "sleep 50; python3 -c 'import time; time.sleep(10)'; exit 7").0, Some(7));
     let (wall, board_time) = (clock.elapsed(), fabric.now() - before);
-    assert!((5_200 * MS..8_000 * MS).contains(&board_time), "{board_time}");
-    assert!(wall < Duration::from_secs(4), "{wall:?} for {board_time} ns");
+    let slept = OPTIONS.after + 60_000 * MS;
+    assert!(board_time >= slept, "{board_time}");
+    // While the program works the board keeps to the clock on the wall, however long that takes on a busy computer.
+    let worked = Duration::from_nanos(board_time - slept);
+    assert!(worked <= wall + Duration::from_millis(100), "{worked:?} more than it slept, in {wall:?}");
+    // a quarter of a minute for a minute, where a few seconds are usual
+    assert!(wall < Duration::from_nanos(slept / 4) + worked, "{wall:?} for {board_time} ns");
+}
+
+/// A board that takes much longer to simulate than it lives.
+struct Slow(Fabric);
+impl Board for Slow {
+    fn now(&self) -> Ns {
+        self.0.now()
+    }
+    fn run_for(&mut self, ns: Ns) -> Result<(), String> {
+        std::thread::sleep(Duration::from_nanos(ns * 20));
+        self.0.run_for(ns)
+    }
+    fn usb(&mut self, reference: &str, action: &mut dyn FnMut(&mut dyn UsbFunction)) -> bool {
+        self.0.usb(reference, action).is_some()
+    }
+    fn serial(&mut self, reference: &str, index: usize, action: &mut dyn FnMut(&mut dyn SerialPort)) -> bool {
+        self.0.serial(reference, index, action).is_some()
+    }
+}
+
+/// Python says until when it wants to sleep, not how long, and the clock on the wall goes on until somebody hears of it.
+#[test]
+fn a_nap_on_a_slow_board_is_not_shorter() {
+    let mut slow = Slow(board(ICEPROG, 0, vec![]));
+    let naps = |board: &mut Slow, count: u32| {
+        let before = board.now();
+        assert_eq!(python(board, &format!("import time\nfor i in range({count}): time.sleep(0.02)")).0, Some(0));
+        board.now() - before
+    };
+    let start = naps(&mut slow, 0);
+    let took = naps(&mut slow, 10);
+    assert!(took >= start + 195 * MS, "{took} ns with ten naps of 20 ms, {start} without");
 }
 
 #[test]

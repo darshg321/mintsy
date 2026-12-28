@@ -13,6 +13,7 @@ mod harness;
 mod identify;
 mod netlist;
 mod pcb;
+mod saved;
 mod sch;
 mod sexpr;
 mod values;
@@ -20,10 +21,11 @@ mod wiring;
 
 pub use copper::CopperReport;
 pub use drawing::{Drawing, NetCopper, PadDrawing, PartDrawing, Side, draw};
-pub use harness::Plug;
+pub use harness::{Plug, State};
 pub use identify::{Coverage, Status};
 pub use library::{Entry, Head, Kind, Library};
 pub use netlist::{Component, Netlist, Pin};
+pub use saved::{save, state};
 
 use anyhow::{Context, Result, bail};
 use board::{BoardSpec, Finding, PartSpec, Program, Severity};

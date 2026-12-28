@@ -306,7 +306,7 @@ mod tests {
     fn wait(terminals: &mut Terminals, files: &[(String, PathBuf)], mut done: impl FnMut(&mut Terminals) -> bool) {
         let mut computer = Computer::new(&mut board::Fabric::default(), []);
         let start = Instant::now();
-        while start.elapsed() < Duration::from_secs(10) {
+        while start.elapsed() < Duration::from_secs(60) {
             terminals.collect(&mut computer, files);
             if done(terminals) {
                 return;

@@ -3,8 +3,9 @@
 //!
 //! The model keeps registers, display memory and fonts. Pixels are drawn by the app from `describe()`.
 mod font;
+mod picture;
 
-use board::{Ctx, Figures, Kind, Level, Model, Ns, Part, PartSpec, PinId, Severity, SpiTarget, VideoSignal};
+use board::{Ctx, Figures, Kind, Level, Model, Ns, Part, PartSpec, PinId, Screen, Severity, SpiTarget, VideoSignal};
 use serde_json::{Value, json};
 
 const US: Ns = 1_000;
@@ -195,6 +196,9 @@ pub struct At7456e {
     /// What `VIN` or `SYNC_IN` carries right now, before the 32-line filter.
     incoming: Option<bool>,
     field_origin: Ns,
+    /// The picture when it was last looked at, and room for the next one.
+    screen: Screen,
+    draft: Vec<u8>,
 }
 
 pub fn new(spec: &PartSpec) -> Box<dyn Part> {
@@ -227,6 +231,8 @@ pub fn new(spec: &PartSpec) -> Box<dyn Part> {
         locked: None,
         incoming: None,
         field_origin: 0,
+        screen: Screen::default(),
+        draft: Vec::new(),
     };
     for index in 0..characters {
         chip.publish_character(index);
@@ -685,6 +691,10 @@ impl Part for At7456e {
         self.pins.is_some().then_some(self as &mut dyn SpiTarget)
     }
 
+    fn screen(&mut self) -> Option<&Screen> {
+        self.draw();
+        Some(&self.screen)
+    }
     /// Everything needed to draw the overlay. A cell shows `font` character `chars[i] + 256 * (attributes[i] >> 4 & 1)`;
     /// attribute bits 7, 6, 5 are local background, blink, invert. `font` is base64, 72 letters (54 bytes) per
     /// character, two bits per pixel from the top left: 0 black, 2 white, 1 and 3 transparent. It only changes
