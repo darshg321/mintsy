@@ -176,7 +176,7 @@ pub(super) fn open(args: &Args) -> Result<Library> {
         loader::refresh(None);
         return Library::open(&Library::users(None));
     };
-    let folder = Path::new(folder).canonicalize().map_err(|error| format!("{folder}: {error}"))?;
+    let folder = host::fs::canonicalize(folder).map_err(|error| format!("{folder}: {error}"))?;
     loader::refresh(Some(&folder));
     Library::open(&with(&folder))
 }

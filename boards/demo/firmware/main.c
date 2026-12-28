@@ -68,6 +68,7 @@ static volatile struct {
 
 static void transfer(uint8_t address, const uint8_t *write, unsigned writes, uint8_t *read, unsigned reads) {
   while (bus.busy) __asm volatile("wfi");
+  while (I2C1(0x00) & 1 << 9) {} // the STOP of the last one has to be out
   bus.address = address, bus.write = write, bus.writes = writes, bus.read = read, bus.reads = reads, bus.at = 0;
   bus.failed = false, bus.busy = true;
   I2C1(0x00) |= 1 << 10;     // ACK
