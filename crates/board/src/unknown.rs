@@ -58,8 +58,8 @@ impl Core {
             let name = &self.part_info[self.unknown[unknown].part.0 as usize].reference;
             self.findings.iter().position(|finding| finding.kind == Kind::Library && finding.parts == [name.as_str()])
         };
-        let explain = |finding: &Finding| {
-            let pins = self.pins_in(finding);
+        let explain = |(index, finding): (usize, &Finding)| {
+            let pins = self.found_at.get(index).cloned().unwrap_or_default();
             let nets = self.supplies_in(finding, pins.clone());
             let by_supply = nets.iter().find_map(|net| supplied_by[*net as usize]);
             if finding.kind == Kind::Limits {
@@ -77,11 +77,11 @@ impl Core {
             let at_pin = holds.min().map(|(_, at)| at);
             at_pin.or(by_supply).and_then(note_of)
         };
-        self.findings.iter().map(explain).collect()
+        self.findings.iter().enumerate().map(explain).collect()
     }
-    /// Nets of the single pins that a finding names, as in "U2 pin 13 (SCLK)".
-    fn pins_in(&self, finding: &Finding) -> Vec<u32> {
-        let labels = finding.refs.iter().filter_map(|text| text.split_once(" pin "));
+    /// Nets of the single pins among the things that a report is about, as in "U2 pin 13 (SCLK)".
+    pub(crate) fn nets_at_pins(&self, refs: &[&str]) -> Vec<u32> {
+        let labels = refs.iter().filter_map(|text| text.split_once(" pin "));
         let pin = |(part, rest): (&str, &str)| {
             let number = rest.split(' ').next()?;
             let pins = &self.part_info.iter().find(|info| info.reference == part)?.pins;

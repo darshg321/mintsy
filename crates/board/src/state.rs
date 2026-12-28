@@ -155,6 +155,8 @@ pub(crate) struct Core {
     timers: BinaryHeap<Reverse<(Ns, u64, PartId, u32)>>,
     timer_sequence: u64,
     pub findings: Vec<Finding>,
+    /// For each finding the nets of the single pins it is about.
+    pub found_at: Vec<Vec<u32>>,
     /// Keyed by a hash of code and refs, so that counting a repeat allocates nothing.
     finding_index: HashMap<u64, usize, BuildHasherDefault<DefaultHasher>>,
     /// Nets to look at for electrical abuse once everything has settled.
@@ -234,6 +236,7 @@ impl Core {
             timers: BinaryHeap::new(),
             timer_sequence: 0,
             findings: Vec::new(),
+            found_at: Vec::new(),
             finding_index: HashMap::default(),
             suspects: Vec::new(),
             later: Vec::new(),
@@ -372,6 +375,7 @@ impl Core {
             return;
         }
         let finding = self.finding(severity, kind, refs, story().into());
+        let pins = self.nets_at_pins(refs);
         match self.finding_index.entry(finding_key(kind, refs)) {
             // it got worse
             Entry::Occupied(entry) => {
@@ -381,6 +385,7 @@ impl Core {
             Entry::Vacant(entry) => {
                 entry.insert(self.findings.len());
                 self.findings.push(finding);
+                self.found_at.push(pins);
             }
         }
         self.find_causes();
