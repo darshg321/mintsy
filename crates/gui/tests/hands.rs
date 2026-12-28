@@ -892,11 +892,12 @@ fn the_copper_of_a_layout_can_be_asked_and_left_out() {
     // whoever chooses a net by its name sees one of its tracks, also from close up somewhere else
     let board = bench.app().board.clone().unwrap();
     let is_in_sight = |app: &App| {
-        let tracks = board.picture.tracks(false).filter(|(net, _)| board.picture.nets[*net] == "CLK");
-        let middles = tracks.map(|(_, [a, b, c, d])| [f32::midpoint(a, c), f32::midpoint(b, d)]);
-        middles
-            .filter_map(|middle| app.stage.on_screen(middle))
-            .any(|at| at.x > 0.0 && at.x < 990.0 && at.y > 40.0 && at.y < 530.0)
+        let window = Rect::from_min_max(egui::pos2(0.0, 40.0), egui::pos2(990.0, 530.0));
+        let mut tracks = board.picture.tracks(false).filter(|(net, _)| board.picture.nets[*net] == "CLK");
+        tracks.any(|(_, [left, top, right, bottom])| {
+            let ends = [[left, top], [right, bottom]].map(|end| app.stage.on_screen(end).unwrap());
+            Rect::from_two_pos(ends[0], ends[1]).intersects(window)
+        })
     };
     bench.app_mut().stage.go_to([1.0, 1.0], None, &board);
     bench.pass(30);
