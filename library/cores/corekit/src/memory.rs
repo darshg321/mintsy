@@ -87,6 +87,8 @@ pub struct Memory {
     marked: Vec<u32>,
     contents: u64,
     layout: u64,
+    /// As `layout`, for the pages that hold code.
+    code_layout: u64,
 }
 
 impl Default for Memory {
@@ -107,6 +109,7 @@ impl Clone for Memory {
             marked: Vec::new(),
             contents: number(),
             layout: number(),
+            code_layout: number(),
         }
     }
 }
@@ -195,6 +198,7 @@ impl Memory {
             marked: Vec::new(),
             contents: number(),
             layout: number(),
+            code_layout: number(),
         }
     }
 
@@ -287,6 +291,8 @@ impl Memory {
 
     /// Bring `pages` up to date with `mapped` and `hidden`.
     fn refresh(&mut self, pages: Range<usize>) {
+        let holds_code = |pages: &[u32]| pages.iter().any(|entry| entry & EXECUTE != 0);
+        let mut moves_code = holds_code(&self.pages[pages.clone()]);
         self.pages[pages.clone()].copy_from_slice(&self.mapped[pages.clone()]);
         for hidden in &self.hidden {
             let (start, end) = (hidden.start.max(pages.start), hidden.end.min(pages.end));
@@ -294,7 +300,11 @@ impl Memory {
                 self.pages[start..end].fill(NONE);
             }
         }
+        moves_code |= holds_code(&self.pages[pages]);
         self.layout = number();
+        if moves_code {
+            self.code_layout = self.layout;
+        }
     }
 
     /// Position in `data` of an address, if something is mapped there.
@@ -401,6 +411,13 @@ impl Memory {
     #[inline(always)]
     pub fn layout(&self) -> u64 {
         self.layout
+    }
+
+    /// Changes with every change of the mappings of code. ESP-IDF switches the window for data off and on with every transfer from
+    /// PSRAM, and what is known of the code need not be thrown away for that.
+    #[inline(always)]
+    pub fn code_layout(&self) -> u64 {
+        self.code_layout
     }
 
     /// A core has decoded these bytes.
@@ -535,5 +552,23 @@ mod tests {
         assert_eq!(memory.read_u32(DRAM + 0xFFE), Ok(0x0403_0201));
         assert_eq!(memory.write(DRAM + 0xFFFE, &[0; 4]), Err(BusError));
         assert_eq!(memory.read_u32(0xFFFF_FFFE), Err(BusError));
+    }
+
+    #[test]
+    fn code_stays_where_it_is_while_the_window_for_data_is_off() {
+        let mut memory = Memory::new();
+        let flash = memory.add_block(&[0; 2 * PAGE as usize]);
+        memory.map(0x3C00_0000, PAGE, flash, 0, Access::READ).unwrap();
+        memory.map(0x4200_0000, PAGE, flash, 0, Access::CODE).unwrap();
+        let mut changes = |address: u32, on: bool| {
+            let before = (memory.layout(), memory.code_layout());
+            memory.show(address, PAGE, on);
+            (memory.layout() != before.0, memory.code_layout() != before.1)
+        };
+        assert_eq!([changes(0x3C00_0000, false), changes(0x3C00_0000, true)], [(true, false); 2]);
+        assert_eq!([changes(0x4200_0000, false), changes(0x4200_0000, true)], [(true, true); 2]);
+        let before = memory.code_layout();
+        memory.map(0x3C00_0000, PAGE, flash, PAGE, Access::CODE).unwrap();
+        assert_ne!(memory.code_layout(), before, "data has become code");
     }
 }

@@ -343,6 +343,8 @@ impl<K: Core> Esp<K> {
             }
         }
         for (core, cpu) in self.cpus.iter_mut().enumerate().filter(|(core, _)| cores[*core]) {
+            // time has passed while the chip was off, which its cycle counters must not have counted
+            cpu.stall(self.soc.timeline.cycle(self.soc.now));
             cpu.reset();
             self.soc.held[core] = false;
             if self.soc.rtc.starts_from_rtc(core) {

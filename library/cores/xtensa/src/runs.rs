@@ -104,17 +104,17 @@ impl Runs {
     /// Forget what is no longer true. To be called whenever `mem` may have changed.
     pub fn sync(&mut self, mem: &Memory) {
         if self.contents != mem.contents() || self.ops.len() > MOST_OPS {
-            *self = Self { contents: mem.contents(), layout: mem.layout(), ..Self::default() };
-        } else if self.layout != mem.layout() {
+            *self = Self { contents: mem.contents(), layout: mem.code_layout(), ..Self::default() };
+        } else if self.layout != mem.code_layout() {
             self.table = empty_table();
-            self.layout = mem.layout();
+            self.layout = mem.code_layout();
         }
     }
 
     /// Whether `sync` would do something.
     #[inline]
     pub fn stale(&self, mem: &Memory) -> bool {
-        self.contents != mem.contents() || self.layout != mem.layout()
+        self.contents != mem.contents() || self.layout != mem.code_layout()
     }
 
     /// The run at an address that is not in the table. `None` if there is no code.

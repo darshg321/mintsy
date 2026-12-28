@@ -1,0 +1,75 @@
+//! Bitaxe Gamma 601, a board of other people with an ESP32-S3-WROOM-1, with two releases of its maker's firmware, one made with ESP-IDF 5 and one
+//! with ESP-IDF 6. `tools/fetch-board.sh bitaxe-gamma` and `tools/fetch-bitaxe.sh` get what these tests need.
+//!
+//! The regulator of the miner's core voltage, TPS546D24, has no model, so the firmware finds nobody at its address and says so.
+#![allow(clippy::unwrap_used)]
+use e2e::{Session, board, is_here, missing, scratch};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+fn release(version: &str) -> PathBuf {
+    let file = format!("../../.ref/firmware/bitaxe-gamma/esp-miner-factory-601-{version}.bin");
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(file)
+}
+
+/// The board with this release in place of its own.
+fn with(version: &str) -> Option<PathBuf> {
+    if !is_here("bitaxe-gamma") {
+        return None;
+    }
+    if !release(version).is_file() {
+        missing(release(version).display());
+        return None;
+    }
+    let file = scratch().join(format!("bitaxe-{version}.toml"));
+    let base = board("bitaxe-gamma/board.toml");
+    let program = release(version).display().to_string();
+    let text = format!("[board]\nextends = \"{}\"\nname = \"bitaxe\"\n[program.U4]\nfile = \"{program}\"\n", base.display());
+    std::fs::write(&file, text).unwrap();
+    Some(file)
+}
+
+/// Both releases start for good, one of them with a core that waits while the other one has frozen the caches (ESP-IDF 6). The figures are
+/// those of the firmware's sources: NVS, the display of 128 x 32 points at 0x3C, 400 kHz.
+#[test]
+fn both_releases_start() {
+    for version in ["v2.14.2", "v2.15.4"] {
+        let Some(file) = with(version) else { return };
+        let session = Session::load(&file, &[]);
+        session.run(0.7);
+        let nets = json!({ "nets": ["/SCL", "/SDA"], "seconds": 0.3, "full": true });
+        let recorded = session.ask("capture", &nets);
+        let edges: Vec<u64> =
+            recorded["nets"][0]["edge_list"].as_array().unwrap().iter().map(|edge| edge[0].as_u64().unwrap()).collect();
+        let halves: BTreeSet<u64> = edges.windows(2).map(|pair| pair[1] - pair[0]).filter(|time| *time < 2000).collect();
+        // 102 clocks of 25 ns in each period, which ESP-IDF sets for 400 kHz
+        assert!(edges.len() > 1000 && halves.iter().all(|half| (1240..1400).contains(half)), "{version}: {halves:?}");
+        session.run(3.0);
+        let text = session.ask("serial read", &json!({}))["text"].as_str().unwrap().to_owned();
+        for words in
+            ["Welcome to the bitaxe", "Device Model: Gamma", "Board Version: 601", &format!("Firmware Version: {version}")]
+        {
+            assert!(text.contains(words), "{version}, {words}: {text}");
+        }
+        assert_eq!(text.matches("Welcome to the bitaxe").count(), 1, "{version} starts more than once: {text}");
+        assert!(!text.contains("Guru Meditation"), "{version}: {text}");
+        assert!(!text.contains("no display connected"), "{version}: {text}");
+        assert!((session.volts("/3V3") - 3.3).abs() < 0.05, "{}", session.volts("/3V3"));
+        assert_eq!(session.findings("U4"), Vec::<Value>::new(), "{version}");
+        // the firmware writes on its display, which is dark without that
+        let screen = session.screen("OLED1");
+        let lit = screen.rgb.chunks(3).filter(|pixel| *pixel != &screen.rgb[..3]).count();
+        assert!(lit > 50, "{version}: {lit} pixels");
+
+        // the counters of the chip start with the chip, however long its reset button was held
+        session.ask("hold", &json!({ "part": "SW1" }));
+        session.run(1.0);
+        session.ask("release", &json!({ "part": "SW1" }));
+        session.run(0.3);
+        let text = session.ask("serial read", &json!({}))["text"].as_str().unwrap().to_owned();
+        let time = text.split(") boot: ESP-IDF").next().and_then(|before| before.rsplit('(').next());
+        let time = time.and_then(|time| time.parse::<u32>().ok());
+        assert!(time.is_some_and(|milliseconds| milliseconds < 100), "{version}: {time:?} in {text}");
+    }
+}
