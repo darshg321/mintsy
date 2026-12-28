@@ -302,6 +302,7 @@ fn sentence(board: &Board, now: &Now, name: &str) -> (String, bool) {
     let is_wrong = now.problems_at(name).next().is_some();
     let says = match () {
         () if spec.external && !now.is_in(name) => return ("Not plugged in.".into(), false),
+        () if board.lacks.contains(name) => return ("It is not simulated, so it does nothing here.".into(), true),
         () if now.is_dead(name) => return ("It has no supply.".into(), true),
         () if trouble.is_some() => return (trouble.unwrap_or_default().to_owned(), true),
         () if is_wrong => return ("Something is wrong with it.".into(), true),
@@ -478,7 +479,7 @@ fn library(ui: &mut Ui, reads: &Value) {
     let c = theme::of(ui);
     let mut shown = Vec::new();
     if let Some(note) = reads["note"].as_str() {
-        shown.push(note.to_owned());
+        shown.push(crate::glance::sentence(note));
     }
     if let Some(leaves) = library["not_simulated"].as_str().or_else(|| reads["state"]["leaves_out"].as_str()) {
         shown.push(format!("Not simulated: {leaves}"));
