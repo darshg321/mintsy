@@ -117,6 +117,10 @@ fn a_part_that_the_library_lacks_is_described_in_the_app() {
     // its connector takes the supply that it is for
     bench.app_mut().choose(Some(gui::stage::Thing::part("J1")));
     bench.harness.step();
+    // which is not the only thing that may go in there
+    bench.click_on("Plug something else in");
+    bench.wait_for("What goes in: Supply");
+    bench.click_on("Cancel");
     // the sign on the board and the button beside it say the same
     let sign = bench.harness.get_all_by_label("Plug in 5 V supply").next().unwrap().rect().center();
     bench.click(sign);
