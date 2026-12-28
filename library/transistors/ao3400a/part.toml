@@ -3,9 +3,10 @@ description = "30 V N-channel MOSFET, SOT-23"
 manufacturer = "AOS"
 parts = ["AO3400A"]
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "gate charge, switching times, heat, the linear region"
 model = "NMosfet"
-pads = { 1 = "G", 2 = "S", 3 = "D" }
+functions = { G = ["GATE"], S = ["SOURCE"], D = ["DRAIN"] }
 
 [[datasheet]]
 title = "AO3400A"
@@ -13,10 +14,17 @@ url = "http://www.aosmd.com/pdfs/datasheet/AO3400A.pdf"
 sha256 = "9c60d0b6c1ddc7609a4b788a91181468d8ffe6c3e9ba425c3d8ffc5ba88c5033"
 
 [rules]
-vgs_th = { value = 1.05, source = "electrical characteristics, threshold" }
-rds_on = { value = 0.019, source = "electrical characteristics, on-resistance" }
-vgs_max = { value = 12.0, source = "absolute maximum ratings" }
-amps_max = { value = 5.7, source = "absolute maximum ratings, continuous drain current" }
+vgs_th = { value = 1.05, page = 2, source = "electrical characteristics, typical", quote = "Gate Threshold Voltage VDS=VGS ID=250mA 0.65 1.05 1.45 V" }
+rds_on = { value = 0.019, page = 2, source = "electrical characteristics, typical at VGS = 4.5 V", quote = "VGS=4.5V, ID=5A 19 32 mW" }
+vgs_max = { value = 12.0, page = 1, source = "absolute maximum ratings", quote = "Gate-Source Voltage VGS ±12 V" }
+amps_max = { value = 5.7, page = 1, source = "absolute maximum ratings, at 25 degrees", quote = "Continuous Drain TA=25°C 5.7" }
+
+[[package]]
+footprint = ["*"]
+page = 1
+source = "top view, a drawing without numbers: gate and source on the side with two pads, as pads 1 and 2 of every SOT-23, drain alone"
+quote = "SOT23 Top View Bottom View"
+pads = { 1 = "G", 2 = "S", 3 = "D" }
 
 [[match]]
 when = [{ id = ["AO3400A*", "AO3400"], pins = 3 }]

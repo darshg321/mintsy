@@ -3,6 +3,7 @@
 use crate::app::App;
 use crate::clock::Instant;
 use crate::live::Board;
+use crate::middle::Middle;
 use crate::stage::{Spot, Thing};
 use crate::tools::Tool;
 use eframe::egui::Ui;
@@ -78,6 +79,13 @@ impl App {
         let place = number(0).zip(number(1)).zip(number(2)).map(|((x, y), scale)| ([x, y], scale));
         self.stage.begin(Spot { back: is("back"), place });
         self.stage.highlight = text("bright").map(str::to_owned);
+        self.docks.middle = text("middle").and_then(Middle::named).unwrap_or_default();
+        self.on_sheets = self.docks.middle == Middle::Schematic;
+        let sheet = board
+            .schematic
+            .as_ref()
+            .and_then(|drawn| drawn.pages.iter().position(|page| Some(page.path.as_str()) == text("sheet")));
+        self.sheets.open(sheet.unwrap_or(0));
         if looks.is_empty() {
             return; // nobody has looked at it yet: the docks stay as they are
         }
@@ -104,6 +112,8 @@ impl App {
         let Spot { back, place } = self.stage.spot();
         let round = |number: f32| json!((f64::from(number) * 100.0).round() / 100.0);
         let place = place.map_or(Value::Null, |([x, y], scale)| json!([round(x), round(y), round(scale)]));
+        let pages = self.board.as_ref().and_then(|board| board.schematic.as_ref()).map(|drawn| &drawn.pages);
+        let sheet = pages.and_then(|pages| pages.get(self.sheets.now_open())).map(|page| &page.path);
         let now = [
             ("left", yes(self.docks.left)),
             ("layers_open", yes(self.docks.layers)),
@@ -114,6 +124,8 @@ impl App {
             ("net", net),
             ("bright", json!(self.stage.highlight)),
             ("back", yes(back)),
+            ("middle", json!(Some(self.docks.middle).filter(|middle| *middle != Middle::Board).map(Middle::word))),
+            ("sheet", json!(sheet)),
             ("place", place),
         ];
         for (key, value) in now {

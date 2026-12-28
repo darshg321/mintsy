@@ -53,8 +53,9 @@ pub struct Remark {
     area: String,
     title: String,
     reason: String,
-    found: String,
-    counts: String,
+    /// What it is, and how much.
+    found: Option<(String, String)>,
+    counts: Option<(String, String)>,
     improve: String,
     sure: &'static str,
     source: String,
@@ -93,14 +94,15 @@ fn texts(list: &Value) -> Vec<String> {
 fn text(value: &Value) -> String {
     value.as_str().unwrap_or_default().to_owned()
 }
-/// "narrowest track 0.1 mm"
-fn number(number: &Value) -> String {
-    let Some(value) = number["value"].as_f64() else { return String::new() };
-    // four digits that count, and no zeros at the end
-    let digits = (3 - value.abs().max(1e-9).log10().floor() as i32).clamp(0, 6) as usize;
+/// "narrowest track" and "0.1 mm"
+fn number(number: &Value) -> Option<(String, String)> {
+    let value = number["value"].as_f64()?;
+    // three digits that count, and no zeros at the end
+    let digits = (2 - value.abs().max(1e-9).log10().floor() as i32).clamp(0, 6) as usize;
     let shown = format!("{value:.digits$}");
     let shown = if shown.contains('.') { shown.trim_end_matches('0').trim_end_matches('.') } else { &shown };
-    [number["what"].as_str().unwrap_or_default(), shown, number["unit"].as_str().unwrap_or_default()].join(" ").trim().to_owned()
+    let unit = number["unit"].as_str().unwrap_or_default();
+    Some((text(&number["what"]), format!("{shown} {unit}").trim_end().to_owned()))
 }
 fn area_name(word: &str) -> String {
     let name = match word {
@@ -369,11 +371,6 @@ fn one(ui: &mut Ui, board: &Board, index: usize, remark: &Remark, is_open: bool)
             if title.union(reason).clicked() {
                 way = Some(Way::Toggle(index));
             }
-            let numbers = [&remark.found, &remark.counts].map(String::as_str);
-            let numbers: Vec<&str> = numbers.into_iter().filter(|number| !number.is_empty()).collect();
-            if !numbers.is_empty() {
-                ui.add(Label::new(mono(numbers.join("   "))).wrap());
-            }
             if is_open {
                 way = more(ui, board, remark).or(way.take());
             }
@@ -389,6 +386,14 @@ fn one(ui: &mut Ui, board: &Board, index: usize, remark: &Remark, is_open: bool)
 /// What would improve it, where it is, and who says so.
 fn more(ui: &mut Ui, board: &Board, remark: &Remark) -> Option<Way> {
     let mut way = None;
+    // what was found, and the number that decides, one below the other so that they can be compared
+    for (what, value) in [&remark.found, &remark.counts].into_iter().flatten() {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(mono(value));
+            let what = dim(ui, what);
+            ui.label(what);
+        });
+    }
     if !remark.improve.is_empty() {
         ui.add(Label::new(&remark.improve).wrap());
     }
@@ -433,12 +438,14 @@ mod tests {
             "places": [{ "x": 110.5, "y": 52.0, "layer": "B.Cu", "nets": ["/A"] }, { "x": 0.0, "y": 0.0 }],
         });
         let remark = Remark::read(&remark, [100.0, 50.0]);
-        assert_eq!((remark.found.as_str(), remark.counts.as_str()), ("narrowest track 0.1 mm", "JLCPCB 0.127 mm"));
+        let pair = |what: &str, value: &str| Some((what.to_owned(), value.to_owned()));
+        assert_eq!((&remark.found, &remark.counts), (&pair("narrowest track", "0.1 mm"), &pair("JLCPCB", "0.127 mm")));
         assert_eq!((remark.places[0].at, remark.places[0].back), (Some([10.5, 2.0]), Some(true)));
         assert_eq!((remark.places[1].at, remark.count, remark.verdict), (None, 31, Verdict::Serious));
         assert_eq!(remark.area, "Making the board");
-        assert_eq!(number(&json!({ "what": "", "value": 12345.6, "unit": "Ω" })), "12346 Ω");
-        assert_eq!(number(&json!({ "value": 200.0 })), "200");
-        assert_eq!(number(&Value::Null), "");
+        assert_eq!(number(&json!({ "what": "a", "value": 12345.6, "unit": "Ω" })), pair("a", "12346 Ω"));
+        assert_eq!(number(&json!({ "value": 200.0 })), pair("", "200"));
+        assert_eq!(number(&json!({ "value": 3.1163 })), pair("", "3.12"));
+        assert_eq!(number(&Value::Null), None);
     }
 }

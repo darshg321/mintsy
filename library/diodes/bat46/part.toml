@@ -3,6 +3,7 @@ description = "100 V 150 mA Schottky diode"
 manufacturer = "Vishay"
 parts = ["BAT46", "BAT46W"]
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "reverse leakage, capacitance, recovery, temperature"
 model = "Diode"
 pads = { 1 = "K", 2 = "A" }
@@ -14,9 +15,17 @@ url = "https://www.vishay.com/docs/85662/bat46.pdf"
 sha256 = "c5afe62eb229e57488ffd2ae268d894ad5ec1e9a3fd900187f4d7513f318a42b"
 
 [rules]
-vf = { value = 0.35, source = "forward characteristics, see ohms" }
-ohms = { value = 2.6, source = "slope of the forward voltage over current" }
-amps_max = { value = 0.15, source = "maximum ratings, average forward current" }
+vf = { value = 0.35, page = 2, source = "electrical characteristics, see ohms", quote = "IF = 10 mA VF 450 mV", derived = "0.35 V + 10 mA x 2.6 ohms = 0.38 V, at most 0.45 V" }
+ohms = { value = 2.6, page = 2, source = "electrical characteristics, forward voltage", quote = "IF = 250 mA VF 1000 mV", derived = "(1.0 V - 0.35 V) / 250 mA = 2.6 ohms" }
+amps_max = { value = 0.15, page = 1, source = "absolute maximum ratings", quote = "Forward continuous current (1) IF 150 mA" }
+
+# In every footprint of KiCad's own library with two pads the band is at pad 1. A symbol that sees it the other way round is a diode the wrong way round.
+[[package]]
+footprint = ["Diode_SMD:D_SOD*", "Diode_SMD:D_SM*", "Diode_SMD:D_M*", "Diode_SMD:D_0*", "Diode_SMD:D_1*", "Diode_SMD:D_2*", "Diode_THT:D_*"]
+page = 1
+source = "the band marks the cathode; which pad it is at comes from the footprint"
+quote = "Cathode band color: Black"
+pads = { 1 = "K", 2 = "A" }
 
 [[match]]
 when = [{ id = ["BAT46*"], pins = 2 }]

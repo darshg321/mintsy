@@ -17,6 +17,7 @@ mod list;
 pub mod live;
 mod looks;
 mod menus;
+pub mod middle;
 mod paint;
 mod palette;
 pub mod picture;

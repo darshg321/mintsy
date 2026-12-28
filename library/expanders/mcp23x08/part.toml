@@ -3,6 +3,7 @@ description = "8 more pins on I2C (MCP23008) or SPI (MCP23S08), with interrupt a
 manufacturer = "Microchip"
 parts = ["MCP23008-E/SO", "MCP23008T-E/ML", "MCP23S08-E/SO"]
 status = "tested"
+checked = "2026-12-28, by agent facts-a"
 leaves_out = "several MCP23S08 on one chip select, propagation delays, glitch filter, slew rate"
 model = "MCP23xxx"
 
@@ -30,39 +31,57 @@ GPA6 = ["GP6"]
 GPA7 = ["GP7"]
 
 [rules]
-supply = { value = [1.8, 5.5], source = "table 2-1, D001" }
-supply_max = { value = 5.5, source = "end of the operating range; the absolute maximum ratings are no higher" }
-signal_headroom = { value = 0.6, source = "absolute maximum ratings" }
-input_levels = { value = [0.2, 0.8], source = "D031 and D041: VIL and VIH as shares of VDD" }
-start_up_us = { value = 0, source = "table 2-1: active right after RESET" }
-pins = { value = 8, source = "section 1" }
-output_ohms = { value = [71, 233], source = "D080 and D090: 0.6 V at 8.5 mA low, 0.7 V at 3 mA high" }
-pull_up_ohms_gpio = { value = 100000, source = "register 1-7" }
+supply = { value = [1.8, 5.5], page = 24, source = "table 2-1, D001", quote = "D001 Supply Voltage VDD 1.8 — 5.5 V" }
+supply_max = { value = 5.5, page = 23, source = "absolute maximum ratings", quote = "Voltage on VDD with respect to VSS ... -0.3V to +5.5V" }
+signal_headroom = { value = 0.6, page = 23, source = "absolute maximum ratings", quote = "Voltage on all other pins with respect to VSS (except VDD) ... -0.6V to (VDD + 0.6V)" }
+input_levels = { value = [0.2, 0.8], page = 24, source = "table 2-1, D031 and D041: VIL and VIH as shares of VDD; the address pins differ (D030, D040)", quote = ["D031 CS, GPIO, SCL/SCK, VSS — 0.2 VDD V", "D041 CS, GPIO, SCL/SCK, 0.8 VDD — VDD V"] }
+start_up_us = { value = 0, page = 26, source = "table 2-2, no. 32", quote = "32 Device Active After THLD — 0 — µs" }
+pins = { value = 8, page = 1, source = "features", quote = "8-bit remote bidirectional I/O port" }
+output_ohms = { value = [71, 233], page = 24, source = "table 2-1, D080 and D090", quote = ["D080 GPIO VOL — — 0.6 V IOL = 8.5 mA", "D090 GPIO, INT, SO VOH VDD – 0.7 — — V IOH = -3.0 mA"], derived = "0.6 V / 8.5 mA = 71 ohms low, 0.7 V / 3 mA = 233 ohms high" }
+pull_up_ohms_gpio = { value = 100000, page = 16, source = "section 1.6.7", quote = "internally pulled up with a 100 kΩ resistor" }
 
 [[match]]
 when = [{ id = ["MCP23S08*"] }]
 [match.rules]
-spi_max_hz = { value = 10000000, source = "features: 10 MHz" }
+spi_max_hz = { value = 10000000, page = 29, source = "table 2-4, from 2.7 V; 5 MHz below", quote = "— — 10 MHz 2.7V – 5.5V (I-Temp)" }
 [[match.package]]
 footprint = ["*QFN-20*", "*VQFN-20*"]
+page = 5
+source = "table 1-1, column of the package"
+quote = ["A2/SO ... 1", "A1 ... 2", "A0 ... 3", "RESET ... 4", "NC/CS ... 5", "N/C ... 6, 8", "INT ... 7", "N/C ... 6, 8", "GP0 ... 9", "GP1 ... 10", "GP2 ... 11", "GP3 ... 12", "GP4 ... 13", "GP5 ... 14", "GP6 ... 15", "GP7 ... 16", "VSS ... 17", "VDD ... 18", "SCL/SCK ... 19", "SDA/SI ... 20"]
 pads = { 1 = "SDO", 2 = "A1", 3 = "A0", 4 = "RESET", 5 = "CS", 6 = "NC", 7 = "INTA", 8 = "NC", 9 = "GPA0", 10 = "GPA1", 11 = "GPA2", 12 = "GPA3", 13 = "GPA4", 14 = "GPA5", 15 = "GPA6", 16 = "GPA7", 17 = "GND", 18 = "VDD", 19 = "SCL", 20 = "SDA", 21 = "EP" }
 [[match.package]]
 footprint = ["*SSOP-20*"]
+page = 5
+source = "table 1-1, column of the package"
+quote = ["SCL/SCK ... 1", "SDA/SI ... 2", "A2/SO ... 3", "A1 ... 4", "A0 ... 5", "RESET ... 6", "NC/CS ... 7", "INT ... 8", "VSS ... 9", "N/C ... 10, 11", "N/C ... 10, 11", "GP0 ... 12", "GP1 ... 13", "GP2 ... 14", "GP3 ... 15", "GP4 ... 16", "GP5 ... 17", "GP6 ... 18", "GP7 ... 19", "VDD ... 20"]
 pads = { 1 = "SCL", 2 = "SDA", 3 = "SDO", 4 = "A1", 5 = "A0", 6 = "RESET", 7 = "CS", 8 = "INTA", 9 = "GND", 10 = "NC", 11 = "NC", 12 = "GPA0", 13 = "GPA1", 14 = "GPA2", 15 = "GPA3", 16 = "GPA4", 17 = "GPA5", 18 = "GPA6", 19 = "GPA7", 20 = "VDD" }
 [[match.package]]
 footprint = ["*SOIC-18*", "*DIP-18*"]
+page = 5
+source = "table 1-1, column of the package"
+quote = ["SCL/SCK 1", "SDA/SI 2", "A2/SO 3", "A1 4", "A0 5", "RESET 6", "NC/CS 7", "INT 8", "VSS 9", "GP0 10", "GP1 11", "GP2 12", "GP3 13", "GP4 14", "GP5 15", "GP6 16", "GP7 17", "VDD 18"]
 pads = { 1 = "SCL", 2 = "SDA", 3 = "SDO", 4 = "A1", 5 = "A0", 6 = "RESET", 7 = "CS", 8 = "INTA", 9 = "GND", 10 = "GPA0", 11 = "GPA1", 12 = "GPA2", 13 = "GPA3", 14 = "GPA4", 15 = "GPA5", 16 = "GPA6", 17 = "GPA7", 18 = "VDD" }
 
 [[match]]
 when = [{ id = ["MCP23008*"] }]
 [match.rules]
-i2c_addresses = { value = [32, 33, 34, 35, 36, 37, 38, 39], source = "section 1.4, by A0 to A2" }
+i2c_addresses = { value = [32, 33, 34, 35, 36, 37, 38, 39], page = 8, source = "section 1.4 and figure 1-2, by A2 to A0", quote = "S 0 1 0 0 A2 A1 A0 R/W ACK", derived = "binary 0100000 to 0100111 = 32 to 39" }
 [[match.package]]
 footprint = ["*QFN-20*", "*VQFN-20*"]
+page = 5
+source = "table 1-1, column of the package"
+quote = ["A2/SO ... 1", "A1 ... 2", "A0 ... 3", "RESET ... 4", "NC/CS ... 5", "N/C ... 6, 8", "INT ... 7", "N/C ... 6, 8", "GP0 ... 9", "GP1 ... 10", "GP2 ... 11", "GP3 ... 12", "GP4 ... 13", "GP5 ... 14", "GP6 ... 15", "GP7 ... 16", "VSS ... 17", "VDD ... 18", "SCL/SCK ... 19", "SDA/SI ... 20"]
 pads = { 1 = "A2", 2 = "A1", 3 = "A0", 4 = "RESET", 5 = "NC", 6 = "NC", 7 = "INTA", 8 = "NC", 9 = "GPA0", 10 = "GPA1", 11 = "GPA2", 12 = "GPA3", 13 = "GPA4", 14 = "GPA5", 15 = "GPA6", 16 = "GPA7", 17 = "GND", 18 = "VDD", 19 = "SCL", 20 = "SDA", 21 = "EP" }
 [[match.package]]
 footprint = ["*SSOP-20*"]
+page = 5
+source = "table 1-1, column of the package"
+quote = ["SCL/SCK ... 1", "SDA/SI ... 2", "A2/SO ... 3", "A1 ... 4", "A0 ... 5", "RESET ... 6", "NC/CS ... 7", "INT ... 8", "VSS ... 9", "N/C ... 10, 11", "N/C ... 10, 11", "GP0 ... 12", "GP1 ... 13", "GP2 ... 14", "GP3 ... 15", "GP4 ... 16", "GP5 ... 17", "GP6 ... 18", "GP7 ... 19", "VDD ... 20"]
 pads = { 1 = "SCL", 2 = "SDA", 3 = "A2", 4 = "A1", 5 = "A0", 6 = "RESET", 7 = "NC", 8 = "INTA", 9 = "GND", 10 = "NC", 11 = "NC", 12 = "GPA0", 13 = "GPA1", 14 = "GPA2", 15 = "GPA3", 16 = "GPA4", 17 = "GPA5", 18 = "GPA6", 19 = "GPA7", 20 = "VDD" }
 [[match.package]]
 footprint = ["*SOIC-18*", "*DIP-18*"]
+page = 5
+source = "table 1-1, column of the package"
+quote = ["SCL/SCK 1", "SDA/SI 2", "A2/SO 3", "A1 4", "A0 5", "RESET 6", "NC/CS 7", "INT 8", "VSS 9", "GP0 10", "GP1 11", "GP2 12", "GP3 13", "GP4 14", "GP5 15", "GP6 16", "GP7 17", "VDD 18"]
 pads = { 1 = "SCL", 2 = "SDA", 3 = "A2", 4 = "A1", 5 = "A0", 6 = "RESET", 7 = "NC", 8 = "INTA", 9 = "GND", 10 = "GPA0", 11 = "GPA1", 12 = "GPA2", 13 = "GPA3", 14 = "GPA4", 15 = "GPA5", 16 = "GPA6", 17 = "GPA7", 18 = "VDD" }

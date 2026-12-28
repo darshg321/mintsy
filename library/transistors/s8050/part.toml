@@ -4,23 +4,41 @@ manufacturer = "Jiangsu Changjing"
 parts = ["S8050 J3Y"]
 lcsc = ["C2146"]
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "amplification of small signals, switching times, temperature"
 model = "Npn"
+functions = { B = ["BASE"], C = ["COLLECTOR"], E = ["EMITTER"] }
 
 [[datasheet]]
 title = "S8050"
 url = "https://datasheet.lcsc.com/datasheet/pdf/916f796ed66ea3166350dbd91c9a46f7.pdf?productCode=C2146"
 sha256 = "02c34a6b6f6840adc94fbea81a7c6a738cc9f4c417dbf4c717df58f5a3e13271"
 
+[[datasheet]]
+title = "SS8050 (JSCJ)"
+url = "https://datasheet.lcsc.com/datasheet/pdf/4ff606b799fb417839f247d7874b1994.pdf?productCode=C2150"
+sha256 = "11ad015d48e25844ac83d2745f8feb99532b23f7d5164ff76188dc28763b7ec4"
+
 [rules]
-gain = { value = 120, source = "electrical characteristics, minimum DC current gain near the rated current" }
-vbe = { value = 0.65, source = "electrical characteristics, base-emitter voltage" }
-ohms_on = { value = 1.0, source = "electrical characteristics, saturation voltage by its current" }
-amps_max = { value = 0.5, source = "maximum ratings, continuous collector current" }
+gain = { value = 120, page = 1, source = "electrical characteristics, hFE(1), minimum at 50 mA; 50 at 500 mA", quote = "VCE= 1V, I C= 50mA 120 400" }
+vbe = { value = 0.65, page = 1, source = "electrical characteristics; no typical value is given", quote = "VBE(sat) IC=500 mA, IB= 50mA 1.2 V", derived = "the highest is 1.2 V at 500 mA; 0.64 V at 1 mA in the diagram VBEsat on page 2" }
+ohms_on = { value = 1.2, page = 1, source = "electrical characteristics, saturation voltage", quote = "VCE(sat) IC=500 mA, IB= 50mA 0.6 V", derived = "0.6 V / 500 mA = 1.2 ohms" }
+amps_max = { value = 0.5, page = 1, source = "maximum ratings", quote = "IC Collector Current 500 mA" }
 
 [[package]]
-footprint = ["*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*"]
+footprint = ["*SOT-23", "*SOT-23_*", "*SOT-23-3*", "*SOT23", "*SOT23-3*"]
+page = 1
+source = "SOT-23"
+quote = ["1. BASE", "2. EMITTER", "3. COLLECTOR"]
 pads = { 1 = "B", 2 = "E", 3 = "C" }
 
 [[match]]
-when = [{ id = ["S8050*", "SS8050*", "MMSS8050*"], pins = 3 }]
+when = [{ id = ["SS8050*", "MMSS8050*"], pins = 3 }]
+
+[match.rules]
+gain = { value = 120, page = 1, source = "electrical characteristics, hFE(1), minimum at 100 mA; 40 at 800 mA", quote = "VCE=1V, IC= 100mA 120 400", datasheet = "SS8050 (JSCJ)" }
+ohms_on = { value = 0.625, page = 1, source = "electrical characteristics, saturation voltage", quote = "VCE(sat) IC=800mA, IB= 80mA 0.5 V", datasheet = "SS8050 (JSCJ)", derived = "0.5 V / 800 mA = 0.625 ohms" }
+amps_max = { value = 1.5, page = 1, source = "maximum ratings", quote = "IC Collector Current 1.5 A", datasheet = "SS8050 (JSCJ)" }
+
+[[match]]
+when = [{ id = ["S8050*"], pins = 3 }]

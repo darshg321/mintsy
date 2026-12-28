@@ -216,6 +216,10 @@ impl Protocol {
                 if value & 0b1010 != 0 {
                     self.orders.push(Order::PurgeToComputer);
                 }
+                // the CP2102N forgets its flow control too, AN571 5.27
+                if (0x20..=0x22).contains(&self.part_number) {
+                    self.flow = [0; 16];
+                }
             }
             0x13 => {
                 self.flow = data.try_into().ok()?;
@@ -226,7 +230,8 @@ impl Protocol {
             0x14 => return Some(self.flow.to_vec()),
             0x1D => return Some(self.baud.to_le_bytes().to_vec()),
             0x1E => self.set_baud(word(0)?),
-            0x09 | 0x0A | 0x0B | 0x0D | 0x19 => {} // special characters and events
+            // special characters and events, and RESET: "the device will ignore this command"
+            0x09 | 0x0A | 0x0B | 0x0D | 0x19 | 0x11 => {}
             0xFF => {
                 return match value {
                     0x370B => Some(vec![self.part_number, 0]),

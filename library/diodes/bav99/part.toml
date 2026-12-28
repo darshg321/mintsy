@@ -1,9 +1,9 @@
-# Forward voltage 0.715 V at 1 mA, 1 V at 50 mA at most.
 name = "BAV99"
 description = "Two switching diodes in series, SOT-23"
 manufacturer = "Nexperia"
 parts = ["BAV99"]
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "reverse leakage, capacitance, recovery, temperature"
 model = "DiodeArray"
 by_pad = true
@@ -13,14 +13,17 @@ title = "BAV99_SER"
 url = "https://assets.nexperia.com/documents/data-sheet/BAV99_SER.pdf"
 sha256 = "1983d4d246f4c790ba5ba9c06d92c6d51bcfc359db212f6303d6a24c930d93c0"
 
-[params]
-junctions = [
-  { a = "A1", k = "COM", vf = 0.7, ohms = 4.0 },
-  { a = "COM", k = "K2", vf = 0.7, ohms = 4.0 },
-]
+[rules]
+junctions = { value = [
+  { a = "A1", k = "COM", vf = 0.7, ohms = 3.6, amps_max = 0.215 },
+  { a = "COM", k = "K2", vf = 0.7, ohms = 3.6, amps_max = 0.215 },
+], page = 4, source = "table 8, forward voltage; table 6, forward current of the BAV99 with one diode in use", quote = ["VF forward voltage IF = 1 mA - - 715 mV", "IF = 50 mA - - 1 V", "IF = 150 mA - - 1.25 V"], derived = "(1.25 V - 0.7 V) / 150 mA = 3.67 ohms; 215 mA are on page 3" }
 
 [[package]]
-footprint = ["", "*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*"]
+footprint = ["", "*SOT-23", "*SOT-23_*", "*SOT-23-3*", "*SOT23", "*SOT23-3*"]
+page = 2
+source = "table 3, BAV99; BAV99W"
+quote = ["1 anode (diode 1)", "2 cathode (diode 2)", "3 cathode (diode 1), anode (diode 2)"]
 pads = { 1 = "A1", 2 = "K2", 3 = "COM" }
 
 [[match]]

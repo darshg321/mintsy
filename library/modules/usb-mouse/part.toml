@@ -1,7 +1,9 @@
+# Compared: report descriptor page 71 (B.2, with a wheel added), requests page 61 of the document.
 # Plug-in modules have no match: board.toml wires them up. Settings: move ([x, y]), wheel, buttons (1 left, 2 right, 4 middle), connected. params: low_speed.
 name = "USB mouse with three buttons and a wheel"
 description = "USB mouse with three buttons and a wheel, HID boot protocol"
 status = "assumed"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "suspend and remote wake-up"
 model = "UsbMouse"
 

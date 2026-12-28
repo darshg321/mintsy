@@ -4,7 +4,8 @@ manufacturer = "TDK InvenSense"
 parts = ["ICS-43434"]
 lcsc = ["C5656610"]
 status = "tested"
-leaves_out = "frequency response, distortion near the overload point, 1 dB more noise in low-power mode, supply current"
+checked = "2026-12-28, by agent facts-a"
+leaves_out = "frequency response, distortion near the overload point, 1 dB more noise in low-power mode, that it takes less current asleep and in low-power mode"
 model = "I2sMic"
 
 [[datasheet]]
@@ -17,19 +18,23 @@ sha256 = "6f87312bec5078aef44866f4e765137aad0a085b144f3a4f27d697f28f68b0c8"
 LR = ["L/R"]
 
 [rules]
-supply = { value = [1.65, 3.63], source = "table 1" }
-supply_max = { value = 3.63, source = "table 6" }
-input_levels = { value = [0.3, 0.7], source = "table 5" }
-sample_rate = { value = [6250, 18750, 23000, 51600], source = "product highlights: low-power mode, high performance mode" }
-bits = { value = 24, source = "table 8 and I2S data interface" }
-sensitivity_dbfs = { value = -26, source = "table 2" }
-snr_db = { value = 65, source = "table 2" }
-wake_us = { value = 20000, source = "table 4, wake-up time" }
-start_us = { value = 0, source = "part of the wake-up time" }
-side_pull_down = { value = 100000, source = "table 8, pin 2" }
+supply = { value = [1.65, 3.63], page = 4, source = "table 1", quote = "Supply Voltage (VDD) 1.65 3.63 V" }
+supply_max = { value = 3.63, page = 8, source = "table 6", quote = "Supply Voltage (VDD) −0.3 V to +3.63 V" }
+input_levels = { value = [0.3, 0.7], page = 6, source = "table 5: shares of VDD", quote = ["Voltage Input Low (VIL) 0 0.3 × VDD V", "Voltage Input High (VIH) 0.7 × VDD VDD V"] }
+sample_rate = { value = [6250, 18750, 23000, 51600], page = 6, source = "table 5: low-power mode, high-performance mode", quote = ["Low-Power Mode 6.25 18.75 kHz", "High-Performance Mode 23 51.6 kHz"] }
+bits = { value = 24, page = 12, source = "I2S data interface", quote = "The output data word length is 24 bits per channel" }
+sensitivity_dbfs = { value = -26, page = 4, source = "table 2, high-performance mode, typical", quote = "Sensitivity 1 kHz, 94 dB SPL −27 −26 −25 dB FS" }
+snr_db = { value = 65, page = 4, source = "table 2, high-performance mode, typical", quote = "Signal-to-Noise Ratio (SNR) 20 kHz bandwidth, A-weighted 65 dBA" }
+wake_us = { value = 20000, page = 6, source = "table 5, maximum; no typical value", quote = "fWS > 21.875 kHz, output 20 ms" }
+start_us = { value = 0, source = "not in the datasheet: the wake-up time of table 5 holds from power-on as well" }
+side_pull_down = { value = 100000, page = 12, source = "standby mode; the ohms stand only in hidden text of the PDF file at pin 2 of table 8 on page 10, which the visible page does not show", quote = "internal pull-down resistor", derived = "hidden text of page 10: \"internal 100 kΩ pull-down resistor\"" }
+supply_ua = { value = 490, page = 4, source = "table 2, high-performance mode at 1.8 V, typical", quote = "Supply Current (IS) VDD = 1.8 V, no load 490 550 µA" }
 
 [[package]]
 footprint = ["*ICS-43434*", "*LGA-6*"]
+page = 10
+source = "table 8"
+quote = ["1 WS", "2 LR", "3 GND", "4 SCK", "5 VDD", "6 SD"]
 pads = { 1 = "WS", 2 = "LR", 3 = "GND", 4 = "SCK", 5 = "VDD", 6 = "SD" }
 
 [[match]]

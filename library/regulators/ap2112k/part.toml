@@ -3,6 +3,7 @@ description = "600 mA LDO with enable, SOT-23-5"
 manufacturer = "Diodes Incorporated"
 parts = ["AP2112K-3.3TRG1", "AP2112K-1.8TRG1"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "noise, transients, foldback of the current limit, heat"
 model = "Ldo"
 
@@ -19,15 +20,34 @@ GND = ["VSS"]
 NC = ["NC*", "BP", "BYP"]
 
 [rules]
-dropout = { value = 0.25, source = "features, at 600 mA and 3.3 V" }
-vin_min = { value = 2.5, source = "recommended operating conditions" }
-vin_max = { value = 6.0, source = "recommended operating conditions" }
-amps_max = { value = 0.6, source = "electrical characteristics, maximum output current" }
-quiescent_ua = { value = 55, page = 7, source = "electrical characteristics, 3.3 V version, typical", quote = "IQ Quiescent Current VIN = 3.6V, IOUT = 0mA — 55 80 µA" }
+dropout = { value = 0.25, page = 8, source = "3.3 V version, at 600 mA, typical", quote = "Dropout Voltage IOUT = 300mA — 125 200 mV IOUT = 600mA — 250 400" }
+vin_min = { value = 2.5, page = 3, source = "recommended operating conditions", quote = "VIN Supply Voltage 2.5 6.0 V" }
+vin_max = { value = 6.0, page = 3, source = "recommended operating conditions", quote = "VIN Supply Voltage 2.5 6.0 V" }
+vin_abs = { value = 6.5, page = 3, source = "absolute maximum ratings", quote = "Power Supply Voltage 6.5 V" }
+amps_max = { value = 0.6, page = 8, source = "electrical characteristics, maximum output current, at least; the document has no figure for the limit", quote = "Maximum Output Current VIN = 4.3V, VOUT = 3.251V to 3.350V 600 — — mA" }
+enable_volts = { value = 1.5, page = 8, source = "electrical characteristics, VIH", quote = "VEN High Voltage Enable logic high, regulator on 1.5 — 6.0" }
+disable_volts = { value = 0.4, page = 8, source = "electrical characteristics, VIL", quote = "VEN Low Voltage Enable logic low, regulator off 0 — 0.4" }
+en_float = { value = false, page = 8, source = "electrical characteristics, RPD", quote = "EN Pull Down Resistor — — 3.0 — MΩ", derived = "pulled down inside" }
+discharge_ohms = { value = 60, page = 8, source = "electrical characteristics, RDCHG", quote = "VOUT Discharge Resistor Set EN pin at Low — 60 — Ω" }
+quiescent_ua = { value = 55, page = 8, source = "electrical characteristics, 3.3 V version, typical", quote = "Quiescent Current VIN = 4.3V, IOUT = 0mA — 55 80 µA" }
 
 [[package]]
 footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-353*", "*SOT-25*", "*TSOT*"]
+page = 2
+source = "pin descriptions, column SOT25; pads 3 and 4 by the drawing on page 1"
+quote = ["1 ... VIN", "2 ... GND", "3 ... EN", "5 ... VOUT"]
 pads = { 1 = "IN", 2 = "GND", 3 = "EN", 4 = "NC", 5 = "OUT" }
+
+# The versions with a low output drop more.
+[[match]]
+when = [{ id = ["AP2112K-{volts<1.8}*"], pins = 5 }]
+[match.rules]
+dropout = { value = 1.0, page = 4, source = "1.2 V version, at 600 mA, typical", quote = "Dropout Voltage IOUT = 300mA — 1000 1300 mV IOUT = 600mA — 1000 1300" }
+
+[[match]]
+when = [{ id = ["AP2112K-{volts<2.5}*"], pins = 5 }]
+[match.rules]
+dropout = { value = 0.5, page = 5, source = "1.8 V version, at 600 mA, typical", quote = "Dropout Voltage IOUT = 300mA — 500 700 mV IOUT = 600mA — 500 700" }
 
 [[match]]
 when = [{ id = ["AP2112K-{volts}*"], pins = 5 }]

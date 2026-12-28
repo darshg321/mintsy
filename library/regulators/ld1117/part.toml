@@ -3,6 +3,7 @@ description = "800 mA LDO, SOT-223"
 manufacturer = "STMicroelectronics"
 parts = ["LD1117S33TR", "LD1117S50TR"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "noise, transients, foldback of the current limit, heat"
 model = "Ldo"
 
@@ -19,10 +20,12 @@ GND = ["VSS"]
 NC = ["NC*", "BP", "BYP"]
 
 [rules]
-dropout = { value = 1.05, source = "electrical characteristics, at 500 mA" }
-vin_min = { value = 1.5, source = "dropout only; no lockout" }
-vin_max = { value = 15.0, source = "absolute maximum ratings" }
-amps_max = { value = 0.95, source = "electrical characteristics, IO" }
+dropout = { value = 1.10, page = 12, source = "table 6, 3.3 V version, at 800 mA, typical; the 5 V version has the same", quote = "Dropout voltage IO = 500 mA 1.05 1.15 V IO = 800 mA 1.10 1.2" }
+vin_min = { value = 1.1, page = 12, source = "table 6, dropout", quote = "Dropout voltage IO = 500 mA 1.05 1.15 V IO = 800 mA 1.10 1.2", derived = "there is no lockout: nothing comes out below the dropout" }
+vin_max = { value = 15.0, page = 7, source = "table 1, absolute maximum ratings", quote = "DC input voltage 15 V" }
+vin_abs = { value = 15.0, page = 7, source = "table 1, absolute maximum ratings; 18 V below 20 mA", quote = "DC input voltage 15 V" }
+amps_max = { value = 0.95, page = 12, source = "table 6, output current, typical", quote = "Output current Vin = 8.3 V, TJ = 25 °C 800 950 1300 mA" }
+quiescent_ua = { value = 5000, page = 12, source = "table 6, typical", quote = "Quiescent current Vin ≤ 15 V 5 10 mA" }
 
 [[match]]
 when = [{ id = ["LD1117S{volts}*", "LD1117DT{volts}*"] }]

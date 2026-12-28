@@ -1,5 +1,14 @@
+# The registers are those of the datasheet, sections 5.4 (address) and 9 (register map). Assumed is the board around the chip: a regulator that
+# takes 3 to 5.5 V, resistors at the bus.
 name = "QMC5883L breakout"
 description = "Magnetometer next to the GPS on a mast"
 status = "assumed"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "interference from the power wires"
 model = "Qmc5883l"
+
+[[datasheet]]
+title = "QMC5883L"
+revision = "1.0"
+url = "https://datasheet.lcsc.com/datasheet/pdf/33bf8bd834367a3fc1957f5a16992b38.pdf?productCode=C976032"
+sha256 = "d23dc08db886c923fcb8ad5fb4df4e51d17fbd926d4f8e590d6a2828c47b2a4b"

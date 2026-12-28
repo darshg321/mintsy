@@ -6,13 +6,14 @@ use crate::keys::{Action, Keys};
 use crate::link::{Asked, Link, Wake};
 use crate::live::{Board, Now, Problem};
 use crate::looks::Looks;
+use crate::middle::Middle;
 use crate::palette::Palette;
 use crate::report::{Busy, Report};
 use crate::ruler::Ruler;
 use crate::schematic::Sheets;
 use crate::settings::{Page, Settings};
 use crate::shelf::Shelf;
-use crate::stage::{Done, Scene, Stage, Thing};
+use crate::stage::{Done, Stage, Thing};
 use crate::tools::console::Console;
 use crate::tools::faults::Faults;
 use crate::tools::programs::Programs;
@@ -46,6 +47,9 @@ pub struct Docks {
     pub right_size: f32,
     /// 0 until somebody has opened it: then it takes a share of the window.
     pub bottom_size: f32,
+    pub middle: Middle,
+    /// The share of the schematic when it is beside the board.
+    pub sheet_share: f32,
 }
 
 pub struct App {
@@ -56,7 +60,7 @@ pub struct App {
     pub now: Arc<Now>,
     pub stage: Stage,
     pub sheets: Sheets,
-    /// The schematic is seen instead of the board.
+    /// The mouse was over the schematic last, so keys for looking around are for that.
     pub on_sheets: bool,
     pub hands: Hands,
     pub chosen: Option<Thing>,
@@ -158,6 +162,8 @@ impl App {
                 left_size: size("left_size", 300.0),
                 right_size: size("right_size", 370.0),
                 bottom_size: size("bottom_size", 0.0),
+                middle: Middle::Board,
+                sheet_share: size("sheet_share", 0.5),
             },
             keys: Keys::default(),
             palette: None,
@@ -337,16 +343,23 @@ impl App {
             }
             Action::NextProblem => self.go_to_problem(1),
             Action::LastProblem => self.go_to_problem(-1),
-            Action::Whole => self.stage.fit(&board),
-            Action::Highlight => self.stage.toggle_highlight(&board, self.chosen.as_ref()),
+            Action::BoardView => self.see(Middle::Board),
+            Action::SchematicView => self.see(Middle::Schematic),
+            Action::BothViews => self.see(Middle::Both),
+            Action::LeaveSheet => self.leave_sheet(&board),
+            Action::Whole => self.fit(&board),
+            Action::Highlight => self.toggle_highlight(&board),
+            Action::Ruler if self.middle() == Middle::Schematic => self.say("The ruler measures on the board."),
             Action::Ruler => self.stage.ruler = if self.stage.ruler.is_some() { None } else { Some(Ruler::default()) },
+            Action::Zero if self.on_sheets => {}
             Action::Zero => self.stage.zero = if self.stage.pointer.is_some() { self.stage.pointer } else { None },
-            Action::Closer => self.stage.zoom(1.3, None, &board),
-            Action::Farther => self.stage.zoom(1.0 / 1.3, None, &board),
-            Action::GoLeft => self.stage.go(vec2(STEP, 0.0), &board),
-            Action::GoRight => self.stage.go(vec2(-STEP, 0.0), &board),
-            Action::GoUp => self.stage.go(vec2(0.0, STEP), &board),
-            Action::GoDown => self.stage.go(vec2(0.0, -STEP), &board),
+            Action::Closer => self.zoom(1.3, &board),
+            Action::Farther => self.zoom(1.0 / 1.3, &board),
+            Action::GoLeft => self.go(vec2(STEP, 0.0), &board),
+            Action::GoRight => self.go(vec2(-STEP, 0.0), &board),
+            Action::GoUp => self.go(vec2(0.0, STEP), &board),
+            Action::GoDown => self.go(vec2(0.0, -STEP), &board),
+            Action::TurnOver if self.middle() == Middle::Schematic => {}
             Action::TurnOver => self.stage.turn(&board),
             _ => {}
         }
@@ -523,27 +536,12 @@ impl App {
             self.docks.bottom_size = size.response.rect.height();
         }
         self.stage.notes = if self.docks.tool == Some(Tool::Review) { self.review.notes() } else { Vec::new() };
-        CentralPanel::no_frame().show(ui, |ui| {
-            let side = board.picture.side(self.stage.back);
-            let dark = ui.visuals().dark_mode;
-            let coat = self.settings.coat(dark, side.mask_colour.as_deref(), side.silk_colour.as_deref());
-            let taste = self.settings.taste();
-            let chosen = self.chosen.as_ref();
-            let scene = Scene { board: &board, now: &now, link: &self.link, chosen, coat: &coat, taste, keys: &self.keys };
-            let done = if self.on_sheets {
-                self.sheets.show(ui, &scene, self.stage.highlight.as_deref(), &self.hands)
-            } else {
-                self.stage.show(ui, &scene, &mut self.hands)
-            };
-            for done in done {
-                self.carry_out(done);
-            }
-        });
+        self.show_middle(ui, &board, &now);
         self.finish(ui);
     }
 
     /// What somebody did on the board or in a menu.
-    fn carry_out(&mut self, done: Done) {
+    pub fn carry_out(&mut self, done: Done) {
         match done {
             Done::Chose(thing) => self.choose(thing),
             Done::Act(action) => self.act(action, true),
@@ -582,6 +580,7 @@ impl App {
             ("left_size".to_owned(), size(docks.left_size)),
             ("right_size".to_owned(), size(docks.right_size)),
             ("bottom_size".to_owned(), size(docks.bottom_size)),
+            ("sheet_share".to_owned(), json!((f64::from(docks.sheet_share) * 100.0).round() / 100.0)),
         ]);
         // not while an edge is being dragged
         if window != self.saved && !ui.input(|input| input.pointer.any_down()) {

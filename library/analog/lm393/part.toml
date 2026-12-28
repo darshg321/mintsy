@@ -3,6 +3,7 @@ description = "Dual open-collector comparator"
 manufacturer = "Texas Instruments"
 parts = ["LM393DR", "LM2903DR"]
 status = "tested"
+checked = "2026-12-28, by agent facts-a"
 leaves_out = "offset, bias current, bandwidth, slew rate, noise. Only DC levels: signals through capacitors and oscillators do not work"
 model = "Comparator"
 by_pad = true
@@ -14,14 +15,28 @@ url = "https://www.ti.com/lit/ds/symlink/lm393.pdf"
 sha256 = "2f28cd8c18e853f4cb4131ed7d635eb4d5b7705862735df353f4d76fd5c353ab"
 
 [rules]
-volts_min = { value = 2.0, source = "recommended operating conditions" }
-volts_max = { value = 36.0, source = "recommended operating conditions" }
-ohms = { value = 40.0, source = "electrical characteristics, low-level output voltage at 4 mA" }
-headroom = { value = 1.5, source = "electrical characteristics, common-mode range below the positive rail" }
+volts_min = { value = 2.0, page = 4, source = "section 5.2, all versions", quote = "non-V devices 2 30" }
+volts_max = { value = 30.0, page = 4, source = "section 5.2, not the B and V versions; the absolute maximum is 36 V", quote = "non-V devices 2 30" }
+ohms = { value = 37.5, page = 10, source = "electrical characteristics, LM393 and LM2903 at 25 C, typical", quote = "25°C 150 400 150 400 VOL Low-level output voltage IOL = 4mA, VID = –1V, mV", derived = "150 mV / 4 mA" }
+headroom = { value = 1.5, page = 10, source = "electrical characteristics, at 25 C; 2 V over the whole temperature range", quote = "Common-mode input- VCC – 1.5", derived = "1.5 V below VCC" }
 
 [[package]]
 footprint = ["*"]
+page = 3
+source = "table 4-1"
+quote = ["1OUT 1", "1IN– 2", "1IN+ 3", "GND 4", "2IN+ 5", "2IN- 6", "2OUT 7", "VCC 8"]
 pads = { 1 = "1OUT", 2 = "1IN-", 3 = "1IN+", 4 = "V-", 5 = "2IN+", 6 = "2IN-", 7 = "2OUT", 8 = "V+" }
+
+[[match]]
+when = [{ id = ["LM393B*", "LM2903B*"] }]
+[match.rules]
+volts_max = { value = 36.0, page = 4, source = "section 5.2", quote = "\"B\" version devices 2 36" }
+ohms = { value = 27.5, page = 6, source = "electrical characteristics, LM393B at 25 C, typical", quote = "ISINK ≤ 4mA, VID = -1V", derived = "110 mV / 4 mA" }
+
+[[match]]
+when = [{ id = ["LM2903V*", "LM2903AV*"] }]
+[match.rules]
+volts_max = { value = 32.0, page = 4, source = "section 5.2", quote = "V devices 2 32 V" }
 
 [[match]]
 when = [{ id = ["LM393*", "LM2903*"] }]

@@ -206,11 +206,13 @@ impl Device for Qmc6309 {
     }
 
     fn drawing(&self) -> [(&'static str, f64); 2] {
-        // its table gives five rates for normal mode, all on one line through zero; in continuous mode there is one figure
+        // Table 2 gives five rates for normal mode, all on one line through zero, and two currents for each: OSR1 of 8 takes
+        // ten parts where 1 takes three. The steps between are taken to be on a line as well.
         let rate = [1.0, 10.0, 50.0, 100.0, 200.0, 200.0, 200.0, 200.0][usize::from(self.registers[CONTROL_2] >> 4 & 7)];
+        let readings = f64::from(8 >> (self.registers[CONTROL_1] >> 3 & 3));
         match self.mode() {
             _ if !self.sampler.is_running() => [("suspend", 1.0), ("", 0.0)],
-            Mode::Normal => [("suspend", 1.0), ("normal_100hz", rate / 100.0)],
+            Mode::Normal => [("suspend", 1.0), ("normal_100hz", rate / 100.0 * (2.0 + readings) / 10.0)],
             _ => [("continuous", 1.0), ("", 0.0)],
         }
     }

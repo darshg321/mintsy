@@ -10,6 +10,11 @@ params = { vf = 2.0 }
 pads = { 1 = "K", 2 = "A" }
 functions = { A = ["ANODE", "+"], K = ["CATHODE", "C", "-"] }
 
+# In every footprint of KiCad's own library with two pads the cathode is pad 1. A symbol that sees it the other way round is an LED the wrong way round.
+[[package]]
+footprint = ["LED_SMD:LED_0*", "LED_SMD:LED_1*", "LED_SMD:LED_2*", "LED_THT:LED_D*"]
+pads = { 1 = "K", 2 = "A" }
+
 [[match]]
 when = [
   { symbol = ["*:LED", "*:LED_Small*", "*:LED_Filled"], pins = 2 },
