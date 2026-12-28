@@ -520,13 +520,14 @@ fn what_happens_ahead_of_us_waits_for_its_time() {
     let other = rig.pad("PA1");
     rig.soc.fabric.drive(other, 0.0, 30.0);
     rig.advance_ns(1_000);
-    let now = rig.soc.fabric.now();
+    let now = rig.soc.clock.ns(rig.now);
     rig.soc.fabric.advance_to(now + 800);
     rig.soc.fabric.drive(other, 3.3, 30.0);
+    rig.soc.pump(&mut rig.mem); // our turn begins
     let mut seen = Vec::new();
     for _ in 0..4 {
-        rig.advance_ns(300);
+        rig.advance_ns(250); // four cycles of 16 MHz
         seen.push(rig.read(IDR) & 1);
     }
-    assert_eq!(seen, [0, 0, 1, 1]);
+    assert_eq!(seen, [0, 0, 0, 1]);
 }

@@ -56,6 +56,7 @@ impl Fabric {
         }
         core.depths = depth;
         core.lacking = vec![None; core.nets.len()];
+        core.find_causes();
     }
 }
 
@@ -104,7 +105,10 @@ impl Core {
             for (part, label) in parts.iter().zip(&names) {
                 let rails = self.part_info[*part as usize].rails.iter().filter(|rail| self.net(rail.supply) == net);
                 for rail in rails {
-                    story = story.shows(format!("{label} needs"), format!("{:.2} V to {:.2} V", rail.min, rail.max));
+                    let needs = (format!("{label} needs"), format!("{:.2} V to {:.2} V", rail.min, rail.max));
+                    if story.evidence.last().is_none_or(|last| (&last.what, &last.shows) != (&needs.0, &needs.1)) {
+                        story = story.shows(needs.0, needs.1);
+                    }
                 }
             }
             self.report(severity, Kind::Power, &[&name], || story);
@@ -117,6 +121,9 @@ impl Core {
 
     /// Links every finding to the bad supply that explains it. Only after something new was found.
     pub(crate) fn find_causes(&mut self) {
+        if self.depths.is_empty() {
+            return; // the board is still being put together
+        }
         let causes: Vec<Option<usize>> = (0..self.findings.len()).map(|index| self.cause_of(index)).collect();
         for (finding, cause) in self.findings.iter_mut().zip(causes) {
             finding.cause = cause;
@@ -125,28 +132,55 @@ impl Core {
     fn net_named(&self, name: &str) -> Option<u32> {
         self.nets.iter().position(|net| net.name == name).map(|net| net as u32)
     }
+    /// This net and those that feed it, as far as the outside world.
+    fn upstream(&self, nets: &[u32]) -> Vec<u32> {
+        let mut found = nets.to_vec();
+        let mut at = 0;
+        while let Some(net) = found.get(at).copied() {
+            at += 1;
+            for next in self.neighbours(net) {
+                if self.depths[next as usize] < self.depths[net as usize] && !found.contains(&next) {
+                    found.push(next);
+                }
+            }
+        }
+        found
+    }
+    /// Nets that a bad supply is about; for a regulator that does not run those at its pins.
+    fn nets_of(&self, finding: &Finding) -> Vec<u32> {
+        if !finding.nets.is_empty() {
+            return finding.nets.iter().filter_map(|name| self.net_named(name)).collect();
+        }
+        let parts = self.part_info.iter().filter(|part| finding.parts.contains(&part.reference));
+        let nets = parts.flat_map(|part| &part.pins).map(|pin| self.net(*pin));
+        nets.filter(|net| *net != NONE && !self.solver.is_ground(*net)).collect()
+    }
     fn cause_of(&self, index: usize) -> Option<usize> {
         let effect = &self.findings[index];
         if effect.kind == Kind::Library {
             return None;
         }
-        let nets = |finding: &Finding| -> Vec<u32> { finding.nets.iter().filter_map(|name| self.net_named(name)).collect() };
         // how far out a bad supply is, then how bad, then which came first
-        let rank = |index: usize, net: u32| {
+        let rank = |index: usize| {
             let finding = &self.findings[index];
-            (self.depths.get(net as usize).copied().unwrap_or(u32::MAX), std::cmp::Reverse(finding.severity), index)
+            let depth = self.nets_of(finding).iter().map(|net| self.depths[*net as usize]).min().unwrap_or(u32::MAX);
+            (depth, std::cmp::Reverse(finding.severity), index)
         };
-        let bad = self.findings.iter().enumerate().filter(|(other, f)| *other != index && f.kind == Kind::Power);
-        let bad = bad.flat_map(|(other, finding)| nets(finding).into_iter().map(move |net| (other, net)));
-        if effect.kind == Kind::Power {
-            let own = nets(effect);
-            let reaches = |net: u32| own.contains(&net) || own.iter().any(|own| self.neighbours(*own).contains(&net));
-            let worst = own.iter().map(|net| rank(index, *net)).min()?;
-            let causes = bad.filter(|(other, net)| rank(*other, *net) < worst && reaches(*net));
-            return causes.min_by_key(|(other, net)| rank(*other, *net)).map(|(other, _)| other);
-        }
-        let parts = self.part_info.iter().filter(|part| effect.parts.contains(&part.reference));
-        let supplies: Vec<u32> = parts.flat_map(|part| &part.rails).map(|rail| self.net(rail.supply)).collect();
-        bad.filter(|(_, net)| supplies.contains(net)).min_by_key(|(other, net)| rank(*other, *net)).map(|(other, _)| other)
+        let is_power = effect.kind == Kind::Power;
+        let supplies = if is_power {
+            self.nets_of(effect)
+        } else {
+            let parts = self.part_info.iter().filter(|part| effect.parts.contains(&part.reference));
+            parts.flat_map(|part| &part.rails).map(|rail| self.net(rail.supply)).filter(|net| *net != NONE).collect()
+        };
+        let feeds = self.upstream(&supplies);
+        let explains = |other: &usize| {
+            let finding = &self.findings[*other];
+            *other != index
+                && finding.kind == Kind::Power
+                && self.nets_of(finding).iter().any(|net| feeds.contains(net))
+                && (!is_power || rank(*other) < rank(index))
+        };
+        (0..self.findings.len()).filter(explains).min_by_key(|other| rank(*other))
     }
 }

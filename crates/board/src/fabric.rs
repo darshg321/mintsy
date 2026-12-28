@@ -399,7 +399,8 @@ impl Fabric {
     fn move_pin(&mut self, pin: PinId, change: impl FnOnce(&mut Core) -> bool) {
         let stamp = self.core.at;
         self.core.at = self.after_spi(pin).unwrap_or(stamp);
-        if change(&mut self.core) {
+        // a clock that ended here may have set something going, although the pin itself stays as it was
+        if change(&mut self.core) || !self.core.queue.is_empty() {
             self.settle_one();
         }
         self.core.at = stamp;

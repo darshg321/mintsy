@@ -95,3 +95,25 @@ fn a_part_that_burns_is_reported() {
         assert_eq!(fabric.findings().iter().map(Finding::brief).collect::<Vec<_>>(), wanted, "{ohms} ohm");
     }
 }
+
+/// Several rails are dead because one regulator does not start: that one is the cause of all of them, also two steps away.
+#[test]
+fn a_regulator_that_does_not_start_is_the_cause_of_every_dead_rail() {
+    let mut fabric = supplied(&[
+        "BAT1 Battery POS=/IN NEG=GND volts:3.7 ohms:0.05",
+        "U5 Buck VIN=/IN VOUT=+5V EN=/IN GND=GND volts:5 vin_min:4.5 vin_max:28",
+        LDO,
+        FLASH,
+        MCU,
+        "U6 W25Q128 VCC=/V2 GND=GND CS=/CS2 CLK=/SCK DI=/MOSI DO=/MISO WP=/V2 HOLD=/V2",
+        "U7 Ldo IN=+3V3 OUT=/V2 EN=+3V3 GND=GND volts:2.8 dropout:0.3 vin_min:2 vin_max:6",
+    ]);
+    run(&mut fabric, 2_000);
+    let all = fabric.findings();
+    let roots: Vec<String> = all.iter().filter(|f| f.cause.is_none()).map(Finding::brief).collect();
+    assert_eq!(roots, ["power U5"], "{all:#?}");
+    for net in ["+3V3", "/V2"] {
+        let dark = all.iter().find(|f| f.nets == [net]).unwrap();
+        assert!(dark.cause.is_some(), "{dark:#?}");
+    }
+}
