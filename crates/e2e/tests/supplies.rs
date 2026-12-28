@@ -54,6 +54,19 @@ impl Bench {
         let nets = self.spec.nets.iter().map(String::as_str).zip(volts).zip(capacitors);
         nets.filter(|(_, count)| wanted(*count)).map(|(net, _)| net).collect()
     }
+    /// Each net with those whose voltage it may still have when nothing drives it: wires with a capacitor of their own, and what resistors join
+    /// to them. No supply is among them.
+    fn keepers(&self) -> Vec<Vec<String>> {
+        let ends = |part: &board::PartSpec| part.pins.iter().filter_map(|pin| pin.net.clone()).collect::<Vec<_>>();
+        let of = |model: &str| self.spec.parts.iter().filter(|part| part.model == model).map(ends).collect::<Vec<_>>();
+        let (capacitors, resistors) = (of("Capacitor"), of("Resistor"));
+        let count = |net: &String| capacitors.iter().filter(|ends| ends.contains(net)).count();
+        let keepers = |net: &String| {
+            let near = resistors.iter().filter(|ends| ends.contains(net) && count(net) < 2).flatten().chain([net]);
+            near.filter(|near| count(near) == 1).cloned().collect()
+        };
+        self.spec.nets.iter().map(keepers).collect()
+    }
     /// Those of the supplies: nets with two capacitors or more.
     fn rails(&mut self) -> Vec<(String, f64)> {
         self.volts(|capacitors| capacitors > 1).into_iter().map(|(net, volts)| (net.to_owned(), volts)).collect()
@@ -100,18 +113,25 @@ fn check_currents(spec: &BoardSpec, board: &Fabric, when: &str) {
 /// Everything out, one source alone, all together again.
 fn pull_and_put_back(name: &str, project: &str) {
     let Some(mut bench) = Bench::new(name, project) else { return };
-    let sources = bench.sources.clone();
+    let (sources, keepers) = (bench.sources.clone(), bench.keepers());
     assert!(!sources.is_empty());
     bench.run(1500);
     check_currents(&bench.spec, bench.machine.board(), "running");
     let before = bench.rails();
     assert!(before.iter().filter(|(_, volts)| *volts > 1.0).count() > 1, "{before:?}");
     for alone in sources.iter().map(Some).chain([None]) {
+        let had: std::collections::BTreeMap<String, f64> =
+            bench.volts(|_| true).into_iter().map(|(net, volts)| (net.to_owned(), volts.abs())).collect();
         for source in &sources {
             bench.plug(source, false);
         }
         bench.run(50);
-        let left: Vec<_> = bench.volts(|_| true).into_iter().filter(|(_, volts)| volts.abs() > 0.05).collect();
+        let left = bench.volts(|_| true).into_iter().zip(&keepers).filter(|((_, volts), keepers)| {
+            // what a capacitor on a signal wire keeps is some of what the wire had
+            let kept = keepers.iter().map(|keeper| had[keeper]).fold(0.0, f64::max);
+            volts.abs() > kept + 0.05
+        });
+        let left: Vec<_> = left.collect();
         assert!(left.is_empty(), "{name}: without any supply there are still {left:?}");
         assert_eq!(bench.restless(), Vec::<String>::new());
         for source in sources.iter().filter(|source| alone.is_none_or(|alone| alone == *source)) {

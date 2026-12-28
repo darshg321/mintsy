@@ -14,6 +14,8 @@ use std::rc::Rc;
 
 /// How often supplies are looked at that did not cross a logic threshold.
 const HOUSEKEEPING: Ns = 500_000;
+/// A supply may take its time: a regulator is often held back by a capacitor at its enable pin.
+const PATIENCE: Ns = 500_000_000;
 /// Inputs that nobody drives are looked for so long after the start of a design.
 const SETTLED: Ns = 10_000_000;
 /// The supplies that the power-on reset watches, in the order of `Figures::power_on`.
@@ -32,6 +34,8 @@ pub struct Ice40 {
     check_at: Ns,
     floats_at: Option<Ns>,
     powered: bool,
+    /// Without its supplies since then.
+    dark_since: Ns,
     pub(crate) figures: Figures,
     events: Vec<PinEvent>,
     /// Events whose time has not come, in the order of their time: another processor is ahead, or bytes that somebody handed
@@ -66,6 +70,7 @@ impl Ice40 {
             check_at: 0,
             floats_at: None,
             powered: false,
+            dark_since: 0,
             figures,
             events: Vec::new(),
             later: VecDeque::new(),
@@ -94,6 +99,7 @@ impl Ice40 {
         let powered = self.weak_supply().is_none();
         if powered != self.powered {
             self.powered = powered;
+            self.dark_since = self.now;
             if let Some(core) = self.pins.supply_pin(VCC) {
                 board.load(core, if powered { self.figures.static_amps } else { 0.0 });
             }
@@ -112,7 +118,7 @@ impl Ice40 {
         if let Some(user) = &mut self.user {
             user.clocks.pll_power = !self.pins.has_supply(PLL) || self.pins.supply(PLL) >= self.figures.core[0];
         }
-        if !powered && self.now >= HOUSEKEEPING {
+        if !powered && self.now - self.dark_since >= PATIENCE {
             self.report_no_power(board);
         }
         let creset = self.pins.creset.map_or(Level::Floating, |pin| board.level(pin));

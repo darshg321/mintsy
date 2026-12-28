@@ -278,6 +278,7 @@ fn needs_its_supplies() {
     rig.board.set("PS2", "volts", &json!(0.0)).unwrap();
     rig.run(1_000_000);
     assert!(!rig.chip.is_configured());
+    rig.run(500_000_000); // it might come up late
     assert!(rig.finding(Kind::Silent).evidence.iter().any(|e| e.what == "VCC" && e.shows.starts_with('0')));
     rig.board.set("PS2", "volts", &json!(1.2)).unwrap();
     rig.wait("CDONE", Level::High, 10_000, 200_000_000).expect("it starts again from the flash");

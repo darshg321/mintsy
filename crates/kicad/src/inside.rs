@@ -26,6 +26,11 @@ pub fn split(reference: &str) -> Option<(&str, &str)> {
     reference.split_once(MARK)
 }
 
+/// Whether a net leaves neither the module that this part sits in nor its pads.
+pub fn is_within(net: &str, part: &str) -> bool {
+    split(part).is_some_and(|(module, _)| split(net).is_some_and(|(own, _)| own == module))
+}
+
 /// What is meant by the name of a module where one of its parts has to be named: that part if it is the only one of
 /// `fitting`, else all that could be meant.
 pub fn meant<'a>(module: &str, fitting: impl Iterator<Item = &'a str>) -> Result<&'a str, Vec<&'a str>> {
