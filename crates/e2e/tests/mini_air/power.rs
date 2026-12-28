@@ -20,7 +20,7 @@ fn a_reversed_battery_is_blocked_from_the_board_but_kills_the_esc() {
     assert_eq!(board.part("Q1")["on"], false);
     assert_eq!(boards::battery_only().unwrap().part("Q1")["on"], true);
     // the divider R12/R21 passes a little of it on to the MCU
-    assert_blamed(board, &["ESC1", "U4"], Kind::Limits);
+    assert_blamed(board, &["ESC1", "U4", "+5V"], Kind::Limits);
 }
 
 #[test]
