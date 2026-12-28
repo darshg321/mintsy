@@ -70,6 +70,10 @@ fn screws(board: &Board, out: &mut Vec<Remark>) {
         if !is_mount {
             continue;
         }
+        // a spacer that is soldered to the board holds the screw on its other end
+        if board.layout.pads_of(pad.part).iter().any(|own| own.paste.contains(&true)) {
+            continue;
+        }
         // ISO 7045: the head of a screw is 1.75 to 1.9 times as wide as the hole it goes through
         let head = Shape::stroke(vec![hole.at], hole.width() * 1.9 / 2.0);
         for side in [0, 1] {

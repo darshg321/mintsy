@@ -34,7 +34,7 @@ mod ties;
 
 pub use board::Board;
 pub use buses::PULL_UPS;
-pub use currents::Open;
+pub use currents::{Counted, Open};
 pub use maker::Maker;
 pub use report::{html, markdown, text};
 pub use run::{Disturbed, Field, Run, Sag, Seen};
@@ -398,6 +398,8 @@ pub struct Review {
     pub not_judged: Vec<String>,
     /// Currents that nobody knows, with what the copper to them can carry.
     pub open: Vec<Open>,
+    /// The currents that were counted at each supply.
+    pub counted: Vec<Counted>,
     /// Those that somebody has stated.
     pub stated: BTreeMap<String, f64>,
 }
@@ -476,6 +478,7 @@ pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
             .collect(),
         not_judged: open_currents(&open).into_iter().chain(numbers.silent.take()).chain(not_judged(board, wish)).collect(),
         open,
+        counted: if any(&[Area::Heat, Area::Supplies]) { numbers.counted() } else { Vec::new() },
         stated: board.stated.clone(),
     }
 }
