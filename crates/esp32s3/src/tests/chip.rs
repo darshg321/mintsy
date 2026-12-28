@@ -16,12 +16,16 @@ const PULL_UP: (&str, &str, f64) = ("3V3", "EN", 10e3);
 fn module(resistor: &[(&str, &str, f64)], firmware: Option<&Firmware>) -> Bench {
     with(resistor, firmware, &[], vec![])
 }
+/// At the other end of a cable to the USB pads.
+fn computer() -> PartSpec {
+    part("PC1", "UsbHost", &[("DP", "GPIO20"), ("DM", "GPIO19"), ("GND", "GND")], &json!({}))
+}
 /// The same with more pads and parts on it.
 fn with(resistor: &[(&str, &str, f64)], firmware: Option<&Firmware>, pads: &[&str], more: Vec<PartSpec>) -> Bench {
     let nets = [&["3V3", "GND", "EN", "GPIO0", "GPIO3", "GPIO45", "GPIO46"], pads].concat();
     let pins: Vec<(&str, &str)> = nets.iter().map(|n| (*n, *n)).collect();
     let mut parts = vec![
-        part("U1", "ESP32S3", &pins, &json!({ "flash_mb": 4 })),
+        part("U1", "ESP32S3", &pins, &json!({ "flash_mb": 4, "current_ma": [[40, 13.2, 16.2, 18.7]], "sleep_ua": [240, 8, 1] })),
         part("PS1", "Supply", &[("OUT", "3V3"), ("GND", "GND")], &json!({})),
         part("C1", "Capacitor", &[("1", "EN"), ("2", "GND")], &json!({ "farads": 1e-6 })),
     ];
@@ -68,6 +72,18 @@ fn the_capacitor_at_the_enable_pin_delays_the_start() {
     let mut bench = module(&[PULL_UP], None);
     assert_eq!(bench.after(13).0, "starting");
     assert_eq!(bench.after(3), ("empty".to_owned(), vec!["program"]));
+}
+
+/// Datasheet tables 5-9 and 5-10: 1 uA switched off, 13.2 mA with idle cores and the crystal as clock.
+#[test]
+fn the_supply_current_follows_the_enable_pin() {
+    let mut bench = module(&[PULL_UP], None);
+    let amps = |bench: &Bench| bench.chip.status()["supply_amps"].as_f64().unwrap();
+    bench.after(50);
+    assert!((amps(&bench) - 0.0132).abs() < 1e-6, "{}", amps(&bench));
+    let mut off = module(&[PULL_UP, ("EN", "GND", 100.0)], None);
+    off.after(50);
+    assert!((amps(&off) - 1e-6).abs() < 1e-9, "{}", amps(&off));
 }
 
 #[test]
@@ -146,8 +162,7 @@ fn crossed_data_lines_leave_the_flash_silent() {
 /// flash must stay out of it, or it ends a download after a second or two.
 #[test]
 fn a_download_over_usb_may_take_its_time() {
-    let host = part("PC1", "UsbHost", &[("DP", "GPIO20"), ("DM", "GPIO19"), ("GND", "GND")], &json!({}));
-    let mut bench = with(&[PULL_UP], Some(&Firmware::default()), &["GPIO19", "GPIO20"], vec![host]);
+    let mut bench = with(&[PULL_UP], Some(&Firmware::default()), &["GPIO19", "GPIO20"], vec![computer()]);
     bench.after(200);
     let reset = |bench: &mut Bench, lines: &[(bool, bool)]| {
         for (dtr, rts) in lines {
@@ -156,11 +171,35 @@ fn a_download_over_usb_may_take_its_time() {
         }
     };
     reset(&mut bench, &[(false, false), (true, false), (true, true), (false, true)]);
-    // The super watchdog runs in this mode too, until esptool turns it off; it needs a second.
-    assert_eq!(bench.after(800).0, "waiting for a download");
+    assert_eq!(bench.after(2_000).0, "waiting for a download");
     let resets = bench.chip.status()["resets"].clone();
     assert_eq!(resets, json!({ "Chip": 1, "UsbUart": 1 }));
     // and without DTR it starts from flash again
     reset(&mut bench, &[(false, false), (false, true)]);
     assert_eq!(bench.after(5).0, "running");
+}
+
+/// `esptool` resets into download mode with DTR and RTS (TRM table 33.4-3) and works there for minutes: the watchdogs that
+/// guard booting from flash have to be off (TRM 13.2.2.4). The other reset starts them again.
+#[test]
+fn download_mode_lasts_and_ends_with_a_reset() {
+    let mut bench = with(&[PULL_UP], Some(&Firmware::default()), &["GPIO19", "GPIO20"], vec![computer()]);
+    bench.after(200);
+    let lines = |bench: &mut Bench, value: u8| {
+        let usb = bench.chip.usb().unwrap();
+        assert!(usb.attached());
+        usb.control([0x21, 0x22, value, 0, 0, 0, 0, 0], &[]);
+        bench.after(5);
+    };
+    bench.chip.usb().unwrap().control([0x00, 9, 1, 0, 0, 0, 0, 0], &[]);
+    for value in [0, 1, 2, 0] {
+        lines(&mut bench, value); // DTR sets the flag, RTS resets
+    }
+    let started = bench.chip.status()["resets"].clone();
+    assert_eq!(bench.after(10_000).0, "waiting for a download");
+    assert_eq!(bench.chip.status()["resets"], started, "nothing bites");
+    for value in [0, 2, 0] {
+        lines(&mut bench, value);
+    }
+    assert_eq!(bench.after(1).0, "running");
 }

@@ -103,7 +103,7 @@ pub const MODELS: &[Model] = &[
         // a module has one supply pin, the bare chip several
         supplies: &[("3V3", "GND"), ("VDD3P3", "GND"), ("VDD3P3_RTC", "GND"), ("VDD3P3_CPU", "GND"), ("VDDA", "GND")],
         processor: true,
-        needs: &["supply", "flash_mb", "psram_mb", "psram_lines"],
+        needs: &["supply", "flash_mb", "psram_mb", "psram_lines", "current_ma", "radio_ma", "sleep_ua"],
         ..CHIP
     },
     Model {

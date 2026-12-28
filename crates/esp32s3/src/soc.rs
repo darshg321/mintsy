@@ -58,6 +58,7 @@ use crate::rmt::Rmt;
 use crate::rtc::Rtc;
 use crate::sleep::Sleep;
 use crate::spi::Spi;
+use crate::supply::Meter;
 use crate::system::System;
 use crate::systimer::Systimer;
 use crate::timer_group::TimerGroup;
@@ -65,7 +66,7 @@ use crate::uart::Uart;
 pub(crate) use crate::unit::Unit;
 use crate::unit::{BLOCKS, MAP, PERIPHERALS};
 use crate::usb_serial_jtag::UsbSerialJtag;
-use board::{Fabric, Kind, Ns, PartId, PinEvent, Severity, Story};
+use board::{Fabric, Kind, Ns, PartId, PinEvent, PinId, Severity, Story};
 
 /// So many lost accesses to a block that is switched off are a mistake worth telling. Drivers of ESP-IDF themselves write to a
 /// register or two too early or too late.
@@ -124,6 +125,9 @@ pub(crate) struct Soc {
     /// The strapping pins chose to boot from flash, which the watchdogs guard.
     pub flash_boot: bool,
     pub radio: Radio,
+    pub meter: Meter,
+    /// The pin that the supply current goes into; a bare chip has several and draws it all here.
+    pub supply_pin: Option<PinId>,
     pub gpio: Gpio,
     pub uart: [Uart; 3],
     pub i2c: [I2c; 2],
@@ -142,6 +146,8 @@ pub(crate) struct Soc {
     /// Blocks already reported as unmodelled.
     reported: [u32; BLOCKS.div_ceil(32)],
     poll: Poll,
+    /// Blocks without clock or in reset, one bit each: kept up to date by `gates_changed`, asked at every access.
+    dead: [u64; BLOCKS.div_ceil(64)],
     /// Accesses to blocks without clock or in reset.
     ignored: [u8; BLOCKS],
     /// Board event time the `BOARD` slot was computed from.
@@ -185,6 +191,8 @@ impl Soc {
             sleep: None,
             flash_boot: true,
             radio: Radio::default(),
+            meter: Meter::default(),
+            supply_pin: None,
             gpio,
             uart: std::array::from_fn(|_| Uart::default()),
             i2c: std::array::from_fn(|_| I2c::default()),
@@ -201,6 +209,7 @@ impl Soc {
             scratch: Vec::new(),
             reported: [0; BLOCKS.div_ceil(32)],
             poll: Poll { addresses: [0; 2], since: 0, reads: 0 },
+            dead: [0; BLOCKS.div_ceil(64)],
             ignored: [0; BLOCKS],
             board_event: None,
             heard: Vec::new(),
@@ -330,9 +339,23 @@ impl Soc {
         self.now = self.now.max(now);
     }
 
-    /// False if the firmware forgot to switch the peripheral on or left it in reset; its registers are dead then.
+    /// `PERIP_CLK_EN` or `PERIP_RST_EN` was written.
+    pub fn gates_changed(&mut self) {
+        let mut dead = [0; BLOCKS.div_ceil(64)];
+        for (block, unit) in MAP.iter().enumerate() {
+            dead[block / 64] |= u64::from(!self.is_clocked(*unit)) << (block % 64);
+        }
+        self.dead = dead;
+    }
     #[inline]
     fn alive(&mut self, unit: Unit, address: u32) -> bool {
+        let block = (address.wrapping_sub(PERIPHERALS) >> 12) as usize;
+        self.dead.get(block / 64).is_none_or(|word| word >> (block % 64) & 1 == 0) || self.is_alive(unit, address)
+    }
+
+    /// False if the firmware forgot to switch the peripheral on or left it in reset; its registers are dead then.
+    #[cold]
+    fn is_alive(&mut self, unit: Unit, address: u32) -> bool {
         let Some((register, bit)) = unit.clock_bit() else { return true };
         if self.system.clk_en[register] >> bit & 1 == 0 {
             self.report_unit(unit, Kind::Program, " is used while its clock is off, so nothing happens");
@@ -385,7 +408,8 @@ impl Soc {
     #[cold]
     fn report_unmodelled(&mut self, address: u32) {
         let block = ((address - PERIPHERALS) >> 12) as usize;
-        if self.first_report(block) {
+        // what the ROM does while it waits for a download is not the firmware's doing
+        if self.flash_boot && self.first_report(block) {
             let (chip, place) = (self.name.clone(), Unit::at(address).describe(address));
             self.fabric.report(Severity::Warning, Kind::Library, &[&chip, &place], || {
                 format!("the firmware of {chip} uses {place}, which is not simulated: nothing comes out of it")
@@ -445,6 +469,51 @@ impl Soc {
     }
     fn address_of(unit: Unit) -> u32 {
         PERIPHERALS + (MAP.iter().position(|u| *u == unit).unwrap_or(0) << 12) as u32
+    }
+
+    /// Reading this register again gives the same value and changes nothing, until something is written or an event comes. The
+    /// core then need not go round a loop that waits for it. In doubt `false`, which only costs time.
+    pub fn is_steady(&self, address: u32) -> bool {
+        let block = (address.wrapping_sub(PERIPHERALS) >> 12) as usize;
+        if self.dead.get(block / 64).is_none_or(|word| word >> (block % 64) & 1 != 0) {
+            return false; // these reads are counted for a finding
+        }
+        let offset = address & 0xFFC;
+        match Unit::at(address) {
+            // the FIFOs
+            Unit::Uart(_) => offset != 0x00,
+            Unit::I2c(_) => offset != 0x1C,
+            // USR ends with an event, but there is one for both controllers
+            Unit::FlashSpi(n) => {
+                let end = self.flash_spi[usize::from(n)].done_at;
+                offset != 0 || end <= self.now || self.events.next() <= end
+            }
+            // frames and tokens of the bus are counted when somebody looks
+            Unit::UsbSerialJtag => offset == 0x04,
+            // the calibration of the slow clock looks at the time
+            Unit::TimerGroup(_) => !matches!(offset, 0x68 | 0x6C | 0x80),
+            Unit::Spi(_)
+            | Unit::Gpio
+            | Unit::IoMux
+            | Unit::RtcIo
+            | Unit::Gdma
+            | Unit::I2s(_)
+            | Unit::Pcnt
+            | Unit::Sens
+            | Unit::ApbAdc
+            | Unit::LcdCam
+            | Unit::System
+            | Unit::Interrupt
+            | Unit::RtcCntl
+            | Unit::Efuse
+            | Unit::Extmem
+            | Unit::MmuTable
+            | Unit::Sha
+            | Unit::Aes
+            | Unit::Rsa => true,
+            // counters that run by themselves, and blocks whose waits are reported when they last
+            _ => false,
+        }
     }
 
     /// One 32-bit register, at an aligned address.
@@ -548,7 +617,7 @@ impl Soc {
 mod tests {
     use crate::bench;
 
-    use super::{IGNORED, POLL_READS, POLL_TIME, Soc, TICK_HZ};
+    use super::{BLOCKS, IGNORED, PERIPHERALS, POLL_READS, POLL_TIME, Soc, TICK_HZ};
 
     #[test]
     fn a_peripheral_without_its_clock_is_dead_and_reported() {
@@ -559,6 +628,53 @@ mod tests {
         }
         assert_eq!(soc.read_word(&mut mem, 0x6001_3000), Ok(0));
         assert_eq!(soc.fabric.findings()[0].code, "program");
+    }
+
+    /// Whatever `is_steady` promises has to hold: read everything twice, at two moments without an event in between.
+    #[test]
+    fn steady_registers_read_the_same_later() {
+        let (mut soc, mut mem) = bench::bare();
+        soc.write_word(&mut mem, 0x600C_0018, u32::MAX).unwrap(); // all clocks on, nothing in reset
+        soc.write_word(&mut mem, 0x600C_001C, u32::MAX).unwrap();
+        soc.write_word(&mut mem, 0x600C_0020, 0).unwrap();
+        soc.write_word(&mut mem, 0x600C_0024, 0).unwrap();
+        soc.write_word(&mut mem, 0x6000_2000, 1 << 18).unwrap(); // a flash command that takes its time
+        let mut steady = 0;
+        for address in (PERIPHERALS..PERIPHERALS + (BLOCKS as u32) * 0x1000).step_by(4) {
+            if !soc.is_steady(address) {
+                continue;
+            }
+            let first = soc.read_word(&mut mem, address);
+            let next = soc.events.next();
+            soc.now += (next - soc.now).min(TICK_HZ / 10) / 2;
+            assert_eq!(soc.read_word(&mut mem, address), first, "{address:#x}");
+            steady += 1;
+        }
+        assert!(steady > 10_000, "{steady}");
+        assert!(!soc.is_steady(0x6002_3044) && !soc.is_steady(0x6000_0000) && !soc.is_steady(0x3FC8_0000));
+    }
+
+    /// Bad firmware reaches every address. Reads, and writes of patterns that start and stop everything, must not hurt.
+    #[test]
+    fn no_register_can_stop_the_simulator() {
+        for value in [0, u32::MAX, 0x8000_0001, 0x5A5A_A5A5] {
+            let (mut soc, mut mem) = bench::bare();
+            for address in (PERIPHERALS..PERIPHERALS + (BLOCKS as u32) * 0x1000).step_by(4) {
+                // clocks and resets stay as they are, or nothing would be reached
+                if address & !0xF == 0x600C_0010 || address & !0xF == 0x600C_0020 {
+                    continue;
+                }
+                if address & 0xFFF == 0 {
+                    for (gate, bits) in [(0x18, u32::MAX), (0x1C, u32::MAX), (0x20, 0), (0x24, 0)] {
+                        soc.write_word(&mut mem, 0x600C_0000 + gate, bits).unwrap();
+                    }
+                }
+                let _ = (soc.read_word(&mut mem, address), soc.write_word(&mut mem, address, value));
+                let _ = soc.read_word(&mut mem, address);
+                let later = soc.now + TICK_HZ / 1_000_000;
+                soc.run_events(&mut mem, later);
+            }
+        }
     }
 
     /// A driver without a time-out, here for the SD/MMC host.
