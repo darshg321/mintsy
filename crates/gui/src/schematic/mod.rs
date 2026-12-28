@@ -6,6 +6,7 @@ mod inks;
 pub use drawn::{Drawn, Page, Under};
 pub use inks::Inks;
 
+use crate::clock::Instant;
 use crate::glance::{amps, is_off, is_supply, level, plain, volts};
 use crate::hands::Hands;
 use crate::icons;
@@ -25,7 +26,7 @@ use egui::{
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Points by which a hand may miss a wire or a pin.
 const SLACK: f32 = 4.0;

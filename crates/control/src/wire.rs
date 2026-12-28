@@ -1,8 +1,7 @@
 //! Running boards are found through sockets in a folder of the user, one per board. Over a socket goes one JSON object per
 //! line: `{"command": "measure", "arguments": {"at": "+3V3"}}`, answered by `{"result": ...}` or `{"error": "..."}`.
-use crate::args::Args;
-use crate::commands::{Does, find};
-use crate::session::Session;
+use crate::session::{Session, on_board};
+use host::time::{Duration, Instant};
 use project::Known;
 pub use project::plain;
 use serde_json::{Map, Value, json};
@@ -12,7 +11,6 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::time::{Duration, Instant};
 
 /// Names a folder of one's own for sessions, apart from all others on this computer.
 const SESSIONS: &str = "BOARDSIM_SESSIONS";
@@ -22,25 +20,25 @@ static APART: OnceLock<PathBuf> = OnceLock::new();
 /// From now on this program neither sees nor shows a board outside of a folder of its own. Every test calls this first: a board
 /// that somebody uses on this computer must not make it fail, and it must not touch that board.
 pub fn keep_apart() {
-    APART.get_or_init(|| std::env::temp_dir().join(format!("boardsim-apart-{}", std::process::id())));
+    APART.get_or_init(|| host::temp_dir().join(format!("boardsim-apart-{}", host::process_id())));
 }
 
 /// Only this user can enter it.
 fn folder() -> Result<PathBuf, String> {
-    let me = std::fs::metadata("/proc/self").map_err(|error| format!("/proc/self: {error}"))?.uid();
-    let folder = |name: &str| std::env::var_os(name).map(PathBuf::from).filter(|folder| folder.is_dir());
+    let me = host::fs::metadata("/proc/self").map_err(|error| format!("/proc/self: {error}"))?.uid();
+    let folder = |name: &str| std::env::var_os(name).map(PathBuf::from).filter(|folder| host::fs::is_dir(folder));
     let folder = if cfg!(test) {
         // tests must not depend on the boards that somebody runs on this computer, nor on each other
-        std::env::temp_dir().join(format!("boardsim-test-{}-{:?}", std::process::id(), std::thread::current().id()))
+        host::temp_dir().join(format!("boardsim-test-{}-{:?}", host::process_id(), std::thread::current().id()))
     } else if let Some(own) = APART.get().cloned().or_else(|| folder(SESSIONS)) {
         own
     } else {
         folder("XDG_RUNTIME_DIR")
-            .map_or_else(|| std::env::temp_dir().join(format!("boardsim-{me}")), |folder| folder.join("boardsim"))
+            .map_or_else(|| host::temp_dir().join(format!("boardsim-{me}")), |folder| folder.join("boardsim"))
     };
     let failed = |error: std::io::Error| format!("{}: {error}", folder.display());
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&folder).map_err(failed)?;
-    let own = std::fs::metadata(&folder).map_err(failed)?;
+    let own = host::fs::metadata(&folder).map_err(failed)?;
     if own.uid() != me || own.mode() & 0o077 != 0 {
         return Err(format!("{} belongs to somebody else or is open to others", folder.display()));
     }
@@ -57,14 +55,14 @@ pub fn known() -> Result<Known, String> {
 pub fn running() -> Vec<String> {
     let Ok(folder) = folder() else { return Vec::new() };
     let mut names = Vec::new();
-    for file in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+    for file in host::fs::read_dir(folder).into_iter().flatten().flatten() {
         let path = file.path();
         let Some(name) = path.file_name().and_then(|name| name.to_str()?.strip_suffix(".sock")).map(str::to_owned) else {
             continue;
         };
         match UnixStream::connect(&path) {
             Ok(_) => names.push(name),
-            Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => _ = std::fs::remove_file(&path),
+            Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => _ = host::fs::remove_file(&path),
             Err(_) => {}
         }
     }
@@ -87,7 +85,7 @@ impl Served {
         if UnixStream::connect(&path).is_ok() {
             return Err(format!("a board called {name} is running already"));
         }
-        let _ = std::fs::remove_file(&path); // left by a program that died
+        let _ = host::fs::remove_file(&path); // left by a program that died
         let listener = UnixListener::bind(&path).map_err(|error| format!("{}: {error}", path.display()))?;
         let (used, started) = (Arc::new(AtomicU64::new(0)), Instant::now());
         let (own_session, own_used) = (session.clone(), used.clone());
@@ -113,7 +111,7 @@ impl Served {
 impl Drop for Served {
     fn drop(&mut self) {
         let _ = UnixStream::connect(&self.path); // wakes the thread that waits for clients
-        let _ = std::fs::remove_file(&self.path);
+        let _ = host::fs::remove_file(&self.path);
     }
 }
 
@@ -126,7 +124,7 @@ fn answer(stream: UnixStream, session: &Session, page: Option<&str>, used: &Atom
             let name = request["command"].as_str().ok_or("no command")?;
             let given = request["arguments"].as_object().cloned().unwrap_or_default();
             if name == "sessions" {
-                return Ok(json!({ "board": session.live().spec.name, "page": page, "process": std::process::id() }));
+                return Ok(json!({ "board": session.live().spec.name, "page": page, "process": host::process_id() }));
             }
             on_board(session, name, given)
         });
@@ -138,21 +136,6 @@ fn answer(stream: UnixStream, session: &Session, page: Option<&str>, used: &Atom
         used.store(started.elapsed().as_secs(), Ordering::Relaxed);
     }
     Ok(())
-}
-
-/// Carries out a command on a board of this program.
-pub fn on_board(session: &Session, name: &str, given: Map<String, Value>) -> Result<Value, String> {
-    let command = find(name).ok_or_else(|| format!("no command {name}"))?;
-    let args = Args::new(command.name, command.args, given)?;
-    match command.does {
-        Does::Board(_) | Does::Either(..) => session.call(command, args),
-        Does::Alone(action) => action(&args),
-        Does::Desk if command.name == "stop" => {
-            session.end();
-            Ok(json!({ "stopped": true }))
-        }
-        Does::Desk => Err(format!("{name} is not for one board")),
-    }
 }
 
 /// A board that another program runs.

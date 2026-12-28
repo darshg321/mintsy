@@ -43,7 +43,7 @@ pub const ICE40: Model = Model {
 
 /// The program is what its one-time programmable memory holds; usually there is none, and it starts from a flash.
 fn new(spec: &PartSpec, board: &mut Box<Fabric>, part: PartId, program: Option<&Path>) -> Result<Box<dyn Processor>, String> {
-    let read = |file: &Path| std::fs::read(file).map_err(|error| format!("cannot read {}: {error}", file.display()));
+    let read = |file: &Path| board::host::fs::read(file).map_err(|error| format!("cannot read {}: {error}", file.display()));
     Ok(Box::new(Ice40::new(board, part, spec, program.map(read).transpose()?)?))
 }
 

@@ -14,7 +14,7 @@ pub struct Draft {
 impl Head {
     /// `Err` if the file is no entry at all: not there, or no TOML with the fields that every entry has.
     pub fn draft(&self) -> Result<Draft, Problem> {
-        let text = std::fs::read_to_string(&self.path).map_err(|error| Problem {
+        let text = host::fs::read_to_string(&self.path).map_err(|error| Problem {
             file: self.file.clone(),
             message: format!("cannot be read: {error}"),
             ..Problem::default()
@@ -47,7 +47,7 @@ impl Draft {
         let titled = if old == title { None } else { with_line(&self.text, number, "title", title) };
         let text = with_line(titled.as_ref().unwrap_or(&self.text), number, "sha256", hash)
             .ok_or_else(|| format!("write `sha256 = \"{hash}\"` into the [[datasheet]] in {}", head.path.display()))?;
-        std::fs::write(&head.path, text).map_err(|error| format!("cannot write {}: {error}", head.path.display()))
+        host::fs::write(&head.path, text).map_err(|error| format!("cannot write {}: {error}", head.path.display()))
     }
 }
 
@@ -57,7 +57,7 @@ fn with_line(text: &str, number: usize, name: &str, value: &str) -> Option<Strin
     let is_table = |line: &String| line.trim_start().starts_with('[');
     let start = lines.iter().enumerate().filter(|(_, line)| line.trim_start().starts_with("[[datasheet]]")).nth(number)?.0;
     let end = lines[start + 1..].iter().position(is_table).map_or(lines.len(), |length| start + 1 + length);
-    let key = |line: &String| line.split('=').next().map(|key| key.trim().to_owned()).unwrap_or_default();
+    let key = |line: &String| line.split('=').next().map_or_default(|key| key.trim().to_owned());
     let new = format!("{name} = {}", toml::Value::from(value));
     if let Some(at) = (start..end).find(|at| key(&lines[*at]) == name) {
         lines[at] = new;

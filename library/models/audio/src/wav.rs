@@ -1,5 +1,5 @@
 //! Sound files, for microphones to hear and speakers to write.
-use std::fs;
+use board::host::fs;
 use std::path::Path;
 
 /// Reads a WAV file into one channel, 1.0 = full scale. Returns the samples per second and the samples.

@@ -4,11 +4,11 @@
 //! system cannot be written to: then the index is kept in the user's cache. Without any, everything works, only slower.
 use crate::head::{Head, Problem};
 use crate::read;
+use host::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hasher};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The file that makes a folder an entry.
 pub const PART: &str = "part.toml";
@@ -67,7 +67,7 @@ pub(crate) fn heads(shelf: &Shelf) -> Result<Vec<Head>, String> {
 
     let made_by = format!("{} {}", board::FINGERPRINT, env!("LIBRARY_SOURCES"));
     let places = if shelf.index { places(root) } else { Vec::new() };
-    let read = |place: &PathBuf| serde_json::from_slice::<Index>(&std::fs::read(place).ok()?).ok();
+    let read = |place: &PathBuf| serde_json::from_slice::<Index>(&host::fs::read(place).ok()?).ok();
     let old = places.iter().filter_map(read).filter(|index| index.made_by == made_by).max_by_key(|index| index.written);
     let mut old = old.unwrap_or_default();
     let mut index = Index { made_by, written: nanoseconds(SystemTime::now()), entries: BTreeMap::new() };
@@ -104,7 +104,7 @@ pub(crate) fn heads(shelf: &Shelf) -> Result<Vec<Head>, String> {
 /// An entry that is new or has another time than the index says.
 fn again(file: &Found, known: Option<Known>, shown: &str, user: bool) -> Result<Known, Box<Head>> {
     let shown = format!("{shown}/{}/{PART}", file.inside);
-    let text = match std::fs::read_to_string(&file.path) {
+    let text = match host::fs::read_to_string(&file.path) {
         Ok(text) => text,
         Err(error) => {
             let problem = Problem { file: shown, message: format!("cannot be read: {error}"), ..Problem::default() };
@@ -126,7 +126,7 @@ fn again(file: &Found, known: Option<Known>, shown: &str, user: bool) -> Result<
 
 /// Entries can lie in folders within folders. `loose` gets files that look like entries and are none.
 fn walk(folder: &Path, inside: &str, found: &mut Vec<Found>, loose: &mut dyn FnMut(&str)) -> std::io::Result<()> {
-    for item in std::fs::read_dir(folder)? {
+    for item in host::fs::read_dir(folder)? {
         let item = item?;
         let name = item.file_name().to_string_lossy().into_owned();
         if name.starts_with('.') || (inside.is_empty() && OTHERS.contains(&name.as_str())) {
@@ -135,7 +135,7 @@ fn walk(folder: &Path, inside: &str, found: &mut Vec<Found>, loose: &mut dyn FnM
         let inside = if inside.is_empty() { name } else { format!("{inside}/{name}") };
         let path = item.path();
         let part = path.join(PART);
-        if let Ok(meta) = std::fs::metadata(&part) {
+        if let Ok(meta) = host::fs::metadata(&part) {
             let changed = meta.modified().map_or(0, nanoseconds);
             found.push(Found { inside, path: part, size: meta.len(), changed });
         } else if item.file_type()?.is_dir() {
@@ -150,7 +150,7 @@ fn walk(folder: &Path, inside: &str, found: &mut Vec<Found>, loose: &mut dyn FnM
 /// Where the index of a library folder can be: in it, or in the user's cache.
 fn places(root: &Path) -> Vec<PathBuf> {
     let cache = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|folder| folder.is_absolute());
-    let cache = cache.or_else(|| std::env::home_dir().map(|home| home.join(".cache")));
+    let cache = cache.or_else(|| host::home_dir().map(|home| home.join(".cache")));
     let mut hasher = DefaultHasher::new();
     hasher.write(root.as_os_str().as_encoded_bytes());
     let own = cache.map(|cache| cache.join(format!("boardsim/library-{:016x}.json", hasher.finish())));
@@ -160,12 +160,12 @@ fn places(root: &Path) -> Vec<PathBuf> {
 /// In one step, because another `BoardSim` may be reading it. False where nothing can be written.
 fn write(place: &Path, index: &Index) -> bool {
     let Ok(text) = serde_json::to_vec(index) else { return false };
-    let draft = place.with_extension(format!("{}.new", std::process::id()));
+    let draft = place.with_extension(format!("{}.new", host::process_id()));
     let folder = place.parent().unwrap_or(Path::new("."));
-    let written = std::fs::create_dir_all(folder).and_then(|()| std::fs::write(&draft, text));
-    let done = written.and_then(|()| std::fs::rename(&draft, place)).is_ok();
+    let written = host::fs::create_dir_all(folder).and_then(|()| host::fs::write(&draft, text));
+    let done = written.and_then(|()| host::fs::rename(&draft, place)).is_ok();
     if !done {
-        let _ = std::fs::remove_file(&draft);
+        let _ = host::fs::remove_file(&draft);
     }
     done
 }

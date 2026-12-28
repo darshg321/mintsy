@@ -36,7 +36,7 @@ impl Microphone {
         });
         let recording = wav(self.rate.max(1), &self.samples, mean, peak);
         if let Some(path) = file {
-            std::fs::write(path, &recording).map_err(|e| format!("{}: {e}", path.display()))?;
+            host::fs::write(path, &recording).map_err(|e| format!("{}: {e}", path.display()))?;
             result["file"] = json!(path);
         }
         Ok((result, recording))

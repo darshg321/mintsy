@@ -109,7 +109,7 @@ struct Task {
 impl Task {
     fn new(loaded: &Loaded, run: Option<Run>, chosen: Option<&str>, args: &Args) -> Result<Self> {
         let pcb = &loaded.pcb;
-        if !pcb.is_file() {
+        if !host::fs::is_file(pcb) {
             return Err("this project has no board file (.kicad_pcb), so there is no layout to judge".into());
         }
         let areas = args.texts("area");
@@ -119,7 +119,7 @@ impl Task {
         };
         let wish = Wish { areas: areas.iter().map(area).collect::<Result<_>>()? };
         let maker = maker(args, chosen)?;
-        let report = args.text("report").map(std::path::absolute).transpose().map_err(|error| error.to_string())?;
+        let report = args.text("report").map(host::fs::absolute).transpose().map_err(|error| error.to_string())?;
         if report
             .as_ref()
             .is_some_and(|file| !["html", "htm", "md"].iter().any(|end| file.extension().is_some_and(|own| own == *end)))
@@ -139,7 +139,7 @@ impl Task {
         if let Some(file) = self.report {
             let page =
                 if file.extension().is_some_and(|end| end == "md") { review::markdown(&review) } else { review::html(&review) };
-            std::fs::write(&file, page).map_err(|error| format!("cannot write {}: {error}", file.display()))?;
+            host::fs::write(&file, page).map_err(|error| format!("cannot write {}: {error}", file.display()))?;
             result["file"] = json!(file);
         }
         Ok(result)

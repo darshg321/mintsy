@@ -10,22 +10,34 @@ mod args;
 pub mod commands;
 pub mod config;
 mod desk;
+pub mod file;
+#[cfg(target_os = "linux")]
+mod guest;
+#[cfg(not(target_os = "linux"))]
+#[path = "browser/guest.rs"]
 mod guest;
 mod keeper;
 mod line;
+pub mod parcel;
 pub mod progress;
 mod record;
 mod serial;
 mod session;
 pub mod text;
+#[cfg(target_os = "linux")]
+mod wire;
+#[cfg(not(target_os = "linux"))]
+#[path = "browser/wire.rs"]
 mod wire;
 mod world;
 
 pub use args::{Arg, Args, Kind};
 pub use commands::{Answer, Command, Does, Wait};
-pub use desk::{Desk, Keep, Page};
-pub use line::{HOLD, hold};
+pub use desk::{Asked, Desk, Keep, Page};
+pub use line::HOLD;
+#[cfg(target_os = "linux")]
+pub use line::hold;
 pub use serial::Terminal;
-pub use session::{Drawn, Live, Session};
+pub use session::{Drawn, Live, Session, turn};
 pub use wire::{Remote, keep_apart};
 pub use world::{Plan, World};
