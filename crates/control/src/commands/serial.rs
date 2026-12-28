@@ -11,7 +11,7 @@ use usb::vhci::{Cables, Connection, Hub};
 type Result<T = Answer> = std::result::Result<T, String>;
 
 /// How long `serial read` waits for a text when nobody says it.
-const PATIENCE: board::Ns = 10_000_000_000;
+pub const PATIENCE: board::Ns = 10_000_000_000;
 
 pub fn shown(port: &Terminal) -> Value {
     let mut shown = json!({
@@ -34,13 +34,16 @@ pub fn usb(world: &mut World, _args: &Args) -> Result {
         json!({ "part": part, "id": id, "name": device.name, "serial_ports": own.collect::<Vec<_>>() })
     };
     let own = |port: &usb::Port| json!({ "part": port.part, "name": port.name, "serial_ports": [port.name] });
-    let here = world.computer.devices().map(device).chain(world.own_ports().map(own)).collect::<Vec<_>>();
+    let here = world.computer_now().devices().map(device).chain(world.own_ports().map(own)).collect::<Vec<_>>();
     let real = world.cables.as_ref().map_or_else(Vec::new, connected);
     let devices = [real, here].concat();
     let mut result = json!({
         "connected_to_this_computer": world.cables.is_some(), "devices": devices,
-        "still_starting": world.computer.is_busy(),
+        "still_starting": world.computer_now().is_busy(),
     });
+    if world.has_program() {
+        result["used_by"] = json!(world.program_name());
+    }
     if let Some(why) = &world.unconnected {
         result["why_not_connected"] = json!(why);
     }

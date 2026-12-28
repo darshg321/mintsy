@@ -187,13 +187,28 @@ impl Part for CrsfReceiver {
         }
     }
     fn describe(&self) -> Value {
+        let stick = |channel: usize| ((self.channels[channel] - 1500.0) / 5.0).round() / 100.0;
+        let is_on = |aux: usize| self.channels[aux + 3] > 1500.0;
         json!({
+            "roll": stick(0), "pitch": stick(1), "throttle": (self.channels[2] - 1000.0) / 1000.0, "yaw": stick(3),
+            "aux1": is_on(1), "aux2": is_on(2), "aux3": is_on(3), "aux4": is_on(4),
             "channels": self.channels, "link": self.link, "quality": self.quality, "rate_hz": self.rate_hz, "frames": self.frames,
             "telemetry": self.telemetry, "telemetry_frames": self.telemetry_frames, "telemetry_errors": self.telemetry_errors,
         })
     }
     fn settings(&self) -> Vec<Setting> {
-        vec![Setting::switch("link", "Radio link")]
+        let stick = |key: &'static str, name: &'static str| Setting::number(key, name, [-1.0, 1.0], 0.01, "");
+        vec![
+            Setting::switch("link", "Radio link"),
+            stick("roll", "Stick: roll"),
+            stick("pitch", "Stick: pitch"),
+            Setting::number("throttle", "Stick: throttle", [0.0, 1.0], 0.01, ""),
+            stick("yaw", "Stick: yaw"),
+            Setting::switch("aux1", "Switch aux1"),
+            Setting::switch("aux2", "Switch aux2"),
+            Setting::switch("aux3", "Switch aux3"),
+            Setting::switch("aux4", "Switch aux4"),
+        ]
     }
     /// `channels`: list in microseconds. `roll`, `pitch`, `yaw`: -1 to 1, `throttle`: 0 to 1 (channel order AETR).
     /// `aux1`..`aux12`: microseconds, or true/false for a switch. `link`: true/false, or `{"quality": 0-100, "rssi_dbm": -50}`.

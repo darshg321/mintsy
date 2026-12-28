@@ -182,7 +182,7 @@ pub fn need(name: &str) -> Result<&'static Model, String> {
     loader::find(name)?.map(|(model, _)| model).ok_or_else(|| format!("nobody has a model called {name}"))
 }
 /// A model that can be asked about without loading anything.
-pub(crate) fn known(name: &str) -> Option<&'static Model> {
+pub fn known(name: &str) -> Option<&'static Model> {
     all().find(|model| model.name == name).or_else(|| loader::loaded(name))
 }
 

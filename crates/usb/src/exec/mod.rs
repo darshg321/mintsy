@@ -11,7 +11,7 @@ mod usbfs;
 
 use crate::pace::{AHEAD, Pace};
 use crate::{Board, Computer, FRAME};
-use board::Ns;
+use board::{Ns, SerialPort};
 use caller::{Caller, long};
 use files::Files;
 use linux::error::{EFAULT, EIO};
@@ -46,7 +46,7 @@ pub struct Options {
 pub fn run<'a>(
     board: &mut dyn Board,
     references: impl IntoIterator<Item = &'a str>,
-    mut command: Command,
+    command: Command,
     options: Options,
     tell: impl FnOnce(&Computer),
 ) -> Result<ExitStatus, String> {
@@ -57,41 +57,28 @@ pub fn run<'a>(
         let _ = board.run_for(FRAME);
         computer.poll(board);
     }
-    let trouble = |what: &str, error: &std::io::Error| format!("cannot make the files for the program ({what}): {error}");
-    let files = Files::new().map_err(|error| trouble("folder", &error))?;
-    let watch = Watch::new().map_err(|error| trouble("inotify", &error))?;
-    let new_tty = |_| {
-        let terminal = Terminal::new()?;
-        files.add_spare(&terminal)?;
-        let watched = watch.add(&terminal.path)?;
-        Ok(Tty::new(terminal, watched))
-    };
-    let ttys: std::io::Result<Vec<Tty>> = (0..TERMINALS).map(new_tty).collect();
-    let ttys = ttys.map_err(|error| trouble("terminals", &error))?;
-    let (nodes, handles) = (Vec::new(), Vec::new());
-    let mut desk = Desk { computer, files, watch, nodes, handles, ttys, address: 1, next: 0, seen: None };
-    desk.show().map_err(|error| trouble("devices", &error))?;
-    let mut jail = Jail::new(usbfs::GROUP, &tty::REQUESTS);
-    let ports = desk.ttys.iter().map(|tty| (tty.port.map(|_| tty.name.as_str()), &tty.terminal));
-    desk.files.furnish(&mut jail, ports).map_err(|error| trouble("names", &error))?;
-    tell(&desk.computer);
-    // libudev trusts only the real thing without this
-    command.env("SYSTEMD_DEVICE_VERIFY_SYSFS", "0");
-    let (child, listener) = jail.start(command)?;
+    tell(&computer);
+    let mut guest = Guest::start(computer, command, board.now())?;
     let _interrupts = Interrupts::ignore();
-    let listener = Arc::new(listener);
-    let calls = listen(&listener)?;
-    let session = Session { board, desk, listener, calls, waiting: Vec::new(), real_time: options.real_time };
-    session.run(child)
+    loop {
+        if let Some(status) = guest.step(board, Ns::MAX, options.real_time)? {
+            return Ok(status);
+        }
+    }
 }
 
+/// A call, and for how long a program wants to sleep if that is what it asks for.
+type Request = (Call, Option<Ns>);
+
 /// Calls arrive on a thread of their own, because nothing else can wait for them.
-fn listen(listener: &Arc<Listener>) -> Result<Receiver<Call>, String> {
+fn listen(listener: &Arc<Listener>) -> Result<Receiver<Request>, String> {
     let (sender, calls) = mpsc::channel();
     let listener = listener.clone();
     let body = move || {
         while let Some(call) = listener.receive() {
-            if sender.send(call).is_err() {
+            // at once: the program may say until when, and the clock on the wall goes on while the board is simulated
+            let sleep = sleep_time(&call);
+            if sender.send((call, sleep)).is_err() {
                 return;
             }
         }
@@ -248,14 +235,28 @@ impl Desk {
     }
 }
 
-struct Session<'a> {
-    board: &'a mut dyn Board,
+/// A program does not outlive its board.
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        // nothing happens to one that has ended by itself
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// A program on this computer that has the board plugged in. Whoever has the board calls `step` until the program has ended.
+pub struct Guest {
     desk: Desk,
     listener: Arc<Listener>,
-    calls: Receiver<Call>,
+    calls: Receiver<Request>,
     /// Calls that have no answer yet, and since when.
     waiting: Vec<(Call, Wait)>,
-    real_time: bool,
+    child: Running,
+    pace: Pace,
+    /// How it ended, and until when what it wrote last may still go out.
+    ended: Option<(ExitStatus, Ns)>,
 }
 
 #[derive(Clone, Copy)]
@@ -266,40 +267,100 @@ enum Wait {
     Since(Ns),
 }
 
-impl Session<'_> {
-    fn run(mut self, mut child: Child) -> Result<ExitStatus, String> {
-        let mut pace = Pace::new(self.board.now());
-        loop {
-            while let Ok(call) = self.calls.try_recv() {
-                self.take(call);
+impl Guest {
+    /// `computer` has the devices that the program will find.
+    pub fn start(mut computer: Computer, mut command: Command, now: Ns) -> Result<Self, String> {
+        for index in 0..computer.ports().len() {
+            if let Some(port) = computer.port(index) {
+                port.open = false; // from now on the program opens them
+                SerialPort::take(port);
             }
-            self.desk.look();
-            self.desk.exchange(self.board);
-            self.desk.show().map_err(|error| format!("cannot show a new device to the program: {error}"))?;
-            self.answer_waiting();
-            if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
-                self.finish();
-                return Ok(status);
-            }
-            let now = self.board.now();
-            if let Some(time) = pace.ahead(now, self.hurries(now)) {
-                match self.calls.recv_timeout(time.min(AHEAD)) {
-                    Ok(call) => self.take(call),
-                    // no program is left that could call; the child ends any moment
-                    Err(RecvTimeoutError::Disconnected) => std::thread::sleep(time.min(AHEAD)),
-                    Err(RecvTimeoutError::Timeout) => {}
-                }
-                continue;
-            }
-            self.step();
         }
+        let trouble = |what: &str, error: &std::io::Error| format!("cannot make the files for the program ({what}): {error}");
+        let files = Files::new().map_err(|error| trouble("folder", &error))?;
+        let watch = Watch::new().map_err(|error| trouble("inotify", &error))?;
+        let new_tty = |_| {
+            let terminal = Terminal::new()?;
+            files.add_spare(&terminal)?;
+            let watched = watch.add(&terminal.path)?;
+            Ok(Tty::new(terminal, watched))
+        };
+        let ttys: std::io::Result<Vec<Tty>> = (0..TERMINALS).map(new_tty).collect();
+        let ttys = ttys.map_err(|error| trouble("terminals", &error))?;
+        let (nodes, handles) = (Vec::new(), Vec::new());
+        let mut desk = Desk { computer, files, watch, nodes, handles, ttys, address: 1, next: 0, seen: None };
+        desk.show().map_err(|error| trouble("devices", &error))?;
+        let mut jail = Jail::new(usbfs::GROUP, &tty::REQUESTS);
+        let ports = desk.ttys.iter().map(|tty| (tty.port.map(|_| tty.name.as_str()), &tty.terminal));
+        desk.files.furnish(&mut jail, ports).map_err(|error| trouble("names", &error))?;
+        // libudev trusts only the real thing without this
+        command.env("SYSTEMD_DEVICE_VERIFY_SYSFS", "0");
+        let (child, listener) = jail.start(command)?;
+        let listener = Arc::new(listener);
+        let calls = listen(&listener)?;
+        Ok(Self { desk, listener, calls, waiting: Vec::new(), child: Running(child), pace: Pace::new(now), ended: None })
     }
+
+    /// Serves the program and lets the board run for a moment, `most` nanoseconds at most, or waits a moment while the board
+    /// is ahead of the clock on the wall. `real_time`: that is so also when the program only waits. Returns how it ended.
+    pub fn step(&mut self, board: &mut dyn Board, most: Ns, real_time: bool) -> Result<Option<ExitStatus>, String> {
+        while let Ok(call) = self.calls.try_recv() {
+            self.take(call, board.now());
+        }
+        self.desk.look();
+        self.desk.exchange(board);
+        let now = board.now();
+        if let Some((status, end)) = self.ended {
+            // the program is gone; what it wrote last still goes out
+            if !self.is_sending() || now >= end {
+                return Ok(Some(status));
+            }
+            let _ = board.run_for(FRAME.min(most));
+            return Ok(None);
+        }
+        self.desk.show().map_err(|error| format!("cannot show a new device to the program: {error}"))?;
+        self.answer_waiting(now);
+        if let Some(status) = self.child.0.try_wait().map_err(|error| error.to_string())? {
+            self.ended = Some((status, now + FAREWELL));
+            return Ok(None);
+        }
+        let hurry = !real_time && self.hurries(now);
+        if let Some(time) = self.pace.ahead(now, hurry) {
+            match self.calls.recv_timeout(time.min(AHEAD)) {
+                Ok(call) => self.take(call, now),
+                // no program is left that could call; the child ends any moment
+                Err(RecvTimeoutError::Disconnected) => std::thread::sleep(time.min(AHEAD)),
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            return Ok(None);
+        }
+        // a board on which no processor can go on still has power, and its USB chips work
+        let _ = board.run_for(if self.is_quiet() { QUIET } else { FRAME }.min(most));
+        Ok(None)
+    }
+    pub fn process(&self) -> u32 {
+        self.child.0.id()
+    }
+    pub fn computer(&self) -> &Computer {
+        &self.desk.computer
+    }
+    /// Gives the devices back. A program that still runs is ended.
+    pub fn leave(self) -> Computer {
+        drop(self.child);
+        let Desk { mut computer, handles, .. } = self.desk;
+        for mut handle in handles {
+            handle.close(&mut computer);
+        }
+        for index in 0..computer.ports().len() {
+            if let Some(port) = computer.port(index) {
+                port.open = false;
+            }
+        }
+        computer
+    }
+
     fn is_sending(&self) -> bool {
         self.desk.computer.ports().iter().any(|port| port.open && !port.to_board.is_empty())
-    }
-    /// A board on which no processor can go on still has power, and its USB chips work.
-    fn step(&mut self) {
-        let _ = self.board.run_for(if self.is_quiet() { QUIET } else { FRAME });
     }
     /// Nobody uses a device.
     fn is_quiet(&self) -> bool {
@@ -308,33 +369,31 @@ impl Session<'_> {
     /// The program can do nothing but wait for the board, so there is no reason to go slow.
     fn hurries(&self, now: Ns) -> bool {
         let young = |since: Ns| now < since + LISTENING;
-        !self.real_time
-            && (self.waiting.iter().any(|(_, wait)| match wait {
-                Wait::Until(_) => true,
-                Wait::Since(since) => young(*since),
-            }) || self.desk.handles.iter().any(|handle| handle.waits_since().is_some_and(young)))
+        let is_young = |(_, wait): &(Call, Wait)| match wait {
+            Wait::Until(_) => true,
+            Wait::Since(since) => young(*since),
+        };
+        self.waiting.iter().any(is_young) || self.desk.handles.iter().any(|handle| handle.waits_since().is_some_and(young))
     }
 
     /// A new call.
-    fn take(&mut self, call: Call) {
+    fn take(&mut self, (call, sleep): Request, now: Ns) {
         self.desk.look(); // a file is opened before it is used
-        let now = self.board.now();
         let wait = if call.number == linux::call::IOCTL {
             match self.desk.answer(&call, now, &self.listener) {
                 Some(answer) => return self.listener.answer(call.id, answer),
                 None => Wait::Since(now),
             }
         } else {
-            match sleep_time(&call) {
+            match sleep {
                 Some(time) => Wait::Until(now.saturating_add(time)),
                 None => return self.listener.answer(call.id, Answer::Error(EFAULT)),
             }
         };
         self.waiting.push((call, wait));
     }
-    fn answer_waiting(&mut self) {
-        let Self { desk, listener, board, .. } = self;
-        let now = board.now();
+    fn answer_waiting(&mut self, now: Ns) {
+        let Self { desk, listener, .. } = self;
         self.waiting.retain(|(call, wait)| {
             let answer = match wait {
                 Wait::Until(time) => (now >= *time).then_some(Answer::Value(0)),
@@ -350,19 +409,6 @@ impl Session<'_> {
             answer.is_none()
         });
     }
-
-    /// The program is gone; what it wrote last still goes out.
-    fn finish(&mut self) {
-        let end = self.board.now() + FAREWELL;
-        loop {
-            self.desk.look();
-            self.desk.exchange(self.board);
-            if !self.is_sending() || self.board.now() >= end {
-                return;
-            }
-            self.step();
-        }
-    }
 }
 
 impl Desk {
@@ -374,6 +420,9 @@ impl Desk {
 
 /// How long a program wants to sleep: `nanosleep(time, rest)` or `clock_nanosleep(clock, flags, time, rest)`.
 fn sleep_time(call: &Call) -> Option<Ns> {
+    if call.number == linux::call::IOCTL {
+        return None;
+    }
     const ABSOLUTE: u64 = 1;
     let of_a_clock = call.number == linux::call::CLOCK_NANOSLEEP;
     let time = Caller(call.thread).read(call.args[if of_a_clock { 2 } else { 0 }], 16)?;

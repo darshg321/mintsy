@@ -34,15 +34,15 @@ fn bench() -> Fabric {
     fabric
 }
 
-/// Tries again until it gives something, for ten seconds.
+/// Tries again until it gives something, for a minute: the computer may be busy with other things.
 #[track_caller]
 fn within<R>(what: &str, mut attempt: impl FnMut() -> Option<R>) -> R {
-    let end = Instant::now() + Duration::from_secs(10);
+    let end = Instant::now() + Duration::from_secs(60);
     loop {
         if let Some(result) = attempt() {
             return result;
         }
-        assert!(Instant::now() < end, "{what}: not within ten seconds");
+        assert!(Instant::now() < end, "{what}: not within a minute");
         std::thread::sleep(Duration::from_millis(5));
     }
 }

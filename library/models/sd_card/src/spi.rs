@@ -74,6 +74,11 @@ impl SdCard {
                 Err(why) => trouble = Some(why),
             }
         }
+        // cards are sold with a file system; one that is too small for FAT32 stays without
+        let formatted = !spec.params.get("blank").and_then(Value::as_bool).unwrap_or(false);
+        if source == "blank" && trouble.is_none() && formatted && fat::format(&mut store).is_ok() {
+            (files, source) = (Some(0), "formatted, no files".to_owned());
+        }
         let time = |key: &str, micros: f64| (spec.param_f64(key, micros).max(0.0) * 1e3) as Ns;
         let pace = Pace {
             start: time("start_us", 100_000.0),

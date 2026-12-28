@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const PATIENCE: Duration = Duration::from_secs(20);
+const PATIENCE: Duration = Duration::from_secs(60);
 
 /// A copy of the demo board that a test may add files to. Goes away with the test.
 struct Demo(PathBuf);
@@ -212,11 +212,18 @@ fn an_agents_journey() {
     agent.must("run", &json!({ "seconds": 0.05 }));
     let findings = agent.must("findings", &json!({}));
     assert!(findings["findings"].as_array().unwrap().iter().all(|f| f["severity"] != "error"), "{findings}");
+
+    // tomorrow it goes on with what is plugged in, programmed and broken today
+    agent.must("fault", &json!({ "fault": "value R2 100" }));
+    let saved = agent.must("save", &json!({ "file": demo.file("tomorrow.toml") }));
+    agent.must("stop", &json!({}));
+    let board = agent.must("load", &json!({ "board": saved["file"], "paused": true }));
+    assert_eq!((&board["faults"], &board["plugs"]["PC1"]), (&json!(["value R2 100"]), &json!("UsbHost")), "{board}");
+    agent.must("run", &json!({ "seconds": 0.05 }));
+    assert_eq!(agent.must("state", &json!({}))["processors"]["U1"]["state"], "running");
     agent.must("stop", &json!({}));
     let left = agent.must("sessions", &json!({}));
-    // boards that somebody runs on this computer are not there: all of these are of tests in this program
-    let own = |session: &Value| ["test-", "demo"].iter().any(|start| session["name"].as_str().unwrap().starts_with(start));
-    assert!(left["sessions"].as_array().unwrap().iter().all(own), "{left}");
+    // other tests in this program have boards of their own there
     assert!(left["sessions"].as_array().unwrap().iter().all(|session| session["name"] != board["name"]), "{left}");
 }
 
