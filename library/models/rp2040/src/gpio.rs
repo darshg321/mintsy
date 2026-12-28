@@ -168,22 +168,30 @@ impl Gpio {
             force: [[0; 5]; 3],
             watched: 0,
         };
-        gpio.reset_pads();
+        gpio.reset_pads(false);
+        gpio.reset_pads(true);
         gpio
     }
 
     /// 2.19.6.3 and .4: pull-down on every GPIO and SCLK, pull-up on SS, nothing on the data lines.
-    fn reset_pads(&mut self) {
-        self.pads = [0x56; PADS];
-        self.pads[QSPI + 1] = 0x5A;
-        self.pads[QSPI + 2..].fill(0x52);
-        for pad in 0..PADS {
+    fn reset_pads(&mut self, qspi: bool) {
+        for pad in Self::bank(qspi) {
+            self.pads[pad] = if pad == QSPI + 1 {
+                0x5A
+            } else if pad > QSPI + 1 {
+                0x52
+            } else {
+                0x56
+            };
             self.pad_changed(pad);
         }
     }
+    /// Each bank has a reset of its own: writing to the flash begins with one of the QSPI pads and leaves all others alone.
+    fn bank(qspi: bool) -> std::ops::Range<usize> {
+        if qspi { QSPI..PADS } else { 0..30 }
+    }
     fn reset_bank(&mut self, qspi: bool) {
-        let range = if qspi { QSPI..PADS } else { 0..30 };
-        for pad in range {
+        for pad in Self::bank(qspi) {
             self.ctrl[pad] = 31;
             self.ctrl_changed(pad);
         }
@@ -207,6 +215,10 @@ impl Gpio {
         self.irq_over.set(pad, value >> 28);
     }
 
+    /// The level at a pad whose output the program has switched off, whatever its function wants.
+    pub fn rests(&self, pad: usize) -> Option<bool> {
+        ((self.disabled | self.oe_over.low) >> pad & 1 != 0).then(|| self.levels >> pad & 1 != 0)
+    }
     /// Pads that carry this function.
     pub fn selected(&self, function: usize) -> u64 {
         self.select[function]
@@ -436,7 +448,7 @@ impl Soc {
 
     pub(crate) fn gpio_reset(&mut self, qspi: bool, pads: bool) {
         if pads {
-            self.gpio.reset_pads();
+            self.gpio.reset_pads(qspi);
         } else {
             self.gpio.reset_bank(qspi);
         }

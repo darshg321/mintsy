@@ -147,8 +147,10 @@ impl Soc {
         let (hz, mode) = ((self.line.hz() / u64::from(self.ssi.divider())) as u32, self.ssi.spi_mode());
         let mut answer = 0;
         let now = self.line.ns(self.now);
+        // the ROM resets the flash with the data lines on their pull-ups (2.8.1.2): it hears what those make
+        let rest = self.gpio.rests(QSPI + 2).filter(|_| lanes == 1 && !reads).map(|high| if high { 0xFF } else { 0 });
         for byte in (0..bits.div_ceil(8)).rev() {
-            let out = (value >> (byte * 8)) as u8;
+            let out = rest.unwrap_or((value >> (byte * 8)) as u8);
             // Without a program in the flash the ROM goes through all four modes (2.8.1.2). No flash answers in two of them, and that
             // is no fault of the board.
             let got = if matches!(mode, 1 | 2) {

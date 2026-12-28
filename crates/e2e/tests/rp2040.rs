@@ -256,6 +256,9 @@ fn micropython_answers() {
     assert!(led(&mut machine));
     let clock = ask(&mut computer, &mut machine, "import machine; machine.freq()\r\n", 200);
     assert!(clock.contains("\r\n125000000\r\n"), "{clock}");
+    // Ctrl-D starts it anew without a reset of the chip; it resets the second core and waits until that one answers
+    let anew = ask(&mut computer, &mut machine, "\u{4}", 1000);
+    assert!(anew.contains("MPY: soft reboot"), "{anew:?}");
     // writing a file goes through the flash chip on the board and is still there after a reset
     ask(&mut computer, &mut machine, "f = open('note', 'w'); f.write('kept'); f.close()\r\n", 700);
     ask(&mut computer, &mut machine, "machine.reset()\r\n", 2500);

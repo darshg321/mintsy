@@ -452,8 +452,10 @@ impl Soc {
         if has(block::IO_QSPI) {
             self.gpio_reset(true, false);
         }
-        if has(block::PADS_BANK0) || has(block::PADS_QSPI) {
-            self.gpio_reset(has(block::PADS_QSPI), true);
+        for (block, qspi) in [(block::PADS_BANK0, false), (block::PADS_QSPI, true)] {
+            if has(block) {
+                self.gpio_reset(qspi, true);
+            }
         }
         self.irq_changed();
     }

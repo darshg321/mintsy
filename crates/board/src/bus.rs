@@ -147,7 +147,8 @@ impl Fabric {
             }
             let bent = if self.core.wires.is_on() && right_mode {
                 let clocks = 8 / lanes.count.clamp(1, 8);
-                let kind = SpiKind { part: part as u32, sck, mosi, miso, hz, mode, clocks };
+                let strength = [sck, mosi].map(|pin| pin.map_or(0.0, |pin| self.core.output_strength(pin)));
+                let kind = SpiKind { part: part as u32, sck, mosi, miso, strength, hz, mode, clocks };
                 if let Some(bits) = self.core.same_spi(link.way, &kind) {
                     bits.clone()
                 } else {

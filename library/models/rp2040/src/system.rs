@@ -54,7 +54,7 @@ impl System {
     }
     /// The core is forced off by the other one.
     pub fn is_off(&self, core: usize) -> bool {
-        self.psm_off & !self.psm_on >> (PROC0 + core as u32) & 1 != 0
+        (self.psm_off & !self.psm_on) >> (PROC0 + core as u32) & 1 != 0
     }
     /// What the watchdog resets: blocks, and whether the cores are among it (2.13.4).
     pub fn watchdog_blocks(&self) -> (u32, bool) {

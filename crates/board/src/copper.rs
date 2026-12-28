@@ -140,7 +140,7 @@ pub(crate) fn train(reply: &Reply, volts: &[f32], (low, high): (f64, f64), rests
     let last = f64::from(volts.last().copied().unwrap_or(1.0));
     let settled = if last.abs() < 0.2 { 1.0 } else { last };
     let end = edges.last().map_or(0.0, |last| last + volts.len() as f64 * reply.step);
-    let count = ((end / reply.step).ceil() as usize).min(1 << 16);
+    let count = ((end / reply.step).ceil() as usize).min(1 << 18);
     let start = if rests_high { high } else { low };
     let mut sum = vec![start; count];
     let mut rising = !rests_high;

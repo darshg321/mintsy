@@ -165,6 +165,44 @@ usb.libusb_close(h)
     assert_eq!((code, text.as_str()), (Some(0), expected));
 }
 
+/// Programs with an event loop, those on tokio, nusb and libuv among them, read the descriptors from the file of a device and give it to
+/// `epoll` before they ask it anything.
+#[test]
+fn a_device_can_be_waited_for_with_epoll() {
+    let script = r#"
+import os, select
+from ctypes import *
+class Urb(Structure):
+    _fields_ = [("type", c_ubyte), ("endpoint", c_ubyte), ("status", c_int), ("flags", c_uint), ("buffer", c_void_p),
+                ("length", c_int), ("actual", c_int), ("start", c_int), ("packets", c_int), ("errors", c_int),
+                ("signr", c_uint), ("context", c_void_p)]
+SUBMIT, REAP_NOW = 0x8038550A, 0x4008550D
+ioctl = lambda file, request, data: print("ioctl", CDLL(None).ioctl(file, c_ulong(request), byref(data)))
+file = os.open("/dev/bus/usb/001/002", os.O_RDWR)
+print("descriptors", os.read(file, 4096)[8:12].hex())
+events = select.epoll()
+events.register(file, select.EPOLLOUT)
+print("before", events.poll(0))
+data = create_string_buffer(bytes([0x80, 6, 0, 1, 0, 0, 18, 0]) + bytes(18), 26)
+urb = Urb(type=2, endpoint=0, buffer=addressof(data), length=26)
+ioctl(file, SUBMIT, urb)
+print("ready", events.poll(5) == [(file, select.EPOLLOUT)])
+done = c_void_p()
+ioctl(file, REAP_NOW, done)
+print("mine", done.value == addressof(urb), urb.status, urb.actual, data.raw[8:].hex()[16:24])
+print("after", events.poll(0))
+other = os.open("/etc/passwd", os.O_RDONLY)
+try:
+    events.register(other)
+except PermissionError:
+    print("a plain file is refused as ever")
+"#;
+    let (code, text) = python(&mut board(ICEPROG, 0, vec![]), script);
+    let expected =
+        "descriptors 03041060\nbefore []\nioctl 0\nready True\nioctl 0\nmine True 0 18 03041060\nafter []\na plain file is refused as ever\n";
+    assert_eq!((code, text.as_str()), (Some(0), expected));
+}
+
 /// What pyserial does, without needing it: speed, modem lines, waiting until everything is out.
 #[test]
 fn a_serial_port_behaves_like_one() {
