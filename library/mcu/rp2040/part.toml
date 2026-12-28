@@ -1,0 +1,125 @@
+# Pads from tables 636 to 642. The chip has no flash inside: its program goes into the flash chip at the QSPI pins, `into = "U2"`.
+name = "RP2040"
+description = "Two Cortex-M0+ at 133 MHz, 264 KB of RAM, PIO, USB, QFN56"
+manufacturer = "Raspberry Pi"
+parts = ["RP2040"]
+lcsc = ["C2040"]
+status = "tested"
+leaves_out = "USB as a host, SPI and I2C as a slave, SPI frames other than 8 and 16 bits, clock inputs, the sticky outputs of PIO, bus contention between cores and DMA, the counter of cache hits, code run from the uncached aliases of the flash, the debug port, errors of the ADC, supply current of single peripherals"
+model = "RP2040"
+
+[[datasheet]]
+title = "RP2040"
+revision = ""
+url = "https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf"
+sha256 = "32288d6569556cc8347a978b71af030f9e6d317f87f89f29b0c841cf016462c0"
+
+[functions]
+VREG_VIN = ["VREG_IN"]
+SWDIO = ["SWD"]
+QSPI_SS = ["QSPI_CSn", "QSPI_CS", "QSPI_SS_N", "QSPI_~{SS}", "QSPI_CSN"]
+USB_DP = ["USB_D+"]
+USB_DM = ["USB_D-"]
+GND = ["EP"]
+GPIO0 = ["GP0", "GPIO0/*", "GPIO0_*"]
+GPIO1 = ["GP1", "GPIO1/*", "GPIO1_*"]
+GPIO2 = ["GP2", "GPIO2/*", "GPIO2_*"]
+GPIO3 = ["GP3", "GPIO3/*", "GPIO3_*"]
+GPIO4 = ["GP4", "GPIO4/*", "GPIO4_*"]
+GPIO5 = ["GP5", "GPIO5/*", "GPIO5_*"]
+GPIO6 = ["GP6", "GPIO6/*", "GPIO6_*"]
+GPIO7 = ["GP7", "GPIO7/*", "GPIO7_*"]
+GPIO8 = ["GP8", "GPIO8/*", "GPIO8_*"]
+GPIO9 = ["GP9", "GPIO9/*", "GPIO9_*"]
+GPIO10 = ["GP10", "GPIO10/*", "GPIO10_*"]
+GPIO11 = ["GP11", "GPIO11/*", "GPIO11_*"]
+GPIO12 = ["GP12", "GPIO12/*", "GPIO12_*"]
+GPIO13 = ["GP13", "GPIO13/*", "GPIO13_*"]
+GPIO14 = ["GP14", "GPIO14/*", "GPIO14_*"]
+GPIO15 = ["GP15", "GPIO15/*", "GPIO15_*"]
+GPIO16 = ["GP16", "GPIO16/*", "GPIO16_*"]
+GPIO17 = ["GP17", "GPIO17/*", "GPIO17_*"]
+GPIO18 = ["GP18", "GPIO18/*", "GPIO18_*"]
+GPIO19 = ["GP19", "GPIO19/*", "GPIO19_*"]
+GPIO20 = ["GP20", "GPIO20/*", "GPIO20_*"]
+GPIO21 = ["GP21", "GPIO21/*", "GPIO21_*"]
+GPIO22 = ["GP22", "GPIO22/*", "GPIO22_*"]
+GPIO23 = ["GP23", "GPIO23/*", "GPIO23_*"]
+GPIO24 = ["GP24", "GPIO24/*", "GPIO24_*"]
+GPIO25 = ["GP25", "GPIO25/*", "GPIO25_*"]
+GPIO26 = ["GP26", "GPIO26/*", "GPIO26_*"]
+GPIO27 = ["GP27", "GPIO27/*", "GPIO27_*"]
+GPIO28 = ["GP28", "GPIO28/*", "GPIO28_*"]
+GPIO29 = ["GP29", "GPIO29/*", "GPIO29_*"]
+
+[rules]
+run_ma = { value = 9.0, page = 601, source = "table 658, BOOTSEL mode, idle: DVDD, typical, at 48 MHz", quote = "9.0 14.3 1.2 4.3 0.2 0.6 mA" }
+sleep_ma = { value = 0.39, page = 601, source = "table 658, DVDD, typical", quote = "Sleep 0.39 4.5 - - - - mA" }
+dormant_ma = { value = 0.18, page = 601, source = "table 658, DVDD, typical", quote = "Dormant 0.18 4.2 - - - - mA" }
+
+[[package]]
+footprint = ["*QFN-56*", "*QFN56*"]
+page = 589
+source = "tables 636 to 642, pages 589 to 592 of the file"
+quote = ["GPIO0 2 Digital IO (FT) IOVDD", "GPIO18 29 Digital IO (FT) IOVDD"]
+[package.pads]
+1 = "IOVDD"
+2 = "GPIO0"
+3 = "GPIO1"
+4 = "GPIO2"
+5 = "GPIO3"
+6 = "GPIO4"
+7 = "GPIO5"
+8 = "GPIO6"
+9 = "GPIO7"
+10 = "IOVDD"
+11 = "GPIO8"
+12 = "GPIO9"
+13 = "GPIO10"
+14 = "GPIO11"
+15 = "GPIO12"
+16 = "GPIO13"
+17 = "GPIO14"
+18 = "GPIO15"
+19 = "TESTEN"
+20 = "XIN"
+21 = "XOUT"
+22 = "IOVDD"
+23 = "DVDD"
+24 = "SWCLK"
+25 = "SWDIO"
+26 = "RUN"
+27 = "GPIO16"
+28 = "GPIO17"
+29 = "GPIO18"
+30 = "GPIO19"
+31 = "GPIO20"
+32 = "GPIO21"
+33 = "IOVDD"
+34 = "GPIO22"
+35 = "GPIO23"
+36 = "GPIO24"
+37 = "GPIO25"
+38 = "GPIO26"
+39 = "GPIO27"
+40 = "GPIO28"
+41 = "GPIO29"
+42 = "IOVDD"
+43 = "ADC_AVDD"
+44 = "VREG_VIN"
+45 = "VREG_VOUT"
+46 = "USB_DM"
+47 = "USB_DP"
+48 = "USB_VDD"
+49 = "IOVDD"
+50 = "DVDD"
+51 = "QSPI_SD3"
+52 = "QSPI_SCLK"
+53 = "QSPI_SD0"
+54 = "QSPI_SD2"
+55 = "QSPI_SD1"
+56 = "QSPI_SS"
+57 = "GND"
+
+[[match]]
+when = [{ id = ["RP2040", "RP2040-*", "RP2040_*", "SC0914*", "SC0908*"] }]
