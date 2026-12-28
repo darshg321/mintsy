@@ -3555,18 +3555,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "testbench"
-version = "0.1.0"
-dependencies = [
- "board",
- "library",
- "linked",
- "loader",
- "parts",
- "serde_json",
-]
-
-[[package]]
 name = "tempfile"
 version = "3.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3586,6 +3574,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06794f8f6c5c898b3275aebefa6b8a1cb24cd2c6c79397ab15774837a0bc5755"
 dependencies = [
  "winapi-util",
+]
+
+[[package]]
+name = "testbench"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "library",
+ "linked",
+ "loader",
+ "parts",
+ "serde_json",
 ]
 
 [[package]]
@@ -3653,15 +3653,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tokio"
-version = "1.55.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a24fcb985fb3225094813ef0a31bf46ac93c9cae3c875f0930cf111b55c347ec"
-dependencies = [
- "pin-project-lite",
-]
-
-[[package]]
 name = "tmp117"
 version = "0.1.0"
 dependencies = [
@@ -3669,6 +3660,15 @@ dependencies = [
  "kit",
  "serde_json",
  "testbench",
+]
+
+[[package]]
+name = "tokio"
+version = "1.55.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a24fcb985fb3225094813ef0a31bf46ac93c9cae3c875f0930cf111b55c347ec"
+dependencies = [
+ "pin-project-lite",
 ]
 
 [[package]]
