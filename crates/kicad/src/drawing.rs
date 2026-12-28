@@ -10,10 +10,9 @@ use crate::sexpr::{self, Node};
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use std::path::Path;
 
-/// Rounding, in millimetres. A pad needs a finer one than a plane.
+/// Rounding, in millimetres. A pad needs a finer one than a plane or a logo.
 const FINE: f64 = 0.001;
 const COARSE: f64 = 0.01;
 
@@ -120,14 +119,31 @@ impl Pen {
         if value < 0 {
             self.out.push('-');
         }
-        let (whole, rest) = (value.abs() / scale, value.abs() % scale);
+        let (whole, mut rest) = (value.abs() / scale, value.abs() % scale);
         if whole > 0 || rest == 0 {
-            let _ = write!(self.out, "{whole}");
+            self.digits(whole, 1);
         }
         if rest > 0 {
-            let digits = format!("{rest:0width$}", width = self.decimals as usize);
-            let _ = write!(self.out, ".{}", digits.trim_end_matches('0'));
+            let mut decimals = self.decimals as usize;
+            while rest % 10 == 0 {
+                rest /= 10;
+                decimals -= 1;
+            }
+            self.out.push('.');
+            self.digits(rest, decimals);
         }
+    }
+
+    /// This is most of the work of a drawing, so it takes no detour through `format!`.
+    fn digits(&mut self, mut value: i64, at_least: usize) {
+        let mut digits = [b'0'; 20];
+        let mut start = digits.len();
+        while value > 0 || digits.len() - start < at_least {
+            start -= 1;
+            digits[start] = b'0' + (value % 10) as u8;
+            value /= 10;
+        }
+        self.out.extend(digits[start..].iter().map(|digit| char::from(*digit)));
     }
 
     fn command(&mut self, name: char, values: &[i64]) {
@@ -244,7 +260,7 @@ struct Paint {
 
 impl Paint {
     fn new(origin: [f64; 2]) -> Self {
-        Self { zones: Pen::new(origin, COARSE), silk_areas: Pen::new(origin, FINE), ..Self::default() }
+        Self { zones: Pen::new(origin, COARSE), silk_areas: Pen::new(origin, COARSE), ..Self::default() }
     }
 
     fn finish(self) -> Side {
