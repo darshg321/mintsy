@@ -65,14 +65,11 @@ fn it_ends_when_nobody_listens_and_says_why_it_cannot_open() {
     let mut holder = hold(terminal.path.to_str().unwrap());
     let (_input, mut output) = (holder.stdin.take().unwrap(), holder.stdout.take().unwrap());
     output.read_exact(&mut [0]).unwrap();
-    // it has said what there was to say when the last reader goes. This happened by itself when another thread was just starting
-    // a program, which has a copy of everything that is open for a moment
-    let copy = output.try_clone().unwrap();
-    drop(output);
+    // it has said what there is to say before the reader goes: no later write can tell it
     terminal.ours.write_all(b"for nobody").unwrap();
     std::thread::sleep(Duration::from_millis(50));
     assert!(holder.try_wait().unwrap().is_none());
-    drop(copy);
+    drop(output);
     assert!(end(&mut holder).success());
 
     let output = hold("/dev/ttyNotThere").wait_with_output().unwrap();
