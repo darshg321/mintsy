@@ -15,4 +15,5 @@ serde_json.workspace = true
 
 [dev-dependencies]
 linked.workspace = true
+riscv.workspace = true
 xtensa.workspace = true

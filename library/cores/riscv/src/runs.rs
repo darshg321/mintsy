@@ -217,7 +217,7 @@ impl Runs {
 }
 
 fn uses(op: Op, register: u8) -> bool {
-    op.s == register || op.t == register && !matches!(op.kind, Kind::Csr)
+    op.s == register || op.t == register && !matches!(op.kind, Kind::Csr | Kind::CsrRead)
 }
 
 fn half(mem: &Memory, at: u32) -> u32 {

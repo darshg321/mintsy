@@ -17,6 +17,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
 mod adc;
+mod adc_once;
 mod bus;
 mod cache;
 mod chip;
@@ -34,6 +35,7 @@ mod gpio;
 mod i2c;
 mod i2s;
 mod interrupt;
+mod layout;
 mod lcd_cam;
 mod ledc;
 mod mcpwm;
@@ -62,7 +64,7 @@ mod usb_otg;
 mod usb_serial_jtag;
 
 pub use chip::{Esp, Variant};
-pub use chips::{Chip, S3};
+pub use chips::{C3, Chip, S3};
 pub use firmware::Firmware;
 
 #[cfg(test)]

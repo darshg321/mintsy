@@ -1,12 +1,13 @@
 //! SYSTEM registers (TRM chapter 17) with the clock tree (chapter 7): CPU and APB frequency, clock gates and resets of the
 //! peripherals, interrupts between the cores, and the control of core 1. Owner: espsoc.
+use crate::chips::{Chip, Values};
 use crate::clock::{Clocks, PLL_F80M, Source, TICK_HZ, XTAL};
 use crate::interrupt::source;
 use crate::memory::Memory;
 use crate::soc::Soc;
 
 /// Reset values that are not zero (`soc/system_reg.h`).
-const RESET: [(usize, u32); 17] = [
+pub(crate) const RESET: Values = &[
     (0x00, 0x4),
     (0x0C, 0xC0),
     (0x10, 0xC),
@@ -45,12 +46,12 @@ pub(crate) struct System {
 }
 
 impl System {
-    pub fn new() -> Self {
+    pub fn new(chip: &Chip) -> Self {
         let mut regs = [0; 0x94 / 4];
-        for (offset, value) in RESET {
-            regs[offset / 4] = value;
+        for (offset, value) in chip.system_reset {
+            regs[offset / 4] = *value;
         }
-        Self { regs, clk_en: [0xF9C1_E06F, 0x600], rst_en: [0, 0x1FE] }
+        Self { regs, clk_en: chip.gates.0, rst_en: chip.gates.1 }
     }
 
     /// Core 1 has its clock, is out of reset and is not stalled here (the RTC part can stall it too).
@@ -82,7 +83,7 @@ impl System {
 
 impl Soc {
     pub(crate) fn system_reset(&mut self) {
-        self.system = System::new();
+        self.system = System::new(self.chip);
         self.gates_changed();
         self.set_clocks(Clocks::RESET);
     }

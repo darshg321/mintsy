@@ -38,7 +38,7 @@ impl Soc {
     pub(crate) fn radio_read(&mut self, address: u32) -> u32 {
         match address {
             0x6000_E000..=0x6000_E01C => return self.regi2c.read(),
-            0x6003_507C => return self.random.next(),
+            _ if address == self.chip.random => return self.random.next(),
             0x6000_E040..=0x6000_E0FC | FE2_POWER | FE_POWER | NRX_POWER | BB_POWER => {}
             _ => self.report_radio(),
         }

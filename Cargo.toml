@@ -21,6 +21,7 @@ riscv = { path = "library/cores/riscv" }
 otg = { path = "library/cores/otg" }
 stm32f4 = { path = "library/models/stm32f4" }
 esp32s3 = { path = "library/models/esp32s3" }
+esp32c3 = { path = "library/models/esp32c3" }
 ice40 = { path = "library/models/ice40" }
 machine = { path = "crates/machine" }
 control = { path = "crates/control" }

@@ -18,6 +18,3 @@ workspace = true
 board.workspace = true
 esp.workspace = true
 xtensa.workspace = true
-
-[dev-dependencies]
-serde_json.workspace = true

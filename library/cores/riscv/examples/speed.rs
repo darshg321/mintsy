@@ -2,8 +2,9 @@
 //! simulated core and here. Bytes written to 0x1000_0000 go to the terminal.
 //!
 //! `cargo run --profile fast -p riscv --example speed -- PROGRAM.bin [c3]`
+//! `TIMING=1,1,1,1,0` tries other figures: branch, jump, jump to a register, load, multiplication.
 
-use riscv::{Access, Bus, BusError, Config, Cpu, Cycles, Memory, Stop, Width};
+use riscv::{Access, Bus, BusError, Config, Cpu, Cycles, Memory, Stop, Timing, Width};
 use std::time::Instant;
 
 #[derive(Default)]
@@ -43,6 +44,12 @@ fn main() -> Result<(), String> {
     let path = arguments.next().ok_or("which program?")?;
     let mut config = if arguments.next().is_some() { Config::ESP32C3 } else { Config::GENERIC };
     config.reset = 0x8000_0000;
+    if let Ok(text) = std::env::var("TIMING") {
+        let figures: Vec<u8> = text.split(',').filter_map(|figure| figure.parse().ok()).collect();
+        if let [branch, jump, jump_register, load, multiply] = figures[..] {
+            config.timing = Timing { branch, jump, jump_register, load, multiply, ..config.timing };
+        }
+    }
     let mut bytes = std::fs::read(&path).map_err(|error| format!("{path}: {error}"))?;
     bytes.resize(16 << 20, 0);
     let mut mem = Memory::new();

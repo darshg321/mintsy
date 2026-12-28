@@ -13,8 +13,8 @@ use crate::reset::{ResetCause, ResetDepth};
 use crate::soc::Soc;
 use crate::supply::{Meter, Mode};
 use board::{Fabric, Kind, Level, Ns, PartId, PartSpec, PinId, Processor, SerialPort, Severity, UsbFunction};
-use serde_json::{Value, json};
 use corekit::{Core, Stop};
+use serde_json::{Value, json};
 
 /// How often supply and enable pin are looked at.
 const HOUSEKEEPING: Ns = 500_000;
@@ -43,8 +43,6 @@ const ENABLE_OHMS: f64 = 10e3;
 
 /// The cache of the chip copies flash on the board; that much of it can be shown.
 const OUTSIDE_FLASH: usize = 16 << 20;
-/// Resistance between `VDD3P3_RTC` and `VDD_SPI`, datasheet table 5-3.
-const VDD_SPI_OHMS: f64 = 14.0;
 const CRYSTAL_HZ: f64 = 40e6;
 
 /// Why the chip stands still.
@@ -133,10 +131,12 @@ impl<K: Core> Esp<K> {
             ));
         }
         let flash = firmware.map_or_else(|| Ok(vec![0xFF; size]), |firmware| firmware.place(size))?;
-        let (mem, blocks) = memory::build(chip, &flash, variant.psram_mb << 20).map_err(|error| format!("memory map: {error:?}"))?;
+        let (mem, blocks) =
+            memory::build(chip, &flash, variant.psram_mb << 20).map_err(|error| format!("memory map: {error:?}"))?;
         let seed = spec.param_f64("seed", 1.0) as u32;
         let mut identity = Identity::from_seed(seed);
         identity.psram_mb = variant.psram_mb as u32;
+        identity.revision = chip.revision;
         if let Some(mac) = parse_mac(spec.param_str("mac", "")) {
             identity.mac = mac;
         }
@@ -361,21 +361,26 @@ impl<K: Core> Esp<K> {
 
     /// The strapping pins have been sampled (datasheet table 3-3, TRM chapter 8).
     fn check_boot_mode(&mut self) {
-        let level = |pad: usize| self.soc.gpio.pin(pad).map_or(Level::Floating, |pin| self.soc.fabric.level(pin));
-        let (io0, io45, io46) = (level(0), level(45), level(46));
-        let name = self.soc.name.clone();
-        self.set_download(io0 == Level::Low);
+        let soc = &self.soc;
+        let level = |pad: usize| soc.gpio.pin(pad).map_or(Level::Floating, |pin| soc.fabric.level(pin));
+        let (chip, name, boot) = (soc.chip, soc.name.clone(), soc.chip.boot_pad);
+        let wrong = |(pad, high): &&(usize, bool)| level(*pad) == if *high { Level::Low } else { Level::High };
+        let (download, wrong) = (level(boot) == Level::Low, chip.download_pads.iter().find(wrong));
+        // the ESP32-S3 chooses the voltage of its flash with a pad
+        let low_flash = chip.straps.contains(&(45, 4)) && level(45) == Level::High;
+        self.set_download(download);
         if self.download {
-            let port = if io46 == Level::High {
-                "but GPIO46 is high, which the chip does not define"
-            } else {
-                "and waits for a computer to send one"
+            let port = match wrong {
+                Some((pad, high)) => {
+                    format!("but GPIO{pad} is {}, which the chip does not define", if *high { "low" } else { "high" })
+                }
+                None => "and waits for a computer to send one".to_owned(),
             };
-            self.soc.fabric.report(Severity::Error, Kind::Program, &[&name, "GPIO0"], || {
-                format!("GPIO0 is low at power-up, so {name} does not start its firmware {port}")
+            self.soc.fabric.report(Severity::Error, Kind::Program, &[&name, &format!("GPIO{boot}")], || {
+                format!("GPIO{boot} is low at power-up, so {name} does not start its firmware {port}")
             });
         }
-        if io45 == Level::High {
+        if low_flash {
             self.soc.fabric.report(Severity::Error, Kind::Program, &[&name, "GPIO45"], || {
                 format!("GPIO45 is high at power-up, which makes {name} supply its flash with 1.8 V instead of 3.3 V; it will not start")
             });
@@ -441,7 +446,7 @@ impl<K: Core> Esp<K> {
             self.soc.gpio_supply(&mut self.mem, powered.unwrap_or(0.0));
             if let Some(pin) = self.flash_supply {
                 match powered {
-                    Some(volts) => self.soc.fabric.drive(pin, volts, VDD_SPI_OHMS),
+                    Some(volts) => self.soc.fabric.drive(pin, volts, self.soc.chip.flash_supply_ohms),
                     None => self.soc.fabric.release(pin),
                 }
             }

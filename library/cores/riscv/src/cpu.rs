@@ -317,6 +317,9 @@ impl corekit::Core for Cpu {
     fn pc(&self) -> u32 {
         Self::pc(self)
     }
+    fn reg(&self, n: usize) -> u32 {
+        Self::reg(self, n)
+    }
     fn set_pc(&mut self, pc: u32) {
         Self::set_pc(self, pc);
     }

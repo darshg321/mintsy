@@ -1173,8 +1173,18 @@ dependencies = [
  "corekit",
  "linked",
  "otg",
+ "riscv",
  "serde_json",
  "xtensa",
+]
+
+[[package]]
+name = "esp32c3"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "esp",
+ "riscv",
 ]
 
 [[package]]
@@ -1183,7 +1193,6 @@ version = "0.1.0"
 dependencies = [
  "board",
  "esp",
- "serde_json",
  "xtensa",
 ]
 
@@ -2036,6 +2045,7 @@ dependencies = [
  "chargers",
  "crsf",
  "esc",
+ "esp32c3",
  "esp32s3",
  "gps_ublox",
  "ice40",

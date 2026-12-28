@@ -51,14 +51,15 @@ fn a_loop_that_waits_costs_nothing_and_changes_nothing() {
         for step in 1..=steps {
             cpu.run(&mut mem, &mut device, 10_000_100 / steps * step);
         }
-        (cpu.cycles(), cpu.instructions(), cpu.reg(A0 + 2), cpu.pc())
+        ((cpu.cycles(), cpu.instructions(), cpu.reg(A0 + 2), cpu.pc()), device.reads)
     };
-    let started = std::time::Instant::now();
-    let whole = run(1);
-    assert!(started.elapsed().as_millis() < 50, "every round has been run");
+    let (whole, reads) = run(1);
+    assert!(reads < 100, "every round has been run: {reads}");
     assert_eq!(whole.2, 7);
     // so short turns that no round can be skipped
-    assert_eq!(run(1_000_010), whole);
+    let (same, reads) = run(1_000_010);
+    assert!(reads > 1_000_000);
+    assert_eq!(same, whole);
 }
 
 #[test]
@@ -66,9 +67,12 @@ fn interrupts_wake_the_core_and_reach_their_vector() {
     // privileged specification: external before software before timer interrupts
     for (interrupts, expected) in [(Interrupts::Architecture, 11), (Interrupts::Controller, 17)] {
         let (mut cpu, mut mem, _) = machine(Config { interrupts, ..Config::GENERIC }, SLEEP);
+        if interrupts == Interrupts::Controller {
+            mem.write_u32(RAM + 0x10, 0x0000_0013).unwrap(); // there is no `mie` to write to
+        }
         let mut device = Device { change: Some((5000, 1 << 11 | 1 << 7 | 1 << 17)), ..Device::default() };
         assert_eq!(cpu.run(&mut mem, &mut device, 4000), Stop::Deadline);
-        assert!(cpu.waiting() && cpu.cycles() == 4000 && cpu.instructions() < 20);
+        assert_eq!((cpu.waiting(), cpu.cycles(), cpu.instructions()), (true, 4000, 8));
         cpu.run(&mut mem, &mut device, 5030);
         let (address, value, at) = device.written[0];
         assert_eq!((address, value), (0x1000_0008, 1 << 31 | expected));
@@ -117,7 +121,7 @@ fn code_that_changes_itself_runs_as_changed() {
 
 #[test]
 fn a_watchpoint_stops_the_store_that_hits() {
-    let (mut cpu, mut mem, _) = machine(Config::ESP32C3, GUARD);
+    let (mut cpu, mut mem, _) = machine(Config { triggers: 8, ..Config::GENERIC }, GUARD);
     let base = RAM + 0x1000;
     cpu.run(&mut mem, &mut Device::default(), 1000);
     assert_eq!((cpu.reg(A0), cpu.reg(A0 + 1)), (3, base + 0x3F));

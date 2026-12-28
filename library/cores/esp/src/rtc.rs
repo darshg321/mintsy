@@ -1,6 +1,7 @@
 //! `RTC_CNTL` (TRM chapter 10): what goes on while the rest of the chip sleeps or is reset. The 48-bit RTC timer, the RTC and
 //! the super watchdog, software resets, the stall of the cores, scratch registers, brown-out. Sleep itself is in
 //! `sleep.rs`. Owner: espsoc.
+use crate::chips::{Chip, Values};
 use crate::clock::{RC_FAST_HZ, RC_SLOW_HZ, TICK_HZ, Ticks, ticks_of};
 use crate::counter::{Bite, Watchdog};
 use crate::events::{NEVER, slot};
@@ -11,7 +12,7 @@ use crate::soc::Soc;
 use crate::timer_group::WATCHDOG_KEY;
 
 /// Reset values that are not zero (`soc/rtc_cntl_reg.h`).
-const RESET: [(usize, u32); 41] = [
+pub(crate) const RESET: Values = &[
     (0x00, 0x1C00_A000),
     (0x1C, 0x2814_0403),
     (0x20, 0x0108_0000),
@@ -140,7 +141,7 @@ impl RtcTimer {
 
 #[derive(Debug)]
 pub(crate) struct Rtc {
-    regs: [u32; 0x80],
+    regs: [u32; 0x100],
     timer: RtcTimer,
     shown: u64,
     /// `MAIN_TIMER_ALARM_EN` was written and the alarm has not struck.
@@ -161,9 +162,9 @@ impl Rtc {
     pub fn gives_usb_to_otg(&self) -> bool {
         self.reg(reg::USB_CONF) >> 19 & 3 == 3
     }
-    pub fn new() -> Self {
+    pub fn new(chip: &Chip) -> Self {
         let mut rtc = Self {
-            regs: [0; 0x80],
+            regs: [0; 0x100],
             timer: RtcTimer { value: 0, since: 0, hz: RC_SLOW_HZ },
             shown: 0,
             alarm: false,
@@ -171,13 +172,13 @@ impl Rtc {
             super_fed: 0,
             causes: [ResetCause::Chip; 2],
         };
-        rtc.restore();
+        rtc.restore(chip);
         rtc
     }
-    fn restore(&mut self) {
-        self.regs = [0; 0x80];
-        for (offset, value) in RESET {
-            self.regs[offset / 4] = value;
+    fn restore(&mut self, chip: &Chip) {
+        self.regs = [0; 0x100];
+        for (offset, value) in chip.rtc_reset {
+            self.regs[offset / 4] = *value;
         }
     }
 
@@ -226,7 +227,9 @@ impl Soc {
         match clock {
             SlowClock::RcSlow => Some(RC_SLOW_HZ),
             SlowClock::RcFastDiv => Some(RC_FAST_HZ / 256),
-            SlowClock::Crystal32k => self.gpio.pin(15).and_then(|pin| self.fabric.crystal_hz(pin)).map(|hz| hz.round() as u64),
+            SlowClock::Crystal32k => {
+                self.gpio.pin(self.chip.slow_crystal).and_then(|pin| self.fabric.crystal_hz(pin)).map(|hz| hz.round() as u64)
+            }
         }
     }
 
@@ -244,10 +247,10 @@ impl Soc {
     pub(crate) fn rtc_reset(&mut self, depth: ResetDepth) {
         let now = self.now;
         if depth == ResetDepth::Chip {
-            self.rtc = Rtc::new();
+            self.rtc = Rtc::new(self.chip);
             self.rtc.timer.since = now;
         } else if depth == ResetDepth::System {
-            self.rtc.restore();
+            self.rtc.restore(self.chip);
             self.rtc.alarm = false;
         }
         if depth >= ResetDepth::Core {
@@ -337,27 +340,25 @@ impl Soc {
 
     /// Pads that keep their state whatever the peripherals want (`gpio_hold_en`, and what deep sleep needs).
     fn held_pads(&self) -> u64 {
-        const RTC_PADS: u64 = 0x3F_FFFF;
-        const DIGITAL_PADS: u64 = 0x7F_FFFF << 26;
+        let (rtc_pads, (digital_pads, first)) = (self.chip.held_with_rtc, self.chip.held_digital);
         let r = &self.rtc;
-        let mut held = u64::from(r.reg(reg::PAD_HOLD)) & RTC_PADS;
-        held |= (u64::from(r.reg(reg::DIG_PAD_HOLD)) >> 5 & 0x7F_FFFF) << 26;
+        let mut held = u64::from(r.reg(reg::PAD_HOLD)) & rtc_pads;
+        held |= u64::from(r.reg(reg::DIG_PAD_HOLD)) << first & digital_pads;
         if r.reg(reg::PWC) >> 21 & 1 != 0 {
-            held |= RTC_PADS;
+            held |= rtc_pads;
         }
         // DG_PAD_FORCE_HOLD, unless DG_PAD_FORCE_UNHOLD
         if r.reg(reg::DIG_ISO) >> 14 & 3 == 2 {
-            held |= DIGITAL_PADS;
+            held |= digital_pads;
         }
         held
     }
 
     /// The supply of the chip, when it changes. The detector compares it with the threshold in the analog register
-    /// `I2C_BOD_THRESHOLD`; its levels are those of ESP-IDF (`power_supply/port/esp32s3/Kconfig.power`).
+    /// `I2C_BOD_THRESHOLD`; its levels are those of ESP-IDF (`power_supply/port`).
     pub(crate) fn rtc_brown_out(&mut self, volts: f64) {
-        const LEVELS: [f64; 8] = [3.30, 3.30, 3.19, 2.98, 2.84, 2.67, 2.56, 2.44];
         let conf = self.rtc.reg(reg::BROWN_OUT);
-        let low = conf >> 30 & 1 != 0 && volts < LEVELS[usize::from(self.regi2c.value(0x61, 5) & 7)];
+        let low = conf >> 30 & 1 != 0 && volts < self.chip.brown_out[usize::from(self.regi2c.value(0x61, 5) & 7)];
         let before = conf >> 31 != 0;
         self.rtc.set_reg(reg::BROWN_OUT, conf & !(1 << 31) | u32::from(low) << 31);
         if !low || before {

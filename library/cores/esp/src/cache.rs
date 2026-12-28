@@ -4,20 +4,20 @@
 //! No cache lines are modelled: what the MMU table maps is read and written directly, and the operations that move lines
 //! about are done at once. What remains visible is what goes wrong when the firmware touches external memory while the
 //! cache is off or no page is there.
+use crate::chips::{Chip, Values};
 use crate::interrupt::source;
-use crate::chips::Chip;
 use crate::memory::{CODE_WINDOW, DATA_WINDOW, Memory, PAGE};
 use crate::soc::Soc;
 use board::{Kind, Severity};
 use corekit::Access;
 
 /// Bits of an MMU entry (`soc/ext_mem_defs.h`).
-const INVALID: u32 = 1 << 14;
+pub(crate) const INVALID: u32 = 1 << 14;
 const PSRAM: u32 = 1 << 15;
 const NUMBER: u32 = 0x3FFF;
 
 /// Reset values that are not zero (`soc/extmem_reg.h`).
-const RESET: [(usize, u32); 27] = [
+pub(crate) const RESET: Values = &[
     (0x04, 0x3),
     (0x08, 0x5),
     (0x1C, 0x4),
@@ -68,18 +68,24 @@ pub(crate) struct Cache {
     regs: [u32; 0x100],
     /// As many entries as the chip has pages, a power of two.
     table: Vec<u32>,
+    single: bool,
 }
 
 impl Cache {
     pub fn new(chip: &Chip) -> Self {
         let mut regs = [0; 0x100];
-        for (offset, value) in RESET {
-            regs[offset / 4] = value;
+        for (offset, value) in chip.cache_reset {
+            regs[offset / 4] = *value;
         }
-        Self { regs, table: vec![INVALID; chip.pages] }
+        Self { regs, table: vec![INVALID; chip.pages], single: chip.single_cache }
     }
     /// The data and the code window are switched on.
     fn shown(&self) -> [bool; 2] {
+        if self.single {
+            let on = self.regs[ICACHE_CTRL / 4] & 1 != 0 && self.regs[ICACHE_FREEZE / 4] & 1 == 0;
+            // `ICACHE_SHUT_DBUS` and `ICACHE_SHUT_IBUS`
+            return [2, 1].map(|shut| on && self.regs[ICACHE_CTRL / 4 + 1] & shut == 0);
+        }
         [(DCACHE_CTRL, DCACHE_FREEZE), (ICACHE_CTRL, ICACHE_FREEZE)]
             .map(|(control, freeze)| self.regs[control / 4] & 1 != 0 && self.regs[freeze / 4] & 1 == 0)
     }
@@ -129,12 +135,17 @@ impl Soc {
 
     /// The table is reached word by word, 0x800 bytes from 0x600C5000.
     pub(crate) fn mmu_read(&self, offset: u32) -> u32 {
-        self.cache.table[offset as usize / 4 % self.chip.pages]
+        let entry = self.cache.table[offset as usize / 4 % self.chip.pages];
+        entry & !INVALID | (entry & INVALID) >> (INVALID.trailing_zeros() - self.chip.mmu_invalid)
     }
     pub(crate) fn mmu_write(&mut self, mem: &mut Memory, offset: u32, value: u32) {
         let index = offset as usize / 4 % self.chip.pages;
-        if self.cache.table[index] != value & 0xFFFF {
-            self.cache.table[index] = value & 0xFFFF;
+        // the flag right above the number of the page is higher up here
+        let flag = 1 << self.chip.mmu_invalid;
+        let value =
+            if flag == INVALID { value & 0xFFFF } else { value & (flag - 1) | if value & flag != 0 { INVALID } else { 0 } };
+        if self.cache.table[index] != value {
+            self.cache.table[index] = value;
             self.cache_map(mem, index);
         }
     }
@@ -217,7 +228,9 @@ impl Soc {
                 self.cache.regs[ILLEGAL_ST / 4] |= ENTRY_FAULT;
                 "which no page of flash or PSRAM is mapped to"
             } else if write {
-                self.cache.regs[ILLEGAL_ST / 4] |= WRITE_FLASH;
+                // the C3 tells of it with `DBUS_WR_ICACHE_ST`
+                let (register, bit) = if self.chip.single_cache { (CORE_ST, 1 << 5) } else { (ILLEGAL_ST, WRITE_FLASH) };
+                self.cache.regs[register / 4] |= bit;
                 "which is flash and cannot be written like RAM"
             } else {
                 self.cache.regs[FAULT_ADDRESS / 4] = address;

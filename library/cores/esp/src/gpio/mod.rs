@@ -17,6 +17,7 @@ use crate::memory::Memory;
 use crate::soc::{Soc, Unit};
 use board::{Clock, Fabric, Level, PartId, PinId, SerialByte, Wave};
 use registers::Registers;
+pub(crate) use registers::mux_after_reset;
 use rtc_io::RtcIo;
 use std::collections::VecDeque;
 
@@ -108,6 +109,8 @@ pub(crate) struct Gpio {
     vdd: f64,
     /// What instructions have done to the dedicated outputs: when, which core, and all eight levels.
     dedicated: VecDeque<(Ticks, usize, u8)>,
+    /// Levels of the dedicated outputs as last written, and which of them are on, for a chip that can switch them.
+    dedicated_out: (u8, u8),
 }
 
 impl Gpio {
@@ -127,7 +130,7 @@ impl Gpio {
             soldered,
             first_pin,
             pad_of,
-            regs: Registers::new(),
+            regs: Registers::new(chip),
             rtc: RtcIo::new(),
             lines: std::array::from_fn(|n| Line { drive: Drive::Low, enabled: !signal::has_enable(n) }),
             carries: [signal::NONE as u16; PADS],
@@ -141,6 +144,7 @@ impl Gpio {
             usb: None,
             vdd: 3.3,
             dedicated: VecDeque::new(),
+            dedicated_out: (0, if chip.sources.is_some() { 0 } else { 0xFF }),
         };
         gpio.reset();
         gpio
@@ -148,7 +152,7 @@ impl Gpio {
 
     fn reset(&mut self) {
         let strap = self.regs.strap; // latched until the next reset of the whole chip
-        self.regs = Registers::new();
+        self.regs = Registers::new(self.chip);
         self.regs.strap = strap;
         for pad in 0..PADS {
             self.reroute(pad);
@@ -349,14 +353,14 @@ impl Soc {
 
     /// The strapping pins are sampled when a reset of the whole chip ends (TRM 8.1). Bits: TRM register 6.15.
     pub(crate) fn gpio_sample_straps(&mut self) {
-        let bit = |pad: usize, bit: u32| ((self.gpio.levels >> pad & 1) as u32) << bit;
-        self.gpio.regs.strap = bit(46, 2) | bit(0, 3) | bit(45, 4) | bit(3, 5);
+        let bit = |(pad, bit): &(usize, u32)| ((self.gpio.levels >> pad & 1) as u32) << bit;
+        self.gpio.regs.strap = self.chip.straps.iter().map(bit).sum();
     }
 
     /// The USB serial port can restart the chip into download mode without GPIO0 being low. `false`: as the pins say.
     pub(crate) fn gpio_force_straps(&mut self, download: bool) {
         if download {
-            self.gpio.regs.strap &= !(3 << 2);
+            self.gpio.regs.strap = self.gpio.regs.strap & !(3 << 2) | self.chip.forced_download;
         } else {
             self.gpio_sample_straps();
         }
@@ -580,7 +584,8 @@ impl Soc {
         while let Some((_, core, levels)) = self.gpio.dedicated.pop_front_if(|(at, ..)| *at <= self.now) {
             self.fabric.advance_to(self.ns());
             for (bit, number) in signal::DEDICATED[core].into_iter().enumerate() {
-                self.gpio_drive(mem, number, Some(Drive::from(levels >> bit & 1 != 0)));
+                let on = self.gpio.dedicated_out.1 >> bit & 1 != 0;
+                self.gpio_drive(mem, number, on.then(|| Drive::from(levels >> bit & 1 != 0)));
             }
             self.pump(mem);
         }
@@ -589,10 +594,24 @@ impl Soc {
 
     /// `EE.SET_BIT_GPIO_OUT` and its likes.
     pub(crate) fn gpio_dedicate(&mut self, core: usize, levels: u8, at: Ticks) {
+        self.gpio.dedicated_out.0 = levels;
         // the two cores take turns, so one of them may be earlier than what the other has left here
         let place = self.gpio.dedicated.iter().rposition(|(before, ..)| *before <= at).map_or(0, |index| index + 1);
         self.gpio.dedicated.insert(place, (at, core, levels));
         self.events.set(slot::GPIO, self.gpio.dedicated.front().map_or(NEVER, |(at, ..)| *at));
+    }
+    /// What was last written to the dedicated outputs, and which are on.
+    pub(crate) fn gpio_dedicated_outputs(&self) -> (u8, u8) {
+        self.gpio.dedicated_out
+    }
+    /// Switch them on and off, for a chip that can do that.
+    pub(crate) fn gpio_dedicated_enable(&mut self, mem: &mut Memory, enabled: u8) {
+        self.gpio.dedicated_out.1 = enabled;
+        for (bit, number) in signal::DEDICATED[0].into_iter().enumerate() {
+            let high = self.gpio.dedicated_out.0 >> bit & 1 != 0;
+            self.gpio_drive(mem, number, (enabled >> bit & 1 != 0).then(|| Drive::from(high)));
+        }
+        self.pump(mem);
     }
     /// `EE.GET_GPIO_IN`
     pub(crate) fn gpio_dedicated_inputs(&self, core: usize) -> u8 {

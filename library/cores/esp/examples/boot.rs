@@ -1,11 +1,11 @@
-//! Runs a flash image on a module with nothing around it but its supply, and prints what it writes on UART0:
-//! `cargo run -p esp32s3 --profile fast --example boot -- sketch.ino.merged.bin [milliseconds] [flash MB] [PSRAM MB] [lines]`
+//! Runs a flash image on a module with nothing around it but its supply, and prints what it writes on UART0. The image says for
+//! which chip it is.
+//! `cargo run -p esp --profile fast --example boot -- sketch.ino.merged.bin [milliseconds] [flash MB] [PSRAM MB] [lines]`
 //! `FLASH_OUT=file` saves the flash afterwards, `BREAK=42001234,..` tells when code gets to an address, `PEEK=60000004,..`
 //! prints registers of peripherals there and at the end.
 use board::{BoardSpec, Ctx, Fabric, Part, PartSpec, PinSpec, Processor};
-use esp::{Firmware, S3};
-use esp32s3::Esp32s3;
-use xtensa::Cpu;
+use corekit::Core;
+use esp::{C3, Esp, Firmware, S3};
 use std::io::Write as _;
 use std::path::Path;
 use std::time::Instant;
@@ -38,21 +38,27 @@ fn part(reference: &str, model: &str, pins: &[(&str, &str)], params: &[(&str, f6
 }
 
 /// Prints the registers that `PEEK` names.
-fn peek(chip: &mut Esp32s3) {
+fn peek(chip: &mut Esp<impl Core>) {
     let list = std::env::var("PEEK").unwrap_or_default();
     for address in list.split(',').filter_map(|a| u32::from_str_radix(a.trim_start_matches("0x"), 16).ok()) {
         println!("0x{address:08X}: 0x{:08X}", chip.peripheral(address).unwrap_or(0));
     }
 }
 
+/// `esp_image_header_t::chip_id`
+const ESP32C3: u16 = 5;
+
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let path = args.first().ok_or("usage: boot IMAGE [milliseconds] [flash MB] [PSRAM MB] [PSRAM lines]")?;
     let number = |n: usize, fallback: f64| args.get(n).and_then(|a| a.parse::<f64>().ok()).unwrap_or(fallback);
     let params = [("flash_mb", number(2, 8.0)), ("psram_mb", number(3, 0.0)), ("psram_lines", number(4, 4.0))];
-    let mut module = part("U1", "ESP32S3", &[("3V3", "+3V3"), ("GND", "GND"), ("EN", "/EN")], &params);
+    let image = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
+    let c3 = image.get(12..14).is_some_and(|id| id == ESP32C3.to_le_bytes());
+    let mut module =
+        part("U1", if c3 { "ESP32C3" } else { "ESP32S3" }, &[("3V3", "+3V3"), ("GND", "GND"), ("EN", "/EN")], &params);
     // its other pads have no wire, but they are there and hear themselves
-    module.pins.extend((0..49).filter(|n| !(22..26).contains(n)).map(|n| PinSpec {
+    module.pins.extend((0..if c3 { 22 } else { 49 }).filter(|n| !(22..26).contains(n)).map(|n| PinSpec {
         number: format!("IO{n}"),
         name: format!("GPIO{n}"),
         net: None,
@@ -72,14 +78,25 @@ fn main() -> Result<(), String> {
     let firmware = Firmware::load(Path::new(path))?;
     let mut board = Box::new(Fabric::new(&spec, models)?);
     let unit = board.processors()[0];
-    let mut chip = Esp32s3::new(&S3, vec![Cpu::new(0), Cpu::new(1)], &mut board, unit, &spec.parts[0], Some(&firmware))?;
+    if c3 {
+        let cores = vec![riscv::Cpu::new(0, riscv::Config::ESP32C3)];
+        let chip = Esp::new(&C3, cores, &mut board, unit, &spec.parts[0], Some(&firmware))?;
+        run(chip, board, number(1, 1000.0))
+    } else {
+        let cores = vec![xtensa::Cpu::new(0), xtensa::Cpu::new(1)];
+        let chip = Esp::new(&S3, cores, &mut board, unit, &spec.parts[0], Some(&firmware))?;
+        run(chip, board, number(1, 1000.0))
+    }
+}
+
+fn run(mut chip: Esp<impl Core>, mut board: Box<Fabric>, milliseconds: f64) -> Result<(), String> {
     chip.keep_console();
     if let Ok(list) = std::env::var("BREAK") {
         for address in list.split(',').filter_map(|a| u32::from_str_radix(a.trim_start_matches("0x"), 16).ok()) {
             chip.set_breakpoint(address, true);
         }
     }
-    let (start, end) = (Instant::now(), (number(1, 1000.0) * 1e6) as u64);
+    let (start, end) = (Instant::now(), (milliseconds * 1e6) as u64);
     let mut out = std::io::stdout();
     while chip.now() < end {
         let until = chip.now() + std::env::var("STEP").ok().and_then(|s| s.parse().ok()).unwrap_or(5_000_000);

@@ -152,8 +152,10 @@ impl Config {
 
     /// The core of the ESP32-C3 (TRM 1.4, version 1.4 of the manual): RV32IMC, four stages, 16 protected regions, 8 triggers.
     ///
-    /// Espressif does not give the time of single instructions, only what CoreMark gives, 3.02 per MHz (datasheet, "Features").
-    /// The figures here are those of a pipeline of this length; the test `tests::coremark` says how close they come.
+    /// Espressif does not give the time of single instructions, only what CoreMark gives: 3.02 per MHz (datasheet, "Features"). With
+    /// one lost cycle after a taken branch, a jump and a load whose result is needed at once it is 2.86, built as in Espressif's
+    /// component `coremark` (`-O3 -fjump-tables -ftree-switch-conversion`, GCC 15.2; `examples/speed.rs`), so this core is about 5 %
+    /// slower than the real one. The latency of interrupts is from TRM 1.5.3.1.
     pub const ESP32C3: Self = Self {
         isa: Isa::M.with(Isa::C).with(Isa::U),
         reset: 0x4000_0000,
@@ -167,7 +169,7 @@ impl Config {
         regions: 16,
         triggers: 8,
         unaligned: true,
-        timing: Timing { branch: 2, jump: 1, jump_register: 2, load: 1, multiply: 0, divide: 2, divide_bits: 1, trap: 4 },
+        timing: Timing { branch: 1, jump: 1, jump_register: 1, load: 1, multiply: 0, divide: 2, divide_bits: 1, trap: 4 },
     };
 }
 

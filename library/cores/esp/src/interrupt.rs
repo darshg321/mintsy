@@ -40,6 +40,8 @@ pub(crate) mod source {
     pub const CACHE_CORE: usize = 94;
     pub const USB_SERIAL_JTAG: usize = 96;
     pub const COUNT: usize = 99;
+    /// In the table of a chip: it has no such source.
+    pub const NONE: u8 = 255;
 }
 
 /// CPU interrupts that come from inside the core (timers, software, profiling: 6, 7, 11, 15, 16, 29; TRM table 9-2).
@@ -56,14 +58,52 @@ pub(crate) struct Matrix {
     pub lines: [u32; 2],
     /// An input has risen since the run loop last cleared this.
     pub rose: [bool; 2],
+    control: Control,
+}
+
+/// What the matrix does for a RISC-V core besides (C3 TRM 1.5 and 8.4): which inputs are on, whether they work by level or by
+/// edge, and how urgent they are. `Matrix::lines` are the inputs that the core should serve now.
+#[derive(Debug, Clone)]
+struct Control {
+    enable: u32,
+    edge: u32,
+    /// Edges that have come and have not been cleared.
+    latched: u32,
+    clear: u32,
+    priority: [u8; 32],
+    threshold: u8,
+    levels: u32,
+}
+
+impl Control {
+    fn wanted(&self) -> u32 {
+        let pending = (self.levels & !self.edge | self.latched & self.edge) & self.enable;
+        let urgent = |n: &u32| self.priority[*n as usize] != 0 && self.priority[*n as usize] >= self.threshold;
+        (1..32).filter(|n| pending >> n & 1 != 0 && urgent(n)).fold(0, |all, n| all | 1 << n)
+    }
+
+    /// The most urgent of these, and the one with the lowest number of several.
+    fn first(&self, pending: u32) -> u32 {
+        (1..32).filter(|n| pending >> n & 1 != 0).max_by_key(|n| (self.priority[*n as usize], 32 - n)).unwrap_or(0)
+    }
 }
 
 impl Matrix {
     pub fn new() -> Self {
-        Self { map: [[16; source::COUNT]; 2], raw: [0; 4], lines: [0; 2], rose: [false; 2] }
+        Self {
+            map: [[16; source::COUNT]; 2],
+            raw: [0; 4],
+            lines: [0; 2],
+            rose: [false; 2],
+            control: Control { enable: 0, edge: 0, latched: 0, clear: 0, priority: [0; 32], threshold: 0, levels: 0 },
+        }
     }
 
-    fn route(&mut self) {
+    fn route(&mut self, sources: Option<&[u8; source::COUNT]>) {
+        if let Some(sources) = sources {
+            self.control_route(sources);
+            return;
+        }
         let mut lines = [0; 2];
         for (word, bits) in self.raw.iter().enumerate() {
             let mut bits = *bits;
@@ -79,6 +119,27 @@ impl Matrix {
             self.rose[core] |= line & !self.lines[core] != 0;
             self.lines[core] = line;
         }
+    }
+
+    /// `route` for a chip whose sources have other numbers and whose inputs have priorities.
+    fn control_route(&mut self, sources: &[u8; source::COUNT]) {
+        let active = (0..source::COUNT).filter(|n| self.raw[n / 32] >> (n % 32) & 1 != 0 && sources[*n] != source::NONE);
+        // input 0 does not exist: sources that go there go nowhere
+        let levels = active.fold(0, |all, n| all | 1 << self.map[0][usize::from(sources[n])]) & !1;
+        let rising = levels & !std::mem::replace(&mut self.control.levels, levels);
+        self.control.latched |= rising & self.control.edge;
+        self.decide();
+    }
+
+    fn decide(&mut self) {
+        let lines = self.control.wanted();
+        self.rose[0] |= lines & !self.lines[0] != 0;
+        self.lines[0] = lines;
+    }
+
+    /// Which of these inputs a core takes first.
+    pub fn claim(&self, pending: u32) -> u32 {
+        self.control.first(pending)
     }
 
     pub fn level(&self, source: usize) -> bool {
@@ -99,7 +160,7 @@ impl Soc {
         let after = if on { before | bit } else { before & !bit };
         if after != before {
             self.matrix.raw[word] = after;
-            self.matrix.route();
+            self.matrix.route(self.chip.sources);
         }
     }
 
@@ -108,6 +169,9 @@ impl Soc {
     }
 
     pub(crate) fn interrupt_read(&mut self, _mem: &mut Memory, offset: u32) -> u32 {
+        if self.chip.sources.is_some() {
+            return self.control_read(offset);
+        }
         let (core, register) = ((offset >> 11) as usize, (offset & 0x7FC) as usize / 4);
         match register {
             0..source::COUNT => u32::from(self.matrix.map[core][register]),
@@ -120,11 +184,73 @@ impl Soc {
     }
 
     pub(crate) fn interrupt_write(&mut self, _mem: &mut Memory, offset: u32, value: u32) {
+        if self.chip.sources.is_some() {
+            self.control_write(offset, value);
+            return;
+        }
         let (core, register) = ((offset >> 11) as usize, (offset & 0x7FC) as usize / 4);
         if let Some(target) = self.matrix.map[core].get_mut(register) {
             *target = (value & 31) as u8;
-            self.matrix.route();
+            self.matrix.route(self.chip.sources);
         }
+    }
+}
+
+/// Registers of the matrix of the ESP32-C3 (C3 TRM 8.4).
+mod control {
+    pub const STATUS: u32 = 0xF8; // 2
+    pub const CLOCK_GATE: u32 = 0x100;
+    pub const ENABLE: u32 = 0x104;
+    pub const TYPE: u32 = 0x108;
+    pub const CLEAR: u32 = 0x10C;
+    pub const PENDING: u32 = 0x110;
+    pub const PRIORITY: u32 = 0x114; // 32
+    pub const THRESHOLD: u32 = 0x194;
+}
+
+impl Soc {
+    fn control_read(&self, offset: u32) -> u32 {
+        let (matrix, control) = (&self.matrix, &self.matrix.control);
+        match offset {
+            0..control::STATUS => u32::from(matrix.map[0][offset as usize / 4]),
+            control::STATUS | 0xFC => {
+                let word = (offset - control::STATUS) / 4;
+                let theirs = |n: usize| self.chip.sources.map_or(source::NONE, |sources| sources[n]);
+                let mine = (0..source::COUNT).filter(|n| matrix.level(*n) && u32::from(theirs(*n)) / 32 == word);
+                mine.fold(0, |all, n| all | 1 << (theirs(n) % 32))
+            }
+            control::CLOCK_GATE => 1,
+            control::ENABLE => control.enable,
+            control::TYPE => control.edge,
+            control::CLEAR => control.clear,
+            control::PENDING => matrix.lines[0],
+            control::PRIORITY..control::THRESHOLD => u32::from(control.priority[(offset - control::PRIORITY) as usize / 4]),
+            control::THRESHOLD => u32::from(control.threshold),
+            _ => 0,
+        }
+    }
+
+    fn control_write(&mut self, offset: u32, value: u32) {
+        let control = &mut self.matrix.control;
+        match offset {
+            0..control::STATUS => {
+                self.matrix.map[0][offset as usize / 4] = (value & 31) as u8;
+                self.matrix.route(self.chip.sources);
+                return;
+            }
+            control::ENABLE => control.enable = value,
+            control::TYPE => control.edge = value,
+            control::CLEAR => {
+                control.clear = value;
+                control.latched &= !value;
+            }
+            control::PRIORITY..control::THRESHOLD => {
+                control.priority[(offset - control::PRIORITY) as usize / 4] = (value & 15) as u8;
+            }
+            control::THRESHOLD => control.threshold = (value & 15) as u8,
+            _ => return,
+        }
+        self.matrix.decide();
     }
 }
 

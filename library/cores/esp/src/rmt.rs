@@ -390,7 +390,7 @@ impl Soc {
     }
 
     fn rmt_store(&mut self, mem: &mut Memory, n: usize, pulse: u32) {
-        let block = (CHANNELS + n) * BLOCK;
+        let block = (self.chip.rmt_receivers + n) * BLOCK;
         let r = &mut self.rmt.rx[n];
         let size = (r.conf[0] >> 24 & 15).max(1) as usize * BLOCK;
         let dma = r.conf[0] & RX_DMA != 0 && n == 3;
@@ -434,7 +434,7 @@ impl Soc {
             }
             0x60..0x70 => {
                 let receiver = &r.rx[n];
-                let base = (CHANNELS + n) * BLOCK;
+                let base = (self.chip.rmt_receivers + n) * BLOCK;
                 let size = (receiver.conf[0] >> 24 & 15).max(1) as usize * BLOCK;
                 (base + receiver.pulses.div_ceil(2) % (size + 1)) as u32
                     | ((base + r.fifo[CHANNELS + n]) as u32) << 11

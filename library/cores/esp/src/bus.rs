@@ -145,6 +145,34 @@ impl Bus for Soc {
         self.matrix.lines[core]
     }
 
+    fn claim(&mut self, _core: usize, pending: u32) -> u32 {
+        self.matrix.claim(pending)
+    }
+
+    /// `cpu_gpio_oen`, `cpu_gpio_in` and `cpu_gpio_out` (C3 TRM 1.4): the dedicated GPIOs, which the ESP32-S3 has instructions for.
+    fn csr_read(&mut self, _mem: &mut Memory, core: usize, number: u32, _now: Cycles) -> Option<u32> {
+        match number {
+            0x803 | 0x805 if self.chip.sources.is_some() => {
+                let (levels, enabled) = self.gpio_dedicated_outputs();
+                Some(u32::from(if number == 0x803 { enabled } else { levels }))
+            }
+            0x804 if self.chip.sources.is_some() => Some(u32::from(self.gpio_dedicated_inputs(core))),
+            _ => None,
+        }
+    }
+    fn csr_write(&mut self, mem: &mut Memory, core: usize, number: u32, value: u32, now: Cycles) -> bool {
+        match number {
+            0x803 if self.chip.sources.is_some() => {
+                self.arrive(mem, core, now);
+                self.gpio_dedicated_enable(mem, value as u8);
+            }
+            0x805 if self.chip.sources.is_some() => self.gpio_dedicate(core, value as u8, self.timeline.tick(now)),
+            _ => return false,
+        }
+        self.note_deadline();
+        true
+    }
+
     fn gpio_in(&mut self, core: usize, _now: Cycles) -> u8 {
         self.gpio_dedicated_inputs(core)
     }

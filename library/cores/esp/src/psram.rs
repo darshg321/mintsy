@@ -107,7 +107,7 @@ mod tests {
 
     #[test]
     fn quad_chips_answer_in_the_mode_they_are_in() {
-        let (mut mem, blocks) = memory::build(&[], 0x20_0000).unwrap();
+        let (mut mem, blocks) = memory::build(&crate::S3, &[], 0x20_0000).unwrap();
         let mut ram = Psram::new(blocks.psram, 0x20_0000, PsramKind::Quad);
         let mut id = [0; 3];
         ram.command(&mut mem, Command { code: 0x9F, lanes: 1, ..Command::default() }, &mut id);
@@ -122,7 +122,7 @@ mod tests {
 
     #[test]
     fn octal_chips_tell_maker_and_size_in_their_mode_registers() {
-        let (mut mem, blocks) = memory::build(&[], 0x80_0000).unwrap();
+        let (mut mem, blocks) = memory::build(&crate::S3, &[], 0x80_0000).unwrap();
         let mut ram = Psram::new(blocks.psram, 0x80_0000, PsramKind::Octal);
         let mut pair = [0; 2];
         ram.command(&mut mem, Command { code: 0x4040, lanes: 8, ..Command::default() }, &mut pair);

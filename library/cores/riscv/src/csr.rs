@@ -2,7 +2,7 @@
 
 use crate::config::{Counters, Interrupts, MIE, MPP, TW};
 use crate::cpu::Cpu;
-use crate::op::Op;
+use crate::op::{Kind, NOWHERE, Op};
 use crate::trap::{Fault, cause};
 use crate::{Bus, Cycles, Isa, Memory};
 
@@ -88,13 +88,13 @@ impl Counts {
     }
 
     fn write(&mut self, number: u32, value: u32, at: Moment) {
-        let low = |counter: &mut Counter, now| counter.set(counter.read(now) & !0xFFFF_FFFF | u64::from(value), now);
-        let high = |counter: &mut Counter, now| counter.set(counter.read(now) & 0xFFFF_FFFF | u64::from(value) << 32, now);
+        // the next instruction sees what was written: the one that writes does not count
+        let next = at.instructions + 1;
         match number {
-            0xB00 => low(&mut self.cycle, at.now),
-            0xB80 => high(&mut self.cycle, at.now),
-            0xB02 => low(&mut self.instret, at.instructions),
-            0xB82 => high(&mut self.instret, at.instructions),
+            0xB00 => self.cycle.set(self.cycle.read(at.now) >> 32 << 32 | u64::from(value), at.now),
+            0xB80 => self.cycle.set(self.cycle.read(at.now) & 0xFFFF_FFFF | u64::from(value) << 32, at.now),
+            0xB02 => self.instret.set(self.instret.read(at.instructions) >> 32 << 32 | u64::from(value), next),
+            0xB82 => self.instret.set(self.instret.read(at.instructions) & 0xFFFF_FFFF | u64::from(value) << 32, next),
             0x320 => {
                 self.cycle.run(value & 1 == 0, at.now);
                 self.instret.run(value & 4 == 0, at.instructions);
@@ -103,8 +103,9 @@ impl Counts {
         }
     }
 
+    /// `mpcer`, `mpcmr` and `mpccr`, also at 0x800 to 0x802, where user mode may use them (`riscv/csr.h` of ESP-IDF).
     fn read_own(&self, number: u32, at: Moment) -> Option<u32> {
-        Some(match number {
+        Some(match own(number) {
             0x7E0 => self.events,
             0x7E1 => self.mode,
             0x7E2 => self.own.read(self.source(at)) as u32,
@@ -114,6 +115,7 @@ impl Counts {
 
     fn write_own(&mut self, number: u32, value: u32, at: Moment) {
         let count = self.own.read(self.source(at)) & 0xFFFF_FFFF;
+        let number = own(number);
         match number {
             0x7E0 => self.events = value & 0x7FF,
             0x7E1 => self.mode = value & 3,
@@ -126,9 +128,14 @@ impl Counts {
     }
 }
 
+/// The number in machine mode of a counter register of Espressif's core.
+const fn own(number: u32) -> u32 {
+    if number >> 4 == 0x80 { number - 0x800 + 0x7E0 } else { number }
+}
+
 /// The value changes by itself, so that a loop which reads it is never the same twice.
 const fn counts(number: u32) -> bool {
-    matches!(number, 0xB00..=0xCFF | 0x7E0..=0x7E2)
+    matches!(number, 0xB00..=0xCFF | 0x7E0..=0x7E2 | 0x800..=0x802)
 }
 
 impl Cpu {
@@ -137,8 +144,9 @@ impl Cpu {
     #[inline(never)]
     pub(crate) fn csr<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, op: Op, at: Moment) -> Result<u32, Fault> {
         let number = op.i;
-        let fault = Fault { cause: cause::ILLEGAL, value: op.i << 20 | u32::from(op.s) << 15 | u32::from(op.t) << 12 | 0x73 };
-        let writes = op.kind != crate::op::Kind::CsrRead;
+        let [d, s, t] = [op.d % NOWHERE, op.s, op.t].map(u32::from);
+        let fault = Fault { cause: cause::ILLEGAL, value: number << 20 | s << 15 | t << 12 | d << 7 | 0x73 };
+        let writes = op.kind != Kind::CsrRead;
         // bits 9 and 8 are the lowest mode that may use it, bits 11 and 10 say whether it can be written
         if number >> 8 & 3 != 0 && !self.machine || number >> 10 == 3 && writes {
             return Err(fault);
@@ -182,7 +190,9 @@ impl Cpu {
             0xF12 => Some(self.config.architecture),
             0xF13 => Some(self.config.implementation),
             0xF14 => Some(self.core as u32),
-            0x7E0..=0x7E2 if !architecture => self.counts.read_own(number, at),
+            0x7E0..=0x7E2 | 0x800..=0x802 if !architecture => self.counts.read_own(number, at),
+            // `ustatus`: the boot ROM switches interrupts of user mode on, but there is nothing that could deliver them
+            0 if !architecture => Some(0),
             // mstatush, menvcfg, menvcfgh, mconfigptr
             0x310 | 0x30A | 0x31A | 0xF15 if architecture => Some(0),
             0x306 if architecture => Some(self.mcounteren),
@@ -232,7 +242,8 @@ impl Cpu {
                 self.update_stepping();
                 self.rights_changed = true;
             }
-            0x7E0..=0x7E2 if self.config.counters == Counters::Espressif => self.counts.write_own(number, value, at),
+            0 if self.config.counters == Counters::Espressif => {}
+            0x7E0..=0x7E2 | 0x800..=0x802 if self.config.counters == Counters::Espressif => self.counts.write_own(number, value, at),
             0x306 => self.mcounteren = value & 7,
             _ if self.config.counters == Counters::Architecture && self.counts.read(number, at).is_some() => {
                 self.counts.write(number, value, at);

@@ -86,7 +86,10 @@ impl Link {
         }
         self.descriptor = self.next;
         let word = |n: u32| mem.read_u32(self.descriptor.wrapping_add(n * 4)).ok();
-        let valid = |buffer: u32| matches!(buffer, 0x3FC8_8000..0x3FD0_0000 | 0x3C00_0000..0x3E00_0000);
+        let valid = |buffer: u32| match buffer {
+            0x3FC8_0000..0x3FD0_0000 => mem.access(buffer).is_some(),
+            _ => (0x3C00_0000..0x3E00_0000).contains(&buffer),
+        };
         match (word(0), word(1)) {
             (Some(control), Some(buffer))
                 if (control & OWNER != 0 || self.conf1 & CHECK_OWNER == 0)

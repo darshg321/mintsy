@@ -1,5 +1,7 @@
 //! The address map: which peripheral answers at an address, and its clock gate and reset bit. Owner: espsoc.
 
+use crate::chips::Chip;
+
 /// A block of registers. Numbers are zero-based, as in the manual.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Unit {
@@ -134,14 +136,14 @@ pub(crate) const fn s3() -> [Unit; BLOCKS] {
 }
 
 impl Unit {
-    /// The peripheral an address belongs to, in the map of a chip.
+    /// The peripheral an address belongs to.
     #[inline]
-    pub fn at(map: &[Self; BLOCKS], address: u32) -> Self {
-        let unit = map.get((address.wrapping_sub(PERIPHERALS) >> 12) as usize).copied().unwrap_or(Self::None);
+    pub fn at(chip: &Chip, address: u32) -> Self {
+        let unit = chip.map.get((address.wrapping_sub(PERIPHERALS) >> 12) as usize).copied().unwrap_or(Self::None);
         if unit != Self::RtcCntl {
             return unit;
         }
-        [Self::RtcCntl, Self::RtcIo, Self::Sens, Self::RtcI2c][(address >> 10 & 3) as usize]
+        chip.rtc_block[(address >> 10 & 3) as usize]
     }
 
     /// ESP32-S3: register (0 or 1) and bit in `SYSTEM_PERIP_CLK_EN` and `SYSTEM_PERIP_RST_EN`. `None`: always clocked.
@@ -252,7 +254,7 @@ mod tests {
             (0x600D_1000, Unit::None),
             (0x5FFF_FFFC, Unit::None),
         ] {
-            assert_eq!(Unit::at(&crate::S3.map, address), unit, "{address:#x}");
+            assert_eq!(Unit::at(&crate::S3, address), unit, "{address:#x}");
         }
     }
 }

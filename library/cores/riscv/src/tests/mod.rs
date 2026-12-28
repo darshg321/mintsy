@@ -41,7 +41,10 @@ impl Bus for Device {
                 self.reads += 1;
                 Ok(self.reads)
             }
-            READY => Ok((now >= self.ready_at).into()),
+            READY => {
+                self.reads += 1;
+                Ok((now >= self.ready_at).into())
+            }
             _ => Err(BusError),
         }
     }

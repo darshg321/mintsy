@@ -68,9 +68,9 @@ pub(crate) enum Kind {
     Ebreak,
     Mret,
     Wfi,
-    /// d = CSR number i
+    /// Bits 14:12 of the instruction are in `t`, the number of the CSR in `i`, the register or the immediate in `s`. This one
+    /// writes nothing.
     CsrRead,
-    /// Bits 14:12 of the instruction are in `t`, the number of the CSR in `i`, the register or the immediate in `s`.
     Csr,
     LrW,
     ScW,

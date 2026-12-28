@@ -203,7 +203,7 @@ mod tests {
     use crate::memory;
 
     fn chip() -> (Nor, Memory) {
-        let (mem, blocks) = memory::build(&vec![0xFF; 0x10_0000], 0).unwrap();
+        let (mem, blocks) = memory::build(&crate::S3, &vec![0xFF; 0x10_0000], 0).unwrap();
         (Nor::new(blocks.flash, 0x10_0000, 1), mem)
     }
 

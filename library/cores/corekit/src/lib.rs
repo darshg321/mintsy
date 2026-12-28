@@ -58,6 +58,8 @@ pub trait Core {
     /// Let time pass without running. Does nothing if `until` is in the past.
     fn stall(&mut self, until: Cycles);
     fn pc(&self) -> u32;
+    /// A general register, by the number in instructions.
+    fn reg(&self, n: usize) -> u32;
     fn set_pc(&mut self, pc: u32);
     /// Since power-on.
     fn cycles(&self) -> Cycles;

@@ -173,7 +173,7 @@ fn system(word: u32) -> Option<Op> {
         0x1050_0073 => Kind::Wfi,
         _ if f3 & 3 == 0 => return None,
         // CSRRS and its relatives with x0 only read
-        _ if f3 & 2 != 0 && s == 0 => return Some(op(Kind::CsrRead, d, 0, 0, word >> 20)),
+        _ if f3 & 2 != 0 && s == 0 => return Some(op(Kind::CsrRead, d, 0, f3, word >> 20)),
         _ => return Some(op(Kind::Csr, d, s, f3, word >> 20)),
     };
     Some(op(kind, 0, 0, 0, 0))

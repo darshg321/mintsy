@@ -1,5 +1,6 @@
 //! Registers of the GPIO matrix, the sigma delta outputs (both TRM 6.14.1) and IO MUX (6.14.2).
 use super::{Drive, PADS, signal};
+use crate::chips::Chip;
 use crate::interrupt::source;
 use crate::memory::Memory;
 use crate::soc::{Soc, Unit};
@@ -40,11 +41,13 @@ pub(super) struct Registers {
     others: [u32; 3],
     sigma_delta: [u32; 10],
     pub mux: [u32; PADS],
+    /// `Chip::function`
+    direct: fn(usize, u32) -> usize,
     pin_ctrl: u32,
 }
 
 impl Registers {
-    pub fn new() -> Self {
+    pub fn new(chip: &Chip) -> Self {
         let mut sigma_delta = [0xFF00; 10];
         sigma_delta[8..].fill(0);
         Self {
@@ -59,7 +62,8 @@ impl Registers {
             strap: 0,
             others: [0, 0, 1],
             sigma_delta,
-            mux: std::array::from_fn(mux_after_reset),
+            mux: std::array::from_fn(chip.mux_after_reset),
+            direct: chip.function,
             pin_ctrl: 0x2 << 12,
         }
     }
@@ -85,7 +89,7 @@ impl Registers {
     }
     /// The peripheral decides when the pad drives, not `GPIO_ENABLE`. IO MUX leaves it no choice.
     pub fn enable_from_peripheral(&self, pad: usize) -> bool {
-        signal::function(pad, self.function(pad)) != signal::GPIO || self.outputs[pad] & 0x500 == 0
+        (self.direct)(pad, self.function(pad)) != signal::GPIO || self.outputs[pad] & 0x500 == 0
     }
     pub fn enable_inverted(&self, pad: usize) -> bool {
         self.outputs[pad] >> 11 & 1 != 0
@@ -125,7 +129,7 @@ impl Registers {
 
 /// `IO_MUX_GPIOn_REG` as the chip leaves it after reset: datasheet table 2-1, "after reset", and note 5 below it about the
 /// drive strength (1 and 2 mean the opposite on GPIO17 and GPIO18).
-fn mux_after_reset(pad: usize) -> u32 {
+pub(crate) fn mux_after_reset(pad: usize) -> u32 {
     let input = matches!(pad, 0..=3 | 9..=14 | 17 | 18 | 26..=48);
     let up = matches!(pad, 0 | 26..=32 | 39 | 43 | 44);
     let down = matches!(pad, 45 | 46);
@@ -292,7 +296,7 @@ impl Soc {
                 self.gpio.regs.mux[pad] = value & 0xFFFF;
                 let new = self.gpio.regs.function(pad);
                 if old != new {
-                    for number in [old, new].map(|select| signal::function(pad, select)) {
+                    for number in [old, new].map(|select| (self.chip.function)(pad, select)) {
                         if number < signal::GPIO {
                             self.gpio.connect_input(number);
                         }
