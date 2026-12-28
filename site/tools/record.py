@@ -137,6 +137,33 @@ def said():
             "iceprog": [{"typed": "lsusb", "answer": found}, {"typed": "iceprog blink_count_shift.bin", "answer": wrote}]}
 
 
+def physics():
+    """One edge and the spectrum of our own demo board, with its copper."""
+    demo = "boards/demo"
+    boardsim("load", demo, "--name", "site", "--temporary")
+    boardsim("run", 1)
+    # The edge that rings most, among those that the program makes.
+    best = None
+    for net in boardsim("nets")["nets"]:
+        done = subprocess.run([PROGRAM, "edge", net["net"], "--volts", "--json"], cwd=ROOT, env=ENVIRONMENT, capture_output=True, text=True, timeout=60)
+        if done.returncode or not done.stdout.strip():
+            continue
+        found = json.loads(done.stdout)
+        for at in found["arrives"]:
+            if best is None or at["highest"] - found["volts"] > best[0]:
+                best = (at["highest"] - found["volts"], found, at)
+    _, found, at = best
+    spectrum = boardsim("spectrum", "--all")
+    boardsim("stop")
+    end = round(25 / at["step_ns"])
+    return {
+        "edge": {"high": found["volts"], "step_ns": at["step_ns"], "volts": [round(volts, 3) for volts in at["volts"][:end]], "pin": at["pin"], "from": found["from"], "net": at["net"],
+                 "says": f"An edge from {found['from']} on {at['net']}: {found['volts']} V with ideal wires, up to {at['highest']} V as it arrives at {at['pin']}"},
+        "spectrum": {"rows": spectrum["spectrum"], "worst": {key: spectrum[key] for key in ("mhz", "dbuv_per_m", "between", "limit", "verdict")},
+                     "wire": spectrum["wires"][0]},
+    }
+
+
 # What the front page shows of the review of our own demo board: of each kind the first three of these rules that it has something to say about.
 RULES = {
     "matters": ("via-in-pad", "return-gap", "crosstalk", "kicad-rules", "fiducials", "pad-ring"),
@@ -187,9 +214,9 @@ def table():
 
 
 if __name__ == "__main__":
-    wanted = sys.argv[2:] or ["signals", "said", "table", "words", "guide", "verdicts"]
+    wanted = sys.argv[2:] or ["signals", "said", "table", "words", "guide", "verdicts", "physics"]
     for name in wanted:
-        found = {"signals": signals, "said": said, "table": table, "words": words, "guide": guide, "verdicts": verdicts}[name]()
+        found = {"signals": signals, "said": said, "table": table, "words": words, "guide": guide, "verdicts": verdicts, "physics": physics}[name]()
         (HERE / f"data/{name}.json").write_text(json.dumps(found, indent=1) + "\n")
         print(name, len(found), flush=True)
     PLACE.cleanup()

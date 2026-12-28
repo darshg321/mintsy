@@ -325,3 +325,5 @@ th:last-child, td:last-child { padding-right: 0; }
 .chart .limit { stroke: var(--ink); stroke-width: 1.5; }
 .chart .range { fill: var(--accent); opacity: .17; }
 .chart .dot { fill: var(--accent); stroke: var(--ground); stroke-width: 2; }
+.figure { margin: 0 0 clamp(36px, 4vw, 60px); }
+.figure figcaption { margin-top: .6rem; color: var(--dim); font-size: .88rem; max-width: 46rem; }

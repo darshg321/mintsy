@@ -5,6 +5,7 @@ import re
 import textwrap
 import tomllib
 
+import charts
 from marks import inline
 
 SIGNS = {
@@ -255,27 +256,30 @@ def sizes(facts):
 
 
 def shown(facts):
+    """Those that are switched on in site.toml, and are there."""
     return [board for board in data(facts, "boards")
-            if facts.get(board.get("when", "always"), True) and (facts["root"] / f"boards/{board['folder']}/SOURCE.md").exists()]
+            if facts.get(board.get("when", "always"), True) and (facts["root"] / f"boards/{board['folder']}/board.toml").exists()]
 
 
 def source(facts, board):
-    text = (facts["root"] / f"boards/{board['folder']}/SOURCE.md").read_text()
-    return re.search(r"^- Repository: (\S+)", text, re.M).group(1)
+    """Links to where a board is from and to its licence; nothing for boards that are not public."""
+    file = facts["root"] / f"boards/{board['folder']}/SOURCE.md"
+    if not file.exists():
+        return ""
+    address = re.search(r"^- Repository: (\S+)", file.read_text(), re.M).group(1)
+    return f' <a href="{address}">Source</a>, <a href="{board["licence_url"]}">{html.escape(board["licence"])}</a>.'
 
 
 def boards(facts):
     out = []
     for board in shown(facts):
         out.append(f'<section><x-shot name="{board["picture"]}" alt="{html.escape(board["alt"])}"></x-shot><div><h2>{html.escape(board["name"])}</h2>'
-                   f'<p>{html.escape(board["about"])} {html.escape(board["runs"])}</p><p class="small quiet">Designed by {html.escape(board["by"])}. '
-                   f'<a href="{source(facts, board)}">Source</a>, <a href="{board["licence_url"]}">{html.escape(board["licence"])}</a>.</p></div></section>')
+                   f'<p>{html.escape(board["about"])} {html.escape(board["runs"])}</p><p class="small quiet">Designed by {html.escape(board["by"])}.{source(facts, board)}</p></div></section>')
     return "".join(out)
 
 
 def credits(facts):
-    rows = "".join(f'<li><b><a href="{source(facts, board)}">{html.escape(board["name"])}</a></b> by {html.escape(board["by"])}, '
-                   f'<a href="{board["licence_url"]}">{html.escape(board["licence"])}</a></li>' for board in shown(facts))
+    rows = "".join(f'<li><b>{html.escape(board["name"])}</b> by {html.escape(board["by"])}.{source(facts, board)}</li>' for board in shown(facts))
     return (f'<ul class="points">{rows}</ul><p>The pictures show these designs as boardsim draws them: its own colours, its labels and marks, no parts in three dimensions. '
             "The design itself was not changed. Pictures and clips of a board under CC BY-SA 4.0 are under the same licence.</p>")
 
@@ -309,7 +313,30 @@ def processors(facts):
     return html.escape(", ".join(names))
 
 
-PARTS = {"boards": boards, "credits": credits, "theme_credits": theme_credits, "processors": processors, "commands": commands, "tools": tools, "guide_entry": guide("entry"), "guide_model": guide("model"), "guide_test": guide("test"), "sizes": sizes,
+def edge(facts):
+    if not (facts["here"] / "data/physics.json").exists():
+        return ""
+    found = data(facts, "physics")["edge"]
+    return (f'<figure class="figure">{charts.edge(found)}<figcaption>Our demo board: one edge from {html.escape(found["from"])} on the net {html.escape(found["net"])}, '
+            f"computed from the copper of that net.</figcaption></figure>")
+
+
+# CISPR 32 class B, quasi-peak at 3 m: 10 dB above the limits at 10 m.
+LIMIT = [(30, 40), (230, 40), (230, 47), (1000, 47)]
+
+
+def spectrum(facts):
+    if not (facts["here"] / "data/physics.json").exists():
+        return ""
+    found = data(facts, "physics")["spectrum"]
+    worst, wire = found["worst"], found["wire"]
+    says = (f"The demo board while its program runs. It is nearest to a limit at {worst['mhz']:g} MHz: {worst['dbuv_per_m']:g} dBµV/m, between {worst['between'][0]:g} and "
+            f"{worst['between'][1]:g}, where {worst['limit']:g} are allowed. Most of it comes from the net {wire['net']}.")
+    drawn = charts.spectrum({"rows": found["rows"], "limit": LIMIT, "limit_name": "limit for homes, CISPR 32 class B", "says": says})
+    return f'<figure class="figure">{drawn}<figcaption>{html.escape(says)}</figcaption></figure>'
+
+
+PARTS = {"edge": edge, "spectrum": spectrum, "boards": boards, "credits": credits, "theme_credits": theme_credits, "processors": processors, "commands": commands, "tools": tools, "guide_entry": guide("entry"), "guide_model": guide("model"), "guide_test": guide("test"), "sizes": sizes,
          "themes": choices, "iceprog": said("iceprog"), "swapped": said("swapped"), "loaded": said("loaded"), "quote": quote, "verdicts": verdicts, "trial": trial,
          "gaps": gaps, "entry": entry, "proofs": proofs, "makers": makers, "folklore": folklore, "shelf": shelf, "limits": limits}
 

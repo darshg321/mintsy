@@ -35,8 +35,10 @@ SHOTS = {
     "both": {"board": ICE, "size": "1100x720", "also": ["both"], "steps": ["wait:2"]},
     "physics": {"board": ICE, "size": WIDE, "steps": ["wait:2"]},
     "review": {"board": ICE, "size": WIDE, "steps": ["wait:2"]},
-    "board-icebreaker": {"board": ICE, "size": "860x560", "steps": ["wait:2"]},
 }
+# One portrait of every board in data/boards.json.
+for board in json.loads((HERE / "data/boards.json").read_text()):
+    SHOTS[board["picture"]] = {"board": f"boards/{board['folder']}", "size": "860x560", "steps": ["wait:3"]}
 
 
 # A real graphics chip, if there is one: the tests of the app like the slow one of the processor better.
@@ -94,7 +96,9 @@ def main():
     words = sys.argv[1:]
     film = Path(words.pop(0)).resolve() if words and Path(words[0]).is_file() else ROOT / "target/debug/examples/film"
     sizes = json.loads((MEDIA / "media.json").read_text()) if (MEDIA / "media.json").exists() else {}
-    wanted = words or [*SHOTS, "themes"]
+    switches = tomllib.loads((HERE / "site.toml").read_text())["switches"]
+    off = {board["picture"] for board in json.loads((HERE / "data/boards.json").read_text()) if not switches.get(board.get("when", ""), True)}
+    wanted = words or [*(name for name in SHOTS if name not in off), "themes"]
     with tempfile.TemporaryDirectory(prefix="boardsim-site-") as work:
         for name in wanted:
             if name == "themes":

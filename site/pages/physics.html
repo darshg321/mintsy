@@ -1,35 +1,39 @@
 title: Physics of the copper
-about: Resistance, inductance, impedance, crosstalk, sagging supplies and radiated fields, worked out from the copper as it is drawn and from what the firmware really does.
+about: Edges that ring, supplies that sag, neighbours that couple and boards that radiate, worked out from the copper as it is drawn and simulated while the real firmware runs.
 ---
 <header class="top wide"><h1>Physics of the copper</h1>
-<p class="lead">A netlist joins pads with nothing in between. A board joins them with thin strips of copper that have width, length, neighbours and a plane below them, or not.</p></header>
-
-<div class="wide"><x-shot name="physics" alt="The board coloured by the drop of voltage in a supply net."></x-shot></div>
+<p class="lead">A netlist joins pads with nothing in between. A board joins them with thin strips of copper that have length, width and neighbours. In boardsim that copper is part of the circuit, while your firmware runs.</p></header>
 
 <article class="tell wide">
-<section><h2>From the drawing, not from a rule of thumb</h2><div>
-<p>boardsim takes tracks, vias and filled areas from the board file, with the stackup if the file has one. If it has none, it says what it assumes instead: how thick the copper is, and what lies between the layers.</p>
-<p>Out of that come the numbers that the circuit needs:</p>
-<ul>
-<li>the resistance between any two pads of a net, with vias, areas and the narrow places around holes</li>
-<li>the impedance of every track and pair, from its cross-section and what is beside and below it</li>
-<li>the loop from a chip through its capacitor and back, and the inductance of that loop</li>
-<li>how much of an edge arrives on the neighbour, and what comes back from the far end</li>
-<li>where the return current has to go around a gap</li>
-</ul>
+<section><h2>A clock that rings is two clocks</h2><div>
+<p>When a pin switches, the edge runs along the trace, comes back from its end, and rings. boardsim works out what arrives at each input, from the trace as it is drawn, what drives it, and what hangs on it.</p>
+<p>If the ringing crosses the threshold of the input once more, the chip has seen one clock too many. It then shifts one bit too many, answers with nonsense, and your firmware does what it does when a sensor answers with nonsense. You see the symptom that you would see on the bench, and a finding with the waveform.</p>
+</div></section>
+<x-part name="edge"/>
+
+<section><h2>Supplies that sag</h2><div>
+<p>A supply is a network of its regulator, the capacitors as they are mounted, the copper between, and the chips. When a chip wakes up and takes ten times the current, its supply dips, for a time that depends on the nearest capacitors and how they are joined.</p>
+<p>Capacitors are not worth what is printed on them: a small one at its full voltage has lost most of its capacitance, and that is counted. If the dip is deep enough, the processor resets, here as there.</p>
 </div></section>
 
-<section><h2>The firmware is the input</h2><div>
-<p>A layout checker has to ask you how fast your signals are. boardsim sees it. The processor sets its clock, its pins and their drive strength, the radio switches on, the motor starts. Supplies sag by what is drawn in that moment, edges ring by what the pin really does, and what the board radiates is counted from the currents that flow.</p>
-<p>What changes the result goes back into the circuit that runs: resistance and inductance of rails and signals, the drop at the pins of a chip, the delay of a line. You can switch this off and run with ideal wires, to see what the copper changes.</p>
+<section><h2>What it radiates</h2><div>
+<p>Every edge that your firmware makes is counted, wire by wire, with its waveform, the loop that its current takes, and the cables that are plugged in. Out of that comes the field at a distance of three metres, against the limits of CISPR 32 and FCC class B for homes.</p>
+<p>It is an estimate and says so: the band is where the truth lies nine times out of ten. It tells you which wire to look at, before you pay for a day in a laboratory.</p>
+</div></section>
+<x-part name="spectrum"/>
+
+<section><h2>And what comes from outside</h2><div>
+<p>Discharge 8 kilovolts into a contact and see how far it gets: which chips it reaches, along the wire and over to its neighbours, and which of them would break. Put the board into the field of a phone and see what its wires pick up. An analog input reads it, as a real one does.</p>
+<p>Both are one command. <a href="@/docs/physics.html">How to use them</a></p>
 </div></section>
 
 <section><h2>Every number says how good it is</h2><div>
-<p>A result comes with its unit, the range in which the truth lies nine times out of ten, the method, its source, and where the method ends. If your board is beyond that, the result says so.</p>
+<p>The formulas have names and sources, and where they end, the program says so. They were compared with solutions that are known exactly, with measurements that others have published, and with another simulator:</p>
 <x-part name="proofs"/>
 </div></section>
 
 <section><h2>Where it ends</h2><div>
-<p>Coupling between tracks on different layers, resonances of plane pairs, shields and cases, and packages beyond one inductance are not in it. Radiated fields are right within ten decibels at best: enough to see that a cable radiates forty times more than the board, not enough to skip the laboratory.</p>
+<p>Traces on different layers do not couple. Resonances of plane pairs, shields and cases are not in it, and a package is one inductance. USB data are not checked. Radiated fields are right within ten decibels at best.</p>
+<p>If you want to know what the copper changes, run the same board with ideal wires: <code>boardsim physics ideal</code>. <code>boardsim compare</code> runs both and shows what only one of them finds.</p>
 </div></section>
 </article>
