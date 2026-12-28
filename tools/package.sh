@@ -42,9 +42,9 @@ for program in boardsim ${gui:+boardsim-gui}; do cp "$made/$program" "$folder/";
 own=$(for name in app control e2e gui msp physics; do echo "--exclude=./crates/$name"; done)
 # shellcheck disable=SC2086
 tar cf - --exclude=target --exclude=./library/.built --exclude=./library/.index.json --exclude=./library/.datasheets $sheets \
-    --exclude=build --exclude=./library/cores/*/testdata $own ./library ./crates ./Cargo.toml ./Cargo.lock | tar xpf - -C "$folder"
+    --exclude=build --exclude=.gitattributes --exclude=./library/cores/*/testdata $own ./library ./crates ./Cargo.toml ./Cargo.lock | tar xpf - -C "$folder"
 # packages keep whole seconds only, and the index of the library goes by the time of the files
-find "$folder/library" -name part.toml -exec touch -d "@$(date +%s -r Cargo.lock)" {} +
+find "$folder/library" -name part.toml -exec touch -d "@${SOURCE_DATE_EPOCH:-$(date +%s -r Cargo.lock)}" {} +
 # from the sources in the package, with the program in the package: that shows that they are complete
 unset CARGO_TARGET_DIR BOARDSIM_LIBRARY
 export BOARDSIM_HOME="$folder"

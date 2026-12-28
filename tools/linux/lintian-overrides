@@ -1,6 +1,4 @@
-# the library of parts belongs to these very programs: its models are compiled for them and loaded only by them
-boardsim: arch-dependent-file-in-usr-share
+# notes that belong to the parts beside them, also in the archive for other distributions
 boardsim: package-contains-documentation-outside-usr-share-doc
-# modules that are loaded by name, not linked with
-boardsim: library-not-linked-against-libc
-boardsim: shared-library-lacks-prerequisites
+# the rule is about a virtual port that every computer has, not about a device that a software centre could offer this for
+boardsim: appstream-metadata-missing-modalias-provide

@@ -34,7 +34,7 @@ const SHELLS: [(&str, &str); 3] = [
         "zsh",
         "#compdef boardsim\n\
          local -a found\n\
-         found=(${(f)\"$(${words[1]} complete -- \"${(@)words[2,CURRENT]}\" 2> /dev/null | sed 's/:/\\\\:/g; s/\\t/:/')\"})\n\
+         found=(${(f)\"$(${words[1]} complete -- \"${(@)words[2,CURRENT]}\" 2> /dev/null | sed 's/:/\\\\:/g; s/\\t/:/; s/:$//')\"})\n\
          if (( $#found )); then _describe boardsim found; else _files; fi\n",
     ),
     (
@@ -43,7 +43,7 @@ const SHELLS: [(&str, &str); 3] = [
              set -l words (commandline -opc) (commandline -ct)\n    \
              $words[1] complete -- $words[2..] 2> /dev/null\n\
          end\n\
-         complete -c boardsim -k -a '(__boardsim_complete)'\n",
+         complete -c boardsim -n 'count (__boardsim_complete) > /dev/null' -f -k -a '(__boardsim_complete)'\n",
     ),
 ];
 
@@ -135,14 +135,14 @@ pub fn man() -> String {
         let _ = writeln!(page, ".TP\n.B {}\n{}.", text(&cli::usage(command)), text(command.about));
         for arg in command.args {
             let choices = if let Kind::One(choices) = arg.kind { format!(" ({})", choices.join(", ")) } else { String::new() };
-            let _ = writeln!(page, ".br\n.IR {} : \n{}", text(arg.name), text(&format!("{}{choices}", arg.about)));
+            let _ = writeln!(page, ".br\n.IR {} :\n{}", text(arg.name), text(&format!("{}{choices}", arg.about)));
         }
     }
     page += ".SH OPTIONS\nThey stand anywhere.\n";
     for (name, about) in OPTIONS {
         let _ = writeln!(page, ".TP\n.B {}\n{}", text(name), text(about));
     }
-    page += ".SH EXIT STATUS\n0, or 1 if \n.BR check \" or \" test\nfound something wrong, or 2 if the command could not be carried out.\n.SH FILES\n";
+    page += ".SH EXIT STATUS\n0, or 1 if \n.BR check \" or \" test\nhas found something wrong, or 2 if the command could not be carried out.\n.SH FILES\n";
     for (file, about) in [
         ("~/.config/boardsim/settings.toml", "Settings of the app and of the commands."),
         ("~/.config/boardsim/library", "Parts of your own, for all boards."),

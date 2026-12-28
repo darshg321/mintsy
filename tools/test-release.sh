@@ -32,7 +32,7 @@ for system in "$@"; do
             guest check given/demo.net && guest board "given/$name" "$word" &&
             guest app boards/kept && "$vm" picture "$system" "$folder/tests/$system-wayland.png" &&
             guest app boards/kept x11 && "$vm" picture "$system" "$folder/tests/$system-x11.png" &&
-            case $file in *.deb) guest usb "given/$name" "$word" ;; esac &&
+            case $file in *.deb) guest usb "given/$name" "$word" && guest asleep "given/$name" && "$vm" wake "$system" && guest awake ;; esac &&
             guest remove "$file" && guest after
     } > "$folder/tests/$system.log" 2>&1; then echo "$system: all well"; else failed="$failed $system"; fi
     cat "$folder/tests/$system.log"

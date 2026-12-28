@@ -7,6 +7,7 @@
     vm.py run SYSTEM COMMAND           over ssh, as the user; `put SYSTEM FILES` copies into his home folder, `get SYSTEM FILE TO` back
     vm.py picture SYSTEM FILE.png      what is on its screen
     vm.py click SYSTEM X Y [BUTTON]    the mouse; `move`, and `key SYSTEM ctrl-p`, `type SYSTEM TEXT` for the keyboard
+    vm.py wake SYSTEM                  after it has gone to sleep
     vm.py stop SYSTEM
 
 Systems: jammy noble debian fedora arch. Needs qemu-system-x86_64 and /dev/kvm, no root, and the display of nobody: the screen of
@@ -17,7 +18,7 @@ import http.server, json, os, pathlib, socket, subprocess, sys, threading, time
 STORE = pathlib.Path(__file__).resolve().parents[3] / ".tools/linux"
 IMAGES = STORE / "dl"
 PLACE = STORE.resolve() / "vm"
-APT = "apt-get -qy install --no-install-recommends weston xwayland libgl1-mesa-dri libegl1 fonts-dejavu-core picocom dbus-user-session polkitd pkexec"
+APT = "apt-get -qy install --no-install-recommends weston xwayland libgl1-mesa-dri libegl1 fonts-dejavu-core picocom dbus-user-session polkitd pkexec x11-xkb-utils"
 SYSTEMS = {
     # image, port for ssh, packages
     "jammy": ("ubuntu-22.04-minimal-cloudimg-amd64.img", 22601, f"apt-get update; {APT} linux-modules-extra-$(uname -r)"),
@@ -33,7 +34,7 @@ WIDTH, HEIGHT = 1280, 800
 # He sits at the computer: logged in at its screen, with Weston as his desktop. Weston draws with the processor.
 DESKTOP = """[ "$(tty)" = /dev/tty1 ] && [ -e ~/desktop ] && {
   export XDG_SESSION_TYPE=wayland LIBGL_ALWAYS_SOFTWARE=1
-  exec weston --xwayland --socket=wayland-1 --idle-time=0 > ~/weston.log 2>&1
+  exec weston --socket=wayland-1 --idle-time=0 > ~/weston.log 2>&1
 }
 """
 AUTOLOGIN = """[Service]
@@ -65,12 +66,12 @@ def scp(name, *files):
 
 
 def boot(name, disk, seed=None):
-    words = ["qemu-system-x86_64", "-name", f"boardsim-{name}", "-accel", "kvm", "-cpu", "host", "-smp", "4", "-m", "2560",
+    words = ["qemu-system-x86_64", "-name", f"boardsim-{name}", "-accel", "kvm", "-cpu", "host", "-global", "PIIX4_PM.disable_s3=0", "-smp", "4", "-m", "2560",
              "-drive", f"file={disk},if=virtio,discard=unmap", "-nic", f"user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:{SYSTEMS[name][1]}-:22",
              "-vga", "none", "-device", f"virtio-vga,xres={WIDTH},yres={HEIGHT}", "-display", "none", "-device", "virtio-tablet-pci", "-device", "virtio-keyboard-pci",
              "-qmp", f"unix:{PLACE}/{name}.qmp,server=on,wait=off", "-serial", f"file:{PLACE}/{name}.log", "-daemonize", "-pidfile", f"{PLACE}/{name}.pid"]
     if seed:
-        words += ["-smbios", f"type=1,serial=ds=nocloud;s=http://10.0.2.2:{seed}/"]
+        words += ["-smbios", f"type=1,serial=ds=nocloud{'-net' if name == 'debian' else ''};s=http://10.0.2.2:{seed}/"]
     subprocess.run(["nice", "-n", "10", *words], check=True)
 
 
@@ -164,6 +165,7 @@ def qmp(name, *orders):
                     sys.exit(answer["error"]["desc"])
                 if "return" in answer:
                     break
+        return answer["return"]
 
 
 def mouse(name, x, y, button=None):
@@ -184,6 +186,17 @@ def key(name, *keys):
         chord = [{"type": "qcode", "data": word} for word in words.split("-")]
         qmp(name, ("send-key", {"keys": chord}))
         time.sleep(0.05)
+
+
+def wake(name):
+    """Waits until it sleeps, for good, and presses its power button."""
+    for _ in range(300):
+        if qmp(name, "query-status")["status"] == "suspended":
+            time.sleep(2)
+            qmp(name, "system_wakeup")
+            return until(name, "true", 30)
+        time.sleep(0.1)
+    sys.exit(f"{name} does not sleep")
 
 
 def images():
@@ -213,8 +226,8 @@ def main():
         key(name, *rest)
     elif what == "type":
         key(name, *(SIGNS.get(sign, f"shift-{sign.lower()}" if sign.isupper() else sign) for sign in " ".join(rest)))
-    elif what in ("prepare", "start", "stop"):
-        {"prepare": prepare, "start": start, "stop": stop}[what](name)
+    elif what in ("prepare", "start", "stop", "wake"):
+        {"prepare": prepare, "start": start, "stop": stop, "wake": wake}[what](name)
     else:
         sys.exit(__doc__)
 

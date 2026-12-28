@@ -7,6 +7,7 @@
 # guest.sh board FOLDER WORD         a board with its program: the serial port has to say WORD, a project keeps what happened
 # guest.sh app BOARD [x11]           opens the app on the screen, with Wayland or X11
 # guest.sh usb BOARD WORD            the board as a USB device of this system, with a serial terminal that knows nothing of boardsim
+# guest.sh asleep BOARD             plugs the board in and puts this system to sleep; `awake`, after waking it, looks whether it is back
 # guest.sh upgrade FILE NETLIST WORD  a newer version over this one: the project, settings and a part of the user's own stay as they were
 # guest.sh remove FILE               and `after` says what is left
 set -eu
@@ -15,6 +16,7 @@ fail() { echo "FAILED: $*" >&2; exit 1; }
 ok() { echo "ok      $*"; }
 # as if started from the menu: within the session of the person at the screen, not that of ssh
 session() { systemd-run --user --quiet --collect "$@"; }
+within() { systemd-run --user --quiet --collect --scope "$@"; } # and wait for it
 files() {
     sudo find / -xdev \( -path /proc -o -path /sys -o -path /dev -o -path /run -o -path /tmp -o -path /var/tmp -o -path /var/log -o -path /var/lib/apt \
         -o -path /var/lib/systemd -o -path /var/cache -o -path /home/person/boards -o -path /home/person/given \) -prune -o -print | sort
@@ -38,6 +40,7 @@ check)
     [ $code -le 1 ] || fail "check: $(cat /tmp/check)"
     ! grep -qi "compil" /tmp/check || fail "models are missing: $(cat /tmp/check)"
     [ -s /tmp/check ] || fail "check says nothing"
+    [ ! -e ~/.cache/boardsim ] || fail "the index of the library does not fit and was made again"
     ok "check $2: $(head -n 1 /tmp/check)" ;;
 board)
     rm -rf ~/boards/kept && mkdir -p ~/boards
@@ -50,8 +53,14 @@ board)
     ok "board $2: the program says $3, $(wc -l < /tmp/findings) lines of findings, the project has $(ls ~/boards/kept | tr '\n' ' ')" ;;
 app)
     display="-E WAYLAND_DISPLAY=wayland-1"
-    [ "${3:-}" != x11 ] || display="-E DISPLAY=:0 -E WAYLAND_DISPLAY="
     pkill -x boardsim-gui || true
+    while pgrep -x boardsim-gui > /dev/null; do sleep 0.1; done
+    if [ "${3:-}" = x11 ]; then
+        # an X server in a window, with nothing but the app in it
+        pgrep -x Xwayland > /dev/null || session $display Xwayland :5 -shm -geometry 1280x740
+        display="-E DISPLAY=:5 -E WAYLAND_DISPLAY="
+        for _ in $(seq 40); do [ -S /tmp/.X11-unix/X5 ] && break; sleep 0.1; done
+    fi
     # shellcheck disable=SC2086
     session $display -E LIBGL_ALWAYS_SOFTWARE=1 --unit=app-$$ sh -c "exec boardsim-gui '$2' > /tmp/app.log 2>&1"
     for _ in $(seq 40); do boardsim sessions 2> /dev/null | grep -q . && break; sleep 0.25; done
@@ -61,18 +70,29 @@ app)
 usb)
     boardsim stop > /dev/null 2>&1 || true
     [ -e /etc/udev/rules.d/70-boardsim.rules ] || lsmod | grep -q vhci || echo "        vhci-hcd is not loaded yet"
-    session --pipe --wait boardsim load "$2" --temporary > /tmp/load 2>&1 || fail "load: $(tail -3 /tmp/load)"
+    within boardsim load "$2" --temporary > /tmp/load 2>&1 || fail "load: $(tail -3 /tmp/load)"
     boardsim usb connect > /tmp/usb 2>&1 || fail "usb connect: $(tail -3 /tmp/usb)"
     port=$(ls /dev/ttyACM* /dev/ttyUSB* 2> /dev/null | head -n 1)
     [ -n "$port" ] || fail "no serial port: $(cat /tmp/usb)"
     # a program of the person at the screen, not of an administrator
-    session --pipe --wait timeout 12 picocom -q -b 115200 -x 8000 "$port" > /tmp/terminal 2>&1 < /dev/null || true
+    within timeout 12 picocom -q -b 115200 -x 8000 "$port" > /tmp/terminal 2>&1 < /dev/null || true
     tr -d '\r' < /tmp/terminal | grep -q "$3" || fail "picocom at $port does not show $3: $(tail -3 /tmp/terminal)"
     ok "usb: $port, $(ls -l "$port" | cut -c 1-11), $(getfacl -cp "$port" 2> /dev/null | grep "user:$(id -un)" || echo "no entry for $(id -un)"); picocom shows $3"
     boardsim usb disconnect > /dev/null
     sleep 1
     ! [ -e "$port" ] || fail "$port is still there"
     boardsim stop > /dev/null; ok "usb: unplugged, the port is gone" ;;
+asleep)
+    within boardsim load "$2" --temporary > /tmp/load 2>&1 && boardsim usb connect > /tmp/usb 2>&1 || fail "$(tail -3 /tmp/load /tmp/usb)"
+    ls /dev/ttyACM* /dev/ttyUSB* > /tmp/ports 2> /dev/null || [ -s /tmp/ports ] || fail "no serial port"
+    sudo systemctl suspend
+    ok "goes to sleep with $(cat /tmp/ports) plugged in" ;;
+awake)
+    sudo journalctl -b --no-pager | grep -q 'PM: suspend exit' || fail "it has not slept"
+    for _ in $(seq 40); do [ ! -e "$(cat /tmp/ports)" ] || break; sleep 0.25; done
+    [ -e "$(cat /tmp/ports)" ] || fail "the board has not come back: $(boardsim usb)"
+    boardsim stop > /dev/null
+    ok "awake, and $(cat /tmp/ports) is there again" ;;
 upgrade)
     boardsim --json parts new U3 "$3" --model Resistor > /tmp/new || fail "parts new: $(cat /tmp/new)"
     boardsim config appearance.theme dark > /dev/null 2>&1 || true

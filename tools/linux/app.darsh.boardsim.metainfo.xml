@@ -17,6 +17,7 @@
     </p>
   </description>
   <developer id="app.darsh"><name>darsh</name></developer>
+  <url type="homepage">https://darsh.app</url>
   <launchable type="desktop-id">boardsim.desktop</launchable>
   <icon type="stock">boardsim</icon>
   <categories><category>Development</category><category>Electronics</category></categories>
