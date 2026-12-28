@@ -65,9 +65,9 @@ impl Session {
     pub fn screen(&self, part: &str) -> Arc<board::Screen> {
         self.0.session().unwrap().1.live().screens[part].clone()
     }
-    /// What is said about a part or net.
+    /// Everything that is said about a part or net, small notes and consequences too.
     pub fn findings(&self, about: &str) -> Vec<Value> {
-        self.ask("findings", &json!({ "about": about }))["findings"].as_array().unwrap().clone()
+        self.ask("findings", &json!({ "about": about, "all": true }))["findings"].as_array().unwrap().clone()
     }
     pub fn has_finding(&self, kind: &str, about: &str) -> bool {
         self.findings(about).iter().any(|finding| finding["kind"] == kind)

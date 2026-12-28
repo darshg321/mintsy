@@ -140,13 +140,8 @@ fn exec_here(on: Option<&str>, json: bool, mut given: Map<String, Value>) -> Res
         let _ = interrupter.call("exec stop", Map::new());
     });
     let mut result = desk.call("exec", given)?;
-    while relays {
-        print!("{}", result["output"].as_str().unwrap_or_default());
-        let _ = std::io::stdout().flush();
-        if result["running"] == false && result["more"].is_null() {
-            break;
-        }
-        result = desk.call("exec read", Map::from_iter([("seconds".to_owned(), json!(0.2))]))?;
+    if relays {
+        relay(&desk, &mut result)?;
     }
     if json {
         println!("{result:#}");
@@ -157,6 +152,18 @@ fn exec_here(on: Option<&str>, json: bool, mut given: Map<String, Value>) -> Res
         return Err(why.to_owned());
     }
     Ok(ExitCode::from(result["exit_code"].as_i64().unwrap_or(0) as u8))
+}
+
+/// Prints what a program in the background says, until it has ended.
+fn relay(desk: &Arc<Desk>, result: &mut Value) -> Result<(), String> {
+    loop {
+        print!("{}", result["output"].as_str().unwrap_or_default());
+        let _ = std::io::stdout().flush();
+        if result["running"] == false && result["more"].is_null() {
+            return Ok(());
+        }
+        *result = desk.call("exec read", Map::from_iter([("seconds".to_owned(), json!(0.2))]))?;
+    }
 }
 
 /// `boardsim page`: the page without a board, to load one there.
