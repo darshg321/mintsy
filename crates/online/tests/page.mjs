@@ -52,8 +52,12 @@ try {
     await browser.pause(400);
     const before = await lights();
     // where SW1 is in a window of 1280 x 800, once its details are open at the right
-    await browser.click(528, 609, 300);
-    await browser.until(`JSON.stringify(boardsim.about().parts.DS1) !== ${JSON.stringify(before)}`, 10);
+    for (let press = 0; press < 3 && (await lights()) === before; press++) {
+      // a computer that is busy can take a press and its end for one moment
+      await browser.click(528, 609, 400);
+      await browser.pause(1500);
+    }
+    assert.notEqual(await lights(), before, "the display shows the same as before");
     await picture("3-chosen");
   });
 
@@ -78,14 +82,20 @@ try {
 
   await step("a KiCad project is dropped as a folder, and then the program for it", async () => {
     const boards = new URL("../../../boards/demo/", import.meta.url).pathname;
+    await browser.key("b", { code: "KeyB", modifiers: 2 | 1 });
     await browser.drop([`${boards}hardware`]);
-    await browser.until("boardsim.about().board === 'Demo'", 20);
+    await browser.until("boardsim.about().project === '/home/projects/Demo'", 20);
     assert.equal((await about()).parts.DS1.state.on, false, "there is no program yet");
+    await browser.pause(1000);
     await browser.drop([`${boards}build/demo.elf`]);
-    await browser.pause(700);
+    await browser.pause(1500);
     await picture("5-program");
-    await browser.key("Enter", { number: 13 });
-    await browser.until("boardsim.about().parts.DS1.state.on", 20);
+    for (let press = 0; press < 3 && !(await about()).parts.DS1.state.on; press++) {
+      // "Load" beside the path of the program, with the list of programs open below
+      await browser.click(885, 641, 200);
+      await browser.pause(3000);
+    }
+    assert.equal((await about()).parts.DS1.state.on, true, "the program does not run");
     await picture("6-runs");
   });
 

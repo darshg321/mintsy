@@ -12,8 +12,11 @@ pub fn catch_up(app: &mut App) {
     if let Some(note) = app.link.note() {
         app.say(note);
     }
+    if app.start.is_loading() {
+        return; // it is taken when the board that is being loaded is there
+    }
     match app.link.brought() {
-        Some(Ok(path)) if !app.start.is_loading() && !app.offer_program(&path) => app.load(&path.to_string_lossy()),
+        Some(Ok(path)) if !app.offer_program(&path) => app.load(&path.to_string_lossy()),
         Some(Err(error)) => app.start.fail(error),
         _ => {}
     }
