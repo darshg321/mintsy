@@ -189,6 +189,9 @@ impl Pen {
     pub fn line(&mut self, points: impl IntoIterator<Item = Point>, closed: bool) {
         let mut points = points.into_iter();
         let Some(first) = points.next() else { return };
+        if closed {
+            self.at = None; // it closes to where it begins, not to where the line before it began
+        }
         self.move_to(first);
         let start = self.out.len();
         points.for_each(|p| self.line_to(p));
@@ -249,6 +252,7 @@ impl Pen {
         }
         let count = points.len();
         let Some(first) = points.first().copied() else { return };
+        self.at = None;
         if count == 1 {
             self.move_to(Point::new(first.x - radius, first.y));
             self.arc_to(radius, Point::new(first.x + radius, first.y));
@@ -273,10 +277,11 @@ impl Pen {
     }
 }
 
-/// The straight lines of a path that `Pen` wrote.
-pub(crate) fn straight_pieces(path: &str) -> impl Iterator<Item = [Point; 2]> {
+/// The lines and arcs of a path that `Pen` wrote: whether it is an arc, and its ends.
+fn pieces(path: &str) -> impl Iterator<Item = (bool, [Point; 2])> {
     let mut rest = path;
     let mut at = Point::new(0.0, 0.0);
+    let mut start = at;
     std::iter::from_fn(move || {
         loop {
             let command = rest.chars().next()?;
@@ -286,18 +291,37 @@ pub(crate) fn straight_pieces(path: &str) -> impl Iterator<Item = [Point; 2]> {
             let from = at;
             let mut next = || numbers.next().unwrap_or(0.0);
             match command {
-                'M' => at = Point::new(next(), next()),
+                'M' => {
+                    at = Point::new(next(), next());
+                    start = at;
+                }
                 'h' => at.x += next(),
                 'v' => at.y += next(),
                 'l' => at = at.offset(Point::new(next(), next())),
-                'a' => at = at.offset(Point::new(numbers.nth(5).unwrap_or(0.0), numbers.next().unwrap_or(0.0))),
-                _ => {}
+                'a' => {
+                    // before the way to its end stand two radii, an angle and two switches
+                    (0..5).for_each(|_| _ = next());
+                    at = at.offset(Point::new(next(), next()));
+                    return Some((true, [from, at]));
+                }
+                _ => at = start,
             }
-            if matches!(command, 'h' | 'v' | 'l') {
-                return Some([from, at]);
+            if command != 'M' {
+                return Some((false, [from, at]));
             }
         }
     })
+}
+
+/// The straight lines of a path that `Pen` wrote.
+pub(crate) fn straight_pieces(path: &str) -> impl Iterator<Item = [Point; 2]> {
+    pieces(path).filter(|(is_arc, _)| !is_arc).map(|(_, ends)| ends)
+}
+
+/// Where the arcs of a path begin and end.
+#[cfg(test)]
+pub(crate) fn arc_ends(path: &str) -> impl Iterator<Item = Point> {
+    pieces(path).filter(|(is_arc, _)| *is_arc).flat_map(|(_, ends)| ends)
 }
 
 /// ".5-1.25 3" are three numbers.
@@ -758,7 +782,7 @@ mod tests {
         path.line(points(&[(10.0, 10.5), (11.25, 10.5), (11.25, 9.0), (11.0, 9.5)]), false);
         path.line(points(&[(11.0, 9.5), (12.0, 10.0)]), true);
         path.line(points(&[(11.0, 9.5)]), false);
-        assert_eq!(path.out, "M0 .5h1.25v-1.5l-.25 .5l1 .5zM1-.5h0");
+        assert_eq!(path.out, "M0 .5h1.25v-1.5l-.25 .5M1-.5l1 .5zM1-.5h0");
         assert_eq!(Pen::new([0.0; 2], COARSE).step(Point::new(1.006, -0.004)), (101, 0));
     }
 
@@ -840,8 +864,8 @@ mod tests {
         assert_eq!(copper(&board.back), [("GND".to_owned(), vec![0.6])], "only the via");
         assert_eq!(board.back.copper[0].zones, "M1 1h18v3h-18z");
         let letters = |side: &Side| side.silk.iter().map(|(_, path)| path.matches('M').count()).sum::<usize>();
-        // R (2 strokes) and 1 (2); S m a l l and B are 1 2 1 1 1 2; the reference of J1 is hidden
-        assert_eq!((letters(&board.front), letters(&board.back)), (2 + 2 + 8, 1 + 2));
+        // R (2 strokes) and 1 (2); S m a l l and B are 1 3 2 1 1 1; the reference of J1 is hidden
+        assert_eq!((letters(&board.front), letters(&board.back)), (2 + 2 + 9, 1 + 2));
     }
 
     /// A radio module: its courtyard reaches far over the edge of the board, and its body is turned by 30 degrees.

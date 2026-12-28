@@ -82,6 +82,8 @@ impl Fill {
             Some("reverse_hatch") => Self::Hatch(false, true),
             Some("cross_hatch") => Self::Hatch(true, true),
             Some("none") => Self::None,
+            // without a colour of its own it has that of the line
+            Some("color") => own.map_or(Self::Line, Self::Own),
             _ => own.map_or(Self::None, Self::Own),
         }
     }
@@ -429,10 +431,15 @@ impl Letters {
         }
     }
 
+    /// The width of its lines that `KiCad` counts with where it makes room for a text. It is not always the one it draws them with.
+    pub fn nominal_pen(&self) -> f64 {
+        self.pen(self.wide / 8.0)
+    }
+
     /// Width of the longest line, as `KiCad` counts it for frames around texts.
-    pub fn width(&self, text: &str, usual_pen: f64) -> f64 {
+    pub fn width(&self, text: &str) -> f64 {
         let widest = text.lines().map(font::width).fold(0.0, f64::max);
-        widest * self.wide + 3.0 * self.pen(usual_pen)
+        widest * self.wide + 3.0 * self.nominal_pen()
     }
 }
 
@@ -445,6 +452,15 @@ pub fn turned(turn: &Turn, upright: bool, side: [i8; 2]) -> (bool, [i8; 2]) {
     let (forward, below) = if upright { (-along.y, down.x) } else { (along.x, down.y) };
     let flip = |side: i8, way: f64| if way < 0.0 { -side } else { side };
     (upright, [flip(side[0], forward), flip(side[1], below)])
+}
+
+/// The same for a text that belongs to the drawing of a symbol, which `KiCad` treats a little differently: one that is only turned
+/// keeps its top or bottom at its place.
+pub fn turned_drawing(turn: &Turn, upright: bool, side: [i8; 2]) -> (bool, [i8; 2]) {
+    let (now, [along, _]) = turned(turn, upright, side);
+    let m = &turn.matrix;
+    let is_mirrored = m[0] * m[3] - m[1] * m[2] < 0.0;
+    (now, [along, if is_mirrored && upright != (m[0] > 0.0) { -side[1] } else { side[1] }])
 }
 
 /// Breaks lines between words where they are wider than `room`.

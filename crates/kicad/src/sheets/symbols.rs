@@ -1,5 +1,5 @@
 //! Symbols: their drawing from the library in the file, pins with their marks and texts, and fields.
-use super::ink::{Letters, Painter, Shape, Stroke, Turn, point, turned};
+use super::ink::{Letters, Painter, Shape, Stroke, Turn, point, turned, turned_drawing};
 use super::looks::Dash;
 use super::{
     Draft, Ink, MIL, PEN, PinDrawing, Role, SheetDrawing, SymbolDrawing, Text, around, joined, labels, short, shortened,
@@ -127,7 +127,7 @@ impl Draft<'_> {
                 // unlike everywhere else this angle is in tenths of a degree
                 let is_upright = matches!((at.number(2).unwrap_or(0.0) / 10.0).rem_euclid(180.0) as i32, 45..135);
                 let mut letters = Letters::of(node);
-                let (upright, side) = turned(turn, is_upright, letters.side);
+                let (upright, side) = turned_drawing(turn, is_upright, letters.side);
                 letters.side = side;
                 let mut text = letters.text(Role::Body, shown(node), place(point(at)?), upright, PEN);
                 if letters.hidden || text.text.is_empty() {
@@ -144,16 +144,16 @@ impl Draft<'_> {
                 let (from, to) = (place(at), place(Point::new(at.x + size.x, at.y + size.y)));
                 let shape = Shape::rectangle(from, to, 0.0);
                 painter.shape(node, &shape, Role::Body, Role::Ground);
-                let mut letters = Letters::of(node);
-                let (upright, side) = turned(turn, super::is_upright(node), letters.side);
-                letters.side = side;
+                // it is written into the box as that is on the page
+                let letters = Letters::of(node);
+                let (upright, _) = turned(turn, super::is_upright(node), letters.side);
                 texts.extend(self.text_in(node, Role::Body, shown(node), (from, to), letters, upright));
                 around(shape.points())
             }
             _ => {
                 let shape = Shape::of(node, turn, true)?;
                 painter.shape(node, &shape, Role::Body, Role::Ground);
-                let line = Stroke::of(node).width.unwrap_or(self.looks.line).max(0.0) / 2.0;
+                let line = Stroke::of(node).width.unwrap_or(0.0).max(0.0) / 2.0;
                 around(shape.points()).map(|[left, top, right, bottom]| [left - line, top - line, right + line, bottom + line])
             }
         }
@@ -310,7 +310,7 @@ impl Draft<'_> {
         letters.side = side;
         let mut at = node.child("at").and_then(point)?;
         // KiCad centres it in a space that is one and a half lines wider at both ends, but without the gap after the last letter
-        let aside = f64::from(-side[0]) * ((1.5 - 1.0 / 1.52) * letters.pen(PEN) - 0.1 * letters.wide);
+        let aside = f64::from(-side[0]) * (1.5 * letters.nominal_pen() - letters.pen(PEN) / 1.52 - 0.1 * letters.wide);
         if upright {
             at.y -= aside;
         } else {

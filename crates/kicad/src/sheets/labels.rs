@@ -106,7 +106,7 @@ impl Draft<'_> {
             // what the text says about its side counts more than the angle
             way.along = Point::new(-way.along.x, -way.along.y);
         }
-        let pen = letters.pen(PEN);
+        let (pen, room) = (letters.pen(PEN), letters.nominal_pen());
         let size = letters.high;
         let shown = self.connected.design.shown(scope, node.arg(0).unwrap_or_default());
         let shape = if kind == LabelKind::BoxPin { node.arg(1) } else { node.text("shape") }.unwrap_or("input");
@@ -123,7 +123,7 @@ impl Draft<'_> {
             painter.stroke(role, letters.colour, pen, Dash::Solid, &Shape::Line(points));
         };
         let place = match kind {
-            LabelKind::Local => way.point(0.0, -(self.looks.text_offset * size + pen)),
+            LabelKind::Local => way.point(0.0, -(self.looks.text_offset * size + room)),
             LabelKind::Hierarchical | LabelKind::BoxPin => {
                 let half = size / 2.0;
                 outline(&pointer(shape, kind == LabelKind::BoxPin).map(|(ahead, aside)| (ahead * half, aside * half)));
@@ -131,8 +131,8 @@ impl Draft<'_> {
             }
             LabelKind::Global => {
                 let margin = self.looks.label_margin * size;
-                let (half, long) = (size / 2.0 + margin, letters.width(&shown, PEN) + 2.0 * margin + pen);
-                let high = half + pen;
+                let (half, long) = (size / 2.0 + margin, letters.width(&shown) + 2.0 * margin + room);
+                let high = half + room;
                 let (tip, tail) = match shape {
                     "input" => (half, 0.0),
                     "output" => (0.0, half),

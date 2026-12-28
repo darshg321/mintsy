@@ -92,7 +92,7 @@ impl Draft<'_> {
         let margin = |index| margins.and_then(|margins| margins.number(index)).unwrap_or(stroke / 2.0 + letters.high * 0.75);
         let inner = [whole[0] + margin(0), whole[1] + margin(1), whole[2] - margin(2), whole[3] - margin(3)];
         let room = if upright { inner[3] - inner[1] } else { inner[2] - inner[0] };
-        let text = ink::wrapped(&shown, room, |line| letters.width(line, PEN));
+        let text = ink::wrapped(&shown, room, |line| letters.width(line));
         // in the middle the margins do not count
         let place = |side: i8, axis: usize| match side {
             ..0 => inner[axis],
