@@ -317,17 +317,28 @@ impl Remark {
         self
     }
 
-    /// The point in a few words, with where it is worst.
+    /// The point in a few words, with where it is worst: "narrowest gap between nets: 0.01 mm at U11.1 (SCL, SDA)".
     fn short(&self) -> String {
-        let mut letters = self.title.chars();
-        let title = letters.next().map_or_else(String::new, |first| first.to_lowercase().chain(letters).collect());
+        // "Pads under the head of a screw: 2" needs no number here
+        let is_count = |tail: &str| tail.chars().all(|c| c.is_ascii_digit());
+        let title = self.title.rsplit_once(": ").filter(|(_, tail)| is_count(tail)).map_or(self.title.as_str(), |(head, _)| head);
+        let mut letters = title.chars();
         // names of layers and parts keep their capitals
-        let title = if self.title.chars().nth(1).is_some_and(char::is_uppercase) { self.title.clone() } else { title };
+        let is_name = title.chars().nth(1).is_some_and(char::is_uppercase);
+        let small = letters.next().map_or_else(String::new, |first| first.to_lowercase().chain(letters).collect());
+        let title = if is_name { title.to_owned() } else { small };
         let names = self.places.first().map(|place| if place.parts.is_empty() { &place.nets } else { &place.parts });
-        match names.filter(|names| !names.is_empty() && !names.iter().any(|name| self.title.contains(name.as_str()))) {
-            Some(names) => format!("{title} at {}", names.join(" and ")),
-            None => title,
-        }
+        let Some(names) = names.filter(|names| !names.is_empty() && !names.iter().any(|name| self.title.contains(name.as_str())))
+        else {
+            return title;
+        };
+        let nets = self
+            .places
+            .first()
+            .filter(|place| !place.parts.is_empty() && place.nets.len() == 2)
+            .map(|place| place.nets.join(", "));
+        let nets = nets.map_or_else(String::new, |nets| format!(" ({nets})"));
+        format!("{title} at {}{nets}", names.join(" and "))
     }
 
     /// `places` with the worst first.

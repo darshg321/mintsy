@@ -159,9 +159,8 @@ fn members(numbers: &Numbers, net: NetId, volts: f64) -> Option<Vec<Placed>> {
         };
         placed.push(Placed { supply: pad, ground, member });
     }
-    let is_complete =
-        [is_capacitor as fn(&Member) -> bool, is_load].iter().all(|kind| placed.iter().any(|own| kind(&own.member)));
-    is_complete.then(|| nearest(layout, placed))
+    // a supply without any capacitor is the worst of all, so it is looked at too
+    placed.iter().any(|own| is_load(&own.member)).then(|| nearest(layout, placed))
 }
 
 fn is_load(member: &Member) -> bool {

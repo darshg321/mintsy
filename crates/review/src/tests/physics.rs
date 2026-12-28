@@ -193,6 +193,13 @@ fn a_supply_dips_without_a_capacitor_near() {
     // the worse verdict comes first
     assert!(near > far && small < large, "{near:?} {small} %, {far:?} {large} %");
     assert!(large > 5.0 && far <= Verdict::Minor, "{large} %: 50 mm of thin trace have about 30 nH");
+    let none = see(&(ground()
+        + &part("J1", "Connector:X", (5.0, 10.0), &["+5V", "GND"])
+        + &part("U1", "Package:Q", (60.0, 10.0), &["+5V", "GND", "A"])
+        + &line("+5V", (5.0, 10.0), (60.0, 10.0), 0.3)
+        + &down(5.0, 11.0)
+        + &down(60.0, 11.0)));
+    assert!(share(&none).1 > 0.0, "a supply without capacitors is judged as well");
     let (_, tiny) = share(&fed(2.0, 1e-9));
     assert!(tiny > small, "a nanofarad holds nothing for long: {tiny} against {small}");
 }
