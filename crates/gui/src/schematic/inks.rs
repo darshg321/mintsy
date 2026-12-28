@@ -6,19 +6,19 @@ use kicad::sheets::Role;
 
 /// What a theme may say about sheets: the name in its file, and the hue without it, on a light and on a dark ground.
 const HUES: [(&str, u32, u32); 13] = [
-    ("wire", 0x00_8a_00, 0x62_c0_70),
-    ("bus", 0x00_00_9a, 0x7c_9c_f2),
-    ("symbol", 0x84_00_00, 0xd4_90_7a),
-    ("fill", 0xff_ff_c2, 0x2c_30_2d),
-    ("name", 0x00_64_64, 0x80_c8_c8),
-    ("number", 0xa9_00_00, 0xd8_82_82),
-    ("label", 0x0f_0f_0f, 0xe4_e4_e4),
-    ("global", 0x84_00_00, 0xe0_9a_80),
-    ("sheet", 0x72_56_00, 0xd8_b4_5c),
-    ("field", 0x84_00_84, 0xc8_98_d4),
-    ("note", 0x00_00_c2, 0x8c_a6_f0),
-    ("not_fitted", 0xdc_09_0d, 0xe0_60_60),
-    ("pick", 0xc0_30_90, 0x7c_d8_f5),
+    ("wire", 0x008a00, 0x62c070),
+    ("bus", 0x00009a, 0x7c9cf2),
+    ("symbol", 0x840000, 0xd4907a),
+    ("fill", 0xffffc2, 0x2c302d),
+    ("name", 0x006464, 0x80c8c8),
+    ("number", 0xa90000, 0xd88282),
+    ("label", 0x0f0f0f, 0xe4e4e4),
+    ("global", 0x840000, 0xe09a80),
+    ("sheet", 0x725600, 0xd8b45c),
+    ("field", 0x840084, 0xc898d4),
+    ("note", 0x0000c2, 0x8ca6f0),
+    ("not_fitted", 0xdc090d, 0xe06060),
+    ("pick", 0xc03090, 0x7cd8f5),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -124,6 +124,10 @@ impl Inks {
             value: against(mix(dim, ink, 0.5), &grounds, READABLE),
             wrong: against(warning, &grounds, READABLE),
         })
+    }
+
+    pub fn is_dark(&self) -> bool {
+        light(self.paper) < 0.18
     }
 
     /// The colour of something, or the one its file gives it, made to stand out if it is a line on another ground than it was made for.

@@ -13,7 +13,7 @@ mod spots;
 mod symbols;
 
 pub use picture::Picture;
-pub use spots::{NetSpot, PartSpot};
+pub use spots::{LONG, NetSpot, PartSpot};
 
 use crate::font;
 use crate::geometry::Point;
