@@ -678,11 +678,14 @@ The owner, Dec 28: "once its done also make it easy to install on linux". The la
   the projects, which the user has put where they are.
 - **What is in it:** `boardsim`, `boardsim-gui`, the library with all modules ready built, the menu entry with icon and file type, shell completions, licences of
   everything used. The datasheets are not in it (size, copyright): `parts fetch` gets the one that is asked for.
-- **Virtual USB** is set up by the `.deb` (udev rule and module loading, the same text as `setup usb`); the archive prints it, as today. The installer says in one line what it allows.
+- **Virtual USB** works with the `.deb` for whoever sits at the computer, see "Other programs see a real board"; the archive prints the setup, as today.
 - **Own parts with code** need Rust; the sources of the interface come along, and `parts build` says what is missing.
 - **Old systems:** built against an old enough glibc (the one of Ubuntu 22.04), graphics through what the system has, X11 and Wayland.
 - **Updates:** a new version keeps projects and own parts; formats carry a version and are converted, with the old file kept.
-- Checked in clean containers or virtual machines of at least three distributions: install, open the example, run a board, remove.
+- Checked in clean virtual machines of five distributions: install, run a board, the app with Wayland and X11, USB, sleep, a newer version, remove.
+- How: `tools/release.sh` builds both in a closed-off Ubuntu 22.04 (`tools/build-root.sh`, `bwrap`, no root, no network), the same bytes for the same commit;
+  `tools/linux/` has what belongs to a desktop, `tools/linux/make.sh` puts it together, `tools/test-release.sh` tries it in `qemu`. The version stands in `Cargo.toml` only.
+  KiCad keeps its files: boardsim offers itself for `.kicad_pro`, but in an entry of its own (`run-in-boardsim.desktop`) that comes after KiCad's.
 - Nothing is uploaded or published without the owner's word.
 
 ### Datasheets
@@ -748,6 +751,16 @@ While a board runs, its USB devices exist for the whole computer: they appear in
 program can use them, a browser included. The kernel's own virtual USB port (`vhci-hcd`, USB/IP) does this. It needs one setup by the
 owner as root, which the program prints and never runs itself; afterwards it works as a normal user. `exec` stays for closed-off runs
 and for machines without the setup.
+
+- They come by themselves when the board runs (`control/src/plugged.rs`; setting `simulation.usb`, `load --no_usb`). What would act on the person at the computer by
+  itself stays out until `usb connect`: input devices, disks, network adapters (`usb/src/acts.rs`, by the classes in the configuration, asked before the kernel
+  sees the device). The simulated computer has these meanwhile. Nothing is said when there is no device or no setup.
+- Before the computer sleeps they leave, because the driver of the port would keep it awake, and afterwards they come back. A watchdog on a thread of its own
+  (`usb/src/watchdog.rs`) closes the lines of a board that hangs; those of one that dies close by themselves.
+- The thread that answers the kernel must never wait for the kernel: no file of a device in `/dev` is opened there, and nothing in `/sys` is read that takes the lock of the
+  device (`uevent` does on some kernels, and then the USB of the whole computer stands still).
+- With the `.deb`, whoever sits at the computer needs no setup: polkit lets him start `/usr/lib/boardsim/plug-in` as root, twenty lines that load the driver and hand
+  it a socket, and udev gives him the devices (`uaccess`). Nobody has to be put into a group or to log in again. Over ssh the setup is needed.
 
 ### The app
 
