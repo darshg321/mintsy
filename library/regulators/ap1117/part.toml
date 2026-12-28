@@ -22,7 +22,7 @@ dropout = { value = 1.2, page = 4, source = "electrical characteristics, at 0.8 
 vin_min = { value = 1.5, page = 2, source = "it has no lockout", quote = "This pin must always be 1.3V higher than VOUT", derived = "follows its input less the dropout; below that it gives nothing useful" }
 vin_max = { value = 18.0, page = 3, source = "absolute maximum ratings", quote = "VIN DC Supply Voltage -0.3 to +18 V" }
 vin_abs = { value = 18.0, page = 3, source = "absolute maximum ratings", quote = "VIN DC Supply Voltage -0.3 to +18 V" }
-amps_max = { value = 1.1, page = 4, source = "electrical characteristics, current limit, lowest", quote = "Current Limit (VIN-VOUT) = 5V 1. 1" }
+amps_max = { value = 1.1, page = 4, source = "electrical characteristics, current limit, lowest", quote = "Current Limit (VIN-VOUT) = 5V 1. 1", derived = "1.1 A, printed with a blank in it" }
 
 [[package]]
 footprint = ["*SOT-223*", "*SOT223*", "*SOT-89*", "*TO-252*"]
