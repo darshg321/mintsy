@@ -187,15 +187,31 @@ pub fn text(part: &Unknown, model: Option<Wanted>) -> String {
     line(format_args!("sha256 = \"\"                              # `parts fetch` writes it"));
 
     line(format_args!("\n[rules]"));
-    for figure in needs {
+    let is_logic = needs.contains(&"cells");
+    let figures: Vec<&str> = if is_logic { vec!["supply", "input_max", "levels", "ohms"] } else { needs.to_vec() };
+    for figure in &figures {
         line(format_args!("{figure} = {{ value = \"?\", page = 0, source = \"?\", quote = \"?\" }}"));
     }
-    if needs.is_empty() {
+    if figures.is_empty() {
         line(format_args!(
             "# supply = {{ value = [1.8, 5.5], page = 4, source = \"table 6.3\", quote = \"Supply voltage ... 1.8 3.3 5.5 V\" }}"
         ));
     }
 
+    if is_logic {
+        line(format_args!(
+            "\n# The function table; `parts guide entry` explains the letters. One [[cell]] for each kind of gate in the chip."
+        ));
+        line(format_args!("[[cell]]"));
+        line(format_args!(
+            "in = [\"?\"]                               # [\"1A\", \"1B\"], or [\"#A\", \"#B\"] with units = \"1234\""
+        ));
+        line(format_args!("out = [\"?\"]                              # [\"1Y\"]"));
+        line(format_args!("rows = [\"?\"]                             # [\"HH:L\", \"LX:H\", \"XL:H\"]"));
+        line(format_args!("page = 0"));
+        line(format_args!("source = \"\""));
+        line(format_args!("quote = \"?\""));
+    }
     line(format_args!(
         "\n# From the symbol. The chip obeys this, whatever a symbol says, so compare it with the pinout of the datasheet."
     ));

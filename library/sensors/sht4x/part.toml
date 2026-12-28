@@ -4,7 +4,8 @@ manufacturer = "Sensirion"
 parts = ["SHT40-AD1B-R2", "SHT40-BD1B-R2", "SHT40-CD1B-R3", "SHT41-AD1B-R2", "SHT43-AD1B-R2", "SHT45-AD1B-R2", "SHT40", "SHT41", "SHT45"]
 lcsc = ["C2848306", "C2909890", "C7461861", "C5221601"]
 status = "tested"
-leaves_out = "accuracy limits, response time, creep, how fast the heater warms the chip"
+checked = "2026-12-28, by agent facts-a"
+leaves_out = "accuracy limits, response time, creep, how fast the heater warms the chip, that the heater may be on for a tenth of the time only"
 model = "SHT4x"
 
 [[datasheet]]
@@ -18,36 +19,39 @@ GND = ["VSS"]
 EP = ["5"]
 
 [rules]
-supply = { value = [1.08, 3.6], source = "table 4" }
-supply_max = { value = 3.9, source = "table 6 rates pins at VDD + 0.3 V only; 0.3 V above the operating range" }
-signal_headroom = { value = 0.3, source = "table 6" }
-input_levels = { value = [0.3, 0.7], source = "table 4: VIL and VIH as shares of VDD" }
-i2c_addresses = { value = [68], source = "table 11: the A in SHT4x-AD1B" }
-start_up_us = { value = 300, source = "table 5, power-up time, typical" }
-measure_us = { value = [6900, 3700, 1300], source = "table 5, high, medium and low repeatability, typical" }
-measure_max_us = { value = [8300, 4500, 1600], source = "table 5, high, medium and low repeatability, maximum" }
-heater_us = { value = [1000000, 100000], source = "table 5, long and short pulse, typical" }
-heater_shares = { value = [[3.3, 1.0]], source = "table 8: power values hold for 3.3 V" }
-thermal_resistance = { value = 357, source = "table 10, junction to ambient, heater on, die pad not soldered" }
-temperature_repeatability = { value = [0.04, 0.07, 0.1], source = "table 2, three standard deviations" }
-humidity_repeatability = { value = [0.08, 0.15, 0.25], source = "table 1, three standard deviations" }
-idle_ua = { value = 0.08, page = 1, source = "features", quote = "Idle current: 80 nA" }
+supply = { value = [1.08, 3.6], page = 9, source = "table 4", quote = "Supply voltage VDD 1.08 3.3 3.6 V" }
+supply_max = { value = 3.9, source = "not in the datasheet: table 6 rates pins at VDD + 0.3 V only; 0.3 V above the operating range" }
+signal_headroom = { value = 0.3, page = 10, source = "table 6", quote = "Max. voltage on any pin VSS −0.3 V … VDD +0.3 V" }
+input_levels = { value = [0.3, 0.7], page = 9, source = "table 4: VIL and VIH as shares of VDD", quote = ["Low level input 0.3* VIL - 0 - V - voltage VDD", "High level input 0.7* VIH - - VDD V - voltage VDD"] }
+i2c_addresses = { value = [68], page = 22, source = "table 11: the A in SHT4x-AD1B", quote = "SHT40-AD1B-R2 3.000.465 base RH&T acc., 0x44 I2C addr.", derived = "44 hex = 68" }
+start_up_us = { value = 300, page = 10, source = "table 5, power-up time, typical", quote = "Power-up time tPU - 0.3 1 ms" }
+measure_us = { value = [6900, 3700, 1300], page = 10, source = "table 5, high, medium and low repeatability, typical", quote = ["tMEAS,h - 6.9 8.3 ms", "tMEAS,m - 3.7 4.5 ms", "tMEAS,l - 1.3 1.6 ms"] }
+measure_max_us = { value = [8300, 4500, 1600], page = 10, source = "table 5, high, medium and low repeatability, maximum", quote = ["tMEAS,h - 6.9 8.3 ms", "tMEAS,m - 3.7 4.5 ms", "tMEAS,l - 1.3 1.6 ms"] }
+heater_us = { value = [1000000, 100000], page = 10, source = "table 5, long and short pulse, typical", quote = ["Long pulse 0.9 1 1.1 s", "Short pulse 0.09 0.1 0.11 s"] }
+heater_shares = { value = [[3.3, 1.0]], page = 13, source = "table 9: the powers hold for 3.3 V, and there is no other point", quote = "Heater Power (typical for VDD=3.3V) 0 (=off), 20, 110, 200 mW", derived = "all of the nominal power at 3.3 V" }
+thermal_resistance = { value = 357, page = 17, source = "table 10, junction to ambient, heater on, die pad not soldered", quote = "ambient thermal 246 308 297 357" }
+temperature_repeatability = { value = [0.04, 0.07, 0.1], page = 6, source = "table 2, three standard deviations", quote = ["high 0.04 °C", "medium 0.07 °C", "low 0.1 °C"] }
+humidity_repeatability = { value = [0.08, 0.15, 0.25], page = 4, source = "table 1, three standard deviations", quote = ["high 0.08 %RH", "medium 0.15 %RH", "low 0.25 %RH"] }
+idle_ua = { value = 0.08, page = 9, source = "table 4, at 25 C, typical", quote = "- 0.08 1.0 At 25 °C Idle state µA" }
 measure_ua = { value = 320, page = 9, source = "table 4, while measuring, typical", quote = "Measurement - 320 500 µA" }
 heater_ua = { value = 60000, page = 9, source = "table 4, heater at 200 mW, typical; 110 mW take 33 mA and 20 mW 6 mA", quote = "60 100 mA" }
 
 [[package]]
 footprint = ["*DFN-4*", "*SENSOR-SMD_4P*"]
+page = 17
+source = "section 5.4"
+quote = ["1 SDA", "2 SCL", "3 VDD", "4 VSS"]
 pads = { 1 = "SDA", 2 = "SCL", 3 = "VDD", 4 = "GND" }
 
 [[match]]
 when = [{ id = ["SHT40-BD1*", "SHT41-BD1*", "SHT43-BD1*", "SHT45-BD1*"] }]
 [match.rules]
-i2c_addresses = { value = [69], source = "table 11: the B in SHT4x-BD1B" }
+i2c_addresses = { value = [69], page = 22, source = "table 11: the B in SHT4x-BD1B", quote = "SHT40-BD1B-R2 3.000.492 base RH&T acc., 0x45 I2C addr.", derived = "45 hex = 69" }
 
 [[match]]
 when = [{ id = ["SHT40-CD1*", "SHT41-CD1*", "SHT43-CD1*", "SHT45-CD1*"] }]
 [match.rules]
-i2c_addresses = { value = [70], source = "table 11: the C in SHT4x-CD1B" }
+i2c_addresses = { value = [70], page = 22, source = "table 11: the C in SHT4x-CD1B", quote = "SHT40-CD1B-R3 3.000.691 base RH&T acc., 0x46 I2C addr.", derived = "46 hex = 70" }
 
 [[match]]
 when = [{ id = ["SHT40-AD1*", "SHT41-AD1*", "SHT43-AD1*", "SHT45-AD1*", "SHT40", "SHT41", "SHT43", "SHT45", "SHT4x"] }]

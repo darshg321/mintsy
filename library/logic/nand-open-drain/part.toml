@@ -2,6 +2,7 @@ name = "NAND gates with open-drain outputs"
 description = "74x03, 74x38, 2G38"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random"
 model = "Logic"
 by_pad = true
@@ -16,7 +17,15 @@ title = "SDLS105 (SN74LS38)"
 url = "https://www.ti.com/lit/ds/symlink/sn74ls38.pdf"
 sha256 = "d9f437af1d36e42983e726b3fa393797d039ad42545948ad1fb10f00a20259be"
 
+[[datasheet]]
+title = "SCES554 (SN74LVC2G38)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc2g38.pdf"
+sha256 = "17853e90211b52a5904e801ba3faaefd64d3f5be8a236c8028244e5d10ea4bf2"
+
 [[cell]]
+page = 10
+source = "function table"
+quote = ["H H L", "L X Z", "X L Z"]
 units = "1234"
 in = ["#A", "#B"]
 out = ["#Y"]
@@ -27,6 +36,9 @@ when = [{ logic = ["03", "38"] }]
 
 [[match.package]]
 footprint = ["*"]
+page = 3
+source = "pin functions"
+quote = ["1A 1", "1B 2", "1Y 3", "2A 4", "2B 5", "2Y 6", "GND 7", "3Y 8", "9 3A", "10 3B", "11 4Y", "12 4A", "13 4B", "14 VCC"]
 pads = { 1 = "1A", 2 = "1B", 3 = "1Y", 4 = "2A", 5 = "2B", 6 = "2Y", 7 = "GND", 8 = "3Y", 9 = "3A", 10 = "3B", 11 = "4Y", 12 = "4A", 13 = "4B", 14 = "VCC" }
 
 [[match]]
@@ -34,4 +46,8 @@ when = [{ logic = ["2G38"], pins = 8 }]
 
 [[match.package]]
 footprint = ["", "*SOP-8*", "*SOP8*", "*SM8*", "*SSOP*", "*DCT*", "*DCU*"]
+datasheet = "SCES554 (SN74LVC2G38)"
+page = 1
+source = "pin functions"
+quote = ["1A 1", "1B 2", "2Y 3", "GND 4", "5 2A", "6 2B", "7 1Y", "8 VCC"]
 pads = { 1 = "1A", 2 = "1B", 3 = "2Y", 4 = "GND", 5 = "2A", 6 = "2B", 7 = "1Y", 8 = "VCC" }

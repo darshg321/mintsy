@@ -17,13 +17,16 @@ const SHORT_OHMS: f64 = 100.0;
 struct Sheet {
     lockout: f64,
     lockout_hysteresis: f64,
-    /// The supply must be this far above the cell.
+    /// The supply must be this far above the cell to start, and this far to go on.
     detect: f64,
+    detect_stop: f64,
     input_max: f64,
     volts: f64,
     fast_from: f64,
     /// Charge current times the resistor at `PROG`.
     charge_factor: f64,
+    /// A resistor from here on switches it off, as an open pin does. Infinite if the data sheet names none.
+    program_off: f64,
     /// Highest current that it is made for.
     amps_max: f64,
     /// Shares of the charge current: into an empty cell, and at which a cell counts as full.
@@ -72,10 +75,12 @@ impl LinearCharger {
             lockout: number("vin_min"),
             lockout_hysteresis: number("lockout_hysteresis"),
             detect: number("detect_volts"),
+            detect_stop: number("detect_stop"),
             input_max: number("input_max"),
             volts: number("volts"),
             fast_from: number("fast_from"),
             charge_factor: number("charge_factor"),
+            program_off: figures.value("program_off").and_then(Value::as_f64).unwrap_or(f64::INFINITY),
             amps_max: number("amps_max"),
             precharge_share: number("precharge_share"),
             done_share: number("done_share"),
@@ -109,7 +114,7 @@ impl LinearCharger {
         let [input, battery] = Self::volts(ctx, pins);
         let sheet = &self.sheet;
         let good = if self.good {
-            input > sheet.lockout - sheet.lockout_hysteresis && input > battery
+            input > sheet.lockout - sheet.lockout_hysteresis && input > battery + sheet.detect_stop
         } else {
             input > sheet.lockout && input > battery + sheet.detect
         };
@@ -129,7 +134,7 @@ impl LinearCharger {
 
     fn is_allowed(&self, ctx: &Ctx, pins: &Pins) -> bool {
         let enabled = pins.enable.is_none_or(|pin| ctx.level(pin) == Level::High);
-        self.good && enabled && self.resistor.is_some_and(|ohms| ohms.is_finite() && ohms > SHORT_OHMS)
+        self.good && enabled && self.resistor.is_some_and(|ohms| ohms < self.sheet.program_off && ohms > SHORT_OHMS)
     }
     /// The cell is too hot or too cold. A sense pin at ground switches the question off.
     fn is_paused(&self, ctx: &Ctx, pins: &Pins) -> bool {
@@ -263,8 +268,12 @@ impl LinearCharger {
         let ohms = self.resistor.unwrap_or(f64::INFINITY);
         let label = pins.program.map_or_else(|| format!("{name} pin PROG"), |pin| ctx.pin_label(pin));
         let amps = self.sheet.charge_factor / ohms.max(1.0);
-        if !ohms.is_finite() || ohms < SHORT_OHMS {
-            let fault = if ohms.is_finite() { "is shorted to ground" } else { "has no resistor to ground" };
+        if ohms >= self.sheet.program_off || ohms < SHORT_OHMS {
+            let fault = match ohms {
+                ohms if ohms < SHORT_OHMS => "is shorted to ground",
+                f64::INFINITY => "has no resistor to ground",
+                _ => "has so much resistance to ground that it counts as open",
+            };
             ctx.report(Severity::Error, Kind::Power, &[&name, "PROG"], || {
                 format!("{label} {fault}: {name} never charges the battery")
             });

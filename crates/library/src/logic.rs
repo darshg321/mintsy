@@ -7,8 +7,8 @@ use crate::pattern::Captures;
 /// Families are entries of their own in `library/logic/families/`. A name must be listed here to be recognised. "TTL"
 /// stands for the original parts without letters, "4000" for the CD4000 series.
 pub const FAMILIES: &[&str] = &[
-    "TTL", "LS", "ALS", "F", "HC", "HCT", "AHC", "AHCT", "AC", "ACT", "LV", "LVC", "LVC1G", "LVCH", "LVTH", "AUP", "AXC", "LXCH",
-    "4000",
+    "TTL", "LS", "ALS", "F", "HC", "HCT", "AHC", "AHCT", "AC", "ACT", "LV", "LVC", "LVC1G", "LVCH", "LVTH", "AUP", "AVC", "AXC",
+    "LXCH", "4000",
 ];
 
 /// True for any of `functions`, with the family and function as params, and what to call the chip.
@@ -150,6 +150,7 @@ mod tests {
             ("SN74LVCH16T245DGG", "LVCH", "16T245"),
             ("SN74LXCH8T245PWR", "LXCH", "8T245"),
             ("SN74AXC8T245_UQFN", "AXC", "8T245"),
+            ("SN74AVC4T245PWR", "AVC", "4T245"),
             ("74HC00TPW", "HC", "00"),
             ("7400", "TTL", "00"),
             ("CD4051BE", "4000", "4051"),

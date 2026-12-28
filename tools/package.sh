@@ -26,6 +26,8 @@ home=$(pwd)
 export BOARDSIM_PACKED=1 CARGO_TARGET_DIR="$home/target/package"
 RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$home=boardsim --remap-path-prefix=$folder=boardsim"
 export RUSTFLAGS="$RUSTFLAGS --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo"
+# the lines of the sources are for whoever develops it; they make the programs four times as large
+export "CARGO_PROFILE_$(echo "$profile" | tr 'a-z-' 'A-Z_')_STRIP=debuginfo"
 gui=''
 [ ! -d crates/gui ] || gui="-p gui"
 # shellcheck disable=SC2086

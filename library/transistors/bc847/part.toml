@@ -3,23 +3,54 @@ description = "100 mA NPN transistors, SOT-23"
 manufacturer = "onsemi"
 parts = ["BC847BLT1G", "BC848CLT1G"]
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "amplification of small signals, switching times, temperature"
 model = "Npn"
+functions = { B = ["BASE"], C = ["COLLECTOR"], E = ["EMITTER"] }
 
 [[datasheet]]
 title = "BC846ALT1-D"
 url = "https://www.onsemi.com/pdf/datasheet/bc846alt1-d.pdf"
 sha256 = "7d9d514a42e72999595ccdaeb047295611cb0651566b8a34104b25361e770d7d"
 
+[[datasheet]]
+title = "BC846AWT1-D"
+url = "https://www.onsemi.com/pdf/datasheet/bc846awt1-d.pdf"
+sha256 = "24931a0701808116d9a6caa85437d5f62dea6f1dd0d528efd1f1d4a88b0c56e5"
+
 [rules]
-gain = { value = 110, source = "electrical characteristics, minimum DC current gain near the rated current" }
-vbe = { value = 0.65, source = "electrical characteristics, base-emitter voltage" }
-ohms_on = { value = 6.0, source = "electrical characteristics, saturation voltage by its current" }
-amps_max = { value = 0.1, source = "maximum ratings, continuous collector current" }
+gain = { value = 110, page = 2, source = "on characteristics, minimum at 2 mA, group A", quote = "(IC = 2.0 mA, VCE = 5.0 V) BC846A, BC847A, BC848A 110 180 220" }
+vbe = { value = 0.66, page = 2, source = "on characteristics, typical at 2 mA", quote = "Base - Emitter Voltage (IC = 2.0 mA, VCE = 5.0 V) VBE(on) 580 660 700 mV" }
+ohms_on = { value = 6.0, page = 2, source = "on characteristics, saturation voltage", quote = "(IC = 100 mA, IB = 5.0 mA) - - 0.6", derived = "0.6 V / 100 mA = 6 ohms" }
+amps_max = { value = 0.1, page = 1, source = "maximum ratings", quote = "Collector Current - Continuous IC 100 mAdc" }
 
 [[package]]
-footprint = ["*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*", "*SOT-323*"]
+footprint = ["*SOT-23", "*SOT-23_*", "*SOT-23-3*", "*SOT23", "*SOT23-3*"]
+page = 1
+source = "SOT-23, case 318, style 6"
+quote = ["COLLECTOR 3", "1 BASE", "2 EMITTER"]
 pads = { 1 = "B", 2 = "E", 3 = "C" }
 
+[[package]]
+footprint = ["*SOT-323*", "*SC-70*"]
+datasheet = "BC846AWT1-D"
+page = 1
+source = "SC-70/SOT-323"
+quote = ["COLLECTOR 3", "BASE", "2 EMITTER"]
+pads = { 1 = "B", 2 = "E", 3 = "C" }
+
+[[match]]
+when = [{ id = ["BC846B*", "BC847B*", "BC848B*"], pins = 3 }]
+
+[match.rules]
+gain = { value = 200, page = 2, source = "on characteristics, minimum at 2 mA, group B", quote = "BC846B, BC847B, BC848B, 200 290 450" }
+
+[[match]]
+when = [{ id = ["BC846C*", "BC847C*", "BC848C*"], pins = 3 }]
+
+[match.rules]
+gain = { value = 420, page = 2, source = "on characteristics, minimum at 2 mA, group C", quote = "BC846C, BC847C, BC848C, BC849C, BC850C 420 520 800" }
+
+# without a letter it may be the weakest group
 [[match]]
 when = [{ id = ["BC846*", "BC847*", "BC848*"], pins = 3 }]

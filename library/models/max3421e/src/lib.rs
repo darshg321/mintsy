@@ -15,6 +15,9 @@ use transfer::{Buffers, Kind, Toggles};
 /// Switchable resistors in the transceiver, data sheet, pin description of D+ and D-.
 const PULL_DOWN: f64 = 15e3;
 const PULL_UP: f64 = 1.5e3;
+/// At GPIN0 to GPIN7 to VL, and at VBCOMP to ground: data sheet, electrical characteristics, RGPIN and RIN.
+const INPUT_PULL_UP: f64 = 20e3;
+const VBUS_PULL_DOWN: f64 = 100e3;
 /// USB 2.0, 7.1.1: a driver holds a line with 28 to 44 ohm.
 const LINE_OHMS: f64 = 40.0;
 /// "BUSRST", "SIGRSM", "CONDETIRQ" and "SUSDNIRQ".
@@ -48,7 +51,9 @@ struct Sheet {
     spi_max_hz: u32,
     crystal_hz: f64,
     oscillator_start: Ns,
+    /// Of the comparator at VBCOMP, and the distance between its two levels.
     vbus_threshold: f64,
+    vbus_hysteresis: f64,
     revision: u8,
     supply_amps: f64,
 }
@@ -66,6 +71,7 @@ impl Sheet {
             crystal_hz: figures.number("crystal_hz"),
             oscillator_start: figures.micros("oscillator_start_us"),
             vbus_threshold: figures.number("vbus_threshold"),
+            vbus_hysteresis: figures.number("vbus_hysteresis"),
             revision: figures.number("revision") as u8,
             supply_amps: figures.number("supply_amps"),
         }
@@ -153,9 +159,11 @@ impl Max3421e {
         self.registers[MODE] & HOST != 0
     }
 
-    /// Programming guide, "Resets": the power-on reset clears everything, the others leave what the SPI clock runs.
+    /// Programming guide, "Resets": the power-on reset clears everything, the others leave what the SPI clock runs. Of
+    /// MODE that is the two pull-downs; the chip is a peripheral afterwards.
     fn clear(&mut self, power_on: bool) {
-        let kept = [USBCTL, PINCTL, IOPINS1, IOPINS2].map(|register| (register, self.registers[register]));
+        let kept = [(USBCTL, 0xFF), (PINCTL, 0x1F), (IOPINS1, 0x0F), (IOPINS2, 0x0F), (MODE, DPPULLDN | DMPULLDN)]
+            .map(|(register, bits)| (register, self.registers[register] & bits));
         self.registers = [0; 32];
         if !power_on {
             for (register, value) in kept {
@@ -345,6 +353,12 @@ impl Max3421e {
             }
             MODE => {
                 let before = std::mem::replace(&mut self.registers[MODE], value);
+                if before & HOST == 0 && value & HOST != 0 {
+                    // "Changing the MODE Bit": of these two only the bits for VBUS live on
+                    for register in [USBIRQ, USBIEN] {
+                        self.registers[register] &= VBUSIRQ | NOVBUSIRQ;
+                    }
+                }
                 if (before ^ value) & (SOFKAENAB | HOST) != 0 {
                     self.start_frames(ctx);
                 }
@@ -389,9 +403,7 @@ impl Max3421e {
         if value & SAMPLEBUS != 0 {
             self.sample_bus(ctx);
         }
-        if value & FRMRST != 0 {
-            self.start_frames(ctx);
-        }
+        // FRMRST only clears the frame number, "thus ensuring a steady stream of SOF packets every millisecond"
     }
     fn end_reset(&mut self, ctx: &mut Ctx) {
         self.registers[HCTL] &= !BUSRST;
@@ -502,10 +514,12 @@ impl Part for Max3421e {
             ctx.set_thresholds(pin, 0.8, 2.0); // USB levels
         }
         if let Some(vbus) = self.vbus {
-            ctx.set_thresholds(vbus, self.sheet.vbus_threshold - 0.1, self.sheet.vbus_threshold + 0.1);
+            let half = self.sheet.vbus_hysteresis / 2.0;
+            ctx.set_thresholds(vbus, self.sheet.vbus_threshold - half, self.sheet.vbus_threshold + half);
+            ctx.drive(vbus, 0.0, VBUS_PULL_DOWN);
         }
         for pin in self.inputs.into_iter().flatten() {
-            ctx.drive(pin, vl, 50e3); // internal pull-up
+            ctx.drive(pin, vl, INPUT_PULL_UP);
         }
         self.held = self.reset.is_some_and(|pin| ctx.level(pin) == Level::Low);
         self.clear(true);

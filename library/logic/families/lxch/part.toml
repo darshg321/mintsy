@@ -3,6 +3,7 @@ description = "Levels and drive of the LXCH family"
 family = "LXCH"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current"
 
 [[datasheet]]
@@ -11,8 +12,8 @@ url = "https://www.ti.com/lit/ds/symlink/sn74lxch8t245.pdf"
 sha256 = "04655ea5d68d79cfad1546a712e860a3a757241ddc81332ca9a3eec54917162a"
 
 [rules]
-supply = { value = [1.1, 5.5], source = "Recommended Operating Conditions" }
-levels = { value = [{ from = 0, share = [0.24, 0.68] }], source = "Recommended Operating Conditions: highest low and lowest high input from a supply of `from` volts, in volts or as a share of the supply" }
-ohms = { value = 20, source = "VOL and VOH at the rated current, as a resistance" }
-input_max = { value = 6.5, source = "absolute maximum ratings, whatever the supply is" }
-open_input = { value = "hold", source = "bus hold: an open input keeps its last level" }
+supply = { value = [1.1, 5.5], page = 5, source = "Recommended Operating Conditions", quote = ["VCCA Supply voltage A 1.1 5.5 V", "VCCB Supply voltage B 1.1 5.5 V"] }
+levels = { value = [{ from = 0, share = [0.2, 0.8] }, { from = 1.4, share = [0.35, 0.65] }, { from = 2.3, volts = [0.7, 1.7] }, { from = 3.0, volts = [0.8, 2.0] }, { from = 4.5, share = [0.3, 0.7] }], page = 5, source = "Recommended Operating Conditions: highest low and lowest high input from a supply of `from` volts, in volts or as a share of the supply, data inputs", quote = ["VCCI = 1.1 V - 1.3 V VCCI x 0.8", "VCCI = 1.4 V - 1.95 V VCCI x 0.65", "VCCI = 2.3 V - 2.7 V 1.7", "VCCI = 3.0 V - 3.6 V 2", "VCCI = 4.5 V - 5.5 V VCCI x 0.7", "VCCI = 1.1 V - 1.3 V VCCI x 0.2", "VCCI = 1.4 V - 1.95 V VCCI x 0.35", "VCCI = 2.3 V - 2.7 V 0.7", "VCCI = 3.0 V - 3.6 V 0.8", "VCCI = 4.5 V - 5.5 V VCCI x 0.3"] }
+ohms = { value = 23, page = 6, source = "VOL at most at 24 mA, as a resistance", quote = "IOL = 24 mA 3 V 3 V 0.55 0.55", derived = "0.55 V / 24 mA = 23 ohms" }
+input_max = { value = 6.5, page = 4, source = "absolute maximum ratings, whatever the supply is", quote = "VI Input Voltage(2) I/O Ports (B Port) –0.5 6.5 V" }
+open_input = { value = "hold", page = 6, source = "an open data input keeps its last level", quote = "Bus-hold low VI = 0.49 1.4 V 1.4 V 15 10", derived = "bus hold" }

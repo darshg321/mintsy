@@ -3,7 +3,8 @@ description = "PDM microphone for sound and ultrasound, port at the bottom"
 manufacturer = "Knowles"
 parts = ["SPH0641LU4H-1"]
 status = "tested"
-leaves_out = "frequency response, distortion near the overload point, waking up into ultrasonic mode, supply current; the modulator is of second order"
+checked = "2026-12-28, by agent facts-a"
+leaves_out = "frequency response, distortion near the overload point, waking up into ultrasonic mode, that it takes less current asleep and in low-power mode; the modulator is of second order"
 model = "PdmMic"
 
 [[datasheet]]
@@ -18,19 +19,24 @@ CLK = ["CLOCK"]
 LR = ["SELECT"]
 
 [rules]
-supply = { value = [1.62, 3.6], source = "general microphone specifications" }
-supply_max = { value = 5.0, source = "absolute maximum ratings" }
-input_levels = { value = [0.3, 0.7], source = "microphone interface specifications" }
-clock_hz = { value = [351000, 815000, 1024000, 2475000, 3072000, 4800000], source = "clock frequency range: low-power, standard performance and ultrasonic mode" }
-sleep_hz = { value = 250000, source = "clock frequency range: sleep mode" }
-sensitivity_dbfs = { value = -26, source = "standard performance mode, 94 dB SPL at 1 kHz" }
-snr_db = { value = 64.3, source = "standard performance mode" }
-dc_offset = { value = 0.0, source = "general microphone specifications, DC output" }
-wake_us = { value = 15000, source = "wake-up time, maximum" }
-start_us = { value = 0, source = "part of the wake-up time" }
+supply = { value = [1.62, 3.6], page = 2, source = "general microphone specifications", quote = "Supply Voltage VDD 1.62 - 3.6 V" }
+supply_max = { value = 5.0, page = 2, source = "absolute maximum ratings", quote = "VDD, DATA to Ground -0.3, +5.0 V" }
+input_levels = { value = [0.3, 0.7], page = 4, source = "microphone interface specifications: shares of VDD", quote = ["Logic Input Low VIL -0.3 - 0.3xVDD V", "Logic Input High VIH 0.7xVDD - 3.6 V"] }
+clock_hz = { value = [351000, 815000, 1024000, 2475000, 3072000, 4800000], page = 2, source = "clock frequency range: low-power, standard performance and ultrasonic mode", quote = ["Low-Power Mode 351 815 KHz", "Range 1.024 2.475 MHz", "Ultrasonic Mode 3.072 4.8 MHz"] }
+sleep_hz = { value = 250000, page = 2, source = "clock frequency range", quote = "Sleep Mode 0 250 KHz" }
+sensitivity_dbfs = { value = -26, page = 3, source = "standard performance mode, typical", quote = "Sensitivity1 S 94 dB SPL @ 1 kHz -27 -26 -25 dBFS" }
+snr_db = { value = 64.3, page = 3, source = "standard performance mode, typical", quote = "Signal to Noise Ratio SNR - 64.3 - dB(A)" }
+dc_offset = { value = 0.0, page = 2, source = "general microphone specifications, typical", quote = "DC Output Fullscale = ±100 - 0 - % FS" }
+wake_us = { value = 15000, page = 2, source = "general microphone specifications, maximum; no typical value", quote = "Wake-up Time fCLOCK ≥ 351 kHz - - 15 ms" }
+start_us = { value = 35000, page = 3, source = "power-up time, maximum; no typical value", quote = "Power-up Time VDD ≥ V(min) - - 50 ms", derived = "50 ms until all specifications hold, less the wake-up time of 15 ms that the model adds" }
+side_pull_down = { value = 100000, page = 9, source = "pin description, without a figure; the ohms are an assumption", quote = "2 SELECT Digital I This pin is internally pulled low", derived = "no figure given, 100k taken" }
+supply_ua = { value = 620, page = 3, source = "standard performance mode at 1.8 V and 2.4 MHz, typical", quote = "Supply Current1,2,3 IDD fCLOCK=2.4 MHz - 620 700 µA" }
 
 [[package]]
 footprint = ["*SPH0641*", "*3.5x2.65*", "*Knowles*"]
+page = 9
+source = "pin description"
+quote = ["1 DATA", "2 SELECT", "3 GROUND", "4 CLOCK", "5 VDD"]
 pads = { 1 = "DATA", 2 = "LR", 3 = "GND", 4 = "CLK", 5 = "VDD" }
 
 [[match]]

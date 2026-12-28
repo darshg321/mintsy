@@ -143,8 +143,8 @@ share a name.
 | `MAX3421E` | `VCC` `VL` `GND` `SS` `SCLK` `MOSI` `MISO` `INT` `RES` `DP` `DM` `VBCOMP` `XI` `XO` `GPIN0`.. `GPOUT0`.. `GPX` | |
 | `UsbSerial` (UART bridges, CP2102, CH340..) | `VCC` `VCCIO` `VREGIN` `VREGOUT` `V3` `VBUS` `GND` `DP` `DM` `OSCI` `OSCO` `RESET` `TXD_A` `RXD_A` `RTS_A` `CTS_A` `DTR_A` .. `_B` | `rails`, `usb_id`, `product`, `regulator_input`, `regulator_volts`, `crystal_hz`, `pin_volts_max` |
 | `Ftdi` (real USB side: UART, bit-bang, MPSSE) | supplies as `UsbSerial` and `VCORE` `VPHY` `VPLL` `REF` `PWREN` `SUSPEND`; channels by bus: `ADBUS0`..`7` `ACBUS0`..`7` `BDBUS0` .. `DDBUS7`, or `DBUS0`..`7` `CBUS0`..`4` | as `UsbSerial` and `buses`, `release`, `packet`, `fifo_bytes`, `mpsse_channels`, `control_bus`, `drive_zero` |
-| `Ldo` | `IN` `OUT` `EN` `GND` `PG` `NC` | `volts`, `dropout`, `vin_min`, `vin_max` |
-| `Buck` | `VIN` `VOUT` `SW` `FB` `EN` `GND` `DNC` | `vref`, `vin_min`, `vin_max`, `ratio_min` (Vin/Vout) |
+| `Ldo` | `IN` `OUT` `EN` `GND` `PG` `NC` | `volts`, `dropout`, `vin_min`, `vin_max`, `vin_abs` and `en_abs` (volts that destroy the pin), `amps_max`, `enable_volts` / `disable_volts` (on for sure from, off for sure up to), `en_float` (state of an open enable pin), `discharge_ohms`, `quiescent_ua` |
+| `Buck` | `VIN` `VOUT` `SW` `FB` `EN` `GND` `DNC` | `vref`, `vin_min` (starts there), `uvlo_hysteresis`, `vin_rated` (asked for), `vin_max`, `vin_abs`, `en_abs`, `fb_abs`, `ratio_min` (Vin/Vout), `duty_max`, `efficiency`, `quiescent_ua`, enable as the `Ldo`, `en_low` |
 | `Resistor` / `Capacitor` | `1` `2` | `ohms` / `farads`, `volts_max` |
 | `Ferrite` | `1` `2` | `ohms` (treat as a small resistor) |
 | `Diode` / `Led` | `A` `K` | `vf`, `amps_max` / `vf`, `color` |
@@ -184,7 +184,7 @@ Supplies, sound, cards and USB devices. *Plug* marks a plug-in module, `[key]` a
 
 | Model | Pins | Params |
 |---|---|---|
-| `Boost` | `VIN` `SW` `VOUT` `FB` `EN` `GND` `NC`; without `VOUT` the diode at `SW` leads to the output | `vref` or `volts`, `vin_min`, `vin_stop`, `vin_max`, `out_max`, `switch_amps`, `short_amps`, `pass_through`, `pass_ohms`, `efficiency` |
+| `Boost` | `VIN` `SW` `VOUT` `FB` `EN` `GND` `NC`; without `VOUT` the diode at `SW` leads to the output | `vref` or `volts`, `vin_min`, `vin_stop`, `vin_max`, `vin_abs`, `out_max`, `out_abs`, `switch_amps`, `short_amps`, `pass_through`, `pass_ohms`, `efficiency` |
 | `PowerPathCharger` | `IN` `OUT` `BAT` `GND` `TS` `CE` `EN1` `EN2` `ILIM` `ISET` `ITERM` `TMR` `TD` `SYSOFF` `PGOOD` `CHG` | figures of the BQ2407x entry |
 | `SdCard` (plug) | `VDD` `GND` `CLK` `CMD` `DAT0`..`DAT3`; SPI mode: `CMD` is DI, `DAT0` DO, `DAT3` CS | `folder` or `image`, `size_mb`, `sdsc`, `serial`, `start_us`, `read_us`, `write_us`, `[connected]`, `[save]` (image file to write) |
 | `UsbKeyboard` / `UsbMouse` / `UsbStick` (plugs) | `VBUS` `GND` `DP` `DM` `CC` | `low_speed`; `[type]` `[keys]` / `[move]` `[wheel]` `[buttons]` / `folder` or `image`, `size_mb`, `[save]`; `[connected]` |
@@ -280,7 +280,7 @@ quote = ["1- Ground/Adjust", "2- VOUT", "3- VIN"]
 pads = { 1 = "GND", 2 = "OUT", 3 = "IN", 4 = "OUT" }
 
 [[match]]                                  # one or more ways to recognise it
-when = [{ id = ["AMS1117-{volts}*"] }]     # value, symbol name or any field; {volts} becomes a param
+when = [{ id = ["AMS1117-{volts}*"] }]     # value, symbol name or any field; {volts} becomes a param; {volts<3.3} only below
 ```
 
 - **status**: `verified` = tested against its datasheet and with a real driver talking to it (the Mini-Air chips under
@@ -681,7 +681,9 @@ Every part must be checkable against its datasheet, by a person, an agent and a 
 
 boardsim reads the files themselves: `.kicad_pro`, `.kicad_sch` with its sheets, `.kicad_pcb`, of KiCad 7 and every later version. KiCad does not
 have to be installed, and nothing of the program or its normal tests calls it. The `crates/kicad` reader builds the nets from the drawing
-as KiCad does, and draws the board for the page. A file newer than the versions known is read as far as possible, with a note, never
+as KiCad does, and draws the board for the page. `kicad::draw_schematic` draws the sheets: paths and texts with
+what each of them is, for its colour, and what it belongs to (part and pad, net, sheet), with free places for voltages and currents. Letters are our own, as wide as
+KiCad's (`font.rs`). `tests/files/look` has one of everything beside what KiCad plots of it. A file newer than the versions known is read as far as possible, with a note, never
 refused for its number alone. A project may lack the schematic or the board file; what is there is used. `kicad-cli` is only a reference
 while developing: its netlist of the same project must equal ours.
 

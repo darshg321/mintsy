@@ -443,8 +443,13 @@ impl Icm456xx {
             (ACCEL_CONFIG0, 0x06),
             (GYRO_CONFIG0, 0x06),
             (FIFO_CONFIG2, 0x20),
+            (0x27, 0x01), // DMP_EXT_SEN_ODR_CFG
             (0x2C, 0x9A),
             (INTF_CONFIG1_OVRD, 0x0C),
+            (0x2F, 0x09), // IOC_PAD_SCENARIO, then DRIVE_CONFIG0 to 2
+            (0x32, 0x6C),
+            (0x33, 0x36),
+            (0x34, 0x06),
             (0x56, 0x80),
             (0x58, 0x04),
             (WHO_AM_I, self.chip_id),
@@ -454,20 +459,39 @@ impl Icm456xx {
         ] {
             self.bank[register] = value;
         }
-        // chapters 20 to 22
+        // chapters 19 to 22
         self.indirect = [[0; 256]; 6];
         for (address, value) in [
+            (0xA039, 0x33), // the pull resistors of the pads
+            (0xA03A, 0xD9),
+            (0xA03B, 0xB6),
+            (0xA03C, 0x6D),
+            (0xA03D, 0xBB),
+            (0xA03E, 0x06),
+            (0xA21A, 0x0F),
             (SMC_CONTROL_0, 0x60),
+            (0xA259, 0x04),
+            (0xA268, 0x23),
+            (0xA271, 0x3F), // no status bit wakes the eDMP
+            (0xA272, 0x3F),
+            (0xA273, 0x3F),
             (INT_PULSE_ON, 1),
             (INT_PULSE_ON + 1, 1),
             (INT_PULSE_ON + 2, 1),
             (INT_PULSE_ON + 3, 1),
             (0xA297, 0x02), // the eDMP is idle
             (0xA4A6, 0x1B),
+            (0xA4AA, 0x0A),
             (GYRO_BANDWIDTH, 0x80),
             (0xA57B, 0x14),
+            (0xA581, 0x02),
         ] {
             self.indirect[usize::from(address >> 8) - 0xA0][usize::from(address & 0xFF)] = value;
+        }
+        if self.wide {
+            // only in the ICM-45686, with its second host interface (DS-000489)
+            (self.bank[0x26], self.bank[0x2E]) = (0x03, 0x02);
+            (self.indirect[4][0xA8], self.indirect[4][0xAB], self.indirect[5][0x84]) = (0x02, 0x09, 0x03);
         }
         self.fetched = 0x02;
     }
@@ -587,7 +611,13 @@ impl Device for Icm456xx {
     }
 
     fn drawing(&self) -> [(&'static str, f64); 2] {
-        [(if self.sensors.iter().any(|sensor| sensor.on) { "six_axes" } else { "sleep" }, 1.0), ("", 0.0)]
+        let mode = match self.sensors.map(|sensor| sensor.on) {
+            [true, true] => "six_axes",
+            [true, false] => "accel",
+            [false, true] => "gyro",
+            [false, false] => "sleep",
+        };
+        [(mode, 1.0), ("", 0.0)]
     }
     fn describe(&self) -> Value {
         let rate = |sensor: &Sensor| if sensor.on { 1e9 / sensor.period as f64 } else { 0.0 };

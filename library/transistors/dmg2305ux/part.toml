@@ -3,9 +3,10 @@ description = "20 V P-channel MOSFET, SOT-23"
 manufacturer = "Diodes Incorporated"
 parts = ["DMG2305UX-7"]
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "gate charge, switching times, heat, the linear region"
 model = "PMosfet"
-pads = { 1 = "G", 2 = "S", 3 = "D" }
+functions = { G = ["GATE"], S = ["SOURCE"], D = ["DRAIN"] }
 
 [[datasheet]]
 title = "DMG2305UX"
@@ -13,10 +14,17 @@ url = "https://www.diodes.com/assets/Datasheets/DMG2305UX.pdf"
 sha256 = "7421a75157a2e700a217d1a20d075216abed29e81192bf7609d3df6dbb08eb2d"
 
 [rules]
-vgs_th = { value = 0.7, source = "electrical characteristics, threshold" }
-rds_on = { value = 0.04, source = "electrical characteristics, on-resistance" }
-vgs_max = { value = 8.0, source = "absolute maximum ratings" }
-amps_max = { value = 4.2, source = "absolute maximum ratings, continuous drain current" }
+vgs_th = { value = 0.7, page = 2, source = "on characteristics; no typical value is given", quote = "Gate Threshold Voltage VGS(th) -0.5 - -0.9 V", derived = "the middle of 0.5 V and 0.9 V" }
+rds_on = { value = 0.04, page = 2, source = "on characteristics, typical at VGS = -4.5 V", quote = "40 52 VGS = -4.5V, ID = -4.2A" }
+vgs_max = { value = 8.0, page = 2, source = "maximum ratings", quote = "Gate-Source Voltage VGSS ±8 V" }
+amps_max = { value = 4.2, page = 2, source = "maximum ratings, steady state at VGS = -4.5 V", quote = "Steady TA = +25°C -4.2" }
+
+[[package]]
+footprint = ["*"]
+page = 1
+source = "top view, a drawing without numbers: gate and source on the side with two pads, as pads 1 and 2 of every SOT-23, drain alone"
+quote = "SOT23 ... Top View"
+pads = { 1 = "G", 2 = "S", 3 = "D" }
 
 [[match]]
 when = [{ id = ["DMG2305UX*"], pins = 3 }]
