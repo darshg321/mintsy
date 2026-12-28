@@ -72,7 +72,9 @@ pub fn main(app: &mut App, ui: &mut Ui) {
             if has_board {
                 list(ui, &[Action::Whole, Action::Closer, Action::Farther, Action::TurnOver]);
                 ui.separator();
-                list(ui, &[Action::LeftDock, Action::RightDock, Action::BottomDock]);
+                list(ui, &[Action::LeftDock, Action::Layers, Action::RightDock, Action::BottomDock]);
+                ui.separator();
+                list(ui, &[Action::Highlight, Action::Units]);
                 ui.separator();
             }
             list(ui, &[Action::Larger, Action::Smaller, Action::UsualSize, Action::Theme]);
@@ -93,7 +95,7 @@ pub fn main(app: &mut App, ui: &mut Ui) {
                 list(ui, &[Action::Open(tool)]);
             }
             ui.separator();
-            list(ui, &[Action::Record, Action::NextProblem, Action::LastProblem]);
+            list(ui, &[Action::Ruler, Action::Record, Action::NextProblem, Action::LastProblem]);
         });
         group(ui, "Help", |ui| list(ui, &[Action::Commands, Action::Keys, Action::About]));
     });

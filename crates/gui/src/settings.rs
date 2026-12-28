@@ -3,6 +3,7 @@
 use crate::app::App;
 use crate::icons::{self, Icon};
 use crate::keys::{Action, DEEDS, Keys, Press};
+use crate::ruler::Unit;
 use crate::shelf::Shelf;
 use crate::theme::{self, Coat};
 use crate::themes::{self, Theme};
@@ -18,8 +19,9 @@ use serde_json::{Value, json};
 
 const SIZE: egui::Vec2 = vec2(900.0, 620.0);
 const GROUPS_WIDE: f32 = 210.0;
-/// Of the controls at the right.
-const CONTROL: f32 = 270.0;
+/// Of the controls at the right, and of the word that sets one back.
+const CONTROL: f32 = 250.0;
+const RESET: f32 = 46.0;
 
 /// What is written into parts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -35,6 +37,7 @@ pub struct Taste {
     pub labels: Labels,
     pub products: bool,
     pub ways: Ways,
+    pub unit: Unit,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,7 +96,8 @@ impl Settings {
         };
         let ways =
             Ways { wheel_zooms: self.config.is("mouse.wheel", "zoom"), speed: self.config.number("mouse.zoom_speed") as f32 };
-        Taste { labels, products: self.config.flag("appearance.products"), ways }
+        let unit = if self.config.is("appearance.units", "mil") { Unit::Mil } else { Unit::Mm };
+        Taste { unit, labels, products: self.config.flag("appearance.products"), ways }
     }
     /// The next size up or down from the one there is.
     pub fn size_after(&self, up: bool) -> f64 {
@@ -253,21 +257,24 @@ fn setting(app: &mut App, ui: &mut Ui, entry: &'static Entry) {
     let mut to: Option<Option<Value>> = None;
     ui.add_space(6.0);
     ui.horizontal_top(|ui| {
-        let text = ui.available_width() - CONTROL - 16.0;
+        let text = ui.available_width() - CONTROL - RESET - 24.0;
         ui.allocate_ui_with_layout(vec2(text, 0.0), Layout::top_down(Align::Min), |ui| {
             ui.set_width(text);
             ui.spacing_mut().item_spacing.y = 1.0;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 12.0;
-                ui.label(entry.name);
-                if !app.settings.config.is_usual(entry.key) && link(ui, "As usual").clicked() {
-                    to = Some(None);
-                }
-            });
+            ui.label(entry.name);
             let about = RichText::new(entry.about).font(theme::small()).color(theme::of(ui).dim);
             ui.add(egui::Label::new(about).wrap());
         });
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+            // at the right edge of its row, where it takes no room from anything
+            ui.allocate_ui_with_layout(vec2(RESET, theme::ROW), Layout::right_to_left(Align::Center), |ui| {
+                ui.set_min_width(RESET);
+                if !app.settings.config.is_usual(entry.key)
+                    && link(ui, "Reset").on_hover_text("As it is without a setting").clicked()
+                {
+                    to = Some(None);
+                }
+            });
             let changed = control(app, ui, entry, &now);
             to = changed.map(Some).or(to.take());
         });
@@ -341,18 +348,13 @@ fn control(app: &App, ui: &mut Ui, entry: &Entry, now: &Value) -> Option<Value> 
 fn own_theme(app: &mut App, ui: &mut Ui) {
     let dark = ui.visuals().dark_mode;
     let Some(theme) = app.settings.theme(dark).cloned() else { return };
+    if app.settings.config.file().is_none() {
+        return;
+    }
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        if let Some(file) = &theme.file {
-            let file = file.clone();
-            if link(ui, &format!("Show the file of {}", theme.name)).clicked() {
-                app.link.show_in_files(&file);
-            }
-            let text = dim(ui, "It acts as soon as it is saved.");
-            ui.label(text);
-        } else if app.settings.config.file().is_some()
-            && ui.add(Button::new(format!("Copy {} to change it", theme.name)).fill(theme::of(ui).chosen)).clicked()
-        {
+        let fill = theme::of(ui).chosen;
+        if theme.file.is_none() && ui.add(Button::new(format!("Copy {} to change it", theme.name)).fill(fill)).clicked() {
             let name = format!("My {}", theme.name);
             match app.shelf.keep_theme(&name, &theme.copy(&name)) {
                 Ok(file) => {
@@ -360,6 +362,16 @@ fn own_theme(app: &mut App, ui: &mut Ui) {
                     app.set(if dark { "appearance.dark" } else { "appearance.light" }, Some(&json!(name)));
                 }
                 Err(error) => app.say(error),
+            }
+        }
+        if ui
+            .add(Button::new("Open themes folder").fill(fill))
+            .on_hover_text("A theme acts as soon as its file is saved")
+            .clicked()
+        {
+            let folder = app.shelf.themes_folder();
+            if let Some(folder) = folder {
+                app.link.show_in_files(&folder);
             }
         }
     });
@@ -415,7 +427,7 @@ fn keys(app: &mut App, ui: &mut Ui, shown: &[Action]) {
         }
     }
     ui.add_space(8.0);
-    if ui.add(Button::new("The usual keys again")).clicked() {
+    if ui.add(Button::new("Reset all keys")).clicked() {
         app.keys.reset();
         changed = true;
     }
