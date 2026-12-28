@@ -14,6 +14,7 @@ use std::io::{self, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// Where the controller is, once its driver is loaded.
@@ -36,15 +37,48 @@ const PAUSE: Ns = 1_000_000_000;
 
 /// The virtual host controller of this computer.
 #[derive(Debug, Clone)]
-pub struct Hub(PathBuf);
+pub struct Hub {
+    folder: PathBuf,
+    /// Plugs devices in for this process, which may not do it itself.
+    helper: Option<Helper>,
+}
+
+/// A small program of the installed package that the administrator has allowed whoever sits at this computer to start as root
+/// (`tools/linux/plug-in`). It loads the driver too. From elsewhere, as over ssh, it does not start.
+#[derive(Debug, Clone)]
+struct Helper {
+    /// `pkexec /usr/lib/boardsim/plug-in`
+    words: Vec<PathBuf>,
+}
+impl Helper {
+    fn find() -> Option<Self> {
+        let program = std::env::current_exe().ok()?.canonicalize().ok()?.with_file_name("plug-in");
+        program.is_file().then(|| Self { words: vec!["pkexec".into(), program] })
+    }
+    /// The device is at the other end of its standard input.
+    fn run(&self, line: Stdio, order: &[String]) -> io::Result<()> {
+        let (program, words) = self.words.split_first().ok_or(io::ErrorKind::NotFound)?;
+        let end =
+            Command::new(program).args(words).args(order).stdin(line).stdout(Stdio::null()).stderr(Stdio::piped()).output()?;
+        let said = String::from_utf8_lossy(&end.stderr);
+        match end.status.success() {
+            true => Ok(()),
+            false => Err(io::Error::other(said.lines().next_back().unwrap_or("not allowed").to_owned())),
+        }
+    }
+}
 
 impl Hub {
     /// `Err` says what is missing, in words for a user.
     pub fn open() -> Result<Self, String> {
-        Self::at(Path::new(HUB))
+        Self::at(Path::new(HUB)).or_else(|why| {
+            let hub = Self { folder: HUB.into(), helper: Some(Helper::find().ok_or_else(|| why.clone())?) };
+            hub.helper.as_ref().map_or(Ok(()), |helper| helper.run(Stdio::null(), &[])).map_err(|_| why)?;
+            Ok(hub)
+        })
     }
     fn at(folder: &Path) -> Result<Self, String> {
-        let hub = Self(folder.to_owned());
+        let hub = Self { folder: folder.to_owned(), helper: None };
         let how = "\"boardsim setup usb\" prints the commands for that";
         match OpenOptions::new().write(true).open(folder.join("attach")) {
             Ok(_) => Ok(hub),
@@ -60,7 +94,7 @@ impl Hub {
 
     /// Rows of the table of ports: number, state, name of the device that is plugged in.
     fn rows(&self) -> io::Result<Vec<(u32, String, String)>> {
-        let table = fs::read_to_string(self.0.join("status"))?;
+        let table = fs::read_to_string(self.folder.join("status"))?;
         let row = |line: &str| {
             let fields: Vec<&str> = line.split_whitespace().collect();
             match fields.as_slice() {
@@ -74,7 +108,7 @@ impl Hub {
     /// The device that was on this port last is still known to the kernel, which clears up a moment after the port is free. A
     /// new one that comes in this moment would be taken for the old one.
     fn is_haunted(&self, port: u32) -> bool {
-        let buses = fs::read_dir(&self.0).into_iter().flatten().flatten();
+        let buses = fs::read_dir(&self.folder).into_iter().flatten().flatten();
         buses.flat_map(|bus| fs::read_dir(bus.path())).flatten().flatten().any(|entry| {
             // "3-2" is the device on the second port of bus 3; its interfaces are "3-2:1.0"
             let name = entry.file_name().to_string_lossy().into_owned();
@@ -88,9 +122,13 @@ impl Hub {
         // a number for the device at the other end; nobody looks at it
         let device = port + 1;
         let speed = if high_speed { HIGH_SPEED } else { FULL_SPEED };
+        if let Some(helper) = &self.helper {
+            helper.run(line.try_clone()?.into(), &[port, device, speed].map(|number| number.to_string()))?;
+            return Ok(port);
+        }
         let order = format!("{port} {} {device} {speed}", line.as_raw_fd());
         // the whole order in one call, or the kernel sees only a part of it
-        OpenOptions::new().write(true).open(self.0.join("attach"))?.write_all(order.as_bytes())?;
+        OpenOptions::new().write(true).open(self.folder.join("attach"))?.write_all(order.as_bytes())?;
         Ok(port)
     }
     /// The files in `/dev` that lead to the device on a port, as far as the kernel has made them by now.
@@ -99,7 +137,7 @@ impl Hub {
         let Some((.., name)) = rows.into_iter().find(|(number, state, _)| *number == port && state != FREE) else {
             return Vec::new();
         };
-        let buses = fs::read_dir(&self.0).into_iter().flatten().flatten().map(|entry| entry.path());
+        let buses = fs::read_dir(&self.folder).into_iter().flatten().flatten().map(|entry| entry.path());
         let mut found: Vec<PathBuf> = Vec::new();
         for bus in buses.filter(|path| path.join(&name).is_dir()) {
             collect(&bus.join(&name), &mut found);

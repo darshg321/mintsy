@@ -9,6 +9,7 @@ mod mcp;
 mod open;
 mod page;
 mod serial_socket;
+mod shell;
 #[cfg(test)]
 mod tests;
 
@@ -68,6 +69,19 @@ fn run(words: Vec<String>) -> Result<ExitCode, String> {
             return Ok(ExitCode::SUCCESS);
         }
         "page" => return start_page(words[1..].to_vec()),
+        "completions" => {
+            print!("{}", shell::completions(words.get(1).map_or("", String::as_str))?);
+            return Ok(ExitCode::SUCCESS);
+        }
+        // asked by those: complete -- WORDS
+        "complete" => {
+            print!("{}", shell::complete(words.get(2..).unwrap_or_default()));
+            return Ok(ExitCode::SUCCESS);
+        }
+        "man" => {
+            print!("{}", shell::man());
+            return Ok(ExitCode::SUCCESS);
+        }
         // started by `load`: serve NAME ARGUMENTS
         "serve" if words.len() == 3 => {
             let given = serde_json::from_str(&words[2]).map_err(|error| error.to_string())?;

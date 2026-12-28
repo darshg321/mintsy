@@ -1,0 +1,6 @@
+# the library of parts belongs to these very programs: its models are compiled for them and loaded only by them
+boardsim: arch-dependent-file-in-usr-share
+boardsim: package-contains-documentation-outside-usr-share-doc
+# modules that are loaded by name, not linked with
+boardsim: library-not-linked-against-libc
+boardsim: shared-library-lacks-prerequisites

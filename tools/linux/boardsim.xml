@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-boardsim-project">
+    <comment>boardsim project</comment>
+    <sub-class-of type="application/toml"/>
+    <icon name="boardsim"/>
+    <glob pattern="board.toml" weight="80"/>
+  </mime-type>
+  <!-- as KiCad itself says it, for computers without KiCad -->
+  <mime-type type="application/x-kicad-project">
+    <comment>KiCad project</comment>
+    <glob pattern="*.kicad_pro"/>
+  </mime-type>
+</mime-info>
