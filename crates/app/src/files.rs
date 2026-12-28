@@ -25,11 +25,9 @@ impl Shelf {
     pub const fn new(folder: PathBuf) -> Self {
         Self(folder)
     }
-    /// `$XDG_STATE_HOME/boardsim`
+    /// `host::state_dir`
     pub fn usual() -> Self {
-        let set = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).filter(|path| path.is_absolute());
-        let folder = set.or_else(|| Some(std::env::home_dir()?.join(".local/state"))).unwrap_or_else(std::env::temp_dir);
-        Self::new(folder.join("boardsim"))
+        Self::new(host::state_dir().unwrap_or_else(|| std::env::temp_dir().join("boardsim")))
     }
 
     /// Keeps one file of a board that is dropped on the page. `drop` names the board, `path` the file in it. Returns what to

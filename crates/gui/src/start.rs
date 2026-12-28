@@ -179,6 +179,10 @@ fn loaded(app: &mut App, loading: Loading, answer: Result<Value, String>) {
             if let Some(old) = app.board.as_ref().map(|board| board.name.clone()).filter(|old| board["name"] != old.as_str()) {
                 app.tell("stop", json!({ "name": old }));
             }
+            // whoever opens again what is open wants it as its files are now: they were changed in KiCad, or dropped on the page once more
+            if board["attached"] == true {
+                app.tell("reset", json!({}));
+            }
             app.start.from = path;
             app.start.is_open = false;
             app.start.refresh();

@@ -1,13 +1,14 @@
 //! The small process that holds a serial port of this computer, on a pseudo terminal. A real USB device would do as well, but
 //! never one that the same process plays: see `control::hold`.
 #![allow(clippy::unwrap_used)]
+mod common;
 use std::io::{ErrorKind, Read, Write};
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Child, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 fn hold(path: &str) -> Child {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_boardsim"));
-    command.args(["hold-port", path, "9600", "0", "0"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut command = common::boardsim(&std::env::temp_dir(), &["hold-port", path, "9600", "0", "0"]);
+    command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     command.spawn().unwrap()
 }
 /// A holder that does not end keeps its port: this must not take long.

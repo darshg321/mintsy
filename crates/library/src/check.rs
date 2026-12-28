@@ -158,7 +158,9 @@ fn check(entry: &Entry, note: &mut dyn FnMut(Checked)) {
 
 /// A figure says where it is from. `field`: what to point at.
 fn sourced(entry: &Entry, cite: &Cite, path: Vec<Step>, field: &str) -> Checked {
-    if cite.source.is_empty() && !entry.generic {
+    // somebody may try a part of his own first and look up later where each figure stands: until then it is only assumed
+    let is_a_try = entry.user && entry.status == Trust::Assumed;
+    if cite.source.is_empty() && !entry.generic && !is_a_try {
         let path = if field.is_empty() { path } else { step(&path, at![field]) };
         return fail(path, "needs a source: the table or page of the datasheet it comes from");
     }

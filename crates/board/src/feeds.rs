@@ -294,7 +294,8 @@ impl Core {
             };
             let Some(supply) = info.io_supply.or_else(single) else { continue };
             let is_rail = |pin: PinId| info.rails.iter().any(|rail| [rail.supply, rail.ground].contains(&pin));
-            for pin in info.pins.iter().copied().filter(|pin| !is_rail(*pin)).collect::<Vec<_>>() {
+            let own = |pin: PinId| self.pins[pin.0 as usize].own_source;
+            for pin in info.pins.iter().copied().filter(|pin| !is_rail(*pin) && !own(*pin)).collect::<Vec<_>>() {
                 self.feed(pin, supply); // does nothing for a pin that has a supply already
             }
         }

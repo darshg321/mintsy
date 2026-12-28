@@ -804,6 +804,11 @@ own. A processor's flash comes from `Processor::flash` and goes back as its prog
 the setting `save` and the parameter `image`. A program is flashed once, when it is given to the board, and copied into `programs/`; a file that was
 built anew since then is a note, not a new program. The lock `.running` tells a second program which session has the project.
 
+**Tests stay away from the user.** `host/src/own.rs` is the only place that knows where settings, caches, notes and the trash of a user are. A program that cargo has built as a test or an
+example gets others there by itself: a folder of its own in `/tmp`, and for what takes long to make `target/debug/tests`. A program that a test starts needs `BOARDSIM_APART=FOLDER` and
+stops without it (`common::boardsim` in `crates/app/tests`). Neither plugs its boards into the USB of this computer unless a test says `usb connect`. `online/tests/sources.rs`, which every landing runs
+first, finds whoever goes another way. Programs that are packed for others know nothing of this.
+
 Names of files in commands are meant from the folder in which they are typed: arguments of the kinds `File` and `NameOrFile` are written out by `args::place_files` before a command goes to the program that runs the board.
 
 ### Installing on Linux

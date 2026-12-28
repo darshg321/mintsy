@@ -356,6 +356,7 @@ fn a_boost_converter_boosts_passes_and_disconnects() {
     // 7.3.1: starts at 1.7 V, and once it runs it goes on down to 0.4 V
     let mut fabric = boosted(1.5, BOOST, 1000.0);
     assert!(volts(&fabric, "/OUT").is_none_or(|v| v < 0.01));
+    fabric.advance_to(fabric.now() + 1_000_000_000); // it stays like that
     assert!(message(&fabric, "power").contains("1.70 V"));
     fabric.set("P1", "volts", &json!(2.0)).expect("setting");
     fabric.set("P1", "volts", &json!(0.9)).expect("setting");

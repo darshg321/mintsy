@@ -300,3 +300,42 @@ fn stallguard_tells_a_blocked_motor() {
     assert_eq!(machine.bench.level("DIAG"), Level::High, "{}", machine.driver());
     assert!(machine.motor("lost_steps") >= 20.0);
 }
+
+/// Section 3.3, "5V Only Supply": motor, chip and logic at the same 5 V. The current of the coils is that of the supply and nothing else.
+#[test]
+fn one_supply_for_all_of_it() {
+    register(&stepper_driver::MODULE);
+    register(&stepper_motor::MODULE);
+    let figures = json!({ "supply_vs": [4.7, 29.0], "motor_volts_abs": 33.0, "microsteps": [8, 32, 64, 16], "sense_extra_ohms": 0.02,
+        "amps_peak": 2.8, "stallguard": true, "rds_on_low": 0.17, "rds_on_high": 0.17, "loss_ohms": 0.7 });
+    let mut pins: Vec<(&str, &str)> = DRIVER.to_vec();
+    (pins[0].1, pins[1].1) = ("5V", "5V");
+    pins.push(("5VOUT", "5V"));
+    let parts = vec![
+        part("U1", "TMC22xx", "", figures, &pins),
+        motor(["A1", "A2", "B1", "B2"]),
+        resistor("R1", 0.22, "SA", "GND"),
+        resistor("R2", 0.22, "SB", "GND"),
+        resistor("R3", 10_000.0, "UART", "5V"),
+    ];
+    let mut bench = Bench::new(parts);
+    for (net, volts) in [("GND", 0.0), ("ENN", 0.0), ("STEP", 0.0), ("DIR", 0.0), ("MS1", 0.0), ("MS2", 0.0)] {
+        bench.drive(net, volts);
+    }
+    let supply = bench.pin("5V");
+    bench.fabric.drive(supply, 5.0, 0.05);
+    bench.wait(10 * MS);
+    let mut machine = Machine { bench };
+    for _ in 0..80 {
+        machine.bench.drive("STEP", 5.0);
+        machine.bench.wait(4 * HALF);
+        machine.bench.drive("STEP", 0.0);
+        machine.bench.wait(4 * HALF);
+    }
+    machine.bench.wait(100 * MS);
+    near(machine.motor("full_steps"), 10.0, 0.2);
+    // 0.325 V x 0.72 / 0.24 ohms are 0.98 A: 1.9 W in the coils, 0.7 W in the chip
+    let amps = (5.0 - machine.bench.fabric.volts(supply).unwrap()) / 0.05;
+    near(amps, (0.98 * 0.98 * 2.0 + 0.7 + 0.04) / 4.97, 0.06);
+    machine.bench.quiet();
+}

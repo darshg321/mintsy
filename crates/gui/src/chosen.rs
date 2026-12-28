@@ -550,7 +550,9 @@ fn library(app: &mut App, ui: &mut Ui, name: &str, reads: &Value) {
         wants_value = note.contains("`value`");
         shown.push(crate::glance::sentence(note));
     }
-    if let Some(leaves) = library["not_simulated"].as_str().or_else(|| reads["state"]["leaves_out"].as_str()) {
+    if let Some(leaves) =
+        library["not_simulated"].as_str().or_else(|| reads["state"]["leaves_out"].as_str()).filter(|leaves| !leaves.is_empty())
+    {
         shown.push(format!("Not simulated: {leaves}"));
     }
     let sheets: Vec<(&str, &str)> = library["datasheets"]
