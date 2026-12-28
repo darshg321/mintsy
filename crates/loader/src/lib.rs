@@ -7,7 +7,7 @@ mod build;
 mod sources;
 mod workshop;
 
-pub use build::{BuildError, Built, Mistake, Progress, Watch, build, can_build};
+pub use build::{BuildError, Built, Mistake, Progress, Watch, build, can_build, progress};
 pub use sources::{Source, library_folder, program_folder, user_folders};
 
 use board::{Model, Module, NewPart, NewProcessor, Part, PartSpec};
