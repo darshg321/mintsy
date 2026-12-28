@@ -2,6 +2,7 @@ name = "Buffers with open-drain outputs"
 description = "74x07, 1G07, 2G07, 3G07"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random"
 model = "Logic"
 by_pad = true
@@ -21,7 +22,15 @@ title = "SCES308 (SN74LVC2G07)"
 url = "https://www.ti.com/lit/ds/symlink/sn74lvc2g07.pdf"
 sha256 = "819514520e819bbf4cc4dfda454d9cce1387f059eb803a0524ac8be504e54f19"
 
+[[datasheet]]
+title = "SCES365 (SN74LVC3G07)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc3g07.pdf"
+sha256 = "d4098f1b5ea6e2ae8f038b228100415b29917bf21a07540488e43845c17e0c78"
+
 [[cell]]
+page = 12
+source = "function table"
+quote = ["H Hi-Z", "L L"]
 units = "123456"
 in = ["#A"]
 out = ["#Y"]
@@ -32,6 +41,9 @@ when = [{ logic = ["07"] }]
 
 [[match.package]]
 footprint = ["*"]
+page = 4
+source = "pin functions"
+quote = ["1A ... 1", "2 1Y", "3 2A", "4 2Y", "5 3A", "6 3Y", "7 GND", "8 4Y", "9 4A", "10 5Y", "11 5A", "12 6Y", "13 6A", "14 VCC"]
 pads = { 1 = "1A", 2 = "1Y", 3 = "2A", 4 = "2Y", 5 = "3A", 6 = "3Y", 7 = "GND", 8 = "4Y", 9 = "4A", 10 = "5Y", 11 = "5A", 12 = "6Y", 13 = "6A", 14 = "VCC" }
 
 [[match]]
@@ -39,6 +51,10 @@ when = [{ logic = ["1G07"], pins = 5 }]
 
 [[match.package]]
 footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+datasheet = "SCES296 (SN74LVC1G07)"
+page = 3
+source = "pin functions"
+quote = ["N.C. 1", "A 2", "GND 3", "4 Y", "5 VCC"]
 pads = { 1 = "NC", 2 = "1A", 3 = "GND", 4 = "1Y", 5 = "VCC" }
 
 [[match]]
@@ -46,6 +62,10 @@ when = [{ logic = ["2G07"], pins = 6 }]
 
 [[match.package]]
 footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+datasheet = "SCES308 (SN74LVC2G07)"
+page = 3
+source = "pin functions"
+quote = ["1A 1", "GND 2", "2A 3", "4 2Y", "5 VCC", "6 1Y"]
 pads = { 1 = "1A", 2 = "GND", 3 = "2A", 4 = "2Y", 5 = "VCC", 6 = "1Y" }
 
 [[match]]
@@ -53,4 +73,8 @@ when = [{ logic = ["3G07"], pins = 8 }]
 
 [[match.package]]
 footprint = ["", "*SOP-8*", "*SOP8*", "*SM8*", "*SSOP*", "*DCT*", "*DCU*"]
+datasheet = "SCES365 (SN74LVC3G07)"
+page = 1
+source = "pin functions"
+quote = ["1A 1", "3Y 2", "2A 3", "GND 4", "5 2Y", "6 3A", "7 1Y", "8 VCC"]
 pads = { 1 = "1A", 2 = "3Y", 3 = "2A", 4 = "GND", 5 = "2Y", 6 = "3A", 7 = "1Y", 8 = "VCC" }

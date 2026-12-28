@@ -3,9 +3,10 @@ description = "25 V N-channel digital FET, SOT-23"
 manufacturer = "onsemi"
 parts = ["FDV301N"]
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "gate charge, switching times, heat, the linear region"
 model = "NMosfet"
-pads = { 1 = "G", 2 = "S", 3 = "D" }
+functions = { G = ["GATE"], S = ["SOURCE"], D = ["DRAIN"] }
 
 [[datasheet]]
 title = "FDV301N-D"
@@ -13,10 +14,18 @@ url = "https://www.onsemi.com/pdf/datasheet/fdv301n-d.pdf"
 sha256 = "703a9cf4c7df2a18c18d8feebdfc74e1c7c0f6da7c7c6a8700ca72b1d847c84d"
 
 [rules]
-vgs_th = { value = 0.85, source = "electrical characteristics, threshold" }
-rds_on = { value = 3.8, source = "electrical characteristics, on-resistance" }
-vgs_max = { value = 8.0, source = "absolute maximum ratings" }
-amps_max = { value = 0.22, source = "absolute maximum ratings, continuous drain current" }
+vgs_th = { value = 0.85, page = 2, source = "on characteristics, typical", quote = "Gate Threshold Voltage VDS = VGS, ID = 250 mA 0.70 0.85 1.06 V" }
+rds_on = { value = 3.8, page = 2, source = "on characteristics, typical at VGS = 2.7 V", quote = "VGS = 2.7 V, ID = 0.2 A - 3.8 5" }
+vgs_max_off = { value = 0.3, page = 2, source = "absolute maximum ratings: a Zener diode from source to gate", quote = "Gate-Source Voltage, VIN -0.3 to 8 V" }
+vgs_max = { value = 8.0, page = 2, source = "absolute maximum ratings", quote = "Gate-Source Voltage, VIN -0.3 to 8 V" }
+amps_max = { value = 0.22, page = 2, source = "absolute maximum ratings", quote = "Drain/Output Current - Continuous 0.22 A" }
+
+[[package]]
+footprint = ["*"]
+page = 1
+source = "top view, a drawing without numbers: gate and source on the side with two pads, as pads 1 and 2 of every SOT-23, drain alone"
+quote = "SOT-23 CASE 318-08"
+pads = { 1 = "G", 2 = "S", 3 = "D" }
 
 [[match]]
 when = [{ id = ["FDV301N*"], pins = 3 }]

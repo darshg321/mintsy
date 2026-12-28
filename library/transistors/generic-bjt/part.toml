@@ -13,7 +13,7 @@ when = [
 ]
 model = "Npn"
 assumed = "figures of a 2N3904, not from this part's datasheet"
-params = { ohms_on = 5.0 }
+params = { ohms_on = 6.0 }
 
 [[match]]
 when = [
@@ -22,4 +22,4 @@ when = [
 ]
 model = "Pnp"
 assumed = "figures of a 2N3906, not from this part's datasheet"
-params = { ohms_on = 6.0 }
+params = { ohms_on = 8.0 }
