@@ -557,7 +557,8 @@ its answer in `Bus::steady_until`.
 **ESP32 chips.** `esp` is written after the ESP32-S3. A `Chip` (`chips/s3.rs`, `chips/c3.rs`) says what another one has: address map, boot ROM, pads, number of
 units, clock and reset bits, interrupt sources, and where registers that both have lie elsewhere (`layout.rs`; `chips/c3_registers.rs` is made from the headers of
 ESP-IDF). What the manuals describe alike is one model, so what is repaired for one chip is repaired for both. `boot` (`cargo run -p esp --example boot -- flash.bin`)
-runs a flash image on a bare chip and prints UART0. Checked for the ESP32-C3: sketches of Arduino, the releases of MicroPython and Tasmota, and esptool with its stub.
+runs a flash image on a bare chip and prints UART0. No cache lines are modelled: a core that wants something from a cache that the
+other core has frozen waits, whatever it is, and one that wants something from a cache that is off gets the error that the chip gives. Checked for the ESP32-C3: sketches of Arduino, the releases of MicroPython and Tasmota, and esptool with its stub.
 
 **Loops that wait** (`corekit::Poll`) are skipped by whole rounds, in both cores of these chips, when a round leaves registers and memory as they were. A loop that only reads needs
 `Bus::steady`. One that gives a command in every round, such as asking a flash chip whether it is still erasing, needs a bus that knows whether that was the same command

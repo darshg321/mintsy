@@ -73,3 +73,37 @@ fn both_releases_start() {
         assert!(time.is_some_and(|milliseconds| milliseconds < 100), "{version}: {time:?} in {text}");
     }
 }
+
+/// The unmodified esptool brings the running board into its boot ROM, writes to the partition for core dumps, checks what it has written and
+/// starts the board again. The whole image takes four minutes, on the board as here, so that is not done each time.
+#[test]
+fn esptool_writes_to_the_running_board() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.tools/arduino/data/packages/esp32/tools/esptool_py");
+    let Some(version) = std::fs::read_dir(&folder).ok().and_then(|versions| versions.flatten().next()) else {
+        return missing(folder.display());
+    };
+    let Some(file) = with("v2.15.4") else { return };
+    let session = Session::load(&file, &[]);
+    session.run(1.5);
+    // nothing in it repeats, so it cannot be packed
+    let mut state = 1_u32;
+    let bytes: Vec<u8> = std::iter::repeat_with(|| {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (state >> 24) as u8
+    })
+    .take(48 << 10)
+    .collect();
+    let part = scratch().join("bitaxe-coredump.bin");
+    std::fs::write(&part, bytes).unwrap();
+    let esptool = version.path().join("esptool").to_str().unwrap().to_owned();
+    let words = [esptool.as_str(), "--port", "/dev/ttyACM0", "write-flash", "0xf12000", part.to_str().unwrap()];
+    session.start(&words.map(str::to_owned));
+    let said = session.ends();
+    for words in ["ESP32-S3 (QFN56)", "USB-Serial/JTAG", "Hash of data verified"] {
+        assert!(said.contains(words), "{words}: {said}");
+    }
+    session.ask("serial read", &json!({}));
+    session.run(1.5);
+    let text = session.ask("serial read", &json!({}))["text"].as_str().unwrap().to_owned();
+    assert!(text.contains("Welcome to the bitaxe"), "{text}");
+}
