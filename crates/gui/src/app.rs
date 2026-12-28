@@ -7,6 +7,7 @@ use crate::link::{Asked, Link, Wake};
 use crate::live::{Board, Now, Problem};
 use crate::palette::Palette;
 use crate::report::{Busy, Report};
+use crate::ruler::Ruler;
 use crate::settings::{Page, Settings};
 use crate::shelf::Shelf;
 use crate::stage::{Done, Scene, Stage, Thing};
@@ -15,7 +16,7 @@ use crate::tools::faults::Faults;
 use crate::tools::programs::Programs;
 use crate::tools::signals::Signals;
 use crate::tools::{self, Tool};
-use crate::{chosen, list, sound, start, status, theme, title};
+use crate::{chosen, layers, list, sound, start, status, theme, title};
 use eframe::egui;
 use egui::{CentralPanel, Context, Frame, Margin, Panel, Theme, Ui, Vec2, vec2};
 use serde_json::{Map, Value, json};
@@ -33,6 +34,8 @@ const PANEL: Frame = Frame { inner_margin: Margin { left: 12, right: 12, top: 8,
 pub struct Docks {
     pub left: bool,
     pub right: bool,
+    /// The left one shows layers instead of parts and nets.
+    pub layers: bool,
     pub tool: Option<Tool>,
     /// The one that the key for the bottom dock opens again.
     pub last_tool: Tool,
@@ -137,6 +140,7 @@ impl App {
             docks: Docks {
                 left: is_open("left"),
                 right: is_open("right"),
+                layers: is_open("layers"),
                 tool: tool("tool"),
                 last_tool: tool("last_tool").unwrap_or(Tool::Problems),
                 left_size: size("left_size", 300.0),
@@ -239,7 +243,12 @@ impl App {
             Action::PowerCycle => self.tell("power", json!({ "to": "cycle" })),
             Action::SwitchOff if board.is_some() => self.tell("stop", json!({})),
             Action::Load => self.start.is_open = !self.start.is_open,
-            Action::LeftDock => self.docks.left = !self.docks.left,
+            Action::LeftDock | Action::Layers => {
+                let layers = action == Action::Layers;
+                // the key for what is open already closes it
+                self.docks.left = !self.docks.left || self.docks.layers != layers;
+                self.docks.layers = layers;
+            }
             Action::RightDock => self.docks.right = !self.docks.right,
             Action::BottomDock => {
                 let last = self.docks.last_tool;
@@ -263,6 +272,10 @@ impl App {
                     _ => "system",
                 };
                 self.set("appearance.theme", Some(&json!(next)));
+            }
+            Action::Units => {
+                let is_mil = self.settings.config.is("appearance.units", "mil");
+                self.set("appearance.units", Some(&json!(if is_mil { "mm" } else { "mil" })));
             }
             Action::Copy => {
                 if let Some(thing) = &self.chosen {
@@ -291,6 +304,9 @@ impl App {
             Action::NextProblem => self.go_to_problem(1),
             Action::LastProblem => self.go_to_problem(-1),
             Action::Whole => self.stage.fit(&board),
+            Action::Highlight => self.stage.toggle_highlight(&board, self.chosen.as_ref()),
+            Action::Ruler => self.stage.ruler = if self.stage.ruler.is_some() { None } else { Some(Ruler::default()) },
+            Action::Zero => self.stage.zero = if self.stage.pointer.is_some() { self.stage.pointer } else { None },
             Action::Closer => self.stage.zoom(1.3, None, &board),
             Action::Farther => self.stage.zoom(1.0 / 1.3, None, &board),
             Action::GoLeft => self.stage.go(vec2(STEP, 0.0), &board),
@@ -307,6 +323,9 @@ impl App {
             return;
         }
         if self.palette.take().is_some() || self.notice.take().is_some() {
+            return;
+        }
+        if self.stage.ruler.take().is_some() || self.stage.highlight.take().is_some() || self.stage.zero.take().is_some() {
             return;
         }
         if self.start.is_open && self.board.is_some() {
@@ -335,8 +354,7 @@ impl App {
         let next = last.map_or(if by > 0 { 0 } else { count - 1 }, |last| (last as isize + by).rem_euclid(count));
         let problem = serious[next as usize];
         self.problem = Some(problem.clone());
-        let thing = problem.parts.first().map(|part| Thing::part(part)).or_else(|| problem.nets.first().cloned().map(Thing::Net));
-        self.choose(thing);
+        self.choose(tools::problems::place_of(problem));
     }
 
     // ---- one picture ----------------------------------------------------------------------------------------------------------
@@ -396,6 +414,10 @@ impl App {
         self.supplied.forget();
         self.power.forget();
         if let Some(board) = board {
+            // what is kept for it comes back
+            let kept = |key: &str| self.kept.get(&format!("board {}", board.spec.name)).map_or(&Value::Null, |own| &own[key]);
+            self.stage.recall(&board.spec.name, kept("layers"));
+            self.link.ignore(kept("ignored").as_array().cloned().unwrap_or_default());
             self.start.is_open = false;
             let is_there = |thing: &Thing| match thing {
                 Thing::Part { name, .. } => board.part(name).is_some() || board.picture.find(name).is_some(),
@@ -436,7 +458,10 @@ impl App {
                 .default_size(self.docks.left_size)
                 .size_range(180.0..=560.0)
                 .frame(fill)
-                .show(ui, |ui| list::show(self, ui, &board, &now));
+                .show(
+                    ui,
+                    |ui| if self.docks.layers { layers::show(self, ui, &board) } else { list::show(self, ui, &board, &now) },
+                );
             self.docks.left_size = size.response.rect.width();
         }
         if self.docks.right {
@@ -506,6 +531,7 @@ impl App {
         window.extend([
             ("left".to_owned(), json!(docks.left)),
             ("right".to_owned(), json!(docks.right)),
+            ("layers".to_owned(), json!(docks.layers)),
             ("tool".to_owned(), json!(docks.tool.map(Tool::title))),
             ("last_tool".to_owned(), json!(docks.last_tool.title())),
             ("left_size".to_owned(), size(docks.left_size)),

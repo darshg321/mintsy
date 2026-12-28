@@ -40,6 +40,11 @@ pub enum Action {
     Theme,
     Settings,
     Keys,
+    Layers,
+    Highlight,
+    Ruler,
+    Units,
+    Zero,
     Menu,
     Copy,
     About,
@@ -59,11 +64,11 @@ const fn deed(action: Action, name: &'static str, about: &'static str, keys: &'s
 
 pub static DEEDS: &[Deed] = &[
     deed(Action::Commands, "Commands", "Everything that can be done, by name", &["Ctrl+Shift+P"]),
-    deed(Action::Find, "Find a part or net", "Parts, nets, pins, problems and settings of the board", &["Ctrl+P", "/"]),
+    deed(Action::Find, "Find a part or net", "Parts, nets, pins, problems and settings of the board", &["Ctrl+P", "Ctrl+F", "/"]),
     deed(Action::Close, "Close", "Closes what is open: the list, what is chosen, the tool", &["Escape"]),
     deed(Action::RunPause, "Run or pause", "Lets time pass on the board, or stops it", &["F5"]),
     deed(Action::Step, "Step", "Lets a millisecond pass while the board is paused", &["F10"]),
-    deed(Action::Usb, "Plug USB in or out", "Puts the USB cable into the board or pulls it out", &["Ctrl+U"]),
+    deed(Action::Usb, "Plug USB in or out", "Puts the USB cable into the board or pulls it out", &["P"]),
     deed(
         Action::Restart,
         "Switch on from the start",
@@ -76,7 +81,7 @@ pub static DEEDS: &[Deed] = &[
     deed(Action::LeftDock, "Parts and nets", "The dock at the left: a list of what is on the board", &["Ctrl+B"]),
     deed(Action::BottomDock, "Tools", "The dock at the bottom", &["Ctrl+J"]),
     deed(Action::RightDock, "What is chosen", "The dock at the right: the part or net that was clicked", &["Ctrl+Alt+B"]),
-    deed(Action::Open(Tool::Problems), "Problems", "What is wrong with the board", &["Ctrl+Shift+M"]),
+    deed(Action::Open(Tool::Problems), "Problems", "What is wrong with the board", &["Ctrl+Shift+D"]),
     deed(Action::Open(Tool::Console), "Console", "What the board prints, and a line to answer", &["Ctrl+`"]),
     deed(Action::Open(Tool::Signals), "Signals", "Record nets: levels with decoded bytes, or voltages", &["Ctrl+Shift+S"]),
     deed(Action::Open(Tool::Power), "Power", "Voltages of the supplies, and what is drawn from them", &["Ctrl+Shift+W"]),
@@ -96,6 +101,11 @@ pub static DEEDS: &[Deed] = &[
     deed(Action::GoUp, "Look up", "Moves the view", &["Up"]),
     deed(Action::GoDown, "Look down", "Moves the view", &["Down"]),
     deed(Action::TurnOver, "Turn the board over", "Front and back", &["F"]),
+    deed(Action::Layers, "Appearance", "Layers and kinds of things: shown, dimmed or hidden", &["Ctrl+L"]),
+    deed(Action::Highlight, "Highlight the net", "Keeps the net under the mouse bright and dims the rest, or no longer", &["`"]),
+    deed(Action::Ruler, "Ruler", "Measures between two points, or is put away", &["Ctrl+Shift+M"]),
+    deed(Action::Units, "Millimetres or mils", "For coordinates and the ruler", &["Ctrl+U"]),
+    deed(Action::Zero, "Measure from here", "Distances in the status bar are told from the point under the mouse", &["Space"]),
     deed(Action::Larger, "Larger text", "Makes text, bars and signs larger", &["Ctrl++", "Ctrl+="]),
     deed(Action::Smaller, "Smaller text", "Makes text, bars and signs smaller", &["Ctrl+-"]),
     deed(Action::UsualSize, "Usual text size", "Text, bars and signs as they were at first", &["Ctrl+0"]),
@@ -207,24 +217,31 @@ impl Keys {
     /// Takes the keys with a meaning out of the input: what has been pressed, and what has been let go.
     pub fn take(&self, ctx: &egui::Context) -> Vec<(Action, bool)> {
         let typing = ctx.egui_wants_keyboard_input();
+        // space and enter are for the button that the keyboard is at
+        let at_button = ctx.memory(|memory| memory.focused().is_some());
         let mut found = Vec::new();
         ctx.input_mut(|input| {
             input.events.retain(|event| {
                 let Event::Key { key, pressed, modifiers, repeat, .. } = event else { return true };
                 let press = Press::new(*key, *modifiers);
-                let fits = |keys: &Vec<Press>| {
-                    // a key that comes up ends what it began, whatever else is held by then
-                    keys.iter().any(|own| *own == press || (!pressed && own.key == *key)) && (press.is_no_text() || !typing)
-                };
-                let Some((action, _)) = self.0.iter().find(|(_, keys)| fits(keys)) else { return true };
+                if !pressed {
+                    // a key that comes up ends whatever it began, no matter what else is held by then
+                    let began = self.0.iter().filter(|(_, keys)| keys.iter().any(|own| own.key == *key));
+                    found.extend(began.map(|(action, _)| (*action, false)));
+                    return true;
+                }
+                if at_button && matches!(key, Key::Space | Key::Enter) || typing && !press.is_no_text() {
+                    return true;
+                }
+                let Some((action, _)) = self.0.iter().find(|(_, keys)| keys.contains(&press)) else { return true };
                 let again = matches!(
                     action,
                     Action::GoLeft | Action::GoRight | Action::GoUp | Action::GoDown | Action::Closer | Action::Farther
                 );
                 if !repeat || again {
-                    found.push((*action, *pressed));
+                    found.push((*action, true));
                 }
-                !pressed
+                false
             });
         });
         found
