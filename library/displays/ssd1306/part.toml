@@ -36,7 +36,7 @@ oscillator_hz = { value = 370000, source = "table 13-1, typical; the same for ev
 panel_volts = { value = [7.0, 15.0], source = "table 12-1, VCC" }
 pump_volts = { value = 7.5, source = "application note, section 2" }
 sleep_ua = { value = 10, page = 48, source = "table 12-1, IDD sleep, maximum", quote = "IDD, SLEEP IDD, Sleep mode Current VDD = 1.65V~3.3V, VCC = 7V~15V - - 10 uA" }
-on_ua = { value = 910, page = 48, source = "table 12-1, typical: IDD of 50 uA and twice ICC of 430 uA, which the charge pump makes from the same supply", quote = ["ICC IREF = 12.5uA - 430 780 uA", "VDD Supply Current"], derived = "2 x 430 uA + 50 uA" }
+on_ua = { value = 910, page = 48, source = "table 12-1, typical: IDD of 50 uA and twice ICC of 430 uA, which the charge pump makes from the same supply", quote = ["ICC IREF = 12.5uA - 430 780 uA", "IREF = 12.5uA - 50 150 uA"], derived = "2 x 430 uA + 50 uA" }
 segment_ua = { value = 100, page = 48, source = "table 12-1, ISEG at contrast FFh", quote = "Segment Output Current Contrast=FFh - 100 -" }
 
 [[match]]
