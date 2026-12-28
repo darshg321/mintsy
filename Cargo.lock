@@ -2031,6 +2031,7 @@ dependencies = [
  "parts",
  "qmc5883l",
  "qmc6309",
+ "rp2040",
  "sd_card",
  "sgp4x",
  "sht4x",
@@ -2108,6 +2109,7 @@ version = "0.1.0"
 dependencies = [
  "board",
  "kicad",
+ "kit",
  "library",
  "linked",
  "loader",
@@ -3115,6 +3117,17 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "rp2040"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "cortexm",
+ "kit",
+ "otg",
+ "serde_json",
 ]
 
 [[package]]
