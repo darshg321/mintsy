@@ -41,9 +41,12 @@ use std::path::Path;
 
 pub const STM32: Model = Model {
     name: "STM32",
-    roles: &["BOOT0", "NRST", "VBAT", "VDD", "VDDA", "VSS", "VSSA", "VCAP_1", "VCAP_2"], // and PA0..PI15
+    // and PA0..PK15
+    roles: &[
+        "BOOT0", "NRST", "VBAT", "VDD", "VDDA", "VSS", "VSSA", "VREF+", "VREF-", "VCAP_1", "VCAP_2", "PDR_ON", "BYPASS_REG", "NC",
+    ],
     required: &["VDD", "VSS", "NRST", "BOOT0", "PA0"],
-    supplies: &[("VDD", "VSS"), ("VDDA", "VSSA"), ("VBAT", "VSS")],
+    supplies: &[("VDD", "VSS"), ("VDDA", "VSSA"), ("VREF+", "VSSA"), ("VBAT", "VSS")],
     processor: true,
     ..Model::CHIP
 };

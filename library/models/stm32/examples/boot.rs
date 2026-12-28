@@ -26,7 +26,7 @@ impl Machine {
         let mut params = spec.parts[part.0 as usize].params.clone();
         if !params.contains_key("chip") {
             linked::register();
-            params.extend(library::Library::built_in()?.entry("stm32f40x").ok_or("no entry stm32f40x")?.defaults());
+            params.extend(library()?.entry("stm32f40x").ok_or("no entry stm32f40x")?.defaults());
         }
         Ok(Self { chip: Stm32::new(Chip::new(&params)?, &mut board, part, Some(firmware))?, board })
     }
@@ -59,6 +59,14 @@ fn part(reference: &str, model: &str, params: &Value, pins: &[(&str, &str)]) -> 
         .collect();
     let params = params.as_object().cloned().unwrap_or_default();
     PartSpec { reference: reference.into(), model: model.into(), params, pins, ..PartSpec::default() }
+}
+
+fn library() -> Result<&'static library::Library, String> {
+    let library = library::Library::built_in()?;
+    match library.problems().find(|problem| problem.file.contains("stm32")) {
+        Some(problem) => Err(format!("{}: {}", problem.file, problem.message)),
+        None => Ok(library),
+    }
 }
 
 fn board() -> BoardSpec {

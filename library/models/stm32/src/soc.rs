@@ -19,7 +19,7 @@ use crate::spi::Spi;
 use crate::timer::Timer;
 use crate::usart::Usart;
 use crate::watchdog::{Iwdg, Wwdg};
-use board::{Ahead, Fabric, Kind, Ns, PartId, PinEvent, Severity};
+use board::{Ahead, Fabric, Kind, Ns, PartId, PinEvent, PinId, Severity};
 use cortexm::{Bus, BusError, Cycles, Memory, Width};
 use otg::Otg;
 
@@ -55,6 +55,8 @@ pub struct Soc {
     pub(crate) usart: [Usart; USARTS],
     pub(crate) tim: [Timer; TIMS],
     pub(crate) adc: Adcs,
+    /// The pin that full scale of the converters is measured against.
+    pub(crate) reference: Option<PinId>,
     pub(crate) rtc: Rtc,
     backup: Vec<u32>,
     pub(crate) iwdg: Iwdg,
@@ -98,6 +100,7 @@ impl Soc {
             usart: std::array::from_fn(|_| Usart::new()),
             tim: std::array::from_fn(|t| Timer::new(chip.shapes[t])),
             adc: Adcs::new(),
+            reference: fabric.pin_of(part, "VREF+").or_else(|| fabric.pin_of(part, "VDDA")),
             rtc: Rtc::new(),
             backup: vec![0; 1024],
             iwdg: Iwdg::new(),

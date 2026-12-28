@@ -47,7 +47,7 @@ pub(crate) fn part(reference: &str, model: &str, params: &Value, pins: &[(&str, 
 
 pub(crate) fn board_with(parts: Vec<PartSpec>, crystal: Option<f64>) -> BoardSpec {
     let mut pads: Vec<(&str, &str)> = PADS.iter().map(|p| (*p, *p)).collect();
-    pads.extend([("PH0", "OSC_IN"), ("PH1", "OSC_OUT"), ("VDD", "+3V3"), ("VSS", "GND")]);
+    pads.extend([("PH0", "OSC_IN"), ("PH1", "OSC_OUT"), ("VDD", "+3V3"), ("VDDA", "+3V3"), ("VSS", "GND")]);
     let mut all =
         vec![part("U1", "STM32", &json!({}), &pads), part("PS1", "Supply", &json!({}), &[("OUT", "+3V3"), ("GND", "GND")])];
     all.extend(parts);

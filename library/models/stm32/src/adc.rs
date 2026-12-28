@@ -144,7 +144,9 @@ impl Soc {
     fn adc_convert(&mut self, n: usize, channel: u32, watch: bool) -> u32 {
         let bits = self.adc.units[n].resolution_bits();
         let full = f64::from((1 << bits) - 1);
-        let value = (self.adc_volts(n, channel) / self.gpio.vdd.max(0.1) * full).round().clamp(0.0, full) as u32;
+        // the packages without a VREF+ pin have it joined to VDDA
+        let reference = self.reference.and_then(|pin| self.fabric.volts(pin)).unwrap_or(0.0).max(0.1);
+        let value = (self.adc_volts(n, channel) / reference * full).round().clamp(0.0, full) as u32;
         let unit = &mut self.adc.units[n];
         let single = unit.cr1 & AWDSGL != 0;
         if watch && (!single || unit.cr1 & 31 == channel) && !(unit.limits[1]..=unit.limits[0]).contains(&value) {
