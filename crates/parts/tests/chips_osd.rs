@@ -372,3 +372,39 @@ fn the_wrong_spi_mode_reads_garbage() {
     assert_eq!([osdm(0), osdm(3)], [0x1B; 2]);
     assert!(osdm(1) != 0x1B && osdm(2) != 0x1B);
 }
+
+/// The picture on a screen behind the chip: the letters of its font over the grey of the camera.
+#[test]
+fn the_picture_shows_the_letters() {
+    let mut b = bench(true);
+    betaflight_init(&mut b);
+    draw(&mut b, 0, &[0x20; 480], 0);
+    draw(&mut b, 2 * 30 + 3, b"I", 0);
+    draw(&mut b, 2 * 30 + 5, b"I", 0x08); // inverted
+    let state = b.state("U6");
+    let font = state["font"].as_str().unwrap().as_bytes().to_vec();
+    let screen = b.fabric.screen("U6").unwrap().clone();
+    // 30 x 16 characters of 12 x 18 pixels
+    assert_eq!((screen.width, screen.height), (360, 288));
+    let pixel = |cell_x: usize, x: usize, y: usize| screen.rgb[((2 * 18 + y) * 360 + cell_x * 12 + x) * 3];
+    // two bits per pixel, so three pixels per letter of the base64 text
+    let value = |c: u8| match c {
+        b'A'..=b'Z' => c - b'A',
+        b'a'..=b'z' => c - b'a' + 26,
+        b'0'..=b'9' => c - b'0' + 52,
+        b'+' => 62,
+        _ => 63,
+    };
+    let mut kinds = [0; 4];
+    for y in 0..18 {
+        for x in 0..12 {
+            let letter = font[usize::from(b'I') * 72 + (y * 12 + x) / 3];
+            let kind = value(letter) >> (4 - 2 * ((y * 12 + x) % 3)) & 3;
+            kinds[usize::from(kind)] += 1;
+            let (plain, inverted) = [(0, 255), (96, 96), (255, 0), (96, 96)][usize::from(kind)];
+            assert_eq!((pixel(3, x, y), pixel(5, x, y)), (plain, inverted), "{x}, {y}");
+        }
+    }
+    assert!(kinds[0] > 10 && kinds[2] > 10, "black and white: {kinds:?}");
+    assert_eq!(pixel(4, 6, 9), 96, "between them is the camera");
+}

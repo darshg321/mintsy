@@ -1,6 +1,5 @@
-//! Diodes, LEDs, switches, connectors and capacitors.
-use board::{Branch, Ctx, Kind, Ns, Part, PartSpec, PinId, Setting, Severity};
-use kit::passive::join_pads;
+//! Diodes, LEDs, connectors and capacitors.
+use board::{Branch, Ctx, Kind, Ns, Part, PartSpec, PinId, Severity};
 use serde_json::{Value, json};
 
 /// A junction as the solver sees it: a fixed forward voltage behind a small resistance, or open.
@@ -164,53 +163,6 @@ impl Part for Diode {
 /// Least current at which an indicator LED is visibly on.
 const LIT_AMPS: f64 = 0.0002;
 
-/// A push button, slide switch or solder jumper. Pads of one pole share a name and are always connected.
-pub(crate) struct Switch {
-    closed: bool,
-    contact: Option<Branch>,
-}
-
-const CONTACT_OHMS: f64 = 0.05;
-
-impl Switch {
-    pub fn new(spec: &PartSpec) -> Self {
-        Self { closed: spec.params.get("closed").and_then(Value::as_bool).unwrap_or(false), contact: None }
-    }
-    fn apply(&self, ctx: &mut Ctx) {
-        match self.contact {
-            Some(contact) if self.closed => ctx.close_branch(contact, CONTACT_OHMS, 0.0),
-            Some(contact) => ctx.open_branch(contact),
-            None => {}
-        }
-    }
-}
-
-impl Part for Switch {
-    fn start(&mut self, ctx: &mut Ctx) {
-        if let (Some(a), Some(b)) = (join_pads(ctx, "1"), join_pads(ctx, "2")) {
-            self.contact = Some(ctx.branch(a, b));
-        }
-        self.apply(ctx);
-    }
-    fn describe(&self) -> Value {
-        json!({ "closed": self.closed })
-    }
-    fn settings(&self) -> Vec<Setting> {
-        vec![Setting::switch("closed", "Pressed")]
-    }
-    fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
-        match (key, value.as_bool()) {
-            ("closed", Some(closed)) => {
-                self.closed = closed;
-                self.apply(ctx);
-                Ok(())
-            }
-            ("closed", None) => Err("closed must be true or false".into()),
-            _ => Err(format!("no setting named {key}")),
-        }
-    }
-}
-
 /// A USB-C receptacle. Purely wiring, except that a missing CC resistor is the classic USB-C mistake.
 #[derive(Default)]
 pub(crate) struct UsbConnector {
@@ -235,6 +187,8 @@ impl Part for UsbConnector {
             // USB Type-C spec table 4-36: a sink must hold CC between 0.2 V and 2.04 V when the source pulls it up,
             // which takes 5.1k to ground. Without a cable that resistor holds it at 0 V.
             let problem = match ctx.volts(*pin) {
+                // it leads somewhere that is dead now, like the pull-up of a port that supplies devices
+                None if ctx.pins_connected(*pin) > 0 => continue,
                 None => "has no resistor to ground".to_string(),
                 Some(v) if v > 2.04 => format!("is at {v:.2} V"),
                 _ => continue,

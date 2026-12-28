@@ -29,6 +29,18 @@ pub struct Harness {
     pub builds: BTreeMap<String, String>,
     pub overrides: BTreeMap<String, Override>,
     pub plugs: BTreeMap<String, Plug>,
+    pub state: State,
+}
+
+/// How a board is to be when it is switched on, beyond what is on it and in it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct State {
+    /// What is broken.
+    pub faults: Vec<String>,
+    /// Part -> setting -> value.
+    pub settings: BTreeMap<String, Map<String, Value>>,
+    /// Plugs that somebody put in or pulled out.
+    pub plugged: BTreeMap<String, bool>,
 }
 
 /// Replaces what the library worked out for one part.
@@ -67,6 +79,9 @@ struct File {
     plugs: BTreeMap<String, PlugTable>,
     #[serde(default)]
     program: BTreeMap<String, ProgramTable>,
+    /// `[set.U11]`: as the command `set` does after the board was switched on.
+    #[serde(default)]
+    set: BTreeMap<String, Map<String, Value>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -86,8 +101,11 @@ struct ProgramTable {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BoardTable {
-    /// Another harness file to start from; what this file says wins.
+    /// Another harness file or a project to start from; what this file says wins.
     extends: Option<String>,
+    faults: Option<Vec<String>>,
+    /// Which plugs are in, unlike at the start.
+    plugged: Option<BTreeMap<String, bool>>,
     name: Option<String>,
     schematic: Option<String>,
     pcb: Option<String>,
@@ -115,9 +133,12 @@ enum Ends {
 impl Harness {
     /// Loads a harness file, any file of a `KiCad` project, or the folder either is in.
     pub fn load(path: &Path) -> Result<Self> {
+        Self::load_at(path, 0)
+    }
+    fn load_at(path: &Path, depth: u32) -> Result<Self> {
         let folder = |file: &Path| file.parent().unwrap_or(Path::new(".")).to_owned();
         match find(path)? {
-            Found::Harness(path) => Ok(Self { folder: folder(&path), ..Self::read(&path, 0)? }),
+            Found::Harness(path) => Ok(Self { folder: folder(&path), ..Self::read(&path, depth)? }),
             Found::Project { name, schematic, pcb } => Ok(Self { name, folder: folder(&pcb), schematic, pcb, ..Self::default() }),
         }
     }
@@ -149,12 +170,13 @@ impl Harness {
         let place = |text: &str| dir.join(expand_home(text));
         let base = match &file.board.extends {
             Some(_) if depth >= 8 => bail!("'extends' goes in circles"),
-            Some(other) => Some(Self::read(&place(other), depth + 1)?),
+            Some(other) => Some(Self::load_at(&place(other), depth + 1)?),
             None => None,
         };
         let is_overlay = base.is_some();
         let mut harness = base.unwrap_or_default();
-        harness.is_written = true;
+        // whatever fits a bare project is still plugged into it when a file only adds to it
+        harness.is_written |= !is_overlay;
         if let Some(schematic) = &file.board.schematic {
             harness.schematic = place(schematic);
             harness.pcb = harness.schematic.with_extension("kicad_pcb");
@@ -182,6 +204,11 @@ impl Harness {
         for (reference, table) in file.plugs {
             let plug = harness.plugs.entry(reference.clone()).or_default();
             merge_plug(plug, table).with_context(|| format!("plug {reference}"))?;
+        }
+        harness.state.faults = file.board.faults.unwrap_or(std::mem::take(&mut harness.state.faults));
+        harness.state.plugged = file.board.plugged.unwrap_or(std::mem::take(&mut harness.state.plugged));
+        for (part, own) in file.set {
+            harness.state.settings.entry(part).or_default().extend(own);
         }
         for (processor, table) in file.program {
             if table.into.is_some() && table.over.is_some() {
@@ -228,14 +255,14 @@ fn merge_plug(plug: &mut Plug, table: PlugTable) -> Result<()> {
 }
 
 fn check_plug(plug: &Plug) -> Result<()> {
-    let plugs = || models::all().filter(|m| m.external).map(|m| m.name).collect::<Vec<_>>().join(", ");
     let model = match models::need(&plug.model) {
-        Ok(model) if model.external => model,
+        // also a button, a LED or a resistor that somebody holds to a header with wires
+        Ok(model) if !model.processor => model,
         // there is one, and it says why it cannot be used
         Err(why) if loader::promised(&plug.model) => bail!("{why}"),
-        _ => bail!("'{}' is not a plug-in model. There are: {}", plug.model, plugs()),
+        _ => bail!("'{}' is nothing that can be plugged in; `plugs` lists what there is", plug.model),
     };
-    if let Some(role) = plug.wires.keys().find(|role| !model.roles.contains(&role.as_str())) {
+    if let Some(role) = plug.wires.keys().find(|role| !model.roles.is_empty() && !model.roles.contains(&role.as_str())) {
         bail!("{} has no wire {role}. It has: {}", model.name, model.roles.join(", "));
     }
     Ok(())
@@ -298,7 +325,7 @@ mod tests {
         assert!(parse("[board]").contains("needs a schematic"));
         let only_board = Harness::parse("[board]\npcb = \"a.kicad_pcb\"", Path::new("/x/board.toml"), 0).unwrap();
         assert_eq!((only_board.pcb.as_path(), only_board.schematic.as_os_str().len()), (Path::new("/x/a.kicad_pcb"), 0));
-        assert!(parse("[board]\nschematic = \"a\"\n[plugs.X]\nmodel = \"Toaster\"").contains("not a plug-in model"));
+        assert!(parse("[board]\nschematic = \"a\"\n[plugs.X]\nmodel = \"Toaster\"").contains("nothing that can be plugged in"));
         assert!(parse(&MAIN.replace("GND = ", "GROUND = ")).contains("has no wire GROUND"));
         assert!(parse(&MAIN.replace("wires = ", "wire = ")).contains("unknown field `wire`"));
         let program = |text: &str| parse(&format!("{MAIN}\n[program.U2]\nfile = \"top.bin\"\n{text}"));

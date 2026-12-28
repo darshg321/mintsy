@@ -65,7 +65,10 @@ pub fn arguments(command: &Command, words: &[String]) -> Result<Map<String, Valu
         } else {
             let several = |arg: &Arg| matches!(arg.kind, Kind::Texts | Kind::Table);
             // flags are only given by name
-            let next = command.args.iter().find(|arg| arg.kind != Kind::Flag && (several(arg) || !given.contains_key(arg.name)));
+            let free = |arg: &&Arg| arg.kind != Kind::Flag && (several(arg) || !given.contains_key(arg.name));
+            // what stands behind "--" is a list, if the command takes one
+            let list = command.args.iter().find(|arg| only_values && arg.kind == Kind::Texts && arg.needed);
+            let next = list.or_else(|| command.args.iter().find(free));
             (next.ok_or_else(|| format!("{} does not know what to do with {word}", command.name))?, word.as_str())
         };
         add(&mut given, arg, value)?;

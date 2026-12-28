@@ -32,11 +32,13 @@ DESIGN.md) or is given while it runs.
     boardsim consumption                       # which parts take the power, how long the battery lasts
     boardsim capture /SCL /SDA --file i2c.vcd  # for PulseView or GTKWave; also scope, screen, sound
     boardsim fault "swap U2.13 U2.14"          # breaks something; `repair` undoes it
+    boardsim save my-board.toml                # what was plugged in, programmed, set and broken, for the next `load`
     boardsim stop
 
 `boardsim help` lists all commands, `boardsim help COMMAND` says what one takes. `--json` prints full results. Times are simulated.
 
-A tool of your own, like a flasher, sees the board and no real device: `boardsim exec BOARD -- esptool ...`.
+A tool of your own, like a flasher, sees the board and no real device: `boardsim exec -- esptool ...` with the running board, which can be
+used meanwhile, or `boardsim exec BOARD -- esptool ...` with one that is switched on just for this.
 
 Every program on the computer sees the board's USB devices after `boardsim usb connect`. That needs a setup by an administrator once,
 which `boardsim setup usb` prints. While they are connected the computer does not go to sleep; `boardsim usb disconnect` ends that.
@@ -85,4 +87,8 @@ what to do. A finding says that something is wrong with a part or net and shows 
 DESIGN.md has the structure, the board file format and how to add a part. Tests:
 
     cargo test --workspace --exclude e2e
+    cargo test -p e2e --profile fast --test smoke             # one look at every board, a few seconds
     cargo test -p e2e --profile fast -- --test-threads=2      # whole boards, about 6 minutes; needs their projects
+
+Tests of whole boards skip themselves when a project, a firmware build or a tool is not on the computer. With `BOARDSIM_E2E=all` in
+the environment that is a failure.
