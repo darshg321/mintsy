@@ -1,10 +1,10 @@
 //! The transactions of `Adafruit_SHT4x.cpp` and of Sensirion's `arduino-i2c-sht4x`.
-use crate::chips_support::{Bench, MS, US};
-use crate::support::{be16, i2c, i2c_off, near};
+#![allow(clippy::unwrap_used)]
 use serde_json::json;
+use testbench::{Bench, MS, US, be16, i2c, i2c_off, near};
 
 /// Checksum as the drivers compute it.
-pub fn crc8(data: &[u8]) -> u8 {
+fn crc8(data: &[u8]) -> u8 {
     let mut crc = 0xFF_u8;
     for byte in data {
         crc ^= byte;
@@ -17,7 +17,7 @@ pub fn crc8(data: &[u8]) -> u8 {
 
 /// Words of an answer, each with a good checksum.
 #[track_caller]
-pub fn words(bytes: &[u8]) -> Vec<u16> {
+fn words(bytes: &[u8]) -> Vec<u16> {
     for word in bytes.chunks(3) {
         assert_eq!(crc8(&word[..2]), word[2], "{bytes:02X?}");
     }

@@ -1,7 +1,7 @@
 //! Chapter 7 of the datasheet, "application examples", with the conversion of table 2.
-use crate::chips_support::{Bench, MS};
-use crate::support::{i2c, i2c_off, le16, near};
+#![allow(clippy::unwrap_used)]
 use serde_json::json;
+use testbench::{Bench, MS, i2c, i2c_off, le16, near};
 
 const PINS: [(&str, &str); 1] = [("VDD", "+3V3")];
 const ADDRESS: u8 = 0x7C;

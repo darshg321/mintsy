@@ -1,8 +1,8 @@
 //! The transactions of TDK's `motion.arduino.ICM45605` (`inv_imu_transport.c`, `inv_imu_driver.c`).
-use crate::chips_support::{Bench, MS, US};
-use crate::support::{i2c, le16, near, spi};
+#![allow(clippy::unwrap_used)]
 use board::Level;
 use serde_json::{Value, json};
+use testbench::{Bench, MS, US, i2c, le16, near, spi};
 
 const POWER: [(&str, &str); 3] = [("VDD", "+3V3"), ("VDDIO", "+3V3"), ("INT1", "~INT1")];
 

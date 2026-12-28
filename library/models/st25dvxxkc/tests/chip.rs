@@ -1,8 +1,8 @@
 //! The transactions of ST's own library (`st25dv_io.cpp`, `tagtype5_wrapper.cpp`) and of a sketch that writes blocks.
-use crate::chips_support::{Bench, MS, US};
-use crate::support::{coil, i2c, i2c_among};
+#![allow(clippy::unwrap_used)]
 use board::Level;
 use serde_json::{Value, json};
+use testbench::{Bench, MS, US, coil, i2c, i2c_among};
 
 const PINS: [(&str, &str); 5] = [("VDD", "+3V3"), ("GPO", "~GPO"), ("AC0", "AC0"), ("AC1", "AC1"), ("V_EH", "V_EH")];
 const USER: u8 = 0x53;

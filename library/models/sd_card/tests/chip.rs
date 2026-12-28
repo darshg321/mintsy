@@ -1,10 +1,9 @@
 //! The SD card behind an SPI master. The driver here does what a real one does that ran against real cards
 //! (`firmware/examples/hwtest/hwtest.py` of the Icey board): the same commands, timeouts and file system reader.
-#[path = "chips_support.rs"]
-mod support;
+#![allow(clippy::unwrap_used)]
 use sd_card::crc::{crc7, crc16};
 use serde_json::{Value, json};
-use support::{Bench, MS, part, resistor};
+use testbench::{Bench, MS, part, resistor};
 
 fn socket(params: Value) -> Bench {
     let pins = [

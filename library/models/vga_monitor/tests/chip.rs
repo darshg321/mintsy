@@ -74,7 +74,7 @@ impl Bench {
         nets.sort();
         nets.dedup();
         let spec = BoardSpec { name: "vga".into(), processors: vec!["U1".into()], nets, parts, faults: Vec::new() };
-        let mut fabric = Fabric::new(&spec, linked::model).unwrap();
+        let mut fabric = Fabric::new(&spec, testbench::model).unwrap();
         let chip = fabric.part("U1").unwrap();
         let find = |name: &str| fabric.pin_of(chip, name).unwrap();
         let bits = |(name, dac): (&&str, &[f64])| (0..dac.len()).map(|bit| find(&format!("{name}{bit}"))).collect();
@@ -282,7 +282,7 @@ fn outputs_without_resistors_are_reported() {
     let monitor = PartSpec { reference: "MON1".into(), model: "VgaMonitor".into(), external: true, pins, ..PartSpec::default() };
     let nets = vec!["GND".into(), "/RED".into()];
     let spec = BoardSpec { nets, processors: vec!["U1".into()], parts: vec![source, monitor], ..BoardSpec::default() };
-    let mut fabric = Fabric::new(&spec, linked::model).unwrap();
+    let mut fabric = Fabric::new(&spec, testbench::model).unwrap();
     let out = fabric.pin_of(fabric.part("U1").unwrap(), "OUT").unwrap();
     fabric.drive(out, 3.3, OUTPUT_OHMS);
     // 3.3 V behind 30 Ohm into 75 Ohm

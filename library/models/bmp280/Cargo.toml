@@ -19,6 +19,4 @@ kit.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-library.workspace = true
-loader.workspace = true
-linked.workspace = true
+testbench = { workspace = true, features = ["linked"] }

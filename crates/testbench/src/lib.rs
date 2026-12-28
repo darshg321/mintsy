@@ -12,7 +12,7 @@ use std::sync::LazyLock;
 
 /// Whether the master moves one pin at a time instead of sending whole bytes, as an FPGA does, or firmware that bit-bangs. A
 /// test program called `..._by_edges` runs the tests of another one that way.
-fn by_edges() -> bool {
+pub fn by_edges() -> bool {
     static BY_EDGES: LazyLock<bool> = LazyLock::new(|| {
         let program = std::env::current_exe().unwrap_or_default();
         program.file_name().is_some_and(|name| name.to_string_lossy().contains("_by_edges"))
@@ -97,6 +97,8 @@ fn models(spec: &PartSpec) -> Option<Box<dyn Part>> {
 /// The behaviour of any part, for `Fabric::new`. A test that writes a part down by hand gets the figures that it leaves out from the
 /// entry of the model, as the parts of a real board have them.
 pub fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
+    #[cfg(feature = "linked")]
+    linked::register();
     let mut spec = spec.clone();
     let entry = if loader::promised(&spec.model) { library().of_model(&spec.model) } else { None };
     for (name, value) in entry.map(library::Entry::defaults).into_iter().flatten() {

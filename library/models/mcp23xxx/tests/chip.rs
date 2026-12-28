@@ -1,9 +1,9 @@
 //! The register accesses of `Adafruit_MCP23XXX.cpp`: `pinMode`, `digitalWrite`, `setupInterrupts` and so on, each a read
 //! and a write of one register.
-use crate::chips_support::{Bench, MS, resistor};
-use crate::support::{chip, i2c, near, spi};
+#![allow(clippy::unwrap_used)]
 use board::Level;
 use serde_json::json;
+use testbench::{Bench, MS, chip, i2c, near, resistor, spi};
 
 const PINS: [(&str, &str); 11] = [
     ("VDD", "+3V3"),

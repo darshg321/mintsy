@@ -1,8 +1,8 @@
 //! `begin`, `display` and the scroll calls of `Adafruit_SSD1306.cpp`.
-use crate::chips_support::{Bench, MS, part, resistor};
-use crate::support::{chip, i2c, i2c_among};
+#![allow(clippy::unwrap_used)]
 use board::Level;
 use serde_json::json;
+use testbench::{Bench, MS, chip, i2c, i2c_among, part, resistor};
 
 const MODULE: [(&str, &str); 1] = [("VDD", "+3V3")];
 
@@ -251,7 +251,7 @@ fn module_pulls_the_bus_up() {
         bench.drive("VIN", supply);
         bench.wait(10 * MS);
         for net in ["SCK", "MOSI"] {
-            crate::support::near(bench.fabric.volts(bench.pin(net)).unwrap(), 3.3, 0.01);
+            testbench::near(bench.fabric.volts(bench.pin(net)).unwrap(), 3.3, 0.01);
         }
         assert!(bench.i2c_write(0x3C, &[0x00, 0xAF]));
     }

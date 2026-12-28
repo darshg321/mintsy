@@ -1,8 +1,7 @@
 //! @MODEL@. Page and table numbers refer to its datasheet.
 //!
 //! Made by `boardsim parts new` as a small example that works: it needs its supply and says how often it was switched on. Put what
-//! the datasheet says in its place; `Part` in crates/board/src/part.rs lists what a part can hear and do. Figures come from the
-//! entry, never from here.
+//! the datasheet says in its place; `boardsim parts guide model` says more. Figures come from the entry, never from here.
 use board::{Ctx, Figures, Model, Part, PartSpec};
 use serde_json::{Value, json};
 

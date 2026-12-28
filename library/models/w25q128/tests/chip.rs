@@ -1,8 +1,7 @@
 //! W25Q128JV driven like Betaflight's `flash.c` and `flash_m25p16.c`.
 #![allow(clippy::unwrap_used)]
-mod chips_support;
-use chips_support::{BY_EDGES, Bench, MS, US, part};
 use serde_json::{Value, json};
+use testbench::{Bench, MS, US, by_edges, part};
 
 const PINS: [(&str, &str); 8] = [
     ("VCC", "+3V3"),
@@ -142,7 +141,7 @@ fn other_reads_and_ids() {
     let mut b = bench();
     program(&mut b, 0x40, &[1, 2, 3, 4]);
     assert_eq!(b.transfer(&command(0x0B, 0x40, &[0; 5]))[5..], [1, 2, 3, 4]); // one dummy byte
-    if !BY_EDGES {
+    if !by_edges() {
         // these need more data lines, see `chips_by_edges::four_lines`
         assert_eq!(b.transfer(&command(0x6B, 0x40, &[0; 5]))[5..], [1, 2, 3, 4]);
         assert_eq!(b.transfer(&command(0xEB, 0x41, &[0; 6]))[7..], [2, 3, 4]); // mode byte and two dummies

@@ -1,8 +1,8 @@
 //! @MODEL@. Page and table numbers refer to its datasheet.
 //!
 //! Made by `boardsim parts new` as a small example that works: an ID register, and a temperature in two bytes. Put what the
-//! datasheet says in its place. `kit::bus::shell` does supply, levels, start-up time and the bus; `Device` there lists what else a
-//! chip can say. Figures come from the entry, never from here.
+//! datasheet says in its place; `boardsim parts guide model` lists what else a chip can hear and do. Figures come from the entry,
+//! never from here.
 use board::{Figures, Model, Part, PartSpec, Setting};
 use kit::bus::shell::{self, Device, Framing, Io, REGISTERS};
 use kit::bus::{I2C, number_in, unknown};
@@ -33,6 +33,8 @@ pub fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
 }
 
 impl Device for Chip {
+    /// Lowest bit first; they number the `i2c_addresses` of the entry.
+    const ADDRESS_PINS: &'static [&'static str] = &[@ADDRESS@];
     // one byte of register address, then bytes from there on. Chips with commands leave this out and use `write` and `read`
     const FRAMING: Option<Framing> = Some(REGISTERS);
 

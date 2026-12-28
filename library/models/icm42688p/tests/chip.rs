@@ -1,9 +1,8 @@
 //! ICM-42688-P driven like Betaflight's `accgyro_spi_icm426xx.c` drives it.
 #![allow(clippy::unwrap_used)]
-mod chips_support;
 use board::Level;
-use chips_support::{Bench, MS, US, part, resistor};
 use serde_json::json;
+use testbench::{Bench, MS, US, part, resistor};
 
 const PINS: [(&str, &str); 9] = [
     ("VDD", "+3V3"),

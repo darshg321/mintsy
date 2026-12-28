@@ -1,9 +1,8 @@
 //! AT7456E driven like Betaflight's `max7456.c`.
 #![allow(clippy::unwrap_used)]
-mod chips_support;
 use board::{Level, PartSpec};
-use chips_support::{Bench, MS, US, part, resistor};
 use serde_json::{Value, json};
+use testbench::{Bench, MS, US, part, resistor};
 
 const PINS: [(&str, &str); 16] = [
     ("DVDD", "+5V"),

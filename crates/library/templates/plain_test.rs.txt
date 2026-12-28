@@ -1,4 +1,5 @@
-//! @MODEL@ on a bench. Type the numbers here from the datasheet, so that the test can find a mistake.
+//! @MODEL@ on a bench. The numbers here are INVENTED. Type them from the datasheet, so that the test can find a mistake;
+//! `boardsim parts guide test` lists what the bench can do.
 use serde_json::json;
 use testbench::{Bench, MS, part};
 

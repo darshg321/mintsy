@@ -1,8 +1,25 @@
 //! The transactions of `Adafruit_SGP40.cpp` and of Sensirion's `arduino-i2c-sgp41`.
-use crate::chips_support::{Bench, MS, US};
-use crate::sht4x::{crc8, words};
-use crate::support::{i2c, near};
+#![allow(clippy::unwrap_used)]
 use serde_json::json;
+use testbench::{be16, Bench, MS, US, i2c, near};
+
+/// Checksum as the drivers compute it.
+fn crc8(data: &[u8]) -> u8 {
+    let mut crc = 0xFF_u8;
+    for byte in data {
+        crc ^= byte;
+        for _ in 0..8 {
+            crc = if crc & 0x80 != 0 { (crc << 1) ^ 0x31 } else { crc << 1 };
+        }
+    }
+    crc
+}
+fn words(bytes: &[u8]) -> Vec<u16> {
+    for word in bytes.chunks(3) {
+        assert_eq!(crc8(&word[..2]), word[2], "{bytes:02X?}");
+    }
+    bytes.chunks(3).map(be16).collect()
+}
 
 const PINS: [(&str, &str); 2] = [("VDD", "+3V3"), ("VDDH", "+3V3")];
 

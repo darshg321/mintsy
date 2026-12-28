@@ -1,8 +1,8 @@
 //! The transactions of `Adafruit_TCS34725.cpp` and of an ordinary TCS3400 sketch.
-use crate::chips_support::{Bench, MS};
-use crate::support::{i2c, le16, near};
+#![allow(clippy::unwrap_used)]
 use board::Level;
 use serde_json::json;
+use testbench::{Bench, MS, i2c, le16, near};
 
 const PINS: [(&str, &str); 2] = [("VDD", "+3V3"), ("INT", "~INT")];
 

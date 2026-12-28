@@ -20,3 +20,4 @@ audio.workspace = true
 sd_card.workspace = true
 kicad.workspace = true
 linked.workspace = true
+testbench = { workspace = true, features = ["linked"] }

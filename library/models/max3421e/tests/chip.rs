@@ -1,10 +1,9 @@
 //! The MAX3421E as a USB host with devices behind it. The driver is the one of `hwtest.py`, which enumerated a real
 //! keyboard on a real Icey board, plus a disk driver in the style of the USB Host Shield library.
-#[path = "chips_support.rs"]
-mod support;
+#![allow(clippy::unwrap_used)]
 use board::Level;
 use serde_json::{Value, json};
-use support::{Bench, MS, US, part, resistor};
+use testbench::{Bench, MS, US, part, resistor};
 
 const RCVFIFO: u8 = 1;
 const SNDFIFO: u8 = 2;
