@@ -179,7 +179,7 @@ pub(crate) fn input_name(signal: usize) -> String {
 
 /// Outputs that something here drives. Routing another one to a pad is reported: it stays low.
 pub(crate) const fn is_simulated(signal: usize) -> bool {
-    matches!(signal, 0..=6 | 12..=32 | 54 | 66..=84 | 89..=116 | 127 | 129..=131 | 160..=171 | 208..=212 | 221..=228 | 252..=GPIO)
+    matches!(signal, 0..=32 | 54 | 66..=84 | 89..=116 | 127 | 129..=131 | 160..=171 | 208..=212 | 221..=228 | 252..=GPIO)
 }
 
 #[cfg(test)]
