@@ -321,6 +321,7 @@ impl Runner {
             },
             _ => return None,
         }
+        self.world.speed_is_chosen |= name == "speed";
         self.pace = Pace::new(self.world.now());
         let speed = self.world.speed.map_or(json!("max"), |speed| json!(speed));
         Some(Ok(json!({ "running": self.running, "speed": speed, "time": seconds(self.world.now()) })))

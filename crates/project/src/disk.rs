@@ -27,9 +27,9 @@ pub fn write(path: &Path, contents: &[u8]) -> Result {
         at(path)(error)
     })
 }
-/// `.name.new`, which nobody else writes while the project is locked.
+/// `.name.PROCESS.new`: other programs may write the same file at the same time, and the last one counts.
 fn beside(path: &Path) -> PathBuf {
-    path.with_file_name(format!(".{}.new", path.file_name().unwrap_or_default().to_string_lossy()))
+    path.with_file_name(format!(".{}.{}.new", path.file_name().unwrap_or_default().to_string_lossy(), std::process::id()))
 }
 
 pub fn read(path: &Path) -> Option<Vec<u8>> {
@@ -160,6 +160,14 @@ impl Lock {
             Err(TryLockError::Error(_)) => return Err(None),
         }
         let _ = file.set_len(0).and_then(|()| file.write_all(who.as_bytes()));
+        Ok(Self(file))
+    }
+    /// Waits until nobody else has it: for something that is done in a moment.
+    pub fn wait(path: &Path) -> Result<Self> {
+        let folder = path.parent().unwrap_or(Path::new("."));
+        fs::create_dir_all(folder).map_err(at(folder))?;
+        let file = File::options().create(true).truncate(false).write(true).open(path).map_err(at(path))?;
+        file.lock().map_err(at(path))?;
         Ok(Self(file))
     }
     /// Who holds it.

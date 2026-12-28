@@ -76,6 +76,11 @@ fn the_user_chooses_the_folder() {
     assert_eq!(known.plan(&board, &own.at("full"), None).unwrap(), Place { folder: project.folder().into(), is_new: false });
     assert_eq!(all(&own.at("kicad")), before, "the drawings are only read");
 
+    // what cannot be made leaves nothing behind
+    fs::write(own.at("kicad/Broken.toml"), "[board]\nname = \"x\"\nschematic = \"nowhere.kicad_sch\"\n[program.U1]\nfile = 3\n")
+        .unwrap();
+    assert!(known.make(&own.at("kicad/Broken.toml"), &own.at("broken"), None).is_err() && !own.at("broken").exists());
+
     // its folder is not free for another board
     fs::write(own.at("kicad/Other.kicad_sch"), "(kicad_sch (version 20250114))").unwrap();
     assert!(known.plan(&own.at("kicad/Other.kicad_sch"), project.folder(), None).unwrap_err().contains("another board"));

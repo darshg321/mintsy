@@ -93,7 +93,7 @@ fn a_tag_and_a_card_and_what_was_set() {
     session.set("U11", "temperature_c", &json!(31.5));
     session.part("unplug", "J2");
     let tag = session.ask("memory", &json!({ "part": "U10", "length": 64 }))["contents"].clone();
-    assert!(tag.to_string().contains("darsh.app"), "{tag}");
+    assert!(tag[0].as_str().unwrap().ends_with("darsh"), "the address goes on in the next line: {tag}");
     session.stop();
 
     let session = Session::open(&board("ultisense"), &folder);

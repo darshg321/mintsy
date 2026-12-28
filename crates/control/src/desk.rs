@@ -46,6 +46,8 @@ pub struct Desk {
 
 /// A board in the middle of something gets this long to end.
 const END_LIMIT: Duration = Duration::from_secs(20);
+/// The time that a session of a project gets until it can be reached.
+const PATIENCE: Duration = Duration::from_secs(20);
 /// The time a background program gets to load its board.
 const START_LIMIT: Duration = Duration::from_secs(120);
 
@@ -175,17 +177,18 @@ impl Desk {
     }
 
     fn load(self: &Arc<Self>, args: &Args, given: Map<String, Value>) -> Result<Value, String> {
-        let target = target(args)?;
+        let mut target = target(args)?;
         let name = match (&target, &self.keep) {
             (Target::Running(name), _) => name.clone(),
             (_, Keep::Here) => self.start_here(args, &target)?,
             (_, Keep::Apart(program)) => match load_apart(program, given, &target) {
                 Ok(name) => name,
-                // somebody else was quicker by a moment
-                Err(why) => match target_again(&target) {
-                    Some(name) => name,
-                    None => return Err(why),
-                },
+                // somebody else may have been quicker by a moment: then ours has ended, because the project is taken
+                Err(why) => {
+                    let running = target_again(&target).ok_or(why)?;
+                    target = Target::Running(running.clone());
+                    running
+                }
             },
         };
         self.choose(&name);
@@ -292,11 +295,16 @@ fn target(args: &Args) -> Result<Target, String> {
             ));
         }
     };
-    if let Some(session) = project.running() {
-        return match Remote::connect(&session) {
-            Ok(_) => Ok(Target::Running(session)),
-            Err(_) => Err(format!("{} is in use by a program that does not answer", project.folder().display())),
-        };
+    // somebody who has just started it will answer in a moment
+    let start = Instant::now();
+    while let Some(session) = project.running() {
+        if Remote::connect(&session).is_ok() {
+            return Ok(Target::Running(session));
+        }
+        if start.elapsed() > PATIENCE {
+            return Err(format!("{} is in use by a program that does not answer", project.folder().display()));
+        }
+        std::thread::sleep(Duration::from_millis(20));
     }
     let name = wanted.unwrap_or_else(|| project.name());
     Ok(Target::Project { project, name, is_new })
@@ -322,6 +330,7 @@ fn load_apart(program: &PathBuf, mut given: Map<String, Value>, target: &Target)
     let name = free(first, |name| taken.iter().any(|other| other == name));
     given.insert("board".into(), json!(board));
     given.insert("name".into(), json!(name));
+    given.remove("project"); // it is made
     let said = std::env::temp_dir().join(format!("boardsim-{}-{name}.txt", std::process::id()));
     let failed = |error: std::io::Error| format!("cannot start {}: {error}", program.display());
     let log = std::fs::File::create(&said).map_err(failed)?;
@@ -331,7 +340,9 @@ fn load_apart(program: &PathBuf, mut given: Map<String, Value>, target: &Target)
     let mut child = process.spawn().map_err(failed)?;
     let started = Instant::now();
     let result = loop {
-        if Remote::connect(&name).is_ok() {
+        // by its process: another one may have taken the name a moment ago
+        let is_ours = |name: &String| Remote::about(name).is_some_and(|about| about["process"] == child.id());
+        if let Some(name) = [name.clone()].into_iter().chain(running_boards()).find(is_ours) {
             break Ok(name);
         }
         if child.try_wait().map_err(failed)?.is_some() {

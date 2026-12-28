@@ -76,6 +76,8 @@ pub struct World {
     pub generation: u64,
     /// Simulated per real time that is aimed at. `None` is as fast as possible.
     pub speed: Option<f64>,
+    /// Somebody has chosen it for this board.
+    pub speed_is_chosen: bool,
     /// The project it is kept in. A board that was only loaded to look at it has none.
     pub keeper: Option<Keeper>,
 }
@@ -143,6 +145,7 @@ impl World {
             trouble: None,
             generation: 1,
             speed: state.speed.map_or(Some(1.0), |speed| (speed > 0.0).then_some(speed)),
+            speed_is_chosen: state.speed.is_some(),
             keeper: None,
         };
         for (part, own) in state.settings {

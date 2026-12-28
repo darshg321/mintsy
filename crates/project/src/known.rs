@@ -1,12 +1,17 @@
 //! The projects that are known on this computer, and how one is made, found, moved and thrown away. Where a project is the user
 //! decides: there is no place that is taken by itself. Only a list of their folders is kept.
 use crate::disk::{self, Result};
-use crate::{BOARD, IGNORED, Project, now};
+use crate::{BOARD, IGNORED, LOCK, Project, now};
 use kicad::Harness;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 /// Projects that are known by one name can hardly be told apart in this list, so nobody needs more.
 const MOST_OF_A_NAME: u32 = 10_000;
+/// Who has the lock of a project that is not finished yet.
+const MAKER: &str = "a program that is making it";
+/// For somebody else who is making the same project.
+const PATIENCE: Duration = Duration::from_secs(20);
 
 #[derive(Debug, Clone)]
 pub struct Known {
@@ -47,6 +52,8 @@ impl Known {
     }
     /// Puts a folder on the list or takes it off.
     fn note(&self, folder: &Path, is_there: bool) -> Result {
+        // reading and writing is one step for other programs
+        let _lock = disk::Lock::wait(&self.list.with_extension("lock"))?;
         let before = self.folders();
         let mut all: Vec<PathBuf> = before.iter().filter(|own| *own != folder).cloned().collect();
         if is_there {
@@ -121,7 +128,7 @@ impl Known {
             }
             return Err(format!("{} is the project of another board", chosen.display()));
         }
-        if disk::list(&chosen).is_empty() {
+        if is_empty(&chosen) {
             return Ok(Place { folder: chosen, is_new: true });
         }
         let harness = Harness::load(&board).map_err(|error| format!("{error:#}"))?;
@@ -131,7 +138,7 @@ impl Known {
             if Project::at(&folder).is_some_and(|project| is_from(&project, &board)) {
                 return Ok(Place { folder, is_new: false });
             }
-            if !folder.exists() || folder.is_dir() && disk::list(&folder).is_empty() {
+            if !folder.exists() || folder.is_dir() && is_empty(&folder) {
                 return Ok(Place { folder, is_new: true });
             }
         }
@@ -143,7 +150,29 @@ impl Known {
         let Place { folder, is_new } = self.plan(board, chosen, name)?;
         let project = Project { folder };
         if is_new {
-            project.fill(board)?;
+            let was_there = project.folder.exists();
+            std::fs::create_dir_all(&project.folder).map_err(disk::at(&project.folder))?;
+            let start = Instant::now();
+            let lock = loop {
+                match project.lock(MAKER) {
+                    Ok(lock) => break Some(lock),
+                    // somebody else has made it, and runs it already
+                    Err(_) if Project::at(&project.folder).is_some() => break None,
+                    Err(who) if start.elapsed() > PATIENCE => {
+                        return Err(format!("{} is in use by {who}", project.folder.display()));
+                    }
+                    Err(_) => std::thread::sleep(Duration::from_millis(20)),
+                }
+            };
+            // somebody else may have made it a moment ago
+            let made = if Project::at(&project.folder).is_none() { project.fill(board) } else { Ok(()) };
+            if made.is_err() {
+                // nothing was in it before
+                let _ = std::fs::remove_dir_all(&project.folder);
+                let _ = was_there.then(|| std::fs::create_dir(&project.folder));
+            }
+            drop(lock);
+            made?;
         }
         self.note(&project.folder, true)?;
         Ok(project)
@@ -205,6 +234,11 @@ fn in_folder(path: &Path) -> Option<Project> {
 fn is_from(project: &Project, board: &Path) -> bool {
     let from = project.harness().ok().and_then(|harness| harness.from);
     from.is_some_and(|from| from == board || from.canonicalize().is_ok_and(|from| from == board))
+}
+/// Nothing is in it, or somebody is making a project there at this moment.
+fn is_empty(folder: &Path) -> bool {
+    let is_lock = |entry: &PathBuf| entry.file_name().is_some_and(|name| name == LOCK);
+    disk::list(folder).iter().all(is_lock) || disk::Lock::holder(&folder.join(LOCK)).is_some_and(|who| who == MAKER)
 }
 fn new_place(project: &Project, place: &Path) -> Result<PathBuf> {
     let place = std::path::absolute(place).map_err(disk::at(place))?;

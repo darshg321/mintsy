@@ -174,7 +174,12 @@ impl World {
         // what somebody pulled out has gone for good when something else took its place
         let plugged =
             self.plugged.iter().filter(|(plug, _)| self.is_plug(plug)).map(|(plug, into)| (plug.clone(), *into)).collect();
-        State { speed: Some(self.speed.unwrap_or(0.0)), faults: self.plan.changes.faults.clone(), settings, plugged }
+        State {
+            speed: self.speed_is_chosen.then(|| self.speed.unwrap_or(0.0)),
+            faults: self.plan.changes.faults.clone(),
+            settings,
+            plugged,
+        }
     }
 
     /// Saves what is due. `all`: everything that has changed, whenever it was looked at last.

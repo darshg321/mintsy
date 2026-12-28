@@ -134,3 +134,68 @@ fn a_board_runs_without_a_program_that_is_missing() {
     };
     assert!(result["findings"].as_array().unwrap().iter().any(says) && result["good"] == false, "{result}");
 }
+
+/// Switches a board off and removes its folder, also when a test fails.
+struct Clean(String, PathBuf);
+impl Drop for Clean {
+    fn drop(&mut self) {
+        boardsim(&["stop", &self.0]);
+        let _ = std::fs::remove_dir_all(&self.1);
+    }
+}
+
+/// A project belongs to one session. Whoever comes later sees that one, also when both come at once, and a program that is killed
+/// loses nothing but the last seconds.
+#[test]
+fn one_project_one_session() {
+    let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/demo/demo.net");
+    let folder = std::env::temp_dir().join(format!("boardsim-one-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let name = format!("solo-{}", std::process::id());
+    let _clean = Clean(name.clone(), folder.clone());
+    let (demo, place, solo) = (demo.to_str().unwrap(), folder.join(&name), name.as_str());
+    let place = place.to_str().unwrap();
+    let refused = boardsim(&["load", demo]);
+    assert!(
+        refused.status.code() == Some(2) && text(&refused).contains("no project yet") && !folder.exists(),
+        "{}",
+        text(&refused)
+    );
+
+    let load = || {
+        program(&["load", demo, "--project", place, "--paused", "--json"]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
+    };
+    let both = [load().unwrap(), load().unwrap()].map(|child| child.wait_with_output().unwrap());
+    let answers = both.map(|output| {
+        assert!(output.status.success(), "{}", text(&output));
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    });
+    assert_eq!((&answers[0]["name"], &answers[1]["name"]), (&solo.into(), &solo.into()));
+    assert_eq!(answers.iter().filter(|answer| answer["attached"] == true).count(), 1, "{answers:?}");
+    assert_eq!(json(&["load", solo, "--json"])["attached"], true, "by its name as well");
+    assert!(text(&boardsim(&["project", "delete", solo])).contains("`stop` it first"));
+
+    json(&["fault", "value R2 100", "--on", solo, "--json"]);
+    json(&["plug", "PC1", "--model", "UsbHost", "--wires", "VBUS=J1.A4", "--wires", "GND=J1.A1", "--on", solo, "--json"]);
+    json(&["run", "0.05", "--on", solo, "--json"]);
+    // the state is looked at once per second, by whatever happens then
+    let (state, start) = (folder.join(&name).join("state.toml"), Instant::now());
+    while !std::fs::read_to_string(&state).unwrap().contains("value R2 100") {
+        assert!(start.elapsed() < Duration::from_secs(60));
+        json(&["run", "0.001", "--on", solo, "--json"]);
+    }
+    let keeper = std::fs::read_dir("/proc").unwrap().flatten().find(|entry| {
+        let line = std::fs::read(entry.path().join("cmdline")).unwrap_or_default();
+        let mut words = line.split(|byte| *byte == 0);
+        words.nth(1) == Some(b"serve") && words.next() == Some(solo.as_bytes())
+    });
+    let keeper = keeper.unwrap().file_name().into_string().unwrap();
+    assert!(Command::new("kill").args(["-9", &keeper]).status().unwrap().success());
+    while alive(solo) > 0 {
+        assert!(start.elapsed() < Duration::from_secs(60));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let again = json(&["load", demo, "--paused", "--json"]);
+    assert_eq!((&again["faults"][0], &again["plugs"]["PC1"]), (&"value R2 100".into(), &"UsbHost".into()), "{again}");
+    json(&["stop", solo, "--json"]);
+}

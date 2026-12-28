@@ -126,7 +126,7 @@ fn answer(stream: UnixStream, session: &Session, page: Option<&str>, used: &Atom
             let name = request["command"].as_str().ok_or("no command")?;
             let given = request["arguments"].as_object().cloned().unwrap_or_default();
             if name == "sessions" {
-                return Ok(json!({ "board": session.live().spec.name, "page": page }));
+                return Ok(json!({ "board": session.live().spec.name, "page": page, "process": std::process::id() }));
             }
             on_board(session, name, given)
         });
