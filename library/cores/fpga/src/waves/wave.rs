@@ -76,6 +76,10 @@ impl Wave {
         wave.0[position >> 6] = 1 << (position & 63);
         wave
     }
+    #[inline]
+    pub fn set(&mut self, position: usize) {
+        self.0[position >> 6] |= 1 << (position & 63);
+    }
     /// High at the first `count` positions.
     pub fn first(count: usize) -> Self {
         Self(std::array::from_fn(|index| match count.saturating_sub(64 * index) {

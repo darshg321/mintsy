@@ -54,7 +54,7 @@ impl Log {
 /// Rows of a memory with what a log has written into them so far, while reads go forward in time.
 #[derive(Default)]
 struct Changed {
-    /// Writes of the log that are in, and the last of them that wiped all rows.
+    /// Writes of the log that are in, and all wipes of all rows together.
     done: usize,
     wipe: Option<Write>,
     words: Vec<(u32, u64)>,
@@ -71,7 +71,10 @@ impl Changed {
             let write = entry.write;
             if write.row == EVERY_ROW {
                 self.words.iter_mut().for_each(|(_, word)| *word = *word & !write.mask | write.value & write.mask);
-                self.wipe = Some(write);
+                // one after the other they may each have wiped other bits
+                let before = self.wipe.map_or((0, 0), |wipe| (wipe.value, wipe.mask));
+                let value = before.0 & !write.mask | write.value & write.mask;
+                self.wipe = Some(Write { value, mask: before.1 | write.mask, ..write });
                 continue;
             }
             let at = self.find(write.row).unwrap_or_else(|| {

@@ -20,6 +20,8 @@ const ROUNDING: Ns = 1;
 
 /// Inputs as bits of a word: control lines first, then address, banks, masks and data.
 const CKE: u32 = 0;
+/// So many commands while the clock enable is low are meant for the chip; a single one may come from pins that move one after the other.
+const DEAF: u32 = 8;
 const CONTROL: [&str; 5] = ["CKE", "CS", "RAS", "CAS", "WE"];
 const ADDRESS: u32 = 5;
 const BANK: u32 = 18;
@@ -87,6 +89,8 @@ pub struct Sdram {
     before: u64,
     changed: Ns,
     was_enabled: bool,
+    /// Commands in a row while the clock enable was low.
+    deaf_to: u32,
     timer: bool,
     /// What the outputs show, and what they will show next.
     shown: Option<(u16, u8)>,
@@ -115,6 +119,7 @@ impl Sdram {
             before: 0,
             changed: 0,
             was_enabled: false,
+            deaf_to: 0,
             timer: false,
             shown: None,
             next: None,
@@ -168,6 +173,17 @@ impl Sdram {
         let was_enabled = std::mem::replace(&mut self.was_enabled, enabled);
         if !was_enabled {
             self.self_refresh &= !enabled;
+            if enabled {
+                self.deaf_to = 0;
+            } else if Command::of(control(inputs)) != Command::Nothing {
+                self.deaf_to += 1;
+                if self.deaf_to == DEAF {
+                    let name = ctx.reference();
+                    ctx.report(Severity::Error, Kind::Silent, &[&name], || {
+                        format!("{name} is addressed, but it does not listen, because its clock enable is low")
+                    });
+                }
+            }
             return;
         }
         let field = |from: u32, bits: u32| (inputs >> from & ((1 << bits) - 1)) as u32;

@@ -281,6 +281,16 @@ impl Sources {
         }
         self.ticks.clear();
         let mut steps = 0;
+        // one clock alone, as it is with most designs
+        if let [(input, walker)] = &mut self.heads[..] {
+            let input = *input as u32;
+            while steps < waves.length() && walker.next <= known {
+                self.ticks.push(Tick { time: walker.next, input, up: walker.goes_up() });
+                walker.advance();
+                steps += 1;
+            }
+            self.heads.clear();
+        }
         while let Some(time) = self.heads.iter().map(|(_, walker)| walker.next).min() {
             if steps == waves.length() || time > known {
                 break;

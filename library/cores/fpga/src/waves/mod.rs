@@ -193,6 +193,8 @@ pub struct Waves<M> {
     ff_rank: Vec<u32>,
     inputs: Vec<Input>,
     watched_signals: Vec<u32>,
+    /// Those of them that are no constants, with their numbers.
+    shown: Vec<(u32, u32)>,
     /// The number that each signal of the circuit has here: in the order in which a block computes them, so that neighbours in
     /// time are neighbours in memory.
     names: Vec<u32>,
@@ -244,6 +246,7 @@ pub struct Waves<M> {
     ticked: Vec<u32>,
     /// Kept to avoid allocating.
     started: Vec<u32>,
+    moved: Vec<(u32, bool, Wave)>,
     locals: Vec<Wave>,
     /// Time of the last step of the planned block that is over, kept for the caller after the block is gone.
     is_planned: bool,
@@ -667,6 +670,7 @@ impl<M: Model> Waves<M> {
         self.is_planned = true;
         self.last_step = None;
         let mut started = std::mem::take(&mut self.started);
+        let mut moved = std::mem::take(&mut self.moved);
         for tick in ticks {
             if self.steps == 0 || self.times[self.steps - 1] != tick.time {
                 if self.steps == STEPS {
@@ -677,23 +681,34 @@ impl<M: Model> Waves<M> {
             }
             let step = self.steps - 1;
             if self.streams.clock == Some(tick.input as usize) {
-                self.stream_steps |= Wave::only(step);
+                self.stream_steps.set(step);
             }
-            let Input { signal, clock, .. } = self.inputs[tick.input as usize];
-            if self.needs_falling(tick.input as usize) {
-                self.ticked.push(tick.input);
-                let before = Wave::first(self.steps);
-                let wave = self.wave[signal as usize] & before | Wave::splat(tick.up) & !before;
-                self.store(signal, wave);
+            let Input { clock, is_read, .. } = self.inputs[tick.input as usize];
+            if is_read || clock.falling.is_some() {
+                let at = moved.iter().position(|(input, ..)| *input == tick.input).unwrap_or_else(|| {
+                    let level = self.wave[self.inputs[tick.input as usize].signal as usize].bit(0);
+                    moved.push((tick.input, level, Wave::LOW));
+                    moved.len() - 1
+                });
+                let (_, level, moves) = &mut moved[at];
+                if *level != tick.up {
+                    *level = tick.up;
+                    moves.set(step);
+                }
             }
             if let Some(domain) = if tick.up { clock.rising } else { clock.falling } {
-                self.domains[domain as usize].steps |= Wave::only(step);
+                self.domains[domain as usize].steps.set(step);
                 if !started.contains(&domain) {
                     started.push(domain);
                 }
             }
         }
-        self.started = started;
+        for (input, _, moves) in moved.drain(..) {
+            let signal = self.inputs[input as usize].signal;
+            self.ticked.push(input);
+            self.store(signal, Wave::toggle(self.wave[signal as usize].bit(0), moves));
+        }
+        (self.started, self.moved) = (started, moved);
     }
     /// The second half.
     pub(crate) fn compute(&mut self, left_out: &[u32]) {
@@ -1060,12 +1075,13 @@ impl<M: Model> Waves<M> {
     // ---- watched wires -------------------------------------------------------------------------------------
     /// Where watched wires change in this block.
     fn find_changes(&mut self) {
-        for (index, signal) in self.watched_signals.iter().enumerate() {
-            if self.all_active || self.is_active[*signal as usize] {
-                let moves = self.wave[*signal as usize].moves() & Wave::first(self.steps);
-                if !moves.is_low() && !self.is_quiet[index] {
+        let steps = Wave::first(self.steps);
+        for (index, signal) in &self.shown {
+            if (self.all_active || self.is_active[*signal as usize]) && !self.is_quiet[*index as usize] {
+                let moves = self.wave[*signal as usize].moves() & steps;
+                if !moves.is_low() {
                     self.changes |= moves;
-                    self.changing.push((index as u32, moves));
+                    self.changing.push((*index, moves));
                 }
             }
         }
@@ -1073,13 +1089,14 @@ impl<M: Model> Waves<M> {
         for (wire, clock) in &self.streams.followers {
             let [wire, clock] = [self.watched_signals[*wire as usize], self.inputs[*clock].signal];
             let opposite = self.wave[wire as usize] ^ self.wave[clock as usize];
-            self.follower_moves |= opposite.moves() & Wave::first(self.steps);
+            self.follower_moves |= opposite.moves() & steps;
         }
         self.changes |= self.follower_moves;
     }
     /// Compares them all at the present position, after a change that is no step of a planned block.
     fn look_at_watched(&mut self) {
-        for (index, signal) in self.watched_signals.iter().enumerate() {
+        for (index, signal) in &self.shown {
+            let index = *index as usize;
             let level = u64::from(self.wave[*signal as usize].bit(self.here));
             let word = &mut self.watched[index >> 6];
             if *word >> (index & 63) & 1 != level {

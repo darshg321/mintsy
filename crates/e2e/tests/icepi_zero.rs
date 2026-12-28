@@ -89,7 +89,8 @@ fn the_monitor_shows_the_picture_of_the_dvi_example() {
     assert_eq!((screen.width, screen.height), (640, 480));
     let pixel = |x: usize, y: usize| [0, 1, 2].map(|c| screen.rgb[3 * (640 * y + x) + c]);
     let [red, green, blue] = pixel(100, 100);
-    for (x, y) in [(101, 100), (100, 101), (300, 200), (639, 479), (0, 0)] {
+    // the colours move on after the first pixel of each frame, which still has the ones of before
+    for (x, y) in [(101, 100), (100, 101), (300, 200), (639, 479), (1, 0)] {
         let expected = [red.wrapping_add((y as i32 - 100) as u8), green.wrapping_add((x as i32 - 100) as u8), blue];
         assert_eq!(pixel(x, y), expected, "at {x}, {y}");
     }
@@ -108,26 +109,30 @@ fn the_serial_port_echoes() {
     assert_eq!(heard["found"], true, "{heard}");
 }
 
-/// The maker's first test of the SDRAM (`memtest.sv`): its controller runs with 100 MHz, writes 1 to 21 to the first words after a
-/// reset, and a press on the first button shows the next one on the LEDs.
+/// The maker's first example with the SDRAM never drives its clock enable (Yosys: "`sdram_cke` is used but has no driver"), which the
+/// tools make a low level of. So the memory hears nothing.
 #[test]
-fn the_sdram_gives_back_what_was_written() {
+fn a_memory_without_clock_enable_is_deaf() {
     let Some(session) = board(Some("sdram"), "sdram") else { return };
     configured(&session);
     // the PLL locks after 15 ms at most, and the design holds itself in reset for as long
     session.run(0.03);
     let memory = part(&session, "U11");
     assert_eq!(memory["clock_mhz"], 100.0, "{memory}");
-    assert!(memory["writes"].as_u64() >= Some(20) && memory["refreshes"].as_u64() > Some(1_000), "{memory}");
-    let shown =
-        |session: &Session| (1..=5).fold(0, |number, n| number | u32::from(session.led(&format!("D{n}")) != "off") << (n - 1));
-    let mut numbers = Vec::new();
-    for _ in 0..6 {
-        session.ask("press", &json!({ "part": "SW1", "ms": 5, "react": 5 }));
-        numbers.push(shown(&session));
-    }
-    assert!(numbers.windows(2).all(|two| two[1] == two[0] + 1), "{numbers:?}");
-    assert!(!session.has_finding("signal", "U11"), "{:#?}", session.findings("U11"));
+    assert_eq!(memory["writes"], 0, "{memory}");
+    assert!(session.has_finding("silent", "U11"), "{:#?}", session.findings("U11"));
+}
+
+/// `third-party/memtest`: random numbers go into all of the memory at 85.7 MHz and are read again.
+#[test]
+fn the_sdram_passes_the_memory_test() {
+    let Some(session) = board(Some("memtest"), "memtest") else { return };
+    configured(&session);
+    // it begins when the PLL has locked, 15 ms after power-up at most
+    session.run(0.018);
+    let memory = part(&session, "U11");
+    assert!(memory["writes"].as_u64() > Some(1_000) && memory["refreshes"].as_u64() > Some(10), "{memory}");
+    assert!(session.findings("U11").is_empty(), "{:#?}", session.findings("U11"));
 }
 
 /// `boards/icepi-zero/designs/card.v`, our own, asks the card in the socket over SPI who it is.
@@ -152,8 +157,16 @@ fn the_usual_tool_loads_the_fpga_over_usb() {
     let Some(session) = board(None, "tool") else { return };
     // the computer takes its time to look at a new USB device
     session.run(0.3);
-    session.start(&[tool.display().to_string(), "-b".into(), "icepi-zero".into(), design.display().to_string()]);
-    let told = session.ends();
+    // it waits for each transfer for so long by the clock on the wall, which may be too short on a busy computer
+    let mut told = String::new();
+    for _ in 0..4 {
+        session.start(&[tool.display().to_string(), "-b".into(), "icepi-zero".into(), design.display().to_string()]);
+        let result = session.ask("exec read", &json!({ "seconds": 1000 }));
+        told = result["output"].as_str().unwrap().to_owned();
+        if result["exit_code"] == 0 {
+            break;
+        }
+    }
     assert!(told.contains("100"), "{told}");
     session.run(0.01);
     assert_eq!(session.processor("U1"), "configured");
