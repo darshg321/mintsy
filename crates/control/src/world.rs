@@ -601,6 +601,37 @@ mod tests {
     }
 
     #[test]
+    fn settings_of_the_program_fill_in_what_nobody_has_chosen() {
+        let part = |name: &str| {
+            format!(
+                "(comp (ref \"{name}\") (value \"SW_Push\") (footprint \"Button_Switch_SMD:SW_SPST_B3U-1000P\") (libsource (lib \"Switch\") \
+                 (part \"SW_Push\") (description \"\")))"
+            )
+        };
+        let node = |part: &str, pin: u8| format!("(node (ref \"{part}\") (pin \"{pin}\") (pintype \"passive\"))");
+        let net =
+            |name: &str, pin: u8| format!("(net (code \"{pin}\") (name \"{name}\") {} {})", node("SW1", pin), node("SW2", pin));
+        let file = std::env::temp_dir().join(format!("boardsim-usual-{}.net", std::process::id()));
+        let parts = [part("SW1"), part("SW2")].concat();
+        std::fs::write(&file, format!("(export (version \"E\") (components {parts}) (nets {} {}))", net("/A", 1), net("GND", 2)))
+            .unwrap();
+        let mut world = World::new(Plan { path: file.clone(), changes: Changes::default(), blank: false }).unwrap();
+        let bounces = |world: &mut World| ["SW1", "SW2"].map(|part| world.board().state(part)["bounce"] == true);
+        assert_eq!((bounces(&mut world), world.speed), ([true, true], Some(1.0)));
+        world.set("SW2", "bounce", json!(true)).unwrap(); // chosen for this board
+        world.suppose(Usual { speed: None, bounces: false, connects: false });
+        assert_eq!((bounces(&mut world), world.speed), ([false, true], None));
+        assert!(!world.settings.contains_key(&("SW1".to_owned(), "bounce".to_owned())), "it is not kept with the board");
+        // the board is built again, as with another program
+        world.rebuild(world.plan.clone()).unwrap();
+        assert_eq!(bounces(&mut world), [false, true]);
+        (world.speed, world.speed_is_chosen) = (Some(0.5), true);
+        world.suppose(Usual::default());
+        assert_eq!((bounces(&mut world), world.speed), ([true, true], Some(0.5)));
+        std::fs::remove_file(&file).unwrap();
+    }
+
+    #[test]
     fn causes_stay_with_their_findings() {
         let finding = |severity, part: &str, cause| Finding { cause, ..Finding::new(severity, Kind::Power, &[part], &[], "x") };
         let all = vec![
