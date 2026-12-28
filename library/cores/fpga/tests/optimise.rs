@@ -3,8 +3,11 @@
 #![allow(clippy::unwrap_used)]
 mod common;
 use common::Random;
-use ice40::circuit::{Circuit, Gate, HIGH, Signal};
-use ice40::optimise::{INPUTS_MAX, optimise};
+use fpga::circuit::{Gate, HIGH, Signal};
+use fpga::model::Nothing;
+use fpga::optimise::{INPUTS_MAX, optimise};
+
+type Circuit = fpga::circuit::Circuit<Nothing>;
 
 const INPUTS: u32 = 7;
 

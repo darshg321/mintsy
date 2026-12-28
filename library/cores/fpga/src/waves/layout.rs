@@ -1,11 +1,10 @@
 //! Puts a circuit into the order in which the wave evaluator goes through it.
+use super::blocks::{Log, Rows};
 use super::wave::Wave;
-use super::{BlockState, ClockInput, Derived, Domain, Gate, Input, Loop, Node, Run, STEPS, Unit, Waves, blocks::Log};
-use crate::blocks::{Mac, Model, Ram, Spram};
-use crate::circuit::{BlockKind, Circuit, HIGH, LOW, Signal};
+use super::{BlockState, ClockInput, Derived, Domain, Gate, Input, Loop, NONE, Node, PortState, Run, STEPS, Unit, Waves};
+use crate::circuit::{Circuit, HIGH, LOW, Port, Role, Signal};
+use crate::model::Model;
 use std::collections::BTreeMap;
-
-const NONE: u32 = u32::MAX;
 
 /// For every place in the order whether it is in a loop, and where the loop ends; without one that is the next place.
 #[derive(Default)]
@@ -30,7 +29,7 @@ struct Graph {
 
 /// `None` when the circuit has gates in a loop without a flip-flop: a latch or a ring oscillator, whose state is not in
 /// any flip-flop. `inputs` are the signals that `Waves::set` moves, `watched` those that `Waves::watched` tells.
-pub fn compile(circuit: &Circuit, inputs: &[Signal], watched: &[Signal]) -> Option<Waves> {
+pub fn compile<M: Model>(circuit: &Circuit<M>, inputs: &[Signal], watched: &[Signal]) -> Option<Waves<M>> {
     let count = circuit.signals as usize;
     let mut domains = Domains::default();
     let mut units = Vec::new();
@@ -47,38 +46,45 @@ pub fn compile(circuit: &Circuit, inputs: &[Signal], watched: &[Signal]) -> Opti
                 ff_place[*member] = units.len() << 6 | at;
                 unit.used |= 1 << at;
                 unit.reset_to |= u64::from(circuit.ffs[*member].set) << at;
+                unit.q |= u64::from(circuit.ffs[*member].starts_high) << at;
             }
             domains.list[domain as usize].units.push(units.len() as u32);
             units.push(unit);
         }
     }
     let is_read = read_signals(circuit, watched);
+    let all_ports: Vec<&Port> = circuit.ports().collect();
     let mut blocks = Vec::new();
-    for (index, block) in circuit.blocks.iter().enumerate() {
-        let of_ports: Vec<u32> = block.clocks.iter().map(|(clock, falling)| domains.of(*clock, *falling)).collect();
-        for (port, domain) in of_ports.iter().enumerate() {
-            domains.list[*domain as usize].others.push((index << 1 | port) as u32);
+    let mut ports = Vec::new();
+    for block in &circuit.blocks {
+        let first = ports.len() as u32;
+        for (number, port) in block.ports.iter().enumerate() {
+            let is_wired = |output: usize| port.outputs.get(output).is_some_and(|signal| is_read[*signal as usize]);
+            let domain = port.clock.map_or(NONE, |(clock, falling)| domains.of(clock, falling));
+            if domain != NONE {
+                domains.list[domain as usize].ports.push(ports.len() as u32);
+            }
+            ports.push(PortState {
+                block: blocks.len() as u32,
+                number: number as u32,
+                role: port.role,
+                inputs: port.inputs.clone(),
+                enables: port.enables.clone(),
+                // the constant stands for an output that nobody reads
+                outputs: port.outputs.iter().map(|signal| if is_read[*signal as usize] { *signal } else { LOW }).collect(),
+                out: 0,
+                domain,
+                rank: 0,
+                is_registered: domain != NONE && port.role == Role::Logic && block.model.is_registered(&is_wired),
+                waits: false,
+                is_computed: false,
+                rows: Rows::default(),
+            });
         }
-        let is_wired = |output: usize| block.outputs.get(output).is_some_and(|signal| is_read[*signal as usize]);
-        let (model, is_registered) = match &block.kind {
-            BlockKind::Ram { read_mode, write_mode, words } => {
-                (Model::Ram(Ram::new(*read_mode, *write_mode, words.clone())), false)
-            }
-            BlockKind::Spram => (Model::Spram(Spram::default()), false),
-            BlockKind::Mac(settings) => {
-                (Model::Mac(Mac::new(settings.clone())), settings.has_registers(is_wired(32) || is_wired(33)))
-            }
-        };
         blocks.push(BlockState {
-            model,
-            inputs: block.inputs.clone(),
-            // the constant stands for an output that nobody reads
-            outputs: block.outputs.iter().map(|signal| if is_read[*signal as usize] { *signal } else { LOW }).collect(),
-            out: 0,
-            domains: [of_ports[0], of_ports.get(1).copied().unwrap_or(of_ports[0])],
-            ranks: [0; 2],
-            is_registered,
-            waits: [false; 2],
+            model: block.model.clone(),
+            ports: first..ports.len() as u32,
+            writers: block.ports.iter().filter(|port| port.role == Role::Write).count(),
             touched: false,
             log: Log::default(),
         });
@@ -89,8 +95,8 @@ pub fn compile(circuit: &Circuit, inputs: &[Signal], watched: &[Signal]) -> Opti
     for (ff, place) in circuit.ffs.iter().zip(&ff_place) {
         (ff_data[*place], ff_out[*place]) = (ff.d, ff.q);
     }
-    let graph = Graph::new(circuit, &units, &ff_place);
-    let (order, loops) = graph.order(circuit, &units, &ff_data)?;
+    let graph = Graph::new(circuit, &all_ports, &units, &ff_place);
+    let (order, loops) = graph.order(circuit, &all_ports, &units, &ff_data)?;
 
     let mut listeners_of: Vec<Vec<u32>> = vec![Vec::new(); count];
     let mut ff_rank = vec![0; units.len() * 64];
@@ -98,11 +104,10 @@ pub fn compile(circuit: &Circuit, inputs: &[Signal], watched: &[Signal]) -> Opti
         let rank = rank as u32;
         match *node {
             Node::Ff(place) => ff_rank[place as usize] = rank,
-            Node::Read(index) | Node::Block(index) => blocks[index as usize].ranks[0] = rank,
-            Node::Write(index) => blocks[index as usize].ranks[1] = rank,
+            Node::Port(index) => ports[index as usize].rank = rank,
             Node::Gate(_) | Node::Control(_) => {}
         }
-        for signal in reads(circuit, &units, &ff_data, *node) {
+        for signal in reads(circuit, &all_ports, &units, &ff_data, *node) {
             let list = &mut listeners_of[signal as usize];
             if signal > HIGH && list.last() != Some(&rank) {
                 list.push(rank);
@@ -179,6 +184,7 @@ pub fn compile(circuit: &Circuit, inputs: &[Signal], watched: &[Signal]) -> Opti
         domains: domains.list,
         derived,
         blocks,
+        ports,
         times: [0; STEPS],
         steps: 0,
         here: 0,
@@ -220,12 +226,9 @@ pub fn compile(circuit: &Circuit, inputs: &[Signal], watched: &[Signal]) -> Opti
     Some(waves)
 }
 
-fn read_signals(circuit: &Circuit, watched: &[Signal]) -> Vec<bool> {
+fn read_signals<M>(circuit: &Circuit<M>, watched: &[Signal]) -> Vec<bool> {
     let mut is_read = vec![false; circuit.signals as usize];
-    let gates = circuit.gates.iter().flat_map(|gate| gate.inputs.iter().copied());
-    let ffs = circuit.ffs.iter().flat_map(|ff| [ff.d, ff.clock, ff.enable, ff.reset]);
-    let blocks = circuit.blocks.iter().flat_map(|block| block.inputs.iter().copied().chain(block.clocks.iter().map(|c| c.0)));
-    gates.chain(ffs).chain(blocks).chain(watched.iter().copied()).for_each(|signal| is_read[signal as usize] = true);
+    circuit.reads().chain(watched.iter().copied()).for_each(|signal| is_read[signal as usize] = true);
     (is_read[LOW as usize], is_read[HIGH as usize]) = (false, false);
     is_read
 }
@@ -247,7 +250,7 @@ impl Domains {
 
 /// The gates in their order, their tables in the form that `look_up` takes, each table once, and the order with the new
 /// numbers of the gates.
-fn gates(circuit: &Circuit, mut order: Vec<Node>) -> (Vec<Gate>, Vec<[u64; 16]>, Vec<Node>) {
+fn gates<M>(circuit: &Circuit<M>, mut order: Vec<Node>) -> (Vec<Gate>, Vec<[u64; 16]>, Vec<Node>) {
     let mut numbers: BTreeMap<u16, u32> = BTreeMap::new();
     let mut tables = Vec::new();
     let mut gates = Vec::with_capacity(circuit.gates.len());
@@ -313,19 +316,17 @@ fn split(table: u16) -> [u64; 16] {
 }
 
 /// The signals that a node looks at.
-fn reads(circuit: &Circuit, units: &[Unit], ff_data: &[Signal], node: Node) -> Vec<Signal> {
+fn reads<M>(circuit: &Circuit<M>, ports: &[&Port], units: &[Unit], ff_data: &[Signal], node: Node) -> Vec<Signal> {
     match node {
         Node::Gate(index) => circuit.gates[index as usize].inputs.clone(),
         Node::Control(index) => vec![units[index as usize].enable, units[index as usize].reset],
         Node::Ff(place) => vec![ff_data[place as usize]],
-        Node::Read(index) => circuit.blocks[index as usize].inputs[..13].to_vec(),
-        Node::Write(index) => circuit.blocks[index as usize].inputs[13..].to_vec(),
-        Node::Block(index) => circuit.blocks[index as usize].inputs.clone(),
+        Node::Port(index) => ports[index as usize].inputs.clone(),
     }
 }
 
 impl Graph {
-    fn new(circuit: &Circuit, units: &[Unit], ff_place: &[usize]) -> Self {
+    fn new<M>(circuit: &Circuit<M>, ports: &[&Port], units: &[Unit], ff_place: &[usize]) -> Self {
         let mut nodes: Vec<Node> = (0..circuit.gates.len() as u32).map(Node::Gate).collect();
         let mut maker = vec![NONE; circuit.signals as usize];
         circuit.gates.iter().enumerate().for_each(|(index, gate)| maker[gate.out as usize] = index as u32);
@@ -336,15 +337,11 @@ impl Graph {
             maker[ff.q as usize] = nodes.len() as u32;
             nodes.push(Node::Ff(*place as u32));
         }
-        for (index, block) in circuit.blocks.iter().enumerate() {
-            for output in block.outputs.iter().filter(|signal| **signal > HIGH) {
+        for (index, port) in ports.iter().enumerate() {
+            for output in port.outputs.iter().filter(|signal| **signal > HIGH) {
                 maker[*output as usize] = nodes.len() as u32;
             }
-            if matches!(block.kind, BlockKind::Ram { .. }) {
-                nodes.extend([Node::Read(index as u32), Node::Write(index as u32)]);
-            } else {
-                nodes.push(Node::Block(index as u32));
-            }
+            nodes.push(Node::Port(index as u32));
         }
         let after = vec![Vec::new(); nodes.len()];
         Self { nodes, maker, after }
@@ -352,14 +349,21 @@ impl Graph {
 
     /// Everything after what it depends on, and the members of a loop side by side: gates first, as they depend on each
     /// other, then the flip-flops.
-    fn order(mut self, circuit: &Circuit, units: &[Unit], ff_data: &[Signal]) -> Option<(Vec<Node>, Loops)> {
+    fn order<M>(
+        mut self,
+        circuit: &Circuit<M>,
+        ports: &[&Port],
+        units: &[Unit],
+        ff_data: &[Signal],
+    ) -> Option<(Vec<Node>, Loops)> {
+        let follows = |port: u32| matches!(ports[port as usize].role, Role::Look | Role::Logic);
         let control = circuit.gates.len() as u32;
         // what each node needs at once, without a clock in between
         let mut at_once: Vec<Vec<u32>> = vec![Vec::new(); self.nodes.len()];
         for index in 0..self.nodes.len() {
             let node = self.nodes[index];
             let mut needs: Vec<u32> = Vec::new();
-            for signal in reads(circuit, units, ff_data, node) {
+            for signal in reads(circuit, ports, units, ff_data, node) {
                 let maker = self.maker[signal as usize];
                 if maker != NONE {
                     self.after[maker as usize].push(index as u32);
@@ -371,7 +375,7 @@ impl Graph {
             }
             at_once[index] = match node {
                 Node::Gate(_) => needs,
-                Node::Block(block) if matches!(circuit.blocks[block as usize].kind, BlockKind::Mac(_)) => needs,
+                Node::Port(port) if follows(port) => needs,
                 Node::Ff(place) if units[(place >> 6) as usize].is_async => vec![control + (place >> 6)],
                 Node::Control(unit) if units[unit as usize].is_async => {
                     let maker = self.maker[units[unit as usize].reset as usize];
@@ -386,9 +390,10 @@ impl Graph {
         for mut group in self.by_level(circuit, groups(&self.after)) {
             group.sort_by_key(|index| {
                 let class = match self.nodes[*index as usize] {
-                    Node::Gate(_) | Node::Block(_) => 0,
+                    Node::Gate(_) => 0,
+                    Node::Port(port) if follows(port) => 0,
                     Node::Control(_) => 1,
-                    Node::Ff(_) | Node::Read(_) | Node::Write(_) => 2,
+                    Node::Ff(_) | Node::Port(_) => 2,
                 };
                 (class, depth[*index as usize], *index)
             });
@@ -404,7 +409,7 @@ impl Graph {
 
 impl Graph {
     /// Groups that do not depend on each other side by side, alike next to alike. They come in a possible order already.
-    fn by_level(&self, circuit: &Circuit, groups: Vec<Vec<u32>>) -> Vec<Vec<u32>> {
+    fn by_level<M>(&self, circuit: &Circuit<M>, groups: Vec<Vec<u32>>) -> Vec<Vec<u32>> {
         let mut level = vec![0_u32; self.nodes.len()];
         let mut keyed: Vec<((u32, u32), Vec<u32>)> = Vec::with_capacity(groups.len());
         for group in groups {
@@ -417,7 +422,7 @@ impl Graph {
                 Node::Gate(index) => circuit.gates[index as usize].inputs.len().clamp(2, 4) as u32,
                 Node::Control(_) => 5,
                 Node::Ff(_) => 6,
-                Node::Read(_) | Node::Write(_) | Node::Block(_) => 7,
+                Node::Port(_) => 7,
             };
             keyed.push(((own, class), group));
         }

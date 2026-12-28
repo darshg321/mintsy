@@ -3,9 +3,9 @@
 //! `waves` computes hundreds of clock steps ahead, which is fast as long as nobody moves an input. `engine` goes from event to
 //! event, which is fast when little happens at a time, for example while characters or bits come in. Both are exact and are
 //! made from the same circuit, so at any settled moment one can go on where the other has stopped.
-use crate::blocks::Model;
 use crate::edges::Sources;
 use crate::engine::Engine;
+use crate::model::Model;
 use crate::waves::Waves;
 use board::Ns;
 
@@ -13,10 +13,10 @@ use board::Ns;
 /// circuit where that has turned out to be of little use, because it makes its own clocks for example.
 const CALM_EDGES: [u64; 2] = [1_000, 1_000_000];
 
-pub struct Runner {
-    events: Box<Engine>,
+pub struct Runner<M> {
+    events: Box<Engine<M>>,
     /// `None` for a circuit with gates in a loop, which only `events` can do.
-    waves: Option<Box<Waves>>,
+    waves: Option<Box<Waves<M>>>,
     by_waves: bool,
     /// Clock edges since an input moved, and how many it takes to change over.
     calm: u64,
@@ -47,9 +47,9 @@ macro_rules! at_work {
     };
 }
 
-impl Runner {
+impl<M: Model> Runner<M> {
     /// Both must have been compiled from the same circuit, with the same inputs and watched wires, and not have run yet.
-    pub fn new(events: Engine, waves: Option<Waves>) -> Self {
+    pub fn new(events: Engine<M>, waves: Option<Waves<M>>) -> Self {
         let by_waves = waves.is_some();
         Self {
             events: Box::new(events),
@@ -173,8 +173,13 @@ impl Runner {
     pub fn reach(&self) -> usize {
         self.waves.as_ref().filter(|_| self.by_waves).map_or(1, |waves| waves.length())
     }
-    pub fn has_multiplier_or_spram(&self) -> bool {
-        self.events.has_multiplier_or_spram()
+    /// The memories and multipliers in their present state, in the order in which the circuit has them.
+    pub fn models(&self) -> impl Iterator<Item = &M> {
+        let (waves, events) = match &self.waves {
+            Some(waves) if self.by_waves => (Some(waves.blocks()), None),
+            _ => (None, Some(self.events.blocks.iter().map(|block| &block.model))),
+        };
+        waves.into_iter().flatten().chain(events.into_iter().flatten())
     }
     /// Gates and flip-flops computed so far.
     pub fn evaluations(&self) -> u64 {
@@ -183,6 +188,6 @@ impl Runner {
 }
 
 /// Memories and multipliers move over with their contents; an SPRAM is too large to copy.
-fn swap_models<'a>(ours: impl Iterator<Item = &'a mut Model>, theirs: impl Iterator<Item = &'a mut Model>) {
+fn swap_models<'a, M: 'a>(ours: impl Iterator<Item = &'a mut M>, theirs: impl Iterator<Item = &'a mut M>) {
     ours.zip(theirs).for_each(|(ours, theirs)| std::mem::swap(ours, theirs));
 }

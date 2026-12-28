@@ -1,0 +1,74 @@
+//! What the evaluators have to know about the memories and multipliers of a chip.
+use std::ops::Range;
+
+/// What a read port makes of its inputs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    /// The outputs stay as they are.
+    Keep,
+    /// This row is read; `Model::select` makes the outputs of it.
+    Row(u32),
+    /// The outputs, without a look at the memory.
+    Fixed(u64),
+}
+
+/// What a write port does: the bits of `value` where `mask` is 1 go into the row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Write {
+    /// May be `EVERY_ROW`.
+    pub row: u32,
+    pub value: u64,
+    pub mask: u64,
+}
+
+pub const EVERY_ROW: u32 = u32::MAX;
+
+/// The memories and multipliers of a chip, usually an enum. `port` is the number of the port in its block, `inputs` holds the
+/// levels of its inputs, the first one being bit 0. All functions but `store`, `outputs` and `clock` must change nothing.
+pub trait Model: Clone {
+    // ---- memories ----
+    fn access(&self, _port: usize, _inputs: u64) -> Access {
+        Access::Keep
+    }
+    /// The outputs of a port that reads `word`.
+    fn select(&self, _port: usize, _inputs: u64, word: u64) -> u64 {
+        word
+    }
+    fn change(&self, _port: usize, _inputs: u64) -> Option<Write> {
+        None
+    }
+    fn word(&self, _row: u32) -> u64 {
+        0
+    }
+    /// Carries out a write. True when the contents changed.
+    fn store(&mut self, _write: &Write) -> bool {
+        false
+    }
+    /// All rows are 0.
+    fn is_blank(&self) -> bool {
+        false
+    }
+
+    // ---- logic ----
+    /// The present outputs. It may be called at any time, and is called whenever an input has changed.
+    fn outputs(&mut self, _inputs: &[u64]) -> u64 {
+        0
+    }
+    /// Takes a clock edge. True when a register changed, so that the next edge may change something again.
+    fn clock(&mut self, _inputs: &[u64]) -> bool {
+        false
+    }
+    /// The inputs that change registers without a clock when they are high; `outputs` does that.
+    fn resets(&self) -> Range<usize> {
+        0..0
+    }
+    /// Can a clock change what comes out? `is_wired` says whether somebody uses an output.
+    fn is_registered(&self, _is_wired: &dyn Fn(usize) -> bool) -> bool {
+        false
+    }
+}
+
+/// A chip without memories and multipliers, for tests.
+#[derive(Debug, Clone)]
+pub enum Nothing {}
+impl Model for Nothing {}

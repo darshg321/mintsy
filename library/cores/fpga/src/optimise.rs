@@ -1,6 +1,6 @@
 //! Makes the circuit smaller before it runs: constants, copies and dead logic go, and small gates melt into the one that
 //! reads them. Nothing visible at a pad, block or clock changes.
-use crate::circuit::{Circuit, Ff, Gate, HIGH, LOW, Signal};
+use crate::circuit::{Circuit, Ff, Gate, HIGH, LOW, Port, Signal};
 
 const NONE: u32 = u32::MAX;
 /// Inputs of the largest gate: its table still fits a machine word.
@@ -8,7 +8,7 @@ pub const INPUTS_MAX: usize = 6;
 
 /// Gives every signal its replacement and forgets everything that does not lead to `keep` or back into the circuit.
 /// Returns the replacements of all signals. No gate that it puts together has more than `inputs_max` inputs.
-pub fn optimise(circuit: &mut Circuit, keep: &[Signal], inputs_max: usize) -> Vec<Signal> {
+pub fn optimise<M>(circuit: &mut Circuit<M>, keep: &[Signal], inputs_max: usize) -> Vec<Signal> {
     let mut same: Vec<Signal> = (0..circuit.signals).collect();
     while fold(circuit, &mut same) {}
     rename(circuit, &same);
@@ -70,7 +70,7 @@ impl Gate {
 }
 
 /// One pass over everything. True when something new turned out to be constant or a copy.
-fn fold(circuit: &mut Circuit, same: &mut [Signal]) -> bool {
+fn fold<M>(circuit: &mut Circuit<M>, same: &mut [Signal]) -> bool {
     let mut changed = false;
     let mut replace = |same: &mut [Signal], signal: Signal, by: Signal| {
         // a gate that copies itself holds the value it has from the start, which is low
@@ -95,36 +95,27 @@ fn fold(circuit: &mut Circuit, same: &mut [Signal]) -> bool {
         for signal in [&mut ff.d, &mut ff.clock, &mut ff.enable, &mut ff.reset] {
             *signal = find(same, *signal);
         }
-        if stays_low(ff) {
-            replace(same, ff.q, LOW);
+        if stays(ff) {
+            replace(same, ff.q, if ff.starts_high { HIGH } else { LOW });
         }
     }
     changed
 }
 
-/// Every flip-flop starts at 0. Can it ever leave that?
-fn stays_low(ff: &Ff) -> bool {
-    let set = ff.set && ff.reset != LOW;
+/// Does it keep the level that it starts with for ever?
+fn stays(ff: &Ff) -> bool {
+    let reset = ff.set != ff.starts_high && ff.reset != LOW;
     let clocked = ff.clock > HIGH && ff.enable != LOW;
-    !(set && (ff.is_async || clocked) || clocked && ff.d != LOW)
+    let held = if ff.starts_high { HIGH } else { LOW };
+    !(reset && (ff.is_async || clocked) || clocked && ff.d != held)
 }
 
-fn rename(circuit: &mut Circuit, same: &[Signal]) {
+fn rename<M>(circuit: &mut Circuit<M>, same: &[Signal]) {
     circuit.gates.retain(|g| same[g.out as usize] == g.out);
     circuit.ffs.retain(|f| same[f.q as usize] == f.q);
-    for block in &mut circuit.blocks {
-        let clocks = block.clocks.iter_mut().map(|c| &mut c.0);
-        block.inputs.iter_mut().chain(clocks).for_each(|s| *s = find(same, *s));
-    }
-    for clock in &mut circuit.clocks {
-        clock.on.iter_mut().for_each(|s| *s = find(same, *s));
-    }
-    for pad in &mut circuit.pads {
-        pad.output = find(same, pad.output);
-        pad.enable = find(same, pad.enable);
-    }
-    for special in &mut circuit.specials {
-        special.inputs.iter_mut().for_each(|i| i.1 = find(same, i.1));
+    for port in circuit.blocks.iter_mut().flat_map(|block| &mut block.ports) {
+        let clock = port.clock.iter_mut().map(|clock| &mut clock.0);
+        port.inputs.iter_mut().chain(clock).for_each(|s| *s = find(same, *s));
     }
 }
 
@@ -136,12 +127,13 @@ enum Origin {
     Block(usize),
 }
 
-fn remove_dead(circuit: &mut Circuit, keep: impl Iterator<Item = Signal>) {
+fn remove_dead<M>(circuit: &mut Circuit<M>, keep: impl Iterator<Item = Signal>) {
     let mut origin = vec![Origin::Outside; circuit.signals as usize];
     circuit.gates.iter().enumerate().for_each(|(i, g)| origin[g.out as usize] = Origin::Gate(i));
     circuit.ffs.iter().enumerate().for_each(|(i, f)| origin[f.q as usize] = Origin::Ff(i));
     for (index, block) in circuit.blocks.iter().enumerate() {
-        block.outputs.iter().filter(|s| **s > HIGH).for_each(|s| origin[*s as usize] = Origin::Block(index));
+        let outputs = block.ports.iter().flat_map(|port| &port.outputs);
+        outputs.filter(|s| **s > HIGH).for_each(|s| origin[*s as usize] = Origin::Block(index));
     }
     let mut alive = vec![false; circuit.signals as usize];
     let mut blocks = vec![false; circuit.blocks.len()];
@@ -159,8 +151,7 @@ fn remove_dead(circuit: &mut Circuit, keep: impl Iterator<Item = Signal>) {
             }
             Origin::Block(i) => {
                 if !std::mem::replace(&mut blocks[i], true) {
-                    open.extend(&circuit.blocks[i].inputs);
-                    open.extend(circuit.blocks[i].clocks.iter().map(|c| c.0));
+                    open.extend(circuit.blocks[i].ports.iter().flat_map(Port::reads));
                 }
             }
         }
@@ -203,7 +194,7 @@ fn order(gates: &mut Vec<Gate>, signals: u32) {
 }
 
 /// Puts gates with a single reader into it as long as the result has at most `inputs_max` inputs. `gates` are in order.
-fn melt(circuit: &mut Circuit, keep: Vec<Signal>, inputs_max: usize) {
+fn melt<M>(circuit: &mut Circuit<M>, keep: Vec<Signal>, inputs_max: usize) {
     let mut uses = vec![0_u32; circuit.signals as usize];
     let mut driver = vec![NONE; circuit.signals as usize];
     for (index, gate) in circuit.gates.iter().enumerate() {
@@ -211,7 +202,7 @@ fn melt(circuit: &mut Circuit, keep: Vec<Signal>, inputs_max: usize) {
         driver[gate.out as usize] = index as u32;
     }
     let ffs = circuit.ffs.iter().flat_map(|f| [f.d, f.clock, f.enable, f.reset]);
-    let blocks = circuit.blocks.iter().flat_map(|b| b.inputs.iter().copied().chain(b.clocks.iter().map(|c| c.0)));
+    let blocks = circuit.ports().flat_map(Port::reads);
     ffs.chain(blocks).chain(keep).for_each(|s| uses[s as usize] += 2);
 
     let mut gone = vec![false; circuit.gates.len()];

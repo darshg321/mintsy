@@ -2,6 +2,7 @@
 //!
 //! All edge times are exact fractions of a second rounded down to nanoseconds, so that clocks keep their ratio for hours.
 use crate::engine::Engine;
+use crate::model::Model;
 use crate::waves::{Progress, Tick, Waves};
 use board::{Clock, Ns};
 
@@ -132,7 +133,7 @@ struct Source {
 
 impl Source {
     /// Edges that nobody waited for have gone by.
-    fn catch_up(&mut self, waves: &mut Waves, past: Ns) {
+    fn catch_up<M: Model>(&mut self, waves: &mut Waves<M>, past: Ns) {
         let Some(walker) = &mut self.walker else { return };
         if walker.next < past || walker.next == past && self.fresh != Some(past) {
             *walker = Walker::new(walker.beat, past + 1, self.rising_only);
@@ -184,7 +185,7 @@ impl Sources {
     // ---- many edges at a time ------------------------------------------------------------------------------
     /// Runs until `until` or the first change of a watched wire, and returns that time.
     #[inline]
-    pub fn run_waves(&mut self, waves: &mut Waves, until: Ns) -> Ns {
+    pub fn run_waves<M: Model>(&mut self, waves: &mut Waves<M>, until: Ns) -> Ns {
         loop {
             match waves.advance(until) {
                 Progress::Changed(time) => {
@@ -205,7 +206,7 @@ impl Sources {
 
     /// Stops at the present moment, because a clock is going to change: the evaluator drops what it computed in advance, and
     /// every clock wire has its true level.
-    pub fn halt(&mut self, waves: &mut Waves) {
+    pub fn halt<M: Model>(&mut self, waves: &mut Waves<M>) {
         self.forget_block(waves);
         for source in &mut self.list {
             source.catch_up(waves, self.past);
@@ -213,7 +214,7 @@ impl Sources {
     }
 
     /// The evaluator drops what it computed in advance, and the clocks go back to where it really is.
-    fn forget_block(&mut self, waves: &mut Waves) {
+    fn forget_block<M: Model>(&mut self, waves: &mut Waves<M>) {
         waves.finish();
         let last = waves.take_last_step();
         // the clocks that were left out have to go on from here, not from the last call of `run_waves`
@@ -228,7 +229,7 @@ impl Sources {
     }
 
     /// Gives the evaluator its next edges. False when no clock would do anything.
-    fn plan(&mut self, waves: &mut Waves) -> bool {
+    fn plan<M: Model>(&mut self, waves: &mut Waves<M>) -> bool {
         self.forget_block(waves);
         self.left_out.clear();
         self.heads.clear();
@@ -265,7 +266,7 @@ impl Sources {
 
     // ---- one edge at a time --------------------------------------------------------------------------------
     /// The same with the other evaluator, but no more than `most` edges. Also returns how many there were.
-    pub fn run_events(&mut self, engine: &mut Engine, until: Ns, most: u64) -> (Ns, u64) {
+    pub fn run_events<M: Model>(&mut self, engine: &mut Engine<M>, until: Ns, most: u64) -> (Ns, u64) {
         let mut edges = 0;
         loop {
             let next = self.list.iter().filter_map(|source| source.walker.map(|walker| walker.next)).min();

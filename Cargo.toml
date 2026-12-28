@@ -12,6 +12,7 @@ board = { path = "crates/board" }
 kicad = { path = "crates/kicad" }
 library = { path = "crates/library" }
 cortexm = { path = "library/cores/cortexm" }
+fpga = { path = "library/cores/fpga" }
 xtensa = { path = "library/cores/xtensa" }
 otg = { path = "library/cores/otg" }
 stm32f4 = { path = "library/models/stm32f4" }

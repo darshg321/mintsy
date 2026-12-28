@@ -14,7 +14,8 @@ mod layout;
 mod loops;
 mod wave;
 
-use crate::blocks::Model;
+use crate::circuit::Role;
+use crate::model::Model;
 use board::Ns;
 pub use layout::compile;
 use loops::Loop;
@@ -43,11 +44,8 @@ enum Node {
     Control(u32),
     /// Unit and bit.
     Ff(u32),
-    /// Read and write port of a block RAM.
-    Read(u32),
-    Write(u32),
-    /// Multiplier or SPRAM.
-    Block(u32),
+    /// Port of a memory or multiplier.
+    Port(u32),
 }
 
 /// Neighbours in the order that can be computed in one go.
@@ -91,9 +89,9 @@ struct Unit {
 struct Domain {
     /// Steps of the present block that are edges of it.
     steps: Wave,
-    /// Units, and ports of memories and multipliers (block and port as one number), that it clocks.
+    /// Units, and ports of memories and multipliers, that it clocks.
     units: Vec<u32>,
-    others: Vec<u32>,
+    ports: Vec<u32>,
     /// It runs, but was left out of the block because nothing waited for it.
     left_out: bool,
 }
@@ -129,23 +127,41 @@ pub struct Tick {
     pub up: bool,
 }
 
-struct BlockState {
-    /// As it was at the start of the block.
-    model: Model,
+const NONE: u32 = u32::MAX;
+
+/// A port of a memory or multiplier.
+struct PortState {
+    block: u32,
+    /// Which port of the block.
+    number: u32,
+    role: Role,
     inputs: Vec<u32>,
+    enables: std::ops::Range<usize>,
     outputs: Vec<u32>,
     out: u64,
-    domains: [u32; 2],
-    ranks: [u32; 2],
-    /// A multiplier with registers that matter.
+    /// `NONE` without a clock.
+    domain: u32,
+    rank: u32,
+    /// Logic with registers that matter.
     is_registered: bool,
-    /// Between two blocks: would the next clock at each port change anything?
-    waits: [bool; 2],
+    /// Between two blocks: would the next clock change anything?
+    waits: bool,
+    /// It has been computed in this block, and the rows that a read port looked at.
+    is_computed: bool,
+    rows: blocks::Rows,
+}
+
+struct BlockState<M> {
+    /// As it was at the start of the block.
+    model: M,
+    ports: std::ops::Range<u32>,
+    /// Number of write ports.
+    writers: usize,
     touched: bool,
     log: blocks::Log,
 }
 
-pub struct Waves {
+pub struct Waves<M> {
     // ---- what stays ----
     gates: Vec<Gate>,
     tables: Vec<[u64; 16]>,
@@ -190,7 +206,8 @@ pub struct Waves {
     touched_units: Vec<u32>,
     domains: Vec<Domain>,
     derived: Vec<Derived>,
-    blocks: Vec<BlockState>,
+    blocks: Vec<BlockState<M>>,
+    ports: Vec<PortState>,
     /// Times of the steps.
     times: [Ns; STEPS],
     steps: usize,
@@ -279,7 +296,7 @@ impl Unit {
     }
 }
 
-impl Waves {
+impl<M: Model> Waves<M> {
     // ---- the caller's side ---------------------------------------------------------------------------------
     pub fn watched(&self, index: usize) -> bool {
         self.watched[index >> 6] >> (index & 63) & 1 == 1
@@ -313,7 +330,7 @@ impl Waves {
     fn is_cold(&self, domain: u32) -> bool {
         let domain = &self.domains[domain as usize];
         domain.units.iter().all(|unit| self.seeds(&self.units[*unit as usize]) == 0)
-            && domain.others.iter().all(|port| !self.block_waits(*port))
+            && domain.ports.iter().all(|port| !self.ports[*port as usize].waits)
     }
     /// Flip-flops of a unit that would change at its next clock, between two blocks.
     fn seeds(&self, unit: &Unit) -> u64 {
@@ -323,10 +340,6 @@ impl Waves {
             (true, true) if !unit.is_async => (unit.q ^ unit.reset_to) & unit.used,
             _ => 0,
         }
-    }
-
-    pub fn has_multiplier_or_spram(&self) -> bool {
-        self.blocks.iter().any(|block| !matches!(block.model, Model::Ram(_)))
     }
 
     // ---- handing over ----------------------------------------------------------------------------------------
@@ -378,8 +391,11 @@ impl Waves {
         self.watched_changed = false;
         (self.used_steps, self.blocks_done, self.was_busy, self.last_step) = (8 * STEPS, 0, false, None);
     }
-    pub(crate) fn models(&mut self) -> impl Iterator<Item = &mut Model> {
+    pub(crate) fn models(&mut self) -> impl Iterator<Item = &mut M> {
         self.blocks.iter_mut().map(|block| &mut block.model)
+    }
+    pub(crate) fn blocks(&self) -> impl Iterator<Item = &M> {
+        self.blocks.iter().map(|block| &block.model)
     }
     pub(crate) fn note_change(&mut self) {
         self.watched_changed = true;
@@ -598,10 +614,10 @@ impl Waves {
                 self.mark(rank);
             }
         }
-        for at in 0..self.domains[domain as usize].others.len() {
-            let port = self.domains[domain as usize].others[at];
-            if self.block_waits(port) {
-                self.mark_block(port);
+        for at in 0..self.domains[domain as usize].ports.len() {
+            let port = &self.ports[self.domains[domain as usize].ports[at] as usize];
+            if port.waits {
+                self.mark(port.rank);
             }
         }
     }
@@ -772,9 +788,7 @@ impl Waves {
                     }
                 }
             }
-            Node::Read(index) => self.read(index as usize),
-            Node::Write(index) => self.write(index as usize),
-            Node::Block(index) => self.evaluate_block(index as usize),
+            Node::Port(index) => self.evaluate_port(index as usize),
         }
     }
 

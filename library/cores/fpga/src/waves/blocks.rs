@@ -1,0 +1,403 @@
+//! Memories and multipliers in a block of steps. They work on numbers and not on waves, so their inputs are turned into one
+//! word per step, and their outputs back.
+use super::wave::{POSITIONS, Wave};
+use super::{NONE, Waves};
+use crate::circuit::Role;
+use crate::model::{Access, EVERY_ROW, Model, Write};
+
+/// Rows of a memory, one bit each; in a memory with more rows several share a bit.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Rows([u64; 8]);
+
+impl Rows {
+    fn add(&mut self, row: u32) {
+        if row == EVERY_ROW {
+            self.0 = [u64::MAX; 8];
+        }
+        self.0[(row >> 6 & 7) as usize] |= 1 << (row & 63);
+    }
+    fn has(&self, row: u32) -> bool {
+        self.0[(row >> 6 & 7) as usize] >> (row & 63) & 1 == 1
+    }
+    fn meets(&self, other: &Self) -> bool {
+        self.0.iter().zip(&other.0).any(|(a, b)| a & b != 0)
+    }
+}
+
+/// What a memory takes in during a block. It gets into the memory itself when the steps are really over.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct Log {
+    /// In the order in which they happen.
+    writes: Vec<Entry>,
+    rows: Rows,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Entry {
+    step: u32,
+    port: u32,
+    write: Write,
+}
+
+impl Log {
+    /// The word of `row` as a read at `step` sees it: a write at the same step comes too late.
+    fn read(&self, step: u32, row: u32, stored: u64) -> u64 {
+        if !self.rows.has(row) {
+            return stored;
+        }
+        let before = self.writes.iter().take_while(|entry| entry.step < step).map(|entry| &entry.write);
+        before
+            .filter(|write| write.row == row || write.row == EVERY_ROW)
+            .fold(stored, |word, write| word & !write.mask | write.value & write.mask)
+    }
+}
+
+/// Rows and columns of a matrix of 8 x 8 bits change places (Hacker's Delight, section 7-3).
+fn transpose(mut x: u64) -> u64 {
+    let t = (x ^ x >> 7) & 0x00AA_00AA_00AA_00AA;
+    x ^= t ^ t << 7;
+    let t = (x ^ x >> 14) & 0x0000_CCCC_0000_CCCC;
+    x ^= t ^ t << 14;
+    let t = (x ^ x >> 28) & 0x0000_0000_F0F0_F0F0;
+    x ^ t ^ t << 28
+}
+
+/// One number per position from up to 64 waves, the first of them being bit 0. Only the first `positions` are needed.
+pub(super) fn numbers(mut waves: impl Iterator<Item = Wave>, positions: usize) -> [u64; POSITIONS] {
+    let mut numbers = [0; POSITIONS];
+    for shift in (0..64).step_by(8) {
+        let mut eight = [Wave::LOW; 8];
+        let count = eight.iter_mut().zip(&mut waves).map(|(slot, wave)| *slot = wave).count();
+        if count == 0 {
+            break;
+        }
+        for (byte, steps) in numbers.as_chunks_mut::<8>().0.iter_mut().enumerate().take(positions.div_ceil(8)) {
+            let (word, at) = (byte / 8, byte % 8 * 8);
+            let square = eight.iter().enumerate().fold(0, |x, (i, wave)| x | (wave.0[word] >> at & 0xFF) << (8 * i));
+            let square = transpose(square);
+            for (step, number) in steps.iter_mut().enumerate() {
+                *number |= (square >> (8 * step) & 0xFF) << shift;
+            }
+        }
+    }
+    numbers
+}
+/// The other way: wave `index` holds bit `index` of the first `positions` numbers, and later on something or other.
+pub(super) fn waves_of(numbers: &[u64; POSITIONS], count: usize, positions: usize, mut each: impl FnMut(usize, Wave)) {
+    for group in 0..count.div_ceil(8) {
+        let mut eight = [Wave::LOW; 8];
+        for (byte, steps) in numbers.as_chunks::<8>().0.iter().enumerate().take(positions.div_ceil(8)) {
+            let (word, at) = (byte / 8, byte % 8 * 8);
+            let square = steps.iter().enumerate().fold(0, |x, (step, number)| x | (number >> (8 * group) & 0xFF) << (8 * step));
+            let square = transpose(square);
+            eight.iter_mut().enumerate().for_each(|(i, wave)| wave.0[word] |= (square >> (8 * i) & 0xFF) << at);
+        }
+        eight.iter().enumerate().take(count - 8 * group).for_each(|(i, wave)| each(8 * group + i, *wave));
+    }
+}
+
+impl<M: Model> Waves<M> {
+    /// The inputs of a port, 64 from number `first` on, as a number for each position.
+    fn numbers_of(&self, port: usize, first: usize) -> [u64; POSITIONS] {
+        let inputs = &self.ports[port].inputs;
+        let inputs = &inputs[first..inputs.len().min(first + 64)];
+        numbers(inputs.iter().map(|signal| self.wave[*signal as usize]), self.steps + 1)
+    }
+    /// The same at one position.
+    fn number_at(&self, port: usize, first: usize, position: usize) -> u64 {
+        let signals = self.ports[port].inputs[first..].iter().take(64).enumerate();
+        signals.fold(0, |number, (i, signal)| number | u64::from(self.wave[*signal as usize].bit(position)) << i)
+    }
+    /// Steps at which a port is clocked and enabled.
+    fn enabled(&self, port: usize) -> Wave {
+        let port = &self.ports[port];
+        let steps = self.domains[port.domain as usize].steps;
+        port.inputs[port.enables.clone()].iter().fold(steps, |steps, signal| steps & self.wave[*signal as usize])
+    }
+
+    /// Gives the outputs what was read at the steps in `taken`; they keep it in between.
+    fn hold(&mut self, port: usize, taken: Wave, numbers: &[u64; POSITIONS]) {
+        let gaps = Wave::gaps(taken.later(1) | Wave::only(0));
+        let count = self.ports[port].outputs.len();
+        let mut waves = [Wave::LOW; 64];
+        if !taken.is_low() {
+            waves_of(numbers, count, self.steps + 1, |i, wave| waves[i] = wave);
+        }
+        for (i, wave) in waves.iter().enumerate().take(count) {
+            let mut wave = (*wave & taken).later(1);
+            wave.0[0] |= self.ports[port].out >> i & 1;
+            let signal = self.ports[port].outputs[i];
+            self.store_output(signal, wave.fill(&gaps));
+        }
+    }
+    /// Gives the outputs their numbers of all positions.
+    fn follow(&mut self, port: usize, numbers: &[u64; POSITIONS]) {
+        let count = self.ports[port].outputs.len();
+        let mut waves = [Wave::LOW; 64];
+        waves_of(numbers, count, self.steps + 1, |i, wave| waves[i] = wave.held_from(self.steps));
+        for (i, wave) in waves.iter().enumerate().take(count) {
+            let signal = self.ports[port].outputs[i];
+            self.store_output(signal, *wave);
+        }
+    }
+    fn store_output(&mut self, signal: u32, wave: Wave) {
+        // outputs that nobody reads are the constant low
+        if signal > 1 {
+            self.store(signal, wave);
+        }
+    }
+
+    pub(super) fn evaluate_port(&mut self, port: usize) {
+        self.blocks[self.ports[port].block as usize].touched = true;
+        match self.ports[port].role {
+            Role::Read => self.read(port),
+            Role::Write => self.write(port),
+            Role::Look => self.look(port),
+            Role::Logic => self.logic(port),
+        }
+    }
+
+    fn read(&mut self, port: usize) {
+        let steps = self.enabled(port);
+        let mut result = [0; POSITIONS];
+        let mut taken = Wave::LOW;
+        let mut rows = Rows::default();
+        if !steps.is_low() {
+            let inputs = self.numbers_of(port, 0);
+            let (number, block) = (self.ports[port].number as usize, &self.blocks[self.ports[port].block as usize]);
+            for step in steps.positions() {
+                result[step] = match block.model.access(number, inputs[step]) {
+                    Access::Keep => continue,
+                    Access::Fixed(value) => value,
+                    Access::Row(row) => {
+                        rows.add(row);
+                        let word = block.log.read(step as u32, row, block.model.word(row));
+                        block.model.select(number, inputs[step], word)
+                    }
+                };
+                taken |= Wave::only(step);
+            }
+        }
+        (self.ports[port].rows, self.ports[port].is_computed) = (rows, true);
+        self.hold(port, taken, &result);
+    }
+
+    fn look(&mut self, port: usize) {
+        let inputs = self.numbers_of(port, 0);
+        let mut result = [0; POSITIONS];
+        let mut rows = Rows::default();
+        let (number, block) = (self.ports[port].number as usize, &self.blocks[self.ports[port].block as usize]);
+        // `Keep` has no meaning here
+        let mut last = (None, 0);
+        for position in 0..=self.steps {
+            let input = inputs[position];
+            let row = match block.model.access(number, input) {
+                Access::Row(row) => row,
+                Access::Fixed(value) => {
+                    (result[position], last) = (value, (None, value));
+                    continue;
+                }
+                Access::Keep => {
+                    result[position] = last.1;
+                    continue;
+                }
+            };
+            if last.0 != Some(input) || block.log.rows.has(row) {
+                rows.add(row);
+                let word = block.log.read(position as u32, row, block.model.word(row));
+                last = (Some(input), block.model.select(number, input, word));
+            }
+            result[position] = last.1;
+        }
+        (self.ports[port].rows, self.ports[port].is_computed) = (rows, true);
+        self.follow(port, &result);
+    }
+
+    fn write(&mut self, port: usize) {
+        let steps = self.enabled(port);
+        let (number, index) = (self.ports[port].number, self.ports[port].block as usize);
+        self.ports[port].is_computed = true;
+        if steps.is_low() && self.blocks[index].log.writes.is_empty() {
+            return;
+        }
+        let mut writes = Vec::new();
+        if !steps.is_low() {
+            let inputs = self.numbers_of(port, 0);
+            let model = &self.blocks[index].model;
+            for step in steps.positions() {
+                if let Some(write) = model.change(number as usize, inputs[step]) {
+                    writes.push(Entry { step: step as u32, port: number, write });
+                }
+            }
+        }
+        let block = &mut self.blocks[index];
+        let is_alone = block.writers == 1;
+        let same = if is_alone {
+            block.log.writes == writes
+        } else {
+            block.log.writes.iter().filter(|entry| entry.port == number).eq(&writes)
+        };
+        if same {
+            return;
+        }
+        if !is_alone {
+            writes.extend(block.log.writes.iter().filter(|entry| entry.port != number));
+            writes.sort_by_key(|entry| (entry.step, entry.port));
+        }
+        let mut rows = Rows::default();
+        for entry in &writes {
+            rows.add(entry.write.row);
+        }
+        let before = std::mem::replace(&mut block.log, Log { writes, rows });
+        // who has read rows that were or are written has to look again, and another write port may have left out writes that
+        // made no difference so far
+        for other in self.blocks[index].ports.clone() {
+            let state = &self.ports[other as usize];
+            if !state.is_computed || state.rows.meets(&rows) || state.rows.meets(&before.rows) {
+                let rank = state.rank;
+                self.mark(rank);
+                self.goes_back = true;
+            }
+        }
+    }
+
+    fn logic(&mut self, port: usize) {
+        let words = self.ports[port].inputs.len().div_ceil(64);
+        let mut inputs = [[0; POSITIONS]; WORDS_MAX];
+        for (word, inputs) in inputs.iter_mut().enumerate().take(words) {
+            *inputs = self.numbers_of(port, 64 * word);
+        }
+        let state = &self.ports[port];
+        let steps = if state.is_registered { self.domains[state.domain as usize].steps } else { Wave::LOW };
+        let mut model = self.blocks[state.block as usize].model.clone();
+        let mut result = [0; POSITIONS];
+        let mut fresh = true;
+        for position in 0..=self.steps {
+            let at = |position: usize| -> [u64; WORDS_MAX] { std::array::from_fn(|i| inputs[i][position]) };
+            let same = !fresh && at(position) == at(position - 1);
+            result[position] = if same { result[position - 1] } else { model.outputs(&at(position)[..words]) };
+            fresh = position < self.steps && steps.bit(position) && model.clock(&at(position)[..words]);
+        }
+        self.follow(port, &result);
+    }
+
+    // ---- between two blocks --------------------------------------------------------------------------------
+    /// The steps up to the present position are over for good.
+    pub(super) fn commit_block(&mut self, index: usize) {
+        self.blocks[index].touched = false;
+        let here = self.here;
+        let ports = self.blocks[index].ports.clone();
+        for port in ports.clone().map(|port| port as usize) {
+            if self.ports[port].is_registered {
+                self.commit_registers(port);
+            }
+            let outputs = self.ports[port].outputs.iter().enumerate().filter(|(_, signal)| **signal > 1);
+            let out = outputs.fold(0, |out, (i, signal)| out | u64::from(self.wave[*signal as usize].bit(here)) << i);
+            self.ports[port].out = out;
+            (self.ports[port].rows, self.ports[port].is_computed) = (Rows::default(), false);
+        }
+        let block = &mut self.blocks[index];
+        for entry in block.log.writes.drain(..).take_while(|entry| (entry.step as usize) < here) {
+            block.model.store(&entry.write);
+        }
+        block.log.rows = Rows::default();
+        // the log is empty by now, so the position only chooses the levels of the inputs
+        for port in ports.map(|port| port as usize) {
+            self.ports[port].waits = if self.ports[port].is_registered {
+                let words = self.words_at(port, here);
+                self.blocks[index].model.clone().clock(&words)
+            } else {
+                self.waits_at(port, here)
+            };
+        }
+    }
+    fn commit_registers(&mut self, port: usize) {
+        let (state, here) = (&self.ports[port], self.here);
+        let index = state.block as usize;
+        let steps = self.domains[state.domain as usize].steps & Wave::first(here);
+        // its resets do not wait for a clock, so they count at every position
+        let resets = &state.inputs[self.blocks[index].model.resets()];
+        let resets = resets.iter().fold(Wave::LOW, |all, signal| all | self.wave[*signal as usize]);
+        for position in (steps | resets & Wave::first(here + 1)).positions() {
+            let words = self.words_at(port, position);
+            let model = &mut self.blocks[index].model;
+            model.outputs(&words);
+            if steps.bit(position) {
+                model.clock(&words);
+            }
+        }
+    }
+    fn words_at(&self, port: usize, position: usize) -> Vec<u64> {
+        (0..self.ports[port].inputs.len()).step_by(64).map(|first| self.number_at(port, first, position)).collect()
+    }
+
+    /// Would a clock after this position change anything?
+    fn waits_at(&self, port: usize, position: usize) -> bool {
+        let state = &self.ports[port];
+        if state.domain == NONE {
+            return false;
+        }
+        let block = &self.blocks[state.block as usize];
+        let (step, number) = (position as u32, state.number as usize);
+        match state.role {
+            // whether its registers move after the first position is not looked into: the block just ends there
+            Role::Look | Role::Logic => state.is_registered && position != 0,
+            Role::Read => {
+                let inputs = self.number_at(port, 0, position);
+                let new = match block.model.access(number, inputs) {
+                    Access::Keep => return false,
+                    Access::Fixed(value) => value,
+                    Access::Row(row) => block.model.select(number, inputs, block.log.read(step, row, block.model.word(row))),
+                };
+                let wired = state.outputs.iter().enumerate().filter(|(_, signal)| **signal > 1);
+                let mut wired = wired.map(|(i, signal)| (new >> i & 1 == 1) != self.wave[*signal as usize].bit(position));
+                wired.any(|differs| differs)
+            }
+            Role::Write => {
+                block.model.change(number, self.number_at(port, 0, position)).is_some_and(|write| {
+                    if write.row == EVERY_ROW {
+                        // a wipe counts as a change after any write
+                        return !block.model.is_blank() || !block.log.writes.is_empty();
+                    }
+                    (block.log.read(step, write.row, block.model.word(write.row)) ^ write.value) & write.mask != 0
+                })
+            }
+        }
+    }
+
+    /// The first position at which a port whose clock was left out begins to wait for it.
+    pub(super) fn first_wait(&self, index: usize) -> usize {
+        let left_out = |port: &usize| {
+            let domain = self.ports[*port].domain;
+            domain != NONE && self.domains[domain as usize].left_out
+        };
+        let ports = self.blocks[index].ports.clone().map(|port| port as usize).filter(left_out);
+        let first = |port: usize| (0..=self.steps).find(|position| self.waits_at(port, *position));
+        ports.filter_map(first).min().unwrap_or(usize::MAX)
+    }
+}
+
+/// Input words of the largest multiplier.
+const WORDS_MAX: usize = 4;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_and_waves_are_two_views_of_the_same_bits() {
+        let random = |i: u64| (i + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let waves: Vec<Wave> = (0..37).map(|i| Wave(std::array::from_fn(|word| random(4 * i + word as u64)))).collect();
+        let numbers = numbers(waves.iter().copied(), POSITIONS);
+        for (position, number) in numbers.iter().enumerate() {
+            for (index, wave) in waves.iter().enumerate() {
+                assert_eq!(number >> index & 1 == 1, wave.bit(position));
+            }
+        }
+        let mut seen = 0;
+        waves_of(&numbers, waves.len(), POSITIONS, |index, wave| {
+            assert_eq!(wave, waves[index]);
+            seen += 1;
+        });
+        assert_eq!(seen, waves.len());
+    }
+}

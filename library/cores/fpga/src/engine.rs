@@ -6,8 +6,8 @@
 //! reset; per unit there is a word with the outputs and a word with the bits where input and output differ. A clock edge
 //! looks only at units that may change ("hot") and flips just those bits. When no unit of a clock is hot, all its further
 //! edges are skipped at once.
-use crate::blocks::{Model, WORDS};
 use crate::circuit::HIGH;
+use crate::model::{Access, Model};
 use std::ops::Range;
 
 /// Who listens to a wire: gates first, then everything else.
@@ -25,7 +25,7 @@ pub(crate) mod listener {
     pub const DATA: u32 = 1;
     pub const ENABLE: u32 = 2;
     pub const RESET: u32 = 3;
-    /// Bit of an input word of a block.
+    /// Bit of an input word of a port.
     pub const WORD: u32 = 4;
     pub const CLOCK: u32 = 5;
     /// A wire that somebody outside watches.
@@ -34,12 +34,13 @@ pub(crate) mod listener {
 
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Node {
+    /// The truth table, or the port that this node is.
     pub table: u64,
     pub span: Span,
     pub index: u8,
     pub out: u8,
-    /// Block whose combinational part this is, plus one.
-    pub block: u16,
+    /// It is a port of a block that follows its inputs without a clock.
+    pub is_port: bool,
 }
 
 /// Bits of `Unit::control`.
@@ -57,20 +58,33 @@ pub(crate) struct Unit {
     pub used: u64,
     pub control: u8,
     pub is_async: bool,
-    /// Block plus one, and which of its ports; 0 for flip-flops.
-    pub block: u16,
-    pub port: u8,
+    /// It writes to a memory.
+    pub is_write: bool,
+    /// The port of a block plus one; 0 for flip-flops.
+    pub port: u32,
 }
 
-pub(crate) struct BlockState {
-    pub model: Model,
+/// A port of a memory or multiplier.
+pub(crate) struct PortState {
+    pub block: u32,
+    /// Which port of the block.
+    pub number: u32,
     pub out: u64,
-    /// First of its outputs in `Wiring::block_spans`.
+    /// First of its outputs in `Wiring::port_spans`.
     pub spans: u32,
-    /// The node of its combinational part.
+    /// Its input words in `Live::words`.
+    pub words: Range<usize>,
+    /// The node of the part that follows without a clock.
     pub node: Option<u32>,
-    /// The unit of the read port, which has to look again after a write.
-    pub reader: u32,
+    /// It shows a place of a memory without a clock.
+    pub looks: bool,
+}
+
+pub(crate) struct BlockState<M> {
+    pub model: M,
+    /// The units and nodes that have to look again after a write.
+    pub units: Vec<u32>,
+    pub nodes: Vec<u32>,
 }
 
 /// The units clocked by the two edges of a wire, as words of the hot map.
@@ -87,10 +101,10 @@ pub(crate) struct Wiring {
     pub listeners: Vec<u32>,
     /// One per bit of every unit.
     pub ff_spans: Vec<Span>,
-    pub block_spans: Vec<Span>,
+    pub port_spans: Vec<Span>,
     /// Wires driven from outside: what they feed besides clocks, and the clock they are.
     pub inputs: Vec<(Span, Option<u32>)>,
-    /// Unit and node behind each input word of a block (`u32::MAX`: none).
+    /// Unit and node behind each input word of a port (`u32::MAX`: none).
     pub word_unit: Vec<u32>,
     pub word_node: Vec<u32>,
 }
@@ -104,7 +118,7 @@ pub(crate) struct Live {
     pub summary: Vec<u64>,
     pub units: Vec<Unit>,
     pub hot: Vec<u64>,
-    pub words: Vec<u32>,
+    pub words: Vec<u64>,
     pub clocks: Vec<ClockNet>,
     /// Clock wires that moved while the gates settled.
     pub ticks: Vec<u32>,
@@ -124,38 +138,31 @@ pub(crate) struct Signals {
     /// Enable and reset of the units.
     pub controls: Vec<[u32; 2]>,
     pub clocks: Vec<u32>,
-    pub blocks: Vec<BlockSignals>,
+    pub ports: Vec<PortSignals>,
     pub inputs: Vec<u32>,
     pub watched: Vec<u32>,
 }
 
-pub(crate) struct BlockSignals {
-    /// With their place in the words.
-    pub inputs: Vec<(u32, u32)>,
+pub(crate) struct PortSignals {
+    pub inputs: Vec<u32>,
     pub outputs: Vec<u32>,
 }
 
-pub struct Engine {
+pub struct Engine<M> {
     pub(crate) signals: Signals,
     pub(crate) wiring: Wiring,
     pub(crate) live: Live,
-    pub(crate) blocks: Vec<BlockState>,
+    pub(crate) blocks: Vec<BlockState<M>>,
+    pub(crate) ports: Vec<PortState>,
     /// Units and the bits that flip, collected before anything moves.
     flips: Vec<(u32, u64)>,
+    /// Write ports that were clocked. They wait until all others have read.
+    writes: Vec<u32>,
     /// Levels of the inputs.
     pub(crate) levels: Vec<bool>,
     /// The gates kept changing and were stopped.
     pub oscillates: bool,
     pub evaluations: u64,
-}
-
-/// When several clocks tick at once, all of them read before one of them writes to a memory.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Turn {
-    Both,
-    /// Everything but the write ports of memories.
-    Reads,
-    Writes,
 }
 
 const NONE: u32 = u32::MAX;
@@ -209,9 +216,11 @@ impl Live {
                 self.heat(rest);
             }
             listener::WORD => {
-                self.words[rest >> 5] ^= 1 << (rest & 31);
-                let (unit, node) = (wiring.word_unit[rest >> 5], wiring.word_node[rest >> 5]);
-                self.heat(unit as usize);
+                self.words[rest >> 6] ^= 1 << (rest & 63);
+                let (unit, node) = (wiring.word_unit[rest >> 6], wiring.word_node[rest >> 6]);
+                if unit != NONE {
+                    self.heat(unit as usize);
+                }
                 if node != NONE {
                     self.mark(node as usize);
                 }
@@ -228,10 +237,29 @@ impl Live {
     }
 }
 
-impl Engine {
-    pub(crate) fn new(signals: Signals, wiring: Wiring, live: Live, blocks: Vec<BlockState>) -> Self {
+impl<M: Model> Engine<M> {
+    /// `start`: the units and those of their flip-flops that start high.
+    pub(crate) fn new(
+        signals: Signals,
+        wiring: Wiring,
+        live: Live,
+        blocks: Vec<BlockState<M>>,
+        ports: Vec<PortState>,
+        start: Vec<(u32, u64)>,
+    ) -> Self {
         let levels = vec![false; wiring.inputs.len()];
-        let mut engine = Self { signals, wiring, live, blocks, flips: Vec::new(), levels, oscillates: false, evaluations: 0 };
+        let mut engine = Self {
+            signals,
+            wiring,
+            live,
+            blocks,
+            ports,
+            flips: start,
+            writes: Vec::new(),
+            levels,
+            oscillates: false,
+            evaluations: 0,
+        };
         // everything is low; one look at everything makes it true
         for node in 0..engine.live.nodes.len() {
             engine.live.mark(node);
@@ -243,6 +271,7 @@ impl Engine {
                 engine.live.resets.push(unit as u32);
             }
         }
+        engine.apply();
         engine.settle();
         engine.live.watched_changed = true;
         engine
@@ -252,7 +281,7 @@ impl Engine {
     /// Writes down the levels of all signals.
     pub(crate) fn export(&self, levels: &mut [bool]) {
         levels[HIGH as usize] = true;
-        for ((_, out), node) in self.signals.gates.iter().zip(&self.live.nodes).filter(|(_, node)| node.block == 0) {
+        for ((_, out), node) in self.signals.gates.iter().zip(&self.live.nodes).filter(|(_, node)| !node.is_port) {
             levels[*out as usize] = node.out == 1;
         }
         for (index, unit) in self.live.units.iter().enumerate().filter(|(_, unit)| unit.used != 0) {
@@ -260,9 +289,9 @@ impl Engine {
                 levels[self.signals.ffs[index << 6 | bit][1] as usize] = unit.q >> bit & 1 == 1;
             }
         }
-        for (signals, block) in self.signals.blocks.iter().zip(&self.blocks) {
+        for (signals, port) in self.signals.ports.iter().zip(&self.ports) {
             for (bit, signal) in signals.outputs.iter().enumerate().filter(|(_, signal)| **signal > HIGH) {
-                levels[*signal as usize] = block.out >> bit & 1 == 1;
+                levels[*signal as usize] = port.out >> bit & 1 == 1;
             }
         }
         for (signal, level) in self.signals.inputs.iter().zip(&self.levels) {
@@ -273,7 +302,7 @@ impl Engine {
     pub(crate) fn adopt(&mut self, levels: &[bool]) {
         let at = |signal: u32| levels[signal as usize];
         let live = &mut self.live;
-        for ((inputs, out), node) in self.signals.gates.iter().zip(&mut live.nodes).filter(|(_, node)| node.block == 0) {
+        for ((inputs, out), node) in self.signals.gates.iter().zip(&mut live.nodes).filter(|(_, node)| !node.is_port) {
             node.index = inputs.iter().enumerate().fold(0, |index, (pin, signal)| index | u8::from(at(*signal)) << pin);
             node.out = u8::from(at(*out));
         }
@@ -288,12 +317,12 @@ impl Engine {
             unit.control = if enable { ENABLED } else { 0 } | if reset { RESETTING } else { 0 };
         }
         live.words.fill(0);
-        for (signals, block) in self.signals.blocks.iter().zip(&mut self.blocks) {
-            for (signal, place) in &signals.inputs {
-                live.words[(place >> 5) as usize] |= u32::from(at(*signal)) << (place & 31);
+        for (signals, port) in self.signals.ports.iter().zip(&mut self.ports) {
+            for (index, signal) in signals.inputs.iter().enumerate() {
+                live.words[port.words.start + (index >> 6)] |= u64::from(at(*signal)) << (index & 63);
             }
             let outputs = signals.outputs.iter().enumerate();
-            block.out = outputs.fold(0, |out, (bit, signal)| out | u64::from(*signal > HIGH && at(*signal)) << bit);
+            port.out = outputs.fold(0, |out, (bit, signal)| out | u64::from(*signal > HIGH && at(*signal)) << bit);
         }
         for (signal, clock) in self.signals.clocks.iter().zip(&mut live.clocks) {
             clock.level = at(*signal);
@@ -307,11 +336,11 @@ impl Engine {
         }
         // any unit may have something to do; the first clock edge finds out
         for (index, unit) in live.units.iter().enumerate() {
-            let is_used = unit.used != 0 || unit.block != 0;
+            let is_used = unit.used != 0 || unit.port != 0;
             live.hot[index >> 6] = live.hot[index >> 6] & !(1 << (index & 63)) | u64::from(is_used) << (index & 63);
         }
     }
-    pub(crate) fn models(&mut self) -> impl Iterator<Item = &mut Model> {
+    pub(crate) fn models(&mut self) -> impl Iterator<Item = &mut M> {
         self.blocks.iter_mut().map(|block| &mut block.model)
     }
     pub(crate) fn note_change(&mut self) {
@@ -346,7 +375,8 @@ impl Engine {
             let clock = &mut self.live.clocks[clock as usize];
             clock.level = level;
             let units = if level { clock.rising.clone() } else { clock.falling.clone() };
-            self.collect(units, Turn::Both);
+            self.collect(units);
+            self.write();
         }
         self.live.spread(&self.wiring, span);
         self.apply();
@@ -355,9 +385,6 @@ impl Engine {
 
     pub fn level(&self, input: usize) -> bool {
         self.levels[input]
-    }
-    pub fn has_multiplier_or_spram(&self) -> bool {
-        self.blocks.iter().any(|b| !matches!(b.model, Model::Ram(_)))
     }
     /// Nothing in the circuit reads this input.
     pub fn is_unused(&self, input: usize) -> bool {
@@ -382,16 +409,14 @@ impl Engine {
     /// Edges of several inputs at the same moment: every flip-flop takes what was there before all of them. The flag says
     /// that nobody hears the falling edges, so that the level does not count.
     pub fn tick(&mut self, edges: &[(usize, bool, bool)]) {
-        // memories are read before any of the clocks writes to them
-        for turn in [Turn::Reads, Turn::Writes] {
-            for (input, up, _) in edges {
-                if let Some(clock) = self.wiring.inputs[*input].1 {
-                    let clock = &self.live.clocks[clock as usize];
-                    let units = if *up { clock.rising.clone() } else { clock.falling.clone() };
-                    self.collect(units, turn);
-                }
+        for (input, up, _) in edges {
+            if let Some(clock) = self.wiring.inputs[*input].1 {
+                let clock = &self.live.clocks[clock as usize];
+                let units = if *up { clock.rising.clone() } else { clock.falling.clone() };
+                self.collect(units);
             }
         }
+        self.write();
         for (input, up, _) in edges.iter().filter(|(_, _, rising_only)| !rising_only) {
             if std::mem::replace(&mut self.levels[*input], *up) != *up {
                 let (span, clock) = self.wiring.inputs[*input];
@@ -407,20 +432,19 @@ impl Engine {
 
     /// Finds what changes at a clock edge, from the values before the edge.
     #[inline]
-    fn collect(&mut self, words: Range<usize>, turn: Turn) {
+    fn collect(&mut self, words: Range<usize>) {
         for word in words {
             let mut hot = std::mem::take(&mut self.live.hot[word]);
             while hot != 0 {
                 let index = word << 6 | hot.trailing_zeros() as usize;
                 hot &= hot - 1;
                 let unit = &self.live.units[index];
-                let is_write = unit.block != 0 && unit.port == 1;
-                if turn != Turn::Both && is_write != (turn == Turn::Writes) {
-                    self.live.heat(index);
+                if unit.is_write {
+                    self.writes.push(unit.port - 1);
                     continue;
                 }
-                if unit.block != 0 {
-                    self.clock_block(index);
+                if unit.port != 0 {
+                    self.clock_port(index);
                     continue;
                 }
                 let flips = match unit.control {
@@ -436,32 +460,47 @@ impl Engine {
         }
     }
 
-    fn clock_block(&mut self, index: usize) {
-        let unit = self.live.units[index];
-        let number = usize::from(unit.block) - 1;
-        let block = &mut self.blocks[number];
-        let words = [0, 1, 2].map(|i| self.live.words[number * WORDS + i]);
-        let new = match &mut block.model {
-            Model::Ram(ram) if unit.port == 0 => ram.read(words[0]),
-            Model::Ram(ram) => {
-                if ram.write(words[1], words[2]) {
-                    self.live.heat(block.reader as usize);
-                }
-                None
+    fn clock_port(&mut self, index: usize) {
+        let port = &self.ports[self.live.units[index].port as usize - 1];
+        let model = &mut self.blocks[port.block as usize].model;
+        let (number, words) = (port.number as usize, &self.live.words[port.words.clone()]);
+        if port.node.is_some() {
+            if model.clock(words) {
+                self.live.heat(index);
+                // its outputs follow with the gates
+                self.flips.push((index as u32, 0));
             }
-            Model::Spram(ram) => ram.clock(words[0], words[1]),
-            Model::Mac(mac) => {
-                if mac.clock(words) {
-                    self.live.heat(index);
-                    // its outputs follow with the gates
-                    self.flips.push((index as u32, 0));
-                }
-                None
+        } else {
+            let new = match model.access(number, words[0]) {
+                Access::Keep => return,
+                Access::Row(row) => model.select(number, words[0], model.word(row)),
+                Access::Fixed(value) => value,
+            };
+            if new != port.out {
+                self.flips.push((index as u32, port.out ^ new));
             }
-        };
-        let flips = new.map_or(0, |new| block.out ^ u64::from(new));
-        if flips != 0 {
-            self.flips.push((index as u32, flips));
+        }
+    }
+
+    /// Carries out the writes, of several at the same moment in the order of the ports.
+    #[inline]
+    fn write(&mut self) {
+        if self.writes.is_empty() {
+            return;
+        }
+        self.writes.sort_unstable();
+        for port in self.writes.drain(..) {
+            let port = &self.ports[port as usize];
+            let BlockState { model, units, nodes } = &mut self.blocks[port.block as usize];
+            let write = model.change(port.number as usize, self.live.words[port.words.start]);
+            if write.is_some_and(|write| model.store(&write)) {
+                for unit in units {
+                    self.live.heat(*unit as usize);
+                }
+                for node in nodes {
+                    self.live.mark(*node as usize);
+                }
+            }
         }
     }
 
@@ -471,17 +510,17 @@ impl Engine {
         for at in 0..self.flips.len() {
             let (index, mut flips) = self.flips[at];
             let unit = &mut self.live.units[index as usize];
-            let (spans, base) = if unit.block == 0 {
+            let (spans, base) = if unit.port == 0 {
                 unit.q ^= flips;
                 unit.pending ^= flips;
                 (&self.wiring.ff_spans, (index as usize) << 6)
             } else {
-                let block = &mut self.blocks[usize::from(unit.block) - 1];
-                block.out ^= flips;
-                if let Some(node) = block.node {
+                let port = &mut self.ports[unit.port as usize - 1];
+                port.out ^= flips;
+                if let Some(node) = port.node {
                     self.live.mark(node as usize);
                 }
-                (&self.wiring.block_spans, block.spans as usize)
+                (&self.wiring.port_spans, port.spans as usize)
             };
             while flips != 0 {
                 let span = spans[base + flips.trailing_zeros() as usize];
@@ -512,13 +551,12 @@ impl Engine {
                 self.live.resets.clear();
             } else if !self.live.ticks.is_empty() {
                 let ticks = std::mem::take(&mut self.live.ticks);
-                for turn in [Turn::Reads, Turn::Writes] {
-                    for tick in &ticks {
-                        let clock = &self.live.clocks[*tick as usize];
-                        let units = if clock.level { clock.rising.clone() } else { clock.falling.clone() };
-                        self.collect(units, turn);
-                    }
+                for tick in &ticks {
+                    let clock = &self.live.clocks[*tick as usize];
+                    let units = if clock.level { clock.rising.clone() } else { clock.falling.clone() };
+                    self.collect(units);
                 }
+                self.write();
                 self.live.ticks = ticks;
                 self.live.ticks.clear();
             } else {
@@ -556,9 +594,9 @@ impl Engine {
     fn evaluate(&mut self, index: usize) {
         self.evaluations += 1;
         let node = &mut self.live.nodes[index];
-        if node.block != 0 {
-            let block = usize::from(node.block) - 1;
-            self.evaluate_block(block);
+        if node.is_port {
+            let port = node.table as usize;
+            self.evaluate_port(port);
             return;
         }
         let out = (node.table >> (node.index & 63) & 1) as u8;
@@ -569,16 +607,24 @@ impl Engine {
         }
     }
 
-    fn evaluate_block(&mut self, number: usize) {
-        let block = &mut self.blocks[number];
-        let words = [0, 1, 2].map(|i| self.live.words[number * WORDS + i]);
-        let Model::Mac(mac) = &mut block.model else { return };
-        let new = mac.outputs(words);
-        let mut flips = block.out ^ new;
-        block.out = new;
-        let base = block.spans as usize;
+    fn evaluate_port(&mut self, index: usize) {
+        let port = &mut self.ports[index];
+        let model = &mut self.blocks[port.block as usize].model;
+        let (number, words) = (port.number as usize, &self.live.words[port.words.clone()]);
+        let new = if port.looks {
+            match model.access(number, words[0]) {
+                Access::Keep => return,
+                Access::Row(row) => model.select(number, words[0], model.word(row)),
+                Access::Fixed(value) => value,
+            }
+        } else {
+            model.outputs(words)
+        };
+        let mut flips = port.out ^ new;
+        port.out = new;
+        let base = port.spans as usize;
         while flips != 0 {
-            let span = self.wiring.block_spans[base + flips.trailing_zeros() as usize];
+            let span = self.wiring.port_spans[base + flips.trailing_zeros() as usize];
             flips &= flips - 1;
             self.live.spread(&self.wiring, span);
         }

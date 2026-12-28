@@ -1,10 +1,10 @@
 //! Lays out a circuit for the evaluator: numbers the gates by depth, puts flip-flops with the same clock, enable and reset
 //! into units, and lists for every wire who listens to it.
-use crate::blocks::{self, Mac, Model, Ram, Spram, WORDS};
-use crate::circuit::{BlockKind, Circuit, HIGH, LOW, Signal};
+use crate::circuit::{Circuit, HIGH, LOW, Port, Role, Signal};
 use crate::engine::{
-    BlockSignals, BlockState, ClockNet, ENABLED, Engine, Live, Node, RESETTING, Signals, Span, Unit, Wiring, listener,
+    BlockState, ClockNet, ENABLED, Engine, Live, Node, PortSignals, PortState, RESETTING, Signals, Span, Unit, Wiring, listener,
 };
+use crate::model::Model;
 use std::collections::BTreeMap;
 
 const NONE: u32 = u32::MAX;
@@ -22,7 +22,7 @@ impl Collector {
 }
 
 /// `inputs` are the signals that `Engine::set` moves, `watched` those that `Engine::watched` tells.
-pub fn compile(circuit: &Circuit, inputs: &[Signal], watched: &[Signal]) -> Engine {
+pub fn compile<M: Model>(circuit: &Circuit<M>, inputs: &[Signal], watched: &[Signal]) -> Engine<M> {
     let count = circuit.signals as usize;
     let mut to = Collector { gates: vec![Vec::new(); count], others: vec![Vec::new(); count] };
     let mut live = Live::default();
@@ -30,8 +30,9 @@ pub fn compile(circuit: &Circuit, inputs: &[Signal], watched: &[Signal]) -> Engi
     let mut clocks = Clocks::default();
 
     // the gates come in order from the optimiser; the free part of a multiplier goes in where its inputs are ready
-    let (node_of_gate, node_of_block) = place_nodes(circuit);
-    let nodes = circuit.gates.len() + node_of_block.iter().flatten().count();
+    let all_ports: Vec<&Port> = circuit.ports().collect();
+    let (node_of_gate, node_of_port) = place_nodes(circuit, &all_ports);
+    let nodes = circuit.gates.len() + node_of_port.iter().flatten().count();
     live.nodes = vec![Node::default(); nodes];
     live.dirty = vec![0; nodes.div_ceil(64)];
     live.summary = vec![0; nodes.div_ceil(64 * 64)];
@@ -53,24 +54,25 @@ pub fn compile(circuit: &Circuit, inputs: &[Signal], watched: &[Signal]) -> Engi
         group.extend(ffs.chunks(64).map(|chunk| Member::Ffs(chunk.to_vec())));
     }
     // read ports before write ports: a RAM read and written at the same edge gives the old word
-    for port in 0..2 {
-        for (index, block) in circuit.blocks.iter().enumerate() {
-            if let Some(clock) = block.clocks.get(port) {
-                groups.entry(*clock).or_default().push(Member::Port(index, port));
+    for writes in [false, true] {
+        for (index, port) in all_ports.iter().enumerate().filter(|(_, port)| (port.role == Role::Write) == writes) {
+            if let Some(clock) = port.clock {
+                groups.entry(clock).or_default().push(Member::Port(index));
             }
         }
     }
 
-    let mut unit_of_port = vec![[NONE; 2]; circuit.blocks.len()];
+    let mut unit_of_port = vec![NONE; all_ports.len()];
     let mut ff_place = vec![0_usize; circuit.ffs.len()];
     for ((clock, falling), members) in groups {
         let first = live.units.len();
         for member in members {
             let unit = live.units.len();
             live.units.push(match member {
-                Member::Port(block, port) => {
-                    unit_of_port[block][port] = unit as u32;
-                    Unit { block: block as u16 + 1, port: port as u8, ..Unit::default() }
+                Member::Port(port) => {
+                    unit_of_port[port] = unit as u32;
+                    let is_write = all_ports[port].role == Role::Write;
+                    Unit { port: port as u32 + 1, is_write, ..Unit::default() }
                 }
                 Member::Ffs(ffs) => ff_unit(circuit, &ffs, unit, &mut ff_place, &mut to),
             });
@@ -86,32 +88,47 @@ pub fn compile(circuit: &Circuit, inputs: &[Signal], watched: &[Signal]) -> Engi
     }
     live.hot = vec![0; live.units.len() / 64];
 
-    let mut blocks = Vec::new();
-    for (index, block) in circuit.blocks.iter().enumerate() {
-        let node = node_of_block[index];
-        for word in 0..WORDS {
-            let port = usize::from(matches!(block.kind, BlockKind::Ram { .. }) && word > 0);
-            wiring.word_unit.push(unit_of_port[index][port]);
-            wiring.word_node.push(node.unwrap_or(NONE));
-            live.words.push(0);
+    let mut blocks: Vec<BlockState<M>> = Vec::new();
+    let mut ports: Vec<PortState> = Vec::new();
+    for block in &circuit.blocks {
+        let (mut units, mut nodes) = (Vec::new(), Vec::new());
+        let writers = block.ports.iter().filter(|port| port.role == Role::Write).count();
+        for (number, port) in block.ports.iter().enumerate() {
+            let index = ports.len();
+            let (unit, node) = (unit_of_port[index], node_of_port[index]);
+            // with a second write port, a write that made no difference may do so now
+            if port.role == Role::Read || port.role == Role::Write && writers > 1 {
+                units.push(unit);
+            } else if port.role == Role::Look {
+                nodes.extend(node);
+            }
+            let first = live.words.len();
+            for signals in port.inputs.chunks(64) {
+                let word = live.words.len();
+                live.words.push(0);
+                wiring.word_unit.push(unit);
+                wiring.word_node.push(node.unwrap_or(NONE));
+                for (bit, signal) in signals.iter().enumerate() {
+                    live.words[word] |= u64::from(*signal == HIGH) << bit;
+                    to.listen(*signal, listener::WORD, word << 6 | bit);
+                }
+            }
+            if let Some(node) = node {
+                live.nodes[node as usize] = Node { table: index as u64, is_port: true, ..Node::default() };
+            }
+            let spans = wiring.port_spans.len() as u32;
+            wiring.port_spans.resize(wiring.port_spans.len() + port.outputs.len(), Span::default());
+            ports.push(PortState {
+                block: blocks.len() as u32,
+                number: number as u32,
+                out: 0,
+                spans,
+                words: first..live.words.len(),
+                node,
+                looks: port.role == Role::Look,
+            });
         }
-        for (number, signal) in block.inputs.iter().enumerate() {
-            let (word, bit, _) = blocks::place(&block.kind, number);
-            let word = index * WORDS + word;
-            live.words[word] |= u32::from(*signal == HIGH) << bit;
-            to.listen(*signal, listener::WORD, word << 5 | bit);
-        }
-        let model = match &block.kind {
-            BlockKind::Ram { read_mode, write_mode, words } => Model::Ram(Ram::new(*read_mode, *write_mode, words.clone())),
-            BlockKind::Spram => Model::Spram(Spram::default()),
-            BlockKind::Mac(settings) => Model::Mac(Mac::new(settings.clone())),
-        };
-        if let Some(node) = node {
-            live.nodes[node as usize].block = index as u16 + 1;
-        }
-        let spans = wiring.block_spans.len() as u32;
-        wiring.block_spans.resize(wiring.block_spans.len() + block.outputs.len(), Span::default());
-        blocks.push(BlockState { model, out: 0, spans, node, reader: unit_of_port[index][0] });
+        blocks.push(BlockState { model: block.model.clone(), units, nodes });
     }
 
     live.watched = vec![0; watched.len().div_ceil(64)];
@@ -132,6 +149,7 @@ pub fn compile(circuit: &Circuit, inputs: &[Signal], watched: &[Signal]) -> Engi
     }
 
     let signals = signals(circuit, inputs, watched, &node_of_gate, nodes, &ff_place, live.units.len(), &clocks);
+    let start = start(circuit, &ff_place);
 
     let spans = lay_out(&to, &mut wiring.listeners);
     for (gate, node) in circuit.gates.iter().zip(&node_of_gate) {
@@ -141,18 +159,27 @@ pub fn compile(circuit: &Circuit, inputs: &[Signal], watched: &[Signal]) -> Engi
     for (ff, place) in circuit.ffs.iter().zip(&ff_place) {
         wiring.ff_spans[*place] = spans[ff.q as usize];
     }
-    for (block, state) in circuit.blocks.iter().zip(&blocks) {
-        for (index, signal) in block.outputs.iter().enumerate() {
-            wiring.block_spans[state.spans as usize + index] = spans[*signal as usize];
+    for (port, state) in all_ports.iter().zip(&ports) {
+        for (index, signal) in port.outputs.iter().enumerate() {
+            wiring.port_spans[state.spans as usize + index] = spans[*signal as usize];
         }
     }
     wiring.inputs = inputs.iter().map(|s| (spans[*s as usize], clocks.0.get(s).map(|c| *c as u32))).collect();
-    Engine::new(signals, wiring, live, blocks)
+    Engine::new(signals, wiring, live, blocks, ports, start)
+}
+
+/// Units with flip-flops that start high, and which these are.
+fn start<M>(circuit: &Circuit<M>, ff_place: &[usize]) -> Vec<(u32, u64)> {
+    let mut units: BTreeMap<u32, u64> = BTreeMap::new();
+    for (_, place) in circuit.ffs.iter().zip(ff_place).filter(|(ff, _)| ff.starts_high) {
+        *units.entry((place >> 6) as u32).or_default() |= 1 << (place & 63);
+    }
+    units.into_iter().collect()
 }
 
 #[allow(clippy::too_many_arguments)]
-fn signals(
-    circuit: &Circuit,
+fn signals<M>(
+    circuit: &Circuit<M>,
     inputs: &[Signal],
     watched: &[Signal],
     node_of_gate: &[u32],
@@ -170,14 +197,7 @@ fn signals(
         ffs[*place] = [ff.d, ff.q];
         controls[place >> 6] = [ff.enable, ff.reset];
     }
-    let blocks = circuit.blocks.iter().enumerate().map(|(index, block)| {
-        let place = |number: usize| {
-            let (word, bit, _) = blocks::place(&block.kind, number);
-            ((index * WORDS + word) << 5 | bit) as u32
-        };
-        let inputs = block.inputs.iter().enumerate().map(|(number, signal)| (*signal, place(number)));
-        BlockSignals { inputs: inputs.collect(), outputs: block.outputs.clone() }
-    });
+    let ports = circuit.ports().map(|port| PortSignals { inputs: port.inputs.clone(), outputs: port.outputs.clone() });
     let mut clock_signals = vec![LOW; clocks.0.len()];
     clocks.0.iter().for_each(|(signal, clock)| clock_signals[*clock] = *signal);
     Signals {
@@ -185,7 +205,7 @@ fn signals(
         ffs,
         controls,
         clocks: clock_signals,
-        blocks: blocks.collect(),
+        ports: ports.collect(),
         inputs: inputs.to_vec(),
         watched: watched.to_vec(),
     }
@@ -196,7 +216,7 @@ type Edge = (Signal, bool);
 
 enum Member {
     Ffs(Vec<usize>),
-    Port(usize, usize),
+    Port(usize),
 }
 
 #[derive(Default)]
@@ -211,7 +231,7 @@ impl Clocks {
     }
 }
 
-fn ff_unit(circuit: &Circuit, ffs: &[usize], unit: usize, place: &mut [usize], to: &mut Collector) -> Unit {
+fn ff_unit<M>(circuit: &Circuit<M>, ffs: &[usize], unit: usize, place: &mut [usize], to: &mut Collector) -> Unit {
     let first = &circuit.ffs[ffs[0]];
     let mut state = Unit { is_async: first.is_async, ..Unit::default() };
     state.control |= if first.enable == HIGH { ENABLED } else { 0 };
@@ -223,7 +243,7 @@ fn ff_unit(circuit: &Circuit, ffs: &[usize], unit: usize, place: &mut [usize], t
         place[*index] = unit << 6 | bit;
         state.used |= 1 << bit;
         state.reset_to |= u64::from(ff.set) << bit;
-        // all outputs start low
+        // it is changed at once where an output starts high
         state.pending |= u64::from(ff.d == HIGH) << bit;
         to.listen(ff.d, listener::DATA, unit << 6 | bit);
     }
@@ -249,11 +269,11 @@ fn lay_out(to: &Collector, listeners: &mut Vec<u32>) -> Vec<Span> {
 }
 
 /// Node numbers for gates and for the blocks that react without a clock, so that readers come after what they read.
-fn place_nodes(circuit: &Circuit) -> (Vec<u32>, Vec<Option<u32>>) {
+fn place_nodes<M>(circuit: &Circuit<M>, ports: &[&Port]) -> (Vec<u32>, Vec<Option<u32>>) {
     #[derive(Clone, Copy)]
     enum Item {
         Gate(usize),
-        Block(usize),
+        Port(usize),
     }
     let mut origin: Vec<Option<Item>> = vec![None; circuit.signals as usize];
     let mut items = Vec::new();
@@ -261,21 +281,19 @@ fn place_nodes(circuit: &Circuit) -> (Vec<u32>, Vec<Option<u32>>) {
         origin[gate.out as usize] = Some(Item::Gate(index));
         items.push(Item::Gate(index));
     }
-    for (index, block) in circuit.blocks.iter().enumerate() {
-        if matches!(block.kind, BlockKind::Mac(_)) {
-            block.outputs.iter().filter(|s| **s > HIGH).for_each(|s| origin[*s as usize] = Some(Item::Block(index)));
-            items.push(Item::Block(index));
-        }
+    for (index, port) in ports.iter().enumerate().filter(|(_, port)| matches!(port.role, Role::Look | Role::Logic)) {
+        port.outputs.iter().filter(|s| **s > HIGH).for_each(|s| origin[*s as usize] = Some(Item::Port(index)));
+        items.push(Item::Port(index));
     }
     let mut gates = vec![NONE; circuit.gates.len()];
-    let mut blocks = vec![None; circuit.blocks.len()];
+    let mut nodes = vec![None; ports.len()];
     let mut seen_gates = vec![false; circuit.gates.len()];
-    let mut seen_blocks = vec![false; circuit.blocks.len()];
+    let mut seen_ports = vec![false; ports.len()];
     let mut next = 0;
     let mut stack: Vec<(Item, usize)> = Vec::new();
     let mut open = |item: Item| match item {
         Item::Gate(i) => !std::mem::replace(&mut seen_gates[i], true),
-        Item::Block(i) => !std::mem::replace(&mut seen_blocks[i], true),
+        Item::Port(i) => !std::mem::replace(&mut seen_ports[i], true),
     };
     for start in items {
         if !open(start) {
@@ -285,7 +303,7 @@ fn place_nodes(circuit: &Circuit) -> (Vec<u32>, Vec<Option<u32>>) {
         while let Some((item, pin)) = stack.last_mut() {
             let inputs = match *item {
                 Item::Gate(i) => &circuit.gates[i].inputs,
-                Item::Block(i) => &circuit.blocks[i].inputs,
+                Item::Port(i) => &ports[i].inputs,
             };
             if let Some(input) = inputs.get(*pin) {
                 *pin += 1;
@@ -297,12 +315,12 @@ fn place_nodes(circuit: &Circuit) -> (Vec<u32>, Vec<Option<u32>>) {
             } else {
                 match *item {
                     Item::Gate(i) => gates[i] = next,
-                    Item::Block(i) => blocks[i] = Some(next),
+                    Item::Port(i) => nodes[i] = Some(next),
                 }
                 next += 1;
                 stack.pop();
             }
         }
     }
-    (gates, blocks)
+    (gates, nodes)
 }

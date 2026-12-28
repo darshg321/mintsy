@@ -6,6 +6,7 @@
 use super::blocks::{numbers, waves_of};
 use super::wave::{POSITIONS, Wave};
 use super::{Gate, Node, Unit, Waves, look_up};
+use crate::model::Model;
 
 /// Address bits of the largest table.
 const KEY_BITS: usize = 14;
@@ -161,7 +162,7 @@ impl Loop {
     }
 }
 
-impl Waves {
+impl<M: Model> Waves<M> {
     /// Works out the flip-flops of a loop, assuming that everything outside of it has its final wave. The gates follow when
     /// they are marked by that, and confirm it.
     pub(super) fn solve(&mut self, index: usize) {

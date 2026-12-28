@@ -262,6 +262,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fpga"
+version = "0.1.0"
+dependencies = [
+ "board",
+]
+
+[[package]]
 name = "getrandom"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -318,6 +325,7 @@ name = "ice40"
 version = "0.1.0"
 dependencies = [
  "board",
+ "fpga",
  "serde_json",
 ]
 

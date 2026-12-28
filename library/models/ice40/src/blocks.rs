@@ -1,41 +1,124 @@
 //! Block RAM, SPRAM and multiplier.
 //!
-//! Inputs arrive as bits of 32-bit words that the evaluator keeps up to date; a model looks at them only at a clock edge
-//! or, for the parts of a multiplier without registers, when one of them changed.
-use crate::circuit::BlockKind;
+//! `Cell` is what the evaluators see of them (`fpga::model`).
 use crate::netlist::Special;
+use fpga::circuit::{Block, Port, Role, Signal};
+use fpga::model::{Access, EVERY_ROW, Model, Write};
+use std::ops::Range;
 
-/// Where input number `index` of a block goes: word, bit, and the port whose clock samples it.
-pub fn place(kind: &BlockKind, index: usize) -> (usize, usize, usize) {
-    match kind {
-        // read address 11, RE, RCLKE; write address 11, WE, WCLKE; data 16, mask 16
-        BlockKind::Ram { .. } => match index {
-            0..13 => (0, index, 0),
-            13..26 => (1, index - 13, 1),
-            _ => (2, index - 26, 1),
-        },
-        // address 14, write mask 4, WREN, CHIPSELECT, STANDBY, SLEEP, POWEROFF; data 16
-        BlockKind::Spram => {
-            if index < 23 {
-                (0, index, 0)
-            } else {
-                (1, index - 23, 0)
-            }
-        }
-        // A 16, B 16; C 16, D 16; controls and cascade
-        BlockKind::Mac(_) => (index / 32, index % 32, 0),
-    }
-}
-
-pub const WORDS: usize = 3;
-
-/// Whatever of these a circuit has.
-pub(crate) enum Model {
+/// Any of these, as the evaluators take them.
+#[derive(Debug, Clone)]
+pub enum Cell {
     Ram(Ram),
     Spram(Spram),
     Mac(Mac),
 }
 
+/// A clock wire, and whether the falling edge counts.
+pub type Edge = (Signal, bool);
+
+impl Cell {
+    /// `read`: address 11, RE, RCLKE; `write`: address 11, WE, WCLKE, data 16, mask 16.
+    pub fn ram(ram: Ram, read: [Signal; 13], write: Vec<Signal>, outputs: Vec<Signal>, clocks: [Edge; 2]) -> Block<Self> {
+        let port = |role, clock, inputs, outputs| Port { role, clock: Some(clock), inputs, enables: 11..13, outputs };
+        let ports = vec![port(Role::Read, clocks[0], read.to_vec(), outputs), port(Role::Write, clocks[1], write, Vec::new())];
+        Block { model: Self::Ram(ram), ports }
+    }
+    /// `inputs`: address 14, write mask 4, WREN, CHIPSELECT, STANDBY, SLEEP, POWEROFF; data 16.
+    pub fn spram(inputs: Vec<Signal>, outputs: Vec<Signal>, clock: Edge) -> Block<Self> {
+        let port = |role, inputs, outputs| Port { role, clock: Some(clock), inputs, enables: 0..0, outputs };
+        let ports = vec![port(Role::Read, inputs[..23].to_vec(), outputs), port(Role::Write, inputs, Vec::new())];
+        Block { model: Self::Spram(Spram::default()), ports }
+    }
+    /// `inputs`: A 16, B 16, C 16, D 16, `MAC_CONTROLS`, cascade 2.
+    pub fn mac(settings: MacSettings, inputs: Vec<Signal>, outputs: Vec<Signal>, clock: Edge) -> Block<Self> {
+        let ports = vec![Port { role: Role::Logic, clock: Some(clock), inputs, enables: 0..0, outputs }];
+        Block { model: Self::Mac(Mac::new(settings)), ports }
+    }
+}
+
+impl Model for Cell {
+    #[inline]
+    fn access(&self, _port: usize, inputs: u64) -> Access {
+        match self {
+            Self::Ram(_) if inputs >> 11 & 3 == 3 => Access::Row(inputs as u32 & 0xFF),
+            Self::Spram(_) => match Spram::action(inputs as u32, 0) {
+                Action::Read(address) => Access::Row(address),
+                Action::Sleep | Action::Off => Access::Fixed(0),
+                Action::Nothing | Action::Write(..) => Access::Keep,
+            },
+            _ => Access::Keep,
+        }
+    }
+    #[inline]
+    fn select(&self, _port: usize, inputs: u64, word: u64) -> u64 {
+        if let Self::Ram(ram) = self { u64::from(ram.select(inputs as u32, word as u16)) } else { word }
+    }
+    #[inline]
+    fn change(&self, _port: usize, inputs: u64) -> Option<Write> {
+        match self {
+            Self::Ram(ram) => {
+                let (value, mask) = ram.lanes_written(inputs as u32, (inputs >> 13) as u32);
+                let row = inputs as u32 & 0xFF;
+                (inputs >> 11 & 3 == 3).then_some(Write { row, value: u64::from(value), mask: u64::from(mask) })
+            }
+            Self::Spram(_) => match Spram::action(inputs as u32 & 0x7F_FFFF, (inputs >> 23) as u32) {
+                Action::Write(row, value, mask) => Some(Write { row, value: u64::from(value), mask: u64::from(mask) }),
+                Action::Off => Some(Write { row: EVERY_ROW, value: 0, mask: u64::MAX }),
+                _ => None,
+            },
+            Self::Mac(_) => None,
+        }
+    }
+    #[inline]
+    fn word(&self, row: u32) -> u64 {
+        match self {
+            Self::Ram(ram) => u64::from(ram.words[(row & 0xFF) as usize]),
+            Self::Spram(ram) => u64::from(ram.words[(row & 0x3FFF) as usize]),
+            Self::Mac(_) => 0,
+        }
+    }
+    fn store(&mut self, write: &Write) -> bool {
+        let words: &mut [u16] = match self {
+            Self::Ram(ram) => &mut ram.words[..],
+            Self::Spram(ram) => &mut ram.words,
+            Self::Mac(_) => return false,
+        };
+        if write.row == EVERY_ROW {
+            let was_blank = words.iter().all(|word| *word == 0);
+            words.fill(0);
+            return !was_blank;
+        }
+        let Some(word) = words.get_mut(write.row as usize) else { return false };
+        let new = *word & !write.mask as u16 | (write.value & write.mask) as u16;
+        std::mem::replace(word, new) != new
+    }
+    fn is_blank(&self) -> bool {
+        if let Self::Spram(ram) = self { ram.words.iter().all(|word| *word == 0) } else { false }
+    }
+
+    fn outputs(&mut self, inputs: &[u64]) -> u64 {
+        if let Self::Mac(mac) = self { mac.outputs(words(inputs)) } else { 0 }
+    }
+    fn clock(&mut self, inputs: &[u64]) -> bool {
+        if let Self::Mac(mac) = self { mac.clock(words(inputs)) } else { false }
+    }
+    fn resets(&self) -> Range<usize> {
+        // IRSTTOP to ORSTBOT among `MAC_CONTROLS`
+        69..73
+    }
+    fn is_registered(&self, is_wired: &dyn Fn(usize) -> bool) -> bool {
+        if let Self::Mac(mac) = self { mac.settings.has_registers(is_wired(32) || is_wired(33)) } else { false }
+    }
+}
+
+/// The inputs of a multiplier as `Mac` takes them: A and B, C and D, the rest.
+fn words(inputs: &[u64]) -> [u32; 3] {
+    let [data, rest] = [0, 1].map(|index| inputs.get(index).copied().unwrap_or(0));
+    [data as u32, (data >> 32) as u32, rest as u32]
+}
+
+#[derive(Debug, Clone)]
 pub struct Ram {
     read_mode: u8,
     write_mode: u8,
@@ -56,13 +139,6 @@ fn lanes(mode: u8, address: u32) -> u16 {
 impl Ram {
     pub fn new(read_mode: u8, write_mode: u8, words: Box<[u16; 256]>) -> Self {
         Self { read_mode, write_mode, words }
-    }
-    /// The new outputs, or `None` when the port is not enabled.
-    pub fn read(&self, port: u32) -> Option<u16> {
-        if port >> 11 & 3 != 3 {
-            return None;
-        }
-        Some(self.select(port, self.words[(port & 0xFF) as usize]))
     }
     /// What a read at `port` makes of the stored word.
     pub fn select(&self, port: u32, word: u16) -> u16 {
@@ -92,19 +168,10 @@ impl Ram {
             _ => ((data >> 3 & 0x0101) * 255, lanes(3, port)),
         }
     }
-    /// True when the contents changed.
-    pub fn write(&mut self, port: u32, data_and_mask: u32) -> bool {
-        if port >> 11 & 3 != 3 {
-            return false;
-        }
-        let (spread, enabled) = self.lanes_written(port, data_and_mask);
-        let word = &mut self.words[(port & 0xFF) as usize];
-        let new = *word & !enabled | spread & enabled;
-        std::mem::replace(word, new) != new
-    }
 }
 
 /// `SB_SPRAM256KA`, 16K x 16 bits, one port (Lattice FPGA-TN-02022).
+#[derive(Debug, Clone)]
 pub struct Spram {
     pub words: Vec<u16>,
 }
@@ -128,28 +195,7 @@ pub enum Action {
     Off,
 }
 
-impl Action {
-    /// The new outputs, or `None` when they stay. `stored` is the contents.
-    pub fn word(self, stored: impl Fn(u32) -> u16) -> Option<u16> {
-        match self {
-            Self::Read(address) => Some(stored(address)),
-            Self::Sleep | Self::Off => Some(0),
-            Self::Nothing | Self::Write(..) => None,
-        }
-    }
-    /// Address, new data, and the bits that change; the address may be `Spram::EVERYWHERE`.
-    pub fn write(self) -> Option<(u32, u16, u16)> {
-        match self {
-            Self::Write(address, value, mask) => Some((address, value, mask)),
-            Self::Off => Some((Spram::EVERYWHERE, 0, u16::MAX)),
-            _ => None,
-        }
-    }
-}
-
 impl Spram {
-    pub const EVERYWHERE: u32 = u32::MAX;
-
     pub fn action(control: u32, data: u32) -> Action {
         let bit = |n: u32| control >> n & 1 == 1;
         let [write, select, standby, sleep, power] = [18, 19, 20, 21, 22].map(bit);
@@ -168,21 +214,6 @@ impl Spram {
         } else {
             Action::Read(address)
         }
-    }
-
-    /// The new outputs, or `None` when they stay.
-    pub fn clock(&mut self, control: u32, data: u32) -> Option<u16> {
-        let action = Self::action(control, data);
-        let word = action.word(|address| self.words[address as usize]);
-        match action {
-            Action::Write(address, value, mask) => {
-                let word = &mut self.words[address as usize];
-                *word = *word & !mask | value & mask;
-            }
-            Action::Off => self.words.fill(0),
-            _ => {}
-        }
-        word
     }
 }
 
@@ -276,7 +307,7 @@ impl MacSettings {
 
 #[derive(Debug, Clone)]
 pub struct Mac {
-    settings: MacSettings,
+    pub settings: MacSettings,
     inputs: [u16; 4],
     /// F, J, K, G in the drawings of the Lattice guide.
     products: [u16; 4],
