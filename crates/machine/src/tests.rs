@@ -188,3 +188,64 @@ fn the_rest_goes_on_when_one_locks_up() {
     let mut alone = Machine::new(&spec(&lines[..2]), models, &[bad.program("U1")]).unwrap();
     assert!(alone.run_for(5_000_000).unwrap_err().contains("locked up"));
 }
+
+/// A chip whose model has a bug: it keeps the board inside while it works and breaks down after a millisecond.
+struct Faulty(Box<Fabric>);
+impl Processor for Faulty {
+    fn run_until(&mut self, board: &mut Box<Fabric>, until: Ns) -> Result<(), String> {
+        board::lend(
+            self,
+            board,
+            |chip| &mut chip.0,
+            |chip| {
+                chip.0.advance_to(until);
+                assert!(until < 1_000_000, "index out of bounds");
+                Ok(())
+            },
+        )
+    }
+    fn status(&self) -> Value {
+        json!({ "state": "running" })
+    }
+}
+const FAULTY: board::Model = board::Model { name: "Faulty", processor: true, ..board::Model::CHIP };
+static MODULE: board::Module = board::Module::new(
+    &[],
+    &[(&FAULTY, |spec, board, part, program| {
+        board::guarded_processor(spec, board, part, program, |_, _, _, _| Ok(Box::new(Faulty(Box::default()))))
+    })],
+);
+
+/// Neither does a bug in the model of one, and the board is still there when it is the only one.
+#[test]
+fn the_rest_goes_on_when_a_model_breaks_down() {
+    loader::register(&MODULE);
+    let lines = [POWER.to_owned(), "U1 Faulty X=/A".to_owned(), format!("U2 {CHIP} PA0=/B")];
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let good = Image::new("beside.bin", &blinker());
+    for (lines, programs) in [(&lines[..], vec![good.program("U2")]), (&lines[..2], Vec::new())] {
+        let mut board = spec(lines);
+        board.processors.insert(0, "U1".into());
+        let mut machine = Machine::new(&board, models, &programs).unwrap();
+        machine.run_for(900_000).unwrap();
+        assert_eq!(machine.status()["U1"]["state"], "running");
+        assert_eq!(codes(&mut machine), Vec::<&str>::new());
+        let instructions = |machine: &Machine| machine.status()["U2"]["instructions"].as_u64().unwrap_or(0);
+        let mut before = 0;
+        for ms in 5..8 {
+            let result = machine.run_for(ms * 1_000_000 - machine.now());
+            assert_eq!(result.is_err(), programs.is_empty(), "an error only when nothing else runs a program: {result:?}");
+            assert_eq!(machine.status()["U1"]["state"], "broken");
+            assert_eq!(machine.board().now(), ms * 1_000_000);
+            assert!(programs.is_empty() || instructions(&machine) > before);
+            before = instructions(&machine);
+        }
+        let found: Vec<_> = machine.board().findings().iter().filter(|finding| finding.kind == Kind::Program).collect();
+        assert!(
+            found.len() == 1 && found[0].text().contains("U1") && found[0].text().contains("index out of bounds"),
+            "{found:?}"
+        );
+        let supply = machine.board().part("B1").and_then(|part| machine.board().pin_of(part, "POS")).unwrap();
+        assert!(machine.board().volts(supply).is_some_and(|volts| volts > 3.2), "the supply is still there");
+    }
+}
