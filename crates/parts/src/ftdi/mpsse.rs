@@ -7,7 +7,6 @@
 //!
 //! Every bit is made on the wires: data moves shortly after a clock edge, the input is sampled just before one. Whole
 //! bytes that look like SPI go through the board as bytes, which is the same thing much faster.
-use super::aim::Aim;
 use super::fifo::Fifo;
 use super::pads::Pads;
 use board::{Clock, Ctx, Ns, PinId};
@@ -107,7 +106,6 @@ pub(super) struct Mpsse {
     tick: u64,
     /// Stands still until the returned clock follows.
     awaits_return: bool,
-    aim: Aim,
 }
 
 /// Bytes of a command without the data that follows a "bytes" shift. `None` for commands that do not exist.
@@ -140,7 +138,6 @@ impl Mpsse {
             pace: Clock { start: 0, rising: true, hertz: CLOCK_HZ[1], divider: 2 },
             tick: 0,
             awaits_return: false,
-            aim: Aim::default(),
         }
     }
 
@@ -236,9 +233,6 @@ impl Mpsse {
                     _ if op & BITS != 0 => u32::from(first & 7) + 1,
                     _ => count * 8,
                 };
-                if op & (TMS | 0x80) == 0 && op & (WRITE | READ) != 0 {
-                    self.aim.shift(ctx, pads, bits);
-                }
                 let until = matches!(op, 0x9C | 0x9D).then_some(op == 0x9C);
                 let op = if op & 0x80 == 0 { op } else { 0 };
                 let mut shift = Shift { op, left: bits, unit: 0, output: second, input: 0, step: Step::Stalled, until };

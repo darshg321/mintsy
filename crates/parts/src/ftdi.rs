@@ -1,7 +1,6 @@
 //! FTDI's USB converters: FT2232H, FT232H, FT4232H and FT232R. The computer sees the real USB device with its
 //! descriptors, requests and packets, so its real drivers and programs work with it; on the board side every channel is
 //! a UART, eight bit-bang pins or the MPSSE.
-mod aim;
 mod bitbang;
 mod fifo;
 mod mpsse;
@@ -359,11 +358,10 @@ impl Part for Ftdi {
         self.front.start(ctx);
         self.pins = ["PWREN", "SUSPEND"].map(|name| wired(ctx, name));
         for (index, [data, control]) in self.buses.iter().enumerate() {
-            let all: [Option<PinId>; 16] = std::array::from_fn(|bit| {
+            let pins: [Option<PinId>; 16] = std::array::from_fn(|bit| {
                 let bus = if bit < 8 { data } else { control };
-                if bus.is_empty() { None } else { ctx.pin(&format!("{bus}{}", bit % 8)) }
+                if bus.is_empty() { None } else { wired(ctx, &format!("{bus}{}", bit % 8)) }
             });
-            let pins = all.map(|pin| pin.filter(|pin| ctx.is_soldered(*pin)));
             self.front.start_pins(ctx, pins.into_iter().flatten());
             let job = |job: &str| {
                 let place = self.control_bus.iter().position(|name| name == job)?;
@@ -373,7 +371,7 @@ impl Part for Ftdi {
             self.channels.push(Channel {
                 letter: char::from(b'A' + index as u8),
                 timer,
-                pads: Pads::new(pins, all),
+                pads: Pads::new(pins),
                 fifo: Fifo::new(self.fifo_sizes[0], self.fifo_sizes[1], self.identity.packet),
                 mode: Mode::Off,
                 uart: Uart::new(timer + ENGINE),

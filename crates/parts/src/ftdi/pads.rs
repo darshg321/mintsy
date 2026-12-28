@@ -15,8 +15,6 @@ enum Driven {
 
 pub(super) struct Pads {
     pins: [Option<PinId>; 16],
-    /// Also those that are connected to nothing, for messages.
-    all: [Option<PinId>; 16],
     /// Levels of the outputs, and which pads are outputs.
     pub out: u16,
     pub dir: u16,
@@ -30,15 +28,11 @@ pub(super) struct Pads {
 }
 
 impl Pads {
-    pub fn new(pins: [Option<PinId>; 16], all: [Option<PinId>; 16]) -> Self {
-        Self { pins, all, out: 0, dir: 0, open: 0, driven: [Some(Driven::Nothing); 16], volts: 3.3, seen: 0xFFFF }
+    pub fn new(pins: [Option<PinId>; 16]) -> Self {
+        Self { pins, out: 0, dir: 0, open: 0, driven: [Some(Driven::Nothing); 16], volts: 3.3, seen: 0xFFFF }
     }
     pub fn pin(&self, bit: usize) -> Option<PinId> {
         self.pins[bit]
-    }
-    /// "U6 pin 21 (ADBUS4)"
-    pub fn label(&self, ctx: &Ctx, bit: usize) -> String {
-        self.all[bit].map_or_else(String::new, |pin| ctx.pin_label(pin))
     }
     pub fn find(&self, pin: PinId) -> Option<usize> {
         self.pins.iter().position(|p| *p == Some(pin))

@@ -15,7 +15,7 @@ pub fn part(reference: &str, model: &str, params: &Value, pins: &[(&str, &str)])
     let pin = |(at, (name, net)): (usize, &(&str, &str))| PinSpec {
         number: (at + 1).to_string(),
         name: (*name).into(),
-        net: (!net.is_empty()).then(|| (*net).into()),
+        net: Some((*net).into()),
     };
     PartSpec {
         reference: reference.into(),
@@ -58,7 +58,7 @@ pub struct Bench {
 }
 
 impl Bench {
-    /// Every pad of the two channels is on a net with its own name, unless `wires` says otherwise: "" for none.
+    /// Every pad of the two channels is on a net with its own name, unless `wires` says otherwise.
     pub fn new(wires: &[(&str, &str)], extra: Vec<PartSpec>) -> Self {
         let mut pins: Vec<(String, String)> = Vec::new();
         for bus in ["ADBUS", "ACBUS", "BDBUS", "BCBUS"] {
