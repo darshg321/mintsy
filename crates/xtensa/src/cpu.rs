@@ -106,6 +106,8 @@ pub struct Cpu {
     pub(crate) f: [u32; 16],
     pub(crate) fcr: u32,
     pub(crate) fsr: u32,
+    /// The host's arithmetic gives this rounding mode's results and there is no inexact flag left to track.
+    pub(crate) fp_host: bool,
     pub(crate) vector: crate::vector::Registers,
     pub(crate) ps: u32,
     /// What `need` bits cannot be had now: see `update`.
@@ -190,6 +192,7 @@ impl Cpu {
             f: [0; 16],
             fcr: 0,
             fsr: 0,
+            fp_host: false,
             vector: crate::vector::Registers::default(),
             // all interrupts masked, as in an exception
             ps: PS_EXCM | PS_INTLEVEL,
