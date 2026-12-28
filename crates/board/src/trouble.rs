@@ -23,7 +23,7 @@ fn speed(baud: u32, inverted: bool) -> String {
 }
 
 impl Core {
-    fn name(&self, part: PartId) -> String {
+    pub(crate) fn part_name(&self, part: PartId) -> String {
         self.part_info[part.0 as usize].reference.clone()
     }
     /// "on /MISO", "not connected"
@@ -38,7 +38,7 @@ impl Core {
     /// Somebody talks to a part that has no supply. `Info` for what is normal on the bench with only USB plugged in.
     #[cold]
     pub(crate) fn unpowered(&mut self, part: PartId, severity: Severity) {
-        let name = self.name(part);
+        let name = self.part_name(part);
         if self.known(severity, Kind::Silent, &[&name]) {
             return;
         }
@@ -56,7 +56,7 @@ impl Core {
     /// The bus pins of a part and those of the port that addresses it are not on the same wires.
     #[cold]
     pub(crate) fn unreachable(&mut self, part: PartId, bus: &str, pins: &[PinId], port: &[Option<PinId>]) {
-        let name = self.name(part);
+        let name = self.part_name(part);
         if self.known(Severity::Error, Kind::Silent, &[&name]) {
             return;
         }
@@ -78,7 +78,7 @@ impl Core {
     #[cold]
     pub(crate) fn select_floats(&mut self, part: PartId, select: PinId) {
         if self.part_info[part.0 as usize].powered {
-            let (name, label) = (self.name(part), self.label(select));
+            let (name, label) = (self.part_name(part), self.label(select));
             let story = Story::new(format!("{label} floats while its bus is in use, so {name} listens or not at random"))
                 .shows(&label, self.place(select))
                 .volts("voltage there", self.volts(select));
@@ -87,7 +87,7 @@ impl Core {
     }
     #[cold]
     pub(crate) fn too_fast(&mut self, part: PartId, hz: u32, limit: u32) {
-        let name = self.name(part);
+        let name = self.part_name(part);
         self.report(Severity::Warning, Kind::Limits, &[&name], || {
             Story::new(format!("the clock of {name} is faster than it is rated for"))
                 .shows("clock", megahertz(hz))
@@ -98,7 +98,7 @@ impl Core {
     /// does.
     #[cold]
     pub(crate) fn spi_disagrees(&mut self, part: PartId, how: impl FnOnce() -> [String; 2]) {
-        let name = self.name(part);
+        let name = self.part_name(part);
         self.report(Severity::Error, Kind::Signal, &[&name], || {
             let [port, chip] = how();
             Story::new(format!("{name} and the port that talks to it use SPI in different ways, so both read garbage"))
@@ -111,7 +111,7 @@ impl Core {
     /// Two parts answer on the same wire, because both are selected or have the same address.
     #[cold]
     pub(crate) fn both_answer(&mut self, first: PartId, second: PartId, how: String) {
-        let names = [self.name(first), self.name(second)];
+        let names = [self.part_name(first), self.part_name(second)];
         self.report(Severity::Error, Kind::Conflict, &[&names[0], &names[1]], || {
             Story::new(format!("{} and {} answer at the same time on the same wire", names[0], names[1])).shows("both", how)
         });

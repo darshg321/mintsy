@@ -1,0 +1,37 @@
+name = "SPH0641LU4H-1"
+description = "PDM microphone for sound and ultrasound, port at the bottom"
+manufacturer = "Knowles"
+parts = ["SPH0641LU4H-1"]
+status = "tested"
+leaves_out = "frequency response, distortion near the overload point, waking up into ultrasonic mode, supply current; the modulator is of second order"
+model = "PdmMic"
+
+[[datasheet]]
+title = "SPH0641LU4H-1"
+revision = "B"
+url = "https://media.digikey.com/pdf/Data%20Sheets/Knowles%20Acoustics%20PDFs/SPH0641LU4H-1.pdf"
+sha256 = "a7010712fd96a5f5b1683e0a8d8b5be3cc80b2bddb5f020c7ef6877c7f8f4174"
+
+[functions]
+GND = ["GROUND"]
+CLK = ["CLOCK"]
+LR = ["SELECT"]
+
+[rules]
+supply = { value = [1.62, 3.6], source = "general microphone specifications" }
+supply_max = { value = 5.0, source = "absolute maximum ratings" }
+input_levels = { value = [0.3, 0.7], source = "microphone interface specifications" }
+clock_hz = { value = [351000, 815000, 1024000, 2475000, 3072000, 4800000], source = "clock frequency range: low-power, standard performance and ultrasonic mode" }
+sleep_hz = { value = 250000, source = "clock frequency range: sleep mode" }
+sensitivity_dbfs = { value = -26, source = "standard performance mode, 94 dB SPL at 1 kHz" }
+snr_db = { value = 64.3, source = "standard performance mode" }
+dc_offset = { value = 0.0, source = "general microphone specifications, DC output" }
+wake_us = { value = 15000, source = "wake-up time, maximum" }
+start_us = { value = 0, source = "part of the wake-up time" }
+
+[[package]]
+footprint = ["*SPH0641*", "*3.5x2.65*", "*Knowles*"]
+pads = { 1 = "DATA", 2 = "LR", 3 = "GND", 4 = "CLK", 5 = "VDD" }
+
+[[match]]
+when = [{ id = ["SPH0641LU4H*"] }]
