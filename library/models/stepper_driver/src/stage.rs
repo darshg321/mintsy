@@ -84,6 +84,7 @@ impl Stage {
         self.supply = supply;
         self.output.start(ctx, supply, coils);
         for pin in self.output.pins().collect::<Vec<_>>() {
+            ctx.feeds_itself(pin);
             // before it counts as a short
             ctx.limit_amps(pin, self.amps_peak * 1.5);
             ctx.limit_volts(pin, -1.0, volts_abs);
