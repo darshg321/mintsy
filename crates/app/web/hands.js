@@ -56,6 +56,7 @@ export function pressable(node, ref) {
   });
   for (const kind of ["pointerup", "pointercancel", "lostpointercapture"]) node.addEventListener(kind, (event) => lift(ref, event.pointerId));
   node.addEventListener("contextmenu", (event) => event.preventDefault());
+  node.addEventListener("click", (event) => event.stopPropagation()); // the board below was not meant
   node.addEventListener("keydown", (event) => {
     if (event.key !== " " && event.key !== "Enter") return;
     event.preventDefault();
@@ -91,7 +92,7 @@ export function drawHands(board, open) {
     const middle = board.middle(control.part);
     if (!middle) continue;
     const others = middles.filter((other) => other !== middle).map((other) => Math.hypot(other.x - middle.x, other.y - middle.y));
-    const place = { ...middle, near: Math.min(...others, 1000) / 2, back: board.parts.get(control.part).part.back };
+    const place = { ...middle, near: Math.min(...others, 1000) / 2, back: board.parts.get(control.part).part.back, away: awayFrom(middle, middles) };
     const draw = { button: drawButton, knob: drawKnob }[control.is] ?? drawSwitch;
     draw(board, control, place);
   }
@@ -106,6 +107,13 @@ export function update() {
   redraw.forEach((show) => show());
 }
 
+/** The direction in which there is most room between other things to touch: down if nothing speaks against it. */
+function awayFrom(middle, all) {
+  const others = all.filter((other) => other !== middle);
+  const nearest = Math.min(...others.map((other) => Math.hypot(other.x - middle.x, other.y - middle.y)));
+  const free = ([x, y]) => Math.min(...others.map((other) => Math.hypot(other.x - middle.x - x * nearest, other.y - middle.y - y * nearest)));
+  return [[0, 1], [0, -1], [1, 0], [-1, 0]].reduce((best, way) => (free(way) > free(best) + 0.01 ? way : best));
+}
 /** A group in the size of the part, on its side of the board, that keeps a sign with its name under it. */
 function hand(board, ref, { x, y, back }, attributes, ...shapes) {
   const node = s("g", { class: "hand", tabindex: 0, "data-part": ref, ...attributes }, s("title", {}, handName(ref)), ...shapes);
@@ -126,11 +134,15 @@ function target(board, size, near) {
 function drawButton(board, { part }, place) {
   const size = Math.min(place.w, place.h) * 0.3;
   const cap = s("g", { class: "cap", role: "button", tabindex: 0, "aria-label": `Button ${handName(part)}` }, target(board, size * 1.3, place.near), s("circle", { class: "rim", r: size * 1.3 }), s("circle", { class: "key", r: size }));
-  // a sign under the button holds it down
+  // a sign beside the button holds it down
   const text = s("text", { y: 4 }, "Hold");
   const sign = s("g", { class: "hold", role: "button", tabindex: 0, "aria-label": `Keep ${handName(part)} down` }, s("rect", { x: -32, y: -12, width: 64, height: 24, rx: 4 }), text);
   const node = hand(board, part, place, { class: "hand button", tabindex: false }, cap, sign);
-  board.sized.push((mm) => sign.setAttribute("transform", `translate(0 ${(Math.max(size * 1.3, Math.min(place.near, FINGER * mm)) + 13 * mm).toFixed(3)}) scale(${mm.toFixed(5)})`));
+  board.sized.push((mm) => {
+    const edge = Math.max(size * 1.3, Math.min(place.near, FINGER * mm));
+    const [x, y] = [board.back ? -place.away[0] : place.away[0], place.away[1]];
+    sign.setAttribute("transform", `translate(${(x * (edge + 33 * mm)).toFixed(3)} ${(y * (edge + 13 * mm)).toFixed(3)}) scale(${mm.toFixed(5)})`);
+  });
   pressable(cap, part);
   clickable(sign, () => hold(part, !isHeld(part)));
   redraw.push(() => {

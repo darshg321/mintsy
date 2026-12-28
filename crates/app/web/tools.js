@@ -19,7 +19,7 @@ export const TOOLS = [
   { name: "faults", title: "Faults", about: "Break something, and mend it", when: () => live.spec.parts.length > 0, make: faultsTool },
 ];
 
-const surroundings = () => controlGroups(live.spec, live.settings);
+const surroundings = () => controlGroups(live.spec, live.settings, new Set(live.controls.map(({ part }) => part)));
 function aroundTool() {
   const controls = makeControls(surroundings());
   return { nodes: [controls.node], update: controls.update };

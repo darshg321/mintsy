@@ -210,7 +210,8 @@ export class Board {
   // ---- looking around ----
   /** Room in pixels. */
   get room() {
-    return { width: this.svg.clientWidth || 800, height: this.svg.clientHeight || 600 };
+    const { width, height } = this.svg.getBoundingClientRect();
+    return { width: width || 800, height: height || 600 };
   }
   fit() {
     const { width, height } = this.room;
@@ -293,7 +294,10 @@ export class Board {
     };
     svg.addEventListener("pointerup", lift);
     svg.addEventListener("pointercancel", lift);
-    svg.addEventListener("pointerleave", () => this.point(null));
+    svg.addEventListener("pointerleave", (event) => {
+      lift(event);
+      this.point(null);
+    });
     svg.addEventListener("click", (event) => { if (moved <= 5) this.pick(under(event)); });
     svg.addEventListener("keydown", (event) => {
       if (event.target !== svg) return;

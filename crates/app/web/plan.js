@@ -82,19 +82,22 @@ export function arrange(box, signs, width, height) {
   signs.forEach((sign, i) => groups[side(sign)].push({ i, sign }));
   const flat = (name) => name === "top" || name === "bottom";
   const [wide, tall] = [box.right - box.left, box.bottom - box.top];
-  /** Signs of one side along it, for a window whose corner is at (x, y). */
-  const lay = (name, scale, x, y) => settle(
-    groups[name].map(({ sign }) => (flat(name) ? { want: (sign.x - x) * scale - 8, size: sign.w } : { want: (sign.y - y) * scale, size: sign.h })),
-    flat(name) ? width - 16 : height);
-  // how deep the signs stand decides the scale; for that it matters little where exactly along the edge they are
-  const depth = {};
-  for (const name of Object.keys(groups)) {
-    const deep = [];
-    lay(name, 1, box.left, box.top).forEach(({ row }, k) => { const { sign } = groups[name][k]; deep[row] = Math.max(deep[row] ?? 0, flat(name) ? sign.h : sign.w); });
-    depth[name] = deep;
-  }
+  const depth = { top: [], bottom: [], left: [], right: [] }; // of each row, in pixels
   const until = (name, row) => depth[name].slice(0, row).reduce((sum, d) => sum + d + 8, 0);
   const room = (name) => (depth[name].length ? AWAY + until(name) : 0) + 12;
+  // where along the window signs may stand: those at the sides leave the corners to those above and below
+  const start = (name) => (flat(name) ? 8 : room("top"));
+  const length = (name) => (flat(name) ? width - 16 : height - room("top") - room("bottom"));
+  /** Signs of one side along it, for a window whose corner is at (x, y). */
+  const lay = (name, scale, x, y) => settle(
+    groups[name].map(({ sign }) => (flat(name) ? { want: (sign.x - x) * scale - start(name), size: sign.w } : { want: (sign.y - y) * scale - start(name), size: sign.h })), length(name));
+  // how deep the signs stand decides the scale; for that it matters little where exactly along the edge they are
+  for (const name of Object.keys(groups)) {
+    lay(name, 1, box.left, box.top).forEach(({ row }, k) => {
+      const { sign } = groups[name][k];
+      depth[name][row] = Math.max(depth[name][row] ?? 0, flat(name) ? sign.h : sign.w);
+    });
+  }
   const free = { w: Math.max(80, width - room("left") - room("right")), h: Math.max(80, height - room("top") - room("bottom")) };
   const scale = Math.min(free.w / wide, free.h / tall);
   const mm = 1 / scale;
@@ -105,7 +108,7 @@ export function arrange(box, signs, width, height) {
     lay(name, scale, x, y).forEach(({ middle, row }, k) => {
       const { i, sign } = groups[name][k];
       const out = AWAY + until(name, row) + (flat(name) ? sign.h : sign.w) / 2;
-      places[i] = { side: name, out, x: flat(name) ? x + (middle + 8) * mm : box[name], y: flat(name) ? box[name] : y + middle * mm };
+      places[i] = { side: name, out, x: flat(name) ? x + (middle + start(name)) * mm : box[name], y: flat(name) ? box[name] : y + (middle + start(name)) * mm };
     });
   }
   return { mm, x, y, signs: places };

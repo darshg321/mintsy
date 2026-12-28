@@ -30,7 +30,7 @@ const settings = {
   RV1: [number("position", "Position", 0, 1, 0.01, "")], RV2: [number("position", "Position", 0, 1, 0.01, "")],
   U2: [number("temperature_c", "Temperature", -40, 85, 0.1, "°C")],
 };
-const groups = Object.fromEntries(model.controlGroups(spec, settings).map((group) => [group.title, group.controls]));
+const groups = Object.fromEntries(model.controlGroups(spec, settings, new Set(["SW1", "SW2", "RV1", "RV2"])).map((group) => [group.title, group.controls]));
 assert.deepEqual(Object.keys(groups), ["", "BAT1 Cell"], "buttons and knobs are on the board itself");
 const [warmth, humidity] = groups[""];
 assert.deepEqual([warmth.parts, warmth.name, warmth.min, warmth.max, warmth.step], [["U11", "U17", "TH1", "U2"], "Temperature", -20, 70, 1], "one place, one temperature that all of them take");

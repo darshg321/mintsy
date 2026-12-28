@@ -37,12 +37,13 @@ export const problemsAt = (name) => live.findings.filter((finding) => matters(fi
 /** Nothing on the board gets a voltage. */
 export const isOff = () => live.supplies.length > 0 && !live.supplies.some((net) => Math.abs(voltsOf(net) ?? 0) > 0.5);
 export const isDead = (ref) => live.parts[ref]?.powered === false || live.status[ref]?.state === "no power";
+let isSlow = false;
 /** One line that says how the board is, with a sign for it: {sign, text}. */
 export function verdict() {
   const wrong = problems().length;
   const dead = isOff();
-  const slow = live.ratio > 0 && live.ratio < 0.9 ? ` at ${live.ratio.toFixed(live.ratio < 0.1 ? 2 : 1)} of real speed` : "";
-  const how = live.trouble ? "Stopped" : !live.running ? "Paused" : dead ? "Has no power" : `Runs${slow}`;
+  if (live.ratio > 0) isSlow = live.ratio < (isSlow ? 0.95 : 0.85); // no flicker between the two
+  const how = live.trouble ? "Stopped" : !live.running ? "Paused" : dead ? "Has no power" : isSlow ? "Runs slower than real" : "Runs";
   return { sign: wrong || live.trouble ? "wrong" : live.running && !dead ? "good" : "still", text: `${how}, ${wrong ? count(wrong, "problem") : "nothing wrong"}` };
 }
 
@@ -72,7 +73,7 @@ export function probed({ ref = null, pad = null, net = null }) {
 // ---- a state as lines ----
 const UNITS = {
   volts, amps, milliamps: (value) => amps(value / 1000), hz: hertz, ms: (value) => `${short(value)} ms`, ns: (value) => `${short(value / 1e6)} ms`,
-  c: (value) => `${short(value)} °C`, pa: (value) => `${short(value)} Pa`, rpm: (value) => `${short(value)} rpm`, lux: (value) => `${short(value)} lx`, bytes: (value) => `${short(value)} bytes`,
+  c: (value) => `${short(value)} °C`, pa: (value) => `${short(value)} Pa`, rpm: (value) => `${short(value)} rpm`, lux: (value) => `${short(value)} lx`, bytes: (value) => `${short(value)} bytes`, mah: (value) => `${short(value)} mAh`, mhz: (value) => `${short(value)} MHz`, mw: (value) => `${short(value)} mW`,
 };
 const ALONE = { volts: "voltage", amps: "current", milliamps: "current", hz: "frequency", rpm: "speed" };
 /** A state as lines of name and value; long lists are left out. */

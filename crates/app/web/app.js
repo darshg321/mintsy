@@ -156,7 +156,7 @@ function drawBar() {
     $("sign").textContent = { wrong: "!", good: "✓", still: "–" }[sign];
   }
   $("run").textContent = live.running ? "Pause" : "Run";
-  $("run").title = `${(live.ns / 1e9).toFixed(2)} s have passed on the board`;
+  $("run").title = `${(live.ns / 1e9).toFixed(1)} s have passed on the board${live.running ? `, at ${live.ratio.toFixed(2)} of real speed` : ""}`;
   const plugs = mainPlugs();
   const key = JSON.stringify(plugs.map(({ plug }) => [plug, isIn(plug)]));
   if (drawBar.plugs === key) return;

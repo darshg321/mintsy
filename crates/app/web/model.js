@@ -6,14 +6,15 @@ const SURROUNDINGS = new Set(["temperature_c", "humidity_rh", "pressure_pa", "al
 
 /**
  * Controls for what is around the board, by title. A control is a setting with the parts that get it:
- * {parts, key, name, kind, min, max, step, unit}. What a hand does on the board itself is not among them.
+ * {parts, key, name, kind, min, max, step, unit}. `onBoard`: parts that a hand moves on the board itself.
  */
-export function controlGroups(spec, settings) {
+export function controlGroups(spec, settings, onBoard = new Set()) {
   const shared = [];
   const groups = {};
   for (const part of spec.parts) {
+    if (onBoard.has(part.ref)) continue;
     for (const setting of settings[part.ref] ?? []) {
-      if (["closed", "connected"].includes(setting.key) || (setting.key === "position" && !part.external)) continue;
+      if (setting.key === "connected") continue;
       const known = shared.find((control) => control.key === setting.key);
       if (!SURROUNDINGS.has(setting.key)) (groups[`${part.ref} ${part.value ?? ""}`.trim()] ??= []).push({ ...setting, parts: [part.ref] });
       else if (known) join(known, part.ref, setting);

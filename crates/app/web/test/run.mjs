@@ -89,6 +89,11 @@ try {
   assert.equal(cap.getAttribute("aria-pressed"), "true");
   cap.fire("pointerup", { pointerId: 7 });
   await until("and open again", () => voltsOf("/BUTTON") > 3);
+  location.hash = "#part=U1";
+  await until("a part", () => !$("beside").hidden);
+  cap.fire("click"); // what a browser sends after the two
+  await new Promise((done) => setTimeout(done, 50));
+  assert.ok(!$("beside").hidden, "a press chooses nothing");
   // up again before anybody has answered: the order stays
   cap.fire("pointerdown");
   cap.fire("pointerup");
@@ -204,6 +209,10 @@ try {
     assert.ok(-x / mm >= 0 && (50 - x) / mm <= width && (20 - y) / mm <= height, "the whole board is seen");
   }
   assert.deepEqual(sketch({ parts: [] }).parts, []);
+  // a tall sign at the side stays clear of those below
+  const corner = arrange({ left: 0, top: 0, right: 30, bottom: 60 }, [{ x: 20, y: 60, w: 160, h: 30 }, { x: 30, y: 57, w: 136, h: 132 }], 900, 420);
+  const [low, beside_] = corner.signs.map(({ out, x, y, side }, i) => { const [r, b] = modules.plan.outward[side]; return { x: (x - corner.x) / corner.mm + r * out, y: (y - corner.y) / corner.mm + b * out, w: [160, 136][i], h: [30, 132][i] }; });
+  assert.ok(Math.abs(low.x - beside_.x) >= (low.w + beside_.w) / 2 || Math.abs(low.y - beside_.y) >= (low.h + beside_.h) / 2, "signs cover each other");
   const { shortName, facts, volts, amps } = modules.glance;
   assert.deepEqual([shortName("USB-C cable to a computer"), shortName("JHEMCU EM-40A, EX1103 7000KV"), shortName("CNHL MiniStar HV 2S 450 mAh")], ["USB-C cable", "JHEMCU EM-40A", "CNHL MiniStar HV 2S…"]);
   assert.deepEqual([volts(null), volts(3.3), volts(0.0123), volts(-0.0000001), amps(0.0596), amps(5e-9), amps(0.000012)], ["floating", "3.30 V", "12 mV", "0.00 V", "59.6 mA", "0 A", "12 µA"]);
