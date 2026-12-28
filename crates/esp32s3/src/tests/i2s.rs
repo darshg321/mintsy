@@ -241,10 +241,10 @@ fn turns_the_bits_of_a_microphone_into_samples() {
             part(&format!("MK{n}"), "Microphone", &pins, &json!({ "rising": rising }))
         })
         .collect());
-    // mclk = 16 kHz * 128 * 8 = 16.384 MHz: 160 / 16.384 = 9 + 49/64
-    rig.write(I2S + 0x30, 2 << 27 | 1 << 26 | 9);
-    rig.write(I2S + 0x38, 1 << 27 | (64 / 15 - 1) << 18 | (64 % 15) << 9 | 15);
-    rig.write(I2S + 0x28, 15 << 24 | 15 << 18 | 15 << 13 | 7 << 7);
+    // what `i2s_channel_init_pdm_rx_mode` of ESP-IDF 6.1 writes for 16 kHz: 160 MHz by 19 17/32, by 8 is 16 kHz * 64
+    rig.write(I2S + 0x30, 0x3400_0013);
+    rig.write(I2S + 0x38, 0x0804_040F);
+    rig.write(I2S + 0x28, 0x2F3D_E380);
     list(&mut rig, &[(RAM + 0x1000, 1024)], false, true);
     rig.write(I2S + 0x50, 3);
     rig.write(I2S + 0x64, 1024);

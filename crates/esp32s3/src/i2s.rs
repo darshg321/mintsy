@@ -193,8 +193,9 @@ impl I2s {
     fn frame_time(&self, direction: usize) -> Option<(u64, u64)> {
         let (ticks, denominator) = self.master_clock(direction)?;
         let conf1 = u64::from(self.reg(CONF1, direction));
-        // a period of WS has HALF_SAMPLE_BITS twice; a microphone gets WS as its clock, two of BCK each
-        let clocks = if direction == RX && self.is_pdm() { self.pdm_bytes() as u64 * 16 } else { (conf1 >> 18 & 0x3F) * 2 + 2 };
+        // a period of WS has HALF_SAMPLE_BITS twice; the clock of a microphone is as fast as BCK, 64 or 128 per sample
+        // ("PDM clock frequency is equal to BCK frequency", TRM 28.10.1.2)
+        let clocks = if direction == RX && self.is_pdm() { self.pdm_bytes() as u64 * 8 } else { (conf1 >> 18 & 0x3F) * 2 + 2 };
         Some((ticks * ((conf1 >> 7 & 0x3F) + 1) * clocks, denominator))
     }
     fn format(&self, direction: usize) -> Format {
