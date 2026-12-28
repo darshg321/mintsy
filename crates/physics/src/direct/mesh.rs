@@ -30,6 +30,9 @@ pub struct Link {
     pub ends: (End, End),
     pub layer: usize,
     pub width_per_length: f64,
+    /// Middle of the square it stands for. Whatever weighs a link must be the same for all links of a square: some of them are negative, and only
+    /// together they are a piece of copper.
+    pub at: Point,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -122,7 +125,12 @@ impl Mesh {
             }
             others.sort_unstable();
             others.dedup();
-            let together = |other: &u32| Link { ends: (End::Joint(*other), End::Joint(mine)), layer, width_per_length: TOGETHER };
+            let together = |other: &u32| Link {
+                ends: (End::Joint(*other), End::Joint(mine)),
+                layer,
+                width_per_length: TOGETHER,
+                at: touch.shape.points()[0],
+            };
             self.links.extend(others.iter().map(together));
         }
     }
@@ -189,7 +197,7 @@ impl Mesh {
             }
             let mut link = |a: End, b: End, width_per_length: f64| {
                 if a != b && width_per_length != 0.0 {
-                    self.links.push(Link { ends: (a, b), layer, width_per_length });
+                    self.links.push(Link { ends: (a, b), layer, width_per_length, at });
                 }
             };
             if ring.len() == 4 {

@@ -75,8 +75,8 @@ impl<'a> Both<'a> {
                 Made::Via { via, height_mm } => {
                     barrel_henry(copper, copper.layout.vias[via].at, copper.layout.vias[via].drill, height_mm, back)
                 }
-                Made::Sheet { layer, width_per_length } => {
-                    let distance = if is_ground { COUNTED_MM } else { back_distance(copper, layer, network.place(edge.a), back) };
+                Made::Sheet { layer, width_per_length, at } => {
+                    let distance = if is_ground { COUNTED_MM } else { back_distance(copper, layer, at, back) };
                     MU_0 * distance * MM / width_per_length
                 }
             });
@@ -313,6 +313,54 @@ mod tests {
         let expected = 2.0 * PI * hertz * henry - 1.0 / (2.0 * PI * hertz * 100e-9);
         let found = rail.impedance(0, hertz);
         assert!((found / expected - 1.0).abs() < 0.12, "{found} instead of {expected}");
+    }
+
+    #[test]
+    fn a_ground_under_a_part_of_the_supply() {
+        // the ground of the board has holes everywhere, as traces cut them: squares of the supply's mesh lie half over it and half not. The matrix of
+        // inductances must stay that of a passive network.
+        let cut = |ground: &str| {
+            let layout = board(&[("U1", 0.0), ("C1", 20.0), ("C2", 60.0)], "");
+            let mut layout = layout;
+            let net = layout.nets.iter().position(|name| name == "G").unwrap();
+            let zone = layout.zones.iter_mut().find(|zone| zone.net == Some(net)).unwrap();
+            let teeth: Vec<Point> = match ground {
+                "all" => return layout,
+                _ => (0..60)
+                    .flat_map(|tooth| {
+                        let x = f64::from(tooth) * 3.3 - 100.0;
+                        [
+                            (x, -90.0),
+                            (x + 1.7, -90.0),
+                            (x + 1.7, 95.0 - f64::from(tooth % 3)),
+                            (x + 3.3, 95.0 - f64::from(tooth % 3)),
+                        ]
+                    })
+                    .chain([(98.0, -95.0), (99.0, -95.0), (99.0, 99.0), (-100.0, 99.0)])
+                    .map(|(x, y)| Point::new(x, y))
+                    .collect(),
+            };
+            zone.filled = vec![(1, kicad::layout::Shape::polygon(teeth, 0.0))];
+            layout
+        };
+        let henry = |ground: &str| {
+            let layout = cut(ground);
+            let copper = Copper::new(&layout);
+            let lines = Lines::new(&copper);
+            let supplies = Supplies::new(&lines, copper.net("G").unwrap()).unwrap();
+            let capacitor = Member::Capacitor { farad: 100e-9, ohms: 0.02, henry: 0.5e-9 };
+            let load = Member::Load { farad: 1e-9, ohms: 0.1, henry: 1e-9 };
+            let all = [placed(&copper, "U1", SOURCE), placed(&copper, "C1", capacitor), placed(&copper, "C2", load)];
+            let net = copper.net("V").unwrap();
+            assert!(supplies.rail(net, &all).is_some(), "{ground}: no rail");
+            // the way in the supply alone: that of the ground around its own holds comes on top of it
+            let supply = supplies.supply(net).unwrap();
+            let nodes = [0, 2].map(|at: usize| supply.network.node(all[at].supply).unwrap());
+            Both::matrix(&supply.fast, &nodes)[1][1]
+        };
+        // no square has less than with ground everywhere, and none more than without any: so it is for the whole (Rayleigh's law for networks)
+        let (whole, comb) = (henry("all"), henry("comb"));
+        assert!(comb > whole && comb < NO_PLANE_MM / 0.2 * whole, "{comb:.3e} against {whole:.3e}");
     }
 
     #[test]
