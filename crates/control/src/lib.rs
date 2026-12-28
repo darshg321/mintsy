@@ -11,6 +11,7 @@ pub mod commands;
 pub mod config;
 mod desk;
 mod guest;
+mod keeper;
 mod line;
 pub mod progress;
 mod record;

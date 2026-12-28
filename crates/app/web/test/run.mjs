@@ -1,6 +1,8 @@
 // What a person does with the page, on the demo board: node run.mjs http://127.0.0.1:8420 [phone]
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { openPage } from "./page.mjs";
 
 const isPhone = process.argv[3] === "phone";
@@ -253,10 +255,20 @@ try {
   const wires = 'wires = { VBUS = "J1.A4", GND = "J1.A1", CC = "J1.A5" }';
   const dropped = folder("Dropped", [entry("notes.txt", "no"), folder("PCB", [entry("demo.net", await readFile(demo))]), entry("board.toml", `[board]\nname = "dropped"\nschematic = "PCB/demo.net"\n[plugs.PC1]\nmodel = "UsbHost"\n${wires}\n`)]);
   $("start").querySelector(".drop").fire("drop", { dataTransfer: { items: [{ webkitGetAsEntry: () => dropped }] } });
+  // where it is kept is for the user to say; the exact folder is shown before it is made
+  const kept = join(await mkdtemp(join(tmpdir(), "boardsim-page-")), "dropped");
+  const asked = $("start").querySelector("#project");
+  await until("the question for a folder", () => !asked.hidden);
+  asked.querySelector("input").value = kept;
+  let shown = "";
+  globalThis.confirm = (text) => ((shown = text), true);
+  asked.fire("submit");
   await until("the dropped board", () => live.spec.name === "dropped" && !$("board").hidden && $("start").hidden && voltsOf("+3V3") > 3);
   assert.equal($("name").textContent, "dropped");
-  assert.equal((await (await fetch("/start.json")).json()).boards[0].name, "dropped", "it is among the last ones");
+  assert.ok(shown.endsWith(kept), shown);
+  assert.equal((await (await fetch("/start.json")).json()).boards[0].path, kept, "it is among the last ones");
   await act("stop");
+  await rm(join(kept, ".."), { recursive: true });
   console.log("the page works");
 } catch (error) {
   console.log(error.stack);

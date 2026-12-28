@@ -36,7 +36,7 @@ impl Moment {
         nets.dedup();
         let volts = nets.into_iter().map(|net| (world.volts(&net), net)).map(|(volts, net)| (net, volts)).collect();
         let describe = world.board().describe();
-        let status = world.machine.status();
+        let status = world.status();
         let resets = status.as_object().into_iter().flatten().map(|(name, status)| (name.clone(), status["resets"].clone()));
         Self {
             volts,
