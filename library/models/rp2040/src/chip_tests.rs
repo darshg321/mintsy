@@ -190,6 +190,16 @@ fn loops_that_are_skipped_change_nothing_outside() {
     }
 }
 
+/// Notes what happens on its wires.
+struct Ears;
+impl Part for Ears {
+    fn start(&mut self, _: &mut Ctx) {}
+    fn on_level(&mut self, ctx: &mut Ctx, pin: PinId, level: Level) {
+        let at = ctx.at();
+        HEARD.with_borrow_mut(|heard| heard.push((at, pin.0, level)));
+    }
+}
+
 /// When GPIO16 moves, and how many instructions that took.
 fn erase(plain: bool, time: Ns) -> (Vec<(Ns, u32, Level)>, u64) {
     let names = ["GPIO16".to_owned()];
@@ -203,14 +213,6 @@ fn erase(plain: bool, time: Ns) -> (Vec<(Ns, u32, Level)>, u64) {
         parts: vec![chip, part("PS", "Supply", &supply), part("X1", "Ears", &names)],
         faults: Vec::new(),
     };
-    struct Ears;
-    impl Part for Ears {
-        fn start(&mut self, _: &mut Ctx) {}
-        fn on_level(&mut self, ctx: &mut Ctx, pin: PinId, level: Level) {
-            let at = ctx.at();
-            HEARD.with_borrow_mut(|heard| heard.push((at, pin.0, level)));
-        }
-    }
     let models: board::ModelFactory = |spec| match spec.model.as_str() {
         "Supply" => Some(Box::new(Supply)),
         "Ears" => Some(Box::new(Ears)),

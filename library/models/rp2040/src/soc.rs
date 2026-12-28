@@ -906,10 +906,9 @@ impl Bus for Soc {
         let offset = address & 0xFFC;
         match address >> 20 {
             0xD00 => self.sio_steady(offset),
-            // memory by another name; what the other core writes to memory is seen a turn later anyway
-            0x210 | 0x150..=0x15F => NEVER,
-            // `rounds.rs` looks whether the interface to the flash rests before and after
-            0x180..=0x18F => NEVER,
+            // Memory by another name: what the other core writes to memory is seen a turn later anyway. And the interface to the flash:
+            // `rounds.rs` looks whether it rests before and after.
+            0x210 | 0x150..=0x15F | 0x180..=0x18F => NEVER,
             0x500 => self.dma_steady(),
             0x502 | 0x503 => self.pio_steady((address >> 20 & 1) as usize, offset),
             0x400 => match (address >> 14) & 0x3F {
