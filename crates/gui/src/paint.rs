@@ -108,7 +108,7 @@ impl Painted {
         let put = |out: &mut Mesh, patch: &Patch, colour: Color32| lay(out, patch, colour, &look.place, look.sight, look.pixel);
         picture.outline.iter().for_each(|patch| put(under, patch, coat.mask));
         let chosen = |net: Option<usize>| look.net.is_some() && net.and_then(|net| board.net_of_copper(net)) == look.net;
-        let faded = |colour: Color32| if look.net.is_some() { mix(coat.mask, colour, 0.55) } else { colour };
+        let faded = |colour: Color32| if look.net.is_some() { mix(coat.mask, colour, 0.7) } else { colour };
         let layers = &look.layers;
         // nets with a colour of their own, by their place in the picture
         let colour_of = |net: usize| layers.colours.get(board.net_name(board.net_of_copper(net)?)).copied();
