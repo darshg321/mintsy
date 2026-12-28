@@ -4,7 +4,7 @@ description = "2 A buck converter, 5.5 V, SOT-23-5"
 manufacturer = "Silergy"
 parts = ["SY8089AAC", "SY8089AAAC"]
 lcsc = ["C78988"]
-status = "tested"
+status = "assumed"
 leaves_out = "ripple, switching noise, soft start, losses beyond a fixed efficiency; that the SY8089 stays off after a short circuit, while the SY8089A tries again"
 model = "BuckSw"
 
