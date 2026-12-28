@@ -21,8 +21,9 @@ use std::collections::BTreeMap;
 /// Smaller ones only round the edges of a signal.
 pub const CHARGES_FROM: f64 = 1e-9;
 
-/// Between the wire and the voltage that stands for the charge. High, so that measuring disturbs nobody.
-const SERIES: f64 = 1e3;
+/// Between the wire and the voltage that stands for the charge. Low, because when something moves at the other end of a resistor the wire
+/// follows by this share until the voltage is corrected, and other electrical parts may look in between. Not as low as that of an output.
+const SERIES: f64 = 100.0;
 const STRONG_OHMS: f64 = 100.0;
 /// Shorter than this is at once.
 const AT_ONCE: f64 = 2e-6;

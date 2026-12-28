@@ -17,6 +17,8 @@ use xtensa::{Cpu, Stop};
 
 /// How often supply and enable pin are looked at.
 const HOUSEKEEPING: Ns = 500_000;
+/// EN rises slowly behind its capacitor, and somebody may press the button there. Only what lasts longer is worth a word.
+const PATIENCE: Ns = 500_000_000;
 /// Longest turn of a core while the other one is awake too: 2.5 us at 240 MHz. Code that waits for the other core burns up
 /// to one turn, and an interrupt between them is late by as much.
 const SHARED_TURN: Ticks = 1_200;
@@ -105,6 +107,8 @@ pub struct Esp32s3 {
     /// Supply when last looked at.
     vdd: Option<f64>,
     check_at: Ns,
+    /// EN is low since then.
+    disabled_since: Ns,
     /// Name of the file, `None` for an empty chip.
     firmware: Option<String>,
     lockup: Option<String>,
@@ -155,6 +159,7 @@ impl Esp32s3 {
             crystal: board.pin_of(part, "XTAL_P"),
             vdd: None,
             check_at: 0,
+            disabled_since: 0,
             firmware: firmware.map(|f| f.name.clone()),
             lockup: None,
             download: false,
@@ -453,7 +458,14 @@ impl Esp32s3 {
                 self.hold(Held::Undefined, Severity::Error, Kind::Level, text);
             }
             Some(volts) if volts < vdd * ENABLE_LOW => {
-                self.hold(Held::Disabled, Severity::Warning, Kind::Silent, "EN is low, so the chip is switched off");
+                let now = self.now();
+                if self.held != Held::Disabled {
+                    (self.held, self.disabled_since) = (Held::Disabled, now);
+                } else if now - self.disabled_since >= PATIENCE {
+                    self.soc.fabric.report(Severity::Warning, Kind::Silent, &[&name], || {
+                        format!("{name}: EN is low, so the chip is switched off")
+                    });
+                }
             }
             Some(volts) if volts >= vdd * ENABLE_HIGH => {
                 if matches!(self.held, Held::NoPower | Held::Disabled | Held::Undefined) {
