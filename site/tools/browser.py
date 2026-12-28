@@ -38,7 +38,9 @@ def served(folder):
 
 
 class Browser:
-    def __init__(self):
+    def __init__(self, webgl=False):
+        # With WebGL, which the online version draws with, a processor does the work of a graphics chip. Tall pages then come out wrong.
+        drawing = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] if webgl else []
         self.profile = tempfile.mkdtemp(prefix="boardsim-site-")
         to_read, self.to = os.pipe()
         self.back, to_write = os.pipe()
@@ -53,9 +55,7 @@ class Browser:
             [
                 os.environ.get("BROWSER", str(PLACE)), "--remote-debugging-pipe", f"--user-data-dir={self.profile}",
                 "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking",
-                "--hide-scrollbars", "--force-color-profile=srgb",
-                # The online version draws with WebGL 2; here a processor does the work of a graphics chip.
-                "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "about:blank",
+                "--hide-scrollbars", "--force-color-profile=srgb", *drawing, "about:blank",
             ],
             preexec_fn=pipes, close_fds=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )

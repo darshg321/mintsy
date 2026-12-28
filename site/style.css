@@ -195,7 +195,7 @@ img, video, svg { display: block; max-width: 100%; height: auto; }
 
 /* Seven minutes of an agent, true to scale */
 .trial { overflow-x: auto; }
-.trial svg { min-width: 760px; width: 100%; font: 12px var(--mono); }
+.trial svg { min-width: 1040px; width: 100%; font: 12px var(--mono); }
 .trial .axis { stroke: var(--rim); }
 .trial .call { stroke: var(--accent); stroke-width: 1.5; }
 .trial text { fill: var(--dim); }
@@ -333,3 +333,4 @@ th:last-child, td:last-child { padding-right: 0; }
 .figure figcaption { margin-top: .6rem; color: var(--dim); font-size: .88rem; max-width: 46rem; }
 .rows .heard { font: .92rem/1.6 var(--mono); color: var(--ink); margin: .7rem 0 .6rem; }
 .rows + .under { margin-top: .85rem; }
+@media (max-width: 620px) { .themes { grid-template-columns: 1fr 1fr; gap: 8px; } .themes span { font-size: .84rem; padding: .7rem .8rem; } .themes b { display: none; } }

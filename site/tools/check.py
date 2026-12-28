@@ -8,6 +8,7 @@ nothing that jumps while loading, no errors, everything readable without scripts
 import gzip
 import re
 import sys
+import time
 import tomllib
 from html.parser import HTMLParser
 from pathlib import Path
@@ -170,6 +171,25 @@ def in_browser():
             page.close()
 
 
+def live():
+    """Whether the board at the end of the front page starts when somebody asks for it."""
+    from browser import Browser, served
+    if not (SITE / "try").exists():
+        print("note: no online version here, the live board was not tried")
+        return
+    with served(SITE) as address, Browser(webgl=True) as browser:
+        page = browser.page(1280, 900)
+        page.open(f"{address}/index.html")
+        page.run("document.querySelector('.live a.button').click()")
+        for _ in range(60):
+            time.sleep(1)
+            seconds = page.run("document.querySelector('.live iframe').contentWindow.boardsim?.about?.()?.seconds ?? 0")
+            if seconds > 1:
+                print(f"the live board has run for {seconds:.1f} s")
+                return
+        wrong("index.html", "the live board does not start: " + page.run("document.querySelector('.live iframe').contentDocument.body.innerText")[:200])
+
+
 def weight():
     """What a visitor loads before he scrolls: the page, style, script, type and the first picture."""
     text = (SITE / "index.html").read_text()
@@ -187,6 +207,7 @@ if __name__ == "__main__":
     valid()
     weight()
     in_browser()
+    live()
     for line in WRONG:
         print("wrong:", line)
     print(f"{len(pages())} pages, {len(WRONG)} faults")

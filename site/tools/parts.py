@@ -322,7 +322,7 @@ def clock(facts):
         return ""
     columns = "".join(f'<div><h3>{html.escape(run["title"])}</h3><p class="heard">{html.escape(run["said"])}</p>'
                       f'<p>{html.escape(run["finding"] or "No findings.")}</p></div>' for run in data(facts, "physics")["runs"])
-    return (f'<div class="rows">{columns}</div><p class="under">What the firmware wrote to the serial port, and what boardsim found. A flash memory hangs on 33 cm of clock line. '
+    return (f'<div class="rows">{columns}</div><p class="under">What the firmware wrote to the serial port, and what boardsim found. A flash memory hangs on 33&nbsp;cm of clock line. '
             "Computed from the copper as it is drawn, with usual values for what the datasheets leave out.</p>")
 
 
