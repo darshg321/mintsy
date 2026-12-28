@@ -343,14 +343,19 @@ fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Compon
     // everybody names footprints as he likes: then it is the package with the pins of the symbol
     let by_symbol = || rule.package.iter().map(|package| named(Some(package))).find(|named| named.fits(component));
     let found = if by_footprint.is_some() { Some(named(by_footprint)) } else { by_symbol() };
-    let is_open = found.is_none() && !rule.package.is_empty();
     // or else, if nothing speaks against it, the only one with as many pads
     let by_count = || {
         let mut same = rule.package.iter().filter(|package| has_pads(package, component) == (0, 0));
         let only = same.next().filter(|first| same.all(|other| other.pads == first.pads));
         only.map(|package| named(Some(package))).filter(|named| named.wrong.is_empty())
     };
-    let NamedPins { pins, nameless, wrong } = found.or_else(by_count).unwrap_or_else(|| named(None));
+    // a drawing that names every pin leaves no question open, whatever its footprint is called
+    let mut is_open = false;
+    let NamedPins { pins, nameless, wrong } = found.unwrap_or_else(|| {
+        let drawn = named(None);
+        is_open = !rule.package.is_empty() && !drawn.nameless.is_empty();
+        if is_open { by_count().unwrap_or(drawn) } else { drawn }
+    });
     let missing: Vec<_> = model.required.iter().copied().filter(|role| !pins.iter().any(|pin| pin.name == *role)).collect();
     if !missing.is_empty() {
         return Err(format!("looks like {}, but no pad could be matched to {}", model.name, missing.join(", ")));

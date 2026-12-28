@@ -630,6 +630,9 @@ fn an_unknown_footprint_is_the_package_with_the_pins_of_the_symbol() {
     let found = identified(&part("U1", "SN74LVC1T45", "x:SN74LVC1T45", "Own:HAND_SOLDERED", names));
     let roles: Vec<String> = found.part.as_ref().unwrap().pins.iter().map(|pin| pin.name.clone()).collect();
     assert_eq!((roles.join(" ").as_str(), said(&found)), ("VCCA GND A1 B1 DIR VCCB", vec![]));
+    // a diode whose symbol names its two pins is no question
+    let diode = identified(&part("D1", "1N4148W", "x:DIODE", "Own:TINY", &[("1", "K", "A"), ("2", "A", "B")])).coverage;
+    assert_eq!((diode.status, diode.why.as_str()), (Status::Modelled, ""));
     // names that say something else: the only package with as many pads
     let others: Pads =
         &[("1", "C", "A"), ("2", "GND", "B"), ("3", "D", "C"), ("4", "Q", "D"), ("5", "VCC", "E"), ("6", "~{R}", "F")];
