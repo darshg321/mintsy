@@ -12,6 +12,26 @@ const LINES: usize = 6;
 
 type Reading = (String, Option<f64>);
 
+/// A chip with one of these pins talks on a bus, which moves all the time whether or not a hand is at the board.
+const BUS: [&str; 9] = ["SCL", "SDA", "SCK", "SCLK", "MOSI", "MISO", "SDI", "SDO", "CLK"];
+
+/// The nets of these parts, and those behind the gates, level shifters and transistors on them. What a processor does then is
+/// told by its state and by what it prints.
+fn around(world: &World, near: &[String], supplies: &[String]) -> Vec<String> {
+    let spec = &world.loaded.spec;
+    let is_signal = |net: &&String| !supplies.contains(net) && !net.to_uppercase().ends_with("GND");
+    let of = |part: &board::PartSpec| part.pins.iter().filter_map(|pin| pin.net.clone()).collect::<Vec<_>>();
+    let own: Vec<String> = spec.parts.iter().filter(|part| near.contains(&part.reference)).flat_map(&of).collect();
+    let passes_on = |part: &&board::PartSpec| {
+        !part.external
+            && !spec.processors.contains(&part.reference)
+            && !part.pins.iter().any(|pin| BUS.contains(&pin.name.to_uppercase().as_str()))
+            && part.pins.iter().filter_map(|pin| pin.net.as_ref()).filter(is_signal).any(|net| own.contains(net))
+    };
+    let behind: Vec<String> = spec.parts.iter().filter(passes_on).flat_map(&of).collect();
+    [own, behind].concat()
+}
+
 /// The board at one moment, as far as a person at the bench would notice.
 pub struct Moment {
     /// By net, `None` for one that floats.
@@ -26,12 +46,10 @@ pub struct Moment {
 }
 
 impl Moment {
-    /// Looks at the supplies, and at the nets of these parts.
+    /// Looks at the supplies, and at the nets around these parts.
     pub fn now(world: &mut World, near: &[String]) -> Self {
         let mut nets = rails(&world.loaded.spec);
-        for part in world.loaded.spec.parts.iter().filter(|part| near.contains(&part.reference)) {
-            nets.extend(part.pins.iter().filter_map(|pin| pin.net.clone()));
-        }
+        nets.extend(around(world, near, &nets));
         nets.sort();
         nets.dedup();
         let volts = nets.into_iter().map(|net| (world.volts(&net), net)).map(|(volts, net)| (net, volts)).collect();
@@ -97,4 +115,66 @@ impl Moment {
 fn differing(was: &Value, is: &Value) -> Value {
     let entries = is.as_object().into_iter().flatten().filter(|(name, value)| was[name.as_str()] != **value);
     entries.map(|(name, value)| (name.clone(), json!({ "was": was[name.as_str()], "is": value }))).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::Plan;
+    use kicad::{Changes, Plug};
+    use std::collections::BTreeMap;
+
+    /// A button with a pull-up at an inverter. The net behind the inverter is not at the button, but it changes with it.
+    #[test]
+    fn a_net_behind_a_gate_counts() {
+        let part = |reference: &str, value: &str, footprint: &str, symbol: &str| {
+            let (library, name) = symbol.split_once(':').unwrap();
+            format!(
+                "(comp (ref \"{reference}\") (value \"{value}\") (footprint \"{footprint}\") (libsource (lib \"{library}\") (part \
+                 \"{name}\") (description \"\")))"
+            )
+        };
+        let net = |name: &str, nodes: &[&str]| {
+            let node = |node: &&str| {
+                let (part, pin) = node.split_once('.').unwrap();
+                format!("(node (ref \"{part}\") (pin \"{pin}\") (pintype \"passive\"))")
+            };
+            format!("(net (code \"1\") (name \"{name}\") {})", nodes.iter().map(node).collect::<String>())
+        };
+        let parts = [
+            part("U1", "SN74LVC1G04DBV", "Package_TO_SOT_SMD:SOT-23-5", "74xGxx:SN74LVC1G04DBV"),
+            part("R1", "10k", "Resistor_SMD:R_0402_1005Metric", "Device:R"),
+            part("SW1", "SW_Push", "Button_Switch_SMD:SW_SPST_B3U-1000P", "Switch:SW_Push"),
+        ];
+        let nets = [
+            net("+3V3", &["U1.5", "R1.1"]),
+            net("GND", &["U1.3", "SW1.2"]),
+            net("/IN", &["U1.2", "R1.2", "SW1.1"]),
+            net("/OUT", &["U1.4"]),
+        ];
+        let file = std::env::temp_dir().join(format!("boardsim-behind-{}.net", std::process::id()));
+        std::fs::write(&file, format!("(export (version \"E\") (components {}) (nets {}))", parts.concat(), nets.concat()))
+            .unwrap();
+        let wires = [("POS", "+3V3"), ("NEG", "GND")].map(|(role, net)| (role.to_owned(), vec![net.to_owned()]));
+        let battery = Plug {
+            model: "Battery".into(),
+            params: json!({ "volts": 3.3 }).as_object().unwrap().clone(),
+            wires: BTreeMap::from(wires),
+            ..Plug::default()
+        };
+        let changes = Changes { plugs: BTreeMap::from([("BAT1".to_owned(), Some(battery))]), ..Changes::default() };
+        let mut world = World::new(Plan { path: file.clone(), changes, blank: false }).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        world.advance(5_000_000);
+        let near = ["SW1".to_owned()];
+        let before = Moment::now(&mut world, &near);
+        world.push("SW1", true).unwrap();
+        for _ in 0..4 {
+            world.advance(5_000_000); // the contact bounces
+        }
+        let changes = before.changes(&mut world, &near);
+        assert!(changes["volts"]["/IN"]["is"].as_f64().unwrap() < 0.1, "{changes}");
+        assert!(changes["volts"]["/OUT"]["is"].as_f64().unwrap() > 3.0, "{changes}");
+        assert!(changes["volts"].get("+3V3").is_none(), "{changes}");
+    }
 }
