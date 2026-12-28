@@ -4,6 +4,7 @@ manufacturer = "TAI-TECH"
 parts = ["FCM1608KF-601T03"]
 lcsc = ["C141723"]
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "its impedance at 100 MHz"
 model = "Ferrite"
 kind = "passive"
@@ -15,7 +16,7 @@ url = "https://datasheet.lcsc.com/datasheet/pdf/0972d13a9901389ebb8861f7fdd708ff
 sha256 = "6f5910269633c50b9112fadc62e88c1c7293a15ba8b951ca768a6c8ed1de4710"
 
 [rules]
-ohms = { value = 0.5, source = "series table, DC resistance at most" }
+ohms = { value = 0.5, page = 1, source = "series table, DC resistance at most", quote = "FCM1608KF-601T03 600±25% 100 0.50 350" }
 
 [[match]]
 when = [{ id = ["FCM1608KF-601T03*"] }]

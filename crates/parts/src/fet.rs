@@ -23,6 +23,9 @@ pub(crate) struct Mosfet {
     vgs_th: f64,
     rds_on: f64,
     vgs_max: f64,
+    /// The same limit the other way round, against the direction that switches the FET on: a SiSS05DN stands 20 V below its
+    /// source but only 16 V above it, an FDV301N 8 V and 0.3 V.
+    vgs_max_off: f64,
     amps_max: f64,
     wiring: Option<(Pins, Branch, Junction)>,
     channel: Channel,
@@ -40,6 +43,7 @@ impl Mosfet {
             vgs_th: spec.param_f64("vgs_th", 1.0).abs(),
             rds_on: spec.param_f64("rds_on", 0.05).max(0.001),
             vgs_max: spec.param_f64("vgs_max", 12.0).abs(),
+            vgs_max_off: spec.param_f64("vgs_max_off", spec.param_f64("vgs_max", 12.0)).abs(),
             amps_max: spec.param_f64("amps_max", f64::INFINITY),
             wiring: None,
             channel: Channel::Off,
@@ -111,15 +115,16 @@ impl Part for Mosfet {
         let name = ctx.reference();
         let gate = ctx.net_name(pins.gate);
         let in_use = ctx.volts(pins.source).is_some() && ctx.volts(pins.drain).is_some();
+        let backwards = self.vgs.is_some_and(|vgs| (vgs < 0.0) != self.p_channel);
+        let limit = if backwards { self.vgs_max_off } else { self.vgs_max };
         match self.vgs {
             None if in_use => ctx.report(Severity::Warning, Kind::Level, &[&name], || {
                 format!("the gate of {name} ({gate}) floats, so nothing decides whether the FET is on or off")
             }),
-            Some(vgs) if vgs.abs() > self.vgs_max => {
-                let limit = self.vgs_max;
+            Some(vgs) if vgs.abs() > limit => {
                 ctx.report(Severity::Error, Kind::Limits, &[&name], || {
                     format!(
-                        "{name} has {:.1} V between gate and source but is rated for {limit:.0} V: the gate breaks down",
+                        "{name} has {:.1} V between gate and source but is rated for {limit} V: the gate breaks down",
                         vgs.abs()
                     )
                 });

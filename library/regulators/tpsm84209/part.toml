@@ -4,6 +4,7 @@ manufacturer = "Texas Instruments"
 parts = ["TPSM84209RKHR"]
 lcsc = ["C2836944"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "ripple, switching noise, soft start, losses beyond a fixed efficiency"
 model = "Buck"
 
@@ -14,13 +15,27 @@ url = "https://www.ti.com/cn/lit/ds/symlink/tpsm84209.pdf"
 sha256 = "dab076df87c8dcb032b44fdc62feaa2c20ab33fffb428cae08fb90e5fa24b7df"
 
 [rules]
-vref = { value = 0.596, source = "section 6.5, feedback voltage" }
-vin_min = { value = 4.1, source = "section 6.5, undervoltage lockout, rising" }
-vin_max = { value = 28.0, source = "section 6.3" }
-ratio_min = { value = 1.3, source = "section 6.3, notes 1 and 2" }
+vref = { value = 0.596, page = 5, source = "section 6.5, feedback voltage, typical", quote = "Feedback voltage (3) TA = 25°C, IOUT = 0.2 A 0.581 0.596 0.611 V" }
+vin_min = { value = 4.1, page = 5, source = "section 6.5, undervoltage lockout, rising, typical", quote = "VIN increasing 3.8 4.1 4.4 V" }
+uvlo_hysteresis = { value = 0.5, page = 12, source = "section 7.3.3", quote = "The internal VIN UVLO threshold has a hysteresis of 500 mV" }
+vin_rated = { value = 4.5, page = 4, source = "section 6.3", quote = "Input voltage, VIN 4.5 (1) 28 (2) V" }
+ratio_min = { value = 1.3, page = 4, source = "section 6.3, note 1", quote = "The minimum recommended input voltage is 4.5 V or (VOUT × 1.3), whichever is greater" }
+vin_max = { value = 28.0, page = 4, source = "section 6.3", quote = "Input voltage, VIN 4.5 (1) 28 (2) V" }
+vin_abs = { value = 30.0, page = 4, source = "section 6.1", quote = "VIN –0.3 30 V" }
+en_abs = { value = 7.0, page = 4, source = "section 6.1", quote = "EN, FB –0.3 7 V" }
+fb_abs = { value = 7.0, page = 4, source = "section 6.1", quote = "EN, FB –0.3 7 V" }
+vout_min = { value = 1.2, page = 4, source = "section 6.3", quote = "Output voltage, VOUT 1.2 6 V" }
+vout_max = { value = 6.0, page = 4, source = "section 6.3", quote = "Output voltage, VOUT 1.2 6 V" }
+enable_volts = { value = 1.28, page = 6, source = "section 6.5, rising, highest", quote = "VEN-RISING Rising 1.21 1.28 V" }
+disable_volts = { value = 1.1, page = 6, source = "section 6.5, falling, lowest", quote = "Falling 1.1 1.19 V" }
+en_float = { value = true, page = 16, source = "section 7.3.8", quote = "The EN pin has an internal pullup-current source, which allows the user to float the EN pin to enable the device", derived = "on when it is open" }
+amps_max = { value = 4.8, page = 5, source = "section 6.5, overcurrent threshold", quote = "Overcurrent threshold 4.8 A" }
 
 [[package]]
 footprint = ["*QFN-9*"]
+page = 3
+source = "pin functions"
+quote = ["FB 1", "VIN 2", "VOUT 3", "SW 4, 5", "DNC 6, 7", "GND 8", "EN 9"]
 pads = { 1 = "FB", 2 = "VIN", 3 = "VOUT", 4 = "SW", 5 = "SW", 6 = "DNC", 7 = "DNC", 8 = "GND", 9 = "EN" }
 
 [[match]]

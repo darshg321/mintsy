@@ -2,6 +2,7 @@ name = "Octal bus transceiver"
 description = "74x245"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random"
 model = "Logic"
 by_pad = true
@@ -13,9 +14,15 @@ sha256 = "6f4f3d56774daf593fb28abc7fe9c745d8cd0ac0438434601fafeb07068ab8c2"
 
 [[package]]
 footprint = ["*"]
+page = 3
+source = "pin functions"
+quote = ["DIR 1", "A1 2", "A2 3", "A3 4", "A4 5", "A5 6", "A6 7", "A7 8", "A8 9", "GND 10", "11 B8", "12 B7", "13 B6", "14 B5", "B4 15", "16 B3", "17 B2", "18 B1", "19 OE", "20 VCC"]
 pads = { 1 = "DIR", 2 = "A1", 3 = "A2", 4 = "A3", 5 = "A4", 6 = "A5", 7 = "A6", 8 = "A7", 9 = "A8", 10 = "GND", 11 = "B8", 12 = "B7", 13 = "B6", 14 = "B5", 15 = "B4", 16 = "B3", 17 = "B2", 18 = "B1", 19 = "OE", 20 = "VCC" }
 
 [[cell]]
+page = 9
+source = "function table"
+quote = ["L L B data to A bus", "L H A data to B bus", "H X Isolation"]
 units = "12345678"
 in = ["OE", "DIR", "A#", "B#"]
 out = ["A#", "B#"]

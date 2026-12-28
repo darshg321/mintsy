@@ -16,6 +16,7 @@ const CPUCTL: u8 = 16;
 const PINCTL: u8 = 17;
 const HIRQ: u8 = 25;
 const HIEN: u8 = 26;
+const IOPINS1: u8 = 20;
 const MODE: u8 = 27;
 const PERADDR: u8 = 28;
 const HCTL: u8 = 29;
@@ -473,4 +474,18 @@ fn half_duplex() {
     assert!(host.bench.found("silent"));
     host.wr(PINCTL, &[0x18]);
     assert_eq!(read(&mut host, miso), 0x13);
+}
+
+/// Programming guide, "Resets": what CHIPRES leaves alone, and what becoming a host clears.
+#[test]
+fn a_reset_leaves_what_the_spi_clock_runs() {
+    let mut host = host("UsbKeyboard", json!({}));
+    host.reset();
+    host.wr(MODE, &[0xD9]);
+    assert_eq!(host.rd(USBIRQ) & 1, 0, "OSCOKIRQ belongs to the peripheral");
+    host.wr(IOPINS1, &[0x05]);
+    host.wr(PERADDR, &[7]);
+    host.wr(USBCTL, &[0x20]);
+    assert_eq!((host.rd(MODE), host.rd(PERADDR)), (0xC0, 0), "only the pull-downs, HOST = 0");
+    assert_eq!((host.rd(IOPINS1) & 0x0F, host.rd(PINCTL)), (0x05, 0x18));
 }

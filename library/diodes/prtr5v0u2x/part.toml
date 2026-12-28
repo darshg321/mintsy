@@ -1,29 +1,33 @@
-# 0.7 V forward, breakdown 6 to 9 V.
 name = "PRTR5V0U2X"
 description = "ESD protection for two data lines, SOT-143B"
 manufacturer = "Nexperia"
 parts = ["PRTR5V0U2X"]
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "pulses: a clamp is only seen to limit steady voltages. Leakage, capacitance"
 model = "DiodeArray"
 by_pad = true
+functions = { VBUS = ["VCC"] }
 
 [[datasheet]]
 title = "PRTR5V0U2X"
 url = "https://assets.nexperia.com/documents/data-sheet/PRTR5V0U2X.pdf"
 sha256 = "542cd66d165fd0f7875ad9d56944bc82ba3e19002f8ad48f69a3f2d40c6a2bdd"
 
-[params]
-junctions = [
+[rules]
+junctions = { page = 4, source = "table 7: forward voltage, typical; breakdown from pin 4 to ground, the middle", quote = ["VF forward voltage Tamb = 25 °C - 0.7 - V", "VBR breakdown voltage [1] 6 - 9 V"], derived = "the middle of 6 V and 9 V", value = [
   { a = "GND", k = "IO1", vf = 0.7 },
   { a = "GND", k = "IO2", vf = 0.7 },
   { a = "IO1", k = "VBUS", vf = 0.7 },
   { a = "IO2", k = "VBUS", vf = 0.7 },
   { a = "VBUS", k = "GND", vf = 7.5, breakdown = true },
-]
+] }
 
 [[package]]
 footprint = ["*"]
+page = 2
+source = "table 2"
+quote = ["1 GND", "2 I/O 1", "3 I/O 2", "4 VCC"]
 pads = { 1 = "GND", 2 = "IO1", 3 = "IO2", 4 = "VBUS" }
 
 [[match]]

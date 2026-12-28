@@ -1,8 +1,9 @@
 name = "MAX809, MAX810"
 description = "Reset supervisors, SOT-23; MAX810 is active high"
 manufacturer = "onsemi"
-parts = ["MAX809SN293D3T1G", "MAX809STRG", "MAX809LTRG", "MAX810STRG"]
+parts = ["MAX809STRG", "MAX809SQ293T1G", "MAX809SN293D3T1G", "MAX809LTRG", "MAX810LTRG"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "tolerance of threshold and delay, reaction to short glitches"
 model = "Supervisor"
 
@@ -19,86 +20,176 @@ MR = ["MR*"]
 NC = ["CT", "NC*"]
 
 [rules]
-delay_ms = { value = 240, source = "electrical characteristics, reset timeout" }
+delay_ms = { value = 300, page = 5, source = "electrical characteristics, reset active timeout period", quote = "MAX8xxSN(Q)293 140 − 460", derived = "the middle of 140 ms and 460 ms; there is no typical value" }
+volts_max = { value = 5.5, page = 4, source = "electrical characteristics, VCC range", quote = "TA = 0 ... 1.0 − 5.5" }
 
 [[package]]
 footprint = ["*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*", "", "*SC-70*", "*SOT-323*"]
+page = 3
+source = "pin description, the same for SOT-23 and SC-70"
+quote = ["1 GND", "2 RESET (MAX809)", "3 VCC"]
 pads = { 1 = "GND", 2 = "RESET", 3 = "VDD" }
+
+# Versions with a shorter delay have D1, D2 or D3 in their number, except the MAX810SQ400 and SQ270.
+[[match]]
+when = [{ id = ["MAX809SN293D1*", "MAX809SQ293D1*"] }]
+[match.rules]
+volts = { value = 2.93, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX8xxSTR, MAX8xxSQ293 ... 2.89 2.93 2.96" }
+delay_ms = { value = 2.15, page = 5, source = "electrical characteristics, reset active timeout period", quote = "MAX8xxSN(Q)293D1 1.0 − 3.3", derived = "the middle of 1 ms and 3.3 ms" }
+
+[[match]]
+when = [{ id = ["MAX810SN293D1*", "MAX810SQ293D1*"] }]
+params = { active_high = true }
+[match.rules]
+volts = { value = 2.93, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX8xxSTR, MAX8xxSQ293 ... 2.89 2.93 2.96" }
+delay_ms = { value = 2.15, page = 5, source = "electrical characteristics, reset active timeout period", quote = "MAX8xxSN(Q)293D1 1.0 − 3.3", derived = "the middle of 1 ms and 3.3 ms" }
+
+[[match]]
+when = [{ id = ["MAX809SN293D2*", "MAX809SQ293D2*"] }]
+[match.rules]
+volts = { value = 2.93, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX8xxSTR, MAX8xxSQ293 ... 2.89 2.93 2.96" }
+delay_ms = { value = 43, page = 5, source = "electrical characteristics, reset active timeout period", quote = "MAX8xxSN(Q)293D2 20 − 66", derived = "the middle of 20 ms and 66 ms" }
+
+[[match]]
+when = [{ id = ["MAX810SN293D2*", "MAX810SQ293D2*"] }]
+params = { active_high = true }
+[match.rules]
+volts = { value = 2.93, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX8xxSTR, MAX8xxSQ293 ... 2.89 2.93 2.96" }
+delay_ms = { value = 43, page = 5, source = "electrical characteristics, reset active timeout period", quote = "MAX8xxSN(Q)293D2 20 − 66", derived = "the middle of 20 ms and 66 ms" }
+
+[[match]]
+when = [{ id = ["MAX809SN293D3*", "MAX809SQ293D3*"] }]
+[match.rules]
+volts = { value = 2.93, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX8xxSTR, MAX8xxSQ293 ... 2.89 2.93 2.96" }
+delay_ms = { value = 215, page = 5, source = "electrical characteristics, reset active timeout period", quote = "MAX8xxSN(Q)293D3 100 − 330", derived = "the middle of 100 ms and 330 ms" }
+
+[[match]]
+when = [{ id = ["MAX810SN293D3*", "MAX810SQ293D3*"] }]
+params = { active_high = true }
+[match.rules]
+volts = { value = 2.93, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX8xxSTR, MAX8xxSQ293 ... 2.89 2.93 2.96" }
+delay_ms = { value = 215, page = 5, source = "electrical characteristics, reset active timeout period", quote = "MAX8xxSN(Q)293D3 100 − 330", derived = "the middle of 100 ms and 330 ms" }
+
+[[match]]
+when = [{ id = ["MAX810SQ400*"] }]
+params = { active_high = true }
+[match.rules]
+volts = { value = 4.0, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX809JTR, MAX8xxSQ400 ... 3.94 4.00 4.06" }
+delay_ms = { value = 43, page = 10, source = "ordering information, timeout", quote = "MAX810SQ400T1G 4.00 20−66", derived = "the middle of 20 ms and 66 ms" }
+
+[[match]]
+when = [{ id = ["MAX810SQ270*"] }]
+params = { active_high = true }
+[match.rules]
+volts = { value = 2.7, page = 10, source = "ordering information, VTH", quote = "MAX810SQ270T1G 2.70 20−66" }
+delay_ms = { value = 43, page = 10, source = "ordering information, timeout", quote = "MAX810SQ270T1G 2.70 20−66", derived = "the middle of 20 ms and 66 ms" }
 
 [[match]]
 when = [{ id = ["MAX809SN463*", "MAX809SQ463*", "MAX809L*"] }]
-
 [match.rules]
-volts = { value = 4.63, source = "electrical characteristics, reset threshold at 25 C" }
+volts = { value = 4.63, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX8xxLTR, MAX8xxSQ463 ... 4.56 4.63 4.70" }
 
 [[match]]
 when = [{ id = ["MAX810SN463*", "MAX810SQ463*", "MAX810L*"] }]
 params = { active_high = true }
-
 [match.rules]
-volts = { value = 4.63, source = "electrical characteristics, reset threshold at 25 C" }
+volts = { value = 4.63, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX8xxLTR, MAX8xxSQ463 ... 4.56 4.63 4.70" }
 
 [[match]]
 when = [{ id = ["MAX809SN438*", "MAX809SQ438*", "MAX809M*"] }]
-
 [match.rules]
-volts = { value = 4.38, source = "electrical characteristics, reset threshold at 25 C" }
+volts = { value = 4.38, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX8xxMTR, MAX8xxSQ438 ... 4.31 4.38 4.45" }
 
 [[match]]
 when = [{ id = ["MAX810SN438*", "MAX810SQ438*", "MAX810M*"] }]
 params = { active_high = true }
-
 [match.rules]
-volts = { value = 4.38, source = "electrical characteristics, reset threshold at 25 C" }
+volts = { value = 4.38, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX8xxMTR, MAX8xxSQ438 ... 4.31 4.38 4.45" }
 
 [[match]]
 when = [{ id = ["MAX809SN400*", "MAX809SQ400*", "MAX809J*"] }]
-
 [match.rules]
-volts = { value = 4.0, source = "electrical characteristics, reset threshold at 25 C" }
+volts = { value = 4.0, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX809JTR, MAX8xxSQ400 ... 3.94 4.00 4.06" }
 
 [[match]]
 when = [{ id = ["MAX810SN400*", "MAX810SQ400*", "MAX810J*"] }]
 params = { active_high = true }
-
 [match.rules]
-volts = { value = 4.0, source = "electrical characteristics, reset threshold at 25 C" }
+volts = { value = 4.0, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX809JTR, MAX8xxSQ400 ... 3.94 4.00 4.06" }
 
 [[match]]
 when = [{ id = ["MAX809SN308*", "MAX809SQ308*", "MAX809T*"] }]
-
 [match.rules]
-volts = { value = 3.08, source = "electrical characteristics, reset threshold at 25 C" }
+volts = { value = 3.08, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX8xxTTR, MAX809SQ308 ... 3.04 3.08 3.11" }
 
 [[match]]
 when = [{ id = ["MAX810SN308*", "MAX810SQ308*", "MAX810T*"] }]
 params = { active_high = true }
-
 [match.rules]
-volts = { value = 3.08, source = "electrical characteristics, reset threshold at 25 C" }
+volts = { value = 3.08, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX8xxTTR, MAX809SQ308 ... 3.04 3.08 3.11" }
 
 [[match]]
-when = [{ id = ["MAX809SN293*", "MAX809SQ293*", "MAX809S*"] }]
-
+when = [{ id = ["MAX809SN293*", "MAX809SQ293*", "MAX809STR*", "MAX809SEUR*", "MAX809SEXR*", "MAX809S"] }]
 [match.rules]
-volts = { value = 2.93, source = "electrical characteristics, reset threshold at 25 C" }
+volts = { value = 2.93, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX8xxSTR, MAX8xxSQ293 ... 2.89 2.93 2.96" }
 
 [[match]]
-when = [{ id = ["MAX810SN293*", "MAX810SQ293*", "MAX810S*"] }]
+when = [{ id = ["MAX810SN293*", "MAX810SQ293*", "MAX810STR*", "MAX810SEUR*", "MAX810SEXR*", "MAX810S"] }]
 params = { active_high = true }
-
 [match.rules]
-volts = { value = 2.93, source = "electrical characteristics, reset threshold at 25 C" }
+volts = { value = 2.93, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX8xxSTR, MAX8xxSQ293 ... 2.89 2.93 2.96" }
 
 [[match]]
 when = [{ id = ["MAX809SN263*", "MAX809SQ263*", "MAX809R*"] }]
-
 [match.rules]
-volts = { value = 2.63, source = "electrical characteristics, reset threshold at 25 C" }
+volts = { value = 2.63, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX8xxRTR, MAX8xxSQ263 ... 2.59 2.63 2.66" }
 
 [[match]]
 when = [{ id = ["MAX810SN263*", "MAX810SQ263*", "MAX810R*"] }]
 params = { active_high = true }
-
 [match.rules]
-volts = { value = 2.63, source = "electrical characteristics, reset threshold at 25 C" }
+volts = { value = 2.63, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX8xxRTR, MAX8xxSQ263 ... 2.59 2.63 2.66" }
+
+[[match]]
+when = [{ id = ["MAX809SN232*", "MAX809SQ232*"] }]
+[match.rules]
+volts = { value = 2.32, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX809SN232, MAX809SQ232 ... 2.28 2.32 2.35" }
+
+[[match]]
+when = [{ id = ["MAX810SN232*", "MAX810SQ232*"] }]
+params = { active_high = true }
+[match.rules]
+volts = { value = 2.32, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX809SN232, MAX809SQ232 ... 2.28 2.32 2.35" }
+
+[[match]]
+when = [{ id = ["MAX809SN160*", "MAX809SQ160*"] }]
+[match.rules]
+volts = { value = 1.6, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX809SN160 ... 1.58 1.60 1.62" }
+
+[[match]]
+when = [{ id = ["MAX810SN160*", "MAX810SQ160*"] }]
+params = { active_high = true }
+[match.rules]
+volts = { value = 1.6, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX809SN160 ... 1.58 1.60 1.62" }
+
+[[match]]
+when = [{ id = ["MAX809SN120*", "MAX809SQ120*"] }]
+[match.rules]
+volts = { value = 1.2, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX809SN120, MAX8xxSQ120 ... 1.18 1.20 1.22" }
+
+[[match]]
+when = [{ id = ["MAX810SN120*", "MAX810SQ120*"] }]
+params = { active_high = true }
+[match.rules]
+volts = { value = 1.2, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX809SN120, MAX8xxSQ120 ... 1.18 1.20 1.22" }
+
+[[match]]
+when = [{ id = ["MAX809SN490*", "MAX809SQ490*"] }]
+[match.rules]
+volts = { value = 4.9, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX809SN490 ... 4.83 4.9 4.97" }
+
+[[match]]
+when = [{ id = ["MAX810SN490*", "MAX810SQ490*"] }]
+params = { active_high = true }
+[match.rules]
+volts = { value = 4.9, page = 4, source = "electrical characteristics, reset threshold at 25 °C, falling", quote = "MAX809SN490 ... 4.83 4.9 4.97" }

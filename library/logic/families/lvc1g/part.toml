@@ -3,6 +3,7 @@ description = "Gates in small packages (1G, 2G, 3G) and translators (1T, 8T); th
 family = "LVC1G"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current"
 
 [[datasheet]]
@@ -11,7 +12,7 @@ url = "https://www.ti.com/lit/ds/symlink/sn74lvc1g08.pdf"
 sha256 = "6539a3fc8feea1ec0f10650dc658297ad126251e2533f58abb8663956767fa36"
 
 [rules]
-supply = { value = [1.65, 5.5], source = "Recommended Operating Conditions" }
-levels = { value = [{ from = 0, share = [0.35, 0.65] }, { from = 2.3, volts = [0.7, 1.7] }, { from = 2.7, volts = [0.8, 2.0] }, { from = 4.5, share = [0.3, 0.7] }], source = "Recommended Operating Conditions: highest low and lowest high input from a supply of `from` volts, in volts or as a share of the supply" }
-ohms = { value = 20, source = "VOL and VOH at the rated current, as a resistance" }
-input_max = { value = 6.5, source = "absolute maximum ratings, whatever the supply is" }
+supply = { value = [1.65, 5.5], page = 5, source = "Recommended Operating Conditions", quote = "Operating 1.65 5.5" }
+levels = { value = [{ from = 0, share = [0.35, 0.65] }, { from = 2.3, volts = [0.7, 1.7] }, { from = 3.0, volts = [0.8, 2.0] }, { from = 4.5, share = [0.3, 0.7] }], page = 5, source = "Recommended Operating Conditions: highest low and lowest high input from a supply of `from` volts, in volts or as a share of the supply", quote = ["VCC = 1.65V to 1.95V 0.65 × VCC", "VCC = 2.3V to 2.7V 1.7", "VCC = 3V to 3.6V 2", "VCC = 4.5V to 5.5V 0.7 × VCC", "VCC = 1.65V to 1.95V 0.35 × VCC", "VCC = 2.3V to 2.7V 0.7", "VCC = 3V to 3.6V 0.8", "VCC = 4.5V to 5.5V 0.3 × VCC"] }
+ohms = { value = 23, page = 6, source = "VOL at most at 24 mA and 3 V, as a resistance; 17 ohms at 4.5 V", quote = "IOL = 24mA 0.55 0.55", derived = "0.55 V / 24 mA = 23 ohms" }
+input_max = { value = 6.5, page = 4, source = "absolute maximum ratings, whatever the supply is", quote = "VI Input voltage range(2) –0.5 6.5 V" }
