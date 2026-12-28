@@ -28,6 +28,8 @@ pub(crate) struct SpiLink {
     pub selected: bool,
     /// Bytes clocked into the chip since it was selected.
     pub clocked: u32,
+    /// The byte under way reaches it bit by bit, see `behind_logic`.
+    pub by_bits: bool,
     /// `Fabric::spi_unheard` when it was selected.
     unheard: u32,
     pub bits: SpiBits,
@@ -48,7 +50,7 @@ impl SpiLink {
         let sends = if input == output { NONE } else { core.signal(output) };
         let (clock, input, output) = (core.signal(clock), core.signal(input), sends);
         let bits = SpiBits::new(pins, quad);
-        Self { part, select, clock, input, output, pins, selected: false, clocked: 0, unheard: 0, bits }
+        Self { part, select, clock, input, output, pins, selected: false, clocked: 0, by_bits: false, unheard: 0, bits }
     }
 }
 impl I2cLink {
@@ -79,7 +81,7 @@ impl Fabric {
         let signal = |pin: Option<PinId>| pin.map_or(NONE, |p| self.core.signal(p));
         let (clock, output, input) = (signal(sck), signal(mosi), signal(miso));
         let mut answer = None;
-        let mut heard = false;
+        let (mut heard, mut by_bits) = (false, false);
         for index in self.spi_on.range(clock) {
             let index = self.spi_on.at(index) as usize;
             let link = &mut self.spi[index];
@@ -95,6 +97,11 @@ impl Fabric {
             heard = true;
             if !self.core.part_info[part].powered {
                 self.core.unpowered(PartId(part as u32), Severity::Error);
+                continue;
+            }
+            link.by_bits = self.core.edge_pins > 0 && self.core.behind_logic(link, [output, input]);
+            if link.by_bits {
+                by_bits = true;
                 continue;
             }
             let Some(target) = self.parts[part].as_mut().and_then(|p| p.spi()) else { continue };
@@ -144,7 +151,8 @@ impl Fabric {
             self.spi_unheard_clock = sck;
         }
         self.settle();
-        let played = if self.core.edge_pins > 0 { self.play_spi([sck, mosi, miso], value, hz, mode) } else { None };
+        let wanted = self.core.edge_pins > 0 && (by_bits || self.core.bits_wanted([sck, mosi]));
+        let played = if wanted { self.play_spi([sck, mosi, miso], value, hz, mode) } else { None };
         match answer {
             Some((_, byte)) => byte,
             // data in and out on one wire: the master hears itself
@@ -205,7 +213,7 @@ impl Fabric {
                 self.idle_clock(index);
             }
         }
-        if self.core.edge_pins > 0 {
+        if self.core.bits_wanted([sck, data[0]]) {
             for _ in 0..count.div_ceil(8) {
                 self.play_spi([sck, data[0], None], 0xFF, hz, mode);
             }

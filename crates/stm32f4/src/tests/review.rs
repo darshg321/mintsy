@@ -511,3 +511,22 @@ fn lsi_stops_at_a_reset() {
     rig.soc.reset(&mut rig.mem, rig.now, crate::rcc::ResetCause::Software);
     assert_eq!(rig.read(RCC + 0x74) & 3, 0);
 }
+
+/// Another processor of the board had its turn first and moved a wire 800 ns ahead of us. We see it when we get there.
+#[test]
+fn what_happens_ahead_of_us_waits_for_its_time() {
+    const IDR: u32 = 0x4002_0010;
+    let mut rig = Rig::with(vec![part("R1", "Resistor", &json!({ "ohms": 100.0 }), &[("1", "PA0"), ("2", "PA1")])]);
+    let other = rig.pad("PA1");
+    rig.soc.fabric.drive(other, 0.0, 30.0);
+    rig.advance_ns(1_000);
+    let now = rig.soc.fabric.now();
+    rig.soc.fabric.advance_to(now + 800);
+    rig.soc.fabric.drive(other, 3.3, 30.0);
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        rig.advance_ns(300);
+        seen.push(rig.read(IDR) & 1);
+    }
+    assert_eq!(seen, [0, 0, 1, 1]);
+}

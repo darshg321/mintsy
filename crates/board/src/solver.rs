@@ -230,8 +230,15 @@ impl Solver {
             (siemens + drive.load, siemens * drive.volts + drive.amps)
         }
     }
-    /// Bends the outputs on a net to what they carry at this voltage. True if that changed anything.
-    fn saturate(&mut self, net: u32, volts: f64) -> bool {
+    /// Lowest and highest voltage that the logic outputs on a net drive.
+    fn logic_range(&self, net: u32) -> (f64, f64) {
+        let drives = self.net_pins.of(net).iter().map(|pin| &self.drives[*pin as usize]);
+        let volts = drives.filter(|drive| LOGIC.contains(&drive.siemens)).map(|drive| drive.volts);
+        volts.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), volts| (low.min(volts), high.max(volts)))
+    }
+    /// Bends the outputs on a net to what they carry at this voltage while they fight; into resistors alone the figures of
+    /// the data sheets hold as they are. True if that changed anything.
+    fn saturate(&mut self, net: u32, volts: f64, fight: bool) -> bool {
         let pins = self.net_pins.range(net);
         let is_logic = |drive: &Drive| LOGIC.contains(&drive.siemens);
         let drives = pins.clone().map(|index| &self.drives[self.net_pins.at(index) as usize]).filter(|drive| is_logic(drive));
@@ -242,7 +249,7 @@ impl Solver {
             let pin = self.net_pins.at(index) as usize;
             let drive = &self.drives[pin];
             let drop = (drive.volts - volts).abs();
-            let wanted = if is_logic(drive) && drop > KNEE {
+            let wanted = if fight && is_logic(drive) && drop > KNEE {
                 let over = (drop - KNEE).min(full);
                 (KNEE + over - over * over / (2.0 * full)) / drop
             } else {
@@ -349,9 +356,10 @@ impl Solver {
                 }
             }
             let mut volts = if total > 0.0 { current / total } else { f64::NAN };
-            if high - low > KNEE || self.bent[net as usize] {
+            let fight = high - low > KNEE;
+            if fight || self.bent[net as usize] {
                 for _ in 0..FIGHT_ROUNDS {
-                    if !self.saturate(net, volts) {
+                    if !self.saturate(net, volts, fight) {
                         break;
                     }
                     volts = self.plain_volts(net);
@@ -481,10 +489,19 @@ impl Solver {
             }
         }
 
+        // outputs on a supply net do not move it
+        let ranges = self.block.iter().filter(|_| !stiff).map(|net| (self.logic_range(*net), self.bent[*net as usize]));
+        let ((low, high), bent) = ranges
+            .fold(((f64::INFINITY, f64::NEG_INFINITY), false), |((low, high), bent), (own, own_bent)| {
+                ((low.min(own.0), high.max(own.1)), bent | own_bent)
+            });
+        let fight = high - low > KNEE;
         for _ in 0..FIGHT_ROUNDS {
             self.solve_equations();
-            // outputs on a supply net do not move it
-            if stiff || !(0..self.block.len()).fold(false, |bent, row| bent | self.saturate(self.block[row], self.rhs[row])) {
+            let bend = |s: &mut Self| {
+                (0..s.block.len()).fold(false, |changed, row| changed | s.saturate(s.block[row], s.rhs[row], fight))
+            };
+            if !(fight || bent) || !bend(self) {
                 break;
             }
         }

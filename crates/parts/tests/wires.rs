@@ -276,6 +276,48 @@ fn spi_crosses_a_buffer() {
     assert!(b.fabric.findings().is_empty(), "{:?}", b.fabric.findings());
 }
 
+/// Card and Ethernet modules have a buffer in MISO alone, switched by the chip select, because the chip does not let go of the
+/// line by itself. Clock and MOSI go straight to the chip, and other chips on the bus are not in its way.
+#[test]
+fn a_buffer_in_one_data_line_is_no_obstacle() {
+    // which lines of the flash go through the 74LVC125
+    for buffered in [&["MISO"][..], &["MOSI"], &["MOSI", "MISO"]] {
+        let has = |net| buffered.contains(&net);
+        let mut chip = FLASH;
+        (chip[6].1, chip[7].1) = ("+3V3", "+3V3");
+        chip[4].1 = if has("MOSI") { "MOSI_B" } else { "MOSI" };
+        chip[5].1 = if has("MISO") { "MISO_B" } else { "MISO" };
+        let mut direct = FLASH;
+        (direct[2].1, direct[6].1, direct[7].1) = ("CS2", "+3V3", "+3V3");
+        let mut gates = vec![("VCC", "+3V3"), ("GND", "GND"), ("1OE", "CS"), ("2OE", "GND")];
+        gates.extend(if has("MISO") { [("1A", "MISO_B"), ("1Y", "MISO")] } else { [("1A", "GND"), ("1Y", "")] });
+        gates.extend(if has("MOSI") { [("2A", "MOSI"), ("2Y", "MOSI_B")] } else { [("2A", "GND"), ("2Y", "")] });
+        gates.extend([("3OE", "+3V3"), ("3A", "GND"), ("3Y", ""), ("4OE", "+3V3"), ("4A", "GND"), ("4Y", "")]);
+        let mut b = Bench::new(vec![
+            part("U1", "Logic", "", json!({ "family": "LVC", "function": "125" }), &gates),
+            part("U3", "W25Q128", "W25Q128JVSIQ", json!({}), &chip),
+            part("U4", "W25Q128", "W25Q128JVSIQ", json!({}), &direct),
+        ]);
+        b.fabric.contents("U3").unwrap()[..4].copy_from_slice(&[0x11, 0x22, 0x44, 0x88]);
+        b.fabric.contents("U4").unwrap()[..4].copy_from_slice(&[0xA1, 0xB2, 0xC4, 0xD8]);
+        b.drive("CS2", 3.3);
+        b.drive("+3V3", 3.3);
+        b.wait(20 * MS);
+        for mode in [0, 3, 0] {
+            b.mode = mode;
+            set(&mut b, "MOSI", false);
+            set(&mut b, "SCK", mode == 3);
+            assert_eq!(b.transfer(&[0x9F, 0, 0, 0])[1..], [0xEF, 0x40, 0x18], "{buffered:?} in mode {mode}");
+            assert_eq!(b.transfer(&[0x03, 0, 0, 0, 0, 0, 0, 0])[4..], [0x11, 0x22, 0x44, 0x88], "{buffered:?} in mode {mode}");
+            b.drive("CS2", 0.0);
+            let got = [0x03, 0, 0, 0, 0, 0, 0, 0].map(|value| b.byte(value));
+            b.drive("CS2", 3.3);
+            assert_eq!(got[4..], [0xA1, 0xB2, 0xC4, 0xD8], "the other chip, {buffered:?} in mode {mode}");
+        }
+        assert!(b.fabric.findings().is_empty(), "{buffered:?}: {:?}", b.fabric.findings());
+    }
+}
+
 // ---- characters ------------------------------------------------------------------------------------------------
 /// Sends a character by moving a pin, as an FPGA does.
 fn say(b: &mut Bench, net: &str, value: u8, baud: u64, inverted: bool) {

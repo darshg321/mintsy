@@ -65,7 +65,7 @@ use crate::uart::Uart;
 pub(crate) use crate::unit::Unit;
 use crate::unit::{BLOCKS, MAP, PERIPHERALS};
 use crate::usb_serial_jtag::UsbSerialJtag;
-use board::{Fabric, Kind, Ns, PartId, PinEvent, Severity, Story};
+use board::{Ahead, Fabric, Kind, Ns, PartId, PinEvent, Severity, Story};
 
 /// So many lost accesses to a block that is switched off are a mistake worth telling. Drivers of ESP-IDF themselves write to a
 /// register or two too early or too late.
@@ -147,6 +147,7 @@ pub(crate) struct Soc {
     /// Board event time the `BOARD` slot was computed from.
     board_event: Option<Ns>,
     heard: Vec<PinEvent>,
+    ahead: Ahead,
 }
 
 impl Soc {
@@ -204,6 +205,7 @@ impl Soc {
             ignored: [0; BLOCKS],
             board_event: None,
             heard: Vec::new(),
+            ahead: Ahead::default(),
         }
     }
 
@@ -277,24 +279,36 @@ impl Soc {
 
     /// Handle what the board did to our pins, then note when it next needs time. Call after touching the fabric.
     pub fn pump(&mut self, mem: &mut Memory) {
-        while self.fabric.has_events(self.part) {
+        let now = ns(self.now);
+        loop {
+            while let Some(event) = self.ahead.take(now) {
+                self.hear(mem, &event);
+            }
+            if !self.fabric.has_events(self.part) {
+                break;
+            }
             let mut heard = std::mem::take(&mut self.heard); // keeps its storage from call to call
             self.fabric.swap_events(self.part, &mut heard);
             for event in &heard {
-                match event {
-                    PinEvent::Level { pin, level, .. } => self.gpio_level(mem, *pin, *level),
-                    PinEvent::Serial { pin, byte, .. } => self.gpio_serial(mem, *pin, *byte),
-                    // counters, interrupts and polled inputs all work on edges
-                    PinEvent::Clock { pin, .. } => self.fabric.want_edges(*pin, true),
-                }
+                // another processor had its turn first and is ahead of us
+                if event.at() > now { self.ahead.keep(*event) } else { self.hear(mem, event) }
             }
             self.heard = heard;
-            self.check_wakeup();
         }
-        let next = self.fabric.next_event();
+        self.check_wakeup();
+        let next = [self.fabric.next_event(), self.ahead.next()].into_iter().flatten().min();
         if next != self.board_event {
             self.board_event = next;
             self.events.set(slot::BOARD, next.map_or(NEVER, ticks_at));
+        }
+    }
+
+    fn hear(&mut self, mem: &mut Memory, event: &PinEvent) {
+        match event {
+            PinEvent::Level { pin, level, .. } => self.gpio_level(mem, *pin, *level),
+            PinEvent::Serial { pin, byte, .. } => self.gpio_serial(mem, *pin, *byte),
+            // counters, interrupts and polled inputs all work on edges
+            PinEvent::Clock { pin, .. } => self.fabric.want_edges(*pin, true),
         }
     }
 

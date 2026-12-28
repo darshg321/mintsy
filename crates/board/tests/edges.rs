@@ -1,6 +1,6 @@
 //! Bytes, characters, bursts and clocks at a pin that follows single edges: exactly the edges of the timing diagrams, at
 //! their times. The expected edges come from the definitions of the buses, not from the code that makes them.
-use board::{BoardSpec, Clock, Fabric, Level, Ns, PartSpec, PinEvent, PinId, PinSpec, SerialByte, Wave};
+use board::{Ahead, BoardSpec, Clock, Fabric, Level, Ns, PartSpec, PinEvent, PinId, PinSpec, SerialByte, Wave};
 
 const WIRES: [&str; 5] = ["SCK", "MOSI", "CS", "TX", "GND"];
 
@@ -152,4 +152,43 @@ fn a_processor_that_catches_up_sends_every_edge_at_its_own_time() {
         Wave { start: 100, length: 1_300, idle_high: false, edges: vec![(0, true), (300, false), (600, true), (700, false)] };
     let (before, after) = late(&|fabric, pin| fabric.send_wave(pin, wave.clone()));
     assert_eq!((before, after), (vec![(100, true), (400, false), (700, true), (800, false)], Vec::new()));
+}
+
+#[test]
+fn events_that_lie_ahead_are_taken_in_the_order_of_their_times() {
+    let event = |at| PinEvent::Level { at, pin: PinId(at as u32), level: Level::High };
+    let mut ahead = Ahead::default();
+    for at in [300, 100, 200, 100] {
+        ahead.keep(event(at));
+    }
+    assert_eq!((ahead.next(), ahead.take(99)), (Some(100), None));
+    let taken: Vec<Ns> = std::iter::from_fn(|| ahead.take(250)).map(|event| event.at()).collect();
+    assert_eq!((taken, ahead.next()), (vec![100, 100, 200], Some(300)));
+}
+
+/// UM10204: nine clocks a byte, data stable while the clock is high. At the speed that the master names.
+#[test]
+fn i2c_bytes_are_edges_at_the_speed_of_the_bus() {
+    for hz in [100_000, 1_000_000] {
+        let mut fabric = board();
+        let [scl, sda, ear] = [(0, "SCK"), (0, "MOSI"), (1, "SCK")].map(|(processor, name)| pin(&fabric, processor, name));
+        for line in [scl, sda] {
+            fabric.drive(line, 3.3, 4_700.0); // the pull-ups
+        }
+        fabric.want_edges(ear, true);
+        fabric.i2c_rate(Some(scl), hz);
+        fabric.advance_to(1_000);
+        edges(&mut fabric, 1, &[]);
+        assert_eq!(fabric.i2c_start(Some(scl), Some(sda), 0x52, false), board::I2cResult::Nack);
+        fabric.i2c_stop(Some(scl));
+        fabric.advance_to(1_000_000);
+        let seen = edges(&mut fabric, 1, &["SCK", "MOSI"]);
+        let rising: Vec<Ns> = seen[0].iter().filter(|(_, high)| *high).map(|(at, _)| *at).collect();
+        // nine clocks of the address byte and the one of the stop condition
+        assert_eq!(rising.len(), 10, "{hz}: {seen:?}");
+        assert!(rising.windows(2).take(8).all(|pair| pair[1] - pair[0] == 1_000_000_000 / Ns::from(hz)), "{hz}: {rising:?}");
+        let level = |time: Ns| seen[1].iter().rev().find(|(at, _)| *at <= time).is_none_or(|(_, high)| *high);
+        let byte = rising[..8].iter().fold(0, |byte, at| byte << 1 | u8::from(level(*at)));
+        assert_eq!((byte, level(rising[8])), (0x52 << 1, true), "nobody pulls the acknowledge low");
+    }
 }

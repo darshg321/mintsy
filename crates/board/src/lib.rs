@@ -34,7 +34,7 @@ pub use finding::{Evidence, Finding, Kind, Story, Topic};
 pub use measure::{PartReading, PinReading};
 pub use media::{I2sFrame, I2sPins, Screen, Sound};
 pub use part::{Branch, Ctx, I2cTarget, I2sTarget, Lanes, Part, PdmTarget, SpiTarget};
-pub use processor::{Control, Line, Processor, SerialPort, UsbFunction};
+pub use processor::{Ahead, Control, Line, Processor, SerialPort, UsbFunction};
 pub use setting::{Setting, SettingKind};
 pub use spec::{BoardSpec, PartSpec, PinSpec, Program};
 pub use trace::{I2cKind, TraceEvent};

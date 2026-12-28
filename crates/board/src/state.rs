@@ -82,6 +82,12 @@ pub(crate) struct PinInfo {
     pub survives: Option<(f64, f64)>,
 }
 
+impl PinInfo {
+    pub fn hears_bits(&self) -> bool {
+        self.wants_edges || self.wants_bits
+    }
+}
+
 pub(crate) struct PartInfo {
     pub reference: String,
     pub model: String,

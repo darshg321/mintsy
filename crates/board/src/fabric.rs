@@ -71,6 +71,8 @@ pub struct Fabric {
     pub(crate) ears: Vec<(PinId, Ears)>,
     /// The master's SDA pin by its SCL pin, for transactions that are played as edges.
     pub(crate) i2c_data: Vec<(PinId, PinId)>,
+    /// Bits per second by the master's SCL pin.
+    pub(crate) i2c_rates: Vec<(PinId, u32)>,
     /// Clock signal of the SPI byte that is being played as edges, `NONE` otherwise. The chips on it have heard the byte.
     pub(crate) expanding: u32,
     /// Chips that sent SPI bytes which were played as edges, and when the last edge is due. See `after_spi`.
@@ -151,6 +153,7 @@ impl Fabric {
             samples: Vec::new(),
             ears: Vec::new(),
             i2c_data: Vec::new(),
+            i2c_rates: Vec::new(),
             expanding: NONE,
             spi_free: Vec::new(),
             waves: vec![Vec::new(); nets],
@@ -243,11 +246,6 @@ impl Fabric {
                 core.crystals.push((net_of("OSC1"), net_of("OSC2"), part.param_f64("hz", 0.0)));
             }
             let model = models(part);
-            if model.is_none() && processor == NONE && !NEED_NO_MODEL.contains(&part.model.as_str()) {
-                core.report(Severity::Info, Kind::Library, &[&part.reference], || {
-                    format!("{} ({}) is not in the library: it does nothing here and its pins float", part.reference, part.value)
-                });
-            }
             core.part_info.push(PartInfo {
                 reference: part.reference.clone(),
                 model: part.model.clone(),
@@ -259,6 +257,11 @@ impl Fabric {
                 ran: false,
                 electrical: model.as_ref().is_some_and(|m| m.is_electrical()),
             });
+            if model.is_none() && processor == NONE && !NEED_NO_MODEL.contains(&part.model.as_str()) {
+                core.report(Severity::Info, Kind::Library, &[&part.reference], || {
+                    format!("{} ({}) is not in the library: it does nothing here and its pins float", part.reference, part.value)
+                });
+            }
             parts.push(model);
         }
         let mut fabric = Self::bare(core, parts, spec.name.clone());
@@ -707,6 +710,9 @@ impl Fabric {
             }
         }
         self.call(index, |part, ctx| part.on_power(ctx, on));
+        if on && !self.core.clocks.is_empty() {
+            self.tell_clocks(index);
+        }
     }
 
     fn raise_levels(&mut self, net: u32) {
