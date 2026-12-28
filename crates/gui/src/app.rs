@@ -519,6 +519,8 @@ impl App {
             self.close_entry();
         }
         self.detail = chosen::Detail::default();
+        // where nothing is typed the field shows what runs, which may be something else now
+        self.programs.typed.retain(|_, typed| !typed.is_empty());
         self.supplied.forget();
         self.power.forget();
         if let Some(board) = board {
