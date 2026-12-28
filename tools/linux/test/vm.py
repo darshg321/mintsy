@@ -21,13 +21,15 @@ PLACE = STORE.resolve() / "vm"
 APT = "apt-get -qy install --no-install-recommends weston xwayland libgl1-mesa-dri libegl1 fonts-dejavu-core picocom dbus-user-session polkitd pkexec x11-xkb-utils"
 SYSTEMS = {
     # image, port for ssh, packages
-    "jammy": ("ubuntu-22.04-minimal-cloudimg-amd64.img", 22601, f"apt-get update; {APT} linux-modules-extra-$(uname -r)"),
+    "jammy": ("ubuntu-22.04-minimal-cloudimg-amd64.img", 22601, 
+              # its own kernel, made for virtual machines, has no virtual USB port
+              f"apt-get update; {APT} linux-image-virtual && apt-get -qy install linux-modules-extra-$(ls /lib/modules | grep generic) && rm /boot/*-kvm && update-grub"),
     "noble": ("ubuntu-24.04-minimal-cloudimg-amd64.img", 22602, f"apt-get update; {APT} linux-modules-extra-$(uname -r)"),
     "debian": ("debian-12-genericcloud-amd64.qcow2", 22603, f"apt-get update; {APT} linux-image-amd64; apt-get -qy purge 'linux-image-*cloud*'"),
     "fedora": ("Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2", 22604,
-               "dnf -qy install weston xorg-x11-server-Xwayland mesa-dri-drivers dejavu-sans-fonts picocom kernel-modules kernel-modules-extra tar xz polkit"),
+               "dnf -qy install weston xorg-x11-server-Xwayland mesa-dri-drivers dejavu-sans-fonts picocom kernel-modules kernel-modules-extra tar xz polkit libxkbcommon-x11 libXcursor libXi"),
     "arch": ("Arch-Linux-x86_64-cloudimg.qcow2", 22605,
-             "pacman -Syu --noconfirm --needed weston xorg-xwayland mesa ttf-dejavu picocom polkit"),
+             "pacman -Syu --noconfirm --needed weston xorg-xwayland mesa ttf-dejavu picocom polkit libxkbcommon-x11 libxcursor libxi"),
 }
 WIDTH, HEIGHT = 1280, 800
 

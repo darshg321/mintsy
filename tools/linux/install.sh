@@ -87,6 +87,22 @@ for program in $programs; do ln -sf "../lib/boardsim/$program" "$prefix/bin/$pro
 sed -i "s|^Exec=boardsim-gui|Exec=\"$prefix/bin/boardsim-gui\"|" \
     "$prefix/share/applications/boardsim.desktop" "$prefix/share/applications/run-in-boardsim.desktop"
 refresh "$prefix/share"
+
+# the app looks for these when it starts; every desktop has them, a very small system may not
+known=$(PATH=$PATH:/sbin:/usr/sbin ldconfig -p 2> /dev/null || true)
+missing=''
+for library in libEGL.so.1 libxkbcommon.so.0 libwayland-client.so.0 libwayland-egl.so.1 libX11.so.6 libX11-xcb.so.1 libXcursor.so.1 libXi.so.6 \
+    libxkbcommon-x11.so.0; do
+    case $known in '' | *"$library "*) ;; *) missing="$missing $library" ;; esac
+done
+if [ -n "$missing" ]; then
+    say "This system does not have some libraries that the app may need (those with an X in their name for X11):$missing"
+    if command -v dnf > /dev/null || command -v zypper > /dev/null; then
+        say "Its package manager finds them by these names:$(for library in $missing; do printf " '%s()(64bit)'" "$library"; done)"
+    elif command -v pacman > /dev/null; then
+        say "They are in the packages libglvnd, libxkbcommon, libxkbcommon-x11, wayland, libx11, libxcursor and libxi."
+    fi
+fi
 say "Done. \"boardsim\" opens the app; it is in the menu too."
 case :$PATH: in
     *:"$prefix/bin":*) ;;
