@@ -25,7 +25,7 @@ for system in "$@"; do
     echo "--- $system: $file $newer"
     "$vm" prepare "$system"
     "$vm" start "$system"
-    guest() { "$vm" run "$system" "sh guest.sh $*"; }
+    guest() { timeout 300 "$vm" run "$system" "sh guest.sh $*"; }
     name=$(basename "$board")
     if {
         "$vm" put "$system" "$folder/$file" ${newer:+"$folder/$newer"} tools/linux/test/guest.sh tools/linux/test/disk.net crates/app/tests/demo/demo.net &&
