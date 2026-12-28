@@ -15,7 +15,7 @@ use usb::vhci::{Cables, Hub, serve};
 
 /// The programs are a process of their own, as real ones are. In one process with the board they could keep each other alive for
 /// ever: a call to the driver ends only when the line of the device closes, and the line only with the process. This variable
-/// names the socket on which the programs give the board orders, a line each: "plug" and "unplug" for the first cable, "hang" and "go on" for
+/// names the socket on which the programs give the board orders, a line each: "plug" and "unplug" for the first cable, "hang", "go on" and "pull" for
 /// the program of `U8`, or a part,
 /// whose files are the answer.
 const ORDERS: &str = "BOARDSIM_KERNEL_TEST";
@@ -120,6 +120,8 @@ fn obey(fabric: &mut Fabric, cables: &mut Cables, mut orders: UnixStream) {
         let mut answer = String::new();
         if let "plug" | "unplug" = order.as_str() {
             fabric.set("PC1", "connected", &json!(order == "plug")).expect("setting");
+        } else if order == "pull" {
+            fabric.set("U8", "connected", &json!(false)).expect("setting");
         } else if let "hang" | "go on" = order.as_str() {
             fabric.set("U8", "hangs", &json!(order == "hang")).expect("setting");
         } else if let Some(connection) = cables.connections().into_iter().find(|connection| connection.reference == order) {
@@ -131,13 +133,13 @@ fn obey(fabric: &mut Fabric, cables: &mut Cables, mut orders: UnixStream) {
 }
 
 /// A program on the board hangs. Whoever uses its port is not caught in the kernel: a request without an answer ends after five
-/// seconds, there are two when a port is opened and one when it is closed.
+/// seconds, there are two when a port is opened and one when it is closed. (With data on its way it is 30 seconds more, the kernel's
+/// `closing_wait` for all serial ports.)
 fn patient_programs(mut desk: Desk) {
     let port = desk.ports("U8", 1).remove(0);
     let mut held = SerialPort::open(&port, 115_200).expect("opens");
     assert_eq!(echo(&mut held, b"hello"), b"HELLO");
     desk.order("hang");
-    held.write(b"anybody there?").expect("the kernel keeps it");
     let start = Instant::now();
     drop(held);
     assert!(start.elapsed() < Duration::from_secs(8), "closed after {:?}", start.elapsed());
@@ -156,7 +158,7 @@ fn patient_programs(mut desk: Desk) {
     port.write(b"anybody there?").expect("the kernel keeps it");
     let puller = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(1));
-        desk.order("unplug");
+        desk.order("pull");
     });
     let start = Instant::now();
     drop(port);

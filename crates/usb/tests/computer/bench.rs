@@ -104,6 +104,7 @@ struct VirtualPort {
     lines: u16,
     /// Its program hangs: it stays plugged in and refuses everything.
     hangs: bool,
+    is_out: bool,
 }
 impl VirtualPort {
     fn descriptor(kind: u8, index: u8) -> Option<Vec<u8>> {
@@ -138,7 +139,10 @@ impl Part for VirtualPort {
         self.answer = true;
     }
     fn set(&mut self, _ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
-        self.hangs = key == "hangs" && value == true;
+        match key {
+            "hangs" => self.hangs = value == true,
+            _ => self.is_out = value == false,
+        }
         Ok(())
     }
     fn describe(&self) -> Value {
@@ -147,7 +151,7 @@ impl Part for VirtualPort {
 }
 impl UsbFunction for VirtualPort {
     fn attached(&self) -> bool {
-        true
+        !self.is_out
     }
     fn control(&mut self, setup: [u8; 8], data: &[u8]) -> Control {
         if self.asked != Some(setup) {
