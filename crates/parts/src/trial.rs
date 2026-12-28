@@ -4,6 +4,7 @@ use board::{BoardSpec, Fabric, I2cResult, PartSpec, PinId, PinSpec, Severity};
 use library::{Rule, models};
 use serde::Serialize;
 use serde_json::{Map, Value};
+use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Trial {
@@ -80,7 +81,7 @@ pub fn trial(rule: &Rule) -> Result<Option<Trial>, String> {
     let rails: &[f64] = if known { &[3.3] } else { &[3.3, 1.8, 5.0] };
     let mut last = Trial::default();
     for rail in rails {
-        last = run(model, &rule.params, *rail)?;
+        last = run(model, rule, *rail)?;
         if last.runs {
             break;
         }
@@ -88,14 +89,19 @@ pub fn trial(rule: &Rule) -> Result<Option<Trial>, String> {
     Ok(Some(last))
 }
 
-fn run(model: &models::Model, params: &Map<String, Value>, usual: f64) -> Result<Trial, String> {
+fn run(model: &models::Model, rule: &Rule, usual: f64) -> Result<Trial, String> {
+    let params = &rule.params;
     let is_supply = |role: &str| model.supplies.iter().any(|(plus, _)| *plus == role);
     let is_ground = |role: &str| model.supplies.iter().any(|(_, minus)| *minus == role) || role.contains("GND");
-    let first = model.supplies.first().map_or("", |(plus, _)| *plus);
+    // those of the first package: a model can have pins that this chip does not
+    let package = rule.package.first().map(|package| package.pads.values().map(String::as_str).collect::<BTreeSet<_>>());
+    let roles: Vec<&str> = package.map_or_else(|| model.roles.to_vec(), |roles| roles.into_iter().collect());
+    let is_there = |(plus, _): &&(&str, &str)| roles.contains(plus);
+    let first = model.supplies.iter().find(is_there).map_or("", |(plus, _)| *plus);
     let volts = |role: &str| volts_for(role, params).unwrap_or(usual);
-    let lowest = model.supplies.iter().map(|(plus, _)| volts(plus)).fold(3.3, f64::min);
+    let lowest = model.supplies.iter().filter(|(plus, _)| roles.contains(plus)).map(|(plus, _)| volts(plus)).fold(3.3, f64::min);
     let (mut parts, mut pins, mut sources) = (Vec::new(), Vec::new(), vec![(PULL.to_owned(), lowest)]);
-    for (at, role) in model.roles.iter().enumerate() {
+    for (at, role) in roles.iter().enumerate() {
         if ["NC", "DNC", "RESV"].contains(role) {
             pins.push(PinSpec { number: (at + 1).to_string(), name: (*role).to_owned(), net: None });
             continue;
