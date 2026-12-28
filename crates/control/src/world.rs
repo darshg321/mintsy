@@ -2,6 +2,7 @@
 use crate::config::Usual;
 use crate::guest::Program;
 use crate::keeper::{Keeper, Memories};
+use crate::plugged::Wish;
 use crate::record::Probe;
 use crate::serial::{Terminal, Terminals};
 use board::{Fabric, Finding, Kind, Ns, PinId, SettingKind, Severity};
@@ -13,7 +14,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use usb::Computer;
-use usb::vhci::{Cables, Connection, Hub};
+use usb::vhci::{Cables, Connection};
 
 /// Which board, and what is different from its file.
 #[derive(Debug, Clone, Default)]
@@ -22,6 +23,8 @@ pub struct Plan {
     pub changes: Changes,
     /// The processors get no program.
     pub blank: bool,
+    /// Somebody did not want to wait for the copper of the layout: it takes part as soon as it has been worked out once.
+    pub skips_copper: bool,
 }
 
 /// Longest stretch between two looks at the outside world. Short enough for a responsive serial port.
@@ -47,8 +50,12 @@ pub struct World {
     pub cables: Option<Cables>,
     /// Why there are none although somebody wanted them.
     pub unconnected: Option<String>,
+    /// What the user has said about them for this board.
+    pub(crate) wish: Wish,
+    /// `exec` has the devices for its program, at least until this time.
+    pub(crate) lent: Option<Ns>,
     /// Serial ports that the cables have become, with their parts, and when they were last looked for.
-    files: Vec<(String, PathBuf)>,
+    pub(crate) files: Vec<(String, PathBuf)>,
     looked: Instant,
     /// The kernel or a chip had something to say at this time.
     last_use: Ns,
@@ -79,7 +86,7 @@ pub struct World {
     pub speed: Option<f64>,
     /// Somebody has chosen it for this board.
     pub speed_is_chosen: bool,
-    usual: Usual,
+    pub(crate) usual: Usual,
     /// The project it is kept in. A board that was only loaded to look at it has none.
     pub keeper: Option<Keeper>,
 }
@@ -114,7 +121,7 @@ impl World {
                 state.faults.push(fault);
             }
         }
-        let plan = Plan { path: keeper.project.board_file(), changes: Changes::default(), blank };
+        let plan = Plan { path: keeper.project.board_file(), changes: Changes::default(), blank, ..Plan::default() };
         let mut world = Self::start(plan, state, &Memories(keeper.project.memories()), true)?;
         keeper.adopt(&Changes::default(), &world.ways)?;
         keeper.notes.extend(Keeper::outdated(&keeper.project.harness()?));
@@ -125,7 +132,7 @@ impl World {
 
     fn start(mut plan: Plan, state: State, memories: &Memories, loads: bool) -> Result<Self, String> {
         plan.changes.faults.splice(0..0, state.faults);
-        let Built { loaded, ways, machine, computer } = build(&plan, memories, loads)?;
+        let Built { loaded, ways, machine, computer } = build(&mut plan, memories, loads)?;
         let mut world = Self {
             plan,
             ways,
@@ -134,6 +141,8 @@ impl World {
             computer,
             cables: None,
             unconnected: None,
+            wish: Wish::default(),
+            lent: None,
             files: Vec::new(),
             looked: Instant::now(),
             last_use: 0,
@@ -187,8 +196,8 @@ impl World {
         if usual.bounces != before.bounces {
             self.wear_usual();
         }
-        if usual.connects && !before.connects && self.cables.is_none() {
-            self.connect_if_possible();
+        if usual.connects != before.connects && self.wish == Wish::AsUsual {
+            if usual.connects { self.join() } else { self.leave() }
         }
     }
     fn wear_usual(&mut self) {
@@ -214,7 +223,7 @@ impl World {
     fn build_again(&mut self, mut plan: Plan, filled: &[String]) -> Result<(), String> {
         let mut memories = Memories(self.keeper.as_ref().map_or_default(|keeper| keeper.project.memories()));
         memories.0.retain(|part, _| !filled.contains(part));
-        let Built { loaded, ways, machine, computer } = build(&plan, &memories, true)?;
+        let Built { loaded, ways, machine, computer } = build(&mut plan, &memories, true)?;
         if let Some(keeper) = &mut self.keeper {
             for part in filled {
                 keeper.forget(part)?;
@@ -226,9 +235,8 @@ impl World {
         self.end_program("the board was switched on again from the start");
         (self.plan, self.loaded, self.ways, self.machine, self.computer) = (plan, loaded, ways, machine, computer);
         self.last_use = 0;
-        if self.cables.take().is_some() {
-            self.connect_if_possible(); // the devices of the new board
-        }
+        self.cables = None;
+        self.join(); // the devices of the new board
         self.due.clear();
         self.probes.clear();
         self.presses.clear();
@@ -271,6 +279,9 @@ impl World {
     /// Lets this much time pass at most, and returns how much it was.
     pub fn advance(&mut self, most: Ns) -> Ns {
         let start = self.now();
+        if self.lent.is_some_and(|until| start >= until) && !self.has_program() {
+            self.join();
+        }
         self.had_supply = self.had_supply || self.has_supply();
         // a program on this computer waits for each answer, so with cables the slices are shorter
         let mut end = start + most.min(if self.cables.is_some() || self.has_program() { USB_SLICE } else { SLICE });
@@ -291,7 +302,7 @@ impl World {
             // a processor that locked up does not stop the rest of the board
             self.trouble = self.machine.run_for(step.min(end - self.now())).err();
             self.computer.poll(&mut self.machine);
-            if self.cables.as_mut().is_some_and(|cables| cables.poll(&mut self.machine)) {
+            if self.attend_cables() {
                 self.last_use = self.now();
             }
         }
@@ -314,8 +325,8 @@ impl World {
     /// While no time passes the devices still have to answer this computer: whoever opens or closes a port of a paused board
     /// would otherwise wait in the kernel, where nothing can end it.
     pub fn attend(&mut self) {
-        if let Some(cables) = &mut self.cables {
-            cables.poll(&mut self.machine);
+        if self.cables.is_some() {
+            self.attend_cables();
             self.collect();
         }
     }
@@ -333,42 +344,6 @@ impl World {
             self.files = cables.connections().into_iter().filter(|c| c.plugged).flat_map(ports).collect();
         }
         self.terminals.collect(&mut self.computer, &self.files);
-    }
-
-    /// Plugs the USB devices of the board into this computer. Needs the setup that `setup usb` describes.
-    pub fn connect(&mut self) -> Result<(), String> {
-        if self.cables.is_some() {
-            return Ok(());
-        }
-        if self.has_program() {
-            return Err(format!("{} has the devices of the board; `exec stop` ends it", self.program_name()));
-        }
-        let hub = Hub::open()?;
-        let all: Vec<String> = self.loaded.spec.parts.iter().map(|part| part.reference.clone()).collect();
-        let cables = Cables::new(hub, &mut self.machine, all.iter().map(String::as_str));
-        let taken: Vec<String> = cables.connections().into_iter().map(|connection| connection.reference).collect();
-        if taken.is_empty() {
-            return Err("this board has no USB device that can be plugged into this computer".into());
-        }
-        // a chip that is only simulated as a serial port stays with the simulated computer
-        let others = all.iter().filter(|part| !taken.contains(part)).map(String::as_str);
-        self.computer = Computer::new(&mut self.machine, others);
-        let program = std::env::current_exe().map_err(|error| format!("this program: {error}"))?;
-        (self.cables, self.unconnected) = (Some(cables), None);
-        self.terminals = Terminals::with(program);
-        Ok(())
-    }
-    /// The same, or a word about why not in `unconnected`.
-    pub fn connect_if_possible(&mut self) {
-        self.unconnected = self.connect().err();
-    }
-    /// Pulls them out of this computer. The simulated one gets them.
-    pub fn disconnect(&mut self) {
-        if self.cables.take().is_some() {
-            let all = self.loaded.spec.parts.iter().map(|part| part.reference.as_str());
-            self.computer = Computer::new(&mut self.machine, all);
-            (self.files, self.terminals) = (Vec::new(), Terminals::default());
-        }
     }
 
     /// Closes or opens a push button.
@@ -417,7 +392,7 @@ impl World {
     }
     /// The USB devices that a computer sees now, in words.
     pub fn usb_devices(&self) -> Vec<String> {
-        if let Some(cables) = &self.cables {
+        if let Some(cables) = self.cables.as_ref().filter(|_| self.is_in_this_computer()) {
             return cables.connections().into_iter().filter(|c| c.plugged).map(|c| c.reference).collect();
         }
         let known = self.computer_now().devices().map(|(_, part, device)| format!("{part} {}", device.name));
@@ -583,7 +558,7 @@ struct Built {
     computer: Computer,
 }
 
-fn build(plan: &Plan, memories: &Memories, loads: bool) -> Result<Built, String> {
+fn build(plan: &mut Plan, memories: &Memories, loads: bool) -> Result<Built, String> {
     let mut loaded = load_with(&plan.path, Source::Schematic, &plan.changes).map_err(|error| format!("{error:#}"))?;
     let ways = loaded.programs.clone();
     if plan.blank && loads {
@@ -591,6 +566,22 @@ fn build(plan: &Plan, memories: &Memories, loads: bool) -> Result<Built, String>
     }
     memories.prepare(&mut loaded.spec, &mut loaded.programs, plan.blank);
     let mut machine = Machine::new(&loaded.spec, parts::model, &loaded.programs)?;
+    if let Some(work) = circuit::lay(&loaded, machine.board()) {
+        crate::progress::begin();
+        let goes_on = || !plan.skips_copper && !crate::progress::is_skipped();
+        let is_told = std::cell::Cell::new(false);
+        let is_done = work.wait(goes_on, |percent| {
+            is_told.set(true);
+            crate::progress::say(&format!("Working out the copper of the board, {percent} %"));
+        });
+        if is_told.get() {
+            crate::progress::say("");
+        }
+        if !is_done {
+            plan.skips_copper = true;
+            machine.board().lay(None);
+        }
+    }
     memories.fill(machine.board());
     if loads {
         usb::load_programs(&mut machine);
@@ -628,7 +619,7 @@ mod tests {
         let parts = [part("SW1"), part("SW2")].concat();
         std::fs::write(&file, format!("(export (version \"E\") (components {parts}) (nets {} {}))", net("/A", 1), net("GND", 2)))
             .unwrap();
-        let mut world = World::new(Plan { path: file.clone(), changes: Changes::default(), blank: false }).unwrap();
+        let mut world = World::new(Plan { path: file.clone(), changes: Changes::default(), ..Plan::default() }).unwrap();
         let bounces = |world: &mut World| ["SW1", "SW2"].map(|part| world.board().state(part)["bounce"] == true);
         assert_eq!((bounces(&mut world), world.speed), ([true, true], Some(1.0)));
         world.set("SW2", "bounce", json!(true)).unwrap(); // chosen for this board

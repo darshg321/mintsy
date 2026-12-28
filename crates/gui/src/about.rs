@@ -7,8 +7,9 @@ use eframe::egui;
 use egui::{Align, Frame, Layout, Margin, RichText, Ui, vec2};
 
 /// Said once and plainly, so that nobody takes silence for an answer.
-const NOT_TOLD: [&str; 4] = [
-    "Noise, transients, signal integrity and radio are not simulated.",
+const NOT_TOLD: [&str; 5] = [
+    "Radio links are not simulated. The noise that a board radiates is an estimate, good to about ten decibels.",
+    "Traces delay, ring and couple as their copper has it. Cases, shields and the insides of chips do not count.",
     "Temperatures are estimates, good to a factor of two.",
     "What a chip itself takes from its supply is not known for most parts; the power tool names them.",
     "A part says itself what is left out: click it.",

@@ -72,6 +72,13 @@ pub(crate) struct Running {
     next: u64,
 }
 
+impl Running {
+    /// Who sends it, and what.
+    pub fn sent(&self) -> (PinId, Clock) {
+        (self.sender, self.clock)
+    }
+}
+
 impl Core {
     /// The clock that another pin sends to this one.
     pub fn clock_at(&self, pin: PinId) -> Option<&Clock> {
@@ -166,6 +173,7 @@ impl Fabric {
             if pin == sender {
                 continue;
             }
+            let clock = clock.and_then(|clock| self.core.clock_as_heard(sender, pin, clock));
             if processor != NONE {
                 self.core.events[processor as usize].push(PinEvent::Clock { at: self.core.at, pin, clock });
             } else if self.core.part_info[part.0 as usize].powered {
@@ -187,7 +195,10 @@ impl Fabric {
     pub(crate) fn tell_clocks(&mut self, part: usize) {
         for at in 0..self.core.part_info[part].pins.len() {
             let pin = self.core.part_info[part].pins[at];
-            if let Some(clock) = self.core.clock_at(pin).copied() {
+            let signal = self.core.signal(pin);
+            let running = self.core.clocks.iter().find(|c| c.signal == signal && c.sender != pin);
+            let Some((sender, clock)) = running.map(|running| (running.sender, running.clock)) else { continue };
+            if let Some(clock) = self.core.clock_as_heard(sender, pin, clock) {
                 self.call(part, |part, ctx| part.on_clock(ctx, pin, Some(&clock)));
             }
         }

@@ -7,7 +7,8 @@
 #
 # usage: tools/release.sh FOLDER [COMMIT] [--profile PROFILE] [--version VERSION]
 #   COMMIT is what has been committed last, if none is given. The version stands in Cargo.toml; another one is only for tests of
-#   upgrades. The same commit gives the same files, to the bit.
+#   upgrades. The same commit gives the same files, if the programs of the
+#   examples are the same: those that a compiler makes are not in git (boards/*/build).
 set -eu
 out='' commit=HEAD profile=release version=''
 while [ $# -gt 0 ]; do
@@ -35,17 +36,22 @@ trap 'rm -rf "${work:?}"' EXIT
 mkdir "$work/boardsim" "$work/out"
 # with the time of now, or cargo would take an older commit for what it has compiled already
 git archive "$commit" | tar xmf - -C "$work/boardsim"
+# programs of the examples that are not in git; tools/package.sh says so if one is missing
+for program in boards/*/build/*.merged.bin; do
+    board=${program%/build/*}
+    [ ! -f "$program" ] || [ ! -f "$work/boardsim/$board/board.toml" ] || { mkdir -p "$work/boardsim/$board/build" && cp "$program" "$work/boardsim/$board/build/"; }
+done
 [ -z "$version" ] || sed -i "/^\[workspace.package\]/,/^$/s/^version = .*/version = \"$version\"/" "$work/boardsim/Cargo.toml"
 [ -z "$version" ] || version_changed=--offline
 version=$(sed -n '/^\[workspace.package\]/,/^$/s/^version = "\(.*\)"/\1/p' "$work/boardsim/Cargo.toml")
 moment=$(git log -1 --format=%ct "$commit")
 
 # The folders have the same names in there on every computer. Cargo wants to write beside its crates, but not to them.
-bwrap --ro-bind "$root" / --proc /proc --dev /dev --tmpfs /tmp --unshare-all --uid 0 --gid 0 --die-with-parent \
+nice -n 15 bwrap --ro-bind "$root" / --proc /proc --dev /dev --tmpfs /tmp --unshare-all --uid 0 --gid 0 --die-with-parent \
     --tmpfs /build --bind "$work/boardsim" /build/boardsim --bind "$cache" /build/cache --bind "$work/out" /build/out \
     --ro-bind "$rust" /build/rust --dir /build/cargo --ro-bind "$crates" /build/cargo/registry \
     --clearenv --setenv PATH /build/rust/bin:/usr/bin:/bin:/usr/sbin:/sbin --setenv HOME /build --setenv CARGO_HOME /build/cargo \
-    --setenv CARGO_NET_OFFLINE true --setenv CARGO_BUILD_JOBS "${CARGO_BUILD_JOBS:-4}" --setenv LC_ALL C.UTF-8 --setenv TZ UTC \
+    --setenv CARGO_NET_OFFLINE true --setenv CARGO_BUILD_JOBS "${CARGO_BUILD_JOBS:-3}" --setenv LC_ALL C.UTF-8 --setenv TZ UTC \
     --setenv SOURCE_DATE_EPOCH "$moment" --setenv BOARDSIM_CACHE /build/cache \
     --chdir /build/boardsim sh -eu tools/linux/make.sh "$profile" "$version" ${version_changed:-}
 mv "$work"/out/* "$out/"

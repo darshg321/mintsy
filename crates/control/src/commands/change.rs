@@ -165,7 +165,7 @@ mod tests {
             ..Plug::default()
         };
         let changes = Changes { plugs: BTreeMap::from([("BAT1".to_owned(), Some(battery))]), ..Changes::default() };
-        let mut world = World::new(Plan { path: file.clone(), changes, blank: false }).unwrap();
+        let mut world = World::new(Plan { path: file.clone(), changes, ..Plan::default() }).unwrap();
         std::fs::remove_file(&file).unwrap();
         world.advance(5_000_000);
         let near = ["SW1".to_owned()];

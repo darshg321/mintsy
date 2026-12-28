@@ -730,11 +730,14 @@ The owner, Dec 28: "once its done also make it easy to install on linux". The la
   the projects, which the user has put where they are.
 - **What is in it:** `boardsim`, `boardsim-gui`, the library with all modules ready built, the menu entry with icon and file type, shell completions, licences of
   everything used. The datasheets are not in it (size, copyright): `parts fetch` gets the one that is asked for.
-- **Virtual USB** is set up by the `.deb` (udev rule and module loading, the same text as `setup usb`); the archive prints it, as today. The installer says in one line what it allows.
+- **Virtual USB** works with the `.deb` for whoever sits at the computer, see "Other programs see a real board"; the archive prints the setup, as today.
 - **Own parts with code** need Rust; the sources of the interface come along, and `parts build` says what is missing.
 - **Old systems:** built against an old enough glibc (the one of Ubuntu 22.04), graphics through what the system has, X11 and Wayland.
 - **Updates:** a new version keeps projects and own parts; formats carry a version and are converted, with the old file kept.
-- Checked in clean containers or virtual machines of at least three distributions: install, open the example, run a board, remove.
+- Checked in clean virtual machines of five distributions: install, run a board, the app with Wayland and X11, USB, sleep, a newer version, remove.
+- How: `tools/release.sh` builds both in a closed-off Ubuntu 22.04 (`tools/build-root.sh`, `bwrap`, no root, no network), the same bytes for the same commit and programs of examples;
+  `tools/linux/` has what belongs to a desktop, `tools/linux/make.sh` puts it together, `tools/test-release.sh` tries it in `qemu`. The version stands in `Cargo.toml` only.
+  KiCad keeps its files: boardsim offers itself for `.kicad_pro`, but in an entry of its own (`run-in-boardsim.desktop`) that comes after KiCad's.
 - Nothing is uploaded or published without the owner's word.
 
 ### Datasheets
@@ -801,6 +804,16 @@ program can use them, a browser included. The kernel's own virtual USB port (`vh
 owner as root, which the program prints and never runs itself; afterwards it works as a normal user. `exec` stays for closed-off runs
 and for machines without the setup.
 
+- They come by themselves when the board runs (`control/src/plugged.rs`; setting `simulation.usb`, `load --no_usb`). What would act on the person at the computer by
+  itself stays out until `usb connect`: input devices, disks, network adapters (`usb/src/acts.rs`, by the classes in all its configurations, asked before the
+  kernel sees the device, and looked at again in everything that the kernel reads after a reset). The simulated computer has these meanwhile. Nothing is said when there is no device or no setup.
+- Before the computer sleeps they leave, because the driver of the port would keep it awake, and afterwards they come back. A watchdog on a thread of its own
+  (`usb/src/watchdog.rs`) closes the lines of a board that hangs; those of one that dies close by themselves.
+- The thread that answers the kernel must never wait for the kernel: no file of a device in `/dev` is opened there, and nothing in `/sys` is read that takes the lock of the
+  device (`uevent` does on some kernels, and then the USB of the whole computer stands still).
+- With the `.deb`, whoever sits at the computer needs no setup: polkit lets him start `/usr/lib/boardsim/plug-in` as root, twenty lines that load the driver and hand
+  it a socket, and udev gives him the devices (`uaccess`). Nobody has to be put into a group or to log in again. Over ssh the setup is needed.
+
 ### The app
 
 The owner, Dec 27: "get the existing work done as a rust gui app but keep online version in the plan for the future". So the main interface is a
@@ -826,6 +839,15 @@ How it is made (`crates/gui`): `link.rs` has all threads and calls to `control`;
 board as built (`Board`) and as it is (`Now`), `picture.rs` and `shape.rs` turn `kicad::draw` into triangles once, `paint.rs` moves them to the
 screen, `stage.rs` is the board with the mouse on it, `hands.rs` and `signs.rs` what can be touched. Files are touched in `shelf.rs`, `link.rs` and
 `sound.rs` only. `cargo run -p gui --example picture -- BOARD out.png 1366x768 key:F8` draws any state of it without a window.
+
+What the copper does is there for whoever asks, and out of sight until then. A problem with a waveform shows it below its words (`plot.rs` draws all curves). "Is it the layout?" over the problems runs `compare` and
+answers in one sentence. Signals has "Shape of an edge": what each pin and each neighbour of the net that was clicked gets. Radiation listens for half a second and shows the field with its uncertainty, the limits, and the strongest
+wires, which lead to their place on the board. Surroundings has static electricity and a transmitter. "Copper of the layout or ideal wires" is in the menu Board for this board and in the settings for all.
+
+A board that cannot show anything yet says so in one line over it, as KiCad does (`next.rs`): no power, no program, parts that the library lacks, each with a word that leads to where it is given. A board without a plug that the program
+knows gets a supply as on a bench (`tools/feed.rs`): two contacts and a voltage, guessed from the names of the nets.
+
+Large boards: `shape.rs` keeps every shape with fewer and fewer corners for farther away (none is off by more than a third of a pixel), lines thinner than a pixel as one row of corners, and tracks that go on from each other as one line.
 
 **Zed's looks, KiCad's ways** (the owner, Dec 28: "kind of like zed combined with kicad ... the aesthetic and intuitiveness of zed with the similar functionality
 style of kicad; stuff like settings menu for the app etc should also exist where things like zoom and theme etc would be changable"). Who knows KiCad finds his way without learning:
@@ -931,6 +953,50 @@ steps in their data sheets: 80 nH for a TLV757P, 160 µH for an XC6206, whose vo
 
 Not in it: coupling of more than about a third (the victim does not act back), dispersion, resonances of plane pairs, bond wires and packages beyond one inductance, shields and cases, antennas that are curved or drawn at several angles at once, chips with two
 radio pins and a balun, heat of several parts at once. Radiation is right within ten decibels at best.
+
+### The copper in the running circuit
+
+`board` runs the circuit and knows no layout, `physics` knows copper and no circuit; `crates/circuit` makes the one for the other. `circuit::lay(&loaded, fabric)` gives the
+fabric a `board::Copper`, worked out on a thread of its own and kept in `~/.cache/boardsim/copper` (by a hash of the board file, the parts and what feeds the supplies). Without a layout, or with
+`physics = "ideal"` under `[board]`, wires are ideal and none of this costs anything.
+
+- **Edges** (`wires.rs`). Who drives a wire, how strongly, and whether it was driven or let go decides what arrives. That is asked once and kept (`Way`): for each listening pin the delay and the further changes, for each
+  neighbour what it sees while its wire rests low or high, held by an output or by a resistor only. A wire where nobody could tell the difference costs one comparison per edge (`Net::calm`). Up to 5 ns
+  an edge is told at once with its own time stamp; later ones come by a timer, and are forgotten if the wire goes back before.
+- **An input** switches in the middle between its two limits with 0.2 V of hysteresis and does not see pulses under 1 ns (`copper::Input`). That is a usual chip, not the worst one of the data sheet.
+- **Transfers in one piece** (`transfer.rs`). For each kind (pins, clock, mode, data lines) the clock is played through the wires once. The result says which bit is on the wire at each clock that the chip sees, and which of the
+  chip's bits the master takes. If that is not one for one, bytes are put together from it: a clock that rings gives the chip a byte for every eight clocks it sees. UART characters and I2C bytes: ones (or zeros)
+  that come later than the middle of a bit are lost. Clocks that run by themselves arrive with the number of periods that a listener sees.
+- **Supplies** (`rails.rs`). A supply net is a linear network of regulator, capacitors as mounted, copper, and chips with their die. It is on top of the solver, which has the voltages at rest. When a chip takes another current
+  it is advanced, and if no chip can come near its limit that was all. Otherwise the dip is shown to `rail_ok` (power on or off), `Fabric::volts` and `Fabric::lowest_volts` (for processors, which look at their supply every half millisecond), at the
+  moment it is deepest and until it is over; never to the solver. A chip's current changes within 0.1 µs. `Fabric::volts_now` is what a converter samples: with every dip and the ripple of switching regulators.
+- **Ground bounce** (`bounce.rs`): counted only for chips whose outputs together could lift their ground by half a volt.
+- **Radiation** (`noise.rs`). Edges are counted per wire and kind of transfer. `Fabric::spectrum` makes a spectrum of them when somebody asks: waveform of the edge, loop of the wire, and the cables that are plugged in, in dBµV/m at 3 m with its range.
+- **The scope** (`probe.rs`) shows an edge as it arrives at a listening pin, to the nanosecond, when the board has its copper.
+- **From outside** (`shock.rs`). A field that wires and cables pick up, and discharges into contacts, which reach the chips on the wire and, by coupling, its neighbours.
+
+The first start of a board takes some seconds and says how far it is (`circuit::Work`, `control::progress`); `--physics ideal` leaves the copper out for one run, and `check` never waits for it. What is kept on
+disk is read back before its first use too, so a result never depends on where it came from. When a formula changes, `store::VERSION` counts up. Without threads (in a browser) wires stay ideal until somebody
+puts `Circuit::signals` in.
+
+`boards/long-clock` is the example: an ESP32-S3 reads a flash chip over a clock line of 33 cm, which works with ideal wires, fails really, and works with 100 Ω behind the processor.
+
+Commands: `physics [real|ideal]`, `compare` (what goes wrong only ideally, only really), `edge NET`, `spectrum`, `strike NET`, `field`. Findings of it are of the kinds `signal`, `power` and `limits`, with the waveform as evidence (`Evidence::curve`). `cargo run -p e2e --example compare -- boards/x`
+runs a board with and without copper and shows what only one of them finds.
+
+What a pin is like is asked from the entry first; usual values with their source are in `circuit::figures`. All are optional figures under `[rules]`:
+
+| Figure | Meaning | Without it |
+|---|---|---|
+| `pin_pf` | capacitance of an input | 5 pF, plug-ins 12 pF with their wire |
+| `rise_ns` | an output's edge from 0 to 100 % without load | processors 3 ns, chips with a clock limit 0.15 of its period, at most 10 ns, logic 0.6 ns |
+| `setup_ns`, `valid_ns` | data before the clock, clock to output of a bus | 0.2 and 0.35 of the shortest period |
+| `die_nf`, `pin_nh` | capacitance behind the supply pins, inductance of a ground pin | 10 nF processors, 1 nF others; by package |
+| `source_nh` | output of a regulator as an inductance above its bandwidth | 300 nH for LDOs, 1000 nH for converters |
+| `switching_hz`, `coil_uh` | converter | 1 MHz, 2.2 µH or the value of the coil |
+| `cable_m` | cable of a plug-in | 1 m for USB and monitors, else 0.1 m |
+
+Not in it: traces on different layers do not couple; where more than about a third couples, the neighbour gets some tenths too much; USB data, I2S and PDM are not checked and not in the spectrum; inrush when the board is switched on; heat.
 
 ## Fourth stage: any board, anywhere
 

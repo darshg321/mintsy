@@ -147,9 +147,9 @@ impl Soc {
     }
 
     /// Voltage at a pad for the converters, `None` when it floats.
-    pub(crate) fn gpio_volts(&self, pad: usize) -> Option<f64> {
+    pub(crate) fn gpio_volts(&mut self, pad: usize) -> Option<f64> {
         if self.gpio.soldered >> pad & 1 != 0 {
-            return self.gpio.pin(pad).and_then(|pin| self.fabric.volts(pin));
+            return self.gpio.pin(pad).and_then(|pin| self.fabric.volts_now(pin));
         }
         if let Pad::Drives(volts, _) = self.gpio.applied[pad] { Some(volts) } else { None }
     }

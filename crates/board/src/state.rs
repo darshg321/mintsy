@@ -5,8 +5,10 @@ use crate::ears::Ear;
 use crate::paths::{Join, Paths};
 use crate::play::Play;
 use crate::probe::Probes;
-use crate::solver::{Drive, Lists, NONE, Solver};
+use crate::solver::{Drive, Lists, Mover, NONE, Solver};
 use crate::trace::{Trace, TraceEvent};
+use crate::transfer::Timing;
+use crate::wires::Wires;
 use crate::{
     Finding, Kind, Level, NetId, Ns, PartId, PinEvent, PinId, SerialByte, Severity, Sound, Story, Stream, UsbPacket, VideoSignal,
     Wave,
@@ -51,6 +53,8 @@ pub(crate) struct Net {
     pub left_alone: bool,
     /// An oscilloscope has a probe on it.
     pub probed: bool,
+    /// Whose edges arrive here as if the wire were ideal: a pin that lets go, and one that drives. See `wires.rs`.
+    pub calm: [Mover; 2],
 }
 
 pub(crate) struct Pin {
@@ -73,6 +77,8 @@ pub(crate) struct Pin {
     pub processor: u32,
     /// The part wants to hear about the voltage, not only about the level.
     pub watched: bool,
+    /// The last edge has not arrived yet: it still sees `last_level`.
+    pub late: bool,
 }
 
 /// The parts of a pin that are only read on slow paths.
@@ -92,6 +98,8 @@ pub(crate) struct PinInfo {
     pub survives: Option<(f64, f64)>,
     /// The net it belongs to, while the plug-in it is a contact of is pulled out.
     pub home: u32,
+    /// Seconds its output needs from 0 to 100 %, 0 when nobody said.
+    pub rise: f64,
 }
 
 impl PinInfo {
@@ -119,6 +127,7 @@ pub(crate) struct PartInfo {
     /// And it has lost it again.
     pub lost: bool,
     pub electrical: bool,
+    pub timing: Timing,
 }
 
 #[derive(Clone, Copy)]
@@ -186,6 +195,7 @@ pub(crate) struct Core {
     pub plays: Vec<Play>,
     pub trace: Trace,
     pub probes: Probes,
+    pub wires: Wires,
 }
 
 pub(crate) fn level_at(volts: f64, vil_max: f64, vih_min: f64) -> Level {
@@ -257,6 +267,7 @@ impl Core {
             plays: Vec::new(),
             trace: Trace::default(),
             probes: Probes::default(),
+            wires: Wires::default(),
         }
     }
 
@@ -296,6 +307,9 @@ impl Core {
     }
     pub fn level(&self, pin: PinId) -> Level {
         let pin = &self.pins[pin.0 as usize];
+        if pin.late {
+            return pin.last_level;
+        }
         let volts = self.solver.volts.get(pin.net as usize).copied().unwrap_or(f64::NAN);
         level_at(volts, pin.vil_max, pin.vih_min)
     }
@@ -332,7 +346,7 @@ impl Core {
     }
     pub fn rail_ok(&self, rail: &Rail) -> bool {
         let (Some(supply), Some(ground)) = (self.volts(rail.supply), self.volts(rail.ground)) else { return false };
-        (rail.min..=rail.max).contains(&(supply - ground))
+        (rail.min..=rail.max).contains(&(supply + self.dip(rail.supply) - ground))
     }
 
     // ---- actions -------------------------------------------------------------------------------------------
@@ -348,6 +362,9 @@ impl Core {
         self.solver.set_drive(pin.0 as usize, Drive::default())
     }
     pub fn load(&mut self, pin: PinId, amps: f64) {
+        if self.wires.is_on() {
+            self.rail_load(pin, amps.max(0.0));
+        }
         let load = self.volts(pin).map_or(0.0, |v| amps.max(0.0) / v.abs().max(0.5));
         let drive = Drive { load, ..self.solver.drives[pin.0 as usize] };
         self.solver.set_drive(pin.0 as usize, drive);

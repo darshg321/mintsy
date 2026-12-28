@@ -27,6 +27,9 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
     let sum = sum.cloned().unwrap_or_default();
     let mut to = None;
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        if super::feed::is_needed(now) {
+            super::feed::show(app, ui, board);
+        }
         let count = ((ui.available_width() / COLUMN) as usize).clamp(1, 3);
         ui.spacing_mut().item_spacing.x = 28.0;
         ui.columns(count, |columns| {

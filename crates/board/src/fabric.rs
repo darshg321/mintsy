@@ -4,12 +4,15 @@ use crate::ears::EAR_TIMERS;
 use crate::part::{Ctx, Part};
 use crate::paths::{Carries, Join, Paths, joins_by_itself};
 use crate::play::PLAY_TIMERS;
+use crate::rails::RAIL_TIMERS;
 use crate::settle::Waiting;
-use crate::solver::{Drive, Edge, Lists, NONE};
+use crate::solver::{Drive, Edge, Lists, Mover, NONE};
 use crate::sound::{Ears, I2sLink, PdmLink};
 use crate::state::{Command, Core, Net, PartInfo, Pin, PinInfo};
 use crate::trace::TraceEvent;
+use crate::transfer::Timing;
 use crate::unrest::Unrest;
+use crate::wires::WIRE_TIMERS;
 use crate::{
     BoardSpec, Finding, Kind, Level, NetId, Ns, PartId, PartSpec, PinId, Screen, SerialByte, SerialPort, Setting, Severity,
     Sound, Story, Stream, UsbFunction, Wave,
@@ -76,6 +79,8 @@ pub struct Fabric {
     pub(crate) i2c_data: Vec<(PinId, PinId)>,
     /// Bits per second by the master's SCL pin.
     pub(crate) i2c_rates: Vec<(PinId, u32)>,
+    /// Buses whose lines rise too slowly for their speed, by the master's SCL pin.
+    pub(crate) i2c_slow: Vec<PinId>,
     /// Clock signal of the SPI byte that is being played as edges, `NONE` otherwise. The chips on it have heard the byte.
     pub(crate) expanding: u32,
     /// Chips that sent SPI bytes which were played as edges, and when the last edge is due. See `after_spi`.
@@ -128,6 +133,7 @@ impl Fabric {
             ears: Vec::new(),
             i2c_data: Vec::new(),
             i2c_rates: Vec::new(),
+            i2c_slow: Vec::new(),
             expanding: NONE,
             spi_free: Vec::new(),
             waves: vec![Vec::new(); nets],
@@ -153,6 +159,7 @@ impl Fabric {
                 watched: false,
                 left_alone: false,
                 probed: false,
+                calm: [Mover::default(); 2],
             })
             .collect();
         let mut parts = Vec::new();
@@ -184,6 +191,7 @@ impl Fabric {
                     ear: NONE,
                     processor,
                     watched: false,
+                    late: false,
                 });
                 core.pin_info.push(PinInfo {
                     number: pin.number.clone(),
@@ -195,6 +203,7 @@ impl Fabric {
                     takes_stream: false,
                     survives: None,
                     home: NONE,
+                    rise: 0.0,
                 });
             }
             let net_of =
@@ -248,6 +257,7 @@ impl Fabric {
                 ran: false,
                 lost: false,
                 electrical: model.as_ref().is_some_and(|m| m.is_electrical()),
+                timing: Timing::of(&part.params),
             });
             if !part.gives.is_empty() {
                 let pads = part.pins.iter().zip(&core.part_info[id.0 as usize].pins);
@@ -396,6 +406,8 @@ impl Fabric {
                 CLOCK_TIMERS => self.clock_edge(token),
                 EAR_TIMERS => self.ear_due(token as usize),
                 PLAY_TIMERS => self.play_due(PinId(token)),
+                WIRE_TIMERS => self.late_due(PinId(token)),
+                RAIL_TIMERS => self.rail_due(token),
                 _ => self.call(part.0 as usize, |p, ctx| p.on_timer(ctx, token)),
             }
             self.settle();
@@ -506,8 +518,9 @@ impl Fabric {
     pub fn level(&self, pin: PinId) -> Level {
         self.core.level(pin)
     }
+    /// With what the supply lacks at this pin for the moment.
     pub fn volts(&self, pin: PinId) -> Option<f64> {
-        self.core.volts(pin)
+        self.core.volts(pin).map(|volts| volts + self.core.dip(pin))
     }
 
     // ---- lookups -----------------------------------------------------------------------------------------
@@ -538,6 +551,15 @@ impl Fabric {
     pub fn net_of(&self, pin: PinId) -> Option<NetId> {
         let net = self.core.net(pin);
         (net != NONE).then_some(NetId(net))
+    }
+    /// A processor or a part with a model is on the signal of this pin, so that something can move it or hear it.
+    pub fn is_used(&self, pin: PinId) -> bool {
+        !self.core.paths.signal_pins.range(self.core.signal(pin)).is_empty()
+    }
+    /// The signal a pin is part of: one net for all that are joined by small resistors. `None` for supplies and open pins.
+    pub fn signal_of(&self, pin: PinId) -> Option<NetId> {
+        let signal = self.core.signal(pin);
+        (signal != NONE).then_some(NetId(signal))
     }
     /// How a person would point at a pin: "U2 pin 13 (SCLK)".
     pub fn pin_label(&self, pin: PinId) -> String {

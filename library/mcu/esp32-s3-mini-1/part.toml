@@ -67,6 +67,7 @@ GPIO48 = ["IO48", "IO48/*", "GPIO48/*", "SPICLK_N"]
 [rules]
 current_ma = { value = [[40, 13.2, 16.2, 18.7], [80, 22.0, 28.4, 33.1], [160, 27.6, 39.9, 49.6], [240, 32.9, 51.2, 66.2]], page = 29, source = "table 6-6, column Typ1 (peripheral clocks off): MHz, then mA with both cores in WAITI, one and both running 32-bit instructions", quote = ["WAITI (Dual core in idle state) 13.2 18.8", "40 Dual core running 32-bit data access instructions 18.7 24.4", "WAITI 32.9 47.6", "240 Dual core running 32-bit data access instructions 66.2 81.3"], derived = "the rows of the table for 40, 80, 160 and 240 MHz" }
 radio_ma = { value = 95, page = 28, source = "table 6-4, receiving, peak", quote = "802.11b/g/n, HT20 95" }
+transmit_ma = { value = 355, page = 28, source = "table 6-4, transmitting, peak", quote = "802.11b, 1 Mbps, @20.5 dBm 355" }
 sleep_ua = { value = [240, 8, 1], page = 30, source = "table 6-7, typical: light sleep, deep sleep with RTC memory and peripherals, EN low", quote = ["Light-sleep1 VDD_SPI and Wi-Fi are powered down, and all GPIOs are high-impedance. 240", "RTC memory and RTC peripherals are powered up. 8", "Power off EN is set to low level. The chip is shut down. 1"] }
 supply = { value = [3.0, 3.6], page = 27, source = "table 6-2", quote = "VDD33 Power supply voltage 3.0 3.3 3.6 V" }
 flash_mb = { value = 8, page = 3, source = "table 1-1, variant N8, when the part number names none", quote = "ESP32-S3-MINI-1-N8 8 MB (Quad SPI) -" }

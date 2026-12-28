@@ -8,7 +8,7 @@ use crate::layers::{Kind, Layers, Picks, Shown};
 use crate::link::Link;
 use crate::live::{Board, Lamp, Now, Problem, Weight};
 use crate::menus;
-use crate::paint::{LEGIBLE, Look, Painted, Place};
+use crate::paint::{LEGIBLE, Look, Painted, Place, add_alone};
 use crate::picture::Under;
 use crate::plan::{self, Stand};
 use crate::ruler::{self, Ruler};
@@ -22,6 +22,7 @@ use egui::epaint::Mesh;
 use egui::{Color32, CursorIcon, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2, pos2, vec2};
 
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 /// Something that can be chosen. By name, because the board may be built again.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,6 +124,8 @@ pub enum Done {
     Tell(&'static str, Value),
     /// A net for the recorder.
     Record(String),
+    /// What the pins on a net see when it moves.
+    Edge(String),
     /// A net that is to be joined with another one.
     Join(String),
     Hold(String),
@@ -190,14 +193,14 @@ impl Stage {
             layers: self.layers.clone(),
         };
         self.painted.update(look, scene.board);
-        painter.add(Shape::Mesh(self.painted.under.clone()));
+        add_alone(&painter, &self.painted.under);
         if self.layers.is_on(Kind::Plugs) {
             self.signs.lines_below(&painter, &place, &self.stands, scene);
         }
         if self.layers.is_on(Kind::Parts) {
             self.bodies(&painter, scene, pixel);
         }
-        painter.add(Shape::Mesh(self.painted.over.clone()));
+        add_alone(&painter, &self.painted.over);
         self.edges(&painter, scene, c);
         if self.layers.is_on(Kind::Light) {
             self.lamps(&painter, scene);
@@ -298,7 +301,7 @@ impl Stage {
                 continue;
             }
             let points: Vec<Pos2> = part.body.iter().map(|corner| place.to_screen(*corner)).collect();
-            let is_missing = scene.board.missing.iter().any(|lack| lack.parts.contains(&part.name));
+            let is_missing = scene.board.lacks.contains(&part.name);
             let is_there = scene.board.part(&part.name).is_some();
             let dead = is_off || scene.now.is_dead(&part.name);
             let fill = if is_missing || !is_there {
@@ -324,13 +327,17 @@ impl Stage {
     /// Lines around parts with a problem and the chosen one, over everything that belongs to them.
     fn edges(&self, painter: &Painter, scene: &Scene, c: &Colours) {
         let Some(place) = self.view.place else { return };
-        for part in scene.board.picture.parts.iter().filter(|part| part.back == self.back) {
-            let is_chosen = matches!(scene.chosen, Some(Thing::Part { name, .. }) if *name == part.name);
-            let edge = match worst_at(scene.now, &part.name) {
-                _ if is_chosen => Stroke::new(2.0, scene.coat.pick),
-                Some(weight) => Stroke::new(1.5, if weight == Weight::Error { c.error } else { c.warning }),
-                None => continue,
-            };
+        let picture = &scene.board.picture;
+        let chosen = if let Some(Thing::Part { name, .. }) = scene.chosen { picture.find(name) } else { None };
+        let with_problem = self.troubled(scene).into_iter().filter(|(part, _)| Some(*part) != chosen);
+        let problems = with_problem
+            .map(|(part, weight)| (part, Stroke::new(1.5, if weight == Weight::Error { c.error } else { c.warning })));
+        let chosen = chosen.map(|part| (part, Stroke::new(2.0, scene.coat.pick)));
+        for (part, edge) in problems.chain(chosen) {
+            let part = &picture.parts[part];
+            if part.back != self.back {
+                continue; // the chosen one may be on the other side
+            }
             painter.add(Shape::closed_line(part.body.iter().map(|corner| place.to_screen(*corner)).collect(), edge));
         }
     }
@@ -406,11 +413,25 @@ impl Stage {
         }
     }
 
+    /// Parts on this side with a problem, by their place in the picture, and how bad the worst is.
+    fn troubled(&self, scene: &Scene) -> BTreeMap<usize, Weight> {
+        let picture = &scene.board.picture;
+        let mut found = BTreeMap::new();
+        for problem in scene.now.serious() {
+            let parts = problem.parts.iter().filter_map(|name| picture.find(name));
+            for part in parts.filter(|part| picture.parts[*part].back == self.back) {
+                let worst = found.entry(part).or_insert(problem.weight);
+                *worst = problem.weight.max(*worst);
+            }
+        }
+        found
+    }
+
     /// A mark at every part with a problem, which says what it is.
     fn marks(&self, ui: &mut Ui, scene: &Scene, c: &Colours, done: &mut Vec<Done>) {
         let Some(place) = self.view.place else { return };
-        for part in scene.board.picture.parts.iter().filter(|part| part.back == self.back) {
-            let Some(worst) = worst_at(scene.now, &part.name) else { continue };
+        for (part, worst) in self.troubled(scene) {
+            let part = &scene.board.picture.parts[part];
             let own = place.rect(part.bounds);
             let at = own.right_top();
             if !ui.clip_rect().contains(at) {

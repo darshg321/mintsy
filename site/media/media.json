@@ -63,6 +63,14 @@
   520,
   560
  ],
+ "layout": [
+  1240,
+  775
+ ],
+ "layout-light": [
+  1240,
+  775
+ ],
  "measure": [
   1240,
   775
@@ -78,6 +86,14 @@
  "measure-phone-light": [
   560,
   640
+ ],
+ "radiation": [
+  1240,
+  775
+ ],
+ "radiation-light": [
+  1240,
+  775
  ],
  "review": [
   1240,

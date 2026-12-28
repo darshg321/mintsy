@@ -686,6 +686,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "circuit"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kicad",
+ "linked",
+ "physics",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "clipboard-win"
 version = "5.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -734,6 +746,7 @@ name = "control"
 version = "0.1.0"
 dependencies = [
  "board",
+ "circuit",
  "host",
  "kicad",
  "library",
@@ -741,6 +754,7 @@ dependencies = [
  "loader",
  "machine",
  "parts",
+ "physics",
  "png",
  "project",
  "review",
@@ -929,6 +943,7 @@ name = "e2e"
 version = "0.1.0"
 dependencies = [
  "board",
+ "circuit",
  "control",
  "kicad",
  "library",

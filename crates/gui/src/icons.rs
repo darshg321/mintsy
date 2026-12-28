@@ -28,6 +28,8 @@ pub enum Icon {
     Larger,
     Open,
     Shut,
+    More,
+    Computer,
 }
 
 pub fn draw(painter: &egui::Painter, field: Rect, icon: Icon, colour: Color32) {
@@ -51,6 +53,16 @@ pub fn draw(painter: &egui::Painter, field: Rect, icon: Icon, colour: Color32) {
     };
     match icon {
         Icon::Run => area(&[(5.0, 3.0), (13.0, 8.0), (5.0, 13.0)]),
+        Icon::Computer => {
+            painter.rect_stroke(Rect::from_min_max(at(2.0, 3.0), at(14.0, 11.0)), 1.2 * scale, pen, StrokeKind::Middle);
+            line(&[(8.0, 11.0), (8.0, 13.5)]);
+            line(&[(5.0, 13.5), (11.0, 13.5)]);
+        }
+        Icon::More => {
+            for x in [3.5, 8.0, 12.5] {
+                painter.circle_filled(at(x, 8.0), 1.2 * scale, colour);
+            }
+        }
         Icon::Pause => {
             area(&[(4.5, 3.5), (7.0, 3.5), (7.0, 12.5), (4.5, 12.5)]);
             area(&[(9.5, 3.5), (12.0, 3.5), (12.0, 12.5), (9.5, 12.5)]);

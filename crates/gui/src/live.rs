@@ -4,7 +4,7 @@ use crate::schematic::Drawn;
 use board::{BoardSpec, Ns, PartSpec, PinSpec, Screen};
 use control::{Live, Terminal};
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -29,12 +29,16 @@ pub struct Board {
     pub roughly: Vec<Lack>,
     /// "97 of 97"
     pub simulated: String,
+    /// The copper of its layout is part of the circuit, so edges take time and wires radiate.
+    pub laid: bool,
     /// The folder of its project. A board that is only looked at has none.
     pub project: Option<PathBuf>,
     /// How it was looked at the last time, from its `view.toml`.
     pub view: Map<String, Value>,
     /// The file that each processor runs.
     pub programs: BTreeMap<String, String>,
+    /// Parts that the library does not have.
+    pub(crate) lacks: HashSet<String>,
     pub(crate) parts: HashMap<String, usize>,
     pub(crate) nets: HashMap<String, usize>,
     /// Pins on each net: places in `spec.parts` and in its pins.
@@ -139,9 +143,12 @@ impl Board {
             let list = about["library_lacks"][of].as_array().into_iter().flatten();
             list.map(|lack| Lack { parts: texts(&lack["parts"]), value: text(&lack["value"]), why: text(&lack["why"]) }).collect()
         };
+        let missing: Vec<Lack> = lacks("missing");
         Self {
             name: name.to_owned(),
+            lacks: missing.iter().flat_map(|lack| lack.parts.iter().cloned()).collect(),
             generation: live.generation,
+            laid: live.laid,
             pads,
             copper,
             pins,
@@ -151,7 +158,7 @@ impl Board {
             supplies: texts(&about["supplies"]).iter().filter_map(|net| nets.get(net)).copied().collect(),
             project: about["project"]["folder"].as_str().map(PathBuf::from),
             view: about["view"].as_object().cloned().unwrap_or_default(),
-            missing: lacks("missing"),
+            missing,
             roughly: lacks("roughly"),
             simulated: text(&about["simulated"]["parts"]),
             programs: about["programs"]
@@ -242,12 +249,18 @@ fn read_plug(value: &Value) -> Plug {
 /// What changes while the board runs.
 #[derive(Debug, Clone, Default)]
 pub struct Now {
+    /// Its USB devices are in this computer, where every program finds them.
+    pub in_computer: bool,
+    /// Why nothing of this board can be saved.
+    pub unsaved: Option<String>,
     pub ns: Ns,
     pub running: bool,
     /// Simulated per real time that is aimed at; `None` is as fast as possible.
     pub speed: Option<f64>,
     pub ratio: f64,
     pub trouble: Option<String>,
+    /// USB devices that wait outside of this computer, in one sentence.
+    pub kept_out: Option<String>,
     /// By net, to a millivolt. `None`: nothing holds it.
     pub volts: Vec<Option<f32>>,
     pub problems: Vec<Problem>,
@@ -261,7 +274,7 @@ pub struct Now {
 }
 
 /// A finding, as the board reports it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Problem {
     /// One of the kinds of findings, like "power".
     pub kind: String,
@@ -271,10 +284,30 @@ pub struct Problem {
     pub nets: Vec<String>,
     /// What was measured where.
     pub evidence: Vec<(String, String)>,
+    pub courses: Vec<Course>,
     /// Place in the list of the one that explains it.
     pub cause: Option<usize>,
     /// Somebody has looked at it and does not want it counted for this board. It is still shown, as ignored.
     pub ignored: bool,
+}
+/// A voltage over time.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Course {
+    /// The pin that sees it.
+    pub at: String,
+    pub step_ns: f64,
+    pub volts: Vec<f32>,
+}
+impl Lack {
+    /// What it is and why it is not there, without saying the value twice: "1N4004 (Diode:1N4004)".
+    pub fn says(&self) -> String {
+        let after = self.why.strip_prefix("no model for ").and_then(|why| why.strip_prefix(&self.value));
+        match after {
+            _ if self.why.is_empty() => self.value.clone(),
+            Some(after) => format!("{}{after}", self.value),
+            None => format!("{}. {}", self.value, crate::glance::sentence(&self.why)),
+        }
+    }
 }
 impl Problem {
     /// The same problem as before, though what was measured may be different by now.
@@ -352,6 +385,8 @@ impl Now {
             && self.volts == other.volts
             && self.problems == other.problems
             && self.trouble == other.trouble
+            && self.unsaved == other.unsaved
+            && (self.in_computer, &self.kept_out) == (other.in_computer, &other.kept_out)
             && self.lamps == other.lamps
             && ports(self) == ports(other)
             && screens(self) == screens(other)
@@ -392,6 +427,9 @@ impl Watcher {
             speed: live.speed,
             ratio: live.ratio,
             trouble: live.trouble.clone(),
+            unsaved: live.unsaved.clone(),
+            in_computer: live.in_computer,
+            kept_out: live.kept_out.clone(),
             volts: live.spec.nets.iter().map(volts).collect(),
             problems: live.describe["findings"].as_array().into_iter().flatten().map(|finding| self.problem(finding)).collect(),
             lamps: self.lamps(live.now, &parts),
@@ -443,6 +481,11 @@ fn lamps_in<'a>(state: &'a Value, found: &mut Vec<&'a Value>) {
     }
 }
 
+fn course(curve: &Value) -> Option<Course> {
+    let volts: Vec<f32> = curve["volts"].as_array()?.iter().map(|volts| volts.as_f64().unwrap_or(0.0) as f32).collect();
+    let step_ns = curve["step_ns"].as_f64().filter(|step| *step > 0.0)?;
+    (volts.len() > 1).then(|| Course { at: text(&curve["at"]), step_ns, volts })
+}
 fn problem(finding: &Value) -> Problem {
     let weight = match finding["severity"].as_str() {
         Some("error") => Weight::Error,
@@ -453,9 +496,10 @@ fn problem(finding: &Value) -> Problem {
     Problem {
         kind: text(&finding["kind"]),
         weight,
-        message: text(&finding["message"]),
+        message: crate::glance::sentence(&text(&finding["message"])),
         parts: texts(&finding["parts"]),
         nets: texts(&finding["nets"]),
+        courses: evidence.clone().filter_map(|e| course(&e["curve"])).collect(),
         evidence: evidence.map(|e| (text(&e["what"]), text(&e["shows"]))).collect(),
         ignored: false,
         cause: finding["cause"].as_u64().and_then(|cause| usize::try_from(cause).ok()),
@@ -474,6 +518,14 @@ mod tests {
             "findings": [{ "severity": "warning", "message": "m", "parts": ["D1"], "evidence": [{ "what": "A", "shows": "3.3 V" }], "cause": null }],
         });
         Live { now, spec: Arc::new(spec), describe, running: true, ..Live::default() }
+    }
+
+    #[test]
+    fn a_missing_part_is_named_once() {
+        let lack = |value: &str, why: &str| Lack { parts: Vec::new(), value: value.into(), why: why.into() }.says();
+        assert_eq!(lack("1N4004", "no model for 1N4004 (D:1N4004)"), "1N4004 (D:1N4004)");
+        assert_eq!(lack("LM317", "its model has to be built"), "LM317. Its model has to be built");
+        assert_eq!(lack("X", ""), "X");
     }
 
     #[test]

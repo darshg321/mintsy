@@ -63,7 +63,7 @@ fn a_board_in_the_background() {
         json(&words.iter().map(String::as_str).collect::<Vec<_>>())
     };
 
-    let loaded = json(&["load", demo, "--name", &name, "--paused", "--temporary", "--json"]);
+    let loaded = json(&["load", demo, "--name", &name, "--paused", "--no_usb", "--temporary", "--json"]);
     assert_eq!(
         (loaded["name"].as_str(), &loaded["library_lacks"]["missing"][0]["value"]),
         (Some(name.as_str()), &"XY1234".into())
@@ -77,7 +77,7 @@ fn a_board_in_the_background() {
     assert!(page.starts_with("http://"), "{page}");
 
     // a second one of the same name gets a number, and ends like the first
-    let second = json(&["load", demo, "--name", &name, "--paused", "--temporary", "--json"]);
+    let second = json(&["load", demo, "--name", &name, "--paused", "--no_usb", "--temporary", "--json"]);
     let other = second["name"].as_str().unwrap().to_owned();
     assert_eq!(other, format!("{name}-2"));
     for board in [&name, &other] {
@@ -107,7 +107,7 @@ fn check_judges_with_its_exit_code() {
 fn ctrl_c_ends_a_board_in_order() {
     let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/demo/demo.net");
     for (signal, name) in [("INT", "test-ctrl-c"), ("TERM", "test-kill")] {
-        let words = ["run", demo.to_str().unwrap(), "--name", name, "--temporary"];
+        let words = ["run", demo.to_str().unwrap(), "--name", name, "--temporary", "--no_usb"];
         let mut board = program(&words).stdout(Stdio::null()).spawn().unwrap();
         let (socket, start) = (sessions().join(format!("{name}.sock")), Instant::now());
         let wait = || {
@@ -175,7 +175,10 @@ fn one_project_one_session() {
     );
 
     let load = || {
-        program(&["load", demo, "--project", place, "--paused", "--json"]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
+        program(&["load", demo, "--project", place, "--paused", "--no_usb", "--json"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
     };
     let both = [load().unwrap(), load().unwrap()].map(|child| child.wait_with_output().unwrap());
     let answers = both.map(|output| {
@@ -207,7 +210,7 @@ fn one_project_one_session() {
         assert!(start.elapsed() < Duration::from_secs(60));
         std::thread::sleep(Duration::from_millis(5));
     }
-    let again = json(&["load", demo, "--paused", "--json"]);
+    let again = json(&["load", demo, "--paused", "--no_usb", "--json"]);
     assert_eq!((&again["faults"][0], &again["plugs"]["PC1"]), (&"value R2 100".into(), &"UsbHost".into()), "{again}");
     json(&["stop", solo, "--json"]);
 }
