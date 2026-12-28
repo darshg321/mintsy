@@ -261,7 +261,8 @@ impl World {
         let sentence =
             |f: &Value| format!("{}: {}", f["severity"].as_str().unwrap_or_default(), f["message"].as_str().unwrap_or_default());
         let supplies = self.supplies();
-        let watts: f64 = supplies.iter().filter_map(|part| Some(self.machine.board().measure(part)?.watts.min(0.0).abs())).sum();
+        let meter = self.machine.board().meter();
+        let watts: f64 = supplies.iter().filter_map(|part| Some(meter.read(part)?.watts.min(0.0).abs())).sum();
         let programs = self.ways.iter().map(|way| format!("{}: {}", way.processor, way.file.display())).collect();
         let run = Run {
             when: keeper.run.when.clone(),

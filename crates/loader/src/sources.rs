@@ -20,15 +20,15 @@ pub struct Source {
 
 /// The library that belongs to this program: `$BOARDSIM_HOME/library`, the one beside an installed program, or else the one in
 /// the sources that it was compiled from. Nothing else is searched: a program built elsewhere must not take a library that
-/// merely happens to lie above it.
+/// merely happens to lie above it. A packed program does not know where its sources were (see tools/package.sh).
 pub fn library_folder() -> Option<PathBuf> {
     let home = std::env::var_os("BOARDSIM_HOME").filter(|home| !home.is_empty()).map(|home| PathBuf::from(home).join("library"));
     let program = std::env::current_exe().ok().and_then(|program| program.canonicalize().ok());
     let folder = program.as_deref().and_then(Path::parent);
     let beside = folder.into_iter().flat_map(|folder| [folder.join("library"), folder.join("../share/boardsim/library")]);
-    let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../library");
+    let sources = option_env!("BOARDSIM_SOURCES").map(|folder| Path::new(folder).join("library"));
     // somebody who names a folder means that one
-    let found = if home.is_some() { home } else { beside.chain([sources]).find(|folder| folder.join("models").is_dir()) };
+    let found = if home.is_some() { home } else { beside.chain(sources).find(|folder| folder.join("models").is_dir()) };
     found.map(|folder| folder.canonicalize().unwrap_or(folder))
 }
 

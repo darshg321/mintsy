@@ -6,19 +6,32 @@
 //! A user's own folder and a `library/` beside a board add entries or replace those of the same name.
 //! DESIGN.md, "Parts library", describes the format.
 mod check;
+mod crates;
+mod draft;
 mod entry;
 mod figures;
 mod finder;
 mod head;
 pub mod logic;
 pub mod models;
+mod new;
 pub mod pattern;
+mod quote;
+mod sha256;
+mod sheets;
 mod store;
+mod verify;
+mod words;
 
-pub use entry::{Cell, Condition, Datasheet, Entry, Figure, Kind, Match, Package, Rule, Trust, ValueOf};
+pub use crates::{Example, write as new_crate};
+pub use draft::Draft;
+pub use entry::{Cell, Cite, Condition, Datasheet, Entry, Figure, Kind, Match, Package, Rule, Trust, ValueOf};
 pub use figures::Figures;
 pub use head::{Head, Problem};
+pub use new::{Pad, Unknown, Wanted, roles, write as new_entry};
+pub use sheets::State;
 pub use store::{PART, Shelf};
+pub use verify::{Fact, Verdict, Verified, Verifier};
 
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -223,11 +236,10 @@ impl Library {
                         || logic::matches(&condition.logic, text).is_some()
                 })
         };
-        let lower = text.to_ascii_lowercase();
+        let asked = words::asked(text);
         let mentions = |entry: &&Head| {
-            [&entry.id, &entry.name, &entry.description, &entry.manufacturer]
-                .iter()
-                .any(|t| t.to_ascii_lowercase().contains(&lower))
+            let texts = [&entry.id, &entry.name, &entry.description, &entry.manufacturer, &entry.category, &entry.model];
+            words::fit(&asked, &texts.map(|text| text.to_lowercase()).join(" "))
         };
         for found in [&exact as &dyn Fn(&&Head) -> bool, &covers, &mentions] {
             let entries: Vec<&Head> = self.heads().filter(|entry| found(entry)).collect();
@@ -258,21 +270,34 @@ impl Head {
 /// `inside` is the path in the library, "sensors/bmp280", `file` the one to show. An entry with a mistake gives at least the
 /// head, so that its part is recognised.
 fn read(inside: &str, file: &str, text: &str, user: bool) -> Result<Entry, Box<Head>> {
-    let mut entry: Entry = toml::from_str(text).map_err(|error| {
-        let line = error.span().map_or(0, |span| line_at(text, span.start));
-        let problem = Problem { file: file.to_owned(), line, field: String::new(), message: error.message().to_owned() };
-        Box::new(Head { user, ..Head::broken(inside, problem) })
-    })?;
+    let mut entry = Entry::parse(text, file).map_err(|problem| Box::new(Head { user, ..Head::broken(inside, problem) }))?;
     let (category, id) = head::split(inside);
     (entry.category, entry.id, entry.file, entry.user) = (category.to_owned(), id.to_owned(), file.to_owned(), user);
-    match check::problem(&entry) {
-        Some(found) => {
-            let (line, field) = (found.line_in(text), found.field());
-            let problem = Problem { file: file.to_owned(), line, field, message: found.message };
-            Err(Box::new(Head { problem: Some(problem), ..Head::of(&entry) }))
-        }
+    match problems(&entry, text).into_iter().next() {
+        Some(problem) => Err(Box::new(Head { problem: Some(problem), ..Head::of(&entry) })),
         None => Ok(entry),
     }
+}
+
+impl Entry {
+    /// Only as it is written; `file` is the one to show.
+    fn parse(text: &str, file: &str) -> Result<Self, Problem> {
+        toml::from_str(text).map_err(|error| {
+            let line = error.span().map_or(0, |span| line_at(text, span.start));
+            Problem { file: file.to_owned(), line, field: String::new(), message: error.message().to_owned() }
+        })
+    }
+}
+
+/// Every mistake in an entry, for whoever writes one.
+fn problems(entry: &Entry, text: &str) -> Vec<Problem> {
+    let place = |found: check::Problem| Problem {
+        file: entry.file.clone(),
+        line: found.line_in(text),
+        field: found.field(),
+        message: found.message,
+    };
+    check::problems(entry, text).into_iter().map(place).collect()
 }
 
 pub(crate) fn line_at(text: &str, offset: usize) -> usize {

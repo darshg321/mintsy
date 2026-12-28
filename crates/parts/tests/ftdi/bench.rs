@@ -111,7 +111,7 @@ impl Bench {
     }
     pub fn drive(&mut self, net: &str, volts: f64) {
         let pin = self.pin(net);
-        self.fabric.drive(pin, volts, 30.0);
+        self.fabric.drive(pin, volts, if net == "VCC" { 0.05 } else { 30.0 }); // the supply is no logic output
     }
     pub fn events(&mut self) -> Vec<PinEvent> {
         self.fabric.take_events(self.fabric.processors()[0])
@@ -129,7 +129,7 @@ impl Bench {
         self.fabric.describe()["parts"]["U6"]["state"].clone()
     }
     pub fn found(&self, code: &str) -> bool {
-        self.fabric.findings().iter().any(|f| f.code == code)
+        self.fabric.findings().iter().any(|f| f.kind.name() == code)
     }
     /// Level changes since the last call as (time, net, high), and the bytes chips exchanged.
     pub fn trace(&mut self) -> (Vec<Move>, Vec<(u8, u8)>) {

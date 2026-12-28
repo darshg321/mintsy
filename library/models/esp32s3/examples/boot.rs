@@ -107,7 +107,7 @@ fn main() -> Result<(), String> {
     let instructions = status["instructions"].as_f64().unwrap_or(0.0);
     println!("\n--- {status}");
     for finding in board.findings() {
-        println!("--- {:?} {} x{}: {}", finding.severity, finding.code, finding.count, finding.message);
+        println!("--- {:?} {} x{}: {}", finding.severity, finding.kind.name(), finding.count, finding.message);
     }
     println!("--- {chip_time:.3} s in {host:.3} s: {:.2}x real time, {:.0} MIPS", chip_time / host, instructions / host / 1e6);
     Ok(())

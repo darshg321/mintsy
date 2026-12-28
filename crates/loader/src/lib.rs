@@ -7,7 +7,7 @@ mod build;
 mod sources;
 mod workshop;
 
-pub use build::{BuildError, Built, Mistake, Progress, Watch, build, can_build, progress};
+pub use build::{BuildError, Built, Mistake, Progress, Tested, Watch, build, can_build, progress, test};
 pub use sources::{Source, library_folder, program_folder, use_own_folder, user_folders};
 
 use board::{Model, Module, NewPart, NewProcessor, Part, PartSpec};
@@ -31,7 +31,7 @@ struct Loaded {
 
 #[derive(Default)]
 struct Registry {
-    /// Folders with a crate per model. `None` until somebody asks: then those of the library and of the user.
+    /// Folders with a crate per model, if somebody has named them; otherwise those of the library and of the user, as they are now.
     folders: Option<Vec<PathBuf>>,
     /// `library/models` beside the board that was loaded last.
     beside: Option<PathBuf>,
@@ -71,6 +71,10 @@ pub fn refresh(library: Option<&Path>) {
     let mut registry = registry();
     registry.beside = library.map(|library| library.join("models")).filter(|folder| folder.is_dir());
     registry.forget();
+}
+/// The same without another board: after something has been compiled.
+pub fn look_again() {
+    registry().forget();
 }
 /// The crates that were asked for since `refresh` and have not been compiled, or not since they were changed.
 pub fn unbuilt() -> Vec<Source> {
@@ -144,8 +148,12 @@ impl Loaded {
 
 impl Registry {
     fn sources(&mut self) -> &[Source] {
-        let folders = self.folders.get_or_insert_with(sources::standard_folders);
-        self.sources.get_or_insert_with(|| sources::find(self.beside.iter().chain(folders.iter())))
+        self.sources.get_or_insert_with(|| {
+            let folders = self.folders.clone().unwrap_or_else(sources::standard_folders);
+            let own = |folder: &PathBuf| folder.canonicalize().ok();
+            let beside = self.beside.iter().filter(|beside| !folders.iter().any(|folder| own(folder) == own(beside)));
+            sources::find(beside.chain(&folders))
+        })
     }
     fn forget(&mut self) {
         self.sources = None;
