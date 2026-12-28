@@ -44,6 +44,8 @@ pub(crate) mod cause {
     pub const STORE_PROHIBITED: u32 = 29;
     /// Plus the number of the coprocessor.
     pub const COPROCESSOR_DISABLED: u32 = 32;
+    /// No number for EXCCAUSE: a store hit a watchpoint, whose number is added. That is a debug exception.
+    pub const WATCHPOINT: u32 = 256;
 }
 
 /// An exception that says something went wrong, unlike interrupts, system calls and register window handling.
@@ -114,6 +116,8 @@ pub struct Cpu {
     pub(crate) denied: u8,
     /// Special registers that are nothing but storage, by number.
     pub(crate) plain: Box<[u32; 256]>,
+    /// Where stores have to be looked at because of a watchpoint: the first address, and the length, usually zero.
+    pub(crate) guard: (u32, u32),
     /// Region protection: the access rights of each 512 MB, for instructions and for data.
     pub(crate) itlb: [u8; 8],
     pub(crate) dtlb: [u8; 8],
@@ -199,6 +203,7 @@ impl Cpu {
             ps: PS_EXCM | PS_INTLEVEL,
             denied: 0,
             plain,
+            guard: (0, 0),
             // XTHAL_FAM_BYPASS for everything
             itlb: [2; 8],
             dtlb: [2; 8],
@@ -254,6 +259,12 @@ impl Cpu {
         stop
     }
 
+    /// Operations decoded so far.
+    #[cfg(test)]
+    pub(crate) fn decoded(&self) -> usize {
+        self.runs.as_ref().map_or(0, |runs| runs.ops.len())
+    }
+
     fn run_with<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, runs: &mut Runs) -> Stop {
         if let Some(reason) = &self.lockup {
             return Stop::Lockup { pc: self.pc, reason: reason.clone() };
@@ -296,12 +307,14 @@ impl Cpu {
     }
 
     /// The next cycle count at which something happens without the core doing it.
+    #[inline]
     fn next_event<B: Bus>(&self, bus: &B) -> Cycles {
         // a bus whose deadline does not move still gets one instruction in between
         let bus_event = bus.deadline(self.core).max(self.cycles + 1);
         self.until.min(bus_event).min(self.next_timer())
     }
 
+    #[inline]
     fn next_timer(&self) -> Cycles {
         self.timers[0].min(self.timers[1]).min(self.timers[2])
     }
@@ -386,6 +399,7 @@ impl Cpu {
         self.cycles = self.cycles.max(until);
     }
 
+    #[inline]
     pub fn core(&self) -> usize {
         self.core
     }

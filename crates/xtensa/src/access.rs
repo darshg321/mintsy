@@ -2,6 +2,7 @@
 //! errors.
 
 use crate::cpu::{Cpu, allowed_data, cause};
+use crate::system::DEBUG_LEVEL;
 use crate::{Bus, Cycles, Memory, Width};
 
 /// An access that failed: EXCCAUSE and EXCVADDR.
@@ -13,6 +14,7 @@ pub(crate) struct Fault {
 
 impl Cpu {
     /// Region protection, and the rule of the instruction bus. Returns whether plain memory is there.
+    #[inline]
     fn check(&self, mem: &Memory, address: u32, width: Width, store: bool) -> Result<bool, Fault> {
         if !allowed_data(self.dtlb[(address >> 29) as usize]) {
             let cause = if store { cause::STORE_PROHIBITED } else { cause::LOAD_PROHIBITED };
@@ -23,6 +25,23 @@ impl Cpu {
             return Err(Fault { cause: cause::LOAD_STORE_ERROR, address });
         }
         Ok(access.write || !store)
+    }
+
+    /// Whether a watchpoint for stores is near.
+    #[inline(always)]
+    pub(crate) fn guarded(&self, address: u32) -> bool {
+        address.wrapping_sub(self.guard.0) < self.guard.1
+    }
+
+    /// Before a store of so many bytes, or before it is split into smaller ones: watchpoints.
+    pub(crate) fn check_watchpoints(&self, address: u32, bytes: u32) -> Result<(), Fault> {
+        if self.guard.1 == 0 || self.level() >= DEBUG_LEVEL {
+            return Ok(());
+        }
+        match self.watched(address, bytes, true) {
+            Some(index) => Err(Fault { cause: cause::WATCHPOINT + index, address }),
+            None => Ok(()),
+        }
     }
 
     #[cold]
@@ -85,6 +104,7 @@ impl Cpu {
         now: Cycles,
     ) -> Result<(), Fault> {
         let bytes = width.bytes();
+        self.check_watchpoints(address, bytes)?;
         let plain = self.check(mem, address, width, true)?;
         if !address.is_multiple_of(bytes) {
             // byte by byte; nothing must be written if the end is out of bounds
@@ -127,7 +147,11 @@ impl Cpu {
         value: u32,
         now: Cycles,
     ) -> Result<(), Fault> {
-        if mem.store32(address, value) { Ok(()) } else { self.store_slow(mem, bus, address, Width::Word, value, now) }
+        if !self.guarded(address) && mem.store32(address, value) {
+            Ok(())
+        } else {
+            self.store_slow(mem, bus, address, Width::Word, value, now)
+        }
     }
 
     /// S32C1I: store if memory holds SCOMPARE1; returns what it held. The low bits of the address are ignored.
@@ -140,6 +164,7 @@ impl Cpu {
         now: Cycles,
     ) -> Result<u32, Fault> {
         let address = address & !3;
+        self.check_watchpoints(address, 4)?;
         let old = self.load32(mem, bus, address, now)?;
         // a store has to be allowed even if none happens
         self.check(mem, address, Width::Word, true)?;
