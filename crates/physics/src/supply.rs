@@ -339,6 +339,38 @@ mod tests {
     const SOURCE: Member = Member::Source { ohms: 0.01, henry: 1e-9 };
 
     #[test]
+    fn a_switched_loop_is_what_lies_between_chip_and_capacitor() {
+        use crate::converter::{Switched, Working};
+        // the capacitor 20 mm from the chip, its 0.5 nH and that of the planes; another one 60 mm away takes a small share
+        let layout = board(&[("U1", 0.0), ("C1", 20.0), ("C2", 60.0)], "");
+        let copper = Copper::new(&layout);
+        let lines = Lines::new(&copper);
+        let supplies = Supplies::new(&lines, copper.net("G").unwrap()).unwrap();
+        let (net, pad) = (copper.net("V").unwrap(), |name: &str, number: &str| copper.pad(name, number).unwrap());
+        let capacitor = |name: &str| placed(&copper, name, Member::Capacitor { farad: 10e-6, ohms: 0.005, henry: 0.5e-9 });
+        let switched =
+            |capacitors: Vec<Placed>| Switched { supply: net, pads: (pad("U1", "1"), pad("U1", "2")), capacitors, between: None };
+        let alone = supplies.fast_loop(&switched(vec![capacitor("C1")])).unwrap();
+        let expected = MU_0 * 0.2e-3 / PI * 10.0_f64.acosh() + 0.5e-9;
+        assert!((alone.inductance.value / expected - 1.0).abs() < 0.05, "{:?} instead of {expected:.3e}", alone.inductance);
+        // the current goes 20 mm there and 0.2 mm below it back, however it spreads
+        assert!((alone.moment / 4.0e-6 - 1.0).abs() < 0.03, "{:.3e}", alone.moment);
+        let both = supplies.fast_loop(&switched(vec![capacitor("C1"), capacitor("C2")])).unwrap();
+        let shares: Vec<f64> = both.shares.iter().map(|share| share.unwrap()).collect();
+        assert!((shares.iter().sum::<f64>() - 1.0).abs() < 0.01 && shares[0] > 0.5 && shares[0] < 0.75, "{shares:?}");
+        assert!(both.inductance.value < alone.inductance.value && both.moment > alone.moment);
+        // the ripple at a place without a capacitor lies between that at the coil and that at the capacitor
+        let working = Working { hertz: 1e6, duty: 0.5, volts: 5.0, amps: 1.0, rise: 5e-9, henry: 2.2e-6 };
+        let looks = Member::Load { farad: 0.0, ohms: 0.0, henry: 0.0 };
+        let places = [placed(&copper, "U1", SOURCE), capacitor("C1"), placed(&copper, "C2", looks)];
+        let ripple = supplies.ripple(net, &places, &working).unwrap();
+        let volts: Vec<f64> = ripple.iter().map(|ripple| ripple.unwrap().volts.value).collect();
+        // at 1 MHz the capacitor is still one, and the inductance before it takes some of the swing away again
+        let (least, most) = (volts[0].min(volts[1]), volts[0].max(volts[1]));
+        assert!((least..=most).contains(&volts[2]) && least > 0.005 * ripple[1].unwrap().coil_amps, "{volts:?}");
+    }
+
+    #[test]
     fn planes_spread_as_between_two_cylinders() {
         // two discs of radius a at a distance D on a pair of planes: L = µ₀·h/π·arcosh(D/2a), as for the resistance of a sheet (Novak and Miller,
         // Frequency-Domain Characterization of Power Distribution Networks, 2007, on spreading inductance)
