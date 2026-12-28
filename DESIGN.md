@@ -559,10 +559,11 @@ needs is loaded from the library when the board is loaded, nothing else.
 
 The owner, Dec 28: "each board should be a project and have its own dir with its files for the simulation and everything saved".
 
-Every board is a project: one folder that holds all that belongs to its simulation. The default place is `~/boardsim/<name>/`; it can be anywhere.
+Every board is a project: one folder that holds all that belongs to its simulation. Where it is, the user decides ("dont pick a home directory by default, when
+dragging in kicad files or opening them also prompt for a dir the user picks"). There is no default place and none is made up.
 
 ```
-~/boardsim/ultisense/
+<the folder the user chose>/
   board.toml        what it is: the KiCad project it comes from, programs, plugs, parts with other values. Made by the program, readable, may be edited
   programs/         firmware and bitstreams loaded into it, with where each came from and when
   library/          parts made for this board (they can be moved into the user's library later)
@@ -573,8 +574,13 @@ Every board is a project: one folder that holds all that belongs to its simulati
   view.toml         what was open in the app, chosen nets, zoom
 ```
 
-- Opening a KiCad folder or file for the first time makes the project; opening it again, from the app, the command line or MCP, finds the same one by the
-  path of the KiCad project. `projects` lists them, `project new/rename/move/copy/delete` handle them; a deleted one goes to the trash.
+- Opening or dropping a KiCad folder or file for the first time asks for the folder of the project, before anything is written. The dialog starts where the user
+  last chose one, the first time beside the KiCad project; it shows the exact path that will be made. An empty or new folder becomes the project; in a folder with other things
+  a new one named after the board is made in it, and that is said. Cancel leaves nothing behind.
+- The command line and MCP have nobody to ask in a window: `load` of a KiCad project without a project ends with what is missing and how to say it
+  (`--project DIR`); an agent then asks its user or uses what it was told. `--temporary` runs a board without saving anything, and says so. `check` needs no project.
+- Opening the same KiCad project again, from anywhere, finds its project: the program keeps a list of the known project folders in `~/.config/boardsim`, paths only. A
+  project that was moved is asked for once; opening a project folder itself always works. `projects` lists them, `project new/rename/move/copy/delete` handle them; a deleted one goes to the trash.
 - Saving happens by itself, there is no save button. What a real board would remember after losing power is remembered, no more and no less: memories and the
   positions of switches, not the RAM. `reset --as-new` gives a board as it comes from the factory.
 - The KiCad project itself is only read, never written, and stays where it is. It is read again when it changes. If it is gone, the project says so and
@@ -590,7 +596,7 @@ The owner, Dec 28: "once its done also make it easy to install on linux". The la
 
 - **One download, one step, no compiler, no Rust, no KiCad.** A `.deb` for Pop!_OS, Ubuntu and Debian (double click or `apt install ./boardsim.deb`), and for every
   other distribution one archive with an install script that needs no root and puts everything under `~/.local`. Both can be removed without a trace, apart from
-  the projects in `~/boardsim`.
+  the projects, which the user has put where they are.
 - **What is in it:** `boardsim`, `boardsim-gui`, the library with all modules ready built, the menu entry with icon and file type, shell completions, licences of
   everything used. The datasheets are not in it (size, copyright): `parts fetch` gets the one that is asked for.
 - **Virtual USB** is set up by the `.deb` (udev rule and module loading, the same text as `setup usb`); the archive prints it, as today. The installer says in one line what it allows.
