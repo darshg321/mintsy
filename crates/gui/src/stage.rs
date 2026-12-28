@@ -185,7 +185,11 @@ impl Stage {
         if self.layers.is_on(Kind::Marks) {
             self.marks(ui, scene, c, &mut done);
         }
-        self.pointer = response.hover_pos().map(|at| place.to_board(at));
+        let pointer = response.hover_pos().map(|at| place.to_board(at));
+        if pointer != std::mem::replace(&mut self.pointer, pointer) {
+            // the bar below has been drawn already, with where it was before
+            ui.request_repaint();
+        }
         if self.measure(ui, &response, scene, c) {
             return done;
         }

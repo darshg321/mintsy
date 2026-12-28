@@ -102,7 +102,9 @@ impl Bench {
     /// Some real time passes, and nothing should happen in it.
     fn pass(&mut self, milliseconds: u64) {
         let start = Instant::now();
-        while start.elapsed() < Duration::from_millis(milliseconds) {
+        let mut pictures = 0;
+        while start.elapsed() < Duration::from_millis(milliseconds) || pictures < 3 {
+            pictures += 1;
             self.harness.step();
             std::thread::sleep(Duration::from_millis(5));
         }
