@@ -108,7 +108,9 @@ fn a_processor_without_a_program_or_a_model_is_no_error() {
     assert_eq!(machine.status()["U1"]["state"], "empty");
     let codes = codes(&mut machine);
     assert!(codes.contains(&"library") && codes.contains(&"program"), "{codes:?}");
-    assert_eq!(machine.ports(), [("U1".to_owned(), 0)]);
+    // its USB port is there, but nobody has switched it on
+    assert_eq!(machine.usb("U1", |port| port.attached()), Some(false));
+    assert!(machine.ports().is_empty());
 }
 
 #[test]
