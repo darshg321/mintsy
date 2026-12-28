@@ -1,14 +1,13 @@
 //! The web page and its data. What it can do are the commands of the table; what it shows while the board runs comes as a
 //! stream of events.
-use crate::artwork::Artwork;
-use crate::geometry::{self, Geometry};
 use crate::http::{Request, Response, reader};
-use crate::serial_socket;
+use crate::{events, files, serial_socket};
 use control::commands::{all, png};
-use control::{Desk, Drawn, Kind, Live, Terminal};
+use control::{Desk, Kind, Live};
 use serde_json::{Map, Value, json};
 use std::io::{self, Write};
 use std::net::{IpAddr, Ipv4Addr, TcpListener, TcpStream};
+use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -21,22 +20,29 @@ const JSON: &str = "application/json";
 const SVG: &str = "image/svg+xml";
 
 /// Files of the page, part of the program.
-const FILES: &[(&str, &str, &str)] = &[
+pub const FILES: &[(&str, &str, &str)] = &[
     ("/", HTML, include_str!("../web/index.html")),
     ("/style.css", CSS, include_str!("../web/style.css")),
     ("/app.js", JS, include_str!("../web/app.js")),
     ("/board.js", JS, include_str!("../web/board.js")),
+    ("/console.js", JS, include_str!("../web/console.js")),
     ("/controls.js", JS, include_str!("../web/controls.js")),
+    ("/dom.js", JS, include_str!("../web/dom.js")),
+    ("/find.js", JS, include_str!("../web/find.js")),
     ("/forms.js", JS, include_str!("../web/forms.js")),
-    ("/logic.js", JS, include_str!("../web/logic.js")),
+    ("/glance.js", JS, include_str!("../web/glance.js")),
+    ("/hands.js", JS, include_str!("../web/hands.js")),
+    ("/inspect.js", JS, include_str!("../web/inspect.js")),
+    ("/live.js", JS, include_str!("../web/live.js")),
     ("/model.js", JS, include_str!("../web/model.js")),
-    ("/panels.js", JS, include_str!("../web/panels.js")),
+    ("/paths.js", JS, include_str!("../web/paths.js")),
+    ("/plan.js", JS, include_str!("../web/plan.js")),
+    ("/signals.js", JS, include_str!("../web/signals.js")),
+    ("/start.js", JS, include_str!("../web/start.js")),
+    ("/tools.js", JS, include_str!("../web/tools.js")),
     ("/icon.svg", SVG, include_str!("../web/icon.svg")),
 ];
 
-/// The page draws ten times a second; numbers changing faster cannot be read.
-const UPDATE_EVERY: Duration = Duration::from_millis(100);
-const KEEP_ALIVE: Duration = Duration::from_secs(2);
 /// Closes connections a browser left open.
 const IDLE: Duration = Duration::from_secs(60);
 const FIRST_PORT: u16 = 8420;
@@ -96,7 +102,7 @@ fn open(desk: &Arc<Desk>, listen: Listen) -> Option<String> {
     };
     touch();
     let address = listeners.first()?.local_addr().ok()?;
-    let site = Arc::new(Site { desk: desk.clone(), artwork: Mutex::default() });
+    let site = Arc::new(Site { desk: desk.clone(), drawing: Mutex::default() });
     for listener in listeners {
         let site = site.clone();
         std::thread::spawn(move || serve(&listener, &site));
@@ -116,8 +122,8 @@ fn usual_addresses() -> Vec<IpAddr> {
 // ---- requests ----------------------------------------------------------------------------------------------------
 pub struct Site {
     pub desk: Arc<Desk>,
-    /// Copper and silkscreen of one board, once `KiCad` has drawn them.
-    pub artwork: Mutex<Option<(std::path::PathBuf, Arc<Artwork>)>>,
+    /// The last board that was drawn: its version and the drawing as JSON.
+    pub drawing: Mutex<Option<(String, Arc<Vec<u8>>)>>,
 }
 
 pub fn serve(listener: &TcpListener, site: &Arc<Site>) {
@@ -154,7 +160,7 @@ fn talk(stream: TcpStream, site: &Site) -> io::Result<()> {
                 let Some((_, session)) = site.desk.session() else { return Ok(()) };
                 return serial_socket::websocket(&request, output, &session, port);
             }
-            "/events" => return events(&mut output, &site.desk),
+            "/events" => return events::stream(&mut output, &site.desk, touch),
             _ => {}
         }
         let response = site.answer(&request);
@@ -171,37 +177,72 @@ impl Site {
         match (request.method.as_str(), request.path.as_str()) {
             ("GET" | "HEAD", path) => self.get(path, request),
             // Another site's page must not press buttons here.
-            ("POST", path) if path.starts_with("/api/") && request.is_same_host() => {
-                let given = match serde_json::from_slice::<Map<String, Value>>(&request.body) {
-                    Ok(given) => given,
-                    Err(error) => return Response::error(400, &format!("not understood: {error}")),
-                };
-                match self.desk.call(&path["/api/".len()..], given) {
+            ("POST", path) if request.is_same_host() => match path.strip_prefix("/api/") {
+                Some(command) => match self.command(command, &request.body) {
                     Ok(result) => Response::ok(JSON, result.to_string()),
                     Err(error) => Response::error(400, &error),
+                },
+                None if path == "/drop" => {
+                    let given = |name: &str| request.param(name).unwrap_or_default();
+                    match files::keep(given("name"), given("path"), &request.body) {
+                        Ok(folder) => Response::ok(JSON, json!({ "folder": folder }).to_string()),
+                        Err(error) => Response::error(400, &error),
+                    }
                 }
-            }
+                None => Response::error(404, "nothing here"),
+            },
             ("POST", _) => Response::error(403, "not from this page"),
             _ => Response::error(405, "not supported"),
         }
+    }
+
+    fn command(&self, name: &str, body: &[u8]) -> Result<Value, String> {
+        let mut given = serde_json::from_slice::<Map<String, Value>>(body).map_err(|error| format!("not understood: {error}"))?;
+        if name != "load" {
+            return self.desk.call(name, given);
+        }
+        let path = given.get("board").and_then(Value::as_str).unwrap_or_default().to_owned();
+        given.insert("board".into(), json!(files::expand(&path)));
+        // The page shows one board. The one before would go on running where nobody sees it, and take the computer's time.
+        let before = self.desk.session().map(|(name, _)| name);
+        let result = self.desk.call(name, given)?;
+        if let Some(before) = before.filter(|before| result["name"] != before.as_str()) {
+            let _ = self.desk.call("stop", Map::from_iter([("name".to_owned(), json!(before))])); // it may have ended by itself
+        }
+        files::remember(result["board"].as_str().unwrap_or_default(), &path);
+        Ok(result)
     }
 
     fn get(&self, path: &str, request: &Request) -> Response {
         if let Some((_, kind, text)) = FILES.iter().find(|(name, ..)| *name == path) {
             return Response::ok(kind, *text);
         }
-        if path == "/commands.json" {
-            return Response::ok(JSON, commands().to_string());
+        match path {
+            "/commands.json" => return Response::ok(JSON, commands().to_string()),
+            "/start.json" => return Response::ok(JSON, self.start().to_string()),
+            "/files.json" => {
+                let folder = request.param("in").unwrap_or_default();
+                return Response::ok(JSON, json!(files::inside(folder, request.param("boards").is_some())).to_string());
+            }
+            _ => {}
         }
-        let Some((name, session)) = self.desk.session() else { return Response::error(404, "no board is running") };
+        let Some((name, session)) = self.desk.session() else {
+            return if path == "/board.json" {
+                Response::ok(JSON, "{\"none\":true}")
+            } else {
+                Response::error(404, "nothing here")
+            };
+        };
         let live = session.live();
         match path {
             "/board.json" => match self.board(&name, &live) {
                 Ok(board) => Response::ok(JSON, board.to_string()),
                 Err(error) => Response::error(500, &error),
             },
-            "/geometry.json" => json_response(&Geometry::new(&live.drawn.layout)),
-            "/copper.json" => json_response(&copper(&live.drawn, request.param("net").unwrap_or_default())),
+            "/drawing.json" => match self.drawing(&live.drawn.pcb) {
+                Ok(drawing) => Response::ok(JSON, drawing.as_slice()),
+                Err(error) => Response::error(404, &error),
+            },
             "/screen.png" => {
                 let Some(screen) = request.param("part").and_then(|part| live.screens.get(part)) else {
                     return Response::error(404, "no such screen");
@@ -211,34 +252,51 @@ impl Site {
                     Err(error) => Response::error(500, &error),
                 }
             }
-            _ => {
-                let name = path.strip_prefix("/art/").and_then(|p| p.strip_suffix(".svg"));
-                match name.and_then(|n| self.art(&live.drawn)?.layer(n).map(str::to_owned)) {
-                    Some(svg) => Response::ok(SVG, svg),
-                    None => Response::error(404, "nothing here"),
-                }
-            }
+            _ => Response::error(404, "nothing here"),
         }
     }
 
     /// Drawn when somebody asks for it first. Whoever comes meanwhile waits.
-    fn art(&self, drawn: &Drawn) -> Option<Arc<Artwork>> {
-        let mut known = self.artwork.lock().unwrap_or_else(PoisonError::into_inner);
-        if known.as_ref().is_none_or(|(pcb, _)| *pcb != drawn.pcb) {
-            *known = Some((drawn.pcb.clone(), Arc::new(Artwork::plot(&drawn.pcb).unwrap_or_default())));
+    fn drawing(&self, pcb: &Path) -> Result<Arc<Vec<u8>>, String> {
+        let version = version(pcb);
+        let mut known = self.drawing.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, drawing)) = known.as_ref().filter(|(old, _)| *old == version) {
+            return Ok(drawing.clone());
         }
-        known.as_ref().map(|(_, artwork)| artwork.clone())
+        let drawing = kicad::draw(pcb).map_err(|error| format!("{error:#}"))?;
+        let drawing = Arc::new(serde_json::to_vec(&drawing).map_err(|error| error.to_string())?);
+        *known = Some((version, drawing.clone()));
+        Ok(drawing)
     }
 
     /// What stays the same until the board is switched on again from the start.
     fn board(&self, name: &str, live: &Live) -> Result<Value, String> {
-        let settings = self.desk.call("settings", Map::new())?["settings"].take();
-        let about = self.desk.call("board", Map::new())?;
+        let ask = |command: &str| self.desk.call(command, Map::new());
+        let (mut about, mut settings, mut controls) = (ask("board")?, ask("settings")?, ask("controls")?);
         Ok(json!({
-            "name": name, "generation": live.generation, "spec": *live.spec, "settings": settings, "supplies": about["supplies"],
-            "library_lacks": about["library_lacks"],
+            "name": name, "board": format!("{name} {}", live.generation), "spec": *live.spec, "merged": live.drawn.merged_nets,
+            "drawn": version(&live.drawn.pcb), "settings": settings["settings"].take(), "controls": controls["controls"].take(),
+            "plugs": controls["plugs"].take(), "supplies": about["supplies"].take(), "lacks": about["library_lacks"].take(),
+            "simulated": about["simulated"].take(), "programs": about["programs"].take(),
         }))
     }
+
+    /// Boards to go on with.
+    fn start(&self) -> Value {
+        let here = |name: &Value| self.desk.session().is_some_and(|(own, _)| *name == own.as_str());
+        let mut running = self.desk.call("sessions", Map::new()).unwrap_or_default()["sessions"].take();
+        for session in running.as_array_mut().into_iter().flatten() {
+            session["here"] = json!(here(&session["name"]));
+        }
+        json!({ "boards": files::recent(), "running": running })
+    }
+}
+
+/// Changes when the board file is another one, or was saved again.
+fn version(pcb: &Path) -> String {
+    let changed = std::fs::metadata(pcb).and_then(|meta| meta.modified()).ok();
+    let changed = changed.and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok()).unwrap_or_default();
+    format!("{} {}", pcb.display(), changed.as_millis())
 }
 
 /// The table of commands, for the page to make forms of.
@@ -253,98 +311,4 @@ fn commands() -> Value {
         json!({ "name": command.name, "word": command.word(), "about": command.about, "args": command.args.iter().map(arg).collect::<Vec<_>>() })
     };
     all().iter().map(command).collect()
-}
-
-/// The routed copper of a net, with the nets a fault joined to it.
-fn copper(drawn: &Drawn, net: &str) -> Vec<geometry::Piece> {
-    let merged = &drawn.merged_nets;
-    let belongs = |copper: &&kicad::Copper| {
-        let mut name = copper.net.as_deref();
-        // A net can be merged into one that was itself merged. The count guards against a circle.
-        for _ in 0..=merged.len() {
-            if name == Some(net) {
-                return true;
-            }
-            name = name.and_then(|n| merged.get(n)).map(String::as_str);
-        }
-        false
-    };
-    geometry::pieces(&drawn.layout, drawn.routing.iter().filter(belongs))
-}
-
-fn json_response(value: &impl serde::Serialize) -> Response {
-    match serde_json::to_vec(value) {
-        Ok(body) => Response::ok(JSON, body),
-        Err(error) => Response::error(500, &error.to_string()),
-    }
-}
-
-// ---- events ------------------------------------------------------------------------------------------------------
-/// Server-sent events: the whole state first, then only what changed. Follows the chosen board.
-fn events(output: &mut TcpStream, desk: &Arc<Desk>) -> io::Result<()> {
-    output.write_all(
-        b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
-    )?;
-    let mut shown: Option<(String, Arc<Live>)> = None;
-    loop {
-        touch();
-        let Some((name, session)) = desk.session() else {
-            output.write_all(b"data: {\"ended\":true}\n\n")?;
-            return Ok(());
-        };
-        if shown.as_ref().is_some_and(|(old, _)| *old != name) {
-            shown = None;
-        }
-        let sequence = shown.as_ref().map_or(0, |(_, live)| live.sequence);
-        let Some(live) = session.next(sequence, KEEP_ALIVE) else {
-            output.write_all(b":\n\n")?; // notices a closed page while the board is paused
-            continue;
-        };
-        let update = update(&name, &live, shown.as_ref().map(|(_, live)| live.as_ref()));
-        output.write_all(format!("data: {update}\n\n").as_bytes())?;
-        shown = Some((name, live));
-        std::thread::sleep(UPDATE_EVERY); // limits the rate; a newer state replaces this one meanwhile
-    }
-}
-
-fn update(name: &str, live: &Live, before: Option<&Live>) -> Value {
-    let before = before.filter(|b| b.generation == live.generation);
-    let volts: Vec<Value> = live.spec.nets.iter().map(|net| rounded(&live.describe["nets"][net.as_str()]["volts"])).collect();
-    let empty = Map::new();
-    let old_parts = before.and_then(|b| b.describe["parts"].as_object()).unwrap_or(&empty);
-    let parts: Map<String, Value> = live.describe["parts"]
-        .as_object()
-        .unwrap_or(&empty)
-        .iter()
-        .filter(|(name, part)| old_parts.get(name.as_str()) != Some(part))
-        .map(|(name, part)| (name.clone(), part.clone()))
-        .collect();
-    let screens: Map<String, Value> =
-        live.screens.iter().map(|(part, screen)| (part.clone(), json!([screen.width, screen.height, screen.version]))).collect();
-    let mut update = json!({
-        "board": format!("{name} {}", live.generation), "ns": live.now, "running": live.running, "speed": live.speed, "ratio": live.ratio,
-        "trouble": live.trouble, "status": live.status, "volts": volts, "parts": parts, "screens": screens, "ports": ports(live, before),
-    });
-    if before.is_none_or(|b| b.describe["findings"] != live.describe["findings"]) {
-        update["findings"] = live.describe["findings"].clone();
-    }
-    update
-}
-
-/// The serial ports, each with the text that came since `before`. Its characters stand for bytes 0 to 255: a character of
-/// several bytes may be cut in two here, and the page puts it together again.
-fn ports(live: &Live, before: Option<&Live>) -> Vec<Value> {
-    let port = |(index, terminal): (usize, &Terminal)| {
-        let seen = before.and_then(|b| b.terminals.get(index)).map_or(0, |old| old.received);
-        let text: String = terminal.after(seen).iter().map(|byte| char::from(*byte)).collect();
-        json!({
-            "name": terminal.name, "path": terminal.path, "ready": terminal.ready, "taken": terminal.taken, "baud": terminal.baud,
-            "text": text,
-        })
-    };
-    live.terminals.iter().enumerate().map(port).collect()
-}
-
-fn rounded(volts: &Value) -> Value {
-    volts.as_f64().map_or(Value::Null, |v| json!((v * 1000.0).round() / 1000.0))
 }

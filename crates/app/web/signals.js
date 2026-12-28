@@ -1,18 +1,27 @@
-// The recorder: takes nets for a moment and draws their edges and decoded bytes.
+// The recorder: takes nets for a moment and draws their levels with decoded bytes, or their voltages.
+import { call, h } from "/dom.js";
+import { plain, volts } from "/glance.js";
+import { netLink, page } from "/inspect.js";
+import { live } from "/live.js";
 const ROW = 34;
 const AXIS = 22;
-const LENGTHS = [[0.0001, "100 µs"], [0.001, "1 ms"], [0.005, "5 ms"], [0.02, "20 ms"], [0.1, "100 ms"]];
-let last = { nets: [], capture: null }; // still there when somebody comes back to this panel
+const LENGTHS = [[0.0001, "100 µs"], [0.001, "1 ms"], [0.005, "5 ms"], [0.02, "20 ms"], [0.1, "100 ms"], [1, "1 s"], [5, "5 s"]];
+const LONGEST = 0.1; // seconds that edges are recorded for: a fast bus has millions of them
+const SAMPLES = 1000;
+let last = { board: null, nets: [], capture: null, volts: false }; // still there when somebody comes back
 
-export function setupLogic({ h, call, live, netLink, plain }, { chips, nets: wanted }) {
-  const canvas = h("canvas", { id: "logic-canvas", tabindex: "0", "aria-label": "Recorded signals" });
-  const names = h("div", { id: "logic-names" });
+/** `chips`: parts with their signals; `wanted`: nets to add. */
+export function signalsTool({ chips, wanted }) {
+  if (last.board !== live.name) last = { board: live.name, nets: page.kept().nets ?? [], capture: null, volts: false };
+  const canvas = h("canvas", { tabindex: "0", "aria-label": "Recorded signals. Arrow keys move, plus and minus zoom." });
+  const names = h("div", { class: "names" });
   const chip = h("select", { "aria-label": "Take the nets of a part" }, h("option", { value: "" }, "Nets of a part"), ...chips.map((c) => h("option", { value: c.ref }, c.label)));
-  const add = h("input", { id: "logic-net", list: "net-names", placeholder: "Add a net", "aria-label": "Add a net", autocomplete: "off", spellcheck: "false" });
-  const length = h("select", { "aria-label": "Recording length" }, ...LENGTHS.map(([seconds, name]) => h("option", { value: seconds, selected: seconds === 0.005 }, name)));
-  const button = h("button", { id: "logic-record", class: "primary" }, "Record");
-  const all = h("button", { hidden: true }, "Fit");
-  const clock = h("output", { id: "logic-time" });
+  const add = h("input", { list: "net-names", placeholder: "Add a net", "aria-label": "Add a net", autocomplete: "off", spellcheck: "false" });
+  const kind = h("select", { "aria-label": "What to record" }, h("option", { value: "levels" }, "Levels and bytes"), h("option", { value: "volts", selected: last.volts }, "Voltages"));
+  const length = h("select", { "aria-label": "For how long" }, ...LENGTHS.map(([seconds, name]) => h("option", { value: seconds, selected: seconds === 0.005 }, name)));
+  const button = h("button", { class: "primary" }, "Record");
+  const all = h("button", { hidden: true }, "Show all");
+  const clock = h("output", {});
   const trouble = h("p", { class: "error", role: "alert", hidden: true });
   const known = () => live.spec.nets;
   let nets = [];
@@ -22,9 +31,10 @@ export function setupLogic({ h, call, live, netLink, plain }, { chips, nets: wan
 
   function setNets(next) {
     nets = [...new Set(next)].filter((net) => known().includes(net));
-    last = { nets, capture };
+    last = { ...last, nets, capture };
+    page.remember({ nets });
     names.replaceChildren(...(nets.length ? [h("div", { class: "axis" })] : []), ...nets.map((net) =>
-      h("div", {}, h("button", { class: "drop", "aria-label": `Leave out ${plain(net)}`, onclick: () => setNets(nets.filter((n) => n !== net)) }, "×"), netLink(net))));
+      h("div", {}, h("button", { class: "plain", "aria-label": `Leave out ${plain(net)}`, onclick: () => setNets(nets.filter((n) => n !== net)) }, "×"), netLink(net))));
     draw();
   }
 
@@ -33,19 +43,31 @@ export function setupLogic({ h, call, live, netLink, plain }, { chips, nets: wan
     trouble.hidden = !message;
   }
 
+  /** Both kinds as rows of points: [nanoseconds, level] or [nanoseconds, volts]. */
+  async function take(seconds) {
+    if (last.volts) {
+      const result = await call("scope", { nets, seconds, samples: SAMPLES, full: true });
+      const rows = result.nets.map(({ net, lowest, highest, volts: samples }) => ({ net, lowest, highest, samples }));
+      return { length: result.step_nanoseconds * result.samples, step: result.step_nanoseconds, rows };
+    }
+    const result = await call("capture", { nets, seconds, full: true });
+    const symbol = { low: 0, high: 1, floating: 2 };
+    return { length: result.nanoseconds, rows: result.nets.map((row) => ({ net: row.net, first: symbol[row.starts], edges: row.edge_list, notes: row.byte_list })) };
+  }
   async function record() {
     if (!nets.length) return fail("Choose a part or a net first.");
+    const seconds = Number(length.value) || 0.005;
+    if (!last.volts && seconds > LONGEST) return fail(`Levels are recorded for ${LONGEST * 1000} ms at most. Voltages can take longer.`);
     fail(null);
     button.disabled = true;
     button.textContent = "Recording";
     try {
-      const result = await call("capture", { nets, seconds: Number(length.value) || 0.005, full: true });
-      const symbol = { low: 0, high: 1, floating: 2 };
-      capture = { length: result.nanoseconds, rows: result.nets.map((row) => ({ net: row.net, first: symbol[row.starts], edges: row.edge_list, notes: row.byte_list })) };
-      last = { nets, capture };
+      capture = await take(seconds);
+      last = { ...last, nets, capture };
       view = { from: 0, to: capture.length };
       all.hidden = false;
-      if (capture.rows.every((row) => !row.edges.length && !row.notes.length)) fail("Nothing moved on these nets while recording.");
+      const moved = ({ edges, notes, lowest, highest }) => (edges ? edges.length + notes.length > 0 : highest - lowest > 0.01);
+      if (!capture.rows.some(moved)) fail("Nothing moved on these nets while recording.");
     } catch (error) {
       fail(error.message);
     }
@@ -78,7 +100,7 @@ export function setupLogic({ h, call, live, netLink, plain }, { chips, nets: wan
       pen.lineTo(width, top + ROW - 0.5);
       pen.stroke();
       const row = capture?.rows.find((r) => r.net === net);
-      if (row) drawRow(pen, row, top, width, colours);
+      if (row) (row.samples ? drawVolts : drawRow)(pen, row, top, width, colours);
     });
     if (cursor !== null && capture) {
       pen.strokeStyle = colours.dim;
@@ -169,6 +191,38 @@ export function setupLogic({ h, call, live, netLink, plain }, { chips, nets: wan
     pen.textAlign = "start";
   }
 
+  /** A curve between the lowest and the highest voltage, which are written next to it. */
+  function drawVolts(pen, { samples, lowest, highest }, top, width, colours) {
+    if (lowest === null) return;
+    const [low, high] = highest - lowest > 0.05 ? [lowest, highest] : [lowest - 0.05, highest + 0.05];
+    const y = (value) => top + ROW - 6 - ((value - low) / (high - low)) * (ROW - 12);
+    const x = (index) => ((index * capture.step - view.from) / (view.to - view.from)) * width;
+    pen.strokeStyle = colours.accent;
+    pen.lineWidth = 1.5;
+    pen.beginPath();
+    let drawing = false; // a floating net has no voltage: a gap
+    for (let i = Math.max(0, Math.floor(view.from / capture.step) - 1); i < samples.length && x(i - 1) <= width; i++) {
+      if (samples[i] === null) drawing = false;
+      else {
+        drawing ? pen.lineTo(x(i), y(samples[i])) : pen.moveTo(x(i), y(samples[i]));
+        drawing = true;
+      }
+    }
+    pen.stroke();
+    pen.font = "11px system-ui, sans-serif";
+    pen.textBaseline = "middle";
+    pen.fillStyle = colours.dim;
+    const at = cursor === null ? null : samples[Math.round((view.from + ((view.to - view.from) * cursor) / width) / capture.step)];
+    const text = at !== null && at !== undefined ? volts(at) : highest - lowest > 0.05 ? `${volts(lowest)} to ${volts(highest)}` : volts(highest);
+    pen.strokeStyle = colours.field;
+    pen.lineWidth = 4;
+    pen.lineJoin = "round";
+    pen.textAlign = "end";
+    pen.strokeText(text, width - 6, top + ROW / 2);
+    pen.fillText(text, width - 6, top + ROW / 2);
+    pen.textAlign = "start";
+  }
+
   // Index of the first edge later than `at`.
   function firstAfter(edges, at, low = 0) {
     let high = edges.length;
@@ -253,23 +307,37 @@ export function setupLogic({ h, call, live, netLink, plain }, { chips, nets: wan
 
   button.addEventListener("click", record);
   all.addEventListener("click", () => look(0, capture?.length ?? 1));
+  kind.addEventListener("change", () => {
+    last.volts = kind.value === "volts";
+    capture = null;
+    all.hidden = true;
+    draw();
+  });
   add.addEventListener("change", () => {
     const net = known().find((name) => name === add.value || plain(name) === add.value);
     if (net) setNets([...nets, net]);
-    else fail(`There is no net ${add.value}.`);
+    else if (add.value) fail(`There is no net ${add.value}.`);
     add.value = "";
   });
   chip.addEventListener("change", () => setNets(chips.find((c) => c.ref === chip.value)?.nets ?? nets));
-  const place = h("div", { id: "logic-view" }, names, canvas);
-  new ResizeObserver(draw).observe(place);
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+  const place = h("div", { class: "signals" }, names, canvas);
+  const watcher = new ResizeObserver(draw);
+  watcher.observe(place);
+  const theme = matchMedia("(prefers-color-scheme: dark)");
+  theme.addEventListener("change", draw);
 
   capture = last.capture;
   if (capture) {
     view = { from: 0, to: capture.length };
     all.hidden = false;
   }
-  setNets(wanted.length ? [...last.nets, ...wanted] : last.nets.length ? last.nets : chips[0]?.nets ?? []);
+  setNets(wanted.length ? [...last.nets, ...wanted] : last.nets.length ? last.nets : chips[0]?.nets.slice(0, 8) ?? []);
   const list = h("datalist", { id: "net-names" }, ...known().map((net) => h("option", { value: plain(net) })));
-  return { nodes: [h("div", { class: "tools" }, chip, add, length, button, all, clock), trouble, place, list] };
+  return {
+    nodes: [h("div", { class: "line" }, button, kind, length, add, chip, all, clock), trouble, place, list],
+    close() {
+      watcher.disconnect();
+      theme.removeEventListener("change", draw);
+    },
+  };
 }

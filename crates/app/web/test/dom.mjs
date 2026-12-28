@@ -10,13 +10,34 @@ class ClassList {
   replace(old, name) { this.remove(old); this.add(name); }
 }
 
-export class Node extends EventTarget {
+/** An event that goes up from where it happened, as in a browser. */
+class Happening {
+  constructor(type, target, more) {
+    Object.assign(this, { type, target, button: 0, pointerId: 1, pointerType: "mouse", clientX: 0, clientY: 0, offsetX: 0, key: "", prevented: false, stopped: false }, more);
+  }
+  preventDefault() { this.prevented = true; }
+  stopPropagation() { this.stopped = true; }
+}
+const STAY = new Set(["focus", "blur", "load", "error", "pointerenter", "pointerleave", "toggle"]); // these do not go up
+
+export class Node {
   constructor(tag) {
-    super();
-    Object.assign(this, { tagName: tag, attributes: new Map(), childNodes: [], parentElement: null, clientWidth: 800, clientHeight: 100, scrollTop: 0, scrollHeight: 100, checked: false });
+    Object.assign(this, { tagName: tag, attributes: new Map(), childNodes: [], parentElement: null, clientWidth: 800, clientHeight: 100, scrollTop: 0, scrollHeight: 100, checked: false, listeners: [] });
     this.classList = new ClassList(this);
     this.style = { setProperty() {}, getPropertyValue: () => "" };
     this.dataset = new Proxy({}, { get: (_, key) => this.getAttribute(`data-${String(key).replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`) ?? undefined });
+  }
+  addEventListener(type, does) { this.listeners.push({ type, does }); }
+  removeEventListener(type, does) { this.listeners = this.listeners.filter((l) => l.type !== type || l.does !== does); }
+  /** Lets something happen here. Returns whether nobody prevented what a browser would do. */
+  fire(type, more = {}) {
+    const event = new Happening(type, this, more);
+    for (let node = this; node && !event.stopped; node = STAY.has(type) ? null : node.parentElement) {
+      for (const { does } of node.listeners.filter((l) => l.type === type)) does.call(node, event);
+      node[`on${type}`]?.(event);
+      if (node === globalThis.document && !event.stopped) globalThis.tellWindow(event);
+    }
+    return !event.prevented;
   }
   get id() { return this.getAttribute("id"); }
   getAttribute(name) { return this.attributes.get(name) ?? null; }
@@ -49,7 +70,7 @@ export class Node extends EventTarget {
   set innerHTML(markup) { this.replaceChildren(...parse(markup)); }
   get className() { return this.getAttribute("class") ?? ""; }
   set className(value) { this.setAttribute("class", value); }
-  get value() { return this.own ?? this.getAttribute("value") ?? (this.tagName === "select" ? this.children[0]?.value : "") ?? ""; }
+  get value() { return this.own ?? this.getAttribute("value") ?? (this.tagName === "select" ? (this.children.find((option) => option.attributes.has("selected")) ?? this.children[0])?.value : "") ?? ""; }
   set value(value) { this.own = String(value); }
   all() { return this.children.flatMap((child) => [child, ...child.all()]); }
   contains(other) { return other === this || this.all().includes(other); }
@@ -65,8 +86,19 @@ export class Node extends EventTarget {
   getBoundingClientRect() { return { left: 0, top: 0, width: this.clientWidth, height: this.clientHeight }; }
   getContext() { return new Proxy({}, { get: (own, key) => own[key] ?? (key === "measureText" ? () => ({ width: 10 }) : () => {}), set: (own, key, value) => { own[key] = value; return true; } }); }
   reset() { this.all().filter((node) => node.tagName === "input").forEach((input) => (input.value = "")); }
-  fire(kind) { this.dispatchEvent(new Event(kind, { cancelable: true })); }
-  focus() { globalThis.document.activeElement = this; } blur() { globalThis.document.activeElement = globalThis.document.body; } setPointerCapture() {} hasPointerCapture() { return false; } scrollIntoView() {}
+  focus() {
+    const { document } = globalThis;
+    if (document.activeElement === this) return;
+    document.activeElement?.blur?.();
+    document.activeElement = this;
+    this.fire("focus");
+  }
+  blur() {
+    if (globalThis.document.activeElement !== this) return;
+    globalThis.document.activeElement = globalThis.document.body;
+    this.fire("blur");
+  }
+  setPointerCapture() {} hasPointerCapture() { return false; } scrollIntoView() {}
 }
 for (const name of ["hidden", "disabled", "open"]) {
   Object.defineProperty(Node.prototype, name, { get() { return this.attributes.has(name); }, set(on) { on ? this.setAttribute(name, "") : this.removeAttribute(name); } });
@@ -81,7 +113,7 @@ for (const name of ["href", "src", "placeholder", "title", "type", "width", "hei
   });
 }
 
-const EMPTY = new Set(["meta", "link", "input", "img", "br", "circle", "path"]);
+const EMPTY = new Set(["meta", "link", "input", "img", "br"]);
 export function parse(markup) {
   const root = new Node("root");
   let at = root;
@@ -110,15 +142,22 @@ export function open(html) {
   document.activeElement = document.body;
   document.hidden = false;
   document.title = "";
+  const listeners = [];
+  const kept = new Map();
+  let hash = "";
   Object.assign(globalThis, {
-    document, window: globalThis, devicePixelRatio: 1, addEventListener() {},
+    document, window: globalThis, devicePixelRatio: 1,
+    addEventListener: (type, does) => listeners.push({ type, does }),
+    tellWindow: (event) => listeners.filter((l) => l.type === event.type).forEach(({ does }) => does(event)),
+    location: {
+      href: "",
+      get hash() { return hash; },
+      set hash(next) { hash = next === "#" ? "" : next; setTimeout(() => globalThis.tellWindow({ type: "hashchange" })); },
+    },
+    localStorage: { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, String(value)) },
     getComputedStyle: () => ({ getPropertyValue: () => "#000" }),
-    matchMedia: () => ({ matches: false, addEventListener() {} }),
-    requestAnimationFrame: (action) => setTimeout(action, 1),
-    createImageBitmap: async () => ({ width: 720, height: 576 }),
-    Option: function (text, value) { const node = new Node("option"); node.textContent = text; node.setAttribute("value", value); return node; },
-    IntersectionObserver: class { constructor(tell) { this.tell = tell; } observe() { this.tell([{ isIntersecting: true }]); } },
-    ResizeObserver: class { observe() {} },
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    ResizeObserver: class { observe() {} disconnect() {} },
   });
   return document;
 }

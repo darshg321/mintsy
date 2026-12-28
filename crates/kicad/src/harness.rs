@@ -25,8 +25,6 @@ pub struct Harness {
     pub programs: BTreeMap<String, Program>,
     pub overrides: BTreeMap<String, Override>,
     pub plugs: BTreeMap<String, Plug>,
-    /// It comes from a file that says what is plugged in, not from a bare project.
-    pub is_written: bool,
 }
 
 /// Replaces what the library worked out for one part.

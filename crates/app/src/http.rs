@@ -6,6 +6,8 @@ use tungstenite::{WebSocket, handshake::derive_accept_key};
 
 const MAX_HEADER_BYTES: u64 = 16 * 1024;
 const MAX_BODY_BYTES: u64 = 64 * 1024;
+/// A file of a board that is dropped on the page. A `.kicad_pcb` has some megabytes.
+const MAX_FILE_BYTES: u64 = 128 * 1024 * 1024;
 
 #[derive(Debug, Default)]
 pub struct Request {
@@ -52,7 +54,9 @@ impl Request {
             request.headers.push((name.trim().to_ascii_lowercase(), value.trim().to_owned()));
         }
         let length: u64 = request.header("content-length").unwrap_or("0").parse().map_err(|_| invalid("bad content length"))?;
-        if length > MAX_BODY_BYTES || request.header("transfer-encoding").is_some() {
+        // only the page itself may send that much
+        let most = if request.path == "/drop" && request.is_same_host() { MAX_FILE_BYTES } else { MAX_BODY_BYTES };
+        if length > most || request.header("transfer-encoding").is_some() {
             return Err(invalid("request body too large"));
         }
         head.into_inner().take(length).read_to_end(&mut request.body)?;

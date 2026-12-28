@@ -1,5 +1,5 @@
 //! The three ways to the table of commands, on a small board that is written down as a netlist (`tests/demo`).
-use crate::page::{Site, serve};
+use crate::page::{FILES, Site, serve};
 use crate::{cli, mcp};
 use control::{Desk, Keep};
 use serde_json::{Map, Value, json};
@@ -195,7 +195,7 @@ impl Bench {
         desk.call("load", given.as_object().unwrap().clone()).unwrap();
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let page = listener.local_addr().unwrap();
-        let site = Arc::new(Site { desk: desk.clone(), artwork: Mutex::default() });
+        let site = Arc::new(Site { desk: desk.clone(), drawing: Mutex::default() });
         std::thread::spawn(move || serve(&listener, &site));
         Self { page, desk, _demo: demo }
     }
