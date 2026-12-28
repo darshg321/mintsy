@@ -18,8 +18,8 @@ ok() { echo "ok      $*"; }
 session() { systemd-run --user --quiet --collect "$@"; }
 within() { systemd-run --user --quiet --collect --scope "$@"; } # and wait for it
 files() {
-    sudo find / -xdev \( -path /proc -o -path /sys -o -path /dev -o -path /run -o -path /tmp -o -path /var/tmp -o -path /var/log -o -path /var/lib/apt \
-        -o -path /home/person/.cache/mesa_shader_cache -o -path /var/lib/systemd -o -path /var/cache -o -path /home/person/boards -o -path /home/person/given \) -prune -o -print | sort
+    sudo find / /home/person -xdev \( -path /proc -o -path /sys -o -path /dev -o -path /run -o -path /tmp -o -path /var/tmp -o -path /var/log -o -path /var/lib/apt \
+        -o -path /home/person/.cache/mesa_shader_cache -o -path /var/lib/systemd -o -path /var/cache -o -path /home/person/boards -o -path /home/person/given \) -prune -o -print | sort -u
 }
 
 case $1 in
