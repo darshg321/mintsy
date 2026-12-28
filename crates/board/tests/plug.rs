@@ -162,3 +162,84 @@ fn a_plug_can_be_out_from_the_start() {
     fabric.plug("M1", true).unwrap();
     assert_eq!(fabric.describe()["parts"]["M1"]["state"], json!([true]));
 }
+
+/// Makes 3.3 V of 5 V, as soon as it gets its turn.
+struct Regulator;
+impl Part for Regulator {
+    fn is_electrical(&self) -> bool {
+        true
+    }
+    fn settle(&mut self, ctx: &mut Ctx) {
+        let (input, output) = (ctx.pin("IN").expect("IN"), ctx.pin("OUT").expect("OUT"));
+        if ctx.volts(input).is_some_and(|volts| volts > 4.0) {
+            ctx.drive(output, 3.3, 0.05);
+        }
+    }
+}
+/// Remembers every voltage that it was switched on with.
+#[derive(Default)]
+struct Witness {
+    supply: Option<PinId>,
+    seen: Vec<f64>,
+}
+impl Part for Witness {
+    fn start(&mut self, ctx: &mut Ctx) {
+        let (supply, ground) = (ctx.pin("VCC").expect("VCC"), ctx.pin("GND").expect("GND"));
+        self.supply = Some(supply);
+        ctx.require_power(supply, ground, 2.0, 6.0);
+    }
+    fn on_power(&mut self, ctx: &mut Ctx, on: bool) {
+        self.seen.extend(self.supply.filter(|_| on).and_then(|pin| ctx.volts(pin)));
+    }
+    fn describe(&self) -> Value {
+        json!({ "seen": self.seen })
+    }
+}
+
+/// A leak pulls the 3.3 V to 5 V before the regulator is up. A card that is not in its socket made the board work out its voltages
+/// too early, and chips set their levels by what they saw then.
+#[test]
+fn chips_see_a_supply_only_when_its_regulator_is_up() {
+    let part = |reference: &str, model: &str, external: bool, pins: &[(&str, &str)]| PartSpec {
+        reference: reference.into(),
+        model: model.into(),
+        external,
+        pulled_out: reference == "CARD",
+        pins: pins
+            .iter()
+            .map(|(name, net)| PinSpec { number: (*name).into(), name: (*name).into(), net: Some((*net).into()) })
+            .collect(),
+        ..PartSpec::default()
+    };
+    let mut leak = part("R1", "Resistor", false, &[("1", "+5V"), ("2", "+3V3")]);
+    leak.params.insert("ohms".into(), json!(1000));
+    let mut source = part("BAT", "Source", true, &[("OUT", "+5V"), ("GND", "GND")]);
+    source.params.insert("volts".into(), json!(5.0));
+    let parts = vec![
+        source,
+        leak,
+        part("U1", "Witness", false, &[("VCC", "+3V3"), ("GND", "GND")]),
+        part("U2", "Regulator", false, &[("IN", "+5V"), ("OUT", "+3V3")]),
+        part("CARD", "Witness", true, &[("VCC", "+3V3"), ("GND", "GND")]),
+    ];
+    let nets = ["+3V3", "+5V", "GND"].map(String::from).to_vec();
+    let spec = BoardSpec { name: "test".into(), nets, parts, ..BoardSpec::default() };
+    let fabric = Fabric::new(&spec, |part| match part.model.as_str() {
+        "Source" => Some(Box::new(Source(part.param_f64("volts", 0.0)))),
+        "Regulator" => Some(Box::new(Regulator)),
+        "Witness" => Some(Box::new(Witness::default())),
+        _ => None,
+    })
+    .expect("board builds");
+    let seen = fabric.describe()["parts"]["U1"]["state"]["seen"].clone();
+    let seen: Vec<f64> = seen.as_array().expect("list").iter().filter_map(Value::as_f64).collect();
+    assert!(seen.len() == 1 && (seen[0] - 3.3).abs() < 0.05, "{seen:?}");
+}
+
+struct Source(f64);
+impl Part for Source {
+    fn start(&mut self, ctx: &mut Ctx) {
+        let out = ctx.pin("OUT").expect("OUT");
+        ctx.drive(out, self.0, 0.05);
+    }
+}
