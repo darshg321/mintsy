@@ -90,7 +90,8 @@ pub fn lay(loaded: &Loaded, fabric: &mut Fabric) -> Option<Work> {
 pub struct Circuit {
     pub(crate) spec: BoardSpec,
     pub(crate) sits_at: BTreeMap<String, Vec<String>>,
-    /// The pins of each part in the order of its entry, with the signal each is part of.
+    /// The pins of each part in the order of its entry, with the signal each is part of: none for supplies, and for wires on which nothing is
+    /// that BoardSim simulates, which are not worth working out.
     pub(crate) pins: Vec<Vec<(PinId, Option<NetId>)>>,
     pub(crate) ground: Option<String>,
     /// What each supply gets its voltage from, now that the board is on.
@@ -100,7 +101,12 @@ pub struct Circuit {
 impl Circuit {
     /// `sits_at` names the connectors of each plug-in.
     pub fn new(spec: &BoardSpec, fabric: &Fabric, sits_at: &BTreeMap<String, Vec<String>>) -> Self {
-        let pins = |part: usize| fabric.pins(PartId(part as u32)).map(|(pin, _)| (pin, fabric.signal_of(pin))).collect();
+        let pins = |part: usize| {
+            fabric
+                .pins(PartId(part as u32))
+                .map(|(pin, _)| (pin, fabric.signal_of(pin).filter(|_| fabric.is_used(pin))))
+                .collect()
+        };
         let name = |net: NetId| fabric.net_name(net).to_owned();
         let holder = |feeder: Feeder| Holder { net: name(feeder.net), pin: feeder.pin, ohms: feeder.ohms, volts: feeder.volts };
         Self {

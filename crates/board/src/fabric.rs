@@ -523,6 +523,10 @@ impl Fabric {
         let net = self.core.net(pin);
         (net != NONE).then_some(NetId(net))
     }
+    /// A processor or a part with a model is on the signal of this pin, so that something can move it or hear it.
+    pub fn is_used(&self, pin: PinId) -> bool {
+        !self.core.paths.signal_pins.range(self.core.signal(pin)).is_empty()
+    }
     /// The signal a pin is part of: one net for all that are joined by small resistors. `None` for supplies and open pins.
     pub fn signal_of(&self, pin: PinId) -> Option<NetId> {
         let signal = self.core.signal(pin);
