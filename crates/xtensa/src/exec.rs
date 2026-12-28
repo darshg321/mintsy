@@ -210,7 +210,7 @@ impl Cpu {
                 macro_rules! store {
                     ($fast:ident, $width:ident, $int:ty, $address:expr, $value:expr) => {{
                         let (address, value): (u32, u32) = ($address, $value);
-                        if !mem.$fast(address, value as $int) {
+                        if self.guarded(address) || !mem.$fast(address, value as $int) {
                             match self.store_slow(mem, bus, address, Width::$width, value, now!()) {
                                 Ok(()) => after_access!(),
                                 Err(fault) => fault!(fault),

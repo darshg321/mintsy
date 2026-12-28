@@ -47,6 +47,8 @@ mod transfer;
 mod vector;
 #[cfg(test)]
 mod vector_tests;
+#[cfg(test)]
+mod watch_tests;
 
 pub use cpu::{Cpu, Exception, Stop};
 pub use memory::{Access, BlockId, MapError, Memory, PAGE};

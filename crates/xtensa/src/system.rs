@@ -11,7 +11,7 @@ use crate::{Bus, Cycles, sr};
 const LEVEL_MASKS: [u32; 8] = [0, 0x0006_37FF, 0x0038_0000, 0x28C0_8800, 0x5300_0000, 0x8401_0000, 0, 0x0000_4000];
 /// XCHAL_EXCM_LEVEL: interrupts up to here wait while PS.EXCM is set.
 const EXCM_LEVEL: u32 = 3;
-const DEBUG_LEVEL: u32 = 6;
+pub(crate) const DEBUG_LEVEL: u32 = 6;
 const NMI_LEVEL: u32 = 7;
 /// XCHAL_INTTYPE_MASK_SOFTWARE, _EXTERN_LEVEL, _EXTERN_EDGE and _NMI.
 const SOFTWARE: u32 = 0x2000_0080;
@@ -116,6 +116,11 @@ impl Cpu {
     #[cold]
     #[inline(never)]
     pub(crate) fn raise(&mut self, cause: u32, pc: u32, address: Option<u32>, now: Cycles) -> u32 {
+        if cause >= cause::WATCHPOINT {
+            // bits 11:8 of DEBUGCAUSE say which one it was
+            let debug_cause = DEBUG_DBREAK | (cause - cause::WATCHPOINT) << 8;
+            return self.debug_exception(debug_cause, pc).unwrap_or(pc);
+        }
         let double = self.ps & PS_EXCM != 0;
         self.plain[usize::from(sr::EXCCAUSE)] = cause;
         if let Some(address) = address {
@@ -207,8 +212,20 @@ impl Cpu {
         let step = !self.breakpoints.is_empty()
             || self.plain[usize::from(sr::IBREAKENABLE)] & 3 != 0
             || self.plain[usize::from(sr::ICOUNTLEVEL)] & 15 != 0;
-        let watch = self.plain[usize::from(sr::DBREAKC0)] >> 30 != 0
-            || self.plain[usize::from(sr::DBREAKC0) + 1] >> 30 != 0
+        // FreeRTOS watches the end of the stack of every task for stores, so these must cost next to nothing: only a block of
+        // 64 bytes around them is looked at, which is as far as the mask in DBREAKC reaches
+        let control = |index: usize| self.plain[usize::from(sr::DBREAKC0) + index];
+        let block = |index: usize| self.plain[usize::from(sr::DBREAKA0) + index] & !63;
+        self.guard = match (control(0) >> 31 != 0, control(1) >> 31 != 0) {
+            (false, false) => (0, 0),
+            (true, false) => (block(0), 64),
+            (false, true) => (block(1), 64),
+            (true, true) => {
+                let first = block(0).min(block(1));
+                (first, (block(0).max(block(1)) - first).saturating_add(64))
+            }
+        };
+        let watch = (control(0) | control(1)) >> 30 & 1 != 0
             // the regions that hold memory; the others are checked on the way to the bus
             || self.dtlb[1..4].iter().any(|&attribute| !allowed_data(attribute));
         self.denied &= !(need::STEP | need::MEMORY);

@@ -44,6 +44,8 @@ pub(crate) mod cause {
     pub const STORE_PROHIBITED: u32 = 29;
     /// Plus the number of the coprocessor.
     pub const COPROCESSOR_DISABLED: u32 = 32;
+    /// No number for EXCCAUSE: a store hit a watchpoint, whose number is added. That is a debug exception.
+    pub const WATCHPOINT: u32 = 256;
 }
 
 /// An exception that says something went wrong, unlike interrupts, system calls and register window handling.
@@ -114,6 +116,8 @@ pub struct Cpu {
     pub(crate) denied: u8,
     /// Special registers that are nothing but storage, by number.
     pub(crate) plain: Box<[u32; 256]>,
+    /// Where stores have to be looked at because of a watchpoint: the first address, and the length, usually zero.
+    pub(crate) guard: (u32, u32),
     /// Region protection: the access rights of each 512 MB, for instructions and for data.
     pub(crate) itlb: [u8; 8],
     pub(crate) dtlb: [u8; 8],
@@ -199,6 +203,7 @@ impl Cpu {
             ps: PS_EXCM | PS_INTLEVEL,
             denied: 0,
             plain,
+            guard: (0, 0),
             // XTHAL_FAM_BYPASS for everything
             itlb: [2; 8],
             dtlb: [2; 8],
