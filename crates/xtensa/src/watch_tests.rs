@@ -3,6 +3,7 @@
 
 use crate::pie::encode;
 use crate::replay::{CODE, DATA, EXIT, NoBus, VECTORS, jump, memory};
+use crate::runs::need;
 use crate::{Cpu, Memory, sr};
 
 const STORE: u32 = 1 << 31;
@@ -126,4 +127,23 @@ fn nothing_is_hit_when_switched_off_or_inside_the_handler() {
     };
     let (cpu, mem) = run(&store, WATCHED, masked);
     assert_eq!((cpu.pc(), mem.read_u32(WATCHED)), (EXIT, Ok(u32::MAX)));
+}
+
+/// Two things once made the core six times slower without any test noticing: with a watchpoint for stores every load and store
+/// was looked at one by one, and every call of `run` started with an empty table of decoded code.
+#[test]
+fn neither_a_stack_guard_nor_a_new_turn_makes_the_core_slow() {
+    let (mut cpu, mut mem) = run(&simple(2, 6), WATCHED + 0x40, watch(0, WATCHED, STORE | 0x3F));
+    assert_eq!(cpu.denied & need::MEMORY, 0);
+    let decoded = cpu.decoded();
+    assert!(decoded > 0);
+    for _ in 0..3 {
+        cpu.set_pc(CODE);
+        cpu.run(&mut mem, &mut NoBus, cpu.cycles() + 40);
+    }
+    assert_eq!(cpu.decoded(), decoded);
+
+    // the slow way is for watchpoints that need it
+    let (cpu, _) = run(&simple(2, 6), WATCHED, watch(0, WATCHED + 0x40, LOAD | 0x3F));
+    assert_ne!(cpu.denied & need::MEMORY, 0);
 }

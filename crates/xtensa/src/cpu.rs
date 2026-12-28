@@ -259,6 +259,12 @@ impl Cpu {
         stop
     }
 
+    /// Operations decoded so far.
+    #[cfg(test)]
+    pub(crate) fn decoded(&self) -> usize {
+        self.runs.as_ref().map_or(0, |runs| runs.ops.len())
+    }
+
     fn run_with<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, runs: &mut Runs) -> Stop {
         if let Some(reason) = &self.lockup {
             return Stop::Lockup { pc: self.pc, reason: reason.clone() };
