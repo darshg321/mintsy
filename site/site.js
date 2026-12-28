@@ -54,3 +54,17 @@ for (const place of document.querySelectorAll("[data-copy]")) {
   });
   place.after(button);
 }
+
+// A board that runs in the page itself, only after somebody has asked for it.
+for (const place of document.querySelectorAll("[data-live]")) {
+  place.querySelector("a.button").addEventListener("click", event => {
+    event.preventDefault();
+    const still = place.querySelector("picture");
+    const frame = document.createElement("iframe");
+    Object.assign(frame, { src: place.dataset.live, title: "boardsim with the demo board" });
+    frame.style.aspectRatio = `${still.firstElementChild.getAttribute("width")} / ${still.firstElementChild.getAttribute("height")}`;
+    still.replaceWith(frame);
+    frame.focus();
+    event.currentTarget.remove();
+  });
+}

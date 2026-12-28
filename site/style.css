@@ -303,3 +303,9 @@ th:last-child, td:last-child { padding-right: 0; }
   .book nav ul { display: flex; flex-wrap: wrap; gap: .1rem 1.2rem; }
   .command dl { grid-template-columns: 1fr; } .command dd { margin-bottom: .4rem; }
 }
+@media (max-width: 620px) { .said { font-size: .74rem; padding: 1rem 1.05rem 1.1rem; } th, td { padding-right: .9rem; } table { font-size: .88rem; } }
+
+.live { padding-bottom: var(--room); }
+.live iframe { display: block; width: 100%; border: 1px solid var(--rim); border-radius: 8px; background: var(--panel); }
+.live .under { display: flex; flex-wrap: wrap; gap: .8rem 1.2rem; align-items: center; max-width: none; margin-top: 1.1rem; }
+@media (max-width: 620px) { .live iframe { min-height: 70vh; } }

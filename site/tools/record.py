@@ -137,6 +137,32 @@ def said():
             "iceprog": [{"typed": "lsusb", "answer": found}, {"typed": "iceprog blink_count_shift.bin", "answer": wrote}]}
 
 
+# What the front page shows of the review of our own demo board: of each kind the first three of these rules that it has something to say about.
+RULES = {
+    "matters": ("via-in-pad", "return-gap", "crosstalk", "kicad-rules", "fiducials", "pad-ring"),
+    "fine": ("supply-dip", "static-discharge", "pair-length", "drill", "track-width"),
+    "not here": ("spare-capacitors", "crosstalk", "right-angles", "crystal-way", "20h", "teardrops"),
+}
+
+
+def verdicts():
+    remarks = boardsim("review", "boards/demo", full=True)["remarks"]
+    kinds = {"worth": "matters", "must": "matters", "minor": "matters", "fine": "fine", "not_here": "not here"}
+    out = {}
+    for kind, rules in RULES.items():
+        have = {one["rule"]: one for one in remarks if kinds.get(one["verdict"], "matters") == kind}
+        found = [have[rule] for rule in rules if rule in have][:3]
+        # The first sentences of the program, whole, until there is enough to read.
+        out[kind] = []
+        for one in found:
+            sentences = re.split(r"(?<=[a-z\d)]\.) (?=[A-Z])", one["reason"])
+            why = sentences.pop(0)
+            while sentences and len(why) + len(sentences[0]) < 190:
+                why += " " + sentences.pop(0)
+            out[kind].append({"what": one["title"], "why": why})
+    return out
+
+
 def words():
     """The help of every command, taken apart: what it is, how it is written, its arguments."""
     names = re.findall(r"^  (\w+(?: \w+)?)  +\S", plain("help").split("Commands\n", 1)[1], re.M)
@@ -161,9 +187,9 @@ def table():
 
 
 if __name__ == "__main__":
-    wanted = sys.argv[2:] or ["signals", "said", "table", "words", "guide"]
+    wanted = sys.argv[2:] or ["signals", "said", "table", "words", "guide", "verdicts"]
     for name in wanted:
-        found = {"signals": signals, "said": said, "table": table, "words": words, "guide": guide}[name]()
+        found = {"signals": signals, "said": said, "table": table, "words": words, "guide": guide, "verdicts": verdicts}[name]()
         (HERE / f"data/{name}.json").write_text(json.dumps(found, indent=1) + "\n")
         print(name, len(found), flush=True)
     PLACE.cleanup()

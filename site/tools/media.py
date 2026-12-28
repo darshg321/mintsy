@@ -8,6 +8,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
@@ -27,7 +28,7 @@ SHOTS = {
     "hands": {
         "board": ICE, "size": "860x560",
         "steps": ["wait:2", "go:Button SW1,0", "wait:0.2"],
-        "then": ["wait:0.4", "down:Shift", "wait:0.1", "up", "wait:0.9", "go:Button SW3,1.0", "down", "wait:1.2", "up", "wait:0.7", "go:Button SW1,1.0", "click", "wait:0.7"],
+        "then": ["wait:0.4", "down:Shift", "wait:0.1", "up:Shift", "wait:0.9", "go:Button SW3,1.0", "down", "wait:1.2", "up", "wait:0.7", "go:Button SW1,1.0", "click", "wait:0.7"],
     },
     "measure": {"board": ICE, "size": WIDE, "steps": ["wait:1.5", "bottom:330", "record:/iCE_SCK,/FLASH_MOSI|IO0,/FLASH_MISO|IO1", "wait:2"]},
     "both": {"board": ICE, "size": "1100x720", "also": ["both"], "steps": ["wait:2"]},
@@ -63,13 +64,37 @@ def clip(film, name):
     run("ffmpeg", "-y", "-loglevel", "error", "-i", film, "-vf", fine, "-c:v", "libx264", "-crf", "25", "-preset", "veryslow", "-g", "600", *said, "-movflags", "+faststart", MEDIA / f"{name}.mp4")
 
 
+def strips(film, work, sizes):
+    """One picture of the app, cut into upright strips, each in another theme."""
+    themes = [tomllib.loads(file.read_text()) for file in sorted((ROOT / "crates/gui/themes").glob("*.toml"))]
+    # Dark and light by turns, ours in front.
+    themes.sort(key=lambda theme: not theme["name"].startswith("Boardsim"))
+    dark, light = ([theme for theme in themes if theme["dark"] == is_dark] for is_dark in (True, False))
+    chosen = [theme for pair in zip(dark, light) for theme in pair][:8]
+    files = []
+    for at, theme in enumerate(chosen):
+        files.append(Path(work) / f"theme-{at}.png")
+        kind = [] if theme["dark"] else ["light"]
+        run(film, ICE, "1240x640@2", *kind, f"theme={theme['name']}", "wait:1.5", f"save:{files[-1]}")
+    wide = 2480 // len(files)
+    cut = ";".join(f"[{at}]crop={wide}:ih:{at * wide}:0[s{at}]" for at in range(len(files)))
+    whole = Path(work) / "themes.png"
+    run("ffmpeg", "-y", "-loglevel", "error", *(word for file in files for word in ("-i", file)), "-filter_complex",
+        f"{cut};{''.join(f'[s{at}]' for at in range(len(files)))}hstack={len(files)}[all]", "-map", "[all]", whole)
+    still(whole, "themes", sizes)
+
+
 def main():
     words = sys.argv[1:]
     film = Path(words.pop(0)).resolve() if words and Path(words[0]).is_file() else ROOT / "target/debug/examples/film"
     sizes = json.loads((MEDIA / "media.json").read_text()) if (MEDIA / "media.json").exists() else {}
-    wanted = words or list(SHOTS)
+    wanted = words or [*SHOTS, "themes"]
     with tempfile.TemporaryDirectory(prefix="boardsim-site-") as work:
         for name in wanted:
+            if name == "themes":
+                strips(film, work, sizes)
+                (MEDIA / "media.json").write_text(json.dumps(dict(sorted(sizes.items())), indent=1) + "\n")
+                continue
             shot = SHOTS[name]
             forms = [("", shot)] + ([("-phone", shot | {"then": None} | shot["phone"])] if "phone" in shot else [])
             for form, given in forms:

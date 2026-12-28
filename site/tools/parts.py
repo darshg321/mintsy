@@ -66,7 +66,8 @@ def verdicts(facts):
     for kind, points in data(facts, "verdicts").items():
         rows = "".join(f'<dt>{html.escape(point["what"])}</dt><dd>{html.escape(point["why"])}</dd>' for point in points)
         columns.append(f'<div><p class="kind">{SIGNS[kind]}{heads[kind]}</p><dl>{rows}</dl></div>')
-    return f'<div class="rows verdicts">{"".join(columns)}</div>'
+    return (f'<div class="rows verdicts">{"".join(columns)}</div>'
+            '<p class="under">From the review of the demo board that comes with boardsim, in the words of the program.</p>')
 
 
 def trial(facts):
@@ -93,7 +94,7 @@ def trial(facts):
 
 def gaps(facts):
     points = data(facts, "gaps")
-    return '<ul class="gaps">' + "".join(f"<li><b>{html.escape(what)}</b> <span>{html.escape(why)}</span></li>" for what, why in points) + "</ul>"
+    return '<ul class="gaps">' + "".join(f"<li><b>{html.escape(what)}</b> <span>{html.escape(why.replace('FAMILIES', families(facts)))}</span></li>" for what, why in points) + "</ul>"
 
 
 def entry(facts):
@@ -146,8 +147,8 @@ def makers(facts):
             if limit is None or "least" not in limit:
                 cells.append("<td>not stated</td>")
                 continue
-            extra = f' <span class="quiet">extra below {limit["normal"]:g}</span>' if "normal" in limit and limit["normal"] > limit["least"] else ""
-            cells.append(f'<td title="{html.escape(limit.get("quote", ""))}">{limit["least"]:g} mm{extra}</td>')
+            extra = f' <span class="quiet">extra below {limit["normal"]:.2g}</span>' if "normal" in limit and limit["normal"] > limit["least"] else ""
+            cells.append(f'<td title="{html.escape(limit.get("quote", ""))}">{limit["least"]:.2g} mm{extra}</td>')
         rows.append(f"<tr><td>{name}</td>{''.join(cells)}</tr>")
     heads = "".join(f"<th>{html.escape(maker['name'])}</th>" for maker in every)
     pages = ", ".join(f'<a href="{html.escape(maker["page"][0]["url"])}">{html.escape(maker["name"])}</a>' for maker in every)
@@ -287,6 +288,19 @@ def theme_credits(facts):
                 lines[line[len("# Colours after "):]] = None
     items = "".join(f"<li>{html.escape(line)}</li>" for line in lines)
     return f'<p>Some themes of the app, which this site can wear, follow well-known ones:</p><ul class="points">{items}</ul>'
+
+
+def families(facts):
+    """The processors that run programs, each family once: "STM32F4, RP2040, ... and ECP5"."""
+    kinds = ((r"stm32([a-z]\d)", lambda found: f"STM32{found[1].upper()}"), (r"at(mega|tiny)", lambda found: "AVR"), (r"ice40", lambda found: "iCE40"),
+             (r"esp32(-\w+)?", lambda found: found[0].upper()), (r"(rp2|ecp5)\w*", lambda found: found[0].upper()))
+    names = {}
+    for file, one in zip(sorted((facts["root"] / "library").glob("*/*/part.toml")), facts["entries"]):
+        for pattern, name in kinds:
+            if file.parent.parent.name == "mcu" and one.get("model") and (found := re.match(pattern, file.parent.name)):
+                names[re.sub(r"-(MINI|WROOM).*", "", name(found))] = None
+    names = list(names)
+    return ", ".join(names[:-1]) + " and " + names[-1]
 
 
 def processors(facts):

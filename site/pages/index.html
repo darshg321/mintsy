@@ -24,7 +24,7 @@ about: boardsim runs your KiCad board with its real firmware on your computer. P
   <div class="rows">
     <div><h3>Your project</h3><p>The schematic and the board, straight from the files of KiCad 7 or later. KiCad does not have to be installed, and nothing in your project is changed.</p></div>
     <div><h3>Your firmware</h3><p>The file that you would flash, instruction by instruction, on a model of the processor or FPGA it was built for.</p></div>
-    <div><h3>Every other chip</h3><p>{{parts}} entries in the library, each written from its datasheet: registers, supply limits, currents, and how long things take.</p></div>
+    <div><h3>Every other chip</h3><p>{{parts}} entries in the library, {{with_sheet}} of them written from a datasheet: registers, supply limits, currents, and how long things take.</p></div>
   </div>
   <p><a class="more" href="@/how.html">How it works</a></p>
 </section>
@@ -125,7 +125,7 @@ about: boardsim runs your KiCad board with its real firmware on your computer. P
 <section class="idea wide">
   <div class="say">
     <h2>Yours to look at all day.</h2>
-    <p class="quiet">Twelve themes come with the app, and your own is a short file. Choose one here and this page wears it.</p>
+    <p class="quiet">The app comes with {{themes}} themes, and your own is a short file. Choose one here and this page wears it.</p>
   </div>
   <x-shot name="themes" alt="The board in the app, cut into strips, each in another theme."></x-shot>
   <fieldset class="themes"><legend class="unseen">Theme of this page</legend><x-part name="themes"/></fieldset>
@@ -136,3 +136,8 @@ about: boardsim runs your KiCad board with its real firmware on your computer. P
   <p class="quiet">You will see soon enough whether to believe the rest.</p>
   <p class="buttons"><a class="button" href="@/download.html">Download for Linux</a> <a class="button plain" href="@/{{try}}">Try it in the browser</a></p>
 </section>
+
+<x-if online><section class="wide live" data-live="{{live}}">
+  <x-shot name="demo" alt="The demo board of boardsim: a small display, a knob, buttons and a row of lights."></x-shot>
+  <p class="under"><a class="button" href="@/{{try}}">Switch this one on, here</a> <span>The demo board, in your browser: {{online_size}} to load. Everything is computed on your computer.</span></p>
+</section></x-if>
