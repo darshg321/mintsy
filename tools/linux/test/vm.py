@@ -206,7 +206,7 @@ def key(name, *keys):
 
 def wake(name):
     """Waits until it sleeps, for good, and presses its power button."""
-    for _ in range(300):
+    for _ in range(900):
         if qmp(name, "query-status")["status"] == "suspended":
             time.sleep(2)
             qmp(name, "system_wakeup")
