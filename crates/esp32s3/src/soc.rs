@@ -153,7 +153,7 @@ pub(crate) struct Soc {
 impl Soc {
     pub fn new(fabric: Box<Fabric>, part: PartId, blocks: Blocks, memories: Memories, identity: &Identity, seed: u32) -> Self {
         let gpio = Gpio::new(&fabric, part);
-        let usb = UsbSerialJtag::new(fabric.part_name(part));
+        let usb = UsbSerialJtag::new(fabric.part_name(part), identity.mac);
         Self {
             name: fabric.part_name(part).to_owned(),
             fabric,

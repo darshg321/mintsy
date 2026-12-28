@@ -10,7 +10,7 @@ use crate::outside::Outside;
 use crate::psram::{Psram, PsramKind};
 use crate::reset::{ResetCause, ResetDepth};
 use crate::soc::Soc;
-use board::{Fabric, Kind, Level, Ns, PartId, PartSpec, PinId, Processor, SerialPort, Severity};
+use board::{Fabric, Kind, Level, Ns, PartId, PartSpec, PinId, Processor, SerialPort, Severity, UsbFunction};
 use serde_json::{Value, json};
 use xtensa::{Cpu, Stop};
 
@@ -219,6 +219,7 @@ impl Esp32s3 {
             }
             if let Some(download) = self.soc.usb.take_reset() {
                 self.soc.gpio_force_straps(download);
+                self.set_download(self.soc.gpio_wants_download());
                 self.soc.ask_reset(ResetCause::UsbUart);
             }
             if let Some((cause, cores)) = self.soc.take_reset() {
@@ -309,13 +310,18 @@ impl Esp32s3 {
         }
     }
 
+    /// The watchdogs guard the start from flash only (TRM 13.2.2.4): a chip that waits for a download may take its time.
+    fn set_download(&mut self, download: bool) {
+        self.download = download;
+        self.soc.flash_boot = !download;
+    }
+
     /// The strapping pins have been sampled (datasheet table 3-3, TRM chapter 8).
     fn check_boot_mode(&mut self) {
         let level = |pad: usize| self.soc.gpio.pin(pad).map_or(Level::Floating, |pin| self.soc.fabric.level(pin));
         let (io0, io45, io46) = (level(0), level(45), level(46));
         let name = self.soc.name.clone();
-        self.download = io0 == Level::Low;
-        self.soc.flash_boot = !self.download;
+        self.set_download(io0 == Level::Low);
         if self.download {
             let port = if io46 == Level::High {
                 "but GPIO46 is high, which the chip does not define"
@@ -527,6 +533,9 @@ impl Processor for Esp32s3 {
         })
     }
 
+    fn usb(&mut self) -> Option<&mut dyn UsbFunction> {
+        Some(&mut self.soc.usb)
+    }
     fn serial(&mut self, index: usize) -> Option<&mut dyn SerialPort> {
         (index == 0).then_some(&mut self.soc.usb)
     }
