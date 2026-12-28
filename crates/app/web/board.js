@@ -79,7 +79,8 @@ export class Board {
       }
     }
     const silk = s("g", { class: "silk" }, s("path", { class: "area", d: side.silk_areas ?? "" }),
-      ...(side.silk ?? []).map(([width, d]) => s("path", { d, "stroke-width": width })));
+      ...(side.silk ?? []).map(([width, d]) => s("path", { d, "stroke-width": width })),
+      ...this.drawing.parts.flatMap((part) => part.marks ?? []).filter((mark) => mark.back === back).map(({ width, d }) => s("path", { d, "stroke-width": width })));
     return s("g", {}, copper, parts, silk);
   }
   copper(net, zones, tracks) {
