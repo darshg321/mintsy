@@ -1,24 +1,60 @@
-//! USB `OTG_FS`: the device controller of the STM32F405.
+//! The USB controller "DWC2" of Synopsys as a device, which many microcontrollers have: `OTG_FS` of the STM32F405 (RM0090, chapter
+//! 34), USB OTG of the ESP32-S3 (TRM, chapter 32). What differs between them is in `Chip`.
 //!
-//! `otg_device.rs` is the register file that firmware talks to, `otg_wire.rs` the bus to a computer. The computer itself is
+//! `device.rs` is the register file that firmware talks to, `wire.rs` the bus to a computer. The computer itself is
 //! somewhere else: it uses the chip as a `UsbFunction`, whether it is this program or the kernel of a real one. This file
 //! ties them to virtual time. Nothing here runs unless the firmware touches a register, a computer wants something or
 //! `next_event` falls due.
-#[path = "otg_device.rs"]
+#![cfg_attr(test, allow(clippy::unwrap_used))]
 mod device;
-#[path = "otg_fifo.rs"]
 mod fifo;
 #[cfg(test)]
-#[path = "otg_tests.rs"]
 mod tests;
-#[path = "otg_wire.rs"]
 mod wire;
 
 use board::{Control, Ns, UsbFunction};
 use device::Device;
 use wire::Wire;
 
-pub struct OtgFs {
+/// How the controller was built into a chip.
+#[derive(Debug)]
+pub struct Chip {
+    /// Endpoints in each direction, with the control endpoint.
+    pub endpoints: usize,
+    /// Transmit FIFOs, with the one of the control endpoint: as many IN endpoints can work at a time.
+    pub transmit_fifos: usize,
+    /// Words of FIFO memory.
+    pub words: u32,
+    /// `GUID` after a reset, `GSNPSID` and `GHWCFG1` to `4`: drivers read from them what there is. The values are from
+    /// `dwc2_info.md` of TinyUSB, which people have read from the chips.
+    pub guid: u32,
+    pub release: u32,
+    pub hardware: [u32; 4],
+    /// ST's register `GCCFG` switches the transceiver on and says where the bus voltage is seen. Without it both are the
+    /// business of the chip around the controller.
+    pub has_gccfg: bool,
+}
+
+pub const STM32F405: Chip = Chip {
+    endpoints: 4,
+    transmit_fifos: 4,
+    words: 320,
+    guid: 0x1200,
+    release: 0x4F54_281A,
+    hardware: [0, 0x229D_CD20, 0x0200_01E8, 0x0FF0_8030],
+    has_gccfg: true,
+};
+pub const ESP32S3: Chip = Chip {
+    endpoints: 7,
+    transmit_fifos: 5,
+    words: 256,
+    guid: 0,
+    release: 0x4F54_400A,
+    hardware: [0, 0x224D_D930, 0x00C8_04B5, 0xD3F0_A030],
+    has_gccfg: false,
+};
+
+pub struct Otg {
     device: Device,
     wire: Wire,
     /// Latest time the simulation told us about.
@@ -26,15 +62,9 @@ pub struct OtgFs {
     next: Option<Ns>,
 }
 
-impl Default for OtgFs {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl OtgFs {
-    pub fn new() -> Self {
-        Self { device: Device::new(), wire: Wire::new(), now: 0, next: None }
+impl Otg {
+    pub fn new(chip: &'static Chip) -> Self {
+        Self { device: Device::new(chip), wire: Wire::new(), now: 0, next: None }
     }
 
     /// Chip reset or RCC peripheral reset. The pull-up goes away, so the computer sees the device leave.
@@ -44,7 +74,7 @@ impl OtgFs {
         self.next = None;
     }
 
-    /// Word access at `0x5000_0000` + `offset`.
+    /// Word access.
     pub fn read(&mut self, offset: u32, now: Ns) -> u32 {
         self.now = now;
         let value = self.device.read(offset, now);
@@ -73,7 +103,7 @@ impl OtgFs {
         self.settle();
     }
 
-    /// Level of the `OTG_FS` global interrupt, IRQ 67.
+    /// Level of the interrupt.
     pub fn irq(&self) -> bool {
         self.device.irq()
     }
@@ -85,8 +115,8 @@ impl OtgFs {
         }
     }
 
-    /// PA9 sees bus power. Only firmware that switches VBUS sensing on cares, but then it stays off the bus without it,
-    /// whatever the cable does.
+    /// The chip sees bus power. On an STM32 only firmware that switches VBUS sensing on cares, but then it stays off the bus
+    /// without it, whatever the cable does.
     pub fn set_vbus(&mut self, present: bool) {
         if self.device.set_vbus(present) {
             self.wake();
@@ -97,6 +127,11 @@ impl OtgFs {
     /// per reset.
     pub fn take_fault(&mut self) -> Option<String> {
         self.device.take_fault()
+    }
+
+    /// The device wants to pull D+ up. Whether it gets there is up to the pads.
+    pub fn pulls_up(&self) -> bool {
+        self.device.pulled_up()
     }
 
     /// A computer has chosen a configuration.
@@ -123,7 +158,7 @@ impl OtgFs {
 }
 
 /// `at` sets the time for these.
-impl UsbFunction for OtgFs {
+impl UsbFunction for Otg {
     fn attached(&self) -> bool {
         self.wire.is_attached()
     }

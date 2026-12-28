@@ -10,11 +10,10 @@ workspace = true
 [dependencies]
 board.workspace = true
 cortexm.workspace = true
+otg.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
 # the boot example can run a whole KiCad board
 kicad.workspace = true
 parts.workspace = true
-# the computer that the USB port is tested with
-usb.workspace = true

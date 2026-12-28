@@ -348,6 +348,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "otg"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "usb",
+]
+
+[[package]]
 name = "parts"
 version = "0.1.0"
 dependencies = [
@@ -487,9 +495,9 @@ dependencies = [
  "board",
  "cortexm",
  "kicad",
+ "otg",
  "parts",
  "serde_json",
- "usb",
 ]
 
 [[package]]
