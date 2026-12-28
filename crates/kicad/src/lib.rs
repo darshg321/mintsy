@@ -11,11 +11,13 @@ mod font;
 mod geometry;
 mod harness;
 mod identify;
+pub mod layout;
 mod netlist;
 mod pcb;
 mod saved;
 mod sch;
 mod sexpr;
+pub mod sheets;
 mod values;
 mod wiring;
 
@@ -26,6 +28,7 @@ pub use identify::{Coverage, Status};
 pub use library::{Entry, Head, Kind, Library};
 pub use netlist::{Component, Netlist, Pin};
 pub use saved::{save, state};
+pub use sheets::{Schematic, draw_schematic};
 
 use anyhow::{Context, Result, bail};
 use board::{BoardSpec, Finding, PartSpec, Program, Severity};
@@ -169,6 +172,15 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
         pcb: harness.pcb,
         library,
     })
+}
+
+/// The parts of a board as their symbols describe them, for somebody who wants to add one to the library.
+pub fn components(path: &Path) -> Result<Vec<Component>> {
+    let harness = Harness::load(path)?;
+    if harness.schematic.is_file() {
+        return Ok(Netlist::load_variant(&harness.schematic, harness.variant.as_deref())?.components);
+    }
+    Ok(pcb::Pcb::load(&harness.pcb)?.netlist().components)
 }
 
 /// A board file and which of its copper is joined, if there is one.

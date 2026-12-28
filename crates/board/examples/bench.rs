@@ -229,7 +229,7 @@ fn main() -> Result<(), String> {
         fabric.take_trace();
     }
     for finding in fabric.findings() {
-        println!("{}: {}", finding.code, finding.message);
+        println!("{}: {}", finding.kind.name(), finding.message);
     }
     Ok(())
 }

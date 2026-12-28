@@ -144,9 +144,8 @@ fn takes_a_bitstream_over_jtag_as_the_tools_send_it() {
 
     // the way to the flash: read four bytes of it through the chip
     rig.instruction(0x3A);
-    let bits = |bytes: &[u8]| -> Vec<bool> {
-        bytes.iter().flat_map(|byte| (0..8).rev().map(move |bit| byte >> bit & 1 == 1)).collect()
-    };
+    let bits =
+        |bytes: &[u8]| -> Vec<bool> { bytes.iter().flat_map(|byte| (0..8).rev().map(move |bit| byte >> bit & 1 == 1)).collect() };
     let out = rig.scan("100", bits(&[0x03, 0, 0, 0, 0, 0]));
     assert!(out[32..48].iter().all(|bit| *bit), "an empty flash");
 }
@@ -200,7 +199,13 @@ fn pads_listen_drive_and_let_go() {
     rig.release("K16");
     rig.drive("C4", true);
     rig.run(100);
-    let levels: Vec<Level> = (0..64).map(|_| { rig.run(20); assert_eq!(rig.level("K16"), rig.level("L16")); rig.level("K16") }).collect();
+    let levels: Vec<Level> = (0..64)
+        .map(|_| {
+            rig.run(20);
+            assert_eq!(rig.level("K16"), rig.level("L16"));
+            rig.level("K16")
+        })
+        .collect();
     let changes = levels.windows(2).filter(|two| two[0] != two[1]).count();
     assert_eq!(changes, 4, "bit 4 of the counter changes every 320 ns");
 }

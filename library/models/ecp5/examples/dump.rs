@@ -10,8 +10,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let read = start.elapsed();
         let circuit = Circuit::new(&image)?;
         let logic = &circuit.logic;
-        println!("{path}: {}, {} block RAMs with contents, read in {read:?}, circuit after {:?}", image.device, image.ebr.len(), start.elapsed());
-        println!("{} gates, {} flip-flops, {} blocks, {:?}", logic.gates.len(), logic.ffs.len(), logic.blocks.len(), circuit.ports);
+        println!(
+            "{path}: {}, {} block RAMs with contents, read in {read:?}, circuit after {:?}",
+            image.device,
+            image.ebr.len(),
+            start.elapsed()
+        );
+        println!(
+            "{} gates, {} flip-flops, {} blocks, {:?}",
+            logic.gates.len(),
+            logic.ffs.len(),
+            logic.blocks.len(),
+            circuit.ports
+        );
         for clock in &circuit.clocks {
             println!("{clock:?}");
         }

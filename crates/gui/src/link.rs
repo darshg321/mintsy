@@ -57,6 +57,7 @@ pub struct Link {
     end: Arc<AtomicBool>,
     /// A watched file is another one than before.
     changed: Arc<AtomicBool>,
+    ignored: Arc<Mutex<Option<Vec<Value>>>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -80,6 +81,7 @@ impl Link {
             wake: wake.clone(),
             end: Arc::default(),
             changed: Arc::default(),
+            ignored: Arc::default(),
         };
         // one after the other: a button is never let go before it was pressed
         spawn("hands", {
@@ -93,7 +95,8 @@ impl Link {
         });
         let files = Files { stamps: stamps(&watched), watched, looked: Instant::now(), changed: link.changed.clone() };
         let (seen, open, end) = (link.seen.clone(), link.open.clone(), link.end.clone());
-        let mut follower = Follower { desk, seen, open, wake, end, drawn: None, files };
+        let ignored = link.ignored.clone();
+        let mut follower = Follower { desk, seen, open, wake, end, drawn: None, files, ignored };
         spawn("follower", move || follower.run());
         link
     }
@@ -128,6 +131,10 @@ impl Link {
         asked
     }
 
+    /// Problems that are not counted from now on.
+    pub fn ignore(&self, problems: Vec<Value>) {
+        *lock(&self.ignored) = Some(problems);
+    }
     /// Whether somebody has changed a watched file, once.
     pub fn files_changed(&self) -> bool {
         self.changed.swap(false, Ordering::Relaxed)
@@ -189,6 +196,8 @@ struct Follower {
     /// The last picture with the file it shows, and when that was saved.
     drawn: Option<(PathBuf, Option<SystemTime>, Arc<Picture>)>,
     files: Files,
+    /// A new list of problems that are not counted.
+    ignored: Arc<Mutex<Option<Vec<Value>>>>,
 }
 
 /// Files that somebody may change with another program.
@@ -244,12 +253,18 @@ impl Follower {
             let live = session.live();
             let shown = lock(&self.seen).board.clone();
             if shown.is_some_and(|board| board.name == name && board.generation == live.generation) {
+                let news = lock(&self.ignored).take();
+                let is_new = news.is_some();
+                watcher.ignored = news.unwrap_or(std::mem::take(&mut watcher.ignored));
+                if is_new {
+                    self.follow(&mut watcher, &live);
+                }
                 let Some(live) = session.next(last, PATIENCE) else { continue };
                 last = live.sequence;
                 self.follow(&mut watcher, &live);
                 continue;
             }
-            watcher = Watcher::default();
+            watcher = Watcher::new(std::mem::take(&mut watcher.ignored));
             last = live.sequence;
             let now = Arc::new(watcher.look(&live));
             let (board, trouble) = match self.meet(&name, &live) {

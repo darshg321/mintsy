@@ -341,12 +341,8 @@ fn read_device(reader: &mut Reader, names: &[&'static str]) -> Device {
         right: [reader.u8(), reader.u8()],
     });
     let count = u16::from(reader.u8());
-    let spines = reader.many(count, |reader| Spine {
-        quadrant: reader.u8(),
-        tap: reader.u8(),
-        column: reader.u8(),
-        row: reader.u8(),
-    });
+    let spines =
+        reader.many(count, |reader| Spine { quadrant: reader.u8(), tap: reader.u8(), column: reader.u8(), row: reader.u8() });
     let pio = |reader: &mut Reader| Pio { row: reader.u8(), column: reader.u8(), letter: reader.u8() };
     let count = reader.u16();
     let pads = reader.many(count, |reader| Pad { pio: pio(reader), bank: reader.u8(), function: reader.u16() });
@@ -363,6 +359,21 @@ fn read_device(reader: &mut Reader, names: &[&'static str]) -> Device {
     };
     let (rows, columns) = (rows as u8, columns as u8);
     Device {
-        name, idcode, frames, bits, pad_before, pad_after, rows, columns, tiles, at, quadrants, taps, spines, pads, packages, size,
+        name,
+        idcode,
+        frames,
+        bits,
+        pad_before,
+        pad_after,
+        rows,
+        columns,
+        tiles,
+        at,
+        quadrants,
+        taps,
+        spines,
+        pads,
+        packages,
+        size,
     }
 }

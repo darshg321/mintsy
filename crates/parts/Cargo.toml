@@ -12,6 +12,7 @@ board.workspace = true
 kit.workspace = true
 library.workspace = true
 loader.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
@@ -19,3 +20,4 @@ audio.workspace = true
 sd_card.workspace = true
 kicad.workspace = true
 linked.workspace = true
+testbench = { workspace = true, features = ["linked"] }

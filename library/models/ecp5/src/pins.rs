@@ -150,8 +150,7 @@ impl Pins {
     }
     /// Which of the ports with a pin of their own this is.
     pub fn port_at(&self, pin: PinId) -> Option<Port> {
-        const OWN: [Port; 8] =
-            [Port::Clock, Port::Program, Port::Init, Port::Done, Port::Tck, Port::Tms, Port::Tdi, Port::Tdo];
+        const OWN: [Port; 8] = [Port::Clock, Port::Program, Port::Init, Port::Done, Port::Tck, Port::Tms, Port::Tdi, Port::Tdo];
         OWN.into_iter().find(|port| self.port(*port) == Some(pin))
     }
     /// The three mode pins as a number. "CFGMDN has weak pull-ups" (FPGA-TN-02039, section 4.6.1).
@@ -243,7 +242,8 @@ impl Pins {
         for index in 0..self.pads.len() {
             self.set(board, index, Drive::DOWN);
         }
-        for port in [Port::Clock, Port::Select, Port::SlaveSelect, Port::Output, Port::Input, Port::Tms, Port::Tdi, Port::Program] {
+        for port in [Port::Clock, Port::Select, Port::SlaveSelect, Port::Output, Port::Input, Port::Tms, Port::Tdi, Port::Program]
+        {
             self.set_port(board, port, Drive::UP);
         }
     }

@@ -3,8 +3,8 @@
 use crate::media::{I2sFrame, I2sPins, Screen, Sound};
 use crate::part::{Ctx, I2cTarget, I2sTarget, Lanes, Part, PdmTarget, SpiTarget};
 use crate::{
-    Clock, Kind, Level, NewPart, Ns, PartSpec, PinId, SerialByte, SerialPort, Setting, Severity, UsbDevice, UsbFunction,
-    Stream, UsbPacket, UsbReply, Wave,
+    Clock, Kind, Level, NewPart, Ns, PartSpec, PinId, SerialByte, SerialPort, Setting, Severity, Stream, UsbDevice, UsbFunction,
+    UsbPacket, UsbReply, Wave,
 };
 use serde_json::{Value, json};
 use std::any::Any;

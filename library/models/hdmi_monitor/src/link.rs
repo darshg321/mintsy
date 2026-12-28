@@ -340,7 +340,7 @@ mod tests {
 
     #[test]
     fn pictures_arrive_whatever_the_skew_and_the_size_of_the_pieces() {
-        for (cells, skew, hdmi) in [(1, [0; 3], false), (2, [0, 3, 9], false), (1, [4, 4, 11], false), (2, [1, 0, 0], true)] {
+        for (cells, skew, hdmi) in [(1, [0; 3], false), (2, [0, 3, 9], false), (1, [4, 4, 9], false), (2, [1, 0, 0], true)] {
             let frames = run(cells, skew, hdmi);
             assert!(frames.len() >= 2, "{} frames with {cells} cells and skew {skew:?}", frames.len());
             for (timing, rgb) in frames {

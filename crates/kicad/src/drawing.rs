@@ -112,8 +112,8 @@ pub fn draw(pcb: &Path) -> Result<Drawing> {
 
 /// Writes a path.
 #[derive(Debug, Clone, Default)]
-struct Pen {
-    out: String,
+pub(crate) struct Pen {
+    pub out: String,
     origin: Point,
     /// Steps per millimetre.
     steps: f64,
@@ -123,6 +123,11 @@ struct Pen {
 }
 
 impl Pen {
+    /// For drawings that start at 0.
+    pub fn fine() -> Self {
+        Self::new([0.0, 0.0], FINE)
+    }
+
     fn new(origin: [f64; 2], rounding: f64) -> Self {
         let decimals = if rounding == FINE { 3 } else { 2 };
         Self { origin: Point::new(origin[0], origin[1]), steps: 1.0 / rounding, decimals, ..Self::default() }
@@ -201,9 +206,12 @@ impl Pen {
         self.at = None;
     }
 
-    fn line(&mut self, points: impl IntoIterator<Item = Point>, closed: bool) {
+    pub fn line(&mut self, points: impl IntoIterator<Item = Point>, closed: bool) {
         let mut points = points.into_iter();
         let Some(first) = points.next() else { return };
+        if closed {
+            self.at = None; // it closes to where it begins, not to where the line before it began
+        }
         self.move_to(first);
         let start = self.out.len();
         points.for_each(|p| self.line_to(p));
@@ -225,6 +233,27 @@ impl Pen {
         self.at = Some(to);
     }
 
+    pub fn circle(&mut self, centre: Point, radius: f64) {
+        self.swollen(&[centre], radius);
+    }
+
+    /// From `start` through `mid` to `end`. It is written clockwise whichever way it goes.
+    pub fn arc(&mut self, start: Point, mid: Point, end: Point) {
+        let mut points = crate::geometry::arc(start, mid, end);
+        let turn = (mid.x - start.x) * (end.y - mid.y) - (mid.y - start.y) * (end.x - mid.x);
+        if points.len() < 4 || turn.abs() < 1e-9 {
+            return self.line([start, mid, end], false);
+        }
+        let sides = [(start, mid), (mid, end), (end, start)].map(|(a, b)| (a.x - b.x).hypot(a.y - b.y));
+        let radius = sides[0] * sides[1] * sides[2] / (2.0 * turn.abs());
+        if turn < 0.0 {
+            points.reverse();
+        }
+        self.move_to(points[0]);
+        self.arc_to(radius, points[points.len() / 2]);
+        self.arc_to(radius, points[points.len() - 1]);
+    }
+
     /// An area with everything nearer than `radius` to it: a pad with round corners, an oval, a circle.
     fn swollen(&mut self, points: &[Point], radius: f64) {
         if radius <= 0.0 {
@@ -243,6 +272,7 @@ impl Pen {
         }
         let count = points.len();
         let Some(first) = points.first().copied() else { return };
+        self.at = None;
         if count == 1 {
             self.move_to(Point::new(first.x - radius, first.y));
             self.arc_to(radius, Point::new(first.x + radius, first.y));
@@ -265,6 +295,71 @@ impl Pen {
         self.arc_to(radius, a.offset(Point::new((b.y - a.y) / length * radius, (a.x - b.x) / length * radius)));
         self.close();
     }
+}
+
+/// The lines and arcs of a path that `Pen` wrote: whether it is an arc, and its ends.
+fn pieces(path: &str) -> impl Iterator<Item = (bool, [Point; 2])> {
+    let mut rest = path;
+    let mut at = Point::new(0.0, 0.0);
+    let mut start = at;
+    std::iter::from_fn(move || {
+        loop {
+            let command = rest.chars().next()?;
+            let end = rest[1..].find(|c: char| c.is_ascii_alphabetic()).map_or(rest.len(), |end| end + 1);
+            let mut numbers = numbers(&rest[1..end]);
+            rest = &rest[end..];
+            let from = at;
+            let mut next = || numbers.next().unwrap_or(0.0);
+            match command {
+                'M' => {
+                    at = Point::new(next(), next());
+                    start = at;
+                }
+                'h' => at.x += next(),
+                'v' => at.y += next(),
+                'l' => at = at.offset(Point::new(next(), next())),
+                'a' => {
+                    // before the way to its end stand two radii, an angle and two switches
+                    (0..5).for_each(|_| _ = next());
+                    at = at.offset(Point::new(next(), next()));
+                    return Some((true, [from, at]));
+                }
+                _ => at = start,
+            }
+            // a circle is closed already
+            let is_drawn = matches!(command, 'h' | 'v' | 'l') || command == 'z' && from.distance(at) > 1e-6;
+            if is_drawn {
+                return Some((false, [from, at]));
+            }
+        }
+    })
+}
+
+/// The straight lines of a path that `Pen` wrote.
+pub(crate) fn straight_pieces(path: &str) -> impl Iterator<Item = [Point; 2]> {
+    pieces(path).filter(|(is_arc, _)| !is_arc).map(|(_, ends)| ends)
+}
+
+/// Where the arcs of a path begin and end.
+#[cfg(test)]
+pub(crate) fn arc_ends(path: &str) -> impl Iterator<Item = Point> {
+    pieces(path).filter(|(is_arc, _)| *is_arc).flat_map(|(_, ends)| ends)
+}
+
+/// ".5-1.25 3" are three numbers.
+fn numbers(text: &str) -> impl Iterator<Item = f64> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        rest = rest.trim_start();
+        let mut dots = 0;
+        let end = rest.char_indices().position(|(at, c)| {
+            dots += usize::from(c == '.');
+            !(c.is_ascii_digit() || c == '.' && dots < 2 || c == '-' && at == 0)
+        });
+        let (number, after) = rest.split_at(end.unwrap_or(rest.len()));
+        rest = after;
+        number.parse().ok()
+    })
 }
 
 fn cross(a: Point, b: Point) -> f64 {
@@ -316,7 +411,7 @@ fn extent(points: impl Iterator<Item = Point>) -> Option<[f64; 4]> {
 }
 
 /// Joins lines that meet into longer ones, and closed ones where they come back to their start.
-fn chained(mut lines: Vec<Vec<Point>>) -> Vec<Vec<Point>> {
+pub fn chained(mut lines: Vec<Vec<Point>>) -> Vec<Vec<Point>> {
     // KiCad lets the ends of an outline miss each other by this much
     let meet = |a: Option<&Point>, b: Option<&Point>| a.zip(b).is_some_and(|(a, b)| (a.x - b.x).hypot(a.y - b.y) < 0.01);
     let mut chains = Vec::new();
@@ -345,7 +440,7 @@ fn shape(node: Node, place: &Place) -> Option<Outline> {
 }
 
 /// Whether a bracket is hidden: by itself, or in its text effects.
-fn is_hidden(node: Node) -> bool {
+pub fn is_hidden(node: Node) -> bool {
     node.flag("hide") == Some(true) || node.child("effects").is_some_and(|effects| effects.flag("hide") == Some(true))
 }
 
@@ -403,7 +498,7 @@ impl Drawing {
 }
 
 /// All lines of the board's edge, from the board and from footprints.
-fn edges(root: Node) -> Vec<Vec<Point>> {
+pub fn edges(root: Node) -> Vec<Vec<Point>> {
     let is_edge = |node: &Node| node.text("layer") == Some("Edge.Cuts");
     let mut edges = Vec::new();
     for node in root.args().filter(|node| node.is_list()) {
@@ -417,6 +512,58 @@ fn edges(root: Node) -> Vec<Vec<Point>> {
     }
     edges.retain(|edge| edge.len() > 1);
     edges
+}
+
+/// Strokes of a text and how wide they are.
+pub fn text_strokes<'a>(title: Option<Node<'a>>, node: Node<'a>, place: &Place, part: Option<Node<'a>>) -> Text {
+    // a property has a name before its text, an fp_text what it is for
+    let text = node.arg(usize::from(node.name() != "gr_text")).unwrap_or_default();
+    let effects = node.child("effects");
+    let font = effects.and_then(|effects| effects.child("font"));
+    let size = |index| font.and_then(|font| font.child("size")).and_then(|size| size.number(index)).unwrap_or(1.0);
+    let thickness = font.and_then(|font| font.child("thickness")).and_then(|width| width.number(0));
+    let words: Vec<&str> = effects
+        .into_iter()
+        .flat_map(|effects| effects.children("justify"))
+        .flat_map(Node::args)
+        .filter_map(Node::as_atom)
+        .collect();
+    let side = |first: &str, last: &str| i8::from(words.contains(&last)) - i8::from(words.contains(&first));
+    let shown = crate::sch::expand(text, &mut |name| variable(title, name, part));
+    let own = Place::of(node);
+    let is_free = part.is_none() || node.child("at").is_some_and(|at| at.args().any(|word| word.is_keyword("unlocked")));
+    // texts of a part stay readable however it is turned
+    let turned = own.degrees.rem_euclid(360.0);
+    let degrees = if !is_free && turned > 90.0 && turned <= 270.0 { turned - 180.0 } else { turned };
+    let mirrored = words.contains(&"mirror");
+    let on_board = Place { at: place.apply(own.at), degrees };
+    let pen = thickness.unwrap_or(size(0) / 8.0);
+    let side = (side("left", "right"), side("top", "bottom"));
+    let italic = font.and_then(|font| font.flag("italic")) == Some(true);
+    let strokes = font::write(&shown, font::Style { size: (size(1), size(0)), side, italic, pen });
+    let flip = |p: Point| on_board.apply(Point::new(if mirrored { -p.x } else { p.x }, p.y));
+    Text {
+        strokes: strokes.into_iter().map(|stroke| stroke.into_iter().map(flip).collect()).collect(),
+        width: pen,
+        height: size(0),
+        is_reference: part.is_some() && variable(title, "Reference", part).as_deref() == Some(shown.trim()),
+    }
+}
+
+fn variable<'a>(title: Option<Node<'a>>, name: &str, part: Option<Node<'a>>) -> Option<String> {
+    let title = |name: &str| title.and_then(|title| title.text(name)).map(str::to_owned);
+    let property = |part: Node<'a>| {
+        let mut own = part.children("property").filter(|own| own.arg(0).is_some_and(|own| own.eq_ignore_ascii_case(name)));
+        let mut old = part.children("fp_text").filter(|own| own.arg(0).is_some_and(|own| own.eq_ignore_ascii_case(name)));
+        own.next().or_else(|| old.next())?.arg(1).map(str::to_owned)
+    };
+    match name {
+        "TITLE" => title("title"),
+        "REVISION" => title("rev"),
+        "ISSUE_DATE" => title("date"),
+        "COMPANY" => title("company"),
+        _ => part.and_then(property),
+    }
 }
 
 struct Painter<'a> {
@@ -433,12 +580,12 @@ struct Painter<'a> {
 }
 
 /// Strokes of a text, how wide they are, and how high its letters.
-struct Text {
-    strokes: Vec<Vec<Point>>,
-    width: f64,
-    height: f64,
+pub struct Text {
+    pub strokes: Vec<Vec<Point>>,
+    pub width: f64,
+    pub height: f64,
     /// It is the reference of its part, nothing else.
-    is_reference: bool,
+    pub is_reference: bool,
 }
 
 const FRONT_AND_BACK: [usize; 2] = [0, 1];
@@ -520,10 +667,12 @@ impl<'a> Painter<'a> {
         }
         let origin = self.origin;
         if matches!(node.name(), "gr_text" | "fp_text" | "property") {
-            let Text { strokes, width, height, is_reference } = self.text(node, place, part);
+            let Text { strokes, width, height, is_reference } = text_strokes(self.title, node, place, part);
             if let Some(side) = silk.filter(|_| is_reference) {
                 let mut pen = Pen::new(origin, COARSE);
-                strokes.into_iter().for_each(|stroke| pen.line(stroke, false));
+                for stroke in strokes {
+                    pen.line(stroke, false);
+                }
                 self.marks.push(Mark { back: side == 1, width: rounded(width), height: rounded(height), d: pen.out });
                 return;
             }
@@ -562,58 +711,10 @@ impl<'a> Painter<'a> {
         }
     }
 
-    fn text(&self, node: Node<'a>, place: &Place, part: Option<Node<'a>>) -> Text {
-        // a property has a name before its text, an fp_text what it is for
-        let text = node.arg(usize::from(node.name() != "gr_text")).unwrap_or_default();
-        let effects = node.child("effects");
-        let font = effects.and_then(|effects| effects.child("font"));
-        let size = |index| font.and_then(|font| font.child("size")).and_then(|size| size.number(index)).unwrap_or(1.0);
-        let thickness = font.and_then(|font| font.child("thickness")).and_then(|width| width.number(0));
-        let words: Vec<&str> = effects
-            .into_iter()
-            .flat_map(|effects| effects.children("justify"))
-            .flat_map(Node::args)
-            .filter_map(Node::as_atom)
-            .collect();
-        let side = |first: &str, last: &str| i8::from(words.contains(&last)) - i8::from(words.contains(&first));
-        let shown = crate::sch::expand(text, &mut |name| self.variable(name, part));
-        let own = Place::of(node);
-        let is_free = part.is_none() || node.child("at").is_some_and(|at| at.args().any(|word| word.is_keyword("unlocked")));
-        // texts of a part stay readable however it is turned
-        let turned = own.degrees.rem_euclid(360.0);
-        let degrees = if !is_free && turned > 90.0 && turned <= 270.0 { turned - 180.0 } else { turned };
-        let mirrored = words.contains(&"mirror");
-        let on_board = Place { at: place.apply(own.at), degrees };
-        let strokes = font::write(&shown, (size(1), size(0)), (side("left", "right"), side("top", "bottom")));
-        let flip = |p: Point| on_board.apply(Point::new(if mirrored { -p.x } else { p.x }, p.y));
-        Text {
-            strokes: strokes.into_iter().map(|stroke| stroke.into_iter().map(flip).collect()).collect(),
-            width: thickness.unwrap_or(size(0) / 8.0),
-            height: size(0),
-            is_reference: part.is_some() && self.variable("Reference", part).as_deref() == Some(shown.trim()),
-        }
-    }
-
-    fn variable(&self, name: &str, part: Option<Node<'a>>) -> Option<String> {
-        let title = |name: &str| self.title.and_then(|title| title.text(name)).map(str::to_owned);
-        let property = |part: Node<'a>| {
-            let mut own = part.children("property").filter(|own| own.arg(0).is_some_and(|own| own.eq_ignore_ascii_case(name)));
-            let mut old = part.children("fp_text").filter(|own| own.arg(0).is_some_and(|own| own.eq_ignore_ascii_case(name)));
-            own.next().or_else(|| old.next())?.arg(1).map(str::to_owned)
-        };
-        match name {
-            "TITLE" => title("title"),
-            "REVISION" => title("rev"),
-            "ISSUE_DATE" => title("date"),
-            "COMPANY" => title("company"),
-            _ => part.and_then(property),
-        }
-    }
-
     fn footprint(&mut self, node: Node<'a>) {
         let place = Place::of(node);
         let back = node.text("layer") == Some("B.Cu");
-        let named = |name: &str| self.variable(name, Some(node)).unwrap_or_default();
+        let named = |name: &str| variable(self.title, name, Some(node)).unwrap_or_default();
         let mut part = PartDrawing {
             reference: named("Reference"),
             value: named("Value"),

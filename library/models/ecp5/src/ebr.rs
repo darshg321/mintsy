@@ -101,11 +101,8 @@ impl Builder<'_> {
                 }
                 of_port.push(*side);
                 let outputs = if writes { Vec::new() } else { self.ebr_outputs(row, column, index, side.width == 36) };
-                let outputs = if registered[index] && !writes {
-                    self.output_registers(outputs, wires, is_async)
-                } else {
-                    outputs
-                };
+                let outputs =
+                    if registered[index] && !writes { self.output_registers(outputs, wires, is_async) } else { outputs };
                 // a reset counts without the enable
                 let enables = if writes || wires.reset == LOW { 14..15 } else { 0..0 };
                 let role = if writes { Role::Write } else { Role::Read };

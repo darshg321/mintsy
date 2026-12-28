@@ -51,16 +51,34 @@ pub fn show(args: &Args) -> Result {
         _ => format!("{wanted} could be {}", found.iter().take(12).map(|entry| entry.id.as_str()).collect::<Vec<_>>().join(", ")),
     })?;
     let mistake = || head.problem.as_ref().map_or_else(|| format!("cannot read {}", head.file), ToString::to_string);
-    library.entry(&head.id).map(brief).ok_or_else(mistake)
+    library.entry(&head.id).map(|entry| brief(&library, entry)).ok_or_else(mistake)
 }
 
-pub fn brief(entry: &Entry) -> Value {
-    let figure =
-        |(name, figure): (&String, &library::Figure)| (name.clone(), json!({ "value": figure.value, "source": figure.source }));
+pub fn brief(library: &Library, entry: &Entry) -> Value {
+    let roots = library.head(&entry.id).map(super::sheets::roots).unwrap_or_default();
+    let place = |cite: &library::Cite| super::sheets::place(cite, &entry.datasheet, &roots);
+    let figure = |(name, figure): (&String, &library::Figure)| {
+        let mut shown = place(&figure.cite());
+        shown["value"] = figure.value.clone();
+        (name.clone(), shown)
+    };
     let figures: Map<String, Value> = entry.rules.iter().map(figure).collect();
-    let sheets: Vec<Value> = entry.datasheet.iter().map(|sheet| json!({ "title": sheet.title, "url": sheet.url })).collect();
+    let pinout = |package: &library::Package| {
+        let mut shown = place(&package.cite());
+        shown["footprint"] = json!(package.footprint);
+        shown["pads"] = json!(package.pads);
+        shown
+    };
+    let pinouts: Vec<Value> = entry.package.iter().map(pinout).collect();
+    let sheet = |sheet: &library::Datasheet| {
+        let path = sheet.path_in(&roots);
+        let file = if path.is_file() { json!(path) } else { json!("not here: `parts fetch` gets it") };
+        json!({ "title": sheet.title, "revision": sheet.revision, "url": sheet.url, "file": file })
+    };
+    let sheets: Vec<Value> = entry.datasheet.iter().map(sheet).collect();
     json!({
-        "entry": entry.id, "name": entry.name, "description": entry.description, "status": entry.status, "file": entry.file,
+        "compared_with_datasheet": if entry.checked.is_empty() { "by nobody but its author" } else { entry.checked.as_str() }, "pinouts": pinouts,
+        "entry": entry.id, "name": entry.name, "description": entry.description, "status": entry.status, "file": library.head(&entry.id).map_or_else(|| entry.file.clone(), |head| head.path.display().to_string()),
         "not_simulated": entry.leaves_out, "datasheets": sheets, "figures": figures,
     })
 }

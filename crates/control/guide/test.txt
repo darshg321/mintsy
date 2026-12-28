@@ -1,0 +1,18 @@
+A TEST: tests/chip.rs of the crate, on a bench from `testbench` (crates/testbench/src/lib.rs). Type its numbers from the
+datasheet, not from the model, so that it can find a mistake; say the table.
+
+testbench::register(&my_crate::MODULE);                       first, in every test
+let mut bench = testbench::i2c("PART-NUMBER", &[("VDD", "+3V3"), ("ADD0", "GND")]);     figures from the entry, 100 ms after power-up
+testbench::i2c_model("MODEL", json!({ figures }), &[..])      before there is an entry
+testbench::spi("PART-NUMBER", &[("VDD", "+3V3")])             CS, clock and data are there
+Bench::new(vec![part("U1", "MODEL", "", json!({ figures }), &[("VDD", "+3V3")]), resistor("R1", 4.7e3, "NET", "+3V3")])   any circuit
+A net is there as soon as a pin names it; one that begins with `~` gets a pull-up. The chip is U1.
+
+bench.i2c_read(0x48, register, count) -> Option<Vec<u8>>      None: nobody answered
+bench.i2c_write(0x48, &[register, high, low]) -> bool         bench.i2c_receive(0x48, count): without naming a register
+bench.transfer(&[..]), read_reg(r), write_reg(r, value)       SPI
+bench.drive("+3V3", 3.3), release("NET"), level("NET"), wait(5 * MS)
+bench.give("temperature_c", 21.5)                             change a setting of U1
+bench.state("U1")                                             what `describe` says
+bench.quiet()                                                 fails if there is any finding; found("signal"): whether there is one
+near(value, wanted, tolerance), be16(&bytes), le16(&bytes)

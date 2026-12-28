@@ -23,9 +23,8 @@ fn settings_equal_ecpunpack() {
                 [".tile", name] => {
                     let (place, kind) = name.split_once(':').unwrap();
                     let (row, column) = common::place(place);
-                    let of_kind = |tile: &&ecp5::database::Tile| {
-                        database.name(database.kinds[usize::from(tile.kind)].name) == kind
-                    };
+                    let of_kind =
+                        |tile: &&ecp5::database::Tile| database.name(database.kinds[usize::from(tile.kind)].name) == kind;
                     tile = device.at(row, column).find(of_kind);
                     assert!(tile.is_some(), "no {name}");
                     checked += 1;

@@ -67,11 +67,8 @@ impl<'a> Builder<'a> {
         // The tile with the registers has bits that switch the output on, alone or as a pair. Those of the pad itself share
         // bits with its other settings. Several standards have the same bits; the common ones say more.
         let apart = ["PULLMODE", "HYSTERESIS", "SLEWRATE", "DRIVE", "CLAMP", "OPENDRAIN"];
-        let bases = cell.choices(
-            database,
-            &format!("PIO{letter}.BASE_TYPE"),
-            &apart.map(|setting| format!("PIO{letter}.{setting}")),
-        );
+        let bases =
+            cell.choices(database, &format!("PIO{letter}.BASE_TYPE"), &apart.map(|setting| format!("PIO{letter}.{setting}")));
         // an option without bits fits every pad
         let is_output = !bases.contains(&"NONE") && bases.iter().any(|base| !base.starts_with("INPUT_"));
         let standard = bases

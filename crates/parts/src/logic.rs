@@ -177,7 +177,7 @@ pub(crate) fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
         family: Family::read(&params),
         text: serde_json::from_value(params.get("cells")?.clone()).ok()?,
         schmitt: flag("schmitt"),
-        two_supplies: flag("two_supplies"),
+        two_supplies: flag("two_supplies") || ["VCCA", "VCCB"].iter().all(|name| spec.pins.iter().any(|pin| pin.name == *name)),
         nodes: Vec::new(),
         cells: Vec::new(),
         first_pin: 0,
@@ -515,7 +515,7 @@ impl Part for Logic {
             let (Some(pin), Some((supply, _))) = (node.pin, self.supplies.get(node.side)) else { continue };
             // an open drain output has no transistor to the supply
             if self.goes_high(index) {
-                ctx.feed(pin, *supply, self.family.high_drop);
+                ctx.feed(pin, *supply);
             }
             if self.family.input_max.is_none() {
                 self.clamps.push(Junction::new(ctx, pin, *supply, CLAMP_VOLTS, CLAMP_OHMS));

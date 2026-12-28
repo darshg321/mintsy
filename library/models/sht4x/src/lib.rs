@@ -175,6 +175,14 @@ impl Device for Sht4x {
         }
     }
 
+    fn drawing(&self) -> [(&'static str, f64); 2] {
+        match self.busy {
+            None => [("idle", 1.0), ("", 0.0)],
+            // the figure of the heater is the one for 200 mW
+            Some(Job { heater: Some(heater), .. }) => [("heater", heater.watts / 0.2), ("", 0.0)],
+            Some(_) => [("measure", 1.0), ("", 0.0)],
+        }
+    }
     fn describe(&self) -> Value {
         json!({
             "temperature_c": self.air.temperature_c,

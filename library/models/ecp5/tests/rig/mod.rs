@@ -154,9 +154,8 @@ impl Rig {
         pads.extend([("VCC", "+1V1"), ("VCCAUX", "+2V5"), ("GND", "GND"), ("VCCIO8", "+3V3")]);
         pads.extend(["VCCIO0", "VCCIO1", "VCCIO2", "VCCIO3", "VCCIO6", "VCCIO7"].map(|bank| (bank, "+3V3")));
         pads.extend([("CFG_2", level(mode[0])), ("CFG_1", level(mode[1])), ("CFG_0", level(mode[2]))]);
-        let supply = |name: &str, volts: f64, net: &str| {
-            part(name, "Supply", &json!({ "volts": volts }), &[("OUT", net), ("GND", "GND")])
-        };
+        let supply =
+            |name: &str, volts: f64, net: &str| part(name, "Supply", &json!({ "volts": volts }), &[("OUT", net), ("GND", "GND")]);
         let pull = |name: &str, net: &str| part(name, "Resistor", &json!({ "ohms": 4.7e3 }), &[("1", net), ("2", "+3V3")]);
         let mut parts = vec![
             part("U1", "ECP5", &json!({ "device": "LFE5U-25F", "package": "CABGA256" }), &pads),

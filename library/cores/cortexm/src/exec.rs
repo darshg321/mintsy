@@ -9,7 +9,7 @@ use crate::cpu::{Cpu, Fault, Sleep};
 use crate::op::{FLAG0, FLAG1, Kind, Op, OpCell};
 use crate::scs::CCR_DIV_0_TRP;
 use crate::softfloat::Env;
-use crate::{Bus, Memory, Width, timing};
+use crate::{Arch, Bus, Memory, Width, timing};
 
 /// What the outer loop has to do after an instruction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,9 +35,9 @@ pub(crate) struct Local {
     pub left: i64,
 }
 
-impl Cpu {
+impl<A: Arch> Cpu<A> {
     /// Run until `limit`, or until something needs the outer loop.
-    pub(crate) fn run_instructions<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B) -> Flow {
+    pub(crate) fn run_instructions<B: Bus, const WATCH: bool>(&mut self, mem: &mut Memory, bus: &mut B) -> Flow {
         if !self.thumb {
             return Flow::Outside;
         }
@@ -56,11 +56,14 @@ impl Cpu {
                 if local.left <= 0 {
                     break 'region Flow::Next;
                 }
+                if WATCH && !self.watch(mem, &mut local) {
+                    break 'region Flow::Next;
+                }
                 let index = local.pc.wrapping_sub(base) >> 1;
                 let Some(op) = code.get(index as usize) else { continue 'region };
                 let op = op.get();
                 local.left -= 1;
-                match self.execute(mem, bus, &mut local, op, op.kind) {
+                match self.execute::<B, WATCH>(mem, bus, &mut local, op, op.kind) {
                     Flow::Next => {}
                     Flow::ItBlock => {
                         let (after, flow) = self.run_it_block(mem, bus, local, code, base);
@@ -101,7 +104,7 @@ impl Cpu {
             local.left -= 1;
             if self.condition(state >> 4) {
                 let kind = if op.len() == 2 { op.kind.without_flags() } else { op.kind };
-                let flow = self.execute(mem, bus, &mut local, op, kind);
+                let flow = self.execute::<B, false>(mem, bus, &mut local, op, kind);
                 if flow == Flow::Fault {
                     return (local, flow); // ITSTATE still belongs to the faulting instruction
                 }
@@ -124,13 +127,20 @@ impl Cpu {
     fn execute_wrapped<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, mut local: Local, raw: u32) -> (Local, Flow) {
         let op = crate::decode::decode_raw(raw);
         let kind = if self.it != 0 && op.len() == 2 { op.kind.without_flags() } else { op.kind };
-        let flow = self.execute(mem, bus, &mut local, op, kind);
+        let flow = self.execute::<B, false>(mem, bus, &mut local, op, kind);
         self.r[13] &= !3;
         (local, flow)
     }
 
     #[inline(always)]
-    fn execute<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, local: &mut Local, op: Op, kind: Kind) -> Flow {
+    fn execute<B: Bus, const WATCH: bool>(
+        &mut self,
+        mem: &mut Memory,
+        bus: &mut B,
+        local: &mut Local,
+        op: Op,
+        kind: Kind,
+    ) -> Flow {
         use Kind::*;
         let pc = local.pc;
         local.pc = pc.wrapping_add(op.len());
@@ -174,7 +184,7 @@ impl Cpu {
         macro_rules! branch {
             ($target:expr) => {{
                 local.pc = $target;
-                spend!(timing::BRANCH);
+                spend!(A::BRANCH);
             }};
         }
         // Branch to an address from a register or memory: bit 0 is the Thumb bit.
@@ -201,6 +211,16 @@ impl Cpu {
                 spend!(timing::LOAD);
                 match mem.$fast(address) {
                     Some(value) => u32::from(value),
+                    None if A::V6M => match self.read_v6m::<_, WATCH>(mem, bus, address, Width::$width, self.now(*local)) {
+                        Ok((value, cycles)) => {
+                            // of these, one is spent already
+                            local.left += 1 - cycles as i64;
+                            self.extra_cycles = (self.extra_cycles + cycles).wrapping_sub(1);
+                            relimit!();
+                            value
+                        }
+                        Err(fault) => fault!(fault),
+                    },
                     None => match self.read_slow(mem, bus, address, Width::$width, self.now(*local)) {
                         Ok(value) => {
                             relimit!();
@@ -215,7 +235,20 @@ impl Cpu {
             ($fast:ident, $width:ident, $int:ty, $address:expr) => {{
                 let address: u32 = $address;
                 let value = d!();
-                if !mem.$fast(address, value as $int) {
+                if WATCH {
+                    self.watch_store(mem, address);
+                }
+                if mem.$fast(address, value as $int) {
+                    if A::V6M {
+                        spend!(1);
+                    }
+                } else if A::V6M {
+                    match self.write_v6m::<_, WATCH>(mem, bus, address, Width::$width, value, self.now(*local)) {
+                        Ok(cycles) => spend!(cycles),
+                        Err(fault) => fault!(fault),
+                    }
+                    relimit!();
+                } else {
                     if let Err(fault) = self.write_slow(mem, bus, address, Width::$width, value, self.now(*local)) {
                         fault!(fault);
                     }
@@ -354,7 +387,13 @@ impl Cpu {
 
         match kind {
             Undecoded => {
-                mem.decode(pc);
+                if A::V6M {
+                    while let Some(line) = mem.missing_code(pc) {
+                        let cycles = bus.fetch(mem, line, self.now(*local));
+                        spend!(cycles);
+                    }
+                }
+                mem.decode::<A>(pc);
                 local.pc = pc;
                 local.left += 1;
             }
@@ -366,6 +405,7 @@ impl Cpu {
                 *local = after;
                 return flow;
             }
+            Nop if A::V6M => spend!(op.imm.into()),
             Nop => {}
             It => {
                 self.it = op.imm as u8;
@@ -627,12 +667,18 @@ impl Cpu {
                 }
                 // A reference to a copy: passing `op` itself makes the compiler assemble it on every dispatch.
                 let copy = op;
+                if WATCH && !matches!(kind, Pop | PopPc | Ldm) {
+                    self.watch_multiple(mem, &copy);
+                }
                 match self.multiple(mem, bus, kind, &copy, pc, self.now(*local)) {
                     Ok(cycles) => spend!(cycles),
                     Err(fault) => fault!(fault),
                 }
                 relimit!();
                 if matches!(kind, PopPc | LdmPc) {
+                    if A::V6M {
+                        spend!(1);
+                    }
                     branch_exchange!(self.r[15]);
                 }
             }
@@ -685,6 +731,9 @@ impl Cpu {
             Bl => {
                 self.r[14] = pc.wrapping_add(4) | 1;
                 branch!(pc.wrapping_add(op.imm));
+                if A::V6M {
+                    spend!(1);
+                }
             }
             Bx => branch_exchange!(m!()),
             Blx => {
@@ -723,13 +772,22 @@ impl Cpu {
                 self.limit = 0;
                 relimit!();
             }
-            Wfe if self.event => self.event = false,
+            Wfe if self.event => {
+                self.event = false;
+                self.idle.spoil();
+            }
             Wfe => {
                 self.sleep = Sleep::Event;
                 self.limit = 0;
                 relimit!();
             }
-            Sev => self.event = true,
+            Sev => {
+                self.event = true;
+                if A::V6M {
+                    bus.send_event();
+                    self.idle.spoil();
+                }
+            }
             Cps => {
                 if !self.unprivileged || self.exception != 0 {
                     let mask = op.b & FLAG0 != 0;
@@ -742,8 +800,16 @@ impl Cpu {
                     recheck!();
                 }
             }
-            Mrs => d!() = self.read_special(op.imm),
+            Mrs => {
+                d!() = self.read_special(op.imm);
+                if A::V6M {
+                    spend!(2);
+                }
+            }
             Msr => {
+                if A::V6M {
+                    spend!(2);
+                }
                 self.write_special(op.imm, n!());
                 recheck!();
             }

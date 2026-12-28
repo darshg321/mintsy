@@ -9,6 +9,9 @@ fn main() {
     println!("size {:?} waves {} troubles {:?}", design.size, design.engine.has_waves(), design.troubles);
     for (index, pad) in design.pads.iter().enumerate().filter(|(_, pad)| pad.is_input || pad.is_output) {
         let ball = table.iter().find(|(_, pio)| **pio == pad.pio).map_or("-", |(ball, _)| ball);
-        println!("{index} {ball} in {} {} out {} bits {:?} {} {:?}", pad.input, pad.is_input, pad.is_output, pad.bit_clock, pad.standard, pad.pull);
+        println!(
+            "{index} {ball} in {} {} out {} bits {:?} {} {:?}",
+            pad.input, pad.is_input, pad.is_output, pad.bit_clock, pad.standard, pad.pull
+        );
     }
 }

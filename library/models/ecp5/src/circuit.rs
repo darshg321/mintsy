@@ -454,7 +454,10 @@ impl<'a> Builder<'a> {
             Out::Jtag => {}
             Out::Other => {
                 let cell = self.database.name(net.name).rsplit('_').next().unwrap_or_default();
-                self.trouble(Kind::Library, format!("the design uses the cell {cell}, which is not simulated: its outputs stay low"));
+                self.trouble(
+                    Kind::Library,
+                    format!("the design uses the cell {cell}, which is not simulated: its outputs stay low"),
+                );
             }
         }
     }
@@ -548,9 +551,8 @@ impl<'a> Builder<'a> {
     fn ff(&mut self, row: u8, column: u8, n: u8, q: Signal) {
         let (z, k) = (n / 2, n % 2);
         let slice = LETTERS[usize::from(z)];
-        let has = |builder: &Self, name: &str, option: &str| {
-            builder.setting(row, column, &format!("SLICE{slice}.{name}")) == option
-        };
+        let has =
+            |builder: &Self, name: &str, option: &str| builder.setting(row, column, &format!("SLICE{slice}.{name}")) == option;
         let set = has(self, &format!("REG{k}.REGSET"), "SET");
         let is_global = has(self, "GSR", "ENABLED");
         let mut d = if has(self, &format!("REG{k}.SD"), "1") {
@@ -647,7 +649,10 @@ impl<'a> Builder<'a> {
             .collect();
         let pin = |builder: &mut Self, name: &str| builder.wire(row, column, &format!("J{name}_MULT18"));
         if [pin(self, "SOURCEA"), pin(self, "SOURCEB")].iter().any(|source| *source != LOW && *source != HIGH) {
-            self.trouble(Kind::Library, "the design switches a multiplier to the operands of its neighbour, which is not simulated");
+            self.trouble(
+                Kind::Library,
+                "the design switches a multiplier to the operands of its neighbour, which is not simulated",
+            );
         }
         let register = |builder: &mut Self, which: usize, d: Signal| -> Signal {
             let [clock, enable, reset] = registers[which];
@@ -733,7 +738,16 @@ impl<'a> Builder<'a> {
             self.trouble(Kind::Library, "the design divides a clock by 3.5, which is simulated as a division by 2");
         }
         let next = self.not(out);
-        self.flop(Flop { d: next, q: out, clock: (clock, false), enable: HIGH, reset, set: false, is_async: true, is_global: false });
+        self.flop(Flop {
+            d: next,
+            q: out,
+            clock: (clock, false),
+            enable: HIGH,
+            reset,
+            set: false,
+            is_async: true,
+            is_global: false,
+        });
     }
     fn oscillator(&mut self, out: Signal) {
         let tiles = self.device.tiles.iter().filter_map(|tile| self.routes.settings(tile));
@@ -838,10 +852,10 @@ impl<'a> Builder<'a> {
         tiles.filter_map(|tile| tile.choice(database(), name)).next().unwrap_or_default()
     }
     fn ports(&mut self) {
-        if let Some((row, column)) = self.place_of("EFB1_PICB1").and_then(|(row, column)| Some((row + 1, column.checked_sub(5)?))) {
-            let is_used = ["JPADDO_CCLK", "JPADDT_CCLK"].map(|name| {
-                self.routes.net(row, column, name).map(|net| self.wire_is_driven(net)).unwrap_or(false)
-            });
+        if let Some((row, column)) = self.place_of("EFB1_PICB1").and_then(|(row, column)| Some((row + 1, column.checked_sub(5)?)))
+        {
+            let is_used = ["JPADDO_CCLK", "JPADDT_CCLK"]
+                .map(|name| self.routes.net(row, column, name).map(|net| self.wire_is_driven(net)).unwrap_or(false));
             if is_used.contains(&true) {
                 self.circuit.ports.flash_clock = Some(["JPADDO_CCLK", "JPADDT_CCLK"].map(|name| self.wire(row, column, name)));
             }

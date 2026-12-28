@@ -174,8 +174,7 @@ struct Ebr {
 
 impl Loader {
     pub fn new(device: &'static Device) -> Self {
-        let image =
-            Image { device: device.name, cram: Cram::new(device), ebr: Vec::new(), control: 0, usercode: 0 };
+        let image = Image { device: device.name, cram: Cram::new(device), ebr: Vec::new(), control: 0, usercode: 0 };
         Self {
             device,
             state: State::Preamble,

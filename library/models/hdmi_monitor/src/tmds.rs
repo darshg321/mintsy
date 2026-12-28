@@ -4,9 +4,8 @@
 /// The control characters for the levels 0 to 3 of C1 and C0 (DVI 1.0, section 3.2.2).
 pub const CONTROL: [u16; 4] = [0x354, 0x0AB, 0x154, 0x2AB];
 /// TERC4 characters for the numbers 0 to 15 (HDMI 1.3a, section 5.4.3).
-const PACKET: [u16; 16] = [
-    0x29C, 0x263, 0x2E4, 0x2E2, 0x171, 0x11E, 0x18E, 0x13C, 0x2CC, 0x139, 0x19C, 0x2C6, 0x28E, 0x271, 0x163, 0x2C3,
-];
+const PACKET: [u16; 16] =
+    [0x29C, 0x263, 0x2E4, 0x2E2, 0x171, 0x11E, 0x18E, 0x13C, 0x2CC, 0x139, 0x19C, 0x2C6, 0x28E, 0x271, 0x163, 0x2C3];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Character {
@@ -63,11 +62,8 @@ pub mod tests {
         }
         let plain = !inverts;
         let balance = 2 * (bits & 0xFF).count_ones() as i32 - 8;
-        let (flag, flip) = if *disparity == 0 || balance == 0 {
-            (plain, !plain)
-        } else {
-            (plain, (*disparity > 0) == (balance > 0))
-        };
+        let (flag, flip) =
+            if *disparity == 0 || balance == 0 { (plain, !plain) } else { (plain, (*disparity > 0) == (balance > 0)) };
         let body = if flip { !bits & 0xFF } else { bits & 0xFF };
         let code = body | u16::from(flag) << 8 | u16::from(flip) << 9;
         *disparity += 2 * code.count_ones() as i32 - 10;

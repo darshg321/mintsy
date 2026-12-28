@@ -128,8 +128,7 @@ fn compare(name: &str, inputs: usize, outputs: usize, clocks: usize, rare: &[usi
     for waves in [true, false] {
         let mut design = Design::with_probes(&built.image, |_| false, waves).unwrap();
         assert!(design.troubles.is_empty(), "{:?}", design.troubles);
-        let pads: Vec<usize> =
-            pins.iter().map(|pin| design.pads.iter().position(|pad| pad.pio == table[pin]).unwrap()).collect();
+        let pads: Vec<usize> = pins.iter().map(|pin| design.pads.iter().position(|pad| pad.pio == table[pin]).unwrap()).collect();
         let mut wrong: Vec<(usize, usize)> = Vec::new();
         let (mut known, mut seen_high, mut seen_low) = (0, vec![false; outputs], vec![false; outputs]);
         for (number, (step, line)) in steps.iter().zip(&expected).enumerate() {
@@ -147,7 +146,11 @@ fn compare(name: &str, inputs: usize, outputs: usize, clocks: usize, rare: &[usi
                     continue;
                 }
                 known += 1;
-                if level { seen_high[bit] = true } else { seen_low[bit] = true }
+                if level {
+                    seen_high[bit] = true
+                } else {
+                    seen_low[bit] = true
+                }
                 if level != (digit == b'1') {
                     wrong.push((number, bit));
                 }

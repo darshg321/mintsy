@@ -1,0 +1,41 @@
+AN ENTRY: library/<category>/<id>/part.toml; in a folder of your own <id>/part.toml is enough.
+
+name, description, manufacturer, parts = ["PART-NUMBER"], lcsc = ["C1234"]
+status      "assumed": figures without a datasheet or not compared yet. "tested": all figures agree with the datasheet, and tests pass.
+            "verified": a real driver has talked to it as well. A part without code of its own is "tested" when its figures agree.
+checked     "date, by whom": somebody other than you has compared the entry with the datasheet. Leave it out in your own entry.
+leaves_out  what the simulation does not do
+model       what simulates it; `parts models NAME` shows its pins and the figures it needs
+
+[[datasheet]]  title, revision, url, sha256. The file is datasheets/<title>.pdf; `parts fetch` gets it and writes the hash.
+
+[rules]     one figure a line: name = { value = 4.25, page = 9, source = "table 3", quote = "VDD and VDDIO pin -0.3 4.25 V" }
+            page     of the PDF file, counted from 1, whatever is printed on it
+            quote    the words and numbers as printed, with the unit; `...` leaves something out; a list for several lines
+            derived  "0.17 V / 4 mA = 43 ohms": how the value follows, if it is not in the quote as it is
+            datasheet = "title"  if it is not the first document
+            Values are in volts, amperes, ohms, farads, hertz; a name that ends in _us, _ms, _khz, _mah... is in that unit.
+
+[[package]] footprint = ["*WSON-6*"], [package.pads] "1" = "SCL"; page, source and quote as above, best one quote for each pad
+[functions] VDD = ["V+", "VS"]: other names that symbols use for a pin of the model
+[[match]]   when = [{ id = ["TMP117*"] }]; may have [match.rules], [[match.package]], params of its own for a variant
+
+Logic chips (model = "Logic") need no code, only their function table:
+[[cell]]    in = ["OE", "DIR", "A#", "B#"], out = ["A#", "B#"]: names of pins; units = "1234" makes a copy for each, put in place of `#`
+            rows = ["HXXX:ZZ", "LHDX:ZD", "LLXD:DZ"]: a letter for each input, a colon, a letter for each output
+            inputs: L, H, X either, ^ rising, v falling, D data    outputs: L, H, Z off, = stays, ! toggles, D the data, d its opposite
+            page, source and quote as above
+            With two numbers in the names, as 1A2 and 2B1:  units = "12", bits = "12"  (`#` the unit, `*` the bit)
+            in = ["#OE", "#DIR", "#A*", "#B*"], out = ["#A*", "#B*"], rows = ["HXXX:ZZ", "LHDX:ZD", "LLXD:DZ"]
+  supply = [low, high]; input_max: volts that destroy an input; ohms: of an output, VOL / IOL
+  levels = [{ from = 0, share = [0.3, 0.7] }, { from = 2.7, volts = [0.8, 2.0] }]: highest low and lowest high input from that supply on
+  Two supplies are called VCCA and VCCB; pins A1.. follow the one, B1.. the other. Examples: the files of `parts show translating-transceiver`
+  and `parts show axc`.
+
+Figures of chips on I2C and SPI (kit::bus::shell):
+  supply = [low, high], or supply_vdd and supply_vddio for each supply pin; supply_max: the voltage that destroys it
+  signal_headroom: signals may be this much above the supply; or signal_max: up to this voltage, whatever the supply
+  input_levels = [0.3, 0.7]: VIL and VIH as shares of the supply; or input_volts = [0.8, 2.0]
+  i2c_addresses = [0x48, 0x49]: one for each combination of the address pins, all of them low first
+  start_up_us: after power-up the chip does not answer for this long. 0 if it answers at once and only measures later.
+  optional: spi_max_hz, cs_pull_up (ohms), address_open (level of an open address pin), pull_up_ohms (resistors on a module)

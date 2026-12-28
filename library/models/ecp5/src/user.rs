@@ -72,7 +72,18 @@ impl User {
         // the other way round, so that the first look finds everything changed
         let seen = design.engine.watched_words().iter().map(|word| !word).collect();
         let ways = vec![EDGES; design.pads.len()];
-        Self { design, meanings, seen, place, pad_of, moved: Vec::new(), ways, streams: Vec::new(), followers: Vec::new(), choose: false }
+        Self {
+            design,
+            meanings,
+            seen,
+            place,
+            pad_of,
+            moved: Vec::new(),
+            ways,
+            streams: Vec::new(),
+            followers: Vec::new(),
+            choose: false,
+        }
     }
 
     /// The pads come alive.

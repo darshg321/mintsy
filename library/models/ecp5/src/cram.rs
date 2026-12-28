@@ -122,9 +122,10 @@ impl<'a> Group<'a> {
     /// A number whose bits may be spread over the tiles.
     pub fn word(&self, database: &Database, name: &str) -> Option<u64> {
         let name = database.number(name)?;
-        let mut words = self.0.iter().filter_map(|settings| {
-            settings.kind.words.iter().find(|word| word.name == name).map(|word| (settings, &word.bits))
-        });
+        let mut words = self
+            .0
+            .iter()
+            .filter_map(|settings| settings.kind.words.iter().find(|word| word.name == name).map(|word| (settings, &word.bits)));
         let first = words.next()?;
         let tiles: Vec<_> = std::iter::once(first).chain(words).collect();
         let bit = |index: usize| {

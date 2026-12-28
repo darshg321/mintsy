@@ -120,10 +120,8 @@ impl Design {
                 }
             }
         }
-        let switches: Vec<[Switch; 2]> = plls
-            .iter()
-            .map(|(pll, ..)| [(watched.of(pll.reset), false), (watched.of(pll.standby), false)])
-            .collect();
+        let switches: Vec<[Switch; 2]> =
+            plls.iter().map(|(pll, ..)| [(watched.of(pll.reset), false), (watched.of(pll.standby), false)]).collect();
         let enables: Vec<[Switch; 4]> =
             plls.iter().map(|(pll, ..)| pll.outputs.map(|output| (watched.of(output.enable), true))).collect();
         let probes = circuit.ffs.iter().filter(|ff| wanted(ff.0)).map(|(place, signal)| (*place, watched.of(*signal))).collect();
@@ -167,7 +165,10 @@ impl Design {
                 running: switches.to_vec(),
                 lock_time: LOCK_TIME,
                 lock: Some(*lock),
-                outputs: (0..4).filter(|i| pll.outputs[*i].signal != LOW).map(|i| pll.output(i, outputs[i], enables[i])).collect(),
+                outputs: (0..4)
+                    .filter(|i| pll.outputs[*i].signal != LOW)
+                    .map(|i| pll.output(i, outputs[i], enables[i]))
+                    .collect(),
             })
             .collect();
         let clocks = Clockwork::new(&engine, oscillators, machines, pads.iter().map(|pad| pad.input));

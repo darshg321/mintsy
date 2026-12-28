@@ -102,16 +102,7 @@ pub struct Array {
 
 impl Array {
     pub fn new(shape: Shape) -> Self {
-        Self {
-            shape,
-            cells: BTreeMap::new(),
-            open: [None; 4],
-            mode: None,
-            read: None,
-            write: None,
-            pipe: [None; 4],
-            mask: 0,
-        }
+        Self { shape, cells: BTreeMap::new(), open: [None; 4], mode: None, read: None, write: None, pipe: [None; 4], mask: 0 }
     }
     pub fn open_rows(&self) -> [Option<u32>; 4] {
         self.open
@@ -346,8 +337,7 @@ mod tests {
         ] {
             array.edge(&sample, |fault| faults.push(fault));
         }
-        let expected =
-            [Fault::NoMode, Fault::Closed, Fault::Open, Fault::Busy, Fault::Closed, Fault::BadMode(0x55)];
+        let expected = [Fault::NoMode, Fault::Closed, Fault::Open, Fault::Busy, Fault::Closed, Fault::BadMode(0x55)];
         assert_eq!(faults, expected);
     }
 }

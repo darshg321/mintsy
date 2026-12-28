@@ -1,0 +1,127 @@
+//! @MODEL@. Page and table numbers refer to its datasheet.
+//!
+//! Made by `boardsim parts new` as a small example that works: registers of 16 bits behind a pointer that stays, an ID, and a
+//! temperature that is measured again and again. Put what the datasheet says in its place; `boardsim parts guide model` lists
+//! what else a chip can hear and do. Figures come from the entry, never from here.
+use board::{Figures, Model, Ns, Part, PartSpec, Setting};
+use kit::bus::shell::{self, Device, Io};
+use kit::bus::{I2C, number_in, unknown};
+use serde_json::{Value, json};
+
+// Registers. Say where each number is from: "table 7, page 21".
+const TEMPERATURE: u8 = 0x00;
+const ID: u8 = 0x0F;
+
+/// Tokens of timers.
+const CONVERTED: u32 = 0;
+
+struct Chip {
+    id: u16,
+    /// Degrees per count.
+    step_c: f64,
+    conversion: Ns,
+
+    temperature_c: f64,
+    result: u16,
+    /// The register that reads and writes go to, until another one is named.
+    pointer: u8,
+    /// Bytes since the start condition.
+    count: usize,
+    reading: [u8; 2],
+}
+
+pub fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
+    let figures = Figures::new(&spec.params);
+    let chip = Chip {
+        id: figures.number("chip_id") as u16,
+        step_c: figures.number("step_c"),
+        conversion: figures.micros("conversion_us"),
+        temperature_c: 25.0,
+        result: 0,
+        pointer: 0,
+        count: 0,
+        reading: [0; 2],
+    };
+    shell::part(spec, &@ROW@, chip)
+}
+
+impl Device for Chip {
+    /// Lowest bit first; they number the `i2c_addresses` of the entry.
+    const ADDRESS_PINS: &'static [&'static str] = &[@ADDRESS@];
+
+    fn reset(&mut self, io: &mut Io) {
+        (self.result, self.pointer) = (0, 0);
+        io.cancel(CONVERTED);
+    }
+    /// The start-up time is over.
+    fn ready(&mut self, io: &mut Io) {
+        io.after(self.conversion, CONVERTED);
+    }
+    fn timer(&mut self, io: &mut Io, _token: u32) {
+        self.result = (self.temperature_c / self.step_c).round() as i16 as u16;
+        io.after(self.conversion, CONVERTED);
+    }
+
+    /// A start condition with our address. False = NACK.
+    fn begin(&mut self, _io: &mut Io, read: bool) -> bool {
+        self.count = 0;
+        if read {
+            // both bytes from the same moment
+            self.reading = match self.pointer {
+                TEMPERATURE => self.result,
+                ID => self.id,
+                _ => 0,
+            }
+            .to_be_bytes();
+        }
+        true
+    }
+    fn write(&mut self, _io: &mut Io, value: u8) -> bool {
+        if self.count == 0 {
+            self.pointer = value;
+        }
+        // what follows is the new value, high byte first; nothing here can be written yet
+        self.count += 1;
+        true
+    }
+    fn read(&mut self, _io: &mut Io) -> u8 {
+        let value = self.reading.get(self.count).copied().unwrap_or(0xFF);
+        self.count += 1;
+        value
+    }
+
+    // what a person can see and change while the board runs
+    fn describe(&self) -> Value {
+        json!({ "temperature_c": self.temperature_c })
+    }
+    fn settings(&self) -> Vec<Setting> {
+        vec![Setting::number("temperature_c", "Temperature", [-55.0, 150.0], 0.1, "°C")]
+    }
+    fn set(&mut self, _io: &mut Io, key: &str, value: &Value) -> Result<(), String> {
+        match key {
+            "temperature_c" => self.temperature_c = number_in(key, value, -55.0, 150.0)?,
+            _ => return unknown(key),
+        }
+        Ok(())
+    }
+}
+
+pub const @ROW@: Model = Model {
+    name: "@MODEL@",
+    roles: &[@ROLES@],
+    // an entry without these is refused, so that nothing is made up here
+    needs: &[
+        "supply",
+        "supply_max",
+        "signal_headroom",
+        "input_levels",
+        "i2c_addresses",
+        "start_up_us",
+        "chip_id",
+        "step_c",
+        "conversion_us",
+    ],
+    ..I2C
+};
+
+board::module! { parts: { &@ROW@ => new } }

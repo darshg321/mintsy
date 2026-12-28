@@ -355,9 +355,11 @@ impl<M: Model> Waves<M> {
         }
     }
     fn words_at(&self, port: usize, position: usize) -> [u64; WORDS_MAX] {
-        std::array::from_fn(|word| {
-            if 64 * word < self.ports[port].inputs.len() { self.number_at(port, 64 * word, position) } else { 0 }
-        })
+        std::array::from_fn(
+            |word| {
+                if 64 * word < self.ports[port].inputs.len() { self.number_at(port, 64 * word, position) } else { 0 }
+            },
+        )
     }
 
     /// Would a clock after this position change anything?

@@ -169,12 +169,15 @@ impl Model for Cell {
 
 impl Cell {
     /// `width` bits of each word; `write`: address 4, enable, data; `look`: address 4.
-    pub fn lutram(words: [u64; 16], write: Vec<Signal>, clock: (Signal, bool), look: Vec<Signal>, out: Vec<Signal>) -> Block<Self> {
+    pub fn lutram(
+        words: [u64; 16],
+        write: Vec<Signal>,
+        clock: (Signal, bool),
+        look: Vec<Signal>,
+        out: Vec<Signal>,
+    ) -> Block<Self> {
         let port = |role, clock, inputs, enables, outputs| Port { role, clock, inputs, enables, outputs };
-        let ports = vec![
-            port(Role::Look, None, look, 0..0, out),
-            port(Role::Write, Some(clock), write, 4..5, Vec::new()),
-        ];
+        let ports = vec![port(Role::Look, None, look, 0..0, out), port(Role::Write, Some(clock), write, 4..5, Vec::new())];
         Block { model: Self::Lutram(words), ports }
     }
     pub fn multiplier(inputs: Vec<Signal>, outputs: Vec<Signal>) -> Block<Self> {
