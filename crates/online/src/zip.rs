@@ -185,7 +185,8 @@ mod tests {
             assert!(unpack(&archive[..end]).is_err(), "cut at {end}");
         }
         let mut damaged = archive;
-        damaged[60] ^= 1;
+        let inside = damaged.windows(3).position(|bytes| bytes == [100, 101, 102]).unwrap();
+        damaged[inside] ^= 1;
         assert!(unpack(&damaged).is_err());
     }
 

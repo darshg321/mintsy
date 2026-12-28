@@ -2,7 +2,7 @@
 // between the two. Files of the visitor go from here into the worker and nowhere else.
 //
 // After # in the address: example=NAME opens one of examples/, and embed leaves out what is only for a page of its own.
-import init, { about, crashed, hear, open_board, open_window, picked } from "./program.js";
+import init, { about, crashed, hear, open_board, open_window, picked, project } from "./program.js";
 
 const asked = new URLSearchParams(location.hash.slice(1));
 /** Shown small on another page: nothing is kept, and an example starts as new every time. */
@@ -153,6 +153,9 @@ addEventListener("keydown", event => {
 
 // ---- the start --------------------------------------------------------------------------------------------------------------
 async function open_example(name) {
+  // one that was opened before is as the visitor has left it
+  const own = embedded ? undefined : project(name);
+  if (own) return open_board(own, "");
   const answer = await fetch(new URL(`examples/${encodeURIComponent(name)}.zip`, import.meta.url));
   if (!answer.ok) return open_board("", `there is no example called ${name}`);
   await open(`${name}.zip`, [{ name: `${name}.zip`, bytes: new Uint8Array(await answer.arrayBuffer()) }]);

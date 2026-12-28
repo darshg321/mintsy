@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used)]
 use control::Live;
 use control::parcel::{Listener, Parcel};
-use host::time::Duration;
+use host::time::{Duration, Instant};
 use kicad::{Drawing, Schematic};
 use online::far::Far;
 use serde_json::{Value, json};
@@ -25,7 +25,8 @@ impl Page {
         Self { far: Far::new(), number: 0, listener, live, board: None, answers: Vec::new() }
     }
     fn turn(&mut self) {
-        self.far.turn(Duration::from_millis(5));
+        let next = self.far.turn(Duration::from_millis(5));
+        std::thread::sleep(next.unwrap_or_default());
         for parcel in self.far.take() {
             // as the worker does it
             let parcel = Parcel::unpack(&parcel.pack()).unwrap();
@@ -47,7 +48,8 @@ impl Page {
     fn ask(&mut self, command: &str, given: Value) -> Result<Value, String> {
         self.number += 1;
         self.far.order(Parcel::new(json!({ "ask": self.number, "command": command, "arguments": given })));
-        for _ in 0..20_000 {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(60) {
             self.turn();
             if let Some(at) = self.answers.iter().position(|(number, _)| *number == self.number) {
                 return self.answers.remove(at).1;
@@ -86,6 +88,7 @@ fn the_demo_board_runs_and_answers_to_hands() {
     assert!(drawing.parts.len() > 50 && schematic.sheets.len() == 1, "{} {}", drawing.parts.len(), schematic.sheets.len());
     assert!(parcel.head["controls"].to_string().contains("SW1"));
 
+    page.ask("speed", json!({ "to": "max" })).unwrap();
     page.ask("serial read", json!({ "until": "ready" })).unwrap();
     page.ask("run", json!({ "seconds": 1.0 })).unwrap();
     let weather = page.lit("1-weather.ppm");

@@ -104,9 +104,9 @@ macro_rules! orders {
         append().unwrap().write_all(b" two").unwrap();
         say("appended", said(fs::read_to_string(at("a/log"))));
         let (first, second) = (append().unwrap(), append().unwrap());
-        say("lock", format!("{:?} {:?} {:?}", first.try_lock(), first.try_lock(), second.try_lock()));
+        say("lock", format!("{} {} {}", first.try_lock().is_ok(), first.try_lock().is_ok(), second.try_lock().is_ok()));
         drop(first);
-        say("lock after that", format!("{:?}", second.try_lock()));
+        say("lock after that", second.try_lock().is_ok().to_string());
         say("make one", said(fs::create_dir(at("a/one"))));
         say("make one again", said(fs::create_dir(at("a/one"))));
         say("make one in nothing", said(fs::create_dir(at("none/one"))));

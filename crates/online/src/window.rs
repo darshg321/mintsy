@@ -77,3 +77,9 @@ pub fn crashed(why: &str) {
 pub fn about() -> String {
     gui::link::about().to_string()
 }
+/// Where the project of this name is, if the visitor has one.
+#[wasm_bindgen]
+pub fn project(name: &str) -> Option<String> {
+    let folder = format!("/home/projects/{name}");
+    host::fs::exists(format!("{folder}/board.toml")).then_some(folder)
+}

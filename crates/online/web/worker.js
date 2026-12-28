@@ -102,5 +102,7 @@ onmessage = ({ data }) => {
   } else if (simulation) {
     attempt(() => simulation.order(data));
     go();
+    // what was changed by hand is seen at once: a setting, a name
+    if (simulation) keep();
   }
 };
