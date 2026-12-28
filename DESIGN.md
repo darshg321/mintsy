@@ -472,6 +472,17 @@ phase exactly, without drift. A pin that needs every edge calls `ctx.want_edges(
 level changes while the clock runs; everybody else pays nothing. `level` of a clocked wire is its resting level unless
 somebody wants edges; `sample(pin, time)` is always right.
 
+**How a design in an FPGA is run** (`library/cores/fpga`). `waves` computes a block of up to 255 clock steps at once: the value of a wire is a word
+of 256 bits, one for each step. What is slow about that is not the logic but looking after it, so there are two ways through a block: keeping
+track of what has to be computed again when little moves, and `waves::dense`, which computes everything without asking, when much does.
+`waves::plan` lays the second one out: gates are taken apart into those of three inputs, of which each kind has a loop of its own (`kernels`);
+flip-flops that depend on themselves are solved for the whole block; larger loops are cut at a few wires, assumed, and computed again until
+the assumption holds. Only what cannot be cut open, such as a processor, is tried step by step; `Runner` has the event evaluator (`engine`) for
+that and for inputs that never rest. A circuit with several clocks comes apart where one part only looks at another at its own clock
+(`split`, `fleet`): the parts run ahead separately, so a slow one is not computed in the steps of a fast one. All ways give the same to the bit:
+`tests/equal.rs` compares them with a plain evaluator on random circuits (`EQUAL_ROUNDS=20000` for a long run), and the chips' tests with
+the original Verilog.
+
 **Bits of a fast link** (the lanes of HDMI or DVI) come in pieces of a few hundred: `fabric.send_stream(pin, Stream { clock, first, count, words })`
 to pins that asked for them with `ctx.take_stream`, which hear `on_stream`. Bit `n` lasts from edge `n` of the clock to the next, so lanes with
 the same clock fit together. `fabric.takes_stream(pin)` tells the sender whether anybody does, and nobody else on the wire wants edges;
