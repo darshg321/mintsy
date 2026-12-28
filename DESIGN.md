@@ -500,6 +500,21 @@ A running board is a session. `boardsim run` starts one; other `boardsim` calls 
 board as the page. Results are short by default, complete on request, and errors say what to do next, so that an AI agent can load
 a board, see what is missing, add parts, program, run, measure and judge it without a person.
 
+### Hands on the board
+
+Whatever a hand can do to the real board can be done to this one, on its picture, with the same effect on the circuit, the firmware and other programs.
+
+- **Buttons** are pressed by pressing them on the board: closed while the mouse button, finger or key is down, open when it is let go. A second way holds one
+  down (to hold BOOT while pressing RESET). **Switches** toggle or move to the position clicked, and stay. Jumpers open and close, potentiometers turn.
+  The part's entry says what it is (`momentary`, `latching`, positions); an unknown button counts as momentary. Contacts bounce as real
+  ones do, repeatable from the seed, and can be told not to.
+- **Cables**: every connector has what fits it, plugged in or not. A click on it, or the one plug button that is always in sight, puts the USB cable in or
+  pulls it out; the same for batteries, cards and modules. Pulling USB takes the supply and the data away: the board loses power if nothing else
+  feeds it, and the device disappears from the computer. Connectors work without a `board.toml`: a USB socket gets a cable, a battery connector a battery.
+- What can be touched looks touchable and shows its state (pressed, position, plugged in) at the place where it is. The keyboard works too.
+- Commands, for the command line, MCP and page alike: `press PART [--ms N]`, `hold PART`, `release PART`, `switch PART POSITION`, `plug PART`,
+  `unplug PART`. They act at once in a running session and answer with what changed.
+
 ### What a bench would show
 
 Voltage of any net, current through any part and out of any supply, power and estimated temperature of parts, battery life, scope and
