@@ -61,6 +61,10 @@ impl Session {
     pub fn usb_devices(&self) -> usize {
         self.ask("usb", &json!({}))["devices"].as_array().map_or(0, Vec::len)
     }
+    /// The picture on a display or monitor.
+    pub fn screen(&self, part: &str) -> Arc<board::Screen> {
+        self.0.session().unwrap().1.live().screens[part].clone()
+    }
     /// What is said about a part or net.
     pub fn findings(&self, about: &str) -> Vec<Value> {
         self.ask("findings", &json!({ "about": about }))["findings"].as_array().unwrap().clone()

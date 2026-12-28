@@ -86,4 +86,8 @@ what to do. A finding says that something is wrong with a part or net and shows 
 DESIGN.md has the structure, the board file format and how to add a part. Tests:
 
     cargo test --workspace --exclude e2e
+    cargo test -p e2e --profile fast --test smoke             # one look at every board, a few seconds
     cargo test -p e2e --profile fast -- --test-threads=2      # whole boards, about 6 minutes; needs their projects
+
+Tests of whole boards skip themselves when a project, a firmware build or a tool is not on the computer. With `BOARDSIM_E2E=all` in
+the environment that is a failure.

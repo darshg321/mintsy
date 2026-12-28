@@ -1,6 +1,6 @@
 //! What tests of Icey (`~/coding/icey`) share: its tools, its designs, built as its Makefiles do.
 #![allow(clippy::unwrap_used)] // a test that cannot go on ends here
-use crate::{board, scratch};
+use crate::{board, missing, scratch};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -19,7 +19,7 @@ pub fn project() -> Option<Project> {
     let project = Project { firmware: home.join("coding/icey/firmware"), python: home.join(".local/share/icey/venv/bin/python") };
     for needed in [&project.firmware.join("tools/iceyprog.py"), &project.python] {
         if !needed.exists() {
-            println!("skipped: {} is missing", needed.display());
+            missing(needed.display());
             return None;
         }
     }
@@ -52,7 +52,7 @@ impl Project {
             match Command::new(tool).args(words).current_dir(&folder).output() {
                 Ok(done) => assert!(done.status.success(), "{tool}: {}", String::from_utf8_lossy(&done.stderr)),
                 Err(error) => {
-                    println!("skipped: {tool}: {error}");
+                    missing(format_args!("{tool}: {error}"));
                     return None;
                 }
             }

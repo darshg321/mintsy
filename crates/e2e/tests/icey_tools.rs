@@ -2,7 +2,7 @@
 //! "Evidence on hardware" in `firmware/README.md` of the project.
 #![allow(clippy::unwrap_used)]
 use e2e::icey::{printed, project, with_design};
-use e2e::{Session, board, exec};
+use e2e::{Session, board, exec, missing};
 use serde_json::json;
 use std::process::Command;
 
@@ -39,7 +39,7 @@ fn stock_iceprog_does_not_know_this_board() {
     let Some(blink) = project.build("blink") else { return };
     let program = ["iceprog", "-S", blink.to_str().unwrap()].map(str::to_owned);
     if Command::new("iceprog").arg("--help").output().is_err() {
-        return println!("skipped: iceprog is missing");
+        return missing("iceprog");
     }
     let result = exec(&board("icey"), true, &program);
     assert_ne!(result["state"]["processors"]["U2"]["state"], "configured", "{result}");

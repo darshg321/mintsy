@@ -52,18 +52,30 @@ fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// Something that a test needs is not on this computer, and the test ends without a result. Where everything should be there, that
+/// is a failure: with `BOARDSIM_E2E=all` in the environment.
+pub fn missing(what: impl std::fmt::Display) {
+    assert!(std::env::var_os("BOARDSIM_E2E").is_none_or(|which| which != "all"), "missing, and nothing may be skipped: {what}");
+    println!("skipped: missing: {what}");
+}
+
 /// Whether everything that a board of `boards/` consists of is on this computer: its project, which is not a part of this
-/// repository, and the programs of its chips, which git ignores. Says what is missing, for the test to skip itself.
-pub fn is_here(board: &str) -> bool {
-    let board = workspace().join("boards").join(board);
-    let missing = match load_board(&board, Source::Schematic, &[]) {
+/// repository, and the programs of its chips, which git ignores. Any other reason why it does not load is a failure.
+pub fn is_here(name: &str) -> bool {
+    linked::register();
+    let board = workspace().join("boards").join(name);
+    let why = match load_board(&board, Source::Schematic, &[]) {
         Ok(loaded) => loaded.checks.into_iter().find(|check| check.kind == Kind::Program).map(|check| check.message),
-        Err(error) => Some(format!("{error:#}")),
+        Err(error) => {
+            let is_absent = |cause: &std::io::Error| cause.kind() == std::io::ErrorKind::NotFound;
+            assert!(error.chain().filter_map(|cause| cause.downcast_ref()).any(is_absent), "{name} does not load: {error:#}");
+            Some(format!("{error:#}"))
+        }
     };
-    if let Some(why) = &missing {
-        println!("skipped: {why}");
+    if let Some(why) = &why {
+        missing(why);
     }
-    missing.is_none()
+    why.is_none()
 }
 pub fn mini_air_is_here() -> bool {
     is_here("mini-air")
