@@ -23,7 +23,7 @@ pub fn run(path: &str, ms: u64) -> Result<Trial, String> {
     let loaded = kicad::load_board(Path::new(path), kicad::Source::Schematic, &faults).map_err(|error| format!("{error:#}"))?;
     let mut machine = Machine::new(&loaded.spec, parts::model, &loaded.programs)?;
     if let Some(copper) = circuit::lay(&loaded, machine.board()) {
-        copper.wait();
+        copper.wait(|| true);
     }
     // as a session does it: some boards get their program through a USB chip, and would otherwise run without it
     usb::load_programs(&mut machine);

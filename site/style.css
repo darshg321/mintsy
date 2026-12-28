@@ -334,3 +334,5 @@ th:last-child, td:last-child { padding-right: 0; }
 .rows .heard { font: .92rem/1.6 var(--mono); color: var(--ink); margin: .7rem 0 .6rem; }
 .rows + .under { margin-top: .85rem; }
 @media (max-width: 620px) { .themes { grid-template-columns: 1fr 1fr; gap: 8px; } .themes span { font-size: .84rem; padding: .7rem .8rem; } .themes b { display: none; } }
+.tell > .rows + .under + .shot { margin-top: clamp(28px, 3vw, 44px); }
+.tell > .shot { margin-bottom: clamp(36px, 4vw, 60px); }

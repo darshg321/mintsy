@@ -28,22 +28,34 @@ SYSTEMS = {
     "debian": ("debian-12-genericcloud-amd64.qcow2", 22603, f"apt-get update; {APT} linux-image-amd64 && rm /boot/*cloud* && update-grub"),
     "fedora": ("Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2", 22604,
                "dnf -qy install weston xorg-x11-server-Xwayland mesa-dri-drivers dejavu-sans-fonts picocom kernel-modules kernel-modules-extra tar xz polkit libxkbcommon-x11 libXcursor libXi"
-               # its new terminal for the bare screen starts no Weston
-               " && systemctl disable 'kmsconvt@tty1'; systemctl mask 'kmsconvt@tty1'; systemctl enable 'getty@tty1'"),
+               # its new terminal for the bare screen would keep it from Weston
+               " && systemctl disable 'kmsconvt@tty1'; systemctl mask 'kmsconvt@tty1'"),
     "arch": ("Arch-Linux-x86_64-cloudimg.qcow2", 22605,
              "pacman -Syu --noconfirm --needed weston xorg-xwayland mesa ttf-dejavu picocom polkit libxkbcommon-x11 libxcursor libxi"),
 }
 WIDTH, HEIGHT = 1280, 800
 
-# He sits at the computer: logged in at its screen, with Weston as his desktop. Weston draws with the processor.
-DESKTOP = """[ "$(tty)" = /dev/tty1 ] && [ -e ~/desktop ] && {
-  export XDG_SESSION_TYPE=wayland LIBGL_ALWAYS_SOFTWARE=1
-  exec weston --socket=wayland-1 --idle-time=0 > ~/weston.log 2>&1
-}
-"""
-AUTOLOGIN = """[Service]
-ExecStart=
-ExecStart=-/sbin/agetty --autologin person --noclear %I linux
+# He sits at the computer: a session at its screen, as a login manager starts it, with Weston as the desktop, which draws with the
+# processor. The type matters: of several sessions of a person, logind takes the graphical one for the one at the screen.
+DESKTOP = """[Unit]
+After=systemd-user-sessions.service dbus.socket getty@tty1.service
+Conflicts=getty@tty1.service
+ConditionPathExists=/home/person/desktop
+[Service]
+User=person
+PAMName=login
+WorkingDirectory=/home/person
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+UtmpIdentifier=tty1
+UtmpMode=user
+Environment=XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user LIBGL_ALWAYS_SOFTWARE=1
+ExecStart=/bin/sh -c "exec weston --socket=wayland-1 --idle-time=0 > /home/person/weston.log 2>&1"
+[Install]
+WantedBy=multi-user.target
 """
 
 
@@ -51,8 +63,7 @@ def user_data(packages, key):
     config = {
         "users": [{"name": "person", "shell": "/bin/bash", "sudo": "ALL=(ALL) NOPASSWD:ALL", "lock_passwd": True, "ssh_authorized_keys": [key]}],
         "write_files": [
-            {"path": "/etc/systemd/system/getty@tty1.service.d/login.conf", "content": AUTOLOGIN},
-            {"path": "/etc/profile.d/zz-desktop.sh", "content": DESKTOP},
+            {"path": "/etc/systemd/system/desktop.service", "content": DESKTOP},
         ],
         "runcmd": [["sh", "-c", f"({packages}) > /var/log/packages.log 2>&1; echo $? > /var/log/packages.done"]],
     }
@@ -70,13 +81,13 @@ def scp(name, *files):
 
 
 def boot(name, disk, seed=None):
-    words = ["qemu-system-x86_64", "-name", f"boardsim-{name}", "-accel", "kvm", "-cpu", "host", "-global", "PIIX4_PM.disable_s3=0", "-smp", "4", "-m", "2560",
+    words = ["qemu-system-x86_64", "-name", f"boardsim-{name}", "-accel", "kvm", "-cpu", "host", "-global", "PIIX4_PM.disable_s3=0", "-smp", "2", "-m", "2560",
              "-drive", f"file={disk},if=virtio,discard=unmap", "-nic", f"user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:{SYSTEMS[name][1]}-:22",
              "-vga", "none", "-device", f"virtio-vga,xres={WIDTH},yres={HEIGHT}", "-display", "none", "-device", "virtio-tablet-pci", "-device", "virtio-keyboard-pci",
              "-qmp", f"unix:{PLACE}/{name}.qmp,server=on,wait=off", "-serial", f"file:{PLACE}/{name}.log", "-daemonize", "-pidfile", f"{PLACE}/{name}.pid"]
     if seed:
         words += ["-smbios", f"type=1,serial=ds=nocloud{'-net' if name == 'debian' else ''};s=http://10.0.2.2:{seed}/"]
-    subprocess.run(["nice", "-n", "10", *words], check=True)
+    subprocess.run(["nice", "-n", "15", *words], check=True)
 
 
 def until(name, command, seconds):
@@ -121,7 +132,7 @@ def prepare(name):
         ssh(name, "tail -5 /var/log/packages.log")
         stop(name)
         sys.exit(f"{name}: packages failed")
-    ssh(name, "touch ~/desktop; sudo touch /etc/cloud/cloud-init.disabled; sudo systemctl daemon-reload; sudo poweroff")
+    ssh(name, "touch ~/desktop; sudo systemctl enable desktop; sudo touch /etc/cloud/cloud-init.disabled; sudo systemctl daemon-reload; sudo poweroff")
     wait_end(name)
     making.rename(disk)
 
@@ -195,7 +206,7 @@ def key(name, *keys):
 
 def wake(name):
     """Waits until it sleeps, for good, and presses its power button."""
-    for _ in range(300):
+    for _ in range(900):
         if qmp(name, "query-status")["status"] == "suspended":
             time.sleep(2)
             qmp(name, "system_wakeup")

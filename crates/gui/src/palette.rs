@@ -374,7 +374,7 @@ impl Form {
         ui.horizontal(|ui| {
             ui.add_space(4.0);
             ui.label(RichText::new(self.command.name).font(theme::strong()));
-            let about = dim(ui, self.command.about);
+            let about = dim(ui, plain_words(self.command.about));
             cut_label(ui, about).on_hover_text(self.command.about);
         });
         ui.add_space(4.0);
@@ -407,6 +407,7 @@ impl Form {
                         Kind::Texts => format!("several with commas. {}", arg.about),
                         _ => arg.about.to_owned(),
                     };
+                    let hint = plain_words(&hint);
                     let field = ui.add(TextEdit::singleline(typed).hint_text(hint).desired_width(f32::INFINITY));
                     field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, arg.name));
                     if is_waiting && typed.is_empty() {
@@ -483,6 +484,11 @@ fn suggest(app: &App, field: &egui::Response, arg: &str, typed: &mut String) {
             }
         }
     });
+}
+
+/// The sentences of the commands are written for a terminal, where names stand between backticks.
+fn plain_words(text: &str) -> String {
+    text.replace('`', "")
 }
 
 #[cfg(test)]

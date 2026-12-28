@@ -65,6 +65,10 @@ impl Sleep {
     pub fn is_coming(&self) -> bool {
         self.is_coming.load(Ordering::Acquire)
     }
+    /// The same for another thread.
+    pub fn sign(&self) -> Arc<AtomicBool> {
+        self.is_coming.clone()
+    }
     /// The computer still waits for `let_go`.
     pub fn is_held(&self) -> bool {
         self.lock.is_some()

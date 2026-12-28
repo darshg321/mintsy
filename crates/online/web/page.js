@@ -55,7 +55,7 @@ worker.onmessage = ({ data }) => {
   else if (data.ready) is_ready();
   else if (data.crashed) give_up(data.crashed);
   else if (data.unsaved) unsaved(data.unsaved);
-  else if (data.progress) has_window && progress(data.progress);
+  else if (data.progress !== undefined) has_window && progress(data.progress);
   else if (data.brought) {
     brought.get(data.brought)(data);
     brought.delete(data.brought);
@@ -75,7 +75,7 @@ function do_aside(messages) {
   helper.onmessage = ({ data }) => {
     if (data.crashed) end(`a mistake in BoardSim: ${data.crashed}`);
     else if (data.done) end();
-    else if (data.progress) return;
+    else if (data.progress !== undefined) return;
     else if (unpack(data).head.file) worker.postMessage(data, [data.buffer]);
     else hear(data);
   };

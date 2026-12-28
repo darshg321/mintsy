@@ -1,8 +1,9 @@
 //! The bar above: the board, its time, its USB plug, and the window itself, which has no frame of the system.
 use crate::app::App;
-use crate::glance::{clock, main_plug_name};
+use crate::glance::{clock, main_plug_name, sentence};
 use crate::icons::{self, Icon};
 use crate::keys::Action;
+use crate::live::{Board, Plug};
 use crate::theme;
 use crate::widgets::dim;
 use eframe::egui;
@@ -38,6 +39,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             }
             if app.board.is_some() {
                 plugs(app, ui);
+                computer(app, ui);
                 let key = app.keys.words(Action::Commands);
                 if icons::button(ui, Icon::Search, "Find anything", &key, false).clicked() {
                     app.act(Action::Commands, true);
@@ -67,7 +69,7 @@ fn at_the_right(app: &App, ui: &Ui) -> f32 {
     let plugs = board.main_plugs();
     let words = plugs.iter().map(|plug| main_plug_name(plug, plugs.len() > 1));
     let wide = words.map(|text| ui.painter().layout_no_wrap(text, theme::text(), egui::Color32::WHITE).size().x + 46.0);
-    166.0 + wide.sum::<f32>()
+    166.0 + theme::BUTTON.x + wide.sum::<f32>()
 }
 fn larger(ui: &Ui) {
     let is_large = ui.input(|input| input.viewport().maximized.unwrap_or(false));
@@ -85,6 +87,8 @@ fn name(app: &mut App, ui: &mut Ui, end: f32) {
         let text = dim(ui, "not saved");
         ui.label(text)
             .on_hover_text("This board is only looked at. Its menu can make it a project, which keeps everything about it.");
+    } else if has_room && let Some(why) = &app.now.unsaved {
+        ui.label(RichText::new("cannot be saved").color(theme::of(ui).warning)).on_hover_text(crate::glance::sentence(why));
     }
     let mut wanted = None;
     let mut to_load = None;
@@ -182,6 +186,30 @@ fn plugs(app: &mut App, ui: &mut Ui) {
         }
         let key = if plugs.len() == 1 { app.keys.words(Action::Usb) } else { String::new() };
         response.on_hover_ui(|ui| icons::hint(ui, if is_in { "Pull it out" } else { "Plug it in" }, &key));
+    }
+}
+
+/// Whether the USB devices of the board are in this computer, and one click to change that. Those that would act here by themselves,
+/// like a keyboard, wait for the click.
+fn computer(app: &mut App, ui: &mut Ui) {
+    let has_usb = |board: &Board| {
+        let is_usb =
+            |plug: &&Plug| app.now.is_in(&plug.name) && board.part(&plug.name).is_some_and(|part| part.model == "UsbHost");
+        board.main_plugs().iter().any(is_usb)
+    };
+    if host::IN_BROWSER || !app.board.as_deref().is_some_and(has_usb) {
+        return;
+    }
+    let is_in = app.now.in_computer;
+    let says = match &app.now.kept_out {
+        // some of them can be in while another one waits
+        Some(why) => format!("{}. A click plugs it in", sentence(why).trim_end_matches('.')),
+        None if is_in => "In this computer: every program finds it like a real board. A click takes it out".to_owned(),
+        None => "Not in this computer. A click plugs it in, and every program finds it like a real board".to_owned(),
+    };
+    if icons::button(ui, Icon::Computer, &says, "", is_in).clicked() {
+        let takes_out = is_in && app.now.kept_out.is_none();
+        app.tell(if takes_out { "usb disconnect" } else { "usb connect" }, serde_json::json!({}));
     }
 }
 

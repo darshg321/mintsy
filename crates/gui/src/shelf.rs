@@ -30,6 +30,19 @@ fn write(file: Option<PathBuf>, value: &Value) {
         .and_then(|()| host::fs::rename(&draft, &file));
 }
 
+/// Boards that come with the program, to try it without one: name and folder of each.
+pub fn examples() -> Vec<(String, PathBuf)> {
+    let folder = loader::library_folder().and_then(|library| Some(library.parent()?.join("examples")));
+    let inside = folder.and_then(|folder| host::fs::read_dir(folder).ok()).into_iter().flatten().flatten();
+    let mut found: Vec<(String, PathBuf)> = inside
+        .map(|entry| entry.path())
+        .filter(|folder| host::fs::is_file(folder.join("board.toml")))
+        .filter_map(|folder| Some((folder.file_name()?.to_string_lossy().replace('-', " "), folder)))
+        .collect();
+    found.sort();
+    found
+}
+
 impl Shelf {
     pub fn usual() -> Self {
         Self {

@@ -711,11 +711,14 @@ The owner, Dec 28: "once its done also make it easy to install on linux". The la
   the projects, which the user has put where they are.
 - **What is in it:** `boardsim`, `boardsim-gui`, the library with all modules ready built, the menu entry with icon and file type, shell completions, licences of
   everything used. The datasheets are not in it (size, copyright): `parts fetch` gets the one that is asked for.
-- **Virtual USB** is set up by the `.deb` (udev rule and module loading, the same text as `setup usb`); the archive prints it, as today. The installer says in one line what it allows.
+- **Virtual USB** works with the `.deb` for whoever sits at the computer, see "Other programs see a real board"; the archive prints the setup, as today.
 - **Own parts with code** need Rust; the sources of the interface come along, and `parts build` says what is missing.
 - **Old systems:** built against an old enough glibc (the one of Ubuntu 22.04), graphics through what the system has, X11 and Wayland.
 - **Updates:** a new version keeps projects and own parts; formats carry a version and are converted, with the old file kept.
-- Checked in clean containers or virtual machines of at least three distributions: install, open the example, run a board, remove.
+- Checked in clean virtual machines of five distributions: install, run a board, the app with Wayland and X11, USB, sleep, a newer version, remove.
+- How: `tools/release.sh` builds both in a closed-off Ubuntu 22.04 (`tools/build-root.sh`, `bwrap`, no root, no network), the same bytes for the same commit and programs of examples;
+  `tools/linux/` has what belongs to a desktop, `tools/linux/make.sh` puts it together, `tools/test-release.sh` tries it in `qemu`. The version stands in `Cargo.toml` only.
+  KiCad keeps its files: boardsim offers itself for `.kicad_pro`, but in an entry of its own (`run-in-boardsim.desktop`) that comes after KiCad's.
 - Nothing is uploaded or published without the owner's word.
 
 ### Datasheets
@@ -782,6 +785,16 @@ program can use them, a browser included. The kernel's own virtual USB port (`vh
 owner as root, which the program prints and never runs itself; afterwards it works as a normal user. `exec` stays for closed-off runs
 and for machines without the setup.
 
+- They come by themselves when the board runs (`control/src/plugged.rs`; setting `simulation.usb`, `load --no_usb`). What would act on the person at the computer by
+  itself stays out until `usb connect`: input devices, disks, network adapters (`usb/src/acts.rs`, by the classes in all its configurations, asked before the
+  kernel sees the device, and looked at again in everything that the kernel reads after a reset). The simulated computer has these meanwhile. Nothing is said when there is no device or no setup.
+- Before the computer sleeps they leave, because the driver of the port would keep it awake, and afterwards they come back. A watchdog on a thread of its own
+  (`usb/src/watchdog.rs`) closes the lines of a board that hangs; those of one that dies close by themselves.
+- The thread that answers the kernel must never wait for the kernel: no file of a device in `/dev` is opened there, and nothing in `/sys` is read that takes the lock of the
+  device (`uevent` does on some kernels, and then the USB of the whole computer stands still).
+- With the `.deb`, whoever sits at the computer needs no setup: polkit lets him start `/usr/lib/boardsim/plug-in` as root, twenty lines that load the driver and hand
+  it a socket, and udev gives him the devices (`uaccess`). Nobody has to be put into a group or to log in again. Over ssh the setup is needed.
+
 ### The app
 
 The owner, Dec 27: "get the existing work done as a rust gui app but keep online version in the plan for the future". So the main interface is a
@@ -807,6 +820,15 @@ How it is made (`crates/gui`): `link.rs` has all threads and calls to `control`;
 board as built (`Board`) and as it is (`Now`), `picture.rs` and `shape.rs` turn `kicad::draw` into triangles once, `paint.rs` moves them to the
 screen, `stage.rs` is the board with the mouse on it, `hands.rs` and `signs.rs` what can be touched. Files are touched in `shelf.rs`, `link.rs` and
 `sound.rs` only. `cargo run -p gui --example picture -- BOARD out.png 1366x768 key:F8` draws any state of it without a window.
+
+What the copper does is there for whoever asks, and out of sight until then. A problem with a waveform shows it below its words (`plot.rs` draws all curves). "Is it the layout?" over the problems runs `compare` and
+answers in one sentence. Signals has "Shape of an edge": what each pin and each neighbour of the net that was clicked gets. Radiation listens for half a second and shows the field with its uncertainty, the limits, and the strongest
+wires, which lead to their place on the board. Surroundings has static electricity and a transmitter. "Copper of the layout or ideal wires" is in the menu Board for this board and in the settings for all.
+
+A board that cannot show anything yet says so in one line over it, as KiCad does (`next.rs`): no power, no program, parts that the library lacks, each with a word that leads to where it is given. A board without a plug that the program
+knows gets a supply as on a bench (`tools/feed.rs`): two contacts and a voltage, guessed from the names of the nets.
+
+Large boards: `shape.rs` keeps every shape with fewer and fewer corners for farther away (none is off by more than a third of a pixel), lines thinner than a pixel as one row of corners, and tracks that go on from each other as one line.
 
 **Zed's looks, KiCad's ways** (the owner, Dec 28: "kind of like zed combined with kicad ... the aesthetic and intuitiveness of zed with the similar functionality
 style of kicad; stuff like settings menu for the app etc should also exist where things like zoom and theme etc would be changable"). Who knows KiCad finds his way without learning:

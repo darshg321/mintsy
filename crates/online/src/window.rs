@@ -71,7 +71,7 @@ pub fn open_board(path: &str, error: &str, hint: &str) {
 /// How far the simulation is with something that takes long.
 #[wasm_bindgen]
 pub fn progress(text: &str) {
-    control::progress::say(text);
+    gui::link::told(text);
 }
 /// Something that the visitor should know.
 #[wasm_bindgen]

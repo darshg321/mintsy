@@ -112,6 +112,8 @@ struct State {
     examples: Vec<Example>,
     brought: Option<Result<PathBuf, String>>,
     note: Option<String>,
+    /// What takes long, while it does.
+    work: String,
     hint: Option<String>,
     /// The simulation has ended for good, and why.
     crashed: Option<String>,
@@ -157,6 +159,26 @@ pub fn note(text: String) {
 pub fn board() -> Option<String> {
     state(|state| state.seen.board.as_ref().map(|board| board.name.clone()))
 }
+/// What the simulation says while something takes long, like "Working out the copper of the board, 40 %".
+pub fn told(text: &str) {
+    state(|state| {
+        text.clone_into(&mut state.work);
+        state.wake();
+    });
+}
+/// The words, and how much of it is done if they say so.
+pub fn work() -> Option<(String, Option<f32>)> {
+    let says = state(|state| state.work.clone());
+    let done = says.strip_suffix('%').and_then(|says| says.trim_end().rsplit(' ').next()?.parse::<f32>().ok());
+    (!says.is_empty()).then_some((says, done.map(|percent| percent / 100.0)))
+}
+/// The worker hears nothing before it is done.
+pub fn skip_work() {}
+/// Something new begins.
+pub fn forget_work() {
+    state(|state| state.work.clear());
+}
+
 /// The simulation has ended by a mistake in the program: nothing will be answered any more.
 pub fn crashed(why: &str) {
     state(|state| {
