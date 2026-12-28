@@ -159,7 +159,7 @@ impl Charge {
         self.measured.1 += 1;
         if self.measured.1 > MEASUREMENTS {
             self.state = State::Known { source, since: at, amps };
-            self.wake(ctx, at, (source.ohms * self.farads * SHARE).max(LEFT_ALONE));
+            Self::wake(ctx, at, (source.ohms * self.farads * SHARE).max(LEFT_ALONE));
             return;
         }
         self.state = State::Measuring { emf: self.emf, amps };
@@ -188,10 +188,10 @@ impl Charge {
         self.doubted = None;
         let share = (STEP / left.abs()).min(SHARE);
         self.stand(ctx, source, at);
-        self.wake(ctx, at, -(1.0 - share).ln() * time);
+        Self::wake(ctx, at, -(1.0 - share).ln() * time);
     }
     /// Counted from when something happened, which may be before the time that all others have reached.
-    fn wake(&self, ctx: &mut Ctx, at: Ns, seconds: f64) {
+    fn wake(ctx: &mut Ctx, at: Ns, seconds: f64) {
         ctx.cancel(MOVE);
         let due = at.saturating_add((seconds * 1e9).max(1.0) as Ns);
         ctx.core.schedule(due.max(ctx.core.now), ctx.part, MOVE);
