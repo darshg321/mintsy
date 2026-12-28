@@ -1,5 +1,5 @@
 //! The cells: pages with their spare bytes. Only pages that somebody has written take memory, because such a chip is large.
-use std::fs::File;
+use board::host::fs::{self, File};
 use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
 
@@ -63,10 +63,10 @@ impl Array {
             file.write_all(&page.bytes).map_err(fail)?;
         }
         file.sync_all().map_err(fail)?;
-        std::fs::rename(&new, path).map_err(fail)
+        fs::rename(&new, path).map_err(fail)
     }
     pub fn open(&mut self, path: &Path) -> Result<(), String> {
-        let image = std::fs::read(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+        let image = fs::read(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
         for (place, bytes) in self.pages.iter_mut().zip(image.chunks_exact(self.page_bytes)) {
             // a page of nothing but zeros is a hole; one of nothing but ones is as good as erased
             let is_written = bytes.iter().any(|byte| *byte != 0) && bytes.iter().any(|byte| *byte != ERASED);
