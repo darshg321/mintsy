@@ -11,6 +11,9 @@ mkdir -p "$tree/lib"
 CARGO_TARGET_DIR=$BOARDSIM_CACHE tools/package.sh "$tree/lib/boardsim" "$profile"
 programs=$tree/lib/boardsim
 
+# examples are to be read; the program of a board is none of this computer
+find "$programs/examples" -type f -exec chmod a-x {} +
+
 share=$tree/share
 put() { # MODE FILE PLACE
     mkdir -p "$(dirname "$share/$3")"
