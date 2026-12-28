@@ -52,6 +52,11 @@ fn run(words: Vec<String>) -> Result<ExitCode, String> {
             mcp::serve(&desk, std::io::stdin().lock(), std::io::stdout().lock()).map_err(|error| error.to_string())?;
             return Ok(ExitCode::SUCCESS);
         }
+        // started by a session for a real serial port, which its own process must not open
+        control::HOLD => {
+            control::hold(&words[1..])?;
+            return Ok(ExitCode::SUCCESS);
+        }
         "page" => return start_page(words[1..].to_vec()),
         // started by `load`: serve NAME ARGUMENTS
         "serve" if words.len() == 3 => {

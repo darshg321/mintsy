@@ -26,6 +26,10 @@ pub(super) struct Write {
 impl Log {
     /// The word at `address` as a read at `step` sees it: a write at the same step comes too late.
     fn read(&self, step: u32, address: u32, stored: u16) -> u16 {
+        // for block RAMs it is known which rows are written at all
+        if address < 256 && self.written_rows != [0; 4] && self.written_rows[(address >> 6) as usize] >> (address & 63) & 1 == 0 {
+            return stored;
+        }
         let before = self.writes.iter().take_while(|write| write.step < step);
         before
             .filter(|write| write.address == address || write.address == Spram::EVERYWHERE)

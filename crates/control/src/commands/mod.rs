@@ -7,6 +7,7 @@ pub mod exec;
 mod hands;
 mod library;
 mod look;
+mod meter;
 mod record;
 mod serial;
 mod time;
@@ -140,10 +141,13 @@ static COMMANDS: &[Command] = &[
     command("part", "Everything about one part: state, settings, pins with nets and voltages, library entry", &[PART], Does::Board(look::part)),
     command("nets", "List nets with their voltages", &[may("like", Kind::Text, "only those whose name contains this")], Does::Board(look::nets)),
     command("net", "One net: voltage and every pin on it", &[need("net", Kind::Text, "a net, or a pin like U1.5")], Does::Board(look::net)),
-    command("measure", "Voltage at a net or pin, against ground or another one", &[
-        need("at", Kind::Text, "a net, or a pin like U1.5"),
-        may("against", Kind::Text, "the other probe; ground otherwise"),
-    ], Does::Board(look::measure)),
+    command("measure", "Multimeter: voltage at a net, with the current at a pin, or everything about a part with its power and temperature", &[
+        need("at", Kind::Text, "a net, a pin like U1.5, or a part like U1"),
+        may("against", Kind::Text, "the other probe, a net or pin; ground otherwise"),
+    ], Does::Board(meter::measure)),
+    command("consumption", "Where the power goes: what supplies deliver, which parts take most and get warm, how long a battery lasts", &[
+        may("seconds", Kind::Number, "average over this simulated time, 0.1 otherwise; with 0 no time passes"), FULL,
+    ], Does::Board(meter::consumption)),
     // ---- time
     command("run", "Let time pass: for some seconds, or on and on", &[
         may("seconds", Kind::Number, "simulated time to run now; the answer comes afterwards"),
@@ -195,7 +199,7 @@ static COMMANDS: &[Command] = &[
     ], Does::Board(act::memory)),
     // ---- serial ports and USB
     command("usb", "USB devices of the board that a computer sees, with their serial ports", &[], Does::Board(serial::usb)),
-    command("usb connect", "Plug the USB devices of the board into this computer, where every program and the usual drivers find them", &[], Does::Board(serial::connect)),
+    command("usb connect", "Plug the USB devices of the board into this computer, where every program finds them; the computer does not go to sleep meanwhile", &[], Does::Board(serial::connect)),
     command("usb disconnect", "Take them out again; the serial ports are then for the commands here", &[], Does::Board(serial::disconnect)),
     command("setup usb", "What an administrator has to allow once for `usb connect`, as commands to run; nothing is run", &[], Does::Alone(serial::setup)),
     command("serial list", "Serial ports of the board", &[], Does::Board(serial::list)),
