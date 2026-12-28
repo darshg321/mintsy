@@ -16,6 +16,6 @@ control.workspace = true
 kicad.workspace = true
 msp.workspace = true
 machine.workspace = true
-parts.workspace = true
+linked.workspace = true
 serde_json.workspace = true
 usb.workspace = true

@@ -2,7 +2,7 @@
 //! (`firmware/examples/hwtest/hwtest.py` of the Icey board): the same commands, timeouts and file system reader.
 #[path = "chips_support.rs"]
 mod support;
-use parts::card::crc::{crc7, crc16};
+use sd_card::crc::{crc7, crc16};
 use serde_json::{Value, json};
 use support::{Bench, MS, part, resistor};
 

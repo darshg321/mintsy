@@ -9,6 +9,7 @@ fn main() -> anyhow::Result<()> {
     anyhow::ensure!(!args.is_empty(), "which board?");
     let path = args.remove(0);
     let start = Instant::now();
+    linked::register();
     let loaded = load_board(Path::new(&path), if copper { Source::Copper } else { Source::Schematic }, &args)?;
     let sum = loaded.summary();
     println!(

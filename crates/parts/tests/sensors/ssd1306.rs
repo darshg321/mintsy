@@ -68,7 +68,7 @@ impl Oled {
         self.bench.wait(20 * MS);
     }
     /// What somebody in front of it sees, rows from the top, `#` for light.
-    fn seen(&self) -> Vec<String> {
+    fn seen(&mut self) -> Vec<String> {
         let state = self.bench.state("U1");
         let screen = self.bench.fabric.screen("U1").expect("a screen");
         assert_eq!([json!(screen.width), json!(screen.height)], [state["width"].clone(), state["height"].clone()]);
@@ -179,11 +179,11 @@ fn inverse_contrast_all_on_flip_and_start_line() {
     oled.display(&picture);
     let turned: Vec<String> = picture.rows().iter().rev().map(|row| row.chars().rev().collect()).collect();
     assert_eq!(oled.seen(), turned);
-    let bright = |oled: &Oled| *oled.bench.fabric.screen("U1").unwrap().rgb.iter().max().unwrap();
-    let before = bright(&oled);
+    let bright = |oled: &mut Oled| *oled.bench.fabric.screen("U1").unwrap().rgb.iter().max().unwrap();
+    let before = bright(&mut oled);
     oled.commands(&[0x81, 0x01]);
     oled.bench.wait(20 * MS);
-    assert!(bright(&oled) < before && bright(&oled) > 0);
+    assert!(bright(&mut oled) < before && bright(&mut oled) > 0);
 }
 
 /// 10.1.18: settings for the wrong glass give the pictures that people ask about in forums.

@@ -20,6 +20,7 @@ fn icey_powers_up_from_its_programming_port() {
         project.display()
     );
     std::fs::write(folder.join("board.toml"), harness).expect("harness");
+    linked::register();
     let loaded = load_board(&folder, Source::Schematic, &[]);
     std::fs::remove_dir_all(&folder).expect("clean up");
     let loaded = match loaded {
@@ -27,7 +28,7 @@ fn icey_powers_up_from_its_programming_port() {
         Err(error) if format!("{error:#}").contains("kicad-cli not found") => return,
         Err(error) => panic!("{error:#}"),
     };
-    let mut fabric = Fabric::new(&loaded.spec, parts::model).expect("board builds");
+    let mut fabric = Fabric::new(&loaded.spec, linked::model).expect("board builds");
     fabric.advance_to(1_500_000_000);
     assert!(close(volts(&fabric, "+3V3"), 3.3, 0.01), "{:?}", volts(&fabric, "+3V3"));
     assert!(close(volts(&fabric, "+1V2"), 1.2, 0.01), "{:?}", volts(&fabric, "+1V2"));

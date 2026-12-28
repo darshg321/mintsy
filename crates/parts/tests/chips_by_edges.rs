@@ -1,7 +1,7 @@
 //! Everything that is asked of the SPI and I2C chips elsewhere, once more from a master that moves one pin at a time: an
 //! FPGA, or firmware that bit-bangs. See `chips_support::BY_EDGES`.
 #![allow(clippy::duplicate_mod, clippy::unwrap_used)]
-#[path = "chips_baro.rs"]
+#[path = "../../../library/models/bmp280/tests/chip.rs"]
 mod chips_baro;
 #[path = "chips_card.rs"]
 mod chips_card;

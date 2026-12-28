@@ -1,0 +1,39 @@
+[package]
+name = "linked"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Every model of the library linked into one program, for tests: no files to build or load, and debuggers see everything"
+
+[lints]
+workspace = true
+
+[dependencies]
+board.workspace = true
+library.workspace = true
+loader.workspace = true
+parts.workspace = true
+bmp280.workspace = true
+icm42688p.workspace = true
+at7456e.workspace = true
+w25q128.workspace = true
+max3421e.workspace = true
+usb_bridges.workspace = true
+sd_card.workspace = true
+usb_devices.workspace = true
+sht4x.workspace = true
+sgp4x.workspace = true
+qmc6309.workspace = true
+tcs34xx.workspace = true
+st25dvxxkc.workspace = true
+icm456xx.workspace = true
+mcp23xxx.workspace = true
+ssd1306.workspace = true
+chargers.workspace = true
+audio.workspace = true
+esc.workspace = true
+crsf.workspace = true
+gps_ublox.workspace = true
+qmc5883l.workspace = true
+analog_video.workspace = true
+vga_monitor.workspace = true

@@ -70,11 +70,12 @@ fn main() -> Result<(), String> {
             _ => faults.push(argument),
         }
     }
+    linked::register();
     let mut loaded = load_board(Path::new(&file), Source::Schematic, &faults).map_err(|error| format!("{error:#}"))?;
     if let (Some(firmware), [only]) = (firmware, &loaded.spec.processors[..]) {
         loaded.programs = vec![board::Program { processor: only.clone(), file: firmware.into(), ..board::Program::default() }];
     }
-    let mut machine = Machine::new(&loaded.spec, parts::model, &loaded.programs)?;
+    let mut machine = Machine::new(&loaded.spec, linked::model, &loaded.programs)?;
     let start = Instant::now();
     let ports = machine.ports().to_vec();
     let (mut trouble, mut transfer) = (None, None);

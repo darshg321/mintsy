@@ -118,7 +118,7 @@ fn bare_chip(flash_data: [&str; 2]) -> (crate::soc::Soc, crate::memory::Memory) 
         [("VCC", "3V3"), ("GND", "GND"), ("CS", "GPIO29"), ("CLK", "GPIO30"), ("DO", flash_data[0]), ("DI", flash_data[1])];
     let pins: Vec<_> = pins.into_iter().chain([("WP", "GPIO28"), ("HOLD", "GPIO27")]).collect();
     let parts = [part("PS1", "Supply", &[("OUT", "3V3"), ("GND", "GND")], &json!({})), part("U2", "W25Q128", &pins, &json!({}))];
-    let factory: board::ModelFactory = |spec| if spec.model == "W25Q128" { parts::model(spec) } else { models(spec) };
+    let factory: board::ModelFactory = |spec| if spec.model == "W25Q128" { linked::model(spec) } else { models(spec) };
     let (mut soc, mut mem) = crate::bench::with(&parts, factory);
     soc.memories.outside = Some(crate::outside::Outside::new(soc.blocks.flash, 0x10_0000));
     soc.fabric.contents("U2").unwrap()[0x2_0004] = 0x42;

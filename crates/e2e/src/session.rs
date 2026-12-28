@@ -23,6 +23,7 @@ impl Session {
     /// Switches a board on. No time passes until `run`.
     pub fn load(board: &Path, faults: &[&str]) -> Self {
         control::keep_apart();
+        linked::register();
         let session = Self(Desk::new(Keep::Here, None));
         let name = format!("e2e-{:?}-{}", std::thread::current().id(), std::process::id());
         session.ask("load", &json!({ "board": board, "faults": faults, "paused": true, "name": name }));
@@ -89,5 +90,6 @@ impl Session {
 /// Runs a program with a board of its own plugged in. `blank`: without what the board file loads over USB.
 pub fn exec(board: &Path, blank: bool, program: &[String]) -> Value {
     let given = json!({ "board": board, "blank": blank, "program": program });
+    linked::register();
     Desk::new(Keep::Here, None).call("exec", given.as_object().unwrap().clone()).unwrap()
 }
