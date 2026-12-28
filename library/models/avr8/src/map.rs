@@ -274,6 +274,7 @@ mod tests {
             ("ATmega2560", &[]),
             // the USB controller has flags of its own, the fault protection is part of Timer/Counter 4
             ("ATmega32U4", &["TIMER4_FPF", "USB_COM", "USB_GEN"]),
+            ("ATmega16U2", &["USB_COM", "USB_GEN"]),
             ("ATtiny85", &[]),
         ] {
             let chip = Chip::find(name).unwrap();

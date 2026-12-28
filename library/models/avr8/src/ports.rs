@@ -143,7 +143,7 @@ fn signal(text: &str) -> Option<Signal> {
         return Some(Signal::External(n));
     }
     match text {
-        "SPI.SCK" => Some(Signal::SpiClock),
+        "SPI.SCK" | "SPI.SCLK" => Some(Signal::SpiClock),
         "SPI.MOSI" => Some(Signal::SpiOut),
         "SPI.MISO" => Some(Signal::SpiIn),
         "SPI.SS" => Some(Signal::SpiSelect),

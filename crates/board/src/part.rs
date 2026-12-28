@@ -243,6 +243,10 @@ impl Ctx<'_> {
         self.core.behind(pin, model, from, to)
     }
 
+    /// The pin is on the net that all voltages are measured from. Not in `start`.
+    pub fn is_ground(&self, pin: PinId) -> bool {
+        self.core.solver.is_ground(self.core.net(pin))
+    }
     /// Sum of the capacitors directly between this pin's net and ground, in farads.
     pub fn capacitance_to_ground(&self, pin: PinId) -> f64 {
         self.core.capacitance_to_ground(pin)

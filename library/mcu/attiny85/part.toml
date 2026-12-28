@@ -4,7 +4,7 @@ description = "8-bit AVR microcontroller with 8 pins, 20 MHz, 8 KB flash, 512 by
 manufacturer = "Microchip"
 parts = ["ATTINY85-20PU", "ATTINY85-20SU", "ATTINY85-20SUR", "ATTINY85-20SH", "ATTINY85-20MU", "ATTINY85V-10PU", "ATTINY85V-10SU", "ATTINY85V-10MU"]
 status = "verified"
-leaves_out = "debugWIRE and JTAG, programming through SPI and in parallel, the synchronous mode and other than 8 data bits of the USART, TWI as a slave, the errors of the ADC but for noise, start-up of the voltage reference, calibration of the RC oscillator, currents of single units, Timer/Counter 1, the USI"
+leaves_out = "debugWIRE and JTAG, programming through SPI and in parallel, the synchronous mode and other than 8 data bits of the USART, TWI as a slave, the errors of the ADC but for noise, start-up of the voltage reference, calibration of the RC oscillator, currents of single units, dead times of Timer/Counter 1, the USI with a timer as its clock"
 model = "AVR8"
 gpio = true
 

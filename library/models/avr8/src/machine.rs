@@ -286,7 +286,10 @@ impl Avr8 {
             self.reset(Cause::Watchdog);
         } else if self.soc.usb.as_mut().is_some_and(crate::usb::Usb::take_cpu_reset) {
             // RSTCPU: the core starts over, the rest of the chip goes on
-            self.begin_again();
+            if let Some((address, flag)) = self.soc.chip.field(&["MCUSR"], "USBRF") {
+                self.soc.set_reg(address, self.soc.reg(address) | flag);
+            }
+            self.begin_again(false);
         }
     }
 
@@ -387,13 +390,20 @@ impl Avr8 {
             let address = register.address;
             soc.set_reg(address, 0x80); // a byte of the factory; every chip has another
         }
-        self.begin_again();
+        let status = self.soc.reg(self.soc.chip.address("MCUSR"));
+        self.begin_again(status & Cause::External as u8 != 0);
         self.check_speed();
     }
-    /// The core starts at address 0, or in the boot section if BOOTRST says so.
-    fn begin_again(&mut self) {
+    /// The core starts at address 0, or in the boot section if BOOTRST says so, or after a reset by its pin if the pin HWB is low and
+    /// HWBE lets that count (Atmel-7766 section 27.5).
+    fn begin_again(&mut self, by_pin: bool) {
         let soc = &self.soc;
-        let boot = soc.nonvolatile.is_programmed(&soc.chip, "BOOTRST") && !soc.chip.boot.is_empty();
+        let is_programmed = |name: &str| soc.nonvolatile.is_programmed(&soc.chip, name);
+        let asked = || {
+            let pin = soc.chip.pad("BOOT_LOAD.HWB").and_then(|(port, bit)| soc.fabric.pin_of(soc.part, &format!("P{port}{bit}")));
+            pin.is_some_and(|pin| soc.fabric.level(pin) == Level::Low)
+        };
+        let boot = !soc.chip.boot.is_empty() && (is_programmed("BOOTRST") || by_pin && is_programmed("HWBE") && asked());
         self.cpu.skip_to(soc.now);
         self.cpu.reset(if boot { soc.power.boot_start } else { 0 });
     }
@@ -534,7 +544,8 @@ impl Avr8 {
             let host = board.pin_of(part, pin).and_then(|pin| board.linked_pin(pin, "UsbHost", role));
             host.is_some_and(|pin| board.level(pin) == Level::Low)
         });
-        let vbus = board.pin_of(part, "VBUS").and_then(|pin| board.volts(pin)).is_some_and(|volts| volts > VBUS_VOLTS);
+        // chips without that pin take it for granted
+        let vbus = board.pin_of(part, "VBUS").is_none_or(|pin| board.volts(pin).is_some_and(|volts| volts > VBUS_VOLTS));
         self.soc.usb_connect(plugged, vbus);
     }
 

@@ -90,6 +90,21 @@ fn a_button_can_be_pressed_in_the_middle_of_a_pulse() {
 }
 
 #[test]
+fn a_capacitor_to_ground_does_not_short_the_supply_at_the_start() {
+    // neither name says what the net is
+    let nets = ["COM", "V_IN"].map(String::from).to_vec();
+    let mut parts = vec![
+        part("C1", "Capacitor", "", json!({ "farads": 100e-6 }), &[("1", "V_IN"), ("2", "COM")]),
+        part("PC1", "UsbHost", "", json!({}), &[("VBUS", "V_IN"), ("GND", "COM"), ("DP", ""), ("DM", "")]),
+    ];
+    parts.extend((1..9).map(|n| resistor(&format!("R{n}"), 10e3, "V_IN", "COM")));
+    let spec = BoardSpec { name: "supply".into(), processors: vec![], nets, parts, faults: vec![] };
+    let mut fabric = Fabric::new(&spec, model).unwrap();
+    fabric.advance_to(100 * MS);
+    assert!(fabric.findings().iter().all(|finding| finding.severity != board::Severity::Error), "{:?}", fabric.findings());
+}
+
+#[test]
 fn a_clock_does_not_keep_the_board_busy() {
     let mut rig = Rig::new(10e-9);
     let before = rig.fabric.now();

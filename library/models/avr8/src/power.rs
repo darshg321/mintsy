@@ -40,16 +40,17 @@ impl Clocking {
     pub fn new(chip: &Chip, low: u8) -> Self {
         let (cksel, sut) = (low & 15, low >> 4 & 3);
         let tiny = chip.name.starts_with("ATtiny");
+        let [u2, u4] = ["U2", "U4"].map(|end| chip.name.ends_with(end));
         let source = match cksel {
             0 => ClockSource::External,
             1 if tiny => ClockSource::Internal(16_000_000), // the PLL
             2 => ClockSource::Internal(RC_HZ),
             3 if tiny => ClockSource::Internal(6_400_000),
-            3 if !chip.name.ends_with("U4") => ClockSource::Internal(WATCHDOG_HZ),
+            3 if !u2 && !u4 => ClockSource::Internal(WATCHDOG_HZ),
             4 if tiny => ClockSource::Internal(WATCHDOG_HZ),
-            4 | 5 if !tiny => ClockSource::Crystal,
+            4 | 5 if !tiny && !u2 => ClockSource::Crystal,
             6 if tiny => ClockSource::Crystal,
-            6 | 7 if !tiny && !chip.name.ends_with("U4") => ClockSource::Crystal,
+            6 | 7 if !tiny && !u4 => ClockSource::Crystal,
             8.. => ClockSource::Crystal,
             _ => ClockSource::Reserved,
         };
@@ -226,6 +227,11 @@ impl Soc {
         let control = self.reg(self.chip.address("PLLCSR"));
         if control & 2 == 0 {
             return None;
+        }
+        // the ATmega16U2 makes 48 MHz of 8 or 16 MHz and nothing else
+        if let Some((_, halved)) = self.chip.field(&["PLLCSR"], "PLLP") {
+            let input = self.power.oscillator / if control & halved & 4 != 0 { 2 } else { 1 };
+            return Some(input as u32 * 6);
         }
         if self.chip.address("PLLFRQ") == 0 {
             return Some(64_000_000);

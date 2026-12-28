@@ -55,6 +55,10 @@ impl Coupling {
     }
 
     pub fn on_volts(&mut self, ctx: &mut Ctx) {
+        // the names of nets do not always tell that one of them is ground
+        if self.pins.iter().any(|pin| ctx.is_ground(*pin)) {
+            return;
+        }
         let now = ctx.now();
         match self.since {
             Some(since) if since == now => {} // our own step

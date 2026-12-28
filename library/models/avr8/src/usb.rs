@@ -1,4 +1,4 @@
-//! The USB device controller of the ATmega16U4 and 32U4 (Atmel-7766 chapters 21 and 22): the registers, the FIFOs of the seven endpoints,
+//! The USB device controller of the ATmega16U4 and 32U4 (Atmel-7766 chapters 21 and 22) and the ATmega8U2 to 32U2 (doc7799 chapters 20 and 21): the registers, the FIFOs of the seven endpoints,
 //! and what the bus sees of them. The computer's side of the bus is `otg::wire`.
 use crate::chip::Chip;
 use crate::events::{NEVER, slot};
@@ -46,10 +46,8 @@ use register::*;
 // USBCON
 const USBE: u8 = 0x80;
 const FRZCLK: u8 = 0x20;
-const OTGPADE: u8 = 0x10;
 const VBUSTE: u8 = 0x01;
 // UDCON
-const RSTCPU: u8 = 0x08;
 const DETACH: u8 = 0x01;
 // UDINT
 const WAKEUPI: u8 = 0x10;
@@ -177,6 +175,9 @@ impl Endpoint {
 /// The registers and FIFOs.
 #[derive(Debug)]
 struct Device {
+    /// RSTCPU in UDCON, and OTGPADE in USBCON, which the smaller chips do not have.
+    reset_cpu: u8,
+    pad: u8,
     registers: [u8; REGISTERS.len()],
     endpoints: [Endpoint; ENDPOINTS],
     vbus: bool,
@@ -192,11 +193,13 @@ struct Device {
 }
 
 impl Device {
-    fn new(vbus: bool) -> Self {
+    fn new(reset_cpu: u8, pad: u8, vbus: bool) -> Self {
         let mut registers = [0; REGISTERS.len()];
         registers[USBCON] = FRZCLK;
         registers[UDCON] = DETACH;
         Self {
+            reset_cpu,
+            pad,
             registers,
             endpoints: Default::default(),
             vbus,
@@ -222,7 +225,7 @@ impl Device {
             let endpoint = &self.endpoints[n];
             bits | u8::from(endpoint.flags & endpoint.enable != 0) << n
         });
-        let vbus = self.vbus && self.registers[USBCON] & OTGPADE != 0;
+        let vbus = self.vbus && self.registers[USBCON] & self.pad == self.pad;
         let endpoint = self.selected();
         match register {
             USBSTA => 2 | u8::from(vbus),
@@ -258,8 +261,7 @@ impl Device {
                 let old = std::mem::replace(&mut self.registers[register], value);
                 if old & !value & USBE != 0 {
                     // "all the registers are reset to their default value"
-                    let vbus = self.vbus;
-                    *self = Self { blinked: self.was_up, ..Self::new(vbus) };
+                    *self = Self { blinked: self.was_up, ..Self::new(self.reset_cpu, self.pad, self.vbus) };
                     self.registers[USBCON] = value;
                 }
             }
@@ -320,7 +322,7 @@ impl Device {
     }
 
     fn set_vbus(&mut self, present: bool) {
-        if std::mem::replace(&mut self.vbus, present) != present && self.registers[USBCON] & OTGPADE != 0 {
+        if std::mem::replace(&mut self.vbus, present) != present && self.registers[USBCON] & self.pad == self.pad {
             self.registers[USBINT] |= 1;
         }
     }
@@ -368,7 +370,7 @@ impl Device {
 
 impl Gadget for Device {
     fn pulled_up(&self) -> bool {
-        self.registers[USBCON] & (USBE | OTGPADE) == USBE | OTGPADE && self.registers[UDCON] & DETACH == 0 && self.vbus
+        self.registers[USBCON] & (USBE | self.pad) == USBE | self.pad && self.registers[UDCON] & DETACH == 0 && self.vbus
     }
     fn take_blink(&mut self) -> bool {
         std::mem::take(&mut self.blinked)
@@ -384,7 +386,7 @@ impl Gadget for Device {
             endpoint.odd = [false; 2];
             endpoint.clear();
         }
-        self.resets_cpu |= self.registers[UDCON] & RSTCPU != 0;
+        self.resets_cpu |= self.registers[UDCON] & self.reset_cpu != 0;
     }
     fn enumerated(&mut self, _now: Ns) {
         self.registers[UDINT] |= EORSTI;
@@ -467,11 +469,14 @@ impl Usb {
     /// `None` for chips without one.
     pub fn new(chip: &Chip) -> Option<Self> {
         let interrupts = [chip.interrupt(&["USB_GEN"])?, chip.interrupt(&["USB_COM"])?];
-        Some(Self { device: Device::new(false), wire: Wire::new(), now: 0, interrupts })
+        let field = |register: &str, name: &str| chip.field(&[register], name).map_or(0, |(_, mask)| mask);
+        let device = Device::new(field("UDCON", "RSTCPU"), field("USBCON", "OTGPADE"), false);
+        Some(Self { device, wire: Wire::new(), now: 0, interrupts })
     }
     /// A reset of the chip. The cable stays.
     pub fn reset(&mut self) {
-        self.device = Device::new(self.device.vbus);
+        let Device { reset_cpu, pad, vbus, .. } = self.device;
+        self.device = Device::new(reset_cpu, pad, vbus);
         self.wire.lose_device();
     }
     pub fn read(&mut self, register: u8, now: Ns) -> u8 {

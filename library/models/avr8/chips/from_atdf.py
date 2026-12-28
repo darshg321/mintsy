@@ -12,13 +12,21 @@ import xml.etree.ElementTree as ET
 number = lambda text: int(text, 0)
 
 # What the files have wrong or leave out, from the datasheets.
-# Pins: DS40002061 figure 1-1 (PC6 is RESET); DS40002211 section 13.3.8 (PH7 is T4, the file says PBH7); Atmel-2586 section 10.2.1.
+# Pins: DS40002061 figure 1-1 (PC6 is RESET); DS40002211 section 13.3.8 (PH7 is T4, the file says PBH7); Atmel-2586 section 10.2.1; doc7799
+# figure 1-1.
 # Brown-out: volts by the value of BODLEVEL, typical. DS40002061 table 29-12, DS40002211 table 31-6, Atmel-7766 table 8-1, Atmel-2586
-# table 21-7.
+# table 21-7, doc7799 table 26-4.
+U2 = {
+    "PC0": ["CPU.XTAL2"],
+    "PC1": ["CPU.RESET"],
+    "PD7": ["TC0.T", "EXINT.INT7", "USART1.CTS", "AC.AIN6", "BOOT_LOAD.HWB"],
+}
 CORRECTIONS = {
     "ATmega328P": {"bod": {6: 1.8, 5: 2.7, 4: 4.3}, "pins": {"PC6": ["EXINT.PCINT14", "CPU.RESET"]}},
     "ATmega2560": {"bod": {6: 1.8, 5: 2.7, 4: 4.3}, "pins": {"PH7": ["TC4.T"]}, "drop": ["PBH7"]},
     "ATmega32U4": {"bod": {6: 2.0, 5: 2.2, 4: 2.4, 3: 2.6, 2: 3.4, 1: 3.5, 0: 4.3}},
+    "ATmega16U2": {"bod": {6: 2.7, 4: 3.0, 3: 3.5, 1: 4.0, 0: 4.3}, "pins": U2},
+    "ATmega32U2": {"bod": {6: 2.7, 4: 3.0, 3: 3.5, 1: 4.0, 0: 4.3}, "pins": U2},
     "ATtiny85": {
         "bod": {6: 1.8, 5: 2.7, 4: 4.3},
         "pins": {

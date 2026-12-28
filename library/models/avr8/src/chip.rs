@@ -47,10 +47,12 @@ pub(crate) struct Chip {
     pub bod: Vec<(u8, f64)>,
 }
 
-const CHIPS: [&str; 4] = [
+const CHIPS: [&str; 6] = [
     include_str!("../chips/atmega328p.json"),
     include_str!("../chips/atmega2560.json"),
     include_str!("../chips/atmega32u4.json"),
+    include_str!("../chips/atmega16u2.json"),
+    include_str!("../chips/atmega32u2.json"),
     include_str!("../chips/attiny85.json"),
 ];
 
