@@ -149,13 +149,13 @@ fn a_program_that_does_not_wait_long_enough() {
     assert!((23..27).contains(&polls.count()));
     b.quiet();
     assert!(command(&mut b, &PLAIN, 26, 1).is_some());
-    assert_eq!(found(&b), ["sensor-read-early"]);
-    assert!(b.fabric.findings()[0].message.contains("up to 30 ms"), "{:?}", b.fabric.findings());
+    assert_eq!(found(&b), ["silent"]);
+    assert_eq!(b.fabric.findings()[0].evidence[1].shows, "30 ms");
 
     let mut b = i2c("SGP40-D-R4", &PINS);
     assert!(command(&mut b, &PLAIN, 10, 1).is_none());
     b.wait(100 * MS);
     b.quiet();
     assert!(b.i2c_write(0x59, &PLAIN), "and again without the result");
-    assert!(found(&b) == ["sensor-read-early"] && b.fabric.findings()[0].message.contains("gives none"));
+    assert!(found(&b) == ["silent"] && b.fabric.findings()[0].message.contains("gives none"));
 }

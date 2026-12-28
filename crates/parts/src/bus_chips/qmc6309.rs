@@ -2,7 +2,7 @@
 use super::shell::{self, Device, Framing, Io, REGISTERS};
 use super::{Field, Sampler, unknown};
 use crate::bmp280::{Noise, noise_factor};
-use board::{Ns, Part, PartSpec, Setting};
+use board::{Kind, Ns, Part, PartSpec, Setting, Severity};
 use library::Figures;
 use serde_json::{Value, json};
 
@@ -147,7 +147,7 @@ impl Device for Qmc6309 {
     }
     fn taken(&mut self, io: &mut Io, address: u16) {
         if usize::from(address) == DATA && self.beyond {
-            io.warn("sensor-out-of-range", |name| {
+            io.tell(Severity::Warning, Kind::Limits, |name| {
                 format!("{name} is read at the end of its range: the magnetic field is stronger than its settings allow")
             });
         }

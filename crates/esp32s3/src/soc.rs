@@ -65,7 +65,7 @@ use crate::uart::Uart;
 pub(crate) use crate::unit::Unit;
 use crate::unit::{BLOCKS, MAP, PERIPHERALS};
 use crate::usb_serial_jtag::UsbSerialJtag;
-use board::{Fabric, Ns, PartId, PinEvent, Severity};
+use board::{Fabric, Kind, Ns, PartId, PinEvent, Severity, Story};
 
 /// So many lost accesses to a block that is switched off are a mistake worth telling. Drivers of ESP-IDF themselves write to a
 /// register or two too early or too late.
@@ -406,11 +406,11 @@ impl Soc {
             poll.since = self.now; // not at every read from now on
             let (chip, place) = (self.name.clone(), Unit::at(address).describe(address));
             let register = format!("0x{address:08X}");
-            self.fabric.report(Severity::Error, "mcu-stuck", &[&chip, &register], || {
-                format!(
-                    "the firmware of {chip} waits for {place}, which is not simulated (register {register}): this part of it does not \
-                     go on"
-                )
+            self.fabric.report(Severity::Error, Kind::Program, &[&chip, &register], || {
+                Story::new(format!(
+                    "the firmware of {chip} waits for {place}, which is not simulated: this part of it does not go on"
+                ))
+                .shows("register", &register)
             });
         }
     }
@@ -576,7 +576,7 @@ mod tests {
             soc.now += POLL_TIME;
             soc.read_word(&mut mem, status).unwrap();
         }
-        assert_eq!(codes(&soc), ["mcu-unmodelled", "mcu-stuck"], "once");
+        assert_eq!(codes(&soc), ["mcu-unmodelled", "program"], "once");
         assert!(soc.fabric.findings()[1].message.contains("SD/MMC"), "{:?}", soc.fabric.findings());
     }
 }

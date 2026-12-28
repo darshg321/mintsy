@@ -161,5 +161,5 @@ fn a_reading_at_the_end_of_the_range() {
     b.give("light_lux", 20_000.0); // a cloudy day
     b.wait(70 * MS);
     assert_eq!(counts(&mut b, 0x39, 0x94)[0], 10_240.0);
-    assert_eq!(found(&b), ["sensor-out-of-range"]);
+    assert_eq!(found(&b), ["limits"]);
 }

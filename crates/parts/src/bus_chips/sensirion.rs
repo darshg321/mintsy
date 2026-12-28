@@ -1,7 +1,7 @@
 //! What the Sensirion sensors share: words with a checksum, answers that can be read once, and what is said to programs in a
 //! hurry.
 use super::shell::Io;
-use board::Ns;
+use board::{Kind, Ns, Severity, Story};
 
 /// CRC-8, polynomial 0x31, start 0xFF (SHT40 datasheet, table 7).
 pub(super) fn crc(bytes: &[u8]) -> u8 {
@@ -63,8 +63,10 @@ impl Wait {
     pub fn begin(&mut self, io: &mut Io, longest: Ns) {
         if let (Some(at), false) = (self.refused, self.served) {
             let (waited, needed) = (ms(at - self.since), ms(self.longest));
-            io.warn("sensor-read-early", |name| {
-                format!("{name} is asked for its result after {waited} ms and not again, but it measures for up to {needed} ms: it gives none")
+            io.tell(Severity::Warning, Kind::Silent, |name| {
+                Story::new(format!("{name} is asked for its result before it is ready, and not again: it gives none"))
+                    .shows("asked after", format!("{waited} ms"))
+                    .shows("may measure for", format!("{needed} ms"))
             });
         }
         *self = Self { since: io.now(), longest, refused: None, served: false };
@@ -83,8 +85,10 @@ impl Wait {
         self.served = true;
         if self.refused.is_none() && waited < self.longest {
             let (waited, needed) = (ms(waited), ms(self.longest));
-            io.warn("sensor-read-early", |name| {
-                format!("{name} is read after {waited} ms, but may measure for up to {needed} ms: not every chip is ready then")
+            io.tell(Severity::Warning, Kind::Silent, |name| {
+                Story::new(format!("{name} is read before every chip of its type is ready"))
+                    .shows("asked after", format!("{waited} ms"))
+                    .shows("may measure for", format!("{needed} ms"))
             });
         }
     }

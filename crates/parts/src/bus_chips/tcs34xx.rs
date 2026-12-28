@@ -3,7 +3,7 @@
 use super::shell::{self, Device, Framing, Io, REGISTERS};
 use super::{Light, Line, unknown};
 use crate::bmp280::{Noise, noise_factor};
-use board::{Ns, Part, PartSpec, Setting};
+use board::{Kind, Ns, Part, PartSpec, Setting, Severity, Story};
 use library::Figures;
 use serde_json::{Value, json};
 
@@ -262,8 +262,9 @@ impl Device for Tcs34xx {
             self.shadow = self.registers[address + 1];
             if self.saturated {
                 let limit = (self.steps(ATIME) * 1024).min(65535);
-                io.warn("sensor-out-of-range", |name| {
-                    format!("{name} is read at the end of its range, {limit} counts: there is more light than its settings allow")
+                io.tell(Severity::Warning, Kind::Limits, |name| {
+                    Story::new(format!("{name} is read at the end of its range: there is more light than its settings allow"))
+                        .shows("highest count", limit.to_string())
                 });
             }
         }

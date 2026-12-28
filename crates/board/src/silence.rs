@@ -2,7 +2,7 @@
 //! to say it. Asking around is normal, though: a scan tries every address, a driver tries a few times and gives up, and a busy
 //! chip may refuse. A program that counts on a chip is still asking a second later.
 use crate::state::Core;
-use crate::{Ns, PinId, Severity};
+use crate::{Kind, Ns, PinId, Severity, Story};
 
 /// Drivers that look for a chip have given up by then, and chips have started.
 const PATIENCE: Ns = 1_000_000_000;
@@ -57,8 +57,9 @@ impl Core {
         if bus.silent[at].late >= scans + INSISTENT {
             let (net, master) = (self.net_name(self.net(scl)).to_string(), self.reference(scl).to_string());
             let place = format!("0x{address:02X}");
-            self.report(Severity::Warning, "i2c-no-answer", &[&net, &place], || {
-                format!("nobody answers at I2C address {place} on {net}, but {master} goes on asking")
+            self.report(Severity::Warning, Kind::Silent, &[&net, &place], || {
+                Story::new(format!("nobody answers {master} on the I2C bus {net}, but it goes on asking"))
+                    .shows("address", &place)
             });
         }
     }
